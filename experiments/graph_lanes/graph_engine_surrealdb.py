@@ -26,6 +26,7 @@ inside the cell's cpuset and cgroup. Nothing is set and nothing is tuned.
 
 Analytics option (#272): `graph_options.py` (`surrealdb` row, both arms; vendor page cited).
 """
+
 import json
 import os
 import sys
@@ -47,43 +48,83 @@ import document_engine_surrealdb as _doc_surreal  # noqa: E402
 import surreal_common  # noqa: E402
 import table_engines as tl  # noqa: E402
 
-NS, DBNAME = "bench", "graph"      # the embedded arm; the served arm uses the namespace and database of the document lanes' container helper
+NS, DBNAME = (
+    "bench",
+    "graph",
+)  # the embedded arm; the served arm uses the namespace and database of the document lanes' container helper
 BATCH = 5000
 DEPTH = data.MAX_DEPTH
 DOCS = "https://surrealdb.com/docs/surrealql"
+
+
 def _step(x):
     """One hop from a record or an array of records, each person once. The arrow on an array answers one array per element, so the result is flattened."""
     return f"array::distinct(array::flatten({x}->knows->person))"
 
 
-LEVELS = ("LET $l1 = " + _step("$p") + "; LET $l2 = " + _step("$l1") + "; LET $l3 = " + _step("$l2") + "; LET $l4 = " + _step("$l3") + "; ")
+LEVELS = (
+    "LET $l1 = "
+    + _step("$p")
+    + "; LET $l2 = "
+    + _step("$l1")
+    + "; LET $l3 = "
+    + _step("$l2")
+    + "; LET $l4 = "
+    + _step("$l3")
+    + "; "
+)
 
 SQL = {
     "G01": "SELECT dst AS f, since FROM $p->knows ORDER BY since DESC, f",
     # distance d is the first level a person is in: level k minus the persons of the levels before it (and the start)
-    "G02": (LEVELS.replace("LET $l4 = array::distinct($l3->knows->person); ", "") +
-            "LET $d1 = array::complement($l1, [$p]); LET $d2 = array::complement($l2, array::union($l1, [$p])); "
-            "LET $d3 = array::complement($l3, array::union(array::union($l1, $l2), [$p])); "
-            "RETURN (SELECT pid, d FROM array::concat((SELECT pid, 1 AS d FROM $d1 WHERE first_name = $name), (SELECT pid, 2 AS d FROM $d2 WHERE first_name = $name), "
-            "(SELECT pid, 3 AS d FROM $d3 WHERE first_name = $name)) ORDER BY d, pid LIMIT 20)"),
-    "G04": LEVELS + "RETURN array::len(array::complement(array::union(array::union($l1, $l2), array::union($l3, $l4)), [$p]))",
-    "G05": ("SELECT dst AS f, array::len((SELECT VALUE id FROM message WHERE creator = $parent.dst)) AS c FROM $p->knows ORDER BY c DESC, f LIMIT 10"),
-    "G06": ("RETURN math::sum(SELECT VALUE array::len((SELECT VALUE pid FROM array::intersect(out->knows->person, in->knows->person) WHERE pid > $parent.dst)) "
-            "FROM knows WHERE src < dst)"),
-    "G07": ("RETURN math::sum(SELECT VALUE array::len(<-knows) * array::len(->knows) - array::len(array::intersect(->knows->person, <-knows<-person)) FROM person)"),
-    "G08": ("LET $pairs = array::flatten(SELECT VALUE (SELECT $parent.tag AS t1, tag AS t2 FROM has_tag WHERE message = $parent.message AND tag > $parent.tag) FROM has_tag); "
-            "RETURN (SELECT t1, t2, c FROM (SELECT t1, t2, count() AS c FROM $pairs GROUP BY t1, t2) ORDER BY c DESC, t1, t2 LIMIT 10)"),
-    "G09": ("SELECT city, count() AS persons, math::sum(mc) AS msgs FROM (SELECT city, array::len((SELECT VALUE id FROM message WHERE creator = $parent.pid)) AS mc FROM person) "
-            "GROUP BY city ORDER BY city"),
+    "G02": (
+        LEVELS.replace("LET $l4 = array::distinct($l3->knows->person); ", "")
+        + "LET $d1 = array::complement($l1, [$p]); LET $d2 = array::complement($l2, array::union($l1, [$p])); "
+        "LET $d3 = array::complement($l3, array::union(array::union($l1, $l2), [$p])); "
+        "RETURN (SELECT pid, d FROM array::concat((SELECT pid, 1 AS d FROM $d1 WHERE first_name = $name), (SELECT pid, 2 AS d FROM $d2 WHERE first_name = $name), "
+        "(SELECT pid, 3 AS d FROM $d3 WHERE first_name = $name)) ORDER BY d, pid LIMIT 20)"
+    ),
+    "G04": LEVELS
+    + "RETURN array::len(array::complement(array::union(array::union($l1, $l2), array::union($l3, $l4)), [$p]))",
+    "G05": (
+        "SELECT dst AS f, array::len((SELECT VALUE id FROM message WHERE creator = $parent.dst)) AS c FROM $p->knows ORDER BY c DESC, f LIMIT 10"
+    ),
+    "G06": (
+        "RETURN math::sum(SELECT VALUE array::len((SELECT VALUE pid FROM array::intersect(out->knows->person, in->knows->person) WHERE pid > $parent.dst)) "
+        "FROM knows WHERE src < dst)"
+    ),
+    "G07": (
+        "RETURN math::sum(SELECT VALUE array::len(<-knows) * array::len(->knows) - array::len(array::intersect(->knows->person, <-knows<-person)) FROM person)"
+    ),
+    "G08": (
+        "LET $pairs = array::flatten(SELECT VALUE (SELECT $parent.tag AS t1, tag AS t2 FROM has_tag WHERE message = $parent.message AND tag > $parent.tag) FROM has_tag); "
+        "RETURN (SELECT t1, t2, c FROM (SELECT t1, t2, count() AS c FROM $pairs GROUP BY t1, t2) ORDER BY c DESC, t1, t2 LIMIT 10)"
+    ),
+    "G09": (
+        "SELECT city, count() AS persons, math::sum(mc) AS msgs FROM (SELECT city, array::len((SELECT VALUE id FROM message WHERE creator = $parent.pid)) AS mc FROM person) "
+        "GROUP BY city ORDER BY city"
+    ),
 }
 # Other texts of a cell, tried in order after SQL[q] when it errors or answers wrong (a later one that answers right is a `rewrite`, named in the row).
 SQL_ALT = {
-    "sql_field": {"G06": ("RETURN math::sum(SELECT VALUE array::len((SELECT VALUE pid FROM $parent.common WHERE pid > $parent.dst)) "
-                          "FROM (SELECT dst, array::intersect(out->knows->person, in->knows->person) AS common FROM knows WHERE src < dst))")},
-    "sql_closure": {"G06": ("RETURN math::sum(SELECT VALUE array::len(array::filter(array::intersect(out->knows->person.pid, in->knows->person.pid), |$v| $v > $parent.dst)) "
-                            "FROM knows WHERE src < dst)")},
-    "sql_split": {"G08": ("SELECT t1, t2, c FROM (SELECT t1, t2, count() AS c FROM (SELECT t1, t2 FROM (SELECT tag AS t1, (SELECT VALUE tag FROM has_tag WHERE message = $parent.message "
-                          "AND tag > $parent.tag) AS t2 FROM has_tag) SPLIT t2) GROUP BY t1, t2) ORDER BY c DESC, t1, t2 LIMIT 10")},
+    "sql_field": {
+        "G06": (
+            "RETURN math::sum(SELECT VALUE array::len((SELECT VALUE pid FROM $parent.common WHERE pid > $parent.dst)) "
+            "FROM (SELECT dst, array::intersect(out->knows->person, in->knows->person) AS common FROM knows WHERE src < dst))"
+        )
+    },
+    "sql_closure": {
+        "G06": (
+            "RETURN math::sum(SELECT VALUE array::len(array::filter(array::intersect(out->knows->person.pid, in->knows->person.pid), |$v| $v > $parent.dst)) "
+            "FROM knows WHERE src < dst)"
+        )
+    },
+    "sql_split": {
+        "G08": (
+            "SELECT t1, t2, c FROM (SELECT t1, t2, count() AS c FROM (SELECT t1, t2 FROM (SELECT tag AS t1, (SELECT VALUE tag FROM has_tag WHERE message = $parent.message "
+            "AND tag > $parent.tag) AS t2 FROM has_tag) SPLIT t2) GROUP BY t1, t2) ORDER BY c DESC, t1, t2 LIMIT 10"
+        )
+    },
 }
 NATIVE_SHORTEST = "RETURN $a.{..%d+shortest=$b}->knows->person" % DEPTH
 LEVEL_STEP = "RETURN " + _step("$f")
@@ -91,6 +132,7 @@ LEVEL_STEP = "RETURN " + _step("$f")
 
 def _rid(table, key):
     from surrealdb import RecordID
+
     return RecordID(table, key)
 
 
@@ -100,13 +142,28 @@ def _key(rid):
 
 class SurrealGraphMixin:
     """The queries and the load of both arms. `self.cx` is the SDK connection; the arm supplies `_connect`, `_finish_index` and the durability."""
-    FORMS = {**{q: ["sql"] for q in SQL}, "G03": ["native", "bfs"], "G06": ["sql", "sql_field", "sql_closure"], "G08": ["sql", "sql_split"]}
+
+    FORMS = {
+        **{q: ["sql"] for q in SQL},
+        "G03": ["native", "bfs"],
+        "G06": ["sql", "sql_field", "sql_closure"],
+        "G08": ["sql", "sql_split"],
+    }
     SCAN_CELLS = set()
     DESIGN_ROW = None
     ANALYTICS_KEY = "surrealdb"
-    INDEXES = [("ix_knows", "knows", "src, dst"), ("ix_creator", "message", "creator"), ("ix_hastag", "has_tag", "message")]
-    DDL = ["DEFINE TABLE person SCHEMALESS", "DEFINE TABLE message SCHEMALESS", "DEFINE TABLE tag SCHEMALESS",
-           "DEFINE TABLE knows TYPE RELATION IN person OUT person SCHEMALESS", "DEFINE TABLE has_tag TYPE RELATION IN message OUT tag SCHEMALESS"]
+    INDEXES = [
+        ("ix_knows", "knows", "src, dst"),
+        ("ix_creator", "message", "creator"),
+        ("ix_hastag", "has_tag", "message"),
+    ]
+    DDL = [
+        "DEFINE TABLE person SCHEMALESS",
+        "DEFINE TABLE message SCHEMALESS",
+        "DEFINE TABLE tag SCHEMALESS",
+        "DEFINE TABLE knows TYPE RELATION IN person OUT person SCHEMALESS",
+        "DEFINE TABLE has_tag TYPE RELATION IN message OUT tag SCHEMALESS",
+    ]
     load_conflict_retries = 0
 
     # -- statements
@@ -130,7 +187,7 @@ class SurrealGraphMixin:
         for attempt in range(1, 9):
             try:
                 return self._raw(text, vars)
-            except Exception as e:      # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
                 t = str(e).lower()
                 if not ("transaction conflict" in t and "try again" in t) or attempt == 8:
                     raise
@@ -139,8 +196,14 @@ class SurrealGraphMixin:
 
     # -- load
     def index_plan(self):
-        return ["person, message and tag: the record id is the key", "knows(src, dst)", "message(creator)", "has_tag(message)",
-                "the graph pointers of the RELATION tables (automatic)", "created after the load, inside the clock of the load"]
+        return [
+            "person, message and tag: the record id is the key",
+            "knows(src, dst)",
+            "message(creator)",
+            "has_tag(message)",
+            "the graph pointers of the RELATION tables (automatic)",
+            "created after the load, inside the clock of the load",
+        ]
 
     def _define_index(self, name, table, fields):
         self._retry(f"DEFINE INDEX {name} ON {table} FIELDS {fields}")
@@ -150,17 +213,26 @@ class SurrealGraphMixin:
         for s in self.DDL:
             self._retry(s)
         rid = _rid
-        docs = {"person": [{"id": rid("person", i), "pid": i, "first_name": f, "city": c} for i, f, c in tables["person"]],
-                "message": [{"id": rid("message", i), "mid": i, "creator": c} for i, c in tables["message"]],
-                "tag": [{"id": rid("tag", i), "tid": i} for (i,) in tables["tag"]]}
-        rels = {"knows": [{"in": rid("person", a), "out": rid("person", b), "src": a, "dst": b, "since": s} for a, b, s in tables["knows"]],
-                "has_tag": [{"in": rid("message", m), "out": rid("tag", t), "message": m, "tag": t} for m, t in tables["has_tag"]]}
+        docs = {
+            "person": [{"id": rid("person", i), "pid": i, "first_name": f, "city": c} for i, f, c in tables["person"]],
+            "message": [{"id": rid("message", i), "mid": i, "creator": c} for i, c in tables["message"]],
+            "tag": [{"id": rid("tag", i), "tid": i} for (i,) in tables["tag"]],
+        }
+        rels = {
+            "knows": [
+                {"in": rid("person", a), "out": rid("person", b), "src": a, "dst": b, "since": s}
+                for a, b, s in tables["knows"]
+            ],
+            "has_tag": [
+                {"in": rid("message", m), "out": rid("tag", t), "message": m, "tag": t} for m, t in tables["has_tag"]
+            ],
+        }
         for t, rows in docs.items():
             for i in range(0, len(rows), BATCH):
-                self._retry(f"INSERT INTO {t} $rows RETURN NONE", {"rows": rows[i:i + BATCH]})
+                self._retry(f"INSERT INTO {t} $rows RETURN NONE", {"rows": rows[i : i + BATCH]})
         for t, rows in rels.items():
             for i in range(0, len(rows), BATCH):
-                self._retry(f"INSERT RELATION INTO {t} $rows RETURN NONE", {"rows": rows[i:i + BATCH]})
+                self._retry(f"INSERT RELATION INTO {t} $rows RETURN NONE", {"rows": rows[i : i + BATCH]})
         for n, t, f in self.INDEXES:
             self._define_index(n, t, f)
         return self.counts()
@@ -168,7 +240,9 @@ class SurrealGraphMixin:
     def counts(self):
         out = {}
         for t in data.TABLES:
-            with surreal_common.verify_timeout(self.cx):   # the load's check, not a measured query: not the client's 30 s
+            with surreal_common.verify_timeout(
+                self.cx
+            ):  # the load's check, not a measured query: not the client's 30 s
                 r = self._last(f"SELECT count() AS n FROM {t} GROUP ALL")
             out[t] = int(r[0]["n"]) if r else 0
         return out
@@ -194,14 +268,20 @@ class SurrealGraphMixin:
     def sql_split(self, qid, binding):
         return self.sql(qid, binding, SQL_ALT["sql_split"][qid])
 
-    COLS = {"G01": ("f", "since"), "G02": ("pid", "d"), "G05": ("f", "c"), "G08": ("t1", "t2", "c"), "G09": ("city", "persons", "msgs")}
+    COLS = {
+        "G01": ("f", "since"),
+        "G02": ("pid", "d"),
+        "G05": ("f", "c"),
+        "G08": ("t1", "t2", "c"),
+        "G09": ("city", "persons", "msgs"),
+    }
 
     def native(self, qid, binding):
         a, b = binding
         if a == b:
             return [(0,)]
         path = self._last(NATIVE_SHORTEST, {"a": _rid("person", a), "b": _rid("person", b)})
-        n = len(path) if path else -1          # the documented path excludes the start record (`+inclusive` would add it)
+        n = len(path) if path else -1  # the documented path excludes the start record (`+inclusive` would add it)
         return [(n if 0 <= n <= DEPTH else -1,)]
 
     def bfs(self, qid, binding):
@@ -226,39 +306,53 @@ class GraphSurrealEmbedded(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
     klass = "in-process"
     OWN_JOB = True
     DESIGN_ROW = "surrealdb_embedded"
-    BULK_PATH = ("`INSERT INTO <table> $rows RETURN NONE` and `INSERT RELATION INTO <table> $rows RETURN NONE`, 5,000 rows per statement, through the SDK's SurrealKV store; "
-                 "indexes defined after the load")
+    BULK_PATH = (
+        "`INSERT INTO <table> $rows RETURN NONE` and `INSERT RELATION INTO <table> $rows RETURN NONE`, 5,000 rows per statement, through the SDK's SurrealKV store; "
+        "indexes defined after the load"
+    )
     CLASS_SETTINGS = {bc.BOUNDED: {"sync": "1s"}, bc.STRICT: {"sync": "every"}}
     DIR = "graph_surrealkv"
 
     def _native_unsupported(self):
-        raise NotImplementedError(f"the recursive path syntax is SurrealDB 3.x; the embedded core 2.3.10 does not parse it ({DOCS}/datamodel/idioms)")
+        raise NotImplementedError(
+            f"the recursive path syntax is SurrealDB 3.x; the embedded core 2.3.10 does not parse it ({DOCS}/datamodel/idioms)"
+        )
 
     def native(self, qid, binding):
         self._native_unsupported()
 
     def _url(self, store):
         import surreal_common
+
         return surreal_common.with_sync("surrealkv://" + os.path.join(store, self.DIR), self.durability)
 
     def _connect(self, store):
-        import surreal_common
         from surrealdb import Surreal
-        self._opened_url = self._url(store)          # the class is the `sync` option of the path, fixed when the store opens
+
+        self._opened_url = self._url(store)  # the class is the `sync` option of the path, fixed when the store opens
         self.cx = Surreal(self._opened_url)
         self.cx.use(NS, DBNAME)
 
     def load(self, data_dir, store):
         import shutil
+
         os.makedirs(store, exist_ok=True)
         shutil.rmtree(os.path.join(store, self.DIR), ignore_errors=True)
         t0 = time.time()
         self._connect(store)
         counts = self._load_data(data_dir)
         self.close()
-        size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(os.path.join(store, self.DIR)) for f in fs)
-        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": size, "bulk_path": self.BULK_PATH, "indexes": self.index_plan(),
-                "load_conflict_retries": self.load_conflict_retries}
+        size = sum(
+            os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(os.path.join(store, self.DIR)) for f in fs
+        )
+        return {
+            "build_s": time.time() - t0,
+            "rows": counts,
+            "store_bytes": size,
+            "bulk_path": self.BULK_PATH,
+            "indexes": self.index_plan(),
+            "load_conflict_retries": self.load_conflict_retries,
+        }
 
     def open(self, store, run_dir, writable):
         self._connect(store)
@@ -267,34 +361,44 @@ class GraphSurrealEmbedded(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
         try:
             if self.cx:
                 self.cx.close()
-        except Exception:       # noqa: BLE001
+        except Exception:  # noqa: BLE001
             pass
         self.cx = None
 
     def version(self):
         import surreal_common
+
         return surreal_common.engine_stamp(self.cx)
 
     def settings(self):
         import surreal_common
-        return {"sync": surreal_common.sync_of(self._opened_url), "core": surreal_common.core_version(),
-                "read_back_from": "the `sync` option of the store path the store was opened with (the core reads it when the store opens; no SurrealQL read-back)"}
+
+        return {
+            "sync": surreal_common.sync_of(self._opened_url),
+            "core": surreal_common.core_version(),
+            "read_back_from": "the `sync` option of the store path the store was opened with (the core reads it when the store opens; no SurrealQL read-back)",
+        }
 
 
 class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
     name = "surrealdb_server"
     klass = "served"
     DESIGN_ROW = "surrealdb_served"
-    BULK_PATH = ("`INSERT INTO <table> $rows RETURN NONE` and `INSERT RELATION INTO <table> $rows RETURN NONE`, 5,000 rows per statement over the WebSocket RPC; "
-                 "indexes defined after the load (`DEFINE INDEX ... CONCURRENTLY`, polled until `ready`)")
-    CLASS_SETTINGS = {bc.BOUNDED: {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000}, bc.STRICT: {"sync_mode": "every transaction commit"}}
+    BULK_PATH = (
+        "`INSERT INTO <table> $rows RETURN NONE` and `INSERT RELATION INTO <table> $rows RETURN NONE`, 5,000 rows per statement over the WebSocket RPC; "
+        "indexes defined after the load (`DEFINE INDEX ... CONCURRENTLY`, polled until `ready`)"
+    )
+    CLASS_SETTINGS = {
+        bc.BOUNDED: {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000},
+        bc.STRICT: {"sync_mode": "every transaction commit"},
+    }
     SYNC_OPTION = {bc.BOUNDED: "1s", bc.STRICT: "every"}
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
         super().__init__(cpus, mem_gb, durability=durability, **kw)
         self.cname = self.run_vol = None
 
-    IMAGE = _doc_surreal.IMAGE      # the pinned v3.2.6 digest of every served SurrealDB arm; the smoke job pulls it first
+    IMAGE = _doc_surreal.IMAGE  # the pinned v3.2.6 digest of every served SurrealDB arm; the smoke job pulls it first
 
     def _ds(self):
         return _doc_surreal
@@ -338,11 +442,31 @@ class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
                 self.cname = None
             tl._sh("docker", "volume", "rm", "-f", vol, check=False)
             raise
-        du = tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--entrypoint", "du", "-v", f"{vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d", check=False).stdout.split()
+        du = tl._sh(
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "--rm",
+            "--entrypoint",
+            "du",
+            "-v",
+            f"{vol}:/d:ro",
+            tl.PG_IMAGE,
+            "-sb",
+            "/d",
+            check=False,
+        ).stdout.split()
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": ds.IMAGE}, fh)
-        return {"build_s": time.time() - t0, "rows": counts, "volume": vol, "store_bytes": int(du[0]) if du else None, "bulk_path": self.BULK_PATH, "indexes": self.index_plan(),
-                "load_conflict_retries": self.load_conflict_retries}
+        return {
+            "build_s": time.time() - t0,
+            "rows": counts,
+            "volume": vol,
+            "store_bytes": int(du[0]) if du else None,
+            "bulk_path": self.BULK_PATH,
+            "indexes": self.index_plan(),
+            "load_conflict_retries": self.load_conflict_retries,
+        }
 
     def open(self, store, run_dir, writable):
         self._ds().DocSurreal.open(self, store, run_dir, writable)
@@ -355,6 +479,7 @@ class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
     def run_stats(self):
         out = self.run_stats_cgroup()
         import surreal_common
+
         surreal_common.stamp_reconnects(out, self)
         out.update(self.durability_fields())
         return out

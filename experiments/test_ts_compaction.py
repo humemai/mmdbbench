@@ -9,6 +9,7 @@ Both native arms (embedded and served) run it; each row stamps `ts_compaction_in
 (`compactionBucketIntervalMs`), never the string the lane sent; the page sentence and its gates live in override_registry.py.
 The arms run against stand-ins that record the statement they are given.
 """
+
 import sys
 import types
 from pathlib import Path
@@ -43,6 +44,7 @@ def test_the_embedded_arm_creates_its_type_with_the_interval(monkeypatch):
 
         def async_executor(self):
             return _Ex()
+
     monkeypatch.setitem(sys.modules, "numpy", __import__("numpy"))
     arm = object.__new__(T.ArcadeNativeTS)
     arm.db = _Db()
@@ -50,7 +52,7 @@ def test_the_embedded_arm_creates_its_type_with_the_interval(monkeypatch):
     assert len(seen) == 1
     assert seen[0].startswith("CREATE TIMESERIES TYPE Point TIMESTAMP ts")
     assert seen[0].endswith("FIELDS (uu DOUBLE, us DOUBLE, ui DOUBLE) COMPACTION_INTERVAL 1 HOURS")
-    assert "SHARDS" not in seen[0]      # the engine default: no clause (DECISIONS #168)
+    assert "SHARDS" not in seen[0]  # the engine default: no clause (DECISIONS #168)
 
 
 def test_the_served_arm_creates_its_type_with_the_interval_over_http():
@@ -77,6 +79,7 @@ def test_the_shard_count_is_the_engine_default_unless_the_env_asks_for_one(monke
     # TS_SHARDS=4 reproduces the harness's old fixed arm: the clause comes back, recorded as ts_shards
     monkeypatch.setenv("TS_SHARDS", "4")
     import importlib
+
     T4 = importlib.reload(T)
     try:
         assert T4.ArcadeNativeTS.SHARDS == 4 and T4.ArcadeNativeTS.SHARDS_CLAUSE == "SHARDS 4 "
@@ -85,25 +88,31 @@ def test_the_shard_count_is_the_engine_default_unless_the_env_asks_for_one(monke
         importlib.reload(T)
 
 
-@pytest.mark.parametrize("rows,want", [
-    ([{"name": "Point", "shardCount": 11}], 11),
-    ([{"shardCount": "3"}], 3),                                                # over HTTP
-    ([{"name": "Point"}], None),                                               # the engine reports nothing
-    ([], None),
-    ([{"shardCount": "n/a"}], None),
-])
+@pytest.mark.parametrize(
+    "rows,want",
+    [
+        ([{"name": "Point", "shardCount": 11}], 11),
+        ([{"shardCount": "3"}], 3),  # over HTTP
+        ([{"name": "Point"}], None),  # the engine reports nothing
+        ([], None),
+        ([{"shardCount": "n/a"}], None),
+    ],
+)
 def test_the_effective_shard_count_is_read_from_the_schema_report(rows, want):
     assert T._shard_count(rows) == want
 
 
-@pytest.mark.parametrize("rows,want", [
-    ([{"name": "Point", "compactionBucketIntervalMs": 3_600_000}], 3_600_000),
-    ([{"name": "Point", "compactionBucketIntervalMs": 0}], 0),                 # a type created without one
-    ([{"name": "Point"}], None),                                               # the engine reports nothing: never "declared"
-    ([], None),
-    ([{"compactionBucketIntervalMs": "3600000"}], 3_600_000),                  # over HTTP
-    ([{"compactionBucketIntervalMs": "n/a"}], None),
-])
+@pytest.mark.parametrize(
+    "rows,want",
+    [
+        ([{"name": "Point", "compactionBucketIntervalMs": 3_600_000}], 3_600_000),
+        ([{"name": "Point", "compactionBucketIntervalMs": 0}], 0),  # a type created without one
+        ([{"name": "Point"}], None),  # the engine reports nothing: never "declared"
+        ([], None),
+        ([{"compactionBucketIntervalMs": "3600000"}], 3_600_000),  # over HTTP
+        ([{"compactionBucketIntervalMs": "n/a"}], None),
+    ],
+)
 def test_the_interval_is_read_from_the_schema_report(rows, want):
     assert T._compaction_interval_ms(rows) == want
 
@@ -111,15 +120,22 @@ def test_the_interval_is_read_from_the_schema_report(rows, want):
 def test_the_row_stamp_is_the_engines_answer_and_a_failed_read_is_named():
     arm = object.__new__(T.ArcadeNativeTS)
     arm._type_report = lambda: [{"compactionBucketIntervalMs": 3_600_000, "shardCount": 11}]
-    assert arm.compaction_readback() == {"ts_compaction_interval": "1 HOURS", "ts_compaction_interval_ms": 3_600_000,
-                                         "ts_shard_count_effective": 11}
+    assert arm.compaction_readback() == {
+        "ts_compaction_interval": "1 HOURS",
+        "ts_compaction_interval_ms": 3_600_000,
+        "ts_shard_count_effective": 11,
+    }
 
     arm._type_report = lambda: [{"name": "Point"}]
     got = arm.compaction_readback()
-    assert "ts_compaction_interval_ms" not in got and "no compactionBucketIntervalMs" in got["ts_compaction_interval_readback_error"]
+    assert (
+        "ts_compaction_interval_ms" not in got
+        and "no compactionBucketIntervalMs" in got["ts_compaction_interval_readback_error"]
+    )
 
     def boom():
         raise RuntimeError("HTTP 500")
+
     arm._type_report = boom
     assert "HTTP 500" in arm.compaction_readback()["ts_compaction_interval_readback_error"]
 
@@ -132,15 +148,22 @@ def test_the_served_arm_reads_the_same_report_over_http():
 
 def test_the_lane_stamps_the_readback_after_the_settle_and_before_any_query():
     src = (HERE / "l4_tsbs.py").read_text()
-    main = src[src.index("def main():"):]
+    main = src[src.index("def main():") :]
     stamp = main.index("out.update(b.compaction_readback())")
     assert main.index("b.settle()") < stamp < main.index("corpus-release")
 
 
 # ---- the declaration under the compaction-interval stamp ----------------------------------------------------------
 
+
 def _row(**kw):
-    base = {"lane": "l4", "scale": "ts100", "workload": "ingest", "backend": "arcadedb_ts_native", "instrument": "2026-11",
-            "ts_mutable_at_ingest_end": 0}
+    base = {
+        "lane": "l4",
+        "scale": "ts100",
+        "workload": "ingest",
+        "backend": "arcadedb_ts_native",
+        "instrument": "2026-11",
+        "ts_mutable_at_ingest_end": 0,
+    }
     base.update(kw)
     return base

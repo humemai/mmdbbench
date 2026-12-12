@@ -5,6 +5,7 @@ the engine from its image ('redis 8.10.2') and the durability table from the lab
 publishes 2 different version strings'. With a display name both read 'redis 8.10.2'.
 Light: no files. Run with pytest, or as plain functions from this directory.
 """
+
 import os
 import sys
 import tempfile

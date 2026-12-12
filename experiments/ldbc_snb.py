@@ -22,14 +22,14 @@ October the questions followed the stored direction (BUGS F169).
 Deliberately unchanged vs graph_common: OLTP/OLAP Cypher templates and all
 tunables, so synthetic-vs-LDBC runs differ ONLY in data.
 """
+
 import csv
 import datetime
 import os
 import sys
 from pathlib import Path
 
-from graph_common import (OLAP_ITERATIONS, OLAP_QUERIES, OLTP_READS,
-                          OLTP_WRITE, SCALE_OLTP_QUERIES as _SYN_QUERIES)
+from graph_common import OLAP_ITERATIONS
 
 _REF_YEAR = 2026  # age reference; fixed so re-runs are identical
 
@@ -49,6 +49,7 @@ def _birth_year(raw):
         return int(raw[:4]) if raw[:4].isdigit() else 1980
     return datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc).year
 
+
 # Person counts of the OFFICIAL datasets. Kept for the scale names and as a
 # progress hint; the streams read whatever the files actually contain.
 #
@@ -56,14 +57,17 @@ def _birth_year(raw):
 # official 10,995, so a shortfall guard comparing ingest against THIS refuses a
 # perfectly good run -- which it did, failing every l2 cell of qBI. Use
 # persons_in_corpus() for anything that must describe the corpus on disk.
-SCALE_PERSONS = {"sf1": 10_995, "sf10": 72_949,
-                 # The FULL SF1 network for the analytics workload (DECISIONS
-                 # #103b): the same sf1/ directory, persons+KNOWS plus the
-                 # message half below. A tier name of its own so its rows never
-                 # share a canonical key with the projection rows they replace
-                 # on the analytics table, and so the runner can give it the
-                 # envelope 17M records need without moving the sf1 tier.
-                 "sf1full": 10_995}
+SCALE_PERSONS = {
+    "sf1": 10_995,
+    "sf10": 72_949,
+    # The FULL SF1 network for the analytics workload (DECISIONS
+    # #103b): the same sf1/ directory, persons+KNOWS plus the
+    # message half below. A tier name of its own so its rows never
+    # share a canonical key with the projection rows they replace
+    # on the analytics table, and so the runner can give it the
+    # envelope 17M records need without moving the sf1 tier.
+    "sf1full": 10_995,
+}
 # Which corpus directory a tier reads. sf1full is not a download; it is sf1
 # read whole.
 SCALE_DIR = {"sf1full": "sf1"}
@@ -73,8 +77,9 @@ SCALE_DIR = {"sf1full": "sf1"}
 # the query-driven subset MessageCorpus loads, not every file in the tarball:
 # 7 vertex labels (3,163,871 ids) and 14 edge streams (13,581,644 pairs). The
 # lane refuses a shortfall the same way it refuses a short person load.
-FULL_NETWORK_COUNTS = {"sf1full": {"msg_vertices": 3_163_871, "msg_edges": 13_581_644,
-                                   "persons": 9_892, "knows": 180_623}}
+FULL_NETWORK_COUNTS = {
+    "sf1full": {"msg_vertices": 3_163_871, "msg_edges": 13_581_644, "persons": 9_892, "knows": 180_623}
+}
 
 _CORPUS_PERSONS = {}
 
@@ -96,15 +101,17 @@ def persons_in_corpus(scale):
     try:
         path = _root(scale) / "person_0_0.csv"
         with open(path, "rb") as fh:
-            n = max(0, sum(1 for _ in fh) - 1)     # minus the header
+            n = max(0, sum(1 for _ in fh) - 1)  # minus the header
         # Under a smoke cap the corpus the run loads IS the capped one, so the
         # shortfall guard compares against that, not the whole file.
         if PERSON_LIMIT:
             n = min(n, PERSON_LIMIT)
         _CORPUS_PERSONS[scale] = n or None
-    except Exception:                              # noqa: BLE001
+    except Exception:  # noqa: BLE001
         _CORPUS_PERSONS[scale] = None
     return _CORPUS_PERSONS[scale]
+
+
 SCALE_OLTP_QUERIES = {"sf1": 500, "sf10": 200, "sf1full": 500}
 OLAP_ITERATIONS = OLAP_ITERATIONS  # re-export unchanged
 
@@ -175,8 +182,7 @@ def gen_persons(scale):
         if PERSON_LIMIT and n >= PERSON_LIMIT:
             break
         birth_year = _birth_year(row[i_bd])
-        yield (int(row[i_id]), f"{row[i_fn]} {row[i_ln]}",
-               max(0, _REF_YEAR - birth_year), f"city_{row[i_place]}")
+        yield (int(row[i_id]), f"{row[i_fn]} {row[i_ln]}", max(0, _REF_YEAR - birth_year), f"city_{row[i_place]}")
 
 
 def gen_edges(scale):
@@ -186,7 +192,7 @@ def gen_edges(scale):
     kept, so the capped KNOWS graph is self-consistent."""
     keep = _loaded_persons(scale)
     rows = _csv_rows(_root(scale) / "person_knows_person_0_0.csv")
-    header = next(rows)
+    next(rows)
     for row in rows:
         src, dst = int(row[0]), int(row[1])
         if keep is not None and (src not in keep or dst not in keep):
@@ -210,6 +216,7 @@ def person_ids(scale):
 def pick_query_ids(scale, n_queries, seed=PICK_SEED):
     """Sample REAL ids: LDBC person ids are sparse, never 0..n-1."""
     import random
+
     ids = person_ids(scale)
     rng = random.Random(seed)
     return [ids[rng.randrange(len(ids))] for _ in range(n_queries)]
@@ -272,11 +279,11 @@ _CAPPED = {"Forum", "Post", "Comment"}
 
 # label -> (subdir, filename, id column)
 _VFILE = {
-    "Forum":    ("dynamic", "forum_0_0.csv", "id"),
-    "Post":     ("dynamic", "post_0_0.csv", "id"),
-    "Comment":  ("dynamic", "comment_0_0.csv", "id"),
-    "Tag":      ("static",  "tag_0_0.csv", "id"),
-    "TagClass": ("static",  "tagclass_0_0.csv", "id"),
+    "Forum": ("dynamic", "forum_0_0.csv", "id"),
+    "Post": ("dynamic", "post_0_0.csv", "id"),
+    "Comment": ("dynamic", "comment_0_0.csv", "id"),
+    "Tag": ("static", "tag_0_0.csv", "id"),
+    "TagClass": ("static", "tagclass_0_0.csv", "id"),
 }
 
 
@@ -304,7 +311,7 @@ class MessageCorpus:
 
     def __init__(self, scale):
         self.scale = scale
-        self._loaded = {}   # label -> set(ids) when capped; absent = load all
+        self._loaded = {}  # label -> set(ids) when capped; absent = load all
         if MSG_LIMIT:
             for label in _CAPPED:
                 self._loaded[label] = set(self._first_ids(label, MSG_LIMIT))
@@ -364,8 +371,7 @@ class MessageCorpus:
 
     def e_person_islocatedin_city(self):
         # person.place is the person's City (merged FK column)
-        return self._fk_edge("dynamic", "person_0_0.csv", "id", "place",
-                             "Person", "City")
+        return self._fk_edge("dynamic", "person_0_0.csv", "id", "place", "Person", "City")
 
     def e_city_ispartof_country(self):
         for row, cols in _rows_with_cols(_file(self.scale, "static", "place_0_0.csv")):
@@ -373,8 +379,7 @@ class MessageCorpus:
                 yield int(row[cols["id"]]), int(row[cols["isPartOf"]])
 
     def e_forum_hasmember_person(self):
-        return self._fk_edge("dynamic", "forum_hasMember_person_0_0.csv",
-                             "Forum.id", "Person.id", "Forum", "Person")
+        return self._fk_edge("dynamic", "forum_hasMember_person_0_0.csv", "Forum.id", "Person.id", "Forum", "Person")
 
     def e_forum_containerof_post(self):
         # post.Forum.id names the containing forum: Forum -CONTAINER_OF-> Post
@@ -385,44 +390,34 @@ class MessageCorpus:
                 yield fid, pid
 
     def e_comment_replyof_post(self):
-        return self._fk_edge("dynamic", "comment_0_0.csv", "id", "replyOfPost",
-                             "Comment", "Post")
+        return self._fk_edge("dynamic", "comment_0_0.csv", "id", "replyOfPost", "Comment", "Post")
 
     def e_comment_replyof_comment(self):
-        return self._fk_edge("dynamic", "comment_0_0.csv", "id", "replyOfComment",
-                             "Comment", "Comment")
+        return self._fk_edge("dynamic", "comment_0_0.csv", "id", "replyOfComment", "Comment", "Comment")
 
     def e_post_hastag_tag(self):
-        return self._fk_edge("dynamic", "post_hasTag_tag_0_0.csv",
-                             "Post.id", "Tag.id", "Post", "Tag")
+        return self._fk_edge("dynamic", "post_hasTag_tag_0_0.csv", "Post.id", "Tag.id", "Post", "Tag")
 
     def e_comment_hastag_tag(self):
-        return self._fk_edge("dynamic", "comment_hasTag_tag_0_0.csv",
-                             "Comment.id", "Tag.id", "Comment", "Tag")
+        return self._fk_edge("dynamic", "comment_hasTag_tag_0_0.csv", "Comment.id", "Tag.id", "Comment", "Tag")
 
     def e_tag_hastype_tagclass(self):
-        return self._fk_edge("static", "tag_0_0.csv", "id", "hasType",
-                             "Tag", "TagClass")
+        return self._fk_edge("static", "tag_0_0.csv", "id", "hasType", "Tag", "TagClass")
 
     def e_post_hascreator_person(self):
-        return self._fk_edge("dynamic", "post_0_0.csv", "id", "creator",
-                             "Post", "Person")
+        return self._fk_edge("dynamic", "post_0_0.csv", "id", "creator", "Post", "Person")
 
     def e_comment_hascreator_person(self):
-        return self._fk_edge("dynamic", "comment_0_0.csv", "id", "creator",
-                             "Comment", "Person")
+        return self._fk_edge("dynamic", "comment_0_0.csv", "id", "creator", "Comment", "Person")
 
     def e_person_likes_post(self):
-        return self._fk_edge("dynamic", "person_likes_post_0_0.csv",
-                             "Person.id", "Post.id", "Person", "Post")
+        return self._fk_edge("dynamic", "person_likes_post_0_0.csv", "Person.id", "Post.id", "Person", "Post")
 
     def e_person_likes_comment(self):
-        return self._fk_edge("dynamic", "person_likes_comment_0_0.csv",
-                             "Person.id", "Comment.id", "Person", "Comment")
+        return self._fk_edge("dynamic", "person_likes_comment_0_0.csv", "Person.id", "Comment.id", "Person", "Comment")
 
     def e_person_hasinterest_tag(self):
-        return self._fk_edge("dynamic", "person_hasInterest_tag_0_0.csv",
-                             "Person.id", "Tag.id", "Person", "Tag")
+        return self._fk_edge("dynamic", "person_hasInterest_tag_0_0.csv", "Person.id", "Tag.id", "Person", "Tag")
 
     def edge_spec(self):
         """[(rel_type, src_label, dst_label, pair_generator_fn), ...].
@@ -431,18 +426,18 @@ class MessageCorpus:
         Comment side) because Message is Post union Comment; they are one edge
         type on each engine, loaded from two streams."""
         return [
-            ("IS_LOCATED_IN", "Person", "City",     self.e_person_islocatedin_city),
-            ("IS_PART_OF",    "City",   "Country",  self.e_city_ispartof_country),
-            ("HAS_MEMBER",    "Forum",  "Person",   self.e_forum_hasmember_person),
-            ("CONTAINER_OF",  "Forum",  "Post",     self.e_forum_containerof_post),
-            ("REPLY_OF",      "Comment","Post",     self.e_comment_replyof_post),
-            ("REPLY_OF",      "Comment","Comment",  self.e_comment_replyof_comment),
-            ("HAS_TAG",       "Post",   "Tag",      self.e_post_hastag_tag),
-            ("HAS_TAG",       "Comment","Tag",      self.e_comment_hastag_tag),
-            ("HAS_TYPE",      "Tag",    "TagClass", self.e_tag_hastype_tagclass),
-            ("HAS_CREATOR",   "Post",   "Person",   self.e_post_hascreator_person),
-            ("HAS_CREATOR",   "Comment","Person",   self.e_comment_hascreator_person),
-            ("LIKES",         "Person", "Post",     self.e_person_likes_post),
-            ("LIKES",         "Person", "Comment",  self.e_person_likes_comment),
-            ("HAS_INTEREST",  "Person", "Tag",      self.e_person_hasinterest_tag),
+            ("IS_LOCATED_IN", "Person", "City", self.e_person_islocatedin_city),
+            ("IS_PART_OF", "City", "Country", self.e_city_ispartof_country),
+            ("HAS_MEMBER", "Forum", "Person", self.e_forum_hasmember_person),
+            ("CONTAINER_OF", "Forum", "Post", self.e_forum_containerof_post),
+            ("REPLY_OF", "Comment", "Post", self.e_comment_replyof_post),
+            ("REPLY_OF", "Comment", "Comment", self.e_comment_replyof_comment),
+            ("HAS_TAG", "Post", "Tag", self.e_post_hastag_tag),
+            ("HAS_TAG", "Comment", "Tag", self.e_comment_hastag_tag),
+            ("HAS_TYPE", "Tag", "TagClass", self.e_tag_hastype_tagclass),
+            ("HAS_CREATOR", "Post", "Person", self.e_post_hascreator_person),
+            ("HAS_CREATOR", "Comment", "Person", self.e_comment_hascreator_person),
+            ("LIKES", "Person", "Post", self.e_person_likes_post),
+            ("LIKES", "Person", "Comment", self.e_person_likes_comment),
+            ("HAS_INTEREST", "Person", "Tag", self.e_person_hasinterest_tag),
         ]

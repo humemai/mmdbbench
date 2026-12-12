@@ -23,6 +23,7 @@ What the class does, and why (the document lanes' class for the same engine, `do
   transactions CrateDB has no multi-statement transaction: `BEGIN` and `COMMIT` are accepted and do nothing, and there is no `ROLLBACK`. `has_txn` is False; the
               statements of `read_modify_write` and of the refresh functions run one by one, each atomic on its own row (the vendor's documentation, "Transactions").
 """
+
 import json
 import os
 import re
@@ -41,10 +42,14 @@ if EXPERIMENTS not in sys.path:
 
 import vendor_memory  # noqa: E402
 
-CRATE_IMAGE = os.environ.get("TABLELANES_CRATE_IMAGE", "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8")
+CRATE_IMAGE = os.environ.get(
+    "TABLELANES_CRATE_IMAGE", "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8"
+)
 SYNC_INTERVAL_MS = 1000
 IMPORT_PATH = "/import"
-SYNTAX_ERRORS = re.compile(r"(ParsingException|SQLParseException|UnsupportedFeatureException|UnsupportedFunctionException|ColumnUnknownException|AmbiguousColumnException)")
+SYNTAX_ERRORS = re.compile(
+    r"(ParsingException|SQLParseException|UnsupportedFeatureException|UnsupportedFunctionException|ColumnUnknownException|AmbiguousColumnException)"
+)
 TABLE_SETTINGS = """SELECT table_name, settings['translog']['durability'], settings['translog']['sync_interval'], number_of_shards, number_of_replicas
 FROM information_schema.tables WHERE table_schema = 'doc' AND table_type = 'BASE TABLE' ORDER BY table_name"""
 
@@ -65,9 +70,11 @@ class CrateEngine(tl.Engine):
     has_txn = False
     TYPES = {"int": "INTEGER", "dec": "DOUBLE PRECISION", "text": "TEXT", "date": "TEXT"}
     DESIGN_ROW = "cratedb"
-    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"translog.durability": "ASYNC", "translog.sync_interval_ms": SYNC_INTERVAL_MS},
-                      tl.CLASS_STRICT: {"translog.durability": "REQUEST"}}
-    run_stats = tl.PostgresEngine.run_stats      # the container's cgroup counters (reads `self.cname`)
+    CLASS_SETTINGS = {
+        tl.CLASS_BOUNDED: {"translog.durability": "ASYNC", "translog.sync_interval_ms": SYNC_INTERVAL_MS},
+        tl.CLASS_STRICT: {"translog.durability": "REQUEST"},
+    }
+    run_stats = tl.PostgresEngine.run_stats  # the container's cgroup counters (reads `self.cname`)
     TABLES_REFRESHED = ("orders", "customer", "lineitem")
 
     def __init__(self, *a, **kw):
@@ -80,23 +87,47 @@ class CrateEngine(tl.Engine):
 
     def index_plan(self):
         pk = [f"{t}({', '.join(c)}) primary key" for t, c, u in tpch.INDEXES if u]
-        return pk + ["every column has the engine's default index (inverted index and doc values); CrateDB has no CREATE INDEX, so the non-unique indexes of the lane's list have no equivalent"]
+        return pk + [
+            "every column has the engine's default index (inverted index and doc values); CrateDB has no CREATE INDEX, so the non-unique indexes of the lane's list have no equivalent"
+        ]
 
     # ------------------------------------------------------------ the container
     def _connect(self, port):
         from crate import client
+
         # no retry of a failed request is added: a retried request would hide a failure inside the clock
         return client.connect(f"http://127.0.0.1:{port}", timeout=600)
 
     def _start(self, volume, data_dir=None):
         cname = f"tl-crate-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus,
-                "--memory", tl.docker_memory(self.mem_gb), "--memory-swap", tl.docker_memory(self.mem_gb), "-e", f"CRATE_HEAP_SIZE={self.heap()}", "-v", f"{volume}:/data",
-                "-p", "127.0.0.1::4200"]
+        args = [
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "-d",
+            "--name",
+            cname,
+            "--label",
+            tl.LABEL,
+            "--label",
+            tl.RUN_LABEL,
+            "--cpuset-cpus",
+            self.cpus,
+            "--memory",
+            tl.docker_memory(self.mem_gb),
+            "--memory-swap",
+            tl.docker_memory(self.mem_gb),
+            "-e",
+            f"CRATE_HEAP_SIZE={self.heap()}",
+            "-v",
+            f"{volume}:/data",
+            "-p",
+            "127.0.0.1::4200",
+        ]
         if data_dir:
             args += ["-v", f"{data_dir}:{IMPORT_PATH}:ro"]
         args += [CRATE_IMAGE, "-Cdiscovery.type=single-node", f"-Cprocessors={cpu_count(self.cpus)}"]
-        self.cname = cname      # recorded before the container exists, so close() removes it however `docker run -d` ends
+        self.cname = cname  # recorded before the container exists, so close() removes it however `docker run -d` ends
         with tl.term_deferred():
             r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
@@ -111,7 +142,10 @@ class CrateEngine(tl.Engine):
                 break
             except Exception:
                 if time.time() > deadline:
-                    raise RuntimeError("cratedb did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "cratedb did not start: "
+                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(1)
         self.cx, self.cur = cx, cur
 
@@ -135,8 +169,10 @@ class CrateEngine(tl.Engine):
         cols = tpch.TABLES[table]
         keys = next(c for t, c, u in tpch.INDEXES if t == table and u)
         body = ", ".join(f"{c} {self.TYPES[k]}" for c, k in cols) + f", PRIMARY KEY ({', '.join(keys)})"
-        return (f"CREATE TABLE {table} ({body}) CLUSTERED INTO {shards} SHARDS WITH (number_of_replicas = 0, \"translog.durability\" = 'ASYNC', "
-                f"\"translog.sync_interval\" = '{SYNC_INTERVAL_MS}ms')")
+        return (
+            f"CREATE TABLE {table} ({body}) CLUSTERED INTO {shards} SHARDS WITH (number_of_replicas = 0, \"translog.durability\" = 'ASYNC', "
+            f"\"translog.sync_interval\" = '{SYNC_INTERVAL_MS}ms')"
+        )
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
@@ -152,13 +188,17 @@ class CrateEngine(tl.Engine):
                 self.cur.execute(self.ddl(t, shards))
             self._wait_green()
             for t in tpch.LOAD_ORDER:
-                self.cur.execute(f"COPY {t} FROM 'file://{IMPORT_PATH}/{t}.tbl' WITH (format = 'csv', delimiter = '|', header = false)")
+                self.cur.execute(
+                    f"COPY {t} FROM 'file://{IMPORT_PATH}/{t}.tbl' WITH (format = 'csv', delimiter = '|', header = false)"
+                )
                 self.cur.execute(f"REFRESH TABLE {t}")
                 self.cur.execute(f"SELECT count(*) FROM {t}")
                 counts[t] = int(self.cur.fetchall()[0][0])
                 want = sum(1 for _ in open(os.path.join(data_dir, f"{t}.tbl"), "rb"))
                 if counts[t] != want:
-                    raise SystemExit(f"{t}: stored {counts[t]} of {want} rows, the load lost records (COPY skips a row it cannot read)")
+                    raise SystemExit(
+                        f"{t}: stored {counts[t]} of {want} rows, the load lost records (COPY skips a row it cannot read)"
+                    )
             self.cur.execute("ANALYZE")
             self.cur.execute("SELECT version['number'] FROM sys.nodes")
             version = self.cur.fetchall()[0][0]
@@ -166,7 +206,7 @@ class CrateEngine(tl.Engine):
             self.cx = self.cur = None
             self._stop_container()
             ok = True
-        finally:       # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its container or its volume behind
             if not ok:
                 if self.cx is not None:
                     try:
@@ -178,24 +218,56 @@ class CrateEngine(tl.Engine):
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": CRATE_IMAGE, "shards": shards, "replicas": 0}, fh)
-        return {"build_s": time.time() - t0, "rows": counts, "volume": vol, "indexes": self.index_plan(), "server_version": version,
-                "ingest_path": f"`COPY FROM` csv, `|` delimited, from the read-only mounted data root; `{shards}` shards, 0 replicas, translog ASYNC with a {SYNC_INTERVAL_MS} ms interval while loading; "
-                               f"then `REFRESH TABLE` and `ANALYZE`; `CRATE_HEAP_SIZE={self.heap()}`"}
+        return {
+            "build_s": time.time() - t0,
+            "rows": counts,
+            "volume": vol,
+            "indexes": self.index_plan(),
+            "server_version": version,
+            "ingest_path": f"`COPY FROM` csv, `|` delimited, from the read-only mounted data root; `{shards}` shards, 0 replicas, translog ASYNC with a {SYNC_INTERVAL_MS} ms interval while loading; "
+            f"then `REFRESH TABLE` and `ANALYZE`; `CRATE_HEAP_SIZE={self.heap()}`",
+        }
 
     def open(self, store, run_dir, writable):
         rec = json.load(open(os.path.join(store, "store.json")))
         self.layout = rec
         self.run_vol = f"tl_crate_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{rec['volume']}:/from:ro", "-v", f"{self.run_vol}:/to",
-                            CRATE_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "docker",
+                "run",
+                *tl.JOB_LABEL,
+                "--rm",
+                "--label",
+                tl.LABEL,
+                "--label",
+                tl.RUN_LABEL,
+                "--entrypoint",
+                "cp",
+                "-v",
+                f"{rec['volume']}:/from:ro",
+                "-v",
+                f"{self.run_vol}:/to",
+                CRATE_IMAGE,
+                "-a",
+                "/from/.",
+                "/to/",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
         self._wait_green()
         want = self.CLASS_SETTINGS[self.durability]
         for t in tpch.LOAD_ORDER:
-            sync = f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'" if "translog.sync_interval_ms" in want else ""
+            sync = (
+                f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'"
+                if "translog.sync_interval_ms" in want
+                else ""
+            )
             self.cur.execute(f"ALTER TABLE {t} SET (\"translog.durability\" = '{want['translog.durability']}'{sync})")
         self._wait_green()
 
@@ -219,12 +291,25 @@ class CrateEngine(tl.Engine):
         rows = self.cur.fetchall()
         dur = {r[1] for r in rows}
         sync = {int(r[2]) for r in rows if r[2] is not None}
-        return {"translog.durability": dur.pop() if len(dur) == 1 else "mixed", "translog.sync_interval_ms": sync.pop() if len(sync) == 1 else "mixed",
-                "tables": len(rows), "shards": sorted({r[3] for r in rows}), "replicas": sorted({str(r[4]) for r in rows}), "heap": self.heap(), "processors": cpu_count(self.cpus)}
+        return {
+            "translog.durability": dur.pop() if len(dur) == 1 else "mixed",
+            "translog.sync_interval_ms": sync.pop() if len(sync) == 1 else "mixed",
+            "tables": len(rows),
+            "shards": sorted({r[3] for r in rows}),
+            "replicas": sorted({str(r[4]) for r in rows}),
+            "heap": self.heap(),
+            "processors": cpu_count(self.cpus),
+        }
 
     def expected_settings(self):
         out = dict(self.CLASS_SETTINGS[self.durability])
-        out.update({"tables": len(tpch.LOAD_ORDER), "shards": [self.layout.get("shards", cpu_count(self.cpus))], "replicas": ["0"]})
+        out.update(
+            {
+                "tables": len(tpch.LOAD_ORDER),
+                "shards": [self.layout.get("shards", cpu_count(self.cpus))],
+                "replicas": ["0"],
+            }
+        )
         return out
 
     # ------------------------------------------------------------ statements
@@ -237,7 +322,9 @@ class CrateEngine(tl.Engine):
 
     def fetch(self, sql, params=()):
         low = sql.lower()
-        if "count(" in low or "sum(" in low:      # the checks of a write cell read aggregates: refresh first (outside the clock, they run before and after the timed section)
+        if (
+            "count(" in low or "sum(" in low
+        ):  # the checks of a write cell read aggregates: refresh first (outside the clock, they run before and after the timed section)
             for t in self.TABLES_REFRESHED:
                 self.cur.execute(f"REFRESH TABLE {t}")
         self.cur.execute(sql, params) if params else self.cur.execute(sql)
@@ -247,10 +334,12 @@ class CrateEngine(tl.Engine):
         res = self.cur.executemany(sql, list(rows))
         bad = [r for r in (res or []) if r.get("rowcount", 0) < 0 or r.get("error")]
         if bad:
-            raise RuntimeError(f"{len(bad)} of {len(rows)} items rejected, first: " + json.dumps(bad[0], default=str)[:300])
+            raise RuntimeError(
+                f"{len(bad)} of {len(rows)} items rejected, first: " + json.dumps(bad[0], default=str)[:300]
+            )
 
     def begin(self):
-        pass        # no multi-statement transaction (see the module text)
+        pass  # no multi-statement transaction (see the module text)
 
     def commit(self):
         pass

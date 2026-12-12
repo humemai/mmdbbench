@@ -3,6 +3,7 @@
 A freeze that gains a column through a new lane (the dense rows carry `host` and `image`) turns a missing key into a blank cell: `csv.DictReader` gives
 "" where a missing column gave None, and every entry built from `rs[0].get("host")` changed from null to "" with no row of its table touched.
 Source-level and light: no entry dict literal in export_web.py may take `host` or `image` from a bare `.get(...)`. Run with pytest, or as plain functions."""
+
 import ast
 from pathlib import Path
 
@@ -17,8 +18,16 @@ def _bare_gets():
         if not isinstance(node, ast.Dict):
             continue
         for k, v in zip(node.keys, node.values):
-            if isinstance(k, ast.Constant) and k.value in FIELDS and isinstance(v, ast.Call) and isinstance(v.func, ast.Attribute) and v.func.attr == "get" \
-                    and v.args and isinstance(v.args[0], ast.Constant) and v.args[0].value in FIELDS:
+            if (
+                isinstance(k, ast.Constant)
+                and k.value in FIELDS
+                and isinstance(v, ast.Call)
+                and isinstance(v.func, ast.Attribute)
+                and v.func.attr == "get"
+                and v.args
+                and isinstance(v.args[0], ast.Constant)
+                and v.args[0].value in FIELDS
+            ):
                 found.append((k.value, v.lineno))
     return found
 

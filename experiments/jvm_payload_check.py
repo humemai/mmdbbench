@@ -26,6 +26,7 @@ is not a finding and is not reported.
 
 Usage:  python jvm_payload_check.py [paths...]     # exit 1 on any finding
 """
+
 import ast
 import os
 import sys
@@ -34,8 +35,12 @@ import sys
 # these is always waste: every one of them takes a NumPy array directly.
 # Unambiguous: nothing but the bindings defines these names.
 SINKS = {
-    "to_java_float_array", "to_java_int_array", "to_java_byte_array",
-    "create_vertices", "new_edges", "JArray",
+    "to_java_float_array",
+    "to_java_int_array",
+    "to_java_byte_array",
+    "create_vertices",
+    "new_edges",
+    "JArray",
 }
 
 # AMBIGUOUS BY NAME, so they are matched on their RECEIVER as well. The first
@@ -65,7 +70,7 @@ def _call_name(node):
     """The bare name of what is being called, through one layer of attribute
     access and through `JArray(JFloat)(x)`, which is a call on a call."""
     f = node.func
-    while isinstance(f, ast.Call):        # JArray(JInt)(payload)
+    while isinstance(f, ast.Call):  # JArray(JInt)(payload)
         f = f.func
     if isinstance(f, ast.Attribute):
         return f.attr
@@ -77,8 +82,7 @@ def _call_name(node):
 def _tolist_calls(node):
     """Every `<expr>.tolist()` anywhere inside this subtree."""
     for sub in ast.walk(node):
-        if (isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute)
-                and sub.func.attr == "tolist"):
+        if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute) and sub.func.attr == "tolist":
             yield sub
 
 
@@ -109,9 +113,7 @@ def _is_property_setter(node):
     argument, which is exactly what this excludes."""
     if not isinstance(node.func, ast.Attribute):
         return False
-    return (len(node.args) >= 2
-            and isinstance(node.args[0], ast.Constant)
-            and isinstance(node.args[0].value, str))
+    return len(node.args) >= 2 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)
 
 
 def _scopes(tree):
@@ -140,9 +142,8 @@ def _scopes(tree):
         stack = list(body) if isinstance(body, list) else [body]
         while stack:
             node = stack.pop()
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef,
-                                 ast.ClassDef, ast.Lambda)):
-                scopes.append(node)          # its own namespace, seen separately
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                scopes.append(node)  # its own namespace, seen separately
                 continue
             own.append(node)
             for child in ast.iter_child_nodes(node):
@@ -203,20 +204,21 @@ def check_file(path):
                 continue
             name = _call_name(node)
             if name in SINKS:
-                why = (f"a .tolist() result reaches {name}(), which takes the "
-                       f"NumPy array directly and crosses it in one copy")
+                why = f"a .tolist() result reaches {name}(), which takes the NumPy array directly and crosses it in one copy"
             elif name in RECEIVER_SINKS and _receiver_is_a_database(node):
-                why = (f"a .tolist() result reaches {name}() on a database handle; "
-                       f"pass the NumPy array and it crosses in one copy")
+                why = f"a .tolist() result reaches {name}() on a database handle; pass the NumPy array and it crosses in one copy"
             elif name in SETTERS and _is_property_setter(node):
                 for arg in node.args[1:]:
-                    if (isinstance(arg, ast.Call)
-                            and isinstance(arg.func, ast.Attribute)
-                            and arg.func.attr == "tolist"):
-                        found.add((path, arg.lineno,
-                                   "a .tolist() result is passed to .set(); a Vertex "
-                                   "or Document property wants to_java_float_array/"
-                                   "to_java_int_array, which take NumPy directly"))
+                    if isinstance(arg, ast.Call) and isinstance(arg.func, ast.Attribute) and arg.func.attr == "tolist":
+                        found.add(
+                            (
+                                path,
+                                arg.lineno,
+                                "a .tolist() result is passed to .set(); a Vertex "
+                                "or Document property wants to_java_float_array/"
+                                "to_java_int_array, which take NumPy directly",
+                            )
+                        )
                 continue
             else:
                 continue
@@ -230,8 +232,7 @@ def _iter_py(paths):
         if os.path.isfile(p) and p.endswith(".py"):
             yield p
         for root, dirs, files in os.walk(p):
-            dirs[:] = [d for d in dirs
-                       if d not in {"__pycache__", ".venv", "node_modules", ".git"}]
+            dirs[:] = [d for d in dirs if d not in {"__pycache__", ".venv", "node_modules", ".git"}]
             for f in files:
                 if f.endswith(".py"):
                     yield os.path.join(root, f)
@@ -242,7 +243,7 @@ def _iter_py(paths):
 # this one has already been wrong twice -- it missed F116 itself (the .tolist()
 # was bound to a local one statement before the sink), then flagged an
 # unrelated SurrealDB arm (module-wide name scoping). Both are in here.
-_MUST_FLAG = '''
+_MUST_FLAG = """
 def f116(b, vecs):                                   # e2_hybrid, pre-fix
     rows = [{"pid": i, "embedding": vecs[i].tolist()} for i in range(len(vecs))]
     return b.create_vertices("Product", rows)
@@ -259,9 +260,9 @@ def sparse(jpype, idxs):                             # l3_sparse shape
 
 def bulk(db, vecs):                                  # Database.insert_many
     db.insert_many("Article", [{"e": vecs[i].tolist()} for i in range(3)])
-'''
+"""
 
-_MUST_NOT_FLAG = '''
+_MUST_NOT_FLAG = """
 def mongo(coll, vecs):                               # pymongo wants lists
     coll.insert_many([{"e": vecs[i].tolist()} for i in range(3)], ordered=False)
 
@@ -284,14 +285,14 @@ def neo4j(s, vecs):
 def surreal_then_arcade(self, vecs, b):              # the scoping false positive
     rows = [{"id": i, "e": vecs[i].tolist()} for i in range(3)]
     self.db.insert("product", rows)
-'''
+"""
 
 
 def selftest():
     import tempfile
+
     ok = True
-    for label, src, expect in (("must flag", _MUST_FLAG, 5),
-                               ("must not flag", _MUST_NOT_FLAG, 0)):
+    for label, src, expect in (("must flag", _MUST_FLAG, 5), ("must not flag", _MUST_NOT_FLAG, 0)):
         with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as fh:
             fh.write(src)
             tmp = fh.name
@@ -299,7 +300,7 @@ def selftest():
             n = len(check_file(tmp))
         finally:
             os.unlink(tmp)
-        good = (n == expect)
+        good = n == expect
         ok &= good
         print(f"  {label:<16} {n} finding(s), expected {expect}   {'ok' if good else 'BROKEN'}")
     print("\nselftest " + ("passed" if ok else "FAILED -- the check has gone blind"))
@@ -325,8 +326,9 @@ def main(argv):
         print(f"  PAYLOAD  {rel}:{line}  {why}")
     print(f"\n{len(found)} list-into-the-JVM site(s) across {n} file(s)")
     if not found:
-        print("  (a .tolist() on its way to Qdrant, Milvus, Chroma or MongoDB is not "
-              "a finding: those clients want Python lists)")
+        print(
+            "  (a .tolist() on its way to Qdrant, Milvus, Chroma or MongoDB is not a finding: those clients want Python lists)"
+        )
     return 1 if found else 0
 
 

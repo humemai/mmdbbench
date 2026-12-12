@@ -46,6 +46,7 @@ write buffers from the container's limit itself (its startup log prints `Memory 
 Capabilities, run and never timed: replace a whole document (`UPDATE $rid CONTENT $doc`), a transaction with rollback (`BEGIN TRANSACTION; DELETE $rid; CANCEL TRANSACTION;`), distinct values of a nested field
 (`GROUP BY open_access.oa_status`), a join-like lookup (a record link followed with `FETCH`), time to live (`DEFINE TABLE ... EXPIRE`, run on the copy; the parse error is the evidence) and text search (the text lane's, as for every engine).
 """
+
 import json
 import os
 import re
@@ -64,17 +65,22 @@ import table_engines as tl  # noqa: E402
 import surreal_common  # noqa: E402
 
 # surrealdb/surrealdb v3.2.6 by digest (the tag can move, the digest cannot): the pin of every served SurrealDB arm of the repository (`runner.BACKENDS`, COMPARATORS.md).
-IMAGE = os.environ.get("DOCLANES_SURREALDB_IMAGE", "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3")
+IMAGE = os.environ.get(
+    "DOCLANES_SURREALDB_IMAGE",
+    "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",
+)
 NS, DBNAME = "bench", "docs"
 LOAD_BATCH = 1000
-NONROOT = "65532:65532"      # the user the image runs as; a new volume is owned by root
+NONROOT = "65532:65532"  # the user the image runs as; a new volume is owned by root
 # The server's own words for a write that lost the optimistic check of the RocksDB storage layer: "Transaction conflict: Operation failed. Try again." and the "MemTable only contains changes newer than"
 # text (seen at the 5,049,342nd sequence number of a 1,000,000-work load, 2026-12-05). The transaction was rolled back, so the statement did not commit and the same statement may be sent again.
 CONFLICT_MARKS = ("transaction conflict", "try again")
-LOAD_CONFLICT_TRIES = 8      # attempts per load statement (the first one and seven retries); a statement that still conflicts after them fails the load
-INDEX_BUILD_WAIT_S = 4 * 3600    # how long the class waits for one index to become `ready`; after that the load fails with the last status
+LOAD_CONFLICT_TRIES = 8  # attempts per load statement (the first one and seven retries); a statement that still conflicts after them fails the load
+INDEX_BUILD_WAIT_S = (
+    4 * 3600
+)  # how long the class waits for one index to become `ready`; after that the load fails with the last status
 INDEX_POLL_S = 5.0
-LOAD_CONFLICT_BACKOFF_S = 0.5    # sleep before retry k is k times this (0.5 s, 1 s, ..., 3.5 s)
+LOAD_CONFLICT_BACKOFF_S = 0.5  # sleep before retry k is k times this (0.5 s, 1 s, ..., 3.5 s)
 
 
 def is_transient_conflict(exc):
@@ -93,32 +99,74 @@ class DocSurreal(de.DocBase, tl.Engine):
     REPLACE_STMT = "UPDATE $rid CONTENT $doc"
     # `sync` is the RocksDB path option of `surreal start`; the keys below are what the startup log prints for it (read back, never assumed)
     SYNC_OPTION = {tl.CLASS_BOUNDED: "1s", tl.CLASS_STRICT: "every"}
-    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000},
-                      tl.CLASS_STRICT: {"sync_mode": "every transaction commit"}}
-    INDEXES = [("ix_ty", "type, publication_year, cited_by_count"), ("ix_cbc", "cited_by_count"), ("ix_oa", "open_access.oa_status, publication_year"),
-               ("ix_doi", "ids.doi"), ("ix_topics", "topics[*].id")]
+    CLASS_SETTINGS = {
+        tl.CLASS_BOUNDED: {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000},
+        tl.CLASS_STRICT: {"sync_mode": "every transaction commit"},
+    }
+    INDEXES = [
+        ("ix_ty", "type, publication_year, cited_by_count"),
+        ("ix_cbc", "cited_by_count"),
+        ("ix_oa", "open_access.oa_status, publication_year"),
+        ("ix_doi", "ids.doi"),
+        ("ix_topics", "topics[*].id"),
+    ]
 
     def index_plan(self):
-        return ["works: record id = work id (primary key)"] + [f"DEFINE INDEX {n} ON works FIELDS {f}" for n, f in self.INDEXES] + [
-            "D13 is a half-open range on ids.doi (served by ix_doi); string::starts_with is not used (no range access on this server)"]
+        return (
+            ["works: record id = work id (primary key)"]
+            + [f"DEFINE INDEX {n} ON works FIELDS {f}" for n, f in self.INDEXES]
+            + [
+                "D13 is a half-open range on ids.doi (served by ix_doi); string::starts_with is not used (no range access on this server)"
+            ]
+        )
 
     # ------------------------------------------------------------ container
     def _rid(self, key):
         from surrealdb import RecordID
+
         return RecordID(self.TABLE, key)
 
     def _start(self, volume):
         """Start the server on `volume` (mounted at /store, outside the image's own volumes so that the chown of the volume stays) and connect."""
         cname = f"tl-sdb-{uuid.uuid4().hex[:10]}"
         path = f"rocksdb:/store/db?sync={self.SYNC_OPTION[self.durability]}"
-        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
-                "-v", f"{volume}:/store", "-p", "127.0.0.1::8000", IMAGE, "start", "--user", "root", "--pass", "root", "--log", "info", "--no-banner", path]
+        args = [
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "-d",
+            "--name",
+            cname,
+            "--label",
+            tl.LABEL,
+            "--label",
+            tl.RUN_LABEL,
+            "--cpuset-cpus",
+            self.cpus,
+            "--memory",
+            tl.docker_memory(self.mem_gb),
+            "-v",
+            f"{volume}:/store",
+            "-p",
+            "127.0.0.1::8000",
+            IMAGE,
+            "start",
+            "--user",
+            "root",
+            "--pass",
+            "root",
+            "--log",
+            "info",
+            "--no-banner",
+            path,
+        ]
         r = tl.subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
         self.cname = cname
         port = int(tl._sh("docker", "port", cname, "8000/tcp").stdout.split("\n")[0].split(":")[-1].strip())
         import surreal_common
+
         deadline = time.time() + 180
         while True:
             try:
@@ -139,7 +187,21 @@ class DocSurreal(de.DocBase, tl.Engine):
     def _prepare_volume(self, vol):
         """A new volume is owned by root and the server runs as `nonroot`: give it to that user. The postgres image of the harness only supplies `chown` and `cp`."""
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
-        tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "chown", "-v", f"{vol}:/d", tl.PG_IMAGE, NONROOT, "/d")
+        tl._sh(
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "--rm",
+            "--label",
+            tl.RUN_LABEL,
+            "--entrypoint",
+            "chown",
+            "-v",
+            f"{vol}:/d",
+            tl.PG_IMAGE,
+            NONROOT,
+            "/d",
+        )
 
     def _retry_conflict(self, sql, vars=None):
         """One statement of the load. A conflict the server marks as retryable rolled the whole statement back (one transaction), so sending it again cannot store a work twice; the count of
@@ -151,7 +213,10 @@ class DocSurreal(de.DocBase, tl.Engine):
                 if not is_transient_conflict(e) or attempt == LOAD_CONFLICT_TRIES:
                     raise
                 self.load_conflict_retries += 1
-                print(f"surrealdb load: transient conflict on attempt {attempt} of {LOAD_CONFLICT_TRIES}, retrying the statement ({self.load_conflict_retries} so far): {str(e)[:160]}", flush=True)
+                print(
+                    f"surrealdb load: transient conflict on attempt {attempt} of {LOAD_CONFLICT_TRIES}, retrying the statement ({self.load_conflict_retries} so far): {str(e)[:160]}",
+                    flush=True,
+                )
                 time.sleep(LOAD_CONFLICT_BACKOFF_S * attempt)
 
     def _load_statement(self, batch):
@@ -174,7 +239,9 @@ class DocSurreal(de.DocBase, tl.Engine):
             if st == "ready":
                 return last
             if st == "error" or time.time() > deadline:
-                raise SystemExit(f"index {name} is {st} ({last}) after {'its build failed' if st == 'error' else 'the wait of ' + str(INDEX_BUILD_WAIT_S) + ' s'}")
+                raise SystemExit(
+                    f"index {name} is {st} ({last}) after {'its build failed' if st == 'error' else 'the wait of ' + str(INDEX_BUILD_WAIT_S) + ' s'}"
+                )
             time.sleep(INDEX_POLL_S)
 
     def load(self, data_dir, store):
@@ -212,20 +279,61 @@ class DocSurreal(de.DocBase, tl.Engine):
         tl._sh("docker", "stop", "-t", "120", self.cname)
         tl._sh("docker", "rm", "-f", self.cname)
         self.cname = None
-        du = tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--entrypoint", "du", "-v", f"{vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d", check=False).stdout.split()
+        du = tl._sh(
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "--rm",
+            "--entrypoint",
+            "du",
+            "-v",
+            f"{vol}:/d:ro",
+            tl.PG_IMAGE,
+            "-sb",
+            "/d",
+            check=False,
+        ).stdout.split()
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": IMAGE}, fh)
-        return {"build_s": time.time() - t0, "rows": {"works": n}, "volume": vol, "store_bytes": int(du[0]) if du else None, "indexes": self.index_plan(),
-                "load_conflict_retries": self.load_conflict_retries,
-                "ingest_path": f"`INSERT INTO works $docs RETURN NONE`, {LOAD_BATCH} works per statement over the WebSocket RPC (the bulk form of INSERT); indexes defined after the load (`DEFINE INDEX ... CONCURRENTLY`, then polled until `ready`); "
-                               f"RocksDB `sync={self.SYNC_OPTION[self.durability]}` (class `{self.durability}`); a statement the server rejects as a transient transaction conflict is sent again, at most {LOAD_CONFLICT_TRIES} attempts"}
+        return {
+            "build_s": time.time() - t0,
+            "rows": {"works": n},
+            "volume": vol,
+            "store_bytes": int(du[0]) if du else None,
+            "indexes": self.index_plan(),
+            "load_conflict_retries": self.load_conflict_retries,
+            "ingest_path": f"`INSERT INTO works $docs RETURN NONE`, {LOAD_BATCH} works per statement over the WebSocket RPC (the bulk form of INSERT); indexes defined after the load (`DEFINE INDEX ... CONCURRENTLY`, then polled until `ready`); "
+            f"RocksDB `sync={self.SYNC_OPTION[self.durability]}` (class `{self.durability}`); a statement the server rejects as a transient transaction conflict is sent again, at most {LOAD_CONFLICT_TRIES} attempts",
+        }
 
     def open(self, store, run_dir, writable):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_sdb_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
-                               tl.PG_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        r = tl.subprocess.run(
+            [
+                "docker",
+                "run",
+                *tl.JOB_LABEL,
+                "--rm",
+                "--label",
+                tl.LABEL,
+                "--label",
+                tl.RUN_LABEL,
+                "--entrypoint",
+                "cp",
+                "-v",
+                f"{vol}:/from:ro",
+                "-v",
+                f"{self.run_vol}:/to",
+                tl.PG_IMAGE,
+                "-a",
+                "/from/.",
+                "/to/",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
@@ -244,11 +352,12 @@ class DocSurreal(de.DocBase, tl.Engine):
             if getattr(self, "run_vol", None):
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 
-    run_stats_cgroup = tl.PostgresEngine.run_stats      # the cgroup read of the server container (peak memory, cpu seconds, bytes moved) is the same for every served engine
+    run_stats_cgroup = tl.PostgresEngine.run_stats  # the cgroup read of the server container (peak memory, cpu seconds, bytes moved) is the same for every served engine
 
     def run_stats(self):
         out = self.run_stats_cgroup()
         import surreal_common
+
         surreal_common.stamp_reconnects(out, self)
         return out
 
@@ -262,8 +371,11 @@ class DocSurreal(de.DocBase, tl.Engine):
         out["sync_mode"] = m.group(1).strip() if m else None
         m = re.search(r"Background write-ahead-log flushing: enabled \(interval=(\d+)ms\)", log)
         out["wal_flush_interval_ms"] = int(m.group(1)) if m else None
-        for key, pat in (("memory_limit_bytes", r"total memory limit: (\d+)"), ("block_cache_bytes", r"Memory manager: block cache size: (\d+)"),
-                         ("write_buffer_bytes", r"write buffer size: (\d+)")):
+        for key, pat in (
+            ("memory_limit_bytes", r"total memory limit: (\d+)"),
+            ("block_cache_bytes", r"Memory manager: block cache size: (\d+)"),
+            ("write_buffer_bytes", r"write buffer size: (\d+)"),
+        ):
             m = re.search(pat, log)
             out[key] = int(m.group(1)) if m else None
         out["container_memory_gb"] = self.mem_gb
@@ -277,6 +389,7 @@ class DocSurreal(de.DocBase, tl.Engine):
     def _doc(self, r):
         """A stored work as the lane compares it: the record id of `id` turned into the key string."""
         import surreal_common
+
         d = surreal_common.unnull(dict(r))
         rid = d.get("id")
         if rid is not None and not isinstance(rid, str):
@@ -293,7 +406,9 @@ class DocSurreal(de.DocBase, tl.Engine):
     def present_ids(self, ids):
         out = []
         for i in range(0, len(ids), de.IDS_CHUNK):
-            out += self.cx.query("SELECT VALUE record::id(id) FROM $r", {"r": [self._rid(k) for k in ids[i:i + de.IDS_CHUNK]]}).execute()[-1]
+            out += self.cx.query(
+                "SELECT VALUE record::id(id) FROM $r", {"r": [self._rid(k) for k in ids[i : i + de.IDS_CHUNK]]}
+            ).execute()[-1]
         return out
 
     # ------------------------------------------------------------ OLTP
@@ -310,57 +425,110 @@ class DocSurreal(de.DocBase, tl.Engine):
         self.cx.query("INSERT INTO works $docs RETURN NONE", {"docs": surreal_common.with_null(docs)}).execute()
 
     def d04a(self, key, status, cbc):
-        self.cx.query("UPDATE $rid SET open_access.oa_status = $s, cited_by_count = $c RETURN NONE", {"rid": self._rid(key), "s": status, "c": cbc}).execute()
+        self.cx.query(
+            "UPDATE $rid SET open_access.oa_status = $s, cited_by_count = $c RETURN NONE",
+            {"rid": self._rid(key), "s": status, "c": cbc},
+        ).execute()
 
     def d04b(self, key, i, value):
-        self.cx.query("UPDATE $rid SET authorships[$i].is_corresponding = $v RETURN NONE", {"rid": self._rid(key), "i": int(i), "v": value}).execute()
+        self.cx.query(
+            "UPDATE $rid SET authorships[$i].is_corresponding = $v RETURN NONE",
+            {"rid": self._rid(key), "i": int(i), "v": value},
+        ).execute()
 
     def d05(self, key, keyword):
-        self.cx.query("UPDATE $rid SET keywords += $kw, cited_by_count = (cited_by_count ?? 0) + 1 RETURN NONE", {"rid": self._rid(key), "kw": keyword}).execute()
+        self.cx.query(
+            "UPDATE $rid SET keywords += $kw, cited_by_count = (cited_by_count ?? 0) + 1 RETURN NONE",
+            {"rid": self._rid(key), "kw": keyword},
+        ).execute()
 
     def d06(self, key, cbc, t):
-        self.cx.query("UPSERT $rid SET cited_by_count = $c, type = $t RETURN NONE", {"rid": self._rid(key), "c": cbc, "t": t}).execute()
+        self.cx.query(
+            "UPSERT $rid SET cited_by_count = $c, type = $t RETURN NONE", {"rid": self._rid(key), "c": cbc, "t": t}
+        ).execute()
 
     def d07a(self, y, t, c):
-        return len(self.cx.query("DELETE works WHERE publication_year = $y AND type = $t AND cited_by_count >= $c RETURN BEFORE", {"y": y, "t": t, "c": c}).execute()[-1])
+        return len(
+            self.cx.query(
+                "DELETE works WHERE publication_year = $y AND type = $t AND cited_by_count >= $c RETURN BEFORE",
+                {"y": y, "t": t, "c": c},
+            ).execute()[-1]
+        )
 
     def d07b(self, key):
         return len(self.cx.query("DELETE $rid RETURN BEFORE", {"rid": self._rid(key)}).execute()[-1])
 
     def replace_doc(self, key, doc):
-        self.cx.query(self.REPLACE_STMT + " RETURN NONE", {"rid": self._rid(key), "doc": surreal_common.with_null(doc)}).execute()
+        self.cx.query(
+            self.REPLACE_STMT + " RETURN NONE", {"rid": self._rid(key), "doc": surreal_common.with_null(doc)}
+        ).execute()
 
     # ------------------------------------------------------------ OLAP
     def d08(self, t, y):
         # the ordered field is in the select list (a rule of this server's parser)
-        return [r["id"] for r in self.cx.query("SELECT record::id(id) AS id, cited_by_count FROM works WHERE type = $t AND publication_year = $y "
-                                               "ORDER BY cited_by_count DESC, id LIMIT 20", {"t": t, "y": y}).execute()[-1]]
+        return [
+            r["id"]
+            for r in self.cx.query(
+                "SELECT record::id(id) AS id, cited_by_count FROM works WHERE type = $t AND publication_year = $y ORDER BY cited_by_count DESC, id LIMIT 20",
+                {"t": t, "y": y},
+            ).execute()[-1]
+        ]
 
     def d09(self, lo, hi):
-        return [r["id"] for r in self.cx.query("SELECT record::id(id) AS id FROM works WHERE cited_by_count >= $lo AND cited_by_count < $hi ORDER BY id LIMIT 100", {"lo": lo, "hi": hi}).execute()[-1]]
+        return [
+            r["id"]
+            for r in self.cx.query(
+                "SELECT record::id(id) AS id FROM works WHERE cited_by_count >= $lo AND cited_by_count < $hi ORDER BY id LIMIT 100",
+                {"lo": lo, "hi": hi},
+            ).execute()[-1]
+        ]
 
     def d10(self, s, y):
-        return [{"id": r["id"], "oa_status": r.get("oa_status"), "cited_by_count": r.get("cited_by_count")} for r in surreal_common.unnull(self.cx.query(
-            "SELECT record::id(id) AS id, open_access.oa_status AS oa_status, cited_by_count FROM works WHERE open_access.oa_status = $s AND publication_year >= $y "
-            "ORDER BY id LIMIT 100", {"s": s, "y": y}).execute()[-1])]
+        return [
+            {"id": r["id"], "oa_status": r.get("oa_status"), "cited_by_count": r.get("cited_by_count")}
+            for r in surreal_common.unnull(
+                self.cx.query(
+                    "SELECT record::id(id) AS id, open_access.oa_status AS oa_status, cited_by_count FROM works WHERE open_access.oa_status = $s AND publication_year >= $y "
+                    "ORDER BY id LIMIT 100",
+                    {"s": s, "y": y},
+                ).execute()[-1]
+            )
+        ]
 
     def d11(self, t):
-        return [r["id"] for r in self.cx.query("SELECT record::id(id) AS id FROM works WHERE topics.id CONTAINS $t ORDER BY id LIMIT 100", {"t": t}).execute()[-1]]
+        return [
+            r["id"]
+            for r in self.cx.query(
+                "SELECT record::id(id) AS id FROM works WHERE topics.id CONTAINS $t ORDER BY id LIMIT 100", {"t": t}
+            ).execute()[-1]
+        ]
 
     def d12(self):
-        return [{"type": r["type"], "count": int(r["c"]), "sum": int(r["s"]), "avg": float(r["a"])} for r in self.cx.query(
-            "SELECT type, count() AS c, math::sum(cited_by_count) AS s, math::mean(cited_by_count) AS a FROM works GROUP BY type ORDER BY type").execute()[-1]]
+        return [
+            {"type": r["type"], "count": int(r["c"]), "sum": int(r["s"]), "avg": float(r["a"])}
+            for r in self.cx.query(
+                "SELECT type, count() AS c, math::sum(cited_by_count) AS s, math::mean(cited_by_count) AS a FROM works GROUP BY type ORDER BY type"
+            ).execute()[-1]
+        ]
 
     def d13(self, prefix):
         # the anchored prefix as a half-open range: [prefix, prefix with its last character raised by one)
         hi = prefix[:-1] + chr(ord(prefix[-1]) + 1)
-        return [r["id"] for r in self.cx.query("SELECT record::id(id) AS id FROM works WHERE ids.doi >= $lo AND ids.doi < $hi ORDER BY id LIMIT 100", {"lo": prefix, "hi": hi}).execute()[-1]]
+        return [
+            r["id"]
+            for r in self.cx.query(
+                "SELECT record::id(id) AS id FROM works WHERE ids.doi >= $lo AND ids.doi < $hi ORDER BY id LIMIT 100",
+                {"lo": prefix, "hi": hi},
+            ).execute()[-1]
+        ]
 
     # ------------------------------------------------------------ capabilities
     def cap_txn_rollback(self, doc):
         n = self.count()
         try:
-            self.cx.query("BEGIN TRANSACTION; DELETE $rid; CANCEL TRANSACTION;", {"rid": self._rid(doc["id"])}).execute()
+            self.cx.query(
+                "BEGIN TRANSACTION; DELETE $rid; CANCEL TRANSACTION;", {"rid": self._rid(doc["id"])}
+            ).execute()
         except Exception as e:  # noqa: BLE001
             # the 3.x client raises for the statements of a cancelled transaction ("The query was not executed due to a cancelled transaction"): that is the rollback working
             if "cancelled transaction" not in str(e):
@@ -370,7 +538,9 @@ class DocSurreal(de.DocBase, tl.Engine):
         return "BEGIN TRANSACTION; DELETE $rid; CANCEL TRANSACTION; the work is still there"
 
     def cap_nested_distinct(self, doc):
-        if not self.cx.query("SELECT open_access.oa_status AS s FROM works GROUP BY open_access.oa_status").execute()[-1]:
+        if not self.cx.query("SELECT open_access.oa_status AS s FROM works GROUP BY open_access.oa_status").execute()[
+            -1
+        ]:
             raise RuntimeError("no value")
         return "SELECT open_access.oa_status AS s FROM works GROUP BY open_access.oa_status"
 
@@ -394,5 +564,5 @@ class DocSurreal(de.DocBase, tl.Engine):
         raise RuntimeError(f"{sql} was accepted; expiry of records was not verified")
 
 
-de.ENGINES[DocSurreal.name] = DocSurreal      # registered here, so document_engines.py needs one import line
+de.ENGINES[DocSurreal.name] = DocSurreal  # registered here, so document_engines.py needs one import line
 de.STUBS.pop(DocSurreal.name, None)

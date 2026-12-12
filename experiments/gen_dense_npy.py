@@ -20,6 +20,7 @@ Usage:
   uv run --no-project --with h5py --with numpy python gen_dense_npy.py sift
   uv run --no-project --with h5py --with numpy python gen_dense_npy.py deep
 """
+
 import os
 import sys
 
@@ -34,12 +35,16 @@ ROOT = os.environ.get("BENCH_PREP_DATA", os.path.join(HERE, "data"))
 
 # corpus -> (hdf5 basename, directory under data/, {hdf5 key: output suffix})
 CORPORA = {
-    "sift": ("sift-128-euclidean.hdf5", "dense",
-             {"train": "sift_train", "test": "sift_test",
-              "neighbors": "sift_neighbors"}),
-    "deep": ("deep-image-96-angular.hdf5", "deep10m",
-             {"train": "deep_base", "test": "deep_query",
-              "neighbors": "deep_gt"}),
+    "sift": (
+        "sift-128-euclidean.hdf5",
+        "dense",
+        {"train": "sift_train", "test": "sift_test", "neighbors": "sift_neighbors"},
+    ),
+    "deep": (
+        "deep-image-96-angular.hdf5",
+        "deep10m",
+        {"train": "deep_base", "test": "deep_query", "neighbors": "deep_gt"},
+    ),
 }
 DTYPE = {"train": np.float32, "test": np.float32, "neighbors": np.int64}
 CHUNK = 500_000
@@ -52,8 +57,7 @@ def main(name):
     d = os.path.join(ROOT, subdir)
     src = os.path.join(d, h5)
     if not os.path.exists(src):
-        sys.exit(f"{src} not found; download it first:\n"
-                 f"  curl -L -o {src} https://ann-benchmarks.com/{h5}")
+        sys.exit(f"{src} not found; download it first:\n  curl -L -o {src} https://ann-benchmarks.com/{h5}")
     with h5py.File(src, "r") as f:
         for key, stem in outputs.items():
             ds = f[key]
@@ -61,11 +65,9 @@ def main(name):
             # is 9.99M x 96 float32, and materializing it whole costs 3.8 GiB of
             # anon on top of whatever h5py buffers. Same reason l3d_dense reads
             # it in chunks at load time.
-            out = np.lib.format.open_memmap(
-                os.path.join(d, stem + ".npy"), mode="w+",
-                dtype=DTYPE[key], shape=ds.shape)
+            out = np.lib.format.open_memmap(os.path.join(d, stem + ".npy"), mode="w+", dtype=DTYPE[key], shape=ds.shape)
             for s in range(0, ds.shape[0], CHUNK):
-                out[s:s + CHUNK] = ds[s:s + CHUNK]
+                out[s : s + CHUNK] = ds[s : s + CHUNK]
             out.flush()
             print(stem, out.shape, out.dtype)
             del out

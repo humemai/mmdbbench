@@ -23,6 +23,7 @@ members' read-backs are on the row.
 Atomicity (CM10): the failure is injected after the record write and before the vector write. The record store has committed, and nothing takes it back, so the torn count is the number
 of trials (the 26.12 result was 40 of 40 on both stacks).
 """
+
 import contextlib
 import json
 import os
@@ -53,8 +54,8 @@ class Clock:
 
     def __init__(self):
         self.inside = self.total = 0.0
-        self.depth = 0      # inside an operation (the calls of the checks, the load and the state read are not part of an operation's time)
-        self.muted = 0      # inside a validation read (CM01 and CM03 run after CM08 and CM09 to see that an id is there or gone): an operation that runs, but is not counted
+        self.depth = 0  # inside an operation (the calls of the checks, the load and the state read are not part of an operation's time)
+        self.muted = 0  # inside a validation read (CM01 and CM03 run after CM08 and CM09 to see that an id is there or gone): an operation that runs, but is not counted
 
     def wrap(self, obj, names):
         for n in names:
@@ -67,10 +68,12 @@ class Clock:
                 finally:
                     if self.depth and not self.muted:
                         self.inside += time.perf_counter() - t0
+
             setattr(obj, n, timed)
 
 
 # ---------------------------------------------------------------- records: SQLite
+
 
 class Records:
     PUBLIC = ("load", "get", "bump", "read_bump", "insert", "delete", "filtered", "totals", "all_rows", "close")
@@ -81,7 +84,9 @@ class Records:
         self.cx.execute(f"PRAGMA synchronous={synchronous}")
 
     def load(self, rec):
-        self.cx.execute("CREATE TABLE records (id INTEGER PRIMARY KEY, title TEXT, year INTEGER, court TEXT, cites INTEGER, views INTEGER, valid INTEGER)")
+        self.cx.execute(
+            "CREATE TABLE records (id INTEGER PRIMARY KEY, title TEXT, year INTEGER, court TEXT, cites INTEGER, views INTEGER, valid INTEGER)"
+        )
         self.cx.execute("CREATE INDEX ix_records_year ON records (year)")
         self.cx.execute("BEGIN")
         self.cx.executemany("INSERT INTO records VALUES (?,?,?,?,?,?,?)", rec)
@@ -89,7 +94,16 @@ class Records:
         self.cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     def get(self, ids, cols=REC):
-        by = {r[0]: r for r in self.cx.execute(f"SELECT {cols} FROM records WHERE id IN ({','.join('?' * len(ids))})", list(ids))} if ids else {}
+        by = (
+            {
+                r[0]: r
+                for r in self.cx.execute(
+                    f"SELECT {cols} FROM records WHERE id IN ({','.join('?' * len(ids))})", list(ids)
+                )
+            }
+            if ids
+            else {}
+        )
         return by
 
     def bump(self, ids):
@@ -99,7 +113,9 @@ class Records:
 
     def read_bump(self, i):
         self.cx.execute("BEGIN")
-        row = self.cx.execute("SELECT id, title, year, court, cites, views, valid FROM records WHERE id = ?", [i]).fetchone()
+        row = self.cx.execute(
+            "SELECT id, title, year, court, cites, views, valid FROM records WHERE id = ?", [i]
+        ).fetchone()
         self.cx.execute("UPDATE records SET views = views + 1, valid = 1 WHERE id = ?", [i])
         self.cx.execute("COMMIT")
         return list(row)
@@ -117,17 +133,28 @@ class Records:
     def filtered(self, ids, year_min):
         if not ids:
             return []
-        return [list(r) for r in self.cx.execute(f"SELECT {REC} FROM records WHERE id IN ({','.join('?' * len(ids))}) AND year >= ? ORDER BY cites DESC, id ASC LIMIT {K}", [*ids, year_min])]
+        return [
+            list(r)
+            for r in self.cx.execute(
+                f"SELECT {REC} FROM records WHERE id IN ({','.join('?' * len(ids))}) AND year >= ? ORDER BY cites DESC, id ASC LIMIT {K}",
+                [*ids, year_min],
+            )
+        ]
 
     def totals(self):
-        return self.cx.execute("SELECT count(*), coalesce(sum(views), 0), coalesce(sum(valid), 0) FROM records").fetchone()
+        return self.cx.execute(
+            "SELECT count(*), coalesce(sum(views), 0), coalesce(sum(valid), 0) FROM records"
+        ).fetchone()
 
     def all_rows(self):
         return [list(r) for r in self.cx.execute("SELECT id, title, year, court, cites, views, valid FROM records")]
 
     def readback(self):
-        return {"sqlite_journal_mode": self.cx.execute("PRAGMA journal_mode").fetchone()[0], "sqlite_synchronous": str(self.cx.execute("PRAGMA synchronous").fetchone()[0]),
-                "sqlite_version": sqlite3.sqlite_version}
+        return {
+            "sqlite_journal_mode": self.cx.execute("PRAGMA journal_mode").fetchone()[0],
+            "sqlite_synchronous": str(self.cx.execute("PRAGMA synchronous").fetchone()[0]),
+            "sqlite_version": sqlite3.sqlite_version,
+        }
 
     def close(self):
         self.cx.close()
@@ -135,23 +162,34 @@ class Records:
 
 # ---------------------------------------------------------------- vectors: Qdrant, LanceDB
 
+
 class QdrantVectors:
     PUBLIC = ("load", "top", "upsert", "delete", "has", "ids")
     COLLECTION = "papers"
 
     def __init__(self, host, rest, grpc):
         from qdrant_client import QdrantClient
+
         # gRPC, the vendor's documented performance path (the dense lane's rule, DECISIONS #169)
         self.qc = QdrantClient(host=host, port=rest, grpc_port=grpc, prefer_grpc=True, timeout=600)
         from qdrant_client import models
+
         self.m = models
 
     def load(self, vec, years, dim):
         m = self.m
         self.qc.create_collection(self.COLLECTION, vectors_config=m.VectorParams(size=dim, distance=m.Distance.DOT))
         for s in range(0, len(vec), BATCH):
-            part = vec[s:s + BATCH]
-            self.qc.upsert(self.COLLECTION, points=m.Batch(ids=[i for i, _ in part], vectors=[[float(x) for x in v] for _, v in part], payloads=[{"year": years[i]} for i, _ in part]), wait=True)
+            part = vec[s : s + BATCH]
+            self.qc.upsert(
+                self.COLLECTION,
+                points=m.Batch(
+                    ids=[i for i, _ in part],
+                    vectors=[[float(x) for x in v] for _, v in part],
+                    payloads=[{"year": years[i]} for i, _ in part],
+                ),
+                wait=True,
+            )
         self.qc.create_payload_index(self.COLLECTION, "year", field_schema=m.PayloadSchemaType.INTEGER, wait=True)
         for _ in range(3600):
             if self.qc.get_collection(self.COLLECTION).status == m.CollectionStatus.GREEN:
@@ -161,12 +199,23 @@ class QdrantVectors:
 
     def top(self, q, k, years=None):
         m = self.m
-        flt = m.Filter(must=[m.FieldCondition(key="year", range=m.Range(gte=years[0], lte=years[1]))]) if years else None
+        flt = (
+            m.Filter(must=[m.FieldCondition(key="year", range=m.Range(gte=years[0], lte=years[1]))]) if years else None
+        )
         sp = m.SearchParams(exact=True) if years else None
-        return [int(p.id) for p in self.qc.query_points(self.COLLECTION, query=[float(x) for x in q], query_filter=flt, search_params=sp, limit=k).points]
+        return [
+            int(p.id)
+            for p in self.qc.query_points(
+                self.COLLECTION, query=[float(x) for x in q], query_filter=flt, search_params=sp, limit=k
+            ).points
+        ]
 
     def upsert(self, i, v, year):
-        self.qc.upsert(self.COLLECTION, points=[self.m.PointStruct(id=i, vector=[float(x) for x in v], payload={"year": year})], wait=True)
+        self.qc.upsert(
+            self.COLLECTION,
+            points=[self.m.PointStruct(id=i, vector=[float(x) for x in v], payload={"year": year})],
+            wait=True,
+        )
 
     def delete(self, i):
         self.qc.delete(self.COLLECTION, points_selector=self.m.PointIdsList(points=[i]), wait=True)
@@ -192,6 +241,7 @@ class LanceVectors:
     def __init__(self, path):
         import lancedb
         import pyarrow as pa
+
         self.pa, self.lancedb, self.path = pa, lancedb, path
         self.db = lancedb.connect(path)
         self.t = self.db.open_table("vectors") if "vectors" in self.db.table_names() else None
@@ -199,10 +249,18 @@ class LanceVectors:
     def _table(self, ids, years, vecs, dim):
         pa = self.pa
         flat = pa.array([float(x) for v in vecs for x in v], type=pa.float32())
-        return pa.table({"id": pa.array(ids, type=pa.int64()), "year": pa.array(years, type=pa.int64()), "vector": pa.FixedSizeListArray.from_arrays(flat, dim)})
+        return pa.table(
+            {
+                "id": pa.array(ids, type=pa.int64()),
+                "year": pa.array(years, type=pa.int64()),
+                "vector": pa.FixedSizeListArray.from_arrays(flat, dim),
+            }
+        )
 
     def load(self, vec, years, dim):
-        self.t = self.db.create_table("vectors", data=self._table([i for i, _ in vec], [years[i] for i, _ in vec], [v for _, v in vec], dim))
+        self.t = self.db.create_table(
+            "vectors", data=self._table([i for i, _ in vec], [years[i] for i, _ in vec], [v for _, v in vec], dim)
+        )
         self.t.create_index(metric="dot", vector_column_name="vector", index_type="IVF_HNSW_FLAT")
         self.t.create_scalar_index("year")
 
@@ -226,31 +284,58 @@ class LanceVectors:
 
     def version(self):
         import importlib.metadata as md
+
         return "lancedb:" + md.version("lancedb")
 
 
 # ---------------------------------------------------------------- graph: Neo4j, LadybugDB (one openCypher text for both)
+
 
 class CypherGraph:
     PUBLIC = ("load", "out", "reach", "add", "delete", "ins", "pairs", "count")
     LABEL = "Paper"
 
     def out(self, ids):
-        return [(r[0], r[1]) for r in self.run(f"MATCH (s:{self.LABEL})-[:CITES]->(t:{self.LABEL}) WHERE s.id IN $ids RETURN s.id, t.id ORDER BY s.id, t.id", {"ids": list(ids)})] if ids else []
+        return (
+            [
+                (r[0], r[1])
+                for r in self.run(
+                    f"MATCH (s:{self.LABEL})-[:CITES]->(t:{self.LABEL}) WHERE s.id IN $ids RETURN s.id, t.id ORDER BY s.id, t.id",
+                    {"ids": list(ids)},
+                )
+            ]
+            if ids
+            else []
+        )
 
     def reach(self, ids):
-        return [r[0] for r in self.run(f"MATCH (s:{self.LABEL})-[:CITES*1..2]->(t:{self.LABEL}) WHERE s.id IN $ids RETURN DISTINCT t.id", {"ids": list(ids)})] if ids else []
+        return (
+            [
+                r[0]
+                for r in self.run(
+                    f"MATCH (s:{self.LABEL})-[:CITES*1..2]->(t:{self.LABEL}) WHERE s.id IN $ids RETURN DISTINCT t.id",
+                    {"ids": list(ids)},
+                )
+            ]
+            if ids
+            else []
+        )
 
     def add(self, i, refs):
         self.run(f"CREATE (:{self.LABEL} {{id: $i}})", {"i": i})
         for d in refs:
-            self.run(f"MATCH (a:{self.LABEL} {{id: $a}}), (b:{self.LABEL} {{id: $b}}) CREATE (a)-[:CITES]->(b)", {"a": i, "b": d})
+            self.run(
+                f"MATCH (a:{self.LABEL} {{id: $a}}), (b:{self.LABEL} {{id: $b}}) CREATE (a)-[:CITES]->(b)",
+                {"a": i, "b": d},
+            )
 
     def delete(self, i):
         self.run(f"MATCH (n:{self.LABEL} {{id: $i}}) DETACH DELETE n", {"i": i})
 
     def ins(self, i):
-        return [r[0] for r in self.run(f"MATCH (s:{self.LABEL})-[:CITES]->(:{self.LABEL} {{id: $i}}) RETURN s.id", {"i": i})]
+        return [
+            r[0] for r in self.run(f"MATCH (s:{self.LABEL})-[:CITES]->(:{self.LABEL} {{id: $i}}) RETURN s.id", {"i": i})
+        ]
 
     def pairs(self):
         return [(r[0], r[1]) for r in self.run(f"MATCH (s:{self.LABEL})-[:CITES]->(t:{self.LABEL}) RETURN s.id, t.id")]
@@ -262,13 +347,14 @@ class CypherGraph:
 class Neo4jGraph(CypherGraph):
     def __init__(self, host, port):
         import neo4j
+
         deadline = time.time() + 240
         while True:
             try:
                 self.driver = neo4j.GraphDatabase.driver(f"bolt://{host}:{port}", auth=("neo4j", NEO4J_PASSWORD))
                 self.driver.verify_connectivity()
                 return
-            except Exception:       # noqa: BLE001
+            except Exception:  # noqa: BLE001
                 if time.time() > deadline:
                     raise
                 time.sleep(1)
@@ -282,9 +368,12 @@ class Neo4jGraph(CypherGraph):
             s.run("CREATE CONSTRAINT IF NOT EXISTS FOR (p:Paper) REQUIRE p.id IS UNIQUE").consume()
             s.run("CALL db.awaitIndexes()").consume()
             for i in range(0, len(ids), BATCH):
-                s.run("UNWIND $rows AS r CREATE (:Paper {id: r})", rows=ids[i:i + BATCH]).consume()
+                s.run("UNWIND $rows AS r CREATE (:Paper {id: r})", rows=ids[i : i + BATCH]).consume()
             for i in range(0, len(edges), BATCH):
-                s.run("UNWIND $rows AS r MATCH (a:Paper {id: r[0]}), (b:Paper {id: r[1]}) CREATE (a)-[:CITES]->(b)", rows=[list(e) for e in edges[i:i + BATCH]]).consume()
+                s.run(
+                    "UNWIND $rows AS r MATCH (a:Paper {id: r[0]}), (b:Paper {id: r[1]}) CREATE (a)-[:CITES]->(b)",
+                    rows=[list(e) for e in edges[i : i + BATCH]],
+                ).consume()
 
     def version(self):
         return "neo4j:" + self.run("CALL dbms.components() YIELD versions RETURN versions[0]")[0][0]
@@ -298,6 +387,7 @@ class LadybugGraph(CypherGraph):
 
     def __init__(self, path, threads, pool_bytes):
         import ladybug
+
         self.lb = ladybug
         self.db = ladybug.Database(path, max_num_threads=threads, buffer_pool_size=pool_bytes)
         self.cx = ladybug.Connection(self.db)
@@ -311,17 +401,24 @@ class LadybugGraph(CypherGraph):
 
     def load(self, ids, edges):
         import pyarrow as pa
+
         self.cx.execute("CREATE NODE TABLE Doc(id INT64, PRIMARY KEY(id))")
         self.cx.execute("CREATE REL TABLE CITES(FROM Doc TO Doc)")
         nodes = pa.table({"id": pa.array(ids, type=pa.int64())})
         self.cx.execute("COPY Doc FROM nodes")
         del nodes
-        rels = pa.table({"src": pa.array([a for a, _ in edges], type=pa.int64()), "dst": pa.array([b for _, b in edges], type=pa.int64())})
+        rels = pa.table(
+            {
+                "src": pa.array([a for a, _ in edges], type=pa.int64()),
+                "dst": pa.array([b for _, b in edges], type=pa.int64()),
+            }
+        )
         self.cx.execute("COPY CITES FROM rels")
         del rels
 
     def version(self):
         import importlib.metadata as md
+
         return "ladybug:" + md.version("ladybug")
 
     def close(self):
@@ -331,15 +428,20 @@ class LadybugGraph(CypherGraph):
 
 # ---------------------------------------------------------------- the glue, written once
 
+
 class CmComposed(tl.Engine):
     """Every cross-model cell of a composed stack: calls into `self.vec`, `self.graph` and `self.rec`, nothing shared between them."""
+
     klass = "composed"
     OWN_JOB = True
     DESIGN_ROW = None
     KIND = {op: "glue" for op in ("CM01", "CM02", "CM03", "CM04", "CM06", "CM07", "CM08", "CM09", "CM10")}
     FORMS = {}
     CANNOT = {}
-    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"sqlite_synchronous": "1", "sqlite_journal_mode": "wal"}, tl.CLASS_STRICT: {"sqlite_synchronous": "2", "sqlite_journal_mode": "wal"}}
+    CLASS_SETTINGS = {
+        tl.CLASS_BOUNDED: {"sqlite_synchronous": "1", "sqlite_journal_mode": "wal"},
+        tl.CLASS_STRICT: {"sqlite_synchronous": "2", "sqlite_journal_mode": "wal"},
+    }
     dim = 0
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=tl.CLASS_BOUNDED, **kw):
@@ -353,6 +455,7 @@ class CmComposed(tl.Engine):
     @classmethod
     def unavailable_reason(cls):
         import importlib.util
+
         for m in cls.PACKAGES:
             if importlib.util.find_spec(m) is None:
                 return f"the {m} package is not installed in this environment"
@@ -374,6 +477,7 @@ class CmComposed(tl.Engine):
                     self.clock.depth -= 1
                     if not self.clock.depth and not self.clock.muted:
                         self.clock.total += time.perf_counter() - t0
+
             setattr(self, op, timed)
 
     @contextlib.contextmanager
@@ -387,19 +491,32 @@ class CmComposed(tl.Engine):
 
     def run_stats(self):
         glue = max(self.clock.total - self.clock.inside, 0.0)
-        return {"glue_s": glue, "op_s": self.clock.total, "glue_share": (glue / self.clock.total) if self.clock.total else None}
+        return {
+            "glue_s": glue,
+            "op_s": self.clock.total,
+            "glue_share": (glue / self.clock.total) if self.clock.total else None,
+        }
 
     def index_plan(self):
-        return ["records (SQLite): primary key on id, an index on year", "vectors: " + self.VECTOR_INDEX, "graph: " + self.GRAPH_INDEX]
+        return [
+            "records (SQLite): primary key on id, an index on year",
+            "vectors: " + self.VECTOR_INDEX,
+            "graph: " + self.GRAPH_INDEX,
+        ]
 
     def version(self):
-        return f"sqlite:{sqlite3.sqlite_version}+" + "+".join([self.vec.version(), self.graph.version()]).replace("qdrant:", "qdrant:", 1)
+        return f"sqlite:{sqlite3.sqlite_version}+" + "+".join([self.vec.version(), self.graph.version()]).replace(
+            "qdrant:", "qdrant:", 1
+        )
 
     def settings(self):
         out = dict(self.rec.readback())
         out["members"] = self.version()
         # the vector and graph members set nothing for durability in this lane (product defaults); the row says so, with the version that was run
-        out["member_settings"] = {"vectors": f"no durability setting changed, defaults of {self.vec.version()}", "graph": f"no durability setting changed, defaults of {self.graph.version()}"}
+        out["member_settings"] = {
+            "vectors": f"no durability setting changed, defaults of {self.vec.version()}",
+            "graph": f"no durability setting changed, defaults of {self.graph.version()}",
+        }
         return out
 
     def is_syntax_error(self, exc):
@@ -458,12 +575,23 @@ class CmComposed(tl.Engine):
         out = {}
         for i in ids:
             row = self.rec.get([i], "id, title, year, court, cites, views, valid").get(i)
-            out[str(i)] = {"rec": list(row[1:7]) if row else None, "out": sorted(d for _, d in self.graph.out([i])), "in": sorted(self.graph.ins(i)), "vec": self.vec.has(i)}
+            out[str(i)] = {
+                "rec": list(row[1:7]) if row else None,
+                "out": sorted(d for _, d in self.graph.out([i])),
+                "in": sorted(self.graph.ins(i)),
+                "vec": self.vec.has(i),
+            }
         return out
 
     def totals(self):
         n, v, a = self.rec.totals()
-        return {"records": int(n), "edges": self.graph.count(), "vectors": len(self.vec.ids()), "views_sum": int(v), "valid_sum": int(a)}
+        return {
+            "records": int(n),
+            "edges": self.graph.count(),
+            "vectors": len(self.vec.ids()),
+            "views_sum": int(v),
+            "valid_sum": int(a),
+        }
 
     def counts(self):
         t = self.totals()
@@ -471,7 +599,11 @@ class CmComposed(tl.Engine):
 
     def state_digests(self):
         out = {}
-        for m, rows in (("records", self.rec.all_rows()), ("edges", [list(p) for p in self.graph.pairs()]), ("vectors", self.vec.ids())):
+        for m, rows in (
+            ("records", self.rec.all_rows()),
+            ("edges", [list(p) for p in self.graph.pairs()]),
+            ("vectors", self.vec.ids()),
+        ):
             d = data.Digest()
             for r in rows:
                 d.add(r)
@@ -509,19 +641,23 @@ class CmComposed(tl.Engine):
 
 class CmComposedEmbedded(CmComposed):
     """SQLite + LanceDB + LadybugDB in one process; a run works on a copy of the three stores' folder."""
+
     name = "composed_sqlite_lance_ladybug"
     PACKAGES = ("lancedb", "ladybug", "pyarrow")
     MODELS = {"vector": "separate product (LanceDB)", "graph": "separate product (LadybugDB)", "record": "table row"}
     VECTOR_INDEX = "LanceDB `IVF_HNSW_FLAT` (dot, the library's defaults), a scalar index on year"
     GRAPH_INDEX = "LadybugDB node table `Doc` (primary key on id) and rel table `CITES`"
-    BULK_PATH = ("SQLite: `executemany` in one transaction; LanceDB: one Arrow table, then the index; LadybugDB: `COPY` from Arrow tables (nodes, then `CITES`)")
+    BULK_PATH = "SQLite: `executemany` in one transaction; LanceDB: one Arrow table, then the index; LadybugDB: `COPY` from Arrow tables (nodes, then `CITES`)"
     DIR = "composed_embedded"
 
     def _open_stores(self, folder):
         from graph_engine_embedded import tl_cpus
+
         self.rec = Records(os.path.join(folder, "records.sqlite"), self.sync_pragma())
         self.vec = LanceVectors(os.path.join(folder, "lance"))
-        self.graph = LadybugGraph(os.path.join(folder, "graph.lbdb"), len(tl_cpus(self.cpus)), int(self.mem_gb * (1 << 30) * 0.8))
+        self.graph = LadybugGraph(
+            os.path.join(folder, "graph.lbdb"), len(tl_cpus(self.cpus)), int(self.mem_gb * (1 << 30) * 0.8)
+        )
 
     def load(self, data_dir, store):
         rec, edges, vec, years = self.load_inputs(data_dir)
@@ -536,7 +672,13 @@ class CmComposedEmbedded(CmComposed):
         rows = self.counts()
         self.close()
         size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(folder) for f in fs)
-        return {"build_s": time.time() - t0, "rows": rows, "store_bytes": size, "bulk_path": self.BULK_PATH, "indexes": self.index_plan()}
+        return {
+            "build_s": time.time() - t0,
+            "rows": rows,
+            "store_bytes": size,
+            "bulk_path": self.BULK_PATH,
+            "indexes": self.index_plan(),
+        }
 
     def open(self, store, run_dir, writable):
         dst = os.path.join(run_dir, self.DIR)
@@ -551,13 +693,14 @@ class CmComposedEmbedded(CmComposed):
             if s is not None:
                 try:
                     s.close()
-                except Exception:       # noqa: BLE001
+                except Exception:  # noqa: BLE001
                     pass
         self.rec = self.vec = self.graph = None
 
 
 class CmComposedServed(CmComposed):
     """Qdrant + Neo4j in one container (the built image `dbbench:composed`) and SQLite in the client process. The container's data folders are two volumes, cloned for each run."""
+
     name = "composed_qdrant_neo4j_sqlite"
     PACKAGES = ("qdrant_client", "neo4j")
     LOCAL_IMAGE = "dbbench:composed"
@@ -565,8 +708,10 @@ class CmComposedServed(CmComposed):
     MODELS = {"vector": "separate product (Qdrant)", "graph": "separate product (Neo4j)", "record": "table row"}
     VECTOR_INDEX = "Qdrant HNSW (m 16, ef_construct 100, the server's defaults), dot distance, a payload index on year"
     GRAPH_INDEX = "Neo4j unique constraint on Paper.id"
-    BULK_PATH = ("SQLite: `executemany` in one transaction; Qdrant: upsert batches of 5,000 over gRPC, then the payload index and a wait for green; Neo4j: `UNWIND` batches over Bolt "
-                 "(nodes, then `CITES`), the constraint first")
+    BULK_PATH = (
+        "SQLite: `executemany` in one transaction; Qdrant: upsert batches of 5,000 over gRPC, then the payload index and a wait for green; Neo4j: `UNWIND` batches over Bolt "
+        "(nodes, then `CITES`), the constraint first"
+    )
     SQLITE = "records.sqlite"
 
     def run_stats(self):
@@ -575,32 +720,87 @@ class CmComposedServed(CmComposed):
 
     def _container(self, vols):
         from graph_engine_bolt import GraphNeo4j, _docker
+
         heap, cache, _ = GraphNeo4j.memory(self)
         name = f"cm-composed-{uuid.uuid4().hex[:10]}"
         self.cname = name
         with tl.term_deferred():
-            _docker("run", *tl.JOB_LABEL, "-d", "--name", name, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
-                    "-e", f"NEO4J_AUTH=neo4j/{NEO4J_PASSWORD}", "-e", f"NEO4J_server_memory_heap_initial__size={heap}", "-e", f"NEO4J_server_memory_heap_max__size={heap}",
-                    "-e", f"NEO4J_server_memory_pagecache_size={cache}", "-v", f"{vols[0]}:/data", "-v", f"{vols[1]}:/qdrant/storage",
-                    "-p", "127.0.0.1::7687", "-p", "127.0.0.1::6333", "-p", "127.0.0.1::6334", self.LOCAL_IMAGE)
-        port = lambda p: int(_docker("port", name, f"{p}/tcp").stdout.split(":")[-1].strip())      # noqa: E731
+            _docker(
+                "run",
+                *tl.JOB_LABEL,
+                "-d",
+                "--name",
+                name,
+                "--label",
+                tl.LABEL,
+                "--label",
+                tl.RUN_LABEL,
+                "--cpuset-cpus",
+                self.cpus,
+                "--memory",
+                tl.docker_memory(self.mem_gb),
+                "-e",
+                f"NEO4J_AUTH=neo4j/{NEO4J_PASSWORD}",
+                "-e",
+                f"NEO4J_server_memory_heap_initial__size={heap}",
+                "-e",
+                f"NEO4J_server_memory_heap_max__size={heap}",
+                "-e",
+                f"NEO4J_server_memory_pagecache_size={cache}",
+                "-v",
+                f"{vols[0]}:/data",
+                "-v",
+                f"{vols[1]}:/qdrant/storage",
+                "-p",
+                "127.0.0.1::7687",
+                "-p",
+                "127.0.0.1::6333",
+                "-p",
+                "127.0.0.1::6334",
+                self.LOCAL_IMAGE,
+            )
+        port = lambda p: int(_docker("port", name, f"{p}/tcp").stdout.split(":")[-1].strip())  # noqa: E731
         deadline = time.time() + 240
         while True:
             try:
                 self.graph = Neo4jGraph("127.0.0.1", port(7687))
                 break
-            except Exception:       # noqa: BLE001
+            except Exception:  # noqa: BLE001
                 if time.time() > deadline:
-                    raise RuntimeError("the composed container did not start: " + _docker("logs", "--tail", "8", name, check=False).stderr[-400:])
+                    raise RuntimeError(
+                        "the composed container did not start: "
+                        + _docker("logs", "--tail", "8", name, check=False).stderr[-400:]
+                    )
                 time.sleep(1)
         self.vec = QdrantVectors("127.0.0.1", port(6333), port(6334))
 
     def volume_bytes(self, volume):
         """Bytes in one docker volume (`du -sb` in a throwaway container of the stack's image), or None when it cannot be read."""
         from graph_engine_bolt import _docker
-        if _docker("volume", "inspect", volume, check=False).returncode:      # a volume that is gone would be created empty by `docker run -v`, and its size read as a number
+
+        if _docker(
+            "volume", "inspect", volume, check=False
+        ).returncode:  # a volume that is gone would be created empty by `docker run -v`, and its size read as a number
             return None
-        r = _docker("run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--user", "0", "--entrypoint", "du", "-v", f"{volume}:/v:ro", self.LOCAL_IMAGE, "-sb", "/v", check=False)
+        r = _docker(
+            "run",
+            *tl.JOB_LABEL,
+            "--rm",
+            "--label",
+            tl.LABEL,
+            "--label",
+            tl.RUN_LABEL,
+            "--user",
+            "0",
+            "--entrypoint",
+            "du",
+            "-v",
+            f"{volume}:/v:ro",
+            self.LOCAL_IMAGE,
+            "-sb",
+            "/v",
+            check=False,
+        )
         try:
             return int(r.stdout.split()[0]) if r.returncode == 0 else None
         except (ValueError, IndexError):
@@ -613,6 +813,7 @@ class CmComposedServed(CmComposed):
 
     def load(self, data_dir, store):
         from graph_engine_bolt import _docker
+
         rec, edges, vec, years = self.load_inputs(data_dir)
         os.makedirs(store, exist_ok=True)
         tag = uuid.uuid4().hex[:8]
@@ -637,10 +838,18 @@ class CmComposedServed(CmComposed):
             self.close(volumes=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volumes": vols, "image": self.LOCAL_IMAGE}, fh)
-        return {"build_s": time.time() - t0, "rows": rows, "volume": vols, "store_bytes": self.stack_bytes(path, vols), "bulk_path": self.BULK_PATH, "indexes": self.index_plan()}
+        return {
+            "build_s": time.time() - t0,
+            "rows": rows,
+            "volume": vols,
+            "store_bytes": self.stack_bytes(path, vols),
+            "bulk_path": self.BULK_PATH,
+            "indexes": self.index_plan(),
+        }
 
     def open(self, store, run_dir, writable):
         from graph_engine_bolt import _docker
+
         golden = json.load(open(os.path.join(store, "store.json")))["volumes"]
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, self.SQLITE)
@@ -648,17 +857,34 @@ class CmComposedServed(CmComposed):
         self.run_vols = [f"cm_comp_run{i}_{uuid.uuid4().hex[:10]}" for i in range(2)]
         for g, r in zip(golden, self.run_vols):
             _docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, r)
-            _docker("run", *tl.JOB_LABEL, "--rm", "--user", "0", "--entrypoint", "cp", "-v", f"{g}:/from:ro", "-v", f"{r}:/to", self.LOCAL_IMAGE, "-a", "/from/.", "/to/")
+            _docker(
+                "run",
+                *tl.JOB_LABEL,
+                "--rm",
+                "--user",
+                "0",
+                "--entrypoint",
+                "cp",
+                "-v",
+                f"{g}:/from:ro",
+                "-v",
+                f"{r}:/to",
+                self.LOCAL_IMAGE,
+                "-a",
+                "/from/.",
+                "/to/",
+            )
         self.rec = Records(dst, self.sync_pragma())
         self._container(self.run_vols)
         self._wire()
 
     def close(self, volumes=True):
         from graph_engine_bolt import _docker
+
         if getattr(self, "graph", None) is not None:
             try:
                 self.graph.close()
-            except Exception:       # noqa: BLE001
+            except Exception:  # noqa: BLE001
                 pass
         if getattr(self, "rec", None) is not None:
             self.rec.close()
@@ -679,10 +905,15 @@ class CmComposedServed(CmComposed):
             return why
         import shutil as sh
         import subprocess
+
         if not sh.which("docker"):
             return "docker is not available"
         r = subprocess.run(["docker", "image", "inspect", cls.LOCAL_IMAGE], capture_output=True, text=True)
-        return None if r.returncode == 0 else f"the image {cls.LOCAL_IMAGE} is not present (docker build -t {cls.LOCAL_IMAGE} -f experiments/Dockerfile.composed experiments)"
+        return (
+            None
+            if r.returncode == 0
+            else f"the image {cls.LOCAL_IMAGE} is not present (docker build -t {cls.LOCAL_IMAGE} -f experiments/Dockerfile.composed experiments)"
+        )
 
 
 CLASSES = (CmComposedServed, CmComposedEmbedded)

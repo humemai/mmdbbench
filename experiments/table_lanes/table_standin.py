@@ -17,6 +17,7 @@ What it is not: the rows are DuckDB's generator's, not `dbgen`'s (same schema, s
 existing orders under new keys, and the query text is DuckDB's, reshaped. A smoke on this data says that an adapter loads, answers the 22 queries and runs the
 write cells. It never says anything about the engines' speed, and no row made from it is published. The study runs on the official tool's data.
 """
+
 import datetime
 import json
 import os
@@ -55,12 +56,13 @@ def qgen_text(n, duck):
     t = duck.strip()
     m = _LIMIT.search(t)
     if m:
-        t = t[:m.start()] + f"\nwhere rownum <= {m.group(1)};"
+        t = t[: m.start()] + f"\nwhere rownum <= {m.group(1)};"
 
     def span(m):
         d1, d2 = m.group(2) or m.group(3), m.group(5) or m.group(6)
         k, unit = _span(d1, d2)
         return f"{m.group(1)} >= date '{d1}'\n    AND {m.group(4)} < date '{d1}' + interval '{k}' {unit}"
+
     t = _RANGE.sub(span, t)
     t = _ONE.sub(lambda m: f"date '{m.group(1) or m.group(2)}'", t)
     if n == 1:
@@ -108,6 +110,7 @@ drop view revenue0;
 
 # ---------------------------------------------------------------- data files
 
+
 def _fmt(v):
     return "" if v is None else str(v)
 
@@ -146,6 +149,7 @@ def refresh_sets(cx, n_new=15):
 def build(data_root, sf=SF, log=print):
     """Write the stand-in data root and its manifest, check the bridge, return the manifest. Raises when DuckDB's answers differ from its own expected ones."""
     import duckdb
+
     cx = duckdb.connect()
     cx.execute("INSTALL tpch")
     cx.execute("LOAD tpch")
@@ -165,7 +169,9 @@ def build(data_root, sf=SF, log=print):
     if problems:
         raise SystemExit("the stand-in disagrees with DuckDB's expected answers:\n  " + "\n  ".join(problems))
     log(f"bridge checked: 22 queries, two forms each, equal to the expected answers of DuckDB at SF {sf}")
-    rels = [f"data/{t}.tbl" for t in tpch.LOAD_ORDER] + [f"updates/{f}" for f in sorted(os.listdir(os.path.join(data_root, "updates")))]
+    rels = [f"data/{t}.tbl" for t in tpch.LOAD_ORDER] + [
+        f"updates/{f}" for f in sorted(os.listdir(os.path.join(data_root, "updates")))
+    ]
     rels += [f"queries-validation/q{n}.sql" for n in range(1, 23)]
     man = core.make_manifest(data_root, rels)
     man.update({"dataset": DATASET, "scale": f"tpch_sf{sf}"})
@@ -186,7 +192,10 @@ def _answer_rows(text):
 def check_bridge(cx, qdir, sf):
     """Problems (empty is fine): for every query, the lane's own reading of the file (`load_queries`, `apply_form`) answers like `tpch_answers()` in the DuckDB
     class's first form and in the date-folding form."""
-    want = {n: _answer_rows(a) for n, a in cx.execute("select query_nr, answer from tpch_answers() where scale_factor = ?", [sf]).fetchall()}
+    want = {
+        n: _answer_rows(a)
+        for n, a in cx.execute("select query_nr, answer from tpch_answers() where scale_factor = ?", [sf]).fetchall()
+    }
     qs = tpch.load_queries(qdir)
     out = []
     for n in range(1, 23):
@@ -195,7 +204,9 @@ def check_bridge(cx, qdir, sf):
             try:
                 rows = None
                 for s in stmts:
-                    got = cx.execute(s).fetchall() if s.lstrip().lower().startswith(("select", "with")) else cx.execute(s)
+                    got = (
+                        cx.execute(s).fetchall() if s.lstrip().lower().startswith(("select", "with")) else cx.execute(s)
+                    )
                     rows = got if isinstance(got, list) else rows
             except Exception as e:
                 out.append(f"q{n} [{form}]: {type(e).__name__}: {str(e)[:200]}")

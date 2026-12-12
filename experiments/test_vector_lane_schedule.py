@@ -1,4 +1,5 @@
 """vector_lane: the schedule of the parallel whole-host study (PREREG section 12; humemai/mmdbbench#265, #195, #378, #331)."""
+
 import pytest
 
 from vector_lane import engines, schedule
@@ -23,7 +24,11 @@ def test_schedule_is_deterministic_and_seeded():
 
 
 def test_the_control_copy_runs_the_same_arm_and_dataset():
-    assert schedule.split_cell("duckdb_vss/sift1m@aa") == ("duckdb_vss", "sift1m") == schedule.split_cell("duckdb_vss/sift1m")
+    assert (
+        schedule.split_cell("duckdb_vss/sift1m@aa")
+        == ("duckdb_vss", "sift1m")
+        == schedule.split_cell("duckdb_vss/sift1m")
+    )
     assert schedule.real_cell("pgvector/wiki768") == "pgvector/wiki768"
 
 

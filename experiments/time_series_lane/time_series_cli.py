@@ -17,6 +17,7 @@
 Run with the engines' packages in one environment, for example
   uv run --no-project --with duckdb==2.0.1 python -I time_series_lane/time_series_cli.py ...
 """
+
 import argparse
 import gzip
 import importlib.util
@@ -62,7 +63,7 @@ def p(work, *a):
 
 
 def read_json(path, gz=False):
-    with (gzip.open(path, "rt") if gz else open(path)) as fh:
+    with gzip.open(path, "rt") if gz else open(path) as fh:
         return json.load(fh)
 
 
@@ -82,18 +83,45 @@ def check(a, deep=False):
         got = data.table_digests(data.files_of(a.data_root))
         for m in sorted(set(got) | set(man["tables"])):
             if got.get(m) != man["tables"].get(m):
-                probs.append(f"table {m}: rows and row hash {got.get(m)} differ from the manifest's {man['tables'].get(m)}")
+                probs.append(
+                    f"table {m}: rows and row hash {got.get(m)} differ from the manifest's {man['tables'].get(m)}"
+                )
     return man, probs
 
 
 def cmd_generate(a):
     if a.adopt:
-        man = data.adopt(a.data_root, a.scale, a.adopt, a.adopt_record, a.tsbs_commit, a.seed, a.timestamp_start, a.timestamp_end, a.log_interval, a.use_case)
-        print(f"{a.data_root}: adopted the data of {a.adopt}, {sum(t['rows'] for t in man['tables'].values())} points in {len(man['tables'])} measurements")
+        man = data.adopt(
+            a.data_root,
+            a.scale,
+            a.adopt,
+            a.adopt_record,
+            a.tsbs_commit,
+            a.seed,
+            a.timestamp_start,
+            a.timestamp_end,
+            a.log_interval,
+            a.use_case,
+        )
+        print(
+            f"{a.data_root}: adopted the data of {a.adopt}, {sum(t['rows'] for t in man['tables'].values())} points in {len(man['tables'])} measurements"
+        )
         return 0
-    man = data.generate(a.data_root, a.scale, a.seed, a.timestamp_start, a.timestamp_end, a.log_interval, a.use_case, a.tsbs_commit, a.standin)
+    man = data.generate(
+        a.data_root,
+        a.scale,
+        a.seed,
+        a.timestamp_start,
+        a.timestamp_end,
+        a.log_interval,
+        a.use_case,
+        a.tsbs_commit,
+        a.standin,
+    )
     g = man["generator"]
-    print(f"{a.data_root}: {g['kind']} generator, {sum(t['rows'] for t in man['tables'].values())} points in {len(man['tables'])} measurements, {len(man['files'])} file")
+    print(
+        f"{a.data_root}: {g['kind']} generator, {sum(t['rows'] for t in man['tables'].values())} points in {len(man['tables'])} measurements, {len(man['files'])} file"
+    )
     print("command:", g["command"])
     return 0
 
@@ -129,17 +157,32 @@ def cmd_prepare(a):
     json.dump(params, open(p(a.work, "params.json"), "w"), sort_keys=True)
     with gzip.open(p(a.work, "golden.json.gz"), "wt") as fh:
         json.dump(golden, fh)
-    print(f"prepared {len(data.QUERY_IDS)} query types, {sum(len(v) for v in golden.values())} bindings, answers sha256 {params['answers_sha256'][:16]}")
+    print(
+        f"prepared {len(data.QUERY_IDS)} query types, {sum(len(v) for v in golden.values())} bindings, answers sha256 {params['answers_sha256'][:16]}"
+    )
     return 0
 
 
 def cmd_print_queries(a):
     params = read_json(p(a.work, "params.json"))
-    out = ["# SQL text of the 15 devops query types", "",
-           f"Written by us from the logical definitions (`time_series_lane/time_series_cells.py`); the same text runs on SQLite and DuckDB here and is the reference text for PostgreSQL. "
-           f"Generator: {params['generator']['kind']}. First binding of each type, seed {params['seed']}.", ""]
+    out = [
+        "# SQL text of the 15 devops query types",
+        "",
+        f"Written by us from the logical definitions (`time_series_lane/time_series_cells.py`); the same text runs on SQLite and DuckDB here and is the reference text for PostgreSQL. "
+        f"Generator: {params['generator']['kind']}. First binding of each type, seed {params['seed']}.",
+        "",
+    ]
     for q in data.QUERY_IDS:
-        out += [f"## {q}", "", tc.LOGICAL[q], "", "```sql", te.sql_text(q, params[q][0], params["cpu_fields"]), "```", ""]
+        out += [
+            f"## {q}",
+            "",
+            tc.LOGICAL[q],
+            "",
+            "```sql",
+            te.sql_text(q, params[q][0], params["cpu_fields"]),
+            "```",
+            "",
+        ]
     text = "\n".join(out)
     if a.out:
         open(a.out, "w").write(text)
@@ -158,10 +201,23 @@ def cmd_load(a):
     info = eng.load(a.data_root, store)
     man = read_json(p(a.data_root, "inputs.json"))
     want = {m: t["rows"] for m, t in man["tables"].items()}
-    info.update({"backend": a.backend, "scale": tc.scale_name(a.profile), "inputs_sha256": core.sha256_file(p(a.data_root, "inputs.json")), "ts_utc": core.now_utc(),
-                 "counts_equal_manifest": info["rows"] == want})
+    info.update(
+        {
+            "backend": a.backend,
+            "scale": tc.scale_name(a.profile),
+            "inputs_sha256": core.sha256_file(p(a.data_root, "inputs.json")),
+            "ts_utc": core.now_utc(),
+            "counts_equal_manifest": info["rows"] == want,
+        }
+    )
     json.dump(info, open(p(store, "load.json"), "w"), indent=1, default=str)
-    print(a.backend, "loaded in", round(info["build_s"], 1), "s", "counts match the manifest" if info["counts_equal_manifest"] else f"COUNTS DIFFER {info['rows']} vs {want}")
+    print(
+        a.backend,
+        "loaded in",
+        round(info["build_s"], 1),
+        "s",
+        "counts match the manifest" if info["counts_equal_manifest"] else f"COUNTS DIFFER {info['rows']} vs {want}",
+    )
     return 0 if info["counts_equal_manifest"] else 1
 
 
@@ -209,12 +265,15 @@ print("READBACK" + json.dumps({{"ok": ok, "bad": bad, "fields": fields}}, defaul
 
 def readback_in_child(a, cls, run):
     import subprocess
-    code = READBACK_CHILD.format(paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=run, cpus=a.cpus, mem_gb=max(a.mem_gb, 1))
+
+    code = READBACK_CHILD.format(
+        paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=run, cpus=a.cpus, mem_gb=max(a.mem_gb, 1)
+    )
     r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
     lines = [x for x in r.stdout.splitlines() if x.startswith("READBACK")]
     if r.returncode or not lines:
         raise SystemExit(f"the read-back of {a.backend} at {cls} failed: {r.stderr[-400:]}")
-    d = json.loads(lines[-1][len("READBACK"):])
+    d = json.loads(lines[-1][len("READBACK") :])
     return d["ok"], d["bad"], d["fields"]
 
 
@@ -237,16 +296,44 @@ def durability_record(a, commits=300):
             e.close()
         shutil.rmtree(run, ignore_errors=True)
         if getattr(ENGINES[a.backend], "klass", "") == "served":
-            counted = {"status": "not run", "reason": "a served engine: its sync calls are counted on the server side by experiments/durability_audit, the tracer of this kit follows a client process"}
+            counted = {
+                "status": "not run",
+                "reason": "a served engine: its sync calls are counted on the server side by experiments/durability_audit, the tracer of this kit follows a client process",
+            }
             check = {"class": cls, **counted}
         else:
-            counted = bc.count_sync_calls(CHILD.format(paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=run + "-traced", n=commits), commits, run + "-trace", cpus=a.cpus)
-            check = bc.sync_check_for(key, cls, counted["calls"], counted["commits"]) if "calls" in counted else {"class": cls, **counted}
-        out[cls] = {"settings_ok": ok, "differs": bad, "readback": fields["durability_readback"], "row_fields": fields, "sync_count": counted, "sync_check": check}
+            counted = bc.count_sync_calls(
+                CHILD.format(paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=run + "-traced", n=commits),
+                commits,
+                run + "-trace",
+                cpus=a.cpus,
+            )
+            check = (
+                bc.sync_check_for(key, cls, counted["calls"], counted["commits"])
+                if "calls" in counted
+                else {"class": cls, **counted}
+            )
+        out[cls] = {
+            "settings_ok": ok,
+            "differs": bad,
+            "readback": fields["durability_readback"],
+            "row_fields": fields,
+            "sync_count": counted,
+            "sync_check": check,
+        }
         ok_all = ok_all and ok and check["status"] != "failed"
         for d in ("-traced", "-trace"):
             shutil.rmtree(run + d, ignore_errors=True)
-        print(a.backend, cls, "settings read back", "ok" if ok else f"DIFFER {bad}", "|", check["status"], check.get("calls_per_commit", ""), check.get("reason", ""))
+        print(
+            a.backend,
+            cls,
+            "settings read back",
+            "ok" if ok else f"DIFFER {bad}",
+            "|",
+            check["status"],
+            check.get("calls_per_commit", ""),
+            check.get("reason", ""),
+        )
     return out, ok_all
 
 
@@ -268,7 +355,9 @@ def cmd_qualify(a):
     for q in tc.QUERIES:
         if q in forms:
             continue
-        if q in eng.CANNOT:      # a query type that the engine's documented tooling cannot express (design 3.8): a result, never run
+        if (
+            q in eng.CANNOT
+        ):  # a query type that the engine's documented tooling cannot express (design 3.8): a result, never run
             forms[q] = stub_form(type(eng), q)
             json.dump(forms, open(fpath, "w"), indent=1)
             print(a.backend, q, forms[q]["outcome"])
@@ -279,10 +368,19 @@ def cmd_qualify(a):
     eng.close()
     shutil.rmtree(run_dir, ignore_errors=True)
     # the bulk-loaded state is the manifest's (design 3.0); the strict class is read back from the running engine
-    load = tc.qualify_load(lambda d: make_engine(a.backend, a, d), data.files_of(a.data_root), params["profile"], man["tables"], p(a.work, "run", "load-" + a.backend))
+    load = tc.qualify_load(
+        lambda d: make_engine(a.backend, a, d),
+        data.files_of(a.data_root),
+        params["profile"],
+        man["tables"],
+        p(a.work, "run", "load-" + a.backend),
+    )
     load["bulk_path"] = eng.BULK_PATH
     json.dump(load, open(p(a.work, f"load_{a.backend}.json"), "w"), indent=1)
-    print(a.backend, "bulk load: equal to the manifest" if load["equal_to_manifest"] else "BULK LOAD DIFFERS FROM THE MANIFEST")
+    print(
+        a.backend,
+        "bulk load: equal to the manifest" if load["equal_to_manifest"] else "BULK LOAD DIFFERS FROM THE MANIFEST",
+    )
     dur, dur_ok = durability_record(a)
     json.dump(dur, open(p(a.work, f"durability_{a.backend}.json"), "w"), indent=1, default=str)
     shutil.rmtree(p(a.work, "run"), ignore_errors=True)
@@ -291,7 +389,9 @@ def cmd_qualify(a):
 
 def cmd_run_one(a):
     cell = json.loads(a.cell_json)
-    eng = make_engine(cell["backend"], a, bc.class_of_cell(cell["durability_class"]))     # a read-only cell has no class: its engine is opened in the default
+    eng = make_engine(
+        cell["backend"], a, bc.class_of_cell(cell["durability_class"])
+    )  # a read-only cell has no class: its engine is opened in the default
     fpath = p(a.work, f"forms_{cell['backend']}.json")
     forms = read_json(fpath) if os.path.exists(fpath) else {}
     params = read_json(p(a.work, "params.json"))
@@ -303,7 +403,19 @@ def cmd_run_one(a):
         if hard:
             os._exit(0)
 
-    tc.execute(cell, eng, p(a.work, "store", cell["backend"]), a.run_dir, forms, params, golden, data.files_of(a.data_root), params["profile"], a.claim_cpus, emit)
+    tc.execute(
+        cell,
+        eng,
+        p(a.work, "store", cell["backend"]),
+        a.run_dir,
+        forms,
+        params,
+        golden,
+        data.files_of(a.data_root),
+        params["profile"],
+        a.claim_cpus,
+        emit,
+    )
     shutil.rmtree(a.run_dir, ignore_errors=True)
     return 0
 
@@ -322,7 +434,10 @@ def study_cells(a):
             if getattr(ENGINES[b], "STUB", False):
                 f = stub_form(ENGINES[b], w)
             elif w in tc.INGEST:
-                f = {"form": "ingest", "outcome": "answered"}       # a load has no form to qualify: its state is checked by `qualify`
+                f = {
+                    "form": "ingest",
+                    "outcome": "answered",
+                }  # a load has no form to qualify: its state is checked by `qualify`
             else:
                 f = forms.get(w, {})
             out.append((c, f))
@@ -330,9 +445,20 @@ def study_cells(a):
 
 
 def mkctx(a):
-    return {"work": a.work, "data_root": a.data_root, "mem_gb": a.mem_gb, "nice": a.nice, "solo_cpus": a.solo_cpus,
-            "queue": {"workers": a.workers, "budget_gb": a.budget_gb, "margin_mb": a.margin_mb}, "no_cgroup": getattr(a, "no_cgroup", False), "claim_cpus": a.solo_cpus, "run_name": a.run_name, "allow_foreign": a.allow_foreign,
-            "gate_c": 70.0, "gate_wait_s": a.gate_wait_s}
+    return {
+        "work": a.work,
+        "data_root": a.data_root,
+        "mem_gb": a.mem_gb,
+        "nice": a.nice,
+        "solo_cpus": a.solo_cpus,
+        "queue": {"workers": a.workers, "budget_gb": a.budget_gb, "margin_mb": a.margin_mb},
+        "no_cgroup": getattr(a, "no_cgroup", False),
+        "claim_cpus": a.solo_cpus,
+        "run_name": a.run_name,
+        "allow_foreign": a.allow_foreign,
+        "gate_c": 70.0,
+        "gate_wait_s": a.gate_wait_s,
+    }
 
 
 def cmd_solo(a):
@@ -341,17 +467,27 @@ def cmd_solo(a):
     driver.static_rows(ctx, [(c, f) for c, f in cs if not f.get("form")])
     driver.solo_pass(ctx, [(c, bool(f.get("form"))) for c, f in cs if not tc.is_check_cell(c)], reps=a.reps)
     check = [(c, bool(f.get("form"))) for c, f in cs if tc.is_check_cell(c)]
-    if check:       # the `strict` check cells: solo, n=3, never in the parallel pass (design 3.0)
+    if check:  # the `strict` check cells: solo, n=3, never in the parallel pass (design 3.0)
         driver.solo_pass(ctx, check, reps=tc.CHECK_REPS)
     return 0
 
 
 def cmd_plan(a):
-    rows = [r for r in core.read_rows(p(a.work, "rows.jsonl")) if not tc.is_check_cell(r)]       # the check cells are not part of the parallel pass
-    sched = core.build_schedule(core.plan_stats(analyze.solo_stats(rows), lambda: [core.cell_id(c) for c, _ in study_cells(a)], getattr(a, "peak_fallback_gb", None)))
+    rows = [
+        r for r in core.read_rows(p(a.work, "rows.jsonl")) if not tc.is_check_cell(r)
+    ]  # the check cells are not part of the parallel pass
+    sched = core.build_schedule(
+        core.plan_stats(
+            analyze.solo_stats(rows),
+            lambda: [core.cell_id(c) for c, _ in study_cells(a)],
+            getattr(a, "peak_fallback_gb", None),
+        )
+    )
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
-    print(f"schedule: {len(sched['needed'])} queued cells, {len(sched['cells'])} cells, {len(probs)} problems; schedule sha256 {core.sha256_file(p(a.work, 'schedule.json'))[:16]}")
+    print(
+        f"schedule: {len(sched['needed'])} queued cells, {len(sched['cells'])} cells, {len(probs)} problems; schedule sha256 {core.sha256_file(p(a.work, 'schedule.json'))[:16]}"
+    )
     for x in probs[:10]:
         print("  " + x)
     return 1 if probs and not a.allow_problems else 0
@@ -366,7 +502,9 @@ def cmd_parallel(a):
 
 
 def cmd_analyze(a):
-    rows = [r for r in core.read_rows(p(a.work, "rows.jsonl")) if not tc.is_check_cell(r)]       # a check cell has solo rows only: no verdict of the parallel pass
+    rows = [
+        r for r in core.read_rows(p(a.work, "rows.jsonl")) if not tc.is_check_cell(r)
+    ]  # a check cell has solo rows only: no verdict of the parallel pass
     sched = read_json(p(a.work, "schedule.json")) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
     v = analyze.verdicts(rows, sched.get("classes"))
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
@@ -379,6 +517,7 @@ def cmd_analyze(a):
 
 
 # ---------------------------------------------------------------- smoke
+
 
 def outcome_table(rows, backends):
     """Cells x engines: the outcome of the one run of each cell (static rows included), generated from the rows file."""
@@ -421,9 +560,31 @@ def cmd_smoke(a):
     os.makedirs(work)
     root = p(work, "data")
     data.generate(root, data.PROFILES[a.profile]["scale"], interval=data.PROFILES[a.profile]["interval"], standin=True)
-    backends = [b for b in a.backends.split(",") if b in ENGINES and installed(b) or getattr(ENGINES.get(b), "STUB", False)]
-    sub = argparse.Namespace(data_root=root, work=p(work, "study"), cpus=a.cpus, mem_gb=a.mem_gb, profile=a.profile, solo_cpus=a.cpus, workers=a.workers, budget_gb=a.budget_gb, margin_mb=a.margin_mb, no_cgroup=getattr(a, "no_cgroup", False), nice=19, run_name="smoke", allow_foreign=True, gate_wait_s=1, backends=",".join(backends), only=a.only, reps=1, rounds="",
-                             allow_problems=True, deep=True)
+    backends = [
+        b for b in a.backends.split(",") if b in ENGINES and installed(b) or getattr(ENGINES.get(b), "STUB", False)
+    ]
+    sub = argparse.Namespace(
+        data_root=root,
+        work=p(work, "study"),
+        cpus=a.cpus,
+        mem_gb=a.mem_gb,
+        profile=a.profile,
+        solo_cpus=a.cpus,
+        workers=a.workers,
+        budget_gb=a.budget_gb,
+        margin_mb=a.margin_mb,
+        no_cgroup=getattr(a, "no_cgroup", False),
+        nice=19,
+        run_name="smoke",
+        allow_foreign=True,
+        gate_wait_s=1,
+        backends=",".join(backends),
+        only=a.only,
+        reps=1,
+        rounds="",
+        allow_problems=True,
+        deep=True,
+    )
     os.makedirs(sub.work)
     cmd_check_data(sub)
     if cmd_prepare(sub):
@@ -456,7 +617,9 @@ def parser():
 
     def common(sp, study=False):
         sp.add_argument("--data-root", required=True, help="a data root: load/ and inputs.json")
-        sp.add_argument("--work", required=True, help="the study folder: stores, forms, params, rows, schedule, verdicts")
+        sp.add_argument(
+            "--work", required=True, help="the study folder: stores, forms, params, rows, schedule, verdicts"
+        )
         sp.add_argument("--cpus", default="0-5")
         sp.add_argument("--mem-gb", type=int, default=24)
         sp.add_argument("--profile", default="small", choices=sorted(data.PROFILES))
@@ -464,41 +627,121 @@ def parser():
             sp.add_argument("--backends", default=",".join(BACKENDS))
             sp.add_argument("--only", default="", help="comma list of workloads to keep (smoke)")
             sp.add_argument("--solo-cpus", default="0-11")
-            sp.add_argument("--workers", default=None, help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)")
-            sp.add_argument("--budget-gb", type=float, default=None, help="parallel: the memory budget of the host in GiB, no default")
-            sp.add_argument("--margin-mb", type=int, default=None, help="parallel: MiB added to the solo peak of a cell for its memory need, no default")
-            sp.add_argument("--peak-fallback-gb", type=float, default=None, help="plan: a cell with no measured solo peak is queued at this memory cap (GiB) instead of staying solo only; the schedule records `peak_source`")
+            sp.add_argument(
+                "--workers",
+                default=None,
+                help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)",
+            )
+            sp.add_argument(
+                "--budget-gb",
+                type=float,
+                default=None,
+                help="parallel: the memory budget of the host in GiB, no default",
+            )
+            sp.add_argument(
+                "--margin-mb",
+                type=int,
+                default=None,
+                help="parallel: MiB added to the solo peak of a cell for its memory need, no default",
+            )
+            sp.add_argument(
+                "--peak-fallback-gb",
+                type=float,
+                default=None,
+                help="plan: a cell with no measured solo peak is queued at this memory cap (GiB) instead of staying solo only; the schedule records `peak_source`",
+            )
             sp.add_argument("--no-cgroup", action="store_true", help="smoke only: no cgroup memory limit per run")
             sp.add_argument("--nice", type=int, default=None)
             sp.add_argument("--run-name", default="unnamed")
-            sp.add_argument("--allow-foreign", action="store_true", help="smoke only: do not void runs for containers of other users")
+            sp.add_argument(
+                "--allow-foreign",
+                action="store_true",
+                help="smoke only: do not void runs for containers of other users",
+            )
             sp.add_argument("--gate-wait-s", type=int, default=900)
 
-    s = sub.add_parser("generate"); s.add_argument("--data-root", required=True)
+    s = sub.add_parser("generate")
+    s.add_argument("--data-root", required=True)
     s.add_argument("--scale", type=int, default=100, help="the number of hosts (TSBS --scale)")
-    s.add_argument("--seed", type=int, default=data.GEN_SEED); s.add_argument("--use-case", default=data.USE_CASE, choices=sorted(data.USE_CASES))
-    s.add_argument("--timestamp-start", default=data.START); s.add_argument("--timestamp-end", default=data.END); s.add_argument("--log-interval", default=data.INTERVAL)
-    s.add_argument("--tsbs-commit", default=None, help="the pinned commit of tsbs_generate_data (required when the real binary runs)")
-    s.add_argument("--adopt", default=None, help="a data kit folder (with load/) made by the real generator: use its data without the binary; needs --adopt-record and --tsbs-commit")
-    s.add_argument("--adopt-record", default=None, help="the kit's tsbs_result.json: its commit, command and SHA-256 must match")
-    s.add_argument("--standin", action="store_true", help="write the stand-in even when the real binary is on PATH (tests and smoke only)"); s.set_defaults(f=cmd_generate)
-    s = sub.add_parser("shape-check"); s.add_argument("--file", required=True, help="a .lp.gz file"); s.set_defaults(f=cmd_shape_check)
-    s = sub.add_parser("check-data"); common(s); s.add_argument("--deep", action="store_true", help="also re-read the data and compare the row hashes"); s.set_defaults(f=cmd_check_data)
-    s = sub.add_parser("prepare"); common(s); s.set_defaults(f=cmd_prepare)
-    s = sub.add_parser("print-queries"); s.add_argument("--work", required=True); s.add_argument("--out", default=""); s.set_defaults(f=cmd_print_queries)
-    s = sub.add_parser("load"); common(s); s.add_argument("--backend", required=True, choices=list(te.ENGINES)); s.set_defaults(f=cmd_load)
-    s = sub.add_parser("qualify"); common(s); s.add_argument("--backend", required=True, choices=list(te.ENGINES)); s.set_defaults(f=cmd_qualify)
-    s = sub.add_parser("run-one"); common(s)
-    s.add_argument("--cell-json", required=True); s.add_argument("--claim-cpus", required=True); s.add_argument("--run-dir", required=True); s.set_defaults(f=cmd_run_one)
-    s = sub.add_parser("solo"); common(s, True); s.add_argument("--reps", type=int, default=core.N_RUNS); s.set_defaults(f=cmd_solo)
-    s = sub.add_parser("plan"); common(s, True); s.add_argument("--allow-problems", action="store_true"); s.set_defaults(f=cmd_plan)
-    s = sub.add_parser("parallel"); common(s, True); s.set_defaults(f=cmd_parallel)
-    s = sub.add_parser("analyze"); common(s, True); s.set_defaults(f=cmd_analyze)
-    s = sub.add_parser("smoke"); s.add_argument("--work", required=True)
-    s.add_argument("--backends", default=",".join(BACKENDS)); s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
-    s.add_argument("--cpus", default="0-5"); s.add_argument("--workers", default=None); s.add_argument("--budget-gb", type=float, default=None); s.add_argument("--margin-mb", type=int, default=None); s.add_argument("--mem-gb", type=int, default=2)
+    s.add_argument("--seed", type=int, default=data.GEN_SEED)
+    s.add_argument("--use-case", default=data.USE_CASE, choices=sorted(data.USE_CASES))
+    s.add_argument("--timestamp-start", default=data.START)
+    s.add_argument("--timestamp-end", default=data.END)
+    s.add_argument("--log-interval", default=data.INTERVAL)
+    s.add_argument(
+        "--tsbs-commit",
+        default=None,
+        help="the pinned commit of tsbs_generate_data (required when the real binary runs)",
+    )
+    s.add_argument(
+        "--adopt",
+        default=None,
+        help="a data kit folder (with load/) made by the real generator: use its data without the binary; needs --adopt-record and --tsbs-commit",
+    )
+    s.add_argument(
+        "--adopt-record", default=None, help="the kit's tsbs_result.json: its commit, command and SHA-256 must match"
+    )
+    s.add_argument(
+        "--standin",
+        action="store_true",
+        help="write the stand-in even when the real binary is on PATH (tests and smoke only)",
+    )
+    s.set_defaults(f=cmd_generate)
+    s = sub.add_parser("shape-check")
+    s.add_argument("--file", required=True, help="a .lp.gz file")
+    s.set_defaults(f=cmd_shape_check)
+    s = sub.add_parser("check-data")
+    common(s)
+    s.add_argument("--deep", action="store_true", help="also re-read the data and compare the row hashes")
+    s.set_defaults(f=cmd_check_data)
+    s = sub.add_parser("prepare")
+    common(s)
+    s.set_defaults(f=cmd_prepare)
+    s = sub.add_parser("print-queries")
+    s.add_argument("--work", required=True)
+    s.add_argument("--out", default="")
+    s.set_defaults(f=cmd_print_queries)
+    s = sub.add_parser("load")
+    common(s)
+    s.add_argument("--backend", required=True, choices=list(te.ENGINES))
+    s.set_defaults(f=cmd_load)
+    s = sub.add_parser("qualify")
+    common(s)
+    s.add_argument("--backend", required=True, choices=list(te.ENGINES))
+    s.set_defaults(f=cmd_qualify)
+    s = sub.add_parser("run-one")
+    common(s)
+    s.add_argument("--cell-json", required=True)
+    s.add_argument("--claim-cpus", required=True)
+    s.add_argument("--run-dir", required=True)
+    s.set_defaults(f=cmd_run_one)
+    s = sub.add_parser("solo")
+    common(s, True)
+    s.add_argument("--reps", type=int, default=core.N_RUNS)
+    s.set_defaults(f=cmd_solo)
+    s = sub.add_parser("plan")
+    common(s, True)
+    s.add_argument("--allow-problems", action="store_true")
+    s.set_defaults(f=cmd_plan)
+    s = sub.add_parser("parallel")
+    common(s, True)
+    s.set_defaults(f=cmd_parallel)
+    s = sub.add_parser("analyze")
+    common(s, True)
+    s.set_defaults(f=cmd_analyze)
+    s = sub.add_parser("smoke")
+    s.add_argument("--work", required=True)
+    s.add_argument("--backends", default=",".join(BACKENDS))
+    s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
+    s.add_argument("--cpus", default="0-5")
+    s.add_argument("--workers", default=None)
+    s.add_argument("--budget-gb", type=float, default=None)
+    s.add_argument("--margin-mb", type=int, default=None)
+    s.add_argument("--mem-gb", type=int, default=2)
     s.add_argument("--only", default="", help="comma list of workloads to keep")
-    s.add_argument("--parallel", action="store_true", help="also plan, run the parallel pass and analyze (slow: every cell again)")
+    s.add_argument(
+        "--parallel", action="store_true", help="also plan, run the parallel pass and analyze (slow: every cell again)"
+    )
     s.set_defaults(f=cmd_smoke)
     return ap
 

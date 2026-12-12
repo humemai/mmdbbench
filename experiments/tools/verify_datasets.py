@@ -32,6 +32,7 @@ so a runner cannot fetch the pinned tool. Its files are checked by the repositor
 
 Exit status 0 when every check passed, 1 when any failed (each failure is one line `FAIL <file>: <what>` and a GitHub annotation), 2 on a usage error.
 """
+
 import argparse
 import base64
 import concurrent.futures as cf
@@ -60,10 +61,17 @@ CHUNK = 1 << 20
 WORKERS = 4
 HF_API = "https://huggingface.co/api/datasets"
 HF_PLAIN = {"README.md", ".gitattributes", "SHA256SUMS"}  # files of the repository that SHA256SUMS does not list
-WIDTH = {"query": 4, "base": 4, "gt": 8}  # bytes per value of a vector file: float32; an answer file holds uint32 ids and float32 scores
+WIDTH = {
+    "query": 4,
+    "base": 4,
+    "gt": 8,
+}  # bytes per value of a vector file: float32; an answer file holds uint32 ids and float32 scores
 
 
-NET = {"warn": False, "tries": 4}  # --network-errors warn: a host that does not answer (timeout, reset) is a warning, an HTTP error is still a failure
+NET = {
+    "warn": False,
+    "tries": 4,
+}  # --network-errors warn: a host that does not answer (timeout, reset) is a warning, an HTTP error is still a failure
 
 
 class Report:
@@ -123,11 +131,17 @@ def load_manifest(path=MANIFEST):
 def manifest_files(manifest, kinds, hashing=False):
     """Files of the entries that the generic checks read; an entry with `"checked_by": "hf"` (the OpenAlex files) is checked by `hf` against its own listing,
     and one with `"checked_by": "lfs"` (the 32 GB of COLD Cases, whose SHA-256 is the Hub's LFS object id) has its URLs and sizes checked but is never hashed."""
-    return [(d["id"], f) for d in manifest["datasets"] if d.get("checked_by") != "hf" and not (hashing and d.get("checked_by") == "lfs")
-            for f in d["files"] if f["kind"] in kinds]
+    return [
+        (d["id"], f)
+        for d in manifest["datasets"]
+        if d.get("checked_by") != "hf" and not (hashing and d.get("checked_by") == "lfs")
+        for f in d["files"]
+        if f["kind"] in kinds
+    ]
 
 
 # ---------------------------------------------------------------------------------------------------------------------- network
+
 
 def rate_limit_wait(headers):
     """Seconds to wait after an HTTP 429: the `Retry-After` of the host, or the `t=` (seconds until the window resets) of its `RateLimit` header,
@@ -227,7 +241,10 @@ def check_url(rep, f):
         try:
             st, n = last_byte(url, f["bytes"])
             if st != 206 or n != 1:
-                rep.fail(name, f"a range request for byte {f['bytes'] - 1} (the last byte of the prefix) answered HTTP {st} with {n} bytes")
+                rep.fail(
+                    name,
+                    f"a range request for byte {f['bytes'] - 1} (the last byte of the prefix) answered HTTP {st} with {n} bytes",
+                )
             else:
                 rep.ok("prefix range is satisfiable")
         except Exception as e:  # noqa: BLE001
@@ -313,7 +330,11 @@ def check_hash(rep, f):
 def cmd_hash(args):
     rep = Report()
     kinds = ("download", "range") if args.ranges else ("download",)
-    files = [f for _, f in manifest_files(load_manifest(), kinds, hashing=True) if args.min_bytes <= f["bytes"] <= args.max_bytes]
+    files = [
+        f
+        for _, f in manifest_files(load_manifest(), kinds, hashing=True)
+        if args.min_bytes <= f["bytes"] <= args.max_bytes
+    ]
     total = sum(f["bytes"] for f in files)
     print(f"hashing {len(files)} files, {total / 1e6:.1f} MB", flush=True)
     t = time.time()
@@ -324,6 +345,7 @@ def cmd_hash(args):
 
 
 # ---------------------------------------------------------------------------------------------------------------------- Hugging Face
+
 
 def hf_get(url):
     with opener(url) as r:
@@ -439,13 +461,18 @@ def cmd_hf(args):
     repo = pin["repo"]
     info = json.loads(hf_get(f"{HF_API}/{repo}")[0])
     if info.get("private") or info.get("gated"):
-        rep.fail(f"hf:{repo}", f"the dataset is private={info.get('private')} gated={info.get('gated')}; it must be public and not gated")
+        rep.fail(
+            f"hf:{repo}",
+            f"the dataset is private={info.get('private')} gated={info.get('gated')}; it must be public and not gated",
+        )
     else:
         rep.ok("hf dataset public and not gated")
     sums_raw, _ = hf_get(hf_resolve(repo, "SHA256SUMS"))
     got = hashlib.sha256(sums_raw).hexdigest()
     if got != pin["sha256sums_sha256"]:
-        rep.fail("hf:SHA256SUMS", f"SHA-256 of the file is {got}, datasets/hf-openalex.json pins {pin['sha256sums_sha256']}")
+        rep.fail(
+            "hf:SHA256SUMS", f"SHA-256 of the file is {got}, datasets/hf-openalex.json pins {pin['sha256sums_sha256']}"
+        )
     else:
         rep.ok("SHA256SUMS equals the pin")
     try:
@@ -521,6 +548,7 @@ def load_pin_repo():
 
 # ---------------------------------------------------------------------------------------------------------------------- TSBS
 
+
 def run_hashed(argv, cwd):
     """Run a generator and stream its standard output through SHA-256 and a line count; the output is never stored."""
     sha, n, lines, last = hashlib.sha256(), 0, 0, b"\n"
@@ -560,7 +588,9 @@ def cmd_tsbs(args):
     rep = Report()
     ds = [d for d in load_manifest()["datasets"] if d["id"] == args.id][0]
     pinned = re.search(r"git checkout ([0-9a-f]{40})", " ".join(ds["generate"])).group(1)
-    head = subprocess.run(["git", "-C", args.commit_dir, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    head = subprocess.run(
+        ["git", "-C", args.commit_dir, "rev-parse", "HEAD"], capture_output=True, text=True
+    ).stdout.strip()
     if head != pinned:
         rep.fail("tsbs:commit", f"the tool is built from {head or 'an unknown commit'}, the manifest pins {pinned}")
     else:
@@ -579,15 +609,23 @@ def cmd_tsbs(args):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--network-errors", choices=["fail", "warn"], default="fail",
-                    help="a host that does not answer at all (not an HTTP error): fail, or warn with a shorter retry (for pull requests)")
+    ap.add_argument(
+        "--network-errors",
+        choices=["fail", "warn"],
+        default="fail",
+        help="a host that does not answer at all (not an HTTP error): fail, or warn with a shorter retry (for pull requests)",
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("urls").set_defaults(fn=cmd_urls)
     sub.add_parser("layout").set_defaults(fn=cmd_layout)
     h = sub.add_parser("hash")
     h.add_argument("--max-bytes", type=int, required=True)
     h.add_argument("--min-bytes", type=int, default=0)
-    h.add_argument("--ranges", action="store_true", help="also the prefix files: only their byte range is downloaded (3 GB and 6 GB)")
+    h.add_argument(
+        "--ranges",
+        action="store_true",
+        help="also the prefix files: only their byte range is downloaded (3 GB and 6 GB)",
+    )
     h.set_defaults(fn=cmd_hash)
     g = sub.add_parser("hf")
     g.add_argument("--hash", choices=["none", "ids", "small", "all"], default="none")
@@ -596,7 +634,12 @@ def main(argv=None):
     t = sub.add_parser("tsbs")
     t.add_argument("--bin", required=True, help="directory with the built tsbs_generate_data and tsbs_generate_queries")
     t.add_argument("--commit-dir", required=True, help="the git checkout the tools were built from")
-    t.add_argument("--id", choices=["tsbs-devops-s100", "tsbs-devops-s1000"], default="tsbs-devops-s100", help="the manifest entry: the small size (100 hosts) or the large one (1,000 hosts)")
+    t.add_argument(
+        "--id",
+        choices=["tsbs-devops-s100", "tsbs-devops-s1000"],
+        default="tsbs-devops-s100",
+        help="the manifest entry: the small size (100 hosts) or the large one (1,000 hosts)",
+    )
     t.set_defaults(fn=cmd_tsbs)
     args = ap.parse_args(argv)
     NET["warn"] = args.network_errors == "warn"

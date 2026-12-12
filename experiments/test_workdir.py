@@ -1,4 +1,5 @@
 """BENCH_WORKDIR (humemai/mmdbbench#180): the cells build their database paths from one variable, default /tmp. No engine, nothing timed."""
+
 import os
 import re
 import subprocess
@@ -17,20 +18,34 @@ LITERAL_OK = {"l6_restart.py": 2}
 def lane_scripts():
     out = [f for f in sorted(os.listdir(HERE)) if re.fullmatch(r"(e|l)\d[a-z0-9_]*\.py", f)]
     out.append("smoke_backend_rows.py")
-    out += [os.path.join("vector_lane", f) for f in sorted(os.listdir(os.path.join(HERE, "vector_lane"))) if f.endswith(".py")]
+    out += [
+        os.path.join("vector_lane", f)
+        for f in sorted(os.listdir(os.path.join(HERE, "vector_lane")))
+        if f.endswith(".py")
+    ]
     return out
 
 
 def test_the_scan_finds_the_lane_scripts():
     names = lane_scripts()
-    for want in ("e2_hybrid.py", "l1_tpc.py", "l2_graph.py", "l3d_dense.py", "l4_tsbs.py", "l6_restart.py", os.path.join("vector_lane", "engines.py")):
+    for want in (
+        "e2_hybrid.py",
+        "l1_tpc.py",
+        "l2_graph.py",
+        "l3d_dense.py",
+        "l4_tsbs.py",
+        "l6_restart.py",
+        os.path.join("vector_lane", "engines.py"),
+    ):
         assert want in names
 
 
 @pytest.mark.parametrize("script", lane_scripts())
 def test_no_lane_script_names_a_literal_tmp_path(script):
     src = open(os.path.join(HERE, script), encoding="utf-8").read()
-    assert src.count("/tmp/") == LITERAL_OK.get(script, 0), f"{script} names a literal /tmp/ path: build it with bench_common.workdir_path(name)"
+    assert src.count("/tmp/") == LITERAL_OK.get(script, 0), (
+        f"{script} names a literal /tmp/ path: build it with bench_common.workdir_path(name)"
+    )
 
 
 def _workdir(env_value):
@@ -38,7 +53,9 @@ def _workdir(env_value):
     if env_value is not None:
         env["BENCH_WORKDIR"] = env_value
     code = "import bench_common as b; print(b.WORKDIR); print(b.workdir_path('e2_arcade'))"
-    out = subprocess.run([sys.executable, "-c", code], cwd=HERE, env=env, capture_output=True, text=True, check=True).stdout.split()
+    out = subprocess.run(
+        [sys.executable, "-c", code], cwd=HERE, env=env, capture_output=True, text=True, check=True
+    ).stdout.split()
     return out
 
 
@@ -59,6 +76,13 @@ def test_adapter_paths_follow_the_variable(tmp_path):
     base = subprocess.run([sys.executable, "-c", code], cwd=HERE, env=env, capture_output=True, text=True)
     if base.returncode != 0:
         pytest.skip("a lane script does not import in this environment: " + base.stderr.strip().splitlines()[-1])
-    moved = subprocess.run([sys.executable, "-c", code], cwd=HERE, env=dict(env, BENCH_WORKDIR=str(tmp_path)), capture_output=True, text=True, check=True)
+    moved = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=HERE,
+        env=dict(env, BENCH_WORKDIR=str(tmp_path)),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
     assert base.stdout.split() == ["/tmp/l3d_arcade", "/tmp/e2_ladybug"]
     assert moved.stdout.split() == [str(tmp_path / "l3d_arcade"), str(tmp_path / "e2_ladybug")]

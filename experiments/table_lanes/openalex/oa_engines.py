@@ -11,6 +11,7 @@ has no ad hoc JOIN, so it loads in the three forms its design page (6.2) names, 
 
 Every form keeps all the columns of the tables, so the equivalence check reads the same rows back from each.
 """
+
 import os
 import shutil
 import sys
@@ -119,10 +120,16 @@ class OAEngine:
     def dump(self, table):
         """All rows of a table as lists in column order, ordered by the work id (binary order), in pages."""
         names = _cols(table)
-        yield from (list(r) for r in self.fetch(f"SELECT {', '.join(names)} FROM {table} {self.order(table)}", (), names))
+        yield from (
+            list(r) for r in self.fetch(f"SELECT {', '.join(names)} FROM {table} {self.order(table)}", (), names)
+        )
 
     def authors(self):
-        for r in self.fetch(f"SELECT work_id, pos, author_id FROM work_authorships {self.order('work_authorships')}", (), ["work_id", "pos", "author_id"]):
+        for r in self.fetch(
+            f"SELECT work_id, pos, author_id FROM work_authorships {self.order('work_authorships')}",
+            (),
+            ["work_id", "pos", "author_id"],
+        ):
             yield r[0], r[1], r[2]
 
     def ddl_type(self, kind):
@@ -131,7 +138,7 @@ class OAEngine:
     def create_sql(self, table):
         cols = ", ".join(f'"{c}" {self.ddl_type(k)}' for c, k in spec.all_columns(table))
         pk = ", ".join(f'"{c}"' for c in pk_of(table))
-        return f'CREATE TABLE {table} ({cols}, PRIMARY KEY ({pk}))'
+        return f"CREATE TABLE {table} ({cols}, PRIMARY KEY ({pk}))"
 
     def index_sql(self):
         return [(f"CREATE INDEX ix_{t}_{'_'.join(cs)} ON {t} ({', '.join(cs)})") for t, cs in spec.INDEXES]
@@ -153,6 +160,7 @@ class SQLiteOA(OAEngine):
 
     def load(self, tables_dir, store):
         import sqlite3
+
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, "oa.sqlite")
         for s in ("", "-wal", "-shm"):
@@ -208,13 +216,16 @@ class DuckDBOA(OAEngine):
 
     def load(self, tables_dir, store):
         import duckdb
+
         self.duckdb = duckdb
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, "oa.duckdb")
         for s in ("", ".wal"):
             if os.path.exists(path + s):
                 os.remove(path + s)
-        self.cx = duckdb.connect(path, config={"memory_limit": f"{int(self.mem_gb * 1024 * 0.8)}MiB", "threads": str(self._threads())})
+        self.cx = duckdb.connect(
+            path, config={"memory_limit": f"{int(self.mem_gb * 1024 * 0.8)}MiB", "threads": str(self._threads())}
+        )
         t0, counts = time.time(), {}
         its = spec.read_tables(tables_dir)
         for t in dml_tables():
@@ -259,6 +270,7 @@ class PostgresOA(OAEngine):
     def __init__(self, cpus="12-15", mem_gb=4):
         super().__init__(cpus, mem_gb)
         import table_engines
+
         self._pg = table_engines.PostgresEngine(cpus=cpus, mem_gb=mem_gb)
         self.image = table_engines.PG_IMAGE
 
@@ -270,6 +282,7 @@ class PostgresOA(OAEngine):
 
     def load(self, tables_dir, store):
         import table_engines
+
         vol = f"oa_pg_{uuid.uuid4().hex[:8]}"
         table_engines._sh("docker", "volume", "create", "--label", table_engines.RUN_LABEL, vol)
         self._vol = vol
@@ -278,8 +291,11 @@ class PostgresOA(OAEngine):
         cx.execute(f"CREATE DATABASE {DB}")
         cx.close()
         import psycopg
+
         self.psycopg = psycopg
-        self.cx = psycopg.connect(host="127.0.0.1", port=self._pg.port, user="postgres", password="bench", dbname=DB, autocommit=True)
+        self.cx = psycopg.connect(
+            host="127.0.0.1", port=self._pg.port, user="postgres", password="bench", dbname=DB, autocommit=True
+        )
         its = spec.read_tables(tables_dir)
         for t in dml_tables():
             self.cx.execute(self.create_sql(t))
@@ -296,10 +312,16 @@ class PostgresOA(OAEngine):
         return {"build_s": time.time() - t0, "rows": counts}
 
     def version(self):
-        return "postgresql " + self.cx.execute("SHOW server_version").fetchone()[0] + " image " + self.image.split("@")[-1][:19]
+        return (
+            "postgresql "
+            + self.cx.execute("SHOW server_version").fetchone()[0]
+            + " image "
+            + self.image.split("@")[-1][:19]
+        )
 
     def close(self):
         import table_engines
+
         try:
             if self.cx:
                 self.cx.close()
@@ -323,10 +345,13 @@ class PostgresOA(OAEngine):
 
 class ArcadeOA(OAEngine):
     """ArcadeDB embedded in one of its three forms (`plain`, `links`, `edges`)."""
+
     klass = "in-process"
     ddl = {"text": "STRING", "int": "LONG", "float": "DOUBLE", "bool": "BOOLEAN", "json": "STRING"}
-    LINKS = {"work_authorships": ("work", "works", lambda r: (r[0],)),
-             "work_authorship_institutions": ("authorship", "work_authorships", lambda r: (r[0], r[1]))}
+    LINKS = {
+        "work_authorships": ("work", "works", lambda r: (r[0],)),
+        "work_authorship_institutions": ("authorship", "work_authorships", lambda r: (r[0], r[1])),
+    }
 
     def __init__(self, form="plain", cpus="12-15", mem_gb=4):
         super().__init__(cpus, mem_gb)
@@ -341,11 +366,17 @@ class ArcadeOA(OAEngine):
     def _lib(self):
         import _arcadedb_import
         import bench_common
+
         self.ai, self.bc = _arcadedb_import, bench_common
         return _arcadedb_import.load()
 
     def _kw(self):
-        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": self.bc.arcade_jvm_args(cls="strict")}}
+        return {
+            "jvm_kwargs": {
+                "heap_size": f"{max(1, int(self.mem_gb * 0.75))}g",
+                "jvm_args": self.bc.arcade_jvm_args(cls="strict"),
+            }
+        }
 
     def load(self, tables_dir, store):
         arcadedb = self._lib()
@@ -393,7 +424,11 @@ class ArcadeOA(OAEngine):
         db.command("sql", "CREATE EDGE TYPE has_authorship")
         db.command("sql", "CREATE EDGE TYPE affiliated_with")
         r = {}
-        for t, keys in (("works", ["id"]), ("work_authorships", ["work_id", "pos"]), ("work_authorship_institutions", ["work_id", "authorship_pos", "pos"])):
+        for t, keys in (
+            ("works", ["id"]),
+            ("work_authorships", ["work_id", "pos"]),
+            ("work_authorship_institutions", ["work_id", "authorship_pos", "pos"]),
+        ):
             rows = db.query("sql", f"SELECT @rid AS rid, {', '.join(keys)} FROM {t}").to_list()
             r[t] = {tuple(d[k] for k in keys): d["rid"] for d in rows}
         db.begin()
@@ -450,7 +485,10 @@ class ArcadeOA(OAEngine):
 
     def is_syntax_error(self, exc):
         m = str(exc).lower()
-        return any(w in m for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported"))
+        return any(
+            w in m
+            for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported")
+        )
 
 
 def make(name, cpus="12-15", mem_gb=4):
@@ -466,4 +504,11 @@ def make(name, cpus="12-15", mem_gb=4):
     raise KeyError(name)
 
 
-ENGINE_NAMES = ["sqlite", "duckdb", "postgresql", "arcadedb_embedded", "arcadedb_embedded_links", "arcadedb_embedded_edges"]
+ENGINE_NAMES = [
+    "sqlite",
+    "duckdb",
+    "postgresql",
+    "arcadedb_embedded",
+    "arcadedb_embedded_links",
+    "arcadedb_embedded_edges",
+]

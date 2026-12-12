@@ -19,6 +19,7 @@ A failed twin row is KEPT with `error` set (the reason is recorded; it is never 
 sensitivity row, not a missing one. The runner applies `stamp()` as the twin cell ends (against the headline rows already in the results file);
 `python3 pgwire_gate.py --rows results/runs.jsonl` applies it to a whole file, with every headline row present, and exits 1 on any failure.
 """
+
 import argparse
 import json
 import re
@@ -55,7 +56,9 @@ def digests(row):
 
 
 def cell_key(row):
-    return tuple(str(row.get(k) if row.get(k) is not None else ("relaxed" if k == "durability_class" else "")) for k in CELL_KEY)
+    return tuple(
+        str(row.get(k) if row.get(k) is not None else ("relaxed" if k == "durability_class" else "")) for k in CELL_KEY
+    )
 
 
 def check(twin, headline_rows):
@@ -70,7 +73,12 @@ def check(twin, headline_rows):
     if heads and not seen:
         return _check_recall(twin, heads)
     if not heads or not seen:
-        return {"status": "unchecked", "queries_checked": 0, "reasons": [], "unchecked": ["no headline row with digests for this cell"]}
+        return {
+            "status": "unchecked",
+            "queries_checked": 0,
+            "reasons": [],
+            "unchecked": ["no headline row with digests for this cell"],
+        }
     for q in sorted(seen):
         if len(seen[q]) > 1:
             unchecked.append(f"{q}: the headline has {len(seen[q])} digests across its own rows")
@@ -83,7 +91,12 @@ def check(twin, headline_rows):
         else:
             checked += 1
     unchecked += [f"{q}: only the pg-wire row recorded it" for q in sorted(set(mine) - set(seen))]
-    return {"status": "failed" if reasons else "ok" if checked else "unchecked", "queries_checked": checked, "reasons": reasons, "unchecked": unchecked}
+    return {
+        "status": "failed" if reasons else "ok" if checked else "unchecked",
+        "queries_checked": checked,
+        "reasons": reasons,
+        "unchecked": unchecked,
+    }
 
 
 def _check_recall(twin, heads):
@@ -91,14 +104,26 @@ def _check_recall(twin, heads):
     ref = sorted(float(h[RECALL_FIELD]) for h in heads if h.get(RECALL_FIELD) not in (None, ""))
     mine = twin.get(RECALL_FIELD)
     if not ref or mine in (None, ""):
-        return {"status": "unchecked", "queries_checked": 0, "reasons": [],
-                "unchecked": ["the lane records no per-query digest and no recall for this cell, so the wire's answers were not compared"]}
+        return {
+            "status": "unchecked",
+            "queries_checked": 0,
+            "reasons": [],
+            "unchecked": [
+                "the lane records no per-query digest and no recall for this cell, so the wire's answers were not compared"
+            ],
+        }
     med = ref[len(ref) // 2] if len(ref) % 2 else (ref[len(ref) // 2 - 1] + ref[len(ref) // 2]) / 2
     off = abs(float(mine) - med)
     note = f"{RECALL_FIELD}: compared within {RECALL_TOLERANCE} of the headline median, not by digest"
     if off > RECALL_TOLERANCE:
-        return {"status": "failed", "queries_checked": 0, "unchecked": [],
-                "reasons": [f"{RECALL_FIELD}: the pg-wire row has {float(mine):.4f}, the headline median is {med:.4f} (more than {RECALL_TOLERANCE} apart)"]}
+        return {
+            "status": "failed",
+            "queries_checked": 0,
+            "unchecked": [],
+            "reasons": [
+                f"{RECALL_FIELD}: the pg-wire row has {float(mine):.4f}, the headline median is {med:.4f} (more than {RECALL_TOLERANCE} apart)"
+            ],
+        }
     return {"status": "ok", "queries_checked": 1, "reasons": [], "unchecked": [note]}
 
 
@@ -107,7 +132,11 @@ def stamp(row, headline_rows):
     res = check(row, headline_rows)
     row["arcadedb_pgwire_gate"] = res
     if res["status"] == "failed" and not row.get("error"):
-        row["error"] = "pg-wire answers differ from the headline: " + "; ".join(res["reasons"][:5]) + (" ..." if len(res["reasons"]) > 5 else "")
+        row["error"] = (
+            "pg-wire answers differ from the headline: "
+            + "; ".join(res["reasons"][:5])
+            + (" ..." if len(res["reasons"]) > 5 else "")
+        )
     return res
 
 
@@ -126,7 +155,9 @@ def load(path):
 def check_file(rows):
     """[(row, result)] for every twin row of a whole results file."""
     heads = [r for r in rows if not is_twin(r)]
-    return [(r, check(r, heads)) for r in rows if is_twin(r) and not (r.get("error") and not r.get("arcadedb_pgwire_gate"))]
+    return [
+        (r, check(r, heads)) for r in rows if is_twin(r) and not (r.get("error") and not r.get("arcadedb_pgwire_gate"))
+    ]
 
 
 def main(argv=None):
@@ -136,7 +167,10 @@ def main(argv=None):
     got = check_file(load(args.rows))
     bad = 0
     for r, res in got:
-        print(f"{res['status']:9} {r.get('run_id')}: {res['queries_checked']} checked" + (f"; {res['reasons'][0]}" if res["reasons"] else ""))
+        print(
+            f"{res['status']:9} {r.get('run_id')}: {res['queries_checked']} checked"
+            + (f"; {res['reasons'][0]}" if res["reasons"] else "")
+        )
         bad += res["status"] == "failed"
     print(f"{len(got)} pg-wire twin rows, {bad} failed")
     return 1 if bad else 0

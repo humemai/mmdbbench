@@ -7,11 +7,12 @@ drawn by script from the loaded tables under a published seed.
 The wording of the design page leaves some choices open; each query below states the choice it makes and the question it raises
 (`PROVISIONAL`), to be settled on the design page and not guessed here.
 """
+
 import hashlib
 
 import oa_spec as spec
 
-SEED = 20261203   # the seed the table lanes already use (PREREG-pass-1.md)
+SEED = 20261203  # the seed the table lanes already use (PREREG-pass-1.md)
 
 WORK_COLS = [c for c, _ in spec.TABLES["works"].columns]
 TOPIC_COLS = [c for c, _ in spec.TABLES["work_topics"].columns]
@@ -37,7 +38,7 @@ class Params:
                 cnt[k] = cnt.get(k, 0) + 1
         self.year_type = min(cnt, key=lambda k: (-cnt[k], k)) if cnt else (0, "")
         years = sorted(w[wc["publication_year"]] for w in works if w[wc["publication_year"]] is not None)
-        self.year_from = years[len(years) // 2] if years else 0       # OLAP 3: the median publication year
+        self.year_from = years[len(years) // 2] if years else 0  # OLAP 3: the median publication year
         au = rows["work_authorships"]
         ac = {c: i for i, (c, _) in enumerate(spec.TABLES["work_authorships"].columns)}
         with_au = {a[0] for a in au if a[ac["is_corresponding"]] is not None}
@@ -68,41 +69,51 @@ class Params:
 
 OLTP_POINT = f"SELECT {', '.join(WORK_COLS)} FROM works WHERE id = ?"
 OLTP_UPDATE = "UPDATE work_authorships SET is_corresponding = ? WHERE work_id = ? AND pos = ?"
-OLTP_UPDATE_READ = "SELECT work_id, pos, author_id, is_corresponding FROM work_authorships WHERE work_id = ? AND pos = ?"
+OLTP_UPDATE_READ = (
+    "SELECT work_id, pos, author_id, is_corresponding FROM work_authorships WHERE work_id = ? AND pos = ?"
+)
 OLTP_INSERT_READ = f"SELECT {', '.join(TOPIC_COLS)} FROM work_topics WHERE work_id = ? AND pos = ?"
 
 OLAP_SCAN = "SELECT count(*) AS n, sum(cited_by_count) AS cited FROM works WHERE publication_year = ? AND type = ?"
-OLAP_TOPIC = ("SELECT primary_topic_id, count(*) AS n, sum(cited_by_count) AS cited FROM works WHERE primary_topic_id IS NOT NULL "
-              "GROUP BY primary_topic_id ORDER BY n DESC, primary_topic_id LIMIT 20")
-OLAP_JOIN = ("SELECT ai.country_code AS country_code, count(*) AS n, sum(w.cited_by_count) AS cited "
-             "FROM works w JOIN work_authorships a ON a.work_id = w.id "
-             "JOIN work_authorship_institutions ai ON ai.work_id = a.work_id AND ai.authorship_pos = a.pos "
-             "WHERE w.publication_year >= ? AND ai.country_code IS NOT NULL "
-             "GROUP BY ai.country_code ORDER BY n DESC, ai.country_code LIMIT 20")
+OLAP_TOPIC = (
+    "SELECT primary_topic_id, count(*) AS n, sum(cited_by_count) AS cited FROM works WHERE primary_topic_id IS NOT NULL "
+    "GROUP BY primary_topic_id ORDER BY n DESC, primary_topic_id LIMIT 20"
+)
+OLAP_JOIN = (
+    "SELECT ai.country_code AS country_code, count(*) AS n, sum(w.cited_by_count) AS cited "
+    "FROM works w JOIN work_authorships a ON a.work_id = w.id "
+    "JOIN work_authorship_institutions ai ON ai.work_id = a.work_id AND ai.authorship_pos = a.pos "
+    "WHERE w.publication_year >= ? AND ai.country_code IS NOT NULL "
+    "GROUP BY ai.country_code ORDER BY n DESC, ai.country_code LIMIT 20"
+)
 
 # ArcadeDB forms of the join aggregate (design 6.2): record links followed forward, and openCypher over the edges.
-OLAP_JOIN_LINKS = ("SELECT country_code, count(*) AS n, sum(authorship.work.cited_by_count) AS cited FROM work_authorship_institutions "
-                   "WHERE authorship.work.publication_year >= ? AND country_code IS NOT NULL "
-                   "GROUP BY country_code ORDER BY n DESC, country_code LIMIT 20")
-OLAP_JOIN_CYPHER = ("MATCH (w:works)-[:has_authorship]->(a:work_authorships)-[:affiliated_with]->(ai:work_authorship_institutions) "
-                    "WHERE w.publication_year >= {y} AND ai.country_code IS NOT NULL "
-                    "RETURN ai.country_code AS country_code, count(*) AS n, sum(w.cited_by_count) AS cited "
-                    "ORDER BY n DESC, country_code LIMIT 20")
+OLAP_JOIN_LINKS = (
+    "SELECT country_code, count(*) AS n, sum(authorship.work.cited_by_count) AS cited FROM work_authorship_institutions "
+    "WHERE authorship.work.publication_year >= ? AND country_code IS NOT NULL "
+    "GROUP BY country_code ORDER BY n DESC, country_code LIMIT 20"
+)
+OLAP_JOIN_CYPHER = (
+    "MATCH (w:works)-[:has_authorship]->(a:work_authorships)-[:affiliated_with]->(ai:work_authorship_institutions) "
+    "WHERE w.publication_year >= {y} AND ai.country_code IS NOT NULL "
+    "RETURN ai.country_code AS country_code, count(*) AS n, sum(w.cited_by_count) AS cited "
+    "ORDER BY n DESC, country_code LIMIT 20"
+)
 
 PROVISIONAL = {
     "oltp_point": "Q1: the answer is the `works` row only (not its child rows); the design says 'point lookup by id' and does not say which tables.",
     "oltp_update": "Q2: which column of the authorship row is updated is not named; this sets `is_corresponding` (a boolean that exists on every row).",
     "oltp_insert": "Q3: the new `work_topics` row is a copy of another work's topic row on an existing work, at the next free position; the source of the "
-                   "new row (taken from outside the subset as in D02, or copied) is not named.",
+    "new row (taken from outside the subset as in D02, or copied) is not named.",
     "oltp_delete": "Q4: 'an entity' is read as one work, deleted from every table that holds rows of it (31 tables, children first) in one transaction; "
-                   "the derived dimension tables keep their rows.",
+    "the derived dimension tables keep their rows.",
     "olap_scan": "A1: 'a filtered scan' returns an aggregate (count and sum of cited_by_count) of one (year, type) pair, not the rows; "
-                 "the filter values, the output and whether it is a range are not named.",
+    "the filter values, the output and whether it is a range are not named.",
     "olap_topic": "A2: top 20 topics by number of works, ties by id; the page names the GROUP BY on primary_topic_id only (the limit, the "
-                  "aggregate and the NULL group are not named; NULL is left out because engines order NULL differently).",
+    "aggregate and the NULL group are not named; NULL is left out because engines order NULL differently).",
     "olap_join": "A3: 'works, authorships and institutions' is read as works, work_authorships and work_authorship_institutions (the published "
-                 "institution copy on each authorship, three tables); the derived `institutions` table would make it four. Group by country, count and "
-                 "sum of cited_by_count, works from the median publication year on, top 20; none of that is named.",
+    "institution copy on each authorship, three tables); the derived `institutions` table would make it four. Group by country, count and "
+    "sum of cited_by_count, works from the median publication year on, top 20; none of that is named.",
 }
 
 
@@ -120,7 +131,7 @@ def same(a, b):
 
 class Outcome:
     def __init__(self, status, answer=None, note=""):
-        self.status, self.answer, self.note = status, answer, note   # ok | cannot express | error
+        self.status, self.answer, self.note = status, answer, note  # ok | cannot express | error
 
 
 def _run(eng, q, params, names=None):
@@ -144,13 +155,21 @@ def q_join(eng, p):
     form = getattr(eng, "form", None)
     try:
         if form == "links":
-            return Outcome("ok", _run(eng, OLAP_JOIN_LINKS, [p.year_from], names), "rewrite: record links followed forward")
+            return Outcome(
+                "ok", _run(eng, OLAP_JOIN_LINKS, [p.year_from], names), "rewrite: record links followed forward"
+            )
         if form == "edges":
-            return Outcome("ok", [tuple(r) for r in eng.cypher(OLAP_JOIN_CYPHER.format(y=int(p.year_from)), names)], "rewrite: openCypher over edges")
+            return Outcome(
+                "ok",
+                [tuple(r) for r in eng.cypher(OLAP_JOIN_CYPHER.format(y=int(p.year_from)), names)],
+                "rewrite: openCypher over edges",
+            )
         return Outcome("ok", _run(eng, OLAP_JOIN, [p.year_from], names))
-    except Exception as e:   # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
         if eng.is_syntax_error(e):
-            return Outcome("cannot express", None, "no ad hoc JOIN in the language: " + str(e).strip().splitlines()[0][:110])
+            return Outcome(
+                "cannot express", None, "no ad hoc JOIN in the language: " + str(e).strip().splitlines()[0][:110]
+            )
         raise
 
 
@@ -194,8 +213,14 @@ def q_delete(eng, p):
     except Exception:
         eng.rollback()
         raise
-    left = sum(int(eng.fetch(eng.sql(f"SELECT count(*) AS n FROM {t} WHERE {'id' if t == 'works' else 'work_id'} = ?"), (wid,), ["n"])[0][0])
-               for t in tables)
+    left = sum(
+        int(
+            eng.fetch(
+                eng.sql(f"SELECT count(*) AS n FROM {t} WHERE {'id' if t == 'works' else 'work_id'} = ?"), (wid,), ["n"]
+            )[0][0]
+        )
+        for t in tables
+    )
     return Outcome("ok", [(left, eng.count("works"))])
 
 

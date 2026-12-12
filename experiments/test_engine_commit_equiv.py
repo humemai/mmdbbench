@@ -6,6 +6,7 @@ arm_identity.server_settings_problems, provenance_check.check_engine_commit_matc
 and in engine_commit_equiv.json, only for the NATIVE server, only for a release pair. Nothing is started: docker, curl and uv are stubs.
 Run with `python -m pytest test_engine_commit_equiv.py -q` from this directory.
 """
+
 import os
 import stat
 import subprocess
@@ -35,9 +36,11 @@ def test_the_registry_names_the_release_pair_and_nothing_else():
     assert engine_pin.native_server_equivalent(EQ, PIN) == "26.11.1"
     assert engine_pin.native_server_equivalent(EQ[:9], PIN[:9]) == "26.11.1"
     assert engine_pin.native_server_equivalent(OTHER, PIN) == ""
-    assert engine_pin.native_server_equivalent(EQ, OTHER) == ""            # another pin: a dev pair never gets it
-    assert engine_pin.native_server_equivalent(EQ[:6], PIN) == ""          # prefixes under 7 characters never match
-    assert engine_pin.native_server_equivalent(EQ, PIN, registry={"26.11.1.dev0": {"pin": PIN, "equivalent": [EQ]}}) == ""   # release keys only
+    assert engine_pin.native_server_equivalent(EQ, OTHER) == ""  # another pin: a dev pair never gets it
+    assert engine_pin.native_server_equivalent(EQ[:6], PIN) == ""  # prefixes under 7 characters never match
+    assert (
+        engine_pin.native_server_equivalent(EQ, PIN, registry={"26.11.1.dev0": {"pin": PIN, "equivalent": [EQ]}}) == ""
+    )  # release keys only
     assert engine_pin.native_server_equivalent(EQ, PIN, registry={}) == ""
 
 
@@ -48,20 +51,31 @@ def test_the_registry_entry_has_no_non_version_line():
 
 # ---- runner.engine_commit_problems
 def test_runner_refuses_the_equivalent_commit_unless_the_pins_opt_in_and_the_registry_agrees():
-    assert R.engine_commit_problems(EQ, PIN)                                  # no opt-in: unchanged
+    assert R.engine_commit_problems(EQ, PIN)  # no opt-in: unchanged
     assert R.engine_commit_problems(EQ, PIN, ())
-    assert R.engine_commit_problems(EQ, PIN, (EQ[:9],)) == []                 # opted in and in the registry
-    assert R.engine_commit_problems(EQ, PIN, (OTHER[:9],))                    # opted in for another commit
-    assert R.engine_commit_problems(OTHER, PIN, (OTHER[:9],))                 # opted in but the registry does not know it
-    assert R.engine_commit_problems(EQ, OTHER, (EQ[:9],))                     # a different pin (dev pair)
+    assert R.engine_commit_problems(EQ, PIN, (EQ[:9],)) == []  # opted in and in the registry
+    assert R.engine_commit_problems(EQ, PIN, (OTHER[:9],))  # opted in for another commit
+    assert R.engine_commit_problems(OTHER, PIN, (OTHER[:9],))  # opted in but the registry does not know it
+    assert R.engine_commit_problems(EQ, OTHER, (EQ[:9],))  # a different pin (dev pair)
     assert R.engine_commit_problems(PIN[:9], PIN) == [] and R.engine_commit_problems(None, PIN, (EQ,))
 
 
 # ---- arm_identity.server_settings_problems (the freeze-time pair gate)
 def _served_row(build, server_commit):
-    return {"lane": "l1", "scale": "small", "workload": "oltp", "backend": "arcadedb_server", "engine_backend": build,
-            "engine_version": "server:26.11.1 (build %s/1/UNKNOWN)" % server_commit, "engine_commit": PIN, "server_engine_commit": server_commit,
-            "server_settings": {"arcadedb.txWalFlush": "0"}, "server_mode": "development", "server_cpus": 4, "server_max_heap_bytes": 2 << 30}
+    return {
+        "lane": "l1",
+        "scale": "small",
+        "workload": "oltp",
+        "backend": "arcadedb_server",
+        "engine_backend": build,
+        "engine_version": "server:26.11.1 (build %s/1/UNKNOWN)" % server_commit,
+        "engine_commit": PIN,
+        "server_engine_commit": server_commit,
+        "server_settings": {"arcadedb.txWalFlush": "0"},
+        "server_mode": "development",
+        "server_cpus": 4,
+        "server_max_heap_bytes": 2 << 30,
+    }
 
 
 def _commit_problems(rows):
@@ -70,15 +84,22 @@ def _commit_problems(rows):
 
 def test_freeze_gate_accepts_the_equivalent_commit_on_the_native_server_only():
     assert _commit_problems([_served_row("native", EQ)]) == []
-    assert _commit_problems([_served_row("jvm", EQ)])                         # the JVM server must equal the pin
+    assert _commit_problems([_served_row("jvm", EQ)])  # the JVM server must equal the pin
     assert _commit_problems([_served_row("native", OTHER)])
     assert _commit_problems([_served_row("native", PIN)]) == []
 
 
 # ---- provenance_check.check_engine_commit_matches_build
 def _prov_row(build, reported):
-    return {"lane": "l5", "scale": "s", "backend": "arcadedb_server", "rep": 1, "engine_commit": PIN, "engine_backend": build,
-            "engine_version": "server:26.11.1 (build %s/1/UNKNOWN)" % reported}
+    return {
+        "lane": "l5",
+        "scale": "s",
+        "backend": "arcadedb_server",
+        "rep": 1,
+        "engine_commit": PIN,
+        "engine_backend": build,
+        "engine_version": "server:26.11.1 (build %s/1/UNKNOWN)" % reported,
+    }
 
 
 def test_provenance_check_accepts_the_equivalent_commit_on_the_native_server_only(capsys):
@@ -99,20 +120,26 @@ def stubs(tmp_path):
         p.write_text("#!/bin/bash\n" + textwrap.dedent(body))
         p.chmod(p.stat().st_mode | stat.S_IEXEC)
 
-    put("docker", '''
+    put(
+        "docker",
+        """
         case "$1" in
           image) exit 0 ;;
           run) echo stubcid ;;
           port) echo 0.0.0.0:49999 ;;
           rm) exit 0 ;;
         esac
-        ''')
-    put("curl", '''
+        """,
+    )
+    put(
+        "curl",
+        """
         case "$*" in
           */api/v1/ready*) exit 0 ;;
           *) printf '{"result":[{"v":"26.11.1 (build %s/1793827332511/UNKNOWN)"}]}' "$STUB_SERVER_SHA" ;;
         esac
-        ''')
+        """,
+    )
     # `uv run --no-project python -c CODE`: run CODE with the interpreter that runs this test (no network, no resolver)
     put("uv", f'shift 3\nexec {sys.executable} "$@"\n')
     return bin_
@@ -122,38 +149,47 @@ def _verify(stubs, server_sha, *args, equiv=None):
     env = {"PATH": f"{stubs}:{os.environ['PATH']}", "STUB_SERVER_SHA": server_sha, "HOME": os.environ.get("HOME", "/")}
     if equiv is not None:
         env["NATIVE_SERVER_EQUIV_SHAS"] = equiv
-    return subprocess.run(["bash", str(VERIFY), "arcadedata/arcadedb:26.11.1-native", *args], capture_output=True, text=True, env=env, timeout=60)
+    return subprocess.run(
+        ["bash", str(VERIFY), "arcadedata/arcadedb:26.11.1-native", *args],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
 
 
 def test_verify_without_the_variable_behaves_as_before(stubs):
     ok = _verify(stubs, PIN, PIN)
     assert ok.returncode == 0 and f"NATIVE_SERVER_COMMIT={PIN}" in ok.stdout and "NATIVE_SERVER_EQUIV" not in ok.stdout
     bad = _verify(stubs, EQ, PIN)
-    assert bad.returncode == 1 and "NATIVE SERVER UNVERIFIED: the native server runs 0f3bb2238, expected a3a5d1245" in bad.stdout
+    assert (
+        bad.returncode == 1
+        and "NATIVE SERVER UNVERIFIED: the native server runs 0f3bb2238, expected a3a5d1245" in bad.stdout
+    )
     assert "NATIVE_SERVER_EQUIV" not in bad.stdout
-    assert _verify(stubs, EQ).returncode == 0                                  # no pin: it only reports
+    assert _verify(stubs, EQ).returncode == 0  # no pin: it only reports
 
 
 def test_verify_accepts_the_listed_equivalent_and_says_so(stubs):
     r = _verify(stubs, EQ, PIN, equiv=EQ)
     assert r.returncode == 0, r.stdout
     assert f"NATIVE_SERVER_EQUIV={EQ} accepted for pin {PIN}: see ENGINE-COMMIT-EQUIV" in r.stdout
-    r = _verify(stubs, EQ, PIN, equiv=f"{OTHER[:12]},{EQ[:9]}")             # comma list, short prefix
+    r = _verify(stubs, EQ, PIN, equiv=f"{OTHER[:12]},{EQ[:9]}")  # comma list, short prefix
     assert r.returncode == 0 and "NATIVE_SERVER_EQUIV=" in r.stdout
-    r = _verify(stubs, PIN, PIN, equiv=EQ)                                      # the pin itself needs no equivalence and prints no EQUIV line
+    r = _verify(stubs, PIN, PIN, equiv=EQ)  # the pin itself needs no equivalence and prints no EQUIV line
     assert r.returncode == 0 and "NATIVE_SERVER_EQUIV" not in r.stdout
 
 
 def test_verify_refuses_an_unlisted_commit_a_missing_pin_and_a_malformed_entry(stubs):
     r = _verify(stubs, OTHER, PIN, equiv=EQ)
     assert r.returncode == 1 and "NATIVE SERVER UNVERIFIED" in r.stdout and "NATIVE_SERVER_EQUIV=" not in r.stdout
-    r = _verify(stubs, EQ, equiv=EQ)                                            # equivalence without the pin
+    r = _verify(stubs, EQ, equiv=EQ)  # equivalence without the pin
     assert r.returncode == 1 and "only together with the pin" in r.stdout
-    r = _verify(stubs, EQ, PIN, equiv="0f3bb2")                                 # under 7 characters
+    r = _verify(stubs, EQ, PIN, equiv="0f3bb2")  # under 7 characters
     assert r.returncode == 1 and "not 7 to 40" in r.stdout
-    r = _verify(stubs, EQ, PIN, equiv="0F3BB2238C")                             # upper case is not a sha spelling the pins use
+    r = _verify(stubs, EQ, PIN, equiv="0F3BB2238C")  # upper case is not a sha spelling the pins use
     assert r.returncode == 1
-    r = _verify(stubs, EQ, PIN, equiv="")                                       # empty variable = no variable
+    r = _verify(stubs, EQ, PIN, equiv="")  # empty variable = no variable
     assert r.returncode == 1 and "NATIVE_SERVER_EQUIV=" not in r.stdout
 
 
@@ -161,6 +197,11 @@ def test_runner_does_not_rebind_the_sidecar_map():
     """First mini pass 2026-11-07: the equivalence code reused `_sc` (the sidecar map of run_cell) for the server commit string, so every served cell died at
     `_sc.items()` ('str' object has no attribute 'items') and recorded nothing. The map is bound once, by the tuple at the top of the served branch."""
     import ast
+
     tree = ast.parse((HERE / "runner.py").read_text())
-    rebinds = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "_sc" for t in n.targets)]
+    rebinds = [
+        n.lineno
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "_sc" for t in n.targets)
+    ]
     assert rebinds == [], f"runner.py rebinds _sc on line(s) {rebinds}"

@@ -15,6 +15,7 @@ sum_df across queries = pruning is not cutting head terms.
 Env: BENCH_SPARSE_SOURCE=bigann BENCH_SPARSE_DATA=/data/sparse
 Out: per-query JSONL + a correlation/decile summary line (RESULT ...).
 """
+
 import json
 import os
 import time
@@ -37,7 +38,7 @@ def corpus_df(n_docs):
     for i, (_rid, idx, _vals) in enumerate(src.gen_docs(n_docs)):
         df[np.asarray(idx, dtype=np.int64)] += 1
         if (i + 1) % 200_000 == 0:
-            print(f"df pass {i+1}/{n_docs}", flush=True)
+            print(f"df pass {i + 1}/{n_docs}", flush=True)
     return df
 
 
@@ -52,7 +53,7 @@ def main():
     be.connect()
     t0 = time.perf_counter()
     be.build(N_DOCS)
-    print(f"build_s={time.perf_counter()-t0:.1f}", flush=True)
+    print(f"build_s={time.perf_counter() - t0:.1f}", flush=True)
 
     for qi, (idx, vals) in enumerate(queries[:20]):  # warmup, untimed
         be.search(idx, vals, K)
@@ -66,9 +67,11 @@ def main():
     stamp = {}
     try:
         import bench_common
-        stamp = bench_common.run_conditions(lane="sparse_cliff", backend=be.name,
-                                            role="engine", scale=SCALE, n_docs=N_DOCS)
-    except Exception as e:                      # never lose a measured result
+
+        stamp = bench_common.run_conditions(
+            lane="sparse_cliff", backend=be.name, role="engine", scale=SCALE, n_docs=N_DOCS
+        )
+    except Exception as e:  # never lose a measured result
         stamp = {"conditions_error": f"{e.__class__.__name__}: {e}"}
 
     recs = []
@@ -78,29 +81,42 @@ def main():
             be.search(idx, vals, K)
             ms = (time.perf_counter() - t1) * 1e3
             tdf = df[np.asarray(idx, dtype=np.int64)]
-            rec = {"q": qi, "ms": round(ms, 3), "nnz": len(idx),
-                   "sum_df": int(tdf.sum()), "max_df": int(tdf.max()),
-                   "max_df_frac": round(float(tdf.max()) / N_DOCS, 4)}
+            rec = {
+                "q": qi,
+                "ms": round(ms, 3),
+                "nnz": len(idx),
+                "sum_df": int(tdf.sum()),
+                "max_df": int(tdf.max()),
+                "max_df_frac": round(float(tdf.max()) / N_DOCS, 4),
+            }
             rec.update(stamp)
             recs.append(rec)
             f.write(json.dumps(rec) + "\n")
             if (qi + 1) % 100 == 0:
-                print(f"query {qi+1}/{len(queries)}", flush=True)
+                print(f"query {qi + 1}/{len(queries)}", flush=True)
 
     ms = np.array([r["ms"] for r in recs])
     sdf = np.array([r["sum_df"] for r in recs], dtype=float)
     nnz = np.array([r["nnz"] for r in recs], dtype=float)
+
     # Spearman via rank transform (no scipy dependency in the bench image)
-    rank = lambda a: np.argsort(np.argsort(a)).astype(float)
-    rho = lambda a, b: float(np.corrcoef(rank(a), rank(b))[0, 1])
+    def rank(a):
+        return np.argsort(np.argsort(a)).astype(float)
+
+    def rho(a, b):
+        return float(np.corrcoef(rank(a), rank(b))[0, 1])
+
     dec = np.percentile(sdf, np.arange(0, 101, 10))
-    dec_ms = [round(float(np.median(ms[(sdf >= dec[i]) & (sdf <= dec[i + 1])])), 2)
-              for i in range(10)]
-    summary = {"n_queries": len(recs), "p50_ms": round(float(np.median(ms)), 2),
-               "spearman_ms_vs_sum_df": round(rho(ms, sdf), 3),
-               "spearman_ms_vs_nnz": round(rho(ms, nnz), 3),
-               "decile_median_ms_by_sum_df": dec_ms,
-               "sum_df_p10": int(dec[1]), "sum_df_p90": int(dec[9])}
+    dec_ms = [round(float(np.median(ms[(sdf >= dec[i]) & (sdf <= dec[i + 1])])), 2) for i in range(10)]
+    summary = {
+        "n_queries": len(recs),
+        "p50_ms": round(float(np.median(ms)), 2),
+        "spearman_ms_vs_sum_df": round(rho(ms, sdf), 3),
+        "spearman_ms_vs_nnz": round(rho(ms, nnz), 3),
+        "decile_median_ms_by_sum_df": dec_ms,
+        "sum_df_p10": int(dec[1]),
+        "sum_df_p90": int(dec[9]),
+    }
     print("RESULT " + json.dumps(summary), flush=True)
     be.close() if hasattr(be, "close") else None
     os._exit(0)
@@ -111,5 +127,6 @@ if __name__ == "__main__":
         main()
     except Exception:
         import traceback
+
         traceback.print_exc()
         os._exit(1)

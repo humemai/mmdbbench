@@ -9,6 +9,7 @@ Plain functions with `unittest.mock` and no pytest fixture (the style of test_la
 `python test_dense_mp_builds.py [name-substring ...]` from this directory. The last two of the first group and the end-to-end group
 run the exporter on a copy of the publish fixture and need numpy and pandas, as the exporter does.
 """
+
 import atexit
 import contextlib
 import gzip
@@ -40,6 +41,7 @@ def _write(root, arms, builds, name="mp_{a}_b{b}.json"):
 def _landing(builds=None):
     """(make_paper_tables, scratch results dir): the pin set, BENCH_MP_BUILDS set (or removed), and nothing left behind."""
     import make_paper_tables as M
+
     with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ), mock.patch.object(M, "RESULTS", d):
         os.environ["BENCH_ENGINE_COMMIT"] = PIN
         os.environ.pop("BENCH_MP_BUILDS", None)
@@ -139,9 +141,11 @@ def test_an_optional_arm_is_all_or_none_at_the_landing_count():
         (big / "mp_pgvector_b3.json").unlink()
         assert "optional arm pgvector has 2 of 3 builds" in _refusal(M.mp_arms_present, False)
         _write(big, ["pgvector"], 3)
-        os.environ["BENCH_MP_BUILDS"] = "5"                     # a landing at n=5: the three files are a partial arm
-        assert "optional arm pgvector has 3 of 5 builds" in _refusal(M._optional_arms_present, str(big), "x", ("pgvector",))
-        assert "files missing" in _refusal(M.mp_arms_present, False)    # and the required arms refuse first
+        os.environ["BENCH_MP_BUILDS"] = "5"  # a landing at n=5: the three files are a partial arm
+        assert "optional arm pgvector has 3 of 5 builds" in _refusal(
+            M._optional_arms_present, str(big), "x", ("pgvector",)
+        )
+        assert "files missing" in _refusal(M.mp_arms_present, False)  # and the required arms refuse first
 
 
 def test_the_native_overlay_is_all_or_none_at_the_landing_count():
@@ -182,23 +186,27 @@ def test_the_variable_is_read_in_one_place():
         if fp.name.startswith("test_"):
             continue
         for i, line in enumerate(fp.read_text(encoding="utf-8").splitlines(), 1):
-            if re.search(r"environ(\.get\(|\[)\s*[\"']BENCH_MP_BUILDS[\"'](?!\]\s*=[^=])", line) or re.search(r"getenv\(\s*[\"']BENCH_MP_BUILDS", line):
+            if re.search(r"environ(\.get\(|\[)\s*[\"']BENCH_MP_BUILDS[\"'](?!\]\s*=[^=])", line) or re.search(
+                r"getenv\(\s*[\"']BENCH_MP_BUILDS", line
+            ):
                 readers.append(f"{fp.name}:{i}")
     assert len(readers) == 1 and readers[0].startswith("make_paper_tables.py:"), readers
 
 
 # --- land_stage --mp-builds N sets the one variable ----------------------------------------------------------------------------
 
+
 def test_the_landing_flag_sets_the_variable_and_nothing_else():
     import land_stage as L
+
     with mock.patch.dict(os.environ):
         os.environ.pop("BENCH_MP_BUILDS", None)
-        L.apply_mp_builds(0)                                    # the flag's default: the environment is left alone
+        L.apply_mp_builds(0)  # the flag's default: the environment is left alone
         assert "BENCH_MP_BUILDS" not in os.environ
         L.apply_mp_builds(3)
         assert os.environ["BENCH_MP_BUILDS"] == "3"
         os.environ["BENCH_MP_BUILDS"] = "5"
-        L.apply_mp_builds(3)                                    # the flag is the explicit one: it wins over the environment
+        L.apply_mp_builds(3)  # the flag is the explicit one: it wins over the environment
         assert os.environ["BENCH_MP_BUILDS"] == "3"
         assert "at least 1" in _refusal(L.apply_mp_builds, -1)
 
@@ -209,9 +217,23 @@ def test_main_wires_the_flag_before_any_step_runs():
     def forbidden(cmd, *a, **k):
         raise AssertionError(f"nothing may run before the refusal: {cmd}")
 
-    argv = ["land_stage.py", "--pin", "abc123def", "--apply", "--message", "m", "--mp-builds", "3"]   # no --branch: refused right after
-    with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ), mock.patch.object(sys, "argv", argv), \
-            mock.patch.object(L, "SCRATCH", Path(d)), mock.patch.object(L, "sh", forbidden):
+    argv = [
+        "land_stage.py",
+        "--pin",
+        "abc123def",
+        "--apply",
+        "--message",
+        "m",
+        "--mp-builds",
+        "3",
+    ]  # no --branch: refused right after
+    with (
+        tempfile.TemporaryDirectory() as d,
+        mock.patch.dict(os.environ),
+        mock.patch.object(sys, "argv", argv),
+        mock.patch.object(L, "SCRATCH", Path(d)),
+        mock.patch.object(L, "sh", forbidden),
+    ):
         os.environ.pop("BENCH_MP_BUILDS", None)
         msg = _refusal(L.main)
         assert "--apply needs --branch" in msg
@@ -220,10 +242,13 @@ def test_main_wires_the_flag_before_any_step_runs():
 
 # --- the page and the checks follow the variable, end to end -------------------------------------------------------------------
 
+
 def _run(script, results, **extra):
     env = {k: v for k, v in os.environ.items() if not k.startswith("BENCH_")}
     env.update({"BENCH_RESULTS_DIR": str(results), "BENCH_ENGINE_COMMIT": PIN, "PYTHONHASHSEED": "0"}, **extra)
-    return subprocess.run([sys.executable, str(HERE / script)], cwd=HERE, env=env, capture_output=True, text=True, timeout=900)
+    return subprocess.run(
+        [sys.executable, str(HERE / script)], cwd=HERE, env=env, capture_output=True, text=True, timeout=900
+    )
 
 
 _THREE = []
@@ -260,7 +285,7 @@ def _three_builds_with_five_sparse_reps():
     dest = root / "results"
     shutil.copytree(_three_builds(), dest)
     lines = (dest / "runs.jsonl").read_text().splitlines()
-    rows = [json.loads(l) for l in lines if l.strip()]
+    rows = [json.loads(ln) for ln in lines if ln.strip()]
     third = [r for r in rows if r["lane"] == "l3s" and r.get("rep") == 3]
     assert third, "the fixture holds no rep 3 sparse row to renumber"
     extra = [dict(r, rep=n, run_id=f"{r.get('run_id', 'x')}_rep{n}") for r in third for n in (4, 5)]
@@ -271,12 +296,16 @@ def _three_builds_with_five_sparse_reps():
 def test_a_five_build_landing_refuses_the_three_build_fixture_and_names_the_count():
     proc = _run("make_paper_tables.py", _three_builds_with_five_sparse_reps(), BENCH_MP_BUILDS="5")
     assert proc.returncode != 0
-    assert "files missing" in proc.stderr and "5 builds per arm" in proc.stderr and "no fallback, re-run the arm" in proc.stderr
+    assert (
+        "files missing" in proc.stderr
+        and "5 builds per arm" in proc.stderr
+        and "no fallback, re-run the arm" in proc.stderr
+    )
 
 
 def test_the_tables_and_the_page_land_at_three_builds_by_default_and_say_three():
     res = _three_builds()
-    proc = _run("make_paper_tables.py", res)             # no BENCH_MP_BUILDS: the default is three
+    proc = _run("make_paper_tables.py", res)  # no BENCH_MP_BUILDS: the default is three
     assert proc.returncode == 0, proc.stderr[-2000:]
     proc = _run("export_web.py", res)
     assert proc.returncode == 0, proc.stderr[-2000:]

@@ -1,5 +1,6 @@
 """The Elasticsearch class of the document lanes, without a server and without the `elasticsearch` package (the requests are plain data and the class is run
 against a recording fake). The container-backed run is the smoke (`document_cli.py smoke --backends elasticsearch`), done by hand and by the lane's own kit."""
+
 import os
 import re
 import sys
@@ -91,6 +92,7 @@ def eng(**out):
 
 # ---------------------------------------------------------------- registration
 
+
 def test_registered_as_a_real_engine_not_a_stub():
     assert de.ENGINES["elasticsearch"] is ees.DocElasticsearch and "elasticsearch" not in de.STUBS
     assert ees.DocElasticsearch.klass == "served" and not getattr(ees.DocElasticsearch, "STUB", False)
@@ -102,10 +104,17 @@ def test_the_check_cell_and_the_settings_of_6_6():
     assert [c["workload"] for c in cs if c["durability_class"] == "strict"] == ["D02"]
     assert not [c for c in dc.cell_list(["elasticsearch"], "openalex_large") if c["durability_class"] == "strict"]
     b, s = ees.DocElasticsearch(), ees.DocElasticsearch(durability="strict")
-    assert b.durability == "bounded" and b.expected_settings() == {"index.translog.durability": "async", "index.translog.sync_interval": "1s"}
+    assert b.durability == "bounded" and b.expected_settings() == {
+        "index.translog.durability": "async",
+        "index.translog.sync_interval": "1s",
+    }
     assert s.expected_settings() == {"index.translog.durability": "request"}
     row = bc.row_of("elasticsearch")
-    assert "index.translog.durability=async" in row["bounded"] and "index.translog.sync_interval=1s" in row["bounded"] and "index.translog.durability=request" in row["strict"]
+    assert (
+        "index.translog.durability=async" in row["bounded"]
+        and "index.translog.sync_interval=1s" in row["bounded"]
+        and "index.translog.durability=request" in row["strict"]
+    )
     assert ees.DocElasticsearch.has_check_cell() and ees.DocElasticsearch.durability_flag(b) is None
 
 
@@ -130,12 +139,22 @@ def test_the_heap_is_the_vendors_rule():
 
 # ---------------------------------------------------------------- the requests
 
+
 def test_mapping_indexes_the_queried_fields_and_keeps_the_rest_in_source():
     m = ees.MAPPING
     assert m["dynamic"] is False
     pr = m["properties"]
-    assert pr["id"]["type"] == "keyword" and pr["type"]["type"] == "keyword" and pr["cited_by_count"]["type"] == "long" and pr["publication_year"]["type"] == "integer"
-    assert pr["ids"]["properties"]["doi"]["type"] == "keyword" and pr["open_access"]["properties"]["oa_status"]["type"] == "keyword" and pr["topics"]["properties"]["id"]["type"] == "keyword"
+    assert (
+        pr["id"]["type"] == "keyword"
+        and pr["type"]["type"] == "keyword"
+        and pr["cited_by_count"]["type"] == "long"
+        and pr["publication_year"]["type"] == "integer"
+    )
+    assert (
+        pr["ids"]["properties"]["doi"]["type"] == "keyword"
+        and pr["open_access"]["properties"]["oa_status"]["type"] == "keyword"
+        and pr["topics"]["properties"]["id"]["type"] == "keyword"
+    )
     assert pr["abstract_inverted_index"]["enabled"] is False
     assert ees.LOAD_SETTINGS["number_of_shards"] == 1 and ees.LOAD_SETTINGS["number_of_replicas"] == 0
 
@@ -143,32 +162,79 @@ def test_mapping_indexes_the_queried_fields_and_keeps_the_rest_in_source():
 def test_the_read_requests_filter_sort_by_a_total_order_and_cap_at_the_limit_of_the_query():
     r = ees.req_d08("article", 2020)
     assert r["query"]["bool"]["filter"] == [{"term": {"type": "article"}}, {"term": {"publication_year": 2020}}]
-    assert r["sort"] == [{"cited_by_count": "desc"}, {"id": "asc"}] and r["size"] == 20 and r["track_total_hits"] is False and r["source"] is False
+    assert (
+        r["sort"] == [{"cited_by_count": "desc"}, {"id": "asc"}]
+        and r["size"] == 20
+        and r["track_total_hits"] is False
+        and r["source"] is False
+    )
     r = ees.req_d09(5, 9)
-    assert r["query"]["bool"]["filter"] == [{"range": {"cited_by_count": {"gte": 5, "lt": 9}}}] and r["sort"] == [{"id": "asc"}] and r["size"] == 100
+    assert (
+        r["query"]["bool"]["filter"] == [{"range": {"cited_by_count": {"gte": 5, "lt": 9}}}]
+        and r["sort"] == [{"id": "asc"}]
+        and r["size"] == 100
+    )
     r = ees.req_d10("gold", 2019)
-    assert {"range": {"publication_year": {"gte": 2019}}} in r["query"]["bool"]["filter"] and r["docvalue_fields"] == ["id", "open_access.oa_status", "cited_by_count"]
+    assert {"range": {"publication_year": {"gte": 2019}}} in r["query"]["bool"]["filter"] and r["docvalue_fields"] == [
+        "id",
+        "open_access.oa_status",
+        "cited_by_count",
+    ]
     assert ees.req_d11("T1")["query"]["bool"]["filter"] == [{"term": {"topics.id": "T1"}}]
-    assert ees.req_d13("https://doi.org/10.1016/")["query"]["bool"]["filter"] == [{"prefix": {"ids.doi": {"value": "https://doi.org/10.1016/"}}}]
+    assert ees.req_d13("https://doi.org/10.1016/")["query"]["bool"]["filter"] == [
+        {"prefix": {"ids.doi": {"value": "https://doi.org/10.1016/"}}}
+    ]
     a = ees.req_d12()
-    assert a["size"] == 0 and a["aggs"]["t"]["terms"]["field"] == "type" and a["aggs"]["t"]["terms"]["order"] == {"_key": "asc"} and set(a["aggs"]["t"]["aggs"]) == {"s", "a"}
-    assert [ees.req_d08("a", 1)["size"], ees.req_d10("a", 1)["size"], ees.req_d11("a")["size"], ees.req_d13("a")["size"]] == [data.LIMITS[k] for k in ("D08", "D10", "D11", "D13")]
+    assert (
+        a["size"] == 0
+        and a["aggs"]["t"]["terms"]["field"] == "type"
+        and a["aggs"]["t"]["terms"]["order"] == {"_key": "asc"}
+        and set(a["aggs"]["t"]["aggs"]) == {"s", "a"}
+    )
+    assert [
+        ees.req_d08("a", 1)["size"],
+        ees.req_d10("a", 1)["size"],
+        ees.req_d11("a")["size"],
+        ees.req_d13("a")["size"],
+    ] == [data.LIMITS[k] for k in ("D08", "D10", "D11", "D13")]
 
 
 def test_responses_are_read_as_the_oracle_shapes_them():
     hits = {"hits": {"hits": [{"fields": {"id": ["W1"]}}, {"fields": {"id": ["W2"]}}]}}
     assert ees.ids_of(hits) == ["W1", "W2"]
-    r = {"hits": {"hits": [{"fields": {"id": ["W1"], "open_access.oa_status": ["gold"], "cited_by_count": [3]}}, {"fields": {"id": ["W2"], "open_access.oa_status": ["gold"]}}]}}
-    assert ees.d10_rows(r) == [{"id": "W1", "oa_status": "gold", "cited_by_count": 3}, {"id": "W2", "oa_status": "gold", "cited_by_count": None}]
-    assert data.equal(ees.d10_rows(r), [{"id": "W1", "oa_status": "gold", "cited_by_count": 3}, {"id": "W2", "oa_status": "gold"}])
-    agg = {"aggregations": {"t": {"buckets": [{"key": "article", "doc_count": 4, "s": {"value": 10.0}, "a": {"value": 2.5}}]}}}
+    r = {
+        "hits": {
+            "hits": [
+                {"fields": {"id": ["W1"], "open_access.oa_status": ["gold"], "cited_by_count": [3]}},
+                {"fields": {"id": ["W2"], "open_access.oa_status": ["gold"]}},
+            ]
+        }
+    }
+    assert ees.d10_rows(r) == [
+        {"id": "W1", "oa_status": "gold", "cited_by_count": 3},
+        {"id": "W2", "oa_status": "gold", "cited_by_count": None},
+    ]
+    assert data.equal(
+        ees.d10_rows(r), [{"id": "W1", "oa_status": "gold", "cited_by_count": 3}, {"id": "W2", "oa_status": "gold"}]
+    )
+    agg = {
+        "aggregations": {
+            "t": {"buckets": [{"key": "article", "doc_count": 4, "s": {"value": 10.0}, "a": {"value": 2.5}}]}
+        }
+    }
     assert data.equal(ees.d12_rows(agg), [{"type": "article", "count": 4, "sum": 10, "avg": 2.5}])
 
 
 # ---------------------------------------------------------------- the writes, against a recording fake
 
+
 def test_reads_and_writes_use_the_native_forms():
-    e = eng(get_source={"id": "W1"}, delete_by_query={"deleted": 12}, delete={"result": "deleted"}, bulk={"errors": False, "items": []})
+    e = eng(
+        get_source={"id": "W1"},
+        delete_by_query={"deleted": 12},
+        delete={"result": "deleted"},
+        bulk={"errors": False, "items": []},
+    )
     assert e.d01("W1") == {"id": "W1"}
     e.d02({"id": "W2", "x": 1})
     e.d04a("W3", "gold", 7)
@@ -180,12 +246,30 @@ def test_reads_and_writes_use_the_native_forms():
     by = {n: kw for n, kw in e.es.calls}
     assert by["index"] == {"index": "works", "id": "W2", "document": {"id": "W2", "x": 1}}
     ups = [kw for n, kw in e.es.calls if n == "update"]
-    assert ups[0]["doc"] == {"open_access": {"oa_status": "gold"}, "cited_by_count": 7}        # a partial doc: siblings are merged, not replaced
-    assert ups[1]["script"]["params"] == {"i": 0, "v": True} and "authorships[params.i]" in ups[1]["script"]["source"]   # parameters, so one compiled script serves every call
-    assert ups[2]["script"]["params"] == {"kw": {"id": "k"}} and "keywords.add" in ups[2]["script"]["source"] and "cited_by_count" in ups[2]["script"]["source"]
-    assert ups[3]["doc"] == {"cited_by_count": 3, "type": "article"} and ups[3]["upsert"] == {"id": "W6", "cited_by_count": 3, "type": "article"}
-    assert by["delete_by_query"]["refresh"] is True and by["bulk"]["operations"] == [{"index": {"_id": "A"}}, {"id": "A"}, {"index": {"_id": "B"}}, {"id": "B"}]
-    assert not [n for n, _ in e.es.calls if n == "refresh"]        # no timed write asks for a refresh
+    assert ups[0]["doc"] == {
+        "open_access": {"oa_status": "gold"},
+        "cited_by_count": 7,
+    }  # a partial doc: siblings are merged, not replaced
+    assert (
+        ups[1]["script"]["params"] == {"i": 0, "v": True} and "authorships[params.i]" in ups[1]["script"]["source"]
+    )  # parameters, so one compiled script serves every call
+    assert (
+        ups[2]["script"]["params"] == {"kw": {"id": "k"}}
+        and "keywords.add" in ups[2]["script"]["source"]
+        and "cited_by_count" in ups[2]["script"]["source"]
+    )
+    assert ups[3]["doc"] == {"cited_by_count": 3, "type": "article"} and ups[3]["upsert"] == {
+        "id": "W6",
+        "cited_by_count": 3,
+        "type": "article",
+    }
+    assert by["delete_by_query"]["refresh"] is True and by["bulk"]["operations"] == [
+        {"index": {"_id": "A"}},
+        {"id": "A"},
+        {"index": {"_id": "B"}},
+        {"id": "B"},
+    ]
+    assert not [n for n, _ in e.es.calls if n == "refresh"]  # no timed write asks for a refresh
 
 
 def test_missing_documents_are_none_and_zero_and_other_errors_are_raised():
@@ -199,7 +283,15 @@ def test_missing_documents_are_none_and_zero_and_other_errors_are_raised():
 
 
 def test_a_failed_bulk_item_is_an_error_not_a_pass():
-    e = eng(bulk={"errors": True, "items": [{"index": {"_id": "A", "status": 201}}, {"index": {"_id": "B", "status": 400, "error": {"type": "mapper_parsing_exception"}}}]})
+    e = eng(
+        bulk={
+            "errors": True,
+            "items": [
+                {"index": {"_id": "A", "status": 201}},
+                {"index": {"_id": "B", "status": 400, "error": {"type": "mapper_parsing_exception"}}},
+            ],
+        }
+    )
     with pytest.raises(RuntimeError, match="mapper_parsing_exception"):
         e.d03([{"id": "A"}, {"id": "B"}])
 
@@ -213,7 +305,9 @@ def test_checks_use_realtime_reads_and_refresh_before_a_count():
 def test_a_rejected_request_is_cannot_express_and_a_rejected_document_is_an_error():
     e = ees.DocElasticsearch()
     assert e.is_syntax_error(ApiError(400, "{'error': {'type': 'script_exception'}}"))
-    assert not e.is_syntax_error(ApiError(400, "{'error': {'type': 'mapper_parsing_exception'}}")) and not e.is_syntax_error(ApiError(500, "script_exception"))
+    assert not e.is_syntax_error(
+        ApiError(400, "{'error': {'type': 'mapper_parsing_exception'}}")
+    ) and not e.is_syntax_error(ApiError(500, "script_exception"))
 
 
 def test_capabilities_say_what_the_engine_is():
@@ -221,15 +315,36 @@ def test_capabilities_say_what_the_engine_is():
     with pytest.raises(NotImplementedError, match="no multi-document transaction"):
         e.cap_txn_rollback({})
     assert "terms" in e.cap_nested_distinct({})
-    caps = dc.capability_rows(eng(create=ApiError(400, "unknown parameter [_ttl]"), search={"aggregations": {"d": {"buckets": [{"key": "gold"}]}}}), {"id": "W1", "title": "t"})
-    assert caps["txn_rollback"]["status"] == "cannot" and caps["time_to_live"]["status"] == "cannot" and "_ttl" in caps["time_to_live"]["error"]
+    caps = dc.capability_rows(
+        eng(
+            create=ApiError(400, "unknown parameter [_ttl]"),
+            search={"aggregations": {"d": {"buckets": [{"key": "gold"}]}}},
+        ),
+        {"id": "W1", "title": "t"},
+    )
+    assert (
+        caps["txn_rollback"]["status"] == "cannot"
+        and caps["time_to_live"]["status"] == "cannot"
+        and "_ttl" in caps["time_to_live"]["error"]
+    )
     assert caps["text_search"]["status"] == "cannot" and "text lane" in caps["text_search"]["error"]
 
 
 def test_the_class_docstring_and_the_comparators_page_name_the_settings():
     doc = ees.__doc__
-    for w in ("index.translog.durability=async", "index.translog.sync_interval=1s", "index.translog.durability=request", "parallel_bulk", "dynamic: false", "force-merge"):
+    for w in (
+        "index.translog.durability=async",
+        "index.translog.sync_interval=1s",
+        "index.translog.durability=request",
+        "parallel_bulk",
+        "dynamic: false",
+        "force-merge",
+    ):
         assert w in doc, w
     page = TEXT("COMPARATORS.md")
     section = page.split("\n## Elasticsearch in the document lanes")[1]
-    assert "index.translog.durability=async" in section and "index.translog.durability=request" in section and "\u2014" not in section
+    assert (
+        "index.translog.durability=async" in section
+        and "index.translog.durability=request" in section
+        and "\u2014" not in section
+    )

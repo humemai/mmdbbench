@@ -17,6 +17,7 @@ item.tbl warehouse.tbl district.tbl customer.tbl history.tbl stock.tbl orders.tb
 
 Exit status of `check`: 0 when all twelve hold on every warehouse and district, 1 when one fails (each failure is one line).
 """
+
 import argparse
 import hashlib
 import json
@@ -29,7 +30,7 @@ ITEMS = 100000
 DISTRICTS = 10
 CUSTOMERS = 3000
 ORDERS = 3000
-DELIVERED = 2100          # orders 1..2100 of each district are delivered at load, 2101..3000 are new orders
+DELIVERED = 2100  # orders 1..2100 of each district are delivered at load, 2101..3000 are new orders
 STAMP = "2026-01-01 00:00:00"
 ALNUM = string.ascii_letters + string.digits
 SYLLABLES = ["BAR", "OUGHT", "ABLE", "PRI", "PRES", "ESE", "ANTI", "CALLY", "ATION", "EING"]
@@ -61,7 +62,7 @@ def data_str(rng, lo, hi):
     s = astr(rng, lo, hi)
     if rng.randint(1, 10) == 1:
         p = rng.randint(0, len(s) - 8)
-        s = s[:p] + "ORIGINAL" + s[p + 8:]
+        s = s[:p] + "ORIGINAL" + s[p + 8 :]
     return s
 
 
@@ -85,7 +86,10 @@ class Out:
 
     def row(self, *fields):
         b = ("|".join("" if x is None else str(x) for x in fields) + "\n").encode("ascii")
-        self.f.write(b); self.h.update(b); self.rows += 1; self.bytes += len(b)
+        self.f.write(b)
+        self.h.update(b)
+        self.rows += 1
+        self.bytes += len(b)
 
     def close(self):
         self.f.close()
@@ -98,26 +102,56 @@ def generate(warehouses, seed, out):
     cl = c_load(seed)
     rng = random.Random(f"{seed}/item/0")
     for i in range(1, ITEMS + 1):
-        o["item"].row(i, rng.randint(1, 10000), astr(rng, 14, 24), money(rng.randint(100, 10000)), data_str(rng, 26, 50))
+        o["item"].row(
+            i, rng.randint(1, 10000), astr(rng, 14, 24), money(rng.randint(100, 10000)), data_str(rng, 26, 50)
+        )
     for w in range(1, warehouses + 1):
         rng = random.Random(f"{seed}/warehouse/{w}")
         o["warehouse"].row(w, astr(rng, 6, 10), *address(rng), rate(rng.randint(0, 2000)), money(30000000))
         rng = random.Random(f"{seed}/district/{w}")
         for d in range(1, DISTRICTS + 1):
-            o["district"].row(d, w, astr(rng, 6, 10), *address(rng), rate(rng.randint(0, 2000)), money(3000000), ORDERS + 1)
+            o["district"].row(
+                d, w, astr(rng, 6, 10), *address(rng), rate(rng.randint(0, 2000)), money(3000000), ORDERS + 1
+            )
         rng = random.Random(f"{seed}/customer/{w}")
         for d in range(1, DISTRICTS + 1):
             for c in range(1, CUSTOMERS + 1):
                 last = last_name(c - 1) if c <= 1000 else last_name(nurand(rng, 255, 0, 999, cl))
-                o["customer"].row(c, d, w, last, "OE", astr(rng, 8, 16), *address(rng), nstr(rng, 16), STAMP, "BC" if rng.randint(1, 10) == 1 else "GC",
-                                  money(5000000), rate(rng.randint(0, 5000)), "-10.00", "10.00", 1, 0, astr(rng, 300, 500))
+                o["customer"].row(
+                    c,
+                    d,
+                    w,
+                    last,
+                    "OE",
+                    astr(rng, 8, 16),
+                    *address(rng),
+                    nstr(rng, 16),
+                    STAMP,
+                    "BC" if rng.randint(1, 10) == 1 else "GC",
+                    money(5000000),
+                    rate(rng.randint(0, 5000)),
+                    "-10.00",
+                    "10.00",
+                    1,
+                    0,
+                    astr(rng, 300, 500),
+                )
         rng = random.Random(f"{seed}/history/{w}")
         for d in range(1, DISTRICTS + 1):
             for c in range(1, CUSTOMERS + 1):
                 o["history"].row(c, d, w, d, w, STAMP, "10.00", astr(rng, 12, 24))
         rng = random.Random(f"{seed}/stock/{w}")
         for i in range(1, ITEMS + 1):
-            o["stock"].row(i, w, rng.randint(10, 100), *[astr(rng, 24, 24) for _ in range(DISTRICTS)], 0, 0, 0, data_str(rng, 26, 50))
+            o["stock"].row(
+                i,
+                w,
+                rng.randint(10, 100),
+                *[astr(rng, 24, 24) for _ in range(DISTRICTS)],
+                0,
+                0,
+                0,
+                data_str(rng, 26, 50),
+            )
         rng = random.Random(f"{seed}/orders/{w}")
         for d in range(1, DISTRICTS + 1):
             perm = list(range(1, CUSTOMERS + 1))
@@ -129,11 +163,28 @@ def generate(warehouses, seed, out):
                 if not delivered:
                     o["new_order"].row(oid, d, w)
                 for n in range(1, cnt + 1):
-                    o["order_line"].row(oid, d, w, n, rng.randint(1, ITEMS), w, STAMP if delivered else None, 5,
-                                        "0.00" if delivered else money(rng.randint(1, 999999)), astr(rng, 24, 24))
+                    o["order_line"].row(
+                        oid,
+                        d,
+                        w,
+                        n,
+                        rng.randint(1, ITEMS),
+                        w,
+                        STAMP if delivered else None,
+                        5,
+                        "0.00" if delivered else money(rng.randint(1, 999999)),
+                        astr(rng, 24, 24),
+                    )
     files = {t + ".tbl": o[t].close() for t in TABLES}
-    return {"generator": "experiments/table_lanes/tpcc_data.py", "spec": "TPC-C 5.11.0", "seed": seed, "warehouses": warehouses, "c_load": cl,
-            "timestamp": STAMP, "files": files}
+    return {
+        "generator": "experiments/table_lanes/tpcc_data.py",
+        "spec": "TPC-C 5.11.0",
+        "seed": seed,
+        "warehouses": warehouses,
+        "c_load": cl,
+        "timestamp": STAMP,
+        "files": files,
+    }
 
 
 def rows(out, table):
@@ -200,9 +251,18 @@ def check(warehouses, out):
             c = (k[0], k[1], o_cust[(k, oid)])
             ol_sum_c[c] = ol_sum_c.get(c, 0) + round(float(r[8]) * 100)
     for k in d_next:
-        need(d_next[k] - 1 == o_max[k] == no_max[k], f"2: district {k}: D_NEXT_O_ID-1 {d_next[k] - 1}, max O_ID {o_max[k]}, max NO_O_ID {no_max[k]}")
-        need(no_max[k] - no_min[k] + 1 == no_cnt[k], f"3: district {k}: new orders {no_min[k]}..{no_max[k]} are {no_cnt[k]} rows")
-        need(o_cnt[k] - no_cnt[k] == DELIVERED, f"11: district {k}: {o_cnt[k]} orders - {no_cnt[k]} new orders != {DELIVERED}")
+        need(
+            d_next[k] - 1 == o_max[k] == no_max[k],
+            f"2: district {k}: D_NEXT_O_ID-1 {d_next[k] - 1}, max O_ID {o_max[k]}, max NO_O_ID {no_max[k]}",
+        )
+        need(
+            no_max[k] - no_min[k] + 1 == no_cnt[k],
+            f"3: district {k}: new orders {no_min[k]}..{no_max[k]} are {no_cnt[k]} rows",
+        )
+        need(
+            o_cnt[k] - no_cnt[k] == DELIVERED,
+            f"11: district {k}: {o_cnt[k]} orders - {no_cnt[k]} new orders != {DELIVERED}",
+        )
     sums = {}
     for (k, _), v in o_olcnt.items():
         sums[k] = sums.get(k, 0) + v
@@ -214,8 +274,14 @@ def check(warehouses, out):
     for r in rows(out, "customer"):
         c = (int(r[2]), int(r[1]), int(r[0]))
         bal, ytd = round(float(r[16]) * 100), round(float(r[17]) * 100)
-        need(bal == ol_sum_c.get(c, 0) - h_c.get(c, 0), f"10: customer {c}: C_BALANCE {bal} != sum OL_AMOUNT {ol_sum_c.get(c, 0)} - sum H_AMOUNT {h_c.get(c, 0)}")
-        need(bal + ytd == ol_sum_c.get(c, 0), f"12: customer {c}: C_BALANCE + C_YTD_PAYMENT {bal + ytd} != sum OL_AMOUNT {ol_sum_c.get(c, 0)}")
+        need(
+            bal == ol_sum_c.get(c, 0) - h_c.get(c, 0),
+            f"10: customer {c}: C_BALANCE {bal} != sum OL_AMOUNT {ol_sum_c.get(c, 0)} - sum H_AMOUNT {h_c.get(c, 0)}",
+        )
+        need(
+            bal + ytd == ol_sum_c.get(c, 0),
+            f"12: customer {c}: C_BALANCE + C_YTD_PAYMENT {bal + ytd} != sum OL_AMOUNT {ol_sum_c.get(c, 0)}",
+        )
     return bad
 
 

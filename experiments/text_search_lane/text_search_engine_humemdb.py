@@ -23,6 +23,7 @@ Vector side of T08: a column `embedding` (JSON text), `CREATE VECTOR INDEX` (cos
 Durability (design 3.0): `durability="relaxed"` is `bounded` and `"strict"` is `strict` (the library default); `PRAGMA journal_mode` and `PRAGMA synchronous` are read back (WAL, NORMAL or FULL). HumemDB has
   no row in design 6.6 yet, so the row says `not verified` for its loss window and nothing is borrowed from SQLite; the check cell runs.
 """
+
 import importlib.util
 import json
 import os
@@ -52,16 +53,22 @@ class TextHumemDB(te.TextMixin, tl.Engine):
     klass = "in-process"
     OWN_JOB = True
     EXTRA_DEPS = [f"humemdb=={PINNED}"]
-    DESIGN_ROW = None          # no row in design 6.6 yet: the row says `not verified`
+    DESIGN_ROW = None  # no row in design 6.6 yet: the row says `not verified`
     DOC_URL = "https://github.com/humemai/humemdb/blob/main/docs/cypher.md#keyword-and-vector-search"
     ANALYZER = {
-        "aligned": {"analyzer": "rewrite: the client writes the lane's tokens (lowercase runs of letters and digits, non-ASCII characters encoded as `qz<hex>zq`) into a column `tokens` joined by spaces, "
-                                "indexed with `fulltext.analyzer` `standard` (FTS5 `unicode61`); no stop words, no stemming (the analyzer option has no `remove_diacritics 0`)",
-                    "bm25": "FTS5 `bm25()` through `queryNodes`, k1 1.2 and b 0.75 fixed in SQLite's source (not settable)", "fields": "one indexed column `tokens` (the published text stays in `contents`)",
-                    "index": "CREATE FULLTEXT INDEX ft FOR (d:docs) ON EACH [d.tokens] OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard'}}"},
-        "vendor": {"analyzer": "`fulltext.analyzer` `standard`: FTS5 `unicode61` (default diacritic folding), no stemming, no stop words", "bm25": "FTS5 `bm25()`, fixed k1 1.2 and b 0.75, equal column weights",
-                   "fields": "two indexed columns `title` and `text`, one FTS5 table",
-                   "index": "CREATE FULLTEXT INDEX ft FOR (d:docs) ON EACH [d.title, d.text] OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard'}}"},
+        "aligned": {
+            "analyzer": "rewrite: the client writes the lane's tokens (lowercase runs of letters and digits, non-ASCII characters encoded as `qz<hex>zq`) into a column `tokens` joined by spaces, "
+            "indexed with `fulltext.analyzer` `standard` (FTS5 `unicode61`); no stop words, no stemming (the analyzer option has no `remove_diacritics 0`)",
+            "bm25": "FTS5 `bm25()` through `queryNodes`, k1 1.2 and b 0.75 fixed in SQLite's source (not settable)",
+            "fields": "one indexed column `tokens` (the published text stays in `contents`)",
+            "index": "CREATE FULLTEXT INDEX ft FOR (d:docs) ON EACH [d.tokens] OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard'}}",
+        },
+        "vendor": {
+            "analyzer": "`fulltext.analyzer` `standard`: FTS5 `unicode61` (default diacritic folding), no stemming, no stop words",
+            "bm25": "FTS5 `bm25()`, fixed k1 1.2 and b 0.75, equal column weights",
+            "fields": "two indexed columns `title` and `text`, one FTS5 table",
+            "index": "CREATE FULLTEXT INDEX ft FOR (d:docs) ON EACH [d.title, d.text] OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard'}}",
+        },
     }
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
@@ -70,7 +77,11 @@ class TextHumemDB(te.TextMixin, tl.Engine):
 
     @classmethod
     def unavailable_reason(cls):
-        return None if importlib.util.find_spec("humemdb") else "the humemdb package is not installed in this environment (install it with `uv add humemdb`)"
+        return (
+            None
+            if importlib.util.find_spec("humemdb")
+            else "the humemdb package is not installed in this environment (install it with `uv add humemdb`)"
+        )
 
     # state ------------------------------------------------------------
     def _columns(self):
@@ -81,6 +92,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
 
     def open(self, store, run_dir, writable):
         import humemdb
+
         self.humemdb = humemdb
         os.makedirs(run_dir, exist_ok=True)
         self.path = os.path.join(run_dir, FILE)
@@ -88,10 +100,14 @@ class TextHumemDB(te.TextMixin, tl.Engine):
             if os.path.exists(self.path + suffix):
                 os.remove(self.path + suffix)
         if not self.fresh:
-            shutil.copyfile(os.path.join(store, FILE), self.path)      # the library has no read-only open: every run has its own copy
+            shutil.copyfile(
+                os.path.join(store, FILE), self.path
+            )  # the library has no read-only open: every run has its own copy
         self.cx = humemdb.connect(self.path, durability=DURABILITY[self.durability])
         if self.fresh:
-            self.cx.execute(f"CREATE TABLE docs(id TEXT PRIMARY KEY, share INTEGER, {', '.join(c + ' TEXT' for c in self._columns())})")
+            self.cx.execute(
+                f"CREATE TABLE docs(id TEXT PRIMARY KEY, share INTEGER, {', '.join(c + ' TEXT' for c in self._columns())})"
+            )
 
     def close(self):
         if self.cx is not None:
@@ -103,7 +119,10 @@ class TextHumemDB(te.TextMixin, tl.Engine):
 
     def settings(self):
         c = self.cx
-        return {"journal_mode": str(c.execute("PRAGMA journal_mode").fetchall()[0][0]).upper(), "synchronous": SYNC[c.execute("PRAGMA synchronous").fetchall()[0][0]]}
+        return {
+            "journal_mode": str(c.execute("PRAGMA journal_mode").fetchall()[0][0]).upper(),
+            "synchronous": SYNC[c.execute("PRAGMA synchronous").fetchall()[0][0]],
+        }
 
     def expected_settings(self):
         return {"journal_mode": "WAL", "synchronous": "NORMAL" if self.durability == bc.BOUNDED else "FULL"}
@@ -117,7 +136,10 @@ class TextHumemDB(te.TextMixin, tl.Engine):
     # load -------------------------------------------------------------
     def prepare_rows(self, prep, run_dir):
         if self.config == "aligned":
-            return [(i, share, data.flat_text(t, x), " ".join(encode(w) for w in data.tokenize(data.flat_text(t, x)))) for i, share, t, x in prep]
+            return [
+                (i, share, data.flat_text(t, x), " ".join(encode(w) for w in data.tokenize(data.flat_text(t, x))))
+                for i, share, t, x in prep
+            ]
         return [(i, share, t, x) for i, share, t, x in prep]
 
     def _insert_sql(self):
@@ -125,19 +147,29 @@ class TextHumemDB(te.TextMixin, tl.Engine):
 
     def _create_index(self):
         cols = ", ".join(f"d.{c}" for c in self._indexed())
-        self.cx.cypher(f"CREATE FULLTEXT INDEX {FT} IF NOT EXISTS FOR (d:docs) ON EACH [{cols}] OPTIONS {{indexConfig: {{`fulltext.analyzer`: 'standard'}}}}")
+        self.cx.cypher(
+            f"CREATE FULLTEXT INDEX {FT} IF NOT EXISTS FOR (d:docs) ON EACH [{cols}] OPTIONS {{indexConfig: {{`fulltext.analyzer`: 'standard'}}}}"
+        )
 
     def ingest_rows(self, rows, run_dir):
         sql = self._insert_sql()
         t0 = time.perf_counter()
         for i in range(0, len(rows), BULK_BATCH):
-            self.cx.executemany(sql, rows[i:i + BULK_BATCH])      # one transaction per call (the library refuses a BEGIN statement)
+            self.cx.executemany(
+                sql, rows[i : i + BULK_BATCH]
+            )  # one transaction per call (the library refuses a BEGIN statement)
         t1 = time.perf_counter()
         self._create_index()
         t2 = time.perf_counter()
-        return {"path": f"`executemany` in batches of {BULK_BATCH}, one transaction each (no bulk loader in the library), then `CREATE FULLTEXT INDEX` on the loaded table",
-                "load_s": t1 - t0, "index_build_s": t2 - t1,
-                "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.settings()}}
+        return {
+            "path": f"`executemany` in batches of {BULK_BATCH}, one transaction each (no bulk loader in the library), then `CREATE FULLTEXT INDEX` on the loaded table",
+            "load_s": t1 - t0,
+            "index_build_s": t2 - t1,
+            "load_durability": {
+                "requested": f"none (bulk path); the engine is configured {self.durability}",
+                **self.settings(),
+            },
+        }
 
     def finish_store(self):
         self.cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -149,7 +181,11 @@ class TextHumemDB(te.TextMixin, tl.Engine):
         return int(self.cx.execute("SELECT count(*) FROM docs").fetchall()[0][0])
 
     def digest(self):
-        flat = "contents" if self.config == "aligned" else "CASE WHEN title = '' THEN text ELSE title || char(10) || text END"
+        flat = (
+            "contents"
+            if self.config == "aligned"
+            else "CASE WHEN title = '' THEN text ELSE title || char(10) || text END"
+        )
         return data.table_digest(self.cx.execute(f"SELECT id, share, {flat} FROM docs").fetchall())
 
     # queries ----------------------------------------------------------
@@ -216,7 +252,9 @@ class TextHumemDB(te.TextMixin, tl.Engine):
         self.cx.executemany(self._insert_sql(), [self._doc_row(d) for d in docs])
 
     def insert_one(self, doc):
-        self.cx.execute(self._insert_sql(), self._doc_row(doc))       # autocommit: one commit per document, in the engine's class; the triggers have made it searchable
+        self.cx.execute(
+            self._insert_sql(), self._doc_row(doc)
+        )  # autocommit: one commit per document, in the engine's class; the triggers have made it searchable
 
     def attach_vectors(self, ids, matrix):
         """The vector side of T08: a JSON text column `embedding` filled by `UPDATE` by id, `CREATE VECTOR INDEX` (cosine) after, searched with `db.index.vector.queryNodes`."""
@@ -226,20 +264,32 @@ class TextHumemDB(te.TextMixin, tl.Engine):
             return
         self.cx.execute("ALTER TABLE docs ADD COLUMN embedding TEXT")
         for i in range(0, len(ids), 2000):
-            self.cx.executemany("UPDATE docs SET embedding = ? WHERE id = ?", [(json.dumps([float(x) for x in matrix[j]]), ids[j]) for j in range(i, min(i + 2000, len(ids)))])
-        self.cx.cypher(f"CREATE VECTOR INDEX {VEC} IF NOT EXISTS FOR (d:docs) ON d.embedding OPTIONS {{indexConfig: {{`vector.dimensions`: {dim}, `vector.similarity_function`: 'cosine'}}}}")
+            self.cx.executemany(
+                "UPDATE docs SET embedding = ? WHERE id = ?",
+                [(json.dumps([float(x) for x in matrix[j]]), ids[j]) for j in range(i, min(i + 2000, len(ids)))],
+            )
+        self.cx.cypher(
+            f"CREATE VECTOR INDEX {VEC} IF NOT EXISTS FOR (d:docs) ON d.embedding OPTIONS {{indexConfig: {{`vector.dimensions`: {dim}, `vector.similarity_function`: 'cosine'}}}}"
+        )
         self._vec_dim = dim
 
     def vector_top(self, qvec, k):
-        rows = self._run(f"CALL db.index.vector.queryNodes('{VEC}', $k, $v) YIELD node, score RETURN node.id AS id ORDER BY score DESC, id", {"k": int(k), "v": [float(x) for x in qvec]})
+        rows = self._run(
+            f"CALL db.index.vector.queryNodes('{VEC}', $k, $v) YIELD node, score RETURN node.id AS id ORDER BY score DESC, id",
+            {"k": int(k), "v": [float(x) for x in qvec]},
+        )
         return [r["id"] for r in rows]
 
     def cap_bm25_params(self):
-        raise NotImplementedError("FTS5 `bm25()` takes column weights only; k1 1.2 and b 0.75 are fixed in the source of SQLite, and `CREATE FULLTEXT INDEX` has no option for them "
-                                  f"(HumemDB documentation: {self.DOC_URL}; SQLite documentation, FTS5 section 7.1)")
+        raise NotImplementedError(
+            "FTS5 `bm25()` takes column weights only; k1 1.2 and b 0.75 are fixed in the source of SQLite, and `CREATE FULLTEXT INDEX` has no option for them "
+            f"(HumemDB documentation: {self.DOC_URL}; SQLite documentation, FTS5 section 7.1)"
+        )
 
     def cap_analyzer_choice(self):
-        self.cx.cypher(f"CREATE FULLTEXT INDEX cap_probe IF NOT EXISTS FOR (d:docs) ON EACH [d.{self._columns()[0]}] OPTIONS {{indexConfig: {{`fulltext.analyzer`: 'cjk'}}}}")
+        self.cx.cypher(
+            f"CREATE FULLTEXT INDEX cap_probe IF NOT EXISTS FOR (d:docs) ON EACH [d.{self._columns()[0]}] OPTIONS {{indexConfig: {{`fulltext.analyzer`: 'cjk'}}}}"
+        )
         return "CREATE FULLTEXT INDEX ... OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard' | 'standard-no-stop-words' | 'cjk'}}: unicode61 or trigram; no other tokenizer and no tokenizer arguments"
 
     def is_syntax_error(self, exc):

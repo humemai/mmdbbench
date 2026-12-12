@@ -2,12 +2,18 @@
 so the served and the embedded arm run one JVM configuration (review #520). Read from the parsed source, so it needs no Docker.
 Each file is parsed whole: an implicitly concatenated JAVA_OPTS string is one node however many lines it spans, and the collector
 variable is checked as the exact `ARCADEDB_OPTS_GC=` argument (or the `"ARCADEDB_OPTS_GC": ""` env entry), value included."""
+
 import ast
 import pathlib
 
 HERE = pathlib.Path(__file__).parent
-FILES = ["table_lanes/table_engine_arcadedb_server.py", "graph_lanes/graph_engine_arcadedb.py", "time_series_lane/time_series_engines.py",
-         "key_value_lane/key_value_engines.py", "lifecycle_lane/lifecycle_engines.py"]
+FILES = [
+    "table_lanes/table_engine_arcadedb_server.py",
+    "graph_lanes/graph_engine_arcadedb.py",
+    "time_series_lane/time_series_engines.py",
+    "key_value_lane/key_value_engines.py",
+    "lifecycle_lane/lifecycle_engines.py",
+]
 
 
 def _text(node):

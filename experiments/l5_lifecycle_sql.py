@@ -32,6 +32,7 @@ A declaration carries the engine's own error for the statement that would
 have built it (DECISIONS #92), and the cell exits clean without session
 numbers; the table prints the reason.
 """
+
 import json
 import os
 import random
@@ -46,20 +47,19 @@ import pagecache
 import l5_lifecycle as L
 
 DIM = L.DIM
-FANOUT = 4                  # edges per vertex in the graph situation, as in L.build
+FANOUT = 4  # edges per vertex in the graph situation, as in L.build
 INGEST_BATCH = 5_000
-HNSW_M, EF_CONSTRUCTION = 16, 100   # the dense lane's matched operating point
+HNSW_M, EF_CONSTRUCTION = 16, 100  # the dense lane's matched operating point
 DUCKPGQ_DOC = "https://duckdb.org/docs/stable/core_extensions/duckpgq"
 
-READS = {   # every engine's read of a situation returns the same answer
+READS = {  # every engine's read of a situation returns the same answer
     "doc": "SELECT count(*) AS n FROM D",
     "doc_idx10": "SELECT " + ", ".join(f"p{i}" for i in range(10)) + " FROM D WHERE p0 = 5 LIMIT 10",
     "ts": "SELECT count(*) AS n FROM T",
 }
 # The graph read: one hop out of the first 100 // FANOUT vertices, which is the
 # 100 records L.READS["graph"] and the SurrealDB arm count.
-GRAPH_READ_DUCKPGQ = (f"SELECT count(*) AS n FROM GRAPH_TABLE (lcg MATCH (a:P)-[e:E]->(b:P) "
-                      f"WHERE a.id < {100 // FANOUT} COLUMNS (b.id AS bid))")
+GRAPH_READ_DUCKPGQ = f"SELECT count(*) AS n FROM GRAPH_TABLE (lcg MATCH (a:P)-[e:E]->(b:P) WHERE a.id < {100 // FANOUT} COLUMNS (b.id AS bid))"
 
 
 class Unexpressible(Exception):
@@ -81,7 +81,7 @@ class Engine:
     def version(self):
         raise NotImplementedError
 
-    def unexpressible(self):   # situation -> (statement tried, why[, setup statements])
+    def unexpressible(self):  # situation -> (statement tried, why[, setup statements])
         return {}
 
 
@@ -92,6 +92,7 @@ class SQLiteEngine(Engine):
 
     def connect(self):
         import sqlite3
+
         cx = sqlite3.connect(self.db_path, isolation_level=None)
         cx.execute("PRAGMA journal_mode=WAL")
         cx.execute("PRAGMA synchronous=NORMAL")
@@ -99,21 +100,27 @@ class SQLiteEngine(Engine):
 
     def version(self):
         import sqlite3
+
         return f"sqlite {sqlite3.sqlite_version}"
 
     def unexpressible(self):
         return {
-            "graph": ("SELECT * FROM GRAPH_TABLE (g MATCH (a)-[e]->(b) COLUMNS (b.id))",
-                      "no graph query language: the graph situations need one (DECISIONS #128), and SQLite's "
-                      "SQL has no GRAPH_TABLE, MATCH, or property graph"),
-            "graph_gav": ("SELECT * FROM GRAPH_TABLE (g MATCH (a)-[e]->(b) COLUMNS (b.id))",
-                          "no graph query language: without one there is no analytical graph view to build "
-                          "either (DECISIONS #128)"),
-            "vector": ("CREATE VIRTUAL TABLE v USING vec0(emb float[64])",
-                       "no vector index in SQLite's core: sqlite-vec is a separate engine with its own arm on "
-                       "the dense table, not part of the SQLite this arm runs"),
-            "sparse": ("CREATE VIRTUAL TABLE s USING vec0(emb float[30000])",
-                       "no sparse-vector index: neither SQLite's core nor any extension this arm loads has one"),
+            "graph": (
+                "SELECT * FROM GRAPH_TABLE (g MATCH (a)-[e]->(b) COLUMNS (b.id))",
+                "no graph query language: the graph situations need one (DECISIONS #128), and SQLite's SQL has no GRAPH_TABLE, MATCH, or property graph",
+            ),
+            "graph_gav": (
+                "SELECT * FROM GRAPH_TABLE (g MATCH (a)-[e]->(b) COLUMNS (b.id))",
+                "no graph query language: without one there is no analytical graph view to build either (DECISIONS #128)",
+            ),
+            "vector": (
+                "CREATE VIRTUAL TABLE v USING vec0(emb float[64])",
+                "no vector index in SQLite's core: sqlite-vec is a separate engine with its own arm on the dense table, not part of the SQLite this arm runs",
+            ),
+            "sparse": (
+                "CREATE VIRTUAL TABLE s USING vec0(emb float[30000])",
+                "no sparse-vector index: neither SQLite's core nor any extension this arm loads has one",
+            ),
         }
 
 
@@ -125,8 +132,9 @@ class DuckEngine(Engine):
 
     def connect(self):
         import duckdb
+
         cx = duckdb.connect(self.db_path)
-        cx.execute(f"PRAGMA threads={len(os.sched_getaffinity(0))}")   # F6, as every DuckDB arm
+        cx.execute(f"PRAGMA threads={len(os.sched_getaffinity(0))}")  # F6, as every DuckDB arm
         if self.situation == "vector":
             cx.execute("LOAD vss")
             cx.execute("SET hnsw_enable_experimental_persistence=true")
@@ -137,17 +145,22 @@ class DuckEngine(Engine):
 
     def version(self):
         import duckdb
+
         return f"duckdb {duckdb.__version__}"
 
     def unexpressible(self):
         return {
-            "graph_gav": ("CREATE GRAPH ANALYTICAL VIEW lcv ON P",
-                          f"no analytical graph view: DuckPGQ's CREATE PROPERTY GRAPH defines a view over the "
-                          f"vertex and edge tables, read by GRAPH_TABLE on each query, with no materialised "
-                          f"adjacency layout ({DUCKPGQ_DOC})"),
-            "sparse": ("CREATE INDEX s_idx ON S USING SPARSE (tokens, weights)",
-                       "no sparse-vector index: VSS indexes fixed-size FLOAT arrays only",
-                       ("CREATE TABLE S (tokens INTEGER[], weights FLOAT[])",)),
+            "graph_gav": (
+                "CREATE GRAPH ANALYTICAL VIEW lcv ON P",
+                f"no analytical graph view: DuckPGQ's CREATE PROPERTY GRAPH defines a view over the "
+                f"vertex and edge tables, read by GRAPH_TABLE on each query, with no materialised "
+                f"adjacency layout ({DUCKPGQ_DOC})",
+            ),
+            "sparse": (
+                "CREATE INDEX s_idx ON S USING SPARSE (tokens, weights)",
+                "no sparse-vector index: VSS indexes fixed-size FLOAT arrays only",
+                ("CREATE TABLE S (tokens INTEGER[], weights FLOAT[])",),
+            ),
         }
 
 
@@ -183,6 +196,7 @@ def _insert(eng, cx, table, ncols, rows, select=None):
     """
     if eng.name == "duckdb":
         import pyarrow as pa
+
         expr = select or ", ".join(f"c{k}" for k in range(ncols))
         for batch in _batched(rows):
             cols = list(zip(*batch))
@@ -199,7 +213,7 @@ def _insert(eng, cx, table, ncols, rows, select=None):
 
 
 def _vectors(n):
-    rnd = random.Random(17)              # L._vectors' seed and draw order
+    rnd = random.Random(17)  # L._vectors' seed and draw order
     for i in range(n):
         yield (i, [float("%.6f" % rnd.random()) for _ in range(DIM)])
 
@@ -211,11 +225,11 @@ def build(eng, situation, n):
     if decl:
         stmt, why = decl[0], decl[1]
         cx = eng.connect()
-        for setup in (decl[2] if len(decl) > 2 else ()):
-            cx.execute(setup)      # the table the probe needs, so the error is about the feature
+        for setup in decl[2] if len(decl) > 2 else ():
+            cx.execute(setup)  # the table the probe needs, so the error is about the feature
         try:
             cx.execute(stmt)
-        except Exception as e:      # the engine's own words, carried on the row
+        except Exception as e:  # the engine's own words, carried on the row
             cx.close()
             raise Unexpressible(f"{why}; tried `{stmt}` and the engine answered: {_first_line(e)}")
         cx.close()
@@ -224,6 +238,7 @@ def build(eng, situation, n):
         eng.situation = situation
         if situation in ("vector", "graph"):
             import duckdb
+
             boot = duckdb.connect()
             boot.execute("INSTALL vss" if situation == "vector" else "INSTALL duckpgq FROM community")
             boot.close()
@@ -243,15 +258,17 @@ def build(eng, situation, n):
     elif situation == "vector":
         cx.execute(f"CREATE TABLE V (id INTEGER, emb FLOAT[{DIM}])")
         _insert(eng, cx, "V", 2, _vectors(n), select=f"c0, c1::FLOAT[{DIM}]")
-        cx.execute(f"CREATE INDEX v_emb ON V USING HNSW (emb) WITH (metric = 'cosine', M = {HNSW_M}, "
-                   f"ef_construction = {EF_CONSTRUCTION})")
+        cx.execute(
+            f"CREATE INDEX v_emb ON V USING HNSW (emb) WITH (metric = 'cosine', M = {HNSW_M}, ef_construction = {EF_CONSTRUCTION})"
+        )
     elif situation == "graph":
         cx.execute("CREATE TABLE P (id INTEGER PRIMARY KEY)")
         cx.execute("CREATE TABLE E (src INTEGER, dst INTEGER)")
         _insert(eng, cx, "P", 1, ((i,) for i in range(n)))
         _insert(eng, cx, "E", 2, ((i, (i + f * 7919) % n) for i in range(n) for f in range(1, FANOUT + 1)))
-        cx.execute("CREATE PROPERTY GRAPH lcg VERTEX TABLES (P) EDGE TABLES (E SOURCE KEY (src) REFERENCES P (id) "
-                   "DESTINATION KEY (dst) REFERENCES P (id))")
+        cx.execute(
+            "CREATE PROPERTY GRAPH lcg VERTEX TABLES (P) EDGE TABLES (E SOURCE KEY (src) REFERENCES P (id) DESTINATION KEY (dst) REFERENCES P (id))"
+        )
     elif situation != "empty":
         raise SystemExit(f"unknown situation {situation}")
     t = time.perf_counter()
@@ -310,7 +327,7 @@ def _drop(cx, situation):
 def cycle(eng, situation, mode, cold=False):
     """One open/close cycle: (open_ms, close_ms, action_ms), as L.cycle."""
     if cold:
-        pagecache.evict(eng.db_path)    # raises if pages survive: no fabricated cold column
+        pagecache.evict(eng.db_path)  # raises if pages survive: no fabricated cold column
     t0 = time.perf_counter()
     cx = eng.connect()
     t1 = time.perf_counter()
@@ -340,7 +357,9 @@ def measure(eng, situation, mode, cold=False):
         a, b, act = cycle(eng, situation, mode, cold=cold)
         if i < L.WARMUP:
             continue
-        o.append(a); c.append(b); w.append(act)
+        o.append(a)
+        c.append(b)
+        w.append(act)
     return st.median(o), st.median(c), st.median(w)
 
 
@@ -351,7 +370,9 @@ def measure_stale(eng, situation, mode):
         a, b, act = cycle(eng, situation, mode)
         if i < L.WARMUP:
             continue
-        o.append(a); c.append(b); w.append(act)
+        o.append(a)
+        c.append(b)
+        w.append(act)
     return st.median(o), st.median(c), st.median(w)
 
 
@@ -361,27 +382,46 @@ def _cold_process(eng, situation):
         imp, opn = "import sqlite3", f"cx = sqlite3.connect({eng.db_path!r})"
     else:
         imp = "import duckdb"
-        ext = {"vector": "; cx.execute('LOAD vss')", "graph": "; cx.execute('LOAD duckpgq'); duckdb.__version__.startswith('1.') or cx.execute(\"SET active_grammar_extensions = ['duckpgq']\")"}.get(situation, "")
+        ext = {
+            "vector": "; cx.execute('LOAD vss')",
+            "graph": "; cx.execute('LOAD duckpgq'); duckdb.__version__.startswith('1.') or cx.execute(\"SET active_grammar_extensions = ['duckpgq']\")",
+        }.get(situation, "")
         opn = f"cx = duckdb.connect({eng.db_path!r}){ext}"
     boot = subprocess.run(
-        [sys.executable, "-c",
-         f"import time; _t0 = time.perf_counter()\n{imp}\n_ti = time.perf_counter()\n{opn}\n"
-         "_to = time.perf_counter()\ncx.close()\n"
-         "print('%.3f %.3f %.3f' % ((_ti-_t0)*1000, (_to-_ti)*1000, (time.perf_counter()-_t0)*1000))"],
-        capture_output=True, text=True, timeout=900)
+        [
+            sys.executable,
+            "-c",
+            f"import time; _t0 = time.perf_counter()\n{imp}\n_ti = time.perf_counter()\n{opn}\n"
+            "_to = time.perf_counter()\ncx.close()\n"
+            "print('%.3f %.3f %.3f' % ((_ti-_t0)*1000, (_to-_ti)*1000, (time.perf_counter()-_t0)*1000))",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
     if boot.returncode == 0 and boot.stdout.strip():
         return tuple(float(x) for x in boot.stdout.strip().split()[-3:])
-    sys.stderr.write("cold-start subprocess failed (rc=%s); cold columns will be null\n%s\n"
-                     % (boot.returncode, (boot.stderr or "")[-2000:]))
+    sys.stderr.write(
+        "cold-start subprocess failed (rc=%s); cold columns will be null\n%s\n"
+        % (boot.returncode, (boot.stderr or "")[-2000:])
+    )
     return None, None, None
 
 
 def _base_row(args, eng, n, fs, build_s):
     out = bench_common.run_conditions(
-        lane="lifecycle", backend=args.backend, workload=args.workload,
-        scale=args.scale, n_rows=n, dims=DIM, fs_type=fs,
-        lc_iters=L.ITERS, lc_warmup=L.WARMUP, build_s=build_s)
-    out["engine_version"] = eng.version()      # the engine, not the ArcadeDB wheel (BUGS F39)
+        lane="lifecycle",
+        backend=args.backend,
+        workload=args.workload,
+        scale=args.scale,
+        n_rows=n,
+        dims=DIM,
+        fs_type=fs,
+        lc_iters=L.ITERS,
+        lc_warmup=L.WARMUP,
+        build_s=build_s,
+    )
+    out["engine_version"] = eng.version()  # the engine, not the ArcadeDB wheel (BUGS F39)
     out["deployment"] = "embedded"
     bench_common.stamp_durability(out, bench_common.at_class(eng.durability))
     out["instrument"] = bench_common.INSTRUMENT
@@ -418,11 +458,12 @@ def main(args):
     o, c, w = measure(eng, args.workload, "clean", cold=True)
     out["cold_open_ms"], out["cold_close_ms"] = round(o, 3), round(c, 3)
     out["build_close_ms"] = round(build_close_ms, 3)
-    _r3 = lambda x: None if x is None else round(x, 3)   # noqa: E731
+    _r3 = lambda x: None if x is None else round(x, 3)  # noqa: E731
     out["import_ms"] = _r3(import_ms)
     out["jvm_start_ms"] = None
-    out["runtime_start_na"] = (f"no JVM: {eng.name} is a compiled library the import loads, "
-                               f"so import_ms is the runtime start")
+    out["runtime_start_na"] = (
+        f"no JVM: {eng.name} is a compiled library the import loads, so import_ms is the runtime start"
+    )
     out["first_open_ms"] = _r3(first_open_ms)
     out["cold_process_ms"] = _r3(cold_proc_ms)
     out["cold_process_cache_state"] = "warm-page-cache"
@@ -433,8 +474,11 @@ def main(args):
         out[f"{mode}_close_ms"] = round(c, 3)
         out[f"{mode}_action_ms"] = round(w, 3)
         out[f"{mode}_session_ms"] = round(o + w + c, 3)
-    out["cold_start_penalty_ms"] = None if out["cold_process_ms"] is None else round(
-        max(0.0, out["cold_process_ms"] - (out["clean_open_ms"] + out["clean_close_ms"])), 3)
+    out["cold_start_penalty_ms"] = (
+        None
+        if out["cold_process_ms"] is None
+        else round(max(0.0, out["cold_process_ms"] - (out["clean_open_ms"] + out["clean_close_ms"])), 3)
+    )
 
     if "write_own" in L.MODES:
         o, c, w = measure_stale(eng, args.workload, "clean")
@@ -453,15 +497,17 @@ def main(args):
 
     if args.workload == "vector":
         bench_common.record_unexpressible(
-            out, "lifecycle_read",
-            "the vector situation's read goes through an approximate index; "
-            "it is checked by recall on the dense vector table, not by an exact digest")
+            out,
+            "lifecycle_read",
+            "the vector situation's read goes through an approximate index; it is checked by recall on the dense vector table, not by an exact digest",
+        )
     elif _LAST_READ["rows"] is not None:
         bench_common.record_result(out, "lifecycle_read", _LAST_READ["rows"])
         out["lifecycle_read_situation"] = _LAST_READ["situation"]
     else:
         bench_common.record_unexpressible(
-            out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran")
+            out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran"
+        )
     out["close_over_budget"] = out["clean_close_ms"] > 100.0
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     json.dump(out, open(args.out, "w"), indent=1)

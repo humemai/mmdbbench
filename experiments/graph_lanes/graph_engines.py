@@ -14,6 +14,7 @@ THE ADAPTER INTERFACE (what the harness calls; `GraphBase` documents the default
 A graph engine's adapter (the next pull requests of #330) implements the same `FORMS` and returns the same tuples from its own language; it says `cannot
 express` (a `NotImplementedError` with the reason from the vendor's documentation) for a cell its language cannot state.
 """
+
 import os
 import sys
 import time
@@ -34,9 +35,21 @@ import table_engines as tl  # noqa: E402
 DEPTH = data.MAX_DEPTH
 
 # The row of design 6.6 that each backend's durability class is read from (`bounded_class.ROWS`).
-ENGINE_DESIGN_ROW = {"sqlite": "sqlite", "duckdb": "duckdb", "duckdb_duckpgq": "duckdb", "arangodb": "arangodb", "arcadedb_embedded": "arcadedb",
-                     "arcadedb_server": "arcadedb", "ladybugdb": "ladybugdb", "memgraph": "memgraph", "mongodb": "mongodb", "neo4j": "neo4j",
-                     "postgresql_age": "postgresql", "surrealdb_embedded": "surrealdb_embedded", "surrealdb_server": "surrealdb_served"}
+ENGINE_DESIGN_ROW = {
+    "sqlite": "sqlite",
+    "duckdb": "duckdb",
+    "duckdb_duckpgq": "duckdb",
+    "arangodb": "arangodb",
+    "arcadedb_embedded": "arcadedb",
+    "arcadedb_server": "arcadedb",
+    "ladybugdb": "ladybugdb",
+    "memgraph": "memgraph",
+    "mongodb": "mongodb",
+    "neo4j": "neo4j",
+    "postgresql_age": "postgresql",
+    "surrealdb_embedded": "surrealdb_embedded",
+    "surrealdb_server": "surrealdb_served",
+}
 
 DDL = [
     "CREATE TABLE person (id BIGINT PRIMARY KEY, first_name TEXT NOT NULL, city BIGINT NOT NULL)",
@@ -45,12 +58,16 @@ DDL = [
     "CREATE TABLE tag (id BIGINT PRIMARY KEY)",
     "CREATE TABLE has_tag (message BIGINT NOT NULL, tag BIGINT NOT NULL)",
 ]
-INDEXES = ["CREATE INDEX ix_knows_src ON knows (src, dst)", "CREATE INDEX ix_knows_dst ON knows (dst)",
-           "CREATE INDEX ix_message_creator ON message (creator)", "CREATE INDEX ix_has_tag_message ON has_tag (message)"]
+INDEXES = [
+    "CREATE INDEX ix_knows_src ON knows (src, dst)",
+    "CREATE INDEX ix_knows_dst ON knows (dst)",
+    "CREATE INDEX ix_message_creator ON message (creator)",
+    "CREATE INDEX ix_has_tag_message ON has_tag (message)",
+]
 
 
 def _reach(depth):
-    return (f"WITH RECURSIVE r(id, d) AS (SELECT CAST(? AS BIGINT), 0 UNION SELECT k.dst, r.d + 1 FROM r JOIN knows k ON k.src = r.id WHERE r.d < {depth})")
+    return f"WITH RECURSIVE r(id, d) AS (SELECT CAST(? AS BIGINT), 0 UNION SELECT k.dst, r.d + 1 FROM r JOIN knows k ON k.src = r.id WHERE r.d < {depth})"
 
 
 def sql_text(qid):
@@ -59,25 +76,31 @@ def sql_text(qid):
     if qid == "G01":
         return "SELECT dst, since FROM knows WHERE src = ? ORDER BY since DESC, dst"
     if qid == "G02":
-        return (_reach(3) + " SELECT p.id, min(r.d) AS dist FROM r JOIN person p ON p.id = r.id WHERE p.first_name = ? AND p.id <> ? "
-                "GROUP BY p.id ORDER BY dist, p.id LIMIT 20")
+        return (
+            _reach(3)
+            + " SELECT p.id, min(r.d) AS dist FROM r JOIN person p ON p.id = r.id WHERE p.first_name = ? AND p.id <> ? "
+            "GROUP BY p.id ORDER BY dist, p.id LIMIT 20"
+        )
     if qid == "G03":
         return _reach(DEPTH) + " SELECT coalesce(min(d), -1) FROM r WHERE id = ?"
     if qid == "G04":
         return _reach(4) + " SELECT count(DISTINCT id) FROM r WHERE id <> ?"
     if qid == "G05":
-        return ("SELECT k.dst, count(m.id) AS c FROM knows k LEFT JOIN message m ON m.creator = k.dst WHERE k.src = ? GROUP BY k.dst "
-                "ORDER BY c DESC, k.dst LIMIT 10")
+        return (
+            "SELECT k.dst, count(m.id) AS c FROM knows k LEFT JOIN message m ON m.creator = k.dst WHERE k.src = ? GROUP BY k.dst "
+            "ORDER BY c DESC, k.dst LIMIT 10"
+        )
     if qid == "G06":
-        return ("SELECT count(*) FROM knows a JOIN knows b ON a.dst = b.src JOIN knows c ON c.src = a.src AND c.dst = b.dst "
-                "WHERE a.src < a.dst AND b.src < b.dst")
+        return "SELECT count(*) FROM knows a JOIN knows b ON a.dst = b.src JOIN knows c ON c.src = a.src AND c.dst = b.dst WHERE a.src < a.dst AND b.src < b.dst"
     if qid == "G07":
         return "SELECT count(*) FROM knows a JOIN knows b ON a.dst = b.src WHERE a.src <> b.dst"
     if qid == "G08":
-        return ("SELECT a.tag, b.tag, count(*) AS c FROM has_tag a JOIN has_tag b ON a.message = b.message AND a.tag < b.tag "
-                "GROUP BY a.tag, b.tag ORDER BY c DESC, a.tag, b.tag LIMIT 10")
+        return (
+            "SELECT a.tag, b.tag, count(*) AS c FROM has_tag a JOIN has_tag b ON a.message = b.message AND a.tag < b.tag "
+            "GROUP BY a.tag, b.tag ORDER BY c DESC, a.tag, b.tag LIMIT 10"
+        )
     if qid == "G09":
-        return ("SELECT p.city, count(DISTINCT p.id), count(m.id) FROM person p LEFT JOIN message m ON m.creator = p.id GROUP BY p.city ORDER BY p.city")
+        return "SELECT p.city, count(DISTINCT p.id), count(m.id) FROM person p LEFT JOIN message m ON m.creator = p.id GROUP BY p.city ORDER BY p.city"
     raise KeyError(qid)
 
 
@@ -98,8 +121,13 @@ class SqlGraph(GraphBase):
     """The SQL forms of the reference engines: the five tables, the counts and the one SQL text of every cell."""
 
     def index_plan(self):
-        return ["person(id), message(id) and tag(id): primary keys", "knows(src, dst) and knows(dst)", "message(creator)", "has_tag(message)",
-                "created after the load, inside the clock of the load"]
+        return [
+            "person(id), message(id) and tag(id): primary keys",
+            "knows(src, dst) and knows(dst)",
+            "message(creator)",
+            "has_tag(message)",
+            "created after the load, inside the clock of the load",
+        ]
 
     def counts(self):
         return {t: int(self.fetch(f"SELECT count(*) FROM {t}")[0][0]) for t in data.TABLES}
@@ -111,11 +139,14 @@ class SqlGraph(GraphBase):
 class GraphSQLite(SqlGraph, tl.SQLiteEngine):
     name = "sqlite"
     FILE = "graph_lanes.sqlite"
-    BULK_PATH = "batched `executemany` INSERT, one transaction (SQLite has no bulk-load tool), `synchronous=OFF` for the load"
+    BULK_PATH = (
+        "batched `executemany` INSERT, one transaction (SQLite has no bulk-load tool), `synchronous=OFF` for the load"
+    )
     DESIGN_ROW = "sqlite"
 
     def load(self, data_dir, store):
         import sqlite3
+
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, self.FILE)
         for suffix in ("", "-wal", "-shm"):
@@ -137,14 +168,20 @@ class GraphSQLite(SqlGraph, tl.SQLiteEngine):
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         cx.close()
-        return {"build_s": time.time() - t0, "rows": {t: len(r) for t, r in tables.items()}, "store_bytes": os.path.getsize(path), "bulk_path": self.BULK_PATH,
-                "indexes": self.index_plan()}
+        return {
+            "build_s": time.time() - t0,
+            "rows": {t: len(r) for t, r in tables.items()},
+            "store_bytes": os.path.getsize(path),
+            "bulk_path": self.BULK_PATH,
+            "indexes": self.index_plan(),
+        }
 
 
 class GraphHumemDB(SqlGraph, tl.HumemDBEngine):
     """HumemDB (review issue #521): the same five tables and the same SQL texts as `GraphSQLite`, through `humemdb.connect` (SQLite SQL on a SQLite file). Its Cypher form over the same tables
     ("tables as a graph", docs/mapping.md of the library) is not a cell of this class: the graph cells of the reference engines are SQL, and the kit runs the Cypher forms of the engines that have
     only Cypher."""
+
     name = "humemdb"
     FILE = "graph_lanes.humemdb"
     BULK_PATH = "`executemany` INSERT in one call per table (one transaction each), the class set on the connection"
@@ -170,8 +207,13 @@ class GraphHumemDB(SqlGraph, tl.HumemDBEngine):
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         cx.close()
         self.cx = None
-        return {"build_s": time.time() - t0, "rows": {t: len(r) for t, r in tables.items()}, "store_bytes": os.path.getsize(path), "bulk_path": self.BULK_PATH,
-                "indexes": self.index_plan()}
+        return {
+            "build_s": time.time() - t0,
+            "rows": {t: len(r) for t, r in tables.items()},
+            "store_bytes": os.path.getsize(path),
+            "bulk_path": self.BULK_PATH,
+            "indexes": self.index_plan(),
+        }
 
 
 class GraphDuckDB(SqlGraph, tl.DuckDBEngine):
@@ -182,6 +224,7 @@ class GraphDuckDB(SqlGraph, tl.DuckDBEngine):
 
     def load(self, data_dir, store):
         import duckdb
+
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, self.FILE)
         for suffix in ("", ".wal"):
@@ -194,19 +237,29 @@ class GraphDuckDB(SqlGraph, tl.DuckDBEngine):
             cx.execute(s)
         counts = {}
         for t in data.TABLES:
-            cx.execute(f"INSERT INTO {t} SELECT * FROM read_csv('{os.path.join(data_dir, data.LOAD, t + '.csv')}', header=true)")
+            cx.execute(
+                f"INSERT INTO {t} SELECT * FROM read_csv('{os.path.join(data_dir, data.LOAD, t + '.csv')}', header=true)"
+            )
             counts[t] = cx.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
         for s in INDEXES:
             cx.execute(s)
         cx.execute("CHECKPOINT")
         cx.close()
-        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": os.path.getsize(path), "bulk_path": self.BULK_PATH, "indexes": self.index_plan()}
+        return {
+            "build_s": time.time() - t0,
+            "rows": counts,
+            "store_bytes": os.path.getsize(path),
+            "bulk_path": self.BULK_PATH,
+            "indexes": self.index_plan(),
+        }
 
 
 # ---------------------------------------------------------------- the roster's other engines
 
+
 class StubEngine(tl.Engine):
     """An engine of the roster whose class is not written yet. Every cell ends `not run` with this reason (a result, not a missing row)."""
+
     STUB = True
     reason = "the engine class is a stub: not implemented in this harness (humemai/mmdbbench#330)"
     FORMS, SCAN_CELLS, CANNOT = {}, set(), {}
@@ -231,8 +284,13 @@ class StubEngine(tl.Engine):
 
 
 def _stub(name, klass, reason=None, cannot=None):
-    attrs = {"name": name, "klass": klass, "CANNOT": cannot or {}, "DESIGN_ROW": ENGINE_DESIGN_ROW[name],
-             "ANALYTICS_KEY": "surrealdb" if name.startswith("surrealdb") else name}
+    attrs = {
+        "name": name,
+        "klass": klass,
+        "CANNOT": cannot or {},
+        "DESIGN_ROW": ENGINE_DESIGN_ROW[name],
+        "ANALYTICS_KEY": "surrealdb" if name.startswith("surrealdb") else name,
+    }
     if reason:
         attrs["reason"] = reason
     return type("Stub_" + name, (StubEngine,), attrs)
@@ -246,5 +304,19 @@ import graph_engine_mongodb as mongo  # noqa: E402
 import graph_engine_postgresql_age as pgage  # noqa: E402
 import graph_engine_surrealdb as surreal  # noqa: E402
 
-ENGINES = {c.name: c for c in (GraphSQLite, GraphDuckDB, *bolt.CLASSES, *arango.CLASSES, *embedded.CLASSES, *arcadedb.CLASSES, *surreal.CLASSES, *mongo.CLASSES, *pgage.CLASSES, GraphHumemDB)}
+ENGINES = {
+    c.name: c
+    for c in (
+        GraphSQLite,
+        GraphDuckDB,
+        *bolt.CLASSES,
+        *arango.CLASSES,
+        *embedded.CLASSES,
+        *arcadedb.CLASSES,
+        *surreal.CLASSES,
+        *mongo.CLASSES,
+        *pgage.CLASSES,
+        GraphHumemDB,
+    )
+}
 STUBS = {}

@@ -8,6 +8,7 @@ faster write and passed every gate. The lane now reads back, untimed, the KNOWS 
 insert (one per person) and after the delete (none), as `res_graph_insert_edges_*` and `res_graph_delete_edges_*`.
 The lane runs here against stand-in adapters that keep a tiny graph in memory, one honest and two that skip half the write.
 """
+
 import json
 import sys
 from pathlib import Path
@@ -83,10 +84,14 @@ def run(monkeypatch, tmp_path):
 
     def go(backend):
         out = tmp_path / f"{backend}.json"
-        monkeypatch.setattr(sys, "argv", ["l2_graph.py", "--backend", backend, "--workload", "oltp",
-                                           "--scale", "micro", "--out", str(out)])
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["l2_graph.py", "--backend", backend, "--workload", "oltp", "--scale", "micro", "--out", str(out)],
+        )
         L.main()
         return json.loads(out.read_text())
+
     return go
 
 
@@ -98,7 +103,7 @@ def test_an_honest_write_leaves_one_edge_per_person_and_a_delete_leaves_none(run
 
 def test_a_write_that_skips_the_edge_no_longer_passes_on_its_persons_alone(run):
     good, bad = run("stub_graph"), run("stub_skip")
-    assert good["res_graph_insert_digest"] == bad["res_graph_insert_digest"]           # the person digests agree: the old gap
+    assert good["res_graph_insert_digest"] == bad["res_graph_insert_digest"]  # the person digests agree: the old gap
     assert good["res_graph_insert_edges_digest"] != bad["res_graph_insert_edges_digest"]
     assert bad["res_graph_insert_edges_n"] == 0
 
@@ -115,14 +120,21 @@ def test_every_engine_has_an_edge_read_back():
     assert "KNOWS]->(q:Person) WHERE q.id >= $f" in G.EDGE_SCAN and "AS src" in G.EDGE_SCAN and "AS dst" in G.EDGE_SCAN
     for cls in (L.DuckpgqGraph, L.SurrealGraph, L.ArangoGraph, L.MongoGraph):
         assert "edge_scan" in cls.__dict__, cls.__name__
-    for cls in (L.ArcadeGraphEmbedded, L.ArcadeGraphServer, L.Neo4jGraph, L.MemgraphGraph, L.FalkorGraph,
-                L.LadybugGraph, L.PgAgeGraph):
+    for cls in (
+        L.ArcadeGraphEmbedded,
+        L.ArcadeGraphServer,
+        L.Neo4jGraph,
+        L.MemgraphGraph,
+        L.FalkorGraph,
+        L.LadybugGraph,
+        L.PgAgeGraph,
+    ):
         assert "edge_scan" not in cls.__dict__ and callable(cls.edge_scan), cls.__name__
 
 
 def test_the_lane_digests_the_edges_straight_after_the_persons_they_belong_to():
     src = (HERE / "l2_graph.py").read_text()
-    main = src[src.index("def main():"):]
+    main = src[src.index("def main():") :]
     a = main.index('record_result(out, "graph_insert", ad.person_scan')
     b = main.index('record_result(out, "graph_insert_edges", ad.edge_scan')
     c = main.index('record_result(out, "graph_delete", ad.person_scan')
@@ -132,5 +144,6 @@ def test_the_lane_digests_the_edges_straight_after_the_persons_they_belong_to():
 
 def test_the_cross_engine_gate_knows_age_misses_the_first_edge_for_the_reason_it_misses_the_first_person():
     import equivalence_check as E
+
     assert "pgage_graph" in E.KNOWN_DISAGREEMENTS[("l2", "graph_insert_edges")]
-    assert ("l2", "graph_delete_edges") not in E.KNOWN_DISAGREEMENTS       # a delete that leaves nothing agrees everywhere
+    assert ("l2", "graph_delete_edges") not in E.KNOWN_DISAGREEMENTS  # a delete that leaves nothing agrees everywhere

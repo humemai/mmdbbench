@@ -6,6 +6,7 @@ On 2026-10-17 qP22, a one-engine ArcadeDB stage, aborted because the check score
 MongoDB and SurrealDB, which that stage does not run, over the cap at tpch10. Every later stage waits for the
 aborted stage's ALL-DONE marker, so the chain stopped with it.
 """
+
 import json
 import os
 import re
@@ -20,9 +21,31 @@ def _check(tmp_path, *extra):
     rows = tmp_path / "rows.jsonl"
     with rows.open("w") as fh:
         # A lane with no query roster, so the scoring needs no lane module; cap 100 s.
-        fh.write(json.dumps({"lane": "lifecycle", "scale": "lc10k", "backend": "slow_engine", "cold_op_ms": 150_000, "ingest_s": 10}) + "\n")
-        fh.write(json.dumps({"lane": "lifecycle", "scale": "lc10k", "backend": "fast_engine", "cold_op_ms": 1_000, "ingest_s": 1}) + "\n")
-    cmd = [sys.executable, str(HERE / "cell_cost_check.py"), "--lane", "lifecycle", "--tier", "lc10k", "--cap", "100", "--rows", str(rows), *extra]
+        fh.write(
+            json.dumps(
+                {"lane": "lifecycle", "scale": "lc10k", "backend": "slow_engine", "cold_op_ms": 150_000, "ingest_s": 10}
+            )
+            + "\n"
+        )
+        fh.write(
+            json.dumps(
+                {"lane": "lifecycle", "scale": "lc10k", "backend": "fast_engine", "cold_op_ms": 1_000, "ingest_s": 1}
+            )
+            + "\n"
+        )
+    cmd = [
+        sys.executable,
+        str(HERE / "cell_cost_check.py"),
+        "--lane",
+        "lifecycle",
+        "--tier",
+        "lc10k",
+        "--cap",
+        "100",
+        "--rows",
+        str(rows),
+        *extra,
+    ]
     return subprocess.run(cmd, cwd=HERE, capture_output=True, text=True)
 
 
@@ -51,18 +74,36 @@ def test_every_generated_stage_passes_its_own_backends(tmp_path):
     wheel = tmp_path / "arcadedb_embedded-26.10.1-cp312-cp312-manylinux_2_34_x86_64.whl"
     wheel.write_bytes(b"not a real wheel, only its name and sha256 are read")
     env = {k: v for k, v in os.environ.items() if k != "BENCH_INSTRUMENT"}
-    env.update(ARCADEDB_WHEEL=str(wheel), ARCADEDB_SERVER_IMAGE="arcadedb-c25:26.10.1",
-               ARCADEDB_ENGINE_COMMIT="d36b4ca3ae4c170abc73598e0dffa2bb58e06621")
+    env.update(
+        ARCADEDB_WHEEL=str(wheel),
+        ARCADEDB_SERVER_IMAGE="arcadedb-c25:26.10.1",
+        ARCADEDB_ENGINE_COMMIT="d36b4ca3ae4c170abc73598e0dffa2bb58e06621",
+    )
     out = tmp_path / "stages"
-    r = subprocess.run([sys.executable, str(HERE / "make_2611_stages.py"), "--profile", "full", "--second-list", "--after", "none", "--out", str(out)],
-                       cwd=HERE, env=env, capture_output=True, text=True)
+    r = subprocess.run(
+        [
+            sys.executable,
+            str(HERE / "make_2611_stages.py"),
+            "--profile",
+            "full",
+            "--second-list",
+            "--after",
+            "none",
+            "--out",
+            str(out),
+        ],
+        cwd=HERE,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
     assert r.returncode == 0, r.stdout[-400:] + r.stderr[-400:]
     scripts = sorted(out.glob("*.sh"))
     checked = 0
     for p in scripts:
         text = p.read_text()
         m = re.search(r'^BACKENDS="([^"]*)"$', text, re.M)
-        calls = [l for l in text.splitlines() if "python3 cell_cost_check.py" in l]
+        calls = [ln for ln in text.splitlines() if "python3 cell_cost_check.py" in ln]
         if not calls:
             continue
         assert m, p.name

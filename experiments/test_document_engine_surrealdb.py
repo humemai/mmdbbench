@@ -3,6 +3,7 @@
 A fake client records the SurrealQL of every form and answers in the shapes the pinned server gave in the smoke; the container steps run against a fake `docker`. The class runs
 for real in `document_cli.py smoke --backends surrealdb` (a container and `surrealdb[embedded]==3.0.0`), which CI does not do.
 """
+
 import os
 import re
 import sys
@@ -36,7 +37,9 @@ LOG_BOUNDED = """2026-12-04T22:49:08.000Z  INFO surrealdb::core::kvs::rocksdb: M
 2026-12-04T22:49:08.000Z  INFO surrealdb::core::kvs::rocksdb: Background write-ahead-log flushing: enabled (interval=1000ms)
 """
 LOG_STRICT = LOG_BOUNDED.replace("background syncing on interval", "every transaction commit").replace(
-    "2026-12-04T22:49:08.000Z  INFO surrealdb::core::kvs::rocksdb: Background write-ahead-log flushing: enabled (interval=1000ms)\n", "")
+    "2026-12-04T22:49:08.000Z  INFO surrealdb::core::kvs::rocksdb: Background write-ahead-log flushing: enabled (interval=1000ms)\n",
+    "",
+)
 
 
 class RecordID:
@@ -53,7 +56,9 @@ class Builder:
         self.answer, self.raw = answer, raw
 
     def execute(self):
-        return self.answer if self.raw else [self.answer]       # a record select answers the record, a query one result per statement
+        return (
+            self.answer if self.raw else [self.answer]
+        )  # a record select answers the record, a query one result per statement
 
 
 class Fake:
@@ -96,26 +101,53 @@ def test_every_workload_has_a_form_and_the_capabilities_a_probe():
 def test_durability_is_bounded_by_default_with_the_row_of_6_6_and_has_the_check_cell():
     e = ds.DocSurreal()
     row = bc.ROWS["surrealdb_served"]
-    assert e.durability == "bounded" and e.DESIGN_ROW == "surrealdb_served" and e.durability_flag() is None and ds.DocSurreal.has_check_cell()
-    assert f"sync={ds.DocSurreal.SYNC_OPTION['bounded']}" in row["bounded"] and f"sync={ds.DocSurreal.SYNC_OPTION['strict']}" in row["strict"]
+    assert (
+        e.durability == "bounded"
+        and e.DESIGN_ROW == "surrealdb_served"
+        and e.durability_flag() is None
+        and ds.DocSurreal.has_check_cell()
+    )
+    assert (
+        f"sync={ds.DocSurreal.SYNC_OPTION['bounded']}" in row["bounded"]
+        and f"sync={ds.DocSurreal.SYNC_OPTION['strict']}" in row["strict"]
+    )
     assert e.expected_settings() == {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000}
     assert ds.DocSurreal(durability="strict").expected_settings() == {"sync_mode": "every transaction commit"}
     classes = {c["durability_class"] for c in dc.cell_list(["surrealdb"], "openalex_small")}
     assert classes == {"-", "bounded", "strict"}
     assert "strict" not in {c["durability_class"] for c in dc.cell_list(["surrealdb"], "openalex_large")}
-    assert [c["workload"] for c in dc.cell_list(["surrealdb"], "openalex_small") if c["durability_class"] == "strict"] == ["D02"]
+    assert [
+        c["workload"] for c in dc.cell_list(["surrealdb"], "openalex_small") if c["durability_class"] == "strict"
+    ] == ["D02"]
 
 
-@pytest.mark.parametrize("cls,log,ok", [("bounded", LOG_BOUNDED, True), ("strict", LOG_STRICT, True), ("bounded", LOG_STRICT, False), ("strict", LOG_BOUNDED, False)])
+@pytest.mark.parametrize(
+    "cls,log,ok",
+    [
+        ("bounded", LOG_BOUNDED, True),
+        ("strict", LOG_STRICT, True),
+        ("bounded", LOG_STRICT, False),
+        ("strict", LOG_BOUNDED, False),
+    ],
+)
 def test_settings_are_read_back_from_the_startup_log_and_a_mismatch_is_caught(monkeypatch, cls, log, ok):
     e = ds.DocSurreal(durability=cls, mem_gb=4)
     monkeypatch.setattr(ds.DocSurreal, "_log", lambda self: log)
     got = e.settings()
-    assert got["memory_limit_bytes"] == 1342177280 and got["block_cache_bytes"] == 1073741824 and got["write_buffer_bytes"] == 67108864 and got["container_memory_gb"] == 4
+    assert (
+        got["memory_limit_bytes"] == 1342177280
+        and got["block_cache_bytes"] == 1073741824
+        and got["write_buffer_bytes"] == 67108864
+        and got["container_memory_gb"] == 4
+    )
     assert e.settings_ok()[0] is ok
     if ok:
         f = e.durability_fields()
-        assert f["durability_class"] == cls and f["durability_flag"] is None and f["durability_readback"] == {k: got[k] for k in e.CLASS_SETTINGS[cls]}
+        assert (
+            f["durability_class"] == cls
+            and f["durability_flag"] is None
+            and f["durability_readback"] == {k: got[k] for k in e.CLASS_SETTINGS[cls]}
+        )
 
 
 def test_the_image_is_the_digest_of_every_served_surrealdb_arm():
@@ -135,7 +167,10 @@ def _fake_docker(monkeypatch, calls):
     monkeypatch.setattr(tl.subprocess, "run", run)
     monkeypatch.setattr(tl, "_sh", lambda *a, **kw: (calls.append(list(a)), R())[1])
     import surreal_common
-    monkeypatch.setattr(surreal_common, "served_client", lambda url=None, **kw: calls.append(["connect", url, kw]) or Fake())
+
+    monkeypatch.setattr(
+        surreal_common, "served_client", lambda url=None, **kw: calls.append(["connect", url, kw]) or Fake()
+    )
 
 
 @pytest.mark.parametrize("cls,sync", [("bounded", "sync=1s"), ("strict", "sync=every")])
@@ -146,9 +181,19 @@ def test_the_container_is_pinned_capped_pinned_to_cpus_and_started_with_the_clas
     e._start("vol1")
     run = next(c for c in calls if c[:2] == ["docker", "run"])
     assert ds.IMAGE in run and run[run.index("--memory") + 1] == "4g" and run[run.index("--cpuset-cpus") + 1] == "12-15"
-    assert run[-1] == f"rocksdb:/store/db?{sync}" and "-v" in run and "vol1:/store" in run and "127.0.0.1::8000" in run and tl.LABEL in run and tl.RUN_LABEL in run
+    assert (
+        run[-1] == f"rocksdb:/store/db?{sync}"
+        and "-v" in run
+        and "vol1:/store" in run
+        and "127.0.0.1::8000" in run
+        and tl.LABEL in run
+        and tl.RUN_LABEL in run
+    )
     assert run[run.index(ds.IMAGE) + 1] == "start" and "--no-banner" in run
-    assert any(c[0] == "connect" and c[1] == "ws://127.0.0.1:32768/rpc" and c[2] == {"ns": ds.NS, "db": ds.DBNAME} for c in calls)
+    assert any(
+        c[0] == "connect" and c[1] == "ws://127.0.0.1:32768/rpc" and c[2] == {"ns": ds.NS, "db": ds.DBNAME}
+        for c in calls
+    )
 
 
 def test_the_volume_is_given_to_the_nonroot_user_and_the_run_copy_keeps_ownership(monkeypatch, tmp_path):
@@ -163,7 +208,9 @@ def test_the_volume_is_given_to_the_nonroot_user_and_the_run_copy_keeps_ownershi
     assert "-a" in cp and "golden1:/from:ro" in cp and e.run_vol in " ".join(cp)
     e.cx = Fake()
     e.close()
-    assert any(c[:3] == ["docker", "volume", "rm"] and e.run_vol in c for c in calls) and any(c[:3] == ["docker", "rm", "-f"] for c in calls)
+    assert any(c[:3] == ["docker", "volume", "rm"] and e.run_vol in c for c in calls) and any(
+        c[:3] == ["docker", "rm", "-f"] for c in calls
+    )
 
 
 def test_reads_and_writes_send_the_documented_forms(eng):
@@ -176,10 +223,20 @@ def test_reads_and_writes_send_the_documented_forms(eng):
     eng.d06("W1", 3, "article")
     eng.replace_doc("W1", {"id": "W1", "title": "t"})
     sqls = [c[0] for c in f.calls]
-    assert sqls[0] == "INSERT INTO works $doc RETURN NONE" and sqls[1] == "INSERT INTO works $docs RETURN NONE" and f.calls[1][1]["docs"][1]["id"] == "W3"
+    assert (
+        sqls[0] == "INSERT INTO works $doc RETURN NONE"
+        and sqls[1] == "INSERT INTO works $docs RETURN NONE"
+        and f.calls[1][1]["docs"][1]["id"] == "W3"
+    )
     assert all(s.endswith("RETURN NONE") for s in sqls)
-    assert f.calls[3][0] == "UPDATE $rid SET authorships[$i].is_corresponding = $v RETURN NONE" and f.calls[3][1]["i"] == 1
-    assert "keywords += $kw" in sqls[4] and "(cited_by_count ?? 0) + 1" in sqls[4] and sqls[5].startswith("UPSERT $rid SET cited_by_count = $c, type = $t")
+    assert (
+        f.calls[3][0] == "UPDATE $rid SET authorships[$i].is_corresponding = $v RETURN NONE" and f.calls[3][1]["i"] == 1
+    )
+    assert (
+        "keywords += $kw" in sqls[4]
+        and "(cited_by_count ?? 0) + 1" in sqls[4]
+        and sqls[5].startswith("UPSERT $rid SET cited_by_count = $c, type = $t")
+    )
     assert sqls[6] == "UPDATE $rid CONTENT $doc RETURN NONE" and f.calls[6][1]["rid"].id == "W1"
     # every value is a bound variable: no key or value is spliced into the statement text
     assert not any("W1" in s or "gold" in s for s in sqls)
@@ -195,18 +252,20 @@ def test_deletes_count_the_returned_records(eng):
 
 def test_d01_converts_the_record_id_to_the_key_and_an_absent_work_is_none(eng):
     doc = {"id": RecordID("works", "https://openalex.org/W1"), "type": "article", "topics": [{"id": "T1"}]}
-    for answer in ([doc], doc):       # the client answers a list for a record id; a single record is handled too
+    for answer in ([doc], doc):  # the client answers a list for a record id; a single record is handled too
         eng.cx = Fake(answer)
         got = eng.d01("https://openalex.org/W1")
         assert got == {"id": "https://openalex.org/W1", "type": "article", "topics": [{"id": "T1"}]}
-        assert data.equal(got, {"id": "https://openalex.org/W1", "type": "article", "topics": [{"id": "T1"}], "doi": None})
+        assert data.equal(
+            got, {"id": "https://openalex.org/W1", "type": "article", "topics": [{"id": "T1"}], "doi": None}
+        )
     eng.cx = Fake([])
     assert eng.d01("nope") is None
 
 
 def test_count_and_present_ids(eng):
     eng.cx = Fake([])
-    assert eng.count() == 0                       # `GROUP ALL` over an empty table answers no row
+    assert eng.count() == 0  # `GROUP ALL` over an empty table answers no row
     eng.cx = Fake([{"n": 20001}])
     assert eng.count() == 20001
     seen = []
@@ -218,14 +277,22 @@ def test_read_forms_shape_their_answers(eng):
     eng.cx = Fake([{"id": "W1", "cited_by_count": 9}, {"id": "W2", "cited_by_count": 8}])
     assert eng.d08("article", 2016) == ["W1", "W2"]
     sql, v = eng.cx.calls[0]
-    assert "ORDER BY cited_by_count DESC, id LIMIT 20" in sql and "cited_by_count FROM" in sql and v == {"t": "article", "y": 2016}      # the ordered field is selected
+    assert (
+        "ORDER BY cited_by_count DESC, id LIMIT 20" in sql
+        and "cited_by_count FROM" in sql
+        and v == {"t": "article", "y": 2016}
+    )  # the ordered field is selected
     eng.cx = Fake([{"id": "W1", "oa_status": "gold"}])
     assert eng.d10("gold", 2016) == [{"id": "W1", "oa_status": "gold", "cited_by_count": None}]
     assert data.equal(eng.d10("gold", 2016), [{"id": "W1", "oa_status": "gold"}])
     eng.cx = Fake([{"type": "book", "c": 2, "s": 10, "a": 5.0}])
     assert eng.d12() == [{"type": "book", "count": 2, "sum": 10, "avg": 5.0}]
     eng.cx = Fake([{"id": "W1"}])
-    assert eng.d11("T") == ["W1"] and "topics.id CONTAINS $t" in eng.cx.calls[0][0] and "ORDER BY id LIMIT 100" in eng.cx.calls[0][0]
+    assert (
+        eng.d11("T") == ["W1"]
+        and "topics.id CONTAINS $t" in eng.cx.calls[0][0]
+        and "ORDER BY id LIMIT 100" in eng.cx.calls[0][0]
+    )
 
 
 def test_d13_is_a_half_open_range_on_the_prefix(eng):
@@ -235,7 +302,9 @@ def test_d13_is_a_half_open_range_on_the_prefix(eng):
     assert "ids.doi >= $lo AND ids.doi < $hi" in sql and "starts_with" not in sql
     assert v == {"lo": "https://doi.org/10.1016/", "hi": "https://doi.org/10.10160"}
     assert v["lo"] <= "https://doi.org/10.1016/syn.1" < v["hi"]
-    assert not (v["lo"] <= "https://doi.org/10.1017/x" < v["hi"]) and not (v["lo"] <= "https://doi.org/10.1015/x" < v["hi"])
+    assert not (v["lo"] <= "https://doi.org/10.1017/x" < v["hi"]) and not (
+        v["lo"] <= "https://doi.org/10.1015/x" < v["hi"]
+    )
 
 
 def test_count_waits_longer_than_the_clients_30_s_and_the_measured_queries_do_not(eng):
@@ -259,11 +328,15 @@ def test_count_waits_longer_than_the_clients_30_s_and_the_measured_queries_do_no
 
     eng.cx = Timed([{"n": 1000000}])
     assert eng.count() == 1000000
-    assert waits == [("enter", surreal_common.VERIFY_TIMEOUT_S), ("query", "SELECT"), ("exit", surreal_common.VERIFY_TIMEOUT_S)]
+    assert waits == [
+        ("enter", surreal_common.VERIFY_TIMEOUT_S),
+        ("query", "SELECT"),
+        ("exit", surreal_common.VERIFY_TIMEOUT_S),
+    ]
     assert surreal_common.VERIFY_TIMEOUT_S > 30
     waits.clear()
     eng.cx = Timed([])
-    eng.d07b("W1")                  # a measured statement: no scoped wait
+    eng.d07b("W1")  # a measured statement: no scoped wait
     assert [w[0] for w in waits] == ["query"]
     # a client with no `timeout()` (the embedded one) is left alone
     eng.cx = Fake([{"n": 3}])
@@ -298,6 +371,7 @@ def test_a_reconnect_inside_the_verification_wait_keeps_the_wait_on_the_new_conn
                         raise ConnectionResetError("no close frame received or sent")
                     log.append((conn.tag, "query"))
                     return [[{"n": 1}]]
+
             return B()
 
     conns = iter([Conn(0, True), Conn(1, False)])
@@ -313,13 +387,27 @@ def test_a_reconnect_inside_the_verification_wait_keeps_the_wait_on_the_new_conn
     with surreal_common.verify_timeout(cx, 900):
         cx.reconnect()
         cx.reconnect()
-    assert log == [(0, "enter", 900), (1, "enter", 900), (2, "enter", 900), (2, "exit", 900), (1, "exit", 900), (0, "exit", 900)]
+    assert log == [
+        (0, "enter", 900),
+        (1, "enter", 900),
+        (2, "enter", 900),
+        (2, "exit", 900),
+        (1, "exit", 900),
+        (0, "exit", 900),
+    ]
     assert cx._verify_s is None and cx._verify_cms == []
 
 
 def test_index_plan_names_the_indexes_of_the_registered_predicates():
     plan = " ".join(ds.DocSurreal().index_plan())
-    for needle in ("type, publication_year, cited_by_count", "FIELDS cited_by_count", "open_access.oa_status, publication_year", "ids.doi", "topics[*].id", "starts_with"):
+    for needle in (
+        "type, publication_year, cited_by_count",
+        "FIELDS cited_by_count",
+        "open_access.oa_status, publication_year",
+        "ids.doi",
+        "topics[*].id",
+        "starts_with",
+    ):
         assert needle in plan, needle
     assert not ds.DocSurreal.SCAN_CELLS
 
@@ -339,20 +427,26 @@ def test_capability_probes_run_the_statement_and_say_what_it_was(eng):
     eng.cx = Fake([{"id": "works:W1", "linked": "works:W1"}])
     with pytest.raises(RuntimeError):
         eng.cap_join_like({})
+
     # time to live: a parse error is `cannot` (NotImplementedError carries the error text), an accepted statement is not claimed as working
     def parse_error(sql, v):
         raise ValueError("Parse error: Unexpected token `an identifier`, expected Eof\n --> [1:42]")
+
     eng.cx = Fake(parse_error)
     with pytest.raises(NotImplementedError, match="Parse error"):
         eng.cap_time_to_live({})
     eng.cx = Fake([])
     with pytest.raises(RuntimeError, match="not verified"):
         eng.cap_time_to_live({})
-    assert eng.is_syntax_error(ValueError("Parse error: x")) and not eng.is_syntax_error(ValueError("connection closed"))
+    assert eng.is_syntax_error(ValueError("Parse error: x")) and not eng.is_syntax_error(
+        ValueError("connection closed")
+    )
 
 
-CONFLICT = ("There was a problem with the key-value store: Transaction conflict: Operation failed. Try again.: Transaction could not check for conflicts for operation "
-            "at SequenceNumber 5049342 as the MemTable only contains changes newer than 5049349")
+CONFLICT = (
+    "There was a problem with the key-value store: Transaction conflict: Operation failed. Try again.: Transaction could not check for conflicts for operation "
+    "at SequenceNumber 5049342 as the MemTable only contains changes newer than 5049349"
+)
 
 
 def _loadable(monkeypatch, tmp_path, fail_times, exc=None, n=2500):
@@ -365,7 +459,9 @@ def _loadable(monkeypatch, tmp_path, fail_times, exc=None, n=2500):
     class NoDu:
         stdout = ""
 
-    monkeypatch.setattr(tl, "_sh", lambda *a, **kw: NoDu() if "du" in a else sh(*a, **kw))     # the size of the volume is not read here
+    monkeypatch.setattr(
+        tl, "_sh", lambda *a, **kw: NoDu() if "du" in a else sh(*a, **kw)
+    )  # the size of the volume is not read here
     monkeypatch.setattr(ds.DocSurreal, "load_files", lambda self, d: ["f"])
     monkeypatch.setattr(ds.data, "iter_docs", lambda files: ((f"W{i}", {"id": f"W{i}"}, "") for i in range(n)))
     e = ds.DocSurreal(cpus="12-15", mem_gb=4)
@@ -385,6 +481,7 @@ def _loadable(monkeypatch, tmp_path, fail_times, exc=None, n=2500):
         return None
 
     import surreal_common
+
     monkeypatch.setattr(surreal_common, "served_client", lambda url=None, **kw: Fake(answer))
     return e, calls, state
 
@@ -399,24 +496,33 @@ def test_the_conflict_check_matches_only_the_servers_retryable_conflict():
 def test_a_transient_conflict_is_retried_and_counted_on_the_row(monkeypatch, tmp_path):
     e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=3)
     info = e.load("data", str(tmp_path / "store"))
-    assert info["load_conflict_retries"] == 3 and info["rows"] == {"works": 2500} and state["stored"] == 2500       # every work stored once
+    assert (
+        info["load_conflict_retries"] == 3 and info["rows"] == {"works": 2500} and state["stored"] == 2500
+    )  # every work stored once
     assert [c[1] for c in calls if c[0] == "sleep"] == [0.5, 1.0, 1.5]
 
 
 def test_a_clean_load_reports_zero_retries(monkeypatch, tmp_path):
     e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=0)
-    assert e.load("data", str(tmp_path / "store"))["load_conflict_retries"] == 0 and not [c for c in calls if c[0] == "sleep"]
+    assert e.load("data", str(tmp_path / "store"))["load_conflict_retries"] == 0 and not [
+        c for c in calls if c[0] == "sleep"
+    ]
 
 
 def test_a_conflict_that_does_not_go_away_fails_the_load_after_the_bound(monkeypatch, tmp_path):
-    e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=10 ** 6)
+    e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=10**6)
     with pytest.raises(RuntimeError, match="Transaction conflict"):
         e.load("data", str(tmp_path / "store"))
-    assert len([c for c in calls if c[0] == "sleep"]) == ds.LOAD_CONFLICT_TRIES - 1 and state["left"] == 10 ** 6 - ds.LOAD_CONFLICT_TRIES
+    assert (
+        len([c for c in calls if c[0] == "sleep"]) == ds.LOAD_CONFLICT_TRIES - 1
+        and state["left"] == 10**6 - ds.LOAD_CONFLICT_TRIES
+    )
 
 
 def test_another_error_is_not_retried(monkeypatch, tmp_path):
-    e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=1, exc=RuntimeError("Database record `works:W1` already exists"))
+    e, calls, state = _loadable(
+        monkeypatch, tmp_path, fail_times=1, exc=RuntimeError("Database record `works:W1` already exists")
+    )
     with pytest.raises(RuntimeError, match="already exists"):
         e.load("data", str(tmp_path / "store"))
     assert not [c for c in calls if c[0] == "sleep"]
@@ -456,7 +562,7 @@ def test_an_index_that_fails_or_never_finishes_stops_the_load(monkeypatch, eng):
     eng.cx = Fake(lambda sql, vars: {"building": {"status": "error", "error": "x"}} if sql.startswith("INFO") else None)
     with pytest.raises(SystemExit, match="ix_a is error"):
         eng._define_index("ix_a", "a")
-    clock = iter(range(0, 10 ** 7, ds.INDEX_BUILD_WAIT_S // 3 + 1))
+    clock = iter(range(0, 10**7, ds.INDEX_BUILD_WAIT_S // 3 + 1))
     monkeypatch.setattr(ds.time, "time", lambda: next(clock))
     eng.cx = Fake(lambda sql, vars: {"building": {"status": "indexing"}} if sql.startswith("INFO") else None)
     with pytest.raises(SystemExit, match="ix_b is indexing"):
@@ -464,13 +570,20 @@ def test_an_index_that_fails_or_never_finishes_stops_the_load(monkeypatch, eng):
 
 
 def test_a_failed_load_removes_its_container_and_volume(monkeypatch, tmp_path):
-    e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=10 ** 6)
+    e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=10**6)
     with pytest.raises(RuntimeError):
         e.load("data", str(tmp_path / "store"))
-    assert any(c[:3] == ["docker", "rm", "-f"] for c in calls) and any(c[:4] == ["docker", "volume", "rm", "-f"] for c in calls) and e.cname is None
+    assert (
+        any(c[:3] == ["docker", "rm", "-f"] for c in calls)
+        and any(c[:4] == ["docker", "volume", "rm", "-f"] for c in calls)
+        and e.cname is None
+    )
 
 
 def test_the_source_is_neutral_and_has_no_em_dash():
-    assert chr(0x2014) not in SRC and chr(0x2014) not in COMPARATORS.split("## SurrealDB (served) in the document lanes")[1]
+    assert (
+        chr(0x2014) not in SRC
+        and chr(0x2014) not in COMPARATORS.split("## SurrealDB (served) in the document lanes")[1]
+    )
     for word in ("faster than", "slower than", "better than", "worse than", "fastest", "slowest"):
         assert word not in SRC and word not in COMPARATORS.split("## SurrealDB (served) in the document lanes")[1], word

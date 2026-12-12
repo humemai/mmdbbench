@@ -8,13 +8,13 @@ triangle count is 0 on every engine because each friendship is stored once (F169
 it says, that the report flags ZERO / CONSTANT / SCALE / EMPTY answers and leaves by-design constants alone, and
 that its own self-test (October's three F146 answers must each be flagged) passes.
 """
+
 import io
 import json
 import contextlib
 import sys
 from pathlib import Path
 
-import pytest
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -46,8 +46,9 @@ def test_every_recorded_answer_carries_a_profile():
     out = {}
     B.record_result(out, "q", [(1, 2.5), (1, 0.0)], columns=("a", "b"))
     assert out["res_q_profile"] == {"a": {"distinct": 1, "zero_or_null": 0}, "b": {"distinct": 2, "zero_or_null": 1}}
-    assert B.answer_profile([{"a": 0}, {"a": None}, {"a": 0.0}, {"a": 3}], columns=("a",)) == \
-        {"a": {"distinct": 3, "zero_or_null": 3}}                    # zero, null and 0.0 are counted alike
+    assert B.answer_profile([{"a": 0}, {"a": None}, {"a": 0.0}, {"a": 3}], columns=("a",)) == {
+        "a": {"distinct": 3, "zero_or_null": 3}
+    }  # zero, null and 0.0 are counted alike
 
 
 def test_the_self_test_flags_the_three_f146_answers(capsys):
@@ -59,7 +60,7 @@ def test_a_constant_column_over_many_rows_is_flagged(tmp_path):
     rows = [{"name": f"p{i}", "age": 0} for i in range(40)]
     text = _run(tmp_path, [_row("l2", "oltp", "sf1", "point", rows, columns=("name", "age"))])
     assert "CONSTANT" in text and "column 'age' is 0 or null in all 40 rows" in text
-    assert "column 'name'" not in text                              # key-like columns are not judged
+    assert "column 'name'" not in text  # key-like columns are not judged
 
 
 def test_a_one_value_column_that_is_not_zero_is_flagged_too(tmp_path):
@@ -92,19 +93,25 @@ def test_an_empty_read_is_flagged(tmp_path):
 
 def test_the_same_answer_at_two_scales_is_flagged(tmp_path):
     same = [{"n": 7}]
-    text = _run(tmp_path, [_row("l2", "olap", "sf1", "cityx", same, columns=("n",)),
-                           _row("l2", "olap", "sf10", "cityx", same, columns=("n",))])
+    text = _run(
+        tmp_path,
+        [
+            _row("l2", "olap", "sf1", "cityx", same, columns=("n",)),
+            _row("l2", "olap", "sf10", "cityx", same, columns=("n",)),
+        ],
+    )
     assert "SCALE" in text
 
 
 def test_the_field_is_declared_to_the_page_gate():
     src = (HERE / "page_check.py").read_text()
-    assert r'^res_\w+_profile$' in src
+    assert r"^res_\w+_profile$" in src
 
 
 def test_a_frozen_csv_row_is_read_too(tmp_path):
     """The freeze writes the profile through csv, which stores a dict as its Python repr (single quotes)."""
     import csv
+
     rows = [{"name": f"p{i}", "age": 0} for i in range(40)]
     row = _row("l2", "oltp", "sf1", "point", rows, columns=("name", "age"))
     p = tmp_path / "frozen.csv"
@@ -112,7 +119,7 @@ def test_a_frozen_csv_row_is_read_too(tmp_path):
         w = csv.DictWriter(f, fieldnames=list(row))
         w.writeheader()
         w.writerow({k: v for k, v in row.items()})
-    assert "'distinct'" in p.read_text()                           # a repr, not JSON
+    assert "'distinct'" in p.read_text()  # a repr, not JSON
     buf = io.StringIO()
     argv, sys.argv = sys.argv, ["degenerate_check.py", str(p), "--instrument", "t"]
     try:

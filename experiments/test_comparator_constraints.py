@@ -1,5 +1,6 @@
 """comparator_constraints.json is data for the pin-freshness process of humemai/mmdbbench#175: the shape of its two tables, and that the pins its
 exception lines name are the pins the code carries (a hold that names a version the files do not pin is a stale line)."""
+
 import datetime
 import json
 from pathlib import Path
@@ -29,7 +30,7 @@ def test_every_exception_line_has_version_reason_date_and_who_decided():
     for row in DATA["exceptions"]:
         for key in EXCEPTION_KEYS:
             assert isinstance(row.get(key), str) and row[key].strip(), (row.get("backend"), key)
-        _iso(row["date"])   # a date, not checked against today: the owner's day and the CI clock (UTC) can differ by one
+        _iso(row["date"])  # a date, not checked against today: the owner's day and the CI clock (UTC) can differ by one
 
 
 def test_the_exceptions_that_name_a_pin_name_the_pin_the_code_carries():

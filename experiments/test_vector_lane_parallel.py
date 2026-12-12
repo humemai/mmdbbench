@@ -1,5 +1,6 @@
 """vector_lane: the packing of the parallel whole-host study (PREREG section 12): memory sum, disjoint cores, stop at 5 valid, the
 permutation, the run cap, the A/A control in the queue and the dry run (humemai/mmdbbench#331, #378). Fake runs on a virtual clock; no engine."""
+
 import json
 import os
 import subprocess
@@ -71,12 +72,15 @@ def test_the_declared_cap_is_the_need_unless_a_figure_is_given():
 
 
 def test_the_memory_of_the_runs_in_flight_never_exceeds_the_budget():
-    c = cfg("0-1/2-3/4-5/6-7", budget_gb=60)          # 4 workers, but a need of 24.5 GiB lets only 2 run at once
+    c = cfg("0-1/2-3/4-5/6-7", budget_gb=60)  # 4 workers, but a need of 24.5 GiB lets only 2 run at once
     out, starts, _ = run(c)
     for r in out["records"]:
         live = [x for x in out["records"] if x["t0"] <= r["t0"] < (x["t1"] if x["t1"] is not None else float("inf"))]
         assert sum(x["need_mb"] for x in live) <= c.budget_mb
-    assert max(sum(x["need_mb"] for x in out["records"] if x["t0"] <= r["t0"] < x["t1"]) for r in out["records"]) <= c.budget_mb
+    assert (
+        max(sum(x["need_mb"] for x in out["records"] if x["t0"] <= r["t0"] < x["t1"]) for r in out["records"])
+        <= c.budget_mb
+    )
 
 
 def test_smaller_needs_pack_more_cells_at_once():
@@ -133,42 +137,65 @@ def test_each_cell_meets_many_different_neighbours():
 def test_the_permutation_is_seeded_and_differs_by_seed():
     s = schedule.build_schedule(CELLS)
     a = queue_of(s, cfg())
-    assert a == queue_of(s, cfg()) and a["jobs"] != sq.build_queue(schedule.queue_cells(s), 3, needed=5, seed=1, spares=1)["jobs"]
+    assert (
+        a == queue_of(s, cfg())
+        and a["jobs"] != sq.build_queue(schedule.queue_cells(s), 3, needed=5, seed=1, spares=1)["jobs"]
+    )
 
 
 def _args(**kw):
     import argparse
+
     return argparse.Namespace(**dict({"mem_gib": 24}, **kw))
 
 
 def test_the_timed_need_is_1_2_times_the_learned_peak_never_above_the_cap_and_the_copy_takes_its_originals_figure():
     from vector_lane import __main__ as cli
+
     c = cfg("0,1/2,3/4,5/6,7/8,9/10,11", budget_gb=56)
     cells = ["a/x", "b/y", "duckdb_vss/sift1m", "duckdb_vss/sift1m@aa", "c/z"]
     peaks = {"a/x": 1000.0, "b/y": 23000.0, "duckdb_vss/sift1m": 500.5}
     need = cli.block_needs(_args(), cells, peaks, c, calibration=False)
-    assert need == {"a/x": 1200, "b/y": 24 * 1024, "duckdb_vss/sift1m": 601, "duckdb_vss/sift1m@aa": 601, "c/z": 24 * 1024}
+    assert need == {
+        "a/x": 1200,
+        "b/y": 24 * 1024,
+        "duckdb_vss/sift1m": 601,
+        "duckdb_vss/sift1m@aa": 601,
+        "c/z": 24 * 1024,
+    }
     assert set(cli.block_needs(_args(), cells, peaks, c, calibration=True).values()) == {24 * 1024}
 
 
 def test_mixed_needs_are_not_refused_only_one_need_above_the_budget_is():
     from vector_lane import __main__ as cli
+
     c = cfg("0,1/2,3/4,5/6,7/8,9/10,11", budget_gb=56)
-    cli.block_needs(_args(), ["a/x", "b/y"], {"a/x": 100.0}, c, calibration=False)      # six workers on 56 GiB with a 24 GiB cell in the mix: first-fit handles it
+    cli.block_needs(
+        _args(), ["a/x", "b/y"], {"a/x": 100.0}, c, calibration=False
+    )  # six workers on 56 GiB with a 24 GiB cell in the mix: first-fit handles it
     with pytest.raises(SystemExit):
         cli.block_needs(_args(mem_gib=100), ["a/x"], {}, c, calibration=False)
 
 
 def test_learned_peak_is_the_cgroup_peak_plus_the_container_peak_highest_over_valid_runs():
-    log = [{"job": "c1", "cell": "a/x", "memory_peak_mib": 700.0}, {"job": "c2", "cell": "a/x", "memory_peak_mib": 900.0},
-           {"job": "c3", "cell": "b/y", "memory_peak_mib": 300.0, "timeout": True}, {"job": "c4", "cell": "d/z", "memory_peak_mib": None}]
-    rows = [{"job": "c1", "outcome": "reached", "container_peak_mib": 2000.0}, {"job": "c2", "outcome": "reached", "container_peak_mib": None},
-            {"job": "c3", "outcome": "reached"}, {"job": "c4", "outcome": "reached"}]
+    log = [
+        {"job": "c1", "cell": "a/x", "memory_peak_mib": 700.0},
+        {"job": "c2", "cell": "a/x", "memory_peak_mib": 900.0},
+        {"job": "c3", "cell": "b/y", "memory_peak_mib": 300.0, "timeout": True},
+        {"job": "c4", "cell": "d/z", "memory_peak_mib": None},
+    ]
+    rows = [
+        {"job": "c1", "outcome": "reached", "container_peak_mib": 2000.0},
+        {"job": "c2", "outcome": "reached", "container_peak_mib": None},
+        {"job": "c3", "outcome": "reached"},
+        {"job": "c4", "outcome": "reached"},
+    ]
     assert queue_run.learn_peaks(log, rows) == {"a/x": 2700.0}
 
 
 def test_a_served_engines_container_gets_the_runs_limit_never_above_the_cap():
     from vector_lane.engines import Config
+
     assert Config(8, "l2", 2).container_memory() == "24g"
     assert Config(8, "l2", 2, mem_limit_mb=9000).container_memory() == "9000m"
     assert Config(8, "l2", 2, mem_limit_mb=25088).container_memory() == "24576m"
@@ -176,6 +203,7 @@ def test_a_served_engines_container_gets_the_runs_limit_never_above_the_cap():
 
 def test_recorded_container_peak_is_the_highest_of_the_removed_containers():
     from vector_lane import containers
+
     containers.PEAKS_MIB.clear()
     containers.PEAKS_MIB.update({"c": 3.0, "d": None, "e": 5.0})
     assert containers.recorded_peak_mib() == 5.0
@@ -187,18 +215,57 @@ def _run_plan(tmp_path, *extra):
     here = os.path.dirname(os.path.abspath(__file__))
     sched = tmp_path / "schedule.json"
     env = dict(os.environ, PYTHONPATH=here)
-    subprocess.run([sys.executable, "-m", "vector_lane", "plan", "--out", str(sched)], cwd=here, env=env, check=True, capture_output=True)
-    return subprocess.run([sys.executable, "-m", "vector_lane", "run-plan", "--schedule", str(sched), "--out-dir", str(tmp_path / "run"), "--data-root", "/nonexistent",
-                           "--phase", *extra], cwd=here, env=env, capture_output=True, text=True)
+    subprocess.run(
+        [sys.executable, "-m", "vector_lane", "plan", "--out", str(sched)],
+        cwd=here,
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+    return subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "vector_lane",
+            "run-plan",
+            "--schedule",
+            str(sched),
+            "--out-dir",
+            str(tmp_path / "run"),
+            "--data-root",
+            "/nonexistent",
+            "--phase",
+            *extra,
+        ],
+        cwd=here,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
 
 
 def test_dry_run_prints_the_calibration_block_and_the_queue_and_starts_no_engine(tmp_path):
-    r = _run_plan(tmp_path, "queue", "--dry-run", "--workers", "0,1/2,3/4,5/6,7/8,9/10,11", "--budget-gb", "56", "--margin-mb", "512")
+    r = _run_plan(
+        tmp_path,
+        "queue",
+        "--dry-run",
+        "--workers",
+        "0,1/2,3/4,5/6,7/8,9/10,11",
+        "--budget-gb",
+        "56",
+        "--margin-mb",
+        "512",
+    )
     assert r.returncode == 0, r.stderr
     starts = [x for x in r.stdout.splitlines() if x.startswith("  t=")]
     assert len(starts) == 20 and "calibration block" in r.stdout and "dry run, queue" in r.stdout
     cal = starts[:10]
-    assert all("need  25088 MiB" in x for x in cal) and "cpus 0-1 " in cal[0] and "cpus 2-3 " in cal[1] and "declared in use  50176" in cal[1]
+    assert (
+        all("need  25088 MiB" in x for x in cal)
+        and "cpus 0-1 " in cal[0]
+        and "cpus 2-3 " in cal[1]
+        and "declared in use  50176" in cal[1]
+    )
     assert not (tmp_path / "run" / "rows.jsonl").exists() and not (tmp_path / "run" / "rows_CALIBRATION.jsonl").exists()
     cj = json.load(open(tmp_path / "run" / "queue_CALIBRATION.json"))
     assert len(cj["jobs"]) == 2 * 28 and all(j["job"].startswith("c") for j in cj["jobs"])

@@ -8,6 +8,7 @@ re-runs every arm, so TimescaleDB now runs it too. Running the methods needs a d
 static, on the source of the two `ingest` methods: it fails if either lacks the ANALYZE, puts it before the
 index, or puts it inside the index timer.
 """
+
 import ast
 import re
 import sys
@@ -34,19 +35,22 @@ def _method(cls, name="ingest"):
 def test_both_postgresql_family_arms_analyze_after_their_index_inside_the_ingest(cls):
     body = _method(cls)
     assert 'c.execute("ANALYZE p")' in body, f"{cls}.ingest has no ANALYZE: the arms would be timed differently"
-    assert body.index("CREATE INDEX p_host_ts") < body.index('"ANALYZE p"')      # after the index, as the sentence says
-    assert body.index('"ANALYZE p"') > body.index("index_timer")                 # and outside the index timer
+    assert body.index("CREATE INDEX p_host_ts") < body.index('"ANALYZE p"')  # after the index, as the sentence says
+    assert body.index('"ANALYZE p"') > body.index("index_timer")  # and outside the index timer
     assert body.count('c.execute("ANALYZE p")') == 1
 
 
 def test_the_lane_times_ingest_whole():
     """The sentence says ANALYZE is inside the ingest timer: l4's main reads perf_counter around b.ingest."""
     src = (HERE / "l4_tsbs.py").read_text()
-    assert re.search(r"t0 = time\.perf_counter\(\)\s+with _beat\.phase\(\"ingest\", n=len\(pts\)\):\s+b\.ingest\(pts\)\s+dt = time\.perf_counter\(\) - t0", src)
+    assert re.search(
+        r"t0 = time\.perf_counter\(\)\s+with _beat\.phase\(\"ingest\", n=len\(pts\)\):\s+b\.ingest\(pts\)\s+dt = time\.perf_counter\(\) - t0",
+        src,
+    )
 
 
 def test_campaign_records_the_change():
     if not (HERE / "CAMPAIGN.md").exists():
         pytest.skip("CAMPAIGN.md is not in this checkout")
-    row = next(l for l in (HERE / "CAMPAIGN.md").read_text().splitlines() if l.startswith("| 70 |"))
+    row = next(ln for ln in (HERE / "CAMPAIGN.md").read_text().splitlines() if ln.startswith("| 70 |"))
     assert "ANALYZE" in row and "TimescaleDB" in row and "owed at the re-pin" in row and "done on repin-prep-2" in row

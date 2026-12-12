@@ -3,6 +3,7 @@
 The checksum list, the fetch script and the tables of docs/reproduce-next.md are written by tools/build_dataset_manifest.py and must equal what
 it renders from the committed manifest. The manifest holds public facts only. No network, no data: the tests read files of the repository.
 """
+
 import json
 import os
 import re
@@ -47,7 +48,22 @@ def test_a_downloadable_file_names_its_source_and_a_generated_one_its_command():
             assert f["command"], f["path"]
 
 
-@pytest.mark.parametrize("needle", ["/home/", "/Users/", "build-scratch", ".notes", "@", "token", "apikey", "api_key", "password", "secret", "x-api-key"])
+@pytest.mark.parametrize(
+    "needle",
+    [
+        "/home/",
+        "/Users/",
+        "build-scratch",
+        ".notes",
+        "@",
+        "token",
+        "apikey",
+        "api_key",
+        "password",
+        "secret",
+        "x-api-key",
+    ],
+)
 def test_the_manifest_holds_no_private_fact(needle):
     assert needle not in RAW.lower()
 
@@ -87,9 +103,15 @@ def test_the_guide_has_no_pip_install_and_no_em_dash():
 
 
 def test_semantic_scholar_is_not_in_the_manifest_and_the_join_is_pinned_by_its_files():
-    assert not [d["id"] for d in MANIFEST["datasets"] if "semantic" in d["id"]] and not [p for p in MANIFEST["pending"] if "semantic" in p["id"]]
+    assert not [d["id"] for d in MANIFEST["datasets"] if "semantic" in d["id"]] and not [
+        p for p in MANIFEST["pending"] if "semantic" in p["id"]
+    ]
     join = [d for d in MANIFEST["datasets"] if d["id"] == "caselaw-courtlistener-join"][0]
-    assert sorted(f["path"].split("/")[-1] for f in join["files"]) == ["edges_1000000.u32", "edges_3000000.u32", "edges_7414023.u32"]
+    assert sorted(f["path"].split("/")[-1] for f in join["files"]) == [
+        "edges_1000000.u32",
+        "edges_3000000.u32",
+        "edges_7414023.u32",
+    ]
     for f in join["files"]:
         assert f["bytes"] == 8 * f["rows"], f["path"]  # two uint32 per edge
     assert join["counts"]["caselaw_rows"] == 7414023 and "build_caselaw_join.py" in join["files"][0]["command"]
@@ -120,7 +142,11 @@ def test_the_openalex_files_are_those_of_the_hugging_face_listing_pin():
     small = [f for f in mine if "/small/" in f["path"]]
     large = [f for f in mine if "/large/" in f["path"]]
     ids = [f for f in mine if "/ids/" in f["path"]]
-    assert (len(small), len(large), len(ids)) == (pin["folders"]["small"]["files"], pin["folders"]["large"]["files"], pin["folders"]["ids"]["files"])
+    assert (len(small), len(large), len(ids)) == (
+        pin["folders"]["small"]["files"],
+        pin["folders"]["large"]["files"],
+        pin["folders"]["ids"]["files"],
+    )
     assert sum(f["bytes"] for f in small) == pin["folders"]["small"]["bytes"]
     assert sum(f["bytes"] for f in large) == pin["folders"]["large"]["bytes"]
     assert [f["sha256"] for f in mine if f["path"].endswith("/SHA256SUMS")] == [pin["sha256sums_sha256"]]

@@ -10,6 +10,7 @@ Timing: build (ingest incl. transactional index maintenance) and warm query
 latency (warmups discarded). Recall resolution (id lookup) happens OUTSIDE the
 timed section. Emits one JSON metric block.
 """
+
 import argparse
 import json
 import os
@@ -52,7 +53,9 @@ def sparse_warmup_n():
     except ValueError:
         n = 0
     if n <= 0:
-        raise SystemExit(f"{WARMUP_ENV}={raw!r}: must be a positive integer (unset it for {bench_common.SPARSE_WARMUP_DEFAULT})")
+        raise SystemExit(
+            f"{WARMUP_ENV}={raw!r}: must be a positive integer (unset it for {bench_common.SPARSE_WARMUP_DEFAULT})"
+        )
     return n
 
 
@@ -69,6 +72,7 @@ def disjoint_warmup_queries(n, n_timed, n_docs):
     if len(extra) >= n:
         return extra[:n], "extra_queries"
     import random
+
     pool = min(n_docs, 100_000)
     picks = set(random.Random(WARMUP_SEED).sample(range(pool), min(n, pool)))
     return [(idx, vals) for i, idx, vals in gen_docs(pool) if i in picks], "document_sample"
@@ -76,10 +80,17 @@ def disjoint_warmup_queries(n, n_timed, n_docs):
 
 def pct(vals):
     v = sorted(vals)
-    g = lambda q: v[min(len(v) - 1, int(q * len(v)))]
-    return {"mean_ms": round(statistics.mean(v) * 1e3, 3),
-            "p50_ms": round(g(0.50) * 1e3, 3), "p95_ms": round(g(0.95) * 1e3, 3),
-            "p99_ms": round(g(0.99) * 1e3, 3), "n": len(v)}
+
+    def g(q):
+        return v[min(len(v) - 1, int(q * len(v)))]
+
+    return {
+        "mean_ms": round(statistics.mean(v) * 1e3, 3),
+        "p50_ms": round(g(0.50) * 1e3, 3),
+        "p95_ms": round(g(0.95) * 1e3, 3),
+        "p99_ms": round(g(0.99) * 1e3, 3),
+        "n": len(v),
+    }
 
 
 def recall_at_k(result_ids, gt_row):
@@ -166,11 +177,12 @@ class Base:
 
 class ArcadeEmbedded(Base):
     name = "arcadedb_sparse_embedded"
-    SPARSE_RESULT = SPARSE_RESULT      # stamped on the row; see the note above Base
+    SPARSE_RESULT = SPARSE_RESULT  # stamped on the row; see the note above Base
     quant = None  # None = engine default (INT8); "FP32"/"FP16" per engine #5143
 
     def _index_metadata(self):
         import json as _json
+
         meta = {"dimensions": DIMENSIONS}
         if self.quant:
             meta["weightQuantization"] = self.quant
@@ -178,6 +190,7 @@ class ArcadeEmbedded(Base):
 
     def connect(self):
         import _arcadedb_import
+
         arcadedb = _arcadedb_import.load()
         heap = os.environ.get("ARCADEDB_HEAP", "4g")
         # -Xms is left unset; heap_size sets -Xmx from the cell's memory budget (the bindings' documented practice, PROTOCOL section 7).
@@ -191,16 +204,16 @@ class ArcadeEmbedded(Base):
             jvm_args = f"{jvm_args} {extra}".strip()
             print(f"JVM-EXTRA {extra}", flush=True)
         self.db = arcadedb.create_database(
-            bench_common.workdir_path("l3_arcade"),
-            jvm_kwargs={"heap_size": heap, "jvm_args": jvm_args or None})
+            bench_common.workdir_path("l3_arcade"), jvm_kwargs={"heap_size": heap, "jvm_args": jvm_args or None}
+        )
         self.version = _arcadedb_import.dist_version()
         self.db.command("sql", "CREATE DOCUMENT TYPE Doc")
         self.db.command("sql", "CREATE PROPERTY Doc.id LONG")
         self.db.command("sql", "CREATE PROPERTY Doc.tokens ARRAY_OF_INTEGERS")
         self.db.command("sql", "CREATE PROPERTY Doc.weights ARRAY_OF_FLOATS")
-        self.db.command("sql", "CREATE INDEX ON Doc (tokens, weights) "
-                               "LSM_SPARSE_VECTOR METADATA "
-                               + self._index_metadata())
+        self.db.command(
+            "sql", "CREATE INDEX ON Doc (tokens, weights) LSM_SPARSE_VECTOR METADATA " + self._index_metadata()
+        )
         self.idx_name = "Doc[tokens,weights]"
 
     def reopen(self):
@@ -215,11 +228,12 @@ class ArcadeEmbedded(Base):
         others.
         """
         import _arcadedb_import
+
         arcadedb = _arcadedb_import.load()
         heap = os.environ.get("ARCADEDB_HEAP", "4g")
         self.db = arcadedb.open_database(
-            bench_common.workdir_path("l3_arcade"),
-            jvm_kwargs={"heap_size": heap, "jvm_args": None})
+            bench_common.workdir_path("l3_arcade"), jvm_kwargs={"heap_size": heap, "jvm_args": None}
+        )
         self.idx_name = "Doc[tokens,weights]"
 
     def build(self, n_docs):
@@ -232,7 +246,8 @@ class ArcadeEmbedded(Base):
         self.db.insert_many(
             "Doc",
             ({"id": i, "tokens": idx, "weights": vals} for i, idx, vals in gen_docs(n_docs)),
-            commit_every=INGEST_BATCH)
+            commit_every=INGEST_BATCH,
+        )
 
     def post_build(self):
         # ArcadeDB's settle step (fairness parity with ES forcemerge / Milvus flush+load / Qdrant green-wait): blocking LSM
@@ -246,9 +261,9 @@ class ArcadeEmbedded(Base):
         # reads. NOT numpy arrays: the JVM build's argument conversion turns every ndarray into float[], which the
         # indices argument refuses (measured on 26.11.1.dev0: "Array must be int[], long[], Integer[]...").
         rows = self.db.query(
-            "sql", ARCADE_SPARSE_SEARCH_SQL.format(a="?, ?, ?, ?"),
-            self.idx_name, idx, vals, k).to_json_list()
-        return [int(r["id"]) for r in rows]   # ids, as every comparator returns them
+            "sql", ARCADE_SPARSE_SEARCH_SQL.format(a="?, ?, ?, ?"), self.idx_name, idx, vals, k
+        ).to_json_list()
+        return [int(r["id"]) for r in rows]  # ids, as every comparator returns them
 
     def resolve(self, ids):
         # THE IDENTITY, as it is for every comparator (Qdrant, pgvector, Milvus, Elasticsearch):
@@ -260,9 +275,11 @@ class ArcadeEmbedded(Base):
     def close(self):
         self.db.close()
 
+
 class ArcadeEmbeddedFP32(ArcadeEmbedded):
     """Quantization ablation (engine #5143): exact FP32 posting weights vs the
     default INT8. Prices the default's recall cost on our own engine."""
+
     name = "arcadedb_sparse_embedded_fp32"
     quant = "FP32"
 
@@ -274,6 +291,7 @@ class ArcadeEmbeddedNoCompact(ArcadeEmbedded):
     transport cost and embedded vs embedded_nocompact is the settle-step cost
     (time spent compacting, and the query latency it buys).
     """
+
     name = "arcadedb_sparse_embedded_nocompact"
 
     def post_build(self):
@@ -285,6 +303,7 @@ class ArcadeServer(ArcadeEmbedded):
 
     def connect(self):
         import lean_http
+
         self.rq = lean_http.Session()
         self.rq.auth = ("root", "dbbenchpass")
         # WHICH HTTP CLIENT ran, read from the session (CAMPAIGN 7 row 72), on every row this arm writes
@@ -299,12 +318,13 @@ class ArcadeServer(ArcadeEmbedded):
             self.version = "server:" + (info.json().get("version") or "?")
         except Exception:
             self.version = "server:unknown"
-        for ddl in ["CREATE DOCUMENT TYPE Doc",
-                    "CREATE PROPERTY Doc.id LONG",
-                    "CREATE PROPERTY Doc.tokens ARRAY_OF_INTEGERS",
-                    "CREATE PROPERTY Doc.weights ARRAY_OF_FLOATS",
-                    'CREATE INDEX ON Doc (tokens, weights) LSM_SPARSE_VECTOR '
-                    'METADATA ' + self._index_metadata()]:
+        for ddl in [
+            "CREATE DOCUMENT TYPE Doc",
+            "CREATE PROPERTY Doc.id LONG",
+            "CREATE PROPERTY Doc.tokens ARRAY_OF_INTEGERS",
+            "CREATE PROPERTY Doc.weights ARRAY_OF_FLOATS",
+            "CREATE INDEX ON Doc (tokens, weights) LSM_SPARSE_VECTOR METADATA " + self._index_metadata(),
+        ]:
             self._cmd("sql", ddl)
         self.idx_name = "Doc[tokens,weights]"
 
@@ -359,12 +379,12 @@ class ArcadeServer(ArcadeEmbedded):
 
     def search(self, idx, vals, k):
         rows = self._query(
-            ARCADE_SPARSE_SEARCH_SQL.format(a=":i, :t, :w, :k"),
-            {"i": self.idx_name, "t": idx, "w": vals, "k": k})
+            ARCADE_SPARSE_SEARCH_SQL.format(a=":i, :t, :w, :k"), {"i": self.idx_name, "t": idx, "w": vals, "k": k}
+        )
         return [int(r["id"]) for r in rows]
 
     def resolve(self, ids):
-        return ids       # the identity, as for every comparator (see ArcadeEmbedded.resolve)
+        return ids  # the identity, as for every comparator (see ArcadeEmbedded.resolve)
 
     def close(self):
         # Served arm: the database lives in another container. Closing here
@@ -374,6 +394,7 @@ class ArcadeServer(ArcadeEmbedded):
             self.s.close()
         except Exception:
             pass
+
 
 class Qdrant(Base):
     name = "qdrant_sparse"
@@ -386,6 +407,7 @@ class Qdrant(Base):
 
     def connect(self):
         from qdrant_client import QdrantClient, models
+
         self.models = models
         host = os.environ["BENCH_SERVER_HOST"]
         # gRPC, the vendor's documented performance path (qdrant.tech/documentation/interfaces: "We recommend using gRPC ... to optimize the
@@ -406,14 +428,15 @@ class Qdrant(Base):
             vectors_config={},
             sparse_vectors_config={
                 "text": models.SparseVectorParams(
-                    index=models.SparseIndexParams(
-                        on_disk=False, datatype=models.Datatype(self.DATATYPE)))})
+                    index=models.SparseIndexParams(on_disk=False, datatype=models.Datatype(self.DATATYPE))
+                )
+            },
+        )
 
     def build(self, n_docs):
         m, batch, self._sent = self.models, [], 0
         for i, idx, vals in gen_docs(n_docs):
-            batch.append(m.PointStruct(
-                id=i, vector={"text": m.SparseVector(indices=idx, values=vals)}))
+            batch.append(m.PointStruct(id=i, vector={"text": m.SparseVector(indices=idx, values=vals)}))
             self._sent += 1
             if len(batch) >= INGEST_BATCH:
                 self.cl.upsert(self.COLL, batch, wait=False)
@@ -448,25 +471,29 @@ class Qdrant(Base):
             if green and held == self._sent:
                 break
             if time.time() > deadline:
-                raise RuntimeError(f"qdrant: the collection holds {held} of {self._sent} points "
-                                   f"{self.SETTLE_S:.0f} s after the last upsert; refusing to search part of the corpus")
+                raise RuntimeError(
+                    f"qdrant: the collection holds {held} of {self._sent} points "
+                    f"{self.SETTLE_S:.0f} s after the last upsert; refusing to search part of the corpus"
+                )
             time.sleep(0.5)
-        self.settle = {"qdrant_points_at_first_green": at_green,
-                       "qdrant_settle_after_green_s": round(time.perf_counter() - t_green, 2)}
+        self.settle = {
+            "qdrant_points_at_first_green": at_green,
+            "qdrant_settle_after_green_s": round(time.perf_counter() - t_green, 2),
+        }
         # The engine's own answer, never the option we sent (F164).
         idx = info.config.params.sparse_vectors["text"].index
         applied = getattr(getattr(idx, "datatype", None), "value", getattr(idx, "datatype", None))
         if applied != self.DATATYPE:
-            raise RuntimeError(f"qdrant sparse index datatype read back {applied!r}, not {self.DATATYPE!r}: "
-                               f"the row would describe a different index (BUGS F164)")
+            raise RuntimeError(
+                f"qdrant sparse index datatype read back {applied!r}, not {self.DATATYPE!r}: the row would describe a different index (BUGS F164)"
+            )
         self.row_extra = {"qdrant_sparse_datatype": applied, "qdrant_transport": "grpc", **self.settle}
 
     def search(self, idx, vals, k):
         m = self.models
         hits = self.cl.query_points(
-            self.COLL,
-            query=m.SparseVector(indices=idx, values=vals),
-            using="text", limit=k, with_payload=False).points
+            self.COLL, query=m.SparseVector(indices=idx, values=vals), using="text", limit=k, with_payload=False
+        ).points
         return [h.id for h in hits]
 
     def resolve(self, ids):
@@ -479,6 +506,7 @@ class QdrantUint8(Qdrant):
     collection, ingest and query, with `datatype: uint8` on the sparse index,
     read back like the float32 arm's type. The query is the float32 arm's,
     unchanged."""
+
     name = "qdrant_sparse_uint8"
     DATATYPE = "uint8"
 
@@ -491,13 +519,14 @@ class PgVectorSparse(Base):
     across engines; see the table note), inner-product ranking. pgvector
     indexes sparse vectors with at most 1,000 non-zero entries; SPLADE
     documents here carry ~127 on average."""
+
     name = "pgvector_sparse"
 
     def connect(self):
         import psycopg
+
         host = os.environ.get("BENCH_SERVER_HOST", "localhost")
-        self.cx = psycopg.connect(f"host={host} dbname=bench user=postgres password=dbbenchpass",
-                                  autocommit=True)
+        self.cx = psycopg.connect(f"host={host} dbname=bench user=postgres password=dbbenchpass", autocommit=True)
         with self.cx.cursor() as c:
             c.execute("CREATE EXTENSION IF NOT EXISTS vector")
             c.execute("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
@@ -520,8 +549,7 @@ class PgVectorSparse(Base):
 
     def search(self, idx, vals, k):
         with self.cx.cursor() as c:
-            c.execute("SELECT id FROM docs ORDER BY emb <#> %s::sparsevec LIMIT %s",
-                      (self._sv(idx, vals), k))
+            c.execute("SELECT id FROM docs ORDER BY emb <#> %s::sparsevec LIMIT %s", (self._sv(idx, vals), k))
             return [int(r[0]) for r in c.fetchall()]
 
     def resolve(self, ids):
@@ -537,14 +565,14 @@ class Milvus(Base):
 
     def connect(self):
         from pymilvus import DataType, MilvusClient
+
         host = os.environ["BENCH_SERVER_HOST"]
         self.cl = MilvusClient(uri=f"http://{host}:19530")
         try:
             import pymilvus
-            self.version = ("milvus:"
-                            + str(self.cl.get_server_version())
-                            + "/pymilvus:" + pymilvus.__version__)
-        except Exception as e:                     # noqa: BLE001
+
+            self.version = "milvus:" + str(self.cl.get_server_version()) + "/pymilvus:" + pymilvus.__version__
+        except Exception as e:  # noqa: BLE001
             self.version = f"milvus:unknown ({e.__class__.__name__})"
         # THE SERVER'S version, not the string "milvus" (#156).
         try:
@@ -555,24 +583,27 @@ class Milvus(Base):
         schema.add_field("id", DataType.INT64, is_primary=True)
         schema.add_field("emb", DataType.SPARSE_FLOAT_VECTOR)
         index_params = self.cl.prepare_index_params()
-        index_params.add_index(field_name="emb",
-                               index_type="SPARSE_INVERTED_INDEX",
-                               metric_type="IP")
-        self.cl.create_collection(self.COLL, schema=schema,
-                                  index_params=index_params)
+        index_params.add_index(field_name="emb", index_type="SPARSE_INVERTED_INDEX", metric_type="IP")
+        self.cl.create_collection(self.COLL, schema=schema, index_params=index_params)
 
     def build(self, n_docs):
         """Bulk import (Zilliz 2026-10-22): Parquet files into Milvus's MinIO through RemoteBulkWriter, one import job.
         milvus_common documents what the timer covers."""
         import milvus_common
         from pymilvus import CollectionSchema, DataType, FieldSchema
-        orm = CollectionSchema([FieldSchema("id", DataType.INT64, is_primary=True),
-                                FieldSchema("emb", DataType.SPARSE_FLOAT_VECTOR)])
+
+        orm = CollectionSchema(
+            [FieldSchema("id", DataType.INT64, is_primary=True), FieldSchema("emb", DataType.SPARSE_FLOAT_VECTOR)]
+        )
         self._n = n_docs
         self._bulk_info = milvus_common.bulk_import(
-            self.cl, os.environ["BENCH_SERVER_HOST"], self.COLL, orm,
-            ({"id": i, "emb": dict(zip(idx, vals))} for i, idx, vals in gen_docs(n_docs)))
-        self._bulk_info.pop("ingest_s")   # the lane's build timer already covers it
+            self.cl,
+            os.environ["BENCH_SERVER_HOST"],
+            self.COLL,
+            orm,
+            ({"id": i, "emb": dict(zip(idx, vals))} for i, idx, vals in gen_docs(n_docs)),
+        )
+        self._bulk_info.pop("ingest_s")  # the lane's build timer already covers it
 
     def post_build(self):
         """Wait for the real index, not merely for the collection to load.
@@ -593,13 +624,20 @@ class Milvus(Base):
         change is disclosed.
         """
         import milvus_common
+
         waits = milvus_common.wait_sealed_and_indexed(self.cl, self.COLL, "emb", self._n)
         self.row_extra = {**milvus_common.SEARCH_SHAPE, **self._bulk_info, **waits}
 
     def search(self, idx, vals, k):
-        res = self.cl.search(self.COLL, data=[dict(zip(idx, vals))],
-                             anns_field="emb", limit=k, filter="", output_fields=[],
-                             search_params={"metric_type": "IP"})
+        res = self.cl.search(
+            self.COLL,
+            data=[dict(zip(idx, vals))],
+            anns_field="emb",
+            limit=k,
+            filter="",
+            output_fields=[],
+            search_params={"metric_type": "IP"},
+        )
         return [hit["id"] for hit in res[0]]
 
     def resolve(self, ids):
@@ -612,6 +650,7 @@ class Elastic(Base):
 
     def connect(self):
         from elasticsearch import Elasticsearch, helpers
+
         self.helpers = helpers
         host = os.environ["BENCH_SERVER_HOST"]
         self.es = Elasticsearch(f"http://{host}:9200", request_timeout=600)
@@ -641,10 +680,11 @@ class Elastic(Base):
         # stock default, and the choice is recorded on every row either way so
         # no reader has to infer which one produced a given number.
         self.prune = os.environ.get("BENCH_ES_PRUNE", "0") == "1"
-        self.es.indices.create(index=self.IDX, mappings={
-            "properties": {"emb": {"type": "sparse_vector",
-                                   "index_options": {"prune": self.prune}}}},
-            settings={"number_of_shards": 1, "number_of_replicas": 0})
+        self.es.indices.create(
+            index=self.IDX,
+            mappings={"properties": {"emb": {"type": "sparse_vector", "index_options": {"prune": self.prune}}}},
+            settings={"number_of_shards": 1, "number_of_replicas": 0},
+        )
         # TWO MORE OVERRIDES, READ BACK FROM THE ENGINE (CAMPAIGN section 7
         # row 21, override_registry.py): `xpack.security.enabled=false` on the server
         # (harness plumbing that also takes TLS and authentication out of every
@@ -653,8 +693,10 @@ class Elastic(Base):
         # yellow). Each is asked of Elasticsearch itself, `_xpack` and the
         # index settings, not copied from the environment and the call above,
         # so the row records what the engine ran with.
-        self.row_extra = {**bench_common.es_readback(self.es, self.IDX),
-                          "es_json_serializer": bench_common.es_json_serializer(self.es)}
+        self.row_extra = {
+            **bench_common.es_readback(self.es, self.IDX),
+            "es_json_serializer": bench_common.es_json_serializer(self.es),
+        }
 
     @staticmethod
     def _tok(idx, vals):
@@ -663,20 +705,21 @@ class Elastic(Base):
     def build(self, n_docs):
         def actions():
             for i, idx, vals in gen_docs(n_docs):
-                yield {"_index": self.IDX, "_id": i,
-                       "_source": {"emb": self._tok(idx, vals)}}
-        self.helpers.bulk(self.es, actions(), chunk_size=INGEST_BATCH,
-                          request_timeout=600)
+                yield {"_index": self.IDX, "_id": i, "_source": {"emb": self._tok(idx, vals)}}
+
+        self.helpers.bulk(self.es, actions(), chunk_size=INGEST_BATCH, request_timeout=600)
 
     def post_build(self):
         self.es.indices.refresh(index=self.IDX)
-        self.es.indices.forcemerge(index=self.IDX, max_num_segments=1,
-                                   request_timeout=1200)
+        self.es.indices.forcemerge(index=self.IDX, max_num_segments=1, request_timeout=1200)
 
     def search(self, idx, vals, k):
-        res = self.es.search(index=self.IDX, size=k, _source=False, query={
-            "sparse_vector": {"field": "emb",
-                              "query_vector": self._tok(idx, vals)}})
+        res = self.es.search(
+            index=self.IDX,
+            size=k,
+            _source=False,
+            query={"sparse_vector": {"field": "emb", "query_vector": self._tok(idx, vals)}},
+        )
         return [int(h["_id"]) for h in res["hits"]["hits"]]
 
     def resolve(self, ids):
@@ -688,15 +731,27 @@ class ArcadeServerFP32(ArcadeServer):
     now takes the same METADATA the embedded adapter builds, so quant applies
     to both deployments; with quant None the JSON is {"dimensions": N}, byte
     for byte what the server arm always sent."""
+
     name = "arcadedb_sparse_server_fp32"
     quant = "FP32"
 
 
-BACKENDS = {c.name: c for c in
-            [ArcadeEmbedded, ArcadeEmbeddedFP32, ArcadeEmbeddedNoCompact, ArcadeServerFP32,
-             ArcadeServer, Qdrant, Milvus, PgVectorSparse, Elastic,
-             # the quantization survey's sparse int8-class arm (DECISIONS #135)
-             QdrantUint8]}
+BACKENDS = {
+    c.name: c
+    for c in [
+        ArcadeEmbedded,
+        ArcadeEmbeddedFP32,
+        ArcadeEmbeddedNoCompact,
+        ArcadeServerFP32,
+        ArcadeServer,
+        Qdrant,
+        Milvus,
+        PgVectorSparse,
+        Elastic,
+        # the quantization survey's sparse int8-class arm (DECISIONS #135)
+        QdrantUint8,
+    ]
+}
 
 
 # DECISIONS #81, recorded on every row. The sparse lane times an ingest and
@@ -771,16 +826,21 @@ def main():
         gt_path = f"/data/sparse/{args.scale}/gt.npy"
         if os.path.exists(gt_path):
             import numpy as np
+
             gt = np.load(gt_path)
     _gt_load_s = time.perf_counter() - _p0
-    _beat.mark("ground-truth-loaded", present=gt is not None,
-               t=f"{round(_gt_load_s, 2)}s")
+    _beat.mark("ground-truth-loaded", present=gt is not None, t=f"{round(_gt_load_s, 2)}s")
 
     b = BACKENDS[args.backend]()
-    out = {"lane": "l3s", "n_docs": n_docs, "dims": DIMENSIONS, "k": K,
-           "n_queries": len(queries),
-           "query_gen_s": round(_query_gen_s, 2),
-           "gt_load_s": round(_gt_load_s, 2)}
+    out = {
+        "lane": "l3s",
+        "n_docs": n_docs,
+        "dims": DIMENSIONS,
+        "k": K,
+        "n_queries": len(queries),
+        "query_gen_s": round(_query_gen_s, 2),
+        "gt_load_s": round(_gt_load_s, 2),
+    }
 
     t0 = time.perf_counter()
     with _beat.phase("connect", backend=args.backend):
@@ -788,8 +848,9 @@ def main():
     out["connect_s"] = round(time.perf_counter() - t0, 3)
     out["engine_version"] = getattr(b, "version", "?")
     # Ingest only, so the relaxed class only (DECISIONS #90).
-    bench_common.stamp_durability(out, getattr(b, "durability", None)
-                                  or DURABILITY.get(args.backend, DURABILITY_INGEST_ONLY))
+    bench_common.stamp_durability(
+        out, getattr(b, "durability", None) or DURABILITY.get(args.backend, DURABILITY_INGEST_ONLY)
+    )
     out["instrument"] = bench_common.INSTRUMENT
     # WHAT THE SEARCH RETURNS, on every ArcadeDB row (row 62).
     if getattr(b, "SPARSE_RESULT", None):
@@ -868,9 +929,14 @@ def main():
     # still a phase nobody is measuring, and it says so in the row rather than
     # leaving the next person to rediscover it from a campaign log.
     out["phases_accounted_s"] = round(
-        out.get("connect_s", 0) + out.get("query_gen_s", 0)
-        + out.get("gt_load_s", 0) + out.get("build_s", 0)
-        + out.get("search_wall_s", 0) + out.get("recall_calc_s", 0), 2)
+        out.get("connect_s", 0)
+        + out.get("query_gen_s", 0)
+        + out.get("gt_load_s", 0)
+        + out.get("build_s", 0)
+        + out.get("search_wall_s", 0)
+        + out.get("recall_calc_s", 0),
+        2,
+    )
 
     # Read the cpuset, heap and memory cap out of this container's own cgroup.
     # Without them a cell cannot be reproduced or extended from its own
@@ -893,19 +959,23 @@ def main():
     _v12 = bench_common.instrument_at_least("2026-12")
     with _beat.phase("close"):
         if _v12:
-            _t = time.perf_counter()      # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
+            _t = (
+                time.perf_counter()
+            )  # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
         b.close()
         if _v12:
             out["close_s"] = round(time.perf_counter() - _t, 3)
     if not _v12:
-        out["close_s"] = round(time.perf_counter() - _t, 3)      # 2026-11: read after the mark's exit work, as every earlier row was
+        out["close_s"] = round(
+            time.perf_counter() - _t, 3
+        )  # 2026-11: read after the mark's exit work, as every earlier row was
 
     # comparator row with ArcadeDB's version. Keep the system-under-test's
     # version under engine_version and file the wheel separately.
     try:
         from bench_common import run_conditions
-        cond = run_conditions(lane="l3s", backend=args.backend,
-                              scale=args.scale)
+
+        cond = run_conditions(lane="l3s", backend=args.backend, scale=args.scale)
         cond["wheel_version"] = cond.pop("engine_version", None)
         out.update(cond)
     except Exception as e:  # never lose a completed run over provenance
@@ -922,15 +992,11 @@ def main():
     out["n_docs_ingested"] = _ingested["n"]
 
     if _ingested["n"] and _ingested["n"] < n_docs:
-
         raise SystemExit(
-
             f"ingested {_ingested['n']:,} docs against a declared {n_docs:,} for "
-
             f"scale {args.scale}: the corpus is short, so build_docs_per_s is "
-
-            f"inflated by {n_docs/_ingested['n']:.2f}x.")
-
+            f"inflated by {n_docs / _ingested['n']:.2f}x."
+        )
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     json.dump(out, open(args.out, "w"), indent=1)
@@ -946,6 +1012,7 @@ if __name__ == "__main__":
         main()
     except BaseException:
         import traceback
+
         traceback.print_exc()
         sys.stdout.flush()
         sys.stderr.flush()

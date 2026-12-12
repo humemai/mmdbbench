@@ -2,6 +2,7 @@
 
 The real `scp` runs; the `ssh` it would reach is a stand-in on PATH that writes down its arguments and fails, so nothing leaves the machine.
 """
+
 import os
 import shutil
 import subprocess
@@ -44,7 +45,7 @@ def calls(log):
 
 def assert_pinned(argv):
     assert argv[-3:] == ["--", NOHOST, PINNED], argv
-    assert "-s" not in argv, argv          # the subsystem request would start the server unpinned
+    assert "-s" not in argv, argv  # the subsystem request would start the server unpinned
 
 
 @needs_scp
@@ -59,14 +60,16 @@ def test_a_copy_land_stage_makes_starts_a_pinned_server_on_the_host(ssh_log, tmp
 def test_the_overlay_pull_is_pinned_for_every_pattern(ssh_log, tmp_path):
     L.pull_overlay_arm("fp32", "abc123def", "abc123def", results=tmp_path)
     got = calls(ssh_log)
-    assert len(got) == 4          # two sizes, two file names
+    assert len(got) == 4  # two sizes, two file names
     for argv in got:
         assert_pinned(argv)
 
 
 @needs_scp
 def test_merge_fourarm_rows_pull_is_pinned(ssh_log, tmp_path, monkeypatch):
-    monkeypatch.setattr(sys, "argv", ["merge_fourarm_rows.py", "--pull", "abc123def", "--out", str(tmp_path / "out.jsonl")])
+    monkeypatch.setattr(
+        sys, "argv", ["merge_fourarm_rows.py", "--pull", "abc123def", "--out", str(tmp_path / "out.jsonl")]
+    )
     with pytest.raises(SystemExit):
         M.main()
     got = calls(ssh_log)
@@ -75,7 +78,9 @@ def test_merge_fourarm_rows_pull_is_pinned(ssh_log, tmp_path, monkeypatch):
         assert_pinned(argv)
 
 
-@pytest.mark.parametrize("argv", [[], ["--", "mini", "scp -f x"], ["-x", "mini", "cat x"], ["-s", "--", "mini", "other"]])
+@pytest.mark.parametrize(
+    "argv", [[], ["--", "mini", "scp -f x"], ["-x", "mini", "cat x"], ["-s", "--", "mini", "other"]]
+)
 def test_a_call_that_is_not_scps_server_request_is_refused_and_never_reaches_the_host(ssh_log, argv):
     r = subprocess.run([str(WRAPPER), *argv], capture_output=True, text=True)
     assert r.returncode == 255 and "unpinned" in r.stderr, (r.returncode, r.stderr)

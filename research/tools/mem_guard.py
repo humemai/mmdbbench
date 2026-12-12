@@ -7,7 +7,9 @@ start (initial = max) while October grew it lazily, and at ts100 the leak sat in
 itself is the bindings test (TestInsertManyStreams, PR #295, a per-row memory bound). This tool is the early warning on the rows:
 run it on a new pin's rows and look at any arm near its cap before its larger tiers run.
 """
-import json, sys
+
+import json
+import sys
 
 
 def mib(v):

@@ -49,6 +49,7 @@ What the class does, and why (the same text is in COMPARATORS.md, "CrateDB in th
               error), no per-document expiry (capability `time_to_live`: the table settings `ttl` and `expire_after` are refused, the probe records the error), text search belongs
               to the text lane (design 3.4). Every one of D01 to D13 has a form, so no cell is `not supported`.
 """
+
 import json
 import os
 import re
@@ -69,14 +70,18 @@ import table_engines as tl  # noqa: E402
 import vendor_memory  # noqa: E402
 
 # crate:6.4.7 by digest (the amd64 manifest), the pin of the other lanes and of the durability audit (`durability_audit/engines.py`, COMPARATORS.md)
-CRATE_IMAGE = os.environ.get("DOCLANES_CRATE_IMAGE", "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8")
+CRATE_IMAGE = os.environ.get(
+    "DOCLANES_CRATE_IMAGE", "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8"
+)
 TABLE = "works"
 DATA_PATH = "/data"
 BULK_CHUNK, BULK_THREADS = 1000, 4
 SYNC_INTERVAL = "1s"
 
 # Names of the engine's errors for a statement it cannot parse, plan or find a function for (the `cannot express` class); a rejected value is an error.
-SYNTAX_ERRORS = re.compile(r"\b(ParsingException|SQLParseException|UnsupportedFeatureException|UnsupportedFunctionException|ColumnUnknownException|AmbiguousColumnException)\b")
+SYNTAX_ERRORS = re.compile(
+    r"\b(ParsingException|SQLParseException|UnsupportedFeatureException|UnsupportedFunctionException|ColumnUnknownException|AmbiguousColumnException)\b"
+)
 
 DDL = """CREATE TABLE works (
     id TEXT PRIMARY KEY,
@@ -96,16 +101,20 @@ DDL = """CREATE TABLE works (
 
 D08_SQL = "SELECT id FROM works WHERE doc['type'] = ? AND doc['publication_year'] = ? ORDER BY doc['cited_by_count'] DESC NULLS LAST, id LIMIT 20"
 D09_SQL = "SELECT id FROM works WHERE doc['cited_by_count'] >= ? AND doc['cited_by_count'] < ? ORDER BY id LIMIT 100"
-D10_SQL = ("SELECT id, doc['open_access']['oa_status'], doc['cited_by_count'] FROM works "
-           "WHERE doc['open_access']['oa_status'] = ? AND doc['publication_year'] >= ? ORDER BY id LIMIT 100")
+D10_SQL = (
+    "SELECT id, doc['open_access']['oa_status'], doc['cited_by_count'] FROM works "
+    "WHERE doc['open_access']['oa_status'] = ? AND doc['publication_year'] >= ? ORDER BY id LIMIT 100"
+)
 D11_SQL = "SELECT id FROM works WHERE ? = ANY(doc['topics']['id']) ORDER BY id LIMIT 100"
-D12_SQL = ("SELECT doc['type'], count(*), sum(doc['cited_by_count']), avg(doc['cited_by_count']) FROM works GROUP BY doc['type'] ORDER BY doc['type']")
+D12_SQL = "SELECT doc['type'], count(*), sum(doc['cited_by_count']), avg(doc['cited_by_count']) FROM works GROUP BY doc['type'] ORDER BY doc['type']"
 D13_SQL = "SELECT id FROM works WHERE doc['ids']['doi'] LIKE ? ORDER BY id LIMIT 100"
 D07A_SQL = "DELETE FROM works WHERE doc['publication_year'] = ? AND doc['type'] = ? AND doc['cited_by_count'] >= ?"
-D05_SQL = ("UPDATE works SET doc['keywords'] = array_append(doc['keywords'], ?), doc['cited_by_count'] = coalesce(doc['cited_by_count'], 0) + 1 WHERE id = ?")
-D06_SQL = ("INSERT INTO works (id, doc) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET doc['cited_by_count'] = ?, doc['type'] = ?")
-SETTINGS_SQL = ("SELECT settings['translog']['durability'], settings['translog']['sync_interval'], number_of_shards, number_of_replicas, settings['refresh_interval'], column_policy "
-                "FROM information_schema.tables WHERE table_schema = 'doc' AND table_name = 'works'")
+D05_SQL = "UPDATE works SET doc['keywords'] = array_append(doc['keywords'], ?), doc['cited_by_count'] = coalesce(doc['cited_by_count'], 0) + 1 WHERE id = ?"
+D06_SQL = "INSERT INTO works (id, doc) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET doc['cited_by_count'] = ?, doc['type'] = ?"
+SETTINGS_SQL = (
+    "SELECT settings['translog']['durability'], settings['translog']['sync_interval'], number_of_shards, number_of_replicas, settings['refresh_interval'], column_policy "
+    "FROM information_schema.tables WHERE table_schema = 'doc' AND table_name = 'works'"
+)
 
 
 AII = "abstract_inverted_index"
@@ -180,19 +189,25 @@ class DocCrateDB(de.DocBase, tl.Engine):
     FORMS = {"D04b": ["d04b", "d04b_rewrite"]}
     DESIGN_ROW = "cratedb"
     # design 6.6: bounded is translog ASYNC with a 1 s sync interval, strict is translog REQUEST. The keys are what this class reads back.
-    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"translog.durability": "ASYNC", "translog.sync_interval_ms": 1000},
-                      tl.CLASS_STRICT: {"translog.durability": "REQUEST"}}
-    run_stats = tl.PostgresEngine.run_stats     # the container's cgroup counters (reads `self.cname`)
+    CLASS_SETTINGS = {
+        tl.CLASS_BOUNDED: {"translog.durability": "ASYNC", "translog.sync_interval_ms": 1000},
+        tl.CLASS_STRICT: {"translog.durability": "REQUEST"},
+    }
+    run_stats = tl.PostgresEngine.run_stats  # the container's cgroup counters (reads `self.cname`)
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self.cur = None
-        self.layout = None      # what the load recorded in the store (shards, replicas); set by `open`
+        self.layout = None  # what the load recorded in the store (shards, replicas); set by `open`
 
     def index_plan(self):
-        return ["works(id) primary key", "default index of the declared columns: doc.type, doc.publication_year, doc.cited_by_count (inverted index and doc values), "
-                "doc.ids.doi, doc.open_access.oa_status, doc.topics[].id",
-                "no composite index (CrateDB has none): D08 filters on two columns and sorts by a third", "doc is OBJECT(IGNORED): every other field is stored, not indexed"]
+        return [
+            "works(id) primary key",
+            "default index of the declared columns: doc.type, doc.publication_year, doc.cited_by_count (inverted index and doc values), "
+            "doc.ids.doi, doc.open_access.oa_status, doc.topics[].id",
+            "no composite index (CrateDB has none): D08 filters on two columns and sorts by a third",
+            "doc is OBJECT(IGNORED): every other field is stored, not indexed",
+        ]
 
     # ------------------------------------------------------------ the container
     def heap(self):
@@ -200,14 +215,39 @@ class DocCrateDB(de.DocBase, tl.Engine):
 
     def _connect(self, port):
         from crate import client
+
         # no retry of a failed request is added: a retried request would hide a failure inside the clock
         return client.connect(f"http://127.0.0.1:{port}", timeout=600)
 
     def _start(self, volume):
         cname = f"dl-crate-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus,
-                "--memory", tl.docker_memory(self.mem_gb), "--memory-swap", tl.docker_memory(self.mem_gb), "-e", f"CRATE_HEAP_SIZE={self.heap()}", "-v", f"{volume}:{DATA_PATH}",
-                "-p", "127.0.0.1::4200", CRATE_IMAGE, "-Cdiscovery.type=single-node", f"-Cprocessors={cpu_count(self.cpus)}"]
+        args = [
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "-d",
+            "--name",
+            cname,
+            "--label",
+            tl.LABEL,
+            "--label",
+            tl.RUN_LABEL,
+            "--cpuset-cpus",
+            self.cpus,
+            "--memory",
+            tl.docker_memory(self.mem_gb),
+            "--memory-swap",
+            tl.docker_memory(self.mem_gb),
+            "-e",
+            f"CRATE_HEAP_SIZE={self.heap()}",
+            "-v",
+            f"{volume}:{DATA_PATH}",
+            "-p",
+            "127.0.0.1::4200",
+            CRATE_IMAGE,
+            "-Cdiscovery.type=single-node",
+            f"-Cprocessors={cpu_count(self.cpus)}",
+        ]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
@@ -222,7 +262,10 @@ class DocCrateDB(de.DocBase, tl.Engine):
                 break
             except Exception:
                 if time.time() > deadline:
-                    raise RuntimeError("cratedb did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "cratedb did not start: "
+                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(1)
         self.cx, self.cur = cx, cur
 
@@ -269,13 +312,15 @@ class DocCrateDB(de.DocBase, tl.Engine):
             stored = int(self._rows(f"SELECT count(*) FROM {TABLE}")[0][0])
             if stored != n:
                 raise SystemExit(f"stored {stored} of {n} works, the load lost records")
-            size = int(self._rows("SELECT sum(size) FROM sys.shards WHERE table_name = 'works' AND primary = true")[0][0] or 0)
+            size = int(
+                self._rows("SELECT sum(size) FROM sys.shards WHERE table_name = 'works' AND primary = true")[0][0] or 0
+            )
             version = self._rows("SELECT version['number'] FROM sys.nodes")[0][0]
             self.cx.close()
             self.cx = self.cur = None
             self._stop_container()
             ok = True
-        finally:      # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its container or its volume behind
             if not ok:
                 if self.cx is not None:
                     try:
@@ -287,9 +332,17 @@ class DocCrateDB(de.DocBase, tl.Engine):
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": CRATE_IMAGE, "shards": shards, "replicas": 0}, fh)
-        return {"build_s": time.time() - t0, "insert_s": ins_s, "rows": {"works": n}, "volume": vol, "store_bytes": size, "indexes": self.index_plan(), "server_version": version,
-                "ingest_path": f"`INSERT ... VALUES (?, ?)` with `bulk_args` over the HTTP endpoint (the client's `executemany`), {BULK_CHUNK} works per request, {BULK_THREADS} requests in flight; "
-                               f"`{shards}` shards, 0 replicas, translog ASYNC with a {SYNC_INTERVAL} interval while loading; then `REFRESH TABLE` and `ANALYZE`; `CRATE_HEAP_SIZE={self.heap()}`"}
+        return {
+            "build_s": time.time() - t0,
+            "insert_s": ins_s,
+            "rows": {"works": n},
+            "volume": vol,
+            "store_bytes": size,
+            "indexes": self.index_plan(),
+            "server_version": version,
+            "ingest_path": f"`INSERT ... VALUES (?, ?)` with `bulk_args` over the HTTP endpoint (the client's `executemany`), {BULK_CHUNK} works per request, {BULK_THREADS} requests in flight; "
+            f"`{shards}` shards, 0 replicas, translog ASYNC with a {SYNC_INTERVAL} interval while loading; then `REFRESH TABLE` and `ANALYZE`; `CRATE_HEAP_SIZE={self.heap()}`",
+        }
 
     def _bulk_load(self, files):
         """Every work of the data root, 1,000 per request, as the parse of its record, with BULK_THREADS requests in flight; the first rejected item stops the load."""
@@ -303,9 +356,10 @@ class DocCrateDB(de.DocBase, tl.Engine):
 
         n, futures, batch = 0, [], []
         with ThreadPoolExecutor(max_workers=BULK_THREADS) as pool:
+
             def submit(b):
                 futures.append(pool.submit(send, b))
-                while len(futures) >= BULK_THREADS * 2:       # a bounded number of batches in memory
+                while len(futures) >= BULK_THREADS * 2:  # a bounded number of batches in memory
                     futures.pop(0).result()
 
             for i, d, _ in data.iter_docs(files):
@@ -323,19 +377,47 @@ class DocCrateDB(de.DocBase, tl.Engine):
     def open(self, store, run_dir, writable):
         meta = json.load(open(os.path.join(store, "store.json")))
         if "shards" not in meta or "replicas" not in meta:
-            raise RuntimeError(f"{store}/store.json does not record the shards and replicas of the table: load the store again")
+            raise RuntimeError(
+                f"{store}/store.json does not record the shards and replicas of the table: load the store again"
+            )
         vol, self.layout = meta["volume"], {"number_of_shards": meta["shards"], "number_of_replicas": meta["replicas"]}
         self.run_vol = f"dl_crate_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro",
-                            "-v", f"{self.run_vol}:/to", CRATE_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "docker",
+                "run",
+                *tl.JOB_LABEL,
+                "--rm",
+                "--user",
+                "root",
+                "--label",
+                tl.LABEL,
+                "--label",
+                tl.RUN_LABEL,
+                "--entrypoint",
+                "cp",
+                "-v",
+                f"{vol}:/from:ro",
+                "-v",
+                f"{self.run_vol}:/to",
+                CRATE_IMAGE,
+                "-a",
+                "/from/.",
+                "/to/",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
         self._wait_green()
         # the class of the cell, set explicitly on the opened table and read back by `settings()` (design 3.0)
         sync = f", \"translog.sync_interval\" = '{SYNC_INTERVAL}'" if self.durability == tl.CLASS_BOUNDED else ""
-        self._q(f"ALTER TABLE {TABLE} SET (\"translog.durability\" = '{self.CLASS_SETTINGS[self.durability]['translog.durability']}'{sync})")
+        self._q(
+            f"ALTER TABLE {TABLE} SET (\"translog.durability\" = '{self.CLASS_SETTINGS[self.durability]['translog.durability']}'{sync})"
+        )
 
     def close(self):
         try:
@@ -349,22 +431,43 @@ class DocCrateDB(de.DocBase, tl.Engine):
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 
     def version(self):
-        return "cratedb " + self._rows("SELECT version['number'] FROM sys.nodes")[0][0] + " image " + CRATE_IMAGE.split("@")[-1][:19]
+        return (
+            "cratedb "
+            + self._rows("SELECT version['number'] FROM sys.nodes")[0][0]
+            + " image "
+            + CRATE_IMAGE.split("@")[-1][:19]
+        )
 
     def settings(self):
         d, sync, shards, replicas, refresh, policy = self._rows(SETTINGS_SQL)[0]
         heap, procs = self._rows("SELECT heap['max'], os_info['available_processors'] FROM sys.nodes")[0]
-        return {"translog.durability": d, "translog.sync_interval_ms": sync, "number_of_shards": shards, "number_of_replicas": replicas,
-                "refresh_interval_ms": refresh, "table_column_policy": policy, "heap_max_mib": int(heap) // 1048576, "processors": procs, "heap_requested": self.heap(),
-                "cell_cpus": cpu_count(self.cpus)}
+        return {
+            "translog.durability": d,
+            "translog.sync_interval_ms": sync,
+            "number_of_shards": shards,
+            "number_of_replicas": replicas,
+            "refresh_interval_ms": refresh,
+            "table_column_policy": policy,
+            "heap_max_mib": int(heap) // 1048576,
+            "processors": procs,
+            "heap_requested": self.heap(),
+            "cell_cpus": cpu_count(self.cpus),
+        }
 
     def expected_settings(self):
         """The class of the cell, the heap and the processors of the cell, and the table as the load recorded it. The shards and the replicas are properties of the stored
         table, fixed when it was created (one shard per cpu of the cpus that loaded it): a cell of another width opens the same store, so they are compared with the record
         of the load (`store.json`), never with the cell's cpus. That the table is still the one that was loaded is what the comparison proves."""
         if self.layout is None:
-            raise RuntimeError("expected_settings before open: the shards and replicas are read from the record of the load")
-        return {**self.CLASS_SETTINGS[self.durability], **self.layout, "heap_max_mib": heap_mib(self.heap()), "processors": cpu_count(self.cpus)}
+            raise RuntimeError(
+                "expected_settings before open: the shards and replicas are read from the record of the load"
+            )
+        return {
+            **self.CLASS_SETTINGS[self.durability],
+            **self.layout,
+            "heap_max_mib": heap_mib(self.heap()),
+            "processors": cpu_count(self.cpus),
+        }
 
     def is_syntax_error(self, exc):
         """A statement the server could not parse, plan or find a function for (`cannot express`); a rejected value or a missing document is an error."""
@@ -375,12 +478,14 @@ class DocCrateDB(de.DocBase, tl.Engine):
         out = []
         self._q(f"REFRESH TABLE {TABLE}")
         for i in range(0, len(ids), de.IDS_CHUNK):
-            part = ids[i:i + de.IDS_CHUNK]
-            out += [r[0] for r in self._rows(f"SELECT id FROM {TABLE} WHERE id IN ({', '.join(['?'] * len(part))})", part)]
+            part = ids[i : i + de.IDS_CHUNK]
+            out += [
+                r[0] for r in self._rows(f"SELECT id FROM {TABLE} WHERE id IN ({', '.join(['?'] * len(part))})", part)
+            ]
         return out
 
     def count(self):
-        self._q(f"REFRESH TABLE {TABLE}")      # outside the clock: the counts are read by the checks
+        self._q(f"REFRESH TABLE {TABLE}")  # outside the clock: the counts are read by the checks
         return int(self._rows(f"SELECT count(*) FROM {TABLE}")[0][0])
 
     # ------------------------------------------------------------ D01 to D07
@@ -395,7 +500,10 @@ class DocCrateDB(de.DocBase, tl.Engine):
         check_bulk(self.cur.executemany(INSERT_SQL, [(d["id"], *split_doc(d)) for d in docs]), len(docs), "D03")
 
     def d04a(self, key, status, cbc):
-        self._q("UPDATE works SET doc['open_access']['oa_status'] = ?, doc['cited_by_count'] = ? WHERE id = ?", [status, cbc, key])
+        self._q(
+            "UPDATE works SET doc['open_access']['oa_status'] = ?, doc['cited_by_count'] = ? WHERE id = ?",
+            [status, cbc, key],
+        )
 
     def d04b(self, key, i, value):
         self._q(d04b_sql(i), [bool(value), key])
@@ -446,8 +554,10 @@ class DocCrateDB(de.DocBase, tl.Engine):
         except Exception as e:
             if not self.is_syntax_error(e):
                 raise
-            raise NotImplementedError("no multi-statement transaction: a statement is the unit of atomicity (`BEGIN` is accepted and does nothing; "
-                                      f"`ROLLBACK` is refused by the server: {str(e)[:160]})")
+            raise NotImplementedError(
+                "no multi-statement transaction: a statement is the unit of atomicity (`BEGIN` is accepted and does nothing; "
+                f"`ROLLBACK` is refused by the server: {str(e)[:160]})"
+            )
         raise RuntimeError("`ROLLBACK` was accepted: the capability would have to be exercised")
 
     def cap_nested_distinct(self, doc):
@@ -469,8 +579,10 @@ class DocCrateDB(de.DocBase, tl.Engine):
                 self._q(f"CREATE TABLE {probe} (id TEXT PRIMARY KEY, expire_at TIMESTAMP) WITH (ttl = '1m')")
             except Exception as e:
                 why = str(e)[:200]
-                raise NotImplementedError(f"no per-document expiry: the table setting `ttl` is refused by the pinned server ({why}); "
-                                          "data expires by dropping a partition of a partitioned table, or by a `DELETE` the user schedules")
+                raise NotImplementedError(
+                    f"no per-document expiry: the table setting `ttl` is refused by the pinned server ({why}); "
+                    "data expires by dropping a partition of a partitioned table, or by a `DELETE` the user schedules"
+                )
             raise RuntimeError("the table setting `ttl` was accepted: expiry would have to be exercised with a wait")
         finally:
             self._q(f"DROP TABLE IF EXISTS {probe}")

@@ -14,6 +14,7 @@ ArcadeDB arm, `arm_identity.built`): an arm the native chain did not run owes no
 refuses the overlay that holds NONE when the rows say the native build was measured.
 
 No import of the exporter: `export_web` (the sparse table and the dense one) and `land_stage` (the check before the merge) both call this module."""
+
 import os
 
 import arm_identity as _AI
@@ -56,7 +57,9 @@ def refuse_missing_native(root, owed, lane, tier, label):
     run at its pin and is the caller's business (`export_web._pinned_dir`: absent is not partial); this reads a directory that is there."""
     gone = missing(root, owed)
     if gone:
-        raise SystemExit(f"{label}: the frozen rows hold native-build ArcadeDB rows of {lane} at {tier}, and {len(gone)} of {len(owed)} native overlay files "
-                         f"are missing ({', '.join(gone[:4])}{' ...' if len(gone) > 4 else ''}); no fallback: a native entry without its overlay prints "
-                         f"without its warm columns, or leaves the page. Copy the native chain's files into {label}, or re-run the arm "
-                         f"(humemai/mmdbbench#160)")
+        raise SystemExit(
+            f"{label}: the frozen rows hold native-build ArcadeDB rows of {lane} at {tier}, and {len(gone)} of {len(owed)} native overlay files "
+            f"are missing ({', '.join(gone[:4])}{' ...' if len(gone) > 4 else ''}); no fallback: a native entry without its overlay prints "
+            f"without its warm columns, or leaves the page. Copy the native chain's files into {label}, or re-run the arm "
+            f"(humemai/mmdbbench#160)"
+        )

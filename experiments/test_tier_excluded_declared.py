@@ -8,6 +8,7 @@ Exporter: `_declare_excluded_at_tier_absences` declares each excluded query's co
 under the table. page_check: an operation with no column passes when the table declares it for every engine it prints; with no declaration it is still a MISS.
 Light: no files. Run with pytest, or as plain functions from this directory.
 """
+
 import contextlib
 import io
 import os
@@ -25,14 +26,37 @@ import page_check as PC  # noqa: E402
 
 def _table():
     cell = {"median": 5.0, "n": 3}
-    return {"id": "l2olap", "columns": ["friends in same city p50 ms"], "entries": [
-        {"backend": "ArcadeDB", "backend_key": "arcadedb_graph_embedded", "scale": "sf1full", "metrics": {"friends in same city p50 ms": cell}},
-        {"backend": "Neo4j", "backend_key": "neo4j_graph", "scale": "sf1full", "metrics": {"friends in same city p50 ms": cell}}]}
+    return {
+        "id": "l2olap",
+        "columns": ["friends in same city p50 ms"],
+        "entries": [
+            {
+                "backend": "ArcadeDB",
+                "backend_key": "arcadedb_graph_embedded",
+                "scale": "sf1full",
+                "metrics": {"friends in same city p50 ms": cell},
+            },
+            {
+                "backend": "Neo4j",
+                "backend_key": "neo4j_graph",
+                "scale": "sf1full",
+                "metrics": {"friends in same city p50 ms": cell},
+            },
+        ],
+    }
 
 
 def test_the_exporter_declares_the_excluded_queries_for_every_engine_and_says_it_once():
-    rows = [{"lane": "l2", "workload": "olap", "scale": "sf1full", "backend": "neo4j_graph",
-             "lsqb_q6_excluded_at_tier": "not measurable at this size: x", "lsqb_q9_excluded_at_tier": "not measurable at this size: y"}]
+    rows = [
+        {
+            "lane": "l2",
+            "workload": "olap",
+            "scale": "sf1full",
+            "backend": "neo4j_graph",
+            "lsqb_q6_excluded_at_tier": "not measurable at this size: x",
+            "lsqb_q9_excluded_at_tier": "not measurable at this size: y",
+        }
+    ]
     old = list(EW._FROZEN_ROWS)
     EW._DECLARED_ABSENCES.clear()
     t = _table()
@@ -42,7 +66,9 @@ def test_the_exporter_declares_the_excluded_queries_for_every_engine_and_says_it
     finally:
         EW._FROZEN_ROWS[:] = old
     got = {(a["backend"], a["column"]): a for a in EW._DECLARED_ABSENCES["l2olap"]}
-    assert set(got) == {(b, c) for b in ("ArcadeDB", "Neo4j") for c in ("LSQB Q6 p50 ms", "LSQB Q9 p50 ms")}, sorted(got)
+    assert set(got) == {(b, c) for b in ("ArcadeDB", "Neo4j") for c in ("LSQB Q6 p50 ms", "LSQB Q9 p50 ms")}, sorted(
+        got
+    )
     assert all(a["kind"] == "not measured" for a in got.values())
     said = [c for c in t["conditions"] if "LSQB Q6" in c and "LSQB Q9" in c and "not run at this size" in c]
     assert len(said) == 1, t.get("conditions")
@@ -66,10 +92,12 @@ def test_a1_accepts_an_absent_column_only_when_every_engine_declares_it():
     t = _table()
     (exp, pres, dec, und, bad), out = _a1(t)
     assert bad == 1 and "MISS   l2olap" in out, out
-    t["declared_absences"] = [{"backend": b, "column": "LSQB Q6 p50 ms", "kind": "not measured", "why": "x"} for b in ("ArcadeDB", "Neo4j")]
+    t["declared_absences"] = [
+        {"backend": b, "column": "LSQB Q6 p50 ms", "kind": "not measured", "why": "x"} for b in ("ArcadeDB", "Neo4j")
+    ]
     (exp, pres, dec, und, bad), out = _a1(t)
     assert bad == 0 and dec == 2 and pres == 2, (bad, dec, pres, out)
-    t["declared_absences"].pop()                # one engine undeclared: still a MISS
+    t["declared_absences"].pop()  # one engine undeclared: still a MISS
     (exp, pres, dec, und, bad), out = _a1(t)
     assert bad == 1, out
 

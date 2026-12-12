@@ -15,6 +15,7 @@ The counts of SF1 reproduce the numbers of the design (3,181,724 vertices and 17
 
 DIR holds the archives under the file names of the manifest (the base name of each `path`). Streaming: nothing is unpacked except one parquet file at a time.
 """
+
 import argparse
 import gzip
 import json
@@ -34,7 +35,9 @@ NODE_FILES = ["person", "forum", "post", "comment", "tag", "tagclass", "place", 
 # the foreign key columns that sit inside a node file of the merged form: file -> columns counted from the right of the line (the text of a post or a comment may
 # hold any character, so these are read from the end, where the columns have a fixed place), or from the left for the files with no free text before them
 FK_RIGHT = {"post": 3, "comment": 4, "forum": 1, "tag": 1, "tagclass": 1, "place": 1, "organisation": 1}
-FK_LEFT = {"person": 8}  # `place` is the ninth column of person_0_0.csv (id|firstName|lastName|gender|birthday|creationDate|locationIP|browserUsed|place|...)
+FK_LEFT = {
+    "person": 8
+}  # `place` is the ninth column of person_0_0.csv (id|firstName|lastName|gender|birthday|creationDate|locationIP|browserUsed|place|...)
 EDGE_FILE = re.compile(r"^[a-z]+_[a-zA-Z]+_[a-z]+_0_0\.csv$")
 
 
@@ -67,7 +70,7 @@ def count_interactive(path):
         base = name.rsplit("/", 1)[-1]
         if base.startswith("."):
             continue
-        stem = base[:-len("_0_0.csv")] if base.endswith("_0_0.csv") else None
+        stem = base[: -len("_0_0.csv")] if base.endswith("_0_0.csv") else None
         if stem in NODE_FILES:
             header = f.readline().rstrip(b"\n").split(b"|")
             n, nonempty = 0, 0
@@ -84,23 +87,30 @@ def count_interactive(path):
             vertices[stem] = n
             fk[stem] = nonempty
         elif EDGE_FILE.match(base) and "/dynamic/" in name:
-            edge_files[base[:-len("_0_0.csv")]] = lines_of(f) - 1
+            edge_files[base[: -len("_0_0.csv")]] = lines_of(f) - 1
         elif base.startswith("updateStream_") and base.endswith(".csv"):
             for line in f:
                 t = line.split(b"|", 3)[2].decode()
                 ops[t] = ops.get(t, 0) + 1
-    return {"vertices": vertices, "edge_files": edge_files, "foreign_key_edges": fk, "update_stream_operations": dict(sorted(ops.items(), key=lambda kv: int(kv[0]))),
-            "total_vertices": sum(vertices.values()), "total_edges": sum(edge_files.values()) + sum(fk.values())}
+    return {
+        "vertices": vertices,
+        "edge_files": edge_files,
+        "foreign_key_edges": fk,
+        "update_stream_operations": dict(sorted(ops.items(), key=lambda kv: int(kv[0]))),
+        "total_vertices": sum(vertices.values()),
+        "total_edges": sum(edge_files.values()) + sum(fk.values()),
+    }
 
 
 def count_updates(path):
     import pyarrow.parquet as pq
+
     out = {}
     with tempfile.TemporaryDirectory() as tmp:
         for name, _, f in stream(path):
             if not name.endswith(".parquet"):
                 continue
-            key = "/".join(name.split("/")[-2:])[:-len(".parquet")]
+            key = "/".join(name.split("/")[-2:])[: -len(".parquet")]
             tmpf = os.path.join(tmp, "x.parquet")
             with open(tmpf, "wb") as o:
                 while True:
@@ -125,8 +135,11 @@ def count_bi(path):
             n = lines_of(g) - 1
         out[key] = out.get(key, 0) + n
         files[key] = files.get(key, 0) + 1
-    return {"rows": dict(sorted(out.items())), "part_files": dict(sorted(files.items())),
-            "total_rows": sum(out.values())}
+    return {
+        "rows": dict(sorted(out.items())),
+        "part_files": dict(sorted(files.items())),
+        "total_rows": sum(out.values()),
+    }
 
 
 def count_lsqb(path):
@@ -137,7 +150,12 @@ def count_lsqb(path):
         base = name.rsplit("/", 1)[-1]
         if base.endswith(".csv"):
             (edges if "_" in base else nodes)[base[:-4]] = lines_of(f) - 1
-    return {"node_tables": dict(sorted(nodes.items())), "edge_tables": dict(sorted(edges.items())), "total_nodes": sum(nodes.values()), "total_edges": sum(edges.values())}
+    return {
+        "node_tables": dict(sorted(nodes.items())),
+        "edge_tables": dict(sorted(edges.items())),
+        "total_nodes": sum(nodes.values()),
+        "total_edges": sum(edges.values()),
+    }
 
 
 def counter_of(path):
@@ -172,7 +190,10 @@ def main(argv=None):
     ap.add_argument("--dir", required=True)
     ap.add_argument("--print", action="store_true", help="print the counts as JSON, compare nothing")
     ap.add_argument("--only", default="", help="a substring of the archive name: count only those")
-    ap.add_argument("--save", help="also write the counts of every archive to this JSON file (to pin them, or to keep them as a record of the run)")
+    ap.add_argument(
+        "--save",
+        help="also write the counts of every archive to this JSON file (to pin them, or to keep them as a record of the run)",
+    )
     a = ap.parse_args(argv)
     with open(MANIFEST, encoding="utf-8") as f:
         sets = [d for d in json.load(f)["datasets"] if d["id"] in (f"ldbc-snb-sf{a.sf}", f"lsqb-sf{a.sf}")]

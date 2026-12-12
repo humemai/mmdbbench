@@ -12,13 +12,42 @@ import sys
 from collections import Counter
 
 KV = re.compile(r"(\w+)=(\S+)")
-A_ZERO = ["lost", "bad_vec", "phantom_rb", "deleted_present", "unknown_rows", "partial_txn", "dup_rows", "bad_vec_type", "idindex_bad", "exact_miss", "exact_sql_mismatch",
-          "ghost", "deleted_returned", "graph_miss_recent", "verify_exception", "ledger_parse_error"]
+A_ZERO = [
+    "lost",
+    "bad_vec",
+    "phantom_rb",
+    "deleted_present",
+    "unknown_rows",
+    "partial_txn",
+    "dup_rows",
+    "bad_vec_type",
+    "idindex_bad",
+    "exact_miss",
+    "exact_sql_mismatch",
+    "ghost",
+    "deleted_returned",
+    "graph_miss_recent",
+    "verify_exception",
+    "ledger_parse_error",
+]
 A_NULLS = ["null_rows", "child_null_rows"]  # any of them in ANY run of a kill point, valid or not, is a FAIL
-B_ZERO = ["ryw_same_miss", "ryw_other_miss", "ryw_tx_miss", "dirty_read", "del_found", "exceptions", "workers_failed", "count_mismatch", "final_miss", "hang", "cross_index_leak", "null_rows"]
+B_ZERO = [
+    "ryw_same_miss",
+    "ryw_other_miss",
+    "ryw_tx_miss",
+    "dirty_read",
+    "del_found",
+    "exceptions",
+    "workers_failed",
+    "count_mismatch",
+    "final_miss",
+    "hang",
+    "cross_index_leak",
+    "null_rows",
+]
 KILL_POINTS = ["control", "insert", "aftercommit", "rebuild", "swap", "graphwrite", "reopen"]
-ROW_BAND = 0.15      # A5: a killed run is compared with the controls whose row count is within 15 percent of its own
-MIN_CONTROLS = 3     # fewer: the run is not comparable
+ROW_BAND = 0.15  # A5: a killed run is compared with the controls whose row count is within 15 percent of its own
+MIN_CONTROLS = 3  # fewer: the run is not comparable
 RECALL_MARGIN = 0.02
 
 
@@ -36,7 +65,7 @@ def expected_cells():
         for n in env_list("LIGHT_SIZES", "500 1000 20000"):
             want[(jdk, f"l-n{n}")] = reps
         for m in env_list("MANY_M", "1 4 16 64"):
-            for p in (["1"] if m == "1" else ["1", "4"]):
+            for p in ["1"] if m == "1" else ["1", "4"]:
                 want[(jdk, f"m-M{m}-p{p}")] = reps
     return want
 
@@ -44,7 +73,9 @@ def expected_cells():
 def finish(study, verdicts):
     """FAIL when any unit has a violation; else INCOMPLETE when any unit is short; else PASS. Exit 0 judged (PASS or FAIL), 3 INCOMPLETE."""
     v = "FAIL" if "FAIL" in verdicts else ("INCOMPLETE" if "INCOMPLETE" in verdicts or not verdicts else "PASS")
-    print(f"STUDY {study} VERDICT: {v} (units: {len(verdicts)}, fail {verdicts.count('FAIL')}, incomplete {verdicts.count('INCOMPLETE')})")
+    print(
+        f"STUDY {study} VERDICT: {v} (units: {len(verdicts)}, fail {verdicts.count('FAIL')}, incomplete {verdicts.count('INCOMPLETE')})"
+    )
     return 3 if v == "INCOMPLETE" else 0
 
 
@@ -84,9 +115,17 @@ def study_a(out):
     need_ctrl = int(os.environ.get("A_CONTROL_ITERS", "40"))
     verdicts = []
     for jdk in sorted(set(env_list("JDKS", "25 21")) | {k[0] for k in rows}):
-        ctrl = [r for r in rows.get((jdk, "control"), []) if r.get("valid") == "1"
-                and all(math.isfinite(num(r.get(k))) for k in ("rows", "graph_miss", "recall_mean"))]
-        span = f"rows {min(num(r['rows']) for r in ctrl):.0f} to {max(num(r['rows']) for r in ctrl):.0f}" if ctrl else "no rows"
+        ctrl = [
+            r
+            for r in rows.get((jdk, "control"), [])
+            if r.get("valid") == "1"
+            and all(math.isfinite(num(r.get(k))) for k in ("rows", "graph_miss", "recall_mean"))
+        ]
+        span = (
+            f"rows {min(num(r['rows']) for r in ctrl):.0f} to {max(num(r['rows']) for r in ctrl):.0f}"
+            if ctrl
+            else "no rows"
+        )
         print(f"== jdk {jdk}: usable control runs {len(ctrl)}, {span}")
         for kp in env_list("A_KPS", " ".join(KILL_POINTS)):
             rs = rows.get((jdk, kp))
@@ -106,8 +145,12 @@ def study_a(out):
                 cov, cov_ok = f"rb_alive_at_kill {f:.2f}", f >= 0.5
             elif kp == "swap":
                 dc = num(valid[0].get("d_cal_ms")) if valid else float("nan")
-                z = sum(1 for r in valid if (r.get("rb_alive_at_kill") == "1" and num(r.get("ms_since_rb_on")) >= 0.85 * dc) or
-                        (r.get("rb_alive_at_kill") == "0" and 0 <= num(r.get("ms_since_rb_off")) <= 300)) / max(1, len(valid))
+                z = sum(
+                    1
+                    for r in valid
+                    if (r.get("rb_alive_at_kill") == "1" and num(r.get("ms_since_rb_on")) >= 0.85 * dc)
+                    or (r.get("rb_alive_at_kill") == "0" and 0 <= num(r.get("ms_since_rb_off")) <= 300)
+                ) / max(1, len(valid))
                 cov, cov_ok = f"swap_zone {z:.2f}", z >= 0.5
             elif kp == "graphwrite":
                 f = sum(1 for r in valid if num(r.get("ms_since_gf", "-1")) >= 0) / max(1, len(valid))
@@ -134,19 +177,32 @@ def study_a(out):
                 verdict = "FAIL" if misses or recalls else "PASS"
             verdicts.append(verdict)
             rec = [num(r.get("recall_mean")) for r in valid]
-            extra = "" if kp == "control" else (f" comparable {len(valid) - not_cmp} not_comparable {not_cmp} graph_miss_over_matched {len(misses)}"
-                                                f" recall_under_matched {len(recalls)}")
-            print(f"{kp:12s} valid {len(valid):3d}/{len(rs):3d} (need {need}) {verdict:10s} violations {bad or 0}{extra} recall_min {min(rec) if rec else float('nan'):.4f} {cov}")
+            extra = (
+                ""
+                if kp == "control"
+                else (
+                    f" comparable {len(valid) - not_cmp} not_comparable {not_cmp} graph_miss_over_matched {len(misses)} recall_under_matched {len(recalls)}"
+                )
+            )
+            print(
+                f"{kp:12s} valid {len(valid):3d}/{len(rs):3d} (need {need}) {verdict:10s} violations {bad or 0}{extra} recall_min {min(rec) if rec else float('nan'):.4f} {cov}"
+            )
             if valid:
                 fq = [num(r.get("first_q_ms")) for r in valid]
                 op = [num(r.get("open_ms")) for r in valid]
                 se = [num(r.get("settle_ms")) for r in valid]
-                print(f"{'':12s} open_ms median {st.median(op):.0f} p95 {pctl(op, 95):.0f}  first_q_ms median {st.median(fq):.0f} p95 {pctl(fq, 95):.0f} max {max(fq):.0f}  settle_ms median {st.median(se):.0f} max {max(se):.0f}")
+                print(
+                    f"{'':12s} open_ms median {st.median(op):.0f} p95 {pctl(op, 95):.0f}  first_q_ms median {st.median(fq):.0f} p95 {pctl(fq, 95):.0f} max {max(fq):.0f}  settle_ms median {st.median(se):.0f} max {max(se):.0f}"
+                )
             for r in rs:
-                if any(num(r.get(k, "0")) for k in A_NULLS) or (r.get("valid") == "1" and any(num(r.get(k, "0")) for k in A_ZERO)):
+                if any(num(r.get(k, "0")) for k in A_NULLS) or (
+                    r.get("valid") == "1" and any(num(r.get(k, "0")) for k in A_ZERO)
+                ):
                     print("   VIOLATING RUN:", r["_line"].strip()[:400])
             for r in {id(x): x for x in misses + recalls}.values():
-                print(f"   OUTSIDE THE MATCHED CONTROLS: attempt {r.get('attempt')} rows {r.get('rows')} graph_miss {r.get('graph_miss')} recall_mean {r.get('recall_mean')}")
+                print(
+                    f"   OUTSIDE THE MATCHED CONTROLS: attempt {r.get('attempt')} rows {r.get('rows')} graph_miss {r.get('graph_miss')} recall_mean {r.get('recall_mean')}"
+                )
     return finish("A", verdicts)
 
 
@@ -179,7 +235,10 @@ def study_b(out):
                 v = num(res.get(k, "0"))
                 if v:
                     bad[k] = bad.get(k, 0) + int(v)
-            if grp.startswith(("h-", "l-")) and num(res.get("async_rebuilds", "0")) + num(res.get("inline_rebuilds", "0")) == 0:
+            if (
+                grp.startswith(("h-", "l-"))
+                and num(res.get("async_rebuilds", "0")) + num(res.get("inline_rebuilds", "0")) == 0
+            ):
                 incomplete = True
         verdict = "FAIL" if bad else ("INCOMPLETE" if incomplete else "PASS")
         verdicts.append(verdict)
@@ -189,7 +248,9 @@ def study_b(out):
             for d in lat:
                 agg.setdefault((d["kind"], d["phase"]), []).append(d)
         for (kind, phase), ds in sorted(agg.items()):
-            print(f"   {kind:13s} {phase:8s} n {sum(int(d['n']) for d in ds):7d} p50_ms median-of-reps {st.median(num(d['p50_ms']) for d in ds):9.4f} p99_ms median-of-reps {st.median(num(d['p99_ms']) for d in ds):9.4f} max_ms {max(num(d['max_ms']) for d in ds):9.2f}")
+            print(
+                f"   {kind:13s} {phase:8s} n {sum(int(d['n']) for d in ds):7d} p50_ms median-of-reps {st.median(num(d['p50_ms']) for d in ds):9.4f} p99_ms median-of-reps {st.median(num(d['p99_ms']) for d in ds):9.4f} max_ms {max(num(d['max_ms']) for d in ds):9.2f}"
+            )
         if grp.startswith("m-"):
             tp = [num(res.get("query_ops_per_s")) for label, res, lat, f in reps if "query_ops_per_s" in res]
             rb = [num(res.get("rebuilds_per_s")) for label, res, lat, f in reps if "rebuilds_per_s" in res]
@@ -207,7 +268,10 @@ def study_b(out):
         base = tput.get((jdk, 1, 1))
         if base and m > 1:
             eff = v / (base * min(m, 6))
-            print(f"SCALING jdk {jdk} M {m} permits {p}: ops/s {v:.1f}, efficiency vs M=1 x min(M,6 cores) {eff:.2f}" + ("  FLAG: below 0.5" if eff < 0.5 else ""))
+            print(
+                f"SCALING jdk {jdk} M {m} permits {p}: ops/s {v:.1f}, efficiency vs M=1 x min(M,6 cores) {eff:.2f}"
+                + ("  FLAG: below 0.5" if eff < 0.5 else "")
+            )
     return finish("B", verdicts)
 
 

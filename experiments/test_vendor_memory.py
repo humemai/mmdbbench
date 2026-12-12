@@ -10,6 +10,7 @@ Run with `uv run python -m pytest test_vendor_memory.py -q` from this directory.
     and deep10m moved from 24g to 18g;
   * the heap observed in a container's environment is read back exactly (3600m is not 3g).
 """
+
 import json
 import os
 
@@ -31,7 +32,7 @@ def test_table_covers_every_cap_in_the_tier_table():
 @pytest.mark.parametrize("cap", CAPS)
 def test_table_equals_the_committed_tool_output(cap):
     rec = FILE["caps"][cap]
-    hi, hm, pc = vm.parse_recommendation(rec["output"])      # the raw text, not the summary fields beside it
+    hi, hm, pc = vm.parse_recommendation(rec["output"])  # the raw text, not the summary fields beside it
     assert hi == hm, "the tool recommends initial heap = max heap"
     assert (hm, pc) == (rec["heap_max"], rec["pagecache"]) == vm.NEO4J_MEMORY[cap]
 
@@ -41,7 +42,7 @@ def test_file_names_the_image_and_the_command():
     assert FILE["command"] == vm.NEO4J_RECOMMENDATION_COMMAND
     for b in NEO4J_ARMS:
         img = runner.BACKENDS[b]["server_image"]
-        if img == "dbbench:composed":     # the composed stack builds its Neo4j half FROM the same digest
+        if img == "dbbench:composed":  # the composed stack builds its Neo4j half FROM the same digest
             assert vm.NEO4J_IMAGE_DIGEST in open(os.path.join(vm.HERE, "Dockerfile.composed")).read()
         else:
             assert img == FILE["image"], b
@@ -61,7 +62,9 @@ def test_runner_gives_neo4j_the_tool_numbers(scale):
     cap = runner.MEM_BY_SCALE[scale]
     for b in NEO4J_ARMS:
         assert runner.heap_for(b, scale) == vm.NEO4J_MEMORY[cap][0]
-        assert runner._pagecache_for(runner.mem_bytes(cap), runner.heap_for(b, scale), b, cap) == vm.NEO4J_MEMORY[cap][1]
+        assert (
+            runner._pagecache_for(runner.mem_bytes(cap), runner.heap_for(b, scale), b, cap) == vm.NEO4J_MEMORY[cap][1]
+        )
 
 
 def test_other_engines_keep_the_tier_heap_and_the_formula():
@@ -86,9 +89,9 @@ def test_elasticsearch_heap_rule():
         h = vm._gib(runner.heap_for("elasticsearch_dense", scale))
         assert h <= 0.5 * vm._gib(cap), scale
         assert h <= vm.ES_HEAP_OOPS_CEILING_GIB, scale
-        assert h <= vm._gib(runner.HEAP_BY_SCALE[scale]), scale     # never above what it ran at
-    assert runner.heap_for("elasticsearch_dense", "deep10m") == "18g"      # was 24g in 36g
-    for scale in ("micro", "tiny", "small", "medium", "large"):             # the half-cap tiers do not move
+        assert h <= vm._gib(runner.HEAP_BY_SCALE[scale]), scale  # never above what it ran at
+    assert runner.heap_for("elasticsearch_dense", "deep10m") == "18g"  # was 24g in 36g
+    for scale in ("micro", "tiny", "small", "medium", "large"):  # the half-cap tiers do not move
         assert runner.heap_for("elasticsearch_sparse", scale) == runner.HEAP_BY_SCALE[scale]
 
 
@@ -106,13 +109,26 @@ def test_observed_heap_is_read_back_exactly(monkeypatch, heap, expect):
 
 def test_a_vendor_rule_row_is_stamped_and_judged_by_its_own_rule(capsys):
     import fairness_check as fc
+
     def row(be, heap, **kw):
-        return dict(lane="l2", scale="small", backend=be, mem_cap="16g", heap=heap, server_heap=heap, server_mem_cap="16g",
-                    mem_split="full+client", client_mem_cap="8g", rep=1, **kw)
+        return dict(
+            lane="l2",
+            scale="small",
+            backend=be,
+            mem_cap="16g",
+            heap=heap,
+            server_heap=heap,
+            server_mem_cap="16g",
+            mem_split="full+client",
+            client_mem_cap="8g",
+            rep=1,
+            **kw,
+        )
+
     ok = [row("neo4j_graph", "5g", vendor_memory="x"), row("arcadedb_graph", "8g")]
     assert fc.check_envelope(ok) == 0
     bad = [row("neo4j_graph", "8g", vendor_memory="x"), row("arcadedb_graph", "8g")]
     assert fc.check_envelope(bad) == 1
     assert "the vendor rule gives 5g" in capsys.readouterr().out
-    old = [row("neo4j_graph", "8g"), row("arcadedb_graph", "8g")]       # measured before the rule: judged as before
+    old = [row("neo4j_graph", "8g"), row("arcadedb_graph", "8g")]  # measured before the rule: judged as before
     assert fc.check_envelope(old) == 0

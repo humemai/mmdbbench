@@ -13,6 +13,7 @@ A run that names its own results directory (`BENCH_RESULTS_DIR`: the tests, neve
 when it holds one. The fixture rows stay at one release while the committed file moves with the page, and a landing's own pull request would
 otherwise fail every test that publishes the fixture.
 """
+
 from __future__ import annotations
 
 import json
@@ -23,8 +24,18 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 STATUS_FILE = HERE / "page_status.json"
 STATES = ("scheduled", "running", "landed")
-FIELDS = ("instrument", "instrument_month", "small_release", "large_release", "final_release", "release_date", "rerun_start",
-          "rerun_state", "large_run_year", "large_run_host")
+FIELDS = (
+    "instrument",
+    "instrument_month",
+    "small_release",
+    "large_release",
+    "final_release",
+    "release_date",
+    "rerun_start",
+    "rerun_state",
+    "large_run_year",
+    "large_run_host",
+)
 _RELEASE = re.compile(r"^\d{2}\.\d{1,2}\.\d+$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -42,7 +53,9 @@ def load(path: Path | str | None = None) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     extra, missing = sorted(set(data) - set(FIELDS)), [f for f in FIELDS if not data.get(f)]
     if extra or missing:
-        raise SystemExit(f"{path.name}: unknown field(s) {extra}, missing field(s) {missing}; the fields are {', '.join(FIELDS)}")
+        raise SystemExit(
+            f"{path.name}: unknown field(s) {extra}, missing field(s) {missing}; the fields are {', '.join(FIELDS)}"
+        )
     for f in ("small_release", "large_release", "final_release"):
         if not _RELEASE.match(data[f]):
             raise SystemExit(f"{path.name}: {f} {data[f]!r} is not a release such as 26.12.1")
@@ -53,26 +66,31 @@ def load(path: Path | str | None = None) -> dict:
         raise SystemExit(f"{path.name}: rerun_state {data['rerun_state']!r} is not one of {', '.join(STATES)}")
     landed = data["small_release"] == data["final_release"]
     if landed != (data["rerun_state"] == "landed"):
-        raise SystemExit(f"{path.name}: rerun_state {data['rerun_state']!r} and small_release {data['small_release']!r} disagree: the state is "
-                         f"'landed' exactly when the small rows are the final release {data['final_release']}")
+        raise SystemExit(
+            f"{path.name}: rerun_state {data['rerun_state']!r} and small_release {data['small_release']!r} disagree: the state is "
+            f"'landed' exactly when the small rows are the final release {data['final_release']}"
+        )
     return data
 
 
 def _rows_sentence(s: dict) -> str:
     if s["small_release"] == s["large_release"]:
         return f"These rows are ArcadeDB {s['small_release']} (the {s['instrument_month']} instrument)."
-    return (f"The small rows are ArcadeDB {s['small_release']} and the large rows are ArcadeDB {s['large_release']} "
-            f"(the {s['instrument_month']} instrument).")
+    return f"The small rows are ArcadeDB {s['small_release']} and the large rows are ArcadeDB {s['large_release']} (the {s['instrument_month']} instrument)."
 
 
 def _rerun_sentence(s: dict) -> str:
     final, start, rel = s["final_release"], s["rerun_start"], s["release_date"]
     if s["rerun_state"] == "scheduled":
-        return (f"The final numbers are the {final} rerun at the small size of every lane: it starts on {start}, after the release on {rel}, "
-                f"and the rows of the ArcadeDB arms update then.")
+        return (
+            f"The final numbers are the {final} rerun at the small size of every lane: it starts on {start}, after the release on {rel}, "
+            f"and the rows of the ArcadeDB arms update then."
+        )
     if s["rerun_state"] == "running":
-        return (f"The final numbers are the {final} rerun at the small size of every lane: it started on {start}, after the release on {rel}, "
-                f"and the rows of the ArcadeDB arms update as each lane lands.")
+        return (
+            f"The final numbers are the {final} rerun at the small size of every lane: it started on {start}, after the release on {rel}, "
+            f"and the rows of the ArcadeDB arms update as each lane lands."
+        )
     return f"The small rows are the final numbers: the {final} rerun at the small size of every lane, started on {start}, after the release on {rel}."
 
 
@@ -112,8 +130,9 @@ def problems(payload: dict, s: dict | None = None) -> list[str]:
     have = releases_by_class(payload)
     for cls, key in (("small", "small_release"), ("large", "large_release")):
         if have.get(cls) and have[cls] != {s[key]}:
-            found.append(f"{STATUS_FILE.name} says the {cls} rows are ArcadeDB {s[key]}, and the payload's {cls} rows are ArcadeDB "
-                         f"{', '.join(sorted(have[cls]))}")
+            found.append(
+                f"{STATUS_FILE.name} says the {cls} rows are ArcadeDB {s[key]}, and the payload's {cls} rows are ArcadeDB {', '.join(sorted(have[cls]))}"
+            )
     got = payload.get("status")
     if not isinstance(got, dict):
         return found + ["the payload has no status block"]

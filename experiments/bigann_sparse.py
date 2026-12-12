@@ -16,6 +16,7 @@ gs://ann-challenge-sparse-vectors/csr/:
 CSR binary layout: int64 nrow, ncol, nnz; int64 indptr[nrow+1];
 int32 indices[nnz]; float32 data[nnz].
 """
+
 import os
 import struct
 
@@ -26,10 +27,8 @@ DIMENSIONS = 30_109  # ncol of the SPLADE vocabulary in this encoding
 K = 10
 
 # Map our scale names to the Big-ANN base tiers.
-SCALE_FILE = {"tiny": "base_small.csr", "small": "base_1M.csr",
-              "medium": "base_full.csr"}
-SCALE_GT = {"tiny": "base_small.dev.gt", "small": "base_1M.dev.gt",
-            "medium": "base_full.dev.gt"}
+SCALE_FILE = {"tiny": "base_small.csr", "small": "base_1M.csr", "medium": "base_full.csr"}
+SCALE_GT = {"tiny": "base_small.dev.gt", "small": "base_1M.dev.gt", "medium": "base_full.dev.gt"}
 SCALE_DOCS = {"tiny": 100_000, "small": 1_000_000, "medium": 8_841_823}
 # All tiers share the same 6980 dev queries; cap at 1000 for stable percentiles
 # at bounded cost (recall@10 is an average and converges well below 1000; a

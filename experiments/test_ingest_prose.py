@@ -14,6 +14,7 @@ what makes it safe to say:
   * the l4 sentence says both PostgreSQL-family arms run ANALYZE inside the ingest timer (the adapters'
     own check is test_l4_analyze.py).
 """
+
 import re
 import sys
 from pathlib import Path
@@ -28,6 +29,7 @@ sys.path.insert(0, str(HERE))
 def EW():
     """export_web, imported once (it refuses to import without a pin in the environment)."""
     import os
+
     pytest.importorskip("numpy")
     mp = pytest.MonkeyPatch()
     if not os.environ.get("BENCH_ENGINE_COMMIT"):
@@ -42,6 +44,7 @@ def EW():
 @pytest.fixture(scope="module")
 def PC(EW):
     import page_check
+
     return page_check
 
 
@@ -55,18 +58,24 @@ def _entry(EW, tid):
 
 # ------------------------------------------------------------------ structure_check, on disk
 
+
 def test_structure_check_finds_no_unnamed_arm_on_disk(EW):
     import structure_check as SC
+
     found = SC.check_ingest_sentences()
     assert not found, found
 
 
-@pytest.mark.parametrize("tid,arms", [
-    ("e2", ("DuckDB", "DuckPGQ", "LadybugDB", "Memgraph")),
-    ("l2", ("PostgreSQL",)), ("l2olap", ("PostgreSQL",)),
-    ("l3d", ("Elasticsearch", "FalkorDB", "LadybugDB", "Memgraph")),
-    ("l4", ("PostgreSQL",)),
-])
+@pytest.mark.parametrize(
+    "tid,arms",
+    [
+        ("e2", ("DuckDB", "DuckPGQ", "LadybugDB", "Memgraph")),
+        ("l2", ("PostgreSQL",)),
+        ("l2olap", ("PostgreSQL",)),
+        ("l3d", ("Elasticsearch", "FalkorDB", "LadybugDB", "Memgraph")),
+        ("l4", ("PostgreSQL",)),
+    ],
+)
 def test_each_sentence_names_the_arms_it_was_missing(EW, tid, arms):
     text, _ = _entry(EW, tid)
     for arm in arms:
@@ -79,10 +88,13 @@ def test_the_graph_analytics_table_says_what_the_graph_table_says(EW):
 
 # ------------------------------------------------------------------------------------- pins
 
+
 def _pin_results(EW, PC, tid):
     text, pins = _entry(EW, tid)
-    return text, [(pat, PC._pin_check(f"{tid}:{pat}", pat, fn, kind, text, P=None, rows=[]))
-                  for pat, fn, kind in [(p[0], p[1], p[2] if len(p) > 2 else "cell") for p in pins]]
+    return text, [
+        (pat, PC._pin_check(f"{tid}:{pat}", pat, fn, kind, text, P=None, rows=[]))
+        for pat, fn, kind in [(p[0], p[1], p[2] if len(p) > 2 else "cell") for p in pins]
+    ]
 
 
 @pytest.mark.parametrize("tid", ["e2", "l2", "l3d"])
@@ -99,8 +111,12 @@ def test_the_new_digits_are_pinned_to_the_constants_they_come_from(EW, PC):
     assert any("UNWIND batches of" in pat for pat, _ in e2)
     _, results = _pin_results(EW, PC, "l3d")
     pats = [pat for pat, _ in results]
-    for must in ("bulk-indexes the vectors in batches of", "Memgraph loads UNWIND batches of",
-                 "FalkorDB loads UNWIND batches of", "Arrow tables of up to"):
+    for must in (
+        "bulk-indexes the vectors in batches of",
+        "Memgraph loads UNWIND batches of",
+        "FalkorDB loads UNWIND batches of",
+        "Arrow tables of up to",
+    ):
         assert any(must in pat for pat in pats), must
     assert EW._const("e2_hybrid", "BATCH") == 5000
     assert EW._const("l3d_dense", "CHROMA_BATCH") == 5000
@@ -119,8 +135,9 @@ def test_the_expression_pin_is_accepted_and_a_wrong_number_is_a_difference(EW, P
     spans, finding = PC._pin_check("l3d:arrow", pat, lambda P, rows: 99999, "const", text, P=None, rows=[])
     assert finding and finding.startswith("DIFFER")
     # and a constant that moves in the adapter moves the check
-    spans, finding = PC._pin_check("l3d:arrow", pat, lambda P, rows: EW._const("l3d_dense", "BATCH") * 5,
-                                   "const", text, P=None, rows=[])
+    spans, finding = PC._pin_check(
+        "l3d:arrow", pat, lambda P, rows: EW._const("l3d_dense", "BATCH") * 5, "const", text, P=None, rows=[]
+    )
     assert finding and finding.startswith("DIFFER")
 
 
@@ -131,12 +148,14 @@ def test_no_number_in_the_sentence_is_left_loose(EW, PC, tid):
     spans = [s for _pat, (sp, _f) in results for s in sp]
     allowed = [p for p, _ in PC.CONDITION_ALLOWED] + [p for p, _ in PC.CONDITION_EXEMPT]
     spans += PC._spans(allowed, text)
-    loose = [text[a:b] for a, b in (m.span() for m in PC.CONDITION_TOKEN.finditer(text))
-             if not PC._covered((a, b), spans)]
+    loose = [
+        text[a:b] for a, b in (m.span() for m in PC.CONDITION_TOKEN.finditer(text)) if not PC._covered((a, b), spans)
+    ]
     assert loose == [], loose
 
 
 # ------------------------------------------------------------------------------ house style
+
 
 @pytest.mark.parametrize("tid", TABLES)
 def test_house_style(EW, tid):
@@ -147,7 +166,10 @@ def test_house_style(EW, tid):
 
 # ---------------------------------------------------------------------------------- the l4 sentence
 
+
 def test_the_l4_sentence_says_both_arms_do_it(EW):
     text, _ = _entry(EW, "l4")
-    assert ("TimescaleDB COPY into a hypertable and PostgreSQL COPY into an ordinary table, each as one stream "
-            "followed by a (host, ts) index and an ANALYZE, all inside the ingest timer") in text
+    assert (
+        "TimescaleDB COPY into a hypertable and PostgreSQL COPY into an ordinary table, each as one stream "
+        "followed by a (host, ts) index and an ANALYZE, all inside the ingest timer"
+    ) in text

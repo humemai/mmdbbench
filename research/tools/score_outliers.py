@@ -3,6 +3,7 @@
 (target, guard, control) and whatever its verdict (a WEAK verdict is a statement about interval width, not about size: memory
 read-the-control-rows-weak-hides-a-big-ratio). Run: uv run --no-project python -I tools/score_outliers.py <ab-score.md>...
 Reads the table that score.py writes (figure | role | PR | A | B | Z | B/A [CI] | pairs | A/A [CI] | verdict | note). Prints SLOWER rows first."""
+
 import re
 import sys
 

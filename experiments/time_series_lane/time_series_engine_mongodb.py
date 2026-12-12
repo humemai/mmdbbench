@@ -20,6 +20,7 @@ Durability (design 3.0 and 6.6): `bounded` is write concern `{w: 1, j: false}` w
 Queries: the lane's 15 query types as one aggregation pipeline (or one `find`) each, through pymongo. A bucket is `ts - ts % width` on the epoch milliseconds (`$toLong`), the same arithmetic
   as the SQL text, so the answer needs no date-bin alignment rule. `lastpoint` is `$group` by host with `$top` on `ts`. No query type is `cannot express`. Each answer is checked against the oracle.
 """
+
 import json
 import os
 import subprocess
@@ -39,11 +40,13 @@ META = "tags"
 
 def _utc(sec):
     import datetime
+
     return datetime.datetime.fromtimestamp(int(sec), datetime.timezone.utc)
 
 
 def _epoch(dt):
     import calendar
+
     return calendar.timegm(dt.utctimetuple())
 
 
@@ -68,7 +71,10 @@ def pipeline(qid, b, fields):
         grp = {"_id": _bucket(w), **{f"a{i}": {"$max": f"${m}"} for i, m in enumerate(mets)}}
         return [{"$match": match}, {"$group": grp}, {"$sort": {"_id": 1}}]
     if kind == "double":
-        grp = {"_id": {"b": _bucket(w), "h": f"${META}.{HOST_COL}"}, **{f"a{i}": {"$avg": f"${m}"} for i, m in enumerate(mets)}}
+        grp = {
+            "_id": {"b": _bucket(w), "h": f"${META}.{HOST_COL}"},
+            **{f"a{i}": {"$avg": f"${m}"} for i, m in enumerate(mets)},
+        }
         return [{"$match": match}, {"$group": grp}, {"$sort": {"_id.b": 1, "_id.h": 1}}]
     if kind == "high":
         match["usage_user"] = {"$gt": spec["threshold"]}
@@ -76,7 +82,10 @@ def pipeline(qid, b, fields):
         return [{"$match": match}, {"$project": proj}]
     if kind == "last":
         out = ["$ts"] + [f"${f}" for f in fields]
-        return [{"$group": {"_id": f"${META}.{HOST_COL}", "p": {"$top": {"sortBy": {"ts": -1}, "output": out}}}}, {"$sort": {"_id": 1}}]
+        return [
+            {"$group": {"_id": f"${META}.{HOST_COL}", "p": {"$top": {"sortBy": {"ts": -1}, "output": out}}}},
+            {"$sort": {"_id": 1}},
+        ]
     if kind == "toplimit":
         match = {"ts": {"$lt": _utc(b["end"])}}
         grp = {"_id": _bucket(w), "a0": {"$max": f"${mets[0]}"}}
@@ -106,9 +115,18 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
     klass = "served"
     DESIGN_ROW = "mongodb"
     IMAGE = tm.MONGO_IMAGE
-    SCAN_CELLS = {"double-groupby-1", "double-groupby-5", "double-groupby-all", "high-cpu-all", "groupby-orderby-limit", "lastpoint"}
-    BULK_PATH = ("`mongoimport` of the pinned image, one process per measurement fed with Extended JSON lines written before the clock, one insertion worker per core (at most 8), "
-                 "into time-series collections created with the documented `timeseries` options; the two indexes after the load")
+    SCAN_CELLS = {
+        "double-groupby-1",
+        "double-groupby-5",
+        "double-groupby-all",
+        "high-cpu-all",
+        "groupby-orderby-limit",
+        "lastpoint",
+    }
+    BULK_PATH = (
+        "`mongoimport` of the pinned image, one process per measurement fed with Extended JSON lines written before the clock, one insertion worker per core (at most 8), "
+        "into time-series collections created with the documented `timeseries` options; the two indexes after the load"
+    )
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
         super().__init__(cpus, mem_gb, durability, **kw)
@@ -119,6 +137,7 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
     def unavailable_reason(cls):
         import importlib.util
         import shutil
+
         if importlib.util.find_spec("pymongo") is None:
             return "the pymongo package is not installed in this environment"
         if not shutil.which("docker"):
@@ -129,10 +148,13 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
     @property
     def wc(self):
         from pymongo import WriteConcern
+
         return WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT))
 
     def index_plan(self):
-        return ["every measurement: (tags.hostname, ts) and (ts), created after the load with `createIndexes` inside the clock of the load"]
+        return [
+            "every measurement: (tags.hostname, ts) and (ts), created after the load with `createIndexes` inside the clock of the load"
+        ]
 
     def _up(self, volume):
         self._start(volume)
@@ -167,7 +189,7 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
                     out = files[m]
                     for r in rows:
                         doc = {"ts": {"$date": {"$numberLong": str(int(r[nt]) * 1000)}}, META: dict(zip(tags, r[:nt]))}
-                        doc.update(zip(names, r[nt + 1:]))
+                        doc.update(zip(names, r[nt + 1 :]))
                         out.write(json.dumps(doc, separators=(",", ":")) + "\n")
         finally:
             for f in files.values():
@@ -176,7 +198,13 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
         return time.perf_counter() - t0
 
     def ingest_bulk(self, schema, batches, run_dir):
-        mb.import_files(self.cname, DBNAME, {m: os.path.join(self.ndjson_dir, f"{m}.ndjson") for m in schema.m}, self.cpus, self.durability == tl.CLASS_STRICT)
+        mb.import_files(
+            self.cname,
+            DBNAME,
+            {m: os.path.join(self.ndjson_dir, f"{m}.ndjson") for m in schema.m},
+            self.cpus,
+            self.durability == tl.CLASS_STRICT,
+        )
         t0 = time.perf_counter()
         self.create_indexes(schema)
         return {"path": self.BULK_PATH, "batches": len(batches), "index_build_s": time.perf_counter() - t0}
@@ -215,8 +243,9 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
             self.cl = self.db = None
             self._stop()
             ok = True
-        finally:       # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its container or its volume behind
             import shutil
+
             shutil.rmtree(tmp, ignore_errors=True)
             if not ok:
                 self.cl = self.db = None
@@ -224,15 +253,44 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
-        return {"build_s": build, "rows": counts, "volume": vol, "bulk_path": info["path"], "indexes": self.index_plan(), "server_version": version}
+        return {
+            "build_s": build,
+            "rows": counts,
+            "volume": vol,
+            "bulk_path": info["path"],
+            "indexes": self.index_plan(),
+            "server_version": version,
+        }
 
     def open(self, store, run_dir, writable):
         self.run_vol = f"ts_mongo_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
         if not self.fresh:
             vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-            r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
-                                self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+            r = subprocess.run(
+                [
+                    "docker",
+                    "run",
+                    *tl.JOB_LABEL,
+                    "--rm",
+                    "--label",
+                    tl.LABEL,
+                    "--label",
+                    tl.RUN_LABEL,
+                    "--entrypoint",
+                    "cp",
+                    "-v",
+                    f"{vol}:/from:ro",
+                    "-v",
+                    f"{self.run_vol}:/to",
+                    self.IMAGE,
+                    "-a",
+                    "/from/.",
+                    "/to/",
+                ],
+                capture_output=True,
+                text=True,
+            )
             if r.returncode:
                 raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._up(self.run_vol)
@@ -241,8 +299,13 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
     def settings(self):
         """Asked from the running server and a collection handle with the class's write concern, never assumed."""
         wc = self.db.get_collection("readback_probe", write_concern=self.wc).write_concern.document
-        return {"write_concern_w": wc.get("w"), "write_concern_j": wc.get("j"),
-                "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"]}
+        return {
+            "write_concern_w": wc.get("w"),
+            "write_concern_j": wc.get("j"),
+            "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})[
+                "journalCommitInterval"
+            ],
+        }
 
     def expected_settings(self):
         return dict(self.CLASS_SETTINGS[self.durability])

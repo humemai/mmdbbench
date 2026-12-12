@@ -18,6 +18,7 @@ Reading cgroup files at the boundary replaces a sampler thread: the only thing t
 THE HEADLINE. `mem_<phase>_owned_mib`: anonymous plus shared memory (cgroup memory.stat `anon` + `shmem`) of every container
 of the cell, read at the end of the phase. Every engine has it, in every runtime. See PROTOCOL "Memory per phase".
 """
+
 from __future__ import annotations
 
 import errno
@@ -30,9 +31,9 @@ import threading
 import time
 
 MIB = 1048576.0
-POLL_S = 0.02            # host polling interval for requests
-ACK_TIMEOUT_S = 120.0    # a lane waits this long for the host, then stops probing for the rest of the cell
-IDLE_S = float(os.environ.get("BENCH_MEMPROBE_IDLE_S", "5"))   # settle window before the "idle" reading
+POLL_S = 0.02  # host polling interval for requests
+ACK_TIMEOUT_S = 120.0  # a lane waits this long for the host, then stops probing for the rest of the cell
+IDLE_S = float(os.environ.get("BENCH_MEMPROBE_IDLE_S", "5"))  # settle window before the "idle" reading
 ENV_DIR = "BENCH_MEMPROBE_DIR"
 
 # The phases a row can carry, in cell order. A lane reaches the ones it has: a lane without a separate index wait has no
@@ -43,6 +44,7 @@ PHASES = ("load", "index_build", "warmup", "queries", "idle")
 def enabled():
     """True when the instrument being measured is 2026-11 or later."""
     import bench_common
+
     return bench_common.instrument_at_least("2026-11")
 
 
@@ -50,17 +52,24 @@ def enabled():
 # `v12()`; with BENCH_INSTRUMENT unset or "2026-11" none of it runs, writes a file, starts a thread or adds a row field, and the
 # 2026-11 statements around it are the ones that were there before (PROTOCOL "Instrument 2026-12" lists every changed line).
 V12 = "2026-12"
-V12_ACK_TIMEOUT_S = 900.0     # a settled disk reading can take about a minute per container, so the lane waits longer for the host
-V12_DISK_TRIES = 20           # per-phase disk readings: up to this many samples ...
-V12_DISK_SETTLE_S = 3.0       # ... this many seconds apart (2026-11: one sample); two consecutive readings within 1% settle it
-V12_SAMPLE_S = 0.25           # the breakdown sampler's interval, the runner's own
-GRANT_PATH = "/usr/local/sbin/bench-cgroup-grant"   # installed by the host's owner (host/README.md); absent on most hosts
+V12_ACK_TIMEOUT_S = (
+    900.0  # a settled disk reading can take about a minute per container, so the lane waits longer for the host
+)
+V12_DISK_TRIES = 20  # per-phase disk readings: up to this many samples ...
+V12_DISK_SETTLE_S = (
+    3.0  # ... this many seconds apart (2026-11: one sample); two consecutive readings within 1% settle it
+)
+V12_SAMPLE_S = 0.25  # the breakdown sampler's interval, the runner's own
+GRANT_PATH = (
+    "/usr/local/sbin/bench-cgroup-grant"  # installed by the host's owner (host/README.md); absent on most hosts
+)
 GRANT_TIMEOUT_S = 5.0
 
 
 def v12():
     """True when the instrument being measured is 2026-12 or later."""
     import bench_common
+
     return bench_common.instrument_at_least(V12)
 
 
@@ -99,7 +108,9 @@ def _errname(e):
 FORCED_GC_PHASES = ("queries", "idle")
 
 
-V12_GC_ENV = "BENCH_JVM_GC_EACH_PHASE"      # 2026-12: "0" turns the per-phase forced GC off again (the exact peaks and disk stay)
+V12_GC_ENV = (
+    "BENCH_JVM_GC_EACH_PHASE"  # 2026-12: "0" turns the per-phase forced GC off again (the exact peaks and disk stay)
+)
 
 
 def forces_gc(phase):
@@ -136,6 +147,7 @@ def phases_for_mark(name):
 
 # ---------------------------------------------------------------------------
 # parsers (pure, tested on synthetic input)
+
 
 def parse_memory_stat(text):
     """cgroup v2 memory.stat -> {key: bytes}, only the keys the probe uses."""
@@ -290,7 +302,8 @@ WAL_SCRIPT = (
     "find / \\( -path /proc -o -path /sys -o -path /dev -o -path /work -o -path /data -o -path /memprobe \\) -prune -o "
     "\\( -name pg_wal -o -name journal -o -name translog \\) -type d -print -prune -o "
     "\\( -name '*.wal' -o -name 'neostore.transaction.db.*' \\) -type f -print 2>/dev/null "
-    "| xargs -r du -sk 2>/dev/null | awk '{s+=$1} END{print s+0}'")
+    "| xargs -r du -sk 2>/dev/null | awk '{s+=$1} END{print s+0}'"
+)
 
 
 def parse_nmt_other(text):
@@ -303,6 +316,7 @@ def parse_nmt_other(text):
 
 # ---------------------------------------------------------------------------
 # lane side
+
 
 class LaneProbe:
     """Inside the client container: at a phase-ending marker, collect what only the process can see (its own JVM when
@@ -364,9 +378,17 @@ class LaneProbe:
     def _request(self, phase):
         self.seq += 1
         force = forces_gc(phase)
-        pre = self._pre_stat() if (force and phase not in FORCED_GC_PHASES) else None     # only 2026-12 gets here with a phase of this kind
-        body = {"seq": self.seq, "phase": phase, "t": time.time(), "force_gc": force,
-                "jvm": self._jvm(force), "proc": self._proc()}
+        pre = (
+            self._pre_stat() if (force and phase not in FORCED_GC_PHASES) else None
+        )  # only 2026-12 gets here with a phase of this kind
+        body = {
+            "seq": self.seq,
+            "phase": phase,
+            "t": time.time(),
+            "force_gc": force,
+            "jvm": self._jvm(force),
+            "proc": self._proc(),
+        }
         if pre:
             body["pre_stat"] = pre
         tmp = os.path.join(self.dir, f".req.{self.seq:03d}.tmp")
@@ -377,7 +399,7 @@ class LaneProbe:
         deadline = time.time() + _ack_timeout_s()
         while not os.path.exists(ack):
             if time.time() > deadline:
-                self.dead = True      # the host is gone; stop asking, the cell goes on
+                self.dead = True  # the host is gone; stop asking, the cell goes on
                 return
             time.sleep(0.005)
 
@@ -409,6 +431,7 @@ def lane_on_mark(name):
 # ---------------------------------------------------------------------------
 # host side
 
+
 def _mib(b):
     return None if b is None else round(b / MIB, 1)
 
@@ -431,7 +454,7 @@ class PeakFile:
         self.path = os.path.join(cg, "memory.peak")
         self.fd = None
         self.can_reset = False
-        self.reset_error = None     # why a reset is not possible (read by instrument 2026-12 only)
+        self.reset_error = None  # why a reset is not possible (read by instrument 2026-12 only)
         try:
             self.fd = os.open(self.path, os.O_RDWR)
             self.can_reset = True
@@ -475,8 +498,8 @@ class PhaseSampler(threading.Thread):
         super().__init__(daemon=True)
         self.cg, self.interval = cg, interval
         self.stop_evt = threading.Event()
-        self.samples = []            # (anon, shmem, file, current) bytes
-        self.mark = 0                # index of the first sample of the open phase
+        self.samples = []  # (anon, shmem, file, current) bytes
+        self.mark = 0  # index of the first sample of the open phase
 
     def sample_once(self):
         st = parse_memory_stat(_read(os.path.join(self.cg, "memory.stat")))
@@ -495,9 +518,15 @@ class PhaseSampler(threading.Thread):
         is in the window; samples taken after the returned index are the probe's own work and belong to no phase."""
         self.sample_once()
         end = len(self.samples)
-        w = self.samples[self.mark:end]
-        return {"anon": max(x[0] for x in w), "shmem": max(x[1] for x in w), "file": max(x[2] for x in w),
-                "owned": max(x[0] + x[1] for x in w), "current": max(x[3] for x in w), "n": len(w)}, end
+        w = self.samples[self.mark : end]
+        return {
+            "anon": max(x[0] for x in w),
+            "shmem": max(x[1] for x in w),
+            "file": max(x[2] for x in w),
+            "owned": max(x[0] + x[1] for x in w),
+            "current": max(x[3] for x in w),
+            "n": len(w),
+        }, end
 
 
 def _v12_merge(prev, new):
@@ -515,7 +544,9 @@ def _v12_merge(prev, new):
         out["peak_bytes"] = max(prev["peak_bytes"], new["peak_bytes"])
         out["peak_by_side"] = {n: max(prev["peak_by_side"].get(n, 0), v) for n, v in new["peak_by_side"].items()}
     for k in ("anon", "shmem", "file", "owned", "current", "n"):
-        out["sampled"][k] = max(prev["sampled"][k], new["sampled"][k]) if k != "n" else prev["sampled"][k] + new["sampled"][k]
+        out["sampled"][k] = (
+            max(prev["sampled"][k], new["sampled"][k]) if k != "n" else prev["sampled"][k] + new["sampled"][k]
+        )
     return out
 
 
@@ -524,28 +555,28 @@ class HostProbe:
         self.run_id = run_id
         self.parent = parent_dir
         self.dir = None
-        self.pairs = sampler_pairs or []        # [("client", CgroupSampler), ("server", CgroupSampler)]
+        self.pairs = sampler_pairs or []  # [("client", CgroupSampler), ("server", CgroupSampler)]
         self.cgroup_dir = cgroup_dir
         self.exec = exec_fn or self._docker_exec
         self.stop_evt = threading.Event()
         self.thread = None
-        self.cgs = {}                           # name -> (cg dir, PeakFile)
-        self.series_mark = {}                   # name -> index into sampler.series at the previous boundary
-        self.records = {}                       # phase -> dict
+        self.cgs = {}  # name -> (cg dir, PeakFile)
+        self.series_mark = {}  # name -> index into sampler.series at the previous boundary
+        self.records = {}  # phase -> dict
         self.errors = []
         self.spent_s = 0.0
-        self.jvm = None                         # server JVM: None = not looked yet, False = none, else (pid, bin)
+        self.jvm = None  # server JVM: None = not looked yet, False = none, else (pid, bin)
         self.served = False
         self.handled = set()
         self.io_last = {}
         self.disk_fn = None
         self.engine_side = "client"
-        self.v12 = v12()                        # instrument 2026-12: the fields and steps below that say so
-        self.settle_disk_fn = None              # 2026-12: the runner's container_disk, called with a settle window
-        self.cum_base = {}                      # 2026-12: name -> memory.peak after the previous boundary (no-reset mode)
-        self.v12_recs = {}                      # 2026-12: phase -> its 2026-12 reading
-        self.psamplers = {}                     # 2026-12: name -> PhaseSampler
-        self.grants = {}                        # 2026-12: name -> answer of v12_grant
+        self.v12 = v12()  # instrument 2026-12: the fields and steps below that say so
+        self.settle_disk_fn = None  # 2026-12: the runner's container_disk, called with a settle window
+        self.cum_base = {}  # 2026-12: name -> memory.peak after the previous boundary (no-reset mode)
+        self.v12_recs = {}  # 2026-12: phase -> its 2026-12 reading
+        self.psamplers = {}  # 2026-12: name -> PhaseSampler
+        self.grants = {}  # 2026-12: name -> answer of v12_grant
         self._disk_s = 0.0
 
     @classmethod
@@ -564,7 +595,7 @@ class HostProbe:
         self.pairs, self.cgroup_dir, self.disk_fn = sampler_pairs, cgroup_dir, disk_fn
         self.served = any(n == "server" for n, _ in sampler_pairs)
         self.engine_side = "server" if self.served else "client"
-        for name, smp in sampler_pairs:          # the io counters start here, so a phase's io is a difference
+        for name, smp in sampler_pairs:  # the io counters start here, so a phase's io is a difference
             c = self._cg(name, smp)
             if c is not None:
                 self.io_last[name] = parse_io_stat(_read(os.path.join(c[0], "io.stat")))
@@ -586,9 +617,14 @@ class HostProbe:
         return r.returncode, (r.stdout or "") + (r.stderr or "")
 
     def _find_jvm(self, cid):
-        rc, out = self.exec(cid, ["sh", "-c",
-                                  'for p in /proc/[0-9]*; do e=$(readlink "$p/exe" 2>/dev/null); '
-                                  'case "$e" in */java) echo "${p#/proc/} ${e%/java}"; break;; esac; done'])
+        rc, out = self.exec(
+            cid,
+            [
+                "sh",
+                "-c",
+                'for p in /proc/[0-9]*; do e=$(readlink "$p/exe" 2>/dev/null); case "$e" in */java) echo "${p#/proc/} ${e%/java}"; break;; esac; done',
+            ],
+        )
         parts = out.split()
         return (parts[0], parts[1]) if rc == 0 and len(parts) == 2 else False
 
@@ -597,9 +633,15 @@ class HostProbe:
         `/proc/<pid>/exe`, which `docker exec` (root, without CAP_SYS_PTRACE) cannot read for a process of another user: the composed
         stack's Neo4j JVM runs as `neo4j` (uid 7474) beside Qdrant, so the search found no JVM and the row had no `jvm_*` fields.
         `jcmd` as root attaches to it all the same (checked on dbbench:composed)."""
-        rc, out = self.exec(cid, ["sh", "-c",
-                                  'for p in /proc/[0-9]*; do a=$(tr "\\0" "\\n" < "$p/cmdline" 2>/dev/null | head -n 1); '
-                                  'case "$a" in */java) echo "${p#/proc/} ${a%/java}"; break;; esac; done'])
+        rc, out = self.exec(
+            cid,
+            [
+                "sh",
+                "-c",
+                'for p in /proc/[0-9]*; do a=$(tr "\\0" "\\n" < "$p/cmdline" 2>/dev/null | head -n 1); '
+                'case "$a" in */java) echo "${p#/proc/} ${a%/java}"; break;; esac; done',
+            ],
+        )
         parts = out.split()
         return (parts[0], parts[1]) if rc == 0 and len(parts) == 2 else False
 
@@ -638,7 +680,7 @@ class HostProbe:
             if not cg:
                 return None
             if self.v12:
-                self.grants[name] = v12_grant(sampler.cid)      # before PeakFile opens memory.peak read-write
+                self.grants[name] = v12_grant(sampler.cid)  # before PeakFile opens memory.peak read-write
             self.cgs[name] = (cg, PeakFile(cg))
         return self.cgs[name]
 
@@ -674,8 +716,11 @@ class HostProbe:
     def _v12_disk(self, cid):
         """2026-12: the runner's container_disk with a settle window (BENCH_DISK_SETTLE_TRIES / _S override it), timed."""
         t0 = time.perf_counter()
-        d = self.settle_disk_fn(cid, settle_s=float(os.environ.get("BENCH_DISK_SETTLE_S", V12_DISK_SETTLE_S)),
-                                tries=int(os.environ.get("BENCH_DISK_SETTLE_TRIES", V12_DISK_TRIES)))
+        d = self.settle_disk_fn(
+            cid,
+            settle_s=float(os.environ.get("BENCH_DISK_SETTLE_S", V12_DISK_SETTLE_S)),
+            tries=int(os.environ.get("BENCH_DISK_SETTLE_TRIES", V12_DISK_TRIES)),
+        )
         self._disk_s = time.perf_counter() - t0
         return d
 
@@ -695,8 +740,11 @@ class HostProbe:
             return {"kind": "kernel-reset", "bytes": raw}
         if raw > self.cum_base.get(name, 0):
             return {"kind": "kernel-cumulative-rise", "bytes": raw}
-        return {"kind": "unavailable", "upper": raw,
-                "reason": f"memory.peak cannot be reset ({pf.reset_error}) and the cell peak did not rise in this phase"}
+        return {
+            "kind": "unavailable",
+            "upper": raw,
+            "reason": f"memory.peak cannot be reset ({pf.reset_error}) and the cell peak did not rise in this phase",
+        }
 
     def _v12_after(self, phase, v12peak, windows, rec):
         """2026-12, after the cgroups' peaks were reset: the no-reset baselines, the phase's 2026-12 reading, merged into the
@@ -708,20 +756,27 @@ class HostProbe:
         kinds = {p["kind"] for p in v12peak.values()}
         sampled = {k: sum(w[k] for w in windows.values()) for k in ("anon", "shmem", "file", "owned", "current", "n")}
         sampled["n"] = max((w["n"] for w in windows.values()), default=0)
-        v = {"peak_kind": ("unavailable" if not exact else (next(iter(kinds)) if len(kinds) == 1 else "mixed")),
-             "peak_bytes": sum(p["bytes"] for p in v12peak.values()) if exact else None,
-             "peak_by_side": {n: p["bytes"] for n, p in v12peak.items() if p["kind"] != "unavailable"},
-             "peak_reason": "; ".join(f"{n}: {p['reason']}" for n, p in v12peak.items() if p["kind"] == "unavailable") or None,
-             "peak_upper": (sum(p["upper"] for p in v12peak.values()) if not exact and all("upper" in p for p in v12peak.values())
-                            else None),
-             "sampled": sampled,
-             "reset_error": next((pf.reset_error for _c, pf in self.cgs.values() if pf.reset_error), None),
-             "disk": {k: rec["disk"][k] for k in ("settled", "note", "settle_s") if rec["disk"].get(k) is not None}
-                     if rec.get("disk") else {}}
+        v = {
+            "peak_kind": ("unavailable" if not exact else (next(iter(kinds)) if len(kinds) == 1 else "mixed")),
+            "peak_bytes": sum(p["bytes"] for p in v12peak.values()) if exact else None,
+            "peak_by_side": {n: p["bytes"] for n, p in v12peak.items() if p["kind"] != "unavailable"},
+            "peak_reason": "; ".join(f"{n}: {p['reason']}" for n, p in v12peak.items() if p["kind"] == "unavailable")
+            or None,
+            "peak_upper": (
+                sum(p["upper"] for p in v12peak.values())
+                if not exact and all("upper" in p for p in v12peak.values())
+                else None
+            ),
+            "sampled": sampled,
+            "reset_error": next((pf.reset_error for _c, pf in self.cgs.values() if pf.reset_error), None),
+            "disk": {k: rec["disk"][k] for k in ("settled", "note", "settle_s") if rec["disk"].get(k) is not None}
+            if rec.get("disk")
+            else {},
+        }
         v = _v12_merge(self.v12_recs.get(phase), v)
         self.v12_recs[phase] = v
         rec["v12"] = v
-        rec["peak"] = v["peak_bytes"]          # exact or absent: 2026-11's sampled stand-in is not written in 2026-12
+        rec["peak"] = v["peak_bytes"]  # exact or absent: 2026-11's sampled stand-in is not written in 2026-12
         rec["peak_kind"] = v["peak_kind"]
 
     def handle(self, req):
@@ -750,15 +805,20 @@ class HostProbe:
         # 2026-12: the headline of a phase that 2026-11 reads without a GC is read before the GC too, and the reading after it is added
         pre_sides = None
         if self.v12 and req.get("force_gc") and req["phase"] not in FORCED_GC_PHASES:
-            pre_sides = {n: parse_memory_stat(_read(os.path.join(c[0], "memory.stat"))) for n, c in
-                         ((n, self.cgs.get(n)) for n, _s in self.pairs) if c is not None}
+            pre_sides = {
+                n: parse_memory_stat(_read(os.path.join(c[0], "memory.stat")))
+                for n, c in ((n, self.cgs.get(n)) for n, _s in self.pairs)
+                if c is not None
+            }
             if not self.served and req.get("pre_stat"):
-                pre_sides = {"client": req["pre_stat"]}              # an embedded engine: the lane collected before it asked
+                pre_sides = {"client": req["pre_stat"]}  # an embedded engine: the lane collected before it asked
         # 2. a full GC where the engine is a JVM
         jvm = dict(req.get("jvm") or {})
         server = next(((n, s) for n, s in self.pairs if n == "server"), None)
         if server is not None:
-            jvm = self._server_jvm(server[1].cid, bool(req.get("force_gc")))       # the engine is the server; the lane's JVM (none) is not it
+            jvm = self._server_jvm(
+                server[1].cid, bool(req.get("force_gc"))
+            )  # the engine is the server; the lane's JVM (none) is not it
         if jvm.get("error"):
             self.errors.append(jvm["error"])
         # 3. what each cgroup holds now, then 4. restart its peak
@@ -793,22 +853,30 @@ class HostProbe:
         rec["io"], rec["disk"] = io, disk
         anon = sum(st.get("anon", 0) for st in sides.values())
         shmem = sum(st.get("shmem", 0) for st in sides.values())
-        rec.update(anon=anon, shmem=shmem, owned=anon + shmem,
-                   file=sum(st.get("file", 0) for st in sides.values()),
-                   by_side={n: st.get("anon", 0) + st.get("shmem", 0) for n, st in sides.items()},
-                   peak=(sum(v for v in peaks.values() if v is not None) if any(v is not None for v in peaks.values())
-                         else None),
-                   jvm={k: v for k, v in jvm.items() if k != "error"})
+        rec.update(
+            anon=anon,
+            shmem=shmem,
+            owned=anon + shmem,
+            file=sum(st.get("file", 0) for st in sides.values()),
+            by_side={n: st.get("anon", 0) + st.get("shmem", 0) for n, st in sides.items()},
+            peak=(
+                sum(v for v in peaks.values() if v is not None) if any(v is not None for v in peaks.values()) else None
+            ),
+            jvm={k: v for k, v in jvm.items() if k != "error"},
+        )
         if not self.served:
             rec["proc"] = req.get("proc") or {}
-        rec["gc_ms"] = (jvm.get("gc_ms") or 0.0)
+        rec["gc_ms"] = jvm.get("gc_ms") or 0.0
         if post_sides is not None:
-            a, sh = sum(st.get("anon", 0) for st in post_sides.values()), sum(st.get("shmem", 0) for st in post_sides.values())
+            a, sh = (
+                sum(st.get("anon", 0) for st in post_sides.values()),
+                sum(st.get("shmem", 0) for st in post_sides.values()),
+            )
             rec["after_gc"] = {"anon": a, "shmem": sh, "owned": a + sh}
         if self.v12:
             self._v12_after(req["phase"], v12peak, windows, rec)
             rec["v12"]["probe_s"] = round(time.perf_counter() - t0, 3)
-            for ps in self.psamplers.values():       # the probe's own helper processes land in no phase's window
+            for ps in self.psamplers.values():  # the probe's own helper processes land in no phase's window
                 ps.mark = len(ps.samples)
         self.records[req["phase"]] = rec
         self.spent_s += time.perf_counter() - t0
@@ -834,7 +902,7 @@ class HostProbe:
                 self.handle(req)
             except Exception as e:  # noqa: BLE001
                 self.errors.append(f"{n}: {type(e).__name__}: {e}"[:160])
-            ack = os.path.join(self.dir, "ack." + n[len("req."):])
+            ack = os.path.join(self.dir, "ack." + n[len("req.") :])
             with open(ack + ".tmp", "w") as fh:
                 fh.write("{}")
             os.rename(ack + ".tmp", ack)
@@ -848,16 +916,24 @@ class HostProbe:
             ps.stop_evt.set()
         if self.thread:
             self.thread.join(timeout=5)
-        out = fields_from(self.records, self.errors, self.spent_s,
-                          any(pf.can_reset for _c, pf in self.cgs.values()), row, self.engine_side)
+        out = fields_from(
+            self.records,
+            self.errors,
+            self.spent_s,
+            any(pf.can_reset for _c, pf in self.cgs.values()),
+            row,
+            self.engine_side,
+        )
         if self.v12 and self.grants:
             vals = set(self.grants.values())
-            out["mem_probe_grant"] = (next(iter(vals)) if len(vals) == 1
-                                      else ",".join(f"{n}={v}" for n, v in self.grants.items()))
+            out["mem_probe_grant"] = (
+                next(iter(vals)) if len(vals) == 1 else ",".join(f"{n}={v}" for n, v in self.grants.items())
+            )
         for _c, pf in self.cgs.values():
             pf.close()
         if self.dir:
             import shutil
+
             shutil.rmtree(self.dir, ignore_errors=True)
         return out
 
@@ -892,7 +968,7 @@ def fields_from(records, errors, spent_s, peak_reset, row=None, engine_side="cli
             out[f"io_{ph}_write_mib"] = _mib(sum(v["wbytes"] for v in io.values()))
         if r.get("v12"):
             _v12_phase_fields(out, ph, r["v12"])
-        if r.get("after_gc"):                                   # 2026-12 only: the kernel's reading after the phase's forced GC
+        if r.get("after_gc"):  # 2026-12 only: the kernel's reading after the phase's forced GC
             out[p + "owned_after_gc_mib"] = _mib(r["after_gc"]["owned"])
             out[p + "anon_after_gc_mib"] = _mib(r["after_gc"]["anon"])
         j = r.get("jvm") or {}
@@ -901,7 +977,7 @@ def fields_from(records, errors, spent_s, peak_reset, row=None, engine_side="cli
             out[f"jvm_{ph}_used_after_gc_mib" if j.get("forced") else f"jvm_{ph}_used_mib"] = _mib(j["used"])
             out[f"jvm_{ph}_committed_mib"] = _mib(j["committed"])
             if r.get("after_gc") and j.get("gc_ms") is not None:
-                out[f"jvm_{ph}_gc_ms"] = j["gc_ms"]            # 2026-12: what the collection at this boundary cost
+                out[f"jvm_{ph}_gc_ms"] = j["gc_ms"]  # 2026-12: what the collection at this boundary cost
         if j.get("direct") is not None:
             out[f"jvm_{ph}_direct_mib"] = _mib(j["direct"])
         pr = r.get("proc") or {}

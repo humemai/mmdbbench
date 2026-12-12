@@ -1,5 +1,6 @@
 """The restart lane's documents engine reattaches PostgreSQL with autocommit on, as build() leaves it, so the batch it
 writes after a restart is committed (qP24, 2026-10-18)."""
+
 import types
 
 import l6_restart as R
@@ -14,7 +15,7 @@ class _FakePostgresTPC:
     name = "postgres"
 
     def connect(self):
-        self.cx = _Cx()   # the real adapter opens with autocommit=False; only build() turns it on
+        self.cx = _Cx()  # the real adapter opens with autocommit=False; only build() turns it on
 
 
 def _docs(backend, adapter_cls):

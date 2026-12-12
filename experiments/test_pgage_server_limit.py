@@ -16,6 +16,7 @@ The lane runs here, in-process, against stand-in adapters and a fake psycopg con
 test_graph_server_limit.py. No engine is needed. Whether AGE honors statement_timeout inside a long operator, and how fast it
 stops, is not answerable here: the first PG+AGE cell on the mini is the real-engine evidence.
 """
+
 import io
 import json
 import re
@@ -61,9 +62,9 @@ class _FakeConn:
     """
 
     def __init__(self, cost=lambda sql: 0.0, fail=None):
-        self.log = []              # every statement, in order
-        self.timeout_ms = None     # the session's statement_timeout now
-        self.seen_limits = []      # the statement_timeout in force when each cypher() statement started
+        self.log = []  # every statement, in order
+        self.timeout_ms = None  # the session's statement_timeout now
+        self.seen_limits = []  # the statement_timeout in force when each cypher() statement started
         self.cost, self.fail = cost, fail
         self.closed = False
 
@@ -84,7 +85,7 @@ class _FakeConn:
             time.sleep(self.timeout_ms / 1000.0)
             raise _Canceled()
         time.sleep(d)
-        return _Result([("7",) * 5])       # agtype text; run_cypher zips it onto the RETURN aliases
+        return _Result([("7",) * 5])  # agtype text; run_cypher zips it onto the RETURN aliases
 
     def close(self):
         self.closed = True
@@ -99,13 +100,14 @@ def _pg(conn):
 
 # ---- the adapter, against a fake connection --------------------------------------------------------------------------
 
+
 def test_the_olap_limit_is_set_before_the_statement_and_reset_after_it():
     conn = _FakeConn()
     ad = _pg(conn)
     ad.olap_limit_s = 300
     assert ad.run_olap(TRI) == [{"n": 7}]
     assert [conn.log[0], conn.log[-1]] == ["SET statement_timeout = 300000", "RESET statement_timeout"]
-    assert len(conn.log) == 3 and "cypher(" in conn.log[1]          # the one statement the lane text is
+    assert len(conn.log) == 3 and "cypher(" in conn.log[1]  # the one statement the lane text is
     assert conn.seen_limits == [300000] and conn.timeout_ms is None
 
 
@@ -116,7 +118,7 @@ def test_the_limit_is_reset_when_the_server_cuts_the_statement_too():
     with pytest.raises(G.QueryKilled):
         ad.run_olap(TRI)
     assert conn.log[0] == "SET statement_timeout = 50" and conn.log[-1] == "RESET statement_timeout"
-    assert conn.timeout_ms is None                                      # the next statement is not cut by this one's limit
+    assert conn.timeout_ms is None  # the next statement is not cut by this one's limit
 
 
 def test_sqlstate_57014_with_the_statement_timeout_text_is_a_killed_query_and_other_errors_still_raise():
@@ -124,9 +126,11 @@ def test_sqlstate_57014_with_the_statement_timeout_text_is_a_killed_query_and_ot
     ad.olap_limit_s = 1
     with pytest.raises(G.QueryKilled):
         ad.run_olap(TRI)
-    for err in (_Canceled("relation \"l2g.Person\" does not exist", sqlstate="42P01"),    # a real failure
-                _Canceled("canceling statement due to user request"),                    # pg_cancel_backend: 57014, not our limit
-                ConnectionError("reset by peer")):
+    for err in (
+        _Canceled('relation "l2g.Person" does not exist', sqlstate="42P01"),  # a real failure
+        _Canceled("canceling statement due to user request"),  # pg_cancel_backend: 57014, not our limit
+        ConnectionError("reset by peer"),
+    ):
         ad = _pg(_FakeConn(fail=err))
         ad.olap_limit_s = 1
         with pytest.raises(Exception) as ei:
@@ -135,7 +139,9 @@ def test_sqlstate_57014_with_the_statement_timeout_text_is_a_killed_query_and_ot
     assert G.is_pg_statement_timeout(_Canceled())
     assert not G.is_pg_statement_timeout(_Canceled("canceling statement due to user request"))
     assert not G.is_pg_statement_timeout(_Canceled("canceling statement due to statement timeout", sqlstate="57P01"))
-    assert not G.is_pg_statement_timeout(ValueError("canceling statement due to statement timeout"))   # no SQLSTATE at all
+    assert not G.is_pg_statement_timeout(
+        ValueError("canceling statement due to statement timeout")
+    )  # no SQLSTATE at all
 
 
 def test_no_limit_means_the_call_is_the_old_one():
@@ -144,7 +150,7 @@ def test_no_limit_means_the_call_is_the_old_one():
     assert ad.olap_limit_s is None and ad.visited_limit_s is None
     ad.run_olap(TRI)
     ad.run_visited(1)
-    assert len(conn.log) == 2 and not any("statement_timeout" in s for s in conn.log)     # no SET, no RESET
+    assert len(conn.log) == 2 and not any("statement_timeout" in s for s in conn.log)  # no SET, no RESET
     assert conn.seen_limits == [None, None]
 
 
@@ -170,6 +176,7 @@ ANSWER = {"point": [{"name": "p", "age": 40}], "hop1": [{"n": 3, "a": 41.0}], "h
 def _stub_for(conn):
     """A PgAgeGraph whose connection is `conn` and whose load and interactive reads are stand-ins: run_visited and run_olap are
     the adapter's own, which is what these tests are about."""
+
     class _PgStub(L.PgAgeGraph):
         name = "stub_pgage"
         version = "stub"
@@ -207,6 +214,7 @@ def _stub_for(conn):
 
         def edge_scan(self, id_from):
             return []
+
     return _PgStub
 
 
@@ -220,10 +228,14 @@ def lane(monkeypatch, tmp_path):
         for k, v in env.items():
             monkeypatch.setenv(k, str(v))
         out = tmp_path / "row.json"
-        monkeypatch.setattr(sys, "argv", ["l2_graph.py", "--backend", stub.name, "--workload", workload,
-                                           "--scale", "micro", "--out", str(out)])
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["l2_graph.py", "--backend", stub.name, "--workload", workload, "--scale", "micro", "--out", str(out)],
+        )
         L.main()
         return json.loads(out.read_text())
+
     return run
 
 
@@ -237,22 +249,25 @@ def test_the_probe_stops_at_its_budget_and_records_a_censored_answer_not_a_parti
     assert row["hop3_visited_error"].startswith("QueryKilled") and "statement_timeout" in row["hop3_visited_error"]
     assert row["hop3_visited_censored"] is True
     digest = row["res_hop3_visited_digest"]
-    n_ids = row["hop3_visited_n_ids"]                                         # the probes that answered are still counted
-    assert n_ids in (1, 2)                                                    # 2 unless the host stalled for 50 ms in between
+    n_ids = row["hop3_visited_n_ids"]  # the probes that answered are still counted
+    assert n_ids in (1, 2)  # 2 unless the host stalled for 50 ms in between
     assert bench_common.is_censored_answer(digest) and "probe budget" in digest and f"{n_ids} of 20" in digest
     assert row["res_hop3_visited_sample"] == digest and row["res_hop3_visited_n"] is None
     assert "statement_timeout" in row["hop3_visited_server_limit"]
     limits = list(conn.seen_limits)
     assert len(limits) == n_ids + 1 and all(x is not None and 0 < x <= 250 for x in limits)
-    assert limits == sorted(limits, reverse=True)                              # each probe is given what is left, not the whole budget
-    assert conn.timeout_ms is None                                            # reset: the writes and the read-back are not cut by it
+    assert limits == sorted(limits, reverse=True)  # each probe is given what is left, not the whole budget
+    assert conn.timeout_ms is None  # reset: the writes and the read-back are not cut by it
 
 
 def test_a_probe_that_finishes_inside_its_budget_is_unchanged(lane):
     conn = _FakeConn()
     row = lane(_stub_for(conn), BENCH_GRAPH_READ_BUDGET_S=1)
     assert row["hop3_visited_n_ids"] == G.VISITED_SAMPLE == len(conn.seen_limits)
-    assert not bench_common.is_censored_answer(row["res_hop3_visited_digest"]) and row["res_hop3_visited_n"] == G.VISITED_SAMPLE
+    assert (
+        not bench_common.is_censored_answer(row["res_hop3_visited_digest"])
+        and row["res_hop3_visited_n"] == G.VISITED_SAMPLE
+    )
     assert "hop3_visited_censored" not in row and "hop3_visited_error" not in row
     assert row["hop3_visited_budget_s"] == 0.25
 
@@ -262,7 +277,7 @@ def test_a_probe_with_no_server_limit_that_runs_over_its_budget_stops_between_pr
         name = "stub_slow_probe"
         version = "stub"
         QUERY_LANGUAGE = "stub"
-        VISITED_PROBE_LIMIT = True          # asks for the budget but has no server-side way to enforce it mid-query
+        VISITED_PROBE_LIMIT = True  # asks for the budget but has no server-side way to enforce it mid-query
         N = []
 
         def connect(self):
@@ -299,9 +314,13 @@ def test_a_probe_with_no_server_limit_that_runs_over_its_budget_stops_between_pr
 
     row = lane(_Slow, BENCH_GRAPH_READ_BUDGET_S=1)
     assert 2 <= len(_Slow.N) <= 3 and all(0 < x <= 0.25 for x in _Slow.N)
-    assert row["hop3_visited_censored"] is True and "hop3_visited_error" not in row   # no error: the budget ran out between probes
-    assert "probe budget" in row["res_hop3_visited_digest"] and bench_common.is_censored_answer(row["res_hop3_visited_digest"])
-    assert _Slow.N == sorted(_Slow.N, reverse=True)                           # each probe is handed what is left
+    assert (
+        row["hop3_visited_censored"] is True and "hop3_visited_error" not in row
+    )  # no error: the budget ran out between probes
+    assert "probe budget" in row["res_hop3_visited_digest"] and bench_common.is_censored_answer(
+        row["res_hop3_visited_digest"]
+    )
+    assert _Slow.N == sorted(_Slow.N, reverse=True)  # each probe is handed what is left
 
 
 def _plain_stub(visit):
@@ -344,6 +363,7 @@ def _plain_stub(visit):
 
         def edge_scan(self, id_from):
             return []
+
     return _Plain
 
 
@@ -352,8 +372,10 @@ def test_another_engine_gets_no_probe_budget_and_no_new_field_when_the_probe_ans
     row = lane(stub, BENCH_GRAPH_READ_BUDGET_S=1)
     assert stub.LIMITS == [None] * G.VISITED_SAMPLE
     assert row["hop3_visited_n_ids"] == G.VISITED_SAMPLE and row["res_hop3_visited_n"] == G.VISITED_SAMPLE
-    assert not any(k in row for k in ("hop3_visited_budget_s", "hop3_visited_censored", "hop3_visited_server_limit",
-                                       "hop3_visited_error"))
+    assert not any(
+        k in row
+        for k in ("hop3_visited_budget_s", "hop3_visited_censored", "hop3_visited_server_limit", "hop3_visited_error")
+    )
 
 
 def test_a_probe_error_on_any_engine_is_a_censored_answer_and_not_a_digest_of_the_partial_list(lane):
@@ -361,6 +383,7 @@ def test_a_probe_error_on_any_engine_is_a_censored_answer_and_not_a_digest_of_th
         if n == 3:
             raise ValueError("connection lost")
         return [{"n": 5}]
+
     row = lane(_plain_stub(visit), BENCH_GRAPH_READ_BUDGET_S=1)
     assert row["hop3_visited_error"] == "ValueError: connection lost"
     assert row["hop3_visited_n_ids"] == 2 and row["hop3_visited_censored"] is True
@@ -372,7 +395,9 @@ def test_a_probe_error_on_any_engine_is_a_censored_answer_and_not_a_digest_of_th
 def test_the_analytics_lane_hands_pgage_the_budget_and_a_killed_query_is_a_censored_cell(lane):
     conn = _FakeConn(cost=lambda sql: 5.0 if G.OLAP_QUERIES[TRI] in sql else 0.0)
     row = lane(_stub_for(conn), workload="olap", BENCH_GRAPH_OLAP_BUDGET_S="0.3")
-    assert row["olap_server_limit"] == L.PgAgeGraph.SERVER_LIMIT_STAMP and "statement_timeout" in row["olap_server_limit"]
+    assert (
+        row["olap_server_limit"] == L.PgAgeGraph.SERVER_LIMIT_STAMP and "statement_timeout" in row["olap_server_limit"]
+    )
     assert row[f"{TRI}_server_limit_s"] == 0.3 == row[f"{TRI}_budget_s"]
     assert "statement_timeout" in row[f"{TRI}_server_killed"] and "cold pass" in row[f"{TRI}_server_killed"]
     assert row[f"{TRI}_censored"] is True and row[f"{TRI}_iters"] == 0
@@ -381,29 +406,54 @@ def test_the_analytics_lane_hands_pgage_the_budget_and_a_killed_query_is_a_censo
     assert row["top_degree_iters"] == 3 and row["res_top_degree_n"] == 1 and "top_degree_server_killed" not in row
     assert set(conn.seen_limits) == {300} and conn.timeout_ms is None
     sets = [s for s in conn.log if s.startswith("SET ")]
-    assert len(sets) == len(conn.seen_limits) == conn.log.count("RESET statement_timeout")     # one SET and one RESET per statement
+    assert (
+        len(sets) == len(conn.seen_limits) == conn.log.count("RESET statement_timeout")
+    )  # one SET and one RESET per statement
 
 
 def test_the_new_row_fields_have_a_registry_entry_in_page_check(lane):
     conn = _FakeConn(cost=lambda sql: 0.1 if "count(DISTINCT" in sql else (5.0 if G.OLAP_QUERIES[TRI] in sql else 0.0))
     oltp = lane(_stub_for(conn), BENCH_GRAPH_READ_BUDGET_S=1)
-    olap = lane(_stub_for(_FakeConn(cost=lambda sql: 5.0 if G.OLAP_QUERIES[TRI] in sql else 0.0)), workload="olap",
-                BENCH_GRAPH_OLAP_BUDGET_S="0.3")
-    new = [k for r in (oltp, olap) for k in r
-           if k.startswith("hop3_visited_") or k == "olap_server_limit" or k.endswith(("_server_killed", "_server_limit_s"))]
-    assert {"hop3_visited_budget_s", "hop3_visited_censored", "hop3_visited_server_limit", "hop3_visited_error",
-            "olap_server_limit", f"{TRI}_server_killed", f"{TRI}_server_limit_s"} <= set(new)
+    olap = lane(
+        _stub_for(_FakeConn(cost=lambda sql: 5.0 if G.OLAP_QUERIES[TRI] in sql else 0.0)),
+        workload="olap",
+        BENCH_GRAPH_OLAP_BUDGET_S="0.3",
+    )
+    new = [
+        k
+        for r in (oltp, olap)
+        for k in r
+        if k.startswith("hop3_visited_")
+        or k == "olap_server_limit"
+        or k.endswith(("_server_killed", "_server_limit_s"))
+    ]
+    assert {
+        "hop3_visited_budget_s",
+        "hop3_visited_censored",
+        "hop3_visited_server_limit",
+        "hop3_visited_error",
+        "olap_server_limit",
+        f"{TRI}_server_killed",
+        f"{TRI}_server_limit_s",
+    } <= set(new)
     for k in new:
         assert P._not_printed_reason(k), f"{k} is a measured row field with no registry entry in page_check.NOT_PRINTED"
-    assert "probe" in P._not_printed_reason("hop3_visited_budget_s")             # its own entry, not only the diagnostics family
+    assert "probe" in P._not_printed_reason("hop3_visited_budget_s")  # its own entry, not only the diagnostics family
     assert "probe" in P._not_printed_reason("hop3_visited_censored")
 
 
 def test_a_censored_probe_answer_is_listed_by_the_equivalence_gate_where_a_partial_digest_failed_it(lane):
     conn = _FakeConn(cost=lambda sql: 0.1)
     row = lane(_stub_for(conn), BENCH_GRAPH_READ_BUDGET_S=1)
-    base = {"lane": "l2", "scale": "micro", "workload": "oltp", "rc": 0, "rep": 1, "instrument": E.REQUIRED_INSTRUMENT,
-            "durability_class": "relaxed"}
+    base = {
+        "lane": "l2",
+        "scale": "micro",
+        "workload": "oltp",
+        "rc": 0,
+        "rep": 1,
+        "instrument": E.REQUIRED_INSTRUMENT,
+        "durability_class": "relaxed",
+    }
     full = {}
     bench_common.record_result(full, "hop3_visited", [(i, 5) for i in range(G.VISITED_SAMPLE)], **G.VISITED_DIGEST)
     partial = {}
@@ -426,23 +476,38 @@ def test_a_censored_probe_answer_is_listed_by_the_equivalence_gate_where_a_parti
 
 # ---- confinement: only PgAgeGraph changed -----------------------------------------------------------------------------
 
+
 def test_the_server_side_limit_census_names_pgage_and_no_other_adapter_gained_one():
     declared = {L.ArangoGraph, L.MongoGraph, L.MemgraphGraph, L.PgAgeGraph}
     assert {c for c in L.ADAPTERS.values() if c.SERVER_SIDE_LIMIT is True} == declared
-    assert L.PgAgeGraph.SERVER_LIMIT_NAME == "statement_timeout" and "statement_timeout" in L.PgAgeGraph.SERVER_LIMIT_STAMP
+    assert (
+        L.PgAgeGraph.SERVER_LIMIT_NAME == "statement_timeout" and "statement_timeout" in L.PgAgeGraph.SERVER_LIMIT_STAMP
+    )
     for name, cls in L.ADAPTERS.items():
         if cls is not L.PgAgeGraph:
-            assert getattr(cls, "VISITED_PROBE_LIMIT", False) is False, name       # no other engine is handed a probe budget
+            assert getattr(cls, "VISITED_PROBE_LIMIT", False) is False, name  # no other engine is handed a probe budget
             assert getattr(cls, "visited_limit_s", None) is None, name
 
 
 def test_every_other_adapters_probe_and_analytics_methods_are_the_ones_it_had():
     # By class, from origin/main: who OVERRIDES the two methods. A new override on any other adapter is a change to it.
     assert {c.__name__ for c in L.ADAPTERS.values() if "run_visited" in vars(c)} == {
-        "DuckpgqGraph", "SurrealGraph", "ArangoGraph", "MongoGraph", "PgAgeGraph"}
+        "DuckpgqGraph",
+        "SurrealGraph",
+        "ArangoGraph",
+        "MongoGraph",
+        "PgAgeGraph",
+    }
     assert {c.__name__ for c in L.ADAPTERS.values() if "run_olap" in vars(c)} == {
-        "MemgraphGraph", "FalkorGraph", "LadybugGraph", "DuckpgqGraph", "SurrealGraph", "ArangoGraph", "MongoGraph",
-        "PgAgeGraph"}
+        "MemgraphGraph",
+        "FalkorGraph",
+        "LadybugGraph",
+        "DuckpgqGraph",
+        "SurrealGraph",
+        "ArangoGraph",
+        "MongoGraph",
+        "PgAgeGraph",
+    }
     for cls in L.ADAPTERS.values():
         if cls is L.PgAgeGraph:
             continue
@@ -452,6 +517,7 @@ def test_every_other_adapters_probe_and_analytics_methods_are_the_ones_it_had():
 
 
 # ---- the PHASE line: a clock only when BENCH_PHASE_TS=1 ---------------------------------------------------------------
+
 
 def _beat(monkeypatch, ts):
     monkeypatch.delenv("BENCH_MEMPROBE_DIR", raising=False)
@@ -469,8 +535,8 @@ def test_the_phase_line_is_exactly_the_old_one_without_the_stamp(monkeypatch):
     beat, buf = _beat(monkeypatch, None)
     beat.mark("visited-probe-start", n=20)
     beat.mark("reads-done")
-    assert buf.getvalue() == "PHASE visited-probe-start n=20 rss=12.5MiB\nPHASE reads-done rss=12.5MiB\n"    # golden
-    for off in ("", "0", "true"):                    # only the value 1 turns it on
+    assert buf.getvalue() == "PHASE visited-probe-start n=20 rss=12.5MiB\nPHASE reads-done rss=12.5MiB\n"  # golden
+    for off in ("", "0", "true"):  # only the value 1 turns it on
         beat, buf = _beat(monkeypatch, off)
         beat.mark("reads-done")
         assert buf.getvalue() == "PHASE reads-done rss=12.5MiB\n", off
@@ -483,18 +549,22 @@ def test_the_running_beat_is_exactly_the_old_one_without_the_stamp(monkeypatch):
     lines = buf.getvalue().splitlines()
     running = [x for x in lines if "-running" in x]
     assert running and all(re.fullmatch(r"PHASE build-running t=[0-9.]+s rss=12\.5MiB", x) for x in running)
-    assert lines[0] == "PHASE build-start rss=12.5MiB" and re.fullmatch(r"PHASE build-done t=[0-9.]+s rss=12\.5MiB", lines[-1])
+    assert lines[0] == "PHASE build-start rss=12.5MiB" and re.fullmatch(
+        r"PHASE build-done t=[0-9.]+s rss=12\.5MiB", lines[-1]
+    )
 
 
 def test_with_the_stamp_every_phase_line_ends_in_a_utc_wall_clock(monkeypatch):
     beat, buf = _beat(monkeypatch, "1")
     beat.mark("visited-probe-start", n=20)
-    assert re.fullmatch(r"PHASE visited-probe-start n=20 rss=12\.5MiB ts=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", buf.getvalue().strip())
+    assert re.fullmatch(
+        r"PHASE visited-probe-start n=20 rss=12\.5MiB ts=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", buf.getvalue().strip()
+    )
     beat, buf = _beat(monkeypatch, "1")
     with beat.phase("build"):
         time.sleep(0.2)
     lines = buf.getvalue().splitlines()
     assert len(lines) >= 3 and all(re.search(r" ts=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", x) for x in lines)
-    assert any("-running" in x for x in lines)                                 # the heartbeat carries it too
+    assert any("-running" in x for x in lines)  # the heartbeat carries it too
     old = re.sub(r" ts=\S+$", "", lines[0])
-    assert old == "PHASE build-start rss=12.5MiB"                              # the stamp is the whole difference
+    assert old == "PHASE build-start rss=12.5MiB"  # the stamp is the whole difference

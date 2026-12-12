@@ -55,7 +55,13 @@ Output: the median of the PER-ROUND ratios B/A (time) or A/B (rate), so >1 means
 count or by more than 5 C, or because an arm overlapped other benchmark load (OTHER-BENCH). VERDICT: "B better" / "B worse" only when the interval excludes 1.0 and at least 7 clean pairs remain,
 otherwise "no detectable difference" (or "too few clean pairs"). Quote the interval, never a single percentage.
 """
-import bisect, json, math, random, statistics, sys
+
+import bisect
+import json
+import math
+import random
+import statistics
+import sys
 
 
 def non_sibling_cores(x):
@@ -66,12 +72,14 @@ def non_sibling_cores(x):
 
 def non_sibling_roots(x):
     """other_bench_roots ("uv(1689531)=1.31") less the roots wholly on a sibling lane (other_bench_sibling_roots "compare2:uv(1689531)=1.31": same name, same cores to 0.01)."""
+
     def split(q):
         name, _, cores = str(q).partition("=")
         try:
             return name, float(cores)
         except ValueError:
             return name, None
+
     sib = [split(str(q).partition(":")[2]) for q in x.get("other_bench_sibling_roots", [])]
     out = []
     for q in x.get("other_bench_roots", []):
@@ -85,35 +93,50 @@ def main():
     args = sys.argv[1:]
     path = args[0]
     higher = "--higher-is-better" in args
-    rows = [json.loads(l) for l in open(path) if l.strip()]
+    rows = [json.loads(ln) for ln in open(path) if ln.strip()]
     collided, unknown, other, sibling = set(), set(), set(), set()
-    keep_other = "--keep-other-bench" in args   # re-scoring only: overlapped rounds stay in their pairs (default: the pair is dropped)
-    other_arms = {}                             # (round, arm) -> the heavy roots; the pair of such a round is dropped below with reason OTHER-BENCH
+    keep_other = (
+        "--keep-other-bench" in args
+    )  # re-scoring only: overlapped rounds stay in their pairs (default: the pair is dropped)
+    other_arms = {}  # (round, arm) -> the heavy roots; the pair of such a round is dropped below with reason OTHER-BENCH
     cli_own = {int(q) for q in args[args.index("--own") + 1].split(",") if q} if "--own" in args else set()
-    root_pid = lambda q: int(q[q.rindex("(") + 1:-1])   # "containerd-shim(1641624)" -> 1641624
+
+    def root_pid(q):
+        return int(q[q.rindex("(") + 1 : -1])  # "containerd-shim(1641624)" -> 1641624
+
     if "--noise" in args:
-        samples = [json.loads(l) for l in open(args[args.index("--noise") + 1]) if l.strip()]
+        samples = [json.loads(ln) for ln in open(args[args.index("--noise") + 1]) if ln.strip()]
         noisy = [r["ts"] for r in samples if r.get("noisy")]
         every = sorted(r["ts"] for r in samples)
-        by_ts = sorted(samples, key=lambda x: x.get("ts", 0))   # window lookups by bisect: the log holds weeks of 5 s samples
+        by_ts = sorted(
+            samples, key=lambda x: x.get("ts", 0)
+        )  # window lookups by bisect: the log holds weeks of 5 s samples
         ts_key = [x.get("ts", 0) for x in by_ts]
         kept = []
         for r in rows:
             if "t0" in r and "t1" in r:
-                win = by_ts[bisect.bisect_left(ts_key, r["t0"] - 5):bisect.bisect_right(ts_key, r["t1"] + 5)]
+                win = by_ts[bisect.bisect_left(ts_key, r["t0"] - 5) : bisect.bisect_right(ts_key, r["t1"] + 5)]
                 own = cli_own | set(r.get("own_pids", []))
-                def foreign_roots(x):   # the sample's timed roots minus the study's declared own ones; samples without the root list keep the sampler's count
+
+                def foreign_roots(
+                    x,
+                ):  # the sample's timed roots minus the study's declared own ones; samples without the root list keep the sampler's count
                     if "timed_roots" not in x:
                         return ["?"] * (x.get("timed_trees") or 0)
                     return [q for q in x["timed_roots"] if root_pid(q) not in own]
+
                 hit = [x for x in win if len(foreign_roots(x)) >= 2]
                 if hit:
                     roots = sorted({q for x in hit for q in foreign_roots(x)})
-                    print(f"noise: dropped round {r.get('round')} arm {r.get('arm')} (COLLISION: {len(roots)} timed trees at once {roots[:4]}{'; own roots not counted ' + str(sorted(own)) if own else ''})")
+                    print(
+                        f"noise: dropped round {r.get('round')} arm {r.get('arm')} (COLLISION: {len(roots)} timed trees at once {roots[:4]}{'; own roots not counted ' + str(sorted(own)) if own else ''})"
+                    )
                     collided.add(int(r.get("round", 0)))
                     continue
                 if any((x.get("other_bench_sibling_cores") or 0) > 0 for x in win):
-                    sibling.add(int(r.get("round", 0)))   # load pinned inside an accepted compare lane (humem-ops#767): kept
+                    sibling.add(
+                        int(r.get("round", 0))
+                    )  # load pinned inside an accepted compare lane (humem-ops#767): kept
                 hit = [x for x in win if non_sibling_cores(x) > 0.5]
                 if hit:
                     heavy = sorted({q for x in hit for q in non_sibling_roots(x)})
@@ -131,8 +154,16 @@ def main():
                 continue
             if "t0" in r and "t1" in r and any(r["t0"] - 5 <= t <= r["t1"] + 5 for t in noisy):
                 bad = [x for x in samples if x.get("noisy") and r["t0"] - 5 <= x["ts"] <= r["t1"] + 5]
-                why = "camera or microphone open" if any(x.get("camera") for x in bad) else "machine slept" if any((x.get("slept_s") or 0) > 1.0 for x in bad) else \
-                    "foreign CPU over half a core " + str(max((max(x.get("foreign", {}).values(), default=0) for x in bad), default=0)) if bad else "noisy sample"
+                why = (
+                    "camera or microphone open"
+                    if any(x.get("camera") for x in bad)
+                    else "machine slept"
+                    if any((x.get("slept_s") or 0) > 1.0 for x in bad)
+                    else "foreign CPU over half a core "
+                    + str(max((max(x.get("foreign", {}).values(), default=0) for x in bad), default=0))
+                    if bad
+                    else "noisy sample"
+                )
                 print(f"noise: dropped round {r.get('round')} arm {r.get('arm')} (NOISY: {why})")
                 continue
             kept.append(r)
@@ -147,7 +178,9 @@ def main():
         p = by_round[k]
         if "A" not in p or "B" not in p:
             unpaired.append(k)
-            print(f"pair: round {k} unpaired (arm {'B' if 'A' in p else 'A'} missing: dropped above as noise, or never ran)")
+            print(
+                f"pair: round {k} unpaired (arm {'B' if 'A' in p else 'A'} missing: dropped above as noise, or never ran)"
+            )
             continue
         a, b = p["A"], p["B"]
         ob = [(arm, other_arms[(k, arm)]) for arm in ("A", "B") if (k, arm) in other_arms]
@@ -175,22 +208,36 @@ def main():
         # bit. A round without it counts as 2 cores, today's behaviour, and the THROTTLE reason says so. Arms that record different ncores
         # are not comparable by share: the pair falls back to the same 2-core rule and the reason says that.
         if "throttle_ms" in a and "throttle_ms" in b and "t0" in a and "t1" in a and "t0" in b and "t1" in b:
+
             def timed_cores(r):
                 n = r.get("ncores", r.get("throttle_cores"))
                 n = len(n) if isinstance(n, (list, tuple)) else n
                 return int(n) if isinstance(n, (int, float)) and n >= 1 else None
+
             na, nb = timed_cores(a), timed_cores(b)
             nc = na if na is not None and na == nb else 2
-            share = lambda r: r["throttle_ms"] / (max(1.0, 1000.0 * (r["t1"] - r["t0"])) * nc / 2)
+
+            def share(r):
+                return r["throttle_ms"] / (max(1.0, 1000.0 * (r["t1"] - r["t0"])) * nc / 2)
+
             mismatch = abs(share(a) - share(b)) > 0.01
-            note = "" if nc != 2 or (na == 2 and nb == 2) else "; ncores not recorded, counted as 2" if na is None and nb is None else f"; ncores differ between arms (A {na}, B {nb}), counted as 2"
+            note = (
+                ""
+                if nc != 2 or (na == 2 and nb == 2)
+                else "; ncores not recorded, counted as 2"
+                if na is None and nb is None
+                else f"; ncores differ between arms (A {na}, B {nb}), counted as 2"
+            )
             per = f" per 2 of {nc} timed cores" if nc != 2 else ""
             why = f"THROTTLE: throttled share of wall time{per} A {share(a) * 100:.1f}% vs B {share(b) * 100:.1f}%, more than 1 point apart{note}"
         else:
             mismatch = a.get("throttle", 0) != b.get("throttle", 0)
             why = f"THROTTLE: throttle count A {a.get('throttle', 0)} vs B {b.get('throttle', 0)}"
         if not mismatch and abs(a.get("pkg_c", 0) - b.get("pkg_c", 0)) > 5:
-            mismatch, why = True, f"TEMP: start temperature A {a.get('pkg_c', 0)} C vs B {b.get('pkg_c', 0)} C, more than 5 C apart"
+            mismatch, why = (
+                True,
+                f"TEMP: start temperature A {a.get('pkg_c', 0)} C vs B {b.get('pkg_c', 0)} C, more than 5 C apart",
+            )
         if mismatch:
             dropped.append(k)
             reasons[why.split(":")[0]] = reasons.get(why.split(":")[0], 0) + 1
@@ -204,14 +251,25 @@ def main():
     elif unknown:
         print(f"collision check: unknown for {len(unknown)} round(s) (the noise samples there carry no timed_trees)")
     if other:
-        print(f"OTHER-BENCH: {len(other)} round(s) overlapped other benchmark load on non-timed cores {sorted(other)}" + ("; KEPT in their pairs (--keep-other-bench: re-scoring only, not a reportable number)" if keep_other else ""))
+        print(
+            f"OTHER-BENCH: {len(other)} round(s) overlapped other benchmark load on non-timed cores {sorted(other)}"
+            + (
+                "; KEPT in their pairs (--keep-other-bench: re-scoring only, not a reportable number)"
+                if keep_other
+                else ""
+            )
+        )
     if sibling:
         print(f"SIBLING-LANE: {len(sibling)} round(s) overlapped an accepted compare lane, kept {sorted(sibling)}")
     print(f"clean pairs {n}, dropped {len(dropped)} {dropped if dropped else ''}")
     if reasons:
         print("dropped by reason: " + ", ".join(f"{k} {v}" for k, v in sorted(reasons.items())))
     # a collision makes the whole study weak: the VERDICT line must not read as a result (scorers and people grep "VERDICT: B better/worse")
-    verdict = (lambda t: print(f"VERDICT: WEAK, not reportable (COLLISION in {len(collided)} round(s); would read: {t})")) if collided else (lambda t: print(f"VERDICT: {t}"))
+    verdict = (
+        (lambda t: print(f"VERDICT: WEAK, not reportable (COLLISION in {len(collided)} round(s); would read: {t})"))
+        if collided
+        else (lambda t: print(f"VERDICT: {t}"))
+    )
     if n < 7:
         verdict("too few clean pairs (need >= 7)")
         return
@@ -222,7 +280,7 @@ def main():
     worse = sum(1 for x in pairs if x > 1)
     better = sum(1 for x in pairs if x < 1)
     m = worse + better
-    tail = sum(math.comb(m, i) for i in range(0, min(worse, better) + 1)) / 2 ** m if m else 1.0
+    tail = sum(math.comb(m, i) for i in range(0, min(worse, better) + 1)) / 2**m if m else 1.0
     p = min(1.0, 2 * tail)
     print(f"median ratio B vs A {med:.3f}  95% CI [{lo:.3f}, {hi:.3f}]  (>1 = B worse)")
     print(f"sign test: B worse in {worse}, better in {better} of {n} pairs, p = {p:.3g}")
@@ -232,6 +290,7 @@ def main():
         verdict(f"B worse by {(lo - 1) * 100:.0f} to {(hi - 1) * 100:.0f} percent")
     else:
         verdict("no detectable difference")
+
 
 if __name__ == "__main__":
     main()

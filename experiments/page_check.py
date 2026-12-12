@@ -73,8 +73,7 @@ def _lane_has_rows(lane, workload=None):
             with open(path, newline="", encoding="utf-8") as fh:
                 for r in csv.DictReader(fh):
                     if r.get("lane"):
-                        _LANE_ROWS_CACHE[(r["lane"], str(r.get("workload")),
-                                          str(r.get("backend")))] += 1
+                        _LANE_ROWS_CACHE[(r["lane"], str(r.get("workload")), str(r.get("backend")))] += 1
         except OSError:
             pass
     # A COMPLETE CELL, NOT A ROW. The graph lane has thousands of `oltp` rows
@@ -84,7 +83,7 @@ def _lane_has_rows(lane, workload=None):
     # having rows says nothing about whether a particular TABLE's workload was
     # measured; the table needs at least one backend with a full set of
     # repetitions behind it.
-    want = 2   # two repetitions is already more than a stopped stage leaves
+    want = 2  # two repetitions is already more than a stopped stage leaves
     for (ln, wl, _be), n in _LANE_ROWS_CACHE.items():
         if ln != lane:
             continue
@@ -111,6 +110,7 @@ _PAGE = None
 
 class _PageCells:
     """Callable accessor over the exported JSON for the page-derived pins."""
+
     def __init__(self, payload):
         self.t = {t["id"]: t for t in payload.get("tables", [])}
 
@@ -121,19 +121,23 @@ class _PageCells:
         raise KeyError((table, backend, scale, column))
 
     def max(self, table, scale, column):
-        vals = [float(e["metrics"][column]["median"]) for e in self.t[table]["entries"]
-                if str(e.get("scale")) == str(scale) and column in e["metrics"]]
+        vals = [
+            float(e["metrics"][column]["median"])
+            for e in self.t[table]["entries"]
+            if str(e.get("scale")) == str(scale) and column in e["metrics"]
+        ]
         return max(vals)
+
 
 # The site checkout holds the page model the results page serves (src/data/dbbench/<run>.json; its "dataset" is the payload the tables
 # read). BENCH_SITE_DIR wins, because the repos are only siblings in a clone and a worktree is not; BENCH_PAGE_RUN names the run
 # (default: the newest). refresh_web_page exports both for the publish it is running.
-_SITE = Path(os.environ.get("BENCH_SITE_DIR")
-             or Path(__file__).resolve().parents[1].parent / "humem.ai")
+_SITE = Path(os.environ.get("BENCH_SITE_DIR") or Path(__file__).resolve().parents[1].parent / "humem.ai")
 
 
 def _live_run() -> str:
     import page_build
+
     return os.environ.get("BENCH_PAGE_RUN") or page_build.latest_run()
 
 
@@ -156,12 +160,12 @@ DENSE_10M = {
     # page label                  T5 row label            cold warm recall
     "ArcadeDB (embedded, fp32)": ("ArcadeDB (emb, fp32)", 1, 2, 4),
     "ArcadeDB (embedded, int8)": ("ArcadeDB (emb, int8)", 1, 2, 4),
-    "ArcadeDB (server, fp32)":   ("ArcadeDB (srv, fp32)", 1, 2, 4),
-    "Qdrant (fp32)":             ("Qdrant (fp32)", 1, 2, 4),
-    "Chroma (fp32)":             ("Chroma (fp32)", 1, 2, 4),
-    "DuckDB VSS (fp32)":         ("DuckDB-VSS (fp32)", 1, 2, 4),
-    "LanceDB (int8)":            ("LanceDB (int8)", 1, 2, 4),
-    "Milvus (fp32)":             ("Milvus (fp32)", 1, 2, 4),
+    "ArcadeDB (server, fp32)": ("ArcadeDB (srv, fp32)", 1, 2, 4),
+    "Qdrant (fp32)": ("Qdrant (fp32)", 1, 2, 4),
+    "Chroma (fp32)": ("Chroma (fp32)", 1, 2, 4),
+    "DuckDB VSS (fp32)": ("DuckDB-VSS (fp32)", 1, 2, 4),
+    "LanceDB (int8)": ("LanceDB (int8)", 1, 2, 4),
+    "Milvus (fp32)": ("Milvus (fp32)", 1, 2, 4),
 }
 
 
@@ -177,6 +181,7 @@ def _dense_cache_set_by_campaign():
     runs both. An empty set means nothing was pinned.
     """
     import csv as _csv
+
     frozen = _frozen_path()
     out = set()
     if not frozen.exists():
@@ -200,7 +205,7 @@ def _check_dense_10m(payload):
     # A page of two builds names the in-process ArcadeDB arms with their build ("ArcadeDB (embedded, fp32, JVM build)") and the paper table prints
     # them as "ArcadeDB (emb, fp32) [jvm]": rows are keyed by (label without the build, build) (humemai/mmdbbench#68).
     rows = {}
-    _outcome = set()      # labels whose page row is an OUTCOME row (a cell that failed or was censored): a declaration, nothing to compare (#89)
+    _outcome = set()  # labels whose page row is an OUTCOME row (a cell that failed or was censored): a declaration, nothing to compare (#89)
     for table in payload.get("tables", []):
         if table["id"] != "l3d":
             continue
@@ -218,8 +223,9 @@ def _check_dense_10m(payload):
         # table -- there is no tier to withhold. The rows decide,
         # the same way the lost-table check decides.
         if "l3d" not in _lanes_with_rows():
-            print("  no deep10m rows yet: the dense lane has no rows at this "
-                  "pin, so the cross-generator comparison lands with its stage")
+            print(
+                "  no deep10m rows yet: the dense lane has no rows at this pin, so the cross-generator comparison lands with its stage"
+            )
             return 0, 0
         print("  no deep10m rows on the page; the tier is withheld again")
         return 0, 1
@@ -228,13 +234,14 @@ def _check_dense_10m(payload):
     # arm the overlay does not hold is not owed a page row. The default landing holds all of them, so it owes all eight as before.
     import export_web as _EW
     import make_paper_tables as _MPT
+
     _held = set(_MPT.mp_arms_present(small=False))
     _owed = {_lab for _arm, _bk, _lab, _ours in _EW.DENSE_10M_ARMS if _arm in _held}
     _cells = []
     for label, (trow, ccol, wcol, rcol) in sorted(DENSE_10M.items()):
         if label not in _owed:
             continue
-        _builds = sorted((b for (l, b) in rows if l == label), key=str)
+        _builds = sorted((b for (ln_, b) in rows if ln_ == label), key=str)
         if not _builds:
             if label in _outcome:
                 print(f"  declared {label:26s} the page row is an outcome row (failed or censored): nothing to compare")
@@ -243,11 +250,22 @@ def _check_dense_10m(payload):
             bad += 1
             continue
         for _b in _builds:
-            _cells.append((label + (f" [{_b}]" if _b else ""), trow + (f" [{_b}]" if _b else ""), ccol, wcol, rcol, rows[(label, _b)]))
+            _cells.append(
+                (
+                    label + (f" [{_b}]" if _b else ""),
+                    trow + (f" [{_b}]" if _b else ""),
+                    ccol,
+                    wcol,
+                    rcol,
+                    rows[(label, _b)],
+                )
+            )
     for label, trow, ccol, wcol, rcol, m in _cells:
-        for name, col, key in (("cold", ccol, "cold p50 ms"),
-                               ("warm", wcol, "warm p50 ms"),
-                               ("recall", rcol, "recall@10")):
+        for name, col, key in (
+            ("cold", ccol, "cold p50 ms"),
+            ("warm", wcol, "warm p50 ms"),
+            ("recall", rcol, "recall@10"),
+        ):
             want = C.cell("t5_dense_ts.tex", trow, col)
             got = m.get(key, {}).get("median")
             if want is None or got is None:
@@ -259,11 +277,10 @@ def _check_dense_10m(payload):
             # the old 0.5%-of-value rule (0.0041) called it a DIFFER.
             _txt = C.cell_text(*(("t5_dense_ts.tex", trow, col)))
             _dec = len(_txt.split(".")[1]) if _txt and "." in _txt else 0
-            ok = abs(got - want) <= 0.5 * 10 ** -_dec + 1e-9
+            ok = abs(got - want) <= 0.5 * 10**-_dec + 1e-9
             checked += 1
             if not ok:
-                print(f"  DIFFER {label:28s} {name}: page={got:.6g} "
-                      f"paper={want:.6g}")
+                print(f"  DIFFER {label:28s} {name}: page={got:.6g} paper={want:.6g}")
                 bad += 1
     # The build cache is disclosed when a row records a cache that was SET, and
     # a sentence saying one was set is a false statement when none was
@@ -277,18 +294,22 @@ def _check_dense_10m(payload):
         checked += 1
         print(f"  build-cache disclosure present on the dense table (cache set to {sorted(set_to)})")
     elif set_to:
-        print(f"  MISSING the build-cache disclosure on the dense table: rows record the "
-              f"cache set to {sorted(set_to)} and the table does not say so")
+        print(
+            f"  MISSING the build-cache disclosure on the dense table: rows record the cache set to {sorted(set_to)} and the table does not say so"
+        )
         bad += 1
     elif said:
-        print("  FALSE build-cache disclosure on the dense table: it says the cache was "
-              "pinned and no row records one (graph_build_cache_configured is 0, the "
-              "engine default, on every ArcadeDB dense row)")
+        print(
+            "  FALSE build-cache disclosure on the dense table: it says the cache was "
+            "pinned and no row records one (graph_build_cache_configured is 0, the "
+            "engine default, on every ArcadeDB dense row)"
+        )
         bad += 1
     else:
         checked += 1
-        print("  build cache: every ArcadeDB dense row ran the engine default "
-              "(graph_build_cache_configured 0), so there is no pinned setting to disclose")
+        print(
+            "  build cache: every ArcadeDB dense row ran the engine default (graph_build_cache_configured 0), so there is no pinned setting to disclose"
+        )
     print(f"  {checked} DEEP-10M cells match the paper's table")
     return checked, bad
 
@@ -301,28 +322,45 @@ def _page_index(payload):
             for column, stat in entry.get("metrics", {}).items():
                 # A derived table's cell is text ({"text": ...}, the
                 # multi-model coverage table); it has no median to index.
-                out[(table["id"], entry["backend"], column)] = (
-                    stat.get("median") if isinstance(stat, dict) else None)
+                out[(table["id"], entry["backend"], column)] = stat.get("median") if isinstance(stat, dict) else None
     return out
 
 
 # Every backend the e2atom table can carry (export_web DISPLAY_NAMES): the
 # torn-count check enumerates these rather than a short list, so a comparator
 # that joins is checked the day it lands.
-E2_SINGLE_ENGINE = ("arcadedb_e2", "arcadedb_e2_server", "surrealdb_e2",
-                    "surrealdb_e2_server", "neo4j_e2", "pg_age_e2", "arangodb_e2",
-                    "mongodb_e2", "memgraph_e2", "ladybug_e2", "duckdb_e2")
+E2_SINGLE_ENGINE = (
+    "arcadedb_e2",
+    "arcadedb_e2_server",
+    "surrealdb_e2",
+    "surrealdb_e2_server",
+    "neo4j_e2",
+    "pg_age_e2",
+    "arangodb_e2",
+    "mongodb_e2",
+    "memgraph_e2",
+    "ladybug_e2",
+    "duckdb_e2",
+)
 # Optional until a campaign has measured them.
 # The two composed stacks tear by construction (nothing spans their stores), so they are not in E2_SINGLE_ENGINE; the embedded one
 # (2026-10-25) is optional until a campaign has measured it.
 E2_COMPOSED = ("composed_qdrant_neo4j", "composed_embedded_sqlite_lance_ladybug")
-E2_OPTIONAL = ("arangodb_e2", "mongodb_e2", "memgraph_e2", "ladybug_e2", "duckdb_e2", "composed_embedded_sqlite_lance_ladybug")
+E2_OPTIONAL = (
+    "arangodb_e2",
+    "mongodb_e2",
+    "memgraph_e2",
+    "ladybug_e2",
+    "duckdb_e2",
+    "composed_embedded_sqlite_lance_ladybug",
+)
 E2_BACKENDS = E2_SINGLE_ENGINE + E2_COMPOSED
 
 
 def _outside_2611():
     """The arms no 2026-11 chain runs (make_2611_stages.OUTSIDE): owed no rows, no page cell and no declaration."""
     import make_2611_stages as MS
+
     return set(MS.OUTSIDE)
 
 
@@ -336,6 +374,7 @@ def _check_page_atomicity(payload):
     against the cells the payload prints.
     """
     import json as _json
+
     runs = _runs_jsonl()
     if not runs.exists():
         # Reported, not a traceback: this path ran into one whenever the log
@@ -355,21 +394,31 @@ def _check_page_atomicity(payload):
                 continue
             if not (r.get("lane") == "e2" and r.get("workload") == "atomicity" and r.get("trials") is not None):
                 continue
-            k = (r.get("lane"), r.get("scale"), r.get("n_docs"), r.get("workload"),
-                 r.get("backend"), r.get("gav"), r.get("rep"))
+            k = (
+                r.get("lane"),
+                r.get("scale"),
+                r.get("n_docs"),
+                r.get("workload"),
+                r.get("backend"),
+                r.get("gav"),
+                r.get("rep"),
+            )
             if k not in newest or str(r.get("ts_utc", "")) > str(newest[k].get("ts_utc", "")):
                 newest[k] = r
     per_rep = collections.defaultdict(list)
     per_rep_scale = collections.defaultdict(list)
     for r in newest.values():
         per_rep[r["backend"]].append((int(r.get("trials") or 0), int(r.get("torn_count") or 0)))
-        per_rep_scale[(r["backend"], str(r.get("scale")))].append((int(r.get("trials") or 0), int(r.get("torn_count") or 0)))
+        per_rep_scale[(r["backend"], str(r.get("scale")))].append(
+            (int(r.get("trials") or 0), int(r.get("torn_count") or 0))
+        )
 
     table = next((t for t in payload.get("tables", []) if t.get("id") == "e2atom"), None)
     if table is None:
         print("  (no e2atom table in the payload; nothing to hold against the artifact)")
         return 0, 0
     import statistics as _st
+
     # THE TABLE PRINTS AN ARM ONCE PER SCALE, so the page is read per (arm, scale) and held against the artifact rows of the same scale. An arm
     # whose 500k cell did not finish keeps its e2 row and gets an empty entry at e2_500k plus a whole-arm absence; keyed by arm alone the empty
     # entry overwrote the real one (page=None artifact=40, 2026-11-14).
@@ -387,11 +436,13 @@ def _check_page_atomicity(payload):
             elif reps is None and be in _outside_2611():
                 print(f"  skip    page.e2.{be}: outside the 2026-11 subset (make_2611_stages.OUTSIDE), owed no rows")
             elif reps is None:
-                print(f"  NODATA  page.e2.{be}: no fixed-harness rows"); bad += 1
+                print(f"  NODATA  page.e2.{be}: no fixed-harness rows")
+                bad += 1
             elif be in E2_OPTIONAL:
                 print(f"  skip    page.e2.{be}: rows exist and the table does not print the arm")
             else:
-                print(f"  MISSING page.e2.{be}: rows exist and the table does not print the arm"); bad += 1
+                print(f"  MISSING page.e2.{be}: rows exist and the table does not print the arm")
+                bad += 1
             continue
         if reps is None:
             print(f"  NODATA  page.e2.{be}: the table prints the arm and the artifact has no fixed-harness rows")
@@ -406,10 +457,14 @@ def _check_page_atomicity(payload):
                 # declare the arm's absence; a count with no rows behind it, or an empty cell nothing explains, fails.
                 checked += 1
                 if any((em.get(c) or {}).get("median") is not None for c in ("trials", "torn results")):
-                    print(f"  DISAGREE page.e2.{be} @{scale}: the page prints a count and the artifact has no rows at this scale")
+                    print(
+                        f"  DISAGREE page.e2.{be} @{scale}: the page prints a count and the artifact has no rows at this scale"
+                    )
                     bad += 1
                 elif str(e.get("backend")) not in declared_whole:
-                    print(f"  DISAGREE page.e2.{be} @{scale}: an empty cell and the table declares no absence for the arm")
+                    print(
+                        f"  DISAGREE page.e2.{be} @{scale}: an empty cell and the table declares no absence for the arm"
+                    )
                     bad += 1
                 else:
                     print(f"  ok      page.e2.{be:<24} @{scale}: not finishing within the cap, absence declared")
@@ -430,7 +485,9 @@ def _check_page_atomicity(payload):
             n_torn = sum(x[1] for x in reps)
             checked += 1
             if n_trials <= 0 or n_torn != 0:
-                print(f"  DISAGREE page.e2.{be}: {n_torn} torn over {n_trials} trials, a single-engine arm must tear none")
+                print(
+                    f"  DISAGREE page.e2.{be}: {n_torn} torn over {n_trials} trials, a single-engine arm must tear none"
+                )
                 bad += 1
     return checked, bad
 
@@ -451,8 +508,7 @@ def _pin_in_scope(pid):
     head = str(pid).split(".", 1)[0]
     lane = _table_lanes().get(head, (None,))[0]
     if lane is None:
-        lane = {"dense": "l3d", "sparse": "l3s", "l3smp": "l3s",
-                "graph": "l2", "docs": "l1tpc", "ts": "l4"}.get(head)
+        lane = {"dense": "l3d", "sparse": "l3s", "l3smp": "l3s", "graph": "l2", "docs": "l1tpc", "ts": "l4"}.get(head)
     return lane is None or lane in _ONLY_LANES
 
 
@@ -464,11 +520,11 @@ def _table_lanes():
     """
     if not hasattr(_table_lanes, "_v"):
         import ast as _ast
+
         src = (HERE / "export_web.py").read_text(encoding="utf-8")
         out = {}
         for node in _ast.parse(src).body:
-            if (isinstance(node, _ast.Assign)
-                    and getattr(node.targets[0], "id", "") == "_TABLE_LANE"):
+            if isinstance(node, _ast.Assign) and getattr(node.targets[0], "id", "") == "_TABLE_LANE":
                 out = _ast.literal_eval(node.value)
         _table_lanes._v = out
     return _table_lanes._v
@@ -483,6 +539,7 @@ def _lanes_with_rows():
     """
     if not hasattr(_lanes_with_rows, "_v"):
         import csv as _csv_local
+
         frozen = _frozen_path()
         lanes = set()
         if frozen.exists():
@@ -516,6 +573,7 @@ def _check_no_engine_row_lost(payload):
     withheld, correctly), the fresh table carried only the others, the exporter said so in a line nobody reads in a 200-line log,
     and no gate failed."""
     import export_web as EW
+
     fresh = {t["id"]: t for t in payload.get("tables", [])}
     checked = bad = 0
 
@@ -525,7 +583,9 @@ def _check_no_engine_row_lost(payload):
         checked += 1
         _shown, thin = EW._publishable_scales(t["entries"])
         if thin:
-            print(f"  THIN   table {tid}: fewer than {EW.MIN_ENGINES_PER_SCALE} engines have a valid row at {', '.join(map(str, thin))}")
+            print(
+                f"  THIN   table {tid}: fewer than {EW.MIN_ENGINES_PER_SCALE} engines have a valid row at {', '.join(map(str, thin))}"
+            )
             bad += 1
 
     def _engines(entries):
@@ -549,7 +609,9 @@ def _check_no_engine_row_lost(payload):
         if tid in fresh:
             for engine in sorted(_engines(live_tables[tid]["entries"]) - _engines(fresh[tid].get("entries", []))):
                 if not _declared(fresh[tid], engine):
-                    print(f"  LOST   {engine} on table {tid}: it has rows on the site, none in the export, and the table does not say why")
+                    print(
+                        f"  LOST   {engine} on table {tid}: it has rows on the site, none in the export, and the table does not say why"
+                    )
                     bad += 1
             continue
         # LOST versus NOT YET MEASURED, and the ROWS decide which: a staged
@@ -558,15 +620,17 @@ def _check_no_engine_row_lost(payload):
         # real thing this rule protects.
         lane = _table_lanes().get(tid, (None,))[0]
         if lane and lane not in _lanes_with_rows():
-            print(f"  not yet measured: table {tid} is on the site and its lane {lane!r} "
-                  f"has no rows at this pin; it lands with its stage")
+            print(
+                f"  not yet measured: table {tid} is on the site and its lane {lane!r} has no rows at this pin; it lands with its stage"
+            )
             continue
         # A DERIVED TABLE FOLLOWS THE TABLES IT DERIVES FROM. `multimodel` has
         # no lane of its own, so under a landing scoped to one lane it cannot
         # be built at all.
         if not lane and _ONLY_LANES:
-            print(f"  not yet measured: table {tid} is derived from tables this "
-                  f"landing does not carry (scoped to {','.join(sorted(_ONLY_LANES))})")
+            print(
+                f"  not yet measured: table {tid} is derived from tables this landing does not carry (scoped to {','.join(sorted(_ONLY_LANES))})"
+            )
             continue
         print(f"  LOST   table {tid}: on the site, not in the export")
         bad += 1
@@ -597,8 +661,9 @@ def _check_instrument(payload):
     """The payload must be the one instrument the publish side renders, measured rows only. Returns bad count."""
     bad = 0
     if payload.get("instrument") != PUBLISH_INSTRUMENT:
-        print(f"  WRONG INSTRUMENT: the payload is stamped {payload.get('instrument')!r}; "
-              f"this tooling publishes {PUBLISH_INSTRUMENT} only")
+        print(
+            f"  WRONG INSTRUMENT: the payload is stamped {payload.get('instrument')!r}; this tooling publishes {PUBLISH_INSTRUMENT} only"
+        )
         bad += 1
     if payload.get("skeleton"):
         print("  SKELETON: the payload is stamped skeleton; the lane pages take measured rows only")
@@ -616,6 +681,7 @@ def _check_status(payload):
     """The payload's status block is the one page_status.json gives, and the releases it names are the releases of the rows of each size class
     (humemai/mmdbbench#173). A status that claims 26.12.1 over 26.11.1 rows, or the reverse, or one edited by hand, fails here. Returns the bad count."""
     import page_status
+
     found = page_status.problems(payload)
     for f in found:
         print(f"  STATUS: {f}")
@@ -633,9 +699,11 @@ def _rows_for_pairs(args):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", default=str(DEFAULT_JSON))
-    ap.add_argument("--rows", default=None,
-                    help="the frozen CSV the condition pins are evaluated against "
-                         "(default: results/runs_paper.csv)")
+    ap.add_argument(
+        "--rows",
+        default=None,
+        help="the frozen CSV the condition pins are evaluated against (default: results/runs_paper.csv)",
+    )
     args = ap.parse_args()
 
     # Point claims_check at the generated tables, once. page_check reads every
@@ -643,6 +711,7 @@ def main() -> int:
     # import; setting the attribute keeps one definition, and the two
     # functions that import claims_check get the same module object.
     import claims_check as _C
+
     _C.TABLES = str(_generated_dir() / "tables")
     print(f"generated tables: {_C.TABLES}")
 
@@ -669,20 +738,19 @@ def main() -> int:
 
     print("\nE2 atomicity counts on the page, against the artifact")
     a_checked, a_bad = _check_page_atomicity(payload)
-    print(f"\n{a_checked} page count(s) checked against the artifact, "
-          f"{a_bad} disagree")
+    print(f"\n{a_checked} page count(s) checked against the artifact, {a_bad} disagree")
     print("\nevery printed size has two engines, and no engine loses its rows from a table without a statement")
     l_checked, l_bad = _check_no_engine_row_lost(payload)
     print(f"\n{l_checked} table(s) checked, {l_bad} thin or with a lost row")
     c_bad, (c_exp, c_present, c_declared, c_undeclared) = _check_coverage(payload)
-    print(f"\ncoverage: {c_exp} operation-engine cell(s) expected, "
-          f"{c_present} present, {c_declared} absent and declared, "
-          f"{c_undeclared} absent and undeclared")
-    print("\ncoverage A3: every backend the runner registers for a lane is on "
-          "each table the lane feeds, as a row or a declared absence")
+    print(
+        f"\ncoverage: {c_exp} operation-engine cell(s) expected, {c_present} present, {c_declared} absent and declared, {c_undeclared} absent and undeclared"
+    )
+    print(
+        "\ncoverage A3: every backend the runner registers for a lane is on each table the lane feeds, as a row or a declared absence"
+    )
     r_checked, r_bad = _check_lane_roster(payload)
-    print(f"\n{r_checked} lane registration(s) held against the tables, "
-          f"{r_bad} roster finding(s)")
+    print(f"\n{r_checked} lane registration(s) held against the tables, {r_bad} roster finding(s)")
     print("\ntwo ArcadeDB builds: one engine commit, a row per build or a declared absence")
     b_bad = _check_build_pair(payload, _rows_for_pairs(args))
     print(f"  {b_bad} build-pair finding(s)")
@@ -703,15 +771,15 @@ def main() -> int:
     print("\nno sentence names an arm the page does not print (OFF_PAGE_ARMS)")
     o_bad = _check_off_page_names(payload)
     print(f"  {o_bad} off-page name(s) in page sentences")
-    print("\na dense cell ArangoDB's one-list defect decided is marked not comparable "
-          "(BUGS F175)")
+    print("\na dense cell ArangoDB's one-list defect decided is marked not comparable (BUGS F175)")
     n_bad = _check_one_list_not_comparable(payload)
     print(f"  {n_bad} not-comparable finding(s)")
     print("\nthe dense table's ArangoDB IVF sentence says what the harness does, from the rows")
     iv_bad = _check_arango_ivf_sentence(payload, rows)
     print(f"  {iv_bad} IVF sentence finding(s)")
-    print("\nevery table built from LDBC data says it is not an LDBC Benchmark Result and how it differs "
-          "(LDBC fair-use policy)")
+    print(
+        "\nevery table built from LDBC data says it is not an LDBC Benchmark Result and how it differs (LDBC fair-use policy)"
+    )
     l_notice_bad = _check_ldbc_notice(payload)
     print(f"  {l_notice_bad} table(s) missing the wording")
     print("\nevery override a table meets is named under it (CAMPAIGN section 7 row 21)")
@@ -719,8 +787,9 @@ def main() -> int:
     print(f"  {ov_bad} undisclosed override(s)")
     # #432 deleted this call and left `or j_bad` in the return below, which made every run end in a NameError; the check itself
     # still protects a 2026-11 page, because the image-defaults ArcadeDB arm is in the 2026-11 subset (make_2611_stages)
-    print("\nthe ArcadeDB row at the image's own JVM settings is explained wherever it is printed "
-          "(CAMPAIGN section 7 row 69)")
+    print(
+        "\nthe ArcadeDB row at the image's own JVM settings is explained wherever it is printed (CAMPAIGN section 7 row 69)"
+    )
     j_bad = _check_jvm_defaults_disclosure(payload)
     print(f"  {j_bad} table(s) missing the sentence")
     print("\nno page text names the vendor's Python driver for ArcadeDB (DECISIONS #285)")
@@ -729,9 +798,31 @@ def main() -> int:
     print("\nno page prose names a backend by its raw key (the roster's display names are the page's names)")
     raw_bad = _check_raw_backend_keys(payload)
     print(f"  {raw_bad} raw backend key(s) in page prose")
-    return 1 if (i_bad or st_bad or d_bad or a_bad or l_bad or c_bad
-                 or r_bad or b_bad or m_bad or not u_ok or k_bad or o_bad or n_bad or iv_bad or ov_bad or j_bad or l_notice_bad
-                 or ban_bad or raw_bad) else 0
+    return (
+        1
+        if (
+            i_bad
+            or st_bad
+            or d_bad
+            or a_bad
+            or l_bad
+            or c_bad
+            or r_bad
+            or b_bad
+            or m_bad
+            or not u_ok
+            or k_bad
+            or o_bad
+            or n_bad
+            or iv_bad
+            or ov_bad
+            or j_bad
+            or l_notice_bad
+            or ban_bad
+            or raw_bad
+        )
+        else 0
+    )
 
 
 # --------------------------------------------------------------------------
@@ -782,33 +873,66 @@ def main() -> int:
 OPERATION_MANIFEST = {
     # DECISIONS #82d, forty operations. The label is the page's own column
     # heading, so a renamed column fails here and is renamed deliberately.
-    "docs_oltp": ["new-order p50 ms", "payment p50 ms", "insert p50 ms",
-                  "read p50 ms", "update p50 ms", "delete p50 ms",
-                  "OLTP ops/s"],
-    "docs_olap": ["Q1 p50 ms", "Q6 p50 ms", "top parts p50 ms",
-                  "ship mode p50 ms", "by month p50 ms", "cold first query ms"],
-    "l2": ["point p50 ms", "1-hop p50 ms", "2-hop p50 ms",
-           "3-hop filtered p50 ms", "insert p50 ms", "update p50 ms",
-           "delete p50 ms"],
-    "l2olap": ["average friend age p50 ms", "friends in same city p50 ms",
-               "most friends p50 ms", "degree distribution p50 ms",
-               "triangle count p50 ms",
-               # LSQB's nine (DECISIONS #104): fourteen query columns in all.
-               *[f"LSQB Q{i} p50 ms" for i in range(1, 10)],
-               "cold first query ms"],
-    "l3d": ["cold p50 ms", "recall@10", "after insert p50 ms",
-            "after delete p50 ms", "insert into index ms/vector",
-            "delete from index ms/vector", "recall@10 after insert",
-            "recall@10 after delete", "ingest+index total s"],
+    "docs_oltp": [
+        "new-order p50 ms",
+        "payment p50 ms",
+        "insert p50 ms",
+        "read p50 ms",
+        "update p50 ms",
+        "delete p50 ms",
+        "OLTP ops/s",
+    ],
+    "docs_olap": [
+        "Q1 p50 ms",
+        "Q6 p50 ms",
+        "top parts p50 ms",
+        "ship mode p50 ms",
+        "by month p50 ms",
+        "cold first query ms",
+    ],
+    "l2": [
+        "point p50 ms",
+        "1-hop p50 ms",
+        "2-hop p50 ms",
+        "3-hop filtered p50 ms",
+        "insert p50 ms",
+        "update p50 ms",
+        "delete p50 ms",
+    ],
+    "l2olap": [
+        "average friend age p50 ms",
+        "friends in same city p50 ms",
+        "most friends p50 ms",
+        "degree distribution p50 ms",
+        "triangle count p50 ms",
+        # LSQB's nine (DECISIONS #104): fourteen query columns in all.
+        *[f"LSQB Q{i} p50 ms" for i in range(1, 10)],
+        "cold first query ms",
+    ],
+    "l3d": [
+        "cold p50 ms",
+        "recall@10",
+        "after insert p50 ms",
+        "after delete p50 ms",
+        "insert into index ms/vector",
+        "delete from index ms/vector",
+        "recall@10 after insert",
+        "recall@10 after delete",
+        "ingest+index total s",
+    ],
     # "cold p50 ms", as l3d: the sparse table carries the multipass overlay's
     # cold/warm pairs, and a bare "p50 ms" matches no column.
     "l3s": ["cold p50 ms", "recall@10", "ingest+index total s"],
-    "l4": ["newest reading p50 ms", "12h aggregate p50 ms",
-           "per-host hourly p50 ms", "high-usage p50 ms",
-           "grouped, ordered, limited p50 ms", "cold first query ms",
-           "ingest points/s"],
-    "e2": ["transaction p50 ms", "retrieval p50 ms",
-           "graph-filtered search p50 ms"],
+    "l4": [
+        "newest reading p50 ms",
+        "12h aggregate p50 ms",
+        "per-host hourly p50 ms",
+        "high-usage p50 ms",
+        "grouped, ordered, limited p50 ms",
+        "cold first query ms",
+        "ingest points/s",
+    ],
+    "e2": ["transaction p50 ms", "retrieval p50 ms", "graph-filtered search p50 ms"],
     "e2atom": ["torn results"],
 }
 
@@ -826,11 +950,13 @@ NOT_MEASURED_BY_ENGINE = {
 # reason), and the reason is the thing being asserted -- a family added here
 # without one is the same miss this gate exists to catch.
 NOT_PRINTED = [
-    (r"^hop3_visited_(budget_s|censored|server_limit)$",
-     "the time budget of the untimed three-hop visited probe and whether it was spent (PG+AGE, mmdbbench#24): the probe is the number of "
-     "persons a three-hop read touches, a diagnostic of how local the read is, never a column. `budget_s` is its share of the hop3f "
-     "read budget, `censored` says the probe stopped before it had asked every start person (its answer is then a declared censored "
-     "answer, not a digest), `server_limit` names how the server enforced it (statement_timeout)"),
+    (
+        r"^hop3_visited_(budget_s|censored|server_limit)$",
+        "the time budget of the untimed three-hop visited probe and whether it was spent (PG+AGE, mmdbbench#24): the probe is the number of "
+        "persons a three-hop read touches, a diagnostic of how local the read is, never a column. `budget_s` is its share of the hop3f "
+        "read budget, `censored` says the probe stopped before it had asked every start person (its answer is then a declared censored "
+        "answer, not a digest), `server_limit` names how the server enforced it (statement_timeout)",
+    ),
     # AND IT HAPPENED AGAIN, one decision later. The paragraph below was written
     # about `_budget_source` (DECISIONS #106), which is now a correct tuple; the
     # entry it warns about was then reintroduced verbatim by DECISIONS #107 as a
@@ -839,14 +965,18 @@ NOT_PRINTED = [
     # field. The gate then crashed with ValueError instead of reporting, on the
     # first publish after #107 -- so the commit that added the field also broke
     # the gate that must admit it.
-    (r"^(olap_server_limit|\w+_server_limit_s|\w+_server_killed|cold_first_query_censored)$",
-     "whether the server enforced the analytics budget and cut a query at it (DECISIONS #179): it "
-     "qualifies the timing beside it (a cut time is a floor), a diagnostic about how a cell ended "
-     "and not a column of its own"),
-        (r"\w+_abandoned$",
-     "whether a query was abandoned after its cold pass rather than run to the "
-     "budget (DECISIONS #107): it qualifies the timing beside it, which makes "
-     "it a diagnostic about how a cell ended and not a column of its own"),
+    (
+        r"^(olap_server_limit|\w+_server_limit_s|\w+_server_killed|cold_first_query_censored)$",
+        "whether the server enforced the analytics budget and cut a query at it (DECISIONS #179): it "
+        "qualifies the timing beside it (a cut time is a floor), a diagnostic about how a cell ended "
+        "and not a column of its own",
+    ),
+    (
+        r"\w+_abandoned$",
+        "whether a query was abandoned after its cold pass rather than run to the "
+        "budget (DECISIONS #107): it qualifies the timing beside it, which makes "
+        "it a diagnostic about how a cell ended and not a column of its own",
+    ),
     # Written as a BARE STRING with the reason in a trailing comment when
     # DECISIONS #106 landed, which made the entry a 17-character string that
     # `for pattern, reason in NOT_PRINTED` unpacks into 17 values. It could not
@@ -855,375 +985,512 @@ NOT_PRINTED = [
     # the change.
     # The paragraph above says a family added here without a reason is the miss
     # this gate exists to catch; this is that miss, in the gate itself.
-    (r"\w+_budget_source$",
-     "which budget applied to a query and whether it was measured or fell "
-     "back to the lane's constant (DECISIONS #106): it qualifies the budget "
-     "beside it, which is itself a diagnostic and not a column"),
-    (r"^(point|hop1|hop2|hop3f)_warmup_n$|^read_warmup_s$",
-     "the graph reads' untimed warm-up before the timed pass: how many queries of each class it ran "
-     "and how long it took (l2_graph). It makes the warm columns warm and shows that it ran; it is "
-     "not a column of its own"),
-    (r"^mongodb_knows_self_loops$",
-     "a count the MongoDB graph arm takes after its load: friendships whose two ends are one person. "
-     "The undirected hops are exact only when it is 0 and the arm refuses the cell otherwise, so a "
-     "published cell implies zero"),
-    (r"^(ef|nprobe)\d+_(query_p50_ms|recall_at_10)$|^beam_max_recall_at_10$",
-     "the dense search-beam sweep (dense_beam.py): one latency and one recall per beam setting. The "
-     "page prints the matched-recall headline read off the curve, and carries the curve itself on the "
-     "entry (`beam_curve`, median over runs); the best recall reached is in the text of a target no "
-     "beam reached"),
-    (r"^pq_(subspaces|clusters|index_bytes)$",
-     "the product-quantization arms' codebook shape and index size (QUANTIZATION.md), kept on the rows as the "
-     "evidence of which PQ configuration ran. The page names the precision (`pq`); the shape is in the rows "
-     "and in QUANTIZATION.md, not a column"),
-    (r"^matched_r\d+_recall_at_10$",
-     "the recall measured at the beam that first reached the target: it qualifies the matched latency "
-     "beside it, which is the column"),
-    (r"^(rep|rc|trials|seed)$",
-     "provenance: which repetition this row is and whether it exited clean"),
-    (r"^arcadedb_http_clients?$",
-     "which HTTP client an ArcadeDB served arm ran with (CAMPAIGN 7 row 72, lean_http.py): a condition of the served arms, read from "
-     "the session that ran, never a column. The e4 decomposition's row lists the two clients it measured (`arcadedb_http_clients`); its table "
-     "names the client in each HTTP column instead (export_web._e4_arms)"),
-    (r"^native_isolate_args$",
-     "the arguments the native engine's isolate was created with (heap -Xmx, -D settings), the native counterpart of the JVM arguments: a "
-     "condition of the cell read from the process (_arcadedb_import.effective_native_args), null on the JVM build, never a column"),
-    (r"^jvm_(input_args|java_version)$",
-     "the JVM an embedded ArcadeDB arm ran in, as the running JVM reports it (bench_common.jvm_fields: the input arguments from "
-     "ManagementFactory.getRuntimeMXBean().getInputArguments() and `java.version`), the JVM counterpart of native_isolate_args: a condition "
-     "of the cell read from the process, null for every arm that runs no JVM in its own process, never a column"),
-    (r"^engine_backend$",
-     "which ArcadeDB build ran the cell, \"native\" or \"jvm\" (arcadedb.__backend__, bench_common.engine_backend): the identity of an arm beside "
-     "engine_version (arm_identity.py). the page prints the build in the arm's label (export_web groups on it), never as a column"),
-    (r"^io_stat_dedup$",
-     "provenance of the io figures (#555): 1 when the harness that wrote the row counted a stacked block device once, \"halved\" "
-     "when the freeze halved the recorded io figures of a row that predates the fix (io_stat_correction.py, raw values in "
-     "generated/io_stat_correction.json), blank otherwise; never a column"),
-    (r"^jpype_version$",
-     "which JPype the process that ran the cell had loaded (CAMPAIGN 7 row 73, bench_common.jpype_version): a condition of the embedded "
-     "ArcadeDB arms, read from the process (`jpype.__version__`), empty for every arm that never imports it, never a column"),
-    (r"^(tpch_sf|n_docs|n_docs_ingested|n_lineitem|n_part|n_persons|"
-     r"n_persons_in_corpus|n_persons_ingested|n_edges|n_edges_ingested|"
-     r"n_points|n_products|n_rows|dim|dims|ts_chunk|ts_shards|last_window_s|"
-     # the analytics message half (DECISIONS #104): what the LSQB queries walk
-     r"msg_vertices|msg_edges)$",
-     "the corpus: it is the Size column and the dataset line under the table"),
-    (r"^(oltp_ops|oltp_total_s|ops|payments_n|read_ops|write_ops|update_ops|"
-     r"delete_ops|crud_\w+_ops|n_queries|n_queries_timed|query_n|olap_iters|"
-     r"query_iters|lc_iters|lc_warmup|warmup_held_out|\w+_iters)$",
-     "how many operations stand behind a cell: a condition under the table "
-     "(_counts_note), never a column"),
-    (r"_p95_ms$",
-     "the page prints p50 and p99; p95 never changed a reading and costs a "
-     "column on a phone"),
-    (r"_p99_ms$",
-     "one ninety-ninth percentile per table, on that table's headline query "
-     "(DECISIONS #89 as amended): a p99 beside every p50 is twice the columns "
-     "for an answer the headline already gives. The others are on the row"),
-    (r"^q_range_(ms|p99_ms)$",
-     "TSBS's one-hour single-host range query: measured since the lane "
-     "existed and not in the query set (#82), which replaced it with "
-     "the double group-by, the high-usage filter, and the ordered limit"),
-    (r"^\w+_mean_ms$|^\w+_min_ms$|_query_max_ms$|^query_max_ms$",
-     "the median is the statistic (DECISIONS #44); mean, min and max stay on "
-     "the row for an audit"),
-    (r"^mutate_(insert|delete)_s$",
-     "the batch total behind the per-vector maintenance columns; the page "
-     "prints the per-vector cost, which compares across engines and across "
-     "the two operations whatever size the batch was"),
-    (r"^cold_\w+|_cold_ms$",
-     "one cold column per table, the first query of a session, not a cold "
-     "number per query (DECISIONS #89 as amended); both spellings, because "
-     "two lanes name the same quantity at opposite ends of the field"),
-    (r"^q_groupby_distinct_\w+$",
-     "the shape of the time-series grouping answer, which is what caught the "
-     "served arm returning one bucket per host: an answer check, not a "
-     "latency"),
-    (r"^q_last_windowed_(ms|rows)$",
-     "the last-point query is published unbounded; the windowed form is the "
-     "A/B beside it and stays on the row"),
-    (r"^warm_\w+",
-     "the warm number IS the per-query column; this is the same value under "
-     "its explicit name"),
-    (r"^res_\w+_n$|^\w+_rows$",
-     "the answer check's own record (DECISIONS #88): how many rows an answer "
-     "held, compared across engines and not published as a latency"),
-    (r"^res_\w+_profile$",
-     "the answer profile (CAMPAIGN section 7 row 59): per declared column, how many distinct "
-     "canonical values the answer holds and how many are 0 or null, read by degenerate_check.py "
-     "to flag an agreed answer that cannot mean anything; a record of the answer, not a column"),
-    (r"^(client|server)_(peak|end|io|disk|cpu)_\w+$|^server_(mem_cap_g|shm_size)$|"
-     r"^(peak_mib_sum|peak_anon_mib_sum|peak_shmem_mib_sum|end_anon_mib_sum|"
-     r"io_read_mib_sum|io_write_mib_sum|disk_mb_sum|cpu_usec_sum|client_mem_cap|"
-     r"mem_cap|client_disk_mb|client_disk_baseline_mb)$",
-     "the page prints the summed owned memory (anonymous plus shared) and the workload's "
-     "disk; these are the per-side splits those two are computed from, and the anonymous "
-     "part of the memory sum"),
-    (r"^(hnsw_M|m|k|ef_construction|ef_search|ivf_\w+|degree_param|"
-     r"graph_build_cache_\w+|qps|neo4j_vector_search_expansion|ladybug_ml|ladybug_mu|"
-     r"lance_nprobes|es_num_candidates|es_rescore_oversample)$",
-     "index parameters and their calibration: matched by effect and printed "
-     "as conditions under the table, never as columns"),
-    (r"^(settle_s|settle_s_lane|settle_s_adapter|engine_settle_s|gt_load_s|"
-     r"recall_calc_s|query_gen_s|search_wall_s|phases_accounted_s|connect_s|"
-     r"import_ms|engine_load_ms|build_close_ms|close_s|mutate_n|mutate_queries|mutate_ran|"
-     r"corpus_release_s)$",
-     "harness bookkeeping around a timed phase: settling, loading ground "
-     "truth, computing recall, the phase accounting, and the time-series "
-     "driver releasing its parsed corpus between ingest and the queries"),
+    (
+        r"\w+_budget_source$",
+        "which budget applied to a query and whether it was measured or fell "
+        "back to the lane's constant (DECISIONS #106): it qualifies the budget "
+        "beside it, which is itself a diagnostic and not a column",
+    ),
+    (
+        r"^(point|hop1|hop2|hop3f)_warmup_n$|^read_warmup_s$",
+        "the graph reads' untimed warm-up before the timed pass: how many queries of each class it ran "
+        "and how long it took (l2_graph). It makes the warm columns warm and shows that it ran; it is "
+        "not a column of its own",
+    ),
+    (
+        r"^mongodb_knows_self_loops$",
+        "a count the MongoDB graph arm takes after its load: friendships whose two ends are one person. "
+        "The undirected hops are exact only when it is 0 and the arm refuses the cell otherwise, so a "
+        "published cell implies zero",
+    ),
+    (
+        r"^(ef|nprobe)\d+_(query_p50_ms|recall_at_10)$|^beam_max_recall_at_10$",
+        "the dense search-beam sweep (dense_beam.py): one latency and one recall per beam setting. The "
+        "page prints the matched-recall headline read off the curve, and carries the curve itself on the "
+        "entry (`beam_curve`, median over runs); the best recall reached is in the text of a target no "
+        "beam reached",
+    ),
+    (
+        r"^pq_(subspaces|clusters|index_bytes)$",
+        "the product-quantization arms' codebook shape and index size (QUANTIZATION.md), kept on the rows as the "
+        "evidence of which PQ configuration ran. The page names the precision (`pq`); the shape is in the rows "
+        "and in QUANTIZATION.md, not a column",
+    ),
+    (
+        r"^matched_r\d+_recall_at_10$",
+        "the recall measured at the beam that first reached the target: it qualifies the matched latency beside it, which is the column",
+    ),
+    (r"^(rep|rc|trials|seed)$", "provenance: which repetition this row is and whether it exited clean"),
+    (
+        r"^arcadedb_http_clients?$",
+        "which HTTP client an ArcadeDB served arm ran with (CAMPAIGN 7 row 72, lean_http.py): a condition of the served arms, read from "
+        "the session that ran, never a column. The e4 decomposition's row lists the two clients it measured (`arcadedb_http_clients`); its table "
+        "names the client in each HTTP column instead (export_web._e4_arms)",
+    ),
+    (
+        r"^native_isolate_args$",
+        "the arguments the native engine's isolate was created with (heap -Xmx, -D settings), the native counterpart of the JVM arguments: a "
+        "condition of the cell read from the process (_arcadedb_import.effective_native_args), null on the JVM build, never a column",
+    ),
+    (
+        r"^jvm_(input_args|java_version)$",
+        "the JVM an embedded ArcadeDB arm ran in, as the running JVM reports it (bench_common.jvm_fields: the input arguments from "
+        "ManagementFactory.getRuntimeMXBean().getInputArguments() and `java.version`), the JVM counterpart of native_isolate_args: a condition "
+        "of the cell read from the process, null for every arm that runs no JVM in its own process, never a column",
+    ),
+    (
+        r"^engine_backend$",
+        'which ArcadeDB build ran the cell, "native" or "jvm" (arcadedb.__backend__, bench_common.engine_backend): the identity of an arm beside '
+        "engine_version (arm_identity.py). the page prints the build in the arm's label (export_web groups on it), never as a column",
+    ),
+    (
+        r"^io_stat_dedup$",
+        'provenance of the io figures (#555): 1 when the harness that wrote the row counted a stacked block device once, "halved" '
+        "when the freeze halved the recorded io figures of a row that predates the fix (io_stat_correction.py, raw values in "
+        "generated/io_stat_correction.json), blank otherwise; never a column",
+    ),
+    (
+        r"^jpype_version$",
+        "which JPype the process that ran the cell had loaded (CAMPAIGN 7 row 73, bench_common.jpype_version): a condition of the embedded "
+        "ArcadeDB arms, read from the process (`jpype.__version__`), empty for every arm that never imports it, never a column",
+    ),
+    (
+        r"^(tpch_sf|n_docs|n_docs_ingested|n_lineitem|n_part|n_persons|"
+        r"n_persons_in_corpus|n_persons_ingested|n_edges|n_edges_ingested|"
+        r"n_points|n_products|n_rows|dim|dims|ts_chunk|ts_shards|last_window_s|"
+        # the analytics message half (DECISIONS #104): what the LSQB queries walk
+        r"msg_vertices|msg_edges)$",
+        "the corpus: it is the Size column and the dataset line under the table",
+    ),
+    (
+        r"^(oltp_ops|oltp_total_s|ops|payments_n|read_ops|write_ops|update_ops|"
+        r"delete_ops|crud_\w+_ops|n_queries|n_queries_timed|query_n|olap_iters|"
+        r"query_iters|lc_iters|lc_warmup|warmup_held_out|\w+_iters)$",
+        "how many operations stand behind a cell: a condition under the table (_counts_note), never a column",
+    ),
+    (r"_p95_ms$", "the page prints p50 and p99; p95 never changed a reading and costs a column on a phone"),
+    (
+        r"_p99_ms$",
+        "one ninety-ninth percentile per table, on that table's headline query "
+        "(DECISIONS #89 as amended): a p99 beside every p50 is twice the columns "
+        "for an answer the headline already gives. The others are on the row",
+    ),
+    (
+        r"^q_range_(ms|p99_ms)$",
+        "TSBS's one-hour single-host range query: measured since the lane "
+        "existed and not in the query set (#82), which replaced it with "
+        "the double group-by, the high-usage filter, and the ordered limit",
+    ),
+    (
+        r"^\w+_mean_ms$|^\w+_min_ms$|_query_max_ms$|^query_max_ms$",
+        "the median is the statistic (DECISIONS #44); mean, min and max stay on the row for an audit",
+    ),
+    (
+        r"^mutate_(insert|delete)_s$",
+        "the batch total behind the per-vector maintenance columns; the page "
+        "prints the per-vector cost, which compares across engines and across "
+        "the two operations whatever size the batch was",
+    ),
+    (
+        r"^cold_\w+|_cold_ms$",
+        "one cold column per table, the first query of a session, not a cold "
+        "number per query (DECISIONS #89 as amended); both spellings, because "
+        "two lanes name the same quantity at opposite ends of the field",
+    ),
+    (
+        r"^q_groupby_distinct_\w+$",
+        "the shape of the time-series grouping answer, which is what caught the served arm returning one bucket per host: an answer check, not a latency",
+    ),
+    (
+        r"^q_last_windowed_(ms|rows)$",
+        "the last-point query is published unbounded; the windowed form is the A/B beside it and stays on the row",
+    ),
+    (r"^warm_\w+", "the warm number IS the per-query column; this is the same value under its explicit name"),
+    (
+        r"^res_\w+_n$|^\w+_rows$",
+        "the answer check's own record (DECISIONS #88): how many rows an answer held, compared across engines and not published as a latency",
+    ),
+    (
+        r"^res_\w+_profile$",
+        "the answer profile (CAMPAIGN section 7 row 59): per declared column, how many distinct "
+        "canonical values the answer holds and how many are 0 or null, read by degenerate_check.py "
+        "to flag an agreed answer that cannot mean anything; a record of the answer, not a column",
+    ),
+    (
+        r"^(client|server)_(peak|end|io|disk|cpu)_\w+$|^server_(mem_cap_g|shm_size)$|"
+        r"^(peak_mib_sum|peak_anon_mib_sum|peak_shmem_mib_sum|end_anon_mib_sum|"
+        r"io_read_mib_sum|io_write_mib_sum|disk_mb_sum|cpu_usec_sum|client_mem_cap|"
+        r"mem_cap|client_disk_mb|client_disk_baseline_mb)$",
+        "the page prints the summed owned memory (anonymous plus shared) and the workload's "
+        "disk; these are the per-side splits those two are computed from, and the anonymous "
+        "part of the memory sum",
+    ),
+    (
+        r"^(hnsw_M|m|k|ef_construction|ef_search|ivf_\w+|degree_param|"
+        r"graph_build_cache_\w+|qps|neo4j_vector_search_expansion|ladybug_ml|ladybug_mu|"
+        r"lance_nprobes|es_num_candidates|es_rescore_oversample)$",
+        "index parameters and their calibration: matched by effect and printed as conditions under the table, never as columns",
+    ),
+    (
+        r"^(settle_s|settle_s_lane|settle_s_adapter|engine_settle_s|gt_load_s|"
+        r"recall_calc_s|query_gen_s|search_wall_s|phases_accounted_s|connect_s|"
+        r"import_ms|engine_load_ms|build_close_ms|close_s|mutate_n|mutate_queries|mutate_ran|"
+        r"corpus_release_s)$",
+        "harness bookkeeping around a timed phase: settling, loading ground "
+        "truth, computing recall, the phase accounting, and the time-series "
+        "driver releasing its parsed corpus between ingest and the queries",
+    ),
     # Dense rows from the comparators that record these four fields.
-    (r"^settle_(probes|first_ms|last_ms)$",
-     "the evidence behind a settle wait (SurrealDB's HNSW index builds in the "
-     "background, so the adapter probes until the latency is flat): how many "
-     "probes it took and the first and last probe's latency. settle_s, the wait "
-     "itself, is already declared above; these show that the index had caught "
-     "up before any query was timed, which is an audit of a cell and not a "
-     "column of it (BUGS F134)"),
-    (r"^setup_s$",
-     "the residue that makes the build's three timers partition its total "
-     "(build_s less ingest_s less index_s, BUGS F101): schema DDL before the "
-     "load and the settle after the index. Derived arithmetic over three "
-     "numbers the table already prints, and a few seconds at most in builds "
-     "of minutes to hours, so the page prints the total and the two phases "
-     "and a reader can read the residue off them"),
-    (r"^(mutate_deleted_hits|mutate_reinserted_hits)$",
-     "correctness counters that must be zero; a non-zero one is a defect "
-     "report, not a column (l3d_dense records them on the row)"),
-    (r"^(filtered_cand_p50|filtered_candset_match|filtered_overfetch|"
-     r"filtered_hops|hop3_visited_\w+|gav_cypher_reads_issued|reconnects|"
-     r"crash_raised_count|post_crash_state|degree_dist_budget_s|"
-     r"\w+_budget_s|\w+_elapsed_s)$",
-     "diagnostics that explain a cell rather than measure it; crashes raised "
-     "came off the page under DECISIONS #73"),
-    (r"^(first_open_ms|first_open_server_ms|jvm_start_ms|cold_start_penalty_ms|"
-     r"cold_process_ms|clean_\w+|drop_\w+|stale_\w+|write_own_\w+|"
-     r"write_read_\w+|read_\w+_ms|write_\w+_ms|\w+_session_ms|\w+_action_ms|"
-     r"\w+_open_ms|\w+_close_ms)$",
-     "the lifecycle lane measures every phase of a session and the table "
-     "prints the session totals it compares"),
-    (r"^(recall_filtered|recall_retrieval)$",
-     "recall for the two cross-model read paths, printed by the e2 table "
-     "under its own labels"),
-    (r"^(memgraph|falkordb)_\w+$",
-     "a served comparator's own config, read back at connect: its thread "
-     "pool (FAIRNESS F6, audited in FAIRNESS.md rather than printed as a "
-     "column), memory limit, and query timeouts, which explain the cell "
-     "rather than measure it"),
-    (r"^lancedb_(ef|nprobes|recall_target|calibration_(recall|queries|s))$",
-     "the composed embedded stack's LanceDB operating point (FAIRNESS F7, matched by effect): the ef chosen on held-out queries, the "
-     "recall target it was calibrated to and the recall it read, which explain the vector step's recall column rather than measure it"),
-    (r"^ladybug_(threads|buffer_pool_mib)$",
-     "the LadybugDB graph arm's thread pool (read back from the engine) and "
-     "buffer pool, fitted to the cpuset and to the cgroup memory limit (FAIRNESS "
-     "F6, BUGS F160; audited in FAIRNESS.md rather than printed as a column)"),
+    (
+        r"^settle_(probes|first_ms|last_ms)$",
+        "the evidence behind a settle wait (SurrealDB's HNSW index builds in the "
+        "background, so the adapter probes until the latency is flat): how many "
+        "probes it took and the first and last probe's latency. settle_s, the wait "
+        "itself, is already declared above; these show that the index had caught "
+        "up before any query was timed, which is an audit of a cell and not a "
+        "column of it (BUGS F134)",
+    ),
+    (
+        r"^setup_s$",
+        "the residue that makes the build's three timers partition its total "
+        "(build_s less ingest_s less index_s, BUGS F101): schema DDL before the "
+        "load and the settle after the index. Derived arithmetic over three "
+        "numbers the table already prints, and a few seconds at most in builds "
+        "of minutes to hours, so the page prints the total and the two phases "
+        "and a reader can read the residue off them",
+    ),
+    (
+        r"^(mutate_deleted_hits|mutate_reinserted_hits)$",
+        "correctness counters that must be zero; a non-zero one is a defect report, not a column (l3d_dense records them on the row)",
+    ),
+    (
+        r"^(filtered_cand_p50|filtered_candset_match|filtered_overfetch|"
+        r"filtered_hops|hop3_visited_\w+|gav_cypher_reads_issued|reconnects|"
+        r"crash_raised_count|post_crash_state|degree_dist_budget_s|"
+        r"\w+_budget_s|\w+_elapsed_s)$",
+        "diagnostics that explain a cell rather than measure it; crashes raised came off the page under DECISIONS #73",
+    ),
+    (
+        r"^(first_open_ms|first_open_server_ms|jvm_start_ms|cold_start_penalty_ms|"
+        r"cold_process_ms|clean_\w+|drop_\w+|stale_\w+|write_own_\w+|"
+        r"write_read_\w+|read_\w+_ms|write_\w+_ms|\w+_session_ms|\w+_action_ms|"
+        r"\w+_open_ms|\w+_close_ms)$",
+        "the lifecycle lane measures every phase of a session and the table prints the session totals it compares",
+    ),
+    (
+        r"^(recall_filtered|recall_retrieval)$",
+        "recall for the two cross-model read paths, printed by the e2 table under its own labels",
+    ),
+    (
+        r"^(memgraph|falkordb)_\w+$",
+        "a served comparator's own config, read back at connect: its thread "
+        "pool (FAIRNESS F6, audited in FAIRNESS.md rather than printed as a "
+        "column), memory limit, and query timeouts, which explain the cell "
+        "rather than measure it",
+    ),
+    (
+        r"^lancedb_(ef|nprobes|recall_target|calibration_(recall|queries|s))$",
+        "the composed embedded stack's LanceDB operating point (FAIRNESS F7, matched by effect): the ef chosen on held-out queries, the "
+        "recall target it was calibrated to and the recall it read, which explain the vector step's recall column rather than measure it",
+    ),
+    (
+        r"^ladybug_(threads|buffer_pool_mib)$",
+        "the LadybugDB graph arm's thread pool (read back from the engine) and "
+        "buffer pool, fitted to the cpuset and to the cgroup memory limit (FAIRNESS "
+        "F6, BUGS F160; audited in FAIRNESS.md rather than printed as a column)",
+    ),
     # THE NEWER ARMS' READ-BACKS: each is a setting or a check a new arm records about itself, and none is
     # a measurement of the work a table compares.
-    (r"^pg_\w+$",
-     "a PostgreSQL arm's server settings read back with SHOW: the pool fit "
-     "(parallel workers, worker processes, work_mem, hash_mem_multiplier) sized "
-     "from the cell's cpuset and cap (FAIRNESS F3/F6), audited in FAIRNESS.md "
-     "rather than printed as a column"),
-    (r"^es_(allocated_processors|available_processors|heap_max_mib)$",
-     "Elasticsearch's processors and heap, read back from _nodes: its pool and "
-     "heap fitted to the cell (FAIRNESS F6), audited rather than printed"),
-    (r"^duckdb_threads$",
-     "a DuckDB arm's thread pool, read back from the engine and held against "
-     "the size of the cell's cpuset (FAIRNESS F6; fairness_check F15), stated "
-     "under every table that shows DuckDB by a generated sentence rather than "
-     "printed as a column"),
+    (
+        r"^pg_\w+$",
+        "a PostgreSQL arm's server settings read back with SHOW: the pool fit "
+        "(parallel workers, worker processes, work_mem, hash_mem_multiplier) sized "
+        "from the cell's cpuset and cap (FAIRNESS F3/F6), audited in FAIRNESS.md "
+        "rather than printed as a column",
+    ),
+    (
+        r"^es_(allocated_processors|available_processors|heap_max_mib)$",
+        "Elasticsearch's processors and heap, read back from _nodes: its pool and heap fitted to the cell (FAIRNESS F6), audited rather than printed",
+    ),
+    (
+        r"^duckdb_threads$",
+        "a DuckDB arm's thread pool, read back from the engine and held against "
+        "the size of the cell's cpuset (FAIRNESS F6; fairness_check F15), stated "
+        "under every table that shows DuckDB by a generated sentence rather than "
+        "printed as a column",
+    ),
     # THE OVERRIDES A TABLE DISCLOSES (override_registry.py, CAMPAIGN section 7 row 21):
     # each field below is a setting this benchmark overrides, read back from the
     # engine and named under every table that shows the arm by a generated
     # sentence. fairness_check F15 holds each row to the value the sentence
     # claims, so a field here is a disclosure and never a column.
-    (r"^(es_security_enabled|es_replicas)$",
-     "Elasticsearch's security features and replica count, read from the engine "
-     "(`_xpack`, the index settings): the sentence under every table that shows "
-     "Elasticsearch says both are off"),
-    (r"^duckdb_hnsw_persistence$",
-     "DuckDB's experimental HNSW persistence flag, read from the engine "
-     "(`current_setting`): the sentence under every table that shows the "
-     "vector arm says it is on"),
-    (r"^(neo4j_pagecache|neo4j_checkpoint_interval|neo4j_checkpoint_interval_default)$",
-     "Neo4j's page cache size and checkpoint interval, read from the engine "
-     "(`SHOW SETTINGS`): the sentences under every table that shows Neo4j say "
-     "how each was set"),
-    (r"^(arcadedb_add_hierarchy|arcadedb_add_hierarchy_source|arcadedb_add_hierarchy_schema_json)$",
-     "whether ArcadeDB's vector index was built with a hierarchy, where that was "
-     "learned (read from the engine, or, on a served engine that reports no index "
-     "metadata, recorded as the request), and what the closed embedded database's "
-     "schema file says beside an engine read-back"),
-    (r"^index_kinds(_error)?$",
-     "the index kinds an ArcadeDB arm's engine reports after its schema is built (SELECT FROM "
-     "schema:indexes, type-level entries), or why it could not be asked: the evidence the "
-     "sentence about hash indexes is generated from, and fairness_check F14d holds against "
-     "the lanes' registry"),
-    (r"^server_jvm_\w+$",
-     "what a served ArcadeDB's JVM was running, read from the process (its flags, its maximum and initial "
-     "heap in bytes, its collector, its JDK major, and the image-defaults stamp): the sentence under a table "
-     "that prints the image-defaults arm is generated from them, and the JVM heap column prints the heap"),
-    (r"^(server_query_max_heap_elements|server_query_max_heap_source)$",
-     "the served ArcadeDB's limit on records or groups one query may hold in "
-     "memory, asked of the engine over HTTP by the runner (or the container's "
-     "own setting, named as the source when the engine could not be asked)"),
-    (r"^server_http_body_max_(bytes|source|default)$",
-     "the served ArcadeDB's limit on the size of one HTTP request body on the arms that bulk-load through the batch "
-     "endpoint, asked of the engine over HTTP by the runner (or the container's own setting, named as the request in the "
-     "source field when the engine could not be asked), and the engine's own default: the evidence behind the sentence "
-     "that names the raised limit"),
-    (r"^arcadedb_query_max_heap_ram_(mb|source)$",
-     "the query heap budget (MB) an ArcadeDB arm of the documents lane ran with when the override was on (DECISIONS #175), read from the "
-     "engine (embedded: GlobalConfiguration; served: the server's settings over HTTP) or named as the request in the source field when "
-     "the engine could not be asked: the evidence behind the sentence that names the raised budget"),
-    (r"^dense_id_index$",
-     "the statement that built the dense arm's index on the vector id (#291, DECISIONS #178), or "
-     "\"key\" where the engine's own record key is the id: the evidence behind the sentence that names the id index"),
-    (r"^arcadedb_ts_result_format$",
-     "how a served ArcadeDB time-series arm read its query answers when BENCH_ARCADEDB_TS_NDJSON was on (CAMPAIGN section 7 row 85): "
-     "\"ndjson\", a stream of lines; the evidence behind the sentence that names the streamed reads"),
-    (r"^sparse_warmup_queries$",
-     "how many untimed searches the sparse lane ran on this engine before the timed pass when the warm-up was on (DECISIONS #177): "
-     "the evidence behind the sentence that names the warm-up"),
-    (r"^cpu_dma_latency_(us|held|error)$",
-     "the CPU latency target (microseconds) the runner asked the kernel to hold for the timed cell when the idle-state hold was on "
-     "(DECISIONS #177), whether the write to /dev/cpu_dma_latency succeeded, and why not when it did not: the evidence behind the "
-     "sentence that names the hold"),
-    (r"^ts_compaction_interval(_ms|_readback_error)?$",
-     "the compaction interval ArcadeDB's native time-series arms created the type with, as the engine "
-     "reports it (milliseconds), or why it could not be asked: the evidence behind the sentence that "
-     "names the one-hour interval"),
-    (r"^(ts_compaction_wait_s|ts_mutable_at_query|ts_shard_count_effective)$",
-     "the state ArcadeDB's native time-series arms were queried in (DECISIONS #121): the seconds the lane waited for sealing before the first "
-     "query, the samples still unsealed then (nonzero says the wait hit its bound), and the shard count the engine reports: evidence about the "
-     "run, not a measured quantity of the table"),
-    (r"^(ingest_serialize_s|ingest_post_s|ingest_body_mb)$",
-     "how the served time-series ingest splits into building the request bodies and the server accepting them, and the bytes sent (FAIRNESS "
-     "F14c): parts of the ingest time the table already prints, recorded only by arms that serialize a body"),
-    (r"^ts_mutable_at_ingest_end$",
-     "the samples ArcadeDB's native time-series arms had not yet sealed when "
-     "the ingest timer stopped, from the engine's own count: the evidence "
-     "behind the sentence that says the ingest rate does not include sealing"),
-    (r"^(es|duckdb|neo4j|arcadedb)_readback_error$",
-     "the reason an override read-back failed on this row; fairness_check F15 "
-     "reports the field it left absent, and this names why"),
-    (r"^lc_affinity_cpus$",
-     "the CPUs the lifecycle process could run on (sched_getaffinity), recorded "
-     "beside its thread count after open so the pool can be audited against "
-     "them (FAIRNESS F6); it describes the cell, not the session it times"),
-    (r"^vector_index_size$",
-     "a build check: the entries the vector index holds after the build, and "
-     "the cell is refused unless that equals the products loaded; it qualifies "
-     "the build rather than measures it"),
-    (r"^qdrant_(points_at_first_green|settle_after_green_s)$",
-     "the Qdrant sparse settle (BUGS F166): how many points the collection held "
-     "at its first green status and how long the build then waited for the "
-     "rest, both inside the build timer, so they explain the build column "
-     "rather than add one"),
-    (r"^(async_writers|lineitem_buckets|served_load_batch|load_call_rows)$",
-     "the ArcadeDB documents loader's configuration: async writers, LineItem "
-     "buckets (CAMPAIGN section 7 item 10), rows per load call, and the served "
-     "batch size, recorded so the load can be reproduced; it sets the build up "
-     "rather than measures it"),
-    (r"^setup_s$",
-     "the part of a dense build that is neither the ingest nor the index timer "
-     "(schema, collection, connection), derived from three numbers the row "
-     "carries; the table states its range in a sentence computed from the "
-     "printed columns (BUGS F101) rather than a column of its own"),
-    (r"^duckpgq_threads$",
-     "the DuckPGQ graph arm's DuckDB thread pool, sized from the cpuset via "
-     "PRAGMA threads=sched_getaffinity (FAIRNESS F6, audited in FAIRNESS.md "
-     "rather than printed as a column)"),
-    (r"^(torn_count|build_docs_per_s|ingest_pts_per_s|disk_data_mb|"
-     r"peak_owned_mib_sum|build_s|ingest_s|index_s|gav_build_s)$",
-     "printed under a different label by the table that owns it; listed here "
-     "so a table which stops printing one still has to say so"),
+    (
+        r"^(es_security_enabled|es_replicas)$",
+        "Elasticsearch's security features and replica count, read from the engine "
+        "(`_xpack`, the index settings): the sentence under every table that shows "
+        "Elasticsearch says both are off",
+    ),
+    (
+        r"^duckdb_hnsw_persistence$",
+        "DuckDB's experimental HNSW persistence flag, read from the engine "
+        "(`current_setting`): the sentence under every table that shows the "
+        "vector arm says it is on",
+    ),
+    (
+        r"^(neo4j_pagecache|neo4j_checkpoint_interval|neo4j_checkpoint_interval_default)$",
+        "Neo4j's page cache size and checkpoint interval, read from the engine "
+        "(`SHOW SETTINGS`): the sentences under every table that shows Neo4j say "
+        "how each was set",
+    ),
+    (
+        r"^(arcadedb_add_hierarchy|arcadedb_add_hierarchy_source|arcadedb_add_hierarchy_schema_json)$",
+        "whether ArcadeDB's vector index was built with a hierarchy, where that was "
+        "learned (read from the engine, or, on a served engine that reports no index "
+        "metadata, recorded as the request), and what the closed embedded database's "
+        "schema file says beside an engine read-back",
+    ),
+    (
+        r"^index_kinds(_error)?$",
+        "the index kinds an ArcadeDB arm's engine reports after its schema is built (SELECT FROM "
+        "schema:indexes, type-level entries), or why it could not be asked: the evidence the "
+        "sentence about hash indexes is generated from, and fairness_check F14d holds against "
+        "the lanes' registry",
+    ),
+    (
+        r"^server_jvm_\w+$",
+        "what a served ArcadeDB's JVM was running, read from the process (its flags, its maximum and initial "
+        "heap in bytes, its collector, its JDK major, and the image-defaults stamp): the sentence under a table "
+        "that prints the image-defaults arm is generated from them, and the JVM heap column prints the heap",
+    ),
+    (
+        r"^(server_query_max_heap_elements|server_query_max_heap_source)$",
+        "the served ArcadeDB's limit on records or groups one query may hold in "
+        "memory, asked of the engine over HTTP by the runner (or the container's "
+        "own setting, named as the source when the engine could not be asked)",
+    ),
+    (
+        r"^server_http_body_max_(bytes|source|default)$",
+        "the served ArcadeDB's limit on the size of one HTTP request body on the arms that bulk-load through the batch "
+        "endpoint, asked of the engine over HTTP by the runner (or the container's own setting, named as the request in the "
+        "source field when the engine could not be asked), and the engine's own default: the evidence behind the sentence "
+        "that names the raised limit",
+    ),
+    (
+        r"^arcadedb_query_max_heap_ram_(mb|source)$",
+        "the query heap budget (MB) an ArcadeDB arm of the documents lane ran with when the override was on (DECISIONS #175), read from the "
+        "engine (embedded: GlobalConfiguration; served: the server's settings over HTTP) or named as the request in the source field when "
+        "the engine could not be asked: the evidence behind the sentence that names the raised budget",
+    ),
+    (
+        r"^dense_id_index$",
+        "the statement that built the dense arm's index on the vector id (#291, DECISIONS #178), or "
+        '"key" where the engine\'s own record key is the id: the evidence behind the sentence that names the id index',
+    ),
+    (
+        r"^arcadedb_ts_result_format$",
+        "how a served ArcadeDB time-series arm read its query answers when BENCH_ARCADEDB_TS_NDJSON was on (CAMPAIGN section 7 row 85): "
+        '"ndjson", a stream of lines; the evidence behind the sentence that names the streamed reads',
+    ),
+    (
+        r"^sparse_warmup_queries$",
+        "how many untimed searches the sparse lane ran on this engine before the timed pass when the warm-up was on (DECISIONS #177): "
+        "the evidence behind the sentence that names the warm-up",
+    ),
+    (
+        r"^cpu_dma_latency_(us|held|error)$",
+        "the CPU latency target (microseconds) the runner asked the kernel to hold for the timed cell when the idle-state hold was on "
+        "(DECISIONS #177), whether the write to /dev/cpu_dma_latency succeeded, and why not when it did not: the evidence behind the "
+        "sentence that names the hold",
+    ),
+    (
+        r"^ts_compaction_interval(_ms|_readback_error)?$",
+        "the compaction interval ArcadeDB's native time-series arms created the type with, as the engine "
+        "reports it (milliseconds), or why it could not be asked: the evidence behind the sentence that "
+        "names the one-hour interval",
+    ),
+    (
+        r"^(ts_compaction_wait_s|ts_mutable_at_query|ts_shard_count_effective)$",
+        "the state ArcadeDB's native time-series arms were queried in (DECISIONS #121): the seconds the lane waited for sealing before the first "
+        "query, the samples still unsealed then (nonzero says the wait hit its bound), and the shard count the engine reports: evidence about the "
+        "run, not a measured quantity of the table",
+    ),
+    (
+        r"^(ingest_serialize_s|ingest_post_s|ingest_body_mb)$",
+        "how the served time-series ingest splits into building the request bodies and the server accepting them, and the bytes sent (FAIRNESS "
+        "F14c): parts of the ingest time the table already prints, recorded only by arms that serialize a body",
+    ),
+    (
+        r"^ts_mutable_at_ingest_end$",
+        "the samples ArcadeDB's native time-series arms had not yet sealed when "
+        "the ingest timer stopped, from the engine's own count: the evidence "
+        "behind the sentence that says the ingest rate does not include sealing",
+    ),
+    (
+        r"^(es|duckdb|neo4j|arcadedb)_readback_error$",
+        "the reason an override read-back failed on this row; fairness_check F15 reports the field it left absent, and this names why",
+    ),
+    (
+        r"^lc_affinity_cpus$",
+        "the CPUs the lifecycle process could run on (sched_getaffinity), recorded "
+        "beside its thread count after open so the pool can be audited against "
+        "them (FAIRNESS F6); it describes the cell, not the session it times",
+    ),
+    (
+        r"^vector_index_size$",
+        "a build check: the entries the vector index holds after the build, and "
+        "the cell is refused unless that equals the products loaded; it qualifies "
+        "the build rather than measures it",
+    ),
+    (
+        r"^qdrant_(points_at_first_green|settle_after_green_s)$",
+        "the Qdrant sparse settle (BUGS F166): how many points the collection held "
+        "at its first green status and how long the build then waited for the "
+        "rest, both inside the build timer, so they explain the build column "
+        "rather than add one",
+    ),
+    (
+        r"^(async_writers|lineitem_buckets|served_load_batch|load_call_rows)$",
+        "the ArcadeDB documents loader's configuration: async writers, LineItem "
+        "buckets (CAMPAIGN section 7 item 10), rows per load call, and the served "
+        "batch size, recorded so the load can be reproduced; it sets the build up "
+        "rather than measures it",
+    ),
+    (
+        r"^setup_s$",
+        "the part of a dense build that is neither the ingest nor the index timer "
+        "(schema, collection, connection), derived from three numbers the row "
+        "carries; the table states its range in a sentence computed from the "
+        "printed columns (BUGS F101) rather than a column of its own",
+    ),
+    (
+        r"^duckpgq_threads$",
+        "the DuckPGQ graph arm's DuckDB thread pool, sized from the cpuset via "
+        "PRAGMA threads=sched_getaffinity (FAIRNESS F6, audited in FAIRNESS.md "
+        "rather than printed as a column)",
+    ),
+    (
+        r"^(torn_count|build_docs_per_s|ingest_pts_per_s|disk_data_mb|"
+        r"peak_owned_mib_sum|build_s|ingest_s|index_s|gav_build_s)$",
+        "printed under a different label by the table that owns it; listed here so a table which stops printing one still has to say so",
+    ),
     # --- recovered from a SECOND module-level NOT_PRINTED the merge left in
     # this file (BUGS F65). Two assignments, the later one winning, so these
     # four declarations were dead and their fields read as undeclared.
-    (r"^duckpgq_(threads|extension_version)$",
-     "the DuckPGQ graph arm's DuckDB thread pool, sized from the cpuset via "
-     "PRAGMA threads=sched_getaffinity (FAIRNESS F6, audited in FAIRNESS.md "
-     "rather than printed as a column), and the community build id the row "
-     "carries beside the DuckDB version the page prints"),
+    (
+        r"^duckpgq_(threads|extension_version)$",
+        "the DuckPGQ graph arm's DuckDB thread pool, sized from the cpuset via "
+        "PRAGMA threads=sched_getaffinity (FAIRNESS F6, audited in FAIRNESS.md "
+        "rather than printed as a column), and the community build id the row "
+        "carries beside the DuckDB version the page prints",
+    ),
     # THE SERVER-RESTART LANE (l6_restart.py, DECISIONS #139 item 2).
-    (r"^(restart_iters|restart_warmup|restart_write_n|restart_poll_s|stop_grace_s|"
-     r"restart_read_key|n_points)$",
-     "the restart lane's protocol (cycles, warm-up, the write batch, the poll "
-     "interval, the stop grace) and its fixed read's key, stated on every row and "
-     "described under the table, never a column"),
-    (r"^(restart_load_s|shutdown_after_load_s|write_batch_s|restart_read_recall_at_10|"
-     r"restart_settle_reads|restart_settle_s)$",
-     "the restart lane's parts that are not what it measures: the load (its own "
-     "table's ingest column), the first stop (it flushes the whole load, a "
-     "different question from a stop after a session), the write session that "
-     "gives the next stop something to flush, the vector read's recall (the "
-     "read is held against the same engine's own answer before the stop), and "
-     "how many reads and seconds that answer took to settle"),
-    (r"^(stop_killed_after_grace|stop_oom_killed|restart_writes_survived|restart_writes_visible_s)$",
-     "the restart lane's checks on its own stops and restarts: whether Docker had "
-     "to kill an engine that did not stop, an out-of-memory kill, and that every "
-     "batch written before a stop read back after the restart (and how long it "
-     "took to reappear); a check, not a column"),
-    (r"^shutdown_sync_(calls|s)$",
-     "the laptop shutdown trace (BENCH_RS_TRACE=1): which syncs a stop issued, "
-     "evidence for the durability notes, never run in a campaign cell"),
-    (r"^driver_version$",
-     "the client library a served arm was reached through; the page prints "
-     "the engine's version, and the driver stays on the row for an audit"),
-    (r"^(msg_vertices|msg_edges|msg_limit|person_limit)$",
-     "the full-network graph tier's message half, counted at load and "
-     "checked against the corpus README by the lane; the Size label names "
-     "the corpus and the ingest column prices it"),
-    (r"^(n_lineitem_streamed|li_batches|li_batch_rows|li_row_groups|tsbs_lp)$",
-     "how the corpus was read: the streamed line-item count the lane refuses "
-     "a shortfall against, its batching, and the time-series file's name"),
+    (
+        r"^(restart_iters|restart_warmup|restart_write_n|restart_poll_s|stop_grace_s|"
+        r"restart_read_key|n_points)$",
+        "the restart lane's protocol (cycles, warm-up, the write batch, the poll "
+        "interval, the stop grace) and its fixed read's key, stated on every row and "
+        "described under the table, never a column",
+    ),
+    (
+        r"^(restart_load_s|shutdown_after_load_s|write_batch_s|restart_read_recall_at_10|"
+        r"restart_settle_reads|restart_settle_s)$",
+        "the restart lane's parts that are not what it measures: the load (its own "
+        "table's ingest column), the first stop (it flushes the whole load, a "
+        "different question from a stop after a session), the write session that "
+        "gives the next stop something to flush, the vector read's recall (the "
+        "read is held against the same engine's own answer before the stop), and "
+        "how many reads and seconds that answer took to settle",
+    ),
+    (
+        r"^(stop_killed_after_grace|stop_oom_killed|restart_writes_survived|restart_writes_visible_s)$",
+        "the restart lane's checks on its own stops and restarts: whether Docker had "
+        "to kill an engine that did not stop, an out-of-memory kill, and that every "
+        "batch written before a stop read back after the restart (and how long it "
+        "took to reappear); a check, not a column",
+    ),
+    (
+        r"^shutdown_sync_(calls|s)$",
+        "the laptop shutdown trace (BENCH_RS_TRACE=1): which syncs a stop issued, evidence for the durability notes, never run in a campaign cell",
+    ),
+    (
+        r"^driver_version$",
+        "the client library a served arm was reached through; the page prints the engine's version, and the driver stays on the row for an audit",
+    ),
+    (
+        r"^(msg_vertices|msg_edges|msg_limit|person_limit)$",
+        "the full-network graph tier's message half, counted at load and "
+        "checked against the corpus README by the lane; the Size label names "
+        "the corpus and the ingest column prices it",
+    ),
+    (
+        r"^(n_lineitem_streamed|li_batches|li_batch_rows|li_row_groups|tsbs_lp)$",
+        "how the corpus was read: the streamed line-item count the lane refuses a shortfall against, its batching, and the time-series file's name",
+    ),
     # --- host telemetry, recorded on every dense cell so a thermal event can
     # be told from an engine effect. It explains a cell rather than measuring
     # one, and FAIRNESS.md is where it is audited.
-    (r"^host_(temp_c|throttle_count|throttle_total_ms)_(start|end)$",
-     "the host's package temperature and throttle counters either side of a "
-     "cell, so a slow run can be told apart from a throttled machine. NOT "
-     "gated: no fairness invariant reads them today, and saying otherwise "
-     "here would be false. The analysis "
-     "that justifies publishing anyway is in BUGS.md F71: mini throttles "
-     "13-26% of wall time, engines within one table throttle at rates that "
-     "differ 3-7x, and that difference is NOT an ordering artefact -- cells "
-     "do not start hotter later in a stage -- so it tracks how hard each "
-     "engine drives the CPU, which is the engine's own property"),
-    (r"^\w+_excluded_at_tier$",
-     "the reason a query does not run at THIS corpus size, for every engine "
-     "(graph_common.TIER_EXCLUDED, BUGS F74). Not an engine's inability -- "
-     "that is UNEXPRESSIBLE -- and not a blank: the column is absent at this "
-     "size and the table says why, while the same query publishes normally at "
-     "the sizes where it is measurable. OWED: the "
-     "exporter should turn this field into a declared absence on the table "
-     "rather than leaving it only on the row"),
-    (r"^host_throttled_ms$",
-     "milliseconds the host spent throttled during a cell, from the same "
-     "counters; a non-zero value invalidates the cell rather than becoming "
-     "a column"),
+    (
+        r"^host_(temp_c|throttle_count|throttle_total_ms)_(start|end)$",
+        "the host's package temperature and throttle counters either side of a "
+        "cell, so a slow run can be told apart from a throttled machine. NOT "
+        "gated: no fairness invariant reads them today, and saying otherwise "
+        "here would be false. The analysis "
+        "that justifies publishing anyway is in BUGS.md F71: mini throttles "
+        "13-26% of wall time, engines within one table throttle at rates that "
+        "differ 3-7x, and that difference is NOT an ordering artefact -- cells "
+        "do not start hotter later in a stage -- so it tracks how hard each "
+        "engine drives the CPU, which is the engine's own property",
+    ),
+    (
+        r"^\w+_excluded_at_tier$",
+        "the reason a query does not run at THIS corpus size, for every engine "
+        "(graph_common.TIER_EXCLUDED, BUGS F74). Not an engine's inability -- "
+        "that is UNEXPRESSIBLE -- and not a blank: the column is absent at this "
+        "size and the table says why, while the same query publishes normally at "
+        "the sizes where it is measurable. OWED: the "
+        "exporter should turn this field into a declared absence on the table "
+        "rather than leaving it only on the row",
+    ),
+    (
+        r"^host_throttled_ms$",
+        "milliseconds the host spent throttled during a cell, from the same counters; a non-zero value invalidates the cell rather than becoming a column",
+    ),
     # THE FAMILIES THE FIRST 2026-11 LANDING MET (A2 had never read these rows: 157 fields).
-    (r"^build_window_",
-     "the build phase's own window, the memory, owned memory, disk, CPU and IO of the build alone, recorded beside the whole-cell figures when the "
-     "build figures are re-measured on a later wheel: the tables print the whole cell's peak memory and disk, and these stay in the rows as detail"),
-    (r"^mem_probe_gc_s$",
-     "the seconds the memory probe spent in the garbage-collection step it runs in each phase before reading the heap (the sum of the phases' gc_ms, "
-     "memory_probe.py): the cost of the measurement itself, recorded with the row and not a result"),
-    (r"^(mem|jvm|proc|disk|io)_(idle|load|index_build|index|warmup|queries|close)_",
-     "the sampled breakdown of memory, JVM heap, process, disk and IO readings by phase of the cell (idle, load, index build, warm-up, queries, close): "
-     "the tables print the cell's peak and the after-queries figures, not each phase, and the breakdown stays in the rows"),
-    (r"^arangodb_ivf_",
-     "how ArangoDB's IVF vector index was calibrated before the timed cell (the probe count it chose, the recall it reached, the queries and the time it "
-     "took): the settings of that arm, recorded with the row and not a result column"),
-    (r"^(cratedb_(heap_max_mib|processors|refresh_interval_ms|replicas|shards|translog_sync_interval_ms|crud_refresh_interval_ms|crud_shards)|redis_(index_docs|io_threads|json_module|"
-     r"maxmemory|protocol|search_module|search_workers)|server_(cpus|max_heap_bytes))$",
-     "the settings an engine or its server ran with, read back from the engine and recorded on each row (PROTOCOL.md section 7): conditions of the "
-     "run, not results; the tables' sentences name the overrides"),
-    (r"^(oltp_warmup(_s)?|phase_probe_s|precell_gate_(max_c|temp_c|wait_s))$",
-     "the untimed warm-up before the transaction pass, the time of the phase probe and the temperature-gate readings taken before the cell started: "
-     "conditions of the run, recorded with the row, not results"),
-    (r"^(recall_target|vector_ef|vector_ef_lane)$",
-     "the retrieval settings the arm was configured with (the recall target and the vector search effort): recorded with the row, not a result column"),
+    (
+        r"^build_window_",
+        "the build phase's own window, the memory, owned memory, disk, CPU and IO of the build alone, recorded beside the whole-cell figures when the "
+        "build figures are re-measured on a later wheel: the tables print the whole cell's peak memory and disk, and these stay in the rows as detail",
+    ),
+    (
+        r"^mem_probe_gc_s$",
+        "the seconds the memory probe spent in the garbage-collection step it runs in each phase before reading the heap (the sum of the phases' gc_ms, "
+        "memory_probe.py): the cost of the measurement itself, recorded with the row and not a result",
+    ),
+    (
+        r"^(mem|jvm|proc|disk|io)_(idle|load|index_build|index|warmup|queries|close)_",
+        "the sampled breakdown of memory, JVM heap, process, disk and IO readings by phase of the cell (idle, load, index build, warm-up, queries, close): "
+        "the tables print the cell's peak and the after-queries figures, not each phase, and the breakdown stays in the rows",
+    ),
+    (
+        r"^arangodb_ivf_",
+        "how ArangoDB's IVF vector index was calibrated before the timed cell (the probe count it chose, the recall it reached, the queries and the time it "
+        "took): the settings of that arm, recorded with the row and not a result column",
+    ),
+    (
+        r"^(cratedb_(heap_max_mib|processors|refresh_interval_ms|replicas|shards|translog_sync_interval_ms|crud_refresh_interval_ms|crud_shards)|redis_(index_docs|io_threads|json_module|"
+        r"maxmemory|protocol|search_module|search_workers)|server_(cpus|max_heap_bytes))$",
+        "the settings an engine or its server ran with, read back from the engine and recorded on each row (PROTOCOL.md section 7): conditions of the "
+        "run, not results; the tables' sentences name the overrides",
+    ),
+    (
+        r"^(oltp_warmup(_s)?|phase_probe_s|precell_gate_(max_c|temp_c|wait_s))$",
+        "the untimed warm-up before the transaction pass, the time of the phase probe and the temperature-gate readings taken before the cell started: "
+        "conditions of the run, recorded with the row, not results",
+    ),
+    (
+        r"^(recall_target|vector_ef|vector_ef_lane)$",
+        "the retrieval settings the arm was configured with (the recall target and the vector search effort): recorded with the row, not a result column",
+    ),
 ]
 
 
@@ -1272,6 +1539,7 @@ def _derived_kind(table):
 def _check_multimodel(payload):
     """Returns (checked cells, bad)."""
     import export_web as EW
+
     tables = [t for t in payload.get("tables", []) if t.get("id") != "multimodel"]
     mm = next((t for t in payload.get("tables", []) if t.get("id") == "multimodel"), None)
     sources = EW.multimodel_sources(tables)
@@ -1291,8 +1559,11 @@ def _check_multimodel(payload):
         print(f"  ROWS    multimodel: {list(rows)} != {list(EW.MULTIMODEL_ENGINES)}")
         bad += 1
     for engine in EW.MULTIMODEL_ENGINES:
-        anywhere = any(EW.multimodel_engine(EW.engine_family(e.get("backend"), e.get("is_arcadedb"))) == engine
-                       for t in tables for e in t.get("entries", []))
+        anywhere = any(
+            EW.multimodel_engine(EW.engine_family(e.get("backend"), e.get("is_arcadedb"))) == engine
+            for t in tables
+            for e in t.get("entries", [])
+        )
         if not anywhere:
             print(f"  ROSTER  multimodel: {engine} is on no table in the payload")
             bad += 1
@@ -1318,16 +1589,15 @@ def _coverage_a1(tables):
     Returns (expected, present, declared, undeclared, bad)."""
     expected = present = declared = undeclared = 0
     bad = 0
-    print("\ncoverage A1: every operation in the query set is a column, with "
-          "every engine answering or declared")
+    print("\ncoverage A1: every operation in the query set is a column, with every engine answering or declared")
     for tid, operations in sorted(OPERATION_MANIFEST.items()):
         t = tables.get(tid)
         if not t:
             import export_web as _EW
+
             _lane = _EW._TABLE_LANE.get(tid, (None,))[0]
             _wl = _EW._TABLE_LANE.get(tid, (None, None))[1]
-            if _lane and ((_ONLY_LANES and _lane not in _ONLY_LANES)
-                          or not _lane_has_rows(_lane, _wl)):
+            if _lane and ((_ONLY_LANES and _lane not in _ONLY_LANES) or not _lane_has_rows(_lane, _wl)):
                 # Same distinction the roster check draws one function down: a
                 # table absent because its lane is outside this landing, or
                 # because that lane has no rows at this pin yet, is the
@@ -1348,8 +1618,7 @@ def _coverage_a1(tables):
                 if engines and all(e in whole_row or (e, op) in per_cell for e in engines):
                     declared += len(engines)
                     continue
-                print(f"  MISS   {tid}: the query set says this table carries "
-                      f"{op!r} and it is not a column")
+                print(f"  MISS   {tid}: the query set says this table carries {op!r} and it is not a column")
                 bad += 1
                 undeclared += len(engines)
                 continue
@@ -1360,20 +1629,21 @@ def _coverage_a1(tables):
                 # meaning "the campaign measured this". A stat with no median
                 # is a statement about a RUN; the absence it declares is what
                 # accounts for it, exactly as before the row was printed.
-                got = [e for e in t.get("entries", [])
-                       if str(e["backend"]) == engine
-                       and isinstance((e.get("metrics") or {}).get(op), dict)
-                       and (e["metrics"][op] or {}).get("median") is not None]
+                got = [
+                    e
+                    for e in t.get("entries", [])
+                    if str(e["backend"]) == engine
+                    and isinstance((e.get("metrics") or {}).get(op), dict)
+                    and (e["metrics"][op] or {}).get("median") is not None
+                ]
                 if got:
                     present += 1
                 elif engine in whole_row or (engine, op) in per_cell:
                     declared += 1
-                elif NOT_MEASURED_BY_ENGINE.get((tid, op, engine)) or \
-                        NOT_MEASURED_BY_ENGINE.get((tid, op, "*")):
+                elif NOT_MEASURED_BY_ENGINE.get((tid, op, engine)) or NOT_MEASURED_BY_ENGINE.get((tid, op, "*")):
                     declared += 1
                 else:
-                    print(f"  BLANK  {tid}: {engine} has no {op!r} and nothing "
-                          f"declares why")
+                    print(f"  BLANK  {tid}: {engine} has no {op!r} and nothing declares why")
                     undeclared += 1
                     bad += 1
     return expected, present, declared, undeclared, bad
@@ -1382,6 +1652,7 @@ def _coverage_a1(tables):
 def _check_coverage(payload):
     """A1 the manifest, A2 the fields. Returns (bad, summary line)."""
     import csv as _csv
+
     tables = {t["id"]: t for t in payload.get("tables", [])}
     expected = present = declared = undeclared = 0
     bad = 0
@@ -1393,8 +1664,7 @@ def _check_coverage(payload):
     undeclared += _u
     bad += _b
 
-    print("\ncoverage A2: every measured field is printed or declared "
-          "not-printed, with a reason")
+    print("\ncoverage A2: every measured field is printed or declared not-printed, with a reason")
     frozen = _frozen_path()
     if not frozen.exists():
         print(f"  (no {frozen.name}; field coverage skipped)")
@@ -1408,7 +1678,7 @@ def _check_coverage(payload):
         fallbacks (the last-point query reads unbounded, then windowed)."""
         out = set()
         for field, _label in spec:
-            for f in (field if isinstance(field, tuple) else (field,)):
+            for f in field if isinstance(field, tuple) else (field,):
                 if isinstance(f, str):
                     out.add(f)
         return out
@@ -1434,8 +1704,7 @@ def _check_coverage(payload):
                 continue
             key = tid if tid in EW.LANES else lane
             spec = EW.LANES.get(key) or {"metrics": []}
-            lanes.setdefault(lane, set()).update(
-                _fields(EW._metrics_for(key, spec, spec.get("lane_source", key))))
+            lanes.setdefault(lane, set()).update(_fields(EW._metrics_for(key, spec, spec.get("lane_source", key))))
     finally:
         EW._FROZEN_ROWS = saved_rows
     for lane, printed in sorted(lanes.items()):
@@ -1447,8 +1716,9 @@ def _check_coverage(payload):
                 continue
             missing.append(field)
         if missing:
-            print(f"  UNCOVERED {lane}: {len(missing)} measured field(s) are "
-                  f"neither a column nor declared: {', '.join(missing)}")
+            print(
+                f"  UNCOVERED {lane}: {len(missing)} measured field(s) are neither a column nor declared: {', '.join(missing)}"
+            )
             bad += len(missing)
         else:
             print(f"  ok     {lane}: every measured field printed or declared")
@@ -1468,6 +1738,7 @@ def _roster_arms(lane, RN, table):
     """
     import bench_common as BC
     import make_2611_stages as MS
+
     registered = list(RN.LANES[lane][1])
     if any(str(e.get("backend_key")) in BC.DENSE_PQ_ARMS for e in table.get("entries", [])):
         registered += [a for a in BC.DENSE_PQ_ARMS if a not in registered and lane == "l3d"]
@@ -1478,6 +1749,7 @@ def _roster_arms(lane, RN, table):
         # protocol (Memgraph, LadybugDB, the int8 siblings of Neo4j, MongoDB and ArangoDB) is not on it and is not owed a row.
         import export_web as EW
         import make_paper_tables as MPT
+
         # the arms THIS landing holds (BENCH_MP_ARMS, humemai/mmdbbench#27 and #70), not the constant list of the n=5 plan
         _held = set(MPT.mp_arms_present(small=False))
         overlay = {bk for arm, bk, _label, _ours in EW.DENSE_10M_ARMS if arm in _held}
@@ -1511,7 +1783,9 @@ def _check_build_pair(payload, rows):
         return 0
     for t in payload.get("tables", []):
         arms = collections.defaultdict(dict)
-        outcome_builds = collections.defaultdict(set)    # (bare label, size) -> builds that have an OUTCOME row (failed or censored), a declaration (#89)
+        outcome_builds = collections.defaultdict(
+            set
+        )  # (bare label, size) -> builds that have an OUTCOME row (failed or censored), a declaration (#89)
         absent = {str(a.get("backend")) for a in (t.get("declared_absences") or []) if not a.get("column")}
         for e in t.get("entries", []):
             if not (e.get("is_arcadedb") and _AI.built({"backend": e.get("backend_key") or ""})):
@@ -1521,7 +1795,9 @@ def _check_build_pair(payload, rows):
                 continue
             b = e.get("build")
             if b not in _AI.BUILDS:
-                print(f"  NOBUILD {t['id']}: {e.get('backend')!r} is an in-process ArcadeDB arm on a page that names builds, and names none")
+                print(
+                    f"  NOBUILD {t['id']}: {e.get('backend')!r} is an in-process ArcadeDB arm on a page that names builds, and names none"
+                )
                 bad += 1
                 continue
             bare = _AI.strip_build(str(e["backend"]))
@@ -1530,8 +1806,10 @@ def _check_build_pair(payload, rows):
             if len(got) == 2:
                 names = {got[b].get("version_name") for b in _AI.BUILDS}
                 if len(names) > 1:
-                    print(f"  VERSION {t['id']}: {bare} at {size} ({got['native'].get('size_class') or 'no size class'}): "
-                          f"the builds name different engines {sorted(map(str, names))}")
+                    print(
+                        f"  VERSION {t['id']}: {bare} at {size} ({got['native'].get('size_class') or 'no size class'}): "
+                        f"the builds name different engines {sorted(map(str, names))}"
+                    )
                     bad += 1
                 continue
             (have,) = got
@@ -1543,9 +1821,13 @@ def _check_build_pair(payload, rows):
             if mlabel in absent or bare in absent or EW_family(bare) in absent:
                 print(f"  declared {mlabel} on {t['id']} at {size}: not measured")
                 continue
-            print(f"  ONEBUILD {t['id']}: {bare} at {size} has a {_AI.BUILD_NAMES[have]} row and no {_AI.BUILD_NAMES[miss]} row or declaration")
+            print(
+                f"  ONEBUILD {t['id']}: {bare} at {size} has a {_AI.BUILD_NAMES[have]} row and no {_AI.BUILD_NAMES[miss]} row or declaration"
+            )
             bad += 1
-    for problem in _AI.pair_problems(rows, group=_SC.row_size_class, table_of=lambda r: _SC.row_table(r, _table_lanes())):
+    for problem in _AI.pair_problems(
+        rows, group=_SC.row_size_class, table_of=lambda r: _SC.row_table(r, _table_lanes())
+    ):
         print(f"  COMMIT  {problem}")
         bad += 1
     return bad
@@ -1577,6 +1859,7 @@ def _check_lane_roster(payload):
     Returns (registrations checked, bad)."""
     import runner as RN
     import export_web as EW
+
     tables = {t["id"]: t for t in payload.get("tables", [])}
     checked = bad = 0
     for tid, (lane, _wl) in sorted(EW._TABLE_LANE.items()):
@@ -1611,13 +1894,13 @@ def _check_lane_roster(payload):
             key = e.get("backend_key")
             if not key:
                 # No stamp, no mechanism: the label would have to be parsed.
-                print(f"  UNKEYED {tid}: row {e.get('backend')!r} carries no "
-                      f"backend_key, so the roster cannot be held against it")
+                print(
+                    f"  UNKEYED {tid}: row {e.get('backend')!r} carries no backend_key, so the roster cannot be held against it"
+                )
                 bad += 1
                 continue
             keyed.setdefault(str(key), []).append(e)
-        absent = {str(a.get("backend")) for a in (t.get("declared_absences") or [])
-                  if not a.get("column")}
+        absent = {str(a.get("backend")) for a in (t.get("declared_absences") or []) if not a.get("column")}
         for key in registered:
             if key not in owed:
                 continue
@@ -1641,7 +1924,9 @@ def _check_lane_roster(payload):
                     if named:
                         print(f"  declared {named} [{key}] on {tid}: no row, absence declared")
                         continue
-                    print(f"  MISSING {blabel} [{key}] on {tid}: the other build has a row, this one has none and no declaration")
+                    print(
+                        f"  MISSING {blabel} [{key}] on {tid}: the other build has a row, this one has none and no declaration"
+                    )
                     bad += 1
                 continue
             checked += 1
@@ -1654,16 +1939,14 @@ def _check_lane_roster(payload):
             if label in absent or EW.engine_family(label) in absent:
                 print(f"  declared {label} [{key}] on {tid}: no row, absence declared")
                 continue
-            print(f"  MISSING {label} [{key}] on {tid}: registered for lane {lane}, "
-                  f"no row and no declaration")
+            print(f"  MISSING {label} [{key}] on {tid}: registered for lane {lane}, no row and no declaration")
             bad += 1
         for key in sorted(set(keyed) - set(registered)):
-            print(f"  STRAY   {EW.display_name(key)} [{key}] on {tid}: a row from a "
-                  f"backend runner.LANES does not register for lane {lane}")
+            print(
+                f"  STRAY   {EW.display_name(key)} [{key}] on {tid}: a row from a backend runner.LANES does not register for lane {lane}"
+            )
             bad += 1
     return checked, bad
-
-
 
 
 # --------------------------------------------------------------------------
@@ -1713,9 +1996,11 @@ CONDITION_ALLOWED = [
     (r"\b[A-Za-z_]+=\d+\b", "a configuration assignment (txWalFlush=0)"),
     (r"\bcpuset \d+(?:-\d+)?\b", "the cpuset, checked by the setup section"),
     (r"\bTPC-[CH]\b", "a benchmark name"),
-    (r"\b(?:PostgreSQL|Cypher|SurrealDB|ArangoDB|MongoDB|Milvus|Qdrant|Elasticsearch|DuckDB|"
-     r"QuestDB|TimescaleDB|LadybugDB|Chroma|LanceDB|pgvector|core|SDK|server) \d+(?:\.\d+)*\b",
-     "an engine version named in prose"),
+    (
+        r"\b(?:PostgreSQL|Cypher|SurrealDB|ArangoDB|MongoDB|Milvus|Qdrant|Elasticsearch|DuckDB|"
+        r"QuestDB|TimescaleDB|LadybugDB|Chroma|LanceDB|pgvector|core|SDK|server) \d+(?:\.\d+)*\b",
+        "an engine version named in prose",
+    ),
 ]
 
 # Literal facts that are neither a row nor a lane constant, each with why.
@@ -1748,8 +2033,16 @@ def _pin_check(pid, pattern, fn, kind, text, P, rows):
     spans = [m.span(1) for m in ms]
     try:
         want = float(fn(P, rows))
-    except (KeyError, ZeroDivisionError, TypeError, ValueError, IndexError,
-            FileNotFoundError, AttributeError, ImportError) as exc:
+    except (
+        KeyError,
+        ZeroDivisionError,
+        TypeError,
+        ValueError,
+        IndexError,
+        FileNotFoundError,
+        AttributeError,
+        ImportError,
+    ) as exc:
         return spans, f"STALE  {pid}: the pin cannot be evaluated ({exc!r})"
     for m in ms:
         raw = m.group(1)
@@ -1758,7 +2051,7 @@ def _pin_check(pid, pattern, fn, kind, text, P, rows):
         except ValueError:
             return spans, f"REGEX  {pid}: captured {raw!r}, not a number"
         decimals = len(raw.split(".")[1]) if "." in raw else 0
-        if abs(printed - want) > 0.5 * 10 ** -decimals + 1e-9:
+        if abs(printed - want) > 0.5 * 10**-decimals + 1e-9:
             return spans, f"DIFFER {pid}: sentence says {raw}, the rows/cells say {want:.6g}"
     return spans, None
 
@@ -1768,12 +2061,24 @@ def _check_conditions(payload, rows):
     ones) has a source for each number it carries, and comes from a generator
     or the registry. Returns bad count."""
     import export_web as EW
+
     generated = {}
     for g in (payload.get("condition_provenance") or {}).get("generated", []):
         generated.setdefault(g["text"], set()).update(g.get("values") or [])
-    scale_strings = sorted({str(x) for t in payload.get("tables", []) for e in t.get("entries", [])
-                            for x in (e.get("scale"), e.get("scale_label"), e.get("size_corpus")) if x}, key=len, reverse=True)
-    allowed_pats = [p for p, _ in CONDITION_ALLOWED] + [p for p, _ in CONDITION_EXEMPT] + [re.escape(s) for s in scale_strings]
+    scale_strings = sorted(
+        {
+            str(x)
+            for t in payload.get("tables", [])
+            for e in t.get("entries", [])
+            for x in (e.get("scale"), e.get("scale_label"), e.get("size_corpus"))
+            if x
+        },
+        key=len,
+        reverse=True,
+    )
+    allowed_pats = (
+        [p for p, _ in CONDITION_ALLOWED] + [p for p, _ in CONDITION_EXEMPT] + [re.escape(s) for s in scale_strings]
+    )
     bad = 0
     groups = [("GLOBAL", payload.get("conditions") or [])]
     groups += [(t["id"], t.get("conditions") or []) for t in payload.get("tables", [])]
@@ -1802,7 +2107,9 @@ def _check_conditions(payload, rows):
                         findings.append(finding)
                 source = "registered"
             else:
-                findings.append(f"UNREGISTERED {tid}: a sentence that is neither generated nor in OCT_PROSE: {text[:90]!r}")
+                findings.append(
+                    f"UNREGISTERED {tid}: a sentence that is neither generated nor in OCT_PROSE: {text[:90]!r}"
+                )
                 continue
             loose = [text[s:e] for s, e in tokens if not _covered((s, e), spans)]
             if loose:
@@ -1823,17 +2130,21 @@ def _check_ldbc_notice(payload):
     both sentences from the registry; this holds the payload to the exact text, so a refactor that drops them, or rewords the
     disclaimer, fails here and not on the published page. Returns bad count."""
     import export_web as EW
+
     bad = 0
     for t in payload.get("tables", []):
-        named = ("LDBC" in str(t.get("dataset") or "")
-                 or any("LDBC" in str(e.get("scale_label") or "") for e in t.get("entries") or []))
+        named = "LDBC" in str(t.get("dataset") or "") or any(
+            "LDBC" in str(e.get("scale_label") or "") for e in t.get("entries") or []
+        )
         if t.get("id") not in EW.LDBC_DERIVED_TABLES and not named:
             continue
         conds = [str(c) for c in (t.get("conditions") or [])]
         if EW.LDBC_NOTICE in conds and any(c.startswith(EW.LDBC_DEVIATIONS_LEAD) for c in conds):
             print(f"  {t['id']}: carries the LDBC wording")
         else:
-            print(f"    MISSING {t['id']}: built from LDBC data and does not carry LDBC's disclaimer and its deviations")
+            print(
+                f"    MISSING {t['id']}: built from LDBC data and does not carry LDBC's disclaimer and its deviations"
+            )
             bad += 1
     return bad
 
@@ -1850,13 +2161,17 @@ def _check_override_disclosures(payload, rows=None):
     fairness_check F15. Returns bad count."""
     import export_web as EW
     import override_registry as OV
+
     tables = [t for t in payload.get("tables", []) if t.get("instrument") == OV.INSTRUMENT]
-    lane_of = lambda tid: (EW._TABLE_LANE.get(tid) or (None,))[0]   # noqa: E731
+    lane_of = lambda tid: (EW._TABLE_LANE.get(tid) or (None,))[0]  # noqa: E731
     found = OV.sentence_findings(tables, lane_of, rows)
     for f in found:
         print(f"    {f}")
-    owed = sum(1 for t in tables for _ in OV.applicable(
-        lane_of(t.get("id")), [e.get("backend_key") for e in t.get("entries") or []], rows))
+    owed = sum(
+        1
+        for t in tables
+        for _ in OV.applicable(lane_of(t.get("id")), [e.get("backend_key") for e in t.get("entries") or []], rows)
+    )
     print(f"  {len(tables)} table(s), {owed} override sentence(s) owed from their entries")
     return len(found)
 
@@ -1868,14 +2183,18 @@ def _check_jvm_defaults_disclosure(payload):
     collector, no initial heap). A table that prints the arm and lost the sentence fails.
     Returns bad count."""
     import export_web as EW
+
     bad = 0
     for t in payload.get("tables", []):
-        if not any(e.get("backend_key") == EW.JVM_DEFAULTS_ARM and not e.get("outcome")
-                   for e in t.get("entries") or []):
+        if not any(
+            e.get("backend_key") == EW.JVM_DEFAULTS_ARM and not e.get("outcome") for e in t.get("entries") or []
+        ):
             continue
         conds = [str(c) for c in (t.get("conditions") or [])]
-        if any(all(re.search(p, c) for p in (r"image's own JVM settings", r"\bheap\b", r"collector",
-                                              r"initial heap")) for c in conds):
+        if any(
+            all(re.search(p, c) for p in (r"image's own JVM settings", r"\bheap\b", r"collector", r"initial heap"))
+            for c in conds
+        ):
             print(f"  {t['id']}: the image-defaults row is explained")
         else:
             print(f"    MISSING {t['id']}: prints the image-defaults ArcadeDB row and no sentence says what it runs")
@@ -1924,21 +2243,28 @@ def _check_one_list_not_comparable(payload):
     A pending table is not in the payload and is checked when it lands.
     Returns bad count."""
     import export_web as EW
+
     bad = 0
     for t in payload.get("tables", []):
         groups = EW._one_list_groups(t.get("id"))
         for (backend, scale), items in sorted(groups.items()):
             want = EW._one_list_note(backend, scale, items)
             if want not in (t.get("conditions") or []):
-                print(f"    MISSING {t['id']}: {backend} at {scale} ran on a release with the "
-                      f"one-list defect and no sentence says so")
+                print(
+                    f"    MISSING {t['id']}: {backend} at {scale} ran on a release with the one-list defect and no sentence says so"
+                )
                 bad += 1
                 continue
-            rows_here = [e for e in t.get("entries") or []
-                         if str(e.get("backend_key")) == backend and str(e.get("scale")) == scale]
-            numbered = [e for e in rows_here
-                        if any(isinstance(v, dict) and v.get("median") is not None
-                               for v in (e.get("metrics") or {}).values())]
+            rows_here = [
+                e
+                for e in t.get("entries") or []
+                if str(e.get("backend_key")) == backend and str(e.get("scale")) == scale
+            ]
+            numbered = [
+                e
+                for e in rows_here
+                if any(isinstance(v, dict) and v.get("median") is not None for v in (e.get("metrics") or {}).values())
+            ]
             if numbered:
                 print(f"    NUMBERED {t['id']}: {backend} at {scale} prints a number the defect decided")
                 bad += 1
@@ -1946,8 +2272,10 @@ def _check_one_list_not_comparable(payload):
                 print(f"    UNMARKED {t['id']}: {backend} at {scale} has a row not marked not comparable")
                 bad += 1
             else:
-                print(f"  {t['id']}: {backend} at {scale} disclosed"
-                      + (", row marked n/c" if rows_here else ", size not on the table"))
+                print(
+                    f"  {t['id']}: {backend} at {scale} disclosed"
+                    + (", row marked n/c" if rows_here else ", size not on the table")
+                )
     return bad
 
 
@@ -1968,6 +2296,7 @@ def _check_arango_ivf_sentence(payload, rows):
     Returns bad count."""
     import export_web as EW
     import arango_common
+
     bad = 0
     for t in payload.get("tables", []):
         if t.get("id") != "l3d":
@@ -1976,11 +2305,15 @@ def _check_arango_ivf_sentence(payload, rows):
         for c in conds:
             for old in _ARANGO_IVF_OLD:
                 if old in c:
-                    print(f"    WRONG {t['id']}: a sentence says {old!r}; the harness builds "
-                          f"round(4 * sqrt(n)) lists and calibrates the probe count")
+                    print(
+                        f"    WRONG {t['id']}: a sentence says {old!r}; the harness builds round(4 * sqrt(n)) lists and calibrates the probe count"
+                    )
                     bad += 1
-        shown = [e for e in t.get("entries") or []
-                 if str(e.get("backend_key") or "").startswith("arangodb") and not e.get("outcome")]
+        shown = [
+            e
+            for e in t.get("entries") or []
+            if str(e.get("backend_key") or "").startswith("arangodb") and not e.get("outcome")
+        ]
         want = EW._arango_ivf_note(t, rows)
         if want is None:
             if shown:
@@ -1994,16 +2327,22 @@ def _check_arango_ivf_sentence(payload, rows):
         before = bad
         for m in re.finditer(r"([\d,]+) lists at ([^.;,]+? vectors)", want):
             n_lists, size = int(m.group(1).replace(",", "")), m.group(2)
-            rs = [r for r in rows
-                  if r.get("lane") == "l3d" and str(r.get("backend") or "").startswith("arangodb")
-                  and str(r.get("instrument") or "") == PUBLISH_INSTRUMENT
-                  and EW.scale_label("l3d", str(r.get("scale"))) == size]
+            rs = [
+                r
+                for r in rows
+                if r.get("lane") == "l3d"
+                and str(r.get("backend") or "").startswith("arangodb")
+                and str(r.get("instrument") or "") == PUBLISH_INSTRUMENT
+                and EW.scale_label("l3d", str(r.get("scale"))) == size
+            ]
             ok = bool(rs) and all(
-                int(float(r["ivf_nlists"])) == n_lists
-                == arango_common.ivf_params(int(float(r["n_docs"])))[0] for r in rs)
+                int(float(r["ivf_nlists"])) == n_lists == arango_common.ivf_params(int(float(r["n_docs"])))[0]
+                for r in rs
+            )
             if not ok:
-                print(f"    DIFFER {t['id']}: the sentence says {n_lists:,} lists at {size}; "
-                      f"the rows or ivf_params say otherwise")
+                print(
+                    f"    DIFFER {t['id']}: the sentence says {n_lists:,} lists at {size}; the rows or ivf_params say otherwise"
+                )
                 bad += 1
         if bad == before:
             print(f"  {t['id']}: the ArangoDB IVF sentence matches its rows and the harness")
@@ -2017,6 +2356,7 @@ def _check_off_page_names(payload):
     "PostgreSQL (tuned)" among the engines that build an index.
     Returns bad count."""
     import export_web as EW
+
     names = {EW.display_name(k): k for k in EW.OFF_PAGE_ARMS}
     groups = [("GLOBAL", payload.get("conditions") or [])]
     groups += [(t["id"], t.get("conditions") or []) for t in payload.get("tables", [])]
@@ -2025,8 +2365,9 @@ def _check_off_page_names(payload):
         for text in conds:
             for name, key in names.items():
                 if name and name in str(text):
-                    print(f"    OFF-PAGE {tid}: names {name!r} [{key}], which the page does not "
-                          f"print: {str(text)[:100]!r}")
+                    print(
+                        f"    OFF-PAGE {tid}: names {name!r} [{key}], which the page does not print: {str(text)[:100]!r}"
+                    )
                     bad += 1
     return bad
 
@@ -2061,6 +2402,7 @@ def _check_raw_backend_keys(payload):
     import re
     import export_web as EW
     import runner as RN
+
     keys = set(RN.ARM_RUNS) | set(EW.DISPLAY_NAMES)
     for spec in RN.LANES.values():
         keys |= set(spec[1])
@@ -2069,7 +2411,11 @@ def _check_raw_backend_keys(payload):
         for f in (k, k.replace("_", " ")):
             if f != EW.display_name(k):
                 forms.setdefault(f, k)
-    pat = re.compile(r"(?<![A-Za-z0-9_-])(" + "|".join(re.escape(f) for f in sorted(forms, key=len, reverse=True)) + r")(?![A-Za-z0-9_-])")
+    pat = re.compile(
+        r"(?<![A-Za-z0-9_-])("
+        + "|".join(re.escape(f) for f in sorted(forms, key=len, reverse=True))
+        + r")(?![A-Za-z0-9_-])"
+    )
     bad = 0
     for where, text in _prose_of(payload):
         for m in pat.finditer(re.sub(r"https?://\S+", "", re.sub(r"`[^`]*`", "", text))):

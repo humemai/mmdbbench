@@ -11,6 +11,7 @@ an anchor (`#name`, or `/research/mmdbbench#name`) has no element with that id; 
 WHAT IS ONLY REPORTED: another site that answers 403, 429 or 5xx, or times out, after three tries (a site that turns a script away, as GitHub did with
 503 on 2026-11-29: both files existed). `mailto:` links are not asked.
 """
+
 import argparse
 import html.parser
 import re

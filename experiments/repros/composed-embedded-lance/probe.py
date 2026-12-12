@@ -13,6 +13,7 @@ Run (pin the cores; the laptop's timed queue owns 6 and 7):
   taskset -c 8-15 uv run --no-project --with numpy==2.5.3 --with pandas==3.0.6 --with pyarrow==25.0.1 --with requests \\
       --with lancedb==0.39.0 --with ladybug==0.21.2 python repros/composed-embedded-lance/probe.py 50000
 """
+
 import os
 import random
 import statistics
@@ -73,9 +74,16 @@ b.tbl.drop_index(idx)
 print("filtered search, recall and p50 ms, WITHOUT it:", filtered())
 
 flat = pa.array(vecs.astype("float32").reshape(-1), type=pa.float32())
-b.tbl = b.lance.create_table("product_v", pa.table({
-    "pid": pa.array(range(E.PRODUCTS), type=pa.int64()), "views": pa.array([0] * E.PRODUCTS, type=pa.int64()),
-    "vector": pa.FixedSizeListArray.from_arrays(flat, E.DIM)}))
+b.tbl = b.lance.create_table(
+    "product_v",
+    pa.table(
+        {
+            "pid": pa.array(range(E.PRODUCTS), type=pa.int64()),
+            "views": pa.array([0] * E.PRODUCTS, type=pa.int64()),
+            "vector": pa.FixedSizeListArray.from_arrays(flat, E.DIM),
+        }
+    ),
+)
 b.tbl.create_scalar_index("pid", index_type="BTREE")
 b.tbl.create_index(metric="l2", index_type="IVF_HNSW_FLAT", m=16, ef_construction=100)
 print("vector search p50 ms and recall BEFORE the updates:", recall(10, 100))
@@ -86,8 +94,9 @@ for _ in range(300):
     t0 = time.perf_counter()
     b.tbl.update(where=f"pid IN ({ids})", values_sql={"views": "views + 1"})
     ul.append((time.perf_counter() - t0) * 1000)
-print(f"lance update ms: p50 {statistics.median(ul):.2f}, first 10 mean {statistics.mean(ul[:10]):.2f}, "
-      f"last 10 mean {statistics.mean(ul[-10:]):.2f}")
+print(
+    f"lance update ms: p50 {statistics.median(ul):.2f}, first 10 mean {statistics.mean(ul[:10]):.2f}, last 10 mean {statistics.mean(ul[-10:]):.2f}"
+)
 print("fragments:", (b.tbl.stats().get("fragment_stats") or {}).get("num_fragments"))
 print("vector search p50 ms and recall AFTER 300 updates:", recall(10, 100))
 b.close()

@@ -11,6 +11,7 @@ what says how far the stand-in is from the official output.
 
 Writes nothing but temporary files under DIR (removed after hashing). Exit status 0 when SF10 equals the manifest, 1 otherwise.
 """
+
 import argparse
 import hashlib
 import json
@@ -69,8 +70,11 @@ def main():
         off = {f["path"].split("/")[-1][:-4]: f for f in ds["tpch-sf1"]["files"] if f["kind"] == "generated"}
         for t in TABLES:
             same = sf1[t]["sha256"] == off[t]["sha256"]
-            print(f"official SF1 vs stand-in, {t}: rows {sf1[t]['rows']} vs {off[t].get('rows')}, bytes {sf1[t]['bytes']} vs {off[t]['bytes']}, "
-                  f"{'byte for byte equal' if same else 'different'}", flush=True)
+            print(
+                f"official SF1 vs stand-in, {t}: rows {sf1[t]['rows']} vs {off[t].get('rows')}, bytes {sf1[t]['bytes']} vs {off[t]['bytes']}, "
+                f"{'byte for byte equal' if same else 'different'}",
+                flush=True,
+            )
     res = generate(a.sf, os.path.join(a.out, "sf" + a.sf), a.threads)
     pin = {f["path"].split("/")[-1][:-4]: f for f in ds["tpch-sf10-standin"]["files"]}
     for t in TABLES:

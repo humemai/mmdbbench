@@ -23,6 +23,7 @@ a flag is either a defect or a sentence someone wrote down.
 
     python3 degenerate_check.py results/runs.jsonl [--instrument 2026-11]
 """
+
 import argparse
 import ast
 import collections
@@ -40,7 +41,11 @@ BY_DESIGN = {
     ("e2", "filtered_candidates", "n_candidates"): "three hops of three out-edges: at most 3 + 9 + 27 = 39 candidates",
     ("l1tpc", "crud_delete", None): "the post-delete state is empty by definition",
     ("l2", "graph_delete", None): "the post-delete state is empty by definition",
-    ("l2", "graph_delete_edges", None): "the KNOWS edges into the deleted persons are gone, so the read-back is empty by definition",
+    (
+        "l2",
+        "graph_delete_edges",
+        None,
+    ): "the KNOWS edges into the deleted persons are gone, so the read-back is empty by definition",
     ("l1tpc", "crud_insert", "qty"): "every insert writes qty 1",
     ("l1tpc", "crud_read", "qty"): "every insert writes qty 1",
     ("l1tpc", "crud_update", "qty"): "every update writes qty 2",
@@ -51,12 +56,44 @@ BY_DESIGN = {
     ("l2", "graph_insert", "city"): "every insert writes city_0",
     ("l2", "graph_update", "age"): "every update writes age 44",
     ("l2", "graph_update", "city"): "every insert writes city_0",
-    ("lifecycle", "lifecycle_read", None): "each situation's read is a fixed-size probe; compared within a deployment (F167)",
+    (
+        "lifecycle",
+        "lifecycle_read",
+        None,
+    ): "each situation's read is a fixed-size probe; compared within a deployment (F167)",
 }
-KEYLIKE = {"id", "pid", "start", "okey", "ckey", "pkey", "name", "l_partkey", "l_returnflag", "l_linestatus",
-           "l_shipmode", "m", "h", "host", "ts", "c", "deg"}
-WRITE_STATES = {"crud_insert", "crud_read", "crud_update", "crud_delete", "neworder", "payment",
-                "graph_insert", "graph_update", "graph_delete", "graph_insert_edges", "graph_delete_edges"}
+KEYLIKE = {
+    "id",
+    "pid",
+    "start",
+    "okey",
+    "ckey",
+    "pkey",
+    "name",
+    "l_partkey",
+    "l_returnflag",
+    "l_linestatus",
+    "l_shipmode",
+    "m",
+    "h",
+    "host",
+    "ts",
+    "c",
+    "deg",
+}
+WRITE_STATES = {
+    "crud_insert",
+    "crud_read",
+    "crud_update",
+    "crud_delete",
+    "neworder",
+    "payment",
+    "graph_insert",
+    "graph_update",
+    "graph_delete",
+    "graph_insert_edges",
+    "graph_delete_edges",
+}
 
 
 def load(path, instrument):
@@ -78,18 +115,23 @@ def self_test():
     """The three F146 answers, profiled the way record_result now does, must each be flagged."""
     import os
     import tempfile
+
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import bench_common as B
     import graph_common as G
+
     out = {"lane": "l2", "workload": "oltp", "scale": "sf1", "instrument": "t"}
     B.record_result(out, "point", [{"name": f"p{i}", "age": 0} for i in range(500)], **G.READ_DIGEST["point"])
-    B.record_result(out, "hop1", [{"n": i % 7, "a": (0.0 if i % 7 else None)} for i in range(500)], **G.READ_DIGEST["hop1"])
+    B.record_result(
+        out, "hop1", [{"n": i % 7, "a": (0.0 if i % 7 else None)} for i in range(500)], **G.READ_DIGEST["hop1"]
+    )
     B.record_result(out, "hop3f", [{"n": 0} for _ in range(500)], **G.READ_DIGEST["hop3f"])
     B.record_result(out, "hop2", [{"n": i} for i in range(500)], **G.READ_DIGEST["hop2"])
     with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:
         f.write(json.dumps(out) + "\n")
     import io
     import contextlib
+
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         sys.argv = ["degenerate_check.py", f.name, "--instrument", "t"]
@@ -150,7 +192,12 @@ def main():
             elif p.get("distinct") == 1:
                 flags.append(("CONSTANT", key, f"column {col!r} has one value over {n} rows", sample))
     for (lane, wl, q), per in scale_digests.items():
-        if len(per) > 1 and len(set(per.values())) < len(per) and q not in WRITE_STATES and not by_design(lane, q, None):
+        if (
+            len(per) > 1
+            and len(set(per.values())) < len(per)
+            and q not in WRITE_STATES
+            and not by_design(lane, q, None)
+        ):
             same = [s for s, d in per.items() if list(per.values()).count(d) > 1]
             flags.append(("SCALE", (lane, wl, ",".join(sorted(same)), q), "the same answer at these scales", None))
     for kind, key, why, sample in flags:

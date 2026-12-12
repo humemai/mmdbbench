@@ -20,6 +20,7 @@ Usage (smoke):    python3 runner.py --lanes l1 --scale tiny --reps 1
 Paper (serial):   python3 runner.py --lanes l1,l2,l3s,l3d,l4 --scale medium --reps 3
 Sweep (parallel): python3 runner.py --parallel 3 --tier sweep ...
 """
+
 import argparse
 import base64
 import csv
@@ -35,7 +36,6 @@ import struct
 import subprocess
 import tempfile
 import sys
-import tempfile
 import threading
 import time
 import traceback
@@ -49,6 +49,7 @@ import memory_probe  # noqa: E402  (memory per phase, instrument 2026-11 only)
 import vendor_memory  # noqa: E402  (Neo4j's and Elasticsearch's own memory rules, DECISIONS #202)
 import post1_rows  # noqa: E402  (build-only mode and the wheel label of a wheels-only rerun; inert unless the stage opts in)
 import overlay_merge  # noqa: E402  (the client in an overlay file name of a served ArcadeDB arm, humemai/mmdbbench#62)
+
 DATA = os.path.abspath(os.environ.get("BENCH_DATA", os.path.join(HERE, "data")))
 RESULTS = os.path.join(HERE, "results")
 RAW = os.path.join(RESULTS, "raw")
@@ -67,239 +68,280 @@ MILVUS_IMAGE_SEAL_PROPORTION = 0.12
 # DATACOORD_SEGMENT_SEALPROPORTION on the Milvus container (BUGS F8). It used to be a mounted
 # copy of the whole milvus.yaml; a stale copy would pin every OTHER 3.0.1 default under 3.0.3.
 MILVUS_SEAL_PROPORTION = 0.5
-MEM_BY_SCALE = {"micro": "8g", "tiny": "8g", "small": "16g", "medium": "32g",
-                "large": "48g",
-                # Lifecycle tiers (l5). Small caps on purpose: this lane
-                # measures open and close, not throughput, and a large
-                # heap would only make the JVM slower to start.
-                "lc10k": "8g", "lc100k": "8g", "lc1m": "24g", "lc10m": "28g",
-                # Time series (l4). 16g/8g, the same shape as small and tpch1.
-                # The driver parses the whole TSBS line-protocol corpus into
-                # Python before ingesting, so the cell holds the corpus AND the
-                # engine, and the 8 GiB reserve is what that staging costs.
-                # DELIBERATELY NOT a wider cap: at 20g the tier came out at ratio
-                # 0.40 and print_heap_policy called it a DEVIATION. deep10m is
-                # the only tier that deviates and it carries a long justification
-                # for doing so; a second one with no argument behind it is how a
-                # policy stops meaning anything.
-                "ts100": "16g",
-                # LDBC-SNB tiers (l2 lane, BENCH_GRAPH_SOURCE=ldbc)
-                "sf1": "8g", "sf10": "24g",
-                # DEEP-10M dense tier (l3d). 36g. The cap went 36g -> 44g ->
-                # 52g and back to 36g in f92935d5a8, and the diagnosis that
-                # drove it was WRONG. The history below is kept as a record;
-                # read the correction at the end of this comment first.
-                #
-                # At 36g the EMBEDDED arm could not finish: the graph build
-                # reached 93.8% (9,365,625 of 9,990,000) with the JVM heap at
-                # 24081 of 24576 MB, 97.8% of -Xmx, and the rate collapsed
-                # from 1254 vec/s at 18.6 GB of heap to 434 vec/s at 24.0 GB.
-                # cpu_usec_sum showed 8.9 cores busy against a workload that
-                # normally uses 1.4 -- GC, not index work. It was ~25 minutes
-                # from finishing when the 6h watchdog killed it.
-                #
-                # The cause is the envelope, not the engine. An embedded cell
-                # holds the 24g heap AND the Python driver AND the 5.1 GB
-                # corpus array inside ONE cap; peak_mib_sum hit exactly 36864,
-                # i.e. the cgroup ceiling. The SERVED arm builds the same index
-                # at the same degree in 63 minutes because its container holds
-                # only the engine. So the previous 36g measured how tightly we
-                # had squeezed our own embedded deployment, and the pinned
-                # l3d.deployment_ratio inherited that.
-                #
-                # RAISING THE CAP ALONE DID NOT WORK, and the second attempt
-                # is what proved the mechanism. At a 44g cap the same cell
-                # stalled at the SAME point (9,365,625 of 9,990,000) with the
-                # container using only 28.65 of 44 GiB while the JVM heap sat
-                # at 24128.9 of 24576 MB. A JVM cannot grow past -Xmx however
-                # much room the cgroup has, so the heap was the binding
-                # ceiling all along and the cgroup pressure at 36g was a
-                # symptom of it, not the cause.
-                #
-                # So the heap rises too (see HEAP_BY_SCALE), and the cap rises
-                # with it to leave room for the heap plus the Python driver
-                # plus the 5.1 GB corpus array plus JVM non-heap. The cap rises
-                # for EVERY backend at this tier: a cap is a ceiling rather
-                # than a reservation, so comparators that used less are
-                # unaffected, and a per-backend cap would be the unfairness
-                # this is fixing. 52g of 61.3 GiB still runs serial.
-                #
-                # THAT PLAN WAS NOT CARRIED OUT: f92935d5a8 bounded the build
-                # cache instead and restored 36g/24g, which is the value below.
-                #
-                # CORRECTION, 2026-08-20. The diagnosis above is wrong. The
-                # stall at 9,365,625 of 9,990,000 with -Xmx full is not one
-                # build's demand, it is a SECOND build. ArcadeDB #6489 (our PR
-                # #6490): a build that leaves ANY node unreachable merges those
-                # orphans into the pending-mutation list and derives graphState
-                # from the merged list, so a build that succeeded, persisted and
-                # has mutationsSinceSerialize == 0 is still left MUTABLE, and
-                # flush() -- which close() calls, though not only close() --
-                # rebuilds the entire graph. At 24g/36g on 26.8.1 build #1 peaks
-                # 21,851 of 24,576 MB and COMPLETES; the redundant build dies at
-                # 24,554 MB. The run that settled this had BENCH_SKIP_CLOSE=1
-                # and still OOM'd inside a second full build. With #6490: one
-                # build, peak 22,664 MB, close 0.158 s, recall@10 0.9506, rc=0,
-                # same envelope. THE TIER NEVER NEEDED A BIGGER HEAP OR CAP.
-                #
-                # Nor was it squeezed at 36g. "peak_mib_sum hit exactly 36864"
-                # above reads as a ceiling, but the 24g/36g deep10m rows in
-                # results/runs.jsonl peak at 28,916-29,065 MiB of ANON against a
-                # 24,576 MiB heap -- about 4.3 GiB of non-heap anon -- with
-                # peak_mib_sum 36,362-36,516 MiB. The rest is page cache, which
-                # expands into whatever the cap leaves and is reclaimable. The
-                # cap binds through page cache, not through anon.
-                #
-                # DO NOT RETROFIT THE PUBLISHED NUMBERS. Every published deep10m
-                # row was measured on an engine carrying #6489, so 36g/24g is
-                # genuinely what those runs required. Re-measure at the next
-                # stable re-pin carrying #6490; change nothing before that.
-                "deep10m": "36g",
-                "e2": "12g", "tpch1": "16g",
-                # TPC-H SF10 (~10 GB). SF1 is 1 GB, which reads as a toy
-                # scale at a DB venue where comparable papers run 700 GB+.
-                "tpch10": "32g",
-                # THE SEPTEMBER EXTENSION'S RAISED SIZES (DECISIONS #103b), each
-                # the tpch10 shape: 32g cap, 16g heap, an 8h watchdog.
-                #   sf1full  the full SF1 social network for graph analytics:
-                #            3.2M vertices and 13.8M edges on top of the
-                #            persons+KNOWS projection, 17M records against
-                #            sf10's 2.0M. Memgraph holds the whole graph in
-                #            RAM (about 1.1 KiB per property-carrying object
-                #            measured at 10k persons; the message half carries
-                #            ids only), and its limit is 90% of this cap.
-                #   ts1000   1,000 hosts, 25.9M points, ten times ts100. The
-                #            driver stages the parsed corpus in Python before
-                #            ingesting (about 240 B per point, so 6 GiB of
-                #            tuples), which is why ts100 reserves 8 GiB beside
-                #            its 8g heap; ten times the corpus needs the
-                #            reserve doubled and the heap doubled with it. A
-                #            SERVED cell's driver holds that corpus in the
-                #            CLIENT container, whose cap is BENCH_CLIENT_MEM
-                #            (8g): the ts1000 queue script exports 16g.
-                #   e2_500k  500k products: ten times e2's 12g/6g would be
-                #            120g; the corpus is 128 MB of vectors and 1.5M
-                #            edges, and the cost is the vector index build,
-                #            so 32g/16g (the same shape) is the cap, not a
-                #            tenfold one.
-                "sf1full": "32g", "ts1000": "32g", "e2_500k": "32g"}
+MEM_BY_SCALE = {
+    "micro": "8g",
+    "tiny": "8g",
+    "small": "16g",
+    "medium": "32g",
+    "large": "48g",
+    # Lifecycle tiers (l5). Small caps on purpose: this lane
+    # measures open and close, not throughput, and a large
+    # heap would only make the JVM slower to start.
+    "lc10k": "8g",
+    "lc100k": "8g",
+    "lc1m": "24g",
+    "lc10m": "28g",
+    # Time series (l4). 16g/8g, the same shape as small and tpch1.
+    # The driver parses the whole TSBS line-protocol corpus into
+    # Python before ingesting, so the cell holds the corpus AND the
+    # engine, and the 8 GiB reserve is what that staging costs.
+    # DELIBERATELY NOT a wider cap: at 20g the tier came out at ratio
+    # 0.40 and print_heap_policy called it a DEVIATION. deep10m is
+    # the only tier that deviates and it carries a long justification
+    # for doing so; a second one with no argument behind it is how a
+    # policy stops meaning anything.
+    "ts100": "16g",
+    # LDBC-SNB tiers (l2 lane, BENCH_GRAPH_SOURCE=ldbc)
+    "sf1": "8g",
+    "sf10": "24g",
+    # DEEP-10M dense tier (l3d). 36g. The cap went 36g -> 44g ->
+    # 52g and back to 36g in f92935d5a8, and the diagnosis that
+    # drove it was WRONG. The history below is kept as a record;
+    # read the correction at the end of this comment first.
+    #
+    # At 36g the EMBEDDED arm could not finish: the graph build
+    # reached 93.8% (9,365,625 of 9,990,000) with the JVM heap at
+    # 24081 of 24576 MB, 97.8% of -Xmx, and the rate collapsed
+    # from 1254 vec/s at 18.6 GB of heap to 434 vec/s at 24.0 GB.
+    # cpu_usec_sum showed 8.9 cores busy against a workload that
+    # normally uses 1.4 -- GC, not index work. It was ~25 minutes
+    # from finishing when the 6h watchdog killed it.
+    #
+    # The cause is the envelope, not the engine. An embedded cell
+    # holds the 24g heap AND the Python driver AND the 5.1 GB
+    # corpus array inside ONE cap; peak_mib_sum hit exactly 36864,
+    # i.e. the cgroup ceiling. The SERVED arm builds the same index
+    # at the same degree in 63 minutes because its container holds
+    # only the engine. So the previous 36g measured how tightly we
+    # had squeezed our own embedded deployment, and the pinned
+    # l3d.deployment_ratio inherited that.
+    #
+    # RAISING THE CAP ALONE DID NOT WORK, and the second attempt
+    # is what proved the mechanism. At a 44g cap the same cell
+    # stalled at the SAME point (9,365,625 of 9,990,000) with the
+    # container using only 28.65 of 44 GiB while the JVM heap sat
+    # at 24128.9 of 24576 MB. A JVM cannot grow past -Xmx however
+    # much room the cgroup has, so the heap was the binding
+    # ceiling all along and the cgroup pressure at 36g was a
+    # symptom of it, not the cause.
+    #
+    # So the heap rises too (see HEAP_BY_SCALE), and the cap rises
+    # with it to leave room for the heap plus the Python driver
+    # plus the 5.1 GB corpus array plus JVM non-heap. The cap rises
+    # for EVERY backend at this tier: a cap is a ceiling rather
+    # than a reservation, so comparators that used less are
+    # unaffected, and a per-backend cap would be the unfairness
+    # this is fixing. 52g of 61.3 GiB still runs serial.
+    #
+    # THAT PLAN WAS NOT CARRIED OUT: f92935d5a8 bounded the build
+    # cache instead and restored 36g/24g, which is the value below.
+    #
+    # CORRECTION, 2026-08-20. The diagnosis above is wrong. The
+    # stall at 9,365,625 of 9,990,000 with -Xmx full is not one
+    # build's demand, it is a SECOND build. ArcadeDB #6489 (our PR
+    # #6490): a build that leaves ANY node unreachable merges those
+    # orphans into the pending-mutation list and derives graphState
+    # from the merged list, so a build that succeeded, persisted and
+    # has mutationsSinceSerialize == 0 is still left MUTABLE, and
+    # flush() -- which close() calls, though not only close() --
+    # rebuilds the entire graph. At 24g/36g on 26.8.1 build #1 peaks
+    # 21,851 of 24,576 MB and COMPLETES; the redundant build dies at
+    # 24,554 MB. The run that settled this had BENCH_SKIP_CLOSE=1
+    # and still OOM'd inside a second full build. With #6490: one
+    # build, peak 22,664 MB, close 0.158 s, recall@10 0.9506, rc=0,
+    # same envelope. THE TIER NEVER NEEDED A BIGGER HEAP OR CAP.
+    #
+    # Nor was it squeezed at 36g. "peak_mib_sum hit exactly 36864"
+    # above reads as a ceiling, but the 24g/36g deep10m rows in
+    # results/runs.jsonl peak at 28,916-29,065 MiB of ANON against a
+    # 24,576 MiB heap -- about 4.3 GiB of non-heap anon -- with
+    # peak_mib_sum 36,362-36,516 MiB. The rest is page cache, which
+    # expands into whatever the cap leaves and is reclaimable. The
+    # cap binds through page cache, not through anon.
+    #
+    # DO NOT RETROFIT THE PUBLISHED NUMBERS. Every published deep10m
+    # row was measured on an engine carrying #6489, so 36g/24g is
+    # genuinely what those runs required. Re-measure at the next
+    # stable re-pin carrying #6490; change nothing before that.
+    "deep10m": "36g",
+    "e2": "12g",
+    "tpch1": "16g",
+    # TPC-H SF10 (~10 GB). SF1 is 1 GB, which reads as a toy
+    # scale at a DB venue where comparable papers run 700 GB+.
+    "tpch10": "32g",
+    # THE SEPTEMBER EXTENSION'S RAISED SIZES (DECISIONS #103b), each
+    # the tpch10 shape: 32g cap, 16g heap, an 8h watchdog.
+    #   sf1full  the full SF1 social network for graph analytics:
+    #            3.2M vertices and 13.8M edges on top of the
+    #            persons+KNOWS projection, 17M records against
+    #            sf10's 2.0M. Memgraph holds the whole graph in
+    #            RAM (about 1.1 KiB per property-carrying object
+    #            measured at 10k persons; the message half carries
+    #            ids only), and its limit is 90% of this cap.
+    #   ts1000   1,000 hosts, 25.9M points, ten times ts100. The
+    #            driver stages the parsed corpus in Python before
+    #            ingesting (about 240 B per point, so 6 GiB of
+    #            tuples), which is why ts100 reserves 8 GiB beside
+    #            its 8g heap; ten times the corpus needs the
+    #            reserve doubled and the heap doubled with it. A
+    #            SERVED cell's driver holds that corpus in the
+    #            CLIENT container, whose cap is BENCH_CLIENT_MEM
+    #            (8g): the ts1000 queue script exports 16g.
+    #   e2_500k  500k products: ten times e2's 12g/6g would be
+    #            120g; the corpus is 128 MB of vectors and 1.5M
+    #            edges, and the cost is the vector index build,
+    #            so 32g/16g (the same shape) is the cap, not a
+    #            tenfold one.
+    "sf1full": "32g",
+    "ts1000": "32g",
+    "e2_500k": "32g",
+}
 # Per-cell watchdog: a cell exceeding this is killed and recorded as a timeout.
 # Generous by design (ingest included); real hangs run to infinity without it.
-TIMEOUT_BY_SCALE = {"micro": 900, "tiny": 1800, "small": 7200,
-                    "medium": 6 * 3600, "large": 24 * 3600,
-                    # Time series (l4). 2.59M points; the slowest arm observed
-                    # is the document path at ~65 s of ingest, so an hour is
-                    # generous without being unable to fail.
-                    "ts100": 3600,
-                    # THE SEPTEMBER EXTENSION'S RAISED TIERS (DECISIONS #105).
-                    # Sized from September's measured builds at the tier below,
-                    # scaled by the corpus and given headroom, then capped so the
-                    # matrix fits: the campaign runs ~9 engines x 5 reps across
-                    # several lanes, so an uncapped slow engine costs days for a
-                    # row that says nothing a censored cell does not. An engine
-                    # that cannot finish inside the cap is censored WITH the cap
-                    # named, which is a true statement about that engine at that
-                    # size; the stage then skips its remaining reps, because
-                    # repeating a timeout measures nothing.
-                    #   tpch10: DuckDB does the whole cell in 140 s; SQLite was
-                    #           still in its first build at 3 h when this was set.
-                    #   sf1full: 13.8M edges against sf10's 1.9M, whose slowest
-                    #           build was 113 s.
-                    #   ts1000: the lane parses the line protocol in Python inside
-                    #           every cell, ~29 min before any engine work.
-                    #   e2_500k: 10x e2, whose slowest build was 334 s.
-                    "tpch10": 2 * 3600, "sf1full": 2 * 3600,
-                    "ts1000": 3 * 3600, "e2_500k": 2 * 3600,
-                    # Lifecycle tiers (l5). Generous against the observed cost:
-                    # the slowest lc10k situation builds in ~9 s and the whole
-                    # cell runs in under a minute, but `vector` and `graph_gav`
-                    # at lc100k are the two that historically scaled badly, and
-                    # a timeout that clips the situation the lane exists to
-                    # catch would report a defect as an infrastructure failure.
-                    # lc1m: a vector rebuild at 1M is minutes, and the write and
-                    # write_read modes pay one per cycle, so this needs room.
-                    "lc10k": 1800, "lc100k": 7200, "lc1m": 28800, "lc10m": 172800,
-                    # deep10m at 8h, not 6, and not for the reason given here
-                    # until 2026-08-20. The run that "died ~25 min short" was a
-                    # diagnostic arm (auto-sized build cache at a 36g heap),
-                    # reverted in f92935d5a8, and what died in it was the
-                    # redundant SECOND graph build 26.8.1 performs (#6489), not
-                    # a first build that needed more time. No cap rise is
-                    # pending; the tier is back at 36g/24g. Recorded deep10m
-                    # builds under this table are 2,772-2,840 s embedded and
-                    # 3,701-3,736 s served, so 8h is headroom rather than a
-                    # measured requirement -- and a watchdog that only fires on
-                    # a real hang is the point of having one.
-                    "sf1": 3600, "sf10": 8 * 3600, "deep10m": 8 * 3600,
-                    "e2": 3600, "tpch1": 3 * 3600}
-HEAP_BY_SCALE = {"micro": "4g", "tiny": "4g", "small": "8g", "medium": "16g",
-                 "large": "24g",
-                 # Lifecycle tiers (l5): small heaps on purpose. The lane times
-                 # open and close, not throughput, and a larger heap only makes
-                 # the JVM slower to start without changing what is measured.
-                 "lc10k": "4g", "lc100k": "4g", "lc1m": "16g", "lc10m": "24g",
-                 # Time series (l4). 8g of heap inside a 20g cap: the rest is the
-                 # staged corpus in the driver, which is not heap.
-                 "ts100": "8g",
-                 # THE HEAP LIVES INSIDE THE CAP. cgroup v2 bounds the whole
-                 # container (anon + page cache), so a heap that approaches
-                 # MEM_BY_SCALE does not raise OutOfMemoryError -- the kernel
-                 # OOM-kills the container, silently, which is how thirty SF10
-                 # cells exited 137 with no output. Heap must therefore fit the
-                 # 75% SERVER-CONTAINER share with room left for metaspace,
-                 # code cache, thread stacks, GC structures, direct buffers and
-                 # the page cache of the engine's own files. Elasticsearch and
-                 # Neo4j pin -Xms=-Xmx, so their heap is committed up front and
-                 # the headroom is real, not notional; ArcadeDB (embedded and
-                 # served) sets only -Xmx, so its heap grows inside the cap.
-                 #
-                 # Every tier is heap = 50% of cap. deep10m is the exception at
-                 # 67% (24g in 36g), and the heap side of that is demand: the
-                 # degree-matched fp32 build peaks at 21,851 of the 24,576 MB
-                 # heap (89%) on 26.8.1. Holding 0.50 would mean a 48g cap for a
-                 # heap the build already fills.
-                 #
-                 # This comment used to justify that with "the build peaks
-                 # near 19 GB, and 16g OOMed". That claim was WITHDRAWN after
-                 # #3144 made the build cache auto-size (this line used to name
-                 # #5412, which is the SEARCH-side shared vector cache); the
-                 # paper now states
-                 # twice that both quantizations build inside 16 GiB. Left as
-                 # a record because the number outlived its evidence in three
-                 # places at once, here, in the Fig. 6 annotation, and in the
-                 # lessons section.
-                 #
-                 # The served arm's headroom is no longer 3g: it now gets the
-                 # full 36g cap rather than 0.75 of it, so 12g against a 24g
-                 # heap.
-                 # WITHDRAWN 2026-08-20. This block used to open with "DEEP-10M
-                 # NEEDS MORE THAN 24g OF JAVA HEAP, measured twice". It does
-                 # not. The build over 9.99M x 128 at maxConnections=32 that
-                 # reached 93.8% and stalled with -Xmx24g full at 98.2%, under
-                 # both a 36g and a 44g cap, was a SECOND build of the same
-                 # graph: #6489 leaves an index that orphaned any node marked
-                 # MUTABLE, and flush() rebuilds on that flag alone. Build #1
-                 # peaks 21,851 of 24,576 MB and completes; with our PR #6490
-                 # the whole tier runs once at peak 22,664 MB inside this same
-                 # 24g heap, close 0.158 s, recall@10 0.9506, rc=0. "Measured
-                 # twice" measured the same defect twice.
-                 #
-                 # 24g stays because it is where a completed degree-matched
-                 # build peaks, not because a larger heap was ever required.
-                 # peak_anon on a completed cell is the real demand, which is
-                 # the number worth reporting and the one engine #3144 asked
-                 # for -- but note that peak tracks the heap it is given: the
-                 # same tier peaked 20,603-20,772 MiB of anon at a 16g heap
-                 # and 28,916-29,065 MiB at this one. Quoted in MiB, the unit
-                 # runs.jsonl records, because converting invites the error
-                 # this line originally shipped with: those two figures were
-                 # first written as "20.6-20.8 GiB" and "28.9-29.1 GiB", which
-                 # is the MiB values relabelled. They are 20.1-20.3 and
-                 # 28.2-28.4 GiB.
-                 "sf1": "4g", "sf10": "12g", "deep10m": "24g", "e2": "6g", "tpch1": "8g",
-                    "tpch10": "16g",
-                 # The raised tiers, heap = 50% of the 32g cap (MEM_BY_SCALE).
-                 "sf1full": "16g", "ts1000": "16g", "e2_500k": "16g"}
+TIMEOUT_BY_SCALE = {
+    "micro": 900,
+    "tiny": 1800,
+    "small": 7200,
+    "medium": 6 * 3600,
+    "large": 24 * 3600,
+    # Time series (l4). 2.59M points; the slowest arm observed
+    # is the document path at ~65 s of ingest, so an hour is
+    # generous without being unable to fail.
+    "ts100": 3600,
+    # THE SEPTEMBER EXTENSION'S RAISED TIERS (DECISIONS #105).
+    # Sized from September's measured builds at the tier below,
+    # scaled by the corpus and given headroom, then capped so the
+    # matrix fits: the campaign runs ~9 engines x 5 reps across
+    # several lanes, so an uncapped slow engine costs days for a
+    # row that says nothing a censored cell does not. An engine
+    # that cannot finish inside the cap is censored WITH the cap
+    # named, which is a true statement about that engine at that
+    # size; the stage then skips its remaining reps, because
+    # repeating a timeout measures nothing.
+    #   tpch10: DuckDB does the whole cell in 140 s; SQLite was
+    #           still in its first build at 3 h when this was set.
+    #   sf1full: 13.8M edges against sf10's 1.9M, whose slowest
+    #           build was 113 s.
+    #   ts1000: the lane parses the line protocol in Python inside
+    #           every cell, ~29 min before any engine work.
+    #   e2_500k: 10x e2, whose slowest build was 334 s.
+    "tpch10": 2 * 3600,
+    "sf1full": 2 * 3600,
+    "ts1000": 3 * 3600,
+    "e2_500k": 2 * 3600,
+    # Lifecycle tiers (l5). Generous against the observed cost:
+    # the slowest lc10k situation builds in ~9 s and the whole
+    # cell runs in under a minute, but `vector` and `graph_gav`
+    # at lc100k are the two that historically scaled badly, and
+    # a timeout that clips the situation the lane exists to
+    # catch would report a defect as an infrastructure failure.
+    # lc1m: a vector rebuild at 1M is minutes, and the write and
+    # write_read modes pay one per cycle, so this needs room.
+    "lc10k": 1800,
+    "lc100k": 7200,
+    "lc1m": 28800,
+    "lc10m": 172800,
+    # deep10m at 8h, not 6, and not for the reason given here
+    # until 2026-08-20. The run that "died ~25 min short" was a
+    # diagnostic arm (auto-sized build cache at a 36g heap),
+    # reverted in f92935d5a8, and what died in it was the
+    # redundant SECOND graph build 26.8.1 performs (#6489), not
+    # a first build that needed more time. No cap rise is
+    # pending; the tier is back at 36g/24g. Recorded deep10m
+    # builds under this table are 2,772-2,840 s embedded and
+    # 3,701-3,736 s served, so 8h is headroom rather than a
+    # measured requirement -- and a watchdog that only fires on
+    # a real hang is the point of having one.
+    "sf1": 3600,
+    "sf10": 8 * 3600,
+    "deep10m": 8 * 3600,
+    "e2": 3600,
+    "tpch1": 3 * 3600,
+}
+HEAP_BY_SCALE = {
+    "micro": "4g",
+    "tiny": "4g",
+    "small": "8g",
+    "medium": "16g",
+    "large": "24g",
+    # Lifecycle tiers (l5): small heaps on purpose. The lane times
+    # open and close, not throughput, and a larger heap only makes
+    # the JVM slower to start without changing what is measured.
+    "lc10k": "4g",
+    "lc100k": "4g",
+    "lc1m": "16g",
+    "lc10m": "24g",
+    # Time series (l4). 8g of heap inside a 20g cap: the rest is the
+    # staged corpus in the driver, which is not heap.
+    "ts100": "8g",
+    # THE HEAP LIVES INSIDE THE CAP. cgroup v2 bounds the whole
+    # container (anon + page cache), so a heap that approaches
+    # MEM_BY_SCALE does not raise OutOfMemoryError -- the kernel
+    # OOM-kills the container, silently, which is how thirty SF10
+    # cells exited 137 with no output. Heap must therefore fit the
+    # 75% SERVER-CONTAINER share with room left for metaspace,
+    # code cache, thread stacks, GC structures, direct buffers and
+    # the page cache of the engine's own files. Elasticsearch and
+    # Neo4j pin -Xms=-Xmx, so their heap is committed up front and
+    # the headroom is real, not notional; ArcadeDB (embedded and
+    # served) sets only -Xmx, so its heap grows inside the cap.
+    #
+    # Every tier is heap = 50% of cap. deep10m is the exception at
+    # 67% (24g in 36g), and the heap side of that is demand: the
+    # degree-matched fp32 build peaks at 21,851 of the 24,576 MB
+    # heap (89%) on 26.8.1. Holding 0.50 would mean a 48g cap for a
+    # heap the build already fills.
+    #
+    # This comment used to justify that with "the build peaks
+    # near 19 GB, and 16g OOMed". That claim was WITHDRAWN after
+    # #3144 made the build cache auto-size (this line used to name
+    # #5412, which is the SEARCH-side shared vector cache); the
+    # paper now states
+    # twice that both quantizations build inside 16 GiB. Left as
+    # a record because the number outlived its evidence in three
+    # places at once, here, in the Fig. 6 annotation, and in the
+    # lessons section.
+    #
+    # The served arm's headroom is no longer 3g: it now gets the
+    # full 36g cap rather than 0.75 of it, so 12g against a 24g
+    # heap.
+    # WITHDRAWN 2026-08-20. This block used to open with "DEEP-10M
+    # NEEDS MORE THAN 24g OF JAVA HEAP, measured twice". It does
+    # not. The build over 9.99M x 128 at maxConnections=32 that
+    # reached 93.8% and stalled with -Xmx24g full at 98.2%, under
+    # both a 36g and a 44g cap, was a SECOND build of the same
+    # graph: #6489 leaves an index that orphaned any node marked
+    # MUTABLE, and flush() rebuilds on that flag alone. Build #1
+    # peaks 21,851 of 24,576 MB and completes; with our PR #6490
+    # the whole tier runs once at peak 22,664 MB inside this same
+    # 24g heap, close 0.158 s, recall@10 0.9506, rc=0. "Measured
+    # twice" measured the same defect twice.
+    #
+    # 24g stays because it is where a completed degree-matched
+    # build peaks, not because a larger heap was ever required.
+    # peak_anon on a completed cell is the real demand, which is
+    # the number worth reporting and the one engine #3144 asked
+    # for -- but note that peak tracks the heap it is given: the
+    # same tier peaked 20,603-20,772 MiB of anon at a 16g heap
+    # and 28,916-29,065 MiB at this one. Quoted in MiB, the unit
+    # runs.jsonl records, because converting invites the error
+    # this line originally shipped with: those two figures were
+    # first written as "20.6-20.8 GiB" and "28.9-29.1 GiB", which
+    # is the MiB values relabelled. They are 20.1-20.3 and
+    # 28.2-28.4 GiB.
+    "sf1": "4g",
+    "sf10": "12g",
+    "deep10m": "24g",
+    "e2": "6g",
+    "tpch1": "8g",
+    "tpch10": "16g",
+    # The raised tiers, heap = 50% of the 32g cap (MEM_BY_SCALE).
+    "sf1full": "16g",
+    "ts1000": "16g",
+    "e2_500k": "16g",
+}
+
+
 def heap_policy(scale):
     """(heap_gib, cap_gib, ratio, verdict) for one tier.
 
@@ -332,8 +374,10 @@ def heap_policy(scale):
     departs from the rule has to depart from it out loud. Every deviation
     below is a measured exception with the measurement attached.
     """
+
     def _g(v):
         return float(str(v).rstrip("g"))
+
     cap = _g(MEM_BY_SCALE[scale])
     heap = _g(HEAP_BY_SCALE[scale]) if scale in HEAP_BY_SCALE else None
     if heap is None:
@@ -346,10 +390,7 @@ def heap_policy(scale):
     # anon floor it used to be described as. NOTE: this value is computed and
     # never read -- the verdict below reports cap - heap directly -- so a tier
     # can depart from the stated reserve without the printed policy saying so.
-    reserve = 8.0 if scale in ("deep10m", "medium", "tpch10", "sf10", "ts100",
-                               "sf1full", "ts1000", "e2_500k") else 4.0
-    verdict = "ratio 0.50" if abs(ratio - 0.50) < 0.01 else (
-        f"DEVIATES from 0.50 (heap = cap - {cap - heap:.0f}g)")
+    verdict = "ratio 0.50" if abs(ratio - 0.50) < 0.01 else (f"DEVIATES from 0.50 (heap = cap - {cap - heap:.0f}g)")
     return heap, cap, ratio, verdict
 
 
@@ -359,8 +400,7 @@ def print_heap_policy():
     print("heap policy (heap = cap - reserve; 0.50 falls out at small tiers)")
     for sc in HEAP_BY_SCALE:
         heap, cap, ratio, verdict = heap_policy(sc)
-        print(f"  {sc:10} cap={cap:5.0f}g heap={heap:5.0f}g "
-              f"ratio={ratio:4.2f}  {verdict}")
+        print(f"  {sc:10} cap={cap:5.0f}g heap={heap:5.0f}g ratio={ratio:4.2f}  {verdict}")
 
 
 # THE SERVED ENGINE GETS THE FULL TIER CAP, and the driver gets its own budget
@@ -402,8 +442,9 @@ DENSE_BUILD_CACHE = os.environ.get("BENCH_DENSE_BUILD_CACHE", "0").strip()
 # Empty by default so the server keeps the engine's own default when the campaign
 # does not ask, rather than this file inventing one.
 DENSE_BUILD_CACHE_PCT = os.environ.get("BENCH_DENSE_BUILD_CACHE_PCT", "").strip()
-_PCT_OPT = (" -Darcadedb.vectorIndex.graphBuildCacheMaxHeapPercent=" + DENSE_BUILD_CACHE_PCT
-            if DENSE_BUILD_CACHE_PCT else "")
+_PCT_OPT = (
+    " -Darcadedb.vectorIndex.graphBuildCacheMaxHeapPercent=" + DENSE_BUILD_CACHE_PCT if DENSE_BUILD_CACHE_PCT else ""
+)
 
 # THE SERVED ARCADEDB'S LIMIT ON ONE HTTP REQUEST BODY, raised on the arms that bulk-load through POST /api/v1/batch (CAMPAIGN section 7
 # row 75, PROTOCOL.md section 7, override_registry.py `arcadedb_http_body_limit`). 26.10.1 added `arcadedb.server.httpBodyContentMaxSize` (default
@@ -415,7 +456,7 @@ _PCT_OPT = (" -Darcadedb.vectorIndex.graphBuildCacheMaxHeapPercent=" + DENSE_BUI
 # (-1 also works but the engine's own description says it "removes DoS protection"); it changes no result and no performance knob.
 # ONE constant, applied by _with_http_body_limit below to exactly the arms that reach the batch endpoint (test_overrides.py holds that set).
 HTTP_BODY_MAX_PROPERTY = "arcadedb.server.httpBodyContentMaxSize"
-HTTP_BODY_MAX_BYTES = 64 << 30        # 68,719,476,736
+HTTP_BODY_MAX_BYTES = 64 << 30  # 68,719,476,736
 # Memgraph dense arms (#344): its storage access timeout, in seconds; longer than any cell cap (48 h for lc10m is the longest).
 MEMGRAPH_STORAGE_ACCESS_TIMEOUT_S = 172800
 HTTP_BODY_MAX_OPT = f"-D{HTTP_BODY_MAX_PROPERTY}={HTTP_BODY_MAX_BYTES}"
@@ -434,8 +475,7 @@ HTTP_BODY_MAX_OPT = f"-D{HTTP_BODY_MAX_PROPERTY}={HTTP_BODY_MAX_BYTES}"
 # column it cannot honestly produce. One variable naming both sides would let a
 # host path be read inside the container, where it would resolve to the overlay
 # layer and silently fabricate the number.
-LC_HOST_DIR = os.path.abspath(os.environ.get(
-    "BENCH_LC_HOST_DIR", "/var/tmp/arcadedb-lifecycle"))
+LC_HOST_DIR = os.path.abspath(os.environ.get("BENCH_LC_HOST_DIR", "/var/tmp/arcadedb-lifecycle"))
 
 # THE POSTGRESQL QUERY POOLS, FITTED TO THE CELL (FAIRNESS F3/F6; measured on
 # PG+AGE 2026-10-02, repros/age-dialect/resource_fit_probe.py; extended to every
@@ -446,9 +486,18 @@ LC_HOST_DIR = os.path.abspath(os.environ.get(
 # the cpuset's processes, sixteen buffers each. BENCH_PG_FIT=off formats them to
 # PostgreSQL's own defaults (2 workers, a pool of 8, 4 MB) for a same-run A/B
 # and nothing else; the row's `server_cmd` records which ran.
-PG_FIT_CMD = ["-c", "max_worker_processes={pg_procs}", "-c", "max_parallel_workers={pg_par}",
-              "-c", "max_parallel_workers_per_gather={pg_workers}",
-              "-c", "max_parallel_maintenance_workers={pg_workers}", "-c", "work_mem={pg_work_mem}"]
+PG_FIT_CMD = [
+    "-c",
+    "max_worker_processes={pg_procs}",
+    "-c",
+    "max_parallel_workers={pg_par}",
+    "-c",
+    "max_parallel_workers_per_gather={pg_workers}",
+    "-c",
+    "max_parallel_maintenance_workers={pg_workers}",
+    "-c",
+    "work_mem={pg_work_mem}",
+]
 
 # MILVUS 3.0.3, THE VENDOR'S OWN COMPOSE STANDALONE (2026-10-22, Zilliz's review, PR for issue "Milvus as Zilliz recommends").
 # Replaces the single container with embedded etcd (3.0.1, re-pinned 2026-09-19 from v2.6.13, DECISIONS #87/#103d).
@@ -468,7 +517,9 @@ PG_FIT_CMD = ["-c", "max_worker_processes={pg_procs}", "-c", "max_parallel_worke
 # configuration, one switch: BENCH_MILVUS_STORAGE=v3 sets `common.storage.useLoonFFI=true` (docs: milvus.io/docs/storage-v3.md).
 # Every row records `milvus_storage`; a V3 run goes to its own results file and is never merged into a V2 table.
 MILVUS_IMAGE = "milvusdb/milvus@sha256:812cb91ad04e847e5ebb4d19593c69f2e207593073063ede0fd604bbba5fddf1"  # v3.0.3
-MILVUS_ETCD_IMAGE = "quay.io/coreos/etcd@sha256:dc2bdc588d2adc5272204a1fff7f1d89f31e8caacea78fdf509fd409d7162a9d"  # v3.5.25
+MILVUS_ETCD_IMAGE = (
+    "quay.io/coreos/etcd@sha256:dc2bdc588d2adc5272204a1fff7f1d89f31e8caacea78fdf509fd409d7162a9d"  # v3.5.25
+)
 MILVUS_MINIO_IMAGE = "milvusdb/minio@sha256:34c8e2f52a5984492555427fee07254c80036bdb7079bb91679232abd7a4fa20"  # RELEASE.2024-12-18T13-15-44Z
 MILVUS_STORAGE = os.environ.get("BENCH_MILVUS_STORAGE", "v2").strip().lower()
 if MILVUS_STORAGE not in ("v2", "v3"):
@@ -487,24 +538,49 @@ def _milvus_arm(dense):
         "image": "dbbench:client",
         "server_image": MILVUS_IMAGE,
         "sidecars": [
-            {"name": "etcd", "mem": "512m", "image": MILVUS_ETCD_IMAGE,
-             "env": ["-e", "ETCD_AUTO_COMPACTION_MODE=revision", "-e", "ETCD_AUTO_COMPACTION_RETENTION=1000",
-                     "-e", "ETCD_QUOTA_BACKEND_BYTES=4294967296", "-e", "ETCD_SNAPSHOT_COUNT=50000"],
-             "cmd": ["etcd", "-advertise-client-urls=http://{etcd}:2379",
-                     "-listen-client-urls", "http://0.0.0.0:2379", "--data-dir", "/etcd"],
-             "ready": r"ready to serve client requests"},
-            {"name": "minio", "mem": "1g", "image": MILVUS_MINIO_IMAGE,
-             "env": ["-e", "MINIO_ACCESS_KEY=minioadmin", "-e", "MINIO_SECRET_KEY=minioadmin"],
-             "cmd": ["minio", "server", "/minio_data", "--console-address", ":9001"],
-             "ready": r"API: http"},
+            {
+                "name": "etcd",
+                "mem": "512m",
+                "image": MILVUS_ETCD_IMAGE,
+                "env": [
+                    "-e",
+                    "ETCD_AUTO_COMPACTION_MODE=revision",
+                    "-e",
+                    "ETCD_AUTO_COMPACTION_RETENTION=1000",
+                    "-e",
+                    "ETCD_QUOTA_BACKEND_BYTES=4294967296",
+                    "-e",
+                    "ETCD_SNAPSHOT_COUNT=50000",
+                ],
+                "cmd": [
+                    "etcd",
+                    "-advertise-client-urls=http://{etcd}:2379",
+                    "-listen-client-urls",
+                    "http://0.0.0.0:2379",
+                    "--data-dir",
+                    "/etcd",
+                ],
+                "ready": r"ready to serve client requests",
+            },
+            {
+                "name": "minio",
+                "mem": "1g",
+                "image": MILVUS_MINIO_IMAGE,
+                "env": ["-e", "MINIO_ACCESS_KEY=minioadmin", "-e", "MINIO_SECRET_KEY=minioadmin"],
+                "cmd": ["minio", "server", "/minio_data", "--console-address", ":9001"],
+                "ready": r"API: http",
+            },
         ],
         "server_env": env,
         "server_volumes": ["--security-opt", "seccomp=unconfined"],
         "server_cmd": ["milvus", "run", "standalone"],
         "server_port": 19530,
         "ready_regex": r"successfully started",
-        "stamp": {"milvus_storage": MILVUS_STORAGE, "milvus_deployment": "compose_standalone_3.0.3",
-                  "milvus_seal_proportion": MILVUS_SEAL_PROPORTION if dense else None},
+        "stamp": {
+            "milvus_storage": MILVUS_STORAGE,
+            "milvus_deployment": "compose_standalone_3.0.3",
+            "milvus_seal_proportion": MILVUS_SEAL_PROPORTION if dense else None,
+        },
     }
 
 
@@ -540,31 +616,35 @@ BACKENDS = {
         # STILL NOT FULLY MATCHED, and it cannot be from this file: the server
         # image ships JDK 21.0.11 and the embedded wheel bundles Corretto 25.0.4.
         # That is a disclosure, not something to paper over here.
-        "server_env": ["-e", "ARCADEDB_OPTS_MEMORY=-Xmx{heap}",
-        # see the ARCADEDB_OPTS_GC note above
-        "-e", "ARCADEDB_OPTS_GC=",
-                       # SAME BUILD-CACHE POLICY AS THE EMBEDDED ARM. l3d_dense.py passes
-                       # -Darcadedb.vectorIndex.graphBuildCacheSize to the embedded JVM and this did not, so
-                       # the two ArcadeDB deployments ran DIFFERENT cache policies: embedded bounded at
-                       # 100,000, server on engine auto-sizing. The comment above says this axis isolates
-                       # transport; it could not, because the cache differed too. It stayed invisible while
-                       # auto-sizing budgeted off TOTAL heap and cached the whole corpus anyway, then
-                       # upstream #6513 made it budget off AVAILABLE heap and the server arm's deep10m build
-                       # went 3,256 s -> 16,981 s (5.2x) against an unchanged embedded arm. The engine change
-                       # is real; it landed on a configuration we never meant to run.
-                       # -XX:+UseCompactObjectHeaders, because jvm.py's _build_jvm_args adds it to
-                       # EVERY embedded JVM unconditionally. On the stock image the
-                       # served arm could not have it at all -- JDK 21 answers
-                       # "Unrecognized VM option" -- so the deployment axis compared a
-                       # heap layout as well as a transport. It is settable now only
-                       # because the served arm moved to Corretto 25 with the same jars.
-                       "-e", "JAVA_OPTS=" + ("" if os.environ.get(
-                           "BENCH_ARCADEDB_NO_COMPACT_HEADERS") else
-                           "-XX:+UseCompactObjectHeaders ") +
-                             "-Darcadedb.server.rootPassword=dbbenchpass "
-                             "-Darcadedb.server.defaultDatabases=bench[root] "
-                             "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000 "
-                             "-Darcadedb.vectorIndex.graphBuildCacheSize=" + DENSE_BUILD_CACHE + _PCT_OPT],
+        "server_env": [
+            "-e",
+            "ARCADEDB_OPTS_MEMORY=-Xmx{heap}",
+            # see the ARCADEDB_OPTS_GC note above
+            "-e",
+            "ARCADEDB_OPTS_GC=",
+            # SAME BUILD-CACHE POLICY AS THE EMBEDDED ARM. l3d_dense.py passes
+            # -Darcadedb.vectorIndex.graphBuildCacheSize to the embedded JVM and this did not, so
+            # the two ArcadeDB deployments ran DIFFERENT cache policies: embedded bounded at
+            # 100,000, server on engine auto-sizing. The comment above says this axis isolates
+            # transport; it could not, because the cache differed too. It stayed invisible while
+            # auto-sizing budgeted off TOTAL heap and cached the whole corpus anyway, then
+            # upstream #6513 made it budget off AVAILABLE heap and the server arm's deep10m build
+            # went 3,256 s -> 16,981 s (5.2x) against an unchanged embedded arm. The engine change
+            # is real; it landed on a configuration we never meant to run.
+            # -XX:+UseCompactObjectHeaders, because jvm.py's _build_jvm_args adds it to
+            # EVERY embedded JVM unconditionally. On the stock image the
+            # served arm could not have it at all -- JDK 21 answers
+            # "Unrecognized VM option" -- so the deployment axis compared a
+            # heap layout as well as a transport. It is settable now only
+            # because the served arm moved to Corretto 25 with the same jars.
+            "-e",
+            "JAVA_OPTS="
+            + ("" if os.environ.get("BENCH_ARCADEDB_NO_COMPACT_HEADERS") else "-XX:+UseCompactObjectHeaders ")
+            + "-Darcadedb.server.rootPassword=dbbenchpass "
+            "-Darcadedb.server.defaultDatabases=bench[root] "
+            "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000 "
+            "-Darcadedb.vectorIndex.graphBuildCacheSize=" + DENSE_BUILD_CACHE + _PCT_OPT,
+        ],
         "server_port": 2480,
         "ready_regex": r"HTTP Server started",
     },
@@ -619,11 +699,22 @@ BACKENDS = {
         "image": "dbbench:client",
         "server_image": "timescale/timescaledb@sha256:26e20a5e5a7ab6bec7ff217a52ffe21c9f4799603816718b2a573e7be839d8b4",  # 2.31.0-pg18
         "server_env": ["-e", "POSTGRES_PASSWORD=dbbenchpass", "-e", "POSTGRES_DB=bench"],
-        "server_cmd": ["-c", "synchronous_commit=off", "-c", "shared_buffers={sb}", "-c", "effective_cache_size={ecs}",
-                       "-c", "maintenance_work_mem={mwm}", "-c", "max_wal_size=4GB"] + PG_FIT_CMD,
+        "server_cmd": [
+            "-c",
+            "synchronous_commit=off",
+            "-c",
+            "shared_buffers={sb}",
+            "-c",
+            "effective_cache_size={ecs}",
+            "-c",
+            "maintenance_work_mem={mwm}",
+            "-c",
+            "max_wal_size=4GB",
+        ]
+        + PG_FIT_CMD,
         "server_port": 5432,
         "ready_regex": r"(?s)PostgreSQL init process complete.*"
-                       r"database system is ready to accept connections",
+        r"database system is ready to accept connections",
     },
     # Plain PostgreSQL on the time-series lane (DECISIONS #131 item 6): the
     # default arm's image, TimescaleDB's memory fit, and the pool fit.
@@ -632,11 +723,22 @@ BACKENDS = {
         "image": "dbbench:client",
         "server_image": "postgres@sha256:32f5fdbf4d27ebe0d4552313126a593400f40b21bff207e43617b2305838bce3",  # 18.7, the `postgres` arm's digest
         "server_env": ["-e", "POSTGRES_PASSWORD=dbbenchpass", "-e", "POSTGRES_DB=bench"],
-        "server_cmd": ["-c", "synchronous_commit=off", "-c", "shared_buffers={sb}", "-c", "effective_cache_size={ecs}",
-                       "-c", "maintenance_work_mem={mwm}", "-c", "max_wal_size=4GB"] + PG_FIT_CMD,
+        "server_cmd": [
+            "-c",
+            "synchronous_commit=off",
+            "-c",
+            "shared_buffers={sb}",
+            "-c",
+            "effective_cache_size={ecs}",
+            "-c",
+            "maintenance_work_mem={mwm}",
+            "-c",
+            "max_wal_size=4GB",
+        ]
+        + PG_FIT_CMD,
         "server_port": 5432,
         "ready_regex": r"(?s)PostgreSQL init process complete.*"
-                       r"database system is ready to accept connections",
+        r"database system is ready to accept connections",
     },
     "mongodb": {
         "topology": "client_server",
@@ -756,7 +858,7 @@ BACKENDS = {
         # marker so we only match the second — matching the first raced the
         # restart window (2 intermittent connection-refused cells, 2026-07-08)
         "ready_regex": r"(?s)PostgreSQL init process complete.*"
-                       r"database system is ready to accept connections",
+        r"database system is ready to accept connections",
     },
     # PostgreSQL with its memory settings tuned for the container it is in,
     # as an ABLATION against the default arm above.
@@ -795,13 +897,22 @@ BACKENDS = {
         # container is actually given.
         # work_mem was a constant 64MB until 2026-10-02; it is fitted to the
         # cell now, with the parallel pools, as on every PostgreSQL arm (PG_FIT_CMD).
-        "server_cmd": ["-c", "synchronous_commit=off", "-c", "shared_buffers={sb}",
-                       "-c", "effective_cache_size={ecs}",
-                       "-c", "maintenance_work_mem=1GB",
-                       "-c", "max_wal_size=4GB"] + PG_FIT_CMD,
+        "server_cmd": [
+            "-c",
+            "synchronous_commit=off",
+            "-c",
+            "shared_buffers={sb}",
+            "-c",
+            "effective_cache_size={ecs}",
+            "-c",
+            "maintenance_work_mem=1GB",
+            "-c",
+            "max_wal_size=4GB",
+        ]
+        + PG_FIT_CMD,
         "server_port": 5432,
         "ready_regex": r"(?s)PostgreSQL init process complete.*"
-                       r"database system is ready to accept connections",
+        r"database system is ready to accept connections",
     },
     # ---- L3 sparse lane ----
     "arcadedb_graph_embedded": {
@@ -812,31 +923,35 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "arcadedata/arcadedb:26.8.1@sha256:49036720b1678b9c7a6dbf22fc34a812c8d7bed15508c22cbb02c0dddc0ca16a",  # RELEASED 26.8.1, matches the 26.8.1 wheel (F5: one engine line per table)
-        "server_env": ["-e", "ARCADEDB_OPTS_MEMORY=-Xmx{heap}",
-        # see the ARCADEDB_OPTS_GC note above
-        "-e", "ARCADEDB_OPTS_GC=",
-                       # SAME BUILD-CACHE POLICY AS THE EMBEDDED ARM. l3d_dense.py passes
-                       # -Darcadedb.vectorIndex.graphBuildCacheSize to the embedded JVM and this did not, so
-                       # the two ArcadeDB deployments ran DIFFERENT cache policies: embedded bounded at
-                       # 100,000, server on engine auto-sizing. The comment above says this axis isolates
-                       # transport; it could not, because the cache differed too. It stayed invisible while
-                       # auto-sizing budgeted off TOTAL heap and cached the whole corpus anyway, then
-                       # upstream #6513 made it budget off AVAILABLE heap and the server arm's deep10m build
-                       # went 3,256 s -> 16,981 s (5.2x) against an unchanged embedded arm. The engine change
-                       # is real; it landed on a configuration we never meant to run.
-                       # -XX:+UseCompactObjectHeaders, because jvm.py's _build_jvm_args adds it to
-                       # EVERY embedded JVM unconditionally. On the stock image the
-                       # served arm could not have it at all -- JDK 21 answers
-                       # "Unrecognized VM option" -- so the deployment axis compared a
-                       # heap layout as well as a transport. It is settable now only
-                       # because the served arm moved to Corretto 25 with the same jars.
-                       "-e", "JAVA_OPTS=" + ("" if os.environ.get(
-                           "BENCH_ARCADEDB_NO_COMPACT_HEADERS") else
-                           "-XX:+UseCompactObjectHeaders ") +
-                             "-Darcadedb.server.rootPassword=dbbenchpass "
-                             "-Darcadedb.server.defaultDatabases=bench[root] "
-                             "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000 "
-                             "-Darcadedb.vectorIndex.graphBuildCacheSize=" + DENSE_BUILD_CACHE + _PCT_OPT],
+        "server_env": [
+            "-e",
+            "ARCADEDB_OPTS_MEMORY=-Xmx{heap}",
+            # see the ARCADEDB_OPTS_GC note above
+            "-e",
+            "ARCADEDB_OPTS_GC=",
+            # SAME BUILD-CACHE POLICY AS THE EMBEDDED ARM. l3d_dense.py passes
+            # -Darcadedb.vectorIndex.graphBuildCacheSize to the embedded JVM and this did not, so
+            # the two ArcadeDB deployments ran DIFFERENT cache policies: embedded bounded at
+            # 100,000, server on engine auto-sizing. The comment above says this axis isolates
+            # transport; it could not, because the cache differed too. It stayed invisible while
+            # auto-sizing budgeted off TOTAL heap and cached the whole corpus anyway, then
+            # upstream #6513 made it budget off AVAILABLE heap and the server arm's deep10m build
+            # went 3,256 s -> 16,981 s (5.2x) against an unchanged embedded arm. The engine change
+            # is real; it landed on a configuration we never meant to run.
+            # -XX:+UseCompactObjectHeaders, because jvm.py's _build_jvm_args adds it to
+            # EVERY embedded JVM unconditionally. On the stock image the
+            # served arm could not have it at all -- JDK 21 answers
+            # "Unrecognized VM option" -- so the deployment axis compared a
+            # heap layout as well as a transport. It is settable now only
+            # because the served arm moved to Corretto 25 with the same jars.
+            "-e",
+            "JAVA_OPTS="
+            + ("" if os.environ.get("BENCH_ARCADEDB_NO_COMPACT_HEADERS") else "-XX:+UseCompactObjectHeaders ")
+            + "-Darcadedb.server.rootPassword=dbbenchpass "
+            "-Darcadedb.server.defaultDatabases=bench[root] "
+            "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000 "
+            "-Darcadedb.vectorIndex.graphBuildCacheSize=" + DENSE_BUILD_CACHE + _PCT_OPT,
+        ],
         "server_port": 2480,
         "ready_regex": r"HTTP Server started",
     },
@@ -845,36 +960,43 @@ BACKENDS = {
         "image": "dbbench:client",
         "server_image": "neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854",  # 2026.10.2-community
         # heap parity with the ArcadeDB deployments (same per-scale heap)
-        "server_env": ["-e", "NEO4J_AUTH=neo4j/dbbenchpass",
-                       "-e", "NEO4J_server_memory_heap_initial__size={heap}",
-                       "-e", "NEO4J_server_memory_heap_max__size={heap}",
-                       # DISK READING (2026-09-10, BUGS F27). SF1 read 0.9 MB
-                       # because the store had not been checkpointed when the
-                       # sample was taken (15-minute default); a 5 s interval
-                       # lands it on disk first and costs nothing on writes
-                       # (laptop A/B on the pinned image: 7.67 vs 7.67 ms p50).
-                       # Preallocation is left at its default: turning it off
-                       # made single-edge writes 65% slower (12.65 ms), which
-                       # is not Neo4j's write latency. So the disk value counts
-                       # the 256 MiB log files Neo4j allocates as it goes.
-                       "-e", "NEO4J_db_checkpoint_interval_time=5s",
-                       # PAGE CACHE, which for Neo4j is the load-bearing
-                       # setting and was never set. The image entrypoint
-                       # hard-codes 512M (docker-entrypoint.sh), and it does
-                       # NOT derive from the container: measured on the pinned
-                       # digest at 3g, 4g, 6g and 20g caps, Neo4j reads the
-                       # cgroup correctly and reports 512.00MiB every time.
-                       #
-                       # So our headline graph comparator ran a 512 MiB store
-                       # cache at every tier, micro through SF10, in a table
-                       # ArcadeDB wins on 1-hop by 9.5x. Same pathology as
-                       # PostgreSQL's 128 MB shared_buffers, which we answered
-                       # with the postgres_tuned arm; this one had no arm and
-                       # no disclosure.
-                       #
-                       # {pagecache} is the container's memory minus the heap,
-                       # minus a fixed reserve for the JVM's non-heap needs.
-                       "-e", "NEO4J_server_memory_pagecache_size={pagecache}"],
+        "server_env": [
+            "-e",
+            "NEO4J_AUTH=neo4j/dbbenchpass",
+            "-e",
+            "NEO4J_server_memory_heap_initial__size={heap}",
+            "-e",
+            "NEO4J_server_memory_heap_max__size={heap}",
+            # DISK READING (2026-09-10, BUGS F27). SF1 read 0.9 MB
+            # because the store had not been checkpointed when the
+            # sample was taken (15-minute default); a 5 s interval
+            # lands it on disk first and costs nothing on writes
+            # (laptop A/B on the pinned image: 7.67 vs 7.67 ms p50).
+            # Preallocation is left at its default: turning it off
+            # made single-edge writes 65% slower (12.65 ms), which
+            # is not Neo4j's write latency. So the disk value counts
+            # the 256 MiB log files Neo4j allocates as it goes.
+            "-e",
+            "NEO4J_db_checkpoint_interval_time=5s",
+            # PAGE CACHE, which for Neo4j is the load-bearing
+            # setting and was never set. The image entrypoint
+            # hard-codes 512M (docker-entrypoint.sh), and it does
+            # NOT derive from the container: measured on the pinned
+            # digest at 3g, 4g, 6g and 20g caps, Neo4j reads the
+            # cgroup correctly and reports 512.00MiB every time.
+            #
+            # So our headline graph comparator ran a 512 MiB store
+            # cache at every tier, micro through SF10, in a table
+            # ArcadeDB wins on 1-hop by 9.5x. Same pathology as
+            # PostgreSQL's 128 MB shared_buffers, which we answered
+            # with the postgres_tuned arm; this one had no arm and
+            # no disclosure.
+            #
+            # {pagecache} is the container's memory minus the heap,
+            # minus a fixed reserve for the JVM's non-heap needs.
+            "-e",
+            "NEO4J_server_memory_pagecache_size={pagecache}",
+        ],
         "server_port": 7687,
         "ready_regex": r"Started\.",
     },
@@ -908,12 +1030,15 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "memgraph/memgraph@sha256:c7478d1737edb77fa2b1fcd4e37e34a68f10272d0ec7d7f9aa92d0afc8e0be9f",  # 3.14.0
-        "server_cmd": ["--log-level=INFO", "--also-log-to-stderr=true",
-                       "--bolt-num-workers={ncpu}",
-                       "--storage-snapshot-thread-count={ncpu}",
-                       "--memory-limit={mem90_mib}",
-                       "--query-execution-timeout-sec=0",
-                       "--telemetry-enabled=false"],
+        "server_cmd": [
+            "--log-level=INFO",
+            "--also-log-to-stderr=true",
+            "--bolt-num-workers={ncpu}",
+            "--storage-snapshot-thread-count={ncpu}",
+            "--memory-limit={mem90_mib}",
+            "--query-execution-timeout-sec=0",
+            "--telemetry-enabled=false",
+        ],
         "server_port": 7687,
         "ready_regex": r"Bolt server is fully armed and operational",
     },
@@ -939,8 +1064,7 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "falkordb/falkordb@sha256:2756fdea96acff753e49c459dc279a21a50915d7b2b38bff8a3950d10f984fd8",  # 6.0.1, amd64
-        "server_env": ["-e", "BROWSER=0",
-                       "-e", "FALKORDB_ARGS=THREAD_COUNT {ncpu} RESULTSET_SIZE -1"],
+        "server_env": ["-e", "BROWSER=0", "-e", "FALKORDB_ARGS=THREAD_COUNT {ncpu} RESULTSET_SIZE -1"],
         "server_port": 6379,
         "ready_regex": r"Ready to accept connections",
         # Run in the server before its final disk reading, relaxed class only (#349): see the reading below.
@@ -968,11 +1092,22 @@ BACKENDS = {
         "image": "dbbench:client",
         "server_image": "dbbench:pg-age",  # PostgreSQL 18 + pgvector 0.8.7 + AGE 1.8.0, built from Dockerfile.pgage
         "server_env": ["-e", "POSTGRES_PASSWORD=dbbenchpass", "-e", "POSTGRES_DB=bench"],
-        "server_cmd": ["-c", "synchronous_commit=off", "-c", "shared_buffers={sb}", "-c", "effective_cache_size={ecs}",
-                       "-c", "maintenance_work_mem={mwm}", "-c", "max_wal_size=4GB"] + PG_FIT_CMD,
+        "server_cmd": [
+            "-c",
+            "synchronous_commit=off",
+            "-c",
+            "shared_buffers={sb}",
+            "-c",
+            "effective_cache_size={ecs}",
+            "-c",
+            "maintenance_work_mem={mwm}",
+            "-c",
+            "max_wal_size=4GB",
+        ]
+        + PG_FIT_CMD,
         "server_port": 5432,
         "ready_regex": r"(?s)PostgreSQL init process complete.*"
-                       r"database system is ready to accept connections",
+        r"database system is ready to accept connections",
     },
     # ---- E2 hybrid-ACID lane ----
     "arcadedb_e2": {
@@ -995,11 +1130,22 @@ BACKENDS = {
         "image": "dbbench:client",
         "server_image": "dbbench:pg-age",  # PostgreSQL 18 + pgvector 0.8.7 + AGE 1.8.0, built from Dockerfile.pgage
         "server_env": ["-e", "POSTGRES_PASSWORD=dbbenchpass", "-e", "POSTGRES_DB=bench"],
-        "server_cmd": ["-c", "synchronous_commit=off", "-c", "shared_buffers={sb}", "-c", "effective_cache_size={ecs}",
-                       "-c", "maintenance_work_mem={mwm}", "-c", "max_wal_size=4GB"] + PG_FIT_CMD,
+        "server_cmd": [
+            "-c",
+            "synchronous_commit=off",
+            "-c",
+            "shared_buffers={sb}",
+            "-c",
+            "effective_cache_size={ecs}",
+            "-c",
+            "maintenance_work_mem={mwm}",
+            "-c",
+            "max_wal_size=4GB",
+        ]
+        + PG_FIT_CMD,
         "server_port": 5432,
         "ready_regex": r"(?s)PostgreSQL init process complete.*"
-                       r"database system is ready to accept connections",
+        r"database system is ready to accept connections",
     },
     # MEMGRAPH AND LADYBUGDB ON THE CROSS-MODEL TABLE (DECISIONS #131 item 4,
     # from the 26.10.1 measurement): Memgraph served at the graph arm's digest
@@ -1009,12 +1155,15 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "memgraph/memgraph@sha256:c7478d1737edb77fa2b1fcd4e37e34a68f10272d0ec7d7f9aa92d0afc8e0be9f",  # 3.14.0
-        "server_cmd": ["--log-level=INFO", "--also-log-to-stderr=true",
-                       "--bolt-num-workers={ncpu}",
-                       "--storage-snapshot-thread-count={ncpu}",
-                       "--memory-limit={mem90_mib}",
-                       "--query-execution-timeout-sec=0",
-                       "--telemetry-enabled=false"],
+        "server_cmd": [
+            "--log-level=INFO",
+            "--also-log-to-stderr=true",
+            "--bolt-num-workers={ncpu}",
+            "--storage-snapshot-thread-count={ncpu}",
+            "--memory-limit={mem90_mib}",
+            "--query-execution-timeout-sec=0",
+            "--telemetry-enabled=false",
+        ],
         "server_port": 7687,
         "ready_regex": r"Bolt server is fully armed and operational",
     },
@@ -1041,10 +1190,16 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854",  # 2026.10.2-community
-        "server_env": ["-e", "NEO4J_AUTH=neo4j/dbbenchpass",
-                       "-e", "NEO4J_server_memory_heap_initial__size={heap}",
-                       "-e", "NEO4J_server_memory_heap_max__size={heap}",
-                       "-e", "NEO4J_server_memory_pagecache_size={pagecache}"],
+        "server_env": [
+            "-e",
+            "NEO4J_AUTH=neo4j/dbbenchpass",
+            "-e",
+            "NEO4J_server_memory_heap_initial__size={heap}",
+            "-e",
+            "NEO4J_server_memory_heap_max__size={heap}",
+            "-e",
+            "NEO4J_server_memory_pagecache_size={pagecache}",
+        ],
         "server_port": 7687,
         "ready_regex": r"Started\.",
     },
@@ -1120,7 +1275,16 @@ BACKENDS = {
         # as relaxed while changing nothing -- the BENCH_GAV=0 shape. The
         # embedded twin's SURREAL_SYNC_DATA is real and its default is
         # verified; see the DURABILITY maps in the lanes.
-        "server_cmd": ["start", "--user", "root", "--pass", "root", "--log", "info", "rocksdb:/tmp/surreal/db?sync=never"],
+        "server_cmd": [
+            "start",
+            "--user",
+            "root",
+            "--pass",
+            "root",
+            "--log",
+            "info",
+            "rocksdb:/tmp/surreal/db?sync=never",
+        ],
         "server_port": 8000,
         "ready_regex": r"Started web server",
     },
@@ -1139,7 +1303,16 @@ BACKENDS = {
         # as relaxed while changing nothing -- the BENCH_GAV=0 shape. The
         # embedded twin's SURREAL_SYNC_DATA is real and its default is
         # verified; see the DURABILITY maps in the lanes.
-        "server_cmd": ["start", "--user", "root", "--pass", "root", "--log", "info", "rocksdb:/tmp/surreal/db?sync=never"],
+        "server_cmd": [
+            "start",
+            "--user",
+            "root",
+            "--pass",
+            "root",
+            "--log",
+            "info",
+            "rocksdb:/tmp/surreal/db?sync=never",
+        ],
         "server_port": 8000,
         "ready_regex": r"Started web server",
     },
@@ -1171,7 +1344,16 @@ BACKENDS = {
         # as relaxed while changing nothing -- the BENCH_GAV=0 shape. The
         # embedded twin's SURREAL_SYNC_DATA is real and its default is
         # verified; see the DURABILITY maps in the lanes.
-        "server_cmd": ["start", "--user", "root", "--pass", "root", "--log", "info", "rocksdb:/tmp/surreal/db?sync=never"],
+        "server_cmd": [
+            "start",
+            "--user",
+            "root",
+            "--pass",
+            "root",
+            "--log",
+            "info",
+            "rocksdb:/tmp/surreal/db?sync=never",
+        ],
         "server_port": 8000,
         "ready_regex": r"Started web server",
     },
@@ -1189,7 +1371,16 @@ BACKENDS = {
         # as relaxed while changing nothing -- the BENCH_GAV=0 shape. The
         # embedded twin's SURREAL_SYNC_DATA is real and its default is
         # verified; see the DURABILITY maps in the lanes.
-        "server_cmd": ["start", "--user", "root", "--pass", "root", "--log", "info", "rocksdb:/tmp/surreal/db?sync=never"],
+        "server_cmd": [
+            "start",
+            "--user",
+            "root",
+            "--pass",
+            "root",
+            "--log",
+            "info",
+            "rocksdb:/tmp/surreal/db?sync=never",
+        ],
         "server_port": 8000,
         "ready_regex": r"Started web server",
     },
@@ -1203,7 +1394,16 @@ BACKENDS = {
         "image": "dbbench:client",
         "server_image": "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",  # v3.2.6, held below 3.3.x: v3.3.4 leaves deleted graph rows behind in the l2 OLTP delete, see #483 (v3.2.4 until 2026-11-25)
         # No durability flag: 3.2.4 has none to set (see surrealdb_graph_server).
-        "server_cmd": ["start", "--user", "root", "--pass", "root", "--log", "info", "rocksdb:/tmp/surreal/db?sync=never"],
+        "server_cmd": [
+            "start",
+            "--user",
+            "root",
+            "--pass",
+            "root",
+            "--log",
+            "info",
+            "rocksdb:/tmp/surreal/db?sync=never",
+        ],
         "server_port": 8000,
         "ready_regex": r"Started web server",
     },
@@ -1226,36 +1426,43 @@ BACKENDS = {
         # cgroup caps, pins and measures both halves. The vector half was the
         # client's in-memory local mode until then.
         "server_image": "dbbench:composed",
-        "server_env": ["-e", "NEO4J_AUTH=neo4j/dbbenchpass",
-                       "-e", "NEO4J_server_memory_heap_initial__size={heap}",
-                       "-e", "NEO4J_server_memory_heap_max__size={heap}",
-                       # DISK READING (2026-09-10, BUGS F27). SF1 read 0.9 MB
-                       # because the store had not been checkpointed when the
-                       # sample was taken (15-minute default); a 5 s interval
-                       # lands it on disk first and costs nothing on writes
-                       # (laptop A/B on the pinned image: 7.67 vs 7.67 ms p50).
-                       # Preallocation is left at its default: turning it off
-                       # made single-edge writes 65% slower (12.65 ms), which
-                       # is not Neo4j's write latency. So the disk value counts
-                       # the 256 MiB log files Neo4j allocates as it goes.
-                       "-e", "NEO4J_db_checkpoint_interval_time=5s",
-                       # PAGE CACHE, which for Neo4j is the load-bearing
-                       # setting and was never set. The image entrypoint
-                       # hard-codes 512M (docker-entrypoint.sh), and it does
-                       # NOT derive from the container: measured on the pinned
-                       # digest at 3g, 4g, 6g and 20g caps, Neo4j reads the
-                       # cgroup correctly and reports 512.00MiB every time.
-                       #
-                       # So our headline graph comparator ran a 512 MiB store
-                       # cache at every tier, micro through SF10, in a table
-                       # ArcadeDB wins on 1-hop by 9.5x. Same pathology as
-                       # PostgreSQL's 128 MB shared_buffers, which we answered
-                       # with the postgres_tuned arm; this one had no arm and
-                       # no disclosure.
-                       #
-                       # {pagecache} is the container's memory minus the heap,
-                       # minus a fixed reserve for the JVM's non-heap needs.
-                       "-e", "NEO4J_server_memory_pagecache_size={pagecache}"],
+        "server_env": [
+            "-e",
+            "NEO4J_AUTH=neo4j/dbbenchpass",
+            "-e",
+            "NEO4J_server_memory_heap_initial__size={heap}",
+            "-e",
+            "NEO4J_server_memory_heap_max__size={heap}",
+            # DISK READING (2026-09-10, BUGS F27). SF1 read 0.9 MB
+            # because the store had not been checkpointed when the
+            # sample was taken (15-minute default); a 5 s interval
+            # lands it on disk first and costs nothing on writes
+            # (laptop A/B on the pinned image: 7.67 vs 7.67 ms p50).
+            # Preallocation is left at its default: turning it off
+            # made single-edge writes 65% slower (12.65 ms), which
+            # is not Neo4j's write latency. So the disk value counts
+            # the 256 MiB log files Neo4j allocates as it goes.
+            "-e",
+            "NEO4J_db_checkpoint_interval_time=5s",
+            # PAGE CACHE, which for Neo4j is the load-bearing
+            # setting and was never set. The image entrypoint
+            # hard-codes 512M (docker-entrypoint.sh), and it does
+            # NOT derive from the container: measured on the pinned
+            # digest at 3g, 4g, 6g and 20g caps, Neo4j reads the
+            # cgroup correctly and reports 512.00MiB every time.
+            #
+            # So our headline graph comparator ran a 512 MiB store
+            # cache at every tier, micro through SF10, in a table
+            # ArcadeDB wins on 1-hop by 9.5x. Same pathology as
+            # PostgreSQL's 128 MB shared_buffers, which we answered
+            # with the postgres_tuned arm; this one had no arm and
+            # no disclosure.
+            #
+            # {pagecache} is the container's memory minus the heap,
+            # minus a fixed reserve for the JVM's non-heap needs.
+            "-e",
+            "NEO4J_server_memory_pagecache_size={pagecache}",
+        ],
         "server_port": 7687,
         "ready_regex": r"Started\.",
     },
@@ -1291,31 +1498,35 @@ BACKENDS = {
         # STILL NOT FULLY MATCHED, and it cannot be from this file: the server
         # image ships JDK 21.0.11 and the embedded wheel bundles Corretto 25.0.4.
         # That is a disclosure, not something to paper over here.
-        "server_env": ["-e", "ARCADEDB_OPTS_MEMORY=-Xmx{heap}",
-        # see the ARCADEDB_OPTS_GC note above
-        "-e", "ARCADEDB_OPTS_GC=",
-                       # SAME BUILD-CACHE POLICY AS THE EMBEDDED ARM. l3d_dense.py passes
-                       # -Darcadedb.vectorIndex.graphBuildCacheSize to the embedded JVM and this did not, so
-                       # the two ArcadeDB deployments ran DIFFERENT cache policies: embedded bounded at
-                       # 100,000, server on engine auto-sizing. The comment above says this axis isolates
-                       # transport; it could not, because the cache differed too. It stayed invisible while
-                       # auto-sizing budgeted off TOTAL heap and cached the whole corpus anyway, then
-                       # upstream #6513 made it budget off AVAILABLE heap and the server arm's deep10m build
-                       # went 3,256 s -> 16,981 s (5.2x) against an unchanged embedded arm. The engine change
-                       # is real; it landed on a configuration we never meant to run.
-                       # -XX:+UseCompactObjectHeaders, because jvm.py's _build_jvm_args adds it to
-                       # EVERY embedded JVM unconditionally. On the stock image the
-                       # served arm could not have it at all -- JDK 21 answers
-                       # "Unrecognized VM option" -- so the deployment axis compared a
-                       # heap layout as well as a transport. It is settable now only
-                       # because the served arm moved to Corretto 25 with the same jars.
-                       "-e", "JAVA_OPTS=" + ("" if os.environ.get(
-                           "BENCH_ARCADEDB_NO_COMPACT_HEADERS") else
-                           "-XX:+UseCompactObjectHeaders ") +
-                             "-Darcadedb.server.rootPassword=dbbenchpass "
-                             "-Darcadedb.server.defaultDatabases=bench[root] "
-                             "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000 "
-                             "-Darcadedb.vectorIndex.graphBuildCacheSize=" + DENSE_BUILD_CACHE + _PCT_OPT],
+        "server_env": [
+            "-e",
+            "ARCADEDB_OPTS_MEMORY=-Xmx{heap}",
+            # see the ARCADEDB_OPTS_GC note above
+            "-e",
+            "ARCADEDB_OPTS_GC=",
+            # SAME BUILD-CACHE POLICY AS THE EMBEDDED ARM. l3d_dense.py passes
+            # -Darcadedb.vectorIndex.graphBuildCacheSize to the embedded JVM and this did not, so
+            # the two ArcadeDB deployments ran DIFFERENT cache policies: embedded bounded at
+            # 100,000, server on engine auto-sizing. The comment above says this axis isolates
+            # transport; it could not, because the cache differed too. It stayed invisible while
+            # auto-sizing budgeted off TOTAL heap and cached the whole corpus anyway, then
+            # upstream #6513 made it budget off AVAILABLE heap and the server arm's deep10m build
+            # went 3,256 s -> 16,981 s (5.2x) against an unchanged embedded arm. The engine change
+            # is real; it landed on a configuration we never meant to run.
+            # -XX:+UseCompactObjectHeaders, because jvm.py's _build_jvm_args adds it to
+            # EVERY embedded JVM unconditionally. On the stock image the
+            # served arm could not have it at all -- JDK 21 answers
+            # "Unrecognized VM option" -- so the deployment axis compared a
+            # heap layout as well as a transport. It is settable now only
+            # because the served arm moved to Corretto 25 with the same jars.
+            "-e",
+            "JAVA_OPTS="
+            + ("" if os.environ.get("BENCH_ARCADEDB_NO_COMPACT_HEADERS") else "-XX:+UseCompactObjectHeaders ")
+            + "-Darcadedb.server.rootPassword=dbbenchpass "
+            "-Darcadedb.server.defaultDatabases=bench[root] "
+            "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000 "
+            "-Darcadedb.vectorIndex.graphBuildCacheSize=" + DENSE_BUILD_CACHE + _PCT_OPT,
+        ],
         "server_port": 2480,
         "ready_regex": r"HTTP Server started",
     },
@@ -1339,58 +1550,66 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420",  # server 9.5.4; the client image pins elasticsearch==9.5.1, the newest client release (the client line lags the server line; both re-pinned 2026-09-19, DECISIONS #87)
-        "server_env": ["-e", "discovery.type=single-node",
-                       "-e", "xpack.security.enabled=false",
-                       # F3. This was hardcoded "-Xms2g -Xmx4g", the only
-                       # served backend not templated on {heap}, so
-                       # Elasticsearch ran a 4g heap at EVERY tier while its
-                       # comparators scaled 4g -> 8g -> 16g. At medium that is
-                       # a quarter of the memory, and the rows still recorded
-                       # heap=16g because the row stamps what was REQUESTED.
-                       # An artifact claiming a heap the engine never had is
-                       # worse than one that admits it does not know.
-                       # It also broke the -Xms=-Xmx pinning the rest of this
-                       # lane relies on (see l3_sparse.py:82), so ES alone grew
-                       # its heap under load while everyone else committed up
-                       # front. observe_server() is what surfaced it: it
-                       # compares the container's real -Xmx against the request
-                       # and now fails the cell instead of publishing it.
-                       "-e", "ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}"],
+        "server_env": [
+            "-e",
+            "discovery.type=single-node",
+            "-e",
+            "xpack.security.enabled=false",
+            # F3. This was hardcoded "-Xms2g -Xmx4g", the only
+            # served backend not templated on {heap}, so
+            # Elasticsearch ran a 4g heap at EVERY tier while its
+            # comparators scaled 4g -> 8g -> 16g. At medium that is
+            # a quarter of the memory, and the rows still recorded
+            # heap=16g because the row stamps what was REQUESTED.
+            # An artifact claiming a heap the engine never had is
+            # worse than one that admits it does not know.
+            # It also broke the -Xms=-Xmx pinning the rest of this
+            # lane relies on (see l3_sparse.py:82), so ES alone grew
+            # its heap under load while everyone else committed up
+            # front. observe_server() is what surfaced it: it
+            # compares the container's real -Xmx against the request
+            # and now fails the cell instead of publishing it.
+            "-e",
+            "ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}",
+        ],
         "server_port": 9200,
         "ready_regex": r'"message":"started|current.health=\"GREEN\"',
     },
     # --- l3d dense (SIFT1M) ---
-    "arcadedb_dense_embedded": {"topology": "embedded",
-                                "image": "dbbench:arcadedb"},
+    "arcadedb_dense_embedded": {"topology": "embedded", "image": "dbbench:arcadedb"},
     "arcadedb_dense_server": {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "arcadedata/arcadedb:26.8.1@sha256:49036720b1678b9c7a6dbf22fc34a812c8d7bed15508c22cbb02c0dddc0ca16a",  # RELEASED 26.8.1, matches the 26.8.1 wheel (F5: one engine line per table)
-        "server_env": ["-e", "ARCADEDB_OPTS_MEMORY=-Xmx{heap}",
-        # see the ARCADEDB_OPTS_GC note above
-        "-e", "ARCADEDB_OPTS_GC=",
-                       # SAME BUILD-CACHE POLICY AS THE EMBEDDED ARM. l3d_dense.py passes
-                       # -Darcadedb.vectorIndex.graphBuildCacheSize to the embedded JVM and this did not, so
-                       # the two ArcadeDB deployments ran DIFFERENT cache policies: embedded bounded at
-                       # 100,000, server on engine auto-sizing. The comment above says this axis isolates
-                       # transport; it could not, because the cache differed too. It stayed invisible while
-                       # auto-sizing budgeted off TOTAL heap and cached the whole corpus anyway, then
-                       # upstream #6513 made it budget off AVAILABLE heap and the server arm's deep10m build
-                       # went 3,256 s -> 16,981 s (5.2x) against an unchanged embedded arm. The engine change
-                       # is real; it landed on a configuration we never meant to run.
-                       # -XX:+UseCompactObjectHeaders, because jvm.py's _build_jvm_args adds it to
-                       # EVERY embedded JVM unconditionally. On the stock image the
-                       # served arm could not have it at all -- JDK 21 answers
-                       # "Unrecognized VM option" -- so the deployment axis compared a
-                       # heap layout as well as a transport. It is settable now only
-                       # because the served arm moved to Corretto 25 with the same jars.
-                       "-e", "JAVA_OPTS=" + ("" if os.environ.get(
-                           "BENCH_ARCADEDB_NO_COMPACT_HEADERS") else
-                           "-XX:+UseCompactObjectHeaders ") +
-                             "-Darcadedb.server.rootPassword=dbbenchpass "
-                             "-Darcadedb.server.defaultDatabases=bench[root] "
-                             "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000 "
-                             "-Darcadedb.vectorIndex.graphBuildCacheSize=" + DENSE_BUILD_CACHE + _PCT_OPT],
+        "server_env": [
+            "-e",
+            "ARCADEDB_OPTS_MEMORY=-Xmx{heap}",
+            # see the ARCADEDB_OPTS_GC note above
+            "-e",
+            "ARCADEDB_OPTS_GC=",
+            # SAME BUILD-CACHE POLICY AS THE EMBEDDED ARM. l3d_dense.py passes
+            # -Darcadedb.vectorIndex.graphBuildCacheSize to the embedded JVM and this did not, so
+            # the two ArcadeDB deployments ran DIFFERENT cache policies: embedded bounded at
+            # 100,000, server on engine auto-sizing. The comment above says this axis isolates
+            # transport; it could not, because the cache differed too. It stayed invisible while
+            # auto-sizing budgeted off TOTAL heap and cached the whole corpus anyway, then
+            # upstream #6513 made it budget off AVAILABLE heap and the server arm's deep10m build
+            # went 3,256 s -> 16,981 s (5.2x) against an unchanged embedded arm. The engine change
+            # is real; it landed on a configuration we never meant to run.
+            # -XX:+UseCompactObjectHeaders, because jvm.py's _build_jvm_args adds it to
+            # EVERY embedded JVM unconditionally. On the stock image the
+            # served arm could not have it at all -- JDK 21 answers
+            # "Unrecognized VM option" -- so the deployment axis compared a
+            # heap layout as well as a transport. It is settable now only
+            # because the served arm moved to Corretto 25 with the same jars.
+            "-e",
+            "JAVA_OPTS="
+            + ("" if os.environ.get("BENCH_ARCADEDB_NO_COMPACT_HEADERS") else "-XX:+UseCompactObjectHeaders ")
+            + "-Darcadedb.server.rootPassword=dbbenchpass "
+            "-Darcadedb.server.defaultDatabases=bench[root] "
+            "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000 "
+            "-Darcadedb.vectorIndex.graphBuildCacheSize=" + DENSE_BUILD_CACHE + _PCT_OPT,
+        ],
         "server_port": 2480,
         "ready_regex": r"HTTP Server started",
     },
@@ -1402,30 +1621,33 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "arcadedata/arcadedb:26.8.1@sha256:49036720b1678b9c7a6dbf22fc34a812c8d7bed15508c22cbb02c0dddc0ca16a",  # RELEASED 26.8.1, matches the 26.8.1 wheel
-        "server_env": ["-e", "ARCADEDB_OPTS_MEMORY=-Xmx{heap}",
-        # see the ARCADEDB_OPTS_GC note above
-        "-e", "ARCADEDB_OPTS_GC=",
-                       # -XX:+UseCompactObjectHeaders, because jvm.py's _build_jvm_args adds it to
-                       # EVERY embedded JVM unconditionally. On the stock image the
-                       # served arm could not have it at all -- JDK 21 answers
-                       # "Unrecognized VM option" -- so the deployment axis compared a
-                       # heap layout as well as a transport. It is settable now only
-                       # because the served arm moved to Corretto 25 with the same jars.
-                       "-e", "JAVA_OPTS=" + ("" if os.environ.get(
-                           "BENCH_ARCADEDB_NO_COMPACT_HEADERS") else
-                           "-XX:+UseCompactObjectHeaders ") +
-                             "-Darcadedb.server.rootPassword=dbbenchpass "
-                             "-Darcadedb.server.defaultDatabases=bench[root] "
-                             "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000 "
-                             "-Darcadedb.vectorIndex.graphBuildCacheSize=" + DENSE_BUILD_CACHE + _PCT_OPT],
+        "server_env": [
+            "-e",
+            "ARCADEDB_OPTS_MEMORY=-Xmx{heap}",
+            # see the ARCADEDB_OPTS_GC note above
+            "-e",
+            "ARCADEDB_OPTS_GC=",
+            # -XX:+UseCompactObjectHeaders, because jvm.py's _build_jvm_args adds it to
+            # EVERY embedded JVM unconditionally. On the stock image the
+            # served arm could not have it at all -- JDK 21 answers
+            # "Unrecognized VM option" -- so the deployment axis compared a
+            # heap layout as well as a transport. It is settable now only
+            # because the served arm moved to Corretto 25 with the same jars.
+            "-e",
+            "JAVA_OPTS="
+            + ("" if os.environ.get("BENCH_ARCADEDB_NO_COMPACT_HEADERS") else "-XX:+UseCompactObjectHeaders ")
+            + "-Darcadedb.server.rootPassword=dbbenchpass "
+            "-Darcadedb.server.defaultDatabases=bench[root] "
+            "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000 "
+            "-Darcadedb.vectorIndex.graphBuildCacheSize=" + DENSE_BUILD_CACHE + _PCT_OPT,
+        ],
         "server_port": 2480,
         "ready_regex": r"HTTP Server started",
     },
     # PRECISION ARMS. Same topology and image as their fp32 siblings, because
     # the only variable is the index precision; anything else would make the
     # pair two configurations rather than an ablation.
-    "arcadedb_dense_embedded_int8": {"topology": "embedded",
-                                     "image": "dbbench:arcadedb"},
+    "arcadedb_dense_embedded_int8": {"topology": "embedded", "image": "dbbench:arcadedb"},
     "chroma_dense": {"topology": "embedded", "image": "dbbench:dense"},
     "lancedb_dense": {"topology": "embedded", "image": "dbbench:dense"},
     # LanceDB's unquantized IVF_HNSW_FLAT, the fp32 counterpart of its int8 arm.
@@ -1461,22 +1683,44 @@ BACKENDS = {
         "image": "dbbench:client",
         "server_image": "pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00",  # 0.8.7-pg18
         "server_env": ["-e", "POSTGRES_PASSWORD=dbbenchpass", "-e", "POSTGRES_DB=bench"],
-        "server_cmd": ["-c", "synchronous_commit=off", "-c", "shared_buffers={sb}", "-c", "effective_cache_size={ecs}",
-                       "-c", "maintenance_work_mem={mwm}", "-c", "max_wal_size=8GB"] + PG_FIT_CMD,
+        "server_cmd": [
+            "-c",
+            "synchronous_commit=off",
+            "-c",
+            "shared_buffers={sb}",
+            "-c",
+            "effective_cache_size={ecs}",
+            "-c",
+            "maintenance_work_mem={mwm}",
+            "-c",
+            "max_wal_size=8GB",
+        ]
+        + PG_FIT_CMD,
         "server_port": 5432,
         "ready_regex": r"(?s)PostgreSQL init process complete.*"
-                       r"database system is ready to accept connections",
+        r"database system is ready to accept connections",
     },
     "pgvector_sparse": {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00",  # 0.8.7-pg18
         "server_env": ["-e", "POSTGRES_PASSWORD=dbbenchpass", "-e", "POSTGRES_DB=bench"],
-        "server_cmd": ["-c", "synchronous_commit=off", "-c", "shared_buffers={sb}", "-c", "effective_cache_size={ecs}",
-                       "-c", "maintenance_work_mem={mwm}", "-c", "max_wal_size=8GB"] + PG_FIT_CMD,
+        "server_cmd": [
+            "-c",
+            "synchronous_commit=off",
+            "-c",
+            "shared_buffers={sb}",
+            "-c",
+            "effective_cache_size={ecs}",
+            "-c",
+            "maintenance_work_mem={mwm}",
+            "-c",
+            "max_wal_size=8GB",
+        ]
+        + PG_FIT_CMD,
         "server_port": 5432,
         "ready_regex": r"(?s)PostgreSQL init process complete.*"
-                       r"database system is ready to accept connections",
+        r"database system is ready to accept connections",
     },
     # CRATEDB 6.4.6 (2026-10-23, the multi-model comparator batch): documents (TPC-H analytics only: no multi-statement
     # transactions, so no new-order or payment), dense (`float_vector` + `knn_match`), time series. The official image, the
@@ -1519,10 +1763,16 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854",  # 2026.10.2-community
-        "server_env": ["-e", "NEO4J_AUTH=neo4j/dbbenchpass",
-                       "-e", "NEO4J_server_memory_heap_initial__size={heap}",
-                       "-e", "NEO4J_server_memory_heap_max__size={heap}",
-                       "-e", "NEO4J_server_memory_pagecache_size={pagecache}"],
+        "server_env": [
+            "-e",
+            "NEO4J_AUTH=neo4j/dbbenchpass",
+            "-e",
+            "NEO4J_server_memory_heap_initial__size={heap}",
+            "-e",
+            "NEO4J_server_memory_heap_max__size={heap}",
+            "-e",
+            "NEO4J_server_memory_pagecache_size={pagecache}",
+        ],
         "server_port": 7687,
         "ready_regex": r"Started\.",
     },
@@ -1530,10 +1780,16 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854",  # 2026.10.2-community
-        "server_env": ["-e", "NEO4J_AUTH=neo4j/dbbenchpass",
-                       "-e", "NEO4J_server_memory_heap_initial__size={heap}",
-                       "-e", "NEO4J_server_memory_heap_max__size={heap}",
-                       "-e", "NEO4J_server_memory_pagecache_size={pagecache}"],
+        "server_env": [
+            "-e",
+            "NEO4J_AUTH=neo4j/dbbenchpass",
+            "-e",
+            "NEO4J_server_memory_heap_initial__size={heap}",
+            "-e",
+            "NEO4J_server_memory_heap_max__size={heap}",
+            "-e",
+            "NEO4J_server_memory_pagecache_size={pagecache}",
+        ],
         "server_port": 7687,
         "ready_regex": r"Started\.",
     },
@@ -1546,8 +1802,14 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420",  # 9.5.4, the sparse arm's
-        "server_env": ["-e", "discovery.type=single-node", "-e", "xpack.security.enabled=false",
-                       "-e", "ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}"],
+        "server_env": [
+            "-e",
+            "discovery.type=single-node",
+            "-e",
+            "xpack.security.enabled=false",
+            "-e",
+            "ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}",
+        ],
         "server_port": 9200,
         "ready_regex": r'"message":"started|current.health=\"GREEN\"',
     },
@@ -1557,8 +1819,14 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420",  # 9.5.4, the sparse arm's
-        "server_env": ["-e", "discovery.type=single-node", "-e", "xpack.security.enabled=false",
-                       "-e", "ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}"],
+        "server_env": [
+            "-e",
+            "discovery.type=single-node",
+            "-e",
+            "xpack.security.enabled=false",
+            "-e",
+            "ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}",
+        ],
         "server_port": 9200,
         "ready_regex": r'"message":"started|current.health=\"GREEN\"',
     },
@@ -1570,13 +1838,16 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "memgraph/memgraph@sha256:c7478d1737edb77fa2b1fcd4e37e34a68f10272d0ec7d7f9aa92d0afc8e0be9f",  # 3.14.0, the graph arm's
-        "server_cmd": ["--log-level=INFO", "--also-log-to-stderr=true",
-                       "--bolt-num-workers={ncpu}",
-                       "--storage-snapshot-thread-count={ncpu}",
-                       "--memory-limit={mem90_mib}",
-                       "--query-execution-timeout-sec=0",
-                       f"--storage-access-timeout-sec={MEMGRAPH_STORAGE_ACCESS_TIMEOUT_S}",
-                       "--telemetry-enabled=false"],
+        "server_cmd": [
+            "--log-level=INFO",
+            "--also-log-to-stderr=true",
+            "--bolt-num-workers={ncpu}",
+            "--storage-snapshot-thread-count={ncpu}",
+            "--memory-limit={mem90_mib}",
+            "--query-execution-timeout-sec=0",
+            f"--storage-access-timeout-sec={MEMGRAPH_STORAGE_ACCESS_TIMEOUT_S}",
+            "--telemetry-enabled=false",
+        ],
         "server_port": 7687,
         "ready_regex": r"Bolt server is fully armed and operational",
     },
@@ -1585,13 +1856,16 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "memgraph/memgraph@sha256:c7478d1737edb77fa2b1fcd4e37e34a68f10272d0ec7d7f9aa92d0afc8e0be9f",  # 3.14.0, the graph arm's
-        "server_cmd": ["--log-level=INFO", "--also-log-to-stderr=true",
-                       "--bolt-num-workers={ncpu}",
-                       "--storage-snapshot-thread-count={ncpu}",
-                       "--memory-limit={mem90_mib}",
-                       "--query-execution-timeout-sec=0",
-                       f"--storage-access-timeout-sec={MEMGRAPH_STORAGE_ACCESS_TIMEOUT_S}",
-                       "--telemetry-enabled=false"],
+        "server_cmd": [
+            "--log-level=INFO",
+            "--also-log-to-stderr=true",
+            "--bolt-num-workers={ncpu}",
+            "--storage-snapshot-thread-count={ncpu}",
+            "--memory-limit={mem90_mib}",
+            "--query-execution-timeout-sec=0",
+            f"--storage-access-timeout-sec={MEMGRAPH_STORAGE_ACCESS_TIMEOUT_S}",
+            "--telemetry-enabled=false",
+        ],
         "server_port": 7687,
         "ready_regex": r"Bolt server is fully armed and operational",
     },
@@ -1602,8 +1876,7 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "falkordb/falkordb@sha256:2756fdea96acff753e49c459dc279a21a50915d7b2b38bff8a3950d10f984fd8",  # 6.0.1
-        "server_env": ["-e", "BROWSER=0",
-                       "-e", "FALKORDB_ARGS=THREAD_COUNT {ncpu} RESULTSET_SIZE -1"],
+        "server_env": ["-e", "BROWSER=0", "-e", "FALKORDB_ARGS=THREAD_COUNT {ncpu} RESULTSET_SIZE -1"],
         "server_port": 6379,
         "ready_regex": r"Ready to accept connections",
         # Run in the server before its final disk reading, relaxed class only (#349): see the reading below.
@@ -1627,9 +1900,18 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5",  # 8.12.0, amd64
-        "server_cmd": ["--maxmemory", "{mem90_mib}mb", "--maxmemory-policy", "noeviction",
-                       "--io-threads", "{io_threads}", "--search-workers", "{io_threads}",
-                       "--protected-mode", "no"],
+        "server_cmd": [
+            "--maxmemory",
+            "{mem90_mib}mb",
+            "--maxmemory-policy",
+            "noeviction",
+            "--io-threads",
+            "{io_threads}",
+            "--search-workers",
+            "{io_threads}",
+            "--protected-mode",
+            "no",
+        ],
         "server_port": 6379,
         "ready_regex": r"Ready to accept connections",
         "pre_disk_cmd": ["redis-cli", "SAVE"],
@@ -1645,9 +1927,20 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5",  # 8.12.0, amd64
-        "server_cmd": ["--maxmemory", "{mem90_mib}mb", "--maxmemory-policy", "noeviction",
-                       "--io-threads", "{io_threads}", "--search-workers", "{io_threads}",
-                       "--search-on-timeout", "fail", "--protected-mode", "no"],
+        "server_cmd": [
+            "--maxmemory",
+            "{mem90_mib}mb",
+            "--maxmemory-policy",
+            "noeviction",
+            "--io-threads",
+            "{io_threads}",
+            "--search-workers",
+            "{io_threads}",
+            "--search-on-timeout",
+            "fail",
+            "--protected-mode",
+            "no",
+        ],
         "server_port": 6379,
         "ready_regex": r"Ready to accept connections",
         "pre_disk_cmd": ["redis-cli", "SAVE"],
@@ -1656,8 +1949,16 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5",  # 8.12.0, amd64
-        "server_cmd": ["--maxmemory", "{mem90_mib}mb", "--maxmemory-policy", "noeviction",
-                       "--io-threads", "{io_threads}", "--protected-mode", "no"],
+        "server_cmd": [
+            "--maxmemory",
+            "{mem90_mib}mb",
+            "--maxmemory-policy",
+            "noeviction",
+            "--io-threads",
+            "{io_threads}",
+            "--protected-mode",
+            "no",
+        ],
         "server_port": 6379,
         "ready_regex": r"Ready to accept connections",
         "pre_disk_cmd": ["redis-cli", "SAVE"],
@@ -1709,7 +2010,9 @@ def _with_http_body_limit(cfg):
             env[i] = e + " " + HTTP_BODY_MAX_OPT
             hits += 1
     if hits != 1:
-        raise SystemExit(f"a served ArcadeDB arm must carry exactly one JAVA_OPTS entry to take {HTTP_BODY_MAX_OPT} (found {hits})")
+        raise SystemExit(
+            f"a served ArcadeDB arm must carry exactly one JAVA_OPTS entry to take {HTTP_BODY_MAX_OPT} (found {hits})"
+        )
     out["server_env"] = env
     return out
 
@@ -1725,8 +2028,12 @@ for _be in BATCH_ENDPOINT_BACKENDS:
 # token (durability_server_patch), and the runner reads each one back from the running engine (arcadedb_settings_readback) and refuses a cell
 # whose engine answers otherwise. NOT made explicit: arcadedb.maxPageRAM (the page cache). Neither build is given a value, because no arm
 # of the campaign sets one; it is read back and stamped on both servers, so a difference is visible (a gate in arm_identity compares it).
-EXPLICIT_SERVER_SETTINGS = ("arcadedb.server.mode=development", "arcadedb.server.httpIncomingHost=0.0.0.0",
-                            "arcadedb.server.httpIncomingPort=2480", "arcadedb.txWalFlush=0")
+EXPLICIT_SERVER_SETTINGS = (
+    "arcadedb.server.mode=development",
+    "arcadedb.server.httpIncomingHost=0.0.0.0",
+    "arcadedb.server.httpIncomingPort=2480",
+    "arcadedb.txWalFlush=0",
+)
 PAGE_CACHE_KEY = "arcadedb.maxPageRAM"
 STAMPED_SETTING_KEYS = tuple(k.split("=")[0] for k in EXPLICIT_SERVER_SETTINGS) + (PAGE_CACHE_KEY,)
 
@@ -1749,7 +2056,11 @@ def _with_explicit_settings(cfg):
 
 
 for _be, _cfg in list(BACKENDS.items()):
-    if "arcadedb" in _be and _cfg.get("topology") == "client_server" and str(_cfg.get("server_image", "")).startswith("arcadedata/arcadedb"):
+    if (
+        "arcadedb" in _be
+        and _cfg.get("topology") == "client_server"
+        and str(_cfg.get("server_image", "")).startswith("arcadedata/arcadedb")
+    ):
         BACKENDS[_be] = _with_explicit_settings(_cfg)
 
 
@@ -1800,16 +2111,20 @@ def _at_image_jvm_defaults(cfg):
     out = dict(cfg)
     env, kept, dropped, i = list(cfg["server_env"]), [], [], 0
     while i < len(env):
-        if (env[i] == "-e" and i + 1 < len(env)
-                and str(env[i + 1]).startswith(("ARCADEDB_OPTS_MEMORY=", "ARCADEDB_OPTS_GC="))):
+        if (
+            env[i] == "-e"
+            and i + 1 < len(env)
+            and str(env[i + 1]).startswith(("ARCADEDB_OPTS_MEMORY=", "ARCADEDB_OPTS_GC="))
+        ):
             dropped.append(str(env[i + 1]).split("=", 1)[0])
             i += 2
             continue
         kept.append(env[i])
         i += 1
     if sorted(dropped) != ["ARCADEDB_OPTS_GC", "ARCADEDB_OPTS_MEMORY"]:
-        raise SystemExit("arcadedb_server no longer sets ARCADEDB_OPTS_MEMORY and ARCADEDB_OPTS_GC, so the "
-                         f"image-defaults arm cannot be derived from it (dropped {dropped})")
+        raise SystemExit(
+            f"arcadedb_server no longer sets ARCADEDB_OPTS_MEMORY and ARCADEDB_OPTS_GC, so the image-defaults arm cannot be derived from it (dropped {dropped})"
+        )
     out["server_env"] = kept
     out["jvm_defaults"] = True
     return out
@@ -1839,12 +2154,17 @@ if bool(_LOCAL_WHEEL) != bool(_LOCAL_SERVER_IMAGE):
     )
 _LOCAL_ENGINE_COMMIT = os.environ.get("ARCADEDB_ENGINE_COMMIT", "").strip() or None
 # the release-pair equivalence of the native server image (ENGINE-COMMIT-EQUIV, engine_pin.native_server_equivalent): opt-in, from the pins
-_NATIVE_SERVER_EQUIV = tuple(x for x in os.environ.get("NATIVE_SERVER_EQUIV_SHAS", "").replace(",", " ").split() if re.fullmatch(r"[0-9a-f]{7,40}", x))
+_NATIVE_SERVER_EQUIV = tuple(
+    x
+    for x in os.environ.get("NATIVE_SERVER_EQUIV_SHAS", "").replace(",", " ").split()
+    if re.fullmatch(r"[0-9a-f]{7,40}", x)
+)
 # THE STAGE'S PINNED ARCADEDB VERSION, and the image tag that names it (engine_pin.py, 2026-10-22). BACKENDS says `dbbench:arcadedb`, the
 # logical build target; the image a cell runs is `dbbench:arcadedb-<version>`, swapped in below, so no cell can start on a floating tag.
 import engine_pin  # noqa: E402
 from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
 import arm_identity as _AI  # noqa: E402
+
 _ENGINE_PIN = engine_pin.pin_from_wheel(_LOCAL_WHEEL)
 # The build the wheel is ("native" / "jvm", "" for the older arcadedb_embedded wheel): part of the image tag and read back from the image.
 _ENGINE_BACKEND = engine_pin.backend_from_wheel(_LOCAL_WHEEL)
@@ -1883,7 +2203,10 @@ def _require_engine_commit(tier, backends):
         "     is now assembled by build_matched_pair.sh from upstream's published\n"
         "     jars, and verify_pair_c25.sh also checks the JVM major matches on\n"
         "     both arms, which nothing did before.)\n"
-        "Or pass --tier sweep if these rows are not for the page.")
+        "Or pass --tier sweep if these rows are not for the page."
+    )
+
+
 # THE SWAP IS OPT-IN; THE CHECK THAT IT HAPPENED MUST NOT BE.
 #
 # Without ARCADEDB_SERVER_IMAGE this block is a silent no-op and every served
@@ -1905,18 +2228,21 @@ def _require_engine_commit(tier, backends):
 def _require_local_server_image():
     if not _LOCAL_ENGINE_COMMIT or _LOCAL_SERVER_IMAGE:
         return
-    stock = sorted(n for n, c in BACKENDS.items()
-                   if "arcadedb" in n
-                   and str(c.get("server_image") or "").startswith("arcadedata/arcadedb"))
+    stock = sorted(
+        n
+        for n, c in BACKENDS.items()
+        if "arcadedb" in n and str(c.get("server_image") or "").startswith("arcadedata/arcadedb")
+    )
     if not stock:
         return
     raise SystemExit(
         "REFUSING: ARCADEDB_ENGINE_COMMIT=" + _LOCAL_ENGINE_COMMIT + " claims a local\n"
         "engine, but these served arms would run the STOCK upstream image:\n"
-        + "".join(f"  {n}: {BACKENDS[n]['server_image']}\n" for n in stock) +
-        "Every row they write would name an engine they did not run.\n"
+        + "".join(f"  {n}: {BACKENDS[n]['server_image']}\n" for n in stock)
+        + "Every row they write would name an engine they did not run.\n"
         "Export ARCADEDB_SERVER_IMAGE (build_matched_pair.sh prints the tag) with\n"
-        "ARCADEDB_WHEEL, or drop --tier paper if these rows are not for the page.")
+        "ARCADEDB_WHEEL, or drop --tier paper if these rows are not for the page."
+    )
 
 
 if _LOCAL_SERVER_IMAGE:
@@ -1926,8 +2252,9 @@ if _LOCAL_SERVER_IMAGE:
         if _img.startswith("arcadedata/arcadedb"):
             _cfg["server_image"] = _LOCAL_SERVER_IMAGE
             _swapped += 1
-    print(f"[engine] local build: wheel={os.path.basename(_LOCAL_WHEEL)} "
-          f"server={_LOCAL_SERVER_IMAGE} ({_swapped} server arms swapped)")
+    print(
+        f"[engine] local build: wheel={os.path.basename(_LOCAL_WHEEL)} server={_LOCAL_SERVER_IMAGE} ({_swapped} server arms swapped)"
+    )
 
 
 # THE NATIVE SERVER ARM (#222). Upstream publishes an official native-image server, arcadedata/arcadedb:<version>-native (built by its
@@ -1941,8 +2268,10 @@ _LOCAL_NATIVE_SERVER_IMAGE = os.environ.get("ARCADEDB_NATIVE_SERVER_IMAGE", "").
 
 _SERVER_BUILD_ENV = os.environ.get("BENCH_SERVER_BUILD", "").strip()
 if _SERVER_BUILD_ENV and _SERVER_BUILD_ENV != (_ENGINE_BACKEND or "jvm"):
-    raise SystemExit(f"REFUSING: BENCH_SERVER_BUILD={_SERVER_BUILD_ENV} but the pinned wheel is the {_ENGINE_BACKEND or 'jvm'} build. A chain runs the "
-                     "served ArcadeDB arm of its own build: the native wheel with the native server image, the JVM wheel with the Docker JVM server.")
+    raise SystemExit(
+        f"REFUSING: BENCH_SERVER_BUILD={_SERVER_BUILD_ENV} but the pinned wheel is the {_ENGINE_BACKEND or 'jvm'} build. A chain runs the "
+        "served ArcadeDB arm of its own build: the native wheel with the native server image, the JVM wheel with the Docker JVM server."
+    )
 
 
 def native_server_arm(cfg, image):
@@ -1963,7 +2292,7 @@ def native_server_arm(cfg, image):
     if not toks or not heap:
         raise SystemExit("native_server_arm: the JVM arm has no -D settings or no -Xmx to carry over")
     seen, uniq = set(), []
-    for t in reversed(toks):                 # the JVM takes the last of two tokens for one setting; the native image the first
+    for t in reversed(toks):  # the JVM takes the last of two tokens for one setting; the native image the first
         if t.split("=", 1)[0] not in seen:
             seen.add(t.split("=", 1)[0])
             uniq.append(t)
@@ -1977,12 +2306,18 @@ def native_server_arm(cfg, image):
 
 if _ENGINE_BACKEND == "native":
     if not _LOCAL_NATIVE_SERVER_IMAGE:
-        raise SystemExit("REFUSING: the pinned wheel is the native build, so the served ArcadeDB arms run upstream's native server image, and\n"
-                         "ARCADEDB_NATIVE_SERVER_IMAGE is unset (F5: wheel, JVM server image and native server image are ONE engine commit).")
+        raise SystemExit(
+            "REFUSING: the pinned wheel is the native build, so the served ArcadeDB arms run upstream's native server image, and\n"
+            "ARCADEDB_NATIVE_SERVER_IMAGE is unset (F5: wheel, JVM server image and native server image are ONE engine commit)."
+        )
     _n_native = 0
     for _name, _cfg in list(BACKENDS.items()):
-        if (_AI.served({"backend": _name}) and _cfg.get("topology") == "client_server"
-                and _cfg.get("server_image") == _LOCAL_SERVER_IMAGE and not _cfg.get("jvm_defaults")):
+        if (
+            _AI.served({"backend": _name})
+            and _cfg.get("topology") == "client_server"
+            and _cfg.get("server_image") == _LOCAL_SERVER_IMAGE
+            and not _cfg.get("jvm_defaults")
+        ):
             BACKENDS[_name] = native_server_arm(_cfg, _LOCAL_NATIVE_SERVER_IMAGE)
             _n_native += 1
     print(f"[engine] native chain: served ArcadeDB arms on {_LOCAL_NATIVE_SERVER_IMAGE} ({_n_native} arms)")
@@ -1994,7 +2329,11 @@ if _ENGINE_BACKEND == "native":
 # arms run there. The arms in `dbbench:arcadedb` (the embedded ones, and e4, which mixes the wheel with a served server) are not touched.
 ARCADEDB_CLIENT_IMAGE = "dbbench:client-arcadedb"
 for _name, _cfg in BACKENDS.items():
-    if _name.startswith("arcadedb") and _cfg.get("topology") == "client_server" and _cfg.get("image") == "dbbench:client":
+    if (
+        _name.startswith("arcadedb")
+        and _cfg.get("topology") == "client_server"
+        and _cfg.get("image") == "dbbench:client"
+    ):
         _cfg["image"] = ARCADEDB_CLIENT_IMAGE
 
 
@@ -2007,6 +2346,7 @@ if _ENGINE_PIN:
 # Which backends run on a JVM, and therefore have a heap worth recording and
 # checking. Substring match against the backend name.
 JVM_BACKENDS = ("arcadedb", "neo4j", "elasticsearch", "questdb", "cratedb")
+
 
 # What each lane reads out of /data, which is BENCH_DATA bind-mounted read-only.
 # Checked on the HOST before any cell starts.
@@ -2027,9 +2367,9 @@ def _unset(*names):
 
 
 LANE_CORPUS = {
-    "l4":    (_unset("BENCH_TSBS_LP", "TSBS_LP"), "tsbs/cpu_influx.lp"),
+    "l4": (_unset("BENCH_TSBS_LP", "TSBS_LP"), "tsbs/cpu_influx.lp"),
     "l1tpc": (_unset("BENCH_TPC_DATA"), "tpch"),
-    "l3d":   (_unset("BENCH_DENSE_DATA"), "dense"),
+    "l3d": (_unset("BENCH_DENSE_DATA"), "dense"),
     # BENCH_SPARSE_DATA alone is NOT the paper corpus. l3_sparse.py selects the
     # real Big-ANN SPLADE corpus only on BENCH_SPARSE_SOURCE=bigann; the data
     # path by itself leaves it on the synthetic 10M/30,000-dim generator. qCD
@@ -2039,10 +2379,11 @@ LANE_CORPUS = {
     # campaign before. The freeze dropped them on the corpus fingerprint, so
     # nothing was published, but 9 hours of the machine were. Paper tier now
     # refuses below unless the source is set.
-    "l3s":   (lambda: os.environ.get("BENCH_SPARSE_SOURCE") != "bigann"
-              and not os.environ.get("BENCH_SPARSE_DATA"), "sparse"),
-    "l2":    (lambda: os.environ.get("BENCH_GRAPH_SOURCE") == "ldbc"
-              and not os.environ.get("BENCH_GRAPH_DATA"), "ldbc"),
+    "l3s": (
+        lambda: os.environ.get("BENCH_SPARSE_SOURCE") != "bigann" and not os.environ.get("BENCH_SPARSE_DATA"),
+        "sparse",
+    ),
+    "l2": (lambda: os.environ.get("BENCH_GRAPH_SOURCE") == "ldbc" and not os.environ.get("BENCH_GRAPH_DATA"), "ldbc"),
 }
 
 
@@ -2053,28 +2394,69 @@ LANES = {
     # the cell network, cpuset and memory parity, the wheel in the client.
     "e4": ("e4_decomp.py", ["arcadedb_e4"], ["decomp"]),
     # lane -> (bench script, backends, workloads)
-    "l1": ("l1_tabular.py",
-           ["arcadedb_embedded", "arcadedb_server", "duckdb", "sqlite", "mongodb", "postgres",
-            "postgres_tuned"],
-           ["oltp", "olap"]),
-    "l2": ("l2_graph.py",
-           ["arcadedb_graph_embedded", "arcadedb_graph_server",
-            "neo4j_graph", "ladybug_graph", "surrealdb_graph", "surrealdb_graph_server", "arangodb_graph",
-            "mongodb_graph", "memgraph_graph", "falkordb_graph", "duckpgq_graph", "pgage_graph"],
-           ["oltp", "olap"]),
-    "l1tpc": ("l1_tpc.py",
-              ["arcadedb_embedded", "arcadedb_server", "arcadedb_imgdefaults_server", "duckdb", "sqlite", "mongodb",
-               "surrealdb_tpc", "surrealdb_tpc_server", "arangodb_tpc", "postgres", "postgres_tuned",
-               # the multi-model comparator batch (2026-10-23): analytics only (ARM_RUNS)
-               "cratedb_tpc",
-               # Redis JSON + FT.AGGREGATE
-               "redis_tpc"],
-              ["oltp", "olap"]),
-    "e2": ("e2_hybrid.py",
-           ["arcadedb_e2", "arcadedb_e2_server", "surrealdb_e2", "surrealdb_e2_server",
-            "arangodb_e2", "mongodb_e2", "pg_age_e2", "neo4j_e2", "memgraph_e2", "ladybug_e2",
-            "duckdb_e2", "composed_qdrant_neo4j", "composed_embedded_sqlite_lance_ladybug"],
-           ["hybrid", "atomicity"]),
+    "l1": (
+        "l1_tabular.py",
+        ["arcadedb_embedded", "arcadedb_server", "duckdb", "sqlite", "mongodb", "postgres", "postgres_tuned"],
+        ["oltp", "olap"],
+    ),
+    "l2": (
+        "l2_graph.py",
+        [
+            "arcadedb_graph_embedded",
+            "arcadedb_graph_server",
+            "neo4j_graph",
+            "ladybug_graph",
+            "surrealdb_graph",
+            "surrealdb_graph_server",
+            "arangodb_graph",
+            "mongodb_graph",
+            "memgraph_graph",
+            "falkordb_graph",
+            "duckpgq_graph",
+            "pgage_graph",
+        ],
+        ["oltp", "olap"],
+    ),
+    "l1tpc": (
+        "l1_tpc.py",
+        [
+            "arcadedb_embedded",
+            "arcadedb_server",
+            "arcadedb_imgdefaults_server",
+            "duckdb",
+            "sqlite",
+            "mongodb",
+            "surrealdb_tpc",
+            "surrealdb_tpc_server",
+            "arangodb_tpc",
+            "postgres",
+            "postgres_tuned",
+            # the multi-model comparator batch (2026-10-23): analytics only (ARM_RUNS)
+            "cratedb_tpc",
+            # Redis JSON + FT.AGGREGATE
+            "redis_tpc",
+        ],
+        ["oltp", "olap"],
+    ),
+    "e2": (
+        "e2_hybrid.py",
+        [
+            "arcadedb_e2",
+            "arcadedb_e2_server",
+            "surrealdb_e2",
+            "surrealdb_e2_server",
+            "arangodb_e2",
+            "mongodb_e2",
+            "pg_age_e2",
+            "neo4j_e2",
+            "memgraph_e2",
+            "ladybug_e2",
+            "duckdb_e2",
+            "composed_qdrant_neo4j",
+            "composed_embedded_sqlite_lance_ladybug",
+        ],
+        ["hybrid", "atomicity"],
+    ),
     # L5 measures OPEN and CLOSE, which every embedded deployment does and no
     # benchmark measures. Situations ride the WORKLOAD axis, so each is its own
     # cell and a slow one cannot hide inside a mean. The lane compares
@@ -2091,10 +2473,11 @@ LANES = {
     # which the stage generator and page_check's coverage read, is the
     # embeddable multi-model engines: a single-model specialist runs only on
     # its own model's tables (#131 item 1), and lifecycle is a cross-model one.
-    "lifecycle": ("l5_lifecycle.py",
-                  ["arcadedb_embedded", "arcadedb_server", "surrealdb_lifecycle"],
-                  ["empty", "doc", "doc_idx10", "graph", "graph_gav",
-                   "vector", "sparse", "ts"]),
+    "lifecycle": (
+        "l5_lifecycle.py",
+        ["arcadedb_embedded", "arcadedb_server", "surrealdb_lifecycle"],
+        ["empty", "doc", "doc_idx10", "graph", "graph_gav", "vector", "sparse", "ts"],
+    ),
     # L6, the server restart (DECISIONS #139 item 2): every served engine on
     # the page, one model each through its own lane's loader, restarted in
     # place by the lane (it stops and starts its own server container through
@@ -2107,47 +2490,95 @@ LANES = {
     # ArcadeDB's server runs all four models, so every group has the engine
     # under test beside it (a page table publishes a tier only where ArcadeDB
     # has a row).
-    "restart": ("l6_restart.py",
-                ["arcadedb_server", "surrealdb_tpc_server", "arangodb_tpc", "mongodb", "postgres",
-                 "arcadedb_graph_server", "neo4j_graph", "memgraph_graph", "falkordb_graph",
-                 "arcadedb_dense_server", "qdrant_dense", "milvus_dense", "elasticsearch_dense",
-                 "mongodb_dense",
-                 "arcadedb_ts_native_server", "questdb"],
-                ["restart"]),
-    "l3s": ("l3_sparse.py",
-            ["arcadedb_sparse_embedded", "arcadedb_sparse_embedded_fp32",
-             "arcadedb_sparse_embedded_nocompact", "arcadedb_sparse_server",
-             "arcadedb_sparse_server_fp32", "pgvector_sparse",
-             "qdrant_sparse", "milvus_sparse", "elasticsearch_sparse",
-             # Qdrant's uint8 weights, the sparse lane's int8-class comparator
-             # arm (DECISIONS #135, 2026-10-02)
-             "qdrant_sparse_uint8"],
-            ["search"]),
-    "l3d": ("l3d_dense.py",
-            ["arcadedb_dense_embedded", "arcadedb_dense_server", "chroma_dense", "lancedb_dense",
-             "sqlite_vec_dense", "duckdb_vss_dense", "qdrant_dense",
-             "milvus_dense", "pgvector_dense", "neo4j_dense", "neo4j_dense_int8", "surrealdb_dense", "surrealdb_dense_server",
-             "arangodb_dense", "mongodb_dense",
-             # #131 item 3 (2026-10-02): Elasticsearch, Memgraph, FalkorDB,
-             # LadybugDB; Elasticsearch's int8 arm with the int8 arms below.
-             "elasticsearch_dense", "memgraph_dense", "falkordb_dense", "ladybug_dense",
-             # the multi-model comparator batch (2026-10-23)
-             "redis_dense",
-             "cratedb_dense",
-             # int8 arms for every dense engine that ships a quantized index
-             # (QUANTIZATION.md). Chroma, DuckDB-VSS, pgvector and SurrealDB
-             # ship no int8 mode; FalkorDB and LadybugDB document none.
-             # LanceDB's int8 arm is lancedb_dense (IVF_HNSW_SQ), and its fp32
-             # arm the suffixed one.
-             "arcadedb_dense_embedded_int8", "qdrant_dense_int8",
-             "milvus_dense_int8", "elasticsearch_dense_int8",
-             # DECISIONS #135 (2026-10-02)
-             "mongodb_dense_int8", "memgraph_dense_int8", "lancedb_dense_fp32", "arangodb_dense_int8",
-             # added 2026-08-30 under DECISIONS #53: every engine at every
-             # precision it ships. The server arm is ours and was the one the
-             # decision owed first.
-             "arcadedb_dense_server_int8", "sqlite_vec_dense_int8"],
-            ["search"]),
+    "restart": (
+        "l6_restart.py",
+        [
+            "arcadedb_server",
+            "surrealdb_tpc_server",
+            "arangodb_tpc",
+            "mongodb",
+            "postgres",
+            "arcadedb_graph_server",
+            "neo4j_graph",
+            "memgraph_graph",
+            "falkordb_graph",
+            "arcadedb_dense_server",
+            "qdrant_dense",
+            "milvus_dense",
+            "elasticsearch_dense",
+            "mongodb_dense",
+            "arcadedb_ts_native_server",
+            "questdb",
+        ],
+        ["restart"],
+    ),
+    "l3s": (
+        "l3_sparse.py",
+        [
+            "arcadedb_sparse_embedded",
+            "arcadedb_sparse_embedded_fp32",
+            "arcadedb_sparse_embedded_nocompact",
+            "arcadedb_sparse_server",
+            "arcadedb_sparse_server_fp32",
+            "pgvector_sparse",
+            "qdrant_sparse",
+            "milvus_sparse",
+            "elasticsearch_sparse",
+            # Qdrant's uint8 weights, the sparse lane's int8-class comparator
+            # arm (DECISIONS #135, 2026-10-02)
+            "qdrant_sparse_uint8",
+        ],
+        ["search"],
+    ),
+    "l3d": (
+        "l3d_dense.py",
+        [
+            "arcadedb_dense_embedded",
+            "arcadedb_dense_server",
+            "chroma_dense",
+            "lancedb_dense",
+            "sqlite_vec_dense",
+            "duckdb_vss_dense",
+            "qdrant_dense",
+            "milvus_dense",
+            "pgvector_dense",
+            "neo4j_dense",
+            "neo4j_dense_int8",
+            "surrealdb_dense",
+            "surrealdb_dense_server",
+            "arangodb_dense",
+            "mongodb_dense",
+            # #131 item 3 (2026-10-02): Elasticsearch, Memgraph, FalkorDB,
+            # LadybugDB; Elasticsearch's int8 arm with the int8 arms below.
+            "elasticsearch_dense",
+            "memgraph_dense",
+            "falkordb_dense",
+            "ladybug_dense",
+            # the multi-model comparator batch (2026-10-23)
+            "redis_dense",
+            "cratedb_dense",
+            # int8 arms for every dense engine that ships a quantized index
+            # (QUANTIZATION.md). Chroma, DuckDB-VSS, pgvector and SurrealDB
+            # ship no int8 mode; FalkorDB and LadybugDB document none.
+            # LanceDB's int8 arm is lancedb_dense (IVF_HNSW_SQ), and its fp32
+            # arm the suffixed one.
+            "arcadedb_dense_embedded_int8",
+            "qdrant_dense_int8",
+            "milvus_dense_int8",
+            "elasticsearch_dense_int8",
+            # DECISIONS #135 (2026-10-02)
+            "mongodb_dense_int8",
+            "memgraph_dense_int8",
+            "lancedb_dense_fp32",
+            "arangodb_dense_int8",
+            # added 2026-08-30 under DECISIONS #53: every engine at every
+            # precision it ships. The server arm is ours and was the one the
+            # decision owed first.
+            "arcadedb_dense_server_int8",
+            "sqlite_vec_dense_int8",
+        ],
+        ["search"],
+    ),
     # L4 TIME SERIES. Promoted from two ad-hoc scripts (l4_tsbs.py invoked by
     # hand, plus l4_native_probe.py, a bespoke probe that produced the published
     # 1.86M pts/s row). FAIRNESS F6b is "bespoke drivers investigate, lane
@@ -2168,23 +2599,37 @@ LANES = {
     # page reports, silently substituting the windowed 0.86 ms. Land the three
     # arms that need no such pinning first, then move the native ones with their
     # own verification.
-    "l4": ("l4_tsbs.py",
-           # arcadedb_ts_native promoted from l4_native_probe.py (FAIRNESS F6b:
-           # bespoke drivers investigate, lane scripts publish). Both ArcadeDB
-           # arms run: the document path is what ordinary SQL gives you, the
-           # native path is the engine asked in its own idiom, and the page
-           # prints both rather than choosing the flattering one.
-           ["arcadedb_ts_doc", "arcadedb_ts_doc_server", "arcadedb_ts_native", "arcadedb_ts_native_server", "questdb", "duckdb", "sqlite", "mongodb", "timescaledb",
+    "l4": (
+        "l4_tsbs.py",
+        # arcadedb_ts_native promoted from l4_native_probe.py (FAIRNESS F6b:
+        # bespoke drivers investigate, lane scripts publish). Both ArcadeDB
+        # arms run: the document path is what ordinary SQL gives you, the
+        # native path is the engine asked in its own idiom, and the page
+        # prints both rather than choosing the flattering one.
+        [
+            "arcadedb_ts_doc",
+            "arcadedb_ts_doc_server",
+            "arcadedb_ts_native",
+            "arcadedb_ts_native_server",
+            "questdb",
+            "duckdb",
+            "sqlite",
+            "mongodb",
+            "timescaledb",
             # The plain-table comparators (2026-09-15): no time-series type,
             # SQLite's footing, see l4_tsbs.SurrealTS / ArangoTS.
-            "surrealdb_ts", "surrealdb_ts_server", "arangodb_ts",
+            "surrealdb_ts",
+            "surrealdb_ts_server",
+            "arangodb_ts",
             # Plain PostgreSQL beside TimescaleDB (DECISIONS #131 item 6).
             "postgres_ts",
             # the multi-model comparator batch (2026-10-23)
             "cratedb_ts",
             # Redis TimeSeries
-            "redis_ts"],
-           ["ingest"]),
+            "redis_ts",
+        ],
+        ["ingest"],
+    ),
 }
 
 # The PQ arms join the dense lane's roster under BENCH_DENSE_PQ=1 only.
@@ -2250,8 +2695,12 @@ def durability_server_patch(cfg, cls):
         # Replace only the item that IS the token. _set_tx_wal_flush appends the token to a string that lacks one, and every item of a
         # native command is one argv entry, so mapping it over all items glued " -Darcadedb.txWalFlush=1" onto -Xmx and every other
         # -D item (the native runtime then read "4g -Darcadedb.txWalFlush=1" as the heap size and the server never started).
-        cmd = [f"-Darcadedb.txWalFlush={bench_common.ARCADE_STRICT_TX_WAL_FLUSH}"
-               if isinstance(c, str) and c.startswith("-Darcadedb.txWalFlush=") else c for c in cmd]
+        cmd = [
+            f"-Darcadedb.txWalFlush={bench_common.ARCADE_STRICT_TX_WAL_FLUSH}"
+            if isinstance(c, str) and c.startswith("-Darcadedb.txWalFlush=")
+            else c
+            for c in cmd
+        ]
         notes.append(f"txWalFlush={bench_common.ARCADE_STRICT_TX_WAL_FLUSH}")
     # QuestDB: its commit mode is a server setting.
     if "questdb" in str(cfg.get("server_image", "")):
@@ -2306,14 +2755,25 @@ def build_manifest(ts, args, workers, shards, jobs):
     was ASKED; what the engine answered is on each row (fairness_check F15).
     """
     import override_registry as overrides
-    manifest = {"ts": ts, "tier": args.tier, "scale": args.scale, "cpuset": CPUSET,
-                "workers": workers, "shards": shards,
-                "reps": args.reps, "seed": args.seed,
-                "mem": MEM_BY_SCALE[args.scale], "heap": HEAP_BY_SCALE[args.scale],
-                "server_mem_fraction": SERVER_MEM_FRACTION,
-                "client_mem": CLIENT_MEM,
-                "ncpu": _cpuset_size(CPUSET),
-                "images": {}, "engine_config": {}, "runner_env": {}}
+
+    manifest = {
+        "ts": ts,
+        "tier": args.tier,
+        "scale": args.scale,
+        "cpuset": CPUSET,
+        "workers": workers,
+        "shards": shards,
+        "reps": args.reps,
+        "seed": args.seed,
+        "mem": MEM_BY_SCALE[args.scale],
+        "heap": HEAP_BY_SCALE[args.scale],
+        "server_mem_fraction": SERVER_MEM_FRACTION,
+        "client_mem": CLIENT_MEM,
+        "ncpu": _cpuset_size(CPUSET),
+        "images": {},
+        "engine_config": {},
+        "runner_env": {},
+    }
     cls = os.environ.get("BENCH_DURABILITY", "relaxed")
     for j in jobs:
         be = BACKENDS[j["backend"]]
@@ -2330,12 +2790,12 @@ def build_manifest(ts, args, workers, shards, jobs):
             "durability_server_flags": note,
             "overrides": overrides.keys_for_backend(j["backend"]),
         }
-    manifest["runner_env"] = {k: v for k, v in sorted(os.environ.items())
-                              if k.startswith(MANIFEST_ENV_PREFIXES)}
+    manifest["runner_env"] = {k: v for k, v in sorted(os.environ.items()) if k.startswith(MANIFEST_ENV_PREFIXES)}
     # THE ARCADEDB SERVED ARMS' HTTP CLIENT, resolved (CAMPAIGN 7 row 72): the environment above says what was SET, which is
     # nothing at the default, so the choice that applies is recorded by name beside it. Each served row records what its own session
     # ran with (`arcadedb_http_client`, read from the session).
     import lean_http
+
     manifest["arcadedb_http_client"] = lean_http.client_choice()
     # THE JPYPE THE EMBEDDED ARMS OF THIS BATCH RUN WITH (CAMPAIGN 7 row 73), read back out of the bench image they run in by
     # importing it there: what the image holds, not what the pin says. Each row records what its own process imported
@@ -2347,16 +2807,31 @@ def build_manifest(ts, args, workers, shards, jobs):
 
 
 # The image the embedded ArcadeDB arms run in (BACKENDS "image"): the only bench image whose wheel pulls JPype in.
-ARCADEDB_BENCH_IMAGE = engine_pin.versioned_image(_ENGINE_PIN, _ENGINE_BACKEND) if _ENGINE_PIN else engine_pin.LOGICAL_IMAGE
+ARCADEDB_BENCH_IMAGE = (
+    engine_pin.versioned_image(_ENGINE_PIN, _ENGINE_BACKEND) if _ENGINE_PIN else engine_pin.LOGICAL_IMAGE
+)
 
 
 def jpype_version_in_image(image, timeout=180):
     """The JPype version a bench image holds (`jpype.__version__`, read by importing it there), or "" when it
     cannot be read: docker absent, the image missing, JPype not installed. Never a guess."""
     try:
-        r = subprocess.run(["docker", "run", "--rm", *JOB_LABEL, "--entrypoint", "python3", image, "-c",
-                            "import jpype; print(jpype.__version__)"],
-                           capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                *JOB_LABEL,
+                "--entrypoint",
+                "python3",
+                image,
+                "-c",
+                "import jpype; print(jpype.__version__)",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
     except (OSError, subprocess.SubprocessError):
         return ""
     out = r.stdout.strip().splitlines()
@@ -2381,7 +2856,7 @@ def _arcadedb_images(jobs):
             emb.add(cfg["image"])
         img = str(cfg.get("server_image") or "")
         if _LOCAL_NATIVE_SERVER_IMAGE and img == _LOCAL_NATIVE_SERVER_IMAGE:
-            continue   # a scratch image: no jars and no shell to read; its engine commit is read from SELECT version() at every cell start
+            continue  # a scratch image: no jars and no shell to read; its engine commit is read from SELECT version() at every cell start
         if img.startswith("arcadedata/arcadedb") or (_LOCAL_SERVER_IMAGE and img == _LOCAL_SERVER_IMAGE):
             srv.add(img)
     return emb, srv
@@ -2395,19 +2870,34 @@ def _require_engine_pin(jobs):
     if not (emb or srv):
         return
     if not _ENGINE_PIN:
-        raise SystemExit("REFUSING: this batch runs an ArcadeDB arm and no version is pinned. Export ARCADEDB_WHEEL=<the pinned wheel> with "
-                         "ARCADEDB_SERVER_IMAGE (the stage scripts do); its file name is the pin every ArcadeDB image is read back against "
-                         "(engine_pin.py).")
-    for img in sorted(emb | {i for j in jobs for i in [BACKENDS[j["backend"]].get("image"), BACKENDS[j["backend"]].get("server_image")]
-                             if i and i.startswith("dbbench:")}):
+        raise SystemExit(
+            "REFUSING: this batch runs an ArcadeDB arm and no version is pinned. Export ARCADEDB_WHEEL=<the pinned wheel> with "
+            "ARCADEDB_SERVER_IMAGE (the stage scripts do); its file name is the pin every ArcadeDB image is read back against "
+            "(engine_pin.py)."
+        )
+    for img in sorted(
+        emb
+        | {
+            i
+            for j in jobs
+            for i in [BACKENDS[j["backend"]].get("image"), BACKENDS[j["backend"]].get("server_image")]
+            if i and i.startswith("dbbench:")
+        }
+    ):
         why = engine_pin.check_image_tag(img, _ENGINE_PIN, _ENGINE_BACKEND)
         if why:
-            raise SystemExit(f"REFUSING: {why}.\n  Rebuild with ARCADEDB_WHEEL=<the pinned wheel> ./build_images.sh arcadedb.")
-    readback, problems = engine_pin.verify(_ENGINE_PIN, emb, srv, backend=_ENGINE_BACKEND, commit=_LOCAL_ENGINE_COMMIT or "")
+            raise SystemExit(
+                f"REFUSING: {why}.\n  Rebuild with ARCADEDB_WHEEL=<the pinned wheel> ./build_images.sh arcadedb."
+            )
+    readback, problems = engine_pin.verify(
+        _ENGINE_PIN, emb, srv, backend=_ENGINE_BACKEND, commit=_LOCAL_ENGINE_COMMIT or ""
+    )
     if problems:
-        raise SystemExit("REFUSING: an ArcadeDB arm would not run the stage's pinned version (engine_pin.py).\n  "
-                         + "\n  ".join(problems)
-                         + "\n  Fix the image or the pin; a cell on the wrong engine is a row nobody can use.")
+        raise SystemExit(
+            "REFUSING: an ArcadeDB arm would not run the stage's pinned version (engine_pin.py).\n  "
+            + "\n  ".join(problems)
+            + "\n  Fix the image or the pin; a cell on the wrong engine is a row nobody can use."
+        )
     _ENGINE_PIN_READBACK = readback
     print(f"[engine pin] {_ENGINE_PIN}: " + ", ".join(sorted(readback)) + " read back and match")
 
@@ -2473,8 +2963,7 @@ def docker_logs(cid, tail=4000):
     wait_ready() had it right from the start (logs.stdout + logs.stderr). The
     teardown captures, added later, did not, and nothing compared them.
     """
-    r = subprocess.run(["docker", "logs", "--tail", str(tail), cid],
-                       capture_output=True, text=True)
+    r = subprocess.run(["docker", "logs", "--tail", str(tail), cid], capture_output=True, text=True)
     return ((r.stdout or "") + (r.stderr or "")).strip()
 
 
@@ -2482,8 +2971,7 @@ def cgroup_dir(cid):
     p = f"/sys/fs/cgroup/system.slice/docker-{cid}.scope"
     if os.path.isdir(p):
         return p
-    return sh(["bash", "-c",
-               f"find /sys/fs/cgroup -name '*{cid}*' -type d 2>/dev/null | head -1"]) or None
+    return sh(["bash", "-c", f"find /sys/fs/cgroup -name '*{cid}*' -type d 2>/dev/null | head -1"]) or None
 
 
 def read_int(path):
@@ -2621,13 +3109,23 @@ def split_server_budget(server_budget, sidecars):
 def _fold_sidecars(row, sc_samplers):
     """Server-side memory, CPU and I/O figures cover the WHOLE deployment: server container plus sidecars. The server
     container's own figures stay under server_container_*, each sidecar's under sidecar_<name>_*."""
-    mib = lambda b: round((b or 0) / 2**20, 1)   # as run_cell's own
+
+    def mib(b):
+        return round((b or 0) / 2**20, 1)  # as run_cell's own
+
     def add(a, b):
         return None if a is None or b is None else round(a + b, 1)
-    keys = {"peak_mib": lambda x: x.peak, "peak_anon_mib": lambda x: x.peak_anon, "end_anon_mib": lambda x: x.end_anon,
-            "peak_shmem_mib": lambda x: x.peak_shmem, "peak_file_mib": lambda x: x.peak_file,
-            "io_read_mib": lambda x: x.io.get("rbytes"), "io_write_mib": lambda x: x.io.get("wbytes"),
-            "end_file_mib": lambda x: x.end_file}
+
+    keys = {
+        "peak_mib": lambda x: x.peak,
+        "peak_anon_mib": lambda x: x.peak_anon,
+        "end_anon_mib": lambda x: x.end_anon,
+        "peak_shmem_mib": lambda x: x.peak_shmem,
+        "peak_file_mib": lambda x: x.peak_file,
+        "io_read_mib": lambda x: x.io.get("rbytes"),
+        "io_write_mib": lambda x: x.io.get("wbytes"),
+        "end_file_mib": lambda x: x.end_file,
+    }
     for name, smp in sc_samplers:
         smp.finish()
         for k, get in keys.items():
@@ -2639,10 +3137,15 @@ def _fold_sidecars(row, sc_samplers):
         row["server_container_cpu_usec"] = row.get("server_container_cpu_usec", row.get("server_cpu_usec"))
         row["server_cpu_usec"] = (row.get("server_cpu_usec") or 0) + _cu
         # the cell-wide sums: sidecars are one more server-side container
-        for k, v in (("peak_mib_sum", smp.peak), ("peak_anon_mib_sum", smp.peak_anon),
-                     ("peak_shmem_mib_sum", smp.peak_shmem), ("end_anon_mib_sum", smp.end_anon or 0),
-                     ("peak_owned_mib_sum", smp.peak_anon + smp.peak_shmem),
-                     ("io_write_mib_sum", smp.io.get("wbytes") or 0), ("io_read_mib_sum", smp.io.get("rbytes") or 0)):
+        for k, v in (
+            ("peak_mib_sum", smp.peak),
+            ("peak_anon_mib_sum", smp.peak_anon),
+            ("peak_shmem_mib_sum", smp.peak_shmem),
+            ("end_anon_mib_sum", smp.end_anon or 0),
+            ("peak_owned_mib_sum", smp.peak_anon + smp.peak_shmem),
+            ("io_write_mib_sum", smp.io.get("wbytes") or 0),
+            ("io_read_mib_sum", smp.io.get("rbytes") or 0),
+        ):
             if row.get(k) is not None:
                 row[k] = add(row[k], mib(v))
         row["cpu_usec_sum"] = (row.get("cpu_usec_sum") or 0) + _cu
@@ -2651,7 +3154,7 @@ def _fold_sidecars(row, sc_samplers):
 def mem_bytes(spec):
     m = re.fullmatch(r"(\d+)([gm])", spec)
     n, u = int(m.group(1)), m.group(2)
-    return n * (1024 ** 3 if u == "g" else 1024 ** 2)
+    return n * (1024**3 if u == "g" else 1024**2)
 
 
 def image_digest(image):
@@ -2738,8 +3241,7 @@ def container_disk(cid, settle_s=3.0, tries=3):
     Returns a dict, never a bare number, so a caller cannot mistake an
     unsettled or failed reading for a measured one.
     """
-    out = {"disk_mb": None, "disk_rw_mb": None, "disk_vol_mb": None,
-           "disk_settled": None, "disk_note": None}
+    out = {"disk_mb": None, "disk_rw_mb": None, "disk_vol_mb": None, "disk_settled": None, "disk_note": None}
 
     def sizerw():
         so, se, rc = _docker(["inspect", "--size", "-f", "{{.SizeRw}}", cid])
@@ -2753,16 +3255,28 @@ def container_disk(cid, settle_s=3.0, tries=3):
     running, _, _ = _docker(["inspect", "-f", "{{.State.Running}}", cid])
     vol_dests = []
     if running == "true":
-        so, _, rc = _docker(["inspect", "-f",
-                             '{{range .Mounts}}{{if eq .Type "volume"}}{{.Destination}}'
-                             + chr(10) + '{{end}}{{end}}', cid])
+        so, _, rc = _docker(
+            [
+                "inspect",
+                "-f",
+                '{{range .Mounts}}{{if eq .Type "volume"}}{{.Destination}}' + chr(10) + "{{end}}{{end}}",
+                cid,
+            ]
+        )
         if rc == 0:
             vol_dests = [d for d in so.splitlines() if d.strip()]
 
     def volume_name(dest):
-        so, _, rc = _docker(["inspect", "-f",
-                             '{{range .Mounts}}{{if eq .Type "volume"}}{{if eq .Destination "'
-                             + dest + '"}}{{.Name}}{{end}}{{end}}{{end}}', cid])
+        so, _, rc = _docker(
+            [
+                "inspect",
+                "-f",
+                '{{range .Mounts}}{{if eq .Type "volume"}}{{if eq .Destination "'
+                + dest
+                + '"}}{{.Name}}{{end}}{{end}}{{end}}',
+                cid,
+            ]
+        )
         return so.strip() if rc == 0 and so.strip() else None
 
     def volumes_mb():
@@ -2781,8 +3295,9 @@ def container_disk(cid, settle_s=3.0, tries=3):
                 name = volume_name(d)
                 if not name:
                     return None, f"du {d}: {se[:80]} (no volume name)"
-                so, se, rc = _docker(["run", "--rm", *JOB_LABEL, "-v", f"{name}:/v:ro",
-                                      "dbbench:client", "du", "-sb", "/v"])
+                so, se, rc = _docker(
+                    ["run", "--rm", *JOB_LABEL, "-v", f"{name}:/v:ro", "dbbench:client", "du", "-sb", "/v"]
+                )
                 if rc != 0:
                     return None, f"du {d} via helper: {se[:80]}"
             try:
@@ -2802,7 +3317,7 @@ def container_disk(cid, settle_s=3.0, tries=3):
     if running == "true":
         _, _, _rc = _docker(["exec", cid, "sync"])
         if _rc != 0:
-            subprocess.run(["sync"], capture_output=True)   # distroless image: flush from the host
+            subprocess.run(["sync"], capture_output=True)  # distroless image: flush from the host
 
     prev, note = None, None
     for i in range(tries):
@@ -2810,8 +3325,7 @@ def container_disk(cid, settle_s=3.0, tries=3):
         if total is None:
             out["disk_note"] = f"sample failed: {err}"
             return out
-        out["disk_mb"], out["disk_rw_mb"], out["disk_vol_mb"] = (
-            round(total, 1), round(rw, 1), round(vol, 1))
+        out["disk_mb"], out["disk_rw_mb"], out["disk_vol_mb"] = (round(total, 1), round(rw, 1), round(vol, 1))
         if prev is not None:
             spread = abs(total - prev) / max(total, prev, 1e-9)
             if spread <= DISK_SETTLE_TOL:
@@ -2874,9 +3388,11 @@ def observe_server(cid):
     servers have none and simply omit the key.
     """
     out = {}
-    for key, fmt in (("server_cpuset", "{{.HostConfig.CpusetCpus}}"),
-                     ("server_image", "{{.Image}}"),
-                     ("server_image_ref", "{{.Config.Image}}")):
+    for key, fmt in (
+        ("server_cpuset", "{{.HostConfig.CpusetCpus}}"),
+        ("server_image", "{{.Image}}"),
+        ("server_image_ref", "{{.Config.Image}}"),
+    ):
         v = sh(["docker", "inspect", "-f", fmt, cid])
         if v and v != "<no value>":
             out[key] = v
@@ -2912,8 +3428,9 @@ def observe_server(cid):
     if hits:
         val, unit = hits[-1]
         # Exact, not rounded down to whole GiB: Neo4j's own tool recommends heaps such as 3600m (DECISIONS #202).
-        out["server_heap"] = (f"{val}g" if unit in "gG"
-                              else (f"{int(val) // 1024}g" if int(val) % 1024 == 0 else f"{int(val)}m"))
+        out["server_heap"] = (
+            f"{val}g" if unit in "gG" else (f"{int(val) // 1024}g" if int(val) % 1024 == 0 else f"{int(val)}m")
+        )
     # The other half of Neo4j's memory contract, and the setting the audit
     # found pinned at the image default of 512M on every tier. Recorded so a
     # future reader can see it was sized rather than inherited.
@@ -2953,20 +3470,26 @@ def server_jvm_readback(cid):
     """
     out = {}
     try:
-        cmd = subprocess.run(["docker", "exec", cid, "sh", "-c", "tr '\\0' ' ' < /proc/1/cmdline"],
-                             capture_output=True, text=True, timeout=30).stdout.strip()
+        cmd = subprocess.run(
+            ["docker", "exec", cid, "sh", "-c", "tr '\\0' ' ' < /proc/1/cmdline"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        ).stdout.strip()
         # the JVM's own option flags only, in launch order (not -D properties, which carry the password)
         out["server_jvm_flags"] = " ".join(t for t in cmd.split() if re.match(r"-X[a-zA-Z]|-XX:", t))
-        vm = subprocess.run(["docker", "exec", cid, "jcmd", "1", "VM.flags"],
-                            capture_output=True, text=True, timeout=30).stdout
+        vm = subprocess.run(
+            ["docker", "exec", cid, "jcmd", "1", "VM.flags"], capture_output=True, text=True, timeout=30
+        ).stdout
         mx = re.search(r"-XX:MaxHeapSize=(\d+)", vm)
         ms = re.search(r"-XX:InitialHeapSize=(\d+)", vm)
         if mx:
             out["server_jvm_max_heap_bytes"] = int(mx.group(1))
         if ms:
             out["server_jvm_initial_heap_bytes"] = int(ms.group(1))
-        ver = subprocess.run(["docker", "exec", cid, "jcmd", "1", "VM.version"],
-                             capture_output=True, text=True, timeout=30).stdout
+        ver = subprocess.run(
+            ["docker", "exec", cid, "jcmd", "1", "VM.version"], capture_output=True, text=True, timeout=30
+        ).stdout
         major = re.search(r"VM version (\d+)", ver)
         if major:
             out["server_jvm_major"] = int(major.group(1))
@@ -2974,8 +3497,9 @@ def server_jvm_readback(cid):
             # JDK 24 removed the non-generational ZGC and the ZGenerational flag with it, so on 24 and
             # later `-XX:+UseZGC` IS the generational collector and VM.flags no longer lists the flag
             # (the first rehearsal cell of the image-defaults arm was refused for exactly that).
-            gen = ("-XX:+ZGenerational" in vm
-                   or ("-XX:-ZGenerational" not in vm and out.get("server_jvm_major", 0) >= 24))
+            gen = "-XX:+ZGenerational" in vm or (
+                "-XX:-ZGenerational" not in vm and out.get("server_jvm_major", 0) >= 24
+            )
             out["server_jvm_gc"] = "ZGC generational" if gen else "ZGC"
         elif "-XX:+UseG1GC" in vm:
             out["server_jvm_gc"] = "G1"
@@ -3003,7 +3527,9 @@ def requested_settings(text):
 def setting_matches(key, have, want):
     """Is the value the engine reports the one asked for. The plugin list is the one setting the server rewrites at start (ArcadeDBServer.init puts
     "AutoBackupSchedulerPlugin," in front of whatever was configured), so there the requested entries must be the tail of what is reported."""
-    if isinstance(have, bool):   # the HTTP reply carries a Boolean setting as a JSON boolean (json.load: True), the -D token says "true"
+    if isinstance(
+        have, bool
+    ):  # the HTTP reply carries a Boolean setting as a JSON boolean (json.load: True), the -D token says "true"
         have = "true" if have else "false"
     if str(have) == str(want):
         return True
@@ -3033,7 +3559,9 @@ def engine_commit_problems(got, pinned, native_equiv=()):
         return ["the server's engine commit could not be read from SELECT version()"]
     if got.startswith(pinned[:7]) or pinned.startswith(got[:7]):
         return []
-    if any(engine_pin.commit_matches(got, e) for e in native_equiv) and engine_pin.native_server_equivalent(got, pinned):
+    if any(engine_pin.commit_matches(got, e) for e in native_equiv) and engine_pin.native_server_equivalent(
+        got, pinned
+    ):
         return []
     return [f"the server runs engine commit {got[:9]}, the pin is {pinned[:9]}"]
 
@@ -3042,7 +3570,7 @@ def engine_commit_problems(got, pinned, native_equiv=()):
 # Runtime.availableProcessors() and Runtime.maxMemory(). It is the witness that the requested -Xmx and the container's cpuset reached the engine.
 _STARTED_RE = re.compile(r"ArcadeDB Server started in '([^']*)' mode \(CPUs=(\d+) MAXRAM=([^)]*)\)")
 _SIZE_RE = re.compile(r"\s*([\d.,]+)\s*([KMGT]?)i?B?\s*", re.I)
-HEAP_TOLERANCE = 0.05     # the size string is rounded and a collector may reserve a little of -Xmx
+HEAP_TOLERANCE = 0.05  # the size string is rounded and a collector may reserve a little of -Xmx
 
 
 def size_to_bytes(text):
@@ -3059,7 +3587,12 @@ def parse_server_started(log):
     if not hits:
         return {}
     mode, cpus, maxram = hits[-1]
-    return {"server_mode": mode, "server_cpus": int(cpus), "server_max_heap": maxram.strip(), "server_max_heap_bytes": size_to_bytes(maxram)}
+    return {
+        "server_mode": mode,
+        "server_cpus": int(cpus),
+        "server_max_heap": maxram.strip(),
+        "server_max_heap_bytes": size_to_bytes(maxram),
+    }
 
 
 def server_log_problems(got, want_heap_bytes, want_cpus, want_mode=None):
@@ -3071,7 +3604,9 @@ def server_log_problems(got, want_heap_bytes, want_cpus, want_mode=None):
     mb = got.get("server_max_heap_bytes")
     if want_heap_bytes:
         if not mb or abs(mb - want_heap_bytes) > HEAP_TOLERANCE * want_heap_bytes:
-            out.append(f"the server reports MAXRAM {got.get('server_max_heap')} and -Xmx asked for {want_heap_bytes} bytes")
+            out.append(
+                f"the server reports MAXRAM {got.get('server_max_heap')} and -Xmx asked for {want_heap_bytes} bytes"
+            )
     if want_cpus and got.get("server_cpus") != want_cpus:
         out.append(f"the server sees {got.get('server_cpus')} CPUs and the container's cpuset has {want_cpus}")
     if want_mode and got.get("server_mode") != want_mode:
@@ -3099,8 +3634,12 @@ def arcadedb_settings_readback(cid, text):
     requested = requested_settings(text)
     pw = re.search(r"-Darcadedb\.server\.rootPassword=(\S+)", text)
     db = re.search(r"-Darcadedb\.server\.defaultDatabases=(\w+)", text)
-    auth = {"Authorization": "Basic " + base64.b64encode(f"root:{pw.group(1) if pw else 'dbbenchpass'}".encode()).decode()}
-    ips = (sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or "").split()
+    auth = {
+        "Authorization": "Basic " + base64.b64encode(f"root:{pw.group(1) if pw else 'dbbenchpass'}".encode()).decode()
+    }
+    ips = (
+        sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or ""
+    ).split()
     listed, source, version = {}, "the engine could not be asked from the host", None
     for ip in ips[:1]:
         base = f"http://{ip}:2480/api/v1"
@@ -3110,8 +3649,11 @@ def arcadedb_settings_readback(cid, text):
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     listed.update({x["key"]: x["value"] for x in json.load(resp)["settings"]})
                 for cmd in ("SELECT FROM schema:database", "SELECT version() AS v"):
-                    req = urllib.request.Request(f"{base}/query/{db.group(1) if db else 'bench'}", headers={**auth, "Content-Type": "application/json"},
-                                                 data=json.dumps({"language": "sql", "command": cmd}).encode())
+                    req = urllib.request.Request(
+                        f"{base}/query/{db.group(1) if db else 'bench'}",
+                        headers={**auth, "Content-Type": "application/json"},
+                        data=json.dumps({"language": "sql", "command": cmd}).encode(),
+                    )
                     with urllib.request.urlopen(req, timeout=15) as resp:
                         res = json.load(resp)["result"][0]
                     if "settings" in res:
@@ -3124,12 +3666,14 @@ def arcadedb_settings_readback(cid, text):
                 time.sleep(1)
     keys = sorted(set(requested) | set(STAMPED_SETTING_KEYS))
     m = engine_pin.BUILD_RE.search(str(version or ""))
-    return {"server_settings": {k: listed.get(k) for k in keys},
-            "server_settings_requested": requested,
-            "server_settings_unlisted": [k for k in keys if k not in listed],
-            "server_settings_source": source,
-            "server_engine_version": version,
-            "server_engine_commit": m.group(1) if m else None}
+    return {
+        "server_settings": {k: listed.get(k) for k in keys},
+        "server_settings_requested": requested,
+        "server_settings_unlisted": [k for k in keys if k not in listed],
+        "server_settings_source": source,
+        "server_engine_version": version,
+        "server_engine_commit": m.group(1) if m else None,
+    }
 
 
 def image_defaults_findings(row, server_mem):
@@ -3202,8 +3746,9 @@ def arcadedb_cap_readback(cid, envs, from_env):
     """
     pw = re.search(r"-Darcadedb\.server\.rootPassword=(\S+)", envs)
     db = re.search(r"-Darcadedb\.server\.defaultDatabases=(\w+)", envs)
-    ips = (sh(["docker", "inspect", "-f",
-               "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or "").split()
+    ips = (
+        sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or ""
+    ).split()
     key = "arcadedb.queryMaxHeapElementsAllowedPerOp"
     for ip in ips[:1]:
         for attempt in range(3):
@@ -3211,18 +3756,25 @@ def arcadedb_cap_readback(cid, envs, from_env):
                 req = urllib.request.Request(
                     f"http://{ip}:2480/api/v1/query/{db.group(1) if db else 'bench'}",
                     data=json.dumps({"language": "sql", "command": "SELECT FROM schema:database"}).encode(),
-                    headers={"Content-Type": "application/json",
-                             "Authorization": "Basic " + base64.b64encode(
-                                 f"root:{pw.group(1) if pw else 'dbbenchpass'}".encode()).decode()})
+                    headers={
+                        "Content-Type": "application/json",
+                        "Authorization": "Basic "
+                        + base64.b64encode(f"root:{pw.group(1) if pw else 'dbbenchpass'}".encode()).decode(),
+                    },
+                )
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     settings = json.load(resp)["result"][0]["settings"]
                 val = next(s["value"] for s in settings if s["key"] == key)
-                return {"server_query_max_heap_elements": int(val),
-                        "server_query_max_heap_source": "read from the engine over HTTP (schema:database)"}
+                return {
+                    "server_query_max_heap_elements": int(val),
+                    "server_query_max_heap_source": "read from the engine over HTTP (schema:database)",
+                }
             except Exception:  # noqa: BLE001 - fall through to the env value, labelled
                 time.sleep(1)
-    return {"server_query_max_heap_elements": from_env,
-            "server_query_max_heap_source": "the container's JAVA_OPTS (the engine could not be asked from the host)"}
+    return {
+        "server_query_max_heap_elements": from_env,
+        "server_query_max_heap_source": "the container's JAVA_OPTS (the engine could not be asked from the host)",
+    }
 
 
 def arcadedb_query_ram_readback(cid, envs, from_env):
@@ -3230,27 +3782,35 @@ def arcadedb_query_ram_readback(cid, envs, from_env):
     with its effective value and default). If the host cannot ask, the value from the container's own JAVA_OPTS is recorded as the REQUEST and
     the source says so. Runs before the client starts and outside every timer; it never ends a cell."""
     pw = re.search(r"-Darcadedb\.server\.rootPassword=(\S+)", envs)
-    ips = (sh(["docker", "inspect", "-f",
-               "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or "").split()
+    ips = (
+        sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or ""
+    ).split()
     for ip in ips[:1]:
         for attempt in range(3):
             try:
                 req = urllib.request.Request(
                     f"http://{ip}:2480/api/v1/server?mode=default",
-                    headers={"Authorization": "Basic " + base64.b64encode(
-                        f"root:{pw.group(1) if pw else 'dbbenchpass'}".encode()).decode()})
+                    headers={
+                        "Authorization": "Basic "
+                        + base64.b64encode(f"root:{pw.group(1) if pw else 'dbbenchpass'}".encode()).decode()
+                    },
+                )
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     settings = json.load(resp)["settings"]
                 found = [x for x in settings if x.get("key") == bench_common.QUERY_RAM_PROPERTY]
                 if found:
-                    out = {"arcadedb_query_max_heap_ram_mb": int(found[0]["value"]),
-                           "arcadedb_query_max_heap_ram_source": "read from the engine over HTTP (server?mode=default)"}
+                    out = {
+                        "arcadedb_query_max_heap_ram_mb": int(found[0]["value"]),
+                        "arcadedb_query_max_heap_ram_source": "read from the engine over HTTP (server?mode=default)",
+                    }
                     return out
                 break
             except Exception:  # noqa: BLE001 - fall through to the env value, labelled
                 time.sleep(1)
-    return {"arcadedb_query_max_heap_ram_mb": from_env,
-            "arcadedb_query_max_heap_ram_source": "requested via the container's JAVA_OPTS (the engine could not be asked from the host)"}
+    return {
+        "arcadedb_query_max_heap_ram_mb": from_env,
+        "arcadedb_query_max_heap_ram_source": "requested via the container's JAVA_OPTS (the engine could not be asked from the host)",
+    }
 
 
 def pgwire_server_patch(cfg):
@@ -3270,7 +3830,9 @@ def pgwire_server_patch(cfg):
             raise SystemExit("pgwire_server_patch: the arm already sets a PostgreSQL-wire setting")
         cmd += [f"-D{t}" for t in PGWIRE_SERVER_SETTINGS]
     elif hits != 1:
-        raise SystemExit(f"pgwire_server_patch: a served JVM ArcadeDB arm must carry exactly one JAVA_OPTS entry (found {hits})")
+        raise SystemExit(
+            f"pgwire_server_patch: a served JVM ArcadeDB arm must carry exactly one JAVA_OPTS entry (found {hits})"
+        )
     out["server_env"], out["server_cmd"] = env, cmd
     return out
 
@@ -3292,7 +3854,10 @@ def pgwire_settings_problems(server_settings):
 def pgwire_probe(cid):
     """Does the PostgreSQL-wire port of a served ArcadeDB container accept a TCP connection, within 20 s. {arcadedb_pgwire_port_open, arcadedb_pgwire_host}."""
     import socket
-    ips = (sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or "").split()
+
+    ips = (
+        sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or ""
+    ).split()
     for _ in range(20):
         for ip in ips[:1]:
             try:
@@ -3332,8 +3897,13 @@ def pgwire_gate_stamp(row, results_path):
     """The answers-identical gate (pgwire_gate.py) against the headline rows already in the results file: stamps `arcadedb_pgwire_gate` and, on a
     mismatch, sets `error` (the row stays, marked failed). Never raises; an unreadable file leaves the gate `unchecked`."""
     import pgwire_gate
+
     try:
-        heads = [r for r in pgwire_gate.load(results_path) if not pgwire_gate.is_twin(r)] if os.path.exists(results_path) else []
+        heads = (
+            [r for r in pgwire_gate.load(results_path) if not pgwire_gate.is_twin(r)]
+            if os.path.exists(results_path)
+            else []
+        )
     except OSError:
         heads = []
     pgwire_gate.stamp(row, heads)
@@ -3350,24 +3920,32 @@ def arcadedb_body_limit_readback(cid, envs, from_env):
     it never ends a cell.
     """
     pw = re.search(r"-Darcadedb\.server\.rootPassword=(\S+)", envs)
-    ips = (sh(["docker", "inspect", "-f",
-               "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or "").split()
+    ips = (
+        sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or ""
+    ).split()
     listed = True
     for ip in ips[:1]:
         for attempt in range(3):
             try:
                 req = urllib.request.Request(
                     f"http://{ip}:2480/api/v1/server?mode=default",
-                    headers={"Authorization": "Basic " + base64.b64encode(
-                        f"root:{pw.group(1) if pw else 'dbbenchpass'}".encode()).decode()})
+                    headers={
+                        "Authorization": "Basic "
+                        + base64.b64encode(f"root:{pw.group(1) if pw else 'dbbenchpass'}".encode()).decode()
+                    },
+                )
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     settings = json.load(resp)["settings"]
                 found = [s for s in settings if s.get("key") == HTTP_BODY_MAX_PROPERTY]
                 if found:
-                    out = {"server_http_body_max_bytes": int(found[0]["value"]),
-                           "server_http_body_max_source": "read from the engine over HTTP (server?mode=default)"}
+                    out = {
+                        "server_http_body_max_bytes": int(found[0]["value"]),
+                        "server_http_body_max_source": "read from the engine over HTTP (server?mode=default)",
+                    }
                     if found[0].get("default") is not None:
-                        out["server_http_body_max_default"] = int(found[0]["default"])    # the engine's own default, for the sentence
+                        out["server_http_body_max_default"] = int(
+                            found[0]["default"]
+                        )  # the engine's own default, for the sentence
                     return out
                 listed = False
                 break
@@ -3375,10 +3953,15 @@ def arcadedb_body_limit_readback(cid, envs, from_env):
                 time.sleep(1)
         if not listed:
             break
-    why = ("the engine lists no such setting, so the build predates it and the flag is the request"
-           if not listed else "the engine could not be asked from the host")
-    return {"server_http_body_max_bytes": from_env,
-            "server_http_body_max_source": f"requested in the container's JAVA_OPTS ({why})"}
+    why = (
+        "the engine lists no such setting, so the build predates it and the flag is the request"
+        if not listed
+        else "the engine could not be asked from the host"
+    )
+    return {
+        "server_http_body_max_bytes": from_env,
+        "server_http_body_max_source": f"requested in the container's JAVA_OPTS ({why})",
+    }
 
 
 # --driver: run a different script inside the SAME cell envelope.
@@ -3394,39 +3977,68 @@ def arcadedb_body_limit_readback(cid, envs, from_env):
 # the file layout export_web and make_paper_tables already read. For a served ArcadeDB arm the
 # label carries the client of the job (mp_arcsrv_clientlean_b<rep>.json, _driver_client below).
 MP_LABELS = {
-    "arcadedb_dense_embedded": "fp32", "arcadedb_dense_embedded_int8": "int8",
-    "arcadedb_dense_server": "arcsrv", "arcadedb_dense_server_int8": "arcsrv_int8",
-    "milvus_dense": "milvus", "milvus_dense_int8": "milvus_int8",
-    "qdrant_dense": "qdrant", "qdrant_dense_int8": "qdrant_int8",
-    "chroma_dense": "chroma", "duckdb_vss_dense": "duckvss",
+    "arcadedb_dense_embedded": "fp32",
+    "arcadedb_dense_embedded_int8": "int8",
+    "arcadedb_dense_server": "arcsrv",
+    "arcadedb_dense_server_int8": "arcsrv_int8",
+    "milvus_dense": "milvus",
+    "milvus_dense_int8": "milvus_int8",
+    "qdrant_dense": "qdrant",
+    "qdrant_dense_int8": "qdrant_int8",
+    "chroma_dense": "chroma",
+    "duckdb_vss_dense": "duckvss",
     "lancedb_dense": "lancedb",
-    "pgvector_dense": "pgvector", "neo4j_dense": "neo4jvec", "neo4j_dense_int8": "neo4jvec_int8",
-    "surrealdb_dense": "surreal", "surrealdb_dense_server": "surrealsrv",
-    "arangodb_dense": "arango", "mongodb_dense": "mongo",
-    "sqlite_vec_dense": "sqlitevec", "sqlite_vec_dense_int8": "sqlitevec_int8",
-    "elasticsearch_dense": "elastic", "elasticsearch_dense_int8": "elastic_int8", "cratedb_dense": "cratedb",
-    "memgraph_dense": "memgraph", "falkordb_dense": "falkordb", "ladybug_dense": "ladybug",
+    "pgvector_dense": "pgvector",
+    "neo4j_dense": "neo4jvec",
+    "neo4j_dense_int8": "neo4jvec_int8",
+    "surrealdb_dense": "surreal",
+    "surrealdb_dense_server": "surrealsrv",
+    "arangodb_dense": "arango",
+    "mongodb_dense": "mongo",
+    "sqlite_vec_dense": "sqlitevec",
+    "sqlite_vec_dense_int8": "sqlitevec_int8",
+    "elasticsearch_dense": "elastic",
+    "elasticsearch_dense_int8": "elastic_int8",
+    "cratedb_dense": "cratedb",
+    "memgraph_dense": "memgraph",
+    "falkordb_dense": "falkordb",
+    "ladybug_dense": "ladybug",
     "redis_dense": "redis",
     # DECISIONS #135 (2026-10-02)
-    "mongodb_dense_int8": "mongo_int8", "memgraph_dense_int8": "memgraph_int8",
-    "lancedb_dense_fp32": "lancedb_fp32", "arangodb_dense_int8": "arango_int8",
+    "mongodb_dense_int8": "mongo_int8",
+    "memgraph_dense_int8": "memgraph_int8",
+    "lancedb_dense_fp32": "lancedb_fp32",
+    "arangodb_dense_int8": "arango_int8",
 }
 if bench_common.dense_pq_enabled():
-    MP_LABELS.update({"arcadedb_dense_embedded_pq": "pq", "arcadedb_dense_server_pq": "arcsrv_pq",
-                      "qdrant_dense_pq": "qdrant_pq", "milvus_dense_pq": "milvus_pq", "arangodb_dense_pq": "arango_pq"})
+    MP_LABELS.update(
+        {
+            "arcadedb_dense_embedded_pq": "pq",
+            "arcadedb_dense_server_pq": "arcsrv_pq",
+            "qdrant_dense_pq": "qdrant_pq",
+            "milvus_dense_pq": "milvus_pq",
+            "arangodb_dense_pq": "arango_pq",
+        }
+    )
 
 
 # The sparse multipass overlay names its files sp_<arm>_<tier>.json, one per
 # arm and tier (one build, six passes), read by export_web's l3smp table
 # through _pinned_dir("sparse_mp", ...). Same driver contract, different
 # filename and labels.
-MP_LABELS.update({
-    "arcadedb_sparse_embedded": "arc_int8", "arcadedb_sparse_embedded_fp32": "arc_fp32",
-    "arcadedb_sparse_server": "arc_srv",
-    "arcadedb_sparse_server_fp32": "arc_srv_fp32", "qdrant_sparse": "qdrant",
-    "milvus_sparse": "milvus", "elasticsearch_sparse": "elastic",
-    "pgvector_sparse": "pgvector", "qdrant_sparse_uint8": "qdrant_uint8",
-})
+MP_LABELS.update(
+    {
+        "arcadedb_sparse_embedded": "arc_int8",
+        "arcadedb_sparse_embedded_fp32": "arc_fp32",
+        "arcadedb_sparse_server": "arc_srv",
+        "arcadedb_sparse_server_fp32": "arc_srv_fp32",
+        "qdrant_sparse": "qdrant",
+        "milvus_sparse": "milvus",
+        "elasticsearch_sparse": "elastic",
+        "pgvector_sparse": "pgvector",
+        "qdrant_sparse_uint8": "qdrant_uint8",
+    }
+)
 
 
 def _driver_client(job):
@@ -3450,9 +4062,19 @@ def _driver_out(job, rep, container=False, scale=None):
 def _client_tail(job, be, scale, run_id):
     if job.get("driver"):
         return [be["image"], "python", "-u", job["driver"]]
-    return [be["image"], "python", job["script"],
-            "--backend", job["backend"], "--workload", job["workload"],
-            "--scale", scale, "--out", f"/work/results/raw/{run_id}.json"]
+    return [
+        be["image"],
+        "python",
+        job["script"],
+        "--backend",
+        job["backend"],
+        "--workload",
+        job["workload"],
+        "--scale",
+        scale,
+        "--out",
+        f"/work/results/raw/{run_id}.json",
+    ]
 
 
 # THE IDLE-STATE HOLD (CAMPAIGN section 7 row 81, DECISIONS #177). The runner opens /dev/cpu_dma_latency, writes the target
@@ -3474,7 +4096,9 @@ def cpu_dma_latency_target():
     except ValueError:
         n = -1
     if n < 0 or n > 0x7FFFFFFF:
-        raise SystemExit(f"{CPU_DMA_LATENCY_ENV}={raw!r}: must be a whole number of microseconds, 0 or more (unset it for {bench_common.CPU_DMA_LATENCY_DEFAULT_US})")
+        raise SystemExit(
+            f"{CPU_DMA_LATENCY_ENV}={raw!r}: must be a whole number of microseconds, 0 or more (unset it for {bench_common.CPU_DMA_LATENCY_DEFAULT_US})"
+        )
     return n
 
 
@@ -3482,9 +4106,11 @@ def require_cpu_dma_latency_set(tier):
     """A paper-tier run needs the hold named: unset would measure at `bench_common.CPU_DMA_LATENCY_DEFAULT_US` (0), and the published
     rows of the 2026-11 instrument were taken at 10 (humemai/mmdbbench#232). 0 stays possible when asked for with `BENCH_CPU_DMA_LATENCY_US=0`."""
     if tier == "paper" and not (os.environ.get(CPU_DMA_LATENCY_ENV) or "").strip():
-        raise SystemExit(f"REFUSING: {CPU_DMA_LATENCY_ENV} is unset and this is a PAPER-tier run. The idle-state hold would be "
-                         f"{bench_common.CPU_DMA_LATENCY_DEFAULT_US} us, and the 2026-11 instrument measured at 10 us. Export "
-                         f"{CPU_DMA_LATENCY_ENV}=10 (the stage generators do), name another value on purpose, or pass --tier sweep.")
+        raise SystemExit(
+            f"REFUSING: {CPU_DMA_LATENCY_ENV} is unset and this is a PAPER-tier run. The idle-state hold would be "
+            f"{bench_common.CPU_DMA_LATENCY_DEFAULT_US} us, and the 2026-11 instrument measured at 10 us. Export "
+            f"{CPU_DMA_LATENCY_ENV}=10 (the stage generators do), name another value on purpose, or pass --tier sweep."
+        )
 
 
 class CpuDmaLatencyHold:
@@ -3538,9 +4164,11 @@ def precell_gate_stamp(row, environ=None):
     if ok not in ("true", "false"):
         return row
     row["precell_gate_ok"] = ok == "true"
-    for key, var, conv in (("precell_gate_temp_c", "BENCH_PRECELL_GATE_TEMP_C", float),
-                           ("precell_gate_wait_s", "BENCH_PRECELL_GATE_WAIT_S", int),
-                           ("precell_gate_max_c", "BENCH_PRECELL_GATE_MAX_C", int)):
+    for key, var, conv in (
+        ("precell_gate_temp_c", "BENCH_PRECELL_GATE_TEMP_C", float),
+        ("precell_gate_wait_s", "BENCH_PRECELL_GATE_WAIT_S", int),
+        ("precell_gate_max_c", "BENCH_PRECELL_GATE_MAX_C", int),
+    ):
         try:
             row[key] = conv(env[var])
         except (KeyError, ValueError):
@@ -3548,7 +4176,7 @@ def precell_gate_stamp(row, environ=None):
     return row
 
 
-DNS_LABEL_MAX = 63          # RFC 1035: a name between dots is at most 63 characters, and the container name has no dots
+DNS_LABEL_MAX = 63  # RFC 1035: a name between dots is at most 63 characters, and the container name has no dots
 HOST_HASH_LEN = 8
 
 
@@ -3569,7 +4197,7 @@ def cell_host(prefix, run_id):
     if len(name) <= DNS_LABEL_MAX:
         return name
     digest = hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:HOST_HASH_LEN]
-    head = run_id[:DNS_LABEL_MAX - len(prefix) - HOST_HASH_LEN - 2].rstrip("_-.")
+    head = run_id[: DNS_LABEL_MAX - len(prefix) - HOST_HASH_LEN - 2].rstrip("_-.")
     return f"{prefix}-{head}-{digest}"
 
 
@@ -3588,7 +4216,7 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
     _dcls = os.environ.get("BENCH_DURABILITY", "relaxed")
     be, _dnote = durability_server_patch(be, _dcls)
     if job.get("http_client") == PGWIRE_CLIENT:
-        be = pgwire_server_patch(be)          # the plugin and its settings, on this twin's server only
+        be = pgwire_server_patch(be)  # the plugin and its settings, on this twin's server only
     _dsuffix = "" if _dcls == "relaxed" else f"_d{_dcls}"
     run_id = f"{job['run_id']}_{scale}_r{rep}{_dsuffix}"
     stale = os.path.join(RAW, f"{run_id}.json")
@@ -3602,49 +4230,63 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
     # came from, so two engines a day apart are indistinguishable in engine_version. Since the project page
     # now tracks main rather than a release, the commit is the only thing that identifies what was measured
     # -- and it is resolvable, because our fork is public. Stamped on every row.
-    row = {"run_id": run_id, "engine_commit": _LOCAL_ENGINE_COMMIT,
-           # WHICH MACHINE, and WHICH INSTRUMENT (DECISIONS #74 item 3, #84).
-           # The row used to record only the container id, so the host was a
-           # fact about the page's setup prose and not about the row. The
-           # instrument names the query set, timers, and durability rule the
-           # cell ran under; make_paper_tables refuses to mix two in a table.
-           "bench_host": os.environ.get("BENCH_HOST"),
-           "instrument": bench_common.INSTRUMENT,
-           # THE IO FIGURES OF THIS ROW COUNT A STACKED BLOCK DEVICE ONCE (#555, memory_probe.parse_io_stat). Rows written before
-           # the fix lack this key, and the freeze halves their io figures on a stacked-device host (io_stat_correction.py);
-           # a row carrying it is never halved. Every io_* field of a row is written by this runner, so the stamp lives here.
-           "io_stat_dedup": 1,
-           **({"arcadedb_http_client_role": "sensitivity"} if job.get("http_client") else {}),
-           **({"arcadedb_client_wire": PGWIRE_CLIENT} if job.get("http_client") == PGWIRE_CLIENT else {}),
-           # The class the cell ASKED for. The lane also stamps it, from the
-           # same variable, beside the string the engine itself reports; both
-           # are here so a row missing the lane's stamp (an old artifact, a
-           # crashed cell) still says which arm it was.
-           "durability_class": _dcls,
-           # What the runner changed on the SERVER for this class, if anything.
-           # Blank on an embedded arm and on a served engine with no knob, and
-           # the lane's own `durability` string is what says which of the two.
-           "durability_server_flags": _dnote,
-           "lane": job["lane"], "backend": job["backend"],
-           "workload": job["workload"], "scale": scale, "rep": rep, "tier": tier,
-           "cpuset": cpuset, "topology": be["topology"],
-           # HEAP ONLY WHERE THERE IS A JVM. This used to be recorded for
-           # every backend, so a Rust or C engine's row carried ArcadeDB's
-           # tier heap. fairness_check's heap axis is built on the premise
-           # that non-JVM engines report heap=None, so the premise was false
-           # and its "engines that have a heap" carve-out never fired.
-           #
-           # Deliberately keyed on the backend NAME rather than a flag, so
-           # adding a JVM comparator without listing it here fails loudly as a
-           # missing heap rather than quietly as an unchecked one.
-           **({"heap": (None if be.get("jvm_defaults") else heap)}
-              if any(t in job["backend"] for t in JVM_BACKENDS) else {}),
-           "mem_cap": MEM_BY_SCALE[scale],
-           "ts_utc": datetime.now(timezone.utc).isoformat()}
+    row = {
+        "run_id": run_id,
+        "engine_commit": _LOCAL_ENGINE_COMMIT,
+        # WHICH MACHINE, and WHICH INSTRUMENT (DECISIONS #74 item 3, #84).
+        # The row used to record only the container id, so the host was a
+        # fact about the page's setup prose and not about the row. The
+        # instrument names the query set, timers, and durability rule the
+        # cell ran under; make_paper_tables refuses to mix two in a table.
+        "bench_host": os.environ.get("BENCH_HOST"),
+        "instrument": bench_common.INSTRUMENT,
+        # THE IO FIGURES OF THIS ROW COUNT A STACKED BLOCK DEVICE ONCE (#555, memory_probe.parse_io_stat). Rows written before
+        # the fix lack this key, and the freeze halves their io figures on a stacked-device host (io_stat_correction.py);
+        # a row carrying it is never halved. Every io_* field of a row is written by this runner, so the stamp lives here.
+        "io_stat_dedup": 1,
+        **({"arcadedb_http_client_role": "sensitivity"} if job.get("http_client") else {}),
+        **({"arcadedb_client_wire": PGWIRE_CLIENT} if job.get("http_client") == PGWIRE_CLIENT else {}),
+        # The class the cell ASKED for. The lane also stamps it, from the
+        # same variable, beside the string the engine itself reports; both
+        # are here so a row missing the lane's stamp (an old artifact, a
+        # crashed cell) still says which arm it was.
+        "durability_class": _dcls,
+        # What the runner changed on the SERVER for this class, if anything.
+        # Blank on an embedded arm and on a served engine with no knob, and
+        # the lane's own `durability` string is what says which of the two.
+        "durability_server_flags": _dnote,
+        "lane": job["lane"],
+        "backend": job["backend"],
+        "workload": job["workload"],
+        "scale": scale,
+        "rep": rep,
+        "tier": tier,
+        "cpuset": cpuset,
+        "topology": be["topology"],
+        # HEAP ONLY WHERE THERE IS A JVM. This used to be recorded for
+        # every backend, so a Rust or C engine's row carried ArcadeDB's
+        # tier heap. fairness_check's heap axis is built on the premise
+        # that non-JVM engines report heap=None, so the premise was false
+        # and its "engines that have a heap" carve-out never fired.
+        #
+        # Deliberately keyed on the backend NAME rather than a flag, so
+        # adding a JVM comparator without listing it here fails loudly as a
+        # missing heap rather than quietly as an unchecked one.
+        **(
+            {"heap": (None if be.get("jvm_defaults") else heap)}
+            if any(t in job["backend"] for t in JVM_BACKENDS)
+            else {}
+        ),
+        "mem_cap": MEM_BY_SCALE[scale],
+        "ts_utc": datetime.now(timezone.utc).isoformat(),
+    }
     # WHICH RULE SET THIS ARM'S HEAP (DECISIONS #202): stamped on the Neo4j and Elasticsearch arms that took their vendor's memory rule, so
     # a row measured before it (heap at half the cap) is told apart from one after, and fairness_check judges each by its own rule.
-    if VENDOR_MEMORY and (vendor_memory.is_neo4j(job["backend"]) or vendor_memory.is_elasticsearch(job["backend"])
-                          or vendor_memory.is_cratedb(job["backend"])):
+    if VENDOR_MEMORY and (
+        vendor_memory.is_neo4j(job["backend"])
+        or vendor_memory.is_elasticsearch(job["backend"])
+        or vendor_memory.is_cratedb(job["backend"])
+    ):
         row["vendor_memory"] = "vendor_memory.py, DECISIONS #202"
 
     # cli_cid initialised HERE, not at its assignment 90 lines down: the
@@ -3657,7 +4299,7 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
     # until this line every server_not_ready became an UnboundLocalError.
     server_cid, cli_cid, samplers, _therm0 = None, None, [], {}
     sidecar_cids, _sc, sidecar_by_name, sc_samplers = [], {}, {}, []
-    _mp = None   # the memory-per-phase probe, set once the client is about to start
+    _mp = None  # the memory-per-phase probe, set once the client is about to start
     try:
         if be["topology"] == "client_server":
             if SERVER_MEM_FRACTION:
@@ -3671,7 +4313,7 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                 client_mem = mem_bytes(CLIENT_MEM)
                 row["mem_split"] = "full+client"
                 row["client_mem_cap"] = CLIENT_MEM
-            row["server_mem_cap_g"] = round(server_mem / 2**30, 1)   # the server SIDE's whole budget, sidecars included
+            row["server_mem_cap_g"] = round(server_mem / 2**30, 1)  # the server SIDE's whole budget, sidecars included
             if be.get("sidecars"):
                 _budget = server_mem
                 server_mem, _sc_caps = split_server_budget(_budget, be["sidecars"])
@@ -3702,20 +4344,28 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
             # default and 0.7 GB at 96 MB, with no OOM kill, and four times
             # more bought nothing.
             _ncpu = _cpuset_size(cpuset)
-            _fit = dict(ncpu=_ncpu,
-                        mem90_mib=int(server_mem * 0.9) >> 20,
-                        io_threads=max(1, _ncpu - 1),
-                        pg_workers=max(1, _ncpu - 1),
-                        pg_par=_ncpu,
-                        pg_procs=_ncpu + 2,
-                        pg_work_mem=f"{max(4, int((server_mem >> 20) * 0.75 / (_ncpu * 16)))}MB")
+            _fit = dict(
+                ncpu=_ncpu,
+                mem90_mib=int(server_mem * 0.9) >> 20,
+                io_threads=max(1, _ncpu - 1),
+                pg_workers=max(1, _ncpu - 1),
+                pg_par=_ncpu,
+                pg_procs=_ncpu + 2,
+                pg_work_mem=f"{max(4, int((server_mem >> 20) * 0.75 / (_ncpu * 16)))}MB",
+            )
             if os.environ.get("BENCH_PG_FIT", "").lower() == "off":
                 # PostgreSQL's own defaults, for a same-run A/B only (PG_FIT_CMD).
                 _fit.update(pg_workers=2, pg_par=8, pg_procs=8, pg_work_mem="4MB")
-            server_cmd = [c.format(heap=heap, sb=f"{max(1, srv_gb // 4)}GB",
-                                   ecs=f"{max(1, srv_gb * 3 // 4)}GB",
-                                   mwm=f"{max(1, srv_gb // 2)}GB", **_fit)
-                          for c in be.get("server_cmd", [])]
+            server_cmd = [
+                c.format(
+                    heap=heap,
+                    sb=f"{max(1, srv_gb // 4)}GB",
+                    ecs=f"{max(1, srv_gb * 3 // 4)}GB",
+                    mwm=f"{max(1, srv_gb // 2)}GB",
+                    **_fit,
+                )
+                for c in be.get("server_cmd", [])
+            ]
             # What it was actually launched with, so a reader of the row does
             # not have to re-derive it from the scale.
             if server_cmd:
@@ -3735,12 +4385,31 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
             server_host = cell_host("srv", run_id)
             row["server_host"] = server_host
             for _s in be.get("sidecars", []):
-                _sc[_s["name"]] = cell_host(_s["name"], run_id.replace("_", "-"))  # MinIO endpoints refuse underscores in a hostname
+                _sc[_s["name"]] = cell_host(
+                    _s["name"], run_id.replace("_", "-")
+                )  # MinIO endpoints refuse underscores in a hostname
             for _s in be.get("sidecars", []):
-                _scid = sh(["docker", "run", "-d", "--network", net_name, *RUNNER_LABELS,
-                            "--name", _sc[_s["name"]], "--cpuset-cpus", cpuset,
-                            "--memory", str(mem_bytes(_s["mem"])), "--memory-swap", str(mem_bytes(_s["mem"]))]
-                           + _s["env"] + [_s["image"]] + [c.format(**_sc) for c in _s["cmd"]])
+                _scid = sh(
+                    [
+                        "docker",
+                        "run",
+                        "-d",
+                        "--network",
+                        net_name,
+                        *RUNNER_LABELS,
+                        "--name",
+                        _sc[_s["name"]],
+                        "--cpuset-cpus",
+                        cpuset,
+                        "--memory",
+                        str(mem_bytes(_s["mem"])),
+                        "--memory-swap",
+                        str(mem_bytes(_s["mem"])),
+                    ]
+                    + _s["env"]
+                    + [_s["image"]]
+                    + [c.format(**_sc) for c in _s["cmd"]]
+                )
                 sidecar_cids.append(_scid)
                 sidecar_by_name[_s["name"]] = _scid
                 if len(_scid) < 12 or not wait_ready(_scid, _s["ready"]):
@@ -3750,21 +4419,41 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                 row["sidecars"] = {_s["name"]: {"image": _s["image"], "mem": _s["mem"]} for _s in be["sidecars"]}
             row.update(be.get("stamp", {}))
             if "arcadedb" in job["backend"]:
-                row["server_build"] = be.get("server_build", "jvm")      # the build of the SERVER this cell talks to (#222)
+                row["server_build"] = be.get("server_build", "jvm")  # the build of the SERVER this cell talks to (#222)
                 if be.get("native_dropped_flags") is not None:
                     row["native_dropped_flags"] = " ".join(be["native_dropped_flags"])
-            server_cid = sh(["docker", "run", "-d", "--network", net_name,
-                             *RUNNER_LABELS,
-                             "--name", server_host,
-                             "--cpuset-cpus", cpuset,
-                             "--memory", str(server_mem), "--memory-swap", str(server_mem),
-                             "--shm-size", str(server_mem)]
-                            + [s.format(heap=heap, pagecache=_pagecache_for(server_mem, heap, job["backend"], MEM_BY_SCALE[scale]),
-                                        **_fit, **_sc)
-                               for s in be.get("server_env", [])]
-                            + be.get("server_volumes", [])
-                            + [be["server_image"]]
-                            + server_cmd)
+            server_cid = sh(
+                [
+                    "docker",
+                    "run",
+                    "-d",
+                    "--network",
+                    net_name,
+                    *RUNNER_LABELS,
+                    "--name",
+                    server_host,
+                    "--cpuset-cpus",
+                    cpuset,
+                    "--memory",
+                    str(server_mem),
+                    "--memory-swap",
+                    str(server_mem),
+                    "--shm-size",
+                    str(server_mem),
+                ]
+                + [
+                    s.format(
+                        heap=heap,
+                        pagecache=_pagecache_for(server_mem, heap, job["backend"], MEM_BY_SCALE[scale]),
+                        **_fit,
+                        **_sc,
+                    )
+                    for s in be.get("server_env", [])
+                ]
+                + be.get("server_volumes", [])
+                + [be["server_image"]]
+                + server_cmd
+            )
             if len(server_cid) < 12 or not wait_ready(server_cid, be["ready_regex"]):
                 row["error"] = "server_not_ready"
                 return row
@@ -3788,15 +4477,28 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                 row.update(server_jvm_readback(server_cid))
             if "arcadedb" in job["backend"]:
                 # THE SETTINGS IN FORCE, asked of the engine on both servers; a setting written is not a setting in force (#222 (3)).
-                _rb = arcadedb_settings_readback(server_cid, " ".join(
-                    [str(x) for x in be.get("server_env", [])] + [str(x) for x in server_cmd]))
+                _rb = arcadedb_settings_readback(
+                    server_cid, " ".join([str(x) for x in be.get("server_env", [])] + [str(x) for x in server_cmd])
+                )
                 row.update(_rb)
                 _bad = settings_problems(_rb.get("server_settings"), _rb.get("server_settings_requested"))
                 _eq = _NATIVE_SERVER_EQUIV if be.get("server_build") == "native" else ()
                 _bad += engine_commit_problems(_rb.get("server_engine_commit"), _LOCAL_ENGINE_COMMIT, _eq)
-                _srv_commit = _rb.get("server_engine_commit") or ""   # not `_sc`: that is the sidecar map of this function (bench_env below reads it)
-                if _eq and _LOCAL_ENGINE_COMMIT and _srv_commit and not (_srv_commit.startswith(_LOCAL_ENGINE_COMMIT[:7]) or _LOCAL_ENGINE_COMMIT.startswith(_srv_commit[:7])):
-                    row["server_engine_commit_equiv"] = _srv_commit   # the equivalence was used for this row (ENGINE-COMMIT-EQUIV)
+                _srv_commit = (
+                    _rb.get("server_engine_commit") or ""
+                )  # not `_sc`: that is the sidecar map of this function (bench_env below reads it)
+                if (
+                    _eq
+                    and _LOCAL_ENGINE_COMMIT
+                    and _srv_commit
+                    and not (
+                        _srv_commit.startswith(_LOCAL_ENGINE_COMMIT[:7])
+                        or _LOCAL_ENGINE_COMMIT.startswith(_srv_commit[:7])
+                    )
+                ):
+                    row["server_engine_commit_equiv"] = (
+                        _srv_commit  # the equivalence was used for this row (ENGINE-COMMIT-EQUIV)
+                    )
                 if job.get("http_client") == PGWIRE_CLIENT:
                     # THE PLUGIN IS UP AND ITS SETTINGS ARE THE ONES WRITTEN: read back from the engine, then the port answered (outside every timer)
                     _bad += pgwire_settings_problems(_rb.get("server_settings"))
@@ -3805,8 +4507,12 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                         _bad.append(f"the PostgreSQL wire does not answer on port {PGWIRE_PORT}")
                 _lg = arcadedb_server_log_readback(server_cid)
                 row.update(_lg)
-                _bad += server_log_problems(_lg, None if be.get("jvm_defaults") else mem_bytes(heap), _cpuset_size(cpuset),
-                                            (_rb.get("server_settings_requested") or {}).get("arcadedb.server.mode"))
+                _bad += server_log_problems(
+                    _lg,
+                    None if be.get("jvm_defaults") else mem_bytes(heap),
+                    _cpuset_size(cpuset),
+                    (_rb.get("server_settings_requested") or {}).get("arcadedb.server.mode"),
+                )
                 if _bad:
                     row["error"] = "; ".join(_bad) + "; the cell is not the one we specified"
                     return row
@@ -3814,12 +4520,16 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                 row["server_jvm_defaults"] = True
                 _bad = image_defaults_findings(row, server_mem)
                 if _bad:
-                    row["error"] = ("image-defaults arm is not at the image's defaults: " + "; ".join(_bad)
-                                    + "; the cell is not the one we specified")
+                    row["error"] = (
+                        "image-defaults arm is not at the image's defaults: "
+                        + "; ".join(_bad)
+                        + "; the cell is not the one we specified"
+                    )
                     return row
             if row.get("server_heap") and row["server_heap"] != heap:
-                row["error"] = (f"server heap {row['server_heap']} != requested "
-                                f"{heap}; the cell is not the one we specified")
+                row["error"] = (
+                    f"server heap {row['server_heap']} != requested {heap}; the cell is not the one we specified"
+                )
                 return row
             # THE RUNNING JVM IS A HEAP WITNESS TOO (re-pin rehearsal): where the container's
             # environment names a heap the JVM must agree, and where it names none (the
@@ -3841,18 +4551,21 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                 _want = "every transaction commit" if _dcls == "strict" else "never"
                 row["surreal_sync_mode"] = _got
                 if _got != _want:
-                    row["error"] = (f"SurrealDB sync mode {_got!r} != {_want!r} for the "
-                                    f"{_dcls} class; the cell is not the one we specified")
+                    row["error"] = (
+                        f"SurrealDB sync mode {_got!r} != {_want!r} for the {_dcls} class; the cell is not the one we specified"
+                    )
                     return row
             # Before any of our data exists: the engine's own startup cost.
             # No settle loop here, the engine is idle and just booted.
-            row["server_disk_baseline_mb"] = container_disk(
-                server_cid, tries=1)["disk_mb"]
-            for _n, _c in sidecar_by_name.items():   # the deployment's footprint includes etcd and MinIO
+            row["server_disk_baseline_mb"] = container_disk(server_cid, tries=1)["disk_mb"]
+            for _n, _c in sidecar_by_name.items():  # the deployment's footprint includes etcd and MinIO
                 _bd = container_disk(_c, tries=1)["disk_mb"]
                 row[f"sidecar_{_n}_disk_baseline_mb"] = _bd
-                row["server_disk_baseline_mb"] = (None if row["server_disk_baseline_mb"] is None or _bd is None
-                                                  else round(row["server_disk_baseline_mb"] + _bd, 1))
+                row["server_disk_baseline_mb"] = (
+                    None
+                    if row["server_disk_baseline_mb"] is None or _bd is None
+                    else round(row["server_disk_baseline_mb"] + _bd, 1)
+                )
             for _n, _c in sidecar_by_name.items():
                 _ss = CgroupSampler(_c)
                 _ss.start()
@@ -3861,8 +4574,7 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
             s_srv.start()
             samplers.append(("server", s_srv))
             client_caps = ["--memory", str(client_mem), "--memory-swap", str(client_mem)]
-            bench_env = ["-e", f"BENCH_SERVER_HOST={server_host}",
-                         "-e", f"BENCH_SERVER_PORT={be['server_port']}"]
+            bench_env = ["-e", f"BENCH_SERVER_HOST={server_host}", "-e", f"BENCH_SERVER_PORT={be['server_port']}"]
             if "arcadedb" in job["backend"]:
                 bench_env += ["-e", f"BENCH_ARCADEDB_SERVER_BUILD={row['server_build']}"]
             # where the client reaches a sidecar (Milvus bulk import uploads its files to MinIO)
@@ -3882,127 +4594,164 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
         #
         # "0" is a non-empty string and therefore truthy below, so the value
         # that turns the view OFF does survive the `if`.
-        for _k in ("ARCADEDB_ENGINE_COMMIT",   # so an in-container record names the pin too
-                   "BENCH_SPARSE_SOURCE", "BENCH_SPARSE_DATA",
-                   "BENCH_GRAPH_SOURCE", "BENCH_GRAPH_DATA",
-                   "BENCH_DENSE_DATA", "BENCH_DENSE_M",
-                   # the HNSW build-cache bound; unset means the lane's
-                   # disclosed default of 100000, 0 means engine auto-sizing
-                   "BENCH_DENSE_BUILD_CACHE", "BENCH_DENSE_BUILD_CACHE_PCT",
-                   "BENCH_SKIP_CLOSE",
-                   "BENCH_TPC_DATA", "BENCH_TPC_SF", "BENCH_GAV",
-                   # CAMPAIGN item 10: LineItem's buckets per async writer
-                   # (the re-pin sweeps 1 and 2) and an explicit count for
-                   # control runs; both recorded on the row as lineitem_buckets
-                   "BENCH_ARCADE_BUCKETS_PER_WRITER", "BENCH_ARCADE_LINEITEM_BUCKETS",
-                   # The graph analytics message-half caps (ldbc_snb), for a
-                   # laptop smoke of the full-network loader only. Default
-                   # unset = the whole SF1 network; the campaign never sets
-                   # them, so a bench-host run loads the full corpus. This
-                   # tuple is CLOSED, so a smoke that exports them and this
-                   # line omits them would silently run the full network
-                   # instead (the BENCH_LC_ITERS trap), which on a laptop is
-                   # an OOM rather than a wrong row.
-                   "BENCH_GRAPH_MSG_LIMIT", "BENCH_GRAPH_PERSON_LIMIT",
-                   # lifecycle. ABSENT UNTIL NOW, and the tuple being closed meant
-                   # every cell silently ran the lane's in-script defaults: ITERS=3
-                   # and WARMUP=1, while the campaign scripts set 5 and 2 and every
-                   # report said n=5. BENCH_LC_MODES was ignored the same way, so a
-                   # 10M cell asked for the two cheap scenarios ran all five,
-                   # including the ones that rebuild the index per cycle.
-                   "BENCH_LC_ITERS", "BENCH_LC_WARMUP",
-                   "BENCH_LC_MODES", "BENCH_LC_SKIP",
-                   # Knobs the LANES read that this tuple could not deliver. Audited
-                   # 2026-08-24 by diffing every lane's environ.get() against what the
-                   # runner sends. No campaign had set any of them, so no published row
-                   # is wrong; they were latent, in the same way BENCH_LC_ITERS was
-                   # latent until a campaign set it and got the default anyway.
-                   #
-                   # BENCH_DENSE_QUANT is the sharpest: it selects int8 against fp32,
-                   # and a campaign setting it would have measured fp32 while the
-                   # launcher believed otherwise. BENCH_DUCKDB_THREADS is a FAIRNESS
-                   # knob, which is worse than a performance one to lose silently.
-                   "BENCH_DENSE_QUANT", "BENCH_DENSE_COMPARATOR_M",
-                   "BENCH_DUCKDB_THREADS", "BENCH_ES_PRUNE",
-                   "ARCADEDB_JVM_EXTRA", "ARCADEDB_EXTRA_JVM_ARGS",
-                   # the query heap budget override, OFF unless set (DECISIONS #175); the embedded arm reads it in the container
-                   "BENCH_ARCADE_QUERY_MAX_HEAP_RAM_MB",
-                   # l4's native-path fast paths. The lane arm's defaults are ON, so
-                   # its rows are right today, but a campaign could not turn them OFF
-                   # to produce the ablation the page needs.
-                   "TS_PRIMITIVE", "TS_NUMPY", "TS_CHUNK", "TS_SHARDS", "TS_SETTLE_S",
-                   # l4 time series. BENCH_TS_LAST_AB and BENCH_TS_SETTLE_S are
-                   # not conveniences: the driver's in-script defaults (AB off,
-                   # 30 s settle) are BOTH different from what the published rows
-                   # ran with (AB on, 0 s), and this tuple is CLOSED, so a knob
-                   # absent here silently runs the in-script default. Leaving
-                   # them out would drop q_last_unbounded_ms from every row and
-                   # reintroduce FAIRNESS violation 3 in the same change that
-                   # exists to close a fairness violation.
-                   "BENCH_TSBS_DATA", "BENCH_TSBS_LP", "BENCH_TS_LIMIT",
-                   "BENCH_TS_TAGS", "BENCH_TS_SETTLE_S", "BENCH_TS_LAST_AB",
-                   "BENCH_NEO4J_PAGECACHE",
-                   # THE 2026-10 INSTRUMENT'S OWN KNOBS, added with the lanes
-                   # that read them, because this tuple is CLOSED: a knob added
-                   # to a lane and forgotten here runs the lane's in-script
-                   # default while the launcher believes otherwise, which is
-                   # exactly how BENCH_LC_ITERS stayed latent for a campaign.
-                   #
-                   #   BENCH_CRUD_OPS          the #82a single-record count (1000)
-                   #   BENCH_DENSE_MUTATE      forces the #82d insert/delete
-                   #                           phase on or off; unset means the
-                   #                           one-million tier only
-                   #   BENCH_DENSE_MUTATE_N    how many vectors are mutated
-                   #   BENCH_DENSE_MUTATE_QUERIES  queries in each post-mutation pass
-                   #   E2_READ_OPS             the #82c read-path op count
-                   #   E2_FILTER_OVERFETCH     how wide a post-filtering engine
-                   #                           searches before dropping
-                   #                           non-neighbours; it decides what a
-                   #                           post-filter arm's recall can be
-                   "BENCH_CRUD_OPS", "BENCH_DENSE_MUTATE",
-                   "BENCH_DENSE_MUTATE_N", "BENCH_DENSE_MUTATE_QUERIES",
-                   "E2_READ_OPS", "E2_FILTER_OVERFETCH", "E2_OPS", "E2_PRODUCTS",
-                   # Analytical iteration counts. The default is the campaign's
-                   # 100 everywhere; a laptop smoke lowers them and the row
-                   # records what it ran (olap_iters, query_iters).
-                   "BENCH_OLAP_ITER", "BENCH_QITER",
-                   # The graph lane's analytics budget (#82b): the triangle
-                   # count is expected to exceed it at the larger scale factor
-                   # and the row records the censoring rather than running for
-                   # hours.
-                   "BENCH_GRAPH_OLAP_ITER", "BENCH_GRAPH_OLAP_BUDGET_S",
-                   # The analytics message-half caps (DECISIONS #104), for a
-                   # laptop smoke of the LSQB queries only. Default unset = the
-                   # whole SF1 network; the campaign never sets them, so a
-                   # bench-host run loads the full corpus. This tuple is CLOSED,
-                   # so a smoke that exports them and this line omits them would
-                   # silently run the full network instead (the BENCH_LC_ITERS
-                   # trap), which on a laptop is an OOM rather than a wrong row.
-                   "BENCH_GRAPH_MSG_LIMIT", "BENCH_GRAPH_PERSON_LIMIT",
-                   # The time-series lane's per-query budget (#100), the same
-                   # mechanism; the override is for a laptop probe of it.
-                   "BENCH_TS_QUERY_BUDGET_S",
-                   # The document OLAP budget (#100, third lane), same mechanism.
-                   "BENCH_DOCS_OLAP_BUDGET_S",
-                   # The durability class (DECISIONS #90). Client-side engines
-                   # read it here: ArcadeDB embedded turns it into a JVM system
-                   # property, SQLite into a PRAGMA, MongoDB into j=true,
-                   # ArangoDB into waitForSync, SurrealDB embedded into
-                   # SURREAL_SYNC_DATA. The served engines are set below, on
-                   # their own containers.
-                   "BENCH_DURABILITY", "SURREAL_SYNC_DATA",
-                   # The restart lane's protocol knobs (l6_restart.py): cycles,
-                   # warm-up, the write batch, the stop grace, the poll interval,
-                   # the start deadline, and the laptop-only shutdown trace.
-                   "BENCH_RS_ITERS", "BENCH_RS_WARMUP", "BENCH_RS_WRITE_N",
-                   "BENCH_RS_GRACE_S", "BENCH_RS_POLL_S", "BENCH_RS_START_TIMEOUT_S",
-                   "BENCH_RS_TRACE", "BENCH_RS_VERIFY_S",
-                   # the sparse lane's warm-up count (row 81, DECISIONS #177); the lane reads it in the container
-                   "BENCH_SPARSE_WARMUP",
-                   # the served ArcadeDB time-series arms read query answers as NDJSON, OFF unless set (row 85)
-                   "BENCH_ARCADEDB_TS_NDJSON",
-                   # build-only mode (post1_rows.py): the lane stops after build(); forwarded only when the launcher set it
-                   "BENCH_BUILD_ONLY"):
+        for _k in (
+            "ARCADEDB_ENGINE_COMMIT",  # so an in-container record names the pin too
+            "BENCH_SPARSE_SOURCE",
+            "BENCH_SPARSE_DATA",
+            "BENCH_GRAPH_SOURCE",
+            "BENCH_GRAPH_DATA",
+            "BENCH_DENSE_DATA",
+            "BENCH_DENSE_M",
+            # the HNSW build-cache bound; unset means the lane's
+            # disclosed default of 100000, 0 means engine auto-sizing
+            "BENCH_DENSE_BUILD_CACHE",
+            "BENCH_DENSE_BUILD_CACHE_PCT",
+            "BENCH_SKIP_CLOSE",
+            "BENCH_TPC_DATA",
+            "BENCH_TPC_SF",
+            "BENCH_GAV",
+            # CAMPAIGN item 10: LineItem's buckets per async writer
+            # (the re-pin sweeps 1 and 2) and an explicit count for
+            # control runs; both recorded on the row as lineitem_buckets
+            "BENCH_ARCADE_BUCKETS_PER_WRITER",
+            "BENCH_ARCADE_LINEITEM_BUCKETS",
+            # The graph analytics message-half caps (ldbc_snb), for a
+            # laptop smoke of the full-network loader only. Default
+            # unset = the whole SF1 network; the campaign never sets
+            # them, so a bench-host run loads the full corpus. This
+            # tuple is CLOSED, so a smoke that exports them and this
+            # line omits them would silently run the full network
+            # instead (the BENCH_LC_ITERS trap), which on a laptop is
+            # an OOM rather than a wrong row.
+            "BENCH_GRAPH_MSG_LIMIT",
+            "BENCH_GRAPH_PERSON_LIMIT",
+            # lifecycle. ABSENT UNTIL NOW, and the tuple being closed meant
+            # every cell silently ran the lane's in-script defaults: ITERS=3
+            # and WARMUP=1, while the campaign scripts set 5 and 2 and every
+            # report said n=5. BENCH_LC_MODES was ignored the same way, so a
+            # 10M cell asked for the two cheap scenarios ran all five,
+            # including the ones that rebuild the index per cycle.
+            "BENCH_LC_ITERS",
+            "BENCH_LC_WARMUP",
+            "BENCH_LC_MODES",
+            "BENCH_LC_SKIP",
+            # Knobs the LANES read that this tuple could not deliver. Audited
+            # 2026-08-24 by diffing every lane's environ.get() against what the
+            # runner sends. No campaign had set any of them, so no published row
+            # is wrong; they were latent, in the same way BENCH_LC_ITERS was
+            # latent until a campaign set it and got the default anyway.
+            #
+            # BENCH_DENSE_QUANT is the sharpest: it selects int8 against fp32,
+            # and a campaign setting it would have measured fp32 while the
+            # launcher believed otherwise. BENCH_DUCKDB_THREADS is a FAIRNESS
+            # knob, which is worse than a performance one to lose silently.
+            "BENCH_DENSE_QUANT",
+            "BENCH_DENSE_COMPARATOR_M",
+            "BENCH_DUCKDB_THREADS",
+            "BENCH_ES_PRUNE",
+            "ARCADEDB_JVM_EXTRA",
+            "ARCADEDB_EXTRA_JVM_ARGS",
+            # the query heap budget override, OFF unless set (DECISIONS #175); the embedded arm reads it in the container
+            "BENCH_ARCADE_QUERY_MAX_HEAP_RAM_MB",
+            # l4's native-path fast paths. The lane arm's defaults are ON, so
+            # its rows are right today, but a campaign could not turn them OFF
+            # to produce the ablation the page needs.
+            "TS_PRIMITIVE",
+            "TS_NUMPY",
+            "TS_CHUNK",
+            "TS_SHARDS",
+            "TS_SETTLE_S",
+            # l4 time series. BENCH_TS_LAST_AB and BENCH_TS_SETTLE_S are
+            # not conveniences: the driver's in-script defaults (AB off,
+            # 30 s settle) are BOTH different from what the published rows
+            # ran with (AB on, 0 s), and this tuple is CLOSED, so a knob
+            # absent here silently runs the in-script default. Leaving
+            # them out would drop q_last_unbounded_ms from every row and
+            # reintroduce FAIRNESS violation 3 in the same change that
+            # exists to close a fairness violation.
+            "BENCH_TSBS_DATA",
+            "BENCH_TSBS_LP",
+            "BENCH_TS_LIMIT",
+            "BENCH_TS_TAGS",
+            "BENCH_TS_SETTLE_S",
+            "BENCH_TS_LAST_AB",
+            "BENCH_NEO4J_PAGECACHE",
+            # THE 2026-10 INSTRUMENT'S OWN KNOBS, added with the lanes
+            # that read them, because this tuple is CLOSED: a knob added
+            # to a lane and forgotten here runs the lane's in-script
+            # default while the launcher believes otherwise, which is
+            # exactly how BENCH_LC_ITERS stayed latent for a campaign.
+            #
+            #   BENCH_CRUD_OPS          the #82a single-record count (1000)
+            #   BENCH_DENSE_MUTATE      forces the #82d insert/delete
+            #                           phase on or off; unset means the
+            #                           one-million tier only
+            #   BENCH_DENSE_MUTATE_N    how many vectors are mutated
+            #   BENCH_DENSE_MUTATE_QUERIES  queries in each post-mutation pass
+            #   E2_READ_OPS             the #82c read-path op count
+            #   E2_FILTER_OVERFETCH     how wide a post-filtering engine
+            #                           searches before dropping
+            #                           non-neighbours; it decides what a
+            #                           post-filter arm's recall can be
+            "BENCH_CRUD_OPS",
+            "BENCH_DENSE_MUTATE",
+            "BENCH_DENSE_MUTATE_N",
+            "BENCH_DENSE_MUTATE_QUERIES",
+            "E2_READ_OPS",
+            "E2_FILTER_OVERFETCH",
+            "E2_OPS",
+            "E2_PRODUCTS",
+            # Analytical iteration counts. The default is the campaign's
+            # 100 everywhere; a laptop smoke lowers them and the row
+            # records what it ran (olap_iters, query_iters).
+            "BENCH_OLAP_ITER",
+            "BENCH_QITER",
+            # The graph lane's analytics budget (#82b): the triangle
+            # count is expected to exceed it at the larger scale factor
+            # and the row records the censoring rather than running for
+            # hours.
+            "BENCH_GRAPH_OLAP_ITER",
+            "BENCH_GRAPH_OLAP_BUDGET_S",
+            # The analytics message-half caps (DECISIONS #104), for a
+            # laptop smoke of the LSQB queries only. Default unset = the
+            # whole SF1 network; the campaign never sets them, so a
+            # bench-host run loads the full corpus. This tuple is CLOSED,
+            # so a smoke that exports them and this line omits them would
+            # silently run the full network instead (the BENCH_LC_ITERS
+            # trap), which on a laptop is an OOM rather than a wrong row.
+            "BENCH_GRAPH_MSG_LIMIT",
+            "BENCH_GRAPH_PERSON_LIMIT",
+            # The time-series lane's per-query budget (#100), the same
+            # mechanism; the override is for a laptop probe of it.
+            "BENCH_TS_QUERY_BUDGET_S",
+            # The document OLAP budget (#100, third lane), same mechanism.
+            "BENCH_DOCS_OLAP_BUDGET_S",
+            # The durability class (DECISIONS #90). Client-side engines
+            # read it here: ArcadeDB embedded turns it into a JVM system
+            # property, SQLite into a PRAGMA, MongoDB into j=true,
+            # ArangoDB into waitForSync, SurrealDB embedded into
+            # SURREAL_SYNC_DATA. The served engines are set below, on
+            # their own containers.
+            "BENCH_DURABILITY",
+            "SURREAL_SYNC_DATA",
+            # The restart lane's protocol knobs (l6_restart.py): cycles,
+            # warm-up, the write batch, the stop grace, the poll interval,
+            # the start deadline, and the laptop-only shutdown trace.
+            "BENCH_RS_ITERS",
+            "BENCH_RS_WARMUP",
+            "BENCH_RS_WRITE_N",
+            "BENCH_RS_GRACE_S",
+            "BENCH_RS_POLL_S",
+            "BENCH_RS_START_TIMEOUT_S",
+            "BENCH_RS_TRACE",
+            "BENCH_RS_VERIFY_S",
+            # the sparse lane's warm-up count (row 81, DECISIONS #177); the lane reads it in the container
+            "BENCH_SPARSE_WARMUP",
+            # the served ArcadeDB time-series arms read query answers as NDJSON, OFF unless set (row 85)
+            "BENCH_ARCADEDB_TS_NDJSON",
+            # build-only mode (post1_rows.py): the lane stops after build(); forwarded only when the launcher set it
+            "BENCH_BUILD_ONLY",
+        ):
             if os.environ.get(_k):
                 bench_env += ["-e", f"{_k}={os.environ[_k]}"]
 
@@ -4012,8 +4761,12 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
 
         # THE LABELLED SENSITIVITY TWIN of a served ArcadeDB arm (CAMPAIGN section 7 row 72): the same cell on the lean HTTP client.
         if job.get("http_client"):
-            bench_env += ["-e", f"BENCH_ARCADEDB_HTTP_CLIENT={job['http_client']}",
-                          "-e", "BENCH_ARCADEDB_CLIENT_ROLE=sensitivity"]
+            bench_env += [
+                "-e",
+                f"BENCH_ARCADEDB_HTTP_CLIENT={job['http_client']}",
+                "-e",
+                "BENCH_ARCADEDB_CLIENT_ROLE=sensitivity",
+            ]
             if job["http_client"] == PGWIRE_CLIENT:
                 bench_env += ["-e", f"BENCH_ARCADEDB_PG_PORT={PGWIRE_PORT}"]
 
@@ -4025,43 +4778,56 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
         # run_conditions() in bench_common.py reads these two.
         bench_env += ["-e", f"BENCH_IMAGE={be['image']}"]
         if job.get("driver"):
-            bench_env += ["-e", f"BENCH_MP_BACKEND={job['backend']}",
-                          "-e", f"BENCH_MP_SCALE={scale}",
-                          "-e", f"PROBE_OUT={_driver_out(job, rep, container=True)}"]
+            bench_env += [
+                "-e",
+                f"BENCH_MP_BACKEND={job['backend']}",
+                "-e",
+                f"BENCH_MP_SCALE={scale}",
+                "-e",
+                f"PROBE_OUT={_driver_out(job, rep, container=True)}",
+            ]
         if be.get("server_image"):
             bench_env += ["-e", f"BENCH_SERVER_IMAGE={be['server_image']}"]
 
-        _mp = memory_probe.HostProbe.maybe(run_id, RAW)   # None unless instrument 2026-11 (memory per phase)
+        _mp = memory_probe.HostProbe.maybe(run_id, RAW)  # None unless instrument 2026-11 (memory per phase)
         bench_env += _mp.docker_args() if _mp else []
-        cmd = (["docker", "run", "-d", "--network", net_name,
+        cmd = (
+            [
+                "docker",
+                "run",
+                "-d",
+                "--network",
+                net_name,
                 *RUNNER_LABELS,
-                "--name", f"cli-{run_id}", "--cpuset-cpus", cpuset]
-               + client_caps + bench_env
-               # ARCADEDB_HEAP ONLY WHERE IT MEANS SOMETHING. It used to be
-               # exported into every client container, so a Rust or C engine's
-               # row carried a JVM heap it never had. fairness_check's whole
-               # heap design rests on non-JVM engines reporting heap=None, and
-               # they were reporting ArcadeDB's tier heap instead, so its
-               # "engines that have a heap" carve-out never fired and the JVM
-               # count it prints was not a count of anything.
-               # NOT FOR THE IMAGE-DEFAULTS ARM (CAMPAIGN 7 row 69): its JVM takes 75% of
-               # the container limit, so the tier heap is not its heap, and the driver
-               # stamps `heap` from this variable over the runner's row.
-               + (["-e", f"ARCADEDB_HEAP={heap}"]
-                  if "arcadedb" in job["backend"] and not be.get("jvm_defaults") else [])
-               + ["-e", f"RUN_LABEL={run_id}",
-                  "-v", f"{HERE}:/work", "-w", "/work", "-v", f"{DATA}:/data:ro"]
-               # The lifecycle lane's database must live on a real filesystem
-               # so a cold open can be produced by evicting it. See LC_HOST_DIR.
-               + (["-v", f"{LC_HOST_DIR}:/lcdb"]
-                  if job["lane"] == "lifecycle" else [])
-               # The restart lane stops and starts its own server container
-               # (l6_restart.py through docker_api.py), so the same container
-               # comes back with the same data, flags, cpuset, and cap. Its
-               # client alone gets the Docker socket.
-               + (["-v", "/var/run/docker.sock:/var/run/docker.sock"]
-                  if job["lane"] == "restart" else [])
-               + _client_tail(job, be, scale, run_id))
+                "--name",
+                f"cli-{run_id}",
+                "--cpuset-cpus",
+                cpuset,
+            ]
+            + client_caps
+            + bench_env
+            # ARCADEDB_HEAP ONLY WHERE IT MEANS SOMETHING. It used to be
+            # exported into every client container, so a Rust or C engine's
+            # row carried a JVM heap it never had. fairness_check's whole
+            # heap design rests on non-JVM engines reporting heap=None, and
+            # they were reporting ArcadeDB's tier heap instead, so its
+            # "engines that have a heap" carve-out never fired and the JVM
+            # count it prints was not a count of anything.
+            # NOT FOR THE IMAGE-DEFAULTS ARM (CAMPAIGN 7 row 69): its JVM takes 75% of
+            # the container limit, so the tier heap is not its heap, and the driver
+            # stamps `heap` from this variable over the runner's row.
+            + (["-e", f"ARCADEDB_HEAP={heap}"] if "arcadedb" in job["backend"] and not be.get("jvm_defaults") else [])
+            + ["-e", f"RUN_LABEL={run_id}", "-v", f"{HERE}:/work", "-w", "/work", "-v", f"{DATA}:/data:ro"]
+            # The lifecycle lane's database must live on a real filesystem
+            # so a cold open can be produced by evicting it. See LC_HOST_DIR.
+            + (["-v", f"{LC_HOST_DIR}:/lcdb"] if job["lane"] == "lifecycle" else [])
+            # The restart lane stops and starts its own server container
+            # (l6_restart.py through docker_api.py), so the same container
+            # comes back with the same data, flags, cpuset, and cap. Its
+            # client alone gets the Docker socket.
+            + (["-v", "/var/run/docker.sock:/var/run/docker.sock"] if job["lane"] == "restart" else [])
+            + _client_tail(job, be, scale, run_id)
+        )
         cli_cid = sh(cmd)
         if len(cli_cid) < 12:
             row["error"] = "client_failed_to_start"
@@ -4071,15 +4837,14 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
         s_cli.start()
         samplers.append(("client", s_cli))
         if _mp and bench_common.instrument_at_least("2026-12"):
-            _mp.settle_disk_fn = container_disk      # per-phase disk readings settle (memory_probe._v12_disk)
+            _mp.settle_disk_fn = container_disk  # per-phase disk readings settle (memory_probe._v12_disk)
         if _mp:
             _mp.start(samplers, cgroup_dir, lambda c: container_disk(c, tries=1))
 
         _therm0 = _thermal()
         timeout_s = TIMEOUT_BY_SCALE[scale]
         try:
-            wait = subprocess.run(["docker", "wait", cli_cid], capture_output=True,
-                                  text=True, timeout=timeout_s)
+            wait = subprocess.run(["docker", "wait", cli_cid], capture_output=True, text=True, timeout=timeout_s)
             rc = int(wait.stdout.strip() or "1")
         except subprocess.TimeoutExpired:
             rc = -1
@@ -4087,10 +4852,8 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
             # phase-at-timeout evidence (cypherglot audit standard): the bench's
             # last progress lines identify WHERE the budget expired (ingest /
             # index build / warmup / query iter) without log archaeology later.
-            tail = subprocess.run(["docker", "logs", "--tail", "8", cli_cid],
-                                  capture_output=True, text=True)
-            last = [l.strip() for l in (tail.stdout + tail.stderr).splitlines()
-                    if l.strip()][-3:]
+            tail = subprocess.run(["docker", "logs", "--tail", "8", cli_cid], capture_output=True, text=True)
+            last = [ln.strip() for ln in (tail.stdout + tail.stderr).splitlines() if ln.strip()][-3:]
             row["timeout_phase_hint"] = " | ".join(last)[-400:]
             # A SILENT CELL LEAVES NOTHING, and a hint that is the empty string
             # reads like a cell that said nothing interesting rather than one
@@ -4105,9 +4868,10 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
             _td = container_disk(cli_cid, tries=1)
             row["timeout_client_disk_mb"] = _td["disk_mb"]
             _ts = subprocess.run(
-                ["docker", "stats", "--no-stream", "--format",
-                 "{{.CPUPerc}} {{.MemUsage}}", cli_cid],
-                capture_output=True, text=True)
+                ["docker", "stats", "--no-stream", "--format", "{{.CPUPerc}} {{.MemUsage}}", cli_cid],
+                capture_output=True,
+                text=True,
+            )
             if _ts.returncode == 0 and _ts.stdout.strip():
                 row["timeout_cpu_mem"] = _ts.stdout.strip()[:80]
         logs = subprocess.run(["docker", "logs", cli_cid], capture_output=True, text=True)
@@ -4118,9 +4882,10 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
         # printed as a blank status, and the lane exited 0. A green run with
         # zero results is the worst failure mode this harness has.
         insp = subprocess.run(
-            ["docker", "inspect", "-f",
-             "{{.State.OOMKilled}} {{.State.ExitCode}}", cli_cid],
-            capture_output=True, text=True)
+            ["docker", "inspect", "-f", "{{.State.OOMKilled}} {{.State.ExitCode}}", cli_cid],
+            capture_output=True,
+            text=True,
+        )
         oom, exit_code = "false", str(rc)
         _parts = insp.stdout.split()
         if len(_parts) == 2:
@@ -4141,18 +4906,22 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
             row["client_disk_note"] = _cd["disk_note"]
         docker_rm(cli_cid)
         row["rc"] = rc
-        row["oom_killed"] = (oom == "true")
+        row["oom_killed"] = oom == "true"
         if job.get("http_client") == PGWIRE_CLIENT:
             row.update(pgwire_log_fields((logs.stdout or "") + "\n" + (logs.stderr or "")))
             if rc == 0 and "error" not in row and not row.get("arcadedb_pgwire_calls"):
-                row["error"] = "no statement went over the PostgreSQL wire (the cell's log has no PGWIRE_SUMMARY with calls); the twin did not measure the wire"
+                row["error"] = (
+                    "no statement went over the PostgreSQL wire (the cell's log has no PGWIRE_SUMMARY with calls); the twin did not measure the wire"
+                )
         if rc != 0 and "error" not in row:
             detail = (logs.stderr or logs.stdout)[-800:].strip()
             if not detail:
                 detail = f"container exited {exit_code} with no output"
-                detail += (" (cgroup OOM kill: raise the envelope or bound the "
-                           "harness's peak memory)" if oom == "true"
-                           else " (killed, or died before writing anything)")
+                detail += (
+                    " (cgroup OOM kill: raise the envelope or bound the harness's peak memory)"
+                    if oom == "true"
+                    else " (killed, or died before writing anything)"
+                )
             row["error"] = detail
 
         out_path = os.path.join(RAW, f"{run_id}.json")
@@ -4169,7 +4938,7 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                         for _k in ("build_s", "recall_at_10", "quantization"):
                             if _k in _passes[0]:
                                 row[_k] = _passes[0][_k]
-                except Exception as _e:                   # noqa: BLE001
+                except Exception as _e:  # noqa: BLE001
                     row["error"] = f"driver_out_unreadable: {type(_e).__name__}"
             elif rc == 0:
                 row["error"] = "driver_no_output"
@@ -4197,7 +4966,10 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                     continue
                 row[_k] = _v
     finally:
-        mib = lambda b: round((b or 0) / 2**20, 1)
+
+        def mib(b):
+            return round((b or 0) / 2**20, 1)
+
         # Disk BEFORE the samplers are torn down and the containers removed:
         # the writable layer disappears with the container, so a measurement
         # taken after cleanup is not late, it is impossible.
@@ -4221,7 +4993,7 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                 _first = (_jv or "").strip().splitlines()
                 if _first:
                     row["server_jvm"] = _first[0].strip()[:120]
-            except Exception as _e:                       # noqa: BLE001
+            except Exception as _e:  # noqa: BLE001
                 row["server_jvm"] = f"unread: {type(_e).__name__}"
 
             # AND WHAT BUILD CACHE THE ENGINE CHOSE. graphBuildCacheSize=0 is
@@ -4243,9 +5015,8 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                 _p = re.findall(r"vector accesses=(\d+)\)", _lg or "")
                 _b = re.findall(r"Graph build building: (\d+)/", _lg or "")
                 if _p and _b and int(_b[-1]) > int(_b[0]):
-                    row["graph_build_access_ratio"] = round(
-                        (int(_p[-1]) - int(_p[0])) / (int(_b[-1]) - int(_b[0])), 3)
-            except Exception:                             # noqa: BLE001
+                    row["graph_build_access_ratio"] = round((int(_p[-1]) - int(_p[0])) / (int(_b[-1]) - int(_b[0])), 3)
+            except Exception:  # noqa: BLE001
                 pass
 
             # KEEP THE SERVER'S LOG. It was never captured, so when a served
@@ -4267,7 +5038,7 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                     with open(_lp, "w") as _fh:
                         _fh.write(_log)
                     row["server_log"] = os.path.basename(_lp)
-            except Exception as _e:                       # noqa: BLE001
+            except Exception as _e:  # noqa: BLE001
                 row["server_log_error"] = f"{type(_e).__name__}: {_e}"
             # THE SERVER'S OWN OOM KILL, read before removal like the client's
             # (2026-09-26). `oom_killed` is the CLIENT container's state, so a
@@ -4278,11 +5049,12 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
             # name resolution" (the client re-resolving a container that no
             # longer existed).
             try:
-                _si = subprocess.run(["docker", "inspect", "-f", "{{.State.OOMKilled}}", server_cid],
-                                     capture_output=True, text=True)
+                _si = subprocess.run(
+                    ["docker", "inspect", "-f", "{{.State.OOMKilled}}", server_cid], capture_output=True, text=True
+                )
                 if _si.returncode == 0 and _si.stdout.strip() in ("true", "false"):
                     row["server_oom_killed"] = _si.stdout.strip() == "true"
-            except Exception as _e:                       # noqa: BLE001
+            except Exception as _e:  # noqa: BLE001
                 row["server_oom_error"] = f"{type(_e).__name__}: {_e}"
             # A PERSISTED FOOTPRINT, NOT A SNAPSHOT TIMER (#349). FalkorDB's relaxed class is the image default,
             # RDB snapshots on Redis's save rules only, so a cell that ended before a rule fired had written
@@ -4292,11 +5064,16 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
             # would count the data twice.
             if be.get("pre_disk_cmd") and _dcls == "relaxed":
                 try:
-                    _pd = subprocess.run(["docker", "exec", server_cid] + be["pre_disk_cmd"],
-                                         capture_output=True, text=True, timeout=1800)
-                    row["server_pre_disk"] = (f"{' '.join(be['pre_disk_cmd'])}: rc={_pd.returncode} "
-                                              f"{(_pd.stdout or _pd.stderr).strip()[:80]}")
-                except Exception as _e:                       # noqa: BLE001
+                    _pd = subprocess.run(
+                        ["docker", "exec", server_cid] + be["pre_disk_cmd"],
+                        capture_output=True,
+                        text=True,
+                        timeout=1800,
+                    )
+                    row["server_pre_disk"] = (
+                        f"{' '.join(be['pre_disk_cmd'])}: rc={_pd.returncode} {(_pd.stdout or _pd.stderr).strip()[:80]}"
+                    )
+                except Exception as _e:  # noqa: BLE001
                     row["server_pre_disk"] = f"{' '.join(be['pre_disk_cmd'])}: {type(_e).__name__}: {_e}"
             d = container_disk(server_cid)
             row["server_disk_mb"] = d["disk_mb"]
@@ -4307,9 +5084,12 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                 for _n, _c in sidecar_by_name.items():
                     _sd = container_disk(_c)
                     row[f"sidecar_{_n}_disk_mb"] = _sd["disk_mb"]
-                    for _k, _sk in (("server_disk_mb", "disk_mb"), ("server_disk_rw_mb", "disk_rw_mb"),
-                                    ("server_disk_vol_mb", "disk_vol_mb")):
-                        row[_k] = (None if row[_k] is None or _sd[_sk] is None else round(row[_k] + _sd[_sk], 1))
+                    for _k, _sk in (
+                        ("server_disk_mb", "disk_mb"),
+                        ("server_disk_rw_mb", "disk_rw_mb"),
+                        ("server_disk_vol_mb", "disk_vol_mb"),
+                    ):
+                        row[_k] = None if row[_k] is None or _sd[_sk] is None else round(row[_k] + _sd[_sk], 1)
             row["server_disk_settled"] = d["disk_settled"]
             if d["disk_note"]:
                 row["server_disk_note"] = d["disk_note"]
@@ -4344,24 +5124,24 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                     # An artifact that exists and says "nothing was printed" is
                     # readable six weeks later; a missing file is indistinguishable
                     # from a capture bug (2026-09-14).
-                    _cl = (f"(no output from the client container; error="
-                           f"{row.get('error')}, "
-                           f"disk={row.get('timeout_client_disk_mb')} MB, "
-                           f"{row.get('timeout_cpu_mem') or 'no stats'})")
+                    _cl = (
+                        f"(no output from the client container; error="
+                        f"{row.get('error')}, "
+                        f"disk={row.get('timeout_client_disk_mb')} MB, "
+                        f"{row.get('timeout_cpu_mem') or 'no stats'})"
+                    )
                 if _cl.strip():
                     _cp = os.path.join(RAW, f"{run_id}.clientlog")
                     with open(_cp, "w") as _fh:
                         _fh.write(_cl)
                     row["client_log"] = os.path.basename(_cp)
-        except Exception:                                  # noqa: BLE001
+        except Exception:  # noqa: BLE001
             pass
 
         # No client measurement here: it is taken above, just before
         # docker_rm, because this block runs after the container is gone.
-        _d = [row.get(k) for k in ("server_disk_mb", "client_disk_mb")
-              if row.get(k) is not None]
-        _b = [row.get(k) for k in ("server_disk_baseline_mb", "client_disk_baseline_mb")
-              if row.get(k) is not None]
+        _d = [row.get(k) for k in ("server_disk_mb", "client_disk_mb") if row.get(k) is not None]
+        _b = [row.get(k) for k in ("server_disk_baseline_mb", "client_disk_baseline_mb") if row.get(k) is not None]
         if _d:
             row["disk_mb_sum"] = round(sum(_d), 1)
             # What the WORKLOAD wrote, with the engine's startup footprint
@@ -4377,22 +5157,23 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
             if job["lane"] == "lifecycle":
                 row["disk_data_mb"] = None
             elif row["disk_data_mb"] is not None and row["disk_data_mb"] < 0:
-                row["disk_note"] = (f"growth {row['disk_data_mb']} MB is below zero: the empty-start reading "
-                                    f"was larger than the final one, so no growth is recorded")
+                row["disk_note"] = (
+                    f"growth {row['disk_data_mb']} MB is below zero: the empty-start reading was larger than the final one, so no growth is recorded"
+                )
                 row["disk_data_mb"] = None
 
         if _mp:
             row.update(_mp.finish(row))
         for name, s in samplers:
             s.finish()
-            row[f"{name}_peak_mib"] = mib(s.peak)          # incl. page cache
+            row[f"{name}_peak_mib"] = mib(s.peak)  # incl. page cache
             row[f"{name}_peak_anon_mib"] = mib(s.peak_anon)  # working set
-            row[f"{name}_end_anon_mib"] = mib(s.end_anon)    # steady-state
+            row[f"{name}_end_anon_mib"] = mib(s.end_anon)  # steady-state
             row[f"{name}_peak_shmem_mib"] = mib(s.peak_shmem)  # deliberate: buffer pools
-            row[f"{name}_peak_file_mib"] = mib(s.peak_file)    # incidental: kernel cache
+            row[f"{name}_peak_file_mib"] = mib(s.peak_file)  # incidental: kernel cache
             row[f"{name}_io_read_mib"] = mib(s.io.get("rbytes"))
             row[f"{name}_io_write_mib"] = mib(s.io.get("wbytes"))
-            row[f"{name}_end_file_mib"] = mib(s.end_file)    # page cache at exit
+            row[f"{name}_end_file_mib"] = mib(s.end_file)  # page cache at exit
             row[f"{name}_cpu_usec"] = s.cpu.get("usage_usec")
         if len(samplers) == 2:
             row["peak_mib_sum"] = mib(sum(s.peak for _, s in samplers))
@@ -4400,20 +5181,16 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
             row["peak_shmem_mib_sum"] = mib(sum(s.peak_shmem for _, s in samplers))
             # anon + shmem = memory the engines chose to hold, which is the
             # cross-architecture comparable an anon-only column is not.
-            row["peak_owned_mib_sum"] = mib(sum(s.peak_anon + s.peak_shmem
-                                                for _, s in samplers))
-            row["io_write_mib_sum"] = mib(sum((s.io.get("wbytes") or 0)
-                                              for _, s in samplers))
-            row["io_read_mib_sum"] = mib(sum((s.io.get("rbytes") or 0)
-                                             for _, s in samplers))
+            row["peak_owned_mib_sum"] = mib(sum(s.peak_anon + s.peak_shmem for _, s in samplers))
+            row["io_write_mib_sum"] = mib(sum((s.io.get("wbytes") or 0) for _, s in samplers))
+            row["io_read_mib_sum"] = mib(sum((s.io.get("rbytes") or 0) for _, s in samplers))
             row["end_anon_mib_sum"] = mib(sum((s.end_anon or 0) for _, s in samplers))
             row["cpu_usec_sum"] = sum((s.cpu.get("usage_usec") or 0) for _, s in samplers)
         elif samplers:
             row["peak_mib_sum"] = row.get("client_peak_mib")
             row["peak_anon_mib_sum"] = row.get("client_peak_anon_mib")
             row["peak_shmem_mib_sum"] = row.get("client_peak_shmem_mib")
-            row["peak_owned_mib_sum"] = mib(samplers[0][1].peak_anon
-                                            + samplers[0][1].peak_shmem)
+            row["peak_owned_mib_sum"] = mib(samplers[0][1].peak_anon + samplers[0][1].peak_shmem)
             row["io_write_mib_sum"] = mib(samplers[0][1].io.get("wbytes"))
             row["io_read_mib_sum"] = mib(samplers[0][1].io.get("rbytes"))
             row["end_anon_mib_sum"] = row.get("client_end_anon_mib")
@@ -4439,8 +5216,7 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
         for _k, _v in _therm1.items():
             row[f"{_k}_end"] = _v
         if "host_throttle_total_ms" in _therm0 and "host_throttle_total_ms" in _therm1:
-            row["host_throttled_ms"] = (_therm1["host_throttle_total_ms"]
-                                        - _therm0["host_throttle_total_ms"])
+            row["host_throttled_ms"] = _therm1["host_throttle_total_ms"] - _therm0["host_throttle_total_ms"]
         if server_cid:
             docker_rm(server_cid)
         for _c in sidecar_cids:
@@ -4464,8 +5240,10 @@ def lock_paths():
     locks. The second is the legacy path under the temporary directory, still taken so that an older
     runner, which holds only that one, excludes this one and is excluded by it."""
     home = pwd.getpwuid(os.getuid()).pw_dir
-    return [os.path.join(home, ".cache", "dbbench-runner.lock"),
-            os.path.join(tempfile.gettempdir(), "dbbench-runner.lock")]
+    return [
+        os.path.join(home, ".cache", "dbbench-runner.lock"),
+        os.path.join(tempfile.gettempdir(), "dbbench-runner.lock"),
+    ]
 
 
 def acquire_host_lock(paths=None):
@@ -4488,7 +5266,7 @@ def acquire_host_lock(paths=None):
     # re-pin rehearsal (2026-10-06) where every SESSION finds it: it was under
     # tempfile.gettempdir(), which follows $TMPDIR.
     held = []
-    for lock_path in (paths if paths is not None else lock_paths()):
+    for lock_path in paths if paths is not None else lock_paths():
         os.makedirs(os.path.dirname(lock_path) or ".", exist_ok=True)
         fh = open(lock_path, "a+")
         try:
@@ -4544,8 +5322,17 @@ def sweep_orphans(proc_root="/proc"):
     """Reap containers left by a previous crashed/killed runner. Only safe to
     call while holding the host locks (see acquire_host_lock), and it removes
     only what no live runner owns (split_orphans)."""
-    listing = sh(["docker", "ps", "-a", "--filter", "label=dbbench=1", "--format",
-                  '{{.ID}} {{.Names}} {{.Label "dbbench.runner"}}'])
+    listing = sh(
+        [
+            "docker",
+            "ps",
+            "-a",
+            "--filter",
+            "label=dbbench=1",
+            "--format",
+            '{{.ID}} {{.Names}} {{.Label "dbbench.runner"}}',
+        ]
+    )
     gone, kept = split_orphans(listing, os.getpid(), proc_root)
     for name, owner in kept:
         print(f"leaving {name} alone: it belongs to the live runner {owner}")
@@ -4592,7 +5379,7 @@ def split_cpuset(cpuset, n):
     one_range = "," not in str(cpuset) and "-" in str(cpuset)
     shards = []
     for w in range(n):
-        chunk = cpus[w * size:(w + 1) * size] if w < n - 1 else cpus[(n - 1) * size:]
+        chunk = cpus[w * size : (w + 1) * size] if w < n - 1 else cpus[(n - 1) * size :]
         shards.append(f"{chunk[0]}-{chunk[-1]}" if one_range else _cpuset_text(chunk))
     return shards
 
@@ -4609,19 +5396,30 @@ ARM_RUNS = {
     # CrateDB has no multi-statement transaction (its documentation: one statement is the unit), so the new-order and payment
     # transactions of the OLTP table are not expressible on it; the analytics table is (COMPARATORS.md "Not added, and why").
     "cratedb_tpc": {
-        "l1tpc": {"workloads": ("olap",), "scales": ("tpch1", "tpch10"),
-                  "title": "documents analytics, CrateDB (no multi-statement transaction, so no OLTP table)"},
+        "l1tpc": {
+            "workloads": ("olap",),
+            "scales": ("tpch1", "tpch10"),
+            "title": "documents analytics, CrateDB (no multi-statement transaction, so no OLTP table)",
+        },
     },
     # Redis keeps the data in memory under noeviction: the SF0.1 smoke put the server at 681 MiB for 600,572 line items (1.19 KB a
     # row with the JSON document and the SORTABLE index), so SF1 needs about 7 GB (fits the 14.4 GB maxmemory of the 16g cap) and
     # SF10 about 71 GB, far above the 28.8 GB of the 32g cap. The tpch10 cells are not queued.
     "redis_tpc": {
-        "l1tpc": {"workloads": ("oltp", "olap"), "scales": ("tpch1",),
-                  "title": "documents, Redis (in memory: tpch1 only, tpch10 does not fit the 32g cap)"},
+        "l1tpc": {
+            "workloads": ("oltp", "olap"),
+            "scales": ("tpch1",),
+            "title": "documents, Redis (in memory: tpch1 only, tpch10 does not fit the 32g cap)",
+        },
     },
     "arcadedb_imgdefaults_server": {
-        "l1tpc": {"workloads": ("oltp",), "scales": ("tpch10",), "reps": 3, "durability": "relaxed",
-                  "title": "documents OLTP, served ArcadeDB at the image's own JVM defaults, the 2M-part cell"},
+        "l1tpc": {
+            "workloads": ("oltp",),
+            "scales": ("tpch10",),
+            "reps": 3,
+            "durability": "relaxed",
+            "title": "documents OLTP, served ArcadeDB at the image's own JVM defaults, the 2M-part cell",
+        },
     },
 }
 
@@ -4641,9 +5439,17 @@ def restricted_arms(lane):
 # ArcadeDB arm is the vendor's `arcadedb-driver` (lean_http.OfficialSession). Every such arm also runs
 # the same cell on the lean HTTP client, as a twin job whose rows carry `arcadedb_http_client_role` = "sensitivity" and whose run_id ends
 # in `_clientlean`. The served SQL cells also run on the PostgreSQL wire (PGWIRE_SQL_ARMS, run_id ending `_clientpgwire`).
-ARCADEDB_HTTP_ARMS = ("arcadedb_server", "arcadedb_graph_server", "arcadedb_e2_server", "arcadedb_sparse_server",
-                      "arcadedb_sparse_server_fp32", "arcadedb_dense_server", "arcadedb_dense_server_int8",
-                      "arcadedb_ts_doc_server", "arcadedb_ts_native_server")
+ARCADEDB_HTTP_ARMS = (
+    "arcadedb_server",
+    "arcadedb_graph_server",
+    "arcadedb_e2_server",
+    "arcadedb_sparse_server",
+    "arcadedb_sparse_server_fp32",
+    "arcadedb_dense_server",
+    "arcadedb_dense_server_int8",
+    "arcadedb_ts_doc_server",
+    "arcadedb_ts_native_server",
+)
 SENSITIVITY_CLIENT = "lean"
 
 # THE POSTGRESQL-WIRE TWIN (DECISIONS #166, #171, #237; CAMPAIGN section 7 row 6). The served SQL cells below run a third time, as a twin job whose
@@ -4658,17 +5464,27 @@ PGWIRE_CLIENT = "pgwire"
 # hours to a pass; DECISIONS #166 sized the A/B as "a third of the hours". The large tier is the stage generator's own size definition (make_2611_stages
 # titles its stages "(small tier)" and "(large tier)"; an ENGINE tier is another thing); it lives here so the generator and build_jobs read one tuple.
 LARGE_SCALES = ("deep10m", "tpch10", "sf1full")
-PGWIRE_SQL_ARMS = {"l1": ("arcadedb_server",), "l1tpc": ("arcadedb_server",),
-                   "l3s": ("arcadedb_sparse_server", "arcadedb_sparse_server_fp32"),
-                   "l3d": ("arcadedb_dense_server", "arcadedb_dense_server_int8"),
-                   "l4": ("arcadedb_ts_doc_server", "arcadedb_ts_native_server")}
+PGWIRE_SQL_ARMS = {
+    "l1": ("arcadedb_server",),
+    "l1tpc": ("arcadedb_server",),
+    "l3s": ("arcadedb_sparse_server", "arcadedb_sparse_server_fp32"),
+    "l3d": ("arcadedb_dense_server", "arcadedb_dense_server_int8"),
+    "l4": ("arcadedb_ts_doc_server", "arcadedb_ts_native_server"),
+}
 # THE PLUGIN'S SETTINGS, EXPLICIT (the way EXPLICIT_SERVER_SETTINGS are): the plugin is opt-in (arcadedb.server.plugins is empty by default), so it is
 # named; every other value is the engine's own default, written out so the row records them and a changed default is visible. Only the twin's server
 # gets them (the headline and lean-twin servers run exactly what they ran), and the runner reads each back from the engine and refuses a cell whose
 # engine does not list or report it as written (`pgwire_settings_problems`).
 PGWIRE_PLUGIN_SETTING = "arcadedb.server.plugins=Postgres:com.arcadedb.postgres.PostgresProtocolPlugin"
-PGWIRE_SERVER_SETTINGS = (PGWIRE_PLUGIN_SETTING, "arcadedb.postgres.host=0.0.0.0", "arcadedb.postgres.port=5432", "arcadedb.postgres.ssl=DISABLED",
-                          "arcadedb.postgres.debug=false", "arcadedb.postgres.quotedIdentifiers=true", "arcadedb.postgres.queryMaxRows=1000000")
+PGWIRE_SERVER_SETTINGS = (
+    PGWIRE_PLUGIN_SETTING,
+    "arcadedb.postgres.host=0.0.0.0",
+    "arcadedb.postgres.port=5432",
+    "arcadedb.postgres.ssl=DISABLED",
+    "arcadedb.postgres.debug=false",
+    "arcadedb.postgres.quotedIdentifiers=true",
+    "arcadedb.postgres.queryMaxRows=1000000",
+)
 PGWIRE_PORT = 5432
 
 
@@ -4722,22 +5538,28 @@ def build_jobs(lanes, workloads_arg, scale=None):
                     continue
                 if not arm_runs(lane, wl, be):
                     continue
-                jobs.append({"lane": lane, "backend": be, "workload": wl,
-                             "script": script,
-                             "run_id": f"{lane}_{be}_{wl}"})
+                jobs.append(
+                    {"lane": lane, "backend": be, "workload": wl, "script": script, "run_id": f"{lane}_{be}_{wl}"}
+                )
                 if be in ARCADEDB_HTTP_ARMS:
                     head = jobs[-1]
-                    jobs.append({**head, "http_client": SENSITIVITY_CLIENT,
-                                 "run_id": f"{lane}_{be}_{wl}_client{SENSITIVITY_CLIENT}"})
+                    jobs.append(
+                        {
+                            **head,
+                            "http_client": SENSITIVITY_CLIENT,
+                            "run_id": f"{lane}_{be}_{wl}_client{SENSITIVITY_CLIENT}",
+                        }
+                    )
                     if be in PGWIRE_SQL_ARMS.get(lane, ()) and scale not in LARGE_SCALES:
-                        jobs.append({**head, "http_client": PGWIRE_CLIENT,
-                                     "run_id": f"{lane}_{be}_{wl}_client{PGWIRE_CLIENT}"})
+                        jobs.append(
+                            {**head, "http_client": PGWIRE_CLIENT, "run_id": f"{lane}_{be}_{wl}_client{PGWIRE_CLIENT}"}
+                        )
     if want:
         missing = want - {j["workload"] for j in jobs}
         if missing:
-            sys.exit(f"--workloads named {sorted(missing)}, which no selected "
-                     f"lane defines. Lanes {lanes} offer "
-                     f"{sorted({w for l in lanes for w in LANES[l][2]})}.")
+            sys.exit(
+                f"--workloads named {sorted(missing)}, which no selected lane defines. Lanes {lanes} offer {sorted({w for ln in lanes for w in LANES[ln][2]})}."
+            )
     return jobs
 
 
@@ -4754,30 +5576,39 @@ def keep_clients(jobs, clients):
 
 
 def main():
-    cpu_dma_latency_target()      # a malformed BENCH_CPU_DMA_LATENCY_US ends the run here, not inside a worker thread
+    cpu_dma_latency_target()  # a malformed BENCH_CPU_DMA_LATENCY_US ends the run here, not inside a worker thread
     ap = argparse.ArgumentParser()
     ap.add_argument("--lanes", default="l1")
-    ap.add_argument("--backends", default="",
-                    help="comma list to restrict backends (default: all in lane)")
-    ap.add_argument("--workloads", default="",
-                    help="comma list; empty (default) runs every workload the "
-                         "lane defines, which is the only safe default since "
-                         "lanes disagree on workload names")
-    ap.add_argument("--clients", default="all", choices=list(CLIENT_CHOICES),
-                    help="all (default) runs every job; pgwire runs only the PostgreSQL-wire sensitivity twins "
-                         "(a twin-only catch-up, DECISIONS #263); lean runs only the lean-HTTP-client twins (the rerun of the overlay "
-                         "files the headline and wire jobs overwrote, humemai/mmdbbench#62). A selection with no such twin runs nothing and exits 0.")
+    ap.add_argument("--backends", default="", help="comma list to restrict backends (default: all in lane)")
+    ap.add_argument(
+        "--workloads",
+        default="",
+        help="comma list; empty (default) runs every workload the lane defines, which is the only safe default since lanes disagree on workload names",
+    )
+    ap.add_argument(
+        "--clients",
+        default="all",
+        choices=list(CLIENT_CHOICES),
+        help="all (default) runs every job; pgwire runs only the PostgreSQL-wire sensitivity twins "
+        "(a twin-only catch-up, DECISIONS #263); lean runs only the lean-HTTP-client twins (the rerun of the overlay "
+        "files the headline and wire jobs overwrote, humemai/mmdbbench#62). A selection with no such twin runs nothing and exits 0.",
+    )
     ap.add_argument("--scale", default="tiny", choices=list(MEM_BY_SCALE))
-    ap.add_argument("--reps", type=int, default=3)   # the target n: the n=4 and n=5 passes are dropped (the owner, 2026-11-14)
-    ap.add_argument("--only-reps", default="",
-                    help="comma-separated rep numbers to run (e.g. '5' or '2,4'); "
-                         "empty = all 1..reps")
-    ap.add_argument("--skip-done-since", default="",
-                    help="ISO8601 UTC; skip (backend, rep) cells this results-file "
-                         "already records CLEAN at or after that instant. For "
-                         "resuming a long stage after an interruption without "
-                         "re-running finished cells. Errored and timed-out cells "
-                         "are NOT skipped -- they are exactly what a resume retries.")
+    ap.add_argument(
+        "--reps", type=int, default=3
+    )  # the target n: the n=4 and n=5 passes are dropped (the owner, 2026-11-14)
+    ap.add_argument(
+        "--only-reps", default="", help="comma-separated rep numbers to run (e.g. '5' or '2,4'); empty = all 1..reps"
+    )
+    ap.add_argument(
+        "--skip-done-since",
+        default="",
+        help="ISO8601 UTC; skip (backend, rep) cells this results-file "
+        "already records CLEAN at or after that instant. For "
+        "resuming a long stage after an interruption without "
+        "re-running finished cells. Errored and timed-out cells "
+        "are NOT skipped -- they are exactly what a resume retries.",
+    )
     # THE DURABILITY AXIS (DECISIONS #90). Every timed WRITE runs at both
     # settings, and most engines cannot switch per operation -- ArcadeDB's
     # txWalFlush is per database, SurrealDB's and QuestDB's are server flags --
@@ -4785,55 +5616,87 @@ def main():
     # workloads twice, once with each value; the reads and the bulk ingests run
     # at the relaxed default only, because an fsync per batch at ten million
     # vectors is hours and teaches nothing the write cells do not.
-    ap.add_argument("--durability", default="relaxed", choices=["relaxed", "strict"],
-                    help="durability class for this run (DECISIONS #90). "
-                         "strict makes every engine that HAS the knob wait for "
-                         "the disk at commit; the four that have none run "
-                         "unchanged and their rows declare it.")
+    ap.add_argument(
+        "--durability",
+        default="relaxed",
+        choices=["relaxed", "strict"],
+        help="durability class for this run (DECISIONS #90). "
+        "strict makes every engine that HAS the knob wait for "
+        "the disk at commit; the four that have none run "
+        "unchanged and their rows declare it.",
+    )
     ap.add_argument("--tier", default="paper", choices=["paper", "sweep"])
-    ap.add_argument("--workers", type=int, default=0,
-                    help="parallel workers on disjoint cpuset shards "
-                         "(sweep tier only; 0 = 1 for paper, 2 for sweep)")
-    ap.add_argument("--timeout", type=int, default=0,
-                    help="per-cell timeout override in seconds (0 = scale default)")
-    ap.add_argument("--mem", default="",
-                    help="container memory cap override (e.g. 52g). Pair it "
-                         "with --heap: a heap raised to the cap leaves no room "
-                         "for the driver, the corpus or JVM non-heap.")
-    ap.add_argument("--heap", default="",
-                    help="JVM heap override for this invocation (e.g. 36g). "
-                         "DIAGNOSTIC ONLY: it breaks the tier's heap policy, so "
-                         "rows produced under it are not comparable with the "
-                         "tier's own. Use --results-file to keep them out of "
-                         "runs.jsonl.")
+    ap.add_argument(
+        "--workers",
+        type=int,
+        default=0,
+        help="parallel workers on disjoint cpuset shards (sweep tier only; 0 = 1 for paper, 2 for sweep)",
+    )
+    ap.add_argument("--timeout", type=int, default=0, help="per-cell timeout override in seconds (0 = scale default)")
+    ap.add_argument(
+        "--mem",
+        default="",
+        help="container memory cap override (e.g. 52g). Pair it "
+        "with --heap: a heap raised to the cap leaves no room "
+        "for the driver, the corpus or JVM non-heap.",
+    )
+    ap.add_argument(
+        "--heap",
+        default="",
+        help="JVM heap override for this invocation (e.g. 36g). "
+        "DIAGNOSTIC ONLY: it breaks the tier's heap policy, so "
+        "rows produced under it are not comparable with the "
+        "tier's own. Use --results-file to keep them out of "
+        "runs.jsonl.",
+    )
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--driver", default="",
-                    help="run this script inside the cell instead of the lane's "
-                         "(e.g. dense_multipass_driver.py); needs --driver-out-dir")
-    ap.add_argument("--driver-out-dir", default="",
-                    help="results/ subdirectory the driver writes mp_<label>_b<rep>.json into (a served ArcadeDB arm: "
-                         "mp_<label>_client<lean|official|pgwire>_b<rep>.json, one file per client)")
-    ap.add_argument("--results-file", default="runs.jsonl",
-                    help="where rows are appended, relative to results/. Use a "
-                         "scratch file for smoke runs: the canonical rule takes "
-                         "the LATEST row per (lane, scale, workload, backend, "
-                         "rep), so an N=1 smoke at a paper scale silently "
-                         "supersedes rep 1 of a finished cell and the table "
-                         "then prints one smoke row beside four real ones.")
-    ap.add_argument("--build-only", action="store_true",
-                    help="stop each cell after build() and record only the load and index figures, with row_kind=build_only (post1_rows.py). "
-                         "Needs a results file named like runs_page_<pin>_2611_post<N>.jsonl: a build-only row is not a cell and must never "
-                         "sit in the pass's own rows file")
+    ap.add_argument(
+        "--driver",
+        default="",
+        help="run this script inside the cell instead of the lane's (e.g. dense_multipass_driver.py); needs --driver-out-dir",
+    )
+    ap.add_argument(
+        "--driver-out-dir",
+        default="",
+        help="results/ subdirectory the driver writes mp_<label>_b<rep>.json into (a served ArcadeDB arm: "
+        "mp_<label>_client<lean|official|pgwire>_b<rep>.json, one file per client)",
+    )
+    ap.add_argument(
+        "--results-file",
+        default="runs.jsonl",
+        help="where rows are appended, relative to results/. Use a "
+        "scratch file for smoke runs: the canonical rule takes "
+        "the LATEST row per (lane, scale, workload, backend, "
+        "rep), so an N=1 smoke at a paper scale silently "
+        "supersedes rep 1 of a finished cell and the table "
+        "then prints one smoke row beside four real ones.",
+    )
+    ap.add_argument(
+        "--build-only",
+        action="store_true",
+        help="stop each cell after build() and record only the load and index figures, with row_kind=build_only (post1_rows.py). "
+        "Needs a results file named like runs_page_<pin>_2611_post<N>.jsonl: a build-only row is not a cell and must never "
+        "sit in the pass's own rows file",
+    )
     args = ap.parse_args()
-    require_cpu_dma_latency_set(args.tier)       # before any job is built: an unset hold on a paper run would measure at 0 us (#232)
+    require_cpu_dma_latency_set(
+        args.tier
+    )  # before any job is built: an unset hold on a paper run would measure at 0 us (#232)
     if os.sep in args.results_file or args.results_file.startswith("."):
         ap.error("--results-file is a bare filename under results/")
     if args.build_only:
         if args.driver:
-            ap.error("--build-only and --driver exclude each other: an overlay driver times queries, there is nothing to stop after")
-        if not re.search(r"_post\d+\.jsonl$", args.results_file) and os.environ.get("BENCH_ALLOW_BUILD_ONLY_ANY_FILE") != "1":
-            ap.error("--build-only writes build-only rows, which are not cells: the results file must end in _post<N>.jsonl "
-                     "(runs_page_<pin>_2611_post1.jsonl), never the pass's own rows file")
+            ap.error(
+                "--build-only and --driver exclude each other: an overlay driver times queries, there is nothing to stop after"
+            )
+        if (
+            not re.search(r"_post\d+\.jsonl$", args.results_file)
+            and os.environ.get("BENCH_ALLOW_BUILD_ONLY_ANY_FILE") != "1"
+        ):
+            ap.error(
+                "--build-only writes build-only rows, which are not cells: the results file must end in _post<N>.jsonl "
+                "(runs_page_<pin>_2611_post1.jsonl), never the pass's own rows file"
+            )
         os.environ["BENCH_BUILD_ONLY"] = "1"
 
     if args.mem:
@@ -4865,9 +5728,11 @@ def main():
         host_ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
         need = workers * mem_bytes(MEM_BY_SCALE[args.scale])
         if need > host_ram * 0.85:
-            ap.error(f"{workers} workers x {MEM_BY_SCALE[args.scale]} = "
-                     f"{need/2**30:.0f}g exceeds 85% of host RAM "
-                     f"({host_ram/2**30:.0f}g) — this scale runs serially")
+            ap.error(
+                f"{workers} workers x {MEM_BY_SCALE[args.scale]} = "
+                f"{need / 2**30:.0f}g exceeds 85% of host RAM "
+                f"({host_ram / 2**30:.0f}g) — this scale runs serially"
+            )
     shards = split_cpuset(CPUSET, workers)
 
     lanes = args.lanes.split(",")
@@ -4892,20 +5757,31 @@ def main():
     # The corpus mount, named out loud and checked. DATA is what /data IS; a
     # lane that needs a corpus absent from it would otherwise fail one cell at a
     # time with a path that looks right from inside the container.
-    print(f"corpus mount: {DATA} -> /data:ro"
-          f"{'' if os.environ.get('BENCH_DATA') else '  (BENCH_DATA unset, defaulted)'}")
-    _missing = sorted({os.path.join(DATA, sub)
-                       for l in lanes if l in LANE_CORPUS
-                       for guard, sub in [LANE_CORPUS[l]]
-                       if guard() and not os.path.exists(os.path.join(DATA, sub))})
+    print(
+        f"corpus mount: {DATA} -> /data:ro{'' if os.environ.get('BENCH_DATA') else '  (BENCH_DATA unset, defaulted)'}"
+    )
+    _missing = sorted(
+        {
+            os.path.join(DATA, sub)
+            for ln in lanes
+            if ln in LANE_CORPUS
+            for guard, sub in [LANE_CORPUS[ln]]
+            if guard() and not os.path.exists(os.path.join(DATA, sub))
+        }
+    )
     if _missing:
-        sys.exit("corpus mount is missing what these lanes read:\n  "
-                 + "\n  ".join(_missing)
-                 + "\nSet BENCH_DATA to the host corpus root (currently "
-                 + (f"set to {os.environ['BENCH_DATA']}" if os.environ.get("BENCH_DATA")
-                    else "unset, so it defaulted to the in-repo data/")
-                 + "). Lane paths resolve INSIDE the container, so pointing a"
-                   " lane at a host path instead of fixing the mount cannot work.")
+        sys.exit(
+            "corpus mount is missing what these lanes read:\n  "
+            + "\n  ".join(_missing)
+            + "\nSet BENCH_DATA to the host corpus root (currently "
+            + (
+                f"set to {os.environ['BENCH_DATA']}"
+                if os.environ.get("BENCH_DATA")
+                else "unset, so it defaulted to the in-repo data/"
+            )
+            + "). Lane paths resolve INSIDE the container, so pointing a"
+            " lane at a host path instead of fixing the mount cannot work."
+        )
 
     jobs = build_jobs(lanes, workloads, scale=args.scale)
     if args.backends:
@@ -4913,8 +5789,10 @@ def main():
         jobs = [j for j in jobs if j["backend"] in keep]
     jobs = keep_clients(jobs, args.clients)
     if args.clients != "all" and not jobs:
-        print(f"[clients] --clients {args.clients}: no {args.clients} twin in lanes {lanes} at scale {args.scale}"
-              f"{' for backends ' + args.backends if args.backends else ''}: nothing to run")
+        print(
+            f"[clients] --clients {args.clients}: no {args.clients} twin in lanes {lanes} at scale {args.scale}"
+            f"{' for backends ' + args.backends if args.backends else ''}: nothing to run"
+        )
         sys.exit(0)
     # After filtering, so the check sees the backends that will actually run.
     if bool(args.driver) != bool(args.driver_out_dir):
@@ -4931,38 +5809,47 @@ def main():
     # reads it, and before the jobs are described.
     os.environ["BENCH_DURABILITY"] = args.durability
     if args.durability == "strict":
-        print(f"[durability] STRICT class (DECISIONS #90): every engine with the "
-              f"knob waits for the disk at commit; Neo4j, DuckDB, LadybugDB and "
-              f"the SurrealDB server have none and run unchanged.")
+        print(
+            "[durability] STRICT class (DECISIONS #90): every engine with the "
+            "knob waits for the disk at commit; Neo4j, DuckDB, LadybugDB and "
+            "the SurrealDB server have none and run unchanged."
+        )
     _require_engine_commit(args.tier, {j["backend"] for j in jobs})
     # THE HOST IS A ROW FIELD, not a page assumption (#74 item 3). A paper-tier
     # cell without it would write bench_host=None on every row and exit 0.
     if args.tier == "paper" and not os.environ.get("BENCH_HOST"):
-        raise SystemExit("REFUSING: BENCH_HOST is unset and this is a PAPER-tier run. "
-                         "Every row would record bench_host=None. Export BENCH_HOST=mini "
-                         "(the queue scripts do) or pass --tier sweep.")
-    if args.tier == "paper" and "l3s" in args.lanes.split(",") \
-            and os.environ.get("BENCH_SPARSE_SOURCE") != "bigann":
-        raise SystemExit("REFUSING: l3s at paper tier needs BENCH_SPARSE_SOURCE=bigann "
-                         "(the paper corpus, 8,841,823 x 30,109). BENCH_SPARSE_DATA "
-                         "alone selects nothing; see LANE_CORPUS.")
+        raise SystemExit(
+            "REFUSING: BENCH_HOST is unset and this is a PAPER-tier run. "
+            "Every row would record bench_host=None. Export BENCH_HOST=mini "
+            "(the queue scripts do) or pass --tier sweep."
+        )
+    if args.tier == "paper" and "l3s" in args.lanes.split(",") and os.environ.get("BENCH_SPARSE_SOURCE") != "bigann":
+        raise SystemExit(
+            "REFUSING: l3s at paper tier needs BENCH_SPARSE_SOURCE=bigann "
+            "(the paper corpus, 8,841,823 x 30,109). BENCH_SPARSE_DATA "
+            "alone selects nothing; see LANE_CORPUS."
+        )
     # Same trap, graph lane (2026-09-07, qCS): without BENCH_GRAPH_SOURCE=ldbc
     # l2_graph.py keeps the synthetic generator, whose scales are micro..large,
     # and every sf1/sf10 cell dies in 0.8 s on argparse. Ten error rows in the
     # campaign file for nothing. The campaign scripts exported it; the re-run did
     # not; nothing refused.
-    if args.tier == "paper" and "l2" in args.lanes.split(",") \
-            and args.scale.startswith("sf") \
-            and os.environ.get("BENCH_GRAPH_SOURCE") != "ldbc":
-        raise SystemExit("REFUSING: l2 at paper tier on an SF scale needs "
-                         "BENCH_GRAPH_SOURCE=ldbc (the LDBC-SNB projection under "
-                         "BENCH_GRAPH_DATA, default /data/ldbc); the synthetic "
-                         "generator does not know sf1/sf10.")
+    if (
+        args.tier == "paper"
+        and "l2" in args.lanes.split(",")
+        and args.scale.startswith("sf")
+        and os.environ.get("BENCH_GRAPH_SOURCE") != "ldbc"
+    ):
+        raise SystemExit(
+            "REFUSING: l2 at paper tier on an SF scale needs "
+            "BENCH_GRAPH_SOURCE=ldbc (the LDBC-SNB projection under "
+            "BENCH_GRAPH_DATA, default /data/ldbc); the synthetic "
+            "generator does not know sf1/sf10."
+        )
     _require_local_server_image()
     _require_engine_pin(jobs)
     only = {int(x) for x in args.only_reps.split(",") if x.strip()}
-    cells = [(j, r) for j in jobs for r in range(1, args.reps + 1)
-             if not only or r in only]
+    cells = [(j, r) for j in jobs for r in range(1, args.reps + 1) if not only or r in only]
     random.Random(args.seed).shuffle(cells)  # shuffled order even in serial tier
 
     # RESUME. There was none: a stage killed at cell 20 of 55 re-ran all 55, so
@@ -4992,8 +5879,9 @@ def main():
                     _done.add((_r.get("backend"), _r.get("rep"), _client_of_run_id(_r.get("run_id"))))
         _before = len(cells)
         cells = [(j, r) for (j, r) in cells if (j["backend"], r, j.get("http_client") or "") not in _done]
-        print(f"resume: {_before - len(cells)} of {_before} cells already clean "
-              f"since {args.skip_done_since}; {len(cells)} to run")
+        print(
+            f"resume: {_before - len(cells)} of {_before} cells already clean since {args.skip_done_since}; {len(cells)} to run"
+        )
         for _b, _r, _c in sorted(_done, key=lambda x: (str(x[0]), x[1] or 0, x[2])):
             print(f"    skip {_b} rep{_r}" + (f" ({_c} twin)" if _c else ""))
 
@@ -5009,8 +5897,7 @@ def main():
     # means a deviation is visible in the artifact of the run it affected,
     # rather than reconstructed from git afterwards.
     print_heap_policy()
-    print(f"{total} cell-runs (tier={args.tier}, scale={args.scale}, "
-          f"workers={workers}, shards={shards})")
+    print(f"{total} cell-runs (tier={args.tier}, scale={args.scale}, workers={workers}, shards={shards})")
 
     pending = list(cells)
     active_backends = set()
@@ -5020,8 +5907,7 @@ def main():
     def worker(shard):
         while True:
             with cv:
-                idx = next((i for i, (j, _) in enumerate(pending)
-                            if j["backend"] not in active_backends), None)
+                idx = next((i for i, (j, _) in enumerate(pending) if j["backend"] not in active_backends), None)
                 if idx is None:
                     if not pending:
                         return
@@ -5042,32 +5928,33 @@ def main():
                     row = run_cell(job, rep, args.scale, shard, args.tier, net_name)
                     _hold.stamp(row)
                     precell_gate_stamp(row)
-                    post1_rows.stamp_row(row)   # adds nothing unless BENCH_WHEEL_LABEL / BENCH_BUILD_ONLY is set (post1_rows.py)
+                    post1_rows.stamp_row(
+                        row
+                    )  # adds nothing unless BENCH_WHEEL_LABEL / BENCH_BUILD_ONLY is set (post1_rows.py)
             except Exception:
                 with cv:
                     raised.append(f"{job['lane']}_{job['backend']}_r{rep}")
-                    print(f"  RAISED {raised[-1]} ({shard}):\n"
-                          + traceback.format_exc(), flush=True)
+                    print(f"  RAISED {raised[-1]} ({shard}):\n" + traceback.format_exc(), flush=True)
                 continue
             finally:
                 with cv:
                     active_backends.discard(job["backend"])
                     cv.notify_all()
             row["manifest"] = ts
-            _AI.stamp_build(row, _ENGINE_BACKEND)   # a killed cell's row names the build its wheel is, not the JVM default
+            _AI.stamp_build(
+                row, _ENGINE_BACKEND
+            )  # a killed cell's row names the build its wheel is, not the JVM default
             if job.get("http_client") == PGWIRE_CLIENT and not row.get("error"):
                 pgwire_gate_stamp(row, os.path.join(RESULTS, args.results_file))
             # `or` rather than a dict default: an EMPTY error string is what
             # made thirty OOM kills look like blank successes.
-            status = (row.get("error")
-                      or ("ok" if row.get("rc") == 0 else "FAILED (no detail)"))[:60]
+            status = (row.get("error") or ("ok" if row.get("rc") == 0 else "FAILED (no detail)"))[:60]
             with cv:
                 rows.append(row)
                 jsonl.write(json.dumps(row) + "\n")
                 jsonl.flush()
                 done[0] += 1
-                print(f"  [{done[0]}/{total}] {row['run_id']} "
-                      f"{time.time()-t0:.1f}s ({shard}) -> {status}")
+                print(f"  [{done[0]}/{total}] {row['run_id']} {time.time() - t0:.1f}s ({shard}) -> {status}")
 
     raised = []
     threads = [threading.Thread(target=worker, args=(s,)) for s in shards]
@@ -5089,8 +5976,9 @@ def main():
     # cells must not report success. "wrote 30 rows" was true and meaningless
     # when all thirty were OOM-killed shells.
     if raised:
-        print(f"\n{len(raised)} cell-run(s) RAISED instead of returning a row "
-              f"(nothing recorded for them): {', '.join(raised[:10])}")
+        print(
+            f"\n{len(raised)} cell-run(s) RAISED instead of returning a row (nothing recorded for them): {', '.join(raised[:10])}"
+        )
     failed = [r for r in rows if r.get("error")]
     code = run_exit_code(rows, raised)
     if raised and not failed:
@@ -5102,7 +5990,9 @@ def main():
         if len(failed) > 10:
             print(f"  ... and {len(failed) - 10} more")
         if code == EXIT_PGWIRE_TWIN_ONLY:
-            print(f"only PostgreSQL-wire twin cell-runs failed: exit {code}, not 1 (a stage keeps the cell's headline rep clean)")
+            print(
+                f"only PostgreSQL-wire twin cell-runs failed: exit {code}, not 1 (a stage keeps the cell's headline rep clean)"
+            )
         sys.exit(code)
 
 

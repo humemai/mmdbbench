@@ -8,6 +8,7 @@ engine, the model and the checks all derive the same bytes without a file.
 The schedule is the churn of the ten growth steps as data: operation numbers 0 to M-1, each one transaction. The model replays it and knows the exact live set,
 with the version of every row, after every operation number. Nothing here talks to an engine.
 """
+
 import bisect
 import datetime
 import gzip
@@ -33,16 +34,24 @@ GENERATOR = "lifecycle_lane/1 splitmix64 standin"
 SEED = core.SEED
 M64 = (1 << 64) - 1
 ATTRS = ("court_full_name", "court_jurisdiction", "court_type", "date_filed")
-LEDGER_TOTAL = 1_000_000       # the two-row sum of INV4: every write transaction moves one unit from `a` to `b`, so a + b never changes
+LEDGER_TOTAL = (
+    1_000_000  # the two-row sum of INV4: every write transaction moves one unit from `a` to `b`, so a + b never changes
+)
 LEDGER_BASE = 500_000
 FIRST_DAY = datetime.date(1800, 1, 1).toordinal()
 LAST_DAY = datetime.date(2020, 12, 31).toordinal()
 
 # Twelve synthetic courts with a skewed share (1/rank), three types, three jurisdictions. Names say `Standin`: nothing here is a real court.
-COURTS = [(f"Standin Court {i + 1:02d}", "federal" if i < 4 else ("state" if i < 10 else "territorial"), ("supreme", "appellate", "trial")[i % 3])
-          for i in range(12)]
+COURTS = [
+    (
+        f"Standin Court {i + 1:02d}",
+        "federal" if i < 4 else ("state" if i < 10 else "territorial"),
+        ("supreme", "appellate", "trial")[i % 3],
+    )
+    for i in range(12)
+]
 _W = [1.0 / (i + 1) for i in range(len(COURTS))]
-CUM = [sum(_W[:i + 1]) / sum(_W) for i in range(len(COURTS))]
+CUM = [sum(_W[: i + 1]) / sum(_W) for i in range(len(COURTS))]
 COURT_TYPES = ("supreme", "appellate", "trial")
 
 
@@ -58,18 +67,18 @@ def h3(seed, a, b, c):
 
 
 def court_of(seed, cid, ver):
-    return min(bisect.bisect_left(CUM, (h3(seed, cid, ver, 1) >> 11) * 2.0 ** -53), len(COURTS) - 1)
+    return min(bisect.bisect_left(CUM, (h3(seed, cid, ver, 1) >> 11) * 2.0**-53), len(COURTS) - 1)
 
 
 def date_of(seed, cid):
     """The date of a case never changes with its version: an update rewrites the court attributes and the vector, as the design says (attributes and vector)."""
-    u = (h3(seed, cid, 0, 2) >> 11) * 2.0 ** -53
+    u = (h3(seed, cid, 0, 2) >> 11) * 2.0**-53
     return datetime.date.fromordinal(FIRST_DAY + int((LAST_DAY - FIRST_DAY) * (1.0 - u * u))).isoformat()
 
 
 def vector_of(seed, cid, ver, dim):
     """`dim` float32 values in [-1, 1) (not normalised: a numpy twin, `vectors_np`, gives the same bytes)."""
-    return struct.pack(f"<{dim}f", *[2.0 * ((h3(seed, cid, ver, 100 + k) >> 11) * 2.0 ** -53) - 1.0 for k in range(dim)])
+    return struct.pack(f"<{dim}f", *[2.0 * ((h3(seed, cid, ver, 100 + k) >> 11) * 2.0**-53) - 1.0 for k in range(dim)])
 
 
 def derive(seed, cid, ver, dim=0):
@@ -94,18 +103,21 @@ def check_row(seed, row, dim=0):
 def vectors_np(seed, ids, vers, dim):
     """Vectorised `vector_of` for arrays of ids and versions (float32, shape (n, dim)); equal to the scalar form bit for bit."""
     import numpy as np
+
     ids, vers = np.asarray(ids, dtype=np.uint64), np.asarray(vers, dtype=np.uint64)
     out = np.empty((len(ids), dim), dtype=np.float32)
     with np.errstate(over="ignore"):
+
         def m(x):
             x = x + np.uint64(0x9E3779B97F4A7C15)
             z = (x ^ (x >> np.uint64(30))) * np.uint64(0xBF58476D1CE4E5B9)
             z = (z ^ (z >> np.uint64(27))) * np.uint64(0x94D049BB133111EB)
             return z ^ (z >> np.uint64(31))
+
         base = m(m(np.full(len(ids), seed & M64, dtype=np.uint64)) ^ ids)
         for k in range(dim):
             z = m(base ^ vers ^ (np.uint64(100 + k) << np.uint64(20)))
-            out[:, k] = (2.0 * ((z >> np.uint64(11)).astype(np.float64) * 2.0 ** -53) - 1.0).astype(np.float32)
+            out[:, k] = (2.0 * ((z >> np.uint64(11)).astype(np.float64) * 2.0**-53) - 1.0).astype(np.float32)
     return out
 
 
@@ -117,16 +129,27 @@ def query_vectors(seed, count, dim):
 
 # ---------------------------------------------------------------- the source (the shared Caselaw manifest, design 3.6)
 
+
 class StandinSource:
     """Rows of the shared manifest in manifest order. The real source is read from the files of design 3.6; it is not written here (PLACEHOLDER, PREREG 11)."""
+
     kind = KIND
 
     def __init__(self, n, dim, seed=SEED):
         self.n, self.dim, self.seed = n, dim, seed
 
     def manifest(self):
-        return {"kind": KIND, "source": SOURCE, "generator": GENERATOR, "seed": self.seed, "rows": self.n, "dim": self.dim, "attributes": list(ATTRS),
-                "courts": len(COURTS), "note": "synthetic stand-in of the shape of the Caselaw single-vector set; not the data of the vector lane"}
+        return {
+            "kind": KIND,
+            "source": SOURCE,
+            "generator": GENERATOR,
+            "seed": self.seed,
+            "rows": self.n,
+            "dim": self.dim,
+            "attributes": list(ATTRS),
+            "courts": len(COURTS),
+            "note": "synthetic stand-in of the shape of the Caselaw single-vector set; not the data of the vector lane",
+        }
 
     def rows(self, lo, hi, with_vector=True):
         for i in range(lo, min(hi, self.n)):
@@ -135,22 +158,29 @@ class StandinSource:
 
 # ---------------------------------------------------------------- parameters and the schedule
 
+
 @dataclass(frozen=True)
 class Params:
     n: int
     dim: int = 16
     seed: int = SEED
-    batch: int = 100                    # rows per insert transaction (part of the registration)
+    batch: int = 100  # rows per insert transaction (part of the registration)
     steps: int = 10
-    mix: tuple = (10, 2, 1)             # insert percent of N, update percent of live rows, delete percent of live rows, per step (10 : 2 : 1, a designed mix, evidence designed)
-    expire_share: int = 1               # percent of live rows an expiry removes
+    mix: tuple = (
+        10,
+        2,
+        1,
+    )  # insert percent of N, update percent of live rows, delete percent of live rows, per step (10 : 2 : 1, a designed mix, evidence designed)
+    expire_share: int = 1  # percent of live rows an expiry removes
     expire_steps: tuple = (3, 6, 9)
     maintain_steps: tuple = (5, 10)
-    checkpoint_steps: tuple = ()        # only the kill life has these (window 5 of the kill windows)
+    checkpoint_steps: tuple = ()  # only the kill life has these (window 5 of the kill windows)
     restart_steps: tuple = (5, 10)
-    timed_per_kind: int = 1000          # single-row operations timed per kind per step; the rest are applied untimed in the same order
-    queries: int = 100                  # held-out vector queries
-    point_gets: int = 200               # ids of the point get probe
+    timed_per_kind: int = (
+        1000  # single-row operations timed per kind per step; the rest are applied untimed in the same order
+    )
+    queries: int = 100  # held-out vector queries
+    point_gets: int = 200  # ids of the point get probe
     k: int = 10
 
     def as_dict(self):
@@ -161,7 +191,7 @@ class Params:
         return cls(**{k: (tuple(v) if isinstance(v, list) else v) for k, v in d.items()})
 
 
-PROFILES = {   # n, batch and dim of the profiles. smoke and micro exist for tests and the smoke; small and large are the sizes of design 3.11 (1,000,000 and 3,000,000)
+PROFILES = {  # n, batch and dim of the profiles. smoke and micro exist for tests and the smoke; small and large are the sizes of design 3.11 (1,000,000 and 3,000,000)
     "smoke": dict(n=1_000, batch=10, dim=8, timed_per_kind=20, queries=10, point_gets=20),
     "micro": dict(n=20_000, batch=100, dim=16, timed_per_kind=200, queries=20, point_gets=100),
     "small": dict(n=1_000_000, batch=100, dim=16),
@@ -176,13 +206,28 @@ def params_of(profile, **over):
 def kill_life(p, kill_steps=3):
     """The life that is killed: the first three growth steps, with the maintenance command and a checkpoint after every step so that all five windows exist."""
     steps = tuple(range(1, kill_steps + 1))
-    return Params(**{**p.as_dict(), "steps": kill_steps, "maintain_steps": steps, "checkpoint_steps": steps, "restart_steps": (), "expire_steps": tuple(s for s in p.expire_steps if s <= kill_steps),
-                     "mix": tuple(p.mix)})
+    return Params(
+        **{
+            **p.as_dict(),
+            "steps": kill_steps,
+            "maintain_steps": steps,
+            "checkpoint_steps": steps,
+            "restart_steps": (),
+            "expire_steps": tuple(s for s in p.expire_steps if s <= kill_steps),
+            "mix": tuple(p.mix),
+        }
+    )
 
 
 KINDS_TIMED = ("insert", "update", "delete")
-WRITE_KINDS = ("insert", "update", "delete", "expire")      # a write op is one transaction and moves one unit of the ledger
-WINDOW_OF = {"insert": "batch insert", "update": "update", "delete": "delete batch", "maintain": "maintenance", "checkpoint": "index build or checkpoint"}
+WRITE_KINDS = ("insert", "update", "delete", "expire")  # a write op is one transaction and moves one unit of the ledger
+WINDOW_OF = {
+    "insert": "batch insert",
+    "update": "update",
+    "delete": "delete batch",
+    "maintain": "maintenance",
+    "checkpoint": "index build or checkpoint",
+}
 WINDOWS = ("batch insert", "update", "delete batch", "maintenance", "index build or checkpoint")
 
 
@@ -200,7 +245,14 @@ class Schedule:
         """Deterministic bytes (gzip with a zero timestamp, sorted keys): the file is the artifact, its SHA-256 is recorded, a seed alone is not trusted."""
         with open(path, "wb") as raw:
             with gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0, compresslevel=6) as gz:
-                gz.write((json.dumps({"header": self.params.as_dict(), "kind": KIND, "ops": len(self.ops)}, sort_keys=True) + "\n").encode())
+                gz.write(
+                    (
+                        json.dumps(
+                            {"header": self.params.as_dict(), "kind": KIND, "ops": len(self.ops)}, sort_keys=True
+                        )
+                        + "\n"
+                    ).encode()
+                )
                 for o in self.ops:
                     gz.write((json.dumps(o, sort_keys=True, separators=(",", ":")) + "\n").encode())
 
@@ -253,9 +305,9 @@ def generate(p):
             add(s, "maintain")
         if s in p.checkpoint_steps:
             add(s, "checkpoint")
-        for kind in KINDS_TIMED:    # the timed sample: `timed_per_kind` single operations per kind and step, drawn by seed; one-off operations are always timed
+        for kind in KINDS_TIMED:  # the timed sample: `timed_per_kind` single operations per kind and step, drawn by seed; one-off operations are always timed
             idx = [o for o in ops[first:] if o["k"] == kind]
-            for o in (rng.sample(idx, min(len(idx), p.timed_per_kind)) if idx else []):
+            for o in rng.sample(idx, min(len(idx), p.timed_per_kind)) if idx else []:
                 o["t"] = 1
         for o in ops[first:]:
             if o["k"] in ("expire", "maintain", "checkpoint"):
@@ -264,6 +316,7 @@ def generate(p):
 
 
 # ---------------------------------------------------------------- the model
+
 
 def entry(i, v):
     return mix64((i << 24) ^ v ^ 0x5DEECE66D)
@@ -382,8 +435,16 @@ def write_inputs(root, profile, seed=SEED, log=print, **over):
         s.write(path)
         files[os.path.relpath(path, root)] = {**file_record(path, root), "ops": len(s)}
         log(f"schedule {name}: {len(s)} operations, {files[os.path.relpath(path, root)]['bytes']} bytes")
-    man = {"dataset": SOURCE, "kind": KIND, "generator": GENERATOR, "profile": profile, "seed": seed, "params": p.as_dict(), "source": StandinSource(p.n, p.dim, seed).manifest(),
-           "files": files}
+    man = {
+        "dataset": SOURCE,
+        "kind": KIND,
+        "generator": GENERATOR,
+        "profile": profile,
+        "seed": seed,
+        "params": p.as_dict(),
+        "source": StandinSource(p.n, p.dim, seed).manifest(),
+        "files": files,
+    }
     with open(os.path.join(root, "inputs.json"), "w") as fh:
         json.dump(man, fh, indent=1, sort_keys=True)
     return man

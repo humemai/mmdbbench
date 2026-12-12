@@ -11,6 +11,7 @@ One line per case: `PASS|FAIL|ERROR case client text`, then one VERDICT line. Ex
   FAIL   the engine returned a different result, or an error (its SQLSTATE and message are in the text). Never hidden.
   ERROR  the corpus could not judge the case: the reference itself failed, or the case file is wrong.
 """
+
 import argparse
 import collections
 import datetime
@@ -97,16 +98,28 @@ def run_statement(conn, case, sql):
                 if cur.description is None:
                     out = {"rows": [], "types": None, "names": None, "rowcount": cur.rowcount}
                 else:
-                    out = {"rows": [tuple(r) for r in cur.fetchall()], "types": [c.type_code for c in cur.description],
-                           "names": [c.name for c in cur.description], "rowcount": cur.rowcount}
+                    out = {
+                        "rows": [tuple(r) for r in cur.fetchall()],
+                        "types": [c.type_code for c in cur.description],
+                        "names": [c.name for c in cur.description],
+                        "rowcount": cur.rowcount,
+                    }
         out.update(ok=True, ms=(time.perf_counter() - t0) * 1000)
         return out
     except psycopg.Error as e:
-        return {"ok": False, "sqlstate": e.sqlstate, "message": " ".join(str(e).split()),
-                "ms": (time.perf_counter() - t0) * 1000}
+        return {
+            "ok": False,
+            "sqlstate": e.sqlstate,
+            "message": " ".join(str(e).split()),
+            "ms": (time.perf_counter() - t0) * 1000,
+        }
     except Exception as e:  # a protocol-level surprise (bad bytes, closed socket): still a recorded failure
-        return {"ok": False, "sqlstate": None, "message": f"{type(e).__name__}: {' '.join(str(e).split())}",
-                "ms": (time.perf_counter() - t0) * 1000}
+        return {
+            "ok": False,
+            "sqlstate": None,
+            "message": f"{type(e).__name__}: {' '.join(str(e).split())}",
+            "ms": (time.perf_counter() - t0) * 1000,
+        }
 
 
 class Engine:
@@ -120,8 +133,12 @@ class Engine:
             return {"ok": True, "ms": (time.perf_counter() - t0) * 1000}
         except Exception as e:
             self.conn = None
-            return {"ok": False, "sqlstate": getattr(e, "sqlstate", None), "message": " ".join(str(e).split()),
-                    "ms": (time.perf_counter() - t0) * 1000}
+            return {
+                "ok": False,
+                "sqlstate": getattr(e, "sqlstate", None),
+                "message": " ".join(str(e).split()),
+                "ms": (time.perf_counter() - t0) * 1000,
+            }
 
     def alive(self):
         if self.conn is None or self.conn.closed or self.conn.broken:
@@ -210,6 +227,7 @@ def timing_text(ref, got):
     def fmt(res):
         times = res.get("ms_all") or [res["ms"]]
         return f"{statistics.median(times):.2f} ms p50 of {len(times)}" if len(times) > 1 else f"{times[0]:.2f} ms"
+
     return f"[postgres {fmt(ref)}; arcadedb {fmt(got)}]"
 
 
@@ -226,8 +244,10 @@ def main():
     if not cases:
         sys.exit(f"no cases found in {args.cases}")
     ref, eng = Engine("postgres", args.reference), Engine("arcadedb", args.engine)
-    print(f"# client {CLIENT} {psycopg.__version__} (libpq {psycopg.pq.version()}), repeat {args.repeat}, "
-          f"{datetime.datetime.now(datetime.timezone.utc):%Y-%m-%d %H:%M} UTC")
+    print(
+        f"# client {CLIENT} {psycopg.__version__} (libpq {psycopg.pq.version()}), repeat {args.repeat}, "
+        f"{datetime.datetime.now(datetime.timezone.utc):%Y-%m-%d %H:%M} UTC"
+    )
     records, tally = [], collections.Counter()
 
     cref, ceng = ref.connect(), eng.connect()
@@ -238,8 +258,14 @@ def main():
         print(f"ERROR connect {CLIENT} the reference refused the connection: {cref['message'][:200]}")
         sys.exit(2)
     connect_verdict = "PASS" if ceng["ok"] else "FAIL"
-    print(f"{connect_verdict} connect {CLIENT} " + (f"[postgres {cref['ms']:.2f} ms; arcadedb {ceng['ms']:.2f} ms]"
-          if ceng["ok"] else f"SQLSTATE {ceng['sqlstate']}: {ceng['message'][:240]}"))
+    print(
+        f"{connect_verdict} connect {CLIENT} "
+        + (
+            f"[postgres {cref['ms']:.2f} ms; arcadedb {ceng['ms']:.2f} ms]"
+            if ceng["ok"]
+            else f"SQLSTATE {ceng['sqlstate']}: {ceng['message'][:240]}"
+        )
+    )
 
     for case in cases:
         if "error" in case:
@@ -254,14 +280,24 @@ def main():
                 text += f" ({note})"
         tally[verdict] += 1
         print(f"{verdict} {case['name']} {CLIENT} {text}")
-        records.append({"case": case["name"], "client": CLIENT, "verdict": verdict, "text": text,
-                        "sql": case["sql"], "ordered": case["ordered"],
-                        "postgres": r, "arcadedb": g})
+        records.append(
+            {
+                "case": case["name"],
+                "client": CLIENT,
+                "verdict": verdict,
+                "text": text,
+                "sql": case["sql"],
+                "ordered": case["ordered"],
+                "postgres": r,
+                "arcadedb": g,
+            }
+        )
         sys.stdout.flush()
 
     client_verdict = "PASS" if connect_verdict == "PASS" and tally["PASS"] == len(cases) else "FAIL"
-    print(f"VERDICT {CLIENT} {client_verdict} connect={connect_verdict} cases={len(cases)} PASS={tally['PASS']} "
-          f"FAIL={tally['FAIL']} ERROR={tally['ERROR']}")
+    print(
+        f"VERDICT {CLIENT} {client_verdict} connect={connect_verdict} cases={len(cases)} PASS={tally['PASS']} FAIL={tally['FAIL']} ERROR={tally['ERROR']}"
+    )
     if args.json:
         with open(args.json, "w", encoding="utf-8") as fh:
             for rec in records:

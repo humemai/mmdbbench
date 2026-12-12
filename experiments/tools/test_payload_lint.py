@@ -1,5 +1,6 @@
 """Test of payload_lint.py: each rule fires on a payload that has the defect of #124 or #197 and stays quiet on one that does not, and the committed payload
 has no failing finding (the way the lint job runs it)."""
+
 import json
 import subprocess
 import sys
@@ -11,15 +12,42 @@ import payload_lint as L  # noqa: E402
 
 
 def good():
-    entry = lambda backend, label, dep="embedded", **m: {"backend": backend, "deployment": dep, "scale_label": label, "metrics": m}
-    stat = lambda v: {"median": v, "min": v, "max": v, "n": 3}
-    return {"tables": [{
-        "id": "l3d", "title": "Dense vector search", "dataset": "LDBC-SNB, SF1 and SF10",
-        "sizes": [{"id": "sf1", "label": "Small: SF1 (10k people)"}, {"id": "sf10", "label": "Large: SF10 (66k people)"}],
-        "entries": [entry("A", "Small: SF1 (10k people)", **{"warm p50 ms": stat(1.0), "warm p99 ms": stat(2.0), "recall@10": stat(0.97)})],
-        "declared_absences": [{"backend": "B", "kind": "censored", "why": "B at 10M vectors: the cell exceeded its 2.035 h budget"}],
-        "source_paths": ["experiments/results/dense_mp5_<pin>"], "source_urls": ["https://x/dense_mp5_<pin>"]}],
-        "pending_tables": {"l4": "Still being measured."}}
+    def entry(backend, label, dep="embedded", **m):
+        return {"backend": backend, "deployment": dep, "scale_label": label, "metrics": m}
+
+    def stat(v):
+        return {"median": v, "min": v, "max": v, "n": 3}
+
+    return {
+        "tables": [
+            {
+                "id": "l3d",
+                "title": "Dense vector search",
+                "dataset": "LDBC-SNB, SF1 and SF10",
+                "sizes": [
+                    {"id": "sf1", "label": "Small: SF1 (10k people)"},
+                    {"id": "sf10", "label": "Large: SF10 (66k people)"},
+                ],
+                "entries": [
+                    entry(
+                        "A",
+                        "Small: SF1 (10k people)",
+                        **{"warm p50 ms": stat(1.0), "warm p99 ms": stat(2.0), "recall@10": stat(0.97)},
+                    )
+                ],
+                "declared_absences": [
+                    {
+                        "backend": "B",
+                        "kind": "censored",
+                        "why": "B at 10M vectors: the cell exceeded its 2.035 h budget",
+                    }
+                ],
+                "source_paths": ["experiments/results/dense_mp5_<pin>"],
+                "source_urls": ["https://x/dense_mp5_<pin>"],
+            }
+        ],
+        "pending_tables": {"l4": "Still being measured."},
+    }
 
 
 def rules(payload, severity=None):
@@ -35,7 +63,7 @@ def test_placeholder_text_is_an_error_but_the_pin_directory_is_not():
     p["tables"][0]["conditions"] = ["the value is undefined for {engine}", "a <pin> in prose", "NaN"]
     found = [f for f in L.lint(p) if f[1] == "placeholder"]
     assert len(found) == 4 and all(f[0] == "error" for f in found)
-    assert not [f for f in L.lint(good()) if f[1] == "placeholder"]          # `<pin>` inside source_paths and source_urls
+    assert not [f for f in L.lint(good()) if f[1] == "placeholder"]  # `<pin>` inside source_paths and source_urls
 
 
 def test_numeric_oddities():
@@ -51,24 +79,28 @@ def test_numeric_oddities():
 def test_a_contradicting_pair_of_absences_is_an_error_only_at_one_size():
     p = good()
     t = p["tables"][0]
-    t["declared_absences"] = [{"backend": "B", "kind": "not measured", "why": "B is not measured at 10M vectors"},
-                              {"backend": "B", "kind": "failed", "why": "B failed inside its budget at 10M vectors"}]
+    t["declared_absences"] = [
+        {"backend": "B", "kind": "not measured", "why": "B is not measured at 10M vectors"},
+        {"backend": "B", "kind": "failed", "why": "B failed inside its budget at 10M vectors"},
+    ]
     assert rules(p) == ["contradiction"]
     t["declared_absences"][1]["why"] = "B failed inside its budget at 1M vectors"
     assert rules(p) == []
-    t["declared_absences"][1]["why"] = "B failed inside its budget"                       # names no size: speaks for all of them
+    t["declared_absences"][1]["why"] = "B failed inside its budget"  # names no size: speaks for all of them
     assert rules(p) == ["contradiction"]
 
 
 def test_labels():
     p = good()
-    p["tables"][0]["sizes"] = [{"id": "sf1", "label": "Small: SF1 (10k people)"}]        # the title still says SF10
+    p["tables"][0]["sizes"] = [{"id": "sf1", "label": "Small: SF1 (10k people)"}]  # the title still says SF10
     assert rules(p) == ["label"]
     p = good()
     p["tables"][0]["sizes"][0]["label"] = "SF1 (10k people)"
     assert "label" in rules(p)
     p = good()
-    p["tables"][0]["entries"].append({"backend": "A", "deployment": "server", "scale_label": "Large: SF10 (66k people)", "metrics": {}})
+    p["tables"][0]["entries"].append(
+        {"backend": "A", "deployment": "server", "scale_label": "Large: SF10 (66k people)", "metrics": {}}
+    )
     assert "one backend with two deployments" in " ".join(f[3] for f in L.lint(p))
 
 
@@ -81,20 +113,34 @@ def test_pending_table_is_not_also_printed():
 
 def test_budget_forms_fail_a_payload_the_exporter_wrote_and_warn_on_a_restated_one(tmp_path):
     p = good()
-    p["tables"][0]["conditions"] = ["exceeded its 2.035 hour budget", "`>30m` means past the cap", "`>2h`", "its 300 s budget", "2.035 h", "30 min"]
+    p["tables"][0]["conditions"] = [
+        "exceeded its 2.035 hour budget",
+        "`>30m` means past the cap",
+        "`>2h`",
+        "its 300 s budget",
+        "2.035 h",
+        "30 min",
+    ]
     found = L.lint(p)
     assert [f[0] for f in found] == ["warning"] * 3 and {f[1] for f in found} == {"budget-form"}
     f = tmp_path / "p.json"
     f.write_text(json.dumps(p))
-    assert L.main([str(f)]) == 1                                    # #197: the exporter writes the new forms, so the old ones fail
-    p["restated"] = {"on": "2026-11-25"}                            # the payload of the last landing, restated: it keeps the old marks
+    assert L.main([str(f)]) == 1  # #197: the exporter writes the new forms, so the old ones fail
+    p["restated"] = {"on": "2026-11-25"}  # the payload of the last landing, restated: it keeps the old marks
     f.write_text(json.dumps(p))
     assert L.main([str(f)]) == 0 and L.main([str(f), "--strict"]) == 1
 
 
 def test_the_new_forms_pass_strict(tmp_path):
     p = good()
-    p["tables"][0]["conditions"] = ["exceeded its 2.035 h budget", "`>30 min` and `>2 h` mean past the cap", "its 300 s budget", "0.5 h", "30 min", "one-hour range"]
+    p["tables"][0]["conditions"] = [
+        "exceeded its 2.035 h budget",
+        "`>30 min` and `>2 h` mean past the cap",
+        "its 300 s budget",
+        "0.5 h",
+        "30 min",
+        "one-hour range",
+    ]
     f = tmp_path / "p.json"
     f.write_text(json.dumps(p))
     assert L.lint(p) == [] and L.main([str(f), "--strict"]) == 0

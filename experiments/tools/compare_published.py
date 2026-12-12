@@ -12,6 +12,7 @@ fields, and between engines run on your machine, not the absolute values (see "C
 The published rows of an ArcadeDB arm exist for two builds of one release, `jvm` and `native`; the build is read from your row
 (`engine_backend`), or given with `--engine-backend`. Only rows of your durability class (`durability_class`) and with `rc == 0` are used.
 """
+
 import argparse
 import json
 import os
@@ -29,7 +30,7 @@ def load_row(path):
     with open(path, encoding="utf-8") as f:
         text = f.read().strip()
     if text.startswith("RESULT "):
-        text = text[len("RESULT "):]
+        text = text[len("RESULT ") :]
     return json.loads(text)
 
 
@@ -86,13 +87,19 @@ def main(argv=None):
     args = ap.parse_args(argv)
     row = load_row(args.row)
     eb = args.engine_backend or row.get("engine_backend")
-    pub = published(args.csv, args.lane, args.backend, args.scale, args.workload, eb, row.get("durability_class"), row.get("gav"))
+    pub = published(
+        args.csv, args.lane, args.backend, args.scale, args.workload, eb, row.get("durability_class"), row.get("gav")
+    )
     if pub.empty:
-        print(f"no published rows for lane={args.lane} backend={args.backend} scale={args.scale} workload={args.workload} "
-              f"engine_backend={eb}", file=sys.stderr)
+        print(
+            f"no published rows for lane={args.lane} backend={args.backend} scale={args.scale} workload={args.workload} engine_backend={eb}",
+            file=sys.stderr,
+        )
         return 1
-    print(f"published: {len(pub)} rows, durability_class {row.get('durability_class')}, engine_version {sorted(set(pub['engine_version'].dropna().astype(str)))}, "
-          f"host {sorted(set(pub['bench_host'].dropna().astype(str)))}; yours: engine_version {row.get('engine_version')}")
+    print(
+        f"published: {len(pub)} rows, durability_class {row.get('durability_class')}, engine_version {sorted(set(pub['engine_version'].dropna().astype(str)))}, "
+        f"host {sorted(set(pub['bench_host'].dropna().astype(str)))}; yours: engine_version {row.get('engine_version')}"
+    )
     print(f"{'field':36} {'yours':>12} {'published':>12} {'n':>3} {'ratio':>7}")
     for key, mine, med, n, ratio in compare(row, pub):
         print(f"{key:36} {mine:12.3f} {med:12.3f} {n:3d} {ratio:7.2f}")

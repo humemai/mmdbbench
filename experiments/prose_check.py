@@ -37,6 +37,7 @@ recomputing: the check must not be able to invent an answer.
 The results page is not a target any more: it is built from a run's files (page_build.py) and types no number (PAGE-SPEC-v2.md), so
 there is no hand-written page prose to check. The `ts` kind below stays for a TypeScript page that someone writes prose in again.
 """
+
 import argparse
 import os
 import pathlib
@@ -56,13 +57,19 @@ import sys
 # silently counted as clean: "no numbers found" and "no file" are different
 # facts, and only one of them is good news.
 TARGETS = [
-    {"name": "arxiv", "env": "BENCH_ARXIV_TEX",  "kind": "tex", "gates": False,
-     "default": "~/repos/humemai/arcadedb-paper/paper.tex"},
+    {
+        "name": "arxiv",
+        "env": "BENCH_ARXIV_TEX",
+        "kind": "tex",
+        "gates": False,
+        "default": "~/repos/humemai/arcadedb-paper/paper.tex",
+    },
 ]
 
 
 def target_path(t):
     return pathlib.Path(os.path.expanduser(os.environ.get(t["env"], t["default"])))
+
 
 # NOT RESULTS, so no claim can back them. Each needs a reason, because an
 # allowlist without reasons is how a real result gets quietly excused.
@@ -74,8 +81,8 @@ NOT_A_RESULT = {
     "10": "corpus tier label",
     "1": "corpus tier label (1M)",
     "0.4": "Elasticsearch's OWN documented relative error for its ~9-bit sparse "
-           "weight encoding; an external vendor fact the page cites, not a "
-           "measurement of ours, so no selector of ours can produce it",
+    "weight encoding; an external vendor fact the page cites, not a "
+    "measurement of ours, so no selector of ours can produce it",
 }
 
 # A number in prose is a RESULT if it carries one of these units, or is written as
@@ -92,7 +99,7 @@ def load_claim_values():
     sys.path.insert(0, str(pathlib.Path(__file__).parent))
     try:
         import claims_check as C
-    except Exception as exc:                      # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         print(f"cannot import claims_check: {exc}", file=sys.stderr)
         raise SystemExit(2)
     out = []
@@ -100,8 +107,10 @@ def load_claim_values():
         if len(claim) >= 3 and isinstance(claim[1], (int, float)):
             out.append((claim[0], float(claim[1]), float(claim[2] or 0)))
     if not out:
-        print("claims_check.CLAIMS parsed to nothing; refusing to report a clean "
-              "page on an empty claim list", file=sys.stderr)
+        print(
+            "claims_check.CLAIMS parsed to nothing; refusing to report a clean page on an empty claim list",
+            file=sys.stderr,
+        )
         raise SystemExit(2)
     return out
 
@@ -118,15 +127,15 @@ def prepare(text, kind):
     """
     if kind != "tex":
         return text
-    text = re.sub(r"(?m)^\s*%.*$", "", text)                 # comment lines
+    text = re.sub(r"(?m)^\s*%.*$", "", text)  # comment lines
     # ONE backslash, not two. LaTeX escapes a literal percent as \%, so a
     # lookbehind for two backslashes does not fire on it and this regex treats
     # "95.1\%" as the start of a comment -- silently deleting the rest of the
     # sentence, and with it every number in it. That is the failure mode a gate
     # must not have: it reported clean because it had eaten the evidence.
-    text = re.sub(r"(?<!\\)%.*$", "", text, flags=re.M)      # trailing comments
-    text = re.sub(r"\\input\{[^}]*\}", "", text)              # generated tables
-    text = re.sub(r"\\num\{([^}]*)\}", r"\1", text)           # unwrap siunitx
+    text = re.sub(r"(?<!\\)%.*$", "", text, flags=re.M)  # trailing comments
+    text = re.sub(r"\\input\{[^}]*\}", "", text)  # generated tables
+    text = re.sub(r"\\num\{([^}]*)\}", r"\1", text)  # unwrap siunitx
     # LaTeX writes a literal percent as \%, which the result regex would not
     # match: 95.1\% would scan as the bare number 95.1 with no unit and be
     # dropped. A missed number is worse than a false alarm here, because the
@@ -195,11 +204,11 @@ def near_duplicate_conditions(payload_path, ratio=0.80):
     """
     import difflib
     import json as _json
+
     data = _json.loads(pathlib.Path(payload_path).read_text())
     pairs = []
     for table in data.get("tables", []):
-        texts = [c if isinstance(c, str) else str(c.get("text", ""))
-                 for c in table.get("conditions", [])]
+        texts = [c if isinstance(c, str) else str(c.get("text", "")) for c in table.get("conditions", [])]
         for i in range(len(texts)):
             for j in range(i + 1, len(texts)):
                 r = difflib.SequenceMatcher(None, texts[i], texts[j]).ratio()
@@ -209,10 +218,10 @@ def near_duplicate_conditions(payload_path, ratio=0.80):
     if not pairs:
         print(f"no condition pairs above {ratio:.2f} in {pathlib.Path(payload_path).name}")
         return 0
-    print(f"{len(pairs)} near-identical condition pair(s) in "
-          f"{pathlib.Path(payload_path).name}, most similar first.")
-    print("Read each: sentences differing only in a NAME should be merged; "
-          "sentences differing in their own NUMBERS should not.\n")
+    print(f"{len(pairs)} near-identical condition pair(s) in {pathlib.Path(payload_path).name}, most similar first.")
+    print(
+        "Read each: sentences differing only in a NAME should be merged; sentences differing in their own NUMBERS should not.\n"
+    )
     for r, tid, a, b in pairs:
         print(f"  [{tid}] ratio {r:.2f}")
         print(f"    A: {a[:150]}")
@@ -222,12 +231,13 @@ def near_duplicate_conditions(payload_path, ratio=0.80):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--list", action="store_true",
-                    help="print every number found and its status")
+    ap.add_argument("--list", action="store_true", help="print every number found and its status")
     ap.add_argument("--target", help="check only this target by name")
-    ap.add_argument("--near-duplicates", metavar="PAYLOAD",
-                    help="report condition sentences in one payload that read "
-                         "almost the same (reports, never gates)")
+    ap.add_argument(
+        "--near-duplicates",
+        metavar="PAYLOAD",
+        help="report condition sentences in one payload that read almost the same (reports, never gates)",
+    )
     args = ap.parse_args()
     if args.near_duplicates:
         return near_duplicate_conditions(args.near_duplicates)
@@ -251,8 +261,9 @@ def main():
         numbers = find_numbers(prepare(path.read_text(), t["kind"]))
         if not numbers:
             print(f"\n{t['name']}{gate}: {path}")
-            print("  no result-shaped numbers found; the file or the regex "
-                  "changed shape, which is not the same as clean")
+            print(
+                "  no result-shaped numbers found; the file or the regex changed shape, which is not the same as clean"
+            )
             failed += 1 if t["gates"] else 0
             continue
 
@@ -266,12 +277,10 @@ def main():
             (pinned if cid else unpinned).append((lineno, raw, unit, ctx, cid))
 
         print(f"\n{t['name']}{gate}: {path}")
-        print(f"  {len(pinned)} pinned, {len(excused)} excused, "
-              f"{len(unpinned)} UNPINNED")
+        print(f"  {len(pinned)} pinned, {len(excused)} excused, {len(unpinned)} UNPINNED")
         if args.list:
             for lineno, raw, unit, ctx, cid in sorted(pinned + unpinned):
-                print(f"    :{lineno}  {raw}{unit:<3} "
-                      f"{'-> ' + cid if cid else 'UNPINNED'}")
+                print(f"    :{lineno}  {raw}{unit:<3} {'-> ' + cid if cid else 'UNPINNED'}")
         for lineno, raw, unit, ctx, _ in sorted(unpinned):
             print(f"    :{lineno}  {raw}{unit}  <- nothing verifies this")
             print(f"        {ctx}")
@@ -281,8 +290,9 @@ def main():
     if skipped:
         print(f"\n{skipped} target(s) not present and therefore NOT checked.")
     if failed:
-        print("\nFix: pin each to the selector that produces it in "
-              "claims_check.CLAIMS, or add it to NOT_A_RESULT with a reason.")
+        print(
+            "\nFix: pin each to the selector that produces it in claims_check.CLAIMS, or add it to NOT_A_RESULT with a reason."
+        )
         return 1
     return 0
 

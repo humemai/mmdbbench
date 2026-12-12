@@ -9,6 +9,7 @@ comparator, and every ArcadeDB row (the lane's and the multipass driver's) recor
 
 No engine runs here: the adapters are exercised against stand-ins that record the statement they are given.
 """
+
 import sys
 import types
 from pathlib import Path
@@ -19,7 +20,6 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import l3_sparse as S  # noqa: E402
-import sparse_multipass_driver as D  # noqa: E402  (the pass records are stamped there too)
 
 ROWS = [{"id": 41, "score": 0.9}, {"id": 7, "score": 0.8}, {"id": 1_000_003, "score": 0.1}]
 
@@ -43,7 +43,7 @@ class _FakeDb:
 
 @pytest.fixture
 def fake_jpype(monkeypatch):
-    jp = types.SimpleNamespace(JInt=int, JFloat=float, JArray=lambda t: (lambda v: list(v)))
+    jp = types.SimpleNamespace(JInt=int, JFloat=float, JArray=lambda t: lambda v: list(v))
     monkeypatch.setitem(sys.modules, "jpype", jp)
 
 
@@ -58,7 +58,7 @@ def _embedded(cls):
 def test_embedded_search_projects_ids_inside_the_timed_query(cls, fake_jpype):
     a = _embedded(cls)
     got = a.search([3, 9], [0.5, 0.25], 10)
-    assert got == [41, 7, 1_000_003]                      # ids, in the engine's order, no record ids
+    assert got == [41, 7, 1_000_003]  # ids, in the engine's order, no record ids
     _lang, sql, _args = a.db.calls[0]
     assert sql == "SELECT id, score FROM (SELECT expand(`vector.sparseNeighbors`(?, ?, ?, ?)))"
 
@@ -72,6 +72,7 @@ def test_served_search_projects_ids_inside_the_timed_query(cls):
     def _query(command, params=None):
         seen.append((command, params))
         return ROWS
+
     a._query = _query
     assert a.search([3, 9], [0.5, 0.25], 10) == [41, 7, 1_000_003]
     assert seen[0][0] == "SELECT id, score FROM (SELECT expand(`vector.sparseNeighbors`(:i, :t, :w, :k)))"
@@ -94,10 +95,8 @@ def test_only_the_arcadedb_arms_declare_what_they_return():
 
 def test_the_lane_stamps_sparse_result_before_the_build():
     src = (HERE / "l3_sparse.py").read_text()
-    main = src[src.index("def main():"):]
+    main = src[src.index("def main():") :]
     assert main.index('out["sparse_result"] = b.SPARSE_RESULT') < main.index("b.build(n_docs)")
-
-
 
 
 def test_the_multipass_driver_stamps_sparse_result_on_every_arcadedb_pass():

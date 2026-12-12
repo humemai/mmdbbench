@@ -24,6 +24,7 @@ export (the 26.12.1 landing) writes the payload without `restated` and the rule 
 
     uv run --no-project python tools/payload_lint.py [PAYLOAD.json] [--strict] [--markdown]
 """
+
 import argparse
 import json
 import re
@@ -32,12 +33,18 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DEFAULT = HERE.parent / "results" / "web_benchmarks.json"
-STRICT = frozenset({"budget-form"})      # rule names that fail the run even without --strict, unless the payload is a restated one (LEGACY_OK)
+STRICT = frozenset(
+    {"budget-form"}
+)  # rule names that fail the run even without --strict, unless the payload is a restated one (LEGACY_OK)
 
-LEGACY_OK = frozenset({"budget-form"})   # strict rules that stay warnings on a payload with a `restated` field: it predates the rule
+LEGACY_OK = frozenset(
+    {"budget-form"}
+)  # strict rules that stay warnings on a payload with a `restated` field: it predates the rule
 
-PLACEHOLDER = re.compile(r"\b(TODO|TBD|FIXME|undefined|NaN|null|None)\b|\{[A-Za-z_][A-Za-z0-9_]*\}|<[A-Za-z_][A-Za-z0-9_-]*>")
-PATH_LISTS = ("source_paths", "source_urls", "source_path", "source_url")        # name a `<pin>` directory on purpose
+PLACEHOLDER = re.compile(
+    r"\b(TODO|TBD|FIXME|undefined|NaN|null|None)\b|\{[A-Za-z_][A-Za-z0-9_]*\}|<[A-Za-z_][A-Za-z0-9_-]*>"
+)
+PATH_LISTS = ("source_paths", "source_urls", "source_path", "source_url")  # name a `<pin>` directory on purpose
 BUDGET_FORMS = (
     (re.compile(r"\b\d+(?:\.\d+)? hours?\b"), "write the unit `h`: `2.035 h`"),
     (re.compile(r">\s?\d+(?:\.\d+)?m\b"), "write `min` for minutes: `>30 min` (`m` is the metre)"),
@@ -58,18 +65,24 @@ def strings(node, path=""):
 
 
 def _snippet(text, m):
-    return text[max(0, m.start() - 40): m.end() + 40].replace("\n", " ")
+    return text[max(0, m.start() - 40) : m.end() + 40].replace("\n", " ")
 
 
 def size_tokens(text: str) -> set:
     """The sizes a sentence names (`1M vectors`, `500k products`, `SF10`), so two declarations of one backend are compared at one size."""
-    return {m.group(0).lower() for m in re.finditer(r"\b\d[\d.,]*[MKk]? (?:vectors|products|documents|works|rows)\b|\bSF\d+\b", text)}
+    return {
+        m.group(0).lower()
+        for m in re.finditer(r"\b\d[\d.,]*[MKk]? (?:vectors|products|documents|works|rows)\b|\bSF\d+\b", text)
+    }
 
 
 def lint(payload: dict) -> list:
     """The findings as (severity, rule, where, message); severity is `error` or `warning`."""
     out = []
-    add = lambda sev, rule, where, msg: out.append((sev, rule, where, msg))
+
+    def add(sev, rule, where, msg):
+        return out.append((sev, rule, where, msg))
+
     for path, text in strings(payload):
         in_paths = any(f"/{k}" in path for k in PATH_LISTS)
         if not in_paths:
@@ -92,7 +105,12 @@ def lint(payload: dict) -> list:
         labels = [s.get("label") or "" for s in sizes]
         for s in sizes:
             if s.get("label") and not re.match(r"(Small|Large): ", s["label"]):
-                add("error", "label", f"{where}/sizes", f"size label `{s['label']}` does not start with `Small: ` or `Large: `")
+                add(
+                    "error",
+                    "label",
+                    f"{where}/sizes",
+                    f"size label `{s['label']}` does not start with `Small: ` or `Large: `",
+                )
         named = set(re.findall(r"\bSF\d+\b", f"{t.get('title', '')} {t.get('dataset', '')}"))
         if labels:
             for sf in sorted(named):
@@ -103,7 +121,9 @@ def lint(payload: dict) -> list:
             by_backend.setdefault(e.get("backend"), []).append(e)
             deployments.setdefault(e.get("backend"), set()).add(e.get("deployment"))
             for key, m in (e.get("metrics") or {}).items():
-                if not (isinstance(m, dict) and all(isinstance(m.get(k), (int, float)) for k in ("min", "median", "max"))):
+                if not (
+                    isinstance(m, dict) and all(isinstance(m.get(k), (int, float)) for k in ("min", "median", "max"))
+                ):
                     continue
                 at = f"{where}/{e.get('backend')}/{e.get('scale_label')}/{key}"
                 if not m["min"] <= m["median"] <= m["max"]:
@@ -121,10 +141,17 @@ def lint(payload: dict) -> list:
             kinds.setdefault(a.get("backend"), []).append((a.get("kind"), size_tokens(a.get("why") or "")))
         for backend, ks in kinds.items():
             for i, (k1, s1) in enumerate(ks):
-                for k2, s2 in ks[i + 1:]:
-                    same_size = not s1 or not s2 or bool(s1 & s2)       # a sentence that names no size speaks for all of them
+                for k2, s2 in ks[i + 1 :]:
+                    same_size = (
+                        not s1 or not s2 or bool(s1 & s2)
+                    )  # a sentence that names no size speaks for all of them
                     if same_size and "not measured" in (k1, k2) and {k1, k2} & {"censored", "failed"}:
-                        add("error", "contradiction", f"{where}/{backend}", f"declared absent as both `{k1}` and `{k2}` at one size")
+                        add(
+                            "error",
+                            "contradiction",
+                            f"{where}/{backend}",
+                            f"declared absent as both `{k1}` and `{k2}` at one size",
+                        )
     return out
 
 
@@ -144,10 +171,14 @@ def main(argv=None) -> int:
         return 1
     found = lint(payload)
     legacy = "restated" in payload
-    errors = [f for f in found if f[0] == "error" or (f[1] in STRICT and not (legacy and f[1] in LEGACY_OK)) or args.strict]
+    errors = [
+        f for f in found if f[0] == "error" or (f[1] in STRICT and not (legacy and f[1] in LEGACY_OK)) or args.strict
+    ]
     warns = [f for f in found if f not in errors]
-    print(f"{args.payload}: {len(payload['tables'])} tables, {len(found)} findings ({len(errors)} failing, {len(warns)} warnings)"
-          + (", a restated payload: the rules of the exporter's later forms are warnings" if legacy else ""))
+    print(
+        f"{args.payload}: {len(payload['tables'])} tables, {len(found)} findings ({len(errors)} failing, {len(warns)} warnings)"
+        + (", a restated payload: the rules of the exporter's later forms are warnings" if legacy else "")
+    )
     rules = sorted({f[1] for f in found})
     for rule in rules:
         mine = [f for f in found if f[1] == rule]

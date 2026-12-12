@@ -6,6 +6,7 @@ Faithful port of the engine's LSMSparseVectorIndexLargeBenchmark distribution:
 skew. Deterministic per (seed, scale) so adapters and the ground-truth builder
 regenerate identical data without shipping corpus files.
 """
+
 import random
 
 DIMENSIONS = 30_000
@@ -14,11 +15,9 @@ NNZ_PER_DOC = 30
 Q_NNZ = 10
 K = 10
 
-SCALE_DOCS = {"micro": 5_000, "tiny": 100_000, "small": 1_000_000,
-              "medium": 10_000_000, "large": 20_000_000}
+SCALE_DOCS = {"micro": 5_000, "tiny": 100_000, "small": 1_000_000, "medium": 10_000_000, "large": 20_000_000}
 # queries per scale: enough for stable percentiles, bounded GT cost at scale
-SCALE_QUERIES = {"micro": 50, "tiny": 200, "small": 500, "medium": 100,
-                 "large": 100}
+SCALE_QUERIES = {"micro": 50, "tiny": 200, "small": 500, "medium": 100, "large": 100}
 
 DOC_SEED = 20260707
 QUERY_SEED = 424242
@@ -27,8 +26,7 @@ QUERY_SEED = 424242
 def _sparse_vec(rng, nnz):
     picked, idx = set(), []
     while len(idx) < nnz:
-        dim = rng.randrange(HEAD_DIMS) if len(idx) < nnz // 2 \
-            else rng.randrange(DIMENSIONS)
+        dim = rng.randrange(HEAD_DIMS) if len(idx) < nnz // 2 else rng.randrange(DIMENSIONS)
         if dim not in picked:
             picked.add(dim)
             idx.append(dim)

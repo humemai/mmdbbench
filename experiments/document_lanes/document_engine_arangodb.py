@@ -39,6 +39,7 @@ What is chosen, and why (the same tuning rules as every engine of the lane, PRER
   lookup (a nested `FOR` with a filter on `_key`), time to live (a TTL index on a scratch collection and a wait for the server's TTL thread; the check is that the
   document disappears), text search (not run here, it belongs to the text lane).
 """
+
 import json
 import os
 import re
@@ -57,14 +58,16 @@ import document_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 
 # arangodb:3.12.14 by digest: the tag can move, the digest cannot (COMPARATORS.md, runner.py "arangodb_tpc").
-ARANGO_IMAGE = os.environ.get("DOCLANES_ARANGO_IMAGE", "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899")
-PASSWORD = "dbbenchpass"        # the image's own ARANGO_ROOT_PASSWORD, as in every other ArangoDB arm of the harness
+ARANGO_IMAGE = os.environ.get(
+    "DOCLANES_ARANGO_IMAGE", "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899"
+)
+PASSWORD = "dbbenchpass"  # the image's own ARANGO_ROOT_PASSWORD, as in every other ArangoDB arm of the harness
 DBNAME = "works"
 COLLECTION = "works"
 LOAD_BATCH = 2000
 IDS_CHUNK = 500
 OA = "https://openalex.org/"
-TTL_WAIT_S = 90                 # the TTL thread runs every 30 s (`ttl.frequency` 30000 ms)
+TTL_WAIT_S = 90  # the TTL thread runs every 30 s (`ttl.frequency` 30000 ms)
 
 # AQL and server error numbers that say the statement or the function does not exist (a syntax-like error: the cell is `cannot express`, not `error`)
 SYNTAX_ERRORS = {1501, 1540, 1541, 1542}
@@ -74,8 +77,8 @@ def key_of(work_id):
     """The `_key` of a work: ArangoDB keys hold letters, digits and `_-:.@()+,=;$!*'%`, not `/`. An OpenAlex id (`https://openalex.org/W123`) becomes `W123`; any other
     id is written as `x:` plus its characters, every one outside letters, digits, `_`, `.` and `-` as `:<hex code point>;`. The two forms cannot collide (the first
     has no `:`) and the second is injective, so two works never share a key."""
-    if work_id.startswith(OA) and re.fullmatch(r"[A-Za-z0-9_-]+", work_id[len(OA):]):
-        return work_id[len(OA):]
+    if work_id.startswith(OA) and re.fullmatch(r"[A-Za-z0-9_-]+", work_id[len(OA) :]):
+        return work_id[len(OA) :]
     return "x:" + "".join(c if (c.isascii() and (c.isalnum() or c in "_.-")) else f":{ord(c):x};" for c in work_id)
 
 
@@ -98,25 +101,59 @@ class DocArango(tl.Engine):
     REPLACE_STMT = "collection.replace(document) (PUT /_api/document/works/{key})"
     # `waitForSync` is the property of the collection; `rocksdb.sync-interval` (ms) is the server's background sync of the write-ahead log, read back and not set
     DESIGN_ROW = "arangodb"
-    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"waitForSync": False, "rocksdb.sync-interval": 100}, tl.CLASS_STRICT: {"waitForSync": True, "rocksdb.sync-interval": 100}}
+    CLASS_SETTINGS = {
+        tl.CLASS_BOUNDED: {"waitForSync": False, "rocksdb.sync-interval": 100},
+        tl.CLASS_STRICT: {"waitForSync": True, "rocksdb.sync-interval": 100},
+    }
     TABLE = COLLECTION
 
     # ------------------------------------------------------------ container and connection
 
     def _env(self):
-        return ["-e", f"ARANGO_ROOT_PASSWORD={PASSWORD}", "-e", f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.mem_gb) * 1024 ** 3}",
-                "-e", f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={cpu_count(self.cpus)}"]
+        return [
+            "-e",
+            f"ARANGO_ROOT_PASSWORD={PASSWORD}",
+            "-e",
+            f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.mem_gb) * 1024**3}",
+            "-e",
+            f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={cpu_count(self.cpus)}",
+        ]
 
     def _start(self, volume, flags=()):
         cname = f"tl-arango-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
-                *self._env(), "-v", f"{volume}:/var/lib/arangodb3", "-p", "127.0.0.1::8529", ARANGO_IMAGE, "arangod", "--server.options-api", "admin", *flags]
+        args = [
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "-d",
+            "--name",
+            cname,
+            "--label",
+            tl.LABEL,
+            "--label",
+            tl.RUN_LABEL,
+            "--cpuset-cpus",
+            self.cpus,
+            "--memory",
+            tl.docker_memory(self.mem_gb),
+            *self._env(),
+            "-v",
+            f"{volume}:/var/lib/arangodb3",
+            "-p",
+            "127.0.0.1::8529",
+            ARANGO_IMAGE,
+            "arangod",
+            "--server.options-api",
+            "admin",
+            *flags,
+        ]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
         self.cname = cname
         self.port = int(tl._sh("docker", "port", cname, "8529/tcp").stdout.split(":")[-1].strip())
         from arango import ArangoClient
+
         self.client = ArangoClient(hosts=f"http://127.0.0.1:{self.port}", request_timeout=None)
         deadline = time.time() + 180
         while True:
@@ -125,7 +162,10 @@ class DocArango(tl.Engine):
                 return self.sysdb
             except Exception:
                 if time.time() > deadline:
-                    raise RuntimeError("arangodb did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "arangodb did not start: "
+                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(0.5)
 
     def _stop(self):
@@ -137,7 +177,24 @@ class DocArango(tl.Engine):
         self.col = self.db.collection(COLLECTION)
 
     def _volume_bytes(self, vol):
-        r = tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "du", "-v", f"{vol}:/v:ro", ARANGO_IMAGE, "-sb", "/v", check=False)
+        r = tl._sh(
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "--rm",
+            "--label",
+            tl.LABEL,
+            "--label",
+            tl.RUN_LABEL,
+            "--entrypoint",
+            "du",
+            "-v",
+            f"{vol}:/v:ro",
+            ARANGO_IMAGE,
+            "-sb",
+            "/v",
+            check=False,
+        )
         try:
             return int(r.stdout.split()[0])
         except Exception:
@@ -149,8 +206,14 @@ class DocArango(tl.Engine):
         return data.files_of(root, "load")
 
     def index_plan(self):
-        return ["works(_key) primary index (automatic)", "persistent (type, publication_year, cited_by_count)", "persistent (cited_by_count)",
-                "persistent (open_access.oa_status, publication_year)", "persistent array index (topics[*].id)", "persistent (ids.doi)"]
+        return [
+            "works(_key) primary index (automatic)",
+            "persistent (type, publication_year, cited_by_count)",
+            "persistent (cited_by_count)",
+            "persistent (open_access.oa_status, publication_year)",
+            "persistent array index (topics[*].id)",
+            "persistent (ids.doi)",
+        ]
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
@@ -191,8 +254,16 @@ class DocArango(tl.Engine):
                 tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": ARANGO_IMAGE}, fh)
-        return {"build_s": time.time() - t0, "load_s": t_load, "index_s": index_s, "rows": {"works": n}, "volume": vol, "store_bytes": self._volume_bytes(vol), "indexes": self.index_plan(),
-                "ingest_path": f"`POST /_api/import` (the endpoint `arangoimport` uses) through `import_bulk`, batches of {LOAD_BATCH}, `waitForSync=false`, indexes after the load"}
+        return {
+            "build_s": time.time() - t0,
+            "load_s": t_load,
+            "index_s": index_s,
+            "rows": {"works": n},
+            "volume": vol,
+            "store_bytes": self._volume_bytes(vol),
+            "indexes": self.index_plan(),
+            "ingest_path": f"`POST /_api/import` (the endpoint `arangoimport` uses) through `import_bulk`, batches of {LOAD_BATCH}, `waitForSync=false`, indexes after the load",
+        }
 
     @staticmethod
     def _import(col, batch):
@@ -204,8 +275,30 @@ class DocArango(tl.Engine):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_arango_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
-                            ARANGO_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "docker",
+                "run",
+                *tl.JOB_LABEL,
+                "--rm",
+                "--label",
+                tl.LABEL,
+                "--label",
+                tl.RUN_LABEL,
+                "--entrypoint",
+                "cp",
+                "-v",
+                f"{vol}:/from:ro",
+                "-v",
+                f"{self.run_vol}:/to",
+                ARANGO_IMAGE,
+                "-a",
+                "/from/.",
+                "/to/",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
@@ -223,12 +316,15 @@ class DocArango(tl.Engine):
             if getattr(self, "run_vol", None):
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 
-    run_stats = tl.PostgresEngine.run_stats      # the container's cgroup: peak memory, cpu time, bytes moved (it reads `self.cname` only)
+    run_stats = (
+        tl.PostgresEngine.run_stats
+    )  # the container's cgroup: peak memory, cpu time, bytes moved (it reads `self.cname` only)
 
     # ------------------------------------------------------------ what the server reports
 
     def _options(self):
         import requests
+
         r = requests.get(f"http://127.0.0.1:{self.port}/_admin/options", auth=("root", PASSWORD), timeout=30)
         r.raise_for_status()
         o = r.json()
@@ -239,7 +335,10 @@ class DocArango(tl.Engine):
 
     def settings(self):
         o = self._options()
-        out = {"waitForSync": bool(self.col.properties().get("sync")), "rocksdb.sync-interval": o.get("rocksdb.sync-interval")}
+        out = {
+            "waitForSync": bool(self.col.properties().get("sync")),
+            "rocksdb.sync-interval": o.get("rocksdb.sync-interval"),
+        }
         for k in ("rocksdb.block-cache-size", "rocksdb.total-write-buffer-size", "cache.size", "ttl.frequency"):
             out[k] = o.get(k)
         return out
@@ -250,8 +349,8 @@ class DocArango(tl.Engine):
         ok, bad = super().settings_ok()
         got = self.settings()
         pools = sum(int(got.get(k) or 0) for k in self.MEMORY_KEYS)
-        if pools > int(self.mem_gb) * 1024 ** 3:
-            bad["memory pools"] = (pools, f"at most {int(self.mem_gb) * 1024 ** 3}")
+        if pools > int(self.mem_gb) * 1024**3:
+            bad["memory pools"] = (pools, f"at most {int(self.mem_gb) * 1024**3}")
         return (not bad), bad
 
     def is_syntax_error(self, exc):
@@ -267,14 +366,17 @@ class DocArango(tl.Engine):
         plan = self.db.aql.explain(query, bind_vars=bind)
         plan = plan[0] if isinstance(plan, list) else plan
         nodes = plan["nodes"]
-        return {"indexes": [x for n in nodes if n["type"] == "IndexNode" for x in [i["name"] for i in n["indexes"]]], "scan": any(n["type"] == "EnumerateCollectionNode" for n in nodes)}
+        return {
+            "indexes": [x for n in nodes if n["type"] == "IndexNode" for x in [i["name"] for i in n["indexes"]]],
+            "scan": any(n["type"] == "EnumerateCollectionNode" for n in nodes),
+        }
 
     # ------------------------------------------------------------ the lane's shared reads (state checks)
 
     def present_ids(self, ids):
         out = []
         for i in range(0, len(ids), IDS_CHUNK):
-            keys = [key_of(x) for x in ids[i:i + IDS_CHUNK]]
+            keys = [key_of(x) for x in ids[i : i + IDS_CHUNK]]
             out += self.aql("FOR k IN @keys FOR d IN works FILTER d._key == k RETURN d.id", keys=keys)
         return out
 
@@ -301,21 +403,37 @@ class DocArango(tl.Engine):
                 raise r
 
     def d08(self, t, y):
-        return self.aql("FOR d IN works FILTER d.type == @t AND d.publication_year == @y SORT d.cited_by_count DESC, d.id LIMIT 20 RETURN d.id", t=t, y=y)
+        return self.aql(
+            "FOR d IN works FILTER d.type == @t AND d.publication_year == @y SORT d.cited_by_count DESC, d.id LIMIT 20 RETURN d.id",
+            t=t,
+            y=y,
+        )
 
     def d09(self, lo, hi):
-        return self.aql("FOR d IN works FILTER d.cited_by_count >= @lo AND d.cited_by_count < @hi SORT d.id LIMIT 100 RETURN d.id", lo=lo, hi=hi)
+        return self.aql(
+            "FOR d IN works FILTER d.cited_by_count >= @lo AND d.cited_by_count < @hi SORT d.id LIMIT 100 RETURN d.id",
+            lo=lo,
+            hi=hi,
+        )
 
     def d10(self, s, y):
-        return self.aql("FOR d IN works FILTER d.open_access.oa_status == @s AND d.publication_year >= @y SORT d.id LIMIT 100 "
-                        "RETURN {id: d.id, oa_status: d.open_access.oa_status, cited_by_count: d.cited_by_count}", s=s, y=y)
+        return self.aql(
+            "FOR d IN works FILTER d.open_access.oa_status == @s AND d.publication_year >= @y SORT d.id LIMIT 100 "
+            "RETURN {id: d.id, oa_status: d.open_access.oa_status, cited_by_count: d.cited_by_count}",
+            s=s,
+            y=y,
+        )
 
     def d11(self, t):
         return self.aql("FOR d IN works FILTER @t IN d.topics[*].id SORT d.id LIMIT 100 RETURN d.id", t=t)
 
     def d12(self):
-        return [{"type": r["type"], "count": int(r["c"]), "sum": int(r["s"]), "avg": float(r["a"])} for r in self.aql(
-            "FOR d IN works COLLECT t = d.type AGGREGATE c = LENGTH(1), s = SUM(d.cited_by_count), a = AVG(d.cited_by_count) SORT t RETURN {type: t, c: c, s: s, a: a}")]
+        return [
+            {"type": r["type"], "count": int(r["c"]), "sum": int(r["s"]), "avg": float(r["a"])}
+            for r in self.aql(
+                "FOR d IN works COLLECT t = d.type AGGREGATE c = LENGTH(1), s = SUM(d.cited_by_count), a = AVG(d.cited_by_count) SORT t RETURN {type: t, c: c, s: s, a: a}"
+            )
+        ]
 
     def d13(self, prefix):
         # an anchored LIKE is the form the optimizer serves from a persistent index (EXPLAIN: STARTS_WITH is a scan on 3.12.14); the prefix is escaped for LIKE's wildcards
@@ -323,12 +441,18 @@ class DocArango(tl.Engine):
         return self.aql("FOR d IN works FILTER LIKE(d.ids.doi, @p) SORT d.id LIMIT 100 RETURN d.id", p=esc + "%")
 
     def d04a(self, key, status, cbc):
-        self.col.update({"_key": key_of(key), "open_access": {"oa_status": status}, "cited_by_count": cbc}, merge=True, silent=True)
+        self.col.update(
+            {"_key": key_of(key), "open_access": {"oa_status": status}, "cited_by_count": cbc}, merge=True, silent=True
+        )
 
     def d04b(self, key, i, value):
-        self.aql("FOR d IN works FILTER d._key == @k LET n = LENGTH(d.authorships) "
-                 "UPDATE d WITH {authorships: (FOR j IN (n > 0 ? 0..n - 1 : []) RETURN j == @i ? MERGE(d.authorships[j], {is_corresponding: @v}) : d.authorships[j])} IN works",
-                 k=key_of(key), i=int(i), v=value)
+        self.aql(
+            "FOR d IN works FILTER d._key == @k LET n = LENGTH(d.authorships) "
+            "UPDATE d WITH {authorships: (FOR j IN (n > 0 ? 0..n - 1 : []) RETURN j == @i ? MERGE(d.authorships[j], {is_corresponding: @v}) : d.authorships[j])} IN works",
+            k=key_of(key),
+            i=int(i),
+            v=value,
+        )
 
     def d04b_rewrite(self, key, i, value):
         a = self.d01(key)["authorships"]
@@ -336,21 +460,49 @@ class DocArango(tl.Engine):
         self.col.update({"_key": key_of(key), "authorships": a}, silent=True)
 
     def d05(self, key, keyword):
-        self.aql("FOR d IN works FILTER d._key == @k UPDATE d WITH {keywords: APPEND(NOT_NULL(d.keywords, []), [@kw]), cited_by_count: NOT_NULL(d.cited_by_count, 0) + 1} IN works",
-                 k=key_of(key), kw=keyword)
+        self.aql(
+            "FOR d IN works FILTER d._key == @k UPDATE d WITH {keywords: APPEND(NOT_NULL(d.keywords, []), [@kw]), cited_by_count: NOT_NULL(d.cited_by_count, 0) + 1} IN works",
+            k=key_of(key),
+            kw=keyword,
+        )
 
     def d05_rewrite(self, key, keyword):
         d = self.d01(key)
-        self.col.update({"_key": key_of(key), "keywords": (d.get("keywords") or []) + [keyword], "cited_by_count": (d.get("cited_by_count") or 0) + 1}, silent=True)
+        self.col.update(
+            {
+                "_key": key_of(key),
+                "keywords": (d.get("keywords") or []) + [keyword],
+                "cited_by_count": (d.get("cited_by_count") or 0) + 1,
+            },
+            silent=True,
+        )
 
     def d06(self, key, cbc, t):
-        self.col.insert({"_key": key_of(key), "id": key, "cited_by_count": cbc, "type": t}, overwrite_mode="update", merge=True, silent=True)
+        self.col.insert(
+            {"_key": key_of(key), "id": key, "cited_by_count": cbc, "type": t},
+            overwrite_mode="update",
+            merge=True,
+            silent=True,
+        )
 
     def d06_aql(self, key, cbc, t):
-        self.aql("UPSERT {_key: @k} INSERT {_key: @k, id: @id, cited_by_count: @c, type: @t} UPDATE {cited_by_count: @c, type: @t} IN works", k=key_of(key), id=key, c=cbc, t=t)
+        self.aql(
+            "UPSERT {_key: @k} INSERT {_key: @k, id: @id, cited_by_count: @c, type: @t} UPDATE {cited_by_count: @c, type: @t} IN works",
+            k=key_of(key),
+            id=key,
+            c=cbc,
+            t=t,
+        )
 
     def d07a(self, y, t, c):
-        return len(self.aql("FOR d IN works FILTER d.publication_year == @y AND d.type == @t AND d.cited_by_count >= @c REMOVE d IN works RETURN OLD._key", y=y, t=t, c=c))
+        return len(
+            self.aql(
+                "FOR d IN works FILTER d.publication_year == @y AND d.type == @t AND d.cited_by_count >= @c REMOVE d IN works RETURN OLD._key",
+                y=y,
+                t=t,
+                c=c,
+            )
+        )
 
     def d07b(self, key):
         return int(bool(self.col.delete(key_of(key), ignore_missing=True, silent=True)))
@@ -383,7 +535,9 @@ class DocArango(tl.Engine):
         raise NotImplementedError("not run: built-in text search belongs to the text lane (design 3.4)")
 
     def cap_join_like(self, doc):
-        n = self.aql("FOR a IN works LIMIT 100 FOR b IN works FILTER b._key == a._key COLLECT WITH COUNT INTO n RETURN n")[0]
+        n = self.aql(
+            "FOR a IN works LIMIT 100 FOR b IN works FILTER b._key == a._key COLLECT WITH COUNT INTO n RETURN n"
+        )[0]
         if n != 100:
             raise RuntimeError(f"the join matched {n} of 100 works")
         return "FOR a IN works LIMIT 100 FOR b IN works FILTER b._key == a._key COLLECT WITH COUNT INTO n RETURN n"

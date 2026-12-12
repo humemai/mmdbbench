@@ -8,6 +8,7 @@ query could use it. Both ArcadeDB adapters now build it over every type of the l
 says it covers, refuse a view that covers fewer than the statement named, and record them as `gav_types`. The no-view arm
 (BENCH_GAV=0) stays as the like-for-like row. The adapters run here against stand-ins that record the statements.
 """
+
 import json
 import re
 import sys
@@ -22,29 +23,37 @@ import l2_graph as L  # noqa: E402
 import ldbc_snb  # noqa: E402
 
 
+def _n(s):
+    """Source text without whitespace, trailing commas and parentheses, so a check does not depend on how the formatter wrapped a line."""
+    return re.sub(r"[()]", "", re.sub(r",([)\]}])", r"\1", re.sub(r"\s+", "", s)))
+
+
 def _emb(loaded, version="26.10.2"):
     a = object.__new__(L.ArcadeGraphEmbedded)
     a._load_messages = loaded
     a._scale = "sf1full"
-    a.version = version                       # the engine version connect() records, which picks the view's type list
+    a.version = version  # the engine version connect() records, which picks the view's type list
     return a
 
 
 def test_a_tier_with_no_message_half_keeps_the_view_it_always_had():
     ddl = _emb(False)._gav_ddl()
-    assert ddl == ("CREATE GRAPH ANALYTICAL VIEW l2gav VERTEX TYPES (Person) EDGE TYPES (KNOWS) "
-                   "PROPERTIES (id, name, age, city) EDGE PROPERTIES (since) UPDATE MODE OFF")
+    assert ddl == (
+        "CREATE GRAPH ANALYTICAL VIEW l2gav VERTEX TYPES (Person) EDGE TYPES (KNOWS) PROPERTIES (id, name, age, city) EDGE PROPERTIES (since) UPDATE MODE OFF"
+    )
 
 
 def test_the_full_network_view_covers_every_type_the_adapter_creates():
     """Parse the DDL the adapter issues for the graph and require the view to name every non-abstract vertex and edge type."""
     a = _emb(True)
     created = ["CREATE VERTEX TYPE Person", "CREATE EDGE TYPE KNOWS"] + a._msg_schema_ddl()
-    vertices = {m.group(1) for d in created if (m := re.match(r"CREATE VERTEX TYPE (\w+)", d))} - {"Message"}   # abstract supertype
+    vertices = {m.group(1) for d in created if (m := re.match(r"CREATE VERTEX TYPE (\w+)", d))} - {
+        "Message"
+    }  # abstract supertype
     edges = {m.group(1) for d in created if (m := re.match(r"CREATE EDGE TYPE (\w+)", d))}
     v, e = a._gav_types()
     assert set(v) == vertices and set(e) == edges
-    assert len(v) == 8 and len(e) == 11                              # upstream's own LSQB runner: eight and eleven
+    assert len(v) == 8 and len(e) == 11  # upstream's own LSQB runner: eight and eleven
     ddl = a._gav_ddl()
     assert ddl.startswith("CREATE GRAPH ANALYTICAL VIEW l2gav VERTEX TYPES (Person, ")
     assert ddl.endswith("PROPERTIES (id, name, age, city) EDGE PROPERTIES (since) UPDATE MODE OFF")
@@ -91,8 +100,11 @@ def test_a_version_the_harness_cannot_read_is_refused_not_guessed(version):
 
 def test_the_lane_and_the_exporter_share_one_release():
     import bench_common
+
     assert bench_common.GAV_SUPERTYPE_LISTED_FROM == (26, 11, 1)
-    assert "_GAV_SUPERTYPE_LISTED_FROM = bench_common.GAV_SUPERTYPE_LISTED_FROM" in (HERE / "export_web.py").read_text()
+    assert _n("_GAV_SUPERTYPE_LISTED_FROM = bench_common.GAV_SUPERTYPE_LISTED_FROM") in _n(
+        (HERE / "export_web.py").read_text()
+    )
 
 
 def test_the_view_refuses_to_pass_when_the_engine_reports_a_narrower_cover():
@@ -103,7 +115,7 @@ def test_the_view_refuses_to_pass_when_the_engine_reports_a_narrower_cover():
     with pytest.raises(RuntimeError, match="not the"):
         _emb(True)._gav_confirm([{"vertexTypes": ["Person"], "edgeTypes": ["KNOWS"]}])
     with pytest.raises(RuntimeError):
-        _emb(True)._gav_confirm([])                                  # an engine that reports nothing is not "covered"
+        _emb(True)._gav_confirm([])  # an engine that reports nothing is not "covered"
 
 
 def test_the_report_is_read_as_a_list_or_as_its_json_text():
@@ -115,6 +127,7 @@ def test_the_report_is_read_as_a_list_or_as_its_json_text():
 
 class _Db:
     """Records the statements; reports the view READY over what it was asked to cover."""
+
     def __init__(self):
         self.commands = []
         self._types = None
@@ -130,6 +143,7 @@ class _Db:
         class _R:
             def to_json_list(_s):
                 return [{"name": "l2gav", "status": "READY", "vertexTypes": v, "edgeTypes": e}]
+
         return _R()
 
 
@@ -155,9 +169,13 @@ def test_the_served_arm_does_the_same_over_http(loaded, monkeypatch):
         if kind == "command":
             sent.append(text)
             m = re.search(r"VERTEX TYPES \(([^)]*)\) EDGE TYPES \(([^)]*)\)", text)
-            types["v"], types["e"] = [x.strip() for x in m.group(1).split(",")], [x.strip() for x in m.group(2).split(",")]
+            types["v"], types["e"] = (
+                [x.strip() for x in m.group(1).split(",")],
+                [x.strip() for x in m.group(2).split(",")],
+            )
             return []
         return [{"name": "l2gav", "status": "READY", "vertexTypes": types["v"], "edgeTypes": types["e"]}]
+
     a._http = _http
     a.post_build("olap")
     assert sent == [a._gav_ddl()] and a.gav_types.startswith("vertex: Person")
@@ -180,8 +198,8 @@ def test_the_interactive_workload_builds_no_view():
 
 def test_the_lane_stamps_the_types_and_the_page_reads_the_same_field():
     src = (HERE / "l2_graph.py").read_text()
-    main = src[src.index("def main():"):]
+    main = src[src.index("def main():") :]
     assert 'out["gav_types"] = ad.gav_types' in main and 'getattr(ad, "gav_types", None)' in main
     ew = (HERE / "export_web.py").read_text()
     assert re.search(r'^_GAV_TYPES_FIELD = "gav_types"$', ew, re.M)
-    assert len(ldbc_snb.MSG_VERTEX_LABELS) == 7                      # Person + these seven = upstream's eight
+    assert len(ldbc_snb.MSG_VERTEX_LABELS) == 7  # Person + these seven = upstream's eight

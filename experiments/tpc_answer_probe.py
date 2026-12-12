@@ -33,6 +33,7 @@ Run through runner.py --driver so the cell envelope is the lane's own:
         --reps 1 --tier sweep --workers 1 --driver tpc_answer_probe.py \
         --driver-out-dir tpc_answers_sf1 --results-file <scratch>.jsonl
 """
+
 import json
 import os
 import sys
@@ -61,11 +62,12 @@ def _native(v):
         return v
     try:
         import decimal
+
         if isinstance(v, decimal.Decimal):
             return float(v)
     except Exception:  # noqa: BLE001
         pass
-    item = getattr(v, "item", None)   # numpy scalar
+    item = getattr(v, "item", None)  # numpy scalar
     if callable(item):
         try:
             return _native(item())
@@ -86,10 +88,16 @@ def main():
     t0 = time.perf_counter()
     b.build(li, part)
     build_s = round(time.perf_counter() - t0, 2)
-    doc = {"backend": backend, "engine_version": getattr(b, "version", None),
-           "tpch_sf": l1_tpc.SF, "n_lineitem": len(li), "n_part": len(part),
-           "build_s": build_s, "instrument": bench_common.INSTRUMENT,
-           "answers": {}}
+    doc = {
+        "backend": backend,
+        "engine_version": getattr(b, "version", None),
+        "tpch_sf": l1_tpc.SF,
+        "n_lineitem": len(li),
+        "n_part": len(part),
+        "build_s": build_s,
+        "instrument": bench_common.INSTRUMENT,
+        "answers": {},
+    }
     for which in l1_tpc.OLAP_QUERIES:
         spec = dict(l1_tpc.OLAP_DIGEST[which])
         columns = spec.get("columns") or ()
@@ -110,7 +118,7 @@ def main():
             if bench_common._is_mapping(row):
                 vals = [bench_common._lookup(row, c) for c in columns]
             elif isinstance(row, (list, tuple)):
-                vals = list(row)          # a positional row already IS this order
+                vals = list(row)  # a positional row already IS this order
             else:
                 vals = [row] + [bench_common._MISSING] * (len(columns) - 1)
             if coerce:
@@ -122,9 +130,11 @@ def main():
                         vals[i] = bench_common._coerce(vals[i], how)
             out_rows.append([_native(v) for v in vals])
         doc["answers"][which] = {
-            "rows": out_rows, "n": len(out_rows),
+            "rows": out_rows,
+            "n": len(out_rows),
             "order_matters": bool(spec.get("order_matters")),
-            "order_key": spec.get("order_key"), "id_key": spec.get("id_key"),
+            "order_key": spec.get("order_key"),
+            "id_key": spec.get("id_key"),
             "columns": [list(c) if isinstance(c, (tuple, list)) else c for c in columns],
             # Declared coercions are applied HERE, so the offline re-digest
             # must not apply them a second time.

@@ -18,11 +18,12 @@ Never varies by engine. A budget may vary by lane, by tier and by query,
 because those are properties of the work; varying it by engine would be
 varying the comparison itself.
 """
+
 import os
 
 try:
     from budgets import MEASURED_BUDGETS_S
-except ImportError:          # table not generated yet
+except ImportError:  # table not generated yet
     MEASURED_BUDGETS_S = {}
 
 MEASURED = "measured"
@@ -42,14 +43,15 @@ FALLBACK = "lane default (no measurement at this tier yet)"
 # envelope. Measured budgets are NOT clamped: they come from the bench host's
 # own rows and a cell whose measured budgets exceed its cap is telling you the
 # cap is wrong, which is a finding rather than something to paper over.
-CAP_SHARE = 0.60   # of the whole-cell cap, left to the queries' iterations;
-                   # the rest is ingest, build, first touches and teardown.
+CAP_SHARE = 0.60  # of the whole-cell cap, left to the queries' iterations;
+# the rest is ingest, build, first touches and teardown.
 
 
 def fallback_budget_s(lane, tier, n_queries, lane_default_s):
     """The most an UNMEASURED query may take, given the cap it runs inside."""
     try:
         import runner
+
         cap = float(runner.TIMEOUT_BY_SCALE[str(tier)])
     except Exception:  # noqa: BLE001
         return float(lane_default_s)
@@ -111,6 +113,8 @@ def abandon(cold_s, budget_s, iterations):
     affordable = budget_s / cold_s
     if affordable >= min(MIN_ITERS, iterations):
         return False, ""
-    return True, (f"abandoned after the cold pass: at {cold_s:.1f} s per "
-                  f"iteration the {budget_s:.0f} s budget buys {affordable:.1f} "
-                  f"iterations, fewer than the {MIN_ITERS} a median needs")
+    return True, (
+        f"abandoned after the cold pass: at {cold_s:.1f} s per "
+        f"iteration the {budget_s:.0f} s budget buys {affordable:.1f} "
+        f"iterations, fewer than the {MIN_ITERS} a median needs"
+    )

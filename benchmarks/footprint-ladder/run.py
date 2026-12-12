@@ -6,6 +6,7 @@ Memory only, not speed: it records resident memory (VmRSS, RssAnon, VmHWM from /
 Linux only (it reads /proc). The engine order rotates by the repetition number so that no engine always runs first. A run counts only when its row
 count and its point reads are right; three failed runs stop the run with exit code 3.
 """
+
 import argparse
 import hashlib
 import json
@@ -33,7 +34,13 @@ WHEELS = {
     ),
 }
 ENGINES = ["python", "sqlite", "duckdb", "arcadedb-native", "arcadedb-jvm"]
-DROP_ENV = ("ARCADEDB_NATIVE_LIB", "ARCADEDB_BACKEND", "ARCADEDB_JVM_ARGS", "ARCADEDB_NATIVE_ISOLATE_ARGS", "PYTHONPATH")
+DROP_ENV = (
+    "ARCADEDB_NATIVE_LIB",
+    "ARCADEDB_BACKEND",
+    "ARCADEDB_JVM_ARGS",
+    "ARCADEDB_NATIVE_ISOLATE_ARGS",
+    "PYTHONPATH",
+)
 
 
 def fetch(engine: str, cache: Path) -> Path:
@@ -59,7 +66,22 @@ def one_run(engine: str, work: Path, n1: int, n2: int, npt: int, wheels: dict) -
     elif engine == "duckdb":
         with_args = ["--with", f"duckdb=={DUCKDB}"]
     env = {k: v for k, v in os.environ.items() if k not in DROP_ENV}
-    cmd = ["uv", "run", "--no-project", "--python", PYV, *with_args, "python", "-I", str(HERE / "ladder.py"), engine, str(work), str(n1), str(n2), str(npt)]
+    cmd = [
+        "uv",
+        "run",
+        "--no-project",
+        "--python",
+        PYV,
+        *with_args,
+        "python",
+        "-I",
+        str(HERE / "ladder.py"),
+        engine,
+        str(work),
+        str(n1),
+        str(n2),
+        str(npt),
+    ]
     p = subprocess.run(cmd, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
     lines = [ln for ln in p.stdout.splitlines() if ln.strip()]
     if p.returncode != 0 or not lines:

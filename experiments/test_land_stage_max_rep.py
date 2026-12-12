@@ -10,6 +10,7 @@ Light tests (temporary files, no network, no pytest fixture; run with pytest or 
   * `main()` with `--max-rep 3 --dry-run` on a pulled file of reps 1 to 5 writes a filtered file that holds reps 1 to 3 only, and
     says on stdout how many rows the cap removed.
 """
+
 import contextlib
 import io
 import json
@@ -25,7 +26,14 @@ import land_stage as L  # noqa: E402
 
 
 def _row(rep, cell="a"):
-    return {"instrument": "2026-11", "engine_commit": "abc123def", "lane": "l2", "backend": "duckdb", "workload": cell, "rep": rep}
+    return {
+        "instrument": "2026-11",
+        "engine_commit": "abc123def",
+        "lane": "l2",
+        "backend": "duckdb",
+        "workload": cell,
+        "rep": rep,
+    }
 
 
 def test_drop_reps_above_keeps_1_to_n_and_counts_the_rest():
@@ -57,9 +65,16 @@ def _run_main(rows, flags):
         argv = ["land_stage.py", "--pin", "abc123def"] + flags + ["--dry-run", "--message", "m"]
         out = io.StringIO()
         env = {**__import__("os").environ, "BENCH_LAND_PULLED_FILE": str(pulled)}
-        with mock.patch.object(sys, "argv", argv), mock.patch.object(L, "SCRATCH", scratch), mock.patch.object(L.os, "environ", env), \
-                mock.patch.object(L, "RESULTS", root / "results"), mock.patch.object(L, "sh", lambda *a, **k: None), mock.patch.object(L.os, "execv", lambda *a, **k: None), \
-                mock.patch.object(L, "pull_pycost", lambda *a, **k: None), contextlib.redirect_stdout(out):
+        with (
+            mock.patch.object(sys, "argv", argv),
+            mock.patch.object(L, "SCRATCH", scratch),
+            mock.patch.object(L.os, "environ", env),
+            mock.patch.object(L, "RESULTS", root / "results"),
+            mock.patch.object(L, "sh", lambda *a, **k: None),
+            mock.patch.object(L.os, "execv", lambda *a, **k: None),
+            mock.patch.object(L, "pull_pycost", lambda *a, **k: None),
+            contextlib.redirect_stdout(out),
+        ):
             try:
                 rc = L.main()
             except SystemExit as e:
@@ -101,7 +116,13 @@ def test_a_row_with_a_non_integer_rep_refuses_by_default_naming_the_row_and_the_
         rc, kept, out, pulled = _run_main(rows, [])
         assert isinstance(rc, SystemExit) and kept is None, (bad, rc, out)
         msg = str(rc.code)
-        assert "REFUSING" in msg and "r-bad-77" in msg and "runs_page_host.jsonl" in msg and f"rep={bad!r}" in msg and "row 2" in msg, (bad, msg)
+        assert (
+            "REFUSING" in msg
+            and "r-bad-77" in msg
+            and "runs_page_host.jsonl" in msg
+            and f"rep={bad!r}" in msg
+            and "row 2" in msg
+        ), (bad, msg)
     for flags in (["--max-rep", "-1"],):
         rc, kept, out, _ = _run_main([_row(1)], flags)
         assert isinstance(rc, SystemExit) and "--max-rep" in str(rc.code), (flags, rc)

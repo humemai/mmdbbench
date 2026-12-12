@@ -17,3 +17,42 @@ publish = [
     "numpy>=2.5.5",
     "pandas>=3.1.1",
 ]
+
+[tool.ruff]
+# Dated one-off research scripts (studies, audits, digests, preregistration drafts) are kept byte for byte as they ran, because their notes and results cite
+# their lines; the copied bindings are another repository's code; the fixtures, results and evidence are data. None of them is reformatted or linted.
+# The maintained code is linted: experiments/ (except those data folders), research/tools, research/release-recipe and benchmarks/footprint-ladder.
+# The same paths are excluded in `exclude` of .pre-commit-config.yaml.
+extend-exclude = [
+  "research/studies",
+  "research/audits",
+  "research/digests",
+  "research/prereg-drafts",
+  "benchmarks/python-bindings",
+  "experiments/results",
+  "experiments/fixtures",
+  "experiments/evidence",
+  "experiments/pilot164",
+]
+# pre-commit passes file names, and ruff skips `extend-exclude` for a named file unless this is set.
+force-exclude = true
+target-version = "py312"
+# House standard across the humemai Python repos: 120. The formatter does not rewrap comments or strings and E501 stays off, so only code lines move.
+line-length = 120
+
+[tool.ruff.lint]
+# Ruff's defaults (E4, E7, E9, F). Not `I` (import order): the harness imports in a deliberate order (a module imported after its base classes to break a circular
+# import, a directory put on `sys.path` before the import that needs it), and sorting those blocks broke 30 tests on the first try.
+select = ["E4", "E7", "E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# E402 (import not at the top): these scripts put a directory on `sys.path` or define module state first, and the imports below it only resolve after that
+# (the harness is run as scripts from experiments/, not as an installed package), or they import next to the constant they re-export. Moving them up breaks them.
+"experiments/arango_common.py" = ["E402"]
+"experiments/graph_common.py" = ["E402"]
+"experiments/make_paper_tables.py" = ["E402"]
+"experiments/page_check.py" = ["E402"]
+"experiments/provenance_check.py" = ["E402"]
+"experiments/test_vector_lane_queue.py" = ["E402"]
+"research/tools/test_ab.py" = ["E402"]
+"research/tools/test_laptop_noise.py" = ["E402"]

@@ -1,6 +1,7 @@
 """What the 2026-11 instrument measures (CAMPAIGN section 7 rows 72, 81, 82, 84 and the note under that table): each method choice is the
 default, with nothing to switch on. Only the two numeric overrides PROTOCOL.md section 7 documents (the warm-up count, the idle-hold target)
 and the runner's own client selector for the sensitivity twin remain as variables."""
+
 import os
 import subprocess
 import sys
@@ -9,8 +10,13 @@ import types
 import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SWITCH_VARS = ("BENCH_INSTRUMENT", "BENCH_SPARSE_WARMUP", "BENCH_CPU_DMA_LATENCY_US",
-               "BENCH_ARCADEDB_HTTP_CLIENT", "BENCH_ARCADEDB_CLIENT_ROLE")
+SWITCH_VARS = (
+    "BENCH_INSTRUMENT",
+    "BENCH_SPARSE_WARMUP",
+    "BENCH_CPU_DMA_LATENCY_US",
+    "BENCH_ARCADEDB_HTTP_CLIENT",
+    "BENCH_ARCADEDB_CLIENT_ROLE",
+)
 
 
 def run(code, instrument=None, **env_vars):
@@ -29,6 +35,7 @@ WARM = "import l3_sparse as m; print(m.sparse_warmup_n())"
 
 def test_sparse_warmup_defaults_to_one_full_round():
     import bench_common
+
     assert run(WARM)[1] == str(bench_common.SPARSE_WARMUP_DEFAULT) == "1000"
     assert run(WARM, "2026-11")[1] == "1000"
 
@@ -42,6 +49,7 @@ def test_sparse_warmup_explicit_count_wins_and_it_cannot_be_turned_off():
 def _warm_module(monkeypatch):
     sys.path.insert(0, HERE)
     import l3_sparse
+
     return l3_sparse
 
 
@@ -67,6 +75,7 @@ def test_warmup_falls_back_to_a_fixed_sample_of_documents_when_the_dataset_has_n
 def test_the_lane_warms_up_on_disjoint_queries_and_stamps_count_and_source(monkeypatch, tmp_path):
     S = _warm_module(monkeypatch)
     import test_idle_and_warmup as T
+
     warm = [([900 + i], [1.0]) for i in range(7)]
     monkeypatch.setattr(S, "disjoint_warmup_queries", lambda n, nt, nd: (warm[:n], "extra_queries"))
     monkeypatch.setenv(S.WARMUP_ENV, "7")
@@ -94,7 +103,7 @@ def test_cpu_dma_explicit_target_wins_and_the_hold_cannot_be_turned_off():
 def test_every_dense_adapter_builds_the_id_index_unconditionally():
     src = open(os.path.join(HERE, "l3d_dense.py")).read()
     assert "id_index_enabled" not in src and "BENCH_DENSE_ID_INDEX" not in src
-    assert src.count("self.id_index = self.ID_INDEX_DDL") >= 7       # the seven engines that lacked a key
+    assert src.count("self.id_index = self.ID_INDEX_DDL") >= 7  # the seven engines that lacked a key
 
 
 # ------------------------------------------------------------------------------------------ the served client and its twins (rows 72, 82)
@@ -112,11 +121,13 @@ def test_served_client_selector_takes_official_or_lean_only():
         assert run(CLIENT, BENCH_ARCADEDB_HTTP_CLIENT=v)[0] != 0
 
 
-JOBS = ("import runner as m\n"
-        "j = m.build_jobs(list(m.LANES), [])\n"
-        "tw = [x for x in j if x.get('http_client') == 'lean']\n"
-        "print(len(tw), sorted({x['backend'] for x in tw}) == sorted({x['backend'] for x in j if x['backend'] in m.ARCADEDB_HTTP_ARMS}),\n"
-        "      all(x['run_id'].endswith('_clientlean') for x in tw), len({x['run_id'] for x in j}) == len(j))")
+JOBS = (
+    "import runner as m\n"
+    "j = m.build_jobs(list(m.LANES), [])\n"
+    "tw = [x for x in j if x.get('http_client') == 'lean']\n"
+    "print(len(tw), sorted({x['backend'] for x in tw}) == sorted({x['backend'] for x in j if x['backend'] in m.ARCADEDB_HTTP_ARMS}),\n"
+    "      all(x['run_id'].endswith('_clientlean') for x in tw), len({x['run_id'] for x in j}) == len(j))"
+)
 
 
 def test_every_served_arcadedb_arm_has_a_lean_twin():
@@ -126,9 +137,11 @@ def test_every_served_arcadedb_arm_has_a_lean_twin():
 
 def test_runner_always_forwards_the_instrument_and_the_twin_selects_the_lean_client():
     src = open(os.path.join(HERE, "runner.py")).read()
-    assert 'f"BENCH_INSTRUMENT={bench_common.INSTRUMENT}"' in src          # from the host's own value, never left to the container's default
+    assert (
+        'f"BENCH_INSTRUMENT={bench_common.INSTRUMENT}"' in src
+    )  # from the host's own value, never left to the container's default
     assert "BENCH_ARCADEDB_CLIENT_SENSITIVITY" not in src
-    assert 'f"BENCH_ARCADEDB_HTTP_CLIENT={job[\'http_client\']}"' in src
+    assert "f\"BENCH_ARCADEDB_HTTP_CLIENT={job['http_client']}\"" in src
 
 
 def _fake_driver(monkeypatch, calls, version="0.4.0"):
@@ -172,7 +185,7 @@ def _fake_driver(monkeypatch, calls, version="0.4.0"):
             return env
 
     class Server:
-        made = []          # every server built, so a test can count them
+        made = []  # every server built, so a test can count them
 
         def __init__(self, base_url, auth, timeout=None):
             self.base_url, self.auth, self.timeout = base_url, auth, timeout
@@ -198,13 +211,16 @@ def _fake_driver(monkeypatch, calls, version="0.4.0"):
 def test_official_session_sends_query_and_command_through_the_driver_and_the_rest_through_lean(monkeypatch):
     sys.path.insert(0, HERE)
     import lean_http
+
     calls = []
     _fake_driver(monkeypatch, calls)
     s = lean_http.OfficialSession()
     fallback = []
     s._fallback = types.SimpleNamespace(
         post=lambda url, **kw: fallback.append(("post", url)) or "lean-post",
-        get=lambda url, **kw: fallback.append(("get", url)) or "lean-get", close=lambda: None)
+        get=lambda url, **kw: fallback.append(("get", url)) or "lean-get",
+        close=lambda: None,
+    )
     s.auth = ("root", "pw")
     base = "http://h:2480/api/v1"
     r = s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1", "limit": 5})
@@ -212,25 +228,35 @@ def test_official_session_sends_query_and_command_through_the_driver_and_the_res
     assert calls[-1] == ("query", "bench", {"language": "sql", "command": "SELECT 1", "params": None, "limit": 5})
     s.post(f"{base}/command/bench", json={"language": "sql", "command": "INSERT", "params": {"x": 1}})
     assert calls[-1][0] == "command" and calls[-1][2]["params"] == {"x": 1}
-    assert s.post(f"{base}/batch/bench?wal=true", data=b"x") == "lean-post"                 # bulk load stays on HTTP batch
-    assert s.post(f"{base}/begin/bench") == "lean-post"                                     # transactions are not the driver's data plane here
-    assert s.post(f"{base}/query/bench", json={"language": "sql", "command": "x"}, headers={"arcadedb-session-id": "1"}) == "lean-post"
-    assert s.post(f"{base}/command/bench", json={"language": "sql", "command": "x", "limit": 3}).status_code == 200   # 0.3.0 gave command() a limit
+    assert s.post(f"{base}/batch/bench?wal=true", data=b"x") == "lean-post"  # bulk load stays on HTTP batch
+    assert s.post(f"{base}/begin/bench") == "lean-post"  # transactions are not the driver's data plane here
+    assert (
+        s.post(f"{base}/query/bench", json={"language": "sql", "command": "x"}, headers={"arcadedb-session-id": "1"})
+        == "lean-post"
+    )
+    assert (
+        s.post(f"{base}/command/bench", json={"language": "sql", "command": "x", "limit": 3}).status_code == 200
+    )  # 0.3.0 gave command() a limit
     assert calls[-1] == ("command", "bench", {"language": "sql", "command": "x", "params": None, "limit": 3})
-    assert s.post(f"{base}/command/bench", json={"language": "sql", "command": "x", "other": 1}) == "lean-post"   # a field the driver has no argument for
+    assert (
+        s.post(f"{base}/command/bench", json={"language": "sql", "command": "x", "other": 1}) == "lean-post"
+    )  # a field the driver has no argument for
     assert s.get(f"{base}/server?mode=basic") == "lean-get"
     assert (s.official_calls, s.fallback_calls) == (3, 5)
     bad = s.post(f"{base}/command/bench", json={"language": "sql", "command": "FAIL"})
     assert bad.status_code == 500 and not bad.ok
     with pytest.raises(lean_http.HTTPError):
         bad.raise_for_status()
-    assert lean_http.row_fields(s) == {"arcadedb_http_client": "arcadedb-driver 0.4.0 (sync, httpx)",
-                                       "arcadedb_http_client_role": "headline"}
+    assert lean_http.row_fields(s) == {
+        "arcadedb_http_client": "arcadedb-driver 0.4.0 (sync, httpx)",
+        "arcadedb_http_client_role": "headline",
+    }
 
 
 def _official(monkeypatch):
     sys.path.insert(0, HERE)
     import lean_http
+
     calls = []
     _fake_driver(monkeypatch, calls)
     s = lean_http.OfficialSession()
@@ -244,12 +270,14 @@ def test_official_session_builds_one_db_handle_per_root_auth_timeout_and_databas
     for _ in range(5):
         s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"})
         s.post(f"{base}/command/bench", json={"language": "sql", "command": "INSERT"})
-    assert len(Server.made) == 1 and Server.made[0].db_calls == 1                  # ten calls, one server, one db() (the URL cache survives)
+    assert (
+        len(Server.made) == 1 and Server.made[0].db_calls == 1
+    )  # ten calls, one server, one db() (the URL cache survives)
     s.post(f"{base}/query/other", json={"language": "sql", "command": "SELECT 1"})
-    assert len(Server.made) == 1 and Server.made[0].db_calls == 2                  # another database: another handle, same server
+    assert len(Server.made) == 1 and Server.made[0].db_calls == 2  # another database: another handle, same server
     s.post("http://h2:2480/api/v1/query/bench", json={"language": "sql", "command": "SELECT 1"})
     s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"}, auth=("u", "p"))
-    assert len(Server.made) == 3                                                    # another root, another login: another server
+    assert len(Server.made) == 3  # another root, another login: another server
     s.close()
     assert not s._servers and not s._dbs
 
@@ -257,15 +285,23 @@ def test_official_session_builds_one_db_handle_per_root_auth_timeout_and_databas
 def test_official_session_forwards_the_call_timeout_to_the_driver_as_an_httpx_timeout(monkeypatch):
     lean_http, s, calls, Server = _official(monkeypatch)
     base = "http://h:2480/api/v1"
-    s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"})                       # no timeout: the driver's own None
+    s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"})  # no timeout: the driver's own None
     s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"}, timeout=600)
-    s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"}, timeout=600.0)       # the same value: the same server
+    s.post(
+        f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"}, timeout=600.0
+    )  # the same value: the same server
     s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"}, timeout=30)
     assert [x.timeout.v for x in Server.made] == [None, 600.0, 30.0]
     assert s.official_calls == 4 and s.fallback_calls == 0
     s._fallback = types.SimpleNamespace(post=lambda url, **kw: ("lean", kw["timeout"]), get=None, close=lambda: None)
-    assert s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"}, timeout=(3, 9)) == ("lean", (3, 9))   # not a number: lean
-    assert s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"}, timeout=True) == ("lean", True)
+    assert s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"}, timeout=(3, 9)) == (
+        "lean",
+        (3, 9),
+    )  # not a number: lean
+    assert s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"}, timeout=True) == (
+        "lean",
+        True,
+    )
 
 
 def test_official_session_raises_this_modules_errors_for_a_timeout_and_a_dead_connection(monkeypatch):
@@ -281,6 +317,7 @@ def test_official_session_raises_this_modules_errors_for_a_timeout_and_a_dead_co
 def test_the_pin_is_0_4_0_and_a_driver_of_another_release_is_refused(monkeypatch):
     sys.path.insert(0, HERE)
     import lean_http
+
     assert lean_http.OFFICIAL_PIN == "0.4.0"
     _fake_driver(monkeypatch, [], version="0.2.0")
     with pytest.raises(RuntimeError, match="0.2.0.*pins 0.4.0.*client-arcadedb"):
@@ -292,6 +329,7 @@ def test_the_pin_is_0_4_0_and_a_driver_of_another_release_is_refused(monkeypatch
 def test_a_lean_row_carries_no_role_unless_the_runner_made_it_a_twin(monkeypatch):
     sys.path.insert(0, HERE)
     import lean_http
+
     monkeypatch.delenv("BENCH_ARCADEDB_CLIENT_ROLE", raising=False)
     assert set(lean_http.row_fields(lean_http.LeanSession())) == {"arcadedb_http_client"}
     monkeypatch.setenv("BENCH_ARCADEDB_CLIENT_ROLE", "sensitivity")
@@ -329,10 +367,19 @@ def test_l4_reads_large_results_as_arrow_and_says_when_it_could_not():
 
 # -------------------------------------------------------------------------------------------- the embedded JVM's -Xms (DECISIONS, bindings)
 def test_no_arcadedb_arm_pins_xms_and_the_other_servers_keep_theirs():
-    for f in ("l1_tabular.py", "l2_graph.py", "l3_sparse.py", "l3d_dense.py", "l4_tsbs.py", "l1_tpc.py", "e2_hybrid.py", "l5_lifecycle.py"):
+    for f in (
+        "l1_tabular.py",
+        "l2_graph.py",
+        "l3_sparse.py",
+        "l3d_dense.py",
+        "l4_tsbs.py",
+        "l1_tpc.py",
+        "e2_hybrid.py",
+        "l5_lifecycle.py",
+    ):
         src = open(os.path.join(HERE, f)).read()
         assert "-Xms{" not in src, f
     runner = open(os.path.join(HERE, "runner.py")).read()
-    assert "ARCADEDB_OPTS_MEMORY=-Xms" not in runner                              # served ArcadeDB leaves -Xms unset too (DECISIONS #200)
-    assert runner.count("ARCADEDB_OPTS_MEMORY=-Xmx{heap}") >= 5                   # and keeps -Xmx from the tier heap
-    assert runner.count("ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}") >= 2               # Elasticsearch keeps its own
+    assert "ARCADEDB_OPTS_MEMORY=-Xms" not in runner  # served ArcadeDB leaves -Xms unset too (DECISIONS #200)
+    assert runner.count("ARCADEDB_OPTS_MEMORY=-Xmx{heap}") >= 5  # and keeps -Xmx from the tier heap
+    assert runner.count("ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}") >= 2  # Elasticsearch keeps its own

@@ -25,6 +25,7 @@ Queries (RESP2, so replies are lists): one command of the module's range family 
     mget_pivot          (lastpoint)   TS.MGET FILTER meas=cpu returns the newest sample of every series; the client puts the readings of one host in one row
   The first form of both (`sql`) states that no single command returns a row of readings, and the lane's qualification then runs the rewrite against the oracle.
 """
+
 import json
 import math
 import os
@@ -38,9 +39,11 @@ import table_engines as tl  # noqa: E402
 
 data, bc = te.data, te.bc
 HOST_COL = te.HOST_COL
-REDIS_IMAGE = os.environ.get("TSLANE_REDIS_IMAGE", "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5")
+REDIS_IMAGE = os.environ.get(
+    "TSLANE_REDIS_IMAGE", "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"
+)
 MADD_CHUNK = 50_000
-APPENDFSYNC = {bc.BOUNDED: "everysec", bc.STRICT: "always"}      # design 6.6
+APPENDFSYNC = {bc.BOUNDED: "everysec", bc.STRICT: "always"}  # design 6.6
 SEP = "|"
 
 
@@ -68,9 +71,23 @@ class TsRedis(te.TsBase, tl.Engine):
     klass = "served"
     DESIGN_ROW = "redis"
     IMAGE = REDIS_IMAGE
-    CLASS_SETTINGS = {bc.BOUNDED: {"appendonly": "yes", "appendfsync": "everysec"}, bc.STRICT: {"appendonly": "yes", "appendfsync": "always"}}
-    SCAN_CELLS = {"double-groupby-1", "double-groupby-5", "double-groupby-all", "high-cpu-all", "groupby-orderby-limit", "lastpoint"}
-    FORMS = {"high-cpu-all": ["sql", "mrange_then_fetch"], "high-cpu-1": ["sql", "mrange_then_fetch"], "lastpoint": ["sql", "mget_pivot"]}
+    CLASS_SETTINGS = {
+        bc.BOUNDED: {"appendonly": "yes", "appendfsync": "everysec"},
+        bc.STRICT: {"appendonly": "yes", "appendfsync": "always"},
+    }
+    SCAN_CELLS = {
+        "double-groupby-1",
+        "double-groupby-5",
+        "double-groupby-all",
+        "high-cpu-all",
+        "groupby-orderby-limit",
+        "lastpoint",
+    }
+    FORMS = {
+        "high-cpu-all": ["sql", "mrange_then_fetch"],
+        "high-cpu-1": ["sql", "mrange_then_fetch"],
+        "lastpoint": ["sql", "mget_pivot"],
+    }
     BULK_PATH = "`TS.MADD`, one command per reading and chunk of up to 50,000 samples, in pipelines without MULTI; series created with `TS.CREATE` and LABELS when first seen; no index step"
     WAIT_S = 600
 
@@ -83,6 +100,7 @@ class TsRedis(te.TsBase, tl.Engine):
     @classmethod
     def unavailable_reason(cls):
         import importlib.util
+
         if importlib.util.find_spec("redis") is None:
             return "the redis package is not installed in this environment"
         if not shutil.which("docker"):
@@ -91,7 +109,9 @@ class TsRedis(te.TsBase, tl.Engine):
         return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
 
     def index_plan(self):
-        return ["no index step: the module indexes the labels of every series (`meas`, the tags, `field`), so (hostname, time) and (time) have no equivalent"]
+        return [
+            "no index step: the module indexes the labels of every series (`meas`, the tags, `field`), so (hostname, time) and (time) have no equivalent"
+        ]
 
     def create_indexes(self, schema):
         pass
@@ -103,30 +123,67 @@ class TsRedis(te.TsBase, tl.Engine):
 
     # -- the container
     def maxmemory(self):
-        return int(0.9 * self.mem_gb * 2 ** 30)
+        return int(0.9 * self.mem_gb * 2**30)
 
     def _start(self, volume):
         cname = f"ts-redis-{uuid.uuid4().hex[:10]}"
-        flags = ["--appendonly", "yes", "--appendfsync", APPENDFSYNC[self.durability], "--dir", "/data", "--protected-mode", "no", "--maxmemory", str(self.maxmemory()),
-                 "--maxmemory-policy", "noeviction"]
-        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
-                "-v", f"{volume}:/data", "-p", "127.0.0.1::6379", self.IMAGE, "redis-server", *flags]
-        self.cname = cname      # recorded before the container exists, so close() removes it however `docker run -d` ends
+        flags = [
+            "--appendonly",
+            "yes",
+            "--appendfsync",
+            APPENDFSYNC[self.durability],
+            "--dir",
+            "/data",
+            "--protected-mode",
+            "no",
+            "--maxmemory",
+            str(self.maxmemory()),
+            "--maxmemory-policy",
+            "noeviction",
+        ]
+        args = [
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "-d",
+            "--name",
+            cname,
+            "--label",
+            tl.LABEL,
+            "--label",
+            tl.RUN_LABEL,
+            "--cpuset-cpus",
+            self.cpus,
+            "--memory",
+            tl.docker_memory(self.mem_gb),
+            "-v",
+            f"{volume}:/data",
+            "-p",
+            "127.0.0.1::6379",
+            self.IMAGE,
+            "redis-server",
+            *flags,
+        ]
+        self.cname = cname  # recorded before the container exists, so close() removes it however `docker run -d` ends
         with tl.term_deferred():
             r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
         self.port = int(tl._sh("docker", "port", cname, "6379/tcp").stdout.split()[0].split(":")[-1])
         import redis
+
         deadline = time.time() + 300
         while True:
             try:
                 cx = redis.Redis(host="127.0.0.1", port=self.port, protocol=2, socket_timeout=3600)
-                cx.ping()      # a server that loads its append-only file answers LOADING until it has replayed it
+                cx.ping()  # a server that loads its append-only file answers LOADING until it has replayed it
                 break
             except redis.exceptions.RedisError:
                 if time.time() > deadline:
-                    raise RuntimeError("redis did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "redis did not start: "
+                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(0.3)
         self.r = self.cx = cx
 
@@ -157,7 +214,7 @@ class TsRedis(te.TsBase, tl.Engine):
                 if tags[0] != HOST_COL:
                     raise ValueError(f"{m}: the first tag is {tags[0]!r}, the key of a series needs {HOST_COL}")
                 for lo in range(0, len(rows), MADD_CHUNK):
-                    chunk = rows[lo:lo + MADD_CHUNK]
+                    chunk = rows[lo : lo + MADD_CHUNK]
                     new = []
                     for row in chunk:
                         tv = tuple(str(x) for x in row[:nt])
@@ -170,7 +227,16 @@ class TsRedis(te.TsBase, tl.Engine):
                         pipe = r.pipeline(transaction=False)
                         for tv in new:
                             for f, _ in fields:
-                                pipe.execute_command("TS.CREATE", key_of(m, tv, f), "LABELS", "meas", m, *[x for kv in zip(tags, tv) for x in kv], "field", f)
+                                pipe.execute_command(
+                                    "TS.CREATE",
+                                    key_of(m, tv, f),
+                                    "LABELS",
+                                    "meas",
+                                    m,
+                                    *[x for kv in zip(tags, tv) for x in kv],
+                                    "field",
+                                    f,
+                                )
                         pipe.execute()
                     pipe = r.pipeline(transaction=False)
                     for j, (f, _) in enumerate(fields):
@@ -230,28 +296,57 @@ class TsRedis(te.TsBase, tl.Engine):
             self.create_schema(prep[0], with_indexes=False)
             info = self.ingest(prep)
             counts = self.counts()
-            self._wait_rewrite()      # the store is rewritten as a snapshot base so that a copy opens without replaying every command
+            self._wait_rewrite()  # the store is rewritten as a snapshot base so that a copy opens without replaying every command
             build = time.time() - t0
             self.r.close()
             self.r = self.cx = None
             self._stop()
             ok = True
-        finally:       # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its container or its volume behind
             if not ok:
                 self.r = self.cx = None
                 tl._sh("docker", "rm", "-f", "-v", self.cname or "none", check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
-        return {"build_s": build, "rows": counts, "volume": vol, "bulk_path": info["path"], "indexes": self.index_plan(), "server_version": version}
+        return {
+            "build_s": build,
+            "rows": counts,
+            "volume": vol,
+            "bulk_path": info["path"],
+            "indexes": self.index_plan(),
+            "server_version": version,
+        }
 
     def open(self, store, run_dir, writable):
         self.run_vol = f"ts_redis_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
         if not self.fresh:
             vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-            r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
-                                self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+            r = subprocess.run(
+                [
+                    "docker",
+                    "run",
+                    *tl.JOB_LABEL,
+                    "--rm",
+                    "--label",
+                    tl.LABEL,
+                    "--label",
+                    tl.RUN_LABEL,
+                    "--entrypoint",
+                    "cp",
+                    "-v",
+                    f"{vol}:/from:ro",
+                    "-v",
+                    f"{self.run_vol}:/to",
+                    self.IMAGE,
+                    "-a",
+                    "/from/.",
+                    "/to/",
+                ],
+                capture_output=True,
+                text=True,
+            )
             if r.returncode:
                 raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
@@ -283,7 +378,12 @@ class TsRedis(te.TsBase, tl.Engine):
         return v.decode() if isinstance(v, bytes) else v
 
     def settings(self):
-        return {"appendonly": self._cfg("appendonly"), "appendfsync": self._cfg("appendfsync"), "maxmemory": self._cfg("maxmemory"), "maxmemory-policy": self._cfg("maxmemory-policy")}
+        return {
+            "appendonly": self._cfg("appendonly"),
+            "appendfsync": self._cfg("appendfsync"),
+            "maxmemory": self._cfg("maxmemory"),
+            "maxmemory-policy": self._cfg("maxmemory-policy"),
+        }
 
     def expected_settings(self):
         return {**self.CLASS_SETTINGS[self.durability], "maxmemory": self.maxmemory(), "maxmemory-policy": "noeviction"}
@@ -306,23 +406,45 @@ class TsRedis(te.TsBase, tl.Engine):
 
     def _by_field(self, res):
         """A GROUPBY field reply: {field: {bucket ms: value}}."""
-        return {(k.decode() if isinstance(k, bytes) else k).split("=", 1)[1]: {int(t): float(v) for t, v in samples} for k, _labels, samples in res}
+        return {
+            (k.decode() if isinstance(k, bytes) else k).split("=", 1)[1]: {int(t): float(v) for t, v in samples}
+            for k, _labels, samples in res
+        }
 
     def sql(self, qid, binding):
         spec = data.QUERIES[qid]
         kind = spec["kind"]
         mets = list(binding.get("metrics", []))
         if kind in ("high", "last"):
-            raise NotImplementedError("the module returns one series per reading and has no command that returns a row of several readings (TS.MRANGE and TS.MGET list the commands)")
+            raise NotImplementedError(
+                "the module returns one series per reading and has no command that returns a row of several readings (TS.MRANGE and TS.MGET list the commands)"
+            )
         w = spec.get("bucket")
         lo, hi = _ms(binding.get("start", 0)), _ms(binding.get("end", 0)) - 1
         hosts = None if spec["hosts"] == "all" else binding["hosts"]
         if kind == "groupby":
-            res = self.r.execute_command("TS.MRANGE", lo, hi, "AGGREGATION", "max", w * 1000, *self._filters(mets, hosts), "GROUPBY", "field", "REDUCE", "max")
+            res = self.r.execute_command(
+                "TS.MRANGE",
+                lo,
+                hi,
+                "AGGREGATION",
+                "max",
+                w * 1000,
+                *self._filters(mets, hosts),
+                "GROUPBY",
+                "field",
+                "REDUCE",
+                "max",
+            )
             by = self._by_field(res)
-            return [(b // 1000,) + tuple(by[m].get(b) for m in mets) for b in sorted(set().union(*[set(by[m]) for m in mets]))]
+            return [
+                (b // 1000,) + tuple(by[m].get(b) for m in mets)
+                for b in sorted(set().union(*[set(by[m]) for m in mets]))
+            ]
         if kind == "double":
-            res = self.r.execute_command("TS.MRANGE", lo, hi, "AGGREGATION", "avg", w * 1000, *self._filters(mets, None))
+            res = self.r.execute_command(
+                "TS.MRANGE", lo, hi, "AGGREGATION", "avg", w * 1000, *self._filters(mets, None)
+            )
             acc = {}
             for key, _labels, samples in res:
                 _, tv, f = split_key(key)
@@ -330,8 +452,21 @@ class TsRedis(te.TsBase, tl.Engine):
                     acc.setdefault((int(t), tv[0]), {})[f] = float(v)
             return [(b // 1000, h) + tuple(acc[(b, h)].get(m) for m in mets) for b, h in sorted(acc)]
         if kind == "toplimit":
-            res = self.r.execute_command("TS.MREVRANGE", "-", _ms(binding["end"]) - 1, "COUNT", spec["limit"], "AGGREGATION", "max", w * 1000, *self._filters(mets, None),
-                                         "GROUPBY", "field", "REDUCE", "max")
+            res = self.r.execute_command(
+                "TS.MREVRANGE",
+                "-",
+                _ms(binding["end"]) - 1,
+                "COUNT",
+                spec["limit"],
+                "AGGREGATION",
+                "max",
+                w * 1000,
+                *self._filters(mets, None),
+                "GROUPBY",
+                "field",
+                "REDUCE",
+                "max",
+            )
             by = self._by_field(res)
             return [(b // 1000, by[mets[0]][b]) for b in sorted(by[mets[0]], reverse=True)]
         raise ValueError(kind)
@@ -342,7 +477,15 @@ class TsRedis(te.TsBase, tl.Engine):
         fields = self.cpu_fields()
         lo, hi = _ms(binding["start"]), _ms(binding["end"]) - 1
         hosts = None if spec["hosts"] == "all" else binding["hosts"]
-        first = self.r.execute_command("TS.MRANGE", lo, hi, "FILTER_BY_VALUE", repr(math.nextafter(spec["threshold"], math.inf)), "inf", *self._filters(["usage_user"], hosts))
+        first = self.r.execute_command(
+            "TS.MRANGE",
+            lo,
+            hi,
+            "FILTER_BY_VALUE",
+            repr(math.nextafter(spec["threshold"], math.inf)),
+            "inf",
+            *self._filters(["usage_user"], hosts),
+        )
         hits = {}
         for key, _labels, samples in first:
             _, tv, _f = split_key(key)

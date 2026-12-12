@@ -7,6 +7,7 @@ will write idles forever with every script alive. The empty-string trap is the o
 the first marker line in STATUS.txt, so a stage would start at once while reading as a wait. The chain itself (the first stage
 without a wait, each other stage on its predecessor, `--after` required) is held by test_stage_generator_2611.py.
 """
+
 import sys
 from pathlib import Path
 

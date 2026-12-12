@@ -9,11 +9,12 @@ it are a memory artefact, not the engine's number, so no benchmark image may car
 
 Usage: wheel_guard.py WHEEL     exit 0 when chunked, 1 with the reason and the fix when not (or when the file is no wheel).
 """
+
 import sys
 import zipfile
 
 MARKER = "_INSERT_MANY_CHUNK"
-CORES = ("arcadedb/core.py", "arcadedb_embedded/core.py")     # new package name first, as _arcadedb_import.py
+CORES = ("arcadedb/core.py", "arcadedb_embedded/core.py")  # new package name first, as _arcadedb_import.py
 FIX = "use a 26.10.2 or newer arcadedb, arcadedb-jvm or arcadedb_embedded wheel (the first to ship the chunked insert_many, #294/#295)"
 
 

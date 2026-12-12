@@ -6,6 +6,7 @@ compared on the same answers. What differs is the client and the class: `humemdb
 
 Only a tagged release from PyPI runs (E3 of the preregistration draft): `humemdb==0.2.0`.
 """
+
 import os
 import shutil
 import time
@@ -14,7 +15,7 @@ import table_engines as tl
 import table_tpch as tpch
 
 PINNED = "0.2.0"
-DURABILITY = {tl.CLASS_BOUNDED: "relaxed", tl.CLASS_STRICT: "strict"}      # the `durability` argument of `humemdb.connect`
+DURABILITY = {tl.CLASS_BOUNDED: "relaxed", tl.CLASS_STRICT: "strict"}  # the `durability` argument of `humemdb.connect`
 SYNC = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}
 BATCH = 50000
 
@@ -25,7 +26,9 @@ class HumemDBEngine(tl.SQLiteEngine):
     OWN_JOB = True
     EXTRA_DEPS = [f"humemdb=={PINNED}"]
     FILE = "tpch.humemdb"
-    has_txn = True      # real transactions through `conn.transaction()` blocks (the library refuses BEGIN and COMMIT in SQL text)
+    has_txn = (
+        True  # real transactions through `conn.transaction()` blocks (the library refuses BEGIN and COMMIT in SQL text)
+    )
     _tx = None
 
     def begin(self):
@@ -34,18 +37,22 @@ class HumemDBEngine(tl.SQLiteEngine):
 
     def commit(self):
         tx, self._tx = self._tx, None
-        tx.__exit__(None, None, None)       # commits at the block end
+        tx.__exit__(None, None, None)  # commits at the block end
 
     def rollback(self):
         tx, self._tx = self._tx, None
         exc = RuntimeError("rollback")
-        tx.__exit__(RuntimeError, exc, None)    # leaves the block by an exception: the library rolls back
+        tx.__exit__(RuntimeError, exc, None)  # leaves the block by an exception: the library rolls back
 
     DESIGN_ROW = "humemdb"
-    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"journal_mode": "WAL", "synchronous": "NORMAL"}, tl.CLASS_STRICT: {"journal_mode": "WAL", "synchronous": "FULL"}}
+    CLASS_SETTINGS = {
+        tl.CLASS_BOUNDED: {"journal_mode": "WAL", "synchronous": "NORMAL"},
+        tl.CLASS_STRICT: {"journal_mode": "WAL", "synchronous": "FULL"},
+    }
 
     def _connect(self, path):
         import humemdb
+
         self.humemdb = humemdb
         self.cx = humemdb.connect(path, durability=DURABILITY[self.durability])
 
@@ -68,20 +75,29 @@ class HumemDBEngine(tl.SQLiteEngine):
                 batch.append(row)
                 n += 1
                 if len(batch) >= BATCH:
-                    cx.executemany(sql, batch)          # one transaction per call (the library refuses a BEGIN statement; the cells use `transaction()` blocks)
+                    cx.executemany(
+                        sql, batch
+                    )  # one transaction per call (the library refuses a BEGIN statement; the cells use `transaction()` blocks)
                     batch = []
             if batch:
                 cx.executemany(sql, batch)
             counts[t] = n
         for t, cols, uniq in tpch.INDEXES:
-            cx.execute(f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})")
+            cx.execute(
+                f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})"
+            )
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         version = self.version()
         cx.close()
         self.cx = None
-        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": os.path.getsize(path), "server_version": version,
-                "ingest_path": f"`executemany` INSERT in batches of {BATCH}, one transaction per call (no bulk loader in the library), the class `{self.durability}` set on the connection"}
+        return {
+            "build_s": time.time() - t0,
+            "rows": counts,
+            "store_bytes": os.path.getsize(path),
+            "server_version": version,
+            "ingest_path": f"`executemany` INSERT in batches of {BATCH}, one transaction per call (no bulk loader in the library), the class `{self.durability}` set on the connection",
+        }
 
     def open(self, store, run_dir, writable):
         os.makedirs(run_dir, exist_ok=True)
@@ -89,7 +105,9 @@ class HumemDBEngine(tl.SQLiteEngine):
         for suffix in ("", "-wal", "-shm"):
             if os.path.exists(dst + suffix):
                 os.remove(dst + suffix)
-        shutil.copyfile(os.path.join(store, self.FILE), dst)      # the library has no read-only open: every run works on its own copy
+        shutil.copyfile(
+            os.path.join(store, self.FILE), dst
+        )  # the library has no read-only open: every run works on its own copy
         self._connect(dst)
 
     def probe_open(self, run_dir):
@@ -103,12 +121,16 @@ class HumemDBEngine(tl.SQLiteEngine):
 
     def version(self):
         import humemdb
+
         return f"humemdb {humemdb.__version__}"
 
     def settings(self):
         c = self.cx
-        return {"synchronous": SYNC[c.execute("PRAGMA synchronous").fetchall()[0][0]], "journal_mode": str(c.execute("PRAGMA journal_mode").fetchall()[0][0]).upper(),
-                "cache_size": c.execute("PRAGMA cache_size").fetchall()[0][0]}
+        return {
+            "synchronous": SYNC[c.execute("PRAGMA synchronous").fetchall()[0][0]],
+            "journal_mode": str(c.execute("PRAGMA journal_mode").fetchall()[0][0]).upper(),
+            "cache_size": c.execute("PRAGMA cache_size").fetchall()[0][0],
+        }
 
     def query(self, sql):
         return self.cx.execute(sql).fetchall()

@@ -35,6 +35,7 @@ WHAT IS NOT, stated here rather than hidden in a column name:
 Every SurrealQL statement this arm issues is in this file, by situation, so
 the COMPARATOR-DIALECTS.md section can be written from it.
 """
+
 import json
 import os
 import statistics as st
@@ -59,7 +60,7 @@ DIM = L.DIM
 # COMPARATOR_M, EF_SEARCH), typed here rather than imported: importing the
 # dense lane pulls in numpy and three comparator drivers for three integers.
 EF_CONSTRUCTION, HNSW_M, EF_SEARCH = 100, 16, 100
-FANOUT = 4          # edges per vertex in the graph situations, as in L.build
+FANOUT = 4  # edges per vertex in the graph situations, as in L.build
 INGEST_BATCH = 5_000
 
 # The documentation each declaration cites (DECISIONS #92).
@@ -78,17 +79,21 @@ UNEXPRESSIBLE_PROBES = {
         f"composite, count, full-text, HNSW, and DISKANN (this core also accepts "
         f"MTREE), and every vector form indexes one field holding a dense array "
         f"of numbers of a fixed DIMENSION ({DOC_DEFINE_INDEX}); the knn operator "
-        f"takes one dense array ({DOC_KNN})"),
+        f"takes one dense array ({DOC_KNN})",
+    ),
     "graph_gav": (
         "DEFINE ANALYTICAL VIEW lcv ON P",
         f"no graph analytical view: DEFINE has no statement that materialises a "
         f"graph for traversal ({DOC_DEFINE}); a table view (DEFINE TABLE ... AS "
         f"SELECT) pre-computes one query's result table, not an adjacency layout "
-        f"({DOC_DEFINE_TABLE})"),
+        f"({DOC_DEFINE_TABLE})",
+    ),
 }
-TS_NOTE = ("plain table of timestamped records: SurrealDB has no time-series "
-           "type (DEFINE TABLE ... TYPE accepts NORMAL, RELATION, or ANY), the "
-           "footing l4_tsbs.SurrealTS runs on")
+TS_NOTE = (
+    "plain table of timestamped records: SurrealDB has no time-series "
+    "type (DEFINE TABLE ... TYPE accepts NORMAL, RELATION, or ANY), the "
+    "footing l4_tsbs.SurrealTS runs on"
+)
 
 
 def _rows(res):
@@ -101,12 +106,14 @@ def _rows(res):
 
 def _rm(p):
     import shutil
+
     if os.path.isdir(p):
         shutil.rmtree(p)
 
 
 def _open():
     from surrealdb import Surreal
+
     db = Surreal(surreal_common.with_sync(URL))
     db.use(NS, DBNAME)
     return db
@@ -139,15 +146,16 @@ def _insert(db, table, rows):
 
 
 def _rid(table, i):
-    from surrealdb import RecordID   # a string id would become a string key
+    from surrealdb import RecordID  # a string id would become a string key
+
     return RecordID(table, i)
 
 
 def _vector_docs(n):
     import random
-    rnd = random.Random(17)              # L._vectors' seed and draw order
-    return ({"id": _rid("V", i), "vid": i,
-             "emb": [round(rnd.random(), 6) for _ in range(DIM)]} for i in range(n))
+
+    rnd = random.Random(17)  # L._vectors' seed and draw order
+    return ({"id": _rid("V", i), "vid": i, "emb": [round(rnd.random(), 6) for _ in range(DIM)]} for i in range(n))
 
 
 def build(situation, n):
@@ -159,7 +167,10 @@ def build(situation, n):
     _rm(DB)
     db = _open()
     stamp = surreal_common.engine_stamp(db)
-    q = lambda sql: db.query(sql).execute()      # the 3.x builder sends nothing until `.execute()`
+
+    def q(sql):
+        return db.query(sql).execute()  # the 3.x builder sends nothing until `.execute()`
+
     # The scratch table, defined up front in every situation: an undefined
     # table is created implicitly by its first CREATE, which would put a
     # schema change inside the timed write.
@@ -175,38 +186,38 @@ def build(situation, n):
         # DEFINE INDEX over loaded rows is one transaction record.
         for i in range(10):
             q(f"DEFINE INDEX D_p{i} ON D FIELDS p{i}")
-        _insert(db, "D", (dict({"id": _rid("D", i)}, **{f"p{k}": i for k in range(10)})
-                          for i in range(n)))
+        _insert(db, "D", (dict({"id": _rid("D", i)}, **{f"p{k}": i for k in range(10)}) for i in range(n)))
     elif situation == "graph":
         q("DEFINE TABLE P SCHEMALESS; DEFINE TABLE E TYPE RELATION IN P OUT P SCHEMALESS")
         _insert(db, "P", ({"id": _rid("P", i), "pid": i} for i in range(n)))
         # insert_relation, not RELATE statements (l2_graph.SurrealGraph): the
         # same fan-out and targets as L.build's CREATE EDGE loop.
-        edges = ({"in": _rid("P", i), "out": _rid("P", (i + f * 7919) % n)}
-                 for i in range(n) for f in range(1, FANOUT + 1))
+        edges = (
+            {"in": _rid("P", i), "out": _rid("P", (i + f * 7919) % n)} for i in range(n) for f in range(1, FANOUT + 1)
+        )
         for batch in _batched(edges):
             db.insert("E", batch, relation=True)
     elif situation == "vector":
         # Index BEFORE the load, as the dense arm does; the matched HNSW
         # operating point, COSINE like the ArcadeDB situation's LSM_VECTOR.
-        q(f"DEFINE INDEX v_emb ON V FIELDS emb HNSW DIMENSION {DIM} DIST COSINE "
-          f"TYPE F32 EFC {EF_CONSTRUCTION} M {HNSW_M}")
+        q(
+            f"DEFINE INDEX v_emb ON V FIELDS emb HNSW DIMENSION {DIM} DIST COSINE TYPE F32 EFC {EF_CONSTRUCTION} M {HNSW_M}"
+        )
         _insert(db, "V", _vector_docs(n))
     elif situation == "ts":
         q("DEFINE TABLE T SCHEMALESS")
-        _insert(db, "T", ({"ts": 1_700_000_000_000 + i * 1000, "sensor": "s0", "value": 1.0}
-                          for i in range(n)))
+        _insert(db, "T", ({"ts": 1_700_000_000_000 + i * 1000, "sensor": "s0", "value": 1.0} for i in range(n)))
     elif situation in UNEXPRESSIBLE_PROBES:
         stmt, why = UNEXPRESSIBLE_PROBES[situation]
         try:
             q(stmt)
         except Exception as e:  # noqa: BLE001 - the error IS the evidence
             db.close()
-            raise Unexpressible(f"{why}; tried `{stmt}` and the engine answered: "
-                                f"{_first_line(e)}") from None
+            raise Unexpressible(f"{why}; tried `{stmt}` and the engine answered: {_first_line(e)}") from None
         db.close()
-        raise SystemExit(f"{situation}: {stmt!r} was accepted; the declaration "
-                         f"in UNEXPRESSIBLE_PROBES is wrong and must be re-read")
+        raise SystemExit(
+            f"{situation}: {stmt!r} was accepted; the declaration in UNEXPRESSIBLE_PROBES is wrong and must be re-read"
+        )
     else:
         raise SystemExit(f"unknown situation {situation}")
     _bt = time.perf_counter()
@@ -240,11 +251,10 @@ def _first_line(e):
 #   vector      the knn operator over the HNSW index, k=10 at EF_SEARCH; not
 #               digested (approximate), like the ArcadeDB vector read
 READS = {
-    "doc":       "SELECT count() AS n FROM D GROUP ALL",
+    "doc": "SELECT count() AS n FROM D GROUP ALL",
     "doc_idx10": "SELECT " + ", ".join(f"p{i}" for i in range(10)) + " FROM D WHERE p0 = 5 LIMIT 10",
-    "graph":     (f"SELECT count() AS n FROM array::flatten((SELECT VALUE ->E->P FROM P "
-                  f"LIMIT {100 // FANOUT})) GROUP ALL"),
-    "ts":        "SELECT count() AS n FROM T GROUP ALL",
+    "graph": (f"SELECT count() AS n FROM array::flatten((SELECT VALUE ->E->P FROM P LIMIT {100 // FANOUT})) GROUP ALL"),
+    "ts": "SELECT count() AS n FROM T GROUP ALL",
 }
 _LAST_READ = {"rows": None, "situation": None}
 _WRITE_SEQ = [0]
@@ -259,7 +269,7 @@ def _read(db, situation):
         return
     text = READS.get(situation)
     if text:
-        _LAST_READ["rows"] = _rows(db.query(text).execute()[-1])   # plain dicts already
+        _LAST_READ["rows"] = _rows(db.query(text).execute()[-1])  # plain dicts already
         _LAST_READ["situation"] = situation
 
 
@@ -297,7 +307,7 @@ def _drop(db, situation):
 def cycle(situation, mode, cold=False):
     """One open/close cycle: (open_ms, close_ms, action_ms), as L.cycle."""
     if cold:
-        pagecache.evict(DB)      # raises if pages survive: no fabricated cold column
+        pagecache.evict(DB)  # raises if pages survive: no fabricated cold column
     t0 = time.perf_counter()
     db = _open()
     t1 = time.perf_counter()
@@ -327,7 +337,9 @@ def measure(situation, mode, cold=False):
         a, b, act = cycle(situation, mode, cold=cold)
         if i < L.WARMUP:
             continue
-        o.append(a); c.append(b); w.append(act)
+        o.append(a)
+        c.append(b)
+        w.append(act)
     return st.median(o), st.median(c), st.median(w)
 
 
@@ -339,7 +351,9 @@ def measure_stale(situation, mode):
         a, b, act = cycle(situation, mode)
         if i < L.WARMUP:
             continue
-        o.append(a); c.append(b); w.append(act)
+        o.append(a)
+        c.append(b)
+        w.append(act)
     return st.median(o), st.median(c), st.median(w)
 
 
@@ -350,28 +364,44 @@ def _cold_process():
     apart from the import: the compiled core comes up with the module.
     """
     _boot = subprocess.run(
-        [sys.executable, "-c",
-         "import time; _t0 = time.perf_counter()\n"
-         "from surrealdb import Surreal\n"
-         "_ti = time.perf_counter()\n"
-         "db = Surreal(%r); db.use(%r, %r)\n"
-         "_to = time.perf_counter()\n"
-         "db.close()\n"
-         "print('%%.3f %%.3f %%.3f' %% ((_ti-_t0)*1000, (_to-_ti)*1000, "
-         "(time.perf_counter()-_t0)*1000))" % (surreal_common.with_sync(URL), NS, DBNAME)],
-        capture_output=True, text=True, timeout=900)
+        [
+            sys.executable,
+            "-c",
+            "import time; _t0 = time.perf_counter()\n"
+            "from surrealdb import Surreal\n"
+            "_ti = time.perf_counter()\n"
+            "db = Surreal(%r); db.use(%r, %r)\n"
+            "_to = time.perf_counter()\n"
+            "db.close()\n"
+            "print('%%.3f %%.3f %%.3f' %% ((_ti-_t0)*1000, (_to-_ti)*1000, "
+            "(time.perf_counter()-_t0)*1000))" % (surreal_common.with_sync(URL), NS, DBNAME),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
     if _boot.returncode == 0 and _boot.stdout.strip():
         return tuple(float(x) for x in _boot.stdout.strip().split()[-3:])
-    sys.stderr.write("cold-start subprocess failed (rc=%s); cold columns will be null\n%s\n"
-                     % (_boot.returncode, (_boot.stderr or "")[-2000:]))
+    sys.stderr.write(
+        "cold-start subprocess failed (rc=%s); cold columns will be null\n%s\n"
+        % (_boot.returncode, (_boot.stderr or "")[-2000:])
+    )
     return None, None, None
 
 
 def _base_row(args, n, fs, build_s, stamp):
     out = bench_common.run_conditions(
-        lane="lifecycle", backend=args.backend, workload=args.workload,
-        scale=args.scale, n_rows=n, dims=DIM, fs_type=fs,
-        lc_iters=L.ITERS, lc_warmup=L.WARMUP, build_s=build_s)
+        lane="lifecycle",
+        backend=args.backend,
+        workload=args.workload,
+        scale=args.scale,
+        n_rows=n,
+        dims=DIM,
+        fs_type=fs,
+        lc_iters=L.ITERS,
+        lc_warmup=L.WARMUP,
+        build_s=build_s,
+    )
     # The engine, not the SDK that carries it (BUGS F39). run_conditions
     # reads the ArcadeDB wheel's version, which this image does not have.
     out["engine_version"] = stamp or surreal_common.engine_stamp()
@@ -380,13 +410,11 @@ def _base_row(args, n, fs, build_s, stamp):
     # DECISIONS #81/#90: the string the other SurrealDB embedded arms record,
     # at the class this cell asked for; the class is the `sync` option of the
     # store path (surreal_common.with_sync).
-    bench_common.stamp_durability(
-        out, bench_common.at_class(bench_common.DURABILITY_SURREAL_EMBEDDED))
+    bench_common.stamp_durability(out, bench_common.at_class(bench_common.DURABILITY_SURREAL_EMBEDDED))
     out["instrument"] = bench_common.INSTRUMENT
     out["cold_warm_na"] = bench_common.NA_COLD_WARM_LIFECYCLE
     out["cold_first_query_na"] = bench_common.NA_COLD_WARM_LIFECYCLE
-    surreal_common.stamp_reconnects(
-        out, types.SimpleNamespace(name=args.backend, db=None))   # in-process: 0
+    surreal_common.stamp_reconnects(out, types.SimpleNamespace(name=args.backend, db=None))  # in-process: 0
     return out
 
 
@@ -422,13 +450,17 @@ def main(args):
     o, c, w = measure(args.workload, "clean", cold=True)
     out["cold_open_ms"], out["cold_close_ms"] = round(o, 3), round(c, 3)
     out["build_close_ms"] = round(build_close_ms, 3)
-    _r3 = lambda x: None if x is None else round(x, 3)
-    out["import_ms"] = _r3(import_ms)            # interpreter + SDK import (loads the core)
-    out["jvm_start_ms"] = None                   # no JVM; see the module docstring
-    out["runtime_start_na"] = ("no JVM: the SurrealDB core is a compiled extension "
-                               "loaded by the import, so import_ms is the runtime start")
-    out["first_open_ms"] = _r3(first_open_ms)    # first open, SDK already imported
-    out["cold_process_ms"] = _r3(cold_proc_ms)   # what a CLI actually waits for
+
+    def _r3(x):
+        return None if x is None else round(x, 3)
+
+    out["import_ms"] = _r3(import_ms)  # interpreter + SDK import (loads the core)
+    out["jvm_start_ms"] = None  # no JVM; see the module docstring
+    out["runtime_start_na"] = (
+        "no JVM: the SurrealDB core is a compiled extension loaded by the import, so import_ms is the runtime start"
+    )
+    out["first_open_ms"] = _r3(first_open_ms)  # first open, SDK already imported
+    out["cold_process_ms"] = _r3(cold_proc_ms)  # what a CLI actually waits for
     out["cold_process_cache_state"] = "warm-page-cache"
 
     for mode in L.MODES:
@@ -437,8 +469,11 @@ def main(args):
         out[f"{mode}_close_ms"] = round(c, 3)
         out[f"{mode}_action_ms"] = round(w, 3)
         out[f"{mode}_session_ms"] = round(o + w + c, 3)
-    out["cold_start_penalty_ms"] = None if out["cold_process_ms"] is None else round(
-        max(0.0, out["cold_process_ms"] - (out["clean_open_ms"] + out["clean_close_ms"])), 3)
+    out["cold_start_penalty_ms"] = (
+        None
+        if out["cold_process_ms"] is None
+        else round(max(0.0, out["cold_process_ms"] - (out["clean_open_ms"] + out["clean_close_ms"])), 3)
+    )
 
     if "write_own" in L.MODES:
         o, c, w = measure_stale(args.workload, "clean")
@@ -458,16 +493,17 @@ def main(args):
     # THE READ'S ANSWER (DECISIONS #88), after the cycles have run.
     if args.workload == "vector":
         bench_common.record_unexpressible(
-            out, "lifecycle_read",
-            "the vector situation's read goes through an approximate index; "
-            "it is checked by recall on the dense vector table, not by an exact digest")
+            out,
+            "lifecycle_read",
+            "the vector situation's read goes through an approximate index; it is checked by recall on the dense vector table, not by an exact digest",
+        )
     elif _LAST_READ["rows"] is not None:
         bench_common.record_result(out, "lifecycle_read", _LAST_READ["rows"])
         out["lifecycle_read_situation"] = _LAST_READ["situation"]
     else:
         bench_common.record_unexpressible(
-            out, "lifecycle_read",
-            f"situation {args.workload!r} issues no read in the modes this cell ran")
+            out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran"
+        )
     out["close_over_budget"] = out["clean_close_ms"] > 100.0
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)

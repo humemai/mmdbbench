@@ -3,6 +3,7 @@
 still fails (the l3d landing of 2026-11-14: 31 l3d cells were reported unexplained although the mini's STATUS says why).
 
 Light: synthetic rows and a synthetic roster, plus the generator's own lists. Run with pytest, or as plain functions from this directory."""
+
 import json
 import os
 import sys
@@ -19,15 +20,26 @@ BIG = dict(CELL, scale="deep10m")
 
 
 def _err(scale="small", error="timeout_after_1800s", backend="cratedb_dense", **kw):
-    r = {"lane": "l3d", "scale": scale, "workload": "search", "backend": backend, "durability_class": "relaxed", "instrument": "2026-11", "rep": 1, "rc": -1,
-         "error": error}
+    r = {
+        "lane": "l3d",
+        "scale": scale,
+        "workload": "search",
+        "backend": backend,
+        "durability_class": "relaxed",
+        "instrument": "2026-11",
+        "rep": 1,
+        "rc": -1,
+        "error": error,
+    }
     r.update(kw)
     return r
 
 
 def test_an_error_row_at_the_key_is_a_stated_reason():
     roster = {"cells": [CELL]}
-    assert G.roster_problems([], roster)[0] == ["MISSING l3d/small/search/cratedb_dense/relaxed: staged, no row"]      # no row, no error row: still fails
+    assert G.roster_problems([], roster)[0] == [
+        "MISSING l3d/small/search/cratedb_dense/relaxed: staged, no row"
+    ]  # no row, no error row: still fails
     probs, summ = G.roster_problems([], roster, errors=[_err()])
     assert probs == [] and summ["explained_short"] == 1 and summ["unexplained"] == 0
 
@@ -43,9 +55,13 @@ def test_a_timeout_at_a_smaller_scale_is_the_cap_rules_skip_of_the_larger_one_an
     roster = {"cells": [BIG]}
     probs, summ = G.roster_problems([], roster, errors=[_err("small")])
     assert probs == [] and summ["explained_short"] == 1
-    assert len(G.roster_problems([], roster, errors=[_err("small", error="out of memory: the heap")])[0]) == 1      # only a timeout is the cap rule
-    assert len(G.roster_problems([], roster, errors=[])[0]) == 1                                                       # no error row at all
-    assert len(G.roster_problems([], {"cells": [CELL]}, errors=[_err("deep10m")])[0]) == 1                           # a larger scale never explains a smaller one
+    assert (
+        len(G.roster_problems([], roster, errors=[_err("small", error="out of memory: the heap")])[0]) == 1
+    )  # only a timeout is the cap rule
+    assert len(G.roster_problems([], roster, errors=[])[0]) == 1  # no error row at all
+    assert (
+        len(G.roster_problems([], {"cells": [CELL]}, errors=[_err("deep10m")])[0]) == 1
+    )  # a larger scale never explains a smaller one
 
 
 def test_the_error_rows_of_the_store_are_read_for_the_instrument_only():
@@ -59,15 +75,23 @@ def test_the_error_rows_of_the_store_are_read_for_the_instrument_only():
 
 def test_the_profile_drops_are_derived_from_the_generator_and_carry_their_rule_and_source_line():
     import make_2611_stages as M
+
     dropped = G.roster_dropped()
     assert dropped["profile"] == M.DEFAULT_PROFILE and dropped["cells"]
     for c in dropped["cells"]:
-        assert M.drop_reason(M.DEFAULT_PROFILE, c["lane"], c["backend"]) == c["reason"], c          # derived, not typed
+        assert M.drop_reason(M.DEFAULT_PROFILE, c["lane"], c["backend"]) == c["reason"], c  # derived, not typed
         assert c["reason"] in dropped["rules"] and dropped["rules"][c["reason"]]["why"] == M.DROP_WHY[c["reason"]]
         assert dropped["rules"][c["reason"]]["source"].startswith("experiments/make_2611_stages.py:")
     names = {(c["lane"], c["backend"]) for c in dropped["cells"]}
-    assert ("l3d", "neo4j_dense") in names and ("l3d", "memgraph_dense") in names and ("l3d", "arcadedb_dense_embedded_int8") in names
-    assert ("l3d", "qdrant_dense_int8") in names and ("l3d", "arcadedb_dense_server") not in names                    # the fp32 arms stay staged
+    assert (
+        ("l3d", "neo4j_dense") in names
+        and ("l3d", "memgraph_dense") in names
+        and ("l3d", "arcadedb_dense_embedded_int8") in names
+    )
+    assert ("l3d", "qdrant_dense_int8") in names and (
+        "l3d",
+        "arcadedb_dense_server",
+    ) not in names  # the fp32 arms stay staged
     inside = {(c["lane"], c["backend"]) for c in G.roster_cells()[0]}
     assert not inside & names, "a cell the profile drops is still a staged cell"
 
@@ -76,7 +100,14 @@ def test_the_committed_roster_carries_the_profile_drops_and_still_names_every_fp
     doc = G.load_roster()
     assert doc["profile_dropped"] == G.roster_dropped()
     staged = {(c["backend"], c["scale"]) for c in doc["cells"] if c["lane"] == "l3d"}
-    for b in ("arcadedb_dense_embedded", "arcadedb_dense_server", "qdrant_dense", "redis_dense", "cratedb_dense", "surrealdb_dense"):
+    for b in (
+        "arcadedb_dense_embedded",
+        "arcadedb_dense_server",
+        "qdrant_dense",
+        "redis_dense",
+        "cratedb_dense",
+        "surrealdb_dense",
+    ):
         assert (b, "small") in staged and (b, "deep10m") in staged, b
 
 

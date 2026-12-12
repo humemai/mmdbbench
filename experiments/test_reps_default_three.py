@@ -3,6 +3,7 @@ everywhere"; the n=4 and n=5 passes are dropped, DECISIONS #335 and #336).
 
 Plain functions, no pytest fixture: run under pytest or as `python test_reps_default_three.py`.
 """
+
 import re
 import subprocess
 import sys
@@ -29,19 +30,30 @@ def test_runner_reps_default_is_three():
 
 def test_no_usage_line_tells_a_reader_to_run_five_reps():
     for path in (HERE / "runner.py",):
-        bad = [l for l in path.read_text(encoding="utf-8").splitlines() if re.match(r"^(Paper|Official run)[^\n]*--reps 5\b", l.strip())]
+        bad = [
+            ln
+            for ln in path.read_text(encoding="utf-8").splitlines()
+            if re.match(r"^(Paper|Official run)[^\n]*--reps 5\b", ln.strip())
+        ]
         assert not bad, (path.name, bad)
 
 
 def test_the_post1_generator_refuses_more_than_three_reps():
     for n in ("4", "5"):
-        r = subprocess.run([sys.executable, str(HERE / "make_post1_rerun_stages.py"), "--dry-run", "--reps", n],
-                           cwd=HERE, capture_output=True, text=True, timeout=300)
+        r = subprocess.run(
+            [sys.executable, str(HERE / "make_post1_rerun_stages.py"), "--dry-run", "--reps", n],
+            cwd=HERE,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
         assert r.returncode != 0 and "--reps is 1 to 3" in (r.stdout + r.stderr), (n, r.stdout[-300:], r.stderr[-300:])
 
 
 def test_the_sparse_second_pass_sentences_do_not_claim_five_builds():
-    src = (HERE / "export_web.py").read_text(encoding="utf-8")   # source text: importing export_web needs the whole run environment
+    src = (HERE / "export_web.py").read_text(
+        encoding="utf-8"
+    )  # source text: importing export_web needs the whole run environment
     assert "median of five builds" not in src and "against five in the table above" not in src
 
 

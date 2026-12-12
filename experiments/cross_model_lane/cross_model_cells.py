@@ -15,6 +15,7 @@ CM06 to CM09 write, so they are registered in the class `bounded` (design 3.0) a
 cell, solo, n=3, never in the parallel pass. Design 3.10 says the writes run in `strict`; 3.0 says every write cell runs in `bounded` with one `strict` check cell per
 lane. The two sentences disagree, this kit follows 3.0 and says so in the PREREG (section 11, a decision to confirm): the class of a cell is one constant here (`WRITE_CLASS`).
 """
+
 import contextlib
 import os
 import statistics
@@ -35,7 +36,7 @@ import table_core as core  # noqa: E402
 
 HARNESS = "cross_model_lane/1"
 LANE_READ, LANE_WRITE = "cross_model_read", "cross_model_write"
-WRITE_CLASS = bc.BOUNDED       # design 3.0 and 3.10 (decided 2026-12-08, PREREG section 11)
+WRITE_CLASS = bc.BOUNDED  # design 3.0 and 3.10 (decided 2026-12-08, PREREG section 11)
 CHECK_REPS = 3
 LOGICAL = {
     "CM01": "vector top-10 for a query vector, then fetch title, year, court and citation count of the hits",
@@ -48,24 +49,49 @@ LOGICAL = {
     "CM09": "delete a paper, its vector and its edges in one transaction, then check that CM01 and CM03 never return it",
     "CM10": "atomicity trial: inject a failure between the record write and the vector write, 40 trials, count torn state",
 }
-EVIDENCE = {"CM01": "code", "CM02": "code", "CM03": "code", "CM04": "code (pattern), designed (filter and order)", "CM06": "code", "CM07": "designed", "CM08": "code",
-            "CM09": "code (delete), designed (check)", "CM10": "designed"}
+EVIDENCE = {
+    "CM01": "code",
+    "CM02": "code",
+    "CM03": "code",
+    "CM04": "code (pattern), designed (filter and order)",
+    "CM06": "code",
+    "CM07": "designed",
+    "CM08": "code",
+    "CM09": "code (delete), designed (check)",
+    "CM10": "designed",
+}
 PARKED = {"CM05": "text and vector fused by reciprocal rank fusion: parked until the text lane runs (design 3.10)"}
 READS, WRITES = list(data.READ_OPS), list(data.WRITE_OPS)
 OPS = READS + WRITES
 TRIAL = "CM10"
 CHECK_OP = "CM06"
-CHECK_SCALES = tuple(f"caselaw_{p}" for p in ("small", "smoke", "micro"))      # the small size and the two test profiles
-ENGINE_DESIGN_ROW = {"sqlite": "sqlite", "duckdb": "duckdb", "postgresql": "postgresql", "arangodb": "arangodb", "arcadedb_embedded": "arcadedb", "arcadedb_server": "arcadedb",
-                     "mongodb": "mongodb", "neo4j": "neo4j", "memgraph": "memgraph", "ladybugdb": "ladybugdb", "surrealdb_embedded": "surrealdb_embedded",
-                     "surrealdb_server": "surrealdb_served", "composed_qdrant_neo4j_sqlite": None, "composed_sqlite_lance_ladybug": None}
+CHECK_SCALES = tuple(f"caselaw_{p}" for p in ("small", "smoke", "micro"))  # the small size and the two test profiles
+ENGINE_DESIGN_ROW = {
+    "sqlite": "sqlite",
+    "duckdb": "duckdb",
+    "postgresql": "postgresql",
+    "arangodb": "arangodb",
+    "arcadedb_embedded": "arcadedb",
+    "arcadedb_server": "arcadedb",
+    "mongodb": "mongodb",
+    "neo4j": "neo4j",
+    "memgraph": "memgraph",
+    "ladybugdb": "ladybugdb",
+    "surrealdb_embedded": "surrealdb_embedded",
+    "surrealdb_server": "surrealdb_served",
+    "composed_qdrant_neo4j_sqlite": None,
+    "composed_sqlite_lance_ladybug": None,
+}
 
 
 def scale_name(profile):
     return f"caselaw_{profile}"
 
 
-COMPOSED = ("composed_qdrant_neo4j_sqlite", "composed_sqlite_lance_ladybug")      # no row of 6.6 of their own: the check cell is the SQLite member's (NORMAL against FULL, PREREG section 3)
+COMPOSED = (
+    "composed_qdrant_neo4j_sqlite",
+    "composed_sqlite_lance_ladybug",
+)  # no row of 6.6 of their own: the check cell is the SQLite member's (NORMAL against FULL, PREREG section 3)
 
 
 def check_cell_applies(backend, scale):
@@ -87,13 +113,18 @@ def cell_list(backends, scale):
         for w in READS:
             out.append({"backend": b, "lane": LANE_READ, "scale": scale, "workload": w, "durability_class": "-"})
         for w in WRITES:
-            out.append({"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": w, "durability_class": WRITE_CLASS})
+            out.append(
+                {"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": w, "durability_class": WRITE_CLASS}
+            )
         if check_cell_applies(b, scale):
-            out.append({"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": CHECK_OP, "durability_class": bc.STRICT})
+            out.append(
+                {"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": CHECK_OP, "durability_class": bc.STRICT}
+            )
     return out
 
 
 # ---------------------------------------------------------------- grading
+
 
 class Grader:
     """Checks an answer against the oracle (design 3.10, the answers table). The exact top-10 of every vector step is in the golden file; the rest (the records, the
@@ -116,7 +147,11 @@ class Grader:
         if len(seeds) != len(set(seeds)):
             return False, 0.0, "a seed is returned twice"
         if len(seeds) != len(exact):
-            return False, len(set(seeds) & set(exact)) / max(len(exact), 1), f"{len(seeds)} seeds, expected {len(exact)}"
+            return (
+                False,
+                len(set(seeds) & set(exact)) / max(len(exact), 1),
+                f"{len(seeds)} seeds, expected {len(exact)}",
+            )
         rec = self.corpus.rec
         for s in seeds:
             if s not in rec:
@@ -124,7 +159,11 @@ class Grader:
             if op == "CM02" and not b["year"][0] <= rec[s][1] <= b["year"][1]:
                 return False, 0.0, f"seed {s} is outside the year range"
         recall = len(set(seeds) & set(exact)) / len(exact)
-        return recall >= data.RECALL_FLOOR, recall, "" if recall >= data.RECALL_FLOOR else f"recall {recall:.2f} is under {data.RECALL_FLOOR}"
+        return (
+            recall >= data.RECALL_FLOOR,
+            recall,
+            "" if recall >= data.RECALL_FLOOR else f"recall {recall:.2f} is under {data.RECALL_FLOOR}",
+        )
 
     def expected_rows(self, op, i, seeds):
         c, b = self.corpus, self.params[op][i]
@@ -144,7 +183,11 @@ class Grader:
         want = _canon(self.expected_rows(op, i, list(got["seeds"])))
         have = _canon(got["rows"])
         if have != want:
-            return False, recall, f"rows differ from the expected rows of the returned seeds (got {len(have)}, expected {len(want)})"
+            return (
+                False,
+                recall,
+                f"rows differ from the expected rows of the returned seeds (got {len(have)}, expected {len(want)})",
+            )
         return True, recall, ""
 
 
@@ -177,11 +220,15 @@ def post_state_problems(eng, op, grader, results):
     got_state, want_state = eng.state_of(sorted(touched)), exp.state_of(sorted(touched))
     bad = [k for k in want_state if _norm(got_state.get(k)) != _norm(want_state[k])]
     if bad:
-        probs.append(f"state of {len(bad)} touched ids differs (first {bad[0]}: got {got_state.get(bad[0])}, expected {want_state[bad[0]]})")
+        probs.append(
+            f"state of {len(bad)} touched ids differs (first {bad[0]}: got {got_state.get(bad[0])}, expected {want_state[bad[0]]})"
+        )
     gt, wt = eng.totals(), exp.totals()
     if gt != wt:
         probs.append(f"totals differ: got {gt}, expected {wt}")
-    quiet = getattr(eng, "unclocked", contextlib.nullcontext)      # a composed stack times its operations and their glue share: the validation reads are neither (#335)
+    quiet = getattr(
+        eng, "unclocked", contextlib.nullcontext
+    )  # a composed stack times its operations and their glue share: the validation reads are neither (#335)
     if op == "CM09":
         for b in bs:
             gone = []
@@ -204,10 +251,12 @@ def post_state_problems(eng, op, grader, results):
 
 def _norm(x):
     import json
+
     return json.loads(json.dumps(x, sort_keys=True))
 
 
 # ---------------------------------------------------------------- the executor
+
 
 def forms_of(eng, op):
     return eng.FORMS.get(op, [op.lower()])
@@ -247,9 +296,22 @@ def run_reads(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S, 
             res.append(r)
         ok_last = all(grader.read(op, i, r)[0] for i, r in enumerate(res))
         rows_n = [len(r["rows"]) for r in res]
-    row.update({"iters": len(times), "bindings": len(binds), "w_reduced": reps != w, "cold_ms": statistics.median(cold) * 1000, "answer_ok": bool(ok_last and ok_cold),
-                "answer_cold_ok": bool(ok_cold), "answer_rows": rows_n, "recall10": min(recalls) if recalls else None, "metrics": {"median_ms": statistics.median(times)},
-                "median_ms": statistics.median(times), "min_ms": min(times), "max_ms": max(times)})
+    row.update(
+        {
+            "iters": len(times),
+            "bindings": len(binds),
+            "w_reduced": reps != w,
+            "cold_ms": statistics.median(cold) * 1000,
+            "answer_ok": bool(ok_last and ok_cold),
+            "answer_cold_ok": bool(ok_cold),
+            "answer_rows": rows_n,
+            "recall10": min(recalls) if recalls else None,
+            "metrics": {"median_ms": statistics.median(times)},
+            "median_ms": statistics.median(times),
+            "min_ms": min(times),
+            "max_ms": max(times),
+        }
+    )
     return row
 
 
@@ -263,7 +325,7 @@ def run_writes(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S)
             try:
                 r = call(eng, method, b)
                 committed += 1
-            except Exception as e:      # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
                 errors += 1
                 row.setdefault("error", f"{type(e).__name__}: {e}"[:300])
                 r = None
@@ -271,7 +333,11 @@ def run_writes(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S)
         if r is not None:
             times.append(dt * 1000)
             results.append(r)
-    probs = post_state_problems(eng, op, grader, results) if committed == len(params[op]) else [f"{errors} of {len(params[op])} operations failed"]
+    probs = (
+        post_state_problems(eng, op, grader, results)
+        if committed == len(params[op])
+        else [f"{errors} of {len(params[op])} operations failed"]
+    )
     if op == "CM07":
         for i, r in enumerate(results):
             ok, _, note = grader.seeds_ok("CM07", i, list(r["seeds"]))
@@ -283,9 +349,21 @@ def run_writes(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S)
             if r["paper"] != [b["id"], *c.rec[b["id"]]] or sorted(r["refs"]) != sorted(c.out.get(b["id"], [])):
                 probs.append(f"the read of paper {b['id']} is not the corpus's")
                 break
-    row.update({"iters": len(times), "bindings": len(params[op]), "committed": committed, "rolled_back": rolled_back, "txn_errors": errors, "answer_ok": not probs,
-                "answer_note": "; ".join(probs)[:400], "metrics": {"median_ms": statistics.median(times)} if times else {}, "median_ms": statistics.median(times) if times else None,
-                "min_ms": min(times) if times else None, "max_ms": max(times) if times else None})
+    row.update(
+        {
+            "iters": len(times),
+            "bindings": len(params[op]),
+            "committed": committed,
+            "rolled_back": rolled_back,
+            "txn_errors": errors,
+            "answer_ok": not probs,
+            "answer_note": "; ".join(probs)[:400],
+            "metrics": {"median_ms": statistics.median(times)} if times else {},
+            "median_ms": statistics.median(times) if times else None,
+            "min_ms": min(times) if times else None,
+            "max_ms": max(times) if times else None,
+        }
+    )
     return row
 
 
@@ -293,7 +371,9 @@ def execute(cell, eng, store, run_dir, forms, params, grader, claim_cpus, emit):
     """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row)."""
     op = cell["workload"]
     if cell["durability_class"] != bc.NO_CLASS and cell["durability_class"] != eng.durability:
-        raise ValueError(f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}")
+        raise ValueError(
+            f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}"
+        )
     eng.dim = params["dim"]
 
     def body(row, on_cap):
@@ -301,9 +381,23 @@ def execute(cell, eng, store, run_dir, forms, params, grader, claim_cpus, emit):
         row["exec_t0"] = time.time()
         f = forms.get(op, {})
         if not f.get("method"):
-            row.update({"outcome": f.get("outcome", "not run"), "error": f.get("error", "no form was qualified"), "tried": f.get("tried"), "metrics": {}})
+            row.update(
+                {
+                    "outcome": f.get("outcome", "not run"),
+                    "error": f.get("error", "no form was qualified"),
+                    "tried": f.get("tried"),
+                    "metrics": {},
+                }
+            )
             return
-        row.update({"form": f["form"], "method": f["method"], "form_outcome": f["outcome"], "models": getattr(eng, "MODELS", None)})
+        row.update(
+            {
+                "form": f["form"],
+                "method": f["method"],
+                "form_outcome": f["outcome"],
+                "models": getattr(eng, "MODELS", None),
+            }
+        )
         (run_writes if is_write(cell) else run_reads)(eng, cell, f["method"], params, grader, row, on_cap)
         row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 
@@ -311,6 +405,7 @@ def execute(cell, eng, store, run_dir, forms, params, grader, claim_cpus, emit):
 
 
 # ---------------------------------------------------------------- qualify: pick the form of each operation, untimed
+
 
 def qualify_op(eng, op, params, grader, classify, open_writable=None):
     """Try the engine's forms of one operation in order on the first binding; the first with a right answer wins (`answered` for the first form, `rewrite` for a later
@@ -333,18 +428,27 @@ def qualify_op(eng, op, params, grader, classify, open_writable=None):
                 g1._corpus = grader.corpus
                 probs = post_state_problems(e, op, g1, res)
                 ok, note = not probs, "; ".join(probs)
-                if ok and op == "CM06" and res[0]["paper"] != [params[op][0]["id"], *grader.corpus.rec[params[op][0]["id"]]]:
+                if (
+                    ok
+                    and op == "CM06"
+                    and res[0]["paper"] != [params[op][0]["id"], *grader.corpus.rec[params[op][0]["id"]]]
+                ):
                     ok, note = False, "the read of the paper is not the corpus's"
             tried.append({"form": method, "status": "ok" if ok else "wrong", "note": note})
             if ok:
-                return {"form": getattr(eng, "KIND_OF", {}).get(method, eng.KIND[op]), "method": method, "outcome": "answered" if k == 0 else "rewrite", "tried": tried}
+                return {
+                    "form": getattr(eng, "KIND_OF", {}).get(method, eng.KIND[op]),
+                    "method": method,
+                    "outcome": "answered" if k == 0 else "rewrite",
+                    "tried": tried,
+                }
             kinds.add("wrong")
             last = note
         except NotImplementedError as ex:
             tried.append({"form": method, "status": "error", "error": f"{type(ex).__name__}: {ex}"[:400]})
             kinds.add("syntax")
             last = str(ex)[:400]
-        except Exception as ex:      # noqa: BLE001
+        except Exception as ex:  # noqa: BLE001
             err = f"{type(ex).__name__}: {ex}"[:500]
             tried.append({"form": method, "status": "error", "error": err})
             kinds.add(classify(ex))
@@ -364,7 +468,14 @@ def qualify_trial(eng_factory, params):
     try:
         n = params["CM10"]["trials"]
         torn = eng.trial_atomicity(n, params["CM10"]["id0"], params["dim"])
-        return {"outcome": "answered", "form": eng.KIND[TRIAL], "method": "trial_atomicity", "trials": n, "torn": int(torn), "torn_state": "none" if torn == 0 else "record without vector"}
+        return {
+            "outcome": "answered",
+            "form": eng.KIND[TRIAL],
+            "method": "trial_atomicity",
+            "trials": n,
+            "torn": int(torn),
+            "torn_state": "none" if torn == 0 else "record without vector",
+        }
     except NotImplementedError as ex:
         return {"outcome": "cannot express", "error": str(ex)[:400]}
     finally:

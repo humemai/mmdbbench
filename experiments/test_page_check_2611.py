@@ -5,6 +5,7 @@ Run with `python -m pytest test_page_check_2611.py -q` from this directory (need
 The fixture rows (fixtures/publish_2611) are a subset, so the whole gate reports roster findings for engines the fixture does not
 carry; these tests run the checks that hold on any payload, and tamper with a copy to see each one fail.
 """
+
 import copy
 import json
 import subprocess
@@ -34,6 +35,7 @@ def built(tmp_path_factory):
 def at(built, monkeypatch):
     """page_check pointed at the staged results tree, the way a publish run reads it."""
     import claims_check
+
     results, payload = built
     monkeypatch.setenv("BENCH_RESULTS_DIR", str(results))
     monkeypatch.setattr(claims_check, "TABLES", str(results / "generated" / "tables"))
@@ -49,9 +51,14 @@ def test_the_payload_is_the_one_instrument_and_not_a_skeleton(at, capsys):
     assert PC._check_instrument(payload) == 0
 
 
-@pytest.mark.parametrize("change,message", [({"instrument": "2026-10"}, "WRONG INSTRUMENT"),
-                                            ({"instrument": None}, "WRONG INSTRUMENT"),
-                                            ({"skeleton": True}, "SKELETON")])
+@pytest.mark.parametrize(
+    "change,message",
+    [
+        ({"instrument": "2026-10"}, "WRONG INSTRUMENT"),
+        ({"instrument": None}, "WRONG INSTRUMENT"),
+        ({"skeleton": True}, "SKELETON"),
+    ],
+)
 def test_another_instrument_or_a_skeleton_fails(at, capsys, change, message):
     _results, payload = at
     payload.update(change)
@@ -112,6 +119,7 @@ def test_a_single_engine_arm_that_tore_is_caught(at, capsys):
 
 def _engine_of(e):
     import export_web
+
     return export_web._engine_name(e)
 
 
@@ -137,21 +145,29 @@ def test_a_size_with_one_engine_is_caught_whichever_engine_it_is(at, tmp_path, m
 def test_an_engine_that_lost_its_rows_is_caught_unless_the_table_says_so(at, tmp_path, monkeypatch, capsys, lost):
     """The same for every engine: a row the site serves and the export dropped fails, a declared absence or a stated withdrawal passes."""
     _results, payload = at
-    tid = next(x["id"] for x in payload["tables"] if any(_engine_of(e) == lost for e in x["entries"]) and len({_engine_of(e) for e in x["entries"]}) >= 3)
+    tid = next(
+        x["id"]
+        for x in payload["tables"]
+        if any(_engine_of(e) == lost for e in x["entries"]) and len({_engine_of(e) for e in x["entries"]}) >= 3
+    )
     t = _table(payload, tid)
     live = {"tables": [{"id": tid, "entries": [dict(e) for e in t["entries"]]}]}
     path = tmp_path / "26.12.json"
-    path.write_text(json.dumps({"dataset": live}))   # the site serves a page model; its "dataset" is the payload
+    path.write_text(json.dumps({"dataset": live}))  # the site serves a page model; its "dataset" is the payload
     monkeypatch.setattr(PC, "LIVE_JSON", path)
     t["entries"] = [e for e in t["entries"] if _engine_of(e) != lost]
     t["declared_absences"] = []
     t["conditions"] = []
     assert PC._check_no_engine_row_lost(payload)[1] == 1
     assert f"LOST   {lost} on table {tid}" in capsys.readouterr().out
-    t["declared_absences"] = [{"backend": f"{lost} (some arm)", "column": None, "kind": "not measured", "why": "no valid row"}]
+    t["declared_absences"] = [
+        {"backend": f"{lost} (some arm)", "column": None, "kind": "not measured", "why": "no valid row"}
+    ]
     assert PC._check_no_engine_row_lost(payload)[1] == 0
     t["declared_absences"] = []
-    t["conditions"] = [f"{lost} has no row on this table: " + "its answers were not the question the other engines answered. " * 4]
+    t["conditions"] = [
+        f"{lost} has no row on this table: " + "its answers were not the question the other engines answered. " * 4
+    ]
     assert PC._check_no_engine_row_lost(payload)[1] == 0
 
 
@@ -159,7 +175,7 @@ def test_a_table_the_site_serves_and_the_export_dropped_is_caught_for_any_engine
     _results, payload = at
     live = {"tables": [{"id": "l2", "entries": [{"backend": "SomeEngine (embedded)"}]}]}
     path = tmp_path / "26.12.json"
-    path.write_text(json.dumps({"dataset": live}))   # the site serves a page model; its "dataset" is the payload
+    path.write_text(json.dumps({"dataset": live}))  # the site serves a page model; its "dataset" is the payload
     monkeypatch.setattr(PC, "LIVE_JSON", path)
     payload["tables"] = [t for t in payload["tables"] if t["id"] != "l2"]
     assert PC._check_no_engine_row_lost(payload)[1] == 1
@@ -171,8 +187,14 @@ def test_the_gate_run_refuses_a_payload_of_another_instrument(built, tmp_path):
     payload["instrument"] = "2026-10"
     bad = tmp_path / "web_benchmarks.json"
     bad.write_text(json.dumps(payload))
-    done = subprocess.run([sys.executable, str(HERE / "page_check.py"), "--json", str(bad)], cwd=HERE,
-                          env=E2E._env(results), capture_output=True, text=True, timeout=900)
+    done = subprocess.run(
+        [sys.executable, str(HERE / "page_check.py"), "--json", str(bad)],
+        cwd=HERE,
+        env=E2E._env(results),
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
     assert done.returncode == 1 and "WRONG INSTRUMENT" in done.stdout
     assert "Traceback" not in done.stderr
 
@@ -197,18 +219,20 @@ def test_a_table_that_lost_the_ldbc_wording_is_caught(at, capsys):
 def test_a_reworded_ldbc_disclaimer_is_caught(at):
     _results, payload = at
     table = next(t for t in payload["tables"] if t["id"] == "l2")
-    table["conditions"] = [c.replace("These are not LDBC Benchmark Results.", "Inspired by LDBC.") for c in table["conditions"]]
+    table["conditions"] = [
+        c.replace("These are not LDBC Benchmark Results.", "Inspired by LDBC.") for c in table["conditions"]
+    ]
     assert PC._check_ldbc_notice(payload) == 1
 
 
 def test_the_ldbc_sentences_carry_no_unpinned_number(at, capsys):
     """The gate that reads every condition sentence for numbers sees none it cannot place in the LDBC wording."""
     import export_web as EW
+
     _results, payload = at
     PC._check_conditions(payload, [])
     out = capsys.readouterr().out
-    assert not [l for l in out.splitlines() if ("UNPINNED" in l or "UNREGISTERED" in l) and "LDBC" in l], out
-    spans = lambda text: [m.group(0) for m in PC.CONDITION_TOKEN.finditer(text)]   # noqa: E731
+    assert not [ln for ln in out.splitlines() if ("UNPINNED" in ln or "UNREGISTERED" in ln) and "LDBC" in ln], out
     for tid in EW.LDBC_DERIVED_TABLES:
         for key in ("ldbc", "ldbc_deviations"):
             text = EW._R(tid, key)

@@ -36,6 +36,7 @@ What the class does, and why (the same text is in COMPARATORS.md, "Elasticsearch
               `time_to_live`: cannot, the mapping `_ttl` is refused by the pinned server), text search belongs to the text lane (design 3.4). Nothing else is
               left out: every one of D01 to D13 has a form, so no cell is `not supported`.
 """
+
 import json
 import os
 import re
@@ -54,7 +55,10 @@ import table_engines as tl  # noqa: E402
 import vendor_memory  # noqa: E402
 
 # server 9.5.4 by digest, the pin of the sparse and dense lanes and of the durability audit (`durability_audit/engines.py`, COMPARATORS.md)
-ES_IMAGE = os.environ.get("DOCLANES_ES_IMAGE", "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420")
+ES_IMAGE = os.environ.get(
+    "DOCLANES_ES_IMAGE",
+    "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420",
+)
 INDEX = "works"
 DATA_PATH = "/usr/share/elasticsearch/data"
 BULK_CHUNK, BULK_BYTES, BULK_THREADS = 2000, 15 * 1024 * 1024, 4
@@ -72,7 +76,12 @@ MAPPING = {
         "abstract_inverted_index": {"type": "object", "enabled": False},
     },
 }
-LOAD_SETTINGS = {"number_of_shards": 1, "number_of_replicas": 0, "refresh_interval": "-1", "translog": {"durability": "async", "sync_interval": "1s"}}
+LOAD_SETTINGS = {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "refresh_interval": "-1",
+    "translog": {"durability": "async", "sync_interval": "1s"},
+}
 
 D04B_SCRIPT = "ctx._source.authorships[params.i].is_corresponding = params.v"
 D05_SCRIPT = "ctx._source.keywords.add(params.kw); ctx._source.cited_by_count = (ctx._source.cited_by_count == null ? 0 : ctx._source.cited_by_count) + 1"
@@ -80,12 +89,24 @@ D05_SCRIPT = "ctx._source.keywords.add(params.kw); ctx._source.cited_by_count = 
 
 # ---------------------------------------------------------------- the requests (plain data, so a test can read them without a server)
 
+
 def _search(query, sort, size, fields=("id",)):
-    return {"query": {"bool": {"filter": query}}, "sort": sort, "size": size, "source": False, "docvalue_fields": list(fields), "track_total_hits": False}
+    return {
+        "query": {"bool": {"filter": query}},
+        "sort": sort,
+        "size": size,
+        "source": False,
+        "docvalue_fields": list(fields),
+        "track_total_hits": False,
+    }
 
 
 def req_d08(t, y):
-    return _search([{"term": {"type": t}}, {"term": {"publication_year": y}}], [{"cited_by_count": "desc"}, {"id": "asc"}], data.LIMITS["D08"])
+    return _search(
+        [{"term": {"type": t}}, {"term": {"publication_year": y}}],
+        [{"cited_by_count": "desc"}, {"id": "asc"}],
+        data.LIMITS["D08"],
+    )
 
 
 def req_d09(lo, hi):
@@ -93,8 +114,12 @@ def req_d09(lo, hi):
 
 
 def req_d10(s, y):
-    return _search([{"term": {"open_access.oa_status": s}}, {"range": {"publication_year": {"gte": y}}}], [{"id": "asc"}], data.LIMITS["D10"],
-                   ("id", "open_access.oa_status", "cited_by_count"))
+    return _search(
+        [{"term": {"open_access.oa_status": s}}, {"range": {"publication_year": {"gte": y}}}],
+        [{"id": "asc"}],
+        data.LIMITS["D10"],
+        ("id", "open_access.oa_status", "cited_by_count"),
+    )
 
 
 def req_d11(t):
@@ -102,8 +127,16 @@ def req_d11(t):
 
 
 def req_d12():
-    return {"size": 0, "track_total_hits": False, "aggs": {"t": {"terms": {"field": "type", "size": 1000, "order": {"_key": "asc"}},
-                                                                 "aggs": {"s": {"sum": {"field": "cited_by_count"}}, "a": {"avg": {"field": "cited_by_count"}}}}}}
+    return {
+        "size": 0,
+        "track_total_hits": False,
+        "aggs": {
+            "t": {
+                "terms": {"field": "type", "size": 1000, "order": {"_key": "asc"}},
+                "aggs": {"s": {"sum": {"field": "cited_by_count"}}, "a": {"avg": {"field": "cited_by_count"}}},
+            }
+        },
+    }
 
 
 def req_d13(prefix):
@@ -111,7 +144,18 @@ def req_d13(prefix):
 
 
 def req_d07a(y, t, c):
-    return {"query": {"bool": {"filter": [{"term": {"type": t}}, {"term": {"publication_year": y}}, {"range": {"cited_by_count": {"gte": c}}}]}}, "refresh": True}
+    return {
+        "query": {
+            "bool": {
+                "filter": [
+                    {"term": {"type": t}},
+                    {"term": {"publication_year": y}},
+                    {"range": {"cited_by_count": {"gte": c}}},
+                ]
+            }
+        },
+        "refresh": True,
+    }
 
 
 def status_of(exc):
@@ -132,7 +176,13 @@ def d10_rows(resp):
     out = []
     for h in resp["hits"]["hits"]:
         f = h["fields"]
-        out.append({"id": f["id"][0], "oa_status": one(f.get("open_access.oa_status")), "cited_by_count": one(f.get("cited_by_count"))})
+        out.append(
+            {
+                "id": f["id"][0],
+                "oa_status": one(f.get("open_access.oa_status")),
+                "cited_by_count": one(f.get("cited_by_count")),
+            }
+        )
     return out
 
 
@@ -140,7 +190,14 @@ def d12_rows(resp):
     out = []
     for b in resp["aggregations"]["t"]["buckets"]:
         s, a = b["s"]["value"], b["a"]["value"]
-        out.append({"type": b["key"], "count": int(b["doc_count"]), "sum": int(round(s)) if s is not None else 0, "avg": float(a) if a is not None else None})
+        out.append(
+            {
+                "type": b["key"],
+                "count": int(b["doc_count"]),
+                "sum": int(round(s)) if s is not None else 0,
+                "avg": float(a) if a is not None else None,
+            }
+        )
     return out
 
 
@@ -157,13 +214,21 @@ class DocElasticsearch(de.DocBase, tl.Engine):
     REPLACE_STMT = "PUT /works/_doc/<id> (the index API with an existing id replaces the whole document)"
     FORMS = {"D04b": ["d04b", "d04b_rewrite"]}
     DESIGN_ROW = "elasticsearch"
-    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"index.translog.durability": "async", "index.translog.sync_interval": "1s"},
-                      tl.CLASS_STRICT: {"index.translog.durability": "request"}}
-    run_stats = tl.PostgresEngine.run_stats     # the container's cgroup counters (reads `self.cname`)
+    CLASS_SETTINGS = {
+        tl.CLASS_BOUNDED: {"index.translog.durability": "async", "index.translog.sync_interval": "1s"},
+        tl.CLASS_STRICT: {"index.translog.durability": "request"},
+    }
+    run_stats = tl.PostgresEngine.run_stats  # the container's cgroup counters (reads `self.cname`)
 
     def index_plan(self):
-        return ["works: one shard, no replica, dynamic false", "keyword: id, type, ids.doi, open_access.oa_status, topics.id", "integer: publication_year", "long: cited_by_count",
-                "abstract_inverted_index: enabled false (kept in _source)", "every other field: stored in _source only"]
+        return [
+            "works: one shard, no replica, dynamic false",
+            "keyword: id, type, ids.doi, open_access.oa_status, topics.id",
+            "integer: publication_year",
+            "long: cited_by_count",
+            "abstract_inverted_index: enabled false (kept in _source)",
+            "every other field: stored in _source only",
+        ]
 
     # ------------------------------------------------------------ the container
     def heap(self):
@@ -171,15 +236,44 @@ class DocElasticsearch(de.DocBase, tl.Engine):
 
     def _client(self, port):
         from elasticsearch import Elasticsearch
+
         # no retries: a retried request would hide a failure inside the clock
         return Elasticsearch(f"http://127.0.0.1:{port}", request_timeout=600, max_retries=0, retry_on_timeout=False)
 
     def _start(self, volume):
         cname = f"tl-es-{uuid.uuid4().hex[:10]}"
         heap = self.heap()
-        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus,
-                "--memory", tl.docker_memory(self.mem_gb), "--memory-swap", tl.docker_memory(self.mem_gb), "-e", "discovery.type=single-node", "-e", "xpack.security.enabled=false",
-                "-e", "ingest.geoip.downloader.enabled=false", "-e", f"ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}", "-v", f"{volume}:{DATA_PATH}", "-p", "127.0.0.1::9200", ES_IMAGE]
+        args = [
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "-d",
+            "--name",
+            cname,
+            "--label",
+            tl.LABEL,
+            "--label",
+            tl.RUN_LABEL,
+            "--cpuset-cpus",
+            self.cpus,
+            "--memory",
+            tl.docker_memory(self.mem_gb),
+            "--memory-swap",
+            tl.docker_memory(self.mem_gb),
+            "-e",
+            "discovery.type=single-node",
+            "-e",
+            "xpack.security.enabled=false",
+            "-e",
+            "ingest.geoip.downloader.enabled=false",
+            "-e",
+            f"ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}",
+            "-v",
+            f"{volume}:{DATA_PATH}",
+            "-p",
+            "127.0.0.1::9200",
+            ES_IMAGE,
+        ]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
@@ -193,7 +287,10 @@ class DocElasticsearch(de.DocBase, tl.Engine):
                 break
             except Exception:
                 if time.time() > deadline:
-                    raise RuntimeError("elasticsearch did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "elasticsearch did not start: "
+                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(1)
         self.port, self.es, self.cx = port, es, es
         return es
@@ -207,6 +304,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
     # ------------------------------------------------------------ load and open
     def load(self, data_dir, store):
         from elasticsearch import helpers
+
         os.makedirs(store, exist_ok=True)
         vol = f"tl_es_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
@@ -222,15 +320,26 @@ class DocElasticsearch(de.DocBase, tl.Engine):
                     # The server rejects a JSON object with a repeated key (strict duplicate detection), and OpenAlex records have them in
                     # `abstract_inverted_index` (9 of the first 20,000 works of the small size). The work is sent as the parse of the record, in which the
                     # last value of a repeated key wins, as in Python, PostgreSQL `jsonb` and the oracle.
-                    yield {"_index": INDEX, "_id": i, "_source": json.dumps(d, ensure_ascii=False, separators=(",", ":"))}
+                    yield {
+                        "_index": INDEX,
+                        "_id": i,
+                        "_source": json.dumps(d, ensure_ascii=False, separators=(",", ":")),
+                    }
 
             try:
-                for ok, item in helpers.parallel_bulk(es, actions(), thread_count=BULK_THREADS, chunk_size=BULK_CHUNK, max_chunk_bytes=BULK_BYTES, request_timeout=600):
+                for ok, item in helpers.parallel_bulk(
+                    es,
+                    actions(),
+                    thread_count=BULK_THREADS,
+                    chunk_size=BULK_CHUNK,
+                    max_chunk_bytes=BULK_BYTES,
+                    request_timeout=600,
+                ):
                     if not ok:
                         raise RuntimeError(f"bulk item failed: {item}")
                     n += 1
             except Exception as e:
-                if getattr(e, "errors", None):      # the client's BulkIndexError: say what the server refused
+                if getattr(e, "errors", None):  # the client's BulkIndexError: say what the server refused
                     raise RuntimeError(f"{e} first: " + json.dumps(e.errors[0], default=str)[:600])
                 raise
             es.indices.put_settings(index=INDEX, settings={"refresh_interval": None})
@@ -241,7 +350,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
             if stored != n:
                 raise SystemExit(f"stored {stored} of {n} works, the load lost records")
             size = int(es.indices.stats(index=INDEX, metric="store")["_all"]["primaries"]["store"]["size_in_bytes"])
-        finally:      # a failed load must not leave its container running
+        finally:  # a failed load must not leave its container running
             self.es = None
             try:
                 if es is not None:
@@ -250,15 +359,45 @@ class DocElasticsearch(de.DocBase, tl.Engine):
                 self._stop_container()
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": ES_IMAGE}, fh)
-        return {"build_s": time.time() - t0, "rows": {"works": n}, "volume": vol, "store_bytes": size, "indexes": self.index_plan(),
-                "ingest_path": f"`parallel_bulk` helper (the `_bulk` API), {BULK_THREADS} threads, {BULK_CHUNK} works or 15 MiB per request, refresh off during the load, then refresh, force-merge to one segment and flush"}
+        return {
+            "build_s": time.time() - t0,
+            "rows": {"works": n},
+            "volume": vol,
+            "store_bytes": size,
+            "indexes": self.index_plan(),
+            "ingest_path": f"`parallel_bulk` helper (the `_bulk` API), {BULK_THREADS} threads, {BULK_CHUNK} works or 15 MiB per request, refresh off during the load, then refresh, force-merge to one segment and flush",
+        }
 
     def open(self, store, run_dir, writable):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_es_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro",
-                            "-v", f"{self.run_vol}:/to", ES_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "docker",
+                "run",
+                *tl.JOB_LABEL,
+                "--rm",
+                "--user",
+                "root",
+                "--label",
+                tl.LABEL,
+                "--label",
+                tl.RUN_LABEL,
+                "--entrypoint",
+                "cp",
+                "-v",
+                f"{vol}:/from:ro",
+                "-v",
+                f"{self.run_vol}:/to",
+                ES_IMAGE,
+                "-a",
+                "/from/.",
+                "/to/",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         es = self._start(self.run_vol)
@@ -283,10 +422,28 @@ class DocElasticsearch(de.DocBase, tl.Engine):
     def settings(self):
         s = self.es.indices.get_settings(index=INDEX, flat_settings=True, include_defaults=True)[INDEX]
         flat = {**s.get("defaults", {}), **s.get("settings", {})}
-        out = {k: flat.get(k) for k in ("index.translog.durability", "index.translog.sync_interval", "index.number_of_shards", "index.number_of_replicas", "index.refresh_interval")}
+        out = {
+            k: flat.get(k)
+            for k in (
+                "index.translog.durability",
+                "index.translog.sync_interval",
+                "index.number_of_shards",
+                "index.number_of_replicas",
+                "index.refresh_interval",
+            )
+        }
         out["index.refresh_interval"] = out["index.refresh_interval"] or "1s (default)"
-        out["jvm_heap_max_mib"] = int(next(iter(self.es.nodes.info(node_id="_local", metric="jvm")["nodes"].values()))["jvm"]["mem"]["heap_max_in_bytes"]) // 1048576
-        out["allocated_processors"] = next(iter(self.es.nodes.info(node_id="_local", metric="os")["nodes"].values()))["os"]["allocated_processors"]
+        out["jvm_heap_max_mib"] = (
+            int(
+                next(iter(self.es.nodes.info(node_id="_local", metric="jvm")["nodes"].values()))["jvm"]["mem"][
+                    "heap_max_in_bytes"
+                ]
+            )
+            // 1048576
+        )
+        out["allocated_processors"] = next(iter(self.es.nodes.info(node_id="_local", metric="os")["nodes"].values()))[
+            "os"
+        ]["allocated_processors"]
         out["heap_requested"] = self.heap()
         return out
 
@@ -295,18 +452,23 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         if status_of(exc) != 400:
             return False
         kind = str(getattr(exc, "error", "")) + " " + str(getattr(exc, "body", ""))
-        return bool(re.search(r"\b(parsing_exception|x_content_parse_exception|illegal_argument_exception|script_exception|query_shard_exception)\b", kind))
+        return bool(
+            re.search(
+                r"\b(parsing_exception|x_content_parse_exception|illegal_argument_exception|script_exception|query_shard_exception)\b",
+                kind,
+            )
+        )
 
     # ------------------------------------------------------------ helpers the checks use
     def present_ids(self, ids):
         out = []
         for i in range(0, len(ids), de.IDS_CHUNK):
-            part = ids[i:i + de.IDS_CHUNK]
+            part = ids[i : i + de.IDS_CHUNK]
             out += [d["_id"] for d in self.es.mget(index=INDEX, ids=part, source=False)["docs"] if d.get("found")]
         return out
 
     def count(self):
-        self.es.indices.refresh(index=INDEX)      # outside the clock: the counts are read by the checks
+        self.es.indices.refresh(index=INDEX)  # outside the clock: the counts are read by the checks
         return int(self.es.count(index=INDEX)["count"])
 
     def _search(self, req):
@@ -338,7 +500,9 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         self.es.update(index=INDEX, id=key, doc={"open_access": {"oa_status": status}, "cited_by_count": cbc})
 
     def d04b(self, key, i, value):
-        self.es.update(index=INDEX, id=key, script={"lang": "painless", "source": D04B_SCRIPT, "params": {"i": int(i), "v": value}})
+        self.es.update(
+            index=INDEX, id=key, script={"lang": "painless", "source": D04B_SCRIPT, "params": {"i": int(i), "v": value}}
+        )
 
     def d04b_rewrite(self, key, i, value):
         d = self.d01(key)
@@ -346,10 +510,17 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         self.es.index(index=INDEX, id=key, document=d)
 
     def d05(self, key, keyword):
-        self.es.update(index=INDEX, id=key, script={"lang": "painless", "source": D05_SCRIPT, "params": {"kw": keyword}})
+        self.es.update(
+            index=INDEX, id=key, script={"lang": "painless", "source": D05_SCRIPT, "params": {"kw": keyword}}
+        )
 
     def d06(self, key, cbc, t):
-        self.es.update(index=INDEX, id=key, doc={"cited_by_count": cbc, "type": t}, upsert={"id": key, "cited_by_count": cbc, "type": t})
+        self.es.update(
+            index=INDEX,
+            id=key,
+            doc={"cited_by_count": cbc, "type": t},
+            upsert={"id": key, "cited_by_count": cbc, "type": t},
+        )
 
     def d07a(self, y, t, c):
         return int(self.es.delete_by_query(index=INDEX, **req_d07a(y, t, c))["deleted"])
@@ -386,11 +557,18 @@ class DocElasticsearch(de.DocBase, tl.Engine):
 
     # ------------------------------------------------------------ capabilities (design 3.3 and 3.4: works or cannot with the statement, never timed)
     def cap_txn_rollback(self, doc):
-        raise NotImplementedError("no multi-document transaction: the document is the unit of atomicity (the index, update and delete APIs are atomic per document; "
-                                  "a `_bulk` request is a batch of independent actions with no rollback)")
+        raise NotImplementedError(
+            "no multi-document transaction: the document is the unit of atomicity (the index, update and delete APIs are atomic per document; "
+            "a `_bulk` request is a batch of independent actions with no rollback)"
+        )
 
     def cap_nested_distinct(self, doc):
-        r = self.es.search(index=INDEX, size=0, track_total_hits=False, aggs={"d": {"terms": {"field": "open_access.oa_status", "size": 1000}}})
+        r = self.es.search(
+            index=INDEX,
+            size=0,
+            track_total_hits=False,
+            aggs={"d": {"terms": {"field": "open_access.oa_status", "size": 1000}}},
+        )
         if not r["aggregations"]["d"]["buckets"]:
             raise RuntimeError("no value")
         return "POST /works/_search {size: 0, aggs: {d: {terms: {field: open_access.oa_status, size: 1000}}}}"
@@ -399,7 +577,11 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         """ES|QL `LOOKUP JOIN` against an index in `lookup` mode (a second index of the same works' ids), the documented join of the pinned release."""
         lk = "works_lookup"
         self.es.indices.delete(index=lk, ignore_unavailable=True)
-        self.es.indices.create(index=lk, settings={"index.mode": "lookup"}, mappings={"properties": {"id": {"type": "keyword"}, "lk": {"type": "keyword"}}})
+        self.es.indices.create(
+            index=lk,
+            settings={"index.mode": "lookup"},
+            mappings={"properties": {"id": {"type": "keyword"}, "lk": {"type": "keyword"}}},
+        )
         self.es.index(index=lk, id=doc["id"], document={"id": doc["id"], "lk": "x"}, refresh="true")
         q = f'FROM {INDEX} | WHERE id == "{doc["id"]}" | LOOKUP JOIN {lk} ON id | KEEP id, lk'
         try:
@@ -421,8 +603,10 @@ class DocElasticsearch(de.DocBase, tl.Engine):
                 raise
             err = e.body.get("error", {}) if isinstance(getattr(e, "body", None), dict) else {}
             why = f"{err.get('type', getattr(e, 'error', ''))}: {(err.get('root_cause') or [{}])[0].get('reason', err.get('reason', ''))}"
-            raise NotImplementedError(f"no per-document expiry: the pinned server refuses the `_ttl` mapping ({why[:160]}; "
-                                      "expiry of data is by index, with index lifecycle management or a data stream lifecycle, or by a scheduled delete-by-query of the user)")
+            raise NotImplementedError(
+                f"no per-document expiry: the pinned server refuses the `_ttl` mapping ({why[:160]}; "
+                "expiry of data is by index, with index lifecycle management or a data stream lifecycle, or by a scheduled delete-by-query of the user)"
+            )
         finally:
             self.es.indices.delete(index=probe, ignore_unavailable=True)
         raise RuntimeError("the `_ttl` mapping was accepted: expiry would have to be exercised with a wait")

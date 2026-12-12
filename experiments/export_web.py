@@ -42,6 +42,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import publish_instrument as _PI  # noqa: E402
+
 RESULTS = _PI.results_dir()
 
 from runner import BACKENDS, MEM_BY_SCALE, HEAP_BY_SCALE  # noqa: E402  (path set above)
@@ -70,6 +71,7 @@ for _pq_arm, _pq_sibling in bench_common.DENSE_PQ_ARMS.items():
 def _l4_scale_points(scale: str) -> int:
     """The point count the LANE defines for a tier, as an int."""
     from l4_tsbs import SCALE_POINTS  # noqa: E402
+
     return int(SCALE_POINTS[scale])
 
 
@@ -95,6 +97,7 @@ def _l4_points(scale: str) -> str:
 def _e2_products(scale: str) -> str:
     """The cross-model catalog size as the lane defines it, formatted for a label."""
     from e2_hybrid import SCALE_PRODUCTS  # noqa: E402
+
     n = SCALE_PRODUCTS[scale]
     return f"{n // 1000}k" if n < 1_000_000 else f"{n / 1e6:.1f}M"
 
@@ -104,6 +107,7 @@ def _l2_full_network(scale: str) -> str:
     (ldbc_snb.FULL_NETWORK_COUNTS, the numbers the lane refuses a shortfall
     against), persons and KNOWS included."""
     from ldbc_snb import FULL_NETWORK_COUNTS  # noqa: E402
+
     c = FULL_NETWORK_COUNTS[scale]
     v = c["persons"] + c["msg_vertices"]
     e = c["knows"] + c["msg_edges"]
@@ -123,9 +127,7 @@ GENERATED = RESULTS / GENERATED_NAME
 # digest is authoritative and the name is a convenience, so a missing name is
 # reported as null rather than inferred from a client library version (the
 # clients and servers are pinned separately and do NOT share a version).
-_VERSION_COMMENT = re.compile(
-    r'"server_image":\s*"([^"]+)",\s*#\s*([^\n]+)'
-)
+_VERSION_COMMENT = re.compile(r'"server_image":\s*"([^"]+)",\s*#\s*([^\n]+)')
 
 
 _VERSION_TOKEN = re.compile(r"\bv?\d+(?:\.\d+)+\b|\b\d+-[a-z]+\b")
@@ -166,8 +168,8 @@ def _short_version(raw: str | None) -> str | None:
 # real build we can diff against the pin. These identify nothing at all, which
 # is strictly worse, and they must not render.
 _UNUSABLE_VERSION = re.compile(
-    r"^\s*(|none|null|unknown.*|arcadedb-embedded|arcadedb|server|server:latest|latest)\s*$",
-    re.I)
+    r"^\s*(|none|null|unknown.*|arcadedb-embedded|arcadedb|server|server:latest|latest)\s*$", re.I
+)
 
 
 def _pinned_dir(name, expected=None, size_class="small"):
@@ -194,10 +196,15 @@ def _pinned_dir(name, expected=None, size_class="small"):
     if expected:
         missing = [f for f in expected if not os.path.isfile(_OM.pick(cand, f))]
         if missing:
-            raise SystemExit(f"{cand.name} has {len(missing)} of {len(expected)} files missing "
-                             f"({', '.join(missing[:4])}{' ...' if len(missing) > 4 else ''}); no fallback"
-                             + (" (the overlay of the large class is read at BENCH_LARGE_ENGINE_COMMIT when the landing names it: land_stage.py --large-pin)"
-                                if size_class == "large" else ""))
+            raise SystemExit(
+                f"{cand.name} has {len(missing)} of {len(expected)} files missing "
+                f"({', '.join(missing[:4])}{' ...' if len(missing) > 4 else ''}); no fallback"
+                + (
+                    " (the overlay of the large class is read at BENCH_LARGE_ENGINE_COMMIT when the landing names it: land_stage.py --large-pin)"
+                    if size_class == "large"
+                    else ""
+                )
+            )
     return cand
 
 
@@ -246,9 +253,9 @@ def _dominant_cpuset(rows):
         raise SystemExit(
             "REFUSING: no row at this pin records a cpuset, so the page cannot "
             "state the machine its numbers were measured on"
-            + (f" -- this landing covers only [{_only}], and that lane has no "
-               f"rows at this pin yet" if _only else "")
-            + ". Nothing to publish.")
+            + (f" -- this landing covers only [{_only}], and that lane has no rows at this pin yet" if _only else "")
+            + ". Nothing to publish."
+        )
     return seen.most_common(1)[0][0]
 
 
@@ -266,17 +273,23 @@ def _arcadedb_identity(rows) -> str | None:
     lists what is actually in the payload, and each table carries its own pin
     under PAGE-SPEC rule 3.
     """
-    vers = {str(r.get("engine_version")).strip() for r in rows
-            if str(r.get("backend", "")).startswith("arcadedb") and r.get("engine_version")}
-    shas = {str(r.get("engine_commit")).strip() for r in rows
-            if str(r.get("backend", "")).startswith("arcadedb") and r.get("engine_commit")}
+    vers = {
+        str(r.get("engine_version")).strip()
+        for r in rows
+        if str(r.get("backend", "")).startswith("arcadedb") and r.get("engine_version")
+    }
+    shas = {
+        str(r.get("engine_commit")).strip()
+        for r in rows
+        if str(r.get("backend", "")).startswith("arcadedb") and r.get("engine_commit")
+    }
     if len(vers) != 1:
         return None
     ver = next(iter(vers))
     if len(shas) == 1:
         return _engine_identity(ver, next(iter(shas)))
     if not shas and not _IS_PRERELEASE(ver):
-        return _engine_identity(ver, None)   # a release names itself
+        return _engine_identity(ver, None)  # a release names itself
     return None
 
 
@@ -303,7 +316,9 @@ def _one_version(rs, where):
     is indistinguishable from a correct row to every other gate -- the payload
     carries one string either way, so version_consistency_check sees nothing.
     """
-    _AI.refuse_pooled_builds(rs, where)   # (engine_version, build) is the arm: native and jvm rows of one release are two arms
+    _AI.refuse_pooled_builds(
+        rs, where
+    )  # (engine_version, build) is the arm: native and jvm rows of one release are two arms
     # A `.postN` wheel row is its release when every in-process ArcadeDB row of that release names one engine commit (arm_identity.post_releases,
     # humemai/mmdbbench#53): the jars are the release's, the entry prints the release, and the raw rows keep the wheel. Anything else is as before.
     releases = _AI.post_releases(rs)
@@ -315,8 +330,12 @@ def _one_version(rs, where):
             f"all of them. Whichever is printed, the cell names a build some of its "
             f"own numbers did not come from. Supersede the stale rows rather than "
             f"publishing across them."
-            + (" (A .postN wheel counts as its release only when every in-process ArcadeDB row of that release names one engine commit.)"
-               if any(re.search(r"\.post\d+$", v) for v in seen) else ""))
+            + (
+                " (A .postN wheel counts as its release only when every in-process ArcadeDB row of that release names one engine commit.)"
+                if any(re.search(r"\.post\d+$", v) for v in seen)
+                else ""
+            )
+        )
     return rs[0]
 
 
@@ -429,7 +448,8 @@ def _overlay_commit(size_class: str = "small") -> str | None:
     rows of a landing may be on an earlier release than its small rows
     (humemai/mmdbbench#146)."""
     import make_paper_tables as _MPT
-    _MPT.dense_mp_dir()      # refuses a missing or incomplete pinned overlay
+
+    _MPT.dense_mp_dir()  # refuses a missing or incomplete pinned overlay
     return _SC.pin_of_size_class(size_class) or None
 
 
@@ -438,7 +458,7 @@ def _overlay_commit(size_class: str = "small") -> str | None:
 _ENGINE_SPELLING = {
     "mongo": "mongodb",
     "postgres": "postgresql",
-    "crate": "cratedb",       # the image repo is `crate`, the rows record 'CrateDB 6.4.6', and the durability table names the engine from the row (humemai/mmdbbench#59)
+    "crate": "cratedb",  # the image repo is `crate`, the rows record 'CrateDB 6.4.6', and the durability table names the engine from the row (humemai/mmdbbench#59)
 }
 
 
@@ -470,15 +490,14 @@ def _composed_members(raw):
         found = _MEMBER_VERSION.search(part) or _MEMBER_COMMIT.search(part)
         if not found:
             continue
-        name = part[:found.start()].strip().rstrip(":").strip()
+        name = part[: found.start()].strip().rstrip(":").strip()
         if name:
             out.append((name, found.group(1)))
     return out
 
 
-def _engine_version(label: str, raw: str | None,
-                    image: str | None = None, commit: str | None = None) -> str | None:
-    """"<engine> <version>", from a row label and whatever the adapter stamped.
+def _engine_version(label: str, raw: str | None, image: str | None = None, commit: str | None = None) -> str | None:
+    """ "<engine> <version>", from a row label and whatever the adapter stamped.
 
     The engine name comes from the IMAGE when there is one. A row label names
     the deployment a reader sees, which is not always the thing the version
@@ -536,8 +555,9 @@ def _engine_version(label: str, raw: str | None,
         def _member(n, v):
             ver = _short_version(v) or v
             if n.endswith("-local"):
-                return f"{n[:-len('-local')]}-client {ver} (local mode)"
+                return f"{n[: -len('-local')]}-client {ver} (local mode)"
             return f"{n} {ver}"
+
         return " + ".join(_member(n, v) for n, v in _members)
     if image:
         repo = image.split("@")[0].split(":")[0]
@@ -554,7 +574,7 @@ def _engine_version(label: str, raw: str | None,
     # name, not the first version-shaped token (which gave "neo4j 1.19.0").
     _raw = str(raw or "")
     _k = _raw.lower().find(f"{engine}:")
-    ver = _short_version(_raw[_k + len(engine) + 1:] if _k >= 0 else _raw)
+    ver = _short_version(_raw[_k + len(engine) + 1 :] if _k >= 0 else _raw)
     if not ver:
         return None
     # ONE ENGINE, ONE SPELLING. The name comes from the image repo where there
@@ -623,49 +643,95 @@ DISPLAY_NAMES = {
     "surrealdb_e2_server": "SurrealDB (server)",
     "pg_age_e2": "PostgreSQL + pgvector + AGE",
     "neo4j_e2": "Neo4j (vector index)",
-    "memgraph_e2": "Memgraph (vector index)", "ladybug_e2": "LadybugDB (vector extension)",
+    "memgraph_e2": "Memgraph (vector index)",
+    "ladybug_e2": "LadybugDB (vector extension)",
     "duckdb_e2": "DuckDB (vss + DuckPGQ)",
     # The PQ row family (instrument 2026-11, BENCH_DENSE_PQ=1): the precision column says "pq"
-    "arcadedb_dense_embedded_pq": "ArcadeDB (embedded)", "arcadedb_dense_server_pq": "ArcadeDB (server)",
-    "qdrant_dense_pq": "Qdrant", "milvus_dense_pq": "Milvus", "arangodb_dense_pq": "ArangoDB",
-    "qdrant_sparse": "Qdrant", "qdrant_dense": "Qdrant", "qdrant_dense_int8": "Qdrant",
+    "arcadedb_dense_embedded_pq": "ArcadeDB (embedded)",
+    "arcadedb_dense_server_pq": "ArcadeDB (server)",
+    "qdrant_dense_pq": "Qdrant",
+    "milvus_dense_pq": "Milvus",
+    "arangodb_dense_pq": "ArangoDB",
+    "qdrant_sparse": "Qdrant",
+    "qdrant_dense": "Qdrant",
+    "qdrant_dense_int8": "Qdrant",
     "qdrant_sparse_uint8": "Qdrant",
-    "milvus_sparse": "Milvus", "milvus_dense": "Milvus", "milvus_dense_int8": "Milvus",
+    "milvus_sparse": "Milvus",
+    "milvus_dense": "Milvus",
+    "milvus_dense_int8": "Milvus",
     "sqlite_vec_dense_int8": "sqlite-vec",
     "elasticsearch_sparse": "Elasticsearch",
-    "chroma_dense": "Chroma", "lancedb_dense": "LanceDB", "lancedb_dense_fp32": "LanceDB",
-    "sqlite_vec_dense": "sqlite-vec", "duckdb_vss_dense": "DuckDB VSS",
+    "chroma_dense": "Chroma",
+    "lancedb_dense": "LanceDB",
+    "lancedb_dense_fp32": "LanceDB",
+    "sqlite_vec_dense": "sqlite-vec",
+    "duckdb_vss_dense": "DuckDB VSS",
     # #131 item 3
-    "elasticsearch_dense": "Elasticsearch", "elasticsearch_dense_int8": "Elasticsearch",
-    "memgraph_dense": "Memgraph", "falkordb_dense": "FalkorDB", "ladybug_dense": "LadybugDB",
+    "elasticsearch_dense": "Elasticsearch",
+    "elasticsearch_dense_int8": "Elasticsearch",
+    "memgraph_dense": "Memgraph",
+    "falkordb_dense": "FalkorDB",
+    "ladybug_dense": "LadybugDB",
     "memgraph_dense_int8": "Memgraph",
-    "duckpgq_graph": "DuckPGQ", "pgage_graph": "PostgreSQL + AGE",
-    "neo4j_graph": "Neo4j", "ladybug_graph": "LadybugDB",
-    "memgraph_graph": "Memgraph", "falkordb_graph": "FalkorDB",
-    "postgres": "PostgreSQL", "postgres_tuned": "PostgreSQL (tuned)",
-    "duckdb": "DuckDB", "questdb": "QuestDB", "sqlite": "SQLite", "mongodb": "MongoDB",
-    "timescaledb": "TimescaleDB", "postgres_ts": "PostgreSQL", "postgresql": "PostgreSQL", "pgvector_dense": "pgvector", "pgvector_sparse": "pgvector", "neo4j_dense": "Neo4j", "neo4j_dense_int8": "Neo4j",
-    "redis_tpc": "Redis", "redis_dense": "Redis", "redis_ts": "Redis",
-    "cratedb_tpc": "CrateDB", "cratedb_dense": "CrateDB", "cratedb_ts": "CrateDB",
-    "surrealdb_tpc": "SurrealDB (embedded)", "surrealdb_tpc_server": "SurrealDB (server)",
-    "surrealdb_graph": "SurrealDB (embedded)", "surrealdb_graph_server": "SurrealDB (server)",
-    "surrealdb_dense": "SurrealDB (embedded)", "surrealdb_dense_server": "SurrealDB (server)",
-    "surrealdb_ts": "SurrealDB (embedded)", "surrealdb_ts_server": "SurrealDB (server)",
+    "duckpgq_graph": "DuckPGQ",
+    "pgage_graph": "PostgreSQL + AGE",
+    "neo4j_graph": "Neo4j",
+    "ladybug_graph": "LadybugDB",
+    "memgraph_graph": "Memgraph",
+    "falkordb_graph": "FalkorDB",
+    "postgres": "PostgreSQL",
+    "postgres_tuned": "PostgreSQL (tuned)",
+    "duckdb": "DuckDB",
+    "questdb": "QuestDB",
+    "sqlite": "SQLite",
+    "mongodb": "MongoDB",
+    "timescaledb": "TimescaleDB",
+    "postgres_ts": "PostgreSQL",
+    "postgresql": "PostgreSQL",
+    "pgvector_dense": "pgvector",
+    "pgvector_sparse": "pgvector",
+    "neo4j_dense": "Neo4j",
+    "neo4j_dense_int8": "Neo4j",
+    "redis_tpc": "Redis",
+    "redis_dense": "Redis",
+    "redis_ts": "Redis",
+    "cratedb_tpc": "CrateDB",
+    "cratedb_dense": "CrateDB",
+    "cratedb_ts": "CrateDB",
+    "surrealdb_tpc": "SurrealDB (embedded)",
+    "surrealdb_tpc_server": "SurrealDB (server)",
+    "surrealdb_graph": "SurrealDB (embedded)",
+    "surrealdb_graph_server": "SurrealDB (server)",
+    "surrealdb_dense": "SurrealDB (embedded)",
+    "surrealdb_dense_server": "SurrealDB (server)",
+    "surrealdb_ts": "SurrealDB (embedded)",
+    "surrealdb_ts_server": "SurrealDB (server)",
     "surrealdb_lifecycle": "SurrealDB (embedded)",
-    "sqlite_lifecycle": "SQLite (embedded)", "duckdb_lifecycle": "DuckDB (embedded)",
-    "ladybug_lifecycle": "LadybugDB (embedded)", "chroma_lifecycle": "Chroma (embedded)",
-    "lancedb_lifecycle": "LanceDB (embedded)", "sqlite_vec_lifecycle": "sqlite-vec (embedded)",
+    "sqlite_lifecycle": "SQLite (embedded)",
+    "duckdb_lifecycle": "DuckDB (embedded)",
+    "ladybug_lifecycle": "LadybugDB (embedded)",
+    "chroma_lifecycle": "Chroma (embedded)",
+    "lancedb_lifecycle": "LanceDB (embedded)",
+    "sqlite_vec_lifecycle": "sqlite-vec (embedded)",
     # Served only, so bare, like MongoDB and Neo4j; "(server)" marks an engine
     # that also has an embedded row.
-    "arangodb_tpc": "ArangoDB", "arangodb_graph": "ArangoDB", "arangodb_dense": "ArangoDB", "arangodb_dense_int8": "ArangoDB", "arangodb_e2": "ArangoDB",
+    "arangodb_tpc": "ArangoDB",
+    "arangodb_graph": "ArangoDB",
+    "arangodb_dense": "ArangoDB",
+    "arangodb_dense_int8": "ArangoDB",
+    "arangodb_e2": "ArangoDB",
     "arangodb_ts": "ArangoDB",
-    "mongodb_graph": "MongoDB", "mongodb_dense": "MongoDB", "mongodb_dense_int8": "MongoDB", "mongodb_e2": "MongoDB",
+    "mongodb_graph": "MongoDB",
+    "mongodb_dense": "MongoDB",
+    "mongodb_dense_int8": "MongoDB",
+    "mongodb_e2": "MongoDB",
     # memgraph_graph, falkordb_graph and sqlite are named above and were bound
     # a second time here by the branch merge, same value both times. One key
     # per dict: a duplicate literal key is how four tier caps were silently
     # overridden in runner.TIMEOUT_BY_SCALE.
     "arcadedb": "ArcadeDB",
-    "chroma": "Chroma", "ladybug": "LadybugDB",
+    "chroma": "Chroma",
+    "ladybug": "LadybugDB",
 }
 
 # Backends runner.LANES registers that the page deliberately does not print,
@@ -676,13 +742,13 @@ DISPLAY_NAMES = {
 # here is also skipped by a builder below, at the site the reason names.
 OFF_PAGE_ARMS = {
     "postgres_tuned": "an ablation of one engine's image defaults, not a second "
-                      "engine; it answered its question (2.33 vs 2.39 ms new-order) "
-                      "and stays in the rows, off the document and durability "
-                      "tables (user, DECISIONS #76)",
+    "engine; it answered its question (2.33 vs 2.39 ms new-order) "
+    "and stays in the rows, off the document and durability "
+    "tables (user, DECISIONS #76)",
     "arcadedb_sparse_embedded_nocompact": "the settle-step ablation; it sat among "
-                      "engine rows while being an ablation no comparator has run, "
-                      "so it stays in the harness and off the page until a "
-                      "comparator has the matching arm",
+    "engine rows while being an ablation no comparator has run, "
+    "so it stays in the harness and off the page until a "
+    "comparator has the matching arm",
 }
 
 
@@ -842,15 +908,17 @@ DENSE_PRECISION = {
     "arcadedb_dense_embedded": "fp32",
     "arcadedb_dense_server": "fp32",
     "chroma_dense": "fp32",
-    "pgvector_dense": "fp32",   # vector(96/128), no quantization used
-    "surrealdb_dense": "fp32", "surrealdb_dense_server": "fp32",   # HNSW TYPE F32
-    "arangodb_dense": "fp32",   # FAISS IVF over the raw float array
+    "pgvector_dense": "fp32",  # vector(96/128), no quantization used
+    "surrealdb_dense": "fp32",
+    "surrealdb_dense_server": "fp32",  # HNSW TYPE F32
+    "arangodb_dense": "fp32",  # FAISS IVF over the raw float array
     # mongot's vectorSearch index with "quantization": "none", read back off
     # the created index and recorded on the row as mongot_quantization.
     "mongodb_dense": "fp32",
     # Neo4j 2026.08.1 to 2026.10.0 quantize BINARY unless told otherwise (BUGS F164); the arms set NONE and SCALAR and
     # read the applied type back as neo4j_vector_quantization.
-    "neo4j_dense": "fp32", "neo4j_dense_int8": "int8",
+    "neo4j_dense": "fp32",
+    "neo4j_dense_int8": "int8",
     "qdrant_dense": "fp32",
     "milvus_dense": "fp32",
     "duckdb_vss_dense": "fp32",
@@ -904,8 +972,11 @@ DENSE_PRECISION = {
     #   qdrant_dense_pq                      ProductQuantization x16, rescore with oversampling
     #   milvus_dense_pq                      HNSW_PQ m 32, nbits 8, refine FP32 (milvus_index_type)
     #   arangodb_dense_pq                    FAISS factory IVF<nLists>,PQ32x8 (ivf_factory)
-    "arcadedb_dense_embedded_pq": "pq", "arcadedb_dense_server_pq": "pq",
-    "qdrant_dense_pq": "pq", "milvus_dense_pq": "pq", "arangodb_dense_pq": "pq",
+    "arcadedb_dense_embedded_pq": "pq",
+    "arcadedb_dense_server_pq": "pq",
+    "qdrant_dense_pq": "pq",
+    "milvus_dense_pq": "pq",
+    "arangodb_dense_pq": "pq",
 }
 
 
@@ -984,8 +1055,9 @@ def _l2_size(scale: str) -> str | None:
             # What was LOADED, not the tier's constant: under the smoke cap
             # (DECISIONS #104) n_persons still names the whole tier while
             # n_persons_ingested is the 2,000 the cell read.
-            people = people or int(float(r.get("n_persons_ingested") or 0)) \
-                or int(float(r.get("n_persons") or 0)) or None
+            people = (
+                people or int(float(r.get("n_persons_ingested") or 0)) or int(float(r.get("n_persons") or 0)) or None
+            )
             edges = edges or int(float(r.get("n_edges_ingested") or 0)) or None
         except ValueError:
             continue
@@ -993,8 +1065,10 @@ def _l2_size(scale: str) -> str | None:
             break
     if not people:
         return None
+
     def _k(n):
         return f"{n / 1e6:.1f}M" if n >= 1_000_000 else f"{round(n / 1000)}k"
+
     return f"{_k(people)} people, {_k(edges)} friendships" if edges else f"{_k(people)} people"
 
 
@@ -1014,8 +1088,8 @@ def scale_label(lane: str, scale: str) -> str:
         return SCALE_LABELS[(lane, scale)]
     except KeyError:
         raise SystemExit(
-            f"no SCALE_LABELS entry for lane {lane!r} scale {scale!r}.\n"
-            "  Add one: the page prints corpus sizes, not harness tier names.")
+            f"no SCALE_LABELS entry for lane {lane!r} scale {scale!r}.\n  Add one: the page prints corpus sizes, not harness tier names."
+        )
 
 
 # SMALL AND LARGE (humemai/mmdbbench#131, decided 2026-11-23). Every table has a small size and a large size, and the page says which a row is:
@@ -1030,7 +1104,7 @@ def scale_label(lane: str, scale: str) -> str:
 # NOT runner.LARGE_SCALES: that tuple is the stage generator's order of work (which cells run last), and it lists `sf1full` beside the two
 # largest corpora because the cell is long. What a reader calls small and large is this table.
 SIZE_CLASSES = _SC.SIZE_CLASSES
-SIZE_CLASS = _SC.SIZE_CLASS    # the table itself is in size_classes.py, so the gates that read frozen rows can import it without loading the exporter
+SIZE_CLASS = _SC.SIZE_CLASS  # the table itself is in size_classes.py, so the gates that read frozen rows can import it without loading the exporter
 # A small size whose large size has no id in the harness yet, and what the page calls that large size. It is planned and has never run.
 PLANNED_LARGE = {
     ("l2", "sf1full"): "the full SF10 network",
@@ -1045,8 +1119,10 @@ LARGE_RUN_HOST = _STATUS["large_run_host"]
 # WHAT THE SMALL SIZES CANNOT SHOW, said in the same paragraph as the two sizes. No engine and no failure is named: it is a statement
 # about what a size can show, for every engine alike. It carries no number (the large size of a pair is about ten times its small one;
 # test_small_and_large_sizes holds "about ten times" against the lanes' own constants).
-SMALL_SIZE_LIMITS = (" The small sizes show correctness, the cost of each query, and the choices a query planner makes. They do not show how an "
-                     "engine behaves when the data no longer fits in memory, or at about ten times the size: the large sizes are for that.")
+SMALL_SIZE_LIMITS = (
+    " The small sizes show correctness, the cost of each query, and the choices a query planner makes. They do not show how an "
+    "engine behaves when the data no longer fits in memory, or at about ten times the size: the large sizes are for that."
+)
 # A table that is not in _TABLE_LANE and still prints a lane's sizes in its Size column.
 _SIZE_TABLE_LANE = {"l3smp": "l3s"}
 
@@ -1057,8 +1133,8 @@ def size_class(lane: str, scale: str) -> str:
         return SIZE_CLASS[(lane, scale)]
     except KeyError:
         raise SystemExit(
-            f"no SIZE_CLASS entry for lane {lane!r} size {scale!r}.\n"
-            "  Add one: every size on the page says whether it is the small or the large one.")
+            f"no SIZE_CLASS entry for lane {lane!r} size {scale!r}.\n  Add one: every size on the page says whether it is the small or the large one."
+        )
 
 
 def size_label(lane: str, scale: str) -> str:
@@ -1071,6 +1147,7 @@ def _stamp_status(payload, generated_on=None):
 
     The date is the day the data was generated; BENCH_GENERATED_ON fixes it (tests, a rehearsal that must reproduce a payload byte for byte)."""
     import datetime
+
     day = generated_on or os.environ.get("BENCH_GENERATED_ON", "").strip() or datetime.date.today().isoformat()
     payload["status"] = _PS.block(_STATUS, day)
     bad = _PS.problems(payload, _STATUS)
@@ -1101,8 +1178,10 @@ def _release_note(releases):
     parts = [f"{cls} size, {_join_and(sorted(releases[cls]))}" for cls in SIZE_CLASSES if releases.get(cls)]
     if not parts:
         return None
-    return _gen("Engine version of the ArcadeDB rows: " + "; ".join(parts) + ".",
-                *[v for cls in SIZE_CLASSES for v in sorted(releases.get(cls) or ())])
+    return _gen(
+        "Engine version of the ArcadeDB rows: " + "; ".join(parts) + ".",
+        *[v for cls in SIZE_CLASSES for v in sorted(releases.get(cls) or ())],
+    )
 
 
 # EVERY OTHER ENGINE SAYS ITS VERSION BY SIZE TOO (humemai/mmdbbench#192, decided 2026-11-26): one version per engine in each data size, so
@@ -1112,14 +1191,42 @@ COVERAGE_VERSIONS_NOTE = "Engine versions in the tables this one summarizes:"
 # A version string spells a product as its image or its row does ("duckdb 1.5.6 + duckpgq 61f5d082"). A sentence spells it as a product,
 # and page_check refuses a bare backend key ("duckdb") in page prose.
 _PRODUCT_NAMES = {
-    "age": "AGE", "arangodb": "ArangoDB", "arcadedb": "ArcadeDB", "chroma": "Chroma", "chromadb": "Chroma", "crate": "CrateDB", "cratedb": "CrateDB",
-    "duckdb": "DuckDB", "duckpgq": "DuckPGQ", "elasticsearch": "Elasticsearch", "falkordb": "FalkorDB", "ladybug": "LadybugDB",
-    "ladybugdb": "LadybugDB", "lancedb": "LanceDB", "memgraph": "Memgraph", "milvus": "Milvus", "mongo": "MongoDB", "mongodb": "MongoDB", "neo4j": "Neo4j",
-    "pgvector": "pgvector", "postgres": "PostgreSQL", "postgresql": "PostgreSQL", "qdrant": "Qdrant", "qdrant-client": "Qdrant client", "questdb": "QuestDB",
-    "redis": "Redis", "sqlite": "SQLite", "sqlite-vec": "sqlite-vec", "surrealdb": "SurrealDB", "timescaledb": "TimescaleDB", "vss": "VSS",
+    "age": "AGE",
+    "arangodb": "ArangoDB",
+    "arcadedb": "ArcadeDB",
+    "chroma": "Chroma",
+    "chromadb": "Chroma",
+    "crate": "CrateDB",
+    "cratedb": "CrateDB",
+    "duckdb": "DuckDB",
+    "duckpgq": "DuckPGQ",
+    "elasticsearch": "Elasticsearch",
+    "falkordb": "FalkorDB",
+    "ladybug": "LadybugDB",
+    "ladybugdb": "LadybugDB",
+    "lancedb": "LanceDB",
+    "memgraph": "Memgraph",
+    "milvus": "Milvus",
+    "mongo": "MongoDB",
+    "mongodb": "MongoDB",
+    "neo4j": "Neo4j",
+    "pgvector": "pgvector",
+    "postgres": "PostgreSQL",
+    "postgresql": "PostgreSQL",
+    "qdrant": "Qdrant",
+    "qdrant-client": "Qdrant client",
+    "questdb": "QuestDB",
+    "redis": "Redis",
+    "sqlite": "SQLite",
+    "sqlite-vec": "sqlite-vec",
+    "surrealdb": "SurrealDB",
+    "timescaledb": "TimescaleDB",
+    "vss": "VSS",
 }
-_PRODUCT_WORD = re.compile(r"(?<![\w-])(" + "|".join(re.escape(n) for n in sorted(_PRODUCT_NAMES, key=len, reverse=True)) + r")(?![\w-])",
-                           re.IGNORECASE)
+_PRODUCT_WORD = re.compile(
+    r"(?<![\w-])(" + "|".join(re.escape(n) for n in sorted(_PRODUCT_NAMES, key=len, reverse=True)) + r")(?![\w-])",
+    re.IGNORECASE,
+)
 
 
 def _add_version(versions, cls, entry):
@@ -1132,10 +1239,14 @@ def _add_version(versions, cls, entry):
 
 def _versions_note(prefix, versions):
     """The generated sentence that names the engine versions of the rows of each size class (`versions`: class -> set of strings), or None."""
-    parts = [f"{cls} size, {', '.join(sorted(versions[cls], key=str.lower))}" for cls in SIZE_CLASSES if versions.get(cls)]
+    parts = [
+        f"{cls} size, {', '.join(sorted(versions[cls], key=str.lower))}" for cls in SIZE_CLASSES if versions.get(cls)
+    ]
     if not parts:
         return None
-    return _gen(f"{prefix} " + "; ".join(parts) + ".", *[v for cls in SIZE_CLASSES for v in sorted(versions.get(cls) or ())])
+    return _gen(
+        f"{prefix} " + "; ".join(parts) + ".", *[v for cls in SIZE_CLASSES for v in sorted(versions.get(cls) or ())]
+    )
 
 
 def _coverage_versions_note(tables):
@@ -1174,7 +1285,7 @@ def _classify_sizes(payload):
     the absent large size, the extra sizes, the ArcadeDB version of the rows of each size, and the versions of the other engines' rows of each
     size (humemai/mmdbbench#192; the coverage table gets them from the tables it summarizes); and one paragraph joins the page's own conditions."""
     lanes_with_sizes = {lane for lane, _ in SIZE_CLASS}
-    page_releases = collections.defaultdict(set)      # class -> ArcadeDB releases, over the whole page
+    page_releases = collections.defaultdict(set)  # class -> ArcadeDB releases, over the whole page
     for t in payload["tables"]:
         tid = t.get("id")
         lane = (_TABLE_LANE.get(tid) or (_SIZE_TABLE_LANE.get(tid),))[0]
@@ -1187,7 +1298,9 @@ def _classify_sizes(payload):
             for e in t.get("entries") or []:
                 cls = e.get("size_class")
                 if cls is not None and cls not in SIZE_CLASSES:
-                    raise SystemExit(f"REFUSING: table {tid!r} gives a row the size class {cls!r}; the classes are {', '.join(SIZE_CLASSES)}.")
+                    raise SystemExit(
+                        f"REFUSING: table {tid!r} gives a row the size class {cls!r}; the classes are {', '.join(SIZE_CLASSES)}."
+                    )
                 e["size_class"] = cls
                 _add_version(others, cls, e)
                 if cls and e.get("is_arcadedb") and _release_of(e.get("version_name")):
@@ -1197,14 +1310,16 @@ def _classify_sizes(payload):
                 if note and note not in (t.get("conditions") or []):
                     t["conditions"] = list(t.get("conditions") or []) + [note]
             continue
-        by_size = {}                                  # size id -> its record, in the order the table prints
-        releases = collections.defaultdict(set)       # class -> ArcadeDB releases, on this table
-        others = collections.defaultdict(set)         # class -> versions of the other engines, on this table
+        by_size = {}  # size id -> its record, in the order the table prints
+        releases = collections.defaultdict(set)  # class -> ArcadeDB releases, on this table
+        others = collections.defaultdict(set)  # class -> versions of the other engines, on this table
         for e in t.get("entries") or []:
             sid = str(e.get("size_id") or e.get("scale"))
             if (lane, sid) not in SIZE_CLASS:
-                raise SystemExit(f"REFUSING: table {tid!r} prints a row at size {sid!r} of lane {lane!r}, which has no SIZE_CLASS entry. "
-                                 "Every size on the page says whether it is the small or the large one.")
+                raise SystemExit(
+                    f"REFUSING: table {tid!r} prints a row at size {sid!r} of lane {lane!r}, which has no SIZE_CLASS entry. "
+                    "Every size on the page says whether it is the small or the large one."
+                )
             cls = SIZE_CLASS[(lane, sid)]
             if "size_corpus" not in e:
                 e["size_corpus"] = str(e.get("scale_label") or scale_label(lane, sid))
@@ -1223,18 +1338,34 @@ def _classify_sizes(payload):
         # THE LARGE SIZE WITH NO ROWS. A large size of this table that has an id and no row here (a size the table withholds is said by
         # `withheld_scales`, not here), then a small size whose large size has no id yet.
         only = _table_scales(tid)
-        absent = [(sid, scale_label(lane, sid)) for (ln, sid), cls in SIZE_CLASS.items()
-                  if ln == lane and cls == "large" and sid not in by_size
-                  and (not only or sid in only) and sid not in (t.get("withheld_scales") or [])]
+        absent = [
+            (sid, scale_label(lane, sid))
+            for (ln, sid), cls in SIZE_CLASS.items()
+            if ln == lane
+            and cls == "large"
+            and sid not in by_size
+            and (not only or sid in only)
+            and sid not in (t.get("withheld_scales") or [])
+        ]
         absent += [(None, PLANNED_LARGE[(lane, sid)]) for sid in by_size if (lane, sid) in PLANNED_LARGE]
         for sid, name in absent:
             t["sizes"].append({"id": sid, "class": "large", "label": f"Large: {name}", "rows": 0})
-            notes.append(_gen(f"Large size ({name}): no rows yet, planned for {LARGE_RUN_YEAR} on {LARGE_RUN_HOST}.",
-                              name, LARGE_RUN_YEAR, LARGE_RUN_HOST))
+            notes.append(
+                _gen(
+                    f"Large size ({name}): no rows yet, planned for {LARGE_RUN_YEAR} on {LARGE_RUN_HOST}.",
+                    name,
+                    LARGE_RUN_YEAR,
+                    LARGE_RUN_HOST,
+                )
+            )
         extra = [rec["label"].split(": ", 1)[1] for rec in by_size.values() if rec["class"] == "extra"]
         if extra:
-            notes.append(_gen(f"Beside its small and its large size, this table has {'an extra size' if len(extra) == 1 else 'extra sizes'}: "
-                              f"{_join_and(extra)}.", *extra))
+            notes.append(
+                _gen(
+                    f"Beside its small and its large size, this table has {'an extra size' if len(extra) == 1 else 'extra sizes'}: {_join_and(extra)}.",
+                    *extra,
+                )
+            )
         notes += [n for n in (_release_note(releases), _versions_note(VERSIONS_NOTE, others)) if n]
         t["conditions"] = list(t.get("conditions") or []) + [n for n in notes if n not in (t.get("conditions") or [])]
     # After the loop: every source row has its class.
@@ -1251,11 +1382,14 @@ def _classify_sizes(payload):
     if small == [FINAL_SMALL_RELEASE]:
         text += f" The small sizes are measured on ArcadeDB {FINAL_SMALL_RELEASE}."
     else:
-        text += (f" The final numbers, on ArcadeDB {FINAL_SMALL_RELEASE}, will be the small size of every table"
-                 + (f"; the small rows on this page are from ArcadeDB {_join_and(small)}." if small else "."))
+        text += f" The final numbers, on ArcadeDB {FINAL_SMALL_RELEASE}, will be the small size of every table" + (
+            f"; the small rows on this page are from ArcadeDB {_join_and(small)}." if small else "."
+        )
     if large:
-        text += (f" The large rows are from the ArcadeDB {_join_and(large)} campaign. An engine can be on a newer version at the small size "
-                 f"than at the large size, and each table names the engine versions of its rows by size.")
+        text += (
+            f" The large rows are from the ArcadeDB {_join_and(large)} campaign. An engine can be on a newer version at the small size "
+            f"than at the large size, and each table names the engine versions of its rows by size."
+        )
     text += f" The full run of the large sizes is planned for {LARGE_RUN_YEAR}."
     note = _gen(text, FINAL_SMALL_RELEASE, LARGE_RUN_YEAR, *small, *large)
     if note not in payload["conditions"]:
@@ -1284,7 +1418,8 @@ def deployment_of(backend: str) -> str:
         raise SystemExit(
             f"backend {backend!r} is not in runner.BACKENDS, so its deployment "
             "cannot be read from its topology.\n  Do not guess from the name: "
-            "that is the bug this function replaced.")
+            "that is the bug this function replaced."
+        )
     return "server" if topo == "client_server" else "embedded"
 
 
@@ -1315,6 +1450,7 @@ def _source_paths(table):
         paths.append(_SERVED_CLIENT_SOURCE)
     return paths
 
+
 # Where each table's numbers physically come from. Published per table so a
 # reader can open the rows rather than take the page's word for them, which is
 # the whole point of generating these from data in the first place.
@@ -1322,14 +1458,16 @@ SOURCES = {
     "l3s": f"experiments/results/{FROZEN_NAME}",
     # Two tiers, two artifacts: small comes from the campaign's frozen rows,
     # DEEP-10M from the matched multipass overlay. Both are published.
-    "l3d": [f"experiments/results/{FROZEN_NAME}",
-            "experiments/results/dense_mp5_<pin>"],   # resolved in _dense_overlay_entries
+    "l3d": [
+        f"experiments/results/{FROZEN_NAME}",
+        "experiments/results/dense_mp5_<pin>",
+    ],  # resolved in _dense_overlay_entries
     "l2": f"experiments/results/{FROZEN_NAME}",
     "l1tpc": f"experiments/results/{FROZEN_NAME}",
     "e2": f"experiments/results/{FROZEN_NAME}",
     "l4": f"experiments/results/{FROZEN_NAME}",
     # An overlay directory is not in the repository: it is named with `<pin>`, which the site prints as text and does not link (humemai/mmdbbench#124).
-    "e4": "experiments/results/e4decomp_<pin>",   # resolved in E4_DIR
+    "e4": "experiments/results/e4decomp_<pin>",  # resolved in E4_DIR
     "l2olap": f"experiments/results/{FROZEN_NAME}",
     "e2atom": f"experiments/results/{FROZEN_NAME}",
     "durability": f"experiments/results/{FROZEN_NAME}",
@@ -1431,13 +1569,16 @@ def dense_files_owed(small, rows):
     (`native_overlay`; humemai/mmdbbench#160). The 9.99M overlay owes none: its served native arm has no overlay and is read from the lane rows. The
     dense table and `land_stage.overlay_gaps` read this one list."""
     import make_paper_tables as _MPT
+
     plain = _MPT.dense_required_files(small=small)
     if not small:
         return plain, []
     n = _MPT.mp_builds()
     held = _MPT.mp_required(_MPT.MP_ARMS_SMALL)
     arms = [(arm, _campaign_backend_key(arm, key)) for arm, key, _l, ours in DENSE_10M_ARMS if ours and arm in held]
-    return plain, _NO.owed_native(rows, "l3d", "small", arms, lambda a: [f"mp_{a}_native_b{k}.json" for k in range(1, n + 1)])
+    return plain, _NO.owed_native(
+        rows, "l3d", "small", arms, lambda a: [f"mp_{a}_native_b{k}.json" for k in range(1, n + 1)]
+    )
 
 
 def _dense_overlay_entries(scale="deep10m"):
@@ -1462,6 +1603,7 @@ def _dense_overlay_entries(scale="deep10m"):
     together because separating them is the point: only ArcadeDB moves.
     """
     import make_paper_tables as _MPT
+
     # One protocol at both sizes (BUGS F26): deep10m reads
     # dense_mp5_<pin>, small reads dense_mp5_small_<pin>, both pinned-only.
     # Arms come from the overlay's own contents (required set plus every
@@ -1516,9 +1658,13 @@ def _dense_overlay_entries(scale="deep10m"):
             # table prints, so the split has to be read HERE as well as from
             # the campaign rows: a file that carries neither makes _agg
             # return None, which drops the column rather than printing blanks.
-            build.append({"build_s": passes[0].get("build_s"),
-                          "ingest_s": passes[0].get("ingest_s"),
-                          "index_s": passes[0].get("index_s")})
+            build.append(
+                {
+                    "build_s": passes[0].get("build_s"),
+                    "ingest_s": passes[0].get("ingest_s"),
+                    "index_s": passes[0].get("index_s"),
+                }
+            )
             peak.append({MEM_PEAK_FIELD: _peak_mem(passes[0])})
             cold.append({"p50": passes[0].get("p50"), "p99": passes[0].get("p99")})
             for p in passes[1:]:
@@ -1532,14 +1678,16 @@ def _dense_overlay_entries(scale="deep10m"):
         if _recs and max(float(v) for v in _recs) < _MPT.RECALL_FLOOR:
             continue
         metrics = {}
-        for label_, rows_, field in (("cold p50 ms", cold, "p50"),
-                                     ("cold p99 ms", cold, "p99"),
-                                     ("warm p50 ms", warm, "p50"),
-                                     ("warm p99 ms", warm, "p99"),
-                                     ("recall@10", recall, "r"),
-                                     ("ingest+index total s", build, "build_s"),
-                                     ("ingest s", build, "ingest_s"),
-                                     ("index s", build, "index_s")):
+        for label_, rows_, field in (
+            ("cold p50 ms", cold, "p50"),
+            ("cold p99 ms", cold, "p99"),
+            ("warm p50 ms", warm, "p50"),
+            ("warm p99 ms", warm, "p99"),
+            ("recall@10", recall, "r"),
+            ("ingest+index total s", build, "build_s"),
+            ("ingest s", build, "ingest_s"),
+            ("index s", build, "index_s"),
+        ):
             got = _agg(rows_, field)
             if got is not None:
                 metrics[label_] = got
@@ -1548,8 +1696,12 @@ def _dense_overlay_entries(scale="deep10m"):
         if metrics.get("ingest+index total s") and metrics["ingest+index total s"]["median"]:
             _b = metrics["ingest+index total s"]
             _n = 9_990_000 if scale == "deep10m" else 1_000_000
-            metrics["ingest+index vectors/s"] = {"median": round(_n / _b["median"], 1), "min": round(_n / _b["max"], 1),
-                                           "max": round(_n / _b["min"], 1), "n": _b["n"]}
+            metrics["ingest+index vectors/s"] = {
+                "median": round(_n / _b["median"], 1),
+                "min": round(_n / _b["max"], 1),
+                "max": round(_n / _b["min"], 1),
+                "n": _b["n"],
+            }
         # Peak memory is in the multipass files (pass 0 carries the build);
         # disk is not, and comes from the campaign cell of the same arm.
         # The campaign backend name carries the precision (arcadedb_dense_
@@ -1563,8 +1715,11 @@ def _dense_overlay_entries(scale="deep10m"):
         if _pk is not None:
             metrics["peak memory GiB"] = _pk
             # The overlay's files carry no count of vectors: the corpus is the lane's own size, the one the rate above divides. Small size only.
-            _pm = (_MPM.scale_stat(_pk, 9_990_000 if scale == "deep10m" else 1_000_000)
-                   if _SC.SIZE_CLASS.get(("l3d", scale)) == "small" else None)
+            _pm = (
+                _MPM.scale_stat(_pk, 9_990_000 if scale == "deep10m" else 1_000_000)
+                if _SC.SIZE_CLASS.get(("l3d", scale)) == "small"
+                else None
+            )
             if _pm is not None:
                 metrics[_MPM.column_label("l3d")] = _pm
         _dk = _campaign_stat(_cb, scale, "disk_data_mb", build=_ob)
@@ -1579,29 +1734,30 @@ def _dense_overlay_entries(scale="deep10m"):
         # showed nine unversioned rows at 10M for that.
         if v is None and not ours:
             v = _campaign_engine_string(_cb)
-        out.append({
-            "backend": label,
-            "build": _ob or None,
-            "backend_key": _cb,
-            "is_arcadedb": ours,
-            # NOT `arm == "int8"`. arm is a FILENAME token, and only ArcadeDB's
-            # quantized arm is called "int8"; LanceDB's is "lancedb", so the
-            # published deep10m row carried precision="fp32" beneath the label
-            # "LanceDB (int8)" -- confirmed in web_benchmarks.json. DENSE_PRECISION
-            # is the audited answer, and the arm token only has to disambiguate
-            # ArcadeDB's two arms, which share one backend name.
-            "precision": ("int8" if arm == "int8"
-                          else DENSE_PRECISION.get(backend_key, "fp32")),
-            "scale": scale,
-            "scale_label": scale_label("l3d", scale),
-            "workload": "search",
-            "n_docs": n_docs,
-            "deployment": deployment_of(backend_key),
-            "image": None,
-            "version_name": _engine_version(label, v, commit=_overlay_commit(_SC.SIZE_CLASS[("l3d", scale)])),
-            "host": "mini",
-            "metrics": metrics,
-        })
+        out.append(
+            {
+                "backend": label,
+                "build": _ob or None,
+                "backend_key": _cb,
+                "is_arcadedb": ours,
+                # NOT `arm == "int8"`. arm is a FILENAME token, and only ArcadeDB's
+                # quantized arm is called "int8"; LanceDB's is "lancedb", so the
+                # published deep10m row carried precision="fp32" beneath the label
+                # "LanceDB (int8)" -- confirmed in web_benchmarks.json. DENSE_PRECISION
+                # is the audited answer, and the arm token only has to disambiguate
+                # ArcadeDB's two arms, which share one backend name.
+                "precision": ("int8" if arm == "int8" else DENSE_PRECISION.get(backend_key, "fp32")),
+                "scale": scale,
+                "scale_label": scale_label("l3d", scale),
+                "workload": "search",
+                "n_docs": n_docs,
+                "deployment": deployment_of(backend_key),
+                "image": None,
+                "version_name": _engine_version(label, v, commit=_overlay_commit(_SC.SIZE_CLASS[("l3d", scale)])),
+                "host": "mini",
+                "metrics": metrics,
+            }
+        )
     return out
 
 
@@ -1610,9 +1766,14 @@ def _dense_overlay_entries(scale="deep10m"):
 # page both talk in GiB, and a column headed "GiB" printing 8256 would be a
 # defect the reader has to catch. Divide here, once, rather than in each table
 # spec where the next lane to add memory would forget it.
-_UNIT_DIVISOR = {"peak_owned_mib_sum": 1024.0, "peak_anon_mib_sum": 1024.0, "end_anon_mib_sum": 1024.0,
-                 "mem_queries_owned_mib": 1024.0,
-                 "disk_data_mb": 1024.0, "cpu_usec_sum": 1e6}
+_UNIT_DIVISOR = {
+    "peak_owned_mib_sum": 1024.0,
+    "peak_anon_mib_sum": 1024.0,
+    "end_anon_mib_sum": 1024.0,
+    "mem_queries_owned_mib": 1024.0,
+    "disk_data_mb": 1024.0,
+    "cpu_usec_sum": 1e6,
+}
 
 # THE PAGE'S MEMORY COLUMN IS OWNED MEMORY (issue #353): the anonymous peak plus the shared-memory
 # peak, summed over every container of the cell, which the runner records as peak_owned_mib_sum.
@@ -1649,7 +1810,7 @@ def _campaign_stat(backend, scale, field, lanes=("l3d", "l3s"), build=""):
                     continue
                 if r.get("backend") != backend or r.get("scale") != scale or r.get("error"):
                     continue
-                if build and _arm_build(r) != build:      # one build's cell, never the other's
+                if build and _arm_build(r) != build:  # one build's cell, never the other's
                     continue
                 # PAGE-SPEC 4a rule 3: settled=False blocks publication of
                 # the DISK reading. This path feeds the dense and sparse disk
@@ -1657,8 +1818,7 @@ def _campaign_stat(backend, scale, field, lanes=("l3d", "l3s"), build=""):
                 # load_canonical, which is why F72's 26 unsettled Milvus rows
                 # reached the page. Scoped to the disk field: the same row's
                 # peak-memory reading did converge and is still wanted.
-                if ("disk" in field.lower()
-                        and str(r.get("server_disk_settled")) == "False"):
+                if "disk" in field.lower() and str(r.get("server_disk_settled")) == "False":
                     continue
                 if r.get("lane") not in lanes or r.get("rc", 0) not in (0, None):
                     continue
@@ -1678,7 +1838,7 @@ def _disk_data(r):
         # A served row: the engine's bytes are the server container's growth
         # over its empty footprint. The client container is only the driver
         # (its growth is at most 1.1 MB across every served row frozen by
-        #), and adding it made the column mean two different things
+        # ), and adding it made the column mean two different things
         # in the two modes (user,: "do you combine server and
         # client"). disk_data_mb on the row keeps the sum for the record.
         try:
@@ -1695,13 +1855,16 @@ def _disk_data(r):
 
 _disk_data.unit_field = "disk_data_mb"
 
+
 def _rate(count_fields, seconds_field):
     """A per-row records-per-second callable for spec tables whose lanes
     record counts and seconds but no rate (graph, TPC, cross-model)."""
+
     def fn(r):
         n = sum((_num(r.get(f)) or 0) for f in count_fields)
         t = _num(r.get(seconds_field))
         return (n / t) if (n and t) else None
+
     fn.__name__ = f"rate({'+'.join(count_fields)})/{seconds_field}"
     return fn
 
@@ -1709,11 +1872,13 @@ def _rate(count_fields, seconds_field):
 def _rate_all(count_fields, seconds_field):
     """`_rate` for a table whose rows count the records in SEVERAL fields that only make the real count together: a row that lacks one of them has no rate (a dash),
     not a quietly smaller one (humemai/mmdbbench#140: Graph OLAP counted persons and friendships and left out the message half of the full network)."""
+
     def fn(r):
         parts = [_num(r.get(f)) for f in count_fields]
         t = _num(r.get(seconds_field))
         n = sum(parts) if all(p is not None for p in parts) else 0
         return (n / t) if (n and t) else None
+
     fn.__name__ = f"rate({'+'.join(count_fields)})/{seconds_field}"
     return fn
 
@@ -1727,6 +1892,7 @@ def _per_million(table_id):
 
     def fn(r):
         return _MPM.row_value(r, _peak_mem(r), fields)
+
     fn.__name__ = f"peak_memory_per_million({'+'.join(fields)})"
     fn.unit_field = MEM_PEAK_FIELD
     return fn
@@ -1760,7 +1926,8 @@ def _agg(rows, field, across_scales=False):
                 f"REFUSING: a cell would be aggregated across {sorted(_scales)}. "
                 f"One cell is one corpus; a median over two is a number that "
                 f"describes neither (BUGS F110). Group the rows by scale, or "
-                f"pass across_scales=True if the span is deliberate.")
+                f"pass across_scales=True if the span is deliberate."
+            )
     if callable(field):
         vals = [v for v in (field(r) for r in rows) if v is not None]
         if not vals:
@@ -1773,10 +1940,15 @@ def _agg(rows, field, across_scales=False):
         div = _UNIT_DIVISOR.get(getattr(field, "unit_field", None))
         if div:
             vals = [v / div for v in vals]
-        return {"median": round(statistics.median(vals), 4), "min": round(min(vals), 4),
-                "max": round(max(vals), 4), "n": len(vals)}
-    vals = [v for v in ((_peak_mem(r) if field == MEM_PEAK_FIELD else _num(r.get(field))) for r in rows)
-            if v is not None]
+        return {
+            "median": round(statistics.median(vals), 4),
+            "min": round(min(vals), 4),
+            "max": round(max(vals), 4),
+            "n": len(vals),
+        }
+    vals = [
+        v for v in ((_peak_mem(r) if field == MEM_PEAK_FIELD else _num(r.get(field))) for r in rows) if v is not None
+    ]
     if field == "gav_build_s":
         # A row without the view records 0.0 for the view it did not build;
         # that is an absent cell, not a zero-second build.
@@ -1801,14 +1973,14 @@ def _agg(rows, field, across_scales=False):
 # and for the vector tables ingest and index build as separate timers.
 #
 # The headline query is the FIRST one in each list, so the p99 belongs to the query the section leads with.
-_FROZEN_ROWS = []   # set by main() once the CSV is read; the column switches read it
+_FROZEN_ROWS = []  # set by main() once the CSV is read; the column switches read it
 # TWO BUILDS, TWO ARMS (26.11.1). True when some in-process ArcadeDB row ran on the native build: every such arm then names its build and
 # the two builds sit side by side (arm_identity.splits_page). False for a freeze of old rows, which render as they always did.
 _SPLIT = False
 
 
 def _arm_build(r):
-    """"native" or "jvm" for an in-process ArcadeDB row of a split page, else "" (served arms, comparators, an unsplit page)."""
+    """ "native" or "jvm" for an in-process ArcadeDB row of a split page, else "" (served arms, comparators, an unsplit page)."""
     return (_AI.build_of(r) or "") if (_SPLIT and _AI.built(r)) else ""
 
 
@@ -1820,11 +1992,14 @@ def _with_build(label, build):
 def _strip_build(label):
     """The label without its build suffix: the key the lane's own tables (order lists, deployments) are written in."""
     return _AI.strip_build(label)
+
+
 OCT_TABLE_METRICS = {
     # Both document tables come from this one lane spec and are split by
     # _restructure_tables; the union of their columns lives here.
     "l1tpc": [
-        ("neworder_p50_ms", "new-order p50 ms"), ("neworder_p99_ms", "new-order p99 ms"),
+        ("neworder_p50_ms", "new-order p50 ms"),
+        ("neworder_p99_ms", "new-order p99 ms"),
         ("payment_p50_ms", "payment p50 ms"),
         # #82a: the four single-record operations, the ones every engine
         # expresses without dialect argument and the first thing a reader
@@ -1834,7 +2009,8 @@ OCT_TABLE_METRICS = {
         ("crud_update_p50_ms", "update p50 ms"),
         ("crud_delete_p50_ms", "delete p50 ms"),
         ("oltp_ops_per_s", "OLTP ops/s"),
-        ("q1_ms", "Q1 p50 ms"), ("q1_p99_ms", "Q1 p99 ms"),
+        ("q1_ms", "Q1 p50 ms"),
+        ("q1_p99_ms", "Q1 p99 ms"),
         ("q6_ms", "Q6 p50 ms"),
         ("top_parts_ms", "top parts p50 ms"),
         ("ship_mode_ms", "ship mode p50 ms"),
@@ -1855,7 +2031,8 @@ OCT_TABLE_METRICS = {
         (_disk_data, "disk GiB"),
     ],
     "l2": [
-        ("point_p50_ms", "point p50 ms"), ("point_p99_ms", "point p99 ms"),
+        ("point_p50_ms", "point p50 ms"),
+        ("point_p99_ms", "point p99 ms"),
         ("hop1_p50_ms", "1-hop p50 ms"),
         ("hop2_p50_ms", "2-hop p50 ms"),
         ("hop3f_p50_ms", "3-hop filtered p50 ms"),
@@ -1889,7 +2066,10 @@ OCT_TABLE_METRICS = {
         ("lsqb_q8_p50_ms", "LSQB Q8 p50 ms"),
         ("lsqb_q9_p50_ms", "LSQB Q9 p50 ms"),
         ("cold_first_query_ms", "cold first query ms"),
-        (_rate_all(("n_persons_ingested", "n_edges_ingested", "msg_vertices", "msg_edges"), "build_s"), "ingest vertices+edges/s"),
+        (
+            _rate_all(("n_persons_ingested", "n_edges_ingested", "msg_vertices", "msg_edges"), "build_s"),
+            "ingest vertices+edges/s",
+        ),
         ("build_s", "ingest total s"),
         ("gav_build_s", "view build s"),
         (MEM_PEAK_FIELD, "peak memory GiB"),
@@ -1897,7 +2077,8 @@ OCT_TABLE_METRICS = {
         (_disk_data, "disk GiB"),
     ],
     "e2": [
-        ("hybrid_p50_ms", "transaction p50 ms"), ("hybrid_p99_ms", "transaction p99 ms"),
+        ("hybrid_p50_ms", "transaction p50 ms"),
+        ("hybrid_p99_ms", "transaction p99 ms"),
         # #82c: the table was one write path and said nothing about the shape
         # most people run, which is retrieval.
         ("retrieval_p50_ms", "retrieval p50 ms"),
@@ -1921,7 +2102,8 @@ OCT_TABLE_METRICS = {
         (_disk_data, "disk GiB"),
     ],
     "l3d": [
-        ("query_p50_ms", "cold p50 ms"), ("query_p99_ms", "cold p99 ms"),
+        ("query_p50_ms", "cold p50 ms"),
+        ("query_p99_ms", "cold p99 ms"),
         # #82d: search, insert into a built index then search, delete from a
         # built index then search.
         ("mutate_insert_query_p50_ms", "after insert p50 ms"),
@@ -1940,7 +2122,8 @@ OCT_TABLE_METRICS = {
         ("mutate_delete_per_op_ms", "delete from index ms/vector"),
         ("mutate_delete_recall_at_10", "recall@10 after delete"),
         # #66/#74: two timers where the engine has the boundary, not one.
-        ("ingest_s", "ingest s"), ("index_s", "index s"),
+        ("ingest_s", "ingest s"),
+        ("index_s", "index s"),
         ("build_docs_per_s", "ingest+index vectors/s"),
         ("build_s", "ingest+index total s"),
         (MEM_PEAK_FIELD, "peak memory GiB"),
@@ -1948,7 +2131,8 @@ OCT_TABLE_METRICS = {
         (_disk_data, "disk GiB"),
     ],
     "l3s": [
-        ("query_p50_ms", "p50 ms"), ("query_p99_ms", "p99 ms"),
+        ("query_p50_ms", "p50 ms"),
+        ("query_p99_ms", "p99 ms"),
         ("recall_at_10", "recall@10"),
         # No ingest/index split here: the sparse lane builds the index as it
         # ingests on every engine it runs, so the boundary #74 asks to split
@@ -1992,15 +2176,23 @@ OCT_TABLE_METRICS = {
 # missing (DECISIONS #89: "Where a measurement genuinely does not apply, the
 # table says so in one clause instead of leaving a blank").
 OCT_COLD_SOURCE = {
-    "docs_oltp": ("l1tpc", "oltp"), "docs_olap": ("l1tpc", "olap"),
-    "l2": ("l2", "oltp"), "l2olap": ("l2", "olap"),
-    "e2": ("e2", "hybrid"), "l4": ("l4", "ingest"),
-    "l3d": ("l3d", "search"), "l3s": ("l3s", "search"),
+    "docs_oltp": ("l1tpc", "oltp"),
+    "docs_olap": ("l1tpc", "olap"),
+    "l2": ("l2", "oltp"),
+    "l2olap": ("l2", "olap"),
+    "e2": ("e2", "hybrid"),
+    "l4": ("l4", "ingest"),
+    "l3d": ("l3d", "search"),
+    "l3s": ("l3s", "search"),
 }
 COLD_QUERY_NAMES = {
-    "q1": "TPC-H Q1", "top_degree": "most friends", "q_last": "the newest reading",
-    "point": "the point lookup", "new_order": "new-order", "retrieval": "the retrieval path",
-    "crud_insert": "insert",       # CrateDB runs no new-order (not expressible): its first query is the insert, and the page names it as the table's column does
+    "q1": "TPC-H Q1",
+    "top_degree": "most friends",
+    "q_last": "the newest reading",
+    "point": "the point lookup",
+    "new_order": "new-order",
+    "retrieval": "the retrieval path",
+    "crud_insert": "insert",  # CrateDB runs no new-order (not expressible): its first query is the insert, and the page names it as the table's column does
 }
 
 
@@ -2013,10 +2205,15 @@ COLD_QUERY_NAMES = {
 # with one engine missing from the comparison deserves the reason next to it
 # rather than in a gate's log.
 EQUIVALENCE_TABLE_OF = {
-    ("l1tpc", "oltp"): "docs_oltp", ("l1tpc", "olap"): "docs_olap",
-    ("l2", "oltp"): "l2", ("l2", "olap"): "l2olap",
-    ("e2", "hybrid"): "e2", ("e2", "atomicity"): "e2atom",
-    ("l4", "ingest"): "l4", ("l3d", "search"): "l3d", ("l3s", "search"): "l3s",
+    ("l1tpc", "oltp"): "docs_oltp",
+    ("l1tpc", "olap"): "docs_olap",
+    ("l2", "oltp"): "l2",
+    ("l2", "olap"): "l2olap",
+    ("e2", "hybrid"): "e2",
+    ("e2", "atomicity"): "e2atom",
+    ("l4", "ingest"): "l4",
+    ("l3d", "search"): "l3d",
+    ("l3s", "search"): "l3s",
     ("lifecycle", None): "lifecycle",
 }
 
@@ -2126,11 +2323,18 @@ def _strip_internal_refs(node):
         # answer -- but one of OUR machines becomes what it is to the reader.
         # The frozen CSV keeps `bench_host` verbatim; this is the published
         # copy, and the two are allowed to differ in how they say it.
-        return {k: (HOST_ROLE.get(v, v) if k in ("host", "bench_host") and isinstance(v, str)
-                    else v if k in _PROVENANCE_KEYS
-                    else _one_spelling(v) if k == "version_name" and isinstance(v, str)
-                    else _strip_internal_refs(v))
-                for k, v in node.items()}
+        return {
+            k: (
+                HOST_ROLE.get(v, v)
+                if k in ("host", "bench_host") and isinstance(v, str)
+                else v
+                if k in _PROVENANCE_KEYS
+                else _one_spelling(v)
+                if k == "version_name" and isinstance(v, str)
+                else _strip_internal_refs(v)
+            )
+            for k, v in node.items()
+        }
     if isinstance(node, list):
         return [_strip_internal_refs(v) for v in node]
     return node
@@ -2202,7 +2406,8 @@ def _refuse_internal_refs(payload):
             f"{len(hosts)} hostname(s) would have been published. A reader has no "
             f"idea which machine is which and does not need one: say what the "
             f"machine IS (the benchmark machine, a shared machine running other "
-            f"work), never what we call it.")
+            f"work), never what we call it."
+        )
 
 
 def _declare_absence(table_id, backend, column, kind, why):
@@ -2211,7 +2416,7 @@ def _declare_absence(table_id, backend, column, kind, why):
         _DECLARED_ABSENCES[table_id].append(rec)
 
 
-MIN_ENGINES_PER_SCALE = 2     # a size is published when this many engines have a valid row there (#239)
+MIN_ENGINES_PER_SCALE = 2  # a size is published when this many engines have a valid row there (#239)
 
 
 def _engine_name(entry):
@@ -2258,7 +2463,9 @@ def _declare_absent_engines(table_id, shown):
     for name, scales in sorted(have.items()):
         for sc, label in sorted(sizes.items()):
             if sc not in scales and (name, None) not in said:
-                _declare_absence(table_id, name, None, "not measured", f"{name} has no valid row at {label} in this run.")
+                _declare_absence(
+                    table_id, name, None, "not measured", f"{name} has no valid row at {label} in this run."
+                )
 
 
 def _declare_missing_builds(tables):
@@ -2275,11 +2482,11 @@ def _declare_missing_builds(tables):
     if not _SPLIT or _AI.wanted_build():
         return
     for t in tables:
-        have = collections.defaultdict(set)      # (label without build, size) -> builds present
+        have = collections.defaultdict(set)  # (label without build, size) -> builds present
         for e in t.get("entries", []):
             if e.get("build") in _AI.BUILDS:
                 have[(_strip_build(str(e["backend"])), str(e.get("scale_label") or e.get("scale")))].add(e["build"])
-        missing = collections.defaultdict(lambda: collections.defaultdict(list))   # build -> arm -> sizes
+        missing = collections.defaultdict(lambda: collections.defaultdict(list))  # build -> arm -> sizes
         for (label, size), builds in sorted(have.items()):
             for b in _AI.BUILDS:
                 if b not in builds:
@@ -2292,28 +2499,33 @@ def _declare_missing_builds(tables):
             for label, sizes in sorted(arms.items()):
                 arm = _with_build(label, b)
                 # An arm with a statement for a size (failed, censored, out of memory) was attempted there: it is not also "not measured".
-                said = [a["why"] for a in _DECLARED_ABSENCES[t["id"]]
-                        if a["backend"] == arm and a["column"] is None and a["kind"] != "not measured"]
+                said = [
+                    a["why"]
+                    for a in _DECLARED_ABSENCES[t["id"]]
+                    if a["backend"] == arm and a["column"] is None and a["kind"] != "not measured"
+                ]
                 sizes = [z for z in sizes if not any(z in why for why in said)]
                 if not sizes:
                     continue
-                _declare_absence(t["id"], arm, None, "not measured",
-                                 f"{arm} was not measured at {_join_and(sizes)}.")
+                _declare_absence(t["id"], arm, None, "not measured", f"{arm} was not measured at {_join_and(sizes)}.")
                 parts.append(f"{arm} at {_join_and(sizes)}")
                 vals += [arm, *sizes]
             if not parts:
                 continue
             t.setdefault("conditions", [])
-            note = _gen(f"The {_AI.BUILD_NAMES[b]} was not measured for {_join_and(parts)}, so those rows are absent.", *vals)
+            note = _gen(
+                f"The {_AI.BUILD_NAMES[b]} was not measured for {_join_and(parts)}, so those rows are absent.", *vals
+            )
             if note not in t["conditions"]:
                 t["conditions"].append(note)
 
 
 # WHY AN ARM RUNS NO CELL AT A SIZE ITS ROSTER LEAVES OUT (runner.ARM_RUNS "scales"), in the page's words. An arm restricted to a size
 # with no reason here is only said not to have run.
-_SIZE_RESTRICTED_WHY = {"redis_tpc": "it keeps the data in memory, and its memory per row, measured at a smaller size, puts this size far "
-                                     "above the memory cap"}
-_SIZE_GAP_LANES = ("l1tpc", "l2", "l3d", "e2")      # the lanes whose tables carry one corpus per size
+_SIZE_RESTRICTED_WHY = {
+    "redis_tpc": "it keeps the data in memory, and its memory per row, measured at a smaller size, puts this size far above the memory cap"
+}
+_SIZE_GAP_LANES = ("l1tpc", "l2", "l3d", "e2")  # the lanes whose tables carry one corpus per size
 
 
 def size_gap_statements(table, absences):
@@ -2330,7 +2542,7 @@ def size_gap_statements(table, absences):
     for e in entries:
         labels.setdefault(str(e.get("scale")), str(e.get("size_corpus") or e.get("scale_label")))
     restricted = _const("runner", "ARM_RUNS")
-    out, censored = [], collections.defaultdict(list)      # (large label, small label) -> arms
+    out, censored = [], collections.defaultdict(list)  # (large label, small label) -> arms
     for arm in sorted({str(e["backend"]) for e in entries}):
         mine = [e for e in entries if str(e["backend"]) == arm]
         for scale, label in labels.items():
@@ -2344,13 +2556,22 @@ def size_gap_statements(table, absences):
                 why = _SIZE_RESTRICTED_WHY.get(key)
                 out.append(([arm], f"{arm} was not run at {label}" + (f": {why}." if why else "."), [arm, label]))
                 continue
-            small = [str(e.get("size_corpus") or e.get("scale_label")) for e in mine
-                     if e.get("outcome") == "censored" and SIZE_CLASS.get((lane, str(e.get("scale")))) == "small"]
+            small = [
+                str(e.get("size_corpus") or e.get("scale_label"))
+                for e in mine
+                if e.get("outcome") == "censored" and SIZE_CLASS.get((lane, str(e.get("scale")))) == "small"
+            ]
             if small:
                 censored[(label, small[0])].append(arm)
     for (label, small), arms in sorted(censored.items()):
         verb, who = ("has", "it") if len(arms) == 1 else ("have", "each")
-        out.append((arms, f"{_join_and(arms)} {verb} no result at {label}; at {small} {who} exceeded its budget.", [*arms, label, small]))
+        out.append(
+            (
+                arms,
+                f"{_join_and(arms)} {verb} no result at {label}; at {small} {who} exceeded its budget.",
+                [*arms, label, small],
+            )
+        )
     return out
 
 
@@ -2369,7 +2590,10 @@ _WORKLOAD_WORDS = {"oltp": "transaction", "olap": "analytics", "hybrid": "transa
 
 def _arm_has_rows(lane, workload, backend):
     """True when the frozen rows hold a row of this arm on this workload of this lane: the arm ran it, whatever the roster (runner.ARM_RUNS) says."""
-    return any(r.get("lane") == lane and r.get("workload") == workload and str(r.get("backend")) == backend for r in _FROZEN_ROWS)
+    return any(
+        r.get("lane") == lane and r.get("workload") == workload and str(r.get("backend")) == backend
+        for r in _FROZEN_ROWS
+    )
 
 
 def _declare_arm_runs_absences(tables):
@@ -2388,11 +2612,14 @@ def _declare_arm_runs_absences(tables):
         for e in t.get("entries", []):
             key = str(e.get("backend_key"))
             if e.get("outcome") or runner(lane, wl, key) or _arm_has_rows(lane, wl, key):
-                continue          # an arm with rows on this workload ran it: CrateDB's single-statement rows (humemai/mmdbbench#59)
+                continue  # an arm with rows on this workload ran it: CrateDB's single-statement rows (humemai/mmdbbench#59)
             ran = " and ".join(_WORKLOAD_WORDS.get(w, w) for w in arms[key][lane]["workloads"])
-            why = (f"{e['backend']} was not run on the {_WORKLOAD_WORDS.get(wl, wl)} workload: it runs the {ran} workload of this lane only.")
+            why = f"{e['backend']} was not run on the {_WORKLOAD_WORDS.get(wl, wl)} workload: it runs the {ran} workload of this lane only."
             for col in t.get("columns") or []:
-                if isinstance((e.get("metrics") or {}).get(col), dict) and (e["metrics"][col] or {}).get("median") is not None:
+                if (
+                    isinstance((e.get("metrics") or {}).get(col), dict)
+                    and (e["metrics"][col] or {}).get("median") is not None
+                ):
                     continue
                 _declare_absence(t["id"], e["backend"], col, "not measured", why)
 
@@ -2401,8 +2628,10 @@ def _declare_arm_runs_absences(tables):
 # (`res_neworder_digest`, `res_payment_digest` = "unexpressible: <reason>") and its row on the transaction table prints the four single-statement operations and no
 # new-order, payment or OLTP ops/s cell. Each such blank is declared per column with the adapter's own reason (page_check A1 reads it), not with the false sentence that
 # the arm "was not run on the transaction workload". OLTP ops/s is the new-order loop's rate, so it follows the new-order declaration.
-_UNEXPRESSIBLE_COLUMNS = {"neworder": ("new-order", ("new-order p50 ms", "new-order p99 ms", "OLTP ops/s")),
-                          "payment": ("payment", ("payment p50 ms",))}
+_UNEXPRESSIBLE_COLUMNS = {
+    "neworder": ("new-order", ("new-order p50 ms", "new-order p99 ms", "OLTP ops/s")),
+    "payment": ("payment", ("payment p50 ms",)),
+}
 
 
 def _declare_unexpressible_columns(tables):
@@ -2417,11 +2646,15 @@ def _declare_unexpressible_columns(tables):
             for query, (word, columns) in _UNEXPRESSIBLE_COLUMNS.items():
                 if query not in declared:
                     continue
-                why = (f"{e['backend']} has no {word} transaction: its own language cannot express it, declared by the adapter "
-                       f"rather than left blank ({declared[query]}).")
+                why = (
+                    f"{e['backend']} has no {word} transaction: its own language cannot express it, declared by the adapter "
+                    f"rather than left blank ({declared[query]})."
+                )
                 for col in t.get("columns") or []:
-                    if col in columns and not (isinstance((e.get("metrics") or {}).get(col), dict)
-                                               and (e["metrics"][col] or {}).get("median") is not None):
+                    if col in columns and not (
+                        isinstance((e.get("metrics") or {}).get(col), dict)
+                        and (e["metrics"][col] or {}).get("median") is not None
+                    ):
                         _declare_absence(t["id"], e["backend"], col, "unexpressible", why)
 
 
@@ -2437,19 +2670,34 @@ def _declare_excluded_at_tier_absences(tables):
             continue
         lane, wl = lane_wl
         scales = _table_scales(t.get("id"))
-        stems = sorted({k[:-len("_excluded_at_tier")] for r in _FROZEN_ROWS
-                        if r.get("lane") == lane and (not wl or r.get("workload") == wl)
-                        and (not scales or str(r.get("scale")) in scales)
-                        for k, v in r.items() if k.endswith("_excluded_at_tier") and v not in (None, "")})
+        stems = sorted(
+            {
+                k[: -len("_excluded_at_tier")]
+                for r in _FROZEN_ROWS
+                if r.get("lane") == lane
+                and (not wl or r.get("workload") == wl)
+                and (not scales or str(r.get("scale")) in scales)
+                for k, v in r.items()
+                if k.endswith("_excluded_at_tier") and v not in (None, "")
+            }
+        )
         labels = [spec[2][s] for s in stems if s in spec[2]]
         if not labels:
             continue
         for e in t.get("entries", []):
             for lab in labels:
-                _declare_absence(t["id"], e["backend"], f"{lab} p50 ms", "not measured",
-                                 f"{lab} was not run at this size, for any engine.")
+                _declare_absence(
+                    t["id"],
+                    e["backend"],
+                    f"{lab} p50 ms",
+                    "not measured",
+                    f"{lab} was not run at this size, for any engine.",
+                )
         t.setdefault("conditions", [])
-        note = _gen(f"{_join_and(labels)} {'was' if len(labels) == 1 else 'were'} not run at this size, for any engine.", *labels)
+        note = _gen(
+            f"{_join_and(labels)} {'was' if len(labels) == 1 else 'were'} not run at this size, for any engine.",
+            *labels,
+        )
         if note not in t["conditions"]:
             t["conditions"].append(note)
 
@@ -2460,8 +2708,22 @@ def _disclose_server_builds(tables):
     CPU baseline each artifact was compiled for (read from the rows' `cpu_baseline`, never typed here)."""
     if not _SPLIT or _AI.wanted_build():
         return
-    nat = next((r.get("cpu_baseline") for r in _FROZEN_ROWS if _AI.served(r) and _AI.build_of(r) == "native" and r.get("cpu_baseline")), None)
-    wheel = next((r.get("cpu_baseline") for r in _FROZEN_ROWS if _AI.in_process(r) and _AI.build_of(r) == "native" and r.get("cpu_baseline")), None)
+    nat = next(
+        (
+            r.get("cpu_baseline")
+            for r in _FROZEN_ROWS
+            if _AI.served(r) and _AI.build_of(r) == "native" and r.get("cpu_baseline")
+        ),
+        None,
+    )
+    wheel = next(
+        (
+            r.get("cpu_baseline")
+            for r in _FROZEN_ROWS
+            if _AI.in_process(r) and _AI.build_of(r) == "native" and r.get("cpu_baseline")
+        ),
+        None,
+    )
     if not nat:
         return
     # The stamp on a row starts with its own label ("native wheel: -march=..."), which the sentence already says: only what follows it is
@@ -2471,9 +2733,12 @@ def _disclose_server_builds(tables):
     for t in tables:
         if not any(e.get("build") == "native" and "server" in str(e.get("backend")) for e in t.get("entries", [])):
             continue
-        note = _gen(f"Both server arms are the official ArcadeDB server images, one built for the JVM and one compiled to a native executable, "
-                    f"started with the same server settings, which each server reports back when it starts. The CPU baselines differ: "
-                    f"the native server image is compiled with {flags[0]}{wheel_part}, and the JVM server compiles for the CPU it runs on.", *flags)
+        note = _gen(
+            f"Both server arms are the official ArcadeDB server images, one built for the JVM and one compiled to a native executable, "
+            f"started with the same server settings, which each server reports back when it starts. The CPU baselines differ: "
+            f"the native server image is compiled with {flags[0]}{wheel_part}, and the JVM server compiles for the CPU it runs on.",
+            *flags,
+        )
         t.setdefault("conditions", [])
         if note not in t["conditions"]:
             t["conditions"].append(note)
@@ -2507,7 +2772,9 @@ def _withhold_cells(tables):
 # stale list. A tier with no message half covers Person and KNOWS only and is not concerned.
 _GAV_TYPES_FIELD = "gav_types"
 _GAV_SUPERTYPE = "Message"
-_GAV_SUPERTYPE_LISTED_FROM = bench_common.GAV_SUPERTYPE_LISTED_FROM   # one release for the lane that builds the view and this refusal
+_GAV_SUPERTYPE_LISTED_FROM = (
+    bench_common.GAV_SUPERTYPE_LISTED_FROM
+)  # one release for the lane that builds the view and this refusal
 
 
 def _gav_message_rows(rows):
@@ -2515,9 +2782,12 @@ def _gav_message_rows(rows):
     `gav_types` cover a message type (Post or Comment) but not the Message supertype."""
     out = []
     for r in rows:
-        if not (r.get("lane") == "l2" and r.get("workload") == "olap"
-                and str(r.get("backend") or "").startswith("arcadedb")
-                and str(r.get("gav")) != "False"):
+        if not (
+            r.get("lane") == "l2"
+            and r.get("workload") == "olap"
+            and str(r.get("backend") or "").startswith("arcadedb")
+            and str(r.get("gav")) != "False"
+        ):
             continue
         types = set(re.findall(r"\w+", str(r.get(_GAV_TYPES_FIELD) or "")))
         if not ({"Post", "Comment"} & types) or _GAV_SUPERTYPE in types:
@@ -2534,7 +2804,8 @@ def _refuse_gav_without_supertype(rows):
         raise SystemExit(
             f"{len(stale)} ArcadeDB graph analytics row(s) from release "
             f"{'.'.join(map(str, _GAV_SUPERTYPE_LISTED_FROM))} or later built the view without the "
-            f"{_GAV_SUPERTYPE} supertype; l2_graph.py _gav_types() must list it from that release")
+            f"{_GAV_SUPERTYPE} supertype; l2_graph.py _gav_types() must list it from that release"
+        )
 
 
 # THE DENSE ID INDEX (PROTOCOL, index parity). The dense mutation pass deletes by the vector's id, so every engine gets
@@ -2546,19 +2817,30 @@ def _dense_id_index_note(table_id, rows):
     """The id-index sentence for the dense table, naming the engines whose rows stamp it, or None."""
     if table_id != "l3d":
         return None
-    names = sorted({engine_family(display_name(str(r.get("backend")))) for r in rows
-                    if r.get("lane") == "l3d" and str(r.get("backend")) not in OFF_PAGE_ARMS
-                    and str(r.get(_DENSE_ID_INDEX_FIELD) or "").strip()})
+    names = sorted(
+        {
+            engine_family(display_name(str(r.get("backend"))))
+            for r in rows
+            if r.get("lane") == "l3d"
+            and str(r.get("backend")) not in OFF_PAGE_ARMS
+            and str(r.get(_DENSE_ID_INDEX_FIELD) or "").strip()
+        }
+    )
     if not names:
         return None
-    return _gen(f"{_join_and(names)} {'has' if len(names) == 1 else 'have'} an index on the vector id, the key the "
-                f"delete pass finds each vector by, and building it is part of the ingest time.", *names)
+    return _gen(
+        f"{_join_and(names)} {'has' if len(names) == 1 else 'have'} an index on the vector id, the key the "
+        f"delete pass finds each vector by, and building it is part of the ingest time.",
+        *names,
+    )
 
 
 # THE SPARSE WARM-UP: N untimed searches after the build and before the timed pass, queries disjoint from the timed set,
 # the same for every engine. Each sparse row stamps `sparse_warmup_queries` and `sparse_warmup_source`.
-_SPARSE_WARMUP_SOURCES = {"extra_queries": "the dataset's extra queries",
-                          "document_sample": "a fixed-seed sample of documents used as queries"}
+_SPARSE_WARMUP_SOURCES = {
+    "extra_queries": "the dataset's extra queries",
+    "document_sample": "a fixed-seed sample of documents used as queries",
+}
 
 
 def _sparse_warmup_note(table_id, rows):
@@ -2569,11 +2851,17 @@ def _sparse_warmup_note(table_id, rows):
     if not rs:
         return None
     counts = [f"{c:,}" for c in sorted({int(_num(r.get("sparse_warmup_queries"))) for r in rs})]
-    srcs = [_SPARSE_WARMUP_SOURCES.get(s, s) for s in sorted({str(r.get("sparse_warmup_source") or "") for r in rs} - {""})]
+    srcs = [
+        _SPARSE_WARMUP_SOURCES.get(s, s) for s in sorted({str(r.get("sparse_warmup_source") or "") for r in rs} - {""})
+    ]
     where = f" ({_join_and(srcs)})" if srcs else ""
-    return _gen(f"After its index is built and before the timed pass, each engine on this table answers "
-                f"{_join_and(counts)} untimed searches drawn from queries outside the timed set{where}, so the first timed "
-                f"queries do not include a JVM engine's code compilation.", *counts, *srcs)
+    return _gen(
+        f"After its index is built and before the timed pass, each engine on this table answers "
+        f"{_join_and(counts)} untimed searches drawn from queries outside the timed set{where}, so the first timed "
+        f"queries do not include a JVM engine's code compilation.",
+        *counts,
+        *srcs,
+    )
 
 
 # A query the answer check hashes that is no column of its table: what it is, in the reader's words.
@@ -2592,6 +2880,7 @@ def _uncompared_clause(engine, query, how):
 def _equivalence_notes(rows):
     """table id -> one sentence about what its answer check could not compare."""
     import bench_common
+
     try:
         import equivalence_check as EQ
     except Exception:  # noqa: BLE001 - the page must not depend on the gate importing
@@ -2603,8 +2892,7 @@ def _equivalence_notes(rows):
     # a clause per engine made this one sentence a loop's output.
     unexpr = collections.defaultdict(dict)
     for (lane, _scale, workload, query), by_backend in groups.items():
-        tid = (EQUIVALENCE_TABLE_OF.get((lane, workload))
-               or EQUIVALENCE_TABLE_OF.get((lane, None)))
+        tid = EQUIVALENCE_TABLE_OF.get((lane, workload)) or EQUIVALENCE_TABLE_OF.get((lane, None))
         if not tid or tid == "lifecycle":
             continue
         why = EQ.NOT_COMPARABLE.get((lane, query))
@@ -2627,26 +2915,33 @@ def _equivalence_notes(rows):
                     # and its budget stopped it before every start was answered.
                     # Named by the column the reader sees, not the field stem.
                     _labels = (_QUERY_BUDGET_TABLES.get(tid) or (None, None, {}))[2]
-                    per_table[tid].append(_uncompared_clause(
-                        display_name(str(be)), _labels.get(query, query), str(d)[len(bench_common.CENSORED_ANSWER_PREFIX):]))
+                    per_table[tid].append(
+                        _uncompared_clause(
+                            display_name(str(be)),
+                            _labels.get(query, query),
+                            str(d)[len(bench_common.CENSORED_ANSWER_PREFIX) :],
+                        )
+                    )
     for tid, by_reason in unexpr.items():
-        grouped = {}      # the same reason for the same engines is said once, with every query it covers
+        grouped = {}  # the same reason for the same engines is said once, with every query it covers
         for (query, why), names in by_reason.items():
             grouped.setdefault((why, tuple(sorted(names))), []).append(query)
         for (why, names), queries in grouped.items():
-            per_table[tid].append(f"{_join_and(list(names))} cannot "
-                                  f"express {_queries_phrase(queries)}: {why}")
+            per_table[tid].append(f"{_join_and(list(names))} cannot express {_queries_phrase(queries)}: {why}")
     out = {}
     _lc = _lifecycle_answer_note(groups)
     if _lc:
         out["lifecycle"] = _lc
     for tid, items in per_table.items():
         uniq = sorted(set(items))
-        out[tid] = _gen("Every deterministic answer on this table is hashed and "
-                        "compared across the engines before anything is published, "
-                        "and a publish is refused when two of them disagree. What "
-                        "that comparison could not cover, declared rather than "
-                        "skipped: " + "; ".join(uniq) + ".", *uniq)
+        out[tid] = _gen(
+            "Every deterministic answer on this table is hashed and "
+            "compared across the engines before anything is published, "
+            "and a publish is refused when two of them disagree. What "
+            "that comparison could not cover, declared rather than "
+            "skipped: " + "; ".join(uniq) + ".",
+            *uniq,
+        )
     return out
 
 
@@ -2663,8 +2958,9 @@ def _lifecycle_answer_note(groups):
     situation moves between the clauses when the rows do.
     """
     import bench_common
-    emb = collections.defaultdict(set)    # situation -> embedded engines with an answer
-    srv = collections.defaultdict(set)    # situation -> served engines with an answer
+
+    emb = collections.defaultdict(set)  # situation -> embedded engines with an answer
+    srv = collections.defaultdict(set)  # situation -> served engines with an answer
     reasons = collections.defaultdict(set)
     for (lane, _scale, workload, query), by_backend in groups.items():
         if lane != "lifecycle" or workload in LIFECYCLE_WITHHELD:
@@ -2673,13 +2969,13 @@ def _lifecycle_answer_note(groups):
         for be, digests in by_backend.items():
             for d in digests:
                 if bench_common.is_unexpressible(d):
-                    reasons[workload].add(str(d)[len(bench_common.UNEXPRESSIBLE_PREFIX):])
+                    reasons[workload].add(str(d)[len(bench_common.UNEXPRESSIBLE_PREFIX) :])
                 elif not bench_common.is_censored_answer(d):
                     (srv if served else emb)[workload].add(be)
     sits = [k for k in LIFECYCLE_SITUATION_ORDER if k in emb or k in srv or k in reasons]
     if not sits:
         return None
-    phrase = lambda k: LIFECYCLE_SITUATION_PHRASES.get(k, k)          # noqa: E731
+    phrase = lambda k: LIFECYCLE_SITUATION_PHRASES.get(k, k)  # noqa: E731
     checked = [k for k in sits if len(emb.get(k, ())) >= 2]
     alone = collections.defaultdict(list)
     for k in sits:
@@ -2688,35 +2984,44 @@ def _lifecycle_answer_note(groups):
     nothing = [k for k in sits if not emb.get(k) and not srv.get(k)]
     parts = []
     if checked:
-        parts.append(f"The rows each session reads back are hashed, and for "
-                     f"{_join_and([phrase(k) for k in checked])} every embedded engine that "
-                     f"builds the situation must return the same hash as ArcadeDB embedded, or "
-                     f"nothing is published.")
+        parts.append(
+            f"The rows each session reads back are hashed, and for "
+            f"{_join_and([phrase(k) for k in checked])} every embedded engine that "
+            f"builds the situation must return the same hash as ArcadeDB embedded, or "
+            f"nothing is published."
+        )
     for who, ks in alone.items():
-        parts.append(f"Only {who} builds {_join_and([phrase(k) for k in ks])}, so there is "
-                     f"no second answer to compare.")
+        parts.append(
+            f"Only {who} builds {_join_and([phrase(k) for k in ks])}, so there is no second answer to compare."
+        )
     if nothing:
         _why = []
         for k in nothing:
             r = " ".join(sorted(reasons.get(k, ())))
             if "approximate" in r:
-                _why.append(f"{phrase(k)}, whose read goes through an approximate index and is "
-                            f"checked by recall on the dense vector table instead")
+                _why.append(
+                    f"{phrase(k)}, whose read goes through an approximate index and is checked by recall on the dense vector table instead"
+                )
             elif "no read" in r:
                 _why.append(f"{phrase(k)}, which reads nothing back")
             else:
                 _why.append(f"{phrase(k)}, for which no engine recorded a comparable answer")
         # Semicolons between the items, which carry their own commas.
-        parts.append("Not compared: " + (_why[0] if len(_why) == 1 else
-                                         "; ".join(_why[:-1]) + "; and " + _why[-1]) + ".")
+        parts.append(
+            "Not compared: " + (_why[0] if len(_why) == 1 else "; ".join(_why[:-1]) + "; and " + _why[-1]) + "."
+        )
     served = sorted({display_name(str(b)) for v in srv.values() for b in v})
     if served:
         parts.append(
-            f"The server rows are compared only with other server rows, because a server "
-            f"session runs a different set of modes and its record counts differ by "
-            f"construction; "
-            + (f"{served[0]} is the only engine served here, so they are compared with nothing."
-               if len(served) == 1 else f"{_join_and(served)} are compared with each other."))
+            "The server rows are compared only with other server rows, because a server "
+            "session runs a different set of modes and its record counts differ by "
+            "construction; "
+            + (
+                f"{served[0]} is the only engine served here, so they are compared with nothing."
+                if len(served) == 1
+                else f"{_join_and(served)} are compared with each other."
+            )
+        )
     return _gen(" ".join(parts), *[phrase(k) for k in sits], *alone, *served)
 
 
@@ -2745,18 +3050,25 @@ def _cold_note(table_id, rows, columns=()):
         return _gen(f"There is no cold column on this table: {reason}.", reason)
     if not any(str(c).startswith("cold ") for c in columns):
         return None
-    names = sorted({COLD_QUERY_NAMES.get(str(r.get("cold_first_query_name")),
-                                         str(r.get("cold_first_query_name")))
-                    for r in rs if r.get("cold_first_query_name")})
+    names = sorted(
+        {
+            COLD_QUERY_NAMES.get(str(r.get("cold_first_query_name")), str(r.get("cold_first_query_name")))
+            for r in rs
+            if r.get("cold_first_query_name")
+        }
+    )
     if not names:
         return None
-    return _gen(f"The cold column is the very first query of a session, "
-                f"{' / '.join(names)}, timed once on a database that has just been "
-                f"opened; every other latency column is the warm median of the "
-                f"iterations that follow it. It answers what the first query of a "
-                f"session costs against the hundredth, which is a different "
-                f"question from the steady-state one and is the one an application "
-                f"that opens a database per request actually asks.", *names)
+    return _gen(
+        f"The cold column is the very first query of a session, "
+        f"{' / '.join(names)}, timed once on a database that has just been "
+        f"opened; every other latency column is the warm median of the "
+        f"iterations that follow it. It answers what the first query of a "
+        f"session costs against the hundredth, which is a different "
+        f"question from the steady-state one and is the one an application "
+        f"that opens a database per request actually asks.",
+        *names,
+    )
 
 
 # THE PER-PHASE MEMORY COLUMN (issue #352, PROTOCOL "Memory per phase"): owned memory (anonymous plus shared) of every
@@ -2776,8 +3088,9 @@ def _metrics_for(table_id, spec, src_lane=None):
         # section 7 row 55): the first query of the session. A row without `read_warmup` timed the
         # FIRST of two passes, whose columns are the cold ones, so a table built from such rows
         # grows no column.
-        if table_id == "l2" and any(str(r.get("read_warmup") or "").strip()
-                                    for r in _FROZEN_ROWS if r.get("lane") == "l2"):
+        if table_id == "l2" and any(
+            str(r.get("read_warmup") or "").strip() for r in _FROZEN_ROWS if r.get("lane") == "l2"
+        ):
             at = next(i for i, (f, _l) in enumerate(cols) if f == "delete_p50_ms") + 1
             cols.insert(at, ("cold_first_query_ms", "cold first query ms"))
     else:
@@ -2795,8 +3108,11 @@ BEAM_BEAM_LABEL = "ef or nProbe at recall {t:.2f}"
 
 
 def _beam_label(kind, t):
-    return {"p50": f"p50 ms at recall {t:.2f}", "p99": f"p99 ms at recall {t:.2f}",
-            "beam": BEAM_BEAM_LABEL.format(t=t)}[kind]
+    return {
+        "p50": f"p50 ms at recall {t:.2f}",
+        "p99": f"p99 ms at recall {t:.2f}",
+        "beam": BEAM_BEAM_LABEL.format(t=t),
+    }[kind]
 
 
 def _beam_metrics():
@@ -2867,12 +3183,15 @@ LANES = {
         "dataset": "Big-ANN'23 Sparse (real SPLADE over MS MARCO)",
         # p50 and p99 only, like every other table: p95 never changed a reading
         # and cost a column on a phone. It stays in the rows and the CSV.
-        "metrics": [("query_p50_ms", "p50 ms"), ("query_p99_ms", "p99 ms"),
-                    ("recall_at_10", "recall@10"),
-                    ("build_docs_per_s", "ingest+index vectors/s"),
-                    ("build_s", "ingest+index total s"),
-                    (MEM_PEAK_FIELD, "peak memory GiB"),
-                    (_disk_data, "disk GiB")],
+        "metrics": [
+            ("query_p50_ms", "p50 ms"),
+            ("query_p99_ms", "p99 ms"),
+            ("recall_at_10", "recall@10"),
+            ("build_docs_per_s", "ingest+index vectors/s"),
+            ("build_s", "ingest+index total s"),
+            (MEM_PEAK_FIELD, "peak memory GiB"),
+            (_disk_data, "disk GiB"),
+        ],
     },
     "l3d": {
         "title": "Dense vector search",
@@ -2884,12 +3203,15 @@ LANES = {
         # each of its five, so overlay pass 0 IS the campaign protocol. The
         # Both sizes have their own multipass overlay, so both carry cold and
         # warm from one protocol.
-        "metrics": [("query_p50_ms", "cold p50 ms"), ("query_p99_ms", "cold p99 ms"),
-                    ("recall_at_10", "recall@10"),
-                    ("build_docs_per_s", "ingest+index vectors/s"),
-                    ("build_s", "ingest+index total s"),
-                    (MEM_PEAK_FIELD, "peak memory GiB"),
-                    (_disk_data, "disk GiB")],
+        "metrics": [
+            ("query_p50_ms", "cold p50 ms"),
+            ("query_p99_ms", "cold p99 ms"),
+            ("recall_at_10", "recall@10"),
+            ("build_docs_per_s", "ingest+index vectors/s"),
+            ("build_s", "ingest+index total s"),
+            (MEM_PEAK_FIELD, "peak memory GiB"),
+            (_disk_data, "disk GiB"),
+        ],
     },
     "l2": {
         "title": "Graph OLTP",
@@ -2906,14 +3228,20 @@ LANES = {
         # LadybugDB runs the same SF10 workload in a twenty-second of the
         # memory. A page that omits the resource axis reads as if latency
         # were the only axis anyone deploys on.
-        "metrics": [("point_p50_ms", "point p50 ms"), ("point_p99_ms", "point p99 ms"),
-                    ("hop1_p50_ms", "1-hop p50 ms"), ("hop1_p99_ms", "1-hop p99 ms"),
-                    ("hop2_p50_ms", "2-hop p50 ms"), ("hop2_p99_ms", "2-hop p99 ms"),
-                    ("write_p50_ms", "write p50 ms"), ("write_p99_ms", "write p99 ms"),
-                    (_rate(("n_persons_ingested", "n_edges_ingested"), "build_s"), "ingest vertices+edges/s"),
-                    ("build_s", "ingest total s"),
-                    (MEM_PEAK_FIELD, "peak memory GiB"),
-                    (_disk_data, "disk GiB")],
+        "metrics": [
+            ("point_p50_ms", "point p50 ms"),
+            ("point_p99_ms", "point p99 ms"),
+            ("hop1_p50_ms", "1-hop p50 ms"),
+            ("hop1_p99_ms", "1-hop p99 ms"),
+            ("hop2_p50_ms", "2-hop p50 ms"),
+            ("hop2_p99_ms", "2-hop p99 ms"),
+            ("write_p50_ms", "write p50 ms"),
+            ("write_p99_ms", "write p99 ms"),
+            (_rate(("n_persons_ingested", "n_edges_ingested"), "build_s"), "ingest vertices+edges/s"),
+            ("build_s", "ingest total s"),
+            (MEM_PEAK_FIELD, "peak memory GiB"),
+            (_disk_data, "disk GiB"),
+        ],
         # OLTP only. The OLAP rows live in the l2olap table below, which is
         # also where the GAV ablation belongs: at SF10 the OLAP cell splits
         # into view-on and view-off, and this table does not group on gav, so
@@ -2943,26 +3271,31 @@ LANES = {
         "only_scales": {"sf1full"},
         "only_workload": "olap",
         # p50 first, with p99 beside it (F29).
-        "metrics": [(_rate_all(("n_persons_ingested", "n_edges_ingested", "msg_vertices", "msg_edges"), "build_s"), "ingest vertices+edges/s"),
-                    ("build_s", "ingest total s"),
-                    ("friend_age_by_city_p50_ms", "average friend age p50 ms"),
-                    ("friend_age_by_city_p99_ms", "average friend age p99 ms"),
-                    ("same_city_edges_p50_ms", "friends in same city p50 ms"),
-                    ("same_city_edges_p99_ms", "friends in same city p99 ms"),
-                    ("top_degree_p50_ms", "most friends p50 ms"),
-                    ("top_degree_p99_ms", "most friends p99 ms"),
-                    ("lsqb_q1_p50_ms", "LSQB Q1 p50 ms"),
-                    ("lsqb_q2_p50_ms", "LSQB Q2 p50 ms"),
-                    ("lsqb_q3_p50_ms", "LSQB Q3 p50 ms"),
-                    ("lsqb_q4_p50_ms", "LSQB Q4 p50 ms"),
-                    ("lsqb_q5_p50_ms", "LSQB Q5 p50 ms"),
-                    ("lsqb_q6_p50_ms", "LSQB Q6 p50 ms"),
-                    ("lsqb_q7_p50_ms", "LSQB Q7 p50 ms"),
-                    ("lsqb_q8_p50_ms", "LSQB Q8 p50 ms"),
-                    ("lsqb_q9_p50_ms", "LSQB Q9 p50 ms"),
-                    ("gav_build_s", "view build s"),
-                    (MEM_PEAK_FIELD, "peak memory GiB"),
-                    (_disk_data, "disk GiB")],
+        "metrics": [
+            (
+                _rate_all(("n_persons_ingested", "n_edges_ingested", "msg_vertices", "msg_edges"), "build_s"),
+                "ingest vertices+edges/s",
+            ),
+            ("build_s", "ingest total s"),
+            ("friend_age_by_city_p50_ms", "average friend age p50 ms"),
+            ("friend_age_by_city_p99_ms", "average friend age p99 ms"),
+            ("same_city_edges_p50_ms", "friends in same city p50 ms"),
+            ("same_city_edges_p99_ms", "friends in same city p99 ms"),
+            ("top_degree_p50_ms", "most friends p50 ms"),
+            ("top_degree_p99_ms", "most friends p99 ms"),
+            ("lsqb_q1_p50_ms", "LSQB Q1 p50 ms"),
+            ("lsqb_q2_p50_ms", "LSQB Q2 p50 ms"),
+            ("lsqb_q3_p50_ms", "LSQB Q3 p50 ms"),
+            ("lsqb_q4_p50_ms", "LSQB Q4 p50 ms"),
+            ("lsqb_q5_p50_ms", "LSQB Q5 p50 ms"),
+            ("lsqb_q6_p50_ms", "LSQB Q6 p50 ms"),
+            ("lsqb_q7_p50_ms", "LSQB Q7 p50 ms"),
+            ("lsqb_q8_p50_ms", "LSQB Q8 p50 ms"),
+            ("lsqb_q9_p50_ms", "LSQB Q9 p50 ms"),
+            ("gav_build_s", "view build s"),
+            (MEM_PEAK_FIELD, "peak memory GiB"),
+            (_disk_data, "disk GiB"),
+        ],
     },
     "e2atom": {
         "title": "Cross-model transaction: what survives a crash",
@@ -2975,29 +3308,37 @@ LANES = {
     "l1tpc": {
         "title": "Documents (TPC-H and TPC-C shapes)",
         "dataset": "TPC-H queries, TPC-C new-order",
-        "metrics": [("q1_ms", "Q1 p50 ms"), ("q1_p99_ms", "Q1 p99 ms"),
-                    ("q6_ms", "Q6 p50 ms"), ("q6_p99_ms", "Q6 p99 ms"),
-                    ("neworder_p50_ms", "new-order p50 ms"), ("neworder_p99_ms", "new-order p99 ms"),
-                    ("oltp_ops_per_s", "OLTP ops/s"),
-                    (_rate(("n_lineitem", "n_part"), "build_s"), "ingest documents/s"),
-                    ("build_s", "ingest total s"),
-                    # THE SPLIT, beside the total rather than replacing it (FAIRNESS F14).
-                    # `ingest total s` is the whole of build(); the two below say how that
-                    # total divides. An arm that builds no index does not fill them, and a
-                    # column no row fills is dropped.
-                    ("ingest_s", "ingest s"),
-                    ("index_s", "index s"),
-                    (MEM_PEAK_FIELD, "peak memory GiB"),
-                    (_disk_data, "disk GiB")],
+        "metrics": [
+            ("q1_ms", "Q1 p50 ms"),
+            ("q1_p99_ms", "Q1 p99 ms"),
+            ("q6_ms", "Q6 p50 ms"),
+            ("q6_p99_ms", "Q6 p99 ms"),
+            ("neworder_p50_ms", "new-order p50 ms"),
+            ("neworder_p99_ms", "new-order p99 ms"),
+            ("oltp_ops_per_s", "OLTP ops/s"),
+            (_rate(("n_lineitem", "n_part"), "build_s"), "ingest documents/s"),
+            ("build_s", "ingest total s"),
+            # THE SPLIT, beside the total rather than replacing it (FAIRNESS F14).
+            # `ingest total s` is the whole of build(); the two below say how that
+            # total divides. An arm that builds no index does not fill them, and a
+            # column no row fills is dropped.
+            ("ingest_s", "ingest s"),
+            ("index_s", "index s"),
+            (MEM_PEAK_FIELD, "peak memory GiB"),
+            (_disk_data, "disk GiB"),
+        ],
     },
     "e2": {
         "title": "Cross-model transaction",
         "dataset": f"Vector hit to graph traversal to {MODEL_STEP}, in one transaction",
-        "metrics": [("hybrid_p50_ms", "p50 ms"), ("hybrid_p99_ms", "p99 ms"),
-                    (_rate(("n_products", "n_edges"), "build_s"), "ingest+index vertices+edges/s"),
-                    ("build_s", "ingest+index total s"),
-                    (MEM_PEAK_FIELD, "peak memory GiB"),
-                    (_disk_data, "disk GiB")],
+        "metrics": [
+            ("hybrid_p50_ms", "p50 ms"),
+            ("hybrid_p99_ms", "p99 ms"),
+            (_rate(("n_products", "n_edges"), "build_s"), "ingest+index vertices+edges/s"),
+            ("build_s", "ingest+index total s"),
+            (MEM_PEAK_FIELD, "peak memory GiB"),
+            (_disk_data, "disk GiB"),
+        ],
         # HYBRID ONLY. The atomicity workload has no latency to print, so
         # while every metric here was a latency its rows came out empty and
         # collapsed invisibly onto the hybrid ones. Adding peak memory, which
@@ -3016,16 +3357,17 @@ LANES = {
     "restart": {
         "title": "Server restart",
         "dataset": "Each engine's own data on one model (documents, graph, dense vectors, or time series), restarted in place",
-        "metrics": [("restart_total_s", "restart s"),
-                    ("restart_start_s", "start s"),
-                    ("restart_first_query_s", "first answer s"),
-                    ("restart_after_write_s", "restart after writes s"),
-                    ("shutdown_idle_s", "stop s"),
-                    ("shutdown_write_s", "stop after writes s")],
+        "metrics": [
+            ("restart_total_s", "restart s"),
+            ("restart_start_s", "start s"),
+            ("restart_first_query_s", "first answer s"),
+            ("restart_after_write_s", "restart after writes s"),
+            ("shutdown_idle_s", "stop s"),
+            ("shutdown_write_s", "stop after writes s"),
+        ],
         # The two MongoDB rows are two servers: the search arm's container also
         # runs mongot, which a restart has to bring back.
-        "labels": {"mongodb_dense": "MongoDB + MongoDB Search",
-                   "arcadedb_ts_native_server": "ArcadeDB (server)"},
+        "labels": {"mongodb_dense": "MongoDB + MongoDB Search", "arcadedb_ts_native_server": "ArcadeDB (server)"},
     },
 }
 
@@ -3035,18 +3377,23 @@ LANES = {
 def _cpu_idle_note(rows):
     """The idle-state sentence, from what the rows stamp; a row that could not take the hold says so."""
     held = [r for r in rows if str(r.get("cpu_dma_latency_held")).lower() in ("true", "1")]
-    us = sorted({str(int(_num(r.get("cpu_dma_latency_us")))) for r in held if _num(r.get("cpu_dma_latency_us")) is not None},
-                key=int)
+    us = sorted(
+        {str(int(_num(r.get("cpu_dma_latency_us")))) for r in held if _num(r.get("cpu_dma_latency_us")) is not None},
+        key=int,
+    )
     if not held:
-        return ("CPU idle states are not held on the benchmark host for these rows, so a time under a millisecond for a "
-                "single client includes the time the processor cores take to wake up.")
-    text = ("The benchmark host's processor cores are held out of their deep idle states while a cell is timed"
-            + (f": the runner holds `/dev/cpu_dma_latency` at {_join_and(us)} microseconds" if us else "")
-            + ", so a time under a millisecond for a single client does not include the time a core takes to wake up.")
+        return (
+            "CPU idle states are not held on the benchmark host for these rows, so a time under a millisecond for a "
+            "single client includes the time the processor cores take to wake up."
+        )
+    text = (
+        "The benchmark host's processor cores are held out of their deep idle states while a cell is timed"
+        + (f": the runner holds `/dev/cpu_dma_latency` at {_join_and(us)} microseconds" if us else "")
+        + ", so a time under a millisecond for a single client does not include the time a core takes to wake up."
+    )
     missing = len(rows) - len(held)
     if missing:
-        text += (f" {missing} of {len(rows)} rows could not take the hold, or did not record it, and their times "
-                 f"under a millisecond include that wake-up.")
+        text += f" {missing} of {len(rows)} rows could not take the hold, or did not record it, and their times under a millisecond include that wake-up."
     return text
 
 
@@ -3060,26 +3407,35 @@ def _native_server_equiv_note(tables, rows=None):
     commits. A row that claims the equivalence with no registry entry behind it is refused, not printed."""
     rows = _FROZEN_ROWS if rows is None else rows
     shown = {e.get("backend_key") for t in tables for e in t.get("entries") or []}
-    used = {(str(r.get("engine_commit") or ""), str(r.get("server_engine_commit_equiv") or ""))
-            for r in rows if str(r.get("server_engine_commit_equiv") or "").strip() and r.get("backend") in shown}
+    used = {
+        (str(r.get("engine_commit") or ""), str(r.get("server_engine_commit_equiv") or ""))
+        for r in rows
+        if str(r.get("server_engine_commit_equiv") or "").strip() and r.get("backend") in shown
+    }
     out = []
     for pin, reported in sorted(used):
         release = _EP.native_server_equivalent(reported, pin)
         entry = _EP._equiv_registry().get(release) if release else None
         if not entry:
-            raise SystemExit(f"REFUSING: a row stamps server_engine_commit_equiv={reported[:9]!r} against engine_commit {pin[:9]!r} and "
-                             f"engine_commit_equiv.json has no release pair for it ({_AI.REGISTRY_HINT})")
+            raise SystemExit(
+                f"REFUSING: a row stamps server_engine_commit_equiv={reported[:9]!r} against engine_commit {pin[:9]!r} and "
+                f"engine_commit_equiv.json has no release pair for it ({_AI.REGISTRY_HINT})"
+            )
         # the registry's spelling of both commits, whatever length the row or the stage pin wrote (9 or 40 characters)
         short_pin = entry["pin"][:10]
         short_eq = next(x for x in entry["equivalent"] if _EP.commit_matches(reported, x))[:10]
         files, lines = entry.get("files_changed"), entry.get("version_string_lines")
         if not (isinstance(files, int) and isinstance(lines, int) and entry.get("non_version_lines") == 0):
-            raise SystemExit(f"REFUSING: the engine_commit_equiv.json entry for {release} does not state a version-strings-only difference")
-        text = (f"The ArcadeDB {release} native server image reports engine commit {short_eq}, and every other ArcadeDB {release} build on the page (the JVM image, "
-                f"the jars, and both Python wheels) is commit {short_pin}: upstream builds the native server image at the release tag, one commit after "
-                f"{short_pin}. The difference between the two commits is {files:,} files and {lines:,} changed lines, every one "
-                f"a version string and none of them source, so the rows keep {short_pin} as their engine commit.")
-        if text not in out:          # the same pair written with a 9-character and a 40-character pin is one sentence
+            raise SystemExit(
+                f"REFUSING: the engine_commit_equiv.json entry for {release} does not state a version-strings-only difference"
+            )
+        text = (
+            f"The ArcadeDB {release} native server image reports engine commit {short_eq}, and every other ArcadeDB {release} build on the page (the JVM image, "
+            f"the jars, and both Python wheels) is commit {short_pin}: upstream builds the native server image at the release tag, one commit after "
+            f"{short_pin}. The difference between the two commits is {files:,} files and {lines:,} changed lines, every one "
+            f"a version string and none of them source, so the rows keep {short_pin} as their engine commit."
+        )
+        if text not in out:  # the same pair written with a 9-character and a 40-character pin is one sentence
             out.append(_gen(text, release, short_pin, short_eq, f"{files:,}", f"{lines:,}"))
     return out
 
@@ -3090,8 +3446,7 @@ def _global_conditions(tables):
     if reps:
         out.append(reps)
     out += _native_server_equiv_note(tables)
-    out += [_R("GLOBAL", "defaults"), _R("GLOBAL", "digest"),
-            _R("GLOBAL", "index_order"), _R("GLOBAL", "jvm_heap")]
+    out += [_R("GLOBAL", "defaults"), _R("GLOBAL", "digest"), _R("GLOBAL", "index_order"), _R("GLOBAL", "jvm_heap")]
     return out
 
 
@@ -3102,7 +3457,8 @@ OCT_DURABILITY_CONDITION = (
     "Durability is matched at the relaxed end: on every engine that has the "
     "setting, a commit returns without waiting for the disk and the log is "
     "flushed by the engine's own background policy, which is ArcadeDB's engine "
-    "default and a documented production mode for each of the others.")
+    "default and a documented production mode for each of the others."
+)
 # What each row says about how its setting was established, in its own `durability` string: the served ArcadeDB arms,
 # whose flag is set on the server's JVM options and cannot be read back; and the sparse lane's served comparators, which
 # time no transactional write and record "engine default". The sentence names them, read off the rows.
@@ -3121,6 +3477,7 @@ def _durability_note(entries, rows, table_lane=None):
     (`outcome` withdrawn) prints no cell for the sentence to explain.
     """
     import bench_common
+
     want = {str(e.get("backend")) for e in entries if e.get("outcome") != "withdrawn"}
     seen = {}
     not_read_back, defaults = set(), set()
@@ -3143,37 +3500,45 @@ def _durability_note(entries, rows, table_lane=None):
     unread = not_read_back | defaults
     parts = [OCT_DURABILITY_CONDITION]
     if unread:
-        parts.append(f"{_DURABILITY_READ}, and the setting was read out of the engine rather than "
-                     f"assumed on every engine except {_join_and(sorted(unread))}.")
+        parts.append(
+            f"{_DURABILITY_READ}, and the setting was read out of the engine rather than assumed on every engine except {_join_and(sorted(unread))}."
+        )
     else:
-        parts.append(f"{_DURABILITY_READ}, and every engine's setting was read out of the engine "
-                     f"rather than assumed.")
+        parts.append(f"{_DURABILITY_READ}, and every engine's setting was read out of the engine rather than assumed.")
     if not_read_back:
         names = sorted(not_read_back)
         _one = len(names) == 1
-        parts.append(f"{_join_and(names)} {'is' if _one else 'are'} given the setting when the server "
-                     f"starts, and the row records it, because the server offers no way to read it back.")
+        parts.append(
+            f"{_join_and(names)} {'is' if _one else 'are'} given the setting when the server "
+            f"starts, and the row records it, because the server offers no way to read it back."
+        )
     if defaults:
         names = sorted(defaults)
         _one = len(names) == 1
-        parts.append(f"{_join_and(names)} {'runs' if _one else 'run'} at {'its' if _one else 'their'} "
-                     f"defaults, and {'its row says' if _one else 'their rows say'} so without reading a "
-                     f"setting back, because this table times no transactional write.")
+        parts.append(
+            f"{_join_and(names)} {'runs' if _one else 'run'} at {'its' if _one else 'their'} "
+            f"defaults, and {'its row says' if _one else 'their rows say'} so without reading a "
+            f"setting back, because this table times no transactional write."
+        )
     # An engine that has a knob has rows in both classes in the frozen set; the
     # exception is the engine with strict rows and no relaxed row (BUGS F52).
     _strict_only = seen.get("strict", set()) - seen.get("relaxed", set())
     if _strict_only:
         names = _join_and(sorted(_strict_only))
         _one = len(_strict_only) == 1
-        parts.append(f"The {'exception' if _one else 'exceptions'} on this table {'is' if _one else 'are'} {names}, which "
-                     f"{'has' if _one else 'have'} no setting to relax and "
-                     f"{'waits' if _one else 'wait'} for the disk at every commit; "
-                     f"{'its' if _one else 'their'} write and transaction cells are paying for that.")
+        parts.append(
+            f"The {'exception' if _one else 'exceptions'} on this table {'is' if _one else 'are'} {names}, which "
+            f"{'has' if _one else 'have'} no setting to relax and "
+            f"{'waits' if _one else 'wait'} for the disk at every commit; "
+            f"{'its' if _one else 'their'} write and transaction cells are paying for that."
+        )
     if seen.get("unverified"):
         names = _join_and(sorted(seen["unverified"]))
-        parts.append(f"{names} exposes no durability setting at all and what it does at "
-                     f"commit could not be established, so it is in neither class and its "
-                     f"row says so rather than claiming one.")
+        parts.append(
+            f"{names} exposes no durability setting at all and what it does at "
+            f"commit could not be established, so it is in neither class and its "
+            f"row says so rather than claiming one."
+        )
     return _gen(" ".join(parts), *sorted(_strict_only | seen.get("unverified", set()) | unread))
 
 
@@ -3213,8 +3578,10 @@ def _e4_arms(loaded):
     cannot be the median of two different clients."""
     maps = {json.dumps((d.get("meta") or {}).get("arm_clients") or {}, sort_keys=True) for d in loaded}
     if len(maps) > 1:
-        raise SystemExit(f"{E4_DIR.name}: the repetitions disagree about which client each arm ran through ({sorted(maps)}); "
-                         "re-run the e4 stage, a column cannot mix clients")
+        raise SystemExit(
+            f"{E4_DIR.name}: the repetitions disagree about which client each arm ran through ({sorted(maps)}); "
+            "re-run the e4 stage, a column cannot mix clients"
+        )
     arm_clients = (loaded[0].get("meta") or {}).get("arm_clients") or {}
     if not arm_clients:
         return list(E4_ARMS)
@@ -3238,10 +3605,16 @@ def _e4_client_sentences(meta):
     lean = names.get("lean")
     if not (legacy and lean):
         return []
-    return [_gen(f"Each HTTP column is measured through two Python clients, in the same rounds against the same server: {legacy}, the client this "
-                 f"table was measured with before the second was added, and {lean}, one persistent connection. "
-                 "Two columns of one deployment differ only in the client; the HTTP columns against the in-process column add the wire format "
-                 "and, for the separate container, the process boundary.", legacy, lean)]
+    return [
+        _gen(
+            f"Each HTTP column is measured through two Python clients, in the same rounds against the same server: {legacy}, the client this "
+            f"table was measured with before the second was added, and {lean}, one persistent connection. "
+            "Two columns of one deployment differ only in the client; the HTTP columns against the in-process column add the wire format "
+            "and, for the separate container, the process boundary.",
+            legacy,
+            lean,
+        )
+    ]
 
 
 def _e4_table():
@@ -3269,8 +3642,9 @@ def _e4_table():
     for size in sizes:
         per_arm = {}
         for arm, _ in arms:
-            vals = [d["results"][arm][size]["p50_ms"] for d in loaded
-                    if arm in d["results"] and size in d["results"][arm]]
+            vals = [
+                d["results"][arm][size]["p50_ms"] for d in loaded if arm in d["results"] and size in d["results"][arm]
+            ]
             if vals:
                 per_arm[arm] = statistics.median(vals)
         if len(per_arm) != len(arms):
@@ -3278,55 +3652,73 @@ def _e4_table():
 
         metrics = {}
         for arm, label in arms:
-            metrics[label] = {"median": round(per_arm[arm], 4),
-                              "min": round(per_arm[arm], 4),
-                              "max": round(per_arm[arm], 4),
-                              "n": len(loaded)}
+            metrics[label] = {
+                "median": round(per_arm[arm], 4),
+                "min": round(per_arm[arm], 4),
+                "max": round(per_arm[arm], 4),
+                "n": len(loaded),
+            }
         # No derived differences (packing cost, separate process) beside the
         # two columns (DECISIONS #73): a negative "cost" cell confused more than
         # the subtraction saved, and the prose beside the table names which two
         # columns to subtract.
 
-        entries.append({
-            "backend": f"{int(size):,} documents",
-            "is_arcadedb": True,
-            "scale": f"{int(size):,}",
-            "workload": "projection",
-            "n_docs": str(meta.get("rows")),
-            "deployment": "all three",
-            "image": None,
-            "version_name": _engine_identity(meta.get("engine_version"), meta.get("engine_commit")),
-            "host": (meta.get("host") or None),
-            "metrics": metrics,
-        })
+        entries.append(
+            {
+                "backend": f"{int(size):,} documents",
+                "is_arcadedb": True,
+                "scale": f"{int(size):,}",
+                "workload": "projection",
+                "n_docs": str(meta.get("rows")),
+                "deployment": "all three",
+                "image": None,
+                "version_name": _engine_identity(meta.get("engine_version"), meta.get("engine_commit")),
+                "host": (meta.get("host") or None),
+                "metrics": metrics,
+            }
+        )
 
     # AT THE PIN OR NOT, BY COMMIT. The page's pin is a commit, so the artifact is
     # held to the commit: every arm's engine_commit against BENCH_ENGINE_COMMIT,
     # prefix either way because one side may be truncated. No commit on the
     # artifact is not at the pin.
     _pin = os.environ.get("BENCH_ENGINE_COMMIT", "").strip()
-    _commits = {str(m.get("engine_commit") or "").strip()
-                for m in (meta, meta.get("docker_client_conditions") or {})}
+    _commits = {str(m.get("engine_commit") or "").strip() for m in (meta, meta.get("docker_client_conditions") or {})}
     _at_pin = bool(_pin) and all(c and (c.startswith(_pin) or _pin.startswith(c)) for c in _commits)
     # The engine is named as the page names it everywhere else ("ArcadeDB"): the lowercase form of _engine_identity is the key of the roster, and
     # page_check reads it in prose as a raw backend key (humemai/mmdbbench#156).
-    _e4_engine = re.sub(r"^arcadedb\b", "ArcadeDB", str(_engine_identity(meta.get('engine_version'), meta.get('engine_commit'))))
+    _e4_engine = re.sub(
+        r"^arcadedb\b", "ArcadeDB", str(_engine_identity(meta.get("engine_version"), meta.get("engine_commit")))
+    )
     return {
         "id": "e4",
         "title": "What the client/server split costs",
         "dataset": f"{meta.get('rows'):,}-document projection, one engine, three deployments",
         "conditions": [
-            *([_gen(f"Measured at ArcadeDB {meta.get('engine_version')} on {str(meta.get('ts_utc'))[:10]}. This table has not yet been re-run at the engine commit the rest of the page reports; the re-run is queued and this line goes away with it.",
-                    str(meta.get('engine_version')), str(meta.get('ts_utc'))[:10])]
-              if str(meta.get("engine_version") or "") and not _at_pin else []),
-            _gen(f"Every number is milliseconds. One engine build "
-                 f"({_e4_engine}) in all three deployments, "
-                 f"{meta.get('reps')} repetitions after {meta.get('warmup')} warmup, "
-                 f"identical cpuset {meta.get('cpuset')}, memory cap {meta.get('mem_cap')} "
-                 f"and heap {meta.get('heap')}.",
-                 _e4_engine,
-                 str(meta.get('reps')), str(meta.get('warmup')), str(meta.get('cpuset')),
-                 str(meta.get('mem_cap')), str(meta.get('heap'))),
+            *(
+                [
+                    _gen(
+                        f"Measured at ArcadeDB {meta.get('engine_version')} on {str(meta.get('ts_utc'))[:10]}. This table has not yet been re-run at the engine commit the rest of the page reports; the re-run is queued and this line goes away with it.",
+                        str(meta.get("engine_version")),
+                        str(meta.get("ts_utc"))[:10],
+                    )
+                ]
+                if str(meta.get("engine_version") or "") and not _at_pin
+                else []
+            ),
+            _gen(
+                f"Every number is milliseconds. One engine build "
+                f"({_e4_engine}) in all three deployments, "
+                f"{meta.get('reps')} repetitions after {meta.get('warmup')} warmup, "
+                f"identical cpuset {meta.get('cpuset')}, memory cap {meta.get('mem_cap')} "
+                f"and heap {meta.get('heap')}.",
+                _e4_engine,
+                str(meta.get("reps")),
+                str(meta.get("warmup")),
+                str(meta.get("cpuset")),
+                str(meta.get("mem_cap")),
+                str(meta.get("heap")),
+            ),
             *_e4_client_sentences(meta),
             _R("e4", "same_materialisation"),
             _R("e4", "same_machine"),
@@ -3351,20 +3743,20 @@ L4_CANON_LABELS = {
     # Named like every other table's ArcadeDB rows: the engine
     # capitalised, the mode first, then which storage path the row took.
     "arcadedb_ts_native": "ArcadeDB (embedded, native time series)",
-    "arcadedb_ts_doc":    "ArcadeDB (embedded, document path)",
+    "arcadedb_ts_doc": "ArcadeDB (embedded, document path)",
     "arcadedb_ts_doc_server": "ArcadeDB (server, document path)",
     "arcadedb_ts_native_server": "ArcadeDB (server, native time series)",
-    "questdb":            "questdb",
-    "sqlite":             "sqlite",
-    "mongodb":            "mongodb",
-    "timescaledb":        "timescaledb",
-    "postgres_ts":        "postgresql",
-    "duckdb":             "duckdb",
+    "questdb": "questdb",
+    "sqlite": "sqlite",
+    "mongodb": "mongodb",
+    "timescaledb": "timescaledb",
+    "postgres_ts": "postgresql",
+    "duckdb": "duckdb",
     # The plain-table comparators, named like their rows on the
     # document and graph tables.
-    "surrealdb_ts":        "SurrealDB (embedded)",
+    "surrealdb_ts": "SurrealDB (embedded)",
     "surrealdb_ts_server": "SurrealDB (server)",
-    "arangodb_ts":         "ArangoDB",
+    "arangodb_ts": "ArangoDB",
 }
 
 
@@ -3381,25 +3773,30 @@ def _l4_settle_note(settles):
     value it describes -- which is exactly how the corpus label two functions
     up came to name one tier while the table printed two.
     """
-    vals = sorted({float(x) for x in settles
-                   if x not in (None, "") and str(x) != "None" and float(x) > 0})
+    vals = sorted({float(x) for x in settles if x not in (None, "") and str(x) != "None" and float(x) > 0})
     if not vals:
         return []
     shown = _join_and([f"{v:g} seconds" for v in vals])
-    return [_gen(
-        f"Every engine was left to settle for {shown} after its ingest returned "
-        f"and before any query was timed, outside the ingest timer. The wait is "
-        f"the same for every engine, so the comparison below is unaffected by it; "
-        f"a table measured without that wait reads a partly sealed store, where "
-        f"the newest reading is cheaper to find.",
-        *[f"{v:g}" for v in vals])]
+    return [
+        _gen(
+            f"Every engine was left to settle for {shown} after its ingest returned "
+            f"and before any query was timed, outside the ingest timer. The wait is "
+            f"the same for every engine, so the comparison below is unaffected by it; "
+            f"a table measured without that wait reads a partly sealed store, where "
+            f"the newest reading is cheaper to find.",
+            *[f"{v:g}" for v in vals],
+        )
+    ]
 
 
 # THE READ PATH OF THE TWO LARGE-RESULT QUERIES (PROTOCOL, `read_path`): high-usage and per-host hourly return thousands of
 # rows, so each engine reads them its documented bulk way for the headline columns, and `<query>_plain_ms` times the plain
 # row read (`read_path_plain`) beside it. Each l4 row stamps `read_path` and `read_path_plain`.
-_READ_PATH_PHRASES = {"arrow": "as an Arrow table", "fetchall": "with fetchall, which has no bulk path",
-                      "rows": "as a list of rows"}
+_READ_PATH_PHRASES = {
+    "arrow": "as an Arrow table",
+    "fetchall": "with fetchall, which has no bulk path",
+    "rows": "as a list of rows",
+}
 
 
 def _l4_read_path_note(rows):
@@ -3411,13 +3808,21 @@ def _l4_read_path_note(rows):
     for r in rs:
         label = L4_CANON_LABELS.get(r.get("backend")) or str(r.get("backend"))
         by.setdefault(str(r["read_path"]), set()).add(display_name(label) if label in DISPLAY_NAMES else label)
-    groups = [f"{_join_and(sorted(names))} {_READ_PATH_PHRASES.get(path, f'by {path}')}" for path, names in sorted(by.items())]
-    plain = sorted({str(r.get("read_path_plain")) for r in rs if str(r.get("read_path_plain") or "").strip() not in ("", "None")})
-    text = (f"The two queries that return thousands of rows, high-usage and per-host hourly, are read the way each "
-            f"engine documents for a large result: {'; '.join(groups)}.")
+    groups = [
+        f"{_join_and(sorted(names))} {_READ_PATH_PHRASES.get(path, f'by {path}')}" for path, names in sorted(by.items())
+    ]
+    plain = sorted(
+        {str(r.get("read_path_plain")) for r in rs if str(r.get("read_path_plain") or "").strip() not in ("", "None")}
+    )
+    text = (
+        f"The two queries that return thousands of rows, high-usage and per-host hourly, are read the way each "
+        f"engine documents for a large result: {'; '.join(groups)}."
+    )
     if any(_num(r.get(f)) is not None for r in rs for f in ("q_high_plain_ms", "q_groupby_plain_ms")):
-        text += (f" The plain-read columns time the same queries read as a list of rows"
-                 f"{f' ({_join_and(plain)})' if plain else ''}, so the price of that choice is visible beside the headline.")
+        text += (
+            f" The plain-read columns time the same queries read as a list of rows"
+            f"{f' ({_join_and(plain)})' if plain else ''}, so the price of that choice is visible beside the headline."
+        )
     return [_gen(text, *[n for names in by.values() for n in sorted(names)], *plain)]
 
 
@@ -3446,8 +3851,8 @@ def _l4_canonical(all_rows):
 # directory to count as complete (the fp32 served arm was added).
 SPARSE_MP_OPTIONAL_ARMS = [
     ("arc_srv_fp32", "arcadedb_sparse_server_fp32", "ArcadeDB (server, fp32)"),
-    ("pgvector", "pgvector_sparse", "pgvector"),   #, files land with qDK
-    ("qdrant_uint8", "qdrant_sparse_uint8", "Qdrant (uint8)"),   # DECISIONS #135
+    ("pgvector", "pgvector_sparse", "pgvector"),  # , files land with qDK
+    ("qdrant_uint8", "qdrant_sparse_uint8", "Qdrant (uint8)"),  # DECISIONS #135
 ]
 SPARSE_MP_ARMS = [
     ("arc_int8", "arcadedb_sparse_embedded", "ArcadeDB (embedded, int8)"),
@@ -3469,10 +3874,16 @@ def sparse_run_arms(roots, rows=()):
     """The arms of SPARSE_MP_ARMS a landing's sparse overlay is held to: every required one, and a `SPARSE_MP_BY_PRESENCE` arm only when a directory of `roots`
     holds a file of it or `rows`, the frozen rows, hold an l3s row of it."""
     held = {str(r.get("backend")) for r in rows if r.get("lane") == "l3s"}
-    return {arm for arm, backend, _l in SPARSE_MP_ARMS
-            if arm not in SPARSE_MP_BY_PRESENCE or backend in held
-            # the tier is named: `sp_qdrant_*` would also match the files of the uint8 arm
-            or any(r.is_dir() and _OM.files(r, f"sp_{arm}_{tier}.json") for r in roots for tier in ("medium", "small", "tiny"))}
+    return {
+        arm
+        for arm, backend, _l in SPARSE_MP_ARMS
+        if arm not in SPARSE_MP_BY_PRESENCE
+        or backend in held
+        # the tier is named: `sp_qdrant_*` would also match the files of the uint8 arm
+        or any(
+            r.is_dir() and _OM.files(r, f"sp_{arm}_{tier}.json") for r in roots for tier in ("medium", "small", "tiny")
+        )
+    }
 
 
 def sparse_files_owed(tier, rows, run):
@@ -3482,8 +3893,18 @@ def sparse_files_owed(tier, rows, run):
     optional while 100k had no second pass, and a tier with no file and no row is still absent: humemai/mmdbbench#160). The native names
     `sp_<arm>_native_<tier>.json` are owed, per arm, when the rows hold a native row of that arm at the tier (`native_overlay`). The table and
     `land_stage.overlay_gaps` read this one list."""
-    plain = [] if tier == "tiny" and not _NO.holds_rows(rows, "l3s", "tiny") else [f"sp_{arm}_{tier}.json" for arm, _b, _l in SPARSE_MP_ARMS if arm in run]
-    native = _NO.owed_native(rows, "l3s", tier, [(arm, b) for arm, b, _l in SPARSE_MP_ARMS if arm in run], lambda arm: [f"sp_{arm}_native_{tier}.json"])
+    plain = (
+        []
+        if tier == "tiny" and not _NO.holds_rows(rows, "l3s", "tiny")
+        else [f"sp_{arm}_{tier}.json" for arm, _b, _l in SPARSE_MP_ARMS if arm in run]
+    )
+    native = _NO.owed_native(
+        rows,
+        "l3s",
+        tier,
+        [(arm, b) for arm, b, _l in SPARSE_MP_ARMS if arm in run],
+        lambda arm: [f"sp_{arm}_native_{tier}.json"],
+    )
     return plain, native
 
 
@@ -3538,42 +3959,95 @@ def _sparse_multipass_table():
                 continue
             c = cold[0]["query_p50_ms"]
             w = statistics.median(r["query_p50_ms"] for r in warm)
-            _bs = _num(cold[0].get("build_s")); _nd = _num(cold[0].get("n_docs"))
+            _bs = _num(cold[0].get("build_s"))
+            _nd = _num(cold[0].get("n_docs"))
             c99 = cold[0].get("query_p99_ms")
-            w99 = statistics.median(r["query_p99_ms"] for r in warm if r.get("query_p99_ms") is not None) if any(r.get("query_p99_ms") is not None for r in warm) else None
-            entries.append({
-                "backend": label,
-                "build": _ob or None,
-                "backend_key": backend,
-                "is_arcadedb": "arcade" in backend,
-                "precision": SPARSE_PRECISION.get(backend),
-                "scale": tier,
-                "scale_label": scale_label("l3s", tier),
-                "workload": "search",
-                "n_docs": str(cold[0].get("n_docs") or ""),
-                "deployment": deployment_of(backend),
-                "image": None,
-                "version_name": _engine_version(label, _row_engine_string(cold[0]) or _campaign_engine_string(backend),
-                                                commit=_overlay_commit(_cls)),
-                "host": "mini",
-                "metrics": {
-                    "cold p50 ms": {"median": round(c, 3), "min": round(c, 3),
-                                    "max": round(c, 3), "n": 1},
-                    "warm p50 ms": {"median": round(w, 3), "min": round(w, 3),
-                                    "max": round(w, 3), "n": len(warm)},
-                    **({"cold p99 ms": {"median": round(c99, 3), "min": round(c99, 3), "max": round(c99, 3), "n": 1}} if c99 is not None else {}),
-                    **({"warm p99 ms": {"median": round(w99, 3), "min": round(w99, 3), "max": round(w99, 3), "n": len(warm)}} if w99 is not None else {}),
-                    "gain": {"median": round(c / w, 2), "min": round(c / w, 2),
-                             "max": round(c / w, 2), "n": 1},
-                    **({"ingest+index vectors/s": {"median": round(_nd / _bs, 1), "min": round(_nd / _bs, 1), "max": round(_nd / _bs, 1), "n": 1},
-                        "ingest+index total s": {"median": round(_bs, 2), "min": round(_bs, 2), "max": round(_bs, 2), "n": 1}}
-                       if (_bs and _nd) else {}),
-                    **({"peak memory GiB": _campaign_stat(backend, tier, MEM_PEAK_FIELD) or _agg(cold, MEM_PEAK_FIELD)}
-                       if (_campaign_stat(backend, tier, MEM_PEAK_FIELD) or _agg(cold, MEM_PEAK_FIELD)) else {}),
-                    **({"disk GiB": _campaign_stat(backend, tier, "disk_data_mb")}
-                       if _campaign_stat(backend, tier, "disk_data_mb") else {}),
-                },
-            })
+            w99 = (
+                statistics.median(r["query_p99_ms"] for r in warm if r.get("query_p99_ms") is not None)
+                if any(r.get("query_p99_ms") is not None for r in warm)
+                else None
+            )
+            entries.append(
+                {
+                    "backend": label,
+                    "build": _ob or None,
+                    "backend_key": backend,
+                    "is_arcadedb": "arcade" in backend,
+                    "precision": SPARSE_PRECISION.get(backend),
+                    "scale": tier,
+                    "scale_label": scale_label("l3s", tier),
+                    "workload": "search",
+                    "n_docs": str(cold[0].get("n_docs") or ""),
+                    "deployment": deployment_of(backend),
+                    "image": None,
+                    "version_name": _engine_version(
+                        label,
+                        _row_engine_string(cold[0]) or _campaign_engine_string(backend),
+                        commit=_overlay_commit(_cls),
+                    ),
+                    "host": "mini",
+                    "metrics": {
+                        "cold p50 ms": {"median": round(c, 3), "min": round(c, 3), "max": round(c, 3), "n": 1},
+                        "warm p50 ms": {"median": round(w, 3), "min": round(w, 3), "max": round(w, 3), "n": len(warm)},
+                        **(
+                            {
+                                "cold p99 ms": {
+                                    "median": round(c99, 3),
+                                    "min": round(c99, 3),
+                                    "max": round(c99, 3),
+                                    "n": 1,
+                                }
+                            }
+                            if c99 is not None
+                            else {}
+                        ),
+                        **(
+                            {
+                                "warm p99 ms": {
+                                    "median": round(w99, 3),
+                                    "min": round(w99, 3),
+                                    "max": round(w99, 3),
+                                    "n": len(warm),
+                                }
+                            }
+                            if w99 is not None
+                            else {}
+                        ),
+                        "gain": {"median": round(c / w, 2), "min": round(c / w, 2), "max": round(c / w, 2), "n": 1},
+                        **(
+                            {
+                                "ingest+index vectors/s": {
+                                    "median": round(_nd / _bs, 1),
+                                    "min": round(_nd / _bs, 1),
+                                    "max": round(_nd / _bs, 1),
+                                    "n": 1,
+                                },
+                                "ingest+index total s": {
+                                    "median": round(_bs, 2),
+                                    "min": round(_bs, 2),
+                                    "max": round(_bs, 2),
+                                    "n": 1,
+                                },
+                            }
+                            if (_bs and _nd)
+                            else {}
+                        ),
+                        **(
+                            {
+                                "peak memory GiB": _campaign_stat(backend, tier, MEM_PEAK_FIELD)
+                                or _agg(cold, MEM_PEAK_FIELD)
+                            }
+                            if (_campaign_stat(backend, tier, MEM_PEAK_FIELD) or _agg(cold, MEM_PEAK_FIELD))
+                            else {}
+                        ),
+                        **(
+                            {"disk GiB": _campaign_stat(backend, tier, "disk_data_mb")}
+                            if _campaign_stat(backend, tier, "disk_data_mb")
+                            else {}
+                        ),
+                    },
+                }
+            )
     if not entries:
         return None
     return {
@@ -3598,7 +4072,7 @@ def _sparse_multipass_table():
         "columns": ["cold p50 ms", "cold p99 ms", "warm p50 ms", "warm p99 ms", "gain"],
         "withheld_scales": [],
         "withheld_reason": None,
-        "source_paths": ["experiments/results/sparse_mp_<pin>"],   # _pinned_dir reads the pinned name
+        "source_paths": ["experiments/results/sparse_mp_<pin>"],  # _pinned_dir reads the pinned name
         "source_urls": [f"{REPO}/experiments/results/sparse_mp"],
         "entries": entries,
     }
@@ -3631,17 +4105,27 @@ LIFECYCLE_SCENARIO_LABELS = {
 # rows and the CSV, not in the columns (DECISIONS #73).
 LIFECYCLE_PAGE_SCENARIOS = [k for k, _ in LIFECYCLE_SCENARIOS if k in LIFECYCLE_SCENARIO_LABELS]
 LIFECYCLE_SITUATION_LABELS = {
-    "empty": "Empty database", "doc": "Documents", "doc_idx10": "Documents, ten indexes",
-    "graph": "Graph", "graph_gav": "Graph with the analytical view", "vector": "Dense vectors",
-    "sparse": "Sparse vectors", "ts": "Time series",
+    "empty": "Empty database",
+    "doc": "Documents",
+    "doc_idx10": "Documents, ten indexes",
+    "graph": "Graph",
+    "graph_gav": "Graph with the analytical view",
+    "vector": "Dense vectors",
+    "sparse": "Sparse vectors",
+    "ts": "Time series",
 }
 # The same situations inside a sentence, in the lane's order, for the one
 # declared-situations sentence each engine gets (_lifecycle_table).
 LIFECYCLE_SITUATION_ORDER = ["empty", "doc", "doc_idx10", "graph", "graph_gav", "vector", "sparse", "ts"]
 LIFECYCLE_SITUATION_PHRASES = {
-    "empty": "the empty database", "doc": "documents", "doc_idx10": "documents with ten indexes",
-    "graph": "the graph", "graph_gav": "the graph with the analytical view", "vector": "dense vectors",
-    "sparse": "sparse vectors", "ts": "time series",
+    "empty": "the empty database",
+    "doc": "documents",
+    "doc_idx10": "documents with ten indexes",
+    "graph": "the graph",
+    "graph_gav": "the graph with the analytical view",
+    "vector": "dense vectors",
+    "sparse": "sparse vectors",
+    "ts": "time series",
 }
 
 
@@ -3681,13 +4165,16 @@ def _lc_short_reason(text):
     head = why.split(":", 1)[0]
     return re.sub(r"\s*\([^)]*\)", "", head).strip()
 
+
 # Situations whose probe is not yet trustworthy. graph_gav's read reaches the
 # view now (it is issued in cypher; SQL cannot reach a Graph Analytical View at
 # all) but the same edit changed its SCOPE from 100 seeds to an unbounded
 # whole-graph 2-hop, so its numbers describe the query written rather than the
 # view. Withheld rather than published with a caveat nobody reads.
 # The bounded seed set returns with CAMPAIGN section 7 row 34.
-LIFECYCLE_WITHHELD = {"graph_gav": "its query grew from a bounded set of seeds to an unbounded 2-hop, so it stays off this table until the query is bounded again."}   # PAGE-SPEC rule 7
+LIFECYCLE_WITHHELD = {
+    "graph_gav": "its query grew from a bounded set of seeds to an unbounded 2-hop, so it stays off this table until the query is bounded again."
+}  # PAGE-SPEC rule 7
 
 
 def _lifecycle_table(all_rows):
@@ -3702,6 +4189,7 @@ def _lifecycle_table(all_rows):
     rows = [r for r in all_rows if r.get("lane") == "lifecycle"]
     if not rows:
         return None
+
     # Rows fold by situation, size, deployment, and ENGINE. An ArcadeDB
     # label names only the situation; the comparator arms (DECISIONS #95a) share the table, so a
     # comparator row names its engine inside the parentheses and carries an
@@ -3713,7 +4201,7 @@ def _lifecycle_table(all_rows):
 
     by, declared = {}, []
     for r in rows:
-        _srv = str(r.get("backend", "")).endswith("_server")   # served twin
+        _srv = str(r.get("backend", "")).endswith("_server")  # served twin
         if r.get("lifecycle_situation_unexpressible"):
             # DECLARED, NOT BUILT (DECISIONS #88, #92): the arm could not
             # express the situation and the row says why. No session number
@@ -3726,15 +4214,19 @@ def _lifecycle_table(all_rows):
     entries = []
     # The engine's own start step: start_jvm() on the JVM build (`jvm_start_ms`), which the native build has no counterpart of (null);
     # there the same step is `engine_load_ms` (library load and isolate creation). A page holding both builds names the column for both (below).
-    _start_field, _start_label = (("engine_load_ms", "engine load ms")
-                                  if any(_AI.build_of(r) == "native" for r in rows) else ("jvm_start_ms", "JVM start ms"))
+    _start_field, _start_label = (
+        ("engine_load_ms", "engine load ms")
+        if any(_AI.build_of(r) == "native" for r in rows)
+        else ("jvm_start_ms", "JVM start ms")
+    )
     # BOTH BUILDS ON ONE TABLE: the step is start_jvm() on the JVM build and library load plus isolate creation on the native one, so
     # the column is named for what both are, and each arm reads its own field (the sentence under the table says which is which).
     _both_builds = {"native", "jvm"} <= _AI.builds_in(rows)
     if _both_builds:
         _start_label = "engine start ms"
-    _lc_columns = ([_start_label, "first open ms", "cold process ms"]
-                   + [LIFECYCLE_SCENARIO_LABELS[k] for k in LIFECYCLE_PAGE_SCENARIOS])
+    _lc_columns = [_start_label, "first open ms", "cold process ms"] + [
+        LIFECYCLE_SCENARIO_LABELS[k] for k in LIFECYCLE_PAGE_SCENARIOS
+    ]
     for (situation, scale, _srv, engine, build), rs in sorted(by.items()):
         if situation in LIFECYCLE_WITHHELD:
             continue
@@ -3753,10 +4245,11 @@ def _lifecycle_table(all_rows):
             "n_docs": str(rs[0].get("n_rows") or ""),
             "deployment": _mode,
             "image": (_one_version(rs, f"lifecycle/{rs[0].get('backend')}/{scale}").get("image") or None),
-            "version_name": (_engine_identity(rs[0].get("engine_version"),
-                                              rs[0].get("engine_commit")) if _ours
-                             else _engine_version(f"{engine} ({_mode})",
-                                                  _row_engine_string(rs[0]))),
+            "version_name": (
+                _engine_identity(rs[0].get("engine_version"), rs[0].get("engine_commit"))
+                if _ours
+                else _engine_version(f"{engine} ({_mode})", _row_engine_string(rs[0]))
+            ),
             "host": (rs[0].get("host") or None),
             "metrics": {},
         }
@@ -3764,9 +4257,11 @@ def _lifecycle_table(all_rows):
         # session number: a 5 ms open inside a process that took half a second to
         # reach its first database call is not a 5 ms cost to anyone launching a
         # CLI.
-        for field, label in ((_start_field, _start_label),
-                             ("first_open_ms", "first open ms"),
-                             ("cold_process_ms", "cold process ms")):
+        for field, label in (
+            (_start_field, _start_label),
+            ("first_open_ms", "first open ms"),
+            ("cold_process_ms", "cold process ms"),
+        ):
             got = _agg(rs, field)
             if got is not None:
                 entry["metrics"][label] = got
@@ -3780,7 +4275,7 @@ def _lifecycle_table(all_rows):
         # cache can be evicted for the cold columns, and the disk reading
         # (writable layer plus volumes) does not see a bind mount. Every
         # embedded row read 0.0 GiB beside a 5.6 GiB server twin at 10M
-        #; a blind spot is a blank, not a zero.
+        # ; a blind spot is a blank, not a zero.
         # No disk column on this table (user): a session-cost
         # table is not about footprint, and the embedded rows could not carry
         # it anyway (bind mount, see the comment above).
@@ -3802,16 +4297,19 @@ def _lifecycle_table(all_rows):
     # coverage gate.
     by_engine = collections.defaultdict(dict)
     for r in declared:
-        by_engine[_engine_of(r)][r.get("workload")] = _lc_short_reason(
-            str(r.get("lifecycle_situation_unexpressible")))
+        by_engine[_engine_of(r)][r.get("workload")] = _lc_short_reason(str(r.get("lifecycle_situation_unexpressible")))
     declared_notes = []
     if by_engine:
         declared_notes.append(_R("lifecycle", "declared"))
     for engine, sits in sorted(by_engine.items()):
         _label = f"{engine} (embedded)"
         groups = {}
-        for sit in sorted(sits, key=lambda k: LIFECYCLE_SITUATION_ORDER.index(k)
-                          if k in LIFECYCLE_SITUATION_ORDER else len(LIFECYCLE_SITUATION_ORDER)):
+        for sit in sorted(
+            sits,
+            key=lambda k: (
+                LIFECYCLE_SITUATION_ORDER.index(k) if k in LIFECYCLE_SITUATION_ORDER else len(LIFECYCLE_SITUATION_ORDER)
+            ),
+        ):
             groups.setdefault(sits[sit], []).append(LIFECYCLE_SITUATION_PHRASES.get(sit, sit))
         items = [f"{_or_series(names)} ({reason})" for reason, names in groups.items()]
         # Semicolons between the groups once a group is itself a list, so the
@@ -3822,8 +4320,9 @@ def _lifecycle_table(all_rows):
             joined = "; ".join(items[:-1]) + "; or " + items[-1]
         else:
             joined = _or_series(items)
-        note = _gen(f"{_label} has no row for {joined}.", _label,
-                    *[n for names in groups.values() for n in names], *groups)
+        note = _gen(
+            f"{_label} has no row for {joined}.", _label, *[n for names in groups.values() for n in names], *groups
+        )
         declared_notes.append(note)
         _declare_absence("lifecycle", _label, None, "unexpressible", note)
     return {
@@ -3831,9 +4330,12 @@ def _lifecycle_table(all_rows):
         "title": "Session cost, open to close",
         "dataset": "synthetic, one structure per row",
         "conditions": [_R("lifecycle", k) for k in ("session", "cold_start", "clean_close", "server_rows")]
-                      + ([_R("lifecycle", "engine_start")] if _both_builds else [])
-                      + [_gen(f"{LIFECYCLE_SITUATION_LABELS.get(k, k)} is withheld: {v}", v) for k, v in sorted(LIFECYCLE_WITHHELD.items())]
-                      + declared_notes,
+        + ([_R("lifecycle", "engine_start")] if _both_builds else [])
+        + [
+            _gen(f"{LIFECYCLE_SITUATION_LABELS.get(k, k)} is withheld: {v}", v)
+            for k, v in sorted(LIFECYCLE_WITHHELD.items())
+        ]
+        + declared_notes,
         "columns": _lc_columns,
         "withheld_scales": [],
         "withheld_reason": None,
@@ -3876,26 +4378,22 @@ def _lifecycle_table(all_rows):
 # so, and the conditions say so again.
 DURABILITY_WRITES = [
     # (lane, workload, p50 field, operation key, operation label)
-    ("l1tpc", "oltp", "neworder_p50_ms", "doc_neworder",
-     "TPC-C new-order, one transaction (documents)"),
-    ("l1tpc", "oltp", "payment_p50_ms", "doc_payment",
-     "TPC-C payment, one transaction (documents)"),
-    ("l1tpc", "oltp", "crud_insert_p50_ms", "doc_insert",
-     "one record inserted (documents)"),
-    ("l1tpc", "oltp", "crud_update_p50_ms", "doc_update",
-     "one record updated (documents)"),
-    ("l1tpc", "oltp", "crud_delete_p50_ms", "doc_delete",
-     "one record deleted (documents)"),
-    ("l1tpc", "oltp", "crud_read_p50_ms", "doc_read",
-     "one record read (documents) -- the control: a read commits nothing"),
-    ("l2", "oltp", "write_p50_ms", "graph_insert",
-     "one person and one edge inserted (graph)"),
-    ("l2", "oltp", "update_p50_ms", "graph_update",
-     "one person's property updated (graph)"),
-    ("l2", "oltp", "delete_p50_ms", "graph_delete",
-     "one person and its edges deleted (graph)"),
-    ("e2", "hybrid", "hybrid_p50_ms", "crossmodel_txn",
-     "one transaction across three models (cross-model)"),
+    ("l1tpc", "oltp", "neworder_p50_ms", "doc_neworder", "TPC-C new-order, one transaction (documents)"),
+    ("l1tpc", "oltp", "payment_p50_ms", "doc_payment", "TPC-C payment, one transaction (documents)"),
+    ("l1tpc", "oltp", "crud_insert_p50_ms", "doc_insert", "one record inserted (documents)"),
+    ("l1tpc", "oltp", "crud_update_p50_ms", "doc_update", "one record updated (documents)"),
+    ("l1tpc", "oltp", "crud_delete_p50_ms", "doc_delete", "one record deleted (documents)"),
+    (
+        "l1tpc",
+        "oltp",
+        "crud_read_p50_ms",
+        "doc_read",
+        "one record read (documents) -- the control: a read commits nothing",
+    ),
+    ("l2", "oltp", "write_p50_ms", "graph_insert", "one person and one edge inserted (graph)"),
+    ("l2", "oltp", "update_p50_ms", "graph_update", "one person's property updated (graph)"),
+    ("l2", "oltp", "delete_p50_ms", "graph_delete", "one person and its edges deleted (graph)"),
+    ("e2", "hybrid", "hybrid_p50_ms", "crossmodel_txn", "one transaction across three models (cross-model)"),
 ]
 
 
@@ -3932,30 +4430,41 @@ def _durability_scope_note(entries):
             kinds["crossmodel"] += 1
     # One entry per engine per operation, so the operation count is what the
     # reader needs, not the row count.
-    ops = {k: len({_op_of(e) for e in entries
-                   if _op_of(e).startswith(k)
-                   or (k == "crossmodel" and "crossmodel" in _op_of(e))})
-           for k in kinds}
+    ops = {
+        k: len(
+            {_op_of(e) for e in entries if _op_of(e).startswith(k) or (k == "crossmodel" and "crossmodel" in _op_of(e))}
+        )
+        for k in kinds
+    }
     # The cross-model transaction is one operation printed once per catalog
     # size (DURABILITY_PER_SCALE); it counts once.
     ops["crossmodel"] = min(ops["crossmodel"], 1)
-    tail = ("Read down the operations for one engine rather than across the "
-            "engines for one operation, because what the setting costs is a "
-            "property of the engine's commit and the rest of the page already "
-            "compares the engines.")
+    tail = (
+        "Read down the operations for one engine rather than across the "
+        "engines for one operation, because what the setting costs is a "
+        "property of the engine's commit and the rest of the page already "
+        "compares the engines."
+    )
     if ops["doc"] >= 6 and ops["graph"] >= 3 and ops["crossmodel"] >= 1:
         return _R("durability", "every_write")
-    have = _join_and([f"{n} {name}" for n, name in
-                      ((ops["doc"], "document operation" + ("s" if ops["doc"] != 1 else "")),
-                       (ops["graph"], "graph write" + ("s" if ops["graph"] != 1 else "")),
-                       (ops["crossmodel"], "cross-model transaction"))
-                      if n])
+    have = _join_and(
+        [
+            f"{n} {name}"
+            for n, name in (
+                (ops["doc"], "document operation" + ("s" if ops["doc"] != 1 else "")),
+                (ops["graph"], "graph write" + ("s" if ops["graph"] != 1 else "")),
+                (ops["crossmodel"], "cross-model transaction"),
+            )
+            if n
+        ]
+    )
     return _gen(
         f"This table holds {have}. The campaign measures ten timed writes in "
         f"all -- six document operations, three graph writes and the "
         f"cross-model transaction -- and the rest appear here as the runs "
         f"that produce them finish. {tail}",
-        *[str(ops[k]) for k in ("doc", "graph", "crossmodel") if ops[k]])
+        *[str(ops[k]) for k in ("doc", "graph", "crossmodel") if ops[k]],
+    )
 
 
 # OPERATIONS WHOSE COST GROWS WITH THE CORPUS: one row per corpus size, never a
@@ -3976,6 +4485,7 @@ def _durability_scale_rank(lane, scale):
         return 0
     if lane == "e2":
         from e2_hybrid import SCALE_PRODUCTS  # noqa: E402
+
         return int(SCALE_PRODUCTS.get(scale, 0))
     return SCALE_ORDER.index(scale) if scale in SCALE_ORDER else len(SCALE_ORDER)
 
@@ -3985,7 +4495,7 @@ def _no_knob_sentence(no_knob):
     DuckDB and LadybugDB were traced (strace counted one sync per commit, bench_common), Neo4j's sync at
     commit is its documented behaviour behind a SHOW SETTINGS that offers no durability setting."""
     documented = [b for b in no_knob if "neo4j" in b.lower()]
-    on_duckdb = [b for b in no_knob if "duckpgq" in b.lower()]   # DuckDB with an extension: DuckDB's trace is its trace
+    on_duckdb = [b for b in no_knob if "duckpgq" in b.lower()]  # DuckDB with an extension: DuckDB's trace is its trace
     traced = [b for b in no_knob if b not in documented and b not in on_duckdb]
     parts = []
     if traced:
@@ -3994,14 +4504,18 @@ def _no_knob_sentence(no_knob):
             clause += f", and {_join_and(on_duckdb)} {'run' if len(on_duckdb) > 1 else 'runs'} on DuckDB"
         parts.append(clause)
     if documented:
-        parts.append(f"{_join_and(documented)} {'force' if len(documented) > 1 else 'forces'} "
-                     f"{'their' if len(documented) > 1 else 'its'} log at commit as "
-                     f"{'they document' if len(documented) > 1 else 'it documents'}, and "
-                     f"{'offer' if len(documented) > 1 else 'offers'} no setting that changes it")
+        parts.append(
+            f"{_join_and(documented)} {'force' if len(documented) > 1 else 'forces'} "
+            f"{'their' if len(documented) > 1 else 'its'} log at commit as "
+            f"{'they document' if len(documented) > 1 else 'it documents'}, and "
+            f"{'offer' if len(documented) > 1 else 'offers'} no setting that changes it"
+        )
     verb = "have" if len(no_knob) > 1 else "has"
-    return (f"{_join_and(no_knob)} {verb} no setting to relax: {'; '.join(parts)}. So each prints one "
-            f"number, in the column for a commit that waits. Reading it against the other column would be "
-            f"reading a choice the engine does not offer.")
+    return (
+        f"{_join_and(no_knob)} {verb} no setting to relax: {'; '.join(parts)}. So each prints one "
+        f"number, in the column for a commit that waits. Reading it against the other column would be "
+        f"reading a choice the engine does not offer."
+    )
 
 
 def _durability_table(all_rows):
@@ -4018,10 +4532,10 @@ def _durability_table(all_rows):
     at all, whose number is in neither class and says so.
     """
     import bench_common
+
     entries = []
     for lane, workload, field, op_key, op_label in DURABILITY_WRITES:
-        rows = [r for r in all_rows
-                if r.get("lane") == lane and r.get("workload") == workload]
+        rows = [r for r in all_rows if r.get("lane") == lane and r.get("workload") == workload]
         per_scale = op_key in DURABILITY_PER_SCALE
         by = {}
         for r in rows:
@@ -4035,16 +4549,28 @@ def _durability_table(all_rows):
             # are on one release and its large rows on another, and an entry prints one release beside one median: pooling the two classes
             # would print one of two releases over numbers of both (_one_version refuses it). The class of a row is the one SIZE_CLASS
             # gives its lane and size; a size with no class raises, like every table that prints a size.
-            by.setdefault((str(r.get("backend")), str(r.get("scale")) if per_scale else None,
-                           size_class(lane, str(r.get("scale"))), _arm_build(r)), []).append(r)
-        for (backend, sc, cls, build), rs in sorted(by.items(), key=lambda kv: (_durability_scale_rank(lane, kv[0][1]),
-                                                                                 SIZE_CLASSES.index(kv[0][2]), kv[0][0], kv[0][3])):
+            by.setdefault(
+                (
+                    str(r.get("backend")),
+                    str(r.get("scale")) if per_scale else None,
+                    size_class(lane, str(r.get("scale"))),
+                    _arm_build(r),
+                ),
+                [],
+            ).append(r)
+        for (backend, sc, cls, build), rs in sorted(
+            by.items(),
+            key=lambda kv: (_durability_scale_rank(lane, kv[0][1]), SIZE_CLASSES.index(kv[0][2]), kv[0][0], kv[0][3]),
+        ):
             if sc is not None:
                 # ONE ROW PER CORPUS SIZE for an operation whose cost grows with
                 # the corpus, named in the Size column beside the operation.
                 op_key_s = f"{op_key}_{_durability_corpus(lane, sc).split()[0]}"
-                op_label_s = (op_label[:-1] + f", {_durability_corpus(lane, sc)})"
-                              if op_label.endswith(")") else f"{op_label}, {_durability_corpus(lane, sc)}")
+                op_label_s = (
+                    op_label[:-1] + f", {_durability_corpus(lane, sc)})"
+                    if op_label.endswith(")")
+                    else f"{op_label}, {_durability_corpus(lane, sc)}"
+                )
             else:
                 # The key names the size class too: the page picks the fastest engine and keys a row by `scale`, so the small and the
                 # large rows of one operation must not share it. (A per-corpus operation above already names its catalog size, which is one class.)
@@ -4055,8 +4581,7 @@ def _durability_table(all_rows):
             # apart from a knob that did not take (F10b fails that one).
             relaxed = [r for r in rs if str(r.get("durability_class")) == "relaxed"]
             strict = [r for r in rs if str(r.get("durability_class")) == "strict"]
-            no_setting = any(str(r.get("durability_no_setting")).lower() in ("true", "1")
-                             for r in rs)
+            no_setting = any(str(r.get("durability_no_setting")).lower() in ("true", "1") for r in rs)
             entry = {
                 "backend": _with_build(display_name(backend), build),
                 "build": build or None,
@@ -4070,14 +4595,17 @@ def _durability_table(all_rows):
                 "workload": "write",
                 "n_docs": None,
                 "deployment": deployment_of(backend),
-                "image": (_one_version(rs, f"durability/{backend}/{op_key_s} (table durability, {cls} size)").get("image") or None),
+                "image": (
+                    _one_version(rs, f"durability/{backend}/{op_key_s} (table durability, {cls} size)").get("image")
+                    or None
+                ),
                 # ArcadeDB is identified by commit (#49); a comparator by its
                 # own stamp, else its row read "arcadedb surrealdb-embedded:...".
-                "version_name": (_engine_identity(rs[0].get("engine_version"),
-                                                  rs[0].get("engine_commit"))
-                                 if "arcadedb" in backend
-                                 else _engine_version(display_name(backend), _row_engine_string(rs[0]),
-                                                      image=rs[0].get("image"))),
+                "version_name": (
+                    _engine_identity(rs[0].get("engine_version"), rs[0].get("engine_commit"))
+                    if "arcadedb" in backend
+                    else _engine_version(display_name(backend), _row_engine_string(rs[0]), image=rs[0].get("image"))
+                ),
                 "host": (rs[0].get("host") or None),
                 "metrics": {},
             }
@@ -4102,10 +4630,8 @@ def _durability_table(all_rows):
             # the stamp reached the adapter afterwards, and a row that says
             # nothing should not outvote fifteen that agree.
             _stamped = [r for r in rs if str(r.get("durability") or "").strip()]
-            _classes = collections.Counter(
-                bench_common.durability_class(r.get("durability")) for r in _stamped)
-            entry["_durability_note_class"] = (
-                _classes.most_common(1)[0][0] if (no_setting and _classes) else None)
+            _classes = collections.Counter(bench_common.durability_class(r.get("durability")) for r in _stamped)
+            entry["_durability_note_class"] = _classes.most_common(1)[0][0] if (no_setting and _classes) else None
             # ACROSS CORPORA ON PURPOSE, AND MEASURED BEFORE SAYING SO. Each
             # row here is one engine running ONE operation, and the graph
             # lane times its writes at both sf1 and sf10, so these rows span
@@ -4146,8 +4672,11 @@ def _durability_table(all_rows):
                 if rel and strc and rel["median"]:
                     ratio = strc["median"] / rel["median"]
                     entry["metrics"]["cost of waiting"] = {
-                        "median": round(ratio, 2), "min": round(ratio, 2),
-                        "max": round(ratio, 2), "n": min(rel["n"], strc["n"])}
+                        "median": round(ratio, 2),
+                        "min": round(ratio, 2),
+                        "max": round(ratio, 2),
+                        "n": min(rel["n"], strc["n"]),
+                    }
             if entry["metrics"]:
                 entries.append(entry)
     if not entries:
@@ -4155,14 +4684,14 @@ def _durability_table(all_rows):
     # The sentences below explain the numbers a row PRINTS, so a row taken
     # down is not one of the engines they name.
     _shown = [e for e in entries if not e.get("outcome")]
-    _no_knob = sorted({e["backend"] for e in _shown
-                       if e.get("_durability_note_class") == "strict"})
-    _unverified = sorted({e["backend"] for e in _shown
-                          if e.get("_durability_note_class") == "unverified"})
+    _no_knob = sorted({e["backend"] for e in _shown if e.get("_durability_note_class") == "strict"})
+    _unverified = sorted({e["backend"] for e in _shown if e.get("_durability_note_class") == "unverified"})
     for e in entries:
         e.pop("_durability_note_class", None)
+
     def _verb(names):
         return "have" if len(names) > 1 else "has"
+
     # EVERY SINGLE NUMBER IS ACCOUNTED FOR, or the table does not publish.
     # A cell in the waiting column with nothing in the other one is the table
     # saying "this engine had no choice", and a reader can only take that on
@@ -4172,10 +4701,14 @@ def _durability_table(all_rows):
     # rule -- refuse the kind you cannot define rather than printing it and
     # hoping -- applied to the one other table that prints a lone number.
     _explained = set(_no_knob) | set(_unverified)
-    _lone = sorted({e["backend"] for e in _shown
-                    if e["metrics"].get("waits for the disk ms")
-                    and not e["metrics"].get("no wait ms")}
-                   - _explained)
+    _lone = sorted(
+        {
+            e["backend"]
+            for e in _shown
+            if e["metrics"].get("waits for the disk ms") and not e["metrics"].get("no wait ms")
+        }
+        - _explained
+    )
     if _lone:
         raise SystemExit(
             f"REFUSING to publish the durability table: {_lone} print a number in "
@@ -4183,7 +4716,8 @@ def _durability_table(all_rows):
             f"names them. That cell claims the engine offers no choice; unexplained "
             f"it is indistinguishable from a setting that failed to take. Stamp the "
             f"engine's `durability` on its rows, or add the sentence that says how "
-            f"its behaviour at commit was established.")
+            f"its behaviour at commit was established."
+        )
     return {
         "id": "durability",
         "title": "What waiting for the disk costs",
@@ -4195,12 +4729,21 @@ def _durability_table(all_rows):
             _R("durability", "size_column"),
             _R("durability", "cell_property"),
             *([_gen(_no_knob_sentence(_no_knob), *_no_knob)] if _no_knob else []),
-            *([_gen(f"{_join_and(_unverified)} {_verb(_unverified)} no durability "
-                    f"setting to read and what {'they do' if len(_unverified) > 1 else 'it does'} "
-                    f"at commit could not be established from the engine, so the one "
-                    f"number printed is in neither class. It is placed in the "
-                    f"waiting column because that is the safer reading of an "
-                    f"unknown, and this line is why it is there.", *_unverified)] if _unverified else []),
+            *(
+                [
+                    _gen(
+                        f"{_join_and(_unverified)} {_verb(_unverified)} no durability "
+                        f"setting to read and what {'they do' if len(_unverified) > 1 else 'it does'} "
+                        f"at commit could not be established from the engine, so the one "
+                        f"number printed is in neither class. It is placed in the "
+                        f"waiting column because that is the safer reading of an "
+                        f"unknown, and this line is why it is there.",
+                        *_unverified,
+                    )
+                ]
+                if _unverified
+                else []
+            ),
             _R("durability", "ratio"),
         ],
         "columns": ["no wait ms", "waits for the disk ms", "cost of waiting"],
@@ -4232,13 +4775,20 @@ MULTIMODEL_ALIASES = {"PostgreSQL + pgvector + AGE": "PostgreSQL + AGE"}
 def multimodel_engine(name):
     """The capability table's row for an engine name (MULTIMODEL_ALIASES)."""
     return MULTIMODEL_ALIASES.get(name, name)
+
+
 MULTIMODEL_CELLS = {"measured": "measured", "declared": "declared", "none": "no arm"}
-MULTIMODEL_KINDS = {"censored": "censored", "withheld": "withheld", "not measured": "not measured",
-                    "unexpressible": "cannot express", "envelope": "out of memory",
-                    "failed": "failed",
-                    # A row a defect in the engine's own release decided
-                    # (_not_comparable_entries), marked `n/c` on its table.
-                    "not comparable": "not comparable"}
+MULTIMODEL_KINDS = {
+    "censored": "censored",
+    "withheld": "withheld",
+    "not measured": "not measured",
+    "unexpressible": "cannot express",
+    "envelope": "out of memory",
+    "failed": "failed",
+    # A row a defect in the engine's own release decided
+    # (_not_comparable_entries), marked `n/c` on its table.
+    "not comparable": "not comparable",
+}
 
 
 def engine_family(backend, is_arcadedb=False):
@@ -4264,15 +4814,20 @@ def multimodel_cell(table, engine):
     # A MARKED ROW IS NOT A MEASURED ONE (DECISIONS #111). These rows exist
     # so a censored engine stays in the comparison; reading one as "measured"
     # here would claim a number the campaign never took.
-    rows = [e for e in table.get("entries", [])
-            if multimodel_engine(entry_engine(e)) == engine and not e.get("outcome")]
+    rows = [
+        e for e in table.get("entries", []) if multimodel_engine(entry_engine(e)) == engine and not e.get("outcome")
+    ]
     if rows:
         return MULTIMODEL_CELLS["measured"], []
-    kinds = sorted({str(a.get("kind")) for a in table.get("declared_absences") or []
-                    if multimodel_engine(engine_family(a.get("backend"))) == engine})
+    kinds = sorted(
+        {
+            str(a.get("kind"))
+            for a in table.get("declared_absences") or []
+            if multimodel_engine(engine_family(a.get("backend"))) == engine
+        }
+    )
     if kinds:
-        return (MULTIMODEL_CELLS["declared"] + ", "
-                + "; ".join(MULTIMODEL_KINDS.get(k, k) for k in kinds)), kinds
+        return (MULTIMODEL_CELLS["declared"] + ", " + "; ".join(MULTIMODEL_KINDS.get(k, k) for k in kinds)), kinds
     return MULTIMODEL_CELLS["none"], []
 
 
@@ -4282,6 +4837,7 @@ def _page_table_order():
     coverage table's columns read left to right as the page reads top to bottom.
     The run is BENCH_PAGE_RUN, or the newest."""
     import page_build
+
     name = os.environ.get("BENCH_PAGE_RUN") or page_build.latest_run()
     run = json.loads((page_build.RUNS / name / "run.json").read_text(encoding="utf-8"))
     return page_build.table_ids_in_page_order(run)
@@ -4302,9 +4858,15 @@ def multimodel_modes(sources, engine):
     row holds the in-process, in-process-server, and separate-container arms; read as a deployment it printed "all three, embedded,
     server" for ArcadeDB. Its three arms are the embedded engine and two servers."""
     mode_of = {"all three": ("embedded", "server")}
-    return sorted({m for t in sources for e in t.get("entries", [])
-                   if multimodel_engine(entry_engine(e)) == engine and e.get("deployment")
-                   for m in mode_of.get(str(e.get("deployment")), (str(e.get("deployment")),))})
+    return sorted(
+        {
+            m
+            for t in sources
+            for e in t.get("entries", [])
+            if multimodel_engine(entry_engine(e)) == engine and e.get("deployment")
+            for m in mode_of.get(str(e.get("deployment")), (str(e.get("deployment")),))
+        }
+    )
 
 
 def _multimodel_table(finished):
@@ -4317,58 +4879,73 @@ def _multimodel_table(finished):
         return None
     columns = [str(t.get("title")) for t in sources]
     if len(set(columns)) != len(columns):
-        raise SystemExit("REFUSING: two tables share a title, so the "
-                         "capability table cannot key its columns on titles: "
-                         f"{columns}")
+        raise SystemExit(
+            f"REFUSING: two tables share a title, so the capability table cannot key its columns on titles: {columns}"
+        )
     entries, kinds_seen = [], set()
     for engine in MULTIMODEL_ENGINES:
         modes = multimodel_modes(sources, engine)
         # How the engine gets to the three models, from its cross-model rows (mmdbbench#47).
-        models = sorted({str(e["models"]) for t in sources for e in t.get("entries", [])
-                         if multimodel_engine(entry_engine(e)) == engine and e.get("models")})
+        models = sorted(
+            {
+                str(e["models"])
+                for t in sources
+                for e in t.get("entries", [])
+                if multimodel_engine(entry_engine(e)) == engine and e.get("models")
+            }
+        )
         metrics = {}
         for t, col in zip(sources, columns):
             text, kinds = multimodel_cell(t, engine)
             kinds_seen.update(kinds)
             metrics[col] = {"text": text}
-        entries.append({
-            "backend": engine,
-            "is_arcadedb": engine == "ArcadeDB",
-            "scale": "all",
-            "scale_label": "every size above",
-            "workload": "coverage",
-            "n_docs": None,
-            "deployment": ", ".join(modes) if modes else "none",
-            "precision": None,
-            "image": None,
-            # DERIVED, not None. This table publishes one row per engine
-            # summarising every other table, and a reader needs to
-            # know which build that coverage describes. The sources carry it;
-            # if they disagree the join makes the disagreement visible and
-            # version_consistency_check's family rules then refuse it, which
-            # is the behaviour wanted over a silent None.
-            # ONE SPELLING BEFORE THE SET, not after it: the payload's version
-            # strings lose a leading "v" only when the payload is written
-            # (_one_spelling), so "surrealdb v3.2.4" and "surrealdb 3.2.4" were
-            # two members here and printed as "surrealdb 3.2.4" twice.
-            "version_name": " / ".join(sorted({
-                _one_spelling(str(e["version_name"])) for t in sources
-                for e in t.get("entries", [])
-                if multimodel_engine(entry_engine(e)) == engine and isinstance(e.get("version_name"), str)
-                and e["version_name"].strip()})) or None,
-            "host": None,
-            "metrics": metrics,
-            **({"models": " / ".join(models)} if models else {}),
-        })
+        entries.append(
+            {
+                "backend": engine,
+                "is_arcadedb": engine == "ArcadeDB",
+                "scale": "all",
+                "scale_label": "every size above",
+                "workload": "coverage",
+                "n_docs": None,
+                "deployment": ", ".join(modes) if modes else "none",
+                "precision": None,
+                "image": None,
+                # DERIVED, not None. This table publishes one row per engine
+                # summarising every other table, and a reader needs to
+                # know which build that coverage describes. The sources carry it;
+                # if they disagree the join makes the disagreement visible and
+                # version_consistency_check's family rules then refuse it, which
+                # is the behaviour wanted over a silent None.
+                # ONE SPELLING BEFORE THE SET, not after it: the payload's version
+                # strings lose a leading "v" only when the payload is written
+                # (_one_spelling), so "surrealdb v3.2.4" and "surrealdb 3.2.4" were
+                # two members here and printed as "surrealdb 3.2.4" twice.
+                "version_name": " / ".join(
+                    sorted(
+                        {
+                            _one_spelling(str(e["version_name"]))
+                            for t in sources
+                            for e in t.get("entries", [])
+                            if multimodel_engine(entry_engine(e)) == engine
+                            and isinstance(e.get("version_name"), str)
+                            and e["version_name"].strip()
+                        }
+                    )
+                )
+                or None,
+                "host": None,
+                "metrics": metrics,
+                **({"models": " / ".join(models)} if models else {}),
+            }
+        )
     legend = {
         "censored": "censored, the cell exceeded the budget every engine at that size had",
         "withheld": "withheld, the answer disagreed and the number was taken off the page",
         "unexpressible": "cannot express, the engine's own language cannot ask the query",
         "envelope": "out of memory, the cell reached the memory envelope every engine "
-                    "at that size had and was killed by the kernel or stopped by the engine's own out-of-memory error",
+        "at that size had and was killed by the kernel or stopped by the engine's own out-of-memory error",
         "failed": "failed, the cell reported an error inside its budget",
-        "not comparable": "not comparable, a defect in the engine's own release decided "
-                          "the result, and the note under that table names it",
+        "not comparable": "not comparable, a defect in the engine's own release decided the result, and the note under that table names it",
         # a multi-model engine whose comparator arm no chain of the pass ran (_unrun_comparators)
         "not measured": "not measured, the engine was not run on that table, and the note under that table says so",
     }
@@ -4379,9 +4956,9 @@ def _multimodel_table(finished):
     # would have joined it silently.
     _unknown = sorted(k for k in kinds_seen if k not in legend)
     if _unknown:
-        raise SystemExit(f"REFUSING: the capability table declares {_unknown} "
-                         "with no legend entry; a reader would see a word the "
-                         "page never defines")
+        raise SystemExit(
+            f"REFUSING: the capability table declares {_unknown} with no legend entry; a reader would see a word the page never defines"
+        )
     kinds_text = "; ".join(legend[k] for k in sorted(kinds_seen) if k in legend)
     n_tables = _WORDS.get(len(sources), str(len(sources))).lower()
     sentence = _gen(
@@ -4396,7 +4973,8 @@ def _multimodel_table(finished):
         + f"; {MULTIMODEL_CELLS['none']} means the engine was not run on that "
         f"workload, with neither a row nor a declared reason. The Mode column "
         f"lists the deployments the engine has rows for anywhere on the page.",
-        n_tables)
+        n_tables,
+    )
     return {
         "id": "multimodel",
         "title": "What the four multi-model engines cover",
@@ -4427,23 +5005,41 @@ def _l4_table(all_rows):
         # never appears.
         _only = {x.strip() for x in os.environ.get("BENCH_ONLY_LANES", "").split(",") if x.strip()}
         if _only and "l4" not in _only:
-            print(f"  l4 table omitted: not in this landing's lanes "
-                  f"({','.join(sorted(_only))})")
+            print(f"  l4 table omitted: not in this landing's lanes ({','.join(sorted(_only))})")
             return None
         raise SystemExit("no canonical l4 rows at the pin")
 
-    order = ["ArcadeDB (embedded, native time series)", "ArcadeDB (embedded, document path)",
-             "questdb", "duckdb", "sqlite", "mongodb", "timescaledb", "postgresql",
-             "SurrealDB (embedded)", "SurrealDB (server)", "ArangoDB"]
+    order = [
+        "ArcadeDB (embedded, native time series)",
+        "ArcadeDB (embedded, document path)",
+        "questdb",
+        "duckdb",
+        "sqlite",
+        "mongodb",
+        "timescaledb",
+        "postgresql",
+        "SurrealDB (embedded)",
+        "SurrealDB (server)",
+        "ArangoDB",
+    ]
     # This lane predates runner.BACKENDS and keeps its own adapters, so the
     # topology lookup does not reach it. QuestDB is a server (ILP ingest on
     # 9009, SQL over pg-wire, see l4_tsbs.py); the other two run in-process.
-    L4_DEPLOYMENT = {"ArcadeDB (embedded, native time series)": "embedded",
-                     "ArcadeDB (server, document path)": "server",
-                     "ArcadeDB (server, native time series)": "server",
-                     "ArcadeDB (embedded, document path)": "embedded",
-                     "questdb": "server", "duckdb": "embedded", "sqlite": "embedded", "mongodb": "server", "timescaledb": "server", "postgresql": "server",
-                     "SurrealDB (embedded)": "embedded", "SurrealDB (server)": "server", "ArangoDB": "server"}
+    L4_DEPLOYMENT = {
+        "ArcadeDB (embedded, native time series)": "embedded",
+        "ArcadeDB (server, document path)": "server",
+        "ArcadeDB (server, native time series)": "server",
+        "ArcadeDB (embedded, document path)": "embedded",
+        "questdb": "server",
+        "duckdb": "embedded",
+        "sqlite": "embedded",
+        "mongodb": "server",
+        "timescaledb": "server",
+        "postgresql": "server",
+        "SurrealDB (embedded)": "embedded",
+        "SurrealDB (server)": "server",
+        "ArangoDB": "server",
+    }
     # Five queries, one p99, one cold column, in the order the section reads
     # (OCT_TABLE_METRICS), resolved once so the column list and the cells agree.
     _l4_cols = OCT_TABLE_METRICS["l4"] + [MEM_PHASE_COLUMN]
@@ -4452,9 +5048,15 @@ def _l4_table(all_rows):
     # each corpus as its own row group the way every other multi-tier lane
     # does rather than interleaving two corpora under one heading.
     _tier_rank = {"ts100": 0, "ts1000": 1}
-    for key in sorted(grouped, key=lambda k: (_tier_rank.get(k[1], 99),
-                                              order.index(_strip_build(k[0])) if _strip_build(k[0]) in order else 99,
-                                              _strip_build(k[0]), {"native": 0, "jvm": 1}.get(_AI.build_in_label(k[0]), 2))):
+    for key in sorted(
+        grouped,
+        key=lambda k: (
+            _tier_rank.get(k[1], 99),
+            order.index(_strip_build(k[0])) if _strip_build(k[0]) in order else 99,
+            _strip_build(k[0]),
+            {"native": 0, "jvm": 1}.get(_AI.build_in_label(k[0]), 2),
+        ),
+    ):
         label, _scale = key
         rs = grouped[key]
         entry = {
@@ -4479,13 +5081,13 @@ def _l4_table(all_rows):
             # from the other), so the provenance block listed the same build
             # twice under two spellings and looked like two builds.
             "version_name": _engine_version(
-                label, rs[0].get("backend_version") or rs[0].get("engine_version"),
-                commit=rs[0].get("engine_commit")),
+                label, rs[0].get("backend_version") or rs[0].get("engine_version"), commit=rs[0].get("engine_commit")
+            ),
             "host": (rs[0].get("host") or None),
             "metrics": {},
         }
         for field, lab in _l4_cols:
-            for candidate in ((field,) if isinstance(field, str) or callable(field) else field):
+            for candidate in (field,) if isinstance(field, str) or callable(field) else field:
                 got = _agg(rs, candidate)
                 if got is not None:
                     entry["metrics"][lab] = got
@@ -4502,13 +5104,16 @@ def _l4_table(all_rows):
         "title": "Time series",
         # EVERY CORPUS THE TABLE PRINTS. Typed as one size while the lane had
         # one tier; with ts1000 alongside ts100 it named the smaller over both.
-        "dataset": _gen("TSBS cpu-only, "
-                        + _join_and([f"{_l4_scale_points(t):,} points" for t in _tiers]),
-                        *[f"{_l4_scale_points(t):,}" for t in _tiers]),
-        "conditions": ([_R("l4", "settle" if symmetric else "settle_rows")]
-                       + _l4_settle_note(settles)
-                       + [_R("l4", "schema"), _R("l4", "newest")]
-                       + _l4_read_path_note(all_rows)),
+        "dataset": _gen(
+            "TSBS cpu-only, " + _join_and([f"{_l4_scale_points(t):,} points" for t in _tiers]),
+            *[f"{_l4_scale_points(t):,}" for t in _tiers],
+        ),
+        "conditions": (
+            [_R("l4", "settle" if symmetric else "settle_rows")]
+            + _l4_settle_note(settles)
+            + [_R("l4", "schema"), _R("l4", "newest")]
+            + _l4_read_path_note(all_rows)
+        ),
         "columns": [lab for _, lab in _l4_cols],
         "withheld_scales": [],
         "withheld_reason": None,
@@ -4606,8 +5211,9 @@ def _python_cost_table():
         # table anyway publishes measurements that name no engine -- which
         # version_consistency_check refuses by name, correctly, and which is
         # exactly the defect that check exists for.
-        print("  pycost table omitted: its artifact carries no engine identity "
-              "at this pin (PAGE-SPEC: it returns when re-measured)")
+        print(
+            "  pycost table omitted: its artifact carries no engine identity at this pin (PAGE-SPEC: it returns when re-measured)"
+        )
         return None
 
     def us(w, a):
@@ -4623,34 +5229,53 @@ def _python_cost_table():
         # n is the number of runs behind the median (5 at the pin, 3-5 in the
         # 2026-08-10 file); it was the literal 1 until.
         _n = _counts.get((workload_key(workload), arm), 1) if arm else 1
-        rows_out.append({
-            "backend": label,
-            "is_arcadedb": True,
-            "scale": workload,
-            "workload": note,
-            "n_docs": None,
-            "deployment": "embedded",
-            "image": None,
-            "version_name": _ident,
-            "host": _prov.get("host") if _prov else None,
-            "metrics": {
-                "time ms": {"median": round(value_us / 1000, 3), "min": round(value_us / 1000, 3),
-                            "max": round(value_us / 1000, 3), "n": _n},
-                "vs Java": {"median": round(value_us / baseline_us, 2),
-                            "min": round(value_us / baseline_us, 2),
-                            "max": round(value_us / baseline_us, 2), "n": _n},
-            },
-        })
+        rows_out.append(
+            {
+                "backend": label,
+                "is_arcadedb": True,
+                "scale": workload,
+                "workload": note,
+                "n_docs": None,
+                "deployment": "embedded",
+                "image": None,
+                "version_name": _ident,
+                "host": _prov.get("host") if _prov else None,
+                "metrics": {
+                    "time ms": {
+                        "median": round(value_us / 1000, 3),
+                        "min": round(value_us / 1000, 3),
+                        "max": round(value_us / 1000, 3),
+                        "n": _n,
+                    },
+                    "vs Java": {
+                        "median": round(value_us / baseline_us, 2),
+                        "min": round(value_us / baseline_us, 2),
+                        "max": round(value_us / baseline_us, 2),
+                        "n": _n,
+                    },
+                },
+            }
+        )
 
     def workload_key(w):
         return "vector" if w == "vector search" else "query"
+
     jv, jq = us("vector", "J-direct"), us("query", "J-allcols-100000")
     add("Java, in process", "vector search", jv, jv, "baseline", "J-direct")
     add("Python", "vector search", us("vector", "P-raw-call"), jv, "same call", "P-raw-call")
     add("Java, in process", "100k-document scan", jq, jq, "baseline", "J-allcols-100000")
     add("Python, to_columns", "100k-document scan", us("query", "P-columns-100000"), jq, "columnar", "P-columns-100000")
-    add("Python, to_json_list", "100k-document scan", us("query", "P-jsonbatch-100000"), jq, "batched JSON", "P-jsonbatch-100000")
-    add("Python, to_list", "100k-document scan", us("query", "P-tolist-100000"), jq, "record objects", "P-tolist-100000")
+    add(
+        "Python, to_json_list",
+        "100k-document scan",
+        us("query", "P-jsonbatch-100000"),
+        jq,
+        "batched JSON",
+        "P-jsonbatch-100000",
+    )
+    add(
+        "Python, to_list", "100k-document scan", us("query", "P-tolist-100000"), jq, "record objects", "P-tolist-100000"
+    )
 
     if not rows_out:
         return None
@@ -4663,22 +5288,34 @@ def _python_cost_table():
         # table below them was regenerated from the data, and page_check's
         # prose gate reads arcadedb.ts, not this file.
         "conditions": [
-            *([("This table's artifact carries no engine identity (it predates "
-                "the provenance stamp); the re-measure at the engine commit the "
-                "rest of the page reports is queued and this line goes away with it.")]
-              if not _ident else []),
-            _gen("The engine itself runs at the same speed either way. What Python "
-                 "is charged for is moving results across the boundary, which is why "
-                 f"the vector search costs {us('vector', 'P-raw-call') / jv:.2f}x and the scan "
-                 f"{us('query', 'P-columns-100000') / jq:.2f}x rather than "
-                 "anything scaling with the work the engine did.",
-                 f"{us('vector', 'P-raw-call') / jv:.2f}", f"{us('query', 'P-columns-100000') / jq:.2f}"),
-            _gen("The path you choose inside Python matters far more than the "
-                 "language boundary does. Asking for record objects is "
-                 f"{us('query', 'P-tolist-100000') / us('query', 'P-columns-100000'):.1f}x slower "
-                 "than asking for columns over the same query, so the practical "
-                 "advice is to use the columnar or batched call for anything large.",
-                 f"{us('query', 'P-tolist-100000') / us('query', 'P-columns-100000'):.1f}"),
+            *(
+                [
+                    (
+                        "This table's artifact carries no engine identity (it predates "
+                        "the provenance stamp); the re-measure at the engine commit the "
+                        "rest of the page reports is queued and this line goes away with it."
+                    )
+                ]
+                if not _ident
+                else []
+            ),
+            _gen(
+                "The engine itself runs at the same speed either way. What Python "
+                "is charged for is moving results across the boundary, which is why "
+                f"the vector search costs {us('vector', 'P-raw-call') / jv:.2f}x and the scan "
+                f"{us('query', 'P-columns-100000') / jq:.2f}x rather than "
+                "anything scaling with the work the engine did.",
+                f"{us('vector', 'P-raw-call') / jv:.2f}",
+                f"{us('query', 'P-columns-100000') / jq:.2f}",
+            ),
+            _gen(
+                "The path you choose inside Python matters far more than the "
+                "language boundary does. Asking for record objects is "
+                f"{us('query', 'P-tolist-100000') / us('query', 'P-columns-100000'):.1f}x slower "
+                "than asking for columns over the same query, so the practical "
+                "advice is to use the columnar or batched call for anything large.",
+                f"{us('query', 'P-tolist-100000') / us('query', 'P-columns-100000'):.1f}",
+            ),
         ],
         "columns": ["time ms", "vs Java"],
         "withheld_scales": [],
@@ -4688,13 +5325,9 @@ def _python_cost_table():
 
 
 PYB_LANES = {
-    "tabular": ("Tabular, embedded", [("oltp_ops_per_s", "OLTP ops/s"),
-                                      ("olap_total_ms", "OLAP ms")]),
-    "graph": ("Graph, embedded", [("oltp_ops_per_s", "OLTP ops/s"),
-                                  ("olap_total_ms", "OLAP ms")]),
-    "vector": ("Vector, embedded", [("q_mean_ms", "query ms"),
-                                    ("recall@10", "recall@10"),
-                                    ("build_s", "build s")]),
+    "tabular": ("Tabular, embedded", [("oltp_ops_per_s", "OLTP ops/s"), ("olap_total_ms", "OLAP ms")]),
+    "graph": ("Graph, embedded", [("oltp_ops_per_s", "OLTP ops/s"), ("olap_total_ms", "OLAP ms")]),
+    "vector": ("Vector, embedded", [("q_mean_ms", "query ms"), ("recall@10", "recall@10"), ("build_s", "build s")]),
 }
 
 
@@ -4730,25 +5363,27 @@ def _embedded_vs_tables():
             if entry["metrics"]:
                 entries.append(entry)
         if entries:
-            tables.append({
-                "id": f"pyb_{lane}",
-                "title": title,
-                "dataset": "Stack Exchange (Cross Validated), all engines in one Python process",
-                # NO conditions on these three. What used to be here is now
-                # said once each, in the right place: the shared protocol in
-                # the page's Reproducing section, and the cross-set caveat in
-                # the paragraph that CLOSES these tables. Rendered per table it
-                # was three tables times three paragraphs, and the protocol
-                # sentence alone appeared eight times down the page.
-                # The caveat sits after rather than before them on purpose: it
-                # only means anything once the reader has the rows in hand, and
-                # in front it read as an apology for numbers not yet seen.
-                "conditions": [],
-                "columns": [label for _, label in metrics],
-                "withheld_scales": [],
-                "withheld_reason": None,
-                "entries": entries,
-            })
+            tables.append(
+                {
+                    "id": f"pyb_{lane}",
+                    "title": title,
+                    "dataset": "Stack Exchange (Cross Validated), all engines in one Python process",
+                    # NO conditions on these three. What used to be here is now
+                    # said once each, in the right place: the shared protocol in
+                    # the page's Reproducing section, and the cross-set caveat in
+                    # the paragraph that CLOSES these tables. Rendered per table it
+                    # was three tables times three paragraphs, and the protocol
+                    # sentence alone appeared eight times down the page.
+                    # The caveat sits after rather than before them on purpose: it
+                    # only means anything once the reader has the rows in hand, and
+                    # in front it read as an apology for numbers not yet seen.
+                    "conditions": [],
+                    "columns": [label for _, label in metrics],
+                    "withheld_scales": [],
+                    "withheld_reason": None,
+                    "entries": entries,
+                }
+            )
     return tables
 
 
@@ -4761,9 +5396,21 @@ def _embedded_vs_tables():
 # an engine: embedded before server, int8 before fp32. The sort is stable, so
 # rows a builder already ordered deliberately (plain before GAV, native before
 # document, lifecycle situations) keep that order inside each group.
-SCALE_ORDER = ["tiny", "small", "medium", "large", "deep10m",
-               "sf1", "sf10", "tpch1", "tpch10",
-               "lc10k", "lc100k", "lc1m", "lc10m"]
+SCALE_ORDER = [
+    "tiny",
+    "small",
+    "medium",
+    "large",
+    "deep10m",
+    "sf1",
+    "sf10",
+    "tpch1",
+    "tpch10",
+    "lc10k",
+    "lc100k",
+    "lc1m",
+    "lc10m",
+]
 DEPLOYMENT_ORDER = {"embedded": 0, "server": 1}
 PRECISION_ORDER = {"int8": 0, "fp32": 1}
 
@@ -4809,6 +5456,7 @@ def _gen(text, *values):
 
 def _const(module, name):
     import importlib
+
     return getattr(importlib.import_module(module), name)
 
 
@@ -4822,18 +5470,18 @@ L3S_SECOND_PASS = (
     "Warm and gain come from a separate run of the same arms: one build per engine, then "
     "five more passes over a different half of the query set, so a warm number cannot be "
     "explained by the engine having already answered that exact query; gain is that run's "
-    "cold over its warm.")
+    "cold over its warm."
+)
 L3S_SECOND_PASS_100K = L3S_SECOND_PASS + " 100k has no second-pass run yet."
 
-OCT_DISK_NOTE = (
-    "Disk is what the workload left on disk, in GiB: the engine's writable layer plus its "
-    "volumes after the cell, minus the same engine's empty footprint.")
+OCT_DISK_NOTE = "Disk is what the workload left on disk, in GiB: the engine's writable layer plus its volumes after the cell, minus the same engine's empty footprint."
 OCT_DISK_DETAIL = (
     "A disk reading is taken after the queries, so it includes anything querying wrote; for "
     "a served row it is the server container alone, the client being only the driver. A "
     "server reading is taken once two samples agree within 1%, an embedded reading once on "
     "the stopped container. Neo4j's value includes the transaction-log files it preallocates "
-    "in 256 MiB steps, which is how Neo4j uses disk, so they stay in.")
+    "in 256 MiB steps, which is how Neo4j uses disk, so they stay in."
+)
 
 # LDBC's fair-use policy: the disclaimer wording is LDBC's own ("These are not LDBC Benchmark Results"). The tables
 # built from LDBC data are listed in LDBC_DERIVED_TABLES; page_check._check_ldbc_notice holds each of them to
@@ -4841,7 +5489,8 @@ OCT_DISK_DETAIL = (
 LDBC_NOTICE = (
     "These are not LDBC Benchmark Results. This table is derived from the LDBC Social Network Benchmark and credits the "
     "Linked Data Benchmark Council (LDBC) under CC BY 4.0; we ran it ourselves, it was not audited by an "
-    "LDBC-approved auditor, and LDBC has not endorsed it.")
+    "LDBC-approved auditor, and LDBC has not endorsed it."
+)
 LDBC_DEVIATIONS_LEAD = "How this differs from the LDBC standard:"
 LDBC_DERIVED_TABLES = ("l2", "l2olap", "restart")
 
@@ -4849,25 +5498,43 @@ LDBC_DERIVED_TABLES = ("l2", "l2olap", "restart")
 # third element "const" when the number is a lane or runner constant.
 OCT_PROSE = {
     "GLOBAL": {
-        "docker": ("Every engine runs in Docker under an identical cpuset and memory cap, one job at a time, on the same host.", []),
-        "memory": ("Peak memory is the largest amount an engine held as its own, added over every container a run used: the memory it allocated plus the shared memory it holds, a buffer pool for example. It leaves out the file cache the kernel keeps on the engine's behalf, for every engine alike, so it reads low for an engine that leaves its data in that cache instead of holding it.", []),
-        "defaults": ("Defaults first. Where a default would make the comparison meaningless, it is equalized and the override is disclosed rather than hidden.", []),
+        "docker": (
+            "Every engine runs in Docker under an identical cpuset and memory cap, one job at a time, on the same host.",
+            [],
+        ),
+        "memory": (
+            "Peak memory is the largest amount an engine held as its own, added over every container a run used: the memory it allocated plus the shared memory it holds, a buffer pool for example. It leaves out the file cache the kernel keeps on the engine's behalf, for every engine alike, so it reads low for an engine that leaves its data in that cache instead of holding it.",
+            [],
+        ),
+        "defaults": (
+            "Defaults first. Where a default would make the comparison meaningless, it is equalized and the override is disclosed rather than hidden.",
+            [],
+        ),
         "digest": ("Comparators are pinned by sha256 image digest, not by a floating tag.", []),
         # TWO DECLARATIONS WHERE THE MEASUREMENT DEPARTS FROM ARCADEDB'S OWN ADVICE (no number in either).
         # REMOVE WHEN: the instrument that follows this one changes the index order (index_order) or
         # stops pinning the initial heap of Elasticsearch and Neo4j while memory is measured (jvm_heap).
-        "index_order": ("ArcadeDB's maintainers advise creating indexes after a bulk load, and the ArcadeDB rows create most of "
-                        "theirs before it (the id, key and time-series key indexes and the sparse vector index) and build only the "
-                        "shipping-date index on documents and the dense vector indexes after it; no measurement here shows whether "
-                        "that order changes ArcadeDB's totals.", []),
-        "jvm_heap": ("The server engines that run on a JVM other than ArcadeDB (Elasticsearch and Neo4j) run with the initial heap pinned "
-                     "to the maximum heap, as their documentation recommends, although ArcadeDB's guidance is not to pin it when "
-                     "measuring memory; ArcadeDB, embedded and served, sets only the maximum heap, from the cell's memory budget, as its "
-                     "guidance for a fixed memory budget and its Python bindings document (the image-defaults ArcadeDB row sets none and "
-                     "runs the image's own), and QuestDB keeps its image's heap settings.", []),
+        "index_order": (
+            "ArcadeDB's maintainers advise creating indexes after a bulk load, and the ArcadeDB rows create most of "
+            "theirs before it (the id, key and time-series key indexes and the sparse vector index) and build only the "
+            "shipping-date index on documents and the dense vector indexes after it; no measurement here shows whether "
+            "that order changes ArcadeDB's totals.",
+            [],
+        ),
+        "jvm_heap": (
+            "The server engines that run on a JVM other than ArcadeDB (Elasticsearch and Neo4j) run with the initial heap pinned "
+            "to the maximum heap, as their documentation recommends, although ArcadeDB's guidance is not to pin it when "
+            "measuring memory; ArcadeDB, embedded and served, sets only the maximum heap, from the cell's memory budget, as its "
+            "guidance for a fixed memory budget and its Python bindings document (the image-defaults ArcadeDB row sets none and "
+            "runs the image's own), and QuestDB keeps its image's heap settings.",
+            [],
+        ),
         # THE PIN FOLLOWS THE CLAUSE IT PINS. The settle tolerance moved out of
         # the per-table disk note with the sentence that states it.
-        "disk_detail": (OCT_DISK_DETAIL, [(r"agree within (\d+)%", lambda P, rows: _const("runner", "DISK_SETTLE_TOL") * 100, "const")]),
+        "disk_detail": (
+            OCT_DISK_DETAIL,
+            [(r"agree within (\d+)%", lambda P, rows: _const("runner", "DISK_SETTLE_TOL") * 100, "const")],
+        ),
     },
     "*": {
         "disk": (OCT_DISK_NOTE, []),
@@ -4880,13 +5547,28 @@ OCT_PROSE = {
     # e4's explanatory sentences: neither states a measured quantity, so neither
     # carries a pin.
     "e4": {
-        "same_materialisation": ('All three deployments turn the answer into Python objects the same way, so the difference is how the database was deployed and not how we read the result.', []),
-        "same_machine": ('The separate container runs on the same machine, talking over the local network interface. It says what running the database beside your program costs, and says nothing about a database on another machine across a real network.', []),
+        "same_materialisation": (
+            "All three deployments turn the answer into Python objects the same way, so the difference is how the database was deployed and not how we read the result.",
+            [],
+        ),
+        "same_machine": (
+            "The separate container runs on the same machine, talking over the local network interface. It says what running the database beside your program costs, and says nothing about a database on another machine across a real network.",
+            [],
+        ),
     },
     "l3s": {
-        "recall": ("Recall is reported beside every latency: ArcadeDB quantizes posting weights to int8 by default, so a latency number without its recall is not comparable.", []),
-        "one_timer": ("ingest+index total s is one timer around inserting the documents and building the index; on this lane every engine builds its sparse index as it ingests, so there is no boundary to time separately. ingest+index vectors/s divides the document count by it.", []),
-        "es_pruning": ("Elasticsearch runs with index-time token pruning disabled. Its 9.x default prunes on thresholds tuned for a different model's vectors and costs recall on this corpus, which would have printed a quality gap belonging to that default rather than to the engine, and printed it in our favour.", []),
+        "recall": (
+            "Recall is reported beside every latency: ArcadeDB quantizes posting weights to int8 by default, so a latency number without its recall is not comparable.",
+            [],
+        ),
+        "one_timer": (
+            "ingest+index total s is one timer around inserting the documents and building the index; on this lane every engine builds its sparse index as it ingests, so there is no boundary to time separately. ingest+index vectors/s divides the document count by it.",
+            [],
+        ),
+        "es_pruning": (
+            "Elasticsearch runs with index-time token pruning disabled. Its 9.x default prunes on thresholds tuned for a different model's vectors and costs recall on this corpus, which would have printed a quality gap belonging to that default rather than to the engine, and printed it in our favour.",
+            [],
+        ),
         "second_pass": (L3S_SECOND_PASS, []),
         "second_pass_100k": (L3S_SECOND_PASS_100K, []),
         # THE THREE MULTI-MODEL ENGINES WITH NO SPARSE ARM, declared with the
@@ -4904,7 +5586,9 @@ OCT_PROSE = {
             "dimension (https://docs.arango.ai/arangodb/stable/indexes-and-search/indexing/working-with-indexes/vector-indexes/); "
             "its sparse option means an index that skips documents missing the attribute. Nothing "
             "indexes a sparse vector, so the sparse nearest-neighbour search this table times cannot "
-            "be expressed.", []),
+            "be expressed.",
+            [],
+        ),
         "no_sparse_mongodb": (
             "MongoDB has no row on this table. Its index types are single field, compound, multikey, "
             "wildcard, geospatial, hashed, text, clustered, and unique "
@@ -4914,7 +5598,9 @@ OCT_PROSE = {
             "(https://www.mongodb.com/docs/vector-search/indexes/vector-search-type/); the field types "
             "an index accepts are vector, filter, and autoEmbed, and none is a sparse or "
             "token-and-weight form. Nothing indexes a sparse vector, so the sparse nearest-neighbour "
-            "search this table times cannot be expressed.", []),
+            "search this table times cannot be expressed.",
+            [],
+        ),
         "no_sparse_surrealdb": (
             "SurrealDB has no row on this table. Its index types are the standard, unique, composite, "
             "count, full-text, HNSW, and DISKANN indexes, with brute force for an unindexed field and "
@@ -4923,114 +5609,254 @@ OCT_PROSE = {
             "(https://surrealdb.com/docs/surrealql/statements/define/indexes); the nearest-neighbour "
             "operator takes one dense array (https://surrealdb.com/docs/surrealql/operators). Nothing "
             "indexes a sparse vector, so the sparse nearest-neighbour search this table times cannot "
-            "be expressed.", []),
-        "ingest": ("Ingest paths: ArcadeDB embedded loads through the Java API (newDocument with int and float arrays) in 500-record transactions, then COMPACT INDEX; served binds 2,000-row INSERT ... CONTENT batches over HTTP with the tokens and weights as JSON arrays; Qdrant, Milvus, and Elasticsearch upsert or bulk-index in batches, then settle (Elasticsearch refresh and force-merge, Milvus flush and load); pgvector COPY FROM STDIN in sparsevec text form, then CREATE INDEX.",
-                   [(r"in (\d+)-record transactions", lambda P, rows: _const("l3_sparse", "INGEST_BATCH"), "const"),
-                    (r"binds ([\d,]+)-row INSERT", lambda P, rows: _const("l3_sparse", "ArcadeServer").load_batch, "const")]),
+            "be expressed.",
+            [],
+        ),
+        "ingest": (
+            "Ingest paths: ArcadeDB embedded loads through the Java API (newDocument with int and float arrays) in 500-record transactions, then COMPACT INDEX; served binds 2,000-row INSERT ... CONTENT batches over HTTP with the tokens and weights as JSON arrays; Qdrant, Milvus, and Elasticsearch upsert or bulk-index in batches, then settle (Elasticsearch refresh and force-merge, Milvus flush and load); pgvector COPY FROM STDIN in sparsevec text form, then CREATE INDEX.",
+            [
+                (r"in (\d+)-record transactions", lambda P, rows: _const("l3_sparse", "INGEST_BATCH"), "const"),
+                (r"binds ([\d,]+)-row INSERT", lambda P, rows: _const("l3_sparse", "ArcadeServer").load_batch, "const"),
+            ],
+        ),
     },
     "l3d": {
         # WHY AN ANGULAR DATASET IS MEASURED WITH EVERY ENGINE ON L2. A fair
         # question from a reader who knows this corpus. No number in it, so no pin.
-        "metric": ("Every engine searches this corpus with the same distance, squared Euclidean, "
-                   "although the corpus is one whose published neighbours were computed by angle. "
-                   "The two agree here: every vector and every query is scaled to unit length "
-                   "before anything is indexed, and once they are, ordering by Euclidean distance "
-                   "and ordering by angle produce the same list. So the recall column is measured "
-                   "against the dataset's own published neighbours, unchanged, while every engine "
-                   "runs one metric rather than each running its own -- which is what makes the "
-                   "latencies comparable at all.", []),
-        "cold": ("Cold p50 and p99 are the first timed pass over the query set after the index is built; a short untimed warm-up on held-out queries runs before it, so cold means an index that has not yet answered the timed queries, not a process that has done nothing. Warm columns, where present, are the passes after it.", []),
-        "degree": ("ArcadeDB's maxConnections is a Vamana per-layer degree, not hnswlib's M. Matching the parameter names would compare a half-degree graph against a full-degree one, so the graphs are matched by effect instead.", []),
-        "milvus": ("Milvus's dense rows run with segments sealed at 50% of the maximum segment size, where the image default is 12%, so a large ingest lands in the few-large-segments layout that Milvus's own compaction otherwise reaches at an unpredictable moment. One setting changed from the image's configuration; sparse rows are at the default. Milvus runs as the vendor's Docker Compose standalone (etcd, MinIO and Milvus as three containers) on Storage V2, its default; each row records its storage mode.",
-                   [(r"sealed at (\d+)%", lambda P, rows: _milvus_seal_proportion() * 100, "const"),
-                    (r"Storage V(\d)", lambda P, rows: int(_const("runner", "MILVUS_STORAGE").lstrip("v")), "const"),
-                    (r"image default is (\d+)%", lambda P, rows: _const("runner", "MILVUS_IMAGE_SEAL_PROPORTION") * 100, "const")]),
-        "ingest": ("Ingest paths: ArcadeDB embedded loads through the Python package's graph_batch with the WAL on, 10,000 vectors per commit, each vector as one Java float array, then CREATE INDEX ... LSM_VECTOR; served binds 2,000-row INSERT ... CONTENT batches over HTTP with each vector as a JSON array, then the same CREATE INDEX; Chroma add() in batches of 5,000; LanceDB an Arrow table then create_index; Qdrant upserts in batches; Milvus writes Parquet files to its MinIO with the vendor's bulk writer and runs one import job (file preparation, upload and the job are all inside the ingest time); DuckDB VSS and sqlite-vec executemany; pgvector COPY FROM STDIN then CREATE INDEX; Elasticsearch creates its index first and bulk-indexes the vectors in batches of 5,000, then refreshes and force-merges to one segment, all inside the build time; Memgraph loads UNWIND batches of 5,000 over bolt and then creates its vector index, which returns once it holds every node; FalkorDB loads UNWIND batches of 5,000 over the Redis protocol, creates its vector index, and waits until the index reports itself operational, which counts as index time; LadybugDB loads Arrow tables of up to 100,000 vectors with COPY and then builds its vector index; Neo4j loads then builds its vector index; MongoDB insert_many then its vector search index; ArangoDB import_bulk then its FAISS IVF index; SurrealDB inserts through its Python SDK under the HNSW index it defines first; the server builds that index in the background, so the served build time includes waiting until a query probe shows the index has caught up.",
-                   [(r"on, ([\d,]+) vectors per commit", lambda P, rows: _const("l3d_dense", "BATCH"), "const"),
-                    (r"binds ([\d,]+)-row INSERT", lambda P, rows: _const("l3d_dense", "ArcadeServer").load_batch, "const"),
-                    (r"batches of ([\d,]+); LanceDB", lambda P, rows: _const("l3d_dense", "CHROMA_BATCH"), "const"),
-                    # Elasticsearch, Memgraph, and FalkorDB take CHROMA_BATCH documents or rows per request;
-                    # LadybugDB's Arrow tables are BATCH * 10 rows (the pin is an expression, which is fine:
-                    # page_check._pin_check calls the function and compares the number it returns).
-                    (r"bulk-indexes the vectors in batches of ([\d,]+)", lambda P, rows: _const("l3d_dense", "CHROMA_BATCH"), "const"),
-                    (r"Memgraph loads UNWIND batches of ([\d,]+) over bolt", lambda P, rows: _const("l3d_dense", "CHROMA_BATCH"), "const"),
-                    (r"FalkorDB loads UNWIND batches of ([\d,]+) over the Redis", lambda P, rows: _const("l3d_dense", "CHROMA_BATCH"), "const"),
-                    (r"Arrow tables of up to ([\d,]+) vectors", lambda P, rows: _const("l3d_dense", "BATCH") * 10, "const")]),
+        "metric": (
+            "Every engine searches this corpus with the same distance, squared Euclidean, "
+            "although the corpus is one whose published neighbours were computed by angle. "
+            "The two agree here: every vector and every query is scaled to unit length "
+            "before anything is indexed, and once they are, ordering by Euclidean distance "
+            "and ordering by angle produce the same list. So the recall column is measured "
+            "against the dataset's own published neighbours, unchanged, while every engine "
+            "runs one metric rather than each running its own -- which is what makes the "
+            "latencies comparable at all.",
+            [],
+        ),
+        "cold": (
+            "Cold p50 and p99 are the first timed pass over the query set after the index is built; a short untimed warm-up on held-out queries runs before it, so cold means an index that has not yet answered the timed queries, not a process that has done nothing. Warm columns, where present, are the passes after it.",
+            [],
+        ),
+        "degree": (
+            "ArcadeDB's maxConnections is a Vamana per-layer degree, not hnswlib's M. Matching the parameter names would compare a half-degree graph against a full-degree one, so the graphs are matched by effect instead.",
+            [],
+        ),
+        "milvus": (
+            "Milvus's dense rows run with segments sealed at 50% of the maximum segment size, where the image default is 12%, so a large ingest lands in the few-large-segments layout that Milvus's own compaction otherwise reaches at an unpredictable moment. One setting changed from the image's configuration; sparse rows are at the default. Milvus runs as the vendor's Docker Compose standalone (etcd, MinIO and Milvus as three containers) on Storage V2, its default; each row records its storage mode.",
+            [
+                (r"sealed at (\d+)%", lambda P, rows: _milvus_seal_proportion() * 100, "const"),
+                (r"Storage V(\d)", lambda P, rows: int(_const("runner", "MILVUS_STORAGE").lstrip("v")), "const"),
+                (
+                    r"image default is (\d+)%",
+                    lambda P, rows: _const("runner", "MILVUS_IMAGE_SEAL_PROPORTION") * 100,
+                    "const",
+                ),
+            ],
+        ),
+        "ingest": (
+            "Ingest paths: ArcadeDB embedded loads through the Python package's graph_batch with the WAL on, 10,000 vectors per commit, each vector as one Java float array, then CREATE INDEX ... LSM_VECTOR; served binds 2,000-row INSERT ... CONTENT batches over HTTP with each vector as a JSON array, then the same CREATE INDEX; Chroma add() in batches of 5,000; LanceDB an Arrow table then create_index; Qdrant upserts in batches; Milvus writes Parquet files to its MinIO with the vendor's bulk writer and runs one import job (file preparation, upload and the job are all inside the ingest time); DuckDB VSS and sqlite-vec executemany; pgvector COPY FROM STDIN then CREATE INDEX; Elasticsearch creates its index first and bulk-indexes the vectors in batches of 5,000, then refreshes and force-merges to one segment, all inside the build time; Memgraph loads UNWIND batches of 5,000 over bolt and then creates its vector index, which returns once it holds every node; FalkorDB loads UNWIND batches of 5,000 over the Redis protocol, creates its vector index, and waits until the index reports itself operational, which counts as index time; LadybugDB loads Arrow tables of up to 100,000 vectors with COPY and then builds its vector index; Neo4j loads then builds its vector index; MongoDB insert_many then its vector search index; ArangoDB import_bulk then its FAISS IVF index; SurrealDB inserts through its Python SDK under the HNSW index it defines first; the server builds that index in the background, so the served build time includes waiting until a query probe shows the index has caught up.",
+            [
+                (r"on, ([\d,]+) vectors per commit", lambda P, rows: _const("l3d_dense", "BATCH"), "const"),
+                (r"binds ([\d,]+)-row INSERT", lambda P, rows: _const("l3d_dense", "ArcadeServer").load_batch, "const"),
+                (r"batches of ([\d,]+); LanceDB", lambda P, rows: _const("l3d_dense", "CHROMA_BATCH"), "const"),
+                # Elasticsearch, Memgraph, and FalkorDB take CHROMA_BATCH documents or rows per request;
+                # LadybugDB's Arrow tables are BATCH * 10 rows (the pin is an expression, which is fine:
+                # page_check._pin_check calls the function and compares the number it returns).
+                (
+                    r"bulk-indexes the vectors in batches of ([\d,]+)",
+                    lambda P, rows: _const("l3d_dense", "CHROMA_BATCH"),
+                    "const",
+                ),
+                (
+                    r"Memgraph loads UNWIND batches of ([\d,]+) over bolt",
+                    lambda P, rows: _const("l3d_dense", "CHROMA_BATCH"),
+                    "const",
+                ),
+                (
+                    r"FalkorDB loads UNWIND batches of ([\d,]+) over the Redis",
+                    lambda P, rows: _const("l3d_dense", "CHROMA_BATCH"),
+                    "const",
+                ),
+                (r"Arrow tables of up to ([\d,]+) vectors", lambda P, rows: _const("l3d_dense", "BATCH") * 10, "const"),
+            ],
+        ),
     },
     "l2": {
-        "projection": ("Every engine traverses the same persons-and-KNOWS projection, with edges stored in both directions.", []),
-        "ldbc_deviations": (LDBC_DEVIATIONS_LEAD + " the data is the persons-and-KNOWS projection of LDBC's published Interactive "
-                            "datasets at SF1 and SF10, without the messages, forums and tags; the seven operations are our own "
-                            "templates (point lookup, one hop, two hops, three hops filtered on the far end, insert, update and "
-                            "delete), not the Interactive complex, short or update queries; there is no LDBC driver, no operation "
-                            "mix, no throughput-at-target-latency run, no ACID or recovery test and no price/performance figure; "
-                            "the harness is our own Python code, and the engines are embedded in that process or served from "
-                            "containers under one fixed CPU set and memory cap, not a system under test as an audit describes it.", []),
-        "ingest": ("Ingest paths: ArcadeDB embedded loads through the Python package's graph_batch, the engine's bulk graph loader, with the WAL on, fed 5,000 records at a time; served streams the vertices and edges as JSONL to the HTTP batch endpoint with the WAL on; Neo4j and Memgraph UNWIND batches over bolt; FalkorDB the same UNWIND batches over the Redis protocol; LadybugDB COPY from CSV, its native bulk path; DuckPGQ registers each batch as an Arrow table and INSERT ... SELECTs from it into the Person and knows tables, then defines the property graph over them; PostgreSQL + AGE writes each vertex label and each edge label, the message half included, with one COPY ... FROM STDIN stream into AGE's own label tables, with the ids AGE's sequences would assign, then builds a btree on the Person id property and runs ANALYZE, all inside the build timer; ArangoDB import_bulk; MongoDB insert_many; SurrealDB inserts the persons through its Python SDK and the KNOWS edges as bulk relation inserts.",
-                   [(r"fed ([\d,]+) records at a time", lambda P, rows: _const("l2_graph", "INGEST_BATCH"), "const")]),
+        "projection": (
+            "Every engine traverses the same persons-and-KNOWS projection, with edges stored in both directions.",
+            [],
+        ),
+        "ldbc_deviations": (
+            LDBC_DEVIATIONS_LEAD + " the data is the persons-and-KNOWS projection of LDBC's published Interactive "
+            "datasets at SF1 and SF10, without the messages, forums and tags; the seven operations are our own "
+            "templates (point lookup, one hop, two hops, three hops filtered on the far end, insert, update and "
+            "delete), not the Interactive complex, short or update queries; there is no LDBC driver, no operation "
+            "mix, no throughput-at-target-latency run, no ACID or recovery test and no price/performance figure; "
+            "the harness is our own Python code, and the engines are embedded in that process or served from "
+            "containers under one fixed CPU set and memory cap, not a system under test as an audit describes it.",
+            [],
+        ),
+        "ingest": (
+            "Ingest paths: ArcadeDB embedded loads through the Python package's graph_batch, the engine's bulk graph loader, with the WAL on, fed 5,000 records at a time; served streams the vertices and edges as JSONL to the HTTP batch endpoint with the WAL on; Neo4j and Memgraph UNWIND batches over bolt; FalkorDB the same UNWIND batches over the Redis protocol; LadybugDB COPY from CSV, its native bulk path; DuckPGQ registers each batch as an Arrow table and INSERT ... SELECTs from it into the Person and knows tables, then defines the property graph over them; PostgreSQL + AGE writes each vertex label and each edge label, the message half included, with one COPY ... FROM STDIN stream into AGE's own label tables, with the ids AGE's sequences would assign, then builds a btree on the Person id property and runs ANALYZE, all inside the build timer; ArangoDB import_bulk; MongoDB insert_many; SurrealDB inserts the persons through its Python SDK and the KNOWS edges as bulk relation inserts.",
+            [(r"fed ([\d,]+) records at a time", lambda P, rows: _const("l2_graph", "INGEST_BATCH"), "const")],
+        ),
     },
     "l2olap": {
-        "ldbc_deviations": (LDBC_DEVIATIONS_LEAD + " the data is the full SF1 network of LDBC's published Interactive datasets, not a "
-                            "Business Intelligence dataset; the nine pattern-matching counts are LSQB's (the Labelled Subgraph "
-                            "Query Benchmark, which LDBC hosts), taken nearly verbatim from its published Cypher, with the "
-                            "friends-of-friends pair excluded at this size, and the other queries are our own; there is no LDBC "
-                            "Business Intelligence workload, driver, update microbatch, power or throughput test, no audit and no "
-                            "price/performance figure; the harness is our own Python code, and the engines are embedded in that "
-                            "process or served from containers under one fixed CPU set and memory cap.", []),
-        "gav": ("The Graph Analytical View is a copy of the graph that ArcadeDB builds in memory, laid out for questions that sweep the whole graph rather than follow a few links. Rows labelled GAV ran with it built, once, before any query was timed, and the view build column is what that took.", []),
+        "ldbc_deviations": (
+            LDBC_DEVIATIONS_LEAD + " the data is the full SF1 network of LDBC's published Interactive datasets, not a "
+            "Business Intelligence dataset; the nine pattern-matching counts are LSQB's (the Labelled Subgraph "
+            "Query Benchmark, which LDBC hosts), taken nearly verbatim from its published Cypher, with the "
+            "friends-of-friends pair excluded at this size, and the other queries are our own; there is no LDBC "
+            "Business Intelligence workload, driver, update microbatch, power or throughput test, no audit and no "
+            "price/performance figure; the harness is our own Python code, and the engines are embedded in that "
+            "process or served from containers under one fixed CPU set and memory cap.",
+            [],
+        ),
+        "gav": (
+            "The Graph Analytical View is a copy of the graph that ArcadeDB builds in memory, laid out for questions that sweep the whole graph rather than follow a few links. Rows labelled GAV ran with it built, once, before any query was timed, and the view build column is what that took.",
+            [],
+        ),
     },
     "e2atom": {
-        "trial": ("A trial writes the three products, kills the process between them, reopens, and checks whether every product is present or none. Torn means some but not all.", []),
+        "trial": (
+            "A trial writes the three products, kills the process between them, reopens, and checks whether every product is present or none. Torn means some but not all.",
+            [],
+        ),
     },
     "e2": {
-        "atomic": ("Atomic means all or nothing: the whole update happens, or none of it does, with no state in between that anyone can observe. One engine can promise that across a vector, a graph edge, and a document because they share a transaction. Qdrant and Neo4j cannot promise it to each other, because nothing spans the two.", []),
-        "interesting": ("So the interesting result here is not the speed. It is what a crash halfway through leaves behind, and the atomicity table below shows it: for each engine, how many interrupted writes left the store holding some but not all of the write after it was reopened. That is what this comparison exists to show.", []),
-        "disk_split": ("SurrealDB embedded runs on the SDK's SurrealKV store on disk and SurrealDB server on RocksDB, and each has its own disk reading.", []),
-        "ingest": ("ingest+index total s is one timer around loading the vertices and edges and creating the vector index. Ingest paths: ArcadeDB embedded loads with the Python package's graph_batch (5,000 records per commit, vertices then edges) and then CREATE INDEX ... LSM_VECTOR; served streams the products and edges as JSONL to the HTTP batch endpoint with the WAL on, then the same CREATE INDEX; SurrealDB embedded inserts through its Python SDK into the SDK's SurrealKV store on disk, and SurrealDB server through the same SDK over WebSocket onto RocksDB; Neo4j and the composed stack load the graph with UNWIND over bolt, and the composed stack upserts its vectors into Qdrant; Memgraph creates its pid index first, loads the products and then the edges with UNWIND batches of 5,000 rows over bolt, and builds its vector index over the loaded nodes; LadybugDB writes the products and the edges to CSV files, which is inside the timer, loads each file with COPY, and builds its vector index afterwards; DuckDB loads the products and the edges from Arrow tables with CREATE TABLE AS SELECT, creates a unique index on pid and a DuckPGQ property graph over the two tables, and builds its HNSW index last; the composed embedded stack loads three stores in one process: SQLite inserts the documents in 5,000-row transactions, LadybugDB loads the graph by COPY from CSV files (inside the timer), and LanceDB creates its table from one Arrow table, then a BTREE on pid and its IVF_HNSW_FLAT vector index; PostgreSQL + pgvector + AGE loads the products with COPY under a pgvector HNSW index and creates the graph with UNWIND inside Cypher; ArangoDB import_bulk; MongoDB insert_many.",
-                   [(r"graph_batch \(([\d,]+) records per commit", lambda P, rows: _const("e2_hybrid", "BATCH"), "const"),
-                    (r"UNWIND batches of ([\d,]+) rows over bolt", lambda P, rows: _const("e2_hybrid", "BATCH"), "const"),
-                    (r"documents in ([\d,]+)-row transactions", lambda P, rows: _const("e2_hybrid", "BATCH"), "const")]),
+        "atomic": (
+            "Atomic means all or nothing: the whole update happens, or none of it does, with no state in between that anyone can observe. One engine can promise that across a vector, a graph edge, and a document because they share a transaction. Qdrant and Neo4j cannot promise it to each other, because nothing spans the two.",
+            [],
+        ),
+        "interesting": (
+            "So the interesting result here is not the speed. It is what a crash halfway through leaves behind, and the atomicity table below shows it: for each engine, how many interrupted writes left the store holding some but not all of the write after it was reopened. That is what this comparison exists to show.",
+            [],
+        ),
+        "disk_split": (
+            "SurrealDB embedded runs on the SDK's SurrealKV store on disk and SurrealDB server on RocksDB, and each has its own disk reading.",
+            [],
+        ),
+        "ingest": (
+            "ingest+index total s is one timer around loading the vertices and edges and creating the vector index. Ingest paths: ArcadeDB embedded loads with the Python package's graph_batch (5,000 records per commit, vertices then edges) and then CREATE INDEX ... LSM_VECTOR; served streams the products and edges as JSONL to the HTTP batch endpoint with the WAL on, then the same CREATE INDEX; SurrealDB embedded inserts through its Python SDK into the SDK's SurrealKV store on disk, and SurrealDB server through the same SDK over WebSocket onto RocksDB; Neo4j and the composed stack load the graph with UNWIND over bolt, and the composed stack upserts its vectors into Qdrant; Memgraph creates its pid index first, loads the products and then the edges with UNWIND batches of 5,000 rows over bolt, and builds its vector index over the loaded nodes; LadybugDB writes the products and the edges to CSV files, which is inside the timer, loads each file with COPY, and builds its vector index afterwards; DuckDB loads the products and the edges from Arrow tables with CREATE TABLE AS SELECT, creates a unique index on pid and a DuckPGQ property graph over the two tables, and builds its HNSW index last; the composed embedded stack loads three stores in one process: SQLite inserts the documents in 5,000-row transactions, LadybugDB loads the graph by COPY from CSV files (inside the timer), and LanceDB creates its table from one Arrow table, then a BTREE on pid and its IVF_HNSW_FLAT vector index; PostgreSQL + pgvector + AGE loads the products with COPY under a pgvector HNSW index and creates the graph with UNWIND inside Cypher; ArangoDB import_bulk; MongoDB insert_many.",
+            [
+                (r"graph_batch \(([\d,]+) records per commit", lambda P, rows: _const("e2_hybrid", "BATCH"), "const"),
+                (r"UNWIND batches of ([\d,]+) rows over bolt", lambda P, rows: _const("e2_hybrid", "BATCH"), "const"),
+                (r"documents in ([\d,]+)-row transactions", lambda P, rows: _const("e2_hybrid", "BATCH"), "const"),
+            ],
+        ),
     },
     "l4": {
-        "settle": ("No engine settles inside the ingest timer. QuestDB's WAL apply runs after the clock stops, and the newest-reading query is asked unbounded on every engine, so the unsealed tail a scan walks costs the same everywhere. Sealing the write buffer makes the aggregation faster and the last-point query slower, and settling only ours would have been a one-sided advantage.", []),
-        "settle_rows": ("No engine settles inside the ingest timer. QuestDB's WAL apply runs after the clock stops, and the newest-reading query is asked unbounded on every engine, so the unsealed tail a scan walks costs the same everywhere. Sealing the write buffer makes the aggregation faster and the last-point query slower, and settling only ours would have been a one-sided advantage. Rows that record a settle time did that settling after the timer stopped.", []),
-        "schema": ("One tag and three fields, not the ten and ten the TSBS cpu schema defines. The reduction is applied identically to every engine, so the comparison is internally fair, but it is not the full benchmark.", []),
-        "newest": ("Newest reading means the most recent value each sensor has reported, which is what a monitoring dashboard asks for when it shows the current state of a fleet. TSBS calls this query last-point. It is run without a time bound; the same query bounded to the past hour is measured beside it and kept on the row rather than printed.", []),
-        "ingest": ("Ingest paths: the ArcadeDB document path bulk-inserts through the Python package in batched transactions (embedded) or posts INSERT ... CONTENT batches over HTTP (served); the native TIMESERIES type takes columns through the async executor's append_samples (embedded) or InfluxDB line protocol at /api/v1/ts/{db}/write (served); DuckDB inserts an Arrow table; QuestDB takes line protocol over TCP; SQLite executemany in batched transactions; MongoDB insert_many in batches into a time-series collection; TimescaleDB COPY into a hypertable and PostgreSQL COPY into an ordinary table, each as one stream followed by a (host, ts) index and an ANALYZE, all inside the ingest timer; ArangoDB import_bulk; SurrealDB inserts through its Python SDK.", []),
+        "settle": (
+            "No engine settles inside the ingest timer. QuestDB's WAL apply runs after the clock stops, and the newest-reading query is asked unbounded on every engine, so the unsealed tail a scan walks costs the same everywhere. Sealing the write buffer makes the aggregation faster and the last-point query slower, and settling only ours would have been a one-sided advantage.",
+            [],
+        ),
+        "settle_rows": (
+            "No engine settles inside the ingest timer. QuestDB's WAL apply runs after the clock stops, and the newest-reading query is asked unbounded on every engine, so the unsealed tail a scan walks costs the same everywhere. Sealing the write buffer makes the aggregation faster and the last-point query slower, and settling only ours would have been a one-sided advantage. Rows that record a settle time did that settling after the timer stopped.",
+            [],
+        ),
+        "schema": (
+            "One tag and three fields, not the ten and ten the TSBS cpu schema defines. The reduction is applied identically to every engine, so the comparison is internally fair, but it is not the full benchmark.",
+            [],
+        ),
+        "newest": (
+            "Newest reading means the most recent value each sensor has reported, which is what a monitoring dashboard asks for when it shows the current state of a fleet. TSBS calls this query last-point. It is run without a time bound; the same query bounded to the past hour is measured beside it and kept on the row rather than printed.",
+            [],
+        ),
+        "ingest": (
+            "Ingest paths: the ArcadeDB document path bulk-inserts through the Python package in batched transactions (embedded) or posts INSERT ... CONTENT batches over HTTP (served); the native TIMESERIES type takes columns through the async executor's append_samples (embedded) or InfluxDB line protocol at /api/v1/ts/{db}/write (served); DuckDB inserts an Arrow table; QuestDB takes line protocol over TCP; SQLite executemany in batched transactions; MongoDB insert_many in batches into a time-series collection; TimescaleDB COPY into a hypertable and PostgreSQL COPY into an ordinary table, each as one stream followed by a (host, ts) index and an ANALYZE, all inside the ingest timer; ArangoDB import_bulk; SurrealDB inserts through its Python SDK.",
+            [],
+        ),
     },
     "lifecycle": {
-        "session": ("The SESSION is open + action + close. Reporting open and close alone hides work triggered between them.", []),
-        "engine_start": ("Engine start ms is the start_jvm() call on the JVM build, and the library load with the creation of the isolate on the native build; the two steps are the engine's own start, which is why they share a column.", []),
-        "cold_start": ("Cold start is measured in a fresh subprocess and reported beside every session number, because a millisecond open inside a process that takes half a second to reach its first database call is not a millisecond to whoever launched it.", []),
-        "clean_close": ("A clean close should be O(what was written), not O(what is stored): write nothing and closing should cost the same at 10k documents and 10M.", []),
-        "server_rows": ("Server rows have no JVM start, first open, or cold process: the server is already running when the probe connects, so those three columns describe the embedded process only. The session columns are measured for both.", []),
+        "session": (
+            "The SESSION is open + action + close. Reporting open and close alone hides work triggered between them.",
+            [],
+        ),
+        "engine_start": (
+            "Engine start ms is the start_jvm() call on the JVM build, and the library load with the creation of the isolate on the native build; the two steps are the engine's own start, which is why they share a column.",
+            [],
+        ),
+        "cold_start": (
+            "Cold start is measured in a fresh subprocess and reported beside every session number, because a millisecond open inside a process that takes half a second to reach its first database call is not a millisecond to whoever launched it.",
+            [],
+        ),
+        "clean_close": (
+            "A clean close should be O(what was written), not O(what is stored): write nothing and closing should cost the same at 10k documents and 10M.",
+            [],
+        ),
+        "server_rows": (
+            "Server rows have no JVM start, first open, or cold process: the server is already running when the probe connects, so those three columns describe the embedded process only. The session columns are measured for both.",
+            [],
+        ),
         # BUGS F159: l5_lifecycle.cycle() reads LSMVectorIndex.getStats() for the vector situation after
         # the action timer stops and before close(). The read is untimed, but it raises the close it
         # precedes, so the embedded dense-vector "open and close" cell is not a session that touched
         # nothing. No number here: the split is not measured on the benchmark host. Retires with CAMPAIGN
         # section 7 row 22 (the read moves to an untimed cycle).
-        "vector_stats": ("ArcadeDB's embedded dense-vector rows read the index's statistics just before close, to record whether a rebuild ran. The read is outside the timers, but on this engine build it raises the cost of the close that follows it, so that row's open and close figure is an upper bound for a session that touches nothing.", []),
+        "vector_stats": (
+            "ArcadeDB's embedded dense-vector rows read the index's statistics just before close, to record whether a rebuild ran. The read is outside the timers, but on this engine build it raises the cost of the close that follows it, so that row's open and close figure is an upper bound for a session that touches nothing.",
+            [],
+        ),
         # The lead of the declared-situations sentences (one per engine, built in _lifecycle_table).
-        "declared": ("An engine with no row for a situation cannot build it, and its adapter says so rather than leaving the row blank; the declared row keeps the statement the adapter tried and the engine's own answer.", []),
-        "surreal_rows": ("SurrealDB rows have no JVM start: the SurrealDB core is a compiled extension that the Python import loads, so there is no runtime to start apart from the import. Their first open is the first open with the SDK already imported, and their cold process is interpreter start, import, open, and close, the same span the ArcadeDB embedded rows time. SurrealDB's time-series row is a plain table of timestamped records, the footing its time-series rows elsewhere on this page run on, because the engine has no time-series type.", []),
+        "declared": (
+            "An engine with no row for a situation cannot build it, and its adapter says so rather than leaving the row blank; the declared row keeps the statement the adapter tried and the engine's own answer.",
+            [],
+        ),
+        "surreal_rows": (
+            "SurrealDB rows have no JVM start: the SurrealDB core is a compiled extension that the Python import loads, so there is no runtime to start apart from the import. Their first open is the first open with the SDK already imported, and their cold process is interpreter start, import, open, and close, the same span the ArcadeDB embedded rows time. SurrealDB's time-series row is a plain table of timestamped records, the footing its time-series rows elsewhere on this page run on, because the engine has no time-series type.",
+            [],
+        ),
         # The other in-process engines (row 40, l5_lifecycle_embedded): facts about each engine's
         # session, not numbers, so no pins. Printed only when that engine's rows are on the table.
-        "ladybug_rows": ("LadybugDB's documents, graph, and time-series rows each carry one index that ArcadeDB's do not: a LadybugDB node table must have a primary key, and the engine keeps a hash index on it. Its time-series row is a plain table of timestamped rows keyed on the timestamp.", []),
-        "chroma_rows": ("A Chroma open is the client plus a handle on each collection the database holds, which is what ArcadeDB's open does with its schema, and Chroma loads a collection's HNSW index on its first query. Every Chroma record carries an embedding, so the scratch collection that the empty row writes into holds one-dimensional vectors.", []),
-        "lance_rows": ("A LanceDB open is the connection plus a handle on each table the database holds. LanceDB has no close for a session like this one: the connection has none, a table's only close drains writers that its appends never open, and each write commits a new table version as it is made, so its close column times the session dropping its handles. Its dense-vector index is IVF_HNSW_FLAT, unquantized like every dense-vector index on this table.", []),
-        "sqlitevec_rows": ("sqlite-vec's dense-vector row is an exact scan: vec0 builds no approximate index, so its query reads every vector and there is no index to drop. It runs inside SQLite under WAL with synchronous=NORMAL, as every SQLite arm on this page does.", []),
+        "ladybug_rows": (
+            "LadybugDB's documents, graph, and time-series rows each carry one index that ArcadeDB's do not: a LadybugDB node table must have a primary key, and the engine keeps a hash index on it. Its time-series row is a plain table of timestamped rows keyed on the timestamp.",
+            [],
+        ),
+        "chroma_rows": (
+            "A Chroma open is the client plus a handle on each collection the database holds, which is what ArcadeDB's open does with its schema, and Chroma loads a collection's HNSW index on its first query. Every Chroma record carries an embedding, so the scratch collection that the empty row writes into holds one-dimensional vectors.",
+            [],
+        ),
+        "lance_rows": (
+            "A LanceDB open is the connection plus a handle on each table the database holds. LanceDB has no close for a session like this one: the connection has none, a table's only close drains writers that its appends never open, and each write commits a new table version as it is made, so its close column times the session dropping its handles. Its dense-vector index is IVF_HNSW_FLAT, unquantized like every dense-vector index on this table.",
+            [],
+        ),
+        "sqlitevec_rows": (
+            "sqlite-vec's dense-vector row is an exact scan: vec0 builds no approximate index, so its query reads every vector and there is no index to drop. It runs inside SQLite under WAL with synchronous=NORMAL, as every SQLite arm on this page does.",
+            [],
+        ),
     },
     "durability": {
-        "pairs": ("Each row is one engine running ONE operation twice: once where a commit returns without waiting for the disk, which is the setting every other table on this page reports, and once where the commit waits for the log to be flushed and synced. Nothing else about the cell changes.", []),
-        "every_write": ("Every timed write on the page is here: the six document operations, the three graph writes, and the cross-model transaction. Read down the operations for one engine rather than across the engines for one operation, because what the setting costs is a property of the engine's commit and the rest of the page already compares the engines.", []),
-        "read_control": ("The read is the control, and it is the row that makes the rest readable: it runs in both cells like everything else and commits nothing, so it is what the writes are moving against.", []),
-        "size_column": ("The Size column starts with the size class, small or large, and names the operation rather than a corpus size, and for the cross-model transaction the catalog size as well: the three lanes that time a write do not write the same thing, so each engine is compared only against the engines running its own operation at its own size class.", []),
-        "cell_property": ("The setting is a property of the cell, not a second measurement inside one: it lives on the database or on the server for most of these engines, so each pair of numbers is two runs.", []),
-        "ratio": ("The ratio is what the strict setting costs on that engine for that operation. The document and graph operations write the same few records whatever the corpus holds, so each row pools every corpus size of its size class that its lane ran it at; the cross-model transaction searches and expands over the whole catalog, so it has one row per catalog size and its ratio holds at that size. It is not a claim about any other write. A large ratio is not a slow engine: it is an engine whose relaxed path was fast, measured against a flush that costs what a flush costs.", []),
+        "pairs": (
+            "Each row is one engine running ONE operation twice: once where a commit returns without waiting for the disk, which is the setting every other table on this page reports, and once where the commit waits for the log to be flushed and synced. Nothing else about the cell changes.",
+            [],
+        ),
+        "every_write": (
+            "Every timed write on the page is here: the six document operations, the three graph writes, and the cross-model transaction. Read down the operations for one engine rather than across the engines for one operation, because what the setting costs is a property of the engine's commit and the rest of the page already compares the engines.",
+            [],
+        ),
+        "read_control": (
+            "The read is the control, and it is the row that makes the rest readable: it runs in both cells like everything else and commits nothing, so it is what the writes are moving against.",
+            [],
+        ),
+        "size_column": (
+            "The Size column starts with the size class, small or large, and names the operation rather than a corpus size, and for the cross-model transaction the catalog size as well: the three lanes that time a write do not write the same thing, so each engine is compared only against the engines running its own operation at its own size class.",
+            [],
+        ),
+        "cell_property": (
+            "The setting is a property of the cell, not a second measurement inside one: it lives on the database or on the server for most of these engines, so each pair of numbers is two runs.",
+            [],
+        ),
+        "ratio": (
+            "The ratio is what the strict setting costs on that engine for that operation. The document and graph operations write the same few records whatever the corpus holds, so each row pools every corpus size of its size class that its lane ran it at; the cross-model transaction searches and expands over the whole catalog, so it has one row per catalog size and its ratio holds at that size. It is not a claim about any other write. A large ratio is not a slow engine: it is an engine whose relaxed path was fast, measured against a flush that costs what a flush costs.",
+            [],
+        ),
     },
     "docs_oltp": {
-        "ingest": ("Ingest paths: DuckDB and ArcadeDB embedded load whole frames, DuckDB with CREATE TABLE AS SELECT from in-memory frames and ArcadeDB embedded through the Python package's insert_columns, which hands each batch of the file to the engine as whole columns and builds the documents in Java; ArcadeDB served binds 2,000-row INSERT ... CONTENT batches over HTTP; PostgreSQL COPY FROM STDIN, SQLite executemany, MongoDB insert_many, ArangoDB import_bulk, and SurrealDB's Python SDK are fed row by row.",
-                   [(r"binds ([\d,]+)-row INSERT", lambda P, rows: _const("l1_tpc", "ArcadeServerTPC").load_batch, "const")]),
+        "ingest": (
+            "Ingest paths: DuckDB and ArcadeDB embedded load whole frames, DuckDB with CREATE TABLE AS SELECT from in-memory frames and ArcadeDB embedded through the Python package's insert_columns, which hands each batch of the file to the engine as whole columns and builds the documents in Java; ArcadeDB served binds 2,000-row INSERT ... CONTENT batches over HTTP; PostgreSQL COPY FROM STDIN, SQLite executemany, MongoDB insert_many, ArangoDB import_bulk, and SurrealDB's Python SDK are fed row by row.",
+            [(r"binds ([\d,]+)-row INSERT", lambda P, rows: _const("l1_tpc", "ArcadeServerTPC").load_batch, "const")],
+        ),
     },
 }
 OCT_PROSE["docs_olap"] = {"ingest": OCT_PROSE["docs_oltp"]["ingest"]}
@@ -5043,42 +5869,64 @@ OCT_PROSE["docs_olap"]["no_joins"] = (
     "None of these queries joins two tables. Q1 and Q6 are TPC-H's own and read the line-item table alone, and the others were "
     "chosen so that every engine could answer them without a join, because ArcadeDB's SQL has no ad hoc join (its "
     "relationships are links stored on the records). TPC-H's other queries all join tables and are not run, so this table "
-    "measures no join.", [])
+    "measures no join.",
+    [],
+)
 
 # The server restart (DECISIONS #139 item 2). Facts about the protocol, no
 # numbers, so no pins: the counts (cycles, batch size) are on every row.
 OCT_PROSE["restart"] = {
-    "ldbc_deviations": (LDBC_DEVIATIONS_LEAD + " the graph rows restart an engine holding the persons-and-KNOWS projection of LDBC's "
-                        "published Interactive datasets at SF1 and SF10, and a restart time is not an LDBC measure; no LDBC "
-                        "workload, driver, audit or price/performance figure is involved, and the harness is our own Python code. "
-                        "The documents, vector and time series rows contain no LDBC data.", []),
-    "what": ("A served engine has no open or close of its own to time, so this table times what it has instead: a "
-             "restart. Each engine is stopped the way its own image stops it, started again on the same data in the "
-             "same container, and timed until a fixed read answers exactly as it did before the stop. Start is the "
-             "time until the engine answers a liveness call; first answer is the time from there to the right answer.", []),
-    "stops": ("A stop is timed from the stop signal to the process gone, twice: after a session that wrote nothing, "
-              "and after one that wrote a fixed batch of records, each committed. A clean stop should cost what was "
-              "written, not what is stored, so it should not grow with the size of the data. Every batch written "
-              "before a stop is read back after the restart that follows it, so no engine's stop number comes from "
-              "losing writes.", []),
-    "warm_cache": ("These are process restarts on the same machine, the case of an upgrade, a configuration change, "
-                   "or a crash: the host still holds the engine's files in its page cache, so the restart reads them "
-                   "from memory. A restart after a reboot reads them from disk and would be slower for every engine.", []),
-    "durability": ("Each engine runs at the durability its own table runs it at: the relaxed setting where that table "
-                   "times writes (documents, graph, and time series), and the engine's default for the vector servers, "
-                   "whose table times only a load and sets none. So a stop after writes flushes what that setting left "
-                   "unflushed, and each row records the setting as `durability`.", []),
-    "models": ("Each engine restarts on one model's data, loaded by that model's own table, and is compared only with "
-               "the engines on the same data: the size column names the model. ArcadeDB's server runs all four. "
-               "PostgreSQL stands for the pgvector, Apache AGE, and TimescaleDB arms, which run the same server and "
-               "rebuild nothing in memory at start.", []),
+    "ldbc_deviations": (
+        LDBC_DEVIATIONS_LEAD + " the graph rows restart an engine holding the persons-and-KNOWS projection of LDBC's "
+        "published Interactive datasets at SF1 and SF10, and a restart time is not an LDBC measure; no LDBC "
+        "workload, driver, audit or price/performance figure is involved, and the harness is our own Python code. "
+        "The documents, vector and time series rows contain no LDBC data.",
+        [],
+    ),
+    "what": (
+        "A served engine has no open or close of its own to time, so this table times what it has instead: a "
+        "restart. Each engine is stopped the way its own image stops it, started again on the same data in the "
+        "same container, and timed until a fixed read answers exactly as it did before the stop. Start is the "
+        "time until the engine answers a liveness call; first answer is the time from there to the right answer.",
+        [],
+    ),
+    "stops": (
+        "A stop is timed from the stop signal to the process gone, twice: after a session that wrote nothing, "
+        "and after one that wrote a fixed batch of records, each committed. A clean stop should cost what was "
+        "written, not what is stored, so it should not grow with the size of the data. Every batch written "
+        "before a stop is read back after the restart that follows it, so no engine's stop number comes from "
+        "losing writes.",
+        [],
+    ),
+    "warm_cache": (
+        "These are process restarts on the same machine, the case of an upgrade, a configuration change, "
+        "or a crash: the host still holds the engine's files in its page cache, so the restart reads them "
+        "from memory. A restart after a reboot reads them from disk and would be slower for every engine.",
+        [],
+    ),
+    "durability": (
+        "Each engine runs at the durability its own table runs it at: the relaxed setting where that table "
+        "times writes (documents, graph, and time series), and the engine's default for the vector servers, "
+        "whose table times only a load and sets none. So a stop after writes flushes what that setting left "
+        "unflushed, and each row records the setting as `durability`.",
+        [],
+    ),
+    "models": (
+        "Each engine restarts on one model's data, loaded by that model's own table, and is compared only with "
+        "the engines on the same data: the size column names the model. ArcadeDB's server runs all four. "
+        "PostgreSQL stands for the pgvector, Apache AGE, and TimescaleDB arms, which run the same server and "
+        "rebuild nothing in memory at start.",
+        [],
+    ),
 }
 OCT_PROSE["l2olap"]["ingest"] = OCT_PROSE["l2"]["ingest"]
 OCT_PROSE["l2olap"]["lsqb_excluded"] = (
     "LSQB Q6 and Q9 were left out at this size after the first analytics run here, in which ArcadeDB embedded's cell ran past "
     "its cap because of the first run of Q6. A projection of every engine's numbers from a small slice of the graph then said "
     "that leaving the two queries out would let eight engines finish inside the cap, ArcadeDB's embedded and server arms among "
-    "them, and the two were not kept as censored columns.", [])
+    "them, and the two were not kept as censored columns.",
+    [],
+)
 
 # The registered sentences each table opens with, in order. Sentences
 # that depend on which engines are on the table are added by _oct_conditions.
@@ -5107,10 +5955,24 @@ def _R(table_id, key):
     return entry[0]
 
 
-_WORDS = {1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five",
-          6: "Six", 7: "Seven", 8: "Eight", 9: "Nine", 10: "Ten",
-          11: "Eleven", 12: "Twelve", 13: "Thirteen", 14: "Fourteen",
-          15: "Fifteen", 16: "Sixteen"}
+_WORDS = {
+    1: "One",
+    2: "Two",
+    3: "Three",
+    4: "Four",
+    5: "Five",
+    6: "Six",
+    7: "Seven",
+    8: "Eight",
+    9: "Nine",
+    10: "Ten",
+    11: "Eleven",
+    12: "Twelve",
+    13: "Thirteen",
+    14: "Fourteen",
+    15: "Fifteen",
+    16: "Sixteen",
+}
 
 # What each timed query or operation asks, in plain words, keyed by the page's
 # own column label with its statistic stripped. The sentence is generated
@@ -5118,41 +5980,53 @@ _WORDS = {1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five",
 # query dropped from one stops being described: a typed sentence said
 # "three questions" under a five-query table.
 QUERY_WORDS = {
-    "l2olap": ("questions, each asked of the whole graph", "All times are milliseconds.", {
-        "average friend age": "for every city, the average age of the friends of the people who live there",
-        "friends in same city": "how many friendships connect two people in the same city",
-        "most friends": "which people have the highest number of friends",
-        "degree distribution": "how many people have each number of friends, counted over every edge in the graph",
-        "triangle count": "how many sets of three people are all friends with one another, each triangle counted once",
-        "LSQB Q1": "LSQB's first query, the eight-label chain: a country, a city in it, a person living there, a forum that person belongs to, a post in that forum, a comment replying to the post, the comment's tag, and the tag's class, every match counted",
-        "LSQB Q2": "LSQB's second query: pairs of friends where one wrote a comment replying to a post the other wrote",
-        "LSQB Q3": "LSQB's third query: three people who all live in the same country and are all friends with one another, each ordering counted",
-        "LSQB Q4": "LSQB's fourth query: a tagged message with its creator, a person who liked it, and a comment replying to it, every combination counted",
-        "LSQB Q5": "LSQB's fifth query: a tagged message and a reply to it carrying a different tag",
-        "LSQB Q6": "LSQB's sixth query: a friend of a friend and that far person's tag interests, the two ends being different people",
-        "LSQB Q7": "LSQB's seventh query, the fourth with the liker and the reply optional, so a tagged message with neither still counts once per creator",
-        "LSQB Q8": "LSQB's eighth query, the fifth where the reply does not also carry the message's own tag",
-        "LSQB Q9": "LSQB's ninth query, the sixth where the two people at the ends are not themselves friends",
-    }),
-    "docs_olap": ("analytical queries, each over the whole line-item table", "All times are milliseconds.", {
-        # "Nearly every": Q1 keeps the line items shipped on or before its
-        # cutoff date, which is almost all of them, not all of them.
-        "Q1": "TPC-H's own Q1, the pricing summary: it groups and aggregates nearly every line item, so it measures a full scan",
-        # The lane's Q6 also returns `count(*) AS n` (l1_tpc.OLAP_DIGEST,
-        # DECISIONS #94), so it is TPC-H Q6 plus a row count, not Q6 itself.
-        "Q6": "TPC-H Q6, the forecasting revenue change, with a row count added: it sums one column under a narrow filter, so it measures how well an engine skips what it does not need",
-        "top parts": "the ten parts with the highest revenue, a group-by over every line item with a sort and a limit",
-        "ship mode": "how many line items went by each ship mode, a group-by over the whole table",
-        "by month": "revenue by month of shipment, a group-by on a date expression",
-    }),
-    "docs_oltp": ("transactional operations", "OLTP ops/s is the rate of the two TPC-C transactions together; the four single-record operations are timed one at a time.", {
-        "new-order": "TPC-C's checkout transaction: it reads a customer and a warehouse, inserts an order with its line items, and updates stock, all in one transaction",
-        "payment": "TPC-C's payment against one of the orders new-order just placed, chosen at random: the order is read, marked paid, and the payment inserted, in one transaction",
-        "insert": "one record inserted by key",
-        "read": "one record read back by key",
-        "update": "one record's quantity updated by key",
-        "delete": "one record deleted by key",
-    }),
+    "l2olap": (
+        "questions, each asked of the whole graph",
+        "All times are milliseconds.",
+        {
+            "average friend age": "for every city, the average age of the friends of the people who live there",
+            "friends in same city": "how many friendships connect two people in the same city",
+            "most friends": "which people have the highest number of friends",
+            "degree distribution": "how many people have each number of friends, counted over every edge in the graph",
+            "triangle count": "how many sets of three people are all friends with one another, each triangle counted once",
+            "LSQB Q1": "LSQB's first query, the eight-label chain: a country, a city in it, a person living there, a forum that person belongs to, a post in that forum, a comment replying to the post, the comment's tag, and the tag's class, every match counted",
+            "LSQB Q2": "LSQB's second query: pairs of friends where one wrote a comment replying to a post the other wrote",
+            "LSQB Q3": "LSQB's third query: three people who all live in the same country and are all friends with one another, each ordering counted",
+            "LSQB Q4": "LSQB's fourth query: a tagged message with its creator, a person who liked it, and a comment replying to it, every combination counted",
+            "LSQB Q5": "LSQB's fifth query: a tagged message and a reply to it carrying a different tag",
+            "LSQB Q6": "LSQB's sixth query: a friend of a friend and that far person's tag interests, the two ends being different people",
+            "LSQB Q7": "LSQB's seventh query, the fourth with the liker and the reply optional, so a tagged message with neither still counts once per creator",
+            "LSQB Q8": "LSQB's eighth query, the fifth where the reply does not also carry the message's own tag",
+            "LSQB Q9": "LSQB's ninth query, the sixth where the two people at the ends are not themselves friends",
+        },
+    ),
+    "docs_olap": (
+        "analytical queries, each over the whole line-item table",
+        "All times are milliseconds.",
+        {
+            # "Nearly every": Q1 keeps the line items shipped on or before its
+            # cutoff date, which is almost all of them, not all of them.
+            "Q1": "TPC-H's own Q1, the pricing summary: it groups and aggregates nearly every line item, so it measures a full scan",
+            # The lane's Q6 also returns `count(*) AS n` (l1_tpc.OLAP_DIGEST,
+            # DECISIONS #94), so it is TPC-H Q6 plus a row count, not Q6 itself.
+            "Q6": "TPC-H Q6, the forecasting revenue change, with a row count added: it sums one column under a narrow filter, so it measures how well an engine skips what it does not need",
+            "top parts": "the ten parts with the highest revenue, a group-by over every line item with a sort and a limit",
+            "ship mode": "how many line items went by each ship mode, a group-by over the whole table",
+            "by month": "revenue by month of shipment, a group-by on a date expression",
+        },
+    ),
+    "docs_oltp": (
+        "transactional operations",
+        "OLTP ops/s is the rate of the two TPC-C transactions together; the four single-record operations are timed one at a time.",
+        {
+            "new-order": "TPC-C's checkout transaction: it reads a customer and a warehouse, inserts an order with its line items, and updates stock, all in one transaction",
+            "payment": "TPC-C's payment against one of the orders new-order just placed, chosen at random: the order is read, marked paid, and the payment inserted, in one transaction",
+            "insert": "one record inserted by key",
+            "read": "one record read back by key",
+            "update": "one record's quantity updated by key",
+            "delete": "one record deleted by key",
+        },
+    ),
 }
 
 
@@ -5190,6 +6064,7 @@ def _entry_rows(e, lane, wl, exact_only=False):
     """The frozen rows behind a table entry: its arm, at its own scale (or, when `exact_only` is
     off and none match, at any scale of the lane). Shared by the heap column and the memory
     notes, so they cannot read different rows."""
+
     # SCALE-EXACT FIRST, THEN THE LANE. The cell's own scale is the right
     # match and is what most tables need, but some take their memory figure
     # from an overlay rather than from the lane's rows (the dense table's
@@ -5217,8 +6092,14 @@ def _entry_rows(e, lane, wl, exact_only=False):
         return "(" not in dn and str(_eb).startswith(dn + " (")
 
     # one build's rows behind one build's entry (an entry that names no build reads every row of its arm)
-    _match = lambda r: (r.get("lane") == lane and (not wl or r.get("workload") == wl)
-                        and _same_arm(r) and (not e.get("build") or _arm_build(r) == e["build"]))
+    def _match(r):
+        return (
+            r.get("lane") == lane
+            and (not wl or r.get("workload") == wl)
+            and _same_arm(r)
+            and (not e.get("build") or _arm_build(r) == e["build"])
+        )
+
     rs = [r for r in _FROZEN_ROWS if _match(r) and str(r.get("scale")) == str(e.get("scale"))]
     if not rs and not exact_only:
         rs = [r for r in _FROZEN_ROWS if _match(r)]
@@ -5232,8 +6113,12 @@ def _entry_heaps(e, lane, wl, exact_only=False):
     rs = _entry_rows(e, lane, wl, exact_only)
     heaps = {str(r.get("heap") or r.get("server_heap") or _jvm_reported_heap(r) or "").strip() for r in rs}
     # A heap in MiB (Neo4j's own tool recommends 3600m, DECISIONS #202) is read as the GiB it is.
-    heaps = {(f"{float(h[:-1]) / 1024:.2f}".rstrip("0").rstrip(".") + "g")
-             if h and h[-1].lower() == "m" and h[:-1].isdigit() else h for h in heaps}
+    heaps = {
+        (f"{float(h[:-1]) / 1024:.2f}".rstrip("0").rstrip(".") + "g")
+        if h and h[-1].lower() == "m" and h[:-1].isdigit()
+        else h
+        for h in heaps
+    }
     heaps = {h for h in heaps if h and h[-1].lower() == "g" and h[:-1].replace(".", "").isdigit()}
     return heaps
 
@@ -5270,11 +6155,15 @@ def _heap_not_pinned(e, lane, wl):
     # passed, from the cell's memory budget, so its JVM starts with no initial heap of its own.
     if e.get("is_arcadedb") and e.get("deployment") == "embedded":
         return True
-    rs = [r for r in _FROZEN_ROWS
-          if r.get("lane") == lane and (not wl or r.get("workload") == wl)
-          and display_name(str(r.get("backend"))) == e.get("backend")
-          and (not e.get("build") or _arm_build(r) == e["build"])
-          and str(r.get("scale")) == str(e.get("scale"))]
+    rs = [
+        r
+        for r in _FROZEN_ROWS
+        if r.get("lane") == lane
+        and (not wl or r.get("workload") == wl)
+        and display_name(str(r.get("backend"))) == e.get("backend")
+        and (not e.get("build") or _arm_build(r) == e["build"])
+        and str(r.get("scale")) == str(e.get("scale"))
+    ]
     if not rs:
         return False
     for r in rs:
@@ -5300,16 +6189,23 @@ def _jvm_memory_note(table):
             wl = "oltp"
         for e in table.get("entries", []):
             cell = (e.get("metrics") or {}).get("peak memory GiB")
-            if (cell and not e.get("outcome") and cell.get("median") is not None
-                    and e.get("backend") not in unpinned and _heap_not_pinned(e, lane, wl)):
+            if (
+                cell
+                and not e.get("outcome")
+                and cell.get("median") is not None
+                and e.get("backend") not in unpinned
+                and _heap_not_pinned(e, lane, wl)
+            ):
                 unpinned.append(e.get("backend"))
     if not unpinned:
         return base
     names = _join_and(sorted(unpinned))
     one = len(unpinned) == 1
-    clause = (f"{names} {'runs' if one else 'run'} on a JVM too, but {'it starts' if one else 'they start'} with "
-              f"no initial heap size, so {'its' if one else 'their'} column follows what the work needed and not "
-              f"the heap the JVM was allowed to grow into.")
+    clause = (
+        f"{names} {'runs' if one else 'run'} on a JVM too, but {'it starts' if one else 'they start'} with "
+        f"no initial heap size, so {'its' if one else 'their'} column follows what the work needed and not "
+        f"the heap the JVM was allowed to grow into."
+    )
     if base is None:
         return _gen(clause, names)
     vals = [v for rec in _GENERATED if rec["text"] == base for v in rec["values"]]
@@ -5341,8 +6237,7 @@ def _jvm_memory_note_fixed_heap(table):
     # docs_olap and lifecycle silently while working on the five tables whose
     # columns were already set. A metric that an entry carries is the thing
     # this note is about anyway.
-    if not lane_wl or not any("peak memory GiB" in (e.get("metrics") or {})
-                              for e in table.get("entries") or []):
+    if not lane_wl or not any("peak memory GiB" in (e.get("metrics") or {}) for e in table.get("entries") or []):
         return None
     lane, wl = lane_wl
     if lane == "l1tpc":
@@ -5373,8 +6268,13 @@ def _jvm_memory_note_fixed_heap(table):
         # heap on the table is named and never quoted (the rule the comment above states); the example is its first entry's cell as before.
         # EVERY CELL IS KEPT with the heap it ran (an entry whose rows ran two heaps has none to read it against): the heap follows the memory cap, so every JVM arm of
         # the real tables ran a different heap at each size, and an example that asked for one heap on the whole table was dropped from four tables.
-        found.setdefault(e.get("backend"), []).append((next(iter(heaps)) if len(heaps) == 1 else None, float(cell["median"]),
-                                                       str(e.get("scale_label") or e.get("scale") or "").split(" (")[0]))
+        found.setdefault(e.get("backend"), []).append(
+            (
+                next(iter(heaps)) if len(heaps) == 1 else None,
+                float(cell["median"]),
+                str(e.get("scale_label") or e.get("scale") or "").split(" (")[0],
+            )
+        )
     if not found:
         return None
     names = _join_and(sorted(found))
@@ -5385,12 +6285,16 @@ def _jvm_memory_note_fixed_heap(table):
     one_heap = [b for b, cs in found.items() if cs[0][0] and len({h for h, _g, _s in cs}) == 1]
     pool = [(b, c) for b in (one_heap or found) for c in found[b] if c[0]]
     several = len({str(e.get("scale")) for e in table.get("entries", [])}) > 1
-    head = (f"{names} {'runs' if _one else 'run'} on a JVM, and for {'it' if _one else 'them'} "
-            f"this column is close to the heap {'it was' if _one else 'they were'} given rather "
-            f"than the memory the work needed")
-    tail = ("Every engine on a table gets the same memory envelope; how much of it a JVM "
-            "takes is a property of the runtime, so read these cells against each other "
-            "rather than against an engine that manages its own memory.")
+    head = (
+        f"{names} {'runs' if _one else 'run'} on a JVM, and for {'it' if _one else 'them'} "
+        f"this column is close to the heap {'it was' if _one else 'they were'} given rather "
+        f"than the memory the work needed"
+    )
+    tail = (
+        "Every engine on a table gets the same memory envelope; how much of it a JVM "
+        "takes is a property of the runtime, so read these cells against each other "
+        "rather than against an engine that manages its own memory."
+    )
     if not pool:
         # No cell of this table has a heap to be read against, so there is no
         # figure to quote and the sentence says the thing that is true without one.
@@ -5398,8 +6302,14 @@ def _jvm_memory_note_fixed_heap(table):
     who, (heap, gib, size) = max(pool, key=lambda bc: bc[1][1] / float(bc[1][0][:-1]))
     pct = f"{gib / float(heap[:-1]) * 100:.0f}"
     where = f"at {size}" if several and size else "here"
-    return _gen(f"{head}: {who}'s {gib:.2f} GiB {where} is about {pct} per cent of its {heap} heap. {tail}",
-                names, f"{gib:.2f}", pct, heap, *([size] if where != "here" else []))
+    return _gen(
+        f"{head}: {who}'s {gib:.2f} GiB {where} is about {pct} per cent of its {heap} heap. {tail}",
+        names,
+        f"{gib:.2f}",
+        pct,
+        heap,
+        *([size] if where != "here" else []),
+    )
 
 
 def _owned_side(r, side):
@@ -5424,13 +6334,22 @@ def _pg_memory_note(table):
     # split must read the same rows the cell did.
     if lane == "l1tpc":
         wl = "oltp"
-    pg = [e for e in table.get("entries", [])
-          if e.get("backend") == display_name("postgres") and "peak memory GiB" in (e.get("metrics") or {})]
+    pg = [
+        e
+        for e in table.get("entries", [])
+        if e.get("backend") == display_name("postgres") and "peak memory GiB" in (e.get("metrics") or {})
+    ]
     if not pg:
         return None
     e = max(pg, key=lambda x: SCALE_ORDER.index(x["scale"]) if x["scale"] in SCALE_ORDER else -1)
-    rs = [r for r in _FROZEN_ROWS if r.get("lane") == lane and (not wl or r.get("workload") == wl)
-          and str(r.get("backend")) == "postgres" and str(r.get("scale")) == str(e["scale"])]
+    rs = [
+        r
+        for r in _FROZEN_ROWS
+        if r.get("lane") == lane
+        and (not wl or r.get("workload") == wl)
+        and str(r.get("backend")) == "postgres"
+        and str(r.get("scale")) == str(e["scale"])
+    ]
     client = [v for v in (_owned_side(r, "client") for r in rs) if v is not None]
     server = [v for v in (_owned_side(r, "server") for r in rs) if v is not None]
     if not client or not server:
@@ -5438,28 +6357,40 @@ def _pg_memory_note(table):
     cell = f"{float(e['metrics']['peak memory GiB']['median']):.2f}"
     c, s = f"{statistics.median(client) / 1024:.3f}", f"{statistics.median(server) / 1024:.3f}"
     sl = e.get("scale_label") or scale_label(lane, e["scale"])
-    return _gen(f"PostgreSQL's memory cell adds two containers. At {sl}, of the {cell} GiB shown, {c} GiB is "
-                f"our Python client and {s} GiB is the database.",
-                cell, c, s, sl)
+    return _gen(
+        f"PostgreSQL's memory cell adds two containers. At {sl}, of the {cell} GiB shown, {c} GiB is our Python client and {s} GiB is the database.",
+        cell,
+        c,
+        s,
+        sl,
+    )
 
 
 def _gav_pair_note(table):
     """Only when the table carries both arms of the ablation: the sentence must not describe a pair that is not there."""
     names = {str(e["backend"]) for e in table.get("entries", [])}
+
     def _gav_twin(a):
         # the view goes before the build: "ArcadeDB (embedded, native build)" -> "ArcadeDB (embedded, GAV, native build)"
         b = _AI.build_in_label(a)
         if not b:
             return a[:-1] + ", GAV)"
         return _strip_build(a)[:-1] + f", GAV, {_AI.BUILD_NAMES[b]})"
-    pairs = [(a, _gav_twin(a)) for a in sorted(names)
-             if a.startswith("ArcadeDB (") and "GAV" not in a and _gav_twin(a) in names]
+
+    pairs = [
+        (a, _gav_twin(a))
+        for a in sorted(names)
+        if a.startswith("ArcadeDB (") and "GAV" not in a and _gav_twin(a) in names
+    ]
     if not pairs:
         return None
     listed = "; ".join(f"{a} and {b}" for a, b in pairs)
-    return _gen(f"Each pair of rows labelled with and without GAV ({listed}) is the same engine on "
-                f"the same data, differing only in whether that view is built; the answer check "
-                f"confirms both return the same answers.", *[n for p in pairs for n in p])
+    return _gen(
+        f"Each pair of rows labelled with and without GAV ({listed}) is the same engine on "
+        f"the same data, differing only in whether that view is built; the answer check "
+        f"confirms both return the same answers.",
+        *[n for p in pairs for n in p],
+    )
 
 
 def _ingest_split_note(table):
@@ -5469,28 +6400,44 @@ def _ingest_split_note(table):
     if not any("index s" in (e.get("metrics") or {}) for e in ents):
         return None
     lacking = sorted({str(e["backend"]) for e in ents if "index s" not in (e.get("metrics") or {})})
-    mid = (f"{_join_and(lacking)} record one timer only, because the index is built while "
-           f"ingesting or the adapter times no boundary, so their ingest s and index s are blank. "
-           if lacking else "Every engine on this table has that boundary. ")
-    return _gen("ingest s and index s are two timers where the engine has the boundary: inserting "
-                "the vectors, then building the index. " + mid +
-                "ingest+index total s is one timer around both, and ingest+index vectors/s divides "
-                "the vector count by it.", *lacking)
+    mid = (
+        f"{_join_and(lacking)} record one timer only, because the index is built while "
+        f"ingesting or the adapter times no boundary, so their ingest s and index s are blank. "
+        if lacking
+        else "Every engine on this table has that boundary. "
+    )
+    return _gen(
+        "ingest s and index s are two timers where the engine has the boundary: inserting "
+        "the vectors, then building the index. "
+        + mid
+        + "ingest+index total s is one timer around both, and ingest+index vectors/s divides "
+        "the vector count by it.",
+        *lacking,
+    )
 
 
 def _reps_note(tables):
     """How many repetitions stand behind a printed cell, from the cells' own n."""
-    ns = collections.Counter(int(stat.get("n") or 0) for t in tables for e in t.get("entries", [])
-                             for stat in (e.get("metrics") or {}).values() if isinstance(stat, dict))
+    ns = collections.Counter(
+        int(stat.get("n") or 0)
+        for t in tables
+        for e in t.get("entries", [])
+        for stat in (e.get("metrics") or {}).values()
+        if isinstance(stat, dict)
+    )
     n = ns.most_common(1)[0][0] if ns else None
     if not n:
         return None
     if n == 1:
-        return _gen("Each printed cell here is ONE run, not the median of five, and the min and "
-                    "max beside it are that same single sample. The real run repeats each one five times and "
-                    "prints the median; this page does not.")
-    return _gen(f"Each printed cell is the median of {n} repetitions, with min and max carried "
-                f"alongside; nothing here is a single sample.", str(n))
+        return _gen(
+            "Each printed cell here is ONE run, not the median of five, and the min and "
+            "max beside it are that same single sample. The real run repeats each one five times and "
+            "prints the median; this page does not."
+        )
+    return _gen(
+        f"Each printed cell is the median of {n} repetitions, with min and max carried alongside; nothing here is a single sample.",
+        str(n),
+    )
 
 
 def _filter_strategy_note(table):
@@ -5516,8 +6463,7 @@ def _filter_strategy_note(table):
     if not modes:
         return None
     post = sorted({disp for disp, m in modes.items() if m.startswith("post-filter")})
-    pre = sorted({disp for disp, m in modes.items() if m.startswith("pre-filter")
-                  or m.startswith("cross-system")})
+    pre = sorted({disp for disp, m in modes.items() if m.startswith("pre-filter") or m.startswith("cross-system")})
     if not post or not pre:
         return None
     # "FOR THE SAME ANSWER" WAS WRONG, AND THE TABLE SAID SO. The first
@@ -5539,7 +6485,9 @@ def _filter_strategy_note(table):
         f"contain enough of the candidates. Read both columns for those arms "
         f"as what this query shape costs rather than as what the engine can "
         f"do.",
-        *pre, *post)
+        *pre,
+        *post,
+    )
 
 
 def _txn_scope_note(table):
@@ -5569,9 +6517,16 @@ def _txn_scope_note(table):
     for e in table.get("entries", []):
         bk = str(e.get("backend_key"))
         scope = getattr(_e2.BACKENDS.get(bk), "TXN_SCOPE", None)
-        recorded = next((str(r.get("txn_scope")) for r in _FROZEN_ROWS
-                         if r.get("lane") == "e2" and r.get("backend") == bk
-                         and str(r.get("txn_scope") or "") not in ("", "None", "not declared")), None)
+        recorded = next(
+            (
+                str(r.get("txn_scope"))
+                for r in _FROZEN_ROWS
+                if r.get("lane") == "e2"
+                and r.get("backend") == bk
+                and str(r.get("txn_scope") or "") not in ("", "None", "not declared")
+            ),
+            None,
+        )
         if recorded in groups:
             scope = recorded
         elif recorded and "CANNOT" in recorded:
@@ -5583,21 +6538,33 @@ def _txn_scope_note(table):
         return None
     whole, upd = sorted(groups["whole"]), sorted(groups["update"])
     none_ = sorted(groups["none"])
-    tail = (f" {_join_and(none_)} {'has' if len(none_) == 1 else 'have'} no transaction spanning "
+    tail = (
+        (
+            f" {_join_and(none_)} {'has' if len(none_) == 1 else 'have'} no transaction spanning "
             f"{'its' if len(none_) == 1 else 'their'} two systems, which is what "
-            f"{'that row' if len(none_) == 1 else 'those rows'} exist{'s' if len(none_) == 1 else ''} to show.") if none_ else ""
+            f"{'that row' if len(none_) == 1 else 'those rows'} exist{'s' if len(none_) == 1 else ''} to show."
+        )
+        if none_
+        else ""
+    )
     why = ""
     if refuses:
         r = _join_and(sorted(refuses))
-        why = (f" ({r} cannot do otherwise: {'it refuses' if len(refuses) == 1 else 'they refuse'} "
-               f"a vector search inside a multi-document transaction, and {'its' if len(refuses) == 1 else 'their'} "
-               f"rows record the refusal)")
+        why = (
+            f" ({r} cannot do otherwise: {'it refuses' if len(refuses) == 1 else 'they refuse'} "
+            f"a vector search inside a multi-document transaction, and {'its' if len(refuses) == 1 else 'their'} "
+            f"rows record the refusal)"
+        )
     return _gen(
         f"The transaction is the update, and every engine here commits it all or nothing. "
         f"{_join_and(whole)} also run the vector search and the hop inside it; "
         f"{_join_and(upd)} run those two reads first and wrap only the update{why}. "
         f"One client runs at a time, so the answers are the same either way.{tail}",
-        *whole, *upd, *none_, *sorted(refuses))
+        *whole,
+        *upd,
+        *none_,
+        *sorted(refuses),
+    )
 
 
 def _models_of(backend_key):
@@ -5667,8 +6634,11 @@ def _models_note(table):
 
     def _s(names, one, many):
         return f"{_join_and(sorted(names))} {one if len(names) == 1 else many}"
-    parts = ["The last step is a record update: it raises the views counter of each touched product by one, and that record is "
-             "a document, a table row, or a node's properties, depending on the engine."]
+
+    parts = [
+        "The last step is a record update: it raises the views counter of each touched product by one, and that record is "
+        "a document, a table row, or a node's properties, depending on the engine."
+    ]
     if built:
         parts.append(_s(built, "has", "have") + " the vector index, the graph, and the document built in.")
     if ext:
@@ -5716,30 +6686,40 @@ def _filtered_modes():
 # with ivf_params, and in words), ivf_calibration_queries, ivf_recall_target
 # and ivf_recall_target_source, and ivf_nprobe. A size whose ArangoDB row is
 # not on the table (the 10M cell, withheld, _one_list_note) is not described.
-_RECALL_TARGET_SOURCE = re.compile(
-    r"^(runs_paper\.csv) (arcadedb_dense_embedded) (fp32) (\S+) median of (\d+)$")
+_RECALL_TARGET_SOURCE = re.compile(r"^(runs_paper\.csv) (arcadedb_dense_embedded) (fp32) (\S+) median of (\d+)$")
 
 
 def _arango_ivf_note(table, rows):
     """The ArangoDB IVF sentence for the dense table, or None when no
     ArangoDB row with an IVF operating point is behind it."""
-    shown = {str(e.get("scale")) for e in table.get("entries") or []
-             if str(e.get("backend_key") or "").startswith("arangodb") and not e.get("outcome")}
-    rs = [r for r in rows
-          if r.get("lane") == "l3d" and str(r.get("backend") or "").startswith("arangodb")
-          and str(r.get("scale")) in shown
-          and _num(r.get("ivf_nlists")) and _num(r.get("n_docs"))]
+    shown = {
+        str(e.get("scale"))
+        for e in table.get("entries") or []
+        if str(e.get("backend_key") or "").startswith("arangodb") and not e.get("outcome")
+    }
+    rs = [
+        r
+        for r in rows
+        if r.get("lane") == "l3d"
+        and str(r.get("backend") or "").startswith("arangodb")
+        and str(r.get("scale")) in shown
+        and _num(r.get("ivf_nlists"))
+        and _num(r.get("n_docs"))
+    ]
     if not rs:
         return None
     import arango_common
+
     by = {}
     for r in rs:
         by.setdefault(str(r.get("scale")), []).append(r)
     order = sorted(by, key=lambda sc: SCALE_ORDER.index(sc) if sc in SCALE_ORDER else len(SCALE_ORDER))
     values = []
-    parts = ["ArangoDB's vector index is FAISS IVF (inverted lists over trained centroids), not "
-             "HNSW, so the degree match above does not apply to it, and its rows record its "
-             "operating point instead."]
+    parts = [
+        "ArangoDB's vector index is FAISS IVF (inverted lists over trained centroids), not "
+        "HNSW, so the degree match above does not apply to it, and its rows record its "
+        "operating point instead."
+    ]
     lists = []
     for sc in order:
         got = sorted({int(_num(r.get("ivf_nlists"))) for r in by[sc]})
@@ -5747,20 +6727,25 @@ def _arango_ivf_note(table, rows):
         lists.append(f"{_join_and(f'{n:,}' for n in got)} lists at {size}")
         values += [f"{n:,}" for n in got] + [size]
     mults = {round(_num(r.get("ivf_nlists")) / _num(r.get("n_docs")) ** 0.5) for r in rs}
-    follows = all(arango_common.ivf_params(int(_num(r.get("n_docs"))))[0] == int(_num(r.get("ivf_nlists")))
-                  for r in rs)
+    follows = all(arango_common.ivf_params(int(_num(r.get("n_docs"))))[0] == int(_num(r.get("ivf_nlists"))) for r in rs)
     if follows and len(mults) == 1:
-        parts.append(f"Its number of lists is {_count_word(mults.pop())} times the square root "
-                     f"of the vector count, the low end of the range FAISS's own guidelines give, "
-                     f"which makes {_join_and(lists)}.")
+        parts.append(
+            f"Its number of lists is {_count_word(mults.pop())} times the square root "
+            f"of the vector count, the low end of the range FAISS's own guidelines give, "
+            f"which makes {_join_and(lists)}."
+        )
     else:
         parts.append(f"Its index has {_join_and(lists)}.")
     probed = [r for r in rs if _num(r.get("ivf_nprobe"))]
     if probed:
-        queries = {int(_num(r.get("ivf_calibration_queries"))) for r in probed
-                   if _num(r.get("ivf_calibration_queries"))}
-        held = (f"{next(iter(queries)):,} queries held out from the timed ones" if len(queries) == 1
-                else "queries held out from the timed ones")
+        queries = {
+            int(_num(r.get("ivf_calibration_queries"))) for r in probed if _num(r.get("ivf_calibration_queries"))
+        }
+        held = (
+            f"{next(iter(queries)):,} queries held out from the timed ones"
+            if len(queries) == 1
+            else "queries held out from the timed ones"
+        )
         values += [f"{q:,}" for q in queries if len(queries) == 1]
         srcs = {str(r.get("ivf_recall_target_source") or "") for r in probed}
         m = _RECALL_TARGET_SOURCE.match(next(iter(srcs))) if len(srcs) == 1 else None
@@ -5770,9 +6755,11 @@ def _arango_ivf_note(table, rows):
             values.append(arc)
         else:
             target = "the recall target its rows record"
-        parts.append(f"The number of lists each query probes is calibrated, not set: after the "
-                     f"build and before any timed pass, the benchmark picks the smallest number "
-                     f"whose recall@10 on {held} reaches {target}.")
+        parts.append(
+            f"The number of lists each query probes is calibrated, not set: after the "
+            f"build and before any timed pass, the benchmark picks the smallest number "
+            f"whose recall@10 on {held} reaches {target}."
+        )
         per = []
         for sc in order:
             here = [r for r in probed if str(r.get("scale")) == sc]
@@ -5781,10 +6768,13 @@ def _arango_ivf_note(table, rows):
             size = scale_label("l3d", sc)
             nps = sorted(int(_num(r.get("ivf_nprobe"))) for r in here)
             chose = f"{nps[0]:,}" if nps[0] == nps[-1] else f"{nps[0]:,} to {nps[-1]:,}"
-            builds = (f" across {_count_word(len(here))} builds" if len(here) > 1 else "")
+            builds = f" across {_count_word(len(here))} builds" if len(here) > 1 else ""
             tg = {str(r.get("ivf_recall_target")) for r in here if _num(r.get("ivf_recall_target"))}
-            lead = (f"At {size} that target is {next(iter(tg))} and the calibration chose"
-                    if len(tg) == 1 else f"At {size} the calibration chose")
+            lead = (
+                f"At {size} that target is {next(iter(tg))} and the calibration chose"
+                if len(tg) == 1
+                else f"At {size} the calibration chose"
+            )
             per.append(f"{lead} {chose} lists{builds}")
             values += [size, f"{nps[0]:,}", f"{nps[-1]:,}"] + list(tg if len(tg) == 1 else [])
         if per:
@@ -5805,10 +6795,19 @@ _E2_CALIBRATED = ("arangodb_ivf_recall_target", "lancedb_recall_target")
 def _e2_search_breadth_note(table, rows):
     """The search-breadth sentence for the cross-model table, or None when its rows do not carry one target and one reference
     breadth per size."""
-    shown = {(str(e.get("backend_key") or ""), str(e.get("scale")))
-             for e in table.get("entries") or [] if not e.get("outcome")}
-    rs = [r for r in rows if r.get("lane") == "e2" and r.get("workload") == "hybrid" and not r.get("error")
-          and (str(r.get("backend") or ""), str(r.get("scale"))) in shown]
+    shown = {
+        (str(e.get("backend_key") or ""), str(e.get("scale")))
+        for e in table.get("entries") or []
+        if not e.get("outcome")
+    }
+    rs = [
+        r
+        for r in rows
+        if r.get("lane") == "e2"
+        and r.get("workload") == "hybrid"
+        and not r.get("error")
+        and (str(r.get("backend") or ""), str(r.get("scale"))) in shown
+    ]
     targets = {str(r.get("recall_target")) for r in rs if _num(r.get("recall_target"))}
     ref = {}
     for r in rs:
@@ -5836,10 +6835,12 @@ def _e2_search_breadth_note(table, rows):
         ef = _num(r.get("vector_ef"))
         if ef and sc in ref and int(ef) != ref[sc]:
             other.setdefault((display_name(b), sc), set()).add(int(ef))
-    parts = [f"Every engine's vector step is held to the same recall@10 target, {target}. Every engine whose index takes a "
-             f"search breadth (ef) searches at one breadth per size, {_join_and(per)}, the smallest at which ArcadeDB's embedded "
-             f"arm reaches that target on this catalog, found by an untimed sweep of ArcadeDB alone; an engine that reaches the "
-             f"target at a smaller breadth searches wider than it needs to."]
+    parts = [
+        f"Every engine's vector step is held to the same recall@10 target, {target}. Every engine whose index takes a "
+        f"search breadth (ef) searches at one breadth per size, {_join_and(per)}, the smallest at which ArcadeDB's embedded "
+        f"arm reaches that target on this catalog, found by an untimed sweep of ArcadeDB alone; an engine that reaches the "
+        f"target at a smaller breadth searches wider than it needs to."
+    ]
     if other:
         said = []
         for (name, sc), efs in sorted(other.items(), key=lambda kv: (kv[0][0], order.index(kv[0][1]))):
@@ -5849,8 +6850,10 @@ def _e2_search_breadth_note(table, rows):
         parts.append(("The exception: " if len(said) == 1 else "The exceptions: ") + "; ".join(said) + ".")
     if calibrated:
         names = _join_and(sorted(calibrated))
-        parts.append(f"{names} {'has' if len(calibrated) == 1 else 'have'} no comparable breadth and "
-                     f"{'is' if len(calibrated) == 1 else 'are'} tuned to the target inside the cell instead.")
+        parts.append(
+            f"{names} {'has' if len(calibrated) == 1 else 'have'} no comparable breadth and "
+            f"{'is' if len(calibrated) == 1 else 'are'} tuned to the target inside the cell instead."
+        )
         values.append(names)
     return _gen(" ".join(parts), *dict.fromkeys(values))
 
@@ -5861,11 +6864,15 @@ def _e2_search_breadth_note(table, rows):
 # number or from every engine's median alone.
 def _cap_rule_note():
     import cap_rule
+
     floor = f"{cap_rule.FLOOR_S // 60:,}"
-    return _gen(f"Each cell's cap comes from one rule for every engine: {_count_word(cap_rule.K)} times a reference time, at least "
-                f"{floor} minutes and at most the tier's cap. The reference is the slower of two medians from the first pass of the "
-                f"cell: the slowest ArcadeDB arm's time and the median of every engine's time. Because the slowest ArcadeDB arm is "
-                f"part of the reference, the rule never censors an ArcadeDB arm.", floor)
+    return _gen(
+        f"Each cell's cap comes from one rule for every engine: {_count_word(cap_rule.K)} times a reference time, at least "
+        f"{floor} minutes and at most the tier's cap. The reference is the slower of two medians from the first pass of the "
+        f"cell: the slowest ArcadeDB arm's time and the median of every engine's time. Because the slowest ArcadeDB arm is "
+        f"part of the reference, the rule never censors an ArcadeDB arm.",
+        floor,
+    )
 
 
 # THE ONE CLIENT THE SERVED ARCADEDB HEADLINE RUNS THROUGH (DECISIONS #268, #285). The row's `arcadedb_http_client` is
@@ -5878,6 +6885,7 @@ _OTHER_CLIENT = re.compile(r"arcadedb[-_ ]?driver", re.I)
 
 def _lean_client_name():
     import lean_http
+
     return lean_http.LEAN_NAME
 
 
@@ -5903,8 +6911,10 @@ def _refuse_other_client_overlays():
             if _OTHER_CLIENT_STAMP.search(fp.read_text(encoding="utf-8", errors="replace")):
                 bad.append(f"{d.name}/{fp.name}")
     if bad:
-        raise SystemExit(f"REFUSING to print: {len(bad)} overlay file(s) were not measured through the benchmark's own HTTP "
-                         f"client ({', '.join(bad[:4])}{' ...' if len(bad) > 4 else ''}); re-run the arm's lean job")
+        raise SystemExit(
+            f"REFUSING to print: {len(bad)} overlay file(s) were not measured through the benchmark's own HTTP "
+            f"client ({', '.join(bad[:4])}{' ...' if len(bad) > 4 else ''}); re-run the arm's lean job"
+        )
 
 
 def _refuse_other_client_rows(rows):
@@ -5912,13 +6922,16 @@ def _refuse_other_client_rows(rows):
     _refuse_other_client_overlays()
     bad = collections.Counter(
         (str(r.get("backend")), str(r.get("arcadedb_http_client")))
-        for r in rows if _OTHER_CLIENT.search(str(r.get("arcadedb_http_client") or "")))
+        for r in rows
+        if _OTHER_CLIENT.search(str(r.get("arcadedb_http_client") or ""))
+    )
     if bad:
         for (be, client), n in sorted(bad.items()):
             print(f"  {n} row(s) of {be} name the client {client!r}")
         raise SystemExit(
             "REFUSING to print: the frozen rows hold a served ArcadeDB row that was not measured through the benchmark's "
-            "own HTTP client. make_paper_tables.load_canonical sets those rows aside; re-freeze before the page is built.")
+            "own HTTP client. make_paper_tables.load_canonical sets those rows aside; re-freeze before the page is built."
+        )
 
 
 def _served_client_table(table):
@@ -5928,27 +6941,32 @@ def _served_client_table(table):
 
 # What a headline served row still sends over the benchmark's own lean HTTP client (lean_http.OfficialSession: everything the driver has no
 # call for), stated once so the sentence under a table cannot say the driver timed "every call" (DECISIONS #259 (4)).
-_SERVED_LEAN_SCOPE = ("Bulk loads, the server probe, transactions, and streamed results go through the benchmark's own lean HTTP client in "
-                      "the headline rows too.")
+_SERVED_LEAN_SCOPE = "Bulk loads, the server probe, transactions, and streamed results go through the benchmark's own lean HTTP client in the headline rows too."
 
 
 def _arcadedb_client_note(table):
     """What the served ArcadeDB rows ran through: the benchmark's own minimal HTTP client, named from the rows. None
     for a table with no served ArcadeDB row. A row naming another client, or two clients under one table, refuses."""
-    heads = {str(r.get("arcadedb_http_client")) for r in _FROZEN_ROWS
-             if _is_served_arcadedb(r.get("backend"))
-             and str(r.get("arcadedb_http_client") or "").strip() not in ("", "None")
-             and any(e.get("backend_key") == r.get("backend") for e in table.get("entries") or [])}
+    heads = {
+        str(r.get("arcadedb_http_client"))
+        for r in _FROZEN_ROWS
+        if _is_served_arcadedb(r.get("backend"))
+        and str(r.get("arcadedb_http_client") or "").strip() not in ("", "None")
+        and any(e.get("backend_key") == r.get("backend") for e in table.get("entries") or [])
+    }
     if not heads:
         return None
     lean = _lean_client_name()
     if heads != {lean}:
-        raise SystemExit(f"REFUSING to print table {table.get('id')!r}: its served ArcadeDB rows name {sorted(heads)}, "
-                         f"and the one client the page may name is {lean!r}")
-    text = (f"ArcadeDB's served rows time every call through the benchmark's own minimal HTTP client, {lean} "
-            f"(source: {_SERVED_CLIENT_SOURCE}), which keeps one persistent http.client connection per host. "
-            f"The other engines are measured through their vendors' own Python clients, so client weight differs "
-            f"between the served engines.")
+        raise SystemExit(
+            f"REFUSING to print table {table.get('id')!r}: its served ArcadeDB rows name {sorted(heads)}, and the one client the page may name is {lean!r}"
+        )
+    text = (
+        f"ArcadeDB's served rows time every call through the benchmark's own minimal HTTP client, {lean} "
+        f"(source: {_SERVED_CLIENT_SOURCE}), which keeps one persistent http.client connection per host. "
+        f"The other engines are measured through their vendors' own Python clients, so client weight differs "
+        f"between the served engines."
+    )
     return _gen(text, lean, _SERVED_CLIENT_SOURCE)
 
 
@@ -5961,8 +6979,7 @@ def _imgdefaults_not_measured_note(table):
     if any(e.get("backend_key") == JVM_DEFAULTS_ARM for e in table.get("entries") or []):
         return None
     label = display_name(JVM_DEFAULTS_ARM)
-    text = (f"{label} is not printed: it was not measured through the benchmark's own HTTP client, which every "
-            f"served ArcadeDB row on this table uses.")
+    text = f"{label} is not printed: it was not measured through the benchmark's own HTTP client, which every served ArcadeDB row on this table uses."
     _declare_absence(table["id"], label, None, "withheld", text)
     return _gen(text, label)
 
@@ -5983,15 +7000,23 @@ def _unrun_comparators(table, rows):
     have = {str(r.get("backend")) for r in rows if r.get("lane") == lane}
     if not have:
         return []
-    import make_2611_stages as _MS   # the roster the gate reads: outside the subset and not yet measured are owed nothing
+    import make_2611_stages as _MS  # the roster the gate reads: outside the subset and not yet measured are owed nothing
+
     entries = table.get("entries", [])
     have |= {str(e.get("backend_key")) for e in entries}
     # an arm whose every cell failed has no frozen row, and its outcome row is appended after this reads the table
     have |= {str(backend).partition("@")[0] for (ln, _scale, backend, _w) in _censored_cells() if ln == lane}
     shown = {entry_engine(e) for e in entries}
-    missing = [a for a in LANES_RUNNER.get(lane, ())
-               if not a.startswith("arcadedb") and a not in have and a not in OFF_PAGE_ARMS
-               and not _MS.is_outside(a) and not _MS.not_yet_measured(a) and _runner_mod.arm_runs(lane, workload, a)]
+    missing = [
+        a
+        for a in LANES_RUNNER.get(lane, ())
+        if not a.startswith("arcadedb")
+        and a not in have
+        and a not in OFF_PAGE_ARMS
+        and not _MS.is_outside(a)
+        and not _MS.not_yet_measured(a)
+        and _runner_mod.arm_runs(lane, workload, a)
+    ]
     return sorted({engine_family(display_name(a)) for a in missing} - shown, key=str.lower)
 
 
@@ -6005,7 +7030,7 @@ def _oct_conditions(table):
     if q:
         head.append(q)
     if tid == "docs_olap":
-        head.append(_R("docs_olap", "no_joins"))     # beside the description of the five queries
+        head.append(_R("docs_olap", "no_joins"))  # beside the description of the five queries
     f = _filter_strategy_note(table)
     if f:
         head.append(f)
@@ -6038,11 +7063,13 @@ def _oct_conditions(table):
         # absences, so the coverage gate counts them declared and the
         # four-engine table reads "declared, cannot express" rather than
         # "no arm".
-        for engine, key in (("ArangoDB", "no_sparse_arangodb"),
-                            ("MongoDB", "no_sparse_mongodb"),
-                            ("SurrealDB", "no_sparse_surrealdb")):
+        for engine, key in (
+            ("ArangoDB", "no_sparse_arangodb"),
+            ("MongoDB", "no_sparse_mongodb"),
+            ("SurrealDB", "no_sparse_surrealdb"),
+        ):
             if any(n.startswith(engine) for n in names):
-                continue      # an arm arrived; the declaration would be false
+                continue  # an arm arrived; the declaration would be false
             why = _R("l3s", key)
             tail.append(why)
             _declare_absence("l3s", engine, None, "unexpressible", why)
@@ -6050,7 +7077,7 @@ def _oct_conditions(table):
         # second-pass file of them the table says so plainly, and the absence is declared; no reason is given because none was recorded.
         for engine in ("Elasticsearch", "Milvus"):
             if any(n.startswith(engine) for n in names):
-                continue      # an arm arrived; the declaration would be false
+                continue  # an arm arrived; the declaration would be false
             why = _gen(f"{engine} was not run at this release.", engine)
             tail.append(why)
             _declare_absence("l3s", engine, None, "not measured", why)
@@ -6064,16 +7091,31 @@ def _oct_conditions(table):
         tail.append(_R("lifecycle", "surreal_rows"))
     if tid == "lifecycle":
         # The compiled engines beside SurrealDB, named once rather than a sentence each.
-        _native = [e for e in ("SQLite", "DuckDB", "LadybugDB", "Chroma", "LanceDB", "sqlite-vec")
-                   if any(f"({e}, embedded)" in n for n in names)]
+        _native = [
+            e
+            for e in ("SQLite", "DuckDB", "LadybugDB", "Chroma", "LanceDB", "sqlite-vec")
+            if any(f"({e}, embedded)" in n for n in names)
+        ]
         if _native:
-            _list = (_native[0] if len(_native) == 1 else
-                     f"{_native[0]} and {_native[1]}" if len(_native) == 2 else
-                     ", ".join(_native[:-1]) + f", and {_native[-1]}")
-            tail.append(_gen(f"{_list} rows have no JVM start: each engine is a compiled library that its "
-                             f"Python import loads, so the import is its runtime start.", _list))
-        for _e, _key in (("LadybugDB", "ladybug_rows"), ("Chroma", "chroma_rows"),
-                         ("LanceDB", "lance_rows"), ("sqlite-vec", "sqlitevec_rows")):
+            _list = (
+                _native[0]
+                if len(_native) == 1
+                else f"{_native[0]} and {_native[1]}"
+                if len(_native) == 2
+                else ", ".join(_native[:-1]) + f", and {_native[-1]}"
+            )
+            tail.append(
+                _gen(
+                    f"{_list} rows have no JVM start: each engine is a compiled library that its Python import loads, so the import is its runtime start.",
+                    _list,
+                )
+            )
+        for _e, _key in (
+            ("LadybugDB", "ladybug_rows"),
+            ("Chroma", "chroma_rows"),
+            ("LanceDB", "lance_rows"),
+            ("sqlite-vec", "sqlitevec_rows"),
+        ):
             if any(f"({_e}, embedded)" in n for n in names):
                 tail.append(_R("lifecycle", _key))
     if tid == "l2olap":
@@ -6082,6 +7124,7 @@ def _oct_conditions(table):
             tail.append(pair)
         # Only when the table prints the size the two LSQB queries were left out at.
         import graph_common
+
         if {str(e.get("scale")) for e in table.get("entries") or []} & {s for s, _ in graph_common.TIER_EXCLUDED}:
             tail.append(_R("l2olap", "lsqb_excluded"))
     if tid == "e2":
@@ -6110,15 +7153,21 @@ def _oct_conditions(table):
 # this lane" means here what it means to the gate that checks it.
 try:
     import runner as _runner_mod
+
     LANES_RUNNER = {k: tuple(v[1]) for k, v in _runner_mod.LANES.items()}
 except Exception:  # noqa: BLE001 - the page must still build without it
     LANES_RUNNER = {}
 
 _TABLE_LANE = {
-    "docs_oltp": ("l1tpc", "oltp"), "docs_olap": ("l1tpc", "olap"),
-    "l2": ("l2", "oltp"), "l2olap": ("l2", "olap"),
-    "l3d": ("l3d", None), "l3s": ("l3s", None), "l4": ("l4", None),
-    "e2": ("e2", "hybrid"), "e2atom": ("e2", "atomicity"),
+    "docs_oltp": ("l1tpc", "oltp"),
+    "docs_olap": ("l1tpc", "olap"),
+    "l2": ("l2", "oltp"),
+    "l2olap": ("l2", "olap"),
+    "l3d": ("l3d", None),
+    "l3s": ("l3s", None),
+    "l4": ("l4", None),
+    "e2": ("e2", "hybrid"),
+    "e2atom": ("e2", "atomicity"),
     # The lifecycle table was not here, so a lifecycle cell that exceeded its
     # budget would have left an engine off the table with no note, and the
     # coverage gate had no lane to read its fields from.
@@ -6136,10 +7185,11 @@ def _table_scales(table_id):
     spec = LANES.get(table_id) or {}
     return spec.get("only_scales")
 
+
 _CENSORED_CACHE = None
 
 
-_CENSORED_PHASE = {}   # (lane, scale, backend, workload) -> phase phrase
+_CENSORED_PHASE = {}  # (lane, scale, backend, workload) -> phase phrase
 
 
 class _CensoredCells(dict):
@@ -6185,24 +7235,45 @@ def _server_hit_envelope(r):
 # an engine mark) and the substring "memory limit" alone (DuckDB's advice text says "Increasing the memory limit" under any error).
 # Order matters where two entries overlap: the first match names the engine, so the specific text sits before the general one.
 ENGINE_OOM_SIGNATURES = (
-    ("DuckDB", "outofmemoryexception",
-     "mini, runs_page_e85469273_2611.jsonl, l2_duckpgq_graph_oltp_sf1_r1: '_duckdb.OutOfMemoryException: Out of Memory Error: failed "
-     "to allocate data of size 8.0 GiB' (cwida/duckpgq-extension#335)"),
-    ("DuckDB", "out of memory error",
-     "the same log: DuckDB's message prefix, also printed by its CLI and by the extensions that raise it"),
-    ("Java", "java.lang.outofmemoryerror",
-     "Java SE API documentation, java.lang.OutOfMemoryError: 'Thrown when the Java Virtual Machine cannot allocate an object because it "
-     "is out of memory'; a JPype or JNI engine (ArcadeDB, Neo4j, Elasticsearch) surfaces it under this class name"),
-    ("Neo4j", "neo.transienterror.general.outofmemoryerror",
-     "Neo4j status codes, Neo.TransientError.General.OutOfMemoryError: 'There is not enough memory to perform the current task'"),
-    ("Neo4j", "neo.transienterror.general.memorypooloutofmemoryerror",
-     "Neo4j status codes, Neo.TransientError.General.MemoryPoolOutOfMemoryError: 'The memory pool limit was exceeded'"),
-    ("Memgraph", "memory limit exceeded",
-     "memgraph/memgraph src/utils/memory_tracker.cpp: 'Memory limit exceeded! Attempting to allocate a chunk of ...' and 'User memory "
-     "limit exceeded!'; the Bolt wrapper is the one test_graph_server_limit.py already carries"),
-    ("PostgreSQL", "out of memory",
-     "PostgreSQL appendix A, SQLSTATE 53200 out_of_memory; postgres src/backend/utils/mmgr/mcxt.c errmsg('out of memory') with "
-     "errdetail('Failed on request of size ...')"),
+    (
+        "DuckDB",
+        "outofmemoryexception",
+        "mini, runs_page_e85469273_2611.jsonl, l2_duckpgq_graph_oltp_sf1_r1: '_duckdb.OutOfMemoryException: Out of Memory Error: failed "
+        "to allocate data of size 8.0 GiB' (cwida/duckpgq-extension#335)",
+    ),
+    (
+        "DuckDB",
+        "out of memory error",
+        "the same log: DuckDB's message prefix, also printed by its CLI and by the extensions that raise it",
+    ),
+    (
+        "Java",
+        "java.lang.outofmemoryerror",
+        "Java SE API documentation, java.lang.OutOfMemoryError: 'Thrown when the Java Virtual Machine cannot allocate an object because it "
+        "is out of memory'; a JPype or JNI engine (ArcadeDB, Neo4j, Elasticsearch) surfaces it under this class name",
+    ),
+    (
+        "Neo4j",
+        "neo.transienterror.general.outofmemoryerror",
+        "Neo4j status codes, Neo.TransientError.General.OutOfMemoryError: 'There is not enough memory to perform the current task'",
+    ),
+    (
+        "Neo4j",
+        "neo.transienterror.general.memorypooloutofmemoryerror",
+        "Neo4j status codes, Neo.TransientError.General.MemoryPoolOutOfMemoryError: 'The memory pool limit was exceeded'",
+    ),
+    (
+        "Memgraph",
+        "memory limit exceeded",
+        "memgraph/memgraph src/utils/memory_tracker.cpp: 'Memory limit exceeded! Attempting to allocate a chunk of ...' and 'User memory "
+        "limit exceeded!'; the Bolt wrapper is the one test_graph_server_limit.py already carries",
+    ),
+    (
+        "PostgreSQL",
+        "out of memory",
+        "PostgreSQL appendix A, SQLSTATE 53200 out_of_memory; postgres src/backend/utils/mmgr/mcxt.c errmsg('out of memory') with "
+        "errdetail('Failed on request of size ...')",
+    ),
 )
 
 
@@ -6246,7 +7317,7 @@ def _run_log_rows():
     if not path.exists():
         return []
     with open(path) as fh:
-        return [json.loads(l) for l in fh if l.strip()]
+        return [json.loads(ln_) for ln_ in fh if ln_.strip()]
 
 
 # The rows the cap rule keeps off the tables. The runs happened, so the hosts and engine versions they record stay in the
@@ -6258,6 +7329,7 @@ class RuleCensored(int):
     """A cell the cap rule (DECISIONS #188, cap_rule.py) censors at report time: the value is the rule cap in seconds, so it
     reads as a timeout everywhere an int does. `at` is None when the arm's own cell ran past the rule cap (its numbers are
     withheld), and the smaller scale the arm was censored at when the cell is a larger scale of it that was not run."""
+
     at = None
 
 
@@ -6265,6 +7337,7 @@ def _rule_censored(taken, clean):
     """The cap rule's cells, for a publish at the pin cap_rule_2610.json was computed for: an arm-cell whose pass-1 median is
     over its rule cap, and every larger scale of an arm censored at a smaller one that has no row of its own."""
     import cap_rule
+
     data = cap_rule.load()
     if not cap_rule.applies_to(data, os.environ.get("BENCH_ENGINE_COMMIT", "")):
         return {}
@@ -6279,7 +7352,9 @@ def _rule_censored(taken, clean):
             key = (lane, s, backend, wl)
             if key in taken or key in clean or key in out:
                 continue
-            v = RuleCensored(cap_rule.rule_cap(lane, s, wl, "", data) or cap_rule.rule_cap(lane, first, wl, "", data) or 0)
+            v = RuleCensored(
+                cap_rule.rule_cap(lane, s, wl, "", data) or cap_rule.rule_cap(lane, first, wl, "", data) or 0
+            )
             v.at = first
             out[key] = v
     return out
@@ -6327,10 +7402,15 @@ def _censored_cells():
         # the JVM entry off the page, and the other way round. The build rides on the backend element as "backend@build" and
         # the consumers split it again; an old row with no build is the JVM build (arm_identity.build_of).
         _b = _arm_build(r)
-        key = (r.get("lane"), str(r.get("scale")), f"{r.get('backend')}@{_b}" if _b else r.get("backend"), r.get("workload"))
+        key = (
+            r.get("lane"),
+            str(r.get("scale")),
+            f"{r.get('backend')}@{_b}" if _b else r.get("backend"),
+            r.get("workload"),
+        )
         err = str(r.get("error") or "")
         if err:
-            ran[key] = r      # the run whose outcome stands below, for the version its note names
+            ran[key] = r  # the run whose outcome stands below, for the version its note names
         if not err:
             clean.add(key)
         elif err.startswith("timeout_after_"):
@@ -6356,11 +7436,13 @@ def _censored_cells():
             # classification fell through to parsing the error text,
             # which for two of the three real cases is a phase marker
             # or a log tail that tells a reader nothing.
-            _cap = str(r.get("mem_cap") or (f"{r.get('server_mem_cap_g')}g"
-                                            if r.get("server_mem_cap_g") else "") or "")
-            _peak = ((r.get("server_peak_mib") if _server_hit_envelope(r) else None)
-                     or r.get("peak_mib_sum") or r.get("client_peak_mib")
-                     or r.get("server_peak_mib"))
+            _cap = str(r.get("mem_cap") or (f"{r.get('server_mem_cap_g')}g" if r.get("server_mem_cap_g") else "") or "")
+            _peak = (
+                (r.get("server_peak_mib") if _server_hit_envelope(r) else None)
+                or r.get("peak_mib_sum")
+                or r.get("client_peak_mib")
+                or r.get("server_peak_mib")
+            )
             # HOW IT ENDED is the last element: the kernel killed it, or the engine stopped itself with its own
             # out-of-memory error (ENGINE_OOM_SIGNATURES). Both are the same outcome for the page -- the engine did not fit
             # the envelope -- and the note must not say "killed by the kernel" about an engine that stopped itself.
@@ -6374,8 +7456,11 @@ def _censored_cells():
             # no row and no note, which reads as a cell nobody ran.
             # The reason is carried as a string so the note can say it.
             timeouts[key] = err.strip().splitlines()[-1][:400] or "an error"
-    _CENSORED_CACHE = _CensoredCells({k: v for k, v in timeouts.items() if k not in clean},
-                                     run={k: r for k, r in ran.items() if k not in clean}, log=rows)
+    _CENSORED_CACHE = _CensoredCells(
+        {k: v for k, v in timeouts.items() if k not in clean},
+        run={k: r for k, r in ran.items() if k not in clean},
+        log=rows,
+    )
     # THE CAP RULE, AT REPORT TIME (DECISIONS #188): rows already measured meet the rule the unmeasured cells met when they ran.
     _CENSORED_CACHE.update(_rule_censored(set(_CENSORED_CACHE), clean))
     return _CENSORED_CACHE
@@ -6483,8 +7568,7 @@ _MARK_MEANINGS = {
 }
 
 
-_NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven",
-                 "eight", "nine", "ten")
+_NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 
 
 def _count_word(n):
@@ -6495,7 +7579,7 @@ def _count_word(n):
 
 
 def _join_and(items):
-    """"a", "a and b", "a, b, and c" -- the page writes lists as sentences,
+    """ "a", "a and b", "a, b, and c" -- the page writes lists as sentences,
     with the serial comma (the house style for the page and the papers)."""
     items = list(items)
     if len(items) < 3:
@@ -6511,23 +7595,33 @@ def _mark_legend(marks):
     # caps, and listing `>4h` and `>8h` separately printed the same sentence
     # twice; the marks differ because the TIERS do, which is the thing worth
     # saying, and the cap is identical for every engine at a tier.
-    caps = sorted((m for m in marks if m.startswith(">")),
-                  key=_cap_mark_key)
+    caps = sorted((m for m in marks if m.startswith(">")), key=_cap_mark_key)
     if caps:
-        joined = (" and ".join(f"`{c}`" for c in caps) if len(caps) < 3
-                  else ", ".join(f"`{c}`" for c in caps[:-1]) + f", and `{caps[-1]}`")
-        parts.append(joined + (" mean" if len(caps) > 1 else " means")
-                     + " the cell ran past its tier's cap and was not retried"
-                     + ("; each tier has its own cap, the same for every engine on it"
-                        if len(caps) > 1 else ""))
+        joined = (
+            " and ".join(f"`{c}`" for c in caps)
+            if len(caps) < 3
+            else ", ".join(f"`{c}`" for c in caps[:-1]) + f", and `{caps[-1]}`"
+        )
+        parts.append(
+            joined
+            + (" mean" if len(caps) > 1 else " means")
+            + " the cell ran past its tier's cap and was not retried"
+            + ("; each tier has its own cap, the same for every engine on it" if len(caps) > 1 else "")
+        )
     for m in sorted(m for m in marks if not m.startswith(">")):
         if m not in _MARK_MEANINGS:
-            raise SystemExit(f"export_web: no legend defined for the cell mark {m!r}; "
-                             f"a mark the table cannot define must not reach a reader")
+            raise SystemExit(
+                f"export_web: no legend defined for the cell mark {m!r}; a mark the table cannot define must not reach a reader"
+            )
         parts.append(f"`{m}` means {_MARK_MEANINGS[m]}")
-    return [_gen("In the cells: " + ". ".join(parts) + ". A dash means the column does not apply to that row, "
-                 "or the step was not run at that size, or the engine cannot express the operation (declared under the table). "
-                 "It never stands for a slow one.", *sorted(marks))]
+    return [
+        _gen(
+            "In the cells: " + ". ".join(parts) + ". A dash means the column does not apply to that row, "
+            "or the step was not run at that size, or the engine cannot express the operation (declared under the table). "
+            "It never stands for a slow one.",
+            *sorted(marks),
+        )
+    ]
 
 
 def _censored_entries(table):
@@ -6551,12 +7645,11 @@ def _censored_entries(table):
     # is the same distortion as a vanished row, pointing the other way. A
     # scale the table prints no measured row at stays as it was: explained in
     # the note, absent from the table.
-    measured_scales = {str(e.get("scale")) for e in table.get("entries") or []
-                       if not e.get("outcome")}
+    measured_scales = {str(e.get("scale")) for e in table.get("entries") or [] if not e.get("outcome")}
     out, marks = [], set()
-    for (l, scale, backend, w), secs in sorted(_censored_cells().items(), key=str):
+    for (ln_, scale, backend, w), secs in sorted(_censored_cells().items(), key=str):
         backend, _, build = str(backend).partition("@")
-        if l != lane or (wl and w != wl):
+        if ln_ != lane or (wl and w != wl):
             continue
         if scales and str(scale) not in scales:
             continue
@@ -6572,20 +7665,35 @@ def _censored_entries(table):
         # "SurrealDB (embedded)" twice, one for documents with ten indexes and
         # one for the graph, and a reader could not tell which was which.
         _lc = lane == "lifecycle"
-        out.append({"backend": _with_build(_lifecycle_row_label(backend, w) if _lc
-                                           else ((_dense_arm_label(backend) if lane == "l3d" else None) or display_name(backend)), build),
-                    "build": build or None,
-                    **({"engine": _lifecycle_engine(backend)} if _lc else {}),
-                    "backend_key": backend,
-                    "is_arcadedb": "arcadedb" in str(backend).lower(),
-                    "precision": (DENSE_PRECISION.get(backend) if lane == "l3d" else None), "scale": scale,
-                    "scale_label": scale_label(lane, scale), "workload": w,
-                    "n_docs": None,
-                    "deployment": (deployment_of(backend) if backend in BACKENDS
-                                   else ("server" if str(backend).endswith("_server") else "embedded")),
-                    "image": None, "version_name": None, "host": None,
-                    "outcome": kind,
-                    "metrics": {c: {"text": mark} for c in cols}})
+        out.append(
+            {
+                "backend": _with_build(
+                    _lifecycle_row_label(backend, w)
+                    if _lc
+                    else ((_dense_arm_label(backend) if lane == "l3d" else None) or display_name(backend)),
+                    build,
+                ),
+                "build": build or None,
+                **({"engine": _lifecycle_engine(backend)} if _lc else {}),
+                "backend_key": backend,
+                "is_arcadedb": "arcadedb" in str(backend).lower(),
+                "precision": (DENSE_PRECISION.get(backend) if lane == "l3d" else None),
+                "scale": scale,
+                "scale_label": scale_label(lane, scale),
+                "workload": w,
+                "n_docs": None,
+                "deployment": (
+                    deployment_of(backend)
+                    if backend in BACKENDS
+                    else ("server" if str(backend).endswith("_server") else "embedded")
+                ),
+                "image": None,
+                "version_name": None,
+                "host": None,
+                "outcome": kind,
+                "metrics": {c: {"text": mark} for c in cols},
+            }
+        )
     return out, marks
 
 
@@ -6620,9 +7728,13 @@ def _delete_settle_notes(table):
     shown = {str(e.get("backend_key")) for e in table.get("entries", [])}
     if not rows or not any(b.startswith("memgraph_dense") for b in shown):
         return []
-    return [_gen("Memgraph's delete time includes a storage cleanup it runs itself (`FREE MEMORY`): Memgraph "
-                 "keeps deleted points in its vector index until its garbage collector runs, and a search before "
-                 "then fails, so the cell triggers the collection inside the timed delete and pays for it.")]
+    return [
+        _gen(
+            "Memgraph's delete time includes a storage cleanup it runs itself (`FREE MEMORY`): Memgraph "
+            "keeps deleted points in its vector index until its garbage collector runs, and a search before "
+            "then fails, so the cell triggers the collection inside the timed delete and pays for it."
+        )
+    ]
 
 
 def _not_comparable_entries(table, held=frozenset()):
@@ -6640,8 +7752,7 @@ def _not_comparable_entries(table, held=frozenset()):
     groups = _one_list_groups(table.get("id"))
     if not groups:
         return [], set()
-    measured_scales = {str(e.get("scale")) for e in table.get("entries") or []
-                       if not e.get("outcome")}
+    measured_scales = {str(e.get("scale")) for e in table.get("entries") or [] if not e.get("outcome")}
     cols = list(table.get("columns") or [])
     out = []
     for (backend, scale), items in sorted(groups.items()):
@@ -6649,18 +7760,26 @@ def _not_comparable_entries(table, held=frozenset()):
             continue
         name = display_name(backend)
         prec = DENSE_PRECISION.get(backend)
-        label = f"{name[:-1]}, {prec})" if prec and name.endswith(")") else (
-            f"{name} ({prec})" if prec else name)
-        out.append({"backend": label, "backend_key": backend,
-                    "is_arcadedb": "arcadedb" in backend,
-                    "precision": prec, "scale": scale,
-                    "scale_label": scale_label("l3d", scale), "workload": "search",
-                    "n_docs": None, "deployment": deployment_of(backend),
-                    "image": None, "version_name": None, "host": None,
-                    "outcome": "not comparable",
-                    "metrics": {c: {"text": "n/c"} for c in cols}})
-        _declare_absence(table.get("id"), label, None, "not comparable",
-                         _one_list_note(backend, scale, items))
+        label = f"{name[:-1]}, {prec})" if prec and name.endswith(")") else (f"{name} ({prec})" if prec else name)
+        out.append(
+            {
+                "backend": label,
+                "backend_key": backend,
+                "is_arcadedb": "arcadedb" in backend,
+                "precision": prec,
+                "scale": scale,
+                "scale_label": scale_label("l3d", scale),
+                "workload": "search",
+                "n_docs": None,
+                "deployment": deployment_of(backend),
+                "image": None,
+                "version_name": None,
+                "host": None,
+                "outcome": "not comparable",
+                "metrics": {c: {"text": "n/c"} for c in cols},
+            }
+        )
+        _declare_absence(table.get("id"), label, None, "not comparable", _one_list_note(backend, scale, items))
     return out, ({"n/c"} if out else set())
 
 
@@ -6679,6 +7798,7 @@ def _phase_split_notes(table):
         return []
     try:
         import fairness_check
+
         declared = fairness_check.PHASE_SPLIT_DECLARED
         disclosed = fairness_check.PHASE_SPLIT_DISCLOSED
     except Exception:  # noqa: BLE001 - the page must still build without it
@@ -6688,16 +7808,20 @@ def _phase_split_notes(table):
     out = []
     dec = sorted({display_name(b) for (ln, b) in declared if ln == lane} & shown)
     if dec:
-        out.append(f"{_join_and(dec)} print{'' if len(dec) > 1 else 's'} no index time "
-                   "because there is no separate index phase to time: each builds its "
-                   "index during or before the load, or has none.")
+        out.append(
+            f"{_join_and(dec)} print{'' if len(dec) > 1 else 's'} no index time "
+            "because there is no separate index phase to time: each builds its "
+            "index during or before the load, or has none."
+        )
     dis = sorted({display_name(b) for (ln, b) in disclosed if ln == lane} & shown)
     if dis:
-        out.append(f"{_join_and(dis)} build{'' if len(dis) > 1 else 's'} {'their' if len(dis) > 1 else 'its'} "
-                   "index after the load and time it inside the total, so "
-                   f"{'their' if len(dis) > 1 else 'its'} total includes the index build "
-                   "and the table has no separate index figure for "
-                   f"{'them' if len(dis) > 1 else 'it'}.")
+        out.append(
+            f"{_join_and(dis)} build{'' if len(dis) > 1 else 's'} {'their' if len(dis) > 1 else 'its'} "
+            "index after the load and time it inside the total, so "
+            f"{'their' if len(dis) > 1 else 'its'} total includes the index build "
+            "and the table has no separate index figure for "
+            f"{'them' if len(dis) > 1 else 'it'}."
+        )
     return out
 
 
@@ -6716,7 +7840,8 @@ def _phase_split_notes(table):
 # REMOVE WHEN: the adapters above set `index_before_load` and the rows that
 # carry the flag are the only rows on the page.
 _INDEX_BEFORE_LOAD_REPORTED = {
-    ("l4", "arcadedb_ts_doc"), ("l4", "arcadedb_ts_doc_server"),
+    ("l4", "arcadedb_ts_doc"),
+    ("l4", "arcadedb_ts_doc_server"),
     ("l4", "arangodb_ts"),
     ("e2", "surrealdb_e2"),
 }
@@ -6725,9 +7850,11 @@ _INDEX_BEFORE_LOAD_REPORTED = {
 def _index_before_load_backends(lane):
     """The backends of `lane` whose index is defined before the load: the rows'
     own `index_before_load` flag, plus _INDEX_BEFORE_LOAD_REPORTED."""
-    flagged = {str(r.get("backend")) for r in _FROZEN_ROWS
-               if r.get("lane") == lane
-               and str(r.get("index_before_load")).strip().lower() in ("true", "1")}
+    flagged = {
+        str(r.get("backend"))
+        for r in _FROZEN_ROWS
+        if r.get("lane") == lane and str(r.get("index_before_load")).strip().lower() in ("true", "1")
+    }
     return flagged | {be for (ln, be) in _INDEX_BEFORE_LOAD_REPORTED if ln == lane}
 
 
@@ -6740,8 +7867,11 @@ def _index_before_load_notes(table):
     early = _index_before_load_backends(lane_wl[0])
     names = []
     for e in table.get("entries") or []:
-        if (e.get("outcome") or str(e.get("backend_key")) not in early
-                or not isinstance((e.get("metrics") or {}).get("index s"), dict)):
+        if (
+            e.get("outcome")
+            or str(e.get("backend_key")) not in early
+            or not isinstance((e.get("metrics") or {}).get("index s"), dict)
+        ):
             continue
         name = str(e.get("backend"))
         if name not in names:
@@ -6749,10 +7879,14 @@ def _index_before_load_notes(table):
     if not names:
         return []
     one = len(names) == 1
-    return [_gen(
-        f"{_join_and(names)} define{'s' if one else ''} {'its' if one else 'their'} index before "
-        f"the first row is loaded, so the index s printed for {'it' if one else 'them'} times only "
-        f"the definition and the work of building the index is inside ingest s.", *names)]
+    return [
+        _gen(
+            f"{_join_and(names)} define{'s' if one else ''} {'its' if one else 'their'} index before "
+            f"the first row is loaded, so the index s printed for {'it' if one else 'them'} times only "
+            f"the definition and the work of building the index is inside ingest s.",
+            *names,
+        )
+    ]
 
 
 def _split_note(table):
@@ -6784,8 +7918,13 @@ def _split_note(table):
     cols = set(table.get("columns") or [])
     if not {"ingest s", "index s"} <= cols:
         return []
-    total = ("ingest total s" if "ingest total s" in cols
-             else "ingest+index total s" if "ingest+index total s" in cols else None)
+    total = (
+        "ingest total s"
+        if "ingest total s" in cols
+        else "ingest+index total s"
+        if "ingest+index total s" in cols
+        else None
+    )
     if not total:
         return []
 
@@ -6804,22 +7943,26 @@ def _split_note(table):
     hi = round(max(shares) * 100)
     lo = round(min(shares) * 100)
     if hi < 1:
-        rest = ("On this table the two account for the whole of it on every "
-                "engine shown.")
+        rest = "On this table the two account for the whole of it on every engine shown."
     else:
-        rest = (f"How much is left over depends on the engine: nothing on some "
-                f"of the ones here, up to about {hi} per cent on others."
-                if lo < 1 else
-                f"How much is left over depends on the engine, between about "
-                f"{lo} and {hi} per cent on the ones here.")
-    return [_gen(
-        f"`{total}` is the whole of building this corpus. `ingest s` and "
-        f"`index s` are the two phases timed inside it -- writing the data, "
-        f"then building whatever index the engine was given -- and they are "
-        f"not a division of it: each engine's ingest clock starts after the "
-        f"setup it does first, creating a schema or a collection, which "
-        f"neither phase counts. {rest} Read the two as what each phase cost, "
-        f"and the total as what the whole of it cost.", total, str(hi))]
+        rest = (
+            f"How much is left over depends on the engine: nothing on some of the ones here, up to about {hi} per cent on others."
+            if lo < 1
+            else f"How much is left over depends on the engine, between about {lo} and {hi} per cent on the ones here."
+        )
+    return [
+        _gen(
+            f"`{total}` is the whole of building this corpus. `ingest s` and "
+            f"`index s` are the two phases timed inside it -- writing the data, "
+            f"then building whatever index the engine was given -- and they are "
+            f"not a division of it: each engine's ingest clock starts after the "
+            f"setup it does first, creating a schema or a collection, which "
+            f"neither phase counts. {rest} Read the two as what each phase cost, "
+            f"and the total as what the whole of it cost.",
+            total,
+            str(hi),
+        )
+    ]
 
 
 # WHAT A "NONE" ARM'S INDEX CELL TIMES, in a reader's words, keyed like
@@ -6829,8 +7972,10 @@ def _split_note(table):
 # transactional workload needs, built on an empty table. Said under the table so
 # the two read together.
 _NONE_ARM_DDL_WORDS = {
-    ("l1tpc", "duckdb"): ("the order-key index of the table new orders are written into, which the "
-                          "transactional workload needs and which is built while that table is still empty"),
+    ("l1tpc", "duckdb"): (
+        "the order-key index of the table new orders are written into, which the "
+        "transactional workload needs and which is built while that table is still empty"
+    ),
 }
 
 
@@ -6863,6 +8008,7 @@ def _index_note(table_id, table=None):
         return []
     try:
         import fairness_check
+
         decided = fairness_check.INDEX_DECISIONS.get(lane)
     except Exception:  # noqa: BLE001 - the page must still build without it
         return []
@@ -6871,22 +8017,23 @@ def _index_note(table_id, table=None):
     # Off the table: a withdrawn arm, and an ablation arm the page never
     # prints (OFF_PAGE_ARMS). Naming "PostgreSQL (tuned)" here put a name
     # under the documents table that no row on it carries.
-    _gone = {
-        display_name(bk) for bk in OFF_PAGE_ARMS} | {
-        display_name(bk) for bk, tabs in ARM_TABLES.items() if table_id not in tabs}
-    have = sorted({display_name(be) for be, d in decided.items()
-                   if not d.startswith("NONE")} - _gone)
-    none = sorted({display_name(be) for be, d in decided.items()
-                   if d.startswith("NONE")} - _gone)
+    _gone = {display_name(bk) for bk in OFF_PAGE_ARMS} | {
+        display_name(bk) for bk, tabs in ARM_TABLES.items() if table_id not in tabs
+    }
+    have = sorted({display_name(be) for be, d in decided.items() if not d.startswith("NONE")} - _gone)
+    none = sorted({display_name(be) for be, d in decided.items() if d.startswith("NONE")} - _gone)
     if not have and not none:
         return []
     parts = []
     if have:
         parts.append(f"{_join_and(have)} build{'' if len(have) > 1 else 's'} one")
     if none:
-        parts.append(f"{_join_and(none)} build{'' if len(none) > 1 else 's'} none, because "
-                     f"measuring it showed the index "
-                     f"{'costs them' if len(none) > 1 else 'costs it'} or changes nothing")
+        parts.append(
+            f"{_join_and(none)} build{'' if len(none) > 1 else 's'} none, because "
+            f"measuring it showed the index "
+            f"{'costs them' if len(none) > 1 else 'costs it'} or changes nothing"
+        )
+
     # WHERE THE BUILD TIME IS. "The time an index took to build is the index
     # column" was said under the cross-model table too, which prints no index
     # column (its relaxed rows predate the split, so only the combined timer is
@@ -6894,20 +8041,23 @@ def _index_note(table_id, table=None):
     # entries that print a number, the same test _finish_table uses to keep a
     # column.
     def _filled(col):
-        return any(isinstance((e.get("metrics") or {}).get(col), dict)
-                   and (e["metrics"][col] or {}).get("median") is not None
-                   for e in ((table or {}).get("entries") or []) if not e.get("outcome"))
+        return any(
+            isinstance((e.get("metrics") or {}).get(col), dict) and (e["metrics"][col] or {}).get("median") is not None
+            for e in ((table or {}).get("entries") or [])
+            if not e.get("outcome")
+        )
+
     if table is None or _filled("index s"):
         where = "The time an index took to build is the index column."
     elif _filled("ingest+index total s"):
-        where = ("This table has no index column: the time an index took to build is inside "
-                 "the ingest+index total.")
+        where = "This table has no index column: the time an index took to build is inside the ingest+index total."
     else:
         where = ""
     # A NONE ARM WHOSE INDEX CELL IS NOT ZERO, said beside the claim it seems
     # to contradict (fairness_check.NONE_ARM_TIMED_DDL).
     try:
         import fairness_check as _fc
+
         _timed = getattr(_fc, "NONE_ARM_TIMED_DDL", {})
     except Exception:  # noqa: BLE001 - the page must still build without it
         _timed = {}
@@ -6916,20 +8066,26 @@ def _index_note(table_id, table=None):
         for (ln, be), _decl in sorted(_timed.items()):
             words = _NONE_ARM_DDL_WORDS.get((ln, be))
             if ln == lane and words and display_name(be) in none:
-                extra.append(f"{display_name(be)}'s index cell is not zero because it times a different "
-                             f"index: {words}.")
+                extra.append(
+                    f"{display_name(be)}'s index cell is not zero because it times a different index: {words}."
+                )
     # WHAT IS TRUE OF ALL OF THEM, and no more. Ten of these arms were timed
     # with the index and without it; the rest reach the query through a
     # primary key or a record id, which is the same access path by another
     # name and was never a choice to measure. Saying "each engine was
     # measured both ways" would be a claim about work that was not done.
-    return [_gen(
-        "Indexes on this table are matched by effect rather than by rule: " +
-        "; ".join(parts) + ". Where building one was a choice, the engine was timed with it "
-        "and without it and the faster configuration kept; where an engine reaches these "
-        "queries through its own primary key or record id, that is its equivalent."
-        + (f" {where}" if where else "") + "".join(f" {x}" for x in extra),
-        *(have + none))]
+    return [
+        _gen(
+            "Indexes on this table are matched by effect rather than by rule: "
+            + "; ".join(parts)
+            + ". Where building one was a choice, the engine was timed with it "
+            "and without it and the faster configuration kept; where an engine reaches these "
+            "queries through its own primary key or record id, that is its equivalent."
+            + (f" {where}" if where else "")
+            + "".join(f" {x}" for x in extra),
+            *(have + none),
+        )
+    ]
 
 
 def _hash_ids_phrase(ids):
@@ -6957,8 +8113,11 @@ def _arcadedb_hash_index_notes(table):
     is in the measured cells beside it.
     """
     lane_wl = _TABLE_LANE.get(table.get("id"))
-    shown = {(str(e.get("backend_key")), str(e.get("scale")))
-             for e in table.get("entries") or [] if e.get("is_arcadedb") and not e.get("outcome")}
+    shown = {
+        (str(e.get("backend_key")), str(e.get("scale")))
+        for e in table.get("entries") or []
+        if e.get("is_arcadedb") and not e.get("outcome")
+    }
     if not lane_wl or not shown:
         return []
     # A table that prints no ingest or index time (the cross-model atomicity
@@ -6968,13 +8127,18 @@ def _arcadedb_hash_index_notes(table):
     try:
         import fairness_check
         import bench_common
+
         registry = fairness_check.ARCADEDB_HASH_ID_INDEXES
     except Exception:  # noqa: BLE001 - the page must still build without it
         return []
     lane, workload = lane_wl
-    rows = [r for r in _FROZEN_ROWS
-            if r.get("lane") == lane and r.get("workload") == workload
-            and (str(r.get("backend")), str(r.get("scale"))) in shown]
+    rows = [
+        r
+        for r in _FROZEN_ROWS
+        if r.get("lane") == lane
+        and r.get("workload") == workload
+        and (str(r.get("backend")), str(r.get("scale"))) in shown
+    ]
     if not rows:
         return []
     kinds = [bench_common.parse_index_kinds(r.get("index_kinds")) for r in rows]
@@ -6985,13 +8149,16 @@ def _arcadedb_hash_index_notes(table):
     if not ids:
         return []
     many = len(ids) > 1
-    return [_gen(
-        f"ArcadeDB's {'indexes' if many else 'index'} on {_hash_ids_phrase(ids)} "
-        f"{'are hash indexes' if many else 'is a hash index'} (`UNIQUE_HASH`), because the benchmark never "
-        f"ranges over or orders by {'those ids' if many else 'that id'}. A hash index keeps no key order: an equality "
-        f"lookup goes straight to its bucket instead of walking a sorted tree, and building it can cost "
-        f"more than building a sorted index when the ids arrive in ascending order, which is the order "
-        f"this loader sends them. Any such cost is in ArcadeDB's ingest and index times on this table.")]
+    return [
+        _gen(
+            f"ArcadeDB's {'indexes' if many else 'index'} on {_hash_ids_phrase(ids)} "
+            f"{'are hash indexes' if many else 'is a hash index'} (`UNIQUE_HASH`), because the benchmark never "
+            f"ranges over or orders by {'those ids' if many else 'that id'}. A hash index keeps no key order: an equality "
+            f"lookup goes straight to its bucket instead of walking a sorted tree, and building it can cost "
+            f"more than building a sorted index when the ids arrive in ascending order, which is the order "
+            f"this loader sends them. Any such cost is in ArcadeDB's ingest and index times on this table."
+        )
+    ]
 
 
 JVM_DEFAULTS_ARM = "arcadedb_imgdefaults_server"
@@ -7005,11 +8172,15 @@ def _jvm_defaults_notes(table):
     the running process (`server_jvm_*`); a main-arm row without the read-back is said
     without its numbers rather than guessed."""
     lw = _TABLE_LANE.get(table.get("id"))
-    if not lw or not any(e.get("backend_key") == JVM_DEFAULTS_ARM and not e.get("outcome")
-                         for e in table.get("entries") or []):
+    if not lw or not any(
+        e.get("backend_key") == JVM_DEFAULTS_ARM and not e.get("outcome") for e in table.get("entries") or []
+    ):
         return []
     lane, wl = lw
-    mine = lambda r, be: r.get("backend") == be and r.get("lane") == lane and r.get("workload") == wl
+
+    def mine(r, be):
+        return r.get("backend") == be and r.get("lane") == lane and r.get("workload") == wl
+
     arm = [r for r in _FROZEN_ROWS if mine(r, JVM_DEFAULTS_ARM)]
     scales = {str(r.get("scale")) for r in arm}
     main = [r for r in _FROZEN_ROWS if mine(r, "arcadedb_server") and str(r.get("scale")) in scales]
@@ -7027,8 +8198,13 @@ def _jvm_defaults_notes(table):
         return f"{x:.1f}".rstrip("0").rstrip(".")
 
     arm_heap, main_heap = gib(arm, "server_jvm_max_heap_bytes"), gib(main, "server_jvm_max_heap_bytes")
-    caps = sorted({float(str(r.get("server_mem_cap")).rstrip("g")) for r in arm
-                   if str(r.get("server_mem_cap", "")).rstrip("g").replace(".", "").isdigit()})
+    caps = sorted(
+        {
+            float(str(r.get("server_mem_cap")).rstrip("g"))
+            for r in arm
+            if str(r.get("server_mem_cap", "")).rstrip("g").replace(".", "").isdigit()
+        }
+    )
     gcs = sorted({str(r.get("server_jvm_gc")) for r in arm if r.get("server_jvm_gc")})
     main_gcs = sorted({str(r.get("server_jvm_gc")) for r in main if r.get("server_jvm_gc")})
     # WHETHER THE MAIN SERVED ROW PINNED ITS INITIAL HEAP is read from the JVM's own report, never assumed: rows
@@ -7046,11 +8222,15 @@ def _jvm_defaults_notes(table):
         elif all(i < 0.5 * m for i, m in pairs):
             main_init = "unset"
     values = []
-    other = "The main ArcadeDB server row gives the JVM a " + ("fixed heap" if main_init == "pinned" else "maximum heap")
+    other = "The main ArcadeDB server row gives the JVM a " + (
+        "fixed heap" if main_init == "pinned" else "maximum heap"
+    )
     if len(main_heap) == 1:
         other += f" of {fmt(main_heap[0])} GiB"
         values.append(fmt(main_heap[0]))
-    other += " and the " + (f"{main_gcs[0]} collector" if len(main_gcs) == 1 else "collector the JVM chooses by default")
+    other += " and the " + (
+        f"{main_gcs[0]} collector" if len(main_gcs) == 1 else "collector the JVM chooses by default"
+    )
     if main_init == "unset":
         other += " and sets no initial heap size"
     other += ", and the embedded rows are configured the same way, so that the two deployments differ in transport only"
@@ -7065,13 +8245,18 @@ def _jvm_defaults_notes(table):
     else:
         took += ": a heap of 75 per cent of its container"
         values.append("75")
-    took += (f", the {gcs[0]} collector" if len(gcs) == 1 else ", the image's default collector")
+    took += f", the {gcs[0]} collector" if len(gcs) == 1 else ", the image's default collector"
     if main_init != "unset":
         took += ", and no initial heap size"
-    tail = ("the heap, the collector, and the heap's warm-up together, not any one of them."
-            if main_init == "pinned" else "the heap and the collector together, not either of them alone.")
-    text = (f"{display_name(JVM_DEFAULTS_ARM)} is the one row here that runs the ArcadeDB image's own JVM "
-            f"settings. {other}; {took}. Its difference from the main served row is {tail}")
+    tail = (
+        "the heap, the collector, and the heap's warm-up together, not any one of them."
+        if main_init == "pinned"
+        else "the heap and the collector together, not either of them alone."
+    )
+    text = (
+        f"{display_name(JVM_DEFAULTS_ARM)} is the one row here that runs the ArcadeDB image's own JVM "
+        f"settings. {other}; {took}. Its difference from the main served row is {tail}"
+    )
     return [_gen(text, *values)]
 
 
@@ -7123,11 +8308,23 @@ def _outcome_version(run, log):
 
     image, commit = run.get("server_image"), run.get("engine_commit")
     finished = [r for r in log if not r.get("error")]
-    sources = [[r for r in finished if r.get("backend") == backend and r.get("engine_commit") == commit and r.get("server_image") == image]]
+    sources = [
+        [
+            r
+            for r in finished
+            if r.get("backend") == backend and r.get("engine_commit") == commit and r.get("server_image") == image
+        ]
+    ]
     if image:
         sources.append([r for r in finished if r.get("server_image") == image and engine(r) == engine(run)])
     else:
-        sources.append([r for r in finished if not r.get("server_image") and r.get("engine_commit") == commit and engine(r) == engine(run)])
+        sources.append(
+            [
+                r
+                for r in finished
+                if not r.get("server_image") and r.get("engine_commit") == commit and engine(r) == engine(run)
+            ]
+        )
     found = []
     for same in sources:
         found = sorted({v for r in same if (v := _version_of_run(r, backend))})
@@ -7145,11 +8342,12 @@ def _outcome_version(run, log):
         f"REFUSING: the note of a cell with no result names the engine version the cell ran on (humemai/mmdbbench#205), and the run "
         f"{run.get('run_id') or '(no run_id)'} ({backend}, {run.get('lane')} {run.get('scale')} {run.get('workload')}, harness commit "
         f"{commit}) does not give one: it records none, and the finished runs of the log on the same engine name "
-        f"{', '.join(found) if found else 'none'}.")
+        f"{', '.join(found) if found else 'none'}."
+    )
 
 
 def _versions_sentence(who):
-    """"The run used X." for the (engine label, version) pairs of one outcome sentence, or None when a pair has no version. Engines on
+    """ "The run used X." for the (engine label, version) pairs of one outcome sentence, or None when a pair has no version. Engines on
     different versions are each named with theirs."""
     if not who or not all(v for _, v in who):
         return None
@@ -7168,18 +8366,23 @@ def _censored_notes(table_id):
     merged, ran_on = {}, {}
     scales = _table_scales(table_id)
     cells = _censored_cells()
-    for (l, scale, _qbackend, w), secs in sorted(cells.items(), key=str):
+    for (ln_, scale, _qbackend, w), secs in sorted(cells.items(), key=str):
         backend, _, _build = str(_qbackend).partition("@")
-        if l != lane or (wl and w != wl):
+        if ln_ != lane or (wl and w != wl):
             continue
         if scales and str(scale) not in scales:
             continue
-        what = {"oltp": "transaction", "olap": "analytics", "hybrid": "transaction",
-                "atomicity": "atomicity", "search": "search", "ingest": "ingest"}.get(w, w or "the")
+        what = {
+            "oltp": "transaction",
+            "olap": "analytics",
+            "hybrid": "transaction",
+            "atomicity": "atomicity",
+            "search": "search",
+            "ingest": "ingest",
+        }.get(w, w or "the")
         # The lifecycle lane's workload is its SITUATION, an internal key
         # ("doc_idx10"); the sentence names it the way the row label does.
-        _cell = (f"the cell for {LIFECYCLE_SITUATION_PHRASES.get(w, w)}" if lane == "lifecycle"
-                 else f"the {what} cell")
+        _cell = f"the cell for {LIFECYCLE_SITUATION_PHRASES.get(w, w)}" if lane == "lifecycle" else f"the {what} cell"
         # TWO OUTCOMES, WORDED DIFFERENTLY (PAGE-SPEC, "a cell with no row is
         # accounted for by outcome"). An int (or None) in _censored_cells is a
         # cell that ran past the tier's cap; anything else is what the cell
@@ -7195,50 +8398,63 @@ def _censored_notes(table_id):
             # condition, and the peak comes off the row the same way the
             # envelope does -- passing one and not the other is how a real
             # number ends up looking typed.
-            _ended = ("and was killed by the kernel" if _how == "kernel"
-                      else "and the engine stopped it with its own out-of-memory error")
-            tail = (f" at {scale_label(lane, scale)}: {_cell} reached "
-                    f"the {_cap_txt}{_peak_txt} {_ended}, the same envelope every "
-                    f"engine at this size had; it did not run out of time, and no result was recorded.")
+            _ended = (
+                "and was killed by the kernel"
+                if _how == "kernel"
+                else "and the engine stopped it with its own out-of-memory error"
+            )
+            tail = (
+                f" at {scale_label(lane, scale)}: {_cell} reached "
+                f"the {_cap_txt}{_peak_txt} {_ended}, the same envelope every "
+                f"engine at this size had; it did not run out of time, and no result was recorded."
+            )
             # EVERY DIGIT IN THE SENTENCE IS PINNED TO ITS SOURCE, including
             # the peak. page_check refuses an unpinned number in a generated
             # condition, and the peak comes off the row the same way the
             # envelope does -- passing one and not the other is how a real
             # number ends up looking typed.
-            pins = [scale_label(lane, scale), _cap_txt,
-                    _peak_txt.strip(" ()").replace("peak ", "") if _peak_txt else None]
+            pins = [
+                scale_label(lane, scale),
+                _cap_txt,
+                _peak_txt.strip(" ()").replace("peak ", "") if _peak_txt else None,
+            ]
         elif kind == "censored":
             if isinstance(secs, RuleCensored) and secs.at is None:
                 # THE CAP RULE: the cell ran, and took longer than the rule allows (DECISIONS #188). Said as the censoring it is.
-                tail = (f" at {scale_label(lane, scale)}: {_cell} took longer than the cap rule's {secs:,} s for this cell, "
-                        f"the same rule for every engine on this table, so it is shown censored at that cap and its numbers "
-                        f"are not printed.")
+                tail = (
+                    f" at {scale_label(lane, scale)}: {_cell} took longer than the cap rule's {secs:,} s for this cell, "
+                    f"the same rule for every engine on this table, so it is shown censored at that cap and its numbers "
+                    f"are not printed."
+                )
                 pins = [scale_label(lane, scale), f"{secs:,}"]
             elif isinstance(secs, RuleCensored):
-                tail = (f" at {scale_label(lane, scale)}: {_cell} was not run, because the engine was already censored at "
-                        f"{scale_label(lane, secs.at)} and the cap rule censors it at every larger size of this lane; "
-                        f"no result was recorded.")
+                tail = (
+                    f" at {scale_label(lane, scale)}: {_cell} was not run, because the engine was already censored at "
+                    f"{scale_label(lane, secs.at)} and the cap rule censors it at every larger size of this lane; "
+                    f"no result was recorded."
+                )
                 pins = [scale_label(lane, scale), scale_label(lane, secs.at)]
             else:
                 budget = _budget_label(secs)
                 _phase = _CENSORED_PHASE.get((lane, str(scale), _qbackend, w))
                 _in = f" It was still in {_phase} when the budget ran out." if _phase else ""
-                tail = (f" at {scale_label(lane, scale)}: {_cell} exceeded "
-                        f"its {budget} budget, the same budget every engine at this size had, on its first "
-                        f"attempt and was not retried; no result was recorded.{_in}")
+                tail = (
+                    f" at {scale_label(lane, scale)}: {_cell} exceeded "
+                    f"its {budget} budget, the same budget every engine at this size had, on its first "
+                    f"attempt and was not retried; no result was recorded.{_in}"
+                )
                 # THE PHASE IS A GENERATED VALUE TOO ("query lsqb_q1" carries a digit that came off the row's timeout_phase_hint).
                 pins = [scale_label(lane, scale), budget] + ([_phase] if _phase else [])
         else:
             said = _reported(secs)
-            tail = (f" at {scale_label(lane, scale)}: {_cell} failed "
-                    f"inside its budget and was not retried, so no result was recorded. What it reported: "
-                    f"{said}")
+            tail = f" at {scale_label(lane, scale)}: {_cell} failed inside its budget and was not retried, so no result was recorded. What it reported: {said}"
             pins = [scale_label(lane, scale), said]
-        run = getattr(cells, "run", {}).get((l, scale, _qbackend, w))
+        run = getattr(cells, "run", {}).get((ln_, scale, _qbackend, w))
         version = _outcome_version(run, cells.log) if run else None
         group = (kind, tail, tuple(pins))
         merged.setdefault(group, []).append(
-            _with_build((_dense_arm_label(backend) if lane == "l3d" else None) or display_name(backend), _build))   # the label of the outcome row (#89)
+            _with_build((_dense_arm_label(backend) if lane == "l3d" else None) or display_name(backend), _build)
+        )  # the label of the outcome row (#89)
         ran_on.setdefault(group, []).append((merged[group][-1], version))
 
     # ONE SENTENCE FOR THE ENGINES THAT HAVE THE SAME THING TO SAY. Three
@@ -7257,7 +8473,7 @@ def _censored_notes(table_id):
         text, values = who + tail, [who, *[p for p in pins if p is not None]]
         said_on = _versions_sentence(ran_on[(kind, tail, pins)])
         if said_on:
-            head, mark, reported = tail.partition(" What it reported: ")      # the engine's own words stay last
+            head, mark, reported = tail.partition(" What it reported: ")  # the engine's own words stay last
             text = f"{who}{head} {said_on}{mark}{reported}"
             values += [value for pair in ran_on[(kind, tail, pins)] for value in pair]
         why = _gen(text, *values)
@@ -7287,29 +8503,61 @@ def _censored_notes(table_id):
 # to say which, or "5 of 100" reads as five warm samples on one lane and four
 # on the other.
 _QUERY_BUDGET_TABLES = {
-    "docs_olap": ("l1tpc", "olap", {
-        "q1": "Q1", "q6": "Q6", "top_parts": "top parts", "ship_mode": "ship mode",
-        "by_month": "by month"}, ("l1_tpc", "OLAP_ITER"),
-        "iterations, the first of which is the cold pass"),
-    "l2olap": ("l2", "olap", {
-        "friend_age_by_city": "average friend age", "same_city_edges": "friends in same city",
-        "top_degree": "most friends", "degree_dist": "degree distribution",
-        "triangles": "triangle count",
-        "lsqb_q1": "LSQB Q1", "lsqb_q2": "LSQB Q2", "lsqb_q3": "LSQB Q3", "lsqb_q4": "LSQB Q4", "lsqb_q5": "LSQB Q5", "lsqb_q6": "LSQB Q6", "lsqb_q7": "LSQB Q7", "lsqb_q8": "LSQB Q8", "lsqb_q9": "LSQB Q9"}, ("graph_common", "OLAP_ITERATIONS"),
-        "warm iterations after the cold pass"),
-    "l4": ("l4", None, {
-        "q_last": "newest reading", "q_range": "one-hour range", "q_global": "12h aggregate",
-        "q_groupby": "per-host hourly", "q_high": "high-usage",
-        "q_orderlimit": "grouped, ordered, limited"}, ("l4_tsbs", "QITER"),
-        "iterations, the first of which is the cold pass"),
+    "docs_olap": (
+        "l1tpc",
+        "olap",
+        {"q1": "Q1", "q6": "Q6", "top_parts": "top parts", "ship_mode": "ship mode", "by_month": "by month"},
+        ("l1_tpc", "OLAP_ITER"),
+        "iterations, the first of which is the cold pass",
+    ),
+    "l2olap": (
+        "l2",
+        "olap",
+        {
+            "friend_age_by_city": "average friend age",
+            "same_city_edges": "friends in same city",
+            "top_degree": "most friends",
+            "degree_dist": "degree distribution",
+            "triangles": "triangle count",
+            "lsqb_q1": "LSQB Q1",
+            "lsqb_q2": "LSQB Q2",
+            "lsqb_q3": "LSQB Q3",
+            "lsqb_q4": "LSQB Q4",
+            "lsqb_q5": "LSQB Q5",
+            "lsqb_q6": "LSQB Q6",
+            "lsqb_q7": "LSQB Q7",
+            "lsqb_q8": "LSQB Q8",
+            "lsqb_q9": "LSQB Q9",
+        },
+        ("graph_common", "OLAP_ITERATIONS"),
+        "warm iterations after the cold pass",
+    ),
+    "l4": (
+        "l4",
+        None,
+        {
+            "q_last": "newest reading",
+            "q_range": "one-hour range",
+            "q_global": "12h aggregate",
+            "q_groupby": "per-host hourly",
+            "q_high": "high-usage",
+            "q_orderlimit": "grouped, ordered, limited",
+        },
+        ("l4_tsbs", "QITER"),
+        "iterations, the first of which is the cold pass",
+    ),
     # THE TRANSACTIONAL READS' BUDGET (DECISIONS #120). A read counts STARTS,
     # not iterations: each start is one query from one seed person, the start
     # set's size depends on the tier, and <read>_iters is how many of them the
     # first pass timed before its budget ran out.
-    "l2": ("l2", "oltp", {
-        "point": "point", "hop1": "1-hop", "hop2": "2-hop", "hop3f": "3-hop filtered"},
+    "l2": (
+        "l2",
+        "oltp",
+        {"point": "point", "hop1": "1-hop", "hop2": "2-hop", "hop3f": "3-hop filtered"},
         ("graph_common", "SCALE_OLTP_QUERIES"),
-        "starts timed in the first pass", "starts"),
+        "starts timed in the first pass",
+        "starts",
+    ),
 }
 
 
@@ -7341,10 +8589,17 @@ def _strict_rows_set_aside(rows):
     sentences that read `_FROZEN_ROWS` (that list is set BEFORE the strict rows are set aside), so a sentence counts the reps its
     table prints and nothing else.
     """
-    has_relaxed = {(r.get("lane"), r.get("workload"), r.get("backend"), str(r.get("scale")))
-                   for r in rows if str(r.get("durability_class")) == "relaxed"}
-    return [r for r in rows if str(r.get("durability_class")) == "strict"
-            and (r.get("lane"), r.get("workload"), r.get("backend"), str(r.get("scale"))) in has_relaxed]
+    has_relaxed = {
+        (r.get("lane"), r.get("workload"), r.get("backend"), str(r.get("scale")))
+        for r in rows
+        if str(r.get("durability_class")) == "relaxed"
+    }
+    return [
+        r
+        for r in rows
+        if str(r.get("durability_class")) == "strict"
+        and (r.get("lane"), r.get("workload"), r.get("backend"), str(r.get("scale"))) in has_relaxed
+    ]
 
 
 def _query_budget_notes(table_id):
@@ -7357,6 +8612,7 @@ def _query_budget_notes(table_id):
     # _counts_note's, so the two sentences cannot disagree.
     try:
         import importlib
+
         asked = int(getattr(importlib.import_module(mod), const))
     except Exception:  # noqa: BLE001 - the lane module is optional here, and a
         # per-tier count (a dict) has no one number to print: the sentence
@@ -7376,7 +8632,7 @@ def _query_budget_notes(table_id):
             continue
         if scales and str(r.get("scale")) not in scales:
             continue
-        if str(r.get("backend")) in OFF_PAGE_ARMS:     # an ablation the page does not print gets no sentence either
+        if str(r.get("backend")) in OFF_PAGE_ARMS:  # an ablation the page does not print gets no sentence either
             continue
         for q, col in labels.items():
             if str(r.get(f"{q}_censored") or "").strip().lower() != "true":
@@ -7388,7 +8644,8 @@ def _query_budget_notes(table_id):
                 continue
             el = r.get(f"{q}_elapsed_s")
             hits[(_row_label_for(table_id, r), str(r.get("scale")), col)].append(
-                (iters, float(el) if el not in (None, "") else None, budget))
+                (iters, float(el) if el not in (None, "") else None, budget)
+            )
     # ONE SENTENCE PER ENGINE, NOT PER QUERY. This emitted a separate
     # sentence for every censored (engine, query) pair, so MongoDB alone
     # printed nine of them differing in two tokens each -- forty-four under
@@ -7411,8 +8668,15 @@ def _query_budget_notes(table_id):
         its = sorted(o[0] for o in occ)
         span = f"{its[0]}" if its[0] == its[-1] else f"{its[0]} to {its[-1]}"
         els = [o[1] for o in occ if o[1] is not None]
-        reached = (f", reaching {min(els):.0f} s" if len(els) == 1 or min(els) == max(els)
-                   else f", reaching {min(els):.0f} to {max(els):.0f} s") if els else ""
+        reached = (
+            (
+                f", reaching {min(els):.0f} s"
+                if len(els) == 1 or min(els) == max(els)
+                else f", reaching {min(els):.0f} to {max(els):.0f} s"
+            )
+            if els
+            else ""
+        )
         return span, reached
 
     notes = []
@@ -7422,20 +8686,27 @@ def _query_budget_notes(table_id):
     # censored query (found on `repin-prep`, where the graph reads' budget
     # censors exactly one).
     one = total == 1
-    lead = (f"{_count_word(total).capitalize()} query {'cell' if one else 'cells'} on this "
-            f"table stopped at "
-            + (f"the {one_budget:g} s budget every engine here is given"
-               if one_budget else "their per-query budget, the same for every engine here")
-            # "over THOSE <counted>" and not "over the <counted> it reached":
-            # `counted` is a noun phrase that already carries its own clause on
-            # the document table ("iterations, the first of which is the cold
-            # pass"), and anything appended to it lands inside that clause.
-            + (f"; its p50 and p99 are over those {counted}, and every other query in "
-               f"that cell keeps its numbers." if one else
-               f"; each one's p50 and p99 are over those {counted}, and every "
-               f"other query in those cells keeps its numbers."))
-    notes.append(_gen(lead, _count_word(total).capitalize(),
-                      f"{one_budget:g} s budget" if one_budget else "per-query budget"))
+    lead = (
+        f"{_count_word(total).capitalize()} query {'cell' if one else 'cells'} on this "
+        f"table stopped at "
+        + (
+            f"the {one_budget:g} s budget every engine here is given"
+            if one_budget
+            else "their per-query budget, the same for every engine here"
+        )
+        # "over THOSE <counted>" and not "over the <counted> it reached":
+        # `counted` is a noun phrase that already carries its own clause on
+        # the document table ("iterations, the first of which is the cold
+        # pass"), and anything appended to it lands inside that clause.
+        + (
+            f"; its p50 and p99 are over those {counted}, and every other query in that cell keeps its numbers."
+            if one
+            else f"; each one's p50 and p99 are over those {counted}, and every other query in those cells keeps its numbers."
+        )
+    )
+    notes.append(
+        _gen(lead, _count_word(total).capitalize(), f"{one_budget:g} s budget" if one_budget else "per-query budget")
+    )
 
     for (label, scale), cols in sorted(by_engine.items(), key=str):
         parts, first = [], True
@@ -7443,12 +8714,16 @@ def _query_budget_notes(table_id):
             span, reached = _span(occ)
             # "of 100 iterations" once, on the first query; the rest are bare
             # counts against the same denominator.
-            parts.append(f"{col} ({span}{of if first else ''}"
-                         + (f" {unit}" if first else "") + f"{reached})")
+            parts.append(f"{col} ({span}{of if first else ''}" + (f" {unit}" if first else "") + f"{reached})")
             first = False
-        notes.append(_gen(f"{label} at {scale_label(lane, scale)}: "
-                          + _join_and(parts) + ".",
-                          label, scale_label(lane, scale), _join_and(parts)))
+        notes.append(
+            _gen(
+                f"{label} at {scale_label(lane, scale)}: " + _join_and(parts) + ".",
+                label,
+                scale_label(lane, scale),
+                _join_and(parts),
+            )
+        )
     return notes
 
 
@@ -7484,14 +8759,19 @@ def _mutation_note(rows):
         return None
     parts = []
     if ran:
-        parts.append("The insert and delete into a built index, the search after each, "
-                     "and the recall after each are measured at "
-                     + _join_and(scale_label("l3d", s) for s in sorted(ran))
-                     + (" only." if skipped else "."))
+        parts.append(
+            "The insert and delete into a built index, the search after each, "
+            "and the recall after each are measured at "
+            + _join_and(scale_label("l3d", s) for s in sorted(ran))
+            + (" only." if skipped else ".")
+        )
     if skipped:
-        parts.append("At " + _join_and(scale_label("l3d", s) for s in sorted(skipped))
-                     + " those columns are blank because the pass is not run there, "
-                       "not because an engine failed it.")
+        parts.append(
+            "At "
+            + _join_and(scale_label("l3d", s) for s in sorted(skipped))
+            + " those columns are blank because the pass is not run there, "
+            "not because an engine failed it."
+        )
     # WHAT THE MUTATION COLUMNS ARE COMPARING, which is not one thing. Most
     # dense engines patch their graph incrementally on insert; ArcadeDB's
     # LSM_VECTOR buffers into a delta and rebuilds the WHOLE graph from
@@ -7521,24 +8801,26 @@ def _mutation_note(rows):
         for (_n, _d), _names in _by_count.items():
             _who, _many = _join_and(_names), len(_names) > 1
             if _n > 0:
-                _said.append("%s rebuilt %s whole graph %d time%s to absorb the changes"
-                             % (_who, "their" if _many else "its", _n, "" if _n == 1 else "s"))
+                _said.append(
+                    "%s rebuilt %s whole graph %d time%s to absorb the changes"
+                    % (_who, "their" if _many else "its", _n, "" if _n == 1 else "s")
+                )
                 _tokens.append(str(_n))
             else:
-                _said.append("%s left %s vectors in %s, to be merged by a later full "
-                             "rebuild this cell does not pay for"
-                             % (_who, f"{_d:,}",
-                                "their delta buffers" if _many else "its delta buffer"))
+                _said.append(
+                    "%s left %s vectors in %s, to be merged by a later full "
+                    "rebuild this cell does not pay for"
+                    % (_who, f"{_d:,}", "their delta buffers" if _many else "its delta buffer")
+                )
                 _tokens.append(f"{_d:,}")
         parts.append(
             "These engines do not all maintain an index the same way: "
             + "; ".join(_said)
             + ". A full rebuild touches every vector in the index and an incremental "
-              "insert touches only the new ones, so the per-vector costs here price "
-              "different amounts of work and are not a straight speed comparison.")
-    return _gen(" ".join(parts),
-                *[scale_label("l3d", s) for s in sorted(ran | skipped)],
-                *_tokens)
+            "insert touches only the new ones, so the per-vector costs here price "
+            "different amounts of work and are not a straight speed comparison."
+        )
+    return _gen(" ".join(parts), *[scale_label("l3d", s) for s in sorted(ran | skipped)], *_tokens)
 
 
 def _stats_int(row, field, key):
@@ -7599,8 +8881,7 @@ def _mutation_rebuilds(rows):
         per = seen.setdefault(b, ([], []))
         per[0].append(rebuilds)
         per[1].append(delta or 0)
-    best = {b: (int(statistics.median(n)), int(statistics.median(d)))
-            for b, (n, d) in seen.items()}
+    best = {b: (int(statistics.median(n)), int(statistics.median(d))) for b, (n, d) in seen.items()}
     return sorted((b, n, d) for b, (n, d) in best.items() if n > 0 or d > 0)
 
 
@@ -7616,9 +8897,10 @@ _ENGINE_ANSWER_MARKERS = ("; tried ", "; the probe statement raised ")
 def _declared_reason(value):
     """The reason an adapter declared a query unexpressible, without the engine's own answer to the attempt (see _ENGINE_ANSWER_MARKERS)."""
     import bench_common
+
     text = str(value)
     if bench_common.is_unexpressible(text):
-        text = text[len(bench_common.UNEXPRESSIBLE_PREFIX):]
+        text = text[len(bench_common.UNEXPRESSIBLE_PREFIX) :]
     for marker in _ENGINE_ANSWER_MARKERS:
         text = text.split(marker, 1)[0]
     return text.strip()
@@ -7638,6 +8920,7 @@ def _unexpressible_cells():
     if _UNEXPRESSIBLE_CACHE is not None:
         return _UNEXPRESSIBLE_CACHE
     import bench_common
+
     out = collections.defaultdict(dict)
     path = RESULTS / os.environ.get("BENCH_RUNS_JSONL", "runs.jsonl")
     if path.exists():
@@ -7680,8 +8963,8 @@ def _unexpressible_notes(table_id, entries):
         return []
     lane, wl = lane_wl
     notes = []
-    for (l, w, backend), queries in sorted(_unexpressible_cells().items(), key=str):
-        if l != lane or (wl and w != wl):
+    for (ln_, w, backend), queries in sorted(_unexpressible_cells().items(), key=str):
+        if ln_ != lane or (wl and w != wl):
             continue
         name = display_name(backend)
         if not any(str(e.get("backend")) == name for e in entries):
@@ -7689,17 +8972,29 @@ def _unexpressible_notes(table_id, entries):
         by_reason = {}
         for query, reason in sorted(queries.items()):
             by_reason.setdefault(reason, []).append(query)
-            rec = {"backend": name, "column": None, "kind": "unexpressible", "query": query,
-                   "why": (f"{name} does not answer {query} on this table: the engine's "
-                           f"own language cannot express it, declared by the adapter "
-                           f"rather than left blank ({reason}).")}
+            rec = {
+                "backend": name,
+                "column": None,
+                "kind": "unexpressible",
+                "query": query,
+                "why": (
+                    f"{name} does not answer {query} on this table: the engine's "
+                    f"own language cannot express it, declared by the adapter "
+                    f"rather than left blank ({reason})."
+                ),
+            }
             if rec not in _DECLARED_ABSENCES[table_id]:
                 _DECLARED_ABSENCES[table_id].append(rec)
         for reason, qs in by_reason.items():
             phrase = _queries_phrase(qs)
-            notes.append(_gen(f"{name} cannot express {phrase} on this table: the adapter "
-                              f"declared them not expressible rather than leaving them blank "
-                              f"({reason}).", name, phrase, reason))
+            notes.append(
+                _gen(
+                    f"{name} cannot express {phrase} on this table: the adapter declared them not expressible rather than leaving them blank ({reason}).",
+                    name,
+                    phrase,
+                    reason,
+                )
+            )
     return notes
 
 
@@ -7760,7 +9055,7 @@ def _zero_growth_notes(table_id):
         mb, gib = f"{sb:.0f}", f"{sb / 1024:.2f}"
         # THE CAUSE WAS TRACED ON ONE ENGINE AND WAS BEING TOLD ABOUT ALL OF
         # THEM. The preallocated write-ahead log is SurrealDB 3.2.4's, verified
-        #; the clause naming it was printed on every zero-growth
+        # ; the clause naming it was printed on every zero-growth
         # server row, so FalkorDB's sentence read "its disk cell is 0.0 ...
         # which for SurrealDB's server includes a preallocated write-ahead log
         # of about 6 MB" -- another engine's explanation, wearing FalkorDB's
@@ -7782,12 +9077,13 @@ def _zero_growth_notes(table_id):
         # disk. The timer values stay out of the sentence: a digit on the page
         # needs a pin, and the cause does not depend on them.
         if "SurrealDB" in str(label):
-            _why = (f", which for this engine is a preallocated write-ahead log of about "
-                    f"{mb} MB that the whole corpus fits inside at this size")
+            _why = f", which for this engine is a preallocated write-ahead log of about {mb} MB that the whole corpus fits inside at this size"
         elif "FalkorDB" in str(label):
-            _why = (": at the relaxed setting FalkorDB persists only by timed snapshots, "
-                    "with no append-only file, and none had been taken when disk was "
-                    "measured, so the graph was held in memory only")
+            _why = (
+                ": at the relaxed setting FalkorDB persists only by timed snapshots, "
+                "with no append-only file, and none had been taken when disk was "
+                "measured, so the graph was held in memory only"
+            )
         else:
             _why = ""
         # AGREEMENT FOLLOWS THE GROUPING. Merging two sizes into one sentence
@@ -7797,11 +9093,17 @@ def _zero_growth_notes(table_id):
         _n = len(set(sls))
         _cell = "its disk cell is" if _n == 1 else "its disk cells are"
         _read = "read the cell" if _n == 1 else "read them"
-        notes.append(_gen(
-            f"{label} at {sl}: {_cell} 0.0 because the server container did not "
-            f"grow over its empty footprint during the run{_why}; {_read} as a floor "
-            f"under {gib} GiB, not as a size.",
-            label, sl, "0.0", *( [mb, gib] if "SurrealDB" in str(label) else [gib] )))
+        notes.append(
+            _gen(
+                f"{label} at {sl}: {_cell} 0.0 because the server container did not "
+                f"grow over its empty footprint during the run{_why}; {_read} as a floor "
+                f"under {gib} GiB, not as a size.",
+                label,
+                sl,
+                "0.0",
+                *([mb, gib] if "SurrealDB" in str(label) else [gib]),
+            )
+        )
     return notes
 
 
@@ -7812,20 +9114,28 @@ def _counts_note(table_id, entries):
     modules the runner executes, so a change there changes the sentence."""
     try:
         import importlib
+
         L = {n: importlib.import_module(n) for n in ("l1_tpc", "graph_common", "l3d_dense", "l4_tsbs", "e2_hybrid")}
     except Exception:  # noqa: BLE001
         return []
     scales = sorted({str(e.get("scale")) for e in entries})
     if table_id == "docs_oltp":
         n, c = f"{L['l1_tpc'].OLTP_OPS:,}", f"{L['l1_tpc'].CRUD_OPS:,}"
-        return [_gen(f"Each repetition runs {n} new-order transactions and {n} payments, then {c} each of the single-record insert, read, update, and delete; the p50 and p99 are over those, and OLTP ops/s is the rate of the two transactions together.", n, c)]
+        return [
+            _gen(
+                f"Each repetition runs {n} new-order transactions and {n} payments, then {c} each of the single-record insert, read, update, and delete; the p50 and p99 are over those, and OLTP ops/s is the rate of the two transactions together.",
+                n,
+                c,
+            )
+        ]
     if table_id == "docs_olap":
-        n = str(L['l1_tpc'].OLAP_ITER)
+        n = str(L["l1_tpc"].OLAP_ITER)
         return [_gen(f"Each repetition runs every query {n} times; the p50 and p99 are over those runs.", n)]
     if table_id == "l2":
         q = {sc: L["graph_common"].SCALE_OLTP_QUERIES.get(sc) for sc in scales}
         try:
             import ldbc_snb
+
             q = {sc: (q[sc] or getattr(ldbc_snb, "SCALE_OLTP_QUERIES", {}).get(sc)) for sc in scales}
         except Exception:  # noqa: BLE001
             pass
@@ -7838,8 +9148,11 @@ def _counts_note(table_id, entries):
         # not typed: it was "up to 1,000" here while the lane read CRUD_OPS.
         writes = {}
         for f in ("write_ops", "update_ops", "delete_ops"):
-            vals = [_num(r.get(f)) for r in _FROZEN_ROWS
-                    if r.get("lane") == "l2" and r.get("workload") == "oltp" and _num(r.get(f)) is not None]
+            vals = [
+                _num(r.get(f))
+                for r in _FROZEN_ROWS
+                if r.get("lane") == "l2" and r.get("workload") == "oltp" and _num(r.get(f)) is not None
+            ]
             if vals:
                 writes[f] = int(max(vals))
         # THE SAME START PERSONS EVERYWHERE (BUGS F171). The ids come from
@@ -7849,17 +9162,22 @@ def _counts_note(table_id, entries):
         # can be drawn twice. That is what makes the answer digests
         # comparable. The sentence said "a fresh set of start persons".
         reads = f"Every repetition, on every engine, runs each read against the same start persons, {parts}"
-        picked = ("The start persons are picked at random with a fixed seed and with replacement, "
-                  "so one person can be picked more than once.")
+        picked = "The start persons are picked at random with a fixed seed and with replacement, so one person can be picked more than once."
         if writes and len(set(writes.values())) == 1 and len(writes) == 3:
             w = f"{writes['write_ops']:,}"
-            return [_gen(f"{reads}, plus {w} each of the insert, update, and delete; the p50 and p99 are over those. {picked}", parts, w)]
+            return [
+                _gen(
+                    f"{reads}, plus {w} each of the insert, update, and delete; the p50 and p99 are over those. {picked}",
+                    parts,
+                    w,
+                )
+            ]
         w = f"{writes.get('write_ops', 0):,}" if writes.get("write_ops") else None
         if w:
             return [_gen(f"{reads}, and commits up to {w} writes; the p50 and p99 are over those. {picked}", parts, w)]
         return [_gen(f"{reads}; the p50 and p99 are over those. {picked}", parts)]
     if table_id == "l2olap":
-        n = str(L['graph_common'].OLAP_ITERATIONS)
+        n = str(L["graph_common"].OLAP_ITERATIONS)
         return [_gen(f"Each repetition runs every query {n} times; the p50 and p99 are over those runs.", n)]
     if table_id == "l3s":
         # NOT THE DENSE SENTENCE. The branch below describes the dense
@@ -7878,9 +9196,13 @@ def _counts_note(table_id, entries):
         nt = {int(v) for v in (_num(r.get("query_n")) for r in lrows) if v}
         half = set()
         try:
-            for tier in ("medium", "small", "tiny"):       # the files the second-pass table reads: each tier from its size class's directory (#151)
+            for tier in (
+                "medium",
+                "small",
+                "tiny",
+            ):  # the files the second-pass table reads: each tier from its size class's directory (#151)
                 root = _pinned_dir("sparse_mp", size_class=_SC.SIZE_CLASS[("l3s", tier)])
-                for fp in (sorted(root.glob(f"sp_*_{tier}.json")) if root.is_dir() else []):
+                for fp in sorted(root.glob(f"sp_*_{tier}.json")) if root.is_dir() else []:
                     for rec in json.loads(fp.read_text(encoding="utf-8")):
                         if _num(rec.get("n_queries")):
                             half.add(int(_num(rec.get("n_queries"))))
@@ -7889,16 +9211,24 @@ def _counts_note(table_id, entries):
         if len(nq) != 1:
             return []
         n = f"{nq.pop():,}"
-        warm = (nt.pop() if len(nt) == 1 else None)
+        warm = nt.pop() if len(nt) == 1 else None
         skip = (int(n.replace(",", "")) - warm) if warm is not None else None
-        lead = (f"Each timed pass on this table answers {n} queries, and its p50 and p99 leave out the "
-                f"first {skip} as warm-up" if skip and skip > 0 else f"Each timed pass on this table answers {n} queries")
+        lead = (
+            f"Each timed pass on this table answers {n} queries, and its p50 and p99 leave out the first {skip} as warm-up"
+            if skip and skip > 0
+            else f"Each timed pass on this table answers {n} queries"
+        )
         vals = [n] + ([str(skip)] if skip and skip > 0 else [])
         has_warm = any("warm p50 ms" in (e.get("metrics") or {}) for e in entries)
         if has_warm and len(half) == 1:
             h = f"{half.pop():,}"
-            return [_gen(f"{lead}; the second-pass run answers {h} of them in its cold pass and the other "
-                         f"{h} in each warm pass.", *vals, h)]
+            return [
+                _gen(
+                    f"{lead}; the second-pass run answers {h} of them in its cold pass and the other {h} in each warm pass.",
+                    *vals,
+                    h,
+                )
+            ]
         return [_gen(f"{lead}.", *vals)]
     if table_id in ("l3d", "l3s"):
         n = f"{L['l3d_dense'].N_QUERIES:,}"
@@ -7906,22 +9236,31 @@ def _counts_note(table_id, entries):
             # No second pass on this table (a table before its
             # multipass overlay lands): the sentence must not describe one.
             return [_gen(f"Each timed pass answers {n} queries.", n)]
-        builds = collections.Counter(int(st.get("n") or 0) for e in entries
-                                     for st in (e.get("metrics") or {}).values() if isinstance(st, dict))
+        builds = collections.Counter(
+            int(st.get("n") or 0) for e in entries for st in (e.get("metrics") or {}).values() if isinstance(st, dict)
+        )
         b = builds.most_common(1)[0][0] if builds else None
         try:
             k = int(importlib.import_module("dense_multipass_driver").PASSES) - 1
         except Exception:  # noqa: BLE001 - the driver is a bench-host script
             k = None
-        warm = (f"warm pools the {_WORDS.get(k, str(k)).lower()} passes after it" if k
-                else "warm pools the passes after it")
+        warm = (
+            f"warm pools the {_WORDS.get(k, str(k)).lower()} passes after it" if k else "warm pools the passes after it"
+        )
         over = f", over {_WORDS.get(b, str(b)).lower()} builds" if b else ""
-        return [_gen(f"Each pass answers {n} queries; cold is the first pass after the build and {warm}{over}.", n, str(k or ""), str(b or ""))]
+        return [
+            _gen(
+                f"Each pass answers {n} queries; cold is the first pass after the build and {warm}{over}.",
+                n,
+                str(k or ""),
+                str(b or ""),
+            )
+        ]
     if table_id == "l4":
-        n = str(L['l4_tsbs'].QITER)
+        n = str(L["l4_tsbs"].QITER)
         return [_gen(f"Each repetition runs every query {n} times; the p50 and p99 are over those runs.", n)]
     if table_id == "e2":
-        n = str(L['e2_hybrid'].OPS)
+        n = str(L["e2_hybrid"].OPS)
         return [_gen(f"Each repetition runs the transaction {n} times; the p50 and p99 are over those.", n)]
     return []
 
@@ -7987,11 +9326,13 @@ def _one_list_groups(table_id):
             nlists = int(it.get("ivf_nlists"))
         except (TypeError, ValueError):
             continue
-        if (it.get("lane") == "l3d"
-                and str(it.get("backend") or "").startswith("arangodb")
-                and rec < _ONE_LIST_RECALL_BELOW
-                and nlists >= _ONE_LIST_MIN_NLISTS
-                and _one_list_release(it.get("engine_version")) in _ONE_LIST_RELEASES):
+        if (
+            it.get("lane") == "l3d"
+            and str(it.get("backend") or "").startswith("arangodb")
+            and rec < _ONE_LIST_RECALL_BELOW
+            and nlists >= _ONE_LIST_MIN_NLISTS
+            and _one_list_release(it.get("engine_version")) in _ONE_LIST_RELEASES
+        ):
             out.setdefault((str(it.get("backend")), str(it.get("scale"))), []).append(it)
     return out
 
@@ -8005,14 +9346,18 @@ def _one_list_note(backend, scale, items):
     releases = sorted({_one_list_release(it.get("engine_version")) for it in items})
     lists = sorted({int(it.get("ivf_nlists")) for it in items})
     floor = f"{_ONE_LIST_MIN_NLISTS:,}"
-    has = (f"The index at this size has {lists[0]:,} lists" if len(lists) == 1
-           else "The index at this size has at least that many")
-    found = ("none" if all(float(it.get("recall_at_10")) == 0.0 for it in items)
-             else "almost none")
-    text = (f"{label} at {size} is not comparable. On the release measured here, "
-            f"{_join_and(releases)}, an IVF index with {floor} or more lists answers every "
-            f"query from one fixed list. {has}, so the search returned {found} of the true "
-            f"neighbours, and the cell is not a measurement of {label}'s search.")
+    has = (
+        f"The index at this size has {lists[0]:,} lists"
+        if len(lists) == 1
+        else "The index at this size has at least that many"
+    )
+    found = "none" if all(float(it.get("recall_at_10")) == 0.0 for it in items) else "almost none"
+    text = (
+        f"{label} at {size} is not comparable. On the release measured here, "
+        f"{_join_and(releases)}, an IVF index with {floor} or more lists answers every "
+        f"query from one fixed list. {has}, so the search returned {found} of the true "
+        f"neighbours, and the cell is not a measurement of {label}'s search."
+    )
     return _gen(text, label, size, *releases, floor, *(f"{n:,}" for n in lists[:1] if len(lists) == 1))
 
 
@@ -8066,13 +9411,24 @@ def _withheld_recall_cells(table_id):
         # unregistered sentence as typed and fails every number in it as
         # UNPINNED, which is what it did the moment this generator (main) met
         # the condition-source rule in one tree.
-        notes.append((backend, scale, _gen(
-            f"{label} at {size} is withheld: its search answered with a recall@10 of "
-            f"{max(recs):.4f} across {len(recs)} repetition(s), which is not a measurement of "
-            f"search but of a broken index, so its latency is not printed beside engines "
-            f"answering correctly. The cause is investigated on the benchmark machine before anything "
-            f"is claimed about it (BUGS F55).",
-            label, size, f"{max(recs):.4f}", str(len(recs))), False))
+        notes.append(
+            (
+                backend,
+                scale,
+                _gen(
+                    f"{label} at {size} is withheld: its search answered with a recall@10 of "
+                    f"{max(recs):.4f} across {len(recs)} repetition(s), which is not a measurement of "
+                    f"search but of a broken index, so its latency is not printed beside engines "
+                    f"answering correctly. The cause is investigated on the benchmark machine before anything "
+                    f"is claimed about it (BUGS F55).",
+                    label,
+                    size,
+                    f"{max(recs):.4f}",
+                    str(len(recs)),
+                ),
+                False,
+            )
+        )
     return notes
 
 
@@ -8108,11 +9464,17 @@ def _declare_withheld_tier_absences(table):
             continue
         label = str(mine[0].get("backend"))
         for col in table.get("columns") or []:
-            carried = {str(e.get("scale")) for e in entries
-                       if isinstance((e.get("metrics") or {}).get(col), dict)
-                       and (e["metrics"][col] or {}).get("median") is not None}
-            has = any(isinstance((e.get("metrics") or {}).get(col), dict)
-                      and (e["metrics"][col] or {}).get("median") is not None for e in mine)
+            carried = {
+                str(e.get("scale"))
+                for e in entries
+                if isinstance((e.get("metrics") or {}).get(col), dict)
+                and (e["metrics"][col] or {}).get("median") is not None
+            }
+            has = any(
+                isinstance((e.get("metrics") or {}).get(col), dict)
+                and (e["metrics"][col] or {}).get("median") is not None
+                for e in mine
+            )
             if carried == {scale} and not has:
                 _declare_absence(tid, label, col, "withheld", note)
 
@@ -8131,11 +9493,15 @@ def _drop_arms_not_printed_here(table):
     if not hidden_keys:
         return
     hidden_labels = {display_name(k) for k in hidden_keys}
-    keep = lambda e: not (e.get("backend_key") in hidden_keys or str(e.get("backend")) in hidden_labels)
+
+    def keep(e):
+        return not (e.get("backend_key") in hidden_keys or str(e.get("backend")) in hidden_labels)
+
     table["entries"] = [e for e in table.get("entries") or [] if keep(e)]
     if table.get("declared_absences"):
-        table["declared_absences"] = [a for a in table["declared_absences"]
-                                      if str(a.get("backend")) not in hidden_labels]
+        table["declared_absences"] = [
+            a for a in table["declared_absences"] if str(a.get("backend")) not in hidden_labels
+        ]
 
 
 def _finish_table(table: dict) -> dict:
@@ -8145,27 +9511,28 @@ def _finish_table(table: dict) -> dict:
     head, tail = _oct_conditions(table)
     base = head + base + tail
     _declare_withheld_tier_absences(table)
-    table["conditions"] = (base
-                           + _counts_note(table.get("id"), table.get("entries", []))
-                           + _index_note(table.get("id"), table)
-                           + _arcadedb_hash_index_notes(table)
-                           + _jvm_defaults_notes(table)
-                           + _split_note(table)
-                           + _phase_split_notes(table)
-                           + _index_before_load_notes(table)
-                           + _delete_settle_notes(table)
-                           + _censored_notes(table.get("id"))
-                           + _query_budget_notes(table.get("id"))
-                           + _zero_growth_notes(table.get("id"))
-                           + _unexpressible_notes(table.get("id"), table.get("entries", []))
-                           + _withheld_recall_notes(table.get("id")))
+    table["conditions"] = (
+        base
+        + _counts_note(table.get("id"), table.get("entries", []))
+        + _index_note(table.get("id"), table)
+        + _arcadedb_hash_index_notes(table)
+        + _jvm_defaults_notes(table)
+        + _split_note(table)
+        + _phase_split_notes(table)
+        + _index_before_load_notes(table)
+        + _delete_settle_notes(table)
+        + _censored_notes(table.get("id"))
+        + _query_budget_notes(table.get("id"))
+        + _zero_growth_notes(table.get("id"))
+        + _unexpressible_notes(table.get("id"), table.get("entries", []))
+        + _withheld_recall_notes(table.get("id"))
+    )
     # DECISIONS #111. Added AFTER every note and number is computed, so
     # nothing that averages, ranks or counts a measurement can see them.
     _marked, _marks = _censored_entries(table)
     # A cell a known engine defect decided keeps its row, marked `n/c` (BUGS
     # F175): unless a censored row already stands for the same engine and size.
-    _nc, _nc_marks = _not_comparable_entries(
-        table, {(str(m.get("backend_key")), str(m.get("scale"))) for m in _marked})
+    _nc, _nc_marks = _not_comparable_entries(table, {(str(m.get("backend_key")), str(m.get("scale"))) for m in _marked})
     _marked = _marked + _nc
     _marks = set(_marks) | _nc_marks
     # ONE LEGEND for every mark on the table.
@@ -8187,7 +9554,13 @@ def _finish_table(table: dict) -> dict:
     _per_situation = table.get("id") == "lifecycle"
 
     def _cell_of(m):
-        return (str(m.get("backend_key")), str(m.get("scale")), str(m.get("backend")) if _per_situation else "", m.get("build") or "")
+        return (
+            str(m.get("backend_key")),
+            str(m.get("scale")),
+            str(m.get("backend")) if _per_situation else "",
+            m.get("build") or "",
+        )
+
     _cens = {_cell_of(m) for m in _marked}
     table["entries"] = [e for e in table["entries"] if e.get("outcome") or _cell_of(e) not in _cens]
     entries = table["entries"] + _marked
@@ -8198,16 +9571,19 @@ def _finish_table(table: dict) -> dict:
 
     def scale_rank(e):
         sc = e.get("scale")
-        return (SCALE_ORDER.index(sc) if sc in SCALE_ORDER
-                else len(SCALE_ORDER) + seen.index(sc))
+        return SCALE_ORDER.index(sc) if sc in SCALE_ORDER else len(SCALE_ORDER) + seen.index(sc)
 
     def key(e):
         base = re.sub(r"\s*\(.*$", "", str(e["backend"])).lower()
-        return (scale_rank(e), base,
-                DEPLOYMENT_ORDER.get(e.get("deployment"), 2),
-                PRECISION_ORDER.get(e.get("precision"), 2),
-                # the native build (the default install) first, its JVM twin right after it
-                {"native": 0, "jvm": 1}.get(e.get("build"), 2))
+        return (
+            scale_rank(e),
+            base,
+            DEPLOYMENT_ORDER.get(e.get("deployment"), 2),
+            PRECISION_ORDER.get(e.get("precision"), 2),
+            # the native build (the default install) first, its JVM twin right after it
+            {"native": 0, "jvm": 1}.get(e.get("build"), 2),
+        )
+
     table["entries"] = sorted(entries, key=key)
     _tag_models(table)
     # THE HEAP BESIDE THE PEAK (DECISIONS #116 item 7, decided: the
@@ -8241,6 +9617,7 @@ def _finish_table(table: dict) -> dict:
                 extra.append(m)
     tail = [m for m in ("peak memory GiB", "JVM heap", "disk GiB") if m in extra]
     cols = cols + [m for m in extra if m not in tail] + tail
+
     # ONE ORDER FOR EVERY TABLE: the workload's own columns in
     # the order its spec lists them, then recall, then the ingest pair (rate,
     # then total), then peak memory, then disk. Tables used to put ingest
@@ -8264,6 +9641,7 @@ def _finish_table(table: dict) -> dict:
         if c == "disk GiB":
             return 5
         return 0
+
     cols = sorted(cols, key=lambda c: (_rank(c), cols.index(c)))
     # And no column without a value in any row: a metric a lane records only
     # since a given date would otherwise print a column of dashes until the
@@ -8271,8 +9649,9 @@ def _finish_table(table: dict) -> dict:
     # A MARK IS NOT A VALUE. Without the outcome filter a column that only
     # censored rows carry would print as a column of `>2h` and nothing else,
     # which is a column the campaign never measured (DECISIONS #111).
-    present = {m for e in table["entries"] if not e.get("outcome")
-               for m, v in e.get("metrics", {}).items() if v is not None}
+    present = {
+        m for e in table["entries"] if not e.get("outcome") for m, v in e.get("metrics", {}).items() if v is not None
+    }
     table["columns"] = [c for c in cols if c in present]
     note = (OCT_PROSE.get(table["id"]) or {}).get("ingest", (None,))[0]
     if note and any("ingest" in c for c in table["columns"]) and note not in table.get("conditions", []):
@@ -8286,7 +9665,13 @@ def _finish_table(table: dict) -> dict:
             continue
         if "/s" in c or c in ("recall@10", "gain"):
             dirs[c] = "up"
-        elif c.endswith(" ms") or c.endswith(" s") or c.endswith(" GiB") or _MPM.unit_of(c) or c in ("torn results", "vs Java"):
+        elif (
+            c.endswith(" ms")
+            or c.endswith(" s")
+            or c.endswith(" GiB")
+            or _MPM.unit_of(c)
+            or c in ("torn results", "vs Java")
+        ):
             dirs[c] = "down"
     table["directions"] = dirs
     # LAST, after the outcome rows and every statement above: a build with no row and no statement is declared not measured.
@@ -8326,14 +9711,12 @@ PAGE_HOST = "mini"
 
 
 def _page_hosts(rows):
-    named = sorted({str(r.get("bench_host")).strip() for r in rows
-                    if str(r.get("bench_host") or "").strip()})
+    named = sorted({str(r.get("bench_host")).strip() for r in rows if str(r.get("bench_host") or "").strip()})
     return named or [PAGE_HOST]
 
 
 def _host_hardware(hosts, rows=()):
-    named = sorted({h for h in hosts if h and not str(h).startswith("container:")}
-                   | set(_page_hosts(rows)))
+    named = sorted({h for h in hosts if h and not str(h).startswith("container:")} | set(_page_hosts(rows)))
     missing = [h for h in named if h not in HOST_HARDWARE]
     if missing:
         raise SystemExit(f"rows name a host with no HOST_HARDWARE entry: {missing}")
@@ -8389,10 +9772,12 @@ def _restructure_tables(tables, rows):
                     if k in src["metrics"]:
                         m[k] = src["metrics"][k]
         t = by["l3s"]
-        t["columns"] = (["cold p50 ms", "cold p99 ms", "warm p50 ms", "warm p99 ms", "gain"]
-                        + [c for c in t["columns"] if c not in ("p50 ms", "p99 ms")])
+        t["columns"] = ["cold p50 ms", "cold p99 ms", "warm p50 ms", "warm p99 ms", "gain"] + [
+            c for c in t["columns"] if c not in ("p50 ms", "p99 ms")
+        ]
         t["conditions"] = list(t["conditions"]) + [
-            L3S_SECOND_PASS if any(e.get("scale") == "tiny" for e in by["l3smp"].get("entries", []))
+            L3S_SECOND_PASS
+            if any(e.get("scale") == "tiny" for e in by["l3smp"].get("entries", []))
             else L3S_SECOND_PASS_100K,
         ]
         t["source_paths"] = list(t.get("source_paths") or []) + list(by["l3smp"].get("source_paths") or [])
@@ -8421,42 +9806,83 @@ def _restructure_tables(tables, rows):
             n = dict(e)
             n["metrics"] = {k: v for k, v in e["metrics"].items() if k in keep}
             return n
+
         # Six transactional operations (#82a) and five analytical queries (#82),
         # each a warm median, with a ninety-ninth percentile on the headline
         # query only and the cold column on the analytical table, where the
         # split applies (#89).
-        OLTP_COLS = ["new-order p50 ms", "new-order p99 ms", "payment p50 ms",
-                     "insert p50 ms", "read p50 ms", "update p50 ms",
-                     "delete p50 ms", "OLTP ops/s"]
-        OLAP_COLS = ["Q1 p50 ms", "Q1 p99 ms", "Q6 p50 ms", "top parts p50 ms",
-                     "ship mode p50 ms", "by month p50 ms", "cold first query ms"]
+        OLTP_COLS = [
+            "new-order p50 ms",
+            "new-order p99 ms",
+            "payment p50 ms",
+            "insert p50 ms",
+            "read p50 ms",
+            "update p50 ms",
+            "delete p50 ms",
+            "OLTP ops/s",
+        ]
+        OLAP_COLS = [
+            "Q1 p50 ms",
+            "Q1 p99 ms",
+            "Q6 p50 ms",
+            "top parts p50 ms",
+            "ship mode p50 ms",
+            "by month p50 ms",
+            "cold first query ms",
+        ]
         # The ingest/index split rides with the total (FAIRNESS F14), then the
         # two memory columns and the disk. Named in "columns" up front: the notes
         # that read a table's columns (the ingest/index split sentence among them)
         # run before the columns an entry carries beyond that list are appended,
         # so a column left to that append printed out of order and without its
         # sentence.
-        SHARED_ORDER = ["ingest documents/s", "ingest total s", "ingest s", "index s",
-                        "peak memory GiB", _MPM.column_label("l1tpc"), MEM_PHASE_COLUMN[1], "disk GiB"]
+        SHARED_ORDER = [
+            "ingest documents/s",
+            "ingest total s",
+            "ingest s",
+            "index s",
+            "peak memory GiB",
+            _MPM.column_label("l1tpc"),
+            MEM_PHASE_COLUMN[1],
+            "disk GiB",
+        ]
         OLTP_KEEP = set(OLTP_COLS) | set(SHARED_ORDER)
         OLAP_KEEP = set(OLAP_COLS) | set(SHARED_ORDER)
         # The tuned PostgreSQL arm answered its question (image defaults do
         # not distort the comparison: 2.33 vs 2.39 ms new-order, 337 vs 331 ms
         # Q1) and stays in the rows; on the page it read as a second engine
         # (DECISIONS #76).
-        src = dict(by["l1tpc"], entries=[e for e in by["l1tpc"]["entries"] if e.get("backend_key") not in OFF_PAGE_ARMS])
-        base = {"withheld_scales": [], "withheld_reason": None,
-                "source_paths": src.get("source_paths"), "source_urls": src.get("source_urls")}
-        tables.append({"id": "docs_oltp", "title": "Document OLTP",
-                       "dataset": "TPC-C new-order on the TPC-H tables (SF1, SF10)",
-                       "conditions": list(src["conditions"]),
-                       "columns": OLTP_COLS + SHARED_ORDER,
-                       "entries": [clone(e, OLTP_KEEP) for e in src["entries"]], **base})
-        tables.append({"id": "docs_olap", "title": "Document OLAP",
-                       "dataset": "TPC-H Q1, Q6, top parts, ship mode, and by month (SF1, SF10)",
-                       "conditions": list(src["conditions"]),
-                       "columns": OLAP_COLS + SHARED_ORDER,
-                       "entries": [clone(e, OLAP_KEEP) for e in src["entries"]], **base})
+        src = dict(
+            by["l1tpc"], entries=[e for e in by["l1tpc"]["entries"] if e.get("backend_key") not in OFF_PAGE_ARMS]
+        )
+        base = {
+            "withheld_scales": [],
+            "withheld_reason": None,
+            "source_paths": src.get("source_paths"),
+            "source_urls": src.get("source_urls"),
+        }
+        tables.append(
+            {
+                "id": "docs_oltp",
+                "title": "Document OLTP",
+                "dataset": "TPC-C new-order on the TPC-H tables (SF1, SF10)",
+                "conditions": list(src["conditions"]),
+                "columns": OLTP_COLS + SHARED_ORDER,
+                "entries": [clone(e, OLTP_KEEP) for e in src["entries"]],
+                **base,
+            }
+        )
+        tables.append(
+            {
+                "id": "docs_olap",
+                "title": "Document OLAP",
+                "dataset": "TPC-H Q1, Q6, top parts, ship mode, and by month (SF1, SF10)",
+                "conditions": list(src["conditions"]),
+                "columns": OLAP_COLS + SHARED_ORDER,
+                "entries": [clone(e, OLAP_KEEP) for e in src["entries"]],
+                **base,
+            }
+        )
         tables.remove(by["l1tpc"])
     return tables
 
@@ -8465,8 +9891,10 @@ def _refuse_selector():
     """BENCH_INSTRUMENT is not a publish-side selector: unset and 2026-11 both mean 2026-11, anything else is refused."""
     sel = os.environ.get("BENCH_INSTRUMENT", "").strip()
     if sel and sel != _PI.PUBLISH_INSTRUMENT:
-        raise SystemExit(f"REFUSING: BENCH_INSTRUMENT={sel} selects an instrument this tooling does not publish. This tooling "
-                         f"publishes {_PI.PUBLISH_INSTRUMENT} rows only; unset it (DECISIONS #196).")
+        raise SystemExit(
+            f"REFUSING: BENCH_INSTRUMENT={sel} selects an instrument this tooling does not publish. This tooling "
+            f"publishes {_PI.PUBLISH_INSTRUMENT} rows only; unset it (DECISIONS #196)."
+        )
 
 
 def main() -> int:
@@ -8485,14 +9913,21 @@ def main() -> int:
     # (_censored_cells) and its numbers are not shown, so its rows leave the tables here. Strict-class rows are the
     # durability table's and stay.
     import cap_rule
+
     _rule = cap_rule.load()
     if cap_rule.applies_to(_rule, os.environ.get("BENCH_ENGINE_COMMIT", "")):
         _over = cap_rule.over_rule_cells(_rule)
-        _cut = [r for r in rows if (r.get("lane"), str(r.get("scale")), r.get("backend"), r.get("workload")) in _over
-                and str(r.get("durability_class")) != "strict"]
+        _cut = [
+            r
+            for r in rows
+            if (r.get("lane"), str(r.get("scale")), r.get("backend"), r.get("workload")) in _over
+            and str(r.get("durability_class")) != "strict"
+        ]
         if _cut:
             _RULE_WITHHELD[:] = _cut
-            print(f"  cap rule: {len(_cut)} rows of {len(_over)} over-the-cap arm-cells withheld, shown censored instead")
+            print(
+                f"  cap rule: {len(_cut)} rows of {len(_over)} over-the-cap arm-cells withheld, shown censored instead"
+            )
             _gone = {id(r) for r in _cut}
             rows = [r for r in rows if id(r) not in _gone]
     # TWO ARCADEDB BUILDS, TWO ARMS (26.11.1): native and jvm rows of a release share engine_version and arm names, so the tables
@@ -8512,13 +9947,15 @@ def main() -> int:
     # cannot attribute to a build cannot be re-derived or defended, and the page
     # is the artifact people cite. Comparator rows are untouched: this is a
     # claim about OUR engine's provenance, not theirs.
-    _unusable = [r for r in rows
-                 if str(r.get("backend", "")).startswith("arcadedb")
-                 and not _engine_is_identifiable(_row_engine_string(r))]
+    _unusable = [
+        r
+        for r in rows
+        if str(r.get("backend", "")).startswith("arcadedb") and not _engine_is_identifiable(_row_engine_string(r))
+    ]
     if _unusable:
         import collections as _c
-        _by = _c.Counter((r.get("lane"), str(r.get("engine_version") or "(blank)")[:40])
-                         for r in _unusable)
+
+        _by = _c.Counter((r.get("lane"), str(r.get("engine_version") or "(blank)")[:40]) for r in _unusable)
         print(f"  WITHHELD {len(_unusable)} ArcadeDB rows: engine_version identifies no build")
         for (lane, ev), n in sorted(_by.items()):
             print(f"    {lane:<10}{ev:<42}n={n}")
@@ -8561,8 +9998,7 @@ def main() -> int:
     MEM_FIELDS = {MEM_PEAK_FIELD, MEM_PEAK_FALLBACK, "end_anon_mib_sum", MEM_PHASE_COLUMN[0]}
     grouped = defaultdict(list)
     for r in rows:
-        wl = ("" if r["lane"] in MERGED_WORKLOAD_LANES
-              else r.get("workload", ""))
+        wl = "" if r["lane"] in MERGED_WORKLOAD_LANES else r.get("workload", "")
         # gav belongs in the key. It is the Graph Analytical View ablation, run
         # as extra rows under the SAME backend name, so without it the five
         # ablation rows pooled with the five default rows and every graph OLAP
@@ -8570,8 +10006,7 @@ def main() -> int:
         # Nothing published today reads those fields, so this fixes a trap
         # rather than a wrong number, and the l2olap table below is what would
         # have sprung it.
-        grouped[(r["lane"], r["scale"], r["backend"], wl,
-                 r.get("gav") or "", _arm_build(r))].append(r)
+        grouped[(r["lane"], r["scale"], r["backend"], wl, r.get("gav") or "", _arm_build(r))].append(r)
 
     tables = []
     for lane, spec in LANES.items():
@@ -8620,7 +10055,7 @@ def main() -> int:
             # row's digest on the config's repository, and the row's own
             # engine_version as the name.
             _row_digest = rs[0].get("server_image") if not str(backend).startswith("arcadedb") else None
-            if _row_digest and "@" in str(_row_digest):   # some lanes record the full ref
+            if _row_digest and "@" in str(_row_digest):  # some lanes record the full ref
                 _row_digest = str(_row_digest).split("@", 1)[1]
             _stale_pin = bool(image and _row_digest and "@" in image and image.split("@")[1] != _row_digest)
             if _stale_pin:
@@ -8631,8 +10066,12 @@ def main() -> int:
             # ran neo4j@sha256:... would print the new local image beside
             # numbers that image never produced. Its rows say what they ran.
             _row_ref = rs[0].get("server_image_ref")
-            if (_row_ref and image and not str(backend).startswith("arcadedb")
-                    and str(_row_ref).split("@")[0].split(":")[0] != str(image).split("@")[0].split(":")[0]):
+            if (
+                _row_ref
+                and image
+                and not str(backend).startswith("arcadedb")
+                and str(_row_ref).split("@")[0].split(":")[0] != str(image).split("@")[0].split(":")[0]
+            ):
                 image = str(_row_ref)
             label = (spec.get("labels") or {}).get(backend) or display_name(backend)
             if lane == "l3d":
@@ -8644,16 +10083,15 @@ def main() -> int:
                         "adapter in l3d_dense.py, NOT the rows' `quantization` "
                         "field: that field echoes BENCH_DENSE_QUANT, an "
                         "ArcadeDB-only knob, and reports 'fp32' for LanceDB, "
-                        "which builds IVF_HNSW_SQ and is int8.")
-                label = (f"{label[:-1]}, {prec})" if label.endswith(")")
-                         else f"{label} ({prec})")
+                        "which builds IVF_HNSW_SQ and is int8."
+                    )
+                label = f"{label[:-1]}, {prec})" if label.endswith(")") else f"{label} ({prec})"
             # The ablation runs under the same backend name, so the row has to
             # say which arm it is or the table shows one engine twice.
             # The VIEW-ON rows carry the label, because the view is the thing
             # worth naming; the ablation is plain ArcadeDB with a feature off.
             if lane == "l2olap" and gav != "False" and "arcade" in backend:
-                label = (f"{label[:-1]}, GAV)" if label.endswith(")")
-                         else f"{label} (GAV)")
+                label = f"{label[:-1]}, GAV)" if label.endswith(")") else f"{label} (GAV)"
             # The build goes last, after the precision and the view, so the two builds of one arm differ only in that suffix.
             label = _with_build(label, build)
             entry = {
@@ -8669,8 +10107,7 @@ def main() -> int:
                 # not have to carry it in brackets. Kept in the label too,
                 # because page_check pins that string to the paper's table and
                 # a gate key should not move for a layout change.
-                "precision": (DENSE_PRECISION.get(backend) if lane == "l3d"
-                              else SPARSE_PRECISION.get(backend)),
+                "precision": (DENSE_PRECISION.get(backend) if lane == "l3d" else SPARSE_PRECISION.get(backend)),
                 "scale": scale,
                 "scale_label": scale_label(src_lane, scale),
                 "workload": workload,
@@ -8682,7 +10119,8 @@ def main() -> int:
                 # on every served ArcadeDB row (BUGS F16, the
                 # field the label fix did not touch).
                 "image": (rs[0].get("server_image_ref") or rs[0].get("server_image") or image)
-                         if str(backend).startswith("arcadedb") else image,
+                if str(backend).startswith("arcadedb")
+                else image,
                 # A served backend is identified by its pinned image; an
                 # embedded one has no image, and used to end up with no build
                 # line at all. So the sparse, graph and tabular tables named
@@ -8695,7 +10133,8 @@ def main() -> int:
                 # which listed as two unrelated builds.
                 "version_name": _engine_version(
                     label,
-                    rs[0].get("engine_version") if str(backend).startswith("arcadedb")
+                    rs[0].get("engine_version")
+                    if str(backend).startswith("arcadedb")
                     # A served comparator whose image has no entry in the pin
                     # table's names (Milvus) still stamps its server version
                     # on the row; the page showed Milvus unversioned for it.
@@ -8708,18 +10147,24 @@ def main() -> int:
                     # subject is that it takes two systems. The row's own
                     # string names every member, so it wins wherever it names
                     # more than one.
-                    else (rs[0].get("engine_version")
-                          if len(_composed_members(rs[0].get("engine_version"))) > 1
-                          else (names.get(image) or rs[0].get("engine_version"))
-                          if (image and not _stale_pin and not str(image).startswith("dbbench"))
-                          else rs[0].get("engine_version")),
-                    image, commit=rs[0].get("engine_commit")),
+                    else (
+                        rs[0].get("engine_version")
+                        if len(_composed_members(rs[0].get("engine_version"))) > 1
+                        else (names.get(image) or rs[0].get("engine_version"))
+                        if (image and not _stale_pin and not str(image).startswith("dbbench"))
+                        else rs[0].get("engine_version")
+                    ),
+                    image,
+                    commit=rs[0].get("engine_commit"),
+                ),
                 "host": rs[0].get("host") or None,
                 "metrics": {},
             }
             for field, label in _metrics_for(lane, spec, src_lane):
                 src = rs
-                if (field in MEM_FIELDS or getattr(field, "unit_field", None) in MEM_FIELDS) and src_lane in MERGED_WORKLOAD_LANES:
+                if (
+                    field in MEM_FIELDS or getattr(field, "unit_field", None) in MEM_FIELDS
+                ) and src_lane in MERGED_WORKLOAD_LANES:
                     # See MEM_FIELDS above: this lane's rows were merged across
                     # workloads, which is right for a metric that only one
                     # workload produces and wrong for one both produce. Report
@@ -8756,7 +10201,7 @@ def main() -> int:
             # lines in one table (F5) on top of the double-measurement this
             # REPLACE was written to prevent (Qdrant at 1.295 and again at 1.342).
             #
-            #, REVERSED for the tier: the overlay wins whenever it
+            # , REVERSED for the tier: the overlay wins whenever it
             # exists. The 8d6af9475 campaign put single-pass 10M rows in the
             # CSV with ArcadeDB in them, the rule above then dropped the
             # overlay, and the page showed one timed pass per build (cold
@@ -8772,7 +10217,9 @@ def main() -> int:
             if _mp:
                 _campaign_deep = {e["backend_key"]: e for e in entries if e["scale"] == "deep10m"}
                 _carry_beam(_mp, _campaign_deep)
-                entries = [e for e in entries if e["scale"] != "deep10m" or e["backend_key"] in bench_common.DENSE_PQ_ARMS]
+                entries = [
+                    e for e in entries if e["scale"] != "deep10m" or e["backend_key"] in bench_common.DENSE_PQ_ARMS
+                ]
                 entries.extend(_mp)
             # The 1M size reads its own multipass overlay the same way, so the
             # warm column exists at both sizes and both read one protocol.
@@ -8793,15 +10240,18 @@ def main() -> int:
                 # cell of the same arm at the same size. An overlay row keeps
                 # its own value where it has one.
                 _campaign_small = {e["backend_key"]: e for e in entries if e["scale"] == "small"}
-                _mutate_cols = [lbl for fld, lbl in OCT_TABLE_METRICS["l3d"]
-                                if isinstance(fld, str) and fld.startswith("mutate_")]
+                _mutate_cols = [
+                    lbl for fld, lbl in OCT_TABLE_METRICS["l3d"] if isinstance(fld, str) and fld.startswith("mutate_")
+                ]
                 for _e in _mps:
                     _src = (_campaign_small.get(_e["backend_key"]) or {}).get("metrics", {})
                     for _col in _mutate_cols:
                         if _col in _src and _col not in _e["metrics"]:
                             _e["metrics"][_col] = _src[_col]
                 _carry_beam(_mps, _campaign_small)
-                entries = [e for e in entries if e["scale"] != "small" or e["backend_key"] in bench_common.DENSE_PQ_ARMS]
+                entries = [
+                    e for e in entries if e["scale"] != "small" or e["backend_key"] in bench_common.DENSE_PQ_ARMS
+                ]
                 entries.extend(_mps)
         if entries:
             # WHAT THE PAGE PUBLISHES AT A SIZE (humemai/mmdbbench#239, decided 2026-12-03). MMDBBench is independent and every
@@ -8810,23 +10260,32 @@ def main() -> int:
             # (_declare_absent_engines, called below). The 2026-11 rule published only the sizes where an ArcadeDB arm also had a row.
             shown, withheld = _publishable_scales(entries)
             if not shown:
-                print(f"  {lane}: no size has two engines with a valid row; the table is not published", file=sys.stderr)
+                print(
+                    f"  {lane}: no size has two engines with a valid row; the table is not published", file=sys.stderr
+                )
                 continue
-            tables.append({
-                "id": lane,
-                "title": spec["title"],
-                "dataset": spec["dataset"],
-                # A table starts from nothing: its sentences come from
-                # OCT_PROSE and the generators (_finish_table).
-                "conditions": [],
-                "columns": ([label for _, label in _metrics_for(lane, spec, src_lane)]
-                            if lane != "l3d" else _dense_columns(spec, src_lane)),
-                "withheld_scales": withheld,
-                "withheld_reason": (
-                    f"Fewer than {MIN_ENGINES_PER_SCALE} engines have a valid row at these sizes, so they are not shown."
-                ) if withheld else None,
-                "entries": shown,
-            })
+            tables.append(
+                {
+                    "id": lane,
+                    "title": spec["title"],
+                    "dataset": spec["dataset"],
+                    # A table starts from nothing: its sentences come from
+                    # OCT_PROSE and the generators (_finish_table).
+                    "conditions": [],
+                    "columns": (
+                        [label for _, label in _metrics_for(lane, spec, src_lane)]
+                        if lane != "l3d"
+                        else _dense_columns(spec, src_lane)
+                    ),
+                    "withheld_scales": withheld,
+                    "withheld_reason": (
+                        f"Fewer than {MIN_ENGINES_PER_SCALE} engines have a valid row at these sizes, so they are not shown."
+                    )
+                    if withheld
+                    else None,
+                    "entries": shown,
+                }
+            )
             _declare_absent_engines(lane, shown)
 
     # _embedded_vs_tables() is NOT exported. It builds the SciPy paper's three
@@ -8859,8 +10318,14 @@ def main() -> int:
     # Python-cost table are built from artifacts of the campaign, not from the
     # frozen rows; the durability table sits beside the session-cost table
     # (DECISIONS #90) and is built from the same rows the write tables are.
-    _extras = [_scoped_sparse_multipass_table(), _l4_table(rows), _lifecycle_table(rows), _durability_table(_all_rows),
-               _e4_table(), _python_cost_table()]
+    _extras = [
+        _scoped_sparse_multipass_table(),
+        _l4_table(rows),
+        _lifecycle_table(rows),
+        _durability_table(_all_rows),
+        _e4_table(),
+        _python_cost_table(),
+    ]
     for extra in _extras:
         if extra and extra["entries"]:
             tables.append(extra)
@@ -8926,8 +10391,7 @@ def main() -> int:
         # what each stop is measured against (OCT_PROSE["restart"]["durability"]).
         if _t.get("id") == "restart":
             continue
-        _note = _durability_note(_t.get("entries", []), rows,
-                                 (_TABLE_LANE.get(_t.get("id")) or (None,))[0])
+        _note = _durability_note(_t.get("entries", []), rows, (_TABLE_LANE.get(_t.get("id")) or (None,))[0])
         if _note:
             _t.setdefault("conditions", [])
             if _note not in _t["conditions"]:
@@ -8952,9 +10416,12 @@ def main() -> int:
         for _name, _codes in sorted(_abnormal.items()):
             _c = ", ".join(str(x) for x in sorted(_codes))
             _what = "an abort" if _codes == {134} else "an abnormal exit"
-            _note = _gen(f"{_name}'s clean stop ends in {_what}, exit code {_c}, rather than a normal exit, "
-                         f"although every row it wrote is there after the restart; its stop time is the time "
-                         f"to that exit.", _c)
+            _note = _gen(
+                f"{_name}'s clean stop ends in {_what}, exit code {_c}, rather than a normal exit, "
+                f"although every row it wrote is there after the restart; its stop time is the time "
+                f"to that exit.",
+                _c,
+            )
             _t.setdefault("conditions", [])
             if _note not in _t["conditions"]:
                 _t["conditions"].append(_note)
@@ -8970,11 +10437,10 @@ def main() -> int:
     # table that shows such an arm and prints no sentence saying so, and
     # fairness_check refuses a row that lacks the engine's own read-back.
     import override_registry as _OV
+
     for _t in tables:
         _lane = (_TABLE_LANE.get(_t.get("id")) or (None,))[0]
-        for _text, _vals in _OV.notes_for_table(
-                _t.get("id"), _lane,
-                _override_backend_keys(_t), rows):
+        for _text, _vals in _OV.notes_for_table(_t.get("id"), _lane, _override_backend_keys(_t), rows):
             _note = _gen(_text, *_vals)
             _t.setdefault("conditions", [])
             if _note not in _t["conditions"]:
@@ -9015,16 +10481,20 @@ def main() -> int:
         # Disclosed rather than withheld: dropping comparator rows would gut the
         # tables and read as though those engines could not run the workload,
         # which is the claim the tier guard exists to prevent us making.
-        "comparator_versions": {
-            b: sorted(v) for b, v in sorted(_comparator_versions(rows + _RULE_WITHHELD).items())},
+        "comparator_versions": {b: sorted(v) for b, v in sorted(_comparator_versions(rows + _RULE_WITHHELD).items())},
         "comparator_version_split": _comparator_version_split(rows + _RULE_WITHHELD),
-        "arcadedb_engines": sorted({
-            _engine_identity(_row_engine_string(r), r.get("engine_commit"))
-            or str(_row_engine_string(r) or "").strip() or "(no engine recorded)"
-            for r in rows if str(r.get("backend", "")).startswith("arcadedb")}),
-        "arcadedb_commits": sorted({
-            c for c in (r.get("engine_commit") for r in rows
-                        if str(r.get("backend", "")).startswith("arcadedb")) if c}),
+        "arcadedb_engines": sorted(
+            {
+                _engine_identity(_row_engine_string(r), r.get("engine_commit"))
+                or str(_row_engine_string(r) or "").strip()
+                or "(no engine recorded)"
+                for r in rows
+                if str(r.get("backend", "")).startswith("arcadedb")
+            }
+        ),
+        "arcadedb_commits": sorted(
+            {c for c in (r.get("engine_commit") for r in rows if str(r.get("backend", "")).startswith("arcadedb")) if c}
+        ),
         # The instrument the whole payload ran on; a table carries its own.
         "instrument": _PI.PUBLISH_INSTRUMENT,
         "conditions": _global_conditions(tables),
@@ -9107,22 +10577,25 @@ def main() -> int:
     except (OSError, ValueError):
         _published = None
     _LG.refuse_lost_large_keys(_published, payload)
-    OUT.write_text(json.dumps(payload, indent=2, sort_keys=False) + "\n",
-                   encoding="utf-8")
+    OUT.write_text(json.dumps(payload, indent=2, sort_keys=False) + "\n", encoding="utf-8")
     n_entries = sum(len(t["entries"]) for t in tables)
     print(f"wrote {OUT}")
     print(f"  tables: {len(tables)}   entries: {n_entries}")
     for table in tables:
         if table["withheld_scales"]:
-            print(f"  WITHHELD {table['id']}: scale(s) {table['withheld_scales']} "
-                  f"have comparator rows but no released ArcadeDB row, so the "
-                  f"tier is not published (it would read as a missing result)")
-    missing = [e["backend"] for t in tables for e in t["entries"]
-               if e.get("image") is None and not e.get("outcome")
-               and not e["backend"].endswith("_embedded")]
+            print(
+                f"  WITHHELD {table['id']}: scale(s) {table['withheld_scales']} "
+                f"have comparator rows but no released ArcadeDB row, so the "
+                f"tier is not published (it would read as a missing result)"
+            )
+    missing = [
+        e["backend"]
+        for t in tables
+        for e in t["entries"]
+        if e.get("image") is None and not e.get("outcome") and not e["backend"].endswith("_embedded")
+    ]
     if missing:
-        print(f"  NOTE: no pinned image for {sorted(set(missing))} "
-              f"(embedded/in-process backends have none by design)")
+        print(f"  NOTE: no pinned image for {sorted(set(missing))} (embedded/in-process backends have none by design)")
     return 0
 
 

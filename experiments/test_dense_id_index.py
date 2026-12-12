@@ -6,6 +6,7 @@ Index parity: ArcadeDB and every comparator that stores the id as a plain proper
 build an index on it, inside the load timer; the engines whose own key is the id stamp "key". The page says ArcadeDB's delete ran without
 the index while rows lack the stamp, and the list of coming measurements says those engines are measured again.
 """
+
 import inspect
 import os
 import sys
@@ -16,14 +17,24 @@ import pytest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-INDEXED_HERE = {"arcadedb_dense_embedded", "arcadedb_dense_server", "pgvector_dense", "neo4j_dense", "memgraph_dense",
-                "falkordb_dense", "duckdb_vss_dense", "lancedb_dense", "cratedb_dense"}
+INDEXED_HERE = {
+    "arcadedb_dense_embedded",
+    "arcadedb_dense_server",
+    "pgvector_dense",
+    "neo4j_dense",
+    "memgraph_dense",
+    "falkordb_dense",
+    "duckdb_vss_dense",
+    "lancedb_dense",
+    "cratedb_dense",
+}
 
 
 @pytest.fixture(scope="module")
 def L():
     pytest.importorskip("numpy")
     import l3d_dense
+
     return l3d_dense
 
 
@@ -46,7 +57,9 @@ def test_there_is_no_switch(L):
 
 def test_every_plain_property_engine_builds_an_index_and_the_rest_use_their_key(L):
     for name, cls in L.BACKENDS.items():
-        base = next((n for n in INDEXED_HERE if name.startswith(n)), None)   # int8 / fp32 arms inherit their parent's build
+        base = next(
+            (n for n in INDEXED_HERE if name.startswith(n)), None
+        )  # int8 / fp32 arms inherit their parent's build
         if base:
             assert cls.ID_INDEX_DDL != "key", name
             src = inspect.getsource(cls.build)
@@ -58,9 +71,11 @@ def test_every_plain_property_engine_builds_an_index_and_the_rest_use_their_key(
 
 def test_every_dense_arm_is_an_override_carrier():
     import override_registry as overrides
+
     carriers = {be for _lane, be in overrides.DENSE_ID_INDEX_CARRIERS}
     pytest.importorskip("numpy")
     import l3d_dense
+
     assert set(l3d_dense.BACKENDS) == carriers
 
 
@@ -98,6 +113,7 @@ class _FakeA:
 
 def test_arcadedb_embedded_builds_the_index_before_the_load(L, monkeypatch):
     import numpy as np
+
     monkeypatch.delenv("BENCH_DENSE_QUANT", raising=False)
     a = object.__new__(L.ArcadeEmbedded)
     a.db, a._a = _FakeDb(), _FakeA()
@@ -108,8 +124,13 @@ def test_arcadedb_embedded_builds_the_index_before_the_load(L, monkeypatch):
 
 
 def _row(**kw):
-    r = {"lane": "l3d", "instrument": "2026-11", "backend": "arcadedb_dense_embedded", "mutate_delete_per_op_ms": 1.5,
-         "dense_id_index": "CREATE INDEX ON Article (vid) UNIQUE_HASH"}
+    r = {
+        "lane": "l3d",
+        "instrument": "2026-11",
+        "backend": "arcadedb_dense_embedded",
+        "mutate_delete_per_op_ms": 1.5,
+        "dense_id_index": "CREATE INDEX ON Article (vid) UNIQUE_HASH",
+    }
     r.update(kw)
     return r
 
@@ -117,8 +138,8 @@ def _row(**kw):
 def test_page_sentence_names_the_engines_whose_rows_stamp_the_index(EW):
     s = EW._dense_id_index_note("l3d", [_row(), _row(backend="pgvector_dense", dense_id_index="key")])
     assert s and "ArcadeDB" in s and "pgvector" in s and "index on the vector id" in s and "ingest time" in s
-    assert s in [g["text"] for g in EW._GENERATED]                       # registered as a generated sentence
+    assert s in [g["text"] for g in EW._GENERATED]  # registered as a generated sentence
     only = EW._dense_id_index_note("l3d", [_row(), _row(backend="pgvector_dense", dense_id_index="")])
-    assert "ArcadeDB" in only and "pgvector" not in only                 # an unstamped engine is not named
+    assert "ArcadeDB" in only and "pgvector" not in only  # an unstamped engine is not named
     assert EW._dense_id_index_note("l3d", [_row(dense_id_index="")]) is None
     assert EW._dense_id_index_note("l3s", [_row()]) is None

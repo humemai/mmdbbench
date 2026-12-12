@@ -3,6 +3,7 @@
 With the arm table's label on the outcome row (`ArcadeDB (server, fp32, native build)`, so it pairs with its overlay twin) the build-pair check read its null
 `version_name` as a second engine, and the DEEP-10M cross-check looked for paper values of a cell that did not run. Synthetic payloads; light. Run with pytest,
 or as plain functions from this directory."""
+
 import ast
 import io
 import os
@@ -24,8 +25,15 @@ VERSION = "arcadedb 26.11.1 · a3a5d1245"
 
 
 def _measured(label, build, **kw):
-    e = {"backend": label, "build": build, "backend_key": "arcadedb_dense_server", "is_arcadedb": True, "scale": "deep10m", "version_name": VERSION,
-         "metrics": {"cold p50 ms": {"median": 4.0, "n": 3}}}
+    e = {
+        "backend": label,
+        "build": build,
+        "backend_key": "arcadedb_dense_server",
+        "is_arcadedb": True,
+        "scale": "deep10m",
+        "version_name": VERSION,
+        "metrics": {"cold p50 ms": {"median": 4.0, "n": 3}},
+    }
     e.update(kw)
     return e
 
@@ -35,7 +43,15 @@ def _outcome(label, build):
 
 
 def _pair(entries, absences=()):
-    payload = {"tables": [{"id": "l3d", "entries": entries, "declared_absences": [{"backend": b, "kind": "not measured"} for b in absences]}]}
+    payload = {
+        "tables": [
+            {
+                "id": "l3d",
+                "entries": entries,
+                "declared_absences": [{"backend": b, "kind": "not measured"} for b in absences],
+            }
+        ]
+    }
     out = io.StringIO()
     with redirect_stdout(out):
         bad = PC._check_build_pair(payload, [])
@@ -43,7 +59,12 @@ def _pair(entries, absences=()):
 
 
 def test_a_failed_build_with_an_outcome_row_does_not_name_a_second_engine():
-    bad, text = _pair([_measured("ArcadeDB (server, fp32, JVM build)", "jvm"), _outcome("ArcadeDB (server, fp32, native build)", "native")])
+    bad, text = _pair(
+        [
+            _measured("ArcadeDB (server, fp32, JVM build)", "jvm"),
+            _outcome("ArcadeDB (server, fp32, native build)", "native"),
+        ]
+    )
     assert bad == 0, text
 
 
@@ -53,7 +74,9 @@ def test_a_missing_build_with_no_outcome_row_and_no_declaration_is_still_a_findi
 
 
 def test_a_declared_absence_still_covers_the_missing_build():
-    bad, text = _pair([_measured("ArcadeDB (server, fp32, JVM build)", "jvm")], absences=["ArcadeDB (server, fp32, native build)"])
+    bad, text = _pair(
+        [_measured("ArcadeDB (server, fp32, JVM build)", "jvm")], absences=["ArcadeDB (server, fp32, native build)"]
+    )
     assert bad == 0, text
 
 
@@ -61,6 +84,16 @@ def test_the_declared_absences_of_a_censored_or_failed_dense_cell_carry_the_arm_
     src = (HERE / "export_web.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
     fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_censored_notes")
-    appends = [c for c in ast.walk(fn) if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr == "append"
-               and c.args and isinstance(c.args[0], ast.Call) and getattr(c.args[0].func, "id", "") == "_with_build"]
-    assert appends and all("_dense_arm_label" in ast.get_source_segment(src, c) for c in appends), "the declaration label is not the arm table's for the dense lane"
+    appends = [
+        c
+        for c in ast.walk(fn)
+        if isinstance(c, ast.Call)
+        and isinstance(c.func, ast.Attribute)
+        and c.func.attr == "append"
+        and c.args
+        and isinstance(c.args[0], ast.Call)
+        and getattr(c.args[0].func, "id", "") == "_with_build"
+    ]
+    assert appends and all("_dense_arm_label" in ast.get_source_segment(src, c) for c in appends), (
+        "the declaration label is not the arm table's for the dense lane"
+    )

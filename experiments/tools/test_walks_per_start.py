@@ -1,5 +1,6 @@
 """walks_per_start: the closed-form walk count equals a brute-force enumeration of three-relationship paths, and the sample comparison drops
 discarded reads."""
+
 import itertools
 import json
 import random
@@ -13,7 +14,9 @@ import walks_per_start as W  # noqa: E402
 def _write_corpus(d, ids, pairs):
     d.mkdir(parents=True, exist_ok=True)
     (d / "person_0_0.csv").write_text("id|firstName\n" + "".join(f"{i}|n{i}\n" for i in ids))
-    (d / "person_knows_person_0_0.csv").write_text("Person.id|Person.id|creationDate\n" + "".join(f"{a}|{b}|0\n" for a, b in pairs))
+    (d / "person_knows_person_0_0.csv").write_text(
+        "Person.id|Person.id|creationDate\n" + "".join(f"{a}|{b}|0\n" for a, b in pairs)
+    )
 
 
 def _brute(ids, pairs):

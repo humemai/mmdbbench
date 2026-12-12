@@ -10,13 +10,20 @@ server container's containerd-shim pid, which is not a descendant of the study).
 the gate waits for it too, which is what a clean round wants.
 Timed cores: $LAPTOP_TIMED_CPUS (default 6,7), as the sampler. Read-only. Exit 2 on an internal error (callers treat it as idle: the check must never stop a study).
 """
-import importlib.machinery, importlib.util, os, sys, time
+
+import importlib.machinery
+import importlib.util
+import os
+import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def load_noise():
-    spec = importlib.util.spec_from_loader("laptop_noise", importlib.machinery.SourceFileLoader("laptop_noise", os.path.join(HERE, "laptop_noise.py")))
+    spec = importlib.util.spec_from_loader(
+        "laptop_noise", importlib.machinery.SourceFileLoader("laptop_noise", os.path.join(HERE, "laptop_noise.py"))
+    )
     ln = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ln)
     return ln
@@ -65,7 +72,7 @@ def main():
         time.sleep(wait)
         cur = ln.procs()
         roots = foreign(ln, cur, prev, time.time() - t0, timed, own_pid, declared)
-    except Exception as e:   # never stop a study over the check itself
+    except Exception as e:  # never stop a study over the check itself
         print(f"timed_idle: error {e!r}", file=sys.stderr)
         sys.exit(2)
     if roots:

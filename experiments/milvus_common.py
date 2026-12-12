@@ -17,15 +17,20 @@ Three things the vendor asked for and both lanes now do the same way:
 3. WHAT A SEARCH RETURNS IS RECORDED: `SEARCH_SHAPE` is stamped on every row. The timed search returns primary keys and
    distances only (no output fields, no vector field, no filter), because the workload asks for nothing else.
 """
+
 import os
 import time
 
 BULK_PREFIX = "bench_import"
-BUCKET = "a-bucket"          # Milvus's default minio.bucketName; the compose file does not change it
-MINIO_USER = MINIO_PASSWORD = "minioadmin"   # the compose file's MINIO_ACCESS_KEY / MINIO_SECRET_KEY
+BUCKET = "a-bucket"  # Milvus's default minio.bucketName; the compose file does not change it
+MINIO_USER = MINIO_PASSWORD = "minioadmin"  # the compose file's MINIO_ACCESS_KEY / MINIO_SECRET_KEY
 
 # Stamped on every Milvus row (engine_stats): what each timed query asks the server to return.
-SEARCH_SHAPE = {"milvus_search_output_fields": [], "milvus_search_filter": "", "milvus_search_returns": "ids_and_distances"}
+SEARCH_SHAPE = {
+    "milvus_search_output_fields": [],
+    "milvus_search_filter": "",
+    "milvus_search_returns": "ids_and_distances",
+}
 
 
 def bulk_import(cl, host, collection, schema, rows, file_type="PARQUET", timeout_s=7200):
@@ -34,12 +39,15 @@ def bulk_import(cl, host, collection, schema, rows, file_type="PARQUET", timeout
     `host` is the Milvus server's hostname (BENCH_SERVER_HOST); MinIO's is BENCH_SIDECAR_MINIO, set by the runner for the
     compose deployment."""
     from pymilvus.bulk_writer import BulkFileType, RemoteBulkWriter, bulk_import as _import, get_import_progress
+
     minio = os.environ["BENCH_SIDECAR_MINIO"]
-    conn = RemoteBulkWriter.S3ConnectParam(endpoint=f"{minio}:9000", access_key=MINIO_USER, secret_key=MINIO_PASSWORD,
-                                           bucket_name=BUCKET, secure=False)
+    conn = RemoteBulkWriter.S3ConnectParam(
+        endpoint=f"{minio}:9000", access_key=MINIO_USER, secret_key=MINIO_PASSWORD, bucket_name=BUCKET, secure=False
+    )
     t0 = time.perf_counter()
-    with RemoteBulkWriter(schema=schema, remote_path=BULK_PREFIX, connect_param=conn,
-                          file_type=getattr(BulkFileType, file_type)) as w:
+    with RemoteBulkWriter(
+        schema=schema, remote_path=BULK_PREFIX, connect_param=conn, file_type=getattr(BulkFileType, file_type)
+    ) as w:
         for r in rows:
             w.append_row(r)
         w.commit()
@@ -61,15 +69,23 @@ def bulk_import(cl, host, collection, schema, rows, file_type="PARQUET", timeout
     else:
         raise RuntimeError(f"milvus bulk import job {job} did not complete within {timeout_s}s: {last}")
     job_s = time.perf_counter() - t1
-    return {"milvus_import_prep_s": round(prep_s, 2), "milvus_import_job_s": round(job_s, 2),
-            "milvus_import_files": sum(len(f) for f in files), "milvus_import_file_type": file_type,
-            "milvus_import_job": job, "ingest_s": round(prep_s + job_s, 2)}
+    return {
+        "milvus_import_prep_s": round(prep_s, 2),
+        "milvus_import_job_s": round(job_s, 2),
+        "milvus_import_files": sum(len(f) for f in files),
+        "milvus_import_file_type": file_type,
+        "milvus_import_job": job,
+        "ingest_s": round(prep_s + job_s, 2),
+    }
 
 
 def _index_done(cl, collection, field):
     d = cl.describe_index(collection, field)
-    return (d.get("state") == "Finished" and int(d.get("pending_index_rows", 0)) == 0
-            and int(d.get("indexed_rows", -1)) == int(d.get("total_rows", -2)))
+    return (
+        d.get("state") == "Finished"
+        and int(d.get("pending_index_rows", 0)) == 0
+        and int(d.get("indexed_rows", -1)) == int(d.get("total_rows", -2))
+    )
 
 
 def wait_sealed(cl, collection, n_rows, timeout_s=7200):
@@ -81,8 +97,9 @@ def wait_sealed(cl, collection, n_rows, timeout_s=7200):
         if segs and all("Flushed" in str(s.state) for s in segs) and sum(int(s.num_rows) for s in segs) == n_rows:
             return time.perf_counter() - t0
         time.sleep(0.5)
-    raise RuntimeError(f"milvus segments not all sealed and flushed within {timeout_s}s: "
-                       f"{[(str(s.state), s.num_rows) for s in cl.list_persistent_segments(collection)]}")
+    raise RuntimeError(
+        f"milvus segments not all sealed and flushed within {timeout_s}s: {[(str(s.state), s.num_rows) for s in cl.list_persistent_segments(collection)]}"
+    )
 
 
 def wait_indexed(cl, collection, field, what, timeout_s=7200):
@@ -125,8 +142,9 @@ def wait_sealed_and_indexed(cl, collection, field, n_rows, compact=False):
             else:
                 raise RuntimeError(f"milvus compaction {job} did not complete within 7200s")
             compactions += 1
-            out["milvus_index_wait_s"] = round(out["milvus_index_wait_s"] + wait_indexed(cl, collection, field,
-                                                                                         f"after compaction {compactions}"), 2)
+            out["milvus_index_wait_s"] = round(
+                out["milvus_index_wait_s"] + wait_indexed(cl, collection, field, f"after compaction {compactions}"), 2
+            )
             comp_s += time.perf_counter() - t0
             trace.append(len(cl.list_persistent_segments(collection)))
             if trace[-1] >= trace[-2]:

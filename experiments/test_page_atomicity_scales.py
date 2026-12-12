@@ -8,6 +8,7 @@ Now: the page entry and the artifact rows are compared per (arm, scale); a print
 the table declares the arm's absence, and fails otherwise; a wrong count at one scale still fails.
 Light: pure Python, a temporary results directory. Run with pytest, or as plain functions from this directory.
 """
+
 import contextlib
 import io
 import json
@@ -22,13 +23,28 @@ import page_check as PC  # noqa: E402
 
 
 def _run_rows(backend, scale, trials=40, reps=(1, 2, 3)):
-    return [{"lane": "e2", "workload": "atomicity", "backend": backend, "scale": scale, "rep": r, "trials": trials, "torn_count": 0,
-             "n_docs": None, "gav": None, "ts_utc": f"2026-11-0{r}T00:00:00Z"} for r in reps]
+    return [
+        {
+            "lane": "e2",
+            "workload": "atomicity",
+            "backend": backend,
+            "scale": scale,
+            "rep": r,
+            "trials": trials,
+            "torn_count": 0,
+            "n_docs": None,
+            "gav": None,
+            "ts_utc": f"2026-11-0{r}T00:00:00Z",
+        }
+        for r in reps
+    ]
 
 
 def _entry(be, scale, trials):
-    m = {"trials": {"median": trials, "n": 3 if trials is not None else None},
-         "torn results": {"median": 0 if trials is not None else None, "n": 3 if trials is not None else None}}
+    m = {
+        "trials": {"median": trials, "n": 3 if trials is not None else None},
+        "torn results": {"median": 0 if trials is not None else None, "n": 3 if trials is not None else None},
+    }
     return {"backend": be + " label", "backend_key": be, "scale": scale, "metrics": m}
 
 
@@ -67,7 +83,10 @@ def test_an_empty_declared_cell_at_another_scale_does_not_hide_the_real_row():
     rows, entries = _full_page_rows()
     for be in ("surrealdb_e2", "surrealdb_e2_server"):
         entries.append(_entry(be, "e2_500k", None))
-    absences = [{"backend": be + " label", "column": None, "kind": "censored", "why": "x"} for be in ("surrealdb_e2", "surrealdb_e2_server")]
+    absences = [
+        {"backend": be + " label", "column": None, "kind": "censored", "why": "x"}
+        for be in ("surrealdb_e2", "surrealdb_e2_server")
+    ]
     (checked, bad), out = _check(entries, rows, absences)
     assert bad == 0, out
     assert "surrealdb_e2" in out and checked > 0
@@ -83,6 +102,7 @@ def test_an_empty_cell_without_a_declared_absence_is_still_a_failure():
 def test_an_arm_outside_the_2026_11_subset_is_owed_no_atomicity_rows():
     # neo4j_e2 is in make_2611_stages.OUTSIDE: no chain runs it, so no rows and no page cell is the expected state, not NODATA
     import make_2611_stages as MS
+
     assert "neo4j_e2" in MS.OUTSIDE
     rows, entries = _full_page_rows(without=("neo4j_e2",))
     (checked, bad), out = _check(entries, rows, [])
@@ -91,7 +111,9 @@ def test_an_arm_outside_the_2026_11_subset_is_owed_no_atomicity_rows():
 
 def test_a_wrong_count_at_one_scale_fails():
     rows, entries = _full_page_rows()
-    rows = [r for r in rows if not (r["backend"] == "arcadedb_e2" and r["scale"] == "e2_500k")] + _run_rows("arcadedb_e2", "e2_500k", trials=20)
+    rows = [r for r in rows if not (r["backend"] == "arcadedb_e2" and r["scale"] == "e2_500k")] + _run_rows(
+        "arcadedb_e2", "e2_500k", trials=20
+    )
     (checked, bad), out = _check(entries, rows, [])
     assert bad >= 1 and "arcadedb_e2" in out and "DISAGREE" in out, out
 

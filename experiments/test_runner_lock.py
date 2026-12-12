@@ -8,6 +8,7 @@ second one's sweep_orphans() force-removed the first one's containers. Now the f
 that depends on nothing in the environment, and a container carries the pid of the runner that started it,
 so the sweep removes only what no live runner owns.
 """
+
 import os
 import pwd
 import subprocess
@@ -26,6 +27,7 @@ import runner as RN  # noqa: E402
 
 # ----------------------------------------------------------------------------- the lock path
 
+
 def test_the_first_lock_path_does_not_depend_on_the_environment(monkeypatch, tmp_path):
     home = pwd.getpwuid(os.getuid()).pw_dir
     want = os.path.join(home, ".cache", "dbbench-runner.lock")
@@ -36,20 +38,21 @@ def test_the_first_lock_path_does_not_depend_on_the_environment(monkeypatch, tmp
     assert RN.lock_paths()[0] == want
     # the legacy path is still the second one, and it is the only one that follows TMPDIR
     import tempfile
+
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "b"))
     assert RN.lock_paths() == [want, os.path.join(str(tmp_path / "b"), "dbbench-runner.lock")]
 
 
-_HOLDER = textwrap.dedent('''
+_HOLDER = textwrap.dedent("""
     import sys
     sys.path.insert(0, {here!r})
     import runner
     held = runner.acquire_host_lock({paths!r})
     print("held", flush=True)
     sys.stdin.readline()
-''')
+""")
 
-_TRIER = textwrap.dedent('''
+_TRIER = textwrap.dedent("""
     import sys
     sys.path.insert(0, {here!r})
     import runner
@@ -58,12 +61,18 @@ _TRIER = textwrap.dedent('''
         print("ACQUIRED")
     except SystemExit as e:
         print("REFUSED:", e)
-''')
+""")
 
 
 def _run(code, tmpdir, stdin=subprocess.PIPE):
-    return subprocess.Popen([sys.executable, "-c", code], stdin=stdin, stdout=subprocess.PIPE, text=True,
-                            env={**os.environ, "TMPDIR": str(tmpdir)}, cwd="/")
+    return subprocess.Popen(
+        [sys.executable, "-c", code],
+        stdin=stdin,
+        stdout=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "TMPDIR": str(tmpdir)},
+        cwd="/",
+    )
 
 
 def test_two_sessions_with_different_tmpdir_cannot_hold_different_locks(tmp_path):
@@ -87,7 +96,7 @@ def test_two_sessions_with_different_tmpdir_cannot_hold_different_locks(tmp_path
 
 def test_an_older_runner_holding_only_the_legacy_lock_still_excludes_this_one(tmp_path):
     fixed, legacy = str(tmp_path / "fixed.lock"), str(tmp_path / "legacy.lock")
-    old = _run(_HOLDER.format(here=str(HERE), paths=[legacy]), tmp_path)        # the old code takes one lock
+    old = _run(_HOLDER.format(here=str(HERE), paths=[legacy]), tmp_path)  # the old code takes one lock
     try:
         assert old.stdout.readline().strip() == "held"
         new = _run(_TRIER.format(here=str(HERE), paths=[fixed, legacy]), tmp_path, stdin=None)
@@ -102,10 +111,11 @@ def test_the_default_acquires_every_lock_path(monkeypatch, tmp_path):
     held = RN.acquire_host_lock()
     assert len(held) == 2 and all(Path(p).read_text().strip() == str(os.getpid()) for p in paths)
     with pytest.raises(SystemExit):
-        RN.acquire_host_lock()                    # the same process again is a second runner: refused
+        RN.acquire_host_lock()  # the same process again is a second runner: refused
 
 
 # ------------------------------------------------------------------------------- the sweep
+
 
 def _proc(root, pid, cmdline):
     d = Path(root) / str(pid)
@@ -113,13 +123,15 @@ def _proc(root, pid, cmdline):
     (d / "cmdline").write_bytes(cmdline.replace(" ", "\0").encode() + b"\0")
 
 
-LISTING = "\n".join([
-    "aaa111 cli-live 4242",           # a LIVE runner's client container
-    "bbb222 srv-dead 999999",                   # its runner is gone
-    "ccc333 srv-recycled 7777",                 # the pid exists but is some other process now
-    "ddd444 cli-old-code",                      # no owner label: an older runner's
-    "eee555 cli-ours 31337",                    # started by this very process
-])
+LISTING = "\n".join(
+    [
+        "aaa111 cli-live 4242",  # a LIVE runner's client container
+        "bbb222 srv-dead 999999",  # its runner is gone
+        "ccc333 srv-recycled 7777",  # the pid exists but is some other process now
+        "ddd444 cli-old-code",  # no owner label: an older runner's
+        "eee555 cli-ours 31337",  # started by this very process
+    ]
+)
 
 
 def _fake_proc(tmp_path):
@@ -155,7 +167,7 @@ def test_sweep_removes_only_the_orphans(monkeypatch, tmp_path, capsys):
     removed.clear()
     monkeypatch.setattr(RN, "sh", lambda cmd, **kw: "aaa111 cli-live 4242")
     RN.sweep_orphans(proc_root=_fake_proc(tmp_path))
-    assert removed == []                             # nothing to remove: no docker rm at all
+    assert removed == []  # nothing to remove: no docker rm at all
 
 
 def test_every_container_the_runner_starts_names_its_runner():
@@ -163,17 +175,21 @@ def test_every_container_the_runner_starts_names_its_runner():
     tail = ("--label", f"humemops.job={job}") if job else ()
     assert RN.RUNNER_LABELS == ("--label", "dbbench=1", "--label", f"dbbench.runner={os.getpid()}", *tail)
     src = (HERE / "runner.py").read_text()
-    assert src.count("*RUNNER_LABELS") == 3                       # the Milvus sidecars (etcd, MinIO), the server and the client container
+    assert src.count("*RUNNER_LABELS") == 3  # the Milvus sidecars (etcd, MinIO), the server and the client container
     assert '"--label", "dbbench=1"' not in src.replace('RUNNER_LABELS = ("--label", "dbbench=1"', "")
-    assert '{{.Label "dbbench.runner"}}' in src                  # the sweep reads it
+    assert '{{.Label "dbbench.runner"}}' in src  # the sweep reads it
 
 
 def test_under_a_host_job_every_container_names_the_job():
     # humem-ops#971: the Worker counts a container's load as the job's own only by `humemops.job`; a fresh interpreter, because the labels are fixed at import
     code = "import sys; sys.path.insert(0, sys.argv[1]); import runner; assert runner.JOB_LABEL == runner.engine_pin.JOB_LABEL == runner.RUNNER_LABELS[4:]; print(repr(runner.RUNNER_LABELS))"
     env = {**os.environ, "HUMEMOPS_JOB": "humemops-job-x.service"}
-    out = subprocess.run([sys.executable, "-c", code, str(HERE)], env=env, capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(
+        [sys.executable, "-c", code, str(HERE)], env=env, capture_output=True, text=True, check=True
+    ).stdout
     assert out.strip().endswith("'--label', 'humemops.job=humemops-job-x.service')")
     env.pop("HUMEMOPS_JOB")
-    out = subprocess.run([sys.executable, "-c", code, str(HERE)], env=env, capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(
+        [sys.executable, "-c", code, str(HERE)], env=env, capture_output=True, text=True, check=True
+    ).stdout
     assert "humemops.job" not in out

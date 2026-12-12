@@ -5,6 +5,7 @@ No docker, no JVM and no DuckDB: the engine tests use the SQLite of the Python b
 (120 works of the 2026-10-14 release, chosen by SHA-256(seed|id) rank from the first 600 works of two daily partitions) and on works the
 tests write themselves. The other engines run in `oa_cli.py smoke`.
 """
+
 import copy
 import gzip
 import json
@@ -46,6 +47,7 @@ def roundtrip(w):
 
 # ---------------------------------------------------------------- the flattener and the rebuild
 
+
 def test_fixture_is_real_and_rich(works):
     assert len(works) == 120
     assert all(w["id"].startswith("https://openalex.org/W") for w in works)
@@ -63,22 +65,60 @@ def test_the_mapping_covers_the_fixture_exactly(works):
     keys = {k for w in works for k in w}
     assert keys <= set(spec.WORKS)
     seen = {n for w in works for n, _ in spec.flatten_work(w)}
-    assert {"works", "work_authorships", "work_authorship_institutions", "work_topics", "work_locations", "work_ids", "work_abstract_terms",
-            "work_referenced_works", "work_counts_by_year", "work_awards", "work_mesh", "work_funders"} <= seen
+    assert {
+        "works",
+        "work_authorships",
+        "work_authorship_institutions",
+        "work_topics",
+        "work_locations",
+        "work_ids",
+        "work_abstract_terms",
+        "work_referenced_works",
+        "work_counts_by_year",
+        "work_awards",
+        "work_mesh",
+        "work_funders",
+    } <= seen
 
 
 def test_nulls_absences_and_odd_shapes_round_trip(works):
     base = copy.deepcopy(works[0])
     cases = []
-    w = copy.deepcopy(base); w.pop("language"); w["title"] = None; cases.append(w)
-    w = copy.deepcopy(base); w["abstract_inverted_index"] = {}; cases.append(w)
-    w = copy.deepcopy(base); w["abstract_inverted_index"] = None; w["referenced_works"] = None; cases.append(w)
-    w = copy.deepcopy(base); w["abstract_inverted_index"] = {"a": [0, 4], "b": [1], "": [2]}; cases.append(w)
-    w = copy.deepcopy(base); w["primary_topic"] = None; w["open_access"] = None; w["biblio"] = {}; cases.append(w)
-    w = copy.deepcopy(base); w["primary_location"] = None; w["best_oa_location"] = {}; w["locations"] = []; cases.append(w)
-    w = copy.deepcopy(base); w["institutions"] = [{"id": "x", "n": [1, 2]}, "plain", None, 3]; cases.append(w)
-    w = copy.deepcopy(base); w["fwci"] = 3; w["apc_list"] = {"value": 1000, "currency": "USD", "value_usd": 1000.5}; cases.append(w)
-    w = copy.deepcopy(base); w["ids"] = {"openalex": w["id"], "future_scheme": "7"}; w["ids"].pop("mag", None); cases.append(w)
+    w = copy.deepcopy(base)
+    w.pop("language")
+    w["title"] = None
+    cases.append(w)
+    w = copy.deepcopy(base)
+    w["abstract_inverted_index"] = {}
+    cases.append(w)
+    w = copy.deepcopy(base)
+    w["abstract_inverted_index"] = None
+    w["referenced_works"] = None
+    cases.append(w)
+    w = copy.deepcopy(base)
+    w["abstract_inverted_index"] = {"a": [0, 4], "b": [1], "": [2]}
+    cases.append(w)
+    w = copy.deepcopy(base)
+    w["primary_topic"] = None
+    w["open_access"] = None
+    w["biblio"] = {}
+    cases.append(w)
+    w = copy.deepcopy(base)
+    w["primary_location"] = None
+    w["best_oa_location"] = {}
+    w["locations"] = []
+    cases.append(w)
+    w = copy.deepcopy(base)
+    w["institutions"] = [{"id": "x", "n": [1, 2]}, "plain", None, 3]
+    cases.append(w)
+    w = copy.deepcopy(base)
+    w["fwci"] = 3
+    w["apc_list"] = {"value": 1000, "currency": "USD", "value_usd": 1000.5}
+    cases.append(w)
+    w = copy.deepcopy(base)
+    w["ids"] = {"openalex": w["id"], "future_scheme": "7"}
+    w["ids"].pop("mag", None)
+    cases.append(w)
     w = copy.deepcopy(base)
     if w["authorships"]:
         w["authorships"][0]["institutions"] = None
@@ -93,23 +133,27 @@ def test_the_shape_column_carries_exactly_what_a_null_cannot_say():
     r = rows_of(w)
     works_row = dict(zip([c for c, _ in spec.TABLES["works"].columns], r["works"][0]))
     exc = json.loads(works_row["shape_exceptions"])
-    assert "title" not in exc.get("absent", []) and "title" not in exc.get("null", [])      # a null scalar is just NULL
+    assert "title" not in exc.get("absent", []) and "title" not in exc.get("null", [])  # a null scalar is just NULL
     assert "authorships" in exc["null"] and "language" in exc["absent"] and "volume" in exc["absent"]
     full = rows_of({"id": "https://openalex.org/W2"})["works"][0]
     assert dict(zip([c for c, _ in spec.TABLES["works"].columns], full))["shape_exceptions"] is not None
 
 
 def test_an_unknown_field_or_a_wrong_type_fails_the_build(works):
-    w = copy.deepcopy(works[0]); w["a_new_field"] = 1
+    w = copy.deepcopy(works[0])
+    w["a_new_field"] = 1
     with pytest.raises(spec.MappingError, match="unmapped field"):
         spec.flatten_work(w)
-    w = copy.deepcopy(works[0]); w["authorships"][0]["author"]["new"] = 1
+    w = copy.deepcopy(works[0])
+    w["authorships"][0]["author"]["new"] = 1
     with pytest.raises(spec.MappingError, match=r"authorships\[0\]\.author\.new"):
         spec.flatten_work(w)
-    w = copy.deepcopy(works[0]); w["cited_by_count"] = "7"
+    w = copy.deepcopy(works[0])
+    w["cited_by_count"] = "7"
     with pytest.raises(spec.MappingError, match="expected int"):
         spec.flatten_work(w)
-    w = copy.deepcopy(works[0]); w["publication_year"] = True
+    w = copy.deepcopy(works[0])
+    w["publication_year"] = True
     with pytest.raises(spec.MappingError, match="expected int"):
         spec.flatten_work(w)
 
@@ -123,13 +167,20 @@ def test_flattening_is_deterministic(tmp_path):
 
 def test_the_derived_tables_are_the_first_published_copy():
     d = spec.Derived()
-    mk = lambda wid, pos, ipos, name: ("work_authorship_institutions", (wid, pos, ipos, "I1", name, None, "NL", "education", None))  # noqa: E731
+
+    def mk(wid, pos, ipos, name):
+        return (
+            "work_authorship_institutions",
+            (wid, pos, ipos, "I1", name, None, "NL", "education", None),
+        )  # noqa: E731
+
     d.offer(None, [mk("W2", 0, 0, "later"), mk("W1", 1, 0, "second"), mk("W1", 0, 1, "first")])
     assert d.rows("institutions") == [("I1", "first", None, "NL", "education")]
     assert d.conflicts["institutions"] == 2
 
 
 # ---------------------------------------------------------------- the equivalence check
+
 
 @pytest.fixture()
 def sqlite_oa(tmp_path, works):
@@ -149,14 +200,29 @@ def test_the_check_passes_on_the_files_and_on_sqlite(sqlite_oa):
     assert cli.engine_check(src, eng)["works"] == 120
 
 
-@pytest.mark.parametrize("sql,expect", [
-    ("UPDATE works SET cited_by_count = cited_by_count + 1 WHERE id = (SELECT min(id) FROM works)", "sum of cited_by_count"),
-    ("DELETE FROM work_authorships WHERE rowid = (SELECT min(rowid) FROM work_authorships)", "row count of work_authorships"),
-    ("UPDATE work_keywords SET score = score + 0.5 WHERE rowid = (SELECT min(rowid) FROM work_keywords)", "canonical hash"),
-    ("UPDATE work_authorships SET author_id = 'https://openalex.org/Aother' WHERE rowid = (SELECT min(rowid) FROM work_authorships "
-     "WHERE author_id IS NOT NULL)", "authorship position, author id"),
-    ("UPDATE works SET shape_exceptions = NULL WHERE shape_exceptions IS NOT NULL", "canonical hash"),
-])
+@pytest.mark.parametrize(
+    "sql,expect",
+    [
+        (
+            "UPDATE works SET cited_by_count = cited_by_count + 1 WHERE id = (SELECT min(id) FROM works)",
+            "sum of cited_by_count",
+        ),
+        (
+            "DELETE FROM work_authorships WHERE rowid = (SELECT min(rowid) FROM work_authorships)",
+            "row count of work_authorships",
+        ),
+        (
+            "UPDATE work_keywords SET score = score + 0.5 WHERE rowid = (SELECT min(rowid) FROM work_keywords)",
+            "canonical hash",
+        ),
+        (
+            "UPDATE work_authorships SET author_id = 'https://openalex.org/Aother' WHERE rowid = (SELECT min(rowid) FROM work_authorships "
+            "WHERE author_id IS NOT NULL)",
+            "authorship position, author id",
+        ),
+        ("UPDATE works SET shape_exceptions = NULL WHERE shape_exceptions IS NOT NULL", "canonical hash"),
+    ],
+)
 def test_a_mismatch_fails_the_build(sqlite_oa, sql, expect):
     eng, src, _, _ = sqlite_oa
     eng.exec(sql)
@@ -171,7 +237,7 @@ def test_a_changed_table_file_fails_the_build(tmp_path):
     p = os.path.join(out, "work_concepts.jsonl.gz")
     lines = gzip.open(p, "rt").read().splitlines()
     row = json.loads(lines[3])
-    row[-3] = (row[-3] or 0) + 1                       # the score column
+    row[-3] = (row[-3] or 0) + 1  # the score column
     lines[3] = json.dumps(row)
     with gzip.open(p, "wt") as fh:
         fh.write("\n".join(lines) + "\n")
@@ -185,7 +251,7 @@ def test_the_four_part_pool_shape_is_read(tmp_path, works):
     pool.mkdir()
     for i, name in enumerate(["2016-06-24", "2016-07-22", "2016-08-23", "2016-09-16"]):
         with gzip.open(pool / f"{name}_part_0000.jsonl.gz", "wt") as fh:
-            for w in (works[:6] if i == 0 else []):
+            for w in works[:6] if i == 0 else []:
                 fh.write(json.dumps(w) + "\n")
         (pool / f"{name}_part_0000.json").write_text("{}")
     files = spec.subset_files(str(pool))
@@ -196,6 +262,7 @@ def test_the_four_part_pool_shape_is_read(tmp_path, works):
 
 
 # ---------------------------------------------------------------- the generated document
+
 
 def test_mapping_md_is_the_generated_one():
     assert open(os.path.join(OA, "MAPPING.md"), encoding="utf-8").read() == oa_doc.render()
@@ -212,6 +279,7 @@ def test_every_table_column_is_in_the_document_and_the_ddl():
 
 
 # ---------------------------------------------------------------- the queries
+
 
 def test_the_registered_queries_are_the_seven_of_the_design_page():
     ids = [x[0] for x in q.QUERIES]
@@ -234,7 +302,7 @@ def test_the_queries_run_on_sqlite_and_the_writes_leave_the_state_they_say(sqlit
     assert out["oltp_insert"].answer[0][:2] == tuple(p.insert_row[:2])
     assert out["oltp_delete"].answer == [(0, 119)]
     assert eng.fetch("SELECT count(*) FROM works WHERE id = ?", (p.delete_id,))[0][0] == 0
-    assert eng.fetch("SELECT count(*) FROM institutions")[0][0] > 0          # the derived tables keep their rows
+    assert eng.fetch("SELECT count(*) FROM institutions")[0][0] > 0  # the derived tables keep their rows
 
 
 def test_answers_compare_by_the_design_pages_rules():

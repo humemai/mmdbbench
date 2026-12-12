@@ -5,6 +5,7 @@ are NOT header-patched: the header still says 35,000,000 or 7,414,023 rows and t
 from the file size, never from the header. A ground-truth file is two uint32 (queries, k), then queries x k uint32 ids, then
 queries x k float32 scores in the published convention (smaller is better).
 """
+
 import dataclasses
 import hashlib
 import json
@@ -19,29 +20,82 @@ HEADER_BYTES = 8
 class Spec:
     id: str
     dim: int
-    engine_metric: str        # what the engines are asked for: ip, l2 or cosine
-    score_metric: str         # how the published scores are defined: ip (stored negated), l2sq, l2 or cosine (1 - cos)
-    tol: float                # absolute tolerance on the score, PREREG section 2
-    fmt: str                  # bigann or hdf5
+    engine_metric: str  # what the engines are asked for: ip, l2 or cosine
+    score_metric: str  # how the published scores are defined: ip (stored negated), l2sq, l2 or cosine (1 - cos)
+    tol: float  # absolute tolerance on the score, PREREG section 2
+    fmt: str  # bigann or hdf5
     base: str
     queries: str
     gt: str
     n_base: int
     n_queries: int
-    size: str                 # small or large
+    size: str  # small or large
     hdf5: str = ""
 
 
-SPECS = {s.id: s for s in (
-    Spec("wiki768", 768, "ip", "ip", 1e-4, "bigann", "wiki-cohere-768/wikipedia_base_prefix1M.bin",
-         "wiki-cohere-768/wikipedia_query.bin", "wiki-cohere-768/wikipedia-1M", 1_000_000, 5000, "small"),
-    Spec("caselaw1536", 1536, "l2", "l2sq", 1e-5, "bigann", "caselaw-1536/caselaw_base_prefix1M.bin",
-         "caselaw-1536/caselaw_query_embeddings.bin", "caselaw-1536/caselaw_gt_1M.bin", 1_000_000, 5000, "small"),
-    Spec("sift1m", 128, "l2", "l2", 1e-3, "hdf5", "", "", "", 1_000_000, 10_000, "small",
-         hdf5="sift1m/sift-128-euclidean.hdf5"),
-    Spec("deep96", 96, "cosine", "cosine", 1e-3, "hdf5", "", "", "", 9_990_000, 10_000, "large",
-         hdf5="deep-image-96/deep-image-96-angular.hdf5"),
-)}
+SPECS = {
+    s.id: s
+    for s in (
+        Spec(
+            "wiki768",
+            768,
+            "ip",
+            "ip",
+            1e-4,
+            "bigann",
+            "wiki-cohere-768/wikipedia_base_prefix1M.bin",
+            "wiki-cohere-768/wikipedia_query.bin",
+            "wiki-cohere-768/wikipedia-1M",
+            1_000_000,
+            5000,
+            "small",
+        ),
+        Spec(
+            "caselaw1536",
+            1536,
+            "l2",
+            "l2sq",
+            1e-5,
+            "bigann",
+            "caselaw-1536/caselaw_base_prefix1M.bin",
+            "caselaw-1536/caselaw_query_embeddings.bin",
+            "caselaw-1536/caselaw_gt_1M.bin",
+            1_000_000,
+            5000,
+            "small",
+        ),
+        Spec(
+            "sift1m",
+            128,
+            "l2",
+            "l2",
+            1e-3,
+            "hdf5",
+            "",
+            "",
+            "",
+            1_000_000,
+            10_000,
+            "small",
+            hdf5="sift1m/sift-128-euclidean.hdf5",
+        ),
+        Spec(
+            "deep96",
+            96,
+            "cosine",
+            "cosine",
+            1e-3,
+            "hdf5",
+            "",
+            "",
+            "",
+            9_990_000,
+            10_000,
+            "large",
+            hdf5="deep-image-96/deep-image-96-angular.hdf5",
+        ),
+    )
+}
 
 
 class DataError(Exception):
@@ -105,13 +159,14 @@ class Dataset:
     gt_ids: np.ndarray
     gt_scores: np.ndarray
     n_base: int
-    gt_source: str          # published, or bruteforce-smoke (smoke only, never a result)
-    files: list             # [{"file", "bytes", "sha256"}] for the run manifest
+    gt_source: str  # published, or bruteforce-smoke (smoke only, never a result)
+    files: list  # [{"file", "bytes", "sha256"}] for the run manifest
 
 
 def exact_gt(metric, base, queries, k=100, chunk=20000):
     """Brute-force ground truth for a smoke prefix (not a published file; labelled bruteforce-smoke). Ties break by lowest id."""
     from .scoring import exact_scores_matrix
+
     n = len(base)
     k = min(k, n)
     ids = np.zeros((len(queries), k), dtype=np.uint32)
@@ -119,7 +174,7 @@ def exact_gt(metric, base, queries, k=100, chunk=20000):
     for i in range(len(queries)):
         best = np.full(n, 0.0)
         for s in range(0, n, chunk):
-            best[s:s + chunk] = exact_scores_matrix(metric, np.asarray(base[s:s + chunk]), queries[i])
+            best[s : s + chunk] = exact_scores_matrix(metric, np.asarray(base[s : s + chunk]), queries[i])
         order = np.lexsort((np.arange(n), best))[:k]
         ids[i] = order
         sc[i] = best[order]
@@ -155,7 +210,9 @@ def load_manifest(root):
         return json.load(f)
 
 
-def load_dataset(spec_id, root, n_base=None, n_queries=None, smoke_base_file=None, smoke_query_file=None, verify_sha=False):
+def load_dataset(
+    spec_id, root, n_base=None, n_queries=None, smoke_base_file=None, smoke_query_file=None, verify_sha=False
+):
     """Load one dataset. With no overrides it is the published small size and every size is checked against the manifest.
 
     `n_base` and `smoke_base_file` exist for the smoke only: a prefix of any size, with ground truth by brute force.
@@ -166,6 +223,7 @@ def load_dataset(spec_id, root, n_base=None, n_queries=None, smoke_base_file=Non
     nq = n_queries or spec.n_queries
     if spec.fmt == "hdf5":
         import h5py
+
         path = os.path.join(root, spec.hdf5)
         files = [_file_entry(root, spec.hdf5, manifest)]
         with h5py.File(path, "r") as f:
@@ -187,7 +245,9 @@ def load_dataset(spec_id, root, n_base=None, n_queries=None, smoke_base_file=Non
             raise DataError(f"{qpath}: header dimension {qd}, expected {spec.dim}")
         if nq > rows_in_file(qpath, spec.dim, strict=False):
             raise DataError(f"{qpath}: {nq} queries requested, the file holds fewer")
-        queries = np.array(open_rows(qpath, spec.dim, rows_in_file(qpath, spec.dim, strict=False), strict=False)[:nq], dtype=np.float32)
+        queries = np.array(
+            open_rows(qpath, spec.dim, rows_in_file(qpath, spec.dim, strict=False), strict=False)[:nq], dtype=np.float32
+        )
         files = [] if smoke_base_file else [_file_entry(root, spec.base, manifest)]
         if not smoke_query_file:
             files.append(_file_entry(root, spec.queries, manifest))

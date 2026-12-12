@@ -3,10 +3,14 @@
 A run's peak is the `memory.peak` of the cgroup scope the queue put it in (the client process, its children and every thread: a client's maxrss misses
 children and threads) plus, for a served engine, the peak of the engine's own Docker container, because the user scope does not contain dockerd's
 containers. The queue needs 1.2 times this figure in the timed pass; a cell with no figure keeps the lane cap."""
+
 import subprocess
 
 CGROUP_ROOT = "/sys/fs/cgroup"
-DOCKER_SCOPE_DIRS = ("system.slice/docker-{cid}.scope", "docker/{cid}")      # Docker with the systemd driver, then with the cgroupfs driver (cgroup v2)
+DOCKER_SCOPE_DIRS = (
+    "system.slice/docker-{cid}.scope",
+    "docker/{cid}",
+)  # Docker with the systemd driver, then with the cgroupfs driver (cgroup v2)
 MIB = 1048576.0
 
 

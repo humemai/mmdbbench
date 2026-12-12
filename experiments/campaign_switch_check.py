@@ -26,12 +26,12 @@ It answers four questions:
 
 Nothing is changed. The output is a checklist to work through.
 """
+
 import argparse
 import json
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 from publish_instrument import PUBLISH_INSTRUMENT, results_dir
@@ -60,11 +60,13 @@ def step(n, title):
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--new-pin", required=True)
-    ap.add_argument("--old-pin", default=os.environ.get("BENCH_ENGINE_COMMIT"),
-                    help="the pin being replaced (default: BENCH_ENGINE_COMMIT)")
+    ap.add_argument(
+        "--old-pin",
+        default=os.environ.get("BENCH_ENGINE_COMMIT"),
+        help="the pin being replaced (default: BENCH_ENGINE_COMMIT)",
+    )
     args = ap.parse_args()
     if not args.old_pin:
         ap.error("--old-pin is required when BENCH_ENGINE_COMMIT is not set")
@@ -78,8 +80,10 @@ def main() -> int:
     else:
         doc = json.loads(payload.read_text())
         if doc.get("instrument") != PUBLISH_INSTRUMENT or doc.get("skeleton"):
-            print(f"  FAIL the payload is stamped {doc.get('instrument')!r}, skeleton={doc.get('skeleton')!r}; "
-                  f"a re-pin publishes {PUBLISH_INSTRUMENT} measured rows")
+            print(
+                f"  FAIL the payload is stamped {doc.get('instrument')!r}, skeleton={doc.get('skeleton')!r}; "
+                f"a re-pin publishes {PUBLISH_INSTRUMENT} measured rows"
+            )
             problems += 1
         commits = doc.get("arcadedb_commits") or []
         if not any(str(c).startswith(args.new_pin) or args.new_pin.startswith(str(c)) for c in commits):
@@ -92,7 +96,9 @@ def main() -> int:
     files = [f for f in out.splitlines() if f.strip()]
     for f in files:
         print(f"  {f}")
-    print(f"  {len(files)} tracked file(s) name {args.old_pin}; each is a re-pin edit or a deliberate historical mention")
+    print(
+        f"  {len(files)} tracked file(s) name {args.old_pin}; each is a re-pin edit or a deliberate historical mention"
+    )
 
     step(3, "documentation prose a new pin can invalidate")
     for page in sorted(DOCS.rglob("*.md")):
@@ -116,13 +122,17 @@ def main() -> int:
     if dec.exists():
         stat = re.findall(r"(?m)^## (#\d+\w*) .*?\n> Status: (.+?)\.?$", dec.read_text(encoding="utf-8"))
         if stat:
-            print(f"  {len(stat)} decision(s) already carry a status; a re-pin is when a superseded one moves to the archive:")
+            print(
+                f"  {len(stat)} decision(s) already carry a status; a re-pin is when a superseded one moves to the archive:"
+            )
             for num, why in stat[:8]:
                 print(f"    {num}: {why[:80]}")
     if bugs.exists():
         fixed = re.findall(r"(?m)^### (\w+)\. .*?\n\nStatus: (fixed[^\n]*)", bugs.read_text(encoding="utf-8"))
         old = [(n, w) for n, w in fixed if args.old_pin[:7] in w or "re-run" in w]
-        print(f"  {len(fixed)} bug(s) recorded as fixed; {len(old)} name the build that is ending and can be archived with it")
+        print(
+            f"  {len(fixed)} bug(s) recorded as fixed; {len(old)} name the build that is ending and can be archived with it"
+        )
     # Prose markers that outlive their subject.
     for path, pat, what in (
         (HERE / "PAGE-SPEC.md", r"(?i)retired|no longer (run|published)", "retired-table markers"),
@@ -133,7 +143,9 @@ def main() -> int:
             continue
         n = len(re.findall(pat, path.read_text(encoding="utf-8")))
         if n:
-            print(f"  {path.name}: {n} mention(s) of {what}; each one outlives its subject at a re-pin and should be re-read")
+            print(
+                f"  {path.name}: {n} mention(s) of {what}; each one outlives its subject at a re-pin and should be re-read"
+            )
     # A withheld cell exists because an upstream defect does. If the issue closed, the entry goes.
     issues = sorted(set(re.findall(r"#(7\d{3})", (HERE / "export_web.py").read_text(encoding="utf-8"))))
     for num in issues:
@@ -141,22 +153,29 @@ def main() -> int:
         if r.returncode == 0:
             try:
                 d = json.loads(r.stdout)
-                mark = "CLOSED, so the entry that cites it should go" if d.get("state") == "CLOSED" else "still open, so the entry stays"
-                print(f"  upstream #{num}: {mark}  ({d.get('title','')[:60]})")
+                mark = (
+                    "CLOSED, so the entry that cites it should go"
+                    if d.get("state") == "CLOSED"
+                    else "still open, so the entry stays"
+                )
+                print(f"  upstream #{num}: {mark}  ({d.get('title', '')[:60]})")
             except json.JSONDecodeError:
                 pass
 
     step(5, "the re-pin itself, in order")
-    for i, line in enumerate([
-        "land the final stage and freeze (land_stage.py --apply)",
-        "run every gate on the new payload, including the manifest coverage check",
-        "publish the results asset (publish_results_asset.py --tag <tag> --publish)",
-        "update every file listed in step 2 that is not a historical mention",
-        "update every documentation line listed in step 3 that the new pin changes",
-        "archive what step 4 listed: superseded decisions, bugs fixed in the build that ended, retired markers, and any withheld cell whose upstream issue has closed",
-        "re-read every doc the pruning touched: removing a rule leaves sentences that referred to it, and a document describing a thing that no longer exists is worse than no document",
-        "rebuild the documentation site and the page, and check both links still resolve",
-    ], 1):
+    for i, line in enumerate(
+        [
+            "land the final stage and freeze (land_stage.py --apply)",
+            "run every gate on the new payload, including the manifest coverage check",
+            "publish the results asset (publish_results_asset.py --tag <tag> --publish)",
+            "update every file listed in step 2 that is not a historical mention",
+            "update every documentation line listed in step 3 that the new pin changes",
+            "archive what step 4 listed: superseded decisions, bugs fixed in the build that ended, retired markers, and any withheld cell whose upstream issue has closed",
+            "re-read every doc the pruning touched: removing a rule leaves sentences that referred to it, and a document describing a thing that no longer exists is worse than no document",
+            "rebuild the documentation site and the page, and check both links still resolve",
+        ],
+        1,
+    ):
         print(f"  {i}. {line}")
 
     print(f"\n{'PROBLEMS: ' + str(problems) if problems else 'preconditions look satisfied'}")

@@ -17,6 +17,7 @@ schedules, the served engine killed with `docker kill --signal KILL` of its cont
 
 Run it the way the workflow does:  uv run --no-project python -I experiments/adapter_ci.py run --lane document --backend postgresql
 """
+
 import argparse
 import fnmatch
 import json
@@ -28,11 +29,13 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-REDIS_IMAGE = "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"   # 8.12.0, the pin of COMPARATORS.md
+REDIS_IMAGE = (
+    "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"  # 8.12.0, the pin of COMPARATORS.md
+)
 REFERENCE = ("sqlite", "duckdb")
 OK_OUTCOMES = ("answered", "rewrite")
-RECALL_FLOOR = 0.95      # the vector lane's target (vector_lane.scoring.TARGET): a tiny cell must reach it against the brute-force answers
-SMOKE_BEST_FLOOR = 0.90   # the same as vector_lane.scoring.SMOKE_BEST_FLOOR: see there
+RECALL_FLOOR = 0.95  # the vector lane's target (vector_lane.scoring.TARGET): a tiny cell must reach it against the brute-force answers
+SMOKE_BEST_FLOOR = 0.90  # the same as vector_lane.scoring.SMOKE_BEST_FLOOR: see there
 DECLARED = "cannot express"
 # the table lane also has `over cap` as an outcome of a cell (a query that passes the cap of one execution); the smoke runs with a cap of 20 s (TABLELANES_SMOKE_CAP_S)
 TABLE_DECLARED = (DECLARED, "over cap")
@@ -41,42 +44,133 @@ TABLE_ENV = {"TABLELANES_SMOKE_CAP_S": "20", "TABLELANES_RUN_ID": f"adapter-ci-{
 # lane id -> kit folder, registry module, packages of the engines' clients (the pins of docs/reproduce-next.md), paths that put the lane in a pull request's matrix
 LANES = {
     "document": {
-        "dir": "document_lanes", "cli": "document_cli.py", "registry": "document_engines",
-        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "python-arango==8.3.8", "surrealdb[embedded]==3.0.0", "pymongo==4.20.2", "elasticsearch==9.5.1", "crate==2.4.0"],
+        "dir": "document_lanes",
+        "cli": "document_cli.py",
+        "registry": "document_engines",
+        "deps": [
+            "duckdb==2.0.1",
+            "psycopg[binary]==3.3.9",
+            "python-arango==8.3.8",
+            "surrealdb[embedded]==3.0.0",
+            "pymongo==4.20.2",
+            "elasticsearch==9.5.1",
+            "crate==2.4.0",
+        ],
     },
     "key_value": {
-        "dir": "key_value_lane", "cli": "key_value_cli.py", "registry": "key_value_engines",
-        "deps": ["duckdb==2.0.1", "redis==8.2.0", "requests", "psycopg[binary]==3.3.9", "pymongo==4.20.2", "surrealdb[embedded]==3.0.0", "python-arango==8.3.8", "crate==2.4.0"],
+        "dir": "key_value_lane",
+        "cli": "key_value_cli.py",
+        "registry": "key_value_engines",
+        "deps": [
+            "duckdb==2.0.1",
+            "redis==8.2.0",
+            "requests",
+            "psycopg[binary]==3.3.9",
+            "pymongo==4.20.2",
+            "surrealdb[embedded]==3.0.0",
+            "python-arango==8.3.8",
+            "crate==2.4.0",
+        ],
     },
     # the data is the stand-in of table_standin.py (DuckDB's own dbgen, answers checked against DuckDB's expected ones): the official dbgen and qgen cannot be fetched
     "table": {
-        "dir": "table_lanes", "cli": "table_cli.py", "registry": "table_engines",
-        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "crate==2.4.0", "pymongo==4.20.2", "python-arango==8.3.8", "surrealdb[embedded]==3.0.0"],
+        "dir": "table_lanes",
+        "cli": "table_cli.py",
+        "registry": "table_engines",
+        "deps": [
+            "duckdb==2.0.1",
+            "psycopg[binary]==3.3.9",
+            "crate==2.4.0",
+            "pymongo==4.20.2",
+            "python-arango==8.3.8",
+            "surrealdb[embedded]==3.0.0",
+        ],
     },
     "text_search": {
-        "dir": "text_search_lane", "cli": "text_search_cli.py", "registry": "text_search_engines",
-        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "elasticsearch==9.5.1", "crate==2.4.0", "surrealdb[embedded]==3.0.0", "neo4j==6.4.1", "python-arango==8.3.8", "pymongo==4.20.2", "numpy"],
+        "dir": "text_search_lane",
+        "cli": "text_search_cli.py",
+        "registry": "text_search_engines",
+        "deps": [
+            "duckdb==2.0.1",
+            "psycopg[binary]==3.3.9",
+            "elasticsearch==9.5.1",
+            "crate==2.4.0",
+            "surrealdb[embedded]==3.0.0",
+            "neo4j==6.4.1",
+            "python-arango==8.3.8",
+            "pymongo==4.20.2",
+            "numpy",
+        ],
     },
     # the data is the stand-in of time_series_data.py (the pinned TSBS generator is not run here; the data root says `standin` and no row of a figure comes from it)
     "time_series": {
-        "dir": "time_series_lane", "cli": "time_series_cli.py", "registry": "time_series_engines",
-        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "crate==2.4.0", "surrealdb[embedded]==3.0.0", "python-arango==8.3.8", "pymongo==4.20.2", "redis==8.2.0"],
+        "dir": "time_series_lane",
+        "cli": "time_series_cli.py",
+        "registry": "time_series_engines",
+        "deps": [
+            "duckdb==2.0.1",
+            "psycopg[binary]==3.3.9",
+            "crate==2.4.0",
+            "surrealdb[embedded]==3.0.0",
+            "python-arango==8.3.8",
+            "pymongo==4.20.2",
+            "redis==8.2.0",
+        ],
     },
     # the data is the stand-in of cross_model_data.py (the Caselaw and CourtListener join is not built; the data root says `standin` and no row of a figure comes from it)
     "cross_model": {
-        "dir": "cross_model_lane", "cli": "cross_model_cli.py", "registry": "cross_model_engines",
-        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "python-arango==8.3.8", "surrealdb[embedded]==3.0.0", "qdrant-client==1.20.0", "neo4j==6.4.1", "pymongo==4.20.2", "lancedb==0.39.0", "ladybug==0.23.1", "pyarrow"],
+        "dir": "cross_model_lane",
+        "cli": "cross_model_cli.py",
+        "registry": "cross_model_engines",
+        "deps": [
+            "duckdb==2.0.1",
+            "psycopg[binary]==3.3.9",
+            "python-arango==8.3.8",
+            "surrealdb[embedded]==3.0.0",
+            "qdrant-client==1.20.0",
+            "neo4j==6.4.1",
+            "pymongo==4.20.2",
+            "lancedb==0.39.0",
+            "ladybug==0.23.1",
+            "pyarrow",
+        ],
     },
     "vector": {"dir": "vector_lane", "cli": None, "registry": None, "deps": None},
     "graph": {
-        "dir": "graph_lanes", "cli": "graph_cli.py", "registry": "graph_engines",
-        "deps": ["duckdb==2.0.1", "neo4j==6.4.1", "python-arango==8.3.8", "ladybug==0.23.1", "surrealdb[embedded]==3.0.0", "pymongo==4.20.2", "psycopg[binary]==3.3.9"],
+        "dir": "graph_lanes",
+        "cli": "graph_cli.py",
+        "registry": "graph_engines",
+        "deps": [
+            "duckdb==2.0.1",
+            "neo4j==6.4.1",
+            "python-arango==8.3.8",
+            "ladybug==0.23.1",
+            "surrealdb[embedded]==3.0.0",
+            "pymongo==4.20.2",
+            "psycopg[binary]==3.3.9",
+        ],
     },
     # the lifecycle lane runs its own `smoke` command (every cell once per engine and class on the tiny `smoke` stand-in schedules, no timing is judged); a served engine is killed by
     # `docker kill --signal KILL` of its container and started again, and the recovery is checked against the oracle
     "lifecycle": {
-        "dir": "lifecycle_lane", "cli": "lifecycle_cli.py", "registry": "lifecycle_engines",
-        "deps": ["numpy", "duckdb==2.0.1", "psycopg[binary]==3.3.9", "redis==8.2.0", "pymongo==4.20.2", "surrealdb[embedded]==3.0.0", "neo4j==6.4.1", "python-arango==8.3.8", "crate==2.4.0", "qdrant-client==1.20.0", "lancedb==0.39.0", "pyarrow", "ladybug==0.23.1"],
+        "dir": "lifecycle_lane",
+        "cli": "lifecycle_cli.py",
+        "registry": "lifecycle_engines",
+        "deps": [
+            "numpy",
+            "duckdb==2.0.1",
+            "psycopg[binary]==3.3.9",
+            "redis==8.2.0",
+            "pymongo==4.20.2",
+            "surrealdb[embedded]==3.0.0",
+            "neo4j==6.4.1",
+            "python-arango==8.3.8",
+            "crate==2.4.0",
+            "qdrant-client==1.20.0",
+            "lancedb==0.39.0",
+            "pyarrow",
+            "ladybug==0.23.1",
+        ],
     },
 }
 # The vector lane has no registry of the table-lane kind: its kit (experiments/vector_lane) is a package that needs numpy, which this file does not import, so the arms
@@ -93,23 +187,51 @@ VECTOR_JOBS = {
     "arangodb": ["arangodb"],
     "ladybugdb": ["ladybugdb"],
 }
-ARCADEDB_SPEC = "==26.11.1.post4"      # the two ArcadeDB wheels at the latest release of PyPI (docs/reproduce-next.md); the kit's `ARM_DEPS` write the version as `{spec}`
+ARCADEDB_SPEC = "==26.11.1.post4"  # the two ArcadeDB wheels at the latest release of PyPI (docs/reproduce-next.md); the kit's `ARM_DEPS` write the version as `{spec}`
 VECTOR_ARMS = {
     "arcadedb_native": {"deps": ["numpy", f"arcadedb{ARCADEDB_SPEC}"], "image": ""},
-    "arcadedb_jvm": {"deps": ["numpy", f"arcadedb-jvm{ARCADEDB_SPEC}"], "image": "", "java": "21"},      # the Java engine through JPype: the job sets up the JDK first
+    "arcadedb_jvm": {
+        "deps": ["numpy", f"arcadedb-jvm{ARCADEDB_SPEC}"],
+        "image": "",
+        "java": "21",
+    },  # the Java engine through JPype: the job sets up the JDK first
     "sqlite_vec": {"deps": ["numpy", "sqlite-vec"], "image": ""},
     "duckdb_vss": {"deps": ["numpy", "pyarrow", "duckdb==2.0.1"], "image": ""},
-    "pgvector": {"deps": ["numpy", "psycopg[binary]", "pgvector"], "image": "pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00"},
+    "pgvector": {
+        "deps": ["numpy", "psycopg[binary]", "pgvector"],
+        "image": "pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00",
+    },
     "redis": {"deps": ["numpy", "redis==8.2.0"], "image": REDIS_IMAGE},
     # an image that is built from a Dockerfile of this repository (both digests it starts from are pinned in the file) and not pulled: tag and file
-    "mongodb": {"deps": ["numpy", "pymongo==4.20.2"], "image": "", "build": ("dbbench:mongo-search", "experiments/Dockerfile.mongosearch")},
-    "arangodb": {"deps": ["numpy", "python-arango==8.3.8"], "image": "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899"},
-    "ladybugdb": {"deps": ["numpy", "pyarrow", "ladybug==0.23.1"], "image": ""},       # embedded: the job downloads the official `vector` extension at connect
-    "qdrant": {"deps": ["numpy", "qdrant-client==1.20.0"], "image": "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386"},
+    "mongodb": {
+        "deps": ["numpy", "pymongo==4.20.2"],
+        "image": "",
+        "build": ("dbbench:mongo-search", "experiments/Dockerfile.mongosearch"),
+    },
+    "arangodb": {
+        "deps": ["numpy", "python-arango==8.3.8"],
+        "image": "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899",
+    },
+    "ladybugdb": {
+        "deps": ["numpy", "pyarrow", "ladybug==0.23.1"],
+        "image": "",
+    },  # embedded: the job downloads the official `vector` extension at connect
+    "qdrant": {
+        "deps": ["numpy", "qdrant-client==1.20.0"],
+        "image": "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386",
+    },
 }
-VECTOR_DATASETS = {"bounded": ["wiki768", "caselaw1536"], "strict": ["caselaw1536"]}     # ip and l2; the strict check cell runs on the one every engine can express
+VECTOR_DATASETS = {
+    "bounded": ["wiki768", "caselaw1536"],
+    "strict": ["caselaw1536"],
+}  # ip and l2; the strict check cell runs on the one every engine can express
 # files that every lane shares: the table lanes' harness (the engine base classes, the driver, the oracle helpers) and this file
-SHARED = ["experiments/table_lanes/table_*.py", "experiments/bounded_class.py", "experiments/adapter_ci.py", ".github/workflows/adapter-smoke.yml"]
+SHARED = [
+    "experiments/table_lanes/table_*.py",
+    "experiments/bounded_class.py",
+    "experiments/adapter_ci.py",
+    ".github/workflows/adapter-smoke.yml",
+]
 
 
 def lane_paths(lane):
@@ -125,7 +247,9 @@ def registry(lane):
 def served_engines(lane):
     """The engines of the lane's registry that are real (not a stub) and served (or in-process with their own job: `OWN_JOB`), and the in-process reference engines that are there."""
     engines = registry(lane)
-    return [k for k, v in engines.items() if getattr(v, "klass", None) == "served" or getattr(v, "OWN_JOB", False)], [k for k in REFERENCE if k in engines]
+    return [k for k, v in engines.items() if getattr(v, "klass", None) == "served" or getattr(v, "OWN_JOB", False)], [
+        k for k in REFERENCE if k in engines
+    ]
 
 
 def build_matrix(changed=None, only_lanes=None, only_backends=None):
@@ -158,16 +282,28 @@ def build_matrix(changed=None, only_lanes=None, only_backends=None):
             else:
                 pull = getattr(registry(lane).get(name), "IMAGE", "") if name != "reference" else ""
             if lane == "vector":
-                build = next((VECTOR_ARMS[a]["build"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a].get("build")), ("", ""))
+                build = next(
+                    (VECTOR_ARMS[a]["build"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a].get("build")), ("", "")
+                )
             else:
                 # an engine class of a table-kind lane names the image of this repository that its adapter starts (`BUILD = (tag, Dockerfile)`): the job builds it, and pulls nothing
                 build = getattr(registry(lane).get(name), "BUILD", ("", "")) if name != "reference" else ("", "")
                 if build[0]:
                     pull = ""
-            jobs.append({"lane": lane, "name": name, "backends": backends, "pull_image": pull,
-                         "build_image": build[0], "build_file": build[1],
-                         "java": next((VECTOR_ARMS[a]["java"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a].get("java")), "") if lane == "vector" else getattr(registry(lane).get(name), "JAVA", ""),
-                         "expected_red": f"{lane}/{name}" in expected_red()})
+            jobs.append(
+                {
+                    "lane": lane,
+                    "name": name,
+                    "backends": backends,
+                    "pull_image": pull,
+                    "build_image": build[0],
+                    "build_file": build[1],
+                    "java": next((VECTOR_ARMS[a]["java"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a].get("java")), "")
+                    if lane == "vector"
+                    else getattr(registry(lane).get(name), "JAVA", ""),
+                    "expected_red": f"{lane}/{name}" in expected_red(),
+                }
+            )
     return jobs, skipped
 
 
@@ -179,7 +315,9 @@ def cmd_matrix(a):
     changed = None
     if a.changed_from:
         changed = [x.strip() for x in open(a.changed_from).read().splitlines() if x.strip()]
-    jobs, skipped = build_matrix(changed, set(filter(None, a.lanes.split(","))), set(filter(None, a.backends.split(","))))
+    jobs, skipped = build_matrix(
+        changed, set(filter(None, a.lanes.split(","))), set(filter(None, a.backends.split(",")))
+    )
     names = {f"{j['lane']}/{j['name']}" for j in jobs}
     # a name in the list that is no job in the full matrix is a typo or a job that is gone: the list must not hold it
     full = {f"{j['lane']}/{j['name']}" for j in build_matrix()[0]}
@@ -195,12 +333,17 @@ def cmd_matrix(a):
 
 # ---------------------------------------------------------------- one job
 
+
 def uv(deps, script, args, env_extra=None):
     cmd = ["uv", "run", "--no-project"]
     for d in deps:
         cmd += ["--with", d]
     cmd += ["python", "-I", script] + list(args)
-    env = dict(os.environ, **TABLE_ENV, **(env_extra or {})) if "table_lanes" in script else dict(os.environ, **(env_extra or {}))
+    env = (
+        dict(os.environ, **TABLE_ENV, **(env_extra or {}))
+        if "table_lanes" in script
+        else dict(os.environ, **(env_extra or {}))
+    )
     print("+", " ".join(cmd[:2]), "...", os.path.basename(script), " ".join(args), flush=True)
     return subprocess.run(cmd, env=env).returncode
 
@@ -210,23 +353,50 @@ def lane_steps(lane, work, cpus, mem_gb):
     data, study = os.path.join(work, "data"), os.path.join(work, "study")
     common = ["--data-root", data, "--work", study, "--cpus", cpus, "--mem-gb", str(mem_gb)]
     if lane == "document":
-        return [["make-synth", "--data-root", data], ["check-data", *common, "--profile", "smoke"], ["prepare", *common, "--profile", "smoke"]], common + ["--profile", "smoke"]
+        return [
+            ["make-synth", "--data-root", data],
+            ["check-data", *common, "--profile", "smoke"],
+            ["prepare", *common, "--profile", "smoke"],
+        ], common + [
+            "--profile",
+            "smoke",
+        ]
     if lane == "key_value":
-        return [["make-inputs", "--data-root", data, "--profile", "smoke"], ["check-data", *common], ["prepare", *common]], common
+        return [
+            ["make-inputs", "--data-root", data, "--profile", "smoke"],
+            ["check-data", *common],
+            ["prepare", *common],
+        ], common
     if lane == "table":
         common += ["--manifest", os.path.join(data, "inputs.json")]
         return [["standin-data", "--data-root", data], ["check-data", *common], ["prepare", *common]], common
     if lane == "text_search":
         smoke = ["--profile", "smoke"]
-        return [["make-inputs", "--data-root", data, "--synthetic", *smoke], ["check-data", *common, *smoke], ["prepare", *common, *smoke]], common + smoke
+        return [
+            ["make-inputs", "--data-root", data, "--synthetic", *smoke],
+            ["check-data", *common, *smoke],
+            ["prepare", *common, *smoke],
+        ], common + smoke
     if lane == "time_series":
         prof = ["--profile", "smoke"]
-        return [["generate", "--data-root", data, "--scale", "10", "--log-interval", "600s", "--standin"], ["check-data", *common, *prof, "--deep"], ["prepare", *common, *prof]], common + prof
+        return [
+            ["generate", "--data-root", data, "--scale", "10", "--log-interval", "600s", "--standin"],
+            ["check-data", *common, *prof, "--deep"],
+            ["prepare", *common, *prof],
+        ], common + prof
     if lane == "graph":
         profile = ["--profile", "smoke"]
-        return [["make-synth", "--data-root", data, *profile], ["check-data", *common, *profile], ["prepare", *common, *profile]], common + profile
+        return [
+            ["make-synth", "--data-root", data, *profile],
+            ["check-data", *common, *profile],
+            ["prepare", *common, *profile],
+        ], common + profile
     if lane == "cross_model":
-        return [["generate", "--data-root", data, "--profile", "smoke", "--standin"], ["check-data", *common, "--deep"], ["prepare", *common]], common
+        return [
+            ["generate", "--data-root", data, "--profile", "smoke", "--standin"],
+            ["check-data", *common, "--deep"],
+            ["prepare", *common],
+        ], common
     raise SystemExit(f"no steps for lane {lane}")
 
 
@@ -235,10 +405,19 @@ def engine_steps(lane, backend):
     if lane == "document":
         return [(st, []) for st in ("load", "qualify", "capabilities")]
     if lane == "table":
-        if getattr(registry(lane).get(backend), "JAVA", ""):       # the class is a JVM argument of the process: one process per class
-            return [("load", []), ("qualify", []), ("readback", ["--only-class", "bounded"]), ("readback", ["--only-class", "strict"])]
+        if getattr(
+            registry(lane).get(backend), "JAVA", ""
+        ):  # the class is a JVM argument of the process: one process per class
+            return [
+                ("load", []),
+                ("qualify", []),
+                ("readback", ["--only-class", "bounded"]),
+                ("readback", ["--only-class", "strict"]),
+            ]
         steps = [(st, []) for st in ("load", "qualify", "readback")]
-        if getattr(registry(lane).get(backend), "TXN_CHECK", False):       # a class with a transaction: a failure inside read_modify_write leaves no partial write (#547)
+        if getattr(
+            registry(lane).get(backend), "TXN_CHECK", False
+        ):  # a class with a transaction: a failure inside read_modify_write leaves no partial write (#547)
             steps.append(("txncheck", []))
         return steps
     if lane in ("time_series", "graph", "cross_model"):
@@ -247,7 +426,10 @@ def engine_steps(lane, backend):
         out = []
         for cfg in ("aligned", "vendor"):
             for ds in ("nq", "cohere"):
-                out += [(st, ["--config", cfg, "--dataset", ds]) for st in (("load", "qualify", "capabilities") if ds == "nq" else ("load", "qualify"))]
+                out += [
+                    (st, ["--config", cfg, "--dataset", ds])
+                    for st in (("load", "qualify", "capabilities") if ds == "nq" else ("load", "qualify"))
+                ]
         return out + [("readback", ["--config", "aligned", "--dataset", "nq"])]
     return [(st, []) for st in ("load", "integrity", "qualify")]
 
@@ -255,10 +437,18 @@ def engine_steps(lane, backend):
 def remove_run_containers(volumes=False):
     """The containers (and at the end of the job the volumes, which hold the loaded stores) that this run's adapters labelled (`TABLELANES_RUN_ID`), nothing else."""
     label = "mmdb.table_lanes.run=" + TABLE_ENV["TABLELANES_RUN_ID"]
-    ids = subprocess.run(["docker", "ps", "-aq", "--filter", f"label={label}"], capture_output=True, text=True).stdout.split()
+    ids = subprocess.run(
+        ["docker", "ps", "-aq", "--filter", f"label={label}"], capture_output=True, text=True
+    ).stdout.split()
     if ids:
         subprocess.run(["docker", "rm", "-f", "-v", *ids], capture_output=True)
-    vols = subprocess.run(["docker", "volume", "ls", "-q", "--filter", f"label={label}"], capture_output=True, text=True).stdout.split() if volumes else []
+    vols = (
+        subprocess.run(
+            ["docker", "volume", "ls", "-q", "--filter", f"label={label}"], capture_output=True, text=True
+        ).stdout.split()
+        if volumes
+        else []
+    )
     if vols:
         subprocess.run(["docker", "volume", "rm", "-f", *vols], capture_output=True)
 
@@ -269,7 +459,7 @@ def read_json_files(study, prefix):
     out = {}
     for fn in sorted(os.listdir(study)) if os.path.isdir(study) else []:
         if fn.startswith(prefix + ".") and fn.endswith(".json"):
-            tail = fn[len(prefix):-len(".json")].lstrip(".")
+            tail = fn[len(prefix) : -len(".json")].lstrip(".")
             for k, v in json.load(open(os.path.join(study, fn))).items():
                 out[f"{k} [{tail}]" if tail else k] = v
     return out
@@ -295,7 +485,10 @@ def judge(forms, caps, declared_outcomes=(DECLARED,)):
         if o in declared_outcomes:
             declared.append((cell, (("" if o == DECLARED else o + ": ") + (f.get("error") or ""))[:160]))
             continue
-        tried = "; ".join(f"{t.get('form')}: {t.get('status')} {t.get('note') or t.get('error') or ''}"[:200] for t in f.get("tried", []))
+        tried = "; ".join(
+            f"{t.get('form')}: {t.get('status')} {t.get('note') or t.get('error') or ''}"[:200]
+            for t in f.get("tried", [])
+        )
         problems.append(f"{cell}: {o}: {(f.get('error') or '')[:200]} [{tried}]")
     for k, v in sorted(caps.items()):
         if v.get("status") == "error":
@@ -321,7 +514,14 @@ def uv_vector(deps, args):
     cmd = ["uv", "run", "--no-project"]
     for d in deps:
         cmd += ["--with", d]
-    cmd += ["python", "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); from vector_lane.__main__ import main; sys.exit(main(sys.argv[2:]))", HERE, *args]
+    cmd += [
+        "python",
+        "-I",
+        "-c",
+        "import sys; sys.path.insert(0, sys.argv[1]); from vector_lane.__main__ import main; sys.exit(main(sys.argv[2:]))",
+        HERE,
+        *args,
+    ]
     print("+ uv run ... vector_lane", " ".join(args), flush=True)
     return subprocess.run(cmd).returncode
 
@@ -339,18 +539,30 @@ def judge_vector(rows, durability):
             if not r.get("reason"):
                 problems.append(f"{cell}: cannot express with no reason")
             continue
-        if r.get("outcome") == "not reached" and (r.get("best_recall10") or 0) >= SMOKE_BEST_FLOOR and r.get("gt_source") == "bruteforce-smoke" and r.get("durability_class_engine") == durability \
-                and r.get("durability_readback") and "error" not in r["durability_readback"]:
+        if (
+            r.get("outcome") == "not reached"
+            and (r.get("best_recall10") or 0) >= SMOKE_BEST_FLOOR
+            and r.get("gt_source") == "bruteforce-smoke"
+            and r.get("durability_class_engine") == durability
+            and r.get("durability_readback")
+            and "error" not in r["durability_readback"]
+        ):
             continue
         if r.get("outcome") != "reached":
-            problems.append(f"{cell}: {r.get('outcome')}: {r.get('error') or ''} (recall {r.get('recall10')}, best {r.get('best_recall10')})"[:300])
+            problems.append(
+                f"{cell}: {r.get('outcome')}: {r.get('error') or ''} (recall {r.get('recall10')}, best {r.get('best_recall10')})"[
+                    :300
+                ]
+            )
             continue
         if not (r.get("recall10") is not None and r["recall10"] >= RECALL_FLOOR):
             problems.append(f"{cell}: recall {r.get('recall10')} is under the floor {RECALL_FLOOR}")
         if r.get("gt_source") != "bruteforce-smoke":
             problems.append(f"{cell}: the answers are from {r.get('gt_source')}, not the brute-force oracle")
         if r.get("durability_class_engine") != durability:
-            problems.append(f"{cell}: the row says class {r.get('durability_class_engine')}, the job asked {durability}")
+            problems.append(
+                f"{cell}: the row says class {r.get('durability_class_engine')}, the job asked {durability}"
+            )
         back = r.get("durability_readback")
         if not back or "error" in back:
             problems.append(f"{cell}: the durability setting was not read back: {back}")
@@ -358,7 +570,9 @@ def judge_vector(rows, durability):
 
 
 def run_vector_job(arms, work, expected, cpus, mem_gb):
-    mem_gb = max(mem_gb, 8)      # the memory cap of the container: pgvector derives shared_buffers from it (a quarter), which must be at least 1 GB
+    mem_gb = max(
+        mem_gb, 8
+    )  # the memory cap of the container: pgvector derives shared_buffers from it (a quarter), which must be at least 1 GB
     data = os.path.join(work, "data")
     os.makedirs(work, exist_ok=True)
     failures, summary = [], []
@@ -369,9 +583,31 @@ def run_vector_job(arms, work, expected, cpus, mem_gb):
         problems, declared, lines = [], [], []
         for durability, dsets in VECTOR_DATASETS.items():
             out = os.path.join(work, "out", f"{arm}-{durability}")
-            shutil.rmtree(out, ignore_errors=True)      # the rows of an earlier run in this folder are not this run's
-            rc = uv_vector(VECTOR_ARMS[arm]["deps"], ["smoke", "--data-root", data, "--workdir", os.path.join(work, "engine", f"{arm}-{durability}"), "--out-dir", out,
-                                                      "--arms", arm, "--cpus", cpus, "--mem-gib", str(mem_gb), "--heap", "2g", "--durability", durability, "--datasets", *dsets])
+            shutil.rmtree(out, ignore_errors=True)  # the rows of an earlier run in this folder are not this run's
+            rc = uv_vector(
+                VECTOR_ARMS[arm]["deps"],
+                [
+                    "smoke",
+                    "--data-root",
+                    data,
+                    "--workdir",
+                    os.path.join(work, "engine", f"{arm}-{durability}"),
+                    "--out-dir",
+                    out,
+                    "--arms",
+                    arm,
+                    "--cpus",
+                    cpus,
+                    "--mem-gib",
+                    str(mem_gb),
+                    "--heap",
+                    "2g",
+                    "--durability",
+                    durability,
+                    "--datasets",
+                    *dsets,
+                ],
+            )
             path = os.path.join(out, "smoke_rows.jsonl")
             rows = [json.loads(x) for x in open(path) if x.strip()] if os.path.exists(path) else []
             if rc:
@@ -379,8 +615,18 @@ def run_vector_job(arms, work, expected, cpus, mem_gb):
             more, decl = judge_vector(rows, durability)
             problems += more
             declared += decl
-            lines += [f"| {r.get('dataset')} | {durability} | {r.get('outcome')} | {r.get('recall10')} | {r.get('operating_breadth')} |" for r in rows]
-        text = [f"### vector / {arm}: {'red' if problems else 'green'} ({time.time() - t_b:.0f} s)", "", "| dataset | class | outcome | recall at 10 | breadth |", "|---|---|---|---|---|", *lines, ""]
+            lines += [
+                f"| {r.get('dataset')} | {durability} | {r.get('outcome')} | {r.get('recall10')} | {r.get('operating_breadth')} |"
+                for r in rows
+            ]
+        text = [
+            f"### vector / {arm}: {'red' if problems else 'green'} ({time.time() - t_b:.0f} s)",
+            "",
+            "| dataset | class | outcome | recall at 10 | breadth |",
+            "|---|---|---|---|---|",
+            *lines,
+            "",
+        ]
         text += [f"- `{c}` cannot express: {why}" for c, why in declared] + [f"- PROBLEM {p}" for p in problems]
         summary.append("\n".join(text) + "\n")
         failures += [f"{arm}: {x}" for x in problems]
@@ -410,7 +656,11 @@ LIFECYCLE_RUN_ID = f"adapter-ci-{os.getpid()}"
 
 def remove_lifecycle_containers():
     """The containers of this run that the lifecycle harness labelled (`mmdb.lifecycle.run`): normally the harness removes its own, this is for a job that ended abnormally."""
-    ids = subprocess.run(["docker", "ps", "-aq", "--filter", f"label=mmdb.lifecycle.run={LIFECYCLE_RUN_ID}"], capture_output=True, text=True).stdout.split()
+    ids = subprocess.run(
+        ["docker", "ps", "-aq", "--filter", f"label=mmdb.lifecycle.run={LIFECYCLE_RUN_ID}"],
+        capture_output=True,
+        text=True,
+    ).stdout.split()
     if ids:
         subprocess.run(["docker", "rm", "-f", "-v", *ids], capture_output=True)
 
@@ -434,13 +684,27 @@ def judge_lifecycle(rows, backends, classes_of):
             if r.get("outcome") == DECLARED:
                 declared.append((cell, (r.get("error") or "")[:160]))
                 continue
-            if r.get("transaction") and r.get("outcome") == "wrong" and r.get("failures") == ["INV3"] and not r.get("completed") and r.get("settings_ok") is True:
+            if (
+                r.get("transaction")
+                and r.get("outcome") == "wrong"
+                and r.get("failures") == ["INV3"]
+                and not r.get("completed")
+                and r.get("settings_ok") is True
+            ):
                 # an engine with no multi-statement transaction (#336, option A): a kill inside a multi-row insert left part of the batch, which ends the life. A finding about the engine, not a fault of the harness.
                 declared.append((cell, "finding: " + (r.get("summary") or "")[:150]))
                 continue
             if r.get("outcome") != "answered":
-                notes = [f"kill {k.get('kill')}: {str(v.get('note'))[:600]}" for k in r.get("kills") or [] for v in (k.get("invariants", {}).get("INV1", {}),) if v.get("status") == "fail"]
-                problems.append(f"{cell}: {r.get('outcome')}: {(r.get('error') or r.get('summary') or '')[:3000]}" + (f" ({'; '.join(notes)})" if notes else ""))
+                notes = [
+                    f"kill {k.get('kill')}: {str(v.get('note'))[:600]}"
+                    for k in r.get("kills") or []
+                    for v in (k.get("invariants", {}).get("INV1", {}),)
+                    if v.get("status") == "fail"
+                ]
+                problems.append(
+                    f"{cell}: {r.get('outcome')}: {(r.get('error') or r.get('summary') or '')[:3000]}"
+                    + (f" ({'; '.join(notes)})" if notes else "")
+                )
                 continue
             if r.get("settings_ok") is not True:
                 problems.append(f"{cell}: the settings read back differ from the class: {r.get('settings')}")
@@ -461,7 +725,12 @@ def run_lifecycle_job(backends, work, expected, cpus, mem_gb):
     t0 = time.time()
     failures, summary, problems, declared, rows = [], [], [], [], []
     try:
-        rc = uv(engine_deps("lifecycle", backends), script, ["smoke", "--work", out, "--backends", ",".join(backends), "--cpus", cpus, "--mem-gb", str(max(mem_gb, 2))], {"LIFELANE_RUN_ID": LIFECYCLE_RUN_ID})
+        rc = uv(
+            engine_deps("lifecycle", backends),
+            script,
+            ["smoke", "--work", out, "--backends", ",".join(backends), "--cpus", cpus, "--mem-gb", str(max(mem_gb, 2))],
+            {"LIFELANE_RUN_ID": LIFECYCLE_RUN_ID},
+        )
     finally:
         remove_lifecycle_containers()
     path = os.path.join(out, "study", "rows.jsonl")
@@ -473,11 +742,26 @@ def run_lifecycle_job(backends, work, expected, cpus, mem_gb):
     first = {}
     for r in rows:
         first.setdefault((r["backend"], r["workload"], r["durability_class"]), r)
-    lines = [f"| {b} | {w} | {k} | {r.get('outcome')} | {(r.get('summary') or '')[:120]} |" for (b, w, k), r in sorted(first.items())]
-    text = [f"### lifecycle / {','.join(backends)}: {'red' if problems else 'green'} ({time.time() - t0:.0f} s)", "", "| engine | cell | class | outcome | what the kills showed |", "|---|---|---|---|---|", *lines, ""]
-    text += [f"- `{c}` {why}" if why.startswith("finding: ") else f"- `{c}` cannot express: {why}" for c, why in declared] + [f"- PROBLEM {x}" for x in problems]
-    text += ["", "Forms of each engine (probed on the pinned version when its class opens):"] + [f"- `{b}` `{f}`: {' '.join(str(w).split())[:300]}" for b in backends
-                                                                                              for f, w in sorted(((first.get((b, "growth", "bounded")) or {}).get("forms") or {}).items())]
+    lines = [
+        f"| {b} | {w} | {k} | {r.get('outcome')} | {(r.get('summary') or '')[:120]} |"
+        for (b, w, k), r in sorted(first.items())
+    ]
+    text = [
+        f"### lifecycle / {','.join(backends)}: {'red' if problems else 'green'} ({time.time() - t0:.0f} s)",
+        "",
+        "| engine | cell | class | outcome | what the kills showed |",
+        "|---|---|---|---|---|",
+        *lines,
+        "",
+    ]
+    text += [
+        f"- `{c}` {why}" if why.startswith("finding: ") else f"- `{c}` cannot express: {why}" for c, why in declared
+    ] + [f"- PROBLEM {x}" for x in problems]
+    text += ["", "Forms of each engine (probed on the pinned version when its class opens):"] + [
+        f"- `{b}` `{f}`: {' '.join(str(w).split())[:300]}"
+        for b in backends
+        for f, w in sorted(((first.get((b, "growth", "bounded")) or {}).get("forms") or {}).items())
+    ]
     summary.append("\n".join(text) + "\n")
     failures += problems
     return finish("lifecycle", backends, summary, failures, expected)
@@ -544,14 +828,25 @@ def run_job(lane, backends, work, expected, cpus, mem_gb):
 
 def cmd_run(a):
     backends = a.backend.split(",")
-    return run_job(a.lane, backends, os.path.abspath(a.work), a.expected_red, a.cpus or f"0-{max(os.cpu_count() or 1, 1) - 1}", a.mem_gb)
+    return run_job(
+        a.lane,
+        backends,
+        os.path.abspath(a.work),
+        a.expected_red,
+        a.cpus or f"0-{max(os.cpu_count() or 1, 1) - 1}",
+        a.mem_gb,
+    )
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("matrix")
-    s.add_argument("--changed-from", default="", help="a file with the changed paths, one per line (pull requests); default: every lane")
+    s.add_argument(
+        "--changed-from",
+        default="",
+        help="a file with the changed paths, one per line (pull requests); default: every lane",
+    )
     s.add_argument("--lanes", default="", help="comma list: only these lanes")
     s.add_argument("--backends", default="", help="comma list of job names: only these")
     s.set_defaults(f=cmd_matrix)

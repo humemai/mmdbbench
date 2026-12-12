@@ -1,4 +1,5 @@
 """Test of verify_datasets.py with a local HTTP server and a fake generator: a wrong size, a wrong hash, a wrong header and a dead link fail and name the file."""
+
 import hashlib
 import http.server
 import json
@@ -32,7 +33,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if rng:
             a, b = rng.removeprefix("bytes=").split("-")
             a, b = int(a), min(int(b), len(body) - 1)
-            part = body[a:b + 1]
+            part = body[a : b + 1]
             self.send_response(206)
             self.send_header("Content-Range", f"bytes {a}-{b}/{len(body)}")
         else:
@@ -55,15 +56,29 @@ def base():
 
 
 def vec_entry(base, **kw):
-    f = {"path": "ds/vec.bin", "kind": "download", "url": base + "/vec.bin", "bytes": len(VEC), "sha256": hashlib.sha256(VEC).hexdigest(),
-         "role": "query", "count": 3, "dim": 2}
+    f = {
+        "path": "ds/vec.bin",
+        "kind": "download",
+        "url": base + "/vec.bin",
+        "bytes": len(VEC),
+        "sha256": hashlib.sha256(VEC).hexdigest(),
+        "role": "query",
+        "count": 3,
+        "dim": 2,
+    }
     f.update(kw)
     return f
 
 
 def blob_entry(base, **kw):
-    f = {"path": "ds/blob.txt", "kind": "download", "url": base + "/blob.txt", "bytes": len(BLOB), "sha256": hashlib.sha256(BLOB).hexdigest(),
-         "md5": hashlib.md5(BLOB).hexdigest()}  # noqa: S324
+    f = {
+        "path": "ds/blob.txt",
+        "kind": "download",
+        "url": base + "/blob.txt",
+        "bytes": len(BLOB),
+        "sha256": hashlib.sha256(BLOB).hexdigest(),
+        "md5": hashlib.md5(BLOB).hexdigest(),
+    }  # noqa: S324
     f.update(kw)
     return f
 
@@ -99,7 +114,9 @@ def test_a_replaced_file_fails_the_hash_and_names_it(base):
 
 
 def test_a_prefix_is_hashed_by_its_byte_range(base):
-    f = blob_entry(base, kind="range", range="0-99", bytes=100, sha256=hashlib.sha256(BLOB[:100]).hexdigest(), host_md5="0" * 32)
+    f = blob_entry(
+        base, kind="range", range="0-99", bytes=100, sha256=hashlib.sha256(BLOB[:100]).hexdigest(), host_md5="0" * 32
+    )
     f.pop("md5")
     assert run(V.check_hash, f).failures == []  # the host MD5 of a prefix is of the whole file and is not compared
     rep = run(V.check_hash, {**f, "sha256": "0" * 64})
@@ -145,7 +162,10 @@ def test_the_hugging_face_pin_agrees_with_itself_and_holds_no_secret():
     raw = (HERE.parent.parent / "datasets" / "hf-openalex.json").read_text(encoding="utf-8")
     pin = json.loads(raw)
     assert sum(d["files"] for d in pin["folders"].values()) == pin["sha256sums_lines"]
-    assert pin["id_list_lines"]["ids/ids_small.txt.gz"] == 1000000 and pin["id_list_lines"]["ids/ids_large.txt.gz"] == 4197423
+    assert (
+        pin["id_list_lines"]["ids/ids_small.txt.gz"] == 1000000
+        and pin["id_list_lines"]["ids/ids_large.txt.gz"] == 4197423
+    )
     assert pin["folders"]["small"]["files"] == 10 and pin["folders"]["large"]["files"] == 1898
     assert "token" not in raw.lower() and "/home/" not in raw
 
@@ -155,13 +175,22 @@ def test_a_generated_file_is_hashed_as_it_streams_and_a_change_fails(tmp_path):
     gen.write_text("#!/bin/sh\nprintf 'a\\nb\\nc\\n'\n")
     gen.chmod(0o755)
     text = b"a\nb\nc\n"
-    f = {"path": "ds/out.txt", "kind": "generated", "command": "gen --x=1", "bytes": len(text), "sha256": hashlib.sha256(text).hexdigest(), "rows": 3}
+    f = {
+        "path": "ds/out.txt",
+        "kind": "generated",
+        "command": "gen --x=1",
+        "bytes": len(text),
+        "sha256": hashlib.sha256(text).hexdigest(),
+        "rows": 3,
+    }
     assert run(lambda r, f: V.check_generated(r, f, str(tmp_path)), f).failures == []
     noeol = tmp_path / "noeol"
     noeol.write_text("#!/bin/sh\nprintf 'a\\nb'\n")
     noeol.chmod(0o755)
     g = {**f, "command": "noeol", "bytes": 3, "sha256": hashlib.sha256(b"a\nb").hexdigest(), "rows": 2}
-    assert run(lambda r, f: V.check_generated(r, f, str(tmp_path)), g).failures == []  # the 42 query files end without a newline
+    assert (
+        run(lambda r, f: V.check_generated(r, f, str(tmp_path)), g).failures == []
+    )  # the 42 query files end without a newline
     for change, word in (({"sha256": "0" * 64}, "SHA-256"), ({"bytes": 7}, "bytes"), ({"rows": 4}, "lines")):
         rep = run(lambda r, f: V.check_generated(r, f, str(tmp_path)), {**f, **change})
         assert [n for n, _ in rep.failures] == ["ds/out.txt"] and word in rep.failures[0][1]

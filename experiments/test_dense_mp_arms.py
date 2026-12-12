@@ -3,6 +3,7 @@
 #27 made the build count a parameter. The n=3 campaign did not run every one of the 13 required arms (no int8 or chroma, lancedb,
 milvus at all) and it ran two the lists do not know (ladybug, redis), so a complete n=3 overlay was still refused with "33 of 39
 files missing". `BENCH_MP_ARMS` (land_stage `--mp-arms`) names the arms this landing holds; unset keeps the 13 and every refusal."""
+
 import os
 import tempfile
 
@@ -15,6 +16,7 @@ _VARS = ("BENCH_MP_ARMS", "BENCH_MP_BUILDS", "BENCH_ENGINE_COMMIT")
 def _isolated(fn):
     """The module-level state these tests move (the resolver's results directory, the pin and the arm and build variables) is put back after
     each test: pytest runs the whole suite in one process, and test_vendor_memory reaches dense_mp_dir() through fairness_check."""
+
     def run():
         saved = (M.RESULTS, {k: os.environ.get(k) for k in _VARS})
         try:
@@ -26,6 +28,7 @@ def _isolated(fn):
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
+
     run.__name__ = fn.__name__
     run.__doc__ = fn.__doc__
     return run
@@ -64,7 +67,7 @@ def test_a_landing_that_names_its_arms_passes_with_exactly_those_arms():
     d, ov = _tree(("fp32", "arcsrv", "duckvss", "qdrant", "ladybug", "redis"))
     M.RESULTS = d
     _env()
-    _refuses(M.dense_mp_dir, "files missing")                       # the default 13 arms: refused, as before
+    _refuses(M.dense_mp_dir, "files missing")  # the default 13 arms: refused, as before
     _env(BENCH_MP_ARMS="fp32,arcsrv,duckvss,qdrant,ladybug,redis")
     assert M.dense_mp_dir() == ov
     assert M.mp_arms_present(small=False) == ("fp32", "arcsrv", "duckvss", "qdrant", "ladybug", "redis")
@@ -88,7 +91,7 @@ def test_a_served_arm_is_complete_with_its_lean_named_files_and_missing_with_onl
     M.RESULTS = d
     _env(BENCH_MP_ARMS="fp32,arcsrv")
     assert M.dense_mp_dir() == ov
-    os.remove(os.path.join(ov, "mp_arcsrv_clientlean_b3.json"))               # the vendor driver's rep 3 does not stand in for it
+    os.remove(os.path.join(ov, "mp_arcsrv_clientlean_b3.json"))  # the vendor driver's rep 3 does not stand in for it
     _refuses(M.dense_mp_dir, "mp_arcsrv_b3.json", "1 of 6 files missing")
 
 
@@ -110,11 +113,15 @@ def test_the_native_twin_check_follows_the_named_arms():
         open(os.path.join(ov, f"mp_fp32_native_b{b}.json"), "w").write("{}")
     M.RESULTS = d
     _env()
-    _refuses(lambda: M._refuse_partial_native(ov, "x"), "partial", "int8")    # default list: int8 has a JVM twin to be complete
+    _refuses(
+        lambda: M._refuse_partial_native(ov, "x"), "partial", "int8"
+    )  # default list: int8 has a JVM twin to be complete
     _env(BENCH_MP_ARMS="fp32,arcsrv")
-    M._refuse_partial_native(ov, "x")                                         # int8 is not part of this landing
+    M._refuse_partial_native(ov, "x")  # int8 is not part of this landing
     os.remove(os.path.join(ov, "mp_fp32_native_b3.json"))
-    _refuses(lambda: M._refuse_partial_native(ov, "x"), "partial", "fp32")    # a half-built native arm of the landing still refuses
+    _refuses(
+        lambda: M._refuse_partial_native(ov, "x"), "partial", "fp32"
+    )  # a half-built native arm of the landing still refuses
 
 
 @_isolated
@@ -132,6 +139,7 @@ def test_a_malformed_list_refuses_and_names_the_variable():
 @_isolated
 def test_land_stage_carries_the_flag_to_the_variable():
     import land_stage as L
+
     _env()
     L.apply_mp_arms("")
     assert "BENCH_MP_ARMS" not in os.environ

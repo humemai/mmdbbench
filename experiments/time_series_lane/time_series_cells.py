@@ -10,6 +10,7 @@ The load is the one write cell of the lane (the ingest), so it is registered in 
 Queries have no class (`-`). The logical definitions below are the design page's own words; a definition the page leaves open is marked `question` and is
 listed in the pull request, not decided silently.
 """
+
 import os
 import statistics
 import sys
@@ -29,10 +30,17 @@ import table_core as core  # noqa: E402
 
 HARNESS = "time_series_lane/1"
 LANE_QUERY, LANE_INGEST = "time_series_query", "time_series_load"
-INGEST_CAP_S = 3600        # one load; the cap of a query execution is the shared 300 s (core.CAP_S). Equal for every engine; a decision to confirm (PREREG section 11)
+INGEST_CAP_S = 3600  # one load; the cap of a query execution is the shared 300 s (core.CAP_S). Equal for every engine; a decision to confirm (PREREG section 11)
 BULK = "bulk-load"
-TIER = {1: "measured (recency), designed (the query)", 2: "measured (shape), designed", 3: "designed", 4: "measured (breadth), designed", 5: "designed", 6: "designed, design only"}
-LOGICAL = {   # design 3.8 table, one row per TSBS id, in the TSBS words
+TIER = {
+    1: "measured (recency), designed (the query)",
+    2: "measured (shape), designed",
+    3: "designed",
+    4: "measured (breadth), designed",
+    5: "designed",
+    6: "designed, design only",
+}
+LOGICAL = {  # design 3.8 table, one row per TSBS id, in the TSBS words
     "single-groupby-1-1-1": "maximum of 1 cpu reading per minute for 1 random host over 1 hour",
     "single-groupby-1-1-12": "maximum of 1 cpu reading per minute for 1 random host over 12 hours",
     "single-groupby-1-8-1": "maximum of 1 cpu reading per minute for 8 random hosts over 1 hour",
@@ -49,7 +57,10 @@ LOGICAL = {   # design 3.8 table, one row per TSBS id, in the TSBS words
     "lastpoint": "the last cpu reading of each host",
     "groupby-orderby-limit": "the last 5 per-minute maxima of usage_user over all hosts before a random end time",
 }
-COMPARE = {"ordered": "rows in order; raw readings and times exact, averages within a relative 1e-8", "set": "rows by their key columns; readings exact, averages within a relative 1e-8"}
+COMPARE = {
+    "ordered": "rows in order; raw readings and times exact, averages within a relative 1e-8",
+    "set": "rows by their key columns; readings exact, averages within a relative 1e-8",
+}
 # what the design leaves open or leaves to the generator, decided here and listed in the pull request
 QUESTIONS = {
     "single-groupby-1-1-1": "the window start is a multiple of the log interval after the start of the data; the readings are a seeded choice of the 10 cpu readings; buckets are epoch-aligned minutes",
@@ -61,12 +72,24 @@ QUESTIONS = {
 
 CELLS = []
 for _q, _s in data.QUERIES.items():
-    CELLS.append((_q, LANE_QUERY, "read", _q, LOGICAL[_q], COMPARE[_s["compare"]], TIER[_s["group"]], QUESTIONS.get(_q)))
+    CELLS.append(
+        (_q, LANE_QUERY, "read", _q, LOGICAL[_q], COMPARE[_s["compare"]], TIER[_s["group"]], QUESTIONS.get(_q))
+    )
 CELLS += [
-    (BULK, LANE_INGEST, "write", "load, bulk", "load the generated data through the engine's documented bulk path, indexes included in the time",
-     "state: row count and an order-independent row hash per table equal the manifest's", "designed", "the path of each engine is named on its row; the read cells run on this state"),
+    (
+        BULK,
+        LANE_INGEST,
+        "write",
+        "load, bulk",
+        "load the generated data through the engine's documented bulk path, indexes included in the time",
+        "state: row count and an order-independent row hash per table equal the manifest's",
+        "designed",
+        "the path of each engine is named on its row; the read cells run on this state",
+    ),
 ]
-BY_ID = {c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "evidence", "question"), c)) for c in CELLS}
+BY_ID = {
+    c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "evidence", "question"), c)) for c in CELLS
+}
 QUERIES = data.QUERY_IDS
 INGEST = [BULK]
 WRITES = set(INGEST)
@@ -76,8 +99,10 @@ def scale_name(profile):
     return f"devops_{profile}"
 
 
-CHECK_REPS = 3             # the `strict` check cell runs solo, n=3
-CHECK_SCALES = tuple(scale_name(p) for p in ("small", "smoke", "micro"))      # the small size and the two test profiles; a large profile has no check cell
+CHECK_REPS = 3  # the `strict` check cell runs solo, n=3
+CHECK_SCALES = tuple(
+    scale_name(p) for p in ("small", "smoke", "micro")
+)  # the small size and the two test profiles; a large profile has no check cell
 
 
 def check_cell_applies(backend, scale):
@@ -95,9 +120,13 @@ def cell_list(backends, scale):
     for b in backends:
         for w in QUERIES:
             out.append({"backend": b, "lane": LANE_QUERY, "scale": scale, "workload": w, "durability_class": "-"})
-        out.append({"backend": b, "lane": LANE_INGEST, "scale": scale, "workload": BULK, "durability_class": bc.BOUNDED})
+        out.append(
+            {"backend": b, "lane": LANE_INGEST, "scale": scale, "workload": BULK, "durability_class": bc.BOUNDED}
+        )
         if check_cell_applies(b, scale):
-            out.append({"backend": b, "lane": LANE_INGEST, "scale": scale, "workload": BULK, "durability_class": bc.STRICT})
+            out.append(
+                {"backend": b, "lane": LANE_INGEST, "scale": scale, "workload": BULK, "durability_class": bc.STRICT}
+            )
     return out
 
 
@@ -114,6 +143,7 @@ def call(eng, form, qid, binding):
 
 
 # ---------------------------------------------------------------- the queries
+
 
 def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=core.W_TIMED):
     """One cold execution of every binding (answers checked, median printed as `cold_ms`), then W timed executions of every binding; the figure is the
@@ -146,13 +176,26 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
             res.append(r)
         ok_last = all(ok(r, e) for r, e in zip(res, exp))
         rows_n = [len(r) for r in res]
-    row.update({"iters": len(times), "bindings": len(binds), "w_reduced": reps != w, "cold_ms": statistics.median(cold) * 1000, "answer_ok": bool(ok_last),
-                "answer_cold_ok": bool(ok_cold), "answer_rows": rows_n, "metrics": {"median_ms": statistics.median(times)}, "median_ms": statistics.median(times),
-                "min_ms": min(times), "max_ms": max(times)})
+    row.update(
+        {
+            "iters": len(times),
+            "bindings": len(binds),
+            "w_reduced": reps != w,
+            "cold_ms": statistics.median(cold) * 1000,
+            "answer_ok": bool(ok_last),
+            "answer_cold_ok": bool(ok_cold),
+            "answer_rows": rows_n,
+            "metrics": {"median_ms": statistics.median(times)},
+            "median_ms": statistics.median(times),
+            "min_ms": min(times),
+            "max_ms": max(times),
+        }
+    )
     return row
 
 
 # ---------------------------------------------------------------- the load
+
 
 def run_ingest(eng, cell, params, run_dir, files, profile, row, emit):
     """One load into an empty database. The file is read and batched before the clock (as the 26.12 lane), so are the schema and, for a bulk path that reads
@@ -166,8 +209,16 @@ def run_ingest(eng, cell, params, run_dir, files, profile, row, emit):
     row["exec_t0"] = time.time()
 
     def fire(now):
-        row.update({"outcome": "over cap", "cap_s": INGEST_CAP_S, "error": f"the load passed the cap of {INGEST_CAP_S} s; the run was stopped", "valid": True, "metrics": {},
-                    "lower_bound_s": INGEST_CAP_S})
+        row.update(
+            {
+                "outcome": "over cap",
+                "cap_s": INGEST_CAP_S,
+                "error": f"the load passed the cap of {INGEST_CAP_S} s; the run was stopped",
+                "valid": True,
+                "metrics": {},
+                "lower_bound_s": INGEST_CAP_S,
+            }
+        )
         emit(row, hard=True)
 
     with tcells.Watchdog(INGEST_CAP_S, lambda: fire(time.perf_counter())):
@@ -178,12 +229,26 @@ def run_ingest(eng, cell, params, run_dir, files, profile, row, emit):
     want = {m: t["rows"] for m, t in params["tables"].items()}
     ok = got == want
     n = sum(counts.values())
-    row.update({"points": n, "batches": info.get("batches"), "ingest_path": info.get("path"),
-                "index_build_s": info.get("index_build_s"), "ingest_s": dt, "points_per_s": n / dt if dt > 0 else None, "answer_ok": bool(ok),
-                "answer_note": "" if ok else f"table counts {got} differ from the manifest's {want}", "metrics": {"ingest_s": dt}, "median_ms": dt * 1000,
-                "durability_readback": eng.durability_readback(), "durability_flag": eng.class_flag()})
-    row["durability_note"] = (f"the bulk path commits once at its end: the engine was configured `{eng.durability}` explicitly, the setting it ran in is read back in "
-                              "`durability_readback`")
+    row.update(
+        {
+            "points": n,
+            "batches": info.get("batches"),
+            "ingest_path": info.get("path"),
+            "index_build_s": info.get("index_build_s"),
+            "ingest_s": dt,
+            "points_per_s": n / dt if dt > 0 else None,
+            "answer_ok": bool(ok),
+            "answer_note": "" if ok else f"table counts {got} differ from the manifest's {want}",
+            "metrics": {"ingest_s": dt},
+            "median_ms": dt * 1000,
+            "durability_readback": eng.durability_readback(),
+            "durability_flag": eng.class_flag(),
+        }
+    )
+    row["durability_note"] = (
+        f"the bulk path commits once at its end: the engine was configured `{eng.durability}` explicitly, the setting it ran in is read back in "
+        "`durability_readback`"
+    )
     return row
 
 
@@ -191,7 +256,9 @@ def execute(cell, eng, store, run_dir, forms, params, golden, files, profile, cl
     """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row)."""
     wl = cell["workload"]
     if cell["durability_class"] != bc.NO_CLASS and cell["durability_class"] != eng.durability:
-        raise ValueError(f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}")
+        raise ValueError(
+            f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}"
+        )
     eng.fresh = is_write(cell)
     eng.fields = params["cpu_fields"]
 
@@ -205,7 +272,14 @@ def execute(cell, eng, store, run_dir, forms, params, golden, files, profile, cl
         row["exec_t0"] = time.time()
         f = forms.get(wl, {})
         if not f.get("form"):
-            row.update({"outcome": f.get("outcome", "not run"), "error": f.get("error", "no form was qualified"), "tried": f.get("tried"), "metrics": {}})
+            row.update(
+                {
+                    "outcome": f.get("outcome", "not run"),
+                    "error": f.get("error", "no form was qualified"),
+                    "tried": f.get("tried"),
+                    "metrics": {},
+                }
+            )
             return
         row.update({"form": f["form"], "form_outcome": f["outcome"], "load_path": "bulk"})
         run_query(eng, cell, f["form"], params, golden, row, on_cap)
@@ -215,6 +289,7 @@ def execute(cell, eng, store, run_dir, forms, params, golden, files, profile, cl
 
 
 # ---------------------------------------------------------------- qualify: pick the form of each query, untimed
+
 
 def qualify_query(eng, q, params, golden, classify):
     """Try the engine's forms of one query in order on the first binding; the first with a right answer wins (`answered` for the first form, `rewrite` for
@@ -259,4 +334,7 @@ def qualify_load(make_engine, files, profile, tables, work_dir):
         dig = eng.state_digests()
     finally:
         eng.close()
-    return {"digests": dig, "equal_to_manifest": dig == {m: {"rows": t["rows"], "row_hash": t["row_hash"]} for m, t in tables.items()}}
+    return {
+        "digests": dig,
+        "equal_to_manifest": dig == {m: {"rows": t["rows"], "row_hash": t["row_hash"]} for m, t in tables.items()},
+    }

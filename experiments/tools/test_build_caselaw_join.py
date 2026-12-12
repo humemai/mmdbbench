@@ -1,5 +1,6 @@
 """Test of build_caselaw_join.py on a small invented set: the join, the removal of self loops, repeats, unknown and outside ids, the prefix rule, the bytes of the
 edge files, a local COLD parquet part, and the byte ranges of the 1M and 3M vector prefixes against the manifest (humemai/mmdbbench#342). No network."""
+
 import hashlib
 import json
 import sys
@@ -14,7 +15,15 @@ sys.path.insert(0, str(HERE))
 import build_caselaw_join as J  # noqa: E402
 
 CASE = np.array([50, 10, 30, 20, 40, 60, 70, 80], dtype=np.int64)  # case id of row 0 to 7, not in sorted order
-COLD = {10: [101, 102], 20: [201], 30: [301], 40: [401], 50: [501], 60: [], 99: [999]}  # case 99 is not in the set, case 60 has no opinion, 70 and 80 are not in COLD
+COLD = {
+    10: [101, 102],
+    20: [201],
+    30: [301],
+    40: [401],
+    50: [501],
+    60: [],
+    99: [999],
+}  # case 99 is not in the set, case 60 has no opinion, 70 and 80 are not in COLD
 CITES = [(501, 101), (102, 101), (201, 301), (201, 301), (301, 999), (401, 201), (101, 501), (777, 101)]
 # 501 -> 101: row 0 -> row 1; 102 -> 101: both opinions of row 1, a self loop; 201 -> 301 twice: row 3 -> row 2 once; 301 -> 999: 999 is outside the set;
 # 401 -> 201: row 4 -> row 3; 101 -> 501: row 1 -> row 0; 777 -> 101: 777 is no opinion of any case
@@ -71,8 +80,13 @@ def test_the_bytes_do_not_depend_on_the_batching(tmp_path):
 
 def test_a_local_cold_part_is_read_by_its_two_columns(tmp_path):
     ids = pa.array([10, 20, 99], type=pa.int32())
-    ops = pa.array([[{"opinion_id": 101}, {"opinion_id": 102}], [{"opinion_id": 201}], []], type=pa.list_(pa.struct([("opinion_id", pa.int32()), ("text", pa.string())])))
-    pq.write_table(pa.table({"id": ids, "opinions": ops, "other": pa.array(["x", "y", "z"])}), tmp_path / "part-0.parquet")
+    ops = pa.array(
+        [[{"opinion_id": 101}, {"opinion_id": 102}], [{"opinion_id": 201}], []],
+        type=pa.list_(pa.struct([("opinion_id", pa.int32()), ("text", pa.string())])),
+    )
+    pq.write_table(
+        pa.table({"id": ids, "opinions": ops, "other": pa.array(["x", "y", "z"])}), tmp_path / "part-0.parquet"
+    )
     c, o = J.read_cold([str(tmp_path / "part-0.parquet")])
     assert c.tolist() == [10, 10, 20] and o.tolist() == [101, 102, 201]
 
@@ -89,12 +103,18 @@ def test_the_vector_prefix_ranges_equal_the_manifest_and_the_design():
     f = [x for d in m["datasets"] if d["id"] == "caselaw-1536" for x in d["files"] if x["kind"] == "range"][0]
     rng, n = J.vector_prefix_range(1_000_000, 1536)
     assert rng == f["range"] and n == f["bytes"]
-    assert J.vector_prefix_range(3_000_000, 1536) == ("0-18432000007", 18_432_000_008)  # 18.43 GB, the medium size of the vector lane
+    assert J.vector_prefix_range(3_000_000, 1536) == (
+        "0-18432000007",
+        18_432_000_008,
+    )  # 18.43 GB, the medium size of the vector lane
     assert J.vector_prefix_range(3_000_000, 768)[1] == 9_216_000_008  # 9.22 GB
 
 
 def test_compare_names_a_changed_file_and_a_changed_count():
     res = {"counts": {"x": 1}, "files": {"edges_4.u32": {"bytes": 8, "sha256": "a", "rows": 1}}}
-    entry = {"counts": {"x": 2}, "files": [{"path": "caselaw-courtlistener-join/edges_4.u32", "bytes": 8, "sha256": "b", "rows": 1}]}
+    entry = {
+        "counts": {"x": 2},
+        "files": [{"path": "caselaw-courtlistener-join/edges_4.u32", "bytes": 8, "sha256": "b", "rows": 1}],
+    }
     bad = J.compare(res, entry)
     assert len(bad) == 2 and any("sha256" in b for b in bad) and any("counts.x" in b for b in bad)

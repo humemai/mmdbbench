@@ -2,6 +2,7 @@
 `q_groupby` the typed Arrow read must give an answer whose digest equals the plain read's, including the native time-series datetime column.
 Found by the 2026-10-21 gate run: DuckDB's unaliased `avg(uu)` came back from the Arrow table under that name, the digest looked for `v`,
 and the typed digest read <missing> where fetchall() had the number."""
+
 import datetime as dt
 import os
 import sys
@@ -24,8 +25,10 @@ def digest(rows, query):
 def duck():
     cx = duckdb.connect(":memory:")
     cx.execute("CREATE TABLE p (host VARCHAR, ts BIGINT, uu DOUBLE)")
-    cx.executemany("INSERT INTO p VALUES (?,?,?)",
-                   [(f"host_{h}", 1767225600 + 60 * i, float((7 * h + i) % 100)) for h in range(3) for i in range(300)])
+    cx.executemany(
+        "INSERT INTO p VALUES (?,?,?)",
+        [(f"host_{h}", 1767225600 + 60 * i, float((7 * h + i) % 100)) for h in range(3) for i in range(300)],
+    )
     return cx
 
 
@@ -53,10 +56,17 @@ def test_native_timeseries_datetime_column_digests_as_the_epoch_millisecond(tz, 
     """ArcadeDB's native time-series `ts` is epoch milliseconds in to_list() and a timestamp column in to_arrow(), naive or UTC-aware."""
     epoch_ms = [1767225600000 + 60000 * i for i in range(5)]
     plain = [{"host": "host_0", "ts": t, "uu": 91.0} for t in epoch_ms]
-    table = pa.table({"host": ["host_0"] * 5,
-                      "ts": pa.array(epoch_ms, pa.int64()).cast(pa.timestamp(unit, tz=tz), safe=False) if unit == "ms" else
-                      pa.array([t * (1000 if unit == "us" else 1_000_000) for t in epoch_ms], pa.int64()).cast(pa.timestamp(unit, tz=tz)),
-                      "uu": [91.0] * 5})
+    table = pa.table(
+        {
+            "host": ["host_0"] * 5,
+            "ts": pa.array(epoch_ms, pa.int64()).cast(pa.timestamp(unit, tz=tz), safe=False)
+            if unit == "ms"
+            else pa.array([t * (1000 if unit == "us" else 1_000_000) for t in epoch_ms], pa.int64()).cast(
+                pa.timestamp(unit, tz=tz)
+            ),
+            "uu": [91.0] * 5,
+        }
+    )
     typed = list(m.ArrowResult(table))
     assert all(isinstance(r["ts"], (dt.datetime, int)) for r in typed)
     assert digest(typed, "q_high") == digest(plain, "q_high")

@@ -60,6 +60,7 @@ has to cover every budgeted query of the cell plus its build, which is how
 #100a sized the document lane. Failures print to stderr and exit non-zero, so
 a table that violates either bound cannot be quietly committed.
 """
+
 import argparse
 import ast
 import collections
@@ -71,27 +72,36 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FROZEN = os.path.join(HERE, "results", "runs_paper.csv")
-K = 3.0          # multiplier over the median engine; the one judgement call
-FLOOR_S = 60.0   # below this a budget measures scheduler noise, not a query
+K = 3.0  # multiplier over the median engine; the one judgement call
+FLOOR_S = 60.0  # below this a budget measures scheduler noise, not a query
 
 # The queries a budget applies to: the analytical ones that sweep a corpus.
 # Point lookups and per-seed hops do not scale with the corpus (measured) and
 # are not budgeted.
 BUDGETED = {
-    "l2": ("friend_age_by_city", "same_city_edges", "top_degree",
-           "degree_dist", "triangles",
-           "lsqb_q1", "lsqb_q2", "lsqb_q3", "lsqb_q4", "lsqb_q5",
-           "lsqb_q6", "lsqb_q7", "lsqb_q8", "lsqb_q9"),
+    "l2": (
+        "friend_age_by_city",
+        "same_city_edges",
+        "top_degree",
+        "degree_dist",
+        "triangles",
+        "lsqb_q1",
+        "lsqb_q2",
+        "lsqb_q3",
+        "lsqb_q4",
+        "lsqb_q5",
+        "lsqb_q6",
+        "lsqb_q7",
+        "lsqb_q8",
+        "lsqb_q9",
+    ),
     "l1tpc": ("q1", "q6", "top_parts", "ship_mode", "by_month"),
-    "l4": ("q_last", "q_range", "q_global", "q_groupby", "q_high",
-           "q_orderlimit"),
+    "l4": ("q_last", "q_range", "q_global", "q_groupby", "q_high", "q_orderlimit"),
 }
 
 # The lane module and the constant naming its iteration count, read from the
 # lane rather than typed here.
-ITER_CONST = {"l2": ("graph_common", "OLAP_ITERATIONS"),
-              "l1tpc": ("l1_tpc", "OLAP_ITER"),
-              "l4": ("l4_tsbs", "QITER")}
+ITER_CONST = {"l2": ("graph_common", "OLAP_ITERATIONS"), "l1tpc": ("l1_tpc", "OLAP_ITER"), "l4": ("l4_tsbs", "QITER")}
 
 
 def _rows(paths):
@@ -110,16 +120,13 @@ def _rows(paths):
     # A row that errored measured nothing; a row from another machine measures
     # another machine (#106). `bench_host` is absent on rows written before the
     # field existed, so only an explicit foreign host is dropped.
-    out = [r for r in out
-           if not r.get("error")
-           and str(r.get("bench_host") or "mini") == "mini"]
+    out = [r for r in out if not r.get("error") and str(r.get("bench_host") or "mini") == "mini"]
     # The frozen CSV and the campaign file that fed it hold the same cells, so
     # reading both would let one cell vote twice. Reduce on the canonical
     # store's key, newest `ts_utc` winning, as the freeze does (PUBLISHING.md).
     keep = {}
     for r in out:
-        key = tuple(str(r.get(k)) for k in
-                    ("lane", "scale", "n_docs", "workload", "backend", "gav", "rep"))
+        key = tuple(str(r.get(k)) for k in ("lane", "scale", "n_docs", "workload", "backend", "gav", "rep"))
         if key not in keep or str(r.get("ts_utc", "")) >= str(keep[key].get("ts_utc", "")):
             keep[key] = r
     return list(keep.values())
@@ -167,8 +174,7 @@ def medians(rows):
     out = {}
     for key, per_engine in by.items():
         per = sorted(st.median(v) for v in per_engine.values())
-        out[key] = (st.median(per), len(per_engine),
-                    min(cold[key]) if cold[key] else None)
+        out[key] = (st.median(per), len(per_engine), min(cold[key]) if cold[key] else None)
     return out
 
 
@@ -182,10 +188,8 @@ def _literal_default(path, name):
     """
     tree = ast.parse(open(path).read())
     for node in tree.body:
-        if isinstance(node, ast.Assign) and any(
-                isinstance(t, ast.Name) and t.id == name for t in node.targets):
-            ints = [n.value for n in ast.walk(node.value)
-                    if isinstance(n, ast.Constant) and isinstance(n.value, int)]
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+            ints = [n.value for n in ast.walk(node.value) if isinstance(n, ast.Constant) and isinstance(n.value, int)]
             if ints:
                 return ints[-1]
     raise KeyError(f"{name} not found in {path}")
@@ -218,17 +222,15 @@ def cell_caps():
     tree = ast.parse(open(os.path.join(HERE, "runner.py")).read())
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(
-                isinstance(t, ast.Name) and t.id == "TIMEOUT_BY_SCALE"
-                for t in node.targets):
-            return {k.value: _seconds(v)
-                    for k, v in zip(node.value.keys, node.value.values)}
+            isinstance(t, ast.Name) and t.id == "TIMEOUT_BY_SCALE" for t in node.targets
+        ):
+            return {k.value: _seconds(v) for k, v in zip(node.value.keys, node.value.values)}
     return {}
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--rows", nargs="+", default=[FROZEN],
-                    help="frozen .csv and/or campaign/calibration .jsonl files")
+    ap.add_argument("--rows", nargs="+", default=[FROZEN], help="frozen .csv and/or campaign/calibration .jsonl files")
     args = ap.parse_args()
 
     rows = _rows(args.rows)
@@ -254,23 +256,27 @@ def main():
         # the rule handed a TEN TIMES LARGER corpus a FOUR TIMES SMALLER
         # budget. Withheld, and the lane's constant applies and says so.
         if n * 2 < roster[(lane, q)]:
-            withheld.append(f"({lane}, {tier}, {q}): median over {n} engines "
-                            f"of the {roster[(lane, q)]} that answer this "
-                            f"query elsewhere; a median of the survivors is "
-                            f"not the median engine")
+            withheld.append(
+                f"({lane}, {tier}, {q}): median over {n} engines "
+                f"of the {roster[(lane, q)]} that answer this "
+                f"query elsewhere; a median of the survivors is "
+                f"not the median engine"
+            )
             continue
         b = max(FLOOR_S, round(K * m * iterations(lane) / 1000.0 / 10) * 10)
         cap = caps.get(tier)
         if cap is None:
-            bad.append(f"({lane}, {tier}, {q}): this tree's runner has no "
-                       f"TIMEOUT_BY_SCALE entry for {tier}, so the tier the "
-                       f"budget is for cannot be run from here at all")
+            bad.append(
+                f"({lane}, {tier}, {q}): this tree's runner has no "
+                f"TIMEOUT_BY_SCALE entry for {tier}, so the tier the "
+                f"budget is for cannot be run from here at all"
+            )
         if cold is not None and b < cold / 1000.0:
-            bad.append(f"({lane}, {tier}, {q}): budget {b:.0f} s is under the "
-                       f"fastest engine's cold pass, {cold / 1000.0:.1f} s")
+            bad.append(
+                f"({lane}, {tier}, {q}): budget {b:.0f} s is under the fastest engine's cold pass, {cold / 1000.0:.1f} s"
+            )
         if cap is not None and b > cap:
-            bad.append(f"({lane}, {tier}, {q}): budget {b:.0f} s exceeds the "
-                       f"whole-cell cap for {tier}, {cap} s")
+            bad.append(f"({lane}, {tier}, {q}): budget {b:.0f} s exceeds the whole-cell cap for {tier}, {cap} s")
         per_tier[(lane, tier)] += b
         entries.append((lane, tier, q, b, m, n))
 
@@ -283,8 +289,7 @@ def main():
     print('"""')
     print("MEASURED_BUDGETS_S = {")
     for lane, tier, q, b, m, n in entries:
-        print(f'    ("{lane}", "{tier}", "{q}"): {b:.0f},'
-              f'   # median {m:.1f} ms across {n} engines')
+        print(f'    ("{lane}", "{tier}", "{q}"): {b:.0f},   # median {m:.1f} ms across {n} engines')
     print("}")
     if withheld:
         print()
@@ -296,9 +301,9 @@ def main():
     for (lane, tier), tot in sorted(per_tier.items()):
         cap = caps.get(tier)
         if cap is not None and tot > cap:
-            bad.append(f"({lane}, {tier}): the tier's budgets total "
-                       f"{tot:.0f} s, more than the whole-cell cap {cap} s, "
-                       f"so a cell paying all of them cannot finish")
+            bad.append(
+                f"({lane}, {tier}): the tier's budgets total {tot:.0f} s, more than the whole-cell cap {cap} s, so a cell paying all of them cannot finish"
+            )
     for line in withheld:
         print("WITHHELD    " + line, file=sys.stderr)
     for line in bad:

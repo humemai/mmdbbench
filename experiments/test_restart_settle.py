@@ -1,4 +1,5 @@
 """l6_restart.settled_read: the vector model's fixed read is taken only once it stops changing."""
+
 import pytest
 
 import l6_restart
@@ -22,16 +23,18 @@ def reader(answers):
 
 def test_a_stable_engine_settles_after_three_reads():
     c = Clock()
-    got, n, s = l6_restart.settled_read(reader(["a", "a", "a", "x"]), reads=3, gap_s=1, within_s=600,
-                                        clock=c, sleep=c.sleep)
+    got, n, s = l6_restart.settled_read(
+        reader(["a", "a", "a", "x"]), reads=3, gap_s=1, within_s=600, clock=c, sleep=c.sleep
+    )
     assert (got, n, s) == ("a", 3, 2.0)
 
 
 def test_an_answer_that_changes_once_is_taken_after_it_settles():
     # the small tier's MongoDB rep 1 of 2026-10-18: two reads a moment apart differed
     c = Clock()
-    got, n, s = l6_restart.settled_read(reader(["a", "b", "b", "b"]), reads=3, gap_s=1, within_s=600,
-                                        clock=c, sleep=c.sleep)
+    got, n, s = l6_restart.settled_read(
+        reader(["a", "b", "b", "b"]), reads=3, gap_s=1, within_s=600, clock=c, sleep=c.sleep
+    )
     assert (got, n) == ("b", 4)
 
 

@@ -9,6 +9,7 @@ is the class of the check cell only. An engine that has no relaxed setting (Duck
 class cannot be reached carries `class unreachable`. Both flags, the setting as read back and the engine's loss window (the words of section 6.6) go on every
 write row through `durability_fields()`.
 """
+
 import contextlib
 import os
 import shutil
@@ -30,7 +31,9 @@ import memory_peak  # noqa: E402
 from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
 
 # postgres:18.7 by digest: the tag can move, the digest cannot.
-PG_IMAGE = os.environ.get("TABLELANES_PG_IMAGE", "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328")
+PG_IMAGE = os.environ.get(
+    "TABLELANES_PG_IMAGE", "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+)
 MEM_LIMIT_ENV = "TABLELANES_MEM_LIMIT_MB"
 
 
@@ -54,7 +57,12 @@ RULES = {
     "duckdb": ["interval-precision"],
     "postgresql": ["interval-precision"],
     "sqlite": ["interval-precision", "fold-date-arith", "extract-substring", "fold-literal-arith"],
-    "humemdb": ["interval-precision", "fold-date-arith", "extract-substring", "fold-literal-arith"],      # SQLite SQL on a SQLite file
+    "humemdb": [
+        "interval-precision",
+        "fold-date-arith",
+        "extract-substring",
+        "fold-literal-arith",
+    ],  # SQLite SQL on a SQLite file
     "arcadedb_embedded": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
     "arcadedb_server": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
     "cratedb": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
@@ -102,7 +110,7 @@ class Engine:
     klass = "in-process"
     ph = "?"
     has_txn = True
-    TXN_CHECK = False       # True: the adapter job also runs `table_cli.py txncheck` (a failure inside a read_modify_write leaves no partial write, #547)
+    TXN_CHECK = False  # True: the adapter job also runs `table_cli.py txncheck` (a failure inside a read_modify_write leaves no partial write, #547)
 
     # Durability (design 3.0 and 6.6). DESIGN_ROW is the key of the engine's row in `bounded_class.ROWS`, which holds the words of 6.6 (the setting, the loss window,
     # the flag) and the rules of the class; None for an engine class that declares nothing (a stub, or the engine of a lane whose kit declares its own), which
@@ -140,7 +148,9 @@ class Engine:
 
     # a short untimed pass of single-statement commits, for the count of durability calls (design 3.0); in-process engines only
     def probe_open(self, run_dir):
-        raise NotImplementedError(f"{self.name} is a served engine: its calls are counted on the server side by experiments/durability_audit, not under this tracer")
+        raise NotImplementedError(
+            f"{self.name} is a served engine: its calls are counted on the server side by experiments/durability_audit, not under this tracer"
+        )
 
     def probe_commit(self, i):
         raise NotImplementedError
@@ -232,15 +242,20 @@ class Engine:
 
 # ---------------------------------------------------------------- SQLite
 
+
 class SQLiteEngine(Engine):
     name = "sqlite"
-    FILE = "tpch.sqlite"   # a lane family with another data set names its own file
+    FILE = "tpch.sqlite"  # a lane family with another data set names its own file
     TYPES = {"int": "INTEGER", "dec": "REAL", "text": "TEXT", "date": "TEXT"}
     DESIGN_ROW = "sqlite"
-    CLASS_SETTINGS = {CLASS_BOUNDED: {"journal_mode": "WAL", "synchronous": "NORMAL"}, CLASS_STRICT: {"journal_mode": "WAL", "synchronous": "FULL"}}
+    CLASS_SETTINGS = {
+        CLASS_BOUNDED: {"journal_mode": "WAL", "synchronous": "NORMAL"},
+        CLASS_STRICT: {"journal_mode": "WAL", "synchronous": "FULL"},
+    }
 
     def load(self, data_dir, store):
         import sqlite3
+
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, self.FILE)
         for suffix in ("", "-wal", "-shm"):
@@ -248,7 +263,7 @@ class SQLiteEngine(Engine):
                 os.remove(path + suffix)
         cx = sqlite3.connect(path, isolation_level=None)
         cx.execute("PRAGMA journal_mode=WAL")
-        cx.execute("PRAGMA synchronous=OFF")   # the bulk load only; every run sets its class (NORMAL or FULL) explicitly
+        cx.execute("PRAGMA synchronous=OFF")  # the bulk load only; every run sets its class (NORMAL or FULL) explicitly
         t0 = time.time()
         counts = {}
         for t in tpch.LOAD_ORDER:
@@ -268,15 +283,22 @@ class SQLiteEngine(Engine):
             cx.execute("COMMIT")
             counts[t] = n
         for t, cols, uniq in tpch.INDEXES:
-            cx.execute(f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})")
+            cx.execute(
+                f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})"
+            )
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         cx.close()
-        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": os.path.getsize(path),
-                "ingest_path": "batched `executemany` INSERT, one transaction per table (SQLite has no bulk-load tool), `synchronous=OFF` for the load"}
+        return {
+            "build_s": time.time() - t0,
+            "rows": counts,
+            "store_bytes": os.path.getsize(path),
+            "ingest_path": "batched `executemany` INSERT, one transaction per table (SQLite has no bulk-load tool), `synchronous=OFF` for the load",
+        }
 
     def open(self, store, run_dir, writable):
         import sqlite3
+
         src = os.path.join(store, self.FILE)
         if writable:
             os.makedirs(run_dir, exist_ok=True)
@@ -291,6 +313,7 @@ class SQLiteEngine(Engine):
 
     def probe_open(self, run_dir):
         import sqlite3
+
         os.makedirs(run_dir, exist_ok=True)
         self.sqlite3 = sqlite3
         self.cx = sqlite3.connect(os.path.join(run_dir, "probe.sqlite"), isolation_level=None)
@@ -311,8 +334,13 @@ class SQLiteEngine(Engine):
 
     def settings(self):
         c = self.cx
-        return {"synchronous": {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}[c.execute("PRAGMA synchronous").fetchone()[0]],
-                "journal_mode": c.execute("PRAGMA journal_mode").fetchone()[0].upper(), "cache_size": c.execute("PRAGMA cache_size").fetchone()[0]}
+        return {
+            "synchronous": {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}[
+                c.execute("PRAGMA synchronous").fetchone()[0]
+            ],
+            "journal_mode": c.execute("PRAGMA journal_mode").fetchone()[0].upper(),
+            "cache_size": c.execute("PRAGMA cache_size").fetchone()[0],
+        }
 
     def expected_settings(self):
         # `journal_mode` is read back onto the row, and the open of a write run sets WAL explicitly; the check is on the class's own setting, as it was
@@ -332,10 +360,13 @@ class SQLiteEngine(Engine):
 
     def is_syntax_error(self, exc):
         m = str(exc).lower()
-        return isinstance(exc, self.sqlite3.OperationalError) and ("syntax error" in m or "no such function" in m or "near" in m)
+        return isinstance(exc, self.sqlite3.OperationalError) and (
+            "syntax error" in m or "no such function" in m or "near" in m
+        )
 
 
 # ---------------------------------------------------------------- DuckDB
+
 
 class DuckDBEngine(Engine):
     name = "duckdb"
@@ -345,6 +376,7 @@ class DuckDBEngine(Engine):
 
     def load(self, data_dir, store):
         import duckdb
+
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, self.FILE)
         for suffix in ("", ".wal"):
@@ -357,18 +389,27 @@ class DuckDBEngine(Engine):
             cols = tpch.TABLES[t]
             cx.execute(f"CREATE TABLE {t} ({', '.join(f'{c} {self.TYPES[k]}' for c, k in cols)})")
             spec = ", ".join(f"'{c}': '{self.TYPES[k]}'" for c, k in cols) + ", 'dummy': 'VARCHAR'"
-            cx.execute(f"INSERT INTO {t} SELECT {', '.join(c for c, _ in cols)} FROM read_csv('{os.path.join(data_dir, t + '.tbl')}', "
-                       f"delim='|', header=false, columns={{{spec}}})")
+            cx.execute(
+                f"INSERT INTO {t} SELECT {', '.join(c for c, _ in cols)} FROM read_csv('{os.path.join(data_dir, t + '.tbl')}', "
+                f"delim='|', header=false, columns={{{spec}}})"
+            )
             counts[t] = cx.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
         for t, cols, uniq in tpch.INDEXES:
-            cx.execute(f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})")
+            cx.execute(
+                f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})"
+            )
         cx.execute("CHECKPOINT")
         cx.close()
-        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": os.path.getsize(path),
-                "ingest_path": "`INSERT ... SELECT FROM read_csv` (DuckDB's CSV bulk path)"}
+        return {
+            "build_s": time.time() - t0,
+            "rows": counts,
+            "store_bytes": os.path.getsize(path),
+            "ingest_path": "`INSERT ... SELECT FROM read_csv` (DuckDB's CSV bulk path)",
+        }
 
     def open(self, store, run_dir, writable):
         import duckdb
+
         self.duckdb = duckdb
         src = os.path.join(store, self.FILE)
         if writable:
@@ -386,6 +427,7 @@ class DuckDBEngine(Engine):
 
     def probe_open(self, run_dir):
         import duckdb
+
         self.duckdb = duckdb
         os.makedirs(run_dir, exist_ok=True)
         self.cx = duckdb.connect(os.path.join(run_dir, "probe.duckdb"))
@@ -402,8 +444,11 @@ class DuckDBEngine(Engine):
         return f"duckdb {self.duckdb.__version__}"
 
     def settings(self):
-        return {"threads": self.cx.execute("SELECT current_setting('threads')").fetchone()[0],
-                "memory_limit": self.cx.execute("SELECT current_setting('memory_limit')").fetchone()[0], "fsync": "at commit"}
+        return {
+            "threads": self.cx.execute("SELECT current_setting('threads')").fetchone()[0],
+            "memory_limit": self.cx.execute("SELECT current_setting('memory_limit')").fetchone()[0],
+            "fsync": "at commit",
+        }
 
     def query(self, sql):
         return self.cx.execute(sql).fetchall()
@@ -421,6 +466,7 @@ class DuckDBEngine(Engine):
 
 # ---------------------------------------------------------------- PostgreSQL (container)
 
+
 class PostgresEngine(Engine):
     name = "postgresql"
     DBNAME = DB
@@ -429,7 +475,10 @@ class PostgresEngine(Engine):
     TYPES = {"int": "INTEGER", "dec": "DECIMAL(15,2)", "text": "VARCHAR", "date": "DATE"}
     # `fsync` stays on at both classes; `bounded` turns the wait at commit off and leaves the 200 ms writer delay, which makes the window 3 x 200 ms
     DESIGN_ROW = "postgresql"
-    CLASS_SETTINGS = {CLASS_BOUNDED: {"synchronous_commit": "off", "fsync": "on", "wal_writer_delay": "200ms"}, CLASS_STRICT: {"synchronous_commit": "on", "fsync": "on"}}
+    CLASS_SETTINGS = {
+        CLASS_BOUNDED: {"synchronous_commit": "off", "fsync": "on", "wal_writer_delay": "200ms"},
+        CLASS_STRICT: {"synchronous_commit": "on", "fsync": "on"},
+    }
 
     def memory_mb(self):
         # the vendor's recommended proportions of this cell's budget: shared_buffers 25 percent, effective_cache_size 75 percent
@@ -445,8 +494,30 @@ class PostgresEngine(Engine):
 
     def _start(self, volume, data_dir=None, flags=()):
         cname = f"tl-pg-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", *JOB_LABEL, "-d", "--name", cname, "--label", LABEL, "--label", RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", docker_memory(self.mem_gb),
-                "--shm-size", "1g", "-e", "POSTGRES_PASSWORD=bench", "-v", f"{volume}:/var/lib/postgresql", "-p", "127.0.0.1::5432"]
+        args = [
+            "docker",
+            "run",
+            *JOB_LABEL,
+            "-d",
+            "--name",
+            cname,
+            "--label",
+            LABEL,
+            "--label",
+            RUN_LABEL,
+            "--cpuset-cpus",
+            self.cpus,
+            "--memory",
+            docker_memory(self.mem_gb),
+            "--shm-size",
+            "1g",
+            "-e",
+            "POSTGRES_PASSWORD=bench",
+            "-v",
+            f"{volume}:/var/lib/postgresql",
+            "-p",
+            "127.0.0.1::5432",
+        ]
         if data_dir:
             args += ["-v", f"{data_dir}:/data:ro"]
         args += [PG_IMAGE, "postgres", *self.memory_flags(), *flags]
@@ -458,15 +529,27 @@ class PostgresEngine(Engine):
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
         port = _sh("docker", "port", cname, "5432/tcp").stdout.split(":")[-1].strip()
         import psycopg
+
         self.psycopg = psycopg
         deadline = time.time() + 120
         while True:
             try:
-                cx = psycopg.connect(host="127.0.0.1", port=int(port), user="postgres", password="bench", dbname="postgres", autocommit=True, connect_timeout=3)
+                cx = psycopg.connect(
+                    host="127.0.0.1",
+                    port=int(port),
+                    user="postgres",
+                    password="bench",
+                    dbname="postgres",
+                    autocommit=True,
+                    connect_timeout=3,
+                )
                 break
             except Exception:
                 if time.time() > deadline:
-                    raise RuntimeError("postgres did not start: " + _sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "postgres did not start: "
+                        + _sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(0.5)
         self.port = int(port)
         return cx
@@ -480,7 +563,10 @@ class PostgresEngine(Engine):
         cx.execute(f"CREATE DATABASE {self.DBNAME}")
         cx.close()
         import psycopg
-        cx = psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True)
+
+        cx = psycopg.connect(
+            host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True
+        )
         counts = {}
         for t in tpch.LOAD_ORDER:
             cols = tpch.TABLES[t]
@@ -488,29 +574,66 @@ class PostgresEngine(Engine):
             cx.execute(f"COPY {t} FROM PROGRAM $$sed 's/|$//' /data/{t}.tbl$$ WITH (FORMAT text, DELIMITER '|')")
             counts[t] = cx.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
         for t, cols, uniq in tpch.INDEXES:
-            cx.execute(f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})")
+            cx.execute(
+                f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})"
+            )
         cx.execute("ANALYZE")
         cx.execute("CHECKPOINT")
         cx.close()
         _sh("docker", "stop", "-t", "120", self.cname)
         _sh("docker", "rm", "-f", self.cname)
         import json
+
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": PG_IMAGE}, fh)
-        return {"build_s": time.time() - t0, "rows": counts, "volume": vol, "ingest_path": "`COPY ... FROM PROGRAM` (PostgreSQL's documented bulk-load path), server flags as shipped for the load"}
+        return {
+            "build_s": time.time() - t0,
+            "rows": counts,
+            "volume": vol,
+            "ingest_path": "`COPY ... FROM PROGRAM` (PostgreSQL's documented bulk-load path), server flags as shipped for the load",
+        }
 
     def open(self, store, run_dir, writable):
         import json
+
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_pg_run_{uuid.uuid4().hex[:10]}"
         _sh("docker", "volume", "create", "--label", RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", *JOB_LABEL, "--rm", "--label", LABEL, "--label", RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
-                            PG_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "docker",
+                "run",
+                *JOB_LABEL,
+                "--rm",
+                "--label",
+                LABEL,
+                "--label",
+                RUN_LABEL,
+                "--entrypoint",
+                "cp",
+                "-v",
+                f"{vol}:/from:ro",
+                "-v",
+                f"{self.run_vol}:/to",
+                PG_IMAGE,
+                "-a",
+                "/from/.",
+                "/to/",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
-        cx0 = self._start(self.run_vol, None, ("-c", f"synchronous_commit={self.CLASS_SETTINGS[self.durability]['synchronous_commit']}"))
+        cx0 = self._start(
+            self.run_vol,
+            None,
+            ("-c", f"synchronous_commit={self.CLASS_SETTINGS[self.durability]['synchronous_commit']}"),
+        )
         cx0.close()
-        self.cx = self.psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True)
+        self.cx = self.psycopg.connect(
+            host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True
+        )
 
     def run_stats(self):
         """Peak memory, CPU time and bytes moved of the server container, from its cgroup (best effort)."""
@@ -531,7 +654,7 @@ class PostgresEngine(Engine):
                             wb += int(v) if k == "wbytes" else 0
                     out["server_io_read_mib"], out["server_io_write_mib"] = rb / 1048576, wb / 1048576
                     break
-        except Exception as e:   # a missing cgroup file only costs a covariate
+        except Exception as e:  # a missing cgroup file only costs a covariate
             out["server_stats_error"] = str(e)[:120]
         return out
 
@@ -547,15 +670,32 @@ class PostgresEngine(Engine):
                 _sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 
     def version(self):
-        return "postgresql " + self.cx.execute("SHOW server_version").fetchone()[0] + " image " + PG_IMAGE.split("@")[-1][:19]
+        return (
+            "postgresql "
+            + self.cx.execute("SHOW server_version").fetchone()[0]
+            + " image "
+            + PG_IMAGE.split("@")[-1][:19]
+        )
 
     def settings(self):
-        keys = ["synchronous_commit", "fsync", "wal_writer_delay", "shared_buffers", "work_mem", "max_parallel_workers_per_gather", "effective_cache_size"]
+        keys = [
+            "synchronous_commit",
+            "fsync",
+            "wal_writer_delay",
+            "shared_buffers",
+            "work_mem",
+            "max_parallel_workers_per_gather",
+            "effective_cache_size",
+        ]
         return {k: self.cx.execute(f"SHOW {k}").fetchone()[0] for k in keys}
 
     def expected_settings(self):
         sb, ec = self.memory_mb()
-        return {**self.CLASS_SETTINGS[self.durability], "shared_buffers": self._pg_size(sb), "effective_cache_size": self._pg_size(ec)}
+        return {
+            **self.CLASS_SETTINGS[self.durability],
+            "shared_buffers": self._pg_size(sb),
+            "effective_cache_size": self._pg_size(ec),
+        }
 
     def query(self, sql):
         return self.cx.execute(sql).fetchall()
@@ -577,10 +717,13 @@ class PostgresEngine(Engine):
 
 # ---------------------------------------------------------------- ArcadeDB embedded
 
+
 class ArcadeEngine(Engine):
     name = "arcadedb_embedded"
-    OWN_JOB = True                      # an adapter smoke job of its own (adapter_ci.served_engines)
-    EXTRA_DEPS = ["arcadedb-jvm==26.11.1"]      # the Java engine through JPype, the wheel of the lane's other commands (table_cli.py)
+    OWN_JOB = True  # an adapter smoke job of its own (adapter_ci.served_engines)
+    EXTRA_DEPS = [
+        "arcadedb-jvm==26.11.1"
+    ]  # the Java engine through JPype, the wheel of the lane's other commands (table_cli.py)
     JAVA = "21"
     TYPES = {"int": "LONG", "dec": "DOUBLE", "text": "STRING", "date": "STRING"}
     # `txWalFlush` is set as a JVM argument at process start (a cell is one process), so the setting is read from the opened database and not from an
@@ -591,12 +734,18 @@ class ArcadeEngine(Engine):
     def _lib(self):
         import _arcadedb_import
         import bench_common
+
         self.ai, self.bc = _arcadedb_import, bench_common
         return _arcadedb_import.load()
 
     def _kw(self):
         flush = self.CLASS_SETTINGS[self.durability]["txWalFlush"]
-        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": f"-Darcadedb.txWalFlush={flush}"}}
+        return {
+            "jvm_kwargs": {
+                "heap_size": f"{max(1, int(self.mem_gb * 0.75))}g",
+                "jvm_args": f"-Darcadedb.txWalFlush={flush}",
+            }
+        }
 
     def load(self, data_dir, store):
         arcadedb = self._lib()
@@ -627,14 +776,18 @@ class ArcadeEngine(Engine):
         for t, cols, uniq in tpch.INDEXES:
             db.command("sql", f"CREATE INDEX ON {t} ({', '.join(cols)}) {'UNIQUE' if uniq else 'NOTUNIQUE'}")
         db.close()
-        return {"build_s": time.time() - t0, "rows": counts, "ingest_path": f"`insert_many(parallel=True)` batches of 20,000 (the engine's batch insert API), `txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) set explicitly"}
+        return {
+            "build_s": time.time() - t0,
+            "rows": counts,
+            "ingest_path": f"`insert_many(parallel=True)` batches of 20,000 (the engine's batch insert API), `txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) set explicitly",
+        }
 
     def open(self, store, run_dir, writable):
         arcadedb = self._lib()
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, "db")
         shutil.rmtree(dst, ignore_errors=True)
-        shutil.copytree(os.path.join(store, "db"), dst)   # one JVM per database directory: every run has its own copy
+        shutil.copytree(os.path.join(store, "db"), dst)  # one JVM per database directory: every run has its own copy
         self.db = arcadedb.open_database(dst, **self._kw())
         self.cx = self.db
 
@@ -703,7 +856,10 @@ class ArcadeEngine(Engine):
 
     def is_syntax_error(self, exc):
         m = str(exc).lower()
-        return any(w in m for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported"))
+        return any(
+            w in m
+            for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported")
+        )
 
 
 from table_engine_cratedb import CrateEngine  # noqa: E402  (after the base classes: the modules import this one)
@@ -713,4 +869,19 @@ from table_engine_surrealdb import SurrealEngine, SurrealEmbeddedEngine  # noqa:
 from table_engine_arcadedb_server import ArcadeServerEngine  # noqa: E402
 from table_engine_humemdb import HumemDBEngine  # noqa: E402
 
-ENGINES = {c.name: c for c in (SQLiteEngine, DuckDBEngine, PostgresEngine, ArcadeEngine, CrateEngine, MongoEngine, ArangoEngine, SurrealEngine, SurrealEmbeddedEngine, ArcadeServerEngine, HumemDBEngine)}
+ENGINES = {
+    c.name: c
+    for c in (
+        SQLiteEngine,
+        DuckDBEngine,
+        PostgresEngine,
+        ArcadeEngine,
+        CrateEngine,
+        MongoEngine,
+        ArangoEngine,
+        SurrealEngine,
+        SurrealEmbeddedEngine,
+        ArcadeServerEngine,
+        HumemDBEngine,
+    )
+}

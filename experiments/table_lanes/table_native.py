@@ -12,6 +12,7 @@ those classes share:
                   statements of the OLTP cells are parsed into seven operations that the class carries out natively (insert, insert many, get, increment, delete, count, aggregates).
   to_rows         documents to row tuples in the order of the query's select list.
 """
+
 import datetime
 import re
 
@@ -54,13 +55,22 @@ def to_rows(docs, cols, scalar=False):
 # the OLTP statements of table_cells.run_oltp, parsed (the lane writes them with the placeholder `?`)
 _OPS = [
     (re.compile(r"^INSERT INTO (\w+) VALUES"), lambda m: ("insert", m[1])),
-    (re.compile(r"^SELECT count\(\*\), sum\((\w+)\), sum\((\w+)\) FROM (\w+)$"), lambda m: ("aggregates", m[3], ["*", m[1], m[2]])),
+    (
+        re.compile(r"^SELECT count\(\*\), sum\((\w+)\), sum\((\w+)\) FROM (\w+)$"),
+        lambda m: ("aggregates", m[3], ["*", m[1], m[2]]),
+    ),
     (re.compile(r"^SELECT sum\((\w+)\) FROM (\w+)$"), lambda m: ("aggregates", m[2], [m[1]])),
     (re.compile(r"^SELECT count\(\*\) FROM (\w+)$"), lambda m: ("aggregates", m[1], ["*"])),
-    (re.compile(r"^SELECT count\(\*\) FROM (\w+) WHERE (\w+) IN \(([\d, ]+)\)$"), lambda m: ("count_in", m[1], m[2], [int(x) for x in m[3].split(",")])),
+    (
+        re.compile(r"^SELECT count\(\*\) FROM (\w+) WHERE (\w+) IN \(([\d, ]+)\)$"),
+        lambda m: ("count_in", m[1], m[2], [int(x) for x in m[3].split(",")]),
+    ),
     (re.compile(r"^SELECT \* FROM (\w+) WHERE (\w+) = \?$"), lambda m: ("get", m[1], m[2], None)),
     (re.compile(r"^SELECT (\w+) FROM (\w+) WHERE (\w+) = \?$"), lambda m: ("get", m[2], m[3], m[1])),
-    (re.compile(r"^UPDATE (\w+) SET (\w+) = \2 ([+-]) (\d+) WHERE (\w+) = \?$"), lambda m: ("inc", m[1], m[2], (1 if m[3] == "+" else -1) * int(m[4]), m[5])),
+    (
+        re.compile(r"^UPDATE (\w+) SET (\w+) = \2 ([+-]) (\d+) WHERE (\w+) = \?$"),
+        lambda m: ("inc", m[1], m[2], (1 if m[3] == "+" else -1) * int(m[4]), m[5]),
+    ),
     (re.compile(r"^DELETE FROM (\w+) WHERE (\w+) = \?$"), lambda m: ("delete", m[1], m[2])),
 ]
 
@@ -76,6 +86,7 @@ def parse_statement(sql):
 
 class NativeMixin:
     """Put before `table_engines.Engine` in the bases. The class defines FORM and `query_pipeline(n, stmts)` (returns the rows of query n), and the seven `op_*` methods."""
+
     FORM = ""
     NATIVE = True
     query_no = None

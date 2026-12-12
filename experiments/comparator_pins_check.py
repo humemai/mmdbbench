@@ -32,6 +32,7 @@ size are STALE, and a small or extra row is held to today's pin as before.
     python3 comparator_pins_check.py
     python3 comparator_pins_check.py --frozen results/runs_paper.csv
 """
+
 import argparse
 import csv
 import os
@@ -80,8 +81,10 @@ def read_pins():
         raise SystemExit(2)
     pins = dict(re.findall(r"([a-zA-Z0-9_.\-]+)==([0-9][0-9a-zA-Z.\-]*)", body))
     if not pins:
-        print("no ==pins found in build_images.sh; the format changed and this "
-              "check would pass everything", file=sys.stderr)
+        print(
+            "no ==pins found in build_images.sh; the format changed and this check would pass everything",
+            file=sys.stderr,
+        )
         raise SystemExit(2)
     return pins
 
@@ -143,11 +146,12 @@ def main():
     rows = list(csv.DictReader(open(args.frozen)))
     seen, bad = {}, 0
     large_kept = bool(os.environ.get(_SC.LARGE_PIN_VAR, "").strip())
-    large_versions = {}      # backend -> the versions its large rows record
+    large_versions = {}  # backend -> the versions its large rows record
     for r in rows:
         if _SC.row_size_class(r) == "large":
             large_versions.setdefault(str(r.get("backend") or ""), set()).add(
-                str(r.get("engine_version") or r.get("version_name") or "").strip())
+                str(r.get("engine_version") or r.get("version_name") or "").strip()
+            )
     for r in rows:
         be = str(r.get("backend") or "")
         if not be or be.startswith("arcadedb"):
@@ -188,22 +192,21 @@ def main():
         seen.setdefault((be, pkg, rec.strip() or "(blank)", state), 0)
         seen[(be, pkg, rec.strip() or "(blank)", state)] += 1
     print(f"pins from build_images.sh: {len(pins)} packages\n")
-    order = {"NO PIN MAPPED": 0, "STALE": 1, "UNKNOWN": 2, "KEPT-LARGE": 3,
-             "IMAGE-PINNED": 4, "MATCHES": 5}
+    order = {"NO PIN MAPPED": 0, "STALE": 1, "UNKNOWN": 2, "KEPT-LARGE": 3, "IMAGE-PINNED": 4, "MATCHES": 5}
     for (be, pkg, rec, state), n in sorted(seen.items(), key=lambda kv: (order[kv[0][3]], kv[0][0])):
         want = pins.get(pkg, "-")
         print(f"  {state:<14}{be:<24}{rec[:30]:<32}pinned={want:<10}n={n}")
         if state in ("STALE", "UNKNOWN"):
             bad += n
     unpinned = sum(n for (be, pkg, rec, st), n in seen.items() if st == "NO PIN MAPPED")
-    print(f"\n  {bad} published comparator rows whose recorded version disagrees "
-          f"with the pin that governs it")
+    print(f"\n  {bad} published comparator rows whose recorded version disagrees with the pin that governs it")
     if bad:
         print("  -> re-run those lanes, or record why the pin legitimately differs")
     print(f"  {unpinned} published comparator rows whose version nothing pins at all")
     if unpinned:
-        print("  -> give the backend a pypi pin or a pinned image; a comparator "
-              "whose version is not pinned is not reproducible")
+        print(
+            "  -> give the backend a pypi pin or a pinned image; a comparator whose version is not pinned is not reproducible"
+        )
     return 1 if (bad or unpinned) else 0
 
 

@@ -10,6 +10,8 @@ Run with `python -m pytest test_io_stat_correction.py -q` from this directory. W
   * the freeze writes the halved values to runs_paper.csv and the raw ones to the sidecar report, the committed fix file parses,
     and the stamp is declared in page_check.NOT_PRINTED and ignored by provenance_check's schema-homogeneity check.
 """
+
+import re
 import copy
 import csv
 import json
@@ -22,21 +24,57 @@ sys.path.insert(0, str(HERE))
 
 import io_stat_correction as C  # noqa: E402
 
-MINI = {"run_id": "r1", "bench_host": "mini", "lane": "l1", "backend": "arcadedb", "scale": "tiny", "rep": 1,
-        "io_read_mib": 0.2, "io_write_mib": 16590.4, "io_read_mib_sum": 0.2, "io_write_mib_sum": 16590.4,
-        "client_io_write_mib": 8.0, "server_io_read_mib": 1.0, "server_container_io_write_mib": 6.0,
-        "sidecar_x_io_write_mib": 4.0, "io_load_write_mib": 100.0,
-        "peak_mib_sum": 123.0, "disk_mb_sum": 50.0, "redis_io_threads": 4, "io_note": "text", "wall_s": 9.0}
+MINI = {
+    "run_id": "r1",
+    "bench_host": "mini",
+    "lane": "l1",
+    "backend": "arcadedb",
+    "scale": "tiny",
+    "rep": 1,
+    "io_read_mib": 0.2,
+    "io_write_mib": 16590.4,
+    "io_read_mib_sum": 0.2,
+    "io_write_mib_sum": 16590.4,
+    "client_io_write_mib": 8.0,
+    "server_io_read_mib": 1.0,
+    "server_container_io_write_mib": 6.0,
+    "sidecar_x_io_write_mib": 4.0,
+    "io_load_write_mib": 100.0,
+    "peak_mib_sum": 123.0,
+    "disk_mb_sum": 50.0,
+    "redis_io_threads": 4,
+    "io_note": "text",
+    "wall_s": 9.0,
+}
 STAMPED = dict(MINI, run_id="r2", io_stat_dedup=1)
 FIX = {"hosts": ["mini"]}
 
 
 def test_field_rule():
-    for k in ("io_read_mib", "io_write_mib", "io_read_mib_sum", "io_write_mib_sum", "client_io_read_mib", "server_io_write_mib",
-              "server_container_io_write_mib", "sidecar_x_io_read_mib", "io_load_write_mib", "io_query_read_mib"):
+    for k in (
+        "io_read_mib",
+        "io_write_mib",
+        "io_read_mib_sum",
+        "io_write_mib_sum",
+        "client_io_read_mib",
+        "server_io_write_mib",
+        "server_container_io_write_mib",
+        "sidecar_x_io_read_mib",
+        "io_load_write_mib",
+        "io_query_read_mib",
+    ):
         assert C.is_io_field(k), k
-    for k in ("peak_mib_sum", "disk_mb_sum", "server_disk_rw_mb", "redis_io_threads", "io_note", "ingest_mib", "wall_s",
-              "io_read_mib_extra", "io_stat_dedup"):
+    for k in (
+        "peak_mib_sum",
+        "disk_mb_sum",
+        "server_disk_rw_mb",
+        "redis_io_threads",
+        "io_note",
+        "ingest_mib",
+        "wall_s",
+        "io_read_mib_extra",
+        "io_stat_dedup",
+    ):
         assert not C.is_io_field(k), k
 
 
@@ -45,12 +83,20 @@ def test_unstamped_mini_row_is_halved_and_the_rest_is_untouched():
     out, raw = C.correct_row(MINI, ("mini",))
     assert MINI == before, "the input row must not change"
     assert out["io_write_mib"] == 8295.2 and out["io_write_mib_sum"] == 8295.2 and out["io_read_mib"] == 0.1
-    assert out["client_io_write_mib"] == 4.0 and out["server_container_io_write_mib"] == 3.0 and out["io_load_write_mib"] == 50.0
+    assert (
+        out["client_io_write_mib"] == 4.0
+        and out["server_container_io_write_mib"] == 3.0
+        and out["io_load_write_mib"] == 50.0
+    )
     assert raw["io_write_mib"] == 16590.4 and "peak_mib_sum" not in raw and len(raw) == 9
     assert out["io_stat_dedup"] == "halved"
-    assert {k: v for k, v in out.items() if not C.is_io_field(k) and k != "io_stat_dedup"} == \
-        {k: v for k, v in MINI.items() if not C.is_io_field(k)}
-    assert C.correct_row(dict(MINI, io_stat_dedup=None), ("mini",))[1] and C.correct_row(dict(MINI, io_stat_dedup=""), ("mini",))[1]
+    assert {k: v for k, v in out.items() if not C.is_io_field(k) and k != "io_stat_dedup"} == {
+        k: v for k, v in MINI.items() if not C.is_io_field(k)
+    }
+    assert (
+        C.correct_row(dict(MINI, io_stat_dedup=None), ("mini",))[1]
+        and C.correct_row(dict(MINI, io_stat_dedup=""), ("mini",))[1]
+    )
 
 
 def test_stamped_row_is_never_halved():
@@ -61,14 +107,37 @@ def test_stamped_row_is_never_halved():
 def test_rows_not_corrected():
     assert C.correct_row(dict(MINI, bench_host="laptop"), ("mini",))[1] == {}
     assert C.correct_row({k: v for k, v in MINI.items() if k != "bench_host"}, ("mini",))[1] == {}
-    assert C.correct_row(dict(MINI, bench_host="laptop", io_stat_dedup="junk"), ("mini",))[1] == {}   # not our host: not read
+    assert (
+        C.correct_row(dict(MINI, bench_host="laptop", io_stat_dedup="junk"), ("mini",))[1] == {}
+    )  # not our host: not read
     # None, text and bool pass through unhalved
     odd = C.correct_row(dict(MINI, io_write_mib=None, io_read_mib="n/a", io_write_mib_sum=True), ("mini",))[1]
-    assert odd.keys() == {"io_read_mib_sum", "client_io_write_mib", "server_io_read_mib", "server_container_io_write_mib",
-                          "sidecar_x_io_write_mib", "io_load_write_mib"}
-    assert C.correct_row(dict(MINI, io_read_mib=None, io_write_mib=None, io_read_mib_sum=None, io_write_mib_sum=None,
-                              client_io_write_mib=None, server_io_read_mib=None, server_container_io_write_mib=None,
-                              sidecar_x_io_write_mib=None, io_load_write_mib=None), ("mini",))[0]["bench_host"] == "mini"
+    assert odd.keys() == {
+        "io_read_mib_sum",
+        "client_io_write_mib",
+        "server_io_read_mib",
+        "server_container_io_write_mib",
+        "sidecar_x_io_write_mib",
+        "io_load_write_mib",
+    }
+    assert (
+        C.correct_row(
+            dict(
+                MINI,
+                io_read_mib=None,
+                io_write_mib=None,
+                io_read_mib_sum=None,
+                io_write_mib_sum=None,
+                client_io_write_mib=None,
+                server_io_read_mib=None,
+                server_container_io_write_mib=None,
+                sidecar_x_io_write_mib=None,
+                io_load_write_mib=None,
+            ),
+            ("mini",),
+        )[0]["bench_host"]
+        == "mini"
+    )
 
 
 def test_malformed_stamp_raises():
@@ -96,13 +165,15 @@ def test_committed_fix_file_parses():
 
 def test_the_stamp_is_declared_to_the_gates():
     import page_check
+
     assert page_check._not_printed_reason("io_stat_dedup")
     src = (HERE / "provenance_check.py").read_text()
-    assert '"io_stat_dedup")' in src.split("IGNORE_PREFIX = (")[1].split("def measured")[0]
+    assert re.search(r'"io_stat_dedup",?\s*\)', src.split("IGNORE_PREFIX = (")[1].split("def measured")[0])
 
 
 def test_freeze_writes_halved_rows_and_the_raw_values_to_the_sidecar():
     import make_paper_tables as M
+
     rows = [dict(MINI), dict(STAMPED, rep=2), dict(MINI, run_id="r3", rep=3, bench_host="laptop")]
     before = copy.deepcopy(rows)
     with tempfile.TemporaryDirectory() as d:

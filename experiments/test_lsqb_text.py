@@ -11,6 +11,7 @@ identical either way, so every digest agreed and nothing noticed.
 The texts here are LSQB's own (github.com/ldbc/lsqb, Apache-2.0), copied as fixtures with the one change the lane has always
 made (`AS n` for `AS count`, the alias every engine's digest reads), so a drift from LSQB's wording fails by name.
 """
+
 import re
 import sys
 from pathlib import Path
@@ -25,14 +26,21 @@ import l2_graph as L  # noqa: E402
 
 # ldbc/lsqb cypher/q5.cypher, q6, q8, q9 (the canonical Cypher the Neo4j, ArcadeDB, Memgraph, and FalkorDB arms run)
 LSQB_CYPHER = {
-    "lsqb_q5": ("MATCH (tag1:Tag)<-[:HAS_TAG]-(message:Message)<-[:REPLY_OF]-(comment:Comment)-[:HAS_TAG]->(tag2:Tag)\n"
-                "WHERE tag1 <> tag2\nRETURN count(*) AS count"),
-    "lsqb_q6": ("MATCH (person1:Person)-[:KNOWS]-(person2:Person)-[:KNOWS]-(person3:Person)-[:HAS_INTEREST]->(tag:Tag)\n"
-                "WHERE person1 <> person3\nRETURN count(*) AS count"),
-    "lsqb_q8": ("MATCH (tag1:Tag)<-[:HAS_TAG]-(message:Message)<-[:REPLY_OF]-(comment:Comment)-[:HAS_TAG]->(tag2:Tag)\n"
-                "WHERE NOT (comment)-[:HAS_TAG]->(tag1)\n  AND tag1 <> tag2\nRETURN count(*) AS count"),
-    "lsqb_q9": ("MATCH (person1:Person)-[:KNOWS]-(person2:Person)-[:KNOWS]-(person3:Person)-[:HAS_INTEREST]->(tag:Tag)\n"
-                "WHERE NOT (person1)-[:KNOWS]-(person3)\n  AND person1 <> person3\nRETURN count(*) AS count"),
+    "lsqb_q5": (
+        "MATCH (tag1:Tag)<-[:HAS_TAG]-(message:Message)<-[:REPLY_OF]-(comment:Comment)-[:HAS_TAG]->(tag2:Tag)\nWHERE tag1 <> tag2\nRETURN count(*) AS count"
+    ),
+    "lsqb_q6": (
+        "MATCH (person1:Person)-[:KNOWS]-(person2:Person)-[:KNOWS]-(person3:Person)-[:HAS_INTEREST]->(tag:Tag)\n"
+        "WHERE person1 <> person3\nRETURN count(*) AS count"
+    ),
+    "lsqb_q8": (
+        "MATCH (tag1:Tag)<-[:HAS_TAG]-(message:Message)<-[:REPLY_OF]-(comment:Comment)-[:HAS_TAG]->(tag2:Tag)\n"
+        "WHERE NOT (comment)-[:HAS_TAG]->(tag1)\n  AND tag1 <> tag2\nRETURN count(*) AS count"
+    ),
+    "lsqb_q9": (
+        "MATCH (person1:Person)-[:KNOWS]-(person2:Person)-[:KNOWS]-(person3:Person)-[:HAS_INTEREST]->(tag:Tag)\n"
+        "WHERE NOT (person1)-[:KNOWS]-(person3)\n  AND person1 <> person3\nRETURN count(*) AS count"
+    ),
 }
 
 
@@ -61,8 +69,8 @@ def test_the_ladybug_text_is_lsqbs_own_ladybug_text():
 
 def test_duckpgq_runs_lsqbs_own_pgq_text_which_compares_ids_because_sql_pgq_has_no_node_inequality():
     t = L.DuckpgqGraph.LSQB
-    assert "WHERE tag1.id <> tag2.id" in t["lsqb_q5"]                          # ldbc/lsqb pgq/q5.sql
-    assert "WHERE p1.id <> p3.id" in t["lsqb_q6"]                              # pgq/q6.sql: person1.id <> person3.id
+    assert "WHERE tag1.id <> tag2.id" in t["lsqb_q5"]  # ldbc/lsqb pgq/q5.sql
+    assert "WHERE p1.id <> p3.id" in t["lsqb_q6"]  # pgq/q6.sql: person1.id <> person3.id
     # q8 and q9 are LSQB's anti-join: the match exposes the ids, LEFT JOINed to the edge table, IS NULL kept
     assert "LEFT JOIN dp_comment_hastag_tag cht" in t["lsqb_q8"] and "cht.s IS NULL" in t["lsqb_q8"]
     assert "LEFT JOIN knows ka" in t["lsqb_q9"] and "ka.src IS NULL AND kb.src IS NULL" in t["lsqb_q9"]
@@ -85,6 +93,7 @@ def test_the_field_and_value_the_rows_carry():
 
 # ---- the lane stamps it -------------------------------------------------------------------------------------------
 
+
 class _Olap(L.Base):
     name = "stub_olap"
     version = "stub"
@@ -100,23 +109,30 @@ class _Olap(L.Base):
             pass
 
     def run_olap(self, qname):
-        return {"top_degree": [{"id": 1, "d": 3}], "same_city_edges": [{"c": "c", "n": 1}],
-                "friend_age_by_city": [{"c": "c", "a": 4.0, "n": 1}], "degree_dist": [{"deg": 1, "n": 1}],
-                "triangles": [{"n": 2}]}[qname]
+        return {
+            "top_degree": [{"id": 1, "d": 3}],
+            "same_city_edges": [{"c": "c", "n": 1}],
+            "friend_age_by_city": [{"c": "c", "a": 4.0, "n": 1}],
+            "degree_dist": [{"deg": 1, "n": 1}],
+            "triangles": [{"n": 2}],
+        }[qname]
 
 
 def test_every_graph_analytics_row_records_that_it_ran_lsqbs_text(monkeypatch, tmp_path):
     import json
+
     monkeypatch.setitem(L.ADAPTERS, "stub_olap", _Olap)
     monkeypatch.setattr(L, "OLAP_ITERATIONS", 2)
     monkeypatch.setattr(G, "OLAP_ITERATIONS", 2)
     out = tmp_path / "row.json"
-    monkeypatch.setattr(sys, "argv", ["l2_graph.py", "--backend", "stub_olap", "--workload", "olap",
-                                       "--scale", "micro", "--out", str(out)])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["l2_graph.py", "--backend", "stub_olap", "--workload", "olap", "--scale", "micro", "--out", str(out)],
+    )
     L.main()
     row = json.loads(out.read_text())
     assert row["lsqb_text"] == "lsqb" and row["knows_direction"] == "undirected"
     # and an OLTP row does not claim it: it asked no LSQB query
-    oltp = tmp_path / "oltp.json"
     src = (HERE / "l2_graph.py").read_text()
     assert 'if args.workload == "olap":\n        out[graph_common.LSQB_TEXT_FIELD]' in src

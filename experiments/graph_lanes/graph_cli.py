@@ -17,6 +17,7 @@
 Run with the engines' packages in one environment, for example
   uv run --no-project --with duckdb==2.0.1 python -I graph_lanes/graph_cli.py ...
 """
+
 import argparse
 import gzip
 import importlib.util
@@ -60,7 +61,7 @@ def p(work, *a):
 
 
 def read_json(path, gz=False):
-    with (gzip.open(path, "rt") if gz else open(path)) as fh:
+    with gzip.open(path, "rt") if gz else open(path) as fh:
         return json.load(fh)
 
 
@@ -87,6 +88,7 @@ def cmd_make_synth(a):
 
 def cmd_make_ldbc(a):
     import graph_ldbc
+
     man = graph_ldbc.build(a.snb_dir, a.data_root, a.max_persons or None)
     print(f"{a.data_root}: LDBC {man['generator']['selection']}, {man['tables']}")
     return 0
@@ -115,12 +117,19 @@ def cmd_prepare(a):
     json.dump(params, open(p(a.work, "params.json"), "w"), sort_keys=True)
     with gzip.open(p(a.work, "golden.json.gz"), "wt") as fh:
         json.dump(golden, fh)
-    print(f"prepared {len(gc.QUERIES)} cells, {sum(len(v) for v in golden.values())} bindings, answers sha256 {params['answers_sha256'][:16]}")
+    print(
+        f"prepared {len(gc.QUERIES)} cells, {sum(len(v) for v in golden.values())} bindings, answers sha256 {params['answers_sha256'][:16]}"
+    )
     return 0
 
 
 def cmd_print_queries(a):
-    out = ["# SQL text of the graph cells", "", "Written by us from the logical definitions (`graph_lanes/graph_cells.py`); one text for SQLite and DuckDB.", ""]
+    out = [
+        "# SQL text of the graph cells",
+        "",
+        "Written by us from the logical definitions (`graph_lanes/graph_cells.py`); one text for SQLite and DuckDB.",
+        "",
+    ]
     for q in gc.QUERIES:
         c = gc.BY_ID[q]
         out += [f"## {q} {c['name']} ({c['lane']})", "", c["logical"], "", "```sql", ge.sql_text(q), "```", ""]
@@ -150,10 +159,23 @@ def cmd_load(a):
     info = eng.load(a.data_root, store)
     man = read_json(p(a.data_root, "inputs.json"))
     want = {t: v["rows"] for t, v in man["tables"].items()}
-    info.update({"backend": a.backend, "scale": gc.scale_name(a.profile), "inputs_sha256": core.sha256_file(p(a.data_root, "inputs.json")), "ts_utc": core.now_utc(),
-                 "counts_equal_manifest": info["rows"] == want})
+    info.update(
+        {
+            "backend": a.backend,
+            "scale": gc.scale_name(a.profile),
+            "inputs_sha256": core.sha256_file(p(a.data_root, "inputs.json")),
+            "ts_utc": core.now_utc(),
+            "counts_equal_manifest": info["rows"] == want,
+        }
+    )
     json.dump(info, open(p(store, "load.json"), "w"), indent=1, default=str)
-    print(a.backend, "loaded in", round(info["build_s"], 1), "s", "counts match the manifest" if info["counts_equal_manifest"] else f"COUNTS DIFFER {info['rows']} vs {want}")
+    print(
+        a.backend,
+        "loaded in",
+        round(info["build_s"], 1),
+        "s",
+        "counts match the manifest" if info["counts_equal_manifest"] else f"COUNTS DIFFER {info['rows']} vs {want}",
+    )
     return 0 if info["counts_equal_manifest"] else 1
 
 
@@ -187,13 +209,27 @@ def cmd_qualify(a):
         print(a.backend, q, forms[q]["outcome"], forms[q].get("form", ""))
         for t in forms[q].get("tried", []):
             if t["status"] != "ok":
-                print("   tried", t["form"], t["status"], t.get("error", ""))      # a form that failed stays in the log: it is the evidence of `rewrite` and `cannot express`
+                print(
+                    "   tried", t["form"], t["status"], t.get("error", "")
+                )  # a form that failed stays in the log: it is the evidence of `rewrite` and `cannot express`
     eng.close()
     shutil.rmtree(p(a.work, "run"), ignore_errors=True)
     load = read_json(p(a.work, "store", a.backend, "load.json"))
-    json.dump({"counts_equal_manifest": load["counts_equal_manifest"], "rows": load["rows"], "bulk_path": load.get("bulk_path")},
-              open(p(a.work, f"load_{a.backend}.json"), "w"), indent=1)
-    print(a.backend, "loaded state: equal to the manifest" if load["counts_equal_manifest"] else "LOADED STATE DIFFERS FROM THE MANIFEST")
+    json.dump(
+        {
+            "counts_equal_manifest": load["counts_equal_manifest"],
+            "rows": load["rows"],
+            "bulk_path": load.get("bulk_path"),
+        },
+        open(p(a.work, f"load_{a.backend}.json"), "w"),
+        indent=1,
+    )
+    print(
+        a.backend,
+        "loaded state: equal to the manifest"
+        if load["counts_equal_manifest"]
+        else "LOADED STATE DIFFERS FROM THE MANIFEST",
+    )
     return 0 if load["counts_equal_manifest"] else 1
 
 
@@ -233,9 +269,19 @@ def study_cells(a):
 
 
 def mkctx(a):
-    return {"work": a.work, "data_root": a.data_root, "mem_gb": a.mem_gb, "nice": a.nice, "solo_cpus": a.solo_cpus,
-            "slots": {"measured": a.slot_a, "code": a.slot_b}, "claim_cpus": a.solo_cpus, "run_name": a.run_name, "allow_foreign": a.allow_foreign,
-            "gate_c": 70.0, "gate_wait_s": a.gate_wait_s}
+    return {
+        "work": a.work,
+        "data_root": a.data_root,
+        "mem_gb": a.mem_gb,
+        "nice": a.nice,
+        "solo_cpus": a.solo_cpus,
+        "slots": {"measured": a.slot_a, "code": a.slot_b},
+        "claim_cpus": a.solo_cpus,
+        "run_name": a.run_name,
+        "allow_foreign": a.allow_foreign,
+        "gate_c": 70.0,
+        "gate_wait_s": a.gate_wait_s,
+    }
 
 
 def cmd_solo(a):
@@ -251,7 +297,9 @@ def cmd_plan(a):
     sched = core.build_schedule(analyze.solo_stats(rows))
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
-    print(f"schedule: {len(sched['needed'])} queued cells, {len(sched['cells'])} cells, {len(probs)} problems; schedule sha256 {core.sha256_file(p(a.work, 'schedule.json'))[:16]}")
+    print(
+        f"schedule: {len(sched['needed'])} queued cells, {len(sched['cells'])} cells, {len(probs)} problems; schedule sha256 {core.sha256_file(p(a.work, 'schedule.json'))[:16]}"
+    )
     for x in probs[:10]:
         print("  " + x)
     return 1 if probs and not a.allow_problems else 0
@@ -285,6 +333,7 @@ def cmd_analyze(a):
 
 # ---------------------------------------------------------------- smoke
 
+
 def outcome_table(rows, backends):
     """Cells x engines: the outcome of the one run of each cell (static rows included), generated from the rows file."""
     first = {}
@@ -314,8 +363,19 @@ def outcome_table(rows, backends):
 def installed(name):
     """Whether the engine can run here: its Python package, and docker for a served engine."""
     served = getattr(ENGINES.get(name), "klass", "") == "served"
-    pkg = {"duckdb": "duckdb", "duckdb_duckpgq": "duckdb", "neo4j": "neo4j", "memgraph": "neo4j", "arangodb": "arango", "ladybugdb": "ladybug", "surrealdb_embedded": "surrealdb", "surrealdb_server": "surrealdb"}.get(name)
-    return (pkg is None or importlib.util.find_spec(pkg) is not None) and (not served or shutil.which("docker") is not None)
+    pkg = {
+        "duckdb": "duckdb",
+        "duckdb_duckpgq": "duckdb",
+        "neo4j": "neo4j",
+        "memgraph": "neo4j",
+        "arangodb": "arango",
+        "ladybugdb": "ladybug",
+        "surrealdb_embedded": "surrealdb",
+        "surrealdb_server": "surrealdb",
+    }.get(name)
+    return (pkg is None or importlib.util.find_spec(pkg) is not None) and (
+        not served or shutil.which("docker") is not None
+    )
 
 
 def cmd_smoke(a):
@@ -325,10 +385,28 @@ def cmd_smoke(a):
     os.makedirs(work)
     root = p(work, "data")
     data.generate(root, a.profile)
-    backends = [b for b in a.backends.split(",") if b in ENGINES and (installed(b) or getattr(ENGINES.get(b), "STUB", False))]
-    sub = argparse.Namespace(data_root=root, work=p(work, "study"), cpus=a.cpus, mem_gb=a.mem_gb, profile=a.profile, solo_cpus=a.cpus, slot_a=a.slot_a,
-                             slot_b=a.slot_b, nice=19, run_name="smoke", allow_foreign=True, gate_wait_s=1, backends=",".join(backends), only=a.only, reps=1, rounds="",
-                             allow_problems=True)
+    backends = [
+        b for b in a.backends.split(",") if b in ENGINES and (installed(b) or getattr(ENGINES.get(b), "STUB", False))
+    ]
+    sub = argparse.Namespace(
+        data_root=root,
+        work=p(work, "study"),
+        cpus=a.cpus,
+        mem_gb=a.mem_gb,
+        profile=a.profile,
+        solo_cpus=a.cpus,
+        slot_a=a.slot_a,
+        slot_b=a.slot_b,
+        nice=19,
+        run_name="smoke",
+        allow_foreign=True,
+        gate_wait_s=1,
+        backends=",".join(backends),
+        only=a.only,
+        reps=1,
+        rounds="",
+        allow_problems=True,
+    )
     os.makedirs(sub.work)
     cmd_check_data(sub)
     if cmd_prepare(sub):
@@ -360,7 +438,9 @@ def parser():
 
     def common(sp, study=False):
         sp.add_argument("--data-root", required=True, help="a data root: load/ and inputs.json")
-        sp.add_argument("--work", required=True, help="the study folder: stores, forms, params, rows, schedule, verdicts")
+        sp.add_argument(
+            "--work", required=True, help="the study folder: stores, forms, params, rows, schedule, verdicts"
+        )
         sp.add_argument("--cpus", default="0-5")
         sp.add_argument("--mem-gb", type=int, default=24)
         sp.add_argument("--profile", default="small", choices=sorted(data.PROFILES))
@@ -372,31 +452,83 @@ def parser():
             sp.add_argument("--slot-b", default="6-11")
             sp.add_argument("--nice", type=int, default=None)
             sp.add_argument("--run-name", default="unnamed")
-            sp.add_argument("--allow-foreign", action="store_true", help="smoke only: do not void runs for containers of other users")
+            sp.add_argument(
+                "--allow-foreign",
+                action="store_true",
+                help="smoke only: do not void runs for containers of other users",
+            )
             sp.add_argument("--gate-wait-s", type=int, default=900)
             sp.add_argument("--rounds", default="", help="parallel only: the rounds A-B of the schedule (default all)")
 
-    s = sub.add_parser("make-synth"); s.add_argument("--data-root", required=True); s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
+    s = sub.add_parser("make-synth")
+    s.add_argument("--data-root", required=True)
+    s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
     s.set_defaults(f=cmd_make_synth)
-    s = sub.add_parser("make-ldbc"); s.add_argument("--data-root", required=True); s.add_argument("--snb-dir", required=True, help="the unpacked social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter folder")
-    s.add_argument("--max-persons", type=int, default=0, help="keep the N best-connected persons and what hangs on them (0: the whole graph)"); s.set_defaults(f=cmd_make_ldbc)
-    s = sub.add_parser("check-data"); common(s); s.set_defaults(f=cmd_check_data)
-    s = sub.add_parser("prepare"); common(s); s.set_defaults(f=cmd_prepare)
-    s = sub.add_parser("print-queries"); s.add_argument("--out", default=""); s.set_defaults(f=cmd_print_queries)
-    s = sub.add_parser("options"); s.set_defaults(f=cmd_options)
-    s = sub.add_parser("load"); common(s); s.add_argument("--backend", required=True, choices=list(ge.ENGINES)); s.set_defaults(f=cmd_load)
-    s = sub.add_parser("qualify"); common(s); s.add_argument("--backend", required=True, choices=list(ge.ENGINES)); s.set_defaults(f=cmd_qualify)
-    s = sub.add_parser("run-one"); common(s)
-    s.add_argument("--cell-json", required=True); s.add_argument("--claim-cpus", required=True); s.add_argument("--run-dir", required=True); s.set_defaults(f=cmd_run_one)
-    s = sub.add_parser("solo"); common(s, True); s.add_argument("--reps", type=int, default=core.N_RUNS); s.set_defaults(f=cmd_solo)
-    s = sub.add_parser("plan"); common(s, True); s.add_argument("--allow-problems", action="store_true"); s.set_defaults(f=cmd_plan)
-    s = sub.add_parser("parallel"); common(s, True); s.set_defaults(f=cmd_parallel)
-    s = sub.add_parser("analyze"); common(s, True); s.set_defaults(f=cmd_analyze)
-    s = sub.add_parser("smoke"); s.add_argument("--work", required=True)
-    s.add_argument("--backends", default=",".join(BACKENDS)); s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
-    s.add_argument("--cpus", default="0-5"); s.add_argument("--slot-a", default="0-2"); s.add_argument("--slot-b", default="3-5"); s.add_argument("--mem-gb", type=int, default=2)
+    s = sub.add_parser("make-ldbc")
+    s.add_argument("--data-root", required=True)
+    s.add_argument(
+        "--snb-dir",
+        required=True,
+        help="the unpacked social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter folder",
+    )
+    s.add_argument(
+        "--max-persons",
+        type=int,
+        default=0,
+        help="keep the N best-connected persons and what hangs on them (0: the whole graph)",
+    )
+    s.set_defaults(f=cmd_make_ldbc)
+    s = sub.add_parser("check-data")
+    common(s)
+    s.set_defaults(f=cmd_check_data)
+    s = sub.add_parser("prepare")
+    common(s)
+    s.set_defaults(f=cmd_prepare)
+    s = sub.add_parser("print-queries")
+    s.add_argument("--out", default="")
+    s.set_defaults(f=cmd_print_queries)
+    s = sub.add_parser("options")
+    s.set_defaults(f=cmd_options)
+    s = sub.add_parser("load")
+    common(s)
+    s.add_argument("--backend", required=True, choices=list(ge.ENGINES))
+    s.set_defaults(f=cmd_load)
+    s = sub.add_parser("qualify")
+    common(s)
+    s.add_argument("--backend", required=True, choices=list(ge.ENGINES))
+    s.set_defaults(f=cmd_qualify)
+    s = sub.add_parser("run-one")
+    common(s)
+    s.add_argument("--cell-json", required=True)
+    s.add_argument("--claim-cpus", required=True)
+    s.add_argument("--run-dir", required=True)
+    s.set_defaults(f=cmd_run_one)
+    s = sub.add_parser("solo")
+    common(s, True)
+    s.add_argument("--reps", type=int, default=core.N_RUNS)
+    s.set_defaults(f=cmd_solo)
+    s = sub.add_parser("plan")
+    common(s, True)
+    s.add_argument("--allow-problems", action="store_true")
+    s.set_defaults(f=cmd_plan)
+    s = sub.add_parser("parallel")
+    common(s, True)
+    s.set_defaults(f=cmd_parallel)
+    s = sub.add_parser("analyze")
+    common(s, True)
+    s.set_defaults(f=cmd_analyze)
+    s = sub.add_parser("smoke")
+    s.add_argument("--work", required=True)
+    s.add_argument("--backends", default=",".join(BACKENDS))
+    s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
+    s.add_argument("--cpus", default="0-5")
+    s.add_argument("--slot-a", default="0-2")
+    s.add_argument("--slot-b", default="3-5")
+    s.add_argument("--mem-gb", type=int, default=2)
     s.add_argument("--only", default="", help="comma list of cells to keep")
-    s.add_argument("--parallel", action="store_true", help="also plan, run the parallel pass and analyze (slow: every cell again)")
+    s.add_argument(
+        "--parallel", action="store_true", help="also plan, run the parallel pass and analyze (slow: every cell again)"
+    )
     s.set_defaults(f=cmd_smoke)
     return ap
 

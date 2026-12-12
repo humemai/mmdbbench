@@ -25,6 +25,7 @@ FAIRNESS.md; this file enforces the parts a machine can.
 
 Exit status is 1 if any invariant fails, so it can gate a regeneration.
 """
+
 import collections
 import statistics
 import glob
@@ -38,6 +39,7 @@ sys.path.insert(0, HERE)
 import publish_instrument  # noqa: E402
 import vendor_memory  # noqa: E402
 import overlay_merge  # noqa: E402
+
 RESULTS = str(publish_instrument.results_dir())
 FULL_CPUSET = "0-11"
 # Fallback only. Every served row records its own mem_split; this is for the
@@ -74,8 +76,8 @@ DISCLOSED = {}
 # (or the reverse) fails the gate, so an arm cannot join without saying so.
 JVM_DEFAULTS_ARMS = {
     "arcadedb_imgdefaults_server": "the vendor image's own JVM settings (a heap of 75% of the "
-                                   "container limit, generational ZGC, no -Xms) beside the main "
-                                   "arm's G1 and half-memory -Xmx, documents OLTP, 2M parts",
+    "container limit, generational ZGC, no -Xms) beside the main "
+    "arm's G1 and half-memory -Xmx, documents OLTP, 2M parts",
 }
 
 
@@ -96,8 +98,10 @@ def check_heap_witnesses(rows):
         judged += 1
         got = _gib(jvm)
         if abs(got - env) > 0.01 * env:
-            print(f"  FAIL {r.get('lane')} {r.get('scale')} {r.get('workload')} {r.get('backend')} rep {r.get('rep')}: "
-                  f"the container's environment sets {r.get('server_heap')} and the running JVM reports {jvm}")
+            print(
+                f"  FAIL {r.get('lane')} {r.get('scale')} {r.get('workload')} {r.get('backend')} rep {r.get('rep')}: "
+                f"the container's environment sets {r.get('server_heap')} and the running JVM reports {jvm}"
+            )
             bad += 1
     if not bad:
         print(f"  ok   {judged} row(s) where both witnesses exist agree")
@@ -115,12 +119,15 @@ def check_jvm_defaults_arms(rows=None):
     collector, and no -Xms/-Xmx on its command line; no other row claims the stamp.
     Returns the failure count."""
     import runner
+
     print("=== F3b: the image-defaults arm is declared, and ran at the image's defaults ===")
     bad = 0
     marked = {n for n, c in runner.BACKENDS.items() if c.get("jvm_defaults")}
     for n in sorted(marked - set(JVM_DEFAULTS_ARMS)):
-        print(f"  FAIL {n}: runner.BACKENDS marks it jvm_defaults and fairness_check.JVM_DEFAULTS_ARMS "
-              f"does not declare it; an arm that runs other settings than its siblings says so here")
+        print(
+            f"  FAIL {n}: runner.BACKENDS marks it jvm_defaults and fairness_check.JVM_DEFAULTS_ARMS "
+            f"does not declare it; an arm that runs other settings than its siblings says so here"
+        )
         bad += 1
     for n in sorted(set(JVM_DEFAULTS_ARMS) - marked):
         print(f"  FAIL {n}: declared in JVM_DEFAULTS_ARMS and not marked jvm_defaults in runner.BACKENDS")
@@ -148,8 +155,10 @@ def check_jvm_defaults_arms(rows=None):
             except (TypeError, ValueError):
                 mx = None
             if mx is None or cap is None or abs(mx - 0.75 * cap * (1 << 30)) > 0.02 * 0.75 * cap * (1 << 30):
-                print(f"  FAIL {where}: the JVM reports a heap of {r.get('server_jvm_max_heap_bytes')} bytes in a "
-                      f"{r.get('server_mem_cap')} container; the image default is 75% of the limit")
+                print(
+                    f"  FAIL {where}: the JVM reports a heap of {r.get('server_jvm_max_heap_bytes')} bytes in a "
+                    f"{r.get('server_mem_cap')} container; the image default is 75% of the limit"
+                )
                 bad += 1
             if r.get("server_jvm_gc") != "ZGC generational":
                 print(f"  FAIL {where}: collector {r.get('server_jvm_gc')!r}, the image default is generational ZGC")
@@ -181,6 +190,7 @@ def check_jvm_defaults_arms(rows=None):
 def _canonical():
     sys.path.insert(0, HERE)
     import make_paper_tables as M
+
     return M.load_canonical()
 
 
@@ -198,7 +208,10 @@ def _dense_rows():
     # skip the two ad-hoc reproducibility extras; here every file is a first
     # class build and nothing is skipped.
     import make_paper_tables as _T
-    for fp in overlay_merge.files(_T.dense_mp_dir(), "mp_*_b*.json"):   # the lean client's file under the plain name (humemai/mmdbbench#62)
+
+    for fp in overlay_merge.files(
+        _T.dense_mp_dir(), "mp_*_b*.json"
+    ):  # the lean client's file under the plain name (humemai/mmdbbench#62)
         try:
             d = json.load(open(fp))
         except Exception:
@@ -207,7 +220,7 @@ def _dense_rows():
         if not isinstance(p0, dict) or not p0.get("backend"):
             continue
         r = dict(p0)
-        r["lane"] = "l3d"        # the artifacts say l3d_mp; the LANE is l3d
+        r["lane"] = "l3d"  # the artifacts say l3d_mp; the LANE is l3d
         r["scale"] = "deep10m"
         # The freeze withholds an approximate-search row whose recall is below
         # make_paper_tables.RECALL_FLOOR (BUGS F55); the same rule here, or the
@@ -217,7 +230,9 @@ def _dense_rows():
         except (TypeError, ValueError):
             _rec = None
         if _rec is not None and _rec < _T.RECALL_FLOOR:
-            print(f"  WITHHELD l3d deep10m {r.get('backend')}: recall@10 {_rec:.4f} below the floor; not judged, not printed")
+            print(
+                f"  WITHHELD l3d deep10m {r.get('backend')}: recall@10 {_rec:.4f} below the floor; not judged, not printed"
+            )
             continue
         # Served arms record the client container's cap; the split is the
         # lane's, not the row's, so name it here rather than guess later.
@@ -269,10 +284,18 @@ def _served_envelopes():
     # writes none of them (it measures search, the lane's adapter builds the index), so a gate that read them off the overlay
     # file would fail every real deep10m cell as NOT STAMPED; the campaign row of the same cell is the adapter's own record.
     import override_registry as _OV
+
     _stamp_fields = {c.field for ov in _OV.OVERRIDES for c in ov.carriers if c.lane == "l3d" and c.field}
     _stamp_fields |= {k for ov in _OV.OVERRIDES if any(c.lane == "l3d" for c in ov.carriers) for k in ov.companions}
-    keys = ("server_mem_cap", "server_heap", "mem_split", "client_mem_cap", "server_mem_cap_g", "role",
-            "server_query_max_heap_elements") + tuple(sorted(_stamp_fields))
+    keys = (
+        "server_mem_cap",
+        "server_heap",
+        "mem_split",
+        "client_mem_cap",
+        "server_mem_cap_g",
+        "role",
+        "server_query_max_heap_elements",
+    ) + tuple(sorted(_stamp_fields))
     _served_envelopes._cache = {be: {kk: r[kk] for kk in keys if r.get(kk) is not None} for be, r in newest.items()}
     return _served_envelopes._cache
 
@@ -280,16 +303,14 @@ def _served_envelopes():
 def check_cpuset(rows):
     """F1/F2: every published cell on the full cpuset, i.e. serial."""
     print("=== F1/F2: full cpuset, serial tier ===")
-    bad = [r for r in rows
-           if str(r.get("cpuset")) not in (FULL_CPUSET, "None")]
+    bad = [r for r in rows if str(r.get("cpuset")) not in (FULL_CPUSET, "None")]
     seen = collections.Counter(str(r.get("cpuset")) for r in rows)
     print(f"  cpuset distribution across {len(rows)} canonical rows: {dict(seen)}")
     if bad:
         print(f"  FAIL {len(bad)} row(s) on a PARTIAL cpuset, i.e. measured as a")
         print("       parallel sweep worker and not eligible for a table:")
         for r in bad[:10]:
-            print(f"         {r.get('lane')} {r.get('scale')} {r.get('backend')} "
-                  f"cpuset={r.get('cpuset')}")
+            print(f"         {r.get('lane')} {r.get('scale')} {r.get('backend')} cpuset={r.get('cpuset')}")
         return len(bad)
     print("  ok: no published row came from a parallel shard")
     return 0
@@ -317,8 +338,7 @@ def _is_jvm(backend):
     adding a JVM comparator without listing it shows up as an unchecked heap
     rather than as an engine that legitimately has none.
     """
-    return any(t in str(backend) for t in ("arcadedb", "arcade", "neo4j",
-                                           "elasticsearch", "questdb"))
+    return any(t in str(backend) for t in ("arcadedb", "arcade", "neo4j", "elasticsearch", "questdb"))
 
 
 def jvm_reported_heap(r):
@@ -395,9 +415,11 @@ def _total_envelope(r):
         # under the new split had been checked.
         raw = r.get("mem_split")
         if raw == "full+client":
-            return (str(srv_heap or "n/a"), f"{srv_cap:g}g") if not (
-                not srv_heap and _is_jvm(r.get("backend"))) else (
-                "NO-WITNESS", f"{srv_cap:g}g")
+            return (
+                (str(srv_heap or "n/a"), f"{srv_cap:g}g")
+                if not (not srv_heap and _is_jvm(r.get("backend")))
+                else ("NO-WITNESS", f"{srv_cap:g}g")
+            )
         try:
             split = float(raw or SERVER_MEM_FRACTION_DEFAULT)
         except (TypeError, ValueError):
@@ -437,6 +459,7 @@ def _vendor_heap(r):
     """The heap the vendor rule gives this Neo4j or Elasticsearch row's tier (vendor_memory.heap_for), or None when the
     row's cap is not one the table covers."""
     import runner  # noqa: E402
+
     cap = str(r.get("mem_cap"))
     scale = r.get("scale")
     if cap not in vendor_memory.NEO4J_MEMORY or scale not in runner.HEAP_BY_SCALE:
@@ -456,8 +479,7 @@ def check_envelope(rows):
     # store -- so it is fixed the same way, by reading what the table reads.
     # Only deep10m moves; l3d small still lives in runs.jsonl and must keep
     # being checked. Swapping the whole lane silently dropped it.
-    rows = [r for r in rows
-            if not (r.get("lane") == "l3d" and r.get("scale") == "deep10m")]
+    rows = [r for r in rows if not (r.get("lane") == "l3d" and r.get("scale") == "deep10m")]
     rows = rows + _dense_rows()
     g = collections.defaultdict(lambda: collections.defaultdict(set))
     noheap = collections.defaultdict(set)
@@ -517,18 +539,17 @@ def check_envelope(rows):
         if len(caps) == 1 and len(heaps) <= 1:
             m = next(iter(caps))
             h = next(iter(heaps)) if heaps else "n/a"
-            jvm = sum(1 for s in per_be.values()
-                      for hh, _ in s if hh != "n/a")
-            print(f"  ok   {key[0]:6} {key[1]:8} heap={h} mem={m} "
-                  f"({len(per_be)} backends, {jvm} on a JVM)")
+            jvm = sum(1 for s in per_be.values() for hh, _ in s if hh != "n/a")
+            print(f"  ok   {key[0]:6} {key[1]:8} heap={h} mem={m} ({len(per_be)} backends, {jvm} on a JVM)")
             if key in noheap:
-                print(f"         note: {', '.join(sorted(noheap[key]))} is a JVM "
-                      "engine but recorded no heap. The cap matches; the heap "
-                      "is unverifiable from the artifact.")
+                print(
+                    f"         note: {', '.join(sorted(noheap[key]))} is a JVM "
+                    "engine but recorded no heap. The cap matches; the heap "
+                    "is unverifiable from the artifact."
+                )
             continue
         bad += 1
-        print(f"  FAIL {key[0]:6} {key[1]:8} backends did NOT get the same "
-              f"envelope:")
+        print(f"  FAIL {key[0]:6} {key[1]:8} backends did NOT get the same envelope:")
         if len(caps) > 1:
             print(f"         memory caps differ: {sorted(caps)}")
         if len(heaps) > 1:
@@ -592,8 +613,7 @@ def check_degree(rows):
     # ones. It reported "ok, degree 32, 7 backends" for a tier whose actual
     # artifacts record degree_param=None on every arm. A check that passes on
     # rows the table does not print is not checking the table.
-    rows = [r for r in rows
-            if not (r.get("lane") == "l3d" and r.get("scale") == "deep10m")]
+    rows = [r for r in rows if not (r.get("lane") == "l3d" and r.get("scale") == "deep10m")]
     rows = rows + _dense_rows()
     g = collections.defaultdict(dict)
     unstamped = collections.defaultdict(set)
@@ -641,24 +661,23 @@ def check_degree(rows):
             # built at cannot be shown to be matched -- and F7 exists because
             # one shared constant once meant two different graphs.
             bad += 1
-            print(f"  FAIL l3d    {scale:8} {len(unstamped[scale])} backend(s) "
-                  "record NO degree, so the match is unverifiable:")
+            print(
+                f"  FAIL l3d    {scale:8} {len(unstamped[scale])} backend(s) record NO degree, so the match is unverifiable:"
+            )
             for be in sorted(unstamped[scale]):
                 print(f"         {be}")
-            print("         The lane stamps degree_param/degree_family; the "
-                  "multipass driver does not carry them through.")
+            print(
+                "         The lane stamps degree_param/degree_family; the multipass driver does not carry them through."
+            )
             if per_be:
-                print(f"         (the {len(per_be)} that do: "
-                      f"{sorted({d for s in per_be.values() for d in s})})")
+                print(f"         (the {len(per_be)} that do: {sorted({d for s in per_be.values() for d in s})})")
             continue
         degrees = {d for s in per_be.values() for d in s}
         if len(degrees) == 1:
-            print(f"  ok   l3d    {scale:8} base-layer degree "
-                  f"{next(iter(degrees))} ({len(per_be)} backends)")
+            print(f"  ok   l3d    {scale:8} base-layer degree {next(iter(degrees))} ({len(per_be)} backends)")
             continue
         bad += 1
-        print(f"  FAIL l3d    {scale:8} backends did NOT get the same "
-              f"base-layer degree:")
+        print(f"  FAIL l3d    {scale:8} backends did NOT get the same base-layer degree:")
         for be, s in sorted(per_be.items()):
             print(f"         {be:32} degree={sorted(s)}")
         print("         Degree decides recall and latency together, so an")
@@ -677,6 +696,7 @@ def check_protocol_overlays():
     """
     print("\n=== F4: build protocol per CELL GROUP (one build vs per-rep builds) ===")
     import re
+
     groups = collections.defaultdict(list)
     for sub in sorted(os.listdir(RESULTS)):
         d = os.path.join(RESULTS, sub)
@@ -692,9 +712,8 @@ def check_protocol_overlays():
             # every multi-tier overlay look "mixed" for innocent reasons, and
             # a check that cries wolf is a check nobody reads.
             stem = re.sub(r"(_rep|_r)\d+\.json$", "", os.path.basename(fp))
-            for rec in (obj if isinstance(obj, list) else [obj]):
-                if isinstance(rec, dict) and isinstance(
-                        rec.get("build_s"), (int, float)):
+            for rec in obj if isinstance(obj, list) else [obj]:
+                if isinstance(rec, dict) and isinstance(rec.get("build_s"), (int, float)):
                     key = (sub, stem, rec.get("n_docs") or rec.get("scale"))
                     groups[key].append(round(rec["build_s"], 1))
     shapes = {}
@@ -702,8 +721,7 @@ def check_protocol_overlays():
         n, distinct = len(builds), len(set(builds))
         if n < 2:
             continue
-        shape = ("one-build" if distinct == 1
-                 else "per-rep-builds" if distinct == n else "mixed")
+        shape = "one-build" if distinct == 1 else "per-rep-builds" if distinct == n else "mixed"
         shapes.setdefault(shape, []).append(key)
     for shape in ("one-build", "per-rep-builds", "mixed"):
         keys = shapes.get(shape, [])
@@ -719,7 +737,6 @@ def check_protocol_overlays():
     print("  one-build passes 2-5 next to comparators' per-rep-build single")
     print("  pass (#117). queue61 is re-measuring the comparators to match.")
     return 0
-
 
 
 # Regressions the gate has already caught, filed, and seen fixed upstream: the
@@ -753,8 +770,7 @@ def _known_matches(known, rows):
         ver = str(r.get("engine_version") or "")
         # Anchored so 26.8 does not match 126.8 or 26.80; the served arm spells
         # itself "server:26.8.1 (build ...)", so this is a search, not a prefix.
-        if any(re.search(r"(?<![\d.])" + re.escape(v) + r"(?![\d])", ver)
-               for v in known["versions"]):
+        if any(re.search(r"(?<![\d.])" + re.escape(v) + r"(?![\d])", ver) for v in known["versions"]):
             return True
     return False
 
@@ -793,11 +809,10 @@ def check_close_cost(rows):
     # comparator's rows are reported beside ours, per situation, and judged
     # by nothing here: what its session costs is a page number, not a fairness
     # question.
-    _all = [r for r in rows if r.get("lane") == "lifecycle"
-            and r.get("clean_close_ms") is not None]
+    _all = [r for r in rows if r.get("lane") == "lifecycle" and r.get("clean_close_ms") is not None]
     lc = [r for r in _all if "arcadedb" in str(r.get("backend", ""))]
     for r in _all:
-        r["_session_ms"] = (r["clean_close_ms"] + (r.get("clean_open_ms") or 0.0))
+        r["_session_ms"] = r["clean_close_ms"] + (r.get("clean_open_ms") or 0.0)
     _others = collections.defaultdict(list)
     for r in _all:
         if r not in lc:
@@ -811,8 +826,7 @@ def check_close_cost(rows):
         any_lifecycle = any(r.get("lane") == "lifecycle" for r in rows)
         print("\n== F13 session cost ==\n  NO LIFECYCLE ROWS REACHED THIS GATE.")
         if any_lifecycle:
-            print("  Rows exist but none carry clean_close_ms; the lane wrote them "
-                  "without the column this gate reads.")
+            print("  Rows exist but none carry clean_close_ms; the lane wrote them without the column this gate reads.")
             return 1
         # DELETED UPSTREAM versus NOT RUN YET, and only the first is a defect.
         # The refusal above exists because PAPER_SCALES silently dropped every
@@ -829,22 +843,27 @@ def check_close_cost(rows):
         # cannot drift apart.
         try:
             import make_paper_tables as _M
+
             _mapped = "lifecycle" in getattr(_M, "PAPER_SCALES", {})
         except Exception:
             _mapped = False
         if _mapped:
-            print("  `lifecycle` IS in PAPER_SCALES, so nothing is deleting its "
-                  "rows: the lane has not run at this pin yet. Reported, not "
-                  "failed -- this gate fails on rows that went missing, not on "
-                  "a stage still queued.")
+            print(
+                "  `lifecycle` IS in PAPER_SCALES, so nothing is deleting its "
+                "rows: the lane has not run at this pin yet. Reported, not "
+                "failed -- this gate fails on rows that went missing, not on "
+                "a stage still queued."
+            )
             return 0
-        print("  Check PAPER_SCALES in make_paper_tables.py: a lane absent from "
-              "it is deleted by load_canonical before any gate runs.")
+        print(
+            "  Check PAPER_SCALES in make_paper_tables.py: a lane absent from it is deleted by load_canonical before any gate runs."
+        )
         return 1
     print("\n== F13 session cost (open+close): O(written), not O(stored), under 100 ms ==")
     for (be, sit, scale), vals in sorted(_others.items(), key=str):
-        print(f"  info: {be} {sit}/{scale} clean session (open+close) "
-              f"{statistics.median(vals):.1f} ms median of {len(vals)} (comparator, not judged)")
+        print(
+            f"  info: {be} {sit}/{scale} clean session (open+close) {statistics.median(vals):.1f} ms median of {len(vals)} (comparator, not judged)"
+        )
     bad = 0
     # AGGREGATE BY MEDIAN, per (situation, scale). The first version of this
     # assigned into a dict per row, so with N reps it kept whichever rep came
@@ -872,12 +891,15 @@ def check_close_cost(rows):
             # exception for arms that did not.
             known = _known_applies(KNOWN_REGRESSIONS.get(sit), cell_rows)
             if known:
-                print(f"  KNOWN: {sit}/{scale} clean session (open+close) {med:.1f} ms "
-                      f"median of {len(vals)} exceeds the 100 ms budget: {known['why']}")
+                print(
+                    f"  KNOWN: {sit}/{scale} clean session (open+close) {med:.1f} ms median of {len(vals)} exceeds the 100 ms budget: {known['why']}"
+                )
             else:
-                print(f"  BAD: {sit}/{scale} clean session (open+close) {med:.1f} ms "
-                      f"median of {len(vals)} exceeds the 100 ms budget "
-                      f"[{min(vals):.1f}-{max(vals):.1f}]")
+                print(
+                    f"  BAD: {sit}/{scale} clean session (open+close) {med:.1f} ms "
+                    f"median of {len(vals)} exceeds the 100 ms budget "
+                    f"[{min(vals):.1f}-{max(vals):.1f}]"
+                )
                 bad += 1
     # The shape test. Rows are the same situation at two sizes with nothing
     # written in either, so any growth beyond noise is growth in what is
@@ -890,19 +912,23 @@ def check_close_cost(rows):
             if small > 0 and big / small > 1.5:
                 known = _known_applies(KNOWN_REGRESSIONS.get(sit), by_sit_rows[sit])
                 if known:
-                    print(f"  KNOWN: {sit} clean session grows {big / small:.1f}x "
-                          f"({small:.1f} -> {big:.1f} ms medians) over 10x the rows: {known['why']}")
+                    print(
+                        f"  KNOWN: {sit} clean session grows {big / small:.1f}x ({small:.1f} -> {big:.1f} ms medians) over 10x the rows: {known['why']}"
+                    )
                 else:
-                    print(f"  BAD: {sit} clean session grows {big / small:.1f}x "
-                          f"({small:.1f} -> {big:.1f} ms medians) over 10x the "
-                          f"rows, with nothing written. That is O(stored).")
+                    print(
+                        f"  BAD: {sit} clean session grows {big / small:.1f}x "
+                        f"({small:.1f} -> {big:.1f} ms medians) over 10x the "
+                        f"rows, with nothing written. That is O(stored)."
+                    )
                     bad += 1
     if not bad:
         # "none over budget" read as a contradiction directly under a KNOWN
         # line that says a cell is over budget. The known ones are disclosed on
         # the page's own lifecycle table, which is what makes them not failures.
-        print(f"  ok {len(lc)} lifecycle row(s), none over budget or scaling "
-              f"except the known regressions printed above")
+        print(
+            f"  ok {len(lc)} lifecycle row(s), none over budget or scaling except the known regressions printed above"
+        )
     return bad
 
 
@@ -918,11 +944,24 @@ def check_close_cost(rows):
 # a row whose engine reports a class other than the one its cell asked for in
 # `durability_class` (DECISIONS #90), or a PostgreSQL row whose server did not
 # answer its class's synchronous_commit (off relaxed, on strict).
-STRICT_ALLOWED = {"neo4j_graph", "neo4j_dense", "neo4j_dense_int8", "neo4j_e2", "composed_qdrant_neo4j",
-                  "ladybug_graph", "ladybug_e2", "duckdb", "duckdb_vss_dense", "duckpgq_graph", "duckdb_e2",
-                  # The lifecycle table's in-process arms (DECISIONS #131 item 5): DuckDB and LadybugDB as on
-                  # their other tables, and Chroma, which syncs at every add with no setting (bench_common).
-                  "duckdb_lifecycle", "ladybug_lifecycle", "chroma_lifecycle"}
+STRICT_ALLOWED = {
+    "neo4j_graph",
+    "neo4j_dense",
+    "neo4j_dense_int8",
+    "neo4j_e2",
+    "composed_qdrant_neo4j",
+    "ladybug_graph",
+    "ladybug_e2",
+    "duckdb",
+    "duckdb_vss_dense",
+    "duckpgq_graph",
+    "duckdb_e2",
+    # The lifecycle table's in-process arms (DECISIONS #131 item 5): DuckDB and LadybugDB as on
+    # their other tables, and Chroma, which syncs at every add with no setting (bench_common).
+    "duckdb_lifecycle",
+    "ladybug_lifecycle",
+    "chroma_lifecycle",
+}
 
 # NO SETTING THE OTHER WAY: an engine that never syncs at commit and has no
 # setting that would make it. It runs the relaxed class by construction and
@@ -991,21 +1030,21 @@ WRITE_CELLS = {("l1tpc", "oltp"), ("l2", "oltp"), ("e2", "hybrid")}
 # define, rather than printing it and hoping.
 INDEX_DECISIONS = {
     "l1tpc": {
-        "arcadedb_embedded":    "l_shipdate: 870.7 -> 141.7 ms, 6.1x",
-        "arcadedb_server":      "l_shipdate: the embedded arm's measurement, same engine and schema",
+        "arcadedb_embedded": "l_shipdate: 870.7 -> 141.7 ms, 6.1x",
+        "arcadedb_server": "l_shipdate: the embedded arm's measurement, same engine and schema",
         "arcadedb_imgdefaults_server": "l_shipdate: the main served arm's measurement, same adapter and schema",
-        "postgres":             "l_shipdate: 726 -> 290 ms, 2.5x",
-        "postgres_tuned":       "l_shipdate: inherits PostgresTPC",
-        "surrealdb_tpc":        "l_shipdate before the load: 4016 -> 1062 ms, 3.8x",
+        "postgres": "l_shipdate: 726 -> 290 ms, 2.5x",
+        "postgres_tuned": "l_shipdate: inherits PostgresTPC",
+        "surrealdb_tpc": "l_shipdate before the load: 4016 -> 1062 ms, 3.8x",
         "surrealdb_tpc_server": "l_shipdate: inherits SurrealTPC",
-        "mongodb":              "l_shipdate: 280.3 -> 178.1 ms, 1.6x",
-        "sqlite":               "NONE: the index costs it, 53.4 -> 63.3 ms",
-        "arangodb_tpc":         "NONE: the index costs it, 684 -> 881 ms",
-        "redis_tpc":            "l_shipdate_n (NUMERIC) and the aggregated fields SORTABLE in the one FT.CREATE index: the Query Engine "
-                                "cannot aggregate a field that is not in the index without LOADing the document key by key",
-        "duckdb":               "NONE: no effect, 6.0 -> 6.2 ms; columnar with zone maps",
+        "mongodb": "l_shipdate: 280.3 -> 178.1 ms, 1.6x",
+        "sqlite": "NONE: the index costs it, 53.4 -> 63.3 ms",
+        "arangodb_tpc": "NONE: the index costs it, 684 -> 881 ms",
+        "redis_tpc": "l_shipdate_n (NUMERIC) and the aggregated fields SORTABLE in the one FT.CREATE index: the Query Engine "
+        "cannot aggregate a field that is not in the index without LOADing the document key by key",
+        "duckdb": "NONE: no effect, 6.0 -> 6.2 ms; columnar with zone maps",
         # no index DDL exists: every column carries an automatic Lucene index and a column store (the ship date's is the one Q6 uses)
-        "cratedb_tpc":          "the engine default, an automatic Lucene index on every column; `INDEX OFF` on the filtered columns was not measured (owed before the campaign cell, F14)",
+        "cratedb_tpc": "the engine default, an automatic Lucene index on every column; `INDEX OFF` on the filtered columns was not measured (owed before the campaign cell, F14)",
     },
     # e2 WAS LEFT OUT OF THIS MAP AND SHOULD NOT HAVE BEEN. The scoping note
     # above said an index decision can only go wrong where a query filters
@@ -1017,55 +1056,54 @@ INDEX_DECISIONS = {
     "e2": {
         # A hash index since the 26.10.1 re-pin (CAMPAIGN 7 row 68): every read of
         # pid is an equality or an IN, and nothing ranges over it or orders by it.
-        "arcadedb_e2":            "Product(pid) UNIQUE_HASH",
-        "arcadedb_e2_server":     "Product(pid) UNIQUE_HASH",
-        "pg_age_e2":              "product(pid) PRIMARY KEY",
-        "neo4j_e2":               "index on :Product(pid)",
-        "memgraph_e2":            "label-property index on :Product(pid)",
-        "ladybug_e2":             "pid is the node table's primary key (a hash index)",
-        "duckdb_e2":              "unique index on product(pid), built after the load",
-        "mongodb_e2":             "pid as the vector index's filter path",
+        "arcadedb_e2": "Product(pid) UNIQUE_HASH",
+        "arcadedb_e2_server": "Product(pid) UNIQUE_HASH",
+        "pg_age_e2": "product(pid) PRIMARY KEY",
+        "neo4j_e2": "index on :Product(pid)",
+        "memgraph_e2": "label-property index on :Product(pid)",
+        "ladybug_e2": "pid is the node table's primary key (a hash index)",
+        "duckdb_e2": "unique index on product(pid), built after the load",
+        "mongodb_e2": "pid as the vector index's filter path",
         # Every read now ADDRESSES the record id, including the candidate
         # ranking, which scanned `WHERE pid INSIDE [...]` until DECISIONS #117
         # (BUGS F132: 3,638 -> 15.7 ms on the laptop at 50k).
-        "surrealdb_e2":           "record id carries pid (every read addresses it; F132)",
-        "surrealdb_e2_server":    "record id carries pid (every read addresses it; F132)",
-        "arangodb_e2":            "persistent(pid): 22.52 -> 3.21 ms, 7.0x",
+        "surrealdb_e2": "record id carries pid (every read addresses it; F132)",
+        "surrealdb_e2_server": "record id carries pid (every read addresses it; F132)",
+        "arangodb_e2": "persistent(pid): 22.52 -> 3.21 ms, 7.0x",
         # The Qdrant half is the server since DECISIONS #117 (BUGS F133); the
         # candidate filter reads a payload index on pid: 24.4 -> 3.15 ms, 7.7x
         # (laptop, 50k), and in local mode no index of any kind existed.
-        "composed_qdrant_neo4j":  "Neo4j's index on :Product(pid); Qdrant payload index on pid (F133)",
+        "composed_qdrant_neo4j": "Neo4j's index on :Product(pid); Qdrant payload index on pid (F133)",
         # The embedded trio (2026-10-25): SQLite's pid is the rowid (INTEGER PRIMARY KEY), LadybugDB's is the node
         # table's primary key (a hash index), and LanceDB's candidate filter reads a BTREE on pid, measured on the
         # arm's own filtered path (laptop, 50k products, 100 filtered searches, p50, with the index against dropped).
         "composed_embedded_sqlite_lance_ladybug": "SQLite product(pid) INTEGER PRIMARY KEY (the rowid); LadybugDB node primary key "
-                                                  "(a hash index); LanceDB BTREE on pid: 7.10 -> 5.35 ms, 1.3x",
+        "(a hash index); LanceDB BTREE on pid: 7.10 -> 5.35 ms, 1.3x",
     },
     "l4": {
-        "arcadedb_ts_doc":            "(host, ts)",
-        "arcadedb_ts_doc_server":     "(host, ts)",
-        "arcadedb_ts_native":         "native TIMESERIES type, time-ordered by construction",
-        "arcadedb_ts_native_server":  "native TIMESERIES type, time-ordered by construction",
-        "sqlite":                     "(host, ts): 35.36 -> 0.01 ms last-point",
-        "duckdb":                     "(host, ts): 7.06 -> 6.20 ms last-point",
-        "timescaledb":                "(host, ts DESC)",
+        "arcadedb_ts_doc": "(host, ts)",
+        "arcadedb_ts_doc_server": "(host, ts)",
+        "arcadedb_ts_native": "native TIMESERIES type, time-ordered by construction",
+        "arcadedb_ts_native_server": "native TIMESERIES type, time-ordered by construction",
+        "sqlite": "(host, ts): 35.36 -> 0.01 ms last-point",
+        "duckdb": "(host, ts): 7.06 -> 6.20 ms last-point",
+        "timescaledb": "(host, ts DESC)",
         # Plain PostgreSQL (DECISIONS #131 item 6), measured on ts100
         # (repros/pg-ts-index/index_probe.py): the host-filtered queries need it,
         # and the scan-wide 12 h aggregate pays for it (the planner reads through
         # the index), stated rather than tuned away: the same index as TimescaleDB.
-        "postgres_ts":                "(host, ts DESC): 108.95 -> 0.48 ms last-point, 92.91 -> 1.08 ms windowed; "
-                                      "12 h aggregate 136 -> 217 ms with it present",
-        "surrealdb_ts":               "(host, ts) before the load",
-        "surrealdb_ts_server":        "(host, ts)",
-        "arangodb_ts":                "persistent (host, ts)",
-        "redis_ts":                   "TimeSeries: one series per (host, field), time-ordered chunks by construction; the label index "
-                                      "(host, field) is built as each series is created",
-        "mongodb":                    "time-series collection, metaField=host timeField=ts",
-        "cratedb_ts":                 "the engine default, an automatic Lucene index on every column; `INDEX OFF` on the filtered columns was not measured (owed before the campaign cell, F14)",
-        "questdb":                    "NONE: measured, 1.93 -> 1.75 ms last-point, inside the "
-                                      "spread of seven samples; host is unindexed by default and "
-                                      "the columnar layout answers it in 1.93 ms where SQLite "
-                                      "needed 35 ms unindexed",
+        "postgres_ts": "(host, ts DESC): 108.95 -> 0.48 ms last-point, 92.91 -> 1.08 ms windowed; 12 h aggregate 136 -> 217 ms with it present",
+        "surrealdb_ts": "(host, ts) before the load",
+        "surrealdb_ts_server": "(host, ts)",
+        "arangodb_ts": "persistent (host, ts)",
+        "redis_ts": "TimeSeries: one series per (host, field), time-ordered chunks by construction; the label index "
+        "(host, field) is built as each series is created",
+        "mongodb": "time-series collection, metaField=host timeField=ts",
+        "cratedb_ts": "the engine default, an automatic Lucene index on every column; `INDEX OFF` on the filtered columns was not measured (owed before the campaign cell, F14)",
+        "questdb": "NONE: measured, 1.93 -> 1.75 ms last-point, inside the "
+        "spread of seven samples; host is unindexed by default and "
+        "the columnar layout answers it in 1.93 ms where SQLite "
+        "needed 35 ms unindexed",
     },
 }
 
@@ -1088,8 +1126,11 @@ ARCADEDB_HASH_ID_INDEXES = (
     ("l1tpc", None, (("Part", "p_partkey"), ("OrderNew", "okey"), ("Crud", "ckey"))),
     ("l1", None, (("orders", "id"),)),
     ("e2", None, (("Product", "pid"),)),
-    ("l2", "olap", tuple((label, "id") for label in
-                         ("Country", "City", "Forum", "Post", "Comment", "Tag", "TagClass"))),
+    (
+        "l2",
+        "olap",
+        tuple((label, "id") for label in ("Country", "City", "Forum", "Post", "Comment", "Tag", "TagClass")),
+    ),
 )
 
 # NOT HERE: the dense lane's `Article(vid)` UNIQUE_HASH index (#291, CAMPAIGN
@@ -1134,15 +1175,23 @@ def check_index_kinds(rows):
     counts as a failure only once INDEX_KINDS_GATE_FAILS is True. Either way the unstamped row is
     also the row the page makes no claim about (export_web)."""
     from bench_common import parse_index_kinds
-    mode = ("an unstamped row FAILS" if INDEX_KINDS_GATE_FAILS else
-            "an unstamped row is a WARNING until INDEX_KINDS_GATE_FAILS is set; a wrong stamped kind always fails")
+
+    mode = (
+        "an unstamped row FAILS"
+        if INDEX_KINDS_GATE_FAILS
+        else "an unstamped row is a WARNING until INDEX_KINDS_GATE_FAILS is set; a wrong stamped kind always fails"
+    )
     print(f"=== F14d: the engine reports the index kinds the lanes asked for [{mode}] ===")
     bad = warned = judged = 0
     lanes = {lane for lane, _wl, _pairs in ARCADEDB_HASH_ID_INDEXES}
     for r in rows:
         be, lane = str(r.get("backend")), str(r.get("lane"))
-        if (not be.startswith("arcadedb") or lane not in lanes or r.get("error")
-                or str(r.get("instrument") or "") != publish_instrument.PUBLISH_INSTRUMENT):
+        if (
+            not be.startswith("arcadedb")
+            or lane not in lanes
+            or r.get("error")
+            or str(r.get("instrument") or "") != publish_instrument.PUBLISH_INSTRUMENT
+        ):
             continue
         wl = str(r.get("workload"))
         judged += 1
@@ -1174,8 +1223,10 @@ def check_index_kinds(rows):
     if not bad and not warned:
         print(f"  ok   {judged} row(s) judged against the engine's own report")
     if warned:
-        print(f"  {warned} unstamped row(s) warned over {judged} row(s); they do not change the exit status "
-              f"(INDEX_KINDS_GATE_FAILS is True from the re-pin campaign on: an unstamped row fails)")
+        print(
+            f"  {warned} unstamped row(s) warned over {judged} row(s); they do not change the exit status "
+            f"(INDEX_KINDS_GATE_FAILS is True from the re-pin campaign on: an unstamped row fails)"
+        )
     return bad
 
 
@@ -1235,9 +1286,11 @@ def _check_index_rows(rows):
             if builds is None:
                 unchecked += 1
                 continue
-            got = [r for r in rows
-                   if r.get("lane") == lane and str(r.get("backend")) == arm
-                   and r.get("index_s") is not None]
+            got = [
+                r
+                for r in rows
+                if r.get("lane") == lane and str(r.get("backend")) == arm and r.get("index_s") is not None
+            ]
             if not got:
                 # Not a failure: every row frozen before the ingest/index split
                 # landed carries no index_s at all, and a lane that has not
@@ -1250,29 +1303,36 @@ def _check_index_rows(rows):
             _other, _bound = NONE_ARM_TIMED_DDL.get((lane, arm), (None, 0.0))
             any_built = any(v > (0.0 if builds else _bound) for v in built)
             if builds and not any_built:
-                print(f"  FAIL {lane}/{arm}: declares an index with a measured ratio "
-                      f"({decl}) and every one of its {len(got)} row(s) records "
-                      f"index_s=0. The declaration is a claim; the row is the evidence, "
-                      f"and they disagree.")
+                print(
+                    f"  FAIL {lane}/{arm}: declares an index with a measured ratio "
+                    f"({decl}) and every one of its {len(got)} row(s) records "
+                    f"index_s=0. The declaration is a claim; the row is the evidence, "
+                    f"and they disagree."
+                )
                 bad += 1
             elif not builds and any_built:
-                _allow = (f" (above the {_bound} s allowed for {_other})" if _other else "")
-                print(f"  FAIL {lane}/{arm}: declares NONE ({decl}) and records "
-                      f"index_s={max(built)}{_allow}. An index that was removed for costing "
-                      f"this engine has come back.")
+                _allow = f" (above the {_bound} s allowed for {_other})" if _other else ""
+                print(
+                    f"  FAIL {lane}/{arm}: declares NONE ({decl}) and records "
+                    f"index_s={max(built)}{_allow}. An index that was removed for costing "
+                    f"this engine has come back."
+                )
                 bad += 1
     if no_split:
         _w = ", ".join(f"{k} ({v})" for k, v in sorted(no_split.items()))
-        print(f"  note: {sum(no_split.values())} arm(s) have no index_s on any row yet, "
-              f"so nothing to check against: {_w}. The split lands with the re-runs.")
-    print(f"  ok   {checked} arm(s) checked against their rows, {unchecked} not asserted "
-          f"(an index with no build step to time)")
+        print(
+            f"  note: {sum(no_split.values())} arm(s) have no index_s on any row yet, so nothing to check against: {_w}. The split lands with the re-runs."
+        )
+    print(
+        f"  ok   {checked} arm(s) checked against their rows, {unchecked} not asserted (an index with no build step to time)"
+    )
     return bad
 
 
 def check_index_decisions(rows=None):
     """F14: no arm on a selective-filter lane goes undeclared."""
     import runner
+
     print("=== F14: every arm on a selective-filter lane declares its index decision ===")
     bad = 0
     for lane, decided in sorted(INDEX_DECISIONS.items()):
@@ -1280,13 +1340,14 @@ def check_index_decisions(rows=None):
         missing = [a for a in arms if a not in decided]
         stale = [a for a in decided if a not in arms]
         for a in missing:
-            print(f"  FAIL {lane}/{a}: no index decision declared. An index chosen by "
-                  f"reasoning was wrong for two of seven engines (BUGS F98); declare what "
-                  f"this arm builds and the measurement behind it.")
+            print(
+                f"  FAIL {lane}/{a}: no index decision declared. An index chosen by "
+                f"reasoning was wrong for two of seven engines (BUGS F98); declare what "
+                f"this arm builds and the measurement behind it."
+            )
             bad += 1
         for a in stale:
-            print(f"  FAIL {lane}/{a}: declares an index decision and is not on the lane; "
-                  f"the map has outlived the arm")
+            print(f"  FAIL {lane}/{a}: declares an index decision and is not on the lane; the map has outlived the arm")
             bad += 1
         if not missing and not stale:
             unmeasured = [a for a, d in decided.items() if d.startswith("UNMEASURED")]
@@ -1303,19 +1364,40 @@ def check_index_decisions(rows=None):
 # are read by export_web as well, so the page and this gate state the same thing.
 PHASE_SPLIT_DECLARED = {
     ("l3d", "chroma_dense"): "builds its HNSW index during the load (`add`)",
-    ("l3d", "qdrant_dense"): "builds its HNSW index in the background as points arrive, and the wait for it is inside the build timer",
-    ("l3d", "qdrant_dense_int8"): "builds its HNSW index in the background as points arrive, and the wait for it is inside the build timer",
-    ("l3d", "qdrant_dense_pq"): "builds its HNSW index in the background as points arrive, and the wait for it is inside the build timer",
+    (
+        "l3d",
+        "qdrant_dense",
+    ): "builds its HNSW index in the background as points arrive, and the wait for it is inside the build timer",
+    (
+        "l3d",
+        "qdrant_dense_int8",
+    ): "builds its HNSW index in the background as points arrive, and the wait for it is inside the build timer",
+    (
+        "l3d",
+        "qdrant_dense_pq",
+    ): "builds its HNSW index in the background as points arrive, and the wait for it is inside the build timer",
     ("l3d", "sqlite_vec_dense"): "has no separate index: `vec0` is a brute-force table",
     ("l3d", "sqlite_vec_dense_int8"): "has no separate index: `vec0` is a brute-force table",
     ("l3d", "surrealdb_dense"): "defines its index before the load, which builds it as rows arrive",
     # `RedisDense.build` runs FT.CREATE first and then HSETs every vector; `post_build` waits for the Query Engine's background workers.
-    ("l3d", "redis_dense"): "creates its index before the load (`FT.CREATE`), so the Query Engine indexes every `HSET` as it arrives, and the wait for its background workers to drain is inside the build timer",
+    (
+        "l3d",
+        "redis_dense",
+    ): "creates its index before the load (`FT.CREATE`), so the Query Engine indexes every `HSET` as it arrives, and the wait for its background workers to drain is inside the build timer",
     # #131 item 3. Lucene builds a graph per segment while
     # documents are indexed and the force-merge rebuilds it into one.
-    ("l3d", "elasticsearch_dense"): "builds its HNSW per segment as documents are indexed, and the refresh and the force-merge into one segment, which rebuilds the graph, are inside the build timer",
-    ("l3d", "cratedb_dense"): "builds its HNSW per segment (Lucene) as documents are indexed, and the refresh and the OPTIMIZE into one segment, which rebuilds the graph, are inside the build timer",
-    ("l3d", "elasticsearch_dense_int8"): "builds its HNSW per segment as documents are indexed, and the refresh and the force-merge into one segment, which rebuilds the graph, are inside the build timer",
+    (
+        "l3d",
+        "elasticsearch_dense",
+    ): "builds its HNSW per segment as documents are indexed, and the refresh and the force-merge into one segment, which rebuilds the graph, are inside the build timer",
+    (
+        "l3d",
+        "cratedb_dense",
+    ): "builds its HNSW per segment (Lucene) as documents are indexed, and the refresh and the OPTIMIZE into one segment, which rebuilds the graph, are inside the build timer",
+    (
+        "l3d",
+        "elasticsearch_dense_int8",
+    ): "builds its HNSW per segment as documents are indexed, and the refresh and the force-merge into one segment, which rebuilds the graph, are inside the build timer",
 }
 # EMPTY (CAMPAIGN section 7 row 44): DuckDB VSS and ArangoDB
 # now time their load and their index as two timers, as the split arms do,
@@ -1366,25 +1448,25 @@ def check_phase_split(rows):
         arms = lanes[lane]
         split = [b for b, st in arms.items() if st[1]]
         if not split:
-            print(f"  n/a    {lane}: no arm splits, so there is nothing to be "
-                  f"inconsistent about ({len(arms)} arm(s))")
+            print(f"  n/a    {lane}: no arm splits, so there is nothing to be inconsistent about ({len(arms)} arm(s))")
             continue
-        disclosed = sorted(b for b, st in arms.items()
-                           if not st[1] and not st[2] and (lane, b) in PHASE_SPLIT_DISCLOSED)
-        missing = sorted(b for b, st in arms.items()
-                         if not st[1] and not st[2] and (lane, b) not in PHASE_SPLIT_DISCLOSED)
+        disclosed = sorted(
+            b for b, st in arms.items() if not st[1] and not st[2] and (lane, b) in PHASE_SPLIT_DISCLOSED
+        )
+        missing = sorted(
+            b for b, st in arms.items() if not st[1] and not st[2] and (lane, b) not in PHASE_SPLIT_DISCLOSED
+        )
         if missing:
-            print(f"  FAIL   {lane}: {len(split)} of {len(arms)} arms split ingest "
-                  f"from index; these do not, and declare no reason: "
-                  f"{', '.join(missing)}")
+            print(
+                f"  FAIL   {lane}: {len(split)} of {len(arms)} arms split ingest from index; these do not, and declare no reason: {', '.join(missing)}"
+            )
             bad += len(missing)
         else:
             declared = [b for b, st in arms.items() if not st[1] and st[2]]
             extra = f", {len(declared)} declared with no separate index phase" if declared else ""
             if disclosed:
                 extra += f", {len(disclosed)} disclosed on the page ({', '.join(disclosed)})"
-            print(f"  ok     {lane}: all {len(arms)} arm(s) accounted for "
-                  f"({len(split)} split{extra})")
+            print(f"  ok     {lane}: all {len(arms)} arm(s) accounted for ({len(split)} split{extra})")
     return bad
 
 
@@ -1393,12 +1475,14 @@ def _durability_classes_required(lane, backend):
     runner.ARM_RUNS declares runs one class of this lane (CAMPAIGN row 69: the image-defaults arm runs the relaxed
     class only, so asking it for a strict cell would fail the landing of the last stage for a cell nobody queued)."""
     import runner
+
     declared = (runner.ARM_RUNS.get(backend, {}).get(lane) or {}).get("durability")
     return {declared} if declared in ("relaxed", "strict") else {"relaxed", "strict"}
 
 
 def check_durability(rows):
     import bench_common
+
     print("=== F10: durability class and instrument per table ===")
     inst_rows = [r for r in rows if str(r.get("instrument") or "") == publish_instrument.PUBLISH_INSTRUMENT]
     if not inst_rows:
@@ -1407,7 +1491,7 @@ def check_durability(rows):
     bad = 0
     unverified = set()
     no_setting = set()
-    seen_classes = collections.defaultdict(set)   # (lane, scale, workload, backend) -> classes
+    seen_classes = collections.defaultdict(set)  # (lane, scale, workload, backend) -> classes
     for r in inst_rows:
         d = str(r.get("durability") or "")
         # THE TWO THINGS A ROW NOW SAYS (DECISIONS #90): the class the CELL
@@ -1425,7 +1509,8 @@ def check_durability(rows):
         else:
             seen_classes[key].add(asked)
         if got is None:
-            print(f"  FAIL {where}: 2026-11 row records no durability"); bad += 1
+            print(f"  FAIL {where}: 2026-11 row records no durability")
+            bad += 1
             continue
         if r.get("durability_no_setting"):
             # An engine with no knob reports the same string in both classes,
@@ -1433,21 +1518,22 @@ def check_durability(rows):
             # one number in both columns rather than comparing its strict
             # number against everyone else's relaxed one.
             if r.get("backend") not in STRICT_ALLOWED | UNVERIFIED_ALLOWED | RELAXED_ONLY_ALLOWED:
-                print(f"  FAIL {where}: declares no durability setting but is not "
-                      f"one of the named exceptions"); bad += 1
+                print(f"  FAIL {where}: declares no durability setting but is not one of the named exceptions")
+                bad += 1
             if got == "unverified":
                 unverified.add(r.get("backend"))
             continue
         if got == "unverified" and r.get("backend") not in UNVERIFIED_ALLOWED:
-            print(f"  FAIL {where}: '{d}' -- an unchecked default on an engine "
-                  f"that is not one of the named exceptions"); bad += 1
+            print(f"  FAIL {where}: '{d}' -- an unchecked default on an engine that is not one of the named exceptions")
+            bad += 1
         elif got == "unverified":
             unverified.add(r.get("backend"))
         elif got != asked:
-            print(f"  FAIL {where}: the cell asked for the {asked} class and the "
-                  f"engine reports '{d}', which is {got}"); bad += 1
+            print(f"  FAIL {where}: the cell asked for the {asked} class and the engine reports '{d}', which is {got}")
+            bad += 1
         elif "NOT the #" in d:
-            print(f"  FAIL {where}: the server answered '{d}'"); bad += 1
+            print(f"  FAIL {where}: the server answered '{d}'")
+            bad += 1
 
     # BOTH CLASSES ON THE WRITE CELLS (DECISIONS #90). "Every timed write
     # operation runs twice, once with each setting." A write cell that exists
@@ -1460,17 +1546,21 @@ def check_durability(rows):
             continue
         missing = _durability_classes_required(lane, backend) - classes
         if missing:
-            print(f"  FAIL {lane} {scale} {workload} {backend}: a timed write cell "
-                  f"in only the {sorted(classes)} class; #90 runs it at both "
-                  f"(missing {sorted(missing)})")
+            print(
+                f"  FAIL {lane} {scale} {workload} {backend}: a timed write cell "
+                f"in only the {sorted(classes)} class; #90 runs it at both "
+                f"(missing {sorted(missing)})"
+            )
             bad += 1
     # The two data-dependent time-series shapes must agree across engines
     # (l4_tsbs records the counts; a query that returned a different number
     # of rows measured a different question).
     # ...and the document analytics shapes, per scale (the three
     # queries return a fixed count only if every engine grouped the same way).
-    for lane, fields in (("l4", ("q_groupby_rows", "q_high_rows")),
-                         ("l1tpc", ("top_parts_rows", "ship_mode_rows", "by_month_rows"))):
+    for lane, fields in (
+        ("l4", ("q_groupby_rows", "q_high_rows")),
+        ("l1tpc", ("top_parts_rows", "ship_mode_rows", "by_month_rows")),
+    ):
         for qn in fields:
             got = {}
             for r in inst_rows:
@@ -1481,19 +1571,22 @@ def check_durability(rows):
                 per_scale.setdefault(sc, {})[n] = sorted(bes)
             for sc, d in per_scale.items():
                 if len(d) > 1:
-                    print(f"  FAIL {lane} {sc} {qn} disagrees across engines: {d}"); bad += 1
+                    print(f"  FAIL {lane} {sc} {qn} disagrees across engines: {d}")
+                    bad += 1
     if unverified:
-        print(f"  NAMED EXCEPTION: {sorted(unverified)} run at an engine default "
-              f"this project could not establish; their rows and tables say so "
-              f"(FAIRNESS F10)")
+        print(
+            f"  NAMED EXCEPTION: {sorted(unverified)} run at an engine default this project could not establish; their rows and tables say so (FAIRNESS F10)"
+        )
     if no_setting:
-        print(f"  NO SETTING: {sorted(no_setting)} have no durability knob "
-              f"(each straced rather than assumed); they run once and the page "
-              f"prints that one number in both columns (DECISIONS #90)")
+        print(
+            f"  NO SETTING: {sorted(no_setting)} have no durability knob "
+            f"(each straced rather than assumed); they run once and the page "
+            f"prints that one number in both columns (DECISIONS #90)"
+        )
     if not bad:
-        print(f"  ok: {len(inst_rows)} 2026-11 rows, every durability recorded, "
-              f"in the class the cell asked for, and both classes present on "
-              f"every write cell")
+        print(
+            f"  ok: {len(inst_rows)} 2026-11 rows, every durability recorded, in the class the cell asked for, and both classes present on every write cell"
+        )
     return bad
 
 
@@ -1510,6 +1603,7 @@ def check_overrides(rows):
     sentence half.
     """
     import override_registry as OV
+
     print("=== F15: every disclosed override is stamped on the rows that ran it ===")
     allowed = []
     bad_list, judged = OV.stamp_findings(rows, allowed=allowed)
@@ -1567,7 +1661,6 @@ def main():
         print("the same thing. See FAIRNESS.md for the contract and the")
         print("standing list of known violations.")
     return 1 if bad else 0
-
 
 
 # ---------------------------------------------------------------------------
@@ -1632,9 +1725,8 @@ def report_producers(rows):
             print(f"         {lane:6} {str(scale):8} {str(be):30} producer={prod}")
         print("         Bespoke drivers investigate, lane scripts publish.")
     if unstamped:
-        seen = collections.Counter(f"{l}/{s}" for l, _, s in unstamped)
-        print(f"  {len(unstamped)} row(s) carry no producer at all "
-              f"(predate the stamp): {dict(list(seen.items())[:6])}")
+        seen = collections.Counter(f"{ln_}/{s}" for ln_, _, s in unstamped)
+        print(f"  {len(unstamped)} row(s) carry no producer at all (predate the stamp): {dict(list(seen.items())[:6])}")
         print("    Not passed and not failed: unstamped is the population that")
         print("    needs looking at, which is why silence is not a pass here.")
     if not violations and not unstamped:

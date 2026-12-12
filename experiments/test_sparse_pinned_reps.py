@@ -6,6 +6,7 @@ sparse table refused. The count is now `mp_builds()` (BENCH_MP_BUILDS, default 3
 
 Plain functions with `unittest.mock`, no pytest fixture: run under pytest or as `python test_sparse_pinned_reps.py`.
 """
+
 import contextlib
 import io
 import os
@@ -28,16 +29,30 @@ def _rows(per_tier, builds=("jvm",), tiers=TIERS, short=None):
         for t in tiers:
             n = short[2] if short and short[:2] == (b, t) else per_tier
             for rep in range(1, n + 1):
-                out.append({"lane": "l3s", "backend": ARM, "scale": t, "rep": rep, "engine_commit": PIN, "engine_version": "26.11.1",
-                            "engine_backend": b})
+                out.append(
+                    {
+                        "lane": "l3s",
+                        "backend": ARM,
+                        "scale": t,
+                        "rep": rep,
+                        "engine_commit": PIN,
+                        "engine_version": "26.11.1",
+                        "engine_backend": b,
+                    }
+                )
     return out
 
 
 def _call(rows, bench_mp_builds=None, build=None):
     """(result of _pinned_sparse_rows, stderr text) with the pin set, BENCH_MP_BUILDS set or removed, and load_canonical replaced."""
     import make_paper_tables as M
+
     err = io.StringIO()
-    with mock.patch.dict(os.environ), mock.patch.object(M, "load_canonical", lambda: rows), contextlib.redirect_stderr(err):
+    with (
+        mock.patch.dict(os.environ),
+        mock.patch.object(M, "load_canonical", lambda: rows),
+        contextlib.redirect_stderr(err),
+    ):
         os.environ["BENCH_ENGINE_COMMIT"] = PIN
         os.environ.pop("BENCH_MP_BUILDS", None)
         os.environ.pop("BENCH_ENGINE_BACKEND", None)
@@ -89,8 +104,9 @@ def test_a_bad_count_refuses_and_names_the_variable():
 
 def test_the_guard_holds_no_literal_five():
     import re
+
     src = (HERE / "make_paper_tables.py").read_text(encoding="utf-8")
-    body = src[src.index("def _pinned_sparse_rows"):src.index("def _sparse_2681_rows")]
+    body = src[src.index("def _pinned_sparse_rows") : src.index("def _sparse_2681_rows")]
     assert not re.search(r"<\s*5\b|==\s*5\b|>=\s*5\b", body), "a literal 5 is still compared in _pinned_sparse_rows"
 
 

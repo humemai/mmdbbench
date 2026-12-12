@@ -10,6 +10,7 @@ The ids `G01` to `G09` are ours and sequential inside the lanes (docs/naming.md)
 design 3.5 and run on the lane's five tables; the `suite` field names the suite ids the shape stands for once the pinned LDBC files are loaded (#340). No cell
 here is an LDBC SNB or LSQB query, and no figure of this kit is called an LDBC benchmark result.
 """
+
 import os
 import statistics
 import sys
@@ -32,30 +33,102 @@ LANE_OLTP, LANE_OLAP = "graph_oltp", "graph_olap"
 
 # id, lane, name, logical definition, suite shape, evidence (design 3.5 table), parameters, oracle method
 CELLS = [
-    ("G01", LANE_OLTP, "friends of a person", "one person and its neighbours (1 hop): friend and friendship date, newest first, then id",
-     "Interactive v1 IS3", "survey (neighbour lookup), measured (read share)", "person", "friends_of"),
-    ("G02", LANE_OLTP, "named persons within 3 hops", "the persons within 3 hops of a person with a given first name: id and distance, nearest first, then id, 20 at most",
-     "Interactive v1 IC1", "designed", "person_name", "friends_within_3_named"),
-    ("G03", LANE_OLTP, "shortest path length", f"the length of the shortest path between two persons over friendships, searched to {data.MAX_DEPTH} hops, -1 when there is none",
-     "Interactive v1 IC13", "survey", "pair", "shortest_path_length"),
-    ("G04", LANE_OLTP, "reachable within 4 hops", "how many persons are reachable from a person within 4 hops, the person excluded (a bounded variable-length pattern)",
-     "none; IC1 is the nearest (design 8.2, question 5)", "survey, designed", "person", "reachable_within_4"),
-    ("G05", LANE_OLTP, "messages of the friends", "the 10 friends of a person with the most messages: friend and message count, most first, then id",
-     "Interactive v1 IC3 to IC9 (aggregation over neighbours)", "designed", "person", "friend_message_counts"),
-    ("G06", LANE_OLAP, "triangles", "the number of triangles of the friendship graph (each counted once)",
-     "LSQB Q1 to Q9 (a cyclic pattern)", "survey, designed", "none", "triangle_count"),
-    ("G07", LANE_OLAP, "two-hop paths", "the number of paths a-b-c over friendships with a different from c (a chain pattern)",
-     "LSQB Q1 to Q9 (a chain pattern)", "survey, designed", "none", "two_hop_paths"),
-    ("G08", LANE_OLAP, "tag co-occurrence", "the 10 pairs of tags that occur together on the most messages: tag, tag, messages, most first, then the tags",
-     "BI (aggregation over a pattern)", "designed", "none", "tag_cooccurrence_top"),
-    ("G09", LANE_OLAP, "messages per city", "per city: the persons that live there and the messages they wrote, by city",
-     "BI (aggregation over the whole graph)", "designed", "none", "messages_per_city"),
+    (
+        "G01",
+        LANE_OLTP,
+        "friends of a person",
+        "one person and its neighbours (1 hop): friend and friendship date, newest first, then id",
+        "Interactive v1 IS3",
+        "survey (neighbour lookup), measured (read share)",
+        "person",
+        "friends_of",
+    ),
+    (
+        "G02",
+        LANE_OLTP,
+        "named persons within 3 hops",
+        "the persons within 3 hops of a person with a given first name: id and distance, nearest first, then id, 20 at most",
+        "Interactive v1 IC1",
+        "designed",
+        "person_name",
+        "friends_within_3_named",
+    ),
+    (
+        "G03",
+        LANE_OLTP,
+        "shortest path length",
+        f"the length of the shortest path between two persons over friendships, searched to {data.MAX_DEPTH} hops, -1 when there is none",
+        "Interactive v1 IC13",
+        "survey",
+        "pair",
+        "shortest_path_length",
+    ),
+    (
+        "G04",
+        LANE_OLTP,
+        "reachable within 4 hops",
+        "how many persons are reachable from a person within 4 hops, the person excluded (a bounded variable-length pattern)",
+        "none; IC1 is the nearest (design 8.2, question 5)",
+        "survey, designed",
+        "person",
+        "reachable_within_4",
+    ),
+    (
+        "G05",
+        LANE_OLTP,
+        "messages of the friends",
+        "the 10 friends of a person with the most messages: friend and message count, most first, then id",
+        "Interactive v1 IC3 to IC9 (aggregation over neighbours)",
+        "designed",
+        "person",
+        "friend_message_counts",
+    ),
+    (
+        "G06",
+        LANE_OLAP,
+        "triangles",
+        "the number of triangles of the friendship graph (each counted once)",
+        "LSQB Q1 to Q9 (a cyclic pattern)",
+        "survey, designed",
+        "none",
+        "triangle_count",
+    ),
+    (
+        "G07",
+        LANE_OLAP,
+        "two-hop paths",
+        "the number of paths a-b-c over friendships with a different from c (a chain pattern)",
+        "LSQB Q1 to Q9 (a chain pattern)",
+        "survey, designed",
+        "none",
+        "two_hop_paths",
+    ),
+    (
+        "G08",
+        LANE_OLAP,
+        "tag co-occurrence",
+        "the 10 pairs of tags that occur together on the most messages: tag, tag, messages, most first, then the tags",
+        "BI (aggregation over a pattern)",
+        "designed",
+        "none",
+        "tag_cooccurrence_top",
+    ),
+    (
+        "G09",
+        LANE_OLAP,
+        "messages per city",
+        "per city: the persons that live there and the messages they wrote, by city",
+        "BI (aggregation over the whole graph)",
+        "designed",
+        "none",
+        "messages_per_city",
+    ),
 ]
 BY_ID = {c[0]: dict(zip(("id", "lane", "name", "logical", "suite", "evidence", "params", "oracle"), c)) for c in CELLS}
 QUERIES = [c[0] for c in CELLS]
 OLTP = [q for q in QUERIES if BY_ID[q]["lane"] == LANE_OLTP]
 OLAP = [q for q in QUERIES if BY_ID[q]["lane"] == LANE_OLAP]
-WRITES = set()          # the insert cells of graph OLTP: registered in PREREG section 5, not here yet
+WRITES = set()  # the insert cells of graph OLTP: registered in PREREG section 5, not here yet
 
 
 def scale_name(profile):
@@ -63,7 +136,11 @@ def scale_name(profile):
 
 
 def cell_list(backends, scale):
-    return [{"backend": b, "lane": BY_ID[q]["lane"], "scale": scale, "workload": q, "durability_class": bc.NO_CLASS} for b in backends for q in QUERIES]
+    return [
+        {"backend": b, "lane": BY_ID[q]["lane"], "scale": scale, "workload": q, "durability_class": bc.NO_CLASS}
+        for b in backends
+        for q in QUERIES
+    ]
 
 
 def is_check_cell(cell):
@@ -84,6 +161,7 @@ def call(eng, form, qid, binding):
 
 
 # ---------------------------------------------------------------- the queries
+
 
 def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=core.W_TIMED):
     """One cold execution of every binding (answers checked, median printed as `cold_ms`), then W timed executions of every binding; the figure is the median
@@ -112,9 +190,21 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
             res.append(r)
         ok_last = all(data.equal(r, e) for r, e in zip(res, exp))
         rows_n = [len(r) for r in res]
-    row.update({"iters": len(times), "bindings": len(binds), "w_reduced": reps != w, "cold_ms": statistics.median(cold) * 1000, "answer_ok": bool(ok_last),
-                "answer_cold_ok": bool(ok_cold), "answer_rows": rows_n, "metrics": {"median_ms": statistics.median(times)}, "median_ms": statistics.median(times),
-                "min_ms": min(times), "max_ms": max(times)})
+    row.update(
+        {
+            "iters": len(times),
+            "bindings": len(binds),
+            "w_reduced": reps != w,
+            "cold_ms": statistics.median(cold) * 1000,
+            "answer_ok": bool(ok_last),
+            "answer_cold_ok": bool(ok_cold),
+            "answer_rows": rows_n,
+            "metrics": {"median_ms": statistics.median(times)},
+            "median_ms": statistics.median(times),
+            "min_ms": min(times),
+            "max_ms": max(times),
+        }
+    )
     return row
 
 
@@ -122,7 +212,9 @@ def execute(cell, eng, store, run_dir, forms, params, golden, claim_cpus, emit):
     """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row)."""
     wl = cell["workload"]
     if cell["durability_class"] != bc.NO_CLASS and cell["durability_class"] != eng.durability:
-        raise ValueError(f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}")
+        raise ValueError(
+            f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}"
+        )
 
     def body(row, on_cap):
         row["generator_kind"] = params.get("generator", {}).get("kind")
@@ -131,7 +223,14 @@ def execute(cell, eng, store, run_dir, forms, params, golden, claim_cpus, emit):
         row["exec_t0"] = time.time()
         f = forms.get(wl, {})
         if not f.get("form"):
-            row.update({"outcome": f.get("outcome", "not run"), "error": f.get("error", "no form was qualified"), "tried": f.get("tried"), "metrics": {}})
+            row.update(
+                {
+                    "outcome": f.get("outcome", "not run"),
+                    "error": f.get("error", "no form was qualified"),
+                    "tried": f.get("tried"),
+                    "metrics": {},
+                }
+            )
             return
         row.update({"form": f["form"], "form_outcome": f["outcome"]})
         run_query(eng, cell, f["form"], params, golden, row, on_cap)
@@ -141,6 +240,7 @@ def execute(cell, eng, store, run_dir, forms, params, golden, claim_cpus, emit):
 
 
 # ---------------------------------------------------------------- qualify: pick the form of each cell, untimed
+
 
 def qualify_query(eng, q, params, golden, classify):
     """Try the engine's forms of one cell in order on the first binding; the first with a right answer wins (`answered` for the first form, `rewrite` for a

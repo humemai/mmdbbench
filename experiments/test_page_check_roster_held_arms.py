@@ -1,6 +1,7 @@
 """page_check._roster_arms for the dense lane owes the arms the landing holds, not the constant list of the n=5 plan (humemai/mmdbbench#70).
 
 Light: no files but an empty pinned results directory. Run with pytest, or as plain functions from this directory."""
+
 import os
 import sys
 import tempfile
@@ -36,9 +37,19 @@ def _owed(arms=None):
 def test_a_landing_that_holds_three_arms_owes_those_and_not_the_int8_siblings():
     owed = _owed("fp32,qdrant,duckvss")
     assert {"arcadedb_dense_embedded", "qdrant_dense", "duckdb_vss_dense"} <= owed
-    assert not owed & {"qdrant_dense_int8", "arcadedb_dense_server_int8", "sqlite_vec_dense_int8", "arcadedb_dense_server"}, sorted(owed)
+    assert not owed & {
+        "qdrant_dense_int8",
+        "arcadedb_dense_server_int8",
+        "sqlite_vec_dense_int8",
+        "arcadedb_dense_server",
+    }, sorted(owed)
 
 
 def test_the_default_landing_owes_the_int8_siblings_as_before():
     owed = _owed()
-    assert {"qdrant_dense_int8", "arcadedb_dense_server_int8", "sqlite_vec_dense_int8", "arcadedb_dense_server"} <= owed, sorted(owed)
+    assert {
+        "qdrant_dense_int8",
+        "arcadedb_dense_server_int8",
+        "sqlite_vec_dense_int8",
+        "arcadedb_dense_server",
+    } <= owed, sorted(owed)

@@ -1,10 +1,9 @@
 """Memory per phase (instrument 2026-11, #352): parsers on synthetic input, the lane and host handshake, and that a row from before 2026-11 has nothing new."""
-import io
-import json
+
 import os
+import re
 import subprocess
 import sys
-import threading
 
 import pytest
 
@@ -42,14 +41,22 @@ PAR = """ PSYoungGen      total 1000K, used 100K [0x0, 0x1)
 
 
 def test_parsers():
-    assert mp.parse_memory_stat(STAT) == {"anon": 1048576, "file": 2097152, "kernel": 4096, "slab": 1024,
-                                          "shmem": 524288, "file_mapped": 8192}
+    assert mp.parse_memory_stat(STAT) == {
+        "anon": 1048576,
+        "file": 2097152,
+        "kernel": 4096,
+        "slab": 1024,
+        "shmem": 524288,
+        "file_mapped": 8192,
+    }
     assert mp.parse_smaps_rollup(SMAPS) == {"rss": 20480 * 1024, "anon": 12288 * 1024}
     assert mp.parse_heap_info(G1_17) == {"used": 12345 * 1024, "committed": 262144 * 1024}
     assert mp.parse_heap_info(G1_21) == {"used": 12345 * 1024, "committed": 262144 * 1024}
     assert mp.parse_heap_info(PAR) == {"used": 400 * 1024, "committed": 3000 * 1024}
     assert mp.parse_heap_info(" ZHeap           used 28M, capacity 64M, max capacity 8192M") == {
-        "used": 28 * 1048576, "committed": 64 * 1048576}
+        "used": 28 * 1048576,
+        "committed": 64 * 1048576,
+    }
     assert mp.parse_heap_info("nothing here") == {}
     assert mp.parse_nmt_other("-   Other (reserved=100KB, committed=64KB)") == 64 * 1024
     assert mp.parse_nmt_other("Native memory tracking is not enabled") is None
@@ -91,9 +98,11 @@ def _mini_sysfs(tmp_path):
 
 
 def test_io_stat_is_summed_over_unrelated_devices(tmp_path):
-    empty = str(tmp_path / "no-sysfs")                 # no relation info at all: every listed device is counted
+    empty = str(tmp_path / "no-sysfs")  # no relation info at all: every listed device is counted
     assert mp.parse_io_stat("8:0 rbytes=1024 wbytes=2048 rios=1 wios=2\n259:0 rbytes=1 wbytes=2 dbytes=0\n", empty) == {
-        "rbytes": 1025, "wbytes": 2050}
+        "rbytes": 1025,
+        "wbytes": 2050,
+    }
     assert mp.parse_io_stat("", empty) == {"rbytes": 0, "wbytes": 0}
     assert mp.parse_io_stat("\n\n", empty) == {"rbytes": 0, "wbytes": 0}
 
@@ -120,7 +129,7 @@ def test_io_stat_two_layer_stack(tmp_path):
     sysfs = tmp_path / "sys2"
     _block(sysfs, "259:0", "nvme0n1")
     _block(sysfs, "252:0", "dm-0", slaves=["nvme0n1"])
-    _block(sysfs, "252:1", "dm-1", slaves=["dm-0"])       # LUKS on LVM on the disk
+    _block(sysfs, "252:1", "dm-1", slaves=["dm-0"])  # LUKS on LVM on the disk
     text = "259:0 rbytes=1 wbytes=1\n252:0 rbytes=1 wbytes=1\n252:1 rbytes=1 wbytes=1\n"
     assert mp.parse_io_stat(text, str(sysfs)) == {"rbytes": 1, "wbytes": 1}
 
@@ -128,7 +137,7 @@ def test_io_stat_two_layer_stack(tmp_path):
 def test_io_stat_without_sysfs_info_counts_every_device(tmp_path):
     # the old behaviour, and the documented fallback: with nothing known about the devices, no bytes are dropped
     assert mp.parse_io_stat(MINI_IO_STAT, str(tmp_path / "missing")) == {"rbytes": 0, "wbytes": 2 * 8691597312}
-    partial = tmp_path / "partial"                        # sysfs knows the NVMe only: 252:0 has no entry, so no relation is found
+    partial = tmp_path / "partial"  # sysfs knows the NVMe only: 252:0 has no entry, so no relation is found
     _block(partial, "259:0", "nvme0n1")
     assert mp.parse_io_stat(MINI_IO_STAT, str(partial)) == {"rbytes": 0, "wbytes": 2 * 8691597312}
 
@@ -141,10 +150,11 @@ def test_io_stat_tolerates_bad_input(tmp_path):
 
 def test_runner_read_io_stat_uses_the_stacked_rule(tmp_path):
     import runner as RN
+
     sysfs = _mini_sysfs(tmp_path)
     cg = tmp_path / "cg"
     cg.mkdir()
-    assert RN.read_io_stat(str(cg), sysfs) == {}                     # no io.stat: empty, as before
+    assert RN.read_io_stat(str(cg), sysfs) == {}  # no io.stat: empty, as before
     (cg / "io.stat").write_text(MINI_IO_STAT)
     assert RN.read_io_stat(str(cg), sysfs) == {"rbytes": 0, "wbytes": 8691597312}
     (cg / "io.stat").write_text("")
@@ -193,13 +203,13 @@ def test_embedded_cell_fields(tmp_path):
     row = _drive(host, ["build-start", "build-done", "post-build-done", "warmup-done", "queries-done", "close-start"])
     assert row["mem_probe_phases"] == "load,index_build,warmup,queries,idle"
     for ph in mp.PHASES:
-        assert row[f"mem_{ph}_owned_mib"] == 1.5          # anon 1 MiB + shmem 0.5 MiB
+        assert row[f"mem_{ph}_owned_mib"] == 1.5  # anon 1 MiB + shmem 0.5 MiB
         assert row[f"mem_{ph}_anon_mib"] == 1.0 and row[f"mem_{ph}_shmem_mib"] == 0.5
         assert row[f"mem_{ph}_file_mib"] == 2.0
         assert row[f"mem_{ph}_client_owned_mib"] == 1.5
         assert f"mem_{ph}_server_owned_mib" not in row
-        assert f"jvm_{ph}_used_after_gc_mib" not in row      # no JVM in this process
-    assert "proc_load_anon_mib" in row                    # embedded: the process's own smaps
+        assert f"jvm_{ph}_used_after_gc_mib" not in row  # no JVM in this process
+    assert "proc_load_anon_mib" in row  # embedded: the process's own smaps
     assert row["phase_probe_s"] >= 0 and "phase_probe_error" not in row
     assert not os.path.exists(host.dir)
 
@@ -213,7 +223,7 @@ def test_served_jvm_cell(tmp_path):
         if argv[0] == "sh" and "readlink" in argv[2]:
             return 0, "7 /opt/java/bin\n"
         if argv[0] == "sh":
-            return 0, "2048\n"            # the WAL script: 2048 KiB found
+            return 0, "2048\n"  # the WAL script: 2048 KiB found
         if argv[-1] == "GC.run":
             return 0, "ok"
         if argv[-1] == "GC.heap_info":
@@ -223,26 +233,30 @@ def test_served_jvm_cell(tmp_path):
     host = mp.HostProbe("r2", str(tmp_path / "raw"), exec_fn=fake_exec)
     host.docker_args()
     (tmp_path / "srv" / "io.stat").write_text("8:0 rbytes=1048576 wbytes=0\n")
-    host.start([("server", FakeSampler("s")), ("client", FakeSampler("c"))],
-               lambda cid: {"s": srv, "c": cli}[cid],
-               lambda cid: {"disk_mb": {"s": 130.0, "c": 5.0}[cid]})
+    host.start(
+        [("server", FakeSampler("s")), ("client", FakeSampler("c"))],
+        lambda cid: {"s": srv, "c": cli}[cid],
+        lambda cid: {"disk_mb": {"s": 130.0, "c": 5.0}[cid]},
+    )
     (tmp_path / "srv" / "io.stat").write_text("8:0 rbytes=3145728 wbytes=5242880\n")
     row = _drive(host, ["build-done", "close-start"], row={"server_disk_baseline_mb": 30.0, "server_disk_mb": 100.0})
-    assert row["disk_load_mib"] == 130.0 and row["disk_load_data_mib"] == 100.0     # the engine's side, less its empty start
+    assert (
+        row["disk_load_mib"] == 130.0 and row["disk_load_data_mib"] == 100.0
+    )  # the engine's side, less its empty start
     assert row["disk_load_wal_mib"] == 2.0
-    assert row["io_load_read_mib"] == 2.0 and row["io_load_write_mib"] == 5.0        # a difference of two counters
-    assert row["io_queries_read_mib"] == 0.0                                          # nothing moved since
+    assert row["io_load_read_mib"] == 2.0 and row["io_load_write_mib"] == 5.0  # a difference of two counters
+    assert row["io_queries_read_mib"] == 0.0  # nothing moved since
     assert row["disk_close_mib"] == 100.0 and row["disk_close_data_mib"] == 70.0
-    assert row["mem_load_owned_mib"] == 3.5               # (1 + 0.5) client + 2 server
+    assert row["mem_load_owned_mib"] == 3.5  # (1 + 0.5) client + 2 server
     assert row["mem_load_server_owned_mib"] == 2.0 and row["mem_load_client_owned_mib"] == 1.5
-    assert row["jvm_load_used_mib"] == 12.1 and "jvm_load_used_after_gc_mib" not in row      # load: no GC was forced
+    assert row["jvm_load_used_mib"] == 12.1 and "jvm_load_used_after_gc_mib" not in row  # load: no GC was forced
     assert row["jvm_queries_used_after_gc_mib"] == 12.1 and row["jvm_idle_used_after_gc_mib"] == 12.1
     assert row["jvm_forced_gc_phases"] == "queries,idle"
     assert sum(1 for a in calls if a[-1] == "GC.run") == 2
     assert row["jvm_load_committed_mib"] == 256.0
-    assert "jvm_load_direct_mib" not in row               # native memory tracking off
+    assert "jvm_load_direct_mib" not in row  # native memory tracking off
     assert row["jvm_probe_source"] == "jcmd"
-    assert "proc_load_anon_mib" not in row                # the engine is in the server, not the lane's process
+    assert "proc_load_anon_mib" not in row  # the engine is in the server, not the lane's process
     # the JVM is found once, then jcmd runs GC.run before GC.heap_info every time
     assert sum(1 for a in calls if a[0] == "sh" and "readlink" in a[2]) == 1
     assert ["/opt/java/bin/jcmd", "7", "GC.run"] in calls
@@ -289,12 +303,13 @@ def test_lane_gives_up_when_nobody_answers(tmp_path, monkeypatch):
     lane = mp.LaneProbe(str(tmp_path))
     lane.on_mark("build-done")
     assert lane.dead
-    lane.on_mark("close-start")      # silent from here on, no wait
+    lane.on_mark("close-start")  # silent from here on, no wait
     assert lane.seq == 1
 
 
 # ---------------------------------------------------------------------------
 # the probe is part of the instrument
+
 
 def _py(code, **env):
     e = {k: v for k, v in os.environ.items() if k not in ("BENCH_INSTRUMENT", "BENCH_MEMPROBE_DIR")}
@@ -303,18 +318,22 @@ def _py(code, **env):
 
 
 def test_phase_marks_import_nothing_without_a_probe_dir():
-    code = ("import sys, io, bench_common as b\n"
-            "cls = getattr(b, 'PhaseBeat')\n"
-            "p = cls(out=io.StringIO()); p.mark('build-done'); p.mark('close-start')\n"
-            "print('memory_probe' in sys.modules)\n")
+    code = (
+        "import sys, io, bench_common as b\n"
+        "cls = getattr(b, 'PhaseBeat')\n"
+        "p = cls(out=io.StringIO()); p.mark('build-done'); p.mark('close-start')\n"
+        "print('memory_probe' in sys.modules)\n"
+    )
     r = _py(code)
     assert r.returncode == 0, r.stderr
     assert r.stdout.split() == ["False"]
 
 
 def test_2611_enabled():
-    r = _py("import memory_probe as m; print(m.enabled(), m.HostProbe.maybe('x', '/tmp/x') is not None)",
-            BENCH_INSTRUMENT="2026-11")
+    r = _py(
+        "import memory_probe as m; print(m.enabled(), m.HostProbe.maybe('x', '/tmp/x') is not None)",
+        BENCH_INSTRUMENT="2026-11",
+    )
     assert r.stdout.split() == ["True", "True"], r.stderr
 
 
@@ -331,13 +350,14 @@ def test_runner_stamps_io_stat_dedup_where_it_builds_the_row():
     src = open(os.path.join(HERE, "runner.py")).read()
     assert src.count('"io_stat_dedup": 1,') == 1
     # in the one row literal that also writes the instrument, before any io_* field is assigned to it
-    row_start = src.index('row = {"run_id": run_id, "engine_commit"')
+    row_start = re.search(r'row = \{\s*"run_id": run_id,\s*"engine_commit"', src).start()
     assert row_start < src.index('"io_stat_dedup": 1,') < src.index('row[f"{name}_io_read_mib"]')
 
 
 def test_export_web_prints_the_per_phase_memory_column():
     pytest.importorskip("numpy")
     import export_web as ew
+
     cols = ew._metrics_for("l1tpc", {"metrics": [("x_ms", "x ms")]})
     assert cols[-1] == ew.MEM_PHASE_COLUMN
     assert ew._UNIT_DIVISOR[ew.MEM_PHASE_COLUMN[0]] == 1024.0
@@ -346,15 +366,53 @@ def test_export_web_prints_the_per_phase_memory_column():
 # ---------------------------------------------------------------------------
 # no forced GC right before a timed phase
 
-LANE_MARKS = {   # the PHASE markers of lane shapes, in order; "-start" markers of timed work are listed in TIMED
-    "docs": ["connect-start", "connect-done", "build-start", "build-done", "oltp-warmup-start", "oltp-warmup-done",
-             "new-order-start", "new-order-done", "close-start", "close-done"],
-    "dense": ["build-start", "build-done", "post-build-start", "post-build-done", "warmup-start", "warmup-done",
-              "queries-start", "queries-done", "close-start", "close-done"],
-    "dense_no_warmup": ["build-start", "build-done", "post-build-start", "post-build-done", "queries-start",
-                        "queries-done", "close-start", "close-done"],
-    "sparse": ["build-start", "build-done", "post-build-start", "post-build-done", "search-warmup-start",
-               "search-warmup-done", "search-start", "search-done", "close-start", "close-done"],
+LANE_MARKS = {  # the PHASE markers of lane shapes, in order; "-start" markers of timed work are listed in TIMED
+    "docs": [
+        "connect-start",
+        "connect-done",
+        "build-start",
+        "build-done",
+        "oltp-warmup-start",
+        "oltp-warmup-done",
+        "new-order-start",
+        "new-order-done",
+        "close-start",
+        "close-done",
+    ],
+    "dense": [
+        "build-start",
+        "build-done",
+        "post-build-start",
+        "post-build-done",
+        "warmup-start",
+        "warmup-done",
+        "queries-start",
+        "queries-done",
+        "close-start",
+        "close-done",
+    ],
+    "dense_no_warmup": [
+        "build-start",
+        "build-done",
+        "post-build-start",
+        "post-build-done",
+        "queries-start",
+        "queries-done",
+        "close-start",
+        "close-done",
+    ],
+    "sparse": [
+        "build-start",
+        "build-done",
+        "post-build-start",
+        "post-build-done",
+        "search-warmup-start",
+        "search-warmup-done",
+        "search-start",
+        "search-done",
+        "close-start",
+        "close-done",
+    ],
 }
 TIMED = {"new-order-start", "queries-start", "search-start", "payment-start", "query-q1-start"}
 
@@ -366,7 +424,7 @@ def test_no_forced_gc_right_before_a_timed_phase(lane):
         for ph in mp.phases_for_mark(m):
             if not mp.forces_gc(ph):
                 continue
-            later = marks[i + 1:]
+            later = marks[i + 1 :]
             # a forced GC is allowed only once no timed phase is left to run (idle follows queries at the same marker)
             assert not any(x in TIMED for x in later), f"{lane}: GC forced at {ph} ({m}) before {later}"
     # and the phases that precede a timed phase in these lanes are exactly the ones never forced
@@ -387,26 +445,40 @@ def test_lane_without_a_jvm_records_no_gc_phases(tmp_path):
 # ---------------------------------------------------------------------------
 # the dense lane's own phase sequence (2026-10-30 audit: 12 dense rows had mem_probe_phases=load,index_build,warmup)
 
+
 def _lane_marks_from_source(filename):
     """The PHASE markers a lane's main() emits, in source order, read from its source: `_beat.mark(x)` is `x`;
     `with _beat.phase(x)` is `x-start` at the `with` and `x-done` at its last line. Conditional marks are kept."""
     import ast
+
     with open(os.path.join(HERE, filename)) as fh:
         tree = ast.parse(fh.read())
     ev = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "mark" \
-                and isinstance(node.func.value, ast.Name) and node.func.value.id == "_beat" \
-                and node.args and isinstance(node.args[0], ast.Constant):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "mark"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "_beat"
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+        ):
             ev.append((node.lineno, node.col_offset, node.args[0].value))
         if isinstance(node, ast.With):
             for item in node.items:
                 c = item.context_expr
-                if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr == "phase" \
-                        and isinstance(c.func.value, ast.Name) and c.func.value.id == "_beat" \
-                        and c.args and isinstance(c.args[0], ast.Constant):
+                if (
+                    isinstance(c, ast.Call)
+                    and isinstance(c.func, ast.Attribute)
+                    and c.func.attr == "phase"
+                    and isinstance(c.func.value, ast.Name)
+                    and c.func.value.id == "_beat"
+                    and c.args
+                    and isinstance(c.args[0], ast.Constant)
+                ):
                     ev.append((node.lineno, node.col_offset, c.args[0].value + "-start"))
-                    ev.append((node.end_lineno, 10 ** 6, c.args[0].value + "-done"))
+                    ev.append((node.end_lineno, 10**6, c.args[0].value + "-done"))
     return [m for _, _, m in sorted(ev)]
 
 
@@ -420,4 +492,4 @@ def test_dense_lane_emits_the_close_mark_after_every_timed_mark():
     # everything timed (cold queries, beam sweep, mutation) is over before the probe sleeps and forces a GC
     for timed in ("queries-start", "queries-done", "beam-sweep-done", "mutate-insert-done"):
         assert timed in marks and marks.index(timed) < i, (timed, marks)
-    assert not any(m.endswith("-start") and m != "close-start" for m in marks[i + 1:]), marks[i:]
+    assert not any(m.endswith("-start") and m != "close-start" for m in marks[i + 1 :]), marks[i:]

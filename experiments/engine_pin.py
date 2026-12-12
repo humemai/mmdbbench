@@ -23,6 +23,7 @@ pin, and a batch with an ArcadeDB arm and no pin is refused. The comparator imag
 their `dbbench:<target>` names: their engines are pinned by `==` in build_images.sh or by digest in the Dockerfiles and are read back out of the
 images by version_pin_check.py --runtime; they do not move with the ArcadeDB release.
 """
+
 import json
 import os
 import re
@@ -82,7 +83,7 @@ def pin_from_wheel(path):
 
 
 def backend_from_wheel(path):
-    """"native" for arcadedb-<v>-*.whl, "jvm" for arcadedb_jvm-<v>-*.whl, "" for the older arcadedb_embedded wheel (or any other name).
+    """ "native" for arcadedb-<v>-*.whl, "jvm" for arcadedb_jvm-<v>-*.whl, "" for the older arcadedb_embedded wheel (or any other name).
 
     The build is part of the image tag since 26.11.1: one release has a native and a JVM wheel, and one tag cannot hold both.
     """
@@ -113,13 +114,17 @@ def check_image_tag(image, pin=None, backend=""):
     if tag.startswith(TARGET):
         m = re.fullmatch(rf"{TARGET}-({VERSION_RE})(?:-(native|jvm))?", tag)
         if not m:
-            return (f"{image} is an ArcadeDB image tag without a version. A floating tag points at whatever was built last; "
-                    f"the tag must be {LOGICAL_IMAGE}-<version>-native or -jvm")
+            return (
+                f"{image} is an ArcadeDB image tag without a version. A floating tag points at whatever was built last; "
+                f"the tag must be {LOGICAL_IMAGE}-<version>-native or -jvm"
+            )
         if pin and m.group(1) != pin:
             return f"{image} names ArcadeDB {m.group(1)}, the stage pins {pin}"
         if backend and m.group(2) != backend:
-            return (f"{image} is the {m.group(2) or 'unsuffixed (pre-26.11.1)'} image, the stage pins the {backend} build "
-                    f"({versioned_image(pin or '<version>', backend)})")
+            return (
+                f"{image} is the {m.group(2) or 'unsuffixed (pre-26.11.1)'} image, the stage pins the {backend} build "
+                f"({versioned_image(pin or '<version>', backend)})"
+            )
         return None
     if tag not in FLOATING_OK:
         return f"{image} is not a known benchmark image ({', '.join(FLOATING_OK)}, or {LOGICAL_IMAGE}-<version>)"
@@ -135,8 +140,6 @@ def jar_pin(pin):
 def normalize_jar_version(v):
     """The jar of a snapshot build says 26.11.1-SNAPSHOT where its wheel says 26.11.1.dev0."""
     return re.sub(r"-SNAPSHOT$", ".dev0", v)
-
-
 
 
 def _docker(args, run, timeout=180):
@@ -167,10 +170,17 @@ def read_embedded(image, run=None):
     if len(lines) == 2:
         lines = [lines[0], "arcadedb-embedded", lines[1]]
     if len(lines) < 3:
-        return None, f"the probe in {image} printed {out.strip()!r}, not a wheel version, a distribution name and a jar list"
+        return (
+            None,
+            f"the probe in {image} printed {out.strip()!r}, not a wheel version, a distribution name and a jar list",
+        )
     dist = lines[1].strip()
-    return {"wheel": lines[0].strip(), "dist": dist, "backend": BACKEND_OF.get(dist),
-            "engine_jar": _engine_jar_versions(lines[2].split())}, None
+    return {
+        "wheel": lines[0].strip(),
+        "dist": dist,
+        "backend": BACKEND_OF.get(dist),
+        "engine_jar": _engine_jar_versions(lines[2].split()),
+    }, None
 
 
 def build_sha(version_string):
@@ -205,7 +215,9 @@ def native_server_equivalent(reported, pinned, registry=None):
     for release, e in (_equiv_registry() if registry is None else registry).items():
         if not re.fullmatch(r"\d+\.\d+\.\d+", release):
             continue
-        if commit_matches(pinned, e.get("pin", "")) and any(commit_matches(reported, x) for x in e.get("equivalent", [])):
+        if commit_matches(pinned, e.get("pin", "")) and any(
+            commit_matches(reported, x) for x in e.get("equivalent", [])
+        ):
             return release
     return ""
 
@@ -216,7 +228,11 @@ def read_embedded_build(image, run=None):
     if err:
         return "", err
     sha = build_sha(out.strip().splitlines()[-1] if out.strip() else "")
-    return (sha, None) if sha else ("", f"the engine in {image} answered version() with {out.strip()[-120:]!r}, which names no build")
+    return (
+        (sha, None)
+        if sha
+        else ("", f"the engine in {image} answered version() with {out.strip()[-120:]!r}, which names no build")
+    )
 
 
 def read_served(image, run=None):
@@ -253,7 +269,9 @@ def verify(pin, embedded_images=(), served_images=(), run=None, backend="", comm
                 problems.append(f"{image} runs engine commit {sha[:9]}, the stage pins {commit[:9]}")
             readback[image]["engine_commit"] = sha
         if backend and got["backend"] != backend:
-            problems.append(f"{image} carries {got['dist']} ({got['backend']} build), the stage pins the {backend} build")
+            problems.append(
+                f"{image} carries {got['dist']} ({got['backend']} build), the stage pins the {backend} build"
+            )
         if got["engine_jar"] != [jar_pin(pin)]:
             problems.append(f"{image} ships engine jar {','.join(got['engine_jar']) or '(none)'}, the stage pins {pin}")
     for image in sorted(set(served_images)):

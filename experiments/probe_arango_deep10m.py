@@ -54,6 +54,7 @@ full pass over the collection).
 run_probe() takes the corpus, queries and ground truth as arrays so the same
 checks run on a synthetic corpus on the laptop (the F55 bisect).
 """
+
 from __future__ import annotations
 
 import json
@@ -80,8 +81,8 @@ def _http_get(host, port, path):
     """GET against the server with the campaign's root credentials; the
     hidden index fields are not reachable through python-arango."""
     import requests
-    r = requests.get(f"http://{host}:{port}{path}", auth=("root", arango_common.PASSWORD),
-                     timeout=600)
+
+    r = requests.get(f"http://{host}:{port}{path}", auth=("root", arango_common.PASSWORD), timeout=600)
     r.raise_for_status()
     return r.json()
 
@@ -100,23 +101,36 @@ def aql_one(db, query, bind):
 
 def counts(db, n_expected: int, dim: int) -> dict:
     total = db.collection(COL).count()
-    shape = aql_one(db,
-                    f"FOR d IN {COL} "
-                    f"COLLECT ok = (IS_ARRAY(d.{FIELD}) AND LENGTH(d.{FIELD}) == @dim "
-                    f"AND LENGTH(d.{FIELD}[* FILTER !IS_NUMBER(CURRENT)]) == 0) "
-                    f"WITH COUNT INTO c RETURN {{ok, c}}", {"dim": dim})
+    shape = aql_one(
+        db,
+        f"FOR d IN {COL} "
+        f"COLLECT ok = (IS_ARRAY(d.{FIELD}) AND LENGTH(d.{FIELD}) == @dim "
+        f"AND LENGTH(d.{FIELD}[* FILTER !IS_NUMBER(CURRENT)]) == 0) "
+        f"WITH COUNT INTO c RETURN {{ok, c}}",
+        {"dim": dim},
+    )
     good = sum(r["c"] for r in shape if r["ok"])
     bad = sum(r["c"] for r in shape if not r["ok"])
-    ids = aql_one(db,
-                  f"FOR d IN {COL} COLLECT AGGREGATE mn = MIN(d.vid), mx = MAX(d.vid), "
-                  f"mismatched = SUM(TO_NUMBER(d._key) == d.vid ? 0 : 1), "
-                  f"nonint = SUM(d.vid == FLOOR(d.vid) ? 0 : 1) "
-                  f"RETURN {{mn, mx, mismatched, nonint}}", {})[0]
-    return {"check": "counts", "collection_count": total, "n_expected": n_expected,
-            "count_matches_corpus": total == n_expected,
-            "docs_with_exact_dim_numeric_vector": good, "docs_with_other_vector": bad,
-            "vid_min": ids["mn"], "vid_max": ids["mx"],
-            "docs_vid_ne_key": ids["mismatched"], "docs_vid_not_integer": ids["nonint"]}
+    ids = aql_one(
+        db,
+        f"FOR d IN {COL} COLLECT AGGREGATE mn = MIN(d.vid), mx = MAX(d.vid), "
+        f"mismatched = SUM(TO_NUMBER(d._key) == d.vid ? 0 : 1), "
+        f"nonint = SUM(d.vid == FLOOR(d.vid) ? 0 : 1) "
+        f"RETURN {{mn, mx, mismatched, nonint}}",
+        {},
+    )[0]
+    return {
+        "check": "counts",
+        "collection_count": total,
+        "n_expected": n_expected,
+        "count_matches_corpus": total == n_expected,
+        "docs_with_exact_dim_numeric_vector": good,
+        "docs_with_other_vector": bad,
+        "vid_min": ids["mn"],
+        "vid_max": ids["mx"],
+        "docs_vid_ne_key": ids["mismatched"],
+        "docs_vid_not_integer": ids["nonint"],
+    }
 
 
 def samples(db, corpus, n: int, how_many: int) -> dict:
@@ -130,10 +144,15 @@ def samples(db, corpus, n: int, how_many: int) -> dict:
             rows.append({"key": str(i), "present": False})
             continue
         emb = d.get(FIELD)
-        row = {"key": str(i), "present": True, "vid": d.get("vid"), "vid_eq_key": d.get("vid") == i,
-               "len": (len(emb) if isinstance(emb, list) else None),
-               "first3_server": (emb[:3] if isinstance(emb, list) else emb),
-               "first3_corpus": [float(x) for x in corpus[i][:3]]}
+        row = {
+            "key": str(i),
+            "present": True,
+            "vid": d.get("vid"),
+            "vid_eq_key": d.get("vid") == i,
+            "len": (len(emb) if isinstance(emb, list) else None),
+            "first3_server": (emb[:3] if isinstance(emb, list) else emb),
+            "first3_corpus": [float(x) for x in corpus[i][:3]],
+        }
         if isinstance(emb, list) and len(emb) == corpus.shape[1]:
             row["max_abs_diff"] = float(np.max(np.abs(np.asarray(emb, dtype=np.float32) - corpus[i])))
         rows.append(row)
@@ -163,14 +182,20 @@ def query_checks(db, adapter, corpus, queries, gt, nlists, nprobe_default, dim, 
     np_gt = l3d_dense._exact_gt(np.asarray(queries, dtype=np.float32), corpus, len(corpus))
     for qi, q in enumerate(queries):
         g = [int(x) for x in gt[qi][:K]]
-        rec = {"check": "query", "qi": qi, "gt": g,
-               "gt_true_dists": true_dists(corpus, q, g),
-               "numpy_exact": [int(x) for x in np_gt[qi]],
-               "numpy_exact_vs_gt": score(np_gt[qi], g)}
+        rec = {
+            "check": "query",
+            "qi": qi,
+            "gt": g,
+            "gt_true_dists": true_dists(corpus, q, g),
+            "numpy_exact": [int(x) for x in np_gt[qi]],
+            "numpy_exact_vs_gt": score(np_gt[qi], g),
+        }
         if not skip_aql:
-            exact = aql_one(db, f"FOR d IN {COL} LET s = L2_DISTANCE(d.{FIELD}, @q) "
-                                f"SORT s LIMIT @k RETURN {{vid: d.vid, s: s}}",
-                            {"q": q.tolist(), "k": K})
+            exact = aql_one(
+                db,
+                f"FOR d IN {COL} LET s = L2_DISTANCE(d.{FIELD}, @q) SORT s LIMIT @k RETURN {{vid: d.vid, s: s}}",
+                {"q": q.tolist(), "k": K},
+            )
             rec["aql_exact_no_index"] = [int(r["vid"]) for r in exact]
             rec["aql_exact_dists"] = [float(r["s"]) ** 2 for r in exact]
             rec["aql_exact_vs_gt"] = score(rec["aql_exact_no_index"], g)
@@ -187,8 +212,7 @@ def query_checks(db, adapter, corpus, queries, gt, nlists, nprobe_default, dim, 
     return recs
 
 
-def run_probe(adapter, corpus, queries, gt, dim, host, port, nq=5, nsamples=10,
-              skip_aql=False, sink=None) -> list:
+def run_probe(adapter, corpus, queries, gt, dim, host, port, nq=5, nsamples=10, skip_aql=False, sink=None) -> list:
     """All checks against an adapter whose build() has run (or whose
     collection already exists). Returns the records; emits each as it goes."""
     sink = [] if sink is None else sink
@@ -197,7 +221,10 @@ def run_probe(adapter, corpus, queries, gt, dim, host, port, nq=5, nsamples=10,
     emit(counts(db, n, dim), sink)
     emit(samples(db, corpus, n, nsamples), sink)
     vec_ix, all_ix = index_definition(host, port)
-    emit({"check": "indexes", "vector_indexes": vec_ix, "all_index_types": sorted({ix.get("type") for ix in all_ix})}, sink)
+    emit(
+        {"check": "indexes", "vector_indexes": vec_ix, "all_index_types": sorted({ix.get("type") for ix in all_ix})},
+        sink,
+    )
     nlists = None
     nprobe_default = None
     if vec_ix:
@@ -210,19 +237,42 @@ def run_probe(adapter, corpus, queries, gt, dim, host, port, nq=5, nsamples=10,
     if not nlists:
         emit({"check": "abort", "reason": "no vector index reported and the adapter built none"}, sink)
         return sink
-    for rec in query_checks(db, adapter, corpus, queries[:nq], gt[:nq], int(nlists),
-                            int(nprobe_default), dim, skip_aql):
+    for rec in query_checks(
+        db, adapter, corpus, queries[:nq], gt[:nq], int(nlists), int(nprobe_default), dim, skip_aql
+    ):
         emit(rec, sink)
-    summary = {"check": "summary", "n": n, "dim": dim, "nlists": int(nlists),
-               "nprobe_default": int(nprobe_default),
-               "mean_recall_index_all_lists": float(np.mean([r["index_all_lists_vs_gt"] for r in sink
-                                                             if r.get("check") == "query" and "index_all_lists_vs_gt" in r] or [float("nan")])),
-               "mean_recall_index_default": float(np.mean([r["index_default_nprobe_vs_gt"] for r in sink
-                                                           if r.get("check") == "query" and "index_default_nprobe_vs_gt" in r] or [float("nan")])),
-               "mean_recall_aql_exact": float(np.mean([r["aql_exact_vs_gt"] for r in sink
-                                                       if r.get("check") == "query" and "aql_exact_vs_gt" in r] or [float("nan")])),
-               "mean_recall_numpy_exact": float(np.mean([r["numpy_exact_vs_gt"] for r in sink
-                                                         if r.get("check") == "query"] or [float("nan")]))}
+    summary = {
+        "check": "summary",
+        "n": n,
+        "dim": dim,
+        "nlists": int(nlists),
+        "nprobe_default": int(nprobe_default),
+        "mean_recall_index_all_lists": float(
+            np.mean(
+                [r["index_all_lists_vs_gt"] for r in sink if r.get("check") == "query" and "index_all_lists_vs_gt" in r]
+                or [float("nan")]
+            )
+        ),
+        "mean_recall_index_default": float(
+            np.mean(
+                [
+                    r["index_default_nprobe_vs_gt"]
+                    for r in sink
+                    if r.get("check") == "query" and "index_default_nprobe_vs_gt" in r
+                ]
+                or [float("nan")]
+            )
+        ),
+        "mean_recall_aql_exact": float(
+            np.mean(
+                [r["aql_exact_vs_gt"] for r in sink if r.get("check") == "query" and "aql_exact_vs_gt" in r]
+                or [float("nan")]
+            )
+        ),
+        "mean_recall_numpy_exact": float(
+            np.mean([r["numpy_exact_vs_gt"] for r in sink if r.get("check") == "query"] or [float("nan")])
+        ),
+    }
     emit(summary, sink)
     return sink
 
@@ -244,23 +294,44 @@ def main():
     have = db.has_collection(COL) and db.collection(COL).count() > 0
     if have:
         b.cl, b.db, b.version = cl, db, ver
-        emit({"check": "load", "loaded_here": False, "engine_version": ver,
-              "note": "collection already present; the adapter's build() was not run"}, sink)
+        emit(
+            {
+                "check": "load",
+                "loaded_here": False,
+                "engine_version": ver,
+                "note": "collection already present; the adapter's build() was not run",
+            },
+            sink,
+        )
         build_s = None
     else:
         arango_common.close(cl)
-        b.connect()                       # fresh database, as the campaign cell had
+        b.connect()  # fresh database, as the campaign cell had
         t0 = time.perf_counter()
-        b.build(train)                    # the adapter's own import_bulk + vector_index
+        b.build(train)  # the adapter's own import_bulk + vector_index
         build_s = round(time.perf_counter() - t0, 2)
-        emit({"check": "load", "loaded_here": True, "engine_version": b.version, "build_s": build_s,
-              "ivf_nlists": b.ivf_nlists, "ivf_nprobe_initial": b.ivf_nprobe}, sink)
+        emit(
+            {
+                "check": "load",
+                "loaded_here": True,
+                "engine_version": b.version,
+                "build_s": build_s,
+                "ivf_nlists": b.ivf_nlists,
+                "ivf_nprobe_initial": b.ivf_nprobe,
+            },
+            sink,
+        )
     run_probe(b, train, test, gt, dim, host, port, nq=nq, nsamples=nsamples, skip_aql=skip_aql, sink=sink)
     outp = os.environ.get("PROBE_OUT", "")
     if outp:
-        first = {"probe": "probe_arango_deep10m", "scale": scale, "build_s": build_s,
-                 "recall_at_10": next((r["mean_recall_index_all_lists"] for r in sink if r.get("check") == "summary"), None),
-                 "quantization": "fp32", "records": sink}
+        first = {
+            "probe": "probe_arango_deep10m",
+            "scale": scale,
+            "build_s": build_s,
+            "recall_at_10": next((r["mean_recall_index_all_lists"] for r in sink if r.get("check") == "summary"), None),
+            "quantization": "fp32",
+            "records": sink,
+        }
         with open(outp, "w") as f:
             json.dump([first], f, indent=1, default=float)
     b.close()
@@ -271,6 +342,7 @@ if __name__ == "__main__":
         main()
     except BaseException:
         import traceback
+
         traceback.print_exc()
         sys.stdout.flush()
         os._exit(1)

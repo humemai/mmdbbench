@@ -10,6 +10,7 @@ situation unexpressible, the lanes whose page tables show no such column, and ro
 instrument. The second half holds export_web's memory column and PostgreSQL split to the same
 definition: owned memory, with no shared-memory disclosure left to keep in step with the gate.
 """
+
 import os
 import sys
 from pathlib import Path
@@ -26,9 +27,20 @@ ENGINES = ("duckdb", "sqlite", "chroma", "lancedb")
 
 def row(backend, lane="l3d", scale="small", workload="search", disk=100.0, anon=1000.0, shm=0.0, **extra):
     """A healthy row. peak_owned_mib_sum is anonymous plus shared, as the runner records it, unless `extra` sets it."""
-    r = {"lane": lane, "scale": scale, "workload": workload, "durability_class": "relaxed", "backend": backend,
-         "instrument": "2026-11", "rc": 0, "rep": 1, "disk_data_mb": disk, "peak_anon_mib_sum": anon,
-         "peak_shmem_mib_sum": shm, "peak_owned_mib_sum": anon + shm}
+    r = {
+        "lane": lane,
+        "scale": scale,
+        "workload": workload,
+        "durability_class": "relaxed",
+        "backend": backend,
+        "instrument": "2026-11",
+        "rc": 0,
+        "rep": 1,
+        "disk_data_mb": disk,
+        "peak_anon_mib_sum": anon,
+        "peak_shmem_mib_sum": shm,
+        "peak_owned_mib_sum": anon + shm,
+    }
     r.update(extra)
     return r
 
@@ -75,7 +87,9 @@ def test_memory_is_owned_memory_so_shared_memory_needs_no_excuse():
 def test_the_anonymous_peak_alone_does_not_decide():
     """The same low anonymous peak is flagged only when owned memory is low too."""
     assert RC.memory(row("a", peak_anon_mib_sum=10.0, peak_shmem_mib_sum=5.0, peak_owned_mib_sum=15.0)) == 15.0
-    assert kinds(group(peak_anon_mib_sum=10.0, peak_shmem_mib_sum=5.0, peak_owned_mib_sum=15.0))[0] == [("LOW", "duckdb", "memory")]
+    assert kinds(group(peak_anon_mib_sum=10.0, peak_shmem_mib_sum=5.0, peak_owned_mib_sum=15.0))[0] == [
+        ("LOW", "duckdb", "memory")
+    ]
     assert kinds(group(peak_anon_mib_sum=10.0, peak_owned_mib_sum=1000.0))[0] == []
 
 
@@ -89,7 +103,9 @@ def test_a_row_without_owned_memory_falls_back_to_the_anonymous_peak():
 
 
 def test_by_design_is_known_and_not_a_failure(monkeypatch, capsys):
-    rows = [row(b) for b in ("duckdb", "sqlite", "chroma")] + [row("sqlite_vec_dense", peak_anon_mib_sum=10.0, peak_owned_mib_sum=10.0)]
+    rows = [row(b) for b in ("duckdb", "sqlite", "chroma")] + [
+        row("sqlite_vec_dense", peak_anon_mib_sum=10.0, peak_owned_mib_sum=10.0)
+    ]
     flags, _ = kinds(rows)
     assert flags == [("LOW", "sqlite_vec_dense", "memory")]
     assert ("l3d", "sqlite_vec_dense", "memory") in RC.BY_DESIGN
@@ -179,6 +195,7 @@ def test_no_row_is_both_checked_and_counted_as_unchecked():
 
 # ---- the page's memory column is the gate's measure: owned memory
 
+
 @pytest.fixture(scope="module")
 def EW():
     """export_web, imported once (it refuses to import without a pin in the environment)."""
@@ -189,7 +206,7 @@ def EW():
     try:
         try:
             import export_web
-        except SystemExit as e:                      # the e4 artifacts are not in this checkout
+        except SystemExit as e:  # the e4 artifacts are not in this checkout
             pytest.skip(f"export_web does not import here: {e}")
     finally:
         mp.undo()
@@ -209,8 +226,11 @@ def test_the_pages_memory_column_reads_owned_memory_with_the_anonymous_peak_as_f
 
 def test_every_memory_column_of_the_page_is_owned_memory(EW):
     """No table spec still names the anonymous peak under the "peak memory GiB" header."""
-    specs = [m for spec in list(EW.LANES.values()) + list(EW.OCT_TABLE_METRICS.values())
-             for m in (spec.get("metrics", []) if isinstance(spec, dict) else spec)]
+    specs = [
+        m
+        for spec in list(EW.LANES.values()) + list(EW.OCT_TABLE_METRICS.values())
+        for m in (spec.get("metrics", []) if isinstance(spec, dict) else spec)
+    ]
     named = [f for f, label in specs if label == "peak memory GiB"]
     assert named and set(named) == {EW.MEM_PEAK_FIELD}
 
@@ -221,15 +241,38 @@ def test_the_anonymous_peak_notes_are_gone(EW):
 
 
 def test_the_plain_postgresql_arm_splits_its_cell_into_client_and_database(EW, monkeypatch):
-    rows = [row("postgres", lane="l1tpc", scale="tpch1", workload="oltp", anon=120.0, shm=3000.0,
-                client_peak_anon_mib=110.0, client_peak_shmem_mib=2.0, server_peak_anon_mib=10.0, server_peak_shmem_mib=2998.0)]
+    rows = [
+        row(
+            "postgres",
+            lane="l1tpc",
+            scale="tpch1",
+            workload="oltp",
+            anon=120.0,
+            shm=3000.0,
+            client_peak_anon_mib=110.0,
+            client_peak_shmem_mib=2.0,
+            server_peak_anon_mib=10.0,
+            server_peak_shmem_mib=2998.0,
+        )
+    ]
     monkeypatch.setattr(EW, "_FROZEN_ROWS", rows)
     cell = 3120.0 / 1024
-    table = {"id": "docs_oltp", "entries": [{"backend": EW.display_name("postgres"), "scale": "tpch1", "scale_label": "TPC-H SF1",
-                                             "metrics": {"peak memory GiB": {"median": cell}}}]}
+    table = {
+        "id": "docs_oltp",
+        "entries": [
+            {
+                "backend": EW.display_name("postgres"),
+                "scale": "tpch1",
+                "scale_label": "TPC-H SF1",
+                "metrics": {"peak memory GiB": {"median": cell}},
+            }
+        ],
+    }
     pg = EW._pg_memory_note(table)
-    assert pg == (f"PostgreSQL's memory cell adds two containers. At TPC-H SF1, of the {cell:.2f} GiB shown, "
-                  f"{112.0 / 1024:.3f} GiB is our Python client and {3008.0 / 1024:.3f} GiB is the database.")
+    assert pg == (
+        f"PostgreSQL's memory cell adds two containers. At TPC-H SF1, of the {cell:.2f} GiB shown, "
+        f"{112.0 / 1024:.3f} GiB is our Python client and {3008.0 / 1024:.3f} GiB is the database."
+    )
     assert "not comparable" not in pg and "address space" not in pg
     # every number the sentence carries is registered as generated
     vals = {v for rec in EW._GENERATED if rec["text"] == pg for v in rec["values"]}

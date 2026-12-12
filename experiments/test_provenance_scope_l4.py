@@ -9,6 +9,7 @@ audit ("no arcadedb_ts_native rows at the pin; no fallback") is for a freeze tha
 3. scope names l4, rows without l4: make_paper_tables still refuses, the lane is in the landing and its rows are absent.
 
 Light: a temp results directory with two rows, no engine. Run with pytest, or as plain functions from this directory."""
+
 import contextlib
 import io
 import json
@@ -30,8 +31,18 @@ L4_REFUSAL = "no arcadedb_ts_native rows at the pin; no fallback"
 
 
 def _row(lane, scale, backend):
-    return {"lane": lane, "scale": scale, "workload": "oltp", "backend": backend, "instrument": "2026-11", "cpuset": "0-11",
-            "rep": 1, "rc": 0, "ts_utc": "2026-11-01T00:00:00Z", "engine_commit": "abc123def"}
+    return {
+        "lane": lane,
+        "scale": scale,
+        "workload": "oltp",
+        "backend": backend,
+        "instrument": "2026-11",
+        "cpuset": "0-11",
+        "rep": 1,
+        "rc": 0,
+        "ts_utc": "2026-11-01T00:00:00Z",
+        "engine_commit": "abc123def",
+    }
 
 
 ROWS_WITHOUT_L4 = [_row("e2", "e2", "arcadedb_embedded"), _row("l2", "sf1", "arcadedb_graph_embedded")]

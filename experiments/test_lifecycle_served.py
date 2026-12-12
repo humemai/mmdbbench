@@ -4,6 +4,7 @@
 Offline: a fake `docker` first on the PATH records every call and keeps a running flag per container, and the served test double holds SQLite in the worker on the data
 directory the container would have mounted. The real engine (PostgreSQL) runs in the adapter smoke job of CI, on the pinned image.
 """
+
 import json
 import os
 import stat
@@ -28,7 +29,7 @@ import table_engines as tl  # noqa: E402
 sys.path.insert(0, HERE)
 import adapter_ci as ci  # noqa: E402
 
-FAKE = '''#!{python}
+FAKE = """#!{python}
 import json, os, sys
 d = os.environ["FAKE_DOCKER_DIR"]
 a = sys.argv[1:]
@@ -54,7 +55,7 @@ elif a[0] == "inspect":
     v = get(a[-1])
     if v is None: sys.stderr.write("no such container\\n"); sys.exit(1)
     print("true" if v == "running" else "false")
-'''
+"""
 
 
 @pytest.fixture
@@ -71,6 +72,7 @@ def fake_docker(tmp_path, monkeypatch):
     def calls():
         p = d / "calls.jsonl"
         return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+
     calls.dir = d
     return calls
 
@@ -84,24 +86,34 @@ def points(s, kinds_at):
 
 
 def life(tmp_path, pts, s, klass="strict"):
-    return kill.run_life(s, "double-served", klass, str(tmp_path / "life"), pts, dim=8, delay_floor_s=0.02, cpus="0-1", mem_gb=2)
+    return kill.run_life(
+        s, "double-served", klass, str(tmp_path / "life"), pts, dim=8, delay_floor_s=0.02, cpus="0-1", mem_gb=2
+    )
 
 
 # ---------------------------------------------------------------- the kill and restart path
+
 
 def test_a_served_engine_is_killed_with_docker_kill_signal_kill_and_started_again(tmp_path, fake_docker):
     s = data.generate(data.kill_life(data.params_of("smoke")))
     pts, _ = kill.plan_kills(s, 5)
     r = life(tmp_path, pts, s)
     ks = r["kills"]
-    assert r["completed"] and len(ks) == 5 and r["final"]["state_equal"] and all(k["failures"] == [] and k["invariants"]["INV2"]["lost_writes"] == 0 for k in ks)
+    assert (
+        r["completed"]
+        and len(ks) == 5
+        and r["final"]["state_equal"]
+        and all(k["failures"] == [] and k["invariants"]["INV2"]["lost_writes"] == 0 for k in ks)
+    )
     calls = fake_docker()
     run = [c for c in calls if c[0] == "run"]
     assert len(run) == 1
     name = run[0][run[0].index("--name") + 1]
     assert name.startswith("mmdb-life-double-served-")
     # every kill is exactly `docker kill --signal KILL <name>`, followed by `docker start <name>` of the same container: nothing else signals or restarts it
-    assert [c for c in calls if c[0] in ("kill", "stop", "restart", "pause")] == [["kill", "--signal", "KILL", name]] * 5
+    assert [c for c in calls if c[0] in ("kill", "stop", "restart", "pause")] == [
+        ["kill", "--signal", "KILL", name]
+    ] * 5
     verbs = [c[0] for c in calls if c[0] in ("run", "kill", "start")]
     assert verbs == ["run"] + ["kill", "start"] * 5
     assert all(c[-1] == name for c in calls if c[0] in ("kill", "start", "rm")) and calls[-1][:3] == ["rm", "-f", "-v"]
@@ -114,7 +126,9 @@ def test_the_run_command_carries_the_mount_the_port_the_caps_and_the_labels(tmp_
     life(tmp_path, points(s, [("update", 3, 0.5)]), s)
     run = [c for c in fake_docker() if c[0] == "run"][0]
     store = str(tmp_path / "life" / "store")
-    assert run[run.index("-v") + 1] == f"{store}:/data"                       # a bind mount of the lane's own directory, never a named volume
+    assert (
+        run[run.index("-v") + 1] == f"{store}:/data"
+    )  # a bind mount of the lane's own directory, never a named volume
     port = run[run.index("-p") + 1]
     assert port.startswith("127.0.0.1:") and port.endswith(":5555")
     assert run[run.index("--cpuset-cpus") + 1] == "0-1" and run[run.index("--memory") + 1] == "2g"
@@ -122,7 +136,9 @@ def test_the_run_command_carries_the_mount_the_port_the_caps_and_the_labels(tmp_
     assert run[-2:] == ["fake/served-double:1", "serve"] and "DOUBLE=1" in run
 
 
-def test_the_worker_that_holds_the_client_gets_the_endpoint_and_a_dead_client_is_ended(tmp_path, fake_docker, monkeypatch):
+def test_the_worker_that_holds_the_client_gets_the_endpoint_and_a_dead_client_is_ended(
+    tmp_path, fake_docker, monkeypatch
+):
     seen, killed = [], []
     orig_init, orig_kill = kill.WorkerProc.__init__, kill.WorkerProc.kill9
 
@@ -133,12 +149,17 @@ def test_the_worker_that_holds_the_client_gets_the_endpoint_and_a_dead_client_is
     def rec(self):
         killed.append(self.pid)
         return orig_kill(self)
+
     monkeypatch.setattr(kill.WorkerProc, "__init__", init)
     monkeypatch.setattr(kill.WorkerProc, "kill9", rec)
     s = data.generate(data.kill_life(data.params_of("smoke")))
     life(tmp_path, points(s, [("insert", 2, 0.5), ("delete", 4, 0.5)]), s)
-    assert len(seen) == 3 and len(set(seen)) == 1 and seen[0].startswith("127.0.0.1:")      # the same published port for the first start and each restart
-    assert len(killed) >= 2 and all(not os.path.exists(f"/proc/{p_}") or open(f"/proc/{p_}/stat").read().split()[2] == "Z" for p_ in killed)
+    assert (
+        len(seen) == 3 and len(set(seen)) == 1 and seen[0].startswith("127.0.0.1:")
+    )  # the same published port for the first start and each restart
+    assert len(killed) >= 2 and all(
+        not os.path.exists(f"/proc/{p_}") or open(f"/proc/{p_}/stat").read().split()[2] == "Z" for p_ in killed
+    )
 
 
 def test_a_failed_docker_kill_is_an_error_and_the_container_is_still_removed(tmp_path, fake_docker, monkeypatch):
@@ -152,7 +173,13 @@ def test_a_failed_docker_kill_is_an_error_and_the_container_is_still_removed(tmp
 def test_a_first_open_that_fails_still_removes_the_container(tmp_path, fake_docker, monkeypatch):
     s = data.generate(data.kill_life(data.params_of("smoke")))
     real = kill.WorkerProc.call
-    monkeypatch.setattr(kill.WorkerProc, "call", lambda self, msg, timeout=kill.OP_TIMEOUT_S: {"ok": False, "error": "boom"} if msg["cmd"] == "open" else real(self, msg, timeout))
+    monkeypatch.setattr(
+        kill.WorkerProc,
+        "call",
+        lambda self, msg, timeout=kill.OP_TIMEOUT_S: (
+            {"ok": False, "error": "boom"} if msg["cmd"] == "open" else real(self, msg, timeout)
+        ),
+    )
     r = life(tmp_path, points(s, [("update", 3, 0.5)]), s)
     assert not r["completed"] and r["error"] == "boom"
     calls = fake_docker()
@@ -169,7 +196,9 @@ def test_a_failed_docker_run_still_removes_the_container(tmp_path, fake_docker, 
     assert fake_docker()[-1][:3] == ["rm", "-f", "-v"]
 
 
-def test_an_engine_that_does_not_open_after_a_kill_fails_inv1_instead_of_crashing_the_harness(tmp_path, fake_docker, monkeypatch):
+def test_an_engine_that_does_not_open_after_a_kill_fails_inv1_instead_of_crashing_the_harness(
+    tmp_path, fake_docker, monkeypatch
+):
     s = data.generate(data.kill_life(data.params_of("smoke")))
     real = kill.WorkerProc.call
     state = {"opens": 0}
@@ -179,12 +208,18 @@ def test_an_engine_that_does_not_open_after_a_kill_fails_inv1_instead_of_crashin
             state["opens"] += 1
             return {"ok": False, "error": "OperationalError: the database system is in recovery mode"}
         return real(self, msg, timeout)
+
     monkeypatch.setattr(kill.WorkerProc, "call", call)
     r = life(tmp_path, points(s, [("update", 3, 0.5)]), s)
-    assert not r["completed"] and r["kills"][0]["invariants"]["INV1"]["status"] == "fail" and "recovery mode" in r["kills"][0]["invariants"]["INV1"]["note"]
+    assert (
+        not r["completed"]
+        and r["kills"][0]["invariants"]["INV1"]["status"] == "fail"
+        and "recovery mode" in r["kills"][0]["invariants"]["INV1"]["note"]
+    )
 
 
 # ---------------------------------------------------------------- the handle of a clean restart
+
 
 def test_a_clean_restart_stops_and_starts_the_same_container(tmp_path, fake_docker):
     h = lc.LifeHandle("double-served", cpus="0-1", mem_gb=2, dim=8)
@@ -213,6 +248,7 @@ def test_the_restart_row_says_whose_memory_it_is(tmp_path, fake_docker):
 
 # ---------------------------------------------------------------- the PostgreSQL class
 
+
 def test_postgresql_is_a_served_class_at_the_pinned_image():
     cls = le.ENGINES["postgresql"]
     assert cls.served and cls.klass == "served" and "postgresql" not in le.STUBS and cls.IMAGE == le.PG_IMAGE
@@ -220,7 +256,13 @@ def test_postgresql_is_a_served_class_at_the_pinned_image():
     assert le.classes_of("postgresql") == ("bounded", "strict")
 
 
-@pytest.mark.parametrize("klass,flags", [("bounded", ["synchronous_commit=off", "fsync=on", "wal_writer_delay=200ms"]), ("strict", ["synchronous_commit=on", "fsync=on"])])
+@pytest.mark.parametrize(
+    "klass,flags",
+    [
+        ("bounded", ["synchronous_commit=off", "fsync=on", "wal_writer_delay=200ms"]),
+        ("strict", ["synchronous_commit=on", "fsync=on"]),
+    ],
+)
 def test_postgresql_class_is_a_server_flag_and_is_read_back(tmp_path, klass, flags):
     cls = le.ENGINES["postgresql"]
     spec = cls.container(klass, 4)
@@ -242,6 +284,7 @@ def test_the_settings_of_the_class_agree_with_the_table_of_design_66():
 
 # ---------------------------------------------------------------- the Redis class
 
+
 def test_redis_is_a_served_class_at_the_pin_of_the_other_lanes():
     cls = le.ENGINES["redis"]
     assert cls.served and "redis" not in le.STUBS and cls.IMAGE == le.REDIS_IMAGE == ci.REDIS_IMAGE
@@ -253,7 +296,11 @@ def test_redis_class_is_the_append_only_file_flags_and_is_read_back(tmp_path, kl
     cls = le.ENGINES["redis"]
     spec = cls.container(klass, 2)
     args = spec["args"]
-    assert args[0] == "redis-server" and args[args.index("--appendonly") + 1] == "yes" and args[args.index("--appendfsync") + 1] == fsync
+    assert (
+        args[0] == "redis-server"
+        and args[args.index("--appendonly") + 1] == "yes"
+        and args[args.index("--appendfsync") + 1] == fsync
+    )
     assert cls.expected_settings(klass) == {"appendonly": "yes", "appendfsync": fsync}
     assert spec["mount"] == "/data" and "--dir" in args and args[args.index("--dir") + 1] == "/data"
 
@@ -264,6 +311,7 @@ def test_redis_score_orders_dates_as_the_text_does():
 
 
 # ---------------------------------------------------------------- the MongoDB class
+
 
 def test_mongodb_is_a_served_class_at_the_pin_of_the_document_lanes():
     cls = le.ENGINES["mongodb"]
@@ -278,7 +326,11 @@ def test_mongodb_class_is_a_write_concern_and_a_journal_interval_that_are_read_b
     cls = le.ENGINES["mongodb"]
     spec = cls.container(klass, 3)
     args = spec["args"]
-    assert args[0] == "mongod" and args[args.index("--replSet") + 1] == "rs0" and args[args.index("--journalCommitInterval") + 1] == "100"
+    assert (
+        args[0] == "mongod"
+        and args[args.index("--replSet") + 1] == "rs0"
+        and args[args.index("--journalCommitInterval") + 1] == "100"
+    )
     assert cls.expected_settings(klass) == {"write_concern_w": 1, "write_concern_j": j, "journalCommitInterval": 100}
     assert spec["mount"] == "/data/db" and spec["extra"] == ["--tmpfs", "/data/configdb"]
     assert le.BOUNDED_BY_KEY["mongodb"]["setting"].startswith("write concern {w: 1, j: false}")
@@ -286,18 +338,34 @@ def test_mongodb_class_is_a_write_concern_and_a_journal_interval_that_are_read_b
 
 # ---------------------------------------------------------------- the Neo4j class
 
+
 def test_neo4j_is_a_served_class_at_the_pin_of_the_graph_lanes_and_is_flagged_stricter():
     cls = le.ENGINES["neo4j"]
     gl = open(os.path.join(HERE, "graph_lanes", "graph_engine_bolt.py"), encoding="utf-8").read()
-    assert cls.served and "neo4j" not in le.STUBS and cls.IMAGE == le.NEO4J_IMAGE and le.NEO4J_IMAGE.split("@")[-1] in gl and "latest" not in le.NEO4J_IMAGE
-    assert le.BOUNDED_BY_KEY["neo4j"]["flag"] == "stricter than the class" and le.classes_of("neo4j") == ("bounded",) and le.window_spec("neo4j") == ("none", None)
+    assert (
+        cls.served
+        and "neo4j" not in le.STUBS
+        and cls.IMAGE == le.NEO4J_IMAGE
+        and le.NEO4J_IMAGE.split("@")[-1] in gl
+        and "latest" not in le.NEO4J_IMAGE
+    )
+    assert (
+        le.BOUNDED_BY_KEY["neo4j"]["flag"] == "stricter than the class"
+        and le.classes_of("neo4j") == ("bounded",)
+        and le.window_spec("neo4j") == ("none", None)
+    )
 
 
 @pytest.mark.parametrize("klass", ["bounded"])
 def test_neo4j_container_sets_no_durability_option_and_reads_the_settings_back(klass):
     cls = le.ENGINES["neo4j"]
     spec = cls.container(klass, 4)
-    assert spec["mount"] == "/data" and spec["port"] == 7687 and spec["args"] == [] and not any("sync" in k.lower() or "tx_log" in k.lower() for k in spec["env"])
+    assert (
+        spec["mount"] == "/data"
+        and spec["port"] == 7687
+        and spec["args"] == []
+        and not any("sync" in k.lower() or "tx_log" in k.lower() for k in spec["env"])
+    )
     assert cls.expected_settings(klass) == {"settings_read": True} and "tx_log" in cls.SHOW
 
 
@@ -307,10 +375,15 @@ def test_neo4j_a_form_that_the_server_refuses_is_cannot_express_with_the_engine_
 
     def refuse():
         raise RuntimeError("Procedure not found:\n  db.checkpoint")
+
     eng._probe("checkpoint", refuse, "ok", le.NEO4J_DOCS)
-    assert eng.formok["checkpoint"] is False and eng.FORMS["checkpoint"].startswith("cannot express: RuntimeError: Procedure not found: db.checkpoint (https://neo4j.com/docs/operations-manual/2026.10/)")
+    assert eng.formok["checkpoint"] is False and eng.FORMS["checkpoint"].startswith(
+        "cannot express: RuntimeError: Procedure not found: db.checkpoint (https://neo4j.com/docs/operations-manual/2026.10/)"
+    )
     eng._no_such("maintain", lambda: [("db.labels",), ("dbms.components",)], ("compact", "defrag"), le.NEO4J_DOCS)
-    assert eng.FORMS["maintain"].startswith("cannot express: no procedure name on the pinned server contains compact/defrag")
+    assert eng.FORMS["maintain"].startswith(
+        "cannot express: no procedure name on the pinned server contains compact/defrag"
+    )
     eng._no_such("maintain", lambda: [("db.compactStore",)], ("compact",), le.NEO4J_DOCS)
     assert eng.FORMS["maintain"].startswith("candidates found by name")
 
@@ -335,7 +408,9 @@ class _FakeTx:
 
 def test_neo4j_one_write_transaction_is_the_record_statement_and_the_two_ledger_moves():
     log = []
-    sess = type("S", (), {"__enter__": lambda s: s, "__exit__": lambda s, *a: None, "begin_transaction": lambda s: _FakeTx(log)})()
+    sess = type(
+        "S", (), {"__enter__": lambda s: s, "__exit__": lambda s, *a: None, "begin_transaction": lambda s: _FakeTx(log)}
+    )()
     eng = le.ENGINES["neo4j"].__new__(le.ENGINES["neo4j"])
     eng.drv = type("D", (), {"session": lambda s: sess})()
     eng.apply({"k": "delete", "id": 7}, None)
@@ -346,10 +421,17 @@ def test_neo4j_one_write_transaction_is_the_record_statement_and_the_two_ledger_
 
 # ---------------------------------------------------------------- the Memgraph class
 
+
 def test_memgraph_is_a_served_class_at_the_pin_of_the_graph_lanes_with_a_count_window():
     cls = le.ENGINES["memgraph"]
     gl = open(os.path.join(HERE, "graph_lanes", "graph_engine_bolt.py"), encoding="utf-8").read()
-    assert cls.served and "memgraph" not in le.STUBS and cls.IMAGE == le.MEMGRAPH_IMAGE and le.MEMGRAPH_IMAGE.split("@")[-1] in gl and "latest" not in le.MEMGRAPH_IMAGE
+    assert (
+        cls.served
+        and "memgraph" not in le.STUBS
+        and cls.IMAGE == le.MEMGRAPH_IMAGE
+        and le.MEMGRAPH_IMAGE.split("@")[-1] in gl
+        and "latest" not in le.MEMGRAPH_IMAGE
+    )
     assert le.classes_of("memgraph") == ("bounded", "strict") and le.WINDOWS["memgraph"] == ("count", 100000)
 
 
@@ -357,8 +439,16 @@ def test_memgraph_is_a_served_class_at_the_pin_of_the_graph_lanes_with_a_count_w
 def test_memgraph_class_is_the_wal_flush_count_set_explicitly_and_read_back(klass, n):
     cls = le.ENGINES["memgraph"]
     spec = cls.container(klass, 4)
-    assert f"--storage-wal-file-flush-every-n-tx={n}" in spec["args"] and "--storage-wal-enabled=true" in spec["args"] and "--data-recovery-on-startup=true" in spec["args"]
-    assert cls.expected_settings(klass) == {"storage_wal_enabled": "true", "storage_wal_file_flush_every_n_tx": str(n), "data_recovery_on_startup": "true"}
+    assert (
+        f"--storage-wal-file-flush-every-n-tx={n}" in spec["args"]
+        and "--storage-wal-enabled=true" in spec["args"]
+        and "--data-recovery-on-startup=true" in spec["args"]
+    )
+    assert cls.expected_settings(klass) == {
+        "storage_wal_enabled": "true",
+        "storage_wal_file_flush_every_n_tx": str(n),
+        "data_recovery_on_startup": "true",
+    }
     assert spec["mount"] == "/var/lib/memgraph" and spec["port"] == 7687
     assert le.BOUNDED_BY_KEY["memgraph"]["setting"].startswith("WAL on, --storage-wal-file-flush-every-n-tx=100000")
 
@@ -367,16 +457,27 @@ def test_memgraph_indexes_and_the_forms_that_the_server_refuses():
     eng = le.ENGINES["memgraph"].__new__(le.ENGINES["memgraph"])
     assert eng.index_ddl()[0] == "CREATE INDEX ON :Case(id)" and len(eng.index_ddl()) == 4
     eng.FORMS, eng.formok = dict(le.ENGINES["memgraph"].FORMS), {}
-    eng._no_such("integrity", lambda: [("mg.procedures",), ("mg.load_all",)], ("integrity", "consistency"), le.MEMGRAPH_DOCS)
-    assert eng.FORMS["integrity"].startswith("cannot express: no procedure name on the pinned server contains integrity/consistency (https://memgraph.com/docs)")
+    eng._no_such(
+        "integrity", lambda: [("mg.procedures",), ("mg.load_all",)], ("integrity", "consistency"), le.MEMGRAPH_DOCS
+    )
+    assert eng.FORMS["integrity"].startswith(
+        "cannot express: no procedure name on the pinned server contains integrity/consistency (https://memgraph.com/docs)"
+    )
 
 
 # ---------------------------------------------------------------- the ArangoDB class
 
+
 def test_arangodb_is_a_served_class_at_the_pin_of_the_document_lanes():
     cls = le.ENGINES["arangodb"]
     doc = open(os.path.join(HERE, "document_lanes", "document_engine_arangodb.py"), encoding="utf-8").read()
-    assert cls.served and "arangodb" not in le.STUBS and cls.IMAGE == le.ARANGO_IMAGE and le.ARANGO_IMAGE.split("@")[-1] in doc and "latest" not in le.ARANGO_IMAGE
+    assert (
+        cls.served
+        and "arangodb" not in le.STUBS
+        and cls.IMAGE == le.ARANGO_IMAGE
+        and le.ARANGO_IMAGE.split("@")[-1] in doc
+        and "latest" not in le.ARANGO_IMAGE
+    )
     assert le.classes_of("arangodb") == ("bounded", "strict") and le.WINDOWS["arangodb"] == ("time", 100)
 
 
@@ -384,9 +485,17 @@ def test_arangodb_is_a_served_class_at_the_pin_of_the_document_lanes():
 def test_arangodb_class_is_wait_for_sync_of_the_collections_with_the_default_interval_and_is_read_back(klass, sync):
     cls = le.ENGINES["arangodb"]
     spec = cls.container(klass, 3)
-    assert spec["mount"] == "/var/lib/arangodb3" and spec["args"][0] == "arangod" and "--rocksdb.sync-interval" not in " ".join(spec["args"])
-    assert cls.expected_settings(klass) == {"waitForSync": sync, "rocksdb.sync-interval": 100} and cls.SYNC[klass] is sync
-    assert le.BOUNDED_BY_KEY["arangodb"]["setting"].startswith("waitForSync=false (collection), rocksdb.sync-interval at its default")
+    assert (
+        spec["mount"] == "/var/lib/arangodb3"
+        and spec["args"][0] == "arangod"
+        and "--rocksdb.sync-interval" not in " ".join(spec["args"])
+    )
+    assert (
+        cls.expected_settings(klass) == {"waitForSync": sync, "rocksdb.sync-interval": 100} and cls.SYNC[klass] is sync
+    )
+    assert le.BOUNDED_BY_KEY["arangodb"]["setting"].startswith(
+        "waitForSync=false (collection), rocksdb.sync-interval at its default"
+    )
 
 
 def test_arangodb_one_write_transaction_is_the_statement_and_the_two_ledger_moves():
@@ -394,7 +503,15 @@ def test_arangodb_one_write_transaction_is_the_statement_and_the_two_ledger_move
 
     class Txn:
         def __init__(self):
-            self.aql = type("A", (), {"execute": lambda s, text, bind_vars=None, batch_size=None: calls.append((text.split()[0], sorted(bind_vars))) or iter(())})()
+            self.aql = type(
+                "A",
+                (),
+                {
+                    "execute": lambda s, text, bind_vars=None, batch_size=None: (
+                        calls.append((text.split()[0], sorted(bind_vars))) or iter(())
+                    )
+                },
+            )()
 
         def commit_transaction(self):
             calls.append("commit")
@@ -414,8 +531,11 @@ def test_arangodb_a_form_that_the_server_refuses_is_cannot_express_with_the_engi
 
     def refuse():
         raise RuntimeError("HTTP 501 not implemented")
+
     eng._probe("checkpoint", refuse, "ok")
-    assert eng.formok["checkpoint"] is False and eng.FORMS["checkpoint"].startswith("cannot express: RuntimeError: HTTP 501 not implemented (https://docs.arangodb.com/3.12/)")
+    assert eng.formok["checkpoint"] is False and eng.FORMS["checkpoint"].startswith(
+        "cannot express: RuntimeError: HTTP 501 not implemented (https://docs.arangodb.com/3.12/)"
+    )
 
 
 def test_a_wait_for_a_server_whose_container_has_exited_ends_at_once_with_the_log(monkeypatch):
@@ -423,29 +543,51 @@ def test_a_wait_for_a_server_whose_container_has_exited_ends_at_once_with_the_lo
     eng = cls.__new__(cls)
     eng.name = "arangodb"
     monkeypatch.setenv(le.ENDPOINT_ENV, "127.0.0.1:9")
-    monkeypatch.setattr(cls, "server_failed", lambda self: "abc Exited (1) 2 seconds ago; arangod: cannot write the lock file")
+    monkeypatch.setattr(
+        cls, "server_failed", lambda self: "abc Exited (1) 2 seconds ago; arangod: cannot write the lock file"
+    )
 
     def refuse():
         raise ConnectionError("refused")
+
     with pytest.raises(RuntimeError, match="container is not running: abc Exited .*cannot write the lock file"):
         eng.wait_connect(refuse)
 
 
 # ---------------------------------------------------------------- the CrateDB class (no multi-statement transaction, #336 option A)
 
+
 def test_cratedb_is_a_served_class_at_the_pin_of_the_table_lanes_and_is_no_stub():
     cls = le.ENGINES["cratedb"]
     tbl = open(os.path.join(HERE, "table_lanes", "table_engine_cratedb.py"), encoding="utf-8").read()
-    assert cls.served and cls.NO_TXN and "cratedb" not in le.STUBS and cls.IMAGE == le.CRATE_IMAGE and le.CRATE_IMAGE.split("@")[-1] in tbl and "latest" not in le.CRATE_IMAGE
+    assert (
+        cls.served
+        and cls.NO_TXN
+        and "cratedb" not in le.STUBS
+        and cls.IMAGE == le.CRATE_IMAGE
+        and le.CRATE_IMAGE.split("@")[-1] in tbl
+        and "latest" not in le.CRATE_IMAGE
+    )
     assert le.classes_of("cratedb") == ("bounded", "strict") and le.WINDOWS["cratedb"] == ("time", 1000)
     assert not any(c.NO_TXN for k, c in le.ENGINES.items() if k not in ("cratedb", "qdrant", "lancedb", "chroma"))
 
 
-@pytest.mark.parametrize("klass,want", [("bounded", {"translog.durability": "ASYNC", "translog.sync_interval_ms": 1000}), ("strict", {"translog.durability": "REQUEST"})])
+@pytest.mark.parametrize(
+    "klass,want",
+    [
+        ("bounded", {"translog.durability": "ASYNC", "translog.sync_interval_ms": 1000}),
+        ("strict", {"translog.durability": "REQUEST"}),
+    ],
+)
 def test_cratedb_class_is_the_translog_of_the_two_tables_and_is_read_back(klass, want):
     cls = le.ENGINES["cratedb"]
     spec = cls.container(klass, 4)
-    assert cls.expected_settings(klass) == want and spec["mount"] == "/data" and spec["port"] == 4200 and spec["env"]["CRATE_HEAP_SIZE"] == "1g"
+    assert (
+        cls.expected_settings(klass) == want
+        and spec["mount"] == "/data"
+        and spec["port"] == 4200
+        and spec["env"]["CRATE_HEAP_SIZE"] == "1g"
+    )
     assert le.BOUNDED_BY_KEY["cratedb"]["setting"] == "translog.durability='ASYNC', translog.sync_interval='1s'"
 
 
@@ -453,29 +595,65 @@ def test_cratedb_one_write_operation_is_two_statements_with_no_transaction_aroun
     calls = []
     eng = le.ENGINES["cratedb"].__new__(le.ENGINES["cratedb"])
     eng.formok = {}
-    eng.cur = type("C", (), {"execute": lambda s, text, args=None: calls.append(text.split()[0]), "description": None,
-                             "executemany": lambda s, text, rows: calls.append(text.split()[0]) or [{"rowcount": 1}] * len(rows)})()
-    for op, payload in (({"k": "delete", "id": 7}, None), ({"k": "expire", "cutoff": "2000-01-01"}, None), ({"k": "insert"}, [(1, 0, "a", "b", "c", "d", None)])):
+    eng.cur = type(
+        "C",
+        (),
+        {
+            "execute": lambda s, text, args=None: calls.append(text.split()[0]),
+            "description": None,
+            "executemany": lambda s, text, rows: calls.append(text.split()[0]) or [{"rowcount": 1}] * len(rows),
+        },
+    )()
+    for op, payload in (
+        ({"k": "delete", "id": 7}, None),
+        ({"k": "expire", "cutoff": "2000-01-01"}, None),
+        ({"k": "insert"}, [(1, 0, "a", "b", "c", "d", None)]),
+    ):
         calls.clear()
         eng.apply(op, payload)
-        assert calls in (["DELETE", "UPDATE"], ["REFRESH", "DELETE", "UPDATE"], ["INSERT", "UPDATE"]) and "BEGIN" not in calls and "COMMIT" not in calls
+        assert (
+            calls in (["DELETE", "UPDATE"], ["REFRESH", "DELETE", "UPDATE"], ["INSERT", "UPDATE"])
+            and "BEGIN" not in calls
+            and "COMMIT" not in calls
+        )
 
 
 def test_cratedb_a_rejected_row_of_an_insert_is_an_error_not_a_silent_loss():
     eng = le.ENGINES["cratedb"].__new__(le.ENGINES["cratedb"])
     eng.formok = {}
-    eng.cur = type("C", (), {"execute": lambda s, *a: None, "description": None, "executemany": lambda s, text, rows: [{"rowcount": 1}, {"rowcount": -2}]})()
+    eng.cur = type(
+        "C",
+        (),
+        {
+            "execute": lambda s, *a: None,
+            "description": None,
+            "executemany": lambda s, text, rows: [{"rowcount": 1}, {"rowcount": -2}],
+        },
+    )()
     with pytest.raises(RuntimeError, match="1 of 2 rows of the insert were rejected"):
         eng.apply({"k": "insert"}, [(1, 0, "a", "b", "c", "d", None), (2, 0, "a", "b", "c", "d", None)])
 
 
 # ---------------------------------------------------------------- the ArcadeDB class
 
+
 def test_arcadedb_is_a_served_class_at_the_pin_of_the_other_served_lanes_and_is_no_stub():
     cls = le.ENGINES["arcadedb"]
     kv = open(os.path.join(HERE, "key_value_lane", "key_value_engines.py"), encoding="utf-8").read()
-    assert cls.served and not cls.NO_TXN and "arcadedb" not in le.STUBS and cls.IMAGE == le.ARCADE_IMAGE and le.ARCADE_IMAGE.split("@")[-1] in kv and "latest" not in le.ARCADE_IMAGE
-    assert le.classes_of("arcadedb") == ("bounded", "strict") and le.WINDOWS["arcadedb"] == ("unbounded", None) and not cls.has_vector and cls.vector_note.startswith("does not apply")
+    assert (
+        cls.served
+        and not cls.NO_TXN
+        and "arcadedb" not in le.STUBS
+        and cls.IMAGE == le.ARCADE_IMAGE
+        and le.ARCADE_IMAGE.split("@")[-1] in kv
+        and "latest" not in le.ARCADE_IMAGE
+    )
+    assert (
+        le.classes_of("arcadedb") == ("bounded", "strict")
+        and le.WINDOWS["arcadedb"] == ("unbounded", None)
+        and not cls.has_vector
+        and cls.vector_note.startswith("does not apply")
+    )
 
 
 @pytest.mark.parametrize("klass,flush", [("bounded", 0), ("strict", 1)])
@@ -483,12 +661,23 @@ def test_arcadedb_class_is_tx_wal_flush_in_java_opts_and_is_read_back(klass, flu
     cls = le.ENGINES["arcadedb"]
     spec = cls.container(klass, 4)
     assert spec["mount"].endswith("/arcadedb/databases") and spec["port"] == 2480 and spec["world_writable"]
-    assert spec["env"]["JAVA_OPTS"].count("-Darcadedb.txWalFlush=") == 1 and f"-Darcadedb.txWalFlush={flush} " in spec["env"]["JAVA_OPTS"] + " " and "-Xmx3g" in spec["env"]["JAVA_OPTS"]
+    assert (
+        spec["env"]["JAVA_OPTS"].count("-Darcadedb.txWalFlush=") == 1
+        and f"-Darcadedb.txWalFlush={flush} " in spec["env"]["JAVA_OPTS"] + " "
+        and "-Xmx3g" in spec["env"]["JAVA_OPTS"]
+    )
     assert cls.expected_settings(klass) == {"txWalFlush": flush}
     assert le.BOUNDED_BY_KEY["arcadedb"]["setting"].startswith("arcadedb.txWalFlush=0, set explicitly at process start")
 
     eng = cls.__new__(cls)
-    eng.sql = lambda text, **kw: [{"settings": [{"key": "arcadedb.server.mode", "value": "development"}, {"key": "arcadedb.txWalFlush", "value": flush}]}]
+    eng.sql = lambda text, **kw: [
+        {
+            "settings": [
+                {"key": "arcadedb.server.mode", "value": "development"},
+                {"key": "arcadedb.txWalFlush", "value": flush},
+            ]
+        }
+    ]
     assert eng.settings() == cls.expected_settings(klass)
 
 
@@ -500,12 +689,21 @@ def test_arcadedb_one_write_transaction_is_one_http_session_of_the_statement_and
     def http(path, body=None, method=None, session=None, timeout=300):
         calls.append(("http", path.split("/")[3], session))
         return None, {"arcadedb-session-id": "S1"}
+
     eng._http = http
     eng.sql = lambda text, session=None, lang="sql", **p: calls.append(("sql", text.split()[0], session, sorted(p)))
     eng.apply({"k": "delete", "id": 7}, None)
-    assert calls == [("http", "begin", None), ("sql", "DELETE", "S1", ["id"]), ("sql", "UPDATE", "S1", []), ("sql", "UPDATE", "S1", []), ("http", "commit", "S1")]
+    assert calls == [
+        ("http", "begin", None),
+        ("sql", "DELETE", "S1", ["id"]),
+        ("sql", "UPDATE", "S1", []),
+        ("sql", "UPDATE", "S1", []),
+        ("http", "commit", "S1"),
+    ]
     calls.clear()
-    eng.sql = lambda text, session=None, lang="sql", **p: (_ for _ in ()).throw(RuntimeError("HTTP 500")) if text.startswith("DELETE") else None
+    eng.sql = lambda text, session=None, lang="sql", **p: (
+        (_ for _ in ()).throw(RuntimeError("HTTP 500")) if text.startswith("DELETE") else None
+    )
     with pytest.raises(RuntimeError, match="HTTP 500"):
         eng.apply({"k": "expire", "cutoff": "2020-01-01"}, None)
     assert calls == [("http", "begin", None), ("http", "rollback", "S1")]
@@ -517,17 +715,33 @@ def test_arcadedb_the_checkpoint_the_server_refuses_is_cannot_express_with_the_e
 
     def refuse():
         raise RuntimeError("HTTP 400: CommandSQLParsingException: no viable alternative at input 'CHECKPOINT'")
+
     eng._probe("checkpoint", refuse, "CHECKPOINT")
-    assert eng.formok["checkpoint"] is False and eng.FORMS["checkpoint"].startswith("cannot express: RuntimeError: HTTP 400: CommandSQLParsingException: no viable alternative at input 'CHECKPOINT' (https://docs.arcadedb.com/)")
+    assert eng.formok["checkpoint"] is False and eng.FORMS["checkpoint"].startswith(
+        "cannot express: RuntimeError: HTTP 400: CommandSQLParsingException: no viable alternative at input 'CHECKPOINT' (https://docs.arcadedb.com/)"
+    )
 
 
 # ---------------------------------------------------------------- the Qdrant class (a vector engine, no multi-statement transaction, flagged `stricter than the class`)
 
+
 def test_qdrant_is_a_served_class_at_the_pin_of_the_vector_lane_and_is_no_stub():
     cls = le.ENGINES["qdrant"]
-    assert cls.served and cls.NO_TXN and cls.has_vector and "qdrant" not in le.STUBS and cls.IMAGE == le.QDRANT_IMAGE and "latest" not in le.QDRANT_IMAGE
-    assert le.QDRANT_IMAGE.split("@")[-1] == ci.VECTOR_ARMS["qdrant"]["image"].split("@")[-1] and "qdrant-client==1.20.0" in ci.LANES["lifecycle"]["deps"]
-    assert le.classes_of("qdrant") == ("bounded",) and le.class_flag("qdrant", "strict") == "stricter"      # one cell: no relaxed setting, about one sync per upsert
+    assert (
+        cls.served
+        and cls.NO_TXN
+        and cls.has_vector
+        and "qdrant" not in le.STUBS
+        and cls.IMAGE == le.QDRANT_IMAGE
+        and "latest" not in le.QDRANT_IMAGE
+    )
+    assert (
+        le.QDRANT_IMAGE.split("@")[-1] == ci.VECTOR_ARMS["qdrant"]["image"].split("@")[-1]
+        and "qdrant-client==1.20.0" in ci.LANES["lifecycle"]["deps"]
+    )
+    assert (
+        le.classes_of("qdrant") == ("bounded",) and le.class_flag("qdrant", "strict") == "stricter"
+    )  # one cell: no relaxed setting, about one sync per upsert
 
 
 @pytest.mark.parametrize("klass", ["bounded", "strict"])
@@ -535,8 +749,17 @@ def test_qdrant_settings_are_set_explicitly_read_back_and_the_same_in_both_class
     cls = le.ENGINES["qdrant"]
     spec = cls.container(klass, 4)
     assert cls.expected_settings(klass) == {"wal_capacity_mb": 32, "wal_segments_ahead": 0, "flush_interval_sec": 5}
-    assert spec["mount"] == "/qdrant/storage" and spec["port"] == 6333 and spec["host_user"] and spec["env"]["QDRANT__STORAGE__SNAPSHOTS_PATH"].startswith("/qdrant/storage/")
-    assert "wal_config" in le.BY_KEY["qdrant"]["note"] and "flush_interval_sec" in le.BY_KEY["qdrant"]["note"] and le.BY_KEY["qdrant"]["flags"] == {"by_construction": True}
+    assert (
+        spec["mount"] == "/qdrant/storage"
+        and spec["port"] == 6333
+        and spec["host_user"]
+        and spec["env"]["QDRANT__STORAGE__SNAPSHOTS_PATH"].startswith("/qdrant/storage/")
+    )
+    assert (
+        "wal_config" in le.BY_KEY["qdrant"]["note"]
+        and "flush_interval_sec" in le.BY_KEY["qdrant"]["note"]
+        and le.BY_KEY["qdrant"]["flags"] == {"by_construction": True}
+    )
 
 
 class _FakeQdrant:
@@ -554,8 +777,17 @@ class _FakeQdrant:
 def fake_qdrant_client(monkeypatch):
     """The `qdrant_client` module is not installed in the unit-test job: a stand-in whose `models` keep their arguments is enough to see the calls the class makes."""
     import types
+
     models = types.ModuleType("qdrant_client.models")
-    for n in ("PointStruct", "PointIdsList", "FilterSelector", "Filter", "FieldCondition", "DatetimeRange", "MatchValue"):
+    for n in (
+        "PointStruct",
+        "PointIdsList",
+        "FilterSelector",
+        "Filter",
+        "FieldCondition",
+        "DatetimeRange",
+        "MatchValue",
+    ):
         setattr(models, n, type(n, (), {"__init__": lambda self, **kw: self.__dict__.update(kw)}))
     mod = types.ModuleType("qdrant_client")
     mod.models = models
@@ -571,8 +803,12 @@ def _qdrant_engine():
 
 def test_qdrant_one_write_operation_is_two_calls_that_wait_and_the_ledger_moves_one_unit(fake_qdrant_client):
     row = data.derive(data.SEED, 1, 0, 16)
-    for op, payload, first in (({"k": "insert"}, [row, data.derive(data.SEED, 2, 0, 16)], ("upsert", "cases", 2, True)), ({"k": "update"}, row, ("upsert", "cases", 1, True)),
-                               ({"k": "delete", "id": 3}, None, ("delete", "cases", "PointIdsList", True)), ({"k": "expire", "cutoff": "1900-01-01"}, None, ("delete", "cases", "FilterSelector", True))):
+    for op, payload, first in (
+        ({"k": "insert"}, [row, data.derive(data.SEED, 2, 0, 16)], ("upsert", "cases", 2, True)),
+        ({"k": "update"}, row, ("upsert", "cases", 1, True)),
+        ({"k": "delete", "id": 3}, None, ("delete", "cases", "PointIdsList", True)),
+        ({"k": "expire", "cutoff": "1900-01-01"}, None, ("delete", "cases", "FilterSelector", True)),
+    ):
         eng = _qdrant_engine()
         eng.apply(op, payload)
         assert eng.cl.calls == [first, ("upsert", "ledger", 2, True)] and (eng._a, eng._b) == (11, 19)
@@ -580,10 +816,23 @@ def test_qdrant_one_write_operation_is_two_calls_that_wait_and_the_ledger_moves_
 
 def test_qdrant_rows_carry_the_stored_vector_bytes_and_set_ledger_restores_the_model(fake_qdrant_client):
     from types import SimpleNamespace as NS
+
     eng = _qdrant_engine()
     row = data.derive(data.SEED, 5, 2, 16)
     vec = list(__import__("struct").unpack("<16f", row[6]))
-    got = eng._row(NS(id=5, vector=vec, payload={"ver": 2, "court_full_name": row[2], "court_jurisdiction": row[3], "court_type": row[4], "date_filed": row[5]}))
+    got = eng._row(
+        NS(
+            id=5,
+            vector=vec,
+            payload={
+                "ver": 2,
+                "court_full_name": row[2],
+                "court_jurisdiction": row[3],
+                "court_type": row[4],
+                "date_filed": row[5],
+            },
+        )
+    )
     assert got == row and data.check_row(data.SEED, got, 16) == []
     eng.set_ledger(7, 9)
     assert (eng._a, eng._b) == (7, 9) and eng.cl.calls == [("upsert", "ledger", 2, True)]
@@ -591,13 +840,17 @@ def test_qdrant_rows_carry_the_stored_vector_bytes_and_set_ledger_restores_the_m
 
 # ---------------------------------------------------------------- the Chroma class (embedded, no multi-statement transaction, vector part present)
 
+
 class _FakeCollection:
     def __init__(self, calls, name):
         self.calls, self.name = calls, name
 
     def __getattr__(self, call):
         if call in ("add", "update", "delete", "get", "count", "query"):
-            return lambda *a, **kw: (self.calls.append((self.name, call)), {"ids": [], "metadatas": [{"v": 5}, {"v": 7}][:0]})[1]
+            return lambda *a, **kw: (
+                self.calls.append((self.name, call)),
+                {"ids": [], "metadatas": [{"v": 5}, {"v": 7}][:0]},
+            )[1]
         raise AttributeError(call)
 
 
@@ -606,7 +859,11 @@ def test_chroma_is_an_embedded_class_with_a_vector_part_and_the_flags_of_6_6():
     assert not cls.served and cls.NO_TXN and cls.has_vector and cls.OWN_JOB and "chroma" not in le.STUBS
     assert cls.EXTRA_DEPS == ["chromadb==1.5.9"] and le.CHROMA_PIN in cls.expected_settings("strict")["chromadb"]
     assert le.classes_of("chroma") == ("bounded",) and le.class_flag("chroma", "bounded") == "stricter"
-    assert cls.expected_settings("bounded") == cls.expected_settings("strict") == {"chromadb": "1.5.9", "journal_mode": "delete"}
+    assert (
+        cls.expected_settings("bounded")
+        == cls.expected_settings("strict")
+        == {"chromadb": "1.5.9", "journal_mode": "delete"}
+    )
 
 
 def test_chroma_one_write_operation_is_a_record_call_and_a_ledger_call_in_two_collections():
@@ -617,11 +874,18 @@ def test_chroma_one_write_operation_is_a_record_call_and_a_ledger_call_in_two_co
     moves = []
     eng._move = lambda: moves.append(len(calls))
     row = (1, 0, "a", "b", "c", "2020-01-02", __import__("struct").pack("<2f", 0.5, 1.5))
-    for op, payload, want in (({"k": "insert"}, [row], "add"), ({"k": "update"}, row, "update"), ({"k": "delete", "id": 3}, None, "delete"), ({"k": "expire", "cutoff": "2020-01-01"}, None, "delete")):
+    for op, payload, want in (
+        ({"k": "insert"}, [row], "add"),
+        ({"k": "update"}, row, "update"),
+        ({"k": "delete", "id": 3}, None, "delete"),
+        ({"k": "expire", "cutoff": "2020-01-01"}, None, "delete"),
+    ):
         calls.clear()
         moves.clear()
         eng.apply(op, payload)
-        assert calls == [("cases", want)] and moves == [1]      # the record call first, the ledger call after it, nothing around the two
+        assert calls == [("cases", want)] and moves == [
+            1
+        ]  # the record call first, the ledger call after it, nothing around the two
     assert cls._meta(row)["date_num"] == 20200102 and list(cls._vec(row[6])) == [0.5, 1.5]
 
 
@@ -631,7 +895,11 @@ def test_chroma_forms_that_the_pinned_client_has_no_call_for_are_cannot_express_
     eng.FORMS, eng.formok = dict(cls.FORMS), {}
     eng.cl, eng.cases = object(), _FakeCollection([], "cases")
     eng._probe("maintain", ("vacuum", "optimize", "compact", "defrag"), "the only vacuum is the offline command")
-    assert eng.formok["maintain"] is False and eng.FORMS["maintain"].startswith("cannot express: no call named vacuum/optimize/compact/defrag") and "docs.trychroma.com" in eng.FORMS["maintain"]
+    assert (
+        eng.formok["maintain"] is False
+        and eng.FORMS["maintain"].startswith("cannot express: no call named vacuum/optimize/compact/defrag")
+        and "docs.trychroma.com" in eng.FORMS["maintain"]
+    )
     assert "cannot express" in cls.FORMS["checkpoint"] and "update" in cls.FORMS and "expire" in cls.FORMS
     eng.cl = type("C", (), {"vacuum": lambda s: None})()
     eng._probe("maintain", ("vacuum",), "x")

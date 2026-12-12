@@ -16,6 +16,7 @@ engine) names why in `Engine.COPY_NOTE` and stays one claim: `--store-root` refu
 
 The other lane kits copy this pattern (their harness loads once into `store/` already; what they add is the two hashes and the build time on the row).
 """
+
 import hashlib
 import json
 import os
@@ -26,7 +27,7 @@ import numpy as np
 
 STORE_FORMAT = 1
 META = "store.json"
-DB = "db"                    # the engine's file or directory inside a store directory
+DB = "db"  # the engine's file or directory inside a store directory
 CHUNK_ROWS = 10_000
 
 
@@ -41,7 +42,7 @@ def logical_sha256(base, metric):
     n, d = int(base.shape[0]), int(base.shape[1])
     h.update(f"vector-store/1 dim={d} metric={metric} n={n}\n".encode())
     for s in range(0, n, CHUNK_ROWS):
-        h.update(np.ascontiguousarray(base[s:s + CHUNK_ROWS], dtype="<f4").tobytes())
+        h.update(np.ascontiguousarray(base[s : s + CHUNK_ROWS], dtype="<f4").tobytes())
     return h.hexdigest()
 
 
@@ -112,10 +113,14 @@ def check_store(sdir, arm, ds_id, base, metric, engine_cls):
         raise StoreError(f"{sdir} was built for {meta['arm']}/{meta['dataset']}, not {arm}/{ds_id}")
     want = logical_sha256(base, metric)
     if meta["logical_sha256"] != want or meta["n"] != int(base.shape[0]):
-        raise StoreError(f"{sdir}: the logical state differs from the data in hand (built {meta['logical_sha256'][:16]}, data {want[:16]})")
+        raise StoreError(
+            f"{sdir}: the logical state differs from the data in hand (built {meta['logical_sha256'][:16]}, data {want[:16]})"
+        )
     got = tree_sha256(os.path.join(sdir, DB))
     if got != meta["store_sha256"]:
-        raise StoreError(f"{sdir}: the stored bytes changed since the build (recorded {meta['store_sha256'][:16]}, now {got[:16]})")
+        raise StoreError(
+            f"{sdir}: the stored bytes changed since the build (recorded {meta['store_sha256'][:16]}, now {got[:16]})"
+        )
     if meta["copy_kind"] != engine_cls.COPY_KIND:
         raise StoreError(f"{sdir}: built as a {meta['copy_kind']} copy, the engine now declares {engine_cls.COPY_KIND}")
     return meta

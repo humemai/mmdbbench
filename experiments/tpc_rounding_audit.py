@@ -29,6 +29,7 @@ stored answers at six digits must reproduce the lane's own `res_<q>_digest`
 for the same backend. If it does not, the stored answers are not what the lane
 digested and nothing below means anything.
 """
+
 import argparse
 import collections
 import glob
@@ -83,9 +84,13 @@ def digest_at(ans, digits):
     """
     rows = [tuple(r) for r in ans["rows"]]
     cols = tuple(tuple(c) if isinstance(c, list) else c for c in ans["columns"])
-    kw = dict(columns=cols, float_digits=digits,
-              order_matters=ans.get("order_matters", False),
-              order_key=ans.get("order_key"), id_key=ans.get("id_key"))
+    kw = dict(
+        columns=cols,
+        float_digits=digits,
+        order_matters=ans.get("order_matters", False),
+        order_key=ans.get("order_key"),
+        id_key=ans.get("id_key"),
+    )
     d = bench_common.result_digest(rows, **kw)
     if ans.get("coerce_applied"):
         # Re-hash with the coercion marks the lane records, without re-applying
@@ -95,17 +100,33 @@ def digest_at(ans, digits):
             pos = bench_common._key_positions(cols, kw["order_key"])
             idp = bench_common._key_positions(cols, kw["id_key"])
             if pos is not None:
-                canon = sorted(canon, key=lambda r: (tuple(r[i] for i in pos if i < len(r)),
-                                                     tuple(r[i] for i in idp if i < len(r)) if idp else r))
+                canon = sorted(
+                    canon,
+                    key=lambda r: (
+                        tuple(r[i] for i in pos if i < len(r)),
+                        tuple(r[i] for i in idp if i < len(r)) if idp else r,
+                    ),
+                )
         else:
             canon = sorted(canon)
         names = [c[0] if isinstance(c, (tuple, list)) else str(c) for c in cols]
-        marks = ",".join(f"{k}:{v if isinstance(v, str) else 'fn'}"
-                         for k, v in sorted(ans["coerce_applied"].items(), key=lambda kv: str(kv[0])))
-        blob = "\x1d".join([bench_common.DIGEST_VERSION, ",".join(names), marks,
-                            "ordered" if kw["order_matters"] else "unordered",
-                            str(digits), str(len(canon))] + ["\x1f".join(r) for r in canon])
+        marks = ",".join(
+            f"{k}:{v if isinstance(v, str) else 'fn'}"
+            for k, v in sorted(ans["coerce_applied"].items(), key=lambda kv: str(kv[0]))
+        )
+        blob = "\x1d".join(
+            [
+                bench_common.DIGEST_VERSION,
+                ",".join(names),
+                marks,
+                "ordered" if kw["order_matters"] else "unordered",
+                str(digits),
+                str(len(canon)),
+            ]
+            + ["\x1f".join(r) for r in canon]
+        )
         import hashlib
+
         d = dict(d, digest=hashlib.sha256(blob.encode("utf-8", "replace")).hexdigest()[:16])
     return d
 
@@ -127,9 +148,7 @@ def float_columns(docs, query):
 
 def key_of(doc, query, row):
     """A row's non-float cells, which is what identifies it across engines."""
-    a = doc["answers"][query]
-    return tuple(str(v) for i, v in enumerate(row)
-                 if not isinstance(v, float) or isinstance(v, bool))
+    return tuple(str(v) for i, v in enumerate(row) if not isinstance(v, float) or isinstance(v, bool))
 
 
 def spread_report(docs, query, out=print):
@@ -139,7 +158,7 @@ def spread_report(docs, query, out=print):
     between two engines' answers to the same group and not between two rows.
     """
     names = None
-    matched = collections.defaultdict(dict)   # (rowkey, col) -> {backend: value}
+    matched = collections.defaultdict(dict)  # (rowkey, col) -> {backend: value}
     for be, doc in docs.items():
         a = doc["answers"].get(query) or {}
         if "rows" not in a:
@@ -163,15 +182,17 @@ def spread_report(docs, query, out=print):
     for i in sorted(worst):
         rel, absd, ref, k, by_be = worst[i]
         nm = names[i] if names and i < len(names) else f"col{i}"
-        out(f"    {query:10} {str(nm):9} magnitude {ref:.6g}  worst cross-engine "
-            f"gap {absd:.6g} ({rel:.3e} relative)  across {len(by_be)} engines")
+        out(
+            f"    {query:10} {str(nm):9} magnitude {ref:.6g}  worst cross-engine gap {absd:.6g} ({rel:.3e} relative)  across {len(by_be)} engines"
+        )
         for d in DIGIT_SET:
             if d >= 17:
                 continue
             ulp = 10 ** (math.floor(math.log10(abs(ref))) - (d - 1))
             verdict = "SPLITS" if absd > ulp / 2 else "absorbed"
-            out(f"        {d:2}-digit tolerance: ulp {ulp:.6g} "
-                f"(half-ulp/value {ulp/2/ref:.2e})  -> the gap is {verdict}")
+            out(
+                f"        {d:2}-digit tolerance: ulp {ulp:.6g} (half-ulp/value {ulp / 2 / ref:.2e})  -> the gap is {verdict}"
+            )
     return worst
 
 
@@ -189,9 +210,9 @@ def main():
 
     for be in sorted(docs):
         doc = docs[be]
-        print(f"  {be:26} {str(doc.get('engine_version'))[:38]:38} "
-              f"sf={doc.get('tpch_sf')} n_lineitem={doc.get('n_lineitem')} "
-              f"build_s={doc.get('build_s')}")
+        print(
+            f"  {be:26} {str(doc.get('engine_version'))[:38]:38} sf={doc.get('tpch_sf')} n_lineitem={doc.get('n_lineitem')} build_s={doc.get('build_s')}"
+        )
 
     # REFUSE TO AUDIT A PRE-DECLARATION ARTIFACT QUIETLY.
     #
@@ -216,29 +237,30 @@ def main():
     # coercion for its month key, so every engine looked declared while q1 --
     # the query that actually splits -- carried none.
     import l1_tpc
+
     _stale = []
     for q, spec in sorted(l1_tpc.OLAP_DIGEST.items()):
         want = spec.get("coerce")
         if not want:
             continue
-        missing = sorted(be for be, doc in docs.items()
-                         if ((doc.get("answers") or {}).get(q) or {}).get("coerce_applied") is None)
+        missing = sorted(
+            be for be, doc in docs.items() if ((doc.get("answers") or {}).get(q) or {}).get("coerce_applied") is None
+        )
         if missing:
             _stale.append((q, want, missing))
     for q, want, missing in _stale:
-        print(f"\n  !! {q}: {len(missing)} of {len(docs)} engines' stored answers carry NO "
-              f"coerce_applied, but the lane declares {sorted(want)}")
+        print(
+            f"\n  !! {q}: {len(missing)} of {len(docs)} engines' stored answers carry NO coerce_applied, but the lane declares {sorted(want)}"
+        )
         print(f"     ({', '.join(missing)})")
-        print("     These were stored before that declaration landed "
-              "(l1_tpc.OLAP_DIGEST, the int-vs-double SUM spelling).")
-        print(f"     Any {q} split reported below is that ALREADY-FIXED defect "
-              "being replayed, not a live finding.")
+        print(
+            "     These were stored before that declaration landed (l1_tpc.OLAP_DIGEST, the int-vs-double SUM spelling)."
+        )
+        print(f"     Any {q} split reported below is that ALREADY-FIXED defect being replayed, not a live finding.")
         print("     Re-run tpc_answer_probe.py to audit the current instrument.")
 
-    print("\n=== SELF-TEST: the stored answers re-digested at 6 digits must equal "
-          "the lane's own digest ===")
-    lane = load_lane_digests(args.rows if os.path.isabs(args.rows)
-                             else os.path.join(HERE, args.rows))
+    print("\n=== SELF-TEST: the stored answers re-digested at 6 digits must equal the lane's own digest ===")
+    lane = load_lane_digests(args.rows if os.path.isabs(args.rows) else os.path.join(HERE, args.rows))
     checked = bad = 0
     for be in sorted(docs):
         for q, a in docs[be]["answers"].items():
@@ -255,8 +277,9 @@ def main():
     if not checked:
         print("  no lane digests to compare against (is --rows right?)")
     elif bad:
-        print(f"  {bad} of {checked} mismatched: the probe is not digesting what "
-              f"the lane digested, so everything below is void")
+        print(
+            f"  {bad} of {checked} mismatched: the probe is not digesting what the lane digested, so everything below is void"
+        )
         return 2
     else:
         print(f"  ok: {checked} (backend, query) digests reproduced exactly")
@@ -287,8 +310,7 @@ def main():
                     print(f"        {dg}  {', '.join(bes)}")
 
     print("\n=== HOW FAR APART DO THE ENGINES ACTUALLY LAND, PER COLUMN ===")
-    print("  (rows matched on their non-float cells, so this is one group's "
-          "answer against the same group's)")
+    print("  (rows matched on their non-float cells, so this is one group's answer against the same group's)")
     for q in queries:
         spread_report(docs, q)
     return 0

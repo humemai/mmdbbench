@@ -1,5 +1,6 @@
 """Test of fetch_pin_freshness.sh with a stub `gh` and `uv`: the newest run with an artifact wins, a run without one is skipped, and a failure leaves the
 file that was there alone (humemai/mmdbbench#175, item 2)."""
+
 import os
 import stat
 import subprocess
@@ -23,7 +24,9 @@ def stubs(tmp_path):
         p.write_text("#!/bin/bash\n" + textwrap.dedent(body))
         p.chmod(p.stat().st_mode | stat.S_IEXEC)
 
-    put("gh", '''
+    put(
+        "gh",
+        """
         # RUNS: the ids `gh run list` prints; HAS_ARTIFACT: the one id whose download works
         if [ "$2" = list ]; then printf '%s' "$RUNS"; exit 0; fi
         if [ "$2" = download ]; then
@@ -33,13 +36,19 @@ def stubs(tmp_path):
           mkdir -p "$dir"; printf '{"read_on": "2026-12-07", "pins": []}' > "$dir/pin_freshness.json"; exit 0
         fi
         exit 2
-        ''')
+        """,
+    )
     put("uv", f'shift 3\nexec {sys.executable} "$@"\n')
     return bin_
 
 
 def _run(stubs, out, runs, has):
-    env = {"PATH": f"{stubs}:{os.environ['PATH']}", "RUNS": runs, "HAS_ARTIFACT": has, "HOME": os.environ.get("HOME", "/")}
+    env = {
+        "PATH": f"{stubs}:{os.environ['PATH']}",
+        "RUNS": runs,
+        "HAS_ARTIFACT": has,
+        "HOME": os.environ.get("HOME", "/"),
+    }
     return subprocess.run(["bash", str(SCRIPT), str(out)], capture_output=True, text=True, env=env, timeout=60)
 
 

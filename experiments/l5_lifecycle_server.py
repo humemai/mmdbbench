@@ -14,6 +14,7 @@ Columns kept: <mode>_open_ms / _action_ms / _close_ms / _session_ms for the
 same modes. JVM start, first open and cold process are the embedded process's
 own costs and are null here: there is no process to start.
 """
+
 import json
 import os
 import statistics as st
@@ -37,8 +38,7 @@ class HttpDb:
     # an hour; the 900 s default timed out the served lc10m vector cell
     # (2026-09-08). Build-time posts get four hours; queries keep 900 s.
     def _post(self, kind, command, language="sql", timeout=14400):
-        r = self.rq.post(f"{self.base}/{kind}/{DB}",
-                         json={"language": language, "command": command}, timeout=timeout)
+        r = self.rq.post(f"{self.base}/{kind}/{DB}", json={"language": language, "command": command}, timeout=timeout)
         r.raise_for_status()
         return r.json().get("result", [])
 
@@ -68,7 +68,12 @@ class HttpDb:
 
 def server_cmd(rq, root, command):
     r = rq.post(f"{root}/api/v1/server", json={"command": command}, timeout=900)
-    if r.status_code >= 400 and "already" not in r.text and "not exist" not in r.text and "does not exist" not in r.text:
+    if (
+        r.status_code >= 400
+        and "already" not in r.text
+        and "not exist" not in r.text
+        and "does not exist" not in r.text
+    ):
         r.raise_for_status()
     return r
 
@@ -97,8 +102,10 @@ def build(db, situation, n):
         L._bulk(db, "CREATE VERTEX P SET id = %d", n)
         for i in range(n):
             for f in range(1, 5):
-                db.command("sql", f"CREATE EDGE E FROM (SELECT FROM P WHERE id = {i}) "
-                                  f"TO (SELECT FROM P WHERE id = {(i + f * 7919) % n})")
+                db.command(
+                    "sql",
+                    f"CREATE EDGE E FROM (SELECT FROM P WHERE id = {i}) TO (SELECT FROM P WHERE id = {(i + f * 7919) % n})",
+                )
         db.commit()
         c("sql", "DROP INDEX `P[id]`")
         if situation == "graph_gav":
@@ -193,11 +200,13 @@ def cycle(rq, root, db, situation, mode):
     elif mode == "write":
         _write(db, situation)
     elif mode == "write_read":
-        _write(db, situation); _read(db, situation)
+        _write(db, situation)
+        _read(db, situation)
     elif mode == "write_own":
         _write_own(db, situation)
     elif mode == "write_own_read":
-        _write_own(db, situation); _read(db, situation)
+        _write_own(db, situation)
+        _read(db, situation)
     t2 = time.perf_counter()
     server_cmd(rq, root, f"close database {DB}").raise_for_status()
     t3 = time.perf_counter()
@@ -210,12 +219,15 @@ def measure(rq, root, db, situation, mode):
         a, b, act = cycle(rq, root, db, situation, mode)
         if i < L.WARMUP:
             continue
-        o.append(a); c.append(b); w.append(act)
+        o.append(a)
+        c.append(b)
+        w.append(act)
     return st.median(o), st.median(c), st.median(w)
 
 
 def main(args):
     import lean_http
+
     rq = lean_http.Session()
     rq.auth = ("root", "dbbenchpass")
     host = os.environ["BENCH_SERVER_HOST"]
@@ -228,9 +240,17 @@ def main(args):
     except Exception:  # noqa: BLE001
         version = "server:unknown"
     n = L.SCALE_ROWS[args.scale]
-    out = {"situation": args.workload, "n_rows": n, "engine_version": version, **lean_http.row_fields(rq),
-           "deployment": "server", "import_ms": None, "jvm_start_ms": None,
-           "first_open_ms": None, "cold_process_ms": None}
+    out = {
+        "situation": args.workload,
+        "n_rows": n,
+        "engine_version": version,
+        **lean_http.row_fields(rq),
+        "deployment": "server",
+        "import_ms": None,
+        "jvm_start_ms": None,
+        "first_open_ms": None,
+        "cold_process_ms": None,
+    }
     server_cmd(rq, root, f"drop database {DB}")
     server_cmd(rq, root, f"create database {DB}").raise_for_status()
     db = HttpDb(base, rq)
@@ -241,8 +261,8 @@ def main(args):
     # no read-back for txWalFlush. runner.py records what it set on the server
     # as durability_server_flags (DECISIONS #81, #90).
     bench_common.stamp_durability(
-        out, bench_common.at_class(bench_common.DURABILITY_ARCADEDB)
-        + bench_common.ARCADE_SERVER_DURABILITY_NOTE)
+        out, bench_common.at_class(bench_common.DURABILITY_ARCADEDB) + bench_common.ARCADE_SERVER_DURABILITY_NOTE
+    )
     out["instrument"] = bench_common.INSTRUMENT
     # DECISIONS #89: this lane IS the cold measurement, and says so rather than
     # leaving a cold/warm pair blank.
@@ -258,22 +278,27 @@ def main(args):
     server_cmd(rq, root, f"close database {DB}").raise_for_status()
     for mode in L.MODES:
         o, c, w = measure(rq, root, db, args.workload, mode)
-        out[f"{mode}_open_ms"], out[f"{mode}_close_ms"], out[f"{mode}_action_ms"] = round(o, 3), round(c, 3), round(w, 3)
+        out[f"{mode}_open_ms"], out[f"{mode}_close_ms"], out[f"{mode}_action_ms"] = (
+            round(o, 3),
+            round(c, 3),
+            round(w, 3),
+        )
         out[f"{mode}_session_ms"] = round(o + w + c, 3)
     # THE READ'S ANSWER (#88), after the cycles have run: the embedded and
     # served arms of this lane must agree on it.
     if args.workload == "vector":
         bench_common.record_unexpressible(
-            out, "lifecycle_read",
-            "the vector situation's read goes through an approximate index; "
-            "it is checked by recall on the dense vector table, not by an exact digest")
+            out,
+            "lifecycle_read",
+            "the vector situation's read goes through an approximate index; it is checked by recall on the dense vector table, not by an exact digest",
+        )
     elif _LAST_READ["rows"] is not None:
         bench_common.record_result(out, "lifecycle_read", _LAST_READ["rows"])
         out["lifecycle_read_situation"] = _LAST_READ["situation"]
     else:
         bench_common.record_unexpressible(
-            out, "lifecycle_read",
-            f"situation {args.workload!r} issues no read in the modes this cell ran")
+            out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran"
+        )
     out["close_over_budget"] = out.get("clean_close_ms", 0) > 100.0
     server_cmd(rq, root, f"open database {DB}")
     # THE JPYPE THIS PROCESS RAN (CAMPAIGN 7 row 73): empty when the arm never imported it
@@ -281,4 +306,9 @@ def main(args):
     out.update(bench_common.jpype_fields())
     with open(args.out, "w") as f:
         json.dump(out, f)
-    print(json.dumps({k: v for k, v in out.items() if k.endswith("_session_ms") or k in ("build_s", "first_open_server_ms")}), flush=True)
+    print(
+        json.dumps(
+            {k: v for k, v in out.items() if k.endswith("_session_ms") or k in ("build_s", "first_open_server_ms")}
+        ),
+        flush=True,
+    )

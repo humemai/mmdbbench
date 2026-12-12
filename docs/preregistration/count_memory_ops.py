@@ -119,7 +119,10 @@ PATTERNS: dict[str, list[tuple[str, tuple[str, ...]]]] = {
         # The SQL path: pgvector ORDER BY distance LIMIT (letta/services/helpers/agent_manager_helper.py).
         (r"\bbuild_(agent_|source_)?passage_query\(", ("vec_topk",)),
         (r"\bget_messages_by_ids_async\(|\bsession\.get\(", ("get",)),
-        (r"\btpuf_client\.insert_\w+\(|\bcreate_many_messages_async\(|\binsert_passage\(|\bsession\.add(_all)?\(", ("insert",)),
+        (
+            r"\btpuf_client\.insert_\w+\(|\bcreate_many_messages_async\(|\binsert_passage\(|\bsession\.add(_all)?\(",
+            ("insert",),
+        ),
         (r"\bsession\.merge\(|\bcreate_or_update_block_async\(", ("upsert",)),
         (r"\bupdate_block_async\(|\bupdate_memory_if_changed_async\(", ("update",)),
         (r"\btpuf_client\.delete_\w+\(|\bsession\.delete\(", ("delete",)),
@@ -137,7 +140,10 @@ PATTERNS: dict[str, list[tuple[str, tuple[str, ...]]]] = {
         (r"\bproject_neighborhood_from_db\(", ("graph_expand",)),
         (r"\bproject_graph_from_db\(|\bgraph_engine\.get_graph_data\(", ("graph_project",)),
         (r"^class BM25\w*Retriever\b", ("bm25_app",)),
-        (r"\bgraph_engine\.add_(nodes|edges)\w*\(|\bvector_engine\.(index_data_points|create_data_points)\(", ("insert",)),
+        (
+            r"\bgraph_engine\.add_(nodes|edges)\w*\(|\bvector_engine\.(index_data_points|create_data_points)\(",
+            ("insert",),
+        ),
         (r"\bgraph_engine\.attach_(node|edge)_source_refs\(", ("update",)),
         (r"\bvector_engine\.delete\w*\(|\bgraph_engine\.delete_\w+\(", ("delete",)),
         (r"\bgraph_engine\.(query|get_\w+)\(", ("other",)),
@@ -221,11 +227,10 @@ def candidates(sites, funcs, min_fw: int):
     for (fw, rel, func), classes in funcs.items():
         models = sorted({CLASSES[c][1] for c in classes if CLASSES[c][0] == "store"})
         for i, a in enumerate(models):
-            for b in models[i + 1:]:
+            for b in models[i + 1 :]:
                 pairs.setdefault((a, b), {}).setdefault(fw, []).append(f"{rel.rsplit('/', 1)[-1]}:{func}")
     multi = sorted(pairs.items(), key=lambda kv: (-len(kv[1]), -sum(len(v) for v in kv[1].values()), kv[0]))
-    return ([r for r in single if len(r[1]) >= min_fw], single,
-            [(k, v) for k, v in multi if len(v) >= min_fw], multi)
+    return ([r for r in single if len(r[1]) >= min_fw], single, [(k, v) for k, v in multi if len(v) >= min_fw], multi)
 
 
 def render(sites, funcs, min_fw: int) -> tuple[str, str]:
@@ -247,12 +252,16 @@ def render(sites, funcs, min_fw: int) -> tuple[str, str]:
         n = sum(1 for fw in fws if sites.get((fw, c)))
         md.append(f"| `{c}` | {kind}, {model} | " + " | ".join(row) + f" | {n} |")
     md.append("")
-    md.append(f"Single-model candidates (store classes issued by at least {min_fw} of {len(fws)} frameworks), in rule order:")
+    md.append(
+        f"Single-model candidates (store classes issued by at least {min_fw} of {len(fws)} frameworks), in rule order:"
+    )
     md.append("")
     for i, (c, present, total) in enumerate(cand, 1):
         md.append(f"{i}. `{c}`: {len(present)} frameworks ({', '.join(present)}), {total} call sites")
     md.append("")
-    md.append(f"Cross-model candidates (two models issued in one function by at least {min_fw} frameworks), in rule order:")
+    md.append(
+        f"Cross-model candidates (two models issued in one function by at least {min_fw} frameworks), in rule order:"
+    )
     md.append("")
     for i, ((a, b), per) in enumerate(mcand, 1):
         where = ", ".join(f"{fw} {len(set(v))}" for fw, v in sorted(per.items(), key=lambda kv: fws.index(kv[0])))
@@ -307,7 +316,9 @@ def main() -> int:
         args.md.write_text(md)
     if args.functions_tsv:
         rows = ["framework\tfile\tfunction\tclasses"]
-        for (fw, rel, func), classes in sorted(funcs.items(), key=lambda kv: (list(PINS).index(kv[0][0]), kv[0][1], kv[0][2])):
+        for (fw, rel, func), classes in sorted(
+            funcs.items(), key=lambda kv: (list(PINS).index(kv[0][0]), kv[0][1], kv[0][2])
+        ):
             rows.append(f"{fw}\t{rel}\t{func}\t{','.join(c for c in CLASSES if c in classes)}")
         args.functions_tsv.write_text("\n".join(rows) + "\n")
     if args.check:

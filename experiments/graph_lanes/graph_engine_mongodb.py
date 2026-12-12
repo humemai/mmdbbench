@@ -14,6 +14,7 @@ Durability (design 3.0 and 6.6): the cells of this first cut read, so the class 
 on the collection handles and `--journalCommitInterval 100`, read back from the collection handle and from the server (`getParameter`). `strict` is `{w: 1, j: true}`.
 Analytics option (#272): `graph_options.py` (`mongodb` row).
 """
+
 import json
 import os
 import shutil
@@ -43,43 +44,110 @@ GL = "https://www.mongodb.com/docs/manual/reference/operator/aggregation/graphLo
 
 def reach(depth, start_field="id"):
     """The `$graphLookup` stage over `knows` from a person: `as: e` holds the edges walked, `e.d` the number of hops before it (0 for an edge out of the start)."""
-    return {"$graphLookup": {"from": "knows", "startWith": f"${start_field}", "connectFromField": "dst", "connectToField": "src", "maxDepth": depth - 1, "depthField": "d", "as": "e"}}
+    return {
+        "$graphLookup": {
+            "from": "knows",
+            "startWith": f"${start_field}",
+            "connectFromField": "dst",
+            "connectToField": "src",
+            "maxDepth": depth - 1,
+            "depthField": "d",
+            "as": "e",
+        }
+    }
 
 
 def pipeline(qid, b):
     """(collection, pipeline) of one cell for one binding."""
     if qid == "G01":
-        return "knows", [{"$match": {"src": b[0]}}, {"$project": {"_id": 0, "a": "$dst", "b": "$since"}}, {"$sort": {"b": -1, "a": 1}}]
+        return "knows", [
+            {"$match": {"src": b[0]}},
+            {"$project": {"_id": 0, "a": "$dst", "b": "$since"}},
+            {"$sort": {"b": -1, "a": 1}},
+        ]
     if qid == "G02":
-        return "person", [{"$match": {"id": b[0]}}, reach(3), {"$unwind": "$e"}, {"$group": {"_id": "$e.dst", "dist": {"$min": {"$add": ["$e.d", 1]}}}},
-                          {"$match": {"_id": {"$ne": b[0]}}}, {"$lookup": {"from": "person", "localField": "_id", "foreignField": "id", "as": "p"}},
-                          {"$match": {"p.first_name": b[1]}}, {"$sort": {"dist": 1, "_id": 1}}, {"$limit": 20}, {"$project": {"_id": 0, "a": "$_id", "b": "$dist"}}]
+        return "person", [
+            {"$match": {"id": b[0]}},
+            reach(3),
+            {"$unwind": "$e"},
+            {"$group": {"_id": "$e.dst", "dist": {"$min": {"$add": ["$e.d", 1]}}}},
+            {"$match": {"_id": {"$ne": b[0]}}},
+            {"$lookup": {"from": "person", "localField": "_id", "foreignField": "id", "as": "p"}},
+            {"$match": {"p.first_name": b[1]}},
+            {"$sort": {"dist": 1, "_id": 1}},
+            {"$limit": 20},
+            {"$project": {"_id": 0, "a": "$_id", "b": "$dist"}},
+        ]
     if qid == "G03":
-        return "person", [{"$match": {"id": b[0]}}, reach(DEPTH), {"$unwind": "$e"}, {"$match": {"e.dst": b[1]}}, {"$group": {"_id": None, "a": {"$min": {"$add": ["$e.d", 1]}}}},
-                          {"$project": {"_id": 0, "a": 1}}]
+        return "person", [
+            {"$match": {"id": b[0]}},
+            reach(DEPTH),
+            {"$unwind": "$e"},
+            {"$match": {"e.dst": b[1]}},
+            {"$group": {"_id": None, "a": {"$min": {"$add": ["$e.d", 1]}}}},
+            {"$project": {"_id": 0, "a": 1}},
+        ]
     if qid == "G04":
-        return "person", [{"$match": {"id": b[0]}}, reach(4), {"$unwind": "$e"}, {"$group": {"_id": "$e.dst"}}, {"$match": {"_id": {"$ne": b[0]}}}, {"$count": "a"}]
+        return "person", [
+            {"$match": {"id": b[0]}},
+            reach(4),
+            {"$unwind": "$e"},
+            {"$group": {"_id": "$e.dst"}},
+            {"$match": {"_id": {"$ne": b[0]}}},
+            {"$count": "a"},
+        ]
     if qid == "G05":
-        return "knows", [{"$match": {"src": b[0]}}, {"$lookup": {"from": "message", "localField": "dst", "foreignField": "creator", "as": "m"}},
-                         {"$project": {"_id": 0, "a": "$dst", "b": {"$size": "$m"}}}, {"$sort": {"b": -1, "a": 1}}, {"$limit": 10}]
+        return "knows", [
+            {"$match": {"src": b[0]}},
+            {"$lookup": {"from": "message", "localField": "dst", "foreignField": "creator", "as": "m"}},
+            {"$project": {"_id": 0, "a": "$dst", "b": {"$size": "$m"}}},
+            {"$sort": {"b": -1, "a": 1}},
+            {"$limit": 10},
+        ]
     if qid == "G06":
-        return "knows", [{"$match": {"$expr": {"$lt": ["$src", "$dst"]}}}, {"$lookup": {"from": "knows", "localField": "dst", "foreignField": "src", "as": "b"}}, {"$unwind": "$b"},
-                         {"$match": {"$expr": {"$lt": ["$b.src", "$b.dst"]}}},
-                         {"$lookup": {"from": "knows", "let": {"s": "$src", "t": "$b.dst"}, "pipeline": [{"$match": {"$expr": {"$and": [{"$eq": ["$src", "$$s"]}, {"$eq": ["$dst", "$$t"]}]}}},
-                                                                                                    {"$project": {"_id": 1}}], "as": "c"}},
-                         {"$group": {"_id": None, "a": {"$sum": {"$size": "$c"}}}}, {"$project": {"_id": 0, "a": 1}}]
+        return "knows", [
+            {"$match": {"$expr": {"$lt": ["$src", "$dst"]}}},
+            {"$lookup": {"from": "knows", "localField": "dst", "foreignField": "src", "as": "b"}},
+            {"$unwind": "$b"},
+            {"$match": {"$expr": {"$lt": ["$b.src", "$b.dst"]}}},
+            {
+                "$lookup": {
+                    "from": "knows",
+                    "let": {"s": "$src", "t": "$b.dst"},
+                    "pipeline": [
+                        {"$match": {"$expr": {"$and": [{"$eq": ["$src", "$$s"]}, {"$eq": ["$dst", "$$t"]}]}}},
+                        {"$project": {"_id": 1}},
+                    ],
+                    "as": "c",
+                }
+            },
+            {"$group": {"_id": None, "a": {"$sum": {"$size": "$c"}}}},
+            {"$project": {"_id": 0, "a": 1}},
+        ]
     if qid == "G07":
-        return "knows", [{"$lookup": {"from": "knows", "localField": "dst", "foreignField": "src", "as": "b"}},
-                         {"$project": {"n": {"$size": {"$filter": {"input": "$b", "cond": {"$ne": ["$$this.dst", "$src"]}}}}}}, {"$group": {"_id": None, "a": {"$sum": "$n"}}},
-                         {"$project": {"_id": 0, "a": 1}}]
+        return "knows", [
+            {"$lookup": {"from": "knows", "localField": "dst", "foreignField": "src", "as": "b"}},
+            {"$project": {"n": {"$size": {"$filter": {"input": "$b", "cond": {"$ne": ["$$this.dst", "$src"]}}}}}},
+            {"$group": {"_id": None, "a": {"$sum": "$n"}}},
+            {"$project": {"_id": 0, "a": 1}},
+        ]
     if qid == "G08":
-        return "has_tag", [{"$lookup": {"from": "has_tag", "localField": "message", "foreignField": "message", "as": "o"}}, {"$unwind": "$o"},
-                           {"$match": {"$expr": {"$lt": ["$tag", "$o.tag"]}}}, {"$group": {"_id": {"x": "$tag", "y": "$o.tag"}, "c": {"$sum": 1}}},
-                           {"$sort": {"c": -1, "_id.x": 1, "_id.y": 1}}, {"$limit": 10}, {"$project": {"_id": 0, "a": "$_id.x", "b": "$_id.y", "c": "$c"}}]
+        return "has_tag", [
+            {"$lookup": {"from": "has_tag", "localField": "message", "foreignField": "message", "as": "o"}},
+            {"$unwind": "$o"},
+            {"$match": {"$expr": {"$lt": ["$tag", "$o.tag"]}}},
+            {"$group": {"_id": {"x": "$tag", "y": "$o.tag"}, "c": {"$sum": 1}}},
+            {"$sort": {"c": -1, "_id.x": 1, "_id.y": 1}},
+            {"$limit": 10},
+            {"$project": {"_id": 0, "a": "$_id.x", "b": "$_id.y", "c": "$c"}},
+        ]
     if qid == "G09":
-        return "person", [{"$lookup": {"from": "message", "localField": "id", "foreignField": "creator", "as": "m"}},
-                          {"$group": {"_id": "$city", "persons": {"$sum": 1}, "msgs": {"$sum": {"$size": "$m"}}}}, {"$sort": {"_id": 1}},
-                          {"$project": {"_id": 0, "a": "$_id", "b": "$persons", "c": "$msgs"}}]
+        return "person", [
+            {"$lookup": {"from": "message", "localField": "id", "foreignField": "creator", "as": "m"}},
+            {"$group": {"_id": "$city", "persons": {"$sum": 1}, "msgs": {"$sum": {"$size": "$m"}}}},
+            {"$sort": {"_id": 1}},
+            {"$project": {"_id": 0, "a": "$_id", "b": "$persons", "c": "$msgs"}},
+        ]
     raise KeyError(qid)
 
 
@@ -100,13 +168,21 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
     IMAGE = tm.MONGO_IMAGE
     FORMS = {}
     SCAN_CELLS = {"G06", "G07", "G08", "G09"}
-    BULK_PATH = ("`mongoimport` of the pinned image, one process per collection fed with NDJSON written before the clock, one insertion worker per core (at most 8), "
-                 "write concern {w: 1, j: false}; the indexes after the load")
+    BULK_PATH = (
+        "`mongoimport` of the pinned image, one process per collection fed with NDJSON written before the clock, one insertion worker per core (at most 8), "
+        "write concern {w: 1, j: false}; the indexes after the load"
+    )
     CLASS_SETTINGS = tm.MongoEngine.CLASS_SETTINGS
-    REPLSET = tm.MongoEngine.REPLSET            # `tm.MongoEngine._start` (called from `_up`) starts a one-member replica set and reads these two from `self`
+    REPLSET = (
+        tm.MongoEngine.REPLSET
+    )  # `tm.MongoEngine._start` (called from `_up`) starts a one-member replica set and reads these two from `self`
     _initiate = tm.MongoEngine._initiate
-    INDEXES = [("person", [("id", 1)], {"unique": True, "name": "ix_person_id"}), ("knows", [("src", 1), ("dst", 1)], {"name": "ix_knows"}),
-               ("message", [("creator", 1)], {"name": "ix_creator"}), ("has_tag", [("message", 1)], {"name": "ix_hastag"})]
+    INDEXES = [
+        ("person", [("id", 1)], {"unique": True, "name": "ix_person_id"}),
+        ("knows", [("src", 1), ("dst", 1)], {"name": "ix_knows"}),
+        ("message", [("creator", 1)], {"name": "ix_creator"}),
+        ("has_tag", [("message", 1)], {"name": "ix_hastag"}),
+    ]
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
         super().__init__(cpus, mem_gb, durability=durability, **kw)
@@ -115,6 +191,7 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
     @classmethod
     def unavailable_reason(cls):
         import importlib.util
+
         if importlib.util.find_spec("pymongo") is None:
             return "the pymongo package is not installed in this environment"
         if not shutil.which("docker"):
@@ -123,7 +200,13 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
         return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
 
     def index_plan(self):
-        return ["person(id) unique", "knows(src, dst), which `$graphLookup` walks through `connectToField: src`", "message(creator)", "has_tag(message)", "created after the load, inside the clock of the load"]
+        return [
+            "person(id) unique",
+            "knows(src, dst), which `$graphLookup` walks through `connectToField: src`",
+            "message(creator)",
+            "has_tag(message)",
+            "created after the load, inside the clock of the load",
+        ]
 
     # -- container (the table lane's start, in this lane's database)
     def _up(self, volume):
@@ -174,7 +257,7 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
             self.cl = self.db = None
             self._stop()
             ok = True
-        finally:       # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its container or its volume behind
             shutil.rmtree(tmp, ignore_errors=True)
             if not ok:
                 self.cl = self.db = None
@@ -182,14 +265,44 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
-        return {"build_s": build, "rows": counts, "store_bytes": None, "bulk_path": self.BULK_PATH, "indexes": self.index_plan(), "volume": vol, "server_version": version}
+        return {
+            "build_s": build,
+            "rows": counts,
+            "store_bytes": None,
+            "bulk_path": self.BULK_PATH,
+            "indexes": self.index_plan(),
+            "volume": vol,
+            "server_version": version,
+        }
 
     def open(self, store, run_dir, writable):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"gl_mongo_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
-                            self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "docker",
+                "run",
+                *tl.JOB_LABEL,
+                "--rm",
+                "--label",
+                tl.LABEL,
+                "--label",
+                tl.RUN_LABEL,
+                "--entrypoint",
+                "cp",
+                "-v",
+                f"{vol}:/from:ro",
+                "-v",
+                f"{self.run_vol}:/to",
+                self.IMAGE,
+                "-a",
+                "/from/.",
+                "/to/",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._up(self.run_vol)
@@ -205,9 +318,17 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
     def settings(self):
         """Asked from the running server and a collection handle with the class's write concern, never assumed."""
         from pymongo import WriteConcern
-        wc = self.db.get_collection("readback_probe", write_concern=WriteConcern(w=1, j=(self.durability == bc.STRICT))).write_concern.document
-        return {"write_concern_w": wc.get("w"), "write_concern_j": wc.get("j"),
-                "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"]}
+
+        wc = self.db.get_collection(
+            "readback_probe", write_concern=WriteConcern(w=1, j=(self.durability == bc.STRICT))
+        ).write_concern.document
+        return {
+            "write_concern_w": wc.get("w"),
+            "write_concern_j": wc.get("j"),
+            "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})[
+                "journalCommitInterval"
+            ],
+        }
 
     def expected_settings(self):
         return dict(self.CLASS_SETTINGS[self.durability])

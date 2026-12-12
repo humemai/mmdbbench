@@ -27,6 +27,7 @@ trainingIterations stays at 25, FAISS's k-means default (niter=25); at
 4*sqrt(n) lists the training set is the whole collection, and the
 calibration recall is the check that the centroids converged well enough.
 """
+
 from __future__ import annotations
 
 import math
@@ -54,6 +55,7 @@ FROZEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results", "ru
 # Re-exported from bench_common so at_class() can map it to the strict string
 # like every other engine's, and so one edit changes both (DECISIONS #90).
 import bench_common as _bc
+
 DURABILITY = _bc.DURABILITY_ARANGO
 
 
@@ -80,12 +82,14 @@ def sync_flag(cls=None):
     collection (#81's evidence block).
     """
     import bench_common
+
     return bench_common.journal_ack(cls)
 
 
 def connect(fresh: bool = True, wait_s: int = 120):
     """(client, bench db, "arangodb:<server version>"), waiting for the server."""
     from arango import ArangoClient
+
     host = os.environ.get("BENCH_SERVER_HOST", "localhost")
     port = os.environ.get("BENCH_SERVER_PORT", "8529")
     # request_timeout=None: a 10M vector-index build and an SF10 analytics
@@ -120,19 +124,27 @@ def recall_target(scale: str) -> tuple[float, str]:
     arcadedb_dense_embedded fp32 at this scale, else the fallback."""
     import csv
     import statistics
+
     env = os.environ.get("BENCH_ARANGO_RECALL_TARGET")
     if env:
         return float(env), "env BENCH_ARANGO_RECALL_TARGET"
     try:
         with open(FROZEN, newline="") as fh:
-            vals = [float(r["recall_at_10"]) for r in csv.DictReader(fh)
-                    if r.get("lane") == "l3d" and r.get("backend") == "arcadedb_dense_embedded"
-                    and r.get("scale") == scale and r.get("recall_at_10")
-                    and str(r.get("quantization", "fp32")).lower() in ("fp32", "none", "")]
+            vals = [
+                float(r["recall_at_10"])
+                for r in csv.DictReader(fh)
+                if r.get("lane") == "l3d"
+                and r.get("backend") == "arcadedb_dense_embedded"
+                and r.get("scale") == scale
+                and r.get("recall_at_10")
+                and str(r.get("quantization", "fp32")).lower() in ("fp32", "none", "")
+            ]
     except OSError:
         vals = []
     if vals:
-        return round(statistics.median(vals), 4), f"runs_paper.csv arcadedb_dense_embedded fp32 {scale} median of {len(vals)}"
+        return round(
+            statistics.median(vals), 4
+        ), f"runs_paper.csv arcadedb_dense_embedded fp32 {scale} median of {len(vals)}"
     return FALLBACK_RECALL_TARGET, "fallback constant (no frozen row at this scale)"
 
 
@@ -164,12 +176,14 @@ def calibrate_nprobe(search_fn, queries, gt, target: float, nlists: int, k: int 
     Raises IndexNotAnswering, before the search, when recall at nProbe = nlists
     on the first EXHAUSTIVE_CHECK_QUERIES queries is below EXHAUSTIVE_RECALL_FLOOR:
     that is an index that does not answer, and no nProbe repairs it."""
+
     def recall(np_, qs=queries, gs=gt):
         hit = 0
         for q, g in zip(qs, gs):
             ids = search_fn(q, k, np_)
             hit += len(set(ids[:k]) & set(int(x) for x in g[:k]))
         return hit / (k * len(qs))
+
     probe_q = list(queries)[:EXHAUSTIVE_CHECK_QUERIES]
     probe_g = list(gt)[:EXHAUSTIVE_CHECK_QUERIES]
     if probe_q:
@@ -179,7 +193,8 @@ def calibrate_nprobe(search_fn, queries, gt, target: float, nlists: int, k: int 
                 f"arangodb: recall@{k} is {r_all:.4f} at nProbe = nLists = {nlists} on "
                 f"{len(probe_q)} held-out queries, below the floor {EXHAUSTIVE_RECALL_FLOOR}: the index "
                 f"does not answer (3.12.11 probed one list per query from 10,000 lists), so the cell "
-                f"stops here instead of probing every list for each timed query")
+                f"stops here instead of probing every list for each timed query"
+            )
     lo, hi = 1, nlists
     best = (nlists, None)
     while lo <= hi:
@@ -195,8 +210,7 @@ def calibrate_nprobe(search_fn, queries, gt, target: float, nlists: int, k: int 
     return best
 
 
-def vector_index(col, field: str, dim: int, n: int, metric: str = "l2",
-                 factory: str | None = None) -> tuple[int, int]:
+def vector_index(col, field: str, dim: int, n: int, metric: str = "l2", factory: str | None = None) -> tuple[int, int]:
     """Create the IVF index after the load (it trains on what is there) and
     return (nLists, nProbe) for the row.
 
@@ -208,8 +222,13 @@ def vector_index(col, field: str, dim: int, n: int, metric: str = "l2",
     at nProbe 64, SQ8 0.9905); the server keeps the string in the index's
     params, which index_readback returns."""
     nlists, nprobe = ivf_params(n)
-    params = {"metric": metric, "dimension": dim, "nLists": nlists,
-              "defaultNProbe": nprobe, "trainingIterations": TRAINING_ITERATIONS}
+    params = {
+        "metric": metric,
+        "dimension": dim,
+        "nLists": nlists,
+        "defaultNProbe": nprobe,
+        "trainingIterations": TRAINING_ITERATIONS,
+    }
     if factory:
         params["factory"] = factory.format(nlists=nlists)
     col.add_index({"type": "vector", "fields": [field], "params": params})
@@ -229,8 +248,9 @@ def imported(result, sent: int) -> int:
         return sent
     created = int(result.get("created", 0))
     if created != sent or result.get("errors") or result.get("error"):
-        raise RuntimeError(f"arangodb import_bulk: sent {sent}, created {created}, "
-                           f"errors {result.get('errors')}, details {str(result.get('details'))[:500]}")
+        raise RuntimeError(
+            f"arangodb import_bulk: sent {sent}, created {created}, errors {result.get('errors')}, details {str(result.get('details'))[:500]}"
+        )
     return created
 
 
@@ -245,22 +265,28 @@ def index_readback(dbname: str, col_name: str) -> dict:
     with the campaign's root credentials.
     """
     import requests
+
     host = os.environ.get("BENCH_SERVER_HOST", "localhost")
     port = os.environ.get("BENCH_SERVER_PORT", "8529")
-    r = requests.get(f"http://{host}:{port}/_db/{dbname}/_api/index",
-                     params={"collection": col_name, "withHidden": "true", "withStats": "true"},
-                     auth=("root", PASSWORD), timeout=600)
+    r = requests.get(
+        f"http://{host}:{port}/_db/{dbname}/_api/index",
+        params={"collection": col_name, "withHidden": "true", "withStats": "true"},
+        auth=("root", PASSWORD),
+        timeout=600,
+    )
     r.raise_for_status()
     vec = [ix for ix in r.json().get("indexes", []) if ix.get("type") == "vector"]
     if not vec:
         return {"trainingState": "absent"}
     ix = vec[0]
     shard = next(iter(ix.get("shards", {}).values()), {})
-    return {"trainingState": ix.get("trainingState") or shard.get("trainingState"),
-            "errorMessage": ix.get("errorMessage") or shard.get("error") or "",
-            "resolvedNLists": ix.get("resolvedNLists") or shard.get("resolvedNLists"),
-            "memory": (ix.get("figures") or {}).get("memory"),
-            "params": ix.get("params", {})}
+    return {
+        "trainingState": ix.get("trainingState") or shard.get("trainingState"),
+        "errorMessage": ix.get("errorMessage") or shard.get("error") or "",
+        "resolvedNLists": ix.get("resolvedNLists") or shard.get("resolvedNLists"),
+        "memory": (ix.get("figures") or {}).get("memory"),
+        "params": ix.get("params", {}),
+    }
 
 
 # The server's own error number for a query it stopped: ERROR_QUERY_KILLED, 1500, "query killed".

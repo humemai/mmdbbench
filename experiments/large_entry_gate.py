@@ -13,6 +13,7 @@ entry of the dense or the sparse table that had an overlay key and no longer has
 and the keys. It reads the size class from `size_classes.row_size_class` (no second classifier), imports the standard library and `size_classes`
 only, and takes plain dictionaries, so it needs neither the exporter nor an overlay to be tested.
 """
+
 from __future__ import annotations
 
 import size_classes as _SC
@@ -20,8 +21,17 @@ import size_classes as _SC
 LANE = TABLE = "l3d"
 # What the dense multipass overlay supplies, in the order of export_web._dense_overlay_entries (test_large_overlay_by_release holds the two equal).
 # Peak memory and disk come from the campaign cell of the same arm, not from the overlay, and are not held here.
-OVERLAY_KEYS = ("cold p50 ms", "cold p99 ms", "warm p50 ms", "warm p99 ms", "recall@10",
-                "ingest+index total s", "ingest s", "index s", "ingest+index vectors/s")
+OVERLAY_KEYS = (
+    "cold p50 ms",
+    "cold p99 ms",
+    "warm p50 ms",
+    "warm p99 ms",
+    "recall@10",
+    "ingest+index total s",
+    "ingest s",
+    "index s",
+    "ingest+index vectors/s",
+)
 # What the sparse second-pass overlay supplies to the `l3s` table: the keys `export_web._restructure_tables` folds in from it. The cold p50 and p99, the
 # ingest timers and the memory come from the lane rows and the campaign cell, not from the overlay.
 SPARSE_KEYS = ("warm p50 ms", "warm p99 ms", "gain")
@@ -96,8 +106,11 @@ def lost_large_keys(previous, current, table=TABLE, keys=OVERLAY_KEYS):
             else:
                 # not found under this identity: say which field of it the rebuilt payload disagrees on, or that nothing like it is there
                 diff = _first_difference(ident, now)
-                what = ("the entry is gone, it had " if diff is None else
-                        f"no rebuilt entry has its identity, its {diff[0]} differs (published {diff[1]!r}, rebuilt {diff[2]!r}), it had ")
+                what = (
+                    "the entry is gone, it had "
+                    if diff is None
+                    else f"no rebuilt entry has its identity, its {diff[0]} differs (published {diff[1]!r}, rebuilt {diff[2]!r}), it had "
+                )
             problems.append(f"table {table!r}, entry {label!r} at size {sid!r}: " + what + ", ".join(lost))
     return problems
 
@@ -123,4 +136,7 @@ def refuse_lost_large_keys(previous, current, table=None, keys=None):
             "published payload has.\n  " + "\n  ".join(problems) + "\n"
             "  The large rows keep the numbers of the release that measured them until the full benchmark of the large sizes. Their overlay is "
             "read at the pin of the large class: set BENCH_LARGE_ENGINE_COMMIT to the commit of that release (land_stage.py: --large-pin) and check that "
-            + " and ".join(dirs) + (" is" if len(dirs) == 1 else " are") + " there (size_classes.pin_of_size_class, humemai/mmdbbench#146, #151).")
+            + " and ".join(dirs)
+            + (" is" if len(dirs) == 1 else " are")
+            + " there (size_classes.pin_of_size_class, humemai/mmdbbench#146, #151)."
+        )

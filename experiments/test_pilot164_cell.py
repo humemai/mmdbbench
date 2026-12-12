@@ -1,5 +1,6 @@
 """The cell command of the pilot of mmdbbench#164 (pilot164/study/cell_run.py), run through the pilot's own runner with a stand-in for runner.py and for
 docker: no container, no engine, and nothing timed. The sysfs readings are the runner's test hooks, and the cores are the first ones of this machine."""
+
 import hashlib
 import importlib.util
 import json
@@ -69,9 +70,15 @@ def study(tmp_path, monkeypatch):
         for name in ("core_throttle_total_time_ms", "package_throttle_total_time_ms"):
             (d / name).write_text("0\n")
     (tmp_path / "temp").write_text("52000\n")
-    env = {"PILOT_CELL_RUNNER": f"{sys.executable} {tmp_path / 'fake_runner.py'}", "PILOT_DOCKER": f"{sys.executable} {tmp_path / 'fake_docker.py'}",
-           "FAKE_SERVER_NAME": cfg["server_image"], "FAKE_SERVER_ID": cfg["server_image_id"], "PILOT_TEMP_FILE": str(tmp_path / "temp"),
-           "PILOT_THROTTLE_ROOT": str(sysfs), "PILOT_GATE_C": "500"}
+    env = {
+        "PILOT_CELL_RUNNER": f"{sys.executable} {tmp_path / 'fake_runner.py'}",
+        "PILOT_DOCKER": f"{sys.executable} {tmp_path / 'fake_docker.py'}",
+        "FAKE_SERVER_NAME": cfg["server_image"],
+        "FAKE_SERVER_ID": cfg["server_image_id"],
+        "PILOT_TEMP_FILE": str(tmp_path / "temp"),
+        "PILOT_THROTTLE_ROOT": str(sysfs),
+        "PILOT_GATE_C": "500",
+    }
     for k, v in env.items():
         monkeypatch.setenv(k, v)
     return folder
@@ -94,8 +101,30 @@ def test_every_pick_has_a_cell():
 
 def test_runner_flags_are_the_landed_ones():
     argv = cells.runner_argv(CFG, CELL + "_dstrict", "x.jsonl")
-    assert argv == ["--lanes", "l2", "--scale", "sf1", "--backends", "arcadedb_graph_embedded", "--workloads", "oltp", "--tier", "paper", "--workers", "1",
-                    "--timeout", "3600", "--durability", "strict", "--only-reps", "1", "--reps", "3", "--results-file", "x.jsonl"]
+    assert argv == [
+        "--lanes",
+        "l2",
+        "--scale",
+        "sf1",
+        "--backends",
+        "arcadedb_graph_embedded",
+        "--workloads",
+        "oltp",
+        "--tier",
+        "paper",
+        "--workers",
+        "1",
+        "--timeout",
+        "3600",
+        "--durability",
+        "strict",
+        "--only-reps",
+        "1",
+        "--reps",
+        "3",
+        "--results-file",
+        "x.jsonl",
+    ]
     assert "--durability" not in cells.runner_argv(CFG, CELL, "x.jsonl")
 
 
@@ -135,22 +164,36 @@ def start(study, out, lane, cpus, cls):
     env.pop("HUMEM_HOST_CELL_CLASS", None)
     if cls:
         env["HUMEM_HOST_CELL_CLASS"] = cls
-    return subprocess.Popen([sys.executable, "-I", str(study / "pilot_run.py")], cwd=study, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    return subprocess.Popen(
+        [sys.executable, "-I", str(study / "pilot_run.py")],
+        cwd=study,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
 
 
 def rows(study, out):
     return [json.loads(x) for x in (study / out / "rows.jsonl").read_text().splitlines()]
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux") or (os.cpu_count() or 1) < 3, reason="the runner pins three lanes to three cores")
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux") or (os.cpu_count() or 1) < 3,
+    reason="the runner pins three lanes to three cores",
+)
 def test_smoke_leg_runs_through_the_pilot_runner(study):
-    order = plan.build("C0", 20261124, dict(plan.DEFAULT_PROVEN), json.load(open(os.path.join(PILOT, "picks.json"))), "x")
+    order = plan.build(
+        "C0", 20261124, dict(plan.DEFAULT_PROVEN), json.load(open(os.path.join(PILOT, "picks.json"))), "x"
+    )
     plan.dump(order, str(study / "order.json"))
     solo = start(study, "s1-solo", "solo", "0-2", None)
     out, err = solo.communicate(timeout=120)
     assert solo.returncode == 0, out + err
     got = rows(study, "s1-solo")
-    assert [r["status"] for r in got] == ["ok", "ok"] and all(r["figure"] == 12.5 and r["unit_label"] == "s" and r["test_hooks"] for r in got)
+    assert [r["status"] for r in got] == ["ok", "ok"] and all(
+        r["figure"] == 12.5 and r["unit_label"] == "s" and r["test_hooks"] for r in got
+    )
     lanes = {c["lane"]: c for c in order["claims"] if c["stage"] == "s2"}
     cpus = {"compare1": "0", "compare2": "1", "compare3": "2"}
     procs = {lane: start(study, c["out"], lane, cpus[lane], c["cell_class"]) for lane, c in lanes.items()}

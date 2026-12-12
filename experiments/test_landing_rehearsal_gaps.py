@@ -2,6 +2,7 @@
 
 Light: temporary directories only, no store, no overlay of the repository. Run with pytest from this directory.
 """
+
 import json
 import sys
 from pathlib import Path
@@ -56,7 +57,9 @@ def test_a_comparator_pin_never_admits_an_arcadedb_row(monkeypatch):
     cell = {"lane": "l2", "scale": "sf1", "engine_commit": OLD}
     assert SC.row_at_pin(dict(cell, backend="neo4j_graph"), landing=NEW, comparator_pins=pins)
     assert not SC.row_at_pin(dict(cell, backend="arcadedb_graph_embedded"), landing=NEW, comparator_pins=pins)
-    assert SC.row_at_pin(dict(cell, backend="arcadedb_graph_embedded", engine_commit=NEW), landing=NEW, comparator_pins=pins)
+    assert SC.row_at_pin(
+        dict(cell, backend="arcadedb_graph_embedded", engine_commit=NEW), landing=NEW, comparator_pins=pins
+    )
 
 
 def test_a_large_arcadedb_row_is_still_read_at_the_large_pin(monkeypatch):
@@ -93,4 +96,7 @@ def test_the_script_entry_switches_to_the_repository_interpreter_before_main(mon
     monkeypatch.setattr(LS, "main", lambda: seen.append("main") or 0)
     monkeypatch.setattr(sys, "argv", ["land_stage.py", "--dry-run"])
     assert LS._entry() == 0
-    assert seen == [(other, ["--dry-run"]), "main"]          # a real execv does not return, so main() runs in the new process only
+    assert seen == [
+        (other, ["--dry-run"]),
+        "main",
+    ]  # a real execv does not return, so main() runs in the new process only

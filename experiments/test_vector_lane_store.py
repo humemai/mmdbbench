@@ -1,5 +1,6 @@
 """vector_lane: build once, measure on a copy (humemai/mmdbbench#326). No docker, no server; the stand-in engine keeps its vectors in a real SQLite file, so the copy,
 the two SHA-256 and the reopen are the real code paths, and `sqlite_vec` runs the same checks when it is installed."""
+
 import dataclasses
 import json
 import os
@@ -20,6 +21,7 @@ def _no_container_sweep(monkeypatch):
 
 class FileEngine(engines.Engine):
     """Exact search over vectors kept in one SQLite file: the whole of `Engine` an in-process engine needs for a store copy."""
+
     arm = "fake_file"
     metrics = frozenset({"l2"})
     breadth_kind = "ef"
@@ -33,12 +35,16 @@ class FileEngine(engines.Engine):
         os.makedirs(os.path.dirname(os.path.abspath(self.path)) or ".", exist_ok=True)
         self.cx = sqlite3.connect(self.path)
         if existing:
-            self.base = np.stack([np.frombuffer(b, dtype="<f4") for (b,) in self.cx.execute("SELECT v FROM t ORDER BY id")])
+            self.base = np.stack(
+                [np.frombuffer(b, dtype="<f4") for (b,) in self.cx.execute("SELECT v FROM t ORDER BY id")]
+            )
 
     def load(self, base):
         FileEngine.loads += 1
         self.cx.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v BLOB)")
-        self.cx.executemany("INSERT INTO t VALUES (?, ?)", [(i, np.asarray(r, dtype="<f4").tobytes()) for i, r in enumerate(base)])
+        self.cx.executemany(
+            "INSERT INTO t VALUES (?, ?)", [(i, np.asarray(r, dtype="<f4").tobytes()) for i, r in enumerate(base)]
+        )
         self.cx.commit()
         self.base = np.asarray(base)
         self.ingest_s = 0.25
@@ -76,7 +82,9 @@ def toy(tmp_path, monkeypatch):
         with open(tmp_path / name, "wb") as f:
             f.write(struct.pack("<II", hdr or len(rows), 8))
             f.write(rows.tobytes())
-    spec = dataclasses.replace(datasets.SPECS["caselaw1536"], id="toy5", dim=8, queries="q.bin", n_base=300, n_queries=20)
+    spec = dataclasses.replace(
+        datasets.SPECS["caselaw1536"], id="toy5", dim=8, queries="q.bin", n_base=300, n_queries=20
+    )
     monkeypatch.setitem(datasets.SPECS, "toy5", spec)
     monkeypatch.setitem(engines.ENGINES, "fake_file", FileEngine)
     monkeypatch.setitem(engines.ENGINES, "fake_served", NoCopyEngine)
@@ -94,7 +102,17 @@ def args(toy, **kw):
 
 def build(toy, arm="fake_file", **kw):
     a = args(toy, **kw)
-    return cell.build_cell(arm, "toy5", str(toy[0] / "stores"), a["data_root"], a["workdir"], None, smoke_base=a["smoke_base"], n_base=300, n_queries=20)
+    return cell.build_cell(
+        arm,
+        "toy5",
+        str(toy[0] / "stores"),
+        a["data_root"],
+        a["workdir"],
+        None,
+        smoke_base=a["smoke_base"],
+        n_base=300,
+        n_queries=20,
+    )
 
 
 def measure(toy, rep=1, **kw):
@@ -120,7 +138,11 @@ def test_the_row_records_the_build_apart_from_the_measured_time(toy):
     meta = build(toy)
     row = measure(toy, store_root=str(toy[0] / "stores"))
     assert (row["ingest_s"], row["index_s"], row["build_s"]) == (0.25, 0.5, meta["build_s"]) and meta["build_s"] > 0
-    assert row["store_sha256"] == meta["store_sha256"] and row["store_logical_sha256"] == meta["logical_sha256"] and row["store_copy_kind"] == "file"
+    assert (
+        row["store_sha256"] == meta["store_sha256"]
+        and row["store_logical_sha256"] == meta["logical_sha256"]
+        and row["store_copy_kind"] == "file"
+    )
     assert row["store_copy_s"] >= 0 and row["p50_ms"] > 0 and row["store_built_at"] == meta["built_at"]
     assert row["store_engine_version"] == "fake-file 1"
 
@@ -129,11 +151,20 @@ def test_store_json_names_what_was_built_and_both_hashes(toy):
     meta = build(toy)
     rec = json.load(open(os.path.join(toy[0], "stores", "fake_file", "toy5", store.META)))
     assert rec == json.loads(json.dumps(meta)) and rec["format"] == store.STORE_FORMAT
-    assert rec["arm"] == "fake_file" and rec["dataset"] == "toy5" and rec["metric"] == "l2" and rec["dim"] == 8 and rec["copy_kind"] == "file"
+    assert (
+        rec["arm"] == "fake_file"
+        and rec["dataset"] == "toy5"
+        and rec["metric"] == "l2"
+        and rec["dim"] == 8
+        and rec["copy_kind"] == "file"
+    )
     assert len(rec["logical_sha256"]) == len(rec["store_sha256"]) == 64 and rec["logical_sha256"] != rec["store_sha256"]
     base = np.fromfile(toy[1], dtype="<f4", offset=8).reshape(-1, 8)
     assert rec["logical_sha256"] == store.logical_sha256(base, "l2")
-    assert store.logical_sha256(base[:-1], "l2") != rec["logical_sha256"] and store.logical_sha256(base, "ip") != rec["logical_sha256"]
+    assert (
+        store.logical_sha256(base[:-1], "l2") != rec["logical_sha256"]
+        and store.logical_sha256(base, "ip") != rec["logical_sha256"]
+    )
 
 
 def test_the_measure_run_works_on_its_own_copy_and_leaves_the_store_as_built(toy):
@@ -142,7 +173,9 @@ def test_the_measure_run_works_on_its_own_copy_and_leaves_the_store_as_built(toy
     measure(toy, store_root=str(root))
     measure(toy, rep=2, store_root=str(root))
     assert store.tree_sha256(str(root / "fake_file" / "toy5" / store.DB)) == meta["store_sha256"]
-    assert not [d for d in os.listdir(toy[0] / "w") if d.startswith("measure-")], "the copy of a run is removed with the run"
+    assert not [d for d in os.listdir(toy[0] / "w") if d.startswith("measure-")], (
+        "the copy of a run is removed with the run"
+    )
 
 
 def test_a_store_changed_after_the_build_is_an_error_row_not_a_measurement(toy):
@@ -178,7 +211,7 @@ def test_a_store_is_not_rebuilt_in_place_and_a_half_built_one_is_replaced(toy):
     with pytest.raises(FileExistsError, match="not rebuilt in place"):
         build(toy)
     sdir = toy[0] / "stores" / "fake_file" / "toy5"
-    os.remove(sdir / store.META)                # a build that stopped before its record
+    os.remove(sdir / store.META)  # a build that stopped before its record
     assert build(toy)["n"] == 300
 
 
@@ -193,8 +226,14 @@ def test_an_engine_with_no_copy_stays_one_claim_and_says_why(toy):
 
 def test_the_command_line_passes_the_store_only_to_arms_that_have_a_copy():
     ns = type("A", (), {"store_root": "/s"})()
-    assert cli.store_args(ns, "sqlite_vec") == ["--store-root", "/s"] and cli.store_args(ns, "duckdb_vss") == ["--store-root", "/s"]
-    assert cli.store_args(ns, "arcadedb_native") == ["--store-root", "/s"] and cli.store_args(ns, "arcadedb_jvm") == ["--store-root", "/s"]
+    assert cli.store_args(ns, "sqlite_vec") == ["--store-root", "/s"] and cli.store_args(ns, "duckdb_vss") == [
+        "--store-root",
+        "/s",
+    ]
+    assert cli.store_args(ns, "arcadedb_native") == ["--store-root", "/s"] and cli.store_args(ns, "arcadedb_jvm") == [
+        "--store-root",
+        "/s",
+    ]
     assert cli.store_args(ns, "pgvector") == []
     assert cli.store_args(type("A", (), {"store_root": None})(), "sqlite_vec") == []
 
@@ -204,14 +243,28 @@ def test_every_scheduled_engine_declares_its_copy_or_why_it_has_none():
         cls = engines.ENGINES[arm]
         assert cls.COPY_KIND in ("file", "directory", None) and cls.COPY_NOTE
     assert {a: engines.ENGINES[a].COPY_KIND for a in engines.SCHEDULED} == {
-        "arcadedb_native": "directory", "arcadedb_jvm": "directory", "duckdb_vss": "file", "sqlite_vec": "file", "pgvector": None,
-        "qdrant": None, "redis": None, "mongodb": None, "arangodb": None, "ladybugdb": None}
+        "arcadedb_native": "directory",
+        "arcadedb_jvm": "directory",
+        "duckdb_vss": "file",
+        "sqlite_vec": "file",
+        "pgvector": None,
+        "qdrant": None,
+        "redis": None,
+        "mongodb": None,
+        "arangodb": None,
+        "ladybugdb": None,
+    }
     assert "volume" in engines.PgVector.COPY_NOTE and "one claim" in engines.PgVector.COPY_NOTE
 
 
 def test_build_argv_is_the_cell_command_of_the_arm_with_the_build_verb():
     argv = cli.build_argv("sqlite_vec", "wiki768", ["--one"])
-    assert argv[argv.index("-m") + 1] == "vector_lane" and argv[argv.index("-m") + 2] == "build" and "sqlite-vec" in argv and argv[-1] == "--one"
+    assert (
+        argv[argv.index("-m") + 1] == "vector_lane"
+        and argv[argv.index("-m") + 2] == "build"
+        and "sqlite-vec" in argv
+        and argv[-1] == "--one"
+    )
 
 
 def test_real_sqlite_vec_builds_once_and_measures_on_a_copy(tmp_path):
@@ -223,18 +276,52 @@ def test_real_sqlite_vec_builds_once_and_measures_on_a_copy(tmp_path):
         with open(tmp_path / name, "wb") as f:
             f.write(struct.pack("<II", len(rows), 16))
             f.write(rows.tobytes())
-    spec = dataclasses.replace(datasets.SPECS["caselaw1536"], id="toy6", dim=16, queries="q.bin", n_base=400, n_queries=25)
+    spec = dataclasses.replace(
+        datasets.SPECS["caselaw1536"], id="toy6", dim=16, queries="q.bin", n_base=400, n_queries=25
+    )
     datasets.SPECS["toy6"] = spec
     try:
-        kw = dict(data_root=str(tmp_path), workdir=str(tmp_path / "w"), cpus=None, smoke_base=str(tmp_path / "b.bin"), n_base=400, n_queries=25)
+        kw = dict(
+            data_root=str(tmp_path),
+            workdir=str(tmp_path / "w"),
+            cpus=None,
+            smoke_base=str(tmp_path / "b.bin"),
+            n_base=400,
+            n_queries=25,
+        )
         try:
-            mono = cell.run_cell("sqlite_vec", "toy6", 1, "solo", calibrate=True, oppoints_path=str(tmp_path / "op.json"), **kw)
+            mono = cell.run_cell(
+                "sqlite_vec", "toy6", 1, "solo", calibrate=True, oppoints_path=str(tmp_path / "op.json"), **kw
+            )
         except AttributeError:
             pytest.skip("this Python's sqlite3 has no load-extension support")
         assert mono["outcome"] == "reached", mono
-        meta = cell.build_cell("sqlite_vec", "toy6", str(tmp_path / "stores"), kw["data_root"], kw["workdir"], None, smoke_base=kw["smoke_base"], n_base=400, n_queries=25)
-        row = cell.run_cell("sqlite_vec", "toy6", 1, "solo", calibrate=True, oppoints_path=str(tmp_path / "op2.json"), store_root=str(tmp_path / "stores"), **kw)
-        assert row["store_phase"] == "measure" and row["answers_sha256"] == mono["answers_sha256"] and row["recall10"] == mono["recall10"]
+        meta = cell.build_cell(
+            "sqlite_vec",
+            "toy6",
+            str(tmp_path / "stores"),
+            kw["data_root"],
+            kw["workdir"],
+            None,
+            smoke_base=kw["smoke_base"],
+            n_base=400,
+            n_queries=25,
+        )
+        row = cell.run_cell(
+            "sqlite_vec",
+            "toy6",
+            1,
+            "solo",
+            calibrate=True,
+            oppoints_path=str(tmp_path / "op2.json"),
+            store_root=str(tmp_path / "stores"),
+            **kw,
+        )
+        assert (
+            row["store_phase"] == "measure"
+            and row["answers_sha256"] == mono["answers_sha256"]
+            and row["recall10"] == mono["recall10"]
+        )
         assert row["store_sha256"] == meta["store_sha256"] and row["index_s"] == meta["index_s"] == 0.0
     finally:
         datasets.SPECS.pop("toy6", None)

@@ -8,6 +8,7 @@ worktree they built from, wrote into, and verified against main's bindings/pytho
 now derived from the script's own location. `BENCH_PRINT_REPO=1` prints it and exits, which is what
 these tests (and a person asking "which tree?") use; the docker steps are not run.
 """
+
 import os
 import shutil
 import subprocess
@@ -21,8 +22,13 @@ MAIN = str(Path.home() / "repos" / "humemai" / "arcadedb-embedded-python")
 
 
 def _print_repo(script, cwd=None):
-    out = subprocess.run(["bash", str(script), "dummy-argument"], capture_output=True, text=True,
-                         env={**os.environ, "BENCH_PRINT_REPO": "1"}, cwd=cwd)
+    out = subprocess.run(
+        ["bash", str(script), "dummy-argument"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "BENCH_PRINT_REPO": "1"},
+        cwd=cwd,
+    )
     assert out.returncode == 0, out.stderr
     return out.stdout.strip()
 
@@ -30,10 +36,13 @@ def _print_repo(script, cwd=None):
 @pytest.mark.parametrize("name", SCRIPTS)
 def test_no_script_names_the_main_checkout(name):
     import re
+
     text = (HERE / name).read_text()
     assert not re.search(r"^\s*REPO=\$HOME", text, re.M), "REPO is a fixed path again"
-    assert not re.search(r'"?\$HOME/repos/humemai/arcadedb-embedded-python', "\n".join(
-        l for l in text.splitlines() if not l.lstrip().startswith("#"))), "a command names the main checkout"
+    assert not re.search(
+        r'"?\$HOME/repos/humemai/arcadedb-embedded-python',
+        "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#")),
+    ), "a command names the main checkout"
 
 
 @pytest.mark.parametrize("name", SCRIPTS)
@@ -72,28 +81,39 @@ def test_the_bindings_tree_is_named_by_BINDINGS_REPO(name):
     """The engine bindings are not in this repository. A script that needs them refuses to run without BINDINGS_REPO and
     never reaches for bindings/python under REPO (BENCH_PRINT_REPO=1 still works without it)."""
     text = (HERE / name).read_text()
-    code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+    code = "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))
     assert 'BINDINGS_REPO="${BINDINGS_REPO:?' in text
     assert "$REPO/bindings" not in code and '"$REPO"/bindings' not in code and "$REPO/.venv" not in code
 
 
 # A wheels-only X.Y.Z.postN carries the engine of X.Y.Z (DECISIONS #297): the native package's _build_info.ENGINE_VERSION says X.Y.Z while the wheel
 # is X.Y.Z.postN, and the pair check refused it ("PAIR UNVERIFIED ... native engine is '26.11.1', the wheel is 26.11.1.post2") on the 2026-11-11 smoke.
-@pytest.mark.parametrize("engine,wheel,ok", [
-    ("26.11.1", "26.11.1.post2", True),          # the post2 native wheel: engine of its base version
-    ("26.11.1", "26.11.1.post1", True),
-    ("26.11.1", "26.11.1", True),
-    ("26.11.1.dev0", "26.11.1.dev0", True),      # unchanged: .devN on both sides
-    ("26.11.1", "26.11.1.dev0", True),           # unchanged: a snapshot jar reports the bare version
-    ("26.11.2", "26.11.1.post2", False),         # a different base version must still fail
-    ("26.11.1", "26.11.2.post2", False),
-    ("26.11.1.post2", "26.11.1.post2", False),   # only the wheel side is stripped: an engine that says .postN is not the engine of 26.11.1
-    ("26.11.1", "26.11.1.postx", False),         # .postN needs digits
-    ("", "26.11.1.post2", False),                # the image did not answer
-])
+@pytest.mark.parametrize(
+    "engine,wheel,ok",
+    [
+        ("26.11.1", "26.11.1.post2", True),  # the post2 native wheel: engine of its base version
+        ("26.11.1", "26.11.1.post1", True),
+        ("26.11.1", "26.11.1", True),
+        ("26.11.1.dev0", "26.11.1.dev0", True),  # unchanged: .devN on both sides
+        ("26.11.1", "26.11.1.dev0", True),  # unchanged: a snapshot jar reports the bare version
+        ("26.11.2", "26.11.1.post2", False),  # a different base version must still fail
+        ("26.11.1", "26.11.2.post2", False),
+        (
+            "26.11.1.post2",
+            "26.11.1.post2",
+            False,
+        ),  # only the wheel side is stripped: an engine that says .postN is not the engine of 26.11.1
+        ("26.11.1", "26.11.1.postx", False),  # .postN needs digits
+        ("", "26.11.1.post2", False),  # the image did not answer
+    ],
+)
 def test_the_pair_check_compares_the_engine_with_the_wheels_base_version(engine, wheel, ok):
-    out = subprocess.run(["bash", str(HERE / "verify_pair_c25.sh"), "dummy-argument"], capture_output=True, text=True,
-                         env={**os.environ, "BENCH_PAIR_VERSION_CHECK": f"{engine} {wheel}".strip()})
+    out = subprocess.run(
+        ["bash", str(HERE / "verify_pair_c25.sh"), "dummy-argument"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "BENCH_PAIR_VERSION_CHECK": f"{engine} {wheel}".strip()},
+    )
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == ("MATCH" if ok else "MISMATCH"), (engine, wheel, out)
 

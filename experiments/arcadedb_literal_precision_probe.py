@@ -30,6 +30,7 @@ and the served arm's SF1 answers are bit-identical to the embedded arm's. A
 lane that loads values needing more than about seven significant digits through
 SQL text is not.
 """
+
 import struct
 import sys
 
@@ -43,10 +44,23 @@ def f32(v):
 # Literal text, chosen to walk the boundary: 0.3 repeated to seventeen places,
 # the TPC-H money shapes the served adapter actually writes ("%f" gives six
 # decimal places), and a few values that need more than float32 can hold.
-TEXTS = ["0.3", "0.3333333", "0.33333333", "0.333333333333333",
-         "1.0000001", "1.000000001", "104949.55", "104949.550000",
-         "0.050000", "38255.250000", "12345.678901", "99999.999999",
-         "2098.99", "0.07", "3.14159265358979"]
+TEXTS = [
+    "0.3",
+    "0.3333333",
+    "0.33333333",
+    "0.333333333333333",
+    "1.0000001",
+    "1.000000001",
+    "104949.55",
+    "104949.550000",
+    "0.050000",
+    "38255.250000",
+    "12345.678901",
+    "99999.999999",
+    "2098.99",
+    "0.07",
+    "3.14159265358979",
+]
 
 
 def main():
@@ -61,8 +75,7 @@ def main():
             db.command("sql", f"INSERT INTO P{i} SET v=:v", {"v": float(t)})
         db.commit()
 
-        print(f"{'literal':>20} {'stored (read by sum)':>26} {'the double it denotes':>26}"
-              f"  verdict")
+        print(f"{'literal':>20} {'stored (read by sum)':>26} {'the double it denotes':>26}  verdict")
         narrowed = 0
         for i, t in enumerate(TEXTS):
             lv = db.query("sql", f"SELECT sum(v) AS s FROM L{i}").to_list()[0]["s"]
@@ -75,12 +88,13 @@ def main():
             else:
                 narrowed += 1
                 rel = abs(lv - want) / abs(want)
-                verdict = (f"SINGLE, {rel:.2e} relative"
-                           + ("  (bit-identical to float32)" if lv == f32(want)
-                              else "  (the shortest decimal of its float32)"))
+                verdict = f"SINGLE, {rel:.2e} relative" + (
+                    "  (bit-identical to float32)" if lv == f32(want) else "  (the shortest decimal of its float32)"
+                )
             print(f"{t:>20} {lv!r:>26} {want!r:>26}  {verdict}")
-        print(f"\n{narrowed} of {len(TEXTS)} literals were NOT stored as the double they "
-              f"denote; every bound parameter was")
+        print(
+            f"\n{narrowed} of {len(TEXTS)} literals were NOT stored as the double they denote; every bound parameter was"
+        )
     return 0
 
 

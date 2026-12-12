@@ -6,6 +6,7 @@ The incident: after October was retired the laptop still held `dbbench:arcadedb`
 only checks read rows after the run. These tests hold the two new rules: the version is read out of the image that will run, before any cell,
 and no ArcadeDB image tag is floating.
 """
+
 import os
 import shutil
 import stat
@@ -40,7 +41,7 @@ def fake_docker(images):
         if spec[0] == "embedded":
             assert "python3" in cmd
             return SimpleNamespace(returncode=0, stdout=f"{spec[1]}\n{' '.join(spec[2])}\n", stderr="")
-        if spec[0] == "embedded3":     # the probe's three lines: version, distribution, jars (26.11.1+ names)
+        if spec[0] == "embedded3":  # the probe's three lines: version, distribution, jars (26.11.1+ names)
             assert "python3" in cmd
             return SimpleNamespace(returncode=0, stdout=f"{spec[1]}\n{spec[2]}\n{' '.join(spec[3])}\n", stderr="")
         assert "sh" in cmd
@@ -64,7 +65,9 @@ def test_the_pin_is_the_version_in_the_wheel_file_name():
         assert E.pin_from_wheel(bad) == ""
 
 
-@pytest.mark.parametrize("tag", ["dbbench:arcadedb", "dbbench:arcadedb-26102", "dbbench:arcadedb-latest", "dbbench:arcadedb-"])
+@pytest.mark.parametrize(
+    "tag", ["dbbench:arcadedb", "dbbench:arcadedb-26102", "dbbench:arcadedb-latest", "dbbench:arcadedb-"]
+)
 def test_a_floating_or_versionless_arcadedb_tag_is_refused(tag):
     assert E.check_image_tag(tag, PIN) and E.check_image_tag(tag)
 
@@ -106,8 +109,18 @@ def test_matching_images_pass_and_the_readback_names_what_was_read():
 
 def test_the_new_distributions_are_read_back_as_native_or_jvm():
     pin = "26.11.1.dev0"
-    native = ("embedded3", pin, "arcadedb", ["arcadedb-engine-26.11.1-SNAPSHOT.jar"])   # no jars dir: _build_info.ENGINE_VERSION
-    jvm = ("embedded3", pin, "arcadedb-jvm", ["arcadedb-engine-26.11.1-SNAPSHOT.jar", "arcadedb-network-26.11.1-SNAPSHOT.jar", "x.jar"])
+    native = (
+        "embedded3",
+        pin,
+        "arcadedb",
+        ["arcadedb-engine-26.11.1-SNAPSHOT.jar"],
+    )  # no jars dir: _build_info.ENGINE_VERSION
+    jvm = (
+        "embedded3",
+        pin,
+        "arcadedb-jvm",
+        ["arcadedb-engine-26.11.1-SNAPSHOT.jar", "arcadedb-network-26.11.1-SNAPSHOT.jar", "x.jar"],
+    )
     n_img, j_img = f"dbbench:arcadedb-{pin}", "dbbench:arcadedb-jvm-img"
     run = fake_docker({n_img: native, j_img: jvm})
     readback, problems = E.verify(pin, [n_img], [], run=run)
@@ -178,13 +191,16 @@ def _env_without_engine():
 def test_the_runner_swaps_the_logical_image_for_the_versioned_tag_when_a_pin_is_set(tmp_path):
     wheel = tmp_path / WHEEL
     wheel.write_bytes(b"")
-    code = ("import runner; print(runner.BACKENDS['arcadedb_ts_doc']['image'], runner.BACKENDS['arcadedb_e4']['image'], "
-            "runner.ARCADEDB_BENCH_IMAGE)")
+    code = "import runner; print(runner.BACKENDS['arcadedb_ts_doc']['image'], runner.BACKENDS['arcadedb_e4']['image'], runner.ARCADEDB_BENCH_IMAGE)"
     env = dict(_env_without_engine(), ARCADEDB_WHEEL=str(wheel), ARCADEDB_SERVER_IMAGE=SRV)
-    out = subprocess.run([sys.executable, "-c", code], cwd=HERE, env=env, capture_output=True, text=True, check=True).stdout.split()
+    out = subprocess.run(
+        [sys.executable, "-c", code], cwd=HERE, env=env, capture_output=True, text=True, check=True
+    ).stdout.split()
     assert out[-3:] == [EMB, EMB, EMB]
     env = _env_without_engine()
-    out = subprocess.run([sys.executable, "-c", code], cwd=HERE, env=env, capture_output=True, text=True, check=True).stdout.split()
+    out = subprocess.run(
+        [sys.executable, "-c", code], cwd=HERE, env=env, capture_output=True, text=True, check=True
+    ).stdout.split()
     assert out[-3:] == ["dbbench:arcadedb"] * 3  # no pin: the logical name stays, and _require_engine_pin refuses it
 
 
@@ -225,7 +241,9 @@ def test_runner_refuses_a_stale_server_image(pinned, monkeypatch):
 
 
 def test_runner_refuses_a_floating_tag_even_with_a_pin(pinned, monkeypatch):
-    monkeypatch.setitem(runner.BACKENDS, "arcadedb_ts_doc", dict(runner.BACKENDS["arcadedb_ts_doc"], image="dbbench:arcadedb"))
+    monkeypatch.setitem(
+        runner.BACKENDS, "arcadedb_ts_doc", dict(runner.BACKENDS["arcadedb_ts_doc"], image="dbbench:arcadedb")
+    )
     monkeypatch.setattr(subprocess, "run", fake_docker({"dbbench:arcadedb": GOOD_EMB}))
     with pytest.raises(SystemExit) as e:
         runner._require_engine_pin(EMBEDDED_JOB)
@@ -253,7 +271,7 @@ def test_the_manifest_records_the_pin_and_what_each_image_said(pinned, monkeypat
 
 def test_main_calls_the_check_before_the_manifest_and_before_any_cell():
     src = Path(runner.__file__).read_text()
-    main = src[src.index("def main():"):]
+    main = src[src.index("def main():") :]
     assert 0 < main.index("_require_engine_pin(jobs)") < main.index("build_manifest(ts, args")
     assert main.index("_require_engine_pin(jobs)") < main.index("jsonl = open(")
 
@@ -315,6 +333,7 @@ def test_build_images_still_names_comparator_images_by_target(build_dir):
 
 def test_the_stage_generator_builds_the_arcadedb_target_whatever_the_images_name_is(monkeypatch):
     import make_2611_stages as G
+
     monkeypatch.setitem(runner.BACKENDS, "arcadedb_ts_doc", dict(runner.BACKENDS["arcadedb_ts_doc"], image=EMB))
     assert G._images_for(["arcadedb_ts_doc"]) == ["arcadedb"]
 
@@ -322,5 +341,5 @@ def test_the_stage_generator_builds_the_arcadedb_target_whatever_the_images_name
 def test_the_stage_generators_checks_read_the_versioned_image():
     text = (HERE / "make_2611_stages.py").read_text()
     assert "--entrypoint python3 dbbench:arcadedb " not in text
-    assert text.count('"dbbench:arcadedb-$WV$WB"') == 2   # the wheel's build is the tag's suffix (26.11.1)
+    assert text.count('"dbbench:arcadedb-$WV$WB"') == 2  # the wheel's build is the tag's suffix (26.11.1)
     assert 'dbbench:arcadedb-$(basename "$ARCADEDB_WHEEL"' in text

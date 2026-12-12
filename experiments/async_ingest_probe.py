@@ -5,6 +5,7 @@ engine's idiomatic bulk path) vs the harness's serial SQL INSERT loop.
 Both paths write the same N synthetic order rows to separate databases and
 report rows/s. Smoke on laptop; freeze numbers on mini.
 """
+
 import datetime as _dt
 import json
 import os
@@ -16,8 +17,7 @@ BATCH = 10_000
 
 def rows():
     for i in range(N):
-        yield (i, f"cust_{i % 997}", (i * 37) % 100000 / 100.0,
-               ("new", "paid", "shipped")[i % 3])
+        yield (i, f"cust_{i % 997}", (i * 37) % 100000 / 100.0, ("new", "paid", "shipped")[i % 3])
 
 
 def serial(db):
@@ -25,9 +25,11 @@ def serial(db):
     t0 = time.perf_counter()
     db.begin()
     for n, (oid, cust, amt, status) in enumerate(rows()):
-        db.command("sql",
-                   "INSERT INTO OrderS SET oid=:o, customer=:c, amount=:a, status=:s",
-                   {"o": oid, "c": cust, "a": amt, "s": status})
+        db.command(
+            "sql",
+            "INSERT INTO OrderS SET oid=:o, customer=:c, amount=:a, status=:s",
+            {"o": oid, "c": cust, "a": amt, "s": status},
+        )
         if (n + 1) % BATCH == 0:
             db.commit()
             db.begin()
@@ -61,8 +63,7 @@ def insert_many_path(db):
     t0 = time.perf_counter()
     buf = []
     for oid, cust, amt, status in rows():
-        buf.append({"oid": oid, "customer": cust, "amount": amt,
-                    "status": status})
+        buf.append({"oid": oid, "customer": cust, "amount": amt, "status": status})
         if len(buf) >= 100_000:
             db.insert_many("OrderM", buf, commit_every=BATCH)
             buf = []
@@ -76,8 +77,7 @@ def insert_many_parallel(db):
     t0 = time.perf_counter()
     buf = []
     for oid, cust, amt, status in rows():
-        buf.append({"oid": oid, "customer": cust, "amount": amt,
-                    "status": status})
+        buf.append({"oid": oid, "customer": cust, "amount": amt, "status": status})
         if len(buf) >= 100_000:
             db.insert_many("OrderP", buf, parallel=True)
             buf = []
@@ -88,25 +88,28 @@ def insert_many_parallel(db):
 
 def main():
     import arcadedb_embedded as arcadedb
+
     base = os.environ.get("PROBE_DB_BASE", "/tmp/async_probe")
     heap = os.environ.get("ARCADEDB_HEAP", "3g")
     out = {"n_rows": N}
-    variants = (("serial_sql", serial), ("async_parallel", async_path),
-                ("insert_many", insert_many_path),
-                ("insert_many_parallel", insert_many_parallel))
+    variants = (
+        ("serial_sql", serial),
+        ("async_parallel", async_path),
+        ("insert_many", insert_many_path),
+        ("insert_many_parallel", insert_many_parallel),
+    )
     for name, fn in variants:
-        db = arcadedb.create_database(f"{base}_{name}",
-                                      jvm_kwargs={"heap_size": heap,
-                                                  "jvm_args": f"-Xms{heap}"})
+        db = arcadedb.create_database(f"{base}_{name}", jvm_kwargs={"heap_size": heap, "jvm_args": f"-Xms{heap}"})
         dt = fn(db)
-        tname = {"serial_sql": "OrderS", "async_parallel": "OrderA",
-                 "insert_many": "OrderM",
-                 "insert_many_parallel": "OrderP"}[name]
-        n = db.query("sql", f"SELECT count(*) AS n FROM {tname}"
-                     ).to_list()[0]["n"]
+        tname = {
+            "serial_sql": "OrderS",
+            "async_parallel": "OrderA",
+            "insert_many": "OrderM",
+            "insert_many_parallel": "OrderP",
+        }[name]
+        n = db.query("sql", f"SELECT count(*) AS n FROM {tname}").to_list()[0]["n"]
         db.close()
-        out[name] = {"s": round(dt, 2), "rows_per_s": round(N / dt, 1),
-                     "count_ok": int(n) == N}
+        out[name] = {"s": round(dt, 2), "rows_per_s": round(N / dt, 1), "count_ok": int(n) == N}
     # WRITE THE ARTIFACT, do not just print it. The paper quotes this probe's
     # 500k-row A/B ("the bindings' bulk insert API sustains 177.1k rows/s
     # against 67.3k for per-row SQL"), and until now the only record of that
@@ -126,24 +129,28 @@ def main():
     ver = None
     try:
         import importlib.metadata as _md
+
         ver = _md.version("arcadedb-embedded")
     except Exception:
         try:
             import arcadedb_embedded as _ad
+
             ver = getattr(_ad, "__version__", None)
         except Exception:
             ver = None
-    out.update({
-        "producer": "async_ingest_probe.py",
-        "role": "engine",
-        "lane": "l1_ingest_ab",
-        "engine_version": ver,
-        "heap": heap,
-        "cpuset": os.environ.get("BENCH_CPUSET"),
-        "mem_cap": os.environ.get("BENCH_MEM_CAP"),
-        "host": os.environ.get("BENCH_HOST", "unknown"),
-        "ts_utc": _dt.datetime.now(_dt.timezone.utc).isoformat(),
-    })
+    out.update(
+        {
+            "producer": "async_ingest_probe.py",
+            "role": "engine",
+            "lane": "l1_ingest_ab",
+            "engine_version": ver,
+            "heap": heap,
+            "cpuset": os.environ.get("BENCH_CPUSET"),
+            "mem_cap": os.environ.get("BENCH_MEM_CAP"),
+            "host": os.environ.get("BENCH_HOST", "unknown"),
+            "ts_utc": _dt.datetime.now(_dt.timezone.utc).isoformat(),
+        }
+    )
     dest = os.environ.get("PROBE_OUT")
     if dest:
         os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
@@ -159,5 +166,6 @@ if __name__ == "__main__":
         main()
     except Exception:
         import traceback
+
         traceback.print_exc()
         os._exit(1)

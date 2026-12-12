@@ -3,6 +3,7 @@
 An arm with overlay rows and no entry here is dropped from the page without a message (redis_dense in the n=3 landing). The three lists are kept by hand,
 so this reads them all: runner.LANES['l3d'] (the roster), runner.MP_LABELS (backend -> overlay label) and export_web.DENSE_10M_ARMS and DENSE_PRECISION
 (read from the source, so no results directory is needed). Light. Run with pytest, or as plain functions from this directory."""
+
 import ast
 import os
 import sys
@@ -24,7 +25,11 @@ def _literal(name):
 
 def test_every_arm_of_the_dense_roster_has_an_entry_in_the_page_arm_table():
     arms = {a[0] for a in _literal("DENSE_10M_ARMS")}
-    missing = [(b, runner.MP_LABELS[b]) for b in runner.LANES["l3d"][1] if b in runner.MP_LABELS and runner.MP_LABELS[b] not in arms]
+    missing = [
+        (b, runner.MP_LABELS[b])
+        for b in runner.LANES["l3d"][1]
+        if b in runner.MP_LABELS and runner.MP_LABELS[b] not in arms
+    ]
     assert not missing, f"arms of the l3d roster with an overlay label and no DENSE_10M_ARMS entry: {missing}"
 
 

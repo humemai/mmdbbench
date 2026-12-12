@@ -6,6 +6,7 @@ of a pinned package, makes the guide wrong; these tests fail in the same pull re
 
 No docker, no data, no network, no engine runs here: the tests read the guide and the sources.
 """
+
 import os
 import re
 import shlex
@@ -111,7 +112,9 @@ def test_every_backend_and_scale_exists_in_its_script():
                 val = toks[i + 1]
                 if t == "--backend":
                     # a backend is `name = "X"` in its adapter class, or a key of the script's table of arms (`MODEL` of l6_restart.py)
-                    ok = re.search(r"name\s*=\s*[\"']" + re.escape(val) + r"[\"']", src) or re.search(r"^\s*[\"']" + re.escape(val) + r"[\"']\s*:", src, re.M)
+                    ok = re.search(r"name\s*=\s*[\"']" + re.escape(val) + r"[\"']", src) or re.search(
+                        r"^\s*[\"']" + re.escape(val) + r"[\"']\s*:", src, re.M
+                    )
                 else:
                     ok = re.search(r"[\"']" + re.escape(val) + r"[\"']\s*:", runner)
                 if not ok:
@@ -155,7 +158,11 @@ def test_the_engine_version_is_one_the_published_rows_carry():
     """The guide names the ArcadeDB wheel that the published rows ran; after a landing of a newer release the version moves
     here in the same pull request (PUBLISHING.md, landing)."""
     pd = pytest.importorskip("pandas")
-    versions = set(pd.read_csv(os.path.join(HERE, "results", "runs_paper.csv"), usecols=["engine_version"])["engine_version"].dropna().astype(str))
+    versions = set(
+        pd.read_csv(os.path.join(HERE, "results", "runs_paper.csv"), usecols=["engine_version"])["engine_version"]
+        .dropna()
+        .astype(str)
+    )
     wanted = set()
     for _name, _cwd, toks in COMMANDS:
         for i, t in enumerate(toks):
@@ -180,7 +187,11 @@ def test_the_served_cell_runs_the_release_image_of_the_wheel_version():
                 if m:
                     wheels.add(m.group(1))
     images = set()
-    starts = ("e2-served-start", "e4-start", "l6-start")      # the three blocks that start the release image: one pin for all of them
+    starts = (
+        "e2-served-start",
+        "e4-start",
+        "l6-start",
+    )  # the three blocks that start the release image: one pin for all of them
     for name, _lang, code in BLOCKS:
         if name in starts:
             got = set(re.findall(r"BENCH_SERVER_IMAGE=(\S+)", code))
@@ -190,7 +201,9 @@ def test_the_served_cell_runs_the_release_image_of_the_wheel_version():
     (image,) = images
     m = re.fullmatch(r"arcadedata/arcadedb:([0-9][\w.]*)@sha256:[0-9a-f]{64}", image)
     assert m, f"the served image must be a release tag pinned by digest, got {image}"
-    assert wheels == {m.group(1)}, f"the guide installs ArcadeDB {sorted(wheels)} and starts the server image {m.group(1)}"
+    assert wheels == {m.group(1)}, (
+        f"the guide installs ArcadeDB {sorted(wheels)} and starts the server image {m.group(1)}"
+    )
 
 
 def test_the_served_cell_names_its_server_and_marks_its_row():
@@ -208,6 +221,7 @@ def test_the_cost_table_is_the_one_the_rows_give():
     """#121: the time and memory per small cell are generated from runs_paper.csv by tools/small_cell_cost.py, never typed."""
     pytest.importorskip("pandas")
     import small_cell_cost
+
     table = small_cell_cost.render(small_cell_cost.table())
     assert table in GUIDE_TEXT, "paste this table into docs/reproduce.md (python tools/small_cell_cost.py):\n" + table
 

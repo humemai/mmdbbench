@@ -19,6 +19,7 @@
 Run with the engines' packages in one environment, for example
   uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]' python table_lanes/table_cli.py ...
 """
+
 import argparse
 import json
 import os
@@ -70,13 +71,28 @@ def cmd_prepare(a):
     os.makedirs(a.work, exist_ok=True)
     ws = tpch.workset(os.path.join(a.data_root, "data"), os.path.join(a.data_root, "updates"))
     json.dump(ws, open(p(a.work, "workset.json"), "w"))
-    json.dump({"manifest": path, "manifest_sha256": core.sha256_file(path), "scale": scale_tag(m)}, open(p(a.work, "inputs_used.json"), "w"))
-    print("prepared", {k: (len(v[1]) if isinstance(v, (list, tuple)) and len(v) == 2 and isinstance(v[0], list) else (len(v) if isinstance(v, list) else v)) for k, v in ws.items()})
+    json.dump(
+        {"manifest": path, "manifest_sha256": core.sha256_file(path), "scale": scale_tag(m)},
+        open(p(a.work, "inputs_used.json"), "w"),
+    )
+    print(
+        "prepared",
+        {
+            k: (
+                len(v[1])
+                if isinstance(v, (list, tuple)) and len(v) == 2 and isinstance(v[0], list)
+                else (len(v) if isinstance(v, list) else v)
+            )
+            for k, v in ws.items()
+        },
+    )
     return 0
 
 
 def make_engine(name, a, durability=None):
-    return engines.ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability or getattr(a, "durability", engines.CLASS_BOUNDED))
+    return engines.ENGINES[name](
+        cpus=a.cpus, mem_gb=a.mem_gb, durability=durability or getattr(a, "durability", engines.CLASS_BOUNDED)
+    )
 
 
 def cmd_load(a):
@@ -88,7 +104,14 @@ def cmd_load(a):
     eng = make_engine(a.backend, a)
     store = p(a.work, "store", a.backend)
     info = eng.load(os.path.join(a.data_root, "data"), store)
-    info.update({"backend": a.backend, "scale": scale_tag(m), "manifest_sha256": core.sha256_file(a.manifest or os.path.join(HERE, "inputs_small.json")), "ts_utc": core.now_utc()})
+    info.update(
+        {
+            "backend": a.backend,
+            "scale": scale_tag(m),
+            "manifest_sha256": core.sha256_file(a.manifest or os.path.join(HERE, "inputs_small.json")),
+            "ts_utc": core.now_utc(),
+        }
+    )
     json.dump(info, open(p(store, "load.json"), "w"), indent=1, default=str)
     print(a.backend, "loaded in", round(info["build_s"], 1), "s", info["rows"])
     return 0
@@ -108,8 +131,9 @@ def cmd_qualify(a):
     fpath = p(a.work, f"forms_{a.backend}.json")
     forms = json.load(open(fpath)) if os.path.exists(fpath) else {}
     run_dir = p(a.work, "run", "qualify-" + a.backend)
-    eng.open(p(a.work, "store", a.backend), run_dir, True)   # Q15 creates a view: a copy of the store, like a write cell
+    eng.open(p(a.work, "store", a.backend), run_dir, True)  # Q15 creates a view: a copy of the store, like a write cell
     import threading
+
     for n in range(1, 23):
         key = f"q{n:02d}"
         if key in forms:
@@ -119,11 +143,17 @@ def cmd_qualify(a):
         kinds = set()
         for form in eng.forms():
             stmts = tpch.apply_form(qs[n]["stmts"], form)
-            eng.query_no = n      # an engine with a language of its own (table_native.py) runs its translation of query n
+            eng.query_no = n  # an engine with a language of its own (table_native.py) runs its translation of query n
+
             def fire():
-                forms[key] = {"outcome": "over cap", "error": f"form {form} passed the cap of {core.CAP_S} s", "tried": tried + [{"form": form, "status": "over cap"}]}
+                forms[key] = {
+                    "outcome": "over cap",
+                    "error": f"form {form} passed the cap of {core.CAP_S} s",
+                    "tried": tried + [{"form": form, "status": "over cap"}],
+                }
                 json.dump(forms, open(fpath, "w"), indent=1)
                 os._exit(3)
+
             timer = threading.Timer(core.CAP_S, fire)
             timer.daemon = True
             timer.start()
@@ -138,19 +168,38 @@ def cmd_qualify(a):
                 last_err = err
                 continue
             if ref is None and a.backend == "duckdb":
-                json.dump([[str(v) if v is not None else None for v in r] for r in rows], open(os.path.join(ref_dir, f"q{n}.json"), "w"))
+                json.dump(
+                    [[str(v) if v is not None else None for v in r] for r in rows],
+                    open(os.path.join(ref_dir, f"q{n}.json"), "w"),
+                )
                 ref, src = cells.reference(n, answers_dir, ref_dir)
             ok, note = cells.check_answer(rows, ref)
-            tried.append({"form": form, "status": "ok" if ok else ("wrong" if ok is False else "no reference"), "note": note, "rows": len(rows)})
+            tried.append(
+                {
+                    "form": form,
+                    "status": "ok" if ok else ("wrong" if ok is False else "no reference"),
+                    "note": note,
+                    "rows": len(rows),
+                }
+            )
             if ok:
                 chosen = form
                 break
             kinds.add("wrong")
         if chosen:
-            forms[key] = {"form": chosen, "outcome": "answered" if chosen == "suite" else "rewrite", "tried": tried, "reference": src}
+            forms[key] = {
+                "form": chosen,
+                "outcome": "answered" if chosen == "suite" else "rewrite",
+                "tried": tried,
+                "reference": src,
+            }
         else:
             noref = any(t["status"] == "no reference" for t in tried)
-            outcome = "not run" if noref else ("wrong" if "wrong" in kinds else ("cannot express" if kinds == {"syntax"} else "error"))
+            outcome = (
+                "not run"
+                if noref
+                else ("wrong" if "wrong" in kinds else ("cannot express" if kinds == {"syntax"} else "error"))
+            )
             if noref:
                 last_err = "no reference answer for this query"
             forms[key] = {"outcome": outcome, "error": last_err, "tried": tried}
@@ -158,6 +207,7 @@ def cmd_qualify(a):
         print(a.backend, key, forms[key]["outcome"], forms[key].get("form", ""))
     eng.close()
     import shutil
+
     shutil.rmtree(run_dir, ignore_errors=True)
     return 0
 
@@ -168,7 +218,7 @@ def _load_ctx(a):
 
 
 def cmd_run_one(a):
-    engines.install_term_handlers()   # the driver ends a filler with SIGTERM: the engine must close first (#370)
+    engines.install_term_handlers()  # the driver ends a filler with SIGTERM: the engine must close first (#370)
     cell = json.loads(a.cell_json)
     # the engine runs at the class of its cell; a read has no class and runs at the one class of the study
     eng = make_engine(cell["backend"], a, None if cell["durability_class"] == "-" else cell["durability_class"])
@@ -176,13 +226,28 @@ def cmd_run_one(a):
     fpath = p(a.work, f"forms_{cell['backend']}.json")
     forms = json.load(open(fpath)) if os.path.exists(fpath) else {}
     ws = _load_ctx(a)
+
     def emit(row, hard):
         sys.stdout.write("ROW " + json.dumps(row, default=str) + "\n")
         sys.stdout.flush()
         if hard:
             os._exit(0)
-    cells.execute(cell, eng, p(a.work, "store", cell["backend"]), a.run_dir, forms, qs, ws, os.path.join(a.data_root, "answers"), p(a.work, "ref"), a.claim_cpus, emit)
+
+    cells.execute(
+        cell,
+        eng,
+        p(a.work, "store", cell["backend"]),
+        a.run_dir,
+        forms,
+        qs,
+        ws,
+        os.path.join(a.data_root, "answers"),
+        p(a.work, "ref"),
+        a.claim_cpus,
+        emit,
+    )
     import shutil
+
     shutil.rmtree(a.run_dir, ignore_errors=True)
     return 0
 
@@ -204,27 +269,49 @@ def study_cells(a):
 
 
 def mkctx(a):
-    return {"work": a.work, "data_root": a.data_root, "mem_gb": a.mem_gb, "nice": a.nice, "solo_cpus": a.solo_cpus,
-            "queue": {"workers": a.workers, "budget_gb": a.budget_gb, "margin_mb": a.margin_mb}, "no_cgroup": getattr(a, "no_cgroup", False), "claim_cpus": a.solo_cpus, "run_name": a.run_name, "allow_foreign": a.allow_foreign,
-            "gate_c": 70.0, "gate_wait_s": a.gate_wait_s}
+    return {
+        "work": a.work,
+        "data_root": a.data_root,
+        "mem_gb": a.mem_gb,
+        "nice": a.nice,
+        "solo_cpus": a.solo_cpus,
+        "queue": {"workers": a.workers, "budget_gb": a.budget_gb, "margin_mb": a.margin_mb},
+        "no_cgroup": getattr(a, "no_cgroup", False),
+        "claim_cpus": a.solo_cpus,
+        "run_name": a.run_name,
+        "allow_foreign": a.allow_foreign,
+        "gate_c": 70.0,
+        "gate_wait_s": a.gate_wait_s,
+    }
 
 
 def cmd_solo(a):
     cs = study_cells(a)
     ctx = mkctx(a)
     driver.static_rows(ctx, [(c, f) for c, f in cs if c["lane"] == cells.LANE_OLAP and not f.get("form")])
-    driver.solo_pass(ctx, [(c, c["lane"] != cells.LANE_OLAP or bool(f.get("form"))) for c, f in cs], reps=a.reps, check_reps=core.CHECK_RUNS)
+    driver.solo_pass(
+        ctx,
+        [(c, c["lane"] != cells.LANE_OLAP or bool(f.get("form"))) for c, f in cs],
+        reps=a.reps,
+        check_reps=core.CHECK_RUNS,
+    )
     return 0
 
 
 def cmd_plan(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
-    stats = core.plan_stats(analyze.solo_stats(rows), lambda: [core.cell_id(c) for c, _ in study_cells(a)], getattr(a, "peak_fallback_gb", None))     # the check cell is solo only
+    stats = core.plan_stats(
+        analyze.solo_stats(rows),
+        lambda: [core.cell_id(c) for c, _ in study_cells(a)],
+        getattr(a, "peak_fallback_gb", None),
+    )  # the check cell is solo only
     sched = core.build_schedule(stats)
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
     # no bounds here: the bound of a cell comes from its anchors of the pass and is computed by `analyze` (PREREG-pass-2 section 3)
-    print(f"schedule: {len(sched['needed'])} queued cells, {len(stats)} cells, {len(probs)} problems; schedule sha256 {core.sha256_file(p(a.work, 'schedule.json'))[:16]}")
+    print(
+        f"schedule: {len(sched['needed'])} queued cells, {len(stats)} cells, {len(probs)} problems; schedule sha256 {core.sha256_file(p(a.work, 'schedule.json'))[:16]}"
+    )
     for x in probs[:10]:
         print("  " + x)
     return 1 if probs and not a.allow_problems else 0
@@ -245,7 +332,11 @@ def cmd_import_solo(a):
         return 2
     path = p(a.work, "rows.jsonl")
     have = {r.get("run_id") for r in core.read_rows(path)} if os.path.exists(path) else set()
-    keep = [r for r in analyze.valid(core.read_rows(a.source), "solo") if r.get("role") == "data" and r.get("run_id") not in have]
+    keep = [
+        r
+        for r in analyze.valid(core.read_rows(a.source), "solo")
+        if r.get("role") == "data" and r.get("run_id") not in have
+    ]
     for r in keep:
         core.append_row(path, dict(r, reused_from=a.source_sha256[:16]))
     print(f"imported {len(keep)} solo rows of {len({core.cell_id(r) for r in keep})} cells from {a.source_sha256[:16]}")
@@ -254,7 +345,9 @@ def cmd_import_solo(a):
 
 def cmd_analyze(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
-    sched = json.load(open(p(a.work, "schedule.json"))) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
+    sched = (
+        json.load(open(p(a.work, "schedule.json"))) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
+    )
     v = analyze.verdicts(rows, sched.get("classes"))
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
     open(p(a.work, "verdicts.md"), "w").write(analyze.table(v))
@@ -282,7 +375,12 @@ def cmd_readback(a):
         try:
             eng.open(p(a.work, "store", a.backend), run_dir, True)
             ok, bad = eng.settings_ok()
-            out[f"durability_{cls}"] = {"status": "ok" if ok else "error", "error": "" if ok else f"read back differs from the class: {bad}", "readback": eng.settings(), "row_fields": eng.durability_fields()}
+            out[f"durability_{cls}"] = {
+                "status": "ok" if ok else "error",
+                "error": "" if ok else f"read back differs from the class: {bad}",
+                "readback": eng.settings(),
+                "row_fields": eng.durability_fields(),
+            }
         except Exception as e:
             out[f"durability_{cls}"] = {"status": "error", "error": f"{type(e).__name__}: {e}"[:400]}
         finally:
@@ -310,7 +408,12 @@ def cmd_txncheck(a):
         out["transaction_rollback"] = {"status": "error", "error": f"{type(e).__name__}: {e}"[:400]}
     finally:
         eng.close()
-    print(a.backend, "transaction_rollback", out["transaction_rollback"]["status"], out["transaction_rollback"].get("error", ""))
+    print(
+        a.backend,
+        "transaction_rollback",
+        out["transaction_rollback"]["status"],
+        out["transaction_rollback"].get("error", ""),
+    )
     json.dump(out, open(p(a.work, f"capabilities_{a.backend}.txn.json"), "w"), indent=1, default=str)
     return 1 if out["transaction_rollback"]["status"] == "error" else 0
 
@@ -320,23 +423,53 @@ def cmd_durability(a):
     os.makedirs(a.work, exist_ok=True)
     out = cells.durability_check(a.backend, a.cpus, a.work, a.commits)
     json.dump(out, open(p(a.work, f"durability_{a.backend}.json"), "w"), indent=1, default=str)
-    return 1 if any(not v.get("settings_ok", True) or v.get("sync_check", {}).get("status") == "failed" for v in out.values() if isinstance(v, dict)) else 0
+    return (
+        1
+        if any(
+            not v.get("settings_ok", True) or v.get("sync_check", {}).get("status") == "failed"
+            for v in out.values()
+            if isinstance(v, dict)
+        )
+        else 0
+    )
 
 
 def cmd_smoke_data(a):
     """Smoke data at a tiny scale from the official dbgen and qgen binaries (a built `dbgen/` of the kit) and its manifest. Never a study input."""
     import subprocess
+
     data = a.data_root
     os.makedirs(p(data, "data"), exist_ok=True)
     os.makedirs(p(data, "updates"), exist_ok=True)
     os.makedirs(p(data, "queries-validation"), exist_ok=True)
-    env = dict(os.environ, DSS_PATH=p(data, "data"), DSS_QUERY=os.path.join(a.dbgen_dir, "queries"), DSS_CONFIG=a.dbgen_dir)
+    env = dict(
+        os.environ, DSS_PATH=p(data, "data"), DSS_QUERY=os.path.join(a.dbgen_dir, "queries"), DSS_CONFIG=a.dbgen_dir
+    )
     pre = ["taskset", "-c", a.solo_cpus]
     sf = str(a.sf)
-    subprocess.run(pre + [os.path.join(a.dbgen_dir, "dbgen"), "-f", "-s", sf], cwd=a.dbgen_dir, env=env, check=True, capture_output=True)
-    subprocess.run(pre + [os.path.join(a.dbgen_dir, "dbgen"), "-f", "-s", sf, "-U", "2"], cwd=a.dbgen_dir, env=dict(env, DSS_PATH=p(data, "updates")), check=True, capture_output=True)
+    subprocess.run(
+        pre + [os.path.join(a.dbgen_dir, "dbgen"), "-f", "-s", sf],
+        cwd=a.dbgen_dir,
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        pre + [os.path.join(a.dbgen_dir, "dbgen"), "-f", "-s", sf, "-U", "2"],
+        cwd=a.dbgen_dir,
+        env=dict(env, DSS_PATH=p(data, "updates")),
+        check=True,
+        capture_output=True,
+    )
     for n in range(1, 23):
-        out = subprocess.run([os.path.join(a.dbgen_dir, "qgen"), "-d", "-s", sf, str(n)], cwd=a.dbgen_dir, env=env, check=True, capture_output=True, text=True).stdout
+        out = subprocess.run(
+            [os.path.join(a.dbgen_dir, "qgen"), "-d", "-s", sf, str(n)],
+            cwd=a.dbgen_dir,
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
         open(p(data, "queries-validation", f"q{n}.sql"), "w").write(out)
     rels = [f"data/{t}.tbl" for t in tpch.LOAD_ORDER] + [f"queries-validation/q{n}.sql" for n in range(1, 23)]
     man = core.make_manifest(data, rels)
@@ -356,8 +489,11 @@ def cmd_standin_data(a):
 def parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
+
     def common(sp, study=False):
-        sp.add_argument("--data-root", required=True, help="a dbgen output folder: data/, queries-validation/, answers/, updates/")
+        sp.add_argument(
+            "--data-root", required=True, help="a dbgen output folder: data/, queries-validation/, answers/, updates/"
+        )
         sp.add_argument("--work", required=True, help="the study folder: stores, forms, rows, schedule, verdicts")
         sp.add_argument("--manifest", default=None, help="inputs manifest (default: inputs_small.json of this folder)")
         sp.add_argument("--cpus", default="0-5")
@@ -366,34 +502,102 @@ def parser():
             sp.add_argument("--backends", default=",".join(BACKENDS))
             sp.add_argument("--only", default="", help="comma list of workloads to keep (smoke)")
             sp.add_argument("--solo-cpus", default="0-11")
-            sp.add_argument("--workers", default=None, help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)")
-            sp.add_argument("--budget-gb", type=float, default=None, help="parallel: the memory budget of the host in GiB, no default")
-            sp.add_argument("--margin-mb", type=int, default=None, help="parallel: MiB added to the solo peak of a cell for its memory need, no default")
-            sp.add_argument("--peak-fallback-gb", type=float, default=None, help="plan: a cell with no measured solo peak is queued at this memory cap (GiB) instead of staying solo only; the schedule records `peak_source`")
+            sp.add_argument(
+                "--workers",
+                default=None,
+                help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)",
+            )
+            sp.add_argument(
+                "--budget-gb",
+                type=float,
+                default=None,
+                help="parallel: the memory budget of the host in GiB, no default",
+            )
+            sp.add_argument(
+                "--margin-mb",
+                type=int,
+                default=None,
+                help="parallel: MiB added to the solo peak of a cell for its memory need, no default",
+            )
+            sp.add_argument(
+                "--peak-fallback-gb",
+                type=float,
+                default=None,
+                help="plan: a cell with no measured solo peak is queued at this memory cap (GiB) instead of staying solo only; the schedule records `peak_source`",
+            )
             sp.add_argument("--no-cgroup", action="store_true", help="smoke only: no cgroup memory limit per run")
             sp.add_argument("--nice", type=int, default=None)
             sp.add_argument("--run-name", default="unnamed")
-            sp.add_argument("--allow-foreign", action="store_true", help="smoke only: do not void runs for containers of other users")
+            sp.add_argument(
+                "--allow-foreign",
+                action="store_true",
+                help="smoke only: do not void runs for containers of other users",
+            )
             sp.add_argument("--gate-wait-s", type=int, default=900)
-    s = sub.add_parser("check-data"); common(s); s.set_defaults(f=cmd_check_data)
-    s = sub.add_parser("prepare"); common(s); s.set_defaults(f=cmd_prepare)
-    s = sub.add_parser("load"); common(s); s.add_argument("--backend", required=True, choices=BACKENDS); s.set_defaults(f=cmd_load)
-    s = sub.add_parser("qualify"); common(s); s.add_argument("--backend", required=True, choices=BACKENDS); s.set_defaults(f=cmd_qualify)
-    s = sub.add_parser("run-one"); common(s)
-    s.add_argument("--cell-json", required=True); s.add_argument("--claim-cpus", required=True); s.add_argument("--run-dir", required=True); s.set_defaults(f=cmd_run_one)
-    s = sub.add_parser("solo"); common(s, True); s.add_argument("--reps", type=int, default=core.N_RUNS); s.set_defaults(f=cmd_solo)
-    s = sub.add_parser("plan"); common(s, True); s.add_argument("--allow-problems", action="store_true"); s.set_defaults(f=cmd_plan)
-    s = sub.add_parser("parallel"); common(s, True); s.set_defaults(f=cmd_parallel)
-    s = sub.add_parser("import-solo"); common(s); s.add_argument("--source", required=True); s.add_argument("--source-sha256", required=True); s.set_defaults(f=cmd_import_solo)
-    s = sub.add_parser("analyze"); common(s, True); s.set_defaults(f=cmd_analyze)
-    s = sub.add_parser("durability"); s.add_argument("--work", required=True); s.add_argument("--backend", required=True, choices=BACKENDS)
-    s.add_argument("--cpus", default="14,15"); s.add_argument("--commits", type=int, default=300); s.set_defaults(f=cmd_durability)
-    s = sub.add_parser("readback"); common(s); s.add_argument("--backend", required=True, choices=BACKENDS); s.add_argument("--only-class", default="", choices=["", "bounded", "strict"]); s.set_defaults(f=cmd_readback)
-    s = sub.add_parser("txncheck"); common(s); s.add_argument("--backend", required=True, choices=BACKENDS); s.set_defaults(f=cmd_txncheck)
-    s = sub.add_parser("smoke-data"); common(s, True)
+
+    s = sub.add_parser("check-data")
+    common(s)
+    s.set_defaults(f=cmd_check_data)
+    s = sub.add_parser("prepare")
+    common(s)
+    s.set_defaults(f=cmd_prepare)
+    s = sub.add_parser("load")
+    common(s)
+    s.add_argument("--backend", required=True, choices=BACKENDS)
+    s.set_defaults(f=cmd_load)
+    s = sub.add_parser("qualify")
+    common(s)
+    s.add_argument("--backend", required=True, choices=BACKENDS)
+    s.set_defaults(f=cmd_qualify)
+    s = sub.add_parser("run-one")
+    common(s)
+    s.add_argument("--cell-json", required=True)
+    s.add_argument("--claim-cpus", required=True)
+    s.add_argument("--run-dir", required=True)
+    s.set_defaults(f=cmd_run_one)
+    s = sub.add_parser("solo")
+    common(s, True)
+    s.add_argument("--reps", type=int, default=core.N_RUNS)
+    s.set_defaults(f=cmd_solo)
+    s = sub.add_parser("plan")
+    common(s, True)
+    s.add_argument("--allow-problems", action="store_true")
+    s.set_defaults(f=cmd_plan)
+    s = sub.add_parser("parallel")
+    common(s, True)
+    s.set_defaults(f=cmd_parallel)
+    s = sub.add_parser("import-solo")
+    common(s)
+    s.add_argument("--source", required=True)
+    s.add_argument("--source-sha256", required=True)
+    s.set_defaults(f=cmd_import_solo)
+    s = sub.add_parser("analyze")
+    common(s, True)
+    s.set_defaults(f=cmd_analyze)
+    s = sub.add_parser("durability")
+    s.add_argument("--work", required=True)
+    s.add_argument("--backend", required=True, choices=BACKENDS)
+    s.add_argument("--cpus", default="14,15")
+    s.add_argument("--commits", type=int, default=300)
+    s.set_defaults(f=cmd_durability)
+    s = sub.add_parser("readback")
+    common(s)
+    s.add_argument("--backend", required=True, choices=BACKENDS)
+    s.add_argument("--only-class", default="", choices=["", "bounded", "strict"])
+    s.set_defaults(f=cmd_readback)
+    s = sub.add_parser("txncheck")
+    common(s)
+    s.add_argument("--backend", required=True, choices=BACKENDS)
+    s.set_defaults(f=cmd_txncheck)
+    s = sub.add_parser("smoke-data")
+    common(s, True)
     s.add_argument("--dbgen-dir", required=True, help="the built dbgen folder of the TPC-H kit (smoke data only)")
-    s.add_argument("--sf", default="0.01"); s.set_defaults(f=cmd_smoke_data)
-    s = sub.add_parser("standin-data"); s.add_argument("--data-root", required=True); s.add_argument("--sf", default=standin.SF); s.set_defaults(f=cmd_standin_data)
+    s.add_argument("--sf", default="0.01")
+    s.set_defaults(f=cmd_smoke_data)
+    s = sub.add_parser("standin-data")
+    s.add_argument("--data-root", required=True)
+    s.add_argument("--sf", default=standin.SF)
+    s.set_defaults(f=cmd_standin_data)
     return ap
 
 

@@ -1,10 +1,11 @@
 """The mixed-load figure per cell and the A/A control of the parallel whole-host study (PREREG-vector-lane.md sections 6 and 12). There is no solo reference."""
+
 import math
 import os
 import statistics
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # experiments/: shared_queue.py
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/: shared_queue.py
 import shared_queue as sq  # noqa: E402
 
 METRICS = ("p50_ms", "qps", "load_s")
@@ -78,8 +79,8 @@ def welch_ci(a, b, conf):
     se2 = va + vb
     if se2 == 0.0:
         return d, d, d
-    den = (va ** 2 / (len(a) - 1) if len(a) > 1 else 0.0) + (vb ** 2 / (len(b) - 1) if len(b) > 1 else 0.0)
-    df = se2 ** 2 / den if den > 0 else 1.0
+    den = (va**2 / (len(a) - 1) if len(a) > 1 else 0.0) + (vb**2 / (len(b) - 1) if len(b) > 1 else 0.0)
+    df = se2**2 / den if den > 0 else 1.0
     half = t_ppf(0.5 + conf / 2.0, df) * math.sqrt(se2)
     return d, d - half, d + half
 
@@ -153,7 +154,15 @@ def aa_control(rows_a, rows_b, min_runs=4, index=None):
     pooled = math.sqrt((sd(a) ** 2 + sd(b) ** 2) / 2.0)
     bd = bound(pooled, 0.0)
     d95, d90 = welch_ci(a, b, 0.95), welch_ci(a, b, 0.90)
-    out.update({"ratio": math.exp(d95[0]), "ci95": [math.exp(d95[1]), math.exp(d95[2])], "ci90": [math.exp(d90[1]), math.exp(d90[2])], "bound": bd, "pooled_sd": pooled})
+    out.update(
+        {
+            "ratio": math.exp(d95[0]),
+            "ci95": [math.exp(d95[1]), math.exp(d95[2])],
+            "ci90": [math.exp(d90[1]), math.exp(d90[2])],
+            "bound": bd,
+            "pooled_sd": pooled,
+        }
+    )
     if bd > UNDECIDABLE:
         out["verdict"] = "NOT-DECIDABLE"
     elif _outside(d95[1], d95[2], bd):
@@ -176,8 +185,15 @@ def run_valid(row, rec, foreign_busy_cores=0.0):
         return False, "wrong cpus"
     if foreign_busy_cores > 1.0:
         return False, "foreign load above 1.0 busy core"
-    if rec is not None and rec.get("throttle_ms") is not None and rec.get("start") is not None and rec.get("end") is not None:
-        why = sq.throttle_reason(rec["throttle_ms"], rec["end"] - rec["start"])      # #596: read from the logged record, so a restart and the verdict agree with the queue
+    if (
+        rec is not None
+        and rec.get("throttle_ms") is not None
+        and rec.get("start") is not None
+        and rec.get("end") is not None
+    ):
+        why = sq.throttle_reason(
+            rec["throttle_ms"], rec["end"] - rec["start"]
+        )  # #596: read from the logged record, so a restart and the verdict agree with the queue
         if why:
             return False, why
     return True, ""

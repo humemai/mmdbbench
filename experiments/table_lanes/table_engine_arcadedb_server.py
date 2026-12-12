@@ -17,6 +17,7 @@ the statement fails to parse, and the lane records the engine's own error text. 
                (`POST /api/v1/rollback/<db>`) carries that header (the vendor's documentation, "HTTP API", transactions). A statement outside `begin` and `commit` is its own transaction,
                as an HTTP command is. `TXN_CHECK` makes the adapter job run a `read_modify_write` whose second write fails and check that the first one is gone.
 """
+
 import base64
 import json
 import os
@@ -30,12 +31,28 @@ import uuid
 import table_engines as tl
 import table_tpch as tpch
 
-IMAGE = os.environ.get("TABLELANES_ARCADEDB_IMAGE", "arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035")
+IMAGE = os.environ.get(
+    "TABLELANES_ARCADEDB_IMAGE",
+    "arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035",
+)
 USER, PASSWORD = "root", "tablelanes-local-only"
 ARCADE_DB = "tpch"
 BATCH = 1000
-DATABASES = "/" + "/".join(("home", "arcadedb", "databases"))      # the image's database folder (written in parts: the repository test refuses a literal home path in a public file)
-SYNTAX_MARKS = ("syntax", "parse", "parsing", "encountered", "mismatched", "unexpected", "not supported", "unsupported", "no viable alternative", "extraneous input")
+DATABASES = "/" + "/".join(
+    ("home", "arcadedb", "databases")
+)  # the image's database folder (written in parts: the repository test refuses a literal home path in a public file)
+SYNTAX_MARKS = (
+    "syntax",
+    "parse",
+    "parsing",
+    "encountered",
+    "mismatched",
+    "unexpected",
+    "not supported",
+    "unsupported",
+    "no viable alternative",
+    "extraneous input",
+)
 
 
 class HttpError(RuntimeError):
@@ -49,6 +66,7 @@ def positional_to_named(sql, params):
     def sub(_):
         n[0] += 1
         return f":p{n[0] - 1}"
+
     out = re.sub(r"\?", sub, sql)
     return out, {f"p{i}": v for i, v in enumerate(params)}
 
@@ -70,23 +88,31 @@ class ArcadeServerEngine(tl.Engine):
     TYPES = {"int": "LONG", "dec": "DOUBLE", "text": "STRING", "date": "STRING"}
     DESIGN_ROW = "arcadedb"
     CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"txWalFlush": 0}, tl.CLASS_STRICT: {"txWalFlush": 1}}
-    run_stats = tl.PostgresEngine.run_stats      # the container's cgroup counters (reads `self.cname`)
+    run_stats = tl.PostgresEngine.run_stats  # the container's cgroup counters (reads `self.cname`)
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self.cname = self.run_vol = self.url_ = None
         self.applied_by = ""
-        self.sid = None         # the session id of the open transaction, between `begin` and `commit` or `rollback`
+        self.sid = None  # the session id of the open transaction, between `begin` and `commit` or `rollback`
 
     def index_plan(self):
         return [f"{t}({', '.join(c)}) {'UNIQUE' if u else 'NOTUNIQUE'}" for t, c, u in tpch.INDEXES]
 
     # ------------------------------------------------------------ HTTP
     def _http(self, path, body, method="POST", session=False, want_headers=False):
-        headers = {"Content-Type": "application/json", "Authorization": "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()}
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode(),
+        }
         if session and self.sid:
             headers["arcadedb-session-id"] = self.sid
-        req = urllib.request.Request(self.url_ + path, data=json.dumps(body).encode() if body is not None else None, method=method, headers=headers)
+        req = urllib.request.Request(
+            self.url_ + path,
+            data=json.dumps(body).encode() if body is not None else None,
+            method=method,
+            headers=headers,
+        )
         try:
             with urllib.request.urlopen(req, timeout=3600) as r:
                 raw, got = r.read(), r.headers
@@ -96,7 +122,9 @@ class ArcadeServerEngine(tl.Engine):
         return (out, got) if want_headers else out
 
     def run(self, sql, params=None, language="sql"):
-        return self._http(f"/api/v1/command/{ARCADE_DB}", {"language": language, "command": sql, "params": params or {}}, session=True).get("result", [])
+        return self._http(
+            f"/api/v1/command/{ARCADE_DB}", {"language": language, "command": sql, "params": params or {}}, session=True
+        ).get("result", [])
 
     def server_command(self, command):
         self._http("/api/v1/server", {"command": command})
@@ -108,11 +136,38 @@ class ArcadeServerEngine(tl.Engine):
     # ------------------------------------------------------------ the container
     def _start(self, volume):
         cname = f"tl-adb-{uuid.uuid4().hex[:10]}"
-        opts = (f"-Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={PASSWORD} "
-                f"-Darcadedb.txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}")
-        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
-                "--memory-swap", tl.docker_memory(self.mem_gb), "-e", f"JAVA_OPTS={opts}", "-e", "ARCADEDB_OPTS_GC=", "-v", f"{volume}:{DATABASES}", "-p", "127.0.0.1::2480", IMAGE]
-        self.cname = cname      # recorded before the container exists, so close() removes it however `docker run -d` ends
+        opts = (
+            f"-Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={PASSWORD} "
+            f"-Darcadedb.txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}"
+        )
+        args = [
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "-d",
+            "--name",
+            cname,
+            "--label",
+            tl.LABEL,
+            "--label",
+            tl.RUN_LABEL,
+            "--cpuset-cpus",
+            self.cpus,
+            "--memory",
+            tl.docker_memory(self.mem_gb),
+            "--memory-swap",
+            tl.docker_memory(self.mem_gb),
+            "-e",
+            f"JAVA_OPTS={opts}",
+            "-e",
+            "ARCADEDB_OPTS_GC=",
+            "-v",
+            f"{volume}:{DATABASES}",
+            "-p",
+            "127.0.0.1::2480",
+            IMAGE,
+        ]
+        self.cname = cname  # recorded before the container exists, so close() removes it however `docker run -d` ends
         with tl.term_deferred():
             r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
@@ -128,7 +183,10 @@ class ArcadeServerEngine(tl.Engine):
             except Exception:
                 pass
             if time.time() > deadline:
-                raise RuntimeError("the ArcadeDB server did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                raise RuntimeError(
+                    "the ArcadeDB server did not start: "
+                    + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                )
             time.sleep(0.5)
 
     def _stop_container(self):
@@ -157,8 +215,11 @@ class ArcadeServerEngine(tl.Engine):
                 batch, n = [], 0
 
                 def flush(rows):
-                    script = "BEGIN;\n" + "\n".join(f"INSERT INTO {t} CONTENT {json.dumps(r)};" for r in rows) + "\nCOMMIT;"
+                    script = (
+                        "BEGIN;\n" + "\n".join(f"INSERT INTO {t} CONTENT {json.dumps(r)};" for r in rows) + "\nCOMMIT;"
+                    )
                     self.run(script, language="sqlscript")
+
                 for row in tpch.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
                     batch.append(dict(zip(names, row)))
                     n += 1
@@ -178,22 +239,52 @@ class ArcadeServerEngine(tl.Engine):
             version = str(self._http("/api/v1/server?mode=basic", None, "GET").get("version", ""))
             self._stop_container()
             ok = True
-        finally:       # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its container or its volume behind
             if not ok:
                 tl._sh("docker", "rm", "-f", "-v", self.cname or "none", check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": IMAGE}, fh)
-        return {"build_s": time.time() - t0, "index_s": index_s, "rows": counts, "volume": vol, "indexes": self.index_plan(), "server_version": version,
-                "ingest_path": f"`sqlscript` over HTTP, `BEGIN; INSERT INTO t CONTENT {{...}}; ... COMMIT;` of {BATCH} records per request; indexes after the load; "
-                               f"`arcadedb.txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) in `JAVA_OPTS`"}
+        return {
+            "build_s": time.time() - t0,
+            "index_s": index_s,
+            "rows": counts,
+            "volume": vol,
+            "indexes": self.index_plan(),
+            "server_version": version,
+            "ingest_path": f"`sqlscript` over HTTP, `BEGIN; INSERT INTO t CONTENT {{...}}; ... COMMIT;` of {BATCH} records per request; indexes after the load; "
+            f"`arcadedb.txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) in `JAVA_OPTS`",
+        }
 
     def open(self, store, run_dir, writable):
         rec = json.load(open(os.path.join(store, "store.json")))
         self.run_vol = f"tl_adb_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "sh", "-v", f"{rec['volume']}:/from:ro",
-                            "-v", f"{self.run_vol}:/to", IMAGE, "-c", "cp -a /from/. /to/ && chown --reference=/from /to"], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "docker",
+                "run",
+                *tl.JOB_LABEL,
+                "--rm",
+                "--user",
+                "root",
+                "--label",
+                tl.LABEL,
+                "--label",
+                tl.RUN_LABEL,
+                "--entrypoint",
+                "sh",
+                "-v",
+                f"{rec['volume']}:/from:ro",
+                "-v",
+                f"{self.run_vol}:/to",
+                IMAGE,
+                "-c",
+                "cp -a /from/. /to/ && chown --reference=/from /to",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
@@ -219,7 +310,11 @@ class ArcadeServerEngine(tl.Engine):
         return "arcadedb server " + str(v)[:40] + " image " + IMAGE.split("@")[-1][:19]
 
     def settings(self):
-        return {"txWalFlush": flush_value(self.run("SELECT FROM schema:database")[0]["settings"]), "heap": f"{max(1, int(self.mem_gb * 0.75))}g", "applied_by": self.applied_by}
+        return {
+            "txWalFlush": flush_value(self.run("SELECT FROM schema:database")[0]["settings"]),
+            "heap": f"{max(1, int(self.mem_gb * 0.75))}g",
+            "applied_by": self.applied_by,
+        }
 
     def expected_settings(self):
         return dict(self.CLASS_SETTINGS[self.durability])

@@ -11,6 +11,7 @@ few numbers inside prose are computed here too and never typed.
 Re-run after every publish that changes a row the memo reads; the file is
 then re-published as the artifact the maintainers have the link to.
 """
+
 import html
 import json
 import os
@@ -19,6 +20,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import publish_instrument  # noqa: E402
+
 RESULTS = str(publish_instrument.results_dir())
 PAYLOAD = os.path.join(RESULTS, "web_benchmarks.json")
 OUT = os.path.join(RESULTS, "generated", "memo_bottlenecks.html")
@@ -128,21 +130,53 @@ def esc(s):
 
 # ------------------------------------------------------------------ rows
 def row(cls, model, op, size, ours, theirs, ratio):
-    return (f'      <tr class="{cls}"><td class="model">{esc(model)}</td><td>{esc(op)}</td><td>{esc(size)}</td>'
-            f'<td class="num">{esc(ours)}</td><td class="num">{esc(theirs)}</td><td class="ratio">{esc(ratio)}</td></tr>')
+    return (
+        f'      <tr class="{cls}"><td class="model">{esc(model)}</td><td>{esc(op)}</td><td>{esc(size)}</td>'
+        f'<td class="num">{esc(ours)}</td><td class="num">{esc(theirs)}</td><td class="ratio">{esc(ratio)}</td></tr>'
+    )
 
 
-def compare_row(T, model, op, size, tid, ours_backend, col, scale, direction, fmt, unit=None,
-                recall_floor=False, warm_col=None, top=1, skip=()):
+def compare_row(
+    T,
+    model,
+    op,
+    size,
+    tid,
+    ours_backend,
+    col,
+    scale,
+    direction,
+    fmt,
+    unit=None,
+    recall_floor=False,
+    warm_col=None,
+    top=1,
+    skip=(),
+):
     ours = find(T, tid, ours_backend, scale)
     if ours is None:
-        return row("withheld", model, op, size, "withdrawn", "", "no ArcadeDB row on this table by declaration; see the table's conditions"), "withheld"
+        return row(
+            "withheld",
+            model,
+            op,
+            size,
+            "withdrawn",
+            "",
+            "no ArcadeDB row on this table by declaration; see the table's conditions",
+        ), "withheld"
     ov = cell(ours, col)
     floor = cell(ours, "recall@10") if recall_floor else None
     # `skip`: comparator labels that do not do the operation the row names
     # (sqlite-vec builds no index, so its "build" is an insert).
-    cands = best_other(T, tid, col, scale, direction, recall_floor=floor,
-                       exclude=lambda e: e["is_arcadedb"] or any(e["backend"].startswith(k) for k in skip))
+    cands = best_other(
+        T,
+        tid,
+        col,
+        scale,
+        direction,
+        recall_floor=floor,
+        exclude=lambda e: e["is_arcadedb"] or any(e["backend"].startswith(k) for k in skip),
+    )
     text, cls = ratio_text(ov, cands[0][0], direction)
     if warm_col:
         wo = cell(ours, warm_col)
@@ -159,14 +193,18 @@ def compare_row(T, model, op, size, tid, ours_backend, col, scale, direction, fm
 def wire_row(T, model, op, tid, emb, srv, col, scale, direction, fmt, unit=None):
     ea, eb = find(T, tid, emb, scale), find(T, tid, srv, scale)
     if ea is None or eb is None:
-        return (f'      <tr class="withheld"><td class="model">{esc(model)}</td><td>{esc(op)}</td>'
-                f'<td class="num" colspan="3">withdrawn: no ArcadeDB row on this table by declaration</td></tr>')
+        return (
+            f'      <tr class="withheld"><td class="model">{esc(model)}</td><td>{esc(op)}</td>'
+            f'<td class="num" colspan="3">withdrawn: no ArcadeDB row on this table by declaration</td></tr>'
+        )
     a, b = cell(ea, col), cell(eb, col)
     r = (b / a) if direction == "down" else (a / b)
     cls = "behind" if r > 1.15 else ""
     f = (lambda v: fmt(v, unit)) if unit else fmt
-    return (f'      <tr class="{cls}"><td class="model">{esc(model)}</td><td>{esc(op)}</td>'
-            f'<td class="num">{esc(f(a))}</td><td class="num">{esc(f(b))}</td><td class="ratio">{fmt_x(r)}</td></tr>')
+    return (
+        f'      <tr class="{cls}"><td class="model">{esc(model)}</td><td>{esc(op)}</td>'
+        f'<td class="num">{esc(f(a))}</td><td class="num">{esc(f(b))}</td><td class="ratio">{fmt_x(r)}</td></tr>'
+    )
 
 
 def section_tag(classes):
@@ -188,111 +226,406 @@ def build():
     # --- strong
     strong, cls = [], []
     for args in (
-        ("Documents", "TPC-C new-order transaction: read a part, insert an order line, update stock", "TPC-H scale 1, 6.0M line items",
-         "docs_oltp", E, "new-order p50 ms", "tpch1", "down", fmt_ms, None, False, None, 2),
-        ("Graph", "Create one edge between two existing vertices, Cypher", "SF10, 73k people",
-         "l2", E, "write p50 ms", "sf10", "down", fmt_ms, None, False, None, 1),
-        ("Graph", "One-hop traversal from a person over KNOWS edges", "SF10, 73k people",
-         "l2", E, "1-hop p50 ms", "sf10", "down", fmt_ms, None, False, None, 1),
-        ("Graph", "Two-hop traversal from a person", "SF10, 73k people",
-         "l2", E, "2-hop p50 ms", "sf10", "down", fmt_ms, None, False, None, 1),
-        ("Cross-model", "Vector search hit, expand over graph edges, update a document, one transaction", "50k products",
-         "e2", "ArcadeDB (one transaction)", "p50 ms", "e2", "down", fmt_ms, None, False, None, 1),
-        ("Time series", "Ingest through the native time-series type, embedded", "2.59M points",
-         "l4", "ArcadeDB (embedded, native time series)", "ingest points/s", None, "up", fmt_rate, "points", False, None, 1),
+        (
+            "Documents",
+            "TPC-C new-order transaction: read a part, insert an order line, update stock",
+            "TPC-H scale 1, 6.0M line items",
+            "docs_oltp",
+            E,
+            "new-order p50 ms",
+            "tpch1",
+            "down",
+            fmt_ms,
+            None,
+            False,
+            None,
+            2,
+        ),
+        (
+            "Graph",
+            "Create one edge between two existing vertices, Cypher",
+            "SF10, 73k people",
+            "l2",
+            E,
+            "write p50 ms",
+            "sf10",
+            "down",
+            fmt_ms,
+            None,
+            False,
+            None,
+            1,
+        ),
+        (
+            "Graph",
+            "One-hop traversal from a person over KNOWS edges",
+            "SF10, 73k people",
+            "l2",
+            E,
+            "1-hop p50 ms",
+            "sf10",
+            "down",
+            fmt_ms,
+            None,
+            False,
+            None,
+            1,
+        ),
+        (
+            "Graph",
+            "Two-hop traversal from a person",
+            "SF10, 73k people",
+            "l2",
+            E,
+            "2-hop p50 ms",
+            "sf10",
+            "down",
+            fmt_ms,
+            None,
+            False,
+            None,
+            1,
+        ),
+        (
+            "Cross-model",
+            "Vector search hit, expand over graph edges, update a document, one transaction",
+            "50k products",
+            "e2",
+            "ArcadeDB (one transaction)",
+            "p50 ms",
+            "e2",
+            "down",
+            fmt_ms,
+            None,
+            False,
+            None,
+            1,
+        ),
+        (
+            "Time series",
+            "Ingest through the native time-series type, embedded",
+            "2.59M points",
+            "l4",
+            "ArcadeDB (embedded, native time series)",
+            "ingest points/s",
+            None,
+            "up",
+            fmt_rate,
+            "points",
+            False,
+            None,
+            1,
+        ),
     ):
         r, c = compare_row(T, *args)
-        strong.append(r); cls.append(c)
+        strong.append(r)
+        cls.append(c)
     strong_tag = section_tag(cls)
 
     # --- weakness 1: scans
     w1, cls1 = [], []
     for args in (
-        ("Documents", "TPC-H Q1: scan every line item, group, and sum", "6.0M line items",
-         "docs_olap", E, "Q1 p50 ms", "tpch1", "down", fmt_ms, None, False, None, 2),
-        ("Documents", "TPC-H Q6: filter a date range, sum one column", "6.0M line items",
-         "docs_olap", E, "Q6 p50 ms", "tpch1", "down", fmt_ms, None, False, None, 2),
-        ("Graph", "Whole-graph analytics, most friends: every person's degree, top ten", "SF10, 73k people",
-         "l2olap", E, "most friends p50 ms", "sf10", "down", fmt_ms, None, False, None, 1),
-        ("Graph", "The same query with the graph analytical view built beforehand", "SF10, 73k people",
-         "l2olap", "ArcadeDB (embedded, GAV)", "most friends p50 ms", "sf10", "down", fmt_ms, None, False, None, 1),
-        ("Time series", "Twelve-hour aggregate over all series, native type", "2.59M points",
-         "l4", "ArcadeDB (embedded, native time series)", "12h aggregate p50 ms", None, "down", fmt_ms, None, False, None, 1),
+        (
+            "Documents",
+            "TPC-H Q1: scan every line item, group, and sum",
+            "6.0M line items",
+            "docs_olap",
+            E,
+            "Q1 p50 ms",
+            "tpch1",
+            "down",
+            fmt_ms,
+            None,
+            False,
+            None,
+            2,
+        ),
+        (
+            "Documents",
+            "TPC-H Q6: filter a date range, sum one column",
+            "6.0M line items",
+            "docs_olap",
+            E,
+            "Q6 p50 ms",
+            "tpch1",
+            "down",
+            fmt_ms,
+            None,
+            False,
+            None,
+            2,
+        ),
+        (
+            "Graph",
+            "Whole-graph analytics, most friends: every person's degree, top ten",
+            "SF10, 73k people",
+            "l2olap",
+            E,
+            "most friends p50 ms",
+            "sf10",
+            "down",
+            fmt_ms,
+            None,
+            False,
+            None,
+            1,
+        ),
+        (
+            "Graph",
+            "The same query with the graph analytical view built beforehand",
+            "SF10, 73k people",
+            "l2olap",
+            "ArcadeDB (embedded, GAV)",
+            "most friends p50 ms",
+            "sf10",
+            "down",
+            fmt_ms,
+            None,
+            False,
+            None,
+            1,
+        ),
+        (
+            "Time series",
+            "Twelve-hour aggregate over all series, native type",
+            "2.59M points",
+            "l4",
+            "ArcadeDB (embedded, native time series)",
+            "12h aggregate p50 ms",
+            None,
+            "down",
+            fmt_ms,
+            None,
+            False,
+            None,
+            1,
+        ),
     ):
         r, c = compare_row(T, *args)
-        w1.append(r); cls1.append(c)
+        w1.append(r)
+        cls1.append(c)
     q1_pg = cell(find(T, "docs_olap", "PostgreSQL", "tpch1"), "Q1 p50 ms")
     q1_us = cell(find(T, "docs_olap", E, "tpch1"), "Q1 p50 ms")
     q6_pg = cell(find(T, "docs_olap", "PostgreSQL", "tpch1"), "Q6 p50 ms")
     q6_us = cell(find(T, "docs_olap", E, "tpch1"), "Q6 p50 ms")
-    pg_scan_ratio = (f"{fmt_x(q6_us / q6_pg)} to {fmt_x(q1_us / q1_pg)}"
-                     if None not in (q1_pg, q1_us, q6_pg, q6_us)
-                     else "withdrawn on the page (the document analytics ArcadeDB rows are down by declaration until the decimal-literal fix is on the pin, upstream #7609)")
+    pg_scan_ratio = (
+        f"{fmt_x(q6_us / q6_pg)} to {fmt_x(q1_us / q1_pg)}"
+        if None not in (q1_pg, q1_us, q6_pg, q6_us)
+        else "withdrawn on the page (the document analytics ArcadeDB rows are down by declaration until the decimal-literal fix is on the pin, upstream #7609)"
+    )
 
     # --- weakness 2: ingest
     w2, cls2 = [], []
     for args in (
-        ("Documents", "Load the line items, batched inserts, embedded", "6.0M line items",
-         "docs_oltp", E, "ingest documents/s", "tpch1", "up", fmt_rate, "documents", False, None, 2),
-        ("Time series", "The same points stored as ordinary documents", "2.59M points",
-         "l4", "ArcadeDB (embedded, document path)", "ingest points/s", None, "up", fmt_rate, "points", False, None, 1),
-        ("Time series", "The same points through the native time-series type", "2.59M points",
-         "l4", "ArcadeDB (embedded, native time series)", "ingest points/s", None, "up", fmt_rate, "points", False, None, 1),
-        ("Dense vectors", "Ingest and build the index, 96 dimensions, fp32", "9.99M vectors",
-         "l3d", "ArcadeDB (embedded, fp32)", "ingest+index total s", "deep10m", "down", fmt_s, None, False, None, 2, ("sqlite-vec",)),
+        (
+            "Documents",
+            "Load the line items, batched inserts, embedded",
+            "6.0M line items",
+            "docs_oltp",
+            E,
+            "ingest documents/s",
+            "tpch1",
+            "up",
+            fmt_rate,
+            "documents",
+            False,
+            None,
+            2,
+        ),
+        (
+            "Time series",
+            "The same points stored as ordinary documents",
+            "2.59M points",
+            "l4",
+            "ArcadeDB (embedded, document path)",
+            "ingest points/s",
+            None,
+            "up",
+            fmt_rate,
+            "points",
+            False,
+            None,
+            1,
+        ),
+        (
+            "Time series",
+            "The same points through the native time-series type",
+            "2.59M points",
+            "l4",
+            "ArcadeDB (embedded, native time series)",
+            "ingest points/s",
+            None,
+            "up",
+            fmt_rate,
+            "points",
+            False,
+            None,
+            1,
+        ),
+        (
+            "Dense vectors",
+            "Ingest and build the index, 96 dimensions, fp32",
+            "9.99M vectors",
+            "l3d",
+            "ArcadeDB (embedded, fp32)",
+            "ingest+index total s",
+            "deep10m",
+            "down",
+            fmt_s,
+            None,
+            False,
+            None,
+            2,
+            ("sqlite-vec",),
+        ),
     ):
         r, c = compare_row(T, *args)
-        w2.append(r); cls2.append(c)
+        w2.append(r)
+        cls2.append(c)
     doc_path = cell(find(T, "l4", "ArcadeDB (embedded, document path)"), "ingest points/s")
     native = cell(find(T, "l4", "ArcadeDB (embedded, native time series)"), "ingest points/s")
     native_vs_doc = fmt_x(native / doc_path)
 
     # --- weakness 3: wire
     w3 = [
-        wire_row(T, "Sparse vectors", "Ingest and build the index over 8.84M documents", "l3s",
-                 "ArcadeDB (embedded, int8)", "ArcadeDB (server, int8)", "ingest+index total s", "medium", "down", fmt_s),
-        wire_row(T, "Time series", "Native-type ingest", "l4",
-                 "ArcadeDB (embedded, native time series)", "ArcadeDB (server, native time series)", "ingest points/s", None, "up", fmt_rate, "points"),
-        wire_row(T, "Documents", "Batched inserts of the line items", "docs_oltp",
-                 E, "ArcadeDB (server)", "ingest documents/s", "tpch1", "up", fmt_rate, "documents"),
+        wire_row(
+            T,
+            "Sparse vectors",
+            "Ingest and build the index over 8.84M documents",
+            "l3s",
+            "ArcadeDB (embedded, int8)",
+            "ArcadeDB (server, int8)",
+            "ingest+index total s",
+            "medium",
+            "down",
+            fmt_s,
+        ),
+        wire_row(
+            T,
+            "Time series",
+            "Native-type ingest",
+            "l4",
+            "ArcadeDB (embedded, native time series)",
+            "ArcadeDB (server, native time series)",
+            "ingest points/s",
+            None,
+            "up",
+            fmt_rate,
+            "points",
+        ),
+        wire_row(
+            T,
+            "Documents",
+            "Batched inserts of the line items",
+            "docs_oltp",
+            E,
+            "ArcadeDB (server)",
+            "ingest documents/s",
+            "tpch1",
+            "up",
+            fmt_rate,
+            "documents",
+        ),
     ]
 
     # --- vectors
     v, clsv = [], []
     for args in (
-        ("Dense", "Top-10 nearest neighbours, first pass after the build", "9.99M",
-         "l3d", "ArcadeDB (embedded, fp32)", "cold p50 ms", "deep10m", "down", fmt_ms, None, True, None, 1),
-        ("Dense", "The same query set again, index resident", "9.99M",
-         "l3d", "ArcadeDB (embedded, fp32)", "warm p50 ms", "deep10m", "down", fmt_ms, None, True, None, 1),
-        ("Dense", "Top-10, first pass", "1M",
-         "l3d", "ArcadeDB (embedded, fp32)", "cold p50 ms", "small", "down", fmt_ms, None, True, "warm p50 ms", 1),
-        ("Sparse", "Top-10 over 30k-dimensional weighted-term vectors, first pass", "8.84M",
-         "l3s", "ArcadeDB (embedded, int8)", "cold p50 ms", "medium", "down", fmt_ms, None, True, "warm p50 ms", 1),
+        (
+            "Dense",
+            "Top-10 nearest neighbours, first pass after the build",
+            "9.99M",
+            "l3d",
+            "ArcadeDB (embedded, fp32)",
+            "cold p50 ms",
+            "deep10m",
+            "down",
+            fmt_ms,
+            None,
+            True,
+            None,
+            1,
+        ),
+        (
+            "Dense",
+            "The same query set again, index resident",
+            "9.99M",
+            "l3d",
+            "ArcadeDB (embedded, fp32)",
+            "warm p50 ms",
+            "deep10m",
+            "down",
+            fmt_ms,
+            None,
+            True,
+            None,
+            1,
+        ),
+        (
+            "Dense",
+            "Top-10, first pass",
+            "1M",
+            "l3d",
+            "ArcadeDB (embedded, fp32)",
+            "cold p50 ms",
+            "small",
+            "down",
+            fmt_ms,
+            None,
+            True,
+            "warm p50 ms",
+            1,
+        ),
+        (
+            "Sparse",
+            "Top-10 over 30k-dimensional weighted-term vectors, first pass",
+            "8.84M",
+            "l3s",
+            "ArcadeDB (embedded, int8)",
+            "cold p50 ms",
+            "medium",
+            "down",
+            fmt_ms,
+            None,
+            True,
+            "warm p50 ms",
+            1,
+        ),
     ):
         r, c = compare_row(T, *args)
-        v.append(r); clsv.append(c)
+        v.append(r)
+        clsv.append(c)
 
     # --- numbers the prose needs
     sq = find(T, "docs_oltp", "SQLite", "tpch1")
     sqlite_vs_us = fmt_x(cell(sq, "OLTP ops/s") / cell(find(T, "docs_oltp", E, "tpch1"), "OLTP ops/s"))
-    pg_new_order = fmt_x(cell(find(T, "docs_oltp", "PostgreSQL", "tpch1"), "new-order p50 ms")
-                         / cell(find(T, "docs_oltp", E, "tpch1"), "new-order p50 ms"))
+    pg_new_order = fmt_x(
+        cell(find(T, "docs_oltp", "PostgreSQL", "tpch1"), "new-order p50 ms")
+        / cell(find(T, "docs_oltp", E, "tpch1"), "new-order p50 ms")
+    )
 
     tables = {
-        "strong": "\n".join(strong), "strong_tag": strong_tag,
-        "w1": "\n".join(w1), "w1_tag": section_tag(cls1),
-        "w2": "\n".join(w2), "w2_tag": section_tag(cls2),
+        "strong": "\n".join(strong),
+        "strong_tag": strong_tag,
+        "w1": "\n".join(w1),
+        "w1_tag": section_tag(cls1),
+        "w2": "\n".join(w2),
+        "w2_tag": section_tag(cls2),
         "w3": "\n".join(w3),
-        "v": "\n".join(v), "v_tag": section_tag(clsv),
-        "pin": esc(pin), "pg_scan_ratio": pg_scan_ratio, "native_vs_doc": native_vs_doc,
-        "sqlite_vs_us": sqlite_vs_us, "pg_new_order": pg_new_order,
+        "v": "\n".join(v),
+        "v_tag": section_tag(clsv),
+        "pin": esc(pin),
+        "pg_scan_ratio": pg_scan_ratio,
+        "native_vs_doc": native_vs_doc,
+        "sqlite_vs_us": sqlite_vs_us,
+        "pg_new_order": pg_new_order,
     }
     return TEMPLATE.format(**tables)
 
 
 # ------------------------------------------------------------------ template
 # Doubled braces are literal; single braces are filled from `tables`.
-TEMPLATE = r'''<title>ArcadeDB Bottlenecks</title>
+TEMPLATE = r"""<title>ArcadeDB Bottlenecks</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
 <style>
   :root {{ --ground: #f6f7f8; --paper: #ffffff; --ink: #1b1f26; --ink-2: #4a515c; --ink-3: #7b8290; --rule: #d9dde3; --accent: #1f5f8b; --ahead: #1a6e5a; --ahead-bg: #e3f2ec; --behind: #a8392b; --behind-bg: #f9e6e2; --note-bg: #eef2f6; }}
@@ -438,7 +771,7 @@ TEMPLATE = r'''<title>ArcadeDB Bottlenecks</title>
 
   <footer>Each of the two core items reduces to a Java repro against the engine API: a single-threaded group-by over a few million records for the scan path, and a timed loop of document inserts for the bulk path. Full tables, per-engine versions, and image digests are on the project page; this memo is generated from the same data by <code>benchmarks/experiments/memo_bottlenecks.py</code>.</footer>
 </main>
-'''
+"""
 
 
 def triage(payload_path):
@@ -503,11 +836,19 @@ def triage(payload_path):
     print("Cells where ArcadeDB trails the BEST comparator AT THE SAME SCALE, worst first.")
     print("A gap is a place to look, not a finding: audit the harness before the engine,")
     print("and see CAMPAIGN.md 'Filing an engine weakness upstream' before writing anything.\n")
-    print("%8s %7s  %-9s %-28s %-10s %-7s %9s  %s" % ("vs med", "vs best", "table", "column", "scale", "rank", "ours", "our arm"))
+    print(
+        "%8s %7s  %-9s %-28s %-10s %-7s %9s  %s"
+        % ("vs med", "vs best", "table", "column", "scale", "rank", "ours", "our arm")
+    )
     for vs_med, gap, tid, col, scale, ob, bo, rank, n in out[:25]:
-        print("%7.1fx %6.1fx  %-9s %-28s %-10s %2d/%-4d %9.4g  %s" % (vs_med, gap, tid, col[:28], scale[:10], rank, n, bo, ob))
-    print(f"\n{len(out)} cell(s) where ArcadeDB trails the best comparator at its scale; "
-          f"{sum(1 for x in out if x[0] >= 2)} are also 2x or more behind the MEDIAN one.")
+        print(
+            "%7.1fx %6.1fx  %-9s %-28s %-10s %2d/%-4d %9.4g  %s"
+            % (vs_med, gap, tid, col[:28], scale[:10], rank, n, bo, ob)
+        )
+    print(
+        f"\n{len(out)} cell(s) where ArcadeDB trails the best comparator at its scale; "
+        f"{sum(1 for x in out if x[0] >= 2)} are also 2x or more behind the MEDIAN one."
+    )
     print("Read the 'vs med' column first: behind the field is a weakness, behind one")
     print("outlier is usually a category difference (an in-process B-tree, a C library's memory).")
     return 0

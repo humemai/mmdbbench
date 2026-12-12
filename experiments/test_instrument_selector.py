@@ -1,4 +1,5 @@
 """The harness measures one instrument, "2026-11" (DECISIONS #196): unset is 2026-11, naming it is accepted, and any other BENCH_INSTRUMENT is refused."""
+
 import importlib
 import os
 import subprocess
@@ -49,4 +50,4 @@ def test_unknown_version_in_code_is_an_error():
 def test_the_runner_stamps_the_instrument_on_the_row_and_the_stamp_is_the_selector_value():
     sys.path.insert(0, HERE)
     b = importlib.import_module("bench_common")
-    assert b.INSTRUMENTS == ("2026-11", "2026-12") and b.INSTRUMENT == "2026-11"   # unset stays 2026-11
+    assert b.INSTRUMENTS == ("2026-11", "2026-12") and b.INSTRUMENT == "2026-11"  # unset stays 2026-11

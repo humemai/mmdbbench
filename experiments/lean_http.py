@@ -37,10 +37,10 @@ THE CLIENT (CAMPAIGN section 7 rows 72 and 82): the published cell of a served A
 (the runner schedules the cell as a second job and sets `BENCH_ARCADEDB_HTTP_CLIENT=lean` for it; the freeze keeps those rows and sets
 the other client's rows aside). Bulk loads, the server probe, transactions and NDJSON streams use this client in every job.
 """
+
 import base64
 import gzip
 import http.client
-import io
 import json as _json
 import os
 import re
@@ -55,13 +55,15 @@ import zlib
 CLIENT_ENV = "BENCH_ARCADEDB_HTTP_CLIENT"
 LEAN = "lean"
 OFFICIAL = "official"
-PGWIRE = "pgwire"            # the PostgreSQL-wire twin of the served SQL arms (DECISIONS #166, #171, #237): SQL reads over psycopg, all else over lean HTTP
+PGWIRE = "pgwire"  # the PostgreSQL-wire twin of the served SQL arms (DECISIONS #166, #171, #237): SQL reads over psycopg, all else over lean HTTP
 PG_PORT_ENV = "BENCH_ARCADEDB_PG_PORT"
 PG_DEFAULT_PORT = 5432
-PGWIRE_SCOPE = ("read and query statements only: `POST /query` SQL goes over the PostgreSQL wire; every write, DDL, transaction, bulk load, probe and "
-                "Cypher statement stays on lean HTTP (DECISIONS #171 (c), #162)")
-OFFICIAL_PIN = "0.4.0"       # the vendor package release the default session measures (DECISIONS #258, #259); recorded per row from the installed package,
-                             # and OfficialSession refuses to start on any other version, so a stale image cannot stamp 0.4.0 or run 0.2.0 unnoticed
+PGWIRE_SCOPE = (
+    "read and query statements only: `POST /query` SQL goes over the PostgreSQL wire; every write, DDL, transaction, bulk load, probe and "
+    "Cypher statement stays on lean HTTP (DECISIONS #171 (c), #162)"
+)
+OFFICIAL_PIN = "0.4.0"  # the vendor package release the default session measures (DECISIONS #258, #259); recorded per row from the installed package,
+# and OfficialSession refuses to start on any other version, so a stale image cannot stamp 0.4.0 or run 0.2.0 unnoticed
 LEAN_NAME = "lean_http (http.client, keep-alive)"
 
 
@@ -174,7 +176,7 @@ def _decode_body(raw, encoding):
     return raw
 
 
-DNS_LABEL_MAX = 63           # RFC 1035; the runner's cell_host() keeps every container name inside it
+DNS_LABEL_MAX = 63  # RFC 1035; the runner's cell_host() keeps every container name inside it
 DNS_NAME_MAX = 253
 
 
@@ -192,7 +194,9 @@ def host_problem(host):
         if not label:
             return f"the host name has an empty label: {host!r}"
         if len(label) > DNS_LABEL_MAX:
-            return f"the host name has a label of {len(label)} characters, over the DNS limit of {DNS_LABEL_MAX}: {host!r}"
+            return (
+                f"the host name has a label of {len(label)} characters, over the DNS limit of {DNS_LABEL_MAX}: {host!r}"
+            )
     return None
 
 
@@ -239,7 +243,9 @@ class LeanSession:
     def _connect(self, scheme, host, port, timeout):
         problem = host_problem(host)
         if problem:
-            raise ConnectionError(problem)       # a ConnectionError that says why, in place of http.client's UnicodeError (humemai/mmdbbench#166)
+            raise ConnectionError(
+                problem
+            )  # a ConnectionError that says why, in place of http.client's UnicodeError (humemai/mmdbbench#166)
         if scheme == "https":
             conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=ssl.create_default_context())
         else:
@@ -266,7 +272,9 @@ class LeanSession:
                 conn = self._connect(key[0], key[1], key[2], timeout)
             except socket.timeout as e:
                 raise Timeout(f"connect to {key[1]}:{key[2]} timed out") from e
-            except UnicodeError as e:        # the IDNA encoding of a host name http.client could not make (host_problem catches the usual two)
+            except (
+                UnicodeError
+            ) as e:  # the IDNA encoding of a host name http.client could not make (host_problem catches the usual two)
                 raise ConnectionError(f"cannot connect to {key[1]}:{key[2]}: {e}") from e
             except OSError as e:
                 raise ConnectionError(f"cannot connect to {key[1]}:{key[2]}: {e}") from e
@@ -344,9 +352,17 @@ class LeanSession:
             except socket.timeout as e:
                 self._drop(key)
                 raise Timeout(f"{method} {url} timed out after {timeout} s") from e
-            except (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError,
-                    http.client.CannotSendRequest, http.client.NotConnected, http.client.BadStatusLine) as e:
-                sent_but_unanswered = isinstance(e, (http.client.RemoteDisconnected, ConnectionResetError, http.client.BadStatusLine))
+            except (
+                http.client.RemoteDisconnected,
+                ConnectionResetError,
+                BrokenPipeError,
+                http.client.CannotSendRequest,
+                http.client.NotConnected,
+                http.client.BadStatusLine,
+            ) as e:
+                sent_but_unanswered = isinstance(
+                    e, (http.client.RemoteDisconnected, ConnectionResetError, http.client.BadStatusLine)
+                )
                 safe = replayable and (not sent_but_unanswered or _is_read(method, path))
                 if reused and not retried and safe:
                     self._drop(key)
@@ -355,10 +371,14 @@ class LeanSession:
                 # Raising: first read the answer the server may already have given to a request that died while it was being SENT
                 # (see _early_answer). RemoteDisconnected and BadStatusLine come from the read itself, so there is nothing more to read.
                 early = None
-                if isinstance(e, (BrokenPipeError, ConnectionResetError)) and not isinstance(e, http.client.RemoteDisconnected):
+                if isinstance(e, (BrokenPipeError, ConnectionResetError)) and not isinstance(
+                    e, http.client.RemoteDisconnected
+                ):
                     early = _early_answer(conn)
                 self._drop(key)
-                raise ConnectionError(f"{method} {url}: {e}" + (f" (the server had already answered {early})" if early else "")) from e
+                raise ConnectionError(
+                    f"{method} {url}: {e}" + (f" (the server had already answered {early})" if early else "")
+                ) from e
             except OSError as e:
                 self._drop(key)
                 raise ConnectionError(f"{method} {url}: {e}") from e
@@ -423,21 +443,25 @@ class OfficialSession:
     as for `LeanSession`. A timeout that is not None or a number goes to the lean session.
     """
 
-    client_name = None   # set per instance from the installed package
+    client_name = None  # set per instance from the installed package
 
     def __init__(self):
         import arcadedb_driver
         from arcadedb_driver.auth import basic_auth
+
         self._driver, self._basic_auth = arcadedb_driver, basic_auth
         self.version = getattr(arcadedb_driver, "__version__", None) or _driver_version()
         self.client_name = f"arcadedb-driver {self.version} (sync, httpx)"
         self.auth = None
         import httpx
+
         self._httpx = httpx
         # the pin is enforced, not just stamped: the headline is one driver release for the whole pass (DECISIONS #259 (1))
         if self.version != OFFICIAL_PIN:
-            raise RuntimeError(f"arcadedb-driver {self.version} is installed, the harness pins {OFFICIAL_PIN} (lean_http.OFFICIAL_PIN): the served "
-                               f"ArcadeDB client cells run in the image built by build_images.sh target client-arcadedb, not in dbbench:client")
+            raise RuntimeError(
+                f"arcadedb-driver {self.version} is installed, the harness pins {OFFICIAL_PIN} (lean_http.OFFICIAL_PIN): the served "
+                f"ArcadeDB client cells run in the image built by build_images.sh target client-arcadedb, not in dbbench:client"
+            )
         self._servers = {}
         self._dbs = {}
         self._fallback = LeanSession()
@@ -449,8 +473,9 @@ class OfficialSession:
         srv = self._servers.get(key)
         if srv is None:
             user, password = auth
-            srv = self._driver.ArcadeDBServer(base_url=root, auth=self._basic_auth(user, password),
-                                              timeout=self._httpx.Timeout(timeout))   # Timeout(None) = no timeout, as the driver's own default
+            srv = self._driver.ArcadeDBServer(
+                base_url=root, auth=self._basic_auth(user, password), timeout=self._httpx.Timeout(timeout)
+            )  # Timeout(None) = no timeout, as the driver's own default
             self._servers[key] = srv
         return srv
 
@@ -471,25 +496,47 @@ class OfficialSession:
     def post(self, url, json=None, data=None, auth=None, headers=None, timeout=None, **kw):
         auth = auth or self.auth
         m = _DATA_URL.match(url)
-        if (m and auth and isinstance(json, dict) and data is None and not headers and not kw
-                and set(json) <= {"language", "command", "params", "limit"}
-                and "language" in json and "command" in json
-                and (timeout is None or (isinstance(timeout, (int, float)) and not isinstance(timeout, bool)))):
+        if (
+            m
+            and auth
+            and isinstance(json, dict)
+            and data is None
+            and not headers
+            and not kw
+            and set(json) <= {"language", "command", "params", "limit"}
+            and "language" in json
+            and "command" in json
+            and (timeout is None or (isinstance(timeout, (int, float)) and not isinstance(timeout, bool)))
+        ):
             timeout = None if timeout is None else float(timeout)
             db = self._db(m["root"], tuple(auth), timeout, m["db"])
             self.official_calls += 1
             run = db.query if m["kind"] == "query" else db.command
             try:
-                env = run(language=json["language"], command=json["command"], params=json.get("params"), limit=json.get("limit"))
+                env = run(
+                    language=json["language"],
+                    command=json["command"],
+                    params=json.get("params"),
+                    limit=json.get("limit"),
+                )
             except self._driver.ArcadeDBError as e:
-                return _OfficialResponse(e.status, {"error": e.error, "detail": e.detail, "exception": e.exception}, url, e.error or "")
+                return _OfficialResponse(
+                    e.status, {"error": e.error, "detail": e.detail, "exception": e.exception}, url, e.error or ""
+                )
             except self._httpx.TimeoutException as e:
                 raise Timeout(f"POST {url} timed out after {timeout} s") from e
             except self._httpx.TransportError as e:
                 raise ConnectionError(f"POST {url}: {e}") from e
-            return _OfficialResponse(200, {"result": env.result, "limit": env.limit, "returned": env.returned, "truncated": env.truncated}, url, "OK")
+            return _OfficialResponse(
+                200,
+                {"result": env.result, "limit": env.limit, "returned": env.returned, "truncated": env.truncated},
+                url,
+                "OK",
+            )
         self.fallback_calls += 1
-        return self._fallback.post(url, json=json, data=data, auth=auth or self.auth, headers=headers, timeout=timeout, **kw)
+        return self._fallback.post(
+            url, json=json, data=data, auth=auth or self.auth, headers=headers, timeout=timeout, **kw
+        )
 
     def close(self):
         for srv in self._servers.values():
@@ -531,7 +578,7 @@ def pg_translate(sql, params):
                 if sql[j] == c:
                     break
                 j += 1
-            seg = sql[i:j + 1]
+            seg = sql[i : j + 1]
             out.append(seg.replace("%", "%%") if params else seg)
             i = j + 1
             continue
@@ -564,6 +611,7 @@ class PgSession:
     def __init__(self):
         import psycopg
         from psycopg.rows import dict_row
+
         self._psycopg, self._dict_row = psycopg, dict_row
         self.version = getattr(psycopg, "__version__", "unknown")
         impl = getattr(getattr(psycopg, "pq", None), "__impl__", "unknown")
@@ -582,8 +630,17 @@ class PgSession:
         key = (host, db, tuple(auth))
         cx = self._conns.get(key)
         if cx is None or cx.closed:
-            cx = self._psycopg.connect(host=host, port=self._port(), dbname=db, user=auth[0], password=auth[1], autocommit=True,
-                                       prepare_threshold=None, row_factory=self._dict_row, connect_timeout=30)
+            cx = self._psycopg.connect(
+                host=host,
+                port=self._port(),
+                dbname=db,
+                user=auth[0],
+                password=auth[1],
+                autocommit=True,
+                prepare_threshold=None,
+                row_factory=self._dict_row,
+                connect_timeout=30,
+            )
             self._conns[key] = cx
             if not getattr(self, "_beat", None):
                 # a lane may exit without closing (os._exit), so the counters reach the cell's log on a clock too
@@ -603,11 +660,17 @@ class PgSession:
     def _fall(self, reason):
         self.fallback_calls += 1
         if reason not in self.fallback_reasons:
-            print(f"PGWIRE_FALLBACK {reason}", flush=True)       # the first sight of each reason, so the cell's log names it even if the lane exits hard
+            print(
+                f"PGWIRE_FALLBACK {reason}", flush=True
+            )  # the first sight of each reason, so the cell's log names it even if the lane exits hard
         self.fallback_reasons[reason] = self.fallback_reasons.get(reason, 0) + 1
 
     def summary(self):
-        return {"pg_calls": self.pg_calls, "fallback_calls": self.fallback_calls, "fallback_reasons": dict(sorted(self.fallback_reasons.items()))}
+        return {
+            "pg_calls": self.pg_calls,
+            "fallback_calls": self.fallback_calls,
+            "fallback_reasons": dict(sorted(self.fallback_reasons.items())),
+        }
 
     def _route(self, url, json, data, headers, kw):
         """(match, reason): the data-plane match when this call goes to the wire, else None and why not."""
@@ -656,15 +719,32 @@ class PgSession:
                 why = str(e)
             except self._psycopg.Error as e:
                 self.pg_calls += 1
-                return _OfficialResponse(500, {"error": str(e).splitlines()[0] if str(e) else type(e).__name__, "detail": str(e),
-                                               "exception": type(e).__name__}, url, type(e).__name__)
+                return _OfficialResponse(
+                    500,
+                    {
+                        "error": str(e).splitlines()[0] if str(e) else type(e).__name__,
+                        "detail": str(e),
+                        "exception": type(e).__name__,
+                    },
+                    url,
+                    type(e).__name__,
+                )
             else:
                 self.pg_calls += 1
                 if self.pg_calls == 1:
-                    print("PGWIRE_SUMMARY " + _json.dumps(self.summary(), sort_keys=True), flush=True)      # the first call proves the wire in the log
-                return _OfficialResponse(200, {"result": rows, "limit": json.get("limit", -1), "returned": len(rows), "truncated": truncated}, url, "OK")
+                    print(
+                        "PGWIRE_SUMMARY " + _json.dumps(self.summary(), sort_keys=True), flush=True
+                    )  # the first call proves the wire in the log
+                return _OfficialResponse(
+                    200,
+                    {"result": rows, "limit": json.get("limit", -1), "returned": len(rows), "truncated": truncated},
+                    url,
+                    "OK",
+                )
         self._fall(why or "other")
-        return self._fallback.post(url, json=json, data=data, auth=auth or self.auth, headers=headers, timeout=timeout, **kw)
+        return self._fallback.post(
+            url, json=json, data=data, auth=auth or self.auth, headers=headers, timeout=timeout, **kw
+        )
 
     def ndjson_rows(self, url, json):
         """The rows of a query a lane asked to stream as NDJSON, read over the wire instead (the wire has no NDJSON): a list, or None when this
@@ -700,6 +780,7 @@ class _Unroutable(Exception):
 def _driver_version():
     try:
         from importlib.metadata import version
+
         return version("arcadedb-driver")
     except Exception:  # noqa: BLE001
         return "unknown"
@@ -714,7 +795,10 @@ def Session():  # noqa: N802 - requests' own spelling, so a lane changes by one 
 
 def row_fields(session):
     """What a served ArcadeDB row records about its client, read from the session it ran with (not from the environment)."""
-    out = {"arcadedb_http_client": getattr(session, "client_name", None) or type(session).__module__ + "." + type(session).__name__}
+    out = {
+        "arcadedb_http_client": getattr(session, "client_name", None)
+        or type(session).__module__ + "." + type(session).__name__
+    }
     if isinstance(session, OfficialSession):
         out["arcadedb_http_client_role"] = "headline"
     elif os.environ.get("BENCH_ARCADEDB_CLIENT_ROLE"):
@@ -723,8 +807,13 @@ def row_fields(session):
         # the role stays `sensitivity` (every filter that keeps twins out of a headline keys on it); the wire is the second stamp that tells the
         # two twins apart (make_paper_tables' key, export_web's split)
         out["arcadedb_client_wire"] = PGWIRE
-        out["arcadedb_pgwire_client"] = {"psycopg": session.version, "prepare_threshold": None, "autocommit": True, "result_format": "text",
-                                         "port": session._port()}
+        out["arcadedb_pgwire_client"] = {
+            "psycopg": session.version,
+            "prepare_threshold": None,
+            "autocommit": True,
+            "result_format": "text",
+            "port": session._port(),
+        }
         out["arcadedb_pgwire_scope"] = PGWIRE_SCOPE
     return out
 
@@ -756,7 +845,9 @@ def ndjson_records(body):
         elif isinstance(o, dict) and "stats" in o and stats is None:
             stats = o["stats"]
         else:
-            raise NdjsonError(f"unexpected NDJSON line {str(o)[:200]!r} (a record after the stats line, or not a record or stats line)")
+            raise NdjsonError(
+                f"unexpected NDJSON line {str(o)[:200]!r} (a record after the stats line, or not a record or stats line)"
+            )
     if stats is None:
         raise NdjsonError(f"NDJSON answer of {len(rows)} records has no stats line")
     if stats.get("returned") != len(rows):

@@ -21,6 +21,7 @@ Run directly, or as part of a smoke:
 
     python3 test_surreal_reconnect.py
 """
+
 import os
 import sys
 
@@ -33,6 +34,7 @@ import surreal_common  # noqa: E402
 def _json_ok(row):
     """A row the lane could actually write: json.dump is what the cell ends on."""
     import json
+
     try:
         json.dumps(row)
         return True
@@ -91,14 +93,18 @@ def check(name, cond):
 def main():
     bad = 0
     print("=== the dropped-connection test ===")
-    bad += check("recognises the SDK's own wording",
-                 surreal_common.is_dropped_connection(
-                     ConnectionResetError("no close frame received or sent")))
-    bad += check("recognises a closed websocket by class name",
-                 surreal_common.is_dropped_connection(
-                     type("ConnectionClosedError", (Exception,), {})("sent 1006")))
-    bad += check("does not call a value error a dropped connection",
-                 not surreal_common.is_dropped_connection(ValueError("bad query")))
+    bad += check(
+        "recognises the SDK's own wording",
+        surreal_common.is_dropped_connection(ConnectionResetError("no close frame received or sent")),
+    )
+    bad += check(
+        "recognises a closed websocket by class name",
+        surreal_common.is_dropped_connection(type("ConnectionClosedError", (Exception,), {})("sent 1006")),
+    )
+    bad += check(
+        "does not call a value error a dropped connection",
+        not surreal_common.is_dropped_connection(ValueError("bad query")),
+    )
 
     print("\n=== retry once, on a rebuilt connection ===")
     first, second = FakeClient(fail_first=1, tag=1), FakeClient(tag=2)
@@ -144,10 +150,10 @@ def main():
     ad = Adapter()
     ad.db = surreal_common.ReconnectingClient(_client_factory([a, b]))
     samples = []
-    surreal_common.keep(ad, samples, 1.0)          # clean
-    ad.db.query("SELECT 1").execute()                        # drops, reconnects
-    surreal_common.keep(ad, samples, 999.0)        # the reconnect's cost
-    surreal_common.keep(ad, samples, 2.0)          # clean again
+    surreal_common.keep(ad, samples, 1.0)  # clean
+    ad.db.query("SELECT 1").execute()  # drops, reconnects
+    surreal_common.keep(ad, samples, 999.0)  # the reconnect's cost
+    surreal_common.keep(ad, samples, 2.0)  # clean again
     bad += check("the sample across the reconnect is dropped", samples == [1.0, 2.0])
 
     print("\n=== the row records it either way ===")
@@ -184,12 +190,12 @@ def main():
         def __init__(self, name="bench"):
             self._name = name
 
-        def __getattr__(self, item):        # pymongo Database.__getattr__
+        def __getattr__(self, item):  # pymongo Database.__getattr__
             if item.startswith("_"):
                 raise AttributeError(item)
             return AnswersAnything(f"{self._name}.{item}")
 
-        def __eq__(self, o):                # pymongo Collection.__eq__
+        def __eq__(self, o):  # pymongo Collection.__eq__
             return isinstance(o, AnswersAnything) and o._name == self._name
 
     class MongoLike:
@@ -199,10 +205,10 @@ def main():
     ml.db = AnswersAnything()
     out4 = {}
     surreal_common.stamp_reconnects(out4, ml)
-    bad += check("no reconnect field from a duck-typed client",
-                 "reconnects" not in out4 and "surreal_ws_options" not in out4)
-    bad += check("the row it would have written is JSON-serialisable",
-                 _json_ok(dict(out4, backend="mongodb")))
+    bad += check(
+        "no reconnect field from a duck-typed client", "reconnects" not in out4 and "surreal_ws_options" not in out4
+    )
+    bad += check("the row it would have written is JSON-serialisable", _json_ok(dict(out4, backend="mongodb")))
     samples4 = []
     surreal_common.keep(ml, samples4, 1.0)
     surreal_common.keep(ml, samples4, 2.0)

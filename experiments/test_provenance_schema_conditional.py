@@ -8,6 +8,7 @@
 3. `nprobeN_*`: the name carries the nprobe the calibration chose, which differs between reps; the stem is the field.
 
 Light: pure Python, no files. Run with pytest, or as plain functions from this directory."""
+
 import contextlib
 import io
 import os
@@ -25,8 +26,18 @@ import provenance_check as PC  # noqa: E402
 
 
 def _row(rep, **kw):
-    r = {"lane": "l3d", "scale": "deep10m", "workload": "search", "backend": "pgvector_dense", "rep": rep, "rc": 0,
-         "ts_utc": f"2026-11-0{rep}T00:00:00Z", "build_s": 1000.0 + rep, "recall_at_10": 0.95, "beam_max_recall_at_10": 0.985}
+    r = {
+        "lane": "l3d",
+        "scale": "deep10m",
+        "workload": "search",
+        "backend": "pgvector_dense",
+        "rep": rep,
+        "rc": 0,
+        "ts_utc": f"2026-11-0{rep}T00:00:00Z",
+        "build_s": 1000.0 + rep,
+        "recall_at_10": 0.95,
+        "beam_max_recall_at_10": 0.985,
+    }
     r.update(kw)
     return r
 
@@ -39,36 +50,60 @@ def _check(rows):
 
 
 def test_a_first_rep_that_predates_the_phase_probes_is_not_a_split():
-    rows = [_row(1), _row(2, io_idle_read_mib=1.0, io_queries_write_mib=2.0, proc_idle_rss_mib=3.0, jvm_idle_committed_mib=4.0),
-            _row(3, io_idle_read_mib=1.5, io_queries_write_mib=2.5, proc_idle_rss_mib=3.5, jvm_idle_committed_mib=4.5)]
+    rows = [
+        _row(1),
+        _row(2, io_idle_read_mib=1.0, io_queries_write_mib=2.0, proc_idle_rss_mib=3.0, jvm_idle_committed_mib=4.0),
+        _row(3, io_idle_read_mib=1.5, io_queries_write_mib=2.5, proc_idle_rss_mib=3.5, jvm_idle_committed_mib=4.5),
+    ]
     assert _check(rows)[0] == 0
 
 
 def test_a_matched_point_the_sweep_could_not_reach_is_not_a_split():
-    rows = [_row(1, beam_max_recall_at_10=0.9889),
-            _row(2, beam_max_recall_at_10=0.9931, matched_r099_beam=400, matched_r099_p50_ms=3.1, matched_r099_recall_at_10=0.9931),
-            _row(3, beam_max_recall_at_10=0.9893)]
+    rows = [
+        _row(1, beam_max_recall_at_10=0.9889),
+        _row(
+            2,
+            beam_max_recall_at_10=0.9931,
+            matched_r099_beam=400,
+            matched_r099_p50_ms=3.1,
+            matched_r099_recall_at_10=0.9931,
+        ),
+        _row(3, beam_max_recall_at_10=0.9893),
+    ]
     assert _check(rows)[0] == 0
 
 
 def test_a_matched_point_that_was_reached_and_not_recorded_is_still_a_split():
-    rows = [_row(1, beam_max_recall_at_10=0.9931),
-            _row(2, beam_max_recall_at_10=0.9931, matched_r099_beam=400, matched_r099_p50_ms=3.1, matched_r099_recall_at_10=0.9931),
-            _row(3, beam_max_recall_at_10=0.9893)]
+    rows = [
+        _row(1, beam_max_recall_at_10=0.9931),
+        _row(
+            2,
+            beam_max_recall_at_10=0.9931,
+            matched_r099_beam=400,
+            matched_r099_p50_ms=3.1,
+            matched_r099_recall_at_10=0.9931,
+        ),
+        _row(3, beam_max_recall_at_10=0.9893),
+    ]
     bad, text = _check(rows)
     assert bad == 1 and "matched_r099" in text
 
 
 def test_a_row_with_no_sweep_figure_cannot_explain_a_missing_matched_point():
-    rows = [_row(1, beam_max_recall_at_10=None),
-            _row(2, matched_r099_beam=400, matched_r099_p50_ms=3.1, matched_r099_recall_at_10=0.9931), _row(3)]
+    rows = [
+        _row(1, beam_max_recall_at_10=None),
+        _row(2, matched_r099_beam=400, matched_r099_p50_ms=3.1, matched_r099_recall_at_10=0.9931),
+        _row(3),
+    ]
     assert _check(rows)[0] == 1
 
 
 def test_the_nprobe_a_calibration_chose_is_compared_by_its_stem():
-    rows = [_row(1, nprobe152_query_p50_ms=2.0, nprobe152_recall_at_10=0.95),
-            _row(2, nprobe188_query_p50_ms=2.1, nprobe188_recall_at_10=0.96),
-            _row(3, nprobe188_query_p50_ms=2.2, nprobe188_recall_at_10=0.96)]
+    rows = [
+        _row(1, nprobe152_query_p50_ms=2.0, nprobe152_recall_at_10=0.95),
+        _row(2, nprobe188_query_p50_ms=2.1, nprobe188_recall_at_10=0.96),
+        _row(3, nprobe188_query_p50_ms=2.2, nprobe188_recall_at_10=0.96),
+    ]
     assert _check(rows)[0] == 0
 
 

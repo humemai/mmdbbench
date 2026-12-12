@@ -7,6 +7,7 @@ Usage: python probes.py <label> [probe names...]   (one JSON line per probe on s
 Every probe opens its own database in a temp dir, never raises out of this file, and returns a
 short JSON-able value.  The JVM gets 1 GB of heap; nothing here times anything.
 """
+
 import json
 import os
 import shutil
@@ -19,7 +20,9 @@ from decimal import Decimal
 import arcadedb_embedded as adb
 
 HEAP = {"jvm_kwargs": {"heap_size": "1g"}}
-ROOT = tempfile.mkdtemp(prefix="probe-", dir=os.environ.get("PROBE_TMP", "$BUILD_SCRATCH/release-rehearsal-26101/probe-tmp"))
+ROOT = tempfile.mkdtemp(
+    prefix="probe-", dir=os.environ.get("PROBE_TMP", "$BUILD_SCRATCH/release-rehearsal-26101/probe-tmp")
+)
 PROBES = {}
 
 
@@ -55,7 +58,10 @@ def decimal_scale_8885():
         db.command("sql", "CREATE PROPERTY T.b DECIMAL")
         with db.transaction():
             db.command("sql", "INSERT INTO T SET b = :v", {"v": Decimal("19.90")})
-        q = lambda s, p: len(rows(db, "sql", s, p))
+
+        def q(s, p):
+            return len(rows(db, "sql", s, p))
+
         return {
             "eq_param_19.9": attempt(lambda: q("SELECT FROM T WHERE b = :v", {"v": Decimal("19.9")})),
             "in_param": attempt(lambda: q("SELECT FROM T WHERE b IN :v", {"v": [Decimal("19.9")]})),
@@ -87,7 +93,10 @@ def long_above_2_53_8888():
         with db.transaction():
             db.command("sql", "CREATE VERTEX C SET b = %d" % (2**53))
             db.command("sql", "CREATE VERTEX C SET b = %d" % (2**53 + 1))
-        c = lambda v: len(rows(db, "opencypher", "MATCH (n:C) WHERE n.b = $v RETURN n.b AS b", {"v": v}))
+
+        def c(v):
+            return len(rows(db, "opencypher", "MATCH (n:C) WHERE n.b = $v RETURN n.b AS b", {"v": v}))
+
         return {
             "float_2^53": attempt(lambda: c(float(2**53))),
             "Decimal_2^53+1": attempt(lambda: c(Decimal(2**53 + 1))),
@@ -129,8 +138,14 @@ def unique_composite_prefix_8806():
             batch.append({"host": "host_%d" % (i % hosts), "ts": i})
         db.insert_many("Point", batch, commit_every=1000)
         return {
-            "count_host_7_expect_30000": attempt(lambda: rows(db, "sql", "SELECT count(*) AS c FROM Point WHERE host = 'host_7'")[0]["c"]),
-            "count_host_7_with_ts_bound": attempt(lambda: rows(db, "sql", "SELECT count(*) AS c FROM Point WHERE host = ? AND ts >= ?", "host_7", -(2**63))[0]["c"]),
+            "count_host_7_expect_30000": attempt(
+                lambda: rows(db, "sql", "SELECT count(*) AS c FROM Point WHERE host = 'host_7'")[0]["c"]
+            ),
+            "count_host_7_with_ts_bound": attempt(
+                lambda: rows(
+                    db, "sql", "SELECT count(*) AS c FROM Point WHERE host = ? AND ts >= ?", "host_7", -(2**63)
+                )[0]["c"]
+            ),
         }
 
 
@@ -145,8 +160,10 @@ def update_moves_indexed_key_8814():
                 db.command("sql", "CREATE VERTEX V SET a = ?", a)
         with db.transaction():
             res = db.command("sql", "UPDATE V SET a = a + 10 WHERE a BETWEEN 0 AND 1000").to_list()
-        return {"update_result_count_expect_1001": res[0].get("count") if res else None,
-                "records_with_a_over_1000_and_under_1011_expect_10": cnt(db, "SELECT FROM V WHERE a > 1000 AND a < 1011")}
+        return {
+            "update_result_count_expect_1001": res[0].get("count") if res else None,
+            "records_with_a_over_1000_and_under_1011_expect_10": cnt(db, "SELECT FROM V WHERE a > 1000 AND a < 1011"),
+        }
 
 
 @probe
@@ -160,7 +177,9 @@ def tx_index_range_reads_8817():
         db.begin()
         db.command("sql", "INSERT INTO T SET k = 5")
         out = {
-            "range_k_lt_8_in_tx_expect_1": attempt(lambda: rows(db, "sql", "SELECT count(*) AS c FROM T WHERE k < 8")[0]["c"]),
+            "range_k_lt_8_in_tx_expect_1": attempt(
+                lambda: rows(db, "sql", "SELECT count(*) AS c FROM T WHERE k < 8")[0]["c"]
+            ),
             "min_k_in_tx_expect_5": attempt(lambda: rows(db, "sql", "SELECT min(k) AS m FROM T")[0]["m"]),
         }
         db.rollback()
@@ -197,8 +216,12 @@ def null_strategy_upper_bound_8833():
             for _ in range(3):
                 db.command("sql", "INSERT INTO T SET x = 1")
         return {
-            "count_p_lt_2_expect_2": attempt(lambda: rows(db, "sql", "SELECT count(*) AS c FROM T WHERE p < 2")[0]["c"]),
-            "first_p_le_0_expect_0": attempt(lambda: rows(db, "sql", "SELECT p FROM T WHERE p <= 0 ORDER BY p LIMIT 1")[0].get("p")),
+            "count_p_lt_2_expect_2": attempt(
+                lambda: rows(db, "sql", "SELECT count(*) AS c FROM T WHERE p < 2")[0]["c"]
+            ),
+            "first_p_le_0_expect_0": attempt(
+                lambda: rows(db, "sql", "SELECT p FROM T WHERE p <= 0 ORDER BY p LIMIT 1")[0].get("p")
+            ),
         }
 
 
@@ -214,7 +237,11 @@ def cypher_subtype_range_8834():
             db.command("sql", "CREATE VERTEX P SET a = 600")
             db.command("sql", "CREATE VERTEX Q SET a = 700")
             db.command("sql", "CREATE VERTEX R SET a = 800")
-        return {"match_Q_a_gt_500_expect_1": attempt(lambda: len(rows(db, "opencypher", "MATCH (n:Q) WHERE n.a > 500 RETURN n.a AS a")))}
+        return {
+            "match_Q_a_gt_500_expect_1": attempt(
+                lambda: len(rows(db, "opencypher", "MATCH (n:Q) WHERE n.a > 500 RETURN n.a AS a"))
+            )
+        }
 
 
 @probe
@@ -226,8 +253,14 @@ def cypher_hash_only_range_8835():
         with db.transaction():
             for k in range(10):
                 db.command("sql", "CREATE VERTEX H SET k = ?", k)
-        return {"cypher_k_gt_5_expect_4": attempt(lambda: len(rows(db, "opencypher", "MATCH (n:H) WHERE n.k > 5 RETURN n.k AS k"))),
-                "cypher_k_eq_5_expect_1": attempt(lambda: len(rows(db, "opencypher", "MATCH (n:H) WHERE n.k = 5 RETURN n.k AS k")))}
+        return {
+            "cypher_k_gt_5_expect_4": attempt(
+                lambda: len(rows(db, "opencypher", "MATCH (n:H) WHERE n.k > 5 RETURN n.k AS k"))
+            ),
+            "cypher_k_eq_5_expect_1": attempt(
+                lambda: len(rows(db, "opencypher", "MATCH (n:H) WHERE n.k = 5 RETURN n.k AS k"))
+            ),
+        }
 
 
 @probe
@@ -238,9 +271,15 @@ def decimal_literal_8872():
         with db.transaction():
             db.command("sql", "INSERT INTO D SET dec = 12345678901234567890.123456789012345678")
             db.command("sql", "INSERT INTO D SET dec = '12345678901234567890.123456789012345678'")
-            db.command("sql", "INSERT INTO D SET dec = :dec", {"dec": Decimal("12345678901234567890.123456789012345678")})
+            db.command(
+                "sql", "INSERT INTO D SET dec = :dec", {"dec": Decimal("12345678901234567890.123456789012345678")}
+            )
             db.command("sql", "INSERT INTO D SET dec = ?", Decimal("12345678901234567890.123456789012345678"))
-        return {"stored_unquoted_literal_then_quoted_named_positional": [str(r["dec"]) for r in rows(db, "sql", "SELECT dec FROM D")]}
+        return {
+            "stored_unquoted_literal_then_quoted_named_positional": [
+                str(r["dec"]) for r in rows(db, "sql", "SELECT dec FROM D")
+            ]
+        }
 
 
 @probe
@@ -248,10 +287,12 @@ def unparseable_datetime_8090():
     with newdb("baddt") as db:
         db.command("sql", "CREATE DOCUMENT TYPE T")
         db.command("sql", "CREATE PROPERTY T.d DATETIME")
+
         def go():
             with db.transaction():
                 db.command("sql", "INSERT INTO T SET d = 'not a date'")
             return "stored: %r" % rows(db, "sql", "SELECT d FROM T")[0].get("d")
+
         return {"insert_garbage_into_DATETIME": attempt(go)}
 
 
@@ -260,10 +301,12 @@ def map_value_wrong_type_9110():
     with newdb("badmap") as db:
         db.command("sql", "CREATE DOCUMENT TYPE T")
         db.command("sql", "CREATE PROPERTY T.m MAP OF INTEGER")
+
         def go():
             with db.transaction():
                 db.command("sql", "INSERT INTO T SET m = {'x': 'abc'}")
             return "stored: %r" % rows(db, "sql", "SELECT m FROM T")[0].get("m")
+
         return {"insert_text_into_MAP_OF_INTEGER": attempt(go)}
 
 
@@ -284,7 +327,9 @@ def count_distinct_8889():
         with db.transaction():
             for v in (1, 1, 2, 3, 3):
                 db.command("sql", "INSERT INTO T SET v = ?", v)
-        return {"count_distinct_expect_3": attempt(lambda: rows(db, "sql", "SELECT count(DISTINCT v) AS c FROM T")[0]["c"])}
+        return {
+            "count_distinct_expect_3": attempt(lambda: rows(db, "sql", "SELECT count(DISTINCT v) AS c FROM T")[0]["c"])
+        }
 
 
 @probe
@@ -319,7 +364,11 @@ def insert_many_parallel_rejected_record():
         db.command("sql", "CREATE DOCUMENT TYPE T BUCKETS 4")
         db.command("sql", "CREATE PROPERTY T.k INTEGER")
         db.command("sql", "CREATE INDEX ON T (k) UNIQUE")
-        return {"insert_many_parallel_duplicate_key": attempt(lambda: db.insert_many("T", [{"k": 1}, {"k": 1}, {"k": 2}], parallel=True))}
+        return {
+            "insert_many_parallel_duplicate_key": attempt(
+                lambda: db.insert_many("T", [{"k": 1}, {"k": 1}, {"k": 2}], parallel=True)
+            )
+        }
 
 
 @probe
@@ -329,7 +378,11 @@ def timebucket_type_7610():
         with db.transaction():
             db.command("sql", "INSERT INTO TempData SET ts = 3600000, sensor_id = 'A', value = 10.0")
             db.command("sql", "INSERT INTO TempData SET ts = 3601000, sensor_id = 'A', value = 20.0")
-        r = rows(db, "sql", "SELECT ts.timeBucket('1h', ts) AS hour, avg(value) AS avg_val FROM TempData GROUP BY hour ORDER BY hour")
+        r = rows(
+            db,
+            "sql",
+            "SELECT ts.timeBucket('1h', ts) AS hour, avg(value) AS avg_val FROM TempData GROUP BY hour ORDER BY hour",
+        )
         h = r[0]["hour"]
         return {"bucket_value": repr(h), "python_type": type(h).__name__, "tzinfo": str(getattr(h, "tzinfo", None))}
 
@@ -340,10 +393,15 @@ def parallel_scan_in_transaction():
         db.command("sql", "CREATE DOCUMENT TYPE T BUCKETS 4")
         db.command("sql", "CREATE PROPERTY T.v INTEGER")
         db.insert_many("T", ({"v": i % 100} for i in range(100_000)), commit_every=10000)
+
         def plan(label):
             r = rows(db, "sql", "EXPLAIN SELECT count(*) AS c FROM T WHERE v > 50")
             txt = json.dumps(r, default=str)
-            return {"mentions_parallel": "arallel" in txt, "plan_head": (r[0].get("executionPlanAsString") or txt)[:300].replace("\n", " | ") if r else None}
+            return {
+                "mentions_parallel": "arallel" in txt,
+                "plan_head": (r[0].get("executionPlanAsString") or txt)[:300].replace("\n", " | ") if r else None,
+            }
+
         out = {"outside_transaction": plan("out")}
         db.begin()
         out["inside_transaction_nothing_written"] = plan("in-empty")
@@ -363,12 +421,16 @@ def sysdate_utc_offset_8892():
             db.command("sql", "INSERT INTO T SET t = sysdate()")
         v = rows(db, "sql", "SELECT t FROM T")[0]["t"]
         import datetime as dt
+
         now = dt.datetime.now(dt.timezone.utc)
         if v.tzinfo is None:
             v_utc = v.replace(tzinfo=dt.timezone.utc)
         else:
             v_utc = v.astimezone(dt.timezone.utc)
-        return {"TZ": os.environ.get("TZ"), "stored_minus_now_seconds_expect_about_0": round((v_utc - now).total_seconds())}
+        return {
+            "TZ": os.environ.get("TZ"),
+            "stored_minus_now_seconds_expect_about_0": round((v_utc - now).total_seconds()),
+        }
 
 
 def main():
@@ -381,7 +443,10 @@ def main():
         except Exception as e:  # noqa: BLE001
             out = "PROBE-ERROR %s: %s" % (type(e).__name__, str(e).replace("\n", " ")[:200])
             traceback.print_exc(file=sys.stderr)
-        print(json.dumps({"wheel": label, "probe": n, "seconds": round(time.time() - t0, 1), "result": out}, default=str), flush=True)
+        print(
+            json.dumps({"wheel": label, "probe": n, "seconds": round(time.time() - t0, 1), "result": out}, default=str),
+            flush=True,
+        )
     shutil.rmtree(ROOT, ignore_errors=True)
 
 

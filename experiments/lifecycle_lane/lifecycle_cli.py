@@ -15,6 +15,7 @@
 Run with the engines' packages in one environment, for example
   uv run --no-project --with numpy --with duckdb==2.0.1 python -I lifecycle_lane/lifecycle_cli.py ...
 """
+
 import argparse
 import csv
 import json
@@ -82,23 +83,43 @@ def cmd_prepare(a):
         print("inputs differ from their manifest, nothing is prepared:\n  " + "\n  ".join(probs))
         return 1
     os.makedirs(a.work, exist_ok=True)
-    out = {"profile": man["profile"], "seed": man["seed"], "kind": man["kind"], "params": man["params"], "inputs_sha256": core.sha256_file(p(a.data_root, "inputs.json")), "schedules": {}}
+    out = {
+        "profile": man["profile"],
+        "seed": man["seed"],
+        "kind": man["kind"],
+        "params": man["params"],
+        "inputs_sha256": core.sha256_file(p(a.data_root, "inputs.json")),
+        "schedules": {},
+    }
     for name in ("growth", "kill"):
         s = data.read_schedule(a.data_root, name)
         m = data.Model(s)
-        out["schedules"][name] = {"ops": len(s), "sha256": man["files"][f"schedule-{name}.jsonl.gz"]["sha256"], "final_digest": m.digest_after[-1], "final_rows": len(m.after(len(s))),
-                                  "writes": m.writes_after[-1]}
+        out["schedules"][name] = {
+            "ops": len(s),
+            "sha256": man["files"][f"schedule-{name}.jsonl.gz"]["sha256"],
+            "final_digest": m.digest_after[-1],
+            "final_rows": len(m.after(len(s))),
+            "writes": m.writes_after[-1],
+        }
     json.dump(out, open(p(a.work, "params.json"), "w"), sort_keys=True, indent=1)
     print("prepared", {k: (v["ops"], v["final_rows"]) for k, v in out["schedules"].items()})
     return 0
 
 
 def cmd_engines(a):
-    print("| engine | `bounded` setting (timed) | loss window | within 1 s | strict (check cell) | flag | classes of the kill workload | runs here |\n|---|---|---|---|---|---|---|---|")
+    print(
+        "| engine | `bounded` setting (timed) | loss window | within 1 s | strict (check cell) | flag | classes of the kill workload | runs here |\n|---|---|---|---|---|---|---|---|"
+    )
     for e, key, default, strict, note, _ in le.DURABILITY:
-        runs = "yes" if key in le.ENGINES and not le.ENGINES[key].unavailable_reason() else ("not installed" if key in le.ENGINES else "stub")
+        runs = (
+            "yes"
+            if key in le.ENGINES and not le.ENGINES[key].unavailable_reason()
+            else ("not installed" if key in le.ENGINES else "stub")
+        )
         b = le.BOUNDED_BY_KEY[key]
-        print(f"| {e} | {b['setting']} | {b['window']} | {b['fits_1s']} | {strict} | {le.class_flag(key, 'strict') or ''} | {', '.join(le.classes_of(key))} | {runs} |")
+        print(
+            f"| {e} | {b['setting']} | {b['window']} | {b['fits_1s']} | {strict} | {le.class_flag(key, 'strict') or ''} | {', '.join(le.classes_of(key))} | {runs} |"
+        )
     return 0
 
 
@@ -109,8 +130,15 @@ def cmd_kill_classes(a):
 
 
 def make_handle(name, durability, a):
-    return lc.LifeHandle(name, cpus=a.cpus, mem_gb=a.mem_gb, durability=durability, seed=read_json(p(a.data_root, "inputs.json"))["seed"],
-                         dim=read_json(p(a.data_root, "inputs.json"))["params"]["dim"], nice=getattr(a, "nice", None))
+    return lc.LifeHandle(
+        name,
+        cpus=a.cpus,
+        mem_gb=a.mem_gb,
+        durability=durability,
+        seed=read_json(p(a.data_root, "inputs.json"))["seed"],
+        dim=read_json(p(a.data_root, "inputs.json"))["params"]["dim"],
+        nice=getattr(a, "nice", None),
+    )
 
 
 def cfg_of(a):
@@ -120,8 +148,20 @@ def cfg_of(a):
 def not_run_row(cell, reason):
     key, klass = cell["backend"], cell["durability_class"]
     flag = le.class_flag(key, klass)
-    return dict(cell, kind=data.KIND, dataset=data.SOURCE, harness=lc.HARNESS, ts_utc=core.now_utc(), outcome="class unreachable" if flag == "class unreachable" else "not run",
-                error=reason, metrics={}, valid=True, engine_kind="engine", class_flag=flag, vector="does not apply (not run)")
+    return dict(
+        cell,
+        kind=data.KIND,
+        dataset=data.SOURCE,
+        harness=lc.HARNESS,
+        ts_utc=core.now_utc(),
+        outcome="class unreachable" if flag == "class unreachable" else "not run",
+        error=reason,
+        metrics={},
+        valid=True,
+        engine_kind="engine",
+        class_flag=flag,
+        vector="does not apply (not run)",
+    )
 
 
 def cmd_cell(a, emit_to=None):
@@ -141,7 +181,18 @@ def cmd_cell(a, emit_to=None):
         row.update({"mode": "direct", "role": "data"})
         core.append_row(emit_to or p(a.work, "rows.jsonl"), row)
 
-    lc.execute(cell, eng, None, run_dir, a.data_root, cfg_of(a), a.cpus, emit, read_json(p(a.data_root, "inputs.json"))["seed"], log=(print if a.verbose else (lambda *_: None)))
+    lc.execute(
+        cell,
+        eng,
+        None,
+        run_dir,
+        a.data_root,
+        cfg_of(a),
+        a.cpus,
+        emit,
+        read_json(p(a.data_root, "inputs.json"))["seed"],
+        log=(print if a.verbose else (lambda *_: None)),
+    )
     shutil.rmtree(run_dir, ignore_errors=True)
     return 0
 
@@ -156,7 +207,17 @@ def cmd_run_one(a):
         if hard:
             os._exit(0)
 
-    lc.execute(cell, eng, None, a.run_dir, a.data_root, cfg_of(a), a.claim_cpus, emit, read_json(p(a.data_root, "inputs.json"))["seed"])
+    lc.execute(
+        cell,
+        eng,
+        None,
+        a.run_dir,
+        a.data_root,
+        cfg_of(a),
+        a.claim_cpus,
+        emit,
+        read_json(p(a.data_root, "inputs.json"))["seed"],
+    )
     shutil.rmtree(a.run_dir, ignore_errors=True)
     return 0
 
@@ -177,6 +238,7 @@ def cmd_series(a):
 
 # ---------------------------------------------------------------- the shared passes
 
+
 def study_cells(a):
     out = []
     for b in a.backends.split(","):
@@ -190,12 +252,26 @@ def study_cells(a):
 def static_rows(a, cs):
     for c, f in cs:
         if not f.get("form"):
-            core.append_row(p(a.work, "rows.jsonl"), dict(not_run_row(c, f["error"]), mode="static", role="static", run=a.run_name))
+            core.append_row(
+                p(a.work, "rows.jsonl"), dict(not_run_row(c, f["error"]), mode="static", role="static", run=a.run_name)
+            )
 
 
 def mkctx(a):
-    return {"work": a.work, "data_root": a.data_root, "mem_gb": a.mem_gb, "nice": a.nice, "solo_cpus": a.solo_cpus, "queue": {"workers": a.workers, "budget_gb": a.budget_gb, "margin_mb": a.margin_mb}, "no_cgroup": getattr(a, "no_cgroup", False),
-            "claim_cpus": a.solo_cpus, "run_name": a.run_name, "allow_foreign": a.allow_foreign, "gate_c": 70.0, "gate_wait_s": a.gate_wait_s}
+    return {
+        "work": a.work,
+        "data_root": a.data_root,
+        "mem_gb": a.mem_gb,
+        "nice": a.nice,
+        "solo_cpus": a.solo_cpus,
+        "queue": {"workers": a.workers, "budget_gb": a.budget_gb, "margin_mb": a.margin_mb},
+        "no_cgroup": getattr(a, "no_cgroup", False),
+        "claim_cpus": a.solo_cpus,
+        "run_name": a.run_name,
+        "allow_foreign": a.allow_foreign,
+        "gate_c": 70.0,
+        "gate_wait_s": a.gate_wait_s,
+    }
 
 
 def cmd_solo(a):
@@ -207,10 +283,18 @@ def cmd_solo(a):
 
 def cmd_plan(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
-    sched = core.build_schedule(core.plan_stats(analyze.solo_stats(rows), lambda: [core.cell_id(c) for c, _ in study_cells(a)], getattr(a, "peak_fallback_gb", None)))
+    sched = core.build_schedule(
+        core.plan_stats(
+            analyze.solo_stats(rows),
+            lambda: [core.cell_id(c) for c, _ in study_cells(a)],
+            getattr(a, "peak_fallback_gb", None),
+        )
+    )
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
-    print(f"schedule: {len(sched['needed'])} queued cells, {len(sched['cells'])} cells, {len(probs)} problems; schedule sha256 {core.sha256_file(p(a.work, 'schedule.json'))[:16]}")
+    print(
+        f"schedule: {len(sched['needed'])} queued cells, {len(sched['cells'])} cells, {len(probs)} problems; schedule sha256 {core.sha256_file(p(a.work, 'schedule.json'))[:16]}"
+    )
     for x in probs[:10]:
         print("  " + x)
     return 1 if probs and not a.allow_problems else 0
@@ -238,6 +322,7 @@ def cmd_analyze(a):
 
 # ---------------------------------------------------------------- smoke
 
+
 def outcome_table(rows, backends):
     first = {}
     for r in rows:
@@ -264,7 +349,17 @@ def cmd_smoke(a):
     os.makedirs(work)
     root = p(work, "data")
     data.write_inputs(root, a.profile)
-    sub = argparse.Namespace(data_root=root, work=p(work, "study"), cpus=a.cpus, mem_gb=a.mem_gb, settle_s=0.0, kills=a.kills, verbose=False, allow_doubles=False, nice=19)
+    sub = argparse.Namespace(
+        data_root=root,
+        work=p(work, "study"),
+        cpus=a.cpus,
+        mem_gb=a.mem_gb,
+        settle_s=0.0,
+        kills=a.kills,
+        verbose=False,
+        allow_doubles=False,
+        nice=19,
+    )
     os.makedirs(sub.work)
     cmd_check_data(sub)
     if cmd_prepare(sub):
@@ -296,7 +391,12 @@ def parser():
         sp.add_argument("--work", required=True, help="the study folder: params, rows, series, schedule, verdicts")
         sp.add_argument("--cpus", default="0-5")
         sp.add_argument("--mem-gb", type=int, default=24)
-        sp.add_argument("--settle-s", type=float, default=0.0, help="the wait before size and memory are read (0 s, decided in PREREG section 6)")
+        sp.add_argument(
+            "--settle-s",
+            type=float,
+            default=0.0,
+            help="the wait before size and memory are read (0 s, decided in PREREG section 6)",
+        )
         sp.add_argument("--kills", type=int, default=lc.KILLS_SMALL)
         sp.add_argument("--nice", type=int, default=None)
         sp.add_argument("--allow-doubles", action="store_true", help="smoke and tests only: run the test doubles")
@@ -305,32 +405,85 @@ def parser():
             sp.add_argument("--backends", default=",".join(BACKENDS))
             sp.add_argument("--scale", default="small")
             sp.add_argument("--solo-cpus", default="0-11")
-            sp.add_argument("--workers", default=None, help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)")
-            sp.add_argument("--budget-gb", type=float, default=None, help="parallel: the memory budget of the host in GiB, no default")
-            sp.add_argument("--margin-mb", type=int, default=None, help="parallel: MiB added to the solo peak of a cell for its memory need, no default")
-            sp.add_argument("--peak-fallback-gb", type=float, default=None, help="plan: a cell with no measured solo peak is queued at this memory cap (GiB) instead of staying solo only; the schedule records `peak_source`")
+            sp.add_argument(
+                "--workers",
+                default=None,
+                help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)",
+            )
+            sp.add_argument(
+                "--budget-gb",
+                type=float,
+                default=None,
+                help="parallel: the memory budget of the host in GiB, no default",
+            )
+            sp.add_argument(
+                "--margin-mb",
+                type=int,
+                default=None,
+                help="parallel: MiB added to the solo peak of a cell for its memory need, no default",
+            )
+            sp.add_argument(
+                "--peak-fallback-gb",
+                type=float,
+                default=None,
+                help="plan: a cell with no measured solo peak is queued at this memory cap (GiB) instead of staying solo only; the schedule records `peak_source`",
+            )
             sp.add_argument("--no-cgroup", action="store_true", help="smoke only: no cgroup memory limit per run")
             sp.add_argument("--run-name", default="unnamed")
             sp.add_argument("--allow-foreign", action="store_true")
             sp.add_argument("--gate-wait-s", type=int, default=900)
 
-    s = sub.add_parser("make-inputs"); s.add_argument("--data-root", required=True); s.add_argument("--profile", default="small", choices=sorted(data.PROFILES))
-    s.add_argument("--seed", type=int, default=data.SEED); s.set_defaults(f=cmd_make_inputs)
-    s = sub.add_parser("check-data"); common(s); s.set_defaults(f=cmd_check_data)
-    s = sub.add_parser("prepare"); common(s); s.set_defaults(f=cmd_prepare)
-    s = sub.add_parser("engines"); s.set_defaults(f=cmd_engines)
-    s = sub.add_parser("kill-classes"); s.add_argument("--backend", required=True); s.set_defaults(f=cmd_kill_classes)
-    s = sub.add_parser("cell"); common(s); s.add_argument("--cell-json", required=True); s.set_defaults(f=cmd_cell)
-    s = sub.add_parser("run-one"); common(s)
-    s.add_argument("--cell-json", required=True); s.add_argument("--claim-cpus", required=True); s.add_argument("--run-dir", required=True); s.set_defaults(f=cmd_run_one)
-    s = sub.add_parser("series"); s.add_argument("--work", required=True); s.set_defaults(f=cmd_series)
-    s = sub.add_parser("solo"); common(s, True); s.add_argument("--reps", type=int, default=core.N_RUNS); s.set_defaults(f=cmd_solo)
-    s = sub.add_parser("plan"); common(s, True); s.add_argument("--allow-problems", action="store_true"); s.set_defaults(f=cmd_plan)
-    s = sub.add_parser("parallel"); common(s, True); s.set_defaults(f=cmd_parallel)
-    s = sub.add_parser("analyze"); common(s, True); s.set_defaults(f=cmd_analyze)
-    s = sub.add_parser("smoke"); s.add_argument("--work", required=True); s.add_argument("--backends", default="sqlite,duckdb,lancedb,postgresql")
-    s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES)); s.add_argument("--cpus", default="0-3"); s.add_argument("--mem-gb", type=int, default=2)
-    s.add_argument("--kills", type=int, default=10); s.set_defaults(f=cmd_smoke)
+    s = sub.add_parser("make-inputs")
+    s.add_argument("--data-root", required=True)
+    s.add_argument("--profile", default="small", choices=sorted(data.PROFILES))
+    s.add_argument("--seed", type=int, default=data.SEED)
+    s.set_defaults(f=cmd_make_inputs)
+    s = sub.add_parser("check-data")
+    common(s)
+    s.set_defaults(f=cmd_check_data)
+    s = sub.add_parser("prepare")
+    common(s)
+    s.set_defaults(f=cmd_prepare)
+    s = sub.add_parser("engines")
+    s.set_defaults(f=cmd_engines)
+    s = sub.add_parser("kill-classes")
+    s.add_argument("--backend", required=True)
+    s.set_defaults(f=cmd_kill_classes)
+    s = sub.add_parser("cell")
+    common(s)
+    s.add_argument("--cell-json", required=True)
+    s.set_defaults(f=cmd_cell)
+    s = sub.add_parser("run-one")
+    common(s)
+    s.add_argument("--cell-json", required=True)
+    s.add_argument("--claim-cpus", required=True)
+    s.add_argument("--run-dir", required=True)
+    s.set_defaults(f=cmd_run_one)
+    s = sub.add_parser("series")
+    s.add_argument("--work", required=True)
+    s.set_defaults(f=cmd_series)
+    s = sub.add_parser("solo")
+    common(s, True)
+    s.add_argument("--reps", type=int, default=core.N_RUNS)
+    s.set_defaults(f=cmd_solo)
+    s = sub.add_parser("plan")
+    common(s, True)
+    s.add_argument("--allow-problems", action="store_true")
+    s.set_defaults(f=cmd_plan)
+    s = sub.add_parser("parallel")
+    common(s, True)
+    s.set_defaults(f=cmd_parallel)
+    s = sub.add_parser("analyze")
+    common(s, True)
+    s.set_defaults(f=cmd_analyze)
+    s = sub.add_parser("smoke")
+    s.add_argument("--work", required=True)
+    s.add_argument("--backends", default="sqlite,duckdb,lancedb,postgresql")
+    s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
+    s.add_argument("--cpus", default="0-3")
+    s.add_argument("--mem-gb", type=int, default=2)
+    s.add_argument("--kills", type=int, default=10)
+    s.set_defaults(f=cmd_smoke)
     return ap
 
 

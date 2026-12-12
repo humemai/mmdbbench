@@ -2,14 +2,28 @@
 
 Run with `python -m pytest test_first_rep_check.py -q` from this directory.
 """
+
 import pandas as pd
 
 import first_rep_check as F
 
 
 def _rows(backend, p50s, rc=0):
-    return [{"lane": "l1tpc", "backend": backend, "workload": "olap", "scale": "tpch1", "durability_class": "relaxed",
-             "engine_version": "1", "instrument": "x", "rep": i + 1, "rc": rc, "q1_p50_ms": v} for i, v in enumerate(p50s)]
+    return [
+        {
+            "lane": "l1tpc",
+            "backend": backend,
+            "workload": "olap",
+            "scale": "tpch1",
+            "durability_class": "relaxed",
+            "engine_version": "1",
+            "instrument": "x",
+            "rep": i + 1,
+            "rc": rc,
+            "q1_p50_ms": v,
+        }
+        for i, v in enumerate(p50s)
+    ]
 
 
 def test_ratio_is_repetition_1_over_the_median_of_the_others_and_the_threshold_marks_it():

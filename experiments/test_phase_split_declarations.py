@@ -1,6 +1,7 @@
 """Fairness F14c: an arm that records no `index_s` declares why, and the declaration is true (humemai/mmdbbench#55).
 
 Redis is the case: its index is created before the load and built as each HSET arrives, so there is no index phase to time."""
+
 import io
 import re
 from contextlib import redirect_stdout
@@ -48,6 +49,10 @@ def test_the_redis_declaration_names_the_mechanism():
 def test_the_declaration_is_true_of_the_adapter():
     src = _redis_class_source()
     build = src.split("def build(", 1)[1].split("\n    def ", 1)[0]
-    assert "FT.CREATE" in build and "hset" in build and build.index("FT.CREATE") < build.index("hset"), "the index must be created before the load"
-    assert re.search(r"def post_build\(self\):\n\s+self\._await_indexed\(\)", src), "the wait for the workers must be the post-build step"
+    assert "FT.CREATE" in build and "hset" in build and build.index("FT.CREATE") < build.index("hset"), (
+        "the index must be created before the load"
+    )
+    assert re.search(r"def post_build\(self\):\n\s+self\._await_indexed\(\)", src), (
+        "the wait for the workers must be the post-build step"
+    )
     assert "index_s" not in src, "an arm that records index_s no longer needs the declaration"

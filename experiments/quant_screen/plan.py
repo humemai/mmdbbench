@@ -7,6 +7,7 @@ full   2 datasets x (java layer 10 arms, py-jvm 5 arms, py-native 3 arms) = 36 c
 smoke  sift128 only, 10,000 vectors, 200 queries, eleven cells and a short grid: the pull-request check that the kit still runs end to end (not a result).
 Prints the plan as JSON: {"mode", "n", "nq", "efs", "datasets": [...], "cells": [{"name", "layer", "dataset", "arm"}]}. With --json-cells prints only the list of cells, for
 `fromJSON` in a workflow matrix (the workflow crosses it with the two replicas of the A/A arm: one job per cell and replica)."""
+
 import argparse
 import json
 import sys

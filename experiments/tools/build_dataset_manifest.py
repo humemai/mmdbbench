@@ -20,6 +20,7 @@ Three modes:
 
 Nothing from DIR is copied except the fields named in `file_entry`: no local path, no download key, no host name of the maintainer.
 """
+
 import argparse
 import json
 import os
@@ -104,6 +105,7 @@ DATASETS = [
     },
 ]
 
+
 def licence_of(files):
     seen = []
     for f in files:
@@ -140,38 +142,95 @@ def from_private(root):
                     kind = "range"
                     where["range"] = "0-%d" % (v["bytes"] - 1)
                     where["whole_file_bytes"] = v["remote_content_length"]
-                files.append(file_entry(
-                    v, v["file"], kind, where, role=v["kind"], count=v.get("rows_in_file", v.get("header_count")),
-                    dim=v.get("header_dim"), header_count_on_disk=v.get("header_count") if kind == "range" else None,
-                    host_md5=v.get("host_md5"), host_md5_matches=v.get("host_md5_matches"), what=v["description"],
-                    scan=v.get("vector_check"), answers_check=v.get("gt_check")))
-            entry["licence"] = licence_of(m["entries"][i] for i in range(len(m["entries"])) if m["entries"][i]["file"].startswith(prefix))
+                files.append(
+                    file_entry(
+                        v,
+                        v["file"],
+                        kind,
+                        where,
+                        role=v["kind"],
+                        count=v.get("rows_in_file", v.get("header_count")),
+                        dim=v.get("header_dim"),
+                        header_count_on_disk=v.get("header_count") if kind == "range" else None,
+                        host_md5=v.get("host_md5"),
+                        host_md5_matches=v.get("host_md5_matches"),
+                        what=v["description"],
+                        scan=v.get("vector_check"),
+                        answers_check=v.get("gt_check"),
+                    )
+                )
+            entry["licence"] = licence_of(
+                m["entries"][i] for i in range(len(m["entries"])) if m["entries"][i]["file"].startswith(prefix)
+            )
         elif src_dir == "tpch-official-3.0.1":
             m = load("tpch-official-3.0.1/manifest.json")
             for f in m["files"]:
                 if f["file"].startswith("dl/"):
-                    files.append(file_entry(f, "tpch-sf1/TPC-H_Tools_v3.0.1.zip", "form", {"url": "https://www.tpc.org/tpch/"},
-                                            note="download it yourself after the registration form (the link is single-use); never re-hosted"))
+                    files.append(
+                        file_entry(
+                            f,
+                            "tpch-sf1/TPC-H_Tools_v3.0.1.zip",
+                            "form",
+                            {"url": "https://www.tpc.org/tpch/"},
+                            note="download it yourself after the registration form (the link is single-use); never re-hosted",
+                        )
+                    )
                 elif f["file"].startswith("data/"):
-                    files.append(file_entry(f, "tpch-sf1/" + f["file"][5:], "generated", {"command": "dbgen -v -f -s 1"}, rows=f.get("rows")))
-            entry["licence"] = "TPC EULA v2.2: use allowed, results must be labelled not comparable to TPC Benchmark Results (clause 4c); do not re-host"
-            entry["equals"] = "The output of the official 3.0.1 dbgen at SF1 is byte for byte equal to that of dbgen 2.17.3, table by table (same SHA-256)."
+                    files.append(
+                        file_entry(
+                            f,
+                            "tpch-sf1/" + f["file"][5:],
+                            "generated",
+                            {"command": "dbgen -v -f -s 1"},
+                            rows=f.get("rows"),
+                        )
+                    )
+            entry["licence"] = (
+                "TPC EULA v2.2: use allowed, results must be labelled not comparable to TPC Benchmark Results (clause 4c); do not re-host"
+            )
+            entry["equals"] = (
+                "The output of the official 3.0.1 dbgen at SF1 is byte for byte equal to that of dbgen 2.17.3, table by table (same SHA-256)."
+            )
         elif src_dir in ("ldbc-snb-sf1", "lsqb-sf1", "ycsb-1m"):
             m = load(src_dir + "/manifest.json")
             for f in m["files"]:
                 if f["file"].startswith(prefix):
-                    files.append(file_entry(f, "%s/%s" % (d["id"], f["file"][len(prefix):]), "download", {"url": f["source"]},
-                                            version=f.get("version"), host_md5=f.get("surf_md5"), md5=f.get("md5")))
+                    files.append(
+                        file_entry(
+                            f,
+                            "%s/%s" % (d["id"], f["file"][len(prefix) :]),
+                            "download",
+                            {"url": f["source"]},
+                            version=f.get("version"),
+                            host_md5=f.get("surf_md5"),
+                            md5=f.get("md5"),
+                        )
+                    )
             entry["licence"] = licence_of(m["files"])
         elif src_dir == "tsbs-devops-s100":
             m = load("tsbs-devops-s100/manifest.json")
             for f in m["files"]:
                 if f["file"].startswith("data/"):
-                    files.append(file_entry(f, "%s/%s" % (d["id"], f["file"]), "generated", {"command": f["source"]}, rows=f.get("rows")))
+                    files.append(
+                        file_entry(
+                            f, "%s/%s" % (d["id"], f["file"]), "generated", {"command": f["source"]}, rows=f.get("rows")
+                        )
+                    )
                 elif f["file"].startswith("queries/"):
-                    files.append(file_entry(f, "%s/%s" % (d["id"], f["file"]), "generated", {"command": f["source"]}, rows=f.get("rows"), group="queries"))
+                    files.append(
+                        file_entry(
+                            f,
+                            "%s/%s" % (d["id"], f["file"]),
+                            "generated",
+                            {"command": f["source"]},
+                            rows=f.get("rows"),
+                            group="queries",
+                        )
+                    )
             entry["licence"] = "MIT (TSBS code); the generated data is synthetic"
-            entry["note"] = "tsbs_generate_queries failed for three of the 45 combinations of query type and format (cratedb: cpu-max-all-1, cpu-max-all-8, high-cpu-all), so 42 query files exist"
+            entry["note"] = (
+                "tsbs_generate_queries failed for three of the 45 combinations of query type and format (cratedb: cpu-max-all-1, cpu-max-all-8, high-cpu-all), so 42 query files exist"
+            )
         entry["files"] = files
         out.append(entry)
     # Entries added by hand from public sources (and the pending list) are not in the private manifests: keep them.
@@ -201,22 +260,33 @@ def fn_name(ds_id):
 
 
 def render_fetch(m, size="small"):
-    o = ['#!/usr/bin/env bash', '# Generated by experiments/tools/build_dataset_manifest.py from datasets/manifest.json. Do not edit.',
-         '# Downloads the files of the %s size that have a URL into the data directory and checks every file against %s.sha256.' % (size, size),
-         '# Usage: bash datasets/fetch-%s.sh [-l] DATASET-ID... | all      (the data directory is $MMDB_DATA, default ./mmdb-data)' % size,
-         '# Files that are generated (TPC-H, TPC-C, TSBS) or need a form (the TPC-H kit) are not fetched: docs/reproduce-next.md gives their commands.',
-         'set -euo pipefail', 'here="$(cd "$(dirname "$0")" && pwd)"', 'root="${MMDB_DATA:-$PWD/mmdb-data}"', 'mkdir -p "$root"', '',
-         'fetch() { # url path [range]',
-         '  local url="$1" dest="$root/$2" range="${3:-}"',
-         '  if [ -f "$dest" ]; then echo "have $2"; return 0; fi',
-         '  mkdir -p "$(dirname "$dest")"',
-         '  echo "get  $2"',
-         '  curl -fL --retry 5 --retry-all-errors ${range:+-r "$range"} -o "$dest.part" "$url"',
-         '  mv "$dest.part" "$dest"',
-         '}', '',
-         'verify() { # dataset-id: checks every file of the dataset, a missing file fails',
-         '  grep -F "  $1/" "$here/SIZE.sha256" | (cd "$root" && sha256sum -c -)',
-         '}', '']
+    o = [
+        "#!/usr/bin/env bash",
+        "# Generated by experiments/tools/build_dataset_manifest.py from datasets/manifest.json. Do not edit.",
+        "# Downloads the files of the %s size that have a URL into the data directory and checks every file against %s.sha256."
+        % (size, size),
+        "# Usage: bash datasets/fetch-%s.sh [-l] DATASET-ID... | all      (the data directory is $MMDB_DATA, default ./mmdb-data)"
+        % size,
+        "# Files that are generated (TPC-H, TPC-C, TSBS) or need a form (the TPC-H kit) are not fetched: docs/reproduce-next.md gives their commands.",
+        "set -euo pipefail",
+        'here="$(cd "$(dirname "$0")" && pwd)"',
+        'root="${MMDB_DATA:-$PWD/mmdb-data}"',
+        'mkdir -p "$root"',
+        "",
+        "fetch() { # url path [range]",
+        '  local url="$1" dest="$root/$2" range="${3:-}"',
+        '  if [ -f "$dest" ]; then echo "have $2"; return 0; fi',
+        '  mkdir -p "$(dirname "$dest")"',
+        '  echo "get  $2"',
+        '  curl -fL --retry 5 --retry-all-errors ${range:+-r "$range"} -o "$dest.part" "$url"',
+        '  mv "$dest.part" "$dest"',
+        "}",
+        "",
+        "verify() { # dataset-id: checks every file of the dataset, a missing file fails",
+        '  grep -F "  $1/" "$here/SIZE.sha256" | (cd "$root" && sha256sum -c -)',
+        "}",
+        "",
+    ]
     ids = []
     for d in m["datasets"]:
         if size_of(d) != size:
@@ -230,14 +300,16 @@ def render_fetch(m, size="small"):
             o.append('  fetch "%s" "%s"%s' % (f["url"], f["path"], (' "%s"' % f["range"]) if f.get("range") else ""))
         o.append("}")
         o.append("")
-    o += ['ids="%s"' % " ".join(ids),
-          'if [ "${1:-}" = "-l" ] || [ "$#" -eq 0 ]; then echo "datasets: $ids"; exit 0; fi',
-          'if [ "$1" = "all" ]; then set -- $ids; fi',
-          'for id in "$@"; do',
-          '  case " $ids " in *" $id "*) ;; *) echo "unknown dataset: $id (known: $ids)" >&2; exit 2;; esac',
-          '  "get_$(printf \'%s\' "$id" | tr -c \'a-z0-9\\n\' _)"',
-          '  verify "$id"',
-          'done']
+    o += [
+        'ids="%s"' % " ".join(ids),
+        'if [ "${1:-}" = "-l" ] || [ "$#" -eq 0 ]; then echo "datasets: $ids"; exit 0; fi',
+        'if [ "$1" = "all" ]; then set -- $ids; fi',
+        'for id in "$@"; do',
+        '  case " $ids " in *" $id "*) ;; *) echo "unknown dataset: $id (known: $ids)" >&2; exit 2;; esac',
+        "  \"get_$(printf '%s' \"$id\" | tr -c 'a-z0-9\\n' _)\"",
+        '  verify "$id"',
+        "done",
+    ]
     return "\n".join(o).replace("SIZE.sha256", size + ".sha256") + "\n"
 
 
@@ -287,9 +359,15 @@ def render_table(m):
                 where = "generated"
             out.append("| `%s` | %s | %s | `%s` |" % (f["path"], where, format(f["bytes"], ","), f["sha256"]))
         for g, fs in groups.items():
-            where = "[URL](%s)" % fs[0]["url"].rsplit("/", 1)[0] + "/ (one per file)" if all(x["kind"] == "download" for x in fs) else "generated"
-            out.append("| %d `%s` files, one hash each in `datasets/%s.sha256` | %s | %s | see the manifest |"
-                       % (len(fs), g, size_of(d), where, format(sum(f["bytes"] for f in fs), ",")))
+            where = (
+                "[URL](%s)" % fs[0]["url"].rsplit("/", 1)[0] + "/ (one per file)"
+                if all(x["kind"] == "download" for x in fs)
+                else "generated"
+            )
+            out.append(
+                "| %d `%s` files, one hash each in `datasets/%s.sha256` | %s | %s | see the manifest |"
+                % (len(fs), g, size_of(d), where, format(sum(f["bytes"] for f in fs), ","))
+            )
         out.append("")
         if d.get("generate"):
             out.append("Commands, run from the directory that holds `mmdb-data`:")
@@ -298,11 +376,16 @@ def render_table(m):
             out.extend(d["generate"])
             out.append("```")
             out.append("")
-    out.append("The files of the small size listed above add up to %s (%s bytes), the TPC-H kit zip excluded." % (human(total), format(total, ",")))
+    out.append(
+        "The files of the small size listed above add up to %s (%s bytes), the TPC-H kit zip excluded."
+        % (human(total), format(total, ","))
+    )
     out.append("")
     out.append("#### Vector files: counts, dimensions and the host checksum")
     out.append("")
-    out.append("The first number is the rows in the file, the second the columns: dimensions for vectors, k for answer files (queries x k). A prefix file keeps the 8-byte header of the whole file, so its header says more rows than the file holds.")
+    out.append(
+        "The first number is the rows in the file, the second the columns: dimensions for vectors, k for answer files (queries x k). A prefix file keeps the 8-byte header of the whole file, so its header says more rows than the file holds."
+    )
     out.append("")
     out.append("| file | rows x columns | header says | the host sends an MD5 | MD5 equals ours |")
     out.append("|---|---|---|---|---|")
@@ -316,12 +399,17 @@ def render_table(m):
             else:
                 eq = ("yes" if f.get("host_md5_matches") else "NO") if md5 else "no host checksum"
             hdr = format(f["header_count_on_disk"], ",") if f.get("header_count_on_disk") else "the same"
-            out.append("| `%s` | %s x %d | %s | %s | %s |" % (f["path"], format(f["count"], ","), f["dim"], hdr, "yes" if md5 else "no", eq))
+            out.append(
+                "| `%s` | %s x %d | %s | %s | %s |"
+                % (f["path"], format(f["count"], ","), f["dim"], hdr, "yes" if md5 else "no", eq)
+            )
     out.append("")
     out.append("")
     out.append("#### What the full read of 2026-12-02 found")
     out.append("")
-    out.append("Every query and base vector file was read completely. A row is non-finite when it holds a NaN or an infinity, and zero when all its values are zero. For answer files, the stored scores of 300 queries were recomputed from the base vectors (the largest absolute difference is shown), the ids are all below the base size, the scores are finite and sorted, and no row repeats an id.")
+    out.append(
+        "Every query and base vector file was read completely. A row is non-finite when it holds a NaN or an infinity, and zero when all its values are zero. For answer files, the stored scores of 300 queries were recomputed from the base vectors (the largest absolute difference is shown), the ids are all below the base size, the scores are finite and sorted, and no row repeats an id."
+    )
     out.append("")
     out.append("| file | rows read | non-finite rows | zero rows | norm, smallest to largest |")
     out.append("|---|---|---|---|---|")
@@ -329,7 +417,17 @@ def render_table(m):
         for f in d["files"]:
             sc = f.get("scan")
             if sc:
-                out.append("| `%s` | %s | %d | %d | %.7f to %.7f |" % (f["path"], format(sc["rows_scanned"], ","), sc["nonfinite_rows"], sc["zero_rows"], sc["norm_min"], sc["norm_max"]))
+                out.append(
+                    "| `%s` | %s | %d | %d | %.7f to %.7f |"
+                    % (
+                        f["path"],
+                        format(sc["rows_scanned"], ","),
+                        sc["nonfinite_rows"],
+                        sc["zero_rows"],
+                        sc["norm_min"],
+                        sc["norm_max"],
+                    )
+                )
     out.append("")
     out.append("| answer file | queries recomputed | largest score difference | rows with a repeated id |")
     out.append("|---|---|---|---|")
@@ -337,7 +435,15 @@ def render_table(m):
         for f in d["files"]:
             ac = f.get("answers_check")
             if ac:
-                out.append("| `%s` | %d | %.2e | %d |" % (f["path"], ac["recompute"]["queries_recomputed"], ac["recompute"]["max_abs_score_diff_stored_ids"], ac["rows_with_duplicate_ids"]))
+                out.append(
+                    "| `%s` | %d | %.2e | %d |"
+                    % (
+                        f["path"],
+                        ac["recompute"]["queries_recomputed"],
+                        ac["recompute"]["max_abs_score_diff_stored_ids"],
+                        ac["rows_with_duplicate_ids"],
+                    )
+                )
     out.append("")
     out.append("#### Not in the manifest yet")
     out.append("")
@@ -365,8 +471,13 @@ def main_check():
     with open(GUIDE, encoding="utf-8") as f:
         guide = f.read()
     bad = []
-    for path, want in ((SUMS, render_sums(m)), (FETCH, render_fetch(m)), (LARGE_SUMS, render_sums(m, "large")), (LARGE_FETCH, render_fetch(m, "large")),
-                       (GUIDE, render_guide(m, guide))):
+    for path, want in (
+        (SUMS, render_sums(m)),
+        (FETCH, render_fetch(m)),
+        (LARGE_SUMS, render_sums(m, "large")),
+        (LARGE_FETCH, render_fetch(m, "large")),
+        (GUIDE, render_guide(m, guide)),
+    ):
         with open(path, encoding="utf-8") as f:
             if f.read() != want:
                 bad.append(os.path.relpath(path, REPO))

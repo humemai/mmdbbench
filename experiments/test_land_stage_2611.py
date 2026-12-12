@@ -16,6 +16,7 @@ freeze, which is what these tests hold:
   * the whole chain, on `fixtures/publish_2611` pulled from a fake bench host into a fake site, produces a payload with rows, and
     a rehearsal removes the payload it created from the site and restores the PAGE-SPEC block it rewrote.
 """
+
 import csv
 import json
 import os
@@ -75,16 +76,18 @@ def test_a_row_of_another_engine_commit_is_refused():
 
 def test_a_truncated_commit_and_a_row_with_no_commit_pass():
     rows = _fixture_rows()[:4]
-    rows[0]["engine_commit"] = PIN[:6]             # the stamp may be shorter than the pin
-    rows[1]["engine_commit"] = PIN + "abcdef012"   # or longer
-    rows[2]["engine_commit"] = None                # overlay and host-side rows carry none
+    rows[0]["engine_commit"] = PIN[:6]  # the stamp may be shorter than the pin
+    rows[1]["engine_commit"] = PIN + "abcdef012"  # or longer
+    rows[2]["engine_commit"] = None  # overlay and host-side rows carry none
     L.screen_pulled_rows(rows, PIN, HOST_FILE)
 
 
 def test_the_real_2026_11_row_shape_passes():
     """Rows as qC01 wrote them on the bench host on 2026-10-25: pin e85469273, instrument 2026-11."""
-    rows = [{"instrument": "2026-11", "engine_commit": "e85469273", "lane": "l2", "backend": b, "rc": 0, "error": None}
-            for b in ("surrealdb_graph", "arangodb_graph")]
+    rows = [
+        {"instrument": "2026-11", "engine_commit": "e85469273", "lane": "l2", "backend": b, "rc": 0, "error": None}
+        for b in ("surrealdb_graph", "arangodb_graph")
+    ]
     L.screen_pulled_rows(rows, "e85469273", "runs_page_e85469273_2611.jsonl on mini")
 
 
@@ -108,7 +111,7 @@ def landing(tmp_path, monkeypatch):
     for k in [k for k in os.environ if k.startswith("BENCH_")]:
         monkeypatch.delenv(k)
     results = _stage(tmp_path / "results")
-    (results / "runs.jsonl").unlink()                       # the first 2026-11 landing meets no store
+    (results / "runs.jsonl").unlink()  # the first 2026-11 landing meets no store
     host = Host(tmp_path / "host")
     site = tmp_path / "site"
     (site / "src" / "data").mkdir(parents=True)
@@ -120,7 +123,7 @@ def landing(tmp_path, monkeypatch):
     monkeypatch.setattr(L, "SCRATCH", tmp_path / "scratch")
     monkeypatch.setattr(L, "REMOTE", str(host.root))
     monkeypatch.setattr(L, "PY", sys.executable)
-    monkeypatch.setattr(L.os, "execv", lambda *a, **k: None)   # already running under the interpreter the steps use
+    monkeypatch.setattr(L.os, "execv", lambda *a, **k: None)  # already running under the interpreter the steps use
     # THE FIXTURE IS NOT A MEASUREMENT OF A HOST, so that host's incident windows (excluded_windows.json) do not apply to it. Its quantized
     # rows carry 2026-11-01 stamps, inside one of those windows: step 2 left them out, their deep10m overlay files then had no campaign row
     # to take the served memory envelope and the override stamps from, and fairness_check refused the chain.
@@ -153,6 +156,7 @@ def _fake_run(landing, ids):
     """The run the landing publishes into, as a fixture: run.json names `ids` as its tables and reads the scratch results' payload.
     page_build.RUNS moves in this process and BENCH_RUNS_DIR moves it in the refresh subprocess."""
     import page_build
+
     runs = landing["tmp"] / "runs"
     (runs / L.RUN).mkdir(parents=True, exist_ok=True)
     run = json.loads((HERE / "runs" / L.RUN / "run.json").read_text())
@@ -194,7 +198,7 @@ def test_a_pulled_file_replaces_the_scp_and_is_screened_like_a_pulled_one(landin
     """BENCH_LAND_PULLED_FILE: the four-arm rows come from several results directories, merged into one file outside the script."""
     rows = _fixture_rows()[:20]
     pulled = _write(landing["tmp"] / "merged_fourarm.jsonl", rows)
-    assert not (landing["host"].root / HOST_FILE).exists()      # the host has nothing: the old code's scp fails here
+    assert not (landing["host"].root / HOST_FILE).exists()  # the host has nothing: the old code's scp fails here
     landing["mp"].setenv("BENCH_LAND_PULLED_FILE", str(pulled))
     assert _land(landing, "--dry-run") == 0
     assert "20 rows pulled" in capsys.readouterr().out
@@ -207,7 +211,7 @@ def test_a_pulled_file_replaces_the_scp_and_is_screened_like_a_pulled_one(landin
 
 
 def test_a_missing_pulled_file_stops_and_never_falls_back_to_the_host(landing):
-    landing["host"].put_rows(_fixture_rows()[:20])               # the host has rows; they must not be used
+    landing["host"].put_rows(_fixture_rows()[:20])  # the host has rows; they must not be used
     landing["mp"].setenv("BENCH_LAND_PULLED_FILE", str(landing["tmp"] / "no_such_file.jsonl"))
     with pytest.raises(SystemExit) as exc:
         _land(landing, "--dry-run")
@@ -232,22 +236,31 @@ def test_the_first_landing_creates_the_store_and_the_second_changes_nothing(tmp_
     assert len(first.splitlines()) == len(_fixture_rows())
     assert "creating it" in capsys.readouterr().out
     assert not list(store.glob("runs.jsonl.before-merge-*"))
-    _merge(store, incoming, monkeypatch)                   # the same pull again
+    _merge(store, incoming, monkeypatch)  # the same pull again
     assert (store / "runs.jsonl").read_bytes() == first
     assert "nothing new to merge" in capsys.readouterr().out
 
 
 def test_failed_and_censored_cells_land_as_such_and_publish_no_number(tmp_path, monkeypatch):
     rows = _fixture_rows()
-    cell_rows = [r for r in rows if r["lane"] == "l2" and r["backend"] == "arcadedb_graph_embedded"
-                 and r["workload"] == "oltp" and r["scale"] == "sf1" and r.get("durability_class") in (None, "relaxed")]
+    cell_rows = [
+        r
+        for r in rows
+        if r["lane"] == "l2"
+        and r["backend"] == "arcadedb_graph_embedded"
+        and r["workload"] == "oltp"
+        and r["scale"] == "sf1"
+        and r.get("durability_class") in (None, "relaxed")
+    ]
     arc = max(cell_rows, key=lambda r: r["rep"])
     # a later attempt at the same rep that was killed: if the freeze took it, the rep's frozen numbers would be empty
     failed = dict(arc, rc=1, error="cell cap hit: killed at 3600 s", ts_utc="2026-11-06T13:00:00+00:00")
-    for k in list(failed):                                  # a killed cell measured nothing
+    for k in list(failed):  # a killed cell measured nothing
         if k.endswith("_ms") or k.endswith("_iters"):
             failed[k] = None
-    censored = next(r for r in rows if r["lane"] == "l2" and r["backend"] == "arangodb_graph" and r.get("hop3f_censored") is True)
+    censored = next(
+        r for r in rows if r["lane"] == "l2" and r["backend"] == "arangodb_graph" and r.get("hop3f_censored") is True
+    )
     landed = rows + [failed]
 
     store = tmp_path / "results"
@@ -256,21 +269,36 @@ def test_failed_and_censored_cells_land_as_such_and_publish_no_number(tmp_path, 
     _merge(store, _write(tmp_path / "in.jsonl", landed), monkeypatch)
 
     # the rows are merged exactly as the host wrote them
-    stored = [json.loads(l) for l in (store / "runs.jsonl").read_text().splitlines()]
+    stored = [json.loads(ln) for ln in (store / "runs.jsonl").read_text().splitlines()]
     assert failed in stored and censored in stored
 
     # the freeze keeps the cell's good rep, skips the failed one, and carries the censored flag instead of a number
     proc = _run("make_paper_tables.py", store)
     assert proc.returncode == 0, proc.stderr[-1500:]
     frozen = list(csv.DictReader((store / "runs_paper.csv").open()))
-    cell = [r for r in frozen if r["lane"] == "l2" and r["backend"] == "arcadedb_graph_embedded" and r["workload"] == "oltp"
-            and r["scale"] == "sf1" and str(int(float(r["rep"]))) == str(arc["rep"])
-            and r["durability_class"] == arc["durability_class"]]
+    cell = [
+        r
+        for r in frozen
+        if r["lane"] == "l2"
+        and r["backend"] == "arcadedb_graph_embedded"
+        and r["workload"] == "oltp"
+        and r["scale"] == "sf1"
+        and str(int(float(r["rep"]))) == str(arc["rep"])
+        and r["durability_class"] == arc["durability_class"]
+    ]
     assert cell, "the good attempt of the failed cell's key must still be frozen"
-    assert all(r["hop1_p50_ms"] != "" and float(r["hop1_p50_ms"]) == arc["hop1_p50_ms"] for r in cell), \
+    assert all(r["hop1_p50_ms"] != "" and float(r["hop1_p50_ms"]) == arc["hop1_p50_ms"] for r in cell), (
         "the failed attempt superseded the good one in the freeze"
-    ar = next(r for r in frozen if r["lane"] == "l2" and r["backend"] == "arangodb_graph" and r["workload"] == "oltp"
-              and r["scale"] == "sf1" and r["hop3f_censored"] in ("True", "true", "1", "1.0"))
+    )
+    ar = next(
+        r
+        for r in frozen
+        if r["lane"] == "l2"
+        and r["backend"] == "arangodb_graph"
+        and r["workload"] == "oltp"
+        and r["scale"] == "sf1"
+        and r["hop3f_censored"] in ("True", "true", "1", "1.0")
+    )
     assert ar["warm_hop3f_p50_ms"] == "", "a censored warm query publishes no number"
 
 
@@ -327,7 +355,9 @@ def _results_without_e4(tmp_path, monkeypatch):
     return results
 
 
-def test_the_first_scoped_landing_at_a_new_pin_reads_the_published_lanes_before_any_pull(landing, fresh_exporter, capsys):
+def test_the_first_scoped_landing_at_a_new_pin_reads_the_published_lanes_before_any_pull(
+    landing, fresh_exporter, capsys
+):
     """Before #147 `land_stage --only-lanes l2` at a pin with no e4decomp directory ended with the one line `e4decomp_<pin> missing` and rc 1,
     before the pull, though a landing scoped away from e4 needs no such directory."""
     shutil.rmtree(landing["results"] / f"e4decomp_{PIN}")
@@ -337,22 +367,26 @@ def test_the_first_scoped_landing_at_a_new_pin_reads_the_published_lanes_before_
     assert _land(landing, "--only-lanes", "l2", "--dry-run") == 0
     out = capsys.readouterr().out
     assert "cumulative: landing l2 and keeping e2 already on the page" in out and "DRY RUN" in out
-    assert "BENCH_ONLY_LANES" not in os.environ                                # lent for the import, not left behind
+    assert "BENCH_ONLY_LANES" not in os.environ  # lent for the import, not left behind
 
 
-def test_the_published_lanes_import_sees_the_landings_scope_and_the_environment_is_put_back(tmp_path, monkeypatch, fresh_exporter):
+def test_the_published_lanes_import_sees_the_landings_scope_and_the_environment_is_put_back(
+    tmp_path, monkeypatch, fresh_exporter
+):
     _results_without_e4(tmp_path, monkeypatch)
-    payload = _payload_of(tmp_path, ["l2", "e2", "l3d", "e4"])                 # e4 names no lane
+    payload = _payload_of(tmp_path, ["l2", "e2", "l3d", "e4"])  # e4 names no lane
     assert L._published_lanes(payload, pin=PIN, scope={"l2"}) == {"l2", "e2", "l3d"}
     assert "BENCH_ONLY_LANES" not in os.environ and "BENCH_ENGINE_COMMIT" not in os.environ
-    monkeypatch.setenv("BENCH_ONLY_LANES", "l4")                               # a value that was there is restored, not dropped
+    monkeypatch.setenv("BENCH_ONLY_LANES", "l4")  # a value that was there is restored, not dropped
     sys.modules.pop("export_web")
     assert L._published_lanes(payload, pin=PIN, scope={"l2", "e2"}) == {"l2", "e2", "l3d"}
     assert os.environ["BENCH_ONLY_LANES"] == "l4"
 
 
 @pytest.mark.parametrize("scope, shown", [((), "none: the whole store"), (("l2", "e4"), "e4,l2")])
-def test_a_refusal_of_the_exporter_at_that_import_is_reported_with_its_cause(tmp_path, monkeypatch, fresh_exporter, scope, shown):
+def test_a_refusal_of_the_exporter_at_that_import_is_reported_with_its_cause(
+    tmp_path, monkeypatch, fresh_exporter, scope, shown
+):
     """No scope, or a scope that names e4, still needs the directory: the exporter refuses with a SystemExit, which `except Exception` did not catch."""
     _results_without_e4(tmp_path, monkeypatch)
     with pytest.raises(SystemExit) as exc:
@@ -373,15 +407,21 @@ def test_two_worktrees_land_from_a_pre_created_union_of_the_sparse_and_e4_files(
     sp, e4 = results / f"sparse_mp_{PIN}", results / f"e4decomp_{PIN}"
     sp.mkdir()
     e4.mkdir()
-    for name in ("sp_arcadedb_sparse_small.json", "sp_arcadedb_sparse_native_small.json"):     # the JVM worktree's file, the native one's
+    for name in (
+        "sp_arcadedb_sparse_small.json",
+        "sp_arcadedb_sparse_native_small.json",
+    ):  # the JVM worktree's file, the native one's
         (sp / name).write_text(json.dumps([{"from": name}]))
-    for rep in (1, 2, 3):                                                                      # the e4 artifacts exist in the JVM worktree only
+    for rep in (1, 2, 3):  # the e4 artifacts exist in the JVM worktree only
         (e4 / f"decomp3m_{PIN}_rep{rep}.json").write_text(json.dumps({"rep": rep}))
-    landing["host"].put_rows(_fixture_rows()[:20])                    # the host has the rows file and neither directory
+    landing["host"].put_rows(_fixture_rows()[:20])  # the host has the rows file and neither directory
     before = {p.name: p.read_bytes() for d in (sp, e4) for p in d.iterdir()}
     rc = _land(landing, "--dry-run")
     out = capsys.readouterr().out
-    assert rc == (1 if "WOULD REFUSE" in out else 0), (rc, out[-300:])      # the exit status says what the text says (#163); this test is about the union, not about the owed files
+    assert rc == (1 if "WOULD REFUSE" in out else 0), (
+        rc,
+        out[-300:],
+    )  # the exit status says what the text says (#163); this test is about the union, not about the owed files
     assert f"sparse_mp_{PIN}: 2 file(s)" in out and f"e4decomp_{PIN}: 3 rep file(s)" in out
     assert {p.name: p.read_bytes() for d in (sp, e4) for p in d.iterdir()} == before
 
@@ -396,22 +436,40 @@ def test_the_e4_pull_name_is_the_one_e4_decomp_writes_and_export_web_reads():
 # ---------------------------------------------------------------------------------------------------- a failed or missing small cell is named (#147)
 def test_a_failed_and_a_missing_small_cell_are_named_before_the_merge_and_the_landing_goes_on(landing, capsys):
     """The pair gate names the tables of the size class, not the cell; the landing names the cells first and does not stop."""
-    fixture = [r for r in _fixture_rows() if r["backend"] in ("arcadedb_embedded", "arcadedb_server", "arcadedb_graph_embedded")]
-    old = [dict(r, engine_commit="a3a5d1245", engine_version="26.11.1", ts_utc="2026-11-10T10:00:00+00:00") for r in fixture]
-    _write(landing["results"] / "runs.jsonl", old)                                        # the store: the 26.11.1 rows of every cell
-    new = [dict(r, rc=1) if (r["backend"] == "arcadedb_server" and r["rep"] == 3) else r
-           for r in fixture if r["backend"] != "arcadedb_graph_embedded"]                 # server rep 3 failed; the graph arm never ran
+    fixture = [
+        r
+        for r in _fixture_rows()
+        if r["backend"] in ("arcadedb_embedded", "arcadedb_server", "arcadedb_graph_embedded")
+    ]
+    old = [
+        dict(r, engine_commit="a3a5d1245", engine_version="26.11.1", ts_utc="2026-11-10T10:00:00+00:00")
+        for r in fixture
+    ]
+    _write(landing["results"] / "runs.jsonl", old)  # the store: the 26.11.1 rows of every cell
+    new = [
+        dict(r, rc=1) if (r["backend"] == "arcadedb_server" and r["rep"] == 3) else r
+        for r in fixture
+        if r["backend"] != "arcadedb_graph_embedded"
+    ]  # server rep 3 failed; the graph arm never ran
     landing["host"].put_rows(new)
     assert _land(landing, "--dry-run") == 0
     out = capsys.readouterr().out
     assert "WARNING: " in out and f"no rc=0 row at the pin {PIN}" in out
-    lines = [l.strip() for l in out.splitlines() if l.startswith("    ") and "arcadedb_" in l]
-    assert lines and all(l.startswith(("l1tpc tpch1", "l2 sf1")) for l in lines), lines
-    assert any(l.startswith("l1tpc tpch1 oltp arcadedb_server [jvm]") and "rep 3 failed at the pin (rc=1)" in l
-               and "the freeze keeps 26.11.1 at a3a5d1245" in l for l in lines), lines
-    assert any(l.startswith("l2 sf1 oltp arcadedb_graph_embedded [jvm]") and "rep 1 no row at the pin" in l for l in lines), lines
-    assert not any("arcadedb_embedded [jvm]" in l for l in lines), lines                  # every repetition of the embedded cells landed
-    assert "DRY RUN: " in out                                                             # a warning, not a refusal
+    lines = [ln.strip() for ln in out.splitlines() if ln.startswith("    ") and "arcadedb_" in ln]
+    assert lines and all(ln.startswith(("l1tpc tpch1", "l2 sf1")) for ln in lines), lines
+    assert any(
+        ln.startswith("l1tpc tpch1 oltp arcadedb_server [jvm]")
+        and "rep 3 failed at the pin (rc=1)" in ln
+        and "the freeze keeps 26.11.1 at a3a5d1245" in ln
+        for ln in lines
+    ), lines
+    assert any(
+        ln.startswith("l2 sf1 oltp arcadedb_graph_embedded [jvm]") and "rep 1 no row at the pin" in ln for ln in lines
+    ), lines
+    assert not any("arcadedb_embedded [jvm]" in ln for ln in lines), (
+        lines
+    )  # every repetition of the embedded cells landed
+    assert "DRY RUN: " in out  # a warning, not a refusal
     # with every cell present at the pin there is no block
     landing["host"].put_rows([dict(r, rc=0) for r in fixture])
     assert _land(landing, "--dry-run") == 0
@@ -431,13 +489,14 @@ def _chain_available():
 
 # CI installs what the chain needs (.github/workflows/test-experiments.yml), so there a missing piece FAILS instead of skipping: the three
 # tests below were red on main while every CI run skipped them.
-needs_chain = pytest.mark.skipif(_chain_available() is not None and not os.environ.get("GITHUB_ACTIONS"), reason=_chain_available() or "")
+needs_chain = pytest.mark.skipif(
+    _chain_available() is not None and not os.environ.get("GITHUB_ACTIONS"), reason=_chain_available() or ""
+)
 
 
 # Step 4 as the landing runs it, without the roster gate (landing_gates, humemai/mmdbbench#78): it asks for every staged cell of the whole
 # pass, and the fixture is a few rows per lane. test_landing_gates*.py hold that gate. The other gates run as they do in a landing.
-_REFRESH_WITHOUT_ROSTER_GATE = ("import sys; sys.path.insert(0, {here!r}); import refresh_web_page as R; R.GATES.remove('landing_gates'); "
-                                "sys.argv[0] = R.__file__; sys.exit(R.main())")
+_REFRESH_WITHOUT_ROSTER_GATE = "import sys; sys.path.insert(0, {here!r}); import refresh_web_page as R; R.GATES.remove('landing_gates'); sys.argv[0] = R.__file__; sys.exit(R.main())"
 
 
 def _without_roster_gate(monkeypatch):
@@ -460,7 +519,7 @@ def landed_twice(landing, capfd):
     real_restore = L._restore_this_runs_writes
 
     def spy(dirty_before, site_files, site_new=()):
-        if L.SITE_PAYLOAD.exists():                         # read the payload the site would have been given
+        if L.SITE_PAYLOAD.exists():  # read the payload the site would have been given
             seen.append(json.loads(L.SITE_PAYLOAD.read_text())["dataset"])
         return real_restore(dirty_before, site_files, site_new)
 
@@ -469,7 +528,7 @@ def landed_twice(landing, capfd):
     spec_before = (HERE / "PAGE-SPEC.md").read_bytes()
     try:
         _fake_run(landing, [])
-        first_try = _land(landing)                         # refused: the run names no table, the payload has them
+        first_try = _land(landing)  # refused: the run names no table, the payload has them
         ids = [t["id"] for t in json.loads((landing["results"] / "web_benchmarks.json").read_text())["tables"]]
         _fake_run(landing, ids)
         capfd.readouterr()
@@ -481,11 +540,21 @@ def landed_twice(landing, capfd):
         out2 = capfd.readouterr().out
     finally:
         spec_after = (HERE / "PAGE-SPEC.md").read_bytes()
-        if spec_after != spec_before:                       # never leave the checkout dirty, whatever failed above
+        if spec_after != spec_before:  # never leave the checkout dirty, whatever failed above
             (HERE / "PAGE-SPEC.md").write_bytes(spec_before)
             raise AssertionError("a rehearsed landing left PAGE-SPEC.md rewritten")
-    return {"rc1": rc1, "rc2": rc2, "out1": out1, "out2": out2, "store1": store1, "frozen1": frozen1, "seen": seen,
-            "first_try": first_try, "ids": ids, **landing}
+    return {
+        "rc1": rc1,
+        "rc2": rc2,
+        "out1": out1,
+        "out2": out2,
+        "store1": store1,
+        "frozen1": frozen1,
+        "seen": seen,
+        "first_try": first_try,
+        "ids": ids,
+        **landing,
+    }
 
 
 @needs_chain
@@ -524,8 +593,13 @@ def _land_remote(env_value):
     env = {k: v for k, v in os.environ.items() if k != "BENCH_LAND_REMOTE"}
     if env_value is not None:
         env["BENCH_LAND_REMOTE"] = env_value
-    out = subprocess.run([sys.executable, "-c", "import land_stage; print(land_stage.REMOTE)"],
-                         cwd=HERE, env=env, capture_output=True, text=True)
+    out = subprocess.run(
+        [sys.executable, "-c", "import land_stage; print(land_stage.REMOTE)"],
+        cwd=HERE,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
     assert out.returncode == 0, out.stderr
     return out.stdout.strip()
 
@@ -540,11 +614,13 @@ def test_merge_campaign_pulls_from_this_repository_and_the_flag_overrides_it(mon
 
     def fake_run(cmd, *a, **k):
         seen.append(cmd)
-        return subprocess.CompletedProcess(cmd, 1)     # scp "fails", so main() stops right after naming what it would pull
+        return subprocess.CompletedProcess(cmd, 1)  # scp "fails", so main() stops right after naming what it would pull
 
     monkeypatch.setattr(M.subprocess, "run", fake_run)
-    for argv, want in ((["merge_campaign.py"], "mini:~/repos/humemai/mmdbbench/experiments/results/runs.jsonl"),
-                       (["merge_campaign.py", "--remote", "~/elsewhere/runs.jsonl"], "mini:~/elsewhere/runs.jsonl")):
+    for argv, want in (
+        (["merge_campaign.py"], "mini:~/repos/humemai/mmdbbench/experiments/results/runs.jsonl"),
+        (["merge_campaign.py", "--remote", "~/elsewhere/runs.jsonl"], "mini:~/elsewhere/runs.jsonl"),
+    ):
         monkeypatch.setattr(sys, "argv", argv)
         with pytest.raises(SystemExit):
             M.main()

@@ -11,6 +11,7 @@ engine, so the count is an independent yardstick for the latency of each start.
 `--data` is the directory that holds `sf1/` (the value of BENCH_GRAPH_DATA), or a `dynamic/` directory itself. `--samples` is the file the
 cell writes when BENCH_GRAPH_SAMPLES_OUT is set (see PROTOCOL.md, "Per-start samples"). Standard library only.
 """
+
 import argparse
 import csv
 import json
@@ -106,14 +107,20 @@ def compare(samples, walks):
     lat = [r["latency_ms"] for r in samples]
     w = [walks[r["start_id"]] for r in samples]
     per = [1000 * latency / n for latency, n in zip(lat, w) if n]
-    return {"n": len(samples), "spearman": spearman(lat, w) if len(set(lat)) > 1 and len(set(w)) > 1 else None,
-            "us_per_walk_median": statistics.median(per) if per else None,
-            "us_per_walk_p5": _pct(per, 0.05) if per else None, "us_per_walk_p95": _pct(per, 0.95) if per else None}
+    return {
+        "n": len(samples),
+        "spearman": spearman(lat, w) if len(set(lat)) > 1 and len(set(w)) > 1 else None,
+        "us_per_walk_median": statistics.median(per) if per else None,
+        "us_per_walk_p5": _pct(per, 0.05) if per else None,
+        "us_per_walk_p95": _pct(per, 0.95) if per else None,
+    }
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--data", required=True, help="BENCH_GRAPH_DATA (the directory holding sf1/) or a dynamic/ directory")
+    ap.add_argument(
+        "--data", required=True, help="BENCH_GRAPH_DATA (the directory holding sf1/) or a dynamic/ directory"
+    )
     ap.add_argument("--scale", default="sf1")
     ap.add_argument("--samples", help="the BENCH_GRAPH_SAMPLES_OUT file of a cell")
     a = ap.parse_args(argv)
@@ -122,18 +129,22 @@ def main(argv=None):
     friendships = sum(len(n) for n in adj.values()) // 2
     w = list(walks.values())
     print(f"corpus: {len(ids)} persons, {friendships} friendships")
-    print(f"3-hop walks per person: p50 {_pct(w, .5)}  p95 {_pct(w, .95)}  p99 {_pct(w, .99)}  max {max(w)}")
+    print(f"3-hop walks per person: p50 {_pct(w, 0.5)}  p95 {_pct(w, 0.95)}  p99 {_pct(w, 0.99)}  max {max(w)}")
     if a.samples:
         head, smp = read_samples(a.samples)
-        print(f"samples: {head.get('n_persons_ingested', '?')} persons and {head.get('n_edges_ingested', '?')} edges ingested by the cell, "
-              f"{len(smp)} timed hop3f reads")
+        print(
+            f"samples: {head.get('n_persons_ingested', '?')} persons and {head.get('n_edges_ingested', '?')} edges ingested by the cell, "
+            f"{len(smp)} timed hop3f reads"
+        )
         lat = sorted(r["latency_ms"] for r in smp)
         sw = sorted(walks[r["start_id"]] for r in smp)
-        print(f"latency ms: p50 {_pct(lat, .5):.1f}  p95 {_pct(lat, .95):.1f}  p99 {_pct(lat, .99):.1f}")
-        print(f"walks per timed start: p50 {_pct(sw, .5)}  p95 {_pct(sw, .95)}  p99 {_pct(sw, .99)}")
+        print(f"latency ms: p50 {_pct(lat, 0.5):.1f}  p95 {_pct(lat, 0.95):.1f}  p99 {_pct(lat, 0.99):.1f}")
+        print(f"walks per timed start: p50 {_pct(sw, 0.5)}  p95 {_pct(sw, 0.95)}  p99 {_pct(sw, 0.99)}")
         c = compare(smp, walks)
-        print(f"Spearman(latency, walks) = {c['spearman']:.3f}; microseconds per walk: median {c['us_per_walk_median']:.2f}, "
-              f"p5 {c['us_per_walk_p5']:.2f}, p95 {c['us_per_walk_p95']:.2f}")
+        print(
+            f"Spearman(latency, walks) = {c['spearman']:.3f}; microseconds per walk: median {c['us_per_walk_median']:.2f}, "
+            f"p5 {c['us_per_walk_p5']:.2f}, p95 {c['us_per_walk_p95']:.2f}"
+        )
 
 
 if __name__ == "__main__":

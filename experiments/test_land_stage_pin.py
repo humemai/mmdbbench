@@ -5,6 +5,7 @@ Run with `python -m pytest test_land_stage_pin.py -q` from this directory.
 A landing pulls `runs_page_<pin>.jsonl` by exact name, so a guessed pin fetches another build's rows. The default comes from the
 payload; a payload with no commit, or with several, has no pin to offer and the landing refuses.
 """
+
 import json
 import sys
 from pathlib import Path
@@ -46,7 +47,9 @@ def test_a_landing_with_no_pin_refuses(monkeypatch, tmp_path):
     assert "no --pin" in str(exc.value)
 
 
-def test_a_payload_that_names_two_commits_gives_no_default_pin_and_every_later_landing_must_name_one(monkeypatch, tmp_path):
+def test_a_payload_that_names_two_commits_gives_no_default_pin_and_every_later_landing_must_name_one(
+    monkeypatch, tmp_path
+):
     """After the first landing of a new release the payload holds two commits (small rows on the new one, large rows on the old one).
     `arcadedb_commits` is a sorted list, so it does not say which is newer and the default does not guess (humemai/mmdbbench#147)."""
     monkeypatch.delenv("BENCH_ENGINE_COMMIT", raising=False)
@@ -55,8 +58,14 @@ def test_a_payload_that_names_two_commits_gives_no_default_pin_and_every_later_l
     monkeypatch.setattr(sys, "argv", ["land_stage.py", "--message", "x"])
     with pytest.raises(SystemExit) as exc:
         L.main()
-    assert "no --pin" in str(exc.value) and "exactly one engine commit" in str(exc.value) and "Pass --pin" in str(exc.value)
-    monkeypatch.setenv("BENCH_INSTRUMENT", "2026-10")      # the check after the pin check: a named pin gets past it, and is stopped here
+    assert (
+        "no --pin" in str(exc.value)
+        and "exactly one engine commit" in str(exc.value)
+        and "Pass --pin" in str(exc.value)
+    )
+    monkeypatch.setenv(
+        "BENCH_INSTRUMENT", "2026-10"
+    )  # the check after the pin check: a named pin gets past it, and is stopped here
     monkeypatch.setattr(sys, "argv", ["land_stage.py", "--pin", "d1ce4d8c0", "--message", "x"])
     with pytest.raises(SystemExit) as exc:
         L.main()
@@ -85,7 +94,9 @@ def test_land_stage_pulls_the_names_a_generated_stage_writes(tmp_path):
     import test_stage_generator_2611 as G
 
     out = tmp_path / "stages"
-    r = G.run(["--profile", "full", "--second-list", "--after", "qR20", "--status-file", "none", "--out", str(out)], tmp_path)
+    r = G.run(
+        ["--profile", "full", "--second-list", "--after", "qR20", "--status-file", "none", "--out", str(out)], tmp_path
+    )
     assert r.returncode == 0, r.stdout[-400:] + r.stderr[-400:]
     text = "".join(f.read_text() for f in sorted(out.glob("*.sh")))
     pin = "${PIN}"

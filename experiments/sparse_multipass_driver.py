@@ -43,13 +43,13 @@ is the lesser of the two evils.
 Mirrors dense_multipass_driver.py's shape so the two differ in the lane and
 nothing else.
 """
+
 import json
 import os
 import statistics
 import time
 
-from l3_sparse import (BACKENDS, K, WARMUP, DIMENSIONS, SCALE_DOCS,
-                       SCALE_QUERIES, gen_queries, pct, recall_at_k, _src)
+from l3_sparse import BACKENDS, K, WARMUP, DIMENSIONS, SCALE_DOCS, SCALE_QUERIES, gen_queries, pct, recall_at_k, _src
 from bench_common import run_conditions, SelfMemorySampler
 
 # Read with .get so the module can be imported without the run environment;
@@ -86,8 +86,7 @@ def _timed_pass(b, queries, gt, offset):
         raw.append(ids)
     recall = None
     if gt is not None:
-        rs = [recall_at_k(b.resolve(ids), gt[offset + qi])
-              for qi, ids in enumerate(raw)]
+        rs = [recall_at_k(b.resolve(ids), gt[offset + qi]) for qi, ids in enumerate(raw)]
         recall = round(statistics.mean(rs), 4)
     return pct(lats), recall
 
@@ -98,8 +97,7 @@ def main():
 
     n_docs = SCALE_DOCS[SCALE]
     queries = gen_queries(SCALE_QUERIES[SCALE])
-    gt = _src.load_gt(SCALE) if os.environ.get(
-        "BENCH_SPARSE_SOURCE") == "bigann" else None
+    gt = _src.load_gt(SCALE) if os.environ.get("BENCH_SPARSE_SOURCE") == "bigann" else None
 
     # THE SPLIT. First half answers the cold pass, second half every warm pass.
     # Both halves are drawn from the same dev query set in the same order, so
@@ -109,9 +107,8 @@ def main():
     cold_q, warm_q = queries[:half], queries[half:]
     if len(warm_q) < 50:
         raise SystemExit(
-            f"only {len(warm_q)} warm queries at scale {SCALE!r}; a median "
-            "over that few is not worth publishing. Raise SCALE_QUERIES or "
-            "run a bigger tier.")
+            f"only {len(warm_q)} warm queries at scale {SCALE!r}; a median over that few is not worth publishing. Raise SCALE_QUERIES or run a bigger tier."
+        )
 
     b = BACKENDS[BACKEND]()
     b.connect()
@@ -125,7 +122,7 @@ def main():
 
     t0 = time.perf_counter()
     b.build(n_docs)
-    b.post_build()          # the vendor settle step, same as the lane
+    b.post_build()  # the vendor settle step, same as the lane
     build_s = round(time.perf_counter() - t0, 2)
     print(f"BUILD-DONE {build_s}s", flush=True)
 
@@ -140,24 +137,32 @@ def main():
         cold = rep == 0
         qs, off = (cold_q, 0) if cold else (warm_q, half)
         p, recall = _timed_pass(b, qs, gt, off)
-        rec = {"rep": rep, "pass": "cold" if cold else "warm",
-               "backend": BACKEND, "scale": SCALE, "lane": "l3s_mp",
-               "build_s": build_s, "n_docs": n_docs, "dims": DIMENSIONS,
-               "k": K, "n_queries": len(qs),
-               "queries": "first half" if cold else "second half",
-               "engine_version": getattr(b, "version", "?"),
-               # The BACKEND's own version. run_conditions() below overwrites engine_version with the
-               # arcadedb-embedded package's, so every comparator pass at the pin read "26.10.1.dev0"
-               # (BUGS F173); lib_version keeps what the adapter reported, as the dense driver does.
-               "lib_version": lib_version_of(BACKEND, getattr(b, "version", None)),
-               # What the search returned, on every ArcadeDB pass (row 62): ids, like the comparators.
-               **({"sparse_result": b.SPARSE_RESULT} if getattr(b, "SPARSE_RESULT", None) else {}),
-               # Only Elasticsearch has it, and the 9.0-vs-9.4 recall gap was
-               # diagnosable only because the lane recorded it.
-               "es_prune": getattr(b, "prune", None),
-               # The adapter's read-back and settle evidence, as on the lane's rows.
-               **(getattr(b, "row_extra", None) or {}),
-               "recall_at_10": recall}
+        rec = {
+            "rep": rep,
+            "pass": "cold" if cold else "warm",
+            "backend": BACKEND,
+            "scale": SCALE,
+            "lane": "l3s_mp",
+            "build_s": build_s,
+            "n_docs": n_docs,
+            "dims": DIMENSIONS,
+            "k": K,
+            "n_queries": len(qs),
+            "queries": "first half" if cold else "second half",
+            "engine_version": getattr(b, "version", "?"),
+            # The BACKEND's own version. run_conditions() below overwrites engine_version with the
+            # arcadedb-embedded package's, so every comparator pass at the pin read "26.10.1.dev0"
+            # (BUGS F173); lib_version keeps what the adapter reported, as the dense driver does.
+            "lib_version": lib_version_of(BACKEND, getattr(b, "version", None)),
+            # What the search returned, on every ArcadeDB pass (row 62): ids, like the comparators.
+            **({"sparse_result": b.SPARSE_RESULT} if getattr(b, "SPARSE_RESULT", None) else {}),
+            # Only Elasticsearch has it, and the 9.0-vs-9.4 recall gap was
+            # diagnosable only because the lane recorded it.
+            "es_prune": getattr(b, "prune", None),
+            # The adapter's read-back and settle evidence, as on the lane's rows.
+            **(getattr(b, "row_extra", None) or {}),
+            "recall_at_10": recall,
+        }
         rec.update({f"query_{k2}": v for k2, v in p.items()})
         rec.update(run_conditions(lane="l3s_mp"))
         # AFTER run_conditions, which stamps engine_version from the package in this container: for the
@@ -191,5 +196,6 @@ if __name__ == "__main__":
         main()
     except BaseException:
         import traceback
+
         traceback.print_exc()
         os._exit(1)

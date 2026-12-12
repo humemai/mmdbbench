@@ -359,16 +359,13 @@ def test_judge_lifecycle_passes_answered_cells_and_names_every_other_outcome():
 
     # a registered INV3 finding of an engine with no multi-statement transaction passes and is printed; the collateral INV2 and INV5 of the same cut do not fail the cell
     def finding(**kw):
-        return row(
-            "cratedb",
-            "kill",
-            "bounded",
-            outcome="wrong",
-            completed=False,
-            transaction="no multi-statement transaction",
-            summary="INV2,INV3 failed in 9 kills",
-            **kw,
-        )
+        base = {
+            "outcome": "wrong",
+            "completed": False,
+            "transaction": "no multi-statement transaction",
+            "summary": "INV2,INV3 failed in 9 kills",
+        }
+        return row("cratedb", "kill", "bounded", **{**base, **kw})
 
     cr = [row("cratedb", "growth", "bounded")]
     for fails in (["INV3"], ["INV2", "INV3"], ["INV2", "INV3", "INV5"]):

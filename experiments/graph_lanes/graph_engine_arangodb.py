@@ -182,7 +182,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
         vol = f"gl_arango_golden_{uuid.uuid4().hex[:8]}"
-        _sh("docker", "volume", "create", "--label", tl.LABEL, vol)
+        _sh("docker", "volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, vol)
         tables = data.read_tables(data_dir)
         t0 = time.time()
         self._start(vol)

@@ -1845,7 +1845,7 @@ class CmBoltMixin:
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
         golden = f"gl_{self.name}_{uuid.uuid4().hex[:8]}"
-        gb._docker("volume", "create", "--label", tl.LABEL, golden)
+        gb._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
         rec, edges, vec = CmBase.load_rows(self, data_dir)
         self.dim = len(vec[0][1])
         vmap = {i: v for i, v in vec}

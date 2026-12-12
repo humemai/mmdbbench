@@ -357,6 +357,44 @@ def test_judge_lifecycle_passes_answered_cells_and_names_every_other_outcome():
         [row("duckdb", "growth", "bounded"), row("duckdb", "kill", "bounded")], ["duckdb"], only_bounded
     ) == ([], [])
 
+    # a registered INV3 finding of an engine with no multi-statement transaction passes and is printed; the collateral INV2 and INV5 of the same cut do not fail the cell
+    def finding(**kw):
+        return row(
+            "cratedb",
+            "kill",
+            "bounded",
+            outcome="wrong",
+            completed=False,
+            transaction="no multi-statement transaction",
+            summary="INV2,INV3 failed in 9 kills",
+            **kw,
+        )
+
+    cr = [row("cratedb", "growth", "bounded")]
+    for fails in (["INV3"], ["INV2", "INV3"], ["INV2", "INV3", "INV5"]):
+        problems, declared = ci.judge_lifecycle([*cr, finding(failures=fails)], ["cratedb"], only_bounded)
+        assert problems == [] and len(declared) == 1 and declared[0][1].startswith("finding: ")
+    # an unregistered violation still fails: another invariant, no INV3, an engine with a transaction, or a wrong setting
+    for kw in (
+        {"failures": ["INV1", "INV3"]},
+        {"failures": ["INV3", "INV4"]},
+        {"failures": ["INV2"]},
+        {"failures": ["INV2", "INV5"]},
+        {"failures": ["INV3"], "transaction": None},
+        {"failures": ["INV3"], "settings_ok": False},
+    ):
+        assert len(ci.judge_lifecycle([*cr, finding(**kw)], ["cratedb"], only_bounded)[0]) == 1, kw
+
+    # at strict the finding may carry INV3 alone
+    def strict_row(fails):
+        return row("cratedb", "kill", "strict", outcome="wrong", completed=False, transaction="x", failures=fails)
+
+    def only_strict(b):
+        return ("strict",)
+
+    assert ci.judge_lifecycle([*cr, strict_row(["INV3"])], ["cratedb"], only_strict)[0] == []
+    assert len(ci.judge_lifecycle([*cr, strict_row(["INV2", "INV3"])], ["cratedb"], only_strict)[0]) == 1
+
 
 def test_an_engine_class_adds_its_own_packages_and_java_to_its_job():
     ci.registry("time_series")

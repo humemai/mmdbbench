@@ -669,6 +669,12 @@ def remove_lifecycle_containers():
         subprocess.run(["docker", "rm", "-f", "-v", *ids], capture_output=True)
 
 
+# The invariants a registered INV3 finding of an engine with no multi-statement transaction (PREREG, CrateDB row: an insert batch partly present after a kill) may carry in its row.
+# At `bounded` the cut inside an acknowledged batch matches no whole-operation prefix, so INV2 (`window_fits` false because there is no prefix) and INV5 (a delete lost inside the
+# window read as a row that came back) fail with it (#657); both are collateral of the same cut. At `strict` nothing may accompany it. Any other failed invariant is a problem.
+INV3_FINDING_FAILURES = {"bounded": {"INV2", "INV3", "INV5"}}
+
+
 def judge_lifecycle(rows, backends, classes_of):
     """(problems, declared) of the smoke rows of the lifecycle lane. A cell passes when it ended `answered` (the whole schedule applied and the state equal to the model; for the
     kill workload every kill recovered with no invariant failed and the life completed) with the settings of its class read back. `classes_of(engine)` is the registry's list of the
@@ -691,7 +697,8 @@ def judge_lifecycle(rows, backends, classes_of):
             if (
                 r.get("transaction")
                 and r.get("outcome") == "wrong"
-                and r.get("failures") == ["INV3"]
+                and "INV3" in (r.get("failures") or [])
+                and set(r.get("failures")) <= INV3_FINDING_FAILURES.get(k, {"INV3"})
                 and not r.get("completed")
                 and r.get("settings_ok") is True
             ):

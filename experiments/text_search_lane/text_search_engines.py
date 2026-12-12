@@ -2197,6 +2197,11 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
             db.close()
             shutil.rmtree(scratch, ignore_errors=True)
 
+    def before_timed(self, binds):
+        """The phrase probe runs here, before the first timer of a cell, so no cold or timed sample of a phrase cell includes it (a `run-one` engine is fresh)."""
+        if self._phrase is None and any(b.get("op") == "phrase" for b in binds):
+            self._phrase = self._probe_phrase()
+
     def phrase_guard(self, b):
         """Before v26.12.1 a phrase query matched every record that held all its terms, in any order; whether the pinned release (26.12.1) orders them is read from the engine."""
         if self._phrase is None:

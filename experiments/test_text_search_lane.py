@@ -1737,6 +1737,24 @@ def test_arcadedb_text_class_statements_and_phrase_form():
     )
 
 
+def test_the_phrase_probe_runs_before_the_first_timer_of_a_cell_and_never_inside_it(monkeypatch):
+    """A fresh engine (`run-one`) has no verdict: the probe must not land in a cold or timed sample (CodeRabbit on #654)."""
+    import types
+
+    e = te.TextArcadeDB(cpus="0", mem_gb=1)
+    probes, seen = [], []
+    e._probe_phrase = lambda: probes.append(1) or {"form": "F", "returned": ["ab"], "in_order_only": True}
+    e._rows = lambda sql, *p: [{"id": "7"}]
+    monkeypatch.setattr(tc, "time", types.SimpleNamespace(perf_counter=lambda: seen.append(len(probes)) or 0.0))
+    monkeypatch.setattr(tc, "check_sets", lambda *a, **k: (True, "", {}))
+    binds = [{"op": "phrase", "terms": ["a", "b"], "k": 10, "qid": "q"}]
+    ds = {"bindings": {"T04": binds}, "expected": {}, "profile_params": {"sample": 1}}
+    row = tc.run_query(e, {"workload": "T04.aligned"}, "q_phrase", ds, {}, None, w=2)
+    assert row["answer_ok"] and len(probes) == 1 and seen and set(seen) == {1}  # once, and before every timer reading
+    tc.run_query(e, {"workload": "T04.aligned"}, "q_phrase", ds, {}, None, w=2)
+    assert len(probes) == 1  # the verdict is kept
+
+
 def test_arcadedb_server_text_class_is_the_served_arm_of_the_same_statements():
     c = te.ENGINES["arcadedb_server"]
     assert (

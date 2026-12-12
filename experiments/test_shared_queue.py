@@ -322,6 +322,44 @@ def test_blocks_without_a_new_valid_run_stop_the_pass():
     assert len({j["job"].split("-")[0] for j in out["topups"]}) == sq.MAX_STALL and {j["cell"] for j in out["topups"]} == {"d"}
 
 
+def test_a_slow_cell_in_flight_beside_failing_blocks_is_not_stopped_and_its_run_counts():
+    # f needs 1 valid run and every run of it ends invalid (foreign load) in 1 s; s has one run in flight for 50 s. The blocks of f must not stop s (#595)
+    q = {"seed": 1, "n_workers": 2, "needed": {"f": 1, "s": 1}, "jobs": [{"job": "q0", "cell": "s", "rep": 1, "block": 1}, {"job": "q1", "cell": "f", "rep": 1, "block": 1}]}
+    clk = Clock()
+
+    def finish(job, proc, rec):
+        return "foreign CPU 0.55 cores" if job["cell"] == "f" else None
+
+    out = sq.run_queue(cfg(2), q, {"f": 10, "s": 10}, lambda j, cpus, need: FakeProc(clk, 50.0 if j["cell"] == "s" else 1.0), finish, clock=clk.now, sleep=clk.sleep,
+                       poll_s=0.01, log=lambda *_: None)
+    assert out["valid"]["s"] == 1 and "s" not in out["stopped"] and "no new valid run" in out["stopped"]["f"] and out["short"] == {"f": 1}
+
+
+def test_a_cell_needing_two_runs_is_not_stalled_by_blocks_while_its_first_run_is_in_flight():
+    # s needs 2 valid runs and runs 5 s each; blocks are appended while the first run is still going, and none of them may count as a stall (#595)
+    q = {"seed": 1, "n_workers": 2, "needed": {"s": 2, "t": 1}, "jobs": [{"job": "q0", "cell": "s", "rep": 1, "block": 1}, {"job": "q1", "cell": "t", "rep": 1, "block": 1}]}
+    clk = Clock()
+    out = sq.run_queue(cfg(2), q, {"s": 10, "t": 10}, lambda j, cpus, need: FakeProc(clk, 5.0 if j["cell"] == "s" else 1.0), lambda *_: None, clock=clk.now, sleep=clk.sleep,
+                       poll_s=0.01, log=lambda *_: None)
+    assert out["short"] == {} and out["valid"]["s"] == 2 and out["stopped"] == {}
+
+
+def test_alternating_completions_of_two_failing_cells_still_end_the_pass():
+    # two cells whose every run is invalid for a foreign reason, completing at staggered times: the pass must still stop after MAX_STALL evaluated blocks (CodeRabbit on #608)
+    q = {"seed": 1, "n_workers": 2, "needed": {"a": 1, "b": 1}, "jobs": [{"job": "q0", "cell": "a", "rep": 1, "block": 1}, {"job": "q1", "cell": "b", "rep": 1, "block": 1}]}
+    clk = Clock()
+    n = {"b": 0}
+
+    def start(j, cpus, need):
+        if j["cell"] == "b":
+            n["b"] += 1
+            return FakeProc(clk, 1.5 if n["b"] == 1 else 1.0)
+        return FakeProc(clk, 1.0)
+
+    out = sq.run_queue(cfg(2), q, {"a": 10, "b": 10}, start, lambda *_: "foreign CPU 0.55 cores", clock=clk.now, sleep=clk.sleep, poll_s=0.5, log=lambda *_: None)
+    assert set(out["stopped"]) == {"a", "b"} and out["short"] == {"a": 1, "b": 1}
+
+
 def test_a_job_above_the_budget_is_refused_before_anything_starts():
     q = {"n_workers": 2, "needed": {"a": 1}, "jobs": [{"job": "q0", "cell": "a", "rep": 1, "block": 1}]}
     with pytest.raises(sq.QueueError, match="stays solo"):

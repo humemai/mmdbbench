@@ -338,7 +338,7 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
     next_rep = {}
     for j in queue["jobs"]:
         next_rep[j["cell"]] = max(next_rep.get(j["cell"], 0), j["rep"])
-    state = {"blocks": 0, "stall": 0, "valid_at_block": None}
+    state = {"blocks": 0, "stall": 0, "valid_at_block": None, "evaluated": None}
 
     def active(c):
         return c not in broken and c not in stopped
@@ -367,16 +367,22 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
         if not protected:
             return
         total_valid = sum(min(valid[c], n) for c, n in needed.items())
-        if short_cells and state["valid_at_block"] is not None:
-            if total_valid == state["valid_at_block"]:
-                state["stall"] += 1
-            else:
-                state["stall"] = 0
-            if state["stall"] >= MAX_STALL:
-                for c in protected:
-                    stopped[c] = f"{MAX_STALL} top-up blocks in a row gave no new valid run"
-                log(f"queue: stop, {stopped[sorted(protected)[0]]}")
-                return
+        # a block counts as a stall only after every run of it has ended (#595): the jobs of a block leave `pending` when they start, so an empty `pending` says nothing about whether they finished
+        last = 2 + state["blocks"]
+        block_open = any(j["block"] == last for j, _, _ in running.values()) or any(j["block"] == last for j in pending)
+        if block_open:
+            return      # the newest block still has runs: evaluate it, then append, once it has ended (else completions that alternate could keep a block open forever and the stop never runs)
+        if short_cells and state["valid_at_block"] is not None and state["evaluated"] != state["blocks"]:
+            state["evaluated"] = state["blocks"]
+            state["stall"] = state["stall"] + 1 if total_valid == state["valid_at_block"] else 0
+        if state["stall"] >= MAX_STALL:
+            gave_up = sorted(c for c in protected if c not in run_cells)     # a cell with a run in flight is never stopped under that run
+            for c in gave_up:
+                stopped[c] = f"{MAX_STALL} top-up blocks in a row gave no new valid run"
+            if gave_up:
+                log(f"queue: stop {gave_up}, {MAX_STALL} top-up blocks in a row gave no new valid run")
+            state["stall"], state["valid_at_block"] = 0, total_valid     # the cells still in flight get their own MAX_STALL blocks
+            return
         k = state["blocks"] + 1
 
         def new_job(c):

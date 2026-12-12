@@ -1139,9 +1139,22 @@ class TextCrateDB(TextMixin, tc.CrateEngine):
     def digest(self):
         self.settle()
         flat = "contents" if self.config == "aligned" else "title, text"
-        self.cur.execute(f"SELECT id, share, {flat} FROM docs")
-        rows = [(r[0], r[1], r[2] if self.config == "aligned" else (r[2] + "\n" + r[3] if r[2] else r[3])) for r in self.cur.fetchall()]
-        return data.table_digest(rows)
+        return data.table_digest(self._digest_rows(flat))
+
+    DIGEST_PAGE = 20000
+
+    def _digest_rows(self, flat):
+        """The rows in pages by id (keyset): one result of every document passes CrateDB's query breaker at the small size (2,681,468 docs, `result-buffer`)."""
+        last = None
+        while True:
+            where, params = ("WHERE id > ? ", [last]) if last is not None else ("", [])
+            self.cur.execute(f"SELECT id, share, {flat} FROM docs {where}ORDER BY id LIMIT {self.DIGEST_PAGE}", params)
+            page = self.cur.fetchall()
+            for r in page:
+                yield (r[0], r[1], r[2] if self.config == "aligned" else (r[2] + "\n" + r[3] if r[2] else r[3]))
+            if len(page) < self.DIGEST_PAGE:
+                return
+            last = page[-1][0]
 
     # queries ----------------------------------------------------------
     def _where(self, b):

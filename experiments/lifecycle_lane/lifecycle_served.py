@@ -75,6 +75,8 @@ class ServedContainer:
             "--label",
             LABEL,
             "--label",
+            tl.RUN_LABEL,  # the run-owner label of the driver: `cleanup_run` and `sweep_ended` find the container of a killed run by it
+            "--label",
             run_label(),
             "-p",
             f"127.0.0.1:{self.port}:{sp['port']}",

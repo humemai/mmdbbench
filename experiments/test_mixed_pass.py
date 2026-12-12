@@ -352,3 +352,40 @@ def test_the_environment_is_derived_from_the_lane_wrappers_and_checked_before_th
 def _no_host_throttle_counter(monkeypatch):
     """The fake clock has no relation to the host's real throttle counter: a few real milliseconds over a fake 0.4 s run would void it."""
     monkeypatch.setattr(sq, "sysfs_throttle_ms", lambda *a, **k: None)
+
+
+def test_the_pass_id_keeps_which_run_name_each_lane_had_and_ignores_lane_order(tmp_path):
+    def lanes_of(runs):
+        out = []
+        for name, run in runs:
+            ln, _ = make_lane(tmp_path, f"{name}-{run}-{len(list(tmp_path.iterdir()))}", "duckdb", "a", 6, 200.0)
+            ln.name, ln.ctx["run_name"] = name, run
+            out.append(ln)
+        return out
+
+    one = mp.default_pass_id(lanes_of([("document", "A"), ("table", "B"), ("lifecycle", "A")]))
+    two = mp.default_pass_id(lanes_of([("document", "A"), ("table", "B"), ("lifecycle", "B")]))
+    assert one != two
+    assert one == mp.default_pass_id(
+        lanes_of([("lifecycle", "A"), ("document", "A"), ("table", "B")])
+    )  # lane order is not identity
+    # both passes in one rows file: neither counts the other's rows, for resume or for analysis
+    import table_analyze as analyze
+
+    cid = "duckdb/table_olap/tpch_small/a00@-"
+    path = str(tmp_path / "rows.jsonl")
+    for i in range(3):
+        core.append_row(path, _par_row(cid, i, mixed=one))
+    for i in range(3, 5):
+        core.append_row(path, _par_row(cid, i, mixed=two))
+    ctx = {"work": str(tmp_path), "run_name": "t"}
+    assert driver.have_valid(ctx, {cid}, mixed_pass=one) == {cid: 3}
+    assert driver.have_valid(ctx, {cid}, mixed_pass=two) == {cid: 2}
+    rows = core.read_rows(path)
+    try:
+        analyze.PASS_ID = one
+        assert analyze.verdicts(rows)["cells"][cid]["n_valid"] == 3
+        analyze.PASS_ID = two
+        assert analyze.verdicts(rows)["cells"][cid]["n_valid"] == 2
+    finally:
+        analyze.PASS_ID = None

@@ -221,9 +221,11 @@ def write_queue(work, queue, cfg, solo_only, lanes):
 
 
 def default_pass_id(lanes):
-    """The identity of a mixed pass: its lanes and their run names. A restart of the same pass has the same id; a per-lane pass has none."""
-    runs = sorted({str(ln.ctx.get("run_name")) for ln in lanes})
-    return "mixed-" + "+".join(sorted(ln.name for ln in lanes)) + "-" + "+".join(runs)
+    """The identity of a mixed pass: its (lane, run name) pairs. A restart of the same pass has the same id; a per-lane pass has none."""
+    pairs = sorted(
+        (ln.name, str(ln.ctx.get("run_name"))) for ln in lanes
+    )  # the pairing of lane and run name, in no lane order
+    return "mixed-" + json.dumps(pairs, separators=(",", ":"))
 
 
 def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):

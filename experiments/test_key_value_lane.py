@@ -685,7 +685,10 @@ def test_redis_starts_one_pinned_container_per_run_and_removes_it(monkeypatch):
     monkeypatch.setattr("redis.Redis.from_url", lambda url, **kw: types.SimpleNamespace(ping=lambda: ready.append(url)))
     e = ke.KVRedis(cpus="0-3", mem_gb=4)
     e._start()
-    args = next(c for c in calls if c[:3] == ["docker", "run", "-d"])
+    args = next(c for c in calls if c[:2] == ["docker", "run"] and "-d" in c)
+    job_labels = [x for x in args if str(x).startswith("humemops.job=")]
+    job = os.environ.get("HUMEMOPS_JOB")                         # the job label rides along exactly under a host job
+    assert job_labels == ([f"humemops.job={job}"] if job else [])
     assert args[-1] == ke.KVRedis.IMAGE and "@sha256:" in args[-1]
     assert args[args.index("--cpuset-cpus") + 1] == "0-3" and args[args.index("--memory") + 1] == ke.tl.docker_memory(4)
     assert ke.tl.LABEL in args and ke.tl.RUN_LABEL in args and args[args.index("-p") + 1] == "127.0.0.1::6379"

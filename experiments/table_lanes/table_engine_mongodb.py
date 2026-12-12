@@ -70,7 +70,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
     # ------------------------------------------------------------ the container
     def _start(self, volume):
         cname = f"tl-mongo-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "-v", f"{volume}:/data/db", "--tmpfs", "/data/configdb", "-p", "127.0.0.1::27017", MONGO_IMAGE, "mongod", "--bind_ip_all", "--nounixsocket", "--replSet", self.REPLSET,
                 "--wiredTigerCacheSizeGB", str(cache_gb(self.mem_gb)), "--journalCommitInterval", str(JOURNAL_INTERVAL_MS)]
         self.cname = cname      # recorded before the container exists, so close() removes it however `docker run -d` ends
@@ -171,7 +171,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_mongo_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
                             MONGO_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])

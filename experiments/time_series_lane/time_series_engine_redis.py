@@ -109,7 +109,7 @@ class TsRedis(te.TsBase, tl.Engine):
         cname = f"ts-redis-{uuid.uuid4().hex[:10]}"
         flags = ["--appendonly", "yes", "--appendfsync", APPENDFSYNC[self.durability], "--dir", "/data", "--protected-mode", "no", "--maxmemory", str(self.maxmemory()),
                  "--maxmemory-policy", "noeviction"]
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "-v", f"{volume}:/data", "-p", "127.0.0.1::6379", self.IMAGE, "redis-server", *flags]
         self.cname = cname      # recorded before the container exists, so close() removes it however `docker run -d` ends
         with tl.term_deferred():
@@ -250,7 +250,7 @@ class TsRedis(te.TsBase, tl.Engine):
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
         if not self.fresh:
             vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-            r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+            r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
                                 self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
             if r.returncode:
                 raise RuntimeError("clone failed: " + r.stderr.strip()[:300])

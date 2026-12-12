@@ -110,7 +110,7 @@ class ArcadeServerEngine(tl.Engine):
         cname = f"tl-adb-{uuid.uuid4().hex[:10]}"
         opts = (f"-Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={PASSWORD} "
                 f"-Darcadedb.txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}")
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "--memory-swap", tl.docker_memory(self.mem_gb), "-e", f"JAVA_OPTS={opts}", "-e", "ARCADEDB_OPTS_GC=", "-v", f"{volume}:{DATABASES}", "-p", "127.0.0.1::2480", IMAGE]
         self.cname = cname      # recorded before the container exists, so close() removes it however `docker run -d` ends
         with tl.term_deferred():
@@ -192,7 +192,7 @@ class ArcadeServerEngine(tl.Engine):
         rec = json.load(open(os.path.join(store, "store.json")))
         self.run_vol = f"tl_adb_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "sh", "-v", f"{rec['volume']}:/from:ro",
+        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "sh", "-v", f"{rec['volume']}:/from:ro",
                             "-v", f"{self.run_vol}:/to", IMAGE, "-c", "cp -a /from/. /to/ && chown --reference=/from /to"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])

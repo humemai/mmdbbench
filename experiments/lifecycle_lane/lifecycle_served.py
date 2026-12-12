@@ -65,7 +65,7 @@ class ServedContainer:
 
     def run_args(self):
         sp = self.spec
-        args = ["run", "-d", "--name", self.name, "--label", LABEL, "--label", run_label(), "-p", f"127.0.0.1:{self.port}:{sp['port']}", "-v", f"{self.data_dir}:{sp['mount']}"]
+        args = ["run", "-d", "--name", self.name, *tl.JOB_LABEL, "--label", LABEL, "--label", run_label(), "-p", f"127.0.0.1:{self.port}:{sp['port']}", "-v", f"{self.data_dir}:{sp['mount']}"]
         if self.cpus:
             args += ["--cpuset-cpus", str(self.cpus)]
         if self.mem_gb:

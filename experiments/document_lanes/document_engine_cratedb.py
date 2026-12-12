@@ -205,7 +205,7 @@ class DocCrateDB(de.DocBase, tl.Engine):
 
     def _start(self, volume):
         cname = f"dl-crate-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus,
+        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus,
                 "--memory", tl.docker_memory(self.mem_gb), "--memory-swap", tl.docker_memory(self.mem_gb), "-e", f"CRATE_HEAP_SIZE={self.heap()}", "-v", f"{volume}:{DATA_PATH}",
                 "-p", "127.0.0.1::4200", CRATE_IMAGE, "-Cdiscovery.type=single-node", f"-Cprocessors={cpu_count(self.cpus)}"]
         r = subprocess.run(args, capture_output=True, text=True)
@@ -327,7 +327,7 @@ class DocCrateDB(de.DocBase, tl.Engine):
         vol, self.layout = meta["volume"], {"number_of_shards": meta["shards"], "number_of_replicas": meta["replicas"]}
         self.run_vol = f"dl_crate_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro",
+        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro",
                             "-v", f"{self.run_vol}:/to", CRATE_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])

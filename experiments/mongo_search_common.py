@@ -53,7 +53,7 @@ def clone_volumes(store_json, prefix):
     src = json.load(open(store_json))
     dst = new_volumes(prefix)
     for key in ("volume", "state_volume"):
-        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{src[key]}:/from:ro", "-v", f"{dst[key]}:/to",
+        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{src[key]}:/from:ro", "-v", f"{dst[key]}:/to",
                             IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             remove_volumes(dst)
@@ -70,7 +70,7 @@ def start(eng, vols, prefix):
     """Start the container on the two volumes, wait for the entrypoint's ready line and a writable primary, and connect `eng.cl` (a `pymongo.MongoClient` as root). Sets `eng.cname` and `eng.port`."""
     import pymongo
     cname = f"{prefix}-{uuid.uuid4().hex[:10]}"
-    args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", eng.cpus, "--memory", tl.docker_memory(eng.mem_gb),
+    args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", eng.cpus, "--memory", tl.docker_memory(eng.mem_gb),
             "-v", f"{vols['volume']}:/data/db", "-v", f"{vols['state_volume']}:/mongot-state", "--tmpfs", "/data/configdb", "-p", "127.0.0.1::27017", IMAGE,
             "--wiredTigerCacheSizeGB", str(cache_gb(eng.mem_gb)), "--journalCommitInterval", str(JOURNAL_INTERVAL_MS)]
     eng.cname = cname      # recorded before the container exists, so close() removes it however `docker run -d` ends

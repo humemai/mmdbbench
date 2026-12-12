@@ -112,12 +112,12 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
 
     def _prepare_volume(self, vol):
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
-        tl._sh("docker", "run", "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "chown", "-v", f"{vol}:/d", tl.PG_IMAGE, NONROOT, "/d")
+        tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "chown", "-v", f"{vol}:/d", tl.PG_IMAGE, NONROOT, "/d")
 
     def _start(self, volume):
         cname = f"tl-sdb-{uuid.uuid4().hex[:10]}"
         path = f"rocksdb:/store/db?sync={self.SYNC_OPTION[self.durability]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "-v", f"{volume}:/store", "-p", "127.0.0.1::8000", SURREAL_IMAGE, "start", "--user", "root", "--pass", "root", "--log", "info", "--no-banner", path]
         self.cname = cname      # recorded before the container exists, so close() removes it however `docker run -d` ends
         with tl.term_deferred():
@@ -219,7 +219,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_sdb_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
                             tl.PG_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])

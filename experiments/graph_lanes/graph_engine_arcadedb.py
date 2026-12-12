@@ -294,7 +294,7 @@ class GraphArcadeServer(ArcadeGraphBase):
         cname = f"gl-adb-{uuid.uuid4().hex[:10]}"
         self.cname = cname
         with tl.term_deferred():
-            self._docker("run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+            self._docker("run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                          "-e", f"JAVA_OPTS={self.java_opts()}", "-e", "ARCADEDB_OPTS_GC=", "-v", f"{volume}:/home/arcadedb/databases", "-p", "127.0.0.1::2480", self.IMAGE)
         self.url = f"http://127.0.0.1:{int(self._docker('port', cname, '2480/tcp').stdout.split(':')[-1].strip())}"
         deadline = time.time() + 180
@@ -377,7 +377,7 @@ class GraphArcadeServer(ArcadeGraphBase):
         self.volume = f"gl_adb_run_{uuid.uuid4().hex[:10]}"
         self.own_volume = True
         self._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, self.volume)
-        self._docker("run", "--rm", "--user", "0", "--entrypoint", "cp", "-v", f"{golden}:/from:ro", "-v", f"{self.volume}:/to", self.IMAGE, "-a", "/from/.", "/to/")
+        self._docker("run", *tl.JOB_LABEL, "--rm", "--user", "0", "--entrypoint", "cp", "-v", f"{golden}:/from:ro", "-v", f"{self.volume}:/to", self.IMAGE, "-a", "/from/.", "/to/")
         self._start(self.volume)
         want = TX_WAL_FLUSH[self.durability]
         if self.read_wal_flush() != want:

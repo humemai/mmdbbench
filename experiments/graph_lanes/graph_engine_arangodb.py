@@ -95,7 +95,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         self.cname = cname
         env = ["-e", f"ARANGO_ROOT_PASSWORD={PASSWORD}", "-e", f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.mem_gb) * 1024 ** 3}",
                "-e", f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={cpu_count(self.cpus)}"]
-        _sh("docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb), *env,
+        _sh("docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb), *env,
             "-v", f"{volume}:/var/lib/arangodb3", "-p", "127.0.0.1::8529", ARANGO_IMAGE, "arangod", "--server.options-api", "admin")
         port = int(_sh("docker", "port", cname, "8529/tcp").stdout.split(":")[-1].strip())
         from arango import ArangoClient
@@ -167,7 +167,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"gl_arango_run_{uuid.uuid4().hex[:10]}"
         _sh("docker", "volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, self.run_vol)
-        _sh("docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+        _sh("docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
             ARANGO_IMAGE, "-a", "/from/.", "/to/")
         self._start(self.run_vol)
         self.db = self.client.db(DBNAME, username="root", password=PASSWORD, verify=True)

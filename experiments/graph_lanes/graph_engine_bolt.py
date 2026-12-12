@@ -116,7 +116,7 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
     def _start(self, volume):
         cname = f"gl-{self.name}-{uuid.uuid4().hex[:10]}"
         self.cname = cname
-        args = ["run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+        args = ["run", "-d", "--name", cname, *tl.JOB_LABEL, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 *self.container_args(), "-v", f"{volume}:{self.DATA_DIR}", "-p", f"127.0.0.1::{self.BOLT_PORT}", self.IMAGE, *self.server_flags()]
         with tl.term_deferred():
             _docker(*args)
@@ -203,7 +203,7 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
         self.volume = f"gl_run_{uuid.uuid4().hex[:10]}"
         self.own_volume = True
         _docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, self.volume)
-        _docker("run", "--rm", "--user", "0", "--entrypoint", "cp", "-v", f"{golden}:/from:ro", "-v", f"{self.volume}:/to", self.IMAGE, "-a", "/from/.", "/to/")
+        _docker("run", *tl.JOB_LABEL, "--rm", "--user", "0", "--entrypoint", "cp", "-v", f"{golden}:/from:ro", "-v", f"{self.volume}:/to", self.IMAGE, "-a", "/from/.", "/to/")
         self._start(self.volume)
 
     # -- reads
@@ -308,7 +308,7 @@ class GraphNeo4j(GraphBolt):
             write_neo4j_import_files(tables, csv_dir)
             heap, cache, _ = self.memory()
             self.cname = f"gl-neo4j-import-{uuid.uuid4().hex[:10]}"        # recorded so that a failed import is cleaned up
-            r = subprocess.run(["docker", "run", "--rm", "--name", self.cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+            r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--name", self.cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                                 "-e", "NEO4J_AUTH=none", "-v", f"{golden}:{self.DATA_DIR}", "-v", f"{csv_dir}:{IMPORT_DIR}:ro", self.IMAGE, "neo4j-admin", *NEO4J_IMPORT_ARGS],
                                capture_output=True, text=True)
             self.cname = None

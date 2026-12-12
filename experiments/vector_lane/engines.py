@@ -25,6 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if os.path.dirname(HERE) not in sys.path:
     sys.path.insert(0, os.path.dirname(HERE))
 import bench_common  # noqa: E402
+from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
 import bounded_class as bc  # noqa: E402
 from . import containers  # noqa: E402
 from .schedule import RUN_CAP_S  # noqa: E402
@@ -392,8 +393,7 @@ class PgVector(Engine):
         if self.cfg.cpuset:
             a += ["--cpuset-cpus", self.cfg.cpuset]
         a += containers.owner_labels()               # the label of this harness and the owner process: the sweep removes what an owner that is gone left (containers.py)
-        if os.environ.get("HUMEMOPS_JOB"):           # the host's job runner finds a job's containers by this label
-            a += ["--label", f"humemops.job={os.environ['HUMEMOPS_JOB']}"]
+        a += JOB_LABEL                               # the host's job runner finds a job's containers by this label (hostjob.py)
         a += [PG_IMAGE, "postgres", "-c", f"shared_buffers={gib // 4}GB", "-c", f"maintenance_work_mem={gib // 2}GB",
               "-c", f"effective_cache_size={gib * 3 // 4}GB", "-c", f"max_parallel_maintenance_workers={max(self.cfg.n_cpus - 1, 0)}",
               "-c", f"max_parallel_workers={self.cfg.n_cpus}", "-c", "max_wal_size=8GB",
@@ -481,8 +481,7 @@ def start_container(cfg, image, ports, args=(), command=()):
     for p in ports:
         a += ["-p", f"127.0.0.1::{p}"]
     a += containers.owner_labels()
-    if os.environ.get("HUMEMOPS_JOB"):
-        a += ["--label", f"humemops.job={os.environ['HUMEMOPS_JOB']}"]
+    a += JOB_LABEL
     subprocess.run([*a, *args, image, *command], check=True, capture_output=True, text=True)
     mapped = {}
     for p in ports:

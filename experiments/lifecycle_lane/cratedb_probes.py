@@ -18,6 +18,9 @@ import tempfile
 import time
 import uuid
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # experiments/, for hostjob (the probes run under python -I)
+from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
+
 IMAGE = os.environ.get("TABLELANES_CRATE_IMAGE", "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8")
 
 
@@ -69,7 +72,7 @@ def main():
         with socket.socket() as sk:       # a fixed host port: a container that is started again keeps it
             sk.bind(("127.0.0.1", 0))
             port = sk.getsockname()[1]
-        sh("docker", "run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:4200", "-v", f"{data}:/data", IMAGE, "-Cdiscovery.type=single-node")
+        sh("docker", "run", *JOB_LABEL, "-d", "--name", name, "-p", f"127.0.0.1:{port}:4200", "-v", f"{data}:/data", IMAGE, "-Cdiscovery.type=single-node")
         cx = connect(port)
         cur = cx.cursor()
         print("version", q(cur, "SELECT version['number'] FROM sys.nodes")[0][0][0])
@@ -118,7 +121,7 @@ def main():
         cx.close()
     finally:
         sh("docker", "rm", "-f", "-v", name, check=False)
-        sh("docker", "run", "--rm", "-v", f"{data}:/d", "--entrypoint", "rm", IMAGE, "-rf", "/d/data", check=False)
+        sh("docker", "run", *JOB_LABEL, "--rm", "-v", f"{data}:/d", "--entrypoint", "rm", IMAGE, "-rf", "/d/data", check=False)
         sh("rm", "-rf", data, check=False)
     print("\n| probe | observed | as expected |\n|---|---|---|")
     for p, o, ok in res:

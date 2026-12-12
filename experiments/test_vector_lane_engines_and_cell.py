@@ -58,6 +58,23 @@ def test_sqlite_close_refuses_a_checkpoint_that_did_not_land_and_leaves_no_wal(t
         reader.close()
 
 
+def test_sqlite_close_closes_the_connection_when_the_checkpoint_raises():
+    class Cx:
+        closed = False
+
+        def execute(self, sql):
+            raise OSError("disk I/O error")
+
+        def close(self):
+            self.closed = True
+
+    e = engines.SqliteVec(engines.Config(4, "l2", 1, workdir="unused"))
+    e.path, e.cx = "unused.db", Cx()
+    with pytest.raises(OSError, match="disk I/O error"):  # the checkpoint's own error still refuses the store
+        e.close()
+    assert e.cx.closed
+
+
 def test_sqlite_vec1_cannot_express_inner_product_and_says_why():
     with pytest.raises(engines.CannotExpress, match="dot product"):
         engines.SqliteVec1.check_metric("ip")

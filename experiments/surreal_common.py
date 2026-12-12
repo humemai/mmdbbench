@@ -278,6 +278,15 @@ class ReconnectingClient:
         # Bumped on every reconnect. sample_kept() reads it to decide whether
         # the sample just timed ran on an unbroken connection.
         self.reconnect_epoch = 0
+        # the reply wait of a running verify_timeout() scope, and the SDK scope that carries it on the
+        # replacement connection after a reconnect (None outside a scope)
+        self._verify_s = None
+        self._verify_cm = None
+
+    def _end_verify(self):
+        cm, self._verify_cm, self._verify_s = self._verify_cm, None, None
+        if cm is not None:
+            cm.__exit__(None, None, None)
 
     # Reconnecting to close is a reconnect that exists only to be thrown away,
     # and it would count itself on the row. A close that fails because the
@@ -338,6 +347,9 @@ class ReconnectingClient:
                 if _time.monotonic() >= deadline:
                     raise
                 _time.sleep(self.RECONNECT_SLEEP_S)
+        if self._verify_s is not None and callable(getattr(self._c, "timeout", None)):
+            self._verify_cm = self._c.timeout(self._verify_s)
+            self._verify_cm.__enter__()
         self.reconnects += 1
         self.reconnect_epoch += 1
         self.last_reconnect_error = None if last is None else f"{last.__class__.__name__}: {last}"
@@ -391,11 +403,27 @@ def verify_timeout(client, seconds=VERIFY_TIMEOUT_S):
     """A context manager that gives the verification call inside it `seconds` to be answered.
 
     A client without the SDK's `timeout()` (the embedded one has no socket to wait on) gets a
-    no-op, so a caller does not need to know which arm it is on.
+    no-op, so a caller does not need to know which arm it is on. The SDK keys the override to one
+    connection, so a ReconnectingClient also remembers the wait and `reconnect()` applies it to the
+    replacement connection before the retried call runs; the scope's exit ends it on both.
     """
     import contextlib
-    scope = getattr(client, "timeout", None)
-    return scope(seconds) if callable(scope) else contextlib.nullcontext()
+
+    @contextlib.contextmanager
+    def scope():
+        if not callable(getattr(client, "timeout", None)):
+            yield
+            return
+        if isinstance(client, ReconnectingClient):
+            client._verify_s = seconds
+        try:
+            with client.timeout(seconds):
+                yield
+        finally:
+            if isinstance(client, ReconnectingClient):
+                client._end_verify()
+
+    return scope()
 
 
 _SAMPLE_EPOCHS = {}

@@ -270,6 +270,44 @@ def test_count_waits_longer_than_the_clients_30_s_and_the_measured_queries_do_no
     assert eng.count() == 3
 
 
+def test_a_reconnect_inside_the_verification_wait_keeps_the_wait_on_the_new_connection():
+    import contextlib
+    import surreal_common
+
+    log = []
+
+    class Conn:
+        def __init__(self, tag, fail):
+            self.tag, self.fail = tag, fail
+
+        @contextlib.contextmanager
+        def timeout(self, seconds):
+            log.append((self.tag, "enter", seconds))
+            yield
+            log.append((self.tag, "exit", seconds))
+
+        def close(self):
+            pass
+
+        def query(self, sql):
+            conn = self
+
+            class B:
+                def execute(self):
+                    if conn.fail:
+                        raise ConnectionResetError("no close frame received or sent")
+                    log.append((conn.tag, "query"))
+                    return [[{"n": 1}]]
+            return B()
+
+    conns = iter([Conn(0, True), Conn(1, False)])
+    cx = surreal_common.ReconnectingClient(lambda: next(conns))
+    with surreal_common.verify_timeout(cx, 900):
+        cx.query("SELECT count() AS n FROM works GROUP ALL").execute()
+    assert log == [(0, "enter", 900), (1, "enter", 900), (1, "query"), (0, "exit", 900), (1, "exit", 900)]
+    assert cx._verify_s is None and cx._verify_cm is None
+
+
 def test_index_plan_names_the_indexes_of_the_registered_predicates():
     plan = " ".join(ds.DocSurreal().index_plan())
     for needle in ("type, publication_year, cited_by_count", "FIELDS cited_by_count", "open_access.oa_status, publication_year", "ids.doi", "topics[*].id", "starts_with"):

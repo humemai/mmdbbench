@@ -90,7 +90,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
                 if time.time() > deadline:
                     raise RuntimeError("mongod did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
                 time.sleep(0.5)
-        self._initiate(cl, cname)
+        cl = self._initiate(cl, cname)
         self.cl = cl
         self.db = cl[DBNAME]
 
@@ -106,6 +106,16 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         while not cl.admin.command("hello").get("isWritablePrimary"):
             if time.time() > deadline:
                 raise RuntimeError("the replica set has no primary: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+            time.sleep(0.2)
+        # the driver learns that the member supports sessions from its next heartbeat, which can be seconds away: a transaction opened before it fails with "Sessions are not supported by this MongoDB deployment" (humemai/mmdbbench#593). A fresh client reads it on its first connection.
+        cl.close()
+        cl = pymongo.MongoClient(f"mongodb://127.0.0.1:{self.port}/?directConnection=true", serverSelectionTimeoutMS=60000)
+        while True:
+            cl.admin.command("ping")
+            if cl.topology_description.logical_session_timeout_minutes is not None:
+                return cl
+            if time.time() > deadline:
+                raise RuntimeError("the replica set member does not report session support: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
             time.sleep(0.2)
 
     def _stop(self):

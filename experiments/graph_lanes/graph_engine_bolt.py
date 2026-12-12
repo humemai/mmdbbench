@@ -201,7 +201,7 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
         golden = f"gl_{self.name}_{uuid.uuid4().hex[:8]}"
-        _docker("volume", "create", "--label", tl.LABEL, golden)
+        _docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
         tables = data.read_tables(data_dir)
         t0 = time.time()
         self._start(golden)
@@ -417,7 +417,7 @@ class GraphNeo4j(GraphBolt):
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
         golden = f"gl_{self.name}_{uuid.uuid4().hex[:8]}"
-        _docker("volume", "create", "--label", tl.LABEL, golden)
+        _docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
         tables = data.read_tables(data_dir)
         t0 = time.time()
         csv_dir = tempfile.mkdtemp(prefix="gl-neo4j-import-")

@@ -89,6 +89,7 @@ def test_cell_without_a_peak_or_above_the_budget_stays_solo():
 def test_cgroup_prefix():
     p = sq.cgroup_prefix(2048, "u1")
     assert p[:3] == ["systemd-run", "--user", "--scope"] and "MemoryMax=2048M" in p and "MemorySwapMax=0" in p
+    assert "--collect" in p   # a stopped or failed run leaves no failed unit behind (#603)
 
 
 # ---------------------------------------------------------------- the queue

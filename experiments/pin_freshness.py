@@ -62,6 +62,10 @@ PIN_FILES = (
 # the image files above were read (`arcadedb-jvm` stood at three versions and none was flagged).
 LANE_FILES = ("*/run_ab.sh", "*/smoke.sh", "*/*_engines.py", "*/*_cli.py", "*/*/*_cli.py", "adapter_ci.py")
 LANE_JUDGED = ("arcadedb", "arcadedb-jvm")
+# The ArcadeDB server image the lanes start, by digest: one release with the wheels, or an embedded-against-served comparison is a confound.
+# pin_sources.json (images, arcadedata/arcadedb, `digests`) says which release each digest is.
+LANE_IMAGE_FILES = ("*_lane/*engine*.py", "*_lanes/*engine*.py")
+LANE_WHEEL = "arcadedb-jvm"
 
 IMAGE_RE = re.compile(r"(?P<name>[a-z0-9][a-z0-9._/-]*)(?::[A-Za-z0-9._-]+)?@sha256:(?P<digest>[0-9a-f]{64})")
 PACKAGE_RE = re.compile(
@@ -135,11 +139,36 @@ def lane_pins(root: Path = HERE) -> dict:
     return found
 
 
-def split_pins(root: Path = HERE) -> list:
-    """The packages the lanes pin at more than one version: [{name, versions: {version: [files]}}]."""
-    return [
-        {"name": name, "versions": versions} for name, versions in sorted(lane_pins(root).items()) if len(versions) > 1
-    ]
+def lane_server_images(root: Path = HERE, digests: dict | None = None) -> dict:
+    """{release: [files]} of the `arcadedata/arcadedb@sha256:` images the lane engines start; a digest the sources do not name reads as `digest <12 hex>`."""
+    if digests is None:
+        digests = json.loads(SOURCES.read_text(encoding="utf-8"))["images"]["arcadedata/arcadedb"].get("digests", {})
+    found: dict = {}
+    for pattern in LANE_IMAGE_FILES:
+        for path in sorted(root.glob(pattern)):
+            code = "\n".join(
+                re.split(r"(?:^|\s)#", line, maxsplit=1)[0] for line in path.read_text(encoding="utf-8").splitlines()
+            )
+            for m in IMAGE_RE.finditer(code):
+                if m["name"] == "arcadedata/arcadedb":
+                    files = found.setdefault(digests.get(m["digest"], f"digest {m['digest'][:12]}"), [])
+                    rel = path.relative_to(root).as_posix()
+                    if rel not in files:
+                        files.append(rel)
+    return found
+
+
+def split_pins(root: Path = HERE, digests: dict | None = None) -> list:
+    """The packages the lanes pin at more than one version, and the ArcadeDB release when the wheel and the server image differ:
+    [{name, versions: {version: [files]}}]."""
+    pins = lane_pins(root)
+    out = [{"name": name, "versions": versions} for name, versions in sorted(pins.items()) if len(versions) > 1]
+    release = {v: list(f) for v, f in pins.get(LANE_WHEEL, {}).items()}
+    for v, f in lane_server_images(root, digests).items():
+        release.setdefault(v.split(".post")[0] if not v.startswith("digest") else v, []).extend(f)
+    if len({v.split(".post")[0] for v in release}) > 1:
+        out.append({"name": "arcadedb release (wheel and server image)", "versions": release})
+    return out
 
 
 def version_key(version: str) -> tuple:

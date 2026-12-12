@@ -8,7 +8,7 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PG_IMAGE=${PG_IMAGE:-postgres:18.6}
-ADB_IMAGE=${ADB_IMAGE:-arcadedata/arcadedb:26.11.1}
+ADB_IMAGE=${ADB_IMAGE:-arcadedata/arcadedb:26.12.1}
 PSYCOPG=${PSYCOPG:-3.3.8}
 CPUSET=${CPUSET:-12-15}
 MEM=${MEM:-2g}

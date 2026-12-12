@@ -337,7 +337,7 @@ def test_one_package_at_two_versions_across_the_lanes_is_reported_and_stops_the_
         root, "b_lane/b_engines.py", '    EXTRA_DEPS = ["arcadedb-jvm==26.12.1"]  # arcadedb-jvm==26.0.0 in a comment\n'
     )
     split = P.split_pins(root)
-    assert [s["name"] for s in split] == ["arcadedb-jvm"]
+    assert [s["name"] for s in split][0] == "arcadedb-jvm"  # the release of wheel and image is split too
     assert split[0]["versions"] == {
         "26.11.1": ["a_lane/run_ab.sh"],
         "26.12.1": ["b_lane/run_ab.sh", "b_lane/b_engines.py"],
@@ -365,3 +365,19 @@ def test_the_lanes_of_this_repository_pin_every_package_once():
     assert {p.name for p in arcade} >= {"arcadedb-jvm"} and len(
         {p.version for p in arcade if p.name == "arcadedb-jvm"}
     ) == 1
+
+
+def test_a_server_image_of_another_release_than_the_wheel_is_a_split(tmp_path):
+    root = _root(tmp_path, {})
+    digests = {"a" * 64: "26.12.1", "b" * 64: "26.11.1"}
+    _lane(root, "a_lane/run_ab.sh", "cli() { uv run --with arcadedb-jvm==26.12.1 python x; }\n")
+    _lane(root, "a_lane/a_engines.py", f'IMAGE = "arcadedata/arcadedb@sha256:{"a" * 64}"\n')
+    assert P.split_pins(root, digests) == []
+    _lane(root, "b_lane/b_engines.py", f'IMAGE = "arcadedata/arcadedb@sha256:{"b" * 64}"\n')
+    [split] = P.split_pins(root, digests)
+    assert split["versions"] == {
+        "26.12.1": ["a_lane/run_ab.sh", "a_lane/a_engines.py"],
+        "26.11.1": ["b_lane/b_engines.py"],
+    }
+    _lane(root, "b_lane/b_engines.py", f'IMAGE = "arcadedata/arcadedb@sha256:{"c" * 64}"\n')  # a digest no source names
+    assert "digest cccccccccccc" in P.split_pins(root, digests)[0]["versions"]

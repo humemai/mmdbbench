@@ -1743,7 +1743,7 @@ def test_arcadedb_server_text_class_is_the_served_arm_of_the_same_statements():
         == te.data.ENGINE_DESIGN_ROW["arcadedb_server"]
         == te.data.ENGINE_DESIGN_ROW["arcadedb_embedded"]
     )
-    assert c.IMAGE.startswith("arcadedata/arcadedb@sha256:22a049898f34") and not getattr(c, "OWN_JOB", False)
+    assert c.IMAGE.startswith("arcadedata/arcadedb@sha256:6d1f66511614") and not getattr(c, "OWN_JOB", False)
     assert issubclass(c, te.ArcadeTextSql) and issubclass(te.TextArcadeDB, te.ArcadeTextSql)
     b, s = c(durability="bounded"), c(durability="strict")
     assert (

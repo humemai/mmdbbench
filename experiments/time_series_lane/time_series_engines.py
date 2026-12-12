@@ -2145,7 +2145,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
     klass = "served"
     EXTRA_DEPS = ["requests"]
     DESIGN_ROW = "arcadedb"
-    IMAGE = "arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035"  # the pin of the key-value lane (key_value_engines.KVArcadeServer.IMAGE)
+    IMAGE = "arcadedata/arcadedb@sha256:6d1f66511614d59c8d696963eefb6be176bc65d23986df2c66d99871c02f4892"  # the pin of the key-value lane (key_value_engines.KVArcadeServer.IMAGE)
     USER, PASSWORD = "root", "tslane-local-only"
     CLASS_SETTINGS = {bc.BOUNDED: {"txWalFlush": 0}, bc.STRICT: {"txWalFlush": 1}}
     BULK_PATH = (

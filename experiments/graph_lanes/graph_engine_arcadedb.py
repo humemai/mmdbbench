@@ -39,7 +39,7 @@ import table_engines as tl  # noqa: E402
 DEPTH = data.MAX_DEPTH
 JAR_PIN = "==26.12.1"  # the ArcadeDB wheels at the pin of adapter_ci.ARCADEDB_SPEC
 SERVER_IMAGE = os.environ.get(
-    "KV_ARCADEDB_IMAGE", "arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035"
+    "KV_ARCADEDB_IMAGE", "arcadedata/arcadedb@sha256:6d1f66511614d59c8d696963eefb6be176bc65d23986df2c66d99871c02f4892"
 )  # the key-value lane's pin
 USER, PASSWORD, DB = "root", "graphlane-local-only", "graphlanes"
 TX_WAL_FLUSH = {bc.BOUNDED: 0, bc.STRICT: 1}

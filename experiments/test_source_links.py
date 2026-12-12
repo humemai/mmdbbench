@@ -18,10 +18,14 @@ OTHER_REPO = "benchmarks/python-bindings/"  # export_web._source_url links these
 
 def test_every_linked_source_is_a_file_the_repository_holds():
     with _landing() as (X, _results):
-        paths = {p for rel in X.SOURCES.values() for p in ([rel] if isinstance(rel, str) else rel)} | {X._SERVED_CLIENT_SOURCE}
+        paths = {p for rel in X.SOURCES.values() for p in ([rel] if isinstance(rel, str) else rel)} | {
+            X._SERVED_CLIENT_SOURCE
+        }
     linked = sorted(p for p in paths if "<" not in p and not p.startswith(OTHER_REPO))
     assert linked
-    tracked = subprocess.run(["git", "ls-files", "--", *linked], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    tracked = subprocess.run(
+        ["git", "ls-files", "--", *linked], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.split()
     assert sorted(tracked) == linked
 
 
@@ -35,7 +39,11 @@ def test_the_sparse_table_names_the_second_pass_its_warm_columns_come_from():
         table = _page(X)["tables"][0]
         assert "warm p50 ms" in table["columns"]
         # the served ArcadeDB arm of the table adds the benchmark's own HTTP client after them
-        assert X._source_paths(table) == [f"experiments/results/{X.FROZEN_NAME}", "experiments/results/sparse_mp_<pin>", X._SERVED_CLIENT_SOURCE]
+        assert X._source_paths(table) == [
+            f"experiments/results/{X.FROZEN_NAME}",
+            "experiments/results/sparse_mp_<pin>",
+            X._SERVED_CLIENT_SOURCE,
+        ]
 
 
 def test_a_sparse_table_with_no_second_pass_names_no_overlay():

@@ -51,7 +51,9 @@ def import_files(cname, db, files, cpus, strict, auth=()):
         for coll, p in procs.items():
             out = p.communicate()[0]
             if p.returncode:
-                raise RuntimeError(f"mongoimport of {coll} failed (exit {p.returncode}): {out.decode(errors='replace')[-300:]}")
+                raise RuntimeError(
+                    f"mongoimport of {coll} failed (exit {p.returncode}): {out.decode(errors='replace')[-300:]}"
+                )
     finally:
         for fh in handles:
             fh.close()

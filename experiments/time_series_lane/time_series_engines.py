@@ -123,7 +123,11 @@ class TsBase:
     def ddl(self, schema):
         out = []
         for m, (tags, fields) in schema.m.items():
-            cols = [f"{_q(t)} {self.TAG_TYPE}" for t in tags] + ['"time" BIGINT'] + [f"{_q(f)} {self.TYPES[k]}" for f, k in fields]
+            cols = (
+                [f"{_q(t)} {self.TAG_TYPE}" for t in tags]
+                + ['"time" BIGINT']
+                + [f"{_q(f)} {self.TYPES[k]}" for f, k in fields]
+            )
             out.append(f"CREATE TABLE {_q(m)} ({', '.join(cols)})")
         return out
 
@@ -214,9 +218,14 @@ class TsBase:
 class TsSQLite(TsBase, tl.SQLiteEngine):
     name = "sqlite"
     FILE = "time_series_lane.sqlite"
-    BULK_PATH = "executemany inside one transaction (SQLite has no bulk loader in its Python client), indexes created after"
+    BULK_PATH = (
+        "executemany inside one transaction (SQLite has no bulk loader in its Python client), indexes created after"
+    )
     DESIGN_ROW = "sqlite"
-    PRAGMA_SYNC = {bc.BOUNDED: "NORMAL", bc.STRICT: "FULL"}  # design 6.6: WAL with `synchronous=NORMAL` is `bounded`, `synchronous=FULL` is `strict`
+    PRAGMA_SYNC = {
+        bc.BOUNDED: "NORMAL",
+        bc.STRICT: "FULL",
+    }  # design 6.6: WAL with `synchronous=NORMAL` is `bounded`, `synchronous=FULL` is `strict`
 
     def open(self, store, run_dir, writable):
         if not self.fresh:
@@ -228,7 +237,9 @@ class TsSQLite(TsBase, tl.SQLiteEngine):
             self.sqlite3 = sqlite3
             self.cx = sqlite3.connect(os.path.join(run_dir, self.FILE), isolation_level=None)
             self.cx.execute("PRAGMA journal_mode=WAL")
-        self.cx.execute(f"PRAGMA synchronous={self.PRAGMA_SYNC[self.durability]}")  # the class, set explicitly and read back (`settings`)
+        self.cx.execute(
+            f"PRAGMA synchronous={self.PRAGMA_SYNC[self.durability]}"
+        )  # the class, set explicitly and read back (`settings`)
 
     def expected_settings(self):
         return {"synchronous": self.PRAGMA_SYNC[self.durability]}
@@ -259,7 +270,9 @@ class TsSQLite(TsBase, tl.SQLiteEngine):
         self.sqlite3 = sqlite3
         self.cx = sqlite3.connect(path, isolation_level=None)
         self.cx.execute("PRAGMA journal_mode=WAL")
-        self.cx.execute(f"PRAGMA synchronous={self.PRAGMA_SYNC[self.durability]}")  # the class, set explicitly (the load commits once at its end)
+        self.cx.execute(
+            f"PRAGMA synchronous={self.PRAGMA_SYNC[self.durability]}"
+        )  # the class, set explicitly (the load commits once at its end)
         t0 = time.time()
         self.create_schema(prep[0], with_indexes=False)
         info = self.ingest(prep)
@@ -268,7 +281,13 @@ class TsSQLite(TsBase, tl.SQLiteEngine):
         build = time.time() - t0
         counts = self.counts()
         self.close()
-        return {"build_s": build, "rows": counts, "store_bytes": os.path.getsize(path), "bulk_path": info["path"], "indexes": self.index_plan()}
+        return {
+            "build_s": build,
+            "rows": counts,
+            "store_bytes": os.path.getsize(path),
+            "bulk_path": info["path"],
+            "indexes": self.index_plan(),
+        }
 
 
 # ---------------------------------------------------------------- DuckDB
@@ -296,7 +315,11 @@ class TsDuckDB(TsBase, tl.DuckDBEngine):
         rows = self.cx.execute(
             "SELECT name, value FROM duckdb_settings() WHERE name ILIKE '%wal%' OR name ILIKE '%sync%' OR name ILIKE '%checkpoint%' ORDER BY name"
         ).fetchall()
-        return {"fsync": "at commit, not configurable", "duckdb_settings": {n: v for n, v in rows}, "class_flag": self.class_flag()}
+        return {
+            "fsync": "at commit, not configurable",
+            "duckdb_settings": {n: v for n, v in rows},
+            "class_flag": self.class_flag(),
+        }
 
     def bulk_prepare(self, prep, run_dir):
         t0 = time.perf_counter()
@@ -342,7 +365,13 @@ class TsDuckDB(TsBase, tl.DuckDBEngine):
         counts = self.counts()
         self.close()
         shutil.rmtree(tmp, ignore_errors=True)
-        return {"build_s": build, "rows": counts, "store_bytes": os.path.getsize(path), "bulk_path": info["path"], "indexes": self.index_plan()}
+        return {
+            "build_s": build,
+            "rows": counts,
+            "store_bytes": os.path.getsize(path),
+            "bulk_path": info["path"],
+            "indexes": self.index_plan(),
+        }
 
 
 # ---------------------------------------------------------------- PostgreSQL (a container, plain tables)
@@ -384,7 +413,9 @@ class TsPostgres(TsBase, tl.PostgresEngine):
         return ("-c", f"synchronous_commit={self.CLASS_SETTINGS[self.durability]['synchronous_commit']}")
 
     def _connect(self):
-        return self.psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True)
+        return self.psycopg.connect(
+            host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True
+        )
 
     def _create_db(self, cx0):
         cx0.execute(f"CREATE DATABASE {self.DBNAME}")
@@ -428,7 +459,13 @@ class TsPostgres(TsBase, tl.PostgresEngine):
         self.cname = None
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
-        return {"build_s": build, "rows": counts, "volume": vol, "bulk_path": info["path"], "indexes": self.index_plan()}
+        return {
+            "build_s": build,
+            "rows": counts,
+            "volume": vol,
+            "bulk_path": info["path"],
+            "indexes": self.index_plan(),
+        }
 
     def open(self, store, run_dir, writable):
         if not self.fresh:
@@ -443,14 +480,22 @@ class TsPostgres(TsBase, tl.PostgresEngine):
 
     def durability_readback(self):
         s = self.settings()
-        return {"synchronous_commit": s["synchronous_commit"], "fsync": s["fsync"], "wal_writer_delay": s["wal_writer_delay"], "class_flag": self.class_flag()}
+        return {
+            "synchronous_commit": s["synchronous_commit"],
+            "fsync": s["fsync"],
+            "wal_writer_delay": s["wal_writer_delay"],
+            "class_flag": self.class_flag(),
+        }
 
     def sql(self, qid, binding):
         import decimal
 
         text = sql_text(qid, binding, self.cpu_fields())
         # no parameters at all: psycopg reads a `%` of the text as a placeholder when a parameter list is passed, and the bucket is `"time" - ("time" % width)`
-        return [tuple(float(v) if isinstance(v, decimal.Decimal) else v for v in r) for r in self.cx.execute(text).fetchall()]
+        return [
+            tuple(float(v) if isinstance(v, decimal.Decimal) else v for v in r)
+            for r in self.cx.execute(text).fetchall()
+        ]
 
     run_stats_cgroup = tl.PostgresEngine.run_stats
 
@@ -461,11 +506,10 @@ class TsPostgres(TsBase, tl.PostgresEngine):
 # ---------------------------------------------------------------- TimescaleDB (PostgreSQL with the extension; the same SQL on a hypertable)
 
 TIMESCALE_IMAGE = os.environ.get(
-    "TSLANE_TIMESCALE_IMAGE", "timescale/timescaledb@sha256:26e20a5e5a7ab6bec7ff217a52ffe21c9f4799603816718b2a573e7be839d8b4"
+    "TSLANE_TIMESCALE_IMAGE",
+    "timescale/timescaledb@sha256:26e20a5e5a7ab6bec7ff217a52ffe21c9f4799603816718b2a573e7be839d8b4",
 )  # 2.31.0-pg18, the pin of COMPARATORS.md
-HYPERTABLE_CHUNK_S = (
-    43200  # 12 hours in epoch seconds, the chunk interval of TSBS's own TimescaleDB loader (`-chunk-time 12h`); `time` is a BIGINT of epoch seconds here
-)
+HYPERTABLE_CHUNK_S = 43200  # 12 hours in epoch seconds, the chunk interval of TSBS's own TimescaleDB loader (`-chunk-time 12h`); `time` is a BIGINT of epoch seconds here
 
 
 class TsTimescale(TsPostgres):
@@ -527,11 +571,22 @@ class TsTimescale(TsPostgres):
         deadline = time.time() + 180
         while True:
             try:
-                cx = psycopg.connect(host="127.0.0.1", port=port, user="postgres", password="bench", dbname="postgres", autocommit=True, connect_timeout=3)
+                cx = psycopg.connect(
+                    host="127.0.0.1",
+                    port=port,
+                    user="postgres",
+                    password="bench",
+                    dbname="postgres",
+                    autocommit=True,
+                    connect_timeout=3,
+                )
                 break
             except Exception:
                 if time.time() > deadline:
-                    raise RuntimeError("timescaledb did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "timescaledb did not start: "
+                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(0.5)
         self.port = port
         return cx
@@ -539,11 +594,16 @@ class TsTimescale(TsPostgres):
     def ddl(self, schema):
         out = ["CREATE EXTENSION IF NOT EXISTS timescaledb"]
         for stmt, m in zip(TsBase.ddl(self, schema), schema.m):
-            out += [stmt, f"SELECT create_hypertable('{_q(m)}', by_range('time', {HYPERTABLE_CHUNK_S}), create_default_indexes => false)"]
+            out += [
+                stmt,
+                f"SELECT create_hypertable('{_q(m)}', by_range('time', {HYPERTABLE_CHUNK_S}), create_default_indexes => false)",
+            ]
         return out
 
     def index_plan(self):
-        return [f"every measurement is a hypertable on `time` with chunks of {HYPERTABLE_CHUNK_S} s (12 hours), no default index"] + TsBase.index_plan(self)
+        return [
+            f"every measurement is a hypertable on `time` with chunks of {HYPERTABLE_CHUNK_S} s (12 hours), no default index"
+        ] + TsBase.index_plan(self)
 
     def create_schema(self, schema, with_indexes):
         super().create_schema(schema, with_indexes)
@@ -555,11 +615,18 @@ class TsTimescale(TsPostgres):
 
     def version(self):
         ext = self.cx.execute("SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'").fetchone()[0]
-        return f"timescaledb {ext} on postgresql " + self.cx.execute("SHOW server_version").fetchone()[0] + " image " + self.IMAGE.split("@")[-1][:19]
+        return (
+            f"timescaledb {ext} on postgresql "
+            + self.cx.execute("SHOW server_version").fetchone()[0]
+            + " image "
+            + self.IMAGE.split("@")[-1][:19]
+        )
 
     def hypertables(self):
         """The hypertables the engine reports, read back (a measurement that is a plain table would be a silent PostgreSQL row under this name)."""
-        return sorted(r[0] for r in self.cx.execute("SELECT hypertable_name FROM timescaledb_information.hypertables").fetchall())
+        return sorted(
+            r[0] for r in self.cx.execute("SELECT hypertable_name FROM timescaledb_information.hypertables").fetchall()
+        )
 
 
 # ---------------------------------------------------------------- QuestDB (a container, its own SQL: designated timestamp, SAMPLE BY, LATEST ON)
@@ -668,11 +735,22 @@ class TsQuestDB(TsPostgres):
                 return cx
             except Exception:
                 if time.time() > deadline:
-                    raise RuntimeError("questdb did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "questdb did not start: "
+                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(0.5)
 
     def _connect(self):
-        return self.psycopg.connect(host="127.0.0.1", port=self.port, user="admin", password="quest", dbname="qdb", autocommit=True, connect_timeout=3)
+        return self.psycopg.connect(
+            host="127.0.0.1",
+            port=self.port,
+            user="admin",
+            password="quest",
+            dbname="qdb",
+            autocommit=True,
+            connect_timeout=3,
+        )
 
     def _create_db(self, cx0):
         self.cx = cx0  # QuestDB has one database; the connection that proved the start is the working connection
@@ -769,7 +847,9 @@ class TsQuestDB(TsPostgres):
         out = []
         for r in rows:
             tg = ",".join(f"{t}={_ilp_escape(v)}" for t, v in zip(tags, r[:nt]))
-            fl = [f"{self.TIME_COL}={int(r[nt])}i"] + [f"{f}={int(v)}i" if k == "i" else f"{f}={float(v)!r}" for (f, k), v in zip(fields, r[nt + 1 :])]
+            fl = [f"{self.TIME_COL}={int(r[nt])}i"] + [
+                f"{f}={int(v)}i" if k == "i" else f"{f}={float(v)!r}" for (f, k), v in zip(fields, r[nt + 1 :])
+            ]
             out.append(f"{m},{tg} {','.join(fl)} {int(r[nt]) * 1_000_000_000}")
         return "\n".join(out) + "\n"
 
@@ -791,7 +871,12 @@ class TsQuestDB(TsPostgres):
                 self._post(self._lines(schema, m, rows).encode())
         t0 = time.perf_counter()
         self.wait_applied()
-        return {"path": self.BULK_PATH, "batches": len(batches), "index_build_s": 0.0, "wal_apply_wait_s": time.perf_counter() - t0}
+        return {
+            "path": self.BULK_PATH,
+            "batches": len(batches),
+            "index_build_s": 0.0,
+            "wal_apply_wait_s": time.perf_counter() - t0,
+        }
 
     def load(self, data_dir, store):
         import json
@@ -814,11 +899,22 @@ class TsQuestDB(TsPostgres):
         self.cname = None
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
-        return {"build_s": build, "rows": counts, "volume": vol, "bulk_path": info["path"], "indexes": self.index_plan()}
+        return {
+            "build_s": build,
+            "rows": counts,
+            "volume": vol,
+            "bulk_path": info["path"],
+            "indexes": self.index_plan(),
+        }
 
     # -- state and class
     def version(self):
-        return "questdb " + str(self.cx.execute("SELECT build()").fetchone()[0])[:100] + " image " + self.IMAGE.split("@")[-1][:19]
+        return (
+            "questdb "
+            + str(self.cx.execute("SELECT build()").fetchone()[0])[:100]
+            + " image "
+            + self.IMAGE.split("@")[-1][:19]
+        )
 
     def settings(self):
         cur = self.cx.execute("SHOW PARAMETERS")
@@ -837,7 +933,11 @@ class TsQuestDB(TsPostgres):
         mets = [_q(m) for m in b.get("metrics", [])]
         hosts = ", ".join("'" + _q(h) + "'" for h in b.get("hosts", []))
         hp = f"{HOST_COL} IN ({hosts})" if spec["hosts"] != "all" else ""
-        win = f"ts >= cast({int(b['start']) * 1_000_000} as timestamp) AND ts < cast({int(b['end']) * 1_000_000} as timestamp)" if "start" in b else ""
+        win = (
+            f"ts >= cast({int(b['start']) * 1_000_000} as timestamp) AND ts < cast({int(b['end']) * 1_000_000} as timestamp)"
+            if "start" in b
+            else ""
+        )
         where = " AND ".join(x for x in (hp, win) if x)
         where = f" WHERE {where}" if where else ""
         w = spec.get("bucket")
@@ -869,7 +969,8 @@ class TsQuestDB(TsPostgres):
 
 # Design 3.8: the generator cannot produce three query types for CrateDB (it exits with an error), so for that engine they are `cannot`, and the cell says so.
 CRATE_CANNOT = {
-    q: "the TSBS query generator exits with an error for this query type on CrateDB (design 3.8)" for q in ("cpu-max-all-1", "cpu-max-all-8", "high-cpu-all")
+    q: "the TSBS query generator exits with an error for this query type on CrateDB (design 3.8)"
+    for q in ("cpu-max-all-1", "cpu-max-all-8", "high-cpu-all")
 }
 
 
@@ -918,14 +1019,20 @@ class TsCrateDB(TsBase, tc.CrateEngine):
 
     def _with(self):
         want = self.CLASS_SETTINGS[self.durability]
-        sync = f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'" if "translog.sync_interval_ms" in want else ""
+        sync = (
+            f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'"
+            if "translog.sync_interval_ms" in want
+            else ""
+        )
         return f"number_of_replicas = 0, \"translog.durability\" = '{want['translog.durability']}'{sync}"
 
     def ddl(self, schema):
         out = []
         for m, (tags, fields) in schema.m.items():
             cols = [f"{_q(t)} TEXT" for t in tags] + ['"time" BIGINT'] + [f"{_q(f)} {self.TYPES[k]}" for f, k in fields]
-            out.append(f"CREATE TABLE {_q(m)} ({', '.join(cols)}) CLUSTERED INTO {tc.cpu_count(self.cpus)} SHARDS WITH ({self._with()})")
+            out.append(
+                f"CREATE TABLE {_q(m)} ({', '.join(cols)}) CLUSTERED INTO {tc.cpu_count(self.cpus)} SHARDS WITH ({self._with()})"
+            )
         return out
 
     def create_schema(self, schema, with_indexes):
@@ -976,7 +1083,13 @@ class TsCrateDB(TsBase, tc.CrateEngine):
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
-        return {"build_s": build, "rows": counts, "volume": vol, "bulk_path": info["path"], "indexes": self.index_plan()}
+        return {
+            "build_s": build,
+            "rows": counts,
+            "volume": vol,
+            "bulk_path": info["path"],
+            "indexes": self.index_plan(),
+        }
 
     def open(self, store, run_dir, writable):
         import json
@@ -1020,11 +1133,19 @@ class TsCrateDB(TsBase, tc.CrateEngine):
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
         self._wait_green()
-        self.cur.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = 'doc' AND table_type = 'BASE TABLE' ORDER BY table_name")
+        self.cur.execute(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'doc' AND table_type = 'BASE TABLE' ORDER BY table_name"
+        )
         want = self.CLASS_SETTINGS[self.durability]
-        sync = f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'" if "translog.sync_interval_ms" in want else ""
+        sync = (
+            f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'"
+            if "translog.sync_interval_ms" in want
+            else ""
+        )
         for (t,) in self.cur.fetchall():  # the class, set explicitly on the clone and read back by `settings()`
-            self.cur.execute(f"ALTER TABLE {_q(t)} SET (\"translog.durability\" = '{want['translog.durability']}'{sync})")
+            self.cur.execute(
+                f"ALTER TABLE {_q(t)} SET (\"translog.durability\" = '{want['translog.durability']}'{sync})"
+            )
         self._wait_green()
 
     def expected_settings(self):
@@ -1032,11 +1153,17 @@ class TsCrateDB(TsBase, tc.CrateEngine):
 
     def settings(self):
         s = tc.CrateEngine.settings(self)
-        return {"translog.durability": s["translog.durability"], "translog.sync_interval_ms": s["translog.sync_interval_ms"], "replicas": s["replicas"]}
+        return {
+            "translog.durability": s["translog.durability"],
+            "translog.sync_interval_ms": s["translog.sync_interval_ms"],
+            "replicas": s["replicas"],
+        }
 
     def durability_readback(self):
         s = self.settings()
-        return {k: s[k] for k in ("translog.durability", "translog.sync_interval_ms")} | {"class_flag": self.class_flag()}
+        return {k: s[k] for k in ("translog.durability", "translog.sync_interval_ms")} | {
+            "class_flag": self.class_flag()
+        }
 
     run_stats_cgroup = tl.PostgresEngine.run_stats
 
@@ -1067,7 +1194,9 @@ def surql_text(qid, b, fields):
     bucket = f"math::floor(time / {w}) * {w}"
     if kind == "groupby":
         aggs = ", ".join(f"math::max({m}) AS a{i}" for i, m in enumerate(mets))
-        return f"SELECT {bucket} AS bucket, {aggs} FROM cpu{where} GROUP BY bucket ORDER BY bucket", ["bucket"] + [f"a{i}" for i in range(len(mets))]
+        return f"SELECT {bucket} AS bucket, {aggs} FROM cpu{where} GROUP BY bucket ORDER BY bucket", ["bucket"] + [
+            f"a{i}" for i in range(len(mets))
+        ]
     if kind == "double":
         aggs = ", ".join(f"math::mean({m}) AS a{i}" for i, m in enumerate(mets))
         return (
@@ -1177,12 +1306,22 @@ class SurrealTsMixin:
         cols = [HOST_COL, "time"] + [_q(f) for f in self.cpu_fields()]
         out = []
         for h in sorted(r[HOST_COL] for r in self.q(f"SELECT {HOST_COL} FROM cpu GROUP BY {HOST_COL}")):
-            for r in self.q(f"SELECT {', '.join(cols)} FROM cpu WHERE {HOST_COL} = $h ORDER BY time DESC LIMIT 1", {"h": h}):
+            for r in self.q(
+                f"SELECT {', '.join(cols)} FROM cpu WHERE {HOST_COL} = $h ORDER BY time DESC LIMIT 1", {"h": h}
+            ):
                 out.append(tuple(r.get(c) for c in cols))
         return out
 
     FORMS = {"lastpoint": ["sql", "lastpoint_per_host"]}
-    SCAN_CELLS = {"cpu-max-all-1", "cpu-max-all-8", "double-groupby-1", "double-groupby-5", "double-groupby-all", "high-cpu-all", "groupby-orderby-limit"}
+    SCAN_CELLS = {
+        "cpu-max-all-1",
+        "cpu-max-all-8",
+        "double-groupby-1",
+        "double-groupby-5",
+        "double-groupby-all",
+        "high-cpu-all",
+        "groupby-orderby-limit",
+    }
 
 
 class TsSurrealEmbedded(SurrealTsMixin, TsBase, tl.Engine):
@@ -1196,9 +1335,7 @@ class TsSurrealEmbedded(SurrealTsMixin, TsBase, tl.Engine):
     DESIGN_ROW = "surrealdb_embedded"
     INDEX_BEFORE_LOAD = True
     CLASS_SETTINGS = {bc.BOUNDED: {"sync": "1s"}, bc.STRICT: {"sync": "every"}}
-    BULK_PATH = (
-        "`INSERT INTO t $docs RETURN NONE` through the SDK, 1,000 documents per statement, record id = row number; the two indexes defined before the load"
-    )
+    BULK_PATH = "`INSERT INTO t $docs RETURN NONE` through the SDK, 1,000 documents per statement, record id = row number; the two indexes defined before the load"
     DIRNAME = "time_series_surrealkv"
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
@@ -1209,7 +1346,11 @@ class TsSurrealEmbedded(SurrealTsMixin, TsBase, tl.Engine):
     def unavailable_reason(cls):
         import importlib.util
 
-        return None if importlib.util.find_spec("surrealdb") else "the surrealdb package is not installed in this environment"
+        return (
+            None
+            if importlib.util.find_spec("surrealdb")
+            else "the surrealdb package is not installed in this environment"
+        )
 
     def index_plan(self):
         return [
@@ -1220,7 +1361,9 @@ class TsSurrealEmbedded(SurrealTsMixin, TsBase, tl.Engine):
         import surreal_common
         from surrealdb import Surreal
 
-        self._opened_url = surreal_common.with_sync("surrealkv://" + path, self.durability)  # read by the core when the store opens, read back by `settings`
+        self._opened_url = surreal_common.with_sync(
+            "surrealkv://" + path, self.durability
+        )  # read by the core when the store opens, read back by `settings`
         self.db = self.cx = Surreal(self._opened_url)
         self.db.use("bench", "timeseries")
 
@@ -1382,7 +1525,11 @@ class TsSurrealServer(SurrealTsMixin, TsBase, tse.SurrealEngine):
 
     def durability_readback(self):
         s = self.settings()
-        return {"sync_mode": s["sync_mode"], "wal_flush_interval_ms": s["wal_flush_interval_ms"], "class_flag": self.class_flag()}
+        return {
+            "sync_mode": s["sync_mode"],
+            "wal_flush_interval_ms": s["wal_flush_interval_ms"],
+            "class_flag": self.class_flag(),
+        }
 
     def run_stats(self):
         return {**TsBase.run_stats(self), **tse.SurrealEngine.run_stats(self)}
@@ -1424,10 +1571,16 @@ def aql_text(qid, b, fields):
     if kind == "double":
         aggs = ", ".join(f"a{i} = AVERAGE({_a(m)})" for i, m in enumerate(mets))
         ret = ", ".join(["bucket", "host"] + [f"a{i}" for i in range(len(mets))])
-        return f"FOR d IN cpu{flt()} COLLECT bucket = {bucket}, host = d.hostname AGGREGATE {aggs} SORT bucket, host RETURN [{ret}]", bind
+        return (
+            f"FOR d IN cpu{flt()} COLLECT bucket = {bucket}, host = d.hostname AGGREGATE {aggs} SORT bucket, host RETURN [{ret}]",
+            bind,
+        )
     if kind == "high":
         cols = ", ".join([_a(HOST_COL), _a("time")] + [_a(f) for f in fields])
-        return f"FOR d IN cpu{flt([_a('usage_user') + ' > ' + repr(float(spec['threshold']))])} SORT d.hostname, d.`time` RETURN [{cols}]", bind
+        return (
+            f"FOR d IN cpu{flt([_a('usage_user') + ' > ' + repr(float(spec['threshold']))])} SORT d.hostname, d.`time` RETURN [{cols}]",
+            bind,
+        )
     if kind == "last":
         cols = ", ".join(["x." + c for c in ["hostname", "`time`"] + ["`" + _q(f) + "`" for f in fields]])
         # the LIMIT is inside a subquery: after a nested FOR it would cut the whole stream, not one host
@@ -1491,7 +1644,9 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
         return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
 
     def index_plan(self):
-        return ["every measurement: persistent indexes on (hostname, time) and on (time), created after the load, inside the clock of the load"]
+        return [
+            "every measurement: persistent indexes on (hostname, time) and on (time), created after the load, inside the clock of the load"
+        ]
 
     def _connect(self):
         self.db = self.client.db(self.DBNAME, username="root", password=tar.PASSWORD, verify=True)
@@ -1614,7 +1769,9 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
         self._connect()
-        for c in self.db.collections():  # the class of the run, set explicitly on every collection and read back by `settings()`
+        for c in (
+            self.db.collections()
+        ):  # the class of the run, set explicitly on every collection and read back by `settings()`
             if not c["system"]:
                 self.db.collection(c["name"]).configure(sync=self._sync())
 
@@ -1640,7 +1797,9 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
         text, bind = aql_text(qid, binding, self.cpu_fields())
         spec = data.QUERIES[qid]
         rows = self.aql(text, **bind)
-        if spec.get("bucket"):  # the bucket is the first column; a whole-valued double is the integer the other engines return
+        if spec.get(
+            "bucket"
+        ):  # the bucket is the first column; a whole-valued double is the integer the other engines return
             rows = [[_int_if_whole(r[0])] + list(r[1:]) for r in rows]
         return [tuple(r) for r in rows]
 
@@ -1720,7 +1879,9 @@ class ArcadeTsSql:
         for m, (tags, fields) in schema.m.items():
             cols = ", ".join(f"{_q(t)} STRING" for t in tags)
             fl = ", ".join(f"{_q(f)} {self.TYPES[k]}" for f, k in fields)
-            out.append(f"CREATE TIMESERIES TYPE {_q(m)} TIMESTAMP ts" + (f" TAGS ({cols})" if cols else "") + f" FIELDS ({fl})")
+            out.append(
+                f"CREATE TIMESERIES TYPE {_q(m)} TIMESTAMP ts" + (f" TAGS ({cols})" if cols else "") + f" FIELDS ({fl})"
+            )
         return out
 
     def create_indexes(self, schema):
@@ -1753,12 +1914,20 @@ class ArcadeTsSql:
             return f"SELECT {sel([bucket] + [f'max({m})' for m in mets])} FROM cpu{where} GROUP BY c0 ORDER BY c0", (0,)
         if kind == "double":
             where = " WHERE " + " AND ".join(conds) if conds else ""
-            return (f"SELECT {sel([bucket, HOST_COL] + [f'avg({m})' for m in mets])} FROM cpu{where} GROUP BY c0, c1 ORDER BY c0, c1"), (0,)
+            return (
+                f"SELECT {sel([bucket, HOST_COL] + [f'avg({m})' for m in mets])} FROM cpu{where} GROUP BY c0, c1 ORDER BY c0, c1"
+            ), (0,)
         if kind == "high":
             conds.append(f"usage_user > {spec['threshold']}")
-            return f"SELECT {sel([HOST_COL, 'ts'] + [_q(f) for f in fields])} FROM cpu WHERE {' AND '.join(conds)} ORDER BY c0, c1", (1,)
+            return (
+                f"SELECT {sel([HOST_COL, 'ts'] + [_q(f) for f in fields])} FROM cpu WHERE {' AND '.join(conds)} ORDER BY c0, c1",
+                (1,),
+            )
         if kind == "last":
-            return f"SELECT {sel([HOST_COL, 'max(ts)'] + [f'ts.last({_q(f)}, ts)' for f in fields])} FROM cpu GROUP BY c0 ORDER BY c0", (1,)
+            return (
+                f"SELECT {sel([HOST_COL, 'max(ts)'] + [f'ts.last({_q(f)}, ts)' for f in fields])} FROM cpu GROUP BY c0 ORDER BY c0",
+                (1,),
+            )
         if kind == "toplimit":
             return (
                 f"SELECT {sel([bucket, f'max({mets[0]})'])} FROM cpu WHERE ts < {int(b['end']) * 1000} GROUP BY c0 ORDER BY c0 DESC LIMIT {spec['limit']}"
@@ -1793,7 +1962,9 @@ class ArcadeTsSql:
                 )
                 n = len(tags) + 1 + len(fields)
                 for a in range(lo, hi + 1, self.STATE_WINDOW_S):
-                    for r in self.rows(f"SELECT {cols} FROM {m} WHERE ts >= {a * 1000} AND ts < {(a + self.STATE_WINDOW_S) * 1000}"):
+                    for r in self.rows(
+                        f"SELECT {cols} FROM {m} WHERE ts >= {a * 1000} AND ts < {(a + self.STATE_WINDOW_S) * 1000}"
+                    ):
                         row = [r[f"c{i}"] for i in range(n)]
                         row[len(tags)] = _arcade_epoch(row[len(tags)])
                         d.add(tuple(row))
@@ -1814,7 +1985,10 @@ class ArcadeTsSql:
 
     def is_syntax_error(self, exc):
         m = str(exc).lower()
-        return any(w in m for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported"))
+        return any(
+            w in m
+            for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported")
+        )
 
 
 class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
@@ -1839,7 +2013,11 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
     def unavailable_reason(cls):
         import importlib.util
 
-        return None if importlib.util.find_spec("arcadedb") else "the `arcadedb-jvm` package is not installed in this environment"
+        return (
+            None
+            if importlib.util.find_spec("arcadedb")
+            else "the `arcadedb-jvm` package is not installed in this environment"
+        )
 
     def _lib(self):
         import _arcadedb_import
@@ -1848,7 +2026,12 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
         return _arcadedb_import.load()
 
     def _kw(self):
-        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": f"-Darcadedb.txWalFlush={ARCADE_TX_WAL_FLUSH[self.durability]}"}}
+        return {
+            "jvm_kwargs": {
+                "heap_size": f"{max(1, int(self.mem_gb * 0.75))}g",
+                "jvm_args": f"-Darcadedb.txWalFlush={ARCADE_TX_WAL_FLUSH[self.durability]}",
+            }
+        }
 
     def exec(self, sql, params=()):
         self.db.command("sql", sql)
@@ -1857,7 +2040,9 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
         return self.db.query("sql", sql).to_list()
 
     def types_text(self):
-        return str(self.db.query("sql", "SELECT FROM schema:types").to_json_list())  # the nested shards are text in the embedded result
+        return str(
+            self.db.query("sql", "SELECT FROM schema:types").to_json_list()
+        )  # the nested shards are text in the embedded result
 
     def ingest_bulk(self, schema, batches, run_dir):
         import numpy as np
@@ -1869,7 +2054,10 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
                 nt = len(tags)
                 cols = list(zip(*rows))
                 args = [np.asarray(cols[nt], dtype=np.int64) * 1000] + [list(c) for c in cols[:nt]]
-                args += [np.asarray(cols[nt + 1 + i], dtype=np.int64 if k == "i" else np.float64) for i, (_, k) in enumerate(fields)]
+                args += [
+                    np.asarray(cols[nt + 1 + i], dtype=np.int64 if k == "i" else np.float64)
+                    for i, (_, k) in enumerate(fields)
+                ]
                 ex.append_samples(m, *args)
         ex.wait_completion()
         return {"path": self.BULK_PATH, "batches": len(batches), "index_build_s": 0.0}
@@ -1933,7 +2121,11 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
         return {"txWalFlush": _arcade_wal_flush(row["settings"]), "heap": f"{max(1, int(self.mem_gb * 0.75))}g"}
 
     def durability_readback(self):
-        return {"txWalFlush": self.settings()["txWalFlush"], "applied_by": getattr(self, "applied_by", None), "class_flag": self.class_flag()}
+        return {
+            "txWalFlush": self.settings()["txWalFlush"],
+            "applied_by": getattr(self, "applied_by", None),
+            "class_flag": self.class_flag(),
+        }
 
     def probe_prepare(self):
         self.db.command("sql", "CREATE TIMESERIES TYPE ck TIMESTAMP ts TAGS (h STRING) FIELDS (x LONG)")
@@ -1956,7 +2148,9 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
     IMAGE = "arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035"  # the pin of the key-value lane (key_value_engines.KVArcadeServer.IMAGE)
     USER, PASSWORD = "root", "tslane-local-only"
     CLASS_SETTINGS = {bc.BOUNDED: {"txWalFlush": 0}, bc.STRICT: {"txWalFlush": 1}}
-    BULK_PATH = "`POST /api/v1/ts/<db>/write?precision=s` with InfluxDB line protocol, 10,000 lines per request; no index step"
+    BULK_PATH = (
+        "`POST /api/v1/ts/<db>/write?precision=s` with InfluxDB line protocol, 10,000 lines per request; no index step"
+    )
     LINES = 10_000
     LIMIT = 2_000_000
 
@@ -2027,7 +2221,10 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
             except Exception:  # noqa: BLE001
                 pass
             if time.time() > deadline:
-                raise RuntimeError("the ArcadeDB server did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                raise RuntimeError(
+                    "the ArcadeDB server did not start: "
+                    + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                )
             time.sleep(0.5)
         self.http = requests.Session()
         self.http.auth = (self.USER, self.PASSWORD)
@@ -2182,13 +2379,21 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
 
     def version(self):
         r = self.http.get(self.url_ + "/api/v1/server?mode=basic")
-        return "arcadedb server " + str(r.json().get("version", self.IMAGE))[:40] if r.status_code < 300 else "arcadedb server " + self.IMAGE
+        return (
+            "arcadedb server " + str(r.json().get("version", self.IMAGE))[:40]
+            if r.status_code < 300
+            else "arcadedb server " + self.IMAGE
+        )
 
     def settings(self):
         return {"txWalFlush": _arcade_wal_flush(self.rows("SELECT settings FROM schema:database")[0]["settings"])}
 
     def durability_readback(self):
-        return {"txWalFlush": self.settings()["txWalFlush"], "applied_by": getattr(self, "applied_by", None), "class_flag": self.class_flag()}
+        return {
+            "txWalFlush": self.settings()["txWalFlush"],
+            "applied_by": getattr(self, "applied_by", None),
+            "class_flag": self.class_flag(),
+        }
 
 
 # ---------------------------------------------------------------- the roster's other engines

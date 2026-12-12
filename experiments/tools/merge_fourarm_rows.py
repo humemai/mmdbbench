@@ -30,7 +30,9 @@ import subprocess
 import sys
 import tempfile
 
-PULL = os.environ.get("BENCH_FOURARM_PULL", "~/fourarm-wt/jvm:~/fourarm-wt/native:~/fourarm-catchup-wt/jvm:~/fourarm-catchup-wt/native").split(":")
+PULL = os.environ.get(
+    "BENCH_FOURARM_PULL", "~/fourarm-wt/jvm:~/fourarm-wt/native:~/fourarm-catchup-wt/jvm:~/fourarm-catchup-wt/native"
+).split(":")
 HOST = os.environ.get("BENCH_LAND_HOST", "mini")
 RESULTS = os.environ.get("BENCH_FOURARM_RESULTS", "experiments/results")
 
@@ -71,10 +73,18 @@ def merge(paths, dropped=None):
                 order.append(rid)
             clean = not r.get("error")
             cur = best.get(rid)
-            if cur is None or clean or not cur[0]:  # a clean row always replaces; an error row replaces only another error row
+            if (
+                cur is None or clean or not cur[0]
+            ):  # a clean row always replaces; an error row replaces only another error row
                 if cur is not None and dropped is not None:
                     dropped.append(
-                        (cur[1], r, "a row superseded by a later clean row of the same key" if clean else "an error row superseded by a later error row")
+                        (
+                            cur[1],
+                            r,
+                            "a row superseded by a later clean row of the same key"
+                            if clean
+                            else "an error row superseded by a later error row",
+                        )
                     )
                 best[rid] = (clean, r)
             elif dropped is not None:
@@ -88,8 +98,16 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True)
     ap.add_argument("--pull", metavar="PIN9")
-    ap.add_argument("--rows-name", default="runs_page_{pin}_2611.jsonl", help="the rows file name in each worktree, {pin} filled from --pull")
-    ap.add_argument("--worktrees", default="", help="colon-separated worktrees to pull from, instead of the four four-arm directories")
+    ap.add_argument(
+        "--rows-name",
+        default="runs_page_{pin}_2611.jsonl",
+        help="the rows file name in each worktree, {pin} filled from --pull",
+    )
+    ap.add_argument(
+        "--worktrees",
+        default="",
+        help="colon-separated worktrees to pull from, instead of the four four-arm directories",
+    )
     ap.add_argument("sources", nargs="*")
     a = ap.parse_args()
     srcs = list(a.sources)
@@ -116,7 +134,12 @@ def main():
 
         bad = G.drop_problems(pairs)
         if bad:
-            sys.exit("REFUSING: the merge would drop " + str(len(bad)) + " row(s) that are not a retry of one row:\n  " + "\n  ".join(bad[:10]))
+            sys.exit(
+                "REFUSING: the merge would drop "
+                + str(len(bad))
+                + " row(s) that are not a retry of one row:\n  "
+                + "\n  ".join(bad[:10])
+            )
         sha = G.write_dropped(a.out + ".dropped_rows.jsonl", [G.drop_record(d, k, why) for d, k, why in pairs])
         print(f"dropped rows: {len(pairs)} listed in {a.out}.dropped_rows.jsonl, sha256 {sha}", file=sys.stderr)
         with open(a.out, "w") as f:

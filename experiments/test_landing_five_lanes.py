@@ -30,7 +30,13 @@ NEW, OLD = "c0ffee261", "a3a5d1245"
 def _env(**values):
     """The landing's environment with only what the test names; everything is put back."""
     with mock.patch.dict(os.environ):
-        for k in ("BENCH_ENGINE_COMMIT", "BENCH_LARGE_ENGINE_COMMIT", "BENCH_ENGINE_BACKEND", "BENCH_ONLY_LANES", "BENCH_MP_ARMS"):
+        for k in (
+            "BENCH_ENGINE_COMMIT",
+            "BENCH_LARGE_ENGINE_COMMIT",
+            "BENCH_ENGINE_BACKEND",
+            "BENCH_ONLY_LANES",
+            "BENCH_MP_ARMS",
+        ):
             os.environ.pop(k, None)
         os.environ.update(values)
         yield
@@ -39,10 +45,26 @@ def _env(**values):
 # ---------------------------------------------------------------------------------------------------- #207, the paper tables
 def _rows(lane, backend, build, scale, value=1.0, **extra):
     """Three repetitions of one arm. `build` None is a comparator, or a row from before the field."""
-    base = {"lane": lane, "backend": backend, "scale": scale, "workload": "oltp", "durability_class": "relaxed", **extra}
+    base = {
+        "lane": lane,
+        "backend": backend,
+        "scale": scale,
+        "workload": "oltp",
+        "durability_class": "relaxed",
+        **extra,
+    }
     if build:
         base["engine_backend"] = build
-    fields = ("hop1_p50_ms", "hop1_p99_ms", "hop2_p99_ms", "peak_owned_mib_sum", "ingest_pts_per_s", "q_last_ms", "q_range_ms", "q_global_ms")
+    fields = (
+        "hop1_p50_ms",
+        "hop1_p99_ms",
+        "hop2_p99_ms",
+        "peak_owned_mib_sum",
+        "ingest_pts_per_s",
+        "q_last_ms",
+        "q_range_ms",
+        "q_global_ms",
+    )
     return [{**base, "rep": i, **{f: value for f in fields}} for i in (1, 2, 3)]
 
 
@@ -56,7 +78,11 @@ def _written(table, rows, *patches):
         counted.append(len(rs))
         return real(rs, *a, **kw)
 
-    with _env(), mock.patch.object(M, "write", lambda name, body: got.__setitem__(name, body)), mock.patch.object(M, "mmm", counting):
+    with (
+        _env(),
+        mock.patch.object(M, "write", lambda name, body: got.__setitem__(name, body)),
+        mock.patch.object(M, "mmm", counting),
+    ):
         with _all(patches):
             getattr(M, table)(rows)
     (body,) = got.values()
@@ -136,7 +162,9 @@ def _figures(**env):
     if importlib.util.find_spec("matplotlib") is not None:
         stub = contextlib.nullcontext()
     else:
-        stub = mock.patch.dict(sys.modules, {n: mock.MagicMock() for n in ("matplotlib", "matplotlib.pyplot", "matplotlib.ticker")})
+        stub = mock.patch.dict(
+            sys.modules, {n: mock.MagicMock() for n in ("matplotlib", "matplotlib.pyplot", "matplotlib.ticker")}
+        )
     with stub, _env(**env):
         import make_paper_figures as F
 
@@ -165,7 +193,9 @@ def test_every_figure_row_and_the_sparse_rows_of_the_figures_come_from_one_build
     with (
         _figures() as F,
         mock.patch.object(M, "load_canonical", lambda: rows),
-        mock.patch.object(M, "_sparse_2681_rows", lambda arm="arcadedb_sparse_embedded", build=None: asked.append(build) or {}),
+        mock.patch.object(
+            M, "_sparse_2681_rows", lambda arm="arcadedb_sparse_embedded", build=None: asked.append(build) or {}
+        ),
     ):
         assert F.canonical() == [rows[1], rows[2]]
         F._sparse_rows_identity()
@@ -177,7 +207,10 @@ def test_the_figure_check_reads_the_table_row_of_the_figures_build_before_the_pl
     import make_paper_tables as M
 
     with _figures() as F, mock.patch.object(M, "load_canonical", lambda: [_arc("native"), _arc("jvm")]):
-        assert F._table_rows_of("t3_graph.tex", "ArcadeDB (emb) & SF10") == ["ArcadeDB (emb, JVM build) & SF10", "ArcadeDB (emb) & SF10"]
+        assert F._table_rows_of("t3_graph.tex", "ArcadeDB (emb) & SF10") == [
+            "ArcadeDB (emb, JVM build) & SF10",
+            "ArcadeDB (emb) & SF10",
+        ]
         assert F._table_rows_of("sparse", "ArcadeDB (emb, int8)")[0] == "ArcadeDB (emb, int8, JVM build)"
         assert F._table_rows_of("t5_dense_ts.tex", "ArcadeDB (emb, fp32)")[1] == "ArcadeDB (emb, fp32) [jvm]"
 
@@ -185,10 +218,29 @@ def test_the_figure_check_reads_the_table_row_of_the_figures_build_before_the_pl
 def _f4(F, comparator_rows, capsys):
     """Run f4 over one documents row with a comparator, ArcadeDB's small sparse rows, and `comparator_rows`; plotting is mocked."""
     docs = [
-        {"lane": "l1tpc", "scale": "tpch1", "workload": "oltp", "backend": b, "neworder_p50_ms": v} for b, v in (("arcadedb_embedded", 1.0), ("postgres", 2.0))
+        {"lane": "l1tpc", "scale": "tpch1", "workload": "oltp", "backend": b, "neworder_p50_ms": v}
+        for b, v in (("arcadedb_embedded", 1.0), ("postgres", 2.0))
     ]
-    ts = [{"lane": "l4", "scale": "ts100", "backend": "arcadedb_ts_native", "q_global_ms": 1.0, "q_last_ms": 1.0, "ingest_pts_per_s": 5.0}]
-    ours = [{"lane": "l3s", "scale": "small", "workload": "search", "backend": "arcadedb_sparse_embedded", "query_p50_ms": 1.0, "recall_at_10": 0.99}]
+    ts = [
+        {
+            "lane": "l4",
+            "scale": "ts100",
+            "backend": "arcadedb_ts_native",
+            "q_global_ms": 1.0,
+            "q_last_ms": 1.0,
+            "ingest_pts_per_s": 5.0,
+        }
+    ]
+    ours = [
+        {
+            "lane": "l3s",
+            "scale": "small",
+            "workload": "search",
+            "backend": "arcadedb_sparse_embedded",
+            "query_p50_ms": 1.0,
+            "recall_at_10": 0.99,
+        }
+    ]
     plt = mock.MagicMock()
     fig = mock.MagicMock()
     fig.get_figheight.return_value = 4.0
@@ -215,8 +267,20 @@ def test_a_figure_row_no_comparator_ran_is_left_out_out_loud(capsys):
 
 
 def test_a_figure_row_whose_comparators_ran_and_miss_the_recall_bar_is_still_refused(capsys):
-    worse = [{"lane": "l3s", "scale": "small", "workload": "search", "backend": "qdrant_sparse", "query_p50_ms": 0.5, "recall_at_10": 0.5}]
-    with _figures() as F, pytest.raises(SystemExit, match="f4 Sparse 1M p50: no first-pass value or no eligible comparator"):
+    worse = [
+        {
+            "lane": "l3s",
+            "scale": "small",
+            "workload": "search",
+            "backend": "qdrant_sparse",
+            "query_p50_ms": 0.5,
+            "recall_at_10": 0.5,
+        }
+    ]
+    with (
+        _figures() as F,
+        pytest.raises(SystemExit, match="f4 Sparse 1M p50: no first-pass value or no eligible comparator"),
+    ):
         _f4(F, worse, capsys)
 
 
@@ -227,7 +291,10 @@ def _deployment_rows():
         ("l1tpc", "tpch1", "olap", "q1_ms", ("arcadedb_embedded", "arcadedb_server"), NEW),
         ("l2", "sf10", "oltp", "hop1_p50_ms", ("arcadedb_graph_embedded", "arcadedb_graph_server"), OLD),
     ):
-        out += [{"lane": lane, "scale": scale, "workload": wl, "backend": b, field: 1.0, "engine_commit": commit} for b in backends]
+        out += [
+            {"lane": lane, "scale": scale, "workload": wl, "backend": b, field: 1.0, "engine_commit": commit}
+            for b in backends
+        ]
     return out
 
 
@@ -313,7 +380,14 @@ def test_a_missing_native_row_with_no_declaration_or_one_for_another_size_still_
 def test_every_field_the_time_series_lane_records_about_its_state_is_declared_not_printed():
     import page_check as PC
 
-    for field in ("ingest_body_mb", "ingest_post_s", "ingest_serialize_s", "ts_compaction_wait_s", "ts_mutable_at_query", "ts_shard_count_effective"):
+    for field in (
+        "ingest_body_mb",
+        "ingest_post_s",
+        "ingest_serialize_s",
+        "ts_compaction_wait_s",
+        "ts_mutable_at_query",
+        "ts_shard_count_effective",
+    ):
         assert PC._not_printed_reason(field), field
     assert not PC._not_printed_reason("q_global_ms")
 
@@ -329,7 +403,11 @@ def test_the_exporter_reads_the_server_of_a_served_row_before_the_wheel_of_its_c
     assert EW._row_engine_string(served) == BANNER
     embedded = {"backend": "arcadedb_ts_doc", "engine_version": "26.12.1", "backend_version": "arcadedb 26.12.1"}
     assert EW._row_engine_string(embedded) == "26.12.1"
-    other = {"backend": "surrealdb_ts_server", "engine_version": "surrealdb-server:3.2.6", "backend_version": "server:9.9"}
+    other = {
+        "backend": "surrealdb_ts_server",
+        "engine_version": "surrealdb-server:3.2.6",
+        "backend_version": "server:9.9",
+    }
     assert EW._row_engine_string(other) == "surrealdb-server:3.2.6"
     unknown = {"backend": "arcadedb_ts_doc_server", "engine_version": "26.12.1", "backend_version": "server:unknown"}
     assert EW._row_engine_string(unknown) == "26.12.1"
@@ -341,17 +419,29 @@ def test_a_new_served_time_series_row_records_the_server_and_files_the_wheel():
     out = {"engine_version": "26.10.2", "backend_version": BANNER}
     l4_tsbs.stamp_served_engine(out, "arcadedb_ts_native_server")
     assert out["engine_version"] == BANNER and out["wheel_version"] == "26.10.2"
-    for backend, banner in (("arcadedb_ts_native", "arcadedb 26.12.1"), ("arcadedb_ts_doc_server", "server:unknown"), ("duckdb", "server:1.0")):
+    for backend, banner in (
+        ("arcadedb_ts_native", "arcadedb 26.12.1"),
+        ("arcadedb_ts_doc_server", "server:unknown"),
+        ("duckdb", "server:1.0"),
+    ):
         row = {"engine_version": "26.12.1", "backend_version": banner}
         l4_tsbs.stamp_served_engine(row, backend)
         assert row == {"engine_version": "26.12.1", "backend_version": banner}, backend
 
 
-@pytest.mark.parametrize("listed,found", [(["arcadedb 26.12.1 · c0ffee261"], 0), (["arcadedb 26.10.2 · c0ffee261", "arcadedb 26.12.1 · c0ffee261"], 1)])
+@pytest.mark.parametrize(
+    "listed,found",
+    [(["arcadedb 26.12.1 · c0ffee261"], 0), (["arcadedb 26.10.2 · c0ffee261", "arcadedb 26.12.1 · c0ffee261"], 1)],
+)
 def test_the_version_gate_fails_an_engine_list_that_names_a_release_no_table_prints(tmp_path, listed, found):
     import version_consistency_check as V
 
-    entry = {"backend": "ArcadeDB (server)", "version_name": "arcadedb 26.12.1 · c0ffee261", "metrics": {"x": 1}, "size_class": "small"}
+    entry = {
+        "backend": "ArcadeDB (server)",
+        "version_name": "arcadedb 26.12.1 · c0ffee261",
+        "metrics": {"x": 1},
+        "size_class": "small",
+    }
     payload = tmp_path / "payload.json"
     payload.write_text(json.dumps({"arcadedb_engines": listed, "tables": [{"id": "l4", "entries": [entry]}]}))
     failures = V.check(str(payload))

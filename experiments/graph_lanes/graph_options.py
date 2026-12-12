@@ -186,9 +186,14 @@ def pending():
 
 def markdown():
     """The registration table of PREREG-graph-lanes.md section 3 (generated, so the file and the code cannot differ): the registered rows only."""
-    lines = ["| engine | option | arms | creation | default | keeping it current | memory | property columns |", "|---|---|---|---|---|---|---|---|"]
+    lines = [
+        "| engine | option | arms | creation | default | keeping it current | memory | property columns |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
     for k, o in OPTIONS.items():
         if not registered(o):
             continue
-        lines.append(f"| {k} | {o['option'] or 'none'} | {', '.join(o['arms'])} | " + " | ".join(o[f] for f in FIELDS) + " |")
+        lines.append(
+            f"| {k} | {o['option'] or 'none'} | {', '.join(o['arms'])} | " + " | ".join(o[f] for f in FIELDS) + " |"
+        )
     return "\n".join(lines)

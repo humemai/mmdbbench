@@ -81,9 +81,12 @@ def test_the_bytes_do_not_depend_on_the_batching(tmp_path):
 def test_a_local_cold_part_is_read_by_its_two_columns(tmp_path):
     ids = pa.array([10, 20, 99], type=pa.int32())
     ops = pa.array(
-        [[{"opinion_id": 101}, {"opinion_id": 102}], [{"opinion_id": 201}], []], type=pa.list_(pa.struct([("opinion_id", pa.int32()), ("text", pa.string())]))
+        [[{"opinion_id": 101}, {"opinion_id": 102}], [{"opinion_id": 201}], []],
+        type=pa.list_(pa.struct([("opinion_id", pa.int32()), ("text", pa.string())])),
     )
-    pq.write_table(pa.table({"id": ids, "opinions": ops, "other": pa.array(["x", "y", "z"])}), tmp_path / "part-0.parquet")
+    pq.write_table(
+        pa.table({"id": ids, "opinions": ops, "other": pa.array(["x", "y", "z"])}), tmp_path / "part-0.parquet"
+    )
     c, o = J.read_cold([str(tmp_path / "part-0.parquet")])
     assert c.tolist() == [10, 10, 20] and o.tolist() == [101, 102, 201]
 
@@ -100,12 +103,18 @@ def test_the_vector_prefix_ranges_equal_the_manifest_and_the_design():
     f = [x for d in m["datasets"] if d["id"] == "caselaw-1536" for x in d["files"] if x["kind"] == "range"][0]
     rng, n = J.vector_prefix_range(1_000_000, 1536)
     assert rng == f["range"] and n == f["bytes"]
-    assert J.vector_prefix_range(3_000_000, 1536) == ("0-18432000007", 18_432_000_008)  # 18.43 GB, the medium size of the vector lane
+    assert J.vector_prefix_range(3_000_000, 1536) == (
+        "0-18432000007",
+        18_432_000_008,
+    )  # 18.43 GB, the medium size of the vector lane
     assert J.vector_prefix_range(3_000_000, 768)[1] == 9_216_000_008  # 9.22 GB
 
 
 def test_compare_names_a_changed_file_and_a_changed_count():
     res = {"counts": {"x": 1}, "files": {"edges_4.u32": {"bytes": 8, "sha256": "a", "rows": 1}}}
-    entry = {"counts": {"x": 2}, "files": [{"path": "caselaw-courtlistener-join/edges_4.u32", "bytes": 8, "sha256": "b", "rows": 1}]}
+    entry = {
+        "counts": {"x": 2},
+        "files": [{"path": "caselaw-courtlistener-join/edges_4.u32", "bytes": 8, "sha256": "b", "rows": 1}],
+    }
     bad = J.compare(res, entry)
     assert len(bad) == 2 and any("sha256" in b for b in bad) and any("counts.x" in b for b in bad)

@@ -67,7 +67,9 @@ def main() -> int:
     ap.add_argument("--all", action="store_true", help="include the telemetry families, which are unread on purpose")
     a = ap.parse_args()
 
-    blob = "\n".join(open(os.path.join(here, c), errors="replace").read() for c in CONSUMERS if os.path.exists(os.path.join(here, c)))
+    blob = "\n".join(
+        open(os.path.join(here, c), errors="replace").read() for c in CONSUMERS if os.path.exists(os.path.join(here, c))
+    )
 
     with open(a.rows, newline="") as fh:
         rd = csv.DictReader(fh)
@@ -103,7 +105,10 @@ def main() -> int:
     hits.sort(reverse=True)
 
     print(f"{len(fields)} fields in {os.path.basename(a.rows)}; {len(unread)} appear in no consumer")
-    print(f"of those, {len(hits)} carry data" + ("" if a.all else " and are not a telemetry family (use --all to see those)"))
+    print(
+        f"of those, {len(hits)} carry data"
+        + ("" if a.all else " and are not a telemetry family (use --all to see those)")
+    )
     for n, f in hits:
         print(f"  {n:5} rows  {f}")
     if hits:

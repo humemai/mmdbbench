@@ -35,7 +35,9 @@ import table_mongo_queries as mq
 import table_native as nat
 import table_tpch as tpch
 
-MONGO_IMAGE = os.environ.get("TABLELANES_MONGO_IMAGE", "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d")
+MONGO_IMAGE = os.environ.get(
+    "TABLELANES_MONGO_IMAGE", "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d"
+)
 DBNAME = "tpch"
 JOURNAL_INTERVAL_MS = 100
 BATCH = 20000
@@ -56,7 +58,11 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
     FORM = "mql"
     DESIGN_ROW = "mongodb"
     CLASS_SETTINGS = {
-        tl.CLASS_BOUNDED: {"write_concern_w": 1, "write_concern_j": False, "journalCommitInterval": JOURNAL_INTERVAL_MS},
+        tl.CLASS_BOUNDED: {
+            "write_concern_w": 1,
+            "write_concern_j": False,
+            "journalCommitInterval": JOURNAL_INTERVAL_MS,
+        },
         tl.CLASS_STRICT: {"write_concern_w": 1, "write_concern_j": True, "journalCommitInterval": JOURNAL_INTERVAL_MS},
     }
     run_stats = tl.PostgresEngine.run_stats  # the container's cgroup counters (reads `self.cname`)
@@ -117,12 +123,17 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
             deadline = time.time() + 180
             while True:
                 try:
-                    cl = pymongo.MongoClient(f"mongodb://127.0.0.1:{self.port}/?directConnection=true", serverSelectionTimeoutMS=3000)
+                    cl = pymongo.MongoClient(
+                        f"mongodb://127.0.0.1:{self.port}/?directConnection=true", serverSelectionTimeoutMS=3000
+                    )
                     cl.admin.command("ping")
                     break
                 except pymongo.errors.PyMongoError:
                     if time.time() > deadline:
-                        raise RuntimeError("mongod did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                        raise RuntimeError(
+                            "mongod did not start: "
+                            + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                        )
                     time.sleep(0.5)
             cl = self._initiate(cl, cname)
             self.cl = cl
@@ -136,25 +147,33 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         import pymongo
 
         try:
-            cl.admin.command("replSetInitiate", {"_id": self.REPLSET, "members": [{"_id": 0, "host": "127.0.0.1:27017"}]})
+            cl.admin.command(
+                "replSetInitiate", {"_id": self.REPLSET, "members": [{"_id": 0, "host": "127.0.0.1:27017"}]}
+            )
         except pymongo.errors.OperationFailure as e:
             if e.code != 23:  # AlreadyInitialized: the store carries the configuration
                 raise
         deadline = time.time() + 120
         while not cl.admin.command("hello").get("isWritablePrimary"):
             if time.time() > deadline:
-                raise RuntimeError("the replica set has no primary: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                raise RuntimeError(
+                    "the replica set has no primary: "
+                    + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                )
             time.sleep(0.2)
         # the driver learns that the member supports sessions from its next heartbeat, which can be seconds away: a transaction opened before it fails with "Sessions are not supported by this MongoDB deployment" (humemai/mmdbbench#593). A fresh client reads it on its first connection.
         cl.close()
-        cl = pymongo.MongoClient(f"mongodb://127.0.0.1:{self.port}/?directConnection=true", serverSelectionTimeoutMS=60000)
+        cl = pymongo.MongoClient(
+            f"mongodb://127.0.0.1:{self.port}/?directConnection=true", serverSelectionTimeoutMS=60000
+        )
         while True:
             cl.admin.command("ping")
             if cl.topology_description.logical_session_timeout_minutes is not None:
                 return cl
             if time.time() > deadline:
                 raise RuntimeError(
-                    "the replica set member does not report session support: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    "the replica set member does not report session support: "
+                    + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
                 )
             time.sleep(0.2)
 
@@ -287,7 +306,9 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         return {
             "write_concern_w": wc.get("w"),
             "write_concern_j": wc.get("j"),
-            "journalCommitInterval": adm.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"],
+            "journalCommitInterval": adm.command({"getParameter": 1, "journalCommitInterval": 1})[
+                "journalCommitInterval"
+            ],
             "wiredTigerCacheSizeGB": round(ss["wiredTiger"]["cache"]["maximum bytes configured"] / 2**30, 3),
             "storage_engine": ss["storageEngine"]["name"],
             "collections": len(self.handles),

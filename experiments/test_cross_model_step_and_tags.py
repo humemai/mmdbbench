@@ -17,7 +17,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 os.environ.setdefault("BENCH_RESULTS_DIR", tempfile.mkdtemp(prefix="cross-model-tags-"))
-os.environ.setdefault("BENCH_ONLY_LANES", "l2,l3d")  # the exporter refuses to load without the E4 overlay unless the lanes are scoped
+os.environ.setdefault(
+    "BENCH_ONLY_LANES", "l2,l3d"
+)  # the exporter refuses to load without the E4 overlay unless the lanes are scoped
 import e2_hybrid as E2  # noqa: E402
 import export_web as EW  # noqa: E402
 
@@ -55,13 +57,23 @@ def test_every_adapter_declares_how_it_gets_to_the_three_models():
         assert decl["record"] in RECORD, (name, decl["record"])
     assert E2.ArcadeE2Server.MODELS == E2.ArcadeE2.MODELS and E2.SurrealServedE2.MODELS == E2.SurrealE2.MODELS
     # what the issue is about: a graph engine passes the third step with node properties, and a composed stack is separate products
-    assert E2.BACKENDS["ladybug_e2"].MODELS == {"vector": "extension (vector)", "graph": "built in", "record": "node properties"}
+    assert E2.BACKENDS["ladybug_e2"].MODELS == {
+        "vector": "extension (vector)",
+        "graph": "built in",
+        "record": "node properties",
+    }
     assert E2.BACKENDS["memgraph_e2"].MODELS["record"] == "node properties"
-    assert all(E2.BACKENDS["composed_qdrant_neo4j"].MODELS[k].startswith("separate product (") for k in ("vector", "graph"))
+    assert all(
+        E2.BACKENDS["composed_qdrant_neo4j"].MODELS[k].startswith("separate product (") for k in ("vector", "graph")
+    )
 
 
 def test_the_caption_names_a_record_update():
-    spec = next(v["e2"] for v in vars(EW).values() if isinstance(v, dict) and isinstance(v.get("e2"), dict) and "dataset" in v["e2"])
+    spec = next(
+        v["e2"]
+        for v in vars(EW).values()
+        if isinstance(v, dict) and isinstance(v.get("e2"), dict) and "dataset" in v["e2"]
+    )
     assert EW.MODEL_STEP == "record update (a document, a table row, or a node's properties)"
     assert EW.MODEL_STEP in spec["dataset"] and "document update" not in spec["dataset"], spec["dataset"]
 
@@ -91,14 +103,28 @@ def test_the_sentence_names_the_step_and_groups_the_rows_on_the_table():
     n = EW.display_name
     built = f"{n('arangodb_e2')}, {n('arcadedb_e2')}, {n('arcadedb_e2_server')}, {n('surrealdb_e2')}, and {n('surrealdb_e2_server')} have the vector index"
     assert built in text, text
-    assert f"{n('duckdb_e2')}, {n('ladybug_e2')}, and {n('pg_age_e2')} reach the vector search, the graph, or both through an extension." in text, text
-    assert f"{n('ladybug_e2')}, {n('memgraph_e2')}, and {n('neo4j_e2')} keep the record as the properties of a graph node." in text, text
-    assert f"{n('composed_qdrant_neo4j')} and {n('composed_embedded_sqlite_lance_ladybug')} are stacks of separate products." in text, text
-    assert f"For {n('mongodb_e2')}, vector search: separate process (mongot); graph: none (the hop is a $lookup join); record: document." in text, text
+    assert (
+        f"{n('duckdb_e2')}, {n('ladybug_e2')}, and {n('pg_age_e2')} reach the vector search, the graph, or both through an extension."
+        in text
+    ), text
+    assert (
+        f"{n('ladybug_e2')}, {n('memgraph_e2')}, and {n('neo4j_e2')} keep the record as the properties of a graph node."
+        in text
+    ), text
+    assert (
+        f"{n('composed_qdrant_neo4j')} and {n('composed_embedded_sqlite_lance_ladybug')} are stacks of separate products."
+        in text
+    ), text
+    assert (
+        f"For {n('mongodb_e2')}, vector search: separate process (mongot); graph: none (the hop is a $lookup join); record: document."
+        in text
+    ), text
     assert any(g["text"] == text for g in EW._GENERATED), "the sentence is registered as generated"
     # only the rows that are on the table are named, a single row reads in the singular, and other tables get nothing
     one = EW._models_note({"id": "e2", "entries": _entries("neo4j_e2")})
-    assert f"{n('neo4j_e2')} keeps the record as the properties of a graph node." in one and n("arcadedb_e2") not in one, one
+    assert (
+        f"{n('neo4j_e2')} keeps the record as the properties of a graph node." in one and n("arcadedb_e2") not in one
+    ), one
     assert EW._models_note({"id": "e2atom", "entries": _entries("neo4j_e2")}) is None
     assert EW._models_note({"id": "e2", "entries": []}) is None
 

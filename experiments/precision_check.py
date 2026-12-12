@@ -73,7 +73,9 @@ def main():
         elif a.tolist() != b.tolist():
             order_diff += 1
     print()
-    print(f"queries with a DIFFERENT top-{K} set   : {set_diff}/{len(queries)} ({100.0 * set_diff / len(queries):.1f}%)")
+    print(
+        f"queries with a DIFFERENT top-{K} set   : {set_diff}/{len(queries)} ({100.0 * set_diff / len(queries):.1f}%)"
+    )
     print(f"queries same set, different order     : {order_diff}/{len(queries)}")
     print(f"total documents swapped out of top-{K}: {swapped}")
     print()
@@ -85,7 +87,9 @@ def main():
             "non-identical indexes."
         )
     else:
-        print("VERDICT: no top-K change at this scale. Still worth fixing for consistency with the sparse adapter, but not a comparability bug.")
+        print(
+            "VERDICT: no top-K change at this scale. Still worth fixing for consistency with the sparse adapter, but not a comparability bug."
+        )
 
 
 if __name__ == "__main__":

@@ -28,7 +28,10 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-OLD, NEW = "a3a5d1245", "0123abcde"  # the commit of 26.11.1 (the large rows), and a made-up commit for the 26.12.1 landing (the small rows)
+OLD, NEW = (
+    "a3a5d1245",
+    "0123abcde",
+)  # the commit of 26.11.1 (the large rows), and a made-up commit for the 26.12.1 landing (the small rows)
 TIERS = ("medium", "small", "tiny")
 WARM = ("warm p50 ms", "warm p99 ms", "gain")
 VAR = "BENCH_LARGE_ENGINE_COMMIT"
@@ -46,7 +49,10 @@ def _passes(backend, tier):
         "query_n": 500,
         "engine_version": "26.11.1",
     }
-    return [dict(base, rep=i, query_p50_ms=80.0 if i == 0 else 10.0 + i, query_p99_ms=300.0 if i == 0 else 20.0 + i) for i in range(6)]
+    return [
+        dict(base, rep=i, query_p50_ms=80.0 if i == 0 else 10.0 + i, query_p99_ms=300.0 if i == 0 else 20.0 + i)
+        for i in range(6)
+    ]
 
 
 def _write_sparse(root, X, tiers):
@@ -97,7 +103,16 @@ def _page(X):
         for tier in TIERS
         for _arm, backend, label in X.SPARSE_MP_ARMS
     ]
-    tables = [{"id": "l3s", "entries": lane, "columns": ["p50 ms", "p99 ms"], "conditions": [], "source_paths": [], "source_urls": []}]
+    tables = [
+        {
+            "id": "l3s",
+            "entries": lane,
+            "columns": ["p50 ms", "p99 ms"],
+            "conditions": [],
+            "source_paths": [],
+            "source_urls": [],
+        }
+    ]
     mp = X._sparse_multipass_table()
     if mp:
         tables.append(mp)
@@ -130,7 +145,9 @@ def test_the_medium_sparse_overlay_is_found_in_the_old_pins_directory_while_the_
         by_tier = collections.defaultdict(list)
         for e in X._sparse_multipass_table()["entries"]:
             by_tier[e["scale"]].append(e)
-        assert {t: len(by_tier[t]) for t in TIERS} == {"medium": 6, "small": 6, "tiny": 6}, {t: len(v) for t, v in by_tier.items()}
+        assert {t: len(by_tier[t]) for t in TIERS} == {"medium": 6, "small": 6, "tiny": 6}, {
+            t: len(v) for t, v in by_tier.items()
+        }
         ours = lambda t: [e["version_name"] for e in by_tier[t] if e["is_arcadedb"]]  # noqa: E731
         assert len(ours("medium")) == 3 and all(OLD in v and NEW not in v for v in ours("medium")), ours("medium")
         for t in ("small", "tiny"):
@@ -171,22 +188,36 @@ def test_without_the_large_pin_and_no_directory_at_the_new_pin_the_large_entries
         assert [e["scale"] for e in now["tables"][0]["entries"]].count("medium") == 6
         assert not any(k in e["metrics"] for e in _large(now) for k in WARM)
         msg = _refusal(G.refuse_lost_large_keys, published, now)
-    assert msg.startswith("REFUSING to write the payload: 6 large entries of the page lost metric keys")  # the 12 small entries are not held here
-    assert msg.count("table 'l3s', entry ") == 6 and msg.count("at size 'medium': it lost warm p50 ms, warm p99 ms, gain") == 6, msg
+    assert msg.startswith(
+        "REFUSING to write the payload: 6 large entries of the page lost metric keys"
+    )  # the 12 small entries are not held here
+    assert (
+        msg.count("table 'l3s', entry ") == 6
+        and msg.count("at size 'medium': it lost warm p50 ms, warm p99 ms, gain") == 6
+    ), msg
     assert "ArcadeDB (embedded, int8)" in msg
-    assert "BENCH_LARGE_ENGINE_COMMIT" in msg and "--large-pin" in msg and "sparse_mp_<that pin>" in msg and "dense_mp5" not in msg
+    assert (
+        "BENCH_LARGE_ENGINE_COMMIT" in msg
+        and "--large-pin" in msg
+        and "sparse_mp_<that pin>" in msg
+        and "dense_mp5" not in msg
+    )
 
 
 def test_without_the_large_pin_a_landing_directory_that_holds_the_small_files_only_refuses_and_points_at_the_flag():
     with _landing() as (X, d):
         os.environ.pop(VAR)
         msg = _refusal(X._sparse_multipass_table)
-        assert f"sparse_mp_{NEW} has 6 of 6 files missing" in msg and "sp_arc_int8_medium.json" in msg and OLD not in msg
+        assert (
+            f"sparse_mp_{NEW} has 6 of 6 files missing" in msg and "sp_arc_int8_medium.json" in msg and OLD not in msg
+        )
         assert "BENCH_LARGE_ENGINE_COMMIT" in msg and "land_stage.py --large-pin" in msg
         os.environ[VAR] = OLD
         (d / f"sparse_mp_{NEW}" / "sp_qdrant_small.json").unlink()
         small = _refusal(X._sparse_multipass_table)
-        assert "sp_qdrant_small.json" in small and "--large-pin" not in small  # a missing small file is not a large-pin problem
+        assert (
+            "sp_qdrant_small.json" in small and "--large-pin" not in small
+        )  # a missing small file is not a large-pin problem
 
 
 def test_with_the_old_directory_missing_the_gate_fires_even_with_the_large_pin_named():
@@ -195,7 +226,9 @@ def test_with_the_old_directory_missing_the_gate_fires_even_with_the_large_pin_n
     with _landing() as (X, d):
         published = _page(X)
         shutil.rmtree(d / f"sparse_mp_{OLD}")
-        assert X._pinned_dir("sparse_mp", size_class="large") == d / f"sparse_mp_{OLD}"  # named, and absent: a tier not run at its pin, not an error here
+        assert (
+            X._pinned_dir("sparse_mp", size_class="large") == d / f"sparse_mp_{OLD}"
+        )  # named, and absent: a tier not run at its pin, not an error here
         now = _page(X)
         assert not any(k in e["metrics"] for e in _large(now) for k in WARM)
         msg = _refusal(G.refuse_lost_large_keys, published, now)
@@ -205,9 +238,13 @@ def test_with_the_old_directory_missing_the_gate_fires_even_with_the_large_pin_n
 def test_one_release_for_both_classes_is_one_directory_and_nothing_moves():
     with _landing(large=None, old_dir=False, new_dir=False) as (X, d):
         _write_sparse(d / f"sparse_mp_{NEW}", X, TIERS)
-        assert {X._pinned_dir("sparse_mp", size_class=c) for c in ("small", "large", "extra")} == {d / f"sparse_mp_{NEW}"}
+        assert {X._pinned_dir("sparse_mp", size_class=c) for c in ("small", "large", "extra")} == {
+            d / f"sparse_mp_{NEW}"
+        }
         page = _page(X)
-        assert len(page["tables"][0]["entries"]) == 18 and all(all(k in e["metrics"] for k in WARM) for e in page["tables"][0]["entries"])
+        assert len(page["tables"][0]["entries"]) == 18 and all(
+            all(k in e["metrics"] for k in WARM) for e in page["tables"][0]["entries"]
+        )
         assert all(NEW in e["version_name"] for e in X._sparse_multipass_table()["entries"] if e["is_arcadedb"])
 
 
@@ -215,19 +252,38 @@ def test_the_refusal_names_the_overlay_directory_of_each_table_that_lost_keys():
     import large_entry_gate as G
 
     def entry(label, key, scale, metrics):
-        return {"backend": label, "backend_key": key, "build": None, "precision": "fp32", "scale": scale, "metrics": {m: {} for m in metrics}}
+        return {
+            "backend": label,
+            "backend_key": key,
+            "build": None,
+            "precision": "fp32",
+            "scale": scale,
+            "metrics": {m: {} for m in metrics},
+        }
 
     dense_keys, sparse_keys = ("cold p50 ms", "warm p50 ms"), ("cold p50 ms", "warm p50 ms", "gain")
     was = {
         "tables": [
             {"id": "l3d", "entries": [entry("Qdrant (fp32)", "qdrant_dense", "deep10m", dense_keys)]},
-            {"id": "l3s", "entries": [entry("Qdrant", "qdrant_sparse", "medium", sparse_keys), entry("Qdrant", "qdrant_sparse", "small", sparse_keys)]},
+            {
+                "id": "l3s",
+                "entries": [
+                    entry("Qdrant", "qdrant_sparse", "medium", sparse_keys),
+                    entry("Qdrant", "qdrant_sparse", "small", sparse_keys),
+                ],
+            },
         ]
     }
     now = {
         "tables": [
             {"id": "l3d", "entries": [entry("Qdrant (fp32)", "qdrant_dense", "deep10m", ("cold p50 ms",))]},
-            {"id": "l3s", "entries": [entry("Qdrant", "qdrant_sparse", "medium", ("cold p50 ms",)), entry("Qdrant", "qdrant_sparse", "small", ())]},
+            {
+                "id": "l3s",
+                "entries": [
+                    entry("Qdrant", "qdrant_sparse", "medium", ("cold p50 ms",)),
+                    entry("Qdrant", "qdrant_sparse", "small", ()),
+                ],
+            },
         ]
     }
     msg = _refusal(G.refuse_lost_large_keys, was, now)
@@ -243,7 +299,11 @@ def test_the_sparse_keys_are_the_ones_the_exporter_folds_in_from_the_overlay():
     import large_entry_gate as G
 
     src = (HERE / "export_web.py").read_text(encoding="utf-8")
-    assert 'for k in ("warm p50 ms", "warm p99 ms", "gain"):' in src and G.SPARSE_KEYS == ("warm p50 ms", "warm p99 ms", "gain")
+    assert 'for k in ("warm p50 ms", "warm p99 ms", "gain"):' in src and G.SPARSE_KEYS == (
+        "warm p50 ms",
+        "warm p99 ms",
+        "gain",
+    )
     assert G.TABLE_KEYS == {"l3d": G.OVERLAY_KEYS, "l3s": G.SPARSE_KEYS}
 
 
@@ -258,7 +318,12 @@ def test_the_e4_decomposition_is_a_small_size_and_stays_at_the_landings_pin():
         assert SC.pin_of_size_class(SC.row_size_class({"lane": "e4", "scale": "e2"})) == NEW
     exporter = (HERE / "export_web.py").read_text(encoding="utf-8").splitlines()
     e4_dir = [ln for ln in exporter if ln.startswith("E4_DIR = ")]
-    assert len(e4_dir) == 1 and "BENCH_ENGINE_COMMIT" in e4_dir[0] and "LARGE" not in e4_dir[0] and "pin_of_size_class" not in e4_dir[0]
+    assert (
+        len(e4_dir) == 1
+        and "BENCH_ENGINE_COMMIT" in e4_dir[0]
+        and "LARGE" not in e4_dir[0]
+        and "pin_of_size_class" not in e4_dir[0]
+    )
     lander = (HERE / "land_stage.py").read_text(encoding="utf-8").splitlines()
     pulls = [ln for ln in lander if "e4decomp_{args.pin}" in ln]
     assert len(pulls) >= 3 and not any("large_pin" in ln for ln in pulls), pulls
@@ -299,12 +364,20 @@ def test_the_flag_and_the_environment_variable_agree_and_the_flag_wins():
         (base + ["--large-pin", f"  {OLD} "], None, OLD),
     ):  # blanks around it are not part of it
         got, refusal, large = _run_main(argv, env_value)
-        assert got == want and large == want and "--apply needs --branch" in refusal, (argv, env_value, got, large, refusal)
+        assert got == want and large == want and "--apply needs --branch" in refusal, (
+            argv,
+            env_value,
+            got,
+            large,
+            refusal,
+        )
 
 
 def test_with_neither_the_flag_nor_the_variable_nothing_moves():
     got, refusal, large = _run_main(["--pin", NEW, "--message", "m", "--apply"])
-    assert got is None and large == NEW and "--apply needs --branch" in refusal  # the variable is not written, the large pin is the landing's
+    assert (
+        got is None and large == NEW and "--apply needs --branch" in refusal
+    )  # the variable is not written, the large pin is the landing's
     got, _refusal_text, large = _run_main(["--pin", NEW, "--message", "m", "--apply", "--large-pin", "  "])
     assert got is None and large == NEW  # a blank flag is no flag
 
@@ -325,7 +398,12 @@ def test_the_flag_is_in_the_help_text_and_names_both_directories():
         except SystemExit as e:
             assert e.code == 0
     text = " ".join(out.getvalue().split())
-    assert "--large-pin COMMIT" in text and "BENCH_LARGE_ENGINE_COMMIT" in text and "dense_mp5_<COMMIT>" in text and "sparse_mp_<COMMIT>" in text
+    assert (
+        "--large-pin COMMIT" in text
+        and "BENCH_LARGE_ENGINE_COMMIT" in text
+        and "dense_mp5_<COMMIT>" in text
+        and "sparse_mp_<COMMIT>" in text
+    )
 
 
 class _Host:
@@ -354,20 +432,41 @@ def test_the_pulls_read_the_large_overlays_at_the_large_pin_and_the_rest_at_the_
         res.mkdir()
         with mock.patch.object(L, "REMOTE", str(host.root)):
             # the host holds the old release's directories (all tiers, as the 26.11.1 chain wrote them) and the new release's (the small size)
-            host.put(L.host_name("sparse_mp", OLD), "sp_qdrant_medium.json", "sp_qdrant_small.json", "sp_qdrant_tiny.json")
-            host.put(L.host_name("sparse_mp", NEW), "sp_qdrant_small.json", "sp_qdrant_tiny.json", "sp_arc_int8_native_small.json")
+            host.put(
+                L.host_name("sparse_mp", OLD), "sp_qdrant_medium.json", "sp_qdrant_small.json", "sp_qdrant_tiny.json"
+            )
+            host.put(
+                L.host_name("sparse_mp", NEW),
+                "sp_qdrant_small.json",
+                "sp_qdrant_tiny.json",
+                "sp_arc_int8_native_small.json",
+            )
             host.put(L.host_name("dense_mp5", OLD), "mp_fp32_b1.json")
             host.put(L.host_name("dense_mp5_small", NEW), "mp_fp32_b1.json")
-            host.put(L.host_name("dense_mp5", NEW), "mp_fp32_b1.json")  # what the landing used to pull for the large size
+            host.put(
+                L.host_name("dense_mp5", NEW), "mp_fp32_b1.json"
+            )  # what the landing used to pull for the large size
             L.pull_sparse_overlays(NEW, OLD, results=res, scp=host.scp)
             L.pull_overlay_arm("fp32", NEW, OLD, results=res, scp=host.scp)
         names = lambda d: sorted(p.name for p in (res / d).glob("*.json"))  # noqa: E731
-        assert names(f"sparse_mp_{OLD}") == ["sp_qdrant_medium.json"]  # only the medium file: the old small and tiny files stay on the host
-        assert names(f"sparse_mp_{NEW}") == ["sp_arc_int8_native_small.json", "sp_qdrant_small.json", "sp_qdrant_tiny.json"]
-        assert names(f"dense_mp5_{OLD}") == ["mp_fp32_b1.json"] and names(f"dense_mp5_small_{NEW}") == ["mp_fp32_b1.json"]
-        assert (res / f"dense_mp5_{OLD}" / "mp_fp32_b1.json").read_text() == f"{L.host_name('dense_mp5', OLD)}/mp_fp32_b1.json"
+        assert names(f"sparse_mp_{OLD}") == [
+            "sp_qdrant_medium.json"
+        ]  # only the medium file: the old small and tiny files stay on the host
+        assert names(f"sparse_mp_{NEW}") == [
+            "sp_arc_int8_native_small.json",
+            "sp_qdrant_small.json",
+            "sp_qdrant_tiny.json",
+        ]
+        assert names(f"dense_mp5_{OLD}") == ["mp_fp32_b1.json"] and names(f"dense_mp5_small_{NEW}") == [
+            "mp_fp32_b1.json"
+        ]
+        assert (
+            res / f"dense_mp5_{OLD}" / "mp_fp32_b1.json"
+        ).read_text() == f"{L.host_name('dense_mp5', OLD)}/mp_fp32_b1.json"
         assert not (res / f"dense_mp5_{NEW}").exists()  # no empty dense_mp5_<new pin>
-        assert any(c.startswith(f"<host>/{L.host_name('sparse_mp', OLD)}/sp_*_medium.json") for c in host.calls), host.calls
+        assert any(c.startswith(f"<host>/{L.host_name('sparse_mp', OLD)}/sp_*_medium.json") for c in host.calls), (
+            host.calls
+        )
 
 
 def test_with_one_pin_the_pulls_are_the_ones_of_before():
@@ -384,9 +483,13 @@ def test_with_one_pin_the_pulls_are_the_ones_of_before():
             host.put(L.host_name("dense_mp5_small", NEW), "mp_fp32_b1.json")
             L.pull_sparse_overlays(NEW, NEW, results=res, scp=host.scp)
             L.pull_overlay_arm("fp32", NEW, NEW, results=res, scp=host.scp)
-            L.pull_sparse_overlays("deadbeef0", "deadbeef0", results=res, scp=host.scp)  # nothing on the host: the directory is not left empty
+            L.pull_sparse_overlays(
+                "deadbeef0", "deadbeef0", results=res, scp=host.scp
+            )  # nothing on the host: the directory is not left empty
         assert host.calls[0] == f"<host>/{L.host_name('sparse_mp', NEW)}/sp_*.json"
-        assert sorted(p.name for p in res.iterdir()) == sorted([f"sparse_mp_{NEW}", f"dense_mp5_{NEW}", f"dense_mp5_small_{NEW}"])
+        assert sorted(p.name for p in res.iterdir()) == sorted(
+            [f"sparse_mp_{NEW}", f"dense_mp5_{NEW}", f"dense_mp5_small_{NEW}"]
+        )
         assert len(list((res / f"sparse_mp_{NEW}").glob("sp_*.json"))) == 3
 
 
@@ -403,15 +506,23 @@ def test_the_overlay_merge_targets_the_large_pins_directory_for_the_large_size()
         specs = [f"old:{OLD}:{comp}", f"new:{NEW}:{comp}"]
         L.apply_overlay_merge(specs, [], NEW, results=res, large_pin=OLD)
         assert sorted(p.name for p in res.iterdir()) == sorted([f"dense_mp5_{OLD}", f"dense_mp5_small_{NEW}"])
-        assert (res / f"dense_mp5_{OLD}" / "mp_qdrant_b1.json").is_file() and (res / f"dense_mp5_small_{NEW}" / "mp_qdrant_b1.json").is_file()
+        assert (res / f"dense_mp5_{OLD}" / "mp_qdrant_b1.json").is_file() and (
+            res / f"dense_mp5_small_{NEW}" / "mp_qdrant_b1.json"
+        ).is_file()
         res2 = Path(t) / "res2"
         res2.mkdir()
-        L.apply_overlay_merge([f"old:{OLD}:{comp}"], [], NEW, results=res2)  # no large pin: both targets at the landing's pin, as before
+        L.apply_overlay_merge(
+            [f"old:{OLD}:{comp}"], [], NEW, results=res2
+        )  # no large pin: both targets at the landing's pin, as before
         assert sorted(p.name for p in res2.iterdir()) == [f"dense_mp5_{NEW}"]
 
 
 if __name__ == "__main__":
-    names = [n for n in sorted(globals()) if n.startswith("test_") and (len(sys.argv) < 2 or any(a in n for a in sys.argv[1:]))]
+    names = [
+        n
+        for n in sorted(globals())
+        if n.startswith("test_") and (len(sys.argv) < 2 or any(a in n for a in sys.argv[1:]))
+    ]
     for n in names:
         globals()[n]()
         print("ok", n)

@@ -26,7 +26,9 @@ SIFT_URL = "https://ann-benchmarks.com/sift-128-euclidean.hdf5"
 SIFT_SHA = "dd6f0a6ed6b7ebb8934680f861a33ed01ff33991eaee4fd60914d854a0ca5984"
 HF_REV = "4a9731217921bc476a0f03544f11f22ae4903fa5"
 HF_URL = (
-    "https://huggingface.co/datasets/Qdrant/dbpedia-entities-openai3-text-embedding-3-large-1536-1M/resolve/" + HF_REV + "/data/train-{i:05d}-of-00026.parquet"
+    "https://huggingface.co/datasets/Qdrant/dbpedia-entities-openai3-text-embedding-3-large-1536-1M/resolve/"
+    + HF_REV
+    + "/data/train-{i:05d}-of-00026.parquet"
 )
 HF_SHARDS = {  # shard -> (bytes, sha256), from the LFS pointers at the pinned revision
     0: (367354366, "27519d7104c8ac6d0f51ac18e8ac23b29d67cbab8465bc3302b458ca3dcbbb78"),
@@ -64,7 +66,12 @@ def fetch(url, dest, sha, size=None):
     for attempt in range(3):
         try:
             tmp = dest + ".part"
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "mmdbbench-quant-screen"}), timeout=120) as r, open(tmp, "wb") as f:
+            with (
+                urllib.request.urlopen(
+                    urllib.request.Request(url, headers={"User-Agent": "mmdbbench-quant-screen"}), timeout=120
+                ) as r,
+                open(tmp, "wb") as f,
+            ):
                 while True:
                     b = r.read(1 << 22)
                     if not b:
@@ -122,7 +129,9 @@ def direct_check(base, Q, gt, sim, which):
         got = gt[qi]
         # a different but equal-score tie is not an error: compare scores
         if not np.array_equal(want, got) and not np.allclose(d[want], d[got], rtol=0, atol=1e-9):
-            sys.exit(f"ground truth of query {qi} differs from the direct computation: {got.tolist()} vs {want.tolist()}")
+            sys.exit(
+                f"ground truth of query {qi} differs from the direct computation: {got.tolist()} vs {want.tolist()}"
+            )
 
 
 def load_sift(n, nq, cache):
@@ -132,7 +141,12 @@ def load_sift(n, nq, cache):
     with h5py.File(path, "r") as f:
         base = np.ascontiguousarray(f["train"][:n], dtype=np.float32)
         Q = np.ascontiguousarray(f["test"][:nq], dtype=np.float32)
-    return base, Q, "EUCLIDEAN", {"source": SIFT_URL, "source_sha256": SIFT_SHA, "rows": "train[:%d], test[:%d]" % (n, nq)}
+    return (
+        base,
+        Q,
+        "EUCLIDEAN",
+        {"source": SIFT_URL, "source_sha256": SIFT_SHA, "rows": "train[:%d], test[:%d]" % (n, nq)},
+    )
 
 
 def shard_rows(path, take, from_end):
@@ -163,13 +177,17 @@ def load_dbpedia(n, nq, cache):
     for i in (0, 1, 2):
         if need <= 0:
             break
-        p = fetch(HF_URL.format(i=i), os.path.join(cache, f"train-{i:05d}-of-00026.parquet"), HF_SHARDS[i][1], HF_SHARDS[i][0])
+        p = fetch(
+            HF_URL.format(i=i), os.path.join(cache, f"train-{i:05d}-of-00026.parquet"), HF_SHARDS[i][1], HF_SHARDS[i][0]
+        )
         r = shard_rows(p, need, False)
         parts.append(r)
         need -= len(r)
     assert need <= 0, f"shards 0 to 2 hold fewer than {n} rows"
     base = unit(np.concatenate(parts)).astype(np.float32)
-    p = fetch(HF_URL.format(i=25), os.path.join(cache, "train-00025-of-00026.parquet"), HF_SHARDS[25][1], HF_SHARDS[25][0])
+    p = fetch(
+        HF_URL.format(i=25), os.path.join(cache, "train-00025-of-00026.parquet"), HF_SHARDS[25][1], HF_SHARDS[25][0]
+    )
     Q = unit(shard_rows(p, nq, True)).astype(np.float32)
     for name, x in (("base", base), ("q", Q)):
         dev = float(np.abs(np.linalg.norm(x.astype(np.float64), axis=1) - 1.0).max())
@@ -181,7 +199,8 @@ def load_dbpedia(n, nq, cache):
         {
             "source": "Qdrant/dbpedia-entities-openai3-text-embedding-3-large-1536-1M@" + HF_REV,
             "license": "MIT",
-            "rows": "base = rows 0..%d of the 1M, queries = the last %d rows; first %d coordinates, renormalised in float64" % (n - 1, nq, DIM768),
+            "rows": "base = rows 0..%d of the 1M, queries = the last %d rows; first %d coordinates, renormalised in float64"
+            % (n - 1, nq, DIM768),
         },
     )
 
@@ -193,7 +212,11 @@ def main():
     ap.add_argument("--n", type=int, default=100000)
     ap.add_argument("--nq", type=int, default=1000)
     ap.add_argument("--cache", default=None, help="where downloads go (default: OUTDIR/../download-cache)")
-    ap.add_argument("--print-pins", action="store_true", help="print the sha256 of the arrays instead of checking them (to fill ARRAY_PINS)")
+    ap.add_argument(
+        "--print-pins",
+        action="store_true",
+        help="print the sha256 of the arrays instead of checking them (to fill ARRAY_PINS)",
+    )
     a = ap.parse_args()
     out = os.path.abspath(a.outdir)
     cache = os.path.abspath(a.cache or os.path.join(out, "..", "download-cache"))
@@ -203,7 +226,13 @@ def main():
         print("PREP present", out)
         return
     base, Q, sim, src = (load_sift if a.dataset == "sift128" else load_dbpedia)(a.n, a.nq, cache)
-    assert base.dtype == np.float32 and Q.dtype == np.float32 and base.shape[0] == a.n and Q.shape[0] == a.nq and base.shape[1] == Q.shape[1]
+    assert (
+        base.dtype == np.float32
+        and Q.dtype == np.float32
+        and base.shape[0] == a.n
+        and Q.shape[0] == a.nq
+        and base.shape[1] == Q.shape[1]
+    )
     assert np.isfinite(base).all() and np.isfinite(Q).all()
     gt = top10(base, Q, sim)
     rng = np.random.default_rng(20261207)
@@ -219,7 +248,16 @@ def main():
         for f in ("base.npy", "q.npy"):
             if pins[f] != sums[f]:
                 sys.exit(f"{a.dataset}/{f}: sha256 {sums[f]} is not the pinned {pins[f]}")
-    meta = {"dataset": a.dataset, "n": a.n, "nq": a.nq, "dim": int(base.shape[1]), "similarity": sim, "k": 10, "sha256": sums, **src}
+    meta = {
+        "dataset": a.dataset,
+        "n": a.n,
+        "nq": a.nq,
+        "dim": int(base.shape[1]),
+        "similarity": sim,
+        "k": 10,
+        "sha256": sums,
+        **src,
+    }
     with open(os.path.join(out, "meta.json"), "w") as f:
         json.dump(meta, f, indent=1)
     print(f"PREP ok {out} n={a.n} nq={a.nq} dim={base.shape[1]} sim={sim}")

@@ -58,12 +58,16 @@ def test_vl_declares_every_module_level_import():
 
 
 def test_no_phase_runs_vector_lane_without_dependencies():
-    assert "uv run --no-project python -m vector_lane" not in SCRIPT.read_text(encoding="utf-8"), "a phase runs vector_lane with no --with"
+    assert "uv run --no-project python -m vector_lane" not in SCRIPT.read_text(encoding="utf-8"), (
+        "a phase runs vector_lane with no --with"
+    )
 
 
 def test_smoke_deps_match_arm_deps():
     text = SCRIPT.read_text(encoding="utf-8")
-    for arm, deps in ((a, vmain.ARM_DEPS[a]) for a in engines.SCHEDULED):  # the arms of the study; the unscheduled ones are run by the adapter smoke
+    for arm, deps in (
+        (a, vmain.ARM_DEPS[a]) for a in engines.SCHEDULED
+    ):  # the arms of the study; the unscheduled ones are run by the adapter smoke
         m = re.search(rf"^\s*{arm}\) deps=\((.*)\) ;;$", text, re.M)
         assert m, f"smoke loop has no deps line for {arm}"
         want = {re.split(r"[=<>\[{]", d)[0] for d in deps}

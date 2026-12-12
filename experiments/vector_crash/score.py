@@ -73,7 +73,9 @@ def expected_cells():
 def finish(study, verdicts):
     """FAIL when any unit has a violation; else INCOMPLETE when any unit is short; else PASS. Exit 0 judged (PASS or FAIL), 3 INCOMPLETE."""
     v = "FAIL" if "FAIL" in verdicts else ("INCOMPLETE" if "INCOMPLETE" in verdicts or not verdicts else "PASS")
-    print(f"STUDY {study} VERDICT: {v} (units: {len(verdicts)}, fail {verdicts.count('FAIL')}, incomplete {verdicts.count('INCOMPLETE')})")
+    print(
+        f"STUDY {study} VERDICT: {v} (units: {len(verdicts)}, fail {verdicts.count('FAIL')}, incomplete {verdicts.count('INCOMPLETE')})"
+    )
     return 3 if v == "INCOMPLETE" else 0
 
 
@@ -116,9 +118,14 @@ def study_a(out):
         ctrl = [
             r
             for r in rows.get((jdk, "control"), [])
-            if r.get("valid") == "1" and all(math.isfinite(num(r.get(k))) for k in ("rows", "graph_miss", "recall_mean"))
+            if r.get("valid") == "1"
+            and all(math.isfinite(num(r.get(k))) for k in ("rows", "graph_miss", "recall_mean"))
         ]
-        span = f"rows {min(num(r['rows']) for r in ctrl):.0f} to {max(num(r['rows']) for r in ctrl):.0f}" if ctrl else "no rows"
+        span = (
+            f"rows {min(num(r['rows']) for r in ctrl):.0f} to {max(num(r['rows']) for r in ctrl):.0f}"
+            if ctrl
+            else "no rows"
+        )
         print(f"== jdk {jdk}: usable control runs {len(ctrl)}, {span}")
         for kp in env_list("A_KPS", " ".join(KILL_POINTS)):
             rs = rows.get((jdk, kp))
@@ -173,7 +180,9 @@ def study_a(out):
             extra = (
                 ""
                 if kp == "control"
-                else (f" comparable {len(valid) - not_cmp} not_comparable {not_cmp} graph_miss_over_matched {len(misses)} recall_under_matched {len(recalls)}")
+                else (
+                    f" comparable {len(valid) - not_cmp} not_comparable {not_cmp} graph_miss_over_matched {len(misses)} recall_under_matched {len(recalls)}"
+                )
             )
             print(
                 f"{kp:12s} valid {len(valid):3d}/{len(rs):3d} (need {need}) {verdict:10s} violations {bad or 0}{extra} recall_min {min(rec) if rec else float('nan'):.4f} {cov}"
@@ -186,7 +195,9 @@ def study_a(out):
                     f"{'':12s} open_ms median {st.median(op):.0f} p95 {pctl(op, 95):.0f}  first_q_ms median {st.median(fq):.0f} p95 {pctl(fq, 95):.0f} max {max(fq):.0f}  settle_ms median {st.median(se):.0f} max {max(se):.0f}"
                 )
             for r in rs:
-                if any(num(r.get(k, "0")) for k in A_NULLS) or (r.get("valid") == "1" and any(num(r.get(k, "0")) for k in A_ZERO)):
+                if any(num(r.get(k, "0")) for k in A_NULLS) or (
+                    r.get("valid") == "1" and any(num(r.get(k, "0")) for k in A_ZERO)
+                ):
                     print("   VIOLATING RUN:", r["_line"].strip()[:400])
             for r in {id(x): x for x in misses + recalls}.values():
                 print(
@@ -224,7 +235,10 @@ def study_b(out):
                 v = num(res.get(k, "0"))
                 if v:
                     bad[k] = bad.get(k, 0) + int(v)
-            if grp.startswith(("h-", "l-")) and num(res.get("async_rebuilds", "0")) + num(res.get("inline_rebuilds", "0")) == 0:
+            if (
+                grp.startswith(("h-", "l-"))
+                and num(res.get("async_rebuilds", "0")) + num(res.get("inline_rebuilds", "0")) == 0
+            ):
                 incomplete = True
         verdict = "FAIL" if bad else ("INCOMPLETE" if incomplete else "PASS")
         verdicts.append(verdict)
@@ -255,7 +269,8 @@ def study_b(out):
         if base and m > 1:
             eff = v / (base * min(m, 6))
             print(
-                f"SCALING jdk {jdk} M {m} permits {p}: ops/s {v:.1f}, efficiency vs M=1 x min(M,6 cores) {eff:.2f}" + ("  FLAG: below 0.5" if eff < 0.5 else "")
+                f"SCALING jdk {jdk} M {m} permits {p}: ops/s {v:.1f}, efficiency vs M=1 x min(M,6 cores) {eff:.2f}"
+                + ("  FLAG: below 0.5" if eff < 0.5 else "")
             )
     return finish("B", verdicts)
 

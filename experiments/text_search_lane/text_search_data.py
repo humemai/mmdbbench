@@ -108,12 +108,24 @@ PROFILES = {
         "min_df": 2,
         "sample": SET_SAMPLE,
     },
-    "smoke": {"per_decile": 2, "per_class": 6, "k": 10, "share_lt": 30, "inserts": 40, "insert_batch": 10, "t09_ops": 12, "min_df": 2, "sample": 4},
+    "smoke": {
+        "per_decile": 2,
+        "per_class": 6,
+        "k": 10,
+        "share_lt": 30,
+        "inserts": 40,
+        "insert_batch": 10,
+        "t09_ops": 12,
+        "min_df": 2,
+        "sample": 4,
+    },
 }
 
 # ---------------------------------------------------------------- the engine-independent tokenizer and the two configurations
 
-TOKEN_RE = re.compile(r"[^\W_]+")  # letters and digits of any script; the underscore separates (the Unicode word of the aligned analyzer)
+TOKEN_RE = re.compile(
+    r"[^\W_]+"
+)  # letters and digits of any script; the underscore separates (the Unicode word of the aligned analyzer)
 
 
 def tokenize(text):
@@ -249,7 +261,14 @@ def write_manifest(root, keys, extra=None, synthetic=False, profile=None):
         rs = beir_files(k, scored)
         rels += rs
         n_docs = sum(1 for _ in _lines(os.path.join(root, k, CORPUS)))
-        info = {"scale": d["scale"], "name": d["name"], "scored": scored, "documents": n_docs, "beir_md5": d["md5"], "licence": d["licence"]}
+        info = {
+            "scale": d["scale"],
+            "name": d["name"],
+            "scored": scored,
+            "documents": n_docs,
+            "beir_md5": d["md5"],
+            "licence": d["licence"],
+        }
         if scored:
             info["queries"] = len(read_queries(os.path.join(root, k, QUERIES)))
             info["judged_queries"] = len(read_qrels(os.path.join(root, k, QRELS)))
@@ -260,7 +279,9 @@ def write_manifest(root, keys, extra=None, synthetic=False, profile=None):
         info.update((extra or {}).get(k, {}))
         datasets[k] = info
     man = core.make_manifest(root, rels)
-    man.update({"datasets": datasets, "generator": GENERATOR, "seed": SEED, "synthetic": bool(synthetic), "profile": profile})
+    man.update(
+        {"datasets": datasets, "generator": GENERATOR, "seed": SEED, "synthetic": bool(synthetic), "profile": profile}
+    )
     with open(os.path.join(root, "inputs.json"), "w") as fh:
         json.dump(man, fh, indent=1, sort_keys=True)
     return man
@@ -322,7 +343,11 @@ def evaluate(run, qrels, k_ndcg=10, k_recall=100):
     nd = [ndcg_at_k(run.get(q, []), qrel, k_ndcg) for q, qrel in qrels.items()]
     rc = [recall_at_k(run.get(q, []), qrel, k_recall) for q, qrel in qrels.items()]
     n = len(nd)
-    return {f"ndcg_cut_{k_ndcg}": sum(nd) / n if n else None, f"recall_{k_recall}": sum(rc) / n if n else None, "queries": n}
+    return {
+        f"ndcg_cut_{k_ndcg}": sum(nd) / n if n else None,
+        f"recall_{k_recall}": sum(rc) / n if n else None,
+        "queries": n,
+    }
 
 
 def write_trec_run(path, run, tag, scores=None):
@@ -393,7 +418,16 @@ def cosine_top(qvec, matrix, ids, k):
 
 # ---------------------------------------------------------------- the query lists and the expected answers
 
-CLASS_OPS = {"T01": "term", "T02": "or", "T03": "and", "T04": "phrase", "T05": "count", "T06": "filtered", "T07": "prefix", "T08": "hybrid"}
+CLASS_OPS = {
+    "T01": "term",
+    "T02": "or",
+    "T03": "and",
+    "T04": "phrase",
+    "T05": "count",
+    "T06": "filtered",
+    "T07": "prefix",
+    "T08": "hybrid",
+}
 
 
 def _decile_of(rank, n):
@@ -478,7 +512,11 @@ def draw_bindings(ids, df, pivots, seed, prof, queries=None, qvec_rows=None):
 
     def q6(rng, toks):
         c = in_deciles(toks, 5, 9)
-        return {"op": "filtered", "terms": [rng.choice(c)], "k": k, "filter": {"share_lt": prof["share_lt"]}} if c else None
+        return (
+            {"op": "filtered", "terms": [rng.choice(c)], "k": k, "filter": {"share_lt": prof["share_lt"]}}
+            if c
+            else None
+        )
 
     def q7(rng, toks):
         c = [t for t in dedupe(toks) if len(t) >= 4]
@@ -497,7 +535,10 @@ def expected_sets(corpus_path, ids, df, bindings, seed, sample):
     """The expected match set of every binding of T02 (the first `sample` queries only) and of T01 and T03 to T07, computed from the corpus by our own program
     with the tokenizer of this module. Pass 2 builds the postings of the terms that the bindings need; pass 3 checks the adjacency of a phrase in the
     candidate documents. Returns {class: [{"total", "sha256", "ids" or None}]} in binding order (T02: the first `sample` only)."""
-    todo = {c: (bindings[c][:sample] if c == "T02" else bindings[c]) for c in ("T01", "T02", "T03", "T04", "T05", "T06", "T07")}
+    todo = {
+        c: (bindings[c][:sample] if c == "T02" else bindings[c])
+        for c in ("T01", "T02", "T03", "T04", "T05", "T06", "T07")
+    }
     need = set()
     for c, bs in todo.items():
         for b in bs:
@@ -511,7 +552,9 @@ def expected_sets(corpus_path, ids, df, bindings, seed, sample):
             post[t].append(o)
     cand = {}
     for bi, b in enumerate(todo["T04"]):
-        cand[bi] = set.intersection(*(set(post[t]) for t in b["terms"])) if all(post.get(t) for t in b["terms"]) else set()
+        cand[bi] = (
+            set.intersection(*(set(post[t]) for t in b["terms"])) if all(post.get(t) for t in b["terms"]) else set()
+        )
     want = set().union(*cand.values()) if cand else set()
     adj = {}
     if want:
@@ -526,7 +569,11 @@ def expected_sets(corpus_path, ids, df, bindings, seed, sample):
 
     def pack(ords):
         got = sorted(ids[o] for o in ords)
-        return {"total": len(got), "sha256": hashlib.sha256("\n".join(got).encode()).hexdigest(), "ids": got if len(got) <= SET_STORE_MAX else None}
+        return {
+            "total": len(got),
+            "sha256": hashlib.sha256("\n".join(got).encode()).hexdigest(),
+            "ids": got if len(got) <= SET_STORE_MAX else None,
+        }
 
     out = {}
     for c, bs in todo.items():
@@ -534,7 +581,11 @@ def expected_sets(corpus_path, ids, df, bindings, seed, sample):
         for bi, b in enumerate(bs):
             op = b["op"]
             if op == "prefix":
-                s = set().union(*(set(post[t]) for t in _prefix_terms(df, b["terms"][0]))) if _prefix_terms(df, b["terms"][0]) else set()
+                s = (
+                    set().union(*(set(post[t]) for t in _prefix_terms(df, b["terms"][0])))
+                    if _prefix_terms(df, b["terms"][0])
+                    else set()
+                )
             elif op == "and":
                 s = set.intersection(*(set(post[t]) for t in b["terms"]))
             elif op == "phrase":
@@ -557,7 +608,9 @@ def table_digest(rows):
     state have one digest whatever the insertion order (design 3.0: the bulk-loaded state is checked against the oracle's digest)."""
     total, n = 0, 0
     for i, share, flat in rows:
-        total = (total + int.from_bytes(hashlib.sha256(f"{i}\x1f{share}\x1f{flat}".encode()).digest()[:16], "big")) % (1 << 128)
+        total = (total + int.from_bytes(hashlib.sha256(f"{i}\x1f{share}\x1f{flat}".encode()).digest()[:16], "big")) % (
+            1 << 128
+        )
         n += 1
     return {"rows": n, "digest": f"{total:032x}"}
 
@@ -592,7 +645,13 @@ def insert_docs(corpus_path, n, seed=SEED):
             heapq.heapreplace(heap, (-h, i, title, text))
     rows = sorted(heap, key=lambda t: (-t[0], t[1]))
     return [
-        {"id": f"ins-{k}", "title": t, "text": f"{x} {marker(k)}", "marker": marker(k), "share": share_key(f"ins-{k}", seed)}
+        {
+            "id": f"ins-{k}",
+            "title": t,
+            "text": f"{x} {marker(k)}",
+            "marker": marker(k),
+            "share": share_key(f"ins-{k}", seed),
+        }
         for k, (_, _, t, x) in enumerate(rows)
     ]
 
@@ -674,7 +733,9 @@ def write_synthetic(root, profile="smoke", seed=SEED, n_docs=200, n_queries=12, 
             for q, c, s in qrels:
                 fh.write(f"{q}\t{c}\t{s}\n")
         os.makedirs(os.path.join(d, "vectors"), exist_ok=True)
-        write_f32(os.path.join(d, VECTORS["corpus"]), [_embed(flat_text(x["title"], x["text"]), dim, seed) for x in docs])
+        write_f32(
+            os.path.join(d, VECTORS["corpus"]), [_embed(flat_text(x["title"], x["text"]), dim, seed) for x in docs]
+        )
         write_f32(os.path.join(d, VECTORS["queries"]), [_embed(x["text"], dim, seed) for x in qs])
     man = write_manifest(root, ["nq", "cohere"], synthetic=True, profile=profile)
     man["vector_dim"] = dim

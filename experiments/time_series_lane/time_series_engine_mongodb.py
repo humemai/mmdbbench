@@ -71,7 +71,10 @@ def pipeline(qid, b, fields):
         grp = {"_id": _bucket(w), **{f"a{i}": {"$max": f"${m}"} for i, m in enumerate(mets)}}
         return [{"$match": match}, {"$group": grp}, {"$sort": {"_id": 1}}]
     if kind == "double":
-        grp = {"_id": {"b": _bucket(w), "h": f"${META}.{HOST_COL}"}, **{f"a{i}": {"$avg": f"${m}"} for i, m in enumerate(mets)}}
+        grp = {
+            "_id": {"b": _bucket(w), "h": f"${META}.{HOST_COL}"},
+            **{f"a{i}": {"$avg": f"${m}"} for i, m in enumerate(mets)},
+        }
         return [{"$match": match}, {"$group": grp}, {"$sort": {"_id.b": 1, "_id.h": 1}}]
     if kind == "high":
         match["usage_user"] = {"$gt": spec["threshold"]}
@@ -79,7 +82,10 @@ def pipeline(qid, b, fields):
         return [{"$match": match}, {"$project": proj}]
     if kind == "last":
         out = ["$ts"] + [f"${f}" for f in fields]
-        return [{"$group": {"_id": f"${META}.{HOST_COL}", "p": {"$top": {"sortBy": {"ts": -1}, "output": out}}}}, {"$sort": {"_id": 1}}]
+        return [
+            {"$group": {"_id": f"${META}.{HOST_COL}", "p": {"$top": {"sortBy": {"ts": -1}, "output": out}}}},
+            {"$sort": {"_id": 1}},
+        ]
     if kind == "toplimit":
         match = {"ts": {"$lt": _utc(b["end"])}}
         grp = {"_id": _bucket(w), "a0": {"$max": f"${mets[0]}"}}
@@ -109,7 +115,14 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
     klass = "served"
     DESIGN_ROW = "mongodb"
     IMAGE = tm.MONGO_IMAGE
-    SCAN_CELLS = {"double-groupby-1", "double-groupby-5", "double-groupby-all", "high-cpu-all", "groupby-orderby-limit", "lastpoint"}
+    SCAN_CELLS = {
+        "double-groupby-1",
+        "double-groupby-5",
+        "double-groupby-all",
+        "high-cpu-all",
+        "groupby-orderby-limit",
+        "lastpoint",
+    }
     BULK_PATH = (
         "`mongoimport` of the pinned image, one process per measurement fed with Extended JSON lines written before the clock, one insertion worker per core (at most 8), "
         "into time-series collections created with the documented `timeseries` options; the two indexes after the load"
@@ -139,7 +152,9 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
         return WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT))
 
     def index_plan(self):
-        return ["every measurement: (tags.hostname, ts) and (ts), created after the load with `createIndexes` inside the clock of the load"]
+        return [
+            "every measurement: (tags.hostname, ts) and (ts), created after the load with `createIndexes` inside the clock of the load"
+        ]
 
     def _up(self, volume):
         self._start(volume)
@@ -183,7 +198,13 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
         return time.perf_counter() - t0
 
     def ingest_bulk(self, schema, batches, run_dir):
-        mb.import_files(self.cname, DBNAME, {m: os.path.join(self.ndjson_dir, f"{m}.ndjson") for m in schema.m}, self.cpus, self.durability == tl.CLASS_STRICT)
+        mb.import_files(
+            self.cname,
+            DBNAME,
+            {m: os.path.join(self.ndjson_dir, f"{m}.ndjson") for m in schema.m},
+            self.cpus,
+            self.durability == tl.CLASS_STRICT,
+        )
         t0 = time.perf_counter()
         self.create_indexes(schema)
         return {"path": self.BULK_PATH, "batches": len(batches), "index_build_s": time.perf_counter() - t0}
@@ -232,7 +253,14 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
-        return {"build_s": build, "rows": counts, "volume": vol, "bulk_path": info["path"], "indexes": self.index_plan(), "server_version": version}
+        return {
+            "build_s": build,
+            "rows": counts,
+            "volume": vol,
+            "bulk_path": info["path"],
+            "indexes": self.index_plan(),
+            "server_version": version,
+        }
 
     def open(self, store, run_dir, writable):
         self.run_vol = f"ts_mongo_run_{uuid.uuid4().hex[:10]}"
@@ -274,7 +302,9 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
         return {
             "write_concern_w": wc.get("w"),
             "write_concern_j": wc.get("j"),
-            "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"],
+            "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})[
+                "journalCommitInterval"
+            ],
         }
 
     def expected_settings(self):

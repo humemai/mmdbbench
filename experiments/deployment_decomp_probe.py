@@ -103,19 +103,25 @@ def ensure_docker_db(session, base_url: str, auth, db_name: str, total: int) -> 
     """The served arm needs the same corpus in the container. August's run
     loaded it by hand; this loads it over HTTP: create the database, the
     schema, then SQLSCRIPT batches of INSERTs. Not timed."""
-    r = session.post(f"{base_url}/api/v1/server", auth=auth, json={"command": f"create database {db_name}"}, timeout=120)
+    r = session.post(
+        f"{base_url}/api/v1/server", auth=auth, json={"command": f"create database {db_name}"}, timeout=120
+    )
     if r.status_code not in (200, 400):  # 400: already exists
         r.raise_for_status()
 
     def cmd(text, language="sql"):
-        rr = session.post(f"{base_url}/api/v1/command/{db_name}", auth=auth, json={"language": language, "command": text}, timeout=600)
+        rr = session.post(
+            f"{base_url}/api/v1/command/{db_name}", auth=auth, json={"language": language, "command": text}, timeout=600
+        )
         rr.raise_for_status()
 
     for stmt in SCHEMA:
         cmd(stmt)
     buf = []
     for row in gen_rows(total):
-        buf.append(f"INSERT INTO orders SET id = {row['id']}, customer_id = {row['customer_id']}, amount = {row['amount']}, region = '{row['region']}'")
+        buf.append(
+            f"INSERT INTO orders SET id = {row['id']}, customer_id = {row['customer_id']}, amount = {row['amount']}, region = '{row['region']}'"
+        )
         if len(buf) >= 5000:
             cmd(";".join(buf), "sqlscript")
             buf = []
@@ -252,7 +258,11 @@ def client_decomposition(results: dict, sizes) -> list:
 
 
 def report(results: dict) -> None:
-    arms = [a for a in ("embedded", "inproc_http", "inproc_http" + LEAN_SUFFIX, "docker_http", "docker_http" + LEAN_SUFFIX) if a in results]
+    arms = [
+        a
+        for a in ("embedded", "inproc_http", "inproc_http" + LEAN_SUFFIX, "docker_http", "docker_http" + LEAN_SUFFIX)
+        if a in results
+    ]
     print()
     print(f"{'rows':>8}  " + "  ".join(f"{a:>16}" for a in arms))
     for n in SIZES:
@@ -289,7 +299,11 @@ def report(results: dict) -> None:
     if cd:
         print("\nCLIENT (ms the legacy client adds over the lean client, same server, same wire; and the ratio):")
         for row in cd:
-            cells = "  ".join(f"{p}: {row[p]['client_ms']:>+9.3f} ({row[p]['ratio']:.2f}x)" for p in ("inproc_http", "docker_http") if p in row)
+            cells = "  ".join(
+                f"{p}: {row[p]['client_ms']:>+9.3f} ({row[p]['ratio']:.2f}x)"
+                for p in ("inproc_http", "docker_http")
+                if p in row
+            )
             print(f"{row['rows']:>8}  {cells}")
 
 
@@ -306,7 +320,12 @@ def http_rows(session, base_url: str, auth, db_name: str):
     """
 
     def rows(n: int) -> list:
-        r = session.post(f"{base_url}/api/v1/query/{db_name}", auth=auth, json={"language": "sql", "command": query(n), "limit": -1}, timeout=300)
+        r = session.post(
+            f"{base_url}/api/v1/query/{db_name}",
+            auth=auth,
+            json={"language": "sql", "command": query(n), "limit": -1},
+            timeout=300,
+        )
         r.raise_for_status()
         return r.json().get("result", [])
 
@@ -316,7 +335,9 @@ def http_rows(session, base_url: str, auth, db_name: str):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
-        "--docker", metavar="URL", help="base URL of an already-running arcadedata/arcadedb server holding the same corpus, e.g. http://localhost:2480"
+        "--docker",
+        metavar="URL",
+        help="base URL of an already-running arcadedata/arcadedb server holding the same corpus, e.g. http://localhost:2480",
     )
     ap.add_argument("--docker-password", default=PASSWORD)
     ap.add_argument("--heap", default=os.environ.get("HEAP", "6g"))
@@ -347,7 +368,10 @@ def main() -> int:
         # instrument cannot be misdated by a reader written later.
         "instrument": os.environ.get("BENCH_INSTRUMENT", "2026-09"),
     }
-    print(f"engine {arcadedb.__version__}  corpus {ROWS:,} rows  reps {REPS} (+{WARMUP} warmup)  heap {args.heap}", flush=True)
+    print(
+        f"engine {arcadedb.__version__}  corpus {ROWS:,} rows  reps {REPS} (+{WARMUP} warmup)  heap {args.heap}",
+        flush=True,
+    )
 
     import shutil
 
@@ -462,7 +486,11 @@ def main() -> int:
     meta["row_count_agreement"] = "ok" if not mismatch else mismatch
     if mismatch:
         print(f"\n!! ARMS DISAGREE ON ROW COUNTS, comparison is void: {mismatch}")
-    answer_mismatch = [(n, {a: d["digest"] for a, d in per.items()}) for n, per in answers.items() if len({d["digest"] for d in per.values()}) > 1]
+    answer_mismatch = [
+        (n, {a: d["digest"] for a, d in per.items()})
+        for n, per in answers.items()
+        if len({d["digest"] for d in per.values()}) > 1
+    ]
     meta["answers"] = {str(n): per for n, per in answers.items()}
     meta["answer_agreement"] = "ok" if not answer_mismatch else answer_mismatch
     if answer_mismatch:
@@ -473,7 +501,9 @@ def main() -> int:
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open(args.out, "w") as f:
-        json.dump({"meta": meta, "results": {a: {str(k): v for k, v in d.items()} for a, d in results.items()}}, f, indent=2)
+        json.dump(
+            {"meta": meta, "results": {a: {str(k): v for k, v in d.items()} for a, d in results.items()}}, f, indent=2
+        )
     print(f"\nwrote {args.out}")
     return 1 if (mismatch or answer_mismatch) else 0
 

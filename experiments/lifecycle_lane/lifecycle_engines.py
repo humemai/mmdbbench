@@ -36,7 +36,10 @@ import lifecycle_data as data  # noqa: E402
 # engine, key, engine default (information, never timed), strict (the check cell's setting), note (verbatim from the table of 6.6; a test compares them with the
 # page), then the flags the harness derives: by_construction: syncs at every commit with no setting to turn that off (flagged `stricter`); unreachable: cannot reach
 # strict (flagged `class unreachable`); unread: not read yet
-CLASSES = ("bounded", "strict")  # the registered durability classes (design 3.0, #354): `bounded` for every timed write cell, `strict` for the check cell
+CLASSES = (
+    "bounded",
+    "strict",
+)  # the registered durability classes (design 3.0, #354): `bounded` for every timed write cell, `strict` for the check cell
 DEFAULT_CLASS = "bounded"
 CHECK_CLASS = "strict"
 CHECK_WORKLOAD = "kill"  # the check cell of this lane is the `kill` workload at `strict`, beside its `bounded` twin (design 3.0, 3.11)
@@ -45,7 +48,9 @@ CHECK_WORKLOAD = "kill"  # the check cell of this lane is the `kill` workload at
 def require_class(durability):
     """The registered classes are `bounded` and `strict`: any other value is an error that names the fix."""
     if durability not in CLASSES:
-        raise ValueError(f"durability class {durability!r} is not registered: the classes are {', '.join(CLASSES)} (design 3.0); pass one of them")
+        raise ValueError(
+            f"durability class {durability!r} is not registered: the classes are {', '.join(CLASSES)} (design 3.0); pass one of them"
+        )
     return durability
 
 
@@ -74,11 +79,56 @@ BOUNDED = [
             "none",
         ),
     ),
-    ("duckdb", ("DuckDB", "none: no relaxed setting", "none: syncs at every commit", "not applicable", "stricter than the class")),
-    ("ladybugdb", ("LadybugDB", "none: no relaxed setting found", "none: syncs at every commit", "not applicable", "stricter than the class")),
-    ("neo4j", ("Neo4j", "none: no relaxed setting found", "none: syncs at every commit", "not applicable", "stricter than the class")),
-    ("postgresql", ("PostgreSQL (all variants)", "synchronous_commit=off, fsync=on", "600 ms (3 x wal_writer_delay of 200 ms, read back)", "yes", "none")),
-    ("timescaledb", ("TimescaleDB", "synchronous_commit=off, as PostgreSQL", "600 ms (3 x wal_writer_delay of 200 ms, read back)", "yes", "none")),
+    (
+        "duckdb",
+        (
+            "DuckDB",
+            "none: no relaxed setting",
+            "none: syncs at every commit",
+            "not applicable",
+            "stricter than the class",
+        ),
+    ),
+    (
+        "ladybugdb",
+        (
+            "LadybugDB",
+            "none: no relaxed setting found",
+            "none: syncs at every commit",
+            "not applicable",
+            "stricter than the class",
+        ),
+    ),
+    (
+        "neo4j",
+        (
+            "Neo4j",
+            "none: no relaxed setting found",
+            "none: syncs at every commit",
+            "not applicable",
+            "stricter than the class",
+        ),
+    ),
+    (
+        "postgresql",
+        (
+            "PostgreSQL (all variants)",
+            "synchronous_commit=off, fsync=on",
+            "600 ms (3 x wal_writer_delay of 200 ms, read back)",
+            "yes",
+            "none",
+        ),
+    ),
+    (
+        "timescaledb",
+        (
+            "TimescaleDB",
+            "synchronous_commit=off, as PostgreSQL",
+            "600 ms (3 x wal_writer_delay of 200 ms, read back)",
+            "yes",
+            "none",
+        ),
+    ),
     (
         "mongodb",
         (
@@ -111,7 +161,13 @@ BOUNDED = [
     ),
     (
         "arangodb",
-        ("ArangoDB", "waitForSync=false (collection), rocksdb.sync-interval at its default", "100 ms (rocksdb.sync-interval, read back)", "yes", "none"),
+        (
+            "ArangoDB",
+            "waitForSync=false (collection), rocksdb.sync-interval at its default",
+            "100 ms (rocksdb.sync-interval, read back)",
+            "yes",
+            "none",
+        ),
     ),
     (
         "memgraph",
@@ -153,8 +209,26 @@ BOUNDED = [
             "none",
         ),
     ),
-    ("redis", ("Redis", "appendonly yes, appendfsync everysec", "1 s (documented: 'you may lose 1 second of data')", "yes", "none")),
-    ("chroma", ("Chroma", "none: no relaxed setting exposed", "none: syncs at every commit", "not applicable", "stricter than the class")),
+    (
+        "redis",
+        (
+            "Redis",
+            "appendonly yes, appendfsync everysec",
+            "1 s (documented: 'you may lose 1 second of data')",
+            "yes",
+            "none",
+        ),
+    ),
+    (
+        "chroma",
+        (
+            "Chroma",
+            "none: no relaxed setting exposed",
+            "none: syncs at every commit",
+            "not applicable",
+            "stricter than the class",
+        ),
+    ),
     (
         "lancedb",
         (
@@ -165,7 +239,16 @@ BOUNDED = [
             "class unreachable",
         ),
     ),
-    ("qdrant", ("Qdrant", "none: no relaxed setting found", "none: about one sync per upsert", "not applicable", "stricter than the class")),
+    (
+        "qdrant",
+        (
+            "Qdrant",
+            "none: no relaxed setting found",
+            "none: about one sync per upsert",
+            "not applicable",
+            "stricter than the class",
+        ),
+    ),
 ]
 BOUNDED_BY_KEY = {k: dict(zip(("engine", "setting", "window", "fits_1s", "flag"), r)) for k, r in BOUNDED}
 
@@ -446,7 +529,9 @@ class SQLiteLife(LifeEngine):
 
         cx = sqlite3.connect(os.path.join(self.path, self.FILE), isolation_level=None, timeout=60)
         cx.execute("PRAGMA journal_mode=WAL")
-        cx.execute(f"PRAGMA synchronous={SYNCHRONOUS[self.durability]}")  # the class's setting, set explicitly and read back
+        cx.execute(
+            f"PRAGMA synchronous={SYNCHRONOUS[self.durability]}"
+        )  # the class's setting, set explicitly and read back
         return cx
 
     def open(self, create=False):
@@ -461,9 +546,14 @@ class SQLiteLife(LifeEngine):
             self.cx.execute("CREATE INDEX IF NOT EXISTS ix_date ON cases(date_filed)")
             self.cx.execute("CREATE TABLE IF NOT EXISTS ledger (k TEXT PRIMARY KEY, v INTEGER NOT NULL)")
             if not self.cx.execute("SELECT count(*) FROM ledger").fetchone()[0]:
-                self.cx.execute("INSERT INTO ledger VALUES ('a', ?), ('b', ?)", (data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE))
+                self.cx.execute(
+                    "INSERT INTO ledger VALUES ('a', ?), ('b', ?)",
+                    (data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE),
+                )
         else:
-            self.cx.execute("SELECT count(*) FROM cases").fetchone()  # the first answer needs the schema and the log replayed
+            self.cx.execute(
+                "SELECT count(*) FROM cases"
+            ).fetchone()  # the first answer needs the schema and the log replayed
         return {"version": "sqlite " + __import__("sqlite3").sqlite_version, "settings": self.settings()}
 
     def settings(self):
@@ -489,7 +579,8 @@ class SQLiteLife(LifeEngine):
             elif k == "update":
                 r = payload
                 cx.execute(
-                    "UPDATE cases SET ver = ?, court_full_name = ?, court_jurisdiction = ?, court_type = ?, date_filed = ? WHERE id = ?", (*r[1:6], r[0])
+                    "UPDATE cases SET ver = ?, court_full_name = ?, court_jurisdiction = ?, court_type = ?, date_filed = ? WHERE id = ?",
+                    (*r[1:6], r[0]),
                 )
             elif k == "delete":
                 cx.execute("DELETE FROM cases WHERE id = ?", (op["id"],))
@@ -525,7 +616,10 @@ class SQLiteLife(LifeEngine):
     def integrity(self):
         res = self.cx.execute("PRAGMA integrity_check").fetchall()
         n = self.cx.execute("SELECT count(*) FROM cases").fetchone()[0]
-        ni = [self.cx.execute(f"SELECT count(*) FROM cases INDEXED BY {ix}").fetchone()[0] for ix in ("ix_court", "ix_date")]
+        ni = [
+            self.cx.execute(f"SELECT count(*) FROM cases INDEXED BY {ix}").fetchone()[0]
+            for ix in ("ix_court", "ix_date")
+        ]
         ok = res == [("ok",)] and all(x == n for x in ni)
         return {
             "status": "ok" if ok else "fail",
@@ -574,7 +668,10 @@ class DuckDBLife(SQLiteLife):
             self.cx.execute("CREATE INDEX IF NOT EXISTS ix_date ON cases(date_filed)")
             self.cx.execute("CREATE TABLE IF NOT EXISTS ledger (k VARCHAR PRIMARY KEY, v BIGINT NOT NULL)")
             if not self.cx.execute("SELECT count(*) FROM ledger").fetchone()[0]:
-                self.cx.execute("INSERT INTO ledger VALUES ('a', ?), ('b', ?)", (data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE))
+                self.cx.execute(
+                    "INSERT INTO ledger VALUES ('a', ?), ('b', ?)",
+                    (data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE),
+                )
         else:
             self.cx.execute("SELECT count(*) FROM cases").fetchone()
         return {"version": "duckdb " + __import__("duckdb").__version__, "settings": self.settings()}
@@ -594,7 +691,8 @@ class DuckDBLife(SQLiteLife):
             elif k == "update":
                 r = payload
                 cx.execute(
-                    "UPDATE cases SET ver = ?, court_full_name = ?, court_jurisdiction = ?, court_type = ?, date_filed = ? WHERE id = ?", [*r[1:6], r[0]]
+                    "UPDATE cases SET ver = ?, court_full_name = ?, court_jurisdiction = ?, court_type = ?, date_filed = ? WHERE id = ?",
+                    [*r[1:6], r[0]],
                 )
             elif k == "delete":
                 cx.execute("DELETE FROM cases WHERE id = ?", [op["id"]])
@@ -636,9 +734,7 @@ class DuckDBLife(SQLiteLife):
 
 # ---------------------------------------------------------------- served engines (a container that the harness kills)
 
-ENDPOINT_ENV = (
-    "LIFELANE_ENDPOINT"  # `host:port` of the container's published port, set by the harness for the worker that holds the client (lifecycle_served.py)
-)
+ENDPOINT_ENV = "LIFELANE_ENDPOINT"  # `host:port` of the container's published port, set by the harness for the worker that holds the client (lifecycle_served.py)
 
 
 class ServedLife(LifeEngine):
@@ -674,7 +770,11 @@ class ServedLife(LifeEngine):
         import subprocess
 
         port = self.endpoint()[1]
-        r = subprocess.run(["docker", "ps", "-a", "--filter", f"publish={port}", "--format", "{{.ID}} {{.Status}}"], capture_output=True, text=True)
+        r = subprocess.run(
+            ["docker", "ps", "-a", "--filter", f"publish={port}", "--format", "{{.ID}} {{.Status}}"],
+            capture_output=True,
+            text=True,
+        )
         rows = r.stdout.strip().splitlines()
         if len(rows) != 1:
             return None
@@ -704,7 +804,9 @@ class ServedLife(LifeEngine):
 
 
 # the image of the table lanes (experiments/COMPARATORS.md pins it by digest; `LIFELANE_PG_IMAGE` overrides it for a test)
-PG_IMAGE = os.environ.get("LIFELANE_PG_IMAGE", "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328")
+PG_IMAGE = os.environ.get(
+    "LIFELANE_PG_IMAGE", "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+)
 
 
 class PostgresLife(ServedLife):
@@ -752,7 +854,15 @@ class PostgresLife(ServedLife):
         import psycopg
 
         host, port = self.endpoint()
-        return psycopg.connect(host=host, port=port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True, connect_timeout=3)
+        return psycopg.connect(
+            host=host,
+            port=port,
+            user="postgres",
+            password="bench",
+            dbname=self.DBNAME,
+            autocommit=True,
+            connect_timeout=3,
+        )
 
     def open(self, create=False):
         self.cx = self.wait_connect(self._connect)
@@ -766,19 +876,29 @@ class PostgresLife(ServedLife):
             cx.execute("CREATE INDEX IF NOT EXISTS ix_date ON cases(date_filed)")
             cx.execute("CREATE TABLE IF NOT EXISTS ledger (k TEXT PRIMARY KEY, v BIGINT NOT NULL)")
             if not cx.execute("SELECT count(*) FROM ledger").fetchone()[0]:
-                cx.execute("INSERT INTO ledger VALUES ('a', %s), ('b', %s)", (data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE))
+                cx.execute(
+                    "INSERT INTO ledger VALUES ('a', %s), ('b', %s)",
+                    (data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE),
+                )
             cx.execute(
                 "CHECKPOINT"
             )  # the schema is the setup of the life, not an operation of it: at `bounded` a kill within the writer delay would lose the DDL
         else:
-            self.cx.execute("SELECT count(*) FROM cases").fetchone()  # the first answer needs the schema and the log replayed
+            self.cx.execute(
+                "SELECT count(*) FROM cases"
+            ).fetchone()  # the first answer needs the schema and the log replayed
         return {
-            "version": "postgresql " + self.cx.execute("SHOW server_version").fetchone()[0] + " image " + self.IMAGE.split("@")[-1][:19],
+            "version": "postgresql "
+            + self.cx.execute("SHOW server_version").fetchone()[0]
+            + " image "
+            + self.IMAGE.split("@")[-1][:19],
             "settings": self.settings(),
         }
 
     def settings(self):
-        return {k: self.cx.execute(f"SHOW {k}").fetchone()[0] for k in ("synchronous_commit", "fsync", "wal_writer_delay")}
+        return {
+            k: self.cx.execute(f"SHOW {k}").fetchone()[0] for k in ("synchronous_commit", "fsync", "wal_writer_delay")
+        }
 
     def apply(self, op, payload):
         k, cx = op["k"], self.cx
@@ -795,7 +915,8 @@ class PostgresLife(ServedLife):
             elif k == "update":
                 r = payload
                 cx.execute(
-                    "UPDATE cases SET ver = %s, court_full_name = %s, court_jurisdiction = %s, court_type = %s, date_filed = %s WHERE id = %s", (*r[1:6], r[0])
+                    "UPDATE cases SET ver = %s, court_full_name = %s, court_jurisdiction = %s, court_type = %s, date_filed = %s WHERE id = %s",
+                    (*r[1:6], r[0]),
                 )
             elif k == "delete":
                 cx.execute("DELETE FROM cases WHERE id = %s", (op["id"],))
@@ -972,7 +1093,9 @@ class TornDouble(SQLiteLife):
 
 
 # the image of the key-value and vector lanes (experiments/COMPARATORS.md: Redis 8.12.0, by digest)
-REDIS_IMAGE = os.environ.get("LIFELANE_REDIS_IMAGE", "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5")
+REDIS_IMAGE = os.environ.get(
+    "LIFELANE_REDIS_IMAGE", "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"
+)
 
 
 class RedisLife(ServedLife):
@@ -992,7 +1115,10 @@ class RedisLife(ServedLife):
         "checkpoint": "BGSAVE (an RDB snapshot, waited for)",
     }
     ATTRS = ("court_full_name", "court_jurisdiction", "court_type", "date_filed")
-    CLASS_SETTINGS = {"bounded": {"appendonly": "yes", "appendfsync": "everysec"}, "strict": {"appendonly": "yes", "appendfsync": "always"}}
+    CLASS_SETTINGS = {
+        "bounded": {"appendonly": "yes", "appendfsync": "everysec"},
+        "strict": {"appendonly": "yes", "appendfsync": "always"},
+    }
     WAIT_S = 600
 
     @classmethod
@@ -1033,7 +1159,10 @@ class RedisLife(ServedLife):
             self._wait_rewrite()  # the setup is the life's, not an operation of it: the rewrite syncs it, so that a `bounded` kill cannot lose it
         else:
             self.cx.zcard("ix:date")  # the first answer needs the file replayed
-        return {"version": "redis " + self.cx.info("server")["redis_version"] + " image " + self.IMAGE.split("@")[-1][:19], "settings": self.settings()}
+        return {
+            "version": "redis " + self.cx.info("server")["redis_version"] + " image " + self.IMAGE.split("@")[-1][:19],
+            "settings": self.settings(),
+        }
 
     def settings(self):
         got = {}
@@ -1045,7 +1174,11 @@ class RedisLife(ServedLife):
         cx = self.cx
         (cx.bgsave() if bgsave else cx.bgrewriteaof())
         deadline = time.monotonic() + self.WAIT_S
-        key, status = ("rdb_bgsave_in_progress", "rdb_last_bgsave_status") if bgsave else ("aof_rewrite_in_progress", "aof_last_bgrewrite_status")
+        key, status = (
+            ("rdb_bgsave_in_progress", "rdb_last_bgsave_status")
+            if bgsave
+            else ("aof_rewrite_in_progress", "aof_last_bgrewrite_status")
+        )
         while True:
             info = cx.info("persistence")
             if not info[key] and not info.get("aof_rewrite_scheduled"):
@@ -1151,7 +1284,9 @@ class RedisLife(ServedLife):
 
 
 # the image of the document lanes (experiments/COMPARATORS.md: MongoDB 9.0.8, by digest)
-MONGO_IMAGE = os.environ.get("LIFELANE_MONGO_IMAGE", "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d")
+MONGO_IMAGE = os.environ.get(
+    "LIFELANE_MONGO_IMAGE", "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d"
+)
 
 
 class MongoLife(ServedLife):
@@ -1182,7 +1317,9 @@ class MongoLife(ServedLife):
     @classmethod
     def container(cls, durability, mem_gb):
         require_class(durability)
-        cache = max(0.25, round(0.5 * ((mem_gb or 2) - 1), 3))  # the vendor's default proportion of the budget, as in the document lanes
+        cache = max(
+            0.25, round(0.5 * ((mem_gb or 2) - 1), 3)
+        )  # the vendor's default proportion of the budget, as in the document lanes
         return {
             "image": cls.IMAGE,
             "port": 27017,
@@ -1220,7 +1357,9 @@ class MongoLife(ServedLife):
         try:
             if initiate:
                 try:
-                    cl.admin.command("replSetInitiate", {"_id": "rs0", "members": [{"_id": 0, "host": "localhost:27017"}]})
+                    cl.admin.command(
+                        "replSetInitiate", {"_id": "rs0", "members": [{"_id": 0, "host": "localhost:27017"}]}
+                    )
                 except pymongo.errors.OperationFailure as e:
                     if e.code != 23:  # AlreadyInitialized
                         raise
@@ -1251,10 +1390,15 @@ class MongoLife(ServedLife):
             )  # the two ledger rows are the setup: journaled at once, whatever the class of the timed writes
             setup.replace_one({"_id": "a"}, {"_id": "a", "v": data.LEDGER_BASE}, upsert=True)
             setup.replace_one({"_id": "b"}, {"_id": "b", "v": data.LEDGER_TOTAL - data.LEDGER_BASE}, upsert=True)
-            self.cl.admin.command("fsync")  # the setup is the life's, not an operation of it: a `bounded` kill must not lose the indexes or the ledger
+            self.cl.admin.command(
+                "fsync"
+            )  # the setup is the life's, not an operation of it: a `bounded` kill must not lose the indexes or the ledger
         else:
             self.coll.estimated_document_count()  # the first answer needs the journal replayed
-        return {"version": "mongodb " + self.cl.server_info()["version"] + " image " + self.IMAGE.split("@")[-1][:19], "settings": self.settings()}
+        return {
+            "version": "mongodb " + self.cl.server_info()["version"] + " image " + self.IMAGE.split("@")[-1][:19],
+            "settings": self.settings(),
+        }
 
     def settings(self):
         """Asked from the collection handle that the writes use and from the running server, never assumed."""
@@ -1262,7 +1406,9 @@ class MongoLife(ServedLife):
         return {
             "write_concern_w": wc.get("w"),
             "write_concern_j": wc.get("j"),
-            "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"],
+            "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})[
+                "journalCommitInterval"
+            ],
         }
 
     def _doc(self, r):
@@ -1274,7 +1420,9 @@ class MongoLife(ServedLife):
     def apply(self, op, payload):
         k = op["k"]
         if k == "maintain":
-            self.db.command("compact", "cases", force=True)  # the server refuses it on a primary without `force`, and this one is the only node
+            self.db.command(
+                "compact", "cases", force=True
+            )  # the server refuses it on a primary without `force`, and this one is the only node
             return
         if k == "checkpoint":
             self.cl.admin.command("fsync")
@@ -1285,7 +1433,9 @@ class MongoLife(ServedLife):
                     self.coll.insert_many([self._doc(r) for r in payload], ordered=True, session=s)
                 elif k == "update":
                     r = payload
-                    self.coll.update_one({"_id": r[0]}, {"$set": {"ver": r[1], **dict(zip(self.ATTRS, r[2:6]))}}, session=s)
+                    self.coll.update_one(
+                        {"_id": r[0]}, {"$set": {"ver": r[1], **dict(zip(self.ATTRS, r[2:6]))}}, session=s
+                    )
                 elif k == "delete":
                     self.coll.delete_one({"_id": op["id"]}, session=s)
                 elif k == "expire":
@@ -1323,7 +1473,10 @@ class MongoLife(ServedLife):
             "form": "validate cases (full: the records and every index checked against each other)",
             "detail": None
             if ok
-            else {"errors": [str(e)[:200] for e in r.get("errors", [])][:3], "warnings": [str(e)[:200] for e in r.get("warnings", [])][:3]},
+            else {
+                "errors": [str(e)[:200] for e in r.get("errors", [])][:3],
+                "warnings": [str(e)[:200] for e in r.get("warnings", [])][:3],
+            },
         }
 
     def close(self):
@@ -1337,7 +1490,8 @@ class MongoLife(ServedLife):
 # ---------------------------------------------------------------- SurrealDB (embedded and served)
 
 SURREAL_IMAGE = os.environ.get(
-    "LIFELANE_SURREAL_IMAGE", "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3"
+    "LIFELANE_SURREAL_IMAGE",
+    "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",
 )  # v3.2.6, the pin of COMPARATORS.md
 SURREAL_NS = SURREAL_DB = "lifelane"
 SURREAL_DOCS = "https://surrealdb.com/docs/surrealql/statements"
@@ -1376,7 +1530,12 @@ class _SurrealOps:
         if not self.db.query("SELECT id FROM ledger").execute()[-1]:
             self.db.query(
                 "CREATE $a CONTENT {v: $va}; CREATE $b CONTENT {v: $vb};",
-                {"a": self._rid("ledger", "a"), "b": self._rid("ledger", "b"), "va": data.LEDGER_BASE, "vb": data.LEDGER_TOTAL - data.LEDGER_BASE},
+                {
+                    "a": self._rid("ledger", "a"),
+                    "b": self._rid("ledger", "b"),
+                    "va": data.LEDGER_BASE,
+                    "vb": data.LEDGER_TOTAL - data.LEDGER_BASE,
+                },
             ).execute()[-1]
 
     def apply(self, op, payload):
@@ -1396,7 +1555,9 @@ class _SurrealOps:
         else:
             v["cutoff"] = op["cutoff"]
             body = "DELETE cases WHERE date_filed < $cutoff;"
-        res = self.db.query(f"BEGIN TRANSACTION; {body} UPDATE $a SET v += 1; UPDATE $b SET v -= 1; COMMIT TRANSACTION;", v).execute()[-1]
+        res = self.db.query(
+            f"BEGIN TRANSACTION; {body} UPDATE $a SET v += 1; UPDATE $b SET v -= 1; COMMIT TRANSACTION;", v
+        ).execute()[-1]
         if isinstance(res, str):
             raise RuntimeError(f"the transaction was not committed: {res[:300]}")
 
@@ -1406,7 +1567,9 @@ class _SurrealOps:
     def rows(self):
         start = 0
         while True:
-            page = self.db.query(f"SELECT {self.COLS} FROM cases ORDER BY id LIMIT {self.PAGE} START {start}").execute()[-1]
+            page = self.db.query(
+                f"SELECT {self.COLS} FROM cases ORDER BY id LIMIT {self.PAGE} START {start}"
+            ).execute()[-1]
             for d in page:
                 yield self._row(d)
             if len(page) < self.PAGE:
@@ -1426,7 +1589,9 @@ class _SurrealOps:
         return self._row(r[0]) if r else None
 
     def count_by_court(self, name):
-        r = self.db.query("SELECT count() AS n FROM cases WHERE court_full_name = $n GROUP ALL", {"n": name}).execute()[-1]
+        r = self.db.query("SELECT count() AS n FROM cases WHERE court_full_name = $n GROUP ALL", {"n": name}).execute()[
+            -1
+        ]
         return int(r[0]["n"]) if r else 0
 
     def vector_search(self, q, k, court_type):
@@ -1438,7 +1603,9 @@ class _SurrealOps:
         n = self.count()
         counts = {}
         for ix, col in (("ix_court", "court_full_name"), ("ix_date", "date_filed")):
-            r = self.db.query(f"SELECT count() AS n FROM cases WITH INDEX {ix} WHERE {col} != NONE GROUP ALL").execute()[-1]
+            r = self.db.query(
+                f"SELECT count() AS n FROM cases WITH INDEX {ix} WHERE {col} != NONE GROUP ALL"
+            ).execute()[-1]
             counts[ix] = int(r[0]["n"]) if r else 0
         ok = all(c == n for c in counts.values())
         return {
@@ -1468,7 +1635,11 @@ class SurrealEmbeddedLife(_SurrealOps, LifeEngine):
 
     @classmethod
     def unavailable_reason(cls):
-        return None if importlib.util.find_spec("surrealdb") else "the surrealdb package is not installed in this environment"
+        return (
+            None
+            if importlib.util.find_spec("surrealdb")
+            else "the surrealdb package is not installed in this environment"
+        )
 
     @classmethod
     def expected_settings(cls, durability=DEFAULT_CLASS):
@@ -1524,7 +1695,17 @@ class SurrealServedLife(_SurrealOps, ServedLife):
             "mount": "/store",
             "env": {},
             "host_user": True,
-            "args": ["start", "--user", "root", "--pass", "root", "--log", "info", "--no-banner", f"rocksdb:/store/db?sync={sync}"],
+            "args": [
+                "start",
+                "--user",
+                "root",
+                "--pass",
+                "root",
+                "--log",
+                "info",
+                "--no-banner",
+                f"rocksdb:/store/db?sync={sync}",
+            ],
         }
 
     @classmethod
@@ -1548,11 +1729,16 @@ class SurrealServedLife(_SurrealOps, ServedLife):
         self.db = self.wait_connect(self._connect)
         if create:
             self._schema()
-            time.sleep(self.SETUP_WAIT_S)  # as for the embedded class: the schema is setup, and `sync=1s` flushes it within a second
+            time.sleep(
+                self.SETUP_WAIT_S
+            )  # as for the embedded class: the schema is setup, and `sync=1s` flushes it within a second
         else:
             self.count()
         return {
-            "version": "surrealdb " + str(self.db.version()).replace("surrealdb-", "") + " image " + self.IMAGE.split("@")[-1][:19],
+            "version": "surrealdb "
+            + str(self.db.version()).replace("surrealdb-", "")
+            + " image "
+            + self.IMAGE.split("@")[-1][:19],
             "settings": self.settings(),
         }
 
@@ -1561,7 +1747,9 @@ class SurrealServedLife(_SurrealOps, ServedLife):
         import subprocess
 
         port = self.endpoint()[1]
-        ids = subprocess.run(["docker", "ps", "-q", "--filter", f"publish={port}"], capture_output=True, text=True).stdout.split()
+        ids = subprocess.run(
+            ["docker", "ps", "-q", "--filter", f"publish={port}"], capture_output=True, text=True
+        ).stdout.split()
         if len(ids) != 1:
             raise RuntimeError(f"expected one running container on port {port}, found {len(ids)}")
         r = subprocess.run(["docker", "logs", ids[0]], capture_output=True, text=True)
@@ -1573,7 +1761,10 @@ class SurrealServedLife(_SurrealOps, ServedLife):
         log = self._log()
         modes = re.findall(r"Sync mode: ([^\r\n]+)", log)
         ints = re.findall(r"Background write-ahead-log flushing: enabled \(interval=(\d+)ms\)", log)
-        return {"sync_mode": modes[-1].strip() if modes else None, "wal_flush_interval_ms": int(ints[-1]) if ints and self.durability == "bounded" else None}
+        return {
+            "sync_mode": modes[-1].strip() if modes else None,
+            "wal_flush_interval_ms": int(ints[-1]) if ints and self.durability == "bounded" else None,
+        }
 
 
 # ---------------------------------------------------------------- Neo4j and Memgraph (Bolt, openCypher)
@@ -1583,7 +1774,8 @@ NEO4J_IMAGE = os.environ.get(
 )  # 2026.10.2 community, the pin of COMPARATORS.md
 NEO4J_DOCS = "https://neo4j.com/docs/operations-manual/2026.10/"
 MEMGRAPH_IMAGE = os.environ.get(
-    "LIFELANE_MEMGRAPH_IMAGE", "memgraph/memgraph@sha256:c7478d1737edb77fa2b1fcd4e37e34a68f10272d0ec7d7f9aa92d0afc8e0be9f"
+    "LIFELANE_MEMGRAPH_IMAGE",
+    "memgraph/memgraph@sha256:c7478d1737edb77fa2b1fcd4e37e34a68f10272d0ec7d7f9aa92d0afc8e0be9f",
 )  # 3.14.0
 MEMGRAPH_DOCS = "https://memgraph.com/docs"  # the documentation of the current release; the pin is 3.14.0
 
@@ -1607,7 +1799,10 @@ class _Probed:
         """The form would be a statement or procedure that has to exist: ask the pinned server for the names that contain one of `words`. None is `cannot express`, with the question named."""
         names = [r[0] for r in rows_fn() if any(w in str(r[0]).lower() for w in words)]
         if names:
-            self.FORMS[key], self.formok[key] = f"candidates found by name, not used by this class yet: {', '.join(names[:5])}", False
+            self.FORMS[key], self.formok[key] = (
+                f"candidates found by name, not used by this class yet: {', '.join(names[:5])}",
+                False,
+            )
         else:
             self.FORMS[key], self.formok[key] = (
                 f"cannot express: no procedure name on the pinned server contains {'/'.join(words)} ({docs}); the operation is not run",
@@ -1623,7 +1818,9 @@ class _BoltOps(_Probed):
 
     ATTRS = ("court_full_name", "court_jurisdiction", "court_type", "date_filed")
     COLS = "n.id, n.ver, n.court_full_name, n.court_jurisdiction, n.court_type, n.date_filed"
-    SET = "n.ver = r[1], n.court_full_name = r[2], n.court_jurisdiction = r[3], n.court_type = r[4], n.date_filed = r[5]"
+    SET = (
+        "n.ver = r[1], n.court_full_name = r[2], n.court_jurisdiction = r[3], n.court_type = r[4], n.date_filed = r[5]"
+    )
     AUTH = None
     drv = None
     FORMS = {
@@ -1642,7 +1839,9 @@ class _BoltOps(_Probed):
         try:
             d.verify_connectivity()
             with d.session() as s:
-                s.run("MATCH (n) RETURN count(n) LIMIT 1").consume()  # the database itself answers (a server that replays its log refuses until it has)
+                s.run(
+                    "MATCH (n) RETURN count(n) LIMIT 1"
+                ).consume()  # the database itself answers (a server that replays its log refuses until it has)
         except BaseException:
             d.close()
             raise
@@ -1655,7 +1854,11 @@ class _BoltOps(_Probed):
     def _setup(self):
         for ddl in self.index_ddl():
             self._q(ddl)
-        self._q("CREATE (:Ledger {id: 'a', v: $va}), (:Ledger {id: 'b', v: $vb})", va=data.LEDGER_BASE, vb=data.LEDGER_TOTAL - data.LEDGER_BASE)
+        self._q(
+            "CREATE (:Ledger {id: 'a', v: $va}), (:Ledger {id: 'b', v: $vb})",
+            va=data.LEDGER_BASE,
+            vb=data.LEDGER_TOTAL - data.LEDGER_BASE,
+        )
 
     def open(self, create=False):
         self.FORMS, self.formok = dict(type(self).FORMS), {}
@@ -1724,7 +1927,10 @@ class _BoltOps(_Probed):
         """The scan: the number of cases, the number of distinct ids, and the number of cases found through the court and the date properties (none is null)."""
         n = self.count()
         ids = int(self._q("MATCH (n:Case) RETURN count(DISTINCT n.id)")[0][0])
-        through = {c: int(self._q(f"MATCH (n:Case) WHERE n.{c} IS NOT NULL RETURN count(n)")[0][0]) for c in ("court_full_name", "date_filed")}
+        through = {
+            c: int(self._q(f"MATCH (n:Case) WHERE n.{c} IS NOT NULL RETURN count(n)")[0][0])
+            for c in ("court_full_name", "date_filed")
+        }
         ok = ids == n and all(v == n for v in through.values())
         return {
             "status": "ok" if ok else "fail",
@@ -1789,7 +1995,12 @@ class Neo4jLife(_BoltOps, ServedLife):
             self._q("CALL db.awaitIndexes(300)")  # an index is built in the background: the setup waits for it
 
     def version(self):
-        return "neo4j " + self._q("CALL dbms.components() YIELD versions RETURN versions[0]")[0][0] + " image " + self.IMAGE.split("@")[-1][:19]
+        return (
+            "neo4j "
+            + self._q("CALL dbms.components() YIELD versions RETURN versions[0]")[0][0]
+            + " image "
+            + self.IMAGE.split("@")[-1][:19]
+        )
 
     def settings(self):
         got = {r[0]: r[1] for r in self._q(self.SHOW)}
@@ -1799,7 +2010,9 @@ class Neo4jLife(_BoltOps, ServedLife):
         import subprocess
 
         port = self.endpoint()[1]
-        ids = subprocess.run(["docker", "ps", "-q", "--filter", f"publish={port}"], capture_output=True, text=True).stdout.split()
+        ids = subprocess.run(
+            ["docker", "ps", "-q", "--filter", f"publish={port}"], capture_output=True, text=True
+        ).stdout.split()
         if len(ids) != 1:
             raise RuntimeError(f"expected one running container on port {port}, found {len(ids)}")
         return ids[0]
@@ -1807,15 +2020,27 @@ class Neo4jLife(_BoltOps, ServedLife):
     def _native(self):
         import subprocess
 
-        r = subprocess.run(["docker", "exec", self._container(), *self.NATIVE], capture_output=True, text=True, timeout=300)
+        r = subprocess.run(
+            ["docker", "exec", self._container(), *self.NATIVE], capture_output=True, text=True, timeout=300
+        )
         if r.returncode:
             raise RuntimeError(f"exit {r.returncode}: {(r.stderr or r.stdout).strip()[-200:]}")
 
     def _probes(self, create):
         """Each form of maintenance is asked of the pinned server: a checkpoint procedure, a compaction statement or procedure (listed by name), and the native check (`neo4j-admin database
         check`, which the manual says is an offline tool, run with `docker exec` against the running server)."""
-        self._probe("checkpoint", lambda: self._q("CALL db.checkpoint()"), "CALL db.checkpoint() (a checkpoint of the store files)", NEO4J_DOCS)
-        self._no_such("maintain", lambda: self._q("SHOW PROCEDURES YIELD name RETURN name"), ("compact", "defrag", "vacuum", "optimi"), NEO4J_DOCS)
+        self._probe(
+            "checkpoint",
+            lambda: self._q("CALL db.checkpoint()"),
+            "CALL db.checkpoint() (a checkpoint of the store files)",
+            NEO4J_DOCS,
+        )
+        self._no_such(
+            "maintain",
+            lambda: self._q("SHOW PROCEDURES YIELD name RETURN name"),
+            ("compact", "defrag", "vacuum", "optimi"),
+            NEO4J_DOCS,
+        )
         if create:
             self._probe("integrity", self._native, "neo4j-admin database check, run in the container", NEO4J_DOCS)
         else:
@@ -1831,7 +2056,11 @@ class Neo4jLife(_BoltOps, ServedLife):
                 self._native()
                 return {"status": "ok", "form": "neo4j-admin database check, run in the container", "detail": None}
             except Exception as e:
-                return {"status": "fail", "form": "neo4j-admin database check, run in the container", "detail": str(e)[:300]}
+                return {
+                    "status": "fail",
+                    "form": "neo4j-admin database check, run in the container",
+                    "detail": str(e)[:300],
+                }
         return self.scan_integrity(f"no native check ran on the running server: {self.FORMS.get('integrity')}")
 
 
@@ -1858,7 +2087,14 @@ class MemgraphLife(_BoltOps, ServedLife):
         ]
         if mem_gb:
             flags.append(f"--memory-limit={int(mem_gb * 1024 * 0.9)}")
-        return {"image": cls.IMAGE, "port": 7687, "mount": "/var/lib/memgraph", "env": {}, "args": flags, "host_user": True}
+        return {
+            "image": cls.IMAGE,
+            "port": 7687,
+            "mount": "/var/lib/memgraph",
+            "env": {},
+            "args": flags,
+            "host_user": True,
+        }
 
     @classmethod
     def expected_settings(cls, durability=DEFAULT_CLASS):
@@ -1869,11 +2105,18 @@ class MemgraphLife(_BoltOps, ServedLife):
         }
 
     def index_ddl(self):
-        return ["CREATE INDEX ON :Case(id)", "CREATE INDEX ON :Case(court_full_name)", "CREATE INDEX ON :Case(date_filed)", "CREATE INDEX ON :Ledger(id)"]
+        return [
+            "CREATE INDEX ON :Case(id)",
+            "CREATE INDEX ON :Case(court_full_name)",
+            "CREATE INDEX ON :Case(date_filed)",
+            "CREATE INDEX ON :Ledger(id)",
+        ]
 
     def _settle(self, create):
         if create:
-            self._q("CREATE SNAPSHOT")  # the indexes and the ledger are the setup of the life: a `bounded` kill must not lose them to the unflushed log
+            self._q(
+                "CREATE SNAPSHOT"
+            )  # the indexes and the ledger are the setup of the life: a `bounded` kill must not lose them to the unflushed log
 
     def version(self):
         return "memgraph " + self._q("SHOW VERSION")[0][0] + " image " + self.IMAGE.split("@")[-1][:19]
@@ -1889,9 +2132,17 @@ class MemgraphLife(_BoltOps, ServedLife):
             "CREATE SNAPSHOT (a snapshot of the whole store, after which the older log files are not needed)",
             MEMGRAPH_DOCS,
         )
-        self._no_such("maintain", lambda: self._q("CALL mg.procedures() YIELD name RETURN name"), ("compact", "defrag", "vacuum", "optimi"), MEMGRAPH_DOCS)
         self._no_such(
-            "integrity", lambda: self._q("CALL mg.procedures() YIELD name RETURN name"), ("integrity", "consistency", "fsck", "verify"), MEMGRAPH_DOCS
+            "maintain",
+            lambda: self._q("CALL mg.procedures() YIELD name RETURN name"),
+            ("compact", "defrag", "vacuum", "optimi"),
+            MEMGRAPH_DOCS,
+        )
+        self._no_such(
+            "integrity",
+            lambda: self._q("CALL mg.procedures() YIELD name RETURN name"),
+            ("integrity", "consistency", "fsck", "verify"),
+            MEMGRAPH_DOCS,
         )
 
     def _maintenance(self, k):
@@ -1961,17 +2212,29 @@ class ArangoLife(ServedLife):
         import subprocess
 
         base = super().server_state()
-        r = subprocess.run(["docker", "ps", "-q", "--filter", f"publish={self.endpoint()[1]}"], capture_output=True, text=True)
+        r = subprocess.run(
+            ["docker", "ps", "-q", "--filter", f"publish={self.endpoint()[1]}"], capture_output=True, text=True
+        )
         ids = r.stdout.split()
         if len(ids) != 1:
             return base
         e = subprocess.run(
-            ["docker", "exec", ids[0], "sh", "-c", "tail -n 25 /tmp/init-log 2>&1; ls -ld /var/lib/arangodb3 /var/lib/arangodb3-apps /tmp 2>&1; id 2>&1"],
+            [
+                "docker",
+                "exec",
+                ids[0],
+                "sh",
+                "-c",
+                "tail -n 25 /tmp/init-log 2>&1; ls -ld /var/lib/arangodb3 /var/lib/arangodb3-apps /tmp 2>&1; id 2>&1",
+            ],
             capture_output=True,
             text=True,
         )
         return (
-            "init-log (end): " + " | ".join(ln[:240] for ln in (e.stdout + e.stderr).strip().splitlines()[-14:])[-2000:] + "; container: " + (base or "")[:700]
+            "init-log (end): "
+            + " | ".join(ln[:240] for ln in (e.stdout + e.stderr).strip().splitlines()[-14:])[-2000:]
+            + "; container: "
+            + (base or "")[:700]
         )
 
     def _connect(self):
@@ -1987,7 +2250,9 @@ class ArangoLife(ServedLife):
         import requests
 
         host, port = self.endpoint()
-        r = requests.request(method, f"http://{host}:{port}{path}", params=params, auth=("root", ARANGO_PASSWORD), timeout=300)
+        r = requests.request(
+            method, f"http://{host}:{port}{path}", params=params, auth=("root", ARANGO_PASSWORD), timeout=300
+        )
         r.raise_for_status()
         return r.json()
 
@@ -2024,9 +2289,16 @@ class ArangoLife(ServedLife):
             lambda: self._req("PUT", "/_admin/wal/flush", waitForSync="true", waitForCollector="true"),
             "PUT /_admin/wal/flush (the write-ahead log synced and flushed)",
         )
-        self._probe("maintain", lambda: self.cases.compact(), "compact of the collection (PUT /_api/collection/cases/compact: a RocksDB range compaction)")
+        self._probe(
+            "maintain",
+            lambda: self.cases.compact(),
+            "compact of the collection (PUT /_api/collection/cases/compact: a RocksDB range compaction)",
+        )
         self._probe_integrity()
-        return {"version": "arangodb " + self.sysdb.version() + " image " + self.IMAGE.split("@")[-1][:19], "settings": self.settings()}
+        return {
+            "version": "arangodb " + self.sysdb.version() + " image " + self.IMAGE.split("@")[-1][:19],
+            "settings": self.settings(),
+        }
 
     def _probe_integrity(self):
         """The check would be an HTTP endpoint or an AQL function of the pinned server: the collection checksum is asked for, and what it answers is a checksum of the data, not a check of the
@@ -2046,7 +2318,10 @@ class ArangoLife(ServedLife):
     def settings(self):
         o = self._req("GET", "/_admin/options")
         o = o.get("options", o)
-        interval = o.get("rocksdb.sync-interval", (o.get("rocksdb") or {}).get("sync-interval") if isinstance(o.get("rocksdb"), dict) else None)
+        interval = o.get(
+            "rocksdb.sync-interval",
+            (o.get("rocksdb") or {}).get("sync-interval") if isinstance(o.get("rocksdb"), dict) else None,
+        )
         return {"waitForSync": bool(self.cases.properties().get("sync")), "rocksdb.sync-interval": interval}
 
     def _aql(self, db, text, **bind):
@@ -2105,7 +2380,11 @@ class ArangoLife(ServedLife):
         return (*r[0], None) if r else None
 
     def count_by_court(self, name):
-        return int(self._aql(self.db, "FOR d IN cases FILTER d.court_full_name == @n COLLECT WITH COUNT INTO c RETURN c", n=name)[0])
+        return int(
+            self._aql(
+                self.db, "FOR d IN cases FILTER d.court_full_name == @n COLLECT WITH COUNT INTO c RETURN c", n=name
+            )[0]
+        )
 
     def vector_search(self, q, k, court_type):
         raise NotImplementedError("the ArangoDB class of this lane has no vector part yet")
@@ -2117,7 +2396,8 @@ class ArangoLife(ServedLife):
         through = {
             ix: int(
                 self._aql(
-                    self.db, f"FOR d IN cases OPTIONS {{indexHint: '{ix}', forceIndexHint: true}} FILTER d.{col} >= '' COLLECT WITH COUNT INTO c RETURN c"
+                    self.db,
+                    f"FOR d IN cases OPTIONS {{indexHint: '{ix}', forceIndexHint: true}} FILTER d.{col} >= '' COLLECT WITH COUNT INTO c RETURN c",
                 )[0]
             )
             for ix, col in (("ix_court", "court_full_name"), ("ix_date", "date_filed"))
@@ -2164,7 +2444,10 @@ class CrateLife(ServedLife):
     CONNECT_WAIT_S = 240
     ATTRS = ("court_full_name", "court_jurisdiction", "court_type", "date_filed")
     COLS = "id, ver, court_full_name, court_jurisdiction, court_type, date_filed"
-    CLASS_SETTINGS = {"bounded": {"translog.durability": "ASYNC", "translog.sync_interval_ms": SYNC_INTERVAL_MS}, "strict": {"translog.durability": "REQUEST"}}
+    CLASS_SETTINGS = {
+        "bounded": {"translog.durability": "ASYNC", "translog.sync_interval_ms": SYNC_INTERVAL_MS},
+        "strict": {"translog.durability": "REQUEST"},
+    }
     FORMS = {
         "update": "native UPDATE of the row by primary key (one statement), then the ledger statement",
         "expire": "REFRESH TABLE cases, then DELETE FROM cases WHERE date_filed < ? (one statement), then the ledger statement",
@@ -2234,13 +2517,22 @@ class CrateLife(ServedLife):
         self.cur = self.cx.cursor()
         want = self.CLASS_SETTINGS[self.durability]
         with_ = f"\"translog.durability\" = '{want['translog.durability']}'" + (
-            f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'" if "translog.sync_interval_ms" in want else ""
+            f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'"
+            if "translog.sync_interval_ms" in want
+            else ""
         )
         if create:
             cols = ", ".join(("id BIGINT PRIMARY KEY", "ver BIGINT NOT NULL", *(f"{a} TEXT" for a in self.ATTRS)))
-            self._q(f"CREATE TABLE cases ({cols}) CLUSTERED INTO {self.SHARDS} SHARDS WITH (number_of_replicas = 0, {with_})")
-            self._q(f"CREATE TABLE ledger (k TEXT PRIMARY KEY, v BIGINT NOT NULL) CLUSTERED INTO 1 SHARDS WITH (number_of_replicas = 0, {with_})")
-            self._q("INSERT INTO ledger (k, v) VALUES ('a', ?), ('b', ?)", (data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE))
+            self._q(
+                f"CREATE TABLE cases ({cols}) CLUSTERED INTO {self.SHARDS} SHARDS WITH (number_of_replicas = 0, {with_})"
+            )
+            self._q(
+                f"CREATE TABLE ledger (k TEXT PRIMARY KEY, v BIGINT NOT NULL) CLUSTERED INTO 1 SHARDS WITH (number_of_replicas = 0, {with_})"
+            )
+            self._q(
+                "INSERT INTO ledger (k, v) VALUES ('a', ?), ('b', ?)",
+                (data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE),
+            )
             self._q(
                 "OPTIMIZE TABLE cases, ledger WITH (flush = true)"
             )  # the schema is the setup of the life, not an operation of it: at `bounded` a kill within the interval would lose it
@@ -2253,7 +2545,10 @@ class CrateLife(ServedLife):
         )
         self.formok["integrity"] = False
         return {
-            "version": "cratedb " + self._q("SELECT version['number'] FROM sys.nodes")[0][0] + " image " + self.IMAGE.split("@")[-1][:19],
+            "version": "cratedb "
+            + self._q("SELECT version['number'] FROM sys.nodes")[0][0]
+            + " image "
+            + self.IMAGE.split("@")[-1][:19],
             "settings": self.settings(),
             "transaction": NO_TXN_NOTE,
         }
@@ -2264,7 +2559,10 @@ class CrateLife(ServedLife):
         )
         dur = {str(r[0]).upper() for r in rows}
         sync = {int(r[1]) for r in rows if r[1] is not None}
-        return {"translog.durability": dur.pop() if len(dur) == 1 else "mixed", "translog.sync_interval_ms": sync.pop() if len(sync) == 1 else "mixed"}
+        return {
+            "translog.durability": dur.pop() if len(dur) == 1 else "mixed",
+            "translog.sync_interval_ms": sync.pop() if len(sync) == 1 else "mixed",
+        }
 
     def apply(self, op, payload):
         k = op["k"]
@@ -2287,7 +2585,10 @@ class CrateLife(ServedLife):
                 raise RuntimeError(f"{len(bad)} of {len(payload)} rows of the insert were rejected: {bad[0]}")
         elif k == "update":
             r = payload
-            self._q("UPDATE cases SET ver = ?, court_full_name = ?, court_jurisdiction = ?, court_type = ?, date_filed = ? WHERE id = ?", (*r[1:6], r[0]))
+            self._q(
+                "UPDATE cases SET ver = ?, court_full_name = ?, court_jurisdiction = ?, court_type = ?, date_filed = ? WHERE id = ?",
+                (*r[1:6], r[0]),
+            )
         elif k == "delete":
             self._q("DELETE FROM cases WHERE id = ?", (op["id"],))
         else:
@@ -2334,7 +2635,10 @@ class CrateLife(ServedLife):
         """The scan: the row count against the distinct ids and against the count through the index of each secondary column."""
         n = self.count()
         ids = int(self._q("SELECT count(DISTINCT id) FROM cases")[0][0])
-        through = {col: int(self._q(f"SELECT count(*) FROM cases WHERE {col} >= ''")[0][0]) for col in ("court_full_name", "date_filed")}
+        through = {
+            col: int(self._q(f"SELECT count(*) FROM cases WHERE {col} >= ''")[0][0])
+            for col in ("court_full_name", "date_filed")
+        }
         ok = ids == n and all(v == n for v in through.values())
         return {
             "status": "ok" if ok else "fail",
@@ -2353,10 +2657,14 @@ class CrateLife(ServedLife):
 # ---------------------------------------------------------------- ArcadeDB (served: the stock image, SQL over HTTP, real multi-statement transactions)
 
 ARCADE_IMAGE = os.environ.get(
-    "LIFELANE_ARCADEDB_IMAGE", "arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035"
+    "LIFELANE_ARCADEDB_IMAGE",
+    "arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035",
 )  # 26.11.1, the served pin of the other lanes
 ARCADE_DOCS = "https://docs.arcadedb.com/"
-ARCADE_USER, ARCADE_PASSWORD = "root", "lifelane-local-only"  # the container is bound to 127.0.0.1 and lives for one run
+ARCADE_USER, ARCADE_PASSWORD = (
+    "root",
+    "lifelane-local-only",
+)  # the container is bound to 127.0.0.1 and lives for one run
 ARCADE_DATABASES = "/" + "/".join(
     ("home", "arcadedb", "databases")
 )  # the image's database folder (written in parts: the repository test refuses a literal home path in a public file)
@@ -2408,7 +2716,10 @@ class ArcadeLife(ServedLife):
         import urllib.request
 
         host, port = self.endpoint()
-        h = {"Authorization": "Basic " + base64.b64encode(f"{ARCADE_USER}:{ARCADE_PASSWORD}".encode()).decode(), "Content-Type": "application/json"}
+        h = {
+            "Authorization": "Basic " + base64.b64encode(f"{ARCADE_USER}:{ARCADE_PASSWORD}".encode()).decode(),
+            "Content-Type": "application/json",
+        }
         if session:
             h["arcadedb-session-id"] = session
         req = urllib.request.Request(
@@ -2431,7 +2742,9 @@ class ArcadeLife(ServedLife):
             raise RuntimeError(f"HTTP {e.code}: {' '.join(detail.split())[:400]}") from None
 
     def sql(self, text, session=None, lang="sql", **params):
-        body, _ = self._http(f"/api/v1/command/{self.DB}", {"language": lang, "command": text, "params": params}, session=session)
+        body, _ = self._http(
+            f"/api/v1/command/{self.DB}", {"language": lang, "command": text, "params": params}, session=session
+        )
         return body["result"]
 
     def _server(self, command):
@@ -2462,7 +2775,14 @@ class ArcadeLife(ServedLife):
         if create:
             self._server(f"create database {self.DB}")
             self.sql("CREATE DOCUMENT TYPE cases")
-            for p in ("id LONG", "ver LONG", "court_full_name STRING", "court_jurisdiction STRING", "court_type STRING", "date_filed STRING"):
+            for p in (
+                "id LONG",
+                "ver LONG",
+                "court_full_name STRING",
+                "court_jurisdiction STRING",
+                "court_type STRING",
+                "date_filed STRING",
+            ):
                 self.sql(f"CREATE PROPERTY cases.{p}")
             self.sql("CREATE INDEX ON cases (id) UNIQUE")
             self.sql("CREATE INDEX ON cases (court_full_name) NOTUNIQUE")
@@ -2495,7 +2815,10 @@ class ArcadeLife(ServedLife):
             True,
         )  # the native check is the first half
         ver = self.sql("SELECT version() AS v")[0]["v"]
-        return {"version": "arcadedb " + str(ver).split(" (")[0] + " image " + self.IMAGE.split("@")[-1][:19], "settings": self.settings()}
+        return {
+            "version": "arcadedb " + str(ver).split(" (")[0] + " image " + self.IMAGE.split("@")[-1][:19],
+            "settings": self.settings(),
+        }
 
     def settings(self):
         for e in self.sql("SELECT FROM schema:database")[0]["settings"]:
@@ -2543,7 +2866,15 @@ class ArcadeLife(ServedLife):
 
     @staticmethod
     def _row(d):
-        return (d["id"], d["ver"], d["court_full_name"], d["court_jurisdiction"], d["court_type"], d["date_filed"], None)
+        return (
+            d["id"],
+            d["ver"],
+            d["court_full_name"],
+            d["court_jurisdiction"],
+            d["court_type"],
+            d["date_filed"],
+            None,
+        )
 
     def rows(self):
         last = -1
@@ -2591,13 +2922,18 @@ class ArcadeLife(ServedLife):
         }
         n = self.count()
         ids = int(self.sql("SELECT count(distinct(id)) AS n FROM cases")[0]["n"])
-        through = {col: int(self.sql(f"SELECT count(*) AS n FROM index:`cases[{col}]`")[0]["n"]) for col in ("id", "court_full_name", "date_filed")}
+        through = {
+            col: int(self.sql(f"SELECT count(*) AS n FROM index:`cases[{col}]`")[0]["n"])
+            for col in ("id", "court_full_name", "date_filed")
+        }
         active = chk.get("totalActiveDocuments")
         ok = not bad and ids == n and all(v == n for v in through.values()) and active == n + 2
         return {
             "status": "ok" if ok else "fail",
             "form": self.FORMS.get("integrity"),
-            "detail": None if ok else {"check": bad, "rows": n, "ids": ids, "through": through, "active_documents": active},
+            "detail": None
+            if ok
+            else {"check": bad, "rows": n, "ids": ids, "through": through, "active_documents": active},
         }
 
     def close(self):
@@ -2701,7 +3037,10 @@ class QdrantLife(ServedLife):
 
         o = self.cl.get_collection("cases").config.optimizer_config
         self.cl.update_collection(
-            "cases", optimizers_config=models.OptimizersConfigDiff(deleted_threshold=o.deleted_threshold, vacuum_min_vector_number=o.vacuum_min_vector_number)
+            "cases",
+            optimizers_config=models.OptimizersConfigDiff(
+                deleted_threshold=o.deleted_threshold, vacuum_min_vector_number=o.vacuum_min_vector_number
+            ),
         )
         self._wait_green()
 
@@ -2722,7 +3061,13 @@ class QdrantLife(ServedLife):
         self._probe("checkpoint", self._checkpoint)
         self._probe("maintain", self._maintain)
         with open(keep + ".new", "w", encoding="utf-8") as fh:
-            json.dump({"forms": {k: self.FORMS[k] for k in ("checkpoint", "maintain")}, "formok": {k: self.formok[k] for k in ("checkpoint", "maintain")}}, fh)
+            json.dump(
+                {
+                    "forms": {k: self.FORMS[k] for k in ("checkpoint", "maintain")},
+                    "formok": {k: self.formok[k] for k in ("checkpoint", "maintain")},
+                },
+                fh,
+            )
         os.replace(keep + ".new", keep)
 
     def open(self, create=False):
@@ -2738,12 +3083,17 @@ class QdrantLife(ServedLife):
             wal = models.WalConfigDiff(wal_capacity_mb=s["wal_capacity_mb"], wal_segments_ahead=s["wal_segments_ahead"])
             opt = models.OptimizersConfigDiff(flush_interval_sec=s["flush_interval_sec"])
             self.cl.create_collection(
-                "cases", vectors_config=models.VectorParams(size=self.vdim, distance=models.Distance.EUCLID), wal_config=wal, optimizers_config=opt
+                "cases",
+                vectors_config=models.VectorParams(size=self.vdim, distance=models.Distance.EUCLID),
+                wal_config=wal,
+                optimizers_config=opt,
             )
             self.cl.create_payload_index("cases", "court_type", models.PayloadSchemaType.KEYWORD)
             self.cl.create_payload_index("cases", "court_full_name", models.PayloadSchemaType.KEYWORD)
             self.cl.create_payload_index("cases", "date_filed", models.PayloadSchemaType.DATETIME)
-            self.cl.create_collection("ledger", vectors_config={}, wal_config=wal, optimizers_config=opt)  # no vector: the ledger rows are payload points
+            self.cl.create_collection(
+                "ledger", vectors_config={}, wal_config=wal, optimizers_config=opt
+            )  # no vector: the ledger rows are payload points
             self._a, self._b = data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE
             self._put_ledger()
         if create:  # a reopen is ready when the collections answer (`_connect`): after a kill in the middle of an optimization a collection can reopen Grey with the optimizers paused, which is no failure of the open
@@ -2758,7 +3108,11 @@ class QdrantLife(ServedLife):
 
         host, port = self.endpoint()
         ver = json.loads(urllib.request.urlopen(f"http://{host}:{port}/", timeout=30).read())["version"]
-        return {"version": "qdrant " + ver + " image " + self.IMAGE.split("@")[-1][:19], "settings": self.settings(), "transaction": NO_TXN_NOTE}
+        return {
+            "version": "qdrant " + ver + " image " + self.IMAGE.split("@")[-1][:19],
+            "settings": self.settings(),
+            "transaction": NO_TXN_NOTE,
+        }
 
     def settings(self):
         got = {}
@@ -2776,7 +3130,10 @@ class QdrantLife(ServedLife):
 
         self.cl.upsert(
             "ledger",
-            [models.PointStruct(id=1, vector={}, payload={"k": "a", "v": self._a}), models.PointStruct(id=2, vector={}, payload={"k": "b", "v": self._b})],
+            [
+                models.PointStruct(id=1, vector={}, payload={"k": "a", "v": self._a}),
+                models.PointStruct(id=2, vector={}, payload={"k": "b", "v": self._b}),
+            ],
             wait=True,
         )
 
@@ -2786,7 +3143,13 @@ class QdrantLife(ServedLife):
         return models.PointStruct(
             id=r[0],
             vector=list(struct.unpack(f"<{self.vdim}f", r[6])),
-            payload={"ver": r[1], "court_full_name": r[2], "court_jurisdiction": r[3], "court_type": r[4], "date_filed": r[5]},
+            payload={
+                "ver": r[1],
+                "court_full_name": r[2],
+                "court_jurisdiction": r[3],
+                "court_type": r[4],
+                "date_filed": r[5],
+            },
         )
 
     def apply(self, op, payload):
@@ -2812,7 +3175,9 @@ class QdrantLife(ServedLife):
             self.cl.delete(
                 "cases",
                 points_selector=models.FilterSelector(
-                    filter=models.Filter(must=[models.FieldCondition(key="date_filed", range=models.DatetimeRange(lt=op["cutoff"]))])
+                    filter=models.Filter(
+                        must=[models.FieldCondition(key="date_filed", range=models.DatetimeRange(lt=op["cutoff"]))]
+                    )
                 ),
                 wait=True,
             )
@@ -2827,7 +3192,15 @@ class QdrantLife(ServedLife):
 
     def _row(self, p):
         pl = p.payload
-        return (p.id, pl["ver"], pl["court_full_name"], pl["court_jurisdiction"], pl["court_type"], pl["date_filed"], struct.pack(f"<{self.vdim}f", *p.vector))
+        return (
+            p.id,
+            pl["ver"],
+            pl["court_full_name"],
+            pl["court_jurisdiction"],
+            pl["court_type"],
+            pl["date_filed"],
+            struct.pack(f"<{self.vdim}f", *p.vector),
+        )
 
     def rows(self):
         off = None
@@ -2865,7 +3238,10 @@ class QdrantLife(ServedLife):
         from qdrant_client import models
 
         flt = models.Filter(must=[models.FieldCondition(key="court_type", match=models.MatchValue(value=court_type))])
-        return [p.id for p in self.cl.query_points("cases", query=list(q), query_filter=flt, limit=k, with_payload=False).points]
+        return [
+            p.id
+            for p in self.cl.query_points("cases", query=list(q), query_filter=flt, limit=k, with_payload=False).points
+        ]
 
     def integrity(self):
         """The scan: the point count against the distinct ids and against the counts through the payload index of each secondary attribute."""
@@ -2873,17 +3249,25 @@ class QdrantLife(ServedLife):
 
         n = self.count()
         ids = {r[0] for r in self.rows()}
-        missing = sorted({"court_type", "court_full_name", "date_filed"} - set(self.cl.get_collection("cases").payload_schema or {}))
+        missing = sorted(
+            {"court_type", "court_full_name", "date_filed"} - set(self.cl.get_collection("cases").payload_schema or {})
+        )
         through = {
-            "court_type": sum(self._count_where("court_type", match=models.MatchValue(value=t)) for t in data.COURT_TYPES),
-            "court_full_name": sum(self._count_where("court_full_name", match=models.MatchValue(value=c[0])) for c in data.COURTS),
+            "court_type": sum(
+                self._count_where("court_type", match=models.MatchValue(value=t)) for t in data.COURT_TYPES
+            ),
+            "court_full_name": sum(
+                self._count_where("court_full_name", match=models.MatchValue(value=c[0])) for c in data.COURTS
+            ),
             "date_filed": self._count_where("date_filed", range=models.DatetimeRange(gte="1000-01-01")),
         }
         ok = len(ids) == n and all(v == n for v in through.values()) and not missing
         return {
             "status": "ok" if ok else "fail",
             "form": f"scan: the point count against the distinct ids and the counts through each payload index, and the three payload indexes listed by the collection ({self.FORMS.get('integrity')})",
-            "detail": None if ok else {"points": n, "ids": len(ids), "through": through, "missing_payload_indexes": missing},
+            "detail": None
+            if ok
+            else {"points": n, "ids": len(ids), "through": through, "missing_payload_indexes": missing},
         }
 
     def close(self):
@@ -2926,7 +3310,9 @@ class LanceLife(LifeEngine):
 
     @classmethod
     def unavailable_reason(cls):
-        return None if importlib.util.find_spec("lancedb") else "the lancedb package is not installed in this environment"
+        return (
+            None if importlib.util.find_spec("lancedb") else "the lancedb package is not installed in this environment"
+        )
 
     @classmethod
     def expected_settings(cls, durability=DEFAULT_CLASS):
@@ -2936,14 +3322,25 @@ class LanceLife(LifeEngine):
     def _schema(self):
         import pyarrow as pa
 
-        return pa.schema([("id", pa.int64()), ("ver", pa.int64()), *((a, pa.string()) for a in self.ATTRS), ("vector", pa.list_(pa.float32(), self.vdim))])
+        return pa.schema(
+            [
+                ("id", pa.int64()),
+                ("ver", pa.int64()),
+                *((a, pa.string()) for a in self.ATTRS),
+                ("vector", pa.list_(pa.float32(), self.vdim)),
+            ]
+        )
 
     def _arrow(self, rows):
         import numpy as np
         import pyarrow as pa
 
         cols = list(zip(*rows)) if rows else [()] * 7
-        vec = np.frombuffer(b"".join(cols[6]), dtype="<f4").reshape(-1, self.vdim) if rows else np.zeros((0, self.vdim), dtype="<f4")
+        vec = (
+            np.frombuffer(b"".join(cols[6]), dtype="<f4").reshape(-1, self.vdim)
+            if rows
+            else np.zeros((0, self.vdim), dtype="<f4")
+        )
         arrays = [
             pa.array(cols[0], pa.int64()),
             pa.array(cols[1], pa.int64()),
@@ -2975,7 +3372,10 @@ class LanceLife(LifeEngine):
             self.tbl = db.create_table("cases", schema=self._schema())
             for col in ("court_full_name", "date_filed"):
                 self.tbl.create_index(col, config=BTree())
-            self.led = db.create_table("ledger", data=[{"k": "a", "v": data.LEDGER_BASE}, {"k": "b", "v": data.LEDGER_TOTAL - data.LEDGER_BASE}])
+            self.led = db.create_table(
+                "ledger",
+                data=[{"k": "a", "v": data.LEDGER_BASE}, {"k": "b", "v": data.LEDGER_TOTAL - data.LEDGER_BASE}],
+            )
         else:
             self.tbl, self.led = db.open_table("cases"), db.open_table("ledger")
             self.count()  # the first answer needs the dataset's manifest read
@@ -2994,7 +3394,9 @@ class LanceLife(LifeEngine):
         import pyarrow as pa
 
         cur = {r["k"]: r["v"] for r in self.led.to_arrow().to_pylist()}
-        self.led.merge_insert("k").when_matched_update_all().execute(pa.table({"k": ["a", "b"], "v": [cur["a"] + 1, cur["b"] - 1]}))
+        self.led.merge_insert("k").when_matched_update_all().execute(
+            pa.table({"k": ["a", "b"], "v": [cur["a"] + 1, cur["b"] - 1]})
+        )
 
     def apply(self, op, payload):
         from datetime import timedelta
@@ -3015,7 +3417,11 @@ class LanceLife(LifeEngine):
             r = payload
             self.tbl.update(
                 where=f"id = {int(r[0])}",
-                values={"ver": r[1], **dict(zip(self.ATTRS, r[2:6])), "vector": list(__import__("numpy").frombuffer(r[6], dtype="<f4"))},
+                values={
+                    "ver": r[1],
+                    **dict(zip(self.ATTRS, r[2:6])),
+                    "vector": list(__import__("numpy").frombuffer(r[6], dtype="<f4")),
+                },
             )
         elif k == "delete":
             self.tbl.delete(f"id = {int(op['id'])}")
@@ -3092,7 +3498,9 @@ class LanceLife(LifeEngine):
         }
 
     def close(self):
-        self.tbl = self.led = None  # lancedb 0.39.0 has no close on the connection or the table: the handles are dropped
+        self.tbl = self.led = (
+            None  # lancedb 0.39.0 has no close on the connection or the table: the handles are dropped
+        )
 
 
 CHROMA_DOCS = "https://docs.trychroma.com/"
@@ -3130,7 +3538,11 @@ class ChromaLife(LifeEngine):
 
     @classmethod
     def unavailable_reason(cls):
-        return None if importlib.util.find_spec("chromadb") else "the chromadb package is not installed in this environment"
+        return (
+            None
+            if importlib.util.find_spec("chromadb")
+            else "the chromadb package is not installed in this environment"
+        )
 
     @classmethod
     def expected_settings(cls, durability=DEFAULT_CLASS):
@@ -3156,7 +3568,14 @@ class ChromaLife(LifeEngine):
 
     def _probe(self, key, names, why):
         """A form is expressible when the pinned client has a call of that purpose: the names are looked up on the client and on the collection."""
-        found = sorted({f"{o}.{n}" for o, obj in (("client", self.cl), ("collection", self.cases)) for n in names if hasattr(obj, n)})
+        found = sorted(
+            {
+                f"{o}.{n}"
+                for o, obj in (("client", self.cl), ("collection", self.cases))
+                for n in names
+                if hasattr(obj, n)
+            }
+        )
         self.formok[key] = False
         self.FORMS[key] = (
             f"candidates found by name: {', '.join(found)}; not run"
@@ -3176,7 +3595,11 @@ class ChromaLife(LifeEngine):
             self.cases = self.cl.get_or_create_collection("cases", configuration={"hnsw": dict(self.HNSW)})
             self.led = self.cl.get_or_create_collection("ledger", configuration={"hnsw": {"space": "l2"}})
             if not self.led.count():
-                self.led.add(ids=["a", "b"], embeddings=[[0.0], [0.0]], metadatas=[{"v": data.LEDGER_BASE}, {"v": data.LEDGER_TOTAL - data.LEDGER_BASE}])
+                self.led.add(
+                    ids=["a", "b"],
+                    embeddings=[[0.0], [0.0]],
+                    metadatas=[{"v": data.LEDGER_BASE}, {"v": data.LEDGER_TOTAL - data.LEDGER_BASE}],
+                )
         else:
             self.cases, self.led = self.cl.get_collection("cases"), self.cl.get_collection("ledger")
             self.cases.count()  # the first answer needs the write-ahead queue replayed and the index loaded
@@ -3222,7 +3645,11 @@ class ChromaLife(LifeEngine):
         if k == "insert":
             for lo in range(0, len(payload), self.maxb):
                 part = payload[lo : lo + self.maxb]
-                self.cases.add(ids=[str(r[0]) for r in part], embeddings=[self._vec(r[6]) for r in part], metadatas=[self._meta(r) for r in part])
+                self.cases.add(
+                    ids=[str(r[0]) for r in part],
+                    embeddings=[self._vec(r[6]) for r in part],
+                    metadatas=[self._meta(r) for r in part],
+                )
         elif k == "update":
             r = payload
             self.cases.update(ids=[str(r[0])], embeddings=[self._vec(r[6])], metadatas=[self._meta(r)])
@@ -3240,7 +3667,15 @@ class ChromaLife(LifeEngine):
     def _row(self, i, m, e):
         import numpy as np
 
-        return (int(i), m["ver"], m["court_full_name"], m["court_jurisdiction"], m["court_type"], m["date_filed"], np.asarray(e, dtype="<f4").tobytes())
+        return (
+            int(i),
+            m["ver"],
+            m["court_full_name"],
+            m["court_jurisdiction"],
+            m["court_type"],
+            m["date_filed"],
+            np.asarray(e, dtype="<f4").tobytes(),
+        )
 
     def rows(self):
         ids = sorted(int(i) for i in self.cases.get(include=[])["ids"])
@@ -3281,15 +3716,25 @@ class ChromaLife(LifeEngine):
             k = min(n, 100)
             try:
                 probe = self.cases.get(ids=ids[:1], include=["embeddings"])["embeddings"][0]
-                top = len(set(self.cases.query(query_embeddings=[probe], n_results=k, include=[])["ids"][0]) & set(ids))  # the answers are live ids
-            except Exception as e:  # a failed index query is a failed integrity result with the engine's error, so the kill rows stay
-                return {"status": "fail", "form": self.FORMS["integrity"], "detail": {"rows": n, "index_error": f"{type(e).__name__}: {e}"}}
+                top = len(
+                    set(self.cases.query(query_embeddings=[probe], n_results=k, include=[])["ids"][0]) & set(ids)
+                )  # the answers are live ids
+            except (
+                Exception
+            ) as e:  # a failed index query is a failed integrity result with the engine's error, so the kill rows stay
+                return {
+                    "status": "fail",
+                    "form": self.FORMS["integrity"],
+                    "detail": {"rows": n, "index_error": f"{type(e).__name__}: {e}"},
+                }
         want_top = min(n, 100)
         ok = len(set(ids)) == n and len(ids) == n and all(v == n for v in through.values()) and top == want_top
         return {
             "status": "ok" if ok else "fail",
             "form": self.FORMS["integrity"],
-            "detail": None if ok else {"rows": n, "ids": len(set(ids)), "through": through, "index_top": [top, want_top]},
+            "detail": None
+            if ok
+            else {"rows": n, "ids": len(set(ids)), "through": through, "index_top": [top, want_top]},
         }
 
     def close(self):
@@ -3316,9 +3761,7 @@ class LadybugLife(_Probed, LifeEngine):
     key = "ladybugdb"
     OWN_JOB = True  # in-process, with its own adapter smoke job (it needs the `ladybug` package)
     FILE = "lc.lbdb"
-    vector_note = (
-        "the vector extension of LadybugDB is downloaded by INSTALL (COMPARATORS.md requires it baked and sha-checked); this lane has no baked extension"
-    )
+    vector_note = "the vector extension of LadybugDB is downloaded by INSTALL (COMPARATORS.md requires it baked and sha-checked); this lane has no baked extension"
     FORMS = {
         "update": "MATCH (n:CaseRec {id}) SET the version and the attributes, in an explicit transaction",
         "expire": "MATCH (n:CaseRec) WHERE n.date_filed < $cutoff DELETE n (a table scan: the engine has a hash index on the primary key only), in an explicit transaction",
@@ -3327,7 +3770,9 @@ class LadybugLife(_Probed, LifeEngine):
 
     @classmethod
     def unavailable_reason(cls):
-        return None if importlib.util.find_spec("ladybug") else "the ladybug package is not installed in this environment"
+        return (
+            None if importlib.util.find_spec("ladybug") else "the ladybug package is not installed in this environment"
+        )
 
     @classmethod
     def expected_settings(cls, durability=DEFAULT_CLASS):
@@ -3388,7 +3833,11 @@ class LadybugLife(_Probed, LifeEngine):
                 "CREATE NODE TABLE CaseRec(id INT64, ver INT64, court_full_name STRING, court_jurisdiction STRING, court_type STRING, date_filed STRING, PRIMARY KEY(id))"
             )
             self._rows("CREATE NODE TABLE Ledger(id STRING, v INT64, PRIMARY KEY(id))")
-            self._rows("CREATE (:Ledger {id: 'a', v: $va}), (:Ledger {id: 'b', v: $vb})", va=data.LEDGER_BASE, vb=data.LEDGER_TOTAL - data.LEDGER_BASE)
+            self._rows(
+                "CREATE (:Ledger {id: 'a', v: $va}), (:Ledger {id: 'b', v: $vb})",
+                va=data.LEDGER_BASE,
+                vb=data.LEDGER_TOTAL - data.LEDGER_BASE,
+            )
             self._probe_index()
         else:
             self.count()  # the first answer needs the file opened and its log replayed
@@ -3396,9 +3845,24 @@ class LadybugLife(_Probed, LifeEngine):
         forms_file = os.path.join(self.path, "lifelane_forms.json")
         if create:
             # the forms are asked of the pinned version once, at the setup of the life: a CHECKPOINT writes the database file, so it must not run inside a measured recovery
-            self._probe("checkpoint", lambda: self._rows("CHECKPOINT"), "CHECKPOINT (writes the log into the database file)", LADYBUG_DOCS)
-            self._no_such("maintain", lambda: self._rows("CALL show_functions() RETURN name"), ("compact", "defrag", "vacuum", "optimi"), LADYBUG_DOCS)
-            self._no_such("integrity", lambda: self._rows("CALL show_functions() RETURN name"), ("integrity", "verify", "fsck", "check"), LADYBUG_DOCS)
+            self._probe(
+                "checkpoint",
+                lambda: self._rows("CHECKPOINT"),
+                "CHECKPOINT (writes the log into the database file)",
+                LADYBUG_DOCS,
+            )
+            self._no_such(
+                "maintain",
+                lambda: self._rows("CALL show_functions() RETURN name"),
+                ("compact", "defrag", "vacuum", "optimi"),
+                LADYBUG_DOCS,
+            )
+            self._no_such(
+                "integrity",
+                lambda: self._rows("CALL show_functions() RETURN name"),
+                ("integrity", "verify", "fsck", "check"),
+                LADYBUG_DOCS,
+            )
             import json
 
             with open(forms_file, "w") as fh:
@@ -3488,7 +3952,10 @@ class LadybugLife(_Probed, LifeEngine):
     def integrity(self):
         n = self.count()
         ids = int(self._rows("MATCH (n:CaseRec) RETURN count(DISTINCT n.id)")[0][0])
-        through = {c: int(self._rows(f"MATCH (n:CaseRec) WHERE n.{c} IS NOT NULL RETURN count(n)")[0][0]) for c in ("court_full_name", "date_filed")}
+        through = {
+            c: int(self._rows(f"MATCH (n:CaseRec) WHERE n.{c} IS NOT NULL RETURN count(n)")[0][0])
+            for c in ("court_full_name", "date_filed")
+        }
         ok = ids == n and all(v == n for v in through.values())
         return {
             "status": "ok" if ok else "fail",
@@ -3518,7 +3985,14 @@ class ServedDouble(SQLiteLife):
 
     @classmethod
     def container(cls, durability, mem_gb):
-        return {"image": "fake/served-double:1", "port": 5555, "mount": "/data", "env": {"DOUBLE": "1"}, "args": ["serve"], "host_user": False}
+        return {
+            "image": "fake/served-double:1",
+            "port": 5555,
+            "mount": "/data",
+            "env": {"DOUBLE": "1"},
+            "args": ["serve"],
+            "host_user": False,
+        }
 
     @classmethod
     def unavailable_reason(cls):

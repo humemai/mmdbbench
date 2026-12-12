@@ -57,7 +57,9 @@ def test_there_is_no_switch(L):
 
 def test_every_plain_property_engine_builds_an_index_and_the_rest_use_their_key(L):
     for name, cls in L.BACKENDS.items():
-        base = next((n for n in INDEXED_HERE if name.startswith(n)), None)  # int8 / fp32 arms inherit their parent's build
+        base = next(
+            (n for n in INDEXED_HERE if name.startswith(n)), None
+        )  # int8 / fp32 arms inherit their parent's build
         if base:
             assert cls.ID_INDEX_DDL != "key", name
             src = inspect.getsource(cls.build)

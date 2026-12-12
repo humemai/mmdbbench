@@ -29,7 +29,21 @@ def chain(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("rm")
     out = tmp / "stages"
     r = run(
-        ["--no-tiers", "--profile", "full", "--second-list", "--after", "none", "--status-file", "none", "--reps", "3", "--out", str(out)], tmp
+        [
+            "--no-tiers",
+            "--profile",
+            "full",
+            "--second-list",
+            "--after",
+            "none",
+            "--status-file",
+            "none",
+            "--reps",
+            "3",
+            "--out",
+            str(out),
+        ],
+        tmp,
     )  # the plain rep-major chain; the tiered one is tested in test_stage_generator_2611.py
     assert r.returncode == 0, r.stdout[-600:] + r.stderr[-600:]
     return out
@@ -79,7 +93,9 @@ def test_engines_run_in_priority_order_inside_every_stage(chain):
         if not engs or engs[-1] != e:
             engs.append(e)
     want = [e for e in G.ENGINE_PRIORITY if e in engs]
-    assert engs == want and len(engs) >= 4  # (SurrealDB's documents cells at tpch1 are the biggest and have their own stage)
+    assert (
+        engs == want and len(engs) >= 4
+    )  # (SurrealDB's documents cells at tpch1 are the biggest and have their own stage)
 
 
 def test_priority_names_every_subset_engine_and_arcadedb_leads():
@@ -107,7 +123,9 @@ def test_priority_names_every_subset_engine_and_arcadedb_leads():
 
 def test_a_single_rep_keeps_the_ids_and_one_pass(tmp_path):
     out = tmp_path / "o"
-    r = run(["--after", "none", "--status-file", "none", "--reps", "1", "--lanes", "graph", "--out", str(out)], tmp_path)
+    r = run(
+        ["--after", "none", "--status-file", "none", "--reps", "1", "--lanes", "graph", "--out", str(out)], tmp_path
+    )
     assert r.returncode == 0
     assert {stage_pass(f) for f in out.glob("*.sh")} == {1}
 
@@ -126,7 +144,11 @@ export PATH=$T/bin:$PATH
 
 
 def _helpers(chain):
-    t = (chain / "qS03.sh").read_text() if (chain / "qS03.sh").exists() else next(iter(sorted(chain.glob("*.sh")))).read_text()
+    t = (
+        (chain / "qS03.sh").read_text()
+        if (chain / "qS03.sh").exists()
+        else next(iter(sorted(chain.glob("*.sh")))).read_text()
+    )
     a = t.index("declare -A CENSORED_AT")
     m = re.search(r"^run_cell\(\) \{.*?^\}\n", t[a:], re.M | re.S)
     return t[a : a + m.end()]
@@ -145,10 +167,29 @@ def env(tmp_path, chain):
 def cell(env, pass_no, label, rc=0, reps=3, **extra):
     (env / "rc").write_text(str(rc))
     e = dict(
-        os.environ, T_CALLS=str(env / "calls"), T_RC=str(env / "rc"), REPS=str(reps), BENCH_GATE_HWMON=str(env / "no-hwmon"), **extra
+        os.environ,
+        T_CALLS=str(env / "calls"),
+        T_RC=str(env / "rc"),
+        REPS=str(reps),
+        BENCH_GATE_HWMON=str(env / "no-hwmon"),
+        **extra,
     )  # no coretemp here: the temperature gate lets the stub cell go at once
     p = subprocess.run(
-        ["bash", "-c", HARNESS, "bash", str(env), str(pass_no), "run_cell", label, "tpch1", "600", "surrealdb_tpc", "q1", ""],
+        [
+            "bash",
+            "-c",
+            HARNESS,
+            "bash",
+            str(env),
+            str(pass_no),
+            "run_cell",
+            label,
+            "tpch1",
+            "600",
+            "surrealdb_tpc",
+            "q1",
+            "",
+        ],
         env=e,
         capture_output=True,
         text=True,
@@ -228,12 +269,26 @@ def test_a_twin_failure_does_not_censor_the_larger_sizes_but_a_headline_timeout_
 
     def go(first, second, rc):
         (env / "rc").write_text(str(rc))
-        e = dict(os.environ, T_CALLS=str(env / "calls"), T_RC=str(env / "rc"), REPS="3", BENCH_GATE_HWMON=str(env / "no-hwmon"))
-        p = subprocess.run(["bash", "-c", script(first, second), "bash", str(env), "1"], env=e, capture_output=True, text=True, timeout=60)
+        e = dict(
+            os.environ,
+            T_CALLS=str(env / "calls"),
+            T_RC=str(env / "rc"),
+            REPS="3",
+            BENCH_GATE_HWMON=str(env / "no-hwmon"),
+        )
+        p = subprocess.run(
+            ["bash", "-c", script(first, second), "bash", str(env), "1"],
+            env=e,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
         assert p.returncode == 0, p.stderr
         return (env / "calls").read_text().splitlines()
 
-    assert len(go("A", "B", 3)) == 2 and "censored" not in (env / "status").read_text()  # only the twin failed: the larger size ran
+    assert (
+        len(go("A", "B", 3)) == 2 and "censored" not in (env / "status").read_text()
+    )  # only the twin failed: the larger size ran
     (env / "calls").unlink()
     assert (
         len(go("C", "D", 1)) == 1 and "D not run: censored at tpch1" in (env / "status").read_text()
@@ -248,13 +303,17 @@ def test_any_other_failure_is_a_fail_and_a_twin_failure_is_a_plain_fail_in_the_c
     assert len(cell(env, 1, "T", rc=3, FOURARM_CLIENTS="pgwire")) == 2
     assert (env / TWIN_STATE).read_text().splitlines() == ["T\t1\tfail"] and "T\t1\tok" not in (env / STATE).read_text()
     assert "--clients pgwire" in (env / "calls").read_text().splitlines()[-1]
-    assert len(cell(env, 2, "T", FOURARM_CLIENTS="pgwire")) == 2  # rep 1 of the twin is not ok, so rep 2 of the twin is not run
+    assert (
+        len(cell(env, 2, "T", FOURARM_CLIENTS="pgwire")) == 2
+    )  # rep 1 of the twin is not ok, so rep 2 of the twin is not run
     assert "T has no clean rep 1, rep 2 not run" in (env / "status").read_text()
 
 
 def overlay(env, pass_no, label, rc):
     (env / "rc").write_text(str(rc))
-    e = dict(os.environ, T_CALLS=str(env / "calls"), T_RC=str(env / "rc"), REPS="3", BENCH_GATE_HWMON=str(env / "no-hwmon"))
+    e = dict(
+        os.environ, T_CALLS=str(env / "calls"), T_RC=str(env / "rc"), REPS="3", BENCH_GATE_HWMON=str(env / "no-hwmon")
+    )
     p = subprocess.run(
         [
             "bash",
@@ -287,7 +346,9 @@ def overlay(env, pass_no, label, rc):
 def test_the_overlay_notes_a_twin_only_failure_the_same_way(env):
     """run_overlay is the stage's other runner call; it reads the exit code in an `if ... else`, where $? is the runner's."""
     assert len(overlay(env, 1, "O", 3)) == 1
-    assert (env / STATE).read_text().splitlines() == ["O\t1\tok"] and (env / TWIN_STATE).read_text().splitlines() == ["O\t1\tfail"]
+    assert (env / STATE).read_text().splitlines() == ["O\t1\tok"] and (env / TWIN_STATE).read_text().splitlines() == [
+        "O\t1\tfail"
+    ]
     assert len(overlay(env, 2, "O", 0)) == 2  # rep 2 of the overlay runs
     assert len(overlay(env, 1, "P", 1)) == 3 and "P\t1\tfail" in (env / STATE).read_text()
     assert len(overlay(env, 2, "P", 0)) == 3 and "no clean rep 1, rep 2 not run" in (env / "status").read_text()

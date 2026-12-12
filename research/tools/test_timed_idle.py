@@ -11,7 +11,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def load(name):
-    spec = importlib.util.spec_from_loader(name, importlib.machinery.SourceFileLoader(name, os.path.join(HERE, name + ".py")))
+    spec = importlib.util.spec_from_loader(
+        name, importlib.machinery.SourceFileLoader(name, os.path.join(HERE, name + ".py"))
+    )
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
@@ -47,17 +49,37 @@ check("only the caller's own tree: idle", run({**base, **study}, {102: {6, 7}}, 
 check("nothing pinned and busy: idle", run({**base, 100: ("bash", 50, 0)}, {}, own=100), [])
 # a container of the previous study still busy: its shim is the root
 shim = {300: ("containerd-shim", 1, 0), 301: ("java", 300, 0.8)}
-check("foreign busy container: reported", run({**base, **study, **shim}, {102: {6, 7}, 301: {6, 7}}, own=101), ["containerd-shim(300)"])
-check("the same container declared own (NIGHT_OWN_PIDS): idle", run({**base, **study, **shim}, {102: {6, 7}, 301: {6, 7}}, own=101, declared={300}), [])
+check(
+    "foreign busy container: reported",
+    run({**base, **study, **shim}, {102: {6, 7}, 301: {6, 7}}, own=101),
+    ["containerd-shim(300)"],
+)
+check(
+    "the same container declared own (NIGHT_OWN_PIDS): idle",
+    run({**base, **study, **shim}, {102: {6, 7}, 301: {6, 7}}, own=101, declared={300}),
+    [],
+)
 check(
     "a foreign container that is idle: not reported",
     run({**base, **study, 300: ("containerd-shim", 1, 0), 301: ("java", 300, 0.01)}, {301: {6, 7}}, own=101),
     [],
 )
-check("a busy process NOT pinned in the timed cores: not this check's business", run({**base, **study, **shim}, {102: {6, 7}}, own=101), [])
+check(
+    "a busy process NOT pinned in the timed cores: not this check's business",
+    run({**base, **study, **shim}, {102: {6, 7}}, own=101),
+    [],
+)
 # a second study started by hand (setsid, re-parented to systemd --user): its pinned top is the root
-check("second study by hand: reported", run({**base, **study, 400: ("busy", 50, 1.0)}, {102: {6, 7}, 400: {6, 7}}, own=101), ["busy(400)"])
+check(
+    "second study by hand: reported",
+    run({**base, **study, 400: ("busy", 50, 1.0)}, {102: {6, 7}, 400: {6, 7}}, own=101),
+    ["busy(400)"],
+)
 # the caller's own leftover from the previous arm (a descendant of the caller) is own
-check("own descendant still busy: idle", run({**base, **study, 103: ("java", 101, 1.0)}, {102: {6, 7}, 103: {6, 7}}, own=101), [])
+check(
+    "own descendant still busy: idle",
+    run({**base, **study, 103: ("java", 101, 1.0)}, {102: {6, 7}, 103: {6, 7}}, own=101),
+    [],
+)
 print("ALL PASS" if not fails else "FAILED: " + ", ".join(fails))
 sys.exit(1 if fails else 0)

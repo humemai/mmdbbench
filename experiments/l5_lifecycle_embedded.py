@@ -256,7 +256,9 @@ class Ladybug(Arm):
             while r.has_next():
                 held.append(r.get_next())
             if held:
-                raise SystemExit(f"{self.name}: a projected graph survived a reopen ({held}), so the graph_gav declaration is wrong")
+                raise SystemExit(
+                    f"{self.name}: a projected graph survived a reopen ({held}), so the graph_gav declaration is wrong"
+                )
             return (
                 stmt + ", closed, reopened, then CALL SHOW_PROJECTED_GRAPHS()",
                 "no persisted analytical view: PROJECT_GRAPH builds a projected graph that belongs to one "
@@ -300,7 +302,9 @@ class Ladybug(Arm):
             q("CREATE NODE TABLE P(id INT64, PRIMARY KEY(id))")
             q("CREATE REL TABLE E(FROM P TO P)")
             self._copy(cx, "P", ["id"], ((i,) for i in range(n)))
-            self._copy(cx, "E", ["src", "dst"], ((i, (i + f * 7919) % n) for i in range(n) for f in range(1, FANOUT + 1)))
+            self._copy(
+                cx, "E", ["src", "dst"], ((i, (i + f * 7919) % n) for i in range(n) for f in range(1, FANOUT + 1))
+            )
             self.row["situation_note"] = self.PK_NOTE
         elif situation == "vector":
             q("INSTALL vector")
@@ -309,11 +313,15 @@ class Ladybug(Arm):
             self._copy(cx, "V", ["id", "emb"], _vectors(n))
             # The dense arm's degree in LadybugDB's units: ml bounds the base layer, mu the upper one
             # (FAIRNESS F3), so ml = 2 x M and mu = M; cosine, as ArcadeDB's index in this situation.
-            q(f"CALL CREATE_VECTOR_INDEX('V', 'v_emb', 'emb', mu := {HNSW_M}, ml := {2 * HNSW_M}, efc := {EF_CONSTRUCTION}, metric := 'cosine')")
+            q(
+                f"CALL CREATE_VECTOR_INDEX('V', 'v_emb', 'emb', mu := {HNSW_M}, ml := {2 * HNSW_M}, efc := {EF_CONSTRUCTION}, metric := 'cosine')"
+            )
             self.row.update({"ladybug_ml": 2 * HNSW_M, "ladybug_mu": HNSW_M})
         elif situation == "ts":
             q("CREATE NODE TABLE T(ts INT64, sensor STRING, value DOUBLE, PRIMARY KEY(ts))")
-            self._copy(cx, "T", ["ts", "sensor", "value"], ((1_700_000_000_000 + i * 1000, "s0", 1.0) for i in range(n)))
+            self._copy(
+                cx, "T", ["ts", "sensor", "value"], ((1_700_000_000_000 + i * 1000, "s0", 1.0) for i in range(n))
+            )
             self.row["situation_note"] = self.PK_NOTE + "; the timestamp is the key"
         elif situation != "empty":
             raise SystemExit(f"unknown situation {situation}")
@@ -341,7 +349,9 @@ class Ladybug(Arm):
     def read(self, h, situation):
         _, cx = h
         if situation == "vector":
-            r = cx.execute(f"CALL QUERY_VECTOR_INDEX('V', 'v_emb', $q, 10, efs := {EF_SEARCH}) RETURN node.id", {"q": _probe_vec()})
+            r = cx.execute(
+                f"CALL QUERY_VECTOR_INDEX('V', 'v_emb', $q, 10, efs := {EF_SEARCH}) RETURN node.id", {"q": _probe_vec()}
+            )
             while r.has_next():
                 r.get_next()
             return None
@@ -375,7 +385,11 @@ class Ladybug(Arm):
 
     def cold_code(self, situation):
         load = "; cx.execute('LOAD vector')" if situation == "vector" else ""
-        return ("import ladybug", f"db = ladybug.Database({self.db_file!r}, **{self.kw!r}); cx = ladybug.Connection(db){load}", "cx.close(); db.close()")
+        return (
+            "import ladybug",
+            f"db = ladybug.Database({self.db_file!r}, **{self.kw!r}); cx = ladybug.Connection(db){load}",
+            "cx.close(); db.close()",
+        )
 
 
 # ---------------------------------------------------------------- Chroma
@@ -386,8 +400,15 @@ class Chroma(Arm):
     path = "/lcdb/lc_chroma"
     DURABILITY = bench_common.DURABILITY_CHROMA
     COLLECTIONS = {"vector": "vectors"}  # beside "scratch" in every situation
-    HNSW = {"hnsw:space": "cosine", "hnsw:M": HNSW_M, "hnsw:construction_ef": EF_CONSTRUCTION, "hnsw:search_ef": EF_SEARCH}
-    drop_na = "Chroma's HNSW index is its collection's own structure, with no call that drops the index and keeps the records"
+    HNSW = {
+        "hnsw:space": "cosine",
+        "hnsw:M": HNSW_M,
+        "hnsw:construction_ef": EF_CONSTRUCTION,
+        "hnsw:search_ef": EF_SEARCH,
+    }
+    drop_na = (
+        "Chroma's HNSW index is its collection's own structure, with no call that drops the index and keeps the records"
+    )
 
     def version(self):
         import importlib.metadata
@@ -405,7 +426,11 @@ class Chroma(Arm):
         except Exception as e:  # noqa: BLE001
             return bench_common.DURABILITY_CHROMA + f" (journal mode not read back: {type(e).__name__})"
         self.row["chroma_sqlite_journal_mode"] = jm
-        return bench_common.DURABILITY_CHROMA if jm == "delete" else (bench_common.DURABILITY_CHROMA + f" (but the journal mode read back is {jm})")
+        return (
+            bench_common.DURABILITY_CHROMA
+            if jm == "delete"
+            else (bench_common.DURABILITY_CHROMA + f" (but the journal mode read back is {jm})")
+        )
 
     def declared(self, situation):
         import chromadb
@@ -506,7 +531,9 @@ class Chroma(Arm):
             h[1]["scratch"].add(ids=[str(i)], embeddings=[[float(i)]])
 
     def cold_code(self, situation):
-        get = "; c.get_collection('scratch')" + (f"; c.get_collection({self.COLLECTIONS[situation]!r})" if situation in self.COLLECTIONS else "")
+        get = "; c.get_collection('scratch')" + (
+            f"; c.get_collection({self.COLLECTIONS[situation]!r})" if situation in self.COLLECTIONS else ""
+        )
         return "import chromadb", f"c = chromadb.PersistentClient(path={self.path!r}){get}", "c.close()"
 
 
@@ -609,7 +636,9 @@ class Lance(Arm):
             self.row["lance_scalar_index"] = "BTree on p0..p9"
         elif situation == "ts":
             s = pa.schema([("ts", pa.int64()), ("sensor", pa.string()), ("value", pa.float64())])
-            db.create_table("T", self._reader(s, ((1_700_000_000_000 + i * 1000, "s0", 1.0) for i in range(n))), schema=s)
+            db.create_table(
+                "T", self._reader(s, ((1_700_000_000_000 + i * 1000, "s0", 1.0) for i in range(n))), schema=s
+            )
         elif situation == "vector":
             s = pa.schema([("id", pa.int64()), ("emb", pa.list_(pa.float32(), DIM))])
             t = db.create_table("V", self._reader(s, _vectors(n)), schema=s)
@@ -657,13 +686,28 @@ class Lance(Arm):
 
         t = h[1].get(situation)
         if situation == "vector":
-            t.add(pa.table({"id": pa.array([i], type=pa.int64()), "emb": pa.FixedSizeListArray.from_arrays(pa.array([0.25] * DIM, type=pa.float32()), DIM)}))
+            t.add(
+                pa.table(
+                    {
+                        "id": pa.array([i], type=pa.int64()),
+                        "emb": pa.FixedSizeListArray.from_arrays(pa.array([0.25] * DIM, type=pa.float32()), DIM),
+                    }
+                )
+            )
         elif situation == "doc":
             t.add(pa.table({"id": pa.array([i], type=pa.int64())}))
         elif situation == "doc_idx10":
             t.add(pa.table({f"p{k}": pa.array([i + k], type=pa.int64()) for k in range(10)}))
         elif situation == "ts":
-            t.add(pa.table({"ts": pa.array([1_800_000_000_000 + i], type=pa.int64()), "sensor": pa.array(["s0"]), "value": pa.array([1.0])}))
+            t.add(
+                pa.table(
+                    {
+                        "ts": pa.array([1_800_000_000_000 + i], type=pa.int64()),
+                        "sensor": pa.array(["s0"]),
+                        "value": pa.array([1.0]),
+                    }
+                )
+            )
         else:
             h[1]["scratch"].add(pa.table({"n": pa.array([i], type=pa.int64())}))
 
@@ -718,16 +762,25 @@ class SqliteVec(Arm):
         probes = {
             "doc": ("CREATE VIRTUAL TABLE D USING vec0(id integer)", ()),
             "ts": ("CREATE VIRTUAL TABLE T USING vec0(ts integer, sensor text, value float)", ()),
-            "doc_idx10": ("CREATE INDEX d_p0 ON D (p0)", ("CREATE VIRTUAL TABLE D USING vec0(emb float[1], p0 integer)",)),
+            "doc_idx10": (
+                "CREATE INDEX d_p0 ON D (p0)",
+                ("CREATE VIRTUAL TABLE D USING vec0(emb float[1], p0 integer)",),
+            ),
             "graph": (self.GRAPH_PROBE, ()),
             "graph_gav": (self.GRAPH_PROBE, ()),
             "sparse": ("CREATE VIRTUAL TABLE S USING vec0(id integer primary key, emb sparse[30000])", ()),
         }
         # Each reason's head, up to its first colon, is what the page prints (export_web._lc_short_reason).
         whys = {
-            "doc": ("its one structure, the vec0 virtual table, needs a vector column: a table of plain records is a SQLite table, the SQLite arm's row"),
-            "doc_idx10": ("a vec0 table cannot be indexed: indexed plain records are a SQLite table, the SQLite arm's row"),
-            "graph": ("no graph query language: sqlite-vec adds vector tables to SQLite's SQL, which has none (DECISIONS #128)"),
+            "doc": (
+                "its one structure, the vec0 virtual table, needs a vector column: a table of plain records is a SQLite table, the SQLite arm's row"
+            ),
+            "doc_idx10": (
+                "a vec0 table cannot be indexed: indexed plain records are a SQLite table, the SQLite arm's row"
+            ),
+            "graph": (
+                "no graph query language: sqlite-vec adds vector tables to SQLite's SQL, which has none (DECISIONS #128)"
+            ),
             "graph_gav": (
                 "no graph query language: sqlite-vec adds vector tables to SQLite's SQL, so there is no analytical graph view to build either (DECISIONS #128)"
             ),
@@ -759,10 +812,14 @@ class SqliteVec(Arm):
         cx = self._connect()
         cx.execute("CREATE TABLE Scratch (n INTEGER)")
         if situation == "vector":
-            cx.execute(f"CREATE VIRTUAL TABLE V USING vec0(id integer primary key, emb float[{DIM}] distance_metric=cosine)")
+            cx.execute(
+                f"CREATE VIRTUAL TABLE V USING vec0(id integer primary key, emb float[{DIM}] distance_metric=cosine)"
+            )
             for b in _batched(_vectors(n), 5_000):
                 cx.execute("BEGIN")
-                cx.executemany("INSERT INTO V(id, emb) VALUES (?, ?)", [(i, array.array("f", v).tobytes()) for i, v in b])
+                cx.executemany(
+                    "INSERT INTO V(id, emb) VALUES (?, ?)", [(i, array.array("f", v).tobytes()) for i, v in b]
+                )
                 cx.execute("COMMIT")
         elif situation != "empty":
             raise SystemExit(f"unknown situation {situation}")
@@ -780,7 +837,10 @@ class SqliteVec(Arm):
         if situation == "vector":
             import array
 
-            h.execute("SELECT id FROM V WHERE emb MATCH ? AND k = 10 ORDER BY distance", (array.array("f", _probe_vec()).tobytes(),)).fetchall()
+            h.execute(
+                "SELECT id FROM V WHERE emb MATCH ? AND k = 10 ORDER BY distance",
+                (array.array("f", _probe_vec()).tobytes(),),
+            ).fetchall()
         return None
 
     def write(self, h, seq):
@@ -884,7 +944,10 @@ def _cold_process(arm, situation):
     )
     if boot.returncode == 0 and boot.stdout.strip():
         return tuple(float(x) for x in boot.stdout.strip().split()[-3:])
-    sys.stderr.write("cold-start subprocess failed (rc=%s); cold columns will be null\n%s\n" % (boot.returncode, (boot.stderr or "")[-2000:]))
+    sys.stderr.write(
+        "cold-start subprocess failed (rc=%s); cold columns will be null\n%s\n"
+        % (boot.returncode, (boot.stderr or "")[-2000:])
+    )
     return None, None, None
 
 
@@ -957,7 +1020,9 @@ def main(args):
     _r3 = lambda x: None if x is None else round(x, 3)  # noqa: E731
     out["import_ms"] = _r3(import_ms)
     out["jvm_start_ms"] = None
-    out["runtime_start_na"] = "no JVM: the engine is a compiled library the import loads, so import_ms is the runtime start"
+    out["runtime_start_na"] = (
+        "no JVM: the engine is a compiled library the import loads, so import_ms is the runtime start"
+    )
     out["first_open_ms"] = _r3(first_open_ms)
     out["cold_process_ms"] = _r3(cold_proc_ms)
     out["cold_process_cache_state"] = "warm-page-cache"
@@ -969,7 +1034,9 @@ def main(args):
         out[f"{mode}_action_ms"] = round(w, 3)
         out[f"{mode}_session_ms"] = round(o + w + c, 3)
     out["cold_start_penalty_ms"] = (
-        None if out["cold_process_ms"] is None else round(max(0.0, out["cold_process_ms"] - (out["clean_open_ms"] + out["clean_close_ms"])), 3)
+        None
+        if out["cold_process_ms"] is None
+        else round(max(0.0, out["cold_process_ms"] - (out["clean_open_ms"] + out["clean_close_ms"])), 3)
     )
 
     if "write_own" in L.MODES:
@@ -1000,6 +1067,8 @@ def main(args):
         bench_common.record_result(out, "lifecycle_read", _LAST_READ["rows"])
         out["lifecycle_read_situation"] = _LAST_READ["situation"]
     else:
-        bench_common.record_unexpressible(out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran")
+        bench_common.record_unexpressible(
+            out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran"
+        )
     out["close_over_budget"] = out["clean_close_ms"] > 100.0
     _write_row(args, out)

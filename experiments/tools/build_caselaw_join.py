@@ -270,24 +270,42 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--metadata", required=True, help="caselaw_base_metadata.jsonl")
     ap.add_argument("--citations", required=True, help="citation-map-2026-09-30.csv.bz2")
-    ap.add_argument("--cold-dir", help="local parquet parts of COLD Cases (a test); without it the parts of the manifest are read by range request")
+    ap.add_argument(
+        "--cold-dir",
+        help="local parquet parts of COLD Cases (a test); without it the parts of the manifest are read by range request",
+    )
     ap.add_argument("--out", required=True)
-    ap.add_argument("--check", action="store_true", help="compare the result with the manifest entry and fail on any difference")
-    ap.add_argument("--rows", type=int, default=None, help="rows the metadata must have (default: from the manifest, 7,414,023)")
+    ap.add_argument(
+        "--check", action="store_true", help="compare the result with the manifest entry and fail on any difference"
+    )
+    ap.add_argument(
+        "--rows", type=int, default=None, help="rows the metadata must have (default: from the manifest, 7,414,023)"
+    )
     a = ap.parse_args(argv)
     t0 = time.time()
     case, bad_doc = read_metadata(a.metadata)
-    print(f"metadata: {len(case)} rows, doc_id differs from the line number in {bad_doc}, {time.time() - t0:.0f} s", flush=True)
+    print(
+        f"metadata: {len(case)} rows, doc_id differs from the line number in {bad_doc}, {time.time() - t0:.0f} s",
+        flush=True,
+    )
     if a.cold_dir:
         srcs = sorted(os.path.join(a.cold_dir, p) for p in os.listdir(a.cold_dir) if p.endswith(".parquet"))
     else:
-        srcs = [(f["url"], f["bytes"]) for f in [d for d in json.load(open(MANIFEST, encoding="utf-8"))["datasets"] if d["id"] == "cold-cases"][0]["files"]]
+        srcs = [
+            (f["url"], f["bytes"])
+            for f in [d for d in json.load(open(MANIFEST, encoding="utf-8"))["datasets"] if d["id"] == "cold-cases"][0][
+                "files"
+            ]
+        ]
     cold_case, cold_op = read_cold(srcs)
     print(f"COLD: {len(cold_case)} opinion rows of {len(srcs)} parts, {time.time() - t0:.0f} s", flush=True)
     res = build(case, cold_case, cold_op, citation_batches(a.citations), a.out)
     res["counts"]["doc_id_not_line_number"] = bad_doc
     res["counts"]["seconds"] = round(time.time() - t0)
-    res["vector_prefix_ranges"] = {str(p): {"base_1536": vector_prefix_range(p, 1536)[0], "bytes": vector_prefix_range(p, 1536)[1]} for p in PREFIXES}
+    res["vector_prefix_ranges"] = {
+        str(p): {"base_1536": vector_prefix_range(p, 1536)[0], "bytes": vector_prefix_range(p, 1536)[1]}
+        for p in PREFIXES
+    }
     with open(os.path.join(a.out, "join.json"), "w", encoding="utf-8") as f:
         json.dump(res, f, indent=1)
     print(json.dumps(res, indent=1), flush=True)

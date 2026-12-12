@@ -46,7 +46,11 @@ def peak_gib(row):
 def load(path=CSV):
     d = pd.read_csv(path, low_memory=False)
     d = d[(d["rc"] == 0) & (d["durability_class"] == "relaxed")].copy()  # the guide runs the default class
-    elapsed = [c for c in ("q1_elapsed_s", "q6_elapsed_s", "top_parts_elapsed_s", "ship_mode_elapsed_s", "by_month_elapsed_s") if c in d.columns]
+    elapsed = [
+        c
+        for c in ("q1_elapsed_s", "q6_elapsed_s", "top_parts_elapsed_s", "ship_mode_elapsed_s", "by_month_elapsed_s")
+        if c in d.columns
+    ]
     d["cell_s"] = d["build_s"].fillna(0) + d["oltp_total_s"].fillna(0) + d[elapsed].fillna(0).sum(axis=1)
     d["peak_gib"] = d.apply(peak_gib, axis=1)
     return d
@@ -67,7 +71,20 @@ def table(d=None):
             rows.append((lane, scale, backend, workload or "", what, 0, float("nan"), float("nan"), float("nan"), ""))
             continue
         cap = ",".join(sorted(set(str(x) for x in s["mem_cap"].dropna())))
-        rows.append((lane, scale, backend, workload or "", what, len(s), s["cell_s"].median(), s["peak_gib"].median(), s["peak_gib"].max(), cap))
+        rows.append(
+            (
+                lane,
+                scale,
+                backend,
+                workload or "",
+                what,
+                len(s),
+                s["cell_s"].median(),
+                s["peak_gib"].median(),
+                s["peak_gib"].max(),
+                cap,
+            )
+        )
     return rows
 
 
@@ -77,7 +94,9 @@ def render(rows):
         "|---|---|---|---|---|---|---|---|",
     ]
     for lane, scale, backend, workload, what, n, cell_s, med, mx, cap in rows:
-        out.append(f"| `{lane}` | `{scale}` | `{backend}` | {workload or 'all'} | {n} | {cell_s:.0f} | {med:.1f} / {mx:.1f} | {cap or 'none'} |")
+        out.append(
+            f"| `{lane}` | `{scale}` | `{backend}` | {workload or 'all'} | {n} | {cell_s:.0f} | {med:.1f} / {mx:.1f} | {cap or 'none'} |"
+        )
     return "\n".join(out)
 
 

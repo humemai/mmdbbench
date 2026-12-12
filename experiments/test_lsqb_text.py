@@ -125,7 +125,11 @@ def test_every_graph_analytics_row_records_that_it_ran_lsqbs_text(monkeypatch, t
     monkeypatch.setattr(L, "OLAP_ITERATIONS", 2)
     monkeypatch.setattr(G, "OLAP_ITERATIONS", 2)
     out = tmp_path / "row.json"
-    monkeypatch.setattr(sys, "argv", ["l2_graph.py", "--backend", "stub_olap", "--workload", "olap", "--scale", "micro", "--out", str(out)])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["l2_graph.py", "--backend", "stub_olap", "--workload", "olap", "--scale", "micro", "--out", str(out)],
+    )
     L.main()
     row = json.loads(out.read_text())
     assert row["lsqb_text"] == "lsqb" and row["knows_direction"] == "undirected"

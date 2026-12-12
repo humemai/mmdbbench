@@ -117,7 +117,9 @@ def test_no_other_row_says_nowhere():
 
 SAMPLE_ROWS = {
     "arcadedb_query_cap": [{"server_query_max_heap_elements": "5000000"}],
-    "arcadedb_http_body_limit": [{"server_http_body_max_bytes": "68719476736", "server_http_body_max_default": "104857600"}],
+    "arcadedb_http_body_limit": [
+        {"server_http_body_max_bytes": "68719476736", "server_http_body_max_default": "104857600"}
+    ],
     "neo4j_checkpoint": [{"neo4j_checkpoint_interval": "5s", "neo4j_checkpoint_interval_default": "15m"}],
     "arcadedb_query_ram": [{"arcadedb_query_max_heap_ram_mb": "12288"}],
 }
@@ -178,7 +180,11 @@ def _batch_adapter_names():
 
 def test_only_the_two_known_lane_files_post_to_the_batch_endpoint():
     """A new loader that posts to /api/v1/batch is a new arm that needs the flag: the test names the files so the next one fails here."""
-    posting = {f.name for f in HERE.glob("*.py") if not f.name.startswith("test_") and "/batch/" in f.read_text(encoding="utf-8")}
+    posting = {
+        f.name
+        for f in HERE.glob("*.py")
+        if not f.name.startswith("test_") and "/batch/" in f.read_text(encoding="utf-8")
+    }
     assert posting == LANE_FILES_THAT_POST_TO_BATCH, posting
 
 
@@ -238,7 +244,9 @@ def test_the_body_limit_is_far_above_the_largest_request_the_lanes_plan_to_send(
     full = ldbc_snb.FULL_NETWORK_COUNTS["sf1full"]
     sf1full_msg = full["msg_vertices"] * 91.2 + full["msg_edges"] * 94.3
     sf10 = ldbc_snb.SCALE_PERSONS["sf10"] * 142.0 + 1_938_516 * 104.1
-    e2_big = e2_hybrid.SCALE_PRODUCTS["e2_500k"] * 1477 + e2_hybrid.SCALE_PRODUCTS["e2_500k"] * e2_hybrid.EDGES_PER * 75.2
+    e2_big = (
+        e2_hybrid.SCALE_PRODUCTS["e2_500k"] * 1477 + e2_hybrid.SCALE_PRODUCTS["e2_500k"] * e2_hybrid.EDGES_PER * 75.2
+    )
     assert e2_hybrid.DIM == 64
     assert abs(sf1full_msg - 1_569_748_369) < 0.01 * 1_569_748_369, "the estimate drifted from the measured body"
     largest = max(sf1full_msg, sf10, e2_big)
@@ -271,15 +279,25 @@ def test_a_row_of_a_batch_arm_must_stamp_the_limit_and_say_whether_it_was_read_o
     # a value without its source cannot say whether the engine was asked
     no_src = OV.stamp_findings([row(server_http_body_max_bytes=64 << 30)])[0]
     assert [f["kind"] for f in no_src] == ["WRONG"] and "server_http_body_max_source" in no_src[0]["text"]
-    ok = row(server_http_body_max_bytes=str(64 << 30), server_http_body_max_source="read from the engine over HTTP (server?mode=default)")
+    ok = row(
+        server_http_body_max_bytes=str(64 << 30),
+        server_http_body_max_source="read from the engine over HTTP (server?mode=default)",
+    )
     assert OV.stamp_findings([ok]) == ([], 2)  # a frozen csv row carries a string
     # a server that still runs the 26.10.1 default is the defect this override exists to prevent
     bad = dict(ok, server_http_body_max_bytes=104857600)
     found, _ = OV.stamp_findings([bad])
-    assert found[0]["kind"] == "WRONG" and "104,857,600 bytes where the runner launches it with 68,719,476,736" in found[0]["text"]
+    assert (
+        found[0]["kind"] == "WRONG"
+        and "104,857,600 bytes where the runner launches it with 68,719,476,736" in found[0]["text"]
+    )
     # the three carrier lanes, and no lane that does not post to the batch endpoint
     for lane, be in OV.BODY_LIMIT_CARRIERS:
-        assert [f["kind"] for f in OV.stamp_findings([_row(lane=lane, backend=be)])[0] if f["key"] == "arcadedb_http_body_limit"] == ["NOT STAMPED"], (lane, be)
+        assert [
+            f["kind"]
+            for f in OV.stamp_findings([_row(lane=lane, backend=be)])[0]
+            if f["key"] == "arcadedb_http_body_limit"
+        ] == ["NOT STAMPED"], (lane, be)
     assert not [
         f
         for f in OV.stamp_findings(
@@ -325,10 +343,16 @@ def test_the_runner_stamps_what_the_engine_lists_and_labels_a_request(monkeypatc
     monkeypatch.setattr(runner.time, "sleep", lambda s: None)
     # the helper talks to port 2480; point it at the stub
     real = runner.urllib.request.Request
-    monkeypatch.setattr(runner.urllib.request, "Request", lambda url, *a, **k: real(url.replace(":2480", f":{srv.server_address[1]}"), *a, **k))
+    monkeypatch.setattr(
+        runner.urllib.request,
+        "Request",
+        lambda url, *a, **k: real(url.replace(":2480", f":{srv.server_address[1]}"), *a, **k),
+    )
     envs = "-Darcadedb.server.rootPassword=x"
     try:
-        served["settings"] = [{"key": runner.HTTP_BODY_MAX_PROPERTY, "value": runner.HTTP_BODY_MAX_BYTES, "default": 104857600}]
+        served["settings"] = [
+            {"key": runner.HTTP_BODY_MAX_PROPERTY, "value": runner.HTTP_BODY_MAX_BYTES, "default": 104857600}
+        ]
         got = runner.arcadedb_body_limit_readback("cid", envs, runner.HTTP_BODY_MAX_BYTES)
         assert got == {
             "server_http_body_max_bytes": runner.HTTP_BODY_MAX_BYTES,
@@ -337,7 +361,10 @@ def test_the_runner_stamps_what_the_engine_lists_and_labels_a_request(monkeypatc
         }
         served["settings"] = [{"key": "arcadedb.other", "value": 1}]
         got = runner.arcadedb_body_limit_readback("cid", envs, runner.HTTP_BODY_MAX_BYTES)
-        assert got["server_http_body_max_bytes"] == runner.HTTP_BODY_MAX_BYTES and "predates it" in got["server_http_body_max_source"]
+        assert (
+            got["server_http_body_max_bytes"] == runner.HTTP_BODY_MAX_BYTES
+            and "predates it" in got["server_http_body_max_source"]
+        )
         assert got["server_http_body_max_source"].startswith("requested") and "server_http_body_max_default" not in got
     finally:
         srv.shutdown()
@@ -352,7 +379,9 @@ def test_the_runner_stamps_what_the_engine_lists_and_labels_a_request(monkeypatc
     env_json = json.dumps([f"JAVA_OPTS=-Darcadedb.server.rootPassword=x {runner.HTTP_BODY_MAX_OPT}"])
     monkeypatch.setattr(runner, "sh", lambda cmd, *a, **k: env_json if "{{json .Config.Env}}" in cmd else "")
     assert runner.observe_server("cid").get("server_http_body_max_bytes") == runner.HTTP_BODY_MAX_BYTES
-    monkeypatch.setattr(runner, "sh", lambda cmd, *a, **k: json.dumps(["JAVA_OPTS=-Xmx1g"]) if "{{json .Config.Env}}" in cmd else "")
+    monkeypatch.setattr(
+        runner, "sh", lambda cmd, *a, **k: json.dumps(["JAVA_OPTS=-Xmx1g"]) if "{{json .Config.Env}}" in cmd else ""
+    )
     assert "server_http_body_max_bytes" not in runner.observe_server("cid")
 
 
@@ -365,13 +394,26 @@ def _table(tid, backend, conditions):
 
 
 # page table id <-> lane, as export_web._TABLE_LANE has it for the tables that carry an arm
-TABLE_OF_LANE = {"l3s": "l3s", "l3d": "l3d", "l2": "l2", "l4": "l4", "e2": "e2", "l1tpc": "docs_oltp", "lifecycle": "lifecycle", "restart": "restart"}
+TABLE_OF_LANE = {
+    "l3s": "l3s",
+    "l3d": "l3d",
+    "l2": "l2",
+    "l4": "l4",
+    "e2": "e2",
+    "l1tpc": "docs_oltp",
+    "lifecycle": "lifecycle",
+    "restart": "restart",
+}
 LANE_OF = {v: k for k, v in TABLE_OF_LANE.items()}.get
 CARRIERS = [(o, c) for o in OV.OVERRIDES for c in o.carriers]
 
 
 def _sentences_owed(lane, backend):
-    return {o.key: o.sentence(SAMPLE_ROWS.get(o.key, []))[0] for o in OV.OVERRIDES if any(c.lane == lane and c.backend == backend for c in o.carriers)}
+    return {
+        o.key: o.sentence(SAMPLE_ROWS.get(o.key, []))[0]
+        for o in OV.OVERRIDES
+        if any(c.lane == lane and c.backend == backend for c in o.carriers)
+    }
 
 
 @pytest.mark.parametrize("o,c", CARRIERS, ids=lambda x: x.key if hasattr(x, "key") else f"{x.lane}.{x.backend}")
@@ -391,7 +433,9 @@ def test_a_table_that_shows_the_arm_must_carry_the_sentence(o, c):
 
 
 def test_a_table_with_no_such_arm_owes_nothing():
-    assert OV.sentence_findings([_table("l3s", "qdrant_sparse", [])], LANE_OF, []) == []  # the sparse switches are judged from the rows (none stamped here)
+    assert (
+        OV.sentence_findings([_table("l3s", "qdrant_sparse", [])], LANE_OF, []) == []
+    )  # the sparse switches are judged from the rows (none stamped here)
 
 
 def test_the_artifact_backed_e4_table_owes_the_cap_sentence_from_the_runner_constant():
@@ -468,7 +512,13 @@ def test_the_duckpgq_arm_uses_its_own_field_name():
 
 
 def test_neo4j_page_cache_is_held_to_what_the_cell_passed():
-    ok = _row(lane="l2", backend="neo4j_graph", neo4j_pagecache="1.50GiB", server_pagecache="1.5g", neo4j_checkpoint_interval="5s")
+    ok = _row(
+        lane="l2",
+        backend="neo4j_graph",
+        neo4j_pagecache="1.50GiB",
+        server_pagecache="1.5g",
+        neo4j_checkpoint_interval="5s",
+    )
     assert OV.stamp_findings([ok]) == ([], 2)
     # the image's fixed default where the cell passed a fitted size
     bad = dict(ok, neo4j_pagecache="512.00MiB", server_pagecache="19.0g")
@@ -508,9 +558,17 @@ def test_the_ts_native_arms_must_record_what_ingest_left_unsealed():
     assert OV.stamp_findings([_row(lane="l4", backend="arcadedb_ts_native")])[0][0]["kind"] == "NOT STAMPED"
     one_hour = OV.TS_COMPACTION_MS
     good = dict(ts_compaction_interval_ms=one_hour)
-    assert OV.stamp_findings([_row(lane="l4", backend="arcadedb_ts_native", ts_mutable_at_ingest_end=0, **good)]) == ([], 2)
+    assert OV.stamp_findings([_row(lane="l4", backend="arcadedb_ts_native", ts_mutable_at_ingest_end=0, **good)]) == (
+        [],
+        2,
+    )
     # -1 is the lane's "could not read it"
-    assert OV.stamp_findings([_row(lane="l4", backend="arcadedb_ts_native", ts_mutable_at_ingest_end=-1, **good)])[0][0]["kind"] == "WRONG"
+    assert (
+        OV.stamp_findings([_row(lane="l4", backend="arcadedb_ts_native", ts_mutable_at_ingest_end=-1, **good)])[0][0][
+            "kind"
+        ]
+        == "WRONG"
+    )
 
 
 @pytest.mark.parametrize("backend", ["arcadedb_ts_native", "arcadedb_ts_native_server"])
@@ -555,10 +613,26 @@ def test_the_manifest_records_engine_configuration_and_the_overrides_in_force(mo
     monkeypatch.setenv("TS_NUMPY", "0")
     monkeypatch.setenv("HOME_UNRELATED", "x")
     args = SimpleNamespace(tier="paper", scale="micro", reps=5, seed=7)
-    jobs = [{"backend": b} for b in ("elasticsearch_sparse", "neo4j_graph", "arcadedb_graph_server", "duckdb", "elasticsearch_sparse")]
+    jobs = [
+        {"backend": b}
+        for b in ("elasticsearch_sparse", "neo4j_graph", "arcadedb_graph_server", "duckdb", "elasticsearch_sparse")
+    ]
     m = runner.build_manifest("20261003T000000Z", args, 1, ["0-11"], jobs)
     # what it always held
-    for k in ("ts", "tier", "scale", "cpuset", "workers", "shards", "reps", "seed", "mem", "heap", "server_mem_fraction", "images"):
+    for k in (
+        "ts",
+        "tier",
+        "scale",
+        "cpuset",
+        "workers",
+        "shards",
+        "reps",
+        "seed",
+        "mem",
+        "heap",
+        "server_mem_fraction",
+        "images",
+    ):
         assert k in m
     assert m["images"] and set(m["images"].values()) == {"sha256:test"}
     # what row 21 adds
@@ -603,7 +677,9 @@ def test_the_query_budget_override_is_off_by_default_and_changes_nothing(monkeyp
 
     for be in runner.QUERY_RAM_BACKENDS:
         assert "queryMaxHeapRAM" not in " ".join(str(x) for x in runner.BACKENDS[be]["server_env"]), be
-    assert bench_common.QUERY_RAM_ENV in open(HERE_RUNNER).read()  # forwarded into the container, or the embedded arm never sees it
+    assert (
+        bench_common.QUERY_RAM_ENV in open(HERE_RUNNER).read()
+    )  # forwarded into the container, or the embedded arm never sees it
 
 
 HERE_RUNNER = str(Path(__file__).resolve().parent / "runner.py")
@@ -620,7 +696,9 @@ def test_the_query_budget_option_reaches_the_embedded_jvm_and_exactly_one_served
     cfg = runner._with_query_ram(runner.BACKENDS["arcadedb_server"], 12288)
     envs = [e for e in cfg["server_env"] if isinstance(e, str) and e.startswith("JAVA_OPTS=")]
     assert len(envs) == 1 and envs[0].count("-Darcadedb.queryMaxHeapRAM=12288") == 1
-    assert "queryMaxHeapRAM" not in " ".join(str(x) for x in runner.BACKENDS["arcadedb_server"]["server_env"])  # the original is untouched
+    assert "queryMaxHeapRAM" not in " ".join(
+        str(x) for x in runner.BACKENDS["arcadedb_server"]["server_env"]
+    )  # the original is untouched
     assert runner.arcadedb_query_ram_readback is not None
 
 
@@ -638,7 +716,11 @@ def test_the_query_budget_stamp_is_judged_only_where_it_exists_and_needs_a_sourc
     for be in ("arcadedb_embedded", "arcadedb_server"):
         plain = _row(lane="l1tpc", backend=be)
         assert ram([plain]) == [], be  # the engine default ran: nothing to judge for this override
-        ok = dict(plain, arcadedb_query_max_heap_ram_mb=12288, arcadedb_query_max_heap_ram_source="read from the engine over HTTP (server?mode=default)")
+        ok = dict(
+            plain,
+            arcadedb_query_max_heap_ram_mb=12288,
+            arcadedb_query_max_heap_ram_source="read from the engine over HTTP (server?mode=default)",
+        )
         assert ram([ok]) == [], be
         no_src = dict(ok)
         no_src.pop("arcadedb_query_max_heap_ram_source")
@@ -656,7 +738,9 @@ def test_the_query_budget_sentence_appears_only_under_a_table_with_a_stamped_row
     plain = _row(lane="l1tpc", backend="arcadedb_server")
     keys = ["arcadedb_server"]
     assert [o.key for o in OV.applicable("l1tpc", keys, [plain]) if o.key == "arcadedb_query_ram"] == []
-    assert [o.key for o in OV.applicable("l1tpc", keys, [plain, stamped]) if o.key == "arcadedb_query_ram"] == ["arcadedb_query_ram"]
+    assert [o.key for o in OV.applicable("l1tpc", keys, [plain, stamped]) if o.key == "arcadedb_query_ram"] == [
+        "arcadedb_query_ram"
+    ]
     notes = OV.notes_for_table("t", "l1tpc", keys, [plain, stamped])
     text = [t for t, _v in notes if "query heap budget" in t]
     assert len(text) == 1 and "12,288 MB" in text[0] and "no speed setting" in text[0]
@@ -705,7 +789,9 @@ def test_the_exception_does_not_reach_the_jvm_wheel_a_server_arm_or_another_reas
 def test_the_exception_ends_with_the_stamp_fix_and_never_hides_a_wrong_value():
     found, allowed = _hier_findings([_native_hier_row(ts_utc="2026-11-15T00:00:00+00:00")])
     assert [f["kind"] for f in found] == ["NOT STAMPED"] and allowed == []
-    found, allowed = _hier_findings([_native_hier_row(arcadedb_add_hierarchy=False, arcadedb_add_hierarchy_source="read back")])
+    found, allowed = _hier_findings(
+        [_native_hier_row(arcadedb_add_hierarchy=False, arcadedb_add_hierarchy_source="read back")]
+    )
     assert [f["kind"] for f in found] == ["WRONG"] and allowed == []
 
 

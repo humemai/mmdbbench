@@ -174,7 +174,9 @@ def summarize(lines, windows):
             "total_sync_calls": sum(w["counts"].values()) + w["dsync_writes"],
             "dsync_opens": w["dsync_opens"],
             "dsync_writes": w["dsync_writes"],
-            "synced_files": {p: dict(c) for p, c in sorted(w["paths"].items(), key=lambda kv: -sum(kv[1].values()))[:12]},
+            "synced_files": {
+                p: dict(c) for p, c in sorted(w["paths"].items(), key=lambda kv: -sum(kv[1].values()))[:12]
+            },
             "dsync_files": dict(w["dsync_paths"].most_common(6)),
         }
     return res
@@ -271,7 +273,24 @@ def wait_port(port, timeout, proc=None):
 
 
 def traced(argv, log):
-    return ["nice", "-n", "10", "taskset", "-c", "4-11", "strace", "-f", "-ttt", "-y", "-qq", "-o", str(log), "-e", f"trace={TRACE}", *argv]
+    return [
+        "nice",
+        "-n",
+        "10",
+        "taskset",
+        "-c",
+        "4-11",
+        "strace",
+        "-f",
+        "-ttt",
+        "-y",
+        "-qq",
+        "-o",
+        str(log),
+        "-e",
+        f"trace={TRACE}",
+        *argv,
+    ]
 
 
 def stop_tree(proc, grace=90.0):
@@ -306,7 +325,9 @@ def ensure_rootfs(base, image):
     if rootfs.exists():
         raise SystemExit(f"{rootfs} exists for another image; remove it by hand")
     rootfs.mkdir(parents=True)
-    cid = subprocess.run(["docker", "create", *JOB_LABEL, image], capture_output=True, text=True, check=True).stdout.strip()
+    cid = subprocess.run(
+        ["docker", "create", *JOB_LABEL, image], capture_output=True, text=True, check=True
+    ).stdout.strip()
     try:
         exp = subprocess.Popen(["docker", "export", cid], stdout=subprocess.PIPE)
         subprocess.run(["tar", "-x", "-C", str(rootfs), "--no-same-owner"], stdin=exp.stdout, check=False)
@@ -345,7 +366,11 @@ def bwrap_argv(spec, base, inner, env=None):
         (rootfs / cont.lstrip("/")).mkdir(parents=True, exist_ok=True)
         a += ["--bind", str(base / host_sub), cont]
     a += ["--die-with-parent", "--chdir", spec.get("cwd", "/"), "--clearenv"]
-    default_env = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/tmp", "LANG": "C.UTF-8"}
+    default_env = {
+        "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "HOME": "/tmp",
+        "LANG": "C.UTF-8",
+    }
     for k, v in {**default_env, **spec.get("env", {}), **(env or {})}.items():
         a += ["--setenv", k, v]
     return a + list(inner)
@@ -396,7 +421,9 @@ def finish(res, log, probe_out, n):
     res["windows"] = summ
     res["n_commits"] = n
     res["calls_per_commit"] = round(commits / n, 3)
-    res["verdict"] = verdict(commits / n, summ["idle"]["total_sync_calls"] / idle_dur, dur, summ["post"]["total_sync_calls"], n)
+    res["verdict"] = verdict(
+        commits / n, summ["idle"]["total_sync_calls"] / idle_dur, dur, summ["post"]["total_sync_calls"], n
+    )
     res["probe"] = {k: v for k, v in probe_out.items() if k not in ("window", "idle")}
     return res
 
@@ -431,16 +458,24 @@ def run_server(reg, engine, variant):
     with open(server_out, "w") as so:
         venv = spec["env_variant"](variant) if spec.get("env_variant") else None
         proc = subprocess.Popen(
-            traced(bwrap_argv(spec, base, spec["cmd"](spec, variant), venv), log), stdout=so, stderr=subprocess.STDOUT, start_new_session=True
+            traced(bwrap_argv(spec, base, spec["cmd"](spec, variant), venv), log),
+            stdout=so,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
         )
     try:
         if not wait_port(spec["port"], spec.get("ready_timeout", 240), proc):
-            res["error"] = "server did not open its port; tail of its output: " + server_out.read_text(errors="replace")[-600:]
+            res["error"] = (
+                "server did not open its port; tail of its output: " + server_out.read_text(errors="replace")[-600:]
+            )
             return res
         out = base / "logs" / f"probe-{variant['name']}.json"
         extra = ["--port", str(spec["port"]), "--server-out", str(server_out), *variant.get("probe_args", [])]
         r = subprocess.run(
-            probe_cmd(engine, variant["name"], spec["pkgs"], out, extra, spec.get("python", "3.12")), capture_output=True, text=True, timeout=1800
+            probe_cmd(engine, variant["name"], spec["pkgs"], out, extra, spec.get("python", "3.12")),
+            capture_output=True,
+            text=True,
+            timeout=1800,
         )
         if r.returncode or not out.exists():
             res["error"] = "probe failed: " + (r.stderr or r.stdout)[-800:]
@@ -517,7 +552,14 @@ def main(argv=None):
         text = json.dumps(res, indent=1, sort_keys=True) + "\n"
         text = text.replace(str(SCRATCH), "<scratch>").replace(str(Path.home()), "~")
         (RESULTS / f"{a.engine}__{v['name']}.json").write_text(text)
-        print(a.engine, v["name"], res.get("calls_per_commit"), res.get("verdict", {}).get("reading"), res.get("error", ""), flush=True)
+        print(
+            a.engine,
+            v["name"],
+            res.get("calls_per_commit"),
+            res.get("verdict", {}).get("reading"),
+            res.get("error", ""),
+            flush=True,
+        )
         rc |= 1 if res.get("error") else 0
     return rc
 

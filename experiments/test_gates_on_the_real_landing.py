@@ -30,7 +30,10 @@ sys.path.insert(0, str(HERE))
 os.environ.setdefault("BENCH_RESULTS_DIR", tempfile.mkdtemp(prefix="landing-gates-"))
 os.environ.setdefault("BENCH_ONLY_LANES", "l1tpc")
 
-OLD, NEW = "a3a5d1245", "0123abcde"  # the commit of 26.11.1 (the large rows), and a made-up commit for the 26.12.1 landing (the small rows)
+OLD, NEW = (
+    "a3a5d1245",
+    "0123abcde",
+)  # the commit of 26.11.1 (the large rows), and a made-up commit for the 26.12.1 landing (the small rows)
 KEYS = {"cold p50 ms": {}, "warm p50 ms": {}, "warm p99 ms": {}, "recall@10": {}}
 
 
@@ -43,8 +46,21 @@ def _refusal(fn, *args):
 
 
 # ------------------------------------------------------------------------------------------------ 1. the identity of a large entry
-def _entry(key="arcadedb_dense_server", build="native", precision="fp32", label="ArcadeDB (server, fp32, native build)", scale="deep10m"):
-    return {"backend": label, "backend_key": key, "build": build, "precision": precision, "scale": scale, "metrics": dict(KEYS)}
+def _entry(
+    key="arcadedb_dense_server",
+    build="native",
+    precision="fp32",
+    label="ArcadeDB (server, fp32, native build)",
+    scale="deep10m",
+):
+    return {
+        "backend": label,
+        "backend_key": key,
+        "build": build,
+        "precision": precision,
+        "scale": scale,
+        "metrics": dict(KEYS),
+    }
 
 
 def _page(*entries, table="l3d"):
@@ -64,7 +80,10 @@ def test_a_precision_that_drifted_between_the_published_payload_and_the_rebuilt_
     import large_entry_gate as G
 
     for was in (None, ""):
-        for table, scale in (("l3d", "deep10m"), ("l3s", "medium")):  # the dense table and the sparse one, each at its large size
+        for table, scale in (
+            ("l3d", "deep10m"),
+            ("l3s", "medium"),
+        ):  # the dense table and the sparse one, each at its large size
             published = _page(_entry(precision=was, scale=scale), table=table)
             rebuilt = _page(_entry(precision="fp32", scale=scale), table=table)
             assert len(G._large_entries(published, table)) == 1
@@ -90,7 +109,12 @@ def test_the_unmodified_store_at_its_own_pin_passes_with_the_one_drifted_precisi
         "lancedb_dense",
     ]
     builds = {"arcadedb_dense_embedded": "native", "arcadedb_dense_server": "native"}
-    published = _page(*[_entry(key=k, build=builds.get(k), precision=None if k == "arcadedb_dense_server" else "fp32", label=k) for k in keys])
+    published = _page(
+        *[
+            _entry(key=k, build=builds.get(k), precision=None if k == "arcadedb_dense_server" else "fp32", label=k)
+            for k in keys
+        ]
+    )
     rebuilt = _page(*[_entry(key=k, build=builds.get(k), precision="fp32", label=k) for k in keys])
     assert len(G._large_entries(published)) == 12
     assert G.refuse_lost_large_keys(published, rebuilt) is None
@@ -107,7 +131,10 @@ def test_a_removed_entry_still_refuses_and_says_it_is_gone_when_nothing_of_its_b
         "cold p50 ms, warm p50 ms, warm p99 ms, recall@10"
     ], problems
     msg = _refusal(G.refuse_lost_large_keys, published, rebuilt)
-    assert msg.startswith("REFUSING to write the payload: 1 large entry of the page lost metric keys") and "differs" not in msg
+    assert (
+        msg.startswith("REFUSING to write the payload: 1 large entry of the page lost metric keys")
+        and "differs" not in msg
+    )
     assert msg.count("the entry is gone") == 1
 
 
@@ -129,7 +156,9 @@ def test_the_sentence_names_the_first_identity_field_that_differs():
     problems = G.lost_large_keys(published, rebuilt)
     assert len(problems) == 1
     assert (
-        "its build differs (published 'native', rebuilt 'jvm')" in problems[0] and "precision" not in problems[0] and "the entry is gone" not in problems[0]
+        "its build differs (published 'native', rebuilt 'jvm')" in problems[0]
+        and "precision" not in problems[0]
+        and "the entry is gone" not in problems[0]
     ), problems
     assert problems[0].endswith(", it had cold p50 ms, warm p50 ms, warm p99 ms, recall@10")
     assert "its build differs" in _refusal(G.refuse_lost_large_keys, published, rebuilt)
@@ -139,11 +168,15 @@ def test_first_difference_reads_the_closest_identity_by_its_leading_fields():
     import large_entry_gate as G
 
     ident = ("arcadedb_dense_server", "native", "deep10m")
-    assert G._first_difference(ident, {("qdrant_dense", "native", "deep10m")}) is None  # no entry of that backend key: truly absent
+    assert (
+        G._first_difference(ident, {("qdrant_dense", "native", "deep10m")}) is None
+    )  # no entry of that backend key: truly absent
     assert G._first_difference(ident, set()) is None
     assert G._first_difference(ident, {("arcadedb_dense_server", "jvm", "deep10m")}) == ("build", "native", "jvm")
     # two candidates of the same key: the one that agrees on the build is closer, so the field named is the size
-    assert G._first_difference(ident, {("arcadedb_dense_server", "jvm", "deep10m"), ("arcadedb_dense_server", "native", "other")}) == (
+    assert G._first_difference(
+        ident, {("arcadedb_dense_server", "jvm", "deep10m"), ("arcadedb_dense_server", "native", "other")}
+    ) == (
         "size id",
         "deep10m",
         "other",
@@ -207,7 +240,11 @@ def test_provenance_check_reads_the_rows_of_both_builds_of_the_sparse_arm_at_the
     import make_paper_tables as M
 
     rows = _sparse_rows()
-    with mock.patch.dict(os.environ), mock.patch.object(M, "load_canonical", lambda: rows), contextlib.redirect_stderr(io.StringIO()):
+    with (
+        mock.patch.dict(os.environ),
+        mock.patch.object(M, "load_canonical", lambda: rows),
+        contextlib.redirect_stderr(io.StringIO()),
+    ):
         os.environ.update({"BENCH_ENGINE_COMMIT": NEW, "BENCH_LARGE_ENGINE_COMMIT": OLD})
         for k in ("BENCH_MP_BUILDS", "BENCH_ENGINE_BACKEND"):
             os.environ.pop(k, None)
@@ -219,9 +256,15 @@ def test_provenance_check_reads_the_rows_of_both_builds_of_the_sparse_arm_at_the
 
 def test_provenance_check_reads_one_build_and_no_rows_as_before():
     one = _import_provenance_check(_sparse_rows(builds=("native",)))
-    assert not isinstance(one, str) and {t: len(rs) for t, rs in one._sparse.items()} == {"tiny": 3, "small": 3, "medium": 3}
+    assert not isinstance(one, str) and {t: len(rs) for t, rs in one._sparse.items()} == {
+        "tiny": 3,
+        "small": 3,
+        "medium": 3,
+    }
     absent = _import_provenance_check([])
-    assert not isinstance(absent, str) and absent._sparse == {}  # the arm has not run at this pin: absent is not partial
+    assert (
+        not isinstance(absent, str) and absent._sparse == {}
+    )  # the arm has not run at this pin: absent is not partial
 
 
 def test_provenance_check_still_stops_on_a_build_that_is_short_of_its_reps():
@@ -247,7 +290,9 @@ def _prose(text=None, why=None, label="MongoDB"):
                 "id": "l3s",
                 "title": "Sparse",
                 "conditions": [text] if text else [],
-                "declared_absences": [{"backend": label, "column": None, "kind": "cannot express", "why": why or "fine."}],
+                "declared_absences": [
+                    {"backend": label, "column": None, "kind": "cannot express", "why": why or "fine."}
+                ],
                 "entries": [],
             }
         ],
@@ -261,7 +306,14 @@ URL = "https://www.mongodb.com/docs/atlas/atlas-search/"
 def test_a_url_is_not_read_as_a_raw_backend_key():
     assert _check(_prose(why=f"MongoDB has no sparse index type ({URL})."))[0] == 0  # the declared absence of l3s
     assert _check(_prose(text=f"The documentation says so: {URL}"))[0] == 0  # the same in a condition
-    assert _check(_prose(text="See http://www.mongodb.com/docs and https://docs.example.org/arcadedb_graph_embedded/page for it."))[0] == 0
+    assert (
+        _check(
+            _prose(
+                text="See http://www.mongodb.com/docs and https://docs.example.org/arcadedb_graph_embedded/page for it."
+            )
+        )[0]
+        == 0
+    )
     assert _check(_prose(text=f"MongoDB ({URL}) and `mongodb` in code."))[0] == 0
 
 
@@ -271,7 +323,9 @@ def test_a_raw_key_beside_a_url_or_without_one_still_fires():
     bad, out = _check(_prose(text=f"See {URL} : the arm arcadedb_graph_embedded did not finish"))
     assert bad == 1 and "[arcadedb_graph_embedded]" in out, out
     assert _check(_prose(text="the arm arcadedb_graph_embedded did not finish"))[0] == 1
-    assert _check(_prose(text="One engine build (arcadedb 26.12.1 · 0123abcde) in all three deployments."))[0] == 1  # the lowercase name is a key
+    assert (
+        _check(_prose(text="One engine build (arcadedb 26.12.1 · 0123abcde) in all three deployments."))[0] == 1
+    )  # the lowercase name is a key
 
 
 def _e4_artifact(rep):
@@ -289,7 +343,10 @@ def _e4_artifact(rep):
         "row_count_agreement": "ok",
     }
     ms = {"embedded": 1.0, "inproc_http": 2.5, "docker_http": 3.0}
-    return {"meta": meta, "results": {a: {s: {"p50_ms": m * (1 + 0.01 * rep)} for s in ("1", "100")} for a, m in ms.items()}}
+    return {
+        "meta": meta,
+        "results": {a: {s: {"p50_ms": m * (1 + 0.01 * rep)} for s in ("1", "100")} for a, m in ms.items()},
+    }
 
 
 def test_the_e4_sentence_names_the_engine_as_the_page_does_and_page_check_passes_it():
@@ -301,9 +358,16 @@ def test_the_e4_sentence_names_the_engine_as_the_page_does_and_page_check_passes
             (Path(d) / f"decomp3m_stub_rep{rep}.json").write_text(json.dumps(_e4_artifact(rep)))
         table = EW._e4_table()
     sentence = next(c for c in table["conditions"] if "One engine build" in c)
-    assert f"One engine build (ArcadeDB 26.12.1 · {NEW}) in all three deployments, 15 repetitions after 3 warmup" in sentence, sentence
+    assert (
+        f"One engine build (ArcadeDB 26.12.1 · {NEW}) in all three deployments, 15 repetitions after 3 warmup"
+        in sentence
+    ), sentence
     values = {v for rec in EW._GENERATED if rec["text"] == sentence for v in rec["values"]}
-    assert f"ArcadeDB 26.12.1 · {NEW}" in values and all(v in sentence for v in values), values  # the registered values are in the text
-    assert table["entries"][0]["version_name"] == f"arcadedb 26.12.1 · {NEW}"  # the entry's own identity string is unchanged
+    assert f"ArcadeDB 26.12.1 · {NEW}" in values and all(v in sentence for v in values), (
+        values
+    )  # the registered values are in the text
+    assert (
+        table["entries"][0]["version_name"] == f"arcadedb 26.12.1 · {NEW}"
+    )  # the entry's own identity string is unchanged
     bad, out = _check({"conditions": [], "tables": [dict(table, declared_absences=[])], "pending_tables": {}})
     assert bad == 0, out

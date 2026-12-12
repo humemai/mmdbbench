@@ -78,7 +78,9 @@ SETTLE_GAP_S = float(os.environ.get("BENCH_RS_SETTLE_GAP_S", "1"))
 SETTLE_S = float(os.environ.get("BENCH_RS_SETTLE_S", "600"))
 
 
-def settled_read(read, reads=SETTLE_READS, gap_s=SETTLE_GAP_S, within_s=SETTLE_S, clock=time.monotonic, sleep=time.sleep):
+def settled_read(
+    read, reads=SETTLE_READS, gap_s=SETTLE_GAP_S, within_s=SETTLE_S, clock=time.monotonic, sleep=time.sleep
+):
     """(answer, reads taken, seconds) once `reads` calls in a row returned the
     same answer; SystemExit if that does not happen within `within_s`."""
     t0 = clock()
@@ -137,7 +139,9 @@ def _arcade_query(language, command, params=None, timeout=30):
     body = {"language": language, "command": command}
     if params:
         body["params"] = params
-    r = requests.post(f"http://{HOST}:2480/api/v1/query/bench", auth=("root", "dbbenchpass"), json=body, timeout=timeout)
+    r = requests.post(
+        f"http://{HOST}:2480/api/v1/query/bench", auth=("root", "dbbenchpass"), json=body, timeout=timeout
+    )
     r.raise_for_status()
     return r.json().get("result", [])
 
@@ -220,7 +224,13 @@ class Docs(Engine):
         self.want_price = round(float(part["p_retailprice"].iloc[mid]), 2)
         self.adapter, self.version = a, a.version
         self.durability = getattr(a, "durability", None)
-        return {"n_lineitem": len(li), "n_part": len(part), "tpch_sf": L.SF, "restart_load_s": round(build_s, 2), "restart_read_key": self.key}
+        return {
+            "n_lineitem": len(li),
+            "n_part": len(part),
+            "tpch_sf": L.SF,
+            "restart_load_s": round(build_s, 2),
+            "restart_read_key": self.key,
+        }
 
     # -- fresh-client probes, one per engine
     def ping(self):
@@ -238,7 +248,9 @@ class Docs(Engine):
         elif be == "postgres":
             import psycopg
 
-            with psycopg.connect(f"host={HOST} dbname=bench user=postgres password=dbbenchpass", connect_timeout=2, autocommit=True) as cx:
+            with psycopg.connect(
+                f"host={HOST} dbname=bench user=postgres password=dbbenchpass", connect_timeout=2, autocommit=True
+            ) as cx:
                 cx.execute("SELECT 1").fetchone()
         elif be == "arangodb_tpc":
             import arango_common
@@ -247,7 +259,9 @@ class Docs(Engine):
         elif be == "mongodb":
             import pymongo
 
-            cl = pymongo.MongoClient(f"mongodb://{HOST}:27017/?directConnection=true", serverSelectionTimeoutMS=1000, connectTimeoutMS=1000)
+            cl = pymongo.MongoClient(
+                f"mongodb://{HOST}:27017/?directConnection=true", serverSelectionTimeoutMS=1000, connectTimeoutMS=1000
+            )
             try:
                 cl.admin.command("ping")
             finally:
@@ -271,7 +285,11 @@ class Docs(Engine):
             r = requests.post(
                 f"http://{HOST}:2480/api/v1/query/bench",
                 auth=("root", "dbbenchpass"),
-                json={"language": "sql", "params": {"k": k}, "command": "SELECT p_retailprice FROM Part WHERE p_partkey = :k"},
+                json={
+                    "language": "sql",
+                    "params": {"k": k},
+                    "command": "SELECT p_retailprice FROM Part WHERE p_partkey = :k",
+                },
                 timeout=30,
             )
             r.raise_for_status()
@@ -293,8 +311,12 @@ class Docs(Engine):
         elif be == "postgres":
             import psycopg
 
-            with psycopg.connect(f"host={HOST} dbname=bench user=postgres password=dbbenchpass", connect_timeout=2, autocommit=True) as cx:
-                vals = [r[0] for r in cx.execute("SELECT p_retailprice FROM part WHERE p_partkey = %s", (k,)).fetchall()]
+            with psycopg.connect(
+                f"host={HOST} dbname=bench user=postgres password=dbbenchpass", connect_timeout=2, autocommit=True
+            ) as cx:
+                vals = [
+                    r[0] for r in cx.execute("SELECT p_retailprice FROM part WHERE p_partkey = %s", (k,)).fetchall()
+                ]
         elif be == "arangodb_tpc":
             import requests
             import arango_common
@@ -310,7 +332,9 @@ class Docs(Engine):
         elif be == "mongodb":
             import pymongo
 
-            cl = pymongo.MongoClient(f"mongodb://{HOST}:27017/?directConnection=true", serverSelectionTimeoutMS=1000, connectTimeoutMS=1000)
+            cl = pymongo.MongoClient(
+                f"mongodb://{HOST}:27017/?directConnection=true", serverSelectionTimeoutMS=1000, connectTimeoutMS=1000
+            )
             try:
                 d = cl["bench"]["part"].find_one({"p_partkey": k}, {"_id": 0, "p_retailprice": 1})
             finally:
@@ -389,7 +413,12 @@ class Graph(Engine):
         self.adapter, self.version = ad, ad.version
         self.durability = getattr(ad, "durability", None) or G.DURABILITY.get(self.backend)
         self.want = self._norm(ad.run_read("point", self.pid))
-        return {"n_persons": n, "graph_source": G._GRAPH_SOURCE, "restart_load_s": round(build_s, 2), "restart_read_key": int(self.pid)}
+        return {
+            "n_persons": n,
+            "graph_source": G._GRAPH_SOURCE,
+            "restart_load_s": round(build_s, 2),
+            "restart_read_key": int(self.pid),
+        }
 
     @staticmethod
     def _norm(rows):
@@ -399,7 +428,9 @@ class Graph(Engine):
         import neo4j
 
         auth = ("neo4j", "dbbenchpass") if self.backend == "neo4j_graph" else None
-        return neo4j.GraphDatabase.driver(f"bolt://{HOST}:7687", auth=auth, connection_timeout=2.0, max_connection_pool_size=1)
+        return neo4j.GraphDatabase.driver(
+            f"bolt://{HOST}:7687", auth=auth, connection_timeout=2.0, max_connection_pool_size=1
+        )
 
     def _falkor(self):
         import falkordb
@@ -424,7 +455,9 @@ class Graph(Engine):
 
     @property
     def ping_desc(self):
-        return {"arcadedb_graph_server": ARCADE_READY, "falkordb_graph": "PING"}.get(self.backend, "Bolt verify_connectivity")
+        return {"arcadedb_graph_server": ARCADE_READY, "falkordb_graph": "PING"}.get(
+            self.backend, "Bolt verify_connectivity"
+        )
 
     def read(self):
         text = self.GC.OLTP_READS["point"]
@@ -635,7 +668,9 @@ class TimeSeries(Engine):
     def _cx(self):
         import psycopg
 
-        return psycopg.connect(f"host={HOST} port=8812 dbname=qdb user=admin password=quest", connect_timeout=2, autocommit=True)
+        return psycopg.connect(
+            f"host={HOST} port=8812 dbname=qdb user=admin password=quest", connect_timeout=2, autocommit=True
+        )
 
     def ping(self):
         if self.backend == "arcadedb_ts_native_server":
@@ -777,7 +812,12 @@ def trace_start(srv):
         f"exec strace -f -T -tt -e trace={TRACE_SYSCALLS} $args -o /tmp/trace.txt"
     )
     docker_api.create_and_start(
-        {"Image": TRACE_IMAGE, "Cmd": ["sh", "-c", script], "HostConfig": {"PidMode": f"container:{srv}", "CapAdd": ["SYS_PTRACE"]}}, name
+        {
+            "Image": TRACE_IMAGE,
+            "Cmd": ["sh", "-c", script],
+            "HostConfig": {"PidMode": f"container:{srv}", "CapAdd": ["SYS_PTRACE"]},
+        },
+        name,
     )
     time.sleep(8)  # apk add and the attach
     return name
@@ -805,7 +845,11 @@ def trace_read(name):
                     except ValueError:
                         pass
                 break
-    return {"shutdown_sync_calls": calls, "shutdown_sync_s": round(secs, 4), "shutdown_sync_by_call": json.dumps(by, sort_keys=True)}
+    return {
+        "shutdown_sync_calls": calls,
+        "shutdown_sync_s": round(secs, 4),
+        "shutdown_sync_by_call": json.dumps(by, sort_keys=True),
+    }
 
 
 # ------------------------------------------------------------------ main
@@ -875,7 +919,12 @@ def main():
         )
     if model == "dense":
         bench_common.record_result(
-            out, "restart_knn", [{"rank": r, "id": i} for r, i in enumerate(want[0]["ids"])], columns=["rank", "id"], order_matters=True, order_key="rank"
+            out,
+            "restart_knn",
+            [{"rank": r, "id": i} for r, i in enumerate(want[0]["ids"])],
+            columns=["rank", "id"],
+            order_matters=True,
+            order_key="rank",
         )
     else:
         bench_common.record_result(out, "restart_read", want)
@@ -937,7 +986,9 @@ def main():
             if ok:
                 break
             if time.perf_counter() - t_v > VERIFY_S:
-                raise SystemExit(f"l6_restart: cycle {c}'s {WRITE_N} committed writes were not back {VERIFY_S:.0f} s after a clean stop and restart")
+                raise SystemExit(
+                    f"l6_restart: cycle {c}'s {WRITE_N} committed writes were not back {VERIFY_S:.0f} s after a clean stop and restart"
+                )
             time.sleep(0.2)
         visible.append(round(time.perf_counter() - t_v, 3))
         if measured:

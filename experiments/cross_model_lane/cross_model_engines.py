@@ -163,7 +163,9 @@ class CmBase:
 
     def cm06(self, b):
         def body():
-            paper = self.fetch(f"SELECT id, title, year, court, cites, views, valid FROM records WHERE id = {self.ph}", [b["id"]])[0]
+            paper = self.fetch(
+                f"SELECT id, title, year, court, cites, views, valid FROM records WHERE id = {self.ph}", [b["id"]]
+            )[0]
             refs = [r[0] for r in self.fetch(f"SELECT dst FROM edges WHERE src = {self.ph} ORDER BY dst", [b["id"]])]
             self.exec(f"UPDATE records SET views = views + 1, valid = 1 WHERE id = {self.ph}", [b["id"]])
             return {"paper": list(paper), "refs": refs}
@@ -177,7 +179,9 @@ class CmBase:
             marks = ", ".join([self.ph] * len(seeds))
             hop = [r[0] for r in self.fetch(f"SELECT DISTINCT dst FROM edges WHERE src IN ({marks})", seeds)]
             touched = sorted(set(seeds) | set(hop))
-            self.exec(f"UPDATE records SET views = views + 1 WHERE id IN ({', '.join([self.ph] * len(touched))})", touched)
+            self.exec(
+                f"UPDATE records SET views = views + 1 WHERE id IN ({', '.join([self.ph] * len(touched))})", touched
+            )
             return {"seeds": seeds}
 
         return self.txn(body)
@@ -237,16 +241,24 @@ class CmBase:
             i = id0 + t
             self.begin()
             try:
-                self.exec(f"INSERT INTO records VALUES ({', '.join([self.ph] * 7)})", [i, f"trial {t}", 2000, "scotus", 0, 0, 1])
+                self.exec(
+                    f"INSERT INTO records VALUES ({', '.join([self.ph] * 7)})",
+                    [i, f"trial {t}", 2000, "scotus", 0, 0, 1],
+                )
                 raise InjectedFailure(f"failure between the record write and the vector write, trial {t}")
             except InjectedFailure:
                 self.rollback()
-            left = self.fetch(f"SELECT (SELECT count(*) FROM records WHERE id = {self.ph}) + (SELECT count(*) FROM vectors WHERE id = {self.ph})", [i, i])[0][0]
+            left = self.fetch(
+                f"SELECT (SELECT count(*) FROM records WHERE id = {self.ph}) + (SELECT count(*) FROM vectors WHERE id = {self.ph})",
+                [i, i],
+            )[0][0]
             torn += 1 if left else 0
         c = id0 + n
         self.txn(
             lambda: (
-                self.exec(f"INSERT INTO records VALUES ({', '.join([self.ph] * 7)})", [c, "control", 2000, "scotus", 0, 0, 1]),
+                self.exec(
+                    f"INSERT INTO records VALUES ({', '.join([self.ph] * 7)})", [c, "control", 2000, "scotus", 0, 0, 1]
+                ),
                 self.exec(f"INSERT INTO vectors VALUES ({self.ph}, {self.ph})", [c, self.vv([0.0] * dim)]),
             )
         )
@@ -285,7 +297,13 @@ class CmBase:
         return {"records": t["records"], "edges": t["edges"], "vectors": t["vectors"]}
 
     def load_info(self, build, path):
-        return {"build_s": build, "rows": self.counts(), "store_bytes": os.path.getsize(path), "bulk_path": self.BULK_PATH, "indexes": self.index_plan()}
+        return {
+            "build_s": build,
+            "rows": self.counts(),
+            "store_bytes": os.path.getsize(path),
+            "bulk_path": self.BULK_PATH,
+            "indexes": self.index_plan(),
+        }
 
     def class_flag(self):
         return bc.flag_of(self.DESIGN_ROW)
@@ -358,9 +376,7 @@ class CmDuckDB(CmBase, tl.DuckDBEngine):
     FILE = "cross_model_lane.duckdb"
     VTYPE = "FLOAT[]"
     IP = "list_inner_product(v.v, ?::FLOAT[])"
-    BULK_PATH = (
-        "batched `executemany` INSERTs in one transaction (the lane's stand-in scale; the Appender and COPY are for the real size), indexes created after"
-    )
+    BULK_PATH = "batched `executemany` INSERTs in one transaction (the lane's stand-in scale; the Appender and COPY are for the real size), indexes created after"
     MODELS = {
         "vector": "built in",
         "graph": "none (the hop is a join on the edge table)",
@@ -422,10 +438,16 @@ class CmPostgres(CmBase, tl.PostgresEngine):
     VTYPE = "vector(DIM)"
     IP = "-(v.v <#> ?::vector)"
     BULK_PATH = "`COPY FROM STDIN` per table (PostgreSQL's documented bulk-load path), the HNSW and btree indexes created after the load"
-    MODELS = {"vector": "extension (pgvector)", "graph": "none (the hop is a join on the edge table)", "record": "table row"}
+    MODELS = {
+        "vector": "extension (pgvector)",
+        "graph": "none (the hop is a join on the edge table)",
+        "record": "table row",
+    }
 
     def schema_ddl(self):
-        return ["CREATE EXTENSION IF NOT EXISTS vector"] + [s.replace("vector(DIM)", f"vector({self.dim})") for s in super().schema_ddl()]
+        return ["CREATE EXTENSION IF NOT EXISTS vector"] + [
+            s.replace("vector(DIM)", f"vector({self.dim})") for s in super().schema_ddl()
+        ]
 
     def index_ddl(self):
         return super().index_ddl() + ["CREATE INDEX ix_vectors_hnsw ON vectors USING hnsw (v vector_ip_ops)"]
@@ -496,17 +518,30 @@ class CmPostgres(CmBase, tl.PostgresEngine):
         deadline = time.time() + 120
         while True:
             try:
-                cx = psycopg.connect(host="127.0.0.1", port=int(port), user="postgres", password="bench", dbname="postgres", autocommit=True, connect_timeout=3)
+                cx = psycopg.connect(
+                    host="127.0.0.1",
+                    port=int(port),
+                    user="postgres",
+                    password="bench",
+                    dbname="postgres",
+                    autocommit=True,
+                    connect_timeout=3,
+                )
                 break
             except Exception:  # noqa: BLE001
                 if time.time() > deadline:
-                    raise RuntimeError("postgres did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "postgres did not start: "
+                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(0.5)
         self.port = int(port)
         return cx
 
     def _connect(self):
-        cx = self.psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True)
+        cx = self.psycopg.connect(
+            host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True
+        )
         cx.execute("SET hnsw.iterative_scan = strict_order")
         return cx
 
@@ -559,7 +594,13 @@ class CmPostgres(CmBase, tl.PostgresEngine):
         self.cname = None
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
-        return {"build_s": build, "rows": rows, "volume": vol, "bulk_path": self.BULK_PATH, "indexes": self.index_plan()}
+        return {
+            "build_s": build,
+            "rows": rows,
+            "volume": vol,
+            "bulk_path": self.BULK_PATH,
+            "indexes": self.index_plan(),
+        }
 
     def open(self, store, run_dir, writable):
         import json
@@ -609,7 +650,9 @@ class CmPostgres(CmBase, tl.PostgresEngine):
         )
 
     def settings(self):
-        self.cx.execute("SELECT '[1]'::vector")  # the extension's settings exist once its library is loaded in the session
+        self.cx.execute(
+            "SELECT '[1]'::vector"
+        )  # the extension's settings exist once its library is loaded in the session
         return {
             **super().settings(),
             "hnsw.iterative_scan": self.cx.execute("SHOW hnsw.iterative_scan").fetchone()[0],
@@ -691,10 +734,16 @@ class CmArango(DocArango):
                 for r in rec
             ]
             for i in range(0, len(docs), LOAD_BATCH):
-                arango_common.imported(col.import_bulk(docs[i : i + LOAD_BATCH], halt_on_error=True, details=False, sync=False), len(docs[i : i + LOAD_BATCH]))
+                arango_common.imported(
+                    col.import_bulk(docs[i : i + LOAD_BATCH], halt_on_error=True, details=False, sync=False),
+                    len(docs[i : i + LOAD_BATCH]),
+                )
             es = [{"_from": f"records/{a}", "_to": f"records/{b}"} for a, b in edges]
             for i in range(0, len(es), LOAD_BATCH):
-                arango_common.imported(ecol.import_bulk(es[i : i + LOAD_BATCH], halt_on_error=True, details=False, sync=False), len(es[i : i + LOAD_BATCH]))
+                arango_common.imported(
+                    ecol.import_bulk(es[i : i + LOAD_BATCH], halt_on_error=True, details=False, sync=False),
+                    len(es[i : i + LOAD_BATCH]),
+                )
             t_load = time.time() - t0
             t1 = time.time()
             col.add_persistent_index(fields=["year"], name="ix_year")
@@ -820,9 +869,14 @@ class CmArango(DocArango):
 
         def body(t):
             d = list(t.aql.execute("RETURN DOCUMENT('records', @k)", bind_vars={"k": k}))[0]
-            refs = sorted(t.aql.execute("FOR v IN 1..1 OUTBOUND CONCAT('records/', @k) edges RETURN v.id", bind_vars={"k": k}))
+            refs = sorted(
+                t.aql.execute("FOR v IN 1..1 OUTBOUND CONCAT('records/', @k) edges RETURN v.id", bind_vars={"k": k})
+            )
             t.aql.execute("UPDATE @k WITH {views: @v + 1, valid: 1} IN records", bind_vars={"k": k, "v": d["views"]})
-            return {"paper": [d["id"], d["title"], d["year"], d["court"], d["cites"], d["views"], d["valid"]], "refs": refs}
+            return {
+                "paper": [d["id"], d["title"], d["year"], d["court"], d["cites"], d["views"], d["valid"]],
+                "refs": refs,
+            }
 
         return self._txn(["records", "edges"], ["records"], body)
 
@@ -831,12 +885,14 @@ class CmArango(DocArango):
             seeds = list(t.aql.execute(f"{self.TOP} RETURN d.id", bind_vars={"q": [float(x) for x in b["q"]]}))
             hop = list(
                 t.aql.execute(
-                    "FOR s IN @seeds FOR v IN 1..1 OUTBOUND CONCAT('records/', s) edges RETURN DISTINCT v.id", bind_vars={"seeds": [str(i) for i in seeds]}
+                    "FOR s IN @seeds FOR v IN 1..1 OUTBOUND CONCAT('records/', s) edges RETURN DISTINCT v.id",
+                    bind_vars={"seeds": [str(i) for i in seeds]},
                 )
             )
             touched = sorted(set(seeds) | set(hop))
             t.aql.execute(
-                "FOR k IN @keys LET d = DOCUMENT('records', k) UPDATE d WITH {views: d.views + 1} IN records", bind_vars={"keys": [str(i) for i in touched]}
+                "FOR k IN @keys LET d = DOCUMENT('records', k) UPDATE d WITH {views: d.views + 1} IN records",
+                bind_vars={"keys": [str(i) for i in touched]},
             )
             return {"seeds": seeds}
 
@@ -844,13 +900,17 @@ class CmArango(DocArango):
 
     def cm07_update_only(self, b):
         seeds = self.aql(f"{self.TOP} RETURN d.id", q=[float(x) for x in b["q"]])
-        hop = self.aql("FOR s IN @seeds FOR v IN 1..1 OUTBOUND CONCAT('records/', s) edges RETURN DISTINCT v.id", seeds=[str(i) for i in seeds])
+        hop = self.aql(
+            "FOR s IN @seeds FOR v IN 1..1 OUTBOUND CONCAT('records/', s) edges RETURN DISTINCT v.id",
+            seeds=[str(i) for i in seeds],
+        )
         touched = sorted(set(seeds) | set(hop))
         self._txn(
             [],
             ["records"],
             lambda t: t.aql.execute(
-                "FOR k IN @keys LET d = DOCUMENT('records', k) UPDATE d WITH {views: d.views + 1} IN records", bind_vars={"keys": [str(i) for i in touched]}
+                "FOR k IN @keys LET d = DOCUMENT('records', k) UPDATE d WITH {views: d.views + 1} IN records",
+                bind_vars={"keys": [str(i) for i in touched]},
             ),
         )
         return {"seeds": seeds}
@@ -882,7 +942,10 @@ class CmArango(DocArango):
         k = str(b["id"])
 
         def body(t):
-            t.aql.execute("FOR e IN edges FILTER e._from == CONCAT('records/', @k) OR e._to == CONCAT('records/', @k) REMOVE e IN edges", bind_vars={"k": k})
+            t.aql.execute(
+                "FOR e IN edges FILTER e._from == CONCAT('records/', @k) OR e._to == CONCAT('records/', @k) REMOVE e IN edges",
+                bind_vars={"k": k},
+            )
             t.aql.execute("REMOVE @k IN records", bind_vars={"k": k})
             return {}
 
@@ -896,8 +959,18 @@ class CmArango(DocArango):
             d = self.aql("RETURN DOCUMENT('records', @k)", k=k)[0]
             out[k] = {
                 "rec": [d["title"], d["year"], d["court"], d["cites"], d["views"], d["valid"]] if d else None,
-                "out": sorted(self.aql("FOR e IN edges FILTER e._from == CONCAT('records/', @k) RETURN TO_NUMBER(PARSE_IDENTIFIER(e._to).key)", k=k)),
-                "in": sorted(self.aql("FOR e IN edges FILTER e._to == CONCAT('records/', @k) RETURN TO_NUMBER(PARSE_IDENTIFIER(e._from).key)", k=k)),
+                "out": sorted(
+                    self.aql(
+                        "FOR e IN edges FILTER e._from == CONCAT('records/', @k) RETURN TO_NUMBER(PARSE_IDENTIFIER(e._to).key)",
+                        k=k,
+                    )
+                ),
+                "in": sorted(
+                    self.aql(
+                        "FOR e IN edges FILTER e._to == CONCAT('records/', @k) RETURN TO_NUMBER(PARSE_IDENTIFIER(e._from).key)",
+                        k=k,
+                    )
+                ),
                 "vec": bool(d and d.get("embedding")),
             }
         return out
@@ -918,7 +991,10 @@ class CmArango(DocArango):
         out = {}
         for m, q in (
             ("records", "FOR d IN records RETURN [d.id, d.title, d.year, d.court, d.cites, d.views, d.valid]"),
-            ("edges", "FOR e IN edges RETURN [TO_NUMBER(PARSE_IDENTIFIER(e._from).key), TO_NUMBER(PARSE_IDENTIFIER(e._to).key)]"),
+            (
+                "edges",
+                "FOR e IN edges RETURN [TO_NUMBER(PARSE_IDENTIFIER(e._from).key), TO_NUMBER(PARSE_IDENTIFIER(e._to).key)]",
+            ),
             ("vectors", "FOR d IN records FILTER d.embedding != null RETURN d.id"),
         ):
             d = data.Digest()
@@ -940,7 +1016,17 @@ class CmArango(DocArango):
             t = self.db.begin_transaction(write=["records"], allow_implicit=False)
             try:
                 t.collection("records").insert(
-                    {"_key": i, "id": id0 + t_, "title": "trial", "year": 2000, "court": "scotus", "cites": 0, "views": 0, "valid": 1, "embedding": [0.0] * dim}
+                    {
+                        "_key": i,
+                        "id": id0 + t_,
+                        "title": "trial",
+                        "year": 2000,
+                        "court": "scotus",
+                        "cites": 0,
+                        "views": 0,
+                        "valid": 1,
+                        "embedding": [0.0] * dim,
+                    }
                 )
                 raise InjectedFailure(f"failure between the record write and the vector write, trial {t_}")
             except InjectedFailure:
@@ -951,7 +1037,17 @@ class CmArango(DocArango):
             [],
             ["records"],
             lambda t: t.collection("records").insert(
-                {"_key": str(c), "id": c, "title": "control", "year": 2000, "court": "scotus", "cites": 0, "views": 0, "valid": 1, "embedding": [0.0] * dim}
+                {
+                    "_key": str(c),
+                    "id": c,
+                    "title": "control",
+                    "year": 2000,
+                    "court": "scotus",
+                    "cites": 0,
+                    "views": 0,
+                    "valid": 1,
+                    "embedding": [0.0] * dim,
+                }
             ),
         )
         st = self.state_of([c])[str(c)]
@@ -1041,7 +1137,9 @@ class CmSurreal(DocSurreal):
         ok = False
         try:
             self._start(vol)
-            self._retry_conflict(f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {self.dim} DIST COSINE TYPE F32")
+            self._retry_conflict(
+                f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {self.dim} DIST COSINE TYPE F32"
+            )
             self._retry_conflict("DEFINE TABLE cites TYPE RELATION IN records OUT records")
             vmap = {i: v for i, v in vec}
             docs = [
@@ -1079,7 +1177,20 @@ class CmSurreal(DocSurreal):
                     tl._sh("docker", "rm", "-f", self.cname, check=False)
                     self.cname = None
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        du = tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--entrypoint", "du", "-v", f"{vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d", check=False).stdout.split()
+        du = tl._sh(
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "--rm",
+            "--entrypoint",
+            "du",
+            "-v",
+            f"{vol}:/d:ro",
+            tl.PG_IMAGE,
+            "-sb",
+            "/d",
+            check=False,
+        ).stdout.split()
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": SURREAL_IMAGE}, fh)
         return {
@@ -1100,7 +1211,10 @@ class CmSurreal(DocSurreal):
         return f"SELECT {self.FIELDS}, vector::distance::knn() AS d FROM records WHERE embedding <|10,{self.EF}|> $q ORDER BY d"
 
     def cm01(self, b):
-        rows = [[r["cid"], r["title"], r["year"], r["court"], r["cites"]] for r in self.cx.query(self._top(), {"q": [float(x) for x in b["q"]]}).execute()[-1]]
+        rows = [
+            [r["cid"], r["title"], r["year"], r["court"], r["cites"]]
+            for r in self.cx.query(self._top(), {"q": [float(x) for x in b["q"]]}).execute()[-1]
+        ]
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def cm02(self, b):
@@ -1113,12 +1227,16 @@ class CmSurreal(DocSurreal):
 
     def cm03(self, b):
         res = self.cx.query(
-            "SELECT cid, ->cites->records.{cid, title, year, court, cites} AS hop FROM records WHERE embedding <|10," + str(self.EF) + "|> $q",
+            "SELECT cid, ->cites->records.{cid, title, year, court, cites} AS hop FROM records WHERE embedding <|10,"
+            + str(self.EF)
+            + "|> $q",
             {"q": [float(x) for x in b["q"]]},
         ).execute()[-1]
         return {
             "seeds": sorted(r["cid"] for r in res),
-            "rows": sorted([r["cid"], h["cid"], h["title"], h["year"], h["court"], h["cites"]] for r in res for h in r["hop"]),
+            "rows": sorted(
+                [r["cid"], h["cid"], h["title"], h["year"], h["court"], h["cites"]] for r in res for h in r["hop"]
+            ),
         }
 
     def cm04(self, b):
@@ -1130,7 +1248,10 @@ RETURN {{ seeds: (SELECT VALUE cid FROM $top), rows: (SELECT cid, title, year, c
 }};""",
             {"q": [float(x) for x in b["q"]], "ym": b["year_min"]},
         ).execute()[-1]
-        return {"seeds": res["seeds"], "rows": [[r["cid"], r["title"], r["year"], r["court"], r["cites"]] for r in res["rows"]]}
+        return {
+            "seeds": res["seeds"],
+            "rows": [[r["cid"], r["title"], r["year"], r["court"], r["cites"]] for r in res["rows"]],
+        }
 
     # -- transactions (one BEGIN ... COMMIT per query)
     def cm06(self, b):
@@ -1174,12 +1295,19 @@ COMMIT;""",
         }
         self.raw(
             "BEGIN; CREATE $rid CONTENT $doc RETURN NONE; INSERT RELATION INTO cites $edges RETURN NONE; COMMIT;",
-            {"rid": self._rid(b["id"]), "doc": doc, "edges": [{"in": self._rid(b["id"]), "out": self._rid(r)} for r in b["refs"]]},
+            {
+                "rid": self._rid(b["id"]),
+                "doc": doc,
+                "edges": [{"in": self._rid(b["id"]), "out": self._rid(r)} for r in b["refs"]],
+            },
         )
         return {}
 
     def cm09(self, b):
-        self.raw("BEGIN; DELETE cites WHERE in = $rid OR out = $rid RETURN NONE; DELETE $rid RETURN NONE; COMMIT;", {"rid": self._rid(b["id"])})
+        self.raw(
+            "BEGIN; DELETE cites WHERE in = $rid OR out = $rid RETURN NONE; DELETE $rid RETURN NONE; COMMIT;",
+            {"rid": self._rid(b["id"])},
+        )
         return {}
 
     # -- state
@@ -1187,18 +1315,26 @@ COMMIT;""",
         out = {}
         for i in ids:
             rid = self._rid(i)
-            d = self.cx.query("SELECT title, year, court, cites, views, valid, embedding != NONE AS vec FROM $rid", {"rid": rid}).execute()[-1]
+            d = self.cx.query(
+                "SELECT title, year, court, cites, views, valid, embedding != NONE AS vec FROM $rid", {"rid": rid}
+            ).execute()[-1]
             d = d[0] if d else None
             out[str(i)] = {
                 "rec": [d["title"], d["year"], d["court"], d["cites"], d["views"], d["valid"]] if d else None,
-                "out": sorted(self.cx.query("SELECT VALUE out.cid FROM cites WHERE in = $rid", {"rid": rid}).execute()[-1]),
-                "in": sorted(self.cx.query("SELECT VALUE in.cid FROM cites WHERE out = $rid", {"rid": rid}).execute()[-1]),
+                "out": sorted(
+                    self.cx.query("SELECT VALUE out.cid FROM cites WHERE in = $rid", {"rid": rid}).execute()[-1]
+                ),
+                "in": sorted(
+                    self.cx.query("SELECT VALUE in.cid FROM cites WHERE out = $rid", {"rid": rid}).execute()[-1]
+                ),
                 "vec": bool(d and d["vec"]),
             }
         return out
 
     def totals(self):
-        r = self.cx.query("SELECT count() AS n, math::sum(views) AS v, math::sum(valid) AS a FROM records GROUP ALL").execute()[-1]
+        r = self.cx.query(
+            "SELECT count() AS n, math::sum(views) AS v, math::sum(valid) AS a FROM records GROUP ALL"
+        ).execute()[-1]
         r = r[0] if r else {"n": 0, "v": 0, "a": 0}
         e = self.cx.query("SELECT count() AS n FROM cites GROUP ALL").execute()[-1]
         m = self.cx.query("SELECT count() AS n FROM records WHERE embedding != NONE GROUP ALL").execute()[-1]
@@ -1233,7 +1369,16 @@ COMMIT;""",
         torn = 0
         for t_ in range(n):
             i = id0 + t_
-            doc = {"cid": i, "title": "trial", "year": 2000, "court": "scotus", "cites": 0, "views": 0, "valid": 1, "embedding": [0.0] * dim}
+            doc = {
+                "cid": i,
+                "title": "trial",
+                "year": 2000,
+                "court": "scotus",
+                "cites": 0,
+                "views": 0,
+                "valid": 1,
+                "embedding": [0.0] * dim,
+            }
             try:
                 self.raw(
                     "BEGIN; CREATE $rid CONTENT $doc RETURN NONE; THROW 'failure between the record write and the vector write'; COMMIT;",
@@ -1248,7 +1393,16 @@ COMMIT;""",
             "BEGIN; CREATE $rid CONTENT $doc RETURN NONE; COMMIT;",
             {
                 "rid": self._rid(c),
-                "doc": {"cid": c, "title": "control", "year": 2000, "court": "scotus", "cites": 0, "views": 0, "valid": 1, "embedding": [0.0] * dim},
+                "doc": {
+                    "cid": c,
+                    "title": "control",
+                    "year": 2000,
+                    "court": "scotus",
+                    "cites": 0,
+                    "views": 0,
+                    "valid": 1,
+                    "embedding": [0.0] * dim,
+                },
             },
         )
         st = self.state_of([c])[str(c)]
@@ -1291,7 +1445,16 @@ class CmArcadeMixin:
         self.loaded = {"records": len(rec), "edges": len(edges), "vectors": len(vec)}
         vmap = {i: v for i, v in vec}
         rows = [
-            {"id": r[0], "title": r[1], "year": r[2], "court": r[3], "cites": r[4], "views": r[5], "valid": r[6], "embedding": [float(x) for x in vmap[r[0]]]}
+            {
+                "id": r[0],
+                "title": r[1],
+                "year": r[2],
+                "court": r[3],
+                "cites": r[4],
+                "views": r[5],
+                "valid": r[6],
+                "embedding": [float(x) for x in vmap[r[0]]],
+            }
             for r in rec
         ]
         return {
@@ -1315,7 +1478,8 @@ class CmArcadeMixin:
 
     def after_load(self, plan):
         self.command(
-            "sql", f'CREATE INDEX ON Paper (embedding) LSM_VECTOR METADATA {{"dimensions": {self.dim}, "similarity": "COSINE", "quantization": "NONE"}}'
+            "sql",
+            f'CREATE INDEX ON Paper (embedding) LSM_VECTOR METADATA {{"dimensions": {self.dim}, "similarity": "COSINE", "quantization": "NONE"}}',
         )
 
     def verify_load(self):
@@ -1331,7 +1495,9 @@ class CmArcadeMixin:
         return [[r["id"], r["title"], r["year"], r["court"], r["cites"]] for r in res]
 
     def cm01(self, b):
-        rows = self._rows(self.run("sql", f"SELECT {self.FIELDS}, distance FROM {self.TOP} ORDER BY distance ASC, id ASC", self._q(b)))
+        rows = self._rows(
+            self.run("sql", f"SELECT {self.FIELDS}, distance FROM {self.TOP} ORDER BY distance ASC, id ASC", self._q(b))
+        )
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def cm02(self, b):
@@ -1356,7 +1522,9 @@ class CmArcadeMixin:
 
     def cm04(self, b):
         q = self._q(b)
-        seeds = [r["id"] for r in self.run("sql", f"SELECT id, distance FROM {self.TOP} ORDER BY distance ASC, id ASC", q)]
+        seeds = [
+            r["id"] for r in self.run("sql", f"SELECT id, distance FROM {self.TOP} ORDER BY distance ASC, id ASC", q)
+        ]
         rows = self.run(
             "sql",
             f"SELECT {self.FIELDS} FROM (TRAVERSE out('CITES') FROM (SELECT FROM {self.SEEDS}) WHILE $depth <= 2) "
@@ -1372,7 +1540,10 @@ class CmArcadeMixin:
             "UPDATE Paper SET views = views + 1, valid = 1 WHERE id = :id;\nCOMMIT;\nSELECT expand($p);",
             {"id": b["id"]},
         )[0]
-        return {"paper": [r[k] for k in ("id", "title", "year", "court", "cites", "views", "valid")], "refs": sorted(r["refs"] or [])}
+        return {
+            "paper": [r[k] for k in ("id", "title", "year", "court", "cites", "views", "valid")],
+            "refs": sorted(r["refs"] or []),
+        }
 
     def cm07(self, b):
         r = self.sqlscript(
@@ -1386,8 +1557,15 @@ class CmArcadeMixin:
     def cm08(self, b):
         doc = dict(zip(("id", "title", "year", "court", "cites", "views", "valid"), [b["id"], *b["record"]]))
         doc["embedding"] = [float(x) for x in b["vector"]]
-        edge = "CREATE EDGE CITES FROM (SELECT FROM Paper WHERE id = :id) TO (SELECT FROM Paper WHERE id IN :refs);\n" if b["refs"] else ""
-        self.sqlscript(f"BEGIN;\nCREATE VERTEX Paper CONTENT :doc;\n{edge}COMMIT;", {"id": b["id"], "doc": doc, "refs": list(b["refs"])})
+        edge = (
+            "CREATE EDGE CITES FROM (SELECT FROM Paper WHERE id = :id) TO (SELECT FROM Paper WHERE id IN :refs);\n"
+            if b["refs"]
+            else ""
+        )
+        self.sqlscript(
+            f"BEGIN;\nCREATE VERTEX Paper CONTENT :doc;\n{edge}COMMIT;",
+            {"id": b["id"], "doc": doc, "refs": list(b["refs"])},
+        )
         return {}
 
     def cm09(self, b):
@@ -1398,9 +1576,21 @@ class CmArcadeMixin:
     def state_of(self, ids):
         out = {}
         for i in ids:
-            d = self.run("sql", "SELECT title, year, court, cites, views, valid, out('CITES').id AS o, in('CITES').id AS n FROM Paper WHERE id = :i", {"i": i})
+            d = self.run(
+                "sql",
+                "SELECT title, year, court, cites, views, valid, out('CITES').id AS o, in('CITES').id AS n FROM Paper WHERE id = :i",
+                {"i": i},
+            )
             d = d[0] if d else None
-            has_vec = bool(d) and int(self.run("sql", "SELECT count(*) AS n FROM Paper WHERE id = :i AND embedding IS NOT NULL", {"i": i})[0]["n"]) > 0
+            has_vec = (
+                bool(d)
+                and int(
+                    self.run(
+                        "sql", "SELECT count(*) AS n FROM Paper WHERE id = :i AND embedding IS NOT NULL", {"i": i}
+                    )[0]["n"]
+                )
+                > 0
+            )
             out[str(i)] = {
                 "rec": [d[k] for k in ("title", "year", "court", "cites", "views", "valid")] if d else None,
                 "out": sorted((d or {}).get("o") or []),
@@ -1426,7 +1616,11 @@ class CmArcadeMixin:
     def state_digests(self):
         out = {}
         for m, q, cols in (
-            ("records", "SELECT id, title, year, court, cites, views, valid FROM Paper", ("id", "title", "year", "court", "cites", "views", "valid")),
+            (
+                "records",
+                "SELECT id, title, year, court, cites, views, valid FROM Paper",
+                ("id", "title", "year", "court", "cites", "views", "valid"),
+            ),
             ("edges", "SELECT out.id AS a, in.id AS b FROM CITES", ("a", "b")),
             ("vectors", "SELECT id FROM Paper WHERE embedding IS NOT NULL", ("id",)),
         ):
@@ -1437,7 +1631,16 @@ class CmArcadeMixin:
         return out
 
     def _trial_doc(self, i, title):
-        return {"id": i, "title": title, "year": 2000, "court": "scotus", "cites": 0, "views": 0, "valid": 1, "embedding": [0.0] * self.dim}
+        return {
+            "id": i,
+            "title": title,
+            "year": 2000,
+            "court": "scotus",
+            "cites": 0,
+            "views": 0,
+            "valid": 1,
+            "embedding": [0.0] * self.dim,
+        }
 
     def trial_atomicity(self, n, id0, dim):
         """CM10. Each trial is one transaction that writes the record (with its vector, one write) and then a second write the engine rejects (the same key again); the
@@ -1447,7 +1650,10 @@ class CmArcadeMixin:
         for t_ in range(n):
             i = id0 + t_
             try:
-                self.sqlscript("BEGIN;\nCREATE VERTEX Paper CONTENT :doc;\nCREATE VERTEX Paper CONTENT :doc;\nCOMMIT;", {"doc": self._trial_doc(i, "trial")})
+                self.sqlscript(
+                    "BEGIN;\nCREATE VERTEX Paper CONTENT :doc;\nCREATE VERTEX Paper CONTENT :doc;\nCOMMIT;",
+                    {"doc": self._trial_doc(i, "trial")},
+                )
             except Exception as e:  # noqa: BLE001
                 if "uplicat" not in str(e):
                     raise
@@ -1466,9 +1672,7 @@ class CmArcadeEmbedded(CmArcadeMixin, ga.GraphArcadeEmbedded):
 
 
 class CmArcadeServer(CmArcadeMixin, ga.GraphArcadeServer):
-    BULK_PATH = (
-        "`POST /api/v1/batch/<db>` (JSONL, the server's `GraphBatch` loader, `wal=true`, the edge count given); the vector index is created after the load"
-    )
+    BULK_PATH = "`POST /api/v1/batch/<db>` (JSONL, the server's `GraphBatch` loader, `wal=true`, the edge count given); the vector index is created after the load"
     FORMS = {}
 
 
@@ -1496,7 +1700,11 @@ class CmSurrealEmbedded(CmSurreal):
     def unavailable_reason(cls):
         import importlib.util
 
-        return None if importlib.util.find_spec("surrealdb") is not None else "the surrealdb package is not installed in this environment"
+        return (
+            None
+            if importlib.util.find_spec("surrealdb") is not None
+            else "the surrealdb package is not installed in this environment"
+        )
 
     IMAGE = ""
 
@@ -1519,7 +1727,9 @@ class CmSurrealEmbedded(CmSurreal):
         shutil.rmtree(path, ignore_errors=True)
         t0 = time.time()
         self._open_store(path)
-        self._retry_conflict(f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {self.dim} DIST COSINE TYPE F32")
+        self._retry_conflict(
+            f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {self.dim} DIST COSINE TYPE F32"
+        )
         self._retry_conflict("DEFINE TABLE cites TYPE RELATION IN records OUT records")
         vmap = {i: v for i, v in vec}
         docs = [
@@ -1640,7 +1850,16 @@ class CmBoltMixin:
         self.dim = len(vec[0][1])
         vmap = {i: v for i, v in vec}
         rows = [
-            {"id": r[0], "title": r[1], "year": r[2], "court": r[3], "cites": r[4], "views": r[5], "valid": r[6], "embedding": [float(x) for x in vmap[r[0]]]}
+            {
+                "id": r[0],
+                "title": r[1],
+                "year": r[2],
+                "court": r[3],
+                "cites": r[4],
+                "views": r[5],
+                "valid": r[6],
+                "embedding": [float(x) for x in vmap[r[0]]],
+            }
             for r in rec
         ]
         t0 = time.time()
@@ -1692,7 +1911,10 @@ class CmBoltMixin:
         return {"q": [float(x) for x in b["q"]]}
 
     def cm01(self, b):
-        rows = self.read_session(f"{self.TOP} RETURN node.id, node.title, node.year, node.court, node.cites ORDER BY {self.RANK}, node.id ASC", **self._q(b))
+        rows = self.read_session(
+            f"{self.TOP} RETURN node.id, node.title, node.year, node.court, node.cites ORDER BY {self.RANK}, node.id ASC",
+            **self._q(b),
+        )
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def cm02(self, b):
@@ -1784,7 +2006,9 @@ class CmBoltMixin:
             self._insert(tx, b["id"], b["record"], b["vector"])
             if b["refs"]:
                 tx.run(
-                    "MATCH (p:Paper {id: $id}) UNWIND $refs AS d MATCH (t:Paper {id: d}) CREATE (p)-[:CITES]->(t)", id=b["id"], refs=list(b["refs"])
+                    "MATCH (p:Paper {id: $id}) UNWIND $refs AS d MATCH (t:Paper {id: d}) CREATE (p)-[:CITES]->(t)",
+                    id=b["id"],
+                    refs=list(b["refs"]),
                 ).consume()
             return {}
 
@@ -1804,13 +2028,26 @@ class CmBoltMixin:
                 i=i,
             )
             r = r[0] if r else None
-            out[str(i)] = {"rec": r[:6] if r else None, "out": sorted(r[6]) if r else [], "in": sorted(r[7]) if r else [], "vec": bool(r and r[8])}
+            out[str(i)] = {
+                "rec": r[:6] if r else None,
+                "out": sorted(r[6]) if r else [],
+                "in": sorted(r[7]) if r else [],
+                "vec": bool(r and r[8]),
+            }
         return out
 
     def totals(self):
-        r = self.read_session("MATCH (p:Paper) RETURN count(p), coalesce(sum(p.views), 0), coalesce(sum(p.valid), 0), count(p.embedding)")[0]
+        r = self.read_session(
+            "MATCH (p:Paper) RETURN count(p), coalesce(sum(p.views), 0), coalesce(sum(p.valid), 0), count(p.embedding)"
+        )[0]
         e = self.read_session("MATCH (:Paper)-[r:CITES]->(:Paper) RETURN count(r)")[0][0]
-        return {"records": int(r[0]), "edges": int(e), "vectors": int(r[3]), "views_sum": int(r[1]), "valid_sum": int(r[2])}
+        return {
+            "records": int(r[0]),
+            "edges": int(e),
+            "vectors": int(r[3]),
+            "views_sum": int(r[1]),
+            "valid_sum": int(r[2]),
+        }
 
     def counts(self):
         t = self.totals()
@@ -1843,7 +2080,9 @@ class CmBoltMixin:
 
             try:
                 self._txn(body)
-                raise RuntimeError("the second write of the trial was accepted: the engine does not reject a duplicate key")
+                raise RuntimeError(
+                    "the second write of the trial was accepted: the engine does not reject a duplicate key"
+                )
             except RuntimeError:
                 raise
             except Exception:  # noqa: BLE001
@@ -1887,8 +2126,13 @@ class CmNeo4j(CmBoltMixin, gb.GraphNeo4j):
             "`vector.similarity_function`: 'cosine', `vector.quantization.type`: 'NONE'}}"
         ).consume()
         s.run("CALL db.awaitIndexes(36000)").consume()
-        cfg = s.run(f"SHOW VECTOR INDEXES YIELD name, options WHERE name = '{self.VEC_INDEX}' RETURN options.indexConfig AS c").single()["c"]
-        if cfg.get("vector.quantization.type") != "NONE" or str(cfg.get("vector.similarity_function")).lower() != "cosine":
+        cfg = s.run(
+            f"SHOW VECTOR INDEXES YIELD name, options WHERE name = '{self.VEC_INDEX}' RETURN options.indexConfig AS c"
+        ).single()["c"]
+        if (
+            cfg.get("vector.quantization.type") != "NONE"
+            or str(cfg.get("vector.similarity_function")).lower() != "cosine"
+        ):
             raise RuntimeError(f"neo4j vector index read back {cfg}, not cosine with quantization NONE")
         self.index_config = {k: v for k, v in cfg.items()}
 
@@ -1901,7 +2145,9 @@ class CmNeo4j(CmBoltMixin, gb.GraphNeo4j):
             with self.driver.session() as s:
                 out["sync_related"] = {
                     r["name"]: r["value"]
-                    for r in s.run("SHOW SETTINGS YIELD name, value WHERE name CONTAINS 'tx_log' OR name CONTAINS 'checkpoint' OR name CONTAINS 'sync'")
+                    for r in s.run(
+                        "SHOW SETTINGS YIELD name, value WHERE name CONTAINS 'tx_log' OR name CONTAINS 'checkpoint' OR name CONTAINS 'sync'"
+                    )
                 }
         except Exception as e:  # noqa: BLE001
             out["sync_related"] = f"not read: {type(e).__name__}: {e}"[:200]
@@ -1933,7 +2179,9 @@ class CmMemgraph(CmBoltMixin, gb.GraphMemgraph):
 
     def server_flags(self):
         flags = super().server_flags()
-        return flags + [f"--storage-wal-file-flush-every-n-tx={self.CLASS_SETTINGS[self.durability]['storage_wal_file_flush_every_n_tx']}"]
+        return flags + [
+            f"--storage-wal-file-flush-every-n-tx={self.CLASS_SETTINGS[self.durability]['storage_wal_file_flush_every_n_tx']}"
+        ]
 
     FORMS = {"CM09": ["cm09", "cm09_remove_vector_first", "cm09_edges_then_node"]}
 
@@ -1968,7 +2216,11 @@ class CmMemgraph(CmBoltMixin, gb.GraphMemgraph):
         return {}
 
     def schema_ddl(self):
-        return ["CREATE INDEX ON :Paper(id)", "CREATE CONSTRAINT ON (p:Paper) ASSERT p.id IS UNIQUE", "CREATE INDEX ON :Paper(year)"]
+        return [
+            "CREATE INDEX ON :Paper(id)",
+            "CREATE CONSTRAINT ON (p:Paper) ASSERT p.id IS UNIQUE",
+            "CREATE INDEX ON :Paper(year)",
+        ]
 
     def make_vector_index(self, s, n):
         s.run(
@@ -1977,7 +2229,9 @@ class CmMemgraph(CmBoltMixin, gb.GraphMemgraph):
         info = [dict(r) for r in s.run("SHOW VECTOR INDEX INFO")]
         mine = next((r for r in info if r.get("index_name") == self.VEC_INDEX), {})
         if int(mine.get("size") or 0) != n:
-            raise RuntimeError(f"memgraph: the vector index holds {mine.get('size')} of {n} nodes after its build: {mine}")
+            raise RuntimeError(
+                f"memgraph: the vector index holds {mine.get('size')} of {n} nodes after its build: {mine}"
+            )
         self.index_config = mine
 
     def cosine(self):

@@ -192,13 +192,17 @@ def build(situation, n):
         _insert(db, "P", ({"id": _rid("P", i), "pid": i} for i in range(n)))
         # insert_relation, not RELATE statements (l2_graph.SurrealGraph): the
         # same fan-out and targets as L.build's CREATE EDGE loop.
-        edges = ({"in": _rid("P", i), "out": _rid("P", (i + f * 7919) % n)} for i in range(n) for f in range(1, FANOUT + 1))
+        edges = (
+            {"in": _rid("P", i), "out": _rid("P", (i + f * 7919) % n)} for i in range(n) for f in range(1, FANOUT + 1)
+        )
         for batch in _batched(edges):
             db.insert("E", batch, relation=True)
     elif situation == "vector":
         # Index BEFORE the load, as the dense arm does; the matched HNSW
         # operating point, COSINE like the ArcadeDB situation's LSM_VECTOR.
-        q(f"DEFINE INDEX v_emb ON V FIELDS emb HNSW DIMENSION {DIM} DIST COSINE TYPE F32 EFC {EF_CONSTRUCTION} M {HNSW_M}")
+        q(
+            f"DEFINE INDEX v_emb ON V FIELDS emb HNSW DIMENSION {DIM} DIST COSINE TYPE F32 EFC {EF_CONSTRUCTION} M {HNSW_M}"
+        )
         _insert(db, "V", _vector_docs(n))
     elif situation == "ts":
         q("DEFINE TABLE T SCHEMALESS")
@@ -211,7 +215,9 @@ def build(situation, n):
             db.close()
             raise Unexpressible(f"{why}; tried `{stmt}` and the engine answered: {_first_line(e)}") from None
         db.close()
-        raise SystemExit(f"{situation}: {stmt!r} was accepted; the declaration in UNEXPRESSIBLE_PROBES is wrong and must be re-read")
+        raise SystemExit(
+            f"{situation}: {stmt!r} was accepted; the declaration in UNEXPRESSIBLE_PROBES is wrong and must be re-read"
+        )
     else:
         raise SystemExit(f"unknown situation {situation}")
     _bt = time.perf_counter()
@@ -376,7 +382,10 @@ def _cold_process():
     )
     if _boot.returncode == 0 and _boot.stdout.strip():
         return tuple(float(x) for x in _boot.stdout.strip().split()[-3:])
-    sys.stderr.write("cold-start subprocess failed (rc=%s); cold columns will be null\n%s\n" % (_boot.returncode, (_boot.stderr or "")[-2000:]))
+    sys.stderr.write(
+        "cold-start subprocess failed (rc=%s); cold columns will be null\n%s\n"
+        % (_boot.returncode, (_boot.stderr or "")[-2000:])
+    )
     return None, None, None
 
 
@@ -447,7 +456,9 @@ def main(args):
 
     out["import_ms"] = _r3(import_ms)  # interpreter + SDK import (loads the core)
     out["jvm_start_ms"] = None  # no JVM; see the module docstring
-    out["runtime_start_na"] = "no JVM: the SurrealDB core is a compiled extension loaded by the import, so import_ms is the runtime start"
+    out["runtime_start_na"] = (
+        "no JVM: the SurrealDB core is a compiled extension loaded by the import, so import_ms is the runtime start"
+    )
     out["first_open_ms"] = _r3(first_open_ms)  # first open, SDK already imported
     out["cold_process_ms"] = _r3(cold_proc_ms)  # what a CLI actually waits for
     out["cold_process_cache_state"] = "warm-page-cache"
@@ -459,7 +470,9 @@ def main(args):
         out[f"{mode}_action_ms"] = round(w, 3)
         out[f"{mode}_session_ms"] = round(o + w + c, 3)
     out["cold_start_penalty_ms"] = (
-        None if out["cold_process_ms"] is None else round(max(0.0, out["cold_process_ms"] - (out["clean_open_ms"] + out["clean_close_ms"])), 3)
+        None
+        if out["cold_process_ms"] is None
+        else round(max(0.0, out["cold_process_ms"] - (out["clean_open_ms"] + out["clean_close_ms"])), 3)
     )
 
     if "write_own" in L.MODES:
@@ -488,7 +501,9 @@ def main(args):
         bench_common.record_result(out, "lifecycle_read", _LAST_READ["rows"])
         out["lifecycle_read_situation"] = _LAST_READ["situation"]
     else:
-        bench_common.record_unexpressible(out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran")
+        bench_common.record_unexpressible(
+            out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran"
+        )
     out["close_over_budget"] = out["clean_close_ms"] > 100.0
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)

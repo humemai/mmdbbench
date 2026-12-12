@@ -315,7 +315,9 @@ def caption_versions():
                     f"carries no version stamps to confirm it"
                 )
             else:
-                print(f"  {table} {lab.group(1)}: BAD caption says {a}, but its overlays hold {sorted(actual) or ['nothing']}")
+                print(
+                    f"  {table} {lab.group(1)}: BAD caption says {a}, but its overlays hold {sorted(actual) or ['nothing']}"
+                )
                 bad += 1
     print()
     return bad
@@ -381,7 +383,9 @@ def run_conditions():
             print(f"  {sub:20} BAD records none of {CONDITION_KEYS}")
             bad += 1
     if bad:
-        print("  These cells cannot be reproduced or extended from their own\n  artifacts. Stamp conditions in the drivers before the freeze.")
+        print(
+            "  These cells cannot be reproduced or extended from their own\n  artifacts. Stamp conditions in the drivers before the freeze."
+        )
     print()
     return bad
 
@@ -586,20 +590,28 @@ def caption_n():
             if exp and ns <= exp[0]:
                 print(f"  {name} {label:32} N={sorted(ns)} disclosed ({exp[1]})")
             elif exp:
-                print(f"  {name} {label:32} N={sorted(ns)} BAD: caption says {sorted(exp[0])} ({exp[1]}); update the caption")
+                print(
+                    f"  {name} {label:32} N={sorted(ns)} BAD: caption says {sorted(exp[0])} ({exp[1]}); update the caption"
+                )
                 bad += 1
             else:
-                print(f"  {name} {label:32} N={sorted(ns)} BAD: outside the instrument's {_reps_text} repetitions and disclosed in no caption")
+                print(
+                    f"  {name} {label:32} N={sorted(ns)} BAD: outside the instrument's {_reps_text} repetitions and disclosed in no caption"
+                )
                 bad += 1
     if bad:
-        print("  The protocol section, the intro and the integrity section all\n  restate N globally. An undisclosed short row makes each wrong.")
+        print(
+            "  The protocol section, the intro and the integrity section all\n  restate N globally. An undisclosed short row makes each wrong."
+        )
     print()
     return bad
 
 
 def _repo_root():
     try:
-        out = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=HERE, capture_output=True, text=True, timeout=15)
+        out = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"], cwd=HERE, capture_output=True, text=True, timeout=15
+        )
         return out.stdout.strip() or None
     except Exception:
         return None
@@ -610,7 +622,9 @@ def _commit_date(sha, root):
     if not root:
         return None
     try:
-        out = subprocess.run(["git", "log", "-1", "--format=%cI", sha], cwd=root, capture_output=True, text=True, timeout=15)
+        out = subprocess.run(
+            ["git", "log", "-1", "--format=%cI", sha], cwd=root, capture_output=True, text=True, timeout=15
+        )
         return out.stdout.strip() or None
     except Exception:
         return None
@@ -793,7 +807,11 @@ def check_schema_homogeneity(rows):
     )
 
     def measured(r):
-        return {_stem(k) for k, v in r.items() if isinstance(v, (int, float)) and not k.startswith(IGNORE_PREFIX) and not k.endswith(DECLARATION_SUFFIXES)}
+        return {
+            _stem(k)
+            for k, v in r.items()
+            if isinstance(v, (int, float)) and not k.startswith(IGNORE_PREFIX) and not k.endswith(DECLARATION_SUFFIXES)
+        }
 
     # KEYED ON WORKLOAD TOO. Without it an oltp row (insert_p50_ms) is
     # compared against an olap row (olap_*_ms) from the same backend, and the
@@ -805,7 +823,15 @@ def check_schema_homogeneity(rows):
     # is applied: newest ts_utc per canonical key, the same rule the tables use.
     _newest = {}
     for r in rows:
-        _k = (r.get("lane"), r.get("scale"), r.get("n_docs"), r.get("workload"), r.get("backend"), r.get("gav"), r.get("rep"))
+        _k = (
+            r.get("lane"),
+            r.get("scale"),
+            r.get("n_docs"),
+            r.get("workload"),
+            r.get("backend"),
+            r.get("gav"),
+            r.get("rep"),
+        )
         if _k not in _newest or str(r.get("ts_utc", "")) > str(_newest[_k].get("ts_utc", "")):
             _newest[_k] = r
     by = collections.defaultdict(list)
@@ -840,12 +866,21 @@ def check_schema_homogeneity(rows):
                 f
                 for f in (union - inter)
                 if "disk" not in f
-                and not all(_field_of_declared_query(f, _declared_stems(r)) or _absent_by_definition(f, r) for r, s in zip(brs, sets) if f not in s)
+                and not all(
+                    _field_of_declared_query(f, _declared_stems(r)) or _absent_by_definition(f, r)
+                    for r, s in zip(brs, sets)
+                    if f not in s
+                )
             }
             if diff:
                 bad += 1
-                print(f"  SPLIT SCHEMA {key[0]}/{key[1]}/{key[2]}/{be}: {len(brs)} rows disagree on {sorted(diff)[:6]}" + (" ..." if len(diff) > 6 else ""))
-                print("    A lane whose rows measured different things cannot be aggregated; re-run the cell family or drop the odd rows.")
+                print(
+                    f"  SPLIT SCHEMA {key[0]}/{key[1]}/{key[2]}/{be}: {len(brs)} rows disagree on {sorted(diff)[:6]}"
+                    + (" ..." if len(diff) > 6 else "")
+                )
+                print(
+                    "    A lane whose rows measured different things cannot be aggregated; re-run the cell family or drop the odd rows."
+                )
     if not bad:
         print("  every (lane, scale, backend) family agrees on its measured fields")
     return bad
@@ -924,9 +959,12 @@ def check_engine_commit_matches_build(rows):
         stamped_stamp = _stamp_for(stamped)
         n = min(len(stamped_stamp), len(reported), 40)
         if stamped_stamp[:n] != reported[:n] and not (
-            (r.get("server_build") == "native" or r.get("engine_backend") == "native") and engine_pin.native_server_equivalent(reported, stamped)
+            (r.get("server_build") == "native" or r.get("engine_backend") == "native")
+            and engine_pin.native_server_equivalent(reported, stamped)
         ):
-            print(f"  BAD: {r.get('lane')}/{r.get('scale')}/{r.get('backend')} rep {r.get('rep')} stamped {stamped[:9]} but the engine reports {reported[:9]}")
+            print(
+                f"  BAD: {r.get('lane')}/{r.get('scale')}/{r.get('backend')} rep {r.get('rep')} stamped {stamped[:9]} but the engine reports {reported[:9]}"
+            )
             bad += 1
     if not checked:
         print("  NOT CHECKED: no row carries both an engine_commit and a build sha in its engine_version")
@@ -949,7 +987,9 @@ def main():
     landmark_dates = [(sha, _commit_date(sha, root), why) for sha, why in LANDMARKS]
     known = [x for x in landmark_dates if x[1]]
     if not known:
-        print("NOTE: no landmark commits resolvable in this checkout; the build-date comparison is skipped (version reporting still runs)\n")
+        print(
+            "NOTE: no landmark commits resolvable in this checkout; the build-date comparison is skipped (version reporting still runs)\n"
+        )
 
     bad_caption = 0 if args.table else caption_versions()
     bad_cond = 0 if args.table else run_conditions()
@@ -1054,7 +1094,9 @@ def main():
             print("=== top-level result files not mapped to any table ===")
             for u in loose:
                 print(f"  {u}")
-            print("  (mapped files are audited by lane_files(); these are not.\n   If make_paper_tables reads one, add it to FEEDS_FILES.)")
+            print(
+                "  (mapped files are audited by lane_files(); these are not.\n   If make_paper_tables reads one, add it to FEEDS_FILES.)"
+            )
 
     # --- WHICH IMAGE, counted rather than gated ---------------------------
     # Reported the way fairness_check reports unstamped rows: not passed and
@@ -1101,7 +1143,11 @@ def main():
         # exactly the kind of row the canonical filters may drop, and a
         # provenance check that only inspects what survived cannot report on
         # what did not.
-        _raw = [json.loads(ln) for ln in open(os.path.join(RESULTS, os.environ.get("BENCH_RUNS_JSONL", "runs.jsonl"))) if ln.strip()]
+        _raw = [
+            json.loads(ln)
+            for ln in open(os.path.join(RESULTS, os.environ.get("BENCH_RUNS_JSONL", "runs.jsonl")))
+            if ln.strip()
+        ]
         for _extra in sorted(glob.glob(os.path.join(RESULTS, "runs_engine_*.jsonl"))):
             _raw += [json.loads(ln) for ln in open(_extra) if ln.strip()]
         bad_schema += check_engine_commit_matches_build(_raw)
@@ -1147,7 +1193,9 @@ def main():
         )
     )
     if not _CAPTION_CHECK_RAN and not args.table:
-        print("  caption-vs-data check skipped: no paper.tex (the page carries no paper captions; BENCH_PAPER_DIR would enable it)")
+        print(
+            "  caption-vs-data check skipped: no paper.tex (the page carries no paper captions; BENCH_PAPER_DIR would enable it)"
+        )
     return 1 if bad else 0
 
 

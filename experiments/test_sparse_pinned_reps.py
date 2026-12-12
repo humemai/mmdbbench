@@ -29,7 +29,17 @@ def _rows(per_tier, builds=("jvm",), tiers=TIERS, short=None):
         for t in tiers:
             n = short[2] if short and short[:2] == (b, t) else per_tier
             for rep in range(1, n + 1):
-                out.append({"lane": "l3s", "backend": ARM, "scale": t, "rep": rep, "engine_commit": PIN, "engine_version": "26.11.1", "engine_backend": b})
+                out.append(
+                    {
+                        "lane": "l3s",
+                        "backend": ARM,
+                        "scale": t,
+                        "rep": rep,
+                        "engine_commit": PIN,
+                        "engine_version": "26.11.1",
+                        "engine_backend": b,
+                    }
+                )
     return out
 
 
@@ -38,7 +48,11 @@ def _call(rows, bench_mp_builds=None, build=None):
     import make_paper_tables as M
 
     err = io.StringIO()
-    with mock.patch.dict(os.environ), mock.patch.object(M, "load_canonical", lambda: rows), contextlib.redirect_stderr(err):
+    with (
+        mock.patch.dict(os.environ),
+        mock.patch.object(M, "load_canonical", lambda: rows),
+        contextlib.redirect_stderr(err),
+    ):
         os.environ["BENCH_ENGINE_COMMIT"] = PIN
         os.environ.pop("BENCH_MP_BUILDS", None)
         os.environ.pop("BENCH_ENGINE_BACKEND", None)

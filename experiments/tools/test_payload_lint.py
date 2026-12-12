@@ -24,9 +24,24 @@ def good():
                 "id": "l3d",
                 "title": "Dense vector search",
                 "dataset": "LDBC-SNB, SF1 and SF10",
-                "sizes": [{"id": "sf1", "label": "Small: SF1 (10k people)"}, {"id": "sf10", "label": "Large: SF10 (66k people)"}],
-                "entries": [entry("A", "Small: SF1 (10k people)", **{"warm p50 ms": stat(1.0), "warm p99 ms": stat(2.0), "recall@10": stat(0.97)})],
-                "declared_absences": [{"backend": "B", "kind": "censored", "why": "B at 10M vectors: the cell exceeded its 2.035 h budget"}],
+                "sizes": [
+                    {"id": "sf1", "label": "Small: SF1 (10k people)"},
+                    {"id": "sf10", "label": "Large: SF10 (66k people)"},
+                ],
+                "entries": [
+                    entry(
+                        "A",
+                        "Small: SF1 (10k people)",
+                        **{"warm p50 ms": stat(1.0), "warm p99 ms": stat(2.0), "recall@10": stat(0.97)},
+                    )
+                ],
+                "declared_absences": [
+                    {
+                        "backend": "B",
+                        "kind": "censored",
+                        "why": "B at 10M vectors: the cell exceeded its 2.035 h budget",
+                    }
+                ],
                 "source_paths": ["experiments/results/dense_mp5_<pin>"],
                 "source_urls": ["https://x/dense_mp5_<pin>"],
             }
@@ -83,7 +98,9 @@ def test_labels():
     p["tables"][0]["sizes"][0]["label"] = "SF1 (10k people)"
     assert "label" in rules(p)
     p = good()
-    p["tables"][0]["entries"].append({"backend": "A", "deployment": "server", "scale_label": "Large: SF10 (66k people)", "metrics": {}})
+    p["tables"][0]["entries"].append(
+        {"backend": "A", "deployment": "server", "scale_label": "Large: SF10 (66k people)", "metrics": {}}
+    )
     assert "one backend with two deployments" in " ".join(f[3] for f in L.lint(p))
 
 
@@ -96,7 +113,14 @@ def test_pending_table_is_not_also_printed():
 
 def test_budget_forms_fail_a_payload_the_exporter_wrote_and_warn_on_a_restated_one(tmp_path):
     p = good()
-    p["tables"][0]["conditions"] = ["exceeded its 2.035 hour budget", "`>30m` means past the cap", "`>2h`", "its 300 s budget", "2.035 h", "30 min"]
+    p["tables"][0]["conditions"] = [
+        "exceeded its 2.035 hour budget",
+        "`>30m` means past the cap",
+        "`>2h`",
+        "its 300 s budget",
+        "2.035 h",
+        "30 min",
+    ]
     found = L.lint(p)
     assert [f[0] for f in found] == ["warning"] * 3 and {f[1] for f in found} == {"budget-form"}
     f = tmp_path / "p.json"

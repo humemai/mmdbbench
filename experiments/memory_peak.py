@@ -7,7 +7,10 @@ containers. The queue needs 1.2 times this figure in the timed pass; a cell with
 import subprocess
 
 CGROUP_ROOT = "/sys/fs/cgroup"
-DOCKER_SCOPE_DIRS = ("system.slice/docker-{cid}.scope", "docker/{cid}")  # Docker with the systemd driver, then with the cgroupfs driver (cgroup v2)
+DOCKER_SCOPE_DIRS = (
+    "system.slice/docker-{cid}.scope",
+    "docker/{cid}",
+)  # Docker with the systemd driver, then with the cgroupfs driver (cgroup v2)
 MIB = 1048576.0
 
 

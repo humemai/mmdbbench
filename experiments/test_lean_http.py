@@ -36,7 +36,9 @@ BIG = json.dumps({"result": [{"id": i, "name": "n%d" % i, "pad": "x" * 40} for i
 
 
 def _raw_deflate(b):
-    c = zlib.compressobj(wbits=-zlib.MAX_WBITS)  # a raw deflate stream (no zlib header), which some servers send as "deflate"
+    c = zlib.compressobj(
+        wbits=-zlib.MAX_WBITS
+    )  # a raw deflate stream (no zlib header), which some servers send as "deflate"
     return c.compress(b) + c.flush()
 
 
@@ -52,7 +54,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def setup(self):
         super().setup()
-        self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # headers and body go in two writes; ArcadeDB's server sends one
+        self.connection.setsockopt(
+            socket.IPPROTO_TCP, socket.TCP_NODELAY, 1
+        )  # headers and body go in two writes; ArcadeDB's server sends one
 
     def log_message(self, *a):
         pass
@@ -116,7 +120,12 @@ class Handler(BaseHTTPRequestHandler):
             time.sleep(float(self.path.split("t=")[1]))
             self._send(200, b"{}")
         elif p == "/echo":
-            self._send(200, json.dumps({"headers": {k.lower(): v for k, v in self.headers.items()}, "body": body.decode("latin-1")}).encode())
+            self._send(
+                200,
+                json.dumps(
+                    {"headers": {k.lower(): v for k, v in self.headers.items()}, "body": body.decode("latin-1")}
+                ).encode(),
+            )
         elif p == "/close":
             self._send(200, b'{"closed": true}', close=True)
         elif p == "/silent-close":
@@ -214,7 +223,10 @@ def test_the_response_reads_the_same_as_requests(server, path):
 @pytest.mark.parametrize("code", [200, 204, 301, 399, 400, 404, 409, 429, 500, 502, 503])
 def test_raise_for_status_has_the_same_text(server, code):
     lean, rq = both(server)
-    a, b = lean.post(server.base + f"/status/{code}", json={"x": 1}, timeout=30), rq.post(server.base + f"/status/{code}", json={"x": 1}, timeout=30)
+    a, b = (
+        lean.post(server.base + f"/status/{code}", json={"x": 1}, timeout=30),
+        rq.post(server.base + f"/status/{code}", json={"x": 1}, timeout=30),
+    )
     try:
         b.raise_for_status()
     except requests.HTTPError as e:
@@ -235,7 +247,13 @@ def _sent(server, n_before):
 @pytest.mark.parametrize("kind", ["json", "bytes", "text", "empty", "extra-headers", "stream"])
 def test_the_request_sent_is_the_same_as_requests_sends(server, kind):
     lean, rq = both(server)
-    kw = {"json": {"language": "sql", "command": "SELECT FROM T WHERE id = :i", "params": {"i": 5, "f": 2.5, "s": "caf\u00e9"}}}
+    kw = {
+        "json": {
+            "language": "sql",
+            "command": "SELECT FROM T WHERE id = :i",
+            "params": {"i": 5, "f": 2.5, "s": "caf\u00e9"},
+        }
+    }
     if kind == "bytes":
         kw = {"data": b'{"a": 1}\n{"b": 2}\n', "headers": {"Content-Type": "application/x-ndjson"}}
     elif kind == "text":
@@ -256,9 +274,19 @@ def test_the_request_sent_is_the_same_as_requests_sends(server, kind):
     # accept-encoding is NOT compared for equality: requests advertises "gzip, deflate" or "gzip, deflate, br, zstd" depending on
     # which optional libraries its urllib3 found, so the installed environment would decide the expectation. It is judged below
     # by what the lean client can actually decode (test_the_lean_client_advertises_only_codings_it_decodes).
-    for h in ("authorization", "content-type", "content-length", "transfer-encoding", "accept", "connection", "arcadedb-session-id"):
+    for h in (
+        "authorization",
+        "content-type",
+        "content-length",
+        "transfer-encoding",
+        "accept",
+        "connection",
+        "arcadedb-session-id",
+    ):
         assert ha.get(h) == hb.get(h), h
-    assert _codings(ha["accept-encoding"]) <= _codings(hb["accept-encoding"]), "the lean client asks for a coding requests would not"
+    assert _codings(ha["accept-encoding"]) <= _codings(hb["accept-encoding"]), (
+        "the lean client asks for a coding requests would not"
+    )
     assert set(ha) - set(hb) == set()  # nothing extra but the User-Agent value
     assert ha["user-agent"] != hb["user-agent"]
     assert server.log[-1][1] == server.log[-2][1] == "/echo?wal=true&expectedEdgeCount=7"
@@ -295,7 +323,9 @@ def test_the_lean_client_advertises_only_codings_it_decodes(server):
     assert len(seen) == 1, f"the lean client's Accept-Encoding changes between calls: {sorted(seen)}"
     advertised = _codings(seen.pop())
     assert advertised, "the lean client sends no Accept-Encoding at all"
-    assert not _undecodable(server, lean, advertised), f"the lean client advertises {_undecodable(server, lean, advertised)} and does not decode it"
+    assert not _undecodable(server, lean, advertised), (
+        f"the lean client advertises {_undecodable(server, lean, advertised)} and does not decode it"
+    )
     rq.get(server.base + "/echo", timeout=5)
     assert advertised <= _codings({k.lower(): v for k, v in server.log[-1][2].items()}["accept-encoding"])
 
@@ -444,7 +474,10 @@ def _refusing_server(status_line, body, close=True):
             buf += part
         seen.append(buf.split(b"\r\n", 1)[0].decode("latin-1"))
         raw = body.encode()
-        conn.sendall(f"{status_line}\r\nContent-Type: text/plain\r\nContent-Length: {len(raw)}\r\nConnection: close\r\n\r\n".encode() + raw)
+        conn.sendall(
+            f"{status_line}\r\nContent-Type: text/plain\r\nContent-Length: {len(raw)}\r\nConnection: close\r\n\r\n".encode()
+            + raw
+        )
         if close:
             conn.close()
         srv.close()
@@ -470,7 +503,12 @@ def test_a_refusal_sent_while_the_client_is_still_sending_is_in_the_error():
     port, t, seen = _refusing_server("HTTP/1.1 413 Request Entity Too Large", reason)
     lean = LH.LeanSession()
     with pytest.raises(LH.ConnectionError) as e:
-        lean.post(f"http://127.0.0.1:{port}/api/v1/batch/bench?wal=true", data=_big_body(), headers={"Content-Type": "application/x-ndjson"}, timeout=20)
+        lean.post(
+            f"http://127.0.0.1:{port}/api/v1/batch/bench?wal=true",
+            data=_big_body(),
+            headers={"Content-Type": "application/x-ndjson"},
+            timeout=20,
+        )
     t.join(10)
     msg = str(e.value)
     assert isinstance(e.value, OSError)
@@ -512,7 +550,9 @@ def test_a_connection_that_dies_while_sending_with_no_answer_keeps_the_plain_mes
 def test_the_factory_follows_BENCH_ARCADEDB_HTTP_CLIENT(monkeypatch):
     """The official driver is the default; `lean` is the runner's twin selector; nothing else is a client."""
     monkeypatch.delenv(LH.CLIENT_ENV, raising=False)
-    monkeypatch.setattr(LH, "OfficialSession", lambda: "an official session")  # the driver package is not installed in every venv
+    monkeypatch.setattr(
+        LH, "OfficialSession", lambda: "an official session"
+    )  # the driver package is not installed in every venv
     assert LH.client_choice() == LH.OFFICIAL and LH.Session() == "an official session"
     monkeypatch.setenv(LH.CLIENT_ENV, "official")
     assert LH.client_choice() == LH.OFFICIAL
@@ -555,7 +595,9 @@ def test_the_page_gate_declares_the_new_row_field():
     import page_check
 
     reason = page_check._not_printed_reason("arcadedb_http_client")
-    assert reason and "lean_http" in reason, "A2 (every measured field is a column or in NOT_PRINTED) would flag every served row"
+    assert reason and "lean_http" in reason, (
+        "A2 (every measured field is a column or in NOT_PRINTED) would flag every served row"
+    )
 
 
 # the ArcadeDB served arms: which sessions the lanes get from where ---------------------------------------------------------------

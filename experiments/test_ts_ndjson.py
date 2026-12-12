@@ -179,7 +179,10 @@ def test_both_served_arms_are_override_carriers(L):
     import override_registry as overrides
 
     o = {x.key: x for x in overrides.OVERRIDES}["ts_ndjson"]
-    assert {(c.lane, c.backend) for c in o.carriers} == {("l4", L.ArcadeTSServer.name), ("l4", L.ArcadeNativeTSServer.name)}
+    assert {(c.lane, c.backend) for c in o.carriers} == {
+        ("l4", L.ArcadeTSServer.name),
+        ("l4", L.ArcadeNativeTSServer.name),
+    }
     assert all(c.field == L.TS_RESULT_FORMAT_FIELD for c in o.carriers)
     assert o.in_manifest is False
     assert o.applies({"arcadedb_ts_result_format": "ndjson"}) and not o.applies({})

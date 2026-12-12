@@ -166,7 +166,9 @@ OLTP_READS = {
     # comparable.
     "point": ("MATCH (p:Person) WHERE p.id = $id RETURN p.name AS name, p.age AS age"),
     "hop1": ("MATCH (p:Person)-[:KNOWS]-(f:Person) WHERE p.id = $id RETURN count(f) AS n, avg(f.age) AS a"),
-    "hop2": ("MATCH (p:Person)-[:KNOWS]-(:Person)-[:KNOWS]-(fof:Person) WHERE p.id = $id RETURN count(DISTINCT fof) AS n"),
+    "hop2": (
+        "MATCH (p:Person)-[:KNOWS]-(:Person)-[:KNOWS]-(fof:Person) WHERE p.id = $id RETURN count(DISTINCT fof) AS n"
+    ),
     # 2026-10 (DECISIONS #82): three hops with a property filter on the far
     # end, the interactive workload's characteristic shape, where the planner
     # decides whether the filter or the expansion goes first. The threshold is
@@ -212,15 +214,15 @@ VISITED_SAMPLE = 20
 # exactly the walks that reuse a relationship, so the two spellings answer alike. The mechanism is `Base.REPEATS_RELATIONSHIPS`.
 OLTP_READS_BY_VERTEX = {
     **OLTP_READS,
-    "hop2": ("MATCH (p:Person)-[:KNOWS]-(m:Person)-[:KNOWS]-(fof:Person) WHERE p.id = $id AND fof <> p RETURN count(DISTINCT fof) AS n"),
+    "hop2": (
+        "MATCH (p:Person)-[:KNOWS]-(m:Person)-[:KNOWS]-(fof:Person) WHERE p.id = $id AND fof <> p RETURN count(DISTINCT fof) AS n"
+    ),
     "hop3f": (
         "MATCH (p:Person)-[:KNOWS]-(m1:Person)-[:KNOWS]-(m2:Person)-[:KNOWS]-(x:Person) "
         "WHERE p.id = $id AND m2 <> p AND x <> m1 AND x.age > " + str(HOP3F_MIN_AGE) + " RETURN count(DISTINCT x) AS n"
     ),
 }
-HOP3_VISITED_BY_VERTEX = (
-    "MATCH (p:Person)-[:KNOWS]-(m1:Person)-[:KNOWS]-(m2:Person)-[:KNOWS]-(x:Person) WHERE p.id = $id AND m2 <> p AND x <> m1 RETURN count(DISTINCT x) AS n"
-)
+HOP3_VISITED_BY_VERTEX = "MATCH (p:Person)-[:KNOWS]-(m1:Person)-[:KNOWS]-(m2:Person)-[:KNOWS]-(x:Person) WHERE p.id = $id AND m2 <> p AND x <> m1 RETURN count(DISTINCT x) AS n"
 
 
 # EVERY "ORDER BY ... LIMIT" CARRIES A TOTAL ORDER, and it did not until
@@ -270,12 +272,16 @@ def tier_excluded(scale, qname):
 OLAP_QUERIES = {
     # UNDIRECTED (row 56): a person's friends are the other end of every friendship
     # touching them, so a friendship counts for BOTH of its people.
-    "top_degree": ("MATCH (p:Person)-[:KNOWS]-(:Person) RETURN p.id AS id, count(*) AS d ORDER BY d DESC, id ASC LIMIT 10"),
+    "top_degree": (
+        "MATCH (p:Person)-[:KNOWS]-(:Person) RETURN p.id AS id, count(*) AS d ORDER BY d DESC, id ASC LIMIT 10"
+    ),
     # One row per friendship, so the pair is ordered (a.id < b.id) to count it once.
     "same_city_edges": (
         "MATCH (a:Person)-[:KNOWS]-(b:Person) WHERE a.city = b.city AND a.id < b.id RETURN a.city AS c, count(*) AS n ORDER BY n DESC, c ASC LIMIT 10"
     ),
-    "friend_age_by_city": ("MATCH (p:Person)-[:KNOWS]-(f:Person) RETURN p.city AS c, avg(f.age) AS a, count(*) AS n ORDER BY n DESC, c ASC LIMIT 10"),
+    "friend_age_by_city": (
+        "MATCH (p:Person)-[:KNOWS]-(f:Person) RETURN p.city AS c, avg(f.age) AS a, count(*) AS n ORDER BY n DESC, c ASC LIMIT 10"
+    ),
     # 2026-10 (DECISIONS #82b), so the graph table is as thorough as the
     # document one: five analytics queries on each.
     #
@@ -284,7 +290,9 @@ OLAP_QUERIES = {
     # make the planner touch everything. Persons with no friends are outside
     # the MATCH and therefore outside the histogram, on every engine, which is
     # stated here because it is the one modelling choice in it.
-    "degree_dist": ("MATCH (p:Person)-[:KNOWS]-(f:Person) WITH p, count(f) AS d RETURN d AS deg, count(*) AS n ORDER BY deg"),
+    "degree_dist": (
+        "MATCH (p:Person)-[:KNOWS]-(f:Person) WITH p, count(f) AS d RETURN d AS deg, count(*) AS n ORDER BY deg"
+    ),
     # The triangle count: three people who are all friends with one another,
     # each triangle counted once. The canonical graph analytic, and the one
     # query on the page that punishes a bad join or traversal plan rather than
@@ -295,7 +303,9 @@ OLAP_QUERIES = {
     # engine, 387,573 triangles at SF1 undirected; BUGS F169.) Expected to exceed
     # its budget at the larger scale factor, which is a named censored cell and
     # not a bug (#82b).
-    "triangles": ("MATCH (a:Person)-[:KNOWS]-(b:Person)-[:KNOWS]-(c:Person)-[:KNOWS]-(a) WHERE a.id < b.id AND b.id < c.id RETURN count(*) AS n"),
+    "triangles": (
+        "MATCH (a:Person)-[:KNOWS]-(b:Person)-[:KNOWS]-(c:Person)-[:KNOWS]-(a) WHERE a.id < b.id AND b.id < c.id RETURN count(*) AS n"
+    ),
 }
 
 # ---------------------------------------------------------------------------
@@ -352,7 +362,9 @@ LSQB_QUERIES = {
         "(message)<-[:REPLY_OF]-(comment:Comment) RETURN count(*) AS n"
     ),
     # q5: a message and a reply to it that carry two different tags.
-    "lsqb_q5": ("MATCH (tag1:Tag)<-[:HAS_TAG]-(message:Message)<-[:REPLY_OF]-(comment:Comment)-[:HAS_TAG]->(tag2:Tag) WHERE tag1 <> tag2 RETURN count(*) AS n"),
+    "lsqb_q5": (
+        "MATCH (tag1:Tag)<-[:HAS_TAG]-(message:Message)<-[:REPLY_OF]-(comment:Comment)-[:HAS_TAG]->(tag2:Tag) WHERE tag1 <> tag2 RETURN count(*) AS n"
+    ),
     # q6: a two-hop friend chain whose far end has a tag interest.
     "lsqb_q6": (
         "MATCH (person1:Person)-[:KNOWS]-(person2:Person)-[:KNOWS]-(person3:Person)-[:HAS_INTEREST]->(tag:Tag) WHERE person1 <> person3 RETURN count(*) AS n"
@@ -480,7 +492,9 @@ def is_pg_statement_timeout(exc) -> bool:
 OLAP_DIGEST = {
     "top_degree": dict(columns=(("id", "pid"), "d"), order_matters=True, order_key="d", id_key="id"),
     "same_city_edges": dict(columns=("c", "n"), order_matters=True, order_key="n", id_key="c"),
-    "friend_age_by_city": dict(columns=("c", "a", "n"), order_matters=True, order_key="n", id_key="c", coerce={"a": "num"}),
+    "friend_age_by_city": dict(
+        columns=("c", "a", "n"), order_matters=True, order_key="n", id_key="c", coerce={"a": "num"}
+    ),
     "degree_dist": dict(columns=("deg", "n")),
     "triangles": dict(columns=("n",)),
 }

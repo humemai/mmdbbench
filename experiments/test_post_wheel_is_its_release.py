@@ -34,14 +34,28 @@ PIN = "261100fix"
 
 
 def row(version=REL, build="native", backend="arcadedb_graph_embedded", commit=COMMIT, **kw):
-    r = {"lane": "l2", "scale": "sf1", "workload": "oltp", "backend": backend, "engine_version": version, "engine_commit": commit, "engine_backend": build}
+    r = {
+        "lane": "l2",
+        "scale": "sf1",
+        "workload": "oltp",
+        "backend": backend,
+        "engine_version": version,
+        "engine_commit": commit,
+        "engine_backend": build,
+    }
     r.update(kw)
     return r
 
 
 def post(**kw):
     """A row of the post3 wheel: the raw identity (wheel_label and friends) rides on it."""
-    return row(POST, wheel_label=POST, wheel_name="arcadedb-26.11.1.post3-py3-none-manylinux_2_28_x86_64.whl", wheel_sha256="c" * 64, **kw)
+    return row(
+        POST,
+        wheel_label=POST,
+        wheel_name="arcadedb-26.11.1.post3-py3-none-manylinux_2_28_x86_64.whl",
+        wheel_sha256="c" * 64,
+        **kw,
+    )
 
 
 # ---------------------------------------------------------------- the one definition
@@ -49,7 +63,10 @@ def test_a_post_wheel_names_its_release_and_nothing_else_is_stripped():
     assert AI.engine_release(POST) == REL and AI.engine_release("26.11.1.post12") == REL
     assert AI.engine_release(REL) == REL and AI.engine_release("26.11.1.dev0") == "26.11.1.dev0"
     assert AI.engine_release("server:26.11.1 (build abc123def/1/main)") == "server:26.11.1 (build abc123def/1/main)"
-    assert AI.engine_release(None) == "" and AI.engine_release("PostgreSQL 17.11 + age:1.7.0") == "PostgreSQL 17.11 + age:1.7.0"
+    assert (
+        AI.engine_release(None) == ""
+        and AI.engine_release("PostgreSQL 17.11 + age:1.7.0") == "PostgreSQL 17.11 + age:1.7.0"
+    )
 
 
 def test_a_post_row_is_its_release_only_when_every_row_of_the_release_names_one_commit():
@@ -57,20 +74,34 @@ def test_a_post_row_is_its_release_only_when_every_row_of_the_release_names_one_
     assert AI.post_releases([post()]) == {REL}  # a freeze of post rows only still has one commit
     assert AI.post_releases([row(), post(commit="fff000999")]) == set()  # two commits under one release
     assert AI.post_releases([row(commit=""), post(commit="")]) == set()  # no commit, nothing proves the jars equal
-    assert AI.post_releases([row(), post(), row("26.11.2", commit="fff000999")]) == {REL, "26.11.2"}  # per release, not across releases
+    assert AI.post_releases([row(), post(), row("26.11.2", commit="fff000999")]) == {
+        REL,
+        "26.11.2",
+    }  # per release, not across releases
     # a served row's banner and a comparator are not in-process ArcadeDB rows: they never count, never collapse
-    assert AI.post_releases([row(backend="arcadedb_graph_server", version="server:26.11.1 (build a3a5d1245/1/main)", build="jvm")]) == set()
+    assert (
+        AI.post_releases(
+            [row(backend="arcadedb_graph_server", version="server:26.11.1 (build a3a5d1245/1/main)", build="jvm")]
+        )
+        == set()
+    )
     assert AI.post_releases([row(backend="postgres", version="16.1.post1", commit="")]) == set()
 
 
 def test_the_freeze_names_the_release_and_keeps_every_other_field_and_the_input():
-    rows = [row(), post(), row(version="server:26.11.1 (build a3a5d1245/1/main)", backend="arcadedb_graph_server", build="jvm")]
+    rows = [
+        row(),
+        post(),
+        row(version="server:26.11.1 (build a3a5d1245/1/main)", backend="arcadedb_graph_server", build="jvm"),
+    ]
     before = copy.deepcopy(rows)
     out = AI.name_post_wheels(rows)
     assert rows == before  # the raw rows are not touched
     assert [r["engine_version"] for r in out] == [REL, REL, "server:26.11.1 (build a3a5d1245/1/main)"]
     assert out[1]["wheel_label"] == POST and out[1]["wheel_sha256"] == "c" * 64 and out[1]["engine_commit"] == COMMIT
-    assert {k: v for k, v in out[1].items() if k != "engine_version"} == {k: v for k, v in rows[1].items() if k != "engine_version"}
+    assert {k: v for k, v in out[1].items() if k != "engine_version"} == {
+        k: v for k, v in rows[1].items() if k != "engine_version"
+    }
 
 
 def test_the_freeze_keeps_the_post_identity_of_a_row_it_cannot_vouch_for():
@@ -94,13 +125,18 @@ def test_a_post_row_beside_a_release_row_of_one_engine_passes_the_pair_gate():
 def test_the_pair_gate_still_refuses_another_release_or_another_commit():
     bad = AI.pair_problems([row(), post(), row("26.11.2", build="jvm")])
     assert len(bad) == 1 and "engine_version" in bad[0] and "26.11.2" in bad[0]
-    bad = AI.pair_problems([row(), post(), row("26.11.2.post1", build="jvm", commit=COMMIT)])  # a post wheel of another release is that release
+    bad = AI.pair_problems(
+        [row(), post(), row("26.11.2.post1", build="jvm", commit=COMMIT)]
+    )  # a post wheel of another release is that release
     assert len(bad) == 1 and "engine_version" in bad[0]
     bad = AI.pair_problems([row(), post(commit="fff000999"), row(build="jvm")])  # a post row of another engine commit
     assert any("engine_commit" in b for b in bad) and any("engine_version" in b for b in bad)
     bad = AI.pair_problems([row(build="jvm"), post(commit="")])  # a post row that names no commit is not vouched for
     assert any("engine_version" in b for b in bad)
-    assert len(AI.pair_problems([row(), row("26.11.2", build="jvm")])) == 1 and AI.pair_problems([row(), row(build="jvm")]) == []  # unchanged
+    assert (
+        len(AI.pair_problems([row(), row("26.11.2", build="jvm")])) == 1
+        and AI.pair_problems([row(), row(build="jvm")]) == []
+    )  # unchanged
 
 
 # ---------------------------------------------------------------- export_web._one_version
@@ -160,7 +196,9 @@ def _export(results):
     env.update({"BENCH_RESULTS_DIR": str(results), "BENCH_ENGINE_COMMIT": PIN, "PYTHONHASHSEED": "0"})
     out = []
     for script in ("make_paper_tables.py", "export_web.py"):
-        done = subprocess.run([sys.executable, str(HERE / script)], cwd=HERE, env=env, capture_output=True, text=True, timeout=1800)
+        done = subprocess.run(
+            [sys.executable, str(HERE / script)], cwd=HERE, env=env, capture_output=True, text=True, timeout=1800
+        )
         out.append(done)
         if done.returncode:
             break

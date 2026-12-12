@@ -35,7 +35,12 @@ def test_two_pins_merge_into_one_directory_and_the_manifest_names_each_source():
     _put(arc, "mp_fp32_b1.json")
     _put(arc, "mp_fp32_native_b1.json")
     OM.merge([("comparators@e85469273", comp), ("arcadedb@a3a5d1245", arc)], out)
-    assert sorted(p.name for p in out.glob("mp_*.json")) == ["mp_duckvss_b1.json", "mp_fp32_b1.json", "mp_fp32_native_b1.json", "mp_qdrant_b1.json"]
+    assert sorted(p.name for p in out.glob("mp_*.json")) == [
+        "mp_duckvss_b1.json",
+        "mp_fp32_b1.json",
+        "mp_fp32_native_b1.json",
+        "mp_qdrant_b1.json",
+    ]
     man = (out / "MANIFEST.txt").read_text()
     assert "mp_qdrant_b1.json\tcomparators@e85469273" in man and "mp_fp32_b1.json\tarcadedb@a3a5d1245" in man
 
@@ -136,8 +141,13 @@ def test_land_stage_builds_both_sizes_from_labelled_sources_and_refuses_a_malfor
     _put(comp / "dense_mp5_small_e85469273", "mp_qdrant_b1.json")
     _put(arc / "dense_mp5_a3a5d1245_2611", "mp_fp32_b1.json")
     _put(arc / "dense_mp5_a3a5d1245_2611", "mp_arcsrv_b1.json")
-    L.apply_overlay_merge([f"comparators:e85469273:{comp}", f"arcadedb:a3a5d1245:{arc}"], ["arcsrv"], "a3a5d1245", results=res)
-    assert sorted(p.name for p in (res / "dense_mp5_a3a5d1245").glob("mp_*.json")) == ["mp_fp32_b1.json", "mp_qdrant_b1.json"]
+    L.apply_overlay_merge(
+        [f"comparators:e85469273:{comp}", f"arcadedb:a3a5d1245:{arc}"], ["arcsrv"], "a3a5d1245", results=res
+    )
+    assert sorted(p.name for p in (res / "dense_mp5_a3a5d1245").glob("mp_*.json")) == [
+        "mp_fp32_b1.json",
+        "mp_qdrant_b1.json",
+    ]
     assert [p.name for p in (res / "dense_mp5_small_a3a5d1245").glob("mp_*.json")] == ["mp_qdrant_b1.json"]
     try:
         L.apply_overlay_merge(["nonsense"], [], "a3a5d1245", results=res)
@@ -210,14 +220,20 @@ def test_two_different_lean_files_refuse():
 _STAMPS = {
     "official": dict(arcadedb_http_client=DRIVER_C, arcadedb_http_client_role="headline"),
     "lean": dict(arcadedb_http_client=LEAN_C, arcadedb_http_client_role="sensitivity"),
-    "pgwire": dict(arcadedb_http_client="psycopg", arcadedb_http_client_role="sensitivity", arcadedb_client_wire="pgwire"),
+    "pgwire": dict(
+        arcadedb_http_client="psycopg", arcadedb_http_client_role="sensitivity", arcadedb_client_wire="pgwire"
+    ),
 }
 
 
 def _served_jobs(backend, lane, scale, out_dir):
     import runner
 
-    jobs = [dict(j, driver="x_driver.py", driver_out_dir=out_dir) for j in runner.build_jobs([lane], [], scale=scale) if j["backend"] == backend]
+    jobs = [
+        dict(j, driver="x_driver.py", driver_out_dir=out_dir)
+        for j in runner.build_jobs([lane], [], scale=scale)
+        if j["backend"] == backend
+    ]
     return runner, {(j.get("http_client") or "official"): j for j in jobs}
 
 
@@ -264,9 +280,15 @@ def test_the_large_tier_writes_two_files_and_the_native_and_sparse_names_carry_t
     runner, jobs = _served_jobs("arcadedb_dense_server", "l3d", "deep10m", "dense_mp5_x")
     assert sorted(jobs) == ["lean", "official"]
     native = _with_results(
-        runner, root, lambda: {c: os.path.basename(runner._driver_out(j, 2)) for c, j in jobs.items()}, BENCH_DRIVER_OUT_FMT="mp_{label}_native_b{rep}.json"
+        runner,
+        root,
+        lambda: {c: os.path.basename(runner._driver_out(j, 2)) for c, j in jobs.items()},
+        BENCH_DRIVER_OUT_FMT="mp_{label}_native_b{rep}.json",
     )
-    assert native == {"official": "mp_arcsrv_clientofficial_native_b2.json", "lean": "mp_arcsrv_clientlean_native_b2.json"}
+    assert native == {
+        "official": "mp_arcsrv_clientofficial_native_b2.json",
+        "lean": "mp_arcsrv_clientlean_native_b2.json",
+    }
     assert OM.plain_name(native["lean"]) == "mp_arcsrv_native_b2.json" and OM.arm_of(native["lean"]) == "arcsrv"
     runner, sp = _served_jobs("arcadedb_sparse_server", "l3s", "small", "sparse_mp_x")
     names = _with_results(
@@ -288,10 +310,18 @@ def test_an_arm_with_no_client_axis_keeps_its_file_name():
 
     root = _dir()
     for backend, name in (("arcadedb_dense_embedded", "mp_fp32_b1.json"), ("qdrant_dense", "mp_qdrant_b1.json")):
-        jobs = [dict(j, driver="x_driver.py", driver_out_dir="d") for j in runner.build_jobs(["l3d"], [], scale="small") if j["backend"] == backend]
+        jobs = [
+            dict(j, driver="x_driver.py", driver_out_dir="d")
+            for j in runner.build_jobs(["l3d"], [], scale="small")
+            if j["backend"] == backend
+        ]
         assert len(jobs) == 1
         assert _with_results(runner, root, lambda: os.path.basename(runner._driver_out(jobs[0], 1))) == name
-    assert OM.label_for("fp32", "") == "fp32" and OM.client_in_name("mp_fp32_b1.json") == "" and OM.plain_name("mp_fp32_b1.json") == "mp_fp32_b1.json"
+    assert (
+        OM.label_for("fp32", "") == "fp32"
+        and OM.client_in_name("mp_fp32_b1.json") == ""
+        and OM.plain_name("mp_fp32_b1.json") == "mp_fp32_b1.json"
+    )
     try:
         OM.label_for("arcsrv", "requests")
     except ValueError:
@@ -306,8 +336,14 @@ def test_a_reader_takes_the_lean_named_file_then_the_plain_file_of_the_old_campa
     _put(d, "mp_fp32_native_b1.json")
     _put(d, "mp_arcsrv_b1.json", mark="old", **_STAMPS["lean"])  # a 26.11.1 file: plain name, lean stamp
     assert [os.path.basename(p) for p in OM.files(d, "mp_arcsrv_b*.json")] == ["mp_arcsrv_b1.json"]
-    assert [os.path.basename(p) for p in OM.files(d, "mp_*_b*.json")] == ["mp_arcsrv_b1.json", "mp_fp32_native_b1.json", "mp_qdrant_b1.json"]
-    assert OM.pick(d, "mp_arcsrv_b2.json") == os.path.join(str(d), "mp_arcsrv_b2.json")  # absent: the plain path, the caller tests it
+    assert [os.path.basename(p) for p in OM.files(d, "mp_*_b*.json")] == [
+        "mp_arcsrv_b1.json",
+        "mp_fp32_native_b1.json",
+        "mp_qdrant_b1.json",
+    ]
+    assert OM.pick(d, "mp_arcsrv_b2.json") == os.path.join(
+        str(d), "mp_arcsrv_b2.json"
+    )  # absent: the plain path, the caller tests it
     assert OM.files(d / "nowhere", "*.json") == []
     only_others = _dir()
     _put(only_others, "mp_arcsrv_clientofficial_b1.json", **_STAMPS["official"])
@@ -318,11 +354,15 @@ def test_a_reader_takes_the_lean_named_file_then_the_plain_file_of_the_old_campa
 def test_a_plain_file_beside_a_lean_named_one_follows_the_rule_of_the_merge():
     d = _dir()
     _put(d, "mp_arcsrv_clientlean_b1.json", mark="new", **_STAMPS["lean"])
-    _put(d, "mp_arcsrv_b1.json", mark="old", **_STAMPS["official"])  # the overwritten file of the old campaign: it loses
+    _put(
+        d, "mp_arcsrv_b1.json", mark="old", **_STAMPS["official"]
+    )  # the overwritten file of the old campaign: it loses
     assert [os.path.basename(p) for p in OM.files(d, "mp_arcsrv_b*.json")] == ["mp_arcsrv_clientlean_b1.json"]
     _put(d, "mp_arcsrv_b1.json", mark="new", **_STAMPS["lean"])  # the same bytes: fine
     assert [os.path.basename(p) for p in OM.files(d, "mp_arcsrv_b*.json")] == ["mp_arcsrv_clientlean_b1.json"]
-    _put(d, "mp_arcsrv_b1.json", mark="other", **_STAMPS["lean"])  # two lean files that differ: refused, as in the merge
+    _put(
+        d, "mp_arcsrv_b1.json", mark="other", **_STAMPS["lean"]
+    )  # two lean files that differ: refused, as in the merge
     try:
         OM.files(d, "mp_arcsrv_b*.json")
     except SystemExit as e:
@@ -358,18 +398,31 @@ def test_the_exporter_reads_the_lean_file_and_checks_only_the_files_a_table_read
     d = root / f"dense_mp5_small_{pin}"
     for c in ("lean", "official", "pgwire"):  # a new run: three files, one per client
         _put(d, f"mp_arcsrv_client{c}_b1.json", mark=c, **_STAMPS[c])
-    got = [fp.name for _b, fps in EW._overlay_files_by_build(d, "mp_arcsrv", "_b*.json", "arcadedb_dense_server") for fp in fps]
+    got = [
+        fp.name
+        for _b, fps in EW._overlay_files_by_build(d, "mp_arcsrv", "_b*.json", "arcadedb_dense_server")
+        for fp in fps
+    ]
     assert got == ["mp_arcsrv_clientlean_b1.json"]
     old = root / f"dense_mp5_{pin}"  # a 26.11.1 directory: the plain name, read as before
     _put(old, "mp_arcsrv_b1.json", mark="old", **_STAMPS["lean"])
-    got = [fp.name for _b, fps in EW._overlay_files_by_build(old, "mp_arcsrv", "_b*.json", "arcadedb_dense_server") for fp in fps]
+    got = [
+        fp.name
+        for _b, fps in EW._overlay_files_by_build(old, "mp_arcsrv", "_b*.json", "arcadedb_dense_server")
+        for fp in fps
+    ]
     assert got == ["mp_arcsrv_b1.json"]
     saved, saved_pin = EW.RESULTS, os.environ.get("BENCH_ENGINE_COMMIT")
     EW.RESULTS, os.environ["BENCH_ENGINE_COMMIT"] = root, pin
     try:
         EW._refuse_other_client_overlays()  # the driver-named file is read by no table: no refusal
-        _put(old, "mp_arcsrv_b2.json", mark="lost", **_STAMPS["official"])  # the old campaign's overwritten file still refuses
-        for bad in ("mp_arcsrv_b2.json", "mp_arcsrv_clientlean_b2.json"):  # and so does a lean-named file whose rows name the driver
+        _put(
+            old, "mp_arcsrv_b2.json", mark="lost", **_STAMPS["official"]
+        )  # the old campaign's overwritten file still refuses
+        for bad in (
+            "mp_arcsrv_b2.json",
+            "mp_arcsrv_clientlean_b2.json",
+        ):  # and so does a lean-named file whose rows name the driver
             (old / "mp_arcsrv_b2.json").rename(old / bad)
             try:
                 EW._refuse_other_client_overlays()
@@ -420,7 +473,10 @@ def test_without_an_exclude_the_two_overlays_collide_and_a_global_exclude_drops_
 def test_a_per_source_exclude_drops_the_arm_from_that_source_only():
     old, new = _old_and_new_overlays()
     for sources in ((("old@a3a5d1245", old), ("new@d1ce4d8c0", new)), (("new@d1ce4d8c0", new), ("old@a3a5d1245", old))):
-        for specs in (("fp32@old", "arcsrv@old"), ("fp32@old@a3a5d1245", "arcsrv@old@a3a5d1245")):  # the label, or the whole label@pin
+        for specs in (
+            ("fp32@old", "arcsrv@old"),
+            ("fp32@old@a3a5d1245", "arcsrv@old@a3a5d1245"),
+        ):  # the label, or the whole label@pin
             out = _dir() / "o"
             OM.merge(list(sources), out, exclude_arms=specs)
             assert _marks(out) == {
@@ -435,10 +491,20 @@ def test_a_per_source_exclude_and_a_global_one_can_be_mixed_and_an_unnamed_sourc
     old, new = _old_and_new_overlays()
     out = _dir() / "o"
     OM.merge([("old@a", old), ("new@b", new)], out, exclude_arms=("fp32@old", "arcsrv"))
-    assert _marks(out) == {"mp_qdrant_b1.json": "old-qdrant", "mp_fp32_b1.json": "new-fp32", "mp_fp32_native_b1.json": "new-fp32-native"}
+    assert _marks(out) == {
+        "mp_qdrant_b1.json": "old-qdrant",
+        "mp_fp32_b1.json": "new-fp32",
+        "mp_fp32_native_b1.json": "new-fp32-native",
+    }
     out = _dir() / "o"
-    OM.merge([("old@a", old), ("new@b", new)], out, exclude_arms=("fp32@new", "arcsrv@new"))  # the other way round: the new files go, the old stay
-    assert _marks(out) == {"mp_qdrant_b1.json": "old-qdrant", "mp_fp32_b1.json": "old-fp32", "mp_arcsrv_b1.json": "old-arcsrv"}
+    OM.merge(
+        [("old@a", old), ("new@b", new)], out, exclude_arms=("fp32@new", "arcsrv@new")
+    )  # the other way round: the new files go, the old stay
+    assert _marks(out) == {
+        "mp_qdrant_b1.json": "old-qdrant",
+        "mp_fp32_b1.json": "old-fp32",
+        "mp_arcsrv_b1.json": "old-arcsrv",
+    }
 
 
 def test_a_malformed_exclude_refuses():
@@ -473,9 +539,17 @@ def test_land_stage_builds_both_sizes_with_a_per_source_exclude_and_a_label_that
     assert not list(res.iterdir())  # nothing was merged
     L.apply_overlay_merge(specs, ["fp32@old", "arcsrv@old"], "d1ce4d8c0", results=res)
     for stem in ("dense_mp5", "dense_mp5_small"):
-        assert _marks(res / f"{stem}_d1ce4d8c0") == {"mp_qdrant_b1.json": "old-qdrant", "mp_fp32_b1.json": "new-fp32", "mp_arcsrv_b1.json": "new-arcsrv"}
+        assert _marks(res / f"{stem}_d1ce4d8c0") == {
+            "mp_qdrant_b1.json": "old-qdrant",
+            "mp_fp32_b1.json": "new-fp32",
+            "mp_arcsrv_b1.json": "new-arcsrv",
+        }
     # the directory a landing already holds is a source called `existing`: a second run with the same call changes nothing, and
     # `existing` is a label an exclude may name
     for extra in ([], ["qdrant@existing"]):
         L.apply_overlay_merge(specs, ["fp32@old", "arcsrv@old"] + extra, "d1ce4d8c0", results=res)
-        assert _marks(res / "dense_mp5_d1ce4d8c0") == {"mp_qdrant_b1.json": "old-qdrant", "mp_fp32_b1.json": "new-fp32", "mp_arcsrv_b1.json": "new-arcsrv"}
+        assert _marks(res / "dense_mp5_d1ce4d8c0") == {
+            "mp_qdrant_b1.json": "old-qdrant",
+            "mp_fp32_b1.json": "new-fp32",
+            "mp_arcsrv_b1.json": "new-arcsrv",
+        }

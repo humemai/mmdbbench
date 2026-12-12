@@ -113,9 +113,13 @@ def cell_list(backends, scale):
         for w in READS:
             out.append({"backend": b, "lane": LANE_READ, "scale": scale, "workload": w, "durability_class": "-"})
         for w in WRITES:
-            out.append({"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": w, "durability_class": WRITE_CLASS})
+            out.append(
+                {"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": w, "durability_class": WRITE_CLASS}
+            )
         if check_cell_applies(b, scale):
-            out.append({"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": CHECK_OP, "durability_class": bc.STRICT})
+            out.append(
+                {"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": CHECK_OP, "durability_class": bc.STRICT}
+            )
     return out
 
 
@@ -143,7 +147,11 @@ class Grader:
         if len(seeds) != len(set(seeds)):
             return False, 0.0, "a seed is returned twice"
         if len(seeds) != len(exact):
-            return False, len(set(seeds) & set(exact)) / max(len(exact), 1), f"{len(seeds)} seeds, expected {len(exact)}"
+            return (
+                False,
+                len(set(seeds) & set(exact)) / max(len(exact), 1),
+                f"{len(seeds)} seeds, expected {len(exact)}",
+            )
         rec = self.corpus.rec
         for s in seeds:
             if s not in rec:
@@ -151,7 +159,11 @@ class Grader:
             if op == "CM02" and not b["year"][0] <= rec[s][1] <= b["year"][1]:
                 return False, 0.0, f"seed {s} is outside the year range"
         recall = len(set(seeds) & set(exact)) / len(exact)
-        return recall >= data.RECALL_FLOOR, recall, "" if recall >= data.RECALL_FLOOR else f"recall {recall:.2f} is under {data.RECALL_FLOOR}"
+        return (
+            recall >= data.RECALL_FLOOR,
+            recall,
+            "" if recall >= data.RECALL_FLOOR else f"recall {recall:.2f} is under {data.RECALL_FLOOR}",
+        )
 
     def expected_rows(self, op, i, seeds):
         c, b = self.corpus, self.params[op][i]
@@ -171,7 +183,11 @@ class Grader:
         want = _canon(self.expected_rows(op, i, list(got["seeds"])))
         have = _canon(got["rows"])
         if have != want:
-            return False, recall, f"rows differ from the expected rows of the returned seeds (got {len(have)}, expected {len(want)})"
+            return (
+                False,
+                recall,
+                f"rows differ from the expected rows of the returned seeds (got {len(have)}, expected {len(want)})",
+            )
         return True, recall, ""
 
 
@@ -204,7 +220,9 @@ def post_state_problems(eng, op, grader, results):
     got_state, want_state = eng.state_of(sorted(touched)), exp.state_of(sorted(touched))
     bad = [k for k in want_state if _norm(got_state.get(k)) != _norm(want_state[k])]
     if bad:
-        probs.append(f"state of {len(bad)} touched ids differs (first {bad[0]}: got {got_state.get(bad[0])}, expected {want_state[bad[0]]})")
+        probs.append(
+            f"state of {len(bad)} touched ids differs (first {bad[0]}: got {got_state.get(bad[0])}, expected {want_state[bad[0]]})"
+        )
     gt, wt = eng.totals(), exp.totals()
     if gt != wt:
         probs.append(f"totals differ: got {gt}, expected {wt}")
@@ -315,7 +333,11 @@ def run_writes(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S)
         if r is not None:
             times.append(dt * 1000)
             results.append(r)
-    probs = post_state_problems(eng, op, grader, results) if committed == len(params[op]) else [f"{errors} of {len(params[op])} operations failed"]
+    probs = (
+        post_state_problems(eng, op, grader, results)
+        if committed == len(params[op])
+        else [f"{errors} of {len(params[op])} operations failed"]
+    )
     if op == "CM07":
         for i, r in enumerate(results):
             ok, _, note = grader.seeds_ok("CM07", i, list(r["seeds"]))
@@ -349,7 +371,9 @@ def execute(cell, eng, store, run_dir, forms, params, grader, claim_cpus, emit):
     """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row)."""
     op = cell["workload"]
     if cell["durability_class"] != bc.NO_CLASS and cell["durability_class"] != eng.durability:
-        raise ValueError(f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}")
+        raise ValueError(
+            f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}"
+        )
     eng.dim = params["dim"]
 
     def body(row, on_cap):
@@ -357,9 +381,23 @@ def execute(cell, eng, store, run_dir, forms, params, grader, claim_cpus, emit):
         row["exec_t0"] = time.time()
         f = forms.get(op, {})
         if not f.get("method"):
-            row.update({"outcome": f.get("outcome", "not run"), "error": f.get("error", "no form was qualified"), "tried": f.get("tried"), "metrics": {}})
+            row.update(
+                {
+                    "outcome": f.get("outcome", "not run"),
+                    "error": f.get("error", "no form was qualified"),
+                    "tried": f.get("tried"),
+                    "metrics": {},
+                }
+            )
             return
-        row.update({"form": f["form"], "method": f["method"], "form_outcome": f["outcome"], "models": getattr(eng, "MODELS", None)})
+        row.update(
+            {
+                "form": f["form"],
+                "method": f["method"],
+                "form_outcome": f["outcome"],
+                "models": getattr(eng, "MODELS", None),
+            }
+        )
         (run_writes if is_write(cell) else run_reads)(eng, cell, f["method"], params, grader, row, on_cap)
         row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 
@@ -390,7 +428,11 @@ def qualify_op(eng, op, params, grader, classify, open_writable=None):
                 g1._corpus = grader.corpus
                 probs = post_state_problems(e, op, g1, res)
                 ok, note = not probs, "; ".join(probs)
-                if ok and op == "CM06" and res[0]["paper"] != [params[op][0]["id"], *grader.corpus.rec[params[op][0]["id"]]]:
+                if (
+                    ok
+                    and op == "CM06"
+                    and res[0]["paper"] != [params[op][0]["id"], *grader.corpus.rec[params[op][0]["id"]]]
+                ):
                     ok, note = False, "the read of the paper is not the corpus's"
             tried.append({"form": method, "status": "ok" if ok else "wrong", "note": note})
             if ok:

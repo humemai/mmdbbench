@@ -57,7 +57,13 @@ import sys
 # silently counted as clean: "no numbers found" and "no file" are different
 # facts, and only one of them is good news.
 TARGETS = [
-    {"name": "arxiv", "env": "BENCH_ARXIV_TEX", "kind": "tex", "gates": False, "default": "~/repos/humemai/arcadedb-paper/paper.tex"},
+    {
+        "name": "arxiv",
+        "env": "BENCH_ARXIV_TEX",
+        "kind": "tex",
+        "gates": False,
+        "default": "~/repos/humemai/arcadedb-paper/paper.tex",
+    },
 ]
 
 
@@ -101,7 +107,10 @@ def load_claim_values():
         if len(claim) >= 3 and isinstance(claim[1], (int, float)):
             out.append((claim[0], float(claim[1]), float(claim[2] or 0)))
     if not out:
-        print("claims_check.CLAIMS parsed to nothing; refusing to report a clean page on an empty claim list", file=sys.stderr)
+        print(
+            "claims_check.CLAIMS parsed to nothing; refusing to report a clean page on an empty claim list",
+            file=sys.stderr,
+        )
         raise SystemExit(2)
     return out
 
@@ -210,7 +219,9 @@ def near_duplicate_conditions(payload_path, ratio=0.80):
         print(f"no condition pairs above {ratio:.2f} in {pathlib.Path(payload_path).name}")
         return 0
     print(f"{len(pairs)} near-identical condition pair(s) in {pathlib.Path(payload_path).name}, most similar first.")
-    print("Read each: sentences differing only in a NAME should be merged; sentences differing in their own NUMBERS should not.\n")
+    print(
+        "Read each: sentences differing only in a NAME should be merged; sentences differing in their own NUMBERS should not.\n"
+    )
     for r, tid, a, b in pairs:
         print(f"  [{tid}] ratio {r:.2f}")
         print(f"    A: {a[:150]}")
@@ -222,7 +233,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--list", action="store_true", help="print every number found and its status")
     ap.add_argument("--target", help="check only this target by name")
-    ap.add_argument("--near-duplicates", metavar="PAYLOAD", help="report condition sentences in one payload that read almost the same (reports, never gates)")
+    ap.add_argument(
+        "--near-duplicates",
+        metavar="PAYLOAD",
+        help="report condition sentences in one payload that read almost the same (reports, never gates)",
+    )
     args = ap.parse_args()
     if args.near_duplicates:
         return near_duplicate_conditions(args.near_duplicates)
@@ -246,7 +261,9 @@ def main():
         numbers = find_numbers(prepare(path.read_text(), t["kind"]))
         if not numbers:
             print(f"\n{t['name']}{gate}: {path}")
-            print("  no result-shaped numbers found; the file or the regex changed shape, which is not the same as clean")
+            print(
+                "  no result-shaped numbers found; the file or the regex changed shape, which is not the same as clean"
+            )
             failed += 1 if t["gates"] else 0
             continue
 
@@ -273,7 +290,9 @@ def main():
     if skipped:
         print(f"\n{skipped} target(s) not present and therefore NOT checked.")
     if failed:
-        print("\nFix: pin each to the selector that produces it in claims_check.CLAIMS, or add it to NOT_A_RESULT with a reason.")
+        print(
+            "\nFix: pin each to the selector that produces it in claims_check.CLAIMS, or add it to NOT_A_RESULT with a reason."
+        )
         return 1
     return 0
 

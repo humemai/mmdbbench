@@ -65,7 +65,14 @@ CELLS = [
     ("B", "read mostly", "read 0.95, update 0.05", "zipfian", "measured, designed", (1, 2)),
     ("C", "read only", "read 1", "zipfian", "measured, designed", (1,)),
     ("D", "read latest", "read 0.95, insert 0.05", "latest", "measured, designed", (1, 3)),
-    ("E", "short ranges", "scan 0.95, insert 0.05, scans of up to 100 records, uniform length", "zipfian", "measured, designed", (3, 4)),
+    (
+        "E",
+        "short ranges",
+        "scan 0.95, insert 0.05, scans of up to 100 records, uniform length",
+        "zipfian",
+        "measured, designed",
+        (3, 4),
+    ),
     ("F", "read-modify-write", "read 0.5, read-modify-write 0.5", "zipfian", "measured, designed", (1, 5)),
 ]
 BY_ID = {c[0]: dict(zip(("id", "name", "mix", "distribution", "evidence", "queries"), c)) for c in CELLS}
@@ -296,7 +303,9 @@ def client_main(t, plan, open_session, barrier, acked, seed, kinds, keep_answers
             barrier.abort()
         except Exception:
             pass
-        out.put((t, {"error": f"{type(e).__name__}: {e}"[:500], "secondary": isinstance(e, threading.BrokenBarrierError)}))
+        out.put(
+            (t, {"error": f"{type(e).__name__}: {e}"[:500], "secondary": isinstance(e, threading.BrokenBarrierError)})
+        )
     finally:
         if sess is not None:
             sess.close()
@@ -329,14 +338,21 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode):
     if mode == "threads":
         acked, barrier, out = bytearray(n), threading.Barrier(clients), queue.Queue()
         workers = [
-            threading.Thread(target=client_main, args=(t, plans[t], eng.session, barrier, acked, seed, kinds, keep_answers, out)) for t in range(clients)
+            threading.Thread(
+                target=client_main, args=(t, plans[t], eng.session, barrier, acked, seed, kinds, keep_answers, out)
+            )
+            for t in range(clients)
         ]
     else:
         ctx = multiprocessing.get_context("spawn")
         acked, barrier, out = ctx.RawArray("b", n), ctx.Barrier(clients), ctx.Queue()
         spec = eng.client_spec()
         workers = [
-            ctx.Process(target=process_entry, args=(t, plans[t], spec, barrier, acked, seed, kinds, keep_answers, out, os.getpid()), daemon=True)
+            ctx.Process(
+                target=process_entry,
+                args=(t, plans[t], spec, barrier, acked, seed, kinds, keep_answers, out, os.getpid()),
+                daemon=True,
+            )
             for t in range(clients)
         ]
     for w in workers:
@@ -356,7 +372,10 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode):
                 results[t] = payload
             except queue.Empty:
                 for t in gone:
-                    results[t] = {"error": f"client {t} ended without a result (exit code {getattr(workers[t], 'exitcode', None)})", "secondary": False}
+                    results[t] = {
+                        "error": f"client {t} ended without a result (exit code {getattr(workers[t], 'exitcode', None)})",
+                        "secondary": False,
+                    }
                 acked_all(acked)
     for w in workers:
         w.join()
@@ -397,7 +416,12 @@ def run_workload(eng, cell, forms, trace, oracle, seed, row):
     ok_state, note_state = oracle.check_state(eng.rows(), clients == 1)
     allv = sorted(x for v in lat.values() for x in v)
     per = {
-        k: {"n": len(v), "median_ms": statistics.median(v) * 1000, "p95_ms": percentile(sorted(v), 0.95) * 1000, "p99_ms": percentile(sorted(v), 0.99) * 1000}
+        k: {
+            "n": len(v),
+            "median_ms": statistics.median(v) * 1000,
+            "p95_ms": percentile(sorted(v), 0.95) * 1000,
+            "p99_ms": percentile(sorted(v), 0.99) * 1000,
+        }
         for k, v in lat.items()
         if v
     }
@@ -447,9 +471,23 @@ def execute(cell, eng, store, run_dir, forms, trace, oracle, claim_cpus, emit, s
             return
         f = workload_forms(forms, letter)
         if not f.get("form"):
-            row.update({"outcome": f.get("outcome", "not run"), "error": f.get("error", "no form was qualified"), "tried": f.get("tried"), "metrics": {}})
+            row.update(
+                {
+                    "outcome": f.get("outcome", "not run"),
+                    "error": f.get("error", "no form was qualified"),
+                    "tried": f.get("tried"),
+                    "metrics": {},
+                }
+            )
             return
-        row.update({"form": f["form"], "form_outcome": f["outcome"], "trace_sha256": trace.header.get("sha256"), "distribution": trace.header["distribution"]})
+        row.update(
+            {
+                "form": f["form"],
+                "form_outcome": f["outcome"],
+                "trace_sha256": trace.header.get("sha256"),
+                "distribution": trace.header["distribution"],
+            }
+        )
         run_workload(eng, cell, f, trace, oracle, seed, row)
         row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 
@@ -491,7 +529,12 @@ def qualify_kind(eng, kind, recordcount, classify, seed=data.SEED):
                 start = data.key_name(2)
                 res = fn(start, 5)
                 keys = [x for x, _ in res]
-                ok = len(res) == 5 and keys == sorted(keys) and keys[0] == start and all(data.check_record(x, rec, seed)[0] for x, rec in res)
+                ok = (
+                    len(res) == 5
+                    and keys == sorted(keys)
+                    and keys[0] == start
+                    and all(data.check_record(x, rec, seed)[0] for x, rec in res)
+                )
                 note = f"{len(res)} records"
             else:
                 key, v = data.key_name(3), data.value(data.key_name(3), f, QUAL_VERSION + k, seed)

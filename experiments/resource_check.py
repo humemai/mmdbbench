@@ -94,7 +94,12 @@ def _num(v):
 
 def failed(r):
     rc = r.get("rc")
-    return bool(r.get("error")) or rc not in (None, "", 0, "0", 0.0, "0.0") or str(r.get("oom_killed")) == "True" or str(r.get("server_oom_killed")) == "True"
+    return (
+        bool(r.get("error"))
+        or rc not in (None, "", 0, "0", 0.0, "0.0")
+        or str(r.get("oom_killed")) == "True"
+        or str(r.get("server_oom_killed")) == "True"
+    )
 
 
 def disk(r):
@@ -139,12 +144,23 @@ def check(rows):
         note = r.get("disk_note")
         if "disk" not in SKIP_LANES.get(lane, ()):
             if d is not None and d < 0:
-                flags.append(Flag("NEGATIVE", key, r.get("backend"), "disk", round(d, 1), f"rep {r.get('rep')}" + (f"; {note}" if note else "")))
+                flags.append(
+                    Flag(
+                        "NEGATIVE",
+                        key,
+                        r.get("backend"),
+                        "disk",
+                        round(d, 1),
+                        f"rep {r.get('rep')}" + (f"; {note}" if note else ""),
+                    )
+                )
             if "server_pre_disk" in r and "rc=0" not in str(r.get("server_pre_disk")):
                 if str(r.get("server_disk_settled")) == "False" and d is None:
                     # The freeze blanked this row's disk reading on purpose (PAGE-SPEC 4a rule 3) and, with it, every field named *disk*,
                     # `server_pre_disk` included; there is no reading left for the pre-disk step to vouch for (humemai/mmdbbench#65).
-                    not_checked["the disk reading was blanked as unsettled by the freeze (its pre-disk step is blanked with it)"] += 1
+                    not_checked[
+                        "the disk reading was blanked as unsettled by the freeze (its pre-disk step is blanked with it)"
+                    ] += 1
                 else:
                     flags.append(
                         Flag(
@@ -153,7 +169,8 @@ def check(rows):
                             r.get("backend"),
                             "disk",
                             d if d is None else round(d, 1),
-                            f"rep {r.get('rep')}, pre-disk step: {str(r.get('server_pre_disk'))[:80]!r}" + (f"; {note}" if note else ""),
+                            f"rep {r.get('rep')}, pre-disk step: {str(r.get('server_pre_disk'))[:80]!r}"
+                            + (f"; {note}" if note else ""),
                         )
                     )
     for key, bes in groups.items():
@@ -165,7 +182,9 @@ def check(rows):
                 vals = [v for v in (fn(r) for r in rs) if v is not None]
                 if vals:
                     med[be] = statistics.median(vals)
-                    notes[be] = next((r["disk_note"] for r in rs if r.get("disk_note")), None) if metric == "disk" else None
+                    notes[be] = (
+                        next((r["disk_note"] for r in rs if r.get("disk_note")), None) if metric == "disk" else None
+                    )
             # THREE ENGINES, NOT THREE ARMS. ArcadeDB's embedded and served arms (and the PQ and int8 siblings of any engine)
             # are one engine measured twice; counted as peers they outvote the group, and a JVM engine's two arms then
             # make an in-process Rust or C engine read as far below "the others" (SurrealDB's lifecycle memory against

@@ -71,11 +71,18 @@ def cmd_prepare(a):
     os.makedirs(a.work, exist_ok=True)
     ws = tpch.workset(os.path.join(a.data_root, "data"), os.path.join(a.data_root, "updates"))
     json.dump(ws, open(p(a.work, "workset.json"), "w"))
-    json.dump({"manifest": path, "manifest_sha256": core.sha256_file(path), "scale": scale_tag(m)}, open(p(a.work, "inputs_used.json"), "w"))
+    json.dump(
+        {"manifest": path, "manifest_sha256": core.sha256_file(path), "scale": scale_tag(m)},
+        open(p(a.work, "inputs_used.json"), "w"),
+    )
     print(
         "prepared",
         {
-            k: (len(v[1]) if isinstance(v, (list, tuple)) and len(v) == 2 and isinstance(v[0], list) else (len(v) if isinstance(v, list) else v))
+            k: (
+                len(v[1])
+                if isinstance(v, (list, tuple)) and len(v) == 2 and isinstance(v[0], list)
+                else (len(v) if isinstance(v, list) else v)
+            )
             for k, v in ws.items()
         },
     )
@@ -83,7 +90,9 @@ def cmd_prepare(a):
 
 
 def make_engine(name, a, durability=None):
-    return engines.ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability or getattr(a, "durability", engines.CLASS_BOUNDED))
+    return engines.ENGINES[name](
+        cpus=a.cpus, mem_gb=a.mem_gb, durability=durability or getattr(a, "durability", engines.CLASS_BOUNDED)
+    )
 
 
 def cmd_load(a):
@@ -159,19 +168,38 @@ def cmd_qualify(a):
                 last_err = err
                 continue
             if ref is None and a.backend == "duckdb":
-                json.dump([[str(v) if v is not None else None for v in r] for r in rows], open(os.path.join(ref_dir, f"q{n}.json"), "w"))
+                json.dump(
+                    [[str(v) if v is not None else None for v in r] for r in rows],
+                    open(os.path.join(ref_dir, f"q{n}.json"), "w"),
+                )
                 ref, src = cells.reference(n, answers_dir, ref_dir)
             ok, note = cells.check_answer(rows, ref)
-            tried.append({"form": form, "status": "ok" if ok else ("wrong" if ok is False else "no reference"), "note": note, "rows": len(rows)})
+            tried.append(
+                {
+                    "form": form,
+                    "status": "ok" if ok else ("wrong" if ok is False else "no reference"),
+                    "note": note,
+                    "rows": len(rows),
+                }
+            )
             if ok:
                 chosen = form
                 break
             kinds.add("wrong")
         if chosen:
-            forms[key] = {"form": chosen, "outcome": "answered" if chosen == "suite" else "rewrite", "tried": tried, "reference": src}
+            forms[key] = {
+                "form": chosen,
+                "outcome": "answered" if chosen == "suite" else "rewrite",
+                "tried": tried,
+                "reference": src,
+            }
         else:
             noref = any(t["status"] == "no reference" for t in tried)
-            outcome = "not run" if noref else ("wrong" if "wrong" in kinds else ("cannot express" if kinds == {"syntax"} else "error"))
+            outcome = (
+                "not run"
+                if noref
+                else ("wrong" if "wrong" in kinds else ("cannot express" if kinds == {"syntax"} else "error"))
+            )
             if noref:
                 last_err = "no reference answer for this query"
             forms[key] = {"outcome": outcome, "error": last_err, "tried": tried}
@@ -206,7 +234,17 @@ def cmd_run_one(a):
             os._exit(0)
 
     cells.execute(
-        cell, eng, p(a.work, "store", cell["backend"]), a.run_dir, forms, qs, ws, os.path.join(a.data_root, "answers"), p(a.work, "ref"), a.claim_cpus, emit
+        cell,
+        eng,
+        p(a.work, "store", cell["backend"]),
+        a.run_dir,
+        forms,
+        qs,
+        ws,
+        os.path.join(a.data_root, "answers"),
+        p(a.work, "ref"),
+        a.claim_cpus,
+        emit,
     )
     import shutil
 
@@ -251,14 +289,21 @@ def cmd_solo(a):
     cs = study_cells(a)
     ctx = mkctx(a)
     driver.static_rows(ctx, [(c, f) for c, f in cs if c["lane"] == cells.LANE_OLAP and not f.get("form")])
-    driver.solo_pass(ctx, [(c, c["lane"] != cells.LANE_OLAP or bool(f.get("form"))) for c, f in cs], reps=a.reps, check_reps=core.CHECK_RUNS)
+    driver.solo_pass(
+        ctx,
+        [(c, c["lane"] != cells.LANE_OLAP or bool(f.get("form"))) for c, f in cs],
+        reps=a.reps,
+        check_reps=core.CHECK_RUNS,
+    )
     return 0
 
 
 def cmd_plan(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     stats = core.plan_stats(
-        analyze.solo_stats(rows), lambda: [core.cell_id(c) for c, _ in study_cells(a)], getattr(a, "peak_fallback_gb", None)
+        analyze.solo_stats(rows),
+        lambda: [core.cell_id(c) for c, _ in study_cells(a)],
+        getattr(a, "peak_fallback_gb", None),
     )  # the check cell is solo only
     sched = core.build_schedule(stats)
     probs = core.schedule_check(sched)
@@ -287,7 +332,11 @@ def cmd_import_solo(a):
         return 2
     path = p(a.work, "rows.jsonl")
     have = {r.get("run_id") for r in core.read_rows(path)} if os.path.exists(path) else set()
-    keep = [r for r in analyze.valid(core.read_rows(a.source), "solo") if r.get("role") == "data" and r.get("run_id") not in have]
+    keep = [
+        r
+        for r in analyze.valid(core.read_rows(a.source), "solo")
+        if r.get("role") == "data" and r.get("run_id") not in have
+    ]
     for r in keep:
         core.append_row(path, dict(r, reused_from=a.source_sha256[:16]))
     print(f"imported {len(keep)} solo rows of {len({core.cell_id(r) for r in keep})} cells from {a.source_sha256[:16]}")
@@ -296,7 +345,9 @@ def cmd_import_solo(a):
 
 def cmd_analyze(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
-    sched = json.load(open(p(a.work, "schedule.json"))) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
+    sched = (
+        json.load(open(p(a.work, "schedule.json"))) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
+    )
     v = analyze.verdicts(rows, sched.get("classes"))
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
     open(p(a.work, "verdicts.md"), "w").write(analyze.table(v))
@@ -357,7 +408,12 @@ def cmd_txncheck(a):
         out["transaction_rollback"] = {"status": "error", "error": f"{type(e).__name__}: {e}"[:400]}
     finally:
         eng.close()
-    print(a.backend, "transaction_rollback", out["transaction_rollback"]["status"], out["transaction_rollback"].get("error", ""))
+    print(
+        a.backend,
+        "transaction_rollback",
+        out["transaction_rollback"]["status"],
+        out["transaction_rollback"].get("error", ""),
+    )
     json.dump(out, open(p(a.work, f"capabilities_{a.backend}.txn.json"), "w"), indent=1, default=str)
     return 1 if out["transaction_rollback"]["status"] == "error" else 0
 
@@ -367,7 +423,15 @@ def cmd_durability(a):
     os.makedirs(a.work, exist_ok=True)
     out = cells.durability_check(a.backend, a.cpus, a.work, a.commits)
     json.dump(out, open(p(a.work, f"durability_{a.backend}.json"), "w"), indent=1, default=str)
-    return 1 if any(not v.get("settings_ok", True) or v.get("sync_check", {}).get("status") == "failed" for v in out.values() if isinstance(v, dict)) else 0
+    return (
+        1
+        if any(
+            not v.get("settings_ok", True) or v.get("sync_check", {}).get("status") == "failed"
+            for v in out.values()
+            if isinstance(v, dict)
+        )
+        else 0
+    )
 
 
 def cmd_smoke_data(a):
@@ -378,10 +442,18 @@ def cmd_smoke_data(a):
     os.makedirs(p(data, "data"), exist_ok=True)
     os.makedirs(p(data, "updates"), exist_ok=True)
     os.makedirs(p(data, "queries-validation"), exist_ok=True)
-    env = dict(os.environ, DSS_PATH=p(data, "data"), DSS_QUERY=os.path.join(a.dbgen_dir, "queries"), DSS_CONFIG=a.dbgen_dir)
+    env = dict(
+        os.environ, DSS_PATH=p(data, "data"), DSS_QUERY=os.path.join(a.dbgen_dir, "queries"), DSS_CONFIG=a.dbgen_dir
+    )
     pre = ["taskset", "-c", a.solo_cpus]
     sf = str(a.sf)
-    subprocess.run(pre + [os.path.join(a.dbgen_dir, "dbgen"), "-f", "-s", sf], cwd=a.dbgen_dir, env=env, check=True, capture_output=True)
+    subprocess.run(
+        pre + [os.path.join(a.dbgen_dir, "dbgen"), "-f", "-s", sf],
+        cwd=a.dbgen_dir,
+        env=env,
+        check=True,
+        capture_output=True,
+    )
     subprocess.run(
         pre + [os.path.join(a.dbgen_dir, "dbgen"), "-f", "-s", sf, "-U", "2"],
         cwd=a.dbgen_dir,
@@ -391,7 +463,12 @@ def cmd_smoke_data(a):
     )
     for n in range(1, 23):
         out = subprocess.run(
-            [os.path.join(a.dbgen_dir, "qgen"), "-d", "-s", sf, str(n)], cwd=a.dbgen_dir, env=env, check=True, capture_output=True, text=True
+            [os.path.join(a.dbgen_dir, "qgen"), "-d", "-s", sf, str(n)],
+            cwd=a.dbgen_dir,
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
         ).stdout
         open(p(data, "queries-validation", f"q{n}.sql"), "w").write(out)
     rels = [f"data/{t}.tbl" for t in tpch.LOAD_ORDER] + [f"queries-validation/q{n}.sql" for n in range(1, 23)]
@@ -414,7 +491,9 @@ def parser():
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def common(sp, study=False):
-        sp.add_argument("--data-root", required=True, help="a dbgen output folder: data/, queries-validation/, answers/, updates/")
+        sp.add_argument(
+            "--data-root", required=True, help="a dbgen output folder: data/, queries-validation/, answers/, updates/"
+        )
         sp.add_argument("--work", required=True, help="the study folder: stores, forms, rows, schedule, verdicts")
         sp.add_argument("--manifest", default=None, help="inputs manifest (default: inputs_small.json of this folder)")
         sp.add_argument("--cpus", default="0-5")
@@ -428,8 +507,18 @@ def parser():
                 default=None,
                 help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)",
             )
-            sp.add_argument("--budget-gb", type=float, default=None, help="parallel: the memory budget of the host in GiB, no default")
-            sp.add_argument("--margin-mb", type=int, default=None, help="parallel: MiB added to the solo peak of a cell for its memory need, no default")
+            sp.add_argument(
+                "--budget-gb",
+                type=float,
+                default=None,
+                help="parallel: the memory budget of the host in GiB, no default",
+            )
+            sp.add_argument(
+                "--margin-mb",
+                type=int,
+                default=None,
+                help="parallel: MiB added to the solo peak of a cell for its memory need, no default",
+            )
             sp.add_argument(
                 "--peak-fallback-gb",
                 type=float,
@@ -439,7 +528,11 @@ def parser():
             sp.add_argument("--no-cgroup", action="store_true", help="smoke only: no cgroup memory limit per run")
             sp.add_argument("--nice", type=int, default=None)
             sp.add_argument("--run-name", default="unnamed")
-            sp.add_argument("--allow-foreign", action="store_true", help="smoke only: do not void runs for containers of other users")
+            sp.add_argument(
+                "--allow-foreign",
+                action="store_true",
+                help="smoke only: do not void runs for containers of other users",
+            )
             sp.add_argument("--gate-wait-s", type=int, default=900)
 
     s = sub.add_parser("check-data")

@@ -49,7 +49,9 @@ def test_the_build_script_pins_the_driver_at_the_harness_pin_and_leaves_the_clie
     m = re.search(r'^ARCADEDB_DRIVER_PKGS="([^"]+)"', BUILD, re.M)
     assert m, "build_images.sh has no ARCADEDB_DRIVER_PKGS"
     specs = m.group(1).split()
-    assert all(re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*==[0-9][A-Za-z0-9_.+-]*", s) for s in specs), specs  # everything pinned with ==
+    assert all(re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*==[0-9][A-Za-z0-9_.+-]*", s) for s in specs), (
+        specs
+    )  # everything pinned with ==
     pins = _pins(m.group(1))
     assert pins["arcadedb-driver"] == lean_http.OFFICIAL_PIN == "0.4.0"
     for dep in ("httpx", "httpcore", "h11", "anyio", "websockets", "attrs", "typing-extensions"):
@@ -67,7 +69,10 @@ def test_the_layer_builds_from_the_unchanged_client_image_after_it():
     assert "docker build -q -t dbbench:client-arcadedb" in BUILD and "-f Dockerfile.client-arcadedb" in BUILD
     default = re.search(r"\[ \$\{#targets\[@\]\} -eq 0 \] && targets=\(([^)]*)\)", BUILD).group(1).split()
     assert default.index("client") < default.index("client-arcadedb")
-    assert sorted(["client-arcadedb", "client"]) == ["client", "client-arcadedb"]  # the stage scripts pass a sorted list
+    assert sorted(["client-arcadedb", "client"]) == [
+        "client",
+        "client-arcadedb",
+    ]  # the stage scripts pass a sorted list
 
 
 def test_building_the_layer_runs_one_build_for_it_and_none_for_dbbench_client(tmp_path):
@@ -82,8 +87,12 @@ def test_building_the_layer_runs_one_build_for_it_and_none_for_dbbench_client(tm
     (bindir / "docker").write_text('#!/bin/sh\necho "$@" >> "' + str(log) + '"\n')
     (bindir / "docker").chmod(0o755)
     env = {"PATH": f"{bindir}:{os.environ['PATH']}", "HOME": str(tmp_path)}
-    r = subprocess.run(["bash", str(work / "build_images.sh"), "client-arcadedb"], cwd=work, env=env, capture_output=True, text=True)
+    r = subprocess.run(
+        ["bash", str(work / "build_images.sh"), "client-arcadedb"], cwd=work, env=env, capture_output=True, text=True
+    )
     assert r.returncode == 0, r.stderr
     builds = [ln for ln in log.read_text().splitlines() if ln.startswith("build ")]
-    assert len(builds) == 1 and "-t dbbench:client-arcadedb " in builds[0] and "-f Dockerfile.client-arcadedb" in builds[0]
+    assert (
+        len(builds) == 1 and "-t dbbench:client-arcadedb " in builds[0] and "-f Dockerfile.client-arcadedb" in builds[0]
+    )
     assert f"DRIVER_PACKAGES=arcadedb-driver=={lean_http.OFFICIAL_PIN} " in builds[0]

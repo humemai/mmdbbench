@@ -31,9 +31,13 @@ def run(args, tmp_path=None, env_extra=None, drop=()):
     if tmp_path is not None:
         wheel = tmp_path / WHEEL
         wheel.write_bytes(b"not a real wheel, only its name and sha256 are read")
-        env.update(ARCADEDB_WHEEL=str(wheel), ARCADEDB_SERVER_IMAGE="arcadedb-c25:e85469273", ARCADEDB_ENGINE_COMMIT=COMMIT)
+        env.update(
+            ARCADEDB_WHEEL=str(wheel), ARCADEDB_SERVER_IMAGE="arcadedb-c25:e85469273", ARCADEDB_ENGINE_COMMIT=COMMIT
+        )
     env.update(env_extra or {})
-    return subprocess.run([sys.executable, str(HERE / "make_2611_stages.py")] + args, cwd=HERE, env=env, capture_output=True, text=True)
+    return subprocess.run(
+        [sys.executable, str(HERE / "make_2611_stages.py")] + args, cwd=HERE, env=env, capture_output=True, text=True
+    )
 
 
 def waits(path):
@@ -147,7 +151,11 @@ def test_the_composed_embedded_arm_runs_in_tier_1_cross_model_beside_the_served_
     names = G.stage_backends(e2[0])
     assert names.index(arm) == names.index("composed_qdrant_neo4j") + 1
     cells = {(c.workload, c.scale, c.cls) for c in G.stage_cells(e2[0]) if c.backend == arm}
-    assert cells == {(w, sc, cl) for sc in ("e2", "e2_500k") for w, cl in (("hybrid", "relaxed"), ("hybrid", "strict"), ("atomicity", "relaxed"))}
+    assert cells == {
+        (w, sc, cl)
+        for sc in ("e2", "e2_500k")
+        for w, cl in (("hybrid", "relaxed"), ("hybrid", "strict"), ("atomicity", "relaxed"))
+    }
     # in every pass of Tier 1, and in no stage of Tier 2
     assert sorted(p for s, p in plan if arm in G.stage_backends(s)) == [1, 2, 3]
     assert all(G.stage_tier(s) == 1 for s, _p in plan if arm in G.stage_backends(s))
@@ -234,7 +242,10 @@ def test_release_mode_refuses_without_the_digests():
 
 def test_release_mode_writes_the_pair_install_and_arcadedb_only_stages(tmp_path):
     out = tmp_path / "rel"
-    r = run(_release_args() + ["--after", "qS12", "--status-file", "none", "--id-prefix", "qT", "--lanes", "graph,dense", "--out", str(out)])
+    r = run(
+        _release_args()
+        + ["--after", "qS12", "--status-file", "none", "--id-prefix", "qT", "--lanes", "graph,dense", "--out", str(out)]
+    )
     assert r.returncode == 0, r.stdout[-500:] + r.stderr[-500:]
     pair = (out / "qT00.sh").read_text()
     assert DIGEST in pair and WSHA in pair and "build_matched_pair.sh" in pair and waits(out / "qT00.sh") == ["qS12"]
@@ -280,8 +291,14 @@ def test_a_comparator_only_stage_guards_the_wheel_it_bakes_and_nothing_of_the_ar
         # what the image build needs: the pinned wheel at its path with its sha256, exported BEFORE build_images.sh
         for g in WHEEL_GUARDS:
             assert g in t, (f.name, g)
-        assert t.index("is not the wheel this chain was generated for") < t.index("export ARCADEDB_WHEEL=") < t.index("./build_images.sh")
-        assert re.search(r'^export ARCADEDB_WHEEL="\$W" ARCADEDB_SERVER_IMAGE="arcadedb-c25:e85469273"$', t, re.M), f.name
+        assert (
+            t.index("is not the wheel this chain was generated for")
+            < t.index("export ARCADEDB_WHEEL=")
+            < t.index("./build_images.sh")
+        )
+        assert re.search(r'^export ARCADEDB_WHEEL="\$W" ARCADEDB_SERVER_IMAGE="arcadedb-c25:e85469273"$', t, re.M), (
+            f.name
+        )
         # what concerns the ArcadeDB arms themselves
         for g in PAIR_GUARDS:
             assert g not in t, (f.name, g)
@@ -302,16 +319,26 @@ def test_an_arcadedb_release_stage_keeps_every_guard_of_the_pair(tmp_path):
         for g in PAIR_GUARDS + WHEEL_GUARDS:
             assert g in t, (f.name, g)
         assert re.findall(r"^BENCH_ALLOW_DEV=0 \./build_images\.sh (.*?) >>", t, re.M)[0].split()[0] == "arcadedb"
-        assert t.index("is not the wheel this chain was generated for") < t.index("./build_images.sh") < t.index("pair unverified")
+        assert (
+            t.index("is not the wheel this chain was generated for")
+            < t.index("./build_images.sh")
+            < t.index("pair unverified")
+        )
 
 
 def test_the_lint_demands_the_pair_guards_exactly_where_an_arcadedb_arm_runs(tmp_path):
     base = 'export BENCH_INSTRUMENT=2026-11\nRF="runs_page_${PIN}_2611.jsonl"\n'
     wheel = "is not the wheel this chain was generated for\n"
-    guards = wheel + "wheels in dist/\nABORT: no server image\nABORT: dbbench:arcadedb carries wheel\nABORT: pair unverified at the pin\n"
+    guards = (
+        wheel
+        + "wheels in dist/\nABORT: no server image\nABORT: dbbench:arcadedb carries wheel\nABORT: pair unverified at the pin\n"
+    )
     gate = f"ABORT: no {G.GO_ARCADEDB_MARKER} (go-arcadedb-2611)\n"
     assert G.lint_draft(base + 'BACKENDS="arcadedb_graph_embedded"\n' + guards + gate, "s.sh") == []
-    assert any("go-arcadedb-2611 gate" in p for p in G.lint_draft(base + 'BACKENDS="arcadedb_graph_embedded"\n' + guards, "s.sh"))
+    assert any(
+        "go-arcadedb-2611 gate" in p
+        for p in G.lint_draft(base + 'BACKENDS="arcadedb_graph_embedded"\n' + guards, "s.sh")
+    )
     assert G.lint_draft(base + 'BACKENDS="arcadedb_graph_embedded"\n' + wheel, "s.sh")
     assert G.lint_draft(base + 'BACKENDS="duckpgq_graph"\n' + wheel, "s.sh") == []
     assert G.lint_draft(base + 'BACKENDS="duckpgq_graph"\n', "s.sh")
@@ -333,7 +360,9 @@ def test_the_all_done_trap_is_set_before_the_first_guard_that_can_abort(drafts, 
         m = _abort_trap(t)
         assert m, f.name
         assert m.start() < t.index("$ID ABORT"), f.name
-        assert t.index('ALL-DONE" "$S"') < m.start() if "while ! grep -qx" in t else True  # set after the wait, never inside it
+        assert (
+            t.index('ALL-DONE" "$S"') < m.start() if "while ! grep -qx" in t else True
+        )  # set after the wait, never inside it
 
 
 def test_a_pre_start_abort_writes_the_marker_so_the_chain_goes_on(tmp_path):
@@ -342,7 +371,13 @@ def test_a_pre_start_abort_writes_the_marker_so_the_chain_goes_on(tmp_path):
     assert r.returncode == 0, r.stdout[-400:] + r.stderr[-400:]
     home = tmp_path / "home"
     home.mkdir()  # no repo here: the first guard (git pull) fails, long before the START line
-    p = subprocess.run(["bash", str(out / "qS01.sh")], env={"HOME": str(home), "PATH": os.environ["PATH"]}, capture_output=True, text=True, timeout=60)
+    p = subprocess.run(
+        ["bash", str(out / "qS01.sh")],
+        env={"HOME": str(home), "PATH": os.environ["PATH"]},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     assert p.returncode == 1
     lines = (home / "STATUS.txt").read_text().splitlines()
     assert "qS01 ABORT: pull" in lines[0] and "START" not in "".join(lines)
@@ -353,13 +388,20 @@ def test_the_arcadedb_chain_is_gated_on_the_go_marker_and_the_comparators_are_no
     """DBBench: one ArcadeDB version per host. The ArcadeDB arms start only once CURRENT_PIN is 26.11.1, which the user or the agent
     says by touching the marker file; the comparator chain does not depend on the version and carries no gate."""
     out = tmp_path / "rel"
-    r = run(_release_args() + ["--after", "qS12", "--status-file", "none", "--id-prefix", "qT", "--lanes", "graph,dense", "--out", str(out)])
+    r = run(
+        _release_args()
+        + ["--after", "qS12", "--status-file", "none", "--id-prefix", "qT", "--lanes", "graph,dense", "--out", str(out)]
+    )
     assert r.returncode == 0, r.stdout[-500:] + r.stderr[-500:]
     pair = (out / "qT00.sh").read_text()
     marker = G.GO_ARCADEDB_MARKER
     assert marker.endswith("conf/go-arcadedb-2611")
     # the pair install waits for the comparator chain, THEN for the marker, and only then sets the ALL-DONE trap: a killed waiter hands nothing on
-    i_after, i_go, i_trap = pair.index('grep -qx "qS12 ALL-DONE"'), pair.index('while [ ! -f "$GO" ]'), pair.index("trap 'echo")
+    i_after, i_go, i_trap = (
+        pair.index('grep -qx "qS12 ALL-DONE"'),
+        pair.index('while [ ! -f "$GO" ]'),
+        pair.index("trap 'echo"),
+    )
     assert i_after < i_go < i_trap and f'GO="{marker}"' in pair
     assert "touch it when the benchmark pin" in pair
     # every ArcadeDB lane stage aborts without the marker (after the trap, so the abort still hands on) and lints clean
@@ -371,7 +413,10 @@ def test_the_arcadedb_chain_is_gated_on_the_go_marker_and_the_comparators_are_no
     # a pair install or an ArcadeDB stage without the gate is a lint problem, and a comparator stage with it is too
     assert any("go-arcadedb-2611" in p for p in G.lint_draft(pair.replace("go-arcadedb-2611", "x"), "qT00.sh"))
     lane = (out / "qT01.sh").read_text()
-    assert any("no go-arcadedb-2611 gate" in p for p in G.lint_draft(lane.replace(f"ABORT: no {marker}", "ABORT: no x"), "qT01.sh"))
+    assert any(
+        "no go-arcadedb-2611 gate" in p
+        for p in G.lint_draft(lane.replace(f"ABORT: no {marker}", "ABORT: no x"), "qT01.sh")
+    )
 
 
 def test_the_comparator_chain_carries_no_arcadedb_gate(drafts):
@@ -380,7 +425,10 @@ def test_the_comparator_chain_carries_no_arcadedb_gate(drafts):
 
 def test_the_arcadedb_chain_runs_tier_1_passes_1_to_3_in_order(tmp_path):
     out = tmp_path / "rel"
-    r = run(_release_args() + ["--after", "none", "--status-file", "none", "--id-prefix", "qT", "--lanes", "graph", "--out", str(out)])
+    r = run(
+        _release_args()
+        + ["--after", "none", "--status-file", "none", "--id-prefix", "qT", "--lanes", "graph", "--out", str(out)]
+    )
     assert r.returncode == 0, r.stdout[-500:] + r.stderr[-500:]
     passes = [int(m) for f in sorted(out.glob("qT0[1-9]*.sh")) for m in re.findall(r"^PASS=(\d+)", f.read_text(), re.M)]
     assert passes == sorted(passes) and set(passes) == {1, 2, 3}
@@ -390,8 +438,25 @@ def test_the_repetitions_default_to_the_target_and_more_than_it_are_refused(tmp_
     """The owner, 2026-11-14: n=3 is the only plan; the n=4 and n=5 passes are dropped, so no generation asks for them."""
     assert G.DEFAULT_REPS == G.TARGET_REPS == G.MAX_REPS == 3
     for n in ("4", "5"):
-        r = run(["--after", "none", "--status-file", "none", "--reps", n, "--lanes", "graph", "--out", str(tmp_path / ("r" + n))])
-        assert r.returncode != 0 and "--reps must be 1 to 3" in (r.stdout + r.stderr), (n, r.stdout[-300:], r.stderr[-300:])
+        r = run(
+            [
+                "--after",
+                "none",
+                "--status-file",
+                "none",
+                "--reps",
+                n,
+                "--lanes",
+                "graph",
+                "--out",
+                str(tmp_path / ("r" + n)),
+            ]
+        )
+        assert r.returncode != 0 and "--reps must be 1 to 3" in (r.stdout + r.stderr), (
+            n,
+            r.stdout[-300:],
+            r.stderr[-300:],
+        )
 
 
 # ------------------------------------------------------------------------------------ the drafts, byte for byte
@@ -402,26 +467,50 @@ GENERATIONS = {
     # chains under --profile full --second-list are listed below, at every size
     "comparators": (["--after", "qR20", "--status-file", "none"], True),  # engine tiers on, the default
     "comparators-no-tiers": (["--no-tiers", "--after", "qR20", "--status-file", "none"], True),
-    "comparators-paper-3reps": (["--order", "paper", "--reps", "3", "--after", "qR20", "--status-file", "none", "--id-prefix", "qU"], True),
+    "comparators-paper-3reps": (
+        ["--order", "paper", "--reps", "3", "--after", "qR20", "--status-file", "none", "--id-prefix", "qU"],
+        True,
+    ),
     "arcadedb-release": (None, False),
     # The native build's chain, and both chains on `--profile full --second-list`, at every size (the default of --sizes). The stages that `--sizes small` and
     # `--profile final-small` are cut from must not move when those options change (humemai/mmdbbench#136): the lists below are main's output before them.
     "arcadedb-release-native": (
-        _release_args(**{"--wheel-name": NATIVE_REL_WHEEL, "--wheel-url": "https://files.pythonhosted.org/packages/x/" + NATIVE_REL_WHEEL})
+        _release_args(
+            **{
+                "--wheel-name": NATIVE_REL_WHEEL,
+                "--wheel-url": "https://files.pythonhosted.org/packages/x/" + NATIVE_REL_WHEEL,
+            }
+        )
         + ["--after", "none", "--id-prefix", "qN"],
         False,
     ),
-    "arcadedb-release-full-second": (_release_args() + ["--after", "none", "--id-prefix", "qV", "--profile", "full", "--second-list"], False),
+    "arcadedb-release-full-second": (
+        _release_args() + ["--after", "none", "--id-prefix", "qV", "--profile", "full", "--second-list"],
+        False,
+    ),
     "arcadedb-release-native-full-second": (
-        _release_args(**{"--wheel-name": NATIVE_REL_WHEEL, "--wheel-url": "https://files.pythonhosted.org/packages/x/" + NATIVE_REL_WHEEL})
+        _release_args(
+            **{
+                "--wheel-name": NATIVE_REL_WHEEL,
+                "--wheel-url": "https://files.pythonhosted.org/packages/x/" + NATIVE_REL_WHEEL,
+            }
+        )
         + ["--after", "none", "--id-prefix", "qN", "--profile", "full", "--second-list"],
         False,
     ),
     # The two chains of the final pass (humemai/mmdbbench#136, #137): `--profile final-small`, the small sizes of every table, with the restart stages and the e4 stage that
     # no other profile has. Every case above is main's output from before those stages: adding them must not move one of its lines.
-    "arcadedb-release-final-small": (_release_args() + ["--after", "none", "--id-prefix", "qF", "--profile", "final-small"], False),
+    "arcadedb-release-final-small": (
+        _release_args() + ["--after", "none", "--id-prefix", "qF", "--profile", "final-small"],
+        False,
+    ),
     "arcadedb-release-native-final-small": (
-        _release_args(**{"--wheel-name": NATIVE_REL_WHEEL, "--wheel-url": "https://files.pythonhosted.org/packages/x/" + NATIVE_REL_WHEEL})
+        _release_args(
+            **{
+                "--wheel-name": NATIVE_REL_WHEEL,
+                "--wheel-url": "https://files.pythonhosted.org/packages/x/" + NATIVE_REL_WHEEL,
+            }
+        )
         + ["--after", "none", "--id-prefix", "qG", "--profile", "final-small"],
         False,
     ),
@@ -470,7 +559,9 @@ def test_the_stages_run_from_this_repository_and_not_from_the_old_one(drafts, tm
 def test_bench_stage_repo_names_the_checkout(tmp_path):
     out = tmp_path / "o"
     r = run(
-        ["--after", "none", "--status-file", "none", "--lanes", "graph", "--out", str(out)], tmp_path, env_extra={"BENCH_STAGE_REPO": "/srv/bench/mmdbbench"}
+        ["--after", "none", "--status-file", "none", "--lanes", "graph", "--out", str(out)],
+        tmp_path,
+        env_extra={"BENCH_STAGE_REPO": "/srv/bench/mmdbbench"},
     )
     assert r.returncode == 0, r.stdout[-600:] + r.stderr[-600:]
     files = sorted(out.glob("*.sh"))
@@ -484,7 +575,11 @@ def test_bench_stage_repo_names_the_checkout(tmp_path):
 
 @pytest.mark.parametrize("bad", ["/x y", "/x;rm -rf y", "../x", "$(id)", "'/x'", "/x/../y"])
 def test_bench_stage_repo_refuses_what_bash_could_read_as_more_than_a_path(bad, tmp_path):
-    r = run(["--after", "none", "--status-file", "none", "--lanes", "graph", "--out", str(tmp_path / "o")], tmp_path, env_extra={"BENCH_STAGE_REPO": bad})
+    r = run(
+        ["--after", "none", "--status-file", "none", "--lanes", "graph", "--out", str(tmp_path / "o")],
+        tmp_path,
+        env_extra={"BENCH_STAGE_REPO": bad},
+    )
     assert r.returncode != 0 and "BENCH_STAGE_REPO" in (r.stdout + r.stderr), (bad, r.stdout[-300:], r.stderr[-300:])
     assert not list((tmp_path / "o").glob("*.sh"))
 
@@ -516,7 +611,17 @@ TIER1 = (
     "duckdb_vss_dense",
     "duckpgq_graph",
 )
-TIER2 = ("memgraph_graph", "memgraph_dense", "neo4j_graph", "neo4j_dense", "qdrant_dense", "qdrant_sparse", "redis_dense", "cratedb_tpc", "timescaledb")
+TIER2 = (
+    "memgraph_graph",
+    "memgraph_dense",
+    "neo4j_graph",
+    "neo4j_dense",
+    "qdrant_dense",
+    "qdrant_sparse",
+    "redis_dense",
+    "cratedb_tpc",
+    "timescaledb",
+)
 
 
 def tiered_plan(reps=5, second=True, tiers=True, order="biggest-last", engines=None):
@@ -530,7 +635,9 @@ def test_every_arm_has_the_tier_the_user_named_and_timescaledb_is_the_exception_
     assert G.tier_table_problems() == []
     assert all(G.tier_of(b) == 1 for b in TIER1), [b for b in TIER1 if G.tier_of(b) != 1]
     assert all(G.tier_of(b) == 2 for b in TIER2), [b for b in TIER2 if G.tier_of(b) != 2]
-    assert G.engine_of("timescaledb") == "postgresql" and G.tier_of("postgres") == 1  # an ARM_TIER entry, not a new engine
+    assert (
+        G.engine_of("timescaledb") == "postgresql" and G.tier_of("postgres") == 1
+    )  # an ARM_TIER entry, not a new engine
     # no registered arm of the subset is left without a tier
     assert all(G.tier_of(b) in (1, 2) for b in G.registered_arms() if not G.is_outside(b))
 
@@ -568,9 +675,14 @@ def test_every_prefix_of_the_schedule_is_a_complete_set_of_equal_replicates():
     last = None
     for k, (s, p) in enumerate(plan):
         t = G.stage_tier(s)
-        if last is not None and last != (t, p):  # a group boundary: every pass the tier has finished holds all of its cells, once
+        if last is not None and last != (
+            t,
+            p,
+        ):  # a group boundary: every pass the tier has finished holds all of its cells, once
             lt, lp = last
-            want = sorted(c for x in stages if G.stage_tier(x) == lt and G.stage_reps(x, 5) >= lp for c in G.stage_cells(x))
+            want = sorted(
+                c for x in stages if G.stage_tier(x) == lt and G.stage_reps(x, 5) >= lp for c in G.stage_cells(x)
+            )
             assert sorted(seen[lt][lp]) == want, (lt, lp)
             assert sorted(seen[lt]) == list(range(1, lp + 1))  # the tier ran passes 1..lp with none skipped
         seen.setdefault(t, {}).setdefault(p, []).extend(G.stage_cells(s))
@@ -583,9 +695,15 @@ def test_all_reps_of_tier_1_up_to_3_run_before_tier_2_starts_and_each_tier_is_re
         passes = [p for s, p in plan if G.stage_tier(s) == t]
         assert passes == sorted(passes) and set(passes) == {1, 2, 3, 4, 5}, t  # pass 1 of the tier, then 2, ... 5
         per_pass = [passes.count(p) for p in range(1, 6)]
-        assert all(a >= b for a, b in zip(per_pass, per_pass[1:]))  # a stage declaring fewer reps drops out of later passes
+        assert all(
+            a >= b for a, b in zip(per_pass, per_pass[1:])
+        )  # a stage declaring fewer reps drops out of later passes
     first2 = next(i for i, (s, _) in enumerate(plan) if G.stage_tier(s) == 2)
-    assert {p for _, p in plan[:first2]} == {1, 2, 3}  # rep 3 of Tier 1 is done before Tier 2 rep 1; rep 4 of Tier 1 is not
+    assert {p for _, p in plan[:first2]} == {
+        1,
+        2,
+        3,
+    }  # rep 3 of Tier 1 is done before Tier 2 rep 1; rep 4 of Tier 1 is not
     after3 = [g for g in groups_of(plan)[6:]]
     assert after3 == [(1, 4), (2, 4), (1, 5), (2, 5)]  # then they alternate
 
@@ -595,7 +713,9 @@ def test_stage_ids_are_unique_consecutive_and_each_stage_waits_on_the_one_before
     ids = [s[0] for s, _ in plan]
     w = 3 if len(plan) > 99 else 2  # the id is as wide as the chain needs: qS01 below 100 stages, qS001 from 100
     assert ids == [f"qS{i:0{w}d}" for i in range(1, len(plan) + 1)] and len(set(ids)) == len(ids)
-    _, plan5 = tiered_plan(reps=5)  # the planner still numbers any chain: at five passes it is 110 stages, three digits, and qS100 sorts after qS11
+    _, plan5 = tiered_plan(
+        reps=5
+    )  # the planner still numbers any chain: at five passes it is 110 stages, three digits, and qS100 sorts after qS11
     ids5 = [s[0] for s, _ in plan5]
     assert len(ids5) > 99 and ids5[0] == "qS001" and ids5 == sorted(ids5) and len(set(ids5)) == len(ids5)
     assert all("[engine tier" in s[1] and "rep pass" in s[1] for s, _ in plan)
@@ -621,8 +741,16 @@ def test_inside_a_tier_the_old_rules_hold_core_first_large_last_biggest_last_and
         assert set(lanes[len(core) :]) <= {"lifecycle", "l3s", "l4"}
         titles = [s[1] for s in one[: len(core)]]
         # a large-tier piece of a lane never comes before a small-tier piece of ANY lane; biggest cells come after the rest
-        large = [i for i, s in enumerate(one[: len(core)]) if any(x in G.LARGE_SCALES for x in s[4]) and "biggest" not in s[1]]
-        small = [i for i, s in enumerate(one[: len(core)]) if not any(x in G.LARGE_SCALES for x in s[4]) and "biggest" not in s[1]]
+        large = [
+            i
+            for i, s in enumerate(one[: len(core)])
+            if any(x in G.LARGE_SCALES for x in s[4]) and "biggest" not in s[1]
+        ]
+        small = [
+            i
+            for i, s in enumerate(one[: len(core)])
+            if not any(x in G.LARGE_SCALES for x in s[4]) and "biggest" not in s[1]
+        ]
         assert not large or not small or max(small) < min(large), titles
         big = [i for i, s in enumerate(one[: len(core)]) if "biggest" in s[1]]
         assert not big or min(big) > max(large + small)
@@ -686,7 +814,10 @@ def test_the_check_catches_a_wrong_order_a_skipped_pass_a_split_pass_a_mixed_sta
     stages, plan = tiered_plan()
     i = next(k for k, (s, _) in enumerate(plan) if G.stage_tier(s) == 2)
     swapped = list(plan)
-    swapped[i - 1], swapped[i] = swapped[i], swapped[i - 1]  # the last stage of T1 pass 3 trades places with the first of T2 pass 1
+    swapped[i - 1], swapped[i] = (
+        swapped[i],
+        swapped[i - 1],
+    )  # the last stage of T1 pass 3 trades places with the first of T2 pass 1
     bad = G.plan_problems(stages, 5, swapped, True)
     assert any("the schedule has" in p for p in bad), bad
     # the old order (all five passes of Tier 1, then Tier 2) is not the schedule either
@@ -743,7 +874,9 @@ def test_the_projection_splits_the_hours_by_tier(tmp_path):
     for s in stages:
         for c in G.stage_cells(s):
             if c.kind == "lane" and not c.arm:
-                rows.append(f"{c.lane}\t{c.workload}\t{c.scale}\t{c.backend}\t{c.cls}\t{1.0 if G.tier_of(c.backend) == 1 else 2.0}\t0")
+                rows.append(
+                    f"{c.lane}\t{c.workload}\t{c.scale}\t{c.backend}\t{c.cls}\t{1.0 if G.tier_of(c.backend) == 1 else 2.0}\t0"
+                )
     tsv.write_text("\n".join(rows) + "\n")
     hours = G.project_hours(stages, G.load_hours(str(tsv), 3))
     by = {t: sum(h for (sid, h, _, _), s in zip(hours, stages) if G.stage_tier(s) == t) for t in (1, 2)}
@@ -801,7 +934,10 @@ def test_every_registered_quantized_dense_arm_is_classified_as_quantized():
 
     quant = [b for b in runner.LANES["l3d"][1] if re.search(r"int8|_pq$", b)]
     assert quant and all(G.is_quantized_dense(b) for b in quant), [b for b in quant if not G.is_quantized_dense(b)]
-    assert not any(G.is_quantized_dense(b) for b in ("arcadedb_dense_embedded", "arcadedb_dense_server", "qdrant_dense", "pgvector_dense"))
+    assert not any(
+        G.is_quantized_dense(b)
+        for b in ("arcadedb_dense_embedded", "arcadedb_dense_server", "qdrant_dense", "pgvector_dense")
+    )
 
 
 def test_the_default_profile_stages_the_core_lanes_fp32_dense_and_no_neo4j_or_memgraph_dense(drafts):
@@ -862,21 +998,34 @@ def test_check_prints_what_the_default_profile_dropped_and_the_order_with_it():
     assert G.plan_problems(stages, G.DEFAULT_REPS, plan, True) == [] and G.profile_problems("paper-2611", stages) == []
     assert G.TARGET_REPS == 3 and G.PROFILES["paper-2611"]["target_reps"] == 3 and G.DEFAULT_REPS == 3
     groups = groups_of(plan)
-    assert groups[:6] == [(1, 1), (1, 2), (1, 3), (2, 1), (2, 2), (2, 3)] and groups[6:] == []  # no pass after the third
+    assert (
+        groups[:6] == [(1, 1), (1, 2), (1, 3), (2, 1), (2, 2), (2, 3)] and groups[6:] == []
+    )  # no pass after the third
 
 
 def test_the_profile_proof_catches_a_dropped_lane_and_a_dropped_dense_arm():
     engines = G.parse_engines(None, "comparators")
-    good = G.number(G.subset_specs(engines, G.parse_lanes(None, False, "paper-2611"), "biggest-last", G.profile_skip("paper-2611"), True), "x")
+    good = G.number(
+        G.subset_specs(
+            engines, G.parse_lanes(None, False, "paper-2611"), "biggest-last", G.profile_skip("paper-2611"), True
+        ),
+        "x",
+    )
     assert G.profile_problems("paper-2611", good) == []
     dense = next(i for i, s in enumerate(good) if s[2] == "l3d")
-    for extra, needle in (("qdrant_dense_int8", "quantized"), ("neo4j_dense", "Neo4j/Memgraph"), ("memgraph_dense_int8", "Neo4j/Memgraph")):
+    for extra, needle in (
+        ("qdrant_dense_int8", "quantized"),
+        ("neo4j_dense", "Neo4j/Memgraph"),
+        ("memgraph_dense_int8", "Neo4j/Memgraph"),
+    ):
         bad = [list(s) for s in good]
         bad[dense][8] = list(G.stage_backends(good[dense])) + [extra]
         assert any(needle in p for p in G.profile_problems("paper-2611", bad)), extra
     lane_stage = G.number(G.subset_specs(engines, ["l3s"], "biggest-last"), "y")
     assert any("dropped by the paper-2611 profile" in p for p in G.profile_problems("paper-2611", lane_stage))
-    arcade = G.number(G.subset_specs(["arcadedb"], ["l3d"], "biggest-last"), "z")  # unfiltered: ArcadeDB's int8 pair rides along
+    arcade = G.number(
+        G.subset_specs(["arcadedb"], ["l3d"], "biggest-last"), "z"
+    )  # unfiltered: ArcadeDB's int8 pair rides along
     assert any("fp32 pair" in p for p in G.profile_problems("paper-2611", arcade))
 
 
@@ -888,7 +1037,9 @@ def test_the_draft_lint_refuses_a_dropped_arm_under_the_profile(drafts, tmp_path
     dense = next(f for f in sorted(bad.glob("*.sh")) if "--lanes l3d " in f.read_text())
     dense.write_text(re.sub(r'^BACKENDS="', 'BACKENDS="qdrant_dense_int8 ', dense.read_text(), count=1, flags=re.M))
     assert G.lint_drafts(str(drafts), None, None, "paper-2611") == []
-    assert any("qdrant_dense_int8" in p and "paper-2611" in p for p in G.lint_drafts(str(bad), None, None, "paper-2611"))
+    assert any(
+        "qdrant_dense_int8" in p and "paper-2611" in p for p in G.lint_drafts(str(bad), None, None, "paper-2611")
+    )
     r = run(["--check", "--drafts", str(bad)])
     assert r.returncode != 0 and "qdrant_dense_int8" in r.stdout
 
@@ -920,7 +1071,9 @@ def test_the_projection_prices_the_target_repetitions_by_default(tmp_path):
 
 if __name__ == "__main__":
     if sys.argv[1:] != ["--rewrite"]:
-        raise SystemExit("usage: python3 test_stage_generator_2611.py --rewrite   (regenerates stage_drafts_2611.sha256)")
+        raise SystemExit(
+            "usage: python3 test_stage_generator_2611.py --rewrite   (regenerates stage_drafts_2611.sha256)"
+        )
     with tempfile.TemporaryDirectory() as d:
         SHA_LIST.write_text("\n".join(drafts_sha256(Path(d))) + "\n")
     print(f"wrote {SHA_LIST.name}")

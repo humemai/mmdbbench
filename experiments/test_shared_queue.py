@@ -73,7 +73,13 @@ def test_workers_must_be_equal_and_disjoint():
     with pytest.raises(sq.QueueError, match="two workers"):
         sq.QueueConfig(["0-3", "3-6"], 1000, 0)
     c = sq.QueueConfig.from_args("0-3/4-7/8-11", 56, 256)
-    assert c.workers == ["0-3", "4-7", "8-11"] and c.threads == 4 and c.n == 3 and c.budget_mb == 56 * 1024 and c.margin_mb == 256
+    assert (
+        c.workers == ["0-3", "4-7", "8-11"]
+        and c.threads == 4
+        and c.n == 3
+        and c.budget_mb == 56 * 1024
+        and c.margin_mb == 256
+    )
 
 
 def test_cpu_lists_round_trip():
@@ -210,7 +216,10 @@ def test_memory_is_admitted_at_start_and_the_first_later_job_that_fits_is_taken(
     q = {
         "n_workers": 3,
         "needed": {x: 1 for x in cells},
-        "jobs": [{"job": f"q{i}", "cell": x, "rep": 1, "block": 1} for i, x in enumerate(["big1", "big2", "s1", "s2", "s3", "s4"])],
+        "jobs": [
+            {"job": f"q{i}", "cell": x, "rep": 1, "block": 1}
+            for i, x in enumerate(["big1", "big2", "s1", "s2", "s3", "s4"])
+        ],
     }
     seen = []
 
@@ -248,7 +257,11 @@ def test_a_cell_short_after_the_six_queued_is_topped_up_until_it_has_five():
     cell = _cell_with_spare_outside_the_tail(q, 3)
     out, started = drive(c, q, {x: 10 for x in CELLS}, bad={(cell, 1), (cell, 2)})
     assert out["short"] == {} and out["valid"][cell] >= 5 and out["broken"] == {} and out["stopped"] == {}
-    assert out["topups"] and all(j["block"] >= 3 for j in out["topups"]) and len(started) > 6 * 12 - len(out["dropped"]) - 1
+    assert (
+        out["topups"]
+        and all(j["block"] >= 3 for j in out["topups"])
+        and len(started) > 6 * 12 - len(out["dropped"]) - 1
+    )
     assert {j["cell"] for j in out["topups"]} == {cell}  # a top-up block has no filler runs (#587)
 
 
@@ -258,7 +271,9 @@ def test_topup_blocks_are_a_function_of_the_seed():
     cell = _cell_with_spare_outside_the_tail(q, 3)
     out1, _ = drive(c, q, {x: 10 for x in CELLS}, bad={(cell, 1), (cell, 2)})
     out2, _ = drive(c, q, {x: 10 for x in CELLS}, bad={(cell, 1), (cell, 2)})
-    assert [(j["job"], j["cell"], j["rep"]) for j in out1["topups"]] == [(j["job"], j["cell"], j["rep"]) for j in out2["topups"]]
+    assert [(j["job"], j["cell"], j["rep"]) for j in out1["topups"]] == [
+        (j["job"], j["cell"], j["rep"]) for j in out2["topups"]
+    ]
 
 
 def test_a_cell_that_crashes_three_times_is_broken_and_the_pass_goes_on():
@@ -275,7 +290,9 @@ def test_a_cell_that_crashes_three_times_is_broken_and_the_pass_goes_on():
     def finish(job, proc, rec):
         return "exit 1" if job["cell"] == cell else None
 
-    out = sq.run_queue(c, q, {x: 100 for x in CELLS}, start, finish, clock=clk.now, sleep=clk.sleep, poll_s=0.01, log=lambda *_: None)
+    out = sq.run_queue(
+        c, q, {x: 100 for x in CELLS}, start, finish, clock=clk.now, sleep=clk.sleep, poll_s=0.01, log=lambda *_: None
+    )
     assert out["broken"] == {cell: ["exit 1"] * sq.MAX_OWN_INVALID} and seen.count(cell) == sq.MAX_OWN_INVALID
     assert out["short"] == {cell: 5}
     assert all(out["valid"][x] >= 5 for x in CELLS if x != cell) and out["stopped"] == {}
@@ -306,15 +323,29 @@ def test_valid_runs_already_on_disk_count(tmp_path):
 def test_an_idle_tail_is_valid_and_recorded_and_adds_no_runs():
     # one long run at the end of the queue has no neighbours for most of its time: the harness decides that, so it is recorded and never a verdict
     cells = ["a", "b", "c", "d"]
-    q = {"n_workers": 2, "needed": {x: 1 for x in cells}, "jobs": [{"job": f"q{i}", "cell": x, "rep": 1, "block": 1} for i, x in enumerate(cells)]}
+    q = {
+        "n_workers": 2,
+        "needed": {x: 1 for x in cells},
+        "jobs": [{"job": f"q{i}", "cell": x, "rep": 1, "block": 1} for i, x in enumerate(cells)],
+    }
     out, _ = drive(cfg(2), q, {x: 10 for x in cells}, dur={"a": 1.0, "b": 1.0, "c": 1.0, "d": 10.0})
     by = {r["cell"]: r for r in out["records"]}
     assert all("overlaps" in r and "busy_fraction" in r and "cpus" in r and "worker" in r for r in out["records"])
-    assert out["short"] == {} and out["topups"] == [] and all(r["valid"] for r in out["records"]) and by["d"]["busy_fraction"] < 0.5
+    assert (
+        out["short"] == {}
+        and out["topups"] == []
+        and all(r["valid"] for r in out["records"])
+        and by["d"]["busy_fraction"] < 0.5
+    )
 
 
 def test_a_lone_short_cell_is_topped_up_with_idle_workers_and_gets_valid_runs():
-    q = {"seed": 1, "n_workers": 2, "needed": {"a": 3}, "jobs": [{"job": f"q{i}", "cell": "a", "rep": i + 1, "block": 1} for i in range(3)]}
+    q = {
+        "seed": 1,
+        "n_workers": 2,
+        "needed": {"a": 3},
+        "jobs": [{"job": f"q{i}", "cell": "a", "rep": i + 1, "block": 1} for i in range(3)],
+    }
     out, _ = drive(cfg(2), q, {"a": 10}, bad={("a", 1)})
     assert out["short"] == {} and out["valid"]["a"] == 3 and out["stopped"] == {} and out["topups"]
 
@@ -328,17 +359,32 @@ def test_a_lone_cell_on_one_worker_needs_no_neighbours():
 def test_blocks_without_a_new_valid_run_stop_the_pass():
     # every run of d ends invalid (foreign load) whatever is run beside it, so the pass stops after MAX_STALL blocks with no progress (#589)
     cells = ["a", "b", "d"]
-    q = {"seed": 1, "n_workers": 2, "needed": {x: 1 for x in cells}, "jobs": [{"job": f"q{i}", "cell": x, "rep": 1, "block": 1} for i, x in enumerate(cells)]}
+    q = {
+        "seed": 1,
+        "n_workers": 2,
+        "needed": {x: 1 for x in cells},
+        "jobs": [{"job": f"q{i}", "cell": x, "rep": 1, "block": 1} for i, x in enumerate(cells)],
+    }
     clk = Clock()
 
     def finish(job, proc, rec):
         return "foreign CPU 0.55 cores" if job["cell"] == "d" else None
 
     out = sq.run_queue(
-        cfg(2), q, {x: 10 for x in cells}, lambda j, cpus, need: FakeProc(clk, 1.0), finish, clock=clk.now, sleep=clk.sleep, poll_s=0.01, log=lambda *_: None
+        cfg(2),
+        q,
+        {x: 10 for x in cells},
+        lambda j, cpus, need: FakeProc(clk, 1.0),
+        finish,
+        clock=clk.now,
+        sleep=clk.sleep,
+        poll_s=0.01,
+        log=lambda *_: None,
     )
     assert out["short"] == {"d": 1} and "no new valid run" in out["stopped"]["d"] and out["broken"] == {}
-    assert len({j["job"].split("-")[0] for j in out["topups"]}) == sq.MAX_STALL and {j["cell"] for j in out["topups"]} == {"d"}
+    assert len({j["job"].split("-")[0] for j in out["topups"]}) == sq.MAX_STALL and {
+        j["cell"] for j in out["topups"]
+    } == {"d"}
 
 
 def test_a_slow_cell_in_flight_beside_failing_blocks_is_not_stopped_and_its_run_counts():
@@ -365,7 +411,12 @@ def test_a_slow_cell_in_flight_beside_failing_blocks_is_not_stopped_and_its_run_
         poll_s=0.01,
         log=lambda *_: None,
     )
-    assert out["valid"]["s"] == 1 and "s" not in out["stopped"] and "no new valid run" in out["stopped"]["f"] and out["short"] == {"f": 1}
+    assert (
+        out["valid"]["s"] == 1
+        and "s" not in out["stopped"]
+        and "no new valid run" in out["stopped"]["f"]
+        and out["short"] == {"f": 1}
+    )
 
 
 def test_a_cell_needing_two_runs_is_not_stalled_by_blocks_while_its_first_run_is_in_flight():
@@ -409,7 +460,15 @@ def test_alternating_completions_of_two_failing_cells_still_end_the_pass():
         return FakeProc(clk, 1.0)
 
     out = sq.run_queue(
-        cfg(2), q, {"a": 10, "b": 10}, start, lambda *_: "foreign CPU 0.55 cores", clock=clk.now, sleep=clk.sleep, poll_s=0.5, log=lambda *_: None
+        cfg(2),
+        q,
+        {"a": 10, "b": 10},
+        start,
+        lambda *_: "foreign CPU 0.55 cores",
+        clock=clk.now,
+        sleep=clk.sleep,
+        poll_s=0.5,
+        log=lambda *_: None,
     )
     assert set(out["stopped"]) == {"a", "b"} and out["short"] == {"a": 1, "b": 1}
 
@@ -430,7 +489,12 @@ def test_workers_get_their_own_cpus():
 def test_a_failing_cell_is_topped_up_alone_and_stops_after_max_own_invalid():
     # the top-up block is one run per short cell, with no fillers
     cells = ["a", "b", "c", "d"]
-    q = {"seed": 1, "n_workers": 2, "needed": {x: 1 for x in cells}, "jobs": [{"job": f"c{i}", "cell": x, "rep": 1, "block": 1} for i, x in enumerate(cells)]}
+    q = {
+        "seed": 1,
+        "n_workers": 2,
+        "needed": {x: 1 for x in cells},
+        "jobs": [{"job": f"c{i}", "cell": x, "rep": 1, "block": 1} for i, x in enumerate(cells)],
+    }
     clk = Clock()
     seen = []
 
@@ -468,7 +532,9 @@ def test_a_topup_block_of_two_short_cells_on_six_workers_gives_valid_runs(seed):
     clk = Clock()
 
     def finish(job, proc, rec):
-        return "oom" if job["cell"] in ("c0", "c1") and job["rep"] == 1 else None  # the first run of two cells is lost for its own reason
+        return (
+            "oom" if job["cell"] in ("c0", "c1") and job["rep"] == 1 else None
+        )  # the first run of two cells is lost for its own reason
 
     out = sq.run_queue(
         cfg(6, budget=100_000),
@@ -482,7 +548,11 @@ def test_a_topup_block_of_two_short_cells_on_six_workers_gives_valid_runs(seed):
         log=lambda *_: None,
     )
     top = [r for r in out["records"] if r["block"] > 1]
-    assert {r["cell"] for r in top} == {"c0", "c1"} and len(top) == 2 and all(r["valid"] and r["busy_fraction"] < 0.9 for r in top)
+    assert (
+        {r["cell"] for r in top} == {"c0", "c1"}
+        and len(top) == 2
+        and all(r["valid"] and r["busy_fraction"] < 0.9 for r in top)
+    )
     assert out["short"] == {} and out["stopped"] == {} and out["broken"] == {}
 
 
@@ -502,28 +572,45 @@ class HotProc(FakeProc):
 
 
 def test_a_run_throttled_over_the_bound_is_voided_and_topped_up_an_unthrottled_one_is_not():
-    c = cfg(1)  # one worker: no run overlaps another, so the host counter is the run's own (with overlap the share is an upper bound for each)
+    c = cfg(
+        1
+    )  # one worker: no run overlaps another, so the host counter is the run's own (with overlap the share is an upper bound for each)
     q = sq.build_queue(CELLS, 1, seed=9, tries=10)
     cell = _cell_with_spare_outside_the_tail(q, 1)
     clk, hot = Clock(), {"ms": 0}
     seen = []
 
     def start(job, cpus, need):
-        return HotProc(clk, 10.0, hot, 500 if (job["cell"], job["rep"]) == (cell, 1) else 0)  # 5 percent of the 10 s run, the first run of `cell` only
+        return HotProc(
+            clk, 10.0, hot, 500 if (job["cell"], job["rep"]) == (cell, 1) else 0
+        )  # 5 percent of the 10 s run, the first run of `cell` only
 
     def finish(job, proc, rec):
-        seen.append((job["cell"], job["rep"], rec["throttle_reason"]))  # a driver reads the decision before it persists the row
+        seen.append(
+            (job["cell"], job["rep"], rec["throttle_reason"])
+        )  # a driver reads the decision before it persists the row
         return None
 
     out = sq.run_queue(
-        c, q, {x: 10 for x in CELLS}, start, finish, clock=clk.now, sleep=clk.sleep, poll_s=0.01, log=lambda *_: None, throttle_read=lambda: hot["ms"]
+        c,
+        q,
+        {x: 10 for x in CELLS},
+        start,
+        finish,
+        clock=clk.now,
+        sleep=clk.sleep,
+        poll_s=0.01,
+        log=lambda *_: None,
+        throttle_read=lambda: hot["ms"],
     )
     bad = [r for r in out["records"] if not r["valid"]]
     assert [(r["cell"], r["rep"]) for r in bad] == [(cell, 1)]
     assert bad[0]["invalid_reason"].startswith("throttled") and not bad[0]["invalid_reason"].startswith("foreign")
     assert bad[0]["throttle_ms"] == 500 and all(r["throttle_ms"] == 0 for r in out["records"] if r["valid"])
     assert [x for x in seen if x[2]] == [(cell, 1, bad[0]["invalid_reason"])]
-    assert out["short"] == {} and out["valid"][cell] >= 5 and out["broken"] == {}  # topped up (here by the spare), and a throttled run never breaks a cell
+    assert (
+        out["short"] == {} and out["valid"][cell] >= 5 and out["broken"] == {}
+    )  # topped up (here by the spare), and a throttled run never breaks a cell
 
 
 def test_throttling_during_the_finish_callback_is_not_charged_to_the_run():
@@ -551,7 +638,11 @@ def test_throttling_during_the_finish_callback_is_not_charged_to_the_run():
 
 
 def test_throttled_runs_never_break_a_cell_and_no_counter_voids_nothing():
-    assert sq.throttle_reason(None, 10) is None and sq.throttle_reason(299, 10) is None and sq.throttle_reason(300, 10) is None
+    assert (
+        sq.throttle_reason(None, 10) is None
+        and sq.throttle_reason(299, 10) is None
+        and sq.throttle_reason(300, 10) is None
+    )
     assert sq.throttle_reason(301, 10).startswith("throttled")
     c = cfg(1)
     q = sq.build_queue(CELLS, 1, seed=9, tries=10)
@@ -561,7 +652,9 @@ def test_throttled_runs_never_break_a_cell_and_no_counter_voids_nothing():
     def start(job, cpus, need):
         first_four = job["cell"] == cell and hot["n"] < 4
         hot["n"] += first_four
-        return HotProc(clk, 10.0, hot, 1000 if first_four else 0)  # the first four runs of `cell` are throttled 10 percent each
+        return HotProc(
+            clk, 10.0, hot, 1000 if first_four else 0
+        )  # the first four runs of `cell` are throttled 10 percent each
 
     out = sq.run_queue(
         c,

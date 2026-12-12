@@ -48,7 +48,10 @@ import document_engine_surrealdb as _doc_surreal  # noqa: E402
 import surreal_common  # noqa: E402
 import table_engines as tl  # noqa: E402
 
-NS, DBNAME = "bench", "graph"  # the embedded arm; the served arm uses the namespace and database of the document lanes' container helper
+NS, DBNAME = (
+    "bench",
+    "graph",
+)  # the embedded arm; the served arm uses the namespace and database of the document lanes' container helper
 BATCH = 5000
 DEPTH = data.MAX_DEPTH
 DOCS = "https://surrealdb.com/docs/surrealql"
@@ -59,7 +62,17 @@ def _step(x):
     return f"array::distinct(array::flatten({x}->knows->person))"
 
 
-LEVELS = "LET $l1 = " + _step("$p") + "; LET $l2 = " + _step("$l1") + "; LET $l3 = " + _step("$l2") + "; LET $l4 = " + _step("$l3") + "; "
+LEVELS = (
+    "LET $l1 = "
+    + _step("$p")
+    + "; LET $l2 = "
+    + _step("$l1")
+    + "; LET $l3 = "
+    + _step("$l2")
+    + "; LET $l4 = "
+    + _step("$l3")
+    + "; "
+)
 
 SQL = {
     "G01": "SELECT dst AS f, since FROM $p->knows ORDER BY since DESC, f",
@@ -71,8 +84,11 @@ SQL = {
         "RETURN (SELECT pid, d FROM array::concat((SELECT pid, 1 AS d FROM $d1 WHERE first_name = $name), (SELECT pid, 2 AS d FROM $d2 WHERE first_name = $name), "
         "(SELECT pid, 3 AS d FROM $d3 WHERE first_name = $name)) ORDER BY d, pid LIMIT 20)"
     ),
-    "G04": LEVELS + "RETURN array::len(array::complement(array::union(array::union($l1, $l2), array::union($l3, $l4)), [$p]))",
-    "G05": ("SELECT dst AS f, array::len((SELECT VALUE id FROM message WHERE creator = $parent.dst)) AS c FROM $p->knows ORDER BY c DESC, f LIMIT 10"),
+    "G04": LEVELS
+    + "RETURN array::len(array::complement(array::union(array::union($l1, $l2), array::union($l3, $l4)), [$p]))",
+    "G05": (
+        "SELECT dst AS f, array::len((SELECT VALUE id FROM message WHERE creator = $parent.dst)) AS c FROM $p->knows ORDER BY c DESC, f LIMIT 10"
+    ),
     "G06": (
         "RETURN math::sum(SELECT VALUE array::len((SELECT VALUE pid FROM array::intersect(out->knows->person, in->knows->person) WHERE pid > $parent.dst)) "
         "FROM knows WHERE src < dst)"
@@ -127,11 +143,20 @@ def _key(rid):
 class SurrealGraphMixin:
     """The queries and the load of both arms. `self.cx` is the SDK connection; the arm supplies `_connect`, `_finish_index` and the durability."""
 
-    FORMS = {**{q: ["sql"] for q in SQL}, "G03": ["native", "bfs"], "G06": ["sql", "sql_field", "sql_closure"], "G08": ["sql", "sql_split"]}
+    FORMS = {
+        **{q: ["sql"] for q in SQL},
+        "G03": ["native", "bfs"],
+        "G06": ["sql", "sql_field", "sql_closure"],
+        "G08": ["sql", "sql_split"],
+    }
     SCAN_CELLS = set()
     DESIGN_ROW = None
     ANALYTICS_KEY = "surrealdb"
-    INDEXES = [("ix_knows", "knows", "src, dst"), ("ix_creator", "message", "creator"), ("ix_hastag", "has_tag", "message")]
+    INDEXES = [
+        ("ix_knows", "knows", "src, dst"),
+        ("ix_creator", "message", "creator"),
+        ("ix_hastag", "has_tag", "message"),
+    ]
     DDL = [
         "DEFINE TABLE person SCHEMALESS",
         "DEFINE TABLE message SCHEMALESS",
@@ -194,8 +219,13 @@ class SurrealGraphMixin:
             "tag": [{"id": rid("tag", i), "tid": i} for (i,) in tables["tag"]],
         }
         rels = {
-            "knows": [{"in": rid("person", a), "out": rid("person", b), "src": a, "dst": b, "since": s} for a, b, s in tables["knows"]],
-            "has_tag": [{"in": rid("message", m), "out": rid("tag", t), "message": m, "tag": t} for m, t in tables["has_tag"]],
+            "knows": [
+                {"in": rid("person", a), "out": rid("person", b), "src": a, "dst": b, "since": s}
+                for a, b, s in tables["knows"]
+            ],
+            "has_tag": [
+                {"in": rid("message", m), "out": rid("tag", t), "message": m, "tag": t} for m, t in tables["has_tag"]
+            ],
         }
         for t, rows in docs.items():
             for i in range(0, len(rows), BATCH):
@@ -210,7 +240,9 @@ class SurrealGraphMixin:
     def counts(self):
         out = {}
         for t in data.TABLES:
-            with surreal_common.verify_timeout(self.cx):  # the load's check, not a measured query: not the client's 30 s
+            with surreal_common.verify_timeout(
+                self.cx
+            ):  # the load's check, not a measured query: not the client's 30 s
                 r = self._last(f"SELECT count() AS n FROM {t} GROUP ALL")
             out[t] = int(r[0]["n"]) if r else 0
         return out
@@ -236,7 +268,13 @@ class SurrealGraphMixin:
     def sql_split(self, qid, binding):
         return self.sql(qid, binding, SQL_ALT["sql_split"][qid])
 
-    COLS = {"G01": ("f", "since"), "G02": ("pid", "d"), "G05": ("f", "c"), "G08": ("t1", "t2", "c"), "G09": ("city", "persons", "msgs")}
+    COLS = {
+        "G01": ("f", "since"),
+        "G02": ("pid", "d"),
+        "G05": ("f", "c"),
+        "G08": ("t1", "t2", "c"),
+        "G09": ("city", "persons", "msgs"),
+    }
 
     def native(self, qid, binding):
         a, b = binding
@@ -276,7 +314,9 @@ class GraphSurrealEmbedded(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
     DIR = "graph_surrealkv"
 
     def _native_unsupported(self):
-        raise NotImplementedError(f"the recursive path syntax is SurrealDB 3.x; the embedded core 2.3.10 does not parse it ({DOCS}/datamodel/idioms)")
+        raise NotImplementedError(
+            f"the recursive path syntax is SurrealDB 3.x; the embedded core 2.3.10 does not parse it ({DOCS}/datamodel/idioms)"
+        )
 
     def native(self, qid, binding):
         self._native_unsupported()
@@ -302,7 +342,9 @@ class GraphSurrealEmbedded(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
         self._connect(store)
         counts = self._load_data(data_dir)
         self.close()
-        size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(os.path.join(store, self.DIR)) for f in fs)
+        size = sum(
+            os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(os.path.join(store, self.DIR)) for f in fs
+        )
         return {
             "build_s": time.time() - t0,
             "rows": counts,
@@ -400,7 +442,20 @@ class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
                 self.cname = None
             tl._sh("docker", "volume", "rm", "-f", vol, check=False)
             raise
-        du = tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--entrypoint", "du", "-v", f"{vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d", check=False).stdout.split()
+        du = tl._sh(
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "--rm",
+            "--entrypoint",
+            "du",
+            "-v",
+            f"{vol}:/d:ro",
+            tl.PG_IMAGE,
+            "-sb",
+            "/d",
+            check=False,
+        ).stdout.split()
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": ds.IMAGE}, fh)
         return {

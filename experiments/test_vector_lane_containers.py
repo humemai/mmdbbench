@@ -38,7 +38,11 @@ class FakeDocker:
         if argv[1] == "ps":
             want = argv[argv.index("--filter") + 1].removeprefix("label=")
             key, _, val = want.partition("=")
-            out = [f"{cid}\t{lab.get(containers.PID_KEY, '')}\t{lab.get(containers.START_KEY, '')}" for cid, lab in self.rows if lab.get(key) == val]
+            out = [
+                f"{cid}\t{lab.get(containers.PID_KEY, '')}\t{lab.get(containers.START_KEY, '')}"
+                for cid, lab in self.rows
+                if lab.get(key) == val
+            ]
             return types.SimpleNamespace(returncode=0, stdout="\n".join(out) + "\n", stderr="")
         return types.SimpleNamespace(returncode=0, stdout="", stderr="")
 
@@ -52,7 +56,9 @@ def test_a_container_carries_the_harness_label_and_its_owner():
     assert containers.LABEL in labels
     assert f"{containers.PID_KEY}={os.getpid()}" in labels
     assert f"{containers.START_KEY}={containers.pid_start(os.getpid())}" in labels
-    assert args.index("--label") < args.index(engines.PG_IMAGE)  # options before the image: docker would pass later ones to the server
+    assert args.index("--label") < args.index(
+        engines.PG_IMAGE
+    )  # options before the image: docker would pass later ones to the server
 
 
 def test_sweep_removes_only_labelled_containers_whose_owner_is_gone():
@@ -101,7 +107,9 @@ def test_remove_stops_then_removes():
     assert [c[1] for c in fake.calls] == ["inspect", "stop", "rm"] and fake.calls[2][-2:] == ["-f", "vector_lane-abc"]
 
 
-def test_run_cell_sweeps_at_its_start_and_its_end_and_closes_the_engine_when_the_run_is_cut_short(monkeypatch, tmp_path):
+def test_run_cell_sweeps_at_its_start_and_its_end_and_closes_the_engine_when_the_run_is_cut_short(
+    monkeypatch, tmp_path
+):
     from vector_lane import cell, datasets
 
     order = []
@@ -122,7 +130,11 @@ def test_run_cell_sweeps_at_its_start_and_its_end_and_closes_the_engine_when_the
     monkeypatch.setitem(engines.ENGINES, "cut", Cut)
     monkeypatch.setattr(cell, "ENGINES", engines.ENGINES)
     monkeypatch.setattr(
-        datasets, "load_dataset", lambda *a, **k: types.SimpleNamespace(n_base=1, queries=[], gt_ids=[], gt_scores=[], gt_source="x", files={}, base=None)
+        datasets,
+        "load_dataset",
+        lambda *a, **k: types.SimpleNamespace(
+            n_base=1, queries=[], gt_ids=[], gt_scores=[], gt_source="x", files={}, base=None
+        ),
     )
     with pytest.raises(SystemExit):
         cell.run_cell("cut", "sift1m", 1, "solo", str(tmp_path), str(tmp_path / "w"), None, n_base=1)
@@ -189,7 +201,10 @@ def test_a_real_container_of_a_dead_owner_is_swept_and_a_live_one_is_not():
     try:
         dead = subprocess.Popen([sys.executable, "-c", "pass"])
         dead.wait()
-        for name, pid, start in ((f"{tag}-dead", dead.pid, "1"), (f"{tag}-live", os.getpid(), containers.pid_start(os.getpid()))):
+        for name, pid, start in (
+            (f"{tag}-dead", dead.pid, "1"),
+            (f"{tag}-live", os.getpid(), containers.pid_start(os.getpid())),
+        ):
             r = subprocess.run(
                 [
                     "docker",
@@ -215,8 +230,15 @@ def test_a_real_container_of_a_dead_owner_is_swept_and_a_live_one_is_not():
             assert r.returncode == 0, r.stderr
             ids.append(name)
         gone = containers.sweep_dead_owners()
-        up = subprocess.run(["docker", "ps", "-q", "--filter", f"name={tag}"], capture_output=True, text=True).stdout.split()
+        up = subprocess.run(
+            ["docker", "ps", "-q", "--filter", f"name={tag}"], capture_output=True, text=True
+        ).stdout.split()
         assert len(gone) == 1 and len(up) == 1
-        assert subprocess.run(["docker", "ps", "-q", "--filter", f"name={tag}-live"], capture_output=True, text=True).stdout.split() == up
+        assert (
+            subprocess.run(
+                ["docker", "ps", "-q", "--filter", f"name={tag}-live"], capture_output=True, text=True
+            ).stdout.split()
+            == up
+        )
     finally:
         subprocess.run(["docker", "rm", "-f", *ids], capture_output=True)

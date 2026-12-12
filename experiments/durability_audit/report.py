@@ -123,7 +123,16 @@ DOC = [
         "reachable (request is the default)",
         "read this run",
     ),
-    ("lancedb", "default", None, "none exists", "not configurable", "none", "class unreachable", "search only: no page states whether the local writer syncs"),
+    (
+        "lancedb",
+        "default",
+        None,
+        "none exists",
+        "not configurable",
+        "none",
+        "class unreachable",
+        "search only: no page states whether the local writer syncs",
+    ),
     (
         "ladybug",
         "default",
@@ -254,7 +263,16 @@ DOC = [
         "reachable",
         "not read this run",
     ),
-    ("chroma", "default", None, "none exposed", "not configurable", "none", "stricter by construction", "not read this run"),
+    (
+        "chroma",
+        "default",
+        None,
+        "none exposed",
+        "not configurable",
+        "none",
+        "stricter by construction",
+        "not read this run",
+    ),
 ]
 
 
@@ -274,7 +292,9 @@ def summary(rows):
         "|---|---|---|---|---|---|---|---|",
     ]
     for e, sv, dv, setting, how, rb, flag, docs in DOC:
-        out.append(f"| {e} | {setting} | {how} | {rb} | {cell(e, sv)} | {cell(e, dv) if dv else 'same as strict or not applicable'} | {flag} | {docs} |")
+        out.append(
+            f"| {e} | {setting} | {how} | {rb} | {cell(e, sv)} | {cell(e, dv) if dv else 'same as strict or not applicable'} | {flag} | {docs} |"
+        )
     return "\n".join(out)
 
 
@@ -312,7 +332,10 @@ def _kill(engine, survives):
 
 
 NOT_TESTED = "not tested; not verified"
-NOT_COUNTED = ("not counted yet", "")  # an engine whose class is registered and whose audit variant has not been run (the audit runs on the benchmark cores)
+NOT_COUNTED = (
+    "not counted yet",
+    "",
+)  # an engine whose class is registered and whose audit variant has not been run (the audit runs on the benchmark cores)
 BOUNDED = [
     (
         "ArcadeDB (embedded and served)",
@@ -557,8 +580,14 @@ def _calls(by, key):
 
 def bounded_tables(rows, kills):
     by = {(d["engine"], d["variant"]): d for d in rows}
-    a = ["| Engine | `bounded` setting (timed) | Durability calls per commit, counted variant | Read-back |", "|---|---|---|---|"]
-    b = ["| Engine | Loss window | Fits 1 s | At a kill of the database process | Flag | Source |", "|---|---|---|---|---|---|"]
+    a = [
+        "| Engine | `bounded` setting (timed) | Durability calls per commit, counted variant | Read-back |",
+        "|---|---|---|---|",
+    ]
+    b = [
+        "| Engine | Loss window | Fits 1 s | At a kill of the database process | Flag | Source |",
+        "|---|---|---|---|---|---|",
+    ]
     for name, key, setting, rb, window, fits, kill, flag, src in BOUNDED:
         w = window(by, kills) if callable(window) else window
         k = kill(by, kills) if callable(kill) else kill

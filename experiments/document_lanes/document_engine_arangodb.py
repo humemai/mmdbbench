@@ -58,7 +58,9 @@ import document_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 
 # arangodb:3.12.14 by digest: the tag can move, the digest cannot (COMPARATORS.md, runner.py "arangodb_tpc").
-ARANGO_IMAGE = os.environ.get("DOCLANES_ARANGO_IMAGE", "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899")
+ARANGO_IMAGE = os.environ.get(
+    "DOCLANES_ARANGO_IMAGE", "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899"
+)
 PASSWORD = "dbbenchpass"  # the image's own ARANGO_ROOT_PASSWORD, as in every other ArangoDB arm of the harness
 DBNAME = "works"
 COLLECTION = "works"
@@ -160,7 +162,10 @@ class DocArango(tl.Engine):
                 return self.sysdb
             except Exception:
                 if time.time() > deadline:
-                    raise RuntimeError("arangodb did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "arangodb did not start: "
+                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(0.5)
 
     def _stop(self):
@@ -311,7 +316,9 @@ class DocArango(tl.Engine):
             if getattr(self, "run_vol", None):
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 
-    run_stats = tl.PostgresEngine.run_stats  # the container's cgroup: peak memory, cpu time, bytes moved (it reads `self.cname` only)
+    run_stats = (
+        tl.PostgresEngine.run_stats
+    )  # the container's cgroup: peak memory, cpu time, bytes moved (it reads `self.cname` only)
 
     # ------------------------------------------------------------ what the server reports
 
@@ -328,7 +335,10 @@ class DocArango(tl.Engine):
 
     def settings(self):
         o = self._options()
-        out = {"waitForSync": bool(self.col.properties().get("sync")), "rocksdb.sync-interval": o.get("rocksdb.sync-interval")}
+        out = {
+            "waitForSync": bool(self.col.properties().get("sync")),
+            "rocksdb.sync-interval": o.get("rocksdb.sync-interval"),
+        }
         for k in ("rocksdb.block-cache-size", "rocksdb.total-write-buffer-size", "cache.size", "ttl.frequency"):
             out[k] = o.get(k)
         return out
@@ -393,10 +403,18 @@ class DocArango(tl.Engine):
                 raise r
 
     def d08(self, t, y):
-        return self.aql("FOR d IN works FILTER d.type == @t AND d.publication_year == @y SORT d.cited_by_count DESC, d.id LIMIT 20 RETURN d.id", t=t, y=y)
+        return self.aql(
+            "FOR d IN works FILTER d.type == @t AND d.publication_year == @y SORT d.cited_by_count DESC, d.id LIMIT 20 RETURN d.id",
+            t=t,
+            y=y,
+        )
 
     def d09(self, lo, hi):
-        return self.aql("FOR d IN works FILTER d.cited_by_count >= @lo AND d.cited_by_count < @hi SORT d.id LIMIT 100 RETURN d.id", lo=lo, hi=hi)
+        return self.aql(
+            "FOR d IN works FILTER d.cited_by_count >= @lo AND d.cited_by_count < @hi SORT d.id LIMIT 100 RETURN d.id",
+            lo=lo,
+            hi=hi,
+        )
 
     def d10(self, s, y):
         return self.aql(
@@ -423,7 +441,9 @@ class DocArango(tl.Engine):
         return self.aql("FOR d IN works FILTER LIKE(d.ids.doi, @p) SORT d.id LIMIT 100 RETURN d.id", p=esc + "%")
 
     def d04a(self, key, status, cbc):
-        self.col.update({"_key": key_of(key), "open_access": {"oa_status": status}, "cited_by_count": cbc}, merge=True, silent=True)
+        self.col.update(
+            {"_key": key_of(key), "open_access": {"oa_status": status}, "cited_by_count": cbc}, merge=True, silent=True
+        )
 
     def d04b(self, key, i, value):
         self.aql(
@@ -449,11 +469,21 @@ class DocArango(tl.Engine):
     def d05_rewrite(self, key, keyword):
         d = self.d01(key)
         self.col.update(
-            {"_key": key_of(key), "keywords": (d.get("keywords") or []) + [keyword], "cited_by_count": (d.get("cited_by_count") or 0) + 1}, silent=True
+            {
+                "_key": key_of(key),
+                "keywords": (d.get("keywords") or []) + [keyword],
+                "cited_by_count": (d.get("cited_by_count") or 0) + 1,
+            },
+            silent=True,
         )
 
     def d06(self, key, cbc, t):
-        self.col.insert({"_key": key_of(key), "id": key, "cited_by_count": cbc, "type": t}, overwrite_mode="update", merge=True, silent=True)
+        self.col.insert(
+            {"_key": key_of(key), "id": key, "cited_by_count": cbc, "type": t},
+            overwrite_mode="update",
+            merge=True,
+            silent=True,
+        )
 
     def d06_aql(self, key, cbc, t):
         self.aql(
@@ -467,7 +497,10 @@ class DocArango(tl.Engine):
     def d07a(self, y, t, c):
         return len(
             self.aql(
-                "FOR d IN works FILTER d.publication_year == @y AND d.type == @t AND d.cited_by_count >= @c REMOVE d IN works RETURN OLD._key", y=y, t=t, c=c
+                "FOR d IN works FILTER d.publication_year == @y AND d.type == @t AND d.cited_by_count >= @c REMOVE d IN works RETURN OLD._key",
+                y=y,
+                t=t,
+                c=c,
             )
         )
 
@@ -502,7 +535,9 @@ class DocArango(tl.Engine):
         raise NotImplementedError("not run: built-in text search belongs to the text lane (design 3.4)")
 
     def cap_join_like(self, doc):
-        n = self.aql("FOR a IN works LIMIT 100 FOR b IN works FILTER b._key == a._key COLLECT WITH COUNT INTO n RETURN n")[0]
+        n = self.aql(
+            "FOR a IN works LIMIT 100 FOR b IN works FILTER b._key == a._key COLLECT WITH COUNT INTO n RETURN n"
+        )[0]
         if n != 100:
             raise RuntimeError(f"the join matched {n} of 100 works")
         return "FOR a IN works LIMIT 100 FOR b IN works FILTER b._key == a._key COLLECT WITH COUNT INTO n RETURN n"

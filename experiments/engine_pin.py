@@ -170,9 +170,17 @@ def read_embedded(image, run=None):
     if len(lines) == 2:
         lines = [lines[0], "arcadedb-embedded", lines[1]]
     if len(lines) < 3:
-        return None, f"the probe in {image} printed {out.strip()!r}, not a wheel version, a distribution name and a jar list"
+        return (
+            None,
+            f"the probe in {image} printed {out.strip()!r}, not a wheel version, a distribution name and a jar list",
+        )
     dist = lines[1].strip()
-    return {"wheel": lines[0].strip(), "dist": dist, "backend": BACKEND_OF.get(dist), "engine_jar": _engine_jar_versions(lines[2].split())}, None
+    return {
+        "wheel": lines[0].strip(),
+        "dist": dist,
+        "backend": BACKEND_OF.get(dist),
+        "engine_jar": _engine_jar_versions(lines[2].split()),
+    }, None
 
 
 def build_sha(version_string):
@@ -207,7 +215,9 @@ def native_server_equivalent(reported, pinned, registry=None):
     for release, e in (_equiv_registry() if registry is None else registry).items():
         if not re.fullmatch(r"\d+\.\d+\.\d+", release):
             continue
-        if commit_matches(pinned, e.get("pin", "")) and any(commit_matches(reported, x) for x in e.get("equivalent", [])):
+        if commit_matches(pinned, e.get("pin", "")) and any(
+            commit_matches(reported, x) for x in e.get("equivalent", [])
+        ):
             return release
     return ""
 
@@ -218,7 +228,11 @@ def read_embedded_build(image, run=None):
     if err:
         return "", err
     sha = build_sha(out.strip().splitlines()[-1] if out.strip() else "")
-    return (sha, None) if sha else ("", f"the engine in {image} answered version() with {out.strip()[-120:]!r}, which names no build")
+    return (
+        (sha, None)
+        if sha
+        else ("", f"the engine in {image} answered version() with {out.strip()[-120:]!r}, which names no build")
+    )
 
 
 def read_served(image, run=None):
@@ -255,7 +269,9 @@ def verify(pin, embedded_images=(), served_images=(), run=None, backend="", comm
                 problems.append(f"{image} runs engine commit {sha[:9]}, the stage pins {commit[:9]}")
             readback[image]["engine_commit"] = sha
         if backend and got["backend"] != backend:
-            problems.append(f"{image} carries {got['dist']} ({got['backend']} build), the stage pins the {backend} build")
+            problems.append(
+                f"{image} carries {got['dist']} ({got['backend']} build), the stage pins the {backend} build"
+            )
         if got["engine_jar"] != [jar_pin(pin)]:
             problems.append(f"{image} ships engine jar {','.join(got['engine_jar']) or '(none)'}, the stage pins {pin}")
     for image in sorted(set(served_images)):

@@ -118,7 +118,9 @@ def compare(samples, walks):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--data", required=True, help="BENCH_GRAPH_DATA (the directory holding sf1/) or a dynamic/ directory")
+    ap.add_argument(
+        "--data", required=True, help="BENCH_GRAPH_DATA (the directory holding sf1/) or a dynamic/ directory"
+    )
     ap.add_argument("--scale", default="sf1")
     ap.add_argument("--samples", help="the BENCH_GRAPH_SAMPLES_OUT file of a cell")
     a = ap.parse_args(argv)

@@ -75,7 +75,9 @@ def _source(name):
 def _message_labels():
     """ldbc_snb.MSG_VERTEX_LABELS, read from the source so no import is needed."""
     for node in ast.parse(_source("ldbc_snb.py")).body:
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "MSG_VERTEX_LABELS" for t in node.targets):
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "MSG_VERTEX_LABELS" for t in node.targets
+        ):
             return tuple(ast.literal_eval(node.value))
     raise AssertionError("ldbc_snb.MSG_VERTEX_LABELS not found")
 
@@ -156,9 +158,15 @@ SCHEMA_ROWS = [
 def test_stamp_is_the_type_level_kinds_the_engine_reported():
     import bench_common
 
-    assert bench_common.arcadedb_index_kinds(SCHEMA_ROWS) == "Part.p_partkey=HASH;Product.embedding=LSM_VECTOR;Q.k=LSM_TREE"
+    assert (
+        bench_common.arcadedb_index_kinds(SCHEMA_ROWS)
+        == "Part.p_partkey=HASH;Product.embedding=LSM_VECTOR;Q.k=LSM_TREE"
+    )
     assert bench_common.arcadedb_index_kinds([]) == ""
-    assert bench_common.parse_index_kinds("Part.p_partkey=HASH;Q.k=LSM_TREE") == {"Part.p_partkey": "HASH", "Q.k": "LSM_TREE"}
+    assert bench_common.parse_index_kinds("Part.p_partkey=HASH;Q.k=LSM_TREE") == {
+        "Part.p_partkey": "HASH",
+        "Q.k": "LSM_TREE",
+    }
     # a row that never recorded the stamp asserts nothing, whatever shape its absence takes
     for absent in (None, "", "nan", "None", float("nan")):
         assert bench_common.parse_index_kinds(absent) == {}
@@ -167,7 +175,9 @@ def test_stamp_is_the_type_level_kinds_the_engine_reported():
 def test_readback_asks_the_engine_and_records_a_failure_without_raising():
     import bench_common
 
-    assert bench_common.arcadedb_index_readback(lambda: SCHEMA_ROWS) == {"index_kinds": "Part.p_partkey=HASH;Product.embedding=LSM_VECTOR;Q.k=LSM_TREE"}
+    assert bench_common.arcadedb_index_readback(lambda: SCHEMA_ROWS) == {
+        "index_kinds": "Part.p_partkey=HASH;Product.embedding=LSM_VECTOR;Q.k=LSM_TREE"
+    }
 
     def boom():
         raise OSError("server gone")
@@ -177,7 +187,9 @@ def test_readback_asks_the_engine_and_records_a_failure_without_raising():
     assert "index_kinds_error" in bench_common.arcadedb_index_readback(lambda: [])  # nothing to stamp
 
 
-@pytest.mark.parametrize("name,methods", [("l1_tpc.py", 2), ("l1_tabular.py", 2), ("e2_hybrid.py", 2), ("l2_graph.py", 2)])
+@pytest.mark.parametrize(
+    "name,methods", [("l1_tpc.py", 2), ("l1_tabular.py", 2), ("e2_hybrid.py", 2), ("l2_graph.py", 2)]
+)
 def test_every_arcadedb_adapter_reads_the_kinds_back_and_the_lane_puts_them_on_the_row(name, methods):
     """Embedded and served arm each define `index_readback`, and the lane's main calls it after the
     build and before a timed operation, onto the row. (The engine's answer itself is the rehearsal's
@@ -196,7 +208,9 @@ def test_every_arcadedb_adapter_reads_the_kinds_back_and_the_lane_puts_them_on_t
 GOOD = {
     "l1tpc": "Crud.ckey=HASH;LineItem.l_shipdate=LSM_TREE;OrderNew.okey=HASH;Part.p_partkey=HASH",
     "e2": "Product.embedding=LSM_VECTOR;Product.pid=HASH",
-    "l2": ("City.id=HASH;Comment.id=HASH;Country.id=HASH;Forum.id=HASH;Person.id=LSM_TREE;Post.id=HASH;Tag.id=HASH;TagClass.id=HASH"),
+    "l2": (
+        "City.id=HASH;Comment.id=HASH;Country.id=HASH;Forum.id=HASH;Person.id=LSM_TREE;Post.id=HASH;Tag.id=HASH;TagClass.id=HASH"
+    ),
 }
 
 
@@ -242,7 +256,16 @@ UNSTAMPED_ROWS = [
 WRONG_ROWS = [
     (_row(stamp="Part.p_partkey=LSM_TREE;Crud.ckey=HASH;OrderNew.okey=HASH"), "WRONG"),  # the old DDL
     (_row(stamp="Crud.ckey=HASH;OrderNew.okey=HASH"), "WRONG"),  # an id the engine did not build
-    (_row("l2", "arcadedb_graph_embedded", "olap", stamp=GOOD["l2"].replace("Person.id=LSM_TREE", "Person.id=HASH"), msg_vertices=1), "WRONG"),
+    (
+        _row(
+            "l2",
+            "arcadedb_graph_embedded",
+            "olap",
+            stamp=GOOD["l2"].replace("Person.id=LSM_TREE", "Person.id=HASH"),
+            msg_vertices=1,
+        ),
+        "WRONG",
+    ),
 ]
 
 
@@ -313,7 +336,12 @@ def test_gate_does_not_owe_the_message_half_to_a_cell_that_never_loaded_it(stric
 
 def test_gate_leaves_other_engines_other_lanes_errors_and_other_instruments_alone(strict):
     assert FC.check_index_kinds([_row(backend="sqlite", stamp=None)]) == 0
-    other_lane = {"lane": "l3d", "backend": "arcadedb_dense_embedded", "instrument": FC.publish_instrument.PUBLISH_INSTRUMENT, "workload": "search"}
+    other_lane = {
+        "lane": "l3d",
+        "backend": "arcadedb_dense_embedded",
+        "instrument": FC.publish_instrument.PUBLISH_INSTRUMENT,
+        "workload": "search",
+    }
     assert FC.check_index_kinds([other_lane]) == 0
     assert FC.check_index_kinds([dict(_row(stamp=None), error="boom")]) == 0
     assert FC.check_index_kinds([dict(_row(stamp=None), instrument="legacy")]) == 0
@@ -352,7 +380,14 @@ def _frozen(EW, monkeypatch, *rows):
 
 
 def test_documents_table_names_the_three_ids_the_engine_reported(EW, monkeypatch):
-    _frozen(EW, monkeypatch, _row(), _row(backend="arcadedb_server"), _row(workload="olap"), _row(backend="arcadedb_server", workload="olap"))
+    _frozen(
+        EW,
+        monkeypatch,
+        _row(),
+        _row(backend="arcadedb_server"),
+        _row(workload="olap"),
+        _row(backend="arcadedb_server", workload="olap"),
+    )
     for tid in ("docs_oltp", "docs_olap"):
         (text,) = EW._arcadedb_hash_index_notes(_table(tid, "arcadedb_embedded", "arcadedb_server", "sqlite"))
         assert "`Part.p_partkey`, `OrderNew.okey`, and `Crud.ckey`" in text  # Oxford comma
@@ -408,7 +443,12 @@ def test_cross_model_table_names_product_pid_and_atomicity_stays_silent(EW, monk
 def test_graph_names_the_message_half_only_when_the_engine_built_it(EW, monkeypatch):
     _frozen(EW, monkeypatch, _row("l2", "arcadedb_graph_embedded", "oltp"))
     assert EW._arcadedb_hash_index_notes(_table("l2", "arcadedb_graph_embedded")) == []  # Person(id) only
-    _frozen(EW, monkeypatch, _row("l2", "arcadedb_graph_embedded", "olap", msg_vertices=5), _row("l2", "arcadedb_graph_server", "olap", msg_vertices=5))
+    _frozen(
+        EW,
+        monkeypatch,
+        _row("l2", "arcadedb_graph_embedded", "olap", msg_vertices=5),
+        _row("l2", "arcadedb_graph_server", "olap", msg_vertices=5),
+    )
     (text,) = EW._arcadedb_hash_index_notes(_table("l2olap", "arcadedb_graph_embedded", "arcadedb_graph_server"))
     assert "the `id` of Country, City, Forum, Post, Comment, Tag, and TagClass" in text
     assert "Person" not in text
@@ -421,7 +461,10 @@ def test_no_arcadedb_arm_no_sentence(EW, monkeypatch):
     _frozen(EW, monkeypatch, _row())
     assert EW._arcadedb_hash_index_notes(_table("docs_oltp", "sqlite", "duckdb")) == []
     # a censored ArcadeDB row stands for no loaded table
-    t = {"id": "docs_oltp", "entries": [{"backend_key": "arcadedb_embedded", "is_arcadedb": True, "outcome": "censored"}]}
+    t = {
+        "id": "docs_oltp",
+        "entries": [{"backend_key": "arcadedb_embedded", "is_arcadedb": True, "outcome": "censored"}],
+    }
     assert EW._arcadedb_hash_index_notes(t) == []
     assert EW._arcadedb_hash_index_notes(_table("l3d", "arcadedb_dense_embedded")) == []
 
@@ -429,7 +472,13 @@ def test_no_arcadedb_arm_no_sentence(EW, monkeypatch):
 def test_sentence_house_style(EW, monkeypatch):
     """No dash a reader would take for an LLM's, no internal filing number, no
     digit nothing checks."""
-    _frozen(EW, monkeypatch, _row(), _row("e2", "arcadedb_e2", "hybrid"), _row("l2", "arcadedb_graph_embedded", "olap", msg_vertices=5))
+    _frozen(
+        EW,
+        monkeypatch,
+        _row(),
+        _row("e2", "arcadedb_e2", "hybrid"),
+        _row("l2", "arcadedb_graph_embedded", "olap", msg_vertices=5),
+    )
     for tid, be in (("docs_oltp", "arcadedb_embedded"), ("e2", "arcadedb_e2"), ("l2olap", "arcadedb_graph_embedded")):
         (text,) = EW._arcadedb_hash_index_notes(_table(tid, be))
         assert "\u2014" not in text and "\u2013" not in text and " -- " not in text

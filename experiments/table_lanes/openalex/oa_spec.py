@@ -140,7 +140,12 @@ WORKS = dict(
     authorships=Rows(
         "work_authorships",
         "authorship",
-        author=Obj(id=Scalar("text"), display_name=Scalar("text"), orcid=Scalar("text"), observed_orcids=Lst("work_authorship_observed_orcids", "orcid")),
+        author=Obj(
+            id=Scalar("text"),
+            display_name=Scalar("text"),
+            orcid=Scalar("text"),
+            observed_orcids=Lst("work_authorship_observed_orcids", "orcid"),
+        ),
         author_position=Scalar("text"),
         affiliations=Rows(
             "work_authorship_affiliations",
@@ -171,13 +176,21 @@ WORKS = dict(
     topics=Rows("work_topics", "topic", **_topic()),
     keywords=Rows("work_keywords", "keyword", id=Scalar("text"), display_name=Scalar("text"), score=Scalar("float")),
     concepts=Rows(
-        "work_concepts", "concept", id=Scalar("text"), wikidata=Scalar("text"), display_name=Scalar("text"), level=Scalar("int"), score=Scalar("float")
+        "work_concepts",
+        "concept",
+        id=Scalar("text"),
+        wikidata=Scalar("text"),
+        display_name=Scalar("text"),
+        level=Scalar("int"),
+        score=Scalar("float"),
     ),
     locations=RowsKind("work_locations", "locations", "location", **_location()),
     locations_count=Scalar("int"),
     primary_location=Row1("work_locations", "primary_location", "location", **_location()),
     best_oa_location=Row1("work_locations", "best_oa_location", "location", **_location()),
-    sustainable_development_goals=Rows("work_sdgs", "sdg", id=Scalar("text"), display_name=Scalar("text"), score=Scalar("float")),
+    sustainable_development_goals=Rows(
+        "work_sdgs", "sdg", id=Scalar("text"), display_name=Scalar("text"), score=Scalar("float")
+    ),
     study_designs=Rows("work_study_designs", "study_design", id=Scalar("text"), display_name=Scalar("text")),
     awards=Rows(
         "work_awards",
@@ -194,7 +207,12 @@ WORKS = dict(
     institutions=Lst("work_institutions_json", "element_json", "json"),
     countries_distinct_count=Scalar("int"),
     institutions_distinct_count=Scalar("int"),
-    open_access=Obj(is_oa=Scalar("bool"), oa_status=Scalar("text"), any_repository_has_fulltext=Scalar("bool"), oa_url=Scalar("text")),
+    open_access=Obj(
+        is_oa=Scalar("bool"),
+        oa_status=Scalar("text"),
+        any_repository_has_fulltext=Scalar("bool"),
+        oa_url=Scalar("text"),
+    ),
     is_paratext=Scalar("bool"),
     is_retracted=Scalar("bool"),
     is_xpac=Scalar("bool"),
@@ -209,7 +227,9 @@ WORKS = dict(
     apc_list=Obj(value=Scalar("float"), currency=Scalar("text"), value_usd=Scalar("float"), provenance=Scalar("text")),
     apc_paid=Obj(value=Scalar("float"), currency=Scalar("text"), value_usd=Scalar("float"), provenance=Scalar("text")),
     fwci=Scalar("float"),
-    citation_normalized_percentile=Obj(value=Scalar("float"), is_in_top_1_percent=Scalar("bool"), is_in_top_10_percent=Scalar("bool")),
+    citation_normalized_percentile=Obj(
+        value=Scalar("float"), is_in_top_1_percent=Scalar("bool"), is_in_top_10_percent=Scalar("bool")
+    ),
     cited_by_percentile_year=Obj(min=Scalar("int"), max=Scalar("int")),
     mesh=Rows(
         "work_mesh",
@@ -228,7 +248,13 @@ WORKS = dict(
 
 # The derived dimension tables (columns and kinds). Built by `Derived`, not by the walk.
 DERIVED = {
-    "institutions": [("institution_id", "text"), ("display_name", "text"), ("ror", "text"), ("country_code", "text"), ("type", "text")],
+    "institutions": [
+        ("institution_id", "text"),
+        ("display_name", "text"),
+        ("ror", "text"),
+        ("country_code", "text"),
+        ("type", "text"),
+    ],
     "topics": [
         ("topic_id", "text"),
         ("display_name", "text"),
@@ -475,7 +501,9 @@ def _inline(table, fields, obj, path, vals, shape, out, rowkey, ctx):
     """The scalar columns of one object (and of the inline objects inside it) into `vals`, children into `out`."""
     for k in obj:
         if k not in fields:
-            raise MappingError(f"{ctx}{'.'.join(path + (k,))}: unmapped field (the mapping must be extended; no field is dropped)")
+            raise MappingError(
+                f"{ctx}{'.'.join(path + (k,))}: unmapped field (the mapping must be extended; no field is dropped)"
+            )
     for k, node in fields.items():
         p = path + (k,)
         if isinstance(node, Scalar):
@@ -505,7 +533,11 @@ def _emit(table, key, obj, out, ctx):
     children = []
     _inline(table, table.fields, obj, (), vals, shape, children, key, ctx)
     exc = {k: sorted(v) for k, v in shape.items() if v}
-    row = tuple(key) + tuple(vals.get(p) for _, _, p in table.cols) + (json.dumps(exc, sort_keys=True, separators=(",", ":")) if exc else None,)
+    row = (
+        tuple(key)
+        + tuple(vals.get(p) for _, _, p in table.cols)
+        + (json.dumps(exc, sort_keys=True, separators=(",", ":")) if exc else None,)
+    )
     out.append((table.name, row))
     out.extend(children)
 
@@ -523,7 +555,12 @@ def flatten_work(rec):
     _inline(works, WORKS, rec, (), vals, shape, children, (rec["id"],), rec["id"] + ": ")
     exc = {k: sorted(v) for k, v in shape.items() if v}
     out.append(
-        ("works", (rec["id"],) + tuple(vals.get(p) for _, _, p in works.cols) + (json.dumps(exc, sort_keys=True, separators=(",", ":")) if exc else None,))
+        (
+            "works",
+            (rec["id"],)
+            + tuple(vals.get(p) for _, _, p in works.cols)
+            + (json.dumps(exc, sort_keys=True, separators=(",", ":")) if exc else None,),
+        )
     )
     out.extend(children)
     return out
@@ -545,7 +582,10 @@ class Derived:
                 names = [c for c, _ in tab.columns]
                 d = dict(zip(names, row))
                 self._take(
-                    "institutions", d["institution_id"], (wid, 0, apos, ipos), (d["institution_id"], d["display_name"], d["ror"], d["country_code"], d["type"])
+                    "institutions",
+                    d["institution_id"],
+                    (wid, 0, apos, ipos),
+                    (d["institution_id"], d["display_name"], d["ror"], d["country_code"], d["type"]),
                 )
             elif name == "work_topics":
                 names = [c for c, _ in TABLES[name].columns]
@@ -555,7 +595,12 @@ class Derived:
                 names = [c for c, _ in TABLES[name].columns]
                 d = dict(zip(names, row))
                 if d.get("primary_topic_id") is not None:
-                    self._take("topics", d["primary_topic_id"], (row[0], 0, 0, 0), self._topic_row(d, "primary_topic_id", "primary_topic_"))
+                    self._take(
+                        "topics",
+                        d["primary_topic_id"],
+                        (row[0], 0, 0, 0),
+                        self._topic_row(d, "primary_topic_id", "primary_topic_"),
+                    )
 
     @staticmethod
     def _topic_row(d, idcol, p):
@@ -635,7 +680,9 @@ def write_tables(works, outdir):
         fhs[n] = (raw, gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=6, mtime=0, filename=""))
 
     def put(n, row):
-        fhs[n][1].write((json.dumps(list(row), ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8"))
+        fhs[n][1].write(
+            (json.dumps(list(row), ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
+        )
         counts[n] += 1
 
     gen, der = flatten_all(works)
@@ -720,7 +767,9 @@ def _build(table, row, index):
             elif isinstance(node, Rows):
                 kind = getattr(node, "kind", None)
                 rows = [r for r in kids.get(node.table, ()) if kind is None or r[nk] == kind]
-                o[k] = [_build(TABLES[node.table], r, index) for r in sorted(rows, key=lambda r: r[nk + (1 if kind else 0)])]
+                o[k] = [
+                    _build(TABLES[node.table], r, index) for r in sorted(rows, key=lambda r: r[nk + (1 if kind else 0)])
+                ]
             elif isinstance(node, Row1):
                 rows = [r for r in kids.get(node.table, ()) if r[nk] == node.kind]
                 o[k] = _build(TABLES[node.table], rows[0], index) if rows else None
@@ -834,14 +883,18 @@ def compare(src, tab, label="tables"):
     """Raise EquivalenceError naming every difference between the JSON side and the table side; else return the JSON side's summary."""
     problems = []
     if src.works.hexdigest() != tab.works.hexdigest():
-        problems.append(f"canonical hash of the works: json {src.works.hexdigest()[:20]} != {label} {tab.works.hexdigest()[:20]}")
+        problems.append(
+            f"canonical hash of the works: json {src.works.hexdigest()[:20]} != {label} {tab.works.hexdigest()[:20]}"
+        )
     for t, c in src.counts.items():
         if tab.counts.get(t) != c:
             problems.append(f"row count of {t}: {c} array elements in the json != {tab.counts.get(t)} rows in {label}")
     if src.cited != tab.cited:
         problems.append(f"sum of cited_by_count: json {src.cited} != {label} {tab.cited}")
     if src.auth.hexdigest() != tab.auth.hexdigest():
-        problems.append(f"hash of (work id, authorship position, author id): json {src.auth.hexdigest()[:20]} != {label} {tab.auth.hexdigest()[:20]}")
+        problems.append(
+            f"hash of (work id, authorship position, author id): json {src.auth.hexdigest()[:20]} != {label} {tab.auth.hexdigest()[:20]}"
+        )
     if problems:
         raise EquivalenceError("; ".join(problems))
     return src.summary()

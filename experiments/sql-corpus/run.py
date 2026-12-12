@@ -107,9 +107,19 @@ def run_statement(conn, case, sql):
         out.update(ok=True, ms=(time.perf_counter() - t0) * 1000)
         return out
     except psycopg.Error as e:
-        return {"ok": False, "sqlstate": e.sqlstate, "message": " ".join(str(e).split()), "ms": (time.perf_counter() - t0) * 1000}
+        return {
+            "ok": False,
+            "sqlstate": e.sqlstate,
+            "message": " ".join(str(e).split()),
+            "ms": (time.perf_counter() - t0) * 1000,
+        }
     except Exception as e:  # a protocol-level surprise (bad bytes, closed socket): still a recorded failure
-        return {"ok": False, "sqlstate": None, "message": f"{type(e).__name__}: {' '.join(str(e).split())}", "ms": (time.perf_counter() - t0) * 1000}
+        return {
+            "ok": False,
+            "sqlstate": None,
+            "message": f"{type(e).__name__}: {' '.join(str(e).split())}",
+            "ms": (time.perf_counter() - t0) * 1000,
+        }
 
 
 class Engine:
@@ -123,7 +133,12 @@ class Engine:
             return {"ok": True, "ms": (time.perf_counter() - t0) * 1000}
         except Exception as e:
             self.conn = None
-            return {"ok": False, "sqlstate": getattr(e, "sqlstate", None), "message": " ".join(str(e).split()), "ms": (time.perf_counter() - t0) * 1000}
+            return {
+                "ok": False,
+                "sqlstate": getattr(e, "sqlstate", None),
+                "message": " ".join(str(e).split()),
+                "ms": (time.perf_counter() - t0) * 1000,
+            }
 
     def alive(self):
         if self.conn is None or self.conn.closed or self.conn.broken:
@@ -245,7 +260,11 @@ def main():
     connect_verdict = "PASS" if ceng["ok"] else "FAIL"
     print(
         f"{connect_verdict} connect {CLIENT} "
-        + (f"[postgres {cref['ms']:.2f} ms; arcadedb {ceng['ms']:.2f} ms]" if ceng["ok"] else f"SQLSTATE {ceng['sqlstate']}: {ceng['message'][:240]}")
+        + (
+            f"[postgres {cref['ms']:.2f} ms; arcadedb {ceng['ms']:.2f} ms]"
+            if ceng["ok"]
+            else f"SQLSTATE {ceng['sqlstate']}: {ceng['message'][:240]}"
+        )
     )
 
     for case in cases:
@@ -276,7 +295,9 @@ def main():
         sys.stdout.flush()
 
     client_verdict = "PASS" if connect_verdict == "PASS" and tally["PASS"] == len(cases) else "FAIL"
-    print(f"VERDICT {CLIENT} {client_verdict} connect={connect_verdict} cases={len(cases)} PASS={tally['PASS']} FAIL={tally['FAIL']} ERROR={tally['ERROR']}")
+    print(
+        f"VERDICT {CLIENT} {client_verdict} connect={connect_verdict} cases={len(cases)} PASS={tally['PASS']} FAIL={tally['FAIL']} ERROR={tally['ERROR']}"
+    )
     if args.json:
         with open(args.json, "w", encoding="utf-8") as fh:
             for rec in records:

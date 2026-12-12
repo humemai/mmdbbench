@@ -93,11 +93,18 @@ def check(name, cond):
 def main():
     bad = 0
     print("=== the dropped-connection test ===")
-    bad += check("recognises the SDK's own wording", surreal_common.is_dropped_connection(ConnectionResetError("no close frame received or sent")))
     bad += check(
-        "recognises a closed websocket by class name", surreal_common.is_dropped_connection(type("ConnectionClosedError", (Exception,), {})("sent 1006"))
+        "recognises the SDK's own wording",
+        surreal_common.is_dropped_connection(ConnectionResetError("no close frame received or sent")),
     )
-    bad += check("does not call a value error a dropped connection", not surreal_common.is_dropped_connection(ValueError("bad query")))
+    bad += check(
+        "recognises a closed websocket by class name",
+        surreal_common.is_dropped_connection(type("ConnectionClosedError", (Exception,), {})("sent 1006")),
+    )
+    bad += check(
+        "does not call a value error a dropped connection",
+        not surreal_common.is_dropped_connection(ValueError("bad query")),
+    )
 
     print("\n=== retry once, on a rebuilt connection ===")
     first, second = FakeClient(fail_first=1, tag=1), FakeClient(tag=2)
@@ -198,7 +205,9 @@ def main():
     ml.db = AnswersAnything()
     out4 = {}
     surreal_common.stamp_reconnects(out4, ml)
-    bad += check("no reconnect field from a duck-typed client", "reconnects" not in out4 and "surreal_ws_options" not in out4)
+    bad += check(
+        "no reconnect field from a duck-typed client", "reconnects" not in out4 and "surreal_ws_options" not in out4
+    )
     bad += check("the row it would have written is JSON-serialisable", _json_ok(dict(out4, backend="mongodb")))
     samples4 = []
     surreal_common.keep(ml, samples4, 1.0)

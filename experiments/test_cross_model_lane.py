@@ -84,9 +84,9 @@ def test_the_third_step_is_named_a_record_update_and_every_class_declares_its_mo
 def test_cells_classes_and_the_check_cell():
     s = cc.scale_name("smoke")
     sqlite_cells = cc.cell_list(["sqlite"], s)
-    assert [(c["workload"], c["durability_class"]) for c in sqlite_cells] == [(w, "-") for w in cc.READS] + [(w, "bounded") for w in cc.WRITES] + [
-        ("CM06", "strict")
-    ]
+    assert [(c["workload"], c["durability_class"]) for c in sqlite_cells] == [(w, "-") for w in cc.READS] + [
+        (w, "bounded") for w in cc.WRITES
+    ] + [("CM06", "strict")]
     assert cc.WRITE_CLASS == bc.BOUNDED
     duck = cc.cell_list(["duckdb"], s)
     assert not [c for c in duck if cc.is_check_cell(c)], "DuckDB is flagged `stricter`: only the bounded cells"
@@ -96,7 +96,20 @@ def test_cells_classes_and_the_check_cell():
 
 
 def test_the_prereg_names_every_engine_of_the_registry_and_the_design_roster():
-    for e in ("SQLite", "DuckDB", "PostgreSQL", "ArangoDB", "SurrealDB", "MongoDB", "Neo4j", "Memgraph", "ArcadeDB", "LadybugDB", "Qdrant", "Lance"):
+    for e in (
+        "SQLite",
+        "DuckDB",
+        "PostgreSQL",
+        "ArangoDB",
+        "SurrealDB",
+        "MongoDB",
+        "Neo4j",
+        "Memgraph",
+        "ArcadeDB",
+        "LadybugDB",
+        "Qdrant",
+        "Lance",
+    ):
         assert e in PREREG, e
     for name in ce.STUBS:
         assert ce.STUBS[name].STUB and name not in ce.ENGINES
@@ -281,7 +294,9 @@ def test_smoke_runs_every_step_on_sqlite(tmp_path, lanes):
     dur = json.load(open(os.path.join(study, "durability_sqlite.json")))
     assert set(dur) == {"bounded", "strict"} and all(d["settings_ok"] for d in dur.values())
     rows = core.read_rows(os.path.join(study, "rows.jsonl"))
-    assert {r["workload"] for r in rows} == set(cc.OPS) and all(r["outcome"] == "answered" and r["answer_ok"] for r in rows)
+    assert {r["workload"] for r in rows} == set(cc.OPS) and all(
+        r["outcome"] == "answered" and r["answer_ok"] for r in rows
+    )
     assert all(r["harness"] == cc.HARNESS for r in rows)
     strict = [r for r in rows if r["durability_class"] == "strict"]
     assert len(strict) == cc.CHECK_REPS and {r["workload"] for r in strict} == {"CM06"}
@@ -293,7 +308,9 @@ def test_smoke_runs_every_step_on_sqlite(tmp_path, lanes):
 
 
 def test_the_lane_is_registered_in_the_adapter_smoke():
-    assert ci.LANES["cross_model"]["cli"] == "cross_model_cli.py" and ci.LANES["cross_model"]["dir"] == "cross_model_lane"
+    assert (
+        ci.LANES["cross_model"]["cli"] == "cross_model_cli.py" and ci.LANES["cross_model"]["dir"] == "cross_model_lane"
+    )
     jobs, _ = ci.build_matrix(only_lanes={"cross_model"})
     assert [(j["name"], j["backends"]) for j in jobs] == [
         ("postgresql", "postgresql"),
@@ -310,7 +327,9 @@ def test_the_lane_is_registered_in_the_adapter_smoke():
         ("mongodb", "mongodb"),
         ("reference", "sqlite,duckdb"),
     ]
-    assert all("@sha256:" in j["pull_image"] and "latest" not in j["pull_image"] for j in jobs[:3])  # the embedded job has no image
+    assert all(
+        "@sha256:" in j["pull_image"] and "latest" not in j["pull_image"] for j in jobs[:3]
+    )  # the embedded job has no image
     jobs, _ = ci.build_matrix(["experiments/cross_model_lane/cross_model_cells.py"])
     assert {j["lane"] for j in jobs} == {"cross_model"}
     steps, _ = ci.lane_steps("cross_model", "w", "0-1", 2)
@@ -342,9 +361,15 @@ def test_postgres_statements_have_one_parameter_per_placeholder_in_the_order_of_
         assert sql.count("%s") == len(params) and "?" not in sql
         assert params[0] == params[-1] == "[0.5,-0.25,1.0]"
         assert ("BETWEEN" in sql) == filt and (params[1:3] == [1960, 1990]) == filt
-        assert "ORDER BY v.v <#>" in sql and "LIMIT 10" in sql, "the documented index form: order by the distance operator, nothing else"
+        assert "ORDER BY v.v <#>" in sql and "LIMIT 10" in sql, (
+            "the documented index form: order by the distance operator, nothing else"
+        )
     assert "vector(3)" in " ".join(e.schema_ddl()) and "USING hnsw (v vector_ip_ops)" in " ".join(e.index_ddl())
-    assert ce.CmPostgres.MODELS == {"vector": "extension (pgvector)", "graph": "none (the hop is a join on the edge table)", "record": "table row"}
+    assert ce.CmPostgres.MODELS == {
+        "vector": "extension (pgvector)",
+        "graph": "none (the hop is a join on the edge table)",
+        "record": "table row",
+    }
 
 
 def test_the_postgres_image_is_the_vector_lanes_digest_and_is_stated_in_comparators():
@@ -354,7 +379,9 @@ def test_the_postgres_image_is_the_vector_lanes_digest_and_is_stated_in_comparat
 
 def test_the_arangodb_class_keeps_the_record_and_its_vector_in_one_document_and_names_its_forms():
     assert ce.CmArango.MODELS == {"vector": "built in", "graph": "built in", "record": "document"}
-    assert ce.CmArango.FORMS["CM07"] == ["cm07", "cm07_update_only"] and ce.CmArango.KIND_OF["cm07_update_only"] == "glue"
+    assert (
+        ce.CmArango.FORMS["CM07"] == ["cm07", "cm07_update_only"] and ce.CmArango.KIND_OF["cm07_update_only"] == "glue"
+    )
     assert ce.CmArango.IMAGE.split("@")[-1] in open(os.path.join(HERE, "COMPARATORS.md")).read()
     for m in (
         "cm01",
@@ -378,22 +405,55 @@ def test_the_arangodb_class_keeps_the_record_and_its_vector_in_one_document_and_
 
 def test_the_arcadedb_classes_keep_the_corpus_as_papers_and_citations_and_print_cm04_as_glue():
     emb, srv = ce.ENGINES["arcadedb_embedded"], ce.ENGINES["arcadedb_server"]
-    assert emb.KIND_OF == {"cm04": "glue"} and emb.MODELS["record"] == "node properties" and srv.klass == "served" and "@sha256:" in srv.IMAGE
+    assert (
+        emb.KIND_OF == {"cm04": "glue"}
+        and emb.MODELS["record"] == "node properties"
+        and srv.klass == "served"
+        and "@sha256:" in srv.IMAGE
+    )
     assert emb.EXTRA_DEPS[0].startswith("arcadedb-jvm==") and emb.JAVA == "21" and "numpy" in emb.EXTRA_DEPS
     assert "LSM_VECTOR" in open(os.path.join(CM, "cross_model_engines.py")).read()
 
 
 def test_the_neo4j_class_keeps_papers_and_citations_and_is_flagged_stricter():
     neo = ce.ENGINES["neo4j"]
-    assert neo.klass == "served" and "@sha256:" in neo.IMAGE and neo.MODELS == {"vector": "built in", "graph": "built in", "record": "node properties"}
-    assert "db.index.vector.queryNodes" in neo.TOP and bc.flag_of(neo.DESIGN_ROW) == "stricter" and not bc.has_check_cell(neo.DESIGN_ROW)
-    for m_ in ("cm01", "cm02", "cm03", "cm04", "cm06", "cm07", "cm08", "cm09", "state_of", "totals", "state_digests", "trial_atomicity", "load", "open"):
+    assert (
+        neo.klass == "served"
+        and "@sha256:" in neo.IMAGE
+        and neo.MODELS == {"vector": "built in", "graph": "built in", "record": "node properties"}
+    )
+    assert (
+        "db.index.vector.queryNodes" in neo.TOP
+        and bc.flag_of(neo.DESIGN_ROW) == "stricter"
+        and not bc.has_check_cell(neo.DESIGN_ROW)
+    )
+    for m_ in (
+        "cm01",
+        "cm02",
+        "cm03",
+        "cm04",
+        "cm06",
+        "cm07",
+        "cm08",
+        "cm09",
+        "state_of",
+        "totals",
+        "state_digests",
+        "trial_atomicity",
+        "load",
+        "open",
+    ):
         assert callable(getattr(neo, m_)), m_
 
 
 def test_the_memgraph_class_sets_the_wal_flush_in_both_classes_and_reads_it_back():
     mem = ce.ENGINES["memgraph"]
-    assert mem.klass == "served" and "@sha256:" in mem.IMAGE and "vector_search.search" in mem.TOP and bc.flag_of(mem.DESIGN_ROW) is None
+    assert (
+        mem.klass == "served"
+        and "@sha256:" in mem.IMAGE
+        and "vector_search.search" in mem.TOP
+        and bc.flag_of(mem.DESIGN_ROW) is None
+    )
     assert (
         mem.CLASS_SETTINGS[bc.BOUNDED]["storage_wal_file_flush_every_n_tx"] == "100000"
         and mem.CLASS_SETTINGS[bc.STRICT]["storage_wal_file_flush_every_n_tx"] == "1"
@@ -416,10 +476,18 @@ def test_mongodb_is_a_real_class_with_the_search_process_and_a_glue_form_for_cm0
         and cls.KIND_OF["cm07_update_only"] == "glue"
         and cls.MODELS["vector"].startswith("separate process (")
     )
-    assert cls.CLASS_SETTINGS["bounded"]["write_concern_j"] is False and cls.CLASS_SETTINGS["strict"]["write_concern_j"] is True
+    assert (
+        cls.CLASS_SETTINGS["bounded"]["write_concern_j"] is False
+        and cls.CLASS_SETTINGS["strict"]["write_concern_j"] is True
+    )
     e = cls()
     st = e._vs({"q": [1, 2], "year": [1990, 2000]}, exact=True, filt=True)["$vectorSearch"]
-    assert st["exact"] is True and "numCandidates" not in st and st["filter"] == {"year": {"$gte": 1990, "$lte": 2000}} and st["limit"] == 10
+    assert (
+        st["exact"] is True
+        and "numCandidates" not in st
+        and st["filter"] == {"year": {"$gte": 1990, "$lte": 2000}}
+        and st["limit"] == 10
+    )
     assert e._vs({"q": [1.0]})["$vectorSearch"]["numCandidates"] == 400
 
 
@@ -440,8 +508,18 @@ def test_the_composed_stacks_share_one_glue_and_print_their_glue_share():
 
     assert not ({"composed_qdrant_neo4j_sqlite", "composed_sqlite_lance_ladybug"} & set(cm.STUBS))
     served, emb = cm.ENGINES["composed_qdrant_neo4j_sqlite"], cm.ENGINES["composed_sqlite_lance_ladybug"]
-    assert served.BUILD == ("dbbench:composed", "experiments/Dockerfile.composed") and not hasattr(served, "IMAGE") and emb.OWN_JOB and served.OWN_JOB
-    assert set(served.KIND.values()) == {"glue"} and served.KIND == emb.KIND and served.cm01 is emb.cm01 and served.trial_atomicity is emb.trial_atomicity
+    assert (
+        served.BUILD == ("dbbench:composed", "experiments/Dockerfile.composed")
+        and not hasattr(served, "IMAGE")
+        and emb.OWN_JOB
+        and served.OWN_JOB
+    )
+    assert (
+        set(served.KIND.values()) == {"glue"}
+        and served.KIND == emb.KIND
+        and served.cm01 is emb.cm01
+        and served.trial_atomicity is emb.trial_atomicity
+    )
     e = emb.__new__(emb)
     e.clock = cmp_.Clock()
 
@@ -469,7 +547,11 @@ def test_the_composed_stacks_share_one_glue_and_print_their_glue_share():
     e.vec.top([0.0], 1)  # a call outside an operation (a check, the state read) is not counted
     assert out["seeds"] == [2, 1] and [r[0] for r in out["rows"]] == [2, 1]
     st = e.run_stats()
-    assert st["op_s"] >= 0.08 and 0.4 < st["glue_share"] < 0.6 and st["glue_s"] == pytest.approx(st["op_s"] - e.clock.inside)
+    assert (
+        st["op_s"] >= 0.08
+        and 0.4 < st["glue_share"] < 0.6
+        and st["glue_s"] == pytest.approx(st["op_s"] - e.clock.inside)
+    )
 
 
 def test_the_validation_reads_after_cm08_and_cm09_are_not_in_the_operation_time_or_the_glue_share():

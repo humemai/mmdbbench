@@ -51,7 +51,9 @@ DEF_AGE = 7
 DOC_SUFFIXES = (".md", ".adoc", ".rst")
 DOC_DIRS = ("docs/",)
 STUDY_DIR = [""]  # folder of the PINS file being checked (set by run): where SHA256SUMS is looked up
-IGNORED_DOCS = set()  # (repo, filename) of documentation-only changes that check_repo ignored in this run; printed so a pass is auditable
+IGNORED_DOCS = (
+    set()
+)  # (repo, filename) of documentation-only changes that check_repo ignored in this run; printed so a pass is auditable
 
 # Release pins (2026-11-07: the laptop queue stamped the JVM twin of exact-vs-graph-agent-memory STALE because ArcadeData/arcadedb-python main gained 16
 # post-release commits (26.12.1 development) after 2f28a328be, the bindings commit of the released 26.11.1 wheels, which that study measures as sha256-pinned
@@ -72,7 +74,9 @@ class Unknown(Exception):
 def gh_json(args, timeout):
     """gh api <endpoint> -> parsed JSON (the concatenated pages become one object whose list fields are joined)."""
     try:
-        r = subprocess.run(["gh", "api"] + args, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        r = subprocess.run(
+            ["gh", "api"] + args, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL
+        )
     except FileNotFoundError:
         raise Unknown("gh not found on PATH")
     except subprocess.TimeoutExpired:
@@ -379,7 +383,10 @@ def main(argv=None):
                     f"NEWER-POST-RELEASE repo {r}: pinned release {t}, newer post release(s) {', '.join(newer)}: a study of {t} does not measure what is shipped now; re-pin it or write into PINS why not (warning only)"
                 )
         if res["exit"] == 0:
-            print(f"fresh: {n} pin(s) in {path}" + (f" (ignored {len(IGNORED_DOCS)} documentation-only file(s))" if IGNORED_DOCS else ""))
+            print(
+                f"fresh: {n} pin(s) in {path}"
+                + (f" (ignored {len(IGNORED_DOCS)} documentation-only file(s))" if IGNORED_DOCS else "")
+            )
     return res["exit"]
 
 

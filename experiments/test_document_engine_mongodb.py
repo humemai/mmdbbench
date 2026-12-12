@@ -138,10 +138,21 @@ def test_the_classes_are_the_words_of_design_6_6():
         and f"`storage.journal.commitIntervalMs` {M.JOURNAL_INTERVAL_MS}" in row["bounded"]
         and "`w=1, j=true`" == row["strict"]
     )
-    assert M.DocMongoDB.CLASS_SETTINGS["bounded"] == {"write_concern_w": 1, "write_concern_j": False, "journalCommitInterval": 100}
-    assert M.DocMongoDB.CLASS_SETTINGS["strict"] == {"write_concern_w": 1, "write_concern_j": True, "journalCommitInterval": 100}
+    assert M.DocMongoDB.CLASS_SETTINGS["bounded"] == {
+        "write_concern_w": 1,
+        "write_concern_j": False,
+        "journalCommitInterval": 100,
+    }
+    assert M.DocMongoDB.CLASS_SETTINGS["strict"] == {
+        "write_concern_w": 1,
+        "write_concern_j": True,
+        "journalCommitInterval": 100,
+    }
     assert M.DocMongoDB().durability == "bounded"
-    assert WriteConcern(w=1, j=False).document == {"w": 1, "j": False} and WriteConcern(w=1, j=True).document == {"w": 1, "j": True}
+    assert WriteConcern(w=1, j=False).document == {"w": 1, "j": False} and WriteConcern(w=1, j=True).document == {
+        "w": 1,
+        "j": True,
+    }
 
 
 class Admin:
@@ -150,7 +161,10 @@ class Admin:
 
     def command(self, c, *a, **kw):
         if c == "serverStatus":
-            return {"wiredTiger": {"cache": {"maximum bytes configured": int(self.cache * 2**30)}}, "storageEngine": {"name": "wiredTiger"}}
+            return {
+                "wiredTiger": {"cache": {"maximum bytes configured": int(self.cache * 2**30)}},
+                "storageEngine": {"name": "wiredTiger"},
+            }
         if c == "hello":
             return {"setName": "rs0"}
         return {"journalCommitInterval": self.interval}
@@ -171,10 +185,21 @@ def test_settings_are_read_back_from_the_server_and_the_handle():
     ok, bad = opened("bounded", False).settings_ok()
     assert ok and not bad
     got = opened("bounded", False).settings()
-    assert got["write_concern_w"] == 1 and got["write_concern_j"] is False and got["journalCommitInterval"] == 100 and got["wiredTigerCacheSizeGB"] == 1.5
+    assert (
+        got["write_concern_w"] == 1
+        and got["write_concern_j"] is False
+        and got["journalCommitInterval"] == 100
+        and got["wiredTigerCacheSizeGB"] == 1.5
+    )
     f = opened("strict", True).durability_fields()
-    assert f["durability_class"] == "strict" and f["durability_readback"] == {"write_concern_w": 1, "write_concern_j": True, "journalCommitInterval": 100}
-    assert f["durability_design_row"] == "MongoDB" and f["durability_flag"] is None and f["loss_window_fits_1s"] == "yes"
+    assert f["durability_class"] == "strict" and f["durability_readback"] == {
+        "write_concern_w": 1,
+        "write_concern_j": True,
+        "journalCommitInterval": 100,
+    }
+    assert (
+        f["durability_design_row"] == "MongoDB" and f["durability_flag"] is None and f["loss_window_fits_1s"] == "yes"
+    )
 
 
 @pytest.mark.parametrize(
@@ -195,7 +220,10 @@ def test_the_cache_is_the_vendors_proportion_of_the_budget():
     assert [M.cache_gb(g) for g in (1, 2, 4, 6, 24, 48)] == [0.25, 0.5, 1.5, 2.5, 11.5, 23.5]
     assert M.DocMongoDB(mem_gb=24).expected_settings()["wiredTigerCacheSizeGB"] == 11.5
     flags = M.DocMongoDB(mem_gb=4).server_flags()
-    assert flags[flags.index("--wiredTigerCacheSizeGB") + 1] == "1.5" and flags[flags.index("--journalCommitInterval") + 1] == "100"
+    assert (
+        flags[flags.index("--wiredTigerCacheSizeGB") + 1] == "1.5"
+        and flags[flags.index("--journalCommitInterval") + 1] == "100"
+    )
     assert flags[flags.index("--oplogSize") + 1] == "1024" and flags[flags.index("--replSet") + 1] == "rs0"
 
 
@@ -217,7 +245,12 @@ def test_errors_that_mean_cannot_express():
             self.code = code
 
     e = M.DocMongoDB()
-    assert e.is_syntax_error(E(9)) and e.is_syntax_error(E(40324)) and not e.is_syntax_error(E(28)) and not e.is_syntax_error(ValueError("x"))
+    assert (
+        e.is_syntax_error(E(9))
+        and e.is_syntax_error(E(40324))
+        and not e.is_syntax_error(E(28))
+        and not e.is_syntax_error(ValueError("x"))
+    )
 
 
 # ---------------------------------------------------------------- the command each workload sends
@@ -247,7 +280,9 @@ def test_reads_send_the_native_forms():
     e = engine([{"id": "a"}])
     assert e.d11("T") == ["a"] and calls(e)[0][1][0] == {"topics.id": "T"}
     e = engine([{"id": "a"}])
-    assert e.d13("https://doi.org/10.1016/") == ["a"] and calls(e)[0][1][0] == {"ids.doi": {"$regex": r"^https://doi\.org/10\.1016/"}}
+    assert e.d13("https://doi.org/10.1016/") == ["a"] and calls(e)[0][1][0] == {
+        "ids.doi": {"$regex": r"^https://doi\.org/10\.1016/"}
+    }
 
 
 def test_d10_asks_for_the_flat_shape_with_a_project_stage():
@@ -281,7 +316,10 @@ def test_writes_send_the_native_forms():
         ("update_one", ({"id": "K"}, {"$push": {"keywords": {"id": "w"}}, "$inc": {"cited_by_count": 1}}, {})),
         ("update_one", ({"id": "K"}, {"$set": {"cited_by_count": 9, "type": "article"}}, {"upsert": True})),
     ]
-    assert e.d07a(2020, "article", 5) == 3 and calls(e)[-1] == ("delete_many", ({"publication_year": 2020, "type": "article", "cited_by_count": {"$gte": 5}},))
+    assert e.d07a(2020, "article", 5) == 3 and calls(e)[-1] == (
+        "delete_many",
+        ({"publication_year": 2020, "type": "article", "cited_by_count": {"$gte": 5}},),
+    )
     assert e.d07b("K") == 1 and calls(e)[-1] == ("delete_one", ({"id": "K"},))
     e.replace_doc("K", {"id": "K", "title": "t"})
     assert calls(e)[-1] == ("replace_one", ({"id": "K"}, {"id": "K", "title": "t"}))

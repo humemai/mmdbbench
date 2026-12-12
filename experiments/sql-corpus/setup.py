@@ -95,7 +95,9 @@ def setup_arcadedb(url, password, database="corpus"):
         if params:
             body["params"] = params
         req = urllib.request.Request(
-            f"{url}/api/v1/command/{database}", data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "Authorization": auth}
+            f"{url}/api/v1/command/{database}",
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json", "Authorization": auth},
         )
         with urllib.request.urlopen(req, timeout=120) as r:
             return json.load(r)
@@ -103,7 +105,10 @@ def setup_arcadedb(url, password, database="corpus"):
     for stmt in ADB_DDL:
         post(stmt)
     for cid, name, country in COMPANIES:
-        post("INSERT INTO company SET id = :id, name = :name, country = :country", {"id": cid, "name": name, "country": country})
+        post(
+            "INSERT INTO company SET id = :id, name = :name, country = :country",
+            {"id": cid, "name": name, "country": country},
+        )
     for pid, name, age, cid in PERSONS:
         post(
             "INSERT INTO person SET id = :id, name = :name, age = :age" + (", company_id = :cid" if cid else ""),

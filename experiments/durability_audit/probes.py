@@ -59,20 +59,35 @@ def wait_for(fn, what, seconds=240):
 def p_postgresql(a, rec, timescale=False):
     import psycopg
 
-    c = wait_for(lambda: psycopg.connect(f"host=127.0.0.1 port={a.port} user=postgres dbname=postgres", autocommit=True), "postgres")
+    c = wait_for(
+        lambda: psycopg.connect(f"host=127.0.0.1 port={a.port} user=postgres dbname=postgres", autocommit=True),
+        "postgres",
+    )
     if timescale:
         c.execute("CREATE EXTENSION IF NOT EXISTS timescaledb")
         c.execute("CREATE TABLE m(ts timestamptz NOT NULL, host text, v float8)")
         c.execute("SELECT create_hypertable('m','ts')")
         sql, mk = "INSERT INTO m(ts, host, v) VALUES (now(), %s, %s)", lambda i: (f"h{i % 10}", float(i))
-        rec["timescaledb_version"] = c.execute("SELECT extversion FROM pg_extension WHERE extname='timescaledb'").fetchone()[0]
+        rec["timescaledb_version"] = c.execute(
+            "SELECT extversion FROM pg_extension WHERE extname='timescaledb'"
+        ).fetchone()[0]
     else:
         c.execute("CREATE TABLE t(id int, v text)")
         sql, mk = "INSERT INTO t(id, v) VALUES (%s, %s)", lambda i: (i, "x" * 50)
-    names = ["synchronous_commit", "fsync", "wal_sync_method", "full_page_writes", "commit_delay", "wal_writer_delay", "synchronous_standby_names"]
+    names = [
+        "synchronous_commit",
+        "fsync",
+        "wal_sync_method",
+        "full_page_writes",
+        "commit_delay",
+        "wal_writer_delay",
+        "synchronous_standby_names",
+    ]
     rec["readback"] = {n: c.execute("SELECT current_setting(%s)", (n,)).fetchone()[0] for n in names}
     rec["readback"]["server_version"] = c.execute("SHOW server_version").fetchone()[0]
-    rec["readback_command"] = "SELECT current_setting('synchronous_commit'), current_setting('fsync'), current_setting('wal_sync_method')"
+    rec["readback_command"] = (
+        "SELECT current_setting('synchronous_commit'), current_setting('fsync'), current_setting('wal_sync_method')"
+    )
     rec.update(timed(a.n, lambda i: c.execute(sql, mk(i)), a.idle, a.post))
     rec["rows_after"] = c.execute("SELECT count(*) FROM " + ("m" if timescale else "t")).fetchone()[0]
 
@@ -82,7 +97,12 @@ def p_timescaledb(a, rec):
 
 
 # ---------------------------------------------------------------- embedded engines
-SQLITE_VARIANTS = {"strict": ("WAL", "FULL"), "bounded": ("WAL", "NORMAL"), "library_default": (None, None), "wal_extra": ("WAL", "EXTRA")}
+SQLITE_VARIANTS = {
+    "strict": ("WAL", "FULL"),
+    "bounded": ("WAL", "NORMAL"),
+    "library_default": (None, None),
+    "wal_extra": ("WAL", "EXTRA"),
+}
 
 
 def _sqlite_open(a):
@@ -127,7 +147,9 @@ def p_sqlite_vec(a, rec):
     rec["readback"] = {**_sqlite_readback(cx), "vec_version": cx.execute("SELECT vec_version()").fetchone()[0]}
     rec["readback_command"] = "PRAGMA journal_mode; PRAGMA synchronous; SELECT vec_version()"
     vec = sqlite_vec.serialize_float32([0.5] * 8)
-    rec.update(timed(a.n, lambda i: cx.execute("INSERT INTO v(rowid, emb) VALUES (?, ?)", (i + 100, vec)), a.idle, a.post))
+    rec.update(
+        timed(a.n, lambda i: cx.execute("INSERT INTO v(rowid, emb) VALUES (?, ?)", (i + 100, vec)), a.idle, a.post)
+    )
     rec["rows_after"] = cx.execute("SELECT count(*) FROM v").fetchone()[0]
 
 
@@ -140,8 +162,13 @@ def p_duckdb(a, rec):
     rows = con.execute(
         "SELECT name, value FROM duckdb_settings() WHERE name ILIKE '%checkpoint%' OR name ILIKE '%wal%' OR name ILIKE '%sync%' OR name ILIKE '%fsync%' OR name ILIKE '%durab%'"
     ).fetchall()
-    rec["readback"] = {"duckdb_version": con.execute("SELECT version()").fetchone()[0], "settings_matching_wal_sync_checkpoint": {r[0]: r[1] for r in rows}}
-    rec["readback_command"] = "SELECT name, value FROM duckdb_settings() WHERE name ILIKE '%wal%' OR '%sync%' OR '%checkpoint%'"
+    rec["readback"] = {
+        "duckdb_version": con.execute("SELECT version()").fetchone()[0],
+        "settings_matching_wal_sync_checkpoint": {r[0]: r[1] for r in rows},
+    }
+    rec["readback_command"] = (
+        "SELECT name, value FROM duckdb_settings() WHERE name ILIKE '%wal%' OR '%sync%' OR '%checkpoint%'"
+    )
     rec.update(timed(a.n, lambda i: con.execute("INSERT INTO t VALUES (?, ?)", [i, "x" * 50]), a.idle, a.post))
     rec["rows_after"] = con.execute("SELECT count(*) FROM t").fetchone()[0]
 
@@ -154,7 +181,11 @@ def p_ladybug(a, rec):
     conn = lb.Connection(db)
     conn.execute("CREATE NODE TABLE P(id INT64, v STRING, PRIMARY KEY(id))")
     rb = {"ladybug_version": getattr(lb, "__version__", "?")}
-    for q in ("CALL db_version() RETURN *", "CALL current_setting('checkpoint_threshold') RETURN *", "CALL current_setting('auto_checkpoint') RETURN *"):
+    for q in (
+        "CALL db_version() RETURN *",
+        "CALL current_setting('checkpoint_threshold') RETURN *",
+        "CALL current_setting('auto_checkpoint') RETURN *",
+    ):
         try:
             r = conn.execute(q)
             rb[q] = [list(x) for x in r.get_all()] if hasattr(r, "get_all") else str(r)
@@ -162,7 +193,11 @@ def p_ladybug(a, rec):
             rb[q] = f"error: {e.__class__.__name__}: {str(e)[:120]}"
     rec["readback"] = rb
     rec["readback_command"] = "CALL db_version(); CALL current_setting('checkpoint_threshold')"
-    rec.update(timed(a.n, lambda i: conn.execute("CREATE (:P {id: $id, v: $v})", {"id": i + 100, "v": "x" * 50}), a.idle, a.post))
+    rec.update(
+        timed(
+            a.n, lambda i: conn.execute("CREATE (:P {id: $id, v: $v})", {"id": i + 100, "v": "x" * 50}), a.idle, a.post
+        )
+    )
     rec["rows_after"] = list(conn.execute("MATCH (p:P) RETURN count(*)").get_all()[0])[0]
 
 
@@ -203,7 +238,9 @@ def p_surrealdb_embedded(a, rec):
     db = Surreal("surrealkv://" + os.path.join(a.data, "skv"))
     db.use("t", "t")
     rec["readback"] = {"SURREAL_SYNC_DATA_env": os.environ.get("SURREAL_SYNC_DATA", "<unset>")}
-    rec["readback_command"] = "environment of the process (the core reads SURREAL_SYNC_DATA when the datastore opens); no SurrealQL read-back"
+    rec["readback_command"] = (
+        "environment of the process (the core reads SURREAL_SYNC_DATA when the datastore opens); no SurrealQL read-back"
+    )
     rec.update(timed(a.n, lambda i: db.query("CREATE r SET i = $i, v = $v", {"i": i, "v": "x" * 50}), a.idle, a.post))
     rec["rows_after"] = db.query("SELECT count() FROM r GROUP ALL")
 
@@ -212,7 +249,11 @@ def _pick(st, needle):
     """Entries of an ArcadeDB `settings` value (a dict, or a list of entries) that mention needle, as plain JSON."""
     if isinstance(st, dict):
         return {k: v for k, v in st.items() if needle in str(k)}
-    return [json.loads(json.dumps(list(e) if isinstance(e, (list, tuple)) else e, default=str)) for e in list(st or []) if needle in str(e)]
+    return [
+        json.loads(json.dumps(list(e) if isinstance(e, (list, tuple)) else e, default=str))
+        for e in list(st or [])
+        if needle in str(e)
+    ]
 
 
 def p_arcadedb_jvm(a, rec):
@@ -220,7 +261,9 @@ def p_arcadedb_jvm(a, rec):
     import arcadedb_embedded as arc  # the module of the pinned 26.8.1 wheel
 
     flush = {"txWalFlush_1": "1", "txWalFlush_2": "2", "txWalFlush_0": "0"}[a.variant]
-    db = arc.create_database(os.path.join(a.data, "d"), jvm_kwargs={"heap_size": "1g", "jvm_args": f"-Darcadedb.txWalFlush={flush}"})
+    db = arc.create_database(
+        os.path.join(a.data, "d"), jvm_kwargs={"heap_size": "1g", "jvm_args": f"-Darcadedb.txWalFlush={flush}"}
+    )
     db.command("sql", "CREATE DOCUMENT TYPE T")
     rb = {"version": getattr(arc, "__version__", "?")}
     try:
@@ -254,7 +297,9 @@ def p_arangodb(a, rec):
     }
     try:
         opts = http("GET", f"http://127.0.0.1:{a.port}/_admin/options")
-        rec["readback"]["rocksdb_options"] = {k: v for k, v in opts.items() if k.startswith("rocksdb.") and ("sync" in k or "wal" in k)}
+        rec["readback"]["rocksdb_options"] = {
+            k: v for k, v in opts.items() if k.startswith("rocksdb.") and ("sync" in k or "wal" in k)
+        }
     except Exception as e:
         rec["readback"]["rocksdb_options"] = f"error: {e!r}"[:100]
     rec["readback_command"] = "GET /_api/collection/c/properties (waitForSync); GET /_admin/options"
@@ -277,7 +322,14 @@ def p_cratedb(a, rec):
     r2 = http("POST", url, {"stmt": "SELECT version['number'] FROM sys.nodes"})
     rec["readback"] = {"table_translog_settings": r1["rows"], "version": r2["rows"]}
     rec["readback_command"] = "SELECT settings['translog'] FROM information_schema.tables WHERE table_name = 't'"
-    rec.update(timed(a.n, lambda i: http("POST", url, {"stmt": "INSERT INTO t(id, v) VALUES (?, ?)", "args": [i, "x" * 50]}), a.idle, a.post))
+    rec.update(
+        timed(
+            a.n,
+            lambda i: http("POST", url, {"stmt": "INSERT INTO t(id, v) VALUES (?, ?)", "args": [i, "x" * 50]}),
+            a.idle,
+            a.post,
+        )
+    )
     http("POST", url, {"stmt": "REFRESH TABLE t"})
     rec["rows_after"] = http("POST", url, {"stmt": "SELECT count(*) FROM t"})["rows"]
 
@@ -286,7 +338,19 @@ def p_elasticsearch(a, rec):
     base = f"http://127.0.0.1:{a.port}"
     wait_for(lambda: http("GET", base + "/_cluster/health?wait_for_status=yellow&timeout=5s"), "elasticsearch")
     dur = "async" if a.variant == "async" else "request"
-    http("PUT", base + "/i", {"settings": {"index": {"number_of_shards": 1, "number_of_replicas": 0, "translog": {"durability": dur, "sync_interval": "5s"}}}})
+    http(
+        "PUT",
+        base + "/i",
+        {
+            "settings": {
+                "index": {
+                    "number_of_shards": 1,
+                    "number_of_replicas": 0,
+                    "translog": {"durability": dur, "sync_interval": "5s"},
+                }
+            }
+        },
+    )
     s = http("GET", base + "/i/_settings?include_defaults=true&flat_settings=true")["i"]
     flat = {**s.get("defaults", {}), **s.get("settings", {})}
     rec["readback"] = {
@@ -320,7 +384,9 @@ def p_neo4j(a, rec):
         except Exception as e:
             rb[key] = f"error: {e!r}"[:160]
     rec["readback"] = rb
-    rec["readback_command"] = "SHOW SETTINGS YIELD name, value WHERE name CONTAINS 'tx_log' OR 'checkpoint' OR 'sync' OR 'flush'"
+    rec["readback_command"] = (
+        "SHOW SETTINGS YIELD name, value WHERE name CONTAINS 'tx_log' OR 'checkpoint' OR 'sync' OR 'flush'"
+    )
     rec.update(timed(a.n, lambda i: q("CREATE (:P {id: $id, v: $v})", {"id": i, "v": "x" * 50}), a.idle, a.post))
     rec["rows_after"] = q("MATCH (p:P) RETURN count(p)")["data"]["values"]
 
@@ -331,9 +397,15 @@ def p_memgraph(a, rec):
     drv = wait_for(lambda: _mg_driver(GraphDatabase, a.port), "memgraph")
     with drv.session() as s:
         rows = s.run("SHOW CONFIG").values()
-        rec["readback"] = {r[0]: r[2] for r in rows if any(k in r[0] for k in ("wal", "snapshot", "flush", "sync", "durab", "storage_mode", "recover"))}
+        rec["readback"] = {
+            r[0]: r[2]
+            for r in rows
+            if any(k in r[0] for k in ("wal", "snapshot", "flush", "sync", "durab", "storage_mode", "recover"))
+        }
         rec["readback_command"] = "SHOW CONFIG (keys with wal, snapshot, flush, sync)"
-        rec.update(timed(a.n, lambda i: s.run("CREATE (:P {id: $id, v: $v})", id=i, v="x" * 50).consume(), a.idle, a.post))
+        rec.update(
+            timed(a.n, lambda i: s.run("CREATE (:P {id: $id, v: $v})", id=i, v="x" * 50).consume(), a.idle, a.post)
+        )
         rec["rows_after"] = s.run("MATCH (p:P) RETURN count(p)").single()[0]
     drv.close()
 
@@ -393,7 +465,14 @@ def p_surrealdb_server(a, rec):
     except OSError:
         pass
     rec["readback_command"] = "the server's startup log line `Sync mode: ...`; GET /version"
-    rec.update(timed(a.n, lambda i: q(f"CREATE r SET i = {i}, v = 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'"), a.idle, a.post))
+    rec.update(
+        timed(
+            a.n,
+            lambda i: q(f"CREATE r SET i = {i}, v = 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'"),
+            a.idle,
+            a.post,
+        )
+    )
     rec["rows_after"] = q("SELECT count() FROM r GROUP ALL")[0]["result"]
 
 
@@ -459,7 +538,14 @@ def p_arcadedb_server(a, rec):
             rb[sql] = f"error: {e!r}"[:100]
     rec["readback"] = rb
     rec["readback_command"] = "SELECT settings FROM schema:database (the txWalFlush entry); SELECT version()"
-    rec.update(timed(a.n, lambda i: cmd(f"INSERT INTO T SET i = {i}, v = 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'"), a.idle, a.post))
+    rec.update(
+        timed(
+            a.n,
+            lambda i: cmd(f"INSERT INTO T SET i = {i}, v = 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'"),
+            a.idle,
+            a.post,
+        )
+    )
     rec["rows_after"] = cmd("SELECT count(*) AS c FROM T")["result"]
 
 
@@ -493,12 +579,19 @@ def p_redis(a, rec):
             return out
         return line.strip().decode()
 
-    rec["readback"] = {k: call("CONFIG", "GET", k) for k in ("appendonly", "appendfsync", "save", "no-appendfsync-on-rewrite", "aof-use-rdb-preamble")}
+    rec["readback"] = {
+        k: call("CONFIG", "GET", k)
+        for k in ("appendonly", "appendfsync", "save", "no-appendfsync-on-rewrite", "aof-use-rdb-preamble")
+    }
     info = call("INFO", "persistence")
     rec["readback"]["info_persistence"] = {
-        ln.split(":")[0]: ln.split(":")[1] for ln in info.splitlines() if ln.startswith(("aof_enabled", "rdb_last_save_time", "aof_last_write_status"))
+        ln.split(":")[0]: ln.split(":")[1]
+        for ln in info.splitlines()
+        if ln.startswith(("aof_enabled", "rdb_last_save_time", "aof_last_write_status"))
     }
-    rec["readback"]["redis_version"] = [ln for ln in call("INFO", "server").splitlines() if ln.startswith("redis_version")]
+    rec["readback"]["redis_version"] = [
+        ln for ln in call("INFO", "server").splitlines() if ln.startswith("redis_version")
+    ]
     rec["readback_command"] = "CONFIG GET appendonly appendfsync save; INFO persistence"
     rec.update(timed(a.n, lambda i: call("SET", f"k{i}", "x" * 50), a.idle, a.post))
     rec["rows_after"] = call("DBSIZE")
@@ -514,7 +607,10 @@ def p_mongodb(a, rec):
         adm.command("replSetInitiate", {"_id": "rs0", "members": [{"_id": 0, "host": f"127.0.0.1:{a.port}"}]})
     except Exception as e:
         rec["initiate"] = repr(e)[:120]
-    wait_for(lambda: adm.command("hello")["isWritablePrimary"] or (_ for _ in ()).throw(RuntimeError("not primary")), "primary")
+    wait_for(
+        lambda: adm.command("hello")["isWritablePrimary"] or (_ for _ in ()).throw(RuntimeError("not primary")),
+        "primary",
+    )
     wc = {"j_false": WriteConcern(w=1, j=False), "j_true": WriteConcern(w=1, j=True), "default_rwc": None}[a.variant]
     coll = c.t.get_collection("t", write_concern=wc) if wc else c.t.t
     coll.insert_one({"_id": -999})
@@ -525,8 +621,14 @@ def p_mongodb(a, rec):
     before = ss()
     rb = {
         "explicit_write_concern": None if wc is None else wc.document,
-        "getDefaultRWConcern": {k: v for k, v in adm.command("getDefaultRWConcern").items() if k in ("defaultWriteConcern", "defaultReadConcern")},
-        "writeConcernMajorityJournalDefault": adm.command("replSetGetConfig")["config"].get("writeConcernMajorityJournalDefault"),
+        "getDefaultRWConcern": {
+            k: v
+            for k, v in adm.command("getDefaultRWConcern").items()
+            if k in ("defaultWriteConcern", "defaultReadConcern")
+        },
+        "writeConcernMajorityJournalDefault": adm.command("replSetGetConfig")["config"].get(
+            "writeConcernMajorityJournalDefault"
+        ),
         "version": adm.command("buildInfo")["version"],
     }
     rec["readback_command"] = (
@@ -534,8 +636,12 @@ def p_mongodb(a, rec):
     )
     rec.update(timed(a.n, lambda i: coll.insert_one({"_id": i, "v": "x" * 50}), a.idle, a.post))
     after = ss()
-    rb["wiredTiger_log_sync_operations_delta"] = after.get("log sync operations", 0) - before.get("log sync operations", 0)
-    rb["wiredTiger_log_flush_operations_delta"] = after.get("log flush operations", 0) - before.get("log flush operations", 0)
+    rb["wiredTiger_log_sync_operations_delta"] = after.get("log sync operations", 0) - before.get(
+        "log sync operations", 0
+    )
+    rb["wiredTiger_log_flush_operations_delta"] = after.get("log flush operations", 0) - before.get(
+        "log flush operations", 0
+    )
     rec["readback"] = rb
     rec["rows_after"] = c.t.t.count_documents({})
 

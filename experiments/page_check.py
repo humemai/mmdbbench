@@ -121,7 +121,11 @@ class _PageCells:
         raise KeyError((table, backend, scale, column))
 
     def max(self, table, scale, column):
-        vals = [float(e["metrics"][column]["median"]) for e in self.t[table]["entries"] if str(e.get("scale")) == str(scale) and column in e["metrics"]]
+        vals = [
+            float(e["metrics"][column]["median"])
+            for e in self.t[table]["entries"]
+            if str(e.get("scale")) == str(scale) and column in e["metrics"]
+        ]
         return max(vals)
 
 
@@ -219,7 +223,9 @@ def _check_dense_10m(payload):
         # table -- there is no tier to withhold. The rows decide,
         # the same way the lost-table check decides.
         if "l3d" not in _lanes_with_rows():
-            print("  no deep10m rows yet: the dense lane has no rows at this pin, so the cross-generator comparison lands with its stage")
+            print(
+                "  no deep10m rows yet: the dense lane has no rows at this pin, so the cross-generator comparison lands with its stage"
+            )
             return 0, 0
         print("  no deep10m rows on the page; the tier is withheld again")
         return 0, 1
@@ -244,9 +250,22 @@ def _check_dense_10m(payload):
             bad += 1
             continue
         for _b in _builds:
-            _cells.append((label + (f" [{_b}]" if _b else ""), trow + (f" [{_b}]" if _b else ""), ccol, wcol, rcol, rows[(label, _b)]))
+            _cells.append(
+                (
+                    label + (f" [{_b}]" if _b else ""),
+                    trow + (f" [{_b}]" if _b else ""),
+                    ccol,
+                    wcol,
+                    rcol,
+                    rows[(label, _b)],
+                )
+            )
     for label, trow, ccol, wcol, rcol, m in _cells:
-        for name, col, key in (("cold", ccol, "cold p50 ms"), ("warm", wcol, "warm p50 ms"), ("recall", rcol, "recall@10")):
+        for name, col, key in (
+            ("cold", ccol, "cold p50 ms"),
+            ("warm", wcol, "warm p50 ms"),
+            ("recall", rcol, "recall@10"),
+        ):
             want = C.cell("t5_dense_ts.tex", trow, col)
             got = m.get(key, {}).get("median")
             if want is None or got is None:
@@ -275,7 +294,9 @@ def _check_dense_10m(payload):
         checked += 1
         print(f"  build-cache disclosure present on the dense table (cache set to {sorted(set_to)})")
     elif set_to:
-        print(f"  MISSING the build-cache disclosure on the dense table: rows record the cache set to {sorted(set_to)} and the table does not say so")
+        print(
+            f"  MISSING the build-cache disclosure on the dense table: rows record the cache set to {sorted(set_to)} and the table does not say so"
+        )
         bad += 1
     elif said:
         print(
@@ -286,7 +307,9 @@ def _check_dense_10m(payload):
         bad += 1
     else:
         checked += 1
-        print("  build cache: every ArcadeDB dense row ran the engine default (graph_build_cache_configured 0), so there is no pinned setting to disclose")
+        print(
+            "  build cache: every ArcadeDB dense row ran the engine default (graph_build_cache_configured 0), so there is no pinned setting to disclose"
+        )
     print(f"  {checked} DEEP-10M cells match the paper's table")
     return checked, bad
 
@@ -323,7 +346,14 @@ E2_SINGLE_ENGINE = (
 # The two composed stacks tear by construction (nothing spans their stores), so they are not in E2_SINGLE_ENGINE; the embedded one
 # (2026-10-25) is optional until a campaign has measured it.
 E2_COMPOSED = ("composed_qdrant_neo4j", "composed_embedded_sqlite_lance_ladybug")
-E2_OPTIONAL = ("arangodb_e2", "mongodb_e2", "memgraph_e2", "ladybug_e2", "duckdb_e2", "composed_embedded_sqlite_lance_ladybug")
+E2_OPTIONAL = (
+    "arangodb_e2",
+    "mongodb_e2",
+    "memgraph_e2",
+    "ladybug_e2",
+    "duckdb_e2",
+    "composed_embedded_sqlite_lance_ladybug",
+)
 E2_BACKENDS = E2_SINGLE_ENGINE + E2_COMPOSED
 
 
@@ -364,14 +394,24 @@ def _check_page_atomicity(payload):
                 continue
             if not (r.get("lane") == "e2" and r.get("workload") == "atomicity" and r.get("trials") is not None):
                 continue
-            k = (r.get("lane"), r.get("scale"), r.get("n_docs"), r.get("workload"), r.get("backend"), r.get("gav"), r.get("rep"))
+            k = (
+                r.get("lane"),
+                r.get("scale"),
+                r.get("n_docs"),
+                r.get("workload"),
+                r.get("backend"),
+                r.get("gav"),
+                r.get("rep"),
+            )
             if k not in newest or str(r.get("ts_utc", "")) > str(newest[k].get("ts_utc", "")):
                 newest[k] = r
     per_rep = collections.defaultdict(list)
     per_rep_scale = collections.defaultdict(list)
     for r in newest.values():
         per_rep[r["backend"]].append((int(r.get("trials") or 0), int(r.get("torn_count") or 0)))
-        per_rep_scale[(r["backend"], str(r.get("scale")))].append((int(r.get("trials") or 0), int(r.get("torn_count") or 0)))
+        per_rep_scale[(r["backend"], str(r.get("scale")))].append(
+            (int(r.get("trials") or 0), int(r.get("torn_count") or 0))
+        )
 
     table = next((t for t in payload.get("tables", []) if t.get("id") == "e2atom"), None)
     if table is None:
@@ -417,10 +457,14 @@ def _check_page_atomicity(payload):
                 # declare the arm's absence; a count with no rows behind it, or an empty cell nothing explains, fails.
                 checked += 1
                 if any((em.get(c) or {}).get("median") is not None for c in ("trials", "torn results")):
-                    print(f"  DISAGREE page.e2.{be} @{scale}: the page prints a count and the artifact has no rows at this scale")
+                    print(
+                        f"  DISAGREE page.e2.{be} @{scale}: the page prints a count and the artifact has no rows at this scale"
+                    )
                     bad += 1
                 elif str(e.get("backend")) not in declared_whole:
-                    print(f"  DISAGREE page.e2.{be} @{scale}: an empty cell and the table declares no absence for the arm")
+                    print(
+                        f"  DISAGREE page.e2.{be} @{scale}: an empty cell and the table declares no absence for the arm"
+                    )
                     bad += 1
                 else:
                     print(f"  ok      page.e2.{be:<24} @{scale}: not finishing within the cap, absence declared")
@@ -441,7 +485,9 @@ def _check_page_atomicity(payload):
             n_torn = sum(x[1] for x in reps)
             checked += 1
             if n_trials <= 0 or n_torn != 0:
-                print(f"  DISAGREE page.e2.{be}: {n_torn} torn over {n_trials} trials, a single-engine arm must tear none")
+                print(
+                    f"  DISAGREE page.e2.{be}: {n_torn} torn over {n_trials} trials, a single-engine arm must tear none"
+                )
                 bad += 1
     return checked, bad
 
@@ -537,7 +583,9 @@ def _check_no_engine_row_lost(payload):
         checked += 1
         _shown, thin = EW._publishable_scales(t["entries"])
         if thin:
-            print(f"  THIN   table {tid}: fewer than {EW.MIN_ENGINES_PER_SCALE} engines have a valid row at {', '.join(map(str, thin))}")
+            print(
+                f"  THIN   table {tid}: fewer than {EW.MIN_ENGINES_PER_SCALE} engines have a valid row at {', '.join(map(str, thin))}"
+            )
             bad += 1
 
     def _engines(entries):
@@ -561,7 +609,9 @@ def _check_no_engine_row_lost(payload):
         if tid in fresh:
             for engine in sorted(_engines(live_tables[tid]["entries"]) - _engines(fresh[tid].get("entries", []))):
                 if not _declared(fresh[tid], engine):
-                    print(f"  LOST   {engine} on table {tid}: it has rows on the site, none in the export, and the table does not say why")
+                    print(
+                        f"  LOST   {engine} on table {tid}: it has rows on the site, none in the export, and the table does not say why"
+                    )
                     bad += 1
             continue
         # LOST versus NOT YET MEASURED, and the ROWS decide which: a staged
@@ -570,13 +620,17 @@ def _check_no_engine_row_lost(payload):
         # real thing this rule protects.
         lane = _table_lanes().get(tid, (None,))[0]
         if lane and lane not in _lanes_with_rows():
-            print(f"  not yet measured: table {tid} is on the site and its lane {lane!r} has no rows at this pin; it lands with its stage")
+            print(
+                f"  not yet measured: table {tid} is on the site and its lane {lane!r} has no rows at this pin; it lands with its stage"
+            )
             continue
         # A DERIVED TABLE FOLLOWS THE TABLES IT DERIVES FROM. `multimodel` has
         # no lane of its own, so under a landing scoped to one lane it cannot
         # be built at all.
         if not lane and _ONLY_LANES:
-            print(f"  not yet measured: table {tid} is derived from tables this landing does not carry (scoped to {','.join(sorted(_ONLY_LANES))})")
+            print(
+                f"  not yet measured: table {tid} is derived from tables this landing does not carry (scoped to {','.join(sorted(_ONLY_LANES))})"
+            )
             continue
         print(f"  LOST   table {tid}: on the site, not in the export")
         bad += 1
@@ -607,7 +661,9 @@ def _check_instrument(payload):
     """The payload must be the one instrument the publish side renders, measured rows only. Returns bad count."""
     bad = 0
     if payload.get("instrument") != PUBLISH_INSTRUMENT:
-        print(f"  WRONG INSTRUMENT: the payload is stamped {payload.get('instrument')!r}; this tooling publishes {PUBLISH_INSTRUMENT} only")
+        print(
+            f"  WRONG INSTRUMENT: the payload is stamped {payload.get('instrument')!r}; this tooling publishes {PUBLISH_INSTRUMENT} only"
+        )
         bad += 1
     if payload.get("skeleton"):
         print("  SKELETON: the payload is stamped skeleton; the lane pages take measured rows only")
@@ -643,7 +699,11 @@ def _rows_for_pairs(args):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", default=str(DEFAULT_JSON))
-    ap.add_argument("--rows", default=None, help="the frozen CSV the condition pins are evaluated against (default: results/runs_paper.csv)")
+    ap.add_argument(
+        "--rows",
+        default=None,
+        help="the frozen CSV the condition pins are evaluated against (default: results/runs_paper.csv)",
+    )
     args = ap.parse_args()
 
     # Point claims_check at the generated tables, once. page_check reads every
@@ -683,8 +743,12 @@ def main() -> int:
     l_checked, l_bad = _check_no_engine_row_lost(payload)
     print(f"\n{l_checked} table(s) checked, {l_bad} thin or with a lost row")
     c_bad, (c_exp, c_present, c_declared, c_undeclared) = _check_coverage(payload)
-    print(f"\ncoverage: {c_exp} operation-engine cell(s) expected, {c_present} present, {c_declared} absent and declared, {c_undeclared} absent and undeclared")
-    print("\ncoverage A3: every backend the runner registers for a lane is on each table the lane feeds, as a row or a declared absence")
+    print(
+        f"\ncoverage: {c_exp} operation-engine cell(s) expected, {c_present} present, {c_declared} absent and declared, {c_undeclared} absent and undeclared"
+    )
+    print(
+        "\ncoverage A3: every backend the runner registers for a lane is on each table the lane feeds, as a row or a declared absence"
+    )
     r_checked, r_bad = _check_lane_roster(payload)
     print(f"\n{r_checked} lane registration(s) held against the tables, {r_bad} roster finding(s)")
     print("\ntwo ArcadeDB builds: one engine commit, a row per build or a declared absence")
@@ -713,7 +777,9 @@ def main() -> int:
     print("\nthe dense table's ArangoDB IVF sentence says what the harness does, from the rows")
     iv_bad = _check_arango_ivf_sentence(payload, rows)
     print(f"  {iv_bad} IVF sentence finding(s)")
-    print("\nevery table built from LDBC data says it is not an LDBC Benchmark Result and how it differs (LDBC fair-use policy)")
+    print(
+        "\nevery table built from LDBC data says it is not an LDBC Benchmark Result and how it differs (LDBC fair-use policy)"
+    )
     l_notice_bad = _check_ldbc_notice(payload)
     print(f"  {l_notice_bad} table(s) missing the wording")
     print("\nevery override a table meets is named under it (CAMPAIGN section 7 row 21)")
@@ -721,7 +787,9 @@ def main() -> int:
     print(f"  {ov_bad} undisclosed override(s)")
     # #432 deleted this call and left `or j_bad` in the return below, which made every run end in a NameError; the check itself
     # still protects a 2026-11 page, because the image-defaults ArcadeDB arm is in the 2026-11 subset (make_2611_stages)
-    print("\nthe ArcadeDB row at the image's own JVM settings is explained wherever it is printed (CAMPAIGN section 7 row 69)")
+    print(
+        "\nthe ArcadeDB row at the image's own JVM settings is explained wherever it is printed (CAMPAIGN section 7 row 69)"
+    )
     j_bad = _check_jvm_defaults_disclosure(payload)
     print(f"  {j_bad} table(s) missing the sentence")
     print("\nno page text names the vendor's Python driver for ArcadeDB (DECISIONS #285)")
@@ -805,9 +873,32 @@ def main() -> int:
 OPERATION_MANIFEST = {
     # DECISIONS #82d, forty operations. The label is the page's own column
     # heading, so a renamed column fails here and is renamed deliberately.
-    "docs_oltp": ["new-order p50 ms", "payment p50 ms", "insert p50 ms", "read p50 ms", "update p50 ms", "delete p50 ms", "OLTP ops/s"],
-    "docs_olap": ["Q1 p50 ms", "Q6 p50 ms", "top parts p50 ms", "ship mode p50 ms", "by month p50 ms", "cold first query ms"],
-    "l2": ["point p50 ms", "1-hop p50 ms", "2-hop p50 ms", "3-hop filtered p50 ms", "insert p50 ms", "update p50 ms", "delete p50 ms"],
+    "docs_oltp": [
+        "new-order p50 ms",
+        "payment p50 ms",
+        "insert p50 ms",
+        "read p50 ms",
+        "update p50 ms",
+        "delete p50 ms",
+        "OLTP ops/s",
+    ],
+    "docs_olap": [
+        "Q1 p50 ms",
+        "Q6 p50 ms",
+        "top parts p50 ms",
+        "ship mode p50 ms",
+        "by month p50 ms",
+        "cold first query ms",
+    ],
+    "l2": [
+        "point p50 ms",
+        "1-hop p50 ms",
+        "2-hop p50 ms",
+        "3-hop filtered p50 ms",
+        "insert p50 ms",
+        "update p50 ms",
+        "delete p50 ms",
+    ],
     "l2olap": [
         "average friend age p50 ms",
         "friends in same city p50 ms",
@@ -1010,7 +1101,10 @@ NOT_PRINTED = [
         r"^q_groupby_distinct_\w+$",
         "the shape of the time-series grouping answer, which is what caught the served arm returning one bucket per host: an answer check, not a latency",
     ),
-    (r"^q_last_windowed_(ms|rows)$", "the last-point query is published unbounded; the windowed form is the A/B beside it and stays on the row"),
+    (
+        r"^q_last_windowed_(ms|rows)$",
+        "the last-point query is published unbounded; the windowed form is the A/B beside it and stays on the row",
+    ),
     (r"^warm_\w+", "the warm number IS the per-query column; this is the same value under its explicit name"),
     (
         r"^res_\w+_n$|^\w+_rows$",
@@ -1083,7 +1177,10 @@ NOT_PRINTED = [
         r"\w+_open_ms|\w+_close_ms)$",
         "the lifecycle lane measures every phase of a session and the table prints the session totals it compares",
     ),
-    (r"^(recall_filtered|recall_retrieval)$", "recall for the two cross-model read paths, printed by the e2 table under its own labels"),
+    (
+        r"^(recall_filtered|recall_retrieval)$",
+        "recall for the two cross-model read paths, printed by the e2 table under its own labels",
+    ),
     (
         r"^(memgraph|falkordb)_\w+$",
         "a served comparator's own config, read back at connect: its thread "
@@ -1462,7 +1559,11 @@ def _check_multimodel(payload):
         print(f"  ROWS    multimodel: {list(rows)} != {list(EW.MULTIMODEL_ENGINES)}")
         bad += 1
     for engine in EW.MULTIMODEL_ENGINES:
-        anywhere = any(EW.multimodel_engine(EW.engine_family(e.get("backend"), e.get("is_arcadedb"))) == engine for t in tables for e in t.get("entries", []))
+        anywhere = any(
+            EW.multimodel_engine(EW.engine_family(e.get("backend"), e.get("is_arcadedb"))) == engine
+            for t in tables
+            for e in t.get("entries", [])
+        )
         if not anywhere:
             print(f"  ROSTER  multimodel: {engine} is on no table in the payload")
             bad += 1
@@ -1531,7 +1632,9 @@ def _coverage_a1(tables):
                 got = [
                     e
                     for e in t.get("entries", [])
-                    if str(e["backend"]) == engine and isinstance((e.get("metrics") or {}).get(op), dict) and (e["metrics"][op] or {}).get("median") is not None
+                    if str(e["backend"]) == engine
+                    and isinstance((e.get("metrics") or {}).get(op), dict)
+                    and (e["metrics"][op] or {}).get("median") is not None
                 ]
                 if got:
                     present += 1
@@ -1613,7 +1716,9 @@ def _check_coverage(payload):
                 continue
             missing.append(field)
         if missing:
-            print(f"  UNCOVERED {lane}: {len(missing)} measured field(s) are neither a column nor declared: {', '.join(missing)}")
+            print(
+                f"  UNCOVERED {lane}: {len(missing)} measured field(s) are neither a column nor declared: {', '.join(missing)}"
+            )
             bad += len(missing)
         else:
             print(f"  ok     {lane}: every measured field printed or declared")
@@ -1678,7 +1783,9 @@ def _check_build_pair(payload, rows):
         return 0
     for t in payload.get("tables", []):
         arms = collections.defaultdict(dict)
-        outcome_builds = collections.defaultdict(set)  # (bare label, size) -> builds that have an OUTCOME row (failed or censored), a declaration (#89)
+        outcome_builds = collections.defaultdict(
+            set
+        )  # (bare label, size) -> builds that have an OUTCOME row (failed or censored), a declaration (#89)
         absent = {str(a.get("backend")) for a in (t.get("declared_absences") or []) if not a.get("column")}
         for e in t.get("entries", []):
             if not (e.get("is_arcadedb") and _AI.built({"backend": e.get("backend_key") or ""})):
@@ -1688,7 +1795,9 @@ def _check_build_pair(payload, rows):
                 continue
             b = e.get("build")
             if b not in _AI.BUILDS:
-                print(f"  NOBUILD {t['id']}: {e.get('backend')!r} is an in-process ArcadeDB arm on a page that names builds, and names none")
+                print(
+                    f"  NOBUILD {t['id']}: {e.get('backend')!r} is an in-process ArcadeDB arm on a page that names builds, and names none"
+                )
                 bad += 1
                 continue
             bare = _AI.strip_build(str(e["backend"]))
@@ -1712,9 +1821,13 @@ def _check_build_pair(payload, rows):
             if mlabel in absent or bare in absent or EW_family(bare) in absent:
                 print(f"  declared {mlabel} on {t['id']} at {size}: not measured")
                 continue
-            print(f"  ONEBUILD {t['id']}: {bare} at {size} has a {_AI.BUILD_NAMES[have]} row and no {_AI.BUILD_NAMES[miss]} row or declaration")
+            print(
+                f"  ONEBUILD {t['id']}: {bare} at {size} has a {_AI.BUILD_NAMES[have]} row and no {_AI.BUILD_NAMES[miss]} row or declaration"
+            )
             bad += 1
-    for problem in _AI.pair_problems(rows, group=_SC.row_size_class, table_of=lambda r: _SC.row_table(r, _table_lanes())):
+    for problem in _AI.pair_problems(
+        rows, group=_SC.row_size_class, table_of=lambda r: _SC.row_table(r, _table_lanes())
+    ):
         print(f"  COMMIT  {problem}")
         bad += 1
     return bad
@@ -1781,7 +1894,9 @@ def _check_lane_roster(payload):
             key = e.get("backend_key")
             if not key:
                 # No stamp, no mechanism: the label would have to be parsed.
-                print(f"  UNKEYED {tid}: row {e.get('backend')!r} carries no backend_key, so the roster cannot be held against it")
+                print(
+                    f"  UNKEYED {tid}: row {e.get('backend')!r} carries no backend_key, so the roster cannot be held against it"
+                )
                 bad += 1
                 continue
             keyed.setdefault(str(key), []).append(e)
@@ -1809,7 +1924,9 @@ def _check_lane_roster(payload):
                     if named:
                         print(f"  declared {named} [{key}] on {tid}: no row, absence declared")
                         continue
-                    print(f"  MISSING {blabel} [{key}] on {tid}: the other build has a row, this one has none and no declaration")
+                    print(
+                        f"  MISSING {blabel} [{key}] on {tid}: the other build has a row, this one has none and no declaration"
+                    )
                     bad += 1
                 continue
             checked += 1
@@ -1825,7 +1942,9 @@ def _check_lane_roster(payload):
             print(f"  MISSING {label} [{key}] on {tid}: registered for lane {lane}, no row and no declaration")
             bad += 1
         for key in sorted(set(keyed) - set(registered)):
-            print(f"  STRAY   {EW.display_name(key)} [{key}] on {tid}: a row from a backend runner.LANES does not register for lane {lane}")
+            print(
+                f"  STRAY   {EW.display_name(key)} [{key}] on {tid}: a row from a backend runner.LANES does not register for lane {lane}"
+            )
             bad += 1
     return checked, bad
 
@@ -1914,7 +2033,16 @@ def _pin_check(pid, pattern, fn, kind, text, P, rows):
     spans = [m.span(1) for m in ms]
     try:
         want = float(fn(P, rows))
-    except (KeyError, ZeroDivisionError, TypeError, ValueError, IndexError, FileNotFoundError, AttributeError, ImportError) as exc:
+    except (
+        KeyError,
+        ZeroDivisionError,
+        TypeError,
+        ValueError,
+        IndexError,
+        FileNotFoundError,
+        AttributeError,
+        ImportError,
+    ) as exc:
         return spans, f"STALE  {pid}: the pin cannot be evaluated ({exc!r})"
     for m in ms:
         raw = m.group(1)
@@ -1938,11 +2066,19 @@ def _check_conditions(payload, rows):
     for g in (payload.get("condition_provenance") or {}).get("generated", []):
         generated.setdefault(g["text"], set()).update(g.get("values") or [])
     scale_strings = sorted(
-        {str(x) for t in payload.get("tables", []) for e in t.get("entries", []) for x in (e.get("scale"), e.get("scale_label"), e.get("size_corpus")) if x},
+        {
+            str(x)
+            for t in payload.get("tables", [])
+            for e in t.get("entries", [])
+            for x in (e.get("scale"), e.get("scale_label"), e.get("size_corpus"))
+            if x
+        },
         key=len,
         reverse=True,
     )
-    allowed_pats = [p for p, _ in CONDITION_ALLOWED] + [p for p, _ in CONDITION_EXEMPT] + [re.escape(s) for s in scale_strings]
+    allowed_pats = (
+        [p for p, _ in CONDITION_ALLOWED] + [p for p, _ in CONDITION_EXEMPT] + [re.escape(s) for s in scale_strings]
+    )
     bad = 0
     groups = [("GLOBAL", payload.get("conditions") or [])]
     groups += [(t["id"], t.get("conditions") or []) for t in payload.get("tables", [])]
@@ -1971,7 +2107,9 @@ def _check_conditions(payload, rows):
                         findings.append(finding)
                 source = "registered"
             else:
-                findings.append(f"UNREGISTERED {tid}: a sentence that is neither generated nor in OCT_PROSE: {text[:90]!r}")
+                findings.append(
+                    f"UNREGISTERED {tid}: a sentence that is neither generated nor in OCT_PROSE: {text[:90]!r}"
+                )
                 continue
             loose = [text[s:e] for s, e in tokens if not _covered((s, e), spans)]
             if loose:
@@ -1995,14 +2133,18 @@ def _check_ldbc_notice(payload):
 
     bad = 0
     for t in payload.get("tables", []):
-        named = "LDBC" in str(t.get("dataset") or "") or any("LDBC" in str(e.get("scale_label") or "") for e in t.get("entries") or [])
+        named = "LDBC" in str(t.get("dataset") or "") or any(
+            "LDBC" in str(e.get("scale_label") or "") for e in t.get("entries") or []
+        )
         if t.get("id") not in EW.LDBC_DERIVED_TABLES and not named:
             continue
         conds = [str(c) for c in (t.get("conditions") or [])]
         if EW.LDBC_NOTICE in conds and any(c.startswith(EW.LDBC_DEVIATIONS_LEAD) for c in conds):
             print(f"  {t['id']}: carries the LDBC wording")
         else:
-            print(f"    MISSING {t['id']}: built from LDBC data and does not carry LDBC's disclaimer and its deviations")
+            print(
+                f"    MISSING {t['id']}: built from LDBC data and does not carry LDBC's disclaimer and its deviations"
+            )
             bad += 1
     return bad
 
@@ -2025,7 +2167,11 @@ def _check_override_disclosures(payload, rows=None):
     found = OV.sentence_findings(tables, lane_of, rows)
     for f in found:
         print(f"    {f}")
-    owed = sum(1 for t in tables for _ in OV.applicable(lane_of(t.get("id")), [e.get("backend_key") for e in t.get("entries") or []], rows))
+    owed = sum(
+        1
+        for t in tables
+        for _ in OV.applicable(lane_of(t.get("id")), [e.get("backend_key") for e in t.get("entries") or []], rows)
+    )
     print(f"  {len(tables)} table(s), {owed} override sentence(s) owed from their entries")
     return len(found)
 
@@ -2040,10 +2186,15 @@ def _check_jvm_defaults_disclosure(payload):
 
     bad = 0
     for t in payload.get("tables", []):
-        if not any(e.get("backend_key") == EW.JVM_DEFAULTS_ARM and not e.get("outcome") for e in t.get("entries") or []):
+        if not any(
+            e.get("backend_key") == EW.JVM_DEFAULTS_ARM and not e.get("outcome") for e in t.get("entries") or []
+        ):
             continue
         conds = [str(c) for c in (t.get("conditions") or [])]
-        if any(all(re.search(p, c) for p in (r"image's own JVM settings", r"\bheap\b", r"collector", r"initial heap")) for c in conds):
+        if any(
+            all(re.search(p, c) for p in (r"image's own JVM settings", r"\bheap\b", r"collector", r"initial heap"))
+            for c in conds
+        ):
             print(f"  {t['id']}: the image-defaults row is explained")
         else:
             print(f"    MISSING {t['id']}: prints the image-defaults ArcadeDB row and no sentence says what it runs")
@@ -2099,11 +2250,21 @@ def _check_one_list_not_comparable(payload):
         for (backend, scale), items in sorted(groups.items()):
             want = EW._one_list_note(backend, scale, items)
             if want not in (t.get("conditions") or []):
-                print(f"    MISSING {t['id']}: {backend} at {scale} ran on a release with the one-list defect and no sentence says so")
+                print(
+                    f"    MISSING {t['id']}: {backend} at {scale} ran on a release with the one-list defect and no sentence says so"
+                )
                 bad += 1
                 continue
-            rows_here = [e for e in t.get("entries") or [] if str(e.get("backend_key")) == backend and str(e.get("scale")) == scale]
-            numbered = [e for e in rows_here if any(isinstance(v, dict) and v.get("median") is not None for v in (e.get("metrics") or {}).values())]
+            rows_here = [
+                e
+                for e in t.get("entries") or []
+                if str(e.get("backend_key")) == backend and str(e.get("scale")) == scale
+            ]
+            numbered = [
+                e
+                for e in rows_here
+                if any(isinstance(v, dict) and v.get("median") is not None for v in (e.get("metrics") or {}).values())
+            ]
             if numbered:
                 print(f"    NUMBERED {t['id']}: {backend} at {scale} prints a number the defect decided")
                 bad += 1
@@ -2111,7 +2272,10 @@ def _check_one_list_not_comparable(payload):
                 print(f"    UNMARKED {t['id']}: {backend} at {scale} has a row not marked not comparable")
                 bad += 1
             else:
-                print(f"  {t['id']}: {backend} at {scale} disclosed" + (", row marked n/c" if rows_here else ", size not on the table"))
+                print(
+                    f"  {t['id']}: {backend} at {scale} disclosed"
+                    + (", row marked n/c" if rows_here else ", size not on the table")
+                )
     return bad
 
 
@@ -2141,9 +2305,15 @@ def _check_arango_ivf_sentence(payload, rows):
         for c in conds:
             for old in _ARANGO_IVF_OLD:
                 if old in c:
-                    print(f"    WRONG {t['id']}: a sentence says {old!r}; the harness builds round(4 * sqrt(n)) lists and calibrates the probe count")
+                    print(
+                        f"    WRONG {t['id']}: a sentence says {old!r}; the harness builds round(4 * sqrt(n)) lists and calibrates the probe count"
+                    )
                     bad += 1
-        shown = [e for e in t.get("entries") or [] if str(e.get("backend_key") or "").startswith("arangodb") and not e.get("outcome")]
+        shown = [
+            e
+            for e in t.get("entries") or []
+            if str(e.get("backend_key") or "").startswith("arangodb") and not e.get("outcome")
+        ]
         want = EW._arango_ivf_note(t, rows)
         if want is None:
             if shown:
@@ -2165,9 +2335,14 @@ def _check_arango_ivf_sentence(payload, rows):
                 and str(r.get("instrument") or "") == PUBLISH_INSTRUMENT
                 and EW.scale_label("l3d", str(r.get("scale"))) == size
             ]
-            ok = bool(rs) and all(int(float(r["ivf_nlists"])) == n_lists == arango_common.ivf_params(int(float(r["n_docs"])))[0] for r in rs)
+            ok = bool(rs) and all(
+                int(float(r["ivf_nlists"])) == n_lists == arango_common.ivf_params(int(float(r["n_docs"])))[0]
+                for r in rs
+            )
             if not ok:
-                print(f"    DIFFER {t['id']}: the sentence says {n_lists:,} lists at {size}; the rows or ivf_params say otherwise")
+                print(
+                    f"    DIFFER {t['id']}: the sentence says {n_lists:,} lists at {size}; the rows or ivf_params say otherwise"
+                )
                 bad += 1
         if bad == before:
             print(f"  {t['id']}: the ArangoDB IVF sentence matches its rows and the harness")
@@ -2190,7 +2365,9 @@ def _check_off_page_names(payload):
         for text in conds:
             for name, key in names.items():
                 if name and name in str(text):
-                    print(f"    OFF-PAGE {tid}: names {name!r} [{key}], which the page does not print: {str(text)[:100]!r}")
+                    print(
+                        f"    OFF-PAGE {tid}: names {name!r} [{key}], which the page does not print: {str(text)[:100]!r}"
+                    )
                     bad += 1
     return bad
 
@@ -2234,7 +2411,11 @@ def _check_raw_backend_keys(payload):
         for f in (k, k.replace("_", " ")):
             if f != EW.display_name(k):
                 forms.setdefault(f, k)
-    pat = re.compile(r"(?<![A-Za-z0-9_-])(" + "|".join(re.escape(f) for f in sorted(forms, key=len, reverse=True)) + r")(?![A-Za-z0-9_-])")
+    pat = re.compile(
+        r"(?<![A-Za-z0-9_-])("
+        + "|".join(re.escape(f) for f in sorted(forms, key=len, reverse=True))
+        + r")(?![A-Za-z0-9_-])"
+    )
     bad = 0
     for where, text in _prose_of(payload):
         for m in pat.finditer(re.sub(r"https?://\S+", "", re.sub(r"`[^`]*`", "", text))):

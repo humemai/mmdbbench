@@ -25,7 +25,12 @@ def test_a_row_of_an_arm_that_does_not_run_the_workload_declares_its_blank_colum
         "id": "docs_oltp",
         "columns": ["new-order p50 ms", "payment p50 ms", "ingest s"],
         "entries": [
-            {"backend": "CrateDB", "backend_key": "cratedb_tpc", "scale": "tpch1", "metrics": {"ingest s": {"median": 185.0, "n": 3}}},
+            {
+                "backend": "CrateDB",
+                "backend_key": "cratedb_tpc",
+                "scale": "tpch1",
+                "metrics": {"ingest s": {"median": 185.0, "n": 3}},
+            },
             {
                 "backend": "PostgreSQL",
                 "backend_key": "postgres",
@@ -47,7 +52,14 @@ def test_a_row_of_an_arm_that_does_not_run_the_workload_declares_its_blank_colum
     olap = {
         "id": "docs_olap",
         "columns": ["Q1 p50 ms"],
-        "entries": [{"backend": "CrateDB", "backend_key": "cratedb_tpc", "scale": "tpch1", "metrics": {"Q1 p50 ms": {"median": 5.0, "n": 3}}}],
+        "entries": [
+            {
+                "backend": "CrateDB",
+                "backend_key": "cratedb_tpc",
+                "scale": "tpch1",
+                "metrics": {"Q1 p50 ms": {"median": 5.0, "n": 3}},
+            }
+        ],
     }
     EW._declare_arm_runs_absences([olap])
     assert not EW._DECLARED_ABSENCES.get("docs_olap"), EW._DECLARED_ABSENCES

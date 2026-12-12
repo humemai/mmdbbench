@@ -231,7 +231,9 @@ def check_paths_and_python(name, body):
             msg = _allow_dev_problem(line, wheel_pre)
             if msg:
                 problems.append((i, msg))
-        in_cell = any(r in line for r in CELL_RUNNERS) or any(re.search(rf"(?:^|\s|\|\||&&)\s*{re.escape(fn)}\b", line) for fn in cell_fns)
+        in_cell = any(r in line for r in CELL_RUNNERS) or any(
+            re.search(rf"(?:^|\s|\|\||&&)\s*{re.escape(fn)}\b", line) for fn in cell_fns
+        )
         if not in_cell:
             for cp in CONTAINER_PATHS:
                 if cp in line and "=" in line:
@@ -247,7 +249,10 @@ def check_paths_and_python(name, body):
             te = TASKSET_THEN_ENV.search(line)
             if te:
                 problems.append(
-                    (i, f"taskset is followed by {te.group(1)}=...; the shell passes it to taskset as a filename (rc=127). Put every VAR=value BEFORE taskset.")
+                    (
+                        i,
+                        f"taskset is followed by {te.group(1)}=...; the shell passes it to taskset as a filename (rc=127). Put every VAR=value BEFORE taskset.",
+                    )
                 )
 
             pm = PROBE_INVOCATION.search(line)

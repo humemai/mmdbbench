@@ -442,7 +442,9 @@ DENSE_BUILD_CACHE = os.environ.get("BENCH_DENSE_BUILD_CACHE", "0").strip()
 # Empty by default so the server keeps the engine's own default when the campaign
 # does not ask, rather than this file inventing one.
 DENSE_BUILD_CACHE_PCT = os.environ.get("BENCH_DENSE_BUILD_CACHE_PCT", "").strip()
-_PCT_OPT = " -Darcadedb.vectorIndex.graphBuildCacheMaxHeapPercent=" + DENSE_BUILD_CACHE_PCT if DENSE_BUILD_CACHE_PCT else ""
+_PCT_OPT = (
+    " -Darcadedb.vectorIndex.graphBuildCacheMaxHeapPercent=" + DENSE_BUILD_CACHE_PCT if DENSE_BUILD_CACHE_PCT else ""
+)
 
 # THE SERVED ARCADEDB'S LIMIT ON ONE HTTP REQUEST BODY, raised on the arms that bulk-load through POST /api/v1/batch (CAMPAIGN section 7
 # row 75, PROTOCOL.md section 7, override_registry.py `arcadedb_http_body_limit`). 26.10.1 added `arcadedb.server.httpBodyContentMaxSize` (default
@@ -515,7 +517,9 @@ PG_FIT_CMD = [
 # configuration, one switch: BENCH_MILVUS_STORAGE=v3 sets `common.storage.useLoonFFI=true` (docs: milvus.io/docs/storage-v3.md).
 # Every row records `milvus_storage`; a V3 run goes to its own results file and is never merged into a V2 table.
 MILVUS_IMAGE = "milvusdb/milvus@sha256:812cb91ad04e847e5ebb4d19593c69f2e207593073063ede0fd604bbba5fddf1"  # v3.0.3
-MILVUS_ETCD_IMAGE = "quay.io/coreos/etcd@sha256:dc2bdc588d2adc5272204a1fff7f1d89f31e8caacea78fdf509fd409d7162a9d"  # v3.5.25
+MILVUS_ETCD_IMAGE = (
+    "quay.io/coreos/etcd@sha256:dc2bdc588d2adc5272204a1fff7f1d89f31e8caacea78fdf509fd409d7162a9d"  # v3.5.25
+)
 MILVUS_MINIO_IMAGE = "milvusdb/minio@sha256:34c8e2f52a5984492555427fee07254c80036bdb7079bb91679232abd7a4fa20"  # RELEASE.2024-12-18T13-15-44Z
 MILVUS_STORAGE = os.environ.get("BENCH_MILVUS_STORAGE", "v2").strip().lower()
 if MILVUS_STORAGE not in ("v2", "v3"):
@@ -548,7 +552,14 @@ def _milvus_arm(dense):
                     "-e",
                     "ETCD_SNAPSHOT_COUNT=50000",
                 ],
-                "cmd": ["etcd", "-advertise-client-urls=http://{etcd}:2379", "-listen-client-urls", "http://0.0.0.0:2379", "--data-dir", "/etcd"],
+                "cmd": [
+                    "etcd",
+                    "-advertise-client-urls=http://{etcd}:2379",
+                    "-listen-client-urls",
+                    "http://0.0.0.0:2379",
+                    "--data-dir",
+                    "/etcd",
+                ],
                 "ready": r"ready to serve client requests",
             },
             {
@@ -1264,7 +1275,16 @@ BACKENDS = {
         # as relaxed while changing nothing -- the BENCH_GAV=0 shape. The
         # embedded twin's SURREAL_SYNC_DATA is real and its default is
         # verified; see the DURABILITY maps in the lanes.
-        "server_cmd": ["start", "--user", "root", "--pass", "root", "--log", "info", "rocksdb:/tmp/surreal/db?sync=never"],
+        "server_cmd": [
+            "start",
+            "--user",
+            "root",
+            "--pass",
+            "root",
+            "--log",
+            "info",
+            "rocksdb:/tmp/surreal/db?sync=never",
+        ],
         "server_port": 8000,
         "ready_regex": r"Started web server",
     },
@@ -1283,7 +1303,16 @@ BACKENDS = {
         # as relaxed while changing nothing -- the BENCH_GAV=0 shape. The
         # embedded twin's SURREAL_SYNC_DATA is real and its default is
         # verified; see the DURABILITY maps in the lanes.
-        "server_cmd": ["start", "--user", "root", "--pass", "root", "--log", "info", "rocksdb:/tmp/surreal/db?sync=never"],
+        "server_cmd": [
+            "start",
+            "--user",
+            "root",
+            "--pass",
+            "root",
+            "--log",
+            "info",
+            "rocksdb:/tmp/surreal/db?sync=never",
+        ],
         "server_port": 8000,
         "ready_regex": r"Started web server",
     },
@@ -1315,7 +1344,16 @@ BACKENDS = {
         # as relaxed while changing nothing -- the BENCH_GAV=0 shape. The
         # embedded twin's SURREAL_SYNC_DATA is real and its default is
         # verified; see the DURABILITY maps in the lanes.
-        "server_cmd": ["start", "--user", "root", "--pass", "root", "--log", "info", "rocksdb:/tmp/surreal/db?sync=never"],
+        "server_cmd": [
+            "start",
+            "--user",
+            "root",
+            "--pass",
+            "root",
+            "--log",
+            "info",
+            "rocksdb:/tmp/surreal/db?sync=never",
+        ],
         "server_port": 8000,
         "ready_regex": r"Started web server",
     },
@@ -1333,7 +1371,16 @@ BACKENDS = {
         # as relaxed while changing nothing -- the BENCH_GAV=0 shape. The
         # embedded twin's SURREAL_SYNC_DATA is real and its default is
         # verified; see the DURABILITY maps in the lanes.
-        "server_cmd": ["start", "--user", "root", "--pass", "root", "--log", "info", "rocksdb:/tmp/surreal/db?sync=never"],
+        "server_cmd": [
+            "start",
+            "--user",
+            "root",
+            "--pass",
+            "root",
+            "--log",
+            "info",
+            "rocksdb:/tmp/surreal/db?sync=never",
+        ],
         "server_port": 8000,
         "ready_regex": r"Started web server",
     },
@@ -1347,7 +1394,16 @@ BACKENDS = {
         "image": "dbbench:client",
         "server_image": "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",  # v3.2.6, held below 3.3.x: v3.3.4 leaves deleted graph rows behind in the l2 OLTP delete, see #483 (v3.2.4 until 2026-11-25)
         # No durability flag: 3.2.4 has none to set (see surrealdb_graph_server).
-        "server_cmd": ["start", "--user", "root", "--pass", "root", "--log", "info", "rocksdb:/tmp/surreal/db?sync=never"],
+        "server_cmd": [
+            "start",
+            "--user",
+            "root",
+            "--pass",
+            "root",
+            "--log",
+            "info",
+            "rocksdb:/tmp/surreal/db?sync=never",
+        ],
         "server_port": 8000,
         "ready_regex": r"Started web server",
     },
@@ -1746,7 +1802,14 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420",  # 9.5.4, the sparse arm's
-        "server_env": ["-e", "discovery.type=single-node", "-e", "xpack.security.enabled=false", "-e", "ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}"],
+        "server_env": [
+            "-e",
+            "discovery.type=single-node",
+            "-e",
+            "xpack.security.enabled=false",
+            "-e",
+            "ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}",
+        ],
         "server_port": 9200,
         "ready_regex": r'"message":"started|current.health=\"GREEN\"',
     },
@@ -1756,7 +1819,14 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420",  # 9.5.4, the sparse arm's
-        "server_env": ["-e", "discovery.type=single-node", "-e", "xpack.security.enabled=false", "-e", "ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}"],
+        "server_env": [
+            "-e",
+            "discovery.type=single-node",
+            "-e",
+            "xpack.security.enabled=false",
+            "-e",
+            "ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}",
+        ],
         "server_port": 9200,
         "ready_regex": r'"message":"started|current.health=\"GREEN\"',
     },
@@ -1879,7 +1949,16 @@ BACKENDS = {
         "topology": "client_server",
         "image": "dbbench:client",
         "server_image": "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5",  # 8.12.0, amd64
-        "server_cmd": ["--maxmemory", "{mem90_mib}mb", "--maxmemory-policy", "noeviction", "--io-threads", "{io_threads}", "--protected-mode", "no"],
+        "server_cmd": [
+            "--maxmemory",
+            "{mem90_mib}mb",
+            "--maxmemory-policy",
+            "noeviction",
+            "--io-threads",
+            "{io_threads}",
+            "--protected-mode",
+            "no",
+        ],
         "server_port": 6379,
         "ready_regex": r"Ready to accept connections",
         "pre_disk_cmd": ["redis-cli", "SAVE"],
@@ -1931,7 +2010,9 @@ def _with_http_body_limit(cfg):
             env[i] = e + " " + HTTP_BODY_MAX_OPT
             hits += 1
     if hits != 1:
-        raise SystemExit(f"a served ArcadeDB arm must carry exactly one JAVA_OPTS entry to take {HTTP_BODY_MAX_OPT} (found {hits})")
+        raise SystemExit(
+            f"a served ArcadeDB arm must carry exactly one JAVA_OPTS entry to take {HTTP_BODY_MAX_OPT} (found {hits})"
+        )
     out["server_env"] = env
     return out
 
@@ -1975,7 +2056,11 @@ def _with_explicit_settings(cfg):
 
 
 for _be, _cfg in list(BACKENDS.items()):
-    if "arcadedb" in _be and _cfg.get("topology") == "client_server" and str(_cfg.get("server_image", "")).startswith("arcadedata/arcadedb"):
+    if (
+        "arcadedb" in _be
+        and _cfg.get("topology") == "client_server"
+        and str(_cfg.get("server_image", "")).startswith("arcadedata/arcadedb")
+    ):
         BACKENDS[_be] = _with_explicit_settings(_cfg)
 
 
@@ -2026,7 +2111,11 @@ def _at_image_jvm_defaults(cfg):
     out = dict(cfg)
     env, kept, dropped, i = list(cfg["server_env"]), [], [], 0
     while i < len(env):
-        if env[i] == "-e" and i + 1 < len(env) and str(env[i + 1]).startswith(("ARCADEDB_OPTS_MEMORY=", "ARCADEDB_OPTS_GC=")):
+        if (
+            env[i] == "-e"
+            and i + 1 < len(env)
+            and str(env[i + 1]).startswith(("ARCADEDB_OPTS_MEMORY=", "ARCADEDB_OPTS_GC="))
+        ):
             dropped.append(str(env[i + 1]).split("=", 1)[0])
             i += 2
             continue
@@ -2065,7 +2154,11 @@ if bool(_LOCAL_WHEEL) != bool(_LOCAL_SERVER_IMAGE):
     )
 _LOCAL_ENGINE_COMMIT = os.environ.get("ARCADEDB_ENGINE_COMMIT", "").strip() or None
 # the release-pair equivalence of the native server image (ENGINE-COMMIT-EQUIV, engine_pin.native_server_equivalent): opt-in, from the pins
-_NATIVE_SERVER_EQUIV = tuple(x for x in os.environ.get("NATIVE_SERVER_EQUIV_SHAS", "").replace(",", " ").split() if re.fullmatch(r"[0-9a-f]{7,40}", x))
+_NATIVE_SERVER_EQUIV = tuple(
+    x
+    for x in os.environ.get("NATIVE_SERVER_EQUIV_SHAS", "").replace(",", " ").split()
+    if re.fullmatch(r"[0-9a-f]{7,40}", x)
+)
 # THE STAGE'S PINNED ARCADEDB VERSION, and the image tag that names it (engine_pin.py, 2026-10-22). BACKENDS says `dbbench:arcadedb`, the
 # logical build target; the image a cell runs is `dbbench:arcadedb-<version>`, swapped in below, so no cell can start on a floating tag.
 import engine_pin  # noqa: E402
@@ -2135,7 +2228,11 @@ def _require_engine_commit(tier, backends):
 def _require_local_server_image():
     if not _LOCAL_ENGINE_COMMIT or _LOCAL_SERVER_IMAGE:
         return
-    stock = sorted(n for n, c in BACKENDS.items() if "arcadedb" in n and str(c.get("server_image") or "").startswith("arcadedata/arcadedb"))
+    stock = sorted(
+        n
+        for n, c in BACKENDS.items()
+        if "arcadedb" in n and str(c.get("server_image") or "").startswith("arcadedata/arcadedb")
+    )
     if not stock:
         return
     raise SystemExit(
@@ -2155,7 +2252,9 @@ if _LOCAL_SERVER_IMAGE:
         if _img.startswith("arcadedata/arcadedb"):
             _cfg["server_image"] = _LOCAL_SERVER_IMAGE
             _swapped += 1
-    print(f"[engine] local build: wheel={os.path.basename(_LOCAL_WHEEL)} server={_LOCAL_SERVER_IMAGE} ({_swapped} server arms swapped)")
+    print(
+        f"[engine] local build: wheel={os.path.basename(_LOCAL_WHEEL)} server={_LOCAL_SERVER_IMAGE} ({_swapped} server arms swapped)"
+    )
 
 
 # THE NATIVE SERVER ARM (#222). Upstream publishes an official native-image server, arcadedata/arcadedb:<version>-native (built by its
@@ -2230,7 +2329,11 @@ if _ENGINE_BACKEND == "native":
 # arms run there. The arms in `dbbench:arcadedb` (the embedded ones, and e4, which mixes the wheel with a served server) are not touched.
 ARCADEDB_CLIENT_IMAGE = "dbbench:client-arcadedb"
 for _name, _cfg in BACKENDS.items():
-    if _name.startswith("arcadedb") and _cfg.get("topology") == "client_server" and _cfg.get("image") == "dbbench:client":
+    if (
+        _name.startswith("arcadedb")
+        and _cfg.get("topology") == "client_server"
+        and _cfg.get("image") == "dbbench:client"
+    ):
         _cfg["image"] = ARCADEDB_CLIENT_IMAGE
 
 
@@ -2276,7 +2379,10 @@ LANE_CORPUS = {
     # campaign before. The freeze dropped them on the corpus fingerprint, so
     # nothing was published, but 9 hours of the machine were. Paper tier now
     # refuses below unless the source is set.
-    "l3s": (lambda: os.environ.get("BENCH_SPARSE_SOURCE") != "bigann" and not os.environ.get("BENCH_SPARSE_DATA"), "sparse"),
+    "l3s": (
+        lambda: os.environ.get("BENCH_SPARSE_SOURCE") != "bigann" and not os.environ.get("BENCH_SPARSE_DATA"),
+        "sparse",
+    ),
     "l2": (lambda: os.environ.get("BENCH_GRAPH_SOURCE") == "ldbc" and not os.environ.get("BENCH_GRAPH_DATA"), "ldbc"),
 }
 
@@ -2288,7 +2394,11 @@ LANES = {
     # the cell network, cpuset and memory parity, the wheel in the client.
     "e4": ("e4_decomp.py", ["arcadedb_e4"], ["decomp"]),
     # lane -> (bench script, backends, workloads)
-    "l1": ("l1_tabular.py", ["arcadedb_embedded", "arcadedb_server", "duckdb", "sqlite", "mongodb", "postgres", "postgres_tuned"], ["oltp", "olap"]),
+    "l1": (
+        "l1_tabular.py",
+        ["arcadedb_embedded", "arcadedb_server", "duckdb", "sqlite", "mongodb", "postgres", "postgres_tuned"],
+        ["oltp", "olap"],
+    ),
     "l2": (
         "l2_graph.py",
         [
@@ -2586,7 +2696,9 @@ def durability_server_patch(cfg, cls):
         # native command is one argv entry, so mapping it over all items glued " -Darcadedb.txWalFlush=1" onto -Xmx and every other
         # -D item (the native runtime then read "4g -Darcadedb.txWalFlush=1" as the heap size and the server never started).
         cmd = [
-            f"-Darcadedb.txWalFlush={bench_common.ARCADE_STRICT_TX_WAL_FLUSH}" if isinstance(c, str) and c.startswith("-Darcadedb.txWalFlush=") else c
+            f"-Darcadedb.txWalFlush={bench_common.ARCADE_STRICT_TX_WAL_FLUSH}"
+            if isinstance(c, str) and c.startswith("-Darcadedb.txWalFlush=")
+            else c
             for c in cmd
         ]
         notes.append(f"txWalFlush={bench_common.ARCADE_STRICT_TX_WAL_FLUSH}")
@@ -2695,7 +2807,9 @@ def build_manifest(ts, args, workers, shards, jobs):
 
 
 # The image the embedded ArcadeDB arms run in (BACKENDS "image"): the only bench image whose wheel pulls JPype in.
-ARCADEDB_BENCH_IMAGE = engine_pin.versioned_image(_ENGINE_PIN, _ENGINE_BACKEND) if _ENGINE_PIN else engine_pin.LOGICAL_IMAGE
+ARCADEDB_BENCH_IMAGE = (
+    engine_pin.versioned_image(_ENGINE_PIN, _ENGINE_BACKEND) if _ENGINE_PIN else engine_pin.LOGICAL_IMAGE
+)
 
 
 def jpype_version_in_image(image, timeout=180):
@@ -2703,7 +2817,17 @@ def jpype_version_in_image(image, timeout=180):
     cannot be read: docker absent, the image missing, JPype not installed. Never a guess."""
     try:
         r = subprocess.run(
-            ["docker", "run", "--rm", *JOB_LABEL, "--entrypoint", "python3", image, "-c", "import jpype; print(jpype.__version__)"],
+            [
+                "docker",
+                "run",
+                "--rm",
+                *JOB_LABEL,
+                "--entrypoint",
+                "python3",
+                image,
+                "-c",
+                "import jpype; print(jpype.__version__)",
+            ],
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -2752,12 +2876,22 @@ def _require_engine_pin(jobs):
             "(engine_pin.py)."
         )
     for img in sorted(
-        emb | {i for j in jobs for i in [BACKENDS[j["backend"]].get("image"), BACKENDS[j["backend"]].get("server_image")] if i and i.startswith("dbbench:")}
+        emb
+        | {
+            i
+            for j in jobs
+            for i in [BACKENDS[j["backend"]].get("image"), BACKENDS[j["backend"]].get("server_image")]
+            if i and i.startswith("dbbench:")
+        }
     ):
         why = engine_pin.check_image_tag(img, _ENGINE_PIN, _ENGINE_BACKEND)
         if why:
-            raise SystemExit(f"REFUSING: {why}.\n  Rebuild with ARCADEDB_WHEEL=<the pinned wheel> ./build_images.sh arcadedb.")
-    readback, problems = engine_pin.verify(_ENGINE_PIN, emb, srv, backend=_ENGINE_BACKEND, commit=_LOCAL_ENGINE_COMMIT or "")
+            raise SystemExit(
+                f"REFUSING: {why}.\n  Rebuild with ARCADEDB_WHEEL=<the pinned wheel> ./build_images.sh arcadedb."
+            )
+    readback, problems = engine_pin.verify(
+        _ENGINE_PIN, emb, srv, backend=_ENGINE_BACKEND, commit=_LOCAL_ENGINE_COMMIT or ""
+    )
     if problems:
         raise SystemExit(
             "REFUSING: an ArcadeDB arm would not run the stage's pinned version (engine_pin.py).\n  "
@@ -3121,13 +3255,27 @@ def container_disk(cid, settle_s=3.0, tries=3):
     running, _, _ = _docker(["inspect", "-f", "{{.State.Running}}", cid])
     vol_dests = []
     if running == "true":
-        so, _, rc = _docker(["inspect", "-f", '{{range .Mounts}}{{if eq .Type "volume"}}{{.Destination}}' + chr(10) + "{{end}}{{end}}", cid])
+        so, _, rc = _docker(
+            [
+                "inspect",
+                "-f",
+                '{{range .Mounts}}{{if eq .Type "volume"}}{{.Destination}}' + chr(10) + "{{end}}{{end}}",
+                cid,
+            ]
+        )
         if rc == 0:
             vol_dests = [d for d in so.splitlines() if d.strip()]
 
     def volume_name(dest):
         so, _, rc = _docker(
-            ["inspect", "-f", '{{range .Mounts}}{{if eq .Type "volume"}}{{if eq .Destination "' + dest + '"}}{{.Name}}{{end}}{{end}}{{end}}', cid]
+            [
+                "inspect",
+                "-f",
+                '{{range .Mounts}}{{if eq .Type "volume"}}{{if eq .Destination "'
+                + dest
+                + '"}}{{.Name}}{{end}}{{end}}{{end}}',
+                cid,
+            ]
         )
         return so.strip() if rc == 0 and so.strip() else None
 
@@ -3147,7 +3295,9 @@ def container_disk(cid, settle_s=3.0, tries=3):
                 name = volume_name(d)
                 if not name:
                     return None, f"du {d}: {se[:80]} (no volume name)"
-                so, se, rc = _docker(["run", "--rm", *JOB_LABEL, "-v", f"{name}:/v:ro", "dbbench:client", "du", "-sb", "/v"])
+                so, se, rc = _docker(
+                    ["run", "--rm", *JOB_LABEL, "-v", f"{name}:/v:ro", "dbbench:client", "du", "-sb", "/v"]
+                )
                 if rc != 0:
                     return None, f"du {d} via helper: {se[:80]}"
             try:
@@ -3238,7 +3388,11 @@ def observe_server(cid):
     servers have none and simply omit the key.
     """
     out = {}
-    for key, fmt in (("server_cpuset", "{{.HostConfig.CpusetCpus}}"), ("server_image", "{{.Image}}"), ("server_image_ref", "{{.Config.Image}}")):
+    for key, fmt in (
+        ("server_cpuset", "{{.HostConfig.CpusetCpus}}"),
+        ("server_image", "{{.Image}}"),
+        ("server_image_ref", "{{.Config.Image}}"),
+    ):
         v = sh(["docker", "inspect", "-f", fmt, cid])
         if v and v != "<no value>":
             out[key] = v
@@ -3274,7 +3428,9 @@ def observe_server(cid):
     if hits:
         val, unit = hits[-1]
         # Exact, not rounded down to whole GiB: Neo4j's own tool recommends heaps such as 3600m (DECISIONS #202).
-        out["server_heap"] = f"{val}g" if unit in "gG" else (f"{int(val) // 1024}g" if int(val) % 1024 == 0 else f"{int(val)}m")
+        out["server_heap"] = (
+            f"{val}g" if unit in "gG" else (f"{int(val) // 1024}g" if int(val) % 1024 == 0 else f"{int(val)}m")
+        )
     # The other half of Neo4j's memory contract, and the setting the audit
     # found pinned at the image default of 512M on every tier. Recorded so a
     # future reader can see it was sized rather than inherited.
@@ -3314,17 +3470,26 @@ def server_jvm_readback(cid):
     """
     out = {}
     try:
-        cmd = subprocess.run(["docker", "exec", cid, "sh", "-c", "tr '\\0' ' ' < /proc/1/cmdline"], capture_output=True, text=True, timeout=30).stdout.strip()
+        cmd = subprocess.run(
+            ["docker", "exec", cid, "sh", "-c", "tr '\\0' ' ' < /proc/1/cmdline"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        ).stdout.strip()
         # the JVM's own option flags only, in launch order (not -D properties, which carry the password)
         out["server_jvm_flags"] = " ".join(t for t in cmd.split() if re.match(r"-X[a-zA-Z]|-XX:", t))
-        vm = subprocess.run(["docker", "exec", cid, "jcmd", "1", "VM.flags"], capture_output=True, text=True, timeout=30).stdout
+        vm = subprocess.run(
+            ["docker", "exec", cid, "jcmd", "1", "VM.flags"], capture_output=True, text=True, timeout=30
+        ).stdout
         mx = re.search(r"-XX:MaxHeapSize=(\d+)", vm)
         ms = re.search(r"-XX:InitialHeapSize=(\d+)", vm)
         if mx:
             out["server_jvm_max_heap_bytes"] = int(mx.group(1))
         if ms:
             out["server_jvm_initial_heap_bytes"] = int(ms.group(1))
-        ver = subprocess.run(["docker", "exec", cid, "jcmd", "1", "VM.version"], capture_output=True, text=True, timeout=30).stdout
+        ver = subprocess.run(
+            ["docker", "exec", cid, "jcmd", "1", "VM.version"], capture_output=True, text=True, timeout=30
+        ).stdout
         major = re.search(r"VM version (\d+)", ver)
         if major:
             out["server_jvm_major"] = int(major.group(1))
@@ -3332,7 +3497,9 @@ def server_jvm_readback(cid):
             # JDK 24 removed the non-generational ZGC and the ZGenerational flag with it, so on 24 and
             # later `-XX:+UseZGC` IS the generational collector and VM.flags no longer lists the flag
             # (the first rehearsal cell of the image-defaults arm was refused for exactly that).
-            gen = "-XX:+ZGenerational" in vm or ("-XX:-ZGenerational" not in vm and out.get("server_jvm_major", 0) >= 24)
+            gen = "-XX:+ZGenerational" in vm or (
+                "-XX:-ZGenerational" not in vm and out.get("server_jvm_major", 0) >= 24
+            )
             out["server_jvm_gc"] = "ZGC generational" if gen else "ZGC"
         elif "-XX:+UseG1GC" in vm:
             out["server_jvm_gc"] = "G1"
@@ -3360,7 +3527,9 @@ def requested_settings(text):
 def setting_matches(key, have, want):
     """Is the value the engine reports the one asked for. The plugin list is the one setting the server rewrites at start (ArcadeDBServer.init puts
     "AutoBackupSchedulerPlugin," in front of whatever was configured), so there the requested entries must be the tail of what is reported."""
-    if isinstance(have, bool):  # the HTTP reply carries a Boolean setting as a JSON boolean (json.load: True), the -D token says "true"
+    if isinstance(
+        have, bool
+    ):  # the HTTP reply carries a Boolean setting as a JSON boolean (json.load: True), the -D token says "true"
         have = "true" if have else "false"
     if str(have) == str(want):
         return True
@@ -3390,7 +3559,9 @@ def engine_commit_problems(got, pinned, native_equiv=()):
         return ["the server's engine commit could not be read from SELECT version()"]
     if got.startswith(pinned[:7]) or pinned.startswith(got[:7]):
         return []
-    if any(engine_pin.commit_matches(got, e) for e in native_equiv) and engine_pin.native_server_equivalent(got, pinned):
+    if any(engine_pin.commit_matches(got, e) for e in native_equiv) and engine_pin.native_server_equivalent(
+        got, pinned
+    ):
         return []
     return [f"the server runs engine commit {got[:9]}, the pin is {pinned[:9]}"]
 
@@ -3416,7 +3587,12 @@ def parse_server_started(log):
     if not hits:
         return {}
     mode, cpus, maxram = hits[-1]
-    return {"server_mode": mode, "server_cpus": int(cpus), "server_max_heap": maxram.strip(), "server_max_heap_bytes": size_to_bytes(maxram)}
+    return {
+        "server_mode": mode,
+        "server_cpus": int(cpus),
+        "server_max_heap": maxram.strip(),
+        "server_max_heap_bytes": size_to_bytes(maxram),
+    }
 
 
 def server_log_problems(got, want_heap_bytes, want_cpus, want_mode=None):
@@ -3428,7 +3604,9 @@ def server_log_problems(got, want_heap_bytes, want_cpus, want_mode=None):
     mb = got.get("server_max_heap_bytes")
     if want_heap_bytes:
         if not mb or abs(mb - want_heap_bytes) > HEAP_TOLERANCE * want_heap_bytes:
-            out.append(f"the server reports MAXRAM {got.get('server_max_heap')} and -Xmx asked for {want_heap_bytes} bytes")
+            out.append(
+                f"the server reports MAXRAM {got.get('server_max_heap')} and -Xmx asked for {want_heap_bytes} bytes"
+            )
     if want_cpus and got.get("server_cpus") != want_cpus:
         out.append(f"the server sees {got.get('server_cpus')} CPUs and the container's cpuset has {want_cpus}")
     if want_mode and got.get("server_mode") != want_mode:
@@ -3456,8 +3634,12 @@ def arcadedb_settings_readback(cid, text):
     requested = requested_settings(text)
     pw = re.search(r"-Darcadedb\.server\.rootPassword=(\S+)", text)
     db = re.search(r"-Darcadedb\.server\.defaultDatabases=(\w+)", text)
-    auth = {"Authorization": "Basic " + base64.b64encode(f"root:{pw.group(1) if pw else 'dbbenchpass'}".encode()).decode()}
-    ips = (sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or "").split()
+    auth = {
+        "Authorization": "Basic " + base64.b64encode(f"root:{pw.group(1) if pw else 'dbbenchpass'}".encode()).decode()
+    }
+    ips = (
+        sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or ""
+    ).split()
     listed, source, version = {}, "the engine could not be asked from the host", None
     for ip in ips[:1]:
         base = f"http://{ip}:2480/api/v1"
@@ -3564,7 +3746,9 @@ def arcadedb_cap_readback(cid, envs, from_env):
     """
     pw = re.search(r"-Darcadedb\.server\.rootPassword=(\S+)", envs)
     db = re.search(r"-Darcadedb\.server\.defaultDatabases=(\w+)", envs)
-    ips = (sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or "").split()
+    ips = (
+        sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or ""
+    ).split()
     key = "arcadedb.queryMaxHeapElementsAllowedPerOp"
     for ip in ips[:1]:
         for attempt in range(3):
@@ -3574,13 +3758,17 @@ def arcadedb_cap_readback(cid, envs, from_env):
                     data=json.dumps({"language": "sql", "command": "SELECT FROM schema:database"}).encode(),
                     headers={
                         "Content-Type": "application/json",
-                        "Authorization": "Basic " + base64.b64encode(f"root:{pw.group(1) if pw else 'dbbenchpass'}".encode()).decode(),
+                        "Authorization": "Basic "
+                        + base64.b64encode(f"root:{pw.group(1) if pw else 'dbbenchpass'}".encode()).decode(),
                     },
                 )
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     settings = json.load(resp)["result"][0]["settings"]
                 val = next(s["value"] for s in settings if s["key"] == key)
-                return {"server_query_max_heap_elements": int(val), "server_query_max_heap_source": "read from the engine over HTTP (schema:database)"}
+                return {
+                    "server_query_max_heap_elements": int(val),
+                    "server_query_max_heap_source": "read from the engine over HTTP (schema:database)",
+                }
             except Exception:  # noqa: BLE001 - fall through to the env value, labelled
                 time.sleep(1)
     return {
@@ -3594,13 +3782,18 @@ def arcadedb_query_ram_readback(cid, envs, from_env):
     with its effective value and default). If the host cannot ask, the value from the container's own JAVA_OPTS is recorded as the REQUEST and
     the source says so. Runs before the client starts and outside every timer; it never ends a cell."""
     pw = re.search(r"-Darcadedb\.server\.rootPassword=(\S+)", envs)
-    ips = (sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or "").split()
+    ips = (
+        sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or ""
+    ).split()
     for ip in ips[:1]:
         for attempt in range(3):
             try:
                 req = urllib.request.Request(
                     f"http://{ip}:2480/api/v1/server?mode=default",
-                    headers={"Authorization": "Basic " + base64.b64encode(f"root:{pw.group(1) if pw else 'dbbenchpass'}".encode()).decode()},
+                    headers={
+                        "Authorization": "Basic "
+                        + base64.b64encode(f"root:{pw.group(1) if pw else 'dbbenchpass'}".encode()).decode()
+                    },
                 )
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     settings = json.load(resp)["settings"]
@@ -3637,7 +3830,9 @@ def pgwire_server_patch(cfg):
             raise SystemExit("pgwire_server_patch: the arm already sets a PostgreSQL-wire setting")
         cmd += [f"-D{t}" for t in PGWIRE_SERVER_SETTINGS]
     elif hits != 1:
-        raise SystemExit(f"pgwire_server_patch: a served JVM ArcadeDB arm must carry exactly one JAVA_OPTS entry (found {hits})")
+        raise SystemExit(
+            f"pgwire_server_patch: a served JVM ArcadeDB arm must carry exactly one JAVA_OPTS entry (found {hits})"
+        )
     out["server_env"], out["server_cmd"] = env, cmd
     return out
 
@@ -3660,7 +3855,9 @@ def pgwire_probe(cid):
     """Does the PostgreSQL-wire port of a served ArcadeDB container accept a TCP connection, within 20 s. {arcadedb_pgwire_port_open, arcadedb_pgwire_host}."""
     import socket
 
-    ips = (sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or "").split()
+    ips = (
+        sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or ""
+    ).split()
     for _ in range(20):
         for ip in ips[:1]:
             try:
@@ -3702,7 +3899,11 @@ def pgwire_gate_stamp(row, results_path):
     import pgwire_gate
 
     try:
-        heads = [r for r in pgwire_gate.load(results_path) if not pgwire_gate.is_twin(r)] if os.path.exists(results_path) else []
+        heads = (
+            [r for r in pgwire_gate.load(results_path) if not pgwire_gate.is_twin(r)]
+            if os.path.exists(results_path)
+            else []
+        )
     except OSError:
         heads = []
     pgwire_gate.stamp(row, heads)
@@ -3719,14 +3920,19 @@ def arcadedb_body_limit_readback(cid, envs, from_env):
     it never ends a cell.
     """
     pw = re.search(r"-Darcadedb\.server\.rootPassword=(\S+)", envs)
-    ips = (sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or "").split()
+    ips = (
+        sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid]) or ""
+    ).split()
     listed = True
     for ip in ips[:1]:
         for attempt in range(3):
             try:
                 req = urllib.request.Request(
                     f"http://{ip}:2480/api/v1/server?mode=default",
-                    headers={"Authorization": "Basic " + base64.b64encode(f"root:{pw.group(1) if pw else 'dbbenchpass'}".encode()).decode()},
+                    headers={
+                        "Authorization": "Basic "
+                        + base64.b64encode(f"root:{pw.group(1) if pw else 'dbbenchpass'}".encode()).decode()
+                    },
                 )
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     settings = json.load(resp)["settings"]
@@ -3737,7 +3943,9 @@ def arcadedb_body_limit_readback(cid, envs, from_env):
                         "server_http_body_max_source": "read from the engine over HTTP (server?mode=default)",
                     }
                     if found[0].get("default") is not None:
-                        out["server_http_body_max_default"] = int(found[0]["default"])  # the engine's own default, for the sentence
+                        out["server_http_body_max_default"] = int(
+                            found[0]["default"]
+                        )  # the engine's own default, for the sentence
                     return out
                 listed = False
                 break
@@ -3750,7 +3958,10 @@ def arcadedb_body_limit_readback(cid, envs, from_env):
         if not listed
         else "the engine could not be asked from the host"
     )
-    return {"server_http_body_max_bytes": from_env, "server_http_body_max_source": f"requested in the container's JAVA_OPTS ({why})"}
+    return {
+        "server_http_body_max_bytes": from_env,
+        "server_http_body_max_source": f"requested in the container's JAVA_OPTS ({why})",
+    }
 
 
 # --driver: run a different script inside the SAME cell envelope.
@@ -4061,13 +4272,21 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
         # Deliberately keyed on the backend NAME rather than a flag, so
         # adding a JVM comparator without listing it here fails loudly as a
         # missing heap rather than quietly as an unchecked one.
-        **({"heap": (None if be.get("jvm_defaults") else heap)} if any(t in job["backend"] for t in JVM_BACKENDS) else {}),
+        **(
+            {"heap": (None if be.get("jvm_defaults") else heap)}
+            if any(t in job["backend"] for t in JVM_BACKENDS)
+            else {}
+        ),
         "mem_cap": MEM_BY_SCALE[scale],
         "ts_utc": datetime.now(timezone.utc).isoformat(),
     }
     # WHICH RULE SET THIS ARM'S HEAP (DECISIONS #202): stamped on the Neo4j and Elasticsearch arms that took their vendor's memory rule, so
     # a row measured before it (heap at half the cap) is told apart from one after, and fairness_check judges each by its own rule.
-    if VENDOR_MEMORY and (vendor_memory.is_neo4j(job["backend"]) or vendor_memory.is_elasticsearch(job["backend"]) or vendor_memory.is_cratedb(job["backend"])):
+    if VENDOR_MEMORY and (
+        vendor_memory.is_neo4j(job["backend"])
+        or vendor_memory.is_elasticsearch(job["backend"])
+        or vendor_memory.is_cratedb(job["backend"])
+    ):
         row["vendor_memory"] = "vendor_memory.py, DECISIONS #202"
 
     # cli_cid initialised HERE, not at its assignment 90 lines down: the
@@ -4138,7 +4357,13 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                 # PostgreSQL's own defaults, for a same-run A/B only (PG_FIT_CMD).
                 _fit.update(pg_workers=2, pg_par=8, pg_procs=8, pg_work_mem="4MB")
             server_cmd = [
-                c.format(heap=heap, sb=f"{max(1, srv_gb // 4)}GB", ecs=f"{max(1, srv_gb * 3 // 4)}GB", mwm=f"{max(1, srv_gb // 2)}GB", **_fit)
+                c.format(
+                    heap=heap,
+                    sb=f"{max(1, srv_gb // 4)}GB",
+                    ecs=f"{max(1, srv_gb * 3 // 4)}GB",
+                    mwm=f"{max(1, srv_gb // 2)}GB",
+                    **_fit,
+                )
                 for c in be.get("server_cmd", [])
             ]
             # What it was actually launched with, so a reader of the row does
@@ -4160,7 +4385,9 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
             server_host = cell_host("srv", run_id)
             row["server_host"] = server_host
             for _s in be.get("sidecars", []):
-                _sc[_s["name"]] = cell_host(_s["name"], run_id.replace("_", "-"))  # MinIO endpoints refuse underscores in a hostname
+                _sc[_s["name"]] = cell_host(
+                    _s["name"], run_id.replace("_", "-")
+                )  # MinIO endpoints refuse underscores in a hostname
             for _s in be.get("sidecars", []):
                 _scid = sh(
                     [
@@ -4215,7 +4442,12 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                     str(server_mem),
                 ]
                 + [
-                    s.format(heap=heap, pagecache=_pagecache_for(server_mem, heap, job["backend"], MEM_BY_SCALE[scale]), **_fit, **_sc)
+                    s.format(
+                        heap=heap,
+                        pagecache=_pagecache_for(server_mem, heap, job["backend"], MEM_BY_SCALE[scale]),
+                        **_fit,
+                        **_sc,
+                    )
                     for s in be.get("server_env", [])
                 ]
                 + be.get("server_volumes", [])
@@ -4245,19 +4477,28 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                 row.update(server_jvm_readback(server_cid))
             if "arcadedb" in job["backend"]:
                 # THE SETTINGS IN FORCE, asked of the engine on both servers; a setting written is not a setting in force (#222 (3)).
-                _rb = arcadedb_settings_readback(server_cid, " ".join([str(x) for x in be.get("server_env", [])] + [str(x) for x in server_cmd]))
+                _rb = arcadedb_settings_readback(
+                    server_cid, " ".join([str(x) for x in be.get("server_env", [])] + [str(x) for x in server_cmd])
+                )
                 row.update(_rb)
                 _bad = settings_problems(_rb.get("server_settings"), _rb.get("server_settings_requested"))
                 _eq = _NATIVE_SERVER_EQUIV if be.get("server_build") == "native" else ()
                 _bad += engine_commit_problems(_rb.get("server_engine_commit"), _LOCAL_ENGINE_COMMIT, _eq)
-                _srv_commit = _rb.get("server_engine_commit") or ""  # not `_sc`: that is the sidecar map of this function (bench_env below reads it)
+                _srv_commit = (
+                    _rb.get("server_engine_commit") or ""
+                )  # not `_sc`: that is the sidecar map of this function (bench_env below reads it)
                 if (
                     _eq
                     and _LOCAL_ENGINE_COMMIT
                     and _srv_commit
-                    and not (_srv_commit.startswith(_LOCAL_ENGINE_COMMIT[:7]) or _LOCAL_ENGINE_COMMIT.startswith(_srv_commit[:7]))
+                    and not (
+                        _srv_commit.startswith(_LOCAL_ENGINE_COMMIT[:7])
+                        or _LOCAL_ENGINE_COMMIT.startswith(_srv_commit[:7])
+                    )
                 ):
-                    row["server_engine_commit_equiv"] = _srv_commit  # the equivalence was used for this row (ENGINE-COMMIT-EQUIV)
+                    row["server_engine_commit_equiv"] = (
+                        _srv_commit  # the equivalence was used for this row (ENGINE-COMMIT-EQUIV)
+                    )
                 if job.get("http_client") == PGWIRE_CLIENT:
                     # THE PLUGIN IS UP AND ITS SETTINGS ARE THE ONES WRITTEN: read back from the engine, then the port answered (outside every timer)
                     _bad += pgwire_settings_problems(_rb.get("server_settings"))
@@ -4279,10 +4520,16 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                 row["server_jvm_defaults"] = True
                 _bad = image_defaults_findings(row, server_mem)
                 if _bad:
-                    row["error"] = "image-defaults arm is not at the image's defaults: " + "; ".join(_bad) + "; the cell is not the one we specified"
+                    row["error"] = (
+                        "image-defaults arm is not at the image's defaults: "
+                        + "; ".join(_bad)
+                        + "; the cell is not the one we specified"
+                    )
                     return row
             if row.get("server_heap") and row["server_heap"] != heap:
-                row["error"] = f"server heap {row['server_heap']} != requested {heap}; the cell is not the one we specified"
+                row["error"] = (
+                    f"server heap {row['server_heap']} != requested {heap}; the cell is not the one we specified"
+                )
                 return row
             # THE RUNNING JVM IS A HEAP WITNESS TOO (re-pin rehearsal): where the container's
             # environment names a heap the JVM must agree, and where it names none (the
@@ -4304,7 +4551,9 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                 _want = "every transaction commit" if _dcls == "strict" else "never"
                 row["surreal_sync_mode"] = _got
                 if _got != _want:
-                    row["error"] = f"SurrealDB sync mode {_got!r} != {_want!r} for the {_dcls} class; the cell is not the one we specified"
+                    row["error"] = (
+                        f"SurrealDB sync mode {_got!r} != {_want!r} for the {_dcls} class; the cell is not the one we specified"
+                    )
                     return row
             # Before any of our data exists: the engine's own startup cost.
             # No settle loop here, the engine is idle and just booted.
@@ -4313,7 +4562,9 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                 _bd = container_disk(_c, tries=1)["disk_mb"]
                 row[f"sidecar_{_n}_disk_baseline_mb"] = _bd
                 row["server_disk_baseline_mb"] = (
-                    None if row["server_disk_baseline_mb"] is None or _bd is None else round(row["server_disk_baseline_mb"] + _bd, 1)
+                    None
+                    if row["server_disk_baseline_mb"] is None or _bd is None
+                    else round(row["server_disk_baseline_mb"] + _bd, 1)
                 )
             for _n, _c in sidecar_by_name.items():
                 _ss = CgroupSampler(_c)
@@ -4510,7 +4761,12 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
 
         # THE LABELLED SENSITIVITY TWIN of a served ArcadeDB arm (CAMPAIGN section 7 row 72): the same cell on the lean HTTP client.
         if job.get("http_client"):
-            bench_env += ["-e", f"BENCH_ARCADEDB_HTTP_CLIENT={job['http_client']}", "-e", "BENCH_ARCADEDB_CLIENT_ROLE=sensitivity"]
+            bench_env += [
+                "-e",
+                f"BENCH_ARCADEDB_HTTP_CLIENT={job['http_client']}",
+                "-e",
+                "BENCH_ARCADEDB_CLIENT_ROLE=sensitivity",
+            ]
             if job["http_client"] == PGWIRE_CLIENT:
                 bench_env += ["-e", f"BENCH_ARCADEDB_PG_PORT={PGWIRE_PORT}"]
 
@@ -4536,7 +4792,18 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
         _mp = memory_probe.HostProbe.maybe(run_id, RAW)  # None unless instrument 2026-11 (memory per phase)
         bench_env += _mp.docker_args() if _mp else []
         cmd = (
-            ["docker", "run", "-d", "--network", net_name, *RUNNER_LABELS, "--name", f"cli-{run_id}", "--cpuset-cpus", cpuset]
+            [
+                "docker",
+                "run",
+                "-d",
+                "--network",
+                net_name,
+                *RUNNER_LABELS,
+                "--name",
+                f"cli-{run_id}",
+                "--cpuset-cpus",
+                cpuset,
+            ]
             + client_caps
             + bench_env
             # ARCADEDB_HEAP ONLY WHERE IT MEANS SOMETHING. It used to be
@@ -4600,7 +4867,11 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                 row["timeout_phase_hint"] = "(the container produced no output)"
             _td = container_disk(cli_cid, tries=1)
             row["timeout_client_disk_mb"] = _td["disk_mb"]
-            _ts = subprocess.run(["docker", "stats", "--no-stream", "--format", "{{.CPUPerc}} {{.MemUsage}}", cli_cid], capture_output=True, text=True)
+            _ts = subprocess.run(
+                ["docker", "stats", "--no-stream", "--format", "{{.CPUPerc}} {{.MemUsage}}", cli_cid],
+                capture_output=True,
+                text=True,
+            )
             if _ts.returncode == 0 and _ts.stdout.strip():
                 row["timeout_cpu_mem"] = _ts.stdout.strip()[:80]
         logs = subprocess.run(["docker", "logs", cli_cid], capture_output=True, text=True)
@@ -4610,7 +4881,11 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
         # were OOM-killed, each got error="" from the empty log, an empty string
         # printed as a blank status, and the lane exited 0. A green run with
         # zero results is the worst failure mode this harness has.
-        insp = subprocess.run(["docker", "inspect", "-f", "{{.State.OOMKilled}} {{.State.ExitCode}}", cli_cid], capture_output=True, text=True)
+        insp = subprocess.run(
+            ["docker", "inspect", "-f", "{{.State.OOMKilled}} {{.State.ExitCode}}", cli_cid],
+            capture_output=True,
+            text=True,
+        )
         oom, exit_code = "false", str(rc)
         _parts = insp.stdout.split()
         if len(_parts) == 2:
@@ -4635,7 +4910,9 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
         if job.get("http_client") == PGWIRE_CLIENT:
             row.update(pgwire_log_fields((logs.stdout or "") + "\n" + (logs.stderr or "")))
             if rc == 0 and "error" not in row and not row.get("arcadedb_pgwire_calls"):
-                row["error"] = "no statement went over the PostgreSQL wire (the cell's log has no PGWIRE_SUMMARY with calls); the twin did not measure the wire"
+                row["error"] = (
+                    "no statement went over the PostgreSQL wire (the cell's log has no PGWIRE_SUMMARY with calls); the twin did not measure the wire"
+                )
         if rc != 0 and "error" not in row:
             detail = (logs.stderr or logs.stdout)[-800:].strip()
             if not detail:
@@ -4772,7 +5049,9 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
             # name resolution" (the client re-resolving a container that no
             # longer existed).
             try:
-                _si = subprocess.run(["docker", "inspect", "-f", "{{.State.OOMKilled}}", server_cid], capture_output=True, text=True)
+                _si = subprocess.run(
+                    ["docker", "inspect", "-f", "{{.State.OOMKilled}}", server_cid], capture_output=True, text=True
+                )
                 if _si.returncode == 0 and _si.stdout.strip() in ("true", "false"):
                     row["server_oom_killed"] = _si.stdout.strip() == "true"
             except Exception as _e:  # noqa: BLE001
@@ -4785,8 +5064,15 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
             # would count the data twice.
             if be.get("pre_disk_cmd") and _dcls == "relaxed":
                 try:
-                    _pd = subprocess.run(["docker", "exec", server_cid] + be["pre_disk_cmd"], capture_output=True, text=True, timeout=1800)
-                    row["server_pre_disk"] = f"{' '.join(be['pre_disk_cmd'])}: rc={_pd.returncode} {(_pd.stdout or _pd.stderr).strip()[:80]}"
+                    _pd = subprocess.run(
+                        ["docker", "exec", server_cid] + be["pre_disk_cmd"],
+                        capture_output=True,
+                        text=True,
+                        timeout=1800,
+                    )
+                    row["server_pre_disk"] = (
+                        f"{' '.join(be['pre_disk_cmd'])}: rc={_pd.returncode} {(_pd.stdout or _pd.stderr).strip()[:80]}"
+                    )
                 except Exception as _e:  # noqa: BLE001
                     row["server_pre_disk"] = f"{' '.join(be['pre_disk_cmd'])}: {type(_e).__name__}: {_e}"
             d = container_disk(server_cid)
@@ -4798,7 +5084,11 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                 for _n, _c in sidecar_by_name.items():
                     _sd = container_disk(_c)
                     row[f"sidecar_{_n}_disk_mb"] = _sd["disk_mb"]
-                    for _k, _sk in (("server_disk_mb", "disk_mb"), ("server_disk_rw_mb", "disk_rw_mb"), ("server_disk_vol_mb", "disk_vol_mb")):
+                    for _k, _sk in (
+                        ("server_disk_mb", "disk_mb"),
+                        ("server_disk_rw_mb", "disk_rw_mb"),
+                        ("server_disk_vol_mb", "disk_vol_mb"),
+                    ):
                         row[_k] = None if row[_k] is None or _sd[_sk] is None else round(row[_k] + _sd[_sk], 1)
             row["server_disk_settled"] = d["disk_settled"]
             if d["disk_note"]:
@@ -4950,7 +5240,10 @@ def lock_paths():
     locks. The second is the legacy path under the temporary directory, still taken so that an older
     runner, which holds only that one, excludes this one and is excluded by it."""
     home = pwd.getpwuid(os.getuid()).pw_dir
-    return [os.path.join(home, ".cache", "dbbench-runner.lock"), os.path.join(tempfile.gettempdir(), "dbbench-runner.lock")]
+    return [
+        os.path.join(home, ".cache", "dbbench-runner.lock"),
+        os.path.join(tempfile.gettempdir(), "dbbench-runner.lock"),
+    ]
 
 
 def acquire_host_lock(paths=None):
@@ -5029,7 +5322,17 @@ def sweep_orphans(proc_root="/proc"):
     """Reap containers left by a previous crashed/killed runner. Only safe to
     call while holding the host locks (see acquire_host_lock), and it removes
     only what no live runner owns (split_orphans)."""
-    listing = sh(["docker", "ps", "-a", "--filter", "label=dbbench=1", "--format", '{{.ID}} {{.Names}} {{.Label "dbbench.runner"}}'])
+    listing = sh(
+        [
+            "docker",
+            "ps",
+            "-a",
+            "--filter",
+            "label=dbbench=1",
+            "--format",
+            '{{.ID}} {{.Names}} {{.Label "dbbench.runner"}}',
+        ]
+    )
     gone, kept = split_orphans(listing, os.getpid(), proc_root)
     for name, owner in kept:
         print(f"leaving {name} alone: it belongs to the live runner {owner}")
@@ -5103,7 +5406,11 @@ ARM_RUNS = {
     # row with the JSON document and the SORTABLE index), so SF1 needs about 7 GB (fits the 14.4 GB maxmemory of the 16g cap) and
     # SF10 about 71 GB, far above the 28.8 GB of the 32g cap. The tpch10 cells are not queued.
     "redis_tpc": {
-        "l1tpc": {"workloads": ("oltp", "olap"), "scales": ("tpch1",), "title": "documents, Redis (in memory: tpch1 only, tpch10 does not fit the 32g cap)"},
+        "l1tpc": {
+            "workloads": ("oltp", "olap"),
+            "scales": ("tpch1",),
+            "title": "documents, Redis (in memory: tpch1 only, tpch10 does not fit the 32g cap)",
+        },
     },
     "arcadedb_imgdefaults_server": {
         "l1tpc": {
@@ -5231,12 +5538,22 @@ def build_jobs(lanes, workloads_arg, scale=None):
                     continue
                 if not arm_runs(lane, wl, be):
                     continue
-                jobs.append({"lane": lane, "backend": be, "workload": wl, "script": script, "run_id": f"{lane}_{be}_{wl}"})
+                jobs.append(
+                    {"lane": lane, "backend": be, "workload": wl, "script": script, "run_id": f"{lane}_{be}_{wl}"}
+                )
                 if be in ARCADEDB_HTTP_ARMS:
                     head = jobs[-1]
-                    jobs.append({**head, "http_client": SENSITIVITY_CLIENT, "run_id": f"{lane}_{be}_{wl}_client{SENSITIVITY_CLIENT}"})
+                    jobs.append(
+                        {
+                            **head,
+                            "http_client": SENSITIVITY_CLIENT,
+                            "run_id": f"{lane}_{be}_{wl}_client{SENSITIVITY_CLIENT}",
+                        }
+                    )
                     if be in PGWIRE_SQL_ARMS.get(lane, ()) and scale not in LARGE_SCALES:
-                        jobs.append({**head, "http_client": PGWIRE_CLIENT, "run_id": f"{lane}_{be}_{wl}_client{PGWIRE_CLIENT}"})
+                        jobs.append(
+                            {**head, "http_client": PGWIRE_CLIENT, "run_id": f"{lane}_{be}_{wl}_client{PGWIRE_CLIENT}"}
+                        )
     if want:
         missing = want - {j["workload"] for j in jobs}
         if missing:
@@ -5277,8 +5594,12 @@ def main():
         "files the headline and wire jobs overwrote, humemai/mmdbbench#62). A selection with no such twin runs nothing and exits 0.",
     )
     ap.add_argument("--scale", default="tiny", choices=list(MEM_BY_SCALE))
-    ap.add_argument("--reps", type=int, default=3)  # the target n: the n=4 and n=5 passes are dropped (the owner, 2026-11-14)
-    ap.add_argument("--only-reps", default="", help="comma-separated rep numbers to run (e.g. '5' or '2,4'); empty = all 1..reps")
+    ap.add_argument(
+        "--reps", type=int, default=3
+    )  # the target n: the n=4 and n=5 passes are dropped (the owner, 2026-11-14)
+    ap.add_argument(
+        "--only-reps", default="", help="comma-separated rep numbers to run (e.g. '5' or '2,4'); empty = all 1..reps"
+    )
     ap.add_argument(
         "--skip-done-since",
         default="",
@@ -5305,7 +5626,12 @@ def main():
         "unchanged and their rows declare it.",
     )
     ap.add_argument("--tier", default="paper", choices=["paper", "sweep"])
-    ap.add_argument("--workers", type=int, default=0, help="parallel workers on disjoint cpuset shards (sweep tier only; 0 = 1 for paper, 2 for sweep)")
+    ap.add_argument(
+        "--workers",
+        type=int,
+        default=0,
+        help="parallel workers on disjoint cpuset shards (sweep tier only; 0 = 1 for paper, 2 for sweep)",
+    )
     ap.add_argument("--timeout", type=int, default=0, help="per-cell timeout override in seconds (0 = scale default)")
     ap.add_argument(
         "--mem",
@@ -5325,7 +5651,9 @@ def main():
     )
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument(
-        "--driver", default="", help="run this script inside the cell instead of the lane's (e.g. dense_multipass_driver.py); needs --driver-out-dir"
+        "--driver",
+        default="",
+        help="run this script inside the cell instead of the lane's (e.g. dense_multipass_driver.py); needs --driver-out-dir",
     )
     ap.add_argument(
         "--driver-out-dir",
@@ -5351,13 +5679,20 @@ def main():
         "sit in the pass's own rows file",
     )
     args = ap.parse_args()
-    require_cpu_dma_latency_set(args.tier)  # before any job is built: an unset hold on a paper run would measure at 0 us (#232)
+    require_cpu_dma_latency_set(
+        args.tier
+    )  # before any job is built: an unset hold on a paper run would measure at 0 us (#232)
     if os.sep in args.results_file or args.results_file.startswith("."):
         ap.error("--results-file is a bare filename under results/")
     if args.build_only:
         if args.driver:
-            ap.error("--build-only and --driver exclude each other: an overlay driver times queries, there is nothing to stop after")
-        if not re.search(r"_post\d+\.jsonl$", args.results_file) and os.environ.get("BENCH_ALLOW_BUILD_ONLY_ANY_FILE") != "1":
+            ap.error(
+                "--build-only and --driver exclude each other: an overlay driver times queries, there is nothing to stop after"
+            )
+        if (
+            not re.search(r"_post\d+\.jsonl$", args.results_file)
+            and os.environ.get("BENCH_ALLOW_BUILD_ONLY_ANY_FILE") != "1"
+        ):
             ap.error(
                 "--build-only writes build-only rows, which are not cells: the results file must end in _post<N>.jsonl "
                 "(runs_page_<pin>_2611_post1.jsonl), never the pass's own rows file"
@@ -5422,7 +5757,9 @@ def main():
     # The corpus mount, named out loud and checked. DATA is what /data IS; a
     # lane that needs a corpus absent from it would otherwise fail one cell at a
     # time with a path that looks right from inside the container.
-    print(f"corpus mount: {DATA} -> /data:ro{'' if os.environ.get('BENCH_DATA') else '  (BENCH_DATA unset, defaulted)'}")
+    print(
+        f"corpus mount: {DATA} -> /data:ro{'' if os.environ.get('BENCH_DATA') else '  (BENCH_DATA unset, defaulted)'}"
+    )
     _missing = sorted(
         {
             os.path.join(DATA, sub)
@@ -5437,7 +5774,11 @@ def main():
             "corpus mount is missing what these lanes read:\n  "
             + "\n  ".join(_missing)
             + "\nSet BENCH_DATA to the host corpus root (currently "
-            + (f"set to {os.environ['BENCH_DATA']}" if os.environ.get("BENCH_DATA") else "unset, so it defaulted to the in-repo data/")
+            + (
+                f"set to {os.environ['BENCH_DATA']}"
+                if os.environ.get("BENCH_DATA")
+                else "unset, so it defaulted to the in-repo data/"
+            )
             + "). Lane paths resolve INSIDE the container, so pointing a"
             " lane at a host path instead of fixing the mount cannot work."
         )
@@ -5493,7 +5834,12 @@ def main():
     # and every sf1/sf10 cell dies in 0.8 s on argparse. Ten error rows in the
     # campaign file for nothing. The campaign scripts exported it; the re-run did
     # not; nothing refused.
-    if args.tier == "paper" and "l2" in args.lanes.split(",") and args.scale.startswith("sf") and os.environ.get("BENCH_GRAPH_SOURCE") != "ldbc":
+    if (
+        args.tier == "paper"
+        and "l2" in args.lanes.split(",")
+        and args.scale.startswith("sf")
+        and os.environ.get("BENCH_GRAPH_SOURCE") != "ldbc"
+    ):
         raise SystemExit(
             "REFUSING: l2 at paper tier on an SF scale needs "
             "BENCH_GRAPH_SOURCE=ldbc (the LDBC-SNB projection under "
@@ -5533,7 +5879,9 @@ def main():
                     _done.add((_r.get("backend"), _r.get("rep"), _client_of_run_id(_r.get("run_id"))))
         _before = len(cells)
         cells = [(j, r) for (j, r) in cells if (j["backend"], r, j.get("http_client") or "") not in _done]
-        print(f"resume: {_before - len(cells)} of {_before} cells already clean since {args.skip_done_since}; {len(cells)} to run")
+        print(
+            f"resume: {_before - len(cells)} of {_before} cells already clean since {args.skip_done_since}; {len(cells)} to run"
+        )
         for _b, _r, _c in sorted(_done, key=lambda x: (str(x[0]), x[1] or 0, x[2])):
             print(f"    skip {_b} rep{_r}" + (f" ({_c} twin)" if _c else ""))
 
@@ -5580,7 +5928,9 @@ def main():
                     row = run_cell(job, rep, args.scale, shard, args.tier, net_name)
                     _hold.stamp(row)
                     precell_gate_stamp(row)
-                    post1_rows.stamp_row(row)  # adds nothing unless BENCH_WHEEL_LABEL / BENCH_BUILD_ONLY is set (post1_rows.py)
+                    post1_rows.stamp_row(
+                        row
+                    )  # adds nothing unless BENCH_WHEEL_LABEL / BENCH_BUILD_ONLY is set (post1_rows.py)
             except Exception:
                 with cv:
                     raised.append(f"{job['lane']}_{job['backend']}_r{rep}")
@@ -5591,7 +5941,9 @@ def main():
                     active_backends.discard(job["backend"])
                     cv.notify_all()
             row["manifest"] = ts
-            _AI.stamp_build(row, _ENGINE_BACKEND)  # a killed cell's row names the build its wheel is, not the JVM default
+            _AI.stamp_build(
+                row, _ENGINE_BACKEND
+            )  # a killed cell's row names the build its wheel is, not the JVM default
             if job.get("http_client") == PGWIRE_CLIENT and not row.get("error"):
                 pgwire_gate_stamp(row, os.path.join(RESULTS, args.results_file))
             # `or` rather than a dict default: an EMPTY error string is what
@@ -5624,7 +5976,9 @@ def main():
     # cells must not report success. "wrote 30 rows" was true and meaningless
     # when all thirty were OOM-killed shells.
     if raised:
-        print(f"\n{len(raised)} cell-run(s) RAISED instead of returning a row (nothing recorded for them): {', '.join(raised[:10])}")
+        print(
+            f"\n{len(raised)} cell-run(s) RAISED instead of returning a row (nothing recorded for them): {', '.join(raised[:10])}"
+        )
     failed = [r for r in rows if r.get("error")]
     code = run_exit_code(rows, raised)
     if raised and not failed:
@@ -5636,7 +5990,9 @@ def main():
         if len(failed) > 10:
             print(f"  ... and {len(failed) - 10} more")
         if code == EXIT_PGWIRE_TWIN_ONLY:
-            print(f"only PostgreSQL-wire twin cell-runs failed: exit {code}, not 1 (a stage keeps the cell's headline rep clean)")
+            print(
+                f"only PostgreSQL-wire twin cell-runs failed: exit {code}, not 1 (a stage keeps the cell's headline rep clean)"
+            )
         sys.exit(code)
 
 

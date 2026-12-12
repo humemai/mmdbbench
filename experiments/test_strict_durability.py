@@ -56,7 +56,10 @@ class _GC:
         self.TX_WAL_FLUSH = type("V", (), {"getValue": staticmethod(lambda: v)})()
 
 
-@pytest.mark.parametrize("value,want", [(0, B.DURABILITY_ARCADEDB), (1, B.DURABILITY_ARCADEDB_STRICT), (2, B.DURABILITY_ARCADEDB_STRICT_FULL_SYNC)])
+@pytest.mark.parametrize(
+    "value,want",
+    [(0, B.DURABILITY_ARCADEDB), (1, B.DURABILITY_ARCADEDB_STRICT), (2, B.DURABILITY_ARCADEDB_STRICT_FULL_SYNC)],
+)
 def test_the_readback_reports_the_value_the_engine_answers_with(monkeypatch, value, want):
     import types
 

@@ -19,10 +19,14 @@ import tempfile
 import time
 import uuid
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/, for hostjob (the probes run under python -I)
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)  # experiments/, for hostjob (the probes run under python -I)
 from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
 
-IMAGE = os.environ.get("TABLELANES_CRATE_IMAGE", "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8")
+IMAGE = os.environ.get(
+    "TABLELANES_CRATE_IMAGE", "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8"
+)
 
 
 def lifecycle_pin():
@@ -30,7 +34,9 @@ def lifecycle_pin():
     import re
 
     src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lifecycle_engines.py")).read()
-    return re.search(r'^CRATE_IMAGE = os\.environ\.get\(\s*"LIFELANE_CRATEDB_IMAGE",\s*"([^"]+)",?\s*\)', src, re.M).group(1)
+    return re.search(
+        r'^CRATE_IMAGE = os\.environ\.get\(\s*"LIFELANE_CRATEDB_IMAGE",\s*"([^"]+)",?\s*\)', src, re.M
+    ).group(1)
 
 
 def sh(*a, check=True):
@@ -75,13 +81,32 @@ def main():
         with socket.socket() as sk:  # a fixed host port: a container that is started again keeps it
             sk.bind(("127.0.0.1", 0))
             port = sk.getsockname()[1]
-        sh("docker", "run", *JOB_LABEL, "-d", "--name", name, "-p", f"127.0.0.1:{port}:4200", "-v", f"{data}:/data", IMAGE, "-Cdiscovery.type=single-node")
+        sh(
+            "docker",
+            "run",
+            *JOB_LABEL,
+            "-d",
+            "--name",
+            name,
+            "-p",
+            f"127.0.0.1:{port}:4200",
+            "-v",
+            f"{data}:/data",
+            IMAGE,
+            "-Cdiscovery.type=single-node",
+        )
         cx = connect(port)
         cur = cx.cursor()
         print("version", q(cur, "SELECT version['number'] FROM sys.nodes")[0][0][0])
         for t in ("t1", "t2", "t3"):  # one table per probe
-            q(cur, f"CREATE TABLE {t} (id INTEGER PRIMARY KEY, v INTEGER) WITH (number_of_replicas = 0, \"translog.durability\" = 'REQUEST')")
-        q(cur, "CREATE TABLE ledger (k TEXT PRIMARY KEY, v INTEGER) WITH (number_of_replicas = 0, \"translog.durability\" = 'REQUEST')")
+            q(
+                cur,
+                f"CREATE TABLE {t} (id INTEGER PRIMARY KEY, v INTEGER) WITH (number_of_replicas = 0, \"translog.durability\" = 'REQUEST')",
+            )
+        q(
+            cur,
+            "CREATE TABLE ledger (k TEXT PRIMARY KEY, v INTEGER) WITH (number_of_replicas = 0, \"translog.durability\" = 'REQUEST')",
+        )
         q(cur, "INSERT INTO ledger VALUES ('a', 0), ('b', 0)")
 
         def count(table):
@@ -105,7 +130,9 @@ def main():
         rc_multi = cur.rowcount
         n_multi = count("t2")
         try:
-            cur.executemany("INSERT INTO t2 VALUES (?, ?)", [(20, 1), (21, 2), (1, 3), (23, 4)])  # the client's bulk operation, one row fails
+            cur.executemany(
+                "INSERT INTO t2 VALUES (?, ?)", [(20, 1), (21, 2), (1, 3), (23, 4)]
+            )  # the client's bulk operation, one row fails
             bulk = f"rowcount {cur.rowcount}"
         except Exception as e:
             bulk = f"{type(e).__name__}"
@@ -141,7 +168,20 @@ def main():
         cx.close()
     finally:
         sh("docker", "rm", "-f", "-v", name, check=False)
-        sh("docker", "run", *JOB_LABEL, "--rm", "-v", f"{data}:/d", "--entrypoint", "rm", IMAGE, "-rf", "/d/data", check=False)
+        sh(
+            "docker",
+            "run",
+            *JOB_LABEL,
+            "--rm",
+            "-v",
+            f"{data}:/d",
+            "--entrypoint",
+            "rm",
+            IMAGE,
+            "-rf",
+            "/d/data",
+            check=False,
+        )
         sh("rm", "-rf", data, check=False)
     print("\n| probe | observed | as expected |\n|---|---|---|")
     for p, o, ok in res:

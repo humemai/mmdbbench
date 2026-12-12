@@ -50,7 +50,9 @@ def test_stub_engines_get_no_job():
 def test_redis_job_pulls_the_pinned_digest_and_the_adapter_starts_it():
     job = next(j for j in ci.build_matrix()[0] if j["lane"] == "key_value" and j["name"] == "redis")
     assert "@sha256:" in job["pull_image"] and "latest" not in job["pull_image"] and job["pull_image"] == ci.REDIS_IMAGE
-    assert "service_image" not in job and "service_port" not in job  # no job starts a server: every adapter starts its own container
+    assert (
+        "service_image" not in job and "service_port" not in job
+    )  # no job starts a server: every adapter starts its own container
     kv = open(os.path.join(HERE, "key_value_lane", "key_value_engines.py")).read()
     assert 'docker_start("kv-redis", self.IMAGE' in kv
 
@@ -65,7 +67,11 @@ def test_pull_request_matrix_takes_only_the_lanes_that_changed():
 
 
 def test_shared_harness_or_this_workflow_brings_every_lane():
-    for f in ("experiments/table_lanes/table_core.py", "experiments/adapter_ci.py", ".github/workflows/adapter-smoke.yml"):
+    for f in (
+        "experiments/table_lanes/table_core.py",
+        "experiments/adapter_ci.py",
+        ".github/workflows/adapter-smoke.yml",
+    ):
         assert {j["lane"] for j in ci.build_matrix([f])[0]} == set(ci.LANES), f
 
 
@@ -95,7 +101,11 @@ def test_workflow_lists_nothing_that_does_not_exist_and_pins_actions_by_sha():
 
 
 def test_judge_fails_a_wrong_answer_and_allows_declared_cannot_express():
-    forms = {"D01": {"outcome": "answered"}, "D02": {"outcome": "rewrite"}, "D03": {"outcome": "cannot express", "error": "no multi-document insert"}}
+    forms = {
+        "D01": {"outcome": "answered"},
+        "D02": {"outcome": "rewrite"},
+        "D03": {"outcome": "cannot express", "error": "no multi-document insert"},
+    }
     problems, declared = ci.judge(forms, {})
     assert problems == [] and declared == [("D03", "no multi-document insert")]
     forms["D04a"] = {"outcome": "wrong", "tried": [{"form": "d04a", "status": "wrong", "note": "x"}]}
@@ -163,7 +173,10 @@ def test_the_vector_lane_list_matches_the_kit():
         built = ci.VECTOR_ARMS[arm].get("build")
         assert (built[0] if built else ci.VECTOR_ARMS[arm]["image"]) == (image or ""), arm
         if built:
-            assert os.path.exists(os.path.join(HERE, "..", built[1])) and "FROM mongo@sha256:" in open(os.path.join(HERE, "..", built[1])).read()
+            assert (
+                os.path.exists(os.path.join(HERE, "..", built[1]))
+                and "FROM mongo@sha256:" in open(os.path.join(HERE, "..", built[1])).read()
+            )
 
 
 def test_judge_vector_fails_low_recall_a_wrong_class_and_a_read_back_that_failed():
@@ -213,20 +226,38 @@ def test_the_vector_lane_has_a_job_for_the_reference_engines_and_each_served_eng
 
 def test_the_mongodb_job_builds_its_image_from_the_repository_dockerfile_and_pulls_nothing():
     job = next(j for j in ci.build_matrix()[0] if j["lane"] == "vector" and j["name"] == "mongodb")
-    assert job["pull_image"] == "" and job["build_image"] == "dbbench:mongo-search" and job["build_file"].endswith("Dockerfile.mongosearch")
-    others = [j for j in ci.build_matrix()[0] if (j["lane"], j["name"]) != ("vector", "mongodb") and j["build_image"] != "dbbench:pg-age"]
+    assert (
+        job["pull_image"] == ""
+        and job["build_image"] == "dbbench:mongo-search"
+        and job["build_file"].endswith("Dockerfile.mongosearch")
+    )
+    others = [
+        j
+        for j in ci.build_matrix()[0]
+        if (j["lane"], j["name"]) != ("vector", "mongodb") and j["build_image"] != "dbbench:pg-age"
+    ]
     composed = {"composed_qdrant_neo4j_sqlite", "composed_sqlite_lance_ladybug"}
     mongo = [j for j in others if j["build_image"] and j["name"] not in composed]
     assert {(j["lane"], j["name"]) for j in mongo} == {("text_search", "mongodb_search"), ("cross_model", "mongodb")}
-    assert all(j["build_image"] == "dbbench:mongo-search" and j["pull_image"] == "" and j["build_file"].endswith("Dockerfile.mongosearch") for j in mongo)
+    assert all(
+        j["build_image"] == "dbbench:mongo-search"
+        and j["pull_image"] == ""
+        and j["build_file"].endswith("Dockerfile.mongosearch")
+        for j in mongo
+    )
     assert {j["name"] for j in others if j["build_image"] == "dbbench:composed"} == {"composed_qdrant_neo4j_sqlite"}
 
 
 def test_the_two_arcadedb_arms_have_a_job_each_and_only_the_jvm_one_sets_up_java():
     jobs = {j["name"]: j for j in ci.build_matrix()[0] if j["lane"] == "vector"}
-    assert jobs["arcadedb_native"]["backends"] == "arcadedb_native" and jobs["arcadedb_jvm"]["backends"] == "arcadedb_jvm"
+    assert (
+        jobs["arcadedb_native"]["backends"] == "arcadedb_native" and jobs["arcadedb_jvm"]["backends"] == "arcadedb_jvm"
+    )
     assert jobs["arcadedb_jvm"]["java"] == "21" and all(j["java"] == "" for n, j in jobs.items() if n != "arcadedb_jvm")
-    assert "arcadedb==26.11.1.post4" in ci.VECTOR_ARMS["arcadedb_native"]["deps"] and "arcadedb-jvm==26.11.1.post4" in ci.VECTOR_ARMS["arcadedb_jvm"]["deps"]
+    assert (
+        "arcadedb==26.11.1.post4" in ci.VECTOR_ARMS["arcadedb_native"]["deps"]
+        and "arcadedb-jvm==26.11.1.post4" in ci.VECTOR_ARMS["arcadedb_jvm"]["deps"]
+    )
 
 
 def test_lifecycle_lane_has_a_job_for_each_served_class_and_one_for_the_reference_engines():
@@ -249,13 +280,19 @@ def test_lifecycle_lane_has_a_job_for_each_served_class_and_one_for_the_referenc
         "reference",
     }
     assert next(j for j in jobs if j["name"] == "reference")["backends"] == "sqlite,duckdb"
-    assert all("@sha256:" in j["pull_image"] for j in jobs if j["name"] not in ("reference", "surrealdb_embedded", "lancedb", "chroma", "ladybugdb"))
+    assert all(
+        "@sha256:" in j["pull_image"]
+        for j in jobs
+        if j["name"] not in ("reference", "surrealdb_embedded", "lancedb", "chroma", "ladybugdb")
+    )
     assert next(j for j in jobs if j["name"] == "redis")["pull_image"] == ci.REDIS_IMAGE
     assert "lifecycle" in {j["lane"] for j in ci.build_matrix(["experiments/lifecycle_lane/lifecycle_served.py"])[0]}
 
 
 def test_the_chroma_lifecycle_job_installs_its_wheel_and_no_other_lifecycle_job_does():
-    assert "chromadb==1.5.9" in ci.engine_deps("lifecycle", ["chroma"]) and "chromadb==1.5.9" not in ci.engine_deps("lifecycle", ["postgresql"])
+    assert "chromadb==1.5.9" in ci.engine_deps("lifecycle", ["chroma"]) and "chromadb==1.5.9" not in ci.engine_deps(
+        "lifecycle", ["postgresql"]
+    )
     assert "chromadb==1.5.9" not in ci.LANES["lifecycle"]["deps"]
 
 
@@ -276,19 +313,49 @@ def test_judge_lifecycle_passes_answered_cells_and_names_every_other_outcome():
     def both(b):
         return ("bounded", "strict")
 
-    ok = [row("postgresql", "growth", "bounded"), row("postgresql", "kill", "bounded"), row("postgresql", "kill", "strict")]
+    ok = [
+        row("postgresql", "growth", "bounded"),
+        row("postgresql", "kill", "bounded"),
+        row("postgresql", "kill", "strict"),
+    ]
     assert ci.judge_lifecycle(ok, ["postgresql"], both) == ([], [])
     assert len(ci.judge_lifecycle(ok[:2], ["postgresql"], both)[0]) == 1  # the strict check cell has no row
-    assert len(ci.judge_lifecycle([*ok[:2], row("postgresql", "kill", "strict", outcome="wrong")], ["postgresql"], both)[0]) == 1
-    assert len(ci.judge_lifecycle([*ok[:2], row("postgresql", "kill", "strict", failures=["INV2"])], ["postgresql"], both)[0]) == 1
-    assert len(ci.judge_lifecycle([*ok[:2], row("postgresql", "kill", "strict", completed=False)], ["postgresql"], both)[0]) == 1
-    assert len(ci.judge_lifecycle([*ok[:2], row("postgresql", "kill", "strict", settings_ok=False)], ["postgresql"], both)[0]) == 1
+    assert (
+        len(
+            ci.judge_lifecycle([*ok[:2], row("postgresql", "kill", "strict", outcome="wrong")], ["postgresql"], both)[0]
+        )
+        == 1
+    )
+    assert (
+        len(
+            ci.judge_lifecycle([*ok[:2], row("postgresql", "kill", "strict", failures=["INV2"])], ["postgresql"], both)[
+                0
+            ]
+        )
+        == 1
+    )
+    assert (
+        len(
+            ci.judge_lifecycle([*ok[:2], row("postgresql", "kill", "strict", completed=False)], ["postgresql"], both)[0]
+        )
+        == 1
+    )
+    assert (
+        len(
+            ci.judge_lifecycle([*ok[:2], row("postgresql", "kill", "strict", settings_ok=False)], ["postgresql"], both)[
+                0
+            ]
+        )
+        == 1
+    )
     assert ci.judge_lifecycle([], ["postgresql"], both)[0][0] == "no cell was run (no rows)"
 
     def only_bounded(b):
         return ("bounded",)
 
-    assert ci.judge_lifecycle([row("duckdb", "growth", "bounded"), row("duckdb", "kill", "bounded")], ["duckdb"], only_bounded) == ([], [])
+    assert ci.judge_lifecycle(
+        [row("duckdb", "growth", "bounded"), row("duckdb", "kill", "bounded")], ["duckdb"], only_bounded
+    ) == ([], [])
 
 
 def test_an_engine_class_adds_its_own_packages_and_java_to_its_job():

@@ -25,7 +25,10 @@ def digest(rows, query):
 def duck():
     cx = duckdb.connect(":memory:")
     cx.execute("CREATE TABLE p (host VARCHAR, ts BIGINT, uu DOUBLE)")
-    cx.executemany("INSERT INTO p VALUES (?,?,?)", [(f"host_{h}", 1767225600 + 60 * i, float((7 * h + i) % 100)) for h in range(3) for i in range(300)])
+    cx.executemany(
+        "INSERT INTO p VALUES (?,?,?)",
+        [(f"host_{h}", 1767225600 + 60 * i, float((7 * h + i) % 100)) for h in range(3) for i in range(300)],
+    )
     return cx
 
 
@@ -58,7 +61,9 @@ def test_native_timeseries_datetime_column_digests_as_the_epoch_millisecond(tz, 
             "host": ["host_0"] * 5,
             "ts": pa.array(epoch_ms, pa.int64()).cast(pa.timestamp(unit, tz=tz), safe=False)
             if unit == "ms"
-            else pa.array([t * (1000 if unit == "us" else 1_000_000) for t in epoch_ms], pa.int64()).cast(pa.timestamp(unit, tz=tz)),
+            else pa.array([t * (1000 if unit == "us" else 1_000_000) for t in epoch_ms], pa.int64()).cast(
+                pa.timestamp(unit, tz=tz)
+            ),
             "uu": [91.0] * 5,
         }
     )

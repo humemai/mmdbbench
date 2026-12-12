@@ -55,7 +55,10 @@ def setup():
 
 ENGINES = {**te.ENGINES, **te.STUBS}
 BACKENDS = list(te.ENGINES) + list(te.STUBS)
-DATASET_KEYS = ("nq", "cohere")  # the small size; HotpotQA and the large Cohere prefix are not part of this kit's first study
+DATASET_KEYS = (
+    "nq",
+    "cohere",
+)  # the small size; HotpotQA and the large Cohere prefix are not part of this kit's first study
 
 
 def p(work, *a):
@@ -101,7 +104,11 @@ def ds_ctx(a, params, key):
     ds["dir"] = p(a.data_root, key)
     ds["corpus"] = p(a.data_root, key, data.CORPUS)
     if ds.get("vectors"):
-        ds["vectors"] = {"dim": ds["vectors"]["dim"], "corpus": p(a.data_root, ds["vectors"]["corpus"]), "queries": p(a.data_root, ds["vectors"]["queries"])}
+        ds["vectors"] = {
+            "dim": ds["vectors"]["dim"],
+            "corpus": p(a.data_root, ds["vectors"]["corpus"]),
+            "queries": p(a.data_root, ds["vectors"]["queries"]),
+        }
     return ds
 
 
@@ -118,7 +125,9 @@ def cmd_make_inputs(a):
             print("nothing to record: give --synthetic, --zip KEY=PATH or --adopt KEY")
             return 1
         man = data.write_manifest(a.data_root, keys, extra=extra, profile=a.profile)
-    print(f"data root {a.data_root}: {len(man['files'])} files, datasets {sorted(man['datasets'])}, synthetic {man['synthetic']}")
+    print(
+        f"data root {a.data_root}: {len(man['files'])} files, datasets {sorted(man['datasets'])}, synthetic {man['synthetic']}"
+    )
     return 0
 
 
@@ -137,7 +146,13 @@ def cmd_prepare(a):
         return 1
     os.makedirs(a.work, exist_ok=True)
     prof = data.PROFILES[a.profile]
-    out = {"profile": a.profile, "profile_params": prof, "seed": data.SEED, "inputs_sha256": core.sha256_file(p(a.data_root, "inputs.json")), "datasets": {}}
+    out = {
+        "profile": a.profile,
+        "profile_params": prof,
+        "seed": data.SEED,
+        "inputs_sha256": core.sha256_file(p(a.data_root, "inputs.json")),
+        "datasets": {},
+    }
     for key in man["datasets"]:
         d = data.DATASETS[key]
         corpus = p(a.data_root, key, data.CORPUS)
@@ -145,7 +160,11 @@ def cmd_prepare(a):
         queries, qrels = [], None
         if d["scored"]:
             qrels = data.read_qrels(p(a.data_root, key, data.QRELS))
-            queries = [(row, qid, text) for row, (qid, text) in enumerate(data.read_queries(p(a.data_root, key, data.QUERIES))) if qid in qrels]
+            queries = [
+                (row, qid, text)
+                for row, (qid, text) in enumerate(data.read_queries(p(a.data_root, key, data.QUERIES)))
+                if qid in qrels
+            ]
         drawn = data.draw_bindings(ids, df, piv, data.SEED, prof, queries)
         bind = {c: (drawn[c] if c in d["classes"] else []) for c in data.CLASS_OPS}
         exp = data.expected_sets(corpus, ids, df, bind, data.SEED, prof["sample"])
@@ -162,7 +181,11 @@ def cmd_prepare(a):
         }
         vec = man["datasets"][key].get("vectors_corpus")
         if vec:
-            entry["vectors"] = {"corpus": vec, "queries": man["datasets"][key]["vectors_queries"], "dim": os.path.getsize(p(a.data_root, vec)) // 4 // len(ids)}
+            entry["vectors"] = {
+                "corpus": vec,
+                "queries": man["datasets"][key]["vectors_queries"],
+                "dim": os.path.getsize(p(a.data_root, vec)) // 4 // len(ids),
+            }
         out["datasets"][key] = entry
         print(key, {c: len(b) for c, b in entry["bindings"].items()}, "documents", len(ids))
     json.dump(out, open(p(a.work, "params.json"), "w"), sort_keys=True)
@@ -271,25 +294,40 @@ def cmd_durability(a):
         eng = make_engine(a.backend, a, cls)
         eng.fresh = True
         try:
-            eng.open(None, run_dir, True)  # inside the try: an open that fails after its server started (the class step) still stops it
+            eng.open(
+                None, run_dir, True
+            )  # inside the try: an open that fails after its server started (the class step) still stops it
             ok, bad = eng.settings_ok()
             fields = eng.durability_fields()
             counted = None
             if hasattr(eng, "server_sync_count"):  # a served engine that exposes its own counter
-                counted = eng.server_sync_count([{"id": "w%d" % i, "share": 0, "title": "t", "text": "w%d" % i, "marker": "w%d" % i} for i in range(a.commits)])
+                counted = eng.server_sync_count(
+                    [
+                        {"id": "w%d" % i, "share": 0, "title": "t", "text": "w%d" % i, "marker": "w%d" % i}
+                        for i in range(a.commits)
+                    ]
+                )
         finally:
             eng.close()  # a probe that raises (the statement timeout) still stops the server it started; its run directory stays as evidence
         shutil.rmtree(run_dir, ignore_errors=True)
         if counted is not None:
             pass
-        elif ENGINES[a.backend].klass == "served":  # its calls happen in a process the client tracer cannot see: zero there is not a count
+        elif (
+            ENGINES[a.backend].klass == "served"
+        ):  # its calls happen in a process the client tracer cannot see: zero there is not a count
             counted = {
                 "status": "not run",
                 "reason": f"{a.backend} is a served engine: its calls are counted on the server side by experiments/durability_audit, not under the client tracer",
             }
         else:
             counted = bc.count_sync_calls(
-                CHILD.format(paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=p(a.work, "run", f"dur-{a.backend}-{cls}-traced"), n=a.commits),
+                CHILD.format(
+                    paths=[HERE, TL, EXP],
+                    backend=a.backend,
+                    cls=cls,
+                    run_dir=p(a.work, "run", f"dur-{a.backend}-{cls}-traced"),
+                    n=a.commits,
+                ),
                 a.commits,
                 p(a.work, "run", f"dur-{a.backend}-{cls}-trace"),
                 cpus=a.cpus,
@@ -359,7 +397,17 @@ def cmd_run_one(a):
         if hard:
             os._exit(0)
 
-    tc.execute(cell, eng, store_of(a.work, key, cell["backend"], config), a.run_dir, forms, ds, a.claim_cpus, emit, p(a.work, "runs"))
+    tc.execute(
+        cell,
+        eng,
+        store_of(a.work, key, cell["backend"], config),
+        a.run_dir,
+        forms,
+        ds,
+        a.claim_cpus,
+        emit,
+        p(a.work, "runs"),
+    )
     shutil.rmtree(a.run_dir, ignore_errors=True)
     return 0
 
@@ -421,9 +469,15 @@ def cmd_solo(a):
 
 
 def cmd_plan(a):
-    rows = [r for r in core.read_rows(p(a.work, "rows.jsonl")) if not tc.is_check_cell(r)]  # the check cells are not part of the parallel pass
+    rows = [
+        r for r in core.read_rows(p(a.work, "rows.jsonl")) if not tc.is_check_cell(r)
+    ]  # the check cells are not part of the parallel pass
     sched = core.build_schedule(
-        core.plan_stats(analyze.solo_stats(rows), lambda: [core.cell_id(c) for c, _ in study_cells(a)], getattr(a, "peak_fallback_gb", None))
+        core.plan_stats(
+            analyze.solo_stats(rows),
+            lambda: [core.cell_id(c) for c, _ in study_cells(a)],
+            getattr(a, "peak_fallback_gb", None),
+        )
     )
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
@@ -444,7 +498,9 @@ def cmd_parallel(a):
 
 
 def cmd_analyze(a):
-    rows = [r for r in core.read_rows(p(a.work, "rows.jsonl")) if not tc.is_check_cell(r)]  # a check cell has solo rows only: no verdict of the parallel pass
+    rows = [
+        r for r in core.read_rows(p(a.work, "rows.jsonl")) if not tc.is_check_cell(r)
+    ]  # a check cell has solo rows only: no verdict of the parallel pass
     sched = read_json(p(a.work, "schedule.json")) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
     v = analyze.verdicts(rows, sched.get("classes"))
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
@@ -563,15 +619,23 @@ def parser():
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def common(sp, study=False):
-        sp.add_argument("--data-root", required=True, help="a data root: one folder per dataset (BEIR layout) and inputs.json")
-        sp.add_argument("--work", required=True, help="the study folder: stores, forms, params, rows, schedule, verdicts")
+        sp.add_argument(
+            "--data-root", required=True, help="a data root: one folder per dataset (BEIR layout) and inputs.json"
+        )
+        sp.add_argument(
+            "--work", required=True, help="the study folder: stores, forms, params, rows, schedule, verdicts"
+        )
         sp.add_argument("--cpus", default="0-5")
         sp.add_argument("--mem-gb", type=int, default=24)
         sp.add_argument("--profile", default="small", choices=sorted(data.PROFILES))
         if study:
             sp.add_argument("--backends", default=",".join(BACKENDS))
-            sp.add_argument("--datasets", default=",".join(DATASET_KEYS), help="comma list of dataset keys (nq, hotpotqa, cohere)")
-            sp.add_argument("--configs", default="", help="comma list of configurations (aligned, vendor); default both")
+            sp.add_argument(
+                "--datasets", default=",".join(DATASET_KEYS), help="comma list of dataset keys (nq, hotpotqa, cohere)"
+            )
+            sp.add_argument(
+                "--configs", default="", help="comma list of configurations (aligned, vendor); default both"
+            )
             sp.add_argument("--only", default="", help="comma list of classes to keep (smoke)")
             sp.add_argument("--solo-cpus", default="0-11")
             sp.add_argument(
@@ -579,8 +643,18 @@ def parser():
                 default=None,
                 help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)",
             )
-            sp.add_argument("--budget-gb", type=float, default=None, help="parallel: the memory budget of the host in GiB, no default")
-            sp.add_argument("--margin-mb", type=int, default=None, help="parallel: MiB added to the solo peak of a cell for its memory need, no default")
+            sp.add_argument(
+                "--budget-gb",
+                type=float,
+                default=None,
+                help="parallel: the memory budget of the host in GiB, no default",
+            )
+            sp.add_argument(
+                "--margin-mb",
+                type=int,
+                default=None,
+                help="parallel: MiB added to the solo peak of a cell for its memory need, no default",
+            )
             sp.add_argument(
                 "--peak-fallback-gb",
                 type=float,
@@ -590,7 +664,11 @@ def parser():
             sp.add_argument("--no-cgroup", action="store_true", help="smoke only: no cgroup memory limit per run")
             sp.add_argument("--nice", type=int, default=None)
             sp.add_argument("--run-name", default="unnamed")
-            sp.add_argument("--allow-foreign", action="store_true", help="smoke only: do not void runs for containers of other users")
+            sp.add_argument(
+                "--allow-foreign",
+                action="store_true",
+                help="smoke only: do not void runs for containers of other users",
+            )
             sp.add_argument("--gate-wait-s", type=int, default=900)
 
     def target(sp):

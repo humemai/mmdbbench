@@ -169,7 +169,10 @@ def main():
         dst = os.path.join(dst_dir, f"decomp3m_{pin}_rep{m.group(1)}.json")
         shutil.copyfile(args.out, dst)
         print(f"artifact -> {dst}", flush=True)
-    print(f"E4 rep done: rows={meta.get('rows')} arms={sorted(payload.get('results', {}))} answers={meta.get('answer_agreement')}", flush=True)
+    print(
+        f"E4 rep done: rows={meta.get('rows')} arms={sorted(payload.get('results', {}))} answers={meta.get('answer_agreement')}",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

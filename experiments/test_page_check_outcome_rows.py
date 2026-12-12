@@ -43,7 +43,15 @@ def _outcome(label, build):
 
 
 def _pair(entries, absences=()):
-    payload = {"tables": [{"id": "l3d", "entries": entries, "declared_absences": [{"backend": b, "kind": "not measured"} for b in absences]}]}
+    payload = {
+        "tables": [
+            {
+                "id": "l3d",
+                "entries": entries,
+                "declared_absences": [{"backend": b, "kind": "not measured"} for b in absences],
+            }
+        ]
+    }
     out = io.StringIO()
     with redirect_stdout(out):
         bad = PC._check_build_pair(payload, [])
@@ -51,7 +59,12 @@ def _pair(entries, absences=()):
 
 
 def test_a_failed_build_with_an_outcome_row_does_not_name_a_second_engine():
-    bad, text = _pair([_measured("ArcadeDB (server, fp32, JVM build)", "jvm"), _outcome("ArcadeDB (server, fp32, native build)", "native")])
+    bad, text = _pair(
+        [
+            _measured("ArcadeDB (server, fp32, JVM build)", "jvm"),
+            _outcome("ArcadeDB (server, fp32, native build)", "native"),
+        ]
+    )
     assert bad == 0, text
 
 
@@ -61,7 +74,9 @@ def test_a_missing_build_with_no_outcome_row_and_no_declaration_is_still_a_findi
 
 
 def test_a_declared_absence_still_covers_the_missing_build():
-    bad, text = _pair([_measured("ArcadeDB (server, fp32, JVM build)", "jvm")], absences=["ArcadeDB (server, fp32, native build)"])
+    bad, text = _pair(
+        [_measured("ArcadeDB (server, fp32, JVM build)", "jvm")], absences=["ArcadeDB (server, fp32, native build)"]
+    )
     assert bad == 0, text
 
 

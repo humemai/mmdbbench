@@ -39,7 +39,11 @@ def test_the_documents_name_the_pin_and_no_other_current_one():
         if not (HERE / name).exists():  # a document that is not in this checkout is skipped
             continue
         text = (HERE / name).read_text()
-        stale = [ln[:100] for ln in text.splitlines() if re.search(r"ladybug==0\.2[01]\.\d+", ln) and "0.22.0" not in ln and PIN not in ln]
+        stale = [
+            ln[:100]
+            for ln in text.splitlines()
+            if re.search(r"ladybug==0\.2[01]\.\d+", ln) and "0.22.0" not in ln and PIN not in ln
+        ]
         assert not stale, (name, stale)
     assert f"`ladybug=={PIN}`" in (HERE / "COMPARATORS.md").read_text()
 
@@ -57,7 +61,10 @@ def test_the_extension_pin_is_a_sha256_and_reaches_only_the_client_image():
 def test_the_dockerfile_runs_the_bake_step_only_when_given_a_pin():
     assert 'ARG LADYBUG_EXTENSIONS=""' in DOCKERFILE
     assert "COPY bake_ladybug_extensions.py /tmp/bake_ladybug_extensions.py" in DOCKERFILE
-    assert 'if [ -n "${LADYBUG_EXTENSIONS}" ]; then python /tmp/bake_ladybug_extensions.py ${LADYBUG_EXTENSIONS}; fi' in DOCKERFILE
+    assert (
+        'if [ -n "${LADYBUG_EXTENSIONS}" ]; then python /tmp/bake_ladybug_extensions.py ${LADYBUG_EXTENSIONS}; fi'
+        in DOCKERFILE
+    )
     assert BAKE.exists()
 
 
@@ -85,7 +92,12 @@ def _bake(tmp_path, pin, **env):
     home.mkdir(exist_ok=True)
     # -I ignores PYTHONPATH, so the fake module's directory goes on sys.path inside the child before the script runs
     code = f"import sys, runpy; sys.path.insert(0, {str(tmp_path)!r}); sys.argv = [{str(BAKE)!r}, {pin!r}]; runpy.run_path({str(BAKE)!r}, run_name='__main__')"
-    r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, env={"HOME": str(home), "PATH": "/usr/bin:/bin", **env})
+    r = subprocess.run(
+        [sys.executable, "-I", "-c", code],
+        capture_output=True,
+        text=True,
+        env={"HOME": str(home), "PATH": "/usr/bin:/bin", **env},
+    )
     return r, home / ".lbdb/extension/0.22.0/linux_amd64/vector/libvector.lbug_extension"
 
 

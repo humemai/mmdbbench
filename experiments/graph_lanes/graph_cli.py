@@ -117,7 +117,9 @@ def cmd_prepare(a):
     json.dump(params, open(p(a.work, "params.json"), "w"), sort_keys=True)
     with gzip.open(p(a.work, "golden.json.gz"), "wt") as fh:
         json.dump(golden, fh)
-    print(f"prepared {len(gc.QUERIES)} cells, {sum(len(v) for v in golden.values())} bindings, answers sha256 {params['answers_sha256'][:16]}")
+    print(
+        f"prepared {len(gc.QUERIES)} cells, {sum(len(v) for v in golden.values())} bindings, answers sha256 {params['answers_sha256'][:16]}"
+    )
     return 0
 
 
@@ -214,11 +216,20 @@ def cmd_qualify(a):
     shutil.rmtree(p(a.work, "run"), ignore_errors=True)
     load = read_json(p(a.work, "store", a.backend, "load.json"))
     json.dump(
-        {"counts_equal_manifest": load["counts_equal_manifest"], "rows": load["rows"], "bulk_path": load.get("bulk_path")},
+        {
+            "counts_equal_manifest": load["counts_equal_manifest"],
+            "rows": load["rows"],
+            "bulk_path": load.get("bulk_path"),
+        },
         open(p(a.work, f"load_{a.backend}.json"), "w"),
         indent=1,
     )
-    print(a.backend, "loaded state: equal to the manifest" if load["counts_equal_manifest"] else "LOADED STATE DIFFERS FROM THE MANIFEST")
+    print(
+        a.backend,
+        "loaded state: equal to the manifest"
+        if load["counts_equal_manifest"]
+        else "LOADED STATE DIFFERS FROM THE MANIFEST",
+    )
     return 0 if load["counts_equal_manifest"] else 1
 
 
@@ -362,7 +373,9 @@ def installed(name):
         "surrealdb_embedded": "surrealdb",
         "surrealdb_server": "surrealdb",
     }.get(name)
-    return (pkg is None or importlib.util.find_spec(pkg) is not None) and (not served or shutil.which("docker") is not None)
+    return (pkg is None or importlib.util.find_spec(pkg) is not None) and (
+        not served or shutil.which("docker") is not None
+    )
 
 
 def cmd_smoke(a):
@@ -372,7 +385,9 @@ def cmd_smoke(a):
     os.makedirs(work)
     root = p(work, "data")
     data.generate(root, a.profile)
-    backends = [b for b in a.backends.split(",") if b in ENGINES and (installed(b) or getattr(ENGINES.get(b), "STUB", False))]
+    backends = [
+        b for b in a.backends.split(",") if b in ENGINES and (installed(b) or getattr(ENGINES.get(b), "STUB", False))
+    ]
     sub = argparse.Namespace(
         data_root=root,
         work=p(work, "study"),
@@ -423,7 +438,9 @@ def parser():
 
     def common(sp, study=False):
         sp.add_argument("--data-root", required=True, help="a data root: load/ and inputs.json")
-        sp.add_argument("--work", required=True, help="the study folder: stores, forms, params, rows, schedule, verdicts")
+        sp.add_argument(
+            "--work", required=True, help="the study folder: stores, forms, params, rows, schedule, verdicts"
+        )
         sp.add_argument("--cpus", default="0-5")
         sp.add_argument("--mem-gb", type=int, default=24)
         sp.add_argument("--profile", default="small", choices=sorted(data.PROFILES))
@@ -435,7 +452,11 @@ def parser():
             sp.add_argument("--slot-b", default="6-11")
             sp.add_argument("--nice", type=int, default=None)
             sp.add_argument("--run-name", default="unnamed")
-            sp.add_argument("--allow-foreign", action="store_true", help="smoke only: do not void runs for containers of other users")
+            sp.add_argument(
+                "--allow-foreign",
+                action="store_true",
+                help="smoke only: do not void runs for containers of other users",
+            )
             sp.add_argument("--gate-wait-s", type=int, default=900)
             sp.add_argument("--rounds", default="", help="parallel only: the rounds A-B of the schedule (default all)")
 
@@ -445,8 +466,17 @@ def parser():
     s.set_defaults(f=cmd_make_synth)
     s = sub.add_parser("make-ldbc")
     s.add_argument("--data-root", required=True)
-    s.add_argument("--snb-dir", required=True, help="the unpacked social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter folder")
-    s.add_argument("--max-persons", type=int, default=0, help="keep the N best-connected persons and what hangs on them (0: the whole graph)")
+    s.add_argument(
+        "--snb-dir",
+        required=True,
+        help="the unpacked social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter folder",
+    )
+    s.add_argument(
+        "--max-persons",
+        type=int,
+        default=0,
+        help="keep the N best-connected persons and what hangs on them (0: the whole graph)",
+    )
     s.set_defaults(f=cmd_make_ldbc)
     s = sub.add_parser("check-data")
     common(s)
@@ -496,7 +526,9 @@ def parser():
     s.add_argument("--slot-b", default="3-5")
     s.add_argument("--mem-gb", type=int, default=2)
     s.add_argument("--only", default="", help="comma list of cells to keep")
-    s.add_argument("--parallel", action="store_true", help="also plan, run the parallel pass and analyze (slow: every cell again)")
+    s.add_argument(
+        "--parallel", action="store_true", help="also plan, run the parallel pass and analyze (slow: every cell again)"
+    )
     s.set_defaults(f=cmd_smoke)
     return ap
 

@@ -40,7 +40,12 @@ def summary(r, threshold=THRESHOLD):
     r = r.assign(marked=r["ratio"] > threshold)
     per_backend = (
         r.groupby("backend")
-        .agg(cell_metrics=("ratio", "size"), marked=("marked", "sum"), share=("marked", "mean"), median_ratio=("ratio", "median"))
+        .agg(
+            cell_metrics=("ratio", "size"),
+            marked=("marked", "sum"),
+            share=("marked", "mean"),
+            median_ratio=("ratio", "median"),
+        )
         .sort_values(["share", "cell_metrics"], ascending=False)
     )
     return {

@@ -216,11 +216,15 @@ def compare_jvm(a: dict, b: dict, out: list[str]) -> list[str]:
         out.append(f"{key}: released {ra}, candidate {rb}")
         if ra != rb:
             bad.append(f"{key} differs")
-    out.append(f"__version__: released {a['record'].get('__version__')}, candidate {b['record'].get('__version__')} (expected to differ)")
+    out.append(
+        f"__version__: released {a['record'].get('__version__')}, candidate {b['record'].get('__version__')} (expected to differ)"
+    )
     for name in sorted(set(BRIDGE_DEFAULT) | bridge_names):
         sa_, sb_ = a["bridge"].get(name), b["bridge"].get(name)
         if sa_ is None or sb_ is None:
-            out.append(f"WARN bridge jar {name}: released {sa_ and sa_[:12]}, candidate {sb_ and sb_[:12]} (missing on a side)")
+            out.append(
+                f"WARN bridge jar {name}: released {sa_ and sa_[:12]}, candidate {sb_ and sb_[:12]} (missing on a side)"
+            )
         elif sa_ == sb_:
             out.append(f"NOTE bridge jar {name}: identical ({sa_[:12]}); a glue change normally changes it")
         else:
@@ -251,7 +255,9 @@ def compare_native(a: dict, b: dict, out: list[str]) -> list[str]:
         out.append(f"NOTE native library: identical ({a['lib_sha256'][:12]}); a glue change normally changes it")
     else:
         out.append(f"native library {b['lib']}: differs as expected ({a['lib_sha256'][:12]} -> {b['lib_sha256'][:12]})")
-    out.append(f"SOURCE_COMMIT: released {a['record'].get('SOURCE_COMMIT')}, candidate {b['record'].get('SOURCE_COMMIT')} (expected to differ)")
+    out.append(
+        f"SOURCE_COMMIT: released {a['record'].get('SOURCE_COMMIT')}, candidate {b['record'].get('SOURCE_COMMIT')} (expected to differ)"
+    )
     return bad
 
 
@@ -301,14 +307,18 @@ B1 = "a" * 40
 B2 = "b" * 40
 
 
-def _jvm_wheel(path: Path, *, build=B1, bridge=b"bridge-v1", extra=None, drop=(), change=None, version="26.11.1", snapshot="None") -> None:
+def _jvm_wheel(
+    path: Path, *, build=B1, bridge=b"bridge-v1", extra=None, drop=(), change=None, version="26.11.1", snapshot="None"
+) -> None:
     files = {
         "arcadedb/jars/arcadedb-engine-26.11.1.jar": _jar(build),
         "arcadedb/jars/arcadedb-server-26.11.1.jar": b"server",
         "arcadedb/jars/lucene-core-10.5.2.jar": b"lucene",
         "arcadedb/jars/arcadedb-python-bridge.jar": bridge,
         "arcadedb/jre/lib/jrt-fs.jar": b"jrt",
-        "arcadedb/_version.py": (f'__version__ = "{version}"\nENGINE_SNAPSHOT = {snapshot}\nENGINE_IMAGE_DIGEST = None\n').encode(),
+        "arcadedb/_version.py": (
+            f'__version__ = "{version}"\nENGINE_SNAPSHOT = {snapshot}\nENGINE_IMAGE_DIGEST = None\n'
+        ).encode(),
     }
     for k in drop:
         del files[k]
@@ -319,7 +329,9 @@ def _jvm_wheel(path: Path, *, build=B1, bridge=b"bridge-v1", extra=None, drop=()
             z.writestr(k, v)
 
 
-def _native_wheel(path: Path, *, build=B1, lib_tail=b"", version="26.11.1", commit="c" * 40, stamp=True, snapshot_lines=True) -> None:
+def _native_wheel(
+    path: Path, *, build=B1, lib_tail=b"", version="26.11.1", commit="c" * 40, stamp=True, snapshot_lines=True
+) -> None:
     lib = b"\x7fELF" + b"\0" * 5000000 + (_props(build) if stamp else b"nothing") + lib_tail
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("arcadedb/_native/libarcadedb.so", lib)
@@ -420,7 +432,10 @@ def selftest() -> int:
         pad = b"\0" * ((1 << 22) - 20)
         with zipfile.ZipFile(c, "w") as z:
             z.writestr("arcadedb/_native/libarcadedb.so", pad + b"buildNumber = " + B1.encode() + b"\n")
-            z.writestr("arcadedb/_build_info.py", b'ENGINE_VERSION = "26.11.1"\nENGINE_SNAPSHOT = None\nENGINE_IMAGE_DIGEST = None\n')
+            z.writestr(
+                "arcadedb/_build_info.py",
+                b'ENGINE_VERSION = "26.11.1"\nENGINE_SNAPSHOT = None\nENGINE_IMAGE_DIGEST = None\n',
+            )
         t = Tree(c)
         got = t.find_stamp_stream("arcadedb/_native/libarcadedb.so", STAMP_NATIVE)
         ok = got == [B1]
@@ -436,7 +451,9 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("released", nargs="?")
     ap.add_argument("candidate", nargs="?")
-    ap.add_argument("--bridge", action="append", default=[], help="name of a bridge jar (default arcadedb-python-bridge.jar)")
+    ap.add_argument(
+        "--bridge", action="append", default=[], help="name of a bridge jar (default arcadedb-python-bridge.jar)"
+    )
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args(argv)
     if a.selftest:

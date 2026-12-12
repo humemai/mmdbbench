@@ -335,7 +335,11 @@ def load_canonical(apply_corpus=True):
     # scale-qualified, so different scales collided under one id (the 100k
     # sparse tier was invisible under run_id-keyed dedupe).
     # WHICH LOG. runs.jsonl is the append log and the default.
-    rows = [json.loads(ln) for ln in open(os.path.join(RESULTS, os.environ.get("BENCH_RUNS_JSONL", "runs.jsonl"))) if ln.strip()]
+    rows = [
+        json.loads(ln)
+        for ln in open(os.path.join(RESULTS, os.environ.get("BENCH_RUNS_JSONL", "runs.jsonl")))
+        if ln.strip()
+    ]
     # The append log may hold older rows for a while; they are not frozen. A row of
     # another instrument at a (lane, scale) this freeze would publish is not left
     # out silently, it is refused: the freeze would otherwise publish a cell that
@@ -346,7 +350,9 @@ def load_canonical(apply_corpus=True):
             [
                 r
                 for r in others
-                if r.get("rc") == 0 and r.get("scale") in PAPER_SCALES.get(r.get("lane"), []) and (not _ONLY_LANES or r.get("lane") in _ONLY_LANES)
+                if r.get("rc") == 0
+                and r.get("scale") in PAPER_SCALES.get(r.get("lane"), [])
+                and (not _ONLY_LANES or r.get("lane") in _ONLY_LANES)
             ],
             "runs.jsonl at the lanes and scales this freeze publishes",
         )
@@ -483,7 +489,15 @@ def load_canonical(apply_corpus=True):
         # once published disk numbers taken while the store was still
         # compacting (BUGS.md F72), so the freeze enforces the rule.
         if str(r.get("server_disk_settled")) == "False":
-            UNSETTLED_DISK.append({"lane": r["lane"], "backend": r["backend"], "scale": r["scale"], "rep": r.get("rep"), "disk_data_mb": r.get("disk_data_mb")})
+            UNSETTLED_DISK.append(
+                {
+                    "lane": r["lane"],
+                    "backend": r["backend"],
+                    "scale": r["scale"],
+                    "rep": r.get("rep"),
+                    "disk_data_mb": r.get("disk_data_mb"),
+                }
+            )
             # BLANK THE DISK READING, KEEP THE ROW. PAGE-SPEC 4a rule 3 sits
             # in a paragraph entirely about `disk GiB`: what failed to
             # converge is the disk sampling, so the disk number is not
@@ -589,7 +603,11 @@ def load_canonical(apply_corpus=True):
             ver = " ".join(str(r.get(k) or "") for k in ("engine_version", "backend_version", "lib_version"))
             named = bool(re.search(r"\d+\.\d+\.\d+", ver))
             ref = str(r.get("server_image_ref") or "")
-            pinned_local = ref.startswith("arcadedb-c25:") and bool(r.get("engine_commit")) and ref.endswith(str(r.get("engine_commit")))
+            pinned_local = (
+                ref.startswith("arcadedb-c25:")
+                and bool(r.get("engine_commit"))
+                and ref.endswith(str(r.get("engine_commit")))
+            )
             if not named and "@sha256:" not in ref and not pinned_local:
                 continue
         # `gav` separates the graph lane's two OLAP arms. BENCH_GAV=0 runs the
@@ -629,7 +647,9 @@ def load_canonical(apply_corpus=True):
             best[k] = r
     _write_withheld_recall()
     if UNSETTLED_DISK:
-        print(f"  blanked the disk reading of {len(UNSETTLED_DISK)} row(s): it had not settled; their other measurements stand")
+        print(
+            f"  blanked the disk reading of {len(UNSETTLED_DISK)} row(s): it had not settled; their other measurements stand"
+        )
     if OFFICIAL_CLIENT_SET_ASIDE and not _OFFICIAL_SAID:
         _OFFICIAL_SAID.append(1)
         print(
@@ -746,7 +766,9 @@ def _require_paper_dir():
     visible in any output, so refuse the write instead.
     """
     if not os.path.isdir(_PAPER_DIR):
-        sys.exit(f"BENCH_PAPER_DIR unset or wrong: {os.path.normpath(_PAPER_DIR)} does not exist.\nSet it to the directory holding paper.tex.")
+        sys.exit(
+            f"BENCH_PAPER_DIR unset or wrong: {os.path.normpath(_PAPER_DIR)} does not exist.\nSet it to the directory holding paper.tex."
+        )
 
 
 def write(name, body):
@@ -785,7 +807,9 @@ def tabular_table(rows):
     tpc = [r for r in rows if r["lane"] == "l1tpc"]
     # Both ArcadeDB builds, embedded and server, stand as their own rows (#222 (4)); a freeze of old rows has no native row and renders as before.
     split = _AI.splits_page(rows)
-    order = [(be, b) for be in ("arcadedb_embedded", "arcadedb_server") for b in (("native", "jvm") if split else (None,))] + [
+    order = [
+        (be, b) for be in ("arcadedb_embedded", "arcadedb_server") for b in (("native", "jvm") if split else (None,))
+    ] + [
         ("duckdb", None),
         ("postgres", None),
     ]
@@ -803,8 +827,12 @@ def tabular_table(rows):
         r"\midrule",
     ]
     for be, bld in order:
-        oltp = [r for r in l1 if r["backend"] == be and r["workload"] == "oltp" and (bld is None or _AI.build_of(r) == bld)]
-        tq = [r for r in tpc if r["backend"] == be and r["workload"] == "olap" and (bld is None or _AI.build_of(r) == bld)]
+        oltp = [
+            r for r in l1 if r["backend"] == be and r["workload"] == "oltp" and (bld is None or _AI.build_of(r) == bld)
+        ]
+        tq = [
+            r for r in tpc if r["backend"] == be and r["workload"] == "olap" and (bld is None or _AI.build_of(r) == bld)
+        ]
         # MEDIAN ONLY for Q1/Q6, ranges kept for OLTP and insert p99.
         #
         # Not a space-saving dodge: it puts dispersion where dispersion is
@@ -842,7 +870,11 @@ def graph_table(rows):
     # ONE BUILD PER ROW, as in tabular_table: a freeze that holds the native build names the build of every ArcadeDB arm. Pooled, an arm of two builds
     # printed one median over both behind an N of 6, and provenance_check refused the landing (humemai/mmdbbench#207).
     split = _AI.splits_page(rows)
-    order = [(be, b) for be in ("arcadedb_graph_embedded", "arcadedb_graph_server") for b in (("native", "jvm") if split else (None,))] + [
+    order = [
+        (be, b)
+        for be in ("arcadedb_graph_embedded", "arcadedb_graph_server")
+        for b in (("native", "jvm") if split else (None,))
+    ] + [
         ("neo4j_graph", None),
         ("ladybug_graph", None),
     ]
@@ -993,7 +1025,9 @@ def _pinned_sparse_rows(arm="arcadedb_sparse_embedded", build=None):
         for _b in sorted(_builds - ({_want} if _want != "all" else set())):
             _other = {t: [r for r in rs if _AI.build_of(r) == _b] for t, rs in out.items()}
             if any(len(_other.get(t, [])) < n for t in need) or any(
-                len({_AI.arm_identity(r) for t in ts for r in _other.get(t, [])}) != 1 for ts in groups.values() if any(_other.get(t) for t in ts)
+                len({_AI.arm_identity(r) for t in ts for r in _other.get(t, [])}) != 1
+                for ts in groups.values()
+                if any(_other.get(t) for t in ts)
             ):
                 _hint = ""
                 if any(_SC.SIZE_CLASS.get(("l3s", t)) == "large" and len(_other.get(t, [])) < n for t in need):
@@ -1008,7 +1042,9 @@ def _pinned_sparse_rows(arm="arcadedb_sparse_embedded", build=None):
             out = {t: [r for r in rs if _AI.build_of(r) == _want] for t, rs in out.items()}
     if any(len(out.get(t, [])) < n for t in need):
         missing = [t for t in need if len(out.get(t, [])) < n]
-        why = f"pinned sparse rows incomplete at {missing}: " + ", ".join(f"{t} has {len(out.get(t, []))} of {n} rows at {pins[t][:9]}" for t in missing)
+        why = f"pinned sparse rows incomplete at {missing}: " + ", ".join(
+            f"{t} has {len(out.get(t, []))} of {n} rows at {pins[t][:9]}" for t in missing
+        )
         if any(_SC.SIZE_CLASS.get(("l3s", t)) == "large" for t in missing):
             # the one loud sentence for the large class: which variable names its pin and which flag of the landing sets it
             why += (
@@ -1019,7 +1055,9 @@ def _pinned_sparse_rows(arm="arcadedb_sparse_embedded", build=None):
         return None
     # (engine_version, build): one engine, one build, inside each pin
     versions = {pin: {_AI.arm_identity(r) for t in ts for r in out.get(t, [])} for pin, ts in groups.items()}
-    if any(len(v) != (len(_builds) if build == "all" else 1) for v in versions.values() if v):  # a pin whose tiers are all absent has no identity to hold
+    if any(
+        len(v) != (len(_builds) if build == "all" else 1) for v in versions.values() if v
+    ):  # a pin whose tiers are all absent has no identity to hold
         _sparse_refused(f"pinned sparse rows span {sorted(set().union(*versions.values()), key=str)}")
         return None
     return out
@@ -1031,7 +1069,10 @@ def _sparse_2681_rows(arm="arcadedb_sparse_embedded", build=None):
     stops here names the variable of the large class when that is the cause."""
     pinned = _pinned_sparse_rows(arm, build)
     if pinned is None:
-        raise SystemExit(f"pinned sparse rows for {arm} incomplete or mixed (see stderr); no fallback" + (f": {_SPARSE_WHY[-1]}" if _SPARSE_WHY else ""))
+        raise SystemExit(
+            f"pinned sparse rows for {arm} incomplete or mixed (see stderr); no fallback"
+            + (f": {_SPARSE_WHY[-1]}" if _SPARSE_WHY else "")
+        )
     return pinned  # {} when the arm has not run at this pin (absent, not partial)
 
 
@@ -1061,7 +1102,9 @@ def sparse_table(rows):
     # legible. Cross-system comparison at a fixed tier costs a short jump,
     # which is the side of the trade the sparse narrative uses less.
     lines = [r"\begin{tabular}{llrrr}", r"\toprule", r"System & Tier & p50 (ms) & p99 (ms) & R@10 \\", r"\midrule"]
-    blocks = [(be, b) for be in order for b in (arc_builds if be == "arcadedb_sparse_embedded" and arc_builds else [None])]
+    blocks = [
+        (be, b) for be in order for b in (arc_builds if be == "arcadedb_sparse_embedded" and arc_builds else [None])
+    ]
     for i, (be, bld) in enumerate(blocks):
         if i:
             lines.append(r"\addlinespace")
@@ -1119,13 +1162,26 @@ def mp_builds():
     if not raw:
         return MP_BUILDS_DEFAULT
     if not re.fullmatch(r"[0-9]+", raw) or int(raw) < 1:
-        raise SystemExit(f"BENCH_MP_BUILDS={raw!r}: builds per arm of the dense overlay must be a whole number of at least 1 (unset means {MP_BUILDS_DEFAULT})")
+        raise SystemExit(
+            f"BENCH_MP_BUILDS={raw!r}: builds per arm of the dense overlay must be a whole number of at least 1 (unset means {MP_BUILDS_DEFAULT})"
+        )
     return int(raw)
 
 
 # The 1M twin: the same protocol without the int8 comparator
 # arms, which exist only at 10M.
-MP_ARMS_SMALL = ("fp32", "int8", "arcsrv", "arcsrv_int8", "milvus", "qdrant", "chroma", "duckvss", "lancedb", "sqlitevec")
+MP_ARMS_SMALL = (
+    "fp32",
+    "int8",
+    "arcsrv",
+    "arcsrv_int8",
+    "milvus",
+    "qdrant",
+    "chroma",
+    "duckvss",
+    "lancedb",
+    "sqlitevec",
+)
 # Arms that JOIN as their overlay files land. An optional arm with all mp_builds()
 # files is published; with none it is absent; with some it REFUSES, so a publish
 # mid-run cannot show an arm built from one rep. The required lists above are
@@ -1155,7 +1211,9 @@ def mp_required(base):
         return base
     named = tuple(x.strip() for x in raw.split(","))
     if not all(re.fullmatch(r"[a-z0-9_]+", x) for x in named):
-        raise SystemExit(f"BENCH_MP_ARMS={raw!r}: a comma-separated list of arm names (lower case letters, digits, underscore), no blanks")
+        raise SystemExit(
+            f"BENCH_MP_ARMS={raw!r}: a comma-separated list of arm names (lower case letters, digits, underscore), no blanks"
+        )
     dup = sorted({x for x in named if named.count(x) > 1})
     if dup:
         raise SystemExit(f"BENCH_MP_ARMS={raw!r}: {', '.join(dup)} named twice")
@@ -1170,7 +1228,9 @@ def _optional_arms_present(cand, label, arms=MP_ARMS_OPTIONAL):
         if len(have) == n:
             present.append(a)
         elif have:
-            raise SystemExit(f"{label}: optional arm {a} has {len(have)} of {n} builds; a partial arm is a run in progress, not a row")
+            raise SystemExit(
+                f"{label}: optional arm {a} has {len(have)} of {n} builds; a partial arm is a run in progress, not a row"
+            )
     return tuple(present)
 
 
@@ -1198,11 +1258,18 @@ def _refuse_partial_native(cand, label, arms=MP_INPROCESS_ARMS, prefix="mp"):
     """The native build's overlay files (mp_<arm>_native_b<k>.json) are all there or none: a partial native run is a run in progress,
     and publishing it beside a complete JVM overlay would print a native arm built from fewer builds than its twin."""
     n = mp_builds()
-    arms = tuple(a for a in arms if a in mp_required(MP_ARMS))  # only the arms this landing holds have a twin to be complete
-    have = {a: [b for b in range(1, n + 1) if os.path.isfile(_OM.pick(cand, f"{prefix}_{a}_native_b{b}.json"))] for a in arms}
+    arms = tuple(
+        a for a in arms if a in mp_required(MP_ARMS)
+    )  # only the arms this landing holds have a twin to be complete
+    have = {
+        a: [b for b in range(1, n + 1) if os.path.isfile(_OM.pick(cand, f"{prefix}_{a}_native_b{b}.json"))]
+        for a in arms
+    }
     if any(have.values()) and any(len(v) != n for v in have.values()):
         part = {a: len(v) for a, v in have.items() if len(v) != n}
-        raise SystemExit(f"{label}: the native build's overlay is partial {part} of {n} builds per arm; no fallback, re-run the arm")
+        raise SystemExit(
+            f"{label}: the native build's overlay is partial {part} of {n} builds per arm; no fallback, re-run the arm"
+        )
 
 
 def dense_required_files(small=False):
@@ -1351,7 +1418,10 @@ def _dense_multipass():
     def cell(v):
         return None if not v else (st.median(v), min(v), max(v), len(v))
 
-    out = [(label, cell(s["build"]), cell(s["cold"]), cell(s["warm"]), cell(s["cold99"]), cell(s["recall"])) for label, s in stats.items()]
+    out = [
+        (label, cell(s["build"]), cell(s["cold"]), cell(s["warm"]), cell(s["cold99"]), cell(s["recall"]))
+        for label, s in stats.items()
+    ]
     # Ordered by cold p50 median: the lifecycle axis is what this block is for.
     return sorted(out, key=lambda r: (r[2] is None, r[2] and r[2][0]))
 
@@ -1442,7 +1512,17 @@ def dense_ts_table(rows):
         if label.startswith("sqlite-vec"):
             label = r"sqlite-vec (fp32)$^{\dagger}$"
         lines.append(
-            " & ".join([label, fmt(build, "build"), fmt(cold50, "cold"), fmt(warm, "warm"), fmt(cold99, "cold99"), fmt(recall, "recall", digits=3)]) + r" \\"
+            " & ".join(
+                [
+                    label,
+                    fmt(build, "build"),
+                    fmt(cold50, "cold"),
+                    fmt(warm, "warm"),
+                    fmt(cold99, "cold99"),
+                    fmt(recall, "recall", digits=3),
+                ]
+            )
+            + r" \\"
         )
     # CANONICAL ROWS AT THE PIN. The l4 lane carries all ArcadeDB arms at the pin
     # (arcadedb_ts_doc, arcadedb_ts_native, and their served twins) beside the
@@ -1519,7 +1599,9 @@ def dense_ts_table(rows):
         # The dense block two paragraphs up already draws this distinction and
         # omits itself with a printed reason; this does the same.
         if _ONLY_LANES and "l4" not in _ONLY_LANES:
-            print(f"t5: the time-series block is omitted, l4 is not in this landing's lanes ({','.join(sorted(_ONLY_LANES))})")
+            print(
+                f"t5: the time-series block is omitted, l4 is not in this landing's lanes ({','.join(sorted(_ONLY_LANES))})"
+            )
             # WRITE THE HALF THAT HAS DATA. This returned here, which dropped
             # the dense block along with the time-series one, and the previous
             # file (a rehearsal's, time series only) stayed on disk as if it
@@ -1548,7 +1630,10 @@ def dense_ts_table(rows):
             file=sys.stderr,
         )
     elif len(native) < 3:
-        print("  !! T5 time-series ArcadeDB row has %d reps, fewer than the instrument's 3." % len(native), file=sys.stderr)
+        print(
+            "  !! T5 time-series ArcadeDB row has %d reps, fewer than the instrument's 3." % len(native),
+            file=sys.stderr,
+        )
     # ONE BUILD PER ROW here too (humemai/mmdbbench#207): every ArcadeDB arm of the block names its build when the freeze holds the native one.
     split = _AI.splits_page(rows)
     builds = ("native", "jvm") if split else (None,)
@@ -1579,7 +1664,15 @@ def dense_ts_table(rows):
             if not g:
                 continue
             lines.append(
-                " & ".join([_build_name(label, bld, split), mmm(g, "ingest_pts_per_s"), mmm(g, "q_last_ms"), mmm(g, "q_range_ms"), mmm(g, "q_global_ms")])
+                " & ".join(
+                    [
+                        _build_name(label, bld, split),
+                        mmm(g, "ingest_pts_per_s"),
+                        mmm(g, "q_last_ms"),
+                        mmm(g, "q_range_ms"),
+                        mmm(g, "q_global_ms"),
+                    ]
+                )
                 + " & "
                 + chr(92) * 2
             )
@@ -1609,8 +1702,14 @@ def run_gates():
     lines, failed = [], []
     for script in ("fairness_check.py", "provenance_check.py"):
         try:
-            p = subprocess.run([sys.executable, os.path.join(HERE, script)], capture_output=True, text=True, timeout=600)
-            tail = [ln for ln in p.stdout.splitlines() if "FAIL" in ln or "BAD" in ln or "failure(s)" in ln or "finding(s)" in ln]
+            p = subprocess.run(
+                [sys.executable, os.path.join(HERE, script)], capture_output=True, text=True, timeout=600
+            )
+            tail = [
+                ln
+                for ln in p.stdout.splitlines()
+                if "FAIL" in ln or "BAD" in ln or "failure(s)" in ln or "finding(s)" in ln
+            ]
             lines.append(f"--- {script} (exit {p.returncode}) ---")
             lines.extend("    " + ln.strip() for ln in tail[:40])
             if p.returncode != 0:
@@ -1669,7 +1768,9 @@ def freeze_paper_rows(rows):
     with open(path, "w", newline="") as f:
         w = _csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
         w.writeheader()
-        for r in sorted(rows, key=lambda x: (str(x.get("lane")), str(x.get("scale")), str(x.get("backend")), x.get("rep") or 0)):
+        for r in sorted(
+            rows, key=lambda x: (str(x.get("lane")), str(x.get("scale")), str(x.get("backend")), x.get("rep") or 0)
+        ):
             w.writerow({k: r.get(k) for k in cols})
     print(f"froze {len(rows)} canonical rows -> {os.path.relpath(path, HERE)}")
 

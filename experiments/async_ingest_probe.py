@@ -25,7 +25,11 @@ def serial(db):
     t0 = time.perf_counter()
     db.begin()
     for n, (oid, cust, amt, status) in enumerate(rows()):
-        db.command("sql", "INSERT INTO OrderS SET oid=:o, customer=:c, amount=:a, status=:s", {"o": oid, "c": cust, "a": amt, "s": status})
+        db.command(
+            "sql",
+            "INSERT INTO OrderS SET oid=:o, customer=:c, amount=:a, status=:s",
+            {"o": oid, "c": cust, "a": amt, "s": status},
+        )
         if (n + 1) % BATCH == 0:
             db.commit()
             db.begin()
@@ -88,11 +92,21 @@ def main():
     base = os.environ.get("PROBE_DB_BASE", "/tmp/async_probe")
     heap = os.environ.get("ARCADEDB_HEAP", "3g")
     out = {"n_rows": N}
-    variants = (("serial_sql", serial), ("async_parallel", async_path), ("insert_many", insert_many_path), ("insert_many_parallel", insert_many_parallel))
+    variants = (
+        ("serial_sql", serial),
+        ("async_parallel", async_path),
+        ("insert_many", insert_many_path),
+        ("insert_many_parallel", insert_many_parallel),
+    )
     for name, fn in variants:
         db = arcadedb.create_database(f"{base}_{name}", jvm_kwargs={"heap_size": heap, "jvm_args": f"-Xms{heap}"})
         dt = fn(db)
-        tname = {"serial_sql": "OrderS", "async_parallel": "OrderA", "insert_many": "OrderM", "insert_many_parallel": "OrderP"}[name]
+        tname = {
+            "serial_sql": "OrderS",
+            "async_parallel": "OrderA",
+            "insert_many": "OrderM",
+            "insert_many_parallel": "OrderP",
+        }[name]
         n = db.query("sql", f"SELECT count(*) AS n FROM {tname}").to_list()[0]["n"]
         db.close()
         out[name] = {"s": round(dt, 2), "rows_per_s": round(N / dt, 1), "count_ok": int(n) == N}

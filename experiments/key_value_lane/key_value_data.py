@@ -32,7 +32,9 @@ FIELD_LENGTH = 100
 FIELDS = [f"field{i}" for i in range(FIELD_COUNT)]
 KEY_COLUMN = "ycsb_key"
 WARM_SHARE = 0.10
-STATE_SAMPLE = 20000  # loaded records that the end-of-run state check verifies in full (all of them in the small test profiles)
+STATE_SAMPLE = (
+    20000  # loaded records that the end-of-run state check verifies in full (all of them in the small test profiles)
+)
 
 # Sizes. `small` is the registered size of the design (3.9); `smoke` is the smoke and the tests, and its rows are never data of a study.
 PROFILES = {
@@ -43,7 +45,13 @@ PROFILES = {
 
 READ, UPDATE, INSERT, SCAN, RMW = 0, 1, 2, 3, 4
 OP_NAMES = {READ: "read", UPDATE: "update", INSERT: "insert", SCAN: "scan", RMW: "rmw"}
-OP_ORDER = ["read", "update", "insert", "scan", "rmw"]  # the order of `CoreWorkload.createOperationGenerator`, which the chooser walks
+OP_ORDER = [
+    "read",
+    "update",
+    "insert",
+    "scan",
+    "rmw",
+]  # the order of `CoreWorkload.createOperationGenerator`, which the chooser walks
 
 # The workload files of 0.17.0 (workloads/workloada ... workloadf) as the design table of 3.9 states them. Stock `workloade` sets `maxscanlength=100`.
 WORKLOADS = {
@@ -189,7 +197,9 @@ class ScrambledZipfian:
 
     def __init__(self, lo, hi, rng):
         self.lo, self.itemcount = lo, hi - lo + 1
-        self.gen = Zipfian(self.ITEM_COUNT + 1, rng, 0, self.ZETAN)  # ZipfianGenerator(0, ITEM_COUNT, ...) holds ITEM_COUNT + 1 items
+        self.gen = Zipfian(
+            self.ITEM_COUNT + 1, rng, 0, self.ZETAN
+        )  # ZipfianGenerator(0, ITEM_COUNT, ...) holds ITEM_COUNT + 1 items
 
     def next_value(self):
         return self.lo + java_mod(fnvhash64(self.gen.next_long()), self.itemcount)
@@ -270,7 +280,9 @@ def generate_trace(workload, recordcount, operations, seed=SEED, warm=None):
     maxscan = spec.get("maxscanlength", 1000)
     if dist == "zipfian":
         expectednew = int(total * insert_p * 2.0)  # CoreWorkload: 2 is the fudge factor
-        chooser = ScrambledZipfian(0, recordcount + expectednew, rng)  # insertstart + insertcount + expectednewkeys, as in 0.17.0
+        chooser = ScrambledZipfian(
+            0, recordcount + expectednew, rng
+        )  # insertstart + insertcount + expectednewkeys, as in 0.17.0
 
         def pick(last):
             return chooser.next_value()
@@ -304,7 +316,10 @@ def generate_trace(workload, recordcount, operations, seed=SEED, warm=None):
         "insertorder": "hashed",
     }
     t = Trace(hdr)
-    last, nxt = recordcount - 1, recordcount  # the last acknowledged key number; the next insert key (inserts are acknowledged at once in one thread)
+    last, nxt = (
+        recordcount - 1,
+        recordcount,
+    )  # the last acknowledged key number; the next insert key (inserts are acknowledged at once in one thread)
     for i in range(total):
         name = choose_op(mix, wsum, rng)
         if name == "insert":
@@ -470,7 +485,9 @@ def table_digest(rows):
     state have one digest whatever the insertion order or the thread count (design 3.0: a row hash per table)."""
     total, n = 0, 0
     for key, vals in rows:
-        total = (total + int.from_bytes(hashlib.sha256("\x1f".join((key, *vals)).encode()).digest()[:16], "big")) % (1 << 128)
+        total = (total + int.from_bytes(hashlib.sha256("\x1f".join((key, *vals)).encode()).digest()[:16], "big")) % (
+            1 << 128
+        )
         n += 1
     return {"rows": n, "digest": f"{total:032x}"}
 
@@ -538,7 +555,9 @@ class Oracle:
                     f = FIELDS[fi]
                     ok, ver, why = check_field(key, f, fields.get(f), self.seed, self.final_allowed(kn, fi))
                     if not ok or (single_client and ver != self.last(kn, fi)):
-                        bad.append(f"{key}: {why or f'{f}: version {ver}, the last write of the trace is {self.last(kn, fi)}'}")
+                        bad.append(
+                            f"{key}: {why or f'{f}: version {ver}, the last write of the trace is {self.last(kn, fi)}'}"
+                        )
                         break
             if len(bad) >= 5:
                 break

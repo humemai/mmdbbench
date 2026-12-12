@@ -110,7 +110,11 @@ def lane(monkeypatch, tmp_path):
         for k, v in env.items():
             monkeypatch.setenv(k, str(v))
         out = tmp_path / "row.json"
-        monkeypatch.setattr(sys, "argv", ["l2_graph.py", "--backend", "stub_graph", "--workload", "oltp", "--scale", "micro", "--out", str(out)])
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["l2_graph.py", "--backend", "stub_graph", "--workload", "oltp", "--scale", "micro", "--out", str(out)],
+        )
         L.main()
         return json.loads(out.read_text()), list(_Recorder.CALLS)
 

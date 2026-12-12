@@ -76,7 +76,9 @@ import document_engines as de  # noqa: E402
 import table_engines as tl  # noqa: E402
 
 # mongo:9.0.8 by digest: the tag can move, the digest cannot (COMPARATORS.md).
-MONGO_IMAGE = os.environ.get("DOCLANES_MONGO_IMAGE", "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d")
+MONGO_IMAGE = os.environ.get(
+    "DOCLANES_MONGO_IMAGE", "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d"
+)
 DBNAME = "works"
 COLL = "works"
 JOURNAL_INTERVAL_MS = 100
@@ -86,11 +88,26 @@ MAX_IMPORT_WORKERS = 8
 # name, keys (field, 1 or -1), options, the predicates it serves
 INDEXES = [
     ("ix_id", [("id", 1)], {"unique": True}, "D01, D02 to D07b: the key of a work, unique"),
-    ("ix_type_year_cbc_id", [("type", 1), ("publication_year", 1), ("cited_by_count", -1), ("id", 1)], {}, "D08 and D07a: equality, equality, sort, then id"),
+    (
+        "ix_type_year_cbc_id",
+        [("type", 1), ("publication_year", 1), ("cited_by_count", -1), ("id", 1)],
+        {},
+        "D08 and D07a: equality, equality, sort, then id",
+    ),
     ("ix_cbc_id", [("cited_by_count", 1), ("id", 1)], {}, "D09: range, covered, sorted by id in the query"),
-    ("ix_oa_id_year", [("open_access.oa_status", 1), ("id", 1), ("publication_year", 1)], {}, "D10: equality, sort, range"),
+    (
+        "ix_oa_id_year",
+        [("open_access.oa_status", 1), ("id", 1), ("publication_year", 1)],
+        {},
+        "D10: equality, sort, range",
+    ),
     ("ix_topics_id", [("topics.id", 1), ("id", 1)], {}, "D11: multikey on `topics.id`, then id"),
-    ("ix_doi_id", [("ids.doi", 1), ("id", 1)], {}, "D13: anchored prefix as an index range, covered, sorted by id in the query"),
+    (
+        "ix_doi_id",
+        [("ids.doi", 1), ("id", 1)],
+        {},
+        "D13: anchored prefix as an index range, covered, sorted by id in the query",
+    ),
 ]
 
 
@@ -143,10 +160,19 @@ class DocMongoDB(de.DocBase, tl.Engine):
     DESIGN_ROW = "mongodb"
     # design 6.6: bounded is w=1 with j=false and a journal commit interval of 100 ms; strict is w=1 with j=true. The keys are what this class reads back.
     CLASS_SETTINGS = {
-        tl.CLASS_BOUNDED: {"write_concern_w": 1, "write_concern_j": False, "journalCommitInterval": JOURNAL_INTERVAL_MS},
+        tl.CLASS_BOUNDED: {
+            "write_concern_w": 1,
+            "write_concern_j": False,
+            "journalCommitInterval": JOURNAL_INTERVAL_MS,
+        },
         tl.CLASS_STRICT: {"write_concern_w": 1, "write_concern_j": True, "journalCommitInterval": JOURNAL_INTERVAL_MS},
     }
-    SYNTAX_CODES = {2, 9, 168, 40324}  # BadValue, FailedToParse, InvalidPipelineOperator, an unrecognized pipeline stage
+    SYNTAX_CODES = {
+        2,
+        9,
+        168,
+        40324,
+    }  # BadValue, FailedToParse, InvalidPipelineOperator, an unrecognized pipeline stage
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
@@ -214,7 +240,9 @@ class DocMongoDB(de.DocBase, tl.Engine):
             try:
                 if initiate:
                     try:
-                        cl.admin.command("replSetInitiate", {"_id": "rs0", "members": [{"_id": 0, "host": "localhost:27017"}]})
+                        cl.admin.command(
+                            "replSetInitiate", {"_id": "rs0", "members": [{"_id": 0, "host": "localhost:27017"}]}
+                        )
                     except pymongo.errors.OperationFailure as e:
                         if e.code != 23:  # AlreadyInitialized
                             raise
@@ -222,7 +250,10 @@ class DocMongoDB(de.DocBase, tl.Engine):
                     break
             except pymongo.errors.PyMongoError:
                 if time.time() > deadline:
-                    raise RuntimeError("mongod did not become primary: " + tl._sh("docker", "logs", "--tail", "5", self.cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "mongod did not become primary: "
+                        + tl._sh("docker", "logs", "--tail", "5", self.cname, check=False).stderr[-300:]
+                    )
             time.sleep(0.5)
         cl.close()
         cl = pymongo.MongoClient(uri, serverSelectionTimeoutMS=60000)
@@ -243,7 +274,10 @@ class DocMongoDB(de.DocBase, tl.Engine):
     # ---------------------------------------------------------------- load
 
     def index_plan(self):
-        return [f"{', '.join(f'{k} {d}' if d == -1 else k for k, d in keys)}{' unique' if o.get('unique') else ''}: {why}" for _, keys, o, why in INDEXES]
+        return [
+            f"{', '.join(f'{k} {d}' if d == -1 else k for k, d in keys)}{' unique' if o.get('unique') else ''}: {why}"
+            for _, keys, o, why in INDEXES
+        ]
 
     def load(self, data_dir, store):
         import pymongo
@@ -260,7 +294,12 @@ class DocMongoDB(de.DocBase, tl.Engine):
             tool = tl._sh("docker", "exec", self.cname, "mongoimport", "--version").stdout.splitlines()[0].strip()
             t_imp = time.time()
             log = open(os.path.join(store, "mongoimport.log"), "wb")
-            p = subprocess.Popen(mongoimport_args(self.cname, import_workers(self.cpus)), stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
+            p = subprocess.Popen(
+                mongoimport_args(self.cname, import_workers(self.cpus)),
+                stdin=subprocess.PIPE,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
             n = 0
             for ln in data.iter_lines(self.load_files(data_dir)):
                 p.stdin.write(ln + b"\n")
@@ -340,7 +379,9 @@ class DocMongoDB(de.DocBase, tl.Engine):
         self._start(self.run_vol)
         self.cl = self._connect(initiate=False)
         self.db = self.cl[DBNAME]
-        self.coll = self.db.get_collection(COLL, write_concern=WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT)))
+        self.coll = self.db.get_collection(
+            COLL, write_concern=WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT))
+        )
 
     def close(self):
         try:
@@ -368,7 +409,9 @@ class DocMongoDB(de.DocBase, tl.Engine):
         return {
             "write_concern_w": wc.get("w"),
             "write_concern_j": wc.get("j"),
-            "journalCommitInterval": adm.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"],
+            "journalCommitInterval": adm.command({"getParameter": 1, "journalCommitInterval": 1})[
+                "journalCommitInterval"
+            ],
             "wiredTigerCacheSizeGB": round(ss["wiredTiger"]["cache"]["maximum bytes configured"] / 2**30, 3),
             "storage_engine": ss["storageEngine"]["name"],
             "replica_set": adm.command("hello").get("setName"),
@@ -405,10 +448,20 @@ class DocMongoDB(de.DocBase, tl.Engine):
         self.coll.insert_many([dict(d) for d in docs], ordered=False)
 
     def d08(self, t, y):
-        return [r["id"] for r in self.coll.find({"type": t, "publication_year": y}, {"_id": 0, "id": 1}).sort([("cited_by_count", -1), ("id", 1)]).limit(20)]
+        return [
+            r["id"]
+            for r in self.coll.find({"type": t, "publication_year": y}, {"_id": 0, "id": 1})
+            .sort([("cited_by_count", -1), ("id", 1)])
+            .limit(20)
+        ]
 
     def d09(self, lo, hi):
-        return [r["id"] for r in self.coll.find({"cited_by_count": {"$gte": lo, "$lt": hi}}, {"_id": 0, "id": 1}).sort("id", 1).limit(100)]
+        return [
+            r["id"]
+            for r in self.coll.find({"cited_by_count": {"$gte": lo, "$lt": hi}}, {"_id": 0, "id": 1})
+            .sort("id", 1)
+            .limit(100)
+        ]
 
     def d10(self, s, y):
         pipe = [
@@ -424,13 +477,28 @@ class DocMongoDB(de.DocBase, tl.Engine):
 
     def d12(self):
         pipe = [
-            {"$group": {"_id": "$type", "count": {"$sum": 1}, "sum": {"$sum": "$cited_by_count"}, "avg": {"$avg": "$cited_by_count"}}},
+            {
+                "$group": {
+                    "_id": "$type",
+                    "count": {"$sum": 1},
+                    "sum": {"$sum": "$cited_by_count"},
+                    "avg": {"$avg": "$cited_by_count"},
+                }
+            },
             {"$sort": {"_id": 1}},
         ]
-        return [{"type": r["_id"], "count": int(r["count"]), "sum": int(r["sum"]), "avg": float(r["avg"])} for r in self.coll.aggregate(pipe)]
+        return [
+            {"type": r["_id"], "count": int(r["count"]), "sum": int(r["sum"]), "avg": float(r["avg"])}
+            for r in self.coll.aggregate(pipe)
+        ]
 
     def d13(self, prefix):
-        return [r["id"] for r in self.coll.find({"ids.doi": {"$regex": prefix_regex(prefix)}}, {"_id": 0, "id": 1}).sort("id", 1).limit(100)]
+        return [
+            r["id"]
+            for r in self.coll.find({"ids.doi": {"$regex": prefix_regex(prefix)}}, {"_id": 0, "id": 1})
+            .sort("id", 1)
+            .limit(100)
+        ]
 
     def d04a(self, key, status, cbc):
         self.coll.update_one({"id": key}, {"$set": {"open_access.oa_status": status, "cited_by_count": cbc}})
@@ -492,7 +560,9 @@ class DocMongoDB(de.DocBase, tl.Engine):
         )  # the monitor runs every 60 s by default; this server is a copy that is thrown away
         try:
             probe.create_index("expire_at", expireAfterSeconds=0)
-            probe.insert_one({"_id": 1, "expire_at": datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=10)})
+            probe.insert_one(
+                {"_id": 1, "expire_at": datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=10)}
+            )
             deadline = time.time() + 60
             while probe.count_documents({}) and time.time() < deadline:
                 time.sleep(0.5)

@@ -102,9 +102,13 @@ def parse_cells(lines, backends):
 
 
 def compute(cells):
-    arms = collections.defaultdict(lambda: collections.defaultdict(list))  # cell key -> backend -> [(rep, secs, status)]
+    arms = collections.defaultdict(
+        lambda: collections.defaultdict(list)
+    )  # cell key -> backend -> [(rep, secs, status)]
     for c in cells:
-        arms[key_of(c["lane"], c["scale"], c["workload"], c["cls"])][c["backend"]].append((c["rep"], c["secs"], c["status"]))
+        arms[key_of(c["lane"], c["scale"], c["workload"], c["cls"])][c["backend"]].append(
+            (c["rep"], c["secs"], c["status"])
+        )
     caps, over, timeouts = {}, [], []
     for key in sorted(arms):
         lane, scale, wl, cls = key.split("|")
@@ -115,16 +119,29 @@ def compute(cells):
                 med[be] = statistics.median(ok)
             first = [st for r, _, st in sorted(reps) if r == 1]
             if first and first[0].startswith("timeout_after_"):
-                timeouts.append(dict(lane=lane, scale=scale, backend=be, workload=wl, cls=cls, cap_s=int(first[0].rsplit("_", 1)[1].rstrip("s"))))
+                timeouts.append(
+                    dict(
+                        lane=lane,
+                        scale=scale,
+                        backend=be,
+                        workload=wl,
+                        cls=cls,
+                        cap_s=int(first[0].rsplit("_", 1)[1].rstrip("s")),
+                    )
+                )
         arc = [m for b, m in med.items() if is_arcadedb(b)]
         if not arc:
             continue  # no ArcadeDB reference, no rule for the cell
         ref_arc, ref_med = max(arc), statistics.median(list(med.values()))
         cap = int(round(max(FLOOR_S, K * max(ref_arc, ref_med))))
-        caps[key] = dict(cap_s=cap, arcadedb_max_median_s=round(ref_arc, 1), engine_median_s=round(ref_med, 1), n_engines=len(med))
+        caps[key] = dict(
+            cap_s=cap, arcadedb_max_median_s=round(ref_arc, 1), engine_median_s=round(ref_med, 1), n_engines=len(med)
+        )
         for be, m in sorted(med.items()):
             if not is_arcadedb(be) and m > cap:
-                over.append(dict(lane=lane, scale=scale, backend=be, workload=wl, cls=cls, median_s=round(m, 1), cap_s=cap))
+                over.append(
+                    dict(lane=lane, scale=scale, backend=be, workload=wl, cls=cls, median_s=round(m, 1), cap_s=cap)
+                )
     return dict(
         rule=dict(k=K, floor_s=FLOOR_S, decision=DECISION),
         caps=caps,
@@ -197,16 +214,25 @@ def larger_scales(lane, scale):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--status", required=True)
-    ap.add_argument("--from-line", type=int, default=1, help="1-based first line of the log to read (pass 1 starts at the qP01 START line)")
+    ap.add_argument(
+        "--from-line",
+        type=int,
+        default=1,
+        help="1-based first line of the log to read (pass 1 starts at the qP01 START line)",
+    )
     ap.add_argument("--out", default=str(RULE_JSON))
-    ap.add_argument("--pin", default="d36b4ca3a", help="the engine pin of the pass-1 rows (export_web reads the data only for it)")
+    ap.add_argument(
+        "--pin", default="d36b4ca3a", help="the engine pin of the pass-1 rows (export_web reads the data only for it)"
+    )
     a = ap.parse_args(argv)
     lines = pathlib.Path(a.status).read_text(errors="replace").splitlines()[a.from_line - 1 :]
     cells = parse_cells(lines, known_backends())
     data = compute(cells)
     data["rule"].update(pin=a.pin, source="pass-1 cell lines of the bench host's STATUS.txt", cell_runs=len(cells))
     pathlib.Path(a.out).write_text(json.dumps(data, indent=0, sort_keys=True) + "\n")
-    print(f"{len(cells)} cell runs, {len(data['caps'])} capped cells, {len(data['over_rule'])} over the rule, {len(data['timeouts'])} timeouts -> {a.out}")
+    print(
+        f"{len(cells)} cell runs, {len(data['caps'])} capped cells, {len(data['over_rule'])} over the rule, {len(data['timeouts'])} timeouts -> {a.out}"
+    )
 
 
 if __name__ == "__main__":

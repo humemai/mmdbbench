@@ -78,7 +78,18 @@ def build():
                 }
             },
         ],
-        ["l_returnflag", "l_linestatus", "sum_qty", "sum_base_price", "sum_disc_price", "sum_charge", "avg_qty", "avg_price", "avg_disc", "count_order"],
+        [
+            "l_returnflag",
+            "l_linestatus",
+            "sum_qty",
+            "sum_base_price",
+            "sum_disc_price",
+            "sum_charge",
+            "avg_qty",
+            "avg_price",
+            "avg_disc",
+            "count_order",
+        ],
         False,
         ["'1998-12-01'", "interval '90' day"],
     )
@@ -118,12 +129,33 @@ def build():
         "customer",
         [
             {"$match": {"c_mktsegment": "BUILDING"}},
-            *join("orders", "c_custkey", "o_custkey", "o", pipeline=[{"$match": {"o_orderdate": {"$lt": "1995-03-15"}}}]),
-            *join("lineitem", "o.o_orderkey", "l_orderkey", "l", pipeline=[{"$match": {"l_shipdate": {"$gt": "1995-03-15"}}}]),
-            {"$group": {"_id": {"k": "$o.o_orderkey", "d": "$o.o_orderdate", "p": "$o.o_shippriority"}, "revenue": {"$sum": rev("l.")}}},
+            *join(
+                "orders", "c_custkey", "o_custkey", "o", pipeline=[{"$match": {"o_orderdate": {"$lt": "1995-03-15"}}}]
+            ),
+            *join(
+                "lineitem",
+                "o.o_orderkey",
+                "l_orderkey",
+                "l",
+                pipeline=[{"$match": {"l_shipdate": {"$gt": "1995-03-15"}}}],
+            ),
+            {
+                "$group": {
+                    "_id": {"k": "$o.o_orderkey", "d": "$o.o_orderdate", "p": "$o.o_shippriority"},
+                    "revenue": {"$sum": rev("l.")},
+                }
+            },
             {"$sort": {"revenue": -1, "_id.d": 1}},
             {"$limit": 10},
-            {"$project": {"_id": 0, "l_orderkey": "$_id.k", "revenue": 1, "o_orderdate": "$_id.d", "o_shippriority": "$_id.p"}},
+            {
+                "$project": {
+                    "_id": 0,
+                    "l_orderkey": "$_id.k",
+                    "revenue": 1,
+                    "o_orderdate": "$_id.d",
+                    "o_shippriority": "$_id.p",
+                }
+            },
         ],
         ["l_orderkey", "revenue", "o_orderdate", "o_shippriority"],
         False,
@@ -139,7 +171,11 @@ def build():
                 "o_orderkey",
                 "l_orderkey",
                 "l",
-                pipeline=[{"$match": {"$expr": {"$lt": ["$l_commitdate", "$l_receiptdate"]}}}, {"$limit": 1}, {"$project": {"_id": 1}}],
+                pipeline=[
+                    {"$match": {"$expr": {"$lt": ["$l_commitdate", "$l_receiptdate"]}}},
+                    {"$limit": 1},
+                    {"$project": {"_id": 1}},
+                ],
             ),
             {"$match": {"$expr": {"$gt": [{"$size": "$l"}, 0]}}},
             {"$group": {"_id": "$o_orderpriority", "order_count": {"$sum": 1}}},
@@ -157,7 +193,13 @@ def build():
             {"$match": {"r_name": "ASIA"}},
             *join("nation", "r_regionkey", "n_regionkey", "n"),
             *join("customer", "n.n_nationkey", "c_nationkey", "c"),
-            *join("orders", "c.c_custkey", "o_custkey", "o", pipeline=[{"$match": between("o_orderdate", "1994-01-01", "1995-01-01")}]),
+            *join(
+                "orders",
+                "c.c_custkey",
+                "o_custkey",
+                "o",
+                pipeline=[{"$match": between("o_orderdate", "1994-01-01", "1995-01-01")}],
+            ),
             *join("lineitem", "o.o_orderkey", "l_orderkey", "l"),
             *join("supplier", "l.l_suppkey", "s_suppkey", "s"),
             {"$match": {"$expr": {"$eq": ["$s.s_nationkey", "$n.n_nationkey"]}}},
@@ -173,7 +215,13 @@ def build():
     q[6] = (
         "lineitem",
         [
-            {"$match": {**between("l_shipdate", "1994-01-01", "1995-01-01"), "l_discount": {"$gte": 0.05, "$lte": 0.07}, "l_quantity": {"$lt": 24}}},
+            {
+                "$match": {
+                    **between("l_shipdate", "1994-01-01", "1995-01-01"),
+                    "l_discount": {"$gte": 0.05, "$lte": 0.07},
+                    "l_quantity": {"$lt": 24},
+                }
+            },
             {"$group": {"_id": None, "revenue": {"$sum": {"$multiply": ["$l_extendedprice", "$l_discount"]}}}},
         ],
         ["revenue"],
@@ -186,14 +234,37 @@ def build():
         [
             {"$match": {"n_name": {"$in": ["FRANCE", "GERMANY"]}}},
             *join("supplier", "n_nationkey", "s_nationkey", "s"),
-            *join("lineitem", "s.s_suppkey", "l_suppkey", "l", pipeline=[{"$match": {"l_shipdate": {"$gte": "1995-01-01", "$lte": "1996-12-31"}}}]),
+            *join(
+                "lineitem",
+                "s.s_suppkey",
+                "l_suppkey",
+                "l",
+                pipeline=[{"$match": {"l_shipdate": {"$gte": "1995-01-01", "$lte": "1996-12-31"}}}],
+            ),
             *join("orders", "l.l_orderkey", "o_orderkey", "o"),
             *join("customer", "o.o_custkey", "c_custkey", "c"),
             *join("nation", "c.c_nationkey", "n_nationkey", "n2"),
-            {"$match": {"$or": [{"n_name": "FRANCE", "n2.n_name": "GERMANY"}, {"n_name": "GERMANY", "n2.n_name": "FRANCE"}]}},
-            {"$group": {"_id": {"s": "$n_name", "c": "$n2.n_name", "y": year("$l.l_shipdate")}, "revenue": {"$sum": rev("l.")}}},
+            {
+                "$match": {
+                    "$or": [{"n_name": "FRANCE", "n2.n_name": "GERMANY"}, {"n_name": "GERMANY", "n2.n_name": "FRANCE"}]
+                }
+            },
+            {
+                "$group": {
+                    "_id": {"s": "$n_name", "c": "$n2.n_name", "y": year("$l.l_shipdate")},
+                    "revenue": {"$sum": rev("l.")},
+                }
+            },
             {"$sort": {"_id.s": 1, "_id.c": 1, "_id.y": 1}},
-            {"$project": {"_id": 0, "supp_nation": "$_id.s", "cust_nation": "$_id.c", "l_year": "$_id.y", "revenue": 1}},
+            {
+                "$project": {
+                    "_id": 0,
+                    "supp_nation": "$_id.s",
+                    "cust_nation": "$_id.c",
+                    "l_year": "$_id.y",
+                    "revenue": 1,
+                }
+            },
         ],
         ["supp_nation", "cust_nation", "l_year", "revenue"],
         False,
@@ -205,7 +276,13 @@ def build():
         [
             {"$match": {"p_type": "ECONOMY ANODIZED STEEL"}},
             *join("lineitem", "p_partkey", "l_partkey", "l"),
-            *join("orders", "l.l_orderkey", "o_orderkey", "o", pipeline=[{"$match": {"o_orderdate": {"$gte": "1995-01-01", "$lte": "1996-12-31"}}}]),
+            *join(
+                "orders",
+                "l.l_orderkey",
+                "o_orderkey",
+                "o",
+                pipeline=[{"$match": {"o_orderdate": {"$gte": "1995-01-01", "$lte": "1996-12-31"}}}],
+            ),
             *join("customer", "o.o_custkey", "c_custkey", "c"),
             *join("nation", "c.c_nationkey", "n_nationkey", "n1"),
             *join("region", "n1.n_regionkey", "r_regionkey", "r", pipeline=[{"$match": {"r_name": "AMERICA"}}]),
@@ -233,14 +310,21 @@ def build():
             *join("lineitem", "p_partkey", "l_partkey", "l"),
             *join("supplier", "l.l_suppkey", "s_suppkey", "s"),
             *join(
-                "partsupp", "l.l_partkey", "ps_partkey", "ps", let={"sk": "$l.l_suppkey"}, pipeline=[{"$match": {"$expr": {"$eq": ["$ps_suppkey", "$$sk"]}}}]
+                "partsupp",
+                "l.l_partkey",
+                "ps_partkey",
+                "ps",
+                let={"sk": "$l.l_suppkey"},
+                pipeline=[{"$match": {"$expr": {"$eq": ["$ps_suppkey", "$$sk"]}}}],
             ),
             *join("orders", "l.l_orderkey", "o_orderkey", "o"),
             *join("nation", "s.s_nationkey", "n_nationkey", "n"),
             {
                 "$group": {
                     "_id": {"n": "$n.n_name", "y": year("$o.o_orderdate")},
-                    "sum_profit": {"$sum": {"$subtract": [rev("l."), {"$multiply": ["$ps.ps_supplycost", "$l.l_quantity"]}]}},
+                    "sum_profit": {
+                        "$sum": {"$subtract": [rev("l."), {"$multiply": ["$ps.ps_supplycost", "$l.l_quantity"]}]}
+                    },
                 }
             },
             {"$sort": {"_id.n": 1, "_id.y": -1}},
@@ -272,7 +356,19 @@ def build():
             },
             {"$sort": {"revenue": -1}},
             {"$limit": 20},
-            {"$project": {"_id": 0, "c_custkey": "$_id", "c_name": 1, "revenue": 1, "c_acctbal": 1, "n_name": 1, "c_address": 1, "c_phone": 1, "c_comment": 1}},
+            {
+                "$project": {
+                    "_id": 0,
+                    "c_custkey": "$_id",
+                    "c_name": 1,
+                    "revenue": 1,
+                    "c_acctbal": 1,
+                    "n_name": 1,
+                    "c_address": 1,
+                    "c_phone": 1,
+                    "c_comment": 1,
+                }
+            },
         ],
         ["c_custkey", "c_name", "revenue", "c_acctbal", "n_name", "c_address", "c_phone", "c_comment"],
         False,
@@ -285,7 +381,12 @@ def build():
             {"$match": {"n_name": "GERMANY"}},
             *join("supplier", "n_nationkey", "s_nationkey", "s"),
             *join("partsupp", "s.s_suppkey", "ps_suppkey", "ps"),
-            {"$group": {"_id": "$ps.ps_partkey", "value": {"$sum": {"$multiply": ["$ps.ps_supplycost", "$ps.ps_availqty"]}}}},
+            {
+                "$group": {
+                    "_id": "$ps.ps_partkey",
+                    "value": {"$sum": {"$multiply": ["$ps.ps_supplycost", "$ps.ps_availqty"]}},
+                }
+            },
             {"$setWindowFields": {"output": {"total": {"$sum": "$value"}}}},
             {"$match": {"$expr": {"$gt": ["$value", {"$multiply": ["$total", 0.0001]}]}}},
             {"$sort": {"value": -1}},
@@ -303,15 +404,24 @@ def build():
                 "$match": {
                     "l_shipmode": {"$in": ["MAIL", "SHIP"]},
                     **between("l_receiptdate", "1994-01-01", "1995-01-01"),
-                    "$expr": {"$and": [{"$lt": ["$l_commitdate", "$l_receiptdate"]}, {"$lt": ["$l_shipdate", "$l_commitdate"]}]},
+                    "$expr": {
+                        "$and": [
+                            {"$lt": ["$l_commitdate", "$l_receiptdate"]},
+                            {"$lt": ["$l_shipdate", "$l_commitdate"]},
+                        ]
+                    },
                 }
             },
             *join("orders", "l_orderkey", "o_orderkey", "o"),
             {
                 "$group": {
                     "_id": "$l_shipmode",
-                    "high_line_count": {"$sum": {"$cond": [{"$in": ["$o.o_orderpriority", ["1-URGENT", "2-HIGH"]]}, 1, 0]}},
-                    "low_line_count": {"$sum": {"$cond": [{"$in": ["$o.o_orderpriority", ["1-URGENT", "2-HIGH"]]}, 0, 1]}},
+                    "high_line_count": {
+                        "$sum": {"$cond": [{"$in": ["$o.o_orderpriority", ["1-URGENT", "2-HIGH"]]}, 1, 0]}
+                    },
+                    "low_line_count": {
+                        "$sum": {"$cond": [{"$in": ["$o.o_orderpriority", ["1-URGENT", "2-HIGH"]]}, 0, 1]}
+                    },
                 }
             },
             {"$sort": {"_id": 1}},
@@ -330,7 +440,10 @@ def build():
                 "c_custkey",
                 "o_custkey",
                 "o",
-                pipeline=[{"$match": {"o_comment": {"$not": {"$regex": "special.*requests"}}}}, {"$project": {"_id": 1}}],
+                pipeline=[
+                    {"$match": {"o_comment": {"$not": {"$regex": "special.*requests"}}}},
+                    {"$project": {"_id": 1}},
+                ],
             ),
             {"$project": {"c_count": {"$size": "$o"}}},
             {"$group": {"_id": "$c_count", "custdist": {"$sum": 1}}},
@@ -350,7 +463,9 @@ def build():
             {
                 "$group": {
                     "_id": None,
-                    "promo": {"$sum": {"$cond": [{"$regexMatch": {"input": "$p.p_type", "regex": "^PROMO"}}, rev(), 0]}},
+                    "promo": {
+                        "$sum": {"$cond": [{"$regexMatch": {"input": "$p.p_type", "regex": "^PROMO"}}, rev(), 0]}
+                    },
                     "total": {"$sum": rev()},
                 }
             },
@@ -370,7 +485,16 @@ def build():
             {"$match": {"$expr": {"$eq": ["$total_revenue", "$max_revenue"]}}},
             *join("supplier", "_id", "s_suppkey", "s"),
             {"$sort": {"_id": 1}},
-            {"$project": {"_id": 0, "s_suppkey": "$_id", "s_name": "$s.s_name", "s_address": "$s.s_address", "s_phone": "$s.s_phone", "total_revenue": 1}},
+            {
+                "$project": {
+                    "_id": 0,
+                    "s_suppkey": "$_id",
+                    "s_name": "$s.s_name",
+                    "s_address": "$s.s_address",
+                    "s_phone": "$s.s_phone",
+                    "total_revenue": 1,
+                }
+            },
         ],
         ["s_suppkey", "s_name", "s_address", "s_phone", "total_revenue"],
         False,
@@ -380,7 +504,13 @@ def build():
     q[16] = (
         "part",
         [
-            {"$match": {"p_brand": {"$ne": "Brand#45"}, "p_type": {"$not": {"$regex": "^MEDIUM POLISHED"}}, "p_size": {"$in": [49, 14, 23, 45, 19, 3, 36, 9]}}},
+            {
+                "$match": {
+                    "p_brand": {"$ne": "Brand#45"},
+                    "p_type": {"$not": {"$regex": "^MEDIUM POLISHED"}},
+                    "p_size": {"$in": [49, 14, 23, 45, 19, 3, 36, 9]},
+                }
+            },
             *join("partsupp", "p_partkey", "ps_partkey", "ps"),
             lk(
                 "supplier",
@@ -390,8 +520,21 @@ def build():
                 pipeline=[{"$match": {"s_comment": {"$regex": "Customer.*Complaints"}}}, {"$project": {"_id": 1}}],
             ),
             {"$match": {"$expr": {"$eq": [{"$size": "$bad"}, 0]}}},
-            {"$group": {"_id": {"b": "$p_brand", "t": "$p_type", "s": "$p_size"}, "supp": {"$addToSet": "$ps.ps_suppkey"}}},
-            {"$project": {"_id": 0, "p_brand": "$_id.b", "p_type": "$_id.t", "p_size": "$_id.s", "supplier_cnt": {"$size": "$supp"}}},
+            {
+                "$group": {
+                    "_id": {"b": "$p_brand", "t": "$p_type", "s": "$p_size"},
+                    "supp": {"$addToSet": "$ps.ps_suppkey"},
+                }
+            },
+            {
+                "$project": {
+                    "_id": 0,
+                    "p_brand": "$_id.b",
+                    "p_type": "$_id.t",
+                    "p_size": "$_id.s",
+                    "supplier_cnt": {"$size": "$supp"},
+                }
+            },
             {"$sort": {"supplier_cnt": -1, "p_brand": 1, "p_type": 1, "p_size": 1}},
         ],
         ["p_brand", "p_type", "p_size", "supplier_cnt"],
@@ -474,7 +617,14 @@ def build():
         ],
         ["revenue"],
         True,
-        ["'brand#12'", "'brand#23'", "'brand#34'", "l_quantity <= 1 + 10", "l_quantity <= 20 + 10", "'deliver in person'"],
+        [
+            "'brand#12'",
+            "'brand#23'",
+            "'brand#34'",
+            "l_quantity <= 1 + 10",
+            "l_quantity <= 20 + 10",
+            "'deliver in person'",
+        ],
     )
     # Q20: potential part promotion; the correlated sum() is a lookup with let, and a part-supplier pair with no lineitem has a NULL sum, so it is dropped (size > 0)
     q[20] = (
@@ -489,11 +639,25 @@ def build():
                 "l",
                 let={"sk": "$ps.ps_suppkey"},
                 pipeline=[
-                    {"$match": {"$expr": {"$eq": ["$l_suppkey", "$$sk"]}, **between("l_shipdate", "1994-01-01", "1995-01-01")}},
+                    {
+                        "$match": {
+                            "$expr": {"$eq": ["$l_suppkey", "$$sk"]},
+                            **between("l_shipdate", "1994-01-01", "1995-01-01"),
+                        }
+                    },
                     {"$project": {"l_quantity": 1}},
                 ],
             ),
-            {"$match": {"$expr": {"$and": [{"$gt": [{"$size": "$l"}, 0]}, {"$gt": ["$ps.ps_availqty", {"$multiply": [0.5, {"$sum": "$l.l_quantity"}]}]}]}}},
+            {
+                "$match": {
+                    "$expr": {
+                        "$and": [
+                            {"$gt": [{"$size": "$l"}, 0]},
+                            {"$gt": ["$ps.ps_availqty", {"$multiply": [0.5, {"$sum": "$l.l_quantity"}]}]},
+                        ]
+                    }
+                }
+            },
             {"$group": {"_id": "$ps.ps_suppkey"}},
             *join("supplier", "_id", "s_suppkey", "s"),
             *join("nation", "s.s_nationkey", "n_nationkey", "n", pipeline=[{"$match": {"n_name": "CANADA"}}]),
@@ -510,7 +674,13 @@ def build():
         [
             {"$match": {"n_name": "SAUDI ARABIA"}},
             *join("supplier", "n_nationkey", "s_nationkey", "s"),
-            *join("lineitem", "s.s_suppkey", "l_suppkey", "l1", pipeline=[{"$match": {"$expr": {"$gt": ["$l_receiptdate", "$l_commitdate"]}}}]),
+            *join(
+                "lineitem",
+                "s.s_suppkey",
+                "l_suppkey",
+                "l1",
+                pipeline=[{"$match": {"$expr": {"$gt": ["$l_receiptdate", "$l_commitdate"]}}}],
+            ),
             *join("orders", "l1.l_orderkey", "o_orderkey", "o", pipeline=[{"$match": {"o_orderstatus": "F"}}]),
             lk(
                 "lineitem",
@@ -518,7 +688,11 @@ def build():
                 "l_orderkey",
                 "l2",
                 let={"sk": "$l1.l_suppkey"},
-                pipeline=[{"$match": {"$expr": {"$ne": ["$l_suppkey", "$$sk"]}}}, {"$limit": 1}, {"$project": {"_id": 1}}],
+                pipeline=[
+                    {"$match": {"$expr": {"$ne": ["$l_suppkey", "$$sk"]}}},
+                    {"$limit": 1},
+                    {"$project": {"_id": 1}},
+                ],
             ),
             lk(
                 "lineitem",
@@ -527,7 +701,13 @@ def build():
                 "l3",
                 let={"sk": "$l1.l_suppkey"},
                 pipeline=[
-                    {"$match": {"$expr": {"$and": [{"$ne": ["$l_suppkey", "$$sk"]}, {"$gt": ["$l_receiptdate", "$l_commitdate"]}]}}},
+                    {
+                        "$match": {
+                            "$expr": {
+                                "$and": [{"$ne": ["$l_suppkey", "$$sk"]}, {"$gt": ["$l_receiptdate", "$l_commitdate"]}]
+                            }
+                        }
+                    },
                     {"$limit": 1},
                     {"$project": {"_id": 1}},
                 ],

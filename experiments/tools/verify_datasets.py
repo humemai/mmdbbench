@@ -61,10 +61,17 @@ CHUNK = 1 << 20
 WORKERS = 4
 HF_API = "https://huggingface.co/api/datasets"
 HF_PLAIN = {"README.md", ".gitattributes", "SHA256SUMS"}  # files of the repository that SHA256SUMS does not list
-WIDTH = {"query": 4, "base": 4, "gt": 8}  # bytes per value of a vector file: float32; an answer file holds uint32 ids and float32 scores
+WIDTH = {
+    "query": 4,
+    "base": 4,
+    "gt": 8,
+}  # bytes per value of a vector file: float32; an answer file holds uint32 ids and float32 scores
 
 
-NET = {"warn": False, "tries": 4}  # --network-errors warn: a host that does not answer (timeout, reset) is a warning, an HTTP error is still a failure
+NET = {
+    "warn": False,
+    "tries": 4,
+}  # --network-errors warn: a host that does not answer (timeout, reset) is a warning, an HTTP error is still a failure
 
 
 class Report:
@@ -103,9 +110,7 @@ class Report:
 
     def finish(self, title):
         rows = "\n".join(f"| {k} | {v} |" for k, v in sorted(self.checked.items()))
-        text = (
-            f"### {title}\n\n| check | passed |\n|---|---:|\n{rows}\n\nFailures: {len(self.failures)}, warnings (host did not answer): {len(self.warnings)}\n"
-        )
+        text = f"### {title}\n\n| check | passed |\n|---|---:|\n{rows}\n\nFailures: {len(self.failures)}, warnings (host did not answer): {len(self.warnings)}\n"
         for name, what in self.failures:
             text += f"- `{name}`: {what}\n"
         for name, what in self.warnings:
@@ -236,7 +241,10 @@ def check_url(rep, f):
         try:
             st, n = last_byte(url, f["bytes"])
             if st != 206 or n != 1:
-                rep.fail(name, f"a range request for byte {f['bytes'] - 1} (the last byte of the prefix) answered HTTP {st} with {n} bytes")
+                rep.fail(
+                    name,
+                    f"a range request for byte {f['bytes'] - 1} (the last byte of the prefix) answered HTTP {st} with {n} bytes",
+                )
             else:
                 rep.ok("prefix range is satisfiable")
         except Exception as e:  # noqa: BLE001
@@ -322,7 +330,11 @@ def check_hash(rep, f):
 def cmd_hash(args):
     rep = Report()
     kinds = ("download", "range") if args.ranges else ("download",)
-    files = [f for _, f in manifest_files(load_manifest(), kinds, hashing=True) if args.min_bytes <= f["bytes"] <= args.max_bytes]
+    files = [
+        f
+        for _, f in manifest_files(load_manifest(), kinds, hashing=True)
+        if args.min_bytes <= f["bytes"] <= args.max_bytes
+    ]
     total = sum(f["bytes"] for f in files)
     print(f"hashing {len(files)} files, {total / 1e6:.1f} MB", flush=True)
     t = time.time()
@@ -449,13 +461,18 @@ def cmd_hf(args):
     repo = pin["repo"]
     info = json.loads(hf_get(f"{HF_API}/{repo}")[0])
     if info.get("private") or info.get("gated"):
-        rep.fail(f"hf:{repo}", f"the dataset is private={info.get('private')} gated={info.get('gated')}; it must be public and not gated")
+        rep.fail(
+            f"hf:{repo}",
+            f"the dataset is private={info.get('private')} gated={info.get('gated')}; it must be public and not gated",
+        )
     else:
         rep.ok("hf dataset public and not gated")
     sums_raw, _ = hf_get(hf_resolve(repo, "SHA256SUMS"))
     got = hashlib.sha256(sums_raw).hexdigest()
     if got != pin["sha256sums_sha256"]:
-        rep.fail("hf:SHA256SUMS", f"SHA-256 of the file is {got}, datasets/hf-openalex.json pins {pin['sha256sums_sha256']}")
+        rep.fail(
+            "hf:SHA256SUMS", f"SHA-256 of the file is {got}, datasets/hf-openalex.json pins {pin['sha256sums_sha256']}"
+        )
     else:
         rep.ok("SHA256SUMS equals the pin")
     try:
@@ -571,7 +588,9 @@ def cmd_tsbs(args):
     rep = Report()
     ds = [d for d in load_manifest()["datasets"] if d["id"] == args.id][0]
     pinned = re.search(r"git checkout ([0-9a-f]{40})", " ".join(ds["generate"])).group(1)
-    head = subprocess.run(["git", "-C", args.commit_dir, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    head = subprocess.run(
+        ["git", "-C", args.commit_dir, "rev-parse", "HEAD"], capture_output=True, text=True
+    ).stdout.strip()
     if head != pinned:
         rep.fail("tsbs:commit", f"the tool is built from {head or 'an unknown commit'}, the manifest pins {pinned}")
     else:
@@ -602,7 +621,11 @@ def main(argv=None):
     h = sub.add_parser("hash")
     h.add_argument("--max-bytes", type=int, required=True)
     h.add_argument("--min-bytes", type=int, default=0)
-    h.add_argument("--ranges", action="store_true", help="also the prefix files: only their byte range is downloaded (3 GB and 6 GB)")
+    h.add_argument(
+        "--ranges",
+        action="store_true",
+        help="also the prefix files: only their byte range is downloaded (3 GB and 6 GB)",
+    )
     h.set_defaults(fn=cmd_hash)
     g = sub.add_parser("hf")
     g.add_argument("--hash", choices=["none", "ids", "small", "all"], default="none")

@@ -169,7 +169,9 @@ def build(data_root, sf=SF, log=print):
     if problems:
         raise SystemExit("the stand-in disagrees with DuckDB's expected answers:\n  " + "\n  ".join(problems))
     log(f"bridge checked: 22 queries, two forms each, equal to the expected answers of DuckDB at SF {sf}")
-    rels = [f"data/{t}.tbl" for t in tpch.LOAD_ORDER] + [f"updates/{f}" for f in sorted(os.listdir(os.path.join(data_root, "updates")))]
+    rels = [f"data/{t}.tbl" for t in tpch.LOAD_ORDER] + [
+        f"updates/{f}" for f in sorted(os.listdir(os.path.join(data_root, "updates")))
+    ]
     rels += [f"queries-validation/q{n}.sql" for n in range(1, 23)]
     man = core.make_manifest(data_root, rels)
     man.update({"dataset": DATASET, "scale": f"tpch_sf{sf}"})
@@ -190,7 +192,10 @@ def _answer_rows(text):
 def check_bridge(cx, qdir, sf):
     """Problems (empty is fine): for every query, the lane's own reading of the file (`load_queries`, `apply_form`) answers like `tpch_answers()` in the DuckDB
     class's first form and in the date-folding form."""
-    want = {n: _answer_rows(a) for n, a in cx.execute("select query_nr, answer from tpch_answers() where scale_factor = ?", [sf]).fetchall()}
+    want = {
+        n: _answer_rows(a)
+        for n, a in cx.execute("select query_nr, answer from tpch_answers() where scale_factor = ?", [sf]).fetchall()
+    }
     qs = tpch.load_queries(qdir)
     out = []
     for n in range(1, 23):
@@ -199,7 +204,9 @@ def check_bridge(cx, qdir, sf):
             try:
                 rows = None
                 for s in stmts:
-                    got = cx.execute(s).fetchall() if s.lstrip().lower().startswith(("select", "with")) else cx.execute(s)
+                    got = (
+                        cx.execute(s).fetchall() if s.lstrip().lower().startswith(("select", "with")) else cx.execute(s)
+                    )
                     rows = got if isinstance(got, list) else rows
             except Exception as e:
                 out.append(f"q{n} [{form}]: {type(e).__name__}: {str(e)[:200]}")

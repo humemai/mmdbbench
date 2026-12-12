@@ -14,7 +14,11 @@ import report  # noqa: E402,F401
 def test_parse_fdatasync_with_path():
     ev = audit.parse_line("2383455 1796382432.302731 fdatasync(7</data/db/pg_wal/000000010000000000000001>) = 0\n")
     assert ev["kind"] == "call" and ev["name"] == "fdatasync" and ev["pid"] == 2383455
-    assert ev["path"] == "/data/db/pg_wal/000000010000000000000001" and ev["ret"] == 0 and abs(ev["ts"] - 1796382432.302731) < 1e-6
+    assert (
+        ev["path"] == "/data/db/pg_wal/000000010000000000000001"
+        and ev["ret"] == 0
+        and abs(ev["ts"] - 1796382432.302731) < 1e-6
+    )
 
 
 def test_parse_unfinished_and_resumed_count_once():
@@ -112,11 +116,27 @@ def test_report_table_and_summary_cover_a_result_file():
             "deployment": "server, native under bwrap",
             "calls_per_commit": 1.0,
             "windows": {
-                "commits": {"counts": {"fdatasync": 1000}, "dsync_writes": 0, "synced_files": {"/data/db/pg_wal/N": {"fdatasync": 1000}}, "dsync_files": {}}
+                "commits": {
+                    "counts": {"fdatasync": 1000},
+                    "dsync_writes": 0,
+                    "synced_files": {"/data/db/pg_wal/N": {"fdatasync": 1000}},
+                    "dsync_files": {},
+                }
             },
-            "verdict": {"reading": "at least one per commit", "background_per_commit": 0.0, "calls_in_the_2s_after_the_last_commit": 0},
+            "verdict": {
+                "reading": "at least one per commit",
+                "background_per_commit": 0.0,
+                "calls_in_the_2s_after_the_last_commit": 0,
+            },
         },
-        {"engine": "redis", "version_pinned": "8.12.0", "variant": "default", "class": "default", "deployment": "server", "error": "boom | pipe"},
+        {
+            "engine": "redis",
+            "version_pinned": "8.12.0",
+            "variant": "default",
+            "class": "default",
+            "deployment": "server",
+            "error": "boom | pipe",
+        },
     ]
     t = report.table(rows)
     assert "fdatasync 1000" in t and "`/data/db/pg_wal/N` 1000" in t and "not measured" in t and "boom / pipe" in t
@@ -132,7 +152,15 @@ def test_bounded_tables_of_the_design_are_the_generated_ones():
     assert block == report.bounded_tables(report.load(), report.load_kills())
     # every engine row names a window and a source, and no window is left empty
     for name, key, setting, rb, window, fits, kill, flag, src in report.BOUNDED:
-        assert name and setting and rb and window and fits in ("yes", "no", "not verified", "not applicable") and kill and src, name
+        assert (
+            name
+            and setting
+            and rb
+            and window
+            and fits in ("yes", "no", "not verified", "not applicable")
+            and kill
+            and src
+        ), name
 
 
 def test_result_files_use_the_engine_labels_and_the_registry_names():
@@ -171,4 +199,6 @@ def test_the_measured_table_of_the_audit_page_is_the_generated_one():
     assert page.count(report.BEGIN) == 1 and page.count(report.END) == 1
     block = page.split(report.BEGIN)[1].split(report.END)[0].strip()
     rows = report.load()
-    assert block == "### Strict setting per engine\n\n" + report.summary(rows) + "\n\n### Every measured variant\n\n" + report.table(rows)
+    assert block == "### Strict setting per engine\n\n" + report.summary(
+        rows
+    ) + "\n\n### Every measured variant\n\n" + report.table(rows)

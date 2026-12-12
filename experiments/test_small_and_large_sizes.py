@@ -19,7 +19,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 os.environ.setdefault("BENCH_RESULTS_DIR", tempfile.mkdtemp(prefix="small-and-large-"))
-os.environ.setdefault("BENCH_ONLY_LANES", "l2,l3d")  # the exporter refuses to load without the E4 overlay unless the lanes are scoped
+os.environ.setdefault(
+    "BENCH_ONLY_LANES", "l2,l3d"
+)  # the exporter refuses to load without the E4 overlay unless the lanes are scoped
 import export_web as EW  # noqa: E402
 import page_check as PC  # noqa: E402
 
@@ -92,7 +94,9 @@ def test_a_row_says_small_or_large_and_its_label_starts_with_the_word():
         ("large", "Large: SF10 (66k people, 1.9M friendships)"),
         ("small", "Small: SF1 (10k people, 181k friendships)"),
     ], rows
-    assert rows[0]["size_corpus"] == "SF1 (10k people, 181k friendships)"  # the corpus alone, as the sentences under the table say it
+    assert (
+        rows[0]["size_corpus"] == "SF1 (10k people, 181k friendships)"
+    )  # the corpus alone, as the sentences under the table say it
     sizes = payload["tables"][0]["sizes"]
     assert [(s["id"], s["class"], s["rows"]) for s in sizes] == [("sf1", "small", 2), ("sf10", "large", 1)], sizes
     EW._classify_sizes(payload)  # a second pass adds no second word
@@ -106,9 +110,12 @@ def test_graph_analytics_says_its_large_size_is_not_run():
     assert table["entries"][0]["scale_label"].startswith("Small: SF1, full network ("), table["entries"][0]
     want = NOT_RUN.format("the full SF10 network")
     assert want in table["conditions"], table["conditions"]
-    assert {"id": None, "class": "large", "label": "Large: the full SF10 network", "rows": 0} in table["sizes"], table["sizes"]
+    assert {"id": None, "class": "large", "label": "Large: the full SF10 network", "rows": 0} in table["sizes"], table[
+        "sizes"
+    ]
     assert any(
-        g["text"] == want and EW.LARGE_RUN_YEAR in g["values"] and EW.LARGE_RUN_HOST in g["values"] for g in EW._GENERATED
+        g["text"] == want and EW.LARGE_RUN_YEAR in g["values"] and EW.LARGE_RUN_HOST in g["values"]
+        for g in EW._GENERATED
     )  # generated, with the year and the host as its values
 
 
@@ -118,18 +125,33 @@ def test_a_large_size_without_rows_is_said_and_a_withheld_one_is_not():
     assert NOT_RUN.format(EW.scale_label("l3d", "deep10m")) in table["conditions"], table["conditions"]
     assert [(s["id"], s["rows"]) for s in table["sizes"]] == [("small", 1), ("deep10m", 0)], table["sizes"]
     withheld = _classified(_table("l3d", [_row("small", "1M vectors")], withheld_scales=["deep10m"]))["tables"][0]
-    assert not [c for c in withheld["conditions"] if "no rows yet" in c], withheld["conditions"]  # "Not shown" says it, with its reason
+    assert not [c for c in withheld["conditions"] if "no rows yet" in c], withheld[
+        "conditions"
+    ]  # "Not shown" says it, with its reason
 
 
 def test_an_extra_size_stays_on_the_table_and_is_named():
     sparse = _table("l3s", [_row(sid, EW.scale_label("l3s", sid)) for sid in ("tiny", "small", "medium")])
     table = _classified(sparse)["tables"][0]
-    assert [e["scale_label"] for e in table["entries"]] == ["Extra: 100k vectors", "Small: 1M vectors", "Large: 8.84M vectors"], table["entries"]
-    assert "Beside its small and its large size, this table has an extra size: 100k vectors." in table["conditions"], table["conditions"]
+    assert [e["scale_label"] for e in table["entries"]] == [
+        "Extra: 100k vectors",
+        "Small: 1M vectors",
+        "Large: 8.84M vectors",
+    ], table["entries"]
+    assert "Beside its small and its large size, this table has an extra size: 100k vectors." in table["conditions"], (
+        table["conditions"]
+    )
 
 
 def test_each_table_names_the_arcadedb_version_of_its_rows_by_size():
-    dense = _table("l3d", [_row("small", "1M vectors", version=NEW), _row("deep10m", "9.99M vectors"), _row("small", "1M vectors", arcadedb=False)])
+    dense = _table(
+        "l3d",
+        [
+            _row("small", "1M vectors", version=NEW),
+            _row("deep10m", "9.99M vectors"),
+            _row("small", "1M vectors", arcadedb=False),
+        ],
+    )
     payload = _classified(dense)
     want = f"Engine version of the ArcadeDB rows: small size, {EW.FINAL_SMALL_RELEASE}; large size, 26.11.1."
     assert want in payload["tables"][0]["conditions"], payload["tables"][0]["conditions"]
@@ -137,16 +159,22 @@ def test_each_table_names_the_arcadedb_version_of_its_rows_by_size():
     first = payload["conditions"][0]
     assert first.startswith("Every table measured on a dataset has a small size and a large size"), first
     assert f"The small sizes are measured on ArcadeDB {EW.FINAL_SMALL_RELEASE}." in first, first
-    assert "The large rows are from the ArcadeDB 26.11.1 campaign" in first and first.endswith("planned for 2027."), first
+    assert "The large rows are from the ArcadeDB 26.11.1 campaign" in first and first.endswith("planned for 2027."), (
+        first
+    )
     assert payload["conditions"][1:] == ["A condition that was there before."], payload["conditions"]
     # The same paragraph says what the small sizes cannot show, with no number and no engine in it; "about ten times" is the lanes' own ratio.
     limits = EW.SMALL_SIZE_LIMITS
     assert limits in first and "do not show" in limits and "the large sizes are for that" in limits, first
-    assert not any(ch.isdigit() for ch in limits) and not any(name in limits for name in set(EW.DISPLAY_NAMES.values())), limits
+    assert not any(ch.isdigit() for ch in limits) and not any(
+        name in limits for name in set(EW.DISPLAY_NAMES.values())
+    ), limits
     from e2_hybrid import SCALE_PRODUCTS
     from l4_tsbs import SCALE_POINTS
 
-    assert SCALE_PRODUCTS["e2_500k"] == 10 * SCALE_PRODUCTS["e2"] and SCALE_POINTS["ts1000"] == 10 * SCALE_POINTS["ts100"]
+    assert (
+        SCALE_PRODUCTS["e2_500k"] == 10 * SCALE_PRODUCTS["e2"] and SCALE_POINTS["ts1000"] == 10 * SCALE_POINTS["ts100"]
+    )
     # Before the rerun lands both sizes are the old release, and the paragraph says what the final numbers will be.
     before = _classified(GRAPH)["conditions"][0]
     assert (
@@ -159,8 +187,14 @@ def test_a_table_without_corpus_sizes_carries_no_class_and_an_unknown_size_is_re
     durability = _table("durability", [_row("doc_insert", "one record inserted (documents)")])
     payload = _classified(durability)
     row = payload["tables"][0]["entries"][0]
-    assert row["size_class"] is None and row["scale_label"] == "one record inserted (documents)" and "size_corpus" not in row, row
-    assert payload["tables"][0]["sizes"] == [] and payload["conditions"] == ["A condition that was there before."], payload
+    assert (
+        row["size_class"] is None
+        and row["scale_label"] == "one record inserted (documents)"
+        and "size_corpus" not in row
+    ), row
+    assert payload["tables"][0]["sizes"] == [] and payload["conditions"] == ["A condition that was there before."], (
+        payload
+    )
     try:
         _classified(_table("l3d", [_row("huge", "99M vectors")]))
     except SystemExit as exc:
@@ -169,16 +203,22 @@ def test_a_table_without_corpus_sizes_carries_no_class_and_an_unknown_size_is_re
         raise AssertionError("a size with no class reached the page")
     # The time-series table's `scale` is the printed corpus, so its rows name the lane's size id beside it.
     series = _classified(_table("l4", [_row("2.59M points", "2.59M points", size_id="ts100")]))["tables"][0]
-    assert series["entries"][0]["size_class"] == "small" and series["entries"][0]["scale_label"] == "Small: 2.59M points", series["entries"]
+    assert (
+        series["entries"][0]["size_class"] == "small" and series["entries"][0]["scale_label"] == "Small: 2.59M points"
+    ), series["entries"]
 
 
 def test_every_number_in_the_new_sentences_has_a_source():
     sparse = _table("l3s", [_row(sid, EW.scale_label("l3s", sid)) for sid in ("tiny", "small")])
     payload = _classified(GRAPH, ANALYTICS, sparse, _table("l3d", [_row("small", "1M vectors", version=NEW)]))
-    payload["conditions"] = payload["conditions"][:1]  # the paragraph alone: the sentence typed for this test has no registry entry
+    payload["conditions"] = payload["conditions"][
+        :1
+    ]  # the paragraph alone: the sentence typed for this test has no registry entry
     payload["condition_provenance"] = {"generated": list(EW._GENERATED)}
     assert sum(len(t["conditions"]) for t in payload["tables"]) >= 7, [t["conditions"] for t in payload["tables"]]
-    assert PC._check_conditions(payload, []) == 0  # the gate the publish runs: generated, and no number without a source
+    assert (
+        PC._check_conditions(payload, []) == 0
+    )  # the gate the publish runs: generated, and no number without a source
 
 
 if __name__ == "__main__":

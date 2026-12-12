@@ -91,8 +91,12 @@ def test_neither_jvm_sentence_names_or_quotes_a_native_build(split):
     before = copy.deepcopy(table)
     text = split._jvm_memory_note(table)
     assert "native build" not in text, text
-    assert text.startswith("ArcadeDB (server, JVM build) runs on a JVM, and for it this column is close to the heap it was given"), text
-    assert "ArcadeDB (server, JVM build)'s 3.00 GiB here is about 38 per cent of its 8g heap" in text, text  # the example is a JVM cell
+    assert text.startswith(
+        "ArcadeDB (server, JVM build) runs on a JVM, and for it this column is close to the heap it was given"
+    ), text
+    assert "ArcadeDB (server, JVM build)'s 3.00 GiB here is about 38 per cent of its 8g heap" in text, (
+        text
+    )  # the example is a JVM cell
     assert "ArcadeDB (embedded, JVM build) runs on a JVM too, but it starts with no initial heap size" in text, text
     assert table == before  # a sentence, never a figure
     assert all("native build" not in v for rec in split._GENERATED if rec["text"] == text for v in rec["values"])
@@ -130,7 +134,10 @@ def test_the_cpu_baseline_sentence_names_each_baseline_once(split):
     ) in note, note
     assert note.count("native server image") == 1 and note.count("native wheel") == 1
     (rec,) = [r for r in split._GENERATED if r["text"] == note]
-    assert rec["values"] == ["-march=x86-64-v3", "-march=compatibility"]  # read from the rows, and what the page check pins
+    assert rec["values"] == [
+        "-march=x86-64-v3",
+        "-march=compatibility",
+    ]  # read from the rows, and what the page check pins
 
 
 def test_the_cpu_baseline_sentence_without_a_wheel_row(split, monkeypatch):
@@ -138,4 +145,7 @@ def test_the_cpu_baseline_sentence_without_a_wheel_row(split, monkeypatch):
     table = _table()
     split._disclose_server_builds([table])
     (note,) = table["conditions"]
-    assert "the native server image is compiled with -march=x86-64-v3, and the JVM server" in note and "native wheel" not in note, note
+    assert (
+        "the native server image is compiled with -march=x86-64-v3, and the JVM server" in note
+        and "native wheel" not in note
+    ), note

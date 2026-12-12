@@ -68,7 +68,12 @@ class HttpDb:
 
 def server_cmd(rq, root, command):
     r = rq.post(f"{root}/api/v1/server", json={"command": command}, timeout=900)
-    if r.status_code >= 400 and "already" not in r.text and "not exist" not in r.text and "does not exist" not in r.text:
+    if (
+        r.status_code >= 400
+        and "already" not in r.text
+        and "not exist" not in r.text
+        and "does not exist" not in r.text
+    ):
         r.raise_for_status()
     return r
 
@@ -97,7 +102,10 @@ def build(db, situation, n):
         L._bulk(db, "CREATE VERTEX P SET id = %d", n)
         for i in range(n):
             for f in range(1, 5):
-                db.command("sql", f"CREATE EDGE E FROM (SELECT FROM P WHERE id = {i}) TO (SELECT FROM P WHERE id = {(i + f * 7919) % n})")
+                db.command(
+                    "sql",
+                    f"CREATE EDGE E FROM (SELECT FROM P WHERE id = {i}) TO (SELECT FROM P WHERE id = {(i + f * 7919) % n})",
+                )
         db.commit()
         c("sql", "DROP INDEX `P[id]`")
         if situation == "graph_gav":
@@ -252,7 +260,9 @@ def main(args):
     # Asserted, not read back: this is the HTTP client, and the server exposes
     # no read-back for txWalFlush. runner.py records what it set on the server
     # as durability_server_flags (DECISIONS #81, #90).
-    bench_common.stamp_durability(out, bench_common.at_class(bench_common.DURABILITY_ARCADEDB) + bench_common.ARCADE_SERVER_DURABILITY_NOTE)
+    bench_common.stamp_durability(
+        out, bench_common.at_class(bench_common.DURABILITY_ARCADEDB) + bench_common.ARCADE_SERVER_DURABILITY_NOTE
+    )
     out["instrument"] = bench_common.INSTRUMENT
     # DECISIONS #89: this lane IS the cold measurement, and says so rather than
     # leaving a cold/warm pair blank.
@@ -268,7 +278,11 @@ def main(args):
     server_cmd(rq, root, f"close database {DB}").raise_for_status()
     for mode in L.MODES:
         o, c, w = measure(rq, root, db, args.workload, mode)
-        out[f"{mode}_open_ms"], out[f"{mode}_close_ms"], out[f"{mode}_action_ms"] = round(o, 3), round(c, 3), round(w, 3)
+        out[f"{mode}_open_ms"], out[f"{mode}_close_ms"], out[f"{mode}_action_ms"] = (
+            round(o, 3),
+            round(c, 3),
+            round(w, 3),
+        )
         out[f"{mode}_session_ms"] = round(o + w + c, 3)
     # THE READ'S ANSWER (#88), after the cycles have run: the embedded and
     # served arms of this lane must agree on it.
@@ -282,7 +296,9 @@ def main(args):
         bench_common.record_result(out, "lifecycle_read", _LAST_READ["rows"])
         out["lifecycle_read_situation"] = _LAST_READ["situation"]
     else:
-        bench_common.record_unexpressible(out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran")
+        bench_common.record_unexpressible(
+            out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran"
+        )
     out["close_over_budget"] = out.get("clean_close_ms", 0) > 100.0
     server_cmd(rq, root, f"open database {DB}")
     # THE JPYPE THIS PROCESS RAN (CAMPAIGN 7 row 73): empty when the arm never imported it
@@ -290,4 +306,9 @@ def main(args):
     out.update(bench_common.jpype_fields())
     with open(args.out, "w") as f:
         json.dump(out, f)
-    print(json.dumps({k: v for k, v in out.items() if k.endswith("_session_ms") or k in ("build_s", "first_open_server_ms")}), flush=True)
+    print(
+        json.dumps(
+            {k: v for k, v in out.items() if k.endswith("_session_ms") or k in ("build_s", "first_open_server_ms")}
+        ),
+        flush=True,
+    )

@@ -106,7 +106,9 @@ def test_verify_inputs_finds_a_changed_missing_and_resized_file(tmp_path):
     m["files"]["c.tbl"] = {"bytes": 1, "sha256": "0" * 64}
     probs = core.verify_inputs(str(tmp_path), m)
     assert (
-        any("a.tbl" in p and "SHA-256" in p for p in probs) and any("b.tbl" in p and "bytes" in p for p in probs) and any("missing c.tbl" in p for p in probs)
+        any("a.tbl" in p and "SHA-256" in p for p in probs)
+        and any("b.tbl" in p and "bytes" in p for p in probs)
+        and any("missing c.tbl" in p for p in probs)
     )
 
 
@@ -120,7 +122,11 @@ def test_answer_file_and_tolerance_rules():
     assert core.rows_equal([("A", "F", 37734107.0, 1478494), ("N", "O", 74476040.0, 3004998)], ref)[0] is False
     assert core.rows_equal(list(reversed(ok)), ref) == (True, "order_tied")
     assert core.rows_equal(ok[:1], ref)[0] is False
-    assert core.cell_equal(3.0, "3") and core.cell_equal("13", 13) and core.cell_equal("1996-01-01", __import__("datetime").date(1996, 1, 1))
+    assert (
+        core.cell_equal(3.0, "3")
+        and core.cell_equal("13", 13)
+        and core.cell_equal("1996-01-01", __import__("datetime").date(1996, 1, 1))
+    )
     assert not core.cell_equal(None, "0") and core.cell_equal(None, None)
 
 
@@ -132,7 +138,9 @@ def test_q17_takes_the_specification_value_while_the_kit_file_is_off(tmp_path):
     assert ans[17] == [["348406.05"]] and ans[1] == [["1"]]
     exact = 2438842.38 / 7  # the exact result on the SF1 data: 348406.0542857...
     assert core.rows_equal([(exact,)], ans[17])[0] is True
-    assert core.rows_equal([(exact,)], [["348406.02"]])[0] is False  # the old comparison: the three engines were all `wrong`
+    assert (
+        core.rows_equal([(exact,)], [["348406.02"]])[0] is False
+    )  # the old comparison: the three engines were all `wrong`
     (tmp_path / "q17.out").write_text("avg_yearly\n348406.05\n")
     assert tpch.answers(str(tmp_path))[17] == [["348406.05"]]
     (tmp_path / "q17.out").write_text("avg_yearly\n1.00\n")
@@ -192,7 +200,9 @@ def test_verdicts_follow_the_registered_order():
 
 def test_a_throughput_index_has_its_sign_turned():
     assert core.run_index({"ops_per_s": 100.0}) == pytest.approx(-math.log(100.0))
-    assert core.run_index({"median_ms": 5.0, "ops_per_s": 200.0}) == pytest.approx((math.log(5.0) - math.log(200.0)) / 2)
+    assert core.run_index({"median_ms": 5.0, "ops_per_s": 200.0}) == pytest.approx(
+        (math.log(5.0) - math.log(200.0)) / 2
+    )
     assert core.run_index({"median_ms": 0.0}) is None
 
 
@@ -213,9 +223,23 @@ def _stats(n, seed=1, oltp_every=3):
 
     def cid(i):
         e = ("sqlite", "duckdb")[i % 2]
-        return f"{e}/table_oltp/tpch_small/w{i:02d}@bounded" if i % oltp_every == 0 else f"{e}/table_olap/tpch_small/q{i:02d}@-"
+        return (
+            f"{e}/table_oltp/tpch_small/w{i:02d}@bounded"
+            if i % oltp_every == 0
+            else f"{e}/table_olap/tpch_small/q{i:02d}@-"
+        )
 
-    return [{"id": cid(i), "rss": 100.0 + r.random(), "io_rate": r.random(), "cores": r.random(), "heat": r.random(), "wall": 0.2 + i * 0.1} for i in range(n)]
+    return [
+        {
+            "id": cid(i),
+            "rss": 100.0 + r.random(),
+            "io_rate": r.random(),
+            "cores": r.random(),
+            "heat": r.random(),
+            "wall": 0.2 + i * 0.1,
+        }
+        for i in range(n)
+    ]
 
 
 @pytest.mark.parametrize("n,seed", [(87, 1), (87, core.SEED), (50, 3), (25, 4)])
@@ -223,11 +247,17 @@ def test_schedule_holds_what_the_shared_queue_is_built_from(n, seed):
     s = core.build_schedule(_stats(n), seed)
     assert core.schedule_check(s) == []
     assert s == core.build_schedule(_stats(n), seed)  # the same seed gives the same schedule
-    assert "units" not in s and "drift_cells" not in s  # no anchors, no drift checks: the pass is the queue (PREREG-vector-lane.md section 12)
+    assert (
+        "units" not in s and "drift_cells" not in s
+    )  # no anchors, no drift checks: the pass is the queue (PREREG-vector-lane.md section 12)
     aa = s["aa"]
     assert aa["copy"] == aa["cell"] + core.AA_SUFFIX and aa["cell"] in s["needed"] and aa["copy"] in s["needed"]
-    assert set(s["needed"].values()) == {5} and len(s["needed"]) == n + 1  # every cell needs 5 valid runs, the control cell is queued twice
-    assert s["cells"][aa["cell"]]["wall"] == min(c["wall"] for k, c in s["cells"].items() if not k.endswith(core.AA_SUFFIX))  # the cheapest cell
+    assert (
+        set(s["needed"].values()) == {5} and len(s["needed"]) == n + 1
+    )  # every cell needs 5 valid runs, the control cell is queued twice
+    assert s["cells"][aa["cell"]]["wall"] == min(
+        c["wall"] for k, c in s["cells"].items() if not k.endswith(core.AA_SUFFIX)
+    )  # the cheapest cell
 
 
 def _mixed(shift_copy=1.0, n=5, trend=1.0):
@@ -238,10 +268,29 @@ def _mixed(shift_copy=1.0, n=5, trend=1.0):
         w = f"q{i:02d}"
         for j in range(n + 1):
             t += 1.0
-            rows.append(_row(w, "parallel", 50.0 * (1 + i) * math.exp(rng.gauss(0, 0.004)) * trend**j, t0=t, engine_version="sqlite 3"))
+            rows.append(
+                _row(
+                    w,
+                    "parallel",
+                    50.0 * (1 + i) * math.exp(rng.gauss(0, 0.004)) * trend**j,
+                    t0=t,
+                    engine_version="sqlite 3",
+                )
+            )
     for j in range(n):
         t += 1.0
-        rows.append(dict(_row("q00", "parallel", 50.0 * shift_copy * math.exp(rng.gauss(0, 0.004)), t0=t, engine_version="sqlite 3"), aa_copy=True))
+        rows.append(
+            dict(
+                _row(
+                    "q00",
+                    "parallel",
+                    50.0 * shift_copy * math.exp(rng.gauss(0, 0.004)),
+                    t0=t,
+                    engine_version="sqlite 3",
+                ),
+                aa_copy=True,
+            )
+        )
     return rows
 
 
@@ -249,14 +298,24 @@ def test_a_cell_is_read_by_its_first_five_valid_runs_and_has_no_verdict():
     v = analyze.verdicts(_mixed())
     assert set(v["cells"]) == {f"sqlite/table_olap/tpch_small/q{i:02d}@-" for i in range(6)}  # the copy is not a cell
     c = v["cells"]["sqlite/table_olap/tpch_small/q00@-"]
-    assert c["n"] == 5 and c["n_valid"] == 6 and not c["short"] and "verdict" not in c and c["median_ms"]["geomean"] == pytest.approx(50.0, rel=0.02)
+    assert (
+        c["n"] == 5
+        and c["n_valid"] == 6
+        and not c["short"]
+        and "verdict" not in c
+        and c["median_ms"]["geomean"] == pytest.approx(50.0, rel=0.02)
+    )
     few = [r for r in _mixed() if r["workload"] != "q03" or r["t0"] < 23.0]  # q03 keeps 4 of its 6 runs
     assert analyze.verdicts(few)["cells"]["sqlite/table_olap/tpch_small/q03@-"]["short"]
 
 
 def test_the_a_a_control_passes_for_equal_copies_and_fails_for_a_shifted_copy():
     v = analyze.verdicts(_mixed())
-    assert v["aa"]["cell"] == "sqlite/table_olap/tpch_small/q00@-" and v["aa"]["copy"].endswith(core.AA_SUFFIX) and v["aa"]["verdict"] == "PASS"
+    assert (
+        v["aa"]["cell"] == "sqlite/table_olap/tpch_small/q00@-"
+        and v["aa"]["copy"].endswith(core.AA_SUFFIX)
+        and v["aa"]["verdict"] == "PASS"
+    )
     assert "A/A control of the pass" in analyze.table(v) and "PASS" in analyze.table(v)
     v = analyze.verdicts(_mixed(shift_copy=1.4))
     assert v["aa"]["verdict"] == "FAIL" and v["aa"]["ratio"] == pytest.approx(1.4, rel=0.05)
@@ -276,7 +335,9 @@ def test_a_cell_without_a_measured_peak_stays_solo():
     st = _stats(10)
     st[4]["rss"] = 0.0
     s = core.build_schedule(st, 7)
-    assert list(s["solo_only"]) == [st[4]["id"]] and st[4]["id"] not in s["needed"] and len(s["needed"]) == 10  # nine cells and the A/A copy
+    assert (
+        list(s["solo_only"]) == [st[4]["id"]] and st[4]["id"] not in s["needed"] and len(s["needed"]) == 10
+    )  # nine cells and the A/A copy
     assert core.schedule_check(s) == []
 
 
@@ -290,10 +351,20 @@ def test_a_fallback_cap_queues_cells_without_a_peak_and_says_so():
     assert list(s0["solo_only"]) == [st[2]["id"]]
     capped = core.plan_stats(st, ids, 24)
     s = core.build_schedule(capped, 7)
-    assert s["solo_only"] == {} and s["peaks_mb"][st[2]["id"]] == 24 * 1024 and s["peaks_mb"]["x/lane/s/w@bounded"] == 24 * 1024
+    assert (
+        s["solo_only"] == {}
+        and s["peaks_mb"][st[2]["id"]] == 24 * 1024
+        and s["peaks_mb"]["x/lane/s/w@bounded"] == 24 * 1024
+    )
     assert "y/lane/s/w@strict" not in s["needed"]
-    assert s["peak_source"][st[2]["id"]] == "cap" and s["peak_source"]["x/lane/s/w@bounded"] == "cap" and s["peak_source"][st[0]["id"]] == "solo"
-    assert s["aa"]["copy"] in s["needed"] and s["aa"]["cell"] not in ("x/lane/s/w@bounded",)  # a cell with no solo wall time is never the control
+    assert (
+        s["peak_source"][st[2]["id"]] == "cap"
+        and s["peak_source"]["x/lane/s/w@bounded"] == "cap"
+        and s["peak_source"][st[0]["id"]] == "solo"
+    )
+    assert s["aa"]["copy"] in s["needed"] and s["aa"]["cell"] not in (
+        "x/lane/s/w@bounded",
+    )  # a cell with no solo wall time is never the control
     assert core.schedule_check(s) == []
 
 
@@ -343,7 +414,9 @@ def test_rewrites_are_mechanical_and_named():
     assert "between 0.05 and 0.07" in lit
     assert tpch.apply_form([Q6], "suite") == [Q6]
     assert tpch.chain(["a", "b"]) == ["suite", "a", "a+b"]
-    sub = tpch.apply_form(["select substring(c_phone from 1 for 2), extract(year from o_orderdate) from t"], "extract-substring")[0]
+    sub = tpch.apply_form(
+        ["select substring(c_phone from 1 for 2), extract(year from o_orderdate) from t"], "extract-substring"
+    )[0]
     assert "substr(c_phone, 1, 2)" in sub and "strftime('%Y', o_orderdate)" in sub
 
 
@@ -390,7 +463,14 @@ def test_tables_have_the_standard_column_counts_and_indexes_name_real_columns():
 
 def test_overlap_and_validity_rules():
     ctx = {}
-    base = {"outcome": "answered", "settings_ok": True, "foreign_cores_mean": 0.1, "foreign_containers": 0, "t0": 100.0, "t1": 200.0}
+    base = {
+        "outcome": "answered",
+        "settings_ok": True,
+        "foreign_cores_mean": 0.1,
+        "foreign_containers": 0,
+        "t0": 100.0,
+        "t1": 200.0,
+    }
     assert driver.judge(dict(base), ctx) is None
     assert "foreign CPU" in driver.judge(dict(base, foreign_cores_mean=0.7), ctx)
     assert driver.judge(dict(base, foreign_containers=1), ctx) == "foreign container"
@@ -426,10 +506,16 @@ def test_an_oltp_cell_is_decided_by_the_interval_of_its_ratio():
     def idx(mu, sd, n):
         return [mu + rng.gauss(0, sd) for _ in range(n)]
 
-    assert core.verdict_oltp(idx(0.0, 0.05, 20), idx(0.0, 0.05, 20), 0)[0] == "PASS"  # noisy, but 20 runs narrow the interval
-    assert core.verdict_oltp(idx(0.0, 0.05, 5), idx(0.0, 0.05, 5), 0)[0] == "NOT-DECIDABLE"  # the same noise at n=5 does not
+    assert (
+        core.verdict_oltp(idx(0.0, 0.05, 20), idx(0.0, 0.05, 20), 0)[0] == "PASS"
+    )  # noisy, but 20 runs narrow the interval
+    assert (
+        core.verdict_oltp(idx(0.0, 0.05, 5), idx(0.0, 0.05, 5), 0)[0] == "NOT-DECIDABLE"
+    )  # the same noise at n=5 does not
     assert core.verdict_oltp(idx(0.3, 0.05, 20), idx(0.0, 0.05, 20), 0)[0] == "FAIL"
-    assert core.verdict_oltp(idx(0.3, 0.05, 5), idx(0.0, 0.05, 5), 0)[0] == "FAIL"  # wholly outside decides even a wide interval
+    assert (
+        core.verdict_oltp(idx(0.3, 0.05, 5), idx(0.0, 0.05, 5), 0)[0] == "FAIL"
+    )  # wholly outside decides even a wide interval
     assert core.verdict_oltp(idx(0.0, 0.05, 20), idx(0.0, 0.05, 20), 2)[0] == "FAIL"
     assert core.verdict_oltp(idx(0.0, 0.05, 3), idx(0.0, 0.05, 20), 0)[0] == "UNDECIDED"
 
@@ -438,7 +524,11 @@ def test_foreign_top_names_the_processes_outside_the_claim_only():
     before = {1: ("dockerd", 100, 15), 2: ("python", 100, 3), 3: ("sshd", 10, 14)}
     after = {1: ("dockerd", 180, 15), 2: ("python", 900, 3), 3: ("sshd", 40, 14), 4: ("docker", 20, 16)}
     top = cells.top_foreign(before, after, {0, 1, 2, 3, 4, 5}, 100, 1.0)
-    assert top == [["dockerd", 0.8], ["sshd", 0.3], ["docker", 0.2]]  # python ran on a claimed cpu: not foreign; a new process counts from zero
+    assert top == [
+        ["dockerd", 0.8],
+        ["sshd", 0.3],
+        ["docker", 0.2],
+    ]  # python ran on a claimed cpu: not foreign; a new process counts from zero
     assert cells.top_foreign(before, before, {0}, 100, 1.0) == []
     got = cells._proc_busy()
     assert os.getpid() in got and got[os.getpid()][1] >= 0
@@ -456,9 +546,29 @@ def _tiny_data(root):
         "customer": [(c, f"C{c}", "a", 0, "p", "100.00", "BUILDING", "c") for c in range(1, 6)],
         "part": [(1, "n", "m", "b", "t", 1, "c", "1.00", "c")],
         "partsupp": [(1, 1, 5, "1.00", "c")],
-        "orders": [(o, (o % 5) + 1, "O", "10.00", "1996-01-01", "1-URGENT", "k", 0, "c") for o in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)],
+        "orders": [
+            (o, (o % 5) + 1, "O", "10.00", "1996-01-01", "1-URGENT", "k", 0, "c")
+            for o in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+        ],
         "lineitem": [
-            (o, 1, 1, 1, "1.00", "10.00", "0.05", "0.01", "N", "O", "1996-01-02", "1996-01-03", "1996-01-04", "x", "AIR", "c")
+            (
+                o,
+                1,
+                1,
+                1,
+                "1.00",
+                "10.00",
+                "0.05",
+                "0.01",
+                "N",
+                "O",
+                "1996-01-02",
+                "1996-01-03",
+                "1996-01-04",
+                "x",
+                "AIR",
+                "c",
+            )
             for o in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
         ],
     }
@@ -473,7 +583,24 @@ def _ws():
         return [str(k), "1", "O", "10.00", "1997-01-01", "1-URGENT", "k", "0", "c"]
 
     def line(k, n=1):
-        return [str(k), "1", "1", str(n), "1.00", "10.00", "0.05", "0.01", "N", "O", "1997-01-02", "1997-01-03", "1997-01-04", "x", "AIR", "c"]
+        return [
+            str(k),
+            "1",
+            "1",
+            str(n),
+            "1.00",
+            "10.00",
+            "0.05",
+            "0.01",
+            "N",
+            "O",
+            "1997-01-02",
+            "1997-01-03",
+            "1997-01-04",
+            "x",
+            "AIR",
+            "c",
+        ]
 
     return {
         "point_read": ([1], [2, 3, 4]),
@@ -496,10 +623,18 @@ def sqlite_engine(tmp_path):
     return eng, str(tmp_path / "store"), str(tmp_path / "run")
 
 
-@pytest.mark.parametrize("workload", ["point_read", "insert", "update", "delete", "read_modify_write", "tpch_rf1", "tpch_rf2"])
+@pytest.mark.parametrize(
+    "workload", ["point_read", "insert", "update", "delete", "read_modify_write", "tpch_rf1", "tpch_rf2"]
+)
 def test_every_oltp_cell_checks_its_own_state_on_sqlite(sqlite_engine, workload):
     eng, store, run = sqlite_engine
-    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": workload, "durability_class": "bounded"}
+    cell = {
+        "backend": "sqlite",
+        "lane": cells.LANE_OLTP,
+        "scale": "t",
+        "workload": workload,
+        "durability_class": "bounded",
+    }
     eng.open(store, run, cells.is_write(cell))
     row = cells.run_oltp(eng, cell, _ws(), dict(cell))
     eng.close()
@@ -541,7 +676,11 @@ def test_the_rollback_check_fails_when_the_rollback_request_fails(sqlite_engine)
     eng.rollback = broken
     got = cells.rollback_check(eng, _ws())
     eng.close()
-    assert got["status"] == "error" and "rollback request failed" in got["error"] and "abort request failed" in got["error"], got
+    assert (
+        got["status"] == "error"
+        and "rollback request failed" in got["error"]
+        and "abort request failed" in got["error"]
+    ), got
 
 
 def test_a_class_without_a_transaction_is_not_rolled_back():
@@ -569,10 +708,18 @@ def test_a_class_without_a_transaction_is_not_rolled_back():
 
 def test_a_wrong_state_is_reported_wrong(sqlite_engine):
     eng, store, run = sqlite_engine
-    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": "update", "durability_class": "bounded"}
+    cell = {
+        "backend": "sqlite",
+        "lane": cells.LANE_OLTP,
+        "scale": "t",
+        "workload": "update",
+        "durability_class": "bounded",
+    }
     eng.open(store, run, True)
     real = eng.exec
-    eng.exec = lambda sql, params=(): None if sql.startswith("UPDATE customer") else real(sql, params)  # a write that does nothing
+    eng.exec = lambda sql, params=(): (
+        None if sql.startswith("UPDATE customer") else real(sql, params)
+    )  # a write that does nothing
     row = cells.run_oltp(eng, cell, _ws(), dict(cell))
     eng.close()
     assert row["answer_ok"] is False
@@ -581,7 +728,13 @@ def test_a_wrong_state_is_reported_wrong(sqlite_engine):
 def test_read_runs_leave_the_store_untouched_and_write_runs_work_on_a_copy(sqlite_engine, tmp_path):
     eng, store, run = sqlite_engine
     before = core.sha256_file(os.path.join(store, "tpch.sqlite"))
-    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": "delete", "durability_class": "bounded"}
+    cell = {
+        "backend": "sqlite",
+        "lane": cells.LANE_OLTP,
+        "scale": "t",
+        "workload": "delete",
+        "durability_class": "bounded",
+    }
     eng2 = engines.SQLiteEngine(durability="bounded")
     eng2.open(store, run, True)
     assert eng2.settings()["synchronous"] == "NORMAL" and eng2.settings_ok()[0]
@@ -606,7 +759,9 @@ def test_execute_writes_one_row_with_the_covariates(sqlite_engine):
     cells.execute(cell, eng, store, run, forms, queries, {}, None, None, "0", lambda row, hard: got.append(row))
     row = got[0]
     assert row["outcome"] == "rewrite" or row["outcome"] == "wrong"  # no reference at all here: answer_ok is None
-    assert row["engine_version"].startswith("sqlite ") and row["iters"] == core.W_TIMED and row["metrics"]["median_ms"] > 0
+    assert (
+        row["engine_version"].startswith("sqlite ") and row["iters"] == core.W_TIMED and row["metrics"]["median_ms"] > 0
+    )
     assert {"wall_s", "cpu_s", "maxrss_mib", "foreign_cores_mean", "claim_cpus", "harness", "cold_ms"} <= set(row)
 
 
@@ -615,7 +770,19 @@ def test_a_form_that_errors_is_a_result_with_its_error_text(sqlite_engine):
     cell = {"backend": "sqlite", "lane": cells.LANE_OLAP, "scale": "t", "workload": "q01", "durability_class": "-"}
     queries = {1: {"stmts": ["select from from lineitem"], "limit": None}}
     got = []
-    cells.execute(cell, eng, store, run, {"q01": {"form": "suite", "outcome": "answered"}}, queries, {}, None, None, "0", lambda row, hard: got.append(row))
+    cells.execute(
+        cell,
+        eng,
+        store,
+        run,
+        {"q01": {"form": "suite", "outcome": "answered"}},
+        queries,
+        {},
+        None,
+        None,
+        "0",
+        lambda row, hard: got.append(row),
+    )
     assert got[0]["outcome"] == "cannot express" and "syntax" in got[0]["error"].lower() and got[0]["metrics"] == {}
 
 
@@ -635,9 +802,14 @@ def test_workset_is_seeded_and_shaped(tmp_path):
     (d / "orders.tbl").write_text("".join(f"{k}|1|O|1.00|1996-01-01|x|y|0|c|\n" for k in range(1, 3001, 2)))
     (d / "customer.tbl").write_text("".join(f"{k}|n|a|0|p|1.00|b|c|\n" for k in range(1, 1501)))
     for n in (1, 2):
-        (u / f"orders.tbl.u{n}").write_text("".join(f"{100000 + n * 10 + k}|1|O|1.00|1997-01-01|x|y|0|c|\n" for k in range(30)))
+        (u / f"orders.tbl.u{n}").write_text(
+            "".join(f"{100000 + n * 10 + k}|1|O|1.00|1997-01-01|x|y|0|c|\n" for k in range(30))
+        )
         (u / f"lineitem.tbl.u{n}").write_text(
-            "".join(f"{100000 + n * 10 + k}|1|1|1|1.00|1.00|0.05|0.01|N|O|1997-01-01|1997-01-01|1997-01-01|x|AIR|c|\n" for k in range(30))
+            "".join(
+                f"{100000 + n * 10 + k}|1|1|1|1.00|1.00|0.05|0.01|N|O|1997-01-01|1997-01-01|1997-01-01|x|AIR|c|\n"
+                for k in range(30)
+            )
         )
         (u / f"delete.{n}").write_text("".join(f"{k}|\n" for k in range(1, 41, 2)))
     a, b = tpch.workset(str(d), str(u)), tpch.workset(str(d), str(u))
@@ -783,10 +955,20 @@ def _fake_children(monkeypatch, clock, durations):
 
 def _queue_study(tmp_path, n_cells=8):
     def mk(q):
-        return {"backend": "duckdb", "lane": "table_olap", "scale": "tpch_small", "workload": q, "query": q, "durability_class": "-"}
+        return {
+            "backend": "duckdb",
+            "lane": "table_olap",
+            "scale": "tpch_small",
+            "workload": q,
+            "query": q,
+            "durability_class": "-",
+        }
 
     cs = [mk(f"q{i:02d}") for i in range(n_cells)]
-    st = [{"id": core.cell_id(c), "rss": 200.0, "io_rate": float(i), "cores": 1.0, "heat": 1.0, "wall": 0.5} for i, c in enumerate(cs)]
+    st = [
+        {"id": core.cell_id(c), "rss": 200.0, "io_rate": float(i), "cores": 1.0, "heat": 1.0, "wall": 0.5}
+        for i, c in enumerate(cs)
+    ]
     sched = core.build_schedule(st)
     ctx = {
         "work": str(tmp_path),
@@ -822,7 +1004,9 @@ def test_parallel_pass_runs_the_shared_queue_on_equal_workers(tmp_path, monkeypa
     assert {r["cpus"] for r in par} == {"0-1", "2-3", "4-5"} and all(r["role"] == "data" for r in par)
     valid = {}
     for r in par:
-        assert {"overlaps", "busy_fraction", "worker", "need_mb", "queue_job", "n_workers"} <= set(r) and r["need_mb"] == 300
+        assert {"overlaps", "busy_fraction", "worker", "need_mb", "queue_job", "n_workers"} <= set(r) and r[
+            "need_mb"
+        ] == 300
         assert r["valid"]  # the load of a run is recorded, never a validity rule (#378)
         valid[core.row_key(r)] = valid.get(core.row_key(r), 0) + 1
     assert all(valid.get(core.cell_id(c), 0) >= 5 for c in cs) and valid.get(sched["aa"]["copy"], 0) >= 5
@@ -844,7 +1028,10 @@ def test_cells_with_only_the_cap_are_calibrated_first_and_then_queued_at_1_2_tim
     clock = _FakeClock()
     ctx, _, cs = _queue_study(tmp_path)
     ids = [core.cell_id(c) for c in cs]
-    st = [{"id": i, "rss": 0.0 if k % 2 else 200.0, "io_rate": float(k), "cores": 1.0, "heat": 1.0, "wall": 1.0 + k} for k, i in enumerate(ids)]
+    st = [
+        {"id": i, "rss": 0.0 if k % 2 else 200.0, "io_rate": float(k), "cores": 1.0, "heat": 1.0, "wall": 1.0 + k}
+        for k, i in enumerate(ids)
+    ]
     sched = core.build_schedule(core.plan_stats(st, ids, 24))
     capped = sorted(c for c, v in sched["peak_source"].items() if v == "cap" and not c.endswith(core.AA_SUFFIX))
     assert len(capped) == 4 and all(sched["peaks_mb"][c] == 24 * 1024 for c in capped)
@@ -854,7 +1041,9 @@ def test_cells_with_only_the_cap_are_calibrated_first_and_then_queued_at_1_2_tim
     res = driver.parallel_pass(ctx, sched, cs, log=lambda *_: None)
     rows = core.read_rows(str(tmp_path / "rows.jsonl"))
     cal = [r for r in rows if r["mode"] == "calibration"]
-    assert sorted(core.cell_id(r) for r in cal) == capped and all(r["role"] == "calibration" for r in cal)  # once each, never data
+    assert sorted(core.cell_id(r) for r in cal) == capped and all(
+        r["role"] == "calibration" for r in cal
+    )  # once each, never data
     peaks = json.load(open(tmp_path / "peaks.json"))
     assert peaks == {c: 1000.0 + int(c.split("/")[-1][1:3]) for c in capped}
     q = json.load(open(tmp_path / "queue.json"))
@@ -866,7 +1055,10 @@ def test_cells_with_only_the_cap_are_calibrated_first_and_then_queued_at_1_2_tim
     assert not res["short"] and not res.get("broken")
     # a restart does not calibrate again
     n = len([r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"])
-    assert driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None) == peaks
+    assert (
+        driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None)
+        == peaks
+    )
     assert len([r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]) == n
 
 
@@ -895,7 +1087,17 @@ def test_the_second_registration_links_the_first_and_keeps_its_constants():
         "0.97 to 1.03",
     ):
         assert text in v2, text
-    assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.SEED, core.MAX_TOPUP) == (
+    assert (
+        core.W_TIMED,
+        core.CAP_S,
+        core.K_BOUND,
+        core.BOUND_MIN,
+        core.BOUND_MAX,
+        core.AA_BAND,
+        core.BOOT,
+        core.SEED,
+        core.MAX_TOPUP,
+    ) == (
         3,
         300,
         3.2,
@@ -927,7 +1129,9 @@ def test_import_solo_checks_the_hash_and_copies_each_valid_solo_run_once(tmp_pat
     sha = core.sha256_file(str(src))
     ns = argparse.Namespace(source=str(src), source_sha256=sha, work=str(work))
     assert cli.cmd_import_solo(ns) == 0 and [r["run_id"] for r in core.read_rows(str(work / "rows.jsonl"))] == ["a"]
-    assert cli.cmd_import_solo(ns) == 0 and len(core.read_rows(str(work / "rows.jsonl"))) == 1  # a second import adds nothing
+    assert (
+        cli.cmd_import_solo(ns) == 0 and len(core.read_rows(str(work / "rows.jsonl"))) == 1
+    )  # a second import adds nothing
     assert cli.cmd_import_solo(argparse.Namespace(source=str(src), source_sha256="0" * 64, work=str(work))) == 2
 
 
@@ -949,10 +1153,27 @@ def test_the_kit_of_the_second_pass_builds_verifies_and_knows_its_claims(tmp_pat
     harness = open(os.path.join(out, "repo", "experiments", "table_lanes", "run_ab.sh")).read()
     for ph in ("check", "load", "qualify", "reuse", "plan", "parallel", "analyze"):
         assert f"  {ph})" in harness, ph  # every phase the wrapper hands over exists in the harness
-    for claim in ("check", "load", "qualify", "reuse", "plan", "par-r1", "par-r2-5", "par-r6-10", "par-r11-15", "par-r16-20", "analyze"):
+    for claim in (
+        "check",
+        "load",
+        "qualify",
+        "reuse",
+        "plan",
+        "par-r1",
+        "par-r2-5",
+        "par-r6-10",
+        "par-r11-15",
+        "par-r16-20",
+        "analyze",
+    ):
         assert re.search(rf"(^|[|\s]){claim}[|)]", wrapper, re.M), claim
     assert "ROUNDS=16-20" in wrapper and "ONLY=q17" in wrapper
-    assert subprocess.run(["bash", os.path.join(out, "run_ab.sh")], capture_output=True, env=dict(os.environ, OUT="nonsense"), cwd=out).returncode == 2
+    assert (
+        subprocess.run(
+            ["bash", os.path.join(out, "run_ab.sh")], capture_output=True, env=dict(os.environ, OUT="nonsense"), cwd=out
+        ).returncode
+        == 2
+    )
 
 
 # ---------------------------------------------------------------- durability: the class `bounded` and the `strict` check cell (design 3.0 and 6.6, #354)
@@ -975,7 +1196,9 @@ DESIGN_NAME = {
 
 def _design_rows(header_word):
     """Rows {engine label: [cells]} of the generated table of 6.6 whose header holds `header_word` (the settings table or the loss window table)."""
-    block = DESIGN.split("<!-- BEGIN GENERATED: bounded tables -->")[1].split("<!-- END GENERATED: bounded tables -->")[0]
+    block = DESIGN.split("<!-- BEGIN GENERATED: bounded tables -->")[1].split("<!-- END GENERATED: bounded tables -->")[
+        0
+    ]
     out = {}
     for table in block.strip().split("\n\n"):
         lines = table.splitlines()
@@ -1002,11 +1225,15 @@ def test_the_default_class_is_bounded_and_strict_is_the_check_class():
         for bad in ("relaxed", "off", ""):
             with pytest.raises(ValueError, match="bounded"):
                 cls(durability=bad)
-    assert engines.SQLiteEngine().expected_settings() == {"synchronous": "NORMAL"} and engines.SQLiteEngine.CLASS_SETTINGS["bounded"] == {
+    assert engines.SQLiteEngine().expected_settings() == {
+        "synchronous": "NORMAL"
+    } and engines.SQLiteEngine.CLASS_SETTINGS["bounded"] == {
         "journal_mode": "WAL",
         "synchronous": "NORMAL",
     }
-    assert engines.SQLiteEngine(durability="strict").expected_settings() == {"synchronous": "FULL"} and engines.SQLiteEngine.CLASS_SETTINGS["strict"] == {
+    assert engines.SQLiteEngine(durability="strict").expected_settings() == {
+        "synchronous": "FULL"
+    } and engines.SQLiteEngine.CLASS_SETTINGS["strict"] == {
         "journal_mode": "WAL",
         "synchronous": "FULL",
     }
@@ -1017,9 +1244,9 @@ def test_the_default_class_is_bounded_and_strict_is_the_check_class():
         "wal_writer_delay": "200ms",
     }
     assert (pg_strict.expected_settings()["synchronous_commit"], pg_strict.expected_settings()["fsync"]) == ("on", "on")
-    assert engines.ArcadeEngine().expected_settings() == {"txWalFlush": 0} and engines.ArcadeEngine(durability="strict").expected_settings() == {
-        "txWalFlush": 1
-    }
+    assert engines.ArcadeEngine().expected_settings() == {"txWalFlush": 0} and engines.ArcadeEngine(
+        durability="strict"
+    ).expected_settings() == {"txWalFlush": 1}
 
 
 def test_every_engine_class_takes_its_words_from_its_row_of_6_6_and_the_shared_module_matches_the_page():
@@ -1028,7 +1255,10 @@ def test_every_engine_class_takes_its_words_from_its_row_of_6_6_and_the_shared_m
     for name, cls in engines.ENGINES.items():
         label = DESIGN_NAME[name]
         assert bc.ROWS[cls.DESIGN_ROW]["label"] == label, name
-        assert bc.ROWS[cls.DESIGN_ROW]["window"] == windows[label][1] and bc.ROWS[cls.DESIGN_ROW]["fits_1s"] == windows[label][2], name
+        assert (
+            bc.ROWS[cls.DESIGN_ROW]["window"] == windows[label][1]
+            and bc.ROWS[cls.DESIGN_ROW]["fits_1s"] == windows[label][2]
+        ), name
         assert cls.has_check_cell() == (bc.flag_of(cls.DESIGN_ROW) is None), name
     for token in ("synchronous=NORMAL", "synchronous_commit=off", "txWalFlush=0"):
         assert any(token in row[1] for row in settings.values()), token
@@ -1052,24 +1282,49 @@ def test_a_write_row_says_the_class_the_setting_as_read_back_the_window_and_the_
     rows = {}
     for klass in ("bounded", "strict"):
         e = engines.SQLiteEngine(durability=klass)
-        cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": "update", "durability_class": klass}
+        cell = {
+            "backend": "sqlite",
+            "lane": cells.LANE_OLTP,
+            "scale": "t",
+            "workload": "update",
+            "durability_class": klass,
+        }
         got = []
         cells.execute(cell, e, store, run + klass, {}, None, _ws(), None, None, "0", lambda row, hard: got.append(row))
         rows[klass] = got[0]
     b, st = rows["bounded"], rows["strict"]
-    assert (b["durability_class"], b["durability_readback"]) == ("bounded", {"journal_mode": "WAL", "synchronous": "NORMAL"}) and st["durability_readback"] == {
+    assert (b["durability_class"], b["durability_readback"]) == (
+        "bounded",
+        {"journal_mode": "WAL", "synchronous": "NORMAL"},
+    ) and st["durability_readback"] == {
         "journal_mode": "WAL",
         "synchronous": "FULL",
     }
-    assert b["loss_window"].startswith("until the next WAL checkpoint") and b["loss_window_fits_1s"] == "no" and b["durability_flag"] is None
-    assert st["loss_window"].startswith("none") and st["loss_window_fits_1s"] == "yes" and b["durability_design_row"] == "SQLite (also under sqlite-vec)"
-    assert b["durability_setting"] == "WAL, `synchronous=NORMAL`" and st["durability_setting"] == "WAL, `synchronous=FULL`"
+    assert (
+        b["loss_window"].startswith("until the next WAL checkpoint")
+        and b["loss_window_fits_1s"] == "no"
+        and b["durability_flag"] is None
+    )
+    assert (
+        st["loss_window"].startswith("none")
+        and st["loss_window_fits_1s"] == "yes"
+        and b["durability_design_row"] == "SQLite (also under sqlite-vec)"
+    )
+    assert (
+        b["durability_setting"] == "WAL, `synchronous=NORMAL`" and st["durability_setting"] == "WAL, `synchronous=FULL`"
+    )
     assert b["settings_ok"] and st["settings_ok"] and b["outcome"] == st["outcome"] == "answered"
 
 
 def test_a_read_row_has_no_class_and_no_durability_fields(sqlite_engine):
     eng, store, run = sqlite_engine
-    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": "point_read", "durability_class": "-"}
+    cell = {
+        "backend": "sqlite",
+        "lane": cells.LANE_OLTP,
+        "scale": "t",
+        "workload": "point_read",
+        "durability_class": "-",
+    }
     got = []
     cells.execute(cell, eng, store, run, {}, None, _ws(), None, None, "0", lambda row, hard: got.append(row))
     assert got[0]["durability_class"] == "-" and "durability_setting" not in got[0] and "loss_window" not in got[0]
@@ -1080,8 +1335,16 @@ def test_a_setting_that_did_not_take_makes_the_cell_not_run(sqlite_engine, monke
     eng, store, run = sqlite_engine
     e = engines.SQLiteEngine(durability="bounded")
     real = e.settings
-    e.settings = lambda: dict(real(), synchronous="FULL")  # the PRAGMA did not take: the engine answers the strict setting
-    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": "update", "durability_class": "bounded"}
+    e.settings = lambda: dict(
+        real(), synchronous="FULL"
+    )  # the PRAGMA did not take: the engine answers the strict setting
+    cell = {
+        "backend": "sqlite",
+        "lane": cells.LANE_OLTP,
+        "scale": "t",
+        "workload": "update",
+        "durability_class": "bounded",
+    }
     got = []
     cells.execute(cell, e, store, run, {}, None, _ws(), None, None, "0", lambda row, hard: got.append(row))
     assert got[0]["outcome"] == "not run" and got[0]["settings_ok"] is False and "synchronous" in got[0]["error"]
@@ -1091,11 +1354,21 @@ def test_a_setting_that_did_not_take_makes_the_cell_not_run(sqlite_engine, monke
 def test_an_engine_with_no_relaxed_setting_is_flagged_stricter_and_has_one_cell():
     duck = _fake_engine(engines.DuckDBEngine, fsync="at commit")
     f = duck.durability_fields()
-    assert f["durability_flag"] == "stricter" and f["durability_class"] == "bounded" and f["loss_window"] == "none: syncs at every commit"
-    assert f["durability_setting"] == "none: no relaxed setting" and f["durability_readback"] == {} and f["loss_window_fits_1s"] == "not applicable"
+    assert (
+        f["durability_flag"] == "stricter"
+        and f["durability_class"] == "bounded"
+        and f["loss_window"] == "none: syncs at every commit"
+    )
+    assert (
+        f["durability_setting"] == "none: no relaxed setting"
+        and f["durability_readback"] == {}
+        and f["loss_window_fits_1s"] == "not applicable"
+    )
     assert not engines.DuckDBEngine.has_check_cell()
     cs = cells.cell_list(["duckdb"], "tpch_small")
-    assert {c["durability_class"] for c in cs if c["workload"] == "read_modify_write"} == {"bounded"} and len(cs) == 22 + 1 + 6
+    assert {c["durability_class"] for c in cs if c["workload"] == "read_modify_write"} == {"bounded"} and len(
+        cs
+    ) == 22 + 1 + 6
 
 
 def test_a_class_that_cannot_be_reached_is_flagged_and_has_one_cell():
@@ -1106,7 +1379,11 @@ def test_a_class_that_cannot_be_reached_is_flagged_and_has_one_cell():
     e = Unreachable()
     e.settings = lambda: {}
     f = e.durability_fields()
-    assert f["durability_flag"] == "class unreachable" and f["loss_window"].startswith("not verified") and not Unreachable.has_check_cell()
+    assert (
+        f["durability_flag"] == "class unreachable"
+        and f["loss_window"].startswith("not verified")
+        and not Unreachable.has_check_cell()
+    )
 
 
 def test_the_probe_and_the_sync_count_run_for_the_in_process_engines_and_not_for_a_served_one(tmp_path, monkeypatch):
@@ -1131,13 +1408,18 @@ def test_the_probe_and_the_sync_count_run_for_the_in_process_engines_and_not_for
     )
     # a bounded setting that did not take (one call per commit) fails the check, and a strict one with no calls and no group commit fails too
     monkeypatch.setattr(
-        bc, "count_sync_calls", lambda code, commits, workdir, cpus="14,15": {"calls": commits if "'bounded'" in code else 0, "commits": commits}
+        bc,
+        "count_sync_calls",
+        lambda code, commits, workdir, cpus="14,15": {
+            "calls": commits if "'bounded'" in code else 0,
+            "commits": commits,
+        },
     )
     bad = cells.durability_check("sqlite", "0", str(tmp_path), 50, log=lambda *_: None)
     assert bad["bounded"]["sync_check"]["status"] == "failed" and bad["strict"]["sync_check"]["status"] == "failed"
-    assert not engines.ENGINES[
-        "duckdb"
-    ].has_check_cell()  # stricter: one class, held to the strict rule (the child needs the duckdb package, which CI does not install)
+    assert (
+        not engines.ENGINES["duckdb"].has_check_cell()
+    )  # stricter: one class, held to the strict rule (the child needs the duckdb package, which CI does not install)
     assert cells.durability_check("postgresql", "0", str(tmp_path), 50, log=lambda *_: None)["status"] == "not run"
 
 
@@ -1214,7 +1496,9 @@ def test_the_check_cell_runs_solo_three_times_and_the_other_cells_five(tmp_path,
     monkeypatch.setattr(driver, "Run", FakeRun)
     monkeypatch.setattr(driver, "judge", lambda row, ctx: None)
     monkeypatch.setattr(driver, "record", lambda ctx, row, reason: row)
-    cs = [(c, True) for c in cells.cell_list(["sqlite"], "tpch_small") if c["workload"] in ("read_modify_write", "update")]
+    cs = [
+        (c, True) for c in cells.cell_list(["sqlite"], "tpch_small") if c["workload"] in ("read_modify_write", "update")
+    ]
     driver.solo_pass({"solo_cpus": "0"}, cs, log=lambda *_: None, check_reps=core.CHECK_RUNS)
     assert {cid: runs.count(cid) for cid in set(runs)} == {
         "sqlite/table_oltp/tpch_small/read_modify_write@strict": core.CHECK_RUNS,
@@ -1282,7 +1566,9 @@ def test_the_arcadedb_flag_follows_the_class_and_the_setting_is_read_from_the_op
     wrong.bc = bench_common
     wrong.db = Db()  # answers 1 (the strict setting) at the class bounded
     assert wrong.settings_ok() == (False, {"txWalFlush": (1, 0)})
-    assert "ALTER DATABASE arcadedb" not in open(os.path.join(TL, "table_engines.py")).read()  # a read-back right after ALTER is not proof (design 6.6)
+    assert (
+        "ALTER DATABASE arcadedb" not in open(os.path.join(TL, "table_engines.py")).read()
+    )  # a read-back right after ALTER is not proof (design 6.6)
 
 
 def test_the_durability_rows_of_the_prereg_are_the_generated_block_of_design_6_6():
@@ -1301,7 +1587,11 @@ def test_the_registration_names_the_bounded_settings_the_check_cell_and_the_flag
         "loss window",
     ):
         assert token in PREREG, token
-    assert "#354" not in PREREG and "still name the `strict` settings" not in PREREG and "class `strict`, set explicitly" not in PREREG
+    assert (
+        "#354" not in PREREG
+        and "still name the `strict` settings" not in PREREG
+        and "class `strict`, set explicitly" not in PREREG
+    )
 
 
 def test_an_engine_class_that_declares_no_durability_puts_no_durability_fields_on_a_row(tmp_path):
@@ -1316,25 +1606,46 @@ def test_an_engine_class_that_declares_no_durability_puts_no_durability_fields_o
         def version(self):
             return "quiet 1"
 
-    assert not Quiet.declares_durability() and engines.SQLiteEngine.declares_durability() and engines.DuckDBEngine.declares_durability()
+    assert (
+        not Quiet.declares_durability()
+        and engines.SQLiteEngine.declares_durability()
+        and engines.DuckDBEngine.declares_durability()
+    )
     got = []
     cell = {"backend": "quiet", "lane": "x", "scale": "s", "workload": "w", "durability_class": "strict"}
     cells.run_envelope(
-        cell, Quiet(durability="strict"), str(tmp_path), str(tmp_path / "r"), "0", lambda row, hard: got.append(row), True, lambda row, on_cap: None
+        cell,
+        Quiet(durability="strict"),
+        str(tmp_path),
+        str(tmp_path / "r"),
+        "0",
+        lambda row, hard: got.append(row),
+        True,
+        lambda row, on_cap: None,
     )
-    assert got[0]["settings_ok"] is True and "durability_setting" not in got[0] and "durability_flag" not in got[0] and got[0]["durability_class"] == "strict"
+    assert (
+        got[0]["settings_ok"] is True
+        and "durability_setting" not in got[0]
+        and "durability_flag" not in got[0]
+        and got[0]["durability_class"] == "strict"
+    )
 
 
 def test_cratedb_class_is_registered_served_and_reads_the_class_back_from_the_engine():
     c = engines.ENGINES["cratedb"]
     assert c.klass == "served" and not c.has_txn and c.has_check_cell()
     assert c.CLASS_SETTINGS[engines.CLASS_STRICT] == {"translog.durability": "REQUEST"}
-    assert c.CLASS_SETTINGS[engines.CLASS_BOUNDED] == {"translog.durability": "ASYNC", "translog.sync_interval_ms": 1000}
+    assert c.CLASS_SETTINGS[engines.CLASS_BOUNDED] == {
+        "translog.durability": "ASYNC",
+        "translog.sync_interval_ms": 1000,
+    }
     e = c(cpus="0-3", mem_gb=4, durability=engines.CLASS_STRICT)
     e.layout = {"shards": 4}
     assert e.expected_settings() == {"translog.durability": "REQUEST", "tables": 8, "shards": [4], "replicas": ["0"]}
     assert e.forms()[-1].endswith("fold-literal-arith") and "@sha256:" in __import__("table_engine_cratedb").CRATE_IMAGE
-    assert e.is_syntax_error(Exception("ParsingException[line 1:16: missing 'AS' at '(']")) and not e.is_syntax_error(Exception("timeout"))
+    assert e.is_syntax_error(Exception("ParsingException[line 1:16: missing 'AS' at '(']")) and not e.is_syntax_error(
+        Exception("timeout")
+    )
 
 
 # ---------------------------------------------------------------- the classes whose engine does not take the lane's SQL (table_native.py, #328)
@@ -1346,10 +1657,19 @@ def test_mongodb_class_is_registered_served_reads_the_class_back_and_has_one_nat
 
     c = engines.ENGINES["mongodb"]
     assert c.klass == "served" and c.has_txn and c.TXN_CHECK and c.has_check_cell() and c.FORM == "mql"
-    assert c.CLASS_SETTINGS[engines.CLASS_STRICT]["write_concern_j"] is True and c.CLASS_SETTINGS[engines.CLASS_BOUNDED]["write_concern_j"] is False
+    assert (
+        c.CLASS_SETTINGS[engines.CLASS_STRICT]["write_concern_j"] is True
+        and c.CLASS_SETTINGS[engines.CLASS_BOUNDED]["write_concern_j"] is False
+    )
     e = c(cpus="0-3", mem_gb=3, durability=engines.CLASS_STRICT)
-    assert e.forms() == ["mql"] and e.expected_settings()["write_concern_j"] is True and e.expected_settings()["wiredTigerCacheSizeGB"] == 1.0
-    assert e.is_syntax_error(nat.CannotExpress("x")) and not e.is_syntax_error(RuntimeError("an error of the server is an error, not a limit"))
+    assert (
+        e.forms() == ["mql"]
+        and e.expected_settings()["write_concern_j"] is True
+        and e.expected_settings()["wiredTigerCacheSizeGB"] == 1.0
+    )
+    assert e.is_syntax_error(nat.CannotExpress("x")) and not e.is_syntax_error(
+        RuntimeError("an error of the server is an error, not a limit")
+    )
     # the image is the pin of the document lanes, by digest
     doc = open(os.path.join(HERE, "document_lanes", "document_engine_mongodb.py"), encoding="utf-8").read()
     assert re.search(r'"(mongo@sha256:[0-9a-f]{64})"', doc).group(1) == tm.MONGO_IMAGE
@@ -1380,7 +1700,11 @@ def test_every_tpch_query_has_a_mongodb_pipeline_of_known_stages_over_the_eight_
 def test_a_translation_refuses_a_query_text_with_other_parameters_and_folds_dates_like_the_rule():
     import table_native as nat
 
-    nat.check_params(1, ["SELECT x FROM t WHERE d <= date '1998-12-01' - interval '90' day (3)"], ["'1998-12-01'", "interval '90' day"])
+    nat.check_params(
+        1,
+        ["SELECT x FROM t WHERE d <= date '1998-12-01' - interval '90' day (3)"],
+        ["'1998-12-01'", "interval '90' day"],
+    )
     with pytest.raises(ValueError, match="parameters"):
         nat.check_params(1, ["select 1 where d <= date '1998-12-01' - interval '60' day"], ["interval '90' day"])
     assert (
@@ -1427,7 +1751,24 @@ def test_every_statement_of_the_oltp_cells_has_a_native_operation():
             return [0] * len(cols)
 
     order = ("1", "7", "O", "1.0", "1995-01-01", "p", "c", "0", "x")
-    line = ("1", "1", "1", "1", "1", "1.0", "0.0", "0.0", "N", "O", "1995-01-01", "1995-01-01", "1995-01-01", "i", "m", "c")
+    line = (
+        "1",
+        "1",
+        "1",
+        "1",
+        "1",
+        "1.0",
+        "0.0",
+        "0.0",
+        "N",
+        "O",
+        "1995-01-01",
+        "1995-01-01",
+        "1995-01-01",
+        "i",
+        "m",
+        "c",
+    )
     ws = {w: ([], [1, 2]) for w in ("point_read", "update", "delete", "read_modify_write")}
     ws["insert"] = ([], [order])
     ws["tpch_rf1"] = [(order, [line])]
@@ -1447,14 +1788,26 @@ def test_arangodb_class_is_registered_served_reads_the_class_back_and_has_an_aql
 
     c = engines.ENGINES["arangodb"]
     assert c.klass == "served" and c.has_txn and c.TXN_CHECK and c.has_check_cell() and c.FORM == "aql"
-    assert c.CLASS_SETTINGS[engines.CLASS_STRICT]["waitForSync"] is True and c.CLASS_SETTINGS[engines.CLASS_BOUNDED]["waitForSync"] is False
+    assert (
+        c.CLASS_SETTINGS[engines.CLASS_STRICT]["waitForSync"] is True
+        and c.CLASS_SETTINGS[engines.CLASS_BOUNDED]["waitForSync"] is False
+    )
     e = c(cpus="0-3", mem_gb=3, durability=engines.CLASS_STRICT)
-    assert e.forms() == ["aql"] and e.expected_settings() == {"waitForSync": True, "rocksdb.sync-interval": 100, "collections": 8}
+    assert e.forms() == ["aql"] and e.expected_settings() == {
+        "waitForSync": True,
+        "rocksdb.sync-interval": 100,
+        "collections": 8,
+    }
     assert sorted(aq.AQL) == list(range(1, 23))
     for n, text in aq.AQL.items():
         assert text.lstrip().startswith(("FOR", "LET")) and "RETURN [" in text, n
         for coll in re.findall(r"\bIN (\w+)\b", text):
-            assert coll in tpch.TABLES or coll in ("rows", "q", "cands", "rev", "codes") or coll.isupper() or coll[0] == "[", (n, coll)
+            assert (
+                coll in tpch.TABLES
+                or coll in ("rows", "q", "cands", "rev", "codes")
+                or coll.isupper()
+                or coll[0] == "["
+            ), (n, coll)
     # the image is the pin of the document lanes, by digest
     doc = open(os.path.join(HERE, "document_lanes", "document_engine_arangodb.py"), encoding="utf-8").read()
     assert re.search(r'"(arangodb@sha256:[0-9a-f]{64})"', doc).group(1) == ta.ARANGO_IMAGE
@@ -1467,7 +1820,10 @@ def test_surrealdb_class_is_registered_served_reads_the_class_back_and_has_a_sur
 
     c = engines.ENGINES["surrealdb"]
     assert c.klass == "served" and c.has_txn and c.TXN_CHECK and c.has_check_cell() and c.FORM == "surrealql"
-    assert c.CLASS_SETTINGS[engines.CLASS_BOUNDED] == {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000}
+    assert c.CLASS_SETTINGS[engines.CLASS_BOUNDED] == {
+        "sync_mode": "background syncing on interval",
+        "wal_flush_interval_ms": 1000,
+    }
     assert c.CLASS_SETTINGS[engines.CLASS_STRICT] == {"sync_mode": "every transaction commit"}
     e = c(cpus="0-3", mem_gb=3, durability=engines.CLASS_STRICT)
     assert e.forms() == ["surrealql"] and e.expected_settings() == {"sync_mode": "every transaction commit"}
@@ -1476,7 +1832,9 @@ def test_surrealdb_class_is_registered_served_reads_the_class_back_and_has_a_sur
         assert text.lstrip().startswith(("SELECT", "RETURN")) and "JOIN" not in text.upper().replace("JOINED", ""), n
         assert text.count("(") == text.count(")") and text.count("{") == text.count("}"), n
     # the record id of a row is its primary key: the value, or the array of both columns
-    assert ts.record_key("orders", {"o_orderkey": 7}) == 7 and ts.record_key("lineitem", {"l_orderkey": 7, "l_linenumber": 2}) == [7, 2]
+    assert ts.record_key("orders", {"o_orderkey": 7}) == 7 and ts.record_key(
+        "lineitem", {"l_orderkey": 7, "l_linenumber": 2}
+    ) == [7, 2]
     # the image is the pin of the document lanes, by digest
     doc = open(os.path.join(HERE, "document_lanes", "document_engine_surrealdb.py"), encoding="utf-8").read()
     assert re.search(r'"(surrealdb/surrealdb@sha256:[0-9a-f]{64})"', doc).group(1) == ts.SURREAL_IMAGE
@@ -1524,7 +1882,11 @@ def test_surrealdb_class_sends_the_writes_of_a_transactional_cell_as_one_transac
     assert len(sent) == 2
     e.commit()
     sql, vars = sent[2]
-    assert "LET $r0 = (SELECT VALUE o_custkey FROM orders WHERE o_orderkey = $k0)[0];" in sql and "c_custkey = $r0" in sql and "$k1" not in sql
+    assert (
+        "LET $r0 = (SELECT VALUE o_custkey FROM orders WHERE o_orderkey = $k0)[0];" in sql
+        and "c_custkey = $r0" in sql
+        and "$k1" not in sql
+    )
     assert vars == {"k0": 7, "d1": -1}
 
 
@@ -1555,8 +1917,12 @@ def test_surrealdb_class_checks_every_statement_result_of_a_block():
         def query(self, sql, vars=None):
             return type("B", (), {"execute": staticmethod(lambda: [[{"o_totalprice": 1}]])})()
 
-    assert ts._block_errors(ok) == [] and ts._block_errors(thrown) == [("Thrown", "An error occurred: injected failure")]
-    assert ts._block_errors({"error": {"message": "boom"}}) == [("Error", "boom")] and ts._block_errors({"id": "x", "result": []})
+    assert ts._block_errors(ok) == [] and ts._block_errors(thrown) == [
+        ("Thrown", "An error occurred: injected failure")
+    ]
+    assert ts._block_errors({"error": {"message": "boom"}}) == [("Error", "boom")] and ts._block_errors(
+        {"id": "x", "result": []}
+    )
     e = ts.SurrealEngine(cpus="0-3", mem_gb=3)
     e.cx = Cx(thrown)
     e.begin()
@@ -1584,14 +1950,23 @@ def test_arcadedb_classes_have_their_own_jobs_and_the_server_class_runs_plain_sq
 
     emb, srv = engines.ENGINES["arcadedb_embedded"], engines.ENGINES["arcadedb_server"]
     assert emb.OWN_JOB and emb.JAVA == "21" and emb.EXTRA_DEPS == ["arcadedb-jvm==26.11.1"]
-    assert srv.klass == "served" and srv.has_txn and srv.TXN_CHECK and srv.has_check_cell() and srv.IMAGE == ta.IMAGE and "@sha256:" in ta.IMAGE
+    assert (
+        srv.klass == "served"
+        and srv.has_txn
+        and srv.TXN_CHECK
+        and srv.has_check_cell()
+        and srv.IMAGE == ta.IMAGE
+        and "@sha256:" in ta.IMAGE
+    )
     assert srv.CLASS_SETTINGS == {engines.CLASS_BOUNDED: {"txWalFlush": 0}, engines.CLASS_STRICT: {"txWalFlush": 1}}
     assert srv(cpus="0-3", mem_gb=3).forms() == emb(cpus="0-3", mem_gb=3).forms()
     sql, params = ta.positional_to_named("UPDATE t SET a = ? WHERE b = ?", (1, 2))
     assert sql == "UPDATE t SET a = :p0 WHERE b = :p1" and params == {"p0": 1, "p1": 2}
     assert ta.flush_value([{"key": "x", "value": "1"}, {"key": "arcadedb.txWalFlush", "value": "0"}]) == 0
     e = srv(cpus="0-3", mem_gb=3)
-    assert e.is_syntax_error(RuntimeError("HTTP 500: Syntax error: encountered JOIN")) and not e.is_syntax_error(RuntimeError("HTTP 401: unauthorized"))
+    assert e.is_syntax_error(RuntimeError("HTTP 500: Syntax error: encountered JOIN")) and not e.is_syntax_error(
+        RuntimeError("HTTP 401: unauthorized")
+    )
     assert srv._row({"@rid": "#1:0", "a": 1, "b": 2}) == (1, 2)
 
 
@@ -1605,7 +1980,13 @@ def test_surrealdb_embedded_class_reads_the_environment_back_and_runs_the_served
     assert not hasattr(ts, "CORE2_QUERIES") and not hasattr(c, "LEAD")
     assert c.run_query is ts.SurrealEngine.run_query and c.op_get is ts.SurrealEngine.op_get
     # the transaction block of the served class (#547): same flags, same methods, no statement-by-statement override
-    assert c.has_txn and c.TXN_CHECK and c.begin is ts.SurrealEngine.begin and c.commit is ts.SurrealEngine.commit and c.rollback is ts.SurrealEngine.rollback
+    assert (
+        c.has_txn
+        and c.TXN_CHECK
+        and c.begin is ts.SurrealEngine.begin
+        and c.commit is ts.SurrealEngine.commit
+        and c.rollback is ts.SurrealEngine.rollback
+    )
 
 
 def test_surrealdb_embedded_runs_a_transactional_cell_in_one_transaction_on_the_in_process_core():
@@ -1621,7 +2002,9 @@ def test_surrealdb_embedded_runs_a_transactional_cell_in_one_transaction_on_the_
     e.begin()
     e.op_inc("orders", "o_totalprice", 5, "o_orderkey", 1)
     e.op_inc("orders", "o_totalprice", 5, "o_orderkey", 1)
-    assert e.cx.query("SELECT o_totalprice FROM orders").execute()[-1][0]["o_totalprice"] == 10  # nothing is sent before commit
+    assert (
+        e.cx.query("SELECT o_totalprice FROM orders").execute()[-1][0]["o_totalprice"] == 10
+    )  # nothing is sent before commit
     e.commit()
     assert e.cx.query("SELECT o_totalprice FROM orders").execute()[-1][0]["o_totalprice"] == 20
     e.begin()

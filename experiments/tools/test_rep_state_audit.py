@@ -13,11 +13,18 @@ def tsv(cell, rs, st):
 
 
 def _run(d, **env):
-    return subprocess.run(["bash", str(HERE / "rep_state_audit.sh")], env={"HOME": str(d), "PATH": os.environ["PATH"], **env}, capture_output=True, text=True)
+    return subprocess.run(
+        ["bash", str(HERE / "rep_state_audit.sh")],
+        env={"HOME": str(d), "PATH": os.environ["PATH"], **env},
+        capture_output=True,
+        text=True,
+    )
 
 
 def _write(d):
-    (d / "rep-state-2026-11-e85469273.tsv").write_text(tsv("l1/sf1/pgage/oltp", (1, 2, 3), "fail") + tsv("l1/sf1/other/oltp", (1, 2, 3), "ok"))
+    (d / "rep-state-2026-11-e85469273.tsv").write_text(
+        tsv("l1/sf1/pgage/oltp", (1, 2, 3), "fail") + tsv("l1/sf1/other/oltp", (1, 2, 3), "ok")
+    )
     (d / "rep-state-2026-11-e85469273-comprerun.tsv").write_text(tsv("l1/sf1/pgage/oltp", (1, 2, 3), "ok"))
 
 

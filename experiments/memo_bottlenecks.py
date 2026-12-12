@@ -136,15 +136,47 @@ def row(cls, model, op, size, ours, theirs, ratio):
     )
 
 
-def compare_row(T, model, op, size, tid, ours_backend, col, scale, direction, fmt, unit=None, recall_floor=False, warm_col=None, top=1, skip=()):
+def compare_row(
+    T,
+    model,
+    op,
+    size,
+    tid,
+    ours_backend,
+    col,
+    scale,
+    direction,
+    fmt,
+    unit=None,
+    recall_floor=False,
+    warm_col=None,
+    top=1,
+    skip=(),
+):
     ours = find(T, tid, ours_backend, scale)
     if ours is None:
-        return row("withheld", model, op, size, "withdrawn", "", "no ArcadeDB row on this table by declaration; see the table's conditions"), "withheld"
+        return row(
+            "withheld",
+            model,
+            op,
+            size,
+            "withdrawn",
+            "",
+            "no ArcadeDB row on this table by declaration; see the table's conditions",
+        ), "withheld"
     ov = cell(ours, col)
     floor = cell(ours, "recall@10") if recall_floor else None
     # `skip`: comparator labels that do not do the operation the row names
     # (sqlite-vec builds no index, so its "build" is an insert).
-    cands = best_other(T, tid, col, scale, direction, recall_floor=floor, exclude=lambda e: e["is_arcadedb"] or any(e["backend"].startswith(k) for k in skip))
+    cands = best_other(
+        T,
+        tid,
+        col,
+        scale,
+        direction,
+        recall_floor=floor,
+        exclude=lambda e: e["is_arcadedb"] or any(e["backend"].startswith(k) for k in skip),
+    )
     text, cls = ratio_text(ov, cands[0][0], direction)
     if warm_col:
         wo = cell(ours, warm_col)
@@ -239,7 +271,21 @@ def build():
             None,
             1,
         ),
-        ("Graph", "Two-hop traversal from a person", "SF10, 73k people", "l2", E, "2-hop p50 ms", "sf10", "down", fmt_ms, None, False, None, 1),
+        (
+            "Graph",
+            "Two-hop traversal from a person",
+            "SF10, 73k people",
+            "l2",
+            E,
+            "2-hop p50 ms",
+            "sf10",
+            "down",
+            fmt_ms,
+            None,
+            False,
+            None,
+            1,
+        ),
         (
             "Cross-model",
             "Vector search hit, expand over graph edges, update a document, one transaction",
@@ -468,7 +514,17 @@ def build():
             "points",
         ),
         wire_row(
-            T, "Documents", "Batched inserts of the line items", "docs_oltp", E, "ArcadeDB (server)", "ingest documents/s", "tpch1", "up", fmt_rate, "documents"
+            T,
+            "Documents",
+            "Batched inserts of the line items",
+            "docs_oltp",
+            E,
+            "ArcadeDB (server)",
+            "ingest documents/s",
+            "tpch1",
+            "up",
+            fmt_rate,
+            "documents",
         ),
     ]
 
@@ -505,7 +561,21 @@ def build():
             None,
             1,
         ),
-        ("Dense", "Top-10, first pass", "1M", "l3d", "ArcadeDB (embedded, fp32)", "cold p50 ms", "small", "down", fmt_ms, None, True, "warm p50 ms", 1),
+        (
+            "Dense",
+            "Top-10, first pass",
+            "1M",
+            "l3d",
+            "ArcadeDB (embedded, fp32)",
+            "cold p50 ms",
+            "small",
+            "down",
+            fmt_ms,
+            None,
+            True,
+            "warm p50 ms",
+            1,
+        ),
         (
             "Sparse",
             "Top-10 over 30k-dimensional weighted-term vectors, first pass",
@@ -529,7 +599,10 @@ def build():
     # --- numbers the prose needs
     sq = find(T, "docs_oltp", "SQLite", "tpch1")
     sqlite_vs_us = fmt_x(cell(sq, "OLTP ops/s") / cell(find(T, "docs_oltp", E, "tpch1"), "OLTP ops/s"))
-    pg_new_order = fmt_x(cell(find(T, "docs_oltp", "PostgreSQL", "tpch1"), "new-order p50 ms") / cell(find(T, "docs_oltp", E, "tpch1"), "new-order p50 ms"))
+    pg_new_order = fmt_x(
+        cell(find(T, "docs_oltp", "PostgreSQL", "tpch1"), "new-order p50 ms")
+        / cell(find(T, "docs_oltp", E, "tpch1"), "new-order p50 ms")
+    )
 
     tables = {
         "strong": "\n".join(strong),
@@ -763,9 +836,15 @@ def triage(payload_path):
     print("Cells where ArcadeDB trails the BEST comparator AT THE SAME SCALE, worst first.")
     print("A gap is a place to look, not a finding: audit the harness before the engine,")
     print("and see CAMPAIGN.md 'Filing an engine weakness upstream' before writing anything.\n")
-    print("%8s %7s  %-9s %-28s %-10s %-7s %9s  %s" % ("vs med", "vs best", "table", "column", "scale", "rank", "ours", "our arm"))
+    print(
+        "%8s %7s  %-9s %-28s %-10s %-7s %9s  %s"
+        % ("vs med", "vs best", "table", "column", "scale", "rank", "ours", "our arm")
+    )
     for vs_med, gap, tid, col, scale, ob, bo, rank, n in out[:25]:
-        print("%7.1fx %6.1fx  %-9s %-28s %-10s %2d/%-4d %9.4g  %s" % (vs_med, gap, tid, col[:28], scale[:10], rank, n, bo, ob))
+        print(
+            "%7.1fx %6.1fx  %-9s %-28s %-10s %2d/%-4d %9.4g  %s"
+            % (vs_med, gap, tid, col[:28], scale[:10], rank, n, bo, ob)
+        )
     print(
         f"\n{len(out)} cell(s) where ArcadeDB trails the best comparator at its scale; "
         f"{sum(1 for x in out if x[0] >= 2)} are also 2x or more behind the MEDIAN one."

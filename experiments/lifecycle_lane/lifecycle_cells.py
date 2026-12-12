@@ -38,7 +38,9 @@ class Cfg:
     settle_s: float = 0.0  # decided 0 s on 2026-12-07 (PREREG section 6): the wait before size and memory are read ("after the engine settles")
     idle_s: float = 1.0  # the idle point of the memory after restart
     kills: int = KILLS_SMALL
-    verify_state: bool = True  # read the whole state back at the end of every step and compare it with the model (untimed)
+    verify_state: bool = (
+        True  # read the whole state back at the end of every step and compare it with the model (untimed)
+    )
     drop_cache: bool = True
 
 
@@ -165,7 +167,9 @@ class LifeHandle(tl.Engine):
         env = None
         if self.cls.served:
             if self.box is None:
-                self.box = served_mod.ServedContainer(self.name, self.cls.container(self.durability, self.mem_gb), self.store, self.cpus, self.mem_gb)
+                self.box = served_mod.ServedContainer(
+                    self.name, self.cls.container(self.durability, self.mem_gb), self.store, self.cpus, self.mem_gb
+                )
             if not self.box.running():
                 self.box.restart() if self.box.created else self.box.start()
             env = {served_mod.ENDPOINT_ENV: self.box.endpoint}
@@ -221,7 +225,11 @@ class LifeHandle(tl.Engine):
 
     def run_stats(self):
         return {
-            **{k: v for k, v in base_row(self.name, self.durability).items() if k not in ("backend", "durability_class", "harness", "lane")},
+            **{
+                k: v
+                for k, v in base_row(self.name, self.durability).items()
+                if k not in ("backend", "durability_class", "harness", "lane")
+            },
             "durability_readback": self.settings(),
         }
 
@@ -269,10 +277,20 @@ def run_probes(w, model, state, step, p, info, deleted_ids=()):
         "count_by_court_wrong": court_wrong,
     }
     if qs is None:
-        out.update({"vector_topk_median_ms": None, "recall_at_10": None, "vector": "does not apply", "deleted_returned": None})
+        out.update(
+            {"vector_topk_median_ms": None, "recall_at_10": None, "vector": "does not apply", "deleted_returned": None}
+        )
     else:
         res = rep["vector"]["results"]
-        chk = oracle.check_vector(lambda q, k, f, it=iter(res): next(it), set(state), qs, filters, lambda qi: exact[qi], p.k, deleted=deleted_ids)
+        chk = oracle.check_vector(
+            lambda q, k, f, it=iter(res): next(it),
+            set(state),
+            qs,
+            filters,
+            lambda qi: exact[qi],
+            p.k,
+            deleted=deleted_ids,
+        )
         out.update(
             {
                 "vector_topk_median_ms": med(rep["vector"]["ms"]),
@@ -292,7 +310,9 @@ def vector_check(w, state, p):
     A returned id that is not in that state is `not_live_returned`; the recall must reach the floor."""
     qs, filters = data.query_vectors(p.seed, p.queries, p.dim)
     exact = exact_topk(p, state, qs, filters, p.k)
-    rep = w.call({"cmd": "probe", "ids": [], "courts": [], "k": p.k, "queries": [list(q) for q in qs], "filters": filters}, 3600)
+    rep = w.call(
+        {"cmd": "probe", "ids": [], "courts": [], "k": p.k, "queries": [list(q) for q in qs], "filters": filters}, 3600
+    )
     if not rep.get("ok"):
         return {
             "ok": False,
@@ -302,7 +322,9 @@ def vector_check(w, state, p):
             "floor": oracle.INV6_RECALL_FLOOR,
             "error": f"the vector search failed after the kill: {rep.get('error')}",
         }  # INV6 fails and the kill history stays
-    return oracle.check_vector(lambda q, k, f, it=iter(rep["vector"]["results"]): next(it), set(state), qs, filters, lambda qi: exact[qi], p.k)
+    return oracle.check_vector(
+        lambda q, k, f, it=iter(rep["vector"]["results"]): next(it), set(state), qs, filters, lambda qi: exact[qi], p.k
+    )
 
 
 # ---------------------------------------------------------------- restart
@@ -319,7 +341,10 @@ def measure_restart(h, ids, cfg, log=lambda *_: None):
     answer and at idle."""
     w = h.worker
     before = w.call({"cmd": "answer", "ids": ids}, 600)
-    out = {"mem_before": mem_of(w), "mem_of": "the client process (the server's memory is not read yet)" if h.cls.served else "the engine process"}
+    out = {
+        "mem_before": mem_of(w),
+        "mem_of": "the client process (the server's memory is not read yet)" if h.cls.served else "the engine process",
+    }
     for mode in ("warm", "cold"):
         stop_s = h.stop()
         out.setdefault("stop_s", stop_s)
@@ -343,7 +368,9 @@ def measure_restart(h, ids, cfg, log=lambda *_: None):
             "answer_equal": all(a[k] == before[k] for k in ("count", "ledger", "points")),
             "mem_after_first": m1,
             "mem_idle": mem_of(h.worker),
-            "settings_ok": all(str(info.get("settings", {}).get(k)) == str(v) for k, v in h.expected_settings().items()),
+            "settings_ok": all(
+                str(info.get("settings", {}).get(k)) == str(v) for k, v in h.expected_settings().items()
+            ),
         }
         if mode == "cold":
             out[mode].update({"verified_cold": verified, "resident_fraction": frac})
@@ -361,7 +388,11 @@ def run_growth(h, sched, model, cfg, base, log=lambda *_: None):
     p, ops, steps = sched.params, sched.ops, []
     pos, deleted = 0, set()
     for s in range(1, p.steps + 1):
-        lat, rows_timed, counts = {k: [] for k in ("insert", "update", "delete", "expire", "maintain", "checkpoint")}, 0, {}
+        lat, rows_timed, counts = (
+            {k: [] for k in ("insert", "update", "delete", "expire", "maintain", "checkpoint")},
+            0,
+            {},
+        )
         maint = None
         while pos < len(ops) and ops[pos]["s"] == s:
             op = ops[pos]
@@ -376,7 +407,12 @@ def run_growth(h, sched, model, cfg, base, log=lambda *_: None):
                 if k == "insert":
                     rows_timed += op["hi"] - op["lo"]
             if k == "maintain":
-                maint = {"form": h.info["forms"].get("maintain"), "size_before": before, "size_after": engines.dir_bytes(h.store), "time_s": rep["s"]}
+                maint = {
+                    "form": h.info["forms"].get("maintain"),
+                    "size_before": before,
+                    "size_after": engines.dir_bytes(h.store),
+                    "time_s": rep["s"],
+                }
             pos += 1
         state = model.after(pos)
         time.sleep(cfg.settle_s)
@@ -391,14 +427,20 @@ def run_growth(h, sched, model, cfg, base, log=lambda *_: None):
             load_rate_rows_s=(rows_timed / sum(lat["insert"])) if lat["insert"] and sum(lat["insert"]) > 0 else None,
             mix=list(p.mix),
             timed={
-                k: {"n": len(v), "median_ms": med(v) * 1000 if v else None, "p95_ms": sorted(v)[min(len(v) - 1, int(0.95 * len(v)))] * 1000 if v else None}
+                k: {
+                    "n": len(v),
+                    "median_ms": med(v) * 1000 if v else None,
+                    "p95_ms": sorted(v)[min(len(v) - 1, int(0.95 * len(v)))] * 1000 if v else None,
+                }
                 for k, v in lat.items()
                 if v
             },
         )
         if maint:
             row["maintain"] = maint
-        deleted |= {i for o in ops[:pos] if o["k"] == "delete" for i in [o["id"]]} if h.info.get("has_vector") else set()
+        deleted |= (
+            {i for o in ops[:pos] if o["k"] == "delete" for i in [o["id"]]} if h.info.get("has_vector") else set()
+        )
         probe, bad = run_probes(h.worker, model, state, s, p, h.info, deleted - set(state))
         row["probe"] = probe
         bad_state = 0
@@ -421,7 +463,9 @@ def run_growth(h, sched, model, cfg, base, log=lambda *_: None):
         if s in p.restart_steps:
             row["restart"] = measure_restart(h, model.probe_ids(s, state)[:20], cfg, log)
         steps.append(row)
-        log(f"step {s}: {len(state)} live rows, {size} bytes, load {row['load_rate_rows_s']}, answer_ok {row['answer_ok']}")
+        log(
+            f"step {s}: {len(state)} live rows, {size} bytes, load {row['load_rate_rows_s']}, answer_ok {row['answer_ok']}"
+        )
     return steps
 
 
@@ -439,7 +483,9 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
         if (
             engines.class_flag(key, klass) == "class unreachable" and klass == engines.CHECK_CLASS
         ):  # the engine has the `bounded` cell; only the class it cannot reach is not run
-            row.update({"outcome": "class unreachable", "error": f"{key} cannot reach the {klass} class", "metrics": {}})
+            row.update(
+                {"outcome": "class unreachable", "error": f"{key} cannot reach the {klass} class", "metrics": {}}
+            )
             return
         row["forms"] = eng.info["forms"]
         if workload == "growth":
@@ -494,12 +540,19 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
                 }
             )
             if eng.cls.NO_TXN:  # a tear is a finding about the engine: the count goes on the row with the words that explain it (design 3.11, #336)
-                row.update({"torn_kills": sum(1 for k in ks if k.get("torn")), "torn_parts": sum(k.get("torn") or 0 for k in ks)})
+                row.update(
+                    {
+                        "torn_kills": sum(1 for k in ks if k.get("torn")),
+                        "torn_parts": sum(k.get("torn") or 0 for k in ks),
+                    }
+                )
             fails = sorted({f for k in ks for f in k.get("failures", [])})
             row["failures"] = fails
             rec = [k["recovery_s"] * 1000 for k in ks if k.get("recovery_s")]
             row["metrics"] = {"median_ms": med(rec)} if rec else {}
-            row["answer_ok"] = not fails and life["completed"] and bool(life.get("final") and life["final"]["state_equal"])
+            row["answer_ok"] = (
+                not fails and life["completed"] and bool(life.get("final") and life["final"]["state_equal"])
+            )
             row["outcome"] = "answered" if row["answer_ok"] else "wrong"
 
     return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit, True, body, harness=HARNESS)

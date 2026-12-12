@@ -70,7 +70,9 @@ def test_a_timeout_of_rep_one_is_listed_and_the_strict_class_is_its_own_cell():
     ]
     out = C.compute(C.parse_cells(lines, C.known_backends()))
     assert set(out["caps"]) == {"l2|sf10|oltp|", "l2|sf10|oltp|strict"}
-    assert out["timeouts"] == [dict(lane="l2", scale="sf10", backend="memgraph_graph", workload="oltp", cls="", cap_s=7200)]
+    assert out["timeouts"] == [
+        dict(lane="l2", scale="sf10", backend="memgraph_graph", workload="oltp", cls="", cap_s=7200)
+    ]
 
 
 def test_the_committed_data_gives_the_caps_the_live_stages_were_patched_with():
@@ -104,7 +106,12 @@ def test_larger_scales_are_per_chain():
 
 # ------------------------------------------------------------------- the stage generator
 def test_apply_cap_rule_lowers_a_cap_and_leaves_one_the_rule_is_above():
-    data = {"rule": {}, "caps": {"l2|sf1|oltp|": {"cap_s": 500}, "l2|sf1|oltp|strict": {"cap_s": 99999}}, "over_rule": [], "timeouts": []}
+    data = {
+        "rule": {},
+        "caps": {"l2|sf1|oltp|": {"cap_s": 500}, "l2|sf1|oltp|strict": {"cap_s": 99999}},
+        "over_rule": [],
+        "timeouts": [],
+    }
     body = (
         'for BE in $BACKENDS; do\n  run_cell "l2/sf1/$BE/oltp" sf1 7200 "$BE" oltp ""\n'
         '  run_cell "l2/sf1/$BE/oltp strict" sf1 7200 "$BE" oltp "" "--durability strict"\ndone\n'
@@ -131,7 +138,9 @@ def test_apply_cap_rule_seeds_only_arms_censored_at_a_smaller_scale():
     out = G.apply_cap_rule(body, "l2", {"memgraph_graph", "neo4j_graph"}, {"oltp"}, data)
     blocks = out.split("\nfor BE in $BACKENDS; do\n")
     seed = 'CENSORED_AT["memgraph_graph|oltp|"]="sf1"'
-    assert "CENSORED_AT" not in blocks[0] and "CENSORED_AT" not in blocks[1].split("done\n")[0]  # sf1: it runs where it was censored
+    assert (
+        "CENSORED_AT" not in blocks[0] and "CENSORED_AT" not in blocks[1].split("done\n")[0]
+    )  # sf1: it runs where it was censored
     assert seed in blocks[1].split("done\n")[1]  # seeded before the sf10 loop
     assert out.index('CENSORED_AT["memgraph_graph') < out.index('run_cell "l2/sf10')
     assert "neo4j_graph" not in out  # censored at sf10 itself, in the strict class: nothing above it here
@@ -147,14 +156,29 @@ def _env(tmp_path):
     wheel = tmp_path / "arcadedb_embedded-26.10.1-cp312-cp312-manylinux_2_34_x86_64.whl"
     wheel.write_bytes(b"not a real wheel, only its name and sha256 are read")
     env = {k: v for k, v in os.environ.items() if k != "BENCH_INSTRUMENT"}
-    env.update(ARCADEDB_WHEEL=str(wheel), ARCADEDB_SERVER_IMAGE="arcadedb-c25:26.10.1", ARCADEDB_ENGINE_COMMIT="d36b4ca3ae4c170abc73598e0dffa2bb58e06621")
+    env.update(
+        ARCADEDB_WHEEL=str(wheel),
+        ARCADEDB_SERVER_IMAGE="arcadedb-c25:26.10.1",
+        ARCADEDB_ENGINE_COMMIT="d36b4ca3ae4c170abc73598e0dffa2bb58e06621",
+    )
     return env
 
 
 def _gen(tmp_path, name, *extra):
     out = tmp_path / name
     r = subprocess.run(
-        [sys.executable, str(HERE / "make_2611_stages.py"), "--profile", "full", "--second-list", "--out", str(out), "--after", "none", *extra],
+        [
+            sys.executable,
+            str(HERE / "make_2611_stages.py"),
+            "--profile",
+            "full",
+            "--second-list",
+            "--out",
+            str(out),
+            "--after",
+            "none",
+            *extra,
+        ],
         cwd=HERE,
         env=_env(tmp_path),
         capture_output=True,
@@ -198,14 +222,20 @@ def test_a_cap_is_lowered_to_the_rule_and_the_seeding_reaches_a_later_stage(mode
     assert 'CENSORED_AT["surrealdb_lifecycle|vector|"]="lc100k"' in text
     assert 'CENSORED_AT["surrealdb_tpc|olap|"]="tpch1"' in text
     # the arm is seeded above the scale it was censored at and not at it
-    stage = next(f.read_text() for f in sorted(modes["paper"].glob("*.sh")) if 'CENSORED_AT["surrealdb_tpc|olap|"]="tpch1"' in f.read_text())
+    stage = next(
+        f.read_text()
+        for f in sorted(modes["paper"].glob("*.sh"))
+        if 'CENSORED_AT["surrealdb_tpc|olap|"]="tpch1"' in f.read_text()
+    )
     assert stage.index('CENSORED_AT["surrealdb_tpc|olap|"]') > stage.index('run_cell "l1tpc/tpch1/$BE/olap"')
 
 
 def test_a_cap_the_tier_has_lower_than_the_rule_is_not_raised(modes):
     d = C.load()
     for f in modes["paper"].glob("*.sh"):
-        for lane, scale, wl, strict, cap in re.findall(r'run_cell "([a-z0-9]+)/([a-z0-9_]+)/\$BE/([a-z_0-9]+)( strict)?" \S+ (\d+)', f.read_text()):
+        for lane, scale, wl, strict, cap in re.findall(
+            r'run_cell "([a-z0-9]+)/([a-z0-9_]+)/\$BE/([a-z_0-9]+)( strict)?" \S+ (\d+)', f.read_text()
+        ):
             r = C.rule_cap(lane, scale, wl, "strict" if strict else "", d)
             assert r is None or int(cap) <= r or int(cap) == min(int(cap), r), (f.name, lane, scale, wl)
             if r is not None:
@@ -225,9 +255,19 @@ def test_the_helpers_remember_a_timeout_and_nothing_else(tmp_path):
     timeout = "  [3/9] l2_x_oltp_sf1_r1 7200.0s (0-3) -> timeout_after_7200s\n"
     r = _bash(text, 'cap_rule_note "x|oltp|" sf1; cap_rule_skip "lbl" "x|oltp|" && echo SKIPPED', tmp_path, timeout)
     assert "SKIPPED" in r.stdout and "censored at sf1" in r.stdout
-    r = _bash(text, 'cap_rule_note "x|oltp|" sf1; cap_rule_skip "lbl" "x|oltp|" || echo RUNS', tmp_path, "  [3/9] l2_x_oltp_sf1_r1 12.0s (0-3) -> error_rc_1\n")
+    r = _bash(
+        text,
+        'cap_rule_note "x|oltp|" sf1; cap_rule_skip "lbl" "x|oltp|" || echo RUNS',
+        tmp_path,
+        "  [3/9] l2_x_oltp_sf1_r1 12.0s (0-3) -> error_rc_1\n",
+    )
     assert "RUNS" in r.stdout
-    r = _bash(text, 'cap_rule_note "x|oltp|" sf1; cap_rule_note "x|oltp|" sf10; cap_rule_skip "lbl" "x|oltp|"', tmp_path, timeout)
+    r = _bash(
+        text,
+        'cap_rule_note "x|oltp|" sf1; cap_rule_note "x|oltp|" sf10; cap_rule_skip "lbl" "x|oltp|"',
+        tmp_path,
+        timeout,
+    )
     assert "censored at sf1," in r.stdout  # the smallest scale is kept
     r = _bash(text, 'cap_rule_note "x|oltp|" sf1; cap_rule_skip "lbl" "x|oltp|strict" || echo RUNS', tmp_path, timeout)
     assert "RUNS" in r.stdout  # the strict class is its own cell
@@ -242,8 +282,24 @@ def E(monkeypatch):
         "rule": {"pin": "d36b4ca3a"},
         "caps": {"l1tpc|tpch10|olap|": {"cap_s": 9000}},
         "over_rule": [
-            dict(lane="l1tpc", scale="tpch1", backend="surrealdb_tpc", workload="olap", cls="", median_s=9999.0, cap_s=7326),
-            dict(lane="l1tpc", scale="tpch1", backend="surrealdb_tpc", workload="oltp", cls="strict", median_s=9999.0, cap_s=7326),
+            dict(
+                lane="l1tpc",
+                scale="tpch1",
+                backend="surrealdb_tpc",
+                workload="olap",
+                cls="",
+                median_s=9999.0,
+                cap_s=7326,
+            ),
+            dict(
+                lane="l1tpc",
+                scale="tpch1",
+                backend="surrealdb_tpc",
+                workload="oltp",
+                cls="strict",
+                median_s=9999.0,
+                cap_s=7326,
+            ),
         ],
         "timeouts": [dict(lane="l3d", scale="small", backend="surrealdb_dense", workload="search", cls="", cap_s=7200)],
     }
@@ -264,7 +320,9 @@ def test_an_over_rule_cell_is_censored_at_the_rule_cap_and_the_larger_scale_name
 
 
 def test_a_larger_scale_with_its_own_outcome_or_row_is_left_alone(E):
-    got = E._rule_censored(taken={("l1tpc", "tpch10", "surrealdb_tpc", "olap")}, clean={("l3d", "deep10m", "surrealdb_dense", "search")})
+    got = E._rule_censored(
+        taken={("l1tpc", "tpch10", "surrealdb_tpc", "olap")}, clean={("l3d", "deep10m", "surrealdb_dense", "search")}
+    )
     assert ("l1tpc", "tpch10", "surrealdb_tpc", "olap") not in got
     assert ("l3d", "deep10m", "surrealdb_dense", "search") not in got
 

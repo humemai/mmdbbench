@@ -18,7 +18,11 @@ def test_ndcg_and_recall_match_the_trec_eval_definitions():
     got = B.ndcg_at(["a", "x"], rels)  # dcg 1 (a at rank 1); the ideal ranking is b then a: 2 + 1 / log2(3)
     assert abs(got - 1.0 / (2.0 + 1.0 / math.log2(3))) < 1e-12
     assert B.ndcg_at(["x"], {"a": 0}) == 0.0
-    assert B.recall_at(["a", "x", "b"], rels) == 1.0 and B.recall_at(["x"], rels) == 0.0 and B.recall_at(["a", "b"], rels, k=1) == 0.5
+    assert (
+        B.recall_at(["a", "x", "b"], rels) == 1.0
+        and B.recall_at(["x"], rels) == 0.0
+        and B.recall_at(["a", "b"], rels, k=1) == 0.5
+    )
 
 
 def test_evaluate_counts_a_missing_query_as_zero():
@@ -28,8 +32,14 @@ def test_evaluate_counts_a_missing_query_as_zero():
 def test_the_zip_reader_keeps_the_judged_queries_and_can_stop_early():
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
-        z.writestr("nq/corpus.jsonl", "\n".join(json.dumps({"_id": f"d{i}", "title": "T", "text": f"x{i}"}) for i in range(5)) + "\n")
-        z.writestr("nq/queries.jsonl", json.dumps({"_id": "q1", "text": "one"}) + "\n" + json.dumps({"_id": "q2", "text": "two"}) + "\n")
+        z.writestr(
+            "nq/corpus.jsonl",
+            "\n".join(json.dumps({"_id": f"d{i}", "title": "T", "text": f"x{i}"}) for i in range(5)) + "\n",
+        )
+        z.writestr(
+            "nq/queries.jsonl",
+            json.dumps({"_id": "q1", "text": "one"}) + "\n" + json.dumps({"_id": "q2", "text": "two"}) + "\n",
+        )
         z.writestr("nq/qrels/test.tsv", "query-id\tcorpus-id\tscore\nq1\td1\t1\n")
     p = io.BytesIO(buf.getvalue())
     corpus, queries, qrels = B.read_zip(p, "nq", limit_docs=3)
@@ -37,9 +47,12 @@ def test_the_zip_reader_keeps_the_judged_queries_and_can_stop_early():
 
 
 def test_the_flat_form_is_one_field_and_the_multifield_form_sums_two():
-    assert B.doc_of("Title", "text", False) == {"contents": "Title text"} and B.doc_of("Title", "text", True) == {"title": "Title", "text": "text"}
-    assert B.query_body("q", True)["query"]["multi_match"]["type"] == "most_fields" and B.query_body("q", False)["query"] == {
-        "match": {"contents": {"query": "q"}}
+    assert B.doc_of("Title", "text", False) == {"contents": "Title text"} and B.doc_of("Title", "text", True) == {
+        "title": "Title",
+        "text": "text",
     }
+    assert B.query_body("q", True)["query"]["multi_match"]["type"] == "most_fields" and B.query_body("q", False)[
+        "query"
+    ] == {"match": {"contents": {"query": "q"}}}
     s = B.settings(0.9, 0.4, False)["settings"]
     assert s["number_of_shards"] == 1 and s["similarity"]["default"] == {"type": "BM25", "k1": 0.9, "b": 0.4}

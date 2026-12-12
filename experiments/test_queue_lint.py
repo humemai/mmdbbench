@@ -104,7 +104,11 @@ def test_marker_wait_must_be_exact():
 
     _check("substring marker wait is flagged", len(flag(loose)), 1)
     _check("whole-line marker wait is not flagged", flag(exact), [])
-    _check("both forms are wait edges", (_graph({"qEB": loose}).get("qEB"), _graph({"qEB": exact}).get("qEB")), ({"qEA"}, {"qEA"}))
+    _check(
+        "both forms are wait edges",
+        (_graph({"qEB": loose}).get("qEB"), _graph({"qEB": exact}).get("qEB")),
+        ({"qEA"}, {"qEA"}),
+    )
 
 
 def test_cycle_is_visible():
@@ -129,12 +133,17 @@ def test_container_path_through_a_helper():
     good = HEAD + (
         'say() { echo "$*" >> "$S"; }\nrun_cell() {\n  python3 runner.py --lanes l2 --scale "$1"\n}\nrun_cell small "BENCH_DENSE_DATA=/data/dense"\n'
     )
-    bad = HEAD + ('say() { echo "$*" >> "$S"; }\nhelper() {\n  echo not a cell\n}\nhelper "BENCH_DENSE_DATA=/data/deep10m"\n')
+    bad = HEAD + (
+        'say() { echo "$*" >> "$S"; }\nhelper() {\n  echo not a cell\n}\nhelper "BENCH_DENSE_DATA=/data/deep10m"\n'
+    )
     with tempfile.TemporaryDirectory() as d:
         for n, body in (("qGA", good), ("qGB", bad)):
             with open(os.path.join(d, f"{n}.sh"), "w") as fh:
                 fh.write(body)
-        probs = {n: [p for p in queue_lint.check_paths_and_python(n, b) if "container path" in p[1]] for n, b in (("qGA", good), ("qGB", bad))}
+        probs = {
+            n: [p for p in queue_lint.check_paths_and_python(n, b) if "container path" in p[1]]
+            for n, b in (("qGA", good), ("qGB", bad))
+        }
     _check("container path via a cell-runner helper is fine", probs["qGA"], [])
     _check("container path via a plain helper is flagged", len(probs["qGB"]) > 0, True)
 
@@ -151,24 +160,43 @@ def test_allow_dev_follows_the_baked_wheel():
     dev = "W=dist/arcadedb_embedded-26.10.1.dev0-cp312-cp312-manylinux_2_34_x86_64.whl\n"
 
     def probs(head, line):
-        return [p for p in queue_lint.check_paths_and_python("qZ", HEAD + head + line + "\n") if "build_images.sh" in p[1]]
+        return [
+            p for p in queue_lint.check_paths_and_python("qZ", HEAD + head + line + "\n") if "build_images.sh" in p[1]
+        ]
 
     _check("stable wheel with BENCH_ALLOW_DEV=0 holds", probs(stable, "BENCH_ALLOW_DEV=0 ./build_images.sh client"), [])
     _check("stable wheel with BENCH_ALLOW_DEV=1 holds", probs(stable, "BENCH_ALLOW_DEV=1 ./build_images.sh client"), [])
     _check("stable wheel with no assignment is flagged", len(probs(stable, "./build_images.sh client")), 1)
-    _check("pre-release wheel with BENCH_ALLOW_DEV=1 holds", probs(dev, "BENCH_ALLOW_DEV=1 ./build_images.sh client"), [])
-    _check("pre-release wheel with BENCH_ALLOW_DEV=0 is flagged", len(probs(dev, "BENCH_ALLOW_DEV=0 ./build_images.sh client")), 1)
+    _check(
+        "pre-release wheel with BENCH_ALLOW_DEV=1 holds", probs(dev, "BENCH_ALLOW_DEV=1 ./build_images.sh client"), []
+    )
+    _check(
+        "pre-release wheel with BENCH_ALLOW_DEV=0 is flagged",
+        len(probs(dev, "BENCH_ALLOW_DEV=0 ./build_images.sh client")),
+        1,
+    )
     _check("pre-release wheel with no assignment is flagged", len(probs(dev, "./build_images.sh client")), 1)
     # the 26.11.1 package names: arcadedb (native) and arcadedb_jvm, a version that starts with a digit
     for who in ("arcadedb", "arcadedb_jvm"):
         dev2 = f"W=dist/{who}-26.11.1.dev0-py3-none-manylinux_2_28_x86_64.whl\n"
         stable2 = f"W=dist/{who}-26.11.1-py3-none-manylinux_2_28_x86_64.whl\n"
-        _check(f"{who} pre-release wheel with BENCH_ALLOW_DEV=0 is flagged", len(probs(dev2, "BENCH_ALLOW_DEV=0 ./build_images.sh client")), 1)
-        _check(f"{who} stable wheel with BENCH_ALLOW_DEV=0 holds", probs(stable2, "BENCH_ALLOW_DEV=0 ./build_images.sh client"), [])
+        _check(
+            f"{who} pre-release wheel with BENCH_ALLOW_DEV=0 is flagged",
+            len(probs(dev2, "BENCH_ALLOW_DEV=0 ./build_images.sh client")),
+            1,
+        )
+        _check(
+            f"{who} stable wheel with BENCH_ALLOW_DEV=0 holds",
+            probs(stable2, "BENCH_ALLOW_DEV=0 ./build_images.sh client"),
+            [],
+        )
     _check("a jar name is not a wheel", queue_lint.wheel_is_prerelease("ls arcadedb-engine-26.11.1-SNAPSHOT.jar"), None)
     _check(
         "no wheel named: only 1 holds",
-        (len(probs("", "BENCH_ALLOW_DEV=0 ./build_images.sh client")), len(probs("", "BENCH_ALLOW_DEV=1 ./build_images.sh client"))),
+        (
+            len(probs("", "BENCH_ALLOW_DEV=0 ./build_images.sh client")),
+            len(probs("", "BENCH_ALLOW_DEV=1 ./build_images.sh client")),
+        ),
         (1, 0),
     )
 

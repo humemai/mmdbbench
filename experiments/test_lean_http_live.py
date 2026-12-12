@@ -174,10 +174,18 @@ def run_tabular(env, choice):
     ad.op_update(0)
     ad.op_update(1)
     bench_common.record_result(
-        out, "state_after_insert_update", ad.query_all(f"SELECT {', '.join(cols)} FROM orders WHERE id >= {base} OR id < 2"), columns=cols
+        out,
+        "state_after_insert_update",
+        ad.query_all(f"SELECT {', '.join(cols)} FROM orders WHERE id >= {base} OR id < 2"),
+        columns=cols,
     )
     ad.exec(f"DELETE FROM orders WHERE id >= {base}")
-    bench_common.record_result(out, "state_after_delete", ad.query_all(f"SELECT {', '.join(cols)} FROM orders WHERE id >= {base} OR id < 2"), columns=cols)
+    bench_common.record_result(
+        out,
+        "state_after_delete",
+        ad.query_all(f"SELECT {', '.join(cols)} FROM orders WHERE id >= {base} OR id < 2"),
+        columns=cols,
+    )
     # an index readback and the schema:indexes answer, which the lane writes on its rows
     out["index_kinds"] = str(ad.index_readback())
     return out
@@ -191,7 +199,10 @@ def test_l1_tabular_answers_identical(env):
 
 
 # --------------------------------------------------------------------------------------------------------------- l1 tpc
-LI = namedtuple("LI", "l_orderkey l_partkey l_quantity l_extendedprice l_discount l_returnflag l_linestatus l_shipdate l_shipmode l_tax")
+LI = namedtuple(
+    "LI",
+    "l_orderkey l_partkey l_quantity l_extendedprice l_discount l_returnflag l_linestatus l_shipdate l_shipmode l_tax",
+)
 
 
 class SyntheticLineItems:
@@ -326,7 +337,15 @@ def _points(n_hosts=6, per=400):
     pts = []
     for h in range(n_hosts):
         for i in range(per):
-            pts.append((f"host_{h + 40}", T4.T0 + i * 60, round(rng.uniform(0, 100), 3), round(rng.uniform(0, 100), 3), round(rng.uniform(0, 100), 3)))
+            pts.append(
+                (
+                    f"host_{h + 40}",
+                    T4.T0 + i * 60,
+                    round(rng.uniform(0, 100), 3),
+                    round(rng.uniform(0, 100), 3),
+                    round(rng.uniform(0, 100), 3),
+                )
+            )
     return pts
 
 
@@ -392,7 +411,9 @@ def test_e2_hybrid_answers_identical(env):
     answers_of(runs)
     non_degenerate(runs["lean"])
     a, b = runs["lean"], runs["requests"]
-    assert a["touched"] == b["touched"] and a["total_views"] == b["total_views"] == sum(a["touched"]) and a["crashed"] == 3
+    assert (
+        a["touched"] == b["touched"] and a["total_views"] == b["total_views"] == sum(a["touched"]) and a["crashed"] == 3
+    )
 
 
 # ------------------------------------------------------------------------------------------------------ l5 lifecycle
@@ -436,8 +457,19 @@ def test_e4_decomposition_measures_both_clients_and_every_path_returns_the_same_
         + f"sys.argv = ['e4_decomp.py', '--backend', 'arcadedb_e4', '--workload', 'decomp', '--scale', 'e2', '--out', {str(out)!r}]\n"
         f"runpy.run_path({str(HERE / 'e4_decomp.py')!r}, run_name='__main__')\n"
     )
-    env = dict(os.environ, BENCH_SERVER_HOST=host, BENCH_SERVER_PORT=port, ARCADEDB_HEAP="1g", ROWS="3000", SIZES="1,10,100,1000", REPS="3", WARMUP="1")
-    r = subprocess.run([sys.executable, "-c", code], env=env, cwd=str(HERE), capture_output=True, text=True, timeout=900)
+    env = dict(
+        os.environ,
+        BENCH_SERVER_HOST=host,
+        BENCH_SERVER_PORT=port,
+        ARCADEDB_HEAP="1g",
+        ROWS="3000",
+        SIZES="1,10,100,1000",
+        REPS="3",
+        WARMUP="1",
+    )
+    r = subprocess.run(
+        [sys.executable, "-c", code], env=env, cwd=str(HERE), capture_output=True, text=True, timeout=900
+    )
     assert r.returncode == 0, r.stdout[-1500:] + r.stderr[-1500:]
     art = json.loads(out.read_text())
     meta, res = art["meta"], art["results"]
@@ -446,5 +478,9 @@ def test_e4_decomposition_measures_both_clients_and_every_path_returns_the_same_
     assert meta["arm_clients"]["docker_http"] == key and meta["arm_clients"]["docker_http_lean"] == "lean"
     assert meta["row_count_agreement"] == "ok" and meta["answer_agreement"] == "ok"
     for size, per in meta["answers"].items():
-        assert len({d["digest"] for d in per.values()}) == 1 and len(per) == 5 and next(iter(per.values()))["n"] == int(size)
+        assert (
+            len({d["digest"] for d in per.values()}) == 1
+            and len(per) == 5
+            and next(iter(per.values()))["n"] == int(size)
+        )
     assert art["arcadedb_http_clients"][-1] == LH.LEAN_NAME and len(art["arcadedb_http_clients"]) == 2

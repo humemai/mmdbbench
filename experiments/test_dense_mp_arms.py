@@ -113,11 +113,15 @@ def test_the_native_twin_check_follows_the_named_arms():
         open(os.path.join(ov, f"mp_fp32_native_b{b}.json"), "w").write("{}")
     M.RESULTS = d
     _env()
-    _refuses(lambda: M._refuse_partial_native(ov, "x"), "partial", "int8")  # default list: int8 has a JVM twin to be complete
+    _refuses(
+        lambda: M._refuse_partial_native(ov, "x"), "partial", "int8"
+    )  # default list: int8 has a JVM twin to be complete
     _env(BENCH_MP_ARMS="fp32,arcsrv")
     M._refuse_partial_native(ov, "x")  # int8 is not part of this landing
     os.remove(os.path.join(ov, "mp_fp32_native_b3.json"))
-    _refuses(lambda: M._refuse_partial_native(ov, "x"), "partial", "fp32")  # a half-built native arm of the landing still refuses
+    _refuses(
+        lambda: M._refuse_partial_native(ov, "x"), "partial", "fp32"
+    )  # a half-built native arm of the landing still refuses
 
 
 @_isolated

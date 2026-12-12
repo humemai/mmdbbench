@@ -44,7 +44,12 @@ def test_the_threads_sentence_reaches_a_table_that_prints_the_arm_only_as_a_cens
             "id": "l2",
             "columns": ["point p50 ms"],
             "entries": [
-                {"backend": "ArcadeDB", "backend_key": "arcadedb_graph_embedded", "scale": "sf1", "metrics": {"point p50 ms": {"median": 1.0, "n": 3}}}
+                {
+                    "backend": "ArcadeDB",
+                    "backend_key": "arcadedb_graph_embedded",
+                    "scale": "sf1",
+                    "metrics": {"point p50 ms": {"median": 1.0, "n": 3}},
+                }
             ],
         }
         keys = EW._override_backend_keys(table)

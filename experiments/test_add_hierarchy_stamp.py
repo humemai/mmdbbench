@@ -92,7 +92,13 @@ class FakeDb:
 
 def with_metadata(value):
     """The rows an engine with ArcadeData/arcadedb#13097 answers: the detail of one index, a `metadata` map among its keys."""
-    return [{"name": INDEX, "indexType": "LSM_VECTOR", "metadata": {"dimensions": 128, "addHierarchy": value, "similarity": "EUCLIDEAN"}}]
+    return [
+        {
+            "name": INDEX,
+            "indexType": "LSM_VECTOR",
+            "metadata": {"dimensions": 128, "addHierarchy": value, "similarity": "EUCLIDEAN"},
+        }
+    ]
 
 
 WITHOUT_METADATA = [{"name": INDEX, "indexType": "LSM_VECTOR", "typeName": "Article", "properties": ["embedding"]}]
@@ -120,7 +126,13 @@ def write_schema(directory, value, buckets=1, type_name="Article", **entry):
         )
         for i in range(buckets)
     }
-    indexes[f"{type_name}_0_1"] = {"type": "LSM_TREE", "bucket": f"{type_name}_0", "typeName": type_name, "properties": ["vid"], "unique": True}
+    indexes[f"{type_name}_0_1"] = {
+        "type": "LSM_TREE",
+        "bucket": f"{type_name}_0",
+        "typeName": type_name,
+        "properties": ["vid"],
+        "unique": True,
+    }
     doc = {"schemaVersion": 5, "dbmsVersion": "26.11.1", "types": {type_name: {"type": "v", "indexes": indexes}}}
     (Path(directory) / "schema.json").write_text(json.dumps(doc))
 
@@ -166,7 +178,11 @@ def test_source_one_gives_way_when_the_engine_does_not_report_the_setting(rows, 
 
 def test_source_one_reads_a_json_text_and_never_a_truthy_string():
     """A map that arrives as JSON text is read; the string "false" is False, not the truthy string."""
-    for text, want in ((json.dumps({"addHierarchy": False}), False), (json.dumps({"addHierarchy": "true"}), True), ({"addHierarchy": "false"}, False)):
+    for text, want in (
+        (json.dumps({"addHierarchy": False}), False),
+        (json.dumps({"addHierarchy": "true"}), True),
+        ({"addHierarchy": "false"}, False),
+    ):
         got, _ = BC.arcadedb_hierarchy_live(None, INDEX, lambda sql, t=text: [{"metadata": t}], "native")
         assert got == stamp(want, "schema:index"), text
 
@@ -178,7 +194,11 @@ def test_source_one_reads_a_json_text_and_never_a_truthy_string():
 @pytest.mark.parametrize("value", [True, False])
 @pytest.mark.parametrize("sql", ["no metadata", "statement fails"])
 def test_source_two_is_the_java_object_on_the_jvm_wheel(value, sql):
-    db = FakeDb(rows=WITHOUT_METADATA, java_value=value, query_error=RuntimeError("no such schema entry") if sql == "statement fails" else None)
+    db = FakeDb(
+        rows=WITHOUT_METADATA,
+        java_value=value,
+        query_error=RuntimeError("no such schema entry") if sql == "statement fails" else None,
+    )
     got, tried = BC.arcadedb_hierarchy_live(db, INDEX, db.sql, "jvm")
     assert got == stamp(value, "java-schema")
     assert len(tried) == 1 and tried[0].startswith("schema:index: "), tried
@@ -220,7 +240,11 @@ def _schema_failures():
     return [
         ("missing file", lambda d: None, "cannot read"),
         ("not json", lambda d: (Path(d) / "schema.json").write_text("{not json"), "cannot read"),
-        ("another type", lambda d: write_schema(d, True, type_name="Other"), "lists no LSM_VECTOR index on Article(embedding)"),
+        (
+            "another type",
+            lambda d: write_schema(d, True, type_name="Other"),
+            "lists no LSM_VECTOR index on Article(embedding)",
+        ),
         ("no setting", lambda d: (write_schema(d, True), _drop_key(d)), "has no `addHierarchy`"),
         ("not a boolean", lambda d: write_schema(d, "maybe"), "not a boolean"),
         ("buckets disagree", lambda d: _disagree(d), "disagree"),
@@ -262,7 +286,9 @@ def test_source_three_fails_loudly_and_names_the_problem(tmp_path, label, make, 
 def test_a_cell_no_source_can_answer_records_the_error_and_never_an_empty_stamp(tmp_path):
     """The lane's call after close: no stamp keys at all, the message on the row, and the message printed. The cell's row is kept."""
     err = io.StringIO()
-    got = BC.arcadedb_hierarchy_after_close(str(tmp_path), INDEX, ["schema:index: no row", "java-schema: not on the native wheel"], err=err)
+    got = BC.arcadedb_hierarchy_after_close(
+        str(tmp_path), INDEX, ["schema:index: no row", "java-schema: not on the native wheel"], err=err
+    )
     assert set(got) == {"arcadedb_readback_error"}
     assert "arcadedb_add_hierarchy" not in got and "arcadedb_add_hierarchy_source" not in got
     assert all(s in got["arcadedb_readback_error"] for s in ("schema:index", "java-schema", "schema.json", INDEX))
@@ -310,7 +336,9 @@ def test_the_native_adapter_answers_from_schema_json_only_after_the_close(L, mon
     write_schema(tmp_path, True)
     a = _adapter(L, monkeypatch, tmp_path, "native", rows=WITHOUT_METADATA)
     assert not a.hierarchy_unresolved and a.readbacks_after_close() == {}, "nothing is owed before readbacks() has run"
-    assert a.readbacks() == {}, "no live source on the native wheel of an engine without #13097: no stamp yet, and no error yet"
+    assert a.readbacks() == {}, (
+        "no live source on the native wheel of an engine without #13097: no stamp yet, and no error yet"
+    )
     assert a.hierarchy_unresolved and a.db.schema.calls == []
     assert a.readbacks_after_close() == stamp(True, "schema.json")
 
@@ -393,12 +421,20 @@ def test_the_served_arm_reads_the_setting_in_force_over_http(L, cls, value):
     assert a.rq.posts == [("http://server:2480/api/v1/query/bench", {"language": "sql", "command": STATEMENT})]
 
 
-@pytest.mark.parametrize("rows,error,why", [(WITHOUT_METADATA, None, "no `metadata` map"), ([], None, "no row"), ([], "500 Server Error", "500 Server Error")])
+@pytest.mark.parametrize(
+    "rows,error,why",
+    [(WITHOUT_METADATA, None, "no `metadata` map"), ([], None, "no row"), ([], "500 Server Error", "500 Server Error")],
+)
 def test_a_served_engine_that_cannot_say_records_the_request_and_why(L, rows, error, why):
     got = _served(L, rows, error).readbacks()
-    assert got["arcadedb_add_hierarchy"] is True and set(got) == {"arcadedb_add_hierarchy", "arcadedb_add_hierarchy_source"}
+    assert got["arcadedb_add_hierarchy"] is True and set(got) == {
+        "arcadedb_add_hierarchy",
+        "arcadedb_add_hierarchy_source",
+    }
     source = got["arcadedb_add_hierarchy_source"]
-    assert source.startswith("requested in the CREATE INDEX statement (schema:index gave nothing: ") and why in source, source
+    assert (
+        source.startswith("requested in the CREATE INDEX statement (schema:index gave nothing: ") and why in source
+    ), source
 
 
 def test_a_served_arm_with_no_answer_and_no_statement_records_the_error(L):
@@ -422,7 +458,9 @@ def test_two_sources_that_disagree_are_an_error_on_the_row(L, monkeypatch, tmp_p
     a = _adapter(L, monkeypatch, tmp_path, "jvm", rows=with_metadata(True))
     row = dict(a.readbacks())
     row.update(a.readbacks_after_close())
-    assert row["arcadedb_add_hierarchy"] is True and row["arcadedb_add_hierarchy_source"] == "schema:index"  # the engine's answer stays the stamp
+    assert (
+        row["arcadedb_add_hierarchy"] is True and row["arcadedb_add_hierarchy_source"] == "schema:index"
+    )  # the engine's answer stays the stamp
     assert row["arcadedb_add_hierarchy_schema_json"] is False
     assert "schema:index says True, schema.json says False" in row["arcadedb_readback_error"]
     assert "HIERARCHY SOURCES DISAGREE" in capsys.readouterr().err
@@ -439,7 +477,9 @@ def test_the_lane_reads_schema_json_after_close_s_and_outside_the_close_phase():
     src = (HERE / "l3d_dense.py").read_text()
     lines = src.splitlines()
     hook = [i for i, ln in enumerate(lines) if ln == "    out.update(b.readbacks_after_close())"]
-    assert len(hook) == 1, "main() calls the hook once, at the indent of the function body (outside the `with` of the close phase)"
+    assert len(hook) == 1, (
+        "main() calls the hook once, at the indent of the function body (outside the `with` of the close phase)"
+    )
     phase = [i for i, ln in enumerate(lines) if ln == '    with _beat.phase("close"):']
     close_s = [i for i, ln in enumerate(lines) if ln.strip() == 'out["close_s"] = round(time.perf_counter() - _t, 3)']
     assert len(phase) == 1 and len(close_s) == 1 and phase[0] < close_s[0] < hook[0]
@@ -450,8 +490,14 @@ def test_the_lane_reads_schema_json_after_close_s_and_outside_the_close_phase():
 
 def test_the_driver_closes_only_to_read_the_stamp_and_only_after_the_passes():
     src = (HERE / "dense_multipass_driver.py").read_text()
-    sampler_done, guard = src.index("cell_mem = mem.finish()"), src.index('if getattr(b, "hierarchy_unresolved", False):')
-    last_pass, write = src.index('print("RESULT " + json.dumps(rec), flush=True)'), src.index('with open(outp, "w") as f:')
+    sampler_done, guard = (
+        src.index("cell_mem = mem.finish()"),
+        src.index('if getattr(b, "hierarchy_unresolved", False):'),
+    )
+    last_pass, write = (
+        src.index('print("RESULT " + json.dumps(rec), flush=True)'),
+        src.index('with open(outp, "w") as f:'),
+    )
     assert last_pass < sampler_done < guard < write
     assert src.count("b.close()") == 1 and src.index("b.close()") > guard
 
@@ -517,6 +563,6 @@ def test_the_exception_for_rows_measured_before_2026_11_15_is_unchanged():
     assert found == [] and len(allowed) == 1
     found, allowed = _hierarchy([dict(old, ts_utc="2026-12-03T10:00:00+00:00")])
     assert [f["kind"] for f in found] == ["NOT STAMPED"] and allowed == []
-    assert [(e.lane, e.backend, e.engine_backend, e.until_ts) for e in OV.STAMP_EXCEPTIONS if e.key == "arcadedb_hierarchy"] == [
-        ("l3d", "arcadedb_dense_embedded", "native", "2026-11-15")
-    ]
+    assert [
+        (e.lane, e.backend, e.engine_backend, e.until_ts) for e in OV.STAMP_EXCEPTIONS if e.key == "arcadedb_hierarchy"
+    ] == [("l3d", "arcadedb_dense_embedded", "native", "2026-11-15")]

@@ -258,7 +258,9 @@ def test_failed_and_censored_cells_land_as_such_and_publish_no_number(tmp_path, 
     for k in list(failed):  # a killed cell measured nothing
         if k.endswith("_ms") or k.endswith("_iters"):
             failed[k] = None
-    censored = next(r for r in rows if r["lane"] == "l2" and r["backend"] == "arangodb_graph" and r.get("hop3f_censored") is True)
+    censored = next(
+        r for r in rows if r["lane"] == "l2" and r["backend"] == "arangodb_graph" and r.get("hop3f_censored") is True
+    )
     landed = rows + [failed]
 
     store = tmp_path / "results"
@@ -353,7 +355,9 @@ def _results_without_e4(tmp_path, monkeypatch):
     return results
 
 
-def test_the_first_scoped_landing_at_a_new_pin_reads_the_published_lanes_before_any_pull(landing, fresh_exporter, capsys):
+def test_the_first_scoped_landing_at_a_new_pin_reads_the_published_lanes_before_any_pull(
+    landing, fresh_exporter, capsys
+):
     """Before #147 `land_stage --only-lanes l2` at a pin with no e4decomp directory ended with the one line `e4decomp_<pin> missing` and rc 1,
     before the pull, though a landing scoped away from e4 needs no such directory."""
     shutil.rmtree(landing["results"] / f"e4decomp_{PIN}")
@@ -366,7 +370,9 @@ def test_the_first_scoped_landing_at_a_new_pin_reads_the_published_lanes_before_
     assert "BENCH_ONLY_LANES" not in os.environ  # lent for the import, not left behind
 
 
-def test_the_published_lanes_import_sees_the_landings_scope_and_the_environment_is_put_back(tmp_path, monkeypatch, fresh_exporter):
+def test_the_published_lanes_import_sees_the_landings_scope_and_the_environment_is_put_back(
+    tmp_path, monkeypatch, fresh_exporter
+):
     _results_without_e4(tmp_path, monkeypatch)
     payload = _payload_of(tmp_path, ["l2", "e2", "l3d", "e4"])  # e4 names no lane
     assert L._published_lanes(payload, pin=PIN, scope={"l2"}) == {"l2", "e2", "l3d"}
@@ -378,7 +384,9 @@ def test_the_published_lanes_import_sees_the_landings_scope_and_the_environment_
 
 
 @pytest.mark.parametrize("scope, shown", [((), "none: the whole store"), (("l2", "e4"), "e4,l2")])
-def test_a_refusal_of_the_exporter_at_that_import_is_reported_with_its_cause(tmp_path, monkeypatch, fresh_exporter, scope, shown):
+def test_a_refusal_of_the_exporter_at_that_import_is_reported_with_its_cause(
+    tmp_path, monkeypatch, fresh_exporter, scope, shown
+):
     """No scope, or a scope that names e4, still needs the directory: the exporter refuses with a SystemExit, which `except Exception` did not catch."""
     _results_without_e4(tmp_path, monkeypatch)
     with pytest.raises(SystemExit) as exc:
@@ -399,7 +407,10 @@ def test_two_worktrees_land_from_a_pre_created_union_of_the_sparse_and_e4_files(
     sp, e4 = results / f"sparse_mp_{PIN}", results / f"e4decomp_{PIN}"
     sp.mkdir()
     e4.mkdir()
-    for name in ("sp_arcadedb_sparse_small.json", "sp_arcadedb_sparse_native_small.json"):  # the JVM worktree's file, the native one's
+    for name in (
+        "sp_arcadedb_sparse_small.json",
+        "sp_arcadedb_sparse_native_small.json",
+    ):  # the JVM worktree's file, the native one's
         (sp / name).write_text(json.dumps([{"from": name}]))
     for rep in (1, 2, 3):  # the e4 artifacts exist in the JVM worktree only
         (e4 / f"decomp3m_{PIN}_rep{rep}.json").write_text(json.dumps({"rep": rep}))
@@ -425,11 +436,20 @@ def test_the_e4_pull_name_is_the_one_e4_decomp_writes_and_export_web_reads():
 # ---------------------------------------------------------------------------------------------------- a failed or missing small cell is named (#147)
 def test_a_failed_and_a_missing_small_cell_are_named_before_the_merge_and_the_landing_goes_on(landing, capsys):
     """The pair gate names the tables of the size class, not the cell; the landing names the cells first and does not stop."""
-    fixture = [r for r in _fixture_rows() if r["backend"] in ("arcadedb_embedded", "arcadedb_server", "arcadedb_graph_embedded")]
-    old = [dict(r, engine_commit="a3a5d1245", engine_version="26.11.1", ts_utc="2026-11-10T10:00:00+00:00") for r in fixture]
+    fixture = [
+        r
+        for r in _fixture_rows()
+        if r["backend"] in ("arcadedb_embedded", "arcadedb_server", "arcadedb_graph_embedded")
+    ]
+    old = [
+        dict(r, engine_commit="a3a5d1245", engine_version="26.11.1", ts_utc="2026-11-10T10:00:00+00:00")
+        for r in fixture
+    ]
     _write(landing["results"] / "runs.jsonl", old)  # the store: the 26.11.1 rows of every cell
     new = [
-        dict(r, rc=1) if (r["backend"] == "arcadedb_server" and r["rep"] == 3) else r for r in fixture if r["backend"] != "arcadedb_graph_embedded"
+        dict(r, rc=1) if (r["backend"] == "arcadedb_server" and r["rep"] == 3) else r
+        for r in fixture
+        if r["backend"] != "arcadedb_graph_embedded"
     ]  # server rep 3 failed; the graph arm never ran
     landing["host"].put_rows(new)
     assert _land(landing, "--dry-run") == 0
@@ -438,11 +458,17 @@ def test_a_failed_and_a_missing_small_cell_are_named_before_the_merge_and_the_la
     lines = [ln.strip() for ln in out.splitlines() if ln.startswith("    ") and "arcadedb_" in ln]
     assert lines and all(ln.startswith(("l1tpc tpch1", "l2 sf1")) for ln in lines), lines
     assert any(
-        ln.startswith("l1tpc tpch1 oltp arcadedb_server [jvm]") and "rep 3 failed at the pin (rc=1)" in ln and "the freeze keeps 26.11.1 at a3a5d1245" in ln
+        ln.startswith("l1tpc tpch1 oltp arcadedb_server [jvm]")
+        and "rep 3 failed at the pin (rc=1)" in ln
+        and "the freeze keeps 26.11.1 at a3a5d1245" in ln
         for ln in lines
     ), lines
-    assert any(ln.startswith("l2 sf1 oltp arcadedb_graph_embedded [jvm]") and "rep 1 no row at the pin" in ln for ln in lines), lines
-    assert not any("arcadedb_embedded [jvm]" in ln for ln in lines), lines  # every repetition of the embedded cells landed
+    assert any(
+        ln.startswith("l2 sf1 oltp arcadedb_graph_embedded [jvm]") and "rep 1 no row at the pin" in ln for ln in lines
+    ), lines
+    assert not any("arcadedb_embedded [jvm]" in ln for ln in lines), (
+        lines
+    )  # every repetition of the embedded cells landed
     assert "DRY RUN: " in out  # a warning, not a refusal
     # with every cell present at the pin there is no block
     landing["host"].put_rows([dict(r, rc=0) for r in fixture])
@@ -463,14 +489,14 @@ def _chain_available():
 
 # CI installs what the chain needs (.github/workflows/test-experiments.yml), so there a missing piece FAILS instead of skipping: the three
 # tests below were red on main while every CI run skipped them.
-needs_chain = pytest.mark.skipif(_chain_available() is not None and not os.environ.get("GITHUB_ACTIONS"), reason=_chain_available() or "")
+needs_chain = pytest.mark.skipif(
+    _chain_available() is not None and not os.environ.get("GITHUB_ACTIONS"), reason=_chain_available() or ""
+)
 
 
 # Step 4 as the landing runs it, without the roster gate (landing_gates, humemai/mmdbbench#78): it asks for every staged cell of the whole
 # pass, and the fixture is a few rows per lane. test_landing_gates*.py hold that gate. The other gates run as they do in a landing.
-_REFRESH_WITHOUT_ROSTER_GATE = (
-    "import sys; sys.path.insert(0, {here!r}); import refresh_web_page as R; R.GATES.remove('landing_gates'); sys.argv[0] = R.__file__; sys.exit(R.main())"
-)
+_REFRESH_WITHOUT_ROSTER_GATE = "import sys; sys.path.insert(0, {here!r}); import refresh_web_page as R; R.GATES.remove('landing_gates'); sys.argv[0] = R.__file__; sys.exit(R.main())"
 
 
 def _without_roster_gate(monkeypatch):
@@ -567,7 +593,13 @@ def _land_remote(env_value):
     env = {k: v for k, v in os.environ.items() if k != "BENCH_LAND_REMOTE"}
     if env_value is not None:
         env["BENCH_LAND_REMOTE"] = env_value
-    out = subprocess.run([sys.executable, "-c", "import land_stage; print(land_stage.REMOTE)"], cwd=HERE, env=env, capture_output=True, text=True)
+    out = subprocess.run(
+        [sys.executable, "-c", "import land_stage; print(land_stage.REMOTE)"],
+        cwd=HERE,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
     assert out.returncode == 0, out.stderr
     return out.stdout.strip()
 

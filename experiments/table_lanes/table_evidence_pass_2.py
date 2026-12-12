@@ -19,7 +19,9 @@ sys.path.insert(0, HERE)
 import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
 
-FILLER_GAP_S = 0.010  # what the fix of #280 leaves of a gap between two fillers (5 ms poll plus the fork), a conservative figure
+FILLER_GAP_S = (
+    0.010  # what the fix of #280 leaves of a gap between two fillers (5 ms poll plus the fork), a conservative figure
+)
 
 
 def load(path):
@@ -61,7 +63,15 @@ def baseline(rows, v):
     body = []
     for fam in sorted(fams):
         cs = fams[fam]
-        body.append([fam, len(cs), f2(med(c["anchor_over_solo"] for c in cs)), f2(med(c["pair_over_anchor"] for c in cs)), f2(med(c["ratio"] for c in cs))])
+        body.append(
+            [
+                fam,
+                len(cs),
+                f2(med(c["anchor_over_solo"] for c in cs)),
+                f2(med(c["pair_over_anchor"] for c in cs)),
+                f2(med(c["ratio"] for c in cs)),
+            ]
+        )
     out.append(
         md(
             [
@@ -89,12 +99,29 @@ def baseline(rows, v):
             if len(ix) > 1 and a is not None:
                 lr.append(a - statistics.mean(ix))
                 ss.append(statistics.stdev(ix))
-        spread.append([fam, len(lr), f3(statistics.stdev(lr)), f3(statistics.median(ss)), f3(statistics.median(ss) * math.sqrt(1 + 1 / 5))])
+        spread.append(
+            [
+                fam,
+                len(lr),
+                f3(statistics.stdev(lr)),
+                f3(statistics.median(ss)),
+                f3(statistics.median(ss) * math.sqrt(1 + 1 / 5)),
+            ]
+        )
     out.append(
         "\nSpread of one anchor run against the solo mean, over cells, in the families that do not depend on the cpu count (log scale). If one anchor were as steady as a solo run, the first number would be near the last:\n"
     )
     out.append(
-        md(["family", "cells", "sd over cells of log(anchor / solo mean)", "median solo sd of one run", "expected for one run against a mean of 5"], spread)
+        md(
+            [
+                "family",
+                "cells",
+                "sd over cells of log(anchor / solo mean)",
+                "median solo sd of one run",
+                "expected for one run against a mean of 5",
+            ],
+            spread,
+        )
     )
     wall = sum(r["t1"] - r["t0"] for r in rows if r.get("mode") == "anchor" and r.get("valid"))
     n_anchor = sum(1 for r in rows if r.get("mode") == "anchor" and r.get("valid"))
@@ -179,9 +206,17 @@ def drift(rows, v):
 
     designs = [("first pass: the ten shortest cells (as run)", used)]
     for k in (1, 2, 3):
-        designs.append((f"{k} steadiest cell(s) per engine and lane (8 strata), run time of at least 0.5 s where the stratum has it", pick(k, 0.5)))
+        designs.append(
+            (
+                f"{k} steadiest cell(s) per engine and lane (8 strata), run time of at least 0.5 s where the stratum has it",
+                pick(k, 0.5),
+            )
+        )
     designs.append(
-        ("2 cells per engine and lane (8 strata) whose solo wall time is nearest 1 s (chosen without looking at the spread)", pick(2, 0.0, near=1.0))
+        (
+            "2 cells per engine and lane (8 strata) whose solo wall time is nearest 1 s (chosen without looking at the spread)",
+            pick(2, 0.0, near=1.0),
+        )
     )
     body = []
     for name, cs in designs:
@@ -191,7 +226,18 @@ def drift(rows, v):
     out.append(
         "\nFalse alarm rate of the registered rule when nothing drifts (1500 simulated checks per design; a check is one run of each cell drawn from its 5 solo runs against the mean of the other 4; bootstrap of 1000 resamples here, 10000 in the study):\n"
     )
-    out.append(md(["design", "cells", "engines", "share of checks called unclean", "seconds of one check (sum of solo wall times)"], body))
+    out.append(
+        md(
+            [
+                "design",
+                "cells",
+                "engines",
+                "share of checks called unclean",
+                "seconds of one check (sum of solo wall times)",
+            ],
+            body,
+        )
+    )
     out.append(
         "\nThe designs that pick the steadiest cells choose on the same five runs that the simulation draws from, so their rates are optimistic; the nearest-1-s design does not look at the spread. Cells of the nearest-1-s design: "
         + ", ".join(f"`{c}`" for c in pick(2, 0.0, near=1.0))
@@ -215,7 +261,11 @@ def oltp(rows, v):
         for cid, rs in solo.items():
             cp = []
             for r in rs:
-                m = {k: x for k, x in r["metrics"].items() if metric_keep is None or k in metric_keep or len(r["metrics"]) == 1 or "oltp" not in cid}
+                m = {
+                    k: x
+                    for k, x in r["metrics"].items()
+                    if metric_keep is None or k in metric_keep or len(r["metrics"]) == 1 or "oltp" not in cid
+                }
                 cp.append(dict(r, metrics=m))
             fam[cid] = {"family": rs[0]["lane"] + "/" + rs[0]["backend"], "solo": cp}
         return core.bounds(fam)
@@ -265,7 +315,13 @@ def oltp(rows, v):
             if not cid.startswith(e) or cid not in par:
                 continue
             ss, ps = core.metric_series(solo[cid]), core.metric_series(par[cid])
-            if "median_ms" in ss and "ops_per_s" in ss and "median_ms" in ps and "ops_per_s" in ps and len(ss["median_ms"]) > 1:
+            if (
+                "median_ms" in ss
+                and "ops_per_s" in ss
+                and "median_ms" in ps
+                and "ops_per_s" in ps
+                and len(ss["median_ms"]) > 1
+            ):
                 dl = statistics.mean(ps["median_ms"]) - statistics.mean(ss["median_ms"])
                 dt = statistics.mean(ps["ops_per_s"]) - statistics.mean(ss["ops_per_s"])
                 rl.append(math.exp(dl))
@@ -276,7 +332,12 @@ def oltp(rows, v):
     out.append(
         "\nWhat the parallel runs did to each metric (pair over solo, above 1 is slower; and the size of that shift in solo standard deviations of the metric, median over cells):\n"
     )
-    out.append(md(["engine", "cells", "latency ratio", "throughput ratio", "latency shift in sd", "throughput shift in sd"], body))
+    out.append(
+        md(
+            ["engine", "cells", "latency ratio", "throughput ratio", "latency shift in sd", "throughput shift in sd"],
+            body,
+        )
+    )
     # n needed for a decidable cell: 95 percent interval of the ratio of two means of n runs, half-width at most ln(1.1)
     h = math.log(1.1)
     tq = {5: 2.306, 10: 2.101, 20: 2.024, 40: 1.99}
@@ -314,7 +375,21 @@ def oltp(rows, v):
     out.append(
         "\nRuns per side needed so that the 95 percent interval of a cell's ratio (index, Welch-type half-width, sd pooled from its solo and parallel runs) is within plus or minus 10 percent, per OLTP cell (t quantiles 2.306 / 2.101 / 2.024 for 5 / 10 / 20 runs):\n"
     )
-    out.append(md(["engine", "cells", "n <= 5", "6 to 10", "11 to 20", "over 20", "median n", "minutes for one run of each cell (solo wall times)"], body))
+    out.append(
+        md(
+            [
+                "engine",
+                "cells",
+                "n <= 5",
+                "6 to 10",
+                "11 to 20",
+                "over 20",
+                "median n",
+                "minutes for one run of each cell (solo wall times)",
+            ],
+            body,
+        )
+    )
     allns = [n for e in need for n in need[e]]
     out.append(
         f"\nOver all engines, cells decided at n=5: {sum(1 for n in allns if n <= 5)} of {len(allns)}; at n=10: {sum(1 for n in allns if n <= 10)}; at n=20: {sum(1 for n in allns if n <= 20)}.\n"
@@ -340,7 +415,9 @@ def short_cells(rows, v):
     def coverage(r, gap_cap=None):
         a, b = r.get("exec_t0", r["t0"]), r.get("exec_t1", r["t1"])
         other = sorted(
-            (o["t0"], o["t1"]) for o in par if o["cpus"] != r["cpus"] and o["t1"] > a and o["t0"] < b + 0.5 and o["run_id"] != r["run_id"]
+            (o["t0"], o["t1"])
+            for o in par
+            if o["cpus"] != r["cpus"] and o["t1"] > a and o["t0"] < b + 0.5 and o["run_id"] != r["run_id"]
         )  # 0.5 s past the end: a run whose start the fix pulls into the window
         cur, covered, prev_end = a, 0.0, None
         for s, e in other:
@@ -362,7 +439,9 @@ def short_cells(rows, v):
     for s in ("A", "B"):
         fl = sorted((r["t0"], r["t1"]) for r in par if r["role"] == "filler" and r.get("slot") == s)
         gaps += [b[0] - a[1] for a, b in zip(fl, fl[1:]) if 0 <= b[0] - a[1] < 1.0]
-    out.append(f"Gaps between two consecutive fillers of the first pass: {len(gaps)}, median {med(gaps) * 1000:.0f} ms.\n")
+    out.append(
+        f"Gaps between two consecutive fillers of the first pass: {len(gaps)}, median {med(gaps) * 1000:.0f} ms.\n"
+    )
     # per cell valid counts
     cnt = collections.Counter(core.cell_id(r) for r in data if r["valid"])
     short = {c: n for c, n in cnt.items() if n < 5}
@@ -375,7 +454,9 @@ def short_cells(rows, v):
             cid in short
             and not any(r["valid"] for r in rs)
             and any(
-                coverage(r, FILLER_GAP_S) >= core.OVERLAP_MIN and r.get("invalid_reason") == "neighbour present less than 90 percent of the run" for r in rs
+                coverage(r, FILLER_GAP_S) >= core.OVERLAP_MIN
+                and r.get("invalid_reason") == "neighbour present less than 90 percent of the run"
+                for r in rs
             )
         ):
             recovered[cid] += 1
@@ -396,7 +477,9 @@ def short_cells(rows, v):
                     f"\n`{c}` dropped run: timed section {1000 * (r.get('exec_t1', r['t1']) - r.get('exec_t0', r['t0'])):.0f} ms, coverage {coverage(r):.2f} measured, {coverage(r, FILLER_GAP_S):.2f} with gaps of at most {FILLER_GAP_S * 1000:.0f} ms, neighbour `{r.get('neighbour')}`\n"
                 )
     if left:
-        reasons = collections.Counter(r.get("invalid_reason") for c in left for r in data if core.cell_id(r) == c and not r["valid"])
+        reasons = collections.Counter(
+            r.get("invalid_reason") for c in left for r in data if core.cell_id(r) == c and not r["valid"]
+        )
         out.append(
             "\nCells still short after the fix: "
             + ", ".join(f"`{c}` ({short[c]}+{recovered[c]})" for c in sorted(left))
@@ -422,7 +505,10 @@ def reuse(rows, v):
     static = [r for r in rows if r.get("mode") == "static" and r.get("outcome") in ("wrong", "cannot express", "error")]
     out.append(
         "Cells without a figure (static rows): "
-        + ", ".join(f"{k[0]} {k[1]}: {n}" for k, n in sorted(collections.Counter((r["backend"], r["outcome"]) for r in static).items()))
+        + ", ".join(
+            f"{k[0]} {k[1]}: {n}"
+            for k, n in sorted(collections.Counter((r["backend"], r["outcome"]) for r in static).items())
+        )
         + ". Of the `wrong` ones: "
         + ", ".join(f"{r['backend']} {r['workload']}" for r in static if r["outcome"] == "wrong")
         + ".\n"
@@ -457,8 +543,12 @@ def cost(rows, v):
         pairs = f * (n_olap * tot["olap"] + n_oltp * tot["oltp"]) / 2
         anchors = n_olap * tot["olap"] + n_oltp * tot["oltp"]
         body.append([name, f"{pairs / 60:.0f}", f"{anchors / 60:.0f}", f"{(pairs + anchors) / 60:.0f}"])
-    out.append(md(["runs per cell, OLAP and OLTP", "pair phase (min)", "anchors, same n (min)", "together (min)"], body))
-    out.append("\nNot included: the three q17 cells (their solo column and their parallel runs) and the drift checks.\n")
+    out.append(
+        md(["runs per cell, OLAP and OLTP", "pair phase (min)", "anchors, same n (min)", "together (min)"], body)
+    )
+    out.append(
+        "\nNot included: the three q17 cells (their solo column and their parallel runs) and the drift checks.\n"
+    )
     return "\n".join(out)
 
 
@@ -467,7 +557,11 @@ def first_pass_cells(rows):
     anchor over solo, pair over anchor and pair over solo, from the mean run index of each mode."""
     out = {}
     modes = {
-        m: analyze.by_cell(analyze.valid(rows, m) if m != "parallel" else [r for r in analyze.valid(rows, m) if r.get("role") == "data"])
+        m: analyze.by_cell(
+            analyze.valid(rows, m)
+            if m != "parallel"
+            else [r for r in analyze.valid(rows, m) if r.get("role") == "data"]
+        )
         for m in ("solo", "anchor", "parallel")
     }
     for cid, rs in modes["solo"].items():

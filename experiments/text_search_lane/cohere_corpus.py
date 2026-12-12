@@ -48,12 +48,20 @@ def main(out):
     dest = os.path.join(out, "cohere", "corpus.jsonl")
     with open(dest + ".part", "w", encoding="utf-8") as fh:
         for n in names:
-            for b in pq.ParquetFile(os.path.join(raw, n)).iter_batches(batch_size=20000, columns=["_id", "title", "text"]):
+            for b in pq.ParquetFile(os.path.join(raw, n)).iter_batches(
+                batch_size=20000, columns=["_id", "title", "text"]
+            ):
                 for r in b.to_pylist():
                     if n_rows >= ROWS:
                         break
                     ids.add(r["_id"])
-                    fh.write(json.dumps({"_id": r["_id"], "title": r["title"], "text": r["text"], "metadata": {}}, ensure_ascii=False) + "\n")
+                    fh.write(
+                        json.dumps(
+                            {"_id": r["_id"], "title": r["title"], "text": r["text"], "metadata": {}},
+                            ensure_ascii=False,
+                        )
+                        + "\n"
+                    )
                     n_rows += 1
     if n_rows != ROWS or len(ids) != ROWS:
         raise SystemExit(f"{n_rows} rows and {len(ids)} distinct ids, expected {ROWS} of each")

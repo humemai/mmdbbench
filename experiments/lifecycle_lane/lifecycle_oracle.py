@@ -129,12 +129,31 @@ def judge_inv2(klass, lost, lost_ops, prefix, window=None, ages_ms=None):
         elif kind == "none":
             fits = False  # an engine that syncs at every commit has no window: any lost acknowledged operation is a failure
     out.update(
-        {"window": [kind, value], "window_fits": fits, "lost_age_ms_max": max(ages_ms) if ages_ms else None, "status": "fail" if fits is False else "pass"}
+        {
+            "window": [kind, value],
+            "window_fits": fits,
+            "lost_age_ms_max": max(ages_ms) if ages_ms else None,
+            "status": "fail" if fits is False else "pass",
+        }
     )
     return out
 
 
-def check_invariants(model, state, content_bad, ledger, acked, issued, klass, opened, native=None, vector=None, window=None, ack_ages_ms=None, no_txn=False):
+def check_invariants(
+    model,
+    state,
+    content_bad,
+    ledger,
+    acked,
+    issued,
+    klass,
+    opened,
+    native=None,
+    vector=None,
+    window=None,
+    ack_ages_ms=None,
+    no_txn=False,
+):
     """The invariants INV1 to INV8 for one restart. Every entry is {"status": "pass"|"fail"|"result"|"does not apply"|"no check", ...}.
 
     state: {id: version} read back; content_bad: ids whose stored parts disagree with their own version (INV4); ledger: (a, b);
@@ -157,12 +176,21 @@ def check_invariants(model, state, content_bad, ledger, acked, issued, klass, op
         "prefix": p,
         "note": ""
         if p is not None
-        else ("torn at operation %d" % d["torn_op"] if "torn_op" in d else f"not a prefix: {d['missing']} missing, {d['extra']} extra, {d['stale']} stale"),
+        else (
+            "torn at operation %d" % d["torn_op"]
+            if "torn_op" in d
+            else f"not a prefix: {d['missing']} missing, {d['extra']} extra, {d['stale']} stale"
+        ),
     }
     a, b = ledger
     ledger_ok = a + b == data.LEDGER_TOTAL and (p is None or a == model.ledger_a(p))
     torn = len(content_bad) + (1 if "torn_op" in d else 0) + (0 if ledger_ok else 1)
-    r["INV4"] = {"status": "pass" if torn == 0 else "fail", "torn": torn, "bad_rows": len(content_bad), "ledger_ok": ledger_ok}
+    r["INV4"] = {
+        "status": "pass" if torn == 0 else "fail",
+        "torn": torn,
+        "bad_rows": len(content_bad),
+        "ledger_ok": ledger_ok,
+    }
     if no_txn:
         r["INV4"].update({"status": "result", "note": "no multi-statement transaction"})
     if p is not None:
@@ -180,7 +208,11 @@ def check_invariants(model, state, content_bad, ledger, acked, issued, klass, op
     r["INV7"] = (
         {"status": "no check", "note": "the engine has no native integrity check and no scan was run"}
         if native is None
-        else {"status": {"ok": "pass", "fail": "fail"}.get(native["status"], native["status"]), "form": native.get("form"), "detail": native.get("detail")}
+        else {
+            "status": {"ok": "pass", "fail": "fail"}.get(native["status"], native["status"]),
+            "form": native.get("form"),
+            "detail": native.get("detail"),
+        }
     )
     r["INV8"] = {"status": "result", "unacked_present": d.get("unacked_present") if p is not None else None}
     return {"invariants": r, "diagnosis": d}
@@ -204,4 +236,10 @@ def check_vector(search, live, qs, filters, exact, k=10, floor=INV6_RECALL_FLOOR
         hits += len(want & set(got))
         total += len(want)
     rec = hits / total if total else None
-    return {"ok": bad_ids == 0 and (rec is None or rec >= floor), "recall_at_10": rec, "not_live_returned": bad_ids, "deleted_returned": dead, "floor": floor}
+    return {
+        "ok": bad_ids == 0 and (rec is None or rec >= floor),
+        "recall_at_10": rec,
+        "not_live_returned": bad_ids,
+        "deleted_returned": dead,
+        "floor": floor,
+    }

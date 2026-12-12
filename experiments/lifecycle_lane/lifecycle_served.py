@@ -96,7 +96,9 @@ class ServedContainer:
         """Create the container and start it (the first start of a life)."""
         os.makedirs(self.data_dir, exist_ok=True)
         if self.spec.get("world_writable"):
-            os.chmod(self.data_dir, 0o777)  # an image that runs as its own user (not `host_user`) must be able to write the bind-mounted directory
+            os.chmod(
+                self.data_dir, 0o777
+            )  # an image that runs as its own user (not `host_user`) must be able to write the bind-mounted directory
         self.created = True  # recorded before the call, so that `remove` cleans up however `docker run` ends
         self.sh(*self.run_args())
 

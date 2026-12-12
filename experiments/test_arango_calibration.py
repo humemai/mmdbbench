@@ -139,4 +139,6 @@ def test_the_comparator_table_names_the_same_digest():
     digest = _ARANGO_DIGEST.findall(runner)[0][0]
     doc = (HERE / "COMPARATORS.md").read_text()
     row = doc.split("| ArangoDB |")[1].splitlines()[0]
-    assert row.lstrip().startswith(f"`arangodb@sha256:{digest[:8]}")  # the current pin leads; the old one may follow as history
+    assert row.lstrip().startswith(
+        f"`arangodb@sha256:{digest[:8]}"
+    )  # the current pin leads; the old one may follow as history

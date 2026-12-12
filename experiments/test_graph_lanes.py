@@ -127,7 +127,9 @@ def test_the_cells_are_in_the_graph_section_and_ids_are_sequential():
 def test_cell_list_is_read_only_and_unique():
     cells = gc.cell_list(["sqlite", "duckdb"], "snb_small")
     assert len({core.cell_id(c) for c in cells}) == len(cells) == 18
-    assert {c["durability_class"] for c in cells} == {bc.NO_CLASS} and not any(gc.is_write(c) or gc.is_check_cell(c) for c in cells)
+    assert {c["durability_class"] for c in cells} == {bc.NO_CLASS} and not any(
+        gc.is_write(c) or gc.is_check_cell(c) for c in cells
+    )
     assert core.cell_id(cells[0]) == "sqlite/graph_oltp/snb_small/G01@-"
 
 
@@ -137,12 +139,17 @@ def test_cell_list_is_read_only_and_unique():
 def test_standin_manifest_and_determinism(tmp_path, root):
     man = json.load(open(os.path.join(root, "inputs.json")))
     assert man["generator"]["kind"] == "standin" and not core.verify_inputs(root, man)
-    assert sorted(man["tables"]) == sorted(data.TABLES) and man["tables"]["person"]["rows"] == data.PROFILES["smoke"]["persons"]
+    assert (
+        sorted(man["tables"]) == sorted(data.TABLES)
+        and man["tables"]["person"]["rows"] == data.PROFILES["smoke"]["persons"]
+    )
     again = str(tmp_path / "again")
     assert data.generate(again, "smoke") == man
     t = data.read_tables(root)
     knows = {(a, b) for a, b, _ in t["knows"]}
-    assert all((b, a) in knows for a, b in knows) and not any(a == b for a, b in knows)  # both directions in the file, no self loop
+    assert all((b, a) in knows for a, b in knows) and not any(
+        a == b for a, b in knows
+    )  # both directions in the file, no self loop
     bad = dict(man, files={k: dict(v, bytes=v["bytes"] + 1) for k, v in man["files"].items()})
     assert core.verify_inputs(root, bad)
 
@@ -166,14 +173,22 @@ def test_oracle_on_a_graph_counted_by_hand():
     assert g.reachable_within_4(1) == [(3,)]
     assert g.friend_message_counts(3) == [(1, 2), (4, 1), (2, 0)]
     assert g.triangle_count() == [(1,)]
-    assert g.two_hop_paths() == [(2 * 1 + 2 * 1 + 3 * 2 + 1 * 0,)]  # per middle person: its degree times its degree less one
+    assert g.two_hop_paths() == [
+        (2 * 1 + 2 * 1 + 3 * 2 + 1 * 0,)
+    ]  # per middle person: its degree times its degree less one
     assert g.tag_cooccurrence_top() == [(1, 2, 2)]
     assert g.messages_per_city() == [(0, 2, 2), (1, 3, 1)]
 
 
 def test_two_hop_paths_by_hand():
     # a-b-c path graph: the paths a-b-c and c-b-a, none that returns to its start
-    tables = {"person": [(1, "A", 0), (2, "B", 0), (3, "C", 0)], "knows": [(1, 2, 1), (2, 1, 1), (2, 3, 1), (3, 2, 1)], "message": [], "tag": [], "has_tag": []}
+    tables = {
+        "person": [(1, "A", 0), (2, "B", 0), (3, "C", 0)],
+        "knows": [(1, 2, 1), (2, 1, 1), (2, 3, 1), (3, 2, 1)],
+        "message": [],
+        "tag": [],
+        "has_tag": [],
+    }
     assert data.Graph(tables).two_hop_paths() == [(2,)]
 
 
@@ -191,7 +206,9 @@ def test_sqlite_answers_every_cell_equal_to_the_oracle(root, tmp_path, lanes):
     a = args(root, work)
     assert graph_cli.cmd_prepare(a) == 0 and graph_cli.cmd_load(a) == 0 and graph_cli.cmd_qualify(a) == 0
     forms = json.load(open(os.path.join(work, "forms_sqlite.json")))
-    assert sorted(forms) == gc.QUERIES and all(f["outcome"] == "answered" and f["form"] == "sql" for f in forms.values())
+    assert sorted(forms) == gc.QUERIES and all(
+        f["outcome"] == "answered" and f["form"] == "sql" for f in forms.values()
+    )
 
 
 def test_a_wrong_answer_is_wrong_not_a_fast_time(root, prepared, tmp_path, lanes):
@@ -226,7 +243,21 @@ def test_a_form_the_engine_lacks_cannot_express(root, prepared, tmp_path, lanes)
 def test_the_smoke_runs_every_cell_once(tmp_path, lanes):
     work = str(tmp_path / "smoke")
     ns = graph_cli.parser().parse_args(
-        ["smoke", "--work", work, "--backends", "sqlite", "--profile", "micro", "--cpus", "0-1", "--slot-a", "0", "--slot-b", "1"]
+        [
+            "smoke",
+            "--work",
+            work,
+            "--backends",
+            "sqlite",
+            "--profile",
+            "micro",
+            "--cpus",
+            "0-1",
+            "--slot-a",
+            "0",
+            "--slot-b",
+            "1",
+        ]
     )
     assert graph_cli.cmd_smoke(ns) == 0
     table = open(os.path.join(work, "study", "smoke_outcomes.md")).read().splitlines()
@@ -238,7 +269,11 @@ def test_the_smoke_runs_every_cell_once(tmp_path, lanes):
 
 
 def test_setup_names_the_harness_and_the_lanes(lanes):
-    assert core.HARNESS == "graph_lanes/1" and core.LANES == [gc.LANE_OLTP, gc.LANE_OLAP] and core.OLTP_LANES == [gc.LANE_OLTP]
+    assert (
+        core.HARNESS == "graph_lanes/1"
+        and core.LANES == [gc.LANE_OLTP, gc.LANE_OLAP]
+        and core.OLTP_LANES == [gc.LANE_OLTP]
+    )
     assert driver.CLI == os.path.join(GL, "graph_cli.py")
 
 
@@ -261,7 +296,11 @@ def test_the_registration_file_holds_the_table_of_the_code():
     assert options.markdown() in PREREG
     # every engine of the roster is registered (the Neo4j row, read from the GDS manual's source, was the last one: humemai/mmdbbench#272)
     assert options.pending() == []
-    assert "| neo4j |" in PREREG and "gds.graph.project" in options.OPTIONS["neo4j"]["creation"] and options.OPTIONS["neo4j"]["arms"] == ("default",)
+    assert (
+        "| neo4j |" in PREREG
+        and "gds.graph.project" in options.OPTIONS["neo4j"]["creation"]
+        and options.OPTIONS["neo4j"]["arms"] == ("default",)
+    )
     assert not any(options.NOT_READ in str(v) for o in options.OPTIONS.values() for v in o.values())
 
 
@@ -315,7 +354,10 @@ def test_one_cypher_text_per_cell_and_every_form_is_a_method():
         assert cls.klass == "served" and "@sha256:" in cls.IMAGE and cls.DESIGN_ROW in bc.ROWS
         for q, forms in cls.FORMS.items():
             assert q in gc.BY_ID and all(hasattr(cls, f) for f in forms), (cls.name, q)
-    assert bolt.GraphNeo4j.FORMS["G03"] == ["cypher_shortest", "cypher"] and bolt.GraphMemgraph.FORMS["G03"] == ["cypher_bfs", "cypher"]
+    assert bolt.GraphNeo4j.FORMS["G03"] == ["cypher_shortest", "cypher"] and bolt.GraphMemgraph.FORMS["G03"] == [
+        "cypher_bfs",
+        "cypher",
+    ]
 
 
 def test_cypher_parameters_follow_the_bindings(prepared):
@@ -343,7 +385,13 @@ def test_the_arcadedb_classes_state_every_cell_in_opencypher_and_ask_for_their_o
     assert [
         ln["@class"]
         for ln in ga.edge_lines(
-            {"edges": [("KNOWS", [("p1", "p2")], [{"since": 5}]), ("HAS_CREATOR", [("m7", "p1")], None), ("HAS_TAG", [("m7", "t3")], None)]}
+            {
+                "edges": [
+                    ("KNOWS", [("p1", "p2")], [{"since": 5}]),
+                    ("HAS_CREATOR", [("m7", "p1")], None),
+                    ("HAS_TAG", [("m7", "t3")], None),
+                ]
+            }
         )
     ] == ["KNOWS", "HAS_CREATOR", "HAS_TAG"]
 
@@ -358,9 +406,20 @@ def test_mongodb_pipelines_walk_the_edge_collection_with_graph_lookup():
     import graph_engine_mongodb as gm
 
     coll, pipe = gm.pipeline("G03", (1, 9))
-    assert coll == "person" and pipe[1]["$graphLookup"]["from"] == "knows" and pipe[1]["$graphLookup"]["maxDepth"] == gm.DEPTH - 1
-    assert gm.pipeline("G02", (1, "Ann"))[1][1]["$graphLookup"]["maxDepth"] == 2 and gm.pipeline("G04", (1,))[1][1]["$graphLookup"]["maxDepth"] == 3
-    assert gm.rows_of("G03", []) == [(-1,)] and gm.rows_of("G04", []) == [(0,)] and gm.rows_of("G08", [{"a": 1, "b": 2, "c": 3}]) == [(1, 2, 3)]
+    assert (
+        coll == "person"
+        and pipe[1]["$graphLookup"]["from"] == "knows"
+        and pipe[1]["$graphLookup"]["maxDepth"] == gm.DEPTH - 1
+    )
+    assert (
+        gm.pipeline("G02", (1, "Ann"))[1][1]["$graphLookup"]["maxDepth"] == 2
+        and gm.pipeline("G04", (1,))[1][1]["$graphLookup"]["maxDepth"] == 3
+    )
+    assert (
+        gm.rows_of("G03", []) == [(-1,)]
+        and gm.rows_of("G04", []) == [(0,)]
+        and gm.rows_of("G08", [{"a": 1, "b": 2, "c": 3}]) == [(1, 2, 3)]
+    )
 
 
 def test_the_postgresql_age_class_wraps_every_cell_as_one_cypher_call_and_builds_its_image():
@@ -376,10 +435,17 @@ def test_the_postgresql_age_class_wraps_every_cell_as_one_cypher_call_and_builds
     assert set(ga.CYPHER) == {f"G0{i}" for i in range(1, 10)} and set(cls.FORMS) == set(ga.CYPHER)
     for q, text in ga.CYPHER.items():
         sql, cols = ga.wrap(text, bool(ga.params_of(q, (1, "Ada"))))
-        assert sql.startswith("SELECT * FROM cypher('glgraph', $$ ") and sql.count("agtype") == len(cols) and "$p" not in sql.split("$$")[0]
+        assert (
+            sql.startswith("SELECT * FROM cypher('glgraph', $$ ")
+            and sql.count("agtype") == len(cols)
+            and "$p" not in sql.split("$$")[0]
+        )
     assert ga.columns(ga.CYPHER["G08"]) == ["a", "b", "c"] and ga.columns(ga.CYPHER["G01"]) == ["f", "since"]
     assert ga.value("3") == 3 and ga.value('"Ada"') == "Ada" and ga.value("2::numeric") == 2 and ga.value(None) is None
-    assert cls.CLASS_SETTINGS["bounded"]["synchronous_commit"] == "off" and cls.CLASS_SETTINGS["strict"]["synchronous_commit"] == "on"
+    assert (
+        cls.CLASS_SETTINGS["bounded"]["synchronous_commit"] == "off"
+        and cls.CLASS_SETTINGS["strict"]["synchronous_commit"] == "on"
+    )
 
 
 def test_the_postgresql_age_levels_form_answers_from_one_call_per_level():
@@ -394,13 +460,23 @@ def test_the_postgresql_age_levels_form_answers_from_one_call_per_level():
 
 
 def test_neo4j_initial_load_is_the_admin_import_from_csv_files_and_names_its_path(tmp_path):
-    tables = {"person": [(1, "Ann", 7), (2, "Bo, Jr", 8)], "knows": [(1, 2, 2020)], "message": [(10, 1)], "tag": [(5,)], "has_tag": [(10, 5)]}
+    tables = {
+        "person": [(1, "Ann", 7), (2, "Bo, Jr", 8)],
+        "knows": [(1, 2, 2020)],
+        "message": [(10, 1)],
+        "tag": [(5,)],
+        "has_tag": [(10, 5)],
+    }
     files = bolt.write_neo4j_import_files(tables, str(tmp_path / "in"))
     assert files == sorted(bolt.NEO4J_IMPORT_FILES) and len(files) == 6
     assert (tmp_path / "in" / "person.csv").read_text() == 'id:ID(Person),first_name,city:long\n1,Ann,7\n2,"Bo, Jr",8\n'
-    assert (tmp_path / "in" / "tag.csv").read_text() == "id:ID(Tag)\n5\n" and (tmp_path / "in" / "knows.csv").read_text().splitlines()[1] == "1,2,2020"
+    assert (tmp_path / "in" / "tag.csv").read_text() == "id:ID(Tag)\n5\n" and (
+        tmp_path / "in" / "knows.csv"
+    ).read_text().splitlines()[1] == "1,2,2020"
     args = bolt.NEO4J_IMPORT_ARGS
     assert (
-        args[:4] == ["database", "import", "full", "neo4j"] and "--id-type=integer" in args and "--bad-tolerance=0" in args
+        args[:4] == ["database", "import", "full", "neo4j"]
+        and "--id-type=integer" in args
+        and "--bad-tolerance=0" in args
     )  # the name before the options that take any number of files
     assert "neo4j-admin database import full" in bolt.GraphNeo4j.BULK_PATH and "UNWIND" in bolt.GraphMemgraph.BULK_PATH

@@ -164,22 +164,36 @@ def start(study, out, lane, cpus, cls):
     env.pop("HUMEM_HOST_CELL_CLASS", None)
     if cls:
         env["HUMEM_HOST_CELL_CLASS"] = cls
-    return subprocess.Popen([sys.executable, "-I", str(study / "pilot_run.py")], cwd=study, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    return subprocess.Popen(
+        [sys.executable, "-I", str(study / "pilot_run.py")],
+        cwd=study,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
 
 
 def rows(study, out):
     return [json.loads(x) for x in (study / out / "rows.jsonl").read_text().splitlines()]
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux") or (os.cpu_count() or 1) < 3, reason="the runner pins three lanes to three cores")
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux") or (os.cpu_count() or 1) < 3,
+    reason="the runner pins three lanes to three cores",
+)
 def test_smoke_leg_runs_through_the_pilot_runner(study):
-    order = plan.build("C0", 20261124, dict(plan.DEFAULT_PROVEN), json.load(open(os.path.join(PILOT, "picks.json"))), "x")
+    order = plan.build(
+        "C0", 20261124, dict(plan.DEFAULT_PROVEN), json.load(open(os.path.join(PILOT, "picks.json"))), "x"
+    )
     plan.dump(order, str(study / "order.json"))
     solo = start(study, "s1-solo", "solo", "0-2", None)
     out, err = solo.communicate(timeout=120)
     assert solo.returncode == 0, out + err
     got = rows(study, "s1-solo")
-    assert [r["status"] for r in got] == ["ok", "ok"] and all(r["figure"] == 12.5 and r["unit_label"] == "s" and r["test_hooks"] for r in got)
+    assert [r["status"] for r in got] == ["ok", "ok"] and all(
+        r["figure"] == 12.5 and r["unit_label"] == "s" and r["test_hooks"] for r in got
+    )
     lanes = {c["lane"]: c for c in order["claims"] if c["stage"] == "s2"}
     cpus = {"compare1": "0", "compare2": "1", "compare3": "2"}
     procs = {lane: start(study, c["out"], lane, cpus[lane], c["cell_class"]) for lane, c in lanes.items()}

@@ -22,15 +22,39 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-OLD, NEW = "a3a5d1245", "0123abcde"  # the commit of 26.11.1 (the large rows), and a made-up commit for the 26.12.1 landing (the small rows)
+OLD, NEW = (
+    "a3a5d1245",
+    "0123abcde",
+)  # the commit of 26.11.1 (the large rows), and a made-up commit for the 26.12.1 landing (the small rows)
 # twelve arms of the dense overlay: the four ArcadeDB arms and eight comparators (the landing names its arms with BENCH_MP_ARMS)
-ARMS = ("fp32", "int8", "arcsrv", "arcsrv_int8", "qdrant", "chroma", "duckvss", "lancedb", "milvus", "milvus_int8", "qdrant_int8", "sqlitevec")
+ARMS = (
+    "fp32",
+    "int8",
+    "arcsrv",
+    "arcsrv_int8",
+    "qdrant",
+    "chroma",
+    "duckvss",
+    "lancedb",
+    "milvus",
+    "milvus_int8",
+    "qdrant_int8",
+    "sqlitevec",
+)
 WARM = ("warm p50 ms", "warm p99 ms")
 
 
 def _passes(backend, scale):
     """One overlay file: pass 0 (cold) and four warm passes, with the fields the exporter reads."""
-    base = {"backend": backend, "scale": scale, "build_s": 100.0, "ingest_s": 10.0, "index_s": 90.0, "engine_version": "26.11.1", "lib_version": "26.11.1"}
+    base = {
+        "backend": backend,
+        "scale": scale,
+        "build_s": 100.0,
+        "ingest_s": 10.0,
+        "index_s": 90.0,
+        "engine_version": "26.11.1",
+        "lib_version": "26.11.1",
+    }
     return [dict(base, rep=i + 1, p50=10.0 + i, p99=20.0 + i, recall_at_10=0.95) for i in range(5)]
 
 
@@ -82,7 +106,11 @@ def test_a_size_class_reads_one_pin_and_the_large_class_may_read_another():
     with mock.patch.dict(os.environ):
         os.environ["BENCH_ENGINE_COMMIT"] = f" {NEW} "
         os.environ.pop("BENCH_LARGE_ENGINE_COMMIT", None)
-        assert {c: SC.pin_of_size_class(c) for c in SC.SIZE_CLASSES} == {"small": NEW, "large": NEW, "extra": NEW}  # one release: nothing moves
+        assert {c: SC.pin_of_size_class(c) for c in SC.SIZE_CLASSES} == {
+            "small": NEW,
+            "large": NEW,
+            "extra": NEW,
+        }  # one release: nothing moves
         os.environ["BENCH_LARGE_ENGINE_COMMIT"] = "   "
         assert SC.pin_of_size_class("large") == NEW  # blank is unset
         os.environ["BENCH_LARGE_ENGINE_COMMIT"] = OLD
@@ -130,7 +158,9 @@ def test_the_twelve_large_entries_keep_their_keys_and_the_old_commit_while_the_s
         for e in large:
             assert all(k in e["metrics"] for k in WARM), (e["backend"], sorted(e["metrics"]))
         ours = [e for e in large if e["is_arcadedb"]]
-        assert len(ours) == 4 and all(OLD in e["version_name"] and NEW not in e["version_name"] for e in ours), [e["version_name"] for e in ours]
+        assert len(ours) == 4 and all(OLD in e["version_name"] and NEW not in e["version_name"] for e in ours), [
+            e["version_name"] for e in ours
+        ]
         assert all(NEW in e["version_name"] and OLD not in e["version_name"] for e in small if e["is_arcadedb"])
 
 
@@ -147,7 +177,14 @@ def test_the_overlay_of_the_large_rows_is_checked_for_another_clients_stamp():
     with _landing() as (X, _M, d):
         X._refuse_other_client_overlays()  # clean: no refusal
         fp = d / f"dense_mp5_{OLD}" / "mp_arcsrv_b1.json"
-        fp.write_text(json.dumps([dict(p, arcadedb_http_client="arcadedb-driver 0.2.0 (sync, httpx)") for p in json.loads(fp.read_text())]))
+        fp.write_text(
+            json.dumps(
+                [
+                    dict(p, arcadedb_http_client="arcadedb-driver 0.2.0 (sync, httpx)")
+                    for p in json.loads(fp.read_text())
+                ]
+            )
+        )
         assert f"dense_mp5_{OLD}/mp_arcsrv_b1.json" in _refusal(X._refuse_other_client_overlays)
 
 
@@ -155,7 +192,11 @@ def test_with_the_old_directory_missing_the_large_entries_are_rebuilt_without_ke
     import large_entry_gate as G
 
     with _landing() as (X, _M, d):
-        published = {"tables": [{"id": "l3d", "entries": X._dense_overlay_entries("deep10m") + X._dense_overlay_entries("small")}]}
+        published = {
+            "tables": [
+                {"id": "l3d", "entries": X._dense_overlay_entries("deep10m") + X._dense_overlay_entries("small")}
+            ]
+        }
         assert len(published["tables"][0]["entries"]) == 24
         for fp in (d / f"dense_mp5_{OLD}").iterdir():
             fp.unlink()
@@ -163,7 +204,10 @@ def test_with_the_old_directory_missing_the_large_entries_are_rebuilt_without_ke
         assert X._dense_overlay_entries("deep10m") == []  # the silent part: no overlay, no error here
         small = X._dense_overlay_entries("small")
         # what the table builder then keeps of the large rows: the lane rows, cold only, and one arm fewer
-        lane = [dict(e, metrics={k: v for k, v in e["metrics"].items() if k not in WARM}) for e in published["tables"][0]["entries"][:11]]
+        lane = [
+            dict(e, metrics={k: v for k, v in e["metrics"].items() if k not in WARM})
+            for e in published["tables"][0]["entries"][:11]
+        ]
         msg = _refusal(G.refuse_lost_large_keys, published, {"tables": [{"id": "l3d", "entries": lane + small}]})
     assert "table 'l3d'" in msg and "warm p50 ms" in msg and "warm p99 ms" in msg
     assert "12 large entries" in msg and msg.count("it lost") == 11 and msg.count("the entry is gone") == 1
@@ -174,7 +218,10 @@ def test_with_the_old_directory_missing_the_large_entries_are_rebuilt_without_ke
 
 def test_the_exporter_runs_the_gate_on_the_published_payload_before_it_writes():
     src = (HERE / "export_web.py").read_text(encoding="utf-8")
-    at_gate, at_write = src.index("_LG.refuse_lost_large_keys(_published, payload)"), src.index("OUT.write_text(json.dumps(payload")
+    at_gate, at_write = (
+        src.index("_LG.refuse_lost_large_keys(_published, payload)"),
+        src.index("OUT.write_text(json.dumps(payload"),
+    )
     assert 0 < src.index('_published = json.loads(OUT.read_text(encoding="utf-8"))') < at_gate < at_write
 
 
@@ -186,7 +233,11 @@ def _entry(label, key="qdrant_dense", scale="deep10m", metrics=None, build=None,
         "build": build,
         "precision": precision,
         "scale": scale,
-        "metrics": dict(metrics if metrics is not None else {"cold p50 ms": {}, "warm p50 ms": {}, "warm p99 ms": {}, "recall@10": {}}),
+        "metrics": dict(
+            metrics
+            if metrics is not None
+            else {"cold p50 ms": {}, "warm p50 ms": {}, "warm p99 ms": {}, "recall@10": {}}
+        ),
     }
 
 
@@ -221,23 +272,36 @@ def test_the_gate_reads_only_large_entries_of_a_table_both_payloads_carry_and_ne
     small = _entry("Qdrant (fp32)", scale="small")
     bare = _entry("Qdrant (fp32)", metrics={"cold p50 ms": {}})
     assert G.lost_large_keys(_page(small), _page(dict(small, metrics={}))) == []  # a small entry is not held here
-    assert G.lost_large_keys(_page(bare), _page(_entry("Qdrant (fp32)", metrics={"cold p50 ms": {}, "warm p50 ms": {}}))) == []  # more keys than before
-    assert G.lost_large_keys(None, _page(bare)) == [] and G.lost_large_keys({}, _page(bare)) == []  # no published payload: nothing to keep
+    assert (
+        G.lost_large_keys(_page(bare), _page(_entry("Qdrant (fp32)", metrics={"cold p50 ms": {}, "warm p50 ms": {}})))
+        == []
+    )  # more keys than before
+    assert (
+        G.lost_large_keys(None, _page(bare)) == [] and G.lost_large_keys({}, _page(bare)) == []
+    )  # no published payload: nothing to keep
     assert G.lost_large_keys(_page(bare), _page(bare, table="l2")) == []  # a scoped landing without the dense table
     other = _page(_entry("Postgres", key="pg", metrics={"p50 ms": {}}))
-    assert G.lost_large_keys(other, _page(_entry("Postgres", key="pg", metrics={}))) == []  # keys the overlay does not supply are not held
+    assert (
+        G.lost_large_keys(other, _page(_entry("Postgres", key="pg", metrics={}))) == []
+    )  # keys the overlay does not supply are not held
 
 
 def test_two_entries_of_one_identity_are_read_together():
     import large_entry_gate as G
 
     was = _page(_entry("Qdrant (fp32)", metrics={"warm p50 ms": {}}))
-    now = _page(_entry("Qdrant (fp32)", metrics={"cold p50 ms": {}}), _entry("Qdrant (fp32)", metrics={"warm p50 ms": {}}))
+    now = _page(
+        _entry("Qdrant (fp32)", metrics={"cold p50 ms": {}}), _entry("Qdrant (fp32)", metrics={"warm p50 ms": {}})
+    )
     assert G.lost_large_keys(was, now) == []
 
 
 if __name__ == "__main__":
-    names = [n for n in sorted(globals()) if n.startswith("test_") and (len(sys.argv) < 2 or any(a in n for a in sys.argv[1:]))]
+    names = [
+        n
+        for n in sorted(globals())
+        if n.startswith("test_") and (len(sys.argv) < 2 or any(a in n for a in sys.argv[1:]))
+    ]
     for n in names:
         globals()[n]()
         print("ok", n)

@@ -119,7 +119,10 @@ class Digest:
 
     def add(self, row):
         self.rows += 1
-        self.acc = (self.acc + int.from_bytes(hashlib.sha256(json.dumps(row, separators=(",", ":")).encode()).digest()[:8], "big")) % (1 << 64)
+        self.acc = (
+            self.acc
+            + int.from_bytes(hashlib.sha256(json.dumps(row, separators=(",", ":")).encode()).digest()[:8], "big")
+        ) % (1 << 64)
 
     def to_json(self):
         return {"rows": self.rows, "row_hash": f"{self.acc:016x}"}
@@ -151,7 +154,10 @@ def generate(root, profile="smoke", seed=GEN_SEED, standin_flag=True):
     write_gz(paths["vectors"], vec)
     rels = [os.path.relpath(p, root) for p in paths.values()]
     man = {
-        "files": {r: {"bytes": os.path.getsize(os.path.join(root, r)), "sha256": sha256_file(os.path.join(root, r))} for r in sorted(rels)},
+        "files": {
+            r: {"bytes": os.path.getsize(os.path.join(root, r)), "sha256": sha256_file(os.path.join(root, r))}
+            for r in sorted(rels)
+        },
         "generator": {"kind": "standin", "name": STANDIN_VERSION, "seed": seed, "n": pr["n"], "dim": pr["dim"]},
         "profile": profile,
         "tables": table_digests(paths),
@@ -172,7 +178,9 @@ class Corpus:
 
     def __init__(self, root):
         p = files_of(root)
-        self.rec = {r[0]: tuple(r[1:]) for r in read_gz(p["records"])}  # id -> (title, year, court, cites, views, valid)
+        self.rec = {
+            r[0]: tuple(r[1:]) for r in read_gz(p["records"])
+        }  # id -> (title, year, court, cites, views, valid)
         self.out, self.inn = {}, {}
         for s, d in read_gz(p["edges"]):
             self.out.setdefault(s, []).append(d)
@@ -304,7 +312,12 @@ def draw_params(root, profile, seed=SEED):
         refs = sorted(rng.sample(ids, min(5, len(ids))))
         base = corpus.vec[rng.choice(ids)]
         params["CM08"].append(
-            {"id": new0 + j, "record": [f"case {new0 + j}", YEAR0 + YEARS, COURTS[rng.randrange(len(COURTS))], 0, 0, 1], "vector": _unit(base), "refs": refs}
+            {
+                "id": new0 + j,
+                "record": [f"case {new0 + j}", YEAR0 + YEARS, COURTS[rng.randrange(len(COURTS))], 0, 0, 1],
+                "vector": _unit(base),
+                "refs": refs,
+            }
         )
     params["CM10"] = {"trials": 40, "id0": new0 + k + 1000}
     for op in ("CM01", "CM02", "CM03", "CM04", "CM07"):

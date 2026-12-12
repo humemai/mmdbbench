@@ -10,7 +10,10 @@ sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_loader(
     "laptop_noise",
     importlib.machinery.SourceFileLoader(
-        "laptop_noise", os.path.join(os.path.dirname(os.path.abspath(__file__)), sys.argv[1] if len(sys.argv) > 1 else "laptop_noise.py")
+        "laptop_noise",
+        os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), sys.argv[1] if len(sys.argv) > 1 else "laptop_noise.py"
+        ),
     ),
 )
 ln = importlib.util.module_from_spec(spec)
@@ -44,13 +47,24 @@ def check(name, got, want_n):
 
 # 1. one study: driver bash (unpinned) -> taskset python (pinned) -> its pinned child JVM: one tree
 check(
-    "one study with a child", run({**base, 100: ("bash", 50, 0, 0), 101: ("python3", 100, 1.0, 0), 102: ("java", 101, 1.0, 0)}, {101: {6, 7}, 102: {6, 7}}), 1
+    "one study with a child",
+    run(
+        {**base, 100: ("bash", 50, 0, 0), 101: ("python3", 100, 1.0, 0), 102: ("java", 101, 1.0, 0)},
+        {101: {6, 7}, 102: {6, 7}},
+    ),
+    1,
 )
 # 2. JMH harness with two forked JVMs: one tree
 check(
     "JMH forks",
     run(
-        {**base, 100: ("bash", 50, 0, 0), 101: ("java", 100, 0.2, 0), 102: ("java", 101, 1, 0), 103: ("java", 101, 1, 0)},
+        {
+            **base,
+            100: ("bash", 50, 0, 0),
+            101: ("java", 100, 0.2, 0),
+            102: ("java", 101, 1, 0),
+            103: ("java", 101, 1, 0),
+        },
         {101: {6, 7}, 102: {6, 7}, 103: {6, 7}},
     ),
     1,
@@ -58,34 +72,78 @@ check(
 # 3. two studies, two drivers: two trees (the 2026-10-23 incident)
 check(
     "two studies",
-    run({**base, 100: ("bash", 50, 0, 0), 101: ("python3", 100, 1.0, 0), 200: ("bash", 50, 0, 0), 201: ("python3", 200, 1.0, 0)}, {101: {6, 7}, 201: {6, 7}}),
+    run(
+        {
+            **base,
+            100: ("bash", 50, 0, 0),
+            101: ("python3", 100, 1.0, 0),
+            200: ("bash", 50, 0, 0),
+            201: ("python3", 200, 1.0, 0),
+        },
+        {101: {6, 7}, 201: {6, 7}},
+    ),
     2,
 )
 # 4. docker: two containers under two shims pinned by cpuset
 check(
     "two containers",
     run(
-        {**base, 300: ("containerd-shim", 1, 0, 0), 301: ("java", 300, 1, 0), 310: ("containerd-shim", 1, 0, 0), 311: ("java", 310, 1, 0)},
+        {
+            **base,
+            300: ("containerd-shim", 1, 0, 0),
+            301: ("java", 300, 1, 0),
+            310: ("containerd-shim", 1, 0, 0),
+            311: ("java", 310, 1, 0),
+        },
         {301: {6, 7}, 311: {6, 7}},
     ),
     2,
 )
-check("one container", run({**base, 300: ("containerd-shim", 1, 0, 0), 301: ("java", 300, 1, 0), 302: ("java", 301, 1, 0)}, {301: {6, 7}, 302: {6, 7}}), 1)
+check(
+    "one container",
+    run(
+        {**base, 300: ("containerd-shim", 1, 0, 0), 301: ("java", 300, 1, 0), 302: ("java", 301, 1, 0)},
+        {301: {6, 7}, 302: {6, 7}},
+    ),
+    1,
+)
 # 5. two detached jobs re-parented to systemd --user: the pinned top is the root, so still two
-check("two setsid -f jobs", run({**base, 400: ("busy", 50, 1, 0), 401: ("busy", 50, 1, 0)}, {400: {6, 7}, 401: {6, 7}}), 2)
+check(
+    "two setsid -f jobs", run({**base, 400: ("busy", 50, 1, 0), 401: ("busy", 50, 1, 0)}, {400: {6, 7}, 401: {6, 7}}), 2
+)
 # 6. pinned elsewhere or unpinned: nothing
-check("other cores", run({**base, 100: ("bash", 50, 0, 0), 101: ("java", 100, 2, 0), 201: ("java", 100, 2, 0)}, {101: {14, 15}, 201: set(range(16))}), 0)
+check(
+    "other cores",
+    run(
+        {**base, 100: ("bash", 50, 0, 0), 101: ("java", 100, 2, 0), 201: ("java", 100, 2, 0)},
+        {101: {14, 15}, 201: set(range(16))},
+    ),
+    0,
+)
 # 7. kernel threads pinned to one timed core (kworker/6:1, ksoftirqd/6) are not jobs
 check(
     "kernel threads",
     run(
-        {**base, 2: ("kthreadd", 0, 0, 0x200000), 20: ("kworker/6:1", 2, 0.3, 0x200000), 21: ("ksoftirqd/7", 2, 0.3, 0x200000), 101: ("python3", 50, 1, 0)},
+        {
+            **base,
+            2: ("kthreadd", 0, 0, 0x200000),
+            20: ("kworker/6:1", 2, 0.3, 0x200000),
+            21: ("ksoftirqd/7", 2, 0.3, 0x200000),
+            101: ("python3", 50, 1, 0),
+        },
         {20: {6}, 21: {7}, 101: {6, 7}},
     ),
     1,
 )
 # 8. a pinned but idle process (below --busy) does not count; a new process (not in prev) is skipped
-check("idle pinned", run({**base, 100: ("bash", 50, 0, 0), 101: ("python3", 100, 1, 0), 201: ("java", 50, 0.01, 0)}, {101: {6, 7}, 201: {6, 7}}), 1)
+check(
+    "idle pinned",
+    run(
+        {**base, 100: ("bash", 50, 0, 0), 101: ("python3", 100, 1, 0), 201: ("java", 50, 0.01, 0)},
+        {101: {6, 7}, 201: {6, 7}},
+    ),
+    1,
+)
 cur, prev, al = world({**base, 101: ("python3", 50, 1, 0), 201: ("python3", 50, 1, 0)}, {101: {6, 7}, 201: {6, 7}})
 del prev[201]
 check("new process skipped", ln.timed_trees(cur, prev, DT, T, allowed=al), 1)
@@ -95,7 +153,10 @@ check(
     run({**base, 101: ("python3", 50, 1, 0), 201: ("python3", 50, 1, 0)}, {101: {6, 7}, 201: None})
     if False
     else ln.timed_trees(
-        *world({**base, 101: ("python3", 50, 1, 0), 201: ("python3", 50, 1, 0)}, {101: {6, 7}})[:2], DT, T, allowed=lambda p: {6, 7} if p == 101 else None
+        *world({**base, 101: ("python3", 50, 1, 0), 201: ("python3", 50, 1, 0)}, {101: {6, 7}})[:2],
+        DT,
+        T,
+        allowed=lambda p: {6, 7} if p == 101 else None,
     ),
     1,
 )
@@ -126,7 +187,10 @@ def ob(procs, allowed, cpus=None, **kw):
 def check_ob(name, got, want_cores, want_trees):
     (cores, roots), n = got
     ok = abs(cores - want_cores) < 0.02 and n == want_trees
-    print(("PASS " if ok else "FAIL ") + f"{name}: other_bench={cores} {roots} timed_trees={n} (want {want_cores}, {want_trees})")
+    print(
+        ("PASS " if ok else "FAIL ")
+        + f"{name}: other_bench={cores} {roots} timed_trees={n} (want {want_cores}, {want_trees})"
+    )
     if not ok:
         fails.append(name)
 
@@ -134,17 +198,28 @@ def check_ob(name, got, want_cores, want_trees):
 study = {**base, 100: ("bash", 50, 0, 0), 101: ("python3", 100, 1.0, 0)}
 check_ob("timed study alone: no other bench", ob(study, {101: {6, 7}}, {101: 6}), 0.0, 1)
 check_ob(
-    "second study on cores 10-11", ob({**study, 200: ("bash", 50, 0, 0), 201: ("java", 200, 2.0, 0)}, {101: {6, 7}, 201: {10, 11}}, {101: 6, 201: 10}), 2.0, 1
+    "second study on cores 10-11",
+    ob({**study, 200: ("bash", 50, 0, 0), 201: ("java", 200, 2.0, 0)}, {101: {6, 7}, 201: {10, 11}}, {101: 6, 201: 10}),
+    2.0,
+    1,
 )
 check_ob(
     "its forked child counts once under its top",
-    ob({**study, 200: ("bash", 50, 0, 0), 201: ("mvn", 200, 0.3, 0), 202: ("java", 201, 1.5, 0)}, {101: {6, 7}}, {101: 6, 201: 10, 202: 11}),
+    ob(
+        {**study, 200: ("bash", 50, 0, 0), 201: ("mvn", 200, 0.3, 0), 202: ("java", 201, 1.5, 0)},
+        {101: {6, 7}},
+        {101: 6, 201: 10, 202: 11},
+    ),
     1.8,
     1,
 )
 check_ob(
     "session tools and daemons are not benchmark work",
-    ob({**study, 300: ("claude", 50, 1.0, 0), 301: ("dockerd", 1, 0.5, 0), 302: ("bash", 50, 1.0, 0)}, {101: {6, 7}}, {101: 6, 300: 12, 301: 12, 302: 12}),
+    ob(
+        {**study, 300: ("claude", 50, 1.0, 0), 301: ("dockerd", 1, 0.5, 0), 302: ("bash", 50, 1.0, 0)},
+        {101: {6, 7}},
+        {101: 6, 300: 12, 301: 12, 302: 12},
+    ),
     0.0,
     1,
 )
@@ -154,10 +229,19 @@ check_ob(
     0.0,
     1,
 )
-check_ob("idle python elsewhere below the threshold", ob({**study, 200: ("python3", 50, 0.02, 0)}, {101: {6, 7}}, {101: 6, 200: 12}), 0.0, 1)
+check_ob(
+    "idle python elsewhere below the threshold",
+    ob({**study, 200: ("python3", 50, 0.02, 0)}, {101: {6, 7}}, {101: 6, 200: 12}),
+    0.0,
+    1,
+)
 check_ob(
     "docker container on 4-5 (shim root, java inside)",
-    ob({**study, 300: ("containerd-shim", 1, 0, 0), 301: ("java", 300, 1.9, 0)}, {101: {6, 7}, 301: {4, 5}}, {101: 6, 301: 4}),
+    ob(
+        {**study, 300: ("containerd-shim", 1, 0, 0), 301: ("java", 300, 1.9, 0)},
+        {101: {6, 7}, 301: {4, 5}},
+        {101: 6, 301: 4},
+    ),
     1.9,
     1,
 )
@@ -180,15 +264,30 @@ def check_sib(name, procs, allowed, cpus, want_total, want_sib):
     cores, roots, sib = ob_sib(procs, allowed, cpus)
     got = round(sum(sib.values()), 2)
     ok = abs(cores - want_total) < 0.02 and abs(got - want_sib) < 0.02
-    print(("PASS " if ok else "FAIL ") + f"{name}: other_bench={cores} sibling={got} {sorted(sib)} (want {want_total}, {want_sib})")
+    print(
+        ("PASS " if ok else "FAIL ")
+        + f"{name}: other_bench={cores} sibling={got} {sorted(sib)} (want {want_total}, {want_sib})"
+    )
     if not ok:
         fails.append(name)
 
 
 study10 = {**study, 200: ("bash", 50, 0, 0), 201: ("python3", 200, 1.3, 0)}
-check_sib("the study on compare2 (pinned 10-11) is sibling load, still in the total", study10, {101: {6, 7}, 201: {10, 11}}, {101: 6, 201: 10}, 1.3, 1.3)
 check_sib(
-    "an unpinned benchmark is not sibling", {**study10, 300: ("java", 50, 1.0, 0)}, {101: {6, 7}, 201: {10, 11}, 300: ALL}, {101: 6, 201: 10, 300: 3}, 2.3, 1.3
+    "the study on compare2 (pinned 10-11) is sibling load, still in the total",
+    study10,
+    {101: {6, 7}, 201: {10, 11}},
+    {101: 6, 201: 10},
+    1.3,
+    1.3,
+)
+check_sib(
+    "an unpinned benchmark is not sibling",
+    {**study10, 300: ("java", 50, 1.0, 0)},
+    {101: {6, 7}, 201: {10, 11}, 300: ALL},
+    {101: 6, 201: 10, 300: 3},
+    2.3,
+    1.3,
 )
 check_sib(
     "a solo-lane job on 4,5,8,9 is not sibling",
@@ -279,5 +378,9 @@ check_eq("no accepted_compare_lanes key (the mini): none", ln.sibling_lanes_of(t
 check_eq("no lane table: none", ln.sibling_lanes_of(table("host = 'x'")), {})
 check_eq("a file that is not TOML: none", ln.sibling_lanes_of(table("[[[")), {})
 check_eq("a missing file: none", ln.sibling_lanes_of("/nonexistent/worker.toml"), {})
-check_eq("the live profile of this host reads without error", isinstance(ln.sibling_lanes_of(ln.lanes_profile_path()), dict), True)
+check_eq(
+    "the live profile of this host reads without error",
+    isinstance(ln.sibling_lanes_of(ln.lanes_profile_path()), dict),
+    True,
+)
 sys.exit(1 if fails else 0)

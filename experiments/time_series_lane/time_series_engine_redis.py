@@ -39,7 +39,9 @@ import table_engines as tl  # noqa: E402
 
 data, bc = te.data, te.bc
 HOST_COL = te.HOST_COL
-REDIS_IMAGE = os.environ.get("TSLANE_REDIS_IMAGE", "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5")
+REDIS_IMAGE = os.environ.get(
+    "TSLANE_REDIS_IMAGE", "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"
+)
 MADD_CHUNK = 50_000
 APPENDFSYNC = {bc.BOUNDED: "everysec", bc.STRICT: "always"}  # design 6.6
 SEP = "|"
@@ -69,9 +71,23 @@ class TsRedis(te.TsBase, tl.Engine):
     klass = "served"
     DESIGN_ROW = "redis"
     IMAGE = REDIS_IMAGE
-    CLASS_SETTINGS = {bc.BOUNDED: {"appendonly": "yes", "appendfsync": "everysec"}, bc.STRICT: {"appendonly": "yes", "appendfsync": "always"}}
-    SCAN_CELLS = {"double-groupby-1", "double-groupby-5", "double-groupby-all", "high-cpu-all", "groupby-orderby-limit", "lastpoint"}
-    FORMS = {"high-cpu-all": ["sql", "mrange_then_fetch"], "high-cpu-1": ["sql", "mrange_then_fetch"], "lastpoint": ["sql", "mget_pivot"]}
+    CLASS_SETTINGS = {
+        bc.BOUNDED: {"appendonly": "yes", "appendfsync": "everysec"},
+        bc.STRICT: {"appendonly": "yes", "appendfsync": "always"},
+    }
+    SCAN_CELLS = {
+        "double-groupby-1",
+        "double-groupby-5",
+        "double-groupby-all",
+        "high-cpu-all",
+        "groupby-orderby-limit",
+        "lastpoint",
+    }
+    FORMS = {
+        "high-cpu-all": ["sql", "mrange_then_fetch"],
+        "high-cpu-1": ["sql", "mrange_then_fetch"],
+        "lastpoint": ["sql", "mget_pivot"],
+    }
     BULK_PATH = "`TS.MADD`, one command per reading and chunk of up to 50,000 samples, in pipelines without MULTI; series created with `TS.CREATE` and LABELS when first seen; no index step"
     WAIT_S = 600
 
@@ -93,7 +109,9 @@ class TsRedis(te.TsBase, tl.Engine):
         return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
 
     def index_plan(self):
-        return ["no index step: the module indexes the labels of every series (`meas`, the tags, `field`), so (hostname, time) and (time) have no equivalent"]
+        return [
+            "no index step: the module indexes the labels of every series (`meas`, the tags, `field`), so (hostname, time) and (time) have no equivalent"
+        ]
 
     def create_indexes(self, schema):
         pass
@@ -162,7 +180,10 @@ class TsRedis(te.TsBase, tl.Engine):
                 break
             except redis.exceptions.RedisError:
                 if time.time() > deadline:
-                    raise RuntimeError("redis did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "redis did not start: "
+                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(0.3)
         self.r = self.cx = cx
 
@@ -206,7 +227,16 @@ class TsRedis(te.TsBase, tl.Engine):
                         pipe = r.pipeline(transaction=False)
                         for tv in new:
                             for f, _ in fields:
-                                pipe.execute_command("TS.CREATE", key_of(m, tv, f), "LABELS", "meas", m, *[x for kv in zip(tags, tv) for x in kv], "field", f)
+                                pipe.execute_command(
+                                    "TS.CREATE",
+                                    key_of(m, tv, f),
+                                    "LABELS",
+                                    "meas",
+                                    m,
+                                    *[x for kv in zip(tags, tv) for x in kv],
+                                    "field",
+                                    f,
+                                )
                         pipe.execute()
                     pipe = r.pipeline(transaction=False)
                     for j, (f, _) in enumerate(fields):
@@ -279,7 +309,14 @@ class TsRedis(te.TsBase, tl.Engine):
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
-        return {"build_s": build, "rows": counts, "volume": vol, "bulk_path": info["path"], "indexes": self.index_plan(), "server_version": version}
+        return {
+            "build_s": build,
+            "rows": counts,
+            "volume": vol,
+            "bulk_path": info["path"],
+            "indexes": self.index_plan(),
+            "server_version": version,
+        }
 
     def open(self, store, run_dir, writable):
         self.run_vol = f"ts_redis_run_{uuid.uuid4().hex[:10]}"
@@ -369,7 +406,10 @@ class TsRedis(te.TsBase, tl.Engine):
 
     def _by_field(self, res):
         """A GROUPBY field reply: {field: {bucket ms: value}}."""
-        return {(k.decode() if isinstance(k, bytes) else k).split("=", 1)[1]: {int(t): float(v) for t, v in samples} for k, _labels, samples in res}
+        return {
+            (k.decode() if isinstance(k, bytes) else k).split("=", 1)[1]: {int(t): float(v) for t, v in samples}
+            for k, _labels, samples in res
+        }
 
     def sql(self, qid, binding):
         spec = data.QUERIES[qid]
@@ -383,11 +423,28 @@ class TsRedis(te.TsBase, tl.Engine):
         lo, hi = _ms(binding.get("start", 0)), _ms(binding.get("end", 0)) - 1
         hosts = None if spec["hosts"] == "all" else binding["hosts"]
         if kind == "groupby":
-            res = self.r.execute_command("TS.MRANGE", lo, hi, "AGGREGATION", "max", w * 1000, *self._filters(mets, hosts), "GROUPBY", "field", "REDUCE", "max")
+            res = self.r.execute_command(
+                "TS.MRANGE",
+                lo,
+                hi,
+                "AGGREGATION",
+                "max",
+                w * 1000,
+                *self._filters(mets, hosts),
+                "GROUPBY",
+                "field",
+                "REDUCE",
+                "max",
+            )
             by = self._by_field(res)
-            return [(b // 1000,) + tuple(by[m].get(b) for m in mets) for b in sorted(set().union(*[set(by[m]) for m in mets]))]
+            return [
+                (b // 1000,) + tuple(by[m].get(b) for m in mets)
+                for b in sorted(set().union(*[set(by[m]) for m in mets]))
+            ]
         if kind == "double":
-            res = self.r.execute_command("TS.MRANGE", lo, hi, "AGGREGATION", "avg", w * 1000, *self._filters(mets, None))
+            res = self.r.execute_command(
+                "TS.MRANGE", lo, hi, "AGGREGATION", "avg", w * 1000, *self._filters(mets, None)
+            )
             acc = {}
             for key, _labels, samples in res:
                 _, tv, f = split_key(key)
@@ -421,7 +478,13 @@ class TsRedis(te.TsBase, tl.Engine):
         lo, hi = _ms(binding["start"]), _ms(binding["end"]) - 1
         hosts = None if spec["hosts"] == "all" else binding["hosts"]
         first = self.r.execute_command(
-            "TS.MRANGE", lo, hi, "FILTER_BY_VALUE", repr(math.nextafter(spec["threshold"], math.inf)), "inf", *self._filters(["usage_user"], hosts)
+            "TS.MRANGE",
+            lo,
+            hi,
+            "FILTER_BY_VALUE",
+            repr(math.nextafter(spec["threshold"], math.inf)),
+            "inf",
+            *self._filters(["usage_user"], hosts),
         )
         hits = {}
         for key, _labels, samples in first:

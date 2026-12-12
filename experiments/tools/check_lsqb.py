@@ -22,7 +22,19 @@ import time
 
 import duckdb
 
-NODES = ["Company", "University", "Continent", "Country", "City", "Forum", "Comment", "Post", "Person", "Tag", "TagClass"]
+NODES = [
+    "Company",
+    "University",
+    "Continent",
+    "Country",
+    "City",
+    "Forum",
+    "Comment",
+    "Post",
+    "Person",
+    "Tag",
+    "TagClass",
+]
 FAILURES = []
 
 
@@ -68,11 +80,19 @@ def main():
         con.execute(open(os.path.join(a.lsqb, "sql", "snb-load.sql"), encoding="utf-8").read().replace("PATHVAR", data))
         con.execute(open(os.path.join(a.lsqb, "sql", "views.sql"), encoding="utf-8").read())
         print(f"loaded in {time.time() - t0:.0f} s", flush=True)
-        tables = [r[0] for r in con.execute("SELECT table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE' ORDER BY 1").fetchall()]
+        tables = [
+            r[0]
+            for r in con.execute(
+                "SELECT table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE' ORDER BY 1"
+            ).fetchall()
+        ]
         counts = {t: con.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0] for t in tables}
         nodes = sum(n for t, n in counts.items() if t in NODES)
         edges = sum(n for t, n in counts.items() if t not in NODES)
-        print(f"SF{a.sf}: {nodes} nodes in {len(NODES)} node tables, {edges} rows in {len(tables) - len(NODES)} edge tables", flush=True)
+        print(
+            f"SF{a.sf}: {nodes} nodes in {len(NODES)} node tables, {edges} rows in {len(tables) - len(NODES)} edge tables",
+            flush=True,
+        )
         for t in tables:
             print(f"  rows {t} {counts[t]}", flush=True)
         for q in range(1, 10):
@@ -88,7 +108,10 @@ def main():
             finally:
                 timer.cancel()
             ok = got == want[q]
-            print(f"q{q} got {got} expected {want[q]} {'equal' if ok else 'DIFFERENT'} {time.time() - t0:.1f} s", flush=True)
+            print(
+                f"q{q} got {got} expected {want[q]} {'equal' if ok else 'DIFFERENT'} {time.time() - t0:.1f} s",
+                flush=True,
+            )
             if not ok:
                 fail(f"SF{a.sf} q{q}: {got} is not the expected {want[q]}")
     print("FAIL: %d" % len(FAILURES) if FAILURES else "OK", flush=True)

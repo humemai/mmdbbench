@@ -26,10 +26,21 @@ def test_the_dense_helper_returns_the_arm_table_label():
     fns = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
     assert "_dense_arm_label" in fns, "export_web._dense_arm_label is missing"
     ns = {}
-    arms = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "DENSE_10M_ARMS" for t in n.targets))
-    exec(compile(ast.Module(body=[fns["_dense_arm_label"]], type_ignores=[]), "export_web.py", "exec"), {"DENSE_10M_ARMS": arms}, ns)
+    arms = next(
+        ast.literal_eval(n.value)
+        for n in tree.body
+        if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "DENSE_10M_ARMS" for t in n.targets)
+    )
+    exec(
+        compile(ast.Module(body=[fns["_dense_arm_label"]], type_ignores=[]), "export_web.py", "exec"),
+        {"DENSE_10M_ARMS": arms},
+        ns,
+    )
     f = ns["_dense_arm_label"]
-    assert f("arcadedb_dense_server") == "ArcadeDB (server, fp32)" and f("arcadedb_dense_embedded") == "ArcadeDB (embedded, fp32)"
+    assert (
+        f("arcadedb_dense_server") == "ArcadeDB (server, fp32)"
+        and f("arcadedb_dense_embedded") == "ArcadeDB (embedded, fp32)"
+    )
     assert f("qdrant_dense") == "Qdrant (fp32)" and f("no_such_dense_arm") is None
 
 

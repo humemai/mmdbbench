@@ -30,9 +30,7 @@ import table_core as core  # noqa: E402
 
 HARNESS = "time_series_lane/1"
 LANE_QUERY, LANE_INGEST = "time_series_query", "time_series_load"
-INGEST_CAP_S = (
-    3600  # one load; the cap of a query execution is the shared 300 s (core.CAP_S). Equal for every engine; a decision to confirm (PREREG section 11)
-)
+INGEST_CAP_S = 3600  # one load; the cap of a query execution is the shared 300 s (core.CAP_S). Equal for every engine; a decision to confirm (PREREG section 11)
 BULK = "bulk-load"
 TIER = {
     1: "measured (recency), designed (the query)",
@@ -74,7 +72,9 @@ QUESTIONS = {
 
 CELLS = []
 for _q, _s in data.QUERIES.items():
-    CELLS.append((_q, LANE_QUERY, "read", _q, LOGICAL[_q], COMPARE[_s["compare"]], TIER[_s["group"]], QUESTIONS.get(_q)))
+    CELLS.append(
+        (_q, LANE_QUERY, "read", _q, LOGICAL[_q], COMPARE[_s["compare"]], TIER[_s["group"]], QUESTIONS.get(_q))
+    )
 CELLS += [
     (
         BULK,
@@ -87,7 +87,9 @@ CELLS += [
         "the path of each engine is named on its row; the read cells run on this state",
     ),
 ]
-BY_ID = {c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "evidence", "question"), c)) for c in CELLS}
+BY_ID = {
+    c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "evidence", "question"), c)) for c in CELLS
+}
 QUERIES = data.QUERY_IDS
 INGEST = [BULK]
 WRITES = set(INGEST)
@@ -98,7 +100,9 @@ def scale_name(profile):
 
 
 CHECK_REPS = 3  # the `strict` check cell runs solo, n=3
-CHECK_SCALES = tuple(scale_name(p) for p in ("small", "smoke", "micro"))  # the small size and the two test profiles; a large profile has no check cell
+CHECK_SCALES = tuple(
+    scale_name(p) for p in ("small", "smoke", "micro")
+)  # the small size and the two test profiles; a large profile has no check cell
 
 
 def check_cell_applies(backend, scale):
@@ -116,9 +120,13 @@ def cell_list(backends, scale):
     for b in backends:
         for w in QUERIES:
             out.append({"backend": b, "lane": LANE_QUERY, "scale": scale, "workload": w, "durability_class": "-"})
-        out.append({"backend": b, "lane": LANE_INGEST, "scale": scale, "workload": BULK, "durability_class": bc.BOUNDED})
+        out.append(
+            {"backend": b, "lane": LANE_INGEST, "scale": scale, "workload": BULK, "durability_class": bc.BOUNDED}
+        )
         if check_cell_applies(b, scale):
-            out.append({"backend": b, "lane": LANE_INGEST, "scale": scale, "workload": BULK, "durability_class": bc.STRICT})
+            out.append(
+                {"backend": b, "lane": LANE_INGEST, "scale": scale, "workload": BULK, "durability_class": bc.STRICT}
+            )
     return out
 
 
@@ -248,7 +256,9 @@ def execute(cell, eng, store, run_dir, forms, params, golden, files, profile, cl
     """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row)."""
     wl = cell["workload"]
     if cell["durability_class"] != bc.NO_CLASS and cell["durability_class"] != eng.durability:
-        raise ValueError(f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}")
+        raise ValueError(
+            f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}"
+        )
     eng.fresh = is_write(cell)
     eng.fields = params["cpu_fields"]
 
@@ -262,7 +272,14 @@ def execute(cell, eng, store, run_dir, forms, params, golden, files, profile, cl
         row["exec_t0"] = time.time()
         f = forms.get(wl, {})
         if not f.get("form"):
-            row.update({"outcome": f.get("outcome", "not run"), "error": f.get("error", "no form was qualified"), "tried": f.get("tried"), "metrics": {}})
+            row.update(
+                {
+                    "outcome": f.get("outcome", "not run"),
+                    "error": f.get("error", "no form was qualified"),
+                    "tried": f.get("tried"),
+                    "metrics": {},
+                }
+            )
             return
         row.update({"form": f["form"], "form_outcome": f["outcome"], "load_path": "bulk"})
         run_query(eng, cell, f["form"], params, golden, row, on_cap)
@@ -317,4 +334,7 @@ def qualify_load(make_engine, files, profile, tables, work_dir):
         dig = eng.state_digests()
     finally:
         eng.close()
-    return {"digests": dig, "equal_to_manifest": dig == {m: {"rows": t["rows"], "row_hash": t["row_hash"]} for m, t in tables.items()}}
+    return {
+        "digests": dig,
+        "equal_to_manifest": dig == {m: {"rows": t["rows"], "row_hash": t["row_hash"]} for m, t in tables.items()},
+    }

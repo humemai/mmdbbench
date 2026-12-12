@@ -114,7 +114,9 @@ def check_citations():
     for label, cited, have in (("DECISIONS", cited_d, known["DECISIONS"]), ("BUGS", cited_b, known["BUGS"])):
         missing = sorted((c for c in cited if not _resolves(c, have)), key=lambda x: (len(x), x))
         if missing:
-            bad.append(f"cites {label} {missing} and {label}.md has no such entry; a citation to something never written reads as a decision that was taken")
+            bad.append(
+                f"cites {label} {missing} and {label}.md has no such entry; a citation to something never written reads as a decision that was taken"
+            )
     if not bad:
         # main() prints the ok/DRIFTED line for every check; this adds the
         # counts under it rather than printing a second verdict.

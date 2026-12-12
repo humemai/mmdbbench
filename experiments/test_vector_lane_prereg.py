@@ -42,7 +42,19 @@ def test_the_registration_has_the_durability_section_with_the_generated_table():
     import bounded_class as bc
 
     keys = sorted(
-        ["arangodb", "arcadedb", "duckdb", "ladybugdb", "mongodb", "postgresql", "qdrant", "redis", "sqlite", "chroma", "lancedb"],
+        [
+            "arangodb",
+            "arcadedb",
+            "duckdb",
+            "ladybugdb",
+            "mongodb",
+            "postgresql",
+            "qdrant",
+            "redis",
+            "sqlite",
+            "chroma",
+            "lancedb",
+        ],
         key=lambda k: bc.ROWS[k]["label"],
     )
     assert "## 9. Durability class and load path" in TEXT and bc.generated_block(keys) in TEXT
@@ -65,7 +77,10 @@ def test_the_durability_table_matches_the_engines_of_the_first_cut():
     import bounded_class as bc
 
     assert {engines.ENGINES[a].DESIGN_ROW for a in engines.SCHEDULED} <= set(bc.ROWS)
-    assert engines.ArcadeNative.TX_WAL_FLUSH == {"bounded": 0, "strict": 1} and engines.SqliteVec.SYNCHRONOUS == {"bounded": "NORMAL", "strict": "FULL"}
+    assert engines.ArcadeNative.TX_WAL_FLUSH == {"bounded": 0, "strict": 1} and engines.SqliteVec.SYNCHRONOUS == {
+        "bounded": "NORMAL",
+        "strict": "FULL",
+    }
     assert engines.PgVector.SYNC_COMMIT == {"bounded": "off", "strict": "on"}
 
 

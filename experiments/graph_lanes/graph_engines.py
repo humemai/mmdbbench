@@ -77,7 +77,8 @@ def sql_text(qid):
         return "SELECT dst, since FROM knows WHERE src = ? ORDER BY since DESC, dst"
     if qid == "G02":
         return (
-            _reach(3) + " SELECT p.id, min(r.d) AS dist FROM r JOIN person p ON p.id = r.id WHERE p.first_name = ? AND p.id <> ? "
+            _reach(3)
+            + " SELECT p.id, min(r.d) AS dist FROM r JOIN person p ON p.id = r.id WHERE p.first_name = ? AND p.id <> ? "
             "GROUP BY p.id ORDER BY dist, p.id LIMIT 20"
         )
     if qid == "G03":
@@ -90,9 +91,7 @@ def sql_text(qid):
             "ORDER BY c DESC, k.dst LIMIT 10"
         )
     if qid == "G06":
-        return (
-            "SELECT count(*) FROM knows a JOIN knows b ON a.dst = b.src JOIN knows c ON c.src = a.src AND c.dst = b.dst WHERE a.src < a.dst AND b.src < b.dst"
-        )
+        return "SELECT count(*) FROM knows a JOIN knows b ON a.dst = b.src JOIN knows c ON c.src = a.src AND c.dst = b.dst WHERE a.src < a.dst AND b.src < b.dst"
     if qid == "G07":
         return "SELECT count(*) FROM knows a JOIN knows b ON a.dst = b.src WHERE a.src <> b.dst"
     if qid == "G08":
@@ -140,7 +139,9 @@ class SqlGraph(GraphBase):
 class GraphSQLite(SqlGraph, tl.SQLiteEngine):
     name = "sqlite"
     FILE = "graph_lanes.sqlite"
-    BULK_PATH = "batched `executemany` INSERT, one transaction (SQLite has no bulk-load tool), `synchronous=OFF` for the load"
+    BULK_PATH = (
+        "batched `executemany` INSERT, one transaction (SQLite has no bulk-load tool), `synchronous=OFF` for the load"
+    )
     DESIGN_ROW = "sqlite"
 
     def load(self, data_dir, store):
@@ -236,13 +237,21 @@ class GraphDuckDB(SqlGraph, tl.DuckDBEngine):
             cx.execute(s)
         counts = {}
         for t in data.TABLES:
-            cx.execute(f"INSERT INTO {t} SELECT * FROM read_csv('{os.path.join(data_dir, data.LOAD, t + '.csv')}', header=true)")
+            cx.execute(
+                f"INSERT INTO {t} SELECT * FROM read_csv('{os.path.join(data_dir, data.LOAD, t + '.csv')}', header=true)"
+            )
             counts[t] = cx.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
         for s in INDEXES:
             cx.execute(s)
         cx.execute("CHECKPOINT")
         cx.close()
-        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": os.path.getsize(path), "bulk_path": self.BULK_PATH, "indexes": self.index_plan()}
+        return {
+            "build_s": time.time() - t0,
+            "rows": counts,
+            "store_bytes": os.path.getsize(path),
+            "bulk_path": self.BULK_PATH,
+            "indexes": self.index_plan(),
+        }
 
 
 # ---------------------------------------------------------------- the roster's other engines

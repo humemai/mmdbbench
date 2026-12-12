@@ -46,7 +46,14 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
-        self.config, self.dataset, self.golden_vol, self._loaded, self._vec_dim, self._phrase = config, dataset, None, False, None, None
+        self.config, self.dataset, self.golden_vol, self._loaded, self._vec_dim, self._phrase = (
+            config,
+            dataset,
+            None,
+            False,
+            None,
+            None,
+        )
         self.store_dir = None
 
     @classmethod
@@ -135,7 +142,10 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
             "path": f"`sqlscript` over HTTP, `BEGIN; INSERT INTO docs SET ...; ... COMMIT;` with named parameters, {BATCH} documents per request, then `CREATE INDEX ... FULL_TEXT` on the loaded type",
             "load_s": t1 - t0,
             "index_build_s": t2 - t1,
-            "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()},
+            "load_durability": {
+                "requested": f"none (bulk path); the engine is configured {self.durability}",
+                **self.durability_readback(),
+            },
         }
 
     def finish_store(self):
@@ -171,7 +181,11 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
             where = f" WHERE @rid > {last}" if last else ""
             got = self._rows(f"SELECT @rid AS rid, id, share, {cols} FROM docs{where} LIMIT {PAGE}")
             for r in got:
-                text = r["contents"] if self.config == "aligned" else ((r["title"] + "\n" + r["text"]) if r["title"] else r["text"])
+                text = (
+                    r["contents"]
+                    if self.config == "aligned"
+                    else ((r["title"] + "\n" + r["text"]) if r["title"] else r["text"])
+                )
                 rows.append((r["id"], r["share"], text))
             if len(got) < PAGE:
                 break
@@ -184,10 +198,15 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
         self._cmd("CREATE DOCUMENT TYPE phraseprobe")
         self._cmd("CREATE PROPERTY phraseprobe.t STRING")
         self._cmd("CREATE PROPERTY phraseprobe.n STRING")
-        self._cmd(f'CREATE INDEX ON phraseprobe (t) FULL_TEXT METADATA {{"analyzer": "{self.WS}", "similarity": "BM25", "bm25_k1": 1.2, "bm25_b": 0.75}}')
+        self._cmd(
+            f'CREATE INDEX ON phraseprobe (t) FULL_TEXT METADATA {{"analyzer": "{self.WS}", "similarity": "BM25", "bm25_k1": 1.2, "bm25_b": 0.75}}'
+        )
         self._cmd("INSERT INTO phraseprobe SET n = 'ab', t = 'a b'")
         self._cmd("INSERT INTO phraseprobe SET n = 'ba', t = 'b a'")
-        got = sorted(r["n"] for r in self._rows("SELECT n FROM phraseprobe WHERE SEARCH_INDEX('phraseprobe[t]', ?) = true", '"a b"'))
+        got = sorted(
+            r["n"]
+            for r in self._rows("SELECT n FROM phraseprobe WHERE SEARCH_INDEX('phraseprobe[t]', ?) = true", '"a b"')
+        )
         return {"form": "SEARCH_INDEX(index, '\"a b\"')", "returned": got, "in_order_only": got == ["ab"]}
 
     def phrase_guard(self, b):
@@ -212,7 +231,9 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
 
     def insert_one(self, doc):
         script, params = self._script([self._doc(doc)])
-        self.run(script, params, language="sqlscript")  # one transaction, one commit, in the engine's class; searchable at commit, T09 polls for it
+        self.run(
+            script, params, language="sqlscript"
+        )  # one transaction, one commit, in the engine's class; searchable at commit, T09 polls for it
 
     def attach_vectors(self, ids, matrix):
         """The vector side of T08, as the embedded class: an `ARRAY_OF_FLOATS` property `vec` filled by `UPDATE` by id, an `LSM_VECTOR` index (cosine), searched with `vectorNeighbors`."""

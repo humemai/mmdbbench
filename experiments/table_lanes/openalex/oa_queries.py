@@ -69,7 +69,9 @@ class Params:
 
 OLTP_POINT = f"SELECT {', '.join(WORK_COLS)} FROM works WHERE id = ?"
 OLTP_UPDATE = "UPDATE work_authorships SET is_corresponding = ? WHERE work_id = ? AND pos = ?"
-OLTP_UPDATE_READ = "SELECT work_id, pos, author_id, is_corresponding FROM work_authorships WHERE work_id = ? AND pos = ?"
+OLTP_UPDATE_READ = (
+    "SELECT work_id, pos, author_id, is_corresponding FROM work_authorships WHERE work_id = ? AND pos = ?"
+)
 OLTP_INSERT_READ = f"SELECT {', '.join(TOPIC_COLS)} FROM work_topics WHERE work_id = ? AND pos = ?"
 
 OLAP_SCAN = "SELECT count(*) AS n, sum(cited_by_count) AS cited FROM works WHERE publication_year = ? AND type = ?"
@@ -153,13 +155,21 @@ def q_join(eng, p):
     form = getattr(eng, "form", None)
     try:
         if form == "links":
-            return Outcome("ok", _run(eng, OLAP_JOIN_LINKS, [p.year_from], names), "rewrite: record links followed forward")
+            return Outcome(
+                "ok", _run(eng, OLAP_JOIN_LINKS, [p.year_from], names), "rewrite: record links followed forward"
+            )
         if form == "edges":
-            return Outcome("ok", [tuple(r) for r in eng.cypher(OLAP_JOIN_CYPHER.format(y=int(p.year_from)), names)], "rewrite: openCypher over edges")
+            return Outcome(
+                "ok",
+                [tuple(r) for r in eng.cypher(OLAP_JOIN_CYPHER.format(y=int(p.year_from)), names)],
+                "rewrite: openCypher over edges",
+            )
         return Outcome("ok", _run(eng, OLAP_JOIN, [p.year_from], names))
     except Exception as e:  # noqa: BLE001
         if eng.is_syntax_error(e):
-            return Outcome("cannot express", None, "no ad hoc JOIN in the language: " + str(e).strip().splitlines()[0][:110])
+            return Outcome(
+                "cannot express", None, "no ad hoc JOIN in the language: " + str(e).strip().splitlines()[0][:110]
+            )
         raise
 
 
@@ -203,7 +213,14 @@ def q_delete(eng, p):
     except Exception:
         eng.rollback()
         raise
-    left = sum(int(eng.fetch(eng.sql(f"SELECT count(*) AS n FROM {t} WHERE {'id' if t == 'works' else 'work_id'} = ?"), (wid,), ["n"])[0][0]) for t in tables)
+    left = sum(
+        int(
+            eng.fetch(
+                eng.sql(f"SELECT count(*) AS n FROM {t} WHERE {'id' if t == 'works' else 'work_id'} = ?"), (wid,), ["n"]
+            )[0][0]
+        )
+        for t in tables
+    )
     return Outcome("ok", [(left, eng.count("works"))])
 
 

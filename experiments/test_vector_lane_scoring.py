@@ -76,7 +76,29 @@ def test_not_reached_prints_the_best_recall_and_its_breadth():
 
 
 def test_the_ladder_and_target_are_the_preregistered_ones():
-    assert scoring.LADDER == (10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 160, 192, 256, 320, 384, 512, 640, 768, 1000)
+    assert scoring.LADDER == (
+        10,
+        12,
+        16,
+        20,
+        24,
+        32,
+        40,
+        48,
+        64,
+        80,
+        96,
+        128,
+        160,
+        192,
+        256,
+        320,
+        384,
+        512,
+        640,
+        768,
+        1000,
+    )
     assert scoring.TARGET == 0.95 and scoring.K == 10
     assert scoring.LADDER[0] >= scoring.K
 

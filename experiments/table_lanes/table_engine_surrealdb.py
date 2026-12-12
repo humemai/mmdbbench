@@ -35,7 +35,10 @@ import table_mongo_queries as mq
 import table_native as nat
 import table_tpch as tpch
 
-SURREAL_IMAGE = os.environ.get("TABLELANES_SURREALDB_IMAGE", "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3")
+SURREAL_IMAGE = os.environ.get(
+    "TABLELANES_SURREALDB_IMAGE",
+    "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",
+)
 NS, DBNAME = "bench", "tpch"
 BATCH = 1000
 NONROOT = "65532:65532"  # the user the image runs as; a new volume is owned by root
@@ -93,7 +96,12 @@ def _block_errors(resp):
             d = r.get("details") if isinstance(r, dict) else None
             if isinstance(d, dict) and d.get("kind") in ("NotExecuted", "Cancelled"):
                 continue
-            out.append((str(r.get("kind", "Error")) if isinstance(r, dict) else "Response", str(r.get("result", r) if isinstance(r, dict) else r)))
+            out.append(
+                (
+                    str(r.get("kind", "Error")) if isinstance(r, dict) else "Response",
+                    str(r.get("result", r) if isinstance(r, dict) else r),
+                )
+            )
     return out
 
 
@@ -118,7 +126,10 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         self._buf = None  # the writes of the open transaction block, (statement, variables), or None outside one
 
     def index_plan(self):
-        return [f"DEFINE INDEX {tpch.index_name(t, c, u)} ON {t} FIELDS {', '.join(c)}{' UNIQUE' if u else ''}" for t, c, u in tpch.INDEXES]
+        return [
+            f"DEFINE INDEX {tpch.index_name(t, c, u)} ON {t} FIELDS {', '.join(c)}{' UNIQUE' if u else ''}"
+            for t, c, u in tpch.INDEXES
+        ]
 
     # ------------------------------------------------------------ the container
     def _log(self):
@@ -127,7 +138,21 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
 
     def _prepare_volume(self, vol):
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
-        tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "chown", "-v", f"{vol}:/d", tl.PG_IMAGE, NONROOT, "/d")
+        tl._sh(
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "--rm",
+            "--label",
+            tl.RUN_LABEL,
+            "--entrypoint",
+            "chown",
+            "-v",
+            f"{vol}:/d",
+            tl.PG_IMAGE,
+            NONROOT,
+            "/d",
+        )
 
     def _start(self, volume):
         cname = f"tl-sdb-{uuid.uuid4().hex[:10]}"
@@ -195,7 +220,9 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
                 time.sleep(0.5 * attempt)
 
     def _define_index(self, name, table, cols, unique):
-        self._retry(f"DEFINE INDEX {name} ON {table} FIELDS {', '.join(cols)}{' UNIQUE' if unique else ''} CONCURRENTLY")
+        self._retry(
+            f"DEFINE INDEX {name} ON {table} FIELDS {', '.join(cols)}{' UNIQUE' if unique else ''} CONCURRENTLY"
+        )
         deadline = time.time() + INDEX_WAIT_S
         while True:
             info = self._retry(f"INFO FOR INDEX {name} ON {table}")
@@ -321,7 +348,12 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         return out
 
     def version(self):
-        return "surrealdb " + str(self.cx.version()).replace("surrealdb-", "") + " image " + SURREAL_IMAGE.split("@")[-1][:19]
+        return (
+            "surrealdb "
+            + str(self.cx.version()).replace("surrealdb-", "")
+            + " image "
+            + SURREAL_IMAGE.split("@")[-1][:19]
+        )
 
     def settings(self):
         """Read back from the startup log of the running server, never assumed."""
@@ -331,7 +363,10 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         out["sync_mode"] = m.group(1).strip() if m else None
         m = re.search(r"Background write-ahead-log flushing: enabled \(interval=(\d+)ms\)", log)
         out["wal_flush_interval_ms"] = int(m.group(1)) if m else None
-        for key, pat in (("memory_limit_bytes", r"total memory limit: (\d+)"), ("block_cache_bytes", r"Memory manager: block cache size: (\d+)")):
+        for key, pat in (
+            ("memory_limit_bytes", r"total memory limit: (\d+)"),
+            ("block_cache_bytes", r"Memory manager: block cache size: (\d+)"),
+        ):
             m = re.search(pat, log)
             out[key] = int(m.group(1)) if m else None
         out["container_memory_gb"] = self.mem_gb
@@ -358,7 +393,9 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     def op_get(self, table, keycol, key, col):
         if self._buf is not None and col:
             n = len(self._buf)
-            self._buf.append((f"LET $r{n} = (SELECT VALUE {col} FROM {table} WHERE {keycol} = $k{n})[0]", {f"k{n}": key}))
+            self._buf.append(
+                (f"LET $r{n} = (SELECT VALUE {col} FROM {table} WHERE {keycol} = $k{n})[0]", {f"k{n}": key})
+            )
             return [(Ref(f"$r{n}"),)]
         names = [c for c, _ in tpch.TABLES[table]]
         rows = self.cx.query(f"SELECT * FROM {table} WHERE {keycol} = $k", {"k": key}).execute()[-1]
@@ -371,7 +408,9 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         self._write(f"DELETE {table} WHERE {keycol} = $k RETURN NONE", {"k": key})
 
     def op_count_in(self, table, col, keys):
-        r = self.cx.query(f"SELECT count() AS n FROM {table} WHERE {col} IN $keys GROUP ALL", {"keys": keys}).execute()[-1]
+        r = self.cx.query(f"SELECT count() AS n FROM {table} WHERE {col} IN $keys GROUP ALL", {"keys": keys}).execute()[
+            -1
+        ]
         return int(r[0]["n"]) if r else 0
 
     def op_aggregates(self, table, cols):
@@ -386,11 +425,23 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         if self._buf is None:
             return self.cx.query(sql, vars).execute()
         n = len(self._buf)
-        refs = {k: v.name for k, v in vars.items() if isinstance(v, Ref)}  # a value read inside this block: the variable itself
+        refs = {
+            k: v.name for k, v in vars.items() if isinstance(v, Ref)
+        }  # a value read inside this block: the variable itself
         names = set(vars) - set(refs)
         self._buf.append(
             (
-                re.sub(r"\$(\w+)", lambda m: refs[m.group(1)] if m.group(1) in refs else f"${m.group(1)}{n}" if m.group(1) in names else m.group(0), sql),
+                re.sub(
+                    r"\$(\w+)",
+                    lambda m: (
+                        refs[m.group(1)]
+                        if m.group(1) in refs
+                        else f"${m.group(1)}{n}"
+                        if m.group(1) in names
+                        else m.group(0)
+                    ),
+                    sql,
+                ),
                 {f"{k}{n}": v for k, v in vars.items() if k in names},
             )
         )
@@ -405,7 +456,9 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         buf, self._buf = self._buf, None
         if buf:
             self._block(
-                "BEGIN TRANSACTION;\n" + "\n".join(sql.rstrip().rstrip(";") + ";" for sql, _ in buf) + "\nCOMMIT TRANSACTION;",
+                "BEGIN TRANSACTION;\n"
+                + "\n".join(sql.rstrip().rstrip(";") + ";" for sql, _ in buf)
+                + "\nCOMMIT TRANSACTION;",
                 {k: v for _, vs in buf for k, v in vs.items()},
             )
 
@@ -435,7 +488,8 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         ):  # a transport or other failure is not proof of a rollback: only the injected THROW is
             return {
                 "status": "error",
-                "error": "the injected failure did not come back from the server: " + (repr(errs)[:300] if errs else repr(resp)[:300]),
+                "error": "the injected failure did not come back from the server: "
+                + (repr(errs)[:300] if errs else repr(resp)[:300]),
                 "client_saw_error": False,
             }
         after = self.cx.query(sel, {"k": key}).execute()[-1]

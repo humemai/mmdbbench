@@ -58,15 +58,28 @@ def test_the_jvm_and_the_native_chain_share_run_ids_and_both_stay(tmp_path):
     # the two chains write the SAME run_id for the same cell; run_id alone as the key kept 186 of 365 rows of the 2026-11-14 rehearsal
     d = str(tmp_path)
     jvm = w(
-        d, "jvm", [{"run_id": "l2_graph_oltp_sf1_r1", "engine_backend": "jvm", "v": 1}, {"run_id": "l2_graph_oltp_sf1_r2", "engine_backend": "jvm", "v": 2}]
+        d,
+        "jvm",
+        [
+            {"run_id": "l2_graph_oltp_sf1_r1", "engine_backend": "jvm", "v": 1},
+            {"run_id": "l2_graph_oltp_sf1_r2", "engine_backend": "jvm", "v": 2},
+        ],
     )
     nat = w(
         d,
         "nat",
-        [{"run_id": "l2_graph_oltp_sf1_r1", "engine_backend": "native", "v": 3}, {"run_id": "l2_graph_oltp_sf1_r2", "engine_backend": "native", "error": "e"}],
+        [
+            {"run_id": "l2_graph_oltp_sf1_r1", "engine_backend": "native", "v": 3},
+            {"run_id": "l2_graph_oltp_sf1_r2", "engine_backend": "native", "error": "e"},
+        ],
     )
     rows, _ = m.merge([jvm, nat])
-    assert sorted((r["engine_backend"], r["run_id"][-2:]) for r in rows) == [("jvm", "r1"), ("jvm", "r2"), ("native", "r1"), ("native", "r2")], rows
+    assert sorted((r["engine_backend"], r["run_id"][-2:]) for r in rows) == [
+        ("jvm", "r1"),
+        ("jvm", "r2"),
+        ("native", "r1"),
+        ("native", "r2"),
+    ], rows
     assert {(r["engine_backend"], r["run_id"][-2:]): r.get("v") for r in rows}[("jvm", "r1")] == 1, (
         "a native row must not replace the JVM row of the same run_id"
     )
@@ -78,7 +91,9 @@ def fake_scp_factory(src_dir, fail_on=None):
         base = remote.split(":", 1)[1].split(f"/{m.RESULTS}/")[0]
         if fail_on and fail_on in base:
             return subprocess.CompletedProcess(cmd, 1)
-        src = os.path.join(src_dir, os.path.basename(base) if "catchup" not in base else "catchup-" + os.path.basename(base))
+        src = os.path.join(
+            src_dir, os.path.basename(base) if "catchup" not in base else "catchup-" + os.path.basename(base)
+        )
         if not os.path.exists(src):
             return subprocess.CompletedProcess(cmd, 1)
         shutil.copy(src, dst)
@@ -95,7 +110,9 @@ def test_pull_leaves_no_temporary_directory_behind(tmp_path, monkeypatch, fail_o
     w(str(d), "jvm", [{"run_id": "a_r1", "engine_backend": "jvm"}])
     w(str(d), "native", [{"run_id": "a_r1", "engine_backend": "native"}])
     out = str(d / "out.jsonl")
-    monkeypatch.setattr(tempfile, "tempdir", str(scratch))  # mkdtemp now creates inside `scratch`, so a leak is visible there
+    monkeypatch.setattr(
+        tempfile, "tempdir", str(scratch)
+    )  # mkdtemp now creates inside `scratch`, so a leak is visible there
     monkeypatch.setattr(sys, "argv", ["merge_fourarm_rows.py", "--out", out, "--pull", "abc123def"])
     monkeypatch.setattr(m.subprocess, "run", fake_scp_factory(str(d), fail_on))
     try:
@@ -121,8 +138,12 @@ def test_the_defaults_are_the_four_arm_files():
 
 def test_a_rows_name_and_a_worktree_list_name_the_post2_files_and_keep_the_local_names_apart():
     plan = m.pull_targets("a3a5d1245", "runs_page_{pin}_2611_post2.jsonl", "~/post2-wt/jvm:~/post2-wt/native")
-    assert [p for _b, p in plan] == [f"~/post2-wt/{x}/{m.RESULTS}/runs_page_a3a5d1245_2611_post2.jsonl" for x in ("jvm", "native")]
-    assert len({m.local_name(i, b) for i, (b, _p) in enumerate(plan)}) == 2, "two worktrees must not share one local file"
+    assert [p for _b, p in plan] == [
+        f"~/post2-wt/{x}/{m.RESULTS}/runs_page_a3a5d1245_2611_post2.jsonl" for x in ("jvm", "native")
+    ]
+    assert len({m.local_name(i, b) for i, (b, _p) in enumerate(plan)}) == 2, (
+        "two worktrees must not share one local file"
+    )
 
 
 # ---- the two arms of the Graph Analytical View share a run_id (humemai/mmdbbench#77, refs #52)
@@ -153,13 +174,17 @@ def test_the_gav_and_the_no_gav_row_of_one_rep_share_a_run_id_and_both_stay(tmp_
     assert [(r["gav"], r["q"]) for r in rows] == [(True, 1), (False, 2)], rows
 
 
-def test_a_later_row_replaces_only_the_row_of_its_own_arm_and_an_error_never_replaces_a_clean_row_of_the_other_arm(tmp_path):
+def test_a_later_row_replaces_only_the_row_of_its_own_arm_and_an_error_never_replaces_a_clean_row_of_the_other_arm(
+    tmp_path,
+):
     d = str(tmp_path)
     live = w(d, "a", [gav_on(q=1), gav_off(q=2), gav_off(error="killed", q=0)])
     catchup = w(d, "b", [gav_on(q=3), gav_on(error="late", q=0)])
     rows, _ = m.merge([live, catchup])
     by = {r["gav"]: r for r in rows}
-    assert by[True]["q"] == 3 and by[False]["q"] == 2, rows  # the catch-up row of the GAV-on arm; the no-GAV clean row survives its own error row
+    assert by[True]["q"] == 3 and by[False]["q"] == 2, (
+        rows
+    )  # the catch-up row of the GAV-on arm; the no-GAV clean row survives its own error row
     assert len(rows) == 2
 
 

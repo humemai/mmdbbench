@@ -13,7 +13,9 @@ from . import containers, datasets, engines, queue_run, schedule, scoring, verdi
 import bench_common  # noqa: E402  (engines puts experiments/ on sys.path)
 import shared_queue as sq  # noqa: E402
 
-PEAK_FACTOR = 1.2  # PREREG section 12: the need of a cell in the timed queue is 1.2 times its learned peak, never above the cap
+PEAK_FACTOR = (
+    1.2  # PREREG section 12: the need of a cell in the timed queue is 1.2 times its learned peak, never above the cap
+)
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXPERIMENTS = os.path.dirname(HERE)
 ARM_DEPS = {
@@ -66,7 +68,9 @@ def cmd_plan(a):
     schedule.check_schedule(s)
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(s, f, indent=1)
-    print(f"{len(s['cells'])} cells and the A/A copy {s['control']['copy']}, {s['needed']} valid runs per cell, run cap {s['run_cap_s']} s; seed {s['seed']}")
+    print(
+        f"{len(s['cells'])} cells and the A/A copy {s['control']['copy']}, {s['needed']} valid runs per cell, run cap {s['run_cap_s']} s; seed {s['seed']}"
+    )
 
 
 def cmd_check_data(a):
@@ -79,7 +83,9 @@ def cmd_check_data(a):
                 continue
             n = datasets.rows_in_file(p, spec.dim)
             hdr = datasets.read_header(p)[0]
-            print(f"{ds_id}: base {n} rows from the file size (header says {hdr}); expected {spec.n_base}: {'ok' if n == spec.n_base else 'MISMATCH'}")
+            print(
+                f"{ds_id}: base {n} rows from the file size (header says {hdr}); expected {spec.n_base}: {'ok' if n == spec.n_base else 'MISMATCH'}"
+            )
     if man:
         bad = (
             [e["file"] for e in man["entries"] if os.path.getsize(os.path.join(a.data_root, e["file"])) != e["bytes"]]
@@ -119,7 +125,20 @@ def cmd_cell(a):
         json.dumps(
             {
                 k: row.get(k)
-                for k in ("backend", "dataset", "rep", "outcome", "recall10", "operating_breadth", "p50_ms", "qps", "ingest_s", "index_s", "error", "reason")
+                for k in (
+                    "backend",
+                    "dataset",
+                    "rep",
+                    "outcome",
+                    "recall10",
+                    "operating_breadth",
+                    "p50_ms",
+                    "qps",
+                    "ingest_s",
+                    "index_s",
+                    "error",
+                    "reason",
+                )
             }
         )
     )
@@ -179,7 +198,21 @@ def cmd_build(a):
         )
         print(
             json.dumps(
-                {k: meta.get(k) for k in ("arm", "dataset", "n", "logical_sha256", "store_sha256", "copy_kind", "ingest_s", "index_s", "build_s", "skipped")}
+                {
+                    k: meta.get(k)
+                    for k in (
+                        "arm",
+                        "dataset",
+                        "n",
+                        "logical_sha256",
+                        "store_sha256",
+                        "copy_kind",
+                        "ingest_s",
+                        "index_s",
+                        "build_s",
+                        "skipped",
+                    )
+                }
             )
         )
         return 0
@@ -196,7 +229,19 @@ def cmd_build(a):
         if cellmod.store.read_meta(cellmod.store.store_dir(a.store_root, arm, ds)) is not None:
             print(f"{cid}: store already built", flush=True)
             continue
-        extra = ["--one", "--store-root", a.store_root, "--data-root", a.data_root, "--workdir", a.workdir, "--mem-gib", str(a.mem_gib), "--heap", a.heap]
+        extra = [
+            "--one",
+            "--store-root",
+            a.store_root,
+            "--data-root",
+            a.data_root,
+            "--workdir",
+            a.workdir,
+            "--mem-gib",
+            str(a.mem_gib),
+            "--heap",
+            a.heap,
+        ]
         rc |= subprocess.run(build_argv(arm, ds, extra, spec), check=False).returncode != 0
     return int(rc)
 
@@ -239,7 +284,15 @@ def block_needs(a, cells, peaks, cfg, calibration):
     Timed block: ceil(1.2 x the cell's learned peak), never above the cap; a cell with no learned peak needs the cap. The copy of the control cell takes the
     figure of its original. A cell whose need plus margin is above the whole budget stops the start (that is the only refusal)."""
     cap = a.mem_gib * 1024
-    measured = {} if calibration else {c: min(cap, int(math.ceil(PEAK_FACTOR * peaks[schedule.real_cell(c)]))) for c in cells if schedule.real_cell(c) in peaks}
+    measured = (
+        {}
+        if calibration
+        else {
+            c: min(cap, int(math.ceil(PEAK_FACTOR * peaks[schedule.real_cell(c)])))
+            for c in cells
+            if schedule.real_cell(c) in peaks
+        }
+    )
     need, too_big = queue_run.split_by_need(cells, cap, measured, cfg)
     if too_big:
         sys.exit("QUEUE_CONFIG: " + "; ".join(f"{c}: {why}" for c, why in sorted(too_big.items())))
@@ -293,7 +346,11 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
 
     def argv_for(job):
         arm, ds = schedule.split_cell(job["cell"])
-        mode = ["--mode", "calibration", "--calibrate"] if calibration else ["--mode", "parallel", "--calibrate-if-missing"]
+        mode = (
+            ["--mode", "calibration", "--calibrate"]
+            if calibration
+            else ["--mode", "parallel", "--calibrate-if-missing"]
+        )
         return cell_argv(arm, ds, base + ["--rep", str(job["rep"])] + mode + store_args(a, arm), spec)
 
     have = {}  # valid runs of a restart: read from the logged records (they have the cell), never from the first queue: top-up jobs (`t1-000`) are not in it
@@ -306,12 +363,23 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
             if ok:
                 have[rec["cell"]] = have.get(rec["cell"], 0) + 1
     res = queue_run.run_queue_phase(
-        cfg, q, needs, argv_for, lambda: read_rows(rows_path), log_path, cgroup=not a.no_cgroup, have=have, cap_s=s["run_cap_s"], busy_required=not calibration
+        cfg,
+        q,
+        needs,
+        argv_for,
+        lambda: read_rows(rows_path),
+        log_path,
+        cgroup=not a.no_cgroup,
+        have=have,
+        cap_s=s["run_cap_s"],
+        busy_required=not calibration,
     )
     print(
         f"{what} done: valid runs {sum(res['valid'].values())}, cells short {res['short']}, broken {res['broken'] or 'none'}, stopped {res['stopped'] or 'none'}, never started {len(res['dropped'])}"
     )
-    with open(os.path.join(a.out_dir, f"result{tag}.json"), "w", encoding="utf-8") as f:  # what the pass says about the cells it could not complete
+    with open(
+        os.path.join(a.out_dir, f"result{tag}.json"), "w", encoding="utf-8"
+    ) as f:  # what the pass says about the cells it could not complete
         json.dump(
             {
                 "valid": res["valid"],
@@ -332,7 +400,9 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
             json.dump(peaks, f, indent=1, sort_keys=True)
         os.replace(tmp, peaks_path)
         lost = sorted(c for c in cells if c not in learned)
-        print(f"learned peaks of {len(learned)} cells written to {peaks_path}; no peak read for {lost or 'none'} (these cells need the cap)")
+        print(
+            f"learned peaks of {len(learned)} cells written to {peaks_path}; no peak read for {lost or 'none'} (these cells need the cap)"
+        )
 
 
 def dry_run(a, cfg, q, peaks, s, show=10, title="queue"):
@@ -363,8 +433,20 @@ def dry_run(a, cfg, q, peaks, s, show=10, title="queue"):
     def sleep(dt):
         now[0] += dt
 
-    sq.run_queue(cfg, q, peaks, start, lambda job, proc, rec: None, clock=lambda: now[0], sleep=sleep, poll_s=5.0, log=lambda *_: None)
-    print(f"dry run, {title}: first {show} of {len(starts)} starts with made-up run times of 60 to 600 s; nothing was started")
+    sq.run_queue(
+        cfg,
+        q,
+        peaks,
+        start,
+        lambda job, proc, rec: None,
+        clock=lambda: now[0],
+        sleep=sleep,
+        poll_s=5.0,
+        log=lambda *_: None,
+    )
+    print(
+        f"dry run, {title}: first {show} of {len(starts)} starts with made-up run times of 60 to 600 s; nothing was started"
+    )
     for job, cpus, need, t, used in starts[:show]:
         print(
             f"  t={t:5.0f} s  {job['job']}  {job['cell']:<28} rep {job['rep']}  cpus {cpus:<6} need {need:>6} MiB  declared in use {used:>6} of {cfg.budget_mb} MiB"
@@ -378,9 +460,13 @@ def cmd_verdict(a):
     rows = read_rows(os.path.join(a.out_dir, "rows.jsonl"))
     qjson = json.load(open(os.path.join(a.out_dir, "queue.json"), encoding="utf-8"))
     by_job = {r["job"]: r for r in queue_run.read_log(os.path.join(a.out_dir, "queue.jsonl"))}
-    cell_of = {j: r["cell"] for j, r in by_job.items()}  # the logged records have the cell of every run, top-up jobs (`t1-000`) included
+    cell_of = {
+        j: r["cell"] for j, r in by_job.items()
+    }  # the logged records have the cell of every run, top-up jobs (`t1-000`) included
     valid, attempts, dnf = {}, {}, {}
-    for r in sorted(rows, key=lambda r: by_job.get(r.get("job"), {}).get("start") or 0.0):  # queue order is the order the runs started
+    for r in sorted(
+        rows, key=lambda r: by_job.get(r.get("job"), {}).get("start") or 0.0
+    ):  # queue order is the order the runs started
         if r.get("mode") != "parallel" or r.get("role", "data") != "data" or r.get("job") not in cell_of:
             continue
         rec = by_job[r["job"]]
@@ -407,7 +493,11 @@ def cmd_verdict(a):
         "pass": {k: pass_result.get(k) for k in ("short", "broken", "stopped")},
         "cells": cells,
         "aa_control": dict(
-            verdict.aa_control(valid.get(ctl["cell"], [])[: schedule.NEEDED], valid.get(ctl["copy"], [])[: schedule.NEEDED]), cell=ctl["cell"], copy=ctl["copy"]
+            verdict.aa_control(
+                valid.get(ctl["cell"], [])[: schedule.NEEDED], valid.get(ctl["copy"], [])[: schedule.NEEDED]
+            ),
+            cell=ctl["cell"],
+            copy=ctl["copy"],
         ),
     }
     print(json.dumps(result, indent=1))
@@ -450,9 +540,17 @@ def cmd_smoke(a):
         for ds_id in a.datasets:
             spec = datasets.SPECS[ds_id]
             base = os.path.join(a.data_root, spec.base)
-            smoke_base = None if os.path.exists(base) else os.path.join(a.data_root, os.path.dirname(spec.base), "parts_base", "part000")
+            smoke_base = (
+                None
+                if os.path.exists(base)
+                else os.path.join(a.data_root, os.path.dirname(spec.base), "parts_base", "part000")
+            )
             qfile = os.path.join(a.data_root, spec.queries)
-            smoke_query = None if os.path.exists(qfile) else os.path.join(a.data_root, os.path.dirname(spec.queries), "parts_query", "part000")
+            smoke_query = (
+                None
+                if os.path.exists(qfile)
+                else os.path.join(a.data_root, os.path.dirname(spec.queries), "parts_query", "part000")
+            )
             if spec.engine_metric not in engines.ENGINES[arm].metrics:
                 print(f"{arm}/{ds_id}: cannot express ({spec.engine_metric})")
             row = cellmod.run_cell(
@@ -487,7 +585,15 @@ def cmd_smoke(a):
                 row.get("outcome") == "not reached" and (row.get("best_recall10") or 0) >= scoring.SMOKE_BEST_FLOOR
             )  # a fresh graph index a few points under the target still passes the smoke
             rc |= not (row.get("outcome") in ("reached", "cannot express") or near)
-            print(json.dumps({k: row.get(k) for k in ("durability_class_engine", "durability_readback", "recall10", "gt_source")}, default=str))
+            print(
+                json.dumps(
+                    {
+                        k: row.get(k)
+                        for k in ("durability_class_engine", "durability_readback", "recall10", "gt_source")
+                    },
+                    default=str,
+                )
+            )
     return int(rc)
 
 
@@ -527,14 +633,18 @@ def main(argv=None):
     s.add_argument("--n-base", type=int)
     s.add_argument("--n-queries", type=int)
     s.add_argument("--verify-sha", action="store_true")
-    s.add_argument("--store-root", help="measure on a copy of the store built there (`build`), never load or build in this run")
+    s.add_argument(
+        "--store-root", help="measure on a copy of the store built there (`build`), never load or build in this run"
+    )
     s.set_defaults(f=cmd_cell)
     s = sub.add_parser("build")
     cellopts(s)
     s.add_argument("--store-root", required=True, help="where stores are kept: <root>/<arm>/<dataset>/{db,store.json}")
     s.add_argument("--schedule", help="build every copyable cell of this plan")
     s.add_argument("--arcadedb", default="", help="version of the ArcadeDB wheels")
-    s.add_argument("--one", action="store_true", help="(internal) build the cell of --arm and --dataset in this process")
+    s.add_argument(
+        "--one", action="store_true", help="(internal) build the cell of --arm and --dataset in this process"
+    )
     s.add_argument("--arm", choices=sorted(engines.ENGINES))
     s.add_argument("--dataset", choices=sorted(datasets.SPECS))
     s.add_argument("--cpus")
@@ -548,11 +658,24 @@ def main(argv=None):
     s.add_argument("--schedule", required=True)
     s.add_argument("--out-dir", required=True)
     s.add_argument("--phase", choices=("calibrate", "queue"), required=True)
-    s.add_argument("--dry-run", action="store_true", help="queue: print the first 10 starts with their cores and memory and stop; no engine runs")
-    s.add_argument("--workers", default=None, help="queue: the equal pinned cpusets of the shared queue, separated by '/', for example 0-5/6-11 (no default)")
-    s.add_argument("--budget-gb", type=float, default=None, help="queue: the memory budget of the host in GiB, no default")
     s.add_argument(
-        "--margin-mb", type=int, default=None, help="queue: MiB added to the memory need of a cell (its declared cap or its figure of --peaks), no default"
+        "--dry-run",
+        action="store_true",
+        help="queue: print the first 10 starts with their cores and memory and stop; no engine runs",
+    )
+    s.add_argument(
+        "--workers",
+        default=None,
+        help="queue: the equal pinned cpusets of the shared queue, separated by '/', for example 0-5/6-11 (no default)",
+    )
+    s.add_argument(
+        "--budget-gb", type=float, default=None, help="queue: the memory budget of the host in GiB, no default"
+    )
+    s.add_argument(
+        "--margin-mb",
+        type=int,
+        default=None,
+        help="queue: MiB added to the memory need of a cell (its declared cap or its figure of --peaks), no default",
     )
     s.add_argument(
         "--peaks",
@@ -562,7 +685,8 @@ def main(argv=None):
     s.add_argument("--no-cgroup", action="store_true", help="queue: no cgroup memory limit per run (smoke only)")
     s.add_argument("--arcadedb", default="", help="version of the ArcadeDB wheels, for example 26.12.1")
     s.add_argument(
-        "--store-root", help="measure every cell that has a store copy on a copy of its built store (`build`); a cell with no copy runs as one claim"
+        "--store-root",
+        help="measure every cell that has a store copy on a copy of its built store (`build`); a cell with no copy runs as one claim",
     )
     s.set_defaults(f=cmd_run_plan)
     s = sub.add_parser("verdict")

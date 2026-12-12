@@ -9,7 +9,18 @@ sys.path.insert(0, HERE)
 
 import graph_gap_list as g  # noqa: E402
 
-COLS = ["lane", "rc", "backend", "workload", "scale", "gav", "engine_backend", "hop1_p50_ms", "triangles_p50_ms", "triangles_censored"]
+COLS = [
+    "lane",
+    "rc",
+    "backend",
+    "workload",
+    "scale",
+    "gav",
+    "engine_backend",
+    "hop1_p50_ms",
+    "triangles_p50_ms",
+    "triangles_censored",
+]
 
 
 def rows(path, items):
@@ -28,8 +39,21 @@ def test_medians_leader_ratio_and_censoring(tmp_path):
         + [{"backend": "neo4j_graph", "workload": "oltp", "scale": "sf1", "hop1_p50_ms": "10"}]
         + [
             {"backend": "ladybug_graph", "workload": "olap", "scale": "sf1full", "triangles_p50_ms": "50"},
-            {"backend": "neo4j_graph", "workload": "olap", "scale": "sf1full", "triangles_p50_ms": "300000", "triangles_censored": "True"},
-            {"backend": "arcadedb_graph_embedded", "workload": "olap", "scale": "sf1full", "gav": "True", "engine_backend": "jvm", "triangles_p50_ms": "5"},
+            {
+                "backend": "neo4j_graph",
+                "workload": "olap",
+                "scale": "sf1full",
+                "triangles_p50_ms": "300000",
+                "triangles_censored": "True",
+            },
+            {
+                "backend": "arcadedb_graph_embedded",
+                "workload": "olap",
+                "scale": "sf1full",
+                "gav": "True",
+                "engine_backend": "jvm",
+                "triangles_p50_ms": "5",
+            },
         ],
     )
     d = g.collect(p)

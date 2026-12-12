@@ -41,14 +41,33 @@ class WorkerProc:
     """One worker process. The pipes are read with `os.read`, so a timeout is exact and nothing sits in a Python buffer."""
 
     def __init__(self, engine, path, durability, seed, dim, env=None, nice=None, taskset=None, stderr_path=None):
-        cmd = [sys.executable, "-I", WORKER, "--engine", engine, "--path", path, "--durability", durability, "--seed", str(seed), "--dim", str(dim)]
+        cmd = [
+            sys.executable,
+            "-I",
+            WORKER,
+            "--engine",
+            engine,
+            "--path",
+            path,
+            "--durability",
+            durability,
+            "--seed",
+            str(seed),
+            "--dim",
+            str(dim),
+        ]
         if taskset:
             cmd = ["taskset", "-c", taskset] + cmd
         if nice is not None:
             cmd = ["nice", "-n", str(nice)] + cmd
         self.err = open(stderr_path or os.devnull, "ab")
         self.proc = subprocess.Popen(
-            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, env={**os.environ, **(env or {})}, start_new_session=True
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=self.err,
+            env={**os.environ, **(env or {})},
+            start_new_session=True,
         )
         self.pid = self.proc.pid
         self.buf = b""
@@ -121,7 +140,10 @@ def plan_kills(sched, n_kills, seed=data.SEED):
     shortfall is returned, so that the count of kills is never padded. Returns (points sorted by operation number, {window: shortfall})."""
     rng = random.Random(f"{seed}/lifecycle_lane/kills")
     kinds = {w: [o["n"] for o in sched.ops if data.WINDOW_OF.get(o["k"]) == w] for w in data.WINDOWS}
-    quota = {w: n_kills // len(data.WINDOWS) + (1 if i < n_kills % len(data.WINDOWS) else 0) for i, w in enumerate(data.WINDOWS)}
+    quota = {
+        w: n_kills // len(data.WINDOWS) + (1 if i < n_kills % len(data.WINDOWS) else 0)
+        for i, w in enumerate(data.WINDOWS)
+    }
     pts, short = [], {}
     for w in data.WINDOWS:
         ops = kinds[w]
@@ -170,7 +192,11 @@ def run_life(
     os.makedirs(root, exist_ok=True)
     log_ = oracle.AckLog(ackpath)
     cls = engines.engine_class(engine)
-    box = served_mod.ServedContainer(engine, cls.container(durability, mem_gb), store, cpus, mem_gb) if cls.served else None
+    box = (
+        served_mod.ServedContainer(engine, cls.container(durability, mem_gb), store, cpus, mem_gb)
+        if cls.served
+        else None
+    )
     if box is not None:
         env = {**(env or {}), served_mod.ENDPOINT_ENV: box.endpoint}
 
@@ -180,7 +206,17 @@ def run_life(
                 box.start()
             else:
                 box.restart()
-        w = WorkerProc(engine, store, durability, seed, dim, env=env, nice=nice, taskset=taskset, stderr_path=os.path.join(root, "worker.err"))
+        w = WorkerProc(
+            engine,
+            store,
+            durability,
+            seed,
+            dim,
+            env=env,
+            nice=nice,
+            taskset=taskset,
+            stderr_path=os.path.join(root, "worker.err"),
+        )
         try:
             rep = w.call({"cmd": "open", "create": create}, 300)
         except Exception as e:
@@ -188,7 +224,10 @@ def run_life(
             return None, {"ok": False, "error": f"{type(e).__name__}: {e}"}
         if not rep.get("ok"):
             w.kill9()
-            return None, rep  # the engine did not open: INV1 fails with its error (the worker is gone, so nothing is sent to it)
+            return (
+                None,
+                rep,
+            )  # the engine did not open: INV1 fails with its error (the worker is gone, so nothing is sent to it)
         return w, rep
 
     w = None
@@ -224,7 +263,9 @@ def run_life(
                 nxt += 1
                 continue
             base = statistics.median(est[op["k"]]) if est.get(op["k"]) else 0.002
-            delay = max(delay_floor_s, kp.frac * base)  # the floor is for tests that need the kill to land inside a slow operation; a study leaves it 0
+            delay = max(
+                delay_floor_s, kp.frac * base
+            )  # the floor is for tests that need the kill to land inside a slow operation; a study leaves it 0
             rep = w.recv(delay)
             if rep is not None and rep.get("ok"):
                 log_.ack(nxt)
@@ -240,7 +281,12 @@ def run_life(
             w.kill9()
             acked = oracle.acked_count(ackpath)
             w, info = spawn(False)
-            opened = {"ok": bool(w) and info.get("ok", False), "s": info.get("open_s"), "manual": False, "error": info.get("error")}
+            opened = {
+                "ok": bool(w) and info.get("ok", False),
+                "s": info.get("open_s"),
+                "manual": False,
+                "error": info.get("error"),
+            }
             row = {
                 "kill": len(out) + 1,
                 "window": kp.window,
@@ -253,7 +299,9 @@ def run_life(
                 "acked": acked,
             }
             if w is None:
-                row.update({"invariants": check_failed_open(opened), "recovery_s": None, "reopen_s": None, "continued": False})
+                row.update(
+                    {"invariants": check_failed_open(opened), "recovery_s": None, "reopen_s": None, "continued": False}
+                )
                 out.append(row)
                 completed = False
                 break
@@ -284,7 +332,12 @@ def run_life(
             if expect is not None:
                 row["settings_ok"] = all(str(info.get("settings", {}).get(k)) == str(v) for k, v in expect.items())
             row.update(
-                {"invariants": inv["invariants"], "diagnosis": inv["diagnosis"], "failures": oracle.failures(inv), "first_answer_count": first.get("count")}
+                {
+                    "invariants": inv["invariants"],
+                    "diagnosis": inv["diagnosis"],
+                    "failures": oracle.failures(inv),
+                    "first_answer_count": first.get("count"),
+                }
             )
             p = inv["diagnosis"]["prefix"]
             row["continued"] = p is not None
@@ -297,7 +350,9 @@ def run_life(
                     if not rep.get("ok"):
                         raise RuntimeError(f"the ledger could not be restored after the tear: {rep.get('error')}")
             out.append(row)
-            log(f"kill {row['kill']} {kp.window} op {nxt} {landed}: prefix {p} lost {inv['invariants']['INV2']['lost_writes']} failures {row['failures']}")
+            log(
+                f"kill {row['kill']} {kp.window} op {nxt} {landed}: prefix {p} lost {inv['invariants']['INV2']['lost_writes']} failures {row['failures']}"
+            )
             if p is None:
                 completed = False
                 break
@@ -325,16 +380,25 @@ def run_life(
 
 
 def check_failed_open(opened):
-    return {"INV1": {"status": "fail", "open_s": opened.get("s"), "note": "needs manual step: " + str(opened.get("error", ""))[:200]}}
+    return {
+        "INV1": {
+            "status": "fail",
+            "open_s": opened.get("s"),
+            "note": "needs manual step: " + str(opened.get("error", ""))[:200],
+        }
+    }
 
 
 def summary(kill_rows, klass=None, no_txn=False):
     """The sentence the page may print: what the kills showed, never `durable` (a process kill cannot show the fsync difference, design 3.11). At `bounded` the count lost is
     printed even when it fits the window, so that a window that was used is never written as 'no loss'."""
     n = len(kill_rows)
-    lost = sum((k["invariants"].get("INV2", {}).get("lost_writes") or 0) for k in kill_rows if "INV2" in k["invariants"])
+    lost = sum(
+        (k["invariants"].get("INV2", {}).get("lost_writes") or 0) for k in kill_rows if "INV2" in k["invariants"]
+    )
     fails = sorted(
-        {f for k in kill_rows for f in k.get("failures", [])} | {"INV1" for k in kill_rows if k["invariants"].get("INV1", {}).get("status") == "fail"}
+        {f for k in kill_rows for f in k.get("failures", [])}
+        | {"INV1" for k in kill_rows if k["invariants"].get("INV1", {}).get("status") == "fail"}
     )
     if no_txn:
         torn = sum(k.get("torn") or 0 for k in kill_rows)

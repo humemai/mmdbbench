@@ -26,7 +26,9 @@ LEAN = "lean_http (http.client, keep-alive)"  # lean_http.LEAN_NAME
 def _run(script, results, **extra):
     env = {k: v for k, v in os.environ.items() if not k.startswith("BENCH_")}
     env.update({"BENCH_RESULTS_DIR": str(results), "BENCH_ENGINE_COMMIT": PIN, "PYTHONHASHSEED": "0"}, **extra)
-    return subprocess.run([sys.executable, str(HERE / script)], cwd=HERE, env=env, capture_output=True, text=True, timeout=900)
+    return subprocess.run(
+        [sys.executable, str(HERE / script)], cwd=HERE, env=env, capture_output=True, text=True, timeout=900
+    )
 
 
 def _stage(dest):
@@ -69,7 +71,9 @@ def test_the_fixture_holds_both_clients_and_the_freeze_keeps_only_the_lean_rows(
     frozen = [r for r in csv.DictReader((results / "runs_paper.csv").open()) if r.get("arcadedb_http_client")]
     assert frozen and {r["arcadedb_http_client"] for r in frozen} == {LEAN}
     # the arm with no lean row has no frozen row at all, and the freeze says what it set aside
-    assert not [r for r in csv.DictReader((results / "runs_paper.csv").open()) if r["backend"] == "arcadedb_imgdefaults_server"]
+    assert not [
+        r for r in csv.DictReader((results / "runs_paper.csv").open()) if r["backend"] == "arcadedb_imgdefaults_server"
+    ]
     assert "not measured through the benchmark's own HTTP client" in out and "arcadedb_imgdefaults_server" in out
 
 
@@ -129,7 +133,10 @@ def test_the_exporter_refuses_an_overlay_of_the_other_client(built, tmp_path):
         r["arcadedb_http_client"] = "arcadedb-driver 0.2.0 (sync, httpx)"
     fp.write_text(json.dumps(passes))
     proc = _run("export_web.py", bad)
-    assert proc.returncode != 0 and "overlay file(s) were not measured through the benchmark's own HTTP client" in proc.stderr
+    assert (
+        proc.returncode != 0
+        and "overlay file(s) were not measured through the benchmark's own HTTP client" in proc.stderr
+    )
 
 
 def test_the_banned_term_gate_flags_the_driver_and_nothing_else():

@@ -32,7 +32,9 @@ import table_mongo_queries as mq
 import table_native as nat
 import table_tpch as tpch
 
-ARANGO_IMAGE = os.environ.get("TABLELANES_ARANGO_IMAGE", "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899")
+ARANGO_IMAGE = os.environ.get(
+    "TABLELANES_ARANGO_IMAGE", "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899"
+)
 PASSWORD = "dbbenchpass"  # the image's own ARANGO_ROOT_PASSWORD, as in every other ArangoDB arm of the harness
 DBNAME = "tpch"
 BATCH = 5000
@@ -124,7 +126,10 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
                 return
             except Exception:
                 if time.time() > deadline:
-                    raise RuntimeError("arangodb did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "arangodb did not start: "
+                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(0.5)
 
     def _stop(self):
@@ -166,7 +171,9 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
                     raise SystemExit(f"{t}: stored {col.count()} of {want} rows, the load lost records")
             t_ix = time.time()
             for t, cols, uniq in tpch.INDEXES:
-                self.db.collection(t).add_persistent_index(fields=list(cols), unique=uniq, name=tpch.index_name(t, cols, uniq))
+                self.db.collection(t).add_persistent_index(
+                    fields=list(cols), unique=uniq, name=tpch.index_name(t, cols, uniq)
+                )
             index_s = time.time() - t_ix
             self.client.close()
             self.db = None
@@ -228,7 +235,9 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
         self._connect()
-        for t in tpch.LOAD_ORDER:  # the class of the run, set explicitly on every collection and read back in `settings`
+        for (
+            t
+        ) in tpch.LOAD_ORDER:  # the class of the run, set explicitly on every collection and read back in `settings`
             self.db.collection(t).configure(sync=self.CLASS_SETTINGS[self.durability]["waitForSync"])
 
     def close(self):
@@ -271,9 +280,14 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
     def settings_ok(self):
         ok, bad = super().settings_ok()
         got = self.settings()
-        pools = sum(int(got.get(k) or 0) for k in ("rocksdb.block-cache-size", "rocksdb.total-write-buffer-size", "cache.size"))
+        pools = sum(
+            int(got.get(k) or 0) for k in ("rocksdb.block-cache-size", "rocksdb.total-write-buffer-size", "cache.size")
+        )
         if pools > int(self.mem_gb) * 1024**3:
-            bad["memory pools"] = (pools, f"at most {int(self.mem_gb) * 1024**3}")  # an override of the detected memory that did not take
+            bad["memory pools"] = (
+                pools,
+                f"at most {int(self.mem_gb) * 1024**3}",
+            )  # an override of the detected memory that did not take
         return (not bad), bad
 
     # ------------------------------------------------------------ the 22 queries
@@ -301,7 +315,11 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         return [(r[col],) if col else tuple(r[c] for c in names) for r in rows]
 
     def op_inc(self, table, col, delta, keycol, key):
-        self.aql(f"FOR d IN {table} FILTER d.{keycol} == @k UPDATE d WITH {{{col}: d.{col} + @delta}} IN {table}", k=key, delta=delta)
+        self.aql(
+            f"FOR d IN {table} FILTER d.{keycol} == @k UPDATE d WITH {{{col}: d.{col} + @delta}} IN {table}",
+            k=key,
+            delta=delta,
+        )
 
     def op_delete(self, table, keycol, key):
         self.aql(f"FOR d IN {table} FILTER d.{keycol} == @k REMOVE d IN {table}", k=key)
@@ -311,7 +329,11 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
 
     def op_aggregates(self, table, cols):
         agg = ", ".join(f"a{i} = " + ("COUNT(1)" if c == "*" else f"SUM(d.{c})") for i, c in enumerate(cols))
-        return list(self.aql(f"FOR d IN {table} COLLECT AGGREGATE {agg} RETURN [{', '.join(f'a{i}' for i in range(len(cols)))}]")[0])
+        return list(
+            self.aql(
+                f"FOR d IN {table} COLLECT AGGREGATE {agg} RETURN [{', '.join(f'a{i}' for i in range(len(cols)))}]"
+            )[0]
+        )
 
     def begin(self):
         tables = list(tpch.LOAD_ORDER)

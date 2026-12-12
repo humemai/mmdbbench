@@ -26,7 +26,12 @@ def test_every_surreal_common_name_a_file_uses_exists():
         except SyntaxError:
             continue
         for n in ast.walk(tree):
-            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "surreal_common" and not hasattr(surreal_common, n.attr):
+            if (
+                isinstance(n, ast.Attribute)
+                and isinstance(n.value, ast.Name)
+                and n.value.id == "surreal_common"
+                and not hasattr(surreal_common, n.attr)
+            ):
                 missing.append(f"{os.path.relpath(path, HERE)}:{n.lineno} surreal_common.{n.attr}")
     assert not missing, missing
 
@@ -76,6 +81,8 @@ def test_the_e2_hybrid_arm_sends_its_statements_on_the_in_process_core(tmp_path,
         assert after > before  # the UPDATE of hybrid_op was sent
         with pytest.raises(Exception):
             e.hybrid_op(vecs[0], crash=True)
-        assert e.db.query("SELECT math::sum(views) AS s FROM product GROUP ALL").execute()[-1][0]["s"] == after  # and the crash rolled back
+        assert (
+            e.db.query("SELECT math::sum(views) AS s FROM product GROUP ALL").execute()[-1][0]["s"] == after
+        )  # and the crash rolled back
     finally:
         e.db.close()

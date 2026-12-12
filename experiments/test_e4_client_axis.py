@@ -87,7 +87,9 @@ class Stub(ThreadingHTTPServer):
 
 
 def _rows(k):
-    return [{"id": i, "customer_id": i % 1000, "amount": (i * 37 % 100000) / 100.0, "region": f"r{i % 8}"} for i in range(k)]
+    return [
+        {"id": i, "customer_id": i % 1000, "amount": (i * 37 % 100000) / 100.0, "region": f"r{i % 8}"} for i in range(k)
+    ]
 
 
 @pytest.fixture
@@ -107,7 +109,9 @@ def test_a_per_call_auth_replaces_the_sessions_for_that_call(stub):
     assert r.status_code == 200
     r = s.get(stub.base + "/api/v1/server?mode=basic", auth=("root", "dbbenchpass"), timeout=5)
     assert r.json() == {"version": "stub"}
-    assert s.get(stub.base + "/api/v1/server?mode=basic", timeout=5).status_code == 401  # the session's own credentials apply again
+    assert (
+        s.get(stub.base + "/api/v1/server?mode=basic", timeout=5).status_code == 401
+    )  # the session's own credentials apply again
 
 
 def test_per_call_auth_alone_authenticates_a_session_that_has_none(stub):
@@ -119,7 +123,12 @@ def test_per_call_auth_alone_authenticates_a_session_that_has_none(stub):
 def test_per_call_auth_sends_the_header_requests_sends(stub):
     lean, rq = LH.LeanSession(), requests.Session()
     for sess in (lean, rq):
-        sess.post(stub.base + "/api/v1/query/db", auth=("root", "dbbenchpass"), json={"command": "SELECT 1 LIMIT 1", "limit": -1}, timeout=5)
+        sess.post(
+            stub.base + "/api/v1/query/db",
+            auth=("root", "dbbenchpass"),
+            json={"command": "SELECT 1 LIMIT 1", "limit": -1},
+            timeout=5,
+        )
     a, b = stub.seen[-1], stub.seen[-2]
     assert a[2]["Authorization"] == b[2]["Authorization"] and a[3] == b[3]
 
@@ -151,7 +160,12 @@ def test_the_interleave_still_warms_every_arm_first_and_returns_every_arm(probe)
 
 
 def test_the_arms_name_their_clients(probe):
-    assert probe.arm_clients("requests", True) == {"inproc_http": "requests", "inproc_http_lean": "lean", "docker_http": "requests", "docker_http_lean": "lean"}
+    assert probe.arm_clients("requests", True) == {
+        "inproc_http": "requests",
+        "inproc_http_lean": "lean",
+        "docker_http": "requests",
+        "docker_http_lean": "lean",
+    }
     assert probe.arm_clients("urllib_shim", False) == {"inproc_http": "urllib_shim", "inproc_http_lean": "lean"}
 
 
@@ -159,7 +173,9 @@ def test_the_legacy_client_names_itself_as_what_it_is(probe, monkeypatch):
     import e4_decomp
 
     assert probe.legacy_client(requests.Session()) == ("requests", f"requests {requests.__version__}")
-    monkeypatch.setitem(sys.modules, "requests", requests)  # restored on exit; the shim replaces the module for the test
+    monkeypatch.setitem(
+        sys.modules, "requests", requests
+    )  # restored on exit; the shim replaces the module for the test
     e4_decomp._shim_requests()
     shim = sys.modules["requests"].Session()
     key, name = probe.legacy_client(shim)
@@ -263,7 +279,19 @@ def run_probe(monkeypatch, tmp_path, probe):
         monkeypatch.setattr(
             sys,
             "argv",
-            ["probe", "--docker", docker.base, "--docker-password", "dbbenchpass", "--heap", "1g", "--out", str(out), "--root", str(tmp_path / "root")],
+            [
+                "probe",
+                "--docker",
+                docker.base,
+                "--docker-password",
+                "dbbenchpass",
+                "--heap",
+                "1g",
+                "--out",
+                str(out),
+                "--root",
+                str(tmp_path / "root"),
+            ],
         )
         rc = probe.main()
         return rc, json.loads(out.read_text()), (inproc, docker)
@@ -281,7 +309,12 @@ def test_main_measures_every_http_arm_under_both_clients_and_names_them(run_prob
     meta, res = art["meta"], art["results"]
     assert set(res) == {"embedded", "inproc_http", "inproc_http_lean", "docker_http", "docker_http_lean"}
     key = "requests" if legacy == "requests" else "urllib_shim"
-    assert meta["arm_clients"] == {"inproc_http": key, "inproc_http_lean": "lean", "docker_http": key, "docker_http_lean": "lean"}
+    assert meta["arm_clients"] == {
+        "inproc_http": key,
+        "inproc_http_lean": "lean",
+        "docker_http": key,
+        "docker_http_lean": "lean",
+    }
     assert meta["client_names"]["lean"] == LH.LEAN_NAME
     if legacy == "requests":
         assert meta["client_names"][key] == f"requests {requests.__version__}"
@@ -300,7 +333,9 @@ def test_main_measures_every_http_arm_under_both_clients_and_names_them(run_prob
     assert {c[1].split("?")[0] for c in docker.seen} >= {"/api/v1/query/deploy_decomp", "/api/v1/server"}
     ua = {c[2].get("User-Agent", "") for c in docker.seen}
     assert any(u.startswith("lean_http/") for u in ua) and any(not u.startswith("lean_http/") for u in ua)
-    assert any(c[2].get("Connection", "").lower() == "close" for c in docker.seen) == (legacy == "shim")  # the shim opens a connection per call
+    assert any(c[2].get("Connection", "").lower() == "close" for c in docker.seen) == (
+        legacy == "shim"
+    )  # the shim opens a connection per call
 
 
 def test_the_artifact_stays_loadable_where_the_old_one_was(run_probe):
@@ -358,7 +393,12 @@ def _write(tmp_path, arts):
 
 def test_the_table_names_the_client_in_every_http_column(EW, tmp_path, monkeypatch):
     names = {"urllib_shim": "urllib shim (e4_decomp._shim_requests, one connection per call)", "lean": LH.LEAN_NAME}
-    clients = {"inproc_http": "urllib_shim", "inproc_http_lean": "lean", "docker_http": "urllib_shim", "docker_http_lean": "lean"}
+    clients = {
+        "inproc_http": "urllib_shim",
+        "inproc_http_lean": "lean",
+        "docker_http": "urllib_shim",
+        "docker_http_lean": "lean",
+    }
     arms = ["embedded", *clients]
     monkeypatch.setattr(EW, "E4_DIR", _write(tmp_path, [_artifact(arms, clients, names, r) for r in (1, 2, 3)]))
     t = EW._e4_table()
@@ -370,14 +410,20 @@ def test_the_table_names_the_client_in_every_http_column(EW, tmp_path, monkeypat
         "separate container, HTTP ms, lean client",
     ]
     assert [e["backend"] for e in t["entries"]] == ["1 documents", "100 documents"]
-    assert set(t["entries"][0]["metrics"]) == set(t["columns"]) and t["entries"][0]["metrics"][t["columns"][2]]["n"] == 3
+    assert (
+        set(t["entries"][0]["metrics"]) == set(t["columns"]) and t["entries"][0]["metrics"][t["columns"][2]]["n"] == 3
+    )
     sentence = next(c for c in t["conditions"] if "two Python clients" in c)
     assert names["urllib_shim"] in sentence and LH.LEAN_NAME in sentence
-    assert any(g["text"] == sentence and names["urllib_shim"] in g["values"] for g in EW._GENERATED)  # registered as generated
+    assert any(
+        g["text"] == sentence and names["urllib_shim"] in g["values"] for g in EW._GENERATED
+    )  # registered as generated
 
 
 def test_an_artifact_measured_before_the_axis_keeps_its_three_columns(EW, tmp_path, monkeypatch):
-    monkeypatch.setattr(EW, "E4_DIR", _write(tmp_path, [_artifact(["embedded", "inproc_http", "docker_http"], rep=r) for r in (1, 2)]))
+    monkeypatch.setattr(
+        EW, "E4_DIR", _write(tmp_path, [_artifact(["embedded", "inproc_http", "docker_http"], rep=r) for r in (1, 2)])
+    )
     t = EW._e4_table()
     assert t["columns"] == ["in-process ms", "in-process server, HTTP ms", "separate container, HTTP ms"]
     assert not any("two Python clients" in c for c in t["conditions"])
@@ -403,4 +449,6 @@ def test_the_page_gate_declares_the_rows_client_list():
 def test_e4_ignores_the_switch_and_says_so():
     src = (HERE / "e4_decomp.py").read_text()
     assert "BENCH_ARCADEDB_HTTP_CLIENT does not apply to this lane" in src
-    assert "lean_http" not in (HERE / "e4_decomp.py").read_text().split("def main")[1], "e4_decomp must not pick a client from the switch"
+    assert "lean_http" not in (HERE / "e4_decomp.py").read_text().split("def main")[1], (
+        "e4_decomp must not pick a client from the switch"
+    )

@@ -13,14 +13,18 @@ import sys
 PATH = "bindings/python/docs/guide/known-issues.md"
 FIXED = "**Fixed in 26.10.1**"
 KEEP_EXTRA = {a for a in sys.argv[1:] if not a.startswith("+")}  # headings (prefix match) to keep even if marked fixed
-FORCE_REMOVE = {a[1:] for a in sys.argv[1:] if a.startswith("+")}  # headings (prefix match) to remove although not marked fixed
+FORCE_REMOVE = {
+    a[1:] for a in sys.argv[1:] if a.startswith("+")
+}  # headings (prefix match) to remove although not marked fixed
 
 s = open(PATH, encoding="utf-8").read()
 head, *entries = re.split(r"(?m)^(?=## )", s)
 kept, removed = [], []
 for e in entries:
     title = e.split("\n", 1)[0][3:]
-    if (FIXED in e and not any(title.startswith(k) for k in KEEP_EXTRA)) or any(title.startswith(k) for k in FORCE_REMOVE):
+    if (FIXED in e and not any(title.startswith(k) for k in KEEP_EXTRA)) or any(
+        title.startswith(k) for k in FORCE_REMOVE
+    ):
         removed.append(title)
     else:
         kept.append(e)
@@ -40,7 +44,10 @@ WORDING = [
         "measured through the\nbindings on a 26.10.1 snapshot of upstream d36b4ca3ae, and in Java on that build,",
         "measured through the\nbindings on 26.10.1 (the official jars are upstream build d36b4ca3ae), and in Java on that build,",
     ),
-    ("From the snapshot that carries\n  upstream #9271, `id(p1) <> id(p3)`", "In 26.10.1, which carries\n  upstream #9271, `id(p1) <> id(p3)`"),
+    (
+        "From the snapshot that carries\n  upstream #9271, `id(p1) <> id(p3)`",
+        "In 26.10.1, which carries\n  upstream #9271, `id(p1) <> id(p3)`",
+    ),
 ]
 for old, new in WORDING:
     if body.count(old) == 1:

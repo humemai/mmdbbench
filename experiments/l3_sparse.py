@@ -53,7 +53,9 @@ def sparse_warmup_n():
     except ValueError:
         n = 0
     if n <= 0:
-        raise SystemExit(f"{WARMUP_ENV}={raw!r}: must be a positive integer (unset it for {bench_common.SPARSE_WARMUP_DEFAULT})")
+        raise SystemExit(
+            f"{WARMUP_ENV}={raw!r}: must be a positive integer (unset it for {bench_common.SPARSE_WARMUP_DEFAULT})"
+        )
     return n
 
 
@@ -201,13 +203,17 @@ class ArcadeEmbedded(Base):
         if extra:
             jvm_args = f"{jvm_args} {extra}".strip()
             print(f"JVM-EXTRA {extra}", flush=True)
-        self.db = arcadedb.create_database(bench_common.workdir_path("l3_arcade"), jvm_kwargs={"heap_size": heap, "jvm_args": jvm_args or None})
+        self.db = arcadedb.create_database(
+            bench_common.workdir_path("l3_arcade"), jvm_kwargs={"heap_size": heap, "jvm_args": jvm_args or None}
+        )
         self.version = _arcadedb_import.dist_version()
         self.db.command("sql", "CREATE DOCUMENT TYPE Doc")
         self.db.command("sql", "CREATE PROPERTY Doc.id LONG")
         self.db.command("sql", "CREATE PROPERTY Doc.tokens ARRAY_OF_INTEGERS")
         self.db.command("sql", "CREATE PROPERTY Doc.weights ARRAY_OF_FLOATS")
-        self.db.command("sql", "CREATE INDEX ON Doc (tokens, weights) LSM_SPARSE_VECTOR METADATA " + self._index_metadata())
+        self.db.command(
+            "sql", "CREATE INDEX ON Doc (tokens, weights) LSM_SPARSE_VECTOR METADATA " + self._index_metadata()
+        )
         self.idx_name = "Doc[tokens,weights]"
 
     def reopen(self):
@@ -225,7 +231,9 @@ class ArcadeEmbedded(Base):
 
         arcadedb = _arcadedb_import.load()
         heap = os.environ.get("ARCADEDB_HEAP", "4g")
-        self.db = arcadedb.open_database(bench_common.workdir_path("l3_arcade"), jvm_kwargs={"heap_size": heap, "jvm_args": None})
+        self.db = arcadedb.open_database(
+            bench_common.workdir_path("l3_arcade"), jvm_kwargs={"heap_size": heap, "jvm_args": None}
+        )
         self.idx_name = "Doc[tokens,weights]"
 
     def build(self, n_docs):
@@ -235,7 +243,11 @@ class ArcadeEmbedded(Base):
         # them (Python lists of int and float). The declared property types turn them into ARRAY_OF_INTEGERS and
         # ARRAY_OF_FLOATS (the smoke reads the stored types back); the weights are stored as float32 either way, so the
         # ingested values equal the ground truth's, as in the Java-array path this replaced.
-        self.db.insert_many("Doc", ({"id": i, "tokens": idx, "weights": vals} for i, idx, vals in gen_docs(n_docs)), commit_every=INGEST_BATCH)
+        self.db.insert_many(
+            "Doc",
+            ({"id": i, "tokens": idx, "weights": vals} for i, idx, vals in gen_docs(n_docs)),
+            commit_every=INGEST_BATCH,
+        )
 
     def post_build(self):
         # ArcadeDB's settle step (fairness parity with ES forcemerge / Milvus flush+load / Qdrant green-wait): blocking LSM
@@ -248,7 +260,9 @@ class ArcadeEmbedded(Base):
         # Python lists, as the generators yield them: both packages convert a list to the int[] / float[] the function
         # reads. NOT numpy arrays: the JVM build's argument conversion turns every ndarray into float[], which the
         # indices argument refuses (measured on 26.11.1.dev0: "Array must be int[], long[], Integer[]...").
-        rows = self.db.query("sql", ARCADE_SPARSE_SEARCH_SQL.format(a="?, ?, ?, ?"), self.idx_name, idx, vals, k).to_json_list()
+        rows = self.db.query(
+            "sql", ARCADE_SPARSE_SEARCH_SQL.format(a="?, ?, ?, ?"), self.idx_name, idx, vals, k
+        ).to_json_list()
         return [int(r["id"]) for r in rows]  # ids, as every comparator returns them
 
     def resolve(self, ids):
@@ -364,7 +378,9 @@ class ArcadeServer(ArcadeEmbedded):
             self._cmd("sql", "INSERT INTO Doc CONTENT :rows", {"rows": rows})
 
     def search(self, idx, vals, k):
-        rows = self._query(ARCADE_SPARSE_SEARCH_SQL.format(a=":i, :t, :w, :k"), {"i": self.idx_name, "t": idx, "w": vals, "k": k})
+        rows = self._query(
+            ARCADE_SPARSE_SEARCH_SQL.format(a=":i, :t, :w, :k"), {"i": self.idx_name, "t": idx, "w": vals, "k": k}
+        )
         return [int(r["id"]) for r in rows]
 
     def resolve(self, ids):
@@ -410,7 +426,11 @@ class Qdrant(Base):
         self.cl.create_collection(
             collection_name=self.COLL,
             vectors_config={},
-            sparse_vectors_config={"text": models.SparseVectorParams(index=models.SparseIndexParams(on_disk=False, datatype=models.Datatype(self.DATATYPE)))},
+            sparse_vectors_config={
+                "text": models.SparseVectorParams(
+                    index=models.SparseIndexParams(on_disk=False, datatype=models.Datatype(self.DATATYPE))
+                )
+            },
         )
 
     def build(self, n_docs):
@@ -456,7 +476,10 @@ class Qdrant(Base):
                     f"{self.SETTLE_S:.0f} s after the last upsert; refusing to search part of the corpus"
                 )
             time.sleep(0.5)
-        self.settle = {"qdrant_points_at_first_green": at_green, "qdrant_settle_after_green_s": round(time.perf_counter() - t_green, 2)}
+        self.settle = {
+            "qdrant_points_at_first_green": at_green,
+            "qdrant_settle_after_green_s": round(time.perf_counter() - t_green, 2),
+        }
         # The engine's own answer, never the option we sent (F164).
         idx = info.config.params.sparse_vectors["text"].index
         applied = getattr(getattr(idx, "datatype", None), "value", getattr(idx, "datatype", None))
@@ -468,7 +491,9 @@ class Qdrant(Base):
 
     def search(self, idx, vals, k):
         m = self.models
-        hits = self.cl.query_points(self.COLL, query=m.SparseVector(indices=idx, values=vals), using="text", limit=k, with_payload=False).points
+        hits = self.cl.query_points(
+            self.COLL, query=m.SparseVector(indices=idx, values=vals), using="text", limit=k, with_payload=False
+        ).points
         return [h.id for h in hits]
 
     def resolve(self, ids):
@@ -567,10 +592,16 @@ class Milvus(Base):
         import milvus_common
         from pymilvus import CollectionSchema, DataType, FieldSchema
 
-        orm = CollectionSchema([FieldSchema("id", DataType.INT64, is_primary=True), FieldSchema("emb", DataType.SPARSE_FLOAT_VECTOR)])
+        orm = CollectionSchema(
+            [FieldSchema("id", DataType.INT64, is_primary=True), FieldSchema("emb", DataType.SPARSE_FLOAT_VECTOR)]
+        )
         self._n = n_docs
         self._bulk_info = milvus_common.bulk_import(
-            self.cl, os.environ["BENCH_SERVER_HOST"], self.COLL, orm, ({"id": i, "emb": dict(zip(idx, vals))} for i, idx, vals in gen_docs(n_docs))
+            self.cl,
+            os.environ["BENCH_SERVER_HOST"],
+            self.COLL,
+            orm,
+            ({"id": i, "emb": dict(zip(idx, vals))} for i, idx, vals in gen_docs(n_docs)),
         )
         self._bulk_info.pop("ingest_s")  # the lane's build timer already covers it
 
@@ -599,7 +630,13 @@ class Milvus(Base):
 
     def search(self, idx, vals, k):
         res = self.cl.search(
-            self.COLL, data=[dict(zip(idx, vals))], anns_field="emb", limit=k, filter="", output_fields=[], search_params={"metric_type": "IP"}
+            self.COLL,
+            data=[dict(zip(idx, vals))],
+            anns_field="emb",
+            limit=k,
+            filter="",
+            output_fields=[],
+            search_params={"metric_type": "IP"},
         )
         return [hit["id"] for hit in res[0]]
 
@@ -656,7 +693,10 @@ class Elastic(Base):
         # yellow). Each is asked of Elasticsearch itself, `_xpack` and the
         # index settings, not copied from the environment and the call above,
         # so the row records what the engine ran with.
-        self.row_extra = {**bench_common.es_readback(self.es, self.IDX), "es_json_serializer": bench_common.es_json_serializer(self.es)}
+        self.row_extra = {
+            **bench_common.es_readback(self.es, self.IDX),
+            "es_json_serializer": bench_common.es_json_serializer(self.es),
+        }
 
     @staticmethod
     def _tok(idx, vals):
@@ -674,7 +714,12 @@ class Elastic(Base):
         self.es.indices.forcemerge(index=self.IDX, max_num_segments=1, request_timeout=1200)
 
     def search(self, idx, vals, k):
-        res = self.es.search(index=self.IDX, size=k, _source=False, query={"sparse_vector": {"field": "emb", "query_vector": self._tok(idx, vals)}})
+        res = self.es.search(
+            index=self.IDX,
+            size=k,
+            _source=False,
+            query={"sparse_vector": {"field": "emb", "query_vector": self._tok(idx, vals)}},
+        )
         return [int(h["_id"]) for h in res["hits"]["hits"]]
 
     def resolve(self, ids):
@@ -803,7 +848,9 @@ def main():
     out["connect_s"] = round(time.perf_counter() - t0, 3)
     out["engine_version"] = getattr(b, "version", "?")
     # Ingest only, so the relaxed class only (DECISIONS #90).
-    bench_common.stamp_durability(out, getattr(b, "durability", None) or DURABILITY.get(args.backend, DURABILITY_INGEST_ONLY))
+    bench_common.stamp_durability(
+        out, getattr(b, "durability", None) or DURABILITY.get(args.backend, DURABILITY_INGEST_ONLY)
+    )
     out["instrument"] = bench_common.INSTRUMENT
     # WHAT THE SEARCH RETURNS, on every ArcadeDB row (row 62).
     if getattr(b, "SPARSE_RESULT", None):
@@ -912,12 +959,16 @@ def main():
     _v12 = bench_common.instrument_at_least("2026-12")
     with _beat.phase("close"):
         if _v12:
-            _t = time.perf_counter()  # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
+            _t = (
+                time.perf_counter()
+            )  # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
         b.close()
         if _v12:
             out["close_s"] = round(time.perf_counter() - _t, 3)
     if not _v12:
-        out["close_s"] = round(time.perf_counter() - _t, 3)  # 2026-11: read after the mark's exit work, as every earlier row was
+        out["close_s"] = round(
+            time.perf_counter() - _t, 3
+        )  # 2026-11: read after the mark's exit work, as every earlier row was
 
     # comparator row with ArcadeDB's version. Keep the system-under-test's
     # version under engine_version and file the wheel separately.

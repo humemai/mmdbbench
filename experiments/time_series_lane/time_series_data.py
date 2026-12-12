@@ -63,7 +63,18 @@ PROFILES = {
     "micro": {"scale": 8, "interval": "3600s", "K": 1, "batch_points": 50},
 }
 REL_TOL = 1e-8  # design 3.8: averages to eight significant digits; counts and raw readings exact
-HOST_TAGS = ["hostname", "region", "datacenter", "rack", "os", "arch", "team", "service", "service_version", "service_environment"]
+HOST_TAGS = [
+    "hostname",
+    "region",
+    "datacenter",
+    "rack",
+    "os",
+    "arch",
+    "team",
+    "service",
+    "service_version",
+    "service_environment",
+]
 CPU_FIELDS = [
     "usage_user",
     "usage_system",
@@ -82,7 +93,13 @@ CPU_FIELDS = [
 # point count and the width of the TSBS `devops` load (nine measurements). Field lists other than cpu: from memory, see the module note.
 MEASUREMENTS = {
     "cpu": ([], [(f, "walk") for f in CPU_FIELDS]),
-    "diskio": (["serial"], [(f, "counter") for f in ("reads", "writes", "read_bytes", "write_bytes", "read_time", "write_time", "io_time")]),
+    "diskio": (
+        ["serial"],
+        [
+            (f, "counter")
+            for f in ("reads", "writes", "read_bytes", "write_bytes", "read_time", "write_time", "io_time")
+        ],
+    ),
     "disk": (
         ["path", "fstype"],
         [
@@ -120,8 +137,26 @@ MEASUREMENTS = {
             ("buffered_percent", "pct"),
         ],
     ),
-    "net": (["interface"], [(f, "counter") for f in ("bytes_sent", "bytes_recv", "packets_sent", "packets_recv", "err_in", "err_out", "drop_in", "drop_out")]),
-    "nginx": (["port", "server"], [(f, "gauge") for f in ("accepts", "active", "handled", "reading", "requests", "waiting", "writing")]),
+    "net": (
+        ["interface"],
+        [
+            (f, "counter")
+            for f in (
+                "bytes_sent",
+                "bytes_recv",
+                "packets_sent",
+                "packets_recv",
+                "err_in",
+                "err_out",
+                "drop_in",
+                "drop_out",
+            )
+        ],
+    ),
+    "nginx": (
+        ["port", "server"],
+        [(f, "gauge") for f in ("accepts", "active", "handled", "reading", "requests", "waiting", "writing")],
+    ),
     "postgresl": (
         [],
         [
@@ -336,14 +371,27 @@ def write_gz_lines(path, lines):
     return n
 
 
-def generate(root, scale, seed=GEN_SEED, start=START, end=END, interval=INTERVAL, use_case=USE_CASE, tsbs_commit=None, standin=False, binary=None):
+def generate(
+    root,
+    scale,
+    seed=GEN_SEED,
+    start=START,
+    end=END,
+    interval=INTERVAL,
+    use_case=USE_CASE,
+    tsbs_commit=None,
+    standin=False,
+    binary=None,
+):
     """Write the data root: the line protocol, then the manifest. The real binary is used when it is on PATH (or `TSBS_GEN`), unless `standin` is set. A real
     run needs the pinned commit of the binary (`tsbs_commit`): the design pins the generator by commit, and a record without it is no record."""
     binary = None if standin else (binary or tsbs_binary())
     path = os.path.join(root, "load", f"{use_case}_s{scale}.lp.gz")
     if binary:
         if not tsbs_commit:
-            raise SystemExit("a run of the real generator needs --tsbs-commit (the pinned commit of the binary); to write the stand-in say --standin")
+            raise SystemExit(
+                "a run of the real generator needs --tsbs-commit (the pinned commit of the binary); to write the stand-in say --standin"
+            )
         cmd = tsbs_command(binary, scale, seed, start, end, interval, use_case)
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
         write_gz_lines(path, p.stdout)
@@ -360,16 +408,38 @@ def generate(root, scale, seed=GEN_SEED, start=START, end=END, interval=INTERVAL
             + f"--use-case={use_case} --seed={seed} --scale={scale} --timestamp-start={start} --timestamp-end={end} --log-interval={interval}",
             "note": "NOT the TSBS generator: same shape, different numbers; never data of a published figure",
         }
-    gen.update({"seed": seed, "scale": scale, "timestamp_start": start, "timestamp_end": end, "log_interval": interval, "use_case": use_case})
+    gen.update(
+        {
+            "seed": seed,
+            "scale": scale,
+            "timestamp_start": start,
+            "timestamp_end": end,
+            "log_interval": interval,
+            "use_case": use_case,
+        }
+    )
     return write_manifest(root, gen)
 
 
-def adopt(root, scale, src_dir, record_path, tsbs_commit, seed=GEN_SEED, start=START, end=END, interval=INTERVAL, use_case=USE_CASE):
+def adopt(
+    root,
+    scale,
+    src_dir,
+    record_path,
+    tsbs_commit,
+    seed=GEN_SEED,
+    start=START,
+    end=END,
+    interval=INTERVAL,
+    use_case=USE_CASE,
+):
     """Take the output of the real generator that a data kit already made (`tsbs_result.json` of the kit and its `load/` folder) as this lane's data root,
     without the binary. Refused (SystemExit) unless the record's pinned commit equals `tsbs_commit`, its command equals the one `generate` would run for these
     arguments, and the SHA-256 of the file equals the record's. The file is linked, not copied, and the manifest is written from it as for a generated one."""
     if not tsbs_commit:
-        raise SystemExit("adopting the data of the real generator needs --tsbs-commit (the pinned commit): the record's commit must equal it")
+        raise SystemExit(
+            "adopting the data of the real generator needs --tsbs-commit (the pinned commit): the record's commit must equal it"
+        )
     rec = json.load(open(record_path))
     got = (rec.get("build") or {}).get("tsbs_commit")
     if got != tsbs_commit:
@@ -617,21 +687,56 @@ HOUR = 3600
 # id -> definition. `group` is the number of the design's table (1 to 6). `metrics`: how many cpu readings, or "all"; `hosts`: how many, or "all"; `hours`: the
 # window; `bucket`: seconds of a time bucket; `agg`: max or avg; `compare`: how the answer is compared (`ordered` rows in order, `set` rows by their key columns).
 QUERIES = {
-    "single-groupby-1-1-1": dict(group=2, kind="groupby", metrics=1, hosts=1, hours=1, bucket=60, agg="max", compare="ordered", key=1),
-    "single-groupby-1-1-12": dict(group=2, kind="groupby", metrics=1, hosts=1, hours=12, bucket=60, agg="max", compare="ordered", key=1),
-    "single-groupby-1-8-1": dict(group=3, kind="groupby", metrics=1, hosts=8, hours=1, bucket=60, agg="max", compare="ordered", key=1),
-    "single-groupby-5-1-1": dict(group=2, kind="groupby", metrics=5, hosts=1, hours=1, bucket=60, agg="max", compare="ordered", key=1),
-    "single-groupby-5-1-12": dict(group=2, kind="groupby", metrics=5, hosts=1, hours=12, bucket=60, agg="max", compare="ordered", key=1),
-    "single-groupby-5-8-1": dict(group=3, kind="groupby", metrics=5, hosts=8, hours=1, bucket=60, agg="max", compare="ordered", key=1),
-    "cpu-max-all-1": dict(group=3, kind="groupby", metrics="all", hosts=1, hours=8, bucket=HOUR, agg="max", compare="ordered", key=1),
-    "cpu-max-all-8": dict(group=3, kind="groupby", metrics="all", hosts=8, hours=8, bucket=HOUR, agg="max", compare="ordered", key=1),
-    "double-groupby-1": dict(group=4, kind="double", metrics=1, hosts="all", hours=24, bucket=HOUR, agg="avg", compare="set", key=2),
-    "double-groupby-5": dict(group=4, kind="double", metrics=5, hosts="all", hours=24, bucket=HOUR, agg="avg", compare="set", key=2),
-    "double-groupby-all": dict(group=4, kind="double", metrics="all", hosts="all", hours=24, bucket=HOUR, agg="avg", compare="set", key=2),
-    "high-cpu-all": dict(group=5, kind="high", metrics="all", hosts="all", hours=12, compare="set", key=2, threshold=90.0),
+    "single-groupby-1-1-1": dict(
+        group=2, kind="groupby", metrics=1, hosts=1, hours=1, bucket=60, agg="max", compare="ordered", key=1
+    ),
+    "single-groupby-1-1-12": dict(
+        group=2, kind="groupby", metrics=1, hosts=1, hours=12, bucket=60, agg="max", compare="ordered", key=1
+    ),
+    "single-groupby-1-8-1": dict(
+        group=3, kind="groupby", metrics=1, hosts=8, hours=1, bucket=60, agg="max", compare="ordered", key=1
+    ),
+    "single-groupby-5-1-1": dict(
+        group=2, kind="groupby", metrics=5, hosts=1, hours=1, bucket=60, agg="max", compare="ordered", key=1
+    ),
+    "single-groupby-5-1-12": dict(
+        group=2, kind="groupby", metrics=5, hosts=1, hours=12, bucket=60, agg="max", compare="ordered", key=1
+    ),
+    "single-groupby-5-8-1": dict(
+        group=3, kind="groupby", metrics=5, hosts=8, hours=1, bucket=60, agg="max", compare="ordered", key=1
+    ),
+    "cpu-max-all-1": dict(
+        group=3, kind="groupby", metrics="all", hosts=1, hours=8, bucket=HOUR, agg="max", compare="ordered", key=1
+    ),
+    "cpu-max-all-8": dict(
+        group=3, kind="groupby", metrics="all", hosts=8, hours=8, bucket=HOUR, agg="max", compare="ordered", key=1
+    ),
+    "double-groupby-1": dict(
+        group=4, kind="double", metrics=1, hosts="all", hours=24, bucket=HOUR, agg="avg", compare="set", key=2
+    ),
+    "double-groupby-5": dict(
+        group=4, kind="double", metrics=5, hosts="all", hours=24, bucket=HOUR, agg="avg", compare="set", key=2
+    ),
+    "double-groupby-all": dict(
+        group=4, kind="double", metrics="all", hosts="all", hours=24, bucket=HOUR, agg="avg", compare="set", key=2
+    ),
+    "high-cpu-all": dict(
+        group=5, kind="high", metrics="all", hosts="all", hours=12, compare="set", key=2, threshold=90.0
+    ),
     "high-cpu-1": dict(group=5, kind="high", metrics="all", hosts=1, hours=12, compare="set", key=2, threshold=90.0),
     "lastpoint": dict(group=1, kind="last", metrics="all", hosts="all", hours=None, compare="set", key=1),
-    "groupby-orderby-limit": dict(group=6, kind="toplimit", metrics=1, hosts="all", hours=None, bucket=60, agg="max", compare="ordered", key=1, limit=5),
+    "groupby-orderby-limit": dict(
+        group=6,
+        kind="toplimit",
+        metrics=1,
+        hosts="all",
+        hours=None,
+        bucket=60,
+        agg="max",
+        compare="ordered",
+        key=1,
+        limit=5,
+    ),
 }
 QUERY_IDS = list(QUERIES)
 
@@ -649,13 +754,19 @@ def draw_bindings(q, k, scale, t0, t1, step, fields, seed=SEED):
     if spec["kind"] == "last":
         return [{}]
     out = []
-    span = t1 - t0 + step  # the data covers [t0, t1] inclusive at every interval; the window is half open and ends at most one step after the last point
+    span = (
+        t1 - t0 + step
+    )  # the data covers [t0, t1] inclusive at every interval; the window is half open and ends at most one step after the last point
     for _ in range(k):
         b = {}
         n_h = scale if spec["hosts"] == "all" else spec["hosts"]
         if n_h > scale:
             raise SystemExit(f"{q} needs {n_h} hosts and the data has {scale}")
-        b["hosts"] = [f"host_{i}" for i in sorted(rng.sample(range(scale), n_h))] if spec["hosts"] != "all" else [f"host_{i}" for i in range(scale)]
+        b["hosts"] = (
+            [f"host_{i}" for i in sorted(rng.sample(range(scale), n_h))]
+            if spec["hosts"] != "all"
+            else [f"host_{i}" for i in range(scale)]
+        )
         nm = metrics_of(q, len(fields))
         b["metrics"] = [fields[i] for i in sorted(rng.sample(range(len(fields)), nm))]
         if spec["kind"] == "toplimit":
@@ -729,7 +840,12 @@ def same(a, b):
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
         if isinstance(a, int) and isinstance(b, int):
             return a == b
-        if isinstance(a, float) and (math.isnan(a) or math.isinf(a)) or isinstance(b, float) and (math.isnan(b) or math.isinf(b)):
+        if (
+            isinstance(a, float)
+            and (math.isnan(a) or math.isinf(a))
+            or isinstance(b, float)
+            and (math.isnan(b) or math.isinf(b))
+        ):
             return False
         return a == b or abs(a - b) <= REL_TOL * max(abs(a), abs(b))
     return a == b
@@ -765,7 +881,9 @@ def draw_params(paths, profile, interval, log=print):
     for _ in read_points(paths[:1], sch):
         break
     fields = [k for k, _ in sch.m["cpu"][1]]
-    step = parse_interval(interval)  # the interval of the data (the manifest's generator record), not the profile's default
+    step = parse_interval(
+        interval
+    )  # the interval of the data (the manifest's generator record), not the profile's default
     scale = len(cpu)
     params = {"profile": profile, "scale": scale, "t0": t0, "t1": t1, "step": step, "cpu_fields": fields, "seed": SEED}
     golden = {}

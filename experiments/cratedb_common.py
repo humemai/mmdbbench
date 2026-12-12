@@ -71,7 +71,9 @@ def readback(cx, table, shards_asked):
         )
         shards, replicas, dur, sync_ms, refresh = c.fetchone()
     if int(shards) != int(shards_asked):
-        raise RuntimeError(f"cratedb: {table} has {shards} shards, {shards_asked} asked: the cell is not the one we specified")
+        raise RuntimeError(
+            f"cratedb: {table} has {shards} shards, {shards_asked} asked: the cell is not the one we specified"
+        )
     if int(replicas) != 0:
         raise RuntimeError(f"cratedb: {table} has {replicas} replicas, 0 asked")
     dur = str(dur or "REQUEST").upper()

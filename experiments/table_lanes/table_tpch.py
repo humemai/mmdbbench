@@ -47,7 +47,13 @@ TABLES = {
         ("p_retailprice", "dec"),
         ("p_comment", "text"),
     ],
-    "partsupp": [("ps_partkey", "int"), ("ps_suppkey", "int"), ("ps_availqty", "int"), ("ps_supplycost", "dec"), ("ps_comment", "text")],
+    "partsupp": [
+        ("ps_partkey", "int"),
+        ("ps_suppkey", "int"),
+        ("ps_availqty", "int"),
+        ("ps_supplycost", "dec"),
+        ("ps_comment", "text"),
+    ],
     "orders": [
         ("o_orderkey", "int"),
         ("o_custkey", "int"),
@@ -174,7 +180,9 @@ def _add_interval(d, n, unit, sign):
     return datetime.date(y, m + 1, d.day)
 
 
-_DATE_ARITH = re.compile(r"date\s+'(\d{4}-\d{2}-\d{2})'\s*([+-])\s*interval\s+'(\d+)'\s+(day|month|year)(?:\s*\(\d+\))?", re.I)
+_DATE_ARITH = re.compile(
+    r"date\s+'(\d{4}-\d{2}-\d{2})'\s*([+-])\s*interval\s+'(\d+)'\s+(day|month|year)(?:\s*\(\d+\))?", re.I
+)
 _DATE_LIT = re.compile(r"date\s+'(\d{4}-\d{2}-\d{2})'", re.I)
 _PRECISION = re.compile(r"(interval\s+'\d+'\s+(?:day|month|year))\s*\(\d+\)", re.I)
 _EXTRACT = re.compile(r"extract\s*\(\s*year\s+from\s+([\w.]+)\s*\)", re.I)
@@ -189,7 +197,11 @@ def _r_interval_precision(s):
 def _r_fold_date_arith(s):
     def arith(m):
         d = datetime.date.fromisoformat(m.group(1))
-        return "'" + _add_interval(d, int(m.group(3)), m.group(4).lower(), 1 if m.group(2) == "+" else -1).isoformat() + "'"
+        return (
+            "'"
+            + _add_interval(d, int(m.group(3)), m.group(4).lower(), 1 if m.group(2) == "+" else -1).isoformat()
+            + "'"
+        )
 
     s = _DATE_ARITH.sub(arith, s)
     return _DATE_LIT.sub(lambda m: "'" + m.group(1) + "'", s)
@@ -258,7 +270,9 @@ def answer(adir, n):
     if got == v["kit"]:
         return v["spec"]
     if got != v["spec"]:
-        raise ValueError(f"q{n}: the kit answer file holds {got}, neither the known kit value {v['kit']} nor the specification's {v['spec']}")
+        raise ValueError(
+            f"q{n}: the kit answer file holds {got}, neither the known kit value {v['kit']} nor the specification's {v['spec']}"
+        )
     return got
 
 

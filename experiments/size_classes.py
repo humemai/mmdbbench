@@ -97,7 +97,9 @@ def row_at_pin(row, landing: str | None = None, comparator_pins=()) -> bool:
     run before 26.12.1), which is also the commit of ArcadeDB's OLD rows: naming it in BENCH_COMPARATOR_PIN must not put an old release's failed
     ArcadeDB cell on the new release's page."""
     got = str(row.get("engine_commit") or "")
-    if str(row.get("backend") or "").startswith("arcadedb"):  # arm_identity.is_arcadedb; this module imports the standard library only
+    if str(row.get("backend") or "").startswith(
+        "arcadedb"
+    ):  # arm_identity.is_arcadedb; this module imports the standard library only
         comparator_pins = ()
     own = pin_of_size_class(row_size_class(row) or "small", landing=landing)
     return bool(got) and any(got.startswith(p) or p.startswith(got) for p in [own, *comparator_pins] if p)

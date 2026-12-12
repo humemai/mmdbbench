@@ -43,7 +43,9 @@ def _clean_pin_freshness_report(request, monkeypatch, tmp_path_factory):
     import json
 
     report = tmp_path_factory.mktemp("pinfresh") / "pin_freshness.json"
-    report.write_text(json.dumps({"read_on": datetime.datetime.now(datetime.timezone.utc).date().isoformat(), "pins": []}))
+    report.write_text(
+        json.dumps({"read_on": datetime.datetime.now(datetime.timezone.utc).date().isoformat(), "pins": []})
+    )
     monkeypatch.setenv("BENCH_PIN_FRESHNESS_REPORT", str(report))
     import pin_freshness  # some landing tests clear every BENCH_ variable, so the default path is patched too
 

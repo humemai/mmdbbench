@@ -53,7 +53,11 @@ ENDED = set()
 def _labelled(kind, key):
     """(id or name, value of label `key`) of every container (`ps -a`) or volume that carries the label."""
     fmt = '{{.ID}} {{.Label "' + key + '"}}' if kind == "ps" else '{{.Name}} {{.Label "' + key + '"}}'
-    args = ["ps", "-a", "--filter", f"label={key}", "--format", fmt] if kind == "ps" else ["volume", "ls", "--filter", f"label={key}", "--format", fmt]
+    args = (
+        ["ps", "-a", "--filter", f"label={key}", "--format", fmt]
+        if kind == "ps"
+        else ["volume", "ls", "--filter", f"label={key}", "--format", fmt]
+    )
     return [ln.split() for ln in _docker_lines(*args)]
 
 
@@ -125,7 +129,9 @@ class Run:
             os.path.join(ctx["work"], "run", self.run_id),
         ]
         env = dict(os.environ, TABLELANES_RUN_ID=self.run_id)
-        if self.extra.get("need_mb"):  # a served engine's container gets the run's need as its `--memory` (table_engines.docker_memory), never above the cap
+        if self.extra.get(
+            "need_mb"
+        ):  # a served engine's container gets the run's need as its `--memory` (table_engines.docker_memory), never above the cap
             env["TABLELANES_MEM_LIMIT_MB"] = str(int(self.extra["need_mb"]))
         self.foreign0 = foreign_containers() if not ctx.get("allow_foreign") else []
         self.t0 = time.time()
@@ -188,7 +194,8 @@ class Run:
                 "t1": self.t1,
                 "run_id": self.run_id,
                 "run": ctx.get("run_name"),
-                "foreign_containers": len(self.foreign0) + (0 if ctx.get("allow_foreign") else len(foreign_containers())),
+                "foreign_containers": len(self.foreign0)
+                + (0 if ctx.get("allow_foreign") else len(foreign_containers())),
             }
         )
         row.update(self.extra)
@@ -237,14 +244,18 @@ def solo_pass(ctx, cells, reps=core.N_RUNS, seed=core.SEED, log=print, check_rep
                 if not ok or (check_reps is not None and core.is_check_cell(core.cell_id(cell)) and rep > check_reps):
                     continue
                 for attempt in range(core.MAX_TOPUP + 1):
-                    r = Run(cell, ctx["solo_cpus"], ctx["solo_cpus"], ctx, "data", "solo", {"rep": rep, "topup": attempt})
+                    r = Run(
+                        cell, ctx["solo_cpus"], ctx["solo_cpus"], ctx, "data", "solo", {"rep": rep, "topup": attempt}
+                    )
                     while not r.poll():
                         time.sleep(0.2)
                     row = r.finish(ctx)
                     reason = judge(row, ctx)
                     record(ctx, row, reason)
                     written.append(row)
-                    log(f"solo rep {rep} {core.cell_id(row)} {row.get('outcome')} {'valid' if not reason else 'INVALID ' + reason}")
+                    log(
+                        f"solo rep {rep} {core.cell_id(row)} {row.get('outcome')} {'valid' if not reason else 'INVALID ' + reason}"
+                    )
                     if not reason:
                         break
             sweep_ended()
@@ -366,7 +377,9 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print, calibration=Fa
                 "cgroup_limit_mb": proc.run.limit_mb,
             }
         )
-        reason = judge(row, ctx) or rec.get("throttle_reason")  # the throttle bound is decided before the row is persisted (#596)
+        reason = judge(row, ctx) or rec.get(
+            "throttle_reason"
+        )  # the throttle bound is decided before the row is persisted (#596)
         if calibration:
             row["calibration_peak_mib"] = run_peak_mib(row)
         record(ctx, row, reason)
@@ -376,7 +389,17 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print, calibration=Fa
         {} if calibration else have_valid(ctx, set(queue["needed"]))
     )  # the jobs are read from the logged records, never the first queue: top-up jobs (`t1-000`) are not in it
     return sq.run_queue(
-        cfg, queue, peaks, start, finish, clock=time.time, sleep=time.sleep, poll_s=QUEUE_POLL_S, log=log, have=have, throttle_read=sq.sysfs_throttle_ms
+        cfg,
+        queue,
+        peaks,
+        start,
+        finish,
+        clock=time.time,
+        sleep=time.sleep,
+        poll_s=QUEUE_POLL_S,
+        log=log,
+        have=have,
+        throttle_read=sq.sysfs_throttle_ms,
     )
 
 
@@ -412,7 +435,12 @@ def calibrate(ctx, cfg, schedule, cbid, log=print):
     todo = sorted(
         c
         for c, src in schedule["peak_source"].items()
-        if src == "cap" and c in schedule["needed"] and c in cbid and not c.endswith(core.AA_SUFFIX) and c not in peaks and schedule["peaks_mb"][c] > 0
+        if src == "cap"
+        and c in schedule["needed"]
+        and c in cbid
+        and not c.endswith(core.AA_SUFFIX)
+        and c not in peaks
+        and schedule["peaks_mb"][c] > 0
     )
     if not todo:
         log("calibration: every cell has a peak, nothing to calibrate")
@@ -426,11 +454,23 @@ def calibrate(ctx, cfg, schedule, cbid, log=print):
         json.dump(dict(q, config=cfg.as_dict(), calibration=True, peak_factor=PEAK_FACTOR), fh, indent=1)
     log(f"calibration block (never data): {len(q['jobs'])} runs of {len(todo)} cells at the cap on {cfg.n} workers")
     res = queue_pass(
-        dict(ctx, claim_cpus=",".join(cfg.workers)), cfg, q, schedule, cbid, log, calibration=True, peaks={c: schedule["peaks_mb"][c] for c in todo}
+        dict(ctx, claim_cpus=",".join(cfg.workers)),
+        cfg,
+        q,
+        schedule,
+        cbid,
+        log,
+        calibration=True,
+        peaks={c: schedule["peaks_mb"][c] for c in todo},
     )
     learned = {}
     for r in core.read_rows(os.path.join(ctx["work"], "rows.jsonl")):
-        if r.get("mode") == "calibration" and r.get("valid") and r.get("run") == ctx.get("run_name") and r.get("calibration_peak_mib"):
+        if (
+            r.get("mode") == "calibration"
+            and r.get("valid")
+            and r.get("run") == ctx.get("run_name")
+            and r.get("calibration_peak_mib")
+        ):
             learned[core.row_key(r)] = max(learned.get(core.row_key(r), 0.0), r["calibration_peak_mib"])
     peaks = dict(peaks, **{c: round(v, 1) for c, v in learned.items()})
     tmp = os.path.join(ctx["work"], "peaks.json.new")
@@ -457,7 +497,14 @@ def parallel_pass(ctx, schedule, cells, log=print):
     queued, solo_only = sq.split_by_peak([c for c in schedule["needed"] if c in cbid], peaks, cfg)
     solo_only = dict(schedule.get("solo_only", {}), **solo_only)
     wall = {c: v["wall"] for c, v in schedule["cells"].items()}
-    queue = sq.build_queue(queued, cfg.n, needed={c: schedule["needed"][c] for c in queued}, seed=schedule["seed"], durations=wall, classes=schedule["classes"])
+    queue = sq.build_queue(
+        queued,
+        cfg.n,
+        needed={c: schedule["needed"][c] for c in queued},
+        seed=schedule["seed"],
+        durations=wall,
+        classes=schedule["classes"],
+    )
     probs = sq.check_queue(queue)
     path = os.path.join(ctx["work"], "queue.json")
     with open(path, "w") as fh:

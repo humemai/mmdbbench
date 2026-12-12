@@ -31,7 +31,9 @@ import memory_peak  # noqa: E402
 from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
 
 # postgres:18.7 by digest: the tag can move, the digest cannot.
-PG_IMAGE = os.environ.get("TABLELANES_PG_IMAGE", "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328")
+PG_IMAGE = os.environ.get(
+    "TABLELANES_PG_IMAGE", "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+)
 MEM_LIMIT_ENV = "TABLELANES_MEM_LIMIT_MB"
 
 
@@ -55,7 +57,12 @@ RULES = {
     "duckdb": ["interval-precision"],
     "postgresql": ["interval-precision"],
     "sqlite": ["interval-precision", "fold-date-arith", "extract-substring", "fold-literal-arith"],
-    "humemdb": ["interval-precision", "fold-date-arith", "extract-substring", "fold-literal-arith"],  # SQLite SQL on a SQLite file
+    "humemdb": [
+        "interval-precision",
+        "fold-date-arith",
+        "extract-substring",
+        "fold-literal-arith",
+    ],  # SQLite SQL on a SQLite file
     "arcadedb_embedded": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
     "arcadedb_server": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
     "cratedb": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
@@ -241,7 +248,10 @@ class SQLiteEngine(Engine):
     FILE = "tpch.sqlite"  # a lane family with another data set names its own file
     TYPES = {"int": "INTEGER", "dec": "REAL", "text": "TEXT", "date": "TEXT"}
     DESIGN_ROW = "sqlite"
-    CLASS_SETTINGS = {CLASS_BOUNDED: {"journal_mode": "WAL", "synchronous": "NORMAL"}, CLASS_STRICT: {"journal_mode": "WAL", "synchronous": "FULL"}}
+    CLASS_SETTINGS = {
+        CLASS_BOUNDED: {"journal_mode": "WAL", "synchronous": "NORMAL"},
+        CLASS_STRICT: {"journal_mode": "WAL", "synchronous": "FULL"},
+    }
 
     def load(self, data_dir, store):
         import sqlite3
@@ -273,7 +283,9 @@ class SQLiteEngine(Engine):
             cx.execute("COMMIT")
             counts[t] = n
         for t, cols, uniq in tpch.INDEXES:
-            cx.execute(f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})")
+            cx.execute(
+                f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})"
+            )
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         cx.close()
@@ -323,7 +335,9 @@ class SQLiteEngine(Engine):
     def settings(self):
         c = self.cx
         return {
-            "synchronous": {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}[c.execute("PRAGMA synchronous").fetchone()[0]],
+            "synchronous": {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}[
+                c.execute("PRAGMA synchronous").fetchone()[0]
+            ],
             "journal_mode": c.execute("PRAGMA journal_mode").fetchone()[0].upper(),
             "cache_size": c.execute("PRAGMA cache_size").fetchone()[0],
         }
@@ -346,7 +360,9 @@ class SQLiteEngine(Engine):
 
     def is_syntax_error(self, exc):
         m = str(exc).lower()
-        return isinstance(exc, self.sqlite3.OperationalError) and ("syntax error" in m or "no such function" in m or "near" in m)
+        return isinstance(exc, self.sqlite3.OperationalError) and (
+            "syntax error" in m or "no such function" in m or "near" in m
+        )
 
 
 # ---------------------------------------------------------------- DuckDB
@@ -379,7 +395,9 @@ class DuckDBEngine(Engine):
             )
             counts[t] = cx.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
         for t, cols, uniq in tpch.INDEXES:
-            cx.execute(f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})")
+            cx.execute(
+                f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})"
+            )
         cx.execute("CHECKPOINT")
         cx.close()
         return {
@@ -516,11 +534,22 @@ class PostgresEngine(Engine):
         deadline = time.time() + 120
         while True:
             try:
-                cx = psycopg.connect(host="127.0.0.1", port=int(port), user="postgres", password="bench", dbname="postgres", autocommit=True, connect_timeout=3)
+                cx = psycopg.connect(
+                    host="127.0.0.1",
+                    port=int(port),
+                    user="postgres",
+                    password="bench",
+                    dbname="postgres",
+                    autocommit=True,
+                    connect_timeout=3,
+                )
                 break
             except Exception:
                 if time.time() > deadline:
-                    raise RuntimeError("postgres did not start: " + _sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "postgres did not start: "
+                        + _sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(0.5)
         self.port = int(port)
         return cx
@@ -535,7 +564,9 @@ class PostgresEngine(Engine):
         cx.close()
         import psycopg
 
-        cx = psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True)
+        cx = psycopg.connect(
+            host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True
+        )
         counts = {}
         for t in tpch.LOAD_ORDER:
             cols = tpch.TABLES[t]
@@ -543,7 +574,9 @@ class PostgresEngine(Engine):
             cx.execute(f"COPY {t} FROM PROGRAM $$sed 's/|$//' /data/{t}.tbl$$ WITH (FORMAT text, DELIMITER '|')")
             counts[t] = cx.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
         for t, cols, uniq in tpch.INDEXES:
-            cx.execute(f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})")
+            cx.execute(
+                f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})"
+            )
         cx.execute("ANALYZE")
         cx.execute("CHECKPOINT")
         cx.close()
@@ -592,9 +625,15 @@ class PostgresEngine(Engine):
         )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
-        cx0 = self._start(self.run_vol, None, ("-c", f"synchronous_commit={self.CLASS_SETTINGS[self.durability]['synchronous_commit']}"))
+        cx0 = self._start(
+            self.run_vol,
+            None,
+            ("-c", f"synchronous_commit={self.CLASS_SETTINGS[self.durability]['synchronous_commit']}"),
+        )
         cx0.close()
-        self.cx = self.psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True)
+        self.cx = self.psycopg.connect(
+            host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True
+        )
 
     def run_stats(self):
         """Peak memory, CPU time and bytes moved of the server container, from its cgroup (best effort)."""
@@ -631,15 +670,32 @@ class PostgresEngine(Engine):
                 _sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 
     def version(self):
-        return "postgresql " + self.cx.execute("SHOW server_version").fetchone()[0] + " image " + PG_IMAGE.split("@")[-1][:19]
+        return (
+            "postgresql "
+            + self.cx.execute("SHOW server_version").fetchone()[0]
+            + " image "
+            + PG_IMAGE.split("@")[-1][:19]
+        )
 
     def settings(self):
-        keys = ["synchronous_commit", "fsync", "wal_writer_delay", "shared_buffers", "work_mem", "max_parallel_workers_per_gather", "effective_cache_size"]
+        keys = [
+            "synchronous_commit",
+            "fsync",
+            "wal_writer_delay",
+            "shared_buffers",
+            "work_mem",
+            "max_parallel_workers_per_gather",
+            "effective_cache_size",
+        ]
         return {k: self.cx.execute(f"SHOW {k}").fetchone()[0] for k in keys}
 
     def expected_settings(self):
         sb, ec = self.memory_mb()
-        return {**self.CLASS_SETTINGS[self.durability], "shared_buffers": self._pg_size(sb), "effective_cache_size": self._pg_size(ec)}
+        return {
+            **self.CLASS_SETTINGS[self.durability],
+            "shared_buffers": self._pg_size(sb),
+            "effective_cache_size": self._pg_size(ec),
+        }
 
     def query(self, sql):
         return self.cx.execute(sql).fetchall()
@@ -665,7 +721,9 @@ class PostgresEngine(Engine):
 class ArcadeEngine(Engine):
     name = "arcadedb_embedded"
     OWN_JOB = True  # an adapter smoke job of its own (adapter_ci.served_engines)
-    EXTRA_DEPS = ["arcadedb-jvm==26.11.1"]  # the Java engine through JPype, the wheel of the lane's other commands (table_cli.py)
+    EXTRA_DEPS = [
+        "arcadedb-jvm==26.11.1"
+    ]  # the Java engine through JPype, the wheel of the lane's other commands (table_cli.py)
     JAVA = "21"
     TYPES = {"int": "LONG", "dec": "DOUBLE", "text": "STRING", "date": "STRING"}
     # `txWalFlush` is set as a JVM argument at process start (a cell is one process), so the setting is read from the opened database and not from an
@@ -682,7 +740,12 @@ class ArcadeEngine(Engine):
 
     def _kw(self):
         flush = self.CLASS_SETTINGS[self.durability]["txWalFlush"]
-        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": f"-Darcadedb.txWalFlush={flush}"}}
+        return {
+            "jvm_kwargs": {
+                "heap_size": f"{max(1, int(self.mem_gb * 0.75))}g",
+                "jvm_args": f"-Darcadedb.txWalFlush={flush}",
+            }
+        }
 
     def load(self, data_dir, store):
         arcadedb = self._lib()
@@ -793,7 +856,10 @@ class ArcadeEngine(Engine):
 
     def is_syntax_error(self, exc):
         m = str(exc).lower()
-        return any(w in m for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported"))
+        return any(
+            w in m
+            for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported")
+        )
 
 
 from table_engine_cratedb import CrateEngine  # noqa: E402  (after the base classes: the modules import this one)

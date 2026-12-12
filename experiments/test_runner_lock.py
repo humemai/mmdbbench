@@ -65,7 +65,14 @@ _TRIER = textwrap.dedent("""
 
 
 def _run(code, tmpdir, stdin=subprocess.PIPE):
-    return subprocess.Popen([sys.executable, "-c", code], stdin=stdin, stdout=subprocess.PIPE, text=True, env={**os.environ, "TMPDIR": str(tmpdir)}, cwd="/")
+    return subprocess.Popen(
+        [sys.executable, "-c", code],
+        stdin=stdin,
+        stdout=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "TMPDIR": str(tmpdir)},
+        cwd="/",
+    )
 
 
 def test_two_sessions_with_different_tmpdir_cannot_hold_different_locks(tmp_path):
@@ -177,8 +184,12 @@ def test_under_a_host_job_every_container_names_the_job():
     # humem-ops#971: the Worker counts a container's load as the job's own only by `humemops.job`; a fresh interpreter, because the labels are fixed at import
     code = "import sys; sys.path.insert(0, sys.argv[1]); import runner; assert runner.JOB_LABEL == runner.engine_pin.JOB_LABEL == runner.RUNNER_LABELS[4:]; print(repr(runner.RUNNER_LABELS))"
     env = {**os.environ, "HUMEMOPS_JOB": "humemops-job-x.service"}
-    out = subprocess.run([sys.executable, "-c", code, str(HERE)], env=env, capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(
+        [sys.executable, "-c", code, str(HERE)], env=env, capture_output=True, text=True, check=True
+    ).stdout
     assert out.strip().endswith("'--label', 'humemops.job=humemops-job-x.service')")
     env.pop("HUMEMOPS_JOB")
-    out = subprocess.run([sys.executable, "-c", code, str(HERE)], env=env, capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(
+        [sys.executable, "-c", code, str(HERE)], env=env, capture_output=True, text=True, check=True
+    ).stdout
     assert "humemops.job" not in out

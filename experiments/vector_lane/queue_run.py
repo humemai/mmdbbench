@@ -45,7 +45,17 @@ def stop_group(proc, wait_s=STOP_WAIT_S):
 
 
 class _Child:
-    def __init__(self, p, stat0, stop_wait_s, temp0=None, throttle0=None, peak_of=memory_peak.cgroup_peak_mib, temp_of=covariates.package_temp_c, cap_s=None):
+    def __init__(
+        self,
+        p,
+        stat0,
+        stop_wait_s,
+        temp0=None,
+        throttle0=None,
+        peak_of=memory_peak.cgroup_peak_mib,
+        temp_of=covariates.package_temp_c,
+        cap_s=None,
+    ):
         self.p, self.stat0, self.stop_wait_s = p, stat0, stop_wait_s
         self.cap_s, self.t_start, self.timed_out = cap_s, time.time(), False
         self.temp0, self.throttle0, self.peak_of, self.temp_of = temp0, throttle0, peak_of, temp_of
@@ -57,7 +67,9 @@ class _Child:
             self.timed_out = True  # the run cap (PREREG section 12): stop the run's group; the outcome is "did not finish" and it is never data
             self.kill()
             return self.p.poll()
-        if rc is None:  # memory.peak only grows, so the last reading before the end is the peak (a lower bound by the last poll)
+        if (
+            rc is None
+        ):  # memory.peak only grows, so the last reading before the end is the peak (a lower bound by the last poll)
             m = self.peak_of(self.p.pid)
             if m is not None:
                 self.peak_mib = m if self.peak_mib is None else max(self.peak_mib, m)
@@ -203,4 +215,6 @@ def run_queue_phase(
         ok, why = verdict.run_valid(mine[-1], record, foreign)
         return None if ok else why
 
-    return sq.run_queue(cfg, queue, peaks_mb, start, finish, poll_s=poll_s, log=log, have=have, throttle_read=throttle_ms, **kw)
+    return sq.run_queue(
+        cfg, queue, peaks_mb, start, finish, poll_s=poll_s, log=log, have=have, throttle_read=throttle_ms, **kw
+    )

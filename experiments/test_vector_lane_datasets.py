@@ -74,8 +74,18 @@ def test_ground_truth_reader_checks_size_and_order(tmp_path):
 
 def test_specs_follow_the_preregistration():
     s = datasets.SPECS
-    assert (s["wiki768"].dim, s["wiki768"].score_metric, s["wiki768"].tol, s["wiki768"].n_queries) == (768, "ip", 1e-4, 5000)
-    assert (s["caselaw1536"].dim, s["caselaw1536"].score_metric, s["caselaw1536"].tol, s["caselaw1536"].n_queries) == (1536, "l2sq", 1e-5, 5000)
+    assert (s["wiki768"].dim, s["wiki768"].score_metric, s["wiki768"].tol, s["wiki768"].n_queries) == (
+        768,
+        "ip",
+        1e-4,
+        5000,
+    )
+    assert (s["caselaw1536"].dim, s["caselaw1536"].score_metric, s["caselaw1536"].tol, s["caselaw1536"].n_queries) == (
+        1536,
+        "l2sq",
+        1e-5,
+        5000,
+    )
     assert s["sift1m"].size == "small" and s["deep96"].size == "large" and s["deep96"].n_base == 9_990_000
     assert all(x.n_base == 1_000_000 for x in (s["wiki768"], s["caselaw1536"], s["sift1m"]))
 
@@ -92,10 +102,22 @@ def test_load_dataset_published_path_checks_manifest_and_answers(tmp_path, monke
     sc = np.array([np.sort(exact_scores_matrix("l2sq", base, x))[:10] for x in q])
     ids = np.array([np.argsort(exact_scores_matrix("l2sq", base, x), kind="stable")[:10] for x in q])
     write_gt(str(tmp_path / "d/gt"), ids, sc)
-    spec = dataclasses.replace(datasets.SPECS["caselaw1536"], id="toy", dim=8, base="d/base.bin", queries="d/q.bin", gt="d/gt", n_base=60, n_queries=5)
+    spec = dataclasses.replace(
+        datasets.SPECS["caselaw1536"],
+        id="toy",
+        dim=8,
+        base="d/base.bin",
+        queries="d/q.bin",
+        gt="d/gt",
+        n_base=60,
+        n_queries=5,
+    )
     monkeypatch.setitem(datasets.SPECS, "toy", spec)
     size = os.path.getsize(tmp_path / "d/base.bin")
-    entries = [{"file": f, "bytes": os.path.getsize(tmp_path / f), "sha256": "0" * 64} for f in ("d/base.bin", "d/q.bin", "d/gt")]
+    entries = [
+        {"file": f, "bytes": os.path.getsize(tmp_path / f), "sha256": "0" * 64}
+        for f in ("d/base.bin", "d/q.bin", "d/gt")
+    ]
     (tmp_path / "manifest.json").write_text(json.dumps({"entries": entries}))
     ds = datasets.load_dataset("toy", root)
     assert ds.gt_source == "published" and ds.n_base == 60 and len(ds.queries) == 5 and size > 0

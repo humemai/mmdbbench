@@ -56,7 +56,12 @@ def test_a_strict_rep_that_hit_the_budget_makes_no_sentence_when_the_printed_rep
 
 
 def test_the_span_and_the_count_come_from_the_printed_reps_only():
-    rows = [_row(1, "relaxed", starts=10), _row(2, "relaxed", starts=12), _row(3, "relaxed", starts=13), _row(1, "strict", starts=7)]
+    rows = [
+        _row(1, "relaxed", starts=10),
+        _row(2, "relaxed", starts=12),
+        _row(3, "relaxed", starts=13),
+        _row(1, "strict", starts=7),
+    ]
     notes = _notes(rows)
     text = " ".join(notes)
     assert len(notes) == 2, notes  # the lead and the one engine's line
@@ -66,10 +71,17 @@ def test_the_span_and_the_count_come_from_the_printed_reps_only():
 
 def test_a_cell_with_strict_reps_only_keeps_them_and_a_cell_with_relaxed_reps_is_judged_alone():
     # sf1 has relaxed reps (its strict rep that hit the budget is set aside); sf10 has strict reps only, so they are what the table prints
-    rows = [_row(1, "relaxed", scale="sf1"), _row(1, "strict", starts=9, scale="sf1"), _row(1, "strict", starts=5), _row(2, "strict", starts=6)]
+    rows = [
+        _row(1, "relaxed", scale="sf1"),
+        _row(1, "strict", starts=9, scale="sf1"),
+        _row(1, "strict", starts=5),
+        _row(2, "strict", starts=6),
+    ]
     text = " ".join(_notes(rows))
     assert "5 to 6" in text, text
-    assert f"at {EW.scale_label('l2', 'sf1')}:" not in text, text  # sf1 printed relaxed reps that finished: no sentence for it
+    assert f"at {EW.scale_label('l2', 'sf1')}:" not in text, (
+        text
+    )  # sf1 printed relaxed reps that finished: no sentence for it
 
 
 if __name__ == "__main__":

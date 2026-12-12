@@ -21,11 +21,26 @@ import document_engines as de  # noqa: E402
 
 def test_key_of_openalex_ids_and_injective_escape():
     assert da.key_of("https://openalex.org/W2741809807") == "W2741809807"
-    ids = ["https://openalex.org/W1", "W1", "https://openalex.org/", "x:y", "a/b", "a:b", "a:3a;", "https://example.org/W1", "é", "https://openalex.org/W1/2"]
+    ids = [
+        "https://openalex.org/W1",
+        "W1",
+        "https://openalex.org/",
+        "x:y",
+        "a/b",
+        "a:b",
+        "a:3a;",
+        "https://example.org/W1",
+        "é",
+        "https://openalex.org/W1/2",
+    ]
     keys = [da.key_of(i) for i in ids]
     assert len(set(keys)) == len(ids)
     for k in keys:
-        assert "/" not in k and len(k.encode()) <= 254 and all(c.isascii() and (c.isalnum() or c in "_-:.@()+,=;$!*'%") for c in k)
+        assert (
+            "/" not in k
+            and len(k.encode()) <= 254
+            and all(c.isascii() and (c.isalnum() or c in "_-:.@()+,=;$!*'%") for c in k)
+        )
     assert da.key_of("https://openalex.org/W1") != da.key_of("x:https:3a;:2f;:2f;openalex.org:2f;W1")
 
 
@@ -34,12 +49,19 @@ def test_cpu_count():
 
 
 def test_registered_with_the_settings_of_design_6_6():
-    assert de.ENGINES["arangodb"] is da.DocArango and "arangodb" not in de.STUBS and not getattr(da.DocArango, "STUB", False)
+    assert (
+        de.ENGINES["arangodb"] is da.DocArango
+        and "arangodb" not in de.STUBS
+        and not getattr(da.DocArango, "STUB", False)
+    )
     assert da.DocArango.klass == "served" and da.DocArango().durability == "bounded"
     assert da.DocArango.DESIGN_ROW == "arangodb" and bc.row_of("arangodb")["flag"] == "none"
     assert da.DocArango().expected_settings() == {"waitForSync": False, "rocksdb.sync-interval": 100}
     assert da.DocArango(durability="strict").expected_settings() == {"waitForSync": True, "rocksdb.sync-interval": 100}
-    assert "`waitForSync=false`" in bc.row_of("arangodb")["bounded"] and bc.row_of("arangodb")["strict"] == "`waitForSync=true`"
+    assert (
+        "`waitForSync=false`" in bc.row_of("arangodb")["bounded"]
+        and bc.row_of("arangodb")["strict"] == "`waitForSync=true`"
+    )
     assert da.DocArango.has_check_cell()
 
 
@@ -60,7 +82,9 @@ def test_every_workload_has_a_form_method():
 
 def test_is_syntax_error_reads_the_server_error_number():
     e = da.DocArango()
-    assert e.is_syntax_error(type("E", (Exception,), {"error_code": 1501})()) and not e.is_syntax_error(type("E", (Exception,), {"error_code": 1200})())
+    assert e.is_syntax_error(type("E", (Exception,), {"error_code": 1501})()) and not e.is_syntax_error(
+        type("E", (Exception,), {"error_code": 1200})()
+    )
     assert not e.is_syntax_error(ValueError("x"))
 
 
@@ -101,7 +125,10 @@ def test_d01_returns_the_work_without_the_engines_bookkeeping():
     col = FakeCol()
     col.docs["W1"] = {"_key": "W1", "id": "https://openalex.org/W1", "type": "book"}
     e = engine_with(col)
-    assert e.d01("https://openalex.org/W1") == {"id": "https://openalex.org/W1", "type": "book"} and e.d01("https://openalex.org/W9") is None
+    assert (
+        e.d01("https://openalex.org/W1") == {"id": "https://openalex.org/W1", "type": "book"}
+        and e.d01("https://openalex.org/W9") is None
+    )
 
 
 def test_writes_use_the_derived_key_and_the_document_api_forms():
@@ -111,7 +138,11 @@ def test_writes_use_the_derived_key_and_the_document_api_forms():
     assert col.docs["W5"]["id"] == "https://openalex.org/W5" and col.calls[-1][2] == {"silent": True}
     e.d04a("https://openalex.org/W5", "gold", 7)
     kind, doc, kw = col.calls[-1]
-    assert kind == "update" and doc == {"_key": "W5", "open_access": {"oa_status": "gold"}, "cited_by_count": 7} and kw["merge"] is True
+    assert (
+        kind == "update"
+        and doc == {"_key": "W5", "open_access": {"oa_status": "gold"}, "cited_by_count": 7}
+        and kw["merge"] is True
+    )
     e.d06("https://openalex.org/W6", 3, "article")
     assert (
         col.docs["W6"] == {"_key": "W6", "id": "https://openalex.org/W6", "cited_by_count": 3, "type": "article"}
@@ -132,7 +163,14 @@ def test_queries_are_bound_not_formatted_and_sort_by_id():
     e = da.DocArango()
     seen = []
     e.aql = lambda q, **b: seen.append((q, b)) or []
-    e.d08("book", 2018), e.d09(1, 5), e.d10("gold", 2000), e.d11("T1"), e.d13("https://doi.org/10.1016/"), e.d07a(2018, "book", 3)
+    (
+        e.d08("book", 2018),
+        e.d09(1, 5),
+        e.d10("gold", 2000),
+        e.d11("T1"),
+        e.d13("https://doi.org/10.1016/"),
+        e.d07a(2018, "book", 3),
+    )
     for q, b in seen:
         assert "@" in q and all(v not in q for v in b.values() if isinstance(v, str)), q
     assert (
@@ -162,7 +200,9 @@ def test_memory_pools_must_fit_the_budget():
     }
     e.settings = lambda: ok
     assert e.settings_ok() == (True, {})
-    e.settings = lambda: dict(ok, **{"rocksdb.block-cache-size": 9132503040})  # what the server reads from the host when the override did not take
+    e.settings = lambda: dict(
+        ok, **{"rocksdb.block-cache-size": 9132503040}
+    )  # what the server reads from the host when the override did not take
     good, bad = e.settings_ok()
     assert not good and "memory pools" in bad
     e.settings = lambda: dict(ok, waitForSync=True)

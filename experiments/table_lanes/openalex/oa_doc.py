@@ -60,7 +60,9 @@ def render():
         src = "`works` row of each work" if t.name == "works" else ", ".join(f"`{p}`" for p in t.abspaths)
         out.append(f"| `{t.name}` | `{', '.join(t.keynames)}` | {src} | {len(t.columns)} |")
     for n in spec.DERIVED:
-        out.append(f"| `{n}` (derived) | `{spec.DERIVED_KEY[n]}` | first published copy of each id | {len(spec.DERIVED[n])} |")
+        out.append(
+            f"| `{n}` (derived) | `{spec.DERIVED_KEY[n]}` | first published copy of each id | {len(spec.DERIVED[n])} |"
+        )
     out.append("")
     out.append("## Columns\n")
     for t in spec.ordered_tables():
@@ -86,9 +88,13 @@ def render():
     out += [f"- `{t}` (`{', '.join(cs)}`)" for t, cs in spec.INDEXES]
     out.append("")
     out.append("## ArcadeDB embedded forms\n")
-    out.append("ArcadeDB's SQL has no ad hoc `JOIN` (`docs/next-design.md`, 6.2), so it loads in three forms, each its own database with the same columns:\n")
+    out.append(
+        "ArcadeDB's SQL has no ad hoc `JOIN` (`docs/next-design.md`, 6.2), so it loads in three forms, each its own database with the same columns:\n"
+    )
     out.append("- `plain`: one document type per table; a join cannot be written, and the cell says `cannot express`.")
-    out.append("- `links`: `plain` plus record links, `work_authorships.work` to `works` and `work_authorship_institutions.authorship` to `work_authorships`.")
+    out.append(
+        "- `links`: `plain` plus record links, `work_authorships.work` to `works` and `work_authorship_institutions.authorship` to `work_authorships`."
+    )
     out.append(
         "- `edges`: every table a vertex type, plus the edge types `has_authorship` (works to work_authorships) and `affiliated_with` "
         "(work_authorships to work_authorship_institutions).\n"

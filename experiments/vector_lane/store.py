@@ -113,10 +113,14 @@ def check_store(sdir, arm, ds_id, base, metric, engine_cls):
         raise StoreError(f"{sdir} was built for {meta['arm']}/{meta['dataset']}, not {arm}/{ds_id}")
     want = logical_sha256(base, metric)
     if meta["logical_sha256"] != want or meta["n"] != int(base.shape[0]):
-        raise StoreError(f"{sdir}: the logical state differs from the data in hand (built {meta['logical_sha256'][:16]}, data {want[:16]})")
+        raise StoreError(
+            f"{sdir}: the logical state differs from the data in hand (built {meta['logical_sha256'][:16]}, data {want[:16]})"
+        )
     got = tree_sha256(os.path.join(sdir, DB))
     if got != meta["store_sha256"]:
-        raise StoreError(f"{sdir}: the stored bytes changed since the build (recorded {meta['store_sha256'][:16]}, now {got[:16]})")
+        raise StoreError(
+            f"{sdir}: the stored bytes changed since the build (recorded {meta['store_sha256'][:16]}, now {got[:16]})"
+        )
     if meta["copy_kind"] != engine_cls.COPY_KIND:
         raise StoreError(f"{sdir}: built as a {meta['copy_kind']} copy, the engine now declares {engine_cls.COPY_KIND}")
     return meta

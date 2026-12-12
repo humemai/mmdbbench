@@ -45,7 +45,16 @@ def test_a_d07a_cut_exists_only_when_a_count_lies_in_10_to_30():
 
 def test_the_draw_runs_the_harness_and_reports_every_family(root):
     out = subprocess.run(
-        [sys.executable, "-I", os.path.join(HERE, "tools", "check_openalex_published.py"), "draw", "--root", str(root), "--size", "small"],
+        [
+            sys.executable,
+            "-I",
+            os.path.join(HERE, "tools", "check_openalex_published.py"),
+            "draw",
+            "--root",
+            str(root),
+            "--size",
+            "small",
+        ],
         capture_output=True,
         text=True,
     )

@@ -17,7 +17,20 @@ NQ = 200
 
 
 def rows(layer, kind, arm, rep, hits_by_setting, dataset="sift128", n=100000):
-    out = [dict(layer=layer, kind=kind, arm=arm, rep=rep, phase="engine", dataset=dataset, n=n, dim=128, wheel="1.0", engine="1.0")]
+    out = [
+        dict(
+            layer=layer,
+            kind=kind,
+            arm=arm,
+            rep=rep,
+            phase="engine",
+            dataset=dataset,
+            n=n,
+            dim=128,
+            wheel="1.0",
+            engine="1.0",
+        )
+    ]
     for (ef, rr), hits in hits_by_setting.items():
         hits = [int(x) for x in hits]
         out.append(
@@ -127,7 +140,11 @@ def test_matched_recall_needs_both_builds(tmp_path):
     hb = {(20, "default"): n, (50, "default"): n}
     allrows = rows("java", "arcadedb", "NONE", "a", ha) + rows("java", "arcadedb", "NONE", "b", hb)
     rc, out = run_report(tmp_path, allrows)
-    line = [x for x in out.splitlines() if x.startswith("| NONE | default |") and "not reached" not in x and x.count("|") == 5]
+    line = [
+        x
+        for x in out.splitlines()
+        if x.startswith("| NONE | default |") and "not reached" not in x and x.count("|") == 5
+    ]
     assert any("| 50 | 50 |" in x for x in line), out  # build a reaches the target only at 50, so the pair does too
 
 
@@ -135,13 +152,22 @@ def test_missing_planned_cell_is_reported(tmp_path):
     n = np.full(NQ, 10)
     h = {(20, "default"): n}
     allrows = rows("java", "arcadedb", "NONE", "a", h) + rows("java", "arcadedb", "NONE", "b", h)
-    rc, out = run_report(tmp_path, allrows, plan_cells=[dict(layer="java", dataset="sift128", arm="NONE"), dict(layer="java", dataset="sift128", arm="PQ16")])
+    rc, out = run_report(
+        tmp_path,
+        allrows,
+        plan_cells=[
+            dict(layer="java", dataset="sift128", arm="NONE"),
+            dict(layer="java", dataset="sift128", arm="PQ16"),
+        ],
+    )
     assert rc == 3 and "MISSING" in out and "PQ16" in out
 
 
 def test_report_never_prints_a_time(tmp_path):
     n = np.full(NQ, 10)
-    r = rows("java", "arcadedb", "NONE", "a", {(20, "default"): n}) + rows("java", "arcadedb", "NONE", "b", {(20, "default"): n})
+    r = rows("java", "arcadedb", "NONE", "a", {(20, "default"): n}) + rows(
+        "java", "arcadedb", "NONE", "b", {(20, "default"): n}
+    )
     for x in r:
         x["load_s"] = 123.456
         x["info_total_s"] = 987.654
@@ -162,7 +188,18 @@ def test_full_plan_is_thirty_six_cells_and_pq_divides_the_dimension():
             assert not c["arm"].startswith("jv-")
     assert {c["arm"] for c in p["cells"] if c["layer"] == "py-native"} == {"NONE", "INT8", "BINARY"}
     arms_java = {c["arm"] for c in p["cells"] if c["layer"] == "java" and c["dataset"] == "dbpedia768"}
-    assert arms_java == {"NONE", "INT8", "BINARY", "PQ96", "PQ192", "jv-FP32", "jv-PQ96", "jv-PQ192", "jv-BQ", "jv-NVQ192"}
+    assert arms_java == {
+        "NONE",
+        "INT8",
+        "BINARY",
+        "PQ96",
+        "PQ192",
+        "jv-FP32",
+        "jv-PQ96",
+        "jv-PQ192",
+        "jv-BQ",
+        "jv-NVQ192",
+    }
 
 
 def test_smoke_plan_is_small():

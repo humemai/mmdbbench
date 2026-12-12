@@ -64,7 +64,13 @@ def _build(tmp_path, *, wheel, pip_packages, installed, arg=PIN):
     (bindir / "python").write_text(f'#!/bin/sh\nexec {sys.executable} -S "$@"\n')
     for f in bindir.iterdir():
         f.chmod(0o755)
-    env = {**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}", "JPYPE_VERSION": arg, "PIP_PACKAGES": pip_packages, "PYTHONPATH": ""}
+    env = {
+        **os.environ,
+        "PATH": f"{bindir}:{os.environ['PATH']}",
+        "JPYPE_VERSION": arg,
+        "PIP_PACKAGES": pip_packages,
+        "PYTHONPATH": "",
+    }
     if installed is not None:
         fake = tmp_path / "fake" / "jpype"
         fake.mkdir(parents=True)
@@ -107,7 +113,9 @@ def test_build_images_reads_the_default_from_the_dockerfile_and_passes_it_down()
     assert "sed -n 's/^ARG JPYPE_VERSION=//p' Dockerfile.bench" in text
     assert '--build-arg JPYPE_VERSION="$JPYPE_VERSION"' in text
     assert "REFUSING: Dockerfile.bench has no usable" in text
-    r = subprocess.run(["bash", "-c", "sed -n 's/^ARG JPYPE_VERSION=//p' Dockerfile.bench"], cwd=HERE, capture_output=True, text=True)
+    r = subprocess.run(
+        ["bash", "-c", "sed -n 's/^ARG JPYPE_VERSION=//p' Dockerfile.bench"], cwd=HERE, capture_output=True, text=True
+    )
     assert r.stdout.strip() == PIN
     assert subprocess.run(["bash", "-n", str(HERE / "build_images.sh")]).returncode == 0
 
@@ -125,7 +133,9 @@ def _run_build_images(tmp_path, args, wheel=None):
     env = {"PATH": f"{bindir}:{os.environ['PATH']}", "HOME": str(tmp_path)}
     if wheel is not None:
         env["ARCADEDB_WHEEL"] = str(wheel)
-    r = subprocess.run(["bash", str(work / "build_images.sh")] + args, cwd=work, env=env, capture_output=True, text=True)
+    r = subprocess.run(
+        ["bash", str(work / "build_images.sh")] + args, cwd=work, env=env, capture_output=True, text=True
+    )
     return r, work
 
 
@@ -134,7 +144,9 @@ def _fake_wheel(path, chunked):
     import zipfile
 
     with zipfile.ZipFile(path, "w") as z:
-        z.writestr("arcadedb_embedded/core.py", "_INSERT_MANY_CHUNK = 10000\n" if chunked else "def insert_many(rows): ...\n")
+        z.writestr(
+            "arcadedb_embedded/core.py", "_INSERT_MANY_CHUNK = 10000\n" if chunked else "def insert_many(rows): ...\n"
+        )
     return path
 
 
@@ -319,7 +331,11 @@ def test_a_comparator_stage_does_not_read_jpype_out_of_dbbench_arcadedb(tmp_path
     wheel.write_bytes(b"x")
     out = tmp_path / "comparators"
     out.mkdir()
-    pins = {"ARCADEDB_ENGINE_COMMIT": "d" * 40, "ARCADEDB_WHEEL": str(wheel), "ARCADEDB_SERVER_IMAGE": "arcadedb-c25:26.10.2"}
+    pins = {
+        "ARCADEDB_ENGINE_COMMIT": "d" * 40,
+        "ARCADEDB_WHEEL": str(wheel),
+        "ARCADEDB_SERVER_IMAGE": "arcadedb-c25:26.10.2",
+    }
     G.emit_all(str(out), G.number(G.subset_specs(["duckdb"], ["l2"], "paper"), "qS"), pins, None, 3)
     text = (out / "qS01.sh").read_text()
     assert "IJ=$(docker run" not in text and "--entrypoint python3 dbbench:arcadedb" not in text
@@ -372,7 +388,11 @@ def test_the_stages_carry_the_pin_the_generator_holds_not_a_literal_of_their_own
     wheel.write_bytes(b"x")
     out = tmp_path / "moved"
     out.mkdir()
-    pins = {"ARCADEDB_ENGINE_COMMIT": "d36b4ca3ae4c170abc73598e0dffa2bb58e06621", "ARCADEDB_WHEEL": str(wheel), "ARCADEDB_SERVER_IMAGE": "arcadedb-c25:26.10.1"}
+    pins = {
+        "ARCADEDB_ENGINE_COMMIT": "d36b4ca3ae4c170abc73598e0dffa2bb58e06621",
+        "ARCADEDB_WHEEL": str(wheel),
+        "ARCADEDB_SERVER_IMAGE": "arcadedb-c25:26.10.1",
+    }
     G.emit_all(str(out), G.number(G.subset_specs(["arcadedb"], ["l2"], "paper"), "qS"), pins, None, 3)
     text = (out / "qS01.sh").read_text()
     assert '[ "$IJ" = "1.7.2" ]' in text
@@ -451,7 +471,11 @@ def test_a_row_records_the_arguments_the_running_jvm_received_and_its_java_versi
     monkeypatch.setitem(sys.modules, "jpype", fake)
     assert bench_common.jvm_fields() == {"jvm_input_args": " ".join(ARGS), "jvm_java_version": "25.0.5"}
     assert fake.classes == ["java.lang.management.ManagementFactory", "java.lang.System"]
-    assert bench_common.jpype_fields() == {"jpype_version": "1.7.2", "jvm_input_args": " ".join(ARGS), "jvm_java_version": "25.0.5"}
+    assert bench_common.jpype_fields() == {
+        "jpype_version": "1.7.2",
+        "jvm_input_args": " ".join(ARGS),
+        "jvm_java_version": "25.0.5",
+    }
     cond = bench_common.run_conditions(lane="l3d", scale="micro", backend="arcadedb_dense_embedded")
     assert cond["jvm_input_args"] == " ".join(ARGS) and cond["jvm_java_version"] == "25.0.5"
 
@@ -459,12 +483,16 @@ def test_a_row_records_the_arguments_the_running_jvm_received_and_its_java_versi
 def test_a_process_with_no_jvm_records_null_and_never_imports_or_starts_one(monkeypatch):
     monkeypatch.delitem(sys.modules, "jpype", raising=False)
     cond = bench_common.run_conditions(lane="l3d", scale="micro", backend="duckdb_dense")
-    assert cond["jvm_input_args"] is None and cond["jvm_java_version"] is None  # present and null, like native_isolate_args on the JVM build
+    assert (
+        cond["jvm_input_args"] is None and cond["jvm_java_version"] is None
+    )  # present and null, like native_isolate_args on the JVM build
     assert "jpype" not in sys.modules, "asking which JVM ran must not load JPype"
     fake = _FakeJvmJpype(started=False)
     monkeypatch.setitem(sys.modules, "jpype", fake)
     assert bench_common.jvm_fields() == {"jvm_input_args": None, "jvm_java_version": None}
-    assert fake.classes == [], "a JVM that is not started must not be asked (JClass would start nothing, but it would raise)"
+    assert fake.classes == [], (
+        "a JVM that is not started must not be asked (JClass would start nothing, but it would raise)"
+    )
 
 
 def test_a_jvm_that_cannot_be_asked_says_so_and_does_not_stop_the_cell(monkeypatch):
@@ -491,10 +519,16 @@ def test_a_row_stamped_by_the_real_jpype_carries_its_version(monkeypatch):
 
 
 def _calls(tree, name):
-    return [n for n in ast.walk(tree) if isinstance(n, ast.Call) and (getattr(n.func, "attr", None) == name or getattr(n.func, "id", None) == name)]
+    return [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Call) and (getattr(n.func, "attr", None) == name or getattr(n.func, "id", None) == name)
+    ]
 
 
-@pytest.mark.parametrize("script", ["l1_tabular.py", "l1_tpc.py", "l2_graph.py", "e2_hybrid.py", "l5_lifecycle_server.py"])
+@pytest.mark.parametrize(
+    "script", ["l1_tabular.py", "l1_tpc.py", "l2_graph.py", "e2_hybrid.py", "l5_lifecycle_server.py"]
+)
 def test_lane_writers_that_skip_run_conditions_stamp_the_version_before_they_write(script):
     tree = ast.parse((HERE / script).read_text())
     main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
@@ -547,7 +581,14 @@ def test_the_image_reader_returns_the_last_line_and_an_empty_value_for_anything_
 
     def fake(stdout, rc=0, exc=None):
         def run(cmd, **kw):
-            head = ["docker", "run", "--rm", *runner.JOB_LABEL, "--entrypoint", "python3"]  # the job label only under a host job (humem-ops#971)
+            head = [
+                "docker",
+                "run",
+                "--rm",
+                *runner.JOB_LABEL,
+                "--entrypoint",
+                "python3",
+            ]  # the job label only under a host job (humem-ops#971)
             assert cmd[: len(head)] == head
             assert cmd[-1] == "import jpype; print(jpype.__version__)"
             if exc:
@@ -572,7 +613,9 @@ def test_the_page_gate_declares_the_row_field():
     import page_check
 
     reason = page_check._not_printed_reason("jpype_version")
-    assert reason and "CAMPAIGN 7 row 73" in reason, "A2 (every measured field is a column or in NOT_PRINTED) would flag every row"
+    assert reason and "CAMPAIGN 7 row 73" in reason, (
+        "A2 (every measured field is a column or in NOT_PRINTED) would flag every row"
+    )
 
 
 def test_campaign_section_7_has_row_73_and_names_the_measurement():
@@ -581,5 +624,7 @@ def test_campaign_section_7_has_row_73_and_names_the_measurement():
     text = (HERE / "CAMPAIGN.md").read_text()
     row = next(ln for ln in text.splitlines() if ln.startswith("| 73 |"))
     assert "JPype is pinned to 1.7.1 in the benchmark images and recorded per row" in row
-    assert "repro jpype-master-check-20261006" in row and ".notes" not in row  # the private notes path was scrubbed when the file was copied here
+    assert (
+        "repro jpype-master-check-20261006" in row and ".notes" not in row
+    )  # the private notes path was scrubbed when the file was copied here
     assert "\u2014" not in row and "\u2013" not in row

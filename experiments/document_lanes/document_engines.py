@@ -46,14 +46,21 @@ class DocBase:
         out = []
         for i in range(0, len(ids), IDS_CHUNK):
             part = ids[i : i + IDS_CHUNK]
-            out += [r[0] for r in self.fetch(f"SELECT id FROM {self.TABLE} WHERE id IN ({', '.join([self.ph] * len(part))})", tuple(part))]
+            out += [
+                r[0]
+                for r in self.fetch(
+                    f"SELECT id FROM {self.TABLE} WHERE id IN ({', '.join([self.ph] * len(part))})", tuple(part)
+                )
+            ]
         return out
 
     def count(self):
         return int(self.fetch(f"SELECT count(*) FROM {self.TABLE}")[0][0])
 
     def cap_time_to_live(self, doc):
-        raise NotImplementedError("no built-in expiry (design 6.3, a run of a 20,000-work study on the pinned versions)")
+        raise NotImplementedError(
+            "no built-in expiry (design 6.3, a run of a 20,000-work study on the pinned versions)"
+        )
 
     def cap_text_search(self, doc):
         raise NotImplementedError("not run: built-in text search belongs to the text lane (design 3.4)")
@@ -175,7 +182,8 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
         return [
             r[0]
             for r in self.cx.execute(
-                f"SELECT id FROM works WHERE {self.j('$.cited_by_count')} >= ? AND {self.j('$.cited_by_count')} < ? ORDER BY id LIMIT 100", (lo, hi)
+                f"SELECT id FROM works WHERE {self.j('$.cited_by_count')} >= ? AND {self.j('$.cited_by_count')} < ? ORDER BY id LIMIT 100",
+                (lo, hi),
             )
         ]
 
@@ -208,14 +216,23 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
         ]
 
     def d13(self, prefix):
-        return [r[0] for r in self.cx.execute(f"SELECT id FROM works WHERE {self.j('$.ids.doi')} GLOB ? ORDER BY id LIMIT 100", (prefix + "*",))]
+        return [
+            r[0]
+            for r in self.cx.execute(
+                f"SELECT id FROM works WHERE {self.j('$.ids.doi')} GLOB ? ORDER BY id LIMIT 100", (prefix + "*",)
+            )
+        ]
 
     def d04a(self, key, status, cbc):
-        self.cx.execute("UPDATE works SET doc = json_set(doc, '$.open_access.oa_status', ?, '$.cited_by_count', ?) WHERE id = ?", (status, cbc, key))
+        self.cx.execute(
+            "UPDATE works SET doc = json_set(doc, '$.open_access.oa_status', ?, '$.cited_by_count', ?) WHERE id = ?",
+            (status, cbc, key),
+        )
 
     def d04b(self, key, i, value):
         self.cx.execute(
-            f"UPDATE works SET doc = json_set(doc, '$.authorships[{int(i)}].is_corresponding', json(?)) WHERE id = ?", ("true" if value else "false", key)
+            f"UPDATE works SET doc = json_set(doc, '$.authorships[{int(i)}].is_corresponding', json(?)) WHERE id = ?",
+            ("true" if value else "false", key),
         )
 
     def d05(self, key, keyword):
@@ -233,7 +250,8 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
 
     def d07a(self, y, t, c):
         return self.cx.execute(
-            f"DELETE FROM works WHERE {self.j('$.publication_year')} = ? AND {self.j('$.type')} = ? AND {self.j('$.cited_by_count')} >= ?", (y, t, c)
+            f"DELETE FROM works WHERE {self.j('$.publication_year')} = ? AND {self.j('$.type')} = ? AND {self.j('$.cited_by_count')} >= ?",
+            (y, t, c),
         ).rowcount
 
     def d07b(self, key):
@@ -255,7 +273,13 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
 class DocDuckDB(DocBase, tl.DuckDBEngine):
     name = "duckdb"
     FILE = "works.duckdb"
-    SCAN_CELLS = {"D08", "D09", "D10", "D11", "D13"}  # no index on an expression of a JSON column (design 6.3: binder error)
+    SCAN_CELLS = {
+        "D08",
+        "D09",
+        "D10",
+        "D11",
+        "D13",
+    }  # no index on an expression of a JSON column (design 6.3: binder error)
     REPLACE_STMT = "UPDATE works SET doc = ? WHERE id = ?"
     # D04b: DuckDB has no function that sets an array element in place; `json_set` is tried first (the error is the evidence), then a rewrite in the client.
     FORMS = {"D04b": ["d04b", "d04b_rewrite"], "D05": ["d05", "d05_rewrite"]}
@@ -319,12 +343,18 @@ class DocDuckDB(DocBase, tl.DuckDBEngine):
         return [
             r[0]
             for r in self.cx.execute(
-                f"SELECT id FROM works WHERE doc->>'$.type' = ? AND {self.YEAR} = ? ORDER BY {self.CBC} DESC, id LIMIT 20", [t, y]
+                f"SELECT id FROM works WHERE doc->>'$.type' = ? AND {self.YEAR} = ? ORDER BY {self.CBC} DESC, id LIMIT 20",
+                [t, y],
             ).fetchall()
         ]
 
     def d09(self, lo, hi):
-        return [r[0] for r in self.cx.execute(f"SELECT id FROM works WHERE {self.CBC} >= ? AND {self.CBC} < ? ORDER BY id LIMIT 100", [lo, hi]).fetchall()]
+        return [
+            r[0]
+            for r in self.cx.execute(
+                f"SELECT id FROM works WHERE {self.CBC} >= ? AND {self.CBC} < ? ORDER BY id LIMIT 100", [lo, hi]
+            ).fetchall()
+        ]
 
     def d10(self, s, y):
         return [
@@ -339,26 +369,38 @@ class DocDuckDB(DocBase, tl.DuckDBEngine):
         return [
             r[0]
             for r in self.cx.execute(
-                "SELECT id FROM works WHERE list_contains(from_json(json_extract(doc, '$.topics[*].id'), '[\"VARCHAR\"]'), ?) ORDER BY id LIMIT 100", [t]
+                "SELECT id FROM works WHERE list_contains(from_json(json_extract(doc, '$.topics[*].id'), '[\"VARCHAR\"]'), ?) ORDER BY id LIMIT 100",
+                [t],
             ).fetchall()
         ]
 
     def d12(self):
         return [
             {"type": r[0], "count": int(r[1]), "sum": int(r[2]), "avg": float(r[3])}
-            for r in self.cx.execute(f"SELECT doc->>'$.type' t, count(*), sum({self.CBC}), avg({self.CBC}) FROM works GROUP BY t ORDER BY t").fetchall()
+            for r in self.cx.execute(
+                f"SELECT doc->>'$.type' t, count(*), sum({self.CBC}), avg({self.CBC}) FROM works GROUP BY t ORDER BY t"
+            ).fetchall()
         ]
 
     def d13(self, prefix):
-        return [r[0] for r in self.cx.execute("SELECT id FROM works WHERE starts_with(doc->>'$.ids.doi', ?) ORDER BY id LIMIT 100", [prefix]).fetchall()]
+        return [
+            r[0]
+            for r in self.cx.execute(
+                "SELECT id FROM works WHERE starts_with(doc->>'$.ids.doi', ?) ORDER BY id LIMIT 100", [prefix]
+            ).fetchall()
+        ]
 
     def d04a(self, key, status, cbc):
         self.cx.execute(
-            "UPDATE works SET doc = json_merge_patch(doc, ?) WHERE id = ?", [json.dumps({"open_access": {"oa_status": status}, "cited_by_count": cbc}), key]
+            "UPDATE works SET doc = json_merge_patch(doc, ?) WHERE id = ?",
+            [json.dumps({"open_access": {"oa_status": status}, "cited_by_count": cbc}), key],
         )
 
     def d04b(self, key, i, value):
-        self.cx.execute(f"UPDATE works SET doc = json_set(doc, '$.authorships[{int(i)}].is_corresponding', ?) WHERE id = ?", [value, key])
+        self.cx.execute(
+            f"UPDATE works SET doc = json_set(doc, '$.authorships[{int(i)}].is_corresponding', ?) WHERE id = ?",
+            [value, key],
+        )
 
     def _rewrite(self, key, fn):
         d = self.d01(key)
@@ -390,7 +432,11 @@ class DocDuckDB(DocBase, tl.DuckDBEngine):
         )
 
     def d07a(self, y, t, c):
-        return int(self.cx.execute(f"DELETE FROM works WHERE {self.YEAR} = ? AND doc->>'$.type' = ? AND {self.CBC} >= ?", [y, t, c]).fetchone()[0])
+        return int(
+            self.cx.execute(
+                f"DELETE FROM works WHERE {self.YEAR} = ? AND doc->>'$.type' = ? AND {self.CBC} >= ?", [y, t, c]
+            ).fetchone()[0]
+        )
 
     def d07b(self, key):
         return int(self.cx.execute("DELETE FROM works WHERE id = ?", [key]).fetchone()[0])
@@ -433,7 +479,9 @@ class DocPostgres(DocBase, tl.PostgresEngine):
         cx = self._start(vol, None)
         cx.execute(f"CREATE DATABASE {self.DBNAME}")
         cx.close()
-        cx = self.psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True)
+        cx = self.psycopg.connect(
+            host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True
+        )
         cx.execute("CREATE TABLE works (id text PRIMARY KEY, doc jsonb NOT NULL)")
         n = 0
         with cx.cursor() as cur, cur.copy("COPY works (id, doc) FROM STDIN") as cp:
@@ -475,12 +523,18 @@ class DocPostgres(DocBase, tl.PostgresEngine):
         return [
             r[0]
             for r in self.cx.execute(
-                f"SELECT id FROM works WHERE doc->>'type' = %s AND {self.YEAR} = %s ORDER BY {self.CBC} DESC, id LIMIT 20", (t, y)
+                f"SELECT id FROM works WHERE doc->>'type' = %s AND {self.YEAR} = %s ORDER BY {self.CBC} DESC, id LIMIT 20",
+                (t, y),
             ).fetchall()
         ]
 
     def d09(self, lo, hi):
-        return [r[0] for r in self.cx.execute(f"SELECT id FROM works WHERE {self.CBC} >= %s AND {self.CBC} < %s ORDER BY id LIMIT 100", (lo, hi)).fetchall()]
+        return [
+            r[0]
+            for r in self.cx.execute(
+                f"SELECT id FROM works WHERE {self.CBC} >= %s AND {self.CBC} < %s ORDER BY id LIMIT 100", (lo, hi)
+            ).fetchall()
+        ]
 
     def d10(self, s, y):
         return [
@@ -493,18 +547,29 @@ class DocPostgres(DocBase, tl.PostgresEngine):
 
     def d11(self, t):
         return [
-            r[0] for r in self.cx.execute("SELECT id FROM works WHERE doc->'topics' @> %s::jsonb ORDER BY id LIMIT 100", (json.dumps([{"id": t}]),)).fetchall()
+            r[0]
+            for r in self.cx.execute(
+                "SELECT id FROM works WHERE doc->'topics' @> %s::jsonb ORDER BY id LIMIT 100",
+                (json.dumps([{"id": t}]),),
+            ).fetchall()
         ]
 
     def d12(self):
         return [
             {"type": r[0], "count": int(r[1]), "sum": int(r[2]), "avg": float(r[3])}
-            for r in self.cx.execute(f"SELECT doc->>'type' t, count(*), sum({self.CBC}), avg({self.CBC}) FROM works GROUP BY t ORDER BY t").fetchall()
+            for r in self.cx.execute(
+                f"SELECT doc->>'type' t, count(*), sum({self.CBC}), avg({self.CBC}) FROM works GROUP BY t ORDER BY t"
+            ).fetchall()
         ]
 
     def d13(self, prefix):
         esc = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        return [r[0] for r in self.cx.execute("SELECT id FROM works WHERE doc->'ids'->>'doi' LIKE %s ORDER BY id LIMIT 100", (esc + "%",)).fetchall()]
+        return [
+            r[0]
+            for r in self.cx.execute(
+                "SELECT id FROM works WHERE doc->'ids'->>'doi' LIKE %s ORDER BY id LIMIT 100", (esc + "%",)
+            ).fetchall()
+        ]
 
     def d04a(self, key, status, cbc):
         self.cx.execute(
@@ -514,7 +579,8 @@ class DocPostgres(DocBase, tl.PostgresEngine):
 
     def d04b(self, key, i, value):
         self.cx.execute(
-            f"UPDATE works SET doc = jsonb_set(doc, '{{authorships,{int(i)},is_corresponding}}', %s::jsonb) WHERE id = %s", (json.dumps(value), key)
+            f"UPDATE works SET doc = jsonb_set(doc, '{{authorships,{int(i)},is_corresponding}}', %s::jsonb) WHERE id = %s",
+            (json.dumps(value), key),
         )
 
     def d05(self, key, keyword):
@@ -532,7 +598,9 @@ class DocPostgres(DocBase, tl.PostgresEngine):
         )
 
     def d07a(self, y, t, c):
-        return self.cx.execute(f"DELETE FROM works WHERE {self.YEAR} = %s AND doc->>'type' = %s AND {self.CBC} >= %s", (y, t, c)).rowcount
+        return self.cx.execute(
+            f"DELETE FROM works WHERE {self.YEAR} = %s AND doc->>'type' = %s AND {self.CBC} >= %s", (y, t, c)
+        ).rowcount
 
     def d07b(self, key):
         return self.cx.execute("DELETE FROM works WHERE id = %s", (key,)).rowcount
@@ -552,7 +620,9 @@ class DocPostgres(DocBase, tl.PostgresEngine):
 class DocArcade(DocBase, tl.ArcadeEngine):
     name = "arcadedb_embedded"
     OWN_JOB = True  # an adapter smoke job of its own (adapter_ci.served_engines)
-    EXTRA_DEPS = ["arcadedb-jvm==26.11.1"]  # the Java engine through JPype, the package of the table lane's embedded class
+    EXTRA_DEPS = [
+        "arcadedb-jvm==26.11.1"
+    ]  # the Java engine through JPype, the package of the table lane's embedded class
     JAVA = "21"
     TABLE = "Work"
     SCAN_CELLS = {"D10", "D11", "D13"}
@@ -575,7 +645,12 @@ class DocArcade(DocBase, tl.ArcadeEngine):
         db = arcadedb.create_database(path, **self._kw())
         t0, n = time.time(), 0
         db.command("sql", "CREATE DOCUMENT TYPE Work")
-        for prop, kind in (("id", "STRING"), ("type", "STRING"), ("publication_year", "LONG"), ("cited_by_count", "LONG")):
+        for prop, kind in (
+            ("id", "STRING"),
+            ("type", "STRING"),
+            ("publication_year", "LONG"),
+            ("cited_by_count", "LONG"),
+        ):
             db.command("sql", f"CREATE PROPERTY Work.{prop} {kind}")
         batch = []
         for _, d, _ in data.iter_docs(self.load_files(data_dir)):
@@ -643,10 +718,22 @@ class DocArcade(DocBase, tl.ArcadeEngine):
             raise
 
     def d08(self, t, y):
-        return [r["id"] for r in self._rows("SELECT id FROM Work WHERE type = ? AND publication_year = ? ORDER BY cited_by_count DESC, id LIMIT 20", t, y)]
+        return [
+            r["id"]
+            for r in self._rows(
+                "SELECT id FROM Work WHERE type = ? AND publication_year = ? ORDER BY cited_by_count DESC, id LIMIT 20",
+                t,
+                y,
+            )
+        ]
 
     def d09(self, lo, hi):
-        return [r["id"] for r in self._rows("SELECT id FROM Work WHERE cited_by_count >= ? AND cited_by_count < ? ORDER BY id LIMIT 100", lo, hi)]
+        return [
+            r["id"]
+            for r in self._rows(
+                "SELECT id FROM Work WHERE cited_by_count >= ? AND cited_by_count < ? ORDER BY id LIMIT 100", lo, hi
+            )
+        ]
 
     def d10(self, s, y):
         return [
@@ -659,17 +746,23 @@ class DocArcade(DocBase, tl.ArcadeEngine):
         ]
 
     def d11(self, t):
-        return [r["id"] for r in self._rows("SELECT id FROM Work WHERE topics CONTAINS (id = ?) ORDER BY id LIMIT 100", t)]
+        return [
+            r["id"] for r in self._rows("SELECT id FROM Work WHERE topics CONTAINS (id = ?) ORDER BY id LIMIT 100", t)
+        ]
 
     def d12(self):
         return [
             {"type": r["type"], "count": int(r["c"]), "sum": int(r["s"]), "avg": float(r["a"])}
-            for r in self._rows("SELECT type, count(*) AS c, sum(cited_by_count) AS s, avg(cited_by_count) AS a FROM Work GROUP BY type ORDER BY type")
+            for r in self._rows(
+                "SELECT type, count(*) AS c, sum(cited_by_count) AS s, avg(cited_by_count) AS a FROM Work GROUP BY type ORDER BY type"
+            )
         ]
 
     def d13(self, prefix):
         esc = prefix.replace("%", "\\%").replace("_", "\\_")
-        return [r["id"] for r in self._rows("SELECT id FROM Work WHERE ids.doi LIKE ? ORDER BY id LIMIT 100", esc + "%")]
+        return [
+            r["id"] for r in self._rows("SELECT id FROM Work WHERE ids.doi LIKE ? ORDER BY id LIMIT 100", esc + "%")
+        ]
 
     def d04a(self, key, status, cbc):
         self._cmd("UPDATE Work SET open_access.oa_status = ?, cited_by_count = ? WHERE id = ?", status, cbc, key)
@@ -683,11 +776,18 @@ class DocArcade(DocBase, tl.ArcadeEngine):
         self._cmd("UPDATE Work SET authorships = ? WHERE id = ?", a, key)
 
     def d05(self, key, keyword):
-        self._cmd("UPDATE Work SET cited_by_count = cited_by_count + 1, keywords = keywords + ? WHERE id = ?", [keyword], key)
+        self._cmd(
+            "UPDATE Work SET cited_by_count = cited_by_count + 1, keywords = keywords + ? WHERE id = ?", [keyword], key
+        )
 
     def d05_rewrite(self, key, keyword):
         d = self.d01(key)
-        self._cmd("UPDATE Work SET keywords = ?, cited_by_count = ? WHERE id = ?", d["keywords"] + [keyword], (d.get("cited_by_count") or 0) + 1, key)
+        self._cmd(
+            "UPDATE Work SET keywords = ?, cited_by_count = ? WHERE id = ?",
+            d["keywords"] + [keyword],
+            (d.get("cited_by_count") or 0) + 1,
+            key,
+        )
 
     def d06(self, key, cbc, t):
         self._cmd("UPDATE Work SET cited_by_count = ?, type = ? UPSERT WHERE id = ?", cbc, t, key)
@@ -753,7 +853,10 @@ from document_engine_mongodb import DocMongoDB  # noqa: E402  (the same; it take
 from document_engine_elasticsearch import DocElasticsearch  # noqa: E402
 from document_engine_cratedb import DocCrateDB  # noqa: E402
 
-ENGINES = {c.name: c for c in (DocSQLite, DocDuckDB, DocPostgres, DocArcade, DocArango, DocMongoDB, DocElasticsearch, DocCrateDB)}
+ENGINES = {
+    c.name: c
+    for c in (DocSQLite, DocDuckDB, DocPostgres, DocArcade, DocArango, DocMongoDB, DocElasticsearch, DocCrateDB)
+}
 STUBS = {
     n: _stub(n, k)
     for n, k in (

@@ -60,11 +60,15 @@ def main() -> int:
     ap.add_argument("--lane", required=True)
     ap.add_argument("--tier", required=True)
     ap.add_argument("--from-tier", default=None, help="project from this tier's rows when --tier has none")
-    ap.add_argument("--scale-by", type=float, default=1.0, help="measured blow-up factor between --from-tier and --tier")
+    ap.add_argument(
+        "--scale-by", type=float, default=1.0, help="measured blow-up factor between --from-tier and --tier"
+    )
     ap.add_argument("--cap", type=float, default=None, help="seconds; default reads runner.TIMEOUT_BY_SCALE[--tier]")
     ap.add_argument("--rows", nargs="*", default=None)
     ap.add_argument(
-        "--backends", default=None, help="score only these engines (space or comma separated): the stage's own BACKENDS; default every engine the rows carry"
+        "--backends",
+        default=None,
+        help="score only these engines (space or comma separated): the stage's own BACKENDS; default every engine the rows carry",
     )
     a = ap.parse_args()
 
@@ -131,15 +135,21 @@ def main() -> int:
         # The vector, cross-model and lifecycle lanes time one operation per
         # cell rather than a query set, so there is no roster to hold rows
         # against. Say so rather than scoring a subset in silence.
-        print(f"  NOTE: no query roster known for lane {a.lane!r}; scoring whatever cold_* fields the rows carry, which may be a SUBSET of the work.")
+        print(
+            f"  NOTE: no query roster known for lane {a.lane!r}; scoring whatever cold_* fields the rows carry, which may be a SUBSET of the work."
+        )
     have = set()
     for d in per.values():
         have |= set(d)
     missing = sorted(want - have) if want else []
     if missing:
-        print(f"REFUSING to score {a.lane}/{a.tier}: the rows cover {len(have & want)} of {len(want)} queries this lane will run.")
+        print(
+            f"REFUSING to score {a.lane}/{a.tier}: the rows cover {len(have & want)} of {len(want)} queries this lane will run."
+        )
         print(f"  no first-touch data for: {', '.join(missing)}")
-        print(f"  rows read from tier {src_tier!r}. Point --from-tier at a tier where these ran, with the measured --scale-by, or run them once.")
+        print(
+            f"  rows read from tier {src_tier!r}. Point --from-tier at a tier where these ran, with the measured --scale-by, or run them once."
+        )
         return 2
 
     # THE WHOLE CELL, not just its first touches. A cell is
@@ -189,8 +199,15 @@ def main() -> int:
         except Exception:  # noqa: BLE001
             pass
 
-    print(f"{a.lane}/{a.tier}: WHOLE-CELL estimate per engine, cap {cap:.0f} s" + (f", projected from {src_tier} x{a.scale_by:g}" if a.scale_by != 1 else ""))
-    print(f"  budget ceiling at this tier: {budget_ceiling:.0f} s" if budget_ceiling else "  (no budget ceiling known for this lane)")
+    print(
+        f"{a.lane}/{a.tier}: WHOLE-CELL estimate per engine, cap {cap:.0f} s"
+        + (f", projected from {src_tier} x{a.scale_by:g}" if a.scale_by != 1 else "")
+    )
+    print(
+        f"  budget ceiling at this tier: {budget_ceiling:.0f} s"
+        if budget_ceiling
+        else "  (no budget ceiling known for this lane)"
+    )
     print(f"  {'engine':26} {'ingest':>9} {'1st touch':>11} {'total':>9}  {'% cap':>7}  verdict")
     over = 0
     no_ingest = []

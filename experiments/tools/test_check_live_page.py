@@ -23,7 +23,9 @@ def fake(table):
 def test_parse_reads_links_with_their_text_and_ids():
     p = C.parse(HTML)
     assert [h for h, _ in p.links][:3] == ["#tables", "/research/mmdbbench#tables", "#gone"]
-    assert p.ids == {"tables", "old"} and ("/about", "about") in p.links and not any("style.css" in h for h, _ in p.links)
+    assert (
+        p.ids == {"tables", "old"} and ("/about", "about") in p.links and not any("style.css" in h for h, _ in p.links)
+    )
 
 
 def test_judge_sorts_failures_from_reports():
@@ -39,12 +41,20 @@ def test_judge_sorts_failures_from_reports():
     assert reasons["https://docs.humem.ai/mmdbbench/contribute/"] == "HTTP 404"
     assert any("<pin>" in h and "template" in r for h, r in reasons.items())
     assert len(fails) == 3
-    assert {h for h, _, _ in notes} == {"https://example.org/bot", "https://github.com/humemai/mmdbbench/blob/main/x.py"}
+    assert {h for h, _, _ in notes} == {
+        "https://example.org/bot",
+        "https://github.com/humemai/mmdbbench/blob/main/x.py",
+    }
 
 
 def test_a_404_fails_even_on_an_outside_site_and_an_own_host_that_is_down_fails():
     links = [("https://example.org/gone", "x"), ("https://docs.humem.ai/", "docs")]
-    fails, notes = C.judge(links, set(), PAGE, ask=fake({"https://example.org/gone": (404, ""), "https://docs.humem.ai/": (0, "URLError: down")}))
+    fails, notes = C.judge(
+        links,
+        set(),
+        PAGE,
+        ask=fake({"https://example.org/gone": (404, ""), "https://docs.humem.ai/": (0, "URLError: down")}),
+    )
     assert len(fails) == 2 and not notes
 
 

@@ -23,6 +23,11 @@ import l2_graph as L  # noqa: E402
 import ldbc_snb  # noqa: E402
 
 
+def _n(s):
+    """Source text without whitespace, trailing commas and parentheses, so a check does not depend on how the formatter wrapped a line."""
+    return re.sub(r"[()]", "", re.sub(r",([)\]}])", r"\1", re.sub(r"\s+", "", s)))
+
+
 def _emb(loaded, version="26.10.2"):
     a = object.__new__(L.ArcadeGraphEmbedded)
     a._load_messages = loaded
@@ -42,7 +47,9 @@ def test_the_full_network_view_covers_every_type_the_adapter_creates():
     """Parse the DDL the adapter issues for the graph and require the view to name every non-abstract vertex and edge type."""
     a = _emb(True)
     created = ["CREATE VERTEX TYPE Person", "CREATE EDGE TYPE KNOWS"] + a._msg_schema_ddl()
-    vertices = {m.group(1) for d in created if (m := re.match(r"CREATE VERTEX TYPE (\w+)", d))} - {"Message"}  # abstract supertype
+    vertices = {m.group(1) for d in created if (m := re.match(r"CREATE VERTEX TYPE (\w+)", d))} - {
+        "Message"
+    }  # abstract supertype
     edges = {m.group(1) for d in created if (m := re.match(r"CREATE EDGE TYPE (\w+)", d))}
     v, e = a._gav_types()
     assert set(v) == vertices and set(e) == edges
@@ -95,7 +102,9 @@ def test_the_lane_and_the_exporter_share_one_release():
     import bench_common
 
     assert bench_common.GAV_SUPERTYPE_LISTED_FROM == (26, 11, 1)
-    assert "_GAV_SUPERTYPE_LISTED_FROM = bench_common.GAV_SUPERTYPE_LISTED_FROM" in (HERE / "export_web.py").read_text()
+    assert _n("_GAV_SUPERTYPE_LISTED_FROM = bench_common.GAV_SUPERTYPE_LISTED_FROM") in _n(
+        (HERE / "export_web.py").read_text()
+    )
 
 
 def test_the_view_refuses_to_pass_when_the_engine_reports_a_narrower_cover():
@@ -160,7 +169,10 @@ def test_the_served_arm_does_the_same_over_http(loaded, monkeypatch):
         if kind == "command":
             sent.append(text)
             m = re.search(r"VERTEX TYPES \(([^)]*)\) EDGE TYPES \(([^)]*)\)", text)
-            types["v"], types["e"] = [x.strip() for x in m.group(1).split(",")], [x.strip() for x in m.group(2).split(",")]
+            types["v"], types["e"] = (
+                [x.strip() for x in m.group(1).split(",")],
+                [x.strip() for x in m.group(2).split(",")],
+            )
             return []
         return [{"name": "l2gav", "status": "READY", "vertexTypes": types["v"], "edgeTypes": types["e"]}]
 

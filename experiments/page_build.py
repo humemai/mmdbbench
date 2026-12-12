@@ -50,7 +50,9 @@ METHOD = [
 
 
 def run_names() -> list[str]:
-    return sorted((p.name for p in RUNS.iterdir() if (p / "run.json").is_file()), key=lambda n: [int(x) for x in n.split(".")])
+    return sorted(
+        (p.name for p in RUNS.iterdir() if (p / "run.json").is_file()), key=lambda n: [int(x) for x in n.split(".")]
+    )
 
 
 def load_run_spec(name: str) -> dict:
@@ -118,12 +120,17 @@ def build(name: str) -> dict:
     def has_rows(lane_slug: str) -> bool:
         return any(tables.get(i, {}).get("entries") for i in run["lane_tables"].get(lane_slug, []))
 
-    overview = "\n".join(f"- [{ln['title']}](#{ln['slug']}): {'rows in this run' if has_rows(ln['slug']) else 'not run yet'}" for ln in LANES)
+    overview = "\n".join(
+        f"- [{ln['title']}](#{ln['slug']}): {'rows in this run' if has_rows(ln['slug']) else 'not run yet'}"
+        for ln in LANES
+    )
     stamp = payload["status"]["stamp"]
     st = payload["status"]
     release = f"ArcadeDB release of the rows: small sizes {st['small_release']}, large sizes {st['large_release']}."
     if st["rerun_state"] != "landed":
-        release += " The rerun of the small sizes on a newer release has not landed; its rows replace the small rows then."
+        release += (
+            " The rerun of the small sizes on a newer release has not landed; its rows replace the small rows then."
+        )
     run_body: list = [stamp, release, run["compares"], overview]
     run_body.append({"type": "benchmarkMachine"})
     sections.append({"id": "run", "navLabel": "Run", "eyebrow": "Run", "title": f"Run {name}.", "body": run_body})
@@ -134,10 +141,30 @@ def build(name: str) -> dict:
         f"The full rules are in the [methodology]({DOCS}methodology/), and the settings of each engine with their reasons are on the [engines page]({DOCS}engines/).",
     ]
     if method_notes:
-        method_body.append({"type": "details", "summary": "Conditions that hold for every table", "body": ["\n".join(f"- {s}" for s in method_notes)]})
+        method_body.append(
+            {
+                "type": "details",
+                "summary": "Conditions that hold for every table",
+                "body": ["\n".join(f"- {s}" for s in method_notes)],
+            }
+        )
     if shared_items:
-        method_body.append({"type": "details", "summary": "Notes shared by several tables", "body": ["\n".join(f"- {s}" for s in shared_items)]})
-    sections.append({"id": "method", "navLabel": "Method", "eyebrow": "Method", "title": "How a result is produced.", "body": method_body})
+        method_body.append(
+            {
+                "type": "details",
+                "summary": "Notes shared by several tables",
+                "body": ["\n".join(f"- {s}" for s in shared_items)],
+            }
+        )
+    sections.append(
+        {
+            "id": "method",
+            "navLabel": "Method",
+            "eyebrow": "Method",
+            "title": "How a result is produced.",
+            "body": method_body,
+        }
+    )
 
     for lane in LANES:
         slug = lane["slug"]
@@ -153,8 +180,15 @@ def build(name: str) -> dict:
                 elif tables.get(tid, {}).get("entries"):
                     body.append({"type": "benchmarkTable", "tableId": tid})
         else:
-            body.append({"type": "notRun", "text": f"Not run yet in run {name}. Planned data: {lane['data']}. Planned queries: {lane['queries']}."})
-        sections.append({"id": slug, "navLabel": lane["title"], "eyebrow": "Lane", "title": f"{lane['title']}.", "body": body})
+            body.append(
+                {
+                    "type": "notRun",
+                    "text": f"Not run yet in run {name}. Planned data: {lane['data']}. Planned queries: {lane['queries']}.",
+                }
+            )
+        sections.append(
+            {"id": slug, "navLabel": lane["title"], "eyebrow": "Lane", "title": f"{lane['title']}.", "body": body}
+        )
 
     sections.append(
         {
@@ -192,7 +226,16 @@ def build(name: str) -> dict:
         )
     else:
         banner = f"This is run {name} as published. A newer run exists."
-    keep = ("source", "generator", "arcadedb_version", "arcadedb_engines", "instrument", "setup", "status", "pending_tables")
+    keep = (
+        "source",
+        "generator",
+        "arcadedb_version",
+        "arcadedb_engines",
+        "instrument",
+        "setup",
+        "status",
+        "pending_tables",
+    )
     dataset = {k: payload[k] for k in keep if k in payload}
     dataset.update(conditions=[], provenance_note="", hosts_recorded=[], tables=out_tables)
     return {
@@ -231,7 +274,9 @@ def write_page(name: str) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="fail when a committed page.json differs from what the run's files build")
+    ap.add_argument(
+        "--check", action="store_true", help="fail when a committed page.json differs from what the run's files build"
+    )
     ap.add_argument("--run", help="build only this run (default: every run)")
     args = ap.parse_args(argv)
     bad = 0
@@ -239,7 +284,10 @@ def main(argv: list[str] | None = None) -> int:
         target = RUNS / name / "page.json"
         if args.check:
             if not target.is_file() or target.read_text() != render(name):
-                print(f"{target}: not current; run `uv run --no-project python experiments/page_build.py` and commit it", file=sys.stderr)
+                print(
+                    f"{target}: not current; run `uv run --no-project python experiments/page_build.py` and commit it",
+                    file=sys.stderr,
+                )
                 bad += 1
         else:
             print(f"wrote {write_page(name)}")

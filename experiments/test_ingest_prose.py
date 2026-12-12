@@ -111,7 +111,12 @@ def test_the_new_digits_are_pinned_to_the_constants_they_come_from(EW, PC):
     assert any("UNWIND batches of" in pat for pat, _ in e2)
     _, results = _pin_results(EW, PC, "l3d")
     pats = [pat for pat, _ in results]
-    for must in ("bulk-indexes the vectors in batches of", "Memgraph loads UNWIND batches of", "FalkorDB loads UNWIND batches of", "Arrow tables of up to"):
+    for must in (
+        "bulk-indexes the vectors in batches of",
+        "Memgraph loads UNWIND batches of",
+        "FalkorDB loads UNWIND batches of",
+        "Arrow tables of up to",
+    ):
         assert any(must in pat for pat in pats), must
     assert EW._const("e2_hybrid", "BATCH") == 5000
     assert EW._const("l3d_dense", "CHROMA_BATCH") == 5000
@@ -130,7 +135,9 @@ def test_the_expression_pin_is_accepted_and_a_wrong_number_is_a_difference(EW, P
     spans, finding = PC._pin_check("l3d:arrow", pat, lambda P, rows: 99999, "const", text, P=None, rows=[])
     assert finding and finding.startswith("DIFFER")
     # and a constant that moves in the adapter moves the check
-    spans, finding = PC._pin_check("l3d:arrow", pat, lambda P, rows: EW._const("l3d_dense", "BATCH") * 5, "const", text, P=None, rows=[])
+    spans, finding = PC._pin_check(
+        "l3d:arrow", pat, lambda P, rows: EW._const("l3d_dense", "BATCH") * 5, "const", text, P=None, rows=[]
+    )
     assert finding and finding.startswith("DIFFER")
 
 
@@ -141,7 +148,9 @@ def test_no_number_in_the_sentence_is_left_loose(EW, PC, tid):
     spans = [s for _pat, (sp, _f) in results for s in sp]
     allowed = [p for p, _ in PC.CONDITION_ALLOWED] + [p for p, _ in PC.CONDITION_EXEMPT]
     spans += PC._spans(allowed, text)
-    loose = [text[a:b] for a, b in (m.span() for m in PC.CONDITION_TOKEN.finditer(text)) if not PC._covered((a, b), spans)]
+    loose = [
+        text[a:b] for a, b in (m.span() for m in PC.CONDITION_TOKEN.finditer(text)) if not PC._covered((a, b), spans)
+    ]
     assert loose == [], loose
 
 

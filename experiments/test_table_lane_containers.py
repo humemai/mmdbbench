@@ -32,7 +32,9 @@ def test_the_container_name_is_recorded_before_docker_run_returns(monkeypatch):
         raise SystemExit(143)  # the stop arrives inside `docker run -d`
 
     monkeypatch.setattr(engines.subprocess, "run", run)
-    monkeypatch.setattr(engines, "_sh", lambda *a, **k: calls.append(list(a)) or types.SimpleNamespace(stdout="", stderr=""))
+    monkeypatch.setattr(
+        engines, "_sh", lambda *a, **k: calls.append(list(a)) or types.SimpleNamespace(stdout="", stderr="")
+    )
     e = _pg()
     with pytest.raises(SystemExit):
         e._start("vol")
@@ -79,7 +81,9 @@ def test_a_stopped_run_closes_its_engine(tmp_path):
 
     cell = {"lane": "olap", "backend": "x", "workload": "w", "durability_class": "-"}
     with pytest.raises(SystemExit):
-        cells.run_envelope(cell, Eng(), str(tmp_path), str(tmp_path), "0", lambda row, hard: None, False, lambda row, cap: None)
+        cells.run_envelope(
+            cell, Eng(), str(tmp_path), str(tmp_path), "0", lambda row, hard: None, False, lambda row, cap: None
+        )
     assert closed == [1]
 
 

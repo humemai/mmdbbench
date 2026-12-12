@@ -43,7 +43,10 @@ DEPTH = data.MAX_DEPTH
 DOC = "https://age.apache.org/age-manual/master/"
 PATH_ENUMERATION_TIMEOUT_S = 20
 LOCAL_IMAGE = "dbbench:pg-age"
-BUILD = (LOCAL_IMAGE, "experiments/Dockerfile.pgage")  # built by the job from the Dockerfile of this repository (both pins are in the file)
+BUILD = (
+    LOCAL_IMAGE,
+    "experiments/Dockerfile.pgage",
+)  # built by the job from the Dockerfile of this repository (both pins are in the file)
 VERTEX_LABELS = ("Person", "Message", "Tag")
 EDGE_LABELS = ("KNOWS", "HAS_CREATOR", "HAS_TAG")
 
@@ -69,7 +72,9 @@ CYPHER = {
 }
 CYPHER_ALT = {
     "cypher_two_match": {
-        "G06": ("MATCH (x:Person)-[:KNOWS]->(y:Person)-[:KNOWS]->(z:Person) MATCH (x)-[:KNOWS]->(z) WHERE x.id < y.id AND y.id < z.id RETURN count(*) AS n")
+        "G06": (
+            "MATCH (x:Person)-[:KNOWS]->(y:Person)-[:KNOWS]->(z:Person) MATCH (x)-[:KNOWS]->(z) WHERE x.id < y.id AND y.id < z.id RETURN count(*) AS n"
+        )
     }
 }
 LEVEL = "MATCH (a:Person)-[:KNOWS]->(b:Person) WHERE a.id IN $f RETURN DISTINCT b.id AS id"
@@ -105,7 +110,13 @@ def columns(text):
 
 def wrap(text, bound):
     cols = columns(text)
-    return (f"SELECT * FROM cypher('{GRAPH}', $$ {text} $$" + (", %s" if bound else "") + ") AS (" + ", ".join(f"{c} agtype" for c in cols) + ")"), cols
+    return (
+        f"SELECT * FROM cypher('{GRAPH}', $$ {text} $$"
+        + (", %s" if bound else "")
+        + ") AS ("
+        + ", ".join(f"{c} agtype" for c in cols)
+        + ")"
+    ), cols
 
 
 def value(v):
@@ -196,17 +207,30 @@ class GraphPostgresAge(graph_base.GraphBase, tl.PostgresEngine):
         deadline = time.time() + 120
         while True:
             try:
-                cx = psycopg.connect(host="127.0.0.1", port=int(port), user="postgres", password="bench", dbname="postgres", autocommit=True, connect_timeout=3)
+                cx = psycopg.connect(
+                    host="127.0.0.1",
+                    port=int(port),
+                    user="postgres",
+                    password="bench",
+                    dbname="postgres",
+                    autocommit=True,
+                    connect_timeout=3,
+                )
                 break
             except Exception:  # noqa: BLE001
                 if time.time() > deadline:
-                    raise RuntimeError("postgres did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "postgres did not start: "
+                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(0.5)
         self.port = int(port)
         return cx
 
     def _connect(self):
-        cx = self.psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True)
+        cx = self.psycopg.connect(
+            host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True
+        )
         cx.execute("LOAD 'age'")
         cx.execute('SET search_path = ag_catalog, "$user", public')
         return cx
@@ -223,14 +247,17 @@ class GraphPostgresAge(graph_base.GraphBase, tl.PostgresEngine):
             return "docker is not available"
         r = subprocess.run(["docker", "image", "inspect", LOCAL_IMAGE], capture_output=True, text=True)
         return (
-            None if r.returncode == 0 else f"the image {LOCAL_IMAGE} is not present (docker build -t {LOCAL_IMAGE} -f experiments/Dockerfile.pgage experiments)"
+            None
+            if r.returncode == 0
+            else f"the image {LOCAL_IMAGE} is not present (docker build -t {LOCAL_IMAGE} -f experiments/Dockerfile.pgage experiments)"
         )
 
     # -- load
     def _label(self, kind, name):
         self.cx.execute(f"SELECT {'create_vlabel' if kind == 'v' else 'create_elabel'}(%s, %s)", (GRAPH, name))
         self.labels[name] = self.cx.execute(
-            "SELECT id FROM ag_catalog.ag_label WHERE name = %s AND graph = (SELECT graphid FROM ag_catalog.ag_graph WHERE name = %s)", (name, GRAPH)
+            "SELECT id FROM ag_catalog.ag_label WHERE name = %s AND graph = (SELECT graphid FROM ag_catalog.ag_graph WHERE name = %s)",
+            (name, GRAPH),
         ).fetchone()[0]
 
     def _gid(self, label, n):
@@ -248,7 +275,10 @@ class GraphPostgresAge(graph_base.GraphBase, tl.PostgresEngine):
 
     def _copy_edges(self, label, triples):
         n = 0
-        with self.cx.cursor() as cur, cur.copy(f'COPY {GRAPH}."{label}" (id, start_id, end_id, properties) FROM STDIN') as cp:
+        with (
+            self.cx.cursor() as cur,
+            cur.copy(f'COPY {GRAPH}."{label}" (id, start_id, end_id, properties) FROM STDIN') as cp,
+        ):
             for s, d, props in triples:
                 n += 1
                 cp.write_row((self._gid(label, n), s, d, json.dumps(props)))
@@ -256,7 +286,13 @@ class GraphPostgresAge(graph_base.GraphBase, tl.PostgresEngine):
 
     def counts(self):
         one = lambda t: int(self.cx.execute(f'SELECT count(*) FROM {GRAPH}."{t}"').fetchone()[0])  # noqa: E731
-        return {"person": one("Person"), "knows": one("KNOWS"), "message": one("Message"), "tag": one("Tag"), "has_tag": one("HAS_TAG")}
+        return {
+            "person": one("Person"),
+            "knows": one("KNOWS"),
+            "message": one("Message"),
+            "tag": one("Tag"),
+            "has_tag": one("HAS_TAG"),
+        }
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
@@ -269,7 +305,9 @@ class GraphPostgresAge(graph_base.GraphBase, tl.PostgresEngine):
         cx0.close()
         import psycopg
 
-        raw = psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True)
+        raw = psycopg.connect(
+            host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True
+        )
         raw.execute("CREATE EXTENSION age")
         raw.close()
         self.cx = self._connect()
@@ -286,7 +324,9 @@ class GraphPostgresAge(graph_base.GraphBase, tl.PostgresEngine):
         self._copy_edges("HAS_CREATOR", ((mg[m], pg[c], {}) for m, c in tables["message"]))
         self._copy_edges("HAS_TAG", ((mg[m], tg[t], {}) for m, t in tables["has_tag"]))
         for lab in VERTEX_LABELS:
-            self.cx.execute(f'CREATE INDEX {lab.lower()}_id ON {GRAPH}."{lab}" USING btree (ag_catalog.agtype_access_operator(properties, \'"id"\'::agtype))')
+            self.cx.execute(
+                f'CREATE INDEX {lab.lower()}_id ON {GRAPH}."{lab}" USING btree (ag_catalog.agtype_access_operator(properties, \'"id"\'::agtype))'
+            )
         self.cx.execute("ANALYZE")
         self.cx.execute("CHECKPOINT")
         rows = self.counts()
@@ -298,7 +338,14 @@ class GraphPostgresAge(graph_base.GraphBase, tl.PostgresEngine):
         self.cname = None
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": LOCAL_IMAGE}, fh)
-        return {"build_s": build, "rows": rows, "volume": vol, "store_bytes": None, "bulk_path": self.BULK_PATH, "indexes": self.index_plan()}
+        return {
+            "build_s": build,
+            "rows": rows,
+            "volume": vol,
+            "store_bytes": None,
+            "bulk_path": self.BULK_PATH,
+            "indexes": self.index_plan(),
+        }
 
     def open(self, store, run_dir, writable):
         import subprocess
@@ -359,17 +406,24 @@ class GraphPostgresAge(graph_base.GraphBase, tl.PostgresEngine):
 
     def is_syntax_error(self, exc):
         e = self.psycopg.errors
-        return isinstance(exc, (e.SyntaxError, e.UndefinedFunction, e.FeatureNotSupported)) or "syntax error" in str(exc).lower()
+        return (
+            isinstance(exc, (e.SyntaxError, e.UndefinedFunction, e.FeatureNotSupported))
+            or "syntax error" in str(exc).lower()
+        )
 
     def cypher(self, qid, binding):
         timeout = PATH_ENUMERATION_TIMEOUT_S if qid == "G03" else None
         rows = self.run(CYPHER[qid], params_of(qid, binding), timeout)
         if qid == "G03":
-            return [(0,)] if binding[0] == binding[1] else [(int(rows[0][0]) if rows and rows[0][0] is not None else -1,)]
+            return (
+                [(0,)] if binding[0] == binding[1] else [(int(rows[0][0]) if rows and rows[0][0] is not None else -1,)]
+            )
         return [tuple(int(v) for v in r) for r in rows]
 
     def cypher_two_match(self, qid, binding):
-        return [tuple(int(v) for v in r) for r in self.run(CYPHER_ALT["cypher_two_match"][qid], params_of(qid, binding))]
+        return [
+            tuple(int(v) for v in r) for r in self.run(CYPHER_ALT["cypher_two_match"][qid], params_of(qid, binding))
+        ]
 
     def levels(self, start, depth):
         """{person id: first level} out to `depth`, one `cypher()` call per level (the start excluded)."""
@@ -389,7 +443,11 @@ class GraphPostgresAge(graph_base.GraphBase, tl.PostgresEngine):
         if qid == "G04":
             return [(len(self.levels(binding[0], 4)) - 1,)]
         lv = self.levels(binding[0], 3)
-        names = {r[0] for r in self.run(NAMED, {"ids": [k for k in lv if k != binding[0]], "name": binding[1]})} if len(lv) > 1 else set()
+        names = (
+            {r[0] for r in self.run(NAMED, {"ids": [k for k in lv if k != binding[0]], "name": binding[1]})}
+            if len(lv) > 1
+            else set()
+        )
         return sorted(((k, d) for k, d in lv.items() if k in names), key=lambda x: (x[1], x[0]))[:20]
 
 

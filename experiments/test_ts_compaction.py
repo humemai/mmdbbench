@@ -120,11 +120,18 @@ def test_the_interval_is_read_from_the_schema_report(rows, want):
 def test_the_row_stamp_is_the_engines_answer_and_a_failed_read_is_named():
     arm = object.__new__(T.ArcadeNativeTS)
     arm._type_report = lambda: [{"compactionBucketIntervalMs": 3_600_000, "shardCount": 11}]
-    assert arm.compaction_readback() == {"ts_compaction_interval": "1 HOURS", "ts_compaction_interval_ms": 3_600_000, "ts_shard_count_effective": 11}
+    assert arm.compaction_readback() == {
+        "ts_compaction_interval": "1 HOURS",
+        "ts_compaction_interval_ms": 3_600_000,
+        "ts_shard_count_effective": 11,
+    }
 
     arm._type_report = lambda: [{"name": "Point"}]
     got = arm.compaction_readback()
-    assert "ts_compaction_interval_ms" not in got and "no compactionBucketIntervalMs" in got["ts_compaction_interval_readback_error"]
+    assert (
+        "ts_compaction_interval_ms" not in got
+        and "no compactionBucketIntervalMs" in got["ts_compaction_interval_readback_error"]
+    )
 
     def boom():
         raise RuntimeError("HTTP 500")
@@ -150,6 +157,13 @@ def test_the_lane_stamps_the_readback_after_the_settle_and_before_any_query():
 
 
 def _row(**kw):
-    base = {"lane": "l4", "scale": "ts100", "workload": "ingest", "backend": "arcadedb_ts_native", "instrument": "2026-11", "ts_mutable_at_ingest_end": 0}
+    base = {
+        "lane": "l4",
+        "scale": "ts100",
+        "workload": "ingest",
+        "backend": "arcadedb_ts_native",
+        "instrument": "2026-11",
+        "ts_mutable_at_ingest_end": 0,
+    }
     base.update(kw)
     return base

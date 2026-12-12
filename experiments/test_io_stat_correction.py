@@ -64,7 +64,17 @@ def test_field_rule():
         "io_query_read_mib",
     ):
         assert C.is_io_field(k), k
-    for k in ("peak_mib_sum", "disk_mb_sum", "server_disk_rw_mb", "redis_io_threads", "io_note", "ingest_mib", "wall_s", "io_read_mib_extra", "io_stat_dedup"):
+    for k in (
+        "peak_mib_sum",
+        "disk_mb_sum",
+        "server_disk_rw_mb",
+        "redis_io_threads",
+        "io_note",
+        "ingest_mib",
+        "wall_s",
+        "io_read_mib_extra",
+        "io_stat_dedup",
+    ):
         assert not C.is_io_field(k), k
 
 
@@ -73,11 +83,20 @@ def test_unstamped_mini_row_is_halved_and_the_rest_is_untouched():
     out, raw = C.correct_row(MINI, ("mini",))
     assert MINI == before, "the input row must not change"
     assert out["io_write_mib"] == 8295.2 and out["io_write_mib_sum"] == 8295.2 and out["io_read_mib"] == 0.1
-    assert out["client_io_write_mib"] == 4.0 and out["server_container_io_write_mib"] == 3.0 and out["io_load_write_mib"] == 50.0
+    assert (
+        out["client_io_write_mib"] == 4.0
+        and out["server_container_io_write_mib"] == 3.0
+        and out["io_load_write_mib"] == 50.0
+    )
     assert raw["io_write_mib"] == 16590.4 and "peak_mib_sum" not in raw and len(raw) == 9
     assert out["io_stat_dedup"] == "halved"
-    assert {k: v for k, v in out.items() if not C.is_io_field(k) and k != "io_stat_dedup"} == {k: v for k, v in MINI.items() if not C.is_io_field(k)}
-    assert C.correct_row(dict(MINI, io_stat_dedup=None), ("mini",))[1] and C.correct_row(dict(MINI, io_stat_dedup=""), ("mini",))[1]
+    assert {k: v for k, v in out.items() if not C.is_io_field(k) and k != "io_stat_dedup"} == {
+        k: v for k, v in MINI.items() if not C.is_io_field(k)
+    }
+    assert (
+        C.correct_row(dict(MINI, io_stat_dedup=None), ("mini",))[1]
+        and C.correct_row(dict(MINI, io_stat_dedup=""), ("mini",))[1]
+    )
 
 
 def test_stamped_row_is_never_halved():
@@ -88,7 +107,9 @@ def test_stamped_row_is_never_halved():
 def test_rows_not_corrected():
     assert C.correct_row(dict(MINI, bench_host="laptop"), ("mini",))[1] == {}
     assert C.correct_row({k: v for k, v in MINI.items() if k != "bench_host"}, ("mini",))[1] == {}
-    assert C.correct_row(dict(MINI, bench_host="laptop", io_stat_dedup="junk"), ("mini",))[1] == {}  # not our host: not read
+    assert (
+        C.correct_row(dict(MINI, bench_host="laptop", io_stat_dedup="junk"), ("mini",))[1] == {}
+    )  # not our host: not read
     # None, text and bool pass through unhalved
     odd = C.correct_row(dict(MINI, io_write_mib=None, io_read_mib="n/a", io_write_mib_sum=True), ("mini",))[1]
     assert odd.keys() == {

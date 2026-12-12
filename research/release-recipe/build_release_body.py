@@ -19,7 +19,11 @@ def edit(old, new, why):
 
 
 PRIV = "private filing number (BUGS.md is in the private notes, readers cannot open it)"
-edit(" A result set read to its end still reads as empty (BUGS F157).", " A result set read to its end still reads as empty.", PRIV)
+edit(
+    " A result set read to its end still reads as empty (BUGS F157).",
+    " A result set read to its end still reads as empty.",
+    PRIV,
+)
 edit(
     " (Lands with the first sync that carries the engine fix; the bindings test and the graphs/graph_batch docs change with it.)",
     "",
@@ -85,14 +89,22 @@ def append_to_group(text, group_header, next_header, block):
     i = text.index(group_header)
     j = text.index(next_header, i) if next_header else len(text)
     head = text[:j].rstrip("\n")
-    return head + "\n\n" + block.rstrip("\n") + "\n\n" + text[j:].lstrip("\n") if next_header else head + "\n\n" + block.rstrip("\n") + "\n"
+    return (
+        head + "\n\n" + block.rstrip("\n") + "\n\n" + text[j:].lstrip("\n")
+        if next_header
+        else head + "\n\n" + block.rstrip("\n") + "\n"
+    )
 
 
 staged = append_to_group(staged, "**Changed**", "**Fixes**", ADDED_CHANGED)
 staged = append_to_group(staged, "**Fixes**", "**New**", ADDED_FIXES)
 staged = append_to_group(staged, "**Documentation**", None, ADDED_DOCS)
 changes.append(
-    ("(end of Changed)", ADDED_CHANGED, "ADDED by the rehearsal: user-visible bindings change merged after the notes were staged; strike if unwanted")
+    (
+        "(end of Changed)",
+        ADDED_CHANGED,
+        "ADDED by the rehearsal: user-visible bindings change merged after the notes were staged; strike if unwanted",
+    )
 )
 changes.append(
     (
@@ -101,7 +113,13 @@ changes.append(
         "ADDED by the rehearsal: fixes merged after the notes were staged (#110 to #127, #173, #98, #102 of this repository); strike if unwanted",
     )
 )
-changes.append(("(end of Documentation)", ADDED_DOCS, "ADDED by the rehearsal: documentation merged after the notes were staged; strike if unwanted"))
+changes.append(
+    (
+        "(end of Documentation)",
+        ADDED_DOCS,
+        "ADDED by the rehearsal: documentation merged after the notes were staged; strike if unwanted",
+    )
+)
 
 parts = dict(
     SQL=open(f"{R}/body-sql.md").read().strip("\n"),
@@ -129,7 +147,9 @@ with open(f"{R}/release-body-changes.md", "w", encoding="utf-8") as f:
         if old.startswith("(end of"):
             continue
         n += 1
-        f.write(f"{n}. Removed or replaced `{old[:110]}`" + (f" with `{new[:110]}`" if new else "") + f". Reason: {why}.\n")
+        f.write(
+            f"{n}. Removed or replaced `{old[:110]}`" + (f" with `{new[:110]}`" if new else "") + f". Reason: {why}.\n"
+        )
     f.write(
         "\nLeft as you wrote it: the two double hyphens in the `java/` folder bullet (they are not em or en dashes, but they read as one; replace them with commas if you prefer), and every performance number.\n"
     )

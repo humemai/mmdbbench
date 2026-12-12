@@ -87,9 +87,14 @@ def main(argv=None):
     args = ap.parse_args(argv)
     row = load_row(args.row)
     eb = args.engine_backend or row.get("engine_backend")
-    pub = published(args.csv, args.lane, args.backend, args.scale, args.workload, eb, row.get("durability_class"), row.get("gav"))
+    pub = published(
+        args.csv, args.lane, args.backend, args.scale, args.workload, eb, row.get("durability_class"), row.get("gav")
+    )
     if pub.empty:
-        print(f"no published rows for lane={args.lane} backend={args.backend} scale={args.scale} workload={args.workload} engine_backend={eb}", file=sys.stderr)
+        print(
+            f"no published rows for lane={args.lane} backend={args.backend} scale={args.scale} workload={args.workload} engine_backend={eb}",
+            file=sys.stderr,
+        )
         return 1
     print(
         f"published: {len(pub)} rows, durability_class {row.get('durability_class')}, engine_version {sorted(set(pub['engine_version'].dropna().astype(str)))}, "

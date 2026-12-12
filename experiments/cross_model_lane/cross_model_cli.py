@@ -79,7 +79,9 @@ def check(a, deep=False):
         got = data.table_digests(data.files_of(a.data_root))
         for m in sorted(set(got) | set(man["tables"])):
             if got.get(m) != man["tables"].get(m):
-                probs.append(f"table {m}: rows and row hash {got.get(m)} differ from the manifest's {man['tables'].get(m)}")
+                probs.append(
+                    f"table {m}: rows and row hash {got.get(m)} differ from the manifest's {man['tables'].get(m)}"
+                )
     return man, probs
 
 
@@ -202,9 +204,16 @@ def durability_record(a, commits=300):
             counted = check_
         else:
             counted = bc.count_sync_calls(
-                CHILD.format(paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=run + "-traced", n=commits), commits, run + "-trace", cpus=a.cpus
+                CHILD.format(paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=run + "-traced", n=commits),
+                commits,
+                run + "-trace",
+                cpus=a.cpus,
             )
-            check_ = bc.sync_check_for(key, cls, counted["calls"], counted["commits"]) if "calls" in counted else {"class": cls, **counted}
+            check_ = (
+                bc.sync_check_for(key, cls, counted["calls"], counted["commits"])
+                if "calls" in counted
+                else {"class": cls, **counted}
+            )
         out[cls] = {
             "settings_ok": ok,
             "differs": bad,
@@ -265,8 +274,8 @@ def cmd_qualify(a):
         ):  # the forms that were tried first and not accepted, with what the engine answered
             print("   tried", t_.get("form"), t_.get("status"), (t_.get("error") or t_.get("note") or "")[:300])
     state = eng.state_digests()
-    if hasattr(eng, "clock") and hasattr(
-        eng.clock, "inside"
+    if (
+        hasattr(eng, "clock") and hasattr(eng.clock, "inside")
     ):  # the composed stacks: the time in our glue against the time in the three engines (design 3.10), over the qualify calls
         gs = eng.run_stats()
         print(
@@ -298,7 +307,9 @@ def cmd_qualify(a):
 
 def cmd_run_one(a):
     cell = json.loads(a.cell_json)
-    eng = make_engine(cell["backend"], a, bc.class_of_cell(cell["durability_class"]))  # a read-only cell has no class: its engine is opened in the default
+    eng = make_engine(
+        cell["backend"], a, bc.class_of_cell(cell["durability_class"])
+    )  # a read-only cell has no class: its engine is opened in the default
     fpath = p(a.work, f"forms_{cell['backend']}.json")
     forms = read_json(fpath) if os.path.exists(fpath) else {}
     params = read_json(p(a.work, "params.json"))
@@ -310,7 +321,17 @@ def cmd_run_one(a):
         if hard:
             os._exit(0)
 
-    cc.execute(cell, eng, p(a.work, "store", cell["backend"]), a.run_dir, forms, params, cc.Grader(a.data_root, params, golden), a.claim_cpus, emit)
+    cc.execute(
+        cell,
+        eng,
+        p(a.work, "store", cell["backend"]),
+        a.run_dir,
+        forms,
+        params,
+        cc.Grader(a.data_root, params, golden),
+        a.claim_cpus,
+        emit,
+    )
     shutil.rmtree(a.run_dir, ignore_errors=True)
     return 0
 
@@ -361,7 +382,9 @@ def cmd_solo(a):
 
 
 def cmd_plan(a):
-    rows = [r for r in core.read_rows(p(a.work, "rows.jsonl")) if not cc.is_check_cell(r)]  # the check cell is not part of the parallel pass
+    rows = [
+        r for r in core.read_rows(p(a.work, "rows.jsonl")) if not cc.is_check_cell(r)
+    ]  # the check cell is not part of the parallel pass
     sched = core.build_schedule(analyze.solo_stats(rows))
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
@@ -380,7 +403,9 @@ def cmd_parallel(a):
 
 
 def cmd_analyze(a):
-    rows = [r for r in core.read_rows(p(a.work, "rows.jsonl")) if not cc.is_check_cell(r)]  # a check cell has solo rows only: no verdict of the parallel pass
+    rows = [
+        r for r in core.read_rows(p(a.work, "rows.jsonl")) if not cc.is_check_cell(r)
+    ]  # a check cell has solo rows only: no verdict of the parallel pass
     sched = read_json(p(a.work, "schedule.json")) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
     v = analyze.verdicts(rows, sched.get("classes"))
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
@@ -435,7 +460,9 @@ def cmd_smoke(a):
     os.makedirs(work)
     root = p(work, "data")
     data.generate(root, a.profile)
-    backends = [b for b in a.backends.split(",") if b in ENGINES and installed(b) or getattr(ENGINES.get(b), "STUB", False)]
+    backends = [
+        b for b in a.backends.split(",") if b in ENGINES and installed(b) or getattr(ENGINES.get(b), "STUB", False)
+    ]
     sub = argparse.Namespace(
         data_root=root,
         work=p(work, "study"),
@@ -488,7 +515,9 @@ def parser():
 
     def common(sp, study=False):
         sp.add_argument("--data-root", required=True, help="a data root: load/ and inputs.json")
-        sp.add_argument("--work", required=True, help="the study folder: stores, forms, params, rows, schedule, verdicts")
+        sp.add_argument(
+            "--work", required=True, help="the study folder: stores, forms, params, rows, schedule, verdicts"
+        )
         sp.add_argument("--cpus", default="0-5")
         sp.add_argument("--mem-gb", type=int, default=24)
         if study:
@@ -500,12 +529,26 @@ def parser():
                 default=None,
                 help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)",
             )
-            sp.add_argument("--budget-gb", type=float, default=None, help="parallel: the memory budget of the host in GiB, no default")
-            sp.add_argument("--margin-mb", type=int, default=None, help="parallel: MiB added to the solo peak of a cell for its memory need, no default")
+            sp.add_argument(
+                "--budget-gb",
+                type=float,
+                default=None,
+                help="parallel: the memory budget of the host in GiB, no default",
+            )
+            sp.add_argument(
+                "--margin-mb",
+                type=int,
+                default=None,
+                help="parallel: MiB added to the solo peak of a cell for its memory need, no default",
+            )
             sp.add_argument("--no-cgroup", action="store_true", help="smoke only: no cgroup memory limit per run")
             sp.add_argument("--nice", type=int, default=None)
             sp.add_argument("--run-name", default="unnamed")
-            sp.add_argument("--allow-foreign", action="store_true", help="smoke only: do not void runs for containers of other users")
+            sp.add_argument(
+                "--allow-foreign",
+                action="store_true",
+                help="smoke only: do not void runs for containers of other users",
+            )
             sp.add_argument("--gate-wait-s", type=int, default=900)
 
     s = sub.add_parser("generate")
@@ -559,7 +602,9 @@ def parser():
     s.add_argument("--margin-mb", type=int, default=None)
     s.add_argument("--mem-gb", type=int, default=2)
     s.add_argument("--only", default="", help="comma list of workloads to keep")
-    s.add_argument("--parallel", action="store_true", help="also plan, run the parallel pass and analyze (slow: every cell again)")
+    s.add_argument(
+        "--parallel", action="store_true", help="also plan, run the parallel pass and analyze (slow: every cell again)"
+    )
     s.set_defaults(f=cmd_smoke)
     return ap
 

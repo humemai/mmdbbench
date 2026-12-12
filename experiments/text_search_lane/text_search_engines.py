@@ -34,7 +34,12 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
 GL = os.path.join(os.path.dirname(HERE), "graph_lanes")
-for p_ in (HERE, TL, GL, os.path.dirname(HERE)):  # the experiments directory last: `vector_lane.scoring` gives the fixed ladder of the vector side of T08
+for p_ in (
+    HERE,
+    TL,
+    GL,
+    os.path.dirname(HERE),
+):  # the experiments directory last: `vector_lane.scoring` gives the fixed ladder of the vector side of T08
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
@@ -65,7 +70,15 @@ DEFAULT_FORMS = {
     "insert-batch": ["insert_batch"],
     "T09": ["insert_visible"],
 }
-OP_FORM = {"term": "q_term", "or": "q_or", "and": "q_and", "phrase": "q_phrase", "count": "q_count", "filtered": "q_filtered", "prefix": "q_prefix"}
+OP_FORM = {
+    "term": "q_term",
+    "or": "q_or",
+    "and": "q_and",
+    "phrase": "q_phrase",
+    "count": "q_count",
+    "filtered": "q_filtered",
+    "prefix": "q_prefix",
+}
 
 
 def quote(term):
@@ -80,7 +93,9 @@ class TextMixin:
     STUB = False
     ANALYZER = {}
     fresh = False
-    DESIGN_ROW = None  # the key of this engine's row in design 6.6 (`bounded_class.ROWS`); None: the engine has no row there
+    DESIGN_ROW = (
+        None  # the key of this engine's row in design 6.6 (`bounded_class.ROWS`); None: the engine has no row there
+    )
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
         """The class is this kit's own rule (`bounded_class.check_class`), not the table lanes' one: the table lanes' constructor is called without a class."""
@@ -116,7 +131,11 @@ class TextMixin:
         return self.FORMS.get(wl, DEFAULT_FORMS.get(wl, [wl]))
 
     def run_stats(self):
-        out = {"config": self.config, "analyzer": self.ANALYZER.get(self.config, {}).get("analyzer"), "bm25": self.ANALYZER.get(self.config, {}).get("bm25")}
+        out = {
+            "config": self.config,
+            "analyzer": self.ANALYZER.get(self.config, {}).get("analyzer"),
+            "bm25": self.ANALYZER.get(self.config, {}).get("bm25"),
+        }
         out.update(self.durability_fields())
         flag = self.class_flag()
         if flag:
@@ -131,7 +150,9 @@ class TextMixin:
         self.vec_ids, self.vec_matrix = ids, matrix
 
     def vector_top(self, qvec, k):
-        raise NotImplementedError("this adapter has no vector index: the engine's documented language has no vector top-k here")
+        raise NotImplementedError(
+            "this adapter has no vector index: the engine's documented language has no vector top-k here"
+        )
 
     def insert_visible(self, doc):
         """Insert one document and return when a search for its marker finds it (design 3.7, T09). The poll is part of the operation."""
@@ -160,7 +181,9 @@ class TextMixin:
         raise NotImplementedError("not probed")
 
     def cap_fusion(self):
-        raise NotImplementedError("the adapter has no fusion feature of its own: the lane fuses in the client with reciprocal rank fusion")
+        raise NotImplementedError(
+            "the adapter has no fusion feature of its own: the lane fuses in the client with reciprocal rank fusion"
+        )
 
     def load(self, data_dir, store):
         """Load the dataset into `store` once, by the engine's documented bulk-load path, and return the load record (timings, state digest, settings read back)."""
@@ -217,7 +240,10 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
     }
 
     DESIGN_ROW = "sqlite"
-    PRAGMA_SYNC = {bc.BOUNDED: "NORMAL", bc.STRICT: "FULL"}  # design 6.6: WAL with `synchronous=NORMAL` is `bounded`, `synchronous=FULL` is `strict`
+    PRAGMA_SYNC = {
+        bc.BOUNDED: "NORMAL",
+        bc.STRICT: "FULL",
+    }  # design 6.6: WAL with `synchronous=NORMAL` is `bounded`, `synchronous=FULL` is `strict`
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
@@ -260,7 +286,9 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
             self.path = os.path.join(store, self.FILE)
             self.cx = self._connect(self.path, ro=True)
             self._wal = False
-        self.cx.execute(f"PRAGMA synchronous={self.PRAGMA_SYNC[self.durability]}")  # the class, set explicitly and read back (`durability_readback`)
+        self.cx.execute(
+            f"PRAGMA synchronous={self.PRAGMA_SYNC[self.durability]}"
+        )  # the class, set explicitly and read back (`durability_readback`)
 
     def expected_settings(self):
         return {"synchronous": self.PRAGMA_SYNC[self.durability], **({"journal_mode": "WAL"} if self._wal else {})}
@@ -296,7 +324,10 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
             "path": "executemany in one transaction",
             "load_s": t1 - t0,
             "index_build_s": t2 - t1,
-            "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", "synchronous": back},
+            "load_durability": {
+                "requested": f"none (bulk path); the engine is configured {self.durability}",
+                "synchronous": back,
+            },
         }
 
     def finish_store(self):
@@ -310,7 +341,11 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
         return int(self.cx.execute("SELECT count(*) FROM fts").fetchone()[0])
 
     def digest(self):
-        flat = "contents" if self.config == "aligned" else "CASE WHEN title = '' THEN text ELSE title || char(10) || text END"
+        flat = (
+            "contents"
+            if self.config == "aligned"
+            else "CASE WHEN title = '' THEN text ELSE title || char(10) || text END"
+        )
         return data.table_digest(self.cx.execute(f"SELECT id, share, {flat} FROM fts"))
 
     def durability_readback(self):
@@ -321,7 +356,9 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
     def _top(self, expr, k, extra="", params=()):
         if not expr:
             return {"ids": [], "total": None}
-        rows = self.cx.execute(f"SELECT id FROM fts WHERE fts MATCH ?{extra} ORDER BY rank LIMIT ?", (expr, *params, k)).fetchall()
+        rows = self.cx.execute(
+            f"SELECT id FROM fts WHERE fts MATCH ?{extra} ORDER BY rank LIMIT ?", (expr, *params, k)
+        ).fetchall()
         return {"ids": [r[0] for r in rows], "total": None}
 
     def _expr(self, b, joiner):
@@ -374,7 +411,11 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
 
     # writes -----------------------------------------------------------
     def _doc_row(self, d):
-        return (d["id"], d["share"], data.flat_text(d["title"], d["text"])) if self.config == "aligned" else (d["id"], d["share"], d["title"], d["text"])
+        return (
+            (d["id"], d["share"], data.flat_text(d["title"], d["text"]))
+            if self.config == "aligned"
+            else (d["id"], d["share"], d["title"], d["text"])
+        )
 
     def insert_batch(self, docs):
         self.cx.execute("BEGIN")
@@ -382,17 +423,23 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
         self.cx.execute("COMMIT")
 
     def insert_one(self, doc):
-        self.cx.execute(self._insert_sql(), self._doc_row(doc))  # autocommit: one commit per document, in the engine's class
+        self.cx.execute(
+            self._insert_sql(), self._doc_row(doc)
+        )  # autocommit: one commit per document, in the engine's class
 
     def cap_bm25_params(self):
-        raise NotImplementedError("FTS5 `bm25()` takes column weights only; k1 1.2 and b 0.75 are fixed in the source (SQLite documentation, FTS5 section 7.1)")
+        raise NotImplementedError(
+            "FTS5 `bm25()` takes column weights only; k1 1.2 and b 0.75 are fixed in the source (SQLite documentation, FTS5 section 7.1)"
+        )
 
     def cap_analyzer_choice(self):
         return "CREATE VIRTUAL TABLE ... USING fts5(..., tokenize='unicode61 remove_diacritics 0') or tokenize='porter unicode61'"
 
     def is_syntax_error(self, exc):
         m = str(exc).lower()
-        return isinstance(exc, self.sqlite3.OperationalError) and ("syntax error" in m or "no such function" in m or "fts5:" in m or "no such column" in m)
+        return isinstance(exc, self.sqlite3.OperationalError) and (
+            "syntax error" in m or "no such function" in m or "fts5:" in m or "no such column" in m
+        )
 
 
 # ---------------------------------------------------------------- DuckDB fts
@@ -498,11 +545,17 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
             self.cx.execute("LOAD fts")
 
     def prepare_rows(self, prep, run_dir):
-        rows = [(i, share, data.flat_text(t, x)) for i, share, t, x in prep] if self.config == "aligned" else [(i, share, t, x) for i, share, t, x in prep]
+        rows = (
+            [(i, share, data.flat_text(t, x)) for i, share, t, x in prep]
+            if self.config == "aligned"
+            else [(i, share, t, x) for i, share, t, x in prep]
+        )
         os.makedirs(run_dir, exist_ok=True)
         path = os.path.join(run_dir, "load.csv")
         with open(path, "w", newline="", encoding="utf-8") as fh:  # the documented bulk path: COPY from a CSV file
-            csv.writer(fh, quoting=csv.QUOTE_ALL).writerows(rows)  # all fields quoted: an empty title is an empty string, not a null
+            csv.writer(fh, quoting=csv.QUOTE_ALL).writerows(
+                rows
+            )  # all fields quoted: an empty title is an empty string, not a null
         return {"csv": path, "rows": len(rows)}
 
     def ingest_rows(self, rows, run_dir):
@@ -517,7 +570,10 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
             "path": "COPY from a CSV file",
             "load_s": t1 - t0,
             "index_build_s": t2 - t1,
-            "load_durability": {"requested": "none (COPY); fsync at commit, not configurable (flagged `stricter`)", "fsync": "at commit, not configurable"},
+            "load_durability": {
+                "requested": "none (COPY); fsync at commit, not configurable (flagged `stricter`)",
+                "fsync": "at commit, not configurable",
+            },
         }
 
     def finish_store(self):
@@ -530,7 +586,11 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
         return int(self.cx.execute("SELECT count(*) FROM docs").fetchone()[0])
 
     def digest(self):
-        flat = "contents" if self.config == "aligned" else "CASE WHEN title = '' THEN text ELSE title || chr(10) || text END"
+        flat = (
+            "contents"
+            if self.config == "aligned"
+            else "CASE WHEN title = '' THEN text ELSE title || chr(10) || text END"
+        )
         return data.table_digest(self.cx.execute(f"SELECT id, share, {flat} FROM docs").fetchall())
 
     def durability_readback(self):
@@ -544,7 +604,10 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
     def _score(self, terms, conjunctive):
         q = " ".join(terms)
         if self.config == "aligned":
-            return "fts_main_docs.match_bm25(id, ?, fields := 'contents', k := 1.2, b := 0.75, conjunctive := ?)", (q, 1 if conjunctive else 0)
+            return "fts_main_docs.match_bm25(id, ?, fields := 'contents', k := 1.2, b := 0.75, conjunctive := ?)", (
+                q,
+                1 if conjunctive else 0,
+            )
         return "fts_main_docs.match_bm25(id, ?, conjunctive := ?)", (q, 1 if conjunctive else 0)
 
     def _select(self, b, conjunctive, limit):
@@ -571,10 +634,14 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
         return {"ids": self._select(b, False, b["k"]), "total": self.count_hits(b)}
 
     def q_phrase(self, b):
-        raise NotImplementedError("`match_bm25` has no phrase form: its query is a bag of terms (DuckDB fts documentation)")
+        raise NotImplementedError(
+            "`match_bm25` has no phrase form: its query is a bag of terms (DuckDB fts documentation)"
+        )
 
     def q_prefix(self, b):
-        raise NotImplementedError("`match_bm25` has no prefix form: its query is a bag of whole terms (DuckDB fts documentation)")
+        raise NotImplementedError(
+            "`match_bm25` has no prefix form: its query is a bag of whole terms (DuckDB fts documentation)"
+        )
 
     def count_hits(self, b):
         if b["op"] in ("phrase", "prefix"):
@@ -588,7 +655,11 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
 
     # writes -----------------------------------------------------------
     def _doc_row(self, d):
-        return (d["id"], d["share"], data.flat_text(d["title"], d["text"])) if self.config == "aligned" else (d["id"], d["share"], d["title"], d["text"])
+        return (
+            (d["id"], d["share"], data.flat_text(d["title"], d["text"]))
+            if self.config == "aligned"
+            else (d["id"], d["share"], d["title"], d["text"])
+        )
 
     def insert_batch(self, docs):
         raise NotImplementedError(
@@ -597,13 +668,18 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
 
     def insert_batch_rebuild(self, docs):
         self.cx.execute("BEGIN")
-        self.cx.executemany(f"INSERT INTO docs VALUES ({', '.join('?' * len(self._doc_row(docs[0])))})", [self._doc_row(d) for d in docs])
+        self.cx.executemany(
+            f"INSERT INTO docs VALUES ({', '.join('?' * len(self._doc_row(docs[0])))})",
+            [self._doc_row(d) for d in docs],
+        )
         self.cx.execute("COMMIT")
         self.cx.execute("PRAGMA drop_fts_index('docs')")
         self._index()
 
     def insert_one(self, doc):
-        raise NotImplementedError("the fts index is static: a single inserted document is not searchable without a rebuild of the whole index")
+        raise NotImplementedError(
+            "the fts index is static: a single inserted document is not searchable without a rebuild of the whole index"
+        )
 
     def commit_probe(self, doc):
         self.cx.execute(
@@ -666,7 +742,9 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
     def _ddl(self):
         if self.config == "aligned":
             return "CREATE TABLE docs (id text PRIMARY KEY, share integer NOT NULL, contents text NOT NULL)"
-        return "CREATE TABLE docs (id text PRIMARY KEY, share integer NOT NULL, title text NOT NULL, text text NOT NULL)"
+        return (
+            "CREATE TABLE docs (id text PRIMARY KEY, share integer NOT NULL, title text NOT NULL, text text NOT NULL)"
+        )
 
     def _tsv_expr(self):
         if self.config == "aligned":
@@ -676,19 +754,31 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
     # state ------------------------------------------------------------
     def open(self, store, run_dir, writable):
         if not self.fresh:
-            return super().open(store, run_dir, writable)  # clone of the loaded volume, started with the class's `synchronous_commit`
+            return super().open(
+                store, run_dir, writable
+            )  # clone of the loaded volume, started with the class's `synchronous_commit`
         os.makedirs(run_dir, exist_ok=True)
         self.store_dir = run_dir
         self.golden_vol = f"tl_pg_golden_{tl.uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.golden_vol)
-        cx = self._start(self.golden_vol, None, ("-c", f"synchronous_commit={self.CLASS_SETTINGS[self.durability]['synchronous_commit']}"))
+        cx = self._start(
+            self.golden_vol,
+            None,
+            ("-c", f"synchronous_commit={self.CLASS_SETTINGS[self.durability]['synchronous_commit']}"),
+        )
         cx.execute(f"CREATE DATABASE {self.DBNAME}")
         cx.close()
-        self.cx = self.psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True)
+        self.cx = self.psycopg.connect(
+            host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True
+        )
         self.cx.execute(self._ddl())
 
     def prepare_rows(self, prep, run_dir):
-        return [(i, share, data.flat_text(t, x)) for i, share, t, x in prep] if self.config == "aligned" else [(i, share, t, x) for i, share, t, x in prep]
+        return (
+            [(i, share, data.flat_text(t, x)) for i, share, t, x in prep]
+            if self.config == "aligned"
+            else [(i, share, t, x) for i, share, t, x in prep]
+        )
 
     def ingest_rows(self, rows, run_dir):
         """The documented bulk path, `COPY FROM STDIN`; then the index step: the generated `tsvector` column and the GIN index."""
@@ -706,7 +796,10 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
             "path": "`COPY FROM STDIN`, then a generated tsvector column and a GIN index",
             "load_s": t1 - t0,
             "index_build_s": t2 - t1,
-            "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()},
+            "load_durability": {
+                "requested": f"none (bulk path); the engine is configured {self.durability}",
+                **self.durability_readback(),
+            },
         }
 
     def finish_store(self):
@@ -730,7 +823,11 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
         return int(self.cx.execute("SELECT count(*) FROM docs").fetchone()[0])
 
     def digest(self):
-        flat = "contents" if self.config == "aligned" else "CASE WHEN title = '' THEN text ELSE title || chr(10) || text END"
+        flat = (
+            "contents"
+            if self.config == "aligned"
+            else "CASE WHEN title = '' THEN text ELSE title || chr(10) || text END"
+        )
         return data.table_digest(self.cx.execute(f"SELECT id, share, {flat} FROM docs").fetchall())
 
     def durability_readback(self):
@@ -753,7 +850,9 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
         before = read()
         for d in docs:
             self.commit_probe(d)
-        time.sleep(1.5)  # the wal writer's own fsyncs of the window (the class `bounded`) reach the shared statistics within a second
+        time.sleep(
+            1.5
+        )  # the wal writer's own fsyncs of the window (the class `bounded`) reach the shared statistics within a second
         return {
             "calls": read() - before,
             "commits": len(docs),
@@ -786,7 +885,10 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
             return {"ids": [], "total": None}
         where, params = self._where(b)
         q = f"to_tsquery('{self.regconfig}', %s)"
-        rows = self.cx.execute(f"SELECT id FROM docs WHERE {where} ORDER BY ts_rank(tsv, {q}) DESC, id LIMIT %s", (*params, self._tsq(b), k)).fetchall()
+        rows = self.cx.execute(
+            f"SELECT id FROM docs WHERE {where} ORDER BY ts_rank(tsv, {q}) DESC, id LIMIT %s",
+            (*params, self._tsq(b), k),
+        ).fetchall()
         return {"ids": [r[0] for r in rows], "total": None}
 
     def q_term(self, b):
@@ -813,7 +915,11 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
 
     # writes -----------------------------------------------------------
     def _doc_row(self, d):
-        return (d["id"], d["share"], data.flat_text(d["title"], d["text"])) if self.config == "aligned" else (d["id"], d["share"], d["title"], d["text"])
+        return (
+            (d["id"], d["share"], data.flat_text(d["title"], d["text"]))
+            if self.config == "aligned"
+            else (d["id"], d["share"], d["title"], d["text"])
+        )
 
     def _insert_sql(self):
         return (
@@ -827,7 +933,9 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
             cur.executemany(self._insert_sql(), [self._doc_row(d) for d in docs])
 
     def insert_one(self, doc):
-        self.cx.execute(self._insert_sql(), self._doc_row(doc))  # autocommit: one commit per document, in the engine's class
+        self.cx.execute(
+            self._insert_sql(), self._doc_row(doc)
+        )  # autocommit: one commit per document, in the engine's class
 
     def vector_top(self, qvec, k):
         raise NotImplementedError(
@@ -848,7 +956,8 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
 
 # server 9.5.4 by digest: the pin of the other lanes and of the durability audit (COMPARATORS.md); the same value as the document lanes' class
 ES_IMAGE = os.environ.get(
-    "TEXTLANE_ES_IMAGE", "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420"
+    "TEXTLANE_ES_IMAGE",
+    "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420",
 )
 ES_INDEX = "docs"
 ES_DATA = "/usr/share/elasticsearch/data"
@@ -888,11 +997,23 @@ class TextElasticsearch(TextMixin, tl.Engine):
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
-        self.config, self.dataset, self.store_dir, self._loaded, self.run_vol, self.es = config, dataset, None, False, None, None
+        self.config, self.dataset, self.store_dir, self._loaded, self.run_vol, self.es = (
+            config,
+            dataset,
+            None,
+            False,
+            None,
+            None,
+        )
 
     def _index_body(self, refresh):
         props = {"id": {"type": "keyword"}, "share": {"type": "integer"}}
-        settings = {"number_of_shards": 1, "number_of_replicas": 0, "refresh_interval": "-1" if refresh is False else "1s", **self.CLASS_SETTINGS[bc.BOUNDED]}
+        settings = {
+            "number_of_shards": 1,
+            "number_of_replicas": 0,
+            "refresh_interval": "-1" if refresh is False else "1s",
+            **self.CLASS_SETTINGS[bc.BOUNDED],
+        }
         if self.config == "aligned":
             props["contents"] = {"type": "text", "analyzer": "aligned"}
             settings["analysis"] = {
@@ -957,7 +1078,10 @@ class TextElasticsearch(TextMixin, tl.Engine):
                 break
             except Exception:
                 if time.time() > deadline:
-                    raise RuntimeError("elasticsearch did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "elasticsearch did not start: "
+                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(1)
         self.port, self.es, self.cx = port, es, es
         return es
@@ -1008,7 +1132,9 @@ class TextElasticsearch(TextMixin, tl.Engine):
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         es = self._start(self.run_vol)
         es.cluster.health(index=ES_INDEX, wait_for_status="green", timeout="120s")
-        es.indices.put_settings(index=ES_INDEX, settings=dict(self.CLASS_SETTINGS[self.durability]))  # the class, set explicitly and read back by `settings()`
+        es.indices.put_settings(
+            index=ES_INDEX, settings=dict(self.CLASS_SETTINGS[self.durability])
+        )  # the class, set explicitly and read back by `settings()`
 
     def close(self):
         try:
@@ -1039,7 +1165,15 @@ class TextElasticsearch(TextMixin, tl.Engine):
     def settings(self):
         s = self.es.indices.get_settings(index=ES_INDEX, flat_settings=True, include_defaults=True)[ES_INDEX]
         flat = {**s.get("defaults", {}), **s.get("settings", {})}
-        return {k: flat.get(k) for k in ("index.translog.durability", "index.translog.sync_interval", "index.number_of_shards", "index.number_of_replicas")}
+        return {
+            k: flat.get(k)
+            for k in (
+                "index.translog.durability",
+                "index.translog.sync_interval",
+                "index.number_of_shards",
+                "index.number_of_replicas",
+            )
+        }
 
     def expected_settings(self):
         return dict(self.CLASS_SETTINGS[self.durability])
@@ -1052,11 +1186,20 @@ class TextElasticsearch(TextMixin, tl.Engine):
         if getattr(getattr(exc, "meta", None), "status", None) != 400:
             return False
         kind = str(getattr(exc, "error", "")) + " " + str(getattr(exc, "body", ""))
-        return bool(re.search(r"\b(parsing_exception|x_content_parse_exception|illegal_argument_exception|query_shard_exception)\b", kind))
+        return bool(
+            re.search(
+                r"\b(parsing_exception|x_content_parse_exception|illegal_argument_exception|query_shard_exception)\b",
+                kind,
+            )
+        )
 
     # load -------------------------------------------------------------
     def prepare_rows(self, prep, run_dir):
-        return [(i, share, data.flat_text(t, x)) for i, share, t, x in prep] if self.config == "aligned" else [(i, share, t, x) for i, share, t, x in prep]
+        return (
+            [(i, share, data.flat_text(t, x)) for i, share, t, x in prep]
+            if self.config == "aligned"
+            else [(i, share, t, x) for i, share, t, x in prep]
+        )
 
     def _source(self, row):
         return (
@@ -1071,7 +1214,12 @@ class TextElasticsearch(TextMixin, tl.Engine):
         t0 = time.perf_counter()
         actions = ({"_index": ES_INDEX, "_id": r[0], "_source": self._source(r)} for r in rows)
         for ok, item in helpers.parallel_bulk(
-            self.es, actions, thread_count=ES_BULK_THREADS, chunk_size=ES_BULK_CHUNK, max_chunk_bytes=ES_BULK_BYTES, request_timeout=600
+            self.es,
+            actions,
+            thread_count=ES_BULK_THREADS,
+            chunk_size=ES_BULK_CHUNK,
+            max_chunk_bytes=ES_BULK_BYTES,
+            request_timeout=600,
         ):
             if not ok:
                 raise RuntimeError(f"bulk item failed: {item}")
@@ -1085,7 +1233,10 @@ class TextElasticsearch(TextMixin, tl.Engine):
             "path": "`parallel_bulk` (the `_bulk` API), refresh off during the load, then refresh, force-merge to one segment and flush",
             "load_s": t1 - t0,
             "index_build_s": t2 - t1,
-            "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()},
+            "load_durability": {
+                "requested": f"none (bulk path); the engine is configured {self.durability}",
+                **self.durability_readback(),
+            },
         }
 
     def finish_store(self):
@@ -1104,9 +1255,14 @@ class TextElasticsearch(TextMixin, tl.Engine):
     def digest(self):
         from elasticsearch import helpers
 
-        flat = (lambda s: s["contents"]) if self.config == "aligned" else (lambda s: s["title"] + "\n" + s["text"] if s["title"] else s["text"])
+        flat = (
+            (lambda s: s["contents"])
+            if self.config == "aligned"
+            else (lambda s: s["title"] + "\n" + s["text"] if s["title"] else s["text"])
+        )
         return data.table_digest(
-            (h["_source"]["id"], h["_source"]["share"], flat(h["_source"])) for h in helpers.scan(self.es, index=ES_INDEX, query={"query": {"match_all": {}}})
+            (h["_source"]["id"], h["_source"]["share"], flat(h["_source"]))
+            for h in helpers.scan(self.es, index=ES_INDEX, query={"query": {"match_all": {}}})
         )
 
     # queries ----------------------------------------------------------
@@ -1138,7 +1294,10 @@ class TextElasticsearch(TextMixin, tl.Engine):
             docvalue_fields=["id"],
             track_total_hits=bool(total),
         )
-        return {"ids": [h["fields"]["id"][0] for h in r["hits"]["hits"]], "total": int(r["hits"]["total"]["value"]) if total else None}
+        return {
+            "ids": [h["fields"]["id"][0] for h in r["hits"]["hits"]],
+            "total": int(r["hits"]["total"]["value"]) if total else None,
+        }
 
     def q_term(self, b):
         return self._top(b, b["k"])
@@ -1156,16 +1315,26 @@ class TextElasticsearch(TextMixin, tl.Engine):
 
         if not b["terms"]:
             return []
-        return [h["_id"] for h in helpers.scan(self.es, index=ES_INDEX, query={"query": self._query(b), "_source": False})]
+        return [
+            h["_id"] for h in helpers.scan(self.es, index=ES_INDEX, query={"query": self._query(b), "_source": False})
+        ]
 
     # writes -----------------------------------------------------------
     def insert_batch(self, docs):
         from elasticsearch import helpers
 
-        helpers.bulk(self.es, ({"_index": ES_INDEX, "_id": d["id"], "_source": self._source(self._doc_row(d))} for d in docs), refresh=False)
+        helpers.bulk(
+            self.es,
+            ({"_index": ES_INDEX, "_id": d["id"], "_source": self._source(self._doc_row(d))} for d in docs),
+            refresh=False,
+        )
 
     def _doc_row(self, d):
-        return (d["id"], d["share"], data.flat_text(d["title"], d["text"])) if self.config == "aligned" else (d["id"], d["share"], d["title"], d["text"])
+        return (
+            (d["id"], d["share"], data.flat_text(d["title"], d["text"]))
+            if self.config == "aligned"
+            else (d["id"], d["share"], d["title"], d["text"])
+        )
 
     def insert_one(self, doc):
         self.es.index(
@@ -1182,11 +1351,23 @@ class TextElasticsearch(TextMixin, tl.Engine):
         if getattr(self, "_vec_dim", None) == dim:
             return
         self.es.indices.put_mapping(
-            index=ES_INDEX, properties={"vec": {"type": "dense_vector", "dims": dim, "index": True, "similarity": "cosine", "index_options": {"type": "hnsw"}}}
+            index=ES_INDEX,
+            properties={
+                "vec": {
+                    "type": "dense_vector",
+                    "dims": dim,
+                    "index": True,
+                    "similarity": "cosine",
+                    "index_options": {"type": "hnsw"},
+                }
+            },
         )
         helpers.bulk(
             self.es,
-            ({"_op_type": "update", "_index": ES_INDEX, "_id": i, "doc": {"vec": [float(x) for x in row]}} for i, row in zip(ids, matrix)),
+            (
+                {"_op_type": "update", "_index": ES_INDEX, "_id": i, "doc": {"vec": [float(x) for x in row]}}
+                for i, row in zip(ids, matrix)
+            ),
             refresh=False,
         )
         self.es.indices.refresh(index=ES_INDEX)
@@ -1197,14 +1378,23 @@ class TextElasticsearch(TextMixin, tl.Engine):
         least 100, the vendor's own guidance for a recall near the exact answer; the cell compares the set with the brute-force top k."""
         r = self.es.search(
             index=ES_INDEX,
-            knn={"field": "vec", "query_vector": [float(x) for x in qvec], "k": k, "num_candidates": min(10000, max(100, 10 * k))},
+            knn={
+                "field": "vec",
+                "query_vector": [float(x) for x in qvec],
+                "k": k,
+                "num_candidates": min(10000, max(100, 10 * k)),
+            },
             size=k,
             source=False,
         )
         return [h["_id"] for h in r["hits"]["hits"]]
 
     def cap_bm25_params(self):
-        body = {"similarity": {"default": {"type": "BM25", "k1": 0.9, "b": 0.4}}, "number_of_shards": 1, "number_of_replicas": 0}
+        body = {
+            "similarity": {"default": {"type": "BM25", "k1": 0.9, "b": 0.4}},
+            "number_of_shards": 1,
+            "number_of_replicas": 0,
+        }
         self.es.indices.create(index="probe_bm25", settings=body)
         try:
             got = self.es.indices.get_settings(index="probe_bm25", flat_settings=True)["probe_bm25"]["settings"]
@@ -1322,7 +1512,11 @@ class TextCrateDB(TextMixin, tc.CrateEngine):
 
     def _set_class(self):
         want = self.CLASS_SETTINGS[self.durability]
-        sync = f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'" if "translog.sync_interval_ms" in want else ""
+        sync = (
+            f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'"
+            if "translog.sync_interval_ms" in want
+            else ""
+        )
         self.cur.execute(
             f"ALTER TABLE docs SET (\"translog.durability\" = '{want['translog.durability']}'{sync})"
         )  # the class, set explicitly and read back by `settings()`
@@ -1357,7 +1551,12 @@ class TextCrateDB(TextMixin, tc.CrateEngine):
             "WHERE table_schema = 'doc' AND table_name = 'docs'"
         )
         d, sync, shards, reps = self.cur.fetchall()[0]
-        return {"translog.durability": d, "translog.sync_interval_ms": int(sync) if sync is not None else None, "shards": shards, "replicas": str(reps)}
+        return {
+            "translog.durability": d,
+            "translog.sync_interval_ms": int(sync) if sync is not None else None,
+            "shards": shards,
+            "replicas": str(reps),
+        }
 
     def expected_settings(self):
         return dict(self.CLASS_SETTINGS[self.durability])
@@ -1368,7 +1567,11 @@ class TextCrateDB(TextMixin, tc.CrateEngine):
 
     # load -------------------------------------------------------------
     def prepare_rows(self, prep, run_dir):
-        return [(i, share, data.flat_text(t, x)) for i, share, t, x in prep] if self.config == "aligned" else [(i, share, t, x) for i, share, t, x in prep]
+        return (
+            [(i, share, data.flat_text(t, x)) for i, share, t, x in prep]
+            if self.config == "aligned"
+            else [(i, share, t, x) for i, share, t, x in prep]
+        )
 
     def _insert_sql(self):
         return (
@@ -1392,14 +1595,19 @@ class TextCrateDB(TextMixin, tc.CrateEngine):
             "path": "the client's bulk insert (`executemany`), refresh off during the load, then refresh, `OPTIMIZE` to one segment and `ANALYZE`",
             "load_s": t1 - t0,
             "index_build_s": t2 - t1,
-            "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()},
+            "load_durability": {
+                "requested": f"none (bulk path); the engine is configured {self.durability}",
+                **self.durability_readback(),
+            },
         }
 
     def finish_store(self):
         self._loaded = True
 
     def store_bytes(self):
-        self.cur.execute("SELECT coalesce(sum(size), 0) FROM sys.shards WHERE schema_name = 'doc' AND table_name = 'docs' AND \"primary\"")
+        self.cur.execute(
+            "SELECT coalesce(sum(size), 0) FROM sys.shards WHERE schema_name = 'doc' AND table_name = 'docs' AND \"primary\""
+        )
         return int(self.cur.fetchall()[0][0])
 
     def settle(self):
@@ -1440,7 +1648,11 @@ class TextCrateDB(TextMixin, tc.CrateEngine):
         elif op == "prefix":
             using = "USING phrase_prefix"
         elif op == "and":
-            using = "USING best_fields WITH (operator = 'and')" if len(cols) == 1 else "USING cross_fields WITH (operator = 'and')"
+            using = (
+                "USING best_fields WITH (operator = 'and')"
+                if len(cols) == 1
+                else "USING cross_fields WITH (operator = 'and')"
+            )
         else:
             using = "USING best_fields WITH (operator = 'or')"
         sql, params = f"MATCH({target}, ?) {using}", [" ".join(b["terms"])]
@@ -1482,7 +1694,11 @@ class TextCrateDB(TextMixin, tc.CrateEngine):
 
     # writes -----------------------------------------------------------
     def _doc_row(self, d):
-        return (d["id"], d["share"], data.flat_text(d["title"], d["text"])) if self.config == "aligned" else (d["id"], d["share"], d["title"], d["text"])
+        return (
+            (d["id"], d["share"], data.flat_text(d["title"], d["text"]))
+            if self.config == "aligned"
+            else (d["id"], d["share"], d["title"], d["text"])
+        )
 
     def insert_batch(self, docs):
         self.many(self._insert_sql(), [self._doc_row(d) for d in docs])
@@ -1505,7 +1721,8 @@ class TextCrateDB(TextMixin, tc.CrateEngine):
 
     def vector_top(self, qvec, k):
         self.cur.execute(
-            f"SELECT id FROM docs WHERE knn_match(vec, ?, ?) ORDER BY _score DESC, id LIMIT {int(k)}", ([float(x) for x in qvec], max(100, 10 * int(k)))
+            f"SELECT id FROM docs WHERE knn_match(vec, ?, ?) ORDER BY _score DESC, id LIMIT {int(k)}",
+            ([float(x) for x in qvec], max(100, 10 * int(k))),
         )
         return [r[0] for r in self.cur.fetchall()]
 
@@ -1558,7 +1775,14 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
-        self.config, self.dataset, self.store_dir, self._loaded, self.run_vol, self._vec_dim = config, dataset, None, False, None, None
+        self.config, self.dataset, self.store_dir, self._loaded, self.run_vol, self._vec_dim = (
+            config,
+            dataset,
+            None,
+            False,
+            None,
+            None,
+        )
 
     @classmethod
     def unavailable_reason(cls):
@@ -1569,7 +1793,9 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
 
     def open(self, store, run_dir, writable):
         if not self.fresh:
-            return ts.SurrealEngine.open(self, store, run_dir, writable)  # a copy of the loaded volume, started with the `sync` option of the class
+            return ts.SurrealEngine.open(
+                self, store, run_dir, writable
+            )  # a copy of the loaded volume, started with the `sync` option of the class
         os.makedirs(run_dir, exist_ok=True)
         self.store_dir = run_dir
         self.golden_vol = f"tl_sdb_golden_{tl.uuid.uuid4().hex[:8]}"
@@ -1633,7 +1859,10 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
             "path": f"`INSERT INTO docs $docs RETURN NONE`, {ts.BATCH} records per statement over the WebSocket RPC, then `DEFINE INDEX ... FULLTEXT ... CONCURRENTLY` polled until `ready`",
             "load_s": t1 - t0,
             "index_build_s": t2 - t1,
-            "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()},
+            "load_durability": {
+                "requested": f"none (bulk path); the engine is configured {self.durability}",
+                **self.durability_readback(),
+            },
         }
 
     def finish_store(self):
@@ -1641,7 +1870,19 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
 
     def store_bytes(self):
         r = tl._sh(
-            "docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "du", "-v", f"{self.golden_vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d"
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "--rm",
+            "--label",
+            tl.RUN_LABEL,
+            "--entrypoint",
+            "du",
+            "-v",
+            f"{self.golden_vol}:/d:ro",
+            tl.PG_IMAGE,
+            "-sb",
+            "/d",
         )
         return int(r.stdout.split()[0])
 
@@ -1658,7 +1899,14 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         while True:
             got = self._q(f"SELECT docid, share, {cols} FROM docs ORDER BY docid LIMIT {page} START {start}")
             rows += [
-                (r["docid"], r["share"], r["contents"] if self.config == "aligned" else data.flat_text(r.get("title", ""), r.get("text", ""))) for r in got
+                (
+                    r["docid"],
+                    r["share"],
+                    r["contents"]
+                    if self.config == "aligned"
+                    else data.flat_text(r.get("title", ""), r.get("text", "")),
+                )
+                for r in got
             ]
             if len(got) < page:
                 break
@@ -1678,7 +1926,10 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         if not b["terms"]:
             return {"ids": [], "total": None}
         sql, vars_ = self._where(b)
-        rows = self._q(f"SELECT docid, search::score(0) AS score FROM docs WHERE {sql} ORDER BY score DESC, docid LIMIT {int(k)}", vars_)
+        rows = self._q(
+            f"SELECT docid, search::score(0) AS score FROM docs WHERE {sql} ORDER BY score DESC, docid LIMIT {int(k)}",
+            vars_,
+        )
         return {"ids": [r["docid"] for r in rows], "total": None}
 
     def q_term(self, b):
@@ -1717,7 +1968,12 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
     # writes -----------------------------------------------------------
     def _doc(self, d):
         if self.config == "aligned":
-            return {"id": d["id"], "docid": d["id"], "share": d["share"], "contents": data.flat_text(d["title"], d["text"])}
+            return {
+                "id": d["id"],
+                "docid": d["id"],
+                "share": d["share"],
+                "contents": data.flat_text(d["title"], d["text"]),
+            }
         return {"id": d["id"], "docid": d["id"], "share": d["share"], "title": d["title"], "text": d["text"]}
 
     def insert_batch(self, docs):
@@ -1734,7 +1990,9 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
             return
         for i in range(0, len(ids), 500):
             rows = [{"id": d, "v": [float(x) for x in v]} for d, v in zip(ids[i : i + 500], matrix[i : i + 500])]
-            self._q("FOR $r IN $rows { UPDATE type::record('docs', $r.id) SET vec = $r.v RETURN NONE; }", {"rows": rows})
+            self._q(
+                "FOR $r IN $rows { UPDATE type::record('docs', $r.id) SET vec = $r.v RETURN NONE; }", {"rows": rows}
+            )
         self._q(f"DEFINE INDEX hv ON docs FIELDS vec HNSW DIMENSION {dim} DIST COSINE CONCURRENTLY")
         self._await_index("hv")
         self._vec_dim = dim
@@ -1795,7 +2053,13 @@ class ArcadeTextSql:
     def prepare_rows(self, prep, run_dir):
         if self.config == "aligned":
             return [
-                {"id": i, "share": share, "contents": data.flat_text(t, x), "tokens": " ".join(data.tokenize(data.flat_text(t, x)))} for i, share, t, x in prep
+                {
+                    "id": i,
+                    "share": share,
+                    "contents": data.flat_text(t, x),
+                    "tokens": " ".join(data.tokenize(data.flat_text(t, x))),
+                }
+                for i, share, t, x in prep
             ]
         return [{"id": i, "share": share, "title": t, "text": x} for i, share, t, x in prep]
 
@@ -1916,7 +2180,9 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
         try:
             md.version("arcadedb-jvm")
         except md.PackageNotFoundError:
-            return "the arcadedb-jvm package is not installed in this environment (install it with `uv add arcadedb-jvm`)"
+            return (
+                "the arcadedb-jvm package is not installed in this environment (install it with `uv add arcadedb-jvm`)"
+            )
         return None
 
     _jvm_started = False  # the JVM arguments and the heap are fixed by the first database of the process
@@ -1977,7 +2243,10 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
             "path": "`insert_many(parallel=True)` batches of 5,000 (the engine's batch insert API), then `CREATE INDEX ... FULL_TEXT` on the loaded type",
             "load_s": t1 - t0,
             "index_build_s": t2 - t1,
-            "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()},
+            "load_durability": {
+                "requested": f"none (bulk path); the engine is configured {self.durability}",
+                **self.durability_readback(),
+            },
         }
 
     def finish_store(self):
@@ -1990,10 +2259,14 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
         return int(self.db.query("sql", "SELECT count(*) AS n FROM docs").to_list()[0]["n"])
 
     def digest(self):
-        rows = self.db.query("sql", "SELECT id, share, " + ("contents" if self.config == "aligned" else "title, text") + " FROM docs").to_list()
+        rows = self.db.query(
+            "sql", "SELECT id, share, " + ("contents" if self.config == "aligned" else "title, text") + " FROM docs"
+        ).to_list()
         if self.config == "aligned":
             return data.table_digest([(r["id"], r["share"], r["contents"]) for r in rows])
-        return data.table_digest([(r["id"], r["share"], (r["title"] + "\n" + r["text"]) if r["title"] else r["text"]) for r in rows])
+        return data.table_digest(
+            [(r["id"], r["share"], (r["title"] + "\n" + r["text"]) if r["title"] else r["text"]) for r in rows]
+        )
 
     # writes -----------------------------------------------------------
     def insert_batch(self, docs):
@@ -2002,7 +2275,9 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
                 self.db.command("sql", self._insert_sql(), *self._doc_row(d))
 
     def insert_one(self, doc):
-        with self.db.transaction():  # one commit per document, in the engine's class; searchable at commit, T09 polls for it
+        with (
+            self.db.transaction()
+        ):  # one commit per document, in the engine's class; searchable at commit, T09 polls for it
             self.db.command("sql", self._insert_sql(), *self._doc_row(doc))
 
     def attach_vectors(self, ids, matrix):
@@ -2019,7 +2294,9 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
                 for j in range(i, min(i + 2000, len(ids))):
                     row = [float(x) for x in matrix[j]]
                     self.db.command("sql", "UPDATE docs SET vec = ? WHERE id = ?", conv(row) if conv else row, ids[j])
-        self.db.command("sql", f'CREATE INDEX ON docs (vec) LSM_VECTOR METADATA {{ "dimensions": {dim}, "similarity": "COSINE" }}')
+        self.db.command(
+            "sql", f'CREATE INDEX ON docs (vec) LSM_VECTOR METADATA {{ "dimensions": {dim}, "similarity": "COSINE" }}'
+        )
         self._vec_dim = dim
 
     def vector_top(self, qvec, k):
@@ -2219,7 +2496,19 @@ class TextNeo4j(TextMixin, tl.Engine):
 
     def store_bytes(self):
         r = tl._sh(
-            "docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "du", "-v", f"{self.volume}:/d:ro", tl.PG_IMAGE, "-sb", "/d"
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "--rm",
+            "--label",
+            tl.RUN_LABEL,
+            "--entrypoint",
+            "du",
+            "-v",
+            f"{self.volume}:/d:ro",
+            tl.PG_IMAGE,
+            "-sb",
+            "/d",
         )
         return int(r.stdout.split()[0])
 
@@ -2258,7 +2547,9 @@ class TextNeo4j(TextMixin, tl.Engine):
         else:
             call, params = self._call(b, k)
             where = ""
-        rows = self._run(f"{call}{where} RETURN node.docid AS id, score ORDER BY score DESC, id LIMIT {int(k)}", **params)
+        rows = self._run(
+            f"{call}{where} RETURN node.docid AS id, score ORDER BY score DESC, id LIMIT {int(k)}", **params
+        )
         return {"ids": [r["id"] for r in rows], "total": None}
 
     def q_term(self, b):
@@ -2291,7 +2582,9 @@ class TextNeo4j(TextMixin, tl.Engine):
         self._run(self._create(), rows=[self._doc(d) for d in docs])
 
     def insert_one(self, doc):
-        self._run(self._create(), rows=[self._doc(doc)])  # one autocommit transaction, in the index at commit (not eventually consistent)
+        self._run(
+            self._create(), rows=[self._doc(doc)]
+        )  # one autocommit transaction, in the index at commit (not eventually consistent)
 
     def attach_vectors(self, ids, matrix):
         """The vector side of T08: a property `vec` set by `docid` (a uniqueness constraint gives the lookup an index), a vector index (cosine, quantization `NONE`, search expansion 1.0, set
@@ -2310,8 +2603,13 @@ class TextNeo4j(TextMixin, tl.Engine):
             "`vector.quantization.type`: 'NONE', `vector.default_search_expansion_factor`: 1.0}}"
         )
         self._run("CALL db.awaitIndexes(3600)")
-        cfg = self._run("SHOW VECTOR INDEXES YIELD name, options WHERE name = 'hv' RETURN options.indexConfig AS c")[0]["c"]
-        if cfg.get("vector.quantization.type") != "NONE" or float(cfg.get("vector.default_search_expansion_factor") or 0) != 1.0:
+        cfg = self._run("SHOW VECTOR INDEXES YIELD name, options WHERE name = 'hv' RETURN options.indexConfig AS c")[0][
+            "c"
+        ]
+        if (
+            cfg.get("vector.quantization.type") != "NONE"
+            or float(cfg.get("vector.default_search_expansion_factor") or 0) != 1.0
+        ):
             raise RuntimeError(f"the vector index was read back as {cfg}, not quantization NONE and expansion 1.0")
         self._vec_dim = dim
 
@@ -2330,9 +2628,13 @@ class TextNeo4j(TextMixin, tl.Engine):
         try:
             self._run(stmt)
         except Exception as e:  # noqa: BLE001
-            raise NotImplementedError(f"the pinned version refuses the options: {type(e).__name__}: {str(e)[:200]} ({self.DOC})")
+            raise NotImplementedError(
+                f"the pinned version refuses the options: {type(e).__name__}: {str(e)[:200]} ({self.DOC})"
+            )
         try:
-            cfg = self._run("SHOW FULLTEXT INDEXES YIELD name, options WHERE name = 'capprobe' RETURN options.indexConfig AS c")[0]["c"]
+            cfg = self._run(
+                "SHOW FULLTEXT INDEXES YIELD name, options WHERE name = 'capprobe' RETURN options.indexConfig AS c"
+            )[0]["c"]
         finally:
             self._run("DROP INDEX capprobe IF EXISTS")
         if "fulltext.bm25.k1" not in cfg:
@@ -2342,7 +2644,9 @@ class TextNeo4j(TextMixin, tl.Engine):
         return stmt
 
     def cap_analyzer_choice(self):
-        rows = self._run("CALL db.index.fulltext.listAvailableAnalyzers() YIELD analyzer RETURN collect(analyzer) AS a")[0]["a"]
+        rows = self._run(
+            "CALL db.index.fulltext.listAvailableAnalyzers() YIELD analyzer RETURN collect(analyzer) AS a"
+        )[0]["a"]
         return (
             "CREATE FULLTEXT INDEX ... OPTIONS {indexConfig: {`fulltext.analyzer`: <name>}} with a name from `db.index.fulltext.listAvailableAnalyzers()`: "
             + ", ".join(sorted(rows))
@@ -2403,7 +2707,15 @@ class TextArango(TextMixin, tar.ArangoEngine):
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
-        self.config, self.dataset, self.store_dir, self._loaded, self.run_vol, self._vec_dim, self.golden_vol = config, dataset, None, False, None, None, None
+        self.config, self.dataset, self.store_dir, self._loaded, self.run_vol, self._vec_dim, self.golden_vol = (
+            config,
+            dataset,
+            None,
+            False,
+            None,
+            None,
+            None,
+        )
         self.cname = None
 
     @classmethod
@@ -2480,7 +2792,9 @@ class TextArango(TextMixin, tar.ArangoEngine):
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
         self._connect()
-        self.db.collection("docs").configure(sync=self._sync())  # the class, set explicitly on the clone and read back by `settings()`
+        self.db.collection("docs").configure(
+            sync=self._sync()
+        )  # the class, set explicitly on the clone and read back by `settings()`
         self.settle()  # the view of the copy opens and catches up before any query
 
     def close(self):
@@ -2512,7 +2826,10 @@ class TextArango(TextMixin, tar.ArangoEngine):
 
     def settings(self):
         o = self._options()
-        return {"waitForSync": bool(self.db.collection("docs").properties().get("sync")), "rocksdb.sync-interval": o.get("rocksdb.sync-interval")}
+        return {
+            "waitForSync": bool(self.db.collection("docs").properties().get("sync")),
+            "rocksdb.sync-interval": o.get("rocksdb.sync-interval"),
+        }
 
     settings_ok = tl.Engine.settings_ok
 
@@ -2545,9 +2862,14 @@ class TextArango(TextMixin, tar.ArangoEngine):
         col = self.db.collection("docs")
         t0 = time.perf_counter()
         for i in range(0, len(rows), self.BATCH):
-            ac.imported(col.import_bulk(rows[i : i + self.BATCH], halt_on_error=True, details=False, sync=self._sync()), len(rows[i : i + self.BATCH]))
+            ac.imported(
+                col.import_bulk(rows[i : i + self.BATCH], halt_on_error=True, details=False, sync=self._sync()),
+                len(rows[i : i + self.BATCH]),
+            )
         t1 = time.perf_counter()
-        col.add_persistent_index(fields=["docid"], name="ix_docid")  # the vector side finds a document by its id; the digest sorts by it
+        col.add_persistent_index(
+            fields=["docid"], name="ix_docid"
+        )  # the vector side finds a document by its id; the digest sorts by it
         self._create_view()
         self.settle()
         t2 = time.perf_counter()
@@ -2555,7 +2877,10 @@ class TextArango(TextMixin, tar.ArangoEngine):
             "path": f"`POST /_api/import` through `import_bulk`, {self.BATCH} documents per call, `waitForSync` as the class, then a persistent index on `docid` and the `arangosearch` view, waited for with `OPTIONS {{waitForSync: true}}`",
             "load_s": t1 - t0,
             "index_build_s": t2 - t1,
-            "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()},
+            "load_durability": {
+                "requested": f"none (bulk path); the engine is configured {self.durability}",
+                **self.durability_readback(),
+            },
         }
 
     def finish_store(self):
@@ -2563,7 +2888,19 @@ class TextArango(TextMixin, tar.ArangoEngine):
 
     def store_bytes(self):
         r = tl._sh(
-            "docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "du", "-v", f"{self.golden_vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d"
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "--rm",
+            "--label",
+            tl.RUN_LABEL,
+            "--entrypoint",
+            "du",
+            "-v",
+            f"{self.golden_vol}:/d:ro",
+            tl.PG_IMAGE,
+            "-sb",
+            "/d",
         )
         return int(r.stdout.split()[0])
 
@@ -2610,7 +2947,10 @@ class TextArango(TextMixin, tar.ArangoEngine):
         if not b["terms"]:
             return {"ids": [], "total": None}
         search, bind, flt = self._search(b)
-        rows = self.aql(f"FOR d IN {self.VIEW} {search}{flt} LET s = BM25(d, 1.2, 0.75) SORT s DESC, d.docid LIMIT {int(k)} RETURN d.docid", **bind)
+        rows = self.aql(
+            f"FOR d IN {self.VIEW} {search}{flt} LET s = BM25(d, 1.2, 0.75) SORT s DESC, d.docid LIMIT {int(k)} RETURN d.docid",
+            **bind,
+        )
         return {"ids": rows, "total": None}
 
     def q_term(self, b):
@@ -2637,7 +2977,9 @@ class TextArango(TextMixin, tar.ArangoEngine):
 
     # writes -----------------------------------------------------------
     def insert_batch(self, docs):
-        self.db.collection("docs").insert_many([self._doc(d["id"], d["share"], d["title"], d["text"]) for d in docs], silent=True)
+        self.db.collection("docs").insert_many(
+            [self._doc(d["id"], d["share"], d["title"], d["text"]) for d in docs], silent=True
+        )
 
     def insert_one(self, doc):
         self.db.collection("docs").insert(
@@ -2655,9 +2997,16 @@ class TextArango(TextMixin, tar.ArangoEngine):
             self.aql("FOR r IN @rows FOR d IN docs FILTER d.docid == r.id UPDATE d WITH {vec: r.v} IN docs", rows=rows)
         self.nlists = max(1, min(len(ids), max(4, int(round(4 * math.sqrt(len(ids)))))))
         self.db.collection("docs").add_index(
-            {"type": "vector", "fields": ["vec"], "sparse": True, "params": {"metric": "cosine", "dimension": dim, "nLists": self.nlists}}
+            {
+                "type": "vector",
+                "fields": ["vec"],
+                "sparse": True,
+                "params": {"metric": "cosine", "dimension": dim, "nLists": self.nlists},
+            }
         )
-        idx = [i for i in self.db.collection("docs").indexes(with_hidden=True) if i.get("type") == "vector"]  # the hidden fields carry the training state
+        idx = [
+            i for i in self.db.collection("docs").indexes(with_hidden=True) if i.get("type") == "vector"
+        ]  # the hidden fields carry the training state
         if not idx or idx[0].get("training_state") != "ready":
             raise RuntimeError(f"the vector index is not ready: {idx}")
         self._vec_dim = dim
@@ -2679,9 +3028,13 @@ class TextArango(TextMixin, tar.ArangoEngine):
         q = np.asarray(qs, dtype=np.float32)
         q = q / np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-12)
         k = min(k, len(self.vec_ids))
-        rank = np.argsort(np.argsort(np.asarray(self.vec_ids)))  # the document-id order, the tie-break of the exact scan
+        rank = np.argsort(
+            np.argsort(np.asarray(self.vec_ids))
+        )  # the document-id order, the tie-break of the exact scan
         out = []
-        for i in range(0, len(q), 8):  # blocks of eight queries: the score matrix of a large corpus stays at a few hundred MB
+        for i in range(
+            0, len(q), 8
+        ):  # blocks of eight queries: the score matrix of a large corpus stays at a few hundred MB
             for row in q[i : i + 8] @ m.T:
                 out.append([self.vec_ids[j] for j in np.lexsort((rank, -row))[:k]])
         return out
@@ -2725,7 +3078,10 @@ class TextArango(TextMixin, tar.ArangoEngine):
         )
 
     def cap_bm25_params(self):
-        self.aql(f'FOR d IN {self.VIEW} SEARCH ANALYZER(d.{self.fields[0]} == @t, "{self.analyzer}") LET s = BM25(d, 0.9, 0.4) LIMIT 1 RETURN s', t="probe")
+        self.aql(
+            f'FOR d IN {self.VIEW} SEARCH ANALYZER(d.{self.fields[0]} == @t, "{self.analyzer}") LET s = BM25(d, 0.9, 0.4) LIMIT 1 RETURN s',
+            t="probe",
+        )
         return "BM25(d, k, b) takes k1 and b as arguments in the query (ArangoSearch functions, BM25); the query with 0.9 and 0.4 ran"
 
     def cap_analyzer_choice(self):
@@ -2767,11 +3123,29 @@ def _stub(name, klass, note=""):
     return type(
         "Stub_" + name,
         (StubEngine,),
-        {"name": name, "klass": klass, "reason": StubEngine.reason + (f" ({note})" if note else ""), "DESIGN_ROW": data.ENGINE_DESIGN_ROW[name]},
+        {
+            "name": name,
+            "klass": klass,
+            "reason": StubEngine.reason + (f" ({note})" if note else ""),
+            "DESIGN_ROW": data.ENGINE_DESIGN_ROW[name],
+        },
     )
 
 
-ENGINES = {c.name: c for c in (TextSQLite, TextDuckDB, TextPostgres, TextElasticsearch, TextCrateDB, TextSurreal, TextArcadeDB, TextNeo4j, TextArango)}
+ENGINES = {
+    c.name: c
+    for c in (
+        TextSQLite,
+        TextDuckDB,
+        TextPostgres,
+        TextElasticsearch,
+        TextCrateDB,
+        TextSurreal,
+        TextArcadeDB,
+        TextNeo4j,
+        TextArango,
+    )
+}
 STUBS = {n: _stub(n, k, note) for n, k, note in (("mongodb_search", "served", "Search through `mongot`"),)}
 
 # the engines whose classes are in their own files (they take `TextMixin` from this module, so they are imported here, after it exists)

@@ -184,7 +184,10 @@ class Base:
 
     def person_scan(self, id_from):
         """Untimed read-back of the persons the CRUD phases wrote."""
-        return self.run_cypher("MATCH (q:Person) WHERE q.id >= $f RETURN q.id AS id, q.name AS name, q.age AS age, q.city AS city", {"f": int(id_from)})
+        return self.run_cypher(
+            "MATCH (q:Person) WHERE q.id >= $f RETURN q.id AS id, q.name AS name, q.age AS age, q.city AS city",
+            {"f": int(id_from)},
+        )
 
     def edge_scan(self, id_from):
         """Untimed read-back of the KNOWS edges into the persons the write phase created (row 58): one per
@@ -224,7 +227,9 @@ class ArcadeGraphEmbedded(Base):
         """The index kinds the engine built (CAMPAIGN 7 row 68): Person's, and the message
         half's once build_messages() has made them. Asked after the build and outside every
         timer; the lane puts it on the row as `index_kinds`."""
-        return bench_common.arcadedb_index_readback(lambda: self.db.query("sql", "SELECT FROM schema:indexes").to_list())
+        return bench_common.arcadedb_index_readback(
+            lambda: self.db.query("sql", "SELECT FROM schema:indexes").to_list()
+        )
 
     def connect(self):
         import _arcadedb_import
@@ -265,7 +270,9 @@ class ArcadeGraphEmbedded(Base):
 
         arcadedb = _arcadedb_import.load()
         heap = os.environ.get("ARCADEDB_HEAP", "4g")
-        self.db = arcadedb.open_database(bench_common.workdir_path("l2_arcade"), jvm_kwargs={"heap_size": heap, "jvm_args": None})
+        self.db = arcadedb.open_database(
+            bench_common.workdir_path("l2_arcade"), jvm_kwargs={"heap_size": heap, "jvm_args": None}
+        )
 
     def build(self, n_persons):
         # ArcadeDB's bulk graph path at the maintainers' recommended crash-safe
@@ -287,7 +294,10 @@ class ArcadeGraphEmbedded(Base):
             for s in range(0, len(edges), INGEST_BATCH):
                 chunk = edges[s : s + INGEST_BATCH]
                 gb.new_edges(
-                    [self._person_rid[a] for a, _, _ in chunk], "KNOWS", [self._person_rid[b] for _, b, _ in chunk], [{"since": since} for _, _, since in chunk]
+                    [self._person_rid[a] for a, _, _ in chunk],
+                    "KNOWS",
+                    [self._person_rid[b] for _, b, _ in chunk],
+                    [{"since": since} for _, _, since in chunk],
                 )
 
     # MESSAGE-HALF SCHEMA, shared by both ArcadeDB arms. Message is an abstract
@@ -298,7 +308,18 @@ class ArcadeGraphEmbedded(Base):
     # analytics questions never read a message property. The Graph Analytical
     # View stays over Person and KNOWS: the five projection questions traverse
     # nothing else, and LSQB's nine reach labels the view does not carry.
-    MSG_EDGE_TYPES = ("IS_LOCATED_IN", "IS_PART_OF", "HAS_MEMBER", "CONTAINER_OF", "REPLY_OF", "HAS_TAG", "HAS_TYPE", "HAS_CREATOR", "LIKES", "HAS_INTEREST")
+    MSG_EDGE_TYPES = (
+        "IS_LOCATED_IN",
+        "IS_PART_OF",
+        "HAS_MEMBER",
+        "CONTAINER_OF",
+        "REPLY_OF",
+        "HAS_TAG",
+        "HAS_TYPE",
+        "HAS_CREATOR",
+        "LIKES",
+        "HAS_INTEREST",
+    )
 
     # THE VIEW COVERS EVERY VERTEX AND EDGE TYPE OF THE LOADED GRAPH (CAMPAIGN section 7 row 61,
     # DECISIONS #154 item 3, BUGS F174). ArcadeDB's planner uses a Graph Analytical View only when the view
@@ -326,7 +347,9 @@ class ArcadeGraphEmbedded(Base):
 
         release = bench_common.engine_release(self.version)
         if release is None:
-            raise RuntimeError(f"cannot choose the view's vertex types: the engine version {self.version!r} carries no release number")
+            raise RuntimeError(
+                f"cannot choose the view's vertex types: the engine version {self.version!r} carries no release number"
+            )
         vertices = ["Person"] + list(_ldbc.MSG_VERTEX_LABELS)
         if release >= bench_common.GAV_SUPERTYPE_LISTED_FROM:
             vertices.insert(1, "Message")
@@ -343,7 +366,9 @@ class ArcadeGraphEmbedded(Base):
         v, e = self._gav_types()
         got_v, got_e = _name_list(report_rows, "vertexTypes"), _name_list(report_rows, "edgeTypes")
         if set(got_v) != set(v) or set(got_e) != set(e):
-            raise RuntimeError(f"the view covers vertex types {got_v} and edge types {got_e}, not the {v} and {e} the statement named")
+            raise RuntimeError(
+                f"the view covers vertex types {got_v} and edge types {got_e}, not the {v} and {e} the statement named"
+            )
         self.gav_types = f"vertex: {', '.join(got_v)}; edge: {', '.join(got_e)}"
 
     def _msg_schema_ddl(self):
@@ -428,7 +453,9 @@ class ArcadeGraphEmbedded(Base):
         self.db.command("sql", self._gav_ddl())
         t0 = time.time()
         while time.time() - t0 < GAV_TIMEOUT_S:
-            rows = self.db.query("sql", "SELECT FROM schema:graphAnalyticalViews WHERE name = ?", GAV_NAME).to_json_list()
+            rows = self.db.query(
+                "sql", "SELECT FROM schema:graphAnalyticalViews WHERE name = ?", GAV_NAME
+            ).to_json_list()
             status = rows[0].get("status") if rows else None
             if status == "READY":
                 self.gav_build_s = round(time.perf_counter() - _gav_t0, 3)
@@ -465,7 +492,9 @@ class ArcadeGraphServer(ArcadeGraphEmbedded):
     durability = bench_common.DURABILITY_ARCADEDB
 
     def connect(self):
-        self.durability = bench_common.at_class(bench_common.DURABILITY_ARCADEDB) + bench_common.ARCADE_SERVER_DURABILITY_NOTE
+        self.durability = (
+            bench_common.at_class(bench_common.DURABILITY_ARCADEDB) + bench_common.ARCADE_SERVER_DURABILITY_NOTE
+        )
         import lean_http
 
         self.rq = lean_http.Session()
@@ -522,7 +551,12 @@ class ArcadeGraphServer(ArcadeGraphEmbedded):
             if buf:
                 yield ("\n".join(buf) + "\n").encode()
 
-        r = self.rq.post(f"{self.base}/batch/bench?{query}", data=body(), headers={"Content-Type": "application/x-ndjson"}, timeout=36000)
+        r = self.rq.post(
+            f"{self.base}/batch/bench?{query}",
+            data=body(),
+            headers={"Content-Type": "application/x-ndjson"},
+            timeout=36000,
+        )
         r.raise_for_status()
         return r.json()
 
@@ -538,9 +572,21 @@ class ArcadeGraphServer(ArcadeGraphEmbedded):
 
         def lines():
             for i, name, age, city in gen_persons(n_persons):
-                yield json.dumps({"@type": "vertex", "@class": "Person", "@id": f"p{i}", "id": i, "name": name, "age": age, "city": city})
+                yield json.dumps(
+                    {
+                        "@type": "vertex",
+                        "@class": "Person",
+                        "@id": f"p{i}",
+                        "id": i,
+                        "name": name,
+                        "age": age,
+                        "city": city,
+                    }
+                )
             for src, dst, since in edges:
-                yield json.dumps({"@type": "edge", "@class": "KNOWS", "@from": f"p{src}", "@to": f"p{dst}", "since": since})
+                yield json.dumps(
+                    {"@type": "edge", "@class": "KNOWS", "@from": f"p{src}", "@to": f"p{dst}", "since": since}
+                )
 
         res = self._batch(lines(), f"wal=true&expectedEdgeCount={len(edges)}&idMapping=true")
         self._person_rid = {int(k[1:]): v for k, v in res["idMapping"].items()}
@@ -657,19 +703,30 @@ class Neo4jGraph(Base):
             for i, name, age, city in gen_persons(n_persons):
                 batch.append({"id": i, "name": name, "age": age, "city": city})
                 if len(batch) >= INGEST_BATCH:
-                    s.run("UNWIND $rows AS r CREATE (:Person {id: r.id, name: r.name, age: r.age, city: r.city})", rows=batch).consume()
+                    s.run(
+                        "UNWIND $rows AS r CREATE (:Person {id: r.id, name: r.name, age: r.age, city: r.city})",
+                        rows=batch,
+                    ).consume()
                     batch = []
             if batch:
-                s.run("UNWIND $rows AS r CREATE (:Person {id: r.id, name: r.name, age: r.age, city: r.city})", rows=batch).consume()
+                s.run(
+                    "UNWIND $rows AS r CREATE (:Person {id: r.id, name: r.name, age: r.age, city: r.city})", rows=batch
+                ).consume()
             self._await_indexes(s)
             batch = []
             for src, dst, since in gen_edges(n_persons):
                 batch.append({"s": src, "d": dst, "y": since})
                 if len(batch) >= INGEST_BATCH:
-                    s.run("UNWIND $rows AS r MATCH (a:Person {id: r.s}), (b:Person {id: r.d}) CREATE (a)-[:KNOWS {since: r.y}]->(b)", rows=batch).consume()
+                    s.run(
+                        "UNWIND $rows AS r MATCH (a:Person {id: r.s}), (b:Person {id: r.d}) CREATE (a)-[:KNOWS {since: r.y}]->(b)",
+                        rows=batch,
+                    ).consume()
                     batch = []
             if batch:
-                s.run("UNWIND $rows AS r MATCH (a:Person {id: r.s}), (b:Person {id: r.d}) CREATE (a)-[:KNOWS {since: r.y}]->(b)", rows=batch).consume()
+                s.run(
+                    "UNWIND $rows AS r MATCH (a:Person {id: r.s}), (b:Person {id: r.d}) CREATE (a)-[:KNOWS {since: r.y}]->(b)",
+                    rows=batch,
+                ).consume()
 
     def _await_indexes(self, s):
         """Neo4j populates an index in the background; wait for it before the
@@ -717,7 +774,9 @@ class Neo4jGraph(Base):
         return n
 
     def _unwind_edges(self, s, rel, src_label, dst_label, pairs):
-        cy = f"UNWIND $rows AS r MATCH (a:{src_label} {{id: r.s}}), (b:{dst_label} {{id: r.d}}) CREATE (a)-[:{rel}]->(b)"
+        cy = (
+            f"UNWIND $rows AS r MATCH (a:{src_label} {{id: r.s}}), (b:{dst_label} {{id: r.d}}) CREATE (a)-[:{rel}]->(b)"
+        )
         batch, n = [], 0
         for sv, dv in pairs:
             batch.append({"s": sv, "d": dv})
@@ -987,18 +1046,29 @@ class FalkorGraph(Base):
         for i, name, age, city in gen_persons(n_persons):
             batch.append({"id": i, "name": name, "age": age, "city": city})
             if len(batch) >= INGEST_BATCH:
-                self.g.query("UNWIND $rows AS r CREATE (:Person {id: r.id, name: r.name, age: r.age, city: r.city})", {"rows": batch})
+                self.g.query(
+                    "UNWIND $rows AS r CREATE (:Person {id: r.id, name: r.name, age: r.age, city: r.city})",
+                    {"rows": batch},
+                )
                 batch = []
         if batch:
-            self.g.query("UNWIND $rows AS r CREATE (:Person {id: r.id, name: r.name, age: r.age, city: r.city})", {"rows": batch})
+            self.g.query(
+                "UNWIND $rows AS r CREATE (:Person {id: r.id, name: r.name, age: r.age, city: r.city})", {"rows": batch}
+            )
         batch = []
         for src, dst, since in gen_edges(n_persons):
             batch.append({"s": src, "d": dst, "y": since})
             if len(batch) >= INGEST_BATCH:
-                self.g.query("UNWIND $rows AS r MATCH (a:Person {id: r.s}), (b:Person {id: r.d}) CREATE (a)-[:KNOWS {since: r.y}]->(b)", {"rows": batch})
+                self.g.query(
+                    "UNWIND $rows AS r MATCH (a:Person {id: r.s}), (b:Person {id: r.d}) CREATE (a)-[:KNOWS {since: r.y}]->(b)",
+                    {"rows": batch},
+                )
                 batch = []
         if batch:
-            self.g.query("UNWIND $rows AS r MATCH (a:Person {id: r.s}), (b:Person {id: r.d}) CREATE (a)-[:KNOWS {since: r.y}]->(b)", {"rows": batch})
+            self.g.query(
+                "UNWIND $rows AS r MATCH (a:Person {id: r.s}), (b:Person {id: r.d}) CREATE (a)-[:KNOWS {since: r.y}]->(b)",
+                {"rows": batch},
+            )
 
     # MESSAGE-HALF loader (DECISIONS #103b/#104). Same UNWIND shape as Neo4j
     # over GRAPH.QUERY; Message is a second label (FalkorDB 4.x supports
@@ -1465,8 +1535,12 @@ class DuckpgqGraph(Base):
     # which LDBC's knows is (one row per friendship), that is exactly the
     # distinct-edges rule; a corpus holding both a->b and b->a would differ.
     READS = {
-        "point": ("SELECT name, age FROM GRAPH_TABLE (pg MATCH (p:Person WHERE p.id = {id}) COLUMNS (p.name AS name, p.age AS age))"),
-        "hop1": ("SELECT count(*) AS n, avg(fage) AS a FROM GRAPH_TABLE (pg MATCH (p:Person WHERE p.id = {id})-[k:knows]-(f:Person) COLUMNS (f.age AS fage))"),
+        "point": (
+            "SELECT name, age FROM GRAPH_TABLE (pg MATCH (p:Person WHERE p.id = {id}) COLUMNS (p.name AS name, p.age AS age))"
+        ),
+        "hop1": (
+            "SELECT count(*) AS n, avg(fage) AS a FROM GRAPH_TABLE (pg MATCH (p:Person WHERE p.id = {id})-[k:knows]-(f:Person) COLUMNS (f.age AS fage))"
+        ),
         "hop2": (
             "SELECT count(DISTINCT fof) AS n FROM GRAPH_TABLE (pg "
             "MATCH (p:Person WHERE p.id = {id})-[k1:knows]-(m:Person)"
@@ -1539,7 +1613,9 @@ class DuckpgqGraph(Base):
         # until `SET active_grammar_extensions` names it (bench_common.duckpgq_enable); without it 2.0.0 "parses nothing".
         self.cx.execute("INSTALL duckpgq FROM community; LOAD duckpgq;")
         bench_common.duckpgq_enable(self.cx)
-        _ext = self.cx.execute("SELECT extension_version FROM duckdb_extensions() WHERE extension_name = 'duckpgq'").fetchall()
+        _ext = self.cx.execute(
+            "SELECT extension_version FROM duckdb_extensions() WHERE extension_name = 'duckpgq'"
+        ).fetchall()
         _ev = _ext[0][0] if _ext else "?"
         self.version = f"duckdb:{duckdb.__version__} + duckpgq:{_ev}"
         # The engine's own answer, not the number passed above (CAMPAIGN
@@ -1613,7 +1689,13 @@ class DuckpgqGraph(Base):
         ("dp_comment_hastag_tag", ("HAS_TAG", "Comment", "Tag"), "Comment", "Tag", "Comment_hasTag"),
         ("dp_tag_hastype_tagclass", ("HAS_TYPE", "Tag", "TagClass"), "Tag", "TagClass", "hasType"),
         ("dp_post_hascreator_person", ("HAS_CREATOR", "Post", "Person"), "Post", "Person", "Post_hasCreator"),
-        ("dp_comment_hascreator_person", ("HAS_CREATOR", "Comment", "Person"), "Comment", "Person", "Comment_hasCreator"),
+        (
+            "dp_comment_hascreator_person",
+            ("HAS_CREATOR", "Comment", "Person"),
+            "Comment",
+            "Person",
+            "Comment_hasCreator",
+        ),
         ("dp_person_likes_post", ("LIKES", "Person", "Post"), "Person", "Post", "likes_Post"),
         ("dp_person_likes_comment", ("LIKES", "Person", "Comment"), "Person", "Comment", "likes_Comment"),
         ("dp_person_hasinterest_tag", ("HAS_INTEREST", "Person", "Tag"), "Person", "Tag", "hasInterest"),
@@ -1640,11 +1722,15 @@ class DuckpgqGraph(Base):
             self._bulk(table, ["s", "d"], edge_gen[key]())
             ecount += self.cx.execute(f"SELECT count(*) FROM {table}").fetchone()[0] - before
         # Message-level UNION edge tables for the supertype queries.
-        self.cx.execute("CREATE TABLE dp_message_hastag AS SELECT s, d FROM dp_post_hastag_tag UNION ALL SELECT s, d FROM dp_comment_hastag_tag")
+        self.cx.execute(
+            "CREATE TABLE dp_message_hastag AS SELECT s, d FROM dp_post_hastag_tag UNION ALL SELECT s, d FROM dp_comment_hastag_tag"
+        )
         self.cx.execute(
             "CREATE TABLE dp_message_hascreator AS SELECT s, d FROM dp_post_hascreator_person UNION ALL SELECT s, d FROM dp_comment_hascreator_person"
         )
-        self.cx.execute("CREATE TABLE dp_person_likes_message AS SELECT s, d FROM dp_person_likes_post UNION ALL SELECT s, d FROM dp_person_likes_comment")
+        self.cx.execute(
+            "CREATE TABLE dp_person_likes_message AS SELECT s, d FROM dp_person_likes_post UNION ALL SELECT s, d FROM dp_person_likes_comment"
+        )
         self.cx.execute(
             "CREATE TABLE dp_message_replyof_message AS SELECT s, d FROM dp_comment_replyof_post UNION ALL SELECT s, d FROM dp_comment_replyof_comment"
         )
@@ -1653,17 +1739,23 @@ class DuckpgqGraph(Base):
         # hand-written queries still run against `pg`.
         et = ["knows SOURCE KEY (src) REFERENCES Person (id) DESTINATION KEY (dst) REFERENCES Person (id) LABEL knows"]
         for table, _key, sv, dv, lbl in self._MSG_EDGE_TABLES:
-            et.append(f"{table} SOURCE KEY (s) REFERENCES {sv} (id) DESTINATION KEY (d) REFERENCES {dv} (id) LABEL {lbl}")
+            et.append(
+                f"{table} SOURCE KEY (s) REFERENCES {sv} (id) DESTINATION KEY (d) REFERENCES {dv} (id) LABEL {lbl}"
+            )
         for table, sv, dv, lbl in [
             ("dp_message_hastag", "Message", "Tag", "Message_hasTag"),
             ("dp_message_hascreator", "Message", "Person", "Message_hasCreator"),
             ("dp_person_likes_message", "Person", "Message", "likes_Message"),
             ("dp_message_replyof_message", "Comment", "Message", "replyOf_Message"),
         ]:
-            et.append(f"{table} SOURCE KEY (s) REFERENCES {sv} (id) DESTINATION KEY (d) REFERENCES {dv} (id) LABEL {lbl}")
+            et.append(
+                f"{table} SOURCE KEY (s) REFERENCES {sv} (id) DESTINATION KEY (d) REFERENCES {dv} (id) LABEL {lbl}"
+            )
         self.cx.execute("DROP PROPERTY GRAPH pg")
         self.cx.execute(
-            "CREATE PROPERTY GRAPH pg VERTEX TABLES (Person, Message, Post, Comment, Country, City, Forum, Tag, TagClass) EDGE TABLES (" + ", ".join(et) + ")"
+            "CREATE PROPERTY GRAPH pg VERTEX TABLES (Person, Message, Post, Comment, Country, City, Forum, Tag, TagClass) EDGE TABLES ("
+            + ", ".join(et)
+            + ")"
         )
         self.msg_counts = {"msg_vertices": vcount, "msg_edges": ecount}
 
@@ -1756,7 +1848,9 @@ class DuckpgqGraph(Base):
         return self.cx.execute(q).fetchall() if q else self.cx.execute(self.OLAP[qname]).fetchall()
 
     def person_scan(self, id_from):
-        return self.cx.execute("SELECT id, name, age, city FROM Person WHERE id >= ? ORDER BY id", [int(id_from)]).fetchall()
+        return self.cx.execute(
+            "SELECT id, name, age, city FROM Person WHERE id >= ? ORDER BY id", [int(id_from)]
+        ).fetchall()
 
     def edge_scan(self, id_from):
         return self.cx.execute("SELECT src, dst FROM knows WHERE dst >= ? ORDER BY dst", [int(id_from)]).fetchall()
@@ -1876,7 +1970,9 @@ class PgAgeGraph(Base):
         # Autocommit: every lane statement is one cypher() call, one statement,
         # so each is its own transaction, as the write's MATCH + two CREATEs
         # must be (DECISIONS #82a).
-        self.cx = psycopg.connect(f"host={host} port={port} dbname=bench user=postgres password=dbbenchpass", autocommit=True)
+        self.cx = psycopg.connect(
+            f"host={host} port={port} dbname=bench user=postgres password=dbbenchpass", autocommit=True
+        )
         self.cx.execute("LOAD 'age'")
         self.cx.execute('SET search_path = ag_catalog, "$user", public')
         self._sql = {}  # lane text -> wrapped SQL, built once per text
@@ -1904,7 +2000,8 @@ class PgAgeGraph(Base):
         fn = "create_vlabel" if kind == "v" else "create_elabel"
         self.cx.execute(f"SELECT {fn}(%s, %s)", (self.GRAPH, name))
         self._labels[name] = self.cx.execute(
-            "SELECT id FROM ag_catalog.ag_label WHERE name = %s AND graph = (SELECT graphid FROM ag_catalog.ag_graph WHERE name = %s)", (name, self.GRAPH)
+            "SELECT id FROM ag_catalog.ag_label WHERE name = %s AND graph = (SELECT graphid FROM ag_catalog.ag_graph WHERE name = %s)",
+            (name, self.GRAPH),
         ).fetchone()[0]
 
     def _gid(self, label, n):
@@ -1927,7 +2024,10 @@ class PgAgeGraph(Base):
         """COPY (start graphid, end graphid, property dict) into an edge label,
         continuing the label's sequence from wherever an earlier stream left it."""
         n = self._edge_n.get(label, 0)
-        with self.cx.cursor() as cur, cur.copy(f'COPY {self.GRAPH}."{label}" (id, start_id, end_id, properties) FROM STDIN') as cp:
+        with (
+            self.cx.cursor() as cur,
+            cur.copy(f'COPY {self.GRAPH}."{label}" (id, start_id, end_id, properties) FROM STDIN') as cp,
+        ):
             for s, d, props in triples:
                 n += 1
                 cp.write_row((self._gid(label, n), s, d, json.dumps(props)))
@@ -1939,11 +2039,16 @@ class PgAgeGraph(Base):
     def build(self, n_persons):
         self._edge_n = {}
         self._gids = {
-            "Person": self._copy_vertices("Person", ({"id": i, "name": name, "age": age, "city": city} for i, name, age, city in gen_persons(n_persons)))
+            "Person": self._copy_vertices(
+                "Person",
+                ({"id": i, "name": name, "age": age, "city": city} for i, name, age, city in gen_persons(n_persons)),
+            )
         }
         pg = self._gids["Person"]
         self._copy_edges("KNOWS", ((pg[s], pg[d], {"since": y}) for s, d, y in gen_edges(n_persons)))
-        self.cx.execute(f'CREATE INDEX person_id ON {self.GRAPH}."Person" USING btree (ag_catalog.agtype_access_operator(properties, \'"id"\'::agtype))')
+        self.cx.execute(
+            f'CREATE INDEX person_id ON {self.GRAPH}."Person" USING btree (ag_catalog.agtype_access_operator(properties, \'"id"\'::agtype))'
+        )
 
     def build_messages(self):
         import ldbc_snb as _ldbc
@@ -2006,7 +2111,13 @@ class PgAgeGraph(Base):
         hit = self._sql.get((text, bound))
         if hit is None:
             cols = self._columns(text)
-            sql = f"SELECT * FROM cypher('{self.GRAPH}', $$ {text} $$" + (", %s" if bound else "") + ") AS (" + ", ".join(f"{c} agtype" for c in cols) + ")"
+            sql = (
+                f"SELECT * FROM cypher('{self.GRAPH}', $$ {text} $$"
+                + (", %s" if bound else "")
+                + ") AS ("
+                + ", ".join(f"{c} agtype" for c in cols)
+                + ")"
+            )
             hit = self._sql[(text, bound)] = (sql, cols)
         return hit
 
@@ -2059,7 +2170,9 @@ class PgAgeGraph(Base):
             return call()
         except Exception as e:  # noqa: BLE001
             if graph_common.is_pg_statement_timeout(e):
-                raise graph_common.QueryKilled(f"pgage killed {what} at its {seconds:g} s statement_timeout: {e}") from e
+                raise graph_common.QueryKilled(
+                    f"pgage killed {what} at its {seconds:g} s statement_timeout: {e}"
+                ) from e
             raise
         finally:
             self.cx.execute("RESET statement_timeout")
@@ -2104,7 +2217,9 @@ class SurrealGraph(Base):
     def connect(self):
         self._open()
         self.db.query("REMOVE TABLE IF EXISTS knows; REMOVE TABLE IF EXISTS person").execute()
-        self.db.query("DEFINE TABLE person SCHEMALESS; DEFINE TABLE knows TYPE RELATION IN person OUT person SCHEMALESS").execute()
+        self.db.query(
+            "DEFINE TABLE person SCHEMALESS; DEFINE TABLE knows TYPE RELATION IN person OUT person SCHEMALESS"
+        ).execute()
 
     def build(self, n_persons):
         # RecordID, not "person:7": the SDK stores a string id as a string
@@ -2176,7 +2291,12 @@ class SurrealGraph(Base):
     # knows is. The reads count DISTINCT ends, so path multiplicity drops out.
     _FRIENDS = "array::concat(->knows->person, <-knows<-person)"
     # walks p-a-b: b is not p; and p-a-b-x: x is not a.
-    _HOP2 = "array::complement(array::flatten(array::map(" + _FRIENDS + ", |$a| " + "array::concat($a->knows->person, $a<-knows<-person))), [$p])"
+    _HOP2 = (
+        "array::complement(array::flatten(array::map("
+        + _FRIENDS
+        + ", |$a| "
+        + "array::concat($a->knows->person, $a<-knows<-person))), [$p])"
+    )
     # TWO THINGS THE ENGINE DOES NOT DO INSIDE A CLOSURE (found by comparing every start of the SF1 slice with a DuckDB
     # reference, 26 of 96 present starts off by one or more, probed on core 2.3.10): a QUERY PARAMETER (`$p`) reads as NONE, and
     # an OUTER closure's variable (`$a`) is not visible inside an INNER closure. So `complement(..., [$p])` and
@@ -2194,9 +2314,19 @@ class SurrealGraph(Base):
     )
     READS = {
         "point": "SELECT name, age FROM ONLY $p",
-        "hop1": ("SELECT array::len(" + _FRIENDS + ") AS n, math::mean(array::concat(->knows->person.age, <-knows<-person.age)) AS a FROM ONLY $p"),
+        "hop1": (
+            "SELECT array::len("
+            + _FRIENDS
+            + ") AS n, math::mean(array::concat(->knows->person.age, <-knows<-person.age)) AS a FROM ONLY $p"
+        ),
         "hop2": "SELECT array::len(array::distinct(" + _HOP2 + ")) AS n FROM ONLY $p",
-        "hop3f": ("SELECT array::len(array::distinct(array::filter(" + _HOP3 + ", |$x| $x.age > " + str(HOP3F_MIN_AGE) + "))) AS n FROM ONLY $p"),
+        "hop3f": (
+            "SELECT array::len(array::distinct(array::filter("
+            + _HOP3
+            + ", |$x| $x.age > "
+            + str(HOP3F_MIN_AGE)
+            + "))) AS n FROM ONLY $p"
+        ),
     }
     VISITED = "SELECT array::len(array::distinct(" + _HOP3 + ")) AS n FROM ONLY $p"
 
@@ -2216,10 +2346,16 @@ class SurrealGraph(Base):
         self.db.query("UPDATE $p SET age = $a", {"p": self._rid(new_id), "a": UPDATE_AGE}).execute()
 
     def person_scan(self, id_from):
-        return self._rows(self.db.query("SELECT pid, name, age, city FROM person WHERE pid >= $f", {"f": int(id_from)}).execute()[-1])
+        return self._rows(
+            self.db.query("SELECT pid, name, age, city FROM person WHERE pid >= $f", {"f": int(id_from)}).execute()[-1]
+        )
 
     def edge_scan(self, id_from):
-        return self._rows(self.db.query("SELECT in.pid AS src, out.pid AS dst FROM knows WHERE out.pid >= $f", {"f": int(id_from)}).execute()[-1])
+        return self._rows(
+            self.db.query(
+                "SELECT in.pid AS src, out.pid AS dst FROM knows WHERE out.pid >= $f", {"f": int(id_from)}
+            ).execute()[-1]
+        )
 
     def run_write(self, pid, new_id):
         # ONE TRANSACTION, as on every other engine. Until the re-pin the two
@@ -2389,7 +2525,13 @@ class SurrealGraph(Base):
             if buf:
                 self.db.insert(table, buf)
 
-        for label, t in [("Country", "country"), ("City", "city"), ("Forum", "forum"), ("Tag", "tag"), ("TagClass", "tagclass")]:
+        for label, t in [
+            ("Country", "country"),
+            ("City", "city"),
+            ("Forum", "forum"),
+            ("Tag", "tag"),
+            ("TagClass", "tagclass"),
+        ]:
             _ins(t, ({"id": RecordID(t, v), "pid": v} for v in by_label[label]))
         _ins("message", ({"id": RecordID("message", v), "pid": v, "mtype": "post"} for v in by_label["Post"]))
         _ins("message", ({"id": RecordID("message", v), "pid": v, "mtype": "comment"} for v in by_label["Comment"]))
@@ -2663,15 +2805,23 @@ class ArangoGraph(Base):
     # out; each friendship counts once per walk, whichever way it is stored.
     READS = {
         "point": "FOR p IN person FILTER p._key == @k RETURN {name: p.name, age: p.age}",
-        "hop1": ("FOR f IN 1..1 ANY CONCAT('person/', @k) knows COLLECT AGGREGATE n = COUNT(1), a = AVG(f.age) RETURN {n, a}"),
+        "hop1": (
+            "FOR f IN 1..1 ANY CONCAT('person/', @k) knows COLLECT AGGREGATE n = COUNT(1), a = AVG(f.age) RETURN {n, a}"
+        ),
         # DISTINCT at depth two, like count(DISTINCT fof): the default path
         # uniqueness matches Cypher's relationship isomorphism.
         "hop2": ("LET s = (FOR v IN 2..2 ANY CONCAT('person/', @k) knows RETURN DISTINCT v._key) RETURN LENGTH(s)"),
-        "hop3f": ("LET s = (FOR v IN 3..3 ANY CONCAT('person/', @k) knows FILTER v.age > " + str(HOP3F_MIN_AGE) + " RETURN DISTINCT v._key) RETURN LENGTH(s)"),
+        "hop3f": (
+            "LET s = (FOR v IN 3..3 ANY CONCAT('person/', @k) knows FILTER v.age > "
+            + str(HOP3F_MIN_AGE)
+            + " RETURN DISTINCT v._key) RETURN LENGTH(s)"
+        ),
     }
     VISITED = "LET s = (FOR v IN 3..3 ANY CONCAT('person/', @k) knows RETURN DISTINCT v._key) RETURN LENGTH(s)"
     OLAP = {
-        "top_degree": ("FOR p IN person FOR f IN 1..1 ANY p knows COLLECT id = p.id WITH COUNT INTO d SORT d DESC, id ASC LIMIT 10 RETURN {id, d}"),
+        "top_degree": (
+            "FOR p IN person FOR f IN 1..1 ANY p knows COLLECT id = p.id WITH COUNT INTO d SORT d DESC, id ASC LIMIT 10 RETURN {id, d}"
+        ),
         # One row per friendship: the pair is ordered (a.id < b.id) so ANY counts it once.
         "same_city_edges": (
             "FOR a IN person FOR b IN 1..1 ANY a knows FILTER a.city == b.city AND a.id < b.id "
@@ -2870,11 +3020,15 @@ class ArangoGraph(Base):
         self._n("FOR p IN person FILTER p._key == @nk UPDATE p WITH {age: @a} IN person", nk=str(new_id), a=UPDATE_AGE)
 
     def person_scan(self, id_from):
-        return self._n("FOR p IN person FILTER p.id >= @f RETURN {id: p.id, name: p.name, age: p.age, city: p.city}", f=id_from)
+        return self._n(
+            "FOR p IN person FILTER p.id >= @f RETURN {id: p.id, name: p.name, age: p.age, city: p.city}", f=id_from
+        )
 
     def edge_scan(self, id_from):
         # the edges INTO the written persons: the edge collection's _to index, from the persons read back
-        return self._n("FOR p IN person FILTER p.id >= @f FOR a IN 1..1 INBOUND p knows RETURN {src: a.id, dst: p.id}", f=id_from)
+        return self._n(
+            "FOR p IN person FILTER p.id >= @f FOR a IN 1..1 INBOUND p knows RETURN {src: a.id, dst: p.id}", f=id_from
+        )
 
     def run_write(self, pid, new_id):
         # THE ANCHOR IS LOOKED UP FIRST, as the Cypher's MATCH does, and
@@ -3040,7 +3194,9 @@ class MongoGraph(Base):
             )
             return rows if rows else [{"n": 0, "a": None}]
         if op == "hop2":
-            return self._count_or_zero(self._agg(self.knows, self._second_hop(pid) + [{"$group": {"_id": "$f2"}}, {"$count": "n"}]))
+            return self._count_or_zero(
+                self._agg(self.knows, self._second_hop(pid) + [{"$group": {"_id": "$f2"}}, {"$count": "n"}])
+            )
         if op == "hop3f":
             return self._count_or_zero(
                 self._agg(
@@ -3088,8 +3244,18 @@ class MongoGraph(Base):
                     **{c: 1 for c in carry},
                     "nxt": {
                         "$concatArrays": [
-                            {"$map": {"input": {"$filter": {"input": "$_o", "cond": keep}}, "in": {"v": "$$this.dst", "e": "$$this._id"}}},
-                            {"$map": {"input": {"$filter": {"input": "$_i", "cond": keep}}, "in": {"v": "$$this.src", "e": "$$this._id"}}},
+                            {
+                                "$map": {
+                                    "input": {"$filter": {"input": "$_o", "cond": keep}},
+                                    "in": {"v": "$$this.dst", "e": "$$this._id"},
+                                }
+                            },
+                            {
+                                "$map": {
+                                    "input": {"$filter": {"input": "$_i", "cond": keep}},
+                                    "in": {"v": "$$this.src", "e": "$$this._id"},
+                                }
+                            },
                         ]
                     },
                 }
@@ -3109,7 +3275,9 @@ class MongoGraph(Base):
         return MongoGraph._second_hop(pid) + MongoGraph._step("$f2", ["$e1", "$f2_e"], "f3", ["e1", "f", "f2", "f2_e"])
 
     def run_visited(self, pid):
-        return self._count_or_zero(self._agg(self.knows, self._third_hop(pid) + [{"$group": {"_id": "$f3"}}, {"$count": "n"}]))
+        return self._count_or_zero(
+            self._agg(self.knows, self._third_hop(pid) + [{"$group": {"_id": "$f3"}}, {"$count": "n"}])
+        )
 
     # ---- writes ------------------------------------------------------
     def run_write(self, pid, new_id):
@@ -3129,7 +3297,9 @@ class MongoGraph(Base):
             with s.start_transaction(write_concern=self._wc):
                 if self.db["person"].find_one({"_id": pid}, {"_id": 1}, session=s) is None:
                     return
-                self.db["person"].insert_one({"_id": new_id, "name": f"w{new_id}", "age": 33, "city": "city_0"}, session=s)
+                self.db["person"].insert_one(
+                    {"_id": new_id, "name": f"w{new_id}", "age": 33, "city": "city_0"}, session=s
+                )
                 self.db["knows"].insert_one({"src": pid, "dst": new_id, "since": 2026}, session=s)
 
     def run_update(self, new_id):
@@ -3148,7 +3318,13 @@ class MongoGraph(Base):
                 self.db["person"].delete_one({"_id": new_id}, session=s)
 
     def person_scan(self, id_from):
-        return self._agg(self.person, [{"$match": {"_id": {"$gte": id_from}}}, {"$project": {"_id": 0, "id": "$_id", "name": 1, "age": 1, "city": 1}}])
+        return self._agg(
+            self.person,
+            [
+                {"$match": {"_id": {"$gte": id_from}}},
+                {"$project": {"_id": 0, "id": "$_id", "name": 1, "age": 1, "city": 1}},
+            ],
+        )
 
     def edge_scan(self, id_from):
         return list(self.knows.find({"dst": {"$gte": id_from}}, {"_id": 0, "src": 1, "dst": 1}))
@@ -3162,7 +3338,12 @@ class MongoGraph(Base):
         "top_degree": (
             "knows",
             _BOTH_ENDS
-            + [{"$group": {"_id": "$v", "d": {"$sum": 1}}}, {"$sort": {"d": -1, "_id": 1}}, {"$limit": 10}, {"$project": {"_id": 0, "id": "$_id", "d": 1}}],
+            + [
+                {"$group": {"_id": "$v", "d": {"$sum": 1}}},
+                {"$sort": {"d": -1, "_id": 1}},
+                {"$limit": 10},
+                {"$project": {"_id": 0, "id": "$_id", "d": 1}},
+            ],
         ),
         # One document per friendship already, which is what a.id < b.id asks
         # for: the stored direction does not matter, so the scan is unchanged.
@@ -3404,7 +3585,9 @@ class MongoGraph(Base):
                     "$lookup": {
                         "from": "e_hastag",
                         "let": {"c": "$s", "tg": "$t1.d"},
-                        "pipeline": [{"$match": {"$expr": {"$and": [{"$eq": ["$s", "$$c"]}, {"$eq": ["$d", "$$tg"]}]}}}],
+                        "pipeline": [
+                            {"$match": {"$expr": {"$and": [{"$eq": ["$s", "$$c"]}, {"$eq": ["$d", "$$tg"]}]}}}
+                        ],
                         "as": "chk",
                     }
                 },
@@ -3467,7 +3650,9 @@ class MongoGraph(Base):
             return self._run_olap(qname)
         except Exception as e:  # noqa: BLE001
             if self.olap_limit_s and mongo_common.is_query_killed(e):
-                raise graph_common.QueryKilled(f"mongodb killed {qname} at its {self.olap_limit_s:g} s maxTimeMS: {e}") from e
+                raise graph_common.QueryKilled(
+                    f"mongodb killed {qname} at its {self.olap_limit_s:g} s maxTimeMS: {e}"
+                ) from e
             raise
 
     def _run_olap(self, qname):
@@ -3519,7 +3704,16 @@ class MongoGraph(Base):
                         {"$unwind": "$cr"},
                         {"$lookup": {"from": "e_likes", "localField": "_id", "foreignField": "d", "as": "lk"}},
                         {"$lookup": {"from": "e_replyof", "localField": "_id", "foreignField": "d", "as": "ro"}},
-                        {"$group": {"_id": None, "n": {"$sum": {"$multiply": [{"$max": [{"$size": "$lk"}, 1]}, {"$max": [{"$size": "$ro"}, 1]}]}}}},
+                        {
+                            "$group": {
+                                "_id": None,
+                                "n": {
+                                    "$sum": {
+                                        "$multiply": [{"$max": [{"$size": "$lk"}, 1]}, {"$max": [{"$size": "$ro"}, 1]}]
+                                    }
+                                },
+                            }
+                        },
                         {"$project": {"_id": 0, "n": 1}},
                     ],
                     **self._olap_kw(),
@@ -3540,7 +3734,14 @@ class MongoGraph(Base):
                             {"$lookup": {"from": "message", "localField": "ro.d", "foreignField": "_id", "as": "pm"}},
                             {"$unwind": "$pm"},
                             {"$match": {"pm.mtype": "post"}},
-                            {"$lookup": {"from": "e_hascreator", "localField": "ro.d", "foreignField": "s", "as": "pc"}},
+                            {
+                                "$lookup": {
+                                    "from": "e_hascreator",
+                                    "localField": "ro.d",
+                                    "foreignField": "s",
+                                    "as": "pc",
+                                }
+                            },
                             {"$unwind": "$pc"},  # post's creator
                             {"$match": {"$expr": {"$eq": ["$pc.d", "$d"]}}},  # == person2
                             {"$count": "n"},
@@ -3560,7 +3761,13 @@ class MongoGraph(Base):
                                 "$lookup": {
                                     "from": "knows_undir",
                                     "let": {"c": "$k2.d", "a": "$s"},
-                                    "pipeline": [{"$match": {"$expr": {"$and": [{"$eq": ["$s", "$$c"]}, {"$eq": ["$d", "$$a"]}]}}}],
+                                    "pipeline": [
+                                        {
+                                            "$match": {
+                                                "$expr": {"$and": [{"$eq": ["$s", "$$c"]}, {"$eq": ["$d", "$$a"]}]}
+                                            }
+                                        }
+                                    ],
                                     "as": "close",
                                 }
                             },
@@ -3573,7 +3780,14 @@ class MongoGraph(Base):
                             {"$unwind": "$l2"},
                             {"$lookup": {"from": "e_ispartof", "localField": "l2.d", "foreignField": "s", "as": "c2"}},
                             {"$unwind": "$c2"},
-                            {"$lookup": {"from": "e_islocatedin", "localField": "k2.d", "foreignField": "s", "as": "l3"}},
+                            {
+                                "$lookup": {
+                                    "from": "e_islocatedin",
+                                    "localField": "k2.d",
+                                    "foreignField": "s",
+                                    "as": "l3",
+                                }
+                            },
                             {"$unwind": "$l3"},
                             {"$lookup": {"from": "e_ispartof", "localField": "l3.d", "foreignField": "s", "as": "c3"}},
                             {"$unwind": "$c3"},
@@ -3693,7 +3907,10 @@ def samples_target(workload, environ=None):
     environ = os.environ if environ is None else environ
     path = environ.get(SAMPLES_ENV) or None
     if path and workload != "oltp":
-        return None, f"{SAMPLES_ENV} is set but the {workload} workload times no per-start reads: no samples file is written"
+        return (
+            None,
+            f"{SAMPLES_ENV} is set but the {workload} workload times no per-start reads: no samples file is written",
+        )
     return path, None
 
 
@@ -3721,7 +3938,9 @@ def samples_header(row, backend, workload, scale, row_file):
         "row_file": os.path.basename(row_file),
     }
     head.update({k: row[k] for k in SAMPLES_ROW_FIELDS if k in row})
-    head["wheel_version"] = cond.get("engine_version")  # the installed distribution; "unknown (...)" for an arm with no wheel
+    head["wheel_version"] = cond.get(
+        "engine_version"
+    )  # the installed distribution; "unknown (...)" for an arm with no wheel
     head.update(
         {
             k: cond.get(k)
@@ -3810,7 +4029,9 @@ def main():
     # silently run on the projection under the full network's label.
     _load_messages = _GRAPH_SOURCE == "ldbc" and _ldbc.loads_messages(args.scale)
     if _load_messages and args.workload != "olap":
-        raise SystemExit(f"scale {args.scale} is the full-network tier for the analytics workload only; the interactive workload runs at sf1 or sf10.")
+        raise SystemExit(
+            f"scale {args.scale} is the full-network tier for the analytics workload only; the interactive workload runs at sf1 or sf10."
+        )
 
     write_id_base = 10_000_000
     if _GRAPH_SOURCE == "ldbc":
@@ -3962,7 +4183,10 @@ def main():
         # number for this tier, otherwise the lane default clamped to the
         # read's share of the cell cap), never per engine.
         read_budget = {
-            op: budget_lookup.budget_for("l2", args.scale, op, OLTP_READ_BUDGET_S, "BENCH_GRAPH_READ_BUDGET_S", n_queries=len(OLTP_READS)) for op in OLTP_READS
+            op: budget_lookup.budget_for(
+                "l2", args.scale, op, OLTP_READ_BUDGET_S, "BENCH_GRAPH_READ_BUDGET_S", n_queries=len(OLTP_READS)
+            )
+            for op in OLTP_READS
         }
         read_spent = {op: 0.0 for op in OLTP_READS}
         read_cut = {}  # op -> (the pass it stopped in, starts it answered there)
@@ -4067,7 +4291,9 @@ def main():
                     bench_common.record_first_query(out, op, (time.perf_counter() - _t) * 1000)
                 _warm_n[op] += 1
         out["read_warmup_s"] = round(time.perf_counter() - _w0, 2)
-        out["read_warmup"] = f"up to {READ_WARMUP_IDS} untimed reads of each operation on start persons outside the timed set, before the timed passes"
+        out["read_warmup"] = (
+            f"up to {READ_WARMUP_IDS} untimed reads of each operation on start persons outside the timed set, before the timed passes"
+        )
         for op in OLTP_READS:
             out[f"{op}_warmup_n"] = _warm_n[op]
         _beat.mark("reads-warmup-done", t=f"{out['read_warmup_s']}s")
@@ -4093,7 +4319,9 @@ def main():
             if op in collected:
                 bench_common.record_result(out, op, collected.get(op), **READ_DIGEST[op])
             else:
-                bench_common.record_censored_answer(out, op, f"stopped at its {b_s:g} s budget after {answered} of {len(ids)} starts")
+                bench_common.record_censored_answer(
+                    out, op, f"stopped at its {b_s:g} s budget after {answered} of {len(ids)} starts"
+                )
         # HOW LOCAL IS THE THREE-HOP READ? Untimed, over the first
         # VISITED_SAMPLE ids: the distinct persons at three hops before the
         # age filter, which is the set hop3f filters. The page can now say
@@ -4143,7 +4371,9 @@ def main():
             # A PROBE CUT SHORT IS DECLARED, NOT DIGESTED, as a read cut at its budget is (DECISIONS #120): the answered part is
             # fewer starts than every other engine's and a digest of it could only disagree with them.
             out["hop3_visited_censored"] = True
-            bench_common.record_censored_answer(out, "hop3_visited", f"{_probe_stop} after {len(visited)} of {len(_probe_ids)} starts")
+            bench_common.record_censored_answer(
+                out, "hop3_visited", f"{_probe_stop} after {len(visited)} of {len(_probe_ids)} starts"
+            )
         _beat.mark("visited-probe-done", p50=out.get("hop3_visited_p50"))
         # Writes stay single-pass on purpose. A second write pass is not a
         # warm repeat, it is a different workload against a larger graph.
@@ -4302,7 +4532,11 @@ def main():
                 out["cold_first_query_censored"] = True  # a lower bound, cut at the budget
             # Abandon here rather than spend the whole budget proving what the
             # cold pass already showed (DECISIONS #107).
-            _aband, _aband_why = (False, "") if _killed else budget_lookup.abandon(out[f"cold_{qname}_ms"] / 1000.0, _budget_s, OLAP_ITERATIONS)
+            _aband, _aband_why = (
+                (False, "")
+                if _killed
+                else budget_lookup.abandon(out[f"cold_{qname}_ms"] / 1000.0, _budget_s, OLAP_ITERATIONS)
+            )
             lat = []
             for _i in range(0 if (_aband or _killed) else OLAP_ITERATIONS):
                 if time.perf_counter() - _budget_t0 > _budget_s:
@@ -4369,7 +4603,9 @@ def main():
                 # KILLED BEFORE IT ANSWERED: there is no answer to digest, and the row says so the
                 # way the interactive reads do when they stop at their budget.
                 bench_common.record_censored_answer(
-                    out, qname, f"killed by the server at its {_budget_s:g} s budget ({ad.SERVER_LIMIT_NAME}) before the cold pass answered"
+                    out,
+                    qname,
+                    f"killed by the server at its {_budget_s:g} s budget ({ad.SERVER_LIMIT_NAME}) before the cold pass answered",
                 )
             else:
                 bench_common.record_result(out, qname, rows0, **OLAP_DIGEST[qname])
@@ -4413,12 +4649,16 @@ def main():
     _v12 = bench_common.instrument_at_least("2026-12")
     with _beat.phase("close"):
         if _v12:
-            _t = time.perf_counter()  # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
+            _t = (
+                time.perf_counter()
+            )  # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
         ad.close()
         if _v12:
             out["close_s"] = round(time.perf_counter() - _t, 3)
     if not _v12:
-        out["close_s"] = round(time.perf_counter() - _t, 3)  # 2026-11: read after the mark's exit work, as every earlier row was
+        out["close_s"] = round(
+            time.perf_counter() - _t, 3
+        )  # 2026-11: read after the mark's exit work, as every earlier row was
     # `reconnects` on every SurrealDB row, zero when nothing happened
     # (DECISIONS #91): a dropped connection has to be visible as a number on
     # the row, not as a traceback in a log nobody reads until a cell dies.
@@ -4475,10 +4715,15 @@ def main():
         # THE SAMPLES FILE, last: the row is on disk and printed, the engine is closed, and nothing after this line is timed. A failure
         # here costs the side file, never the row, so it is a warning and not a refusal (the path was checked before the run started).
         try:
-            write_samples(_samples_path, samples_header(out, args.backend, args.workload, args.scale, args.out), _samples, ids)
+            write_samples(
+                _samples_path, samples_header(out, args.backend, args.workload, args.scale, args.out), _samples, ids
+            )
             print(f"per-start samples written to {_samples_path}", file=sys.stderr)
         except OSError as e:
-            print(f"WARNING: {SAMPLES_ENV}={_samples_path!r} could not be written ({e}); the row is unaffected", file=sys.stderr)
+            print(
+                f"WARNING: {SAMPLES_ENV}={_samples_path!r} could not be written ({e}); the row is unaffected",
+                file=sys.stderr,
+            )
 
 
 if __name__ == "__main__":

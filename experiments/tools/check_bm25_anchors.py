@@ -70,7 +70,10 @@ def recall_at(ranked, rels, k=100):
 def evaluate(run, qrels):
     """Means over the queries of `qrels`; a query with no result counts as 0."""
     n = len(qrels)
-    return (sum(ndcg_at(run.get(q, []), r) for q, r in qrels.items()) / n, sum(recall_at(run.get(q, []), r) for q, r in qrels.items()) / n)
+    return (
+        sum(ndcg_at(run.get(q, []), r) for q, r in qrels.items()) / n,
+        sum(recall_at(run.get(q, []), r) for q, r in qrels.items()) / n,
+    )
 
 
 def settings(k1, b, multifield):
@@ -80,7 +83,12 @@ def settings(k1, b, multifield):
         else {"contents": {"type": "text", "analyzer": "english"}}
     )
     return {
-        "settings": {"number_of_shards": 1, "number_of_replicas": 0, "refresh_interval": "-1", "similarity": {"default": {"type": "BM25", "k1": k1, "b": b}}},
+        "settings": {
+            "number_of_shards": 1,
+            "number_of_replicas": 0,
+            "refresh_interval": "-1",
+            "similarity": {"default": {"type": "BM25", "k1": k1, "b": b}},
+        },
         "mappings": {"properties": props},
     }
 
@@ -93,13 +101,22 @@ def doc_of(title, text, multifield):
 
 def query_body(text, multifield):
     if multifield:
-        return {"size": 100, "_source": False, "query": {"multi_match": {"query": text, "fields": ["title", "text"], "type": "most_fields"}}}
+        return {
+            "size": 100,
+            "_source": False,
+            "query": {"multi_match": {"query": text, "fields": ["title", "text"], "type": "most_fields"}},
+        }
     return {"size": 100, "_source": False, "query": {"match": {"contents": {"query": text}}}}
 
 
 def call(es, method, path, body=None, ndjson=False):
     data = body if isinstance(body, bytes) else (json.dumps(body).encode() if body is not None else None)
-    req = urllib.request.Request(es + path, data=data, method=method, headers={"Content-Type": "application/x-ndjson" if ndjson else "application/json"})
+    req = urllib.request.Request(
+        es + path,
+        data=data,
+        method=method,
+        headers={"Content-Type": "application/x-ndjson" if ndjson else "application/json"},
+    )
     with urllib.request.urlopen(req, timeout=600) as r:
         return json.loads(r.read())
 
@@ -114,7 +131,12 @@ def main(argv=None):
     ap.add_argument("--b", type=float, default=0.4)
     ap.add_argument("--fields", choices=["flat", "multifield"], default="flat")
     ap.add_argument("--tolerance", type=float, default=0.05)
-    ap.add_argument("--limit-docs", type=int, default=None, help="load only the first N passages (a smoke run; the anchors do not apply and are not compared)")
+    ap.add_argument(
+        "--limit-docs",
+        type=int,
+        default=None,
+        help="load only the first N passages (a smoke run; the anchors do not apply and are not compared)",
+    )
     a = ap.parse_args(argv)
     multi = a.fields == "multifield"
     os.makedirs(a.out, exist_ok=True)
@@ -133,7 +155,9 @@ def main(argv=None):
         buf.clear()
 
     for did, title, text in corpus:
-        buf.append(json.dumps({"index": {"_index": INDEX, "_id": did}}) + "\n" + json.dumps(doc_of(title, text, multi)) + "\n")
+        buf.append(
+            json.dumps({"index": {"_index": INDEX, "_id": did}}) + "\n" + json.dumps(doc_of(title, text, multi)) + "\n"
+        )
         n += 1
         if len(buf) >= 2000:
             flush()
@@ -147,7 +171,9 @@ def main(argv=None):
     ids = list(queries)
     for i in range(0, len(ids), 100):
         chunk = ids[i : i + 100]
-        lines = "".join(json.dumps({"index": INDEX}) + "\n" + json.dumps(query_body(queries[q], multi)) + "\n" for q in chunk)
+        lines = "".join(
+            json.dumps({"index": INDEX}) + "\n" + json.dumps(query_body(queries[q], multi)) + "\n" for q in chunk
+        )
         for q, r in zip(chunk, call(a.es, "POST", "/_msearch", lines.encode(), ndjson=True)["responses"]):
             run[q] = [h["_id"] for h in r["hits"]["hits"]]
     with open(os.path.join(a.out, f"run-{a.dataset}-{a.fields}.trec"), "w", encoding="utf-8") as f:

@@ -90,7 +90,11 @@ def test_value_rules():
     # double, and at TPC-H SF1 that split the pricing summary seven engines to
     # one on an answer nobody got wrong (sum_qty 37,734,107).
     print("values: above a million the int and float spellings DIVERGE")
-    ne("37734107 != 37734107.0 undeclared", d([(37734107,)], columns=("sum_qty",)), d([(37734107.0,)], columns=("sum_qty",)))
+    ne(
+        "37734107 != 37734107.0 undeclared",
+        d([(37734107,)], columns=("sum_qty",)),
+        d([(37734107.0,)], columns=("sum_qty",)),
+    )
 
     # WHICH IS WHAT `num` IS FOR. A column that holds a MEASURE is declared
     # num, once per query and never per engine, and then the driver's choice of
@@ -105,7 +109,11 @@ def test_value_rules():
     # apart in value would agree. A count stays exact for exactly this reason.
     print("values: a count declared `num` WOULD collide, which is why it is not")
     cnt = dict(columns=("n",), coerce={"n": "num"})
-    eq("12345671 == 12345672 if a count were wrongly declared a measure", d([(12345671,)], **cnt), d([(12345672,)], **cnt))
+    eq(
+        "12345671 == 12345672 if a count were wrongly declared a measure",
+        d([(12345671,)], **cnt),
+        d([(12345672,)], **cnt),
+    )
     ne("...and they stay distinct when it is not", d([(12345671,)], columns=("n",)), d([(12345672,)], columns=("n",)))
 
     print("values: strings are stripped, not otherwise touched")
@@ -155,8 +163,15 @@ def test_float_tolerance():
     import math
 
     tie = 41.15625
-    for label, other in (("an ulp above", math.nextafter(tie, math.inf)), ("an ulp below", math.nextafter(tie, -math.inf))):
-        eq(f"a six-digit tie and its neighbour {label} agree", d([(7, tie)], columns=("n", "a")), d([(7, other)], columns=("n", "a")))
+    for label, other in (
+        ("an ulp above", math.nextafter(tie, math.inf)),
+        ("an ulp below", math.nextafter(tie, -math.inf)),
+    ):
+        eq(
+            f"a six-digit tie and its neighbour {label} agree",
+            d([(7, tie)], columns=("n", "a")),
+            d([(7, other)], columns=("n", "a")),
+        )
     print("floats: a difference big enough to matter still fails")
     ne("a 0.1% difference is a disagreement", d([(a,)], columns=("rev",)), d([(a * 1.001,)], columns=("rev",)))
 
@@ -169,7 +184,11 @@ def test_order():
     eq("shuffled == sorted", d(rows, columns=("k", "v")), d(shuffled, columns=("k", "v")))
 
     print("order: with order_matters the engine's own order is kept")
-    ne("reversed != forward", d(rows, columns=("k", "v"), order_matters=True), d(list(reversed(rows)), columns=("k", "v"), order_matters=True))
+    ne(
+        "reversed != forward",
+        d(rows, columns=("k", "v"), order_matters=True),
+        d(list(reversed(rows)), columns=("k", "v"), order_matters=True),
+    )
 
     print("order: a declared key normalises an arbitrary tie order")
     e1 = [("x", 10), ("a", 5), ("b", 5)]  # engine A broke the 5-tie a,b
@@ -202,11 +221,19 @@ def test_record_fields():
     # The profile counts distinct and zero-or-null CANONICAL values per declared
     # column over every row, which is what degenerate_check reads (F146: 500
     # agreed ages, every one of them 0).
-    eq("profile per declared column", out["res_q1_profile"], {"a": {"distinct": 1, "zero_or_null": 0}, "b": {"distinct": 1, "zero_or_null": 0}})
+    eq(
+        "profile per declared column",
+        out["res_q1_profile"],
+        {"a": {"distinct": 1, "zero_or_null": 0}, "b": {"distinct": 1, "zero_or_null": 0}},
+    )
     p = B.answer_profile([{"a": 0}, {"a": None}, {"a": 0.0}, {"a": 3}], columns=("a",))
     eq("zero, null, and 0.0 are counted alike", p, {"a": {"distinct": 3, "zero_or_null": 3}})
     eq("returned dict matches the row", out["res_q1_digest"], r["digest"])
-    check("digest is 16 hex characters", len(out["res_q1_digest"]) == 16 and all(c in "0123456789abcdef" for c in out["res_q1_digest"]), out["res_q1_digest"])
+    check(
+        "digest is 16 hex characters",
+        len(out["res_q1_digest"]) == 16 and all(c in "0123456789abcdef" for c in out["res_q1_digest"]),
+        out["res_q1_digest"],
+    )
 
     print("the sample is readable, bounded, and safe in a CSV cell")
     big = [(i, f"name {i}", i * 1.5) for i in range(500)]
@@ -218,7 +245,11 @@ def test_record_fields():
     print("an engine that cannot express the query says so")
     out = {}
     B.record_unexpressible(out, "triangles", "no path pattern in the query language")
-    check("digest carries the reason", out["res_triangles_digest"].startswith("unexpressible: "), out["res_triangles_digest"])
+    check(
+        "digest carries the reason",
+        out["res_triangles_digest"].startswith("unexpressible: "),
+        out["res_triangles_digest"],
+    )
     check("is_unexpressible agrees", B.is_unexpressible(out["res_triangles_digest"]))
     # A read cut short by its budget is declared, and is a different kind of
     # absence from one the engine cannot express (DECISIONS #120).
@@ -227,7 +258,10 @@ def test_record_fields():
     check("a censored answer is not unexpressible", not B.is_unexpressible(out["res_hop3f_digest"]))
     check("an unexpressible answer is not censored", not B.is_censored_answer(out["res_triangles_digest"]))
     eq("n is None, not 0", out["res_triangles_n"], None)
-    check("a real digest is not mistaken for one", not B.is_unexpressible(B.result_digest([(1,)], columns=("a",))["digest"]))
+    check(
+        "a real digest is not mistaken for one",
+        not B.is_unexpressible(B.result_digest([(1,)], columns=("a",))["digest"]),
+    )
 
 
 def test_coercions():

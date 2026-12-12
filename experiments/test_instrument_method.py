@@ -10,7 +10,13 @@ import types
 import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SWITCH_VARS = ("BENCH_INSTRUMENT", "BENCH_SPARSE_WARMUP", "BENCH_CPU_DMA_LATENCY_US", "BENCH_ARCADEDB_HTTP_CLIENT", "BENCH_ARCADEDB_CLIENT_ROLE")
+SWITCH_VARS = (
+    "BENCH_INSTRUMENT",
+    "BENCH_SPARSE_WARMUP",
+    "BENCH_CPU_DMA_LATENCY_US",
+    "BENCH_ARCADEDB_HTTP_CLIENT",
+    "BENCH_ARCADEDB_CLIENT_ROLE",
+)
 
 
 def run(code, instrument=None, **env_vars):
@@ -131,7 +137,9 @@ def test_every_served_arcadedb_arm_has_a_lean_twin():
 
 def test_runner_always_forwards_the_instrument_and_the_twin_selects_the_lean_client():
     src = open(os.path.join(HERE, "runner.py")).read()
-    assert 'f"BENCH_INSTRUMENT={bench_common.INSTRUMENT}"' in src  # from the host's own value, never left to the container's default
+    assert (
+        'f"BENCH_INSTRUMENT={bench_common.INSTRUMENT}"' in src
+    )  # from the host's own value, never left to the container's default
     assert "BENCH_ARCADEDB_CLIENT_SENSITIVITY" not in src
     assert "f\"BENCH_ARCADEDB_HTTP_CLIENT={job['http_client']}\"" in src
 
@@ -222,17 +230,27 @@ def test_official_session_sends_query_and_command_through_the_driver_and_the_res
     assert calls[-1][0] == "command" and calls[-1][2]["params"] == {"x": 1}
     assert s.post(f"{base}/batch/bench?wal=true", data=b"x") == "lean-post"  # bulk load stays on HTTP batch
     assert s.post(f"{base}/begin/bench") == "lean-post"  # transactions are not the driver's data plane here
-    assert s.post(f"{base}/query/bench", json={"language": "sql", "command": "x"}, headers={"arcadedb-session-id": "1"}) == "lean-post"
-    assert s.post(f"{base}/command/bench", json={"language": "sql", "command": "x", "limit": 3}).status_code == 200  # 0.3.0 gave command() a limit
+    assert (
+        s.post(f"{base}/query/bench", json={"language": "sql", "command": "x"}, headers={"arcadedb-session-id": "1"})
+        == "lean-post"
+    )
+    assert (
+        s.post(f"{base}/command/bench", json={"language": "sql", "command": "x", "limit": 3}).status_code == 200
+    )  # 0.3.0 gave command() a limit
     assert calls[-1] == ("command", "bench", {"language": "sql", "command": "x", "params": None, "limit": 3})
-    assert s.post(f"{base}/command/bench", json={"language": "sql", "command": "x", "other": 1}) == "lean-post"  # a field the driver has no argument for
+    assert (
+        s.post(f"{base}/command/bench", json={"language": "sql", "command": "x", "other": 1}) == "lean-post"
+    )  # a field the driver has no argument for
     assert s.get(f"{base}/server?mode=basic") == "lean-get"
     assert (s.official_calls, s.fallback_calls) == (3, 5)
     bad = s.post(f"{base}/command/bench", json={"language": "sql", "command": "FAIL"})
     assert bad.status_code == 500 and not bad.ok
     with pytest.raises(lean_http.HTTPError):
         bad.raise_for_status()
-    assert lean_http.row_fields(s) == {"arcadedb_http_client": "arcadedb-driver 0.4.0 (sync, httpx)", "arcadedb_http_client_role": "headline"}
+    assert lean_http.row_fields(s) == {
+        "arcadedb_http_client": "arcadedb-driver 0.4.0 (sync, httpx)",
+        "arcadedb_http_client_role": "headline",
+    }
 
 
 def _official(monkeypatch):
@@ -252,7 +270,9 @@ def test_official_session_builds_one_db_handle_per_root_auth_timeout_and_databas
     for _ in range(5):
         s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"})
         s.post(f"{base}/command/bench", json={"language": "sql", "command": "INSERT"})
-    assert len(Server.made) == 1 and Server.made[0].db_calls == 1  # ten calls, one server, one db() (the URL cache survives)
+    assert (
+        len(Server.made) == 1 and Server.made[0].db_calls == 1
+    )  # ten calls, one server, one db() (the URL cache survives)
     s.post(f"{base}/query/other", json={"language": "sql", "command": "SELECT 1"})
     assert len(Server.made) == 1 and Server.made[0].db_calls == 2  # another database: another handle, same server
     s.post("http://h2:2480/api/v1/query/bench", json={"language": "sql", "command": "SELECT 1"})
@@ -267,13 +287,21 @@ def test_official_session_forwards_the_call_timeout_to_the_driver_as_an_httpx_ti
     base = "http://h:2480/api/v1"
     s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"})  # no timeout: the driver's own None
     s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"}, timeout=600)
-    s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"}, timeout=600.0)  # the same value: the same server
+    s.post(
+        f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"}, timeout=600.0
+    )  # the same value: the same server
     s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"}, timeout=30)
     assert [x.timeout.v for x in Server.made] == [None, 600.0, 30.0]
     assert s.official_calls == 4 and s.fallback_calls == 0
     s._fallback = types.SimpleNamespace(post=lambda url, **kw: ("lean", kw["timeout"]), get=None, close=lambda: None)
-    assert s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"}, timeout=(3, 9)) == ("lean", (3, 9))  # not a number: lean
-    assert s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"}, timeout=True) == ("lean", True)
+    assert s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"}, timeout=(3, 9)) == (
+        "lean",
+        (3, 9),
+    )  # not a number: lean
+    assert s.post(f"{base}/query/bench", json={"language": "sql", "command": "SELECT 1"}, timeout=True) == (
+        "lean",
+        True,
+    )
 
 
 def test_official_session_raises_this_modules_errors_for_a_timeout_and_a_dead_connection(monkeypatch):
@@ -339,7 +367,16 @@ def test_l4_reads_large_results_as_arrow_and_says_when_it_could_not():
 
 # -------------------------------------------------------------------------------------------- the embedded JVM's -Xms (DECISIONS, bindings)
 def test_no_arcadedb_arm_pins_xms_and_the_other_servers_keep_theirs():
-    for f in ("l1_tabular.py", "l2_graph.py", "l3_sparse.py", "l3d_dense.py", "l4_tsbs.py", "l1_tpc.py", "e2_hybrid.py", "l5_lifecycle.py"):
+    for f in (
+        "l1_tabular.py",
+        "l2_graph.py",
+        "l3_sparse.py",
+        "l3d_dense.py",
+        "l4_tsbs.py",
+        "l1_tpc.py",
+        "e2_hybrid.py",
+        "l5_lifecycle.py",
+    ):
         src = open(os.path.join(HERE, f)).read()
         assert "-Xms{" not in src, f
     runner = open(os.path.join(HERE, "runner.py")).read()

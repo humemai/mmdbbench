@@ -28,7 +28,16 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROSTER = HERE / "roster_2611.json"
 PENDING = HERE / "roster_pending.json"
-IDENTITY_FIELDS = ("gav", "backend_arm", "arcadedb_http_client", "arcadedb_client_wire", "durability_class", "engine_backend", "scale", "workload")
+IDENTITY_FIELDS = (
+    "gav",
+    "backend_arm",
+    "arcadedb_http_client",
+    "arcadedb_client_wire",
+    "durability_class",
+    "engine_backend",
+    "scale",
+    "workload",
+)
 COARSE_KEY = ("lane", "backend", "workload", "scale", "rep", "engine_backend", "run_id")
 ARM_FIELDS = ("gav", "backend_arm")
 RERUN_FIELDS = (
@@ -94,7 +103,9 @@ def _explains(r):
     """A row that says why its cell has fewer than three clean repetitions."""
     if r.get("error") or r.get("outcome") or str(r.get("oom_killed")).lower() == "true":
         return True
-    return any(str(v).lower() == "true" for k, v in r.items() if str(k).endswith("censored")) or any(str(v).startswith("unexpressible") for v in r.values())
+    return any(str(v).lower() == "true" for k, v in r.items() if str(k).endswith("censored")) or any(
+        str(v).startswith("unexpressible") for v in r.values()
+    )
 
 
 # ------------------------------------------------------------------------------------------------ G2
@@ -142,10 +153,14 @@ def collision_problems(rows):
         diff = differing(rs, IDENTITY_FIELDS + RERUN_FIELDS)
         other = [f for f in diff if f in IDENTITY_FIELDS and f not in ARM_FIELDS]
         if other:
-            probs.append(f"{len(rs)} rows share {dict(zip(COARSE_KEY, k))} and differ in {', '.join(other)}, which the merge key does not include")
+            probs.append(
+                f"{len(rs)} rows share {dict(zip(COARSE_KEY, k))} and differ in {', '.join(other)}, which the merge key does not include"
+            )
             kinds["refused"] += 1
         elif not [f for f in diff if f != "ts_utc"]:
-            probs.append(f"{len(rs)} rows share {dict(zip(COARSE_KEY, k))} and differ in nothing but the time: a duplicate")
+            probs.append(
+                f"{len(rs)} rows share {dict(zip(COARSE_KEY, k))} and differ in nothing but the time: a duplicate"
+            )
             kinds["refused"] += 1
         else:
             kinds["arms" if any(f in ARM_FIELDS for f in diff) else "rerun"] += 1
@@ -281,7 +296,11 @@ def load_error_rows(results, lanes=None):
             r = json.loads(line)
         except ValueError:
             continue
-        if str(r.get("instrument") or "") == publish_instrument.PUBLISH_INSTRUMENT and not _clean(r) and (not lanes or r.get("lane") in lanes):
+        if (
+            str(r.get("instrument") or "") == publish_instrument.PUBLISH_INSTRUMENT
+            and not _clean(r)
+            and (not lanes or r.get("lane") in lanes)
+        ):
             out.append(r)
     return out
 
@@ -304,7 +323,9 @@ def load_pending(path=PENDING):
 def load_roster(path=ROSTER):
     doc = json.loads(Path(path).read_text(encoding="utf-8"))
     if _sha(doc["cells"], doc["outside_cells"], doc.get("profile_dropped")) != doc["cells_sha256"]:
-        raise SystemExit(f"REFUSING: {path} does not match its own sha256; regenerate it with landing_gates.py roster-gen")
+        raise SystemExit(
+            f"REFUSING: {path} does not match its own sha256; regenerate it with landing_gates.py roster-gen"
+        )
     return doc
 
 
@@ -314,7 +335,11 @@ def off_page_arms():
 
     tree = ast.parse((HERE / "export_web.py").read_text(encoding="utf-8"))
     for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "OFF_PAGE_ARMS" for t in node.targets) and isinstance(node.value, ast.Dict):
+        if (
+            isinstance(node, ast.Assign)
+            and any(getattr(t, "id", "") == "OFF_PAGE_ARMS" for t in node.targets)
+            and isinstance(node.value, ast.Dict)
+        ):
             return {k.value for k in node.value.keys if isinstance(k, ast.Constant)}
     return set()
 
@@ -374,19 +399,29 @@ def roster_problems(rows, roster, lanes=None, need=3, payload=None, pending=None
     probs, ok, short_explained, in_roster = [], 0, 0, set()
     # PENDING (roster_pending.json): a staged cell that was skipped, not run, and is waiting for a rerun. Printed, not a failure, and refused once a row exists for it, so the
     # entry cannot go stale; an entry that names no staged cell is refused too.
-    names = {f"{c['lane']}/{c['scale']}/{c['workload']}/{c['backend']}/{c['cls']}" + (f"/{c['arm']}" if c["arm"] else ""): c for c in cells}
+    names = {
+        f"{c['lane']}/{c['scale']}/{c['workload']}/{c['backend']}/{c['cls']}" + (f"/{c['arm']}" if c["arm"] else ""): c
+        for c in cells
+    }
     pend = {p["cell"]: p for p in pending or []}
     pending_now = []
     for name in sorted(pend):
         c = names.get(name)
         if c is None:
-            probs.append(f"UNKNOWN PENDING {name}: roster_pending.json names a cell that is not a staged cell of the roster")
+            probs.append(
+                f"UNKNOWN PENDING {name}: roster_pending.json names a cell that is not a staged cell of the roster"
+            )
         elif any(k[:6] == (c["lane"], c["scale"], c["workload"], c["backend"], c["cls"], c["arm"]) for k in have):
-            probs.append(f"STALE PENDING {name}: a row exists for the cell now ({pend[name].get('since')}); remove it from roster_pending.json")
+            probs.append(
+                f"STALE PENDING {name}: a row exists for the cell now ({pend[name].get('since')}); remove it from roster_pending.json"
+            )
         else:
             pending_now.append(name)
     for c in cells:
-        if f"{c['lane']}/{c['scale']}/{c['workload']}/{c['backend']}/{c['cls']}" + (f"/{c['arm']}" if c["arm"] else "") in pending_now:
+        if (
+            f"{c['lane']}/{c['scale']}/{c['workload']}/{c['backend']}/{c['cls']}" + (f"/{c['arm']}" if c["arm"] else "")
+            in pending_now
+        ):
             continue
         bs = builds if c["backend"].startswith("arcadedb") and AI.built({"backend": c["backend"]}) else [None]
         for b in bs:
@@ -394,7 +429,11 @@ def roster_problems(rows, roster, lanes=None, need=3, payload=None, pending=None
             rs = have.get(key, [])
             in_roster.add(key)
             reps = {_rep(r) for r in rs if _clean(r)} - {None}
-            label = f"{c['lane']}/{c['scale']}/{c['workload']}/{c['backend']}/{c['cls']}" + (f"/{c['arm']}" if c["arm"] else "") + (f"/{b}" if b else "")
+            label = (
+                f"{c['lane']}/{c['scale']}/{c['workload']}/{c['backend']}/{c['cls']}"
+                + (f"/{c['arm']}" if c["arm"] else "")
+                + (f"/{b}" if b else "")
+            )
             if len(reps) >= need:
                 ok += 1
             elif any(_explains(r) for r in rs) or errs.get(key):
@@ -427,13 +466,26 @@ def page_problems(payload, rows, roster, lanes=None):
     tables = {t["id"]: t for t in payload.get("tables", [])}
     out = []
     held = {
-        (r.get("lane"), str(r.get("scale")), r.get("workload"), r.get("backend"), "nogav" if _gav_off(r) else "", str(r.get("durability_class") or "relaxed"))
+        (
+            r.get("lane"),
+            str(r.get("scale")),
+            r.get("workload"),
+            r.get("backend"),
+            "nogav" if _gav_off(r) else "",
+            str(r.get("durability_class") or "relaxed"),
+        )
         for r in rows
         if _clean(r)
     }
     for c in roster["cells"]:
         tid = TABLE_OF.get((c["lane"], c["workload"]))
-        if not tid or c["lane"] not in lanes or tid not in tables or c["cls"] != "relaxed" or c["backend"] in off_page_arms():
+        if (
+            not tid
+            or c["lane"] not in lanes
+            or tid not in tables
+            or c["cls"] != "relaxed"
+            or c["backend"] in off_page_arms()
+        ):
             continue
         if (c["lane"], c["scale"], c["workload"], c["backend"], c["arm"], "relaxed") not in held:
             continue

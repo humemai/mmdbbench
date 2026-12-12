@@ -22,7 +22,13 @@ MAIN = str(Path.home() / "repos" / "humemai" / "arcadedb-embedded-python")
 
 
 def _print_repo(script, cwd=None):
-    out = subprocess.run(["bash", str(script), "dummy-argument"], capture_output=True, text=True, env={**os.environ, "BENCH_PRINT_REPO": "1"}, cwd=cwd)
+    out = subprocess.run(
+        ["bash", str(script), "dummy-argument"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "BENCH_PRINT_REPO": "1"},
+        cwd=cwd,
+    )
     assert out.returncode == 0, out.stderr
     return out.stdout.strip()
 
@@ -33,9 +39,10 @@ def test_no_script_names_the_main_checkout(name):
 
     text = (HERE / name).read_text()
     assert not re.search(r"^\s*REPO=\$HOME", text, re.M), "REPO is a fixed path again"
-    assert not re.search(r'"?\$HOME/repos/humemai/arcadedb-embedded-python', "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))), (
-        "a command names the main checkout"
-    )
+    assert not re.search(
+        r'"?\$HOME/repos/humemai/arcadedb-embedded-python',
+        "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#")),
+    ), "a command names the main checkout"
 
 
 @pytest.mark.parametrize("name", SCRIPTS)
@@ -91,7 +98,11 @@ def test_the_bindings_tree_is_named_by_BINDINGS_REPO(name):
         ("26.11.1", "26.11.1.dev0", True),  # unchanged: a snapshot jar reports the bare version
         ("26.11.2", "26.11.1.post2", False),  # a different base version must still fail
         ("26.11.1", "26.11.2.post2", False),
-        ("26.11.1.post2", "26.11.1.post2", False),  # only the wheel side is stripped: an engine that says .postN is not the engine of 26.11.1
+        (
+            "26.11.1.post2",
+            "26.11.1.post2",
+            False,
+        ),  # only the wheel side is stripped: an engine that says .postN is not the engine of 26.11.1
         ("26.11.1", "26.11.1.postx", False),  # .postN needs digits
         ("", "26.11.1.post2", False),  # the image did not answer
     ],

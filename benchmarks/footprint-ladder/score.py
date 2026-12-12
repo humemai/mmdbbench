@@ -23,7 +23,10 @@ for r in rows:
     by.setdefault(r["run"], []).append(r)
 engines = [e for e in ORDER if e in by]
 print("valid runs per engine: " + ", ".join(f"{e} {len(by[e])}" for e in engines))
-for key, title in (("VmRSS", "resident set size (RSS), MiB, median [min, max]"), ("RssAnon", "anonymous memory (RssAnon), MiB, median [min, max]")):
+for key, title in (
+    ("VmRSS", "resident set size (RSS), MiB, median [min, max]"),
+    ("RssAnon", "anonymous memory (RssAnon), MiB, median [min, max]"),
+):
     print(f"\n### {title}\n")
     print("| stage | " + " | ".join(engines) + " |")
     print("|---|" + "---:|" * len(engines))
@@ -47,4 +50,8 @@ print("\n### seconds from the start of the work to each stage, median (not a spe
 print("| stage | " + " | ".join(engines) + " |")
 print("|---|" + "---:|" * len(engines))
 for s in STAGES[1:]:
-    print(f"| {LABEL[s]} | " + " | ".join(f"{statistics.median([r['secs'][s] for r in by[e]]):.2f}" for e in engines) + " |")
+    print(
+        f"| {LABEL[s]} | "
+        + " | ".join(f"{statistics.median([r['secs'][s] for r in by[e]]):.2f}" for e in engines)
+        + " |"
+    )

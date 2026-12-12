@@ -150,7 +150,12 @@ class TextMongoSearch(mt.TextMongoText):
 
     def _doc(self, d):
         if self.config == "aligned":
-            return {"_id": d["id"], "id": d["id"], "share": d["share"], "contents": data.flat_text(d["title"], d["text"])}
+            return {
+                "_id": d["id"],
+                "id": d["id"],
+                "share": d["share"],
+                "contents": data.flat_text(d["title"], d["text"]),
+            }
         return {"_id": d["id"], "id": d["id"], "share": d["share"], "title": d["title"], "text": d["text"]}
 
     def _create_index(self):
@@ -163,7 +168,12 @@ class TextMongoSearch(mt.TextMongoText):
                 fh.write(json.dumps(r, separators=(",", ":")) + "\n")
         t0 = time.perf_counter()
         mb.import_files(
-            self.cname, DBNAME, {COLL: path}, self.cpus, False, auth=("--username", msc.USER, "--password", msc.PASSWORD, "--authenticationDatabase", "admin")
+            self.cname,
+            DBNAME,
+            {COLL: path},
+            self.cpus,
+            False,
+            auth=("--username", msc.USER, "--password", msc.PASSWORD, "--authenticationDatabase", "admin"),
         )
         t1 = time.perf_counter()
         self._create_index()
@@ -173,7 +183,10 @@ class TextMongoSearch(mt.TextMongoText):
             "path": "`mongoimport` of the pinned image (root user, NDJSON, one insertion worker per core, at most 8), then `createSearchIndexes` and the wait until `mongot` reports the index READY",
             "load_s": t1 - t0,
             "index_build_s": t2 - t1,
-            "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()},
+            "load_durability": {
+                "requested": f"none (bulk path); the engine is configured {self.durability}",
+                **self.durability_readback(),
+            },
         }
 
     def store_bytes(self):
@@ -187,7 +200,11 @@ class TextMongoSearch(mt.TextMongoText):
     def settle(self):
         """Wait (outside the clock) until the search index holds every document: the exact total of an `exists` on `share` equals the collection's count."""
         want = int(self.coll.count_documents({}))
-        msc.wait(lambda: self._total({"exists": {"path": "share"}}) == want, "the search index to catch up with the collection", 120)
+        msc.wait(
+            lambda: self._total({"exists": {"path": "share"}}) == want,
+            "the search index to catch up with the collection",
+            120,
+        )
 
     # -- queries
     def _clauses(self, b):
@@ -215,7 +232,9 @@ class TextMongoSearch(mt.TextMongoText):
     def _top(self, b, k):
         if not b["terms"]:
             return {"ids": [], "total": None}
-        cur = self.coll.aggregate([{"$search": {"index": INDEX, **self._operator(b)}}, {"$limit": int(k)}, {"$project": {"_id": 0, "id": 1}}])
+        cur = self.coll.aggregate(
+            [{"$search": {"index": INDEX, **self._operator(b)}}, {"$limit": int(k)}, {"$project": {"_id": 0, "id": 1}}]
+        )
         return {"ids": [d["id"] for d in cur], "total": None}
 
     def q_prefix(self, b):
@@ -230,7 +249,12 @@ class TextMongoSearch(mt.TextMongoText):
     def match_all(self, b):
         if not b["terms"]:
             return []
-        return [d["id"] for d in self.coll.aggregate([{"$search": {"index": INDEX, **self._operator(b)}}, {"$project": {"_id": 0, "id": 1}}])]
+        return [
+            d["id"]
+            for d in self.coll.aggregate(
+                [{"$search": {"index": INDEX, **self._operator(b)}}, {"$project": {"_id": 0, "id": 1}}]
+            )
+        ]
 
     # -- T08
     EF_FACTOR = 10
@@ -245,10 +269,17 @@ class TextMongoSearch(mt.TextMongoText):
 
         for s in range(0, len(ids), 1000):
             self.coll.bulk_write(
-                [UpdateOne({"_id": i}, {"$set": {"vec": [float(x) for x in v]}}) for i, v in zip(ids[s : s + 1000], matrix[s : s + 1000])], ordered=False
+                [
+                    UpdateOne({"_id": i}, {"$set": {"vec": [float(x) for x in v]}})
+                    for i, v in zip(ids[s : s + 1000], matrix[s : s + 1000])
+                ],
+                ordered=False,
             )
         msc.create_search_index(
-            self.coll, VINDEX, {"fields": [{"type": "vector", "path": "vec", "numDimensions": dim, "similarity": "cosine"}]}, kind="vectorSearch"
+            self.coll,
+            VINDEX,
+            {"fields": [{"type": "vector", "path": "vec", "numDimensions": dim, "similarity": "cosine"}]},
+            kind="vectorSearch",
         )
         self._vec_dim = dim
 
@@ -275,16 +306,25 @@ class TextMongoSearch(mt.TextMongoText):
         """Try the one documented place a similarity could be set, the field mapping's `similarity` option, with k1 and b, on a probe collection; read the definition back."""
         probe = self.db.get_collection("probe_sim")
         probe.insert_one({"t": "probe"})
-        stmt = {"mappings": {"dynamic": False, "fields": {"t": {"type": "string", "similarity": {"type": "bm25", "k1": 0.9, "b": 0.4}}}}}
+        stmt = {
+            "mappings": {
+                "dynamic": False,
+                "fields": {"t": {"type": "string", "similarity": {"type": "bm25", "k1": 0.9, "b": 0.4}}},
+            }
+        }
         try:
             try:
                 msc.create_search_index(probe, "probe", stmt)
             except Exception as e:  # noqa: BLE001
-                raise NotImplementedError(f"the server answered {str(e)[:260]} to the field option `similarity` with k1 and b ({OPS})")
+                raise NotImplementedError(
+                    f"the server answered {str(e)[:260]} to the field option `similarity` with k1 and b ({OPS})"
+                )
             back = (msc.search_index(probe, "probe") or {}).get("latestDefinition") or {}
             sim = (((back.get("mappings") or {}).get("fields") or {}).get("t") or {}).get("similarity")
             if not isinstance(sim, dict) or "k1" not in sim:
-                raise NotImplementedError(f"the definition ran but was read back with similarity {sim!r}: k1 and b are not stored ({OPS})")
+                raise NotImplementedError(
+                    f"the definition ran but was read back with similarity {sim!r}: k1 and b are not stored ({OPS})"
+                )
             return f"createSearchIndex with fields.t.similarity = {json.dumps(sim)}"
         finally:
             self.db.drop_collection("probe_sim")
@@ -300,7 +340,13 @@ class TextMongoSearch(mt.TextMongoText):
         stage = {
             "$rankFusion": {
                 "input": {
-                    "pipelines": {a: [{"$search": {"index": INDEX, **self._operator({"op": "or", "terms": ["the"]})}}, {"$limit": 5}] for a in ("a", "b")}
+                    "pipelines": {
+                        a: [
+                            {"$search": {"index": INDEX, **self._operator({"op": "or", "terms": ["the"]})}},
+                            {"$limit": 5},
+                        ]
+                        for a in ("a", "b")
+                    }
                 }
             }
         }

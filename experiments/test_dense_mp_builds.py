@@ -142,7 +142,9 @@ def test_an_optional_arm_is_all_or_none_at_the_landing_count():
         assert "optional arm pgvector has 2 of 3 builds" in _refusal(M.mp_arms_present, False)
         _write(big, ["pgvector"], 3)
         os.environ["BENCH_MP_BUILDS"] = "5"  # a landing at n=5: the three files are a partial arm
-        assert "optional arm pgvector has 3 of 5 builds" in _refusal(M._optional_arms_present, str(big), "x", ("pgvector",))
+        assert "optional arm pgvector has 3 of 5 builds" in _refusal(
+            M._optional_arms_present, str(big), "x", ("pgvector",)
+        )
         assert "files missing" in _refusal(M.mp_arms_present, False)  # and the required arms refuse first
 
 
@@ -184,7 +186,9 @@ def test_the_variable_is_read_in_one_place():
         if fp.name.startswith("test_"):
             continue
         for i, line in enumerate(fp.read_text(encoding="utf-8").splitlines(), 1):
-            if re.search(r"environ(\.get\(|\[)\s*[\"']BENCH_MP_BUILDS[\"'](?!\]\s*=[^=])", line) or re.search(r"getenv\(\s*[\"']BENCH_MP_BUILDS", line):
+            if re.search(r"environ(\.get\(|\[)\s*[\"']BENCH_MP_BUILDS[\"'](?!\]\s*=[^=])", line) or re.search(
+                r"getenv\(\s*[\"']BENCH_MP_BUILDS", line
+            ):
                 readers.append(f"{fp.name}:{i}")
     assert len(readers) == 1 and readers[0].startswith("make_paper_tables.py:"), readers
 
@@ -213,7 +217,16 @@ def test_main_wires_the_flag_before_any_step_runs():
     def forbidden(cmd, *a, **k):
         raise AssertionError(f"nothing may run before the refusal: {cmd}")
 
-    argv = ["land_stage.py", "--pin", "abc123def", "--apply", "--message", "m", "--mp-builds", "3"]  # no --branch: refused right after
+    argv = [
+        "land_stage.py",
+        "--pin",
+        "abc123def",
+        "--apply",
+        "--message",
+        "m",
+        "--mp-builds",
+        "3",
+    ]  # no --branch: refused right after
     with (
         tempfile.TemporaryDirectory() as d,
         mock.patch.dict(os.environ),
@@ -233,7 +246,9 @@ def test_main_wires_the_flag_before_any_step_runs():
 def _run(script, results, **extra):
     env = {k: v for k, v in os.environ.items() if not k.startswith("BENCH_")}
     env.update({"BENCH_RESULTS_DIR": str(results), "BENCH_ENGINE_COMMIT": PIN, "PYTHONHASHSEED": "0"}, **extra)
-    return subprocess.run([sys.executable, str(HERE / script)], cwd=HERE, env=env, capture_output=True, text=True, timeout=900)
+    return subprocess.run(
+        [sys.executable, str(HERE / script)], cwd=HERE, env=env, capture_output=True, text=True, timeout=900
+    )
 
 
 _THREE = []
@@ -281,7 +296,11 @@ def _three_builds_with_five_sparse_reps():
 def test_a_five_build_landing_refuses_the_three_build_fixture_and_names_the_count():
     proc = _run("make_paper_tables.py", _three_builds_with_five_sparse_reps(), BENCH_MP_BUILDS="5")
     assert proc.returncode != 0
-    assert "files missing" in proc.stderr and "5 builds per arm" in proc.stderr and "no fallback, re-run the arm" in proc.stderr
+    assert (
+        "files missing" in proc.stderr
+        and "5 builds per arm" in proc.stderr
+        and "no fallback, re-run the arm" in proc.stderr
+    )
 
 
 def test_the_tables_and_the_page_land_at_three_builds_by_default_and_say_three():

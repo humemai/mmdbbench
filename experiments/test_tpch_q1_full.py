@@ -29,7 +29,14 @@ def test_the_load_carries_l_tax_last_so_every_positional_table_keeps_its_order()
 
 
 @pytest.mark.parametrize(
-    "name,text", [("DuckDB", T.Q1_DUCK), ("SQLite", T.Q1_SQLITE), ("ArcadeDB SQL", T.Q1_ARCADE), ("SurrealQL", T.SurrealTPC.Q1), ("AQL", T.ArangoTPC.Q1)]
+    "name,text",
+    [
+        ("DuckDB", T.Q1_DUCK),
+        ("SQLite", T.Q1_SQLITE),
+        ("ArcadeDB SQL", T.Q1_ARCADE),
+        ("SurrealQL", T.SurrealTPC.Q1),
+        ("AQL", T.ArangoTPC.Q1),
+    ],
 )
 def test_every_text_engines_q1_computes_all_ten_columns(name, text):
     for alias in FULL:
@@ -47,7 +54,18 @@ def test_the_mongodb_pipeline_computes_all_ten_columns():
 def test_the_digest_declares_all_ten_columns_and_compares_every_measure_as_a_number():
     d = T.OLAP_DIGEST["q1"]
     names = [c if isinstance(c, str) else c[0] for c in d["columns"]]
-    assert names == ["l_returnflag", "l_linestatus", "sum_qty", "sum_base", "sum_disc", "sum_charge", "avg_qty", "avg_price", "avg_disc", "n"]
+    assert names == [
+        "l_returnflag",
+        "l_linestatus",
+        "sum_qty",
+        "sum_base",
+        "sum_disc",
+        "sum_charge",
+        "avg_qty",
+        "avg_price",
+        "avg_disc",
+        "n",
+    ]
     assert set(d["coerce"]) == set(FULL) - {"n"}  # a count stays exact, never rounded
 
 
@@ -64,7 +82,11 @@ def test_every_loader_names_the_column():
 def test_the_lane_stamps_the_q1_it_ran_on_every_analytics_row():
     src = (HERE / "l1_tpc.py").read_text()
     main = src[src.index("def main():") :]
-    assert main.index('if args.workload == "olap":') < main.index("out[TPCH_Q1_FIELD] = TPCH_Q1") < main.index("b.olap(which)")
+    assert (
+        main.index('if args.workload == "olap":')
+        < main.index("out[TPCH_Q1_FIELD] = TPCH_Q1")
+        < main.index("b.olap(which)")
+    )
     assert T.TPCH_Q1_FIELD == "tpch_q1" and T.TPCH_Q1 == "full"
 
 
@@ -197,7 +219,9 @@ def test_the_lanes_q1_equals_duckdbs_bundled_official_answer_at_sf001(monkeypatc
     cx = duckdb.connect()
     try:
         cx.execute("INSTALL tpch; LOAD tpch")
-        official = cx.execute("SELECT answer FROM tpch_answers() WHERE query_nr = 1 AND scale_factor = 0.01").fetchone()[0]
+        official = cx.execute(
+            "SELECT answer FROM tpch_answers() WHERE query_nr = 1 AND scale_factor = 0.01"
+        ).fetchone()[0]
     except Exception as e:  # noqa: BLE001
         pytest.skip(f"DuckDB's tpch extension is not available here: {e.__class__.__name__}")
     lines = [ln.split("|") for ln in official.strip().splitlines()]
@@ -205,7 +229,16 @@ def test_the_lanes_q1_equals_duckdbs_bundled_official_answer_at_sf001(monkeypatc
     cols = dict(
         zip(
             ("sum_qty", "sum_base", "sum_disc", "sum_charge", "avg_qty", "avg_price", "avg_disc", "n"),
-            ("sum_qty", "sum_base_price", "sum_disc_price", "sum_charge", "avg_qty", "avg_price", "avg_disc", "count_order"),
+            (
+                "sum_qty",
+                "sum_base_price",
+                "sum_disc_price",
+                "sum_charge",
+                "avg_qty",
+                "avg_price",
+                "avg_disc",
+                "count_order",
+            ),
         )
     )
     part = __import__("pandas").DataFrame({"p_partkey": [1], "p_retailprice": [1.0]})

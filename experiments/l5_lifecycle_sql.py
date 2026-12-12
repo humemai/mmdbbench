@@ -258,13 +258,17 @@ def build(eng, situation, n):
     elif situation == "vector":
         cx.execute(f"CREATE TABLE V (id INTEGER, emb FLOAT[{DIM}])")
         _insert(eng, cx, "V", 2, _vectors(n), select=f"c0, c1::FLOAT[{DIM}]")
-        cx.execute(f"CREATE INDEX v_emb ON V USING HNSW (emb) WITH (metric = 'cosine', M = {HNSW_M}, ef_construction = {EF_CONSTRUCTION})")
+        cx.execute(
+            f"CREATE INDEX v_emb ON V USING HNSW (emb) WITH (metric = 'cosine', M = {HNSW_M}, ef_construction = {EF_CONSTRUCTION})"
+        )
     elif situation == "graph":
         cx.execute("CREATE TABLE P (id INTEGER PRIMARY KEY)")
         cx.execute("CREATE TABLE E (src INTEGER, dst INTEGER)")
         _insert(eng, cx, "P", 1, ((i,) for i in range(n)))
         _insert(eng, cx, "E", 2, ((i, (i + f * 7919) % n) for i in range(n) for f in range(1, FANOUT + 1)))
-        cx.execute("CREATE PROPERTY GRAPH lcg VERTEX TABLES (P) EDGE TABLES (E SOURCE KEY (src) REFERENCES P (id) DESTINATION KEY (dst) REFERENCES P (id))")
+        cx.execute(
+            "CREATE PROPERTY GRAPH lcg VERTEX TABLES (P) EDGE TABLES (E SOURCE KEY (src) REFERENCES P (id) DESTINATION KEY (dst) REFERENCES P (id))"
+        )
     elif situation != "empty":
         raise SystemExit(f"unknown situation {situation}")
     t = time.perf_counter()
@@ -397,7 +401,10 @@ def _cold_process(eng, situation):
     )
     if boot.returncode == 0 and boot.stdout.strip():
         return tuple(float(x) for x in boot.stdout.strip().split()[-3:])
-    sys.stderr.write("cold-start subprocess failed (rc=%s); cold columns will be null\n%s\n" % (boot.returncode, (boot.stderr or "")[-2000:]))
+    sys.stderr.write(
+        "cold-start subprocess failed (rc=%s); cold columns will be null\n%s\n"
+        % (boot.returncode, (boot.stderr or "")[-2000:])
+    )
     return None, None, None
 
 
@@ -454,7 +461,9 @@ def main(args):
     _r3 = lambda x: None if x is None else round(x, 3)  # noqa: E731
     out["import_ms"] = _r3(import_ms)
     out["jvm_start_ms"] = None
-    out["runtime_start_na"] = f"no JVM: {eng.name} is a compiled library the import loads, so import_ms is the runtime start"
+    out["runtime_start_na"] = (
+        f"no JVM: {eng.name} is a compiled library the import loads, so import_ms is the runtime start"
+    )
     out["first_open_ms"] = _r3(first_open_ms)
     out["cold_process_ms"] = _r3(cold_proc_ms)
     out["cold_process_cache_state"] = "warm-page-cache"
@@ -466,7 +475,9 @@ def main(args):
         out[f"{mode}_action_ms"] = round(w, 3)
         out[f"{mode}_session_ms"] = round(o + w + c, 3)
     out["cold_start_penalty_ms"] = (
-        None if out["cold_process_ms"] is None else round(max(0.0, out["cold_process_ms"] - (out["clean_open_ms"] + out["clean_close_ms"])), 3)
+        None
+        if out["cold_process_ms"] is None
+        else round(max(0.0, out["cold_process_ms"] - (out["clean_open_ms"] + out["clean_close_ms"])), 3)
     )
 
     if "write_own" in L.MODES:
@@ -494,7 +505,9 @@ def main(args):
         bench_common.record_result(out, "lifecycle_read", _LAST_READ["rows"])
         out["lifecycle_read_situation"] = _LAST_READ["situation"]
     else:
-        bench_common.record_unexpressible(out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran")
+        bench_common.record_unexpressible(
+            out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran"
+        )
     out["close_over_budget"] = out["clean_close_ms"] > 100.0
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     json.dump(out, open(args.out, "w"), indent=1)

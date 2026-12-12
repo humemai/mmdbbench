@@ -88,7 +88,20 @@ def classify(diff, old, new, seen=None):
         elif line.startswith("@@"):
             flush()
             in_hunk = True
-        elif not in_hunk and line.startswith(("---", "+++", "index ", "new file", "deleted file", "similarity", "rename ", "old mode", "new mode", "Binary")):
+        elif not in_hunk and line.startswith(
+            (
+                "---",
+                "+++",
+                "index ",
+                "new file",
+                "deleted file",
+                "similarity",
+                "rename ",
+                "old mode",
+                "new mode",
+                "Binary",
+            )
+        ):
             continue
         elif line.startswith("-"):
             rem.append(line[1:])
@@ -107,7 +120,11 @@ def file_findings(repo, base, head, with_lines):
     the binary ones. A file with no removed or added line (not in `with_lines`) is a binary file, an empty file created or deleted, or a change the lines
     do not carry. Whatever the lines show of a mode, type, symlink (120000) or submodule (160000) change, the file is a finding of its own."""
     raw = git(repo, "diff", "--raw", "-z", *DIFF_OPTS, base, head).split("\0")
-    binary = {t[4:] for t in git(repo, "diff", "--numstat", "-z", *DIFF_OPTS, base, head).split("\0") if t.startswith("-\t-\t")}
+    binary = {
+        t[4:]
+        for t in git(repo, "diff", "--numstat", "-z", *DIFF_OPTS, base, head).split("\0")
+        if t.startswith("-\t-\t")
+    }
     found, names, i = [], [], 0
     while i + 1 < len(raw):
         if not raw[i].startswith(":"):
@@ -129,7 +146,9 @@ def file_findings(repo, base, head, with_lines):
         if path in binary:
             kinds.append("binary file change")
         elif path not in with_lines and not kinds:
-            kinds.append({"A": "created empty file", "D": "deleted empty file"}.get(status[0], "change with no hunk lines"))
+            kinds.append(
+                {"A": "created empty file", "D": "deleted empty file"}.get(status[0], "change with no hunk lines")
+            )
         found.extend((path, f"file-level: {k}") for k in kinds)
     return found, names
 
@@ -152,27 +171,43 @@ def evidence_lines(status, saved):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--repo", required=True, help="a git checkout of the engine that has both commits (read only: only git diff, log, rev-parse run in it)")
     ap.add_argument(
-        "--base", required=True, help="the pin: the commit of the JVM image, the jars and both wheels (any revision git rev-parse resolves; written as 40 hex)"
+        "--repo",
+        required=True,
+        help="a git checkout of the engine that has both commits (read only: only git diff, log, rev-parse run in it)",
     )
     ap.add_argument(
-        "--head", required=True, help="the commit the native server image reports (the release tag commit); must be exactly one commit after --base"
+        "--base",
+        required=True,
+        help="the pin: the commit of the JVM image, the jars and both wheels (any revision git rev-parse resolves; written as 40 hex)",
     )
-    ap.add_argument("--release", required=True, help="the release, A.B.C (for example 26.12.1); a dev version is refused")
     ap.add_argument(
-        "--old-release", required=True, help="the release before it (for example 26.11.1): its string is replaced like --release in the classification"
+        "--head",
+        required=True,
+        help="the commit the native server image reports (the release tag commit); must be exactly one commit after --base",
+    )
+    ap.add_argument(
+        "--release", required=True, help="the release, A.B.C (for example 26.12.1); a dev version is refused"
+    )
+    ap.add_argument(
+        "--old-release",
+        required=True,
+        help="the release before it (for example 26.11.1): its string is replaced like --release in the classification",
     )
     ap.add_argument(
         "--status",
         help="the four-arm dry run STATUS file: its PAIR VERIFIED and NATIVE_SERVER lines go into the markdown; without it the lines saved beside --out-md (.status-lines.txt) are used",
     )
-    ap.add_argument("--out-md", required=True, help="the evidence markdown, written for an accepted and for a refused pair")
+    ap.add_argument(
+        "--out-md", required=True, help="the evidence markdown, written for an accepted and for a refused pair"
+    )
     ap.add_argument(
         "--out-json",
         help="the registry entry, written only when accepted: a JSON object with ONE key, the release, replacing the file at this path. The registry experiments/engine_commit_equiv.json holds one key per release, so merge the object into it, never point this at the registry itself",
     )
-    ap.add_argument("--evidence", help="the text of the entry's `evidence` field (default: ENGINE-COMMIT-EQUIV-<release>.md)")
+    ap.add_argument(
+        "--evidence", help="the text of the entry's `evidence` field (default: ENGINE-COMMIT-EQUIV-<release>.md)"
+    )
     a = ap.parse_args()
     if not re.fullmatch(r"\d+\.\d+\.\d+", a.release):
         sys.exit("REFUSING: the equivalence is for a RELEASE pair (A.B.C), never a dev pair")
@@ -197,7 +232,8 @@ def main():
         "",
         f"- `{base}`: the commit of the JVM server image `arcadedata/arcadedb:{a.release}`, the jars, and both wheels (the pin in every study and in the four-arm pins).",
         f"- `{head}`: the commit upstream's native-image.yml built `arcadedata/arcadedb:{a.release}-native` at (the release tag).",
-        f"- commits between them (`git log {base[:10]}..{head[:10]}`): {len(subj)}" + "".join(f"\n  - {s}" for s in subj),
+        f"- commits between them (`git log {base[:10]}..{head[:10]}`): {len(subj)}"
+        + "".join(f"\n  - {s}" for s in subj),
         "",
         f"## `git diff --stat {base[:10]} {head[:10]}`",
         "",
@@ -257,7 +293,9 @@ def main():
             }
         }
         Path(a.out_json).write_text(json.dumps(entry, indent=2) + "\n")
-    print(f"ACCEPTED {a.release}: {len(names)} files, {ver} version-string lines, 0 non-version lines; {base[:10]} == {head[:10]}")
+    print(
+        f"ACCEPTED {a.release}: {len(names)} files, {ver} version-string lines, 0 non-version lines; {base[:10]} == {head[:10]}"
+    )
 
 
 if __name__ == "__main__":

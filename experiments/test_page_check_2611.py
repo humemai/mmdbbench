@@ -52,7 +52,12 @@ def test_the_payload_is_the_one_instrument_and_not_a_skeleton(at, capsys):
 
 
 @pytest.mark.parametrize(
-    "change,message", [({"instrument": "2026-10"}, "WRONG INSTRUMENT"), ({"instrument": None}, "WRONG INSTRUMENT"), ({"skeleton": True}, "SKELETON")]
+    "change,message",
+    [
+        ({"instrument": "2026-10"}, "WRONG INSTRUMENT"),
+        ({"instrument": None}, "WRONG INSTRUMENT"),
+        ({"skeleton": True}, "SKELETON"),
+    ],
 )
 def test_another_instrument_or_a_skeleton_fails(at, capsys, change, message):
     _results, payload = at
@@ -140,7 +145,11 @@ def test_a_size_with_one_engine_is_caught_whichever_engine_it_is(at, tmp_path, m
 def test_an_engine_that_lost_its_rows_is_caught_unless_the_table_says_so(at, tmp_path, monkeypatch, capsys, lost):
     """The same for every engine: a row the site serves and the export dropped fails, a declared absence or a stated withdrawal passes."""
     _results, payload = at
-    tid = next(x["id"] for x in payload["tables"] if any(_engine_of(e) == lost for e in x["entries"]) and len({_engine_of(e) for e in x["entries"]}) >= 3)
+    tid = next(
+        x["id"]
+        for x in payload["tables"]
+        if any(_engine_of(e) == lost for e in x["entries"]) and len({_engine_of(e) for e in x["entries"]}) >= 3
+    )
     t = _table(payload, tid)
     live = {"tables": [{"id": tid, "entries": [dict(e) for e in t["entries"]]}]}
     path = tmp_path / "26.12.json"
@@ -151,10 +160,14 @@ def test_an_engine_that_lost_its_rows_is_caught_unless_the_table_says_so(at, tmp
     t["conditions"] = []
     assert PC._check_no_engine_row_lost(payload)[1] == 1
     assert f"LOST   {lost} on table {tid}" in capsys.readouterr().out
-    t["declared_absences"] = [{"backend": f"{lost} (some arm)", "column": None, "kind": "not measured", "why": "no valid row"}]
+    t["declared_absences"] = [
+        {"backend": f"{lost} (some arm)", "column": None, "kind": "not measured", "why": "no valid row"}
+    ]
     assert PC._check_no_engine_row_lost(payload)[1] == 0
     t["declared_absences"] = []
-    t["conditions"] = [f"{lost} has no row on this table: " + "its answers were not the question the other engines answered. " * 4]
+    t["conditions"] = [
+        f"{lost} has no row on this table: " + "its answers were not the question the other engines answered. " * 4
+    ]
     assert PC._check_no_engine_row_lost(payload)[1] == 0
 
 
@@ -175,7 +188,12 @@ def test_the_gate_run_refuses_a_payload_of_another_instrument(built, tmp_path):
     bad = tmp_path / "web_benchmarks.json"
     bad.write_text(json.dumps(payload))
     done = subprocess.run(
-        [sys.executable, str(HERE / "page_check.py"), "--json", str(bad)], cwd=HERE, env=E2E._env(results), capture_output=True, text=True, timeout=900
+        [sys.executable, str(HERE / "page_check.py"), "--json", str(bad)],
+        cwd=HERE,
+        env=E2E._env(results),
+        capture_output=True,
+        text=True,
+        timeout=900,
     )
     assert done.returncode == 1 and "WRONG INSTRUMENT" in done.stdout
     assert "Traceback" not in done.stderr
@@ -201,7 +219,9 @@ def test_a_table_that_lost_the_ldbc_wording_is_caught(at, capsys):
 def test_a_reworded_ldbc_disclaimer_is_caught(at):
     _results, payload = at
     table = next(t for t in payload["tables"] if t["id"] == "l2")
-    table["conditions"] = [c.replace("These are not LDBC Benchmark Results.", "Inspired by LDBC.") for c in table["conditions"]]
+    table["conditions"] = [
+        c.replace("These are not LDBC Benchmark Results.", "Inspired by LDBC.") for c in table["conditions"]
+    ]
     assert PC._check_ldbc_notice(payload) == 1
 
 

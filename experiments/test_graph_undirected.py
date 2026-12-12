@@ -26,7 +26,10 @@ import l2_graph as L  # noqa: E402
 CYPHER_QUESTIONS = {
     **{f"read {k}": G.OLTP_READS[k] for k in ("hop1", "hop2", "hop3f")},
     "visited": G.HOP3_VISITED,
-    **{f"olap {k}": G.OLAP_QUERIES[k] for k in ("top_degree", "same_city_edges", "friend_age_by_city", "degree_dist", "triangles")},
+    **{
+        f"olap {k}": G.OLAP_QUERIES[k]
+        for k in ("top_degree", "same_city_edges", "friend_age_by_city", "degree_dist", "triangles")
+    },
 }
 
 
@@ -113,7 +116,15 @@ def test_mongodb_has_no_directed_graph_lookup_and_looks_up_both_ends():
 
 def test_every_cypher_engine_reads_the_shared_text():
     """The Cypher arms take graph_common's text unchanged, so the checks above cover them; this keeps it so."""
-    for cls in (L.ArcadeGraphEmbedded, L.ArcadeGraphServer, L.Neo4jGraph, L.MemgraphGraph, L.FalkorGraph, L.LadybugGraph, L.PgAgeGraph):
+    for cls in (
+        L.ArcadeGraphEmbedded,
+        L.ArcadeGraphServer,
+        L.Neo4jGraph,
+        L.MemgraphGraph,
+        L.FalkorGraph,
+        L.LadybugGraph,
+        L.PgAgeGraph,
+    ):
         assert "READS" not in cls.__dict__ and "OLAP" not in cls.__dict__, f"{cls.__name__} has its own question texts"
 
 
@@ -125,7 +136,9 @@ def test_surrealql_mean_age_is_a_float_division():
 
 
 def test_surrealql_mean_age_on_the_real_engine_is_not_truncated():
-    surrealdb = pytest.importorskip("surrealdb", reason="add --with 'surrealdb[embedded]==3.0.0' to run the SurrealDB case")
+    surrealdb = pytest.importorskip(
+        "surrealdb", reason="add --with 'surrealdb[embedded]==3.0.0' to run the SurrealDB case"
+    )
     db = surrealdb.Surreal("mem://")
     db.use("t", "t")
     for pid, age in ((1, 40), (2, 43), (3, 42)):
@@ -155,11 +168,25 @@ def test_mongodb_lookup_local_fields_are_field_names_never_expressions():
 
 def test_the_vertex_exclusion_spelling_changes_only_the_chains_and_is_used_by_exactly_the_engines_that_need_it():
     base, by_vertex = G.OLTP_READS, G.OLTP_READS_BY_VERTEX
-    assert by_vertex["point"] == base["point"] and by_vertex["hop1"] == base["hop1"]  # one relationship: nothing to repeat
+    assert (
+        by_vertex["point"] == base["point"] and by_vertex["hop1"] == base["hop1"]
+    )  # one relationship: nothing to repeat
     assert "fof <> p" in by_vertex["hop2"]
-    assert "m2 <> p" in by_vertex["hop3f"] and "x <> m1" in by_vertex["hop3f"] and f"x.age > {G.HOP3F_MIN_AGE}" in by_vertex["hop3f"]
-    assert "m2 <> p" in G.HOP3_VISITED_BY_VERTEX and "x <> m1" in G.HOP3_VISITED_BY_VERTEX and "age" not in G.HOP3_VISITED_BY_VERTEX
-    needing = {c.__name__ for c in vars(L).values() if isinstance(c, type) and issubclass(c, L.Base) and getattr(c, "REPEATS_RELATIONSHIPS", False)}
+    assert (
+        "m2 <> p" in by_vertex["hop3f"]
+        and "x <> m1" in by_vertex["hop3f"]
+        and f"x.age > {G.HOP3F_MIN_AGE}" in by_vertex["hop3f"]
+    )
+    assert (
+        "m2 <> p" in G.HOP3_VISITED_BY_VERTEX
+        and "x <> m1" in G.HOP3_VISITED_BY_VERTEX
+        and "age" not in G.HOP3_VISITED_BY_VERTEX
+    )
+    needing = {
+        c.__name__
+        for c in vars(L).values()
+        if isinstance(c, type) and issubclass(c, L.Base) and getattr(c, "REPEATS_RELATIONSHIPS", False)
+    }
     assert needing == {"FalkorGraph", "LadybugGraph"}
 
 
@@ -176,7 +203,10 @@ def test_a_repeating_engine_is_sent_the_vertex_exclusion_text_and_the_others_the
     class _Repeats(_Probe):
         REPEATS_RELATIONSHIPS = True
 
-    for cls, texts, visited in ((_Probe, G.OLTP_READS, G.HOP3_VISITED), (_Repeats, G.OLTP_READS_BY_VERTEX, G.HOP3_VISITED_BY_VERTEX)):
+    for cls, texts, visited in (
+        (_Probe, G.OLTP_READS, G.HOP3_VISITED),
+        (_Repeats, G.OLTP_READS_BY_VERTEX, G.HOP3_VISITED_BY_VERTEX),
+    ):
         seen.clear()
         a = object.__new__(cls)
         for op in texts:
@@ -231,7 +261,9 @@ def test_surrealql_two_and_three_hop_reads_equal_the_distinct_edge_walks_for_eve
     """Found on the SF1 slice (26 of 96 present starts off): inside a SurrealQL closure a query parameter reads as NONE and an
     outer closure's variable is invisible to an inner one, so exclusions written there removed nothing. Every start of a
     small graph with triangles and a pendant person is compared with a brute-force enumeration of distinct-edge walks."""
-    surrealdb = pytest.importorskip("surrealdb", reason="add --with 'surrealdb[embedded]==3.0.0' to run the SurrealDB case")
+    surrealdb = pytest.importorskip(
+        "surrealdb", reason="add --with 'surrealdb[embedded]==3.0.0' to run the SurrealDB case"
+    )
     ages = {1: 50, 2: 45, 3: 50, 4: 50, 5: 30, 6: 44, 7: 60, 8: 41}
     edges = [(1, 2), (2, 3), (3, 4), (2, 4), (4, 5), (5, 6), (6, 7), (7, 4), (1, 8), (6, 8), (3, 7)]
     db = surrealdb.Surreal("mem://")
@@ -258,4 +290,6 @@ def test_surrealql_three_hop_text_names_no_parameter_or_outer_variable_inside_a_
     h = L.SurrealGraph._HOP3
     assert "[id]" in h and "[$p]" not in h  # the start is the current record inside a closure
     assert h.count("[$a]") == 1  # `a` is excluded once, by the outer closure
-    assert "|$b| array::concat($b->knows->person, $b<-knows<-person)" in h  # the inner closure reads only its own variable
+    assert (
+        "|$b| array::concat($b->knows->person, $b<-knows<-person)" in h
+    )  # the inner closure reads only its own variable

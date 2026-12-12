@@ -218,7 +218,9 @@ def merge_build_only(base, bo, label_bo):
     out["build_figures_run_id"] = bo.get("run_id")
     out["build_figures_ts_utc"] = bo.get("ts_utc")
     out["build_figures_replaced"] = ",".join(replaced)
-    out["ts_utc"] = max(str(base.get("ts_utc")), str(bo.get("ts_utc")))  # the canonical rule is newest-wins; the timed figures keep timed_ts_utc
+    out["ts_utc"] = max(
+        str(base.get("ts_utc")), str(bo.get("ts_utc"))
+    )  # the canonical rule is newest-wins; the timed figures keep timed_ts_utc
     return out
 
 
@@ -241,7 +243,9 @@ def resolve(rows, reps=3, orphans="refuse"):
     for r in rows:
         if not is_arcade_in_process(r):
             if kind_of(r) == KIND_BUILD_ONLY:
-                problems.append(f"{r.get('lane')}/{r.get('backend')}: a build-only row of a backend this tooling does not handle")
+                problems.append(
+                    f"{r.get('lane')}/{r.get('backend')}: a build-only row of a backend this tooling does not handle"
+                )
             else:
                 out.append(r)
             continue
@@ -256,7 +260,9 @@ def resolve(rows, reps=3, orphans="refuse"):
         for r in good:
             by.setdefault((wheel_of(r), kind_of(r)), []).append(r)
         labels = sorted({w for w, _k in by}, key=version_key)
-        out.extend(failed)  # failed cells land as what they are, as before (the freeze skips them); they are never a repetition here
+        out.extend(
+            failed
+        )  # failed cells land as what they are, as before (the freeze skips them); they are never a repetition here
         if not labels:
             continue
         newest = labels[-1]
@@ -266,7 +272,9 @@ def resolve(rows, reps=3, orphans="refuse"):
         have_bo = [x for x in want if x in bo_new]
         older = [w for w in labels if w != newest]
         if full_new and bo_new:
-            problems.append(f"{tag}: wheel {newest} has both full rows and build-only rows; one kind per cell and wheel")
+            problems.append(
+                f"{tag}: wheel {newest} has both full rows and build-only rows; one kind per cell and wheel"
+            )
             continue
         if full_new:
             if have_full != want:
@@ -276,11 +284,15 @@ def resolve(rows, reps=3, orphans="refuse"):
                 )
                 continue
             out.extend(full_new[x] for x in want)
-            decisions.append(f"{tag}: full cell, wheel {newest}, reps {want}" + (f" (replaces {', '.join(older)})" if older else ""))
+            decisions.append(
+                f"{tag}: full cell, wheel {newest}, reps {want}" + (f" (replaces {', '.join(older)})" if older else "")
+            )
             continue
         if bo_new:
             if have_bo != want:
-                problems.append(f"{tag}: wheel {newest} build-only rows have reps {sorted(bo_new)} of the {reps} required")
+                problems.append(
+                    f"{tag}: wheel {newest} build-only rows have reps {sorted(bo_new)} of the {reps} required"
+                )
                 continue
             if not older:
                 if orphans == "leave-out":
@@ -289,7 +301,9 @@ def resolve(rows, reps=3, orphans="refuse"):
                         f"and no full cell of an older wheel to put them into"
                     )
                 else:
-                    problems.append(f"{tag}: build-only rows of {newest} and no full cell of an older wheel to put them into")
+                    problems.append(
+                        f"{tag}: build-only rows of {newest} and no full cell of an older wheel to put them into"
+                    )
                 continue
             base_label = older[-1]
             base = _newest_by_rep(by.get((base_label, KIND_CELL), []))
@@ -352,14 +366,30 @@ def selftest():
 
     # 1. a build-only row is never a cell: no live row, no rerun
     live = [_row(i, f"2026-11-0{i}") for i in (1, 2, 3)]
-    bo = [_row(i, f"2026-11-1{i}", label="26.11.1.post1", kind=KIND_BUILD_ONLY, build_s=50.0 + i, wheel_label="26.11.1.post1") for i in (1, 2, 3)]
+    bo = [
+        _row(
+            i,
+            f"2026-11-1{i}",
+            label="26.11.1.post1",
+            kind=KIND_BUILD_ONLY,
+            build_s=50.0 + i,
+            wheel_label="26.11.1.post1",
+        )
+        for i in (1, 2, 3)
+    ]
     res, dec, prob = resolve(live + bo, 3)
     check("merge: no problem", not prob)
     check("merge: 3 rows", len(res) == 3)
     check("merge: build figure from post1", [r["build_s"] for r in res] == [51.0, 52.0, 53.0])
     check("merge: timed figure from 26.11.1", all(r["crud_read_p50_ms"] == 1.5 for r in res))
-    check("merge: window memory kept apart", all(r["peak_rss_mb"] == 900 and r["build_window_peak_rss_mb"] == 400 for r in res))
-    check("merge: provenance", all(r["build_figures_wheel"] == "26.11.1.post1" and r["timed_wheel"] == "26.11.1" for r in res))
+    check(
+        "merge: window memory kept apart",
+        all(r["peak_rss_mb"] == 900 and r["build_window_peak_rss_mb"] == 400 for r in res),
+    )
+    check(
+        "merge: provenance",
+        all(r["build_figures_wheel"] == "26.11.1.post1" and r["timed_wheel"] == "26.11.1" for r in res),
+    )
     check("merge: not a build-only row", all(kind_of(r) == KIND_CELL for r in res))
     check("merge: newest wins the canonical rule", all(r["ts_utc"] > r["timed_ts_utc"] for r in res))
     # 2. build-only with too few reps
@@ -379,13 +409,34 @@ def selftest():
     check("live short of n: problem", len(prob) == 1)
     # 6. two builds are two cells; comparators and served arms pass through; a failed row is not a rep
     other = [_row(i, f"2026-11-0{i}", build="jvm") for i in (1, 2, 3)]
-    comp = [{"lane": "l1tpc", "backend": "duckdb_embedded", "rep": 1, "ts_utc": "2026-11-01", "engine_version": "1.4.0", "rc": 0}]
-    srv = [{"lane": "l1tpc", "backend": "arcadedb_server", "rep": 1, "ts_utc": "2026-11-01", "engine_version": "server:26.11.1", "rc": 0}]
+    comp = [
+        {
+            "lane": "l1tpc",
+            "backend": "duckdb_embedded",
+            "rep": 1,
+            "ts_utc": "2026-11-01",
+            "engine_version": "1.4.0",
+            "rc": 0,
+        }
+    ]
+    srv = [
+        {
+            "lane": "l1tpc",
+            "backend": "arcadedb_server",
+            "rep": 1,
+            "ts_utc": "2026-11-01",
+            "engine_version": "server:26.11.1",
+            "rc": 0,
+        }
+    ]
     res, _, prob = resolve(live + bo + other + comp + srv, 3)
     check("builds apart", not prob and len(res) == 3 + 3 + 2)
     bad = _row(1, "2026-11-20", error="timeout_after_7200s", rc=1)
     res, _, prob = resolve(live + [bad], 3)
-    check("failed row does not count", not prob and [r["rep"] for r in res if is_arcade_in_process(r) and clean(r)] == [1, 2, 3] and bad in res)
+    check(
+        "failed row does not count",
+        not prob and [r["rep"] for r in res if is_arcade_in_process(r) and clean(r)] == [1, 2, 3] and bad in res,
+    )
     # 7. a build-only row of a backend we do not handle is refused
     _, _, prob = resolve([{"lane": "l1tpc", "backend": "duckdb_embedded", ROW_KIND: KIND_BUILD_ONLY, "rep": 1}], 3)
     check("foreign build-only", len(prob) == 1)
@@ -393,14 +444,24 @@ def selftest():
     r0 = stamp_row({"x": 1}, env={})
     check("stamp: inert by default", r0 == {"x": 1})
     r1 = stamp_row(
-        {"engine_version": "26.11.1"}, env={WHEEL_LABEL_ENV: "26.11.1.post1", WHEEL_SHA256_ENV: "AB" * 32, WHEEL_NAME_ENV: "a.whl", BUILD_ONLY_ENV: "1"}
+        {"engine_version": "26.11.1"},
+        env={
+            WHEEL_LABEL_ENV: "26.11.1.post1",
+            WHEEL_SHA256_ENV: "AB" * 32,
+            WHEEL_NAME_ENV: "a.whl",
+            BUILD_ONLY_ENV: "1",
+        },
     )
-    check("stamp: label", r1["wheel_label"] == "26.11.1.post1" and r1["wheel_sha256"] == "ab" * 32 and r1[ROW_KIND] == KIND_BUILD_ONLY)
+    check(
+        "stamp: label",
+        r1["wheel_label"] == "26.11.1.post1" and r1["wheel_sha256"] == "ab" * 32 and r1[ROW_KIND] == KIND_BUILD_ONLY,
+    )
     check("wheel_of: label wins over metadata", wheel_of(r1) == "26.11.1.post1")
     check("wheel_of: engine_version fallback", wheel_of({"engine_version": "26.11.1"}) == "26.11.1")
     check(
         "version order",
-        version_key("26.11.1") < version_key("26.11.1.post1") < version_key("26.11.1.post2") and version_key("26.11.1.dev0") < version_key("26.11.1"),
+        version_key("26.11.1") < version_key("26.11.1.post1") < version_key("26.11.1.post2")
+        and version_key("26.11.1.dev0") < version_key("26.11.1"),
     )
     # 10. rollback by wheel label removes exactly the post1-derived rows
     import tempfile
@@ -412,7 +473,10 @@ def selftest():
     left = load_jsonl(tf.name)
     check(
         "strip: post1 rows gone, others kept",
-        comp[0] in left and not any(r.get("wheel_label") == "26.11.1.post1" or r.get("build_figures_wheel") == "26.11.1.post1" for r in left),
+        comp[0] in left
+        and not any(
+            r.get("wheel_label") == "26.11.1.post1" or r.get("build_figures_wheel") == "26.11.1.post1" for r in left
+        ),
     )
     os.unlink(tf.name)
     # 9. a cell with a full and a build-only set of one wheel is ambiguous
@@ -432,7 +496,10 @@ def main(argv=None):
     rp.add_argument("--reps", type=int, default=3)
     rp.add_argument("--out", required=True)
     rp.add_argument("files", nargs="+")
-    sp = sub.add_parser("strip", help="ROLLBACK: drop every row that carries a wheel label (a full post1 row, or a cell merged from build-only rows)")
+    sp = sub.add_parser(
+        "strip",
+        help="ROLLBACK: drop every row that carries a wheel label (a full post1 row, or a cell merged from build-only rows)",
+    )
     sp.add_argument("--label", required=True)
     sp.add_argument("file")
     ap.add_argument("--selftest", action="store_true")

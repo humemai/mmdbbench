@@ -91,7 +91,12 @@ class GraphLadybug(graph_base.GraphBase, tl.Engine):
         import ladybug
 
         self.lb = ladybug
-        self.db = ladybug.Database(path, read_only=read_only, max_num_threads=self._threads(), buffer_pool_size=int(self.mem_gb * (1 << 30) * 0.8))
+        self.db = ladybug.Database(
+            path,
+            read_only=read_only,
+            max_num_threads=self._threads(),
+            buffer_pool_size=int(self.mem_gb * (1 << 30) * 0.8),
+        )
         self.cx = ladybug.Connection(self.db)
 
     def _rows(self, text, params=None):
@@ -166,7 +171,10 @@ class GraphLadybug(graph_base.GraphBase, tl.Engine):
         return f"ladybug {getattr(ladybug, '__version__', '?')}"
 
     def settings(self):
-        return {"threads": int(self._rows('CALL current_setting("threads") RETURN *')[0][0]), "buffer_pool_bytes_asked": int(self.mem_gb * (1 << 30) * 0.8)}
+        return {
+            "threads": int(self._rows('CALL current_setting("threads") RETURN *')[0][0]),
+            "buffer_pool_bytes_asked": int(self.mem_gb * (1 << 30) * 0.8),
+        }
 
     def is_syntax_error(self, exc):
         m = str(exc).lower()
@@ -253,7 +261,9 @@ class GraphDuckPGQ(graph_base.GraphBase, tl.DuckDBEngine):
     ANALYTICS_KEY = "duckdb_duckpgq"
     FORMS = {q: ["pgq"] for q in CYPHER_LB}
     SCAN_CELLS = set()
-    BULK_PATH = "`INSERT ... SELECT FROM read_csv` (DuckDB's CSV bulk path), then `CREATE PROPERTY GRAPH` over the tables"
+    BULK_PATH = (
+        "`INSERT ... SELECT FROM read_csv` (DuckDB's CSV bulk path), then `CREATE PROPERTY GRAPH` over the tables"
+    )
     TABLES_DDL = [
         "CREATE TABLE person (id BIGINT PRIMARY KEY, first_name TEXT NOT NULL, city BIGINT NOT NULL)",
         "CREATE TABLE knows (src BIGINT NOT NULL, dst BIGINT NOT NULL, since BIGINT NOT NULL)",
@@ -282,11 +292,19 @@ class GraphDuckPGQ(graph_base.GraphBase, tl.DuckDBEngine):
             cx.execute(s)
         counts = {}
         for t in data.TABLES:
-            cx.execute(f"INSERT INTO {t} SELECT * FROM read_csv('{os.path.join(data_dir, data.LOAD, t + '.csv')}', header=true)")
+            cx.execute(
+                f"INSERT INTO {t} SELECT * FROM read_csv('{os.path.join(data_dir, data.LOAD, t + '.csv')}', header=true)"
+            )
             counts[t] = cx.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
         cx.execute("CHECKPOINT")
         cx.close()
-        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": os.path.getsize(path), "bulk_path": self.BULK_PATH, "indexes": ["primary keys"]}
+        return {
+            "build_s": time.time() - t0,
+            "rows": counts,
+            "store_bytes": os.path.getsize(path),
+            "bulk_path": self.BULK_PATH,
+            "indexes": ["primary keys"],
+        }
 
     def open(self, store, run_dir, writable):
         import duckdb
@@ -294,12 +312,16 @@ class GraphDuckPGQ(graph_base.GraphBase, tl.DuckDBEngine):
         self.duckdb = duckdb
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, self.FILE)
-        shutil.copyfile(os.path.join(store, self.FILE), dst)  # the property graph is created in the copy (the catalog entry is a write)
+        shutil.copyfile(
+            os.path.join(store, self.FILE), dst
+        )  # the property graph is created in the copy (the catalog entry is a write)
         self.cx = duckdb.connect(dst, config={"memory_limit": self.duckdb_memory_limit()})
         self._pgq(self.cx)
 
     def version(self):
-        ext = self.cx.execute("SELECT extension_version FROM duckdb_extensions() WHERE extension_name = 'duckpgq'").fetchone()
+        ext = self.cx.execute(
+            "SELECT extension_version FROM duckdb_extensions() WHERE extension_name = 'duckpgq'"
+        ).fetchone()
         return f"duckdb {self.duckdb.__version__} + duckpgq {ext[0] if ext else '?'}"
 
     def counts(self):

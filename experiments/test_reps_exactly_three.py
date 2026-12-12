@@ -63,7 +63,11 @@ def _caption_n(ns_by_label):
     for name in ("graph_table", "sparse_table", "dense_ts_table"):
         setattr(M, name, lambda rows=None: None)
     out = io.StringIO()
-    with mock.patch.dict(sys.modules, {"make_paper_tables": M}), mock.patch.dict(os.environ), contextlib.redirect_stdout(out):
+    with (
+        mock.patch.dict(sys.modules, {"make_paper_tables": M}),
+        mock.patch.dict(os.environ),
+        contextlib.redirect_stdout(out),
+    ):
         os.environ.pop("BENCH_ONLY_LANES", None)
         bad = PC.caption_n()
     return bad, out.getvalue()
@@ -101,7 +105,11 @@ def test_the_fixture_rows_hold_no_repetition_above_three():
 def test_the_fixture_overlays_hold_no_build_or_repetition_file_above_three():
     seen = [f for d in FIXTURE.iterdir() if d.is_dir() for f in d.iterdir()]
     assert seen, "the fixture holds no overlay file"
-    above = [f.name for f in seen if (m := re.search(r"_b(\d+)\.json$|_rep(\d+)\.json$", f.name)) and int(m.group(1) or m.group(2)) > 3]
+    above = [
+        f.name
+        for f in seen
+        if (m := re.search(r"_b(\d+)\.json$|_rep(\d+)\.json$", f.name)) and int(m.group(1) or m.group(2)) > 3
+    ]
     assert not above, above
     # the builds the overlays do hold are all there: the three of every dense arm, the three reps of the decomposition
     assert any(f.name.endswith("_b3.json") for f in seen) and any(f.name.endswith("_rep3.json") for f in seen)
@@ -117,7 +125,9 @@ def _builder():
 
 def test_the_fixture_builder_patch_drops_what_is_above_three_and_reproduces_the_committed_fixture():
     B = _builder()
-    assert B.MAX_REP == 3 and not getattr(B, "FULL_REP_LANES", None), "a lane takes more than the instrument's three repetitions"
+    assert B.MAX_REP == 3 and not getattr(B, "FULL_REP_LANES", None), (
+        "a lane takes more than the instrument's three repetitions"
+    )
     root = Path(tempfile.mkdtemp(prefix="fixture-n3-"))
     try:
         dest = root / "results"
@@ -155,7 +165,11 @@ def test_the_fixture_builder_patch_drops_what_is_above_three_and_reproduces_the_
 def test_publishing_md_does_not_state_a_three_to_five_range_for_the_instrument():
     text = (HERE / "PUBLISHING.md").read_text(encoding="utf-8")
     assert "provenance_check" in text, "PUBLISHING.md lost its provenance_check row"
-    stale = [ln[:160] for ln in text.splitlines() if re.search(r"\b3 to 5 repetitions|\b3-5 repetitions|three to five repetitions", ln)]
+    stale = [
+        ln[:160]
+        for ln in text.splitlines()
+        if re.search(r"\b3 to 5 repetitions|\b3-5 repetitions|three to five repetitions", ln)
+    ]
     assert not stale, stale
 
 

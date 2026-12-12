@@ -83,7 +83,10 @@ def test_an_empty_declared_cell_at_another_scale_does_not_hide_the_real_row():
     rows, entries = _full_page_rows()
     for be in ("surrealdb_e2", "surrealdb_e2_server"):
         entries.append(_entry(be, "e2_500k", None))
-    absences = [{"backend": be + " label", "column": None, "kind": "censored", "why": "x"} for be in ("surrealdb_e2", "surrealdb_e2_server")]
+    absences = [
+        {"backend": be + " label", "column": None, "kind": "censored", "why": "x"}
+        for be in ("surrealdb_e2", "surrealdb_e2_server")
+    ]
     (checked, bad), out = _check(entries, rows, absences)
     assert bad == 0, out
     assert "surrealdb_e2" in out and checked > 0
@@ -108,7 +111,9 @@ def test_an_arm_outside_the_2026_11_subset_is_owed_no_atomicity_rows():
 
 def test_a_wrong_count_at_one_scale_fails():
     rows, entries = _full_page_rows()
-    rows = [r for r in rows if not (r["backend"] == "arcadedb_e2" and r["scale"] == "e2_500k")] + _run_rows("arcadedb_e2", "e2_500k", trials=20)
+    rows = [r for r in rows if not (r["backend"] == "arcadedb_e2" and r["scale"] == "e2_500k")] + _run_rows(
+        "arcadedb_e2", "e2_500k", trials=20
+    )
     (checked, bad), out = _check(entries, rows, [])
     assert bad >= 1 and "arcadedb_e2" in out and "DISAGREE" in out, out
 

@@ -318,7 +318,10 @@ def _neo4j_checkpoint(rows):
 
 
 def _arcadedb_hierarchy(rows):
-    return ("ArcadeDB's vector index is built as a layered graph, the structure the hnswlib family uses; the engine's own default is a single flat layer.", [])
+    return (
+        "ArcadeDB's vector index is built as a layered graph, the structure the hnswlib family uses; the engine's own default is a single flat layer.",
+        [],
+    )
 
 
 def _arcadedb_cap(rows, constant=None):
@@ -500,7 +503,9 @@ def _query_ram_is_a_budget(row, v):
     if n is None or n <= 0:
         return f"reads {v!r}, not a positive number of MB (0 or less would DISABLE the engine's budget)"
     src = str(row.get("arcadedb_query_max_heap_ram_source") or "")
-    return None if src else "no `arcadedb_query_max_heap_ram_source`, so a reader cannot tell a read-back from a request"
+    return (
+        None if src else "no `arcadedb_query_max_heap_ram_source`, so a reader cannot tell a read-back from a request"
+    )
 
 
 def _arcadedb_query_ram(rows):
@@ -586,7 +591,11 @@ def _ts_ndjson_in_force(row):
 
 
 def _ts_ndjson_is_named(row, v):
-    return None if str(v or "").strip() == "ndjson" else f"is {v!r}, not 'ndjson', so a reader cannot tell how the answers were read"
+    return (
+        None
+        if str(v or "").strip() == "ndjson"
+        else f"is {v!r}, not 'ndjson', so a reader cannot tell how the answers were read"
+    )
 
 
 def _ts_ndjson(rows):
@@ -658,7 +667,11 @@ def _cpu_dma_latency(rows):
     got = _values(rows, "cpu_dma_latency_us")
     held = [r for r in rows if _bool(r.get("cpu_dma_latency_held")) is True]
     amount = f"{int(float(got[0]))} " if len(got) == 1 and _int(got[0]) else ""
-    tail = "" if len(held) == len(rows) else " Some rows record that the host refused the hold; those ran with the idle states as the host ships them."
+    tail = (
+        ""
+        if len(held) == len(rows)
+        else " Some rows record that the host refused the hold; those ran with the idle states as the host ships them."
+    )
     return (
         "The rows of this table that carry the idle-state stamp ran with the processor's sleep-state target held at "
         f"{amount}microseconds for the length of each timed cell (the kernel's CPU latency limit), so the cores did not sleep deeper "
@@ -714,7 +727,10 @@ OVERRIDES = (
     Override(
         key="duckdb_vss",
         setting="hnsw_enable_experimental_persistence=true",
-        carriers=(Carrier("l3d", "duckdb_vss_dense", "duckdb_hnsw_persistence"), Carrier("e2", "duckdb_e2", "duckdb_hnsw_persistence")),
+        carriers=(
+            Carrier("l3d", "duckdb_vss_dense", "duckdb_hnsw_persistence"),
+            Carrier("e2", "duckdb_e2", "duckdb_hnsw_persistence"),
+        ),
         check=_is_true,
         sentence=_duckdb_vss,
         says=(r"DuckDB", r"experimental"),
@@ -769,7 +785,12 @@ OVERRIDES = (
         carriers=tuple(Carrier(lane, be, "server_query_max_heap_elements") for lane, be in CAP_CARRIERS),
         check=_cap_is_the_runner_cap,
         sentence=_arcadedb_cap,
-        says=(r"ArcadeDB server", r"limit", r"embedded", r"query"),  # `query`: the body-limit sentence also names a limit and the embedded arm
+        says=(
+            r"ArcadeDB server",
+            r"limit",
+            r"embedded",
+            r"query",
+        ),  # `query`: the body-limit sentence also names a limit and the embedded arm
         tables=("e4",),
         constant=lambda: _arcadedb_cap([], runner_cap()),
         companions=("server_query_max_heap_source",),
@@ -837,7 +858,10 @@ OVERRIDES = (
     Override(
         key="arcadedb_ts_acceptance",
         setting="ingest timer stops at wait_completion()",
-        carriers=(Carrier("l4", "arcadedb_ts_native", "ts_mutable_at_ingest_end"), Carrier("l4", "arcadedb_ts_native_server", "ts_mutable_at_ingest_end")),
+        carriers=(
+            Carrier("l4", "arcadedb_ts_native", "ts_mutable_at_ingest_end"),
+            Carrier("l4", "arcadedb_ts_native_server", "ts_mutable_at_ingest_end"),
+        ),
         check=_count_at_ingest_end,
         sentence=_arcadedb_ts_acceptance,
         says=(r"ArcadeDB", r"time-series", r"sealing"),
@@ -845,7 +869,10 @@ OVERRIDES = (
     Override(
         key="arcadedb_ts_compaction_interval",
         setting="COMPACTION_INTERVAL 1 HOURS",
-        carriers=(Carrier("l4", "arcadedb_ts_native", "ts_compaction_interval_ms"), Carrier("l4", "arcadedb_ts_native_server", "ts_compaction_interval_ms")),
+        carriers=(
+            Carrier("l4", "arcadedb_ts_native", "ts_compaction_interval_ms"),
+            Carrier("l4", "arcadedb_ts_native_server", "ts_compaction_interval_ms"),
+        ),
         check=_compaction_is_one_hour,
         sentence=_arcadedb_ts_compaction,
         says=(r"ArcadeDB", r"time-series", r"compaction", r"hour"),
@@ -857,7 +884,9 @@ BY_KEY = {o.key: o for o in OVERRIDES}
 
 # Every field an adapter or the runner stamps for an override, with the
 # companions that explain one (a source, a default, a failed read-back's reason).
-STAMP_FIELDS = frozenset({c.field for o in OVERRIDES for c in o.carriers if c.field} | {x for o in OVERRIDES for x in o.companions})
+STAMP_FIELDS = frozenset(
+    {c.field for o in OVERRIDES for c in o.carriers if c.field} | {x for o in OVERRIDES for x in o.companions}
+)
 
 
 def keys_for_backend(backend):
@@ -879,7 +908,11 @@ def applicable(table_lane, backend_keys, rows=None):
         mine = {c.backend for c in o.carriers if c.lane == table_lane and c.backend in keys}
         if not mine:
             continue
-        if rows is not None and o.applies is not None and not any(r.get("lane") == table_lane and r.get("backend") in mine and o.applies(r) for r in rows):
+        if (
+            rows is not None
+            and o.applies is not None
+            and not any(r.get("lane") == table_lane and r.get("backend") in mine and o.applies(r) for r in rows)
+        ):
             continue
         out.append(o)
     return out
@@ -1014,7 +1047,9 @@ def stamp_findings(rows, allowed=None):
                     if allowed is not None:
                         allowed.append((r, exc))
                     continue
-                err = next((r.get(k) for k in sorted(r) if str(k).endswith("_readback_error") and _present(r.get(k))), None)
+                err = next(
+                    (r.get(k) for k in sorted(r) if str(k).endswith("_readback_error") and _present(r.get(k))), None
+                )
                 why = f" ({err})" if err else ""
                 bad.append(
                     {
@@ -1028,5 +1063,13 @@ def stamp_findings(rows, allowed=None):
                 continue
             problem = o.check(r, v)
             if problem:
-                bad.append({"kind": "WRONG", "key": o.key, "field": c.field, "where": where, "text": f"WRONG {where}: `{c.field}` {problem} (`{o.key}`)"})
+                bad.append(
+                    {
+                        "kind": "WRONG",
+                        "key": o.key,
+                        "field": c.field,
+                        "where": where,
+                        "text": f"WRONG {where}: `{c.field}` {problem} (`{o.key}`)",
+                    }
+                )
     return bad, judged

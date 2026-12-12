@@ -42,7 +42,9 @@ if EXPERIMENTS not in sys.path:
 
 import vendor_memory  # noqa: E402
 
-CRATE_IMAGE = os.environ.get("TABLELANES_CRATE_IMAGE", "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8")
+CRATE_IMAGE = os.environ.get(
+    "TABLELANES_CRATE_IMAGE", "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8"
+)
 SYNC_INTERVAL_MS = 1000
 IMPORT_PATH = "/import"
 SYNTAX_ERRORS = re.compile(
@@ -140,7 +142,10 @@ class CrateEngine(tl.Engine):
                 break
             except Exception:
                 if time.time() > deadline:
-                    raise RuntimeError("cratedb did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "cratedb did not start: "
+                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(1)
         self.cx, self.cur = cx, cur
 
@@ -183,13 +188,17 @@ class CrateEngine(tl.Engine):
                 self.cur.execute(self.ddl(t, shards))
             self._wait_green()
             for t in tpch.LOAD_ORDER:
-                self.cur.execute(f"COPY {t} FROM 'file://{IMPORT_PATH}/{t}.tbl' WITH (format = 'csv', delimiter = '|', header = false)")
+                self.cur.execute(
+                    f"COPY {t} FROM 'file://{IMPORT_PATH}/{t}.tbl' WITH (format = 'csv', delimiter = '|', header = false)"
+                )
                 self.cur.execute(f"REFRESH TABLE {t}")
                 self.cur.execute(f"SELECT count(*) FROM {t}")
                 counts[t] = int(self.cur.fetchall()[0][0])
                 want = sum(1 for _ in open(os.path.join(data_dir, f"{t}.tbl"), "rb"))
                 if counts[t] != want:
-                    raise SystemExit(f"{t}: stored {counts[t]} of {want} rows, the load lost records (COPY skips a row it cannot read)")
+                    raise SystemExit(
+                        f"{t}: stored {counts[t]} of {want} rows, the load lost records (COPY skips a row it cannot read)"
+                    )
             self.cur.execute("ANALYZE")
             self.cur.execute("SELECT version['number'] FROM sys.nodes")
             version = self.cur.fetchall()[0][0]
@@ -254,7 +263,11 @@ class CrateEngine(tl.Engine):
         self._wait_green()
         want = self.CLASS_SETTINGS[self.durability]
         for t in tpch.LOAD_ORDER:
-            sync = f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'" if "translog.sync_interval_ms" in want else ""
+            sync = (
+                f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'"
+                if "translog.sync_interval_ms" in want
+                else ""
+            )
             self.cur.execute(f"ALTER TABLE {t} SET (\"translog.durability\" = '{want['translog.durability']}'{sync})")
         self._wait_green()
 
@@ -290,7 +303,13 @@ class CrateEngine(tl.Engine):
 
     def expected_settings(self):
         out = dict(self.CLASS_SETTINGS[self.durability])
-        out.update({"tables": len(tpch.LOAD_ORDER), "shards": [self.layout.get("shards", cpu_count(self.cpus))], "replicas": ["0"]})
+        out.update(
+            {
+                "tables": len(tpch.LOAD_ORDER),
+                "shards": [self.layout.get("shards", cpu_count(self.cpus))],
+                "replicas": ["0"],
+            }
+        )
         return out
 
     # ------------------------------------------------------------ statements
@@ -315,7 +334,9 @@ class CrateEngine(tl.Engine):
         res = self.cur.executemany(sql, list(rows))
         bad = [r for r in (res or []) if r.get("rowcount", 0) < 0 or r.get("error")]
         if bad:
-            raise RuntimeError(f"{len(bad)} of {len(rows)} items rejected, first: " + json.dumps(bad[0], default=str)[:300])
+            raise RuntimeError(
+                f"{len(bad)} of {len(rows)} items rejected, first: " + json.dumps(bad[0], default=str)[:300]
+            )
 
     def begin(self):
         pass  # no multi-statement transaction (see the module text)

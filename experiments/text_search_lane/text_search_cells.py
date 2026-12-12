@@ -156,7 +156,9 @@ CELLS = [
         "the design says design only until a harness exists; this is the logic, never timed here",
     ),
 ]
-BY_ID = {c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "evidence", "question"), c)) for c in CELLS}
+BY_ID = {
+    c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "evidence", "question"), c)) for c in CELLS
+}
 QUERY_CLASSES = [c for c in data.CLASS_OPS]
 LOAD = [LOAD_BULK]
 WRITE = [INSERT_BATCH, T09]
@@ -192,12 +194,44 @@ def cell_list(backends, scale, configs=data.CONFIGS):
     for b in backends:
         for cfg in configs:
             for c in classes:
-                out.append({"backend": b, "lane": LANE_QUERY, "scale": scale, "workload": workload_name(c, cfg), "durability_class": "-"})
-            out.append({"backend": b, "lane": LANE_LOAD, "scale": scale, "workload": workload_name(LOAD_BULK, cfg), "durability_class": "-"})
+                out.append(
+                    {
+                        "backend": b,
+                        "lane": LANE_QUERY,
+                        "scale": scale,
+                        "workload": workload_name(c, cfg),
+                        "durability_class": "-",
+                    }
+                )
+            out.append(
+                {
+                    "backend": b,
+                    "lane": LANE_LOAD,
+                    "scale": scale,
+                    "workload": workload_name(LOAD_BULK, cfg),
+                    "durability_class": "-",
+                }
+            )
             for w in (INSERT_BATCH, T09):
-                out.append({"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": workload_name(w, cfg), "durability_class": BOUNDED})
+                out.append(
+                    {
+                        "backend": b,
+                        "lane": LANE_WRITE,
+                        "scale": scale,
+                        "workload": workload_name(w, cfg),
+                        "durability_class": BOUNDED,
+                    }
+                )
             if cfg == data.CONFIGS[0] and check_cell_applies(b, scale):
-                out.append({"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": workload_name(CHECK_CELL, cfg), "durability_class": STRICT})
+                out.append(
+                    {
+                        "backend": b,
+                        "lane": LANE_WRITE,
+                        "scale": scale,
+                        "workload": workload_name(CHECK_CELL, cfg),
+                        "durability_class": STRICT,
+                    }
+                )
     return out
 
 
@@ -259,7 +293,11 @@ def check_sets(eng, cls, config, binds, results, exp, sample):
             bad.append(f"{b['op']} {b['terms']}: {total} matching documents, expected {exp[i]['total']}")
         elif aligned and i < sample and data.set_sha(eng.match_all(b)) != exp[i]["sha256"]:
             bad.append(f"{b['op']} {b['terms']}: the match set differs from the expected set")
-    extra = {"count_agreement": (agree / n) if n else None, "bindings_checked": n, "sets_checked": min(sample, n) if aligned else 0}
+    extra = {
+        "count_agreement": (agree / n) if n else None,
+        "bindings_checked": n,
+        "sets_checked": min(sample, n) if aligned else 0,
+    }
     return (not bad), "; ".join(bad[:3]), extra
 
 
@@ -326,7 +364,9 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
             "min_ms": allt[0],
             "max_ms": allt[-1],
             "result_size_median": statistics.median(len(r["ids"]) for r in last),
-            "hit_count_median": (statistics.median(r["total"] for r in last) if all(r["total"] is not None for r in last) else None),
+            "hit_count_median": (
+                statistics.median(r["total"] for r in last) if all(r["total"] is not None for r in last) else None
+            ),
             "metrics": {"median_ms": statistics.median(times)},
         }
     )
@@ -340,7 +380,14 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
         qrels = data.read_qrels(os.path.join(ds["dir"], data.QRELS))
         run = {b["qid"]: call_form(eng, form, dict(b, k=100))["ids"] for b in binds}
         sc = data.evaluate(run, qrels)
-        row.update({"ndcg_cut_10": sc["ndcg_cut_10"], "recall_100": sc["recall_100"], "judged_queries": sc["queries"], "queries_run": len(run)})
+        row.update(
+            {
+                "ndcg_cut_10": sc["ndcg_cut_10"],
+                "recall_100": sc["recall_100"],
+                "judged_queries": sc["queries"],
+                "queries_run": len(run),
+            }
+        )
         if runs_dir:
             os.makedirs(runs_dir, exist_ok=True)
             path = os.path.join(runs_dir, core.cell_id(row).replace("/", "_").replace("@", "_") + ".run")
@@ -456,8 +503,12 @@ def run_insert(eng, cell, form, ds, row, on_cap, cap_s=core.CAP_S):
             "total_s": wall,
             "docs_per_s": docs_timed / wall if wall > 0 else None,
             "answer_ok": bool(ok),
-            "answer_note": "" if ok else f"{len(missing)} inserted documents not found once; count {n_after} (before {before}, inserted {len(flat)})",
-            "metrics": {"median_ms": med, "ops_per_s": docs_timed / wall} if cls == INSERT_BATCH and wall > 0 else {"median_ms": med},
+            "answer_note": ""
+            if ok
+            else f"{len(missing)} inserted documents not found once; count {n_after} (before {before}, inserted {len(flat)})",
+            "metrics": {"median_ms": med, "ops_per_s": docs_timed / wall}
+            if cls == INSERT_BATCH and wall > 0
+            else {"median_ms": med},
         }
     )
     return row
@@ -471,7 +522,9 @@ def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=Non
     plus the paths `dir`, `corpus` and the vector files."""
     cls, config = split_workload(cell["workload"])
     if cell["durability_class"] != bc.NO_CLASS and cell["durability_class"] != eng.durability:
-        raise ValueError(f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}")
+        raise ValueError(
+            f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}"
+        )
     eng.fresh = is_load(cell)
 
     def body(row, on_cap):
@@ -483,7 +536,14 @@ def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=Non
         row["exec_t0"] = time.time()
         f = forms.get(cls, {})
         if not f.get("form"):
-            row.update({"outcome": f.get("outcome", "not run"), "error": f.get("error", "no form was qualified"), "tried": f.get("tried"), "metrics": {}})
+            row.update(
+                {
+                    "outcome": f.get("outcome", "not run"),
+                    "error": f.get("error", "no form was qualified"),
+                    "tried": f.get("tried"),
+                    "metrics": {},
+                }
+            )
             return
         row.update({"form": f["form"], "form_outcome": f["outcome"], "load_mode": "bulk"})
         if cls in WRITE:
@@ -524,7 +584,9 @@ def qualify_class(eng, cls, ds, classify):
                 raise NotImplementedError(f"the engine class has no form {form}")
             if cls in WRITE:
                 docs = ds["insert_docs"]
-                x = docs[-1 - k - 3 * WRITE.index(cls)]  # a document of its own per class, so that a marker is in the qualify copy once
+                x = docs[
+                    -1 - k - 3 * WRITE.index(cls)
+                ]  # a document of its own per class, so that a marker is in the qualify copy once
                 getattr(eng, form)([x] if cls == INSERT_BATCH else x)
                 ok, note = not visible(eng, [x]), ""
             else:
@@ -563,5 +625,8 @@ def capability_rows(eng):
         except NotImplementedError as e:
             out[cap] = {"status": "cannot", "error": str(e)[:400]}
         except Exception as e:
-            out[cap] = {"status": "error" if not eng.is_syntax_error(e) else "cannot", "error": f"{type(e).__name__}: {e}"[:400]}
+            out[cap] = {
+                "status": "error" if not eng.is_syntax_error(e) else "cannot",
+                "error": f"{type(e).__name__}: {e}"[:400],
+            }
     return out

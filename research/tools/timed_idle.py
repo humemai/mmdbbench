@@ -21,7 +21,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def load_noise():
-    spec = importlib.util.spec_from_loader("laptop_noise", importlib.machinery.SourceFileLoader("laptop_noise", os.path.join(HERE, "laptop_noise.py")))
+    spec = importlib.util.spec_from_loader(
+        "laptop_noise", importlib.machinery.SourceFileLoader("laptop_noise", os.path.join(HERE, "laptop_noise.py"))
+    )
     ln = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ln)
     return ln

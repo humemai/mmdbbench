@@ -60,7 +60,14 @@ def _docker(run, *args):
 def labelled(run=subprocess.run):
     """[(container id, owner pid, owner start)] of every container, running or not, that has the label of this harness."""
     rc, out, _ = _docker(
-        run, "ps", "-a", "--no-trunc", "--filter", f"label={LABEL}", "--format", '{{.ID}}\t{{.Label "' + PID_KEY + '"}}\t{{.Label "' + START_KEY + '"}}'
+        run,
+        "ps",
+        "-a",
+        "--no-trunc",
+        "--filter",
+        f"label={LABEL}",
+        "--format",
+        '{{.ID}}\t{{.Label "' + PID_KEY + '"}}\t{{.Label "' + START_KEY + '"}}',
     )
     if rc:
         return []

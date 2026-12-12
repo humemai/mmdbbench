@@ -61,7 +61,11 @@ def lane(monkeypatch, tmp_path):
     def run(warmup):
         monkeypatch.setattr(T, "OLTP_WARMUP", warmup)
         out = tmp_path / "row.json"
-        monkeypatch.setattr(sys, "argv", ["l1_tpc.py", "--backend", "sqlite", "--workload", "oltp", "--scale", "tpch1", "--out", str(out)])
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["l1_tpc.py", "--backend", "sqlite", "--workload", "oltp", "--scale", "tpch1", "--out", str(out)],
+        )
         # the lane ends with os._exit(0); run it up to there by catching the exit
         monkeypatch.setattr(T.os, "_exit", lambda code=0: (_ for _ in ()).throw(SystemExit(code)))
         with pytest.raises(SystemExit):
@@ -110,4 +114,7 @@ def test_the_default_count_is_the_one_measured_on_the_laptop_and_is_a_lane_const
     """Not a per-engine and not a per-class setting: one module constant, overridable only for a smoke and recorded on the row."""
     src = (HERE / "l1_tpc.py").read_text()
     assert T.OLTP_WARMUP == 2_000 and "BENCH_DOCS_OLTP_WARMUP" in src
-    assert src.count("OLTP_WARMUP") >= 3 and 'durability_class"] ==' not in src[src.index("W = OLTP_WARMUP") : src.index("W = OLTP_WARMUP") + 400]
+    assert (
+        src.count("OLTP_WARMUP") >= 3
+        and 'durability_class"] ==' not in src[src.index("W = OLTP_WARMUP") : src.index("W = OLTP_WARMUP") + 400]
+    )

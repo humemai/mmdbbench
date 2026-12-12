@@ -73,7 +73,9 @@ def test_every_lane_and_size_with_arcadedb_rows_shows_the_commit_before_and_afte
         ("lifecycle", "lc10k"): "a3a5d1245 c0ffee261 <-- moved",
         ("restart", "sf1"): "- c0ffee261 <-- moved",
     }, out
-    assert "not in this store" not in out and "2681" not in out and "published tiers" not in out  # the retired layout is gone
+    assert (
+        "not in this store" not in out and "2681" not in out and "published tiers" not in out
+    )  # the retired layout is gone
 
 
 def test_a_size_that_holds_two_commits_after_the_merge_names_both(capsys):
@@ -98,7 +100,9 @@ def test_a_store_with_no_arcadedb_cell_says_so(capsys):
 def test_the_dry_run_prints_the_report_and_writes_nothing(tmp_path, monkeypatch, capsys):
     store, incoming = tmp_path / "runs.jsonl", tmp_path / "incoming.jsonl"
     store.write_text("".join(json.dumps(r) + "\n" for r in _store(OLD, "2026-11-01T00:00:00+00:00")), encoding="utf-8")
-    incoming.write_text("".join(json.dumps(r) + "\n" for r in _store(NEW, "2026-12-03T00:00:00+00:00")), encoding="utf-8")
+    incoming.write_text(
+        "".join(json.dumps(r) + "\n" for r in _store(NEW, "2026-12-03T00:00:00+00:00")), encoding="utf-8"
+    )
     was = store.read_bytes()
     monkeypatch.setattr(MC, "CANON", str(store))
     monkeypatch.setattr(sys, "argv", ["merge_campaign.py", "--from-file", str(incoming)])

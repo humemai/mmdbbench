@@ -93,7 +93,13 @@ def test_an_empty_read_is_flagged(tmp_path):
 
 def test_the_same_answer_at_two_scales_is_flagged(tmp_path):
     same = [{"n": 7}]
-    text = _run(tmp_path, [_row("l2", "olap", "sf1", "cityx", same, columns=("n",)), _row("l2", "olap", "sf10", "cityx", same, columns=("n",))])
+    text = _run(
+        tmp_path,
+        [
+            _row("l2", "olap", "sf1", "cityx", same, columns=("n",)),
+            _row("l2", "olap", "sf10", "cityx", same, columns=("n",)),
+        ],
+    )
     assert "SCALE" in text
 
 

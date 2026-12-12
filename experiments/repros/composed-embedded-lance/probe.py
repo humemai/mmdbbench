@@ -94,7 +94,9 @@ for _ in range(300):
     t0 = time.perf_counter()
     b.tbl.update(where=f"pid IN ({ids})", values_sql={"views": "views + 1"})
     ul.append((time.perf_counter() - t0) * 1000)
-print(f"lance update ms: p50 {statistics.median(ul):.2f}, first 10 mean {statistics.mean(ul[:10]):.2f}, last 10 mean {statistics.mean(ul[-10:]):.2f}")
+print(
+    f"lance update ms: p50 {statistics.median(ul):.2f}, first 10 mean {statistics.mean(ul[:10]):.2f}, last 10 mean {statistics.mean(ul[-10:]):.2f}"
+)
 print("fragments:", (b.tbl.stats().get("fragment_stats") or {}).get("num_fragments"))
 print("vector search p50 ms and recall AFTER 300 updates:", recall(10, 100))
 b.close()

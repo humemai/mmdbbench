@@ -21,7 +21,11 @@ import adapter_ci
 HERE = Path(__file__).resolve().parent
 STDLIB = set(sys.stdlib_module_names)
 LOCAL = {f.stem for f in HERE.rglob("*.py")} | {d.name for d in HERE.iterdir() if d.is_dir()}
-DIST = {"arango": "python-arango", "qdrant_client": "qdrant-client", "arcadedb": "arcadedb-jvm"}  # import name -> package, where they differ
+DIST = {
+    "arango": "python-arango",
+    "qdrant_client": "qdrant-client",
+    "arcadedb": "arcadedb-jvm",
+}  # import name -> package, where they differ
 IMPLIED = {"python-arango": {"requests"}}  # a package that installs another one the engines import
 
 # What a class needs: the imports in its own source and its base classes' (function-level ones included), `find_spec("pkg")` guards, the classes and functions of its own module that it uses by name,
@@ -35,7 +39,9 @@ def lane_ids():
 def declared(script):
     line = re.search(r"^cli\(\) \{ uv run (.*?) python ", script, re.M).group(1)
     toks = shlex.split(line)
-    have = {re.split(r"[=<>\[]", toks[i + 1])[0].lower().replace("_", "-") for i, t in enumerate(toks[:-1]) if t == "--with"}
+    have = {
+        re.split(r"[=<>\[]", toks[i + 1])[0].lower().replace("_", "-") for i, t in enumerate(toks[:-1]) if t == "--with"
+    }
     return have.union(*(IMPLIED.get(h, set()) for h in have))
 
 
@@ -72,16 +78,27 @@ def _used_helpers(module, scope, seen):
     out = set()
     for n in module.body:
         if isinstance(n, ast.Import):
-            wanted = [(a.name.split(".")[0], a.asname or a.name.split(".")[0], attrs.get(a.asname or a.name.split(".")[0])) for a in n.names]
+            wanted = [
+                (a.name.split(".")[0], a.asname or a.name.split(".")[0], attrs.get(a.asname or a.name.split(".")[0]))
+                for a in n.names
+            ]
         elif isinstance(n, ast.ImportFrom) and not n.level:
-            wanted = [((n.module or "").split(".")[0], a.asname or a.name, {a.name}) for a in n.names if (a.asname or a.name) in used]
+            wanted = [
+                ((n.module or "").split(".")[0], a.asname or a.name, {a.name})
+                for a in n.names
+                if (a.asname or a.name) in used
+            ]
         else:
             continue
         for root, local, taken in wanted:
             if root in LOCAL and local in used:
                 tree = _first_party(root)
                 if tree is not None:
-                    pick = [d for d in tree.body if isinstance(d, (ast.ClassDef, ast.FunctionDef)) and d.name in (taken or ())]
+                    pick = [
+                        d
+                        for d in tree.body
+                        if isinstance(d, (ast.ClassDef, ast.FunctionDef)) and d.name in (taken or ())
+                    ]
                     for d in pick:
                         out |= _names(d)
                         for t in _same_module(tree, d):
@@ -142,7 +159,11 @@ def missing_extra(lane):
     backends = re.search(r"^BACKENDS=\$\{\w+:-([^}]+)\}", script, re.M).group(1).split(",")
     engines = adapter_ci.registry(lane)
     return {
-        d for b in backends if b in engines for d in getattr(engines[b], "EXTRA_DEPS", []) if re.split(r"[=<>\[]", d)[0].lower().replace("_", "-") not in have
+        d
+        for b in backends
+        if b in engines
+        for d in getattr(engines[b], "EXTRA_DEPS", [])
+        if re.split(r"[=<>\[]", d)[0].lower().replace("_", "-") not in have
     }
 
 

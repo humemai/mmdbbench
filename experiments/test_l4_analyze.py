@@ -43,7 +43,10 @@ def test_both_postgresql_family_arms_analyze_after_their_index_inside_the_ingest
 def test_the_lane_times_ingest_whole():
     """The sentence says ANALYZE is inside the ingest timer: l4's main reads perf_counter around b.ingest."""
     src = (HERE / "l4_tsbs.py").read_text()
-    assert re.search(r"t0 = time\.perf_counter\(\)\s+with _beat\.phase\(\"ingest\", n=len\(pts\)\):\s+b\.ingest\(pts\)\s+dt = time\.perf_counter\(\) - t0", src)
+    assert re.search(
+        r"t0 = time\.perf_counter\(\)\s+with _beat\.phase\(\"ingest\", n=len\(pts\)\):\s+b\.ingest\(pts\)\s+dt = time\.perf_counter\(\) - t0",
+        src,
+    )
 
 
 def test_campaign_records_the_change():

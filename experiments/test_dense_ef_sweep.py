@@ -32,7 +32,13 @@ def _enabled(instrument):
     env.pop("BENCH_INSTRUMENT", None)
     if instrument is not None:
         env["BENCH_INSTRUMENT"] = instrument
-    r = subprocess.run([sys.executable, "-c", "import dense_beam; print(dense_beam.enabled())"], cwd=HERE, env=env, capture_output=True, text=True)
+    r = subprocess.run(
+        [sys.executable, "-c", "import dense_beam; print(dense_beam.enabled())"],
+        cwd=HERE,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
     assert r.returncode == 0, r.stderr
     return r.stdout.strip()
 
@@ -276,7 +282,15 @@ def EW():
 
 
 def dense_row(instrument, pts, backend="qdrant_dense", kind="ef", **extra):
-    row = {"lane": "l3d", "backend": backend, "scale": "small", "instrument": instrument, "query_p50_ms": "1.0", "query_p99_ms": "2.0", "recall_at_10": "0.9"}
+    row = {
+        "lane": "l3d",
+        "backend": backend,
+        "scale": "small",
+        "instrument": instrument,
+        "query_p50_ms": "1.0",
+        "query_p99_ms": "2.0",
+        "recall_at_10": "0.9",
+    }
     row.update({k: str(v) for k, v in DB.row_fields(kind, pts).items()})
     row.update(extra)
     return row
@@ -300,7 +314,10 @@ def test_export_adds_the_matched_columns_when_the_rows_carry_the_sweep(EW, monke
 
 
 def test_export_marks_a_target_no_run_reached_and_carries_the_curve(EW):
-    rows = [dense_row("2026-11", [pt(100, 0.80, 0.5), pt(200, 0.90, 0.9)]), dense_row("2026-11", [pt(100, 0.82, 0.6), pt(200, 0.91, 1.1)])]
+    rows = [
+        dense_row("2026-11", [pt(100, 0.80, 0.5), pt(200, 0.90, 0.9)]),
+        dense_row("2026-11", [pt(100, 0.82, 0.6), pt(200, 0.91, 1.1)]),
+    ]
     entry = {"metrics": {}}
     EW._beam_extras(entry, rows)
     assert entry["metrics"]["p50 ms at recall 0.95"]["text"].startswith("not reached")

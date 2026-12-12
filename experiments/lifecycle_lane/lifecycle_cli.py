@@ -111,7 +111,11 @@ def cmd_engines(a):
         "| engine | `bounded` setting (timed) | loss window | within 1 s | strict (check cell) | flag | classes of the kill workload | runs here |\n|---|---|---|---|---|---|---|---|"
     )
     for e, key, default, strict, note, _ in le.DURABILITY:
-        runs = "yes" if key in le.ENGINES and not le.ENGINES[key].unavailable_reason() else ("not installed" if key in le.ENGINES else "stub")
+        runs = (
+            "yes"
+            if key in le.ENGINES and not le.ENGINES[key].unavailable_reason()
+            else ("not installed" if key in le.ENGINES else "stub")
+        )
         b = le.BOUNDED_BY_KEY[key]
         print(
             f"| {e} | {b['setting']} | {b['window']} | {b['fits_1s']} | {strict} | {le.class_flag(key, 'strict') or ''} | {', '.join(le.classes_of(key))} | {runs} |"
@@ -203,7 +207,17 @@ def cmd_run_one(a):
         if hard:
             os._exit(0)
 
-    lc.execute(cell, eng, None, a.run_dir, a.data_root, cfg_of(a), a.claim_cpus, emit, read_json(p(a.data_root, "inputs.json"))["seed"])
+    lc.execute(
+        cell,
+        eng,
+        None,
+        a.run_dir,
+        a.data_root,
+        cfg_of(a),
+        a.claim_cpus,
+        emit,
+        read_json(p(a.data_root, "inputs.json"))["seed"],
+    )
     shutil.rmtree(a.run_dir, ignore_errors=True)
     return 0
 
@@ -238,7 +252,9 @@ def study_cells(a):
 def static_rows(a, cs):
     for c, f in cs:
         if not f.get("form"):
-            core.append_row(p(a.work, "rows.jsonl"), dict(not_run_row(c, f["error"]), mode="static", role="static", run=a.run_name))
+            core.append_row(
+                p(a.work, "rows.jsonl"), dict(not_run_row(c, f["error"]), mode="static", role="static", run=a.run_name)
+            )
 
 
 def mkctx(a):
@@ -268,7 +284,11 @@ def cmd_solo(a):
 def cmd_plan(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     sched = core.build_schedule(
-        core.plan_stats(analyze.solo_stats(rows), lambda: [core.cell_id(c) for c, _ in study_cells(a)], getattr(a, "peak_fallback_gb", None))
+        core.plan_stats(
+            analyze.solo_stats(rows),
+            lambda: [core.cell_id(c) for c, _ in study_cells(a)],
+            getattr(a, "peak_fallback_gb", None),
+        )
     )
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
@@ -330,7 +350,15 @@ def cmd_smoke(a):
     root = p(work, "data")
     data.write_inputs(root, a.profile)
     sub = argparse.Namespace(
-        data_root=root, work=p(work, "study"), cpus=a.cpus, mem_gb=a.mem_gb, settle_s=0.0, kills=a.kills, verbose=False, allow_doubles=False, nice=19
+        data_root=root,
+        work=p(work, "study"),
+        cpus=a.cpus,
+        mem_gb=a.mem_gb,
+        settle_s=0.0,
+        kills=a.kills,
+        verbose=False,
+        allow_doubles=False,
+        nice=19,
     )
     os.makedirs(sub.work)
     cmd_check_data(sub)
@@ -363,7 +391,12 @@ def parser():
         sp.add_argument("--work", required=True, help="the study folder: params, rows, series, schedule, verdicts")
         sp.add_argument("--cpus", default="0-5")
         sp.add_argument("--mem-gb", type=int, default=24)
-        sp.add_argument("--settle-s", type=float, default=0.0, help="the wait before size and memory are read (0 s, decided in PREREG section 6)")
+        sp.add_argument(
+            "--settle-s",
+            type=float,
+            default=0.0,
+            help="the wait before size and memory are read (0 s, decided in PREREG section 6)",
+        )
         sp.add_argument("--kills", type=int, default=lc.KILLS_SMALL)
         sp.add_argument("--nice", type=int, default=None)
         sp.add_argument("--allow-doubles", action="store_true", help="smoke and tests only: run the test doubles")
@@ -377,8 +410,18 @@ def parser():
                 default=None,
                 help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)",
             )
-            sp.add_argument("--budget-gb", type=float, default=None, help="parallel: the memory budget of the host in GiB, no default")
-            sp.add_argument("--margin-mb", type=int, default=None, help="parallel: MiB added to the solo peak of a cell for its memory need, no default")
+            sp.add_argument(
+                "--budget-gb",
+                type=float,
+                default=None,
+                help="parallel: the memory budget of the host in GiB, no default",
+            )
+            sp.add_argument(
+                "--margin-mb",
+                type=int,
+                default=None,
+                help="parallel: MiB added to the solo peak of a cell for its memory need, no default",
+            )
             sp.add_argument(
                 "--peak-fallback-gb",
                 type=float,

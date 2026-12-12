@@ -24,7 +24,11 @@ for g in sys.argv[2:]:
     for f in glob.glob(g):
         for x in tok(open(f, errors="ignore").read()):
             v = float(x)
-            have |= {x, str(int(v)), str(int(round(v)))} | {f"{round(v, d):.{d}f}".rstrip("0").rstrip(".") for d in (1, 2)}
-miss = sorted({x for x in tok(body) if x not in have and float(x) >= 3 and not re.fullmatch(r"20\d\d|\d{4,}", x)}, key=float)
+            have |= {x, str(int(v)), str(int(round(v)))} | {
+                f"{round(v, d):.{d}f}".rstrip("0").rstrip(".") for d in (1, 2)
+            }
+miss = sorted(
+    {x for x in tok(body) if x not in have and float(x) >= 3 and not re.fullmatch(r"20\d\d|\d{4,}", x)}, key=float
+)
 print("not found in the sources:", miss if miss else "none")
 sys.exit(1 if miss else 0)

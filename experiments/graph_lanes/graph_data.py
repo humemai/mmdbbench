@@ -35,7 +35,9 @@ TABLES = {  # table -> columns (all integers except person.first_name)
 GEN_SEED = 20261207
 PARAM_SEED = 20261208
 FIRST_NAMES = ["Ada", "Bao", "Chen", "Dara", "Eli", "Femi", "Gus", "Hana", "Ivo", "Jun"]
-MAX_DEPTH = 8  # the path-length cap of the shortest-path cell: every engine searches to this depth, an answer beyond it is -1
+MAX_DEPTH = (
+    8  # the path-length cap of the shortest-path cell: every engine searches to this depth, an answer beyond it is -1
+)
 PROFILES = {
     "small": {"persons": 2000, "avg_friends": 8, "messages_per_person": 4, "tags": 40, "cities": 20, "K": 3},
     "smoke": {"persons": 300, "avg_friends": 6, "messages_per_person": 3, "tags": 25, "cities": 10, "K": 2},

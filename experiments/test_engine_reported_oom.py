@@ -24,11 +24,21 @@ Possible solutions:
 See also https://duckdb.org/docs/stable/guides/performance/how_to_tune_workloads"""
 
 # The runner's own text for a kernel kill that printed nothing (runner.py, `detail`).
-KERNEL_KILL = "container exited 137 with no output (cgroup OOM kill: raise the envelope or bound the harness's peak memory)"
+KERNEL_KILL = (
+    "container exited 137 with no output (cgroup OOM kill: raise the envelope or bound the harness's peak memory)"
+)
 
 
 def _row(backend="duckpgq_graph", **kw):
-    row = {"lane": "l2", "scale": "sf1", "backend": backend, "workload": "oltp", "mem_cap": "8g", "rc": 1, "oom_killed": False}
+    row = {
+        "lane": "l2",
+        "scale": "sf1",
+        "backend": backend,
+        "workload": "oltp",
+        "mem_cap": "8g",
+        "rc": 1,
+        "oom_killed": False,
+    }
     row.update(kw)
     return row
 
@@ -80,7 +90,10 @@ def test_a_generic_error_stays_err(cells):
 
 
 def test_a_dropped_connection_stays_lost(cells):
-    assert E._outcome_kind(_only(cells([_row(error="ServiceUnavailable: connection reset by peer")]))) == ("failed", "lost")
+    assert E._outcome_kind(_only(cells([_row(error="ServiceUnavailable: connection reset by peer")]))) == (
+        "failed",
+        "lost",
+    )
 
 
 def test_the_kernel_kill_is_unchanged(cells):
@@ -116,11 +129,23 @@ def test_every_signature_names_its_engine_and_cites_a_source():
 SAMPLES = [
     ("duckdb", DUCKDB_REAL),
     ("java", 'Exception in thread "main" java.lang.OutOfMemoryError'),
-    ("postgresql", 'psycopg.errors.OutOfMemory: out of memory\nDETAIL:  Failed on request of size 1073741824 in memory context "ExecutorState".'),
+    (
+        "postgresql",
+        'psycopg.errors.OutOfMemory: out of memory\nDETAIL:  Failed on request of size 1073741824 in memory context "ExecutorState".',
+    ),
     ("memgraph", "{neo4j_code: Memgraph.TransientError.MemgraphError.MemgraphError} {message: Memory limit exceeded!}"),
-    ("memgraph", "Memory limit exceeded! Attempting to allocate a chunk of 1.00GiB which would put the current use to 9.00GiB"),
-    ("neo4j", "{code: Neo.TransientError.General.OutOfMemoryError} {message: There is not enough memory to perform the current task.}"),
-    ("neo4j", "{code: Neo.TransientError.General.MemoryPoolOutOfMemoryError} {message: The allocation of an extra 2.0 MiB would use more than the limit}"),
+    (
+        "memgraph",
+        "Memory limit exceeded! Attempting to allocate a chunk of 1.00GiB which would put the current use to 9.00GiB",
+    ),
+    (
+        "neo4j",
+        "{code: Neo.TransientError.General.OutOfMemoryError} {message: There is not enough memory to perform the current task.}",
+    ),
+    (
+        "neo4j",
+        "{code: Neo.TransientError.General.MemoryPoolOutOfMemoryError} {message: The allocation of an extra 2.0 MiB would use more than the limit}",
+    ),
 ]
 
 
@@ -159,8 +184,14 @@ def test_the_client_log_is_read_when_the_error_tail_lost_the_signature(cells):
 
 def test_a_client_log_without_a_signature_and_a_missing_one_change_nothing(cells):
     (cells.raw / "l2_x_r1.clientlog").write_text("ValueError: boom\n")
-    assert E._outcome_kind(_only(cells([_row(error="ValueError: boom", client_log="l2_x_r1.clientlog")]))) == ("failed", "err")
-    assert E._outcome_kind(_only(cells([_row(error="ValueError: boom", client_log="gone.clientlog")]))) == ("failed", "err")
+    assert E._outcome_kind(_only(cells([_row(error="ValueError: boom", client_log="l2_x_r1.clientlog")]))) == (
+        "failed",
+        "err",
+    )
+    assert E._outcome_kind(_only(cells([_row(error="ValueError: boom", client_log="gone.clientlog")]))) == (
+        "failed",
+        "err",
+    )
 
 
 # ---- what the page says --------------------------------------------------------------------------------------------------

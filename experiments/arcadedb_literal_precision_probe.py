@@ -88,9 +88,13 @@ def main():
             else:
                 narrowed += 1
                 rel = abs(lv - want) / abs(want)
-                verdict = f"SINGLE, {rel:.2e} relative" + ("  (bit-identical to float32)" if lv == f32(want) else "  (the shortest decimal of its float32)")
+                verdict = f"SINGLE, {rel:.2e} relative" + (
+                    "  (bit-identical to float32)" if lv == f32(want) else "  (the shortest decimal of its float32)"
+                )
             print(f"{t:>20} {lv!r:>26} {want!r:>26}  {verdict}")
-        print(f"\n{narrowed} of {len(TEXTS)} literals were NOT stored as the double they denote; every bound parameter was")
+        print(
+            f"\n{narrowed} of {len(TEXTS)} literals were NOT stored as the double they denote; every bound parameter was"
+        )
     return 0
 
 

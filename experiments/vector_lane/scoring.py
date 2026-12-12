@@ -69,4 +69,9 @@ def latency_summary(seconds):
     a = np.asarray(seconds, dtype=np.float64) * 1000.0
     if a.size == 0:
         return {"p50_ms": None, "p95_ms": None, "p99_ms": None, "mean_ms": None}
-    return {"p50_ms": float(np.percentile(a, 50)), "p95_ms": float(np.percentile(a, 95)), "p99_ms": float(np.percentile(a, 99)), "mean_ms": float(a.mean())}
+    return {
+        "p50_ms": float(np.percentile(a, 50)),
+        "p95_ms": float(np.percentile(a, 95)),
+        "p99_ms": float(np.percentile(a, 99)),
+        "mean_ms": float(a.mean()),
+    }

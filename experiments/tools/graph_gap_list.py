@@ -19,7 +19,12 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CSV = os.path.join(os.path.dirname(HERE), "results", "runs_paper.csv")
-OLTP = [("point", "point_p50_ms"), ("1 hop", "hop1_p50_ms"), ("2 hops", "hop2_p50_ms"), ("3 hops (friends)", "hop3f_p50_ms")]
+OLTP = [
+    ("point", "point_p50_ms"),
+    ("1 hop", "hop1_p50_ms"),
+    ("2 hops", "hop2_p50_ms"),
+    ("3 hops (friends)", "hop3f_p50_ms"),
+]
 OLAP = [
     ("top degree", "top_degree"),
     ("same-city edges", "same_city_edges"),
@@ -48,14 +53,19 @@ def collect(path):
     rows = [r for r in csv.DictReader(open(path, newline="")) if r["lane"] == "l2" and r["rc"] == "0"]
     out = {}
     for r in rows:
-        shapes = [(s, c, False) for s, c in OLTP] if r["workload"] == "oltp" else [(s, c + "_p50_ms", True) for s, c in OLAP]
+        shapes = (
+            [(s, c, False) for s, c in OLTP] if r["workload"] == "oltp" else [(s, c + "_p50_ms", True) for s, c in OLAP]
+        )
         for shape, col, olap in shapes:
             v = num(r.get(col))
             if v is None:
                 continue
             cens = olap and r.get(col.replace("_p50_ms", "_censored")) == "True"
             out.setdefault((r["workload"], r["scale"], shape), {}).setdefault(arm(r), []).append((v, cens))
-    return {k: {a: (statistics.median(x for x, _ in vs), any(c for _, c in vs), len(vs)) for a, vs in d.items()} for k, d in out.items()}
+    return {
+        k: {a: (statistics.median(x for x, _ in vs), any(c for _, c in vs), len(vs)) for a, vs in d.items()}
+        for k, d in out.items()
+    }
 
 
 def fmt(v, cens):
@@ -65,7 +75,8 @@ def fmt(v, cens):
 
 def table(data, columnar):
     lines = [
-        "| workload | scale | shape | leader | leader ms | %s ms | engines slower than %s (x its time) | engines faster |" % (columnar, columnar),
+        "| workload | scale | shape | leader | leader ms | %s ms | engines slower than %s (x its time) | engines faster |"
+        % (columnar, columnar),
         "|---|---|---|---|---|---|---|---|",
     ]
     stats = {"leads": 0, "behind": 0, "absent": 0}
@@ -91,12 +102,17 @@ def table(data, columnar):
 
 def summary(data, columnar):
     """One line per shape: the leader, the columnar engine's time and its ratio to the leader (1.0 when it leads)."""
-    lines = ["| workload | scale | shape | leader | leader ms | %s ms | %s / leader |" % (columnar, columnar), "|---|---|---|---|---|---|---|"]
+    lines = [
+        "| workload | scale | shape | leader | leader ms | %s ms | %s / leader |" % (columnar, columnar),
+        "|---|---|---|---|---|---|---|",
+    ]
     for (wl, sc, shape), d in sorted(data.items()):
         lead = min(d, key=lambda a: d[a][0])
         if columnar in d:
             c = d[columnar]
-            lines.append(f"| {wl} | {sc} | {shape} | {lead} | {fmt(*d[lead][:2])} | {fmt(*c[:2])} | {'>' if c[1] else ''}{c[0] / d[lead][0]:.1f} |")
+            lines.append(
+                f"| {wl} | {sc} | {shape} | {lead} | {fmt(*d[lead][:2])} | {fmt(*c[:2])} | {'>' if c[1] else ''}{c[0] / d[lead][0]:.1f} |"
+            )
     return "\n".join(lines)
 
 

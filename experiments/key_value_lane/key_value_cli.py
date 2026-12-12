@@ -85,7 +85,9 @@ def check(a):
 
 def cmd_make_inputs(a):
     man = data.write_inputs(a.data_root, a.profile, seed=a.seed)
-    print(f"data root {a.data_root}: {len(man['files'])} traces, {man['recordcount']} records, {man['operationcount']} operations (+{man['warm']} warm) each")
+    print(
+        f"data root {a.data_root}: {len(man['files'])} traces, {man['recordcount']} records, {man['operationcount']} operations (+{man['warm']} warm) each"
+    )
     return 0
 
 
@@ -108,10 +110,21 @@ def cmd_prepare(a):
         rel = os.path.relpath(data.trace_path(a.data_root, w), a.data_root)
         t = data.read_trace(p(a.data_root, rel))
         h = t.header
-        if (h["recordcount"], h["operationcount"], h["seed"], h["workload"]) != (man["recordcount"], man["operationcount"], man["seed"], w):
+        if (h["recordcount"], h["operationcount"], h["seed"], h["workload"]) != (
+            man["recordcount"],
+            man["operationcount"],
+            man["seed"],
+            w,
+        ):
             print(f"trace {w} does not match its manifest")
             return 1
-        traces[w] = {"file": rel, "sha256": man["files"][rel]["sha256"], "length": len(t), "ops": data.op_counts(t), "expected_count": data.expected_count(t)}
+        traces[w] = {
+            "file": rel,
+            "sha256": man["files"][rel]["sha256"],
+            "length": len(t),
+            "ops": data.op_counts(t),
+            "expected_count": data.expected_count(t),
+        }
     params = {
         "profile": man["profile"],
         "seed": man["seed"],
@@ -137,15 +150,22 @@ def cmd_load(a):
     why = ENGINES[a.backend].unavailable_reason()
     if why:
         stale = p(a.work, "store", a.backend, "load.json")
-        if os.path.exists(stale):  # an earlier load's record is not this load's outcome: integrity must see "not loaded"
+        if os.path.exists(
+            stale
+        ):  # an earlier load's record is not this load's outcome: integrity must see "not loaded"
             os.remove(stale)
         print(f"{a.backend}: skipped, {why}")
         return 0
     # the state the runs use is the bulk load, checked against the digest the generator gives
     store = p(a.work, "store", a.backend)
     info = eng.load(a.data_root, store)
-    info["digest_ok"] = info.get("digest") == params["load_digest"]["digest"] and info.get("digest_rows") == params["load_digest"]["rows"]
-    info.update({"backend": a.backend, "scale": kc.SCALE, "inputs_sha256": params["inputs_sha256"], "ts_utc": core.now_utc()})
+    info["digest_ok"] = (
+        info.get("digest") == params["load_digest"]["digest"]
+        and info.get("digest_rows") == params["load_digest"]["rows"]
+    )
+    info.update(
+        {"backend": a.backend, "scale": kc.SCALE, "inputs_sha256": params["inputs_sha256"], "ts_utc": core.now_utc()}
+    )
     json.dump(info, open(p(store, "load.json"), "w"), indent=1, default=str)
     print(
         a.backend,
@@ -200,7 +220,8 @@ def require_loaded(a, backend):
     if not os.path.exists(p(a.work, "store", backend, "load.json")):
         why = ENGINES[backend].unavailable_reason()
         raise RuntimeError(
-            f"{backend}: its load did not run (`load` printed '{backend}: skipped, <reason>'), so there is no store to open" + (f"; now: {why}" if why else "")
+            f"{backend}: its load did not run (`load` printed '{backend}: skipped, <reason>'), so there is no store to open"
+            + (f"; now: {why}" if why else "")
         )
 
 
@@ -233,7 +254,11 @@ def cmd_run_one(a):
     eng = make_engine(
         cell["backend"], a, cell["durability_class"] if cell["durability_class"] in kd.CLASSES else kd.DEFAULT_CLASS
     )  # a read-only cell has no class: the default
-    forms = read_json(p(a.work, f"forms_{cell['backend']}.json")) if os.path.exists(p(a.work, f"forms_{cell['backend']}.json")) else {}
+    forms = (
+        read_json(p(a.work, f"forms_{cell['backend']}.json"))
+        if os.path.exists(p(a.work, f"forms_{cell['backend']}.json"))
+        else {}
+    )
     params = read_json(p(a.work, "params.json"))
     letter, _ = kc.split_workload(cell["workload"])
     tr = params["traces"][letter]
@@ -247,7 +272,18 @@ def cmd_run_one(a):
         if hard:
             os._exit(0)
 
-    kc.execute(cell, eng, p(a.work, "store", cell["backend"]), a.run_dir, forms, trace, oracle, a.claim_cpus, emit, params["seed"])
+    kc.execute(
+        cell,
+        eng,
+        p(a.work, "store", cell["backend"]),
+        a.run_dir,
+        forms,
+        trace,
+        oracle,
+        a.claim_cpus,
+        emit,
+        params["seed"],
+    )
     shutil.rmtree(a.run_dir, ignore_errors=True)
     return 0
 
@@ -304,7 +340,11 @@ def cmd_plan(a):
         r for r in core.read_rows(p(a.work, "rows.jsonl")) if r.get("durability_class") != kd.CHECK_CLASS
     ]  # the check cell is not part of the parallel pass
     sched = core.build_schedule(
-        core.plan_stats(analyze.solo_stats(rows), lambda: [core.cell_id(c) for c, _ in study_cells(a)], getattr(a, "peak_fallback_gb", None))
+        core.plan_stats(
+            analyze.solo_stats(rows),
+            lambda: [core.cell_id(c) for c, _ in study_cells(a)],
+            getattr(a, "peak_fallback_gb", None),
+        )
     )
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
@@ -346,7 +386,11 @@ def strace_sync_calls(argv, out_path):
     """Run `argv` under strace and return the number of `fsync`, `fdatasync` and `msync` calls of the process and its children (the `-c` summary)."""
     import subprocess
 
-    r = subprocess.run(["strace", "-f", "-qq", "-c", "-e", "trace=" + ",".join(SYNC_CALLS), "-o", out_path, *argv], capture_output=True, text=True)
+    r = subprocess.run(
+        ["strace", "-f", "-qq", "-c", "-e", "trace=" + ",".join(SYNC_CALLS), "-o", out_path, *argv],
+        capture_output=True,
+        text=True,
+    )
     if r.returncode:
         raise RuntimeError(f"the traced command failed ({r.returncode}): {r.stderr.strip()[:300]}")
     total = 0
@@ -382,7 +426,11 @@ def cmd_sync_check(a):
     out = {"backend": a.backend, "durability_class": a.durability, "commits": a.commits, "ts_utc": core.now_utc()}
     if why or getattr(ENGINES[a.backend], "klass", "") == "served" or ENGINES[a.backend] is ke.KVRedis:
         out.update(
-            {"outcome": "not run", "error": why or "a served engine: the tracer would have to attach to the server process, which this command does not do"}
+            {
+                "outcome": "not run",
+                "error": why
+                or "a served engine: the tracer would have to attach to the server process, which this command does not do",
+            }
         )
     elif shutil.which("strace") is None:
         out.update({"outcome": "not run", "error": "strace is not installed"})
@@ -529,11 +577,15 @@ def parser():
 
     def common(sp, study=False):
         sp.add_argument("--data-root", required=True, help="a data root: traces/ and inputs.json")
-        sp.add_argument("--work", required=True, help="the study folder: stores, forms, params, rows, schedule, verdicts")
+        sp.add_argument(
+            "--work", required=True, help="the study folder: stores, forms, params, rows, schedule, verdicts"
+        )
         sp.add_argument("--cpus", default="0-5")
         sp.add_argument("--mem-gb", type=int, default=24)
         sp.add_argument(
-            "--clients", default=",".join(str(c) for c in kc.CLIENT_COUNTS), help="the client counts of the cells (the registered counts of PREREG section 5)"
+            "--clients",
+            default=",".join(str(c) for c in kc.CLIENT_COUNTS),
+            help="the client counts of the cells (the registered counts of PREREG section 5)",
         )
         client_mode_arg(sp)
         if study:
@@ -545,8 +597,18 @@ def parser():
                 default=None,
                 help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)",
             )
-            sp.add_argument("--budget-gb", type=float, default=None, help="parallel: the memory budget of the host in GiB, no default")
-            sp.add_argument("--margin-mb", type=int, default=None, help="parallel: MiB added to the solo peak of a cell for its memory need, no default")
+            sp.add_argument(
+                "--budget-gb",
+                type=float,
+                default=None,
+                help="parallel: the memory budget of the host in GiB, no default",
+            )
+            sp.add_argument(
+                "--margin-mb",
+                type=int,
+                default=None,
+                help="parallel: MiB added to the solo peak of a cell for its memory need, no default",
+            )
             sp.add_argument(
                 "--peak-fallback-gb",
                 type=float,
@@ -556,7 +618,11 @@ def parser():
             sp.add_argument("--no-cgroup", action="store_true", help="smoke only: no cgroup memory limit per run")
             sp.add_argument("--nice", type=int, default=None)
             sp.add_argument("--run-name", default="unnamed")
-            sp.add_argument("--allow-foreign", action="store_true", help="smoke only: do not void runs for containers of other users")
+            sp.add_argument(
+                "--allow-foreign",
+                action="store_true",
+                help="smoke only: do not void runs for containers of other users",
+            )
             sp.add_argument("--gate-wait-s", type=int, default=900)
 
     def backend(sp):
@@ -577,7 +643,10 @@ def parser():
     common(s)
     backend(s)
     s.add_argument(
-        "--durability", default=kd.DEFAULT_CLASS, choices=kd.CLASSES, help="the class of the load and of the engine's setting; set explicitly and read back"
+        "--durability",
+        default=kd.DEFAULT_CLASS,
+        choices=kd.CLASSES,
+        help="the class of the load and of the engine's setting; set explicitly and read back",
     )
     s.set_defaults(f=cmd_load)
     for nm, fn in (("sync-check", cmd_sync_check), ("sync-child", cmd_sync_child)):
@@ -586,7 +655,9 @@ def parser():
         backend(s)
         s.add_argument("--durability", default=kd.DEFAULT_CLASS, choices=kd.CLASSES)
         s.add_argument("--commits", type=int, default=300)
-        s.add_argument("--group-commit", action="store_true", help="the row shows that the engine acknowledges after a shared sync")
+        s.add_argument(
+            "--group-commit", action="store_true", help="the row shows that the engine acknowledges after a shared sync"
+        )
         s.set_defaults(f=fn)
     s = sub.add_parser("integrity")
     common(s)

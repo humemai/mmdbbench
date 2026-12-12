@@ -56,7 +56,18 @@ def engine_version():
 
 
 def emit(phase, **kw):
-    row = dict(layer="python", kind=KIND, wheel=md.version(DIST), engine=engine_version(), arm=arm, rep=rep, phase=phase, dataset=meta["dataset"], n=N, dim=dim)
+    row = dict(
+        layer="python",
+        kind=KIND,
+        wheel=md.version(DIST),
+        engine=engine_version(),
+        arm=arm,
+        rep=rep,
+        phase=phase,
+        dataset=meta["dataset"],
+        n=N,
+        dim=dim,
+    )
     row.update(kw)
     print("\nRESULT " + json.dumps(row), flush=True)
 
@@ -84,7 +95,13 @@ def metadata():
     m = re.fullmatch(r"PQ(\d+)", arm)
     if not m:
         sys.exit(f"unknown arm {arm}")
-    return {"dimensions": dim, "similarity": sim, "quantization": "PRODUCT", "pqSubspaces": int(m.group(1)), "pqClusters": 256}
+    return {
+        "dimensions": dim,
+        "similarity": sim,
+        "quantization": "PRODUCT",
+        "pqSubspaces": int(m.group(1)),
+        "pqClusters": 256,
+    }
 
 
 def open_kwargs():
@@ -118,7 +135,13 @@ if args.mode == "build":
     finally:
         db.close()
     f = files(dbdir)
-    emit("build", metadata=json.dumps(md_), load_s=round(load_s, 2), create_index_s=round(create_s, 2), graph_s=round(graph_s, 2))
+    emit(
+        "build",
+        metadata=json.dumps(md_),
+        load_s=round(load_s, 2),
+        create_index_s=round(create_s, 2),
+        graph_s=round(graph_s, 2),
+    )
     emit("buildfiles", db_bytes=sum(f.values()), files=f, **vmstat())
     print("BUILD ok", flush=True)
 else:
@@ -151,7 +174,14 @@ else:
         for ef in EFS:
             for rr in RERANKS if quantized else [-1]:
                 hits = run(ef, rr)
-                emit("query", ef=ef, rerank="default" if rr < 0 else str(rr), recall10=round(sum(hits) / (K * nq), 5), nq=nq, hits=hits)
+                emit(
+                    "query",
+                    ef=ef,
+                    rerank="default" if rr < 0 else str(rr),
+                    recall10=round(sum(hits) / (K * nq), 5),
+                    nq=nq,
+                    hits=hits,
+                )
         extra = {}
         if not NATIVE:
             import jpype

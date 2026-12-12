@@ -18,16 +18,16 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 os.environ.setdefault("BENCH_RESULTS_DIR", tempfile.mkdtemp(prefix="page-status-"))
-os.environ.setdefault("BENCH_ONLY_LANES", "l2,l3d")  # the exporter refuses to load without the E4 overlay unless the lanes are scoped
+os.environ.setdefault(
+    "BENCH_ONLY_LANES", "l2,l3d"
+)  # the exporter refuses to load without the E4 overlay unless the lanes are scoped
 import export_web as EW  # noqa: E402
 import page_status as PS  # noqa: E402
 import restate_web_page as RW  # noqa: E402
 
 DAY = "2026-11-25"
 OLD, NEW = "arcadedb 26.11.1 · a3a5d1245", "arcadedb 26.12.1 · 0123abcde"
-OLD_LEGEND = (
-    "In the cells: `>30m` means the cell ran past its tier's cap and was not retried. A dash is an operation the engine cannot express, never a slow one."
-)
+OLD_LEGEND = "In the cells: `>30m` means the cell ran past its tier's cap and was not retried. A dash is an operation the engine cannot express, never a slow one."
 OLD_SIZE = "SF1FULL (10k people, 181k friendships)"
 NATIVE_SERVER = "ArcadeDB (server, fp32, native build)"
 
@@ -70,7 +70,13 @@ def _stale():
         metrics={"warm p50 ms": {"text": ">30m"}},
     )
     failed = _entry(
-        NATIVE_SERVER, "arcadedb_dense_server", "deep10m", "9.99M vectors", precision=None, outcome="failed", metrics={"warm p50 ms": {"text": "lost"}}
+        NATIVE_SERVER,
+        "arcadedb_dense_server",
+        "deep10m",
+        "9.99M vectors",
+        precision=None,
+        outcome="failed",
+        metrics={"warm p50 ms": {"text": "lost"}},
     )
     nm = f"{NATIVE_SERVER} was not measured at 9.99M vectors."
     fail = f"{NATIVE_SERVER} at 9.99M vectors: the search cell failed inside its budget and was not retried, so there is no row."
@@ -99,13 +105,29 @@ def _stale():
         "dataset": "LDBC-SNB, SF10",
         "withheld_scales": [],
         "conditions": [f"Neo4j at {OLD_SIZE}: LSQB Q1 (0 of 100 iterations)."],
-        "entries": [_entry("ArcadeDB (embedded)", "arcadedb_graph_embedded", "sf1full", OLD_SIZE, precision=None, deployment="embedded")],
-        "declared_absences": [{"backend": "Neo4j", "column": None, "kind": "censored", "why": f"Neo4j at {OLD_SIZE}: over budget."}],
+        "entries": [
+            _entry(
+                "ArcadeDB (embedded)",
+                "arcadedb_graph_embedded",
+                "sf1full",
+                OLD_SIZE,
+                precision=None,
+                deployment="embedded",
+            )
+        ],
+        "declared_absences": [
+            {"backend": "Neo4j", "column": None, "kind": "censored", "why": f"Neo4j at {OLD_SIZE}: over budget."}
+        ],
     }
     return {
         "conditions": ["A condition that was there before."],
         "tables": [dense, graph],
-        "condition_provenance": {"generated": [{"text": OLD_LEGEND, "values": [">30m"]}, {"text": note, "values": [NATIVE_SERVER, "9.99M vectors"]}]},
+        "condition_provenance": {
+            "generated": [
+                {"text": OLD_LEGEND, "values": [">30m"]},
+                {"text": note, "values": [NATIVE_SERVER, "9.99M vectors"]},
+            ]
+        },
     }
 
 
@@ -142,10 +164,16 @@ def test_the_status_reads_as_worded_and_changes_with_one_line():
     ), scheduled["lines"][0]
     assert scheduled["stamp"] == "Instrument 2026-11 · ArcadeDB 26.11.1 · generated 2026-11-25", scheduled["stamp"]
     running = PS.block(_status(rerun_state="running"), DAY)["lines"][0]
-    assert "it started on 2026-12-03" in running and "update as each lane lands" in running and "starts on" not in running, running
+    assert (
+        "it started on 2026-12-03" in running and "update as each lane lands" in running and "starts on" not in running
+    ), running
     landed = PS.block(_status(rerun_state="landed", small_release="26.12.1"), DAY)
-    assert landed["lines"][0].startswith("The small rows are ArcadeDB 26.12.1 and the large rows are ArcadeDB 26.11.1"), landed["lines"][0]
-    assert landed["stamp"] == "Instrument 2026-11 · ArcadeDB 26.12.1 (small) and 26.11.1 (large) · generated 2026-11-25", landed["stamp"]
+    assert landed["lines"][0].startswith(
+        "The small rows are ArcadeDB 26.12.1 and the large rows are ArcadeDB 26.11.1"
+    ), landed["lines"][0]
+    assert (
+        landed["stamp"] == "Instrument 2026-11 · ArcadeDB 26.12.1 (small) and 26.11.1 (large) · generated 2026-11-25"
+    ), landed["stamp"]
     for text in scheduled["lines"] + running.split(". ") + landed["lines"]:
         assert "—" not in text and "dev" not in text.lower().split(), text  # no em dash; the sizes are small and large
 
@@ -153,16 +181,25 @@ def test_the_status_reads_as_worded_and_changes_with_one_line():
 def test_the_status_is_held_to_the_rows():
     payload = {
         "tables": [
-            {"entries": [{"is_arcadedb": True, "size_class": "small", "version_name": OLD}, {"is_arcadedb": True, "size_class": "large", "version_name": OLD}]}
+            {
+                "entries": [
+                    {"is_arcadedb": True, "size_class": "small", "version_name": OLD},
+                    {"is_arcadedb": True, "size_class": "large", "version_name": OLD},
+                ]
+            }
         ]
     }
     assert PS.releases_by_class(payload) == {"small": {"26.11.1"}, "large": {"26.11.1"}}
     payload["status"] = PS.block(_status(), DAY)
     assert PS.problems(payload, _status()) == []
     claimed = _status(rerun_state="landed", small_release="26.12.1")  # the file runs ahead of the landing
-    assert any("small rows are ArcadeDB 26.12.1" in p for p in PS.problems(payload, claimed)), PS.problems(payload, claimed)
+    assert any("small rows are ArcadeDB 26.12.1" in p for p in PS.problems(payload, claimed)), PS.problems(
+        payload, claimed
+    )
     payload["tables"][0]["entries"][0]["version_name"] = NEW  # the rows ran ahead of the file
-    assert any("small rows are ArcadeDB 26.12.1" in p for p in PS.problems(payload, _status())), PS.problems(payload, _status())
+    assert any("small rows are ArcadeDB 26.12.1" in p for p in PS.problems(payload, _status())), PS.problems(
+        payload, _status()
+    )
     payload["tables"][0]["entries"][0]["version_name"] = OLD
     payload["status"]["lines"][0] += " Edited by hand."
     assert any("not the one" in p for p in PS.problems(payload, _status())), PS.problems(payload, _status())
@@ -184,20 +221,37 @@ def test_restate_applies_the_exporters_statements_and_touches_no_number():
     assert _numbers(after) == _numbers(before)  # no cell moved
     dense, graph = after["tables"]
     cells = {(e["backend"], e["scale"]): e for e in dense["entries"] if e.get("outcome")}
-    assert cells[("CrateDB (fp32)", "small")]["precision"] == "fp32" and cells[("CrateDB (fp32)", "small")]["deployment"] == "server"
+    assert (
+        cells[("CrateDB (fp32)", "small")]["precision"] == "fp32"
+        and cells[("CrateDB (fp32)", "small")]["deployment"] == "server"
+    )
     assert cells[(NATIVE_SERVER, "deep10m")]["precision"] == "fp32"
     legend = [c for c in dense["conditions"] if c.startswith("In the cells")]
-    assert len(legend) == 1 and "A dash means the column does not apply" in legend[0] and "cannot express the operation" in legend[0], legend
-    assert not [c for c in dense["conditions"] if "was not measured for" in c], dense["conditions"]  # attempted, so not also "not measured"
+    assert (
+        len(legend) == 1
+        and "A dash means the column does not apply" in legend[0]
+        and "cannot express the operation" in legend[0]
+    ), legend
+    assert not [c for c in dense["conditions"] if "was not measured for" in c], dense[
+        "conditions"
+    ]  # attempted, so not also "not measured"
     gap = "CrateDB (fp32) has no result at 9.99M vectors; at 1M vectors it exceeded its budget."
     assert [a["kind"] for a in dense["declared_absences"]] == ["failed", "not measured"], dense["declared_absences"]
     assert dense["declared_absences"][1]["why"] == gap and gap in dense["conditions"], dense["conditions"]
     assert not [c for c in dense["conditions"] if "there is no row" in c], dense["conditions"]
     assert graph["dataset"] == "LDBC-SNB, SF1 full network", graph["dataset"]
-    assert graph["entries"][0]["scale_label"] == "Small: SF1, full network (3.2M vertices, 13.8M edges)", graph["entries"][0]["scale_label"]
-    assert OLD_SIZE not in json.dumps(after) and "SF1, full network (3.2M vertices, 13.8M edges)" in graph["conditions"][0]
-    assert "Large size (the full SF10 network): no rows yet, planned for 2027 on the new host." in graph["conditions"], graph["conditions"]
-    assert [s["class"] for s in dense["sizes"]] == ["small", "large"] and all(e["size_class"] for t in after["tables"] for e in t["entries"])
+    assert graph["entries"][0]["scale_label"] == "Small: SF1, full network (3.2M vertices, 13.8M edges)", graph[
+        "entries"
+    ][0]["scale_label"]
+    assert (
+        OLD_SIZE not in json.dumps(after) and "SF1, full network (3.2M vertices, 13.8M edges)" in graph["conditions"][0]
+    )
+    assert (
+        "Large size (the full SF10 network): no rows yet, planned for 2027 on the new host." in graph["conditions"]
+    ), graph["conditions"]
+    assert [s["class"] for s in dense["sizes"]] == ["small", "large"] and all(
+        e["size_class"] for t in after["tables"] for e in t["entries"]
+    )
     assert all(t["source_paths"] and t["source_url"] for t in after["tables"]) and dense["source_paths"][:2] == [
         f"experiments/results/{EW.FROZEN_NAME}",
         "experiments/results/dense_mp5_<pin>",
@@ -205,7 +259,9 @@ def test_restate_applies_the_exporters_statements_and_touches_no_number():
     assert PS.problems(after) == [] and after["status"]["stamp"].endswith("generated 2026-11-25")
     assert after["restated"]["changes"] == len(changes) > 0
     texts = {c for c in after["conditions"] + dense["conditions"] + graph["conditions"]}
-    assert all(r["text"] in texts for r in after["condition_provenance"]["generated"])  # the registry holds what the page carries
+    assert all(
+        r["text"] in texts for r in after["condition_provenance"]["generated"]
+    )  # the registry holds what the page carries
     again, more = RW.restate(after, DAY)
     assert again == after and not more  # a second run writes the same payload
 
@@ -227,7 +283,9 @@ def test_the_published_payload_carries_the_status_the_file_gives():
     # every row of every table with a corpus size says small, large or extra, and Graph OLAP says what its large size is
     graph = next(t for t in payload["tables"] if t["id"] == "l2olap")
     assert [s["class"] for s in graph["sizes"]] == ["small", "large"] and graph["sizes"][1]["rows"] == 0, graph["sizes"]
-    assert all(e["scale_label"].startswith("Small: ") for e in graph["entries"]), {e["scale_label"] for e in graph["entries"]}
+    assert all(e["scale_label"].startswith("Small: ") for e in graph["entries"]), {
+        e["scale_label"] for e in graph["entries"]
+    }
     assert "SF10" not in graph["dataset"], graph["dataset"]
 
 
@@ -249,20 +307,38 @@ def test_the_published_payload_restated_contradicts_itself_nowhere():
         assert not cold or any(c.startswith("cold ") for c in t["columns"]), (t["id"], cold)
     sources = [t for t in after["tables"] if t["id"] != "multimodel"]
     for e in tables["multimodel"]["entries"]:
-        modes = {x["deployment"] for t in sources for x in t["entries"] if EW.multimodel_engine(EW.entry_engine(x)) == e["backend"]}
+        modes = {
+            x["deployment"]
+            for t in sources
+            for x in t["entries"]
+            if EW.multimodel_engine(EW.entry_engine(x)) == e["backend"]
+        }
         assert set(e["deployment"].split(", ")) == modes, (e["backend"], e["deployment"], modes)
     # every large size an arm has no row at is said under its table
     for t in after["tables"]:
-        large = {s["id"]: s["label"].removeprefix("Large: ") for s in t.get("sizes") or [] if s["class"] == "large" and s["rows"]}
+        large = {
+            s["id"]: s["label"].removeprefix("Large: ")
+            for s in t.get("sizes") or []
+            if s["class"] == "large" and s["rows"]
+        }
         for arm in {e["backend"] for e in t["entries"]}:
             for sid, label in large.items():
                 if any(e["backend"] == arm and str(e.get("size_id") or e["scale"]) == sid for e in t["entries"]):
                     continue
-                assert any(a["backend"] == arm and not a.get("column") and label in a["why"] for a in t["declared_absences"]), (t["id"], arm, label)
+                assert any(
+                    a["backend"] == arm and not a.get("column") and label in a["why"] for a in t["declared_absences"]
+                ), (t["id"], arm, label)
     # every table prints a source line, the durability table included (#124: it had no entry in export_web.SOURCES)
     for t in after["tables"]:
-        assert t["source_paths"] and t["source_urls"] and t["source_path"] == t["source_paths"][0] and t["source_url"] == t["source_urls"][0], t["id"]
-    assert tables["durability"]["source_paths"] == [f"experiments/results/{EW.FROZEN_NAME}"], tables["durability"]["source_paths"]
+        assert (
+            t["source_paths"]
+            and t["source_urls"]
+            and t["source_path"] == t["source_paths"][0]
+            and t["source_url"] == t["source_urls"][0]
+        ), t["id"]
+    assert tables["durability"]["source_paths"] == [f"experiments/results/{EW.FROZEN_NAME}"], tables["durability"][
+        "source_paths"
+    ]
     redis = [c for c in tables["docs_olap"]["conditions"] if c.startswith("Redis was not run at TPC-H SF10")]
     assert len(redis) == 1 and "it keeps the data in memory" in redis[0], redis
     again, more = RW.restate(after, DAY)

@@ -326,7 +326,9 @@ def main(argv):
         print(f"  PAYLOAD  {rel}:{line}  {why}")
     print(f"\n{len(found)} list-into-the-JVM site(s) across {n} file(s)")
     if not found:
-        print("  (a .tolist() on its way to Qdrant, Milvus, Chroma or MongoDB is not a finding: those clients want Python lists)")
+        print(
+            "  (a .tolist() on its way to Qdrant, Milvus, Chroma or MongoDB is not a finding: those clients want Python lists)"
+        )
     return 1 if found else 0
 
 

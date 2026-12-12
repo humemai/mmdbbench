@@ -24,8 +24,20 @@ DESIGN_ROWS = {
         "no",
         "none",
     ),
-    "duckdb": ("DuckDB", "none: no relaxed setting", "none: syncs at every commit", "not applicable", "stricter than the class"),
-    "postgresql": ("PostgreSQL (all variants)", "synchronous_commit=off, fsync=on", "600 ms (3 x wal_writer_delay of 200 ms, read back)", "yes", "none"),
+    "duckdb": (
+        "DuckDB",
+        "none: no relaxed setting",
+        "none: syncs at every commit",
+        "not applicable",
+        "stricter than the class",
+    ),
+    "postgresql": (
+        "PostgreSQL (all variants)",
+        "synchronous_commit=off, fsync=on",
+        "600 ms (3 x wal_writer_delay of 200 ms, read back)",
+        "yes",
+        "none",
+    ),
     "mongodb": (
         "MongoDB",
         "write concern {w: 1, j: false}, storage.journal.commitIntervalMs 100",
@@ -54,7 +66,13 @@ DESIGN_ROWS = {
         "yes",
         "none",
     ),
-    "redis": ("Redis", "appendonly yes, appendfsync everysec", "1 s (documented: 'you may lose 1 second of data')", "yes", "none"),
+    "redis": (
+        "Redis",
+        "appendonly yes, appendfsync everysec",
+        "1 s (documented: 'you may lose 1 second of data')",
+        "yes",
+        "none",
+    ),
     "arcadedb": (
         "ArcadeDB (embedded and served)",
         "arcadedb.txWalFlush=0, set explicitly at process start (ARCADEDB_JVM_ARGS for arcadedb-jvm, ARCADEDB_NATIVE_ISOLATE_ARGS for arcadedb, JAVA_OPTS for the server); the engine sets 1 in production server mode when it is not set",
@@ -132,7 +150,10 @@ SPECS = {
             "translog.durability='ASYNC', translog.sync_interval='1s' on the table; read back from information_schema.tables",
             {"translog.durability": "ASYNC", "translog.sync_interval_ms": 1000},
         ),
-        "strict": ("translog.durability='REQUEST' on the table; read back from information_schema.tables", {"translog.durability": "REQUEST"}),
+        "strict": (
+            "translog.durability='REQUEST' on the table; read back from information_schema.tables",
+            {"translog.durability": "REQUEST"},
+        ),
     },
     "humemdb": {
         "design": None,
@@ -149,11 +170,21 @@ SPECS = {
     },
 }
 for _n, _how in (
-    ("arcadedb", "arcadedb.txWalFlush={n} set at process start (JVM argument through ARCADEDB_NATIVE_ISOLATE_ARGS, native build)"),
-    ("arcadedb_jvm", "arcadedb.txWalFlush={n} set at process start (JVM argument through ARCADEDB_JVM_ARGS, arcadedb-jvm)"),
+    (
+        "arcadedb",
+        "arcadedb.txWalFlush={n} set at process start (JVM argument through ARCADEDB_NATIVE_ISOLATE_ARGS, native build)",
+    ),
+    (
+        "arcadedb_jvm",
+        "arcadedb.txWalFlush={n} set at process start (JVM argument through ARCADEDB_JVM_ARGS, arcadedb-jvm)",
+    ),
     ("arcadedb_server", "arcadedb.txWalFlush={n} set at process start (JAVA_OPTS of the server container)"),
 ):
-    SPECS[_n] = {"design": "arcadedb", "bounded": (_how.format(n=0), {"txWalFlush": 0}), "strict": (_how.format(n=1), {"txWalFlush": 1})}
+    SPECS[_n] = {
+        "design": "arcadedb",
+        "bounded": (_how.format(n=0), {"txWalFlush": 0}),
+        "strict": (_how.format(n=1), {"txWalFlush": 1}),
+    }
 ALIASES = {"duckdb_threads": "duckdb"}  # a row set of the same engine: same class, same flag
 
 
@@ -221,7 +252,12 @@ def row_fields(name, klass, readback):
     window, fits = window_of(name)
     if klass == CHECK_CLASS and not class_flag(name):
         window, fits = "none: an acknowledged commit is on stable storage before the acknowledgement", "not applicable"
-    out = {"durability_setting": setting_text(name, klass), "durability_readback": readback, "loss_window": window, "window_within_1s": fits}
+    out = {
+        "durability_setting": setting_text(name, klass),
+        "durability_readback": readback,
+        "loss_window": window,
+        "window_within_1s": fits,
+    }
     flag = class_flag(name)
     if flag:
         out["class_flag"] = flag
@@ -242,12 +278,15 @@ def judge_sync_count(klass, calls, commits, group_commit=False):
             "" if ok else f": not well under one (limit {BOUNDED_MAX_PER_COMMIT}); the setting did not take"
         )
     ok = per >= 1.0 or group_commit
-    return ok, f"{per:.3f} sync calls per commit at strict" + ("" if ok else ": fewer than one per commit and no group commit shown; the engine is not strict")
+    return ok, f"{per:.3f} sync calls per commit at strict" + (
+        "" if ok else ": fewer than one per commit and no group commit shown; the engine is not strict"
+    )
 
 
-BOUNDED_MAX_PER_COMMIT = (
-    0.25  # "well under one": the audit's bounded counts are 0.000 to 0.020 (design 6.6), Elasticsearch's 0.122 at the 5 s interval is the highest
-)
+BOUNDED_MAX_PER_COMMIT = 0.25  # "well under one": the audit's bounded counts are 0.000 to 0.020 (design 6.6), Elasticsearch's 0.122 at the 5 s interval is the highest
 
-ARCADE_TX_WAL_FLUSH = {"bounded": 0, "strict": 1}  # `arcadedb.txWalFlush`: 0 no flush at commit, 1 data-only sync at commit (design 6.6)
+ARCADE_TX_WAL_FLUSH = {
+    "bounded": 0,
+    "strict": 1,
+}  # `arcadedb.txWalFlush`: 0 no flush at commit, 1 data-only sync at commit (design 6.6)
 HUMEMDB_DURABILITY = {"bounded": "relaxed", "strict": "strict"}  # the `durability` argument of `humemdb.connect`

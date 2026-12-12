@@ -151,7 +151,10 @@ NOT_COMPARABLE = {
     # through its own approximate index, which the lane holds against the SAME
     # engine's answer before every stop; two engines' approximate top 10s are
     # not expected to be equal, so there is no cross-engine question here.
-    ("restart", "restart_knn"): "an approximate index's top 10; each engine's is held against its own answer before the stop, inside the lane",
+    (
+        "restart",
+        "restart_knn",
+    ): "an approximate index's top 10; each engine's is held against its own answer before the stop, inside the lane",
 }
 # AN APPROXIMATE ANSWER FROM AN INDEX BUILT AGAIN FOR EVERY REPETITION. Each rep of the server-restart lane builds
 # its vector index from scratch, and an approximate index built twice need not return the same top 10: pass 1's
@@ -252,7 +255,12 @@ def collect(rows):
                 q = f"{q}@{_dep}"
             entry = groups[key0 + (q,)][r.get("backend")]
             entry.setdefault(str(val), []).append(
-                (r.get("rep"), str(r.get(f"res_{q}_sample") or ""), r.get(f"res_{q}_n"), r.get("durability_class") or "relaxed")
+                (
+                    r.get("rep"),
+                    str(r.get(f"res_{q}_sample") or ""),
+                    r.get(f"res_{q}_n"),
+                    r.get("durability_class") or "relaxed",
+                )
             )
         if not got:
             silent_lanes[(r.get("lane"), r.get("workload"))].add(r.get("backend"))
@@ -279,7 +287,9 @@ def report_silent_lanes(silent_lanes, out=print):
         out(f"  declared {k[0]:8} {str(k[1]):10} {_decl(k)} ({len(bes)} backend(s))")
     for k, bes in sorted(missing.items(), key=lambda kv: tuple(str(x) for x in kv[0])):
         bad += 1
-        out(f"  FAIL {k[0]} {k[1]}: {len(bes)} backend(s) recorded no result digest on any query: {', '.join(sorted(str(b) for b in bes))}")
+        out(
+            f"  FAIL {k[0]} {k[1]}: {len(bes)} backend(s) recorded no result digest on any query: {', '.join(sorted(str(b) for b in bes))}"
+        )
     if not missing and not declared:
         out("  ok: every 2026-11 row carries at least one digest")
     elif not missing:
@@ -311,7 +321,11 @@ def report(groups, seen_backends, out=print, list_groups=False):
         # the thing #88 says must never be silent, so they are always printed.
         real = {}
         for be, digests in per_backend.items():
-            expressed = {d: v for d, v in digests.items() if not bench_common.is_unexpressible(d) and not bench_common.is_censored_answer(d)}
+            expressed = {
+                d: v
+                for d, v in digests.items()
+                if not bench_common.is_unexpressible(d) and not bench_common.is_censored_answer(d)
+            }
             for d in digests:
                 if bench_common.is_unexpressible(d):
                     absences.append((key, be, d[len(bench_common.UNEXPRESSIBLE_PREFIX) :]))
@@ -339,7 +353,11 @@ def report(groups, seen_backends, out=print, list_groups=False):
         # and recorded neither a digest nor a declared absence for a query its
         # neighbours answered has not been checked and does not say why.
         for be in sorted(seen_backends.get((lane, scale, workload), set())):
-            if (lane in SPLIT_BY_DEPLOYMENT or lane in SPLIT_BY_FIELD) and "@" in str(query) and _DEPLOYMENT.get((lane, be)) != str(query).rsplit("@", 1)[1]:
+            if (
+                (lane in SPLIT_BY_DEPLOYMENT or lane in SPLIT_BY_FIELD)
+                and "@" in str(query)
+                and _DEPLOYMENT.get((lane, be)) != str(query).rsplit("@", 1)[1]
+            ):
                 continue
             if be not in per_backend:
                 silent.append((key, be))
@@ -354,7 +372,11 @@ def report(groups, seen_backends, out=print, list_groups=False):
         # group with one engine in it is the thing #88 warns about.
         if list_groups:
             roster.append(
-                (key, [(d, sorted(bes)) for d, bes in sorted(by_digest.items(), key=lambda kv: -len(kv[1]))], real[sorted(real)[0]][2] if real else None)
+                (
+                    key,
+                    [(d, sorted(bes)) for d, bes in sorted(by_digest.items(), key=lambda kv: -len(kv[1]))],
+                    real[sorted(real)[0]][2] if real else None,
+                )
             )
         if len(real) < 2:
             unchecked += 1
@@ -387,7 +409,9 @@ def report(groups, seen_backends, out=print, list_groups=False):
         others = set(by_digest) - arcade_side
         arcade_involved = bool(arcade_side and others)
         arcade_alone = arcade_involved and all(all(_is_arcade(b) for b in by_digest[d]) for d in arcade_side)
-        lines = [f"FAIL {lane} {scale} {workload} :: {query} -- {len(by_digest)} different answers from {len(real)} engines"]
+        lines = [
+            f"FAIL {lane} {scale} {workload} :: {query} -- {len(by_digest)} different answers from {len(real)} engines"
+        ]
         for d in sorted(by_digest, key=lambda x: (not any(_is_arcade(b) for b in by_digest[x]), x)):
             bes = sorted(by_digest[d])
             n = real[bes[0]][2]
@@ -418,14 +442,18 @@ def report(groups, seen_backends, out=print, list_groups=False):
         for key, entries, n in roster:
             n_engines = sum(len(bes) for _d, bes in entries)
             verdict = "UNCHECKED" if n_engines < 2 else "AGREE" if len(entries) == 1 else f"SPLIT x{len(entries)}"
-            out(f"  {key[0]:9} {str(key[1]):8} {str(key[2]):10} {str(key[3]):16} {verdict:10} {n_engines} engine(s), n={n}")
+            out(
+                f"  {key[0]:9} {str(key[1]):8} {str(key[2]):10} {str(key[3]):16} {verdict:10} {n_engines} engine(s), n={n}"
+            )
             for d, bes in entries:
                 out(f"      {d}  {', '.join(bes)}")
 
     if unstable:
         out("\n=== E2: an engine must agree with itself across repetitions ===")
         for key, be, where in unstable:
-            out(f"  FAIL {key[0]} {key[1]} {key[2]} :: {key[3]} -- {be} gave {len(where)} different answers across its own repetitions and durability classes:")
+            out(
+                f"  FAIL {key[0]} {key[1]} {key[2]} :: {key[3]} -- {be} gave {len(where)} different answers across its own repetitions and durability classes:"
+            )
             for d, tags in sorted(where.items()):
                 out(f"         {d}  {', '.join(tags)}")
             out("         A strict commit changes when a write is durable, not what the answer is (DECISIONS #90).")
@@ -484,7 +512,11 @@ def report(groups, seen_backends, out=print, list_groups=False):
         out(f"\n=== E5: {unchecked} group(s) UNCHECKED: only one engine answered ===")
         singles = collections.Counter()
         for key in sorted(groups):
-            real = [be for be, ds in groups[key].items() if any(not bench_common.is_unexpressible(d) and not bench_common.is_censored_answer(d) for d in ds)]
+            real = [
+                be
+                for be, ds in groups[key].items()
+                if any(not bench_common.is_unexpressible(d) and not bench_common.is_censored_answer(d) for d in ds)
+            ]
             if len(real) < 2:
                 singles[(key[0], key[1], key[2])] += 1
         for (lane, scale, workload), n in sorted(singles.items()):
@@ -498,7 +530,11 @@ def report(groups, seen_backends, out=print, list_groups=False):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--rows", default="", help="a results .jsonl or .csv to check instead of the canonical set")
-    ap.add_argument("--no-selftest", action="store_true", help="skip the result_digest unit tests (they are the gate's own instrument)")
+    ap.add_argument(
+        "--no-selftest",
+        action="store_true",
+        help="skip the result_digest unit tests (they are the gate's own instrument)",
+    )
     ap.add_argument(
         "--list",
         action="store_true",

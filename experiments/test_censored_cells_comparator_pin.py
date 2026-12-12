@@ -17,7 +17,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 _RES = tempfile.mkdtemp(prefix="censored-pin-")
 os.environ.setdefault("BENCH_RESULTS_DIR", _RES)
-os.environ.setdefault("BENCH_ONLY_LANES", "l1tpc")  # a landing scoped away from e4 does not need its artifacts at import
+os.environ.setdefault(
+    "BENCH_ONLY_LANES", "l1tpc"
+)  # a landing scoped away from e4 does not need its artifacts at import
 import export_web as EW  # noqa: E402
 
 
@@ -36,7 +38,16 @@ def _rows(tmp):
             "rc": -1,
             "instrument": "2026-11",
         },
-        {"lane": "l1tpc", "scale": "tpch1", "workload": "olap", "backend": "duckdb", "rep": 1, "engine_commit": "e85469273", "instrument": "2026-11", "rc": 0},
+        {
+            "lane": "l1tpc",
+            "scale": "tpch1",
+            "workload": "olap",
+            "backend": "duckdb",
+            "rep": 1,
+            "engine_commit": "e85469273",
+            "instrument": "2026-11",
+            "rc": 0,
+        },
         {
             "lane": "l1tpc",
             "scale": "tpch1",

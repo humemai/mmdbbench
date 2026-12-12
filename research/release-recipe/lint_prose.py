@@ -21,10 +21,14 @@ for path in sys.argv[1:]:
         prose = re.sub(r"`[^`]*`", "``", line)
         prose = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", prose)
         if re.search(r"\s--\s", prose):
-            print(f"{path}:{n}: ' -- ' used as a dash: {prose[max(0, prose.find(' -- ') - 30) : prose.find(' -- ') + 30]!r}")
+            print(
+                f"{path}:{n}: ' -- ' used as a dash: {prose[max(0, prose.find(' -- ') - 30) : prose.find(' -- ') + 30]!r}"
+            )
             bad += 1
         # X, Y and Z  /  X, Y or Z  without the serial comma (three or more items)
-        for m in re.finditer(r"([A-Za-z0-9`()\"'.#/_-]+), ([A-Za-z0-9`()\"'.#/_ -]{1,40}) (and|or) ([A-Za-z0-9`()\"'.#/_-]+)", prose):
+        for m in re.finditer(
+            r"([A-Za-z0-9`()\"'.#/_-]+), ([A-Za-z0-9`()\"'.#/_ -]{1,40}) (and|or) ([A-Za-z0-9`()\"'.#/_-]+)", prose
+        ):
             seg = m.group(0)
             if " but " in seg or ", which" in seg:
                 continue

@@ -45,8 +45,13 @@ import graph_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 import vendor_memory  # noqa: E402
 
-NEO4J_IMAGE = os.environ.get("GRAPHLANES_NEO4J_IMAGE", "neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854")
-MEMGRAPH_IMAGE = os.environ.get("GRAPHLANES_MEMGRAPH_IMAGE", "memgraph/memgraph@sha256:c7478d1737edb77fa2b1fcd4e37e34a68f10272d0ec7d7f9aa92d0afc8e0be9f")
+NEO4J_IMAGE = os.environ.get(
+    "GRAPHLANES_NEO4J_IMAGE", "neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854"
+)
+MEMGRAPH_IMAGE = os.environ.get(
+    "GRAPHLANES_MEMGRAPH_IMAGE",
+    "memgraph/memgraph@sha256:c7478d1737edb77fa2b1fcd4e37e34a68f10272d0ec7d7f9aa92d0afc8e0be9f",
+)
 NEO4J_PASSWORD = "dbbenchpass"
 INGEST_BATCH = 5000
 LABELS = ("Person", "Message", "Tag")
@@ -63,7 +68,9 @@ CYPHER = {
     "G05": (
         "MATCH (:Person {id: $p})-[:KNOWS]->(f:Person) OPTIONAL MATCH (m:Message)-[:HAS_CREATOR]->(f) RETURN f.id, count(m) AS c ORDER BY c DESC, f.id LIMIT 10"
     ),
-    "G06": ("MATCH (x:Person)-[:KNOWS]->(y:Person)-[:KNOWS]->(z:Person), (x)-[:KNOWS]->(z) WHERE x.id < y.id AND y.id < z.id RETURN count(*)"),
+    "G06": (
+        "MATCH (x:Person)-[:KNOWS]->(y:Person)-[:KNOWS]->(z:Person), (x)-[:KNOWS]->(z) WHERE x.id < y.id AND y.id < z.id RETURN count(*)"
+    ),
     "G07": "MATCH (a:Person)-[:KNOWS]->(:Person)-[:KNOWS]->(c:Person) WHERE a.id <> c.id RETURN count(*)",
     "G08": (
         "MATCH (m:Message)-[:HAS_TAG]->(t1:Tag), (m)-[:HAS_TAG]->(t2:Tag) WHERE t1.id < t2.id "
@@ -100,7 +107,9 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
     AUTH = None
     FORMS = {q: ["cypher"] for q in CYPHER}
     SCAN_CELLS = set()
-    BULK_PATH = "`UNWIND $rows` batches over Bolt (the engines' standard client bulk path), the index on `id` created first"
+    BULK_PATH = (
+        "`UNWIND $rows` batches over Bolt (the engines' standard client bulk path), the index on `id` created first"
+    )
     CLASS_SETTINGS = {bc.BOUNDED: {}, bc.STRICT: {}}
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
@@ -150,7 +159,9 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
         try:
             port = int(_docker("port", cname, f"{self.BOLT_PORT}/tcp").stdout.split(":")[-1].strip())
         except RuntimeError as e:
-            raise RuntimeError(f"{self.name} did not start: {e}; " + _docker("logs", "--tail", "8", cname, check=False).stderr[-400:])
+            raise RuntimeError(
+                f"{self.name} did not start: {e}; " + _docker("logs", "--tail", "8", cname, check=False).stderr[-400:]
+            )
         import neo4j
 
         self.neo4j = neo4j
@@ -165,7 +176,10 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
                     self.driver.close()
                     self.driver = None
                 if time.time() > deadline:
-                    raise RuntimeError(f"{self.name} did not start: " + _docker("logs", "--tail", "8", cname, check=False).stderr[-400:])
+                    raise RuntimeError(
+                        f"{self.name} did not start: "
+                        + _docker("logs", "--tail", "8", cname, check=False).stderr[-400:]
+                    )
                 time.sleep(1)
 
     def _stop(self, clean):
@@ -196,12 +210,26 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
                 for label in LABELS:
                     s.run(self.index_ddl(label)).consume()
                 self.await_indexes(s)
-                self.unwind(s, "UNWIND $rows AS r CREATE (:Person {id: r[0], first_name: r[1], city: r[2]})", tables["person"])
+                self.unwind(
+                    s, "UNWIND $rows AS r CREATE (:Person {id: r[0], first_name: r[1], city: r[2]})", tables["person"]
+                )
                 self.unwind(s, "UNWIND $rows AS r CREATE (:Message {id: r[0]})", [(m,) for m, _ in tables["message"]])
                 self.unwind(s, "UNWIND $rows AS r CREATE (:Tag {id: r[0]})", tables["tag"])
-                self.unwind(s, "UNWIND $rows AS r MATCH (a:Person {id: r[0]}), (b:Person {id: r[1]}) CREATE (a)-[:KNOWS {since: r[2]}]->(b)", tables["knows"])
-                self.unwind(s, "UNWIND $rows AS r MATCH (m:Message {id: r[0]}), (p:Person {id: r[1]}) CREATE (m)-[:HAS_CREATOR]->(p)", tables["message"])
-                self.unwind(s, "UNWIND $rows AS r MATCH (m:Message {id: r[0]}), (t:Tag {id: r[1]}) CREATE (m)-[:HAS_TAG]->(t)", tables["has_tag"])
+                self.unwind(
+                    s,
+                    "UNWIND $rows AS r MATCH (a:Person {id: r[0]}), (b:Person {id: r[1]}) CREATE (a)-[:KNOWS {since: r[2]}]->(b)",
+                    tables["knows"],
+                )
+                self.unwind(
+                    s,
+                    "UNWIND $rows AS r MATCH (m:Message {id: r[0]}), (p:Person {id: r[1]}) CREATE (m)-[:HAS_CREATOR]->(p)",
+                    tables["message"],
+                )
+                self.unwind(
+                    s,
+                    "UNWIND $rows AS r MATCH (m:Message {id: r[0]}), (t:Tag {id: r[1]}) CREATE (m)-[:HAS_TAG]->(t)",
+                    tables["has_tag"],
+                )
                 counts = self.counts_in(s)
             version = self.server_version()
         finally:
@@ -326,7 +354,9 @@ def write_neo4j_import_files(tables, out):
         with open(os.path.join(out, name), "w", newline="", encoding="utf-8") as fh:
             fh.write(header + "\n")
             csv.writer(fh).writerows(rows(tables))
-        os.chmod(os.path.join(out, name), 0o644)  # the importer runs as another user in the container, whatever the umask of the host
+        os.chmod(
+            os.path.join(out, name), 0o644
+        )  # the importer runs as another user in the container, whatever the umask of the host
     os.chmod(out, 0o755)
     return sorted(NEO4J_IMPORT_FILES)
 
@@ -349,7 +379,11 @@ class GraphNeo4j(GraphBolt):
         if key in vendor_memory.NEO4J_MEMORY:
             heap, cache = vendor_memory.NEO4J_MEMORY[key]
             return heap, cache, "vendor_memory.NEO4J_MEMORY"
-        return f"{int(self.mem_gb * 1024 * 0.45)}m", f"{int(self.mem_gb * 1024 * 0.25)}m", "smoke fallback: 45 and 25 percent of the cap"
+        return (
+            f"{int(self.mem_gb * 1024 * 0.45)}m",
+            f"{int(self.mem_gb * 1024 * 0.25)}m",
+            "smoke fallback: 45 and 25 percent of the cap",
+        )
 
     def container_args(self):
         heap, cache, _ = self.memory()
@@ -457,7 +491,8 @@ class GraphNeo4j(GraphBolt):
         if a == b:
             return [(0,)]
         rows = self.run(
-            f"MATCH (a:Person {{id: $a}}), (b:Person {{id: $b}}), path = shortestPath((a)-[:KNOWS*..{DEPTH}]->(b)) RETURN length(path)", {"a": a, "b": b}
+            f"MATCH (a:Person {{id: $a}}), (b:Person {{id: $b}}), path = shortestPath((a)-[:KNOWS*..{DEPTH}]->(b)) RETURN length(path)",
+            {"a": a, "b": b},
         )
         return [(int(rows[0][0]) if rows else -1,)]
 
@@ -492,13 +527,25 @@ class GraphMemgraph(GraphBolt):
     def settings(self):
         with self.driver.session() as s:
             cfg = {r["name"]: r["current_value"] for r in s.run("SHOW CONFIG")}
-        return {k: cfg.get(k) for k in ("storage_mode", "memory_limit", "storage_wal_enabled", "storage_wal_file_flush_every_n_tx", "bolt_num_workers")}
+        return {
+            k: cfg.get(k)
+            for k in (
+                "storage_mode",
+                "memory_limit",
+                "storage_wal_enabled",
+                "storage_wal_file_flush_every_n_tx",
+                "bolt_num_workers",
+            )
+        }
 
     def cypher_bfs(self, qid, binding):
         a, b = binding
         if a == b:
             return [(0,)]
-        rows = self.run(f"MATCH path = (:Person {{id: $a}})-[:KNOWS *BFS ..{DEPTH}]->(:Person {{id: $b}}) RETURN size(relationships(path))", {"a": a, "b": b})
+        rows = self.run(
+            f"MATCH path = (:Person {{id: $a}})-[:KNOWS *BFS ..{DEPTH}]->(:Person {{id: $b}}) RETURN size(relationships(path))",
+            {"a": a, "b": b},
+        )
         return [(int(rows[0][0]) if rows else -1,)]
 
 

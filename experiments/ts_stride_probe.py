@@ -42,7 +42,18 @@ CHUNK = 50_000
 SHARDS = int(os.environ.get("TS_SHARDS", "4"))
 REPS = int(os.environ.get("TS_REPS", "3"))
 
-TAGS = ["hostname", "region", "datacenter", "rack", "os", "arch", "team", "service", "service_version", "service_environment"]
+TAGS = [
+    "hostname",
+    "region",
+    "datacenter",
+    "rack",
+    "os",
+    "arch",
+    "team",
+    "service",
+    "service_version",
+    "service_environment",
+]
 FIELDS = [
     "usage_user",
     "usage_system",

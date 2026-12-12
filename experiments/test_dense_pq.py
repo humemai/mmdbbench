@@ -14,7 +14,13 @@ import pytest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-PQ_ARMS = ["arcadedb_dense_embedded_pq", "arcadedb_dense_server_pq", "qdrant_dense_pq", "milvus_dense_pq", "arangodb_dense_pq"]
+PQ_ARMS = [
+    "arcadedb_dense_embedded_pq",
+    "arcadedb_dense_server_pq",
+    "qdrant_dense_pq",
+    "milvus_dense_pq",
+    "arangodb_dense_pq",
+]
 
 _REGISTRY_CODE = """
 import json, l3d_dense, runner
@@ -152,7 +158,13 @@ def test_the_arcadedb_ddl_names_product_and_the_matched_pq_setting():
 
 
 def test_every_pq_arm_declares_product():
-    for cls in (l3d_dense.ArcadeEmbeddedPQ, l3d_dense.ArcadeServerPQ, l3d_dense.QdrantPQ, l3d_dense.MilvusPQ, l3d_dense.ArangoDensePQ):
+    for cls in (
+        l3d_dense.ArcadeEmbeddedPQ,
+        l3d_dense.ArcadeServerPQ,
+        l3d_dense.QdrantPQ,
+        l3d_dense.MilvusPQ,
+        l3d_dense.ArangoDensePQ,
+    ):
         assert cls.quantization == "PRODUCT"
         assert l3d_dense.canonical_quant_label(cls.quantization) == "PRODUCT"
         assert cls.name in PQ_ARMS

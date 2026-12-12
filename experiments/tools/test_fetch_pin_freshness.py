@@ -43,7 +43,12 @@ def stubs(tmp_path):
 
 
 def _run(stubs, out, runs, has):
-    env = {"PATH": f"{stubs}:{os.environ['PATH']}", "RUNS": runs, "HAS_ARTIFACT": has, "HOME": os.environ.get("HOME", "/")}
+    env = {
+        "PATH": f"{stubs}:{os.environ['PATH']}",
+        "RUNS": runs,
+        "HAS_ARTIFACT": has,
+        "HOME": os.environ.get("HOME", "/"),
+    }
     return subprocess.run(["bash", str(SCRIPT), str(out)], capture_output=True, text=True, env=env, timeout=60)
 
 

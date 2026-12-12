@@ -29,7 +29,9 @@ NEO4J_IMAGE_DIGEST = "sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158a
 # The command that produced the table, per cap (`{cap}` is the cell's memory cap). It runs against an empty data directory, so
 # the page cache it recommends is the one for a server whose memory is the only input, as for the cells that build their store.
 NEO4J_RECOMMENDATION_COMMAND = (
-    "docker run --rm -m 2g --entrypoint neo4j-admin neo4j@" + NEO4J_IMAGE_DIGEST + " server memory-recommendation --memory={cap} --docker"
+    "docker run --rm -m 2g --entrypoint neo4j-admin neo4j@"
+    + NEO4J_IMAGE_DIGEST
+    + " server memory-recommendation --memory={cap} --docker"
 )
 
 # cap -> (heap, page cache), both as the tool prints them. Initial heap = maximum heap. Generated from the file above.

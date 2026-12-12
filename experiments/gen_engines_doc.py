@@ -154,7 +154,9 @@ def export_web_constants():
             segments.append((node.name, ast.get_source_segment(src, node)))
     missing = (want - set(consts)) | ((code_names | funcs) - {n for n, _ in segments})
     if missing:
-        raise SystemExit(f"export_web.py no longer defines {sorted(missing)} in a form gen_engines_doc can read; fix the reader, do not copy the names here.")
+        raise SystemExit(
+            f"export_web.py no longer defines {sorted(missing)} in a form gen_engines_doc can read; fix the reader, do not copy the names here."
+        )
     ns = {"re": re, "DISPLAY_NAMES": consts["DISPLAY_NAMES"]}
     for name, seg in segments:  # the repo's own definitions, in file order
         exec(compile(seg, f"export_web.py:{name}", "exec"), ns)  # noqa: S102
@@ -217,7 +219,13 @@ def _is_failure(r):
 
 
 def _cell(r):
-    return (r.get("lane"), str(r.get("scale")), r.get("workload"), r.get("backend"), r.get("durability_class") or "relaxed")
+    return (
+        r.get("lane"),
+        str(r.get("scale")),
+        r.get("workload"),
+        r.get("backend"),
+        r.get("durability_class") or "relaxed",
+    )
 
 
 def select_rows(runs_path):
@@ -368,7 +376,10 @@ def setting_line(rows, field):
         return None
     if len(by) == 1:
         return f"{code(field)}: {code(next(iter(by)))}"
-    shown = "; ".join(f"{code(v)} ({tiers_text(t)})" for v, t in sorted(by.items(), key=lambda kv: (min(tier_key(s) for s in kv[1]), kv[0])))
+    shown = "; ".join(
+        f"{code(v)} ({tiers_text(t)})"
+        for v, t in sorted(by.items(), key=lambda kv: (min(tier_key(s) for s in kv[1]), kv[0]))
+    )
     return f"{code(field)}: {shown}"
 
 
@@ -394,7 +405,10 @@ def render_arm(code_, backend, rows, fails, gaps, names):
     out = [f"#### {display}: {code(backend)}", ""]
     where = f"{display} ({backend}), lane {code_}"
     if off_page:
-        out += ["This arm is an ablation of one engine's image defaults. It is measured and kept in the rows, and it is not printed in the result tables.", ""]
+        out += [
+            "This arm is an ablation of one engine's image defaults. It is measured and kept in the rows, and it is not printed in the result tables.",
+            "",
+        ]
 
     if not rows:
         out += ["No clean row yet; the failed cells below are all there is.", ""]
@@ -404,7 +418,11 @@ def render_arm(code_, backend, rows, fails, gaps, names):
         groups = defaultdict(lambda: {"scales": set(), "classes": set()})
         for r in rows:
             ver, vfield = row_version(r)
-            commit = str(r.get("engine_commit")) if backend.startswith("arcadedb") and _present(r.get("engine_commit")) else None
+            commit = (
+                str(r.get("engine_commit"))
+                if backend.startswith("arcadedb") and _present(r.get("engine_commit"))
+                else None
+            )
             ref, dig, tag = image_parts(r)
             g = groups[(ver, vfield, commit, ref, dig, tag)]
             g["scales"].add(str(r.get("scale")))
@@ -418,14 +436,17 @@ def render_arm(code_, backend, rows, fails, gaps, names):
                 vtxt = code(ver) + ("" if vfield == "engine_version" else f" (from {code(vfield)})")
             if commit:
                 vtxt += f", commit {code(commit)}"
-            out.append(f"| {tiers_text(g['scales'])} | {vtxt} | {image_text(ref, dig, tag)} | {', '.join(code(c) for c in sorted(g['classes']))} |")
+            out.append(
+                f"| {tiers_text(g['scales'])} | {vtxt} | {image_text(ref, dig, tag)} | {', '.join(code(c) for c in sorted(g['classes']))} |"
+            )
         out.append("")
         if any(k[0] is None for k in groups):
             gaps.add("Rows with no version", f"{where}: no `engine_version` or `backend_version` on some of its rows")
         if any(not has_digest(k[3], k[4]) for k in groups):
             gaps.add(
                 "Rows with no image digest",
-                f"{where}: the rows carry " + ("a tag only" if any(k[5] for k in groups if not has_digest(k[3], k[4])) else "no image field"),
+                f"{where}: the rows carry "
+                + ("a tag only" if any(k[5] for k in groups if not has_digest(k[3], k[4])) else "no image field"),
             )
         by_tier = defaultdict(set)
         for k, g in groups.items():
@@ -479,7 +500,10 @@ def render_arm(code_, backend, rows, fails, gaps, names):
                 gaps.add("Overrides the registry cannot render", f"{where}: `{o.key}` ({type(exc).__name__})")
                 continue
             if not all(re.search(p, text) for p in o.says):
-                gaps.add("Overrides the registry cannot render", f"{where}: `{o.key}` (its sentence fails its own `says` patterns)")
+                gaps.add(
+                    "Overrides the registry cannot render",
+                    f"{where}: `{o.key}` (its sentence fails its own `says` patterns)",
+                )
                 continue
             fields = [c.field for c in o.carriers if c.lane == code_ and c.backend == backend and c.field]
             stamped = []
@@ -504,7 +528,15 @@ def render_arm(code_, backend, rows, fails, gaps, names):
 
     if fails:
         out += ["Failed cells (a failure is a result):", ""]
-        for r in sorted(fails, key=lambda r: (tier_key(r.get("scale")), str(r.get("workload")), str(r.get("durability_class")), r.get("rep") or 0)):
+        for r in sorted(
+            fails,
+            key=lambda r: (
+                tier_key(r.get("scale")),
+                str(r.get("workload")),
+                str(r.get("durability_class")),
+                r.get("rep") or 0,
+            ),
+        ):
             flags = ", killed for memory" if r.get("oom_killed") is True else ""
             cls = r.get("durability_class")
             out.append(
@@ -564,7 +596,10 @@ def render(clean, failed, registered, date):
     for slug, title, _tids in PAGE_LANES:
         codes = [c for c in order if page_of[c] == slug]
         lines += [f"### {title}", ""]
-        lane_arms = sorted((k for k in arms if k[0] in codes), key=lambda k: (codes.index(k[0]), names["display_name"](k[1]).lower(), k[1]))
+        lane_arms = sorted(
+            (k for k in arms if k[0] in codes),
+            key=lambda k: (codes.index(k[0]), names["display_name"](k[1]).lower(), k[1]),
+        )
         if not lane_arms:
             lines += ["No rows yet for this lane.", ""]
             no_rows_lanes.append(title)
@@ -587,7 +622,12 @@ def render(clean, failed, registered, date):
                 gaps.add("Arms registered in the runner with no row yet", f"lane {c}: {b}")
 
     # the gap list
-    lines += ["## Gaps in the rows", "", "What the rows do not yet say, found by reading them. An empty list would mean the rows are complete.", ""]
+    lines += [
+        "## Gaps in the rows",
+        "",
+        "What the rows do not yet say, found by reading them. An empty list would mean the rows are complete.",
+        "",
+    ]
     if no_rows_lanes:
         lines.append("- Lanes with no rows yet: " + ", ".join(no_rows_lanes) + ".")
     else:
@@ -631,9 +671,15 @@ def main(argv=None):
     ap.add_argument("out", nargs="?", help="write the page here (default: stdout)")
     ap.add_argument("--runs", default=str(RUNS), help="the canonical row log (default: results/runs.jsonl)")
     ap.add_argument(
-        "--date", default=datetime.datetime.now(datetime.timezone.utc).date().isoformat(), help="the generation date written on the page (default: today, UTC)"
+        "--date",
+        default=datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+        help="the generation date written on the page (default: today, UTC)",
     )
-    ap.add_argument("--check", action="store_true", help="regenerate and exit 1 when the page at `out` differs, ignoring the generation date")
+    ap.add_argument(
+        "--check",
+        action="store_true",
+        help="regenerate and exit 1 when the page at `out` differs, ignoring the generation date",
+    )
     a = ap.parse_args(argv)
     text = build(a.runs, a.date)
     if a.check:

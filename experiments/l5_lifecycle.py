@@ -180,7 +180,10 @@ def build(situation, n, heap):
         db.begin()
         for i in range(n):
             for f in range(1, 5):
-                c("sql", f"CREATE EDGE E FROM (SELECT FROM P WHERE id = {i}) TO (SELECT FROM P WHERE id = {(i + f * 7919) % n})")
+                c(
+                    "sql",
+                    f"CREATE EDGE E FROM (SELECT FROM P WHERE id = {i}) TO (SELECT FROM P WHERE id = {(i + f * 7919) % n})",
+                )
             if (i + 1) % 2000 == 0:
                 db.commit()
                 db.begin()
@@ -315,7 +318,10 @@ READS = {
     # and it is what l3_sparse.py:190 calls. A first draft guessed
     # "sparseVectorNeighbors" and every sparse cell died on "Unknown function
     # name" -- which is exactly what the smoke run at the smallest tier is for.
-    "sparse": ("sql", "SELECT expand(`vector.sparseNeighbors`('S[tokens,weights]', [1, 8, 15, 22], [0.5, 0.5, 0.5, 0.5], 10))"),
+    "sparse": (
+        "sql",
+        "SELECT expand(`vector.sparseNeighbors`('S[tokens,weights]', [1, 8, 15, 22], [0.5, 0.5, 0.5, 0.5], 10))",
+    ),
     "ts": ("sql", "SELECT count(*) FROM T"),
 }
 
@@ -729,7 +735,10 @@ def main():
 
     _native = _arcadedb_import.backend() == "native"
     _boot = subprocess.run(
-        [sys.executable, "-c", _cold_start_code(_native, DB).replace("@MOD@", _arcadedb_import.module_name())], capture_output=True, text=True, timeout=900
+        [sys.executable, "-c", _cold_start_code(_native, DB).replace("@MOD@", _arcadedb_import.module_name())],
+        capture_output=True,
+        text=True,
+        timeout=900,
     )
     if _boot.returncode == 0 and _boot.stdout.strip():
         import_ms, engine_load_ms, first_open_ms, cold_proc_ms = (float(x) for x in _boot.stdout.strip().split()[-4:])
@@ -739,7 +748,10 @@ def main():
         # to 0.0 with max(), so a failed boot published four impossible columns
         # and a penalty of zero while the cell exited 0. None is what a missing
         # measurement is, and it makes every downstream consumer say so.
-        sys.stderr.write("cold-start subprocess failed (rc=%s); cold columns will be null\n%s\n" % (_boot.returncode, (_boot.stderr or "")[-2000:]))
+        sys.stderr.write(
+            "cold-start subprocess failed (rc=%s); cold columns will be null\n%s\n"
+            % (_boot.returncode, (_boot.stderr or "")[-2000:])
+        )
         import_ms = engine_load_ms = first_open_ms = cold_proc_ms = None
     # jvm_start_ms keeps its meaning (start_jvm() alone) and exists only where there is a JVM. The native build has none, so the
     # column is null there and engine_load_ms (below) carries the build's own start step.
@@ -750,7 +762,9 @@ def main():
         [
             sys.executable,
             "-c",
-            _cold_query_code(args.workload, DB, os.path.dirname(os.path.abspath(__file__))).replace("@MOD@", _arcadedb_import.module_name()),
+            _cold_query_code(args.workload, DB, os.path.dirname(os.path.abspath(__file__))).replace(
+                "@MOD@", _arcadedb_import.module_name()
+            ),
         ],
         capture_output=True,
         text=True,
@@ -759,7 +773,10 @@ def main():
     if _q.returncode == 0 and _q.stdout.strip():
         cold_first_query_ms, cold_query_process_ms = (float(x) for x in _q.stdout.strip().split()[-2:])
     else:
-        sys.stderr.write("cold-query subprocess failed (rc=%s); its columns will be null\n%s\n" % (_q.returncode, (_q.stderr or "")[-2000:]))
+        sys.stderr.write(
+            "cold-query subprocess failed (rc=%s); its columns will be null\n%s\n"
+            % (_q.returncode, (_q.stderr or "")[-2000:])
+        )
         cold_first_query_ms = cold_query_process_ms = None
     if args.workload == "empty":
         cold_first_query_ms = None  # the situation has no read to time (_read returns at once)
@@ -806,8 +823,12 @@ def main():
 
     out["import_ms"] = _r3(import_ms)  # interpreter + module import
     out["jvm_start_ms"] = _r3(jvm_start_ms)  # start_jvm() alone, no database; null on the native build
-    out["engine_load_ms"] = _r3(engine_load_ms)  # the build's own start step: start_jvm() (jvm) or library load + isolate (native)
-    out["cold_first_query_ms"] = _r3(cold_first_query_ms)  # first query of the situation, fresh process, after the first open
+    out["engine_load_ms"] = _r3(
+        engine_load_ms
+    )  # the build's own start step: start_jvm() (jvm) or library load + isolate (native)
+    out["cold_first_query_ms"] = _r3(
+        cold_first_query_ms
+    )  # first query of the situation, fresh process, after the first open
     out["cold_query_process_ms"] = _r3(cold_query_process_ms)  # that process: start through the end of the first query
     out["first_open_ms"] = _r3(first_open_ms)  # first open, JVM already up
     out["cold_process_ms"] = _r3(cold_proc_ms)  # what a CLI actually waits for
@@ -838,7 +859,9 @@ def main():
     # Kept for continuity with earlier runs, but it is a COLD START penalty, not JVM boot: it is the
     # whole cold process minus a warm session. jvm_start_ms above is the JVM boot proper.
     out["cold_start_penalty_ms"] = (
-        None if out["cold_process_ms"] is None else round(max(0.0, out["cold_process_ms"] - (out["clean_open_ms"] + out["clean_close_ms"])), 3)
+        None
+        if out["cold_process_ms"] is None
+        else round(max(0.0, out["cold_process_ms"] - (out["clean_open_ms"] + out["clean_close_ms"])), 3)
     )
 
     # A stale reopen: the PREVIOUS session committed, so any persisted derived
@@ -883,7 +906,9 @@ def main():
         bench_common.record_result(out, "lifecycle_read", _LAST_READ["rows"])
         out["lifecycle_read_situation"] = _LAST_READ["situation"]
     else:
-        bench_common.record_unexpressible(out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran")
+        bench_common.record_unexpressible(
+            out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran"
+        )
     out["close_over_budget"] = out["clean_close_ms"] > 100.0
     if args.workload == "graph_gav":
         out["gav_cypher_reads_issued"] = _gav_cypher_reads[0]

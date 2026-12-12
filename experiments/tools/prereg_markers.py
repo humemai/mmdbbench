@@ -48,7 +48,9 @@ def problems(counts: dict, baseline: dict, freeze: bool = False) -> list:
         return out
     for name, c in counts.items():
         if name not in baseline:
-            out.append(f"{name}: a PREREG file with no entry in prereg_markers.json (run with --write and review the diff)")
+            out.append(
+                f"{name}: a PREREG file with no entry in prereg_markers.json (run with --write and review the diff)"
+            )
             continue
         for m in MARKERS:
             now, was = c[m], baseline[name].get(m, 0)
@@ -57,8 +59,14 @@ def problems(counts: dict, baseline: dict, freeze: bool = False) -> list:
                     f"{name}: {now} {m}, the baseline holds {was}: a new open choice entered a registration; decide it, or write it into the baseline on purpose"
                 )
             elif now < was:
-                out.append(f"{name}: {now} {m}, the baseline still holds {was}: run with --write so the number only falls")
-    out += [f"{name}: in prereg_markers.json but the file is gone (run with --write)" for name in baseline if name not in counts]
+                out.append(
+                    f"{name}: {now} {m}, the baseline still holds {was}: run with --write so the number only falls"
+                )
+    out += [
+        f"{name}: in prereg_markers.json but the file is gone (run with --write)"
+        for name in baseline
+        if name not in counts
+    ]
     return out
 
 
@@ -75,7 +83,9 @@ def main(argv=None) -> int:
     ap.add_argument("--freeze", action="store_true", help="exit 1 unless every count is 0")
     ap.add_argument("--write", action="store_true", help="write the counts as the baseline")
     ap.add_argument("--markdown", action="store_true", help="print the table as markdown")
-    ap.add_argument("--root", type=Path, default=EXPERIMENTS, help="the experiments directory (default: the one this file sits in)")
+    ap.add_argument(
+        "--root", type=Path, default=EXPERIMENTS, help="the experiments directory (default: the one this file sits in)"
+    )
     ap.add_argument("--baseline", type=Path, default=BASELINE)
     args = ap.parse_args(argv)
     counts = count(args.root)

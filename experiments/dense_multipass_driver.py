@@ -30,7 +30,17 @@ import statistics
 import time
 import bench_common
 
-from l3d_dense import BACKENDS, load_dataset, K, canonical_quant_label, degree_stamp, IVF_FIELDS, calibration_slice, DURABILITY, DURABILITY_INGEST_ONLY
+from l3d_dense import (
+    BACKENDS,
+    load_dataset,
+    K,
+    canonical_quant_label,
+    degree_stamp,
+    IVF_FIELDS,
+    calibration_slice,
+    DURABILITY,
+    DURABILITY_INGEST_ONLY,
+)
 from bench_common import run_conditions, SelfMemorySampler, INSTRUMENT
 
 # Read with .get, not [], so the module can be IMPORTED without the run
@@ -129,7 +139,9 @@ def main():
             # int8 multipass file as fp32 (the same defect l3d_dense.py
             # documents at its own stamping site).
             "quantization": (
-                _q if isinstance((_q := getattr(b, "quantization", None)), str) and _q else canonical_quant_label(os.environ.get("BENCH_DENSE_QUANT"))
+                _q
+                if isinstance((_q := getattr(b, "quantization", None)), str) and _q
+                else canonical_quant_label(os.environ.get("BENCH_DENSE_QUANT"))
             ),
             "heap_asked": os.environ.get("ARCADEDB_HEAP"),
             # THE DEGREE, in this backend's own unit. Its absence is why F7
@@ -189,7 +201,9 @@ def main():
             b.close()
             _post = b.readbacks_after_close()
         except Exception as e:  # noqa: BLE001 - recorded, never swallowed
-            _post = {"arcadedb_readback_error": f"closing the engine to read schema.json failed: {type(e).__name__}: {e}"}
+            _post = {
+                "arcadedb_readback_error": f"closing the engine to read schema.json failed: {type(e).__name__}: {e}"
+            }
         for _r in out_reps:
             _r.update(_post)
 

@@ -97,5 +97,7 @@ def test_dist_version_tries_the_new_names_first_and_keeps_the_old_failure(monkey
     have["arcadedb-embedded"] = "26.10.2"
     assert AI.dist_version() == "26.10.2"
     have.clear()
-    with pytest.raises(importlib.metadata.PackageNotFoundError):  # callers format it as "unknown (PackageNotFoundError)"
+    with pytest.raises(
+        importlib.metadata.PackageNotFoundError
+    ):  # callers format it as "unknown (PackageNotFoundError)"
         AI.dist_version()

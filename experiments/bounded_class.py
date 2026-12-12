@@ -298,14 +298,32 @@ def sync_check(cls, calls, commits, group_commit_shown=False):
     check_class(cls)
     per = calls / commits if commits else None
     if per is None:
-        return {"class": cls, "status": "not run", "reason": "no commits were counted", "calls": calls, "commits": commits, "calls_per_commit": None}
+        return {
+            "class": cls,
+            "status": "not run",
+            "reason": "no commits were counted",
+            "calls": calls,
+            "commits": commits,
+            "calls_per_commit": None,
+        }
     if cls == BOUNDED:
         ok = per < BOUNDED_MAX_PER_COMMIT
-        why = "" if ok else f"{per:.3f} durability calls per commit is not well under one: the bounded setting did not take"
+        why = (
+            ""
+            if ok
+            else f"{per:.3f} durability calls per commit is not well under one: the bounded setting did not take"
+        )
     else:
         ok = per >= STRICT_MIN_PER_COMMIT or group_commit_shown
         why = "" if ok else f"{per:.3f} durability calls per commit and no group commit shown: not strict"
-    return {"class": cls, "status": "ok" if ok else "failed", "reason": why, "calls": calls, "commits": commits, "calls_per_commit": round(per, 3)}
+    return {
+        "class": cls,
+        "status": "ok" if ok else "failed",
+        "reason": why,
+        "calls": calls,
+        "commits": commits,
+        "calls_per_commit": round(per, 3),
+    }
 
 
 def sync_check_for(key, cls, calls, commits, group_commit_shown=False):

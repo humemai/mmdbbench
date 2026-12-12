@@ -50,7 +50,11 @@ def _roster(tables):
     """(findings, output) of the roster gate over these tables only."""
     out = io.StringIO()
     lanes = {LANE_OF[t["id"]] for t in tables}
-    with mock.patch.object(PC, "_ONLY_LANES", lanes), mock.patch.object(PC, "_lane_has_rows", lambda lane, wl: False), contextlib.redirect_stdout(out):
+    with (
+        mock.patch.object(PC, "_ONLY_LANES", lanes),
+        mock.patch.object(PC, "_lane_has_rows", lambda lane, wl: False),
+        contextlib.redirect_stdout(out),
+    ):
         _checked, bad = PC._check_lane_roster({"tables": tables})
     return bad, out.getvalue()
 
@@ -65,9 +69,12 @@ def test_every_comparator_with_no_row_is_declared_and_the_roster_gate_takes_it()
     bad, text = _roster(done)
     assert bad == 0, text
     by_id = {t["id"]: {a["backend"] for a in t["declared_absences"] if a["kind"] == "not measured"} for t in done}
-    assert {"Qdrant", "pgvector"} <= by_id["l3s"] and "TimescaleDB" in by_id["l4"] and by_id["lifecycle"] == {"SurrealDB"} and "Neo4j" in by_id["restart"], (
-        by_id
-    )
+    assert (
+        {"Qdrant", "pgvector"} <= by_id["l3s"]
+        and "TimescaleDB" in by_id["l4"]
+        and by_id["lifecycle"] == {"SurrealDB"}
+        and "Neo4j" in by_id["restart"]
+    ), by_id
 
 
 def test_the_coverage_table_reads_the_declarations_and_names_them_in_its_legend():
@@ -109,7 +116,9 @@ def test_the_sparse_second_pass_holds_qdrant_to_its_files_only_when_it_was_run(t
     ran = X.sparse_run_arms([tmp_path], [{"lane": "l3s", "backend": "arcadedb_sparse_server"}])
     assert "qdrant" not in ran and {"arc_int8", "arc_fp32", "arc_srv"} <= ran, ran
     assert not [f for f in X.sparse_files_owed("small", [], ran)[0] if "qdrant" in f]
-    assert "qdrant" in X.sparse_run_arms([tmp_path], [{"lane": "l3s", "backend": "qdrant_sparse"}])  # its row owes the file
+    assert "qdrant" in X.sparse_run_arms(
+        [tmp_path], [{"lane": "l3s", "backend": "qdrant_sparse"}]
+    )  # its row owes the file
     (tmp_path / "sp_qdrant_uint8_small.json").write_text("[]")
     assert "qdrant" not in X.sparse_run_arms([tmp_path])  # the uint8 arm's file is not Qdrant's
     (tmp_path / "sp_qdrant_tiny.json").write_text("[]")

@@ -47,7 +47,12 @@ def _sh(stage, home, body, env=None):
     m = re.search(r"^REPSTATE(?:_DIR)?=.*?^rep_gate\(\) \{.*?^\}\n", stage.read_text(), re.M | re.S)
     assert m, "the rep helpers are not in the stage"
     script = f'set -u\nHOME="$1"; PIN={PIN}; PASS=1; REPS=3; ID=qF01\nsay() {{ echo "$*"; }}\n' + m.group(0) + body
-    return subprocess.run(["bash", "-c", script, "bash", str(home)], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", **(env or {})})
+    return subprocess.run(
+        ["bash", "-c", script, "bash", str(home)],
+        capture_output=True,
+        text=True,
+        env={"PATH": "/usr/bin:/bin", **(env or {})},
+    )
 
 
 def test_without_the_option_the_state_file_stays_in_home(chains):
@@ -71,7 +76,9 @@ def test_with_the_option_every_stage_takes_the_directory_and_nothing_else_change
         assert subprocess.run(["bash", "-n", str(f)], capture_output=True, text=True).returncode == 0, f.name
         # the only lines that differ from the stage without the option are the rep-state ones
         before = (plain / f.name).read_text().splitlines()
-        assert [ln for ln in before if ln not in t.splitlines()] == [f"REPSTATE=$HOME/rep-state-2026-11-$PIN-{build}.tsv"], f.name
+        assert [ln for ln in before if ln not in t.splitlines()] == [
+            f"REPSTATE=$HOME/rep-state-2026-11-$PIN-{build}.tsv"
+        ], f.name
 
 
 def test_a_rehearsal_neither_reads_nor_writes_the_real_state_of_its_pin(chains, tmp_path):
@@ -84,7 +91,10 @@ def test_a_rehearsal_neither_reads_nor_writes_the_real_state_of_its_pin(chains, 
     assert _sh(_lane_stages(plain)[0], home, f'rep_gate "{LABEL}"').returncode == 1
     # the rehearsal stage runs the cell, and what it notes (headline and twin) lands in the named directory, which it creates
     stage = _lane_stages(rehearsal)[0]
-    for env, where in (({}, baked), ({"BENCH_REPSTATE_DIR": str(scratch)}, scratch)):  # the variable wins over the generated directory
+    for env, where in (
+        ({}, baked),
+        ({"BENCH_REPSTATE_DIR": str(scratch)}, scratch),
+    ):  # the variable wins over the generated directory
         for old in where.glob("*"):  # `baked` is shared by the stages of the module fixture
             old.unlink()
         r = _sh(stage, home, f'rep_gate "{LABEL}" || exit 9\nrep_note "{LABEL}" 1 ok\nrep_twin_only "{LABEL}" 1 3', env)
@@ -101,7 +111,9 @@ def test_a_directory_that_cannot_be_made_stops_the_stage(chains, tmp_path):
     blocker = tmp_path / "a-file"
     blocker.write_text("")
     r = _sh(_lane_stages(rehearsal)[0], tmp_path, "echo reached", {"BENCH_REPSTATE_DIR": str(blocker / "sub")})
-    assert r.returncode == 1 and "ABORT: no rep-state directory" in r.stdout and "reached" not in r.stdout, r.stdout + r.stderr
+    assert r.returncode == 1 and "ABORT: no rep-state directory" in r.stdout and "reached" not in r.stdout, (
+        r.stdout + r.stderr
+    )
 
 
 @pytest.mark.parametrize("bad", ["", "relative/dir", "/a b", "/a;rm", "/a/../b", "~root/x"])

@@ -47,7 +47,11 @@ def _env_keys(cfg):
 
 def _env_value(cfg, key):
     env = cfg["server_env"]
-    return next(env[i + 1].split("=", 1)[1] for i in range(0, len(env) - 1, 2) if env[i] == "-e" and env[i + 1].startswith(key + "="))
+    return next(
+        env[i + 1].split("=", 1)[1]
+        for i in range(0, len(env) - 1, 2)
+        if env[i] == "-e" and env[i + 1].startswith(key + "=")
+    )
 
 
 # ---------------------------------------------------------------- the launch config
@@ -187,7 +191,14 @@ def test_the_static_half_passes_on_the_tree_as_it_stands():
 def test_f3_does_not_call_the_arms_heap_a_violation(monkeypatch):
     """Same cap as the main arm and a different heap: F3 judges the cap only for the declared arm."""
     monkeypatch.setattr(FC, "_dense_rows", lambda: [])  # the dense overlay is a bench-host artifact
-    main = {"lane": "l1tpc", "scale": "tpch10", "backend": "arcadedb_server", "mem_split": "full+client", "server_mem_cap": "16g", "server_heap": "8g"}
+    main = {
+        "lane": "l1tpc",
+        "scale": "tpch10",
+        "backend": "arcadedb_server",
+        "mem_split": "full+client",
+        "server_mem_cap": "16g",
+        "server_heap": "8g",
+    }
     arm = dict(_row(), mem_split="full+client")
     assert FC.check_envelope([main, arm]) == 0
     # and a cap that differs IS still a violation
@@ -245,7 +256,9 @@ def test_zgc_is_generational_only_where_the_jdk_says_so(monkeypatch):
 
 
 def test_readback_reads_the_main_arms_g1(monkeypatch):
-    monkeypatch.setattr(subprocess, "run", _fake_run(["java -Xms8g -Xmx8g -XX:+UseCompactObjectHeaders -cp x Main", G1FLAGS]))
+    monkeypatch.setattr(
+        subprocess, "run", _fake_run(["java -Xms8g -Xmx8g -XX:+UseCompactObjectHeaders -cp x Main", G1FLAGS])
+    )
     out = RN.server_jvm_readback("cid")
     assert out["server_jvm_gc"] == "G1" and out["server_jvm_max_heap_bytes"] == 8589934592
     assert "-Xms8g -Xmx8g" in out["server_jvm_flags"]
@@ -262,9 +275,15 @@ def test_readback_records_a_failure_and_never_raises(monkeypatch):
 
 
 def test_cell_check_accepts_the_defaults_and_names_what_is_wrong():
-    ok = {"server_jvm_max_heap_bytes": 12 * GIB, "server_jvm_gc": "ZGC generational", "server_jvm_flags": "-XX:+UseZGC -XX:MaxRAMPercentage=75"}
+    ok = {
+        "server_jvm_max_heap_bytes": 12 * GIB,
+        "server_jvm_gc": "ZGC generational",
+        "server_jvm_flags": "-XX:+UseZGC -XX:MaxRAMPercentage=75",
+    }
     assert RN.image_defaults_findings(ok, 16 * GIB) == []
-    bad = RN.image_defaults_findings({"server_jvm_max_heap_bytes": 8 * GIB, "server_jvm_gc": "G1", "server_jvm_flags": "-Xms8g -Xmx8g"}, 16 * GIB)
+    bad = RN.image_defaults_findings(
+        {"server_jvm_max_heap_bytes": 8 * GIB, "server_jvm_gc": "G1", "server_jvm_flags": "-Xms8g -Xmx8g"}, 16 * GIB
+    )
     assert len(bad) == 3
     assert RN.image_defaults_findings({}, 16 * GIB)[0] == "no heap read back from the JVM"
 
@@ -292,7 +311,11 @@ def _frozen(heap_main=8 * GIB, heap_arm=12 * GIB, gc_main="G1", main_initial=128
     base = {"lane": "l1tpc", "workload": "oltp", "scale": "tpch10", "server_mem_cap": "16g"}
     return [
         dict(
-            base, backend="arcadedb_server", server_jvm_max_heap_bytes=heap_main, server_jvm_gc=gc_main, server_jvm_initial_heap_bytes=main_initial
+            base,
+            backend="arcadedb_server",
+            server_jvm_max_heap_bytes=heap_main,
+            server_jvm_gc=gc_main,
+            server_jvm_initial_heap_bytes=main_initial,
         ),  # no -Xms: the JVM's own initial heap (DECISIONS #200)
         dict(
             base,
@@ -306,7 +329,10 @@ def _frozen(heap_main=8 * GIB, heap_arm=12 * GIB, gc_main="G1", main_initial=128
 
 
 def _table(*backends):
-    return {"id": "docs_oltp", "entries": [{"backend_key": b, "scale": "tpch10", "backend": "ArcadeDB (server)"} for b in backends]}
+    return {
+        "id": "docs_oltp",
+        "entries": [{"backend_key": b, "scale": "tpch10", "backend": "ArcadeDB (server)"} for b in backends],
+    }
 
 
 def test_label_is_its_own(EW):
@@ -391,7 +417,10 @@ def test_the_arm_is_printed_on_the_transaction_table_only(EW):
     for tid, kept in (("docs_oltp", True), ("docs_olap", False), ("durability", False), ("l2", False)):
         t = {
             "id": tid,
-            "entries": [{"backend_key": "arcadedb_server", "backend": "ArcadeDB (server)"}, {"backend_key": ARM, "backend": EW.display_name(ARM)}],
+            "entries": [
+                {"backend_key": "arcadedb_server", "backend": "ArcadeDB (server)"},
+                {"backend_key": ARM, "backend": EW.display_name(ARM)},
+            ],
             "declared_absences": [{"backend": EW.display_name(ARM)}, {"backend": "DuckDB"}],
         }
         EW._drop_arms_not_printed_here(t)
@@ -409,7 +438,10 @@ def test_the_skeleton_does_not_declare_the_arm_absent_where_it_is_not_owed(EW):
 def _mem_table(*backends):
     return {
         "id": "docs_oltp",
-        "entries": [{"backend_key": k, "backend": EW_NAMES[k], "scale": "tpch10", "metrics": {"peak memory GiB": {"median": m}}} for k, m in backends],
+        "entries": [
+            {"backend_key": k, "backend": EW_NAMES[k], "scale": "tpch10", "metrics": {"peak memory GiB": {"median": m}}}
+            for k, m in backends
+        ],
     }
 
 
@@ -420,18 +452,25 @@ def test_memory_note_is_true_of_each_arm(EW, monkeypatch):
     """The arm is not "close to the heap it was given": it started with no heap. The note says that of it,
     from the JVM's own report of its initial heap, and keeps the fixed-heap sentence for the arm that has one."""
     monkeypatch.setattr(
-        EW, "_FROZEN_ROWS", [dict(r, heap="8g") if r["backend"] == "arcadedb_server" else r for r in _frozen(main_initial=8 * GIB)]
+        EW,
+        "_FROZEN_ROWS",
+        [dict(r, heap="8g") if r["backend"] == "arcadedb_server" else r for r in _frozen(main_initial=8 * GIB)],
     )  # a main row that pinned -Xms (measured before DECISIONS #200)
     text = EW._jvm_memory_note(_mem_table(("arcadedb_server", 7.5), (ARM, 0.3)))
     fixed, _, clause = text.partition(" ArcadeDB (server, image JVM defaults) runs on a JVM too")
     assert "ArcadeDB (server) runs on a JVM" in fixed and "close to the heap it was given" in fixed
     assert "image JVM defaults" not in fixed  # not in the list that claims it
-    assert clause.startswith(", but it starts with no initial heap size") or ", but it starts with no initial heap size" in clause
+    assert (
+        clause.startswith(", but it starts with no initial heap size")
+        or ", but it starts with no initial heap size" in clause
+    )
     assert "follows what the work needed" in clause
     assert not re.search(r"\d", clause)  # no number invented for it
     # alone on a table: the clause is the whole note
     alone = EW._jvm_memory_note(_mem_table((ARM, 0.3)))
-    assert alone.startswith("ArcadeDB (server, image JVM defaults) runs on a JVM too") and "close to the heap" not in alone
+    assert (
+        alone.startswith("ArcadeDB (server, image JVM defaults) runs on a JVM too") and "close to the heap" not in alone
+    )
     # and every number the combined sentence carries is registered with it
     vals = {v for rec in EW._GENERATED if rec["text"] == text for v in rec["values"]}
     assert "7.50" in vals
@@ -440,7 +479,9 @@ def test_memory_note_is_true_of_each_arm(EW, monkeypatch):
 def test_a_main_served_row_that_started_with_no_heap_is_named_in_the_clause_too(EW, monkeypatch):
     """Since DECISIONS #200 the main served arms pass -Xmx only, so their rows record an initial heap far below the
     maximum and the note says of them what it says of the embedded and image-defaults arms, from the JVM's own report."""
-    monkeypatch.setattr(EW, "_FROZEN_ROWS", [dict(r, heap="8g") if r["backend"] == "arcadedb_server" else r for r in _frozen()])
+    monkeypatch.setattr(
+        EW, "_FROZEN_ROWS", [dict(r, heap="8g") if r["backend"] == "arcadedb_server" else r for r in _frozen()]
+    )
     text = EW._jvm_memory_note(_mem_table(("arcadedb_server", 3.1), (ARM, 0.3)))
     assert "run on a JVM too, but they start with no initial heap size" in text
     assert "close to the heap it was given" not in text and "ArcadeDB (server)" in text.split(" run on a JVM")[0]
@@ -456,7 +497,10 @@ def test_the_arms_sentence_says_which_main_row_it_is_beside(EW, monkeypatch):
 
 
 def test_no_served_arcadedb_arm_pins_xms():
-    mem = {n: [str(e) for e in be.get("server_env", []) if str(e).startswith("ARCADEDB_OPTS_MEMORY=")] for n, be in RN.BACKENDS.items()}
+    mem = {
+        n: [str(e) for e in be.get("server_env", []) if str(e).startswith("ARCADEDB_OPTS_MEMORY=")]
+        for n, be in RN.BACKENDS.items()
+    }
     mem = {n: v for n, v in mem.items() if v}
     assert len(mem) >= 5 and all(v == ["ARCADEDB_OPTS_MEMORY=-Xmx{heap}"] for v in mem.values()), mem
 
@@ -505,7 +549,12 @@ def test_an_arm_with_an_xmx_keeps_it_and_the_jvm_must_agree():
 
 
 def test_a_row_with_no_jvm_answer_is_left_exactly_as_it_was():
-    for row in ({}, {"server_heap": "8g"}, {"server_jvm_max_heap_bytes": None, "server_jvm_readback_error": "x"}, {"server_jvm_max_heap_bytes": 0}):
+    for row in (
+        {},
+        {"server_heap": "8g"},
+        {"server_jvm_max_heap_bytes": None, "server_jvm_readback_error": "x"},
+        {"server_jvm_max_heap_bytes": 0},
+    ):
         before = dict(row)
         assert RN.heap_witness(row) == [] and row == before
 
@@ -516,7 +565,13 @@ def test_the_cell_runs_the_witness_after_the_tier_heap_check():
 
 
 def _served(**kw):
-    r = {"lane": "l1tpc", "scale": "tpch10", "backend": "arcadedb_server", "mem_split": "full+client", "server_mem_cap": "16g"}
+    r = {
+        "lane": "l1tpc",
+        "scale": "tpch10",
+        "backend": "arcadedb_server",
+        "mem_split": "full+client",
+        "server_mem_cap": "16g",
+    }
     r.update(kw)
     return r
 
@@ -570,7 +625,12 @@ def test_the_declaration_is_the_only_place_that_names_the_arm_for_stages():
     assert ARM not in src.split("def _derived_stages")[1].split("STAGES = STATIC_STAGES")[0]
     cfg = RN.ARM_RUNS[ARM]["l1tpc"]
     own = next(s for s in M.STAGES if s[2] == "l1tpc" and M.stage_backends(s) == [ARM])
-    assert (own[3], own[4], own[7], own[9]) == (list(cfg["workloads"]), list(cfg["scales"]), [f"REPS={cfg['reps']}"], cfg["durability"])
+    assert (own[3], own[4], own[7], own[9]) == (
+        list(cfg["workloads"]),
+        list(cfg["scales"]),
+        [f"REPS={cfg['reps']}"],
+        cfg["durability"],
+    )
     assert own[1] == cfg["title"] and own[5] == next(s for s in M.STATIC_STAGES if s[2] == "l1tpc")[5]
 
 
@@ -579,13 +639,30 @@ def test_a_second_restricted_arm_needs_no_special_case(monkeypatch):
 
     second = "arcadedb_graph_server"
     monkeypatch.setitem(
-        RN.ARM_RUNS, second, {"l2": {"workloads": ("oltp",), "scales": ("sf1",), "reps": 2, "durability": None, "title": "graph reads, one size"}}
+        RN.ARM_RUNS,
+        second,
+        {
+            "l2": {
+                "workloads": ("oltp",),
+                "scales": ("sf1",),
+                "reps": 2,
+                "durability": None,
+                "title": "graph reads, one size",
+            }
+        },
     )
     derived = M._derived_stages(M.STATIC_STAGES)
-    assert [d[0] for d in derived] == ["qRI", "qRJ", "qRK", "qRL"]  # ids continue the sequence (the CrateDB analytics and Redis stages follow)
+    assert [d[0] for d in derived] == [
+        "qRI",
+        "qRJ",
+        "qRK",
+        "qRL",
+    ]  # ids continue the sequence (the CrateDB analytics and Redis stages follow)
     by_arm = {M.stage_backends(d)[0]: d for d in derived}
     assert set(by_arm) == {second, ARM, "cratedb_tpc", "redis_tpc"}
-    stages = M.STATIC_STAGES + derived + M.FINAL_STAGES  # the coverage gate owes the restart lane and the e4 lane a stage (#137)
+    stages = (
+        M.STATIC_STAGES + derived + M.FINAL_STAGES
+    )  # the coverage gate owes the restart lane and the e4 lane a stage (#137)
     problems, _e, _c = M.check_coverage(stages)
     assert problems == []
     graph_main = next(s for s in stages if s[0] == "qRA")
@@ -621,7 +698,11 @@ def test_the_generated_stage_is_linted_like_every_other(tmp_path):
     wheel.write_bytes(b"stand-in")
     out = tmp_path / "stages"
     out.mkdir()
-    pins = {"ARCADEDB_WHEEL": str(wheel), "ARCADEDB_SERVER_IMAGE": "arcadedb-c25:test", "ARCADEDB_ENGINE_COMMIT": "0" * 40}
+    pins = {
+        "ARCADEDB_WHEEL": str(wheel),
+        "ARCADEDB_SERVER_IMAGE": "arcadedb-c25:test",
+        "ARCADEDB_ENGINE_COMMIT": "0" * 40,
+    }
     M.emit_all(str(out), M.number(M.subset_specs(["arcadedb"], ["l1tpc"], "paper"), "qS"), pins, "qOA5", 5)
     own = (out / "qS02.sh").read_text()
     assert 'BACKENDS="arcadedb_imgdefaults_server"' in own and "export REPS=3" in own
@@ -629,5 +710,9 @@ def test_the_generated_stage_is_linted_like_every_other(tmp_path):
     assert "--durability strict" not in own.split("run_cell()")[1].split("for BE in")[1]
     assert "qS01 ALL-DONE" in own
     assert ARM not in (out / "qS01.sh").read_text().split('BACKENDS="')[1].split('"')[0]
-    done = subprocess.run([sys.executable, str(HERE / "queue_lint.py")] + sorted(str(p) for p in out.glob("*.sh")), capture_output=True, text=True)
+    done = subprocess.run(
+        [sys.executable, str(HERE / "queue_lint.py")] + sorted(str(p) for p in out.glob("*.sh")),
+        capture_output=True,
+        text=True,
+    )
     assert done.returncode == 0, done.stdout[-600:] + done.stderr[-600:]

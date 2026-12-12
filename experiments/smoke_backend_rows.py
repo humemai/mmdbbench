@@ -100,18 +100,30 @@ def check_l5(row, expected):
     for k in ("import_ms", "engine_load_ms", "first_open_ms", "cold_process_ms", "cold_query_process_ms"):
         if not isinstance(row.get(k), (int, float)) or row[k] <= 0:
             fail(f"{k} = {row.get(k)!r}, expected a positive number")
-    if row.get("workload") != "empty" and not (isinstance(row.get("cold_first_query_ms"), (int, float)) and row["cold_first_query_ms"] > 0):
+    if row.get("workload") != "empty" and not (
+        isinstance(row.get("cold_first_query_ms"), (int, float)) and row["cold_first_query_ms"] > 0
+    ):
         fail(f"cold_first_query_ms = {row.get('cold_first_query_ms')!r}, expected a positive number")
     if expected == "native":
         if row.get("jvm_start_ms") is not None:
             fail(f"jvm_start_ms = {row['jvm_start_ms']!r} on native, expected null")
     elif row.get("jvm_start_ms") != row.get("engine_load_ms"):
-        fail(f"jvm_start_ms {row.get('jvm_start_ms')!r} != engine_load_ms {row.get('engine_load_ms')!r} on the JVM build")
+        fail(
+            f"jvm_start_ms {row.get('jvm_start_ms')!r} != engine_load_ms {row.get('engine_load_ms')!r} on the JVM build"
+        )
     ok(
         "cold row: "
         + ", ".join(
             f"{k}={row.get(k)}"
-            for k in ("import_ms", "jvm_start_ms", "engine_load_ms", "first_open_ms", "cold_process_ms", "cold_first_query_ms", "cold_query_process_ms")
+            for k in (
+                "import_ms",
+                "jvm_start_ms",
+                "engine_load_ms",
+                "first_open_ms",
+                "cold_process_ms",
+                "cold_first_query_ms",
+                "cold_query_process_ms",
+            )
         )
     )
     for k in ("cold_open_ms", "cold_close_ms", "clean_open_ms", "read_session_ms"):

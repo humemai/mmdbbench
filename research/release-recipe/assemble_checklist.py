@@ -27,7 +27,11 @@ for ph, f in order:
     body = rd(f)
     # the first part replaces @@REST@@ in the head; later parts replace the placeholder at the end of the previous part
     text = text.replace(ph, body)
-for ph, f in [("@@EXAMPLES_RESULT@@", "result-examples.md"), ("@@TRIPWIRE@@", "result-tripwire.md"), ("@@PART12@@", "result-evidence.md")]:
+for ph, f in [
+    ("@@EXAMPLES_RESULT@@", "result-examples.md"),
+    ("@@TRIPWIRE@@", "result-tripwire.md"),
+    ("@@PART12@@", "result-evidence.md"),
+]:
     text = text.replace(ph, rd(f) if os.path.exists(f"{R}/{f}") else f"(pending: {f})")
 FIX = [
     (

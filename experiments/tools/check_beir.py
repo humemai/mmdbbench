@@ -20,7 +20,10 @@ import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MANIFEST = os.path.join(os.path.dirname(os.path.dirname(HERE)), "datasets", "manifest.json")
-TEST_QUERIES = {"nq": 3452, "hotpotqa": 7405}  # the BEIR README table (Queries column), also the unique query ids of qrels/test.tsv
+TEST_QUERIES = {
+    "nq": 3452,
+    "hotpotqa": 7405,
+}  # the BEIR README table (Queries column), also the unique query ids of qrels/test.tsv
 FAILURES = []
 
 
@@ -80,7 +83,9 @@ def check(name, entry, path):
     miss_q = [q for q in qrels if q not in ids["queries"]]
     miss_c = [c for cs in qrels.values() for c in cs if c not in ids["corpus"]]
     if miss_q or miss_c:
-        fail(f"{name}: {len(miss_q)} test queries are not in queries.jsonl, {len(miss_c)} judged passages are not in corpus.jsonl")
+        fail(
+            f"{name}: {len(miss_q)} test queries are not in queries.jsonl, {len(miss_c)} judged passages are not in corpus.jsonl"
+        )
     print(
         f"{name}: zip {n} bytes, md5 {md5}, {len(ids['corpus'])} passages, {len(ids['queries'])} queries, {len(qrels)} test queries, "
         f"{sum(len(c) for c in qrels.values())} judgements",

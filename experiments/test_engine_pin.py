@@ -65,7 +65,9 @@ def test_the_pin_is_the_version_in_the_wheel_file_name():
         assert E.pin_from_wheel(bad) == ""
 
 
-@pytest.mark.parametrize("tag", ["dbbench:arcadedb", "dbbench:arcadedb-26102", "dbbench:arcadedb-latest", "dbbench:arcadedb-"])
+@pytest.mark.parametrize(
+    "tag", ["dbbench:arcadedb", "dbbench:arcadedb-26102", "dbbench:arcadedb-latest", "dbbench:arcadedb-"]
+)
 def test_a_floating_or_versionless_arcadedb_tag_is_refused(tag):
     assert E.check_image_tag(tag, PIN) and E.check_image_tag(tag)
 
@@ -107,8 +109,18 @@ def test_matching_images_pass_and_the_readback_names_what_was_read():
 
 def test_the_new_distributions_are_read_back_as_native_or_jvm():
     pin = "26.11.1.dev0"
-    native = ("embedded3", pin, "arcadedb", ["arcadedb-engine-26.11.1-SNAPSHOT.jar"])  # no jars dir: _build_info.ENGINE_VERSION
-    jvm = ("embedded3", pin, "arcadedb-jvm", ["arcadedb-engine-26.11.1-SNAPSHOT.jar", "arcadedb-network-26.11.1-SNAPSHOT.jar", "x.jar"])
+    native = (
+        "embedded3",
+        pin,
+        "arcadedb",
+        ["arcadedb-engine-26.11.1-SNAPSHOT.jar"],
+    )  # no jars dir: _build_info.ENGINE_VERSION
+    jvm = (
+        "embedded3",
+        pin,
+        "arcadedb-jvm",
+        ["arcadedb-engine-26.11.1-SNAPSHOT.jar", "arcadedb-network-26.11.1-SNAPSHOT.jar", "x.jar"],
+    )
     n_img, j_img = f"dbbench:arcadedb-{pin}", "dbbench:arcadedb-jvm-img"
     run = fake_docker({n_img: native, j_img: jvm})
     readback, problems = E.verify(pin, [n_img], [], run=run)
@@ -181,10 +193,14 @@ def test_the_runner_swaps_the_logical_image_for_the_versioned_tag_when_a_pin_is_
     wheel.write_bytes(b"")
     code = "import runner; print(runner.BACKENDS['arcadedb_ts_doc']['image'], runner.BACKENDS['arcadedb_e4']['image'], runner.ARCADEDB_BENCH_IMAGE)"
     env = dict(_env_without_engine(), ARCADEDB_WHEEL=str(wheel), ARCADEDB_SERVER_IMAGE=SRV)
-    out = subprocess.run([sys.executable, "-c", code], cwd=HERE, env=env, capture_output=True, text=True, check=True).stdout.split()
+    out = subprocess.run(
+        [sys.executable, "-c", code], cwd=HERE, env=env, capture_output=True, text=True, check=True
+    ).stdout.split()
     assert out[-3:] == [EMB, EMB, EMB]
     env = _env_without_engine()
-    out = subprocess.run([sys.executable, "-c", code], cwd=HERE, env=env, capture_output=True, text=True, check=True).stdout.split()
+    out = subprocess.run(
+        [sys.executable, "-c", code], cwd=HERE, env=env, capture_output=True, text=True, check=True
+    ).stdout.split()
     assert out[-3:] == ["dbbench:arcadedb"] * 3  # no pin: the logical name stays, and _require_engine_pin refuses it
 
 
@@ -225,7 +241,9 @@ def test_runner_refuses_a_stale_server_image(pinned, monkeypatch):
 
 
 def test_runner_refuses_a_floating_tag_even_with_a_pin(pinned, monkeypatch):
-    monkeypatch.setitem(runner.BACKENDS, "arcadedb_ts_doc", dict(runner.BACKENDS["arcadedb_ts_doc"], image="dbbench:arcadedb"))
+    monkeypatch.setitem(
+        runner.BACKENDS, "arcadedb_ts_doc", dict(runner.BACKENDS["arcadedb_ts_doc"], image="dbbench:arcadedb")
+    )
     monkeypatch.setattr(subprocess, "run", fake_docker({"dbbench:arcadedb": GOOD_EMB}))
     with pytest.raises(SystemExit) as e:
         runner._require_engine_pin(EMBEDDED_JOB)

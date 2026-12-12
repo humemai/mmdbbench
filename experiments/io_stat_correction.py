@@ -81,7 +81,14 @@ def correct_rows(rows, fix=None):
         stamped += r.get("bench_host") in hosts and r.get(MARKER) == 1
         if raw:
             corrected.append(
-                {"run_id": r.get("run_id"), "lane": r.get("lane"), "backend": r.get("backend"), "scale": r.get("scale"), "rep": r.get("rep"), "raw": raw}
+                {
+                    "run_id": r.get("run_id"),
+                    "lane": r.get("lane"),
+                    "backend": r.get("backend"),
+                    "scale": r.get("scale"),
+                    "rep": r.get("rep"),
+                    "raw": raw,
+                }
             )
     report = {
         "issue": "humemai/arcadedb-embedded-python#555",

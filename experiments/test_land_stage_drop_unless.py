@@ -28,7 +28,13 @@ def _row(backend="arcadedb_graph_server", lane="l2", workload="oltp", stamp=None
 
 
 def test_parse_and_reject_malformed():
-    assert land_stage.parse_drop_unless(SPEC) == ("arcadedb_graph_server", "l2", "oltp", "server_http_body_max_bytes", "68719476736")
+    assert land_stage.parse_drop_unless(SPEC) == (
+        "arcadedb_graph_server",
+        "l2",
+        "oltp",
+        "server_http_body_max_bytes",
+        "68719476736",
+    )
     for bad in ("arcadedb_graph_server:l2:oltp", "a:b:c:field", ":l2:oltp:f=v", "a:b::f=v"):
         with pytest.raises(SystemExit):
             land_stage.parse_drop_unless(bad)
@@ -46,6 +52,10 @@ def test_drops_only_the_unstamped_rows_of_that_cell():
 
 def test_the_campaign_shape_keeps_twelve_and_drops_eight():
     u = land_stage.parse_drop_unless(SPEC)
-    rows = [_row() for _ in range(8)] + [_row(stamp=68719476736) for _ in range(12)] + [_row(workload="olap", stamp=68719476736)] * 6
+    rows = (
+        [_row() for _ in range(8)]
+        + [_row(stamp=68719476736) for _ in range(12)]
+        + [_row(workload="olap", stamp=68719476736)] * 6
+    )
     dropped = [r for r in rows if land_stage.replaced_by_repair(r, u)]
     assert len(dropped) == 8 and len(rows) - len(dropped) == 18

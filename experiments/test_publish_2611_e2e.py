@@ -34,7 +34,14 @@ def _env(results: Path, **extra) -> dict:
 
 
 def _run(script: str, results: Path, **extra) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(HERE / script)], cwd=HERE, env=_env(results, **extra), capture_output=True, text=True, timeout=900)
+    return subprocess.run(
+        [sys.executable, str(HERE / script)],
+        cwd=HERE,
+        env=_env(results, **extra),
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
 
 
 def _stage(dest: Path) -> Path:
@@ -55,7 +62,9 @@ def published(tmp_path_factory):
         "results": results,
         "freeze": freeze,
         "export": export,
-        "payload": json.loads((results / "web_benchmarks.json").read_text()) if (results / "web_benchmarks.json").exists() else None,
+        "payload": json.loads((results / "web_benchmarks.json").read_text())
+        if (results / "web_benchmarks.json").exists()
+        else None,
     }
 
 
@@ -73,7 +82,11 @@ def test_the_freeze_and_the_export_run_and_write_the_one_set_of_names(published)
     names = {p.name for p in published["results"].iterdir()}
     assert {"runs_paper.csv", "web_benchmarks.json", "generated"} <= names
     # one mode, one set of names: no preview, October or skeleton files
-    assert not {n for n in names if n.endswith("_oct.csv") or n.endswith("_next.json") or "skeleton" in n or n == "generated_oct"}
+    assert not {
+        n
+        for n in names
+        if n.endswith("_oct.csv") or n.endswith("_next.json") or "skeleton" in n or n == "generated_oct"
+    }
 
 
 def test_every_frozen_row_is_2026_11(published):
@@ -94,14 +107,29 @@ def test_every_exported_table_names_its_source_and_links_it(published):
     # The page prints one source line per table from `source_paths`; a table with no entry in export_web.SOURCES printed none (the
     # durability table, humemai/mmdbbench#124).
     bare = [
-        t["id"] for t in published["payload"]["tables"] if not (t.get("source_paths") and t.get("source_urls") and t.get("source_path") and t.get("source_url"))
+        t["id"]
+        for t in published["payload"]["tables"]
+        if not (t.get("source_paths") and t.get("source_urls") and t.get("source_path") and t.get("source_url"))
     ]
     assert not bare, bare
 
 
 def test_the_payload_has_the_page_tables(published):
     ids = {t["id"] for t in published["payload"]["tables"]}
-    assert {"l3s", "l3d", "l2", "e2", "e2atom", "l4", "lifecycle", "durability", "e4", "docs_oltp", "docs_olap", "multimodel"} <= ids
+    assert {
+        "l3s",
+        "l3d",
+        "l2",
+        "e2",
+        "e2atom",
+        "l4",
+        "lifecycle",
+        "durability",
+        "e4",
+        "docs_oltp",
+        "docs_olap",
+        "multimodel",
+    } <= ids
     for t in published["payload"]["tables"]:
         assert t["entries"], t["id"]
         for e in t["entries"]:
@@ -122,13 +150,22 @@ def test_every_table_with_memory_has_the_per_phase_column(published):
 def test_the_dense_table_headlines_latency_at_matched_recall(published):
     t = _table(published["payload"], "l3d")
     labels = set().union(*(e["metrics"] for e in t["entries"]))
-    assert {"p50 ms at recall 0.95", "p99 ms at recall 0.95", "ef or nProbe at recall 0.95", "p50 ms at recall 0.90", "p50 ms at recall 0.99"} <= labels
+    assert {
+        "p50 ms at recall 0.95",
+        "p99 ms at recall 0.95",
+        "ef or nProbe at recall 0.95",
+        "p50 ms at recall 0.90",
+        "p50 ms at recall 0.99",
+    } <= labels
     # the 1M tier: the fixture also carries one deep10m campaign row per overlay arm (the envelope the gates read), which is
     # not part of this median
     rows = [
         r
         for r in _fixture_rows()
-        if r["lane"] == "l3d" and r["backend"] == "arcadedb_dense_embedded" and r["scale"] == "small" and r.get("matched_r095_p50_ms") is not None
+        if r["lane"] == "l3d"
+        and r["backend"] == "arcadedb_dense_embedded"
+        and r["scale"] == "small"
+        and r.get("matched_r095_p50_ms") is not None
     ]
     want = statistics.median(r["matched_r095_p50_ms"] for r in rows)
     entry = next(e for e in t["entries"] if e["backend_key"] == "arcadedb_dense_embedded" and e["scale"] == "small")
@@ -177,7 +214,9 @@ def test_the_served_arcadedb_headline_is_the_lean_client_alone(published):
     want = statistics.median(r[key] for r in lean if r.get("scale") == entry["scale"])
     assert any(g == pytest.approx(want, rel=1e-3) for g in got), (key, want, got[:8])
     other_median = statistics.median(r[key] for r in other if r.get("scale") == entry["scale"])
-    assert not any(g == pytest.approx(other_median, rel=1e-3) for g in got), "the vendor-driver median must not be a cell"
+    assert not any(g == pytest.approx(other_median, rel=1e-3) for g in got), (
+        "the vendor-driver median must not be a cell"
+    )
     frozen = list(csv.DictReader((published["results"] / "runs_paper.csv").open()))
     assert not any("arcadedb-driver" in (r.get("arcadedb_http_client") or "") for r in frozen)
     assert not any(r.get("arcadedb_http_client_role") == "headline" for r in frozen)

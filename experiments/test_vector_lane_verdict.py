@@ -63,7 +63,11 @@ def test_aa_with_noisy_copies_is_not_decidable_and_with_few_runs_undecided():
 
 def test_cell_figure_is_the_mixed_load_figure_without_a_reference():
     f = verdict.cell_figure([row(p50=2.0), row(p50=2.0), row(p50=8.0)])
-    assert f["n"] == 3 and f["p50_ms"]["geomean"] == pytest.approx(32 ** (1 / 3)) and f["qps"]["geomean"] == pytest.approx(500.0)
+    assert (
+        f["n"] == 3
+        and f["p50_ms"]["geomean"] == pytest.approx(32 ** (1 / 3))
+        and f["qps"]["geomean"] == pytest.approx(500.0)
+    )
     assert verdict.cell_figure([]) == {"n": 0, "index_mean": None, "index_sd": None}
 
 
@@ -80,5 +84,7 @@ def test_busy_share_is_recorded_and_never_a_validity_rule():
     assert not verdict.run_valid(dict(ok, cpus_ok=False), None)[0]
     assert not verdict.run_valid(dict(ok, error="boom", outcome="error"), None)[0]
     assert not verdict.run_valid(ok, None, foreign_busy_cores=1.5)[0]
-    assert not verdict.run_valid(ok, {"start": 0.0, "end": 100.0, "throttle_ms": 3001})[0]  # #596: over 3 percent of the run
+    assert not verdict.run_valid(ok, {"start": 0.0, "end": 100.0, "throttle_ms": 3001})[
+        0
+    ]  # #596: over 3 percent of the run
     assert verdict.run_valid(ok, {"start": 0.0, "end": 100.0, "throttle_ms": 3000})[0]

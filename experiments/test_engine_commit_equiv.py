@@ -38,7 +38,9 @@ def test_the_registry_names_the_release_pair_and_nothing_else():
     assert engine_pin.native_server_equivalent(OTHER, PIN) == ""
     assert engine_pin.native_server_equivalent(EQ, OTHER) == ""  # another pin: a dev pair never gets it
     assert engine_pin.native_server_equivalent(EQ[:6], PIN) == ""  # prefixes under 7 characters never match
-    assert engine_pin.native_server_equivalent(EQ, PIN, registry={"26.11.1.dev0": {"pin": PIN, "equivalent": [EQ]}}) == ""  # release keys only
+    assert (
+        engine_pin.native_server_equivalent(EQ, PIN, registry={"26.11.1.dev0": {"pin": PIN, "equivalent": [EQ]}}) == ""
+    )  # release keys only
     assert engine_pin.native_server_equivalent(EQ, PIN, registry={}) == ""
 
 
@@ -147,14 +149,23 @@ def _verify(stubs, server_sha, *args, equiv=None):
     env = {"PATH": f"{stubs}:{os.environ['PATH']}", "STUB_SERVER_SHA": server_sha, "HOME": os.environ.get("HOME", "/")}
     if equiv is not None:
         env["NATIVE_SERVER_EQUIV_SHAS"] = equiv
-    return subprocess.run(["bash", str(VERIFY), "arcadedata/arcadedb:26.11.1-native", *args], capture_output=True, text=True, env=env, timeout=60)
+    return subprocess.run(
+        ["bash", str(VERIFY), "arcadedata/arcadedb:26.11.1-native", *args],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
 
 
 def test_verify_without_the_variable_behaves_as_before(stubs):
     ok = _verify(stubs, PIN, PIN)
     assert ok.returncode == 0 and f"NATIVE_SERVER_COMMIT={PIN}" in ok.stdout and "NATIVE_SERVER_EQUIV" not in ok.stdout
     bad = _verify(stubs, EQ, PIN)
-    assert bad.returncode == 1 and "NATIVE SERVER UNVERIFIED: the native server runs 0f3bb2238, expected a3a5d1245" in bad.stdout
+    assert (
+        bad.returncode == 1
+        and "NATIVE SERVER UNVERIFIED: the native server runs 0f3bb2238, expected a3a5d1245" in bad.stdout
+    )
     assert "NATIVE_SERVER_EQUIV" not in bad.stdout
     assert _verify(stubs, EQ).returncode == 0  # no pin: it only reports
 
@@ -188,5 +199,9 @@ def test_runner_does_not_rebind_the_sidecar_map():
     import ast
 
     tree = ast.parse((HERE / "runner.py").read_text())
-    rebinds = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "_sc" for t in n.targets)]
+    rebinds = [
+        n.lineno
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "_sc" for t in n.targets)
+    ]
     assert rebinds == [], f"runner.py rebinds _sc on line(s) {rebinds}"

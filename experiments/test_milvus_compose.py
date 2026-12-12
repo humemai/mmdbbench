@@ -12,6 +12,11 @@ sys.path.insert(0, HERE)
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 
 
+def _n(s):
+    """Source text without whitespace, trailing commas and parentheses, so a check does not depend on how the formatter wrapped a line."""
+    return re.sub(r"[()]", "", re.sub(r",([)\]}])", r"\1", re.sub(r"\s+", "", s)))
+
+
 def _runner(monkeypatch, storage=None):
     if storage is None:
         monkeypatch.delenv("BENCH_MILVUS_STORAGE", raising=False)
@@ -65,7 +70,9 @@ def test_seal_override_is_dense_only_and_no_yaml_is_mounted(monkeypatch):
 def test_compose_environment_matches_the_release_file(monkeypatch):
     r = _runner(monkeypatch)
     env = " ".join(r.BACKENDS["milvus_dense"]["server_env"])
-    assert "ETCD_ENDPOINTS={etcd}:2379" in env and "MINIO_ADDRESS={minio}:9000" in env and "MINIO_REGION=us-east-1" in env
+    assert (
+        "ETCD_ENDPOINTS={etcd}:2379" in env and "MINIO_ADDRESS={minio}:9000" in env and "MINIO_REGION=us-east-1" in env
+    )
     assert "ETCD_USE_EMBED" not in env and "COMMON_STORAGETYPE" not in env
 
 
@@ -91,7 +98,12 @@ class _Client:
     def describe_index(self, c, f):
         self.looks = getattr(self, "looks", 0) + 1
         done = self.looks >= 2
-        return {"state": "Finished" if done else "InProgress", "pending_index_rows": 0 if done else 10, "indexed_rows": 10 if done else 0, "total_rows": 10}
+        return {
+            "state": "Finished" if done else "InProgress",
+            "pending_index_rows": 0 if done else 10,
+            "indexed_rows": 10 if done else 0,
+            "total_rows": 10,
+        }
 
     def list_loaded_segments(self, c):
         return [_Seg("Sealed", 10)]
@@ -121,7 +133,7 @@ def test_search_shape_is_ids_and_distances_only():
     assert m.SEARCH_SHAPE["milvus_search_output_fields"] == [] and m.SEARCH_SHAPE["milvus_search_filter"] == ""
     for f in ("l3d_dense.py", "l3_sparse.py"):
         src = open(os.path.join(HERE, f), encoding="utf-8").read()
-        assert 'filter="", output_fields=[]' in src
+        assert _n('filter="", output_fields=[]') in _n(src)
 
 
 def test_client_image_carries_the_bulk_writer_extra():
@@ -143,7 +155,9 @@ def test_server_plus_sidecars_equal_the_cell_cap_for_every_backend_with_sidecars
             server, caps = r.split_server_budget(cap, r.BACKENDS[a]["sidecars"])
             assert server + sum(caps.values()) == cap, (a, cap)
             assert server > 0 and set(caps) == {s["name"] for s in r.BACKENDS[a]["sidecars"]}
-            assert all(caps[s["name"]] == r.mem_bytes(s["mem"]) for s in r.BACKENDS[a]["sidecars"]), "sidecars keep their caps"
+            assert all(caps[s["name"]] == r.mem_bytes(s["mem"]) for s in r.BACKENDS[a]["sidecars"]), (
+                "sidecars keep their caps"
+            )
 
 
 def test_a_budget_the_sidecars_would_swallow_is_refused(monkeypatch):

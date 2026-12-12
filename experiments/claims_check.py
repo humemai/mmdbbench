@@ -118,7 +118,9 @@ def cell(table, row_label, col):
     if not os.path.isfile(path):
         if table not in _MISSING_SAID:
             _MISSING_SAID.add(table)
-            print(f"claims_check: {table} not generated at this pin; claims pinned to it are unchecked until its stage lands")
+            print(
+                f"claims_check: {table} not generated at this pin; claims pinned to it are unchecked until its stage lands"
+            )
         _ABSENT_HIT.append(table)
         return None
     for line in open(path):
@@ -153,7 +155,9 @@ def cell_text(table, row_label, col):
     if not os.path.isfile(path):
         if table not in _MISSING_SAID:
             _MISSING_SAID.add(table)
-            print(f"claims_check: {table} not generated at this pin; claims pinned to it are unchecked until its stage lands")
+            print(
+                f"claims_check: {table} not generated at this pin; claims pinned to it are unchecked until its stage lands"
+            )
         _ABSENT_HIT.append(table)
         return None
     for line in open(path):
@@ -202,7 +206,11 @@ def ts_arm(field, primitive=True, numpy_cols=True):
         out = []
         for fp in _glob.glob(os.path.join(M.RESULTS, sub, pat)):
             d = _json.load(open(fp))
-            if bool(d.get("primitive")) == primitive and bool(d.get("numpy_cols")) == numpy_cols and isinstance(d.get(field), (int, float)):
+            if (
+                bool(d.get("primitive")) == primitive
+                and bool(d.get("numpy_cols")) == numpy_cols
+                and isinstance(d.get(field), (int, float))
+            ):
                 out.append(d[field])
         if out:
             return st.median(out)
@@ -230,7 +238,11 @@ def torn_count(backend):
     and there is only one system to ask. The force of the demonstration is
     entirely in the composed stack's 5/5.
     """
-    rows = [r for r in M.load_canonical() if r.get("lane") == "e2" and r.get("workload") == "atomicity" and r.get("backend") == backend]
+    rows = [
+        r
+        for r in M.load_canonical()
+        if r.get("lane") == "e2" and r.get("workload") == "atomicity" and r.get("backend") == backend
+    ]
     return sum(1 for r in rows if r.get("torn_state"))
 
 
@@ -248,7 +260,17 @@ def torn_count(backend):
 # That was the lucky outcome. Had the labels still matched, the column
 # reindexing below would have compared warm p50 against cold p50 and recall
 # against p99, and reported all-green.
-DENSE_ROWS = ["ArcadeDB (emb, fp32)", "ArcadeDB (emb, int8)", "ArcadeDB (srv, fp32)", "Qdrant", "Milvus", "Chroma", "LanceDB", "sqlite-vec", "DuckDB-VSS"]
+DENSE_ROWS = [
+    "ArcadeDB (emb, fp32)",
+    "ArcadeDB (emb, int8)",
+    "ArcadeDB (srv, fp32)",
+    "Qdrant",
+    "Milvus",
+    "Chroma",
+    "LanceDB",
+    "sqlite-vec",
+    "DuckDB-VSS",
+]
 
 # 0-based column offsets into T5's dense half, after the label.
 # System & Build (s) & Cold p50 & Warm p50 & Cold p99 & Recall
@@ -429,7 +451,12 @@ def _sparse_reps(n_docs, subdir="sparse_2681", arm="arcadedb_sparse_embedded"):
             d = _json.load(open(fp))
         except Exception:
             continue
-        if isinstance(d, dict) and d.get("n_docs") == n_docs and d.get("backend") == arm and d.get("query_p50_ms") is not None:
+        if (
+            isinstance(d, dict)
+            and d.get("n_docs") == n_docs
+            and d.get("backend") == arm
+            and d.get("query_p50_ms") is not None
+        ):
             n += 1
     return float(n)
 
@@ -541,7 +568,18 @@ def _comparator_engines():
     return float(len(names - {"surrealdb"}))
 
 
-_NUMWORDS = {"six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15}
+_NUMWORDS = {
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "thirteen": 13,
+    "fourteen": 14,
+    "fifteen": 15,
+}
 
 
 def _paper_specialist_count():
@@ -693,7 +731,14 @@ def _sparse_build(rows, backend, n_docs=8841823):
     quoted four build numbers and three were wrong, one of them by that
     pooling and one by quoting a min as a median.
     """
-    g = [r for r in rows if r.get("lane") == "l3s" and r.get("n_docs") == n_docs and r.get("backend") == backend and isinstance(r.get("build_s"), (int, float))]
+    g = [
+        r
+        for r in rows
+        if r.get("lane") == "l3s"
+        and r.get("n_docs") == n_docs
+        and r.get("backend") == backend
+        and isinstance(r.get("build_s"), (int, float))
+    ]
     return st.median([r["build_s"] for r in g]) if g else None
 
 
@@ -756,7 +801,12 @@ def e2_atomicity(backend, field):
     total = 0
     seen = 0
     for r in M.load_canonical():
-        if r.get("lane") == "e2" and r.get("workload") == "atomicity" and r.get("backend") == backend and r.get("trials") is not None:
+        if (
+            r.get("lane") == "e2"
+            and r.get("workload") == "atomicity"
+            and r.get("backend") == backend
+            and r.get("trials") is not None
+        ):
             seen += 1
             total += int(r.get(field) or 0)
     return float(total) if seen else None
@@ -778,7 +828,12 @@ def e2_clean_baseline_disagreements():
     seen = 0
     if True:
         for r in M.load_canonical():
-            if r.get("lane") == "e2" and r.get("workload") == "atomicity" and r.get("backend") == "composed_qdrant_neo4j" and r.get("trials") is not None:
+            if (
+                r.get("lane") == "e2"
+                and r.get("workload") == "atomicity"
+                and r.get("backend") == "composed_qdrant_neo4j"
+                and r.get("trials") is not None
+            ):
                 ev = r.get("torn_evidence") or []
                 first = next((e for e in ev if e.get("trial") == 0), None)
                 if first:
@@ -940,8 +995,16 @@ def anon_share(backend):
     """
     import statistics as _stat
 
-    a = [r["peak_anon_mib_sum"] for r in M.load_canonical() if r.get("backend") == backend and isinstance(r.get("peak_anon_mib_sum"), (int, float))]
-    t = [r["peak_mib_sum"] for r in M.load_canonical() if r.get("backend") == backend and isinstance(r.get("peak_mib_sum"), (int, float))]
+    a = [
+        r["peak_anon_mib_sum"]
+        for r in M.load_canonical()
+        if r.get("backend") == backend and isinstance(r.get("peak_anon_mib_sum"), (int, float))
+    ]
+    t = [
+        r["peak_mib_sum"]
+        for r in M.load_canonical()
+        if r.get("backend") == backend and isinstance(r.get("peak_mib_sum"), (int, float))
+    ]
     return _stat.median(a) / _stat.median(t) if a and t else None
 
 
@@ -992,7 +1055,13 @@ CLAIMS = [
         lambda r: pyb_ratio("query", "P-tolist-100000", "P-columns-100000"),
         "row objects against columns inside Python: the choice of call costs more than the language boundary does",
     ),
-    ("pyb.tabular.arcadedb.oltp", 6416, 1, lambda r: pyb_cell("tabular", "arcadedb", "oltp_ops_per_s"), "embedded tabular OLTP ops/s"),
+    (
+        "pyb.tabular.arcadedb.oltp",
+        6416,
+        1,
+        lambda r: pyb_cell("tabular", "arcadedb", "oltp_ops_per_s"),
+        "embedded tabular OLTP ops/s",
+    ),
     (
         "pyb.tabular.duckdb.olap",
         9.35,
@@ -1000,7 +1069,13 @@ CLAIMS = [
         lambda r: pyb_cell("tabular", "duckdb", "olap_total_ms"),
         "DuckDB analytical suite; it wins this column and the page says so",
     ),
-    ("pyb.graph.arcadedb.oltp", 3211.9, 1, lambda r: pyb_cell("graph", "arcadedb", "oltp_ops_per_s"), "embedded graph OLTP ops/s against LadybugDB"),
+    (
+        "pyb.graph.arcadedb.oltp",
+        3211.9,
+        1,
+        lambda r: pyb_cell("graph", "arcadedb", "oltp_ops_per_s"),
+        "embedded graph OLTP ops/s against LadybugDB",
+    ),
     (
         "pyb.vector.arcadedb.recall",
         0.9796,
@@ -1009,7 +1084,13 @@ CLAIMS = [
         "recall at the matched graph degree, printed beside the latency",
     ),
     # --- L1 tabular -------------------------------------------------------
-    ("abstract.n_specialists", 11.0, 0.0, lambda r: _comparator_engines(), "specialist engines the abstract claims (was 8, data says 11)"),
+    (
+        "abstract.n_specialists",
+        11.0,
+        0.0,
+        lambda r: _comparator_engines(),
+        "specialist engines the abstract claims (was 8, data says 11)",
+    ),
     (
         "paper.n_specialists_stated",
         11.0,
@@ -1021,7 +1102,9 @@ CLAIMS = [
         "l1.arcadedb.oltp",
         8362,
         1,
-        lambda r: median_of(r, "oltp_ops_per_s", lane="l1", scale="medium", workload="oltp", backend="arcadedb_embedded"),
+        lambda r: median_of(
+            r, "oltp_ops_per_s", lane="l1", scale="medium", workload="oltp", backend="arcadedb_embedded"
+        ),
         "OLTP ops/s embedded",
     ),
     (
@@ -1031,8 +1114,20 @@ CLAIMS = [
         lambda r: median_of(r, "oltp_ops_per_s", lane="l1", scale="medium", workload="oltp", backend="arcadedb_server"),
         "OLTP ops/s server (deployment axis)",
     ),
-    ("l1.postgres.oltp", 523, 1, lambda r: median_of(r, "oltp_ops_per_s", lane="l1", scale="medium", workload="oltp", backend="postgres"), "PostgreSQL ops/s"),
-    ("l1.duckdb.oltp", 275, 1, lambda r: median_of(r, "oltp_ops_per_s", lane="l1", scale="medium", workload="oltp", backend="duckdb"), "DuckDB ops/s"),
+    (
+        "l1.postgres.oltp",
+        523,
+        1,
+        lambda r: median_of(r, "oltp_ops_per_s", lane="l1", scale="medium", workload="oltp", backend="postgres"),
+        "PostgreSQL ops/s",
+    ),
+    (
+        "l1.duckdb.oltp",
+        275,
+        1,
+        lambda r: median_of(r, "oltp_ops_per_s", lane="l1", scale="medium", workload="oltp", backend="duckdb"),
+        "DuckDB ops/s",
+    ),
     # UNSOURCED, pinned so it cannot ship quietly. The prose reads "the
     # bindings' batched path reaches 36.7k rows/s [36.5--39.5k] ... versus
     # 27.4k per-record". No selection of the L1 data produces that: a brute
@@ -1060,14 +1155,18 @@ CLAIMS = [
         "l1.ingest.perrow",
         29860,
         400,
-        lambda r: median_of(r, "ingest_rows_per_s", lane="l1", scale="medium", backend="arcadedb_embedded", workload="oltp"),
+        lambda r: median_of(
+            r, "ingest_rows_per_s", lane="l1", scale="medium", backend="arcadedb_embedded", workload="oltp"
+        ),
         "per-row SQL ingest over the 20M-row corpus, the number the lane measures",
     ),
     (
         "l1.ingest.server",
         27090,
         300,
-        lambda r: median_of(r, "ingest_rows_per_s", lane="l1", scale="medium", backend="arcadedb_server", workload="oltp"),
+        lambda r: median_of(
+            r, "ingest_rows_per_s", lane="l1", scale="medium", backend="arcadedb_server", workload="oltp"
+        ),
         "same per-row path through the server; the paper used to call this 'per-record'",
     ),
     (
@@ -1084,7 +1183,9 @@ CLAIMS = [
         "l1.arcadedb.insert_p99",
         0.32,
         0.01,
-        lambda r: median_of(r, "insert_p99_ms", lane="l1", scale="medium", workload="oltp", backend="arcadedb_embedded"),
+        lambda r: median_of(
+            r, "insert_p99_ms", lane="l1", scale="medium", workload="oltp", backend="arcadedb_embedded"
+        ),
         "insert p99 ms",
     ),
     # --- L2 graph ---------------------------------------------------------
@@ -1092,10 +1193,18 @@ CLAIMS = [
         "l2.arcadedb.hop2_p50",
         1.63,
         0.01,
-        lambda r: median_of(r, "hop2_p50_ms", lane="l2", scale="sf10", workload="oltp", backend="arcadedb_graph_embedded"),
+        lambda r: median_of(
+            r, "hop2_p50_ms", lane="l2", scale="sf10", workload="oltp", backend="arcadedb_graph_embedded"
+        ),
         "2-hop median SF10",
     ),
-    ("l2.neo4j.hop2_p50", 4.90, 0.02, lambda r: median_of(r, "hop2_p50_ms", lane="l2", scale="sf10", workload="oltp", backend="neo4j_graph"), "Neo4j 2-hop"),
+    (
+        "l2.neo4j.hop2_p50",
+        4.90,
+        0.02,
+        lambda r: median_of(r, "hop2_p50_ms", lane="l2", scale="sf10", workload="oltp", backend="neo4j_graph"),
+        "Neo4j 2-hop",
+    ),
     (
         "l2.ladybug.hop2_p50",
         5.61,
@@ -1107,14 +1216,18 @@ CLAIMS = [
         "l2.arcadedb.olap_friendage",
         493,
         1,
-        lambda r: median_of(r, "friend_age_by_city_mean_ms", lane="l2", scale="sf10", workload="olap", backend="arcadedb_graph_embedded"),
+        lambda r: median_of(
+            r, "friend_age_by_city_mean_ms", lane="l2", scale="sf10", workload="olap", backend="arcadedb_graph_embedded"
+        ),
         "OLAP friend-age (WITH GAV)",
     ),
     (
         "l2.arcadedb.olap_topdeg",
         57,
         1,
-        lambda r: median_of(r, "top_degree_mean_ms", lane="l2", scale="sf10", workload="olap", backend="arcadedb_graph_embedded"),
+        lambda r: median_of(
+            r, "top_degree_mean_ms", lane="l2", scale="sf10", workload="olap", backend="arcadedb_graph_embedded"
+        ),
         "OLAP top-degree (WITH GAV)",
     ),
     (
@@ -1137,7 +1250,14 @@ CLAIMS = [
             100.0
             * (
                 median_of(r, "same_city_edges_mean_ms", lane="l2", scale="sf10", workload="olap", backend="neo4j_graph")
-                / median_of(r, "same_city_edges_mean_ms", lane="l2", scale="sf10", workload="olap", backend="arcadedb_graph_embedded")
+                / median_of(
+                    r,
+                    "same_city_edges_mean_ms",
+                    lane="l2",
+                    scale="sf10",
+                    workload="olap",
+                    backend="arcadedb_graph_embedded",
+                )
                 - 1.0
             )
         ),
@@ -1148,7 +1268,9 @@ CLAIMS = [
         20.6,
         0.3,
         lambda r: (
-            median_of(r, "top_degree_mean_ms", lane="l2", scale="sf10", workload="olap", backend="arcadedb_graph_embedded")
+            median_of(
+                r, "top_degree_mean_ms", lane="l2", scale="sf10", workload="olap", backend="arcadedb_graph_embedded"
+            )
             / median_of(r, "top_degree_mean_ms", lane="l2", scale="sf10", workload="olap", backend="ladybug_graph")
         ),
         "LadybugDB's widest OLAP win, the top of the 8--21x range",
@@ -1180,7 +1302,9 @@ CLAIMS = [
         "l2.arcadedb.mem_gib",
         8.07,
         0.05,
-        lambda r: gib(r, "peak_anon_mib_sum", lane="l2", scale="sf10", workload="oltp", backend="arcadedb_graph_embedded"),
+        lambda r: gib(
+            r, "peak_anon_mib_sum", lane="l2", scale="sf10", workload="oltp", backend="arcadedb_graph_embedded"
+        ),
         "SF10 OLTP peak anon GiB (MiB/1024, NOT /1000)",
     ),
     (
@@ -1193,10 +1317,34 @@ CLAIMS = [
     # --- E2 hybrid --------------------------------------------------------
     # These are the ones a hand-rolled median got wrong. load_canonical drops
     # the two single-rep pilots, so the N=5 measurement stands alone.
-    ("e2.arcadedb.p50", 1.819, 0.01, lambda r: median_of(r, "hybrid_p50_ms", lane="e2", workload="hybrid", backend="arcadedb_e2"), "hybrid p50"),
-    ("e2.arcadedb.max", 2.0910, 0.01, lambda r: max_of(r, "hybrid_p50_ms", lane="e2", workload="hybrid", backend="arcadedb_e2"), "hybrid range max"),
-    ("e2.arcadedb.min", 1.796, 0.01, lambda r: min_of(r, "hybrid_p50_ms", lane="e2", workload="hybrid", backend="arcadedb_e2"), "hybrid range min"),
-    ("e2.surrealdb.p50", 7.678, 0.01, lambda r: median_of(r, "hybrid_p50_ms", lane="e2", workload="hybrid", backend="surrealdb_e2"), "SurrealDB hybrid"),
+    (
+        "e2.arcadedb.p50",
+        1.819,
+        0.01,
+        lambda r: median_of(r, "hybrid_p50_ms", lane="e2", workload="hybrid", backend="arcadedb_e2"),
+        "hybrid p50",
+    ),
+    (
+        "e2.arcadedb.max",
+        2.0910,
+        0.01,
+        lambda r: max_of(r, "hybrid_p50_ms", lane="e2", workload="hybrid", backend="arcadedb_e2"),
+        "hybrid range max",
+    ),
+    (
+        "e2.arcadedb.min",
+        1.796,
+        0.01,
+        lambda r: min_of(r, "hybrid_p50_ms", lane="e2", workload="hybrid", backend="arcadedb_e2"),
+        "hybrid range min",
+    ),
+    (
+        "e2.surrealdb.p50",
+        7.678,
+        0.01,
+        lambda r: median_of(r, "hybrid_p50_ms", lane="e2", workload="hybrid", backend="surrealdb_e2"),
+        "SurrealDB hybrid",
+    ),
     (
         "e2.composed.p50",
         19.674,
@@ -1259,7 +1407,13 @@ CLAIMS = [
     # published a comparator at an operating point we had ourselves rejected as
     # unfair, in our favor, which is the exact failure the commit prevented in
     # the table and nothing prevented in the sentence.
-    ("l3s.es.full_p50", 55.8, 0.05, lambda r: sparse_cell("Elasticsearch", "8.84M", "p50"), "Elasticsearch 8.84M p50, pruning disabled"),
+    (
+        "l3s.es.full_p50",
+        55.8,
+        0.05,
+        lambda r: sparse_cell("Elasticsearch", "8.84M", "p50"),
+        "Elasticsearch 8.84M p50, pruning disabled",
+    ),
     (
         "l3s.es.full_recall",
         0.997,
@@ -1281,18 +1435,46 @@ CLAIMS = [
         0.15,
         lambda r: (
             100.0
-            * (_sparse_arm("arcadedb_sparse_embedded_fp32", "medium", "query_p50_ms") / _sparse_arm("arcadedb_sparse_embedded", "medium", "query_p50_ms") - 1.0)
+            * (
+                _sparse_arm("arcadedb_sparse_embedded_fp32", "medium", "query_p50_ms")
+                / _sparse_arm("arcadedb_sparse_embedded", "medium", "query_p50_ms")
+                - 1.0
+            )
         ),
         "what exactness costs on p50 at 8.84M (prose said 2.9%)",
     ),
     # The four build seconds the 8.84M paragraph quotes. Three were wrong.
-    ("l3s.build.arcadedb", 906.0, 1.0, lambda r: _sparse_arm("arcadedb_sparse_embedded", "medium", "build_s"), "ArcadeDB 8.84M build s (prose said 951)"),
+    (
+        "l3s.build.arcadedb",
+        906.0,
+        1.0,
+        lambda r: _sparse_arm("arcadedb_sparse_embedded", "medium", "build_s"),
+        "ArcadeDB 8.84M build s (prose said 951)",
+    ),
     ("l3s.build.milvus", 1003.0, 1.0, lambda r: _sparse_build(r, "milvus_sparse"), "Milvus 8.84M build s"),
-    ("l3s.build.qdrant", 1760.0, 1.0, lambda r: _sparse_build(r, "qdrant_sparse"), "Qdrant 8.84M build s (prose said 1,741, which is the min)"),
-    ("l3s.build.es", 3111.0, 1.0, lambda r: _sparse_build(r, "elasticsearch_sparse"), "Elasticsearch 8.84M build s (prose said 3,077)"),
+    (
+        "l3s.build.qdrant",
+        1760.0,
+        1.0,
+        lambda r: _sparse_build(r, "qdrant_sparse"),
+        "Qdrant 8.84M build s (prose said 1,741, which is the min)",
+    ),
+    (
+        "l3s.build.es",
+        3111.0,
+        1.0,
+        lambda r: _sparse_build(r, "elasticsearch_sparse"),
+        "Elasticsearch 8.84M build s (prose said 3,077)",
+    ),
     # The two ratios the sparse argument turns on, recomputed rather than
     # restated: a ratio that drifts from its operands is the classic stale claim.
-    ("l3s.ratio.qdrant_1m", 3.9, 0.05, lambda r: sparse_cell("ArcadeDB (emb, int8)", "1M", "p50") / sparse_cell("Qdrant", "1M", "p50"), "Qdrant ratio at 1M"),
+    (
+        "l3s.ratio.qdrant_1m",
+        3.9,
+        0.05,
+        lambda r: sparse_cell("ArcadeDB (emb, int8)", "1M", "p50") / sparse_cell("Qdrant", "1M", "p50"),
+        "Qdrant ratio at 1M",
+    ),
     (
         "l3s.ratio.qdrant_full",
         5.2,
@@ -1316,8 +1498,20 @@ CLAIMS = [
     # Cold and warm are both claims now, so both are pinned. Pinning only the
     # warm one is how the withdrawn "second of eight" survived as long as it
     # did: it was true of the column being checked.
-    ("l3d.arcadedb.p50", 0.96, 0.01, lambda r: cell("t5_dense_ts.tex", "ArcadeDB (emb, fp32)", D_WARM), "dense fp32 p50 warm"),
-    ("l3d.arcadedb.cold", 8.87, 0.02, lambda r: cell("t5_dense_ts.tex", "ArcadeDB (emb, fp32)", D_COLD), "dense fp32 p50 cold (first pass after build)"),
+    (
+        "l3d.arcadedb.p50",
+        0.96,
+        0.01,
+        lambda r: cell("t5_dense_ts.tex", "ArcadeDB (emb, fp32)", D_WARM),
+        "dense fp32 p50 warm",
+    ),
+    (
+        "l3d.arcadedb.cold",
+        8.87,
+        0.02,
+        lambda r: cell("t5_dense_ts.tex", "ArcadeDB (emb, fp32)", D_COLD),
+        "dense fp32 p50 cold (first pass after build)",
+    ),
     # THE PAGE'S TWO RECALL FIGURES, pinned against CANONICAL ROWS rather than
     # the paper's generated t5_dense_ts.tex. The page renders from
     # web_benchmarks.json, which comes from runs_paper.csv, so pinning it to the
@@ -1344,16 +1538,46 @@ CLAIMS = [
         lambda r: median_of(r, "recall_at_10", lane="l3d", scale="deep10m", backend="chroma_dense"),
         'the page\'s "Chroma returns 93.4% of the true neighbours"',
     ),
-    ("l3d.arcadedb.recall", 0.951, 0.001, lambda r: cell("t5_dense_ts.tex", "ArcadeDB (emb, fp32)", D_RECALL), "dense fp32 recall@10"),
+    (
+        "l3d.arcadedb.recall",
+        0.951,
+        0.001,
+        lambda r: cell("t5_dense_ts.tex", "ArcadeDB (emb, fp32)", D_RECALL),
+        "dense fp32 recall@10",
+    ),
     # The four ranks the dense prose states: "Cold, ArcadeDB fp32 is sixth of
     # nine and int8 fourth. Warm, int8 is second and fp32 third, both behind
     # Chroma." The previous pair pinned 2.0 against a sentence the paper had
     # ALREADY withdrawn in the same subsection ("we withdraw it"), so the
     # checker was defending a claim its own paper disowned. See _dense_rank.
-    ("l3d.rank.cold.fp32", 6.0, 0.0, lambda r: _dense_rank(D_COLD, "ArcadeDB (emb, fp32)"), "dense cold p50 rank of 9, fp32 (prose: sixth)"),
-    ("l3d.rank.cold.int8", 4.0, 0.0, lambda r: _dense_rank(D_COLD, "ArcadeDB (emb, int8)"), "dense cold p50 rank of 9, int8 (prose: fourth)"),
-    ("l3d.rank.warm.int8", 2.0, 0.0, lambda r: _dense_rank(D_WARM, "ArcadeDB (emb, int8)"), "dense warm p50 rank of 9, int8 (prose: second, behind Chroma)"),
-    ("l3d.rank.warm.fp32", 3.0, 0.0, lambda r: _dense_rank(D_WARM, "ArcadeDB (emb, fp32)"), "dense warm p50 rank of 9, fp32 (prose: third)"),
+    (
+        "l3d.rank.cold.fp32",
+        6.0,
+        0.0,
+        lambda r: _dense_rank(D_COLD, "ArcadeDB (emb, fp32)"),
+        "dense cold p50 rank of 9, fp32 (prose: sixth)",
+    ),
+    (
+        "l3d.rank.cold.int8",
+        4.0,
+        0.0,
+        lambda r: _dense_rank(D_COLD, "ArcadeDB (emb, int8)"),
+        "dense cold p50 rank of 9, int8 (prose: fourth)",
+    ),
+    (
+        "l3d.rank.warm.int8",
+        2.0,
+        0.0,
+        lambda r: _dense_rank(D_WARM, "ArcadeDB (emb, int8)"),
+        "dense warm p50 rank of 9, int8 (prose: second, behind Chroma)",
+    ),
+    (
+        "l3d.rank.warm.fp32",
+        3.0,
+        0.0,
+        lambda r: _dense_rank(D_WARM, "ArcadeDB (emb, fp32)"),
+        "dense warm p50 rank of 9, fp32 (prose: third)",
+    ),
     # The deployment prose quoted 0.81 (the #5412 close-out figure) while T5
     # and f8 both said 0.723. Three places, two numbers, same quantity.
     #
@@ -1380,18 +1604,38 @@ CLAIMS = [
     # --- E3 durability and failover ---------------------------------------
     # Pinned late: these artifacts were on mini only, so this subsection was the
     # one part of the evaluation no gate could reach.
-    ("e3.recovery.median", 0.361, 0.0005, lambda r: e3("recovery", "recovery_s", "median"), "SIGKILL-during-ingest recovery, median of ten trials"),
+    (
+        "e3.recovery.median",
+        0.361,
+        0.0005,
+        lambda r: e3("recovery", "recovery_s", "median"),
+        "SIGKILL-during-ingest recovery, median of ten trials",
+    ),
     ("e3.recovery.min", 0.354, 0.0005, lambda r: e3("recovery", "recovery_s", "min"), "fastest of the ten"),
     ("e3.recovery.max", 0.375, 0.0005, lambda r: e3("recovery", "recovery_s", "max"), "slowest of the ten"),
     (
         "e3.recovery.trials",
         10.0,
         0.0,
-        lambda r: float(len([1 for _ in __import__("glob").glob(os.path.join(M.RESULTS, "e3_q17", "e3a_*trial*.json"))])),
+        lambda r: float(
+            len([1 for _ in __import__("glob").glob(os.path.join(M.RESULTS, "e3_q17", "e3a_*trial*.json"))])
+        ),
         "recovery trials, five under the default async WAL contract and five under per-commit flush; the paper states both halves",
     ),
-    ("e3.failover.election", 9.60, 0.01, lambda r: e3("failover", "election_s", "median"), "Raft election, median of five"),
-    ("e3.failover.overhead", 0.21, 0.01, lambda r: e3("failover", "client_overhead_s", "median"), "delay from a new leader to the first acknowledged write"),
+    (
+        "e3.failover.election",
+        9.60,
+        0.01,
+        lambda r: e3("failover", "election_s", "median"),
+        "Raft election, median of five",
+    ),
+    (
+        "e3.failover.overhead",
+        0.21,
+        0.01,
+        lambda r: e3("failover", "client_overhead_s", "median"),
+        "delay from a new leader to the first acknowledged write",
+    ),
     (
         "e3.failover.total",
         9.81,
@@ -1406,7 +1650,8 @@ CLAIMS = [
         5.0,
         0.0,
         lambda r: (
-            e3("failover", "no_acked_loss", "median") and float(len([1 for _ in __import__("glob").glob(os.path.join(M.RESULTS, "e3_q17", "e3b_*.json"))]))
+            e3("failover", "no_acked_loss", "median")
+            and float(len([1 for _ in __import__("glob").glob(os.path.join(M.RESULTS, "e3_q17", "e3b_*.json"))]))
         ),
         "failover trials in which no acknowledged write was lost; this is the correctness claim, the timing is secondary to it",
     ),
@@ -1429,7 +1674,9 @@ CLAIMS = [
         "mem.postgres.server_anon_gib",
         0.014,
         0.004,
-        lambda r: (lambda v: v / 1024 if v is not None else None)(_med_field("postgres", "l1", "medium", "oltp", "server_peak_anon_mib")),
+        lambda r: (lambda v: v / 1024 if v is not None else None)(
+            _med_field("postgres", "l1", "medium", "oltp", "server_peak_anon_mib")
+        ),
         "the PostgreSQL server's own anonymous set on the cell T2 prints; its "
         "buffer pool is shmem and its working set page cache, so anon sees "
         "neither at any shared_buffers setting",
@@ -1492,8 +1739,20 @@ CLAIMS = [
         "the one comparison that favours us, stated as ours-over-theirs so a regression moves it the same direction as the losses above",
     ),
     # --- graph memory, the column T3 grew on 2026-08-14 -------------------
-    ("l2.mem.arcade_sf10", 8.06, 0.02, lambda r: l2_peak_anon_gib("arcadedb_graph_embedded"), "peak anon GiB, SF10 OLTP; the paper rounds it to 8.1"),
-    ("l2.mem.neo4j_sf10", 12.93, 0.02, lambda r: l2_peak_anon_gib("neo4j_graph"), "Neo4j at the same cell; the 37% claim is this over ours"),
+    (
+        "l2.mem.arcade_sf10",
+        8.06,
+        0.02,
+        lambda r: l2_peak_anon_gib("arcadedb_graph_embedded"),
+        "peak anon GiB, SF10 OLTP; the paper rounds it to 8.1",
+    ),
+    (
+        "l2.mem.neo4j_sf10",
+        12.93,
+        0.02,
+        lambda r: l2_peak_anon_gib("neo4j_graph"),
+        "Neo4j at the same cell; the 37% claim is this over ours",
+    ),
     (
         "l2.mem.ladybug_sf10",
         0.365,
@@ -1530,9 +1789,27 @@ CLAIMS = [
     ("l4.native.q_global", 25.0, 0.1, lambda r: ts_arm("q_global_ms"), "12h aggregation on the native path"),
     ("l4.questdb.ingest", 432400, 500, lambda r: l4_median("ingest_pts_per_s", "questdb"), "QuestDB line protocol"),
     ("l4.duckdb.ingest", 1862000, 5e3, lambda r: l4_median("ingest_pts_per_s", "duckdb"), "DuckDB bulk ingest"),
-    ("l4.doc.q_global", 1696, 1.0, lambda r: l4_median("q_global_ms", "arcadedb"), "12h aggregation, document path (1.8 s)"),
-    ("l4.ratio.questdb", 4.32, 0.05, lambda r: ts_arm("ingest_pts_per_s") / l4_median("ingest_pts_per_s", "questdb"), "native vs QuestDB"),
-    ("l4.ratio.docpath", 46.4, 0.5, lambda r: ts_arm("ingest_pts_per_s") / l4_median("ingest_pts_per_s", "arcadedb"), "native vs our own document path"),
+    (
+        "l4.doc.q_global",
+        1696,
+        1.0,
+        lambda r: l4_median("q_global_ms", "arcadedb"),
+        "12h aggregation, document path (1.8 s)",
+    ),
+    (
+        "l4.ratio.questdb",
+        4.32,
+        0.05,
+        lambda r: ts_arm("ingest_pts_per_s") / l4_median("ingest_pts_per_s", "questdb"),
+        "native vs QuestDB",
+    ),
+    (
+        "l4.ratio.docpath",
+        46.4,
+        0.5,
+        lambda r: ts_arm("ingest_pts_per_s") / l4_median("ingest_pts_per_s", "arcadedb"),
+        "native vs our own document path",
+    ),
     (
         "l4.tentag.ingest_cost",
         2.0,
@@ -1540,8 +1817,20 @@ CLAIMS = [
         lambda r: _tentag("ingest_pts_per_s", 1) / _tentag("ingest_pts_per_s", 10),
         "ten-tag ingest cost, matched A/B (prose said 23x across experiments)",
     ),
-    ("l4.tentag.lastpoint_gain", 2.6, 0.05, lambda r: _tentag("q_last_ms", 1) / _tentag("q_last_ms", 10), "ten-tag last-point speedup, matched A/B"),
-    ("l4.ratio.duckdb", 1.00, 0.01, lambda r: l4_median("ingest_pts_per_s", "duckdb") / ts_arm("ingest_pts_per_s"), "DuckDB's remaining lead"),
+    (
+        "l4.tentag.lastpoint_gain",
+        2.6,
+        0.05,
+        lambda r: _tentag("q_last_ms", 1) / _tentag("q_last_ms", 10),
+        "ten-tag last-point speedup, matched A/B",
+    ),
+    (
+        "l4.ratio.duckdb",
+        1.00,
+        0.01,
+        lambda r: l4_median("ingest_pts_per_s", "duckdb") / ts_arm("ingest_pts_per_s"),
+        "DuckDB's remaining lead",
+    ),
     # Last-point had the paper claiming a win it did not have. The prose read
     # "It wins the operational lookup: 0.52 ms beats both specialists" in a
     # paragraph whose subject was the NATIVE engine, but 0.52 is the document
@@ -1554,14 +1843,39 @@ CLAIMS = [
     # (#5414/#5416), and on this line the unbounded form is FASTER than the
     # window it replaced (0.690 vs 0.940 ms), so carrying the window would
     # cost time and still need a footnote.
-    ("l4.native.q_last", 0.690, 0.05, lambda r: ts_arm("q_last_unbounded_ms"), "last point, NATIVE arm, unbounded (now beats both specialists)"),
-    ("l4.native.q_last_windowed", 0.860, 0.05, lambda r: ts_arm("q_last_ms"), "the retired recency window, kept as a claim so its loss stays visible"),
-    ("l4.doc.q_last", 0.43, 0.01, lambda r: l4_median("q_last_ms", "arcadedb"), "last point, document path (the row that beats both)"),
+    (
+        "l4.native.q_last",
+        0.690,
+        0.05,
+        lambda r: ts_arm("q_last_unbounded_ms"),
+        "last point, NATIVE arm, unbounded (now beats both specialists)",
+    ),
+    (
+        "l4.native.q_last_windowed",
+        0.860,
+        0.05,
+        lambda r: ts_arm("q_last_ms"),
+        "the retired recency window, kept as a claim so its loss stays visible",
+    ),
+    (
+        "l4.doc.q_last",
+        0.43,
+        0.01,
+        lambda r: l4_median("q_last_ms", "arcadedb"),
+        "last point, document path (the row that beats both)",
+    ),
     (
         "l4.rank.q_last_native",
         1.0,
         0.0,
-        lambda r: 1.0 + sum(1 for b in ("questdb", "duckdb") if (l4_median("q_last_ms", b) or float("inf")) < (ts_arm("q_last_unbounded_ms") or 0)),
+        lambda r: (
+            1.0
+            + sum(
+                1
+                for b in ("questdb", "duckdb")
+                if (l4_median("q_last_ms", b) or float("inf")) < (ts_arm("q_last_unbounded_ms") or 0)
+            )
+        ),
         "native last-point rank vs the two specialists (was 3 = last, now 1)",
     ),
     # 2.52 -> 2.49 with the post-fix server p50 (1.80 vs 1.82). The ratio is
@@ -1575,7 +1889,10 @@ CLAIMS = [
         "l3d.deployment_ratio",
         2.18,
         0.03,
-        lambda r: cell("t5_dense_ts.tex", "ArcadeDB (srv, fp32)", D_WARM) / cell("t5_dense_ts.tex", "ArcadeDB (emb, fp32)", D_WARM),
+        lambda r: (
+            cell("t5_dense_ts.tex", "ArcadeDB (srv, fp32)", D_WARM)
+            / cell("t5_dense_ts.tex", "ArcadeDB (emb, fp32)", D_WARM)
+        ),
         "dense transport ratio (prose, table and f8 must agree)",
     ),
     # The deployment decomposition, N=4 matched runs on the released engine.
@@ -1586,19 +1903,73 @@ CLAIMS = [
     # 46--326%. Shares above 100% mean the containerised arm measured FASTER
     # than the in-process one. The two terms are pinned separately instead,
     # because each is defensible on its own and the quotient is not.
-    ("e4.protocol_ms_100k", 70.2, 0.05, lambda r: e4_term_ms("protocol", 100000), "wire-format cost at 100k rows, ms; reproduces to 1% across 4 runs"),
-    ("e4.total_ms_100k", 78.2, 0.05, lambda r: e4_term_ms("total", 100000), "full embedded->containerised gap at 100k rows, ms"),
+    (
+        "e4.protocol_ms_100k",
+        70.2,
+        0.05,
+        lambda r: e4_term_ms("protocol", 100000),
+        "wire-format cost at 100k rows, ms; reproduces to 1% across 4 runs",
+    ),
+    (
+        "e4.total_ms_100k",
+        78.2,
+        0.05,
+        lambda r: e4_term_ms("total", 100000),
+        "full embedded->containerised gap at 100k rows, ms",
+    ),
     # --- the two prose numbers that had no artifact until 2026-08-10 -------
     # The sparse multi-pass paragraph. A range across ENGINES, so each bound is
     # gated separately; quoting only ArcadeDB's would hide that the point is
     # that nobody gains much.
-    ("l3s.multipass.small.max", 1.18, 0.02, lambda r: sparse_multipass("small", "max_gain"), "largest cold/warm gain by any engine at 1M"),
-    ("l3s.multipass.medium.max", 1.13, 0.02, lambda r: sparse_multipass("medium", "max_gain"), "largest cold/warm gain by any engine at 8.84M"),
-    ("l3s.multipass.medium.arcade", 1.04, 0.02, lambda r: sparse_multipass("medium", "arcade_gain"), "ArcadeDB's own gain at 8.84M, the smallest of the six"),
-    ("l3s.multipass.medium.elastic", 1.13, 0.02, lambda r: sparse_multipass("medium", "elastic_gain"), "Elasticsearch's gain at 8.84M, the largest of the six"),
-    ("l2.gav_ablated.friendage", 1213, 1, lambda r: gav_ablation("friend_age_by_city_mean_ms"), "friend-age WITHOUT the analytical view"),
-    ("l2.gav_ablated.samecity", 1196, 1, lambda r: gav_ablation("same_city_edges_mean_ms"), "same-city WITHOUT the analytical view"),
-    ("l2.gav_ablated.topdeg", 368, 1, lambda r: gav_ablation("top_degree_mean_ms"), "top-degree WITHOUT the analytical view; the 6.5x arm"),
+    (
+        "l3s.multipass.small.max",
+        1.18,
+        0.02,
+        lambda r: sparse_multipass("small", "max_gain"),
+        "largest cold/warm gain by any engine at 1M",
+    ),
+    (
+        "l3s.multipass.medium.max",
+        1.13,
+        0.02,
+        lambda r: sparse_multipass("medium", "max_gain"),
+        "largest cold/warm gain by any engine at 8.84M",
+    ),
+    (
+        "l3s.multipass.medium.arcade",
+        1.04,
+        0.02,
+        lambda r: sparse_multipass("medium", "arcade_gain"),
+        "ArcadeDB's own gain at 8.84M, the smallest of the six",
+    ),
+    (
+        "l3s.multipass.medium.elastic",
+        1.13,
+        0.02,
+        lambda r: sparse_multipass("medium", "elastic_gain"),
+        "Elasticsearch's gain at 8.84M, the largest of the six",
+    ),
+    (
+        "l2.gav_ablated.friendage",
+        1213,
+        1,
+        lambda r: gav_ablation("friend_age_by_city_mean_ms"),
+        "friend-age WITHOUT the analytical view",
+    ),
+    (
+        "l2.gav_ablated.samecity",
+        1196,
+        1,
+        lambda r: gav_ablation("same_city_edges_mean_ms"),
+        "same-city WITHOUT the analytical view",
+    ),
+    (
+        "l2.gav_ablated.topdeg",
+        368,
+        1,
+        lambda r: gav_ablation("top_degree_mean_ms"),
+        "top-degree WITHOUT the analytical view; the 6.5x arm",
+    ),
     # THE RATIOS THE PROJECT PAGE PRINTS. Named l2.page.* rather than page.*
     # because --lane filters on the id PREFIX: a page claim about l2 data that
     # does not start with the lane silently never runs under --lane l2, which is
@@ -1606,7 +1977,13 @@ CLAIMS = [
     # the ratios derived from them were not, so the page could publish "6.5x"
     # against data that had moved and nothing would disagree. Found by
     # page_prose_check.py, which walks the page's prose and asks this list.
-    ("l2.page.gav.speedup.topdeg", 6.5, 0.15, lambda r: gav_speedup(r, "top_degree_mean_ms"), 'the page\'s "worth 6.5x on top degree"'),
+    (
+        "l2.page.gav.speedup.topdeg",
+        6.5,
+        0.15,
+        lambda r: gav_speedup(r, "top_degree_mean_ms"),
+        'the page\'s "worth 6.5x on top degree"',
+    ),
     (
         "l2.page.gav.speedup.samecity",
         2.4,
@@ -1614,8 +1991,20 @@ CLAIMS = [
         lambda r: gav_speedup(r, "same_city_edges_mean_ms"),
         'the page\'s "about 2.4x on the other two"; same-city arm',
     ),
-    ("l1.ingest.perrow_500k", 67147, 1, lambda r: ingest_ab("serial_sql"), "per-row SQL at the matched 500k scale; reproduced the pre-release 67.3k"),
-    ("l1.ingest.bulk_500k", 201647, 1, lambda r: ingest_ab("insert_many"), "bindings' bulk insert API at 500k; was 177.1k before the re-measure"),
+    (
+        "l1.ingest.perrow_500k",
+        67147,
+        1,
+        lambda r: ingest_ab("serial_sql"),
+        "per-row SQL at the matched 500k scale; reproduced the pre-release 67.3k",
+    ),
+    (
+        "l1.ingest.bulk_500k",
+        201647,
+        1,
+        lambda r: ingest_ab("insert_many"),
+        "bindings' bulk insert API at 500k; was 177.1k before the re-measure",
+    ),
     # E2 atomicity. The trial COUNT is pinned alongside the outcome: the claim
     # this experiment used to publish was "5 of 5", and five trials cannot
     # carry it. If a future run quietly drops back to one trial per rep, the
@@ -1708,7 +2097,9 @@ def figures_fresh():
     used = set(_re.findall(r"\\includegraphics\[[^\]]*\]\{figures/([^}]+)\}", body))
     figdir = os.path.join(TABLES, "..", "figures")
     figs = [os.path.join(figdir, n + ".pdf") for n in sorted(used) if os.path.exists(os.path.join(figdir, n + ".pdf"))]
-    orphans = [os.path.basename(f) for f in _glob.glob(os.path.join(figdir, "*.pdf")) if os.path.basename(f)[:-4] not in used]
+    orphans = [
+        os.path.basename(f) for f in _glob.glob(os.path.join(figdir, "*.pdf")) if os.path.basename(f)[:-4] not in used
+    ]
     tabs = _glob.glob(os.path.join(TABLES, "*.tex"))
     if not figs or not tabs:
         print("=== figure freshness ===\n  (figures or tables missing; skipped)\n")
@@ -1924,7 +2315,10 @@ def main():
 
     # `checked` counts every claim the loop REACHED; an unchecked one was
     # reached and not verified, so it must not be reported as checked.
-    print(f"\n{checked - unchecked} claims checked, {bad} disagree" + (f", {unchecked} unchecked (their table lands with its stage)" if unchecked else ""))
+    print(
+        f"\n{checked - unchecked} claims checked, {bad} disagree"
+        + (f", {unchecked} unchecked (their table lands with its stage)" if unchecked else "")
+    )
     return 1 if bad else 0
 
 

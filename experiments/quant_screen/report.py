@@ -226,7 +226,11 @@ def main():
     P("# Vector quantization screen: recall at matched settings, A/A arm, counters (humemai/mmdbbench#106)")
     P("")
     if invalid:
-        P("**A/A INVALID** for " + ", ".join(f"{g[0]} {g[1]}" for g in invalid) + ". No difference between two arms of those (layer, dataset) groups is read.")
+        P(
+            "**A/A INVALID** for "
+            + ", ".join(f"{g[0]} {g[1]}" for g in invalid)
+            + ". No difference between two arms of those (layer, dataset) groups is read."
+        )
         for g in invalid:
             for r in aa_status[g]:
                 P(f"- {g[0]} {g[1]}: {r}")
@@ -302,7 +306,11 @@ def main():
                         hit = None
                         for e in efs:
                             kk = (e, rr)
-                            if kk in c.q["a"] and kk in c.q["b"] and all(c.q[r][kk].sum() / (10.0 * len(c.q[r][kk])) >= t for r in ("a", "b")):
+                            if (
+                                kk in c.q["a"]
+                                and kk in c.q["b"]
+                                and all(c.q[r][kk].sum() / (10.0 * len(c.q[r][kk])) >= t for r in ("a", "b"))
+                            ):
                                 hit = e
                                 break
                         outs.append("not reached" if hit is None else ("default" if hit == 0 else str(hit)))
@@ -320,9 +328,13 @@ def main():
                     f"| {k[2]} | {mb(index_bytes(c))} | {mb(avg(c, 'codes_bytes'))} | {mb(db)} | {'-' if heap is None else f'{heap:.0f}'} | {'-' if avg(c, 'vmhwm_mb') is None else f'{avg(c, "vmhwm_mb"):.0f}'} |"
                 )
             P("")
-            P(f"### {ly}: A/A arm, paired per-query recall difference b minus a (mean, interval at a family-wise 95%) at the settings with the largest |mean|")
+            P(
+                f"### {ly}: A/A arm, paired per-query recall difference b minus a (mean, interval at a family-wise 95%) at the settings with the largest |mean|"
+            )
             P("")
-            P("| arm | settings | max abs mean | settings whose interval excludes 0 | worst setting (ef, rerank): mean [lo, hi] | role |")
+            P(
+                "| arm | settings | max abs mean | settings whose interval excludes 0 | worst setting (ef, rerank): mean [lo, hi] | role |"
+            )
             P("|---|---|---|---|---|---|")
             for k in ks:
                 inf = aa_info[k]
@@ -366,7 +378,10 @@ def main():
         tables["missing"] = [list(m) for m in missing]
         tables["bad_lines"] = bad
         tables["cells"] = {
-            "|".join(k): dict(recall={f"{s[0]}|{s[1]}": recall_of(c, s) for s in settings(c)}, aa_worst=aa_info[k]["worst"]) for k, c in cells.items()
+            "|".join(k): dict(
+                recall={f"{s[0]}|{s[1]}": recall_of(c, s) for s in settings(c)}, aa_worst=aa_info[k]["worst"]
+            )
+            for k, c in cells.items()
         }
         json.dump(tables, open(a.json, "w"), indent=1)
     if bad:

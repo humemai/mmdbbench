@@ -82,7 +82,10 @@ def load():
             _wrap_native(mod)
             return mod
         errors.append(f"{name}: imported but is not the ArcadeDB package ({getattr(mod, '__file__', None)})")
-    raise ImportError("no ArcadeDB Python package: install arcadedb or arcadedb-jvm (or the older arcadedb-embedded); " + "; ".join(errors))
+    raise ImportError(
+        "no ArcadeDB Python package: install arcadedb or arcadedb-jvm (or the older arcadedb-embedded); "
+        + "; ".join(errors)
+    )
 
 
 def module_name():
@@ -180,7 +183,9 @@ def _wrap_native(mod):
 
         def wrapped(*a, __fn=fn, **kw):
             global _isolate_created
-            if not _isolate_created:  # the isolate takes its arguments once; a later call cannot change them (the JVM cannot restart either)
+            if (
+                not _isolate_created
+            ):  # the isolate takes its arguments once; a later call cannot change them (the JVM cannot restart either)
                 apply_native(kw.get("jvm_kwargs"))
                 _isolate_created = True
             return __fn(*a, **kw)

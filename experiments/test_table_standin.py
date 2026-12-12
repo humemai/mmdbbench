@@ -30,7 +30,11 @@ def test_span_is_whole_years_or_months():
 
 def test_qgen_text_writes_the_interval_and_the_row_limit_as_qgen_does_and_the_rules_fold_it_back():
     t = st.qgen_text(4, Q4)
-    assert "o_orderdate >= date '1993-07-01'" in t and "date '1993-07-01' + interval '3' month" in t and "where rownum <= 100;" in t
+    assert (
+        "o_orderdate >= date '1993-07-01'" in t
+        and "date '1993-07-01' + interval '3' month" in t
+        and "where rownum <= 100;" in t
+    )
     q = tpch.apply_form([x for x in t.split(";") if x.strip()][:1], "interval-precision+fold-date-arith")[0]
     assert "'1993-07-01'" in q and "'1993-10-01'" in q and "interval" not in q
 

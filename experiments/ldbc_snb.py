@@ -77,7 +77,9 @@ SCALE_DIR = {"sf1full": "sf1"}
 # the query-driven subset MessageCorpus loads, not every file in the tarball:
 # 7 vertex labels (3,163,871 ids) and 14 edge streams (13,581,644 pairs). The
 # lane refuses a shortfall the same way it refuses a short person load.
-FULL_NETWORK_COUNTS = {"sf1full": {"msg_vertices": 3_163_871, "msg_edges": 13_581_644, "persons": 9_892, "knows": 180_623}}
+FULL_NETWORK_COUNTS = {
+    "sf1full": {"msg_vertices": 3_163_871, "msg_edges": 13_581_644, "persons": 9_892, "knows": 180_623}
+}
 
 _CORPUS_PERSONS = {}
 

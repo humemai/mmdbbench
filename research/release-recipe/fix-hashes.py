@@ -25,7 +25,9 @@ sub(
         ("sha256 `af0da66f12c5...`", f"sha256 `{P}...`"),
     ],
 )
-sub("checklist-part8.md", [("(commit `e528027c9e`, `pr-lane-fix.patch`)", "(commit `57733affc4`, `pr-lane-fix.patch`)")])
+sub(
+    "checklist-part8.md", [("(commit `e528027c9e`, `pr-lane-fix.patch`)", "(commit `57733affc4`, `pr-lane-fix.patch`)")]
+)
 sub(
     "checklist-part6.md",
     [

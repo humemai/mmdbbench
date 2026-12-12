@@ -191,7 +191,11 @@ def query_checks(db, adapter, corpus, queries, gt, nlists, nprobe_default, dim, 
             "numpy_exact_vs_gt": score(np_gt[qi], g),
         }
         if not skip_aql:
-            exact = aql_one(db, f"FOR d IN {COL} LET s = L2_DISTANCE(d.{FIELD}, @q) SORT s LIMIT @k RETURN {{vid: d.vid, s: s}}", {"q": q.tolist(), "k": K})
+            exact = aql_one(
+                db,
+                f"FOR d IN {COL} LET s = L2_DISTANCE(d.{FIELD}, @q) SORT s LIMIT @k RETURN {{vid: d.vid, s: s}}",
+                {"q": q.tolist(), "k": K},
+            )
             rec["aql_exact_no_index"] = [int(r["vid"]) for r in exact]
             rec["aql_exact_dists"] = [float(r["s"]) ** 2 for r in exact]
             rec["aql_exact_vs_gt"] = score(rec["aql_exact_no_index"], g)
@@ -217,7 +221,10 @@ def run_probe(adapter, corpus, queries, gt, dim, host, port, nq=5, nsamples=10, 
     emit(counts(db, n, dim), sink)
     emit(samples(db, corpus, n, nsamples), sink)
     vec_ix, all_ix = index_definition(host, port)
-    emit({"check": "indexes", "vector_indexes": vec_ix, "all_index_types": sorted({ix.get("type") for ix in all_ix})}, sink)
+    emit(
+        {"check": "indexes", "vector_indexes": vec_ix, "all_index_types": sorted({ix.get("type") for ix in all_ix})},
+        sink,
+    )
     nlists = None
     nprobe_default = None
     if vec_ix:
@@ -230,7 +237,9 @@ def run_probe(adapter, corpus, queries, gt, dim, host, port, nq=5, nsamples=10, 
     if not nlists:
         emit({"check": "abort", "reason": "no vector index reported and the adapter built none"}, sink)
         return sink
-    for rec in query_checks(db, adapter, corpus, queries[:nq], gt[:nq], int(nlists), int(nprobe_default), dim, skip_aql):
+    for rec in query_checks(
+        db, adapter, corpus, queries[:nq], gt[:nq], int(nlists), int(nprobe_default), dim, skip_aql
+    ):
         emit(rec, sink)
     summary = {
         "check": "summary",
@@ -239,13 +248,30 @@ def run_probe(adapter, corpus, queries, gt, dim, host, port, nq=5, nsamples=10, 
         "nlists": int(nlists),
         "nprobe_default": int(nprobe_default),
         "mean_recall_index_all_lists": float(
-            np.mean([r["index_all_lists_vs_gt"] for r in sink if r.get("check") == "query" and "index_all_lists_vs_gt" in r] or [float("nan")])
+            np.mean(
+                [r["index_all_lists_vs_gt"] for r in sink if r.get("check") == "query" and "index_all_lists_vs_gt" in r]
+                or [float("nan")]
+            )
         ),
         "mean_recall_index_default": float(
-            np.mean([r["index_default_nprobe_vs_gt"] for r in sink if r.get("check") == "query" and "index_default_nprobe_vs_gt" in r] or [float("nan")])
+            np.mean(
+                [
+                    r["index_default_nprobe_vs_gt"]
+                    for r in sink
+                    if r.get("check") == "query" and "index_default_nprobe_vs_gt" in r
+                ]
+                or [float("nan")]
+            )
         ),
-        "mean_recall_aql_exact": float(np.mean([r["aql_exact_vs_gt"] for r in sink if r.get("check") == "query" and "aql_exact_vs_gt" in r] or [float("nan")])),
-        "mean_recall_numpy_exact": float(np.mean([r["numpy_exact_vs_gt"] for r in sink if r.get("check") == "query"] or [float("nan")])),
+        "mean_recall_aql_exact": float(
+            np.mean(
+                [r["aql_exact_vs_gt"] for r in sink if r.get("check") == "query" and "aql_exact_vs_gt" in r]
+                or [float("nan")]
+            )
+        ),
+        "mean_recall_numpy_exact": float(
+            np.mean([r["numpy_exact_vs_gt"] for r in sink if r.get("check") == "query"] or [float("nan")])
+        ),
     }
     emit(summary, sink)
     return sink
@@ -268,7 +294,15 @@ def main():
     have = db.has_collection(COL) and db.collection(COL).count() > 0
     if have:
         b.cl, b.db, b.version = cl, db, ver
-        emit({"check": "load", "loaded_here": False, "engine_version": ver, "note": "collection already present; the adapter's build() was not run"}, sink)
+        emit(
+            {
+                "check": "load",
+                "loaded_here": False,
+                "engine_version": ver,
+                "note": "collection already present; the adapter's build() was not run",
+            },
+            sink,
+        )
         build_s = None
     else:
         arango_common.close(cl)

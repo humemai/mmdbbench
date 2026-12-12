@@ -40,9 +40,25 @@ def cell_list(backends, scale):
         for w in OLTP_READ:
             cells.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": "-"})
         for w in OLTP_WRITE:
-            cells.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": engines.CLASS_BOUNDED})
+            cells.append(
+                {
+                    "backend": b,
+                    "lane": LANE_OLTP,
+                    "scale": scale,
+                    "workload": w,
+                    "durability_class": engines.CLASS_BOUNDED,
+                }
+            )
             if w == CHECK_WORKLOAD and has_check_cell(b, scale):
-                cells.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": engines.CLASS_STRICT})
+                cells.append(
+                    {
+                        "backend": b,
+                        "lane": LANE_OLTP,
+                        "scale": scale,
+                        "workload": w,
+                        "durability_class": engines.CLASS_STRICT,
+                    }
+                )
     return cells
 
 
@@ -89,7 +105,15 @@ def durability_check(backend, cpus, work, commits=300, log=print):
         base = os.path.join(work, "run", f"dur-{backend}-{cls}")
         shutil.rmtree(base, ignore_errors=True)
         r = subprocess.run(
-            ["nice", "-n", "19", sys.executable, "-I", "-c", READ_CHILD.format(paths=paths, backend=backend, cls=cls, run_dir=base + "-read")],
+            [
+                "nice",
+                "-n",
+                "19",
+                sys.executable,
+                "-I",
+                "-c",
+                READ_CHILD.format(paths=paths, backend=backend, cls=cls, run_dir=base + "-read"),
+            ],
             capture_output=True,
             text=True,
         )
@@ -103,9 +127,16 @@ def durability_check(backend, cpus, work, commits=300, log=print):
             return {"status": "not run", "reason": ("the read-back child failed: " + r.stderr[-400:]).strip()}
         got = json.loads(lines[-1])
         counted = bc.count_sync_calls(
-            SYNC_CHILD.format(paths=paths, backend=backend, cls=cls, run_dir=base + "-traced", n=commits), commits, base + "-trace", cpus=cpus
+            SYNC_CHILD.format(paths=paths, backend=backend, cls=cls, run_dir=base + "-traced", n=commits),
+            commits,
+            base + "-trace",
+            cpus=cpus,
         )
-        check = bc.sync_check_for(cls_of.DESIGN_ROW, cls, counted["calls"], counted["commits"]) if "calls" in counted else {"class": cls, **counted}
+        check = (
+            bc.sync_check_for(cls_of.DESIGN_ROW, cls, counted["calls"], counted["commits"])
+            if "calls" in counted
+            else {"class": cls, **counted}
+        )
         out[cls] = dict(got, sync_count=counted, sync_check=check)
         log(
             backend,
@@ -129,7 +160,9 @@ def has_check_cell(backend, scale):
 
 def is_write(cell):
     """A cell works on its own copy of the store when it writes, and Q15 does: it creates and drops a view."""
-    return (cell["lane"] == LANE_OLTP and cell["workload"] in OLTP_WRITE) or (cell["lane"] == LANE_OLAP and cell["workload"] == "q15")
+    return (cell["lane"] == LANE_OLTP and cell["workload"] in OLTP_WRITE) or (
+        cell["lane"] == LANE_OLAP and cell["workload"] == "q15"
+    )
 
 
 def family(cell):
@@ -235,7 +268,9 @@ class Cov:
             cur, now = _cpu_busy(), time.time()
             dt = max(now - self.prev_t, 1e-6)
             self.foreign.append(sum(cur.get(c, 0) - self.prev.get(c, 0) for c in cur if c not in self.claim) / hz / dt)
-            if self.snap is not None:  # the second after a sample above the registered limit: who used the cpus outside the claim
+            if (
+                self.snap is not None
+            ):  # the second after a sample above the registered limit: who used the cpus outside the claim
                 t_snap, snap = self.snap
                 self.top.append(top_foreign(snap, _proc_busy(), self.claim, hz, now - t_snap))
                 self.snap = None
@@ -343,7 +378,13 @@ def state(eng):
     o = eng.fetch("SELECT count(*), sum(o_orderkey), sum(o_totalprice) FROM orders")[0]
     c = eng.fetch("SELECT sum(c_acctbal) FROM customer")[0]
     ln_ = eng.fetch("SELECT count(*) FROM lineitem")[0]
-    return {"orders": float(o[0]), "okey_sum": float(o[1] or 0), "ototal": float(o[2] or 0), "cacct": float(c[0] or 0), "lineitem": float(ln_[0])}
+    return {
+        "orders": float(o[0]),
+        "okey_sum": float(o[1] or 0),
+        "ototal": float(o[2] or 0),
+        "cacct": float(c[0] or 0),
+        "lineitem": float(ln_[0]),
+    }
 
 
 def _close(a, b, tol=0.01):
@@ -366,7 +407,9 @@ def transaction(eng):
         if eng.has_txn:
             try:
                 eng.rollback()
-            except Exception as e:  # the failure that is being raised stays the one to raise; `rollback_check` reads this
+            except (
+                Exception
+            ) as e:  # the failure that is being raised stays the one to raise; `rollback_check` reads this
                 eng.rollback_error = f"{type(e).__name__}: {e}"[:300]
         raise
     eng.commit()
@@ -396,7 +439,9 @@ def rollback_check(eng, ws):
     eng.rollback_error = None
 
     def failing(sql, params=()):
-        if sql.lstrip().upper().startswith(("BEGIN", "COMMIT", "ROLLBACK")):  # a class that sends them through `exec` (SQL engines)
+        if (
+            sql.lstrip().upper().startswith(("BEGIN", "COMMIT", "ROLLBACK"))
+        ):  # a class that sends them through `exec` (SQL engines)
             return real(sql, params)
         calls.append(sql)
         if len(calls) == 2:
@@ -411,8 +456,14 @@ def rollback_check(eng, ws):
         pass
     finally:
         del eng.exec  # back to the class's own method
-    if getattr(eng, "rollback_error", None):  # the rollback request failed: the state reads below may not see the open transaction's write
-        return {"status": "error", "error": "the rollback request failed: " + eng.rollback_error, "writes_sent": len(calls)}
+    if getattr(
+        eng, "rollback_error", None
+    ):  # the rollback request failed: the state reads below may not see the open transaction's write
+        return {
+            "status": "error",
+            "error": "the rollback request failed: " + eng.rollback_error,
+            "writes_sent": len(calls),
+        }
     after = state(eng)
     same = all(_close(after[k], before[k]) for k in before)
     out = {
@@ -427,7 +478,10 @@ def rollback_check(eng, ws):
         # a class that sends its writes in ONE request at `commit` (SurrealDB) never sends the first write when the client-side failure comes first: it also lets the SERVER fail the second write
         out["server_side"] = server(x)
         if out["server_side"]["status"] != "ok":
-            out.update(status="error", error="after a failure of the second write on the server: " + out["server_side"]["error"])
+            out.update(
+                status="error",
+                error="after a failure of the second write on the server: " + out["server_side"]["error"],
+            )
     return out
 
 
@@ -456,11 +510,15 @@ def run_oltp(eng, cell, ws, row):
         total = time.perf_counter() - t0
         after = state(eng)
         if w == "tpch_rf1":
-            ok = after["orders"] == before["orders"] + len(sets) and after["lineitem"] == before["lineitem"] + sum(len(x[1]) for x in sets)
+            ok = after["orders"] == before["orders"] + len(sets) and after["lineitem"] == before["lineitem"] + sum(
+                len(x[1]) for x in sets
+            )
         else:
             left = eng.fetch(f"SELECT count(*) FROM lineitem WHERE l_orderkey IN ({_in_list(sets)})")[0][0]
             ok = after["orders"] == before["orders"] - len(sets) and left == 0
-        row.update({"ops": len(sets), "total_s": total, "metrics": {"total_s": total}, "answer_ok": ok, "answer_note": note})
+        row.update(
+            {"ops": len(sets), "total_s": total, "metrics": {"total_s": total}, "answer_ok": ok, "answer_note": note}
+        )
         return row
     warm, timed = ws[w]
 
@@ -496,7 +554,9 @@ def run_oltp(eng, cell, ws, row):
     if w == "point_read":
         ok = all_ok
     elif w == "insert":
-        ok = after["orders"] == before["orders"] + n and after["okey_sum"] == before["okey_sum"] + sum(key(x) for x in warm + timed)
+        ok = after["orders"] == before["orders"] + n and after["okey_sum"] == before["okey_sum"] + sum(
+            key(x) for x in warm + timed
+        )
     elif w == "update":
         ok = _close(after["cacct"], before["cacct"] + n)
     elif w == "delete":
@@ -533,7 +593,14 @@ def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir,
             n = int(cell["workload"][1:])
             f = forms.get(cell["workload"], {})
             if not f.get("form"):
-                row.update({"outcome": f.get("outcome", "not run"), "error": f.get("error", "no form was qualified"), "tried": f.get("tried"), "metrics": {}})
+                row.update(
+                    {
+                        "outcome": f.get("outcome", "not run"),
+                        "error": f.get("error", "no form was qualified"),
+                        "tried": f.get("tried"),
+                        "metrics": {},
+                    }
+                )
             else:
                 ref, src = reference(n, answers_dir, ref_dir)
                 row.update({"form": f["form"], "reference": src})
@@ -551,7 +618,14 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
     """The part of a run every lane family shares: covariates, open, settings read-back, the cell's own `body(row, on_cap)`, errors as results, stats,
     close and the row. `body` fills `row` (outcome, metrics, exec_t0) and may call `on_cap(now)` for the watchdog. Used by experiments/document_lanes too."""
     row = dict(cell)
-    row.update({"harness": harness or core.HARNESS, "ts_utc": core.now_utc(), "durability_class": cell["durability_class"], "pid": os.getpid()})
+    row.update(
+        {
+            "harness": harness or core.HARNESS,
+            "ts_utc": core.now_utc(),
+            "durability_class": cell["durability_class"],
+            "pid": os.getpid(),
+        }
+    )
     cell_class = cell["durability_class"]
     cov = Cov(claim_cpus)
     cov.start()

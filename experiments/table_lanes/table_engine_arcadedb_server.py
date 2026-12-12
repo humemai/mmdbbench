@@ -31,7 +31,10 @@ import uuid
 import table_engines as tl
 import table_tpch as tpch
 
-IMAGE = os.environ.get("TABLELANES_ARCADEDB_IMAGE", "arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035")
+IMAGE = os.environ.get(
+    "TABLELANES_ARCADEDB_IMAGE",
+    "arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035",
+)
 USER, PASSWORD = "root", "tablelanes-local-only"
 ARCADE_DB = "tpch"
 BATCH = 1000
@@ -98,10 +101,18 @@ class ArcadeServerEngine(tl.Engine):
 
     # ------------------------------------------------------------ HTTP
     def _http(self, path, body, method="POST", session=False, want_headers=False):
-        headers = {"Content-Type": "application/json", "Authorization": "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()}
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode(),
+        }
         if session and self.sid:
             headers["arcadedb-session-id"] = self.sid
-        req = urllib.request.Request(self.url_ + path, data=json.dumps(body).encode() if body is not None else None, method=method, headers=headers)
+        req = urllib.request.Request(
+            self.url_ + path,
+            data=json.dumps(body).encode() if body is not None else None,
+            method=method,
+            headers=headers,
+        )
         try:
             with urllib.request.urlopen(req, timeout=3600) as r:
                 raw, got = r.read(), r.headers
@@ -111,7 +122,9 @@ class ArcadeServerEngine(tl.Engine):
         return (out, got) if want_headers else out
 
     def run(self, sql, params=None, language="sql"):
-        return self._http(f"/api/v1/command/{ARCADE_DB}", {"language": language, "command": sql, "params": params or {}}, session=True).get("result", [])
+        return self._http(
+            f"/api/v1/command/{ARCADE_DB}", {"language": language, "command": sql, "params": params or {}}, session=True
+        ).get("result", [])
 
     def server_command(self, command):
         self._http("/api/v1/server", {"command": command})
@@ -170,7 +183,10 @@ class ArcadeServerEngine(tl.Engine):
             except Exception:
                 pass
             if time.time() > deadline:
-                raise RuntimeError("the ArcadeDB server did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                raise RuntimeError(
+                    "the ArcadeDB server did not start: "
+                    + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                )
             time.sleep(0.5)
 
     def _stop_container(self):
@@ -199,7 +215,9 @@ class ArcadeServerEngine(tl.Engine):
                 batch, n = [], 0
 
                 def flush(rows):
-                    script = "BEGIN;\n" + "\n".join(f"INSERT INTO {t} CONTENT {json.dumps(r)};" for r in rows) + "\nCOMMIT;"
+                    script = (
+                        "BEGIN;\n" + "\n".join(f"INSERT INTO {t} CONTENT {json.dumps(r)};" for r in rows) + "\nCOMMIT;"
+                    )
                     self.run(script, language="sqlscript")
 
                 for row in tpch.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):

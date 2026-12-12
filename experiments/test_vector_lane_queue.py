@@ -25,7 +25,10 @@ def jobs_of(cells, per=1):
     return {
         "n_workers": 2,
         "needed": {c: per for c in cells},
-        "jobs": [{"job": f"q{i}", "cell": c, "rep": r, "block": 1} for i, (c, r) in enumerate((c, r) for r in range(1, per + 1) for c in cells)],
+        "jobs": [
+            {"job": f"q{i}", "cell": c, "rep": r, "block": 1}
+            for i, (c, r) in enumerate((c, r) for r in range(1, per + 1) for c in cells)
+        ],
     }
 
 
@@ -65,7 +68,19 @@ def test_every_run_is_logged_with_its_worker_overlaps_and_busy_share(tmp_path):
 
     out, recs = run(tmp_path, q, argv_for)
     assert len(recs) >= 4 and {r["worker"] for r in recs} == {0, 1} and {r["cpus"] for r in recs} == {"0-1", "2-3"}
-    assert {"job", "cell", "cpus", "start", "end", "rc", "overlaps", "busy_fraction", "foreign_busy_cores", "gate_passed", "need_mb"} <= set(recs[0])
+    assert {
+        "job",
+        "cell",
+        "cpus",
+        "start",
+        "end",
+        "rc",
+        "overlaps",
+        "busy_fraction",
+        "foreign_busy_cores",
+        "gate_passed",
+        "need_mb",
+    } <= set(recs[0])
     by = {}
     for r in recs:
         by.setdefault(r["cell"], r)  # the first run of each cell, before any top-up
@@ -79,7 +94,11 @@ def test_no_row_makes_a_run_invalid(tmp_path):
     out, _ = run(tmp_path, q, lambda job: [sys.executable, "-c", "pass"], rows=lambda: [])
     assert out["short"] == {"x/d1": 1, "y/d2": 1} and all(r["invalid_reason"] == "no row" for r in out["records"])
     # three runs invalid for their own reason: no more runs of that cell; the other cell then has no neighbour to run beside, so the pass gives up on it
-    assert out["broken"] and all(v == ["no row"] * 3 for v in out["broken"].values()) and set(out["broken"]) | set(out["stopped"]) == {"x/d1", "y/d2"}
+    assert (
+        out["broken"]
+        and all(v == ["no row"] * 3 for v in out["broken"].values())
+        and set(out["broken"]) | set(out["stopped"]) == {"x/d1", "y/d2"}
+    )
 
 
 def test_each_cell_gets_its_worker_environment_and_cpus(tmp_path):
@@ -91,7 +110,9 @@ def test_each_cell_gets_its_worker_environment_and_cpus(tmp_path):
     q = jobs_of(["x/d1", "y/d2"])
     run(tmp_path, q, lambda job: [sys.executable, "-c", code])
     lines = sorted(set(out_file.read_text().split("\n")) - {""})
-    assert {"q0 0 0-1 data", "q1 1 2-3 data"} <= set(lines)  # a run that lost its neighbour is topped up, so there can be more lines
+    assert {"q0 0 0-1 data", "q1 1 2-3 data"} <= set(
+        lines
+    )  # a run that lost its neighbour is topped up, so there can be more lines
 
 
 def test_verdict_command_reads_rows_by_queue_cell_and_skips_stand_in_rows_and_runs_with_idle_workers(tmp_path, capsys):
@@ -122,17 +143,30 @@ def test_verdict_command_reads_rows_by_queue_cell_and_skips_stand_in_rows_and_ru
     ]
     jobs += [{"job": "q91", "cell": "pgvector/wiki768", "rep": 6, "block": 2}]
     rows = [row(i, f"q{i}", f=1.0 + 0.001 * i) for i in range(1, 6)]
-    rows += [row(i, f"a{i}", f=1.0 + 0.001 * i, cell=ctl) for i in range(1, 6)] + [row(i, f"b{i}", f=1.0 + 0.001 * i, cell=ctl) for i in range(1, 6)]
+    rows += [row(i, f"a{i}", f=1.0 + 0.001 * i, cell=ctl) for i in range(1, 6)] + [
+        row(i, f"b{i}", f=1.0 + 0.001 * i, cell=ctl) for i in range(1, 6)
+    ]
     rows += [row(1, "q90", role="standin", f=9.0), row(6, "q91", f=9.0)]
-    plog = [{"job": j["job"], "cell": j["cell"], "busy_fraction": 1.0, "foreign_busy_cores": 0.0} for j in jobs if j["job"] != "q91"]
-    plog += [{"job": "q91", "cell": "pgvector/wiki768", "busy_fraction": 0.5, "foreign_busy_cores": 0.0}]  # not all workers busy: not data
+    plog = [
+        {"job": j["job"], "cell": j["cell"], "busy_fraction": 1.0, "foreign_busy_cores": 0.0}
+        for j in jobs
+        if j["job"] != "q91"
+    ]
+    plog += [
+        {"job": "q91", "cell": "pgvector/wiki768", "busy_fraction": 0.5, "foreign_busy_cores": 0.0}
+    ]  # not all workers busy: not data
     (tmp_path / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     (tmp_path / "queue.jsonl").write_text("".join(json.dumps(r) + "\n" for r in plog))
     (tmp_path / "queue.json").write_text(json.dumps({"jobs": jobs, "control": {"cell": ctl, "copy": copy}}))
     assert cli.main(["verdict", "--out-dir", str(tmp_path)]) == 0
     out = json.loads(capsys.readouterr().out)
     cell = out["cells"]["pgvector/wiki768"]
-    assert cell["n"] == 5 and cell["attempts"] == 6 and out["cells"][copy]["n"] == 5 and out["aa_control"]["verdict"] == "PASS"
+    assert (
+        cell["n"] == 5
+        and cell["attempts"] == 6
+        and out["cells"][copy]["n"] == 5
+        and out["aa_control"]["verdict"] == "PASS"
+    )
 
 
 def test_verdict_reads_top_up_jobs_from_the_logged_records(tmp_path, capsys):
@@ -159,10 +193,15 @@ def test_verdict_reads_top_up_jobs_from_the_logged_records(tmp_path, capsys):
         }
 
     ids = ["q1", "q2", "q3", "q4", "t1-000"]  # the fifth valid run is a top-up job that the first queue never had
-    plog = [{"job": j, "cell": "pgvector/wiki768", "busy_fraction": 1.0, "foreign_busy_cores": 0.0, "start": float(i)} for i, j in enumerate(ids)]
+    plog = [
+        {"job": j, "cell": "pgvector/wiki768", "busy_fraction": 1.0, "foreign_busy_cores": 0.0, "start": float(i)}
+        for i, j in enumerate(ids)
+    ]
     (tmp_path / "rows.jsonl").write_text("".join(json.dumps(row(j)) + "\n" for j in ids))
     (tmp_path / "queue.jsonl").write_text("".join(json.dumps(r) + "\n" for r in plog))
-    (tmp_path / "queue.json").write_text(json.dumps({"jobs": [{"job": "q1", "cell": "pgvector/wiki768"}], "control": {"cell": ctl, "copy": copy}}))
+    (tmp_path / "queue.json").write_text(
+        json.dumps({"jobs": [{"job": "q1", "cell": "pgvector/wiki768"}], "control": {"cell": ctl, "copy": copy}})
+    )
     (tmp_path / "result.json").write_text(json.dumps({"short": {}, "broken": {"x/y": ["a", "b", "c"]}, "stopped": {}}))
     assert cli.main(["verdict", "--out-dir", str(tmp_path)]) == 0
     out = json.loads(capsys.readouterr().out)
@@ -215,6 +254,8 @@ def test_study_script_parses_and_names_every_phase():
     with tempfile.TemporaryDirectory() as d:
         copy = shutil.copy(path, d)
         res = subprocess.run(
-            ["bash", copy], env={"PATH": os.environ["PATH"], "MMDB_DATA": "/nonexistent", "OUT": "bogus", "HOME": "/nonexistent-home"}, capture_output=True
+            ["bash", copy],
+            env={"PATH": os.environ["PATH"], "MMDB_DATA": "/nonexistent", "OUT": "bogus", "HOME": "/nonexistent-home"},
+            capture_output=True,
         )
     assert res.returncode == 2 and b"unknown phase" in res.stderr

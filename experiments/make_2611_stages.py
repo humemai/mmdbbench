@@ -169,7 +169,10 @@ SCALE_ENV = {
 OVERLAY_ENV = {"l3s": "BENCH_DRIVER_OUT_FMT=sp_{label}_{scale}.json"}
 # THE NATIVE CHAIN'S OVERLAY FILES carry the build in their name (and every pass carries engine_backend), so the two builds of one pin
 # share one directory without one chain overwriting the other: mp_fp32_native_b1.json beside mp_fp32_b1.json (arm_identity.py, export_web).
-OVERLAY_ENV_NATIVE = {"l3s": "BENCH_DRIVER_OUT_FMT=sp_{label}_native_{scale}.json", "l3d": "BENCH_DRIVER_OUT_FMT=mp_{label}_native_b{rep}.json"}
+OVERLAY_ENV_NATIVE = {
+    "l3s": "BENCH_DRIVER_OUT_FMT=sp_{label}_native_{scale}.json",
+    "l3d": "BENCH_DRIVER_OUT_FMT=mp_{label}_native_b{rep}.json",
+}
 CHAIN_BUILD = ""  # "native" while generating the native chain (set by main from the pinned wheel), else ""
 
 
@@ -180,7 +183,11 @@ def overlay_env(lane):
 def served_arcadedb_arms():
     """The served ArcadeDB arms (a client_server topology). Both chains run them (#222): the JVM chain on the Docker JVM server image, the
     native chain on upstream's native server image, each arm once per chain."""
-    return sorted(b for b in runner.BACKENDS if engine_of(b) == "arcadedb" and runner.BACKENDS[b].get("topology") == "client_server")
+    return sorted(
+        b
+        for b in runner.BACKENDS
+        if engine_of(b) == "arcadedb" and runner.BACKENDS[b].get("topology") == "client_server"
+    )
 
 
 def build_less_served_arms():
@@ -228,13 +235,17 @@ def _strict_workloads():
     for node in tree.body:
         if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "WRITE_CELLS":
             return {tuple(p) for p in ast.literal_eval(node.value)}
-    raise SystemExit("fairness_check.WRITE_CELLS not found: the stage generator cannot tell which cells need both durability classes")
+    raise SystemExit(
+        "fairness_check.WRITE_CELLS not found: the stage generator cannot tell which cells need both durability classes"
+    )
 
 
 STRICT_WORKLOADS = _strict_workloads()
 
 # Guards a lane's stage adds to the template's own (shell, run before the first cell).
-_LDBC = ['[ -d "$HOME/bench-data/ldbc/sf1" ] && [ -d "$HOME/bench-data/ldbc/sf10" ] || { say \'$ID ABORT: ldbc sf1/sf10 missing\'; exit 1; }']
+_LDBC = [
+    '[ -d "$HOME/bench-data/ldbc/sf1" ] && [ -d "$HOME/bench-data/ldbc/sf10" ] || { say \'$ID ABORT: ldbc sf1/sf10 missing\'; exit 1; }'
+]
 _LDBC_FULL = [
     'grep -q "sf1full" ldbc_snb.py || { say "$ID ABORT: no sf1full tier"; exit 1; }',
     "python3 -c \"import graph_common as G, sys; sys.exit(0 if G.tier_excluded('sf1full','lsqb_q6') else 1)\""
@@ -250,7 +261,9 @@ _E2 = [
     " sys.exit(0 if v.get('e2_500k')==500000 else 1)\""
     ' || { say "$ID ABORT: e2_500k is not 500k products"; exit 1; }'
 ]
-_TPCH = ["ls \"$HOME\"/bench-data/tpch/sf10_lineitem.parquet >/dev/null 2>&1 || { say '$ID ABORT: tpch sf10 parquet missing'; exit 1; }"]
+_TPCH = [
+    "ls \"$HOME\"/bench-data/tpch/sf10_lineitem.parquet >/dev/null 2>&1 || { say '$ID ABORT: tpch sf10 parquet missing'; exit 1; }"
+]
 # BENCH_TS_SETTLE_S: the served ArcadeDB time-series aggregate only sees SEALED data, so for ~58 s after an ingest returns it
 # answers with whole hours missing (BUGS F68). The settle is applied outside the ingest timer to EVERY backend and recorded
 # on the row.
@@ -273,10 +286,37 @@ _GAV_OFF = {"arcadedb_graph_embedded": ["BENCH_GAV=0"], "arcadedb_graph_server":
 STATIC_STAGES = [
     ("qRA", "graph INTERACTIVE at both sizes, both durability classes", "l2", ["oltp"], ["sf1", "sf10"], _LDBC, {}, []),
     ("qRB", "graph ANALYTICS on the full SF1 network", "l2", ["olap"], ["sf1full"], _LDBC_FULL, _GAV_OFF, []),
-    ("qRC", "cross-model at both sizes, both durability classes", "e2", ["hybrid", "atomicity"], ["e2", "e2_500k"], _E2, {}, []),
+    (
+        "qRC",
+        "cross-model at both sizes, both durability classes",
+        "e2",
+        ["hybrid", "atomicity"],
+        ["e2", "e2_500k"],
+        _E2,
+        {},
+        [],
+    ),
     ("qRD", "documents, both tables, at both sizes", "l1tpc", ["oltp", "olap"], ["tpch1", "tpch10"], _TPCH, {}, []),
-    ("qRE", "dense vector at both sizes, with the multipass overlay", "l3d", ["search"], ["small", "deep10m"], [], {}, []),
-    ("qRF", "sparse vector at three sizes, with the second pass", "l3s", ["search"], ["tiny", "small", "medium"], [], {}, _SPARSE_ENV),
+    (
+        "qRE",
+        "dense vector at both sizes, with the multipass overlay",
+        "l3d",
+        ["search"],
+        ["small", "deep10m"],
+        [],
+        {},
+        [],
+    ),
+    (
+        "qRF",
+        "sparse vector at three sizes, with the second pass",
+        "l3s",
+        ["search"],
+        ["tiny", "small", "medium"],
+        [],
+        {},
+        _SPARSE_ENV,
+    ),
     ("qRG", "time series at both sizes", "l4", ["ingest"], ["ts100", "ts1000"], _TS, {}, ["BENCH_TS_SETTLE_S=90"]),
     (
         "qRH",
@@ -341,7 +381,12 @@ FINAL_LANES = ("restart", "e4")
 # sizes: one stage with every arm at every scale would run an arm at another model's tier, which the lane refuses at run time. The arms and the sizes
 # are READ from the lane by ast (the generator runs on the bench host and must not import the lane's modules), never typed a second time. Each model
 # takes the guards of the lane whose loader it uses (documents l1tpc, graph l2, dense l3d, time series l4).
-RESTART_MODELS = (("docs", "documents (TPC-H)", _TPCH), ("graph", "graph (LDBC SNB)", _LDBC), ("dense", "dense vectors", []), ("ts", "time series (TSBS)", _TS))
+RESTART_MODELS = (
+    ("docs", "documents (TPC-H)", _TPCH),
+    ("graph", "graph (LDBC SNB)", _LDBC),
+    ("dense", "dense vectors", []),
+    ("ts", "time series (TSBS)", _TS),
+)
 
 
 def _restart_tables():
@@ -352,7 +397,9 @@ def _restart_tables():
         if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") in ("MODEL", "MODEL_SCALES"):
             found[node.targets[0].id] = ast.literal_eval(node.value)
     if len(found) != 2:
-        raise SystemExit("l6_restart.MODEL or l6_restart.MODEL_SCALES not found: the stage generator cannot tell which sizes each restart arm runs at")
+        raise SystemExit(
+            "l6_restart.MODEL or l6_restart.MODEL_SCALES not found: the stage generator cannot tell which sizes each restart arm runs at"
+        )
     return found["MODEL"], {m: {s for s in sc if s != "micro"} for m, sc in found["MODEL_SCALES"].items()}
 
 
@@ -365,9 +412,22 @@ def _final_stages(last_id):
         arms = [b for b in runner.LANES["restart"][1] if model_of.get(b) == model]
         scales = sorted(tiers[model], key=lambda s: (_SC.SIZE_CLASS.get(("restart", s)) != "small", s))
         sid = _next_id(sid)
-        out.append((sid, f"server restart, {what}, at both sizes", "restart", ["restart"], scales, list(guards), {}, [], arms))
+        out.append(
+            (sid, f"server restart, {what}, at both sizes", "restart", ["restart"], scales, list(guards), {}, [], arms)
+        )
     sid = _next_id(sid)
-    out.append((sid, "E4 deployment decomposition: embedded, in-process server, separate container", "e4", ["decomp"], ["e2"], [], {}, []))
+    out.append(
+        (
+            sid,
+            "E4 deployment decomposition: embedded, in-process server, separate container",
+            "e4",
+            ["decomp"],
+            ["e2"],
+            [],
+            {},
+            [],
+        )
+    )
     return out
 
 
@@ -417,7 +477,11 @@ def restart_model_problems(stages):
     """What is wrong with the restart stages of `stages`: a registered arm that l6_restart.MODEL has no model for, and an arm staged at a size of another
     model than its own (the lane refuses it at run time: it would measure the wrong data under its name, and the cell would fail after its container started)."""
     model_of, tiers = _restart_tables()
-    out = [f"restart/{b}: registered in runner.LANES, and l6_restart.MODEL has no model for it" for b in runner.LANES["restart"][1] if b not in model_of]
+    out = [
+        f"restart/{b}: registered in runner.LANES, and l6_restart.MODEL has no model for it"
+        for b in runner.LANES["restart"][1]
+        if b not in model_of
+    ]
     for spec in stages:
         if spec[2] != "restart":
             continue
@@ -437,9 +501,16 @@ def check_coverage(stages=None):
     Returns (problems, excluded lanes with reasons, per-lane arm counts)."""
     stages = ALL_STAGES if stages is None else stages
     page = _page_lanes()
-    for lane, (wl, _reader) in DIRECTORY_TABLES.items():  # a page table that is a directory of artifacts has no _TABLE_LANE entry, and still needs its stage
+    for (
+        lane,
+        (wl, _reader),
+    ) in (
+        DIRECTORY_TABLES.items()
+    ):  # a page table that is a directory of artifacts has no _TABLE_LANE entry, and still needs its stage
         page[lane] = None if page.get(lane, {wl}) is None else page.get(lane, set()) | {wl}
-    ours = {s[2] for s in STATIC_STAGES} | set(FINAL_LANES)  # the restart lane and the e4 lane are this generator's: no silent exclusion
+    ours = {s[2] for s in STATIC_STAGES} | set(
+        FINAL_LANES
+    )  # the restart lane and the e4 lane are this generator's: no silent exclusion
     seen = collections.Counter()
     stage_wls = collections.defaultdict(set)
     problems = []
@@ -454,11 +525,17 @@ def check_coverage(stages=None):
                 cfg = runner.ARM_RUNS.get(be, {}).get(lane)
                 for sc in spec[4] if cfg else []:
                     if sc not in cfg["scales"]:
-                        problems.append(f"{lane}/{wl}/{be}: staged at {sc}, outside runner.ARM_RUNS' sizes {cfg['scales']}")
+                        problems.append(
+                            f"{lane}/{wl}/{be}: staged at {sc}, outside runner.ARM_RUNS' sizes {cfg['scales']}"
+                        )
                 if cfg and cfg.get("reps") and f"REPS={cfg['reps']}" not in (spec[7] if len(spec) > 7 else []):
-                    problems.append(f"{lane}/{wl}/{be}: staged without REPS={cfg['reps']}, the repetitions runner.ARM_RUNS declares")
+                    problems.append(
+                        f"{lane}/{wl}/{be}: staged without REPS={cfg['reps']}, the repetitions runner.ARM_RUNS declares"
+                    )
                 if cfg and cfg.get("durability") and (spec[9] if len(spec) > 9 else None) != cfg["durability"]:
-                    problems.append(f"{lane}/{wl}/{be}: staged for both durability classes, runner.ARM_RUNS declares {cfg['durability']} only")
+                    problems.append(
+                        f"{lane}/{wl}/{be}: staged for both durability classes, runner.ARM_RUNS declares {cfg['durability']} only"
+                    )
     problems += directory_table_problems() + restart_model_problems(stages)
     excluded, counts = [], {}
     for lane, spec_l in runner.LANES.items():
@@ -567,15 +644,30 @@ ENGINES = collections.OrderedDict(
         ("surrealdb", ("SurrealDB, embedded and served", ("surrealdb",))),
         ("arangodb", ("ArangoDB", ("arangodb",))),
         ("memgraph", ("Memgraph", ("memgraph",))),
-        ("postgresql", ("PostgreSQL with pgvector, AGE and TimescaleDB, and plain PostgreSQL", ("postgres", "pgvector", "pgage", "pg_age", "timescaledb"))),
+        (
+            "postgresql",
+            (
+                "PostgreSQL with pgvector, AGE and TimescaleDB, and plain PostgreSQL",
+                ("postgres", "pgvector", "pgage", "pg_age", "timescaledb"),
+            ),
+        ),
         ("mongodb", ("MongoDB with MongoDB Search", ("mongodb",))),
         ("duckdb", ("DuckDB with VSS and DuckPGQ", ("duckdb", "duckpgq"))),
         ("sqlite", ("SQLite with sqlite-vec", ("sqlite",))),
         ("qdrant-neo4j", ("the composed Qdrant plus Neo4j stack", ("composed_qdrant_neo4j",))),
-        ("composed-embedded", ("the composed embedded stack: SQLite, LanceDB and LadybugDB in one process (cross-model only)", ("composed_embedded",))),
+        (
+            "composed-embedded",
+            (
+                "the composed embedded stack: SQLite, LanceDB and LadybugDB in one process (cross-model only)",
+                ("composed_embedded",),
+            ),
+        ),
         ("neo4j", ("Neo4j on its own: graph and dense", ("neo4j_graph", "neo4j_dense"))),
         ("qdrant", ("Qdrant on its own: dense, and sparse on the second list", ("qdrant_dense", "qdrant_sparse"))),
-        ("redis", ("Redis 8: dense (Query Engine), documents (JSON + FT.AGGREGATE), time series (TimeSeries)", ("redis_",))),
+        (
+            "redis",
+            ("Redis 8: dense (Query Engine), documents (JSON + FT.AGGREGATE), time series (TimeSeries)", ("redis_",)),
+        ),
         ("cratedb", ("CrateDB 6.4: documents analytics (TPC-H), dense, time series", ("cratedb_",))),
         ("ladybug", ("LadybugDB, embedded graph and vector, on every lane it supports", ("ladybug",))),
     ]
@@ -615,10 +707,10 @@ DROP_NEO4J_MEMGRAPH_DENSE = "neo4j-memgraph-dense"
 DROP_QUANTIZED_DENSE = "quantized-dense"
 DROP_ORDER = (DROP_SECOND_LIST, DROP_NEO4J_MEMGRAPH_DENSE, DROP_QUANTIZED_DENSE)  # the paper-2611 profile's drops
 DROP_NOCOMPACT_SPARSE = "nocompact-sparse"  # the final-small profile's own (humemai/mmdbbench#136)
-DROP_FINAL_LANES = (
-    "final-pass-lanes"  # the lanes only `--profile final-small` stages (FINAL_LANES, #137); no profile lists it in `drops`: drop_reason derives it
-)
-DROP_ORDER_ALL = DROP_ORDER + (DROP_NOCOMPACT_SPARSE,)  # every reason a profile may name, in the order drop_reason tries them
+DROP_FINAL_LANES = "final-pass-lanes"  # the lanes only `--profile final-small` stages (FINAL_LANES, #137); no profile lists it in `drops`: drop_reason derives it
+DROP_ORDER_ALL = DROP_ORDER + (
+    DROP_NOCOMPACT_SPARSE,
+)  # every reason a profile may name, in the order drop_reason tries them
 # the lane whose arms a drop names (the second list names whole lanes, so it has no entry)
 DROP_LANE = {DROP_NEO4J_MEMGRAPH_DENSE: "l3d", DROP_QUANTIZED_DENSE: "l3d", DROP_NOCOMPACT_SPARSE: "l3s"}
 DROP_WHY = {
@@ -636,7 +728,11 @@ PROFILES = {
         "target_reps": TARGET_REPS,
         "doc": "core lanes only, fp32 dense only, no Neo4j or Memgraph dense cell, target N=3 (the n=4 and n=5 passes are dropped)",
     },
-    "full": {"drops": (), "target_reps": DEFAULT_REPS, "doc": "the whole subset: the second list with --second-list, every dense precision"},
+    "full": {
+        "drops": (),
+        "target_reps": DEFAULT_REPS,
+        "doc": "the whole subset: the second list with --second-list, every dense precision",
+    },
     # THE FINAL PROFILE (humemai/mmdbbench#136, for the rerun of #114): the lanes of `full` with the second list (sparse, time series, lifecycle), less
     # the arms no page table prints, at the small sizes only. It carries its sizes and its second list: --sizes all with it is refused (resolve_sizes).
     "final-small": {
@@ -698,7 +794,11 @@ def profile_skip(profile):
     runner.LANES (subset engines only), so a newly registered int8 arm is dropped without anyone typing its name. The second list drops the sparse
     lane whole, so it names no arm here (the paper-2611 profile's skip is the dense arms alone, as it was)."""
     dense = tuple(b for b in runner.LANES["l3d"][1] if engine_of(b) and drop_reason(profile, "l3d", b) is not None)
-    sparse = tuple(b for b in runner.LANES["l3s"][1] if engine_of(b) and drop_reason(profile, "l3s", b) not in (None, DROP_SECOND_LIST))
+    sparse = tuple(
+        b
+        for b in runner.LANES["l3s"][1]
+        if engine_of(b) and drop_reason(profile, "l3s", b) not in (None, DROP_SECOND_LIST)
+    )
     return dense + sparse
 
 
@@ -748,13 +848,19 @@ def profile_problems(profile, stages, label=""):
         # the native chain runs the embedded half of the pair only: the served arm is the JVM chain's (served_arcadedb_arms)
         want = set(ARCADEDB_FP32_DENSE) - (set(build_less_served_arms()) if CHAIN_BUILD == "native" else set())
         if dense and dense != want:
-            out.append(f"{tag}ArcadeDB's dense arms are {sorted(dense)}, expected exactly its fp32 {'arm' if len(want) == 1 else 'pair'} {sorted(want)}")
+            out.append(
+                f"{tag}ArcadeDB's dense arms are {sorted(dense)}, expected exactly its fp32 {'arm' if len(want) == 1 else 'pair'} {sorted(want)}"
+            )
     if DROP_NOCOMPACT_SPARSE in drops:
         sparse = {b for st in stages if st[2] == "l3s" for b in stage_backends(st) if engine_of(b) == "arcadedb"}
-        want = {b for b in runner.LANES["l3s"][1] if engine_of(b) == "arcadedb" and drop_reason(profile, "l3s", b) is None}
+        want = {
+            b for b in runner.LANES["l3s"][1] if engine_of(b) == "arcadedb" and drop_reason(profile, "l3s", b) is None
+        }
         want -= set(build_less_served_arms()) if CHAIN_BUILD == "native" else set()
         if sparse and sparse != want:
-            out.append(f"{tag}ArcadeDB's sparse arms are {sorted(sparse)}, expected exactly {sorted(want)} (every arm but the nocompact ablation)")
+            out.append(
+                f"{tag}ArcadeDB's sparse arms are {sorted(sparse)}, expected exactly {sorted(want)} (every arm but the nocompact ablation)"
+            )
     for why in drops:
         if why == DROP_SECOND_LIST:
             continue
@@ -762,10 +868,16 @@ def profile_problems(profile, stages, label=""):
         if not any(drop_reason(profile, home, b) == why for b in runner.LANES[home][1] if engine_of(b)):
             out.append(f"{tag}the {why} drop matches no registered subset arm: the rule is stale")
     for b in profile_skip(profile):
-        home = next(ln_ for ln_ in ("l3d", "l3s") if b in runner.LANES[ln_][1] and drop_reason(profile, ln_, b) not in (None, DROP_SECOND_LIST))
+        home = next(
+            ln_
+            for ln_ in ("l3d", "l3s")
+            if b in runner.LANES[ln_][1] and drop_reason(profile, ln_, b) not in (None, DROP_SECOND_LIST)
+        )
         elsewhere = [ln_ for ln_, spec in runner.LANES.items() if ln_ != home and b in spec[1]]
         if elsewhere:
-            out.append(f"{tag}{b} is dropped from the {home} lane by name but is also registered in {elsewhere}, which the arm-name skip would drop too")
+            out.append(
+                f"{tag}{b} is dropped from the {home} lane by name but is also registered in {elsewhere}, which the arm-name skip would drop too"
+            )
     out += [f"{tag}{p}" for p in size_problems(stages, PROFILES[profile].get("sizes", "all"))]
     return out
 
@@ -778,7 +890,11 @@ def profile_report(profile):
         if why not in cells:
             continue
         cs = cells[why]
-        what = ", ".join(sorted({c.lane for c in cs})) + " lanes" if why == DROP_SECOND_LIST else ", ".join(sorted({c.backend for c in cs}))
+        what = (
+            ", ".join(sorted({c.lane for c in cs})) + " lanes"
+            if why == DROP_SECOND_LIST
+            else ", ".join(sorted({c.backend for c in cs}))
+        )
         out.append(f"  dropped {len(cs):3} lane cells/pass  {why}: {what}")
         out.append(f"      why: {DROP_WHY[why]}")
     return out
@@ -803,7 +919,9 @@ def scale_kept(lane, scale, sizes="all"):
         return True
     cls = scale_class(lane, scale)
     if cls is None:
-        raise SystemExit(f"REFUSING --sizes {sizes}: {lane}/{scale} has no class in size_classes.SIZE_CLASS (small, large or extra): classify it there first")
+        raise SystemExit(
+            f"REFUSING --sizes {sizes}: {lane}/{scale} has no class in size_classes.SIZE_CLASS (small, large or extra): classify it there first"
+        )
     return cls in SIZE_KEEPS[sizes]
 
 
@@ -812,7 +930,9 @@ def resolve_sizes(profile, sizes):
     a chain of the final pass that ran the large sizes too would spend days of the one machine on cells the pass does not take."""
     own = PROFILES[profile].get("sizes")
     if own and sizes not in (None, own):
-        raise SystemExit(f"REFUSING: --sizes {sizes} with --profile {profile}: that profile is the {own}-size pass. Leave --sizes out or give --sizes {own}")
+        raise SystemExit(
+            f"REFUSING: --sizes {sizes} with --profile {profile}: that profile is the {own}-size pass. Leave --sizes out or give --sizes {own}"
+        )
     return own or sizes or "all"
 
 
@@ -836,7 +956,9 @@ def size_problems(stages, sizes="all"):
             if cls is None:
                 out.append(f"{st[0]}: runs {lane}/{sc}, which has no class in size_classes.SIZE_CLASS")
             elif cls not in SIZE_KEEPS[sizes]:
-                out.append(f"{st[0]}: runs {lane}/{sc}, a {cls} size, but --sizes {sizes} keeps the {' and '.join(SIZE_KEEPS[sizes])} classes")
+                out.append(
+                    f"{st[0]}: runs {lane}/{sc}, a {cls} size, but --sizes {sizes} keeps the {' and '.join(SIZE_KEEPS[sizes])} classes"
+                )
     return out
 
 
@@ -858,8 +980,14 @@ def size_report(sizes, lanes=()):
 # (BIGGEST: Memgraph's deep10m dense cells, SurrealDB's documents at tpch1, the full SF1 network's analytics) run last of
 # all, in stages of their own, where they are easiest to drop if time runs short. Splitting changes the stage boundaries
 # only: stage_problems proves the cells are the same.
-LARGE_SCALES = runner.LARGE_SCALES  # one definition: runner.build_jobs reads it too (the PostgreSQL-wire twin runs at the small tier only)
-BIGGEST = (("l3d", ("memgraph_dense",), ("deep10m",)), ("l1tpc", ("surrealdb_tpc",), ("tpch1",)), ("l2", None, ("sf1full",)))
+LARGE_SCALES = (
+    runner.LARGE_SCALES
+)  # one definition: runner.build_jobs reads it too (the PostgreSQL-wire twin runs at the small tier only)
+BIGGEST = (
+    ("l3d", ("memgraph_dense",), ("deep10m",)),
+    ("l1tpc", ("surrealdb_tpc",), ("tpch1",)),
+    ("l2", None, ("sf1full",)),
+)
 SECOND_ORDER = ("lifecycle", "l3s", "l4")
 
 
@@ -891,7 +1019,18 @@ ENGINE_PRIORITY = (
 # TimescaleDB. An engine of ENGINES in neither is a decision this table forces (arm_problems); an arm that still has no tier
 # runs after Tier 2 (TIER_REST), "everything else later".
 TIER_ENGINES = {
-    1: ("arcadedb", "surrealdb", "arangodb", "postgresql", "mongodb", "qdrant-neo4j", "composed-embedded", "duckdb", "sqlite", "ladybug"),
+    1: (
+        "arcadedb",
+        "surrealdb",
+        "arangodb",
+        "postgresql",
+        "mongodb",
+        "qdrant-neo4j",
+        "composed-embedded",
+        "duckdb",
+        "sqlite",
+        "ladybug",
+    ),
     2: ("memgraph", "neo4j", "qdrant", "redis", "cratedb"),
 }
 # An arm that sits in a different tier than its engine. TimescaleDB is an arm of the `postgresql` engine here (it completes
@@ -965,7 +1104,9 @@ def tier_table_problems():
             out.append(f"engine {eng} is in {n} tiers of TIER_ENGINES, expected exactly 1")
     known = set(ENGINES) | set(ENGINE_PRIORITY)
     for t, engines in TIER_ENGINES.items():
-        out += [f"tier {t} names {e}, which is neither in ENGINES nor in ENGINE_PRIORITY" for e in engines if e not in known]
+        out += [
+            f"tier {t} names {e}, which is neither in ENGINES nor in ENGINE_PRIORITY" for e in engines if e not in known
+        ]
     return out
 
 
@@ -982,7 +1123,11 @@ def parse_engines(text, mode):
     if wrong:
         raise SystemExit(
             f"REFUSING: {', '.join(wrong)} does not run in the {mode} mode ("
-            + ("ArcadeDB runs only with --arcadedb-release" if mode == "comparators" else "--arcadedb-release runs ArcadeDB alone")
+            + (
+                "ArcadeDB runs only with --arcadedb-release"
+                if mode == "comparators"
+                else "--arcadedb-release runs ArcadeDB alone"
+            )
             + ")"
         )
     return names
@@ -993,7 +1138,9 @@ def parse_lanes(text, second_list, profile=None):
     never asked for by accident; without one (or with `full`) the second list needs --second-list. A profile that carries the final pass's lanes
     (final-small) has them by default, and no other profile takes them by name either."""
     if profile and second_list and drop_reason(profile, SECOND_LANES[0], "") == DROP_SECOND_LIST:
-        raise SystemExit(f"REFUSING: --second-list: the {profile} profile drops the second list, {DROP_WHY[DROP_SECOND_LIST]}; --profile full has it")
+        raise SystemExit(
+            f"REFUSING: --second-list: the {profile} profile drops the second list, {DROP_WHY[DROP_SECOND_LIST]}; --profile full has it"
+        )
     final = bool(profile) and bool(PROFILES[profile].get("final_lanes"))
     if not text:
         return list(CORE_LANES + (SECOND_LANES if second_list else ()) + (FINAL_LANES if final else ()))
@@ -1046,7 +1193,9 @@ def subset_specs(engines, lanes, order="biggest-last", skip=(), tiers=False, siz
         scales = [x for x in s[4] if scale_kept(s[2], x, sizes)]
         if not scales:
             continue
-        title = s[1] + (f" ({sizes} sizes only)" if len(scales) < len(s[4]) else "")  # a title that says "both sizes" must not hide what the filter left out
+        title = s[1] + (
+            f" ({sizes} sizes only)" if len(scales) < len(s[4]) else ""
+        )  # a title that says "both sizes" must not hide what the filter left out
         for t in sorted({tier_of(b) for b in bes}) if tiers else [None]:
             part = [b for b in bes if t is None or tier_of(b) == t]
             base.append(_piece(s, title, part, scales))
@@ -1054,7 +1203,9 @@ def subset_specs(engines, lanes, order="biggest-last", skip=(), tiers=False, siz
         return sorted(base, key=stage_tier) if tiers else base  # stable: the table order inside a tier
     pieces = []  # (block, tier, index, spec)
     for i, s in enumerate(base):
-        block = 0 if s[2] in CORE_LANES else 1 + (SECOND_ORDER + FINAL_LANES).index(s[2])  # the final pass's lanes run after the second list
+        block = (
+            0 if s[2] in CORE_LANES else 1 + (SECOND_ORDER + FINAL_LANES).index(s[2])
+        )  # the final pass's lanes run after the second list
         small = [x for x in s[4] if x not in LARGE_SCALES]
         large = [x for x in s[4] if x in LARGE_SCALES]
         parts = [(0, small, " (small tier)" if large and small else ""), (1, large, " (large tier)" if small else "")]
@@ -1137,7 +1288,9 @@ def instrument_problems(env=None):
 
 
 _BACKENDS = re.compile(r'^BACKENDS="([^"]*)"', re.M)
-_CELL_LABEL = re.compile(r'^[ \t]*run_(?:cell|overlay) "([A-Za-z0-9]+)/([A-Za-z0-9_]+)/', re.M)  # the `<lane>/<scale>/...` label of a cell call
+_CELL_LABEL = re.compile(
+    r'^[ \t]*run_(?:cell|overlay) "([A-Za-z0-9]+)/([A-Za-z0-9_]+)/', re.M
+)  # the `<lane>/<scale>/...` label of a cell call
 
 
 _NATIVE_WHEEL = re.compile(r"dist/arcadedb-\d")
@@ -1169,7 +1322,9 @@ def chain_served_problems(*dirs):
                 builds.add(_chain_of(text))
             lane = re.search(r"--lanes (\w+) ", text)
             for b in served_arcadedb_in(text):
-                if b not in build_less_served_arms():  # the JVM-only arms (image defaults, e4) belong to the JVM chain alone
+                if (
+                    b not in build_less_served_arms()
+                ):  # the JVM-only arms (image defaults, e4) belong to the JVM chain alone
                     counts[(b, lane.group(1) if lane else "?")] += 1
         if len(builds) > 1:
             out.append(f"{d} mixes native and JVM stage scripts: one chain, one build")
@@ -1206,7 +1361,9 @@ def lint_draft(text, name, engines=None, profile=None, sizes=None):
         out.append(f"{name}: writes a rows file that is not runs_page_<pin>{ROWS_SUFFIX}.jsonl")
     first_abort = text.find("$ID ABORT")
     if first_abort >= 0 and not 0 <= text.find('ALL-DONE" >> "$S"\' EXIT') < first_abort:
-        out.append(f"{name}: a guard can ABORT before the ALL-DONE trap is set, which strands every stage waiting on this one")
+        out.append(
+            f"{name}: a guard can ABORT before the ALL-DONE trap is set, which strands every stage waiting on this one"
+        )
     m = _BACKENDS.search(text)
     if not m:
         out.append(f"{name}: no BACKENDS line")
@@ -1219,7 +1376,9 @@ def lint_draft(text, name, engines=None, profile=None, sizes=None):
             want_build = f'BENCH_SERVER_BUILD="{"native" if native_chain else "jvm"}"'
             other = "jvm" if native_chain else "native"
             if f'BENCH_SERVER_BUILD="{other}"' in text or (not native_chain and "ARCADEDB_NATIVE_SERVER_IMAGE" in text):
-                out.append(f"{name}: a {'native' if native_chain else 'JVM'}-build chain runs the {other} build's server arm")
+                out.append(
+                    f"{name}: a {'native' if native_chain else 'JVM'}-build chain runs the {other} build's server arm"
+                )
             if native_chain and served_arcadedb_in(text):
                 for needle, what in (
                     (want_build, "BENCH_SERVER_BUILD for its own build"),
@@ -1240,7 +1399,9 @@ def lint_draft(text, name, engines=None, profile=None, sizes=None):
             if arcade and needle not in text:
                 out.append(f"{name}: runs an ArcadeDB arm but has no guard for {what}")
             if not arcade and needle in text:
-                out.append(f"{name}: runs no ArcadeDB arm but guards {what}, so a host still on the previous release aborts it")
+                out.append(
+                    f"{name}: runs no ArcadeDB arm but guards {what}, so a host still on the previous release aborts it"
+                )
         if arcade and "ABORT: no " + GO_ARCADEDB_MARKER not in text:
             out.append(f"{name}: runs an ArcadeDB arm but has no {go_tag()} gate")
         if not arcade and go_tag() in text:
@@ -1294,7 +1455,11 @@ def done_ids(prefix, status_file):
     rx = re.compile(re.escape(prefix) + r"\d+")
     with open(status_file, encoding="utf-8", errors="replace") as fh:
         return sorted(
-            {ln[: -len(" ALL-DONE")] for ln in (line.rstrip("\n") for line in fh) if ln.endswith(" ALL-DONE") and rx.fullmatch(ln[: -len(" ALL-DONE")])}
+            {
+                ln[: -len(" ALL-DONE")]
+                for ln in (line.rstrip("\n") for line in fh)
+                if ln.endswith(" ALL-DONE") and rx.fullmatch(ln[: -len(" ALL-DONE")])
+            }
         )
 
 
@@ -1366,7 +1531,11 @@ def lint_drafts(directory, engines=None, status_file=None, profile=None, sizes=N
             if not got or got[-1][:2] != (t_, p_):
                 got.append((t_, p_, name))
         reps = max(n for *_, n in seq)
-        want = [kp for kp in schedule_order({t_ for _, t_, _, _ in seq}, reps) if any(t_ == kp[0] and p_ == kp[1] for _, t_, p_, _ in seq)]
+        want = [
+            kp
+            for kp in schedule_order({t_ for _, t_, _, _ in seq}, reps)
+            if any(t_ == kp[0] and p_ == kp[1] for _, t_, p_, _ in seq)
+        ]
         if [g[:2] for g in got] != want:
             k = next((i for i, (g, w) in enumerate(zip(got, want)) if g[:2] != w), min(len(got), len(want)))
             at = got[k][2] if k < len(got) else seq[-1][0]
@@ -1391,7 +1560,10 @@ def _comparator_pins(backends):
         pins = {
             k: d[k]
             for k in ("image", "server_image")
-            if isinstance(d.get(k), str) and "@sha256:" in d[k] and not d[k].startswith("dbbench:") and not be.startswith("arcadedb")
+            if isinstance(d.get(k), str)
+            and "@sha256:" in d[k]
+            and not d[k].startswith("dbbench:")
+            and not be.startswith("arcadedb")
         }
         if pins:
             out[be] = pins
@@ -1523,7 +1695,11 @@ def apply_cap_rule(body, lane, backends, workloads, data=None):
                 dur = "--durability strict" if cls == "strict" else ""
                 lines.append(f'CENSORED_AT["{be}|{wl}|{dur}"]="{at}"')
         head = (
-            ("# CAP RULE, seeded from pass 1 (cap_rule_2610.json): arms already censored at a smaller scale of this lane\n" + "\n".join(lines) + "\n")
+            (
+                "# CAP RULE, seeded from pass 1 (cap_rule_2610.json): arms already censored at a smaller scale of this lane\n"
+                + "\n".join(lines)
+                + "\n"
+            )
             if lines
             else ""
         )
@@ -1602,7 +1778,9 @@ fi
 PAIR_IMAGE="$ARCADEDB_SERVER_IMAGE" ./verify_pair_c25.sh "$SHA" >> "$S" 2>&1 || {{ say "$ID ABORT: pair unverified at the pin"; exit 1; }}
 """
 
-COMPARATOR_POST_CHECKS = "# (no ArcadeDB arm in this stage: dbbench:arcadedb and the pair are not checked, see ARCADE_PRE_BUILD)"
+COMPARATOR_POST_CHECKS = (
+    "# (no ArcadeDB arm in this stage: dbbench:arcadedb and the pair are not checked, see ARCADE_PRE_BUILD)"
+)
 
 
 def has_arcadedb_arm(backends):
@@ -1622,9 +1800,7 @@ def has_arcadedb_arm(backends):
 STAGE_REPO_ENV = "BENCH_STAGE_REPO"
 DEFAULT_STAGE_REPO = "$HOME/repos/humemai/mmdbbench"
 _STAGE_REPO_OK = re.compile(r"^[A-Za-z0-9_./~${}-]+$")
-BINDINGS_DEFAULT = (
-    "BINDINGS_REPO=${BINDINGS_REPO:-$REPO}; export BINDINGS_REPO"  # a value for HEAD.format and PAIR.format, which do not re-read it: single braces
-)
+BINDINGS_DEFAULT = "BINDINGS_REPO=${BINDINGS_REPO:-$REPO}; export BINDINGS_REPO"  # a value for HEAD.format and PAIR.format, which do not re-read it: single braces
 
 
 def stage_repo(env=None):
@@ -2015,7 +2191,9 @@ def rep_helpers(repstate_dir=""):
     if not repstate_dir:
         return text
     if text.count(REPSTATE_DEFAULT_LINE) != 1:
-        raise SystemExit(f"generator drift: {REPSTATE_DEFAULT_LINE!r} is in REP_HELPERS {text.count(REPSTATE_DEFAULT_LINE)}x, expected 1")
+        raise SystemExit(
+            f"generator drift: {REPSTATE_DEFAULT_LINE!r} is in REP_HELPERS {text.count(REPSTATE_DEFAULT_LINE)}x, expected 1"
+        )
     return text.replace(REPSTATE_DEFAULT_LINE, REPSTATE_DIR_LINES.replace("@DIR@", repstate_dir))
 
 
@@ -2083,7 +2261,10 @@ NATIVE_VERIFY = 'bash ./verify_native_server_image.sh "$ARCADEDB_NATIVE_SERVER_I
 
 def _pair_part(text, pins, params):
     out = text.format(
-        wheel_name=pins["wheel_name"], wheel_sha256=pins["wheel_sha256"], server_image=pins["ARCADEDB_SERVER_IMAGE"], jpype_version=params["jpype_version"]
+        wheel_name=pins["wheel_name"],
+        wheel_sha256=pins["wheel_sha256"],
+        server_image=pins["ARCADEDB_SERVER_IMAGE"],
+        jpype_version=params["jpype_version"],
     )
     # A native-wheel chain also pins upstream's native server image, and says which build its server arms are (#222). Only that chain's text
     # changes: the JVM chain, and a chain of an old wheel, are emitted byte for byte as before.
@@ -2129,7 +2310,11 @@ def stage_script(idx, total, spec, after, pins, params):
         scales=list(scales),
         scale_list=" ".join(scales),
         guards="\n".join(guards) + ("\n" if guards else ""),
-        stage_env=("export " + " ".join(stage_env) if stage_env else "# (this lane's in-script defaults are what the frozen rows ran)"),
+        stage_env=(
+            "export " + " ".join(stage_env)
+            if stage_env
+            else "# (this lane's in-script defaults are what the frozen rows ran)"
+        ),
         backends=" ".join(backends),
         images=" ".join(_images_for(backends)),
         # ONE SHAPE FOR BOTH CASES: an empty string is a valid word the loop skips, a comment is a bash syntax error
@@ -2228,7 +2413,9 @@ def pass_plan(stages, reps, tiers=False):
     prefix = re.match(r"^(\D+)", stages[0][0]).group(1)
     runs = [(s, p, key(s)) for k, p in schedule_order(groups, reps) for s in groups[k] if stage_reps(s, reps) >= p]
     out = []
-    width = max(2, len(str(len(runs))))  # two digits as before up to 99 stages; qS100 would sort before qS11, which the chain's id order forbids
+    width = max(
+        2, len(str(len(runs)))
+    )  # two digits as before up to 99 stages; qS100 would sort before qS11, which the chain's id order forbids
     for k, (s, p, t) in enumerate(runs):
         tag = ", ".join(([f"engine tier {t}"] if many else []) + ([f"rep pass {p} of {reps}"] if reps > 1 else []))
         title = f"{s[1]} [{tag}]"
@@ -2267,10 +2454,17 @@ def plan_problems(stages, reps, plan, tiers, sizes="all"):
         groups[-1][2] += list(stage_cells(s))
     want_order = schedule_order(all_keys, reps) if tiers else [(0, p) for p in range(1, reps + 1)]
     have_order = [(g[0], g[1]) for g in groups]
-    present = {(k, p) for k in all_keys for p in range(1, reps + 1) if any(key(s) == k and stage_reps(s, reps) >= p for s in stages)}
+    present = {
+        (k, p)
+        for k in all_keys
+        for p in range(1, reps + 1)
+        if any(key(s) == k and stage_reps(s, reps) >= p for s in stages)
+    }
     want_order = [kp for kp in want_order if kp in present]
     if have_order != want_order:
-        k = next((i for i, (h, w) in enumerate(zip(have_order, want_order)) if h != w), min(len(have_order), len(want_order)))
+        k = next(
+            (i for i, (h, w) in enumerate(zip(have_order, want_order)) if h != w), min(len(have_order), len(want_order))
+        )
         h = have_order[k] if k < len(have_order) else None
         w = want_order[k] if k < len(want_order) else None
         first = next((s[0] for s, p in plan if (key(s), p) == h), "") if h else ""
@@ -2280,13 +2474,17 @@ def plan_problems(stages, reps, plan, tiers, sizes="all"):
             f"T1 passes 1-{min(reps, FIRST_BLOCK)}, T2 passes 1-{min(reps, FIRST_BLOCK)}, then each later pass over T1, T2)"
         )
     for k, p, cells in groups:
-        full = collections.Counter(c for s in stages if key(s) == k and stage_reps(s, reps) >= p for c in stage_cells(s))
+        full = collections.Counter(
+            c for s in stages if key(s) == k and stage_reps(s, reps) >= p for c in stage_cells(s)
+        )
         if collections.Counter(cells) != full:
             out.append(
                 f"{'engine tier ' + str(k) + ' ' if tiers else ''}pass {p}: the group is not the complete set of that pass's cells, "
                 f"so a stop after it would leave unequal replicates"
             )
-    want = collections.Counter((c, p) for p in range(1, reps + 1) for s in stages if stage_reps(s, reps) >= p for c in stage_cells(s))
+    want = collections.Counter(
+        (c, p) for p in range(1, reps + 1) for s in stages if stage_reps(s, reps) >= p for c in stage_cells(s)
+    )
     have = collections.Counter((c, p) for s, p in plan for c in stage_cells(s))
     for (c, p), n in sorted((have - want).items()):
         out.append(f"cell {c.label} at pass {p} is scheduled {have[(c, p)]} times, expected {want[(c, p)]}")
@@ -2378,7 +2576,9 @@ def rerun_params(a, mode):
         )
     sha = (a.harness_sha or "").strip()
     if sha and not re.fullmatch(r"[0-9a-f]{40}", sha):
-        raise SystemExit("REFUSING: --harness-sha must be the full 40-character commit the stages' worktree is pinned at")
+        raise SystemExit(
+            "REFUSING: --harness-sha must be the full 40-character commit the stages' worktree is pinned at"
+        )
     return marker, release, sha
 
 
@@ -2399,33 +2599,46 @@ def release_pins(a):
             f"image digest and wheel sha256 are written down after it is published, never guessed."
         )
     if not RELEASE_RE.fullmatch(a.arcadedb_release):
-        raise SystemExit(f"REFUSING: --arcadedb-release {a.arcadedb_release} is not one stable x.y.z (the paper cites releases)")
+        raise SystemExit(
+            f"REFUSING: --arcadedb-release {a.arcadedb_release} is not one stable x.y.z (the paper cites releases)"
+        )
     if not re.fullmatch(r"[0-9a-f]{40}", a.engine_commit):
         raise SystemExit("REFUSING: --engine-commit must be the full 40-character commit")
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", a.image_digest):
         raise SystemExit("REFUSING: --image-digest must be sha256:<64 hex>, the official image by digest")
     if not re.fullmatch(r"[0-9a-f]{64}", a.wheel_sha256):
         raise SystemExit("REFUSING: --wheel-sha256 must be 64 hex characters")
-    if not re.fullmatch(rf"arcadedb(?:_embedded|_jvm)?-{re.escape(a.arcadedb_release)}-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+\.whl", a.wheel_name):
-        raise SystemExit(f"REFUSING: --wheel-name {a.wheel_name} is not a {a.arcadedb_release} arcadedb, arcadedb_jvm or arcadedb_embedded wheel")
+    if not re.fullmatch(
+        rf"arcadedb(?:_embedded|_jvm)?-{re.escape(a.arcadedb_release)}-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+\.whl",
+        a.wheel_name,
+    ):
+        raise SystemExit(
+            f"REFUSING: --wheel-name {a.wheel_name} is not a {a.arcadedb_release} arcadedb, arcadedb_jvm or arcadedb_embedded wheel"
+        )
     if not a.wheel_url.startswith("https://") or not a.wheel_url.endswith(a.wheel_name):
         raise SystemExit("REFUSING: --wheel-url must be an https URL ending in the wheel's file name")
     nd = getattr(a, "native_image_digest", None)
     if nd and not re.fullmatch(r"sha256:[0-9a-f]{64}", nd):
-        raise SystemExit("REFUSING: --native-image-digest must be sha256:<64 hex>, upstream's <release>-native image by digest")
+        raise SystemExit(
+            "REFUSING: --native-image-digest must be sha256:<64 hex>, upstream's <release>-native image by digest"
+        )
     return {
         "ARCADEDB_WHEEL": os.path.join("bindings", "python", "dist", a.wheel_name),
         "ARCADEDB_WHEEL_SHA256": a.wheel_sha256,
         "ARCADEDB_SERVER_IMAGE": f"arcadedb-c25:{a.engine_commit[:9]}",
         # upstream's published native server image: by digest when given, else its release tag
-        "ARCADEDB_NATIVE_SERVER_IMAGE": (f"arcadedata/arcadedb@{nd}" if nd else f"arcadedata/arcadedb:{a.arcadedb_release}-native"),
+        "ARCADEDB_NATIVE_SERVER_IMAGE": (
+            f"arcadedata/arcadedb@{nd}" if nd else f"arcadedata/arcadedb:{a.arcadedb_release}-native"
+        ),
         "ARCADEDB_ENGINE_COMMIT": a.engine_commit,
     }
 
 
 def installed_pins():
     """The comparator mode's pins: the release pair already installed, from the environment."""
-    pins = {k: os.environ.get(k, "").strip() for k in ("ARCADEDB_WHEEL", "ARCADEDB_SERVER_IMAGE", "ARCADEDB_ENGINE_COMMIT")}
+    pins = {
+        k: os.environ.get(k, "").strip() for k in ("ARCADEDB_WHEEL", "ARCADEDB_SERVER_IMAGE", "ARCADEDB_ENGINE_COMMIT")
+    }
     if os.environ.get("ARCADEDB_NATIVE_SERVER_IMAGE", "").strip():
         pins["ARCADEDB_NATIVE_SERVER_IMAGE"] = os.environ["ARCADEDB_NATIVE_SERVER_IMAGE"].strip()
     missing = [k for k, v in pins.items() if not v]
@@ -2503,10 +2716,16 @@ def project_hours(stages, hours):
 
 def print_projection(stages, cells_tsv, reps, tiers=False):
     cum = 0.0
-    print(f"\nPROJECTION, not measured at this instrument: the per-cell table's time for {reps} repetitions, per drafted stage")
+    print(
+        f"\nPROJECTION, not measured at this instrument: the per-cell table's time for {reps} repetitions, per drafted stage"
+    )
     for (sid, h, n, miss), st in zip(project_hours(stages, load_hours(cells_tsv, reps)), stages):
         cum += h
-        print(f"  {sid}  {h:6.1f} h  cum {cum:6.1f}  ({n} cells priced" + (f", {miss} with no row" if miss else "") + f")  {st[1]}")
+        print(
+            f"  {sid}  {h:6.1f} h  cum {cum:6.1f}  ({n} cells priced"
+            + (f", {miss} with no row" if miss else "")
+            + f")  {st[1]}"
+        )
     print(f"  total {cum:.0f} h over {len(stages)} stages (the new instrument's longer query sets are not priced)")
     if tiers:
         by = collections.defaultdict(float)
@@ -2537,7 +2756,9 @@ def main(argv=None) -> int:
         "With --check --drafts DIR: also refuses drafts whose first wait is already true there",
     )
     ap.add_argument("--id-prefix", default=DEFAULT_PREFIX, help=f"stage id prefix (default {DEFAULT_PREFIX})")
-    ap.add_argument("--engines", help=f"comma list of subset engines ({', '.join(ENGINES)}); default every engine of the mode")
+    ap.add_argument(
+        "--engines", help=f"comma list of subset engines ({', '.join(ENGINES)}); default every engine of the mode"
+    )
     ap.add_argument(
         "--lanes",
         help="comma list: graph, cross-model, documents, dense (core); sparse, timeseries, lifecycle "
@@ -2552,7 +2773,9 @@ def main(argv=None) -> int:
         + ". Every dropped cell is listed by --check, with its reason",
     )
     ap.add_argument(
-        "--second-list", action="store_true", help="add the second list: sparse, time series, lifecycle (--profile full; final-small has it already)"
+        "--second-list",
+        action="store_true",
+        help="add the second list: sparse, time series, lifecycle (--profile full; final-small has it already)",
     )
     ap.add_argument(
         "--sizes",
@@ -2593,8 +2816,15 @@ def main(argv=None) -> int:
         help="print the projected hours per stage from a per-cell hours table (header: lane workload scale backend class h3 h5), "
         "at the profile's target repetitions (3 for both profiles) unless --project-reps says 3 or 5 (5 prices the dropped n=5 pass, for reference only)",
     )
-    ap.add_argument("--project-reps", type=int, choices=(3, 5), help="with --project: price this many repetitions (default: the profile's target)")
-    ap.add_argument("--check", action="store_true", help="selection, coverage and instrument proofs only; no pins needed")
+    ap.add_argument(
+        "--project-reps",
+        type=int,
+        choices=(3, 5),
+        help="with --project: price this many repetitions (default: the profile's target)",
+    )
+    ap.add_argument(
+        "--check", action="store_true", help="selection, coverage and instrument proofs only; no pins needed"
+    )
     ap.add_argument("--drafts", metavar="DIR", help="with --check: also lint the scripts in DIR")
     ap.add_argument(
         "--also-drafts",
@@ -2604,7 +2834,9 @@ def main(argv=None) -> int:
         help="with --check --drafts: the other chain of the same release (the native chain beside the JVM one); fails when a "
         "served ArcadeDB arm does not run once in each",
     )
-    ap.add_argument("--arcadedb-release", metavar="X.Y.Z", help="ArcadeDB alone on this release (needs the five pin arguments)")
+    ap.add_argument(
+        "--arcadedb-release", metavar="X.Y.Z", help="ArcadeDB alone on this release (needs the five pin arguments)"
+    )
     ap.add_argument(
         "--native-image-digest",
         help="the digest of upstream's arcadedata/arcadedb:<release>-native image (the native chain's server); without it the release tag is pinned",
@@ -2655,7 +2887,9 @@ def main(argv=None) -> int:
         print(f"  PROBLEM jpype pin: {p}")
     if jp:
         return 1
-    print(f"jpype pin: {bench_common.JPYPE_PIN}; instrument {INSTRUMENT}; mode {mode}; reps {a.reps}; profile {a.profile}")
+    print(
+        f"jpype pin: {bench_common.JPYPE_PIN}; instrument {INSTRUMENT}; mode {mode}; reps {a.reps}; profile {a.profile}"
+    )
 
     # EACH CHAIN RUNS THE SERVED ARCADEDB CELLS OF ITS OWN BUILD (#222): the JVM chain on the Docker JVM server image, the native chain on
     # upstream's native server image (ARCADEDB_NATIVE_SERVER_IMAGE). Only the image-defaults sensitivity arm, which is a JVM-image arm, stays out of
@@ -2682,14 +2916,21 @@ def main(argv=None) -> int:
     )
     # the proof covers BOTH chains whatever the arguments select: the comparators and ArcadeDB are generated by separate runs
     for m_ in MODES:
-        both = number(subset_specs(parse_engines(None, m_), list(profile_lanes(a.profile)), a.order, skip, a.tiers, sizes), a.id_prefix)
+        both = number(
+            subset_specs(parse_engines(None, m_), list(profile_lanes(a.profile)), a.order, skip, a.tiers, sizes),
+            a.id_prefix,
+        )
         problems += profile_problems(a.profile, both, f"{m_} chain")
-    print(f"engines: {', '.join(engines)}\nlanes: {', '.join(lanes)}\n{len(stages)} stages, order {a.order}, engine tiers {'on' if a.tiers else 'off'}")
+    print(
+        f"engines: {', '.join(engines)}\nlanes: {', '.join(lanes)}\n{len(stages)} stages, order {a.order}, engine tiers {'on' if a.tiers else 'off'}"
+    )
     print(f"profile {a.profile}: {PROFILES[a.profile]['doc']}")
     for ln in profile_report(a.profile) or ["  nothing dropped (the whole subset)"]:
         print(ln)
     if sizes != "all":
-        print(f"sizes {sizes}: the {' and '.join(SIZE_KEEPS[sizes])} classes of size_classes.SIZE_CLASS; the large sizes are left out")
+        print(
+            f"sizes {sizes}: the {' and '.join(SIZE_KEEPS[sizes])} classes of size_classes.SIZE_CLASS; the large sizes are left out"
+        )
         for ln in size_report(sizes, lanes):
             print(ln)
     for st in stages:
@@ -2698,8 +2939,12 @@ def main(argv=None) -> int:
     if a.tiers:
         for t in sorted({stage_tier(s) for s in stages}):
             runs = [(s, p) for s, p in plan if stage_tier(s) == t]
-            print(f"  engine tier {t}: {len({s[1].split(' [')[0] for s, _ in runs})} stages x passes = {len(runs)} runs")
-        print("  schedule: " + ", ".join(f"T{t} p{p}" for t, p in schedule_order({stage_tier(s) for s in stages}, a.reps)))
+            print(
+                f"  engine tier {t}: {len({s[1].split(' [')[0] for s, _ in runs})} stages x passes = {len(runs)} runs"
+            )
+        print(
+            "  schedule: " + ", ".join(f"T{t} p{p}" for t, p in schedule_order({stage_tier(s) for s in stages}, a.reps))
+        )
     if a.check and a.drafts:
         problems += lint_drafts(a.drafts, set(engines), status_file, a.profile, sizes)
         if a.also_drafts:

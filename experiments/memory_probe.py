@@ -52,11 +52,17 @@ def enabled():
 # `v12()`; with BENCH_INSTRUMENT unset or "2026-11" none of it runs, writes a file, starts a thread or adds a row field, and the
 # 2026-11 statements around it are the ones that were there before (PROTOCOL "Instrument 2026-12" lists every changed line).
 V12 = "2026-12"
-V12_ACK_TIMEOUT_S = 900.0  # a settled disk reading can take about a minute per container, so the lane waits longer for the host
+V12_ACK_TIMEOUT_S = (
+    900.0  # a settled disk reading can take about a minute per container, so the lane waits longer for the host
+)
 V12_DISK_TRIES = 20  # per-phase disk readings: up to this many samples ...
-V12_DISK_SETTLE_S = 3.0  # ... this many seconds apart (2026-11: one sample); two consecutive readings within 1% settle it
+V12_DISK_SETTLE_S = (
+    3.0  # ... this many seconds apart (2026-11: one sample); two consecutive readings within 1% settle it
+)
 V12_SAMPLE_S = 0.25  # the breakdown sampler's interval, the runner's own
-GRANT_PATH = "/usr/local/sbin/bench-cgroup-grant"  # installed by the host's owner (host/README.md); absent on most hosts
+GRANT_PATH = (
+    "/usr/local/sbin/bench-cgroup-grant"  # installed by the host's owner (host/README.md); absent on most hosts
+)
 GRANT_TIMEOUT_S = 5.0
 
 
@@ -102,7 +108,9 @@ def _errname(e):
 FORCED_GC_PHASES = ("queries", "idle")
 
 
-V12_GC_ENV = "BENCH_JVM_GC_EACH_PHASE"  # 2026-12: "0" turns the per-phase forced GC off again (the exact peaks and disk stay)
+V12_GC_ENV = (
+    "BENCH_JVM_GC_EACH_PHASE"  # 2026-12: "0" turns the per-phase forced GC off again (the exact peaks and disk stay)
+)
 
 
 def forces_gc(phase):
@@ -370,8 +378,17 @@ class LaneProbe:
     def _request(self, phase):
         self.seq += 1
         force = forces_gc(phase)
-        pre = self._pre_stat() if (force and phase not in FORCED_GC_PHASES) else None  # only 2026-12 gets here with a phase of this kind
-        body = {"seq": self.seq, "phase": phase, "t": time.time(), "force_gc": force, "jvm": self._jvm(force), "proc": self._proc()}
+        pre = (
+            self._pre_stat() if (force and phase not in FORCED_GC_PHASES) else None
+        )  # only 2026-12 gets here with a phase of this kind
+        body = {
+            "seq": self.seq,
+            "phase": phase,
+            "t": time.time(),
+            "force_gc": force,
+            "jvm": self._jvm(force),
+            "proc": self._proc(),
+        }
         if pre:
             body["pre_stat"] = pre
         tmp = os.path.join(self.dir, f".req.{self.seq:03d}.tmp")
@@ -527,7 +544,9 @@ def _v12_merge(prev, new):
         out["peak_bytes"] = max(prev["peak_bytes"], new["peak_bytes"])
         out["peak_by_side"] = {n: max(prev["peak_by_side"].get(n, 0), v) for n, v in new["peak_by_side"].items()}
     for k in ("anon", "shmem", "file", "owned", "current", "n"):
-        out["sampled"][k] = max(prev["sampled"][k], new["sampled"][k]) if k != "n" else prev["sampled"][k] + new["sampled"][k]
+        out["sampled"][k] = (
+            max(prev["sampled"][k], new["sampled"][k]) if k != "n" else prev["sampled"][k] + new["sampled"][k]
+        )
     return out
 
 
@@ -698,7 +717,9 @@ class HostProbe:
         """2026-12: the runner's container_disk with a settle window (BENCH_DISK_SETTLE_TRIES / _S override it), timed."""
         t0 = time.perf_counter()
         d = self.settle_disk_fn(
-            cid, settle_s=float(os.environ.get("BENCH_DISK_SETTLE_S", V12_DISK_SETTLE_S)), tries=int(os.environ.get("BENCH_DISK_SETTLE_TRIES", V12_DISK_TRIES))
+            cid,
+            settle_s=float(os.environ.get("BENCH_DISK_SETTLE_S", V12_DISK_SETTLE_S)),
+            tries=int(os.environ.get("BENCH_DISK_SETTLE_TRIES", V12_DISK_TRIES)),
         )
         self._disk_s = time.perf_counter() - t0
         return d
@@ -719,7 +740,11 @@ class HostProbe:
             return {"kind": "kernel-reset", "bytes": raw}
         if raw > self.cum_base.get(name, 0):
             return {"kind": "kernel-cumulative-rise", "bytes": raw}
-        return {"kind": "unavailable", "upper": raw, "reason": f"memory.peak cannot be reset ({pf.reset_error}) and the cell peak did not rise in this phase"}
+        return {
+            "kind": "unavailable",
+            "upper": raw,
+            "reason": f"memory.peak cannot be reset ({pf.reset_error}) and the cell peak did not rise in this phase",
+        }
 
     def _v12_after(self, phase, v12peak, windows, rec):
         """2026-12, after the cgroups' peaks were reset: the no-reset baselines, the phase's 2026-12 reading, merged into the
@@ -735,11 +760,18 @@ class HostProbe:
             "peak_kind": ("unavailable" if not exact else (next(iter(kinds)) if len(kinds) == 1 else "mixed")),
             "peak_bytes": sum(p["bytes"] for p in v12peak.values()) if exact else None,
             "peak_by_side": {n: p["bytes"] for n, p in v12peak.items() if p["kind"] != "unavailable"},
-            "peak_reason": "; ".join(f"{n}: {p['reason']}" for n, p in v12peak.items() if p["kind"] == "unavailable") or None,
-            "peak_upper": (sum(p["upper"] for p in v12peak.values()) if not exact and all("upper" in p for p in v12peak.values()) else None),
+            "peak_reason": "; ".join(f"{n}: {p['reason']}" for n, p in v12peak.items() if p["kind"] == "unavailable")
+            or None,
+            "peak_upper": (
+                sum(p["upper"] for p in v12peak.values())
+                if not exact and all("upper" in p for p in v12peak.values())
+                else None
+            ),
             "sampled": sampled,
             "reset_error": next((pf.reset_error for _c, pf in self.cgs.values() if pf.reset_error), None),
-            "disk": {k: rec["disk"][k] for k in ("settled", "note", "settle_s") if rec["disk"].get(k) is not None} if rec.get("disk") else {},
+            "disk": {k: rec["disk"][k] for k in ("settled", "note", "settle_s") if rec["disk"].get(k) is not None}
+            if rec.get("disk")
+            else {},
         }
         v = _v12_merge(self.v12_recs.get(phase), v)
         self.v12_recs[phase] = v
@@ -774,7 +806,9 @@ class HostProbe:
         pre_sides = None
         if self.v12 and req.get("force_gc") and req["phase"] not in FORCED_GC_PHASES:
             pre_sides = {
-                n: parse_memory_stat(_read(os.path.join(c[0], "memory.stat"))) for n, c in ((n, self.cgs.get(n)) for n, _s in self.pairs) if c is not None
+                n: parse_memory_stat(_read(os.path.join(c[0], "memory.stat")))
+                for n, c in ((n, self.cgs.get(n)) for n, _s in self.pairs)
+                if c is not None
             }
             if not self.served and req.get("pre_stat"):
                 pre_sides = {"client": req["pre_stat"]}  # an embedded engine: the lane collected before it asked
@@ -782,7 +816,9 @@ class HostProbe:
         jvm = dict(req.get("jvm") or {})
         server = next(((n, s) for n, s in self.pairs if n == "server"), None)
         if server is not None:
-            jvm = self._server_jvm(server[1].cid, bool(req.get("force_gc")))  # the engine is the server; the lane's JVM (none) is not it
+            jvm = self._server_jvm(
+                server[1].cid, bool(req.get("force_gc"))
+            )  # the engine is the server; the lane's JVM (none) is not it
         if jvm.get("error"):
             self.errors.append(jvm["error"])
         # 3. what each cgroup holds now, then 4. restart its peak
@@ -823,14 +859,19 @@ class HostProbe:
             owned=anon + shmem,
             file=sum(st.get("file", 0) for st in sides.values()),
             by_side={n: st.get("anon", 0) + st.get("shmem", 0) for n, st in sides.items()},
-            peak=(sum(v for v in peaks.values() if v is not None) if any(v is not None for v in peaks.values()) else None),
+            peak=(
+                sum(v for v in peaks.values() if v is not None) if any(v is not None for v in peaks.values()) else None
+            ),
             jvm={k: v for k, v in jvm.items() if k != "error"},
         )
         if not self.served:
             rec["proc"] = req.get("proc") or {}
         rec["gc_ms"] = jvm.get("gc_ms") or 0.0
         if post_sides is not None:
-            a, sh = sum(st.get("anon", 0) for st in post_sides.values()), sum(st.get("shmem", 0) for st in post_sides.values())
+            a, sh = (
+                sum(st.get("anon", 0) for st in post_sides.values()),
+                sum(st.get("shmem", 0) for st in post_sides.values()),
+            )
             rec["after_gc"] = {"anon": a, "shmem": sh, "owned": a + sh}
         if self.v12:
             self._v12_after(req["phase"], v12peak, windows, rec)
@@ -875,10 +916,19 @@ class HostProbe:
             ps.stop_evt.set()
         if self.thread:
             self.thread.join(timeout=5)
-        out = fields_from(self.records, self.errors, self.spent_s, any(pf.can_reset for _c, pf in self.cgs.values()), row, self.engine_side)
+        out = fields_from(
+            self.records,
+            self.errors,
+            self.spent_s,
+            any(pf.can_reset for _c, pf in self.cgs.values()),
+            row,
+            self.engine_side,
+        )
         if self.v12 and self.grants:
             vals = set(self.grants.values())
-            out["mem_probe_grant"] = next(iter(vals)) if len(vals) == 1 else ",".join(f"{n}={v}" for n, v in self.grants.items())
+            out["mem_probe_grant"] = (
+                next(iter(vals)) if len(vals) == 1 else ",".join(f"{n}={v}" for n, v in self.grants.items())
+            )
         for _c, pf in self.cgs.values():
             pf.close()
         if self.dir:

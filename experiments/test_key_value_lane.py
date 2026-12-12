@@ -54,7 +54,9 @@ def study(tmp_path_factory):
     base = str(tmp_path_factory.mktemp("kv"))
     root, work = os.path.join(base, "data"), os.path.join(base, "work")
     data.write_inputs(root, "smoke", log=lambda *_: None)
-    a = argparse.Namespace(data_root=root, work=work, cpus="0", mem_gb=1, clients="1,3", backend="sqlite", durability="bounded")
+    a = argparse.Namespace(
+        data_root=root, work=work, cpus="0", mem_gb=1, clients="1,3", backend="sqlite", durability="bounded"
+    )
     assert key_value_cli.cmd_prepare(a) == 0
     assert key_value_cli.cmd_load(a) == 0
     params = json.load(open(os.path.join(work, "params.json")))
@@ -68,7 +70,9 @@ def _run(study, tmp_path, cell, eng=None, forms=None):
     trace = data.read_trace(os.path.join(root, tr["file"]))
     trace.header["sha256"] = tr["sha256"]
     oracle = data.Oracle(trace, params["seed"])
-    eng = eng or ke.KVSQLite(cpus="0", mem_gb=1, durability=cell["durability_class"] if cell["durability_class"] in kd.CLASSES else "bounded")
+    eng = eng or ke.KVSQLite(
+        cpus="0", mem_gb=1, durability=cell["durability_class"] if cell["durability_class"] in kd.CLASSES else "bounded"
+    )
     rows = []
     kc.execute(
         cell,
@@ -155,7 +159,10 @@ def faulty_run(study, tmp_path, workload, durability, fault):
 
 def _design_rows():
     sec = DESIGN.split("### 3.9 Key-value lane")[1].split("**Data.**")[0]
-    return {m.group(1): (m.group(2).strip(), m.group(3).strip()) for m in re.finditer(r"^\| ([A-F]) \| ([^|]+) \| ([^|]+) \|$", sec, flags=re.M)}
+    return {
+        m.group(1): (m.group(2).strip(), m.group(3).strip())
+        for m in re.finditer(r"^\| ([A-F]) \| ([^|]+) \| ([^|]+) \|$", sec, flags=re.M)
+    }
 
 
 def test_workloads_match_the_design_table():
@@ -164,9 +171,14 @@ def test_workloads_match_the_design_table():
     for w, spec in data.WORKLOADS.items():
         mine = {("read-modify-write" if k == "rmw" else k): spec[k] for k in data.OP_ORDER if spec.get(k)}
         text, dist = design[w]
-        theirs = {m.group(1): float(m.group(2)) for m in re.finditer(r"(read-modify-write|read|update|insert|scan) ([0-9.]+)", text)}
+        theirs = {
+            m.group(1): float(m.group(2))
+            for m in re.finditer(r"(read-modify-write|read|update|insert|scan) ([0-9.]+)", text)
+        }
         assert dist == spec["distribution"] and theirs == mine, (w, text, mine)
-    assert data.WORKLOADS["E"]["maxscanlength"] == 100 and "scans of up to 100 records, uniform length" in design["E"][0]
+    assert (
+        data.WORKLOADS["E"]["maxscanlength"] == 100 and "scans of up to 100 records, uniform length" in design["E"][0]
+    )
     assert [c[0] for c in kc.CELLS] == list("ABCDEF") and set(data.RUN_ORDER) == set("ABCDEF")
     assert "in the order A, B, C, F, D, E" in DESIGN and data.RUN_ORDER == list("ABCFDE")
 
@@ -174,7 +186,11 @@ def test_workloads_match_the_design_table():
 def test_data_defaults_match_the_design():
     assert data.FIELD_COUNT == 10 and data.FIELD_LENGTH == 100 and data.PROFILES["small"]["recordcount"] == 1_000_000
     assert data.PROFILES["small"]["operationcount"] == 1_000_000
-    assert "10 fields of 100 bytes each" in DESIGN and "`user<hash>` with `insertorder=hashed`" in DESIGN and "release 0.17.0" in DESIGN
+    assert (
+        "10 fields of 100 bytes each" in DESIGN
+        and "`user<hash>` with `insertorder=hashed`" in DESIGN
+        and "release 0.17.0" in DESIGN
+    )
 
 
 def test_cell_list_classes():
@@ -220,12 +236,17 @@ def test_templates_equal_the_java_transcription():
         data.template("user5465015992139406178:field3")
         == "user5465015992139406178:field3:348052559:95313350:-2110475937:440141507:-129808001:-1252383681:37474"
     )
-    assert data.template("user1:field0") == "user1:field0:-1268391216:957204686:-1707619825:1341038322:1763193291:176294093:-265525702:-116279813"
+    assert (
+        data.template("user1:field0")
+        == "user1:field0:-1268391216:957204686:-1707619825:1341038322:1763193291:176294093:-265525702:-116279813"
+    )
     assert (
         data.value("user5465015992139406178", "field3", 17)
         == "user5465015992139406178:field3:s20261203v17:1978528648:-24304054:-844181251:-1059965778:1907600792:-"
     )
-    assert data.value("user1", "field0") == data.template("user1:field0") and all(len(data.value("user1", f, v)) == 100 for f in data.FIELDS for v in (0, 5))
+    assert data.value("user1", "field0") == data.template("user1:field0") and all(
+        len(data.value("user1", f, v)) == 100 for f in data.FIELDS for v in (0, 5)
+    )
 
 
 def test_scrambled_zipfian_zeta_constant():
@@ -256,7 +277,12 @@ def test_trace_is_seeded_and_the_file_is_the_same_bytes(tmp_path):
     data.write_trace(p2, t2)
     assert data.sha256_file(p1) == data.sha256_file(p2)
     back = data.read_trace(p1)
-    assert back.header == t1.header and list(back.ops) == list(t1.ops) and list(back.keys) == list(t1.keys) and list(back.args) == list(t1.args)
+    assert (
+        back.header == t1.header
+        and list(back.ops) == list(t1.ops)
+        and list(back.keys) == list(t1.keys)
+        and list(back.args) == list(t1.args)
+    )
     assert list(back.vers) == list(t1.vers) and len(back) == 3000 + data.warm_of(3000)
 
 
@@ -293,7 +319,9 @@ def _top_share(keys, frac):
 def test_distributions_zipfian_latest_uniform():
     rc = 10000
     z = data.generate_trace("C", rc, 30000)
-    assert _top_share(z.keys, 0.01) > 0.15  # a few keys take a large share (the scrambled generator spreads the tail of 10^10 ranks over the keys)
+    assert (
+        _top_share(z.keys, 0.01) > 0.15
+    )  # a few keys take a large share (the scrambled generator spreads the tail of 10^10 ranks over the keys)
     assert len(set(z.keys)) < rc  # and many keys are never asked for
     spec = dict(data.WORKLOADS["C"], distribution="uniform")
     old = data.WORKLOADS["C"]
@@ -396,13 +424,17 @@ def test_oracle_state_check(study):
     k0 = o.names[kn]
     stale = dict(rows, **{k0: dict(rows[k0], **{data.FIELDS[f]: data.value(k0, data.FIELDS[f], 0)})})
     assert not o.check_state(list(stale.items()), True)[0]  # a lost update is seen by a single client
-    assert not o.check_state(list(stale.items()), False)[0]  # nor by several clients: the load value cannot be left once a write was acknowledged
+    assert not o.check_state(list(stale.items()), False)[
+        0
+    ]  # nor by several clients: the load value cannot be left once a write was acknowledged
     twice = [(kf, v) for kf, v in o.log.items() if len(v) >= 2]
     assert twice  # workload A writes some fields more than once
     (kn2, f2), v2 = twice[0]
     k2 = o.names[kn2]
     older = dict(rows, **{k2: dict(rows[k2], **{data.FIELDS[f2]: data.value(k2, data.FIELDS[f2], v2[0])})})
-    assert not o.check_state(list(older.items()), True)[0] and o.check_state(list(older.items()), False)[0]  # the order of two writes to one field is open
+    assert (
+        not o.check_state(list(older.items()), True)[0] and o.check_state(list(older.items()), False)[0]
+    )  # the order of two writes to one field is open
     short = list(rows.items())[:-1]
     assert not o.check_state(short, True)[0] and "records" in o.check_state(short, True)[1]
 
@@ -436,7 +468,11 @@ def test_the_bulk_load_gives_the_oracles_state(study, tmp_path):
     e = ke.KVSQLite(cpus="0", mem_gb=1)
     info = e.load(root, str(tmp_path / "bulk"))
     assert info["digest"] == params["load_digest"]["digest"] and info["digest_rows"] == 1000
-    assert info["load_durability"]["synchronous"] == "NORMAL" and info["load_durability"]["requested"] == "bounded" and "executemany" in info["ingest_path"]
+    assert (
+        info["load_durability"]["synchronous"] == "NORMAL"
+        and info["load_durability"]["requested"] == "bounded"
+        and "executemany" in info["ingest_path"]
+    )
     e = ke.KVSQLite(cpus="0", mem_gb=1)
     e.open(store, str(tmp_path / "chk"), False)
     assert e.digest() == params["load_digest"] and e.count() == 1000
@@ -448,31 +484,58 @@ def test_sqlite_runs_every_workload(study, tmp_path, lanes, clients):
     rows = []
     for w in data.RUN_ORDER:
         for d in ("-" if w == "C" else "bounded",):
-            c = {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": kc.workload_name(w, clients), "durability_class": d}
+            c = {
+                "backend": "sqlite",
+                "lane": kc.LANE,
+                "scale": "s",
+                "workload": kc.workload_name(w, clients),
+                "durability_class": d,
+            }
             rows.append(_run(study, tmp_path, c))
     assert len(rows) == 6 and all(r["outcome"] == "answered" for r in rows), [
         (r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"
     ]
     assert all(
-        r["harness"] == "key_value_lane/1" and r["clients"] == clients and r["metrics"] and set(r["metrics"]) == {"median_ms", "ops_per_s"} for r in rows
+        r["harness"] == "key_value_lane/1"
+        and r["clients"] == clients
+        and r["metrics"]
+        and set(r["metrics"]) == {"median_ms", "ops_per_s"}
+        for r in rows
     )
     assert all(r["ops"] == 400 and r["warm_ops"] == data.warm_of(400) and r["verified_records"] > 0 for r in rows)
     assert all(r["trace_sha256"] and "executemany" in r["ingest_path"] for r in rows)
     by = {(r["workload"], r["durability_class"]): r for r in rows}
     w = kc.workload_name
-    assert set(by[(w("A", clients), "bounded")]["per_op"]) == {"read", "update"} and set(by[(w("E", clients), "bounded")]["per_op"]) == {"scan", "insert"}
-    assert set(by[(w("F", clients), "bounded")]["per_op"]) == {"read", "rmw"} and set(by[(w("C", clients), "-")]["per_op"]) == {"read"}
+    assert set(by[(w("A", clients), "bounded")]["per_op"]) == {"read", "update"} and set(
+        by[(w("E", clients), "bounded")]["per_op"]
+    ) == {"scan", "insert"}
+    assert set(by[(w("F", clients), "bounded")]["per_op"]) == {"read", "rmw"} and set(
+        by[(w("C", clients), "-")]["per_op"]
+    ) == {"read"}
 
 
 def test_durability_class_is_read_back_onto_the_row(study, tmp_path, lanes):
     for d, want in (("bounded", "NORMAL"), ("strict", "FULL")):
-        r = _run(study, tmp_path, {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "A.1clients", "durability_class": d})
-        assert r["durability_class"] == d and r["settings"]["synchronous"] == want and r["settings_ok"] is True and r["engine_class"] == "in-process"
+        r = _run(
+            study,
+            tmp_path,
+            {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "A.1clients", "durability_class": d},
+        )
+        assert (
+            r["durability_class"] == d
+            and r["settings"]["synchronous"] == want
+            and r["settings_ok"] is True
+            and r["engine_class"] == "in-process"
+        )
 
 
 def test_a_setting_that_differs_is_not_run(study, tmp_path, lanes, monkeypatch):
     monkeypatch.setattr(ke.KVSQLite, "expected_settings", lambda self: {"synchronous": "EXTRA"})
-    r = _run(study, tmp_path, {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "A.1clients", "durability_class": "strict"})
+    r = _run(
+        study,
+        tmp_path,
+        {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "A.1clients", "durability_class": "strict"},
+    )
     assert r["outcome"] == "not run" and "settings read back differ" in r["error"]
 
 
@@ -482,7 +545,9 @@ def test_a_wrong_answer_is_wrong_not_answered(study, tmp_path, lanes):
     assert r["outcome"] == "wrong" and "field0" in r["answer_note"]
     # an update that is acknowledged and not applied
     for clients in (1, 2):
-        assert faulty_run(study, tmp_path, f"A.{clients}clients", "strict", "update_dropped")["outcome"] == "wrong", clients
+        assert faulty_run(study, tmp_path, f"A.{clients}clients", "strict", "update_dropped")["outcome"] == "wrong", (
+            clients
+        )
     # a scan that stops one record short
     assert faulty_run(study, tmp_path, "E.1clients", "strict", "scan_short")["outcome"] == "wrong"
     # an insert that is dropped: the count is wrong at the state check
@@ -508,10 +573,24 @@ def test_the_registered_mode_is_processes_and_each_client_has_its_own_session(st
     monkeypatch.delenv(kc.CLIENT_MODE_ENV, raising=False)
     assert kc.CLIENT_MODES[0] == "processes" and kc.client_mode() == "processes"
     for c in (1, 3):
-        r = _run(study, tmp_path, {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": f"A.{c}clients", "durability_class": "strict"})
+        r = _run(
+            study,
+            tmp_path,
+            {
+                "backend": "sqlite",
+                "lane": kc.LANE,
+                "scale": "s",
+                "workload": f"A.{c}clients",
+                "durability_class": "strict",
+            },
+        )
         assert r["outcome"] == "answered" and r["client_mode"] == "processes" and r["children_cpu_s"] > 0, c
     monkeypatch.setenv(kc.CLIENT_MODE_ENV, "threads")
-    r = _run(study, tmp_path, {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "A.3clients", "durability_class": "strict"})
+    r = _run(
+        study,
+        tmp_path,
+        {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "A.3clients", "durability_class": "strict"},
+    )
     assert r["outcome"] == "answered" and r["client_mode"] == "threads"
     monkeypatch.setenv(kc.CLIENT_MODE_ENV, "fibers")
     with pytest.raises(ValueError):
@@ -548,7 +627,9 @@ def test_an_engine_with_one_writer_process_cannot_run_writing_clients_as_process
         and r["clients"] == 3
     )
     assert _run(study, tmp_path, cell("C.3clients", "-"), eng=OneWriter(cpus="0", mem_gb=1))["outcome"] == "answered"
-    assert _run(study, tmp_path, cell("A.1clients", "strict"), eng=OneWriter(cpus="0", mem_gb=1))["outcome"] == "answered"
+    assert (
+        _run(study, tmp_path, cell("A.1clients", "strict"), eng=OneWriter(cpus="0", mem_gb=1))["outcome"] == "answered"
+    )
 
 
 # ---------------------------------------------------------------- qualify: forms and outcomes
@@ -577,7 +658,11 @@ def test_a_session_without_an_ordered_range_read_cannot_express_workload_e(study
     eng.open(store, str(tmp_path / "q"), True)
     scan = kc.qualify_kind(eng, "scan", params["recordcount"], lambda e: "error")
     eng.close()
-    assert scan["outcome"] == "cannot express" and "ordered range read" in scan["error"] and scan["tried"][0]["form"] == "scan"
+    assert (
+        scan["outcome"] == "cannot express"
+        and "ordered range read" in scan["error"]
+        and scan["tried"][0]["form"] == "scan"
+    )
     f = kc.workload_forms({"insert": {"form": "insert", "outcome": "answered"}, "scan": scan}, "E")
     assert not f.get("form") and f["outcome"] == "cannot express" and f["error"].startswith("scan:")
 
@@ -585,7 +670,12 @@ def test_a_session_without_an_ordered_range_read_cannot_express_workload_e(study
 def test_a_second_form_is_a_rewrite_and_a_wrong_form_is_wrong(study, tmp_path, monkeypatch):
     a, root, work, params, store = study
     monkeypatch.setattr(ke.SQLSession, "rmw_bad", lambda self, key, f, v: self.read("nope-nope"), raising=False)
-    monkeypatch.setattr(ke.SQLSession, "rmw_native", lambda self, key, f, v: (_ for _ in ()).throw(NotImplementedError("no such statement")), raising=False)
+    monkeypatch.setattr(
+        ke.SQLSession,
+        "rmw_native",
+        lambda self, key, f, v: (_ for _ in ()).throw(NotImplementedError("no such statement")),
+        raising=False,
+    )
     eng = ke.KVSQLite(cpus="0", mem_gb=1)
     eng.open(store, str(tmp_path / "q"), True)
     monkeypatch.setitem(ke.KVSQLite.FORMS, "rmw", ["rmw_native", "rmw"])
@@ -616,14 +706,20 @@ def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatc
     ctx = {"work": str(tmp_path), "run_name": "t"}
     driver.static_rows(ctx, stub)
     rows = core.read_rows(os.path.join(str(tmp_path), "rows.jsonl"))
-    assert len(rows) == 13 and {r["outcome"] for r in rows} == {"not run"} and all(r["harness"] == "key_value_lane/1" for r in rows)
+    assert (
+        len(rows) == 13
+        and {r["outcome"] for r in rows} == {"not run"}
+        and all(r["harness"] == "key_value_lane/1" for r in rows)
+    )
     for name, cls in ke.STUBS.items():
         assert cls.STUB and name in key_value_cli.BACKENDS
     assert not ke.KVDuckDB.unavailable_reason() or "duckdb" in ke.KVDuckDB.unavailable_reason()
 
 
 def test_integrity_skips_an_engine_that_load_skipped(tmp_path, lanes, monkeypatch, capsys):
-    monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")  # nothing listens there: load skips, so no store exists and integrity must not open one
+    monkeypatch.setenv(
+        "KV_REDIS_URL", "redis://127.0.0.1:1/0"
+    )  # nothing listens there: load skips, so no store exists and integrity must not open one
     a = argparse.Namespace(backend="redis", work=str(tmp_path), data_root=str(tmp_path))
     assert key_value_cli.cmd_integrity(a) == 0 and "redis: skipped" in capsys.readouterr().out
 
@@ -642,7 +738,9 @@ def test_a_skipped_load_removes_an_earlier_loads_record(tmp_path, lanes, monkeyp
 
 
 def test_integrity_skips_an_engine_whose_load_skipped_even_if_it_answers_now(tmp_path, lanes, monkeypatch, capsys):
-    monkeypatch.setattr(ke.KVRedis, "unavailable_reason", classmethod(lambda cls: None))  # it answers now, but no load wrote a store
+    monkeypatch.setattr(
+        ke.KVRedis, "unavailable_reason", classmethod(lambda cls: None)
+    )  # it answers now, but no load wrote a store
     a = argparse.Namespace(backend="redis", work=str(tmp_path), data_root=str(tmp_path))
     assert key_value_cli.cmd_integrity(a) == 0 and "its load did not run" in capsys.readouterr().out
 
@@ -658,7 +756,9 @@ def test_integrity_fails_an_engine_that_loaded_but_is_unavailable_now(tmp_path, 
 
 def test_qualify_and_run_one_on_a_skipped_load_name_the_skip(tmp_path, lanes, monkeypatch):
     monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")  # nothing listens there: no store, no load.json
-    a = argparse.Namespace(backend="redis", work=str(tmp_path), cell_json=json.dumps({"backend": "redis", "durability_class": "bounded"}))
+    a = argparse.Namespace(
+        backend="redis", work=str(tmp_path), cell_json=json.dumps({"backend": "redis", "durability_class": "bounded"})
+    )
     for f in (key_value_cli.cmd_qualify, key_value_cli.cmd_run_one):
         with pytest.raises(RuntimeError, match="redis: its load did not run.*skipped.*no Redis server answers"):
             f(a)
@@ -683,7 +783,9 @@ def test_the_redis_probe_timeout_is_one_second_whatever_the_url_says(monkeypatch
     import redis
 
     monkeypatch.setattr(redis.Redis, "ping", _silent_ping)
-    monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0?socket_timeout=30&socket_connect_timeout=30")  # nothing is dialled: ping is stubbed
+    monkeypatch.setenv(
+        "KV_REDIS_URL", "redis://127.0.0.1:1/0?socket_timeout=30&socket_connect_timeout=30"
+    )  # nothing is dialled: ping is stubbed
     assert ke.KVRedis.unavailable_reason().startswith("no Redis server answers at redis://127.0.0.1:1 (")
     assert _silent_ping.seen["socket_timeout"] == 1 and _silent_ping.seen["socket_connect_timeout"] == 1
 
@@ -691,10 +793,14 @@ def test_the_redis_probe_timeout_is_one_second_whatever_the_url_says(monkeypatch
 def test_the_redis_start_probe_has_a_read_timeout(monkeypatch):
     seen = []
     monkeypatch.delenv("KV_REDIS_URL", raising=False)
-    monkeypatch.setattr(ke.subprocess, "run", lambda *a, **kw: types.SimpleNamespace(returncode=0, stdout="", stderr=""))
+    monkeypatch.setattr(
+        ke.subprocess, "run", lambda *a, **kw: types.SimpleNamespace(returncode=0, stdout="", stderr="")
+    )
     monkeypatch.setattr(ke.tl, "_sh", lambda *a, **kw: types.SimpleNamespace(stdout="127.0.0.1:49152\n", stderr=""))
     monkeypatch.setattr(ke.shutil, "which", lambda x: "/usr/bin/docker")
-    monkeypatch.setattr("redis.Redis.from_url", lambda url, **kw: seen.append(kw) or types.SimpleNamespace(ping=lambda: None))
+    monkeypatch.setattr(
+        "redis.Redis.from_url", lambda url, **kw: seen.append(kw) or types.SimpleNamespace(ping=lambda: None)
+    )
     e = ke.KVRedis()
     e._start()
     assert seen == [{"socket_connect_timeout": 1, "socket_timeout": 1}]
@@ -712,7 +818,9 @@ def test_the_redis_probe_message_never_shows_the_password(monkeypatch):
 
 
 def test_a_url_that_does_not_parse_is_shown_as_a_constant(monkeypatch):
-    monkeypatch.setenv("KV_REDIS_URL", "redis://:s3cr3t-pw@[::1")  # from_url raises ValueError; the message must not raise or echo the URL
+    monkeypatch.setenv(
+        "KV_REDIS_URL", "redis://:s3cr3t-pw@[::1"
+    )  # from_url raises ValueError; the message must not raise or echo the URL
     msg = ke.KVRedis.unavailable_reason()
     assert msg == "no Redis server answers at <KV_REDIS_URL, unparsable> (ValueError)"
     assert "s3cr3t" not in msg
@@ -725,12 +833,24 @@ def test_a_url_that_does_not_parse_is_shown_as_a_constant(monkeypatch):
         ("rediss://u:pw@[::1]:6380/2", "rediss://[::1]:6380"),
         ("redis://127.0.0.1:6379", "redis://127.0.0.1:6379"),
         ("redis://[::1", "<KV_REDIS_URL, unparsable>"),
-        ("redis://u:s3cr3t-pw#@host/0", "<KV_REDIS_URL, unparsable>"),  # urlsplit parses it, the port does not: no password text may show
+        (
+            "redis://u:s3cr3t-pw#@host/0",
+            "<KV_REDIS_URL, unparsable>",
+        ),  # urlsplit parses it, the port does not: no password text may show
         ("redis://u:s3cr3t%23pw@host:6379/0", "redis://host:6379"),  # an encoded '#' is a valid password
-        ("redis://127.0.0.1:12/secret@host/0", "<KV_REDIS_URL, unparsable>"),  # a raw '/' in a password: the rest lands in the path
+        (
+            "redis://127.0.0.1:12/secret@host/0",
+            "<KV_REDIS_URL, unparsable>",
+        ),  # a raw '/' in a password: the rest lands in the path
         ("redis://:12#x@host/0", "<KV_REDIS_URL, unparsable>"),  # a raw '#': the port would show the password's digits
-        ("redis://u:12?x@host/0", "<KV_REDIS_URL, unparsable>"),  # a raw '?': the user and digits would show as host and port
-        ("redis://localhost:6379/2?db=3", "redis://localhost:6379"),  # redis-py takes db 3 here, so no database is shown at all
+        (
+            "redis://u:12?x@host/0",
+            "<KV_REDIS_URL, unparsable>",
+        ),  # a raw '?': the user and digits would show as host and port
+        (
+            "redis://localhost:6379/2?db=3",
+            "redis://localhost:6379",
+        ),  # redis-py takes db 3 here, so no database is shown at all
     ],
 )
 def test_without_credentials_keeps_scheme_host_and_port(url, shown):
@@ -821,8 +941,18 @@ def test_duckdb_runs_when_installed(study, tmp_path, lanes):
     assert r["outcome"] == "answered" and r["client_mode"] == "processes"
     # the DuckDB-only row set: threads of one process, with writing clients
     for w, d in (("F.3clients", "strict"), ("A.3clients", "strict"), ("E.3clients", "strict"), ("C.3clients", "-")):
-        r = _run(st, tmp_path, cell("duckdb_threads", w, d), eng=ke.KVDuckDBThreads(cpus="0", mem_gb=1, durability="strict"), forms=forms)
-        assert r["outcome"] == "answered" and r["client_mode"] == "threads" and r["clients"] == 3, (w, r.get("error"), r.get("answer_note"))
+        r = _run(
+            st,
+            tmp_path,
+            cell("duckdb_threads", w, d),
+            eng=ke.KVDuckDBThreads(cpus="0", mem_gb=1, durability="strict"),
+            forms=forms,
+        )
+        assert r["outcome"] == "answered" and r["client_mode"] == "threads" and r["clients"] == 3, (
+            w,
+            r.get("error"),
+            r.get("answer_note"),
+        )
 
 
 def test_the_duckdb_thread_row_set_is_its_own_engine(monkeypatch):
@@ -832,7 +962,9 @@ def test_the_duckdb_thread_row_set_is_its_own_engine(monkeypatch):
     assert kc.mode_of(t) == "threads" and kc.mode_of(d) == "processes" and kc.mode_of(ke.KVSQLite()) == "processes"
     assert d.MULTI_PROCESS_WRITERS is False and t.class_flag() == ke.KVDuckDB(durability="strict").class_flag()
     assert t.FILE == d.FILE and t.unavailable_reason() == d.unavailable_reason()
-    monkeypatch.setenv(kc.CLIENT_MODE_ENV, "threads")  # the global opt-in does not turn the process row sets into the thread row set, or the reverse
+    monkeypatch.setenv(
+        kc.CLIENT_MODE_ENV, "threads"
+    )  # the global opt-in does not turn the process row sets into the thread row set, or the reverse
     assert kc.mode_of(t) == "threads" and kc.mode_of(d) == "threads"
     cells = kc.cell_list(["duckdb", "duckdb_threads"], "s", (1, 8))
     assert len({core.cell_id(c) for c in cells}) == len(cells)
@@ -860,7 +992,9 @@ def test_cli_steps_on_a_tiny_root(study, tmp_path, capsys):
     import sqlite3
 
     cx = sqlite3.connect(os.path.join(store, "usertable.sqlite"))
-    cx.execute("UPDATE usertable SET field2 = substr(field2, 1, 50) || 'x' || substr(field2, 52) WHERE ycsb_key = (SELECT min(ycsb_key) FROM usertable)")
+    cx.execute(
+        "UPDATE usertable SET field2 = substr(field2, 1, 50) || 'x' || substr(field2, 52) WHERE ycsb_key = (SELECT min(ycsb_key) FROM usertable)"
+    )
     cx.commit()
     cx.close()
     assert key_value_cli.cmd_integrity(a) == 1 and "1 wrong, digest DIFFERS" in capsys.readouterr().out
@@ -919,12 +1053,21 @@ def _fake_rows(cells, anchors=6):
 def test_schedule_and_verdicts_over_key_value_cells(lanes):
     cells = kc.cell_list(["sqlite", "duckdb"], "s", (1, 8))
     stats = [
-        {"id": core.cell_id(c), "rss": 1.0 + i % 7, "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5}
+        {
+            "id": core.cell_id(c),
+            "rss": 1.0 + i % 7,
+            "io_rate": float(i % 5),
+            "cores": float(i % 3),
+            "heat": float(i % 4),
+            "wall": 1.0 + i % 5,
+        }
         for i, c in enumerate(cells)
     ]
     sched = core.build_schedule(stats)
     assert core.schedule_check(sched) == []
-    rounds = {c: set(range(n)) for c, n in sched["needed"].items()}  # the runs each cell needs from the shared queue (#378)
+    rounds = {
+        c: set(range(n)) for c, n in sched["needed"].items()
+    }  # the runs each cell needs from the shared queue (#378)
     assert all(len(rounds[core.cell_id(c)]) == core.N_RUNS for c in cells)
     fake = _fake_rows(cells)
     v = analyze.verdicts(
@@ -945,15 +1088,25 @@ def test_table_lanes_are_unchanged_without_setup():
 
 
 def test_setup_names_the_lane_and_the_driver(lanes):
-    assert core.HARNESS == "key_value_lane/1" and core.LANES == [kc.LANE] and core.is_oltp("x/key_value/s/A.1clients@strict")
-    assert driver.CLI.endswith("key_value_cli.py") and core.runs_per_side("x/key_value/s/A.1clients@strict") == core.N_RUNS
+    assert (
+        core.HARNESS == "key_value_lane/1"
+        and core.LANES == [kc.LANE]
+        and core.is_oltp("x/key_value/s/A.1clients@strict")
+    )
+    assert (
+        driver.CLI.endswith("key_value_cli.py") and core.runs_per_side("x/key_value/s/A.1clients@strict") == core.N_RUNS
+    )
 
 
 # ---------------------------------------------------------------- the registration and the code agree
 
 
 def test_prereg_states_the_constants():
-    assert data.PROFILES["small"] == {"recordcount": 1_000_000, "operationcount": 1_000_000} and data.WARM_SHARE == 0.10 and data.SEED == core.SEED == 20261203
+    assert (
+        data.PROFILES["small"] == {"recordcount": 1_000_000, "operationcount": 1_000_000}
+        and data.WARM_SHARE == 0.10
+        and data.SEED == core.SEED == 20261203
+    )
     for needle in (
         "`W=3`",
         "cap 300 s",
@@ -980,7 +1133,16 @@ def test_prereg_states_the_constants():
     ):
         assert needle in PREREG, needle
     assert "PLACEHOLDER" not in PREREG and "UNVERIFIED" not in PREREG  # the freeze: every open value is decided (#343)
-    assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.FILLER_GAP_MAX_S) == (
+    assert (
+        core.W_TIMED,
+        core.CAP_S,
+        core.K_BOUND,
+        core.BOUND_MIN,
+        core.BOUND_MAX,
+        core.AA_BAND,
+        core.BOOT,
+        core.FILLER_GAP_MAX_S,
+    ) == (
         3,
         300,
         3.2,
@@ -991,14 +1153,24 @@ def test_prereg_states_the_constants():
         0.015,
     )
     assert kc.CLIENT_COUNTS == (1, 8, 32) and "1, 8 and 32" in PREREG
-    assert "client mode is processes" in PREREG and "not used for registered numbers" in PREREG and "n=20 per side" in PREREG
-    assert "`duckdb_threads`" in PREREG and "never merged with the process-mode rows" in PREREG and "| DuckDB threads |" in PREREG
+    assert (
+        "client mode is processes" in PREREG
+        and "not used for registered numbers" in PREREG
+        and "n=20 per side" in PREREG
+    )
+    assert (
+        "`duckdb_threads`" in PREREG
+        and "never merged with the process-mode rows" in PREREG
+        and "| DuckDB threads |" in PREREG
+    )
     for w, c in kc.BY_ID.items():
         assert f"| {w} |" in PREREG
 
 
 def test_prereg_has_no_results_and_neutral_wording():
-    assert not re.search(r"\d+(\.\d+)? ?(ms|percent faster|x faster|ops/s)\b", PREREG.replace("15 ms", "").replace("10 percent of", ""))
+    assert not re.search(
+        r"\d+(\.\d+)? ?(ms|percent faster|x faster|ops/s)\b", PREREG.replace("15 ms", "").replace("10 percent of", "")
+    )
     assert "—" not in PREREG and "ArcadeDB's gaps" not in PREREG
     for name in ("SQLite", "DuckDB", "Redis", "PostgreSQL", "MongoDB", "SurrealDB", "ArangoDB", "CrateDB", "ArcadeDB"):
         assert name in PREREG, name
@@ -1026,7 +1198,11 @@ def _design_bounded_tables():
 
 def test_the_registered_classes_and_the_default():
     assert (
-        kd.CLASSES == ("bounded", "strict") and kd.DEFAULT_CLASS == "bounded" and kd.CHECK_CLASS == "strict" and kd.CHECK_WORKLOAD == "A" and kd.CHECK_REPS == 3
+        kd.CLASSES == ("bounded", "strict")
+        and kd.DEFAULT_CLASS == "bounded"
+        and kd.CHECK_CLASS == "strict"
+        and kd.CHECK_WORKLOAD == "A"
+        and kd.CHECK_REPS == 3
     )
     for cls in (
         ke.KVSQLite,
@@ -1068,13 +1244,25 @@ def test_every_engine_of_the_kit_is_registered_with_its_settings():
         for klass in kd.CLASSES:
             assert kd.setting_text(name, klass) and kd.expectation(name, klass)
     assert (
-        kd.expectation("sqlite", "bounded") == {"journal_mode": "WAL", "synchronous": "NORMAL"} and kd.expectation("sqlite", "strict")["synchronous"] == "FULL"
+        kd.expectation("sqlite", "bounded") == {"journal_mode": "WAL", "synchronous": "NORMAL"}
+        and kd.expectation("sqlite", "strict")["synchronous"] == "FULL"
     )
-    assert kd.expectation("humemdb", "bounded")["synchronous"] == "NORMAL" and kd.HUMEMDB_DURABILITY == {"bounded": "relaxed", "strict": "strict"}
+    assert kd.expectation("humemdb", "bounded")["synchronous"] == "NORMAL" and kd.HUMEMDB_DURABILITY == {
+        "bounded": "relaxed",
+        "strict": "strict",
+    }
     for name in ("arcadedb", "arcadedb_jvm", "arcadedb_server"):
-        assert kd.expectation(name, "bounded") == {"txWalFlush": 0} and kd.expectation(name, "strict") == {"txWalFlush": 1}
-    assert ke.KVArcadeEmbedded(durability="strict").jvm_args() == "-Darcadedb.txWalFlush=1" and ke.KVArcadeEmbedded().jvm_args() == "-Darcadedb.txWalFlush=0"
-    assert "-Darcadedb.txWalFlush=0" in ke.KVArcadeServer().java_opts() and "-Darcadedb.txWalFlush=1" in ke.KVArcadeServer(durability="strict").java_opts()
+        assert kd.expectation(name, "bounded") == {"txWalFlush": 0} and kd.expectation(name, "strict") == {
+            "txWalFlush": 1
+        }
+    assert (
+        ke.KVArcadeEmbedded(durability="strict").jvm_args() == "-Darcadedb.txWalFlush=1"
+        and ke.KVArcadeEmbedded().jvm_args() == "-Darcadedb.txWalFlush=0"
+    )
+    assert (
+        "-Darcadedb.txWalFlush=0" in ke.KVArcadeServer().java_opts()
+        and "-Darcadedb.txWalFlush=1" in ke.KVArcadeServer(durability="strict").java_opts()
+    )
 
 
 def test_the_design_text_of_each_engine_is_the_page_text():
@@ -1085,9 +1273,18 @@ def test_the_design_text_of_each_engine_is_the_page_text():
 
     for key, row in kd.DESIGN_ROWS.items():
         name, setting, window, fits, flag = row
-        assert strip(t1[name][1]) == setting and strip(t2[name][1]) == window and t2[name][2] == fits and t2[name][4] == flag, name
+        assert (
+            strip(t1[name][1]) == setting
+            and strip(t2[name][1]) == window
+            and t2[name][2] == fits
+            and t2[name][4] == flag
+        ), name
     assert {kd.spec_of(n)["design"] for n in ke.ENGINES if kd.spec_of(n)["design"]} == set(kd.DESIGN_ROWS)
-    assert kd.window_of("arcadedb_server") == kd.window_of("arcadedb") and kd.window_of("redis")[1] == "yes" and kd.window_of("humemdb")[1] == "not verified"
+    assert (
+        kd.window_of("arcadedb_server") == kd.window_of("arcadedb")
+        and kd.window_of("redis")[1] == "yes"
+        and kd.window_of("humemdb")[1] == "not verified"
+    )
 
 
 def test_the_cell_list_has_one_strict_check_cell_per_engine_that_has_a_strict_setting():
@@ -1097,7 +1294,11 @@ def test_the_cell_list_has_one_strict_check_cell_per_engine_that_has_a_strict_se
         f"{b}/key_value/s/A.4clients@strict" for b in ("sqlite", "humemdb", "redis", "mongodb")
     ]  # DuckDB, flagged `stricter`, has only the one cell
     assert "sqlite/key_value/s/A.4clients@bounded" in {core.cell_id(c) for c in cells}
-    assert kd.classes_of("duckdb") == ("bounded",) and kd.classes_of("duckdb_threads") == ("bounded",) and kd.classes_of("sqlite") == ("bounded", "strict")
+    assert (
+        kd.classes_of("duckdb") == ("bounded",)
+        and kd.classes_of("duckdb_threads") == ("bounded",)
+        and kd.classes_of("sqlite") == ("bounded", "strict")
+    )
 
 
 def test_a_sqlite_client_sets_its_class_and_reads_it_back(tmp_path):
@@ -1114,13 +1315,40 @@ def test_a_sqlite_client_sets_its_class_and_reads_it_back(tmp_path):
 
 
 def test_a_row_says_its_class_setting_readback_and_window(study, tmp_path, lanes):
-    rows = {d: _run(study, tmp_path, {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "A.1clients", "durability_class": d}) for d in kd.CLASSES}
+    rows = {
+        d: _run(
+            study,
+            tmp_path,
+            {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "A.1clients", "durability_class": d},
+        )
+        for d in kd.CLASSES
+    }
     b, s = rows["bounded"], rows["strict"]
-    assert (b["durability_class"], b["durability_setting"], b["durability_readback"]["synchronous"]) == ("bounded", "WAL, synchronous=NORMAL", "NORMAL")
-    assert (s["durability_class"], s["durability_setting"], s["durability_readback"]["synchronous"]) == ("strict", "WAL, synchronous=FULL", "FULL")
-    assert b["loss_window"].startswith("until the next WAL checkpoint") and b["window_within_1s"] == "no" and "class_flag" not in b
-    assert s["loss_window"].startswith("none: an acknowledged commit is on stable storage") and s["settings_ok"] and b["settings_ok"]
-    c = _run(study, tmp_path, {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "C.1clients", "durability_class": "-"})
+    assert (b["durability_class"], b["durability_setting"], b["durability_readback"]["synchronous"]) == (
+        "bounded",
+        "WAL, synchronous=NORMAL",
+        "NORMAL",
+    )
+    assert (s["durability_class"], s["durability_setting"], s["durability_readback"]["synchronous"]) == (
+        "strict",
+        "WAL, synchronous=FULL",
+        "FULL",
+    )
+    assert (
+        b["loss_window"].startswith("until the next WAL checkpoint")
+        and b["window_within_1s"] == "no"
+        and "class_flag" not in b
+    )
+    assert (
+        s["loss_window"].startswith("none: an acknowledged commit is on stable storage")
+        and s["settings_ok"]
+        and b["settings_ok"]
+    )
+    c = _run(
+        study,
+        tmp_path,
+        {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "C.1clients", "durability_class": "-"},
+    )
     assert c["durability_class"] == "-"  # a read-only cell has no class, and the engine's own fields do not give it one
 
 
@@ -1135,7 +1363,9 @@ def test_a_client_that_did_not_get_its_class_is_an_error_row(study, tmp_path, la
         {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "A.1clients", "durability_class": "bounded"},
         eng=Ignoring(cpus="0", mem_gb=1),
     )
-    assert r["outcome"] == "answered" and r["settings"]["synchronous"] == "NORMAL"  # the engine's own connection is at the class; the clients' are what commit:
+    assert (
+        r["outcome"] == "answered" and r["settings"]["synchronous"] == "NORMAL"
+    )  # the engine's own connection is at the class; the clients' are what commit:
     monkeypatch.setattr(
         ke, "SYNC_NAMES", {0: "OFF", 1: "unreadable", 2: "FULL", 3: "EXTRA"}
     )  # a connection that does not show the class it was asked for raises
@@ -1164,7 +1394,10 @@ def test_the_check_cell_is_solo_n3_and_not_in_the_parallel_pass(tmp_path, lanes,
         data_root=str(tmp_path),
         reps=20,
     )
-    json.dump({k: {"form": k, "outcome": "answered", "tried": []} for k in ke.KINDS}, open(tmp_path / "forms_sqlite.json", "w"))
+    json.dump(
+        {k: {"form": k, "outcome": "answered", "tried": []} for k in ke.KINDS},
+        open(tmp_path / "forms_sqlite.json", "w"),
+    )
     key_value_cli.cmd_solo(a)
     (main, n_main), (check, n_check) = calls
     assert (
@@ -1181,7 +1414,11 @@ def test_the_check_cell_is_solo_n3_and_not_in_the_parallel_pass(tmp_path, lanes,
 
 
 def test_the_sync_count_rule():
-    assert kd.judge_sync_count("bounded", 1, 300)[0] and not kd.judge_sync_count("bounded", 300, 300)[0] and not kd.judge_sync_count("bounded", 75, 300)[0]
+    assert (
+        kd.judge_sync_count("bounded", 1, 300)[0]
+        and not kd.judge_sync_count("bounded", 300, 300)[0]
+        and not kd.judge_sync_count("bounded", 75, 300)[0]
+    )
     assert (
         kd.judge_sync_count("strict", 305, 300)[0]
         and not kd.judge_sync_count("strict", 3, 300)[0]
@@ -1197,14 +1434,29 @@ def test_sync_check_takes_off_the_calls_of_opening(study, tmp_path, monkeypatch)
     work = str(tmp_path / "w")
     shutil.copytree(work0, work)
     monkeypatch.setattr(key_value_cli.shutil, "which", lambda x: "/usr/bin/strace")
-    monkeypatch.setattr(key_value_cli, "strace_sync_calls", lambda argv, out: 4 if argv[argv.index("--commits") + 1] == "0" else 304)
+    monkeypatch.setattr(
+        key_value_cli, "strace_sync_calls", lambda argv, out: 4 if argv[argv.index("--commits") + 1] == "0" else 304
+    )
 
     def mk(d, group=False):
-        return argparse.Namespace(data_root=root, work=work, backend="sqlite", durability=d, cpus="0", mem_gb=1, commits=300, group_commit=group)
+        return argparse.Namespace(
+            data_root=root,
+            work=work,
+            backend="sqlite",
+            durability=d,
+            cpus="0",
+            mem_gb=1,
+            commits=300,
+            group_commit=group,
+        )
 
-    assert key_value_cli.cmd_sync_check(mk("strict")) == 0 and json.load(open(os.path.join(work, "sync_check_sqlite_strict.json")))["outcome"] == "pass"
     assert (
-        key_value_cli.cmd_sync_check(mk("bounded")) == 1 and json.load(open(os.path.join(work, "sync_check_sqlite_bounded.json")))["outcome"] == "fail"
+        key_value_cli.cmd_sync_check(mk("strict")) == 0
+        and json.load(open(os.path.join(work, "sync_check_sqlite_strict.json")))["outcome"] == "pass"
+    )
+    assert (
+        key_value_cli.cmd_sync_check(mk("bounded")) == 1
+        and json.load(open(os.path.join(work, "sync_check_sqlite_bounded.json")))["outcome"] == "fail"
     )  # the setting did not take
     assert key_value_cli.cmd_sync_check(argparse.Namespace(**dict(vars(mk("strict")), backend="redis"))) == 0
     assert json.load(open(os.path.join(work, "sync_check_redis_strict.json")))["outcome"] == "not run"
@@ -1216,7 +1468,16 @@ def test_sync_check_with_strace_on_sqlite(study, tmp_path):
     work = str(tmp_path / "w")
     shutil.copytree(work0, work)
     for klass in kd.CLASSES:
-        a = argparse.Namespace(data_root=root, work=work, backend="sqlite", durability=klass, cpus="0", mem_gb=1, commits=200, group_commit=False)
+        a = argparse.Namespace(
+            data_root=root,
+            work=work,
+            backend="sqlite",
+            durability=klass,
+            cpus="0",
+            mem_gb=1,
+            commits=200,
+            group_commit=False,
+        )
         assert key_value_cli.cmd_sync_check(a) == 0, klass
     assert (
         json.load(open(os.path.join(work, "sync_check_sqlite_bounded.json")))["sync_calls_per_commit"]
@@ -1265,7 +1526,10 @@ def test_humemdb_arm_runs_at_both_classes_with_a_double(study, tmp_path, lanes, 
     assert ke.KVHumemDB.unavailable_reason() is None and "WITHOUT ROWID" in ke.KVHumemDB.TABLE_DDL
     e = ke.KVHumemDB(cpus="0", mem_gb=1)
     info = e.load(root, str(tmp_path / "hstore"))
-    assert info["digest"] == params["load_digest"]["digest"] and info["load_durability"] == {"requested": "bounded", "synchronous": "NORMAL"}
+    assert info["digest"] == params["load_digest"]["digest"] and info["load_durability"] == {
+        "requested": "bounded",
+        "synchronous": "NORMAL",
+    }
     for klass, want in (("bounded", "NORMAL"), ("strict", "FULL")):
         eng = ke.KVHumemDB(cpus="0", mem_gb=1, durability=klass)
         rows = []
@@ -1291,9 +1555,9 @@ def test_humemdb_arm_runs_at_both_classes_with_a_double(study, tmp_path, lanes, 
             and r["durability_class"] == klass
             and r["engine_version"] == "humemdb 0.2.0-double"
         ), r.get("error")
-        assert r["durability_setting"].startswith('humemdb.connect(path, durability="' + ("relaxed" if klass == "bounded" else "strict")) and r[
-            "window_within_1s"
-        ] == ("not verified" if klass == "bounded" else "not applicable")
+        assert r["durability_setting"].startswith(
+            'humemdb.connect(path, durability="' + ("relaxed" if klass == "bounded" else "strict")
+        ) and r["window_within_1s"] == ("not verified" if klass == "bounded" else "not applicable")
     monkeypatch.setitem(
         sys.modules, "humemdb", fake_humemdb(honour=False)
     )  # a library that does not honour `relaxed`: the client raises, no number at another class
@@ -1308,7 +1572,9 @@ class FakeArcadeDB:
 
     def __init__(self, path, jvm_kwargs):
         self.path, self.kw = path, jvm_kwargs
-        self.live = FakeArcadeDB.store.setdefault(path, 0)  # the value the database was loaded under (database scope): the JVM argument does not change it
+        self.live = FakeArcadeDB.store.setdefault(
+            path, 0
+        )  # the value the database was loaded under (database scope): the JVM argument does not change it
         self.shown = self.live
 
     def command(self, lang, sql, *a):
@@ -1353,12 +1619,24 @@ def fake_arcade_module():
     "klass, stored, applied, calls",
     [
         ("bounded", 0, "process start (JVM argument)", ["open"]),
-        ("strict", 0, "ALTER DATABASE, then close and reopen", ["open", "ALTER DATABASE `arcadedb.txWalFlush` 1", "close", "open"]),
+        (
+            "strict",
+            0,
+            "ALTER DATABASE, then close and reopen",
+            ["open", "ALTER DATABASE `arcadedb.txWalFlush` 1", "close", "open"],
+        ),
         ("strict", 1, "process start (JVM argument)", ["open"]),
-        ("bounded", 1, "ALTER DATABASE, then close and reopen", ["open", "ALTER DATABASE `arcadedb.txWalFlush` 0", "close", "open"]),
+        (
+            "bounded",
+            1,
+            "ALTER DATABASE, then close and reopen",
+            ["open", "ALTER DATABASE `arcadedb.txWalFlush` 0", "close", "open"],
+        ),
     ],
 )
-def test_embedded_arcadedb_reopens_after_alter_and_never_trusts_the_alter_alone(tmp_path, monkeypatch, klass, stored, applied, calls):
+def test_embedded_arcadedb_reopens_after_alter_and_never_trusts_the_alter_alone(
+    tmp_path, monkeypatch, klass, stored, applied, calls
+):
     _, stub = fake_arcade_module()
     monkeypatch.setitem(sys.modules, "_arcadedb_import", stub)
     FakeArcadeDB.log, FakeArcadeDB.store = [], {}
@@ -1391,7 +1669,10 @@ def test_arcadedb_builds_and_the_deprecated_name(monkeypatch):
     assert "uv add arcadedb-jvm" in ke.KVArcadeJVM.unavailable_reason()
     for f in os.listdir(KV):
         if f.endswith((".py", ".md", ".sh")):
-            assert "arcadedb-embedded" not in open(os.path.join(KV, f)).read() and "arcadedb_embedded" not in open(os.path.join(KV, f)).read(), f
+            assert (
+                "arcadedb-embedded" not in open(os.path.join(KV, f)).read()
+                and "arcadedb_embedded" not in open(os.path.join(KV, f)).read()
+            ), f
 
 
 def test_arcadedb_server_session_retries_a_conflict_and_names_an_error(monkeypatch):
@@ -1422,13 +1703,20 @@ def test_arcadedb_server_session_retries_a_conflict_and_names_an_error(monkeypat
 
     import importlib.machinery
 
-    monkeypatch.setitem(sys.modules, "requests", types.SimpleNamespace(Session=Http, __spec__=importlib.machinery.ModuleSpec("requests", None)))
+    monkeypatch.setitem(
+        sys.modules,
+        "requests",
+        types.SimpleNamespace(Session=Http, __spec__=importlib.machinery.ModuleSpec("requests", None)),
+    )
     s = ke.ArcadeServerSession("http://x", "db", ("u", "p"))
     assert s.count() == 3 and not answers and s.http.sent["params"] == {}
     answers.append((500, "SyntaxError near x"))
     with pytest.raises(RuntimeError, match="HTTP 500: SyntaxError"):
         s.run("SELECT 1")
-    assert ke.sql_positional("UPDATE t SET a = :a WHERE k = :k", {"a": 1, "k": 2}) == ("UPDATE t SET a = ? WHERE k = ?", [1, 2])
+    assert ke.sql_positional("UPDATE t SET a = :a WHERE k = :k", {"a": 1, "k": 2}) == (
+        "UPDATE t SET a = ? WHERE k = ?",
+        [1, 2],
+    )
     monkeypatch.setattr(ke.shutil, "which", lambda x: None)
     assert ke.KVArcadeServer.unavailable_reason() == "docker is not available"
 
@@ -1459,11 +1747,19 @@ def test_duckdb_has_the_bounded_cells_only_and_the_flag():
     for cls in (ke.KVDuckDB, ke.KVDuckDBThreads):
         assert cls().class_flag() == "stricter" and kd.classes_of(cls.name) == ("bounded",)
         f = kd.row_fields(cls.name, "bounded", {"fsync": "at commit"})
-        assert f["class_flag"] == "stricter" and f["window_within_1s"] == "not applicable" and f["loss_window"] == "none: syncs at every commit"
+        assert (
+            f["class_flag"] == "stricter"
+            and f["window_within_1s"] == "not applicable"
+            and f["loss_window"] == "none: syncs at every commit"
+        )
 
 
 def test_prereg_no_longer_says_the_kit_runs_strict():
-    assert "until the kit follows" not in PREREG and "is not built in this harness yet" not in PREREG and "PLACEHOLDER: the fsync count" not in PREREG
+    assert (
+        "until the kit follows" not in PREREG
+        and "is not built in this harness yet" not in PREREG
+        and "PLACEHOLDER: the fsync count" not in PREREG
+    )
     assert "`durability_applied_by`" in PREREG and "is the lifecycle lane" in PREREG
 
 
@@ -1474,11 +1770,15 @@ def test_postgresql_class_settings_follow_the_class(monkeypatch):
     b, s = ke.KVPostgres(durability="bounded"), ke.KVPostgres(durability="strict")
     assert b.klass == "served" and b.class_flag() is None and kd.classes_of("postgresql") == ("bounded", "strict")
     assert (
-        b.expected_settings()["synchronous_commit"] == "off" and b.expected_settings()["fsync"] == "on" and b.expected_settings()["wal_writer_delay"] == "200ms"
+        b.expected_settings()["synchronous_commit"] == "off"
+        and b.expected_settings()["fsync"] == "on"
+        and b.expected_settings()["wal_writer_delay"] == "200ms"
     )
     assert s.expected_settings()["synchronous_commit"] == "on" and "wal_writer_delay" not in s.expected_settings()
     assert kd.window_of("postgresql") == ("600 ms (3 x wal_writer_delay of 200 ms, read back)", "yes")
-    assert ke.KVPostgres.IMAGE.startswith("postgres@sha256:")  # the smoke job pulls it: the adapter reports the engine unavailable while the image is absent
+    assert ke.KVPostgres.IMAGE.startswith(
+        "postgres@sha256:"
+    )  # the smoke job pulls it: the adapter reports the engine unavailable while the image is absent
     assert 'COLLATE "C"' in ke.KVPostgres.TABLE_DDL and "COPY" in ke.KVPostgres.INGEST_PATH
     with pytest.raises(ValueError, match="bounded, strict"):
         ke.KVPostgres(durability="relaxed")
@@ -1503,7 +1803,11 @@ def test_postgresql_client_checks_its_class_and_uses_percent_placeholders():
     finally:
         del sys.modules["psycopg"]
     sess = ke.PGSession(None)
-    assert "%s" in sess.sql_read and "?" not in sess.sql_read + sess.sql_scan + sess.sql_ins and sess.sql_ins.count("%s") == 11
+    assert (
+        "%s" in sess.sql_read
+        and "?" not in sess.sql_read + sess.sql_scan + sess.sql_ins
+        and sess.sql_ins.count("%s") == 11
+    )
     assert ke.SQLSession(None).sql_read.endswith("= ?")
 
 
@@ -1513,13 +1817,19 @@ def test_postgresql_client_checks_its_class_and_uses_percent_placeholders():
 def test_mongodb_class_settings_follow_the_class():
     b, s = ke.KVMongoDB(durability="bounded"), ke.KVMongoDB(durability="strict")
     assert b.klass == "served" and b.class_flag() is None and kd.classes_of("mongodb") == ("bounded", "strict")
-    assert (b.expected_settings()["write_concern_w"], b.expected_settings()["write_concern_j"], b.expected_settings()["journalCommitInterval"]) == (
+    assert (
+        b.expected_settings()["write_concern_w"],
+        b.expected_settings()["write_concern_j"],
+        b.expected_settings()["journalCommitInterval"],
+    ) == (
         1,
         False,
         100,
     )
     assert (s.expected_settings()["write_concern_w"], s.expected_settings()["write_concern_j"]) == (1, True)
-    assert kd.window_of("mongodb")[1] == "yes" and b.IMAGE.startswith("mongo@sha256:") and "mongoimport" in b.INGEST_PATH
+    assert (
+        kd.window_of("mongodb")[1] == "yes" and b.IMAGE.startswith("mongo@sha256:") and "mongoimport" in b.INGEST_PATH
+    )
     assert b.cache_gb() == 2.5 and ke.KVMongoDB(mem_gb=1).cache_gb() == 0.25
     with pytest.raises(ValueError, match="bounded, strict"):
         ke.KVMongoDB(durability="relaxed")
@@ -1563,8 +1873,17 @@ def test_surrealdb_image_is_the_pin_of_the_document_lanes():
 
 def test_surrealdb_settings_are_read_from_the_startup_log(monkeypatch):
     e = ke.KVSurrealDB(durability="bounded")
-    monkeypatch.setattr(e, "_log", lambda: "INFO Sync mode: background syncing on interval\nBackground write-ahead-log flushing: enabled (interval=1000ms)\n")
-    assert e.settings() == {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000} and e.settings_ok() == (True, {})
+    monkeypatch.setattr(
+        e,
+        "_log",
+        lambda: (
+            "INFO Sync mode: background syncing on interval\nBackground write-ahead-log flushing: enabled (interval=1000ms)\n"
+        ),
+    )
+    assert e.settings() == {
+        "sync_mode": "background syncing on interval",
+        "wal_flush_interval_ms": 1000,
+    } and e.settings_ok() == (True, {})
     monkeypatch.setattr(e, "_log", lambda: "INFO Sync mode: every transaction commit\n")
     assert e.settings_ok()[0] is False
 
@@ -1585,7 +1904,11 @@ def test_arangodb_class_settings_follow_the_class():
         "waitForSync": True,
         "rocksdb.sync-interval": 100,
     }
-    assert ke.ARANGO_SYNC == {"bounded": False, "strict": True} and b.IMAGE.startswith("arangodb@sha256:") and b.FORMS == {"scan": ["scan", "scan_index"]}
+    assert (
+        ke.ARANGO_SYNC == {"bounded": False, "strict": True}
+        and b.IMAGE.startswith("arangodb@sha256:")
+        and b.FORMS == {"scan": ["scan", "scan_index"]}
+    )
     assert kd.window_of("arangodb")[1] == "yes"
     with pytest.raises(ValueError, match="bounded, strict"):
         ke.KVArangoDB(durability="relaxed")
@@ -1606,10 +1929,15 @@ def test_arangodb_cpu_count():
 def test_cratedb_class_settings_follow_the_class():
     b, s = ke.KVCrateDB(durability="bounded"), ke.KVCrateDB(durability="strict")
     assert b.klass == "served" and b.class_flag() is None and kd.classes_of("cratedb") == ("bounded", "strict")
-    assert b.expected_settings() == {"translog.durability": "ASYNC", "translog.sync_interval_ms": 1000} and s.expected_settings() == {
-        "translog.durability": "REQUEST"
-    }
-    assert ke.CRATE_TRANSLOG == {"bounded": "ASYNC", "strict": "REQUEST"} and b.IMAGE.startswith("crate@sha256:") and kd.window_of("cratedb")[1] == "yes"
+    assert b.expected_settings() == {
+        "translog.durability": "ASYNC",
+        "translog.sync_interval_ms": 1000,
+    } and s.expected_settings() == {"translog.durability": "REQUEST"}
+    assert (
+        ke.CRATE_TRANSLOG == {"bounded": "ASYNC", "strict": "REQUEST"}
+        and b.IMAGE.startswith("crate@sha256:")
+        and kd.window_of("cratedb")[1] == "yes"
+    )
     with pytest.raises(ValueError, match="bounded, strict"):
         ke.KVCrateDB(durability="relaxed")
 
@@ -1631,8 +1959,14 @@ class _FakeCursor:
 
 
 def test_cratedb_settings_are_read_from_information_schema():
-    assert ke.crate_settings(_FakeCursor([("ASYNC", "1000")])) == {"translog.durability": "ASYNC", "translog.sync_interval_ms": 1000}
-    assert ke.crate_settings(_FakeCursor([(None, None)])) == {"translog.durability": "REQUEST", "translog.sync_interval_ms": None}
+    assert ke.crate_settings(_FakeCursor([("ASYNC", "1000")])) == {
+        "translog.durability": "ASYNC",
+        "translog.sync_interval_ms": 1000,
+    }
+    assert ke.crate_settings(_FakeCursor([(None, None)])) == {
+        "translog.durability": "REQUEST",
+        "translog.sync_interval_ms": None,
+    }
 
 
 def test_cratedb_insert_refreshes_before_the_range_read_can_miss_it():

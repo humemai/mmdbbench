@@ -167,7 +167,13 @@ def test_flattening_is_deterministic(tmp_path):
 
 def test_the_derived_tables_are_the_first_published_copy():
     d = spec.Derived()
-    mk = lambda wid, pos, ipos, name: ("work_authorship_institutions", (wid, pos, ipos, "I1", name, None, "NL", "education", None))  # noqa: E731
+
+    def mk(wid, pos, ipos, name):
+        return (
+            "work_authorship_institutions",
+            (wid, pos, ipos, "I1", name, None, "NL", "education", None),
+        )  # noqa: E731
+
     d.offer(None, [mk("W2", 0, 0, "later"), mk("W1", 1, 0, "second"), mk("W1", 0, 1, "first")])
     assert d.rows("institutions") == [("I1", "first", None, "NL", "education")]
     assert d.conflicts["institutions"] == 2
@@ -197,9 +203,18 @@ def test_the_check_passes_on_the_files_and_on_sqlite(sqlite_oa):
 @pytest.mark.parametrize(
     "sql,expect",
     [
-        ("UPDATE works SET cited_by_count = cited_by_count + 1 WHERE id = (SELECT min(id) FROM works)", "sum of cited_by_count"),
-        ("DELETE FROM work_authorships WHERE rowid = (SELECT min(rowid) FROM work_authorships)", "row count of work_authorships"),
-        ("UPDATE work_keywords SET score = score + 0.5 WHERE rowid = (SELECT min(rowid) FROM work_keywords)", "canonical hash"),
+        (
+            "UPDATE works SET cited_by_count = cited_by_count + 1 WHERE id = (SELECT min(id) FROM works)",
+            "sum of cited_by_count",
+        ),
+        (
+            "DELETE FROM work_authorships WHERE rowid = (SELECT min(rowid) FROM work_authorships)",
+            "row count of work_authorships",
+        ),
+        (
+            "UPDATE work_keywords SET score = score + 0.5 WHERE rowid = (SELECT min(rowid) FROM work_keywords)",
+            "canonical hash",
+        ),
         (
             "UPDATE work_authorships SET author_id = 'https://openalex.org/Aother' WHERE rowid = (SELECT min(rowid) FROM work_authorships "
             "WHERE author_id IS NOT NULL)",

@@ -120,10 +120,16 @@ class OAEngine:
     def dump(self, table):
         """All rows of a table as lists in column order, ordered by the work id (binary order), in pages."""
         names = _cols(table)
-        yield from (list(r) for r in self.fetch(f"SELECT {', '.join(names)} FROM {table} {self.order(table)}", (), names))
+        yield from (
+            list(r) for r in self.fetch(f"SELECT {', '.join(names)} FROM {table} {self.order(table)}", (), names)
+        )
 
     def authors(self):
-        for r in self.fetch(f"SELECT work_id, pos, author_id FROM work_authorships {self.order('work_authorships')}", (), ["work_id", "pos", "author_id"]):
+        for r in self.fetch(
+            f"SELECT work_id, pos, author_id FROM work_authorships {self.order('work_authorships')}",
+            (),
+            ["work_id", "pos", "author_id"],
+        ):
             yield r[0], r[1], r[2]
 
     def ddl_type(self, kind):
@@ -217,7 +223,9 @@ class DuckDBOA(OAEngine):
         for s in ("", ".wal"):
             if os.path.exists(path + s):
                 os.remove(path + s)
-        self.cx = duckdb.connect(path, config={"memory_limit": f"{int(self.mem_gb * 1024 * 0.8)}MiB", "threads": str(self._threads())})
+        self.cx = duckdb.connect(
+            path, config={"memory_limit": f"{int(self.mem_gb * 1024 * 0.8)}MiB", "threads": str(self._threads())}
+        )
         t0, counts = time.time(), {}
         its = spec.read_tables(tables_dir)
         for t in dml_tables():
@@ -285,7 +293,9 @@ class PostgresOA(OAEngine):
         import psycopg
 
         self.psycopg = psycopg
-        self.cx = psycopg.connect(host="127.0.0.1", port=self._pg.port, user="postgres", password="bench", dbname=DB, autocommit=True)
+        self.cx = psycopg.connect(
+            host="127.0.0.1", port=self._pg.port, user="postgres", password="bench", dbname=DB, autocommit=True
+        )
         its = spec.read_tables(tables_dir)
         for t in dml_tables():
             self.cx.execute(self.create_sql(t))
@@ -302,7 +312,12 @@ class PostgresOA(OAEngine):
         return {"build_s": time.time() - t0, "rows": counts}
 
     def version(self):
-        return "postgresql " + self.cx.execute("SHOW server_version").fetchone()[0] + " image " + self.image.split("@")[-1][:19]
+        return (
+            "postgresql "
+            + self.cx.execute("SHOW server_version").fetchone()[0]
+            + " image "
+            + self.image.split("@")[-1][:19]
+        )
 
     def close(self):
         import table_engines
@@ -356,7 +371,12 @@ class ArcadeOA(OAEngine):
         return _arcadedb_import.load()
 
     def _kw(self):
-        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": self.bc.arcade_jvm_args(cls="strict")}}
+        return {
+            "jvm_kwargs": {
+                "heap_size": f"{max(1, int(self.mem_gb * 0.75))}g",
+                "jvm_args": self.bc.arcade_jvm_args(cls="strict"),
+            }
+        }
 
     def load(self, tables_dir, store):
         arcadedb = self._lib()
@@ -404,7 +424,11 @@ class ArcadeOA(OAEngine):
         db.command("sql", "CREATE EDGE TYPE has_authorship")
         db.command("sql", "CREATE EDGE TYPE affiliated_with")
         r = {}
-        for t, keys in (("works", ["id"]), ("work_authorships", ["work_id", "pos"]), ("work_authorship_institutions", ["work_id", "authorship_pos", "pos"])):
+        for t, keys in (
+            ("works", ["id"]),
+            ("work_authorships", ["work_id", "pos"]),
+            ("work_authorship_institutions", ["work_id", "authorship_pos", "pos"]),
+        ):
             rows = db.query("sql", f"SELECT @rid AS rid, {', '.join(keys)} FROM {t}").to_list()
             r[t] = {tuple(d[k] for k in keys): d["rid"] for d in rows}
         db.begin()
@@ -461,7 +485,10 @@ class ArcadeOA(OAEngine):
 
     def is_syntax_error(self, exc):
         m = str(exc).lower()
-        return any(w in m for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported"))
+        return any(
+            w in m
+            for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported")
+        )
 
 
 def make(name, cpus="12-15", mem_gb=4):
@@ -477,4 +504,11 @@ def make(name, cpus="12-15", mem_gb=4):
     raise KeyError(name)
 
 
-ENGINE_NAMES = ["sqlite", "duckdb", "postgresql", "arcadedb_embedded", "arcadedb_embedded_links", "arcadedb_embedded_edges"]
+ENGINE_NAMES = [
+    "sqlite",
+    "duckdb",
+    "postgresql",
+    "arcadedb_embedded",
+    "arcadedb_embedded_links",
+    "arcadedb_embedded_edges",
+]

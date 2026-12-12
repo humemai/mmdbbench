@@ -22,7 +22,17 @@ V = "26.11.1.dev0"
 
 
 def row(build="__absent__", backend="arcadedb_sparse_embedded", rep=1, ts="2026-11-01T00:00:00+00:00", **kw):
-    r = {"lane": "l3s", "scale": "tiny", "n_docs": 100000, "workload": "search", "backend": backend, "rep": rep, "ts_utc": ts, "engine_version": V, "gav": None}
+    r = {
+        "lane": "l3s",
+        "scale": "tiny",
+        "n_docs": 100000,
+        "workload": "search",
+        "backend": backend,
+        "rep": rep,
+        "ts_utc": ts,
+        "engine_version": V,
+        "gav": None,
+    }
     if build != "__absent__":
         r["engine_backend"] = build
     r.update(kw)
@@ -33,12 +43,18 @@ def row(build="__absent__", backend="arcadedb_sparse_embedded", rep=1, ts="2026-
 def test_build_of_old_rows_are_the_jvm_build_for_in_process_and_served_arms_and_comparators_have_none():
     assert AI.build_of(row()) == "jvm"  # before the field existed
     assert AI.build_of(row("native")) == "native" and AI.build_of(row("jvm")) == "jvm"
-    assert AI.build_of(row(None, backend="arcadedb_sparse_server")) == "jvm"  # served rows carry the server's build since #222; old ones = JVM
-    assert AI.build_of(row(backend="arcadedb_sparse_server")) == "jvm"  # an older served row is the JVM server, the only one there was
+    assert (
+        AI.build_of(row(None, backend="arcadedb_sparse_server")) == "jvm"
+    )  # served rows carry the server's build since #222; old ones = JVM
+    assert (
+        AI.build_of(row(backend="arcadedb_sparse_server")) == "jvm"
+    )  # an older served row is the JVM server, the only one there was
     assert AI.build_of(row("native", backend="arcadedb_sparse_server")) == "native"
     assert AI.build_of(row(None, backend="qdrant_sparse")) is None
     assert AI.build_of(row(backend="arcadedb_http_client")) is None
-    assert AI.build_of(row(backend="arcadedb_imgdefaults_server")) is None  # the JVM image-defaults arm has no native counterpart
+    assert (
+        AI.build_of(row(backend="arcadedb_imgdefaults_server")) is None
+    )  # the JVM image-defaults arm has no native counterpart
 
 
 def test_the_same_release_on_two_builds_is_two_identities():
@@ -49,7 +65,12 @@ def test_the_same_release_on_two_builds_is_two_identities():
 
 def test_both_builds_stay_unless_one_is_chosen():
     """Both builds are two arms of one page (test_build_pair_page.py), so a freeze no longer refuses a cell that holds both."""
-    rows = [row("native"), row("jvm"), row("native", backend="qdrant_sparse"), row(None, backend="arcadedb_sparse_server")]
+    rows = [
+        row("native"),
+        row("jvm"),
+        row("native", backend="qdrant_sparse"),
+        row(None, backend="arcadedb_sparse_server"),
+    ]
     assert AI.select_build(rows, None) == rows
     nat = AI.select_build(rows, "native")
     assert [AI.build_of(r) for r in nat if AI.in_process(r)] == ["native"]
@@ -110,7 +131,9 @@ def test_a_tag_must_be_the_pinned_build():
     assert E.check_image_tag(n, V, "native") is None and E.check_image_tag(j, V, "jvm") is None
     assert "jvm" in E.check_image_tag(j, V, "native")
     assert "unsuffixed" in E.check_image_tag(old, V, "native")  # an old image cannot stand in for a native wheel
-    assert E.check_image_tag(old, V) is None and E.check_image_tag(n, V) is None  # no build named: old and new tags both read
+    assert (
+        E.check_image_tag(old, V) is None and E.check_image_tag(n, V) is None
+    )  # no build named: old and new tags both read
     assert E.check_image_tag("dbbench:arcadedb-26.10.2-native", V, "native")  # wrong version still refused
 
 
@@ -119,7 +142,11 @@ def test_verify_reads_the_build_out_of_the_image():
 
     def run(cmd, **kw):
         # python probe output: version, distribution, jar names (the native package names its engine as one)
-        return types.SimpleNamespace(returncode=0, stdout=f"{V}\narcadedb-jvm\narcadedb-engine-{V.replace('.dev0', '-SNAPSHOT')}.jar\n", stderr="")
+        return types.SimpleNamespace(
+            returncode=0,
+            stdout=f"{V}\narcadedb-jvm\narcadedb-engine-{V.replace('.dev0', '-SNAPSHOT')}.jar\n",
+            stderr="",
+        )
 
     _rb, problems = E.verify(V, [img], [], run=run, backend="native")
     assert any("jvm build" in p and "native" in p for p in problems)  # a JVM package inside a -native tag is caught
@@ -142,24 +169,37 @@ def test_build_images_and_the_stage_template_tag_with_the_build():
 
 # ------------------------------------------------------------------ native isolate arguments
 def test_jvm_kwargs_become_isolate_arguments():
-    kept, dropped = AIMP.native_isolate_args("4g", "-Darcadedb.txWalFlush=0 -Xms4g -XX:+UseG1GC -Darcadedb.queryMaxHeapRAM=2048")
-    assert kept == ["-Xmx4g", "-Darcadedb.txWalFlush=0", "-Xms4g", "-Darcadedb.queryMaxHeapRAM=2048"] and dropped == ["-XX:+UseG1GC"]
+    kept, dropped = AIMP.native_isolate_args(
+        "4g", "-Darcadedb.txWalFlush=0 -Xms4g -XX:+UseG1GC -Darcadedb.queryMaxHeapRAM=2048"
+    )
+    assert kept == ["-Xmx4g", "-Darcadedb.txWalFlush=0", "-Xms4g", "-Darcadedb.queryMaxHeapRAM=2048"] and dropped == [
+        "-XX:+UseG1GC"
+    ]
     assert AIMP.native_isolate_args(None, None) == ([], [])
     assert AIMP.native_isolate_args("1g", ["-Dx=1"]) == (["-Xmx1g", "-Dx=1"], [])
 
 
 def test_apply_native_merges_and_lets_an_existing_setting_win():
     env = {}
-    assert AIMP.apply_native({"heap_size": "4g", "jvm_args": "-Darcadedb.txWalFlush=1"}, env) == "-Xmx4g -Darcadedb.txWalFlush=1"
+    assert (
+        AIMP.apply_native({"heap_size": "4g", "jvm_args": "-Darcadedb.txWalFlush=1"}, env)
+        == "-Xmx4g -Darcadedb.txWalFlush=1"
+    )
     env = {AIMP.NATIVE_ENV: "-Xmx2g"}
-    assert AIMP.apply_native({"heap_size": "4g", "jvm_args": "-Darcadedb.txWalFlush=0"}, env) == "-Xmx2g -Darcadedb.txWalFlush=0"
+    assert (
+        AIMP.apply_native({"heap_size": "4g", "jvm_args": "-Darcadedb.txWalFlush=0"}, env)
+        == "-Xmx2g -Darcadedb.txWalFlush=0"
+    )
     assert AIMP.apply_native(None, {}) == ""
 
 
 def test_the_native_wrapper_sets_the_arguments_once_before_the_first_call(monkeypatch):
     seen = []
     mod = types.SimpleNamespace(
-        __backend__="native", create_database=lambda p, **kw: seen.append(("c", p)), open_database=lambda p, **kw: seen.append(("o", p)), DatabaseFactory=object
+        __backend__="native",
+        create_database=lambda p, **kw: seen.append(("c", p)),
+        open_database=lambda p, **kw: seen.append(("o", p)),
+        DatabaseFactory=object,
     )
     monkeypatch.setattr(AIMP, "_loaded", mod)
     monkeypatch.setattr(AIMP, "_isolate_created", False)
@@ -189,11 +229,17 @@ class FakeDb:
 
     def query(self, lang, q):
         self.sql.append((lang, q))
-        s = [{"key": "arcadedb.txWalFlush", "value": self.value, "overridden": False, "default": 0}, {"key": "arcadedb.txWalGroupCommit", "value": False}]
+        s = [
+            {"key": "arcadedb.txWalFlush", "value": self.value, "overridden": False, "default": 0},
+            {"key": "arcadedb.txWalGroupCommit", "value": False},
+        ]
         return types.SimpleNamespace(first=lambda: types.SimpleNamespace(get=lambda k: s if k == "settings" else None))
 
 
-@pytest.mark.parametrize("value,want", [(0, "DURABILITY_ARCADEDB"), (1, "DURABILITY_ARCADEDB_STRICT"), (2, "DURABILITY_ARCADEDB_STRICT_FULL_SYNC")])
+@pytest.mark.parametrize(
+    "value,want",
+    [(0, "DURABILITY_ARCADEDB"), (1, "DURABILITY_ARCADEDB_STRICT"), (2, "DURABILITY_ARCADEDB_STRICT_FULL_SYNC")],
+)
 def test_durability_is_read_from_the_engine_in_sql_without_jpype(monkeypatch, value, want):
     """No jpype in sys.modules at all (the native build has none): the answer still comes from the engine, through the database."""
     import bench_common as B
@@ -228,7 +274,11 @@ def _vc_failures(tmp_path, names):
     import json
     import version_consistency_check as VC
 
-    payload = {"tables": [{"id": f"t{i}", "entries": [{"backend": "arcadedb_x", "version_name": n}]} for i, n in enumerate(names)]}
+    payload = {
+        "tables": [
+            {"id": f"t{i}", "entries": [{"backend": "arcadedb_x", "version_name": n}]} for i, n in enumerate(names)
+        ]
+    }
     f = tmp_path / "p.json"
     f.write_text(json.dumps(payload))
     return VC.check(str(f))
@@ -257,7 +307,11 @@ def test_the_exporter_refuses_an_entry_that_pools_two_builds():
     with pytest.raises(SystemExit) as e:
         X._one_version([row("native"), row("jvm")], "sparse/tiny")
     assert "different builds" in str(e.value)
-    assert X._one_version([row("jvm"), row("jvm", rep=2)], "x")[0]["engine_version"] == V if isinstance(X._one_version([row("jvm")], "x"), list) else True
+    assert (
+        X._one_version([row("jvm"), row("jvm", rep=2)], "x")[0]["engine_version"] == V
+        if isinstance(X._one_version([row("jvm")], "x"), list)
+        else True
+    )
 
 
 # ------------------------------------------------------------------ the engine commit, asked in SQL
@@ -275,7 +329,9 @@ def _fake(answer, dist="arcadedb"):
     def run(cmd, **kw):
         if "SELECT version()" in " ".join(cmd):
             return types.SimpleNamespace(returncode=0, stdout=answer + "\n", stderr="")
-        return types.SimpleNamespace(returncode=0, stdout=f"{V}\n{dist}\narcadedb-engine-{V.replace('.dev0', '-SNAPSHOT')}.jar\n", stderr="")
+        return types.SimpleNamespace(
+            returncode=0, stdout=f"{V}\n{dist}\narcadedb-engine-{V.replace('.dev0', '-SNAPSHOT')}.jar\n", stderr=""
+        )
 
     return run
 

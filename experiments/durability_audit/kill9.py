@@ -85,7 +85,9 @@ def served(kind, scratch):
                 if kind == "postgresql":
                     import psycopg
 
-                    return psycopg.connect(f"host=127.0.0.1 port={port} user=postgres password=x dbname=postgres", autocommit=True)
+                    return psycopg.connect(
+                        f"host=127.0.0.1 port={port} user=postgres password=x dbname=postgres", autocommit=True
+                    )
                 import redis
 
                 r = redis.Redis(port=port)
@@ -124,11 +126,31 @@ def served(kind, scratch):
             time.sleep(1)
             n = c.dbsize()
             m = max((int(k[1:]) for k in c.scan_iter("k*")), default=0)
-        return {"engine": kind, "version": version, "image": img, "setting": setting, "acked": last, "survived_max_id": m, "survived_rows": n}
+        return {
+            "engine": kind,
+            "version": version,
+            "image": img,
+            "setting": setting,
+            "acked": last,
+            "survived_max_id": m,
+            "survived_rows": n,
+        }
     finally:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True)
         subprocess.run(
-            ["docker", "run", "--rm", *JOB_LABEL, "-v", f"{scratch}:/x", "--entrypoint", "sh", img if kind else "postgres:18.7", "-c", "rm -rf /x/* /x/.[!.]*"],
+            [
+                "docker",
+                "run",
+                "--rm",
+                *JOB_LABEL,
+                "-v",
+                f"{scratch}:/x",
+                "--entrypoint",
+                "sh",
+                img if kind else "postgres:18.7",
+                "-c",
+                "rm -rf /x/* /x/.[!.]*",
+            ],
             capture_output=True,
         )
 
@@ -144,7 +166,9 @@ def main():
     # acked is the last id the writer reported before the kill; the sqlite child can commit a few rows more than the parent has read, so a negative count is 0
     r["lost"] = max(0, r["acked"] - r["survived_max_id"])
     r["seconds_of_writes"] = SECONDS
-    r["what"] = "kill -9 of the database process (the container for a served engine); the operating system stays up, so this is not a power-loss test"
+    r["what"] = (
+        "kill -9 of the database process (the container for a served engine); the operating system stays up, so this is not a power-loss test"
+    )
     out = HERE / "kill_tests" / f"{r['engine']}.json"
     out.write_text(json.dumps(r, indent=2, sort_keys=True) + "\n")
     print(json.dumps(r))

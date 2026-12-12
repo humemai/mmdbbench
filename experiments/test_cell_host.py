@@ -26,11 +26,18 @@ sys.path.insert(0, str(HERE))
 import lean_http as LH  # noqa: E402
 import runner as RN  # noqa: E402
 
-FAILED_ID = "restart_arcadedb_ts_native_server_restart_clientlean_ts100_r1"  # the cell of #166, 65 characters as `srv-<id>`
+FAILED_ID = (
+    "restart_arcadedb_ts_native_server_restart_clientlean_ts100_r1"  # the cell of #166, 65 characters as `srv-<id>`
+)
 SIBLING_ID = "restart_arcadedb_ts_native_server_restart_ts100_r1"  # its sibling, 54 characters, which ran
 
 
 # ----------------------------------------------------------------------------- the name
+
+
+def _n(s):
+    """Source text without whitespace, trailing commas and parentheses, so a check does not depend on how the formatter wrapped a line."""
+    return re.sub(r"[()]", "", re.sub(r",([)\]}])", r"\1", re.sub(r"\s+", "", s)))
 
 
 def test_the_name_of_the_cell_that_failed_was_65_characters_and_is_now_63_or_fewer():
@@ -63,7 +70,9 @@ def test_two_run_ids_cut_to_the_same_head_get_different_names():
 
 
 def test_a_sidecar_name_keeps_its_dashes_and_fits_too():
-    rid = ("l3d_milvus_dense_int8_search_clientlean_deep10m_r1_dstrict" * 2).replace("_", "-")  # far over, and already dashed as the runner passes it
+    rid = ("l3d_milvus_dense_int8_search_clientlean_deep10m_r1_dstrict" * 2).replace(
+        "_", "-"
+    )  # far over, and already dashed as the runner passes it
     host = RN.cell_host("minio", rid)
     assert len(host) <= RN.DNS_LABEL_MAX and "_" not in host and host.startswith("minio-")
 
@@ -116,12 +125,12 @@ def test_every_server_name_of_every_scheduled_cell_is_one_valid_label_and_distin
 
 def test_run_cell_gives_the_container_and_the_client_the_same_cut_name_and_records_it():
     src = inspect.getsource(RN.run_cell)
-    assert 'server_host = cell_host("srv", run_id)' in src
+    assert _n('server_host = cell_host("srv", run_id)') in _n(src)
     assert re.search(r'"--name",\s*server_host,', src)  # the container is named what the client is told
-    assert 'f"BENCH_SERVER_HOST={server_host}"' in src
-    assert 'row["server_host"] = server_host' in src  # the row maps the container back to its cell
+    assert _n('f"BENCH_SERVER_HOST={server_host}"') in _n(src)
+    assert _n('row["server_host"] = server_host') in _n(src)  # the row maps the container back to its cell
     assert "srv-{run_id}" not in src  # no second, uncut spelling of the name
-    assert 'cell_host(_s["name"]' in src  # the sidecars go through the same function
+    assert _n('cell_host(_s["name"]') in _n(src)  # the sidecars go through the same function
 
 
 def test_the_restart_lane_reads_the_container_name_from_the_host_it_was_given():
@@ -176,7 +185,9 @@ def test_a_request_to_a_long_name_raises_a_connection_error_not_a_unicode_error(
         with pytest.raises(LH.ConnectionError, match="cannot connect to srv-restart.*label of 65 characters"):
             s.get(f"http://{host}:2480/api/v1/server", timeout=1)
         with pytest.raises(LH.ConnectionError):
-            s.post(f"http://{host}:2480/api/v1/command/bench", json={"language": "sql", "command": "select 1"}, timeout=1)
+            s.post(
+                f"http://{host}:2480/api/v1/command/bench", json={"language": "sql", "command": "select 1"}, timeout=1
+            )
 
 
 def test_a_label_of_exactly_63_characters_reaches_http_client(monkeypatch):

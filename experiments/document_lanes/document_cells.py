@@ -25,7 +25,16 @@ LANE_OLTP, LANE_OLAP = "document_oltp", "document_olap"
 
 # id, lane, kind, name, logical definition (design page), how the answer is compared, evidence, question (None when the page is complete)
 CELLS = [
-    ("D01", LANE_OLTP, "read", "read by key", "the whole work with `id` K", "one document, or empty", "code, designed", None),
+    (
+        "D01",
+        LANE_OLTP,
+        "read",
+        "read by key",
+        "the whole work with `id` K",
+        "one document, or empty",
+        "code, designed",
+        None,
+    ),
     (
         "D02",
         LANE_OLTP,
@@ -167,7 +176,9 @@ CELLS = [
         "the prefix (here: `https://doi.org/10.NNNN/`, a registrant of the loaded works)",
     ),
 ]
-BY_ID = {c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "evidence", "question"), c)) for c in CELLS}
+BY_ID = {
+    c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "evidence", "question"), c)) for c in CELLS
+}
 OLTP_READ = ["D01"]
 OLTP_WRITE = ["D02", "D03", "D04a", "D04b", "D05", "D06", "D07a", "D07b"]
 OLAP = ["D08", "D09", "D10", "D11", "D12", "D13"]
@@ -205,7 +216,11 @@ def has_check_cell(backend, scale):
     import document_engines as de
 
     cls = de.ENGINES.get(backend)
-    return cls.has_check_cell() and not scale.endswith("_large") if cls is not None else tcells.has_check_cell(backend, scale)
+    return (
+        cls.has_check_cell() and not scale.endswith("_large")
+        if cls is not None
+        else tcells.has_check_cell(backend, scale)
+    )
 
 
 def cell_list(backends, scale):
@@ -216,9 +231,25 @@ def cell_list(backends, scale):
         for w in OLTP_READ + OLAP:
             out.append({"backend": b, "lane": BY_ID[w]["lane"], "scale": scale, "workload": w, "durability_class": "-"})
         for w in OLTP_WRITE:
-            out.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": tengines.CLASS_BOUNDED})
+            out.append(
+                {
+                    "backend": b,
+                    "lane": LANE_OLTP,
+                    "scale": scale,
+                    "workload": w,
+                    "durability_class": tengines.CLASS_BOUNDED,
+                }
+            )
             if w == CHECK_WORKLOAD and has_check_cell(b, scale):
-                out.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": tengines.CLASS_STRICT})
+                out.append(
+                    {
+                        "backend": b,
+                        "lane": LANE_OLTP,
+                        "scale": scale,
+                        "workload": w,
+                        "durability_class": tengines.CLASS_STRICT,
+                    }
+                )
     return out
 
 
@@ -293,7 +324,11 @@ def check_state(eng, wl, params, golden, ops, before, counts):
         if not data.equal(eng.d01(op["key"]), want):
             bad.append(op["key"])
     n_after = eng.count()
-    ok = not bad and (wl != "D07b" or n_after == before - len(ops)) and (wl != "D06" or n_after == before + sum(1 for o in ops if not o["exists"]))
+    ok = (
+        not bad
+        and (wl != "D07b" or n_after == before - len(ops))
+        and (wl != "D06" or n_after == before + sum(1 for o in ops if not o["exists"]))
+    )
     return ok, "" if ok else f"{len(bad)} works differ from the oracle; count {n_after} (before {before})"
 
 
@@ -387,7 +422,14 @@ def execute(cell, eng, store, run_dir, forms, params, golden, insert_files, prof
         f = forms.get(wl, {})
         row["scan"] = wl in eng.SCAN_CELLS
         if not f.get("form"):
-            row.update({"outcome": f.get("outcome", "not run"), "error": f.get("error", "no form was qualified"), "tried": f.get("tried"), "metrics": {}})
+            row.update(
+                {
+                    "outcome": f.get("outcome", "not run"),
+                    "error": f.get("error", "no form was qualified"),
+                    "tried": f.get("tried"),
+                    "metrics": {},
+                }
+            )
             return
         row.update({"form": f["form"], "form_outcome": f["outcome"]})
         if cell["lane"] == LANE_OLAP:
@@ -446,7 +488,13 @@ def qualify_cell(eng, wl, params, golden, insert_files, profile, classify):
                     ids = [d["id"] for d in op]
                     ok, note = len(eng.present_ids(ids)) == len(ids), ""
                 else:
-                    want = data.new_work_for_d06(op) if wl == "D06" and not op["exists"] else data.apply_op(wl, op, pre) if pre is not None else None
+                    want = (
+                        data.new_work_for_d06(op)
+                        if wl == "D06" and not op["exists"]
+                        else data.apply_op(wl, op, pre)
+                        if pre is not None
+                        else None
+                    )
                     ok, note = data.equal(eng.d01(op["key"]), want), ""
             tried.append({"form": form, "status": "ok" if ok else "wrong", "note": note})
             if ok:
@@ -479,5 +527,8 @@ def capability_rows(eng, sample_doc):
         except NotImplementedError as e:
             out[cap] = {"status": "cannot", "error": str(e)[:400]}
         except Exception as e:
-            out[cap] = {"status": "error" if not eng.is_syntax_error(e) else "cannot", "error": f"{type(e).__name__}: {e}"[:400]}
+            out[cap] = {
+                "status": "error" if not eng.is_syntax_error(e) else "cannot",
+                "error": f"{type(e).__name__}: {e}"[:400],
+            }
     return out

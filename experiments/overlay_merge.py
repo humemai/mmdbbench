@@ -70,7 +70,11 @@ def client_of(path):
         passes = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return ""
-    p0 = passes[0] if isinstance(passes, list) and passes and isinstance(passes[0], dict) else (passes if isinstance(passes, dict) else {})
+    p0 = (
+        passes[0]
+        if isinstance(passes, list) and passes and isinstance(passes[0], dict)
+        else (passes if isinstance(passes, dict) else {})
+    )
     client = str(p0.get("arcadedb_http_client") or "")
     if p0.get("arcadedb_client_wire") == "pgwire":
         return PGWIRE
@@ -101,7 +105,11 @@ def _decide(name, cs):
     lean = [c for c in cs if c[2] == LEAN]
     others = [c for c in cs if c[2] != LEAN]
     if lean and len({c[3] for c in lean}) == 1 and all(c[2] in (OFFICIAL, PGWIRE) for c in others):
-        return lean[-1], f"{name}: " + ", ".join(f"{c[0]} ({c[2]})" for c in others) + f" replaced by {lean[-1][0]} (lean)", None
+        return (
+            lean[-1],
+            f"{name}: " + ", ".join(f"{c[0]} ({c[2]})" for c in others) + f" replaced by {lean[-1][0]} (lean)",
+            None,
+        )
     return None, None, f"{name}: " + "; ".join(f"{c[0]} ({c[2] or 'no client stamp'}, {c[3][:8]})" for c in cs)
 
 
@@ -127,7 +135,9 @@ def files(directory, pattern="*.json"):
     for plain in sorted(got):
         g = got[plain]
         if len(g) == 2:
-            chosen, _, problem = _decide(plain, [(os.path.basename(g[k]), g[k], client_of(g[k]), _sha(g[k])) for k in ("named", "plain")])
+            chosen, _, problem = _decide(
+                plain, [(os.path.basename(g[k]), g[k], client_of(g[k]), _sha(g[k])) for k in ("named", "plain")]
+            )
             if problem:
                 raise SystemExit(
                     f"REFUSING to read {os.path.basename(d)}: a file named for the lean client and a plain file of the same arm and "

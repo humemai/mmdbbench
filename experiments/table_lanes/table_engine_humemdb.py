@@ -26,7 +26,9 @@ class HumemDBEngine(tl.SQLiteEngine):
     OWN_JOB = True
     EXTRA_DEPS = [f"humemdb=={PINNED}"]
     FILE = "tpch.humemdb"
-    has_txn = True  # real transactions through `conn.transaction()` blocks (the library refuses BEGIN and COMMIT in SQL text)
+    has_txn = (
+        True  # real transactions through `conn.transaction()` blocks (the library refuses BEGIN and COMMIT in SQL text)
+    )
     _tx = None
 
     def begin(self):
@@ -43,7 +45,10 @@ class HumemDBEngine(tl.SQLiteEngine):
         tx.__exit__(RuntimeError, exc, None)  # leaves the block by an exception: the library rolls back
 
     DESIGN_ROW = "humemdb"
-    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"journal_mode": "WAL", "synchronous": "NORMAL"}, tl.CLASS_STRICT: {"journal_mode": "WAL", "synchronous": "FULL"}}
+    CLASS_SETTINGS = {
+        tl.CLASS_BOUNDED: {"journal_mode": "WAL", "synchronous": "NORMAL"},
+        tl.CLASS_STRICT: {"journal_mode": "WAL", "synchronous": "FULL"},
+    }
 
     def _connect(self, path):
         import humemdb
@@ -70,13 +75,17 @@ class HumemDBEngine(tl.SQLiteEngine):
                 batch.append(row)
                 n += 1
                 if len(batch) >= BATCH:
-                    cx.executemany(sql, batch)  # one transaction per call (the library refuses a BEGIN statement; the cells use `transaction()` blocks)
+                    cx.executemany(
+                        sql, batch
+                    )  # one transaction per call (the library refuses a BEGIN statement; the cells use `transaction()` blocks)
                     batch = []
             if batch:
                 cx.executemany(sql, batch)
             counts[t] = n
         for t, cols, uniq in tpch.INDEXES:
-            cx.execute(f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})")
+            cx.execute(
+                f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})"
+            )
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         version = self.version()
@@ -96,7 +105,9 @@ class HumemDBEngine(tl.SQLiteEngine):
         for suffix in ("", "-wal", "-shm"):
             if os.path.exists(dst + suffix):
                 os.remove(dst + suffix)
-        shutil.copyfile(os.path.join(store, self.FILE), dst)  # the library has no read-only open: every run works on its own copy
+        shutil.copyfile(
+            os.path.join(store, self.FILE), dst
+        )  # the library has no read-only open: every run works on its own copy
         self._connect(dst)
 
     def probe_open(self, run_dir):

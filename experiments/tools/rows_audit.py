@@ -38,7 +38,11 @@ for tag, fs in files.items():
                 series = "srv-pgwire"
             else:
                 cl = r.get("arcadedb_http_client", "") or ""
-                series = "srv-lean" if cl.startswith("lean_http") else ("srv-official" if cl.startswith("arcadedb-driver") else "srv-other")
+                series = (
+                    "srv-lean"
+                    if cl.startswith("lean_http")
+                    else ("srv-official" if cl.startswith("arcadedb-driver") else "srv-other")
+                )
             cell = (r.get("lane"), r.get("scale"), b, r.get("workload"), r.get("durability_class"))
             key = (tag, cell, series)
             seen[key].add(r.get("rep"))

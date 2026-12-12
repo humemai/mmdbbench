@@ -41,12 +41,22 @@ PAR = """ PSYoungGen      total 1000K, used 100K [0x0, 0x1)
 
 
 def test_parsers():
-    assert mp.parse_memory_stat(STAT) == {"anon": 1048576, "file": 2097152, "kernel": 4096, "slab": 1024, "shmem": 524288, "file_mapped": 8192}
+    assert mp.parse_memory_stat(STAT) == {
+        "anon": 1048576,
+        "file": 2097152,
+        "kernel": 4096,
+        "slab": 1024,
+        "shmem": 524288,
+        "file_mapped": 8192,
+    }
     assert mp.parse_smaps_rollup(SMAPS) == {"rss": 20480 * 1024, "anon": 12288 * 1024}
     assert mp.parse_heap_info(G1_17) == {"used": 12345 * 1024, "committed": 262144 * 1024}
     assert mp.parse_heap_info(G1_21) == {"used": 12345 * 1024, "committed": 262144 * 1024}
     assert mp.parse_heap_info(PAR) == {"used": 400 * 1024, "committed": 3000 * 1024}
-    assert mp.parse_heap_info(" ZHeap           used 28M, capacity 64M, max capacity 8192M") == {"used": 28 * 1048576, "committed": 64 * 1048576}
+    assert mp.parse_heap_info(" ZHeap           used 28M, capacity 64M, max capacity 8192M") == {
+        "used": 28 * 1048576,
+        "committed": 64 * 1048576,
+    }
     assert mp.parse_heap_info("nothing here") == {}
     assert mp.parse_nmt_other("-   Other (reserved=100KB, committed=64KB)") == 64 * 1024
     assert mp.parse_nmt_other("Native memory tracking is not enabled") is None
@@ -89,7 +99,10 @@ def _mini_sysfs(tmp_path):
 
 def test_io_stat_is_summed_over_unrelated_devices(tmp_path):
     empty = str(tmp_path / "no-sysfs")  # no relation info at all: every listed device is counted
-    assert mp.parse_io_stat("8:0 rbytes=1024 wbytes=2048 rios=1 wios=2\n259:0 rbytes=1 wbytes=2 dbytes=0\n", empty) == {"rbytes": 1025, "wbytes": 2050}
+    assert mp.parse_io_stat("8:0 rbytes=1024 wbytes=2048 rios=1 wios=2\n259:0 rbytes=1 wbytes=2 dbytes=0\n", empty) == {
+        "rbytes": 1025,
+        "wbytes": 2050,
+    }
     assert mp.parse_io_stat("", empty) == {"rbytes": 0, "wbytes": 0}
     assert mp.parse_io_stat("\n\n", empty) == {"rbytes": 0, "wbytes": 0}
 
@@ -227,7 +240,9 @@ def test_served_jvm_cell(tmp_path):
     )
     (tmp_path / "srv" / "io.stat").write_text("8:0 rbytes=3145728 wbytes=5242880\n")
     row = _drive(host, ["build-done", "close-start"], row={"server_disk_baseline_mb": 30.0, "server_disk_mb": 100.0})
-    assert row["disk_load_mib"] == 130.0 and row["disk_load_data_mib"] == 100.0  # the engine's side, less its empty start
+    assert (
+        row["disk_load_mib"] == 130.0 and row["disk_load_data_mib"] == 100.0
+    )  # the engine's side, less its empty start
     assert row["disk_load_wal_mib"] == 2.0
     assert row["io_load_read_mib"] == 2.0 and row["io_load_write_mib"] == 5.0  # a difference of two counters
     assert row["io_queries_read_mib"] == 0.0  # nothing moved since
@@ -315,7 +330,10 @@ def test_phase_marks_import_nothing_without_a_probe_dir():
 
 
 def test_2611_enabled():
-    r = _py("import memory_probe as m; print(m.enabled(), m.HostProbe.maybe('x', '/tmp/x') is not None)", BENCH_INSTRUMENT="2026-11")
+    r = _py(
+        "import memory_probe as m; print(m.enabled(), m.HostProbe.maybe('x', '/tmp/x') is not None)",
+        BENCH_INSTRUMENT="2026-11",
+    )
     assert r.stdout.split() == ["True", "True"], r.stderr
 
 
@@ -373,7 +391,16 @@ LANE_MARKS = {  # the PHASE markers of lane shapes, in order; "-start" markers o
         "close-start",
         "close-done",
     ],
-    "dense_no_warmup": ["build-start", "build-done", "post-build-start", "post-build-done", "queries-start", "queries-done", "close-start", "close-done"],
+    "dense_no_warmup": [
+        "build-start",
+        "build-done",
+        "post-build-start",
+        "post-build-done",
+        "queries-start",
+        "queries-done",
+        "close-start",
+        "close-done",
+    ],
     "sparse": [
         "build-start",
         "build-done",

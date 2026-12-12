@@ -109,7 +109,9 @@ def engine_release(version):
 # target, an index on the dense lane's vector id, the embedded ArcadeDB JVM's initial heap left unset, large l4 results read on
 # each engine's documented bulk path, and the official ArcadeDB driver as the served headline with the lean client as the labelled
 # sensitivity twin. One place holds the numeric defaults so a test can read them.
-SPARSE_WARMUP_DEFAULT = 1000  # untimed searches per engine: one full round, as the study that motivated the warm-up used
+SPARSE_WARMUP_DEFAULT = (
+    1000  # untimed searches per engine: one full round, as the study that motivated the warm-up used
+)
 CPU_DMA_LATENCY_DEFAULT_US = 0  # idle-exit latency target held for each timed cell: no sleep state deeper than polling
 
 
@@ -389,14 +391,10 @@ DURABILITY_PG_OFF = "synchronous_commit=off"
 # Defined here, not in arango_common, so at_class() can map it like every other
 # engine's; arango_common re-exports this name as its DURABILITY.
 DURABILITY_ARANGO = "waitForSync=false (default); RocksDB WAL synced every 100 ms"
-DURABILITY_MEMGRAPH = (
-    "storage-wal-enabled=true, storage-wal-file-flush-every-n-tx=100000 (image default): the WAL is fsynced every 100,000 transactions, not at commit"
-)
+DURABILITY_MEMGRAPH = "storage-wal-enabled=true, storage-wal-file-flush-every-n-tx=100000 (image default): the WAL is fsynced every 100,000 transactions, not at commit"
 DURABILITY_FALKORDB = "appendonly=no, RDB save '3600 1 300 100 60 10000' (image default): nothing is synced at commit"
 DURABILITY_REDIS = "appendonly=no, RDB save '3600 1 300 100 60 10000' (image default): nothing is synced at commit"
-DURABILITY_CRATEDB = (
-    "translog.durability=ASYNC, translog.sync_interval=5s (set on every table): the translog is fsynced in the background every 5 s, not at commit"
-)
+DURABILITY_CRATEDB = "translog.durability=ASYNC, translog.sync_interval=5s (set on every table): the translog is fsynced in the background every 5 s, not at commit"
 DURABILITY_CHROMA = "fsync at commit, not configurable (Chroma's SQLite in rollback-journal mode)"
 DURABILITY_LANCEDB = "no sync at commit, not configurable (LanceDB writes each table version unsynced)"
 
@@ -442,7 +440,9 @@ DURABILITY_SURREAL_SERVER_STRICT = "RocksDB, sync=every (the engine default): sy
 DURABILITY_ARANGO_STRICT = "waitForSync=true: the commit waits for the WAL sync"
 DURABILITY_PG_ON = "synchronous_commit=on"
 DURABILITY_MEMGRAPH_STRICT = "storage-wal-file-flush-every-n-tx=1: the WAL is fsynced at every commit"
-DURABILITY_CRATEDB_STRICT = "translog.durability=REQUEST (the engine default): the translog is fsynced before every commit is acknowledged"
+DURABILITY_CRATEDB_STRICT = (
+    "translog.durability=REQUEST (the engine default): the translog is fsynced before every commit is acknowledged"
+)
 DURABILITY_FALKORDB_STRICT = "appendonly=yes, appendfsync=always: the AOF is fdatasynced at every write"
 DURABILITY_REDIS_STRICT = "appendonly=yes, appendfsync=always: the AOF is fdatasynced at every write"
 
@@ -515,10 +515,14 @@ def pg_durability_string(value, cls=None):
     """Read, not asserted: the server's own answer, with a mark when it is not
     the setting this cell asked for."""
     want = pg_expected(cls)
-    return f"synchronous_commit={value}" + ("" if value == want else f" (NOT the #90 {cls or DURABILITY_CLASS} setting)")
+    return f"synchronous_commit={value}" + (
+        "" if value == want else f" (NOT the #90 {cls or DURABILITY_CLASS} setting)"
+    )
 
 
-CRATEDB_SYNC_INTERVAL_MS = 5000  # translog.sync_interval, the engine default (create-table.rst), left unset on the table
+CRATEDB_SYNC_INTERVAL_MS = (
+    5000  # translog.sync_interval, the engine default (create-table.rst), left unset on the table
+)
 
 
 def cratedb_expected(cls=None):
@@ -573,7 +577,9 @@ def arcade_query_ram_mb():
     except ValueError:
         n = 0
     if n <= 0:
-        raise SystemExit(f"{QUERY_RAM_ENV}={raw!r}: a positive number of MB is required (0 or a negative value would disable the engine's budget)")
+        raise SystemExit(
+            f"{QUERY_RAM_ENV}={raw!r}: a positive number of MB is required (0 or a negative value would disable the engine's budget)"
+        )
     return n
 
 
@@ -593,7 +599,10 @@ def arcade_query_ram_readback():
 
         gc = jpype.JClass("com.arcadedb.GlobalConfiguration")
         got = int(gc.QUERY_MAX_HEAP_RAM.getValueAsLong())
-        return {"arcadedb_query_max_heap_ram_mb": got, "arcadedb_query_max_heap_ram_source": "read from the engine (GlobalConfiguration.QUERY_MAX_HEAP_RAM)"}
+        return {
+            "arcadedb_query_max_heap_ram_mb": got,
+            "arcadedb_query_max_heap_ram_source": "read from the engine (GlobalConfiguration.QUERY_MAX_HEAP_RAM)",
+        }
     except Exception as e:  # noqa: BLE001
         if engine_backend() == "native":
             # arcadedb.queryMaxHeapRAM is SCOPE.JVM: schema:database does not list it, and the native build has no JPype to ask with.
@@ -806,7 +815,9 @@ def duckdb_readback(cx, vss=False):
     try:
         out["duckdb_threads"] = int(cx.execute("SELECT current_setting('threads')").fetchone()[0])
         if vss:
-            out["duckdb_hnsw_persistence"] = bool(cx.execute("SELECT current_setting('hnsw_enable_experimental_persistence')").fetchone()[0])
+            out["duckdb_hnsw_persistence"] = bool(
+                cx.execute("SELECT current_setting('hnsw_enable_experimental_persistence')").fetchone()[0]
+            )
     except Exception as e:  # noqa: BLE001
         out["duckdb_readback_error"] = f"{type(e).__name__}: {e}"
     return out
@@ -820,7 +831,10 @@ def neo4j_readback(session, checkpoint=False):
     try:
         got = {
             r["name"]: (r["value"], r["defaultValue"])
-            for r in session.run("SHOW SETTINGS YIELD name, value, defaultValue WHERE name IN $names RETURN name, value, defaultValue", names=names)
+            for r in session.run(
+                "SHOW SETTINGS YIELD name, value, defaultValue WHERE name IN $names RETURN name, value, defaultValue",
+                names=names,
+            )
         }
         out["neo4j_pagecache"] = got["server.memory.pagecache.size"][0]
         if checkpoint:
@@ -923,7 +937,9 @@ def hierarchy_from_schema_json(db_dir, index_name):
         raise HierarchyStampError(f"cannot read {path}: {type(e).__name__}: {e}") from e
     entries = ((schema.get("types") or {}).get(type_name) or {}).get("indexes") or {}
     found = {
-        name: ix for name, ix in entries.items() if isinstance(ix, dict) and str(ix.get("type")) == "LSM_VECTOR" and list(ix.get("properties") or []) == props
+        name: ix
+        for name, ix in entries.items()
+        if isinstance(ix, dict) and str(ix.get("type")) == "LSM_VECTOR" and list(ix.get("properties") or []) == props
     }
     if not found:
         raise HierarchyStampError(f"{path} lists no LSM_VECTOR index on {type_name}({', '.join(props)})")
@@ -957,7 +973,9 @@ def arcadedb_hierarchy_live(db, index_name, query, wheel):
         return _hierarchy_stamp(value, HIERARCHY_SOURCE_SQL), tried
     tried.append(f"{HIERARCHY_SOURCE_SQL}: {why}")
     if wheel == "native":
-        tried.append(f"{HIERARCHY_SOURCE_JAVA}: not on the native wheel (the Java schema object raises NotOnNativeYet there)")
+        tried.append(
+            f"{HIERARCHY_SOURCE_JAVA}: not on the native wheel (the Java schema object raises NotOnNativeYet there)"
+        )
         return None, tried
     try:
         sub = db.schema.get_index_by_name(index_name).getIndexesOnBuckets()[0]
@@ -1050,7 +1068,9 @@ def arcadedb_hierarchy_served(ddl, index_name, query):
         return _hierarchy_stamp(value, HIERARCHY_SOURCE_SQL)
     stamp = arcadedb_hierarchy_requested(ddl)
     if stamp:
-        stamp["arcadedb_add_hierarchy_source"] = f"{HIERARCHY_SOURCE_REQUEST} ({HIERARCHY_SOURCE_SQL} gave nothing: {why[:200]})"
+        stamp["arcadedb_add_hierarchy_source"] = (
+            f"{HIERARCHY_SOURCE_REQUEST} ({HIERARCHY_SOURCE_SQL} gave nothing: {why[:200]})"
+        )
         return stamp
     return {
         "arcadedb_readback_error": f"`addHierarchy` of {index_name}: {HIERARCHY_SOURCE_SQL} gave nothing ({why[:200]}) and no CREATE INDEX statement was kept"
@@ -1809,7 +1829,16 @@ def _key_positions(columns, key):
     return tuple(pos)
 
 
-def result_digest(rows, columns=None, order_matters=False, float_digits=6, order_key=None, id_key=None, sample_rows=SAMPLE_ROWS, coerce=None):
+def result_digest(
+    rows,
+    columns=None,
+    order_matters=False,
+    float_digits=6,
+    order_key=None,
+    id_key=None,
+    sample_rows=SAMPLE_ROWS,
+    coerce=None,
+):
     """Canonical digest of one query's answer: {"digest", "sample", "n"}.
 
     `digest` is a short stable hash (16 hex characters of SHA-256 over the
@@ -1843,9 +1872,18 @@ def result_digest(rows, columns=None, order_matters=False, float_digits=6, order
     else:
         canon = sorted(canon)
     names = [c[0] if isinstance(c, (tuple, list)) else str(c) for c in (columns or ())]
-    marks = ",".join(f"{k}:{v if isinstance(v, str) else 'fn'}" for k, v in sorted((coerce or {}).items(), key=lambda kv: str(kv[0])))
+    marks = ",".join(
+        f"{k}:{v if isinstance(v, str) else 'fn'}" for k, v in sorted((coerce or {}).items(), key=lambda kv: str(kv[0]))
+    )
     blob = "\x1d".join(
-        [DIGEST_VERSION, ",".join(names), marks, "ordered" if order_matters else "unordered", str(float_digits), str(len(canon))]
+        [
+            DIGEST_VERSION,
+            ",".join(names),
+            marks,
+            "ordered" if order_matters else "unordered",
+            str(float_digits),
+            str(len(canon)),
+        ]
         + ["\x1f".join(r) for r in canon]
     )
     h = hashlib.sha256(blob.encode("utf-8", "replace")).hexdigest()[:16]
@@ -1865,7 +1903,9 @@ def record_result(out, name, rows, **kw):
     out[f"res_{name}_digest"] = d["digest"]
     out[f"res_{name}_sample"] = d["sample"]
     out[f"res_{name}_n"] = d["n"]
-    out[f"res_{name}_profile"] = answer_profile(rows, columns=kw.get("columns"), coerce=kw.get("coerce"), float_digits=kw.get("float_digits", 6))
+    out[f"res_{name}_profile"] = answer_profile(
+        rows, columns=kw.get("columns"), coerce=kw.get("coerce"), float_digits=kw.get("float_digits", 6)
+    )
     return d
 
 
@@ -1941,7 +1981,9 @@ def is_censored_answer(value):
 # read as "not measured"; these strings say which of the two it is, and they
 # live here so two lanes cannot phrase the same exemption differently.
 NA_COLD_WARM_TXN = "no cold/warm split: each operation runs against an already-built, already-warm database by construction (DECISIONS #89)"
-NA_COLD_WARM_LIFECYCLE = "no cold/warm split: this measurement IS the cold one -- it times opening a database (DECISIONS #89)"
+NA_COLD_WARM_LIFECYCLE = (
+    "no cold/warm split: this measurement IS the cold one -- it times opening a database (DECISIONS #89)"
+)
 NA_COLD_WARM_INGEST = "no cold/warm split: the timed work is a single ingest, which happens once (DECISIONS #89)"
 NA_INDEX_SPLIT_NONE = "ingest and index are one timer: this engine indexes while it ingests and has no boundary to split (DECISIONS #66, #74 item 2)"
 NA_COLD_WARM_DENSE_LANE = (

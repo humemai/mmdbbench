@@ -136,7 +136,11 @@ def scale_name(profile):
 
 
 def cell_list(backends, scale):
-    return [{"backend": b, "lane": BY_ID[q]["lane"], "scale": scale, "workload": q, "durability_class": bc.NO_CLASS} for b in backends for q in QUERIES]
+    return [
+        {"backend": b, "lane": BY_ID[q]["lane"], "scale": scale, "workload": q, "durability_class": bc.NO_CLASS}
+        for b in backends
+        for q in QUERIES
+    ]
 
 
 def is_check_cell(cell):
@@ -208,7 +212,9 @@ def execute(cell, eng, store, run_dir, forms, params, golden, claim_cpus, emit):
     """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row)."""
     wl = cell["workload"]
     if cell["durability_class"] != bc.NO_CLASS and cell["durability_class"] != eng.durability:
-        raise ValueError(f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}")
+        raise ValueError(
+            f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}"
+        )
 
     def body(row, on_cap):
         row["generator_kind"] = params.get("generator", {}).get("kind")
@@ -217,7 +223,14 @@ def execute(cell, eng, store, run_dir, forms, params, golden, claim_cpus, emit):
         row["exec_t0"] = time.time()
         f = forms.get(wl, {})
         if not f.get("form"):
-            row.update({"outcome": f.get("outcome", "not run"), "error": f.get("error", "no form was qualified"), "tried": f.get("tried"), "metrics": {}})
+            row.update(
+                {
+                    "outcome": f.get("outcome", "not run"),
+                    "error": f.get("error", "no form was qualified"),
+                    "tried": f.get("tried"),
+                    "metrics": {},
+                }
+            )
             return
         row.update({"form": f["form"], "form_outcome": f["outcome"]})
         run_query(eng, cell, f["form"], params, golden, row, on_cap)

@@ -104,7 +104,18 @@ def test_land_stage_dry_run_passes_the_mode_through():
 
         results = {}
         for mode in ("refuse", "leave-out"):
-            argv = ["land_stage.py", "--pin", "abc123def", "--post1-reps", "3", "--post-tag", "post2", "--dry-run", "--message", "m"]
+            argv = [
+                "land_stage.py",
+                "--pin",
+                "abc123def",
+                "--post1-reps",
+                "3",
+                "--post-tag",
+                "post2",
+                "--dry-run",
+                "--message",
+                "m",
+            ]
             if mode == "leave-out":
                 argv += ["--post1-orphans", "leave-out"]
             env = {**__import__("os").environ, "BENCH_LAND_PULLED_FILE": str(pulled)}

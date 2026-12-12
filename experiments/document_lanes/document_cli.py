@@ -63,7 +63,9 @@ def read_json(path, gz=False):
 
 
 def make_engine(name, a, durability=None):
-    return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability or getattr(a, "durability", tengines.CLASS_BOUNDED))
+    return ENGINES[name](
+        cpus=a.cpus, mem_gb=a.mem_gb, durability=durability or getattr(a, "durability", tengines.CLASS_BOUNDED)
+    )
 
 
 def check(a):
@@ -86,7 +88,9 @@ def cmd_prepare(a):
         print("inputs differ from their manifest, nothing is prepared:\n  " + "\n  ".join(probs))
         return 1
     os.makedirs(a.work, exist_ok=True)
-    params, golden = data.draw_params(data.files_of(a.data_root, "load"), data.files_of(a.data_root, "insert"), a.profile)
+    params, golden = data.draw_params(
+        data.files_of(a.data_root, "load"), data.files_of(a.data_root, "insert"), a.profile
+    )
     params["inputs_sha256"] = core.sha256_file(p(a.data_root, "inputs.json"))
     json.dump(params, open(p(a.work, "params.json"), "w"), sort_keys=True)
     with gzip.open(p(a.work, "golden.json.gz"), "wt") as fh:
@@ -110,7 +114,14 @@ def cmd_load(a):
     eng = make_engine(a.backend, a)
     store = p(a.work, "store", a.backend)
     info = eng.load(a.data_root, store)
-    info.update({"backend": a.backend, "scale": SCALE, "inputs_sha256": core.sha256_file(p(a.data_root, "inputs.json")), "ts_utc": core.now_utc()})
+    info.update(
+        {
+            "backend": a.backend,
+            "scale": SCALE,
+            "inputs_sha256": core.sha256_file(p(a.data_root, "inputs.json")),
+            "ts_utc": core.now_utc(),
+        }
+    )
     json.dump(info, open(p(store, "load.json"), "w"), indent=1, default=str)
     print(a.backend, "loaded in", round(info["build_s"], 1), "s", info["rows"])
     return 0
@@ -169,7 +180,9 @@ def cmd_durability(a):
     """Untimed: per class, the setting read back from the opened engine and the durability calls per commit under a tracer (design 3.0). In-process engines;
     the document engines are the table engines with another schema, so the probe is theirs."""
     os.makedirs(a.work, exist_ok=True)
-    if de.ENGINES[a.backend].klass == "served":  # a served engine's calls are counted on the server side (experiments/durability_audit), not under this tracer
+    if (
+        de.ENGINES[a.backend].klass == "served"
+    ):  # a served engine's calls are counted on the server side (experiments/durability_audit), not under this tracer
         out = {
             "status": "not run",
             "reason": f"{a.backend} is a served engine: its calls are counted on the server side by experiments/durability_audit, not under this tracer",
@@ -177,7 +190,15 @@ def cmd_durability(a):
     else:
         out = dc.tcells.durability_check(a.backend, a.cpus, a.work, a.commits)
     json.dump(out, open(p(a.work, f"durability_{a.backend}.json"), "w"), indent=1, default=str)
-    return 1 if any(not v.get("settings_ok", True) or v.get("sync_check", {}).get("status") == "failed" for v in out.values() if isinstance(v, dict)) else 0
+    return (
+        1
+        if any(
+            not v.get("settings_ok", True) or v.get("sync_check", {}).get("status") == "failed"
+            for v in out.values()
+            if isinstance(v, dict)
+        )
+        else 0
+    )
 
 
 def cmd_run_one(a):
@@ -254,7 +275,11 @@ def cmd_solo(a):
 def cmd_plan(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     sched = core.build_schedule(
-        core.plan_stats(analyze.solo_stats(rows), lambda: [core.cell_id(c) for c, _ in study_cells(a)], getattr(a, "peak_fallback_gb", None))
+        core.plan_stats(
+            analyze.solo_stats(rows),
+            lambda: [core.cell_id(c) for c, _ in study_cells(a)],
+            getattr(a, "peak_fallback_gb", None),
+        )
     )  # the check cell is solo only
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
@@ -338,7 +363,11 @@ def outcome_table(rows, backends):
         if r.get("mode") in ("solo", "static") and r.get("role") in ("data", "static"):
             first.setdefault((r["workload"], r["durability_class"], r["backend"]), r)
     cells = [
-        (w, d) for w, d in sorted({(w, d) for w, d, _ in first}, key=lambda x: (dc.OLTP_READ + dc.OLAP + dc.OLTP_WRITE).index(x[0]) * 3 + (x[1] == "strict"))
+        (w, d)
+        for w, d in sorted(
+            {(w, d) for w, d, _ in first},
+            key=lambda x: (dc.OLTP_READ + dc.OLAP + dc.OLTP_WRITE).index(x[0]) * 3 + (x[1] == "strict"),
+        )
     ]
     lines = ["| cell | class | " + " | ".join(backends) + " |", "|---|---|" + "---|" * len(backends)]
     for w, d in cells:
@@ -424,7 +453,9 @@ def parser():
 
     def common(sp, study=False):
         sp.add_argument("--data-root", required=True, help="a data root: load/, insert/ and inputs.json")
-        sp.add_argument("--work", required=True, help="the study folder: stores, forms, params, rows, schedule, verdicts")
+        sp.add_argument(
+            "--work", required=True, help="the study folder: stores, forms, params, rows, schedule, verdicts"
+        )
         sp.add_argument("--cpus", default="0-5")
         sp.add_argument("--mem-gb", type=int, default=24)
         sp.add_argument("--profile", default="small", choices=sorted(data.PROFILES))
@@ -437,8 +468,18 @@ def parser():
                 default=None,
                 help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)",
             )
-            sp.add_argument("--budget-gb", type=float, default=None, help="parallel: the memory budget of the host in GiB, no default")
-            sp.add_argument("--margin-mb", type=int, default=None, help="parallel: MiB added to the solo peak of a cell for its memory need, no default")
+            sp.add_argument(
+                "--budget-gb",
+                type=float,
+                default=None,
+                help="parallel: the memory budget of the host in GiB, no default",
+            )
+            sp.add_argument(
+                "--margin-mb",
+                type=int,
+                default=None,
+                help="parallel: MiB added to the solo peak of a cell for its memory need, no default",
+            )
             sp.add_argument(
                 "--peak-fallback-gb",
                 type=float,
@@ -448,7 +489,11 @@ def parser():
             sp.add_argument("--no-cgroup", action="store_true", help="smoke only: no cgroup memory limit per run")
             sp.add_argument("--nice", type=int, default=None)
             sp.add_argument("--run-name", default="unnamed")
-            sp.add_argument("--allow-foreign", action="store_true", help="smoke only: do not void runs for containers of other users")
+            sp.add_argument(
+                "--allow-foreign",
+                action="store_true",
+                help="smoke only: do not void runs for containers of other users",
+            )
             sp.add_argument("--gate-wait-s", type=int, default=900)
 
     s = sub.add_parser("check-data")
@@ -522,7 +567,9 @@ def parser():
     s.add_argument("--n-load", type=int, default=300)
     s.add_argument("--n-insert", type=int, default=100)
     s.add_argument("--only", default="", help="comma list of workloads to keep")
-    s.add_argument("--parallel", action="store_true", help="also plan, run the parallel pass and analyze (slow: every cell again)")
+    s.add_argument(
+        "--parallel", action="store_true", help="also plan, run the parallel pass and analyze (slow: every cell again)"
+    )
     s.set_defaults(f=cmd_smoke)
     return ap
 

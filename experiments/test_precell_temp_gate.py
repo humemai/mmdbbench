@@ -36,7 +36,13 @@ GATE_WAIT_CAP_S={cap}; GATE_POLL_S={poll}
 temp_gate "l2/sf1/x/oltp"
 echo "$BENCH_PRECELL_GATE_TEMP_C|$BENCH_PRECELL_GATE_WAIT_S|$BENCH_PRECELL_GATE_OK|$BENCH_PRECELL_GATE_MAX_C"
 """
-    p = subprocess.run(["bash", "-c", script], env=dict(os.environ, BENCH_GATE_HWMON=str(root)), capture_output=True, text=True, timeout=30)
+    p = subprocess.run(
+        ["bash", "-c", script],
+        env=dict(os.environ, BENCH_GATE_HWMON=str(root)),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
     assert p.returncode == 0, p.stderr
     status = (tmp_path / "status").read_text() if (tmp_path / "status").exists() else ""
     return p.stdout.strip(), status
@@ -87,7 +93,12 @@ def test_every_run_cell_and_run_overlay_gates_after_the_skip_checks_and_before_t
 
 
 def test_the_runner_stamps_the_gate_into_the_row_and_leaves_ungated_rows_alone():
-    env = {"BENCH_PRECELL_GATE_TEMP_C": "68.4", "BENCH_PRECELL_GATE_WAIT_S": "112", "BENCH_PRECELL_GATE_OK": "true", "BENCH_PRECELL_GATE_MAX_C": "70"}
+    env = {
+        "BENCH_PRECELL_GATE_TEMP_C": "68.4",
+        "BENCH_PRECELL_GATE_WAIT_S": "112",
+        "BENCH_PRECELL_GATE_OK": "true",
+        "BENCH_PRECELL_GATE_MAX_C": "70",
+    }
     assert runner.precell_gate_stamp({"rc": 0}, env) == {
         "rc": 0,
         "precell_gate_ok": True,
@@ -97,4 +108,8 @@ def test_the_runner_stamps_the_gate_into_the_row_and_leaves_ungated_rows_alone()
     }
     assert runner.precell_gate_stamp({"rc": 0}, {}) == {"rc": 0}
     bad = dict(env, BENCH_PRECELL_GATE_TEMP_C="", BENCH_PRECELL_GATE_OK="false")
-    assert runner.precell_gate_stamp({}, bad) == {"precell_gate_ok": False, "precell_gate_wait_s": 112, "precell_gate_max_c": 70}
+    assert runner.precell_gate_stamp({}, bad) == {
+        "precell_gate_ok": False,
+        "precell_gate_wait_s": 112,
+        "precell_gate_max_c": 70,
+    }

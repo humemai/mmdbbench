@@ -26,7 +26,14 @@ import land_stage as L  # noqa: E402
 
 
 def _row(rep, cell="a"):
-    return {"instrument": "2026-11", "engine_commit": "abc123def", "lane": "l2", "backend": "duckdb", "workload": cell, "rep": rep}
+    return {
+        "instrument": "2026-11",
+        "engine_commit": "abc123def",
+        "lane": "l2",
+        "backend": "duckdb",
+        "workload": cell,
+        "rep": rep,
+    }
 
 
 def test_drop_reps_above_keeps_1_to_n_and_counts_the_rest():
@@ -109,7 +116,13 @@ def test_a_row_with_a_non_integer_rep_refuses_by_default_naming_the_row_and_the_
         rc, kept, out, pulled = _run_main(rows, [])
         assert isinstance(rc, SystemExit) and kept is None, (bad, rc, out)
         msg = str(rc.code)
-        assert "REFUSING" in msg and "r-bad-77" in msg and "runs_page_host.jsonl" in msg and f"rep={bad!r}" in msg and "row 2" in msg, (bad, msg)
+        assert (
+            "REFUSING" in msg
+            and "r-bad-77" in msg
+            and "runs_page_host.jsonl" in msg
+            and f"rep={bad!r}" in msg
+            and "row 2" in msg
+        ), (bad, msg)
     for flags in (["--max-rep", "-1"],):
         rc, kept, out, _ = _run_main([_row(1)], flags)
         assert isinstance(rc, SystemExit) and "--max-rep" in str(rc.code), (flags, rc)

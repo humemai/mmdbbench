@@ -184,7 +184,9 @@ def _check_no_orphan_figures():
     )
     if orphans:
         raise SystemExit(
-            "figures generated that no paper includes: " + ", ".join(orphans) + "\n  A figure no paper renders is a figure nobody proofreads."
+            "figures generated that no paper includes: "
+            + ", ".join(orphans)
+            + "\n  A figure no paper renders is a figure nobody proofreads."
             "\n  Either cite it from a .tex, delete it and its generator "
             "function, or add it to WEB_ONLY_FIGURES with the reason."
         )
@@ -249,7 +251,10 @@ def f3_sparse_perquery():
     recs = [json.loads(ln) for ln in open(path) if ln.strip()]
     unstamped = [r for r in recs if not r.get("engine_version")]
     if unstamped:
-        print("  f3_sparse_perquery: SKIPPED, %d/%d rows carry no engine_version (see docstring)" % (len(unstamped), len(recs)))
+        print(
+            "  f3_sparse_perquery: SKIPPED, %d/%d rows carry no engine_version (see docstring)"
+            % (len(unstamped), len(recs))
+        )
         return
     x = [r["sum_df"] / 1e6 for r in recs]
     y = [r["ms"] for r in recs]
@@ -309,7 +314,11 @@ def f7_e2(rows):
     if _scoped_out("e2"):
         return
     e2 = [r for r in rows if r["lane"] == "e2"]
-    order = [("arcadedb_e2", "ArcadeDB\n(one txn)"), ("surrealdb_e2", "SurrealDB\n(one txn)"), ("composed_qdrant_neo4j", "Qdrant+Neo4j\n(composed)")]
+    order = [
+        ("arcadedb_e2", "ArcadeDB\n(one txn)"),
+        ("surrealdb_e2", "SurrealDB\n(one txn)"),
+        ("composed_qdrant_neo4j", "Qdrant+Neo4j\n(composed)"),
+    ]
     # A backend with no rows at this pin yet (a staged landing: ArcadeDB's e2 stage has not run) leaves nothing to
     # take a median of. The figure is omitted, saying which backend is missing, like a lane scoped out (f6, f3).
     missing = [be for be, _ in order if not any(r["backend"] == be and r["workload"] == "hybrid" for r in e2)]
@@ -336,7 +345,9 @@ def f7_e2(rows):
         # anything, and the real kill -9 test is a different experiment.
         n = len(a)
         outcome = f"left half-updated\nin {torn} of {n}" if torn else f"undone cleanly\nall {n}"
-        anns.append(ax.annotate(outcome, (i, med), textcoords="offset points", xytext=(0, 10), ha="center", fontsize=6.5))
+        anns.append(
+            ax.annotate(outcome, (i, med), textcoords="offset points", xytext=(0, 10), ha="center", fontsize=6.5)
+        )
     ax.set_xticks(range(len(order)))
     ax.set_xticklabels([ln for _, ln in order], fontsize=7)
     ax.set_ylabel("hybrid op p50 (ms)")
@@ -501,7 +512,9 @@ def _check_f4_comparators(entries):
             f"  The axis says 'best specialist at equal recall'. Make it true "
             f"or change the axis. {faster}"
         )
-    print(f"    dense comparator {best_arm} is fastest at recall >= {ours_recall:.4f} ({best_p50:.3f} ms, recall {best_rec:.4f})")
+    print(
+        f"    dense comparator {best_arm} is fastest at recall >= {ours_recall:.4f} ({best_p50:.3f} ms, recall {best_rec:.4f})"
+    )
 
 
 def _check_f4_protocol(entries):
@@ -680,7 +693,11 @@ def f8_deployment(rows):
         return
 
     def _sel(lane, scale, wl, be):
-        return [r for r in rows if r["lane"] == lane and r["scale"] == scale and r.get("workload") == wl and r["backend"] == be]
+        return [
+            r
+            for r in rows
+            if r["lane"] == lane and r["scale"] == scale and r.get("workload") == wl and r["backend"] == be
+        ]
 
     def _line(rs):
         """The engine LINE a set of rows was measured on, e.g. '26.8.1'.
@@ -780,7 +797,12 @@ def f8_deployment(rows):
         # pass cancels and what is left is the transport fee. The paper's prose
         # says "0.96 vs 2.10 ms warm" for exactly this pair.
         ("Dense\np50", _dense_overlay_p50(warm=True), _dense_overlay_p50(warm=True, srv=True), False),
-        ("TPC-H Q1", med("l1tpc", "tpch1", "olap", "arcadedb_embedded", "q1_ms"), med("l1tpc", "tpch1", "olap", "arcadedb_server", "q1_ms"), False),
+        (
+            "TPC-H Q1",
+            med("l1tpc", "tpch1", "olap", "arcadedb_embedded", "q1_ms"),
+            med("l1tpc", "tpch1", "olap", "arcadedb_server", "q1_ms"),
+            False,
+        ),
     ]
     # F5, mechanised. Both halves of a bar must name the same release, and the
     # bars must agree with each other, or this refuses to draw rather than
@@ -789,14 +811,26 @@ def f8_deployment(rows):
     # directory being single-version, which _sparse_2681_rows and
     # _dense_multipass already enforce at their own boundary.
     checked = {
-        "OLTP\nthroughput": (line_of("l1", "medium", "oltp", "arcadedb_embedded"), line_of("l1", "medium", "oltp", "arcadedb_server")),
-        "Insert\np99": (line_of("l1", "medium", "oltp", "arcadedb_embedded"), line_of("l1", "medium", "oltp", "arcadedb_server")),
-        "Graph\n1-hop p50": (line_of("l2", "sf10", "oltp", "arcadedb_graph_embedded"), line_of("l2", "sf10", "oltp", "arcadedb_graph_server")),
+        "OLTP\nthroughput": (
+            line_of("l1", "medium", "oltp", "arcadedb_embedded"),
+            line_of("l1", "medium", "oltp", "arcadedb_server"),
+        ),
+        "Insert\np99": (
+            line_of("l1", "medium", "oltp", "arcadedb_embedded"),
+            line_of("l1", "medium", "oltp", "arcadedb_server"),
+        ),
+        "Graph\n1-hop p50": (
+            line_of("l2", "sf10", "oltp", "arcadedb_graph_embedded"),
+            line_of("l2", "sf10", "oltp", "arcadedb_graph_server"),
+        ),
         # The embedded half comes from whatever _sparse_2681_rows() resolved
         # (the pinned l3s rows when complete, else the 26.8.1 overlay), so its
         # identity is read off those rows, not asserted.
         "Sparse\np50": (_sparse_rows_identity(), line_of("l3s", "small", "search", "arcadedb_sparse_server")),
-        "TPC-H Q1": (line_of("l1tpc", "tpch1", "olap", "arcadedb_embedded"), line_of("l1tpc", "tpch1", "olap", "arcadedb_server")),
+        "TPC-H Q1": (
+            line_of("l1tpc", "tpch1", "olap", "arcadedb_embedded"),
+            line_of("l1tpc", "tpch1", "olap", "arcadedb_server"),
+        ),
     }
     bad, seen = [], set()
     for label, (a, b) in checked.items():
@@ -805,7 +839,11 @@ def f8_deployment(rows):
         if len(both) > 1:
             bad.append(f"  {label.replace(chr(10), ' ')}: embedded={sorted(a)} server={sorted(b)}")
     if bad:
-        raise SystemExit("f8 would divide across engine lines (F5):\n" + "\n".join(bad) + "\nEvery bar must be one release on both sides.")
+        raise SystemExit(
+            "f8 would divide across engine lines (F5):\n"
+            + "\n".join(bad)
+            + "\nEvery bar must be one release on both sides."
+        )
     import size_classes as _SC
 
     split = {_SC.pin_of_size_class(c).lower()[:9] for c in ("small", "large")} - {""}
@@ -819,7 +857,9 @@ def f8_deployment(rows):
         )
         return
     if len(seen) > 1:
-        raise SystemExit(f"f8 bars span more than one release: {sorted(seen)}. The figure compares deployments, so the release must be constant across it.")
+        raise SystemExit(
+            f"f8 bars span more than one release: {sorted(seen)}. The figure compares deployments, so the release must be constant across it."
+        )
     print(f"  f8: all bars on one engine line ({sorted(seen)[0] if seen else '?'})")
 
     labels, ratios = [], []
@@ -944,14 +984,21 @@ def f4_one_vs_n(rows):
         return st.median(vals) if vals else None
 
     def rate_rows(lane, scale, wl, backends, counts, with_recall=False):
-        return {b: (rate(lane, scale, wl, b, counts), None, recall(lane, scale, wl, b) if with_recall else None) for b in backends}
+        return {
+            b: (rate(lane, scale, wl, b, counts), None, recall(lane, scale, wl, b) if with_recall else None)
+            for b in backends
+        }
 
     chosen = {}
 
     def row(label, hb, ours_cold, ours_warm, comps, note=""):
         """comps: {backend: (cold, warm, recall)}; ours: (value, recall)."""
         a_c, a_rec = ours_cold
-        elig = {b: v for b, v in comps.items() if v[0] is not None and (a_rec is None or v[2] is None or v[2] >= a_rec - 1e-9)}
+        elig = {
+            b: v
+            for b, v in comps.items()
+            if v[0] is not None and (a_rec is None or v[2] is None or v[2] >= a_rec - 1e-9)
+        }
         if a_c is None and not any(v[0] is not None for v in comps.values()):
             # THE WHOLE ROW'S LANE HAS NOT RUN AT THIS PIN. Neither our arm
             # nor any comparator left a value, which is not the failure the
@@ -978,7 +1025,11 @@ def f4_one_vs_n(rows):
 
     def comps_rows(lane, scale, wl, backends, cold_f, warm_f, with_recall=False):
         return {
-            b: (med(lane, scale, wl, b, cold_f), med(lane, scale, wl, b, warm_f) if warm_f else None, recall(lane, scale, wl, b) if with_recall else None)
+            b: (
+                med(lane, scale, wl, b, cold_f),
+                med(lane, scale, wl, b, warm_f) if warm_f else None,
+                recall(lane, scale, wl, b) if with_recall else None,
+            )
             for b in backends
         }
 
@@ -1013,7 +1064,14 @@ def f4_one_vs_n(rows):
         b, s_c = _dense_best_comparator(False, scale)
         s_w = _dense_overlay_p50(warm=True, arm=b, scale=scale)
         chosen[label] = b
-        return {"label": label, "hb": False, "note": "", "comparator": b, "cold": (ours_c, s_c), "warm": (ours_w, s_w) if (ours_w and s_w) else None}
+        return {
+            "label": label,
+            "hb": False,
+            "note": "",
+            "comparator": b,
+            "cold": (ours_c, s_c),
+            "warm": (ours_w, s_w) if (ours_w and s_w) else None,
+        }
 
     def sparse_row(label, tier, warm_tier):
         ours_c = _sparse_overlay_p50(tier)
@@ -1126,7 +1184,10 @@ def f4_one_vs_n(rows):
         row(
             "Dense 10M ingest+index",
             True,
-            (rate("l3d", "deep10m", "search", "arcadedb_dense_embedded", ("n_docs",)), recall("l3d", "deep10m", "search", "arcadedb_dense_embedded")),
+            (
+                rate("l3d", "deep10m", "search", "arcadedb_dense_embedded", ("n_docs",)),
+                recall("l3d", "deep10m", "search", "arcadedb_dense_embedded"),
+            ),
             None,
             rate_rows("l3d", "deep10m", "search", DENSE_COMPS, ("n_docs",), with_recall=True),
             note="first pass only",
@@ -1138,7 +1199,10 @@ def f4_one_vs_n(rows):
         row(
             "Sparse 8.84M ingest+index",
             True,
-            (rate("l3s", "medium", "search", "arcadedb_sparse_embedded", ("n_docs",)), recall("l3s", "medium", "search", "arcadedb_sparse_embedded")),
+            (
+                rate("l3s", "medium", "search", "arcadedb_sparse_embedded", ("n_docs",)),
+                recall("l3s", "medium", "search", "arcadedb_sparse_embedded"),
+            ),
             None,
             rate_rows("l3s", "medium", "search", SPARSE, ("n_docs",), with_recall=True),
             note="first pass only",
@@ -1195,7 +1259,11 @@ def f4_one_vs_n(rows):
     # TS first-run fields exist only from qDH on; until then the first panel
     # shows the repeat number for those two rows and says so.
     for e in entries:
-        if e["label"].startswith("TS ") and "p50" in e["label"] and tsmed("arcadedb_ts_native", "q_global_cold_ms") is None:
+        if (
+            e["label"].startswith("TS ")
+            and "p50" in e["label"]
+            and tsmed("arcadedb_ts_native", "q_global_cold_ms") is None
+        ):
             e["note"] = "first run not recorded"
             e["cold"] = None
     print("  f4 comparators: " + ", ".join(f"{k}={v}" for k, v in chosen.items()))
@@ -1218,7 +1286,9 @@ def f4_one_vs_n(rows):
         for e, y in zip(entries, ys):
             r = ratio(e, key)
             if r is None:
-                ax.annotate(e["note"] or "n/a", (1.0, y), fontsize=5.2, color="0.45", ha="center", va="center", style="italic")
+                ax.annotate(
+                    e["note"] or "n/a", (1.0, y), fontsize=5.2, color="0.45", ha="center", va="center", style="italic"
+                )
                 continue
             ax.barh(y, r, color="C0" if r >= 1 else "C3", alpha=0.85, height=0.62)
             text = f"{r:.3g}x" if r < 1 else f"{r:.2g}x"
@@ -1234,7 +1304,10 @@ def f4_one_vs_n(rows):
             ax.axhline(n - k - 0.5, color="0.85", lw=0.5, zorder=0)
     axc.set_yticks(ys)
     axc.set_yticklabels(labels, fontsize=6.2)
-    fig.supxlabel("ArcadeDB (embedded) vs best specialist at equal recall, log scale\nunitless ratio of the row's metric; >1 = better", fontsize=6.5)
+    fig.supxlabel(
+        "ArcadeDB (embedded) vs best specialist at equal recall, log scale\nunitless ratio of the row's metric; >1 = better",
+        fontsize=6.5,
+    )
     # Explicit margins: tight_layout did not reserve room for the row labels
     # beside two shared-y panels and the left column clipped.
     # THE BOTTOM MARGIN IS ABSOLUTE, NOT FRACTIONAL. The figure's height is
@@ -1332,7 +1405,9 @@ def main():
     # See make_paper_tables._require_paper_dir: writing into the unset-variable
     # default creates a phantom paper directory that later reads treat as real.
     if not os.path.isdir(_PAPER_DIR):
-        raise SystemExit(f"BENCH_PAPER_DIR unset or wrong: {os.path.normpath(_PAPER_DIR)} does not exist.\nSet it to the directory holding paper.tex.")
+        raise SystemExit(
+            f"BENCH_PAPER_DIR unset or wrong: {os.path.normpath(_PAPER_DIR)} does not exist.\nSet it to the directory holding paper.tex."
+        )
     os.makedirs(FIGS, exist_ok=True)
     rows = canonical()
     # f3 reads results/sparse_cliff.jsonl, the one-shot sparse_cliff_probe.py artifact of the retired instruments, and f3 is
@@ -1341,7 +1416,9 @@ def main():
     if os.path.exists(os.path.join(RESULTS, "sparse_cliff.jsonl")):
         f3_sparse_perquery()
     else:
-        print("  f3 skipped: no results/sparse_cliff.jsonl (a one-shot probe artifact of the retired instruments; f3 is not built)")
+        print(
+            "  f3 skipped: no results/sparse_cliff.jsonl (a one-shot probe artifact of the retired instruments; f3 is not built)"
+        )
     f4_one_vs_n(rows)
     f6_memory_ceiling(rows)
     f7_e2(rows)

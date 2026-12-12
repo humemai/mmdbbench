@@ -54,7 +54,12 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("guide")
     ap.add_argument("--list", action="store_true", help="print the names of the runnable blocks")
-    ap.add_argument("--name", action="append", default=[], help="print this block (repeatable: the blocks are joined in the order given)")
+    ap.add_argument(
+        "--name",
+        action="append",
+        default=[],
+        help="print this block (repeatable: the blocks are joined in the order given)",
+    )
     args = ap.parse_args(argv)
     with open(args.guide, encoding="utf-8") as f:
         blocks = extract(f.read())

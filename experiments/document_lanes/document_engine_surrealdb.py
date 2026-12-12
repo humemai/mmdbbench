@@ -65,7 +65,10 @@ import table_engines as tl  # noqa: E402
 import surreal_common  # noqa: E402
 
 # surrealdb/surrealdb v3.2.6 by digest (the tag can move, the digest cannot): the pin of every served SurrealDB arm of the repository (`runner.BACKENDS`, COMPARATORS.md).
-IMAGE = os.environ.get("DOCLANES_SURREALDB_IMAGE", "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3")
+IMAGE = os.environ.get(
+    "DOCLANES_SURREALDB_IMAGE",
+    "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",
+)
 NS, DBNAME = "bench", "docs"
 LOAD_BATCH = 1000
 NONROOT = "65532:65532"  # the user the image runs as; a new volume is owned by root
@@ -73,7 +76,9 @@ NONROOT = "65532:65532"  # the user the image runs as; a new volume is owned by 
 # text (seen at the 5,049,342nd sequence number of a 1,000,000-work load, 2026-12-05). The transaction was rolled back, so the statement did not commit and the same statement may be sent again.
 CONFLICT_MARKS = ("transaction conflict", "try again")
 LOAD_CONFLICT_TRIES = 8  # attempts per load statement (the first one and seven retries); a statement that still conflicts after them fails the load
-INDEX_BUILD_WAIT_S = 4 * 3600  # how long the class waits for one index to become `ready`; after that the load fails with the last status
+INDEX_BUILD_WAIT_S = (
+    4 * 3600
+)  # how long the class waits for one index to become `ready`; after that the load fails with the last status
 INDEX_POLL_S = 5.0
 LOAD_CONFLICT_BACKOFF_S = 0.5  # sleep before retry k is k times this (0.5 s, 1 s, ..., 3.5 s)
 
@@ -110,7 +115,9 @@ class DocSurreal(de.DocBase, tl.Engine):
         return (
             ["works: record id = work id (primary key)"]
             + [f"DEFINE INDEX {n} ON works FIELDS {f}" for n, f in self.INDEXES]
-            + ["D13 is a half-open range on ids.doi (served by ix_doi); string::starts_with is not used (no range access on this server)"]
+            + [
+                "D13 is a half-open range on ids.doi (served by ix_doi); string::starts_with is not used (no range access on this server)"
+            ]
         )
 
     # ------------------------------------------------------------ container
@@ -180,7 +187,21 @@ class DocSurreal(de.DocBase, tl.Engine):
     def _prepare_volume(self, vol):
         """A new volume is owned by root and the server runs as `nonroot`: give it to that user. The postgres image of the harness only supplies `chown` and `cp`."""
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
-        tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "chown", "-v", f"{vol}:/d", tl.PG_IMAGE, NONROOT, "/d")
+        tl._sh(
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "--rm",
+            "--label",
+            tl.RUN_LABEL,
+            "--entrypoint",
+            "chown",
+            "-v",
+            f"{vol}:/d",
+            tl.PG_IMAGE,
+            NONROOT,
+            "/d",
+        )
 
     def _retry_conflict(self, sql, vars=None):
         """One statement of the load. A conflict the server marks as retryable rolled the whole statement back (one transaction), so sending it again cannot store a work twice; the count of
@@ -258,7 +279,20 @@ class DocSurreal(de.DocBase, tl.Engine):
         tl._sh("docker", "stop", "-t", "120", self.cname)
         tl._sh("docker", "rm", "-f", self.cname)
         self.cname = None
-        du = tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--entrypoint", "du", "-v", f"{vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d", check=False).stdout.split()
+        du = tl._sh(
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "--rm",
+            "--entrypoint",
+            "du",
+            "-v",
+            f"{vol}:/d:ro",
+            tl.PG_IMAGE,
+            "-sb",
+            "/d",
+            check=False,
+        ).stdout.split()
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": IMAGE}, fh)
         return {
@@ -318,9 +352,7 @@ class DocSurreal(de.DocBase, tl.Engine):
             if getattr(self, "run_vol", None):
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 
-    run_stats_cgroup = (
-        tl.PostgresEngine.run_stats
-    )  # the cgroup read of the server container (peak memory, cpu seconds, bytes moved) is the same for every served engine
+    run_stats_cgroup = tl.PostgresEngine.run_stats  # the cgroup read of the server container (peak memory, cpu seconds, bytes moved) is the same for every served engine
 
     def run_stats(self):
         out = self.run_stats_cgroup()
@@ -374,7 +406,9 @@ class DocSurreal(de.DocBase, tl.Engine):
     def present_ids(self, ids):
         out = []
         for i in range(0, len(ids), de.IDS_CHUNK):
-            out += self.cx.query("SELECT VALUE record::id(id) FROM $r", {"r": [self._rid(k) for k in ids[i : i + de.IDS_CHUNK]]}).execute()[-1]
+            out += self.cx.query(
+                "SELECT VALUE record::id(id) FROM $r", {"r": [self._rid(k) for k in ids[i : i + de.IDS_CHUNK]]}
+            ).execute()[-1]
         return out
 
     # ------------------------------------------------------------ OLTP
@@ -391,31 +425,43 @@ class DocSurreal(de.DocBase, tl.Engine):
         self.cx.query("INSERT INTO works $docs RETURN NONE", {"docs": surreal_common.with_null(docs)}).execute()
 
     def d04a(self, key, status, cbc):
-        self.cx.query("UPDATE $rid SET open_access.oa_status = $s, cited_by_count = $c RETURN NONE", {"rid": self._rid(key), "s": status, "c": cbc}).execute()
+        self.cx.query(
+            "UPDATE $rid SET open_access.oa_status = $s, cited_by_count = $c RETURN NONE",
+            {"rid": self._rid(key), "s": status, "c": cbc},
+        ).execute()
 
     def d04b(self, key, i, value):
-        self.cx.query("UPDATE $rid SET authorships[$i].is_corresponding = $v RETURN NONE", {"rid": self._rid(key), "i": int(i), "v": value}).execute()
+        self.cx.query(
+            "UPDATE $rid SET authorships[$i].is_corresponding = $v RETURN NONE",
+            {"rid": self._rid(key), "i": int(i), "v": value},
+        ).execute()
 
     def d05(self, key, keyword):
         self.cx.query(
-            "UPDATE $rid SET keywords += $kw, cited_by_count = (cited_by_count ?? 0) + 1 RETURN NONE", {"rid": self._rid(key), "kw": keyword}
+            "UPDATE $rid SET keywords += $kw, cited_by_count = (cited_by_count ?? 0) + 1 RETURN NONE",
+            {"rid": self._rid(key), "kw": keyword},
         ).execute()
 
     def d06(self, key, cbc, t):
-        self.cx.query("UPSERT $rid SET cited_by_count = $c, type = $t RETURN NONE", {"rid": self._rid(key), "c": cbc, "t": t}).execute()
+        self.cx.query(
+            "UPSERT $rid SET cited_by_count = $c, type = $t RETURN NONE", {"rid": self._rid(key), "c": cbc, "t": t}
+        ).execute()
 
     def d07a(self, y, t, c):
         return len(
-            self.cx.query("DELETE works WHERE publication_year = $y AND type = $t AND cited_by_count >= $c RETURN BEFORE", {"y": y, "t": t, "c": c}).execute()[
-                -1
-            ]
+            self.cx.query(
+                "DELETE works WHERE publication_year = $y AND type = $t AND cited_by_count >= $c RETURN BEFORE",
+                {"y": y, "t": t, "c": c},
+            ).execute()[-1]
         )
 
     def d07b(self, key):
         return len(self.cx.query("DELETE $rid RETURN BEFORE", {"rid": self._rid(key)}).execute()[-1])
 
     def replace_doc(self, key, doc):
-        self.cx.query(self.REPLACE_STMT + " RETURN NONE", {"rid": self._rid(key), "doc": surreal_common.with_null(doc)}).execute()
+        self.cx.query(
+            self.REPLACE_STMT + " RETURN NONE", {"rid": self._rid(key), "doc": surreal_common.with_null(doc)}
+        ).execute()
 
     # ------------------------------------------------------------ OLAP
     def d08(self, t, y):
@@ -432,7 +478,8 @@ class DocSurreal(de.DocBase, tl.Engine):
         return [
             r["id"]
             for r in self.cx.query(
-                "SELECT record::id(id) AS id FROM works WHERE cited_by_count >= $lo AND cited_by_count < $hi ORDER BY id LIMIT 100", {"lo": lo, "hi": hi}
+                "SELECT record::id(id) AS id FROM works WHERE cited_by_count >= $lo AND cited_by_count < $hi ORDER BY id LIMIT 100",
+                {"lo": lo, "hi": hi},
             ).execute()[-1]
         ]
 
@@ -450,7 +497,10 @@ class DocSurreal(de.DocBase, tl.Engine):
 
     def d11(self, t):
         return [
-            r["id"] for r in self.cx.query("SELECT record::id(id) AS id FROM works WHERE topics.id CONTAINS $t ORDER BY id LIMIT 100", {"t": t}).execute()[-1]
+            r["id"]
+            for r in self.cx.query(
+                "SELECT record::id(id) AS id FROM works WHERE topics.id CONTAINS $t ORDER BY id LIMIT 100", {"t": t}
+            ).execute()[-1]
         ]
 
     def d12(self):
@@ -467,7 +517,8 @@ class DocSurreal(de.DocBase, tl.Engine):
         return [
             r["id"]
             for r in self.cx.query(
-                "SELECT record::id(id) AS id FROM works WHERE ids.doi >= $lo AND ids.doi < $hi ORDER BY id LIMIT 100", {"lo": prefix, "hi": hi}
+                "SELECT record::id(id) AS id FROM works WHERE ids.doi >= $lo AND ids.doi < $hi ORDER BY id LIMIT 100",
+                {"lo": prefix, "hi": hi},
             ).execute()[-1]
         ]
 
@@ -475,7 +526,9 @@ class DocSurreal(de.DocBase, tl.Engine):
     def cap_txn_rollback(self, doc):
         n = self.count()
         try:
-            self.cx.query("BEGIN TRANSACTION; DELETE $rid; CANCEL TRANSACTION;", {"rid": self._rid(doc["id"])}).execute()
+            self.cx.query(
+                "BEGIN TRANSACTION; DELETE $rid; CANCEL TRANSACTION;", {"rid": self._rid(doc["id"])}
+            ).execute()
         except Exception as e:  # noqa: BLE001
             # the 3.x client raises for the statements of a cancelled transaction ("The query was not executed due to a cancelled transaction"): that is the rollback working
             if "cancelled transaction" not in str(e):
@@ -485,7 +538,9 @@ class DocSurreal(de.DocBase, tl.Engine):
         return "BEGIN TRANSACTION; DELETE $rid; CANCEL TRANSACTION; the work is still there"
 
     def cap_nested_distinct(self, doc):
-        if not self.cx.query("SELECT open_access.oa_status AS s FROM works GROUP BY open_access.oa_status").execute()[-1]:
+        if not self.cx.query("SELECT open_access.oa_status AS s FROM works GROUP BY open_access.oa_status").execute()[
+            -1
+        ]:
             raise RuntimeError("no value")
         return "SELECT open_access.oa_status AS s FROM works GROUP BY open_access.oa_status"
 

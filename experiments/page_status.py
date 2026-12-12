@@ -53,7 +53,9 @@ def load(path: Path | str | None = None) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     extra, missing = sorted(set(data) - set(FIELDS)), [f for f in FIELDS if not data.get(f)]
     if extra or missing:
-        raise SystemExit(f"{path.name}: unknown field(s) {extra}, missing field(s) {missing}; the fields are {', '.join(FIELDS)}")
+        raise SystemExit(
+            f"{path.name}: unknown field(s) {extra}, missing field(s) {missing}; the fields are {', '.join(FIELDS)}"
+        )
     for f in ("small_release", "large_release", "final_release"):
         if not _RELEASE.match(data[f]):
             raise SystemExit(f"{path.name}: {f} {data[f]!r} is not a release such as 26.12.1")

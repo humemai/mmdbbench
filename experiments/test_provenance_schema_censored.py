@@ -59,7 +59,9 @@ def _check(rows):
 
 
 def _finished(rep):
-    return _row(rep, warm_lsqb_q1_p50_ms=43876.0, warm_lsqb_q1_p99_ms=44045.0, warm_lsqb_q1_n=6, res_lsqb_q1_n=1, lsqb_q1_rows=1)
+    return _row(
+        rep, warm_lsqb_q1_p50_ms=43876.0, warm_lsqb_q1_p99_ms=44045.0, warm_lsqb_q1_n=6, res_lsqb_q1_n=1, lsqb_q1_rows=1
+    )
 
 
 def _abandoned(rep):
@@ -92,7 +94,12 @@ def test_a_censored_query_without_a_result_count_is_not_a_split():
             "hop3f_p50_ms": 2000.0 + rep,
             "hop3f_censored": not done,
             **(
-                {"warm_hop3f_p50_ms": 2000.0, "warm_hop3f_p95_ms": 7000.0, "res_hop3f_n": 200, "warm_hop3f_censored": False}
+                {
+                    "warm_hop3f_p50_ms": 2000.0,
+                    "warm_hop3f_p95_ms": 7000.0,
+                    "res_hop3f_n": 200,
+                    "warm_hop3f_censored": False,
+                }
                 if done
                 else {"warm_hop3f_censored": True}
             ),

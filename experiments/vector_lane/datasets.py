@@ -64,8 +64,36 @@ SPECS = {
             5000,
             "small",
         ),
-        Spec("sift1m", 128, "l2", "l2", 1e-3, "hdf5", "", "", "", 1_000_000, 10_000, "small", hdf5="sift1m/sift-128-euclidean.hdf5"),
-        Spec("deep96", 96, "cosine", "cosine", 1e-3, "hdf5", "", "", "", 9_990_000, 10_000, "large", hdf5="deep-image-96/deep-image-96-angular.hdf5"),
+        Spec(
+            "sift1m",
+            128,
+            "l2",
+            "l2",
+            1e-3,
+            "hdf5",
+            "",
+            "",
+            "",
+            1_000_000,
+            10_000,
+            "small",
+            hdf5="sift1m/sift-128-euclidean.hdf5",
+        ),
+        Spec(
+            "deep96",
+            96,
+            "cosine",
+            "cosine",
+            1e-3,
+            "hdf5",
+            "",
+            "",
+            "",
+            9_990_000,
+            10_000,
+            "large",
+            hdf5="deep-image-96/deep-image-96-angular.hdf5",
+        ),
     )
 }
 
@@ -182,7 +210,9 @@ def load_manifest(root):
         return json.load(f)
 
 
-def load_dataset(spec_id, root, n_base=None, n_queries=None, smoke_base_file=None, smoke_query_file=None, verify_sha=False):
+def load_dataset(
+    spec_id, root, n_base=None, n_queries=None, smoke_base_file=None, smoke_query_file=None, verify_sha=False
+):
     """Load one dataset. With no overrides it is the published small size and every size is checked against the manifest.
 
     `n_base` and `smoke_base_file` exist for the smoke only: a prefix of any size, with ground truth by brute force.
@@ -215,7 +245,9 @@ def load_dataset(spec_id, root, n_base=None, n_queries=None, smoke_base_file=Non
             raise DataError(f"{qpath}: header dimension {qd}, expected {spec.dim}")
         if nq > rows_in_file(qpath, spec.dim, strict=False):
             raise DataError(f"{qpath}: {nq} queries requested, the file holds fewer")
-        queries = np.array(open_rows(qpath, spec.dim, rows_in_file(qpath, spec.dim, strict=False), strict=False)[:nq], dtype=np.float32)
+        queries = np.array(
+            open_rows(qpath, spec.dim, rows_in_file(qpath, spec.dim, strict=False), strict=False)[:nq], dtype=np.float32
+        )
         files = [] if smoke_base_file else [_file_entry(root, spec.base, manifest)]
         if not smoke_query_file:
             files.append(_file_entry(root, spec.queries, manifest))

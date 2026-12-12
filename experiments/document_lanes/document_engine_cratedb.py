@@ -70,7 +70,9 @@ import table_engines as tl  # noqa: E402
 import vendor_memory  # noqa: E402
 
 # crate:6.4.7 by digest (the amd64 manifest), the pin of the other lanes and of the durability audit (`durability_audit/engines.py`, COMPARATORS.md)
-CRATE_IMAGE = os.environ.get("DOCLANES_CRATE_IMAGE", "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8")
+CRATE_IMAGE = os.environ.get(
+    "DOCLANES_CRATE_IMAGE", "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8"
+)
 TABLE = "works"
 DATA_PATH = "/data"
 BULK_CHUNK, BULK_THREADS = 1000, 4
@@ -260,7 +262,10 @@ class DocCrateDB(de.DocBase, tl.Engine):
                 break
             except Exception:
                 if time.time() > deadline:
-                    raise RuntimeError("cratedb did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "cratedb did not start: "
+                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(1)
         self.cx, self.cur = cx, cur
 
@@ -307,7 +312,9 @@ class DocCrateDB(de.DocBase, tl.Engine):
             stored = int(self._rows(f"SELECT count(*) FROM {TABLE}")[0][0])
             if stored != n:
                 raise SystemExit(f"stored {stored} of {n} works, the load lost records")
-            size = int(self._rows("SELECT sum(size) FROM sys.shards WHERE table_name = 'works' AND primary = true")[0][0] or 0)
+            size = int(
+                self._rows("SELECT sum(size) FROM sys.shards WHERE table_name = 'works' AND primary = true")[0][0] or 0
+            )
             version = self._rows("SELECT version['number'] FROM sys.nodes")[0][0]
             self.cx.close()
             self.cx = self.cur = None
@@ -370,7 +377,9 @@ class DocCrateDB(de.DocBase, tl.Engine):
     def open(self, store, run_dir, writable):
         meta = json.load(open(os.path.join(store, "store.json")))
         if "shards" not in meta or "replicas" not in meta:
-            raise RuntimeError(f"{store}/store.json does not record the shards and replicas of the table: load the store again")
+            raise RuntimeError(
+                f"{store}/store.json does not record the shards and replicas of the table: load the store again"
+            )
         vol, self.layout = meta["volume"], {"number_of_shards": meta["shards"], "number_of_replicas": meta["replicas"]}
         self.run_vol = f"dl_crate_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
@@ -406,7 +415,9 @@ class DocCrateDB(de.DocBase, tl.Engine):
         self._wait_green()
         # the class of the cell, set explicitly on the opened table and read back by `settings()` (design 3.0)
         sync = f", \"translog.sync_interval\" = '{SYNC_INTERVAL}'" if self.durability == tl.CLASS_BOUNDED else ""
-        self._q(f"ALTER TABLE {TABLE} SET (\"translog.durability\" = '{self.CLASS_SETTINGS[self.durability]['translog.durability']}'{sync})")
+        self._q(
+            f"ALTER TABLE {TABLE} SET (\"translog.durability\" = '{self.CLASS_SETTINGS[self.durability]['translog.durability']}'{sync})"
+        )
 
     def close(self):
         try:
@@ -420,7 +431,12 @@ class DocCrateDB(de.DocBase, tl.Engine):
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 
     def version(self):
-        return "cratedb " + self._rows("SELECT version['number'] FROM sys.nodes")[0][0] + " image " + CRATE_IMAGE.split("@")[-1][:19]
+        return (
+            "cratedb "
+            + self._rows("SELECT version['number'] FROM sys.nodes")[0][0]
+            + " image "
+            + CRATE_IMAGE.split("@")[-1][:19]
+        )
 
     def settings(self):
         d, sync, shards, replicas, refresh, policy = self._rows(SETTINGS_SQL)[0]
@@ -443,8 +459,15 @@ class DocCrateDB(de.DocBase, tl.Engine):
         table, fixed when it was created (one shard per cpu of the cpus that loaded it): a cell of another width opens the same store, so they are compared with the record
         of the load (`store.json`), never with the cell's cpus. That the table is still the one that was loaded is what the comparison proves."""
         if self.layout is None:
-            raise RuntimeError("expected_settings before open: the shards and replicas are read from the record of the load")
-        return {**self.CLASS_SETTINGS[self.durability], **self.layout, "heap_max_mib": heap_mib(self.heap()), "processors": cpu_count(self.cpus)}
+            raise RuntimeError(
+                "expected_settings before open: the shards and replicas are read from the record of the load"
+            )
+        return {
+            **self.CLASS_SETTINGS[self.durability],
+            **self.layout,
+            "heap_max_mib": heap_mib(self.heap()),
+            "processors": cpu_count(self.cpus),
+        }
 
     def is_syntax_error(self, exc):
         """A statement the server could not parse, plan or find a function for (`cannot express`); a rejected value or a missing document is an error."""
@@ -456,7 +479,9 @@ class DocCrateDB(de.DocBase, tl.Engine):
         self._q(f"REFRESH TABLE {TABLE}")
         for i in range(0, len(ids), de.IDS_CHUNK):
             part = ids[i : i + de.IDS_CHUNK]
-            out += [r[0] for r in self._rows(f"SELECT id FROM {TABLE} WHERE id IN ({', '.join(['?'] * len(part))})", part)]
+            out += [
+                r[0] for r in self._rows(f"SELECT id FROM {TABLE} WHERE id IN ({', '.join(['?'] * len(part))})", part)
+            ]
         return out
 
     def count(self):
@@ -475,7 +500,10 @@ class DocCrateDB(de.DocBase, tl.Engine):
         check_bulk(self.cur.executemany(INSERT_SQL, [(d["id"], *split_doc(d)) for d in docs]), len(docs), "D03")
 
     def d04a(self, key, status, cbc):
-        self._q("UPDATE works SET doc['open_access']['oa_status'] = ?, doc['cited_by_count'] = ? WHERE id = ?", [status, cbc, key])
+        self._q(
+            "UPDATE works SET doc['open_access']['oa_status'] = ?, doc['cited_by_count'] = ? WHERE id = ?",
+            [status, cbc, key],
+        )
 
     def d04b(self, key, i, value):
         self._q(d04b_sql(i), [bool(value), key])

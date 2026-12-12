@@ -84,7 +84,11 @@ def run(monkeypatch, tmp_path):
 
     def go(backend):
         out = tmp_path / f"{backend}.json"
-        monkeypatch.setattr(sys, "argv", ["l2_graph.py", "--backend", backend, "--workload", "oltp", "--scale", "micro", "--out", str(out)])
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["l2_graph.py", "--backend", backend, "--workload", "oltp", "--scale", "micro", "--out", str(out)],
+        )
         L.main()
         return json.loads(out.read_text())
 
@@ -116,7 +120,15 @@ def test_every_engine_has_an_edge_read_back():
     assert "KNOWS]->(q:Person) WHERE q.id >= $f" in G.EDGE_SCAN and "AS src" in G.EDGE_SCAN and "AS dst" in G.EDGE_SCAN
     for cls in (L.DuckpgqGraph, L.SurrealGraph, L.ArangoGraph, L.MongoGraph):
         assert "edge_scan" in cls.__dict__, cls.__name__
-    for cls in (L.ArcadeGraphEmbedded, L.ArcadeGraphServer, L.Neo4jGraph, L.MemgraphGraph, L.FalkorGraph, L.LadybugGraph, L.PgAgeGraph):
+    for cls in (
+        L.ArcadeGraphEmbedded,
+        L.ArcadeGraphServer,
+        L.Neo4jGraph,
+        L.MemgraphGraph,
+        L.FalkorGraph,
+        L.LadybugGraph,
+        L.PgAgeGraph,
+    ):
         assert "edge_scan" not in cls.__dict__ and callable(cls.edge_scan), cls.__name__
 
 

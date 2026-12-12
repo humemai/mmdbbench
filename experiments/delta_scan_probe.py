@@ -176,7 +176,9 @@ def main():
         return lat
 
     os.makedirs(os.path.dirname(OUT) or ".", exist_ok=True)
-    stamp = bench_common.run_conditions(lane="delta_scan", backend="arcadedb_embedded", role="engine", n_rows=BASE, dims=DIM)
+    stamp = bench_common.run_conditions(
+        lane="delta_scan", backend="arcadedb_embedded", role="engine", n_rows=BASE, dims=DIM
+    )
     added = 0
     with open(OUT, "w") as f:
         for target in STEPS:
@@ -251,7 +253,10 @@ def main():
                         f"{target} entries."
                     )
             elif rec["rebuild_fired"]:
-                print(f"BOUNDED delta={target}: trigger fired (buffer {rec['delta_count']} of {target}, graph {rec['graph_nodes']})", flush=True)
+                print(
+                    f"BOUNDED delta={target}: trigger fired (buffer {rec['delta_count']} of {target}, graph {rec['graph_nodes']})",
+                    flush=True,
+                )
             f.write(json.dumps(rec) + "\n")
             f.flush()
             _w, _t = rec["delta_scan_work_since_rebuild"], rec["delta_scan_work_target"]
@@ -290,7 +295,10 @@ def main():
         }
         with open(OUT, "a") as f:
             f.write(json.dumps(rec) + "\n")
-        print(f"AFTER-REBUILD waited={rec['waited_s']}s buffered={rec['delta_count']} graph={rec['graph_nodes']} p50={rec['p50_ms']} ms", flush=True)
+        print(
+            f"AFTER-REBUILD waited={rec['waited_s']}s buffered={rec['delta_count']} graph={rec['graph_nodes']} p50={rec['p50_ms']} ms",
+            flush=True,
+        )
 
     db.close()
 

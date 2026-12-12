@@ -90,7 +90,15 @@ def _build_orders_only(a, part):
     class _NoLines:
         def frames(self):
             yield pd.DataFrame(
-                {c: pd.Series([], dtype="object" if c in ("l_shipdate", "l_returnflag", "l_linestatus", "l_shipmode") else "float64") for c in T.LI_COLS}
+                {
+                    c: pd.Series(
+                        [],
+                        dtype="object"
+                        if c in ("l_shipdate", "l_returnflag", "l_linestatus", "l_shipmode")
+                        else "float64",
+                    )
+                    for c in T.LI_COLS
+                }
             )
 
         def rows(self):

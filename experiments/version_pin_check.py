@@ -101,7 +101,9 @@ def _pkg_targets(build_images_text):
         pins = {p.group(1).lower(): p.group(2) for p in _PKG.finditer(spec)}
         out[target] = pins
         if not pins:
-            unresolved.append(f"PKGS[{target}] pins no explicit version ({spec.strip() or 'empty'}); nothing to check at runtime")
+            unresolved.append(
+                f"PKGS[{target}] pins no explicit version ({spec.strip() or 'empty'}); nothing to check at runtime"
+            )
     return out, unresolved
 
 
@@ -129,7 +131,10 @@ def _local_images():
 
 def _installed(target, dists):
     """Ask the image itself what it has. Returns {dist: version-or-ABSENT}."""
-    probe = "import importlib.metadata as m\nfor p in %r:\n    try: print(p, m.version(p))\n    except Exception: print(p, 'ABSENT')\n" % (sorted(dists),)
+    probe = (
+        "import importlib.metadata as m\nfor p in %r:\n    try: print(p, m.version(p))\n    except Exception: print(p, 'ABSENT')\n"
+        % (sorted(dists),)
+    )
     out, err = _docker(["run", "--rm", *JOB_LABEL, "--entrypoint", "python3", f"dbbench:{target}", "-c", probe])
     if out is None:
         return None, err
@@ -157,7 +162,9 @@ def check_runtime(code):
         pins = targets[target]
         if target == "arcadedb":
             # tagged dbbench:arcadedb-<version>, never floating: runner.py reads its version back before cell 1 (engine_pin.py)
-            notes.append("dbbench:arcadedb-<version> is read back by runner.py before the first cell (engine_pin.py), not here")
+            notes.append(
+                "dbbench:arcadedb-<version> is read back by runner.py before the first cell (engine_pin.py), not here"
+            )
             continue
         if target not in present:
             # A MISSING IMAGE IS NOT A PASS. qOD ran two arms whose images
@@ -169,13 +176,17 @@ def check_runtime(code):
             continue
         got, err = _installed(target, pins)
         if got is None:
-            bad.append(f"dbbench:{target} could not be read ({err}); an image that cannot state its versions cannot be trusted to have them")
+            bad.append(
+                f"dbbench:{target} could not be read ({err}); an image that cannot state its versions cannot be trusted to have them"
+            )
             continue
         for dist, want in sorted(pins.items()):
             have = got.get(dist, "ABSENT")
             checked += 1
             if have != want:
-                bad.append(f"dbbench:{target} carries {dist} {have}, pinned at {want} in build_images.sh -- the image predates the pin")
+                bad.append(
+                    f"dbbench:{target} carries {dist} {have}, pinned at {want} in build_images.sh -- the image predates the pin"
+                )
 
     # dbbench:pg-age's pin is a Dockerfile apt package, not a PKGS line, and it
     # is the one that actually went stale, so it gets its own probe.
@@ -250,7 +261,9 @@ def list_pins() -> int:
     for name, img in rows:
         repo, _, ref = img.partition("@")
         print(f"  {name:<{w}}  {repo}" + (f"\n  {'':<{w}}  {ref}" if ref else ""))
-    print("\nThis is the pin. A host's `docker images` is a cache and may hold builds that are\nno longer pinned; never read a version from it.")
+    print(
+        "\nThis is the pin. A host's `docker images` is a cache and may hold builds that are\nno longer pinned; never read a version from it."
+    )
     return 0
 
 
@@ -297,9 +310,13 @@ def main() -> int:
         name, ver = m.group(1).lower(), m.group(2)
         stated = doc_pkgs.get(name)
         if stated and ver not in stated:
-            bad.append(f"build_images.sh pins {name}=={ver}; COMPARATORS.md says {sorted(stated)} -- one of them is stale")
+            bad.append(
+                f"build_images.sh pins {name}=={ver}; COMPARATORS.md says {sorted(stated)} -- one of them is stale"
+            )
 
-    print(f"{len(code_full)} image digest(s) in code, {len(doc_digests)} stated in {DOC}, {sum(len(v) for v in doc_pkgs.values())} package pin(s) stated")
+    print(
+        f"{len(code_full)} image digest(s) in code, {len(doc_digests)} stated in {DOC}, {sum(len(v) for v in doc_pkgs.values())} package pin(s) stated"
+    )
     if "--runtime" in sys.argv:
         bad.extend(check_runtime(code))
 

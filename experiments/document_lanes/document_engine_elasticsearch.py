@@ -56,7 +56,8 @@ import vendor_memory  # noqa: E402
 
 # server 9.5.4 by digest, the pin of the sparse and dense lanes and of the durability audit (`durability_audit/engines.py`, COMPARATORS.md)
 ES_IMAGE = os.environ.get(
-    "DOCLANES_ES_IMAGE", "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420"
+    "DOCLANES_ES_IMAGE",
+    "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420",
 )
 INDEX = "works"
 DATA_PATH = "/usr/share/elasticsearch/data"
@@ -75,7 +76,12 @@ MAPPING = {
         "abstract_inverted_index": {"type": "object", "enabled": False},
     },
 }
-LOAD_SETTINGS = {"number_of_shards": 1, "number_of_replicas": 0, "refresh_interval": "-1", "translog": {"durability": "async", "sync_interval": "1s"}}
+LOAD_SETTINGS = {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "refresh_interval": "-1",
+    "translog": {"durability": "async", "sync_interval": "1s"},
+}
 
 D04B_SCRIPT = "ctx._source.authorships[params.i].is_corresponding = params.v"
 D05_SCRIPT = "ctx._source.keywords.add(params.kw); ctx._source.cited_by_count = (ctx._source.cited_by_count == null ? 0 : ctx._source.cited_by_count) + 1"
@@ -85,11 +91,22 @@ D05_SCRIPT = "ctx._source.keywords.add(params.kw); ctx._source.cited_by_count = 
 
 
 def _search(query, sort, size, fields=("id",)):
-    return {"query": {"bool": {"filter": query}}, "sort": sort, "size": size, "source": False, "docvalue_fields": list(fields), "track_total_hits": False}
+    return {
+        "query": {"bool": {"filter": query}},
+        "sort": sort,
+        "size": size,
+        "source": False,
+        "docvalue_fields": list(fields),
+        "track_total_hits": False,
+    }
 
 
 def req_d08(t, y):
-    return _search([{"term": {"type": t}}, {"term": {"publication_year": y}}], [{"cited_by_count": "desc"}, {"id": "asc"}], data.LIMITS["D08"])
+    return _search(
+        [{"term": {"type": t}}, {"term": {"publication_year": y}}],
+        [{"cited_by_count": "desc"}, {"id": "asc"}],
+        data.LIMITS["D08"],
+    )
 
 
 def req_d09(lo, hi):
@@ -128,7 +145,15 @@ def req_d13(prefix):
 
 def req_d07a(y, t, c):
     return {
-        "query": {"bool": {"filter": [{"term": {"type": t}}, {"term": {"publication_year": y}}, {"range": {"cited_by_count": {"gte": c}}}]}},
+        "query": {
+            "bool": {
+                "filter": [
+                    {"term": {"type": t}},
+                    {"term": {"publication_year": y}},
+                    {"range": {"cited_by_count": {"gte": c}}},
+                ]
+            }
+        },
         "refresh": True,
     }
 
@@ -151,7 +176,13 @@ def d10_rows(resp):
     out = []
     for h in resp["hits"]["hits"]:
         f = h["fields"]
-        out.append({"id": f["id"][0], "oa_status": one(f.get("open_access.oa_status")), "cited_by_count": one(f.get("cited_by_count"))})
+        out.append(
+            {
+                "id": f["id"][0],
+                "oa_status": one(f.get("open_access.oa_status")),
+                "cited_by_count": one(f.get("cited_by_count")),
+            }
+        )
     return out
 
 
@@ -159,7 +190,14 @@ def d12_rows(resp):
     out = []
     for b in resp["aggregations"]["t"]["buckets"]:
         s, a = b["s"]["value"], b["a"]["value"]
-        out.append({"type": b["key"], "count": int(b["doc_count"]), "sum": int(round(s)) if s is not None else 0, "avg": float(a) if a is not None else None})
+        out.append(
+            {
+                "type": b["key"],
+                "count": int(b["doc_count"]),
+                "sum": int(round(s)) if s is not None else 0,
+                "avg": float(a) if a is not None else None,
+            }
+        )
     return out
 
 
@@ -249,7 +287,10 @@ class DocElasticsearch(de.DocBase, tl.Engine):
                 break
             except Exception:
                 if time.time() > deadline:
-                    raise RuntimeError("elasticsearch did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "elasticsearch did not start: "
+                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(1)
         self.port, self.es, self.cx = port, es, es
         return es
@@ -279,11 +320,20 @@ class DocElasticsearch(de.DocBase, tl.Engine):
                     # The server rejects a JSON object with a repeated key (strict duplicate detection), and OpenAlex records have them in
                     # `abstract_inverted_index` (9 of the first 20,000 works of the small size). The work is sent as the parse of the record, in which the
                     # last value of a repeated key wins, as in Python, PostgreSQL `jsonb` and the oracle.
-                    yield {"_index": INDEX, "_id": i, "_source": json.dumps(d, ensure_ascii=False, separators=(",", ":"))}
+                    yield {
+                        "_index": INDEX,
+                        "_id": i,
+                        "_source": json.dumps(d, ensure_ascii=False, separators=(",", ":")),
+                    }
 
             try:
                 for ok, item in helpers.parallel_bulk(
-                    es, actions(), thread_count=BULK_THREADS, chunk_size=BULK_CHUNK, max_chunk_bytes=BULK_BYTES, request_timeout=600
+                    es,
+                    actions(),
+                    thread_count=BULK_THREADS,
+                    chunk_size=BULK_CHUNK,
+                    max_chunk_bytes=BULK_BYTES,
+                    request_timeout=600,
                 ):
                     if not ok:
                         raise RuntimeError(f"bulk item failed: {item}")
@@ -384,9 +434,16 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         }
         out["index.refresh_interval"] = out["index.refresh_interval"] or "1s (default)"
         out["jvm_heap_max_mib"] = (
-            int(next(iter(self.es.nodes.info(node_id="_local", metric="jvm")["nodes"].values()))["jvm"]["mem"]["heap_max_in_bytes"]) // 1048576
+            int(
+                next(iter(self.es.nodes.info(node_id="_local", metric="jvm")["nodes"].values()))["jvm"]["mem"][
+                    "heap_max_in_bytes"
+                ]
+            )
+            // 1048576
         )
-        out["allocated_processors"] = next(iter(self.es.nodes.info(node_id="_local", metric="os")["nodes"].values()))["os"]["allocated_processors"]
+        out["allocated_processors"] = next(iter(self.es.nodes.info(node_id="_local", metric="os")["nodes"].values()))[
+            "os"
+        ]["allocated_processors"]
         out["heap_requested"] = self.heap()
         return out
 
@@ -395,7 +452,12 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         if status_of(exc) != 400:
             return False
         kind = str(getattr(exc, "error", "")) + " " + str(getattr(exc, "body", ""))
-        return bool(re.search(r"\b(parsing_exception|x_content_parse_exception|illegal_argument_exception|script_exception|query_shard_exception)\b", kind))
+        return bool(
+            re.search(
+                r"\b(parsing_exception|x_content_parse_exception|illegal_argument_exception|script_exception|query_shard_exception)\b",
+                kind,
+            )
+        )
 
     # ------------------------------------------------------------ helpers the checks use
     def present_ids(self, ids):
@@ -438,7 +500,9 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         self.es.update(index=INDEX, id=key, doc={"open_access": {"oa_status": status}, "cited_by_count": cbc})
 
     def d04b(self, key, i, value):
-        self.es.update(index=INDEX, id=key, script={"lang": "painless", "source": D04B_SCRIPT, "params": {"i": int(i), "v": value}})
+        self.es.update(
+            index=INDEX, id=key, script={"lang": "painless", "source": D04B_SCRIPT, "params": {"i": int(i), "v": value}}
+        )
 
     def d04b_rewrite(self, key, i, value):
         d = self.d01(key)
@@ -446,10 +510,17 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         self.es.index(index=INDEX, id=key, document=d)
 
     def d05(self, key, keyword):
-        self.es.update(index=INDEX, id=key, script={"lang": "painless", "source": D05_SCRIPT, "params": {"kw": keyword}})
+        self.es.update(
+            index=INDEX, id=key, script={"lang": "painless", "source": D05_SCRIPT, "params": {"kw": keyword}}
+        )
 
     def d06(self, key, cbc, t):
-        self.es.update(index=INDEX, id=key, doc={"cited_by_count": cbc, "type": t}, upsert={"id": key, "cited_by_count": cbc, "type": t})
+        self.es.update(
+            index=INDEX,
+            id=key,
+            doc={"cited_by_count": cbc, "type": t},
+            upsert={"id": key, "cited_by_count": cbc, "type": t},
+        )
 
     def d07a(self, y, t, c):
         return int(self.es.delete_by_query(index=INDEX, **req_d07a(y, t, c))["deleted"])
@@ -492,7 +563,12 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         )
 
     def cap_nested_distinct(self, doc):
-        r = self.es.search(index=INDEX, size=0, track_total_hits=False, aggs={"d": {"terms": {"field": "open_access.oa_status", "size": 1000}}})
+        r = self.es.search(
+            index=INDEX,
+            size=0,
+            track_total_hits=False,
+            aggs={"d": {"terms": {"field": "open_access.oa_status", "size": 1000}}},
+        )
         if not r["aggregations"]["d"]["buckets"]:
             raise RuntimeError("no value")
         return "POST /works/_search {size: 0, aggs: {d: {terms: {field: open_access.oa_status, size: 1000}}}}"
@@ -501,7 +577,11 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         """ES|QL `LOOKUP JOIN` against an index in `lookup` mode (a second index of the same works' ids), the documented join of the pinned release."""
         lk = "works_lookup"
         self.es.indices.delete(index=lk, ignore_unavailable=True)
-        self.es.indices.create(index=lk, settings={"index.mode": "lookup"}, mappings={"properties": {"id": {"type": "keyword"}, "lk": {"type": "keyword"}}})
+        self.es.indices.create(
+            index=lk,
+            settings={"index.mode": "lookup"},
+            mappings={"properties": {"id": {"type": "keyword"}, "lk": {"type": "keyword"}}},
+        )
         self.es.index(index=lk, id=doc["id"], document={"id": doc["id"], "lk": "x"}, refresh="true")
         q = f'FROM {INDEX} | WHERE id == "{doc["id"]}" | LOOKUP JOIN {lk} ON id | KEEP id, lk'
         try:

@@ -25,7 +25,15 @@ OA_STATUS = ["gold", "green", "hybrid", "bronze", "closed", "diamond"]
 PROFILES = {
     "small": {"K": 5, "ops": 1000, "batch": 1000, "batches": 10, "d07a_ops": 20, "floor": 20, "d07a": (10, 30)},
     "smoke": {"K": 3, "ops": 20, "batch": 8, "batches": 3, "d07a_ops": 3, "floor": 5, "d07a": (3, 30)},
-    "micro": {"K": 1, "ops": 1, "batch": 1, "batches": 1, "d07a_ops": 1, "floor": 1, "d07a": (1, 30)},  # the kit's 6-work smoke pool: smoke only
+    "micro": {
+        "K": 1,
+        "ops": 1,
+        "batch": 1,
+        "batches": 1,
+        "d07a_ops": 1,
+        "floor": 1,
+        "d07a": (1, 30),
+    },  # the kit's 6-work smoke pool: smoke only
 }
 WARM_SHARE = 0.10
 LIMITS = {"D08": 20, "D09": 100, "D10": 100, "D11": 100, "D13": 100}
@@ -41,8 +49,16 @@ def sizes(profile):
     p = PROFILES[profile]
     keys = p["ops"] + warm_of(p["ops"])
     batch_total = (p["batches"] + warm_of(p["batches"])) * p["batch"]
-    first = max(keys, batch_total)  # the insert works of D02 and D03 are the first of the set; D06's absent keys are the next ones, never the same
-    return {"keys": keys, "inserts": first, "absent": keys // 2 + 1, "insert_set": first + keys // 2 + 1, "d07a": p["d07a_ops"] + warm_of(p["d07a_ops"])}
+    first = max(
+        keys, batch_total
+    )  # the insert works of D02 and D03 are the first of the set; D06's absent keys are the next ones, never the same
+    return {
+        "keys": keys,
+        "inserts": first,
+        "absent": keys // 2 + 1,
+        "insert_set": first + keys // 2 + 1,
+        "d07a": p["d07a_ops"] + warm_of(p["d07a_ops"]),
+    }
 
 
 # ---------------------------------------------------------------- files
@@ -225,7 +241,9 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
         "D01": _reservoir(rngs["D01"], n["keys"], lambda d: True),
         "D04a": _reservoir(rngs["D04a"], n["keys"], lambda d: True),
         "D04b": _reservoir(rngs["D04b"], n["keys"], lambda d: bool(d.get("authorships"))),
-        "D05": _reservoir(rngs["D05"], n["keys"], lambda d: isinstance(d.get("keywords"), list) and len(d["keywords"]) > 0),
+        "D05": _reservoir(
+            rngs["D05"], n["keys"], lambda d: isinstance(d.get("keywords"), list) and len(d["keywords"]) > 0
+        ),
         "D06": _reservoir(rngs["D06"], n["keys"], lambda d: True),
         "D07b": _reservoir(rngs["D07b"], n["keys"], lambda d: True),
     }
@@ -245,7 +263,9 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
         s = g(d, "open_access", "oa_status")
         if s is not None and y is not None:
             status_year[(s, y)] = status_year.get((s, y), 0) + 1
-        for tid in {tp["id"] for tp in d.get("topics") or [] if isinstance(tp, dict) and tp.get("id")}:  # a work counts once for a topic it lists twice
+        for tid in {
+            tp["id"] for tp in d.get("topics") or [] if isinstance(tp, dict) and tp.get("id")
+        }:  # a work counts once for a topic it lists twice
             topics[tid] = topics.get(tid, 0) + 1
         r_ = doi_registrant(d)
         if r_:
@@ -253,7 +273,9 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
         if isinstance(c, int):
             cbc[c] = cbc.get(c, 0) + 1
     if total < n["keys"]:
-        raise SystemExit(f"{total} works loaded, {n['keys']} are needed to draw the keys of a write cell at profile {profile}")
+        raise SystemExit(
+            f"{total} works loaded, {n['keys']} are needed to draw the keys of a write cell at profile {profile}"
+        )
     log(f"pass 1: {total} works, {len(type_year)} (type, year), {len(topics)} topics, {len(doi)} DOI prefixes")
     K, b = p["K"], rngs["bind"]
 
@@ -321,10 +343,23 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
         for i, d in its:
             golden[i] = d
     wr = random.Random(f"{seed}/values")
-    params["D04a"]["ops"] = [{"key": k, "status": wr.choice(OA_STATUS), "cited_by_count": wr.randrange(0, 10000)} for k in params["D04a"]["keys"]]
-    params["D04b"]["ops"] = [{"key": k, "i": 0, "value": not bool(golden[k]["authorships"][0].get("is_corresponding"))} for k in params["D04b"]["keys"]]
+    params["D04a"]["ops"] = [
+        {"key": k, "status": wr.choice(OA_STATUS), "cited_by_count": wr.randrange(0, 10000)}
+        for k in params["D04a"]["keys"]
+    ]
+    params["D04b"]["ops"] = [
+        {"key": k, "i": 0, "value": not bool(golden[k]["authorships"][0].get("is_corresponding"))}
+        for k in params["D04b"]["keys"]
+    ]
     params["D05"]["ops"] = [
-        {"key": k, "keyword": {"id": f"https://openalex.org/keywords/bench-{j}", "display_name": f"bench keyword {j}", "score": 0.5}}
+        {
+            "key": k,
+            "keyword": {
+                "id": f"https://openalex.org/keywords/bench-{j}",
+                "display_name": f"bench keyword {j}",
+                "score": 0.5,
+            },
+        }
         for j, k in enumerate(params["D05"]["keys"])
     ]
     # D06: half the keys exist (reservoir), half are absent (works of the insert set that are not loaded)
@@ -382,7 +417,9 @@ def expected_reads(load_files, params):
     t06 = [TopN(LIMITS["D10"]) for _ in K["D10"]]
     t07 = [TopN(LIMITS["D11"]) for _ in K["D11"]]
     t13 = [TopN(LIMITS["D13"]) for _ in K["D13"]]
-    cnt = {q: [0] * len(K[q]) for q in ("D08", "D09", "D10", "D11", "D13")}  # works that match each binding (the answers keep only the first of them)
+    cnt = {
+        q: [0] * len(K[q]) for q in ("D08", "D09", "D10", "D11", "D13")
+    }  # works that match each binding (the answers keep only the first of them)
     grp = {}
     d07 = {(b["year"], b["type"]): (j, b["cbc_min"]) for j, b in enumerate(K["D07a"])}
     m11 = [[] for _ in K["D07a"]]
@@ -422,7 +459,10 @@ def expected_reads(load_files, params):
     out = {
         "D08": [[i for _, i in t.a] for t in t04],
         "D09": [t.a for t in t05],
-        "D10": [[{"id": i, "oa_status": K["D10"][j]["status"], "cited_by_count": c} for i, c in t.a] for j, t in enumerate(t06)],
+        "D10": [
+            [{"id": i, "oa_status": K["D10"][j]["status"], "cited_by_count": c} for i, c in t.a]
+            for j, t in enumerate(t06)
+        ],
         "D11": [t.a for t in t07],
         "D12": [[{"type": t, "count": a[0], "sum": a[1], "avg": a[1] / a[0]} for t, a in sorted(grp.items())]],
         "D13": [t.a for t in t13],
@@ -441,7 +481,9 @@ def check_floors(params):
             if (not lo <= n <= hi) if q == "D07a" else n < floor:
                 bad.append(f"{q} {json.dumps(params[q][j], sort_keys=True)} matches {n}")
     if bad:
-        raise SystemExit(f"{len(bad)} drawn bindings are outside their rule (floor {floor}, D07a {lo} to {hi}): " + "; ".join(bad))
+        raise SystemExit(
+            f"{len(bad)} drawn bindings are outside their rule (floor {floor}, D07a {lo} to {hi}): " + "; ".join(bad)
+        )
 
 
 # ---------------------------------------------------------------- synthetic works (tests and smoke only, never a study input)
@@ -456,7 +498,11 @@ def synth_work(i, rng):
     wid = f"https://openalex.org/W{9_000_000 + i}"
     has_doi = rng.random() < 0.8
     kws = [
-        {"id": f"https://openalex.org/keywords/k{rng.randrange(50)}", "display_name": f"k{rng.randrange(50)}", "score": round(rng.random(), 3)}
+        {
+            "id": f"https://openalex.org/keywords/k{rng.randrange(50)}",
+            "display_name": f"k{rng.randrange(50)}",
+            "score": round(rng.random(), 3),
+        }
         for _ in range(rng.randrange(0, 5))
     ]
     auth = [
@@ -470,7 +516,12 @@ def synth_work(i, rng):
         for j in range(rng.randrange(0, 4))
     ]
     tps = [
-        {"id": t, "display_name": "topic", "score": round(rng.random(), 4), "field": {"id": "https://openalex.org/fields/12", "display_name": "x"}}
+        {
+            "id": t,
+            "display_name": "topic",
+            "score": round(rng.random(), 4),
+            "field": {"id": "https://openalex.org/fields/12", "display_name": "x"},
+        }
         for t in rng.sample(_TOPICS, rng.randrange(0, 4))
     ]
     return {
@@ -480,8 +531,17 @@ def synth_work(i, rng):
         "type": rng.choice(_TYPES),
         "publication_year": rng.randrange(2015, 2019),
         "cited_by_count": int(rng.paretovariate(1.2)) - 1,
-        "ids": {"openalex": wid, "doi": f"https://doi.org/10.{rng.choice(_REG)}/syn.{i}" if has_doi else None, "mag": str(i)},
-        "open_access": {"is_oa": False, "oa_status": rng.choice(OA_STATUS), "any_repository_has_fulltext": False, "oa_url": None},
+        "ids": {
+            "openalex": wid,
+            "doi": f"https://doi.org/10.{rng.choice(_REG)}/syn.{i}" if has_doi else None,
+            "mag": str(i),
+        },
+        "open_access": {
+            "is_oa": False,
+            "oa_status": rng.choice(OA_STATUS),
+            "any_repository_has_fulltext": False,
+            "oa_url": None,
+        },
         "authorships": auth,
         "keywords": kws,
         "topics": tps,
@@ -504,7 +564,10 @@ def write_synthetic(root, n_load, n_insert, seed=1, parts=4):
         per = max(1, math.ceil(n / parts))
         for k in range(parts):
             lo, hi = k * per, min(n, (k + 1) * per)
-            with open(os.path.join(root, part, f"part_{k:04d}.jsonl.gz"), "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as gz:
+            with (
+                open(os.path.join(root, part, f"part_{k:04d}.jsonl.gz"), "wb") as raw,
+                gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as gz,
+            ):
                 for i in range(lo, hi):
                     gz.write((json.dumps(synth_work(offs + i, rng), separators=(",", ":")) + "\n").encode())
     return write_manifest(root)

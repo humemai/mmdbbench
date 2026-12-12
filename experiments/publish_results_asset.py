@@ -52,7 +52,9 @@ def _sha256(p: Path) -> str:
 REPO_SLUG = "humemai/mmdbbench"
 PAGE_URL = "https://humem.ai/research/mmdbbench"
 DEFAULT_NOTES = (
-    "The raw rows, the frozen table and the payload behind the tables at " + PAGE_URL + ", with the pins and the gate status they were published under."
+    "The raw rows, the frozen table and the payload behind the tables at "
+    + PAGE_URL
+    + ", with the pins and the gate status they were published under."
 )
 
 # WHAT MUST NOT GO INTO A PUBLIC RELEASE. A rows file is the raw record of the benchmark hosts, and nothing but this scan stood between it and a public asset.
@@ -60,9 +62,15 @@ DEFAULT_NOTES = (
 # address, a token, a secret assignment and a tailnet name or address are. Counted per kind, so a refusal says what was found without printing it.
 PRIVATE_PATTERNS = {
     "email address": re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z][A-Za-z0-9.-]*"),
-    "token": re.compile(r"ghp_[A-Za-z0-9]{20,}|github_pat_|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-|-----BEGIN|eyJ[A-Za-z0-9_-]{20,}"),
-    "secret assignment": re.compile(r"(?i)(?:password|passwd|secret|api[_-]?key|auth[_-]?token)[\"']?\s*[:=]\s*[\"'][^\"']{4,}"),
-    "tailnet name or address": re.compile(r"\.ts\.net\b|(?i:tailscale)|\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b"),
+    "token": re.compile(
+        r"ghp_[A-Za-z0-9]{20,}|github_pat_|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-|-----BEGIN|eyJ[A-Za-z0-9_-]{20,}"
+    ),
+    "secret assignment": re.compile(
+        r"(?i)(?:password|passwd|secret|api[_-]?key|auth[_-]?token)[\"']?\s*[:=]\s*[\"'][^\"']{4,}"
+    ),
+    "tailnet name or address": re.compile(
+        r"\.ts\.net\b|(?i:tailscale)|\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b"
+    ),
     "home directory": re.compile(r"/home/(?!arcadedb\b)[A-Za-z0-9_.-]+|/Users/[A-Za-z0-9_.-]+|C:\\\\Users"),
 }
 
@@ -123,11 +131,18 @@ def main() -> int:
         "engine": doc.get("arcadedb_engines"),
         "arcadedb_commits": doc.get("arcadedb_commits"),
         "tables": [t["id"] for t in doc.get("tables", [])],
-        "rows_in_frozen_csv": len(frozen_rows),  # csv rows, not lines: a cell may hold a newline (a declared reason does)
+        "rows_in_frozen_csv": len(
+            frozen_rows
+        ),  # csv rows, not lines: a cell may hold a newline (a declared reason does)
         "files": {p.name: {"bytes": p.stat().st_size, "sha256": _sha256(p)} for p in (payload, frozen, rows_path)},
         "rows_in_raw_rows": len(raw),
         "raw_rows_instruments": dict(
-            sorted({k: sum(1 for r in raw if str(r.get("instrument") or "") == k) for k in {str(r.get("instrument") or "") for r in raw}}.items())
+            sorted(
+                {
+                    k: sum(1 for r in raw if str(r.get("instrument") or "") == k)
+                    for k in {str(r.get("instrument") or "") for r in raw}
+                }.items()
+            )
         ),
         # make_paper_tables writes the gate status beside the .tex tables it gates
         "gates": (RESULTS / "generated" / "tables" / "GATE_STATUS.txt").read_text().strip()
@@ -152,13 +167,20 @@ def main() -> int:
     print(f"bundle {bundle} ({bundle.stat().st_size / 1e6:.1f} MB)")
     print(f"  engine {manifest['engine']}  tables {len(manifest['tables'])}  rows {manifest['rows_in_frozen_csv']}")
     cmds = release_commands(args.tag, bundle, args.notes_file or None)
-    print(f"  raw rows {manifest['rows_in_raw_rows']} {manifest['raw_rows_instruments']}, sha256 {manifest['files'][rows_path.name]['sha256']}")
+    print(
+        f"  raw rows {manifest['rows_in_raw_rows']} {manifest['raw_rows_instruments']}, sha256 {manifest['files'][rows_path.name]['sha256']}"
+    )
     if not args.publish:
         print("dry run: pass --publish to run:")
         for c in cmds:
             print("  " + shlex.join(c))
         return 0
-    have = subprocess.run(["gh", "release", "view", args.tag, "--repo", REPO_SLUG], capture_output=True, text=True).returncode == 0
+    have = (
+        subprocess.run(
+            ["gh", "release", "view", args.tag, "--repo", REPO_SLUG], capture_output=True, text=True
+        ).returncode
+        == 0
+    )
     if not have:
         subprocess.run(cmds[0], check=True)
     else:

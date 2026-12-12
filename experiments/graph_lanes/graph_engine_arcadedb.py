@@ -151,7 +151,13 @@ class ArcadeGraphBase(graph_base.GraphBase, tl.Engine):
         """The loaded state against the files: the counts per table (raises when a record was lost)."""
         t = self.tables
         got = self.counts()
-        want = {"person": len(t["person"]), "knows": len(t["knows"]), "message": len(t["message"]), "tag": len(t["tag"]), "has_tag": len(t["has_tag"])}
+        want = {
+            "person": len(t["person"]),
+            "knows": len(t["knows"]),
+            "message": len(t["message"]),
+            "tag": len(t["tag"]),
+            "has_tag": len(t["has_tag"]),
+        }
         if got != want:
             raise SystemExit(f"the load lost records: stored {got}, files {want}")
         return got
@@ -194,7 +200,19 @@ class ArcadeGraphBase(graph_base.GraphBase, tl.Engine):
 
     def is_syntax_error(self, exc):
         m = str(exc).lower()
-        return any(w in m for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported", "unknown function"))
+        return any(
+            w in m
+            for w in (
+                "syntax",
+                "parse",
+                "encountered",
+                "mismatched",
+                "unexpected",
+                "not supported",
+                "unsupported",
+                "unknown function",
+            )
+        )
 
 
 class GraphArcadeEmbedded(ArcadeGraphBase):
@@ -202,11 +220,12 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
 
     name = "arcadedb_embedded"
     klass = "in-process"
-    EXTRA_DEPS = [f"arcadedb-jvm{JAR_PIN}", "numpy"]  # numpy: the client turns a vector answer of the engine into arrays
+    EXTRA_DEPS = [
+        f"arcadedb-jvm{JAR_PIN}",
+        "numpy",
+    ]  # numpy: the client turns a vector answer of the engine into arrays
     JAVA = "21"
-    BULK_PATH = (
-        "`GraphBatch` (`db.graph_batch`, the engine's bulk graph loader) with the write-ahead log on and the edge count given, the UNIQUE indexes created first"
-    )
+    BULK_PATH = "`GraphBatch` (`db.graph_batch`, the engine's bulk graph loader) with the write-ahead log on and the edge count given, the UNIQUE indexes created first"
 
     def _lib(self):
         import _arcadedb_import
@@ -217,7 +236,12 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
     def _kw(self):
         # the JVM starts once per process: its argument is the class of the first database of the process; a later database at the other class is moved by `ALTER DATABASE` and a reopen
         flush = PROCESS_FLUSH.setdefault("txWalFlush", TX_WAL_FLUSH[self.durability])
-        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": f"-Darcadedb.txWalFlush={flush}"}}
+        return {
+            "jvm_kwargs": {
+                "heap_size": f"{max(1, int(self.mem_gb * 0.75))}g",
+                "jvm_args": f"-Darcadedb.txWalFlush={flush}",
+            }
+        }
 
     def _to_class(self, path):
         """Reopen the database at `path` in the class of this engine when it was loaded or started under the other one (design 6.6, ArcadeData/arcadedb#15265)."""
@@ -281,7 +305,12 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
             for etype, ends, props in plan["edges"]:
                 for i in range(0, len(ends), BATCH):
                     chunk = ends[i : i + BATCH]
-                    gb.new_edges([rid[a] for a, _ in chunk], etype, [rid[b] for _, b in chunk], props[i : i + BATCH] if props else None)
+                    gb.new_edges(
+                        [rid[a] for a, _ in chunk],
+                        etype,
+                        [rid[b] for _, b in chunk],
+                        props[i : i + BATCH] if props else None,
+                    )
         self.after_load(plan)
         counts = self.verify_load()
         flush = self.read_wal_flush()
@@ -303,7 +332,9 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
         shutil.rmtree(dst, ignore_errors=True)
         shutil.copytree(os.path.join(store, "db"), dst)
         self.db = self.cx = arcadedb.open_database(dst, **self._kw())
-        self._to_class(dst)  # a database keeps the value it was loaded under; `ALTER DATABASE` reads back at once but takes effect after a close and reopen
+        self._to_class(
+            dst
+        )  # a database keeps the value it was loaded under; `ALTER DATABASE` reads back at once but takes effect after a close and reopen
 
     def close(self):
         if getattr(self, "db", None) is not None:
@@ -375,7 +406,10 @@ class GraphArcadeServer(ArcadeGraphBase):
             except Exception:
                 pass
             if time.time() > deadline:
-                raise RuntimeError("the ArcadeDB server did not start: " + self._docker("logs", "--tail", "5", cname, check=False).stderr[-300:])
+                raise RuntimeError(
+                    "the ArcadeDB server did not start: "
+                    + self._docker("logs", "--tail", "5", cname, check=False).stderr[-300:]
+                )
             time.sleep(0.5)
 
     def _stop(self):
@@ -497,7 +531,11 @@ class GraphArcadeServer(ArcadeGraphBase):
         import requests
 
         r = requests.get(self.url + "/api/v1/server?mode=basic", auth=(USER, PASSWORD), timeout=10)
-        return "arcadedb server " + str(r.json().get("version", self.IMAGE))[:40] if r.status_code < 300 else "arcadedb server " + self.IMAGE
+        return (
+            "arcadedb server " + str(r.json().get("version", self.IMAGE))[:40]
+            if r.status_code < 300
+            else "arcadedb server " + self.IMAGE
+        )
 
 
 CLASSES = (GraphArcadeEmbedded, GraphArcadeServer)

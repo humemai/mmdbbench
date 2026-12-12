@@ -19,7 +19,15 @@ import fairness_check as F  # noqa: E402
 
 def _row(backend, klass, scale="tpch10"):
     d = bench_common.DURABILITY_ARCADEDB if klass == "relaxed" else bench_common.DURABILITY_ARCADEDB_STRICT
-    return {"instrument": "2026-11", "lane": "l1tpc", "scale": scale, "workload": "oltp", "backend": backend, "durability": d, "durability_class": klass}
+    return {
+        "instrument": "2026-11",
+        "lane": "l1tpc",
+        "scale": scale,
+        "workload": "oltp",
+        "backend": backend,
+        "durability": d,
+        "durability_class": klass,
+    }
 
 
 def _failures(rows, capsys):
@@ -48,4 +56,7 @@ def test_the_declared_class_is_read_from_the_runner_not_named_here():
     assert runner.ARM_RUNS["arcadedb_imgdefaults_server"]["l1tpc"]["durability"] == "relaxed"
     assert F._durability_classes_required("l1tpc", "arcadedb_imgdefaults_server") == {"relaxed"}
     assert F._durability_classes_required("l1tpc", "arcadedb_server") == {"relaxed", "strict"}
-    assert F._durability_classes_required("l2", "arcadedb_imgdefaults_server") == {"relaxed", "strict"}  # another lane: not declared
+    assert F._durability_classes_required("l2", "arcadedb_imgdefaults_server") == {
+        "relaxed",
+        "strict",
+    }  # another lane: not declared

@@ -45,9 +45,13 @@ AQL = {
         f"FOR v, e, p IN 1..3 OUTBOUND @s knows {TRAVERSE} FILTER v.first_name == @name AND v.id != @pid "
         "COLLECT id = v.id AGGREGATE d = MIN(LENGTH(p.edges)) SORT d, id LIMIT 20 RETURN [id, d]"
     ),
-    "G03": (f"FOR v, e, p IN 1..{DEPTH} OUTBOUND @s knows {TRAVERSE} FILTER v._id == @t LIMIT 1 RETURN LENGTH(p.edges)"),
+    "G03": (
+        f"FOR v, e, p IN 1..{DEPTH} OUTBOUND @s knows {TRAVERSE} FILTER v._id == @t LIMIT 1 RETURN LENGTH(p.edges)"
+    ),
     "G04": f"FOR v IN 1..4 OUTBOUND @s knows {TRAVERSE} FILTER v.id != @pid COLLECT WITH COUNT INTO n RETURN n",
-    "G05": ("FOR f IN 1..1 OUTBOUND @s knows LET c = LENGTH(FOR m IN message FILTER m.creator == f.id RETURN 1) SORT c DESC, f.id LIMIT 10 RETURN [f.id, c]"),
+    "G05": (
+        "FOR f IN 1..1 OUTBOUND @s knows LET c = LENGTH(FOR m IN message FILTER m.creator == f.id RETURN 1) SORT c DESC, f.id LIMIT 10 RETURN [f.id, c]"
+    ),
     "G06": (
         "FOR e1 IN knows FILTER e1.src < e1.dst FOR e2 IN knows FILTER e2.src == e1.dst AND e2.src < e2.dst "
         "FOR e3 IN knows FILTER e3.src == e1.src AND e3.dst == e2.dst COLLECT WITH COUNT INTO n RETURN n"
@@ -147,7 +151,10 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
                 return
             except Exception:
                 if time.time() > deadline:
-                    raise RuntimeError("arangodb did not start: " + _sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    raise RuntimeError(
+                        "arangodb did not start: "
+                        + _sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
                 time.sleep(0.5)
 
     def _stop(self):
@@ -165,7 +172,12 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
 
     # -- load and open
     def index_plan(self):
-        return ["knows(src, dst) persistent", "message(creator) persistent", "has_tag(message) persistent", "the edge index on _from and _to (automatic)"]
+        return [
+            "knows(src, dst) persistent",
+            "message(creator) persistent",
+            "has_tag(message) persistent",
+            "the edge index on _from and _to (automatic)",
+        ]
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
@@ -185,8 +197,13 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
                 "person": [{"_key": str(i), "id": i, "first_name": f, "city": c} for i, f, c in tables["person"]],
                 "message": [{"_key": str(i), "id": i, "creator": c} for i, c in tables["message"]],
                 "tag": [{"_key": str(i), "id": i} for (i,) in tables["tag"]],
-                "knows": [{"_from": f"person/{a}", "_to": f"person/{b}", "src": a, "dst": b, "since": s} for a, b, s in tables["knows"]],
-                "has_tag": [{"_from": f"message/{m}", "_to": f"tag/{t}", "message": m, "tag": t} for m, t in tables["has_tag"]],
+                "knows": [
+                    {"_from": f"person/{a}", "_to": f"person/{b}", "src": a, "dst": b, "since": s}
+                    for a, b, s in tables["knows"]
+                ],
+                "has_tag": [
+                    {"_from": f"message/{m}", "_to": f"tag/{t}", "message": m, "tag": t} for m, t in tables["has_tag"]
+                ],
             }
             for c, rows in docs.items():
                 col = db.collection(c)
@@ -202,7 +219,14 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
             self._stop()
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": ARANGO_IMAGE}, fh)
-        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": None, "bulk_path": self.BULK_PATH, "indexes": self.index_plan(), "volume": vol}
+        return {
+            "build_s": time.time() - t0,
+            "rows": counts,
+            "store_bytes": None,
+            "bulk_path": self.BULK_PATH,
+            "indexes": self.index_plan(),
+            "volume": vol,
+        }
 
     def open(self, store, run_dir, writable):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
@@ -240,7 +264,11 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         return f"arangodb {self.db.version()} image {ARANGO_IMAGE.split('@')[-1][:19]}"
 
     def settings(self):
-        out = {"waitForSync": {c: self.db.collection(c).properties().get("sync") for c in ("person", "message", "knows", "has_tag")}}
+        out = {
+            "waitForSync": {
+                c: self.db.collection(c).properties().get("sync") for c in ("person", "message", "knows", "has_tag")
+            }
+        }
         try:
             opts = self.sysdb.options() if hasattr(self.sysdb, "options") else {}
             out["rocksdb.sync-interval"] = opts.get("rocksdb.sync-interval")
@@ -266,7 +294,12 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         a, b = binding
         if a == b:
             return [(0,)]
-        rows = list(self.db.aql.execute("FOR v IN OUTBOUND SHORTEST_PATH @s TO @t knows RETURN v._id", bind_vars={"s": f"person/{a}", "t": f"person/{b}"}))
+        rows = list(
+            self.db.aql.execute(
+                "FOR v IN OUTBOUND SHORTEST_PATH @s TO @t knows RETURN v._id",
+                bind_vars={"s": f"person/{a}", "t": f"person/{b}"},
+            )
+        )
         n = len(rows) - 1 if rows else -1
         return [(n if 0 <= n <= DEPTH else -1,)]
 

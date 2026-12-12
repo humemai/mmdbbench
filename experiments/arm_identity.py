@@ -124,13 +124,19 @@ NATIVE_SERVER_MARCH_DEFAULT = "x86-64-v3"
 
 
 def native_server_march(env=None):
-    return (os.environ if env is None else env).get("ARCADEDB_NATIVE_SERVER_MARCH", "").strip() or NATIVE_SERVER_MARCH_DEFAULT
+    return (os.environ if env is None else env).get(
+        "ARCADEDB_NATIVE_SERVER_MARCH", ""
+    ).strip() or NATIVE_SERVER_MARCH_DEFAULT
 
 
 def cpu_baseline(build, is_server, env=None):
     """The CPU baseline sentence stamped on a row of `build` ("native" / "jvm")."""
     if build == "native":
-        return f"native server image: -march={native_server_march(env)}" if is_server else f"native wheel: -march={NATIVE_WHEEL_MARCH}"
+        return (
+            f"native server image: -march={native_server_march(env)}"
+            if is_server
+            else f"native wheel: -march={NATIVE_WHEEL_MARCH}"
+        )
     return "JVM: compiled at run time for the host CPU"
 
 
@@ -256,8 +262,14 @@ def pair_problems(rows, group=None, table_of=None):
                 where = ""
                 if group is not None:
                     tables = sorted({t for _b, _v, t in seen_in if t})
-                    where = (f"in the {key} size" if key else "among the rows with no size class") + (f" (table {', '.join(tables)})" if tables else "") + ": "
-                out.append(f"{where}the two ArcadeDB builds name different {field} values {seen}; one release is built from one engine commit")
+                    where = (
+                        (f"in the {key} size" if key else "among the rows with no size class")
+                        + (f" (table {', '.join(tables)})" if tables else "")
+                        + ": "
+                    )
+                out.append(
+                    f"{where}the two ArcadeDB builds name different {field} values {seen}; one release is built from one engine commit"
+                )
     out += server_settings_problems(rows)
     return out
 
@@ -332,12 +344,18 @@ def server_settings_problems(rows):
             and not (sc.startswith(pin[:7]) or pin.startswith(sc[:7]))
             and not (build_of(r) == "native" and engine_pin.native_server_equivalent(sc, pin))
         ):  # ENGINE-COMMIT-EQUIV: release pair, native server only
-            out.append(f"{r.get('backend')}: the {build_of(r)} server reports engine commit {sc[:9]} and the row names {pin[:9]}")
+            out.append(
+                f"{r.get('backend')}: the {build_of(r)} server reports engine commit {sc[:9]} and the row names {pin[:9]}"
+            )
         if build_of(r) == "native" and any(r.get(f) in (None, "") for f in SERVER_LOG_FIELDS):
-            out.append(f"{r.get('backend')}: a native server row has no start-line read-back ({', '.join(SERVER_LOG_FIELDS)})")
+            out.append(
+                f"{r.get('backend')}: a native server row has no start-line read-back ({', '.join(SERVER_LOG_FIELDS)})"
+            )
         if isinstance(got, dict):
             key = (r.get("backend"), str(r.get("scale")), str(r.get("durability_class") or ""))
-            cells.setdefault(key, {}).setdefault(build_of(r), []).append(dict(got, **{f: r.get(f) for f in SERVER_LOG_FIELDS if r.get(f) not in (None, "")}))
+            cells.setdefault(key, {}).setdefault(build_of(r), []).append(
+                dict(got, **{f: r.get(f) for f in SERVER_LOG_FIELDS if r.get(f) not in (None, "")})
+            )
     for (arm, scale, cls), by in sorted(cells.items(), key=str):
         if len(by) < 2:
             continue
@@ -349,7 +367,9 @@ def server_settings_problems(rows):
         for k in sorted(keys):
             if k == "server_max_heap_bytes" and a.get(k) is not None and b.get(k) is not None:
                 if abs(float(a[k]) - float(b[k])) > MAX_HEAP_TOLERANCE * max(float(a[k]), float(b[k])):
-                    out.append(f"{arm} at {scale} ({cls or 'any class'}): the native server reports MAXRAM {a[k]} bytes and the JVM server {b[k]}")
+                    out.append(
+                        f"{arm} at {scale} ({cls or 'any class'}): the native server reports MAXRAM {a[k]} bytes and the JVM server {b[k]}"
+                    )
                 continue
             if str(a.get(k)) != str(b.get(k)):
                 out.append(

@@ -75,7 +75,10 @@ def test_a_rerun_chain_carries_its_own_gate_and_names_its_release(tmp_path):
     assert pair.index('while [ ! -f "$GO" ]') < pair.index("trap 'echo")  # a killed waiter hands nothing on, as before
     for f in files[1:]:
         t = f.read_text()
-        assert f'[ -f "{GO}" ] || ' in t and f"ABORT: no {GO} (go-arcadedb-2612): the benchmark pin is not 26.12.1 yet" in t, f.name
+        assert (
+            f'[ -f "{GO}" ] || ' in t
+            and f"ABORT: no {GO} (go-arcadedb-2612): the benchmark pin is not 26.12.1 yet" in t
+        ), f.name
         assert t.index("trap 'echo") < t.index(f"ABORT: no {GO}"), f.name
     for f in files:
         t = f.read_text()
@@ -141,23 +144,59 @@ def test_ids_of_a_prefix_are_the_prefix_and_digits_as_whole_lines(tmp_path):
 @pytest.mark.parametrize("prefix", ["qV", "qN"])
 def test_a_prefix_the_machine_already_used_is_refused_and_nothing_is_written(prefix, tmp_path):
     out = tmp_path / "o"
-    r = run(rerun_args() + ["--after", "none", "--status-file", str(first_pass_status(tmp_path)), "--id-prefix", prefix, "--lanes", "graph", "--out", str(out)])
-    assert r.returncode == 1 and f"--id-prefix {prefix}: 2 stage id(s) of this prefix already have an ALL-DONE line" in r.stdout
+    r = run(
+        rerun_args()
+        + [
+            "--after",
+            "none",
+            "--status-file",
+            str(first_pass_status(tmp_path)),
+            "--id-prefix",
+            prefix,
+            "--lanes",
+            "graph",
+            "--out",
+            str(out),
+        ]
+    )
+    assert (
+        r.returncode == 1
+        and f"--id-prefix {prefix}: 2 stage id(s) of this prefix already have an ALL-DONE line" in r.stdout
+    )
     assert not list(out.glob("*.sh"))
 
 
 def test_a_new_prefix_is_accepted_with_the_same_status_file_and_none_still_means_no_check(tmp_path):
     status = first_pass_status(tmp_path)
     out = tmp_path / "o"
-    r = run(rerun_args() + ["--after", "none", "--status-file", str(status), "--id-prefix", "qWV", "--lanes", "graph", "--out", str(out)])
+    r = run(
+        rerun_args()
+        + ["--after", "none", "--status-file", str(status), "--id-prefix", "qWV", "--lanes", "graph", "--out", str(out)]
+    )
     assert r.returncode == 0, r.stdout[-400:] + r.stderr[-400:]
     assert waits(out / "qWV01.sh") == ["qWV00"]
     used = tmp_path / "used"
-    r = run(rerun_args() + ["--after", "none", "--status-file", "none", "--id-prefix", "qV", "--lanes", "graph", "--out", str(used)])
-    assert r.returncode == 0, r.stdout[-400:] + r.stderr[-400:]  # no file, no check: what the first pass's own generation said
     r = run(
         rerun_args()
-        + ["--after", "none", "--status-file", str(tmp_path / "missing.txt"), "--id-prefix", "qWV", "--lanes", "graph", "--out", str(tmp_path / "o3")]
+        + ["--after", "none", "--status-file", "none", "--id-prefix", "qV", "--lanes", "graph", "--out", str(used)]
+    )
+    assert r.returncode == 0, (
+        r.stdout[-400:] + r.stderr[-400:]
+    )  # no file, no check: what the first pass's own generation said
+    r = run(
+        rerun_args()
+        + [
+            "--after",
+            "none",
+            "--status-file",
+            str(tmp_path / "missing.txt"),
+            "--id-prefix",
+            "qWV",
+            "--lanes",
+            "graph",
+            "--out",
+            str(tmp_path / "o3"),
+        ]
     )
     assert r.returncode == 1 and "no such file" in r.stdout
 
@@ -165,7 +204,10 @@ def test_a_new_prefix_is_accepted_with_the_same_status_file_and_none_still_means
 def test_check_drafts_refuses_drafts_whose_own_markers_are_already_in_status(tmp_path):
     status = first_pass_status(tmp_path)
     used = tmp_path / "used"
-    r = run(rerun_args() + ["--after", "none", "--status-file", "none", "--id-prefix", "qV", "--lanes", "graph", "--out", str(used)])
+    r = run(
+        rerun_args()
+        + ["--after", "none", "--status-file", "none", "--id-prefix", "qV", "--lanes", "graph", "--out", str(used)]
+    )
     assert r.returncode == 0, r.stdout[-400:] + r.stderr[-400:]
     r = run(rerun_args() + ["--check", "--drafts", str(used), "--status-file", str(status), "--lanes", "graph"])
     assert r.returncode == 1 and "qV00.sh: its own marker `qV00 ALL-DONE` is already a line" in r.stdout
@@ -178,7 +220,8 @@ def test_a_pinned_chain_checks_head_never_pulls_and_fills_its_own_wheel_director
     out = tmp_path / "o"
     tree = "$HOME/rerun-wt/jvm"
     r = run(
-        rerun_args() + ["--harness-sha", HARNESS, "--after", "none", "--id-prefix", "qWV", "--lanes", "graph", "--out", str(out)],
+        rerun_args()
+        + ["--harness-sha", HARNESS, "--after", "none", "--id-prefix", "qWV", "--lanes", "graph", "--out", str(out)],
         env_extra={"BENCH_STAGE_REPO": tree},
     )
     assert r.returncode == 0, r.stdout[-400:] + r.stderr[-400:]
@@ -189,16 +232,24 @@ def test_a_pinned_chain_checks_head_never_pulls_and_fills_its_own_wheel_director
         assert t.count(check) == 1 and "git pull" not in t, f.name
         assert f"REPO={tree}" in t and "R=$REPO/experiments" in t, f.name
         assert "BINDINGS_REPO=${BINDINGS_REPO:-$REPO}; export BINDINGS_REPO" in t, f.name
-        assert t.index("trap 'echo") < t.index("ABORT: worktree is not at the harness pin"), f.name  # the abort still hands on
+        assert t.index("trap 'echo") < t.index("ABORT: worktree is not at the harness pin"), (
+            f.name
+        )  # the abort still hands on
     pair = files[0].read_text()
     assert 'D="$BINDINGS_REPO/bindings/python/dist"' in pair and 'mkdir -p "$D"' in pair and 'mv "$T/$WN" "$D/"' in pair
     assert "dist-archive" not in pair and "ABORT: dist swap" not in pair
     # the wheel directory is filled after the download was verified and before the image is built from it
-    assert pair.index("ABORT: PyPI wheel download or sha256") < pair.index('mv "$T/$WN" "$D/"') < pair.index("build_images.sh arcadedb")
+    assert (
+        pair.index("ABORT: PyPI wheel download or sha256")
+        < pair.index('mv "$T/$WN" "$D/"')
+        < pair.index("build_images.sh arcadedb")
+    )
     # another release's wheel in the worktree's directory is refused, the chain's own wheel (a restarted pair install) is not
     assert '[ ! -e "$_w" ] || [ "$(basename "$_w")" = "$WN" ] || { say "$ID ABORT: $D holds another wheel' in pair
     assert f'W="$BINDINGS_REPO/bindings/python/dist/{JVM_WHEEL}"' in files[1].read_text()
-    assert G.lint_drafts(str(out), {"arcadedb"}) != []  # this process still lints for the first pass's gate: the chain names its own
+    assert (
+        G.lint_drafts(str(out), {"arcadedb"}) != []
+    )  # this process still lints for the first pass's gate: the chain names its own
     r = run(rerun_args() + ["--harness-sha", HARNESS, "--check", "--drafts", str(out), "--lanes", "graph"])
     assert r.returncode == 0, r.stdout[-600:]
 
@@ -206,7 +257,10 @@ def test_a_pinned_chain_checks_head_never_pulls_and_fills_its_own_wheel_director
 @pytest.mark.parametrize("bad", ["d" * 39, "D" * 40, "main", "d" * 41])
 def test_a_harness_pin_that_is_not_a_full_commit_is_refused(bad, tmp_path):
     out = tmp_path / "o"
-    r = run(rerun_args() + ["--harness-sha", bad, "--after", "none", "--id-prefix", "qWV", "--lanes", "graph", "--out", str(out)])
+    r = run(
+        rerun_args()
+        + ["--harness-sha", bad, "--after", "none", "--id-prefix", "qWV", "--lanes", "graph", "--out", str(out)]
+    )
     assert r.returncode != 0 and "--harness-sha" in (r.stdout + r.stderr) and not list(out.glob("*.sh"))
 
 
@@ -217,15 +271,27 @@ def test_the_jvm_and_the_native_chain_of_a_rerun_lint_clean_together(tmp_path):
     nd = "sha256:" + "ef" * 32
     common = ["--native-image-digest", nd, "--harness-sha", HARNESS, "--after", "none", "--status-file", str(status)]
     jvm, native = tmp_path / "jvm", tmp_path / "native"
-    r = run(rerun_args() + common + ["--id-prefix", "qWV", "--out", str(jvm)], env_extra={"BENCH_STAGE_REPO": "$HOME/rerun-wt/jvm"})
+    r = run(
+        rerun_args() + common + ["--id-prefix", "qWV", "--out", str(jvm)],
+        env_extra={"BENCH_STAGE_REPO": "$HOME/rerun-wt/jvm"},
+    )
     assert r.returncode == 0, r.stdout[-400:] + r.stderr[-400:]
-    r = run(rerun_args(wheel=NATIVE_WHEEL) + common + ["--id-prefix", "qWN", "--out", str(native)], env_extra={"BENCH_STAGE_REPO": "$HOME/rerun-wt/native"})
+    r = run(
+        rerun_args(wheel=NATIVE_WHEEL) + common + ["--id-prefix", "qWN", "--out", str(native)],
+        env_extra={"BENCH_STAGE_REPO": "$HOME/rerun-wt/native"},
+    )
     assert r.returncode == 0, r.stdout[-400:] + r.stderr[-400:]
-    r = run(rerun_args() + common + ["--check", "--drafts", str(jvm), "--also-drafts", str(native), "--id-prefix", "qWV"])
+    r = run(
+        rerun_args() + common + ["--check", "--drafts", str(jvm), "--also-drafts", str(native), "--id-prefix", "qWV"]
+    )
     assert r.returncode == 0, r.stdout[-600:]
     n1 = (native / "qWN01.sh").read_text()
-    assert f'export ARCADEDB_NATIVE_SERVER_IMAGE="arcadedata/arcadedb@{nd}"' in n1 and "REPO=$HOME/rerun-wt/native" in n1
-    assert "REPSTATE=$HOME/rep-state-2026-11-$PIN-native.tsv" in n1  # the instrument stays; a new engine commit is a new file
+    assert (
+        f'export ARCADEDB_NATIVE_SERVER_IMAGE="arcadedata/arcadedb@{nd}"' in n1 and "REPO=$HOME/rerun-wt/native" in n1
+    )
+    assert (
+        "REPSTATE=$HOME/rep-state-2026-11-$PIN-native.tsv" in n1
+    )  # the instrument stays; a new engine commit is a new file
     assert f"DIG={DIGEST}" in (jvm / "qWV00.sh").read_text() and f"WSHA={WSHA}" in (jvm / "qWV00.sh").read_text()
     for d, pre in ((jvm, "qWV"), (native, "qWN")):
         files = sorted(d.glob("*.sh"))

@@ -89,7 +89,10 @@ def engine_check(src, eng):
     its = {t.name: eng.dump(t.name) for t in spec.ordered_tables()}
     tab = spec.table_fingerprint(its, counts, eng.cited_sum(), eng.authors())
     summary = spec.compare(src, tab, eng.name)
-    bad = spec.verify_derived({n: eng.dump(n) for n in ("works", "work_authorship_institutions", "work_topics")}, {n: eng.dump(n) for n in spec.DERIVED})
+    bad = spec.verify_derived(
+        {n: eng.dump(n) for n in ("works", "work_authorship_institutions", "work_topics")},
+        {n: eng.dump(n) for n in spec.DERIVED},
+    )
     if bad:
         raise spec.EquivalenceError(f"derived table(s) differ from their rule on {eng.name}: {bad}")
     return summary
@@ -127,7 +130,9 @@ def smoke(subset, work, engines, cpus, mem_gb):
                 info = eng.load(tdir, os.path.join(work, "store"))
                 cells[("load", name)] = f"ok ({eng.version()})"
             except Exception as e:  # noqa: BLE001
-                cells[("load", name)] = "ERROR: " + str(e).strip().splitlines()[0][:70] if str(e).strip() else type(e).__name__
+                cells[("load", name)] = (
+                    "ERROR: " + str(e).strip().splitlines()[0][:70] if str(e).strip() else type(e).__name__
+                )
                 failed = True
                 continue
             try:
@@ -165,7 +170,9 @@ def smoke(subset, work, engines, cpus, mem_gb):
                 cells[(qid, name)] = "WRONG (rows left)"
                 failed = True
             elif q.same(a[1], ref):
-                cells[(qid, name)] = "ok" + (" (rewrite)" if a[2].startswith("rewrite") else "") + ("" if a[1] else " (empty)")
+                cells[(qid, name)] = (
+                    "ok" + (" (rewrite)" if a[2].startswith("rewrite") else "") + ("" if a[1] else " (empty)")
+                )
             else:
                 cells[(qid, name)] = "WRONG"
                 failed = True
@@ -207,7 +214,15 @@ def main(argv=None):
         except spec.EquivalenceError as e:
             print("EQUIVALENCE FAILED: " + str(e))
             return 1
-        print(json.dumps({"works": s["works"], "rows": sum(v["rows"] for v in m["tables"].values()), "canonical_hash": s["canonical_hash"]}))
+        print(
+            json.dumps(
+                {
+                    "works": s["works"],
+                    "rows": sum(v["rows"] for v in m["tables"].values()),
+                    "canonical_hash": s["canonical_hash"],
+                }
+            )
+        )
         return 0
     if args.cmd == "check":
         try:

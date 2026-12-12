@@ -145,10 +145,17 @@ def _rewrite_page_spec_inventory(exported: Path, spec: Path | None = None) -> No
         e = t.get("entries", [])
         rows = sorted(set(x["backend"] for x in e))
         # The label starts with the size class ("Small: 1M vectors"); the order is the corpus's, as before the class word was there.
-        corpus = {str(x.get("scale_label") or x.get("scale")): str(x.get("size_corpus") or x.get("scale_label") or x.get("scale")) for x in e}
+        corpus = {
+            str(x.get("scale_label") or x.get("scale")): str(
+                x.get("size_corpus") or x.get("scale_label") or x.get("scale")
+            )
+            for x in e
+        }
         sizes = sorted(corpus, key=lambda s: size_key(corpus[s]))
         cols = list(e[0]["metrics"].keys()) if e else []
-        lines.append(f"| `{t.get('id')}` | {t.get('title', '')} | {', '.join(rows)} | {', '.join(sizes)} | {', '.join(cols)} |")
+        lines.append(
+            f"| `{t.get('id')}` | {t.get('title', '')} | {', '.join(rows)} | {', '.join(sizes)} | {', '.join(cols)} |"
+        )
     block = "\n".join(lines) + "\n"
     text = spec.read_text(encoding="utf-8")
     m = re.search(r"^## Published tables.*?(?=^## |\Z)", text, flags=re.M | re.S)
@@ -183,12 +190,16 @@ def check_table_coverage(exported: Path, run: dict, only_lanes: set) -> int:
         pending = {}
         for t in missing:
             if t == "multimodel":
-                pending[t] = "The capability summary is built from the tables above it, so it appears once enough of them have been measured at this version."
+                pending[t] = (
+                    "The capability summary is built from the tables above it, so it appears once enough of them have been measured at this version."
+                )
             else:
                 pending[t] = "Still being measured at this version. This table appears here when its run finishes."
         payload["pending_tables"] = pending
         exported.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-        print(f"  {len(pending)} table(s) not yet measured at this pin are declared pending, and the page renders that in their place: {missing}")
+        print(
+            f"  {len(pending)} table(s) not yet measured at this pin are declared pending, and the page renders that in their place: {missing}"
+        )
         missing = []
     if missing:
         print(
@@ -258,7 +269,9 @@ def publish_page(run_name: str, exported: Path, site: Path) -> Path:
     for p in bad:
         print(f"  page model: {p}", file=sys.stderr)
     if bad:
-        raise SystemExit(f"  REFUSING: the page model of run {run_name} has {len(bad)} problem(s); nothing was copied to the site.")
+        raise SystemExit(
+            f"  REFUSING: the page model of run {run_name} has {len(bad)} problem(s); nothing was copied to the site."
+        )
     print("  page model: ok")
     sync_payload(page, site / site_page(run_name))
     return page
@@ -267,11 +280,15 @@ def publish_page(run_name: str, exported: Path, site: Path) -> Path:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument(
-        "--run", default=None, help="the run whose page is rebuilt (default: the newest folder of experiments/runs; 26.12.1 rows land into run 26.12)"
+        "--run",
+        default=None,
+        help="the run whose page is rebuilt (default: the newest folder of experiments/runs; 26.12.1 rows land into run 26.12)",
     )
     ap.add_argument("--site", default=str(DEFAULT_SITE), help=f"humem.ai checkout (default {DEFAULT_SITE})")
     ap.add_argument(
-        "--no-build", action="store_true", help="skip the Next.js build; the build is what catches a page referencing an asset this script did not write"
+        "--no-build",
+        action="store_true",
+        help="skip the Next.js build; the build is what catches a page referencing an asset this script did not write",
     )
     args = ap.parse_args()
     if os.environ.get("BENCH_INSTRUMENT", PUBLISH_INSTRUMENT) != PUBLISH_INSTRUMENT:
@@ -331,12 +348,19 @@ def main() -> int:
         step(5, "Build the site")
         # Own dist directory (next.config.ts distDir), so the gate build never
         # replaces the .next a running dev server in the checkout serves from.
-        run(["npm", "run", "build"], cwd=site, stdout=subprocess.DEVNULL, env=dict(os.environ, NEXT_DIST_DIR=".next-gate"))
+        run(
+            ["npm", "run", "build"],
+            cwd=site,
+            stdout=subprocess.DEVNULL,
+            env=dict(os.environ, NEXT_DIST_DIR=".next-gate"),
+        )
         print("  build ok")
 
     step(6, "Review and commit, by hand, on purpose")
     subprocess.run(["git", "status", "--short"], cwd=site)
-    print("\n  Read the diff before committing. A number moving is news; a number moving unnoticed is how a wrong one ships.")
+    print(
+        "\n  Read the diff before committing. A number moving is news; a number moving unnoticed is how a wrong one ships."
+    )
     return 0
 
 

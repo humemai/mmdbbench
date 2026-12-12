@@ -221,7 +221,9 @@ def cell_caps():
     """runner.TIMEOUT_BY_SCALE, read without importing the runner."""
     tree = ast.parse(open(os.path.join(HERE, "runner.py")).read())
     for node in tree.body:
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "TIMEOUT_BY_SCALE" for t in node.targets):
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "TIMEOUT_BY_SCALE" for t in node.targets
+        ):
             return {k.value: _seconds(v) for k, v in zip(node.value.keys, node.value.values)}
     return {}
 
@@ -270,7 +272,9 @@ def main():
                 f"budget is for cannot be run from here at all"
             )
         if cold is not None and b < cold / 1000.0:
-            bad.append(f"({lane}, {tier}, {q}): budget {b:.0f} s is under the fastest engine's cold pass, {cold / 1000.0:.1f} s")
+            bad.append(
+                f"({lane}, {tier}, {q}): budget {b:.0f} s is under the fastest engine's cold pass, {cold / 1000.0:.1f} s"
+            )
         if cap is not None and b > cap:
             bad.append(f"({lane}, {tier}, {q}): budget {b:.0f} s exceeds the whole-cell cap for {tier}, {cap} s")
         per_tier[(lane, tier)] += b

@@ -95,7 +95,9 @@ def main():
     higher = "--higher-is-better" in args
     rows = [json.loads(ln) for ln in open(path) if ln.strip()]
     collided, unknown, other, sibling = set(), set(), set(), set()
-    keep_other = "--keep-other-bench" in args  # re-scoring only: overlapped rounds stay in their pairs (default: the pair is dropped)
+    keep_other = (
+        "--keep-other-bench" in args
+    )  # re-scoring only: overlapped rounds stay in their pairs (default: the pair is dropped)
     other_arms = {}  # (round, arm) -> the heavy roots; the pair of such a round is dropped below with reason OTHER-BENCH
     cli_own = {int(q) for q in args[args.index("--own") + 1].split(",") if q} if "--own" in args else set()
 
@@ -106,7 +108,9 @@ def main():
         samples = [json.loads(ln) for ln in open(args[args.index("--noise") + 1]) if ln.strip()]
         noisy = [r["ts"] for r in samples if r.get("noisy")]
         every = sorted(r["ts"] for r in samples)
-        by_ts = sorted(samples, key=lambda x: x.get("ts", 0))  # window lookups by bisect: the log holds weeks of 5 s samples
+        by_ts = sorted(
+            samples, key=lambda x: x.get("ts", 0)
+        )  # window lookups by bisect: the log holds weeks of 5 s samples
         ts_key = [x.get("ts", 0) for x in by_ts]
         kept = []
         for r in rows:
@@ -114,7 +118,9 @@ def main():
                 win = by_ts[bisect.bisect_left(ts_key, r["t0"] - 5) : bisect.bisect_right(ts_key, r["t1"] + 5)]
                 own = cli_own | set(r.get("own_pids", []))
 
-                def foreign_roots(x):  # the sample's timed roots minus the study's declared own ones; samples without the root list keep the sampler's count
+                def foreign_roots(
+                    x,
+                ):  # the sample's timed roots minus the study's declared own ones; samples without the root list keep the sampler's count
                     if "timed_roots" not in x:
                         return ["?"] * (x.get("timed_trees") or 0)
                     return [q for q in x["timed_roots"] if root_pid(q) not in own]
@@ -128,7 +134,9 @@ def main():
                     collided.add(int(r.get("round", 0)))
                     continue
                 if any((x.get("other_bench_sibling_cores") or 0) > 0 for x in win):
-                    sibling.add(int(r.get("round", 0)))  # load pinned inside an accepted compare lane (humem-ops#767): kept
+                    sibling.add(
+                        int(r.get("round", 0))
+                    )  # load pinned inside an accepted compare lane (humem-ops#767): kept
                 hit = [x for x in win if non_sibling_cores(x) > 0.5]
                 if hit:
                     heavy = sorted({q for x in hit for q in non_sibling_roots(x)})
@@ -151,7 +159,8 @@ def main():
                     if any(x.get("camera") for x in bad)
                     else "machine slept"
                     if any((x.get("slept_s") or 0) > 1.0 for x in bad)
-                    else "foreign CPU over half a core " + str(max((max(x.get("foreign", {}).values(), default=0) for x in bad), default=0))
+                    else "foreign CPU over half a core "
+                    + str(max((max(x.get("foreign", {}).values(), default=0) for x in bad), default=0))
                     if bad
                     else "noisy sample"
                 )
@@ -169,7 +178,9 @@ def main():
         p = by_round[k]
         if "A" not in p or "B" not in p:
             unpaired.append(k)
-            print(f"pair: round {k} unpaired (arm {'B' if 'A' in p else 'A'} missing: dropped above as noise, or never ran)")
+            print(
+                f"pair: round {k} unpaired (arm {'B' if 'A' in p else 'A'} missing: dropped above as noise, or never ran)"
+            )
             continue
         a, b = p["A"], p["B"]
         ob = [(arm, other_arms[(k, arm)]) for arm in ("A", "B") if (k, arm) in other_arms]
@@ -223,7 +234,10 @@ def main():
             mismatch = a.get("throttle", 0) != b.get("throttle", 0)
             why = f"THROTTLE: throttle count A {a.get('throttle', 0)} vs B {b.get('throttle', 0)}"
         if not mismatch and abs(a.get("pkg_c", 0) - b.get("pkg_c", 0)) > 5:
-            mismatch, why = True, f"TEMP: start temperature A {a.get('pkg_c', 0)} C vs B {b.get('pkg_c', 0)} C, more than 5 C apart"
+            mismatch, why = (
+                True,
+                f"TEMP: start temperature A {a.get('pkg_c', 0)} C vs B {b.get('pkg_c', 0)} C, more than 5 C apart",
+            )
         if mismatch:
             dropped.append(k)
             reasons[why.split(":")[0]] = reasons.get(why.split(":")[0], 0) + 1
@@ -239,7 +253,11 @@ def main():
     if other:
         print(
             f"OTHER-BENCH: {len(other)} round(s) overlapped other benchmark load on non-timed cores {sorted(other)}"
-            + ("; KEPT in their pairs (--keep-other-bench: re-scoring only, not a reportable number)" if keep_other else "")
+            + (
+                "; KEPT in their pairs (--keep-other-bench: re-scoring only, not a reportable number)"
+                if keep_other
+                else ""
+            )
         )
     if sibling:
         print(f"SIBLING-LANE: {len(sibling)} round(s) overlapped an accepted compare lane, kept {sorted(sibling)}")

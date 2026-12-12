@@ -20,13 +20,17 @@ DIGEST, OTHER = "a" * 64, "b" * 64
 
 
 def _code_lines(name):
-    return [line for line in (HERE / name).read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#")]
+    return [
+        line for line in (HERE / name).read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#")
+    ]
 
 
 # ------------------------------------------------------------------ the pins, as the files carry them
 def test_every_image_digest_in_the_code_is_a_pin():
     collected = {p.digest for p in P.collect_pins() if p.kind == "image"}
-    in_code = {d for name in P.PIN_FILES for line in _code_lines(name) for d in re.findall(r"@sha256:([0-9a-f]{64})", line)}
+    in_code = {
+        d for name in P.PIN_FILES for line in _code_lines(name) for d in re.findall(r"@sha256:([0-9a-f]{64})", line)
+    }
     assert in_code and in_code == collected
 
 
@@ -68,10 +72,14 @@ def test_every_image_and_apt_pin_has_an_entry_that_names_the_version_of_its_dige
         spec = SOURCES["images"].get(p.name)
         assert spec, f"{p.name}: no entry in pin_sources.json"
         if not spec.get("own"):
-            assert spec["digest"] == p.digest, f"{p.name}: the files pin another digest; say in pin_sources.json which version it is"
+            assert spec["digest"] == p.digest, (
+                f"{p.name}: the files pin another digest; say in pin_sources.json which version it is"
+            )
             assert spec["version"] and re.compile(spec["stable"])
     for section, kind in (("images", "image"), ("apt", "apt"), ("floating", "floating")):
-        assert set(SOURCES[section]) == {p.name for p in pins if p.kind == kind}, f"{section}: an entry no file pins, or a pin with none"
+        assert set(SOURCES[section]) == {p.name for p in pins if p.kind == kind}, (
+            f"{section}: an entry no file pins, or a pin with none"
+        )
     assert set(SOURCES["packages"]) <= {p.name for p in pins if p.kind == "pypi"}
 
 
@@ -94,7 +102,9 @@ def test_every_exception_and_constraint_an_entry_names_exists_and_names_the_pinn
                 versions = [name]
             else:
                 versions = [p.version.split("~")[0] for p in pins if p.name == name]
-            assert any(v in named for v in versions), f"{name}: the exception line names {named!r}, the files pin {versions}: a stale line"
+            assert any(v in named for v in versions), (
+                f"{name}: the exception line names {named!r}, the files pin {versions}: a stale line"
+            )
 
 
 # ------------------------------------------------------------------ what it says
@@ -150,7 +160,14 @@ def _case(tmp_path):
     constraints = {
         "constraints": [{"component": "ext"}],
         "exceptions": [
-            {"backend": "Kept", "pinned": "1.0", "latest_release": "v2.0 (2026-01-01)", "reason": "a major", "date": "2026-01-01", "decided_by": "someone"}
+            {
+                "backend": "Kept",
+                "pinned": "1.0",
+                "latest_release": "v2.0 (2026-01-01)",
+                "reason": "a major",
+                "date": "2026-01-01",
+                "decided_by": "someone",
+            }
         ],
     }
     packages = "Package: other\nVersion: 9\n\nPackage: postgresql-18-ext\nVersion: 1.0.0~rc0-1\n\nPackage: postgresql-18-ext\nVersion: 1.0.0-1\n"
@@ -184,12 +201,20 @@ def test_each_status_says_what_it_is_and_the_report_carries_the_date_and_the_sou
     }
     assert rows["newest"]["latest_stable"] == "2.0"  # neither the release candidate nor the yanked release
     assert rows["stale"]["latest_compatible"] == "1.10"  # numbers, not text
-    assert (rows["db"]["latest_stable"], rows["db"]["latest_compatible"]) == ("19.0", "18.7") and "stops at 18" in rows["db"]["note"]
+    assert (rows["db"]["latest_stable"], rows["db"]["latest_compatible"]) == ("19.0", "18.7") and "stops at 18" in rows[
+        "db"
+    ]["note"]
     assert "a major (2026-01-01, someone)" == rows["kept"]["note"]
-    assert rows["postgresql-18-ext"]["latest_compatible"] == "1.0.0-1"  # the release is newer than its release candidate
+    assert (
+        rows["postgresql-18-ext"]["latest_compatible"] == "1.0.0-1"
+    )  # the release is newer than its release candidate
     assert P.exit_status(result) == 1
     text = P.markdown(result)
-    assert "2026-02-03" in text and "https://pypi.org/project/stale/" in text and "https://hub.docker.com/_/db/tags" in text
+    assert (
+        "2026-02-03" in text
+        and "https://pypi.org/project/stale/" in text
+        and "https://hub.docker.com/_/db/tags" in text
+    )
     assert {p.name: p.read_bytes() for p in root.iterdir()} == before  # a report never changes a pin
 
 
@@ -226,7 +251,10 @@ def test_the_milvus_services_are_held_to_the_compose_of_the_pinned_server():
     for name in ("quay.io/coreos/etcd", "milvusdb/minio"):
         spec = SOURCES["images"][name]
         row = next(c for c in CONSTRAINTS["constraints"] if c["component"] == spec["compatible"]["constraint"])
-        assert re.search(spec["compatible"]["tags"], spec["version"]), (name, "the rule does not allow the pinned release")
+        assert re.search(spec["compatible"]["tags"], spec["version"]), (
+            name,
+            "the rule does not allow the pinned release",
+        )
         assert f"{name}:{spec['version']}" in row["supported_versions"], name
         assert f"/blob/{server}/" in row["source_url"], "the Milvus pin moved: read its compose file again"
 
@@ -261,7 +289,10 @@ def test_versions_of_one_source_order_by_their_numbers():
 
 # ------------------------------------------------------------------ the landing gate (item 2)
 def _report(read_on, *pins):
-    return {"read_on": read_on, "pins": [{"name": n, "pinned": "1", "latest_compatible": "2", "status": s, "note": "n"} for n, s in pins]}
+    return {
+        "read_on": read_on,
+        "pins": [{"name": n, "pinned": "1", "latest_compatible": "2", "status": s, "note": "n"} for n, s in pins],
+    }
 
 
 def test_a_pin_behind_with_no_exception_line_stops_the_landing_and_a_said_hold_does_not():
@@ -269,11 +300,15 @@ def test_a_pin_behind_with_no_exception_line_stops_the_landing_and_a_said_hold_d
     assert P.landing_problems(ok, today="2026-12-03") == []
     bad = _report("2026-12-03", ("a", "current"), ("x", "behind"))
     got = P.landing_problems(bad, today="2026-12-03")
-    assert len(got) == 1 and got[0].startswith("x is pinned at 1, the latest compatible release is 2, and no exception line")
+    assert len(got) == 1 and got[0].startswith(
+        "x is pinned at 1, the latest compatible release is 2, and no exception line"
+    )
 
 
 def test_a_report_older_than_a_week_or_without_a_date_stops_the_landing():
-    assert P.landing_problems(_report("2026-11-25"), today="2026-12-03")[0].startswith("the report was read on 2026-11-25, 8 days before 2026-12-03")
+    assert P.landing_problems(_report("2026-11-25"), today="2026-12-03")[0].startswith(
+        "the report was read on 2026-11-25, 8 days before 2026-12-03"
+    )
     assert P.landing_problems(_report("2026-11-26"), today="2026-12-03") == []  # 7 days is the limit
     assert P.landing_problems({"pins": []}, today="2026-12-03") == ["the report carries no read_on date"]
 

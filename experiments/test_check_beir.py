@@ -31,7 +31,15 @@ def _entry(path, members, md5):
                 "bytes": len(raw),
                 "sha256": hashlib.sha256(raw).hexdigest(),
                 "md5": md5,
-                "members": [{"name": k, "bytes": len(v), "lines": v.count("\n"), "sha256": hashlib.sha256(v.encode()).hexdigest()} for k, v in members.items()],
+                "members": [
+                    {
+                        "name": k,
+                        "bytes": len(v),
+                        "lines": v.count("\n"),
+                        "sha256": hashlib.sha256(v.encode()).hexdigest(),
+                    }
+                    for k, v in members.items()
+                ],
             }
         ]
     }

@@ -51,7 +51,10 @@ class CmLadybug(tl.Engine):
     KIND_OF = {"cm04": "glue", "cm07_outside": "glue"}
     FORMS = {"CM07": ["cm07", "cm07_outside"]}
     CANNOT = {}
-    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"fsync": "at commit, not configurable"}, tl.CLASS_STRICT: {"fsync": "at commit, not configurable"}}
+    CLASS_SETTINGS = {
+        tl.CLASS_BOUNDED: {"fsync": "at commit, not configurable"},
+        tl.CLASS_STRICT: {"fsync": "at commit, not configurable"},
+    }
     FILE = "cross_model.lbdb"
     BULK_PATH = (
         "`COPY Doc FROM <Arrow table>` and `COPY CITES FROM <Arrow table>` (the engine's bulk path), `CALL CREATE_VECTOR_INDEX(...)` (HNSW, cosine, the extension's defaults) "
@@ -85,7 +88,9 @@ class CmLadybug(tl.Engine):
         import ladybug
 
         self.lb = ladybug
-        self.db = ladybug.Database(path, max_num_threads=len(tl_cpus(self.cpus)), buffer_pool_size=int(self.mem_gb * (1 << 30) * 0.8))
+        self.db = ladybug.Database(
+            path, max_num_threads=len(tl_cpus(self.cpus)), buffer_pool_size=int(self.mem_gb * (1 << 30) * 0.8)
+        )
         self.cx = ladybug.Connection(self.db)
         if not probe:
             self.cx.execute("INSTALL vector")
@@ -135,7 +140,12 @@ class CmLadybug(tl.Engine):
         )
         self.cx.execute("COPY Doc FROM docs")  # the engine finds the Arrow table by this variable name
         del docs
-        rels = pa.table({"src": pa.array([a for a, _ in edges], type=pa.int64()), "dst": pa.array([b for _, b in edges], type=pa.int64())})
+        rels = pa.table(
+            {
+                "src": pa.array([a for a, _ in edges], type=pa.int64()),
+                "dst": pa.array([b for _, b in edges], type=pa.int64()),
+            }
+        )
         self.cx.execute("COPY CITES FROM rels")
         del rels
         t_load = time.time() - t0
@@ -204,7 +214,12 @@ class CmLadybug(tl.Engine):
         return {"q": [float(x) for x in b["q"]]}
 
     def cm01(self, b):
-        rows = [list(r) for r in self.rows(f"{SEARCH} WITH node AS d, distance RETURN {FIELDS} ORDER BY distance, d.cid", self.qv(b))]
+        rows = [
+            list(r)
+            for r in self.rows(
+                f"{SEARCH} WITH node AS d, distance RETURN {FIELDS} ORDER BY distance, d.cid", self.qv(b)
+            )
+        ]
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def cm02(self, b):
@@ -225,7 +240,10 @@ class CmLadybug(tl.Engine):
         return {"seeds": sorted({r[0] for r in rows}), "rows": [list(r) for r in rows if r[1] is not None]}
 
     def cm04(self, b):
-        seeds = [r[0] for r in self.rows(f"{SEARCH} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b))]
+        seeds = [
+            r[0]
+            for r in self.rows(f"{SEARCH} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b))
+        ]
         rows = self.rows(
             "MATCH (s:Doc)-[:CITES*1..2]->(d:Doc) WHERE s.cid IN $seeds AND d.year >= $ym AND NOT d.cid IN $seeds "
             f"RETURN DISTINCT {FIELDS} ORDER BY d.cites DESC, d.cid LIMIT 10",
@@ -247,8 +265,16 @@ class CmLadybug(tl.Engine):
 
     def cm06(self, b):
         def body():
-            r = self.rows("MATCH (d:Doc {cid: $i}) RETURN d.cid, d.title, d.year, d.court, d.cites, d.views, d.valid", {"i": b["id"]})[0]
-            refs = [x[0] for x in self.rows("MATCH (:Doc {cid: $i})-[:CITES]->(t:Doc) RETURN t.cid ORDER BY t.cid", {"i": b["id"]})]
+            r = self.rows(
+                "MATCH (d:Doc {cid: $i}) RETURN d.cid, d.title, d.year, d.court, d.cites, d.views, d.valid",
+                {"i": b["id"]},
+            )[0]
+            refs = [
+                x[0]
+                for x in self.rows(
+                    "MATCH (:Doc {cid: $i})-[:CITES]->(t:Doc) RETURN t.cid ORDER BY t.cid", {"i": b["id"]}
+                )
+            ]
             self.cx.execute("MATCH (d:Doc {cid: $i}) SET d.views = d.views + 1, d.valid = 1", {"i": b["id"]})
             return {"paper": list(r), "refs": refs}
 
@@ -256,18 +282,31 @@ class CmLadybug(tl.Engine):
 
     def cm07(self, b):
         def body():
-            seeds = [r[0] for r in self.rows(f"{SEARCH} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b))]
+            seeds = [
+                r[0]
+                for r in self.rows(
+                    f"{SEARCH} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b)
+                )
+            ]
             return self._touch(seeds)
 
         return self.txn(body)
 
     def cm07_outside(self, b):
-        seeds = [r[0] for r in self.rows(f"{SEARCH} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b))]
+        seeds = [
+            r[0]
+            for r in self.rows(f"{SEARCH} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b))
+        ]
         return self.txn(lambda: self._touch(seeds))
 
     def _touch(self, seeds):
-        hop = [r[0] for r in self.rows("MATCH (s:Doc)-[:CITES]->(t:Doc) WHERE s.cid IN $s RETURN DISTINCT t.cid", {"s": seeds})]
-        self.cx.execute("MATCH (d:Doc) WHERE d.cid IN $ids SET d.views = d.views + 1", {"ids": sorted(set(seeds) | set(hop))})
+        hop = [
+            r[0]
+            for r in self.rows("MATCH (s:Doc)-[:CITES]->(t:Doc) WHERE s.cid IN $s RETURN DISTINCT t.cid", {"s": seeds})
+        ]
+        self.cx.execute(
+            "MATCH (d:Doc) WHERE d.cid IN $ids SET d.views = d.views + 1", {"ids": sorted(set(seeds) | set(hop))}
+        )
         return {"seeds": seeds}
 
     def cm08(self, b):
@@ -275,10 +314,21 @@ class CmLadybug(tl.Engine):
             r = b["record"]
             self.cx.execute(
                 "CREATE (:Doc {cid: $i, title: $t, year: $y, court: $c, cites: $n, views: $v, valid: $a, embedding: $e})",
-                {"i": b["id"], "t": r[0], "y": r[1], "c": r[2], "n": r[3], "v": r[4], "a": r[5], "e": [float(x) for x in b["vector"]]},
+                {
+                    "i": b["id"],
+                    "t": r[0],
+                    "y": r[1],
+                    "c": r[2],
+                    "n": r[3],
+                    "v": r[4],
+                    "a": r[5],
+                    "e": [float(x) for x in b["vector"]],
+                },
             )
             for d in b["refs"]:
-                self.cx.execute("MATCH (a:Doc {cid: $a}), (z:Doc {cid: $z}) CREATE (a)-[:CITES]->(z)", {"a": b["id"], "z": d})
+                self.cx.execute(
+                    "MATCH (a:Doc {cid: $a}), (z:Doc {cid: $z}) CREATE (a)-[:CITES]->(z)", {"a": b["id"], "z": d}
+                )
             return {}
 
         return self.txn(body)
@@ -290,11 +340,18 @@ class CmLadybug(tl.Engine):
     def state_of(self, ids):
         out = {}
         for i in ids:
-            d = self.rows("MATCH (d:Doc {cid: $i}) RETURN d.title, d.year, d.court, d.cites, d.views, d.valid, d.embedding IS NOT NULL", {"i": i})
+            d = self.rows(
+                "MATCH (d:Doc {cid: $i}) RETURN d.title, d.year, d.court, d.cites, d.views, d.valid, d.embedding IS NOT NULL",
+                {"i": i},
+            )
             out[str(i)] = {
                 "rec": list(d[0][:6]) if d else None,
-                "out": sorted(r[0] for r in self.rows("MATCH (:Doc {cid: $i})-[:CITES]->(t:Doc) RETURN t.cid", {"i": i})),
-                "in": sorted(r[0] for r in self.rows("MATCH (s:Doc)-[:CITES]->(:Doc {cid: $i}) RETURN s.cid", {"i": i})),
+                "out": sorted(
+                    r[0] for r in self.rows("MATCH (:Doc {cid: $i})-[:CITES]->(t:Doc) RETURN t.cid", {"i": i})
+                ),
+                "in": sorted(
+                    r[0] for r in self.rows("MATCH (s:Doc)-[:CITES]->(:Doc {cid: $i}) RETURN s.cid", {"i": i})
+                ),
                 "vec": bool(d and d[0][6]),
             }
         return out
@@ -303,7 +360,13 @@ class CmLadybug(tl.Engine):
         r = self.rows("MATCH (d:Doc) RETURN count(d), coalesce(sum(d.views), 0), coalesce(sum(d.valid), 0)")[0]
         e = self.rows("MATCH ()-[r:CITES]->() RETURN count(r)")[0][0]
         v = self.rows("MATCH (d:Doc) WHERE d.embedding IS NOT NULL RETURN count(d)")[0][0]
-        return {"records": int(r[0]), "edges": int(e), "vectors": int(v), "views_sum": int(r[1]), "valid_sum": int(r[2])}
+        return {
+            "records": int(r[0]),
+            "edges": int(e),
+            "vectors": int(v),
+            "views_sum": int(r[1]),
+            "valid_sum": int(r[2]),
+        }
 
     def counts(self):
         t = self.totals()

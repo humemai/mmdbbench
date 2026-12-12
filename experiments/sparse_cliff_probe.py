@@ -68,7 +68,9 @@ def main():
     try:
         import bench_common
 
-        stamp = bench_common.run_conditions(lane="sparse_cliff", backend=be.name, role="engine", scale=SCALE, n_docs=N_DOCS)
+        stamp = bench_common.run_conditions(
+            lane="sparse_cliff", backend=be.name, role="engine", scale=SCALE, n_docs=N_DOCS
+        )
     except Exception as e:  # never lose a measured result
         stamp = {"conditions_error": f"{e.__class__.__name__}: {e}"}
 

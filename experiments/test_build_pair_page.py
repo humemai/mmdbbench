@@ -28,7 +28,14 @@ V = "26.11.1.dev0"
 
 
 def row(build="__absent__", backend="arcadedb_graph_embedded", **kw):
-    r = {"lane": "l2", "scale": "sf1", "workload": "oltp", "backend": backend, "engine_version": V, "engine_commit": "abc123def"}
+    r = {
+        "lane": "l2",
+        "scale": "sf1",
+        "workload": "oltp",
+        "backend": backend,
+        "engine_version": V,
+        "engine_commit": "abc123def",
+    }
     if build != "__absent__":
         r["engine_backend"] = build
     r.update(kw)
@@ -42,7 +49,9 @@ def test_a_freeze_of_old_rows_is_not_split_and_a_native_row_splits_it():
     assert AI.builds_in(old) == {"jvm"}
     assert AI.splits_page(old + [row("native")]) and AI.builds_in(old + [row("native")]) == {"native", "jvm"}
     assert AI.splits_page([row("native")])  # native only: an unlabelled arm would read as the JVM build
-    assert AI.splits_page([row("native", backend="arcadedb_graph_server"), row(backend="qdrant_dense")])  # a native server row splits it too
+    assert AI.splits_page(
+        [row("native", backend="arcadedb_graph_server"), row(backend="qdrant_dense")]
+    )  # a native server row splits it too
     assert not AI.splits_page([row(backend="arcadedb_graph_server"), row(backend="qdrant_dense")])
 
 
@@ -59,11 +68,15 @@ def test_both_builds_stay_in_a_freeze_unless_one_is_chosen():
     assert len(AI.select_build(rows, "jvm")) == 2
 
 
-@pytest.mark.parametrize("label", ["ArcadeDB (embedded)", "ArcadeDB (embedded, GAV)", "ArcadeDB (one transaction)", "ArcadeDB"])
+@pytest.mark.parametrize(
+    "label", ["ArcadeDB (embedded)", "ArcadeDB (embedded, GAV)", "ArcadeDB (one transaction)", "ArcadeDB"]
+)
 @pytest.mark.parametrize("build", ["native", "jvm"])
 def test_the_build_goes_last_in_the_label_and_comes_off_again(label, build):
     got = AI.build_label(label, build)
-    assert got.endswith(f"{AI.BUILD_NAMES[build]})") and AI.build_in_label(got) == build and AI.strip_build(got) == label
+    assert (
+        got.endswith(f"{AI.BUILD_NAMES[build]})") and AI.build_in_label(got) == build and AI.strip_build(got) == label
+    )
     assert AI.build_in_label(label) is None and AI.strip_build(label) == label
 
 
@@ -71,7 +84,10 @@ def test_the_two_labels_of_one_arm_differ_only_in_the_build():
     assert AI.build_label("ArcadeDB (embedded)", "native") == "ArcadeDB (embedded, native build)"
     assert AI.build_label("ArcadeDB (embedded)", "jvm") == "ArcadeDB (embedded, JVM build)"
     # "native" is also a storage path in the time-series lane; the build says "build" so the two never read alike
-    assert AI.build_label("ArcadeDB (embedded, native time series)", "native") == "ArcadeDB (embedded, native time series, native build)"
+    assert (
+        AI.build_label("ArcadeDB (embedded, native time series)", "native")
+        == "ArcadeDB (embedded, native time series, native build)"
+    )
 
 
 # ------------------------------------------------------------------ one engine commit
@@ -90,7 +106,14 @@ def test_two_builds_naming_different_engines_are_refused():
 
 # ------------------------------------------------------------------ the gate over a payload
 def entry(label, build, version="arcadedb 26.11.1 (abc123def)", key="arcadedb_graph_embedded", scale="sf1"):
-    return {"backend": label, "build": build, "backend_key": key, "is_arcadedb": True, "scale": scale, "version_name": version}
+    return {
+        "backend": label,
+        "build": build,
+        "backend_key": key,
+        "is_arcadedb": True,
+        "scale": scale,
+        "version_name": version,
+    }
 
 
 def payload(entries, absences=()):
@@ -103,7 +126,16 @@ JVM = entry("ArcadeDB (embedded, JVM build)", "jvm")
 
 def test_the_gate_passes_a_pair_of_one_release_and_a_page_with_no_builds(capsys):
     assert PC._check_build_pair(payload([NATIVE, JVM]), [row("native"), row("jvm")]) == 0
-    old = payload([{"backend": "ArcadeDB (embedded)", "build": None, "backend_key": "arcadedb_graph_embedded", "is_arcadedb": True}])
+    old = payload(
+        [
+            {
+                "backend": "ArcadeDB (embedded)",
+                "build": None,
+                "backend_key": "arcadedb_graph_embedded",
+                "is_arcadedb": True,
+            }
+        ]
+    )
     assert PC._check_build_pair(old, [row()]) == 0  # an old freeze: nothing to pair
 
 
@@ -123,7 +155,9 @@ def test_the_gate_fails_when_one_build_is_missing_without_a_declaration(capsys):
 def test_a_missing_build_that_the_page_declares_not_measured_passes(capsys):
     absence = {"backend": "ArcadeDB (embedded, JVM build)", "column": None, "kind": "not measured", "why": "x"}
     assert PC._check_build_pair(payload([NATIVE], [absence]), []) == 0
-    assert PC._check_build_pair(payload([NATIVE], [dict(absence, backend="ArcadeDB (embedded)")]), []) == 0  # the bare arm covers both
+    assert (
+        PC._check_build_pair(payload([NATIVE], [dict(absence, backend="ArcadeDB (embedded)")]), []) == 0
+    )  # the bare arm covers both
     other = dict(absence, backend="ArcadeDB (server)")
     assert PC._check_build_pair(payload([NATIVE], [other]), []) == 1  # another arm's declaration does not
 
@@ -160,18 +194,24 @@ def _stage(dest):
 def _run(script, results):
     env = {k: v for k, v in os.environ.items() if not k.startswith("BENCH_")}
     env.update({"BENCH_RESULTS_DIR": str(results), "BENCH_ENGINE_COMMIT": PIN, "PYTHONHASHSEED": "0"})
-    return subprocess.run([sys.executable, str(HERE / script)], cwd=HERE, env=env, capture_output=True, text=True, timeout=900)
+    return subprocess.run(
+        [sys.executable, str(HERE / script)], cwd=HERE, env=env, capture_output=True, text=True, timeout=900
+    )
 
 
 def _with_native(results, keep=lambda r: True, commit=None):
     """Rewrite the freeze: every in-process ArcadeDB row gains a native twin (for the rows `keep` accepts)."""
     rows = list(csv.DictReader((results / "runs_paper.csv").open()))
-    fields = list(rows[0]) + [f for f in ("engine_backend", "server_settings", "cpu_baseline", *AI.SERVER_LOG_FIELDS) if f not in rows[0]]
+    fields = list(rows[0]) + [
+        f for f in ("engine_backend", "server_settings", "cpu_baseline", *AI.SERVER_LOG_FIELDS) if f not in rows[0]
+    ]
     twins = []
     for r in rows:
         if AI.built(r) and keep(r):
             t = dict(r, engine_backend="native", cpu_baseline=AI.cpu_baseline("native", AI.served(r)))
-            if AI.served(r):  # a native server row carries the settings its engine reported at start, equal to the JVM server's
+            if AI.served(
+                r
+            ):  # a native server row carries the settings its engine reported at start, equal to the JVM server's
                 t["server_settings"] = json.dumps({k: "x" for k in AI.SERVER_SETTING_KEYS})
                 t.update(server_mode="development", server_cpus=4, server_max_heap_bytes=2 << 30)
             if commit:
@@ -191,14 +231,18 @@ def _native_overlays(results):
         for arm in ("fp32", "int8"):
             for fp in sorted(d.glob(f"mp_{arm}_b*.json")):
                 passes = json.loads(fp.read_text())
-                (d / fp.name.replace(f"mp_{arm}_b", f"mp_{arm}_native_b")).write_text(json.dumps([dict(p, engine_backend="native") for p in passes]))
+                (d / fp.name.replace(f"mp_{arm}_b", f"mp_{arm}_native_b")).write_text(
+                    json.dumps([dict(p, engine_backend="native") for p in passes])
+                )
                 n += 1
     for d in results.glob("sparse_mp_*"):
         for arm in ("arc_fp32", "arc_int8"):
             for fp in sorted(d.glob(f"sp_{arm}_*.json")):
                 tier = fp.stem.rsplit("_", 1)[1]
                 passes = json.loads(fp.read_text())
-                (d / f"sp_{arm}_native_{tier}.json").write_text(json.dumps([dict(p, engine_backend="native") for p in passes]))
+                (d / f"sp_{arm}_native_{tier}.json").write_text(
+                    json.dumps([dict(p, engine_backend="native") for p in passes])
+                )
                 n += 1
     assert n
     return n
@@ -233,7 +277,9 @@ def pages(tmp_path_factory):
         shutil.copytree(base, d)
         if keep:
             _with_native(d, keep)
-        if name != "bare":  # "bare": native rows but no native overlay files (the overlay is unstamped, so the JVM build)
+        if (
+            name != "bare"
+        ):  # "bare": native rows but no native overlay files (the overlay is unstamped, so the JVM build)
             if keep:
                 _native_overlays(d)
         done = _run("export_web.py", d)
@@ -267,7 +313,9 @@ def test_every_in_process_arm_of_a_lane_table_stands_twice_native_first(pages):
         for b in set(bare):
             i = [k for k, x in enumerate(bare) if x == b]
             labels = [arms[k] for k in i]
-            assert any(AI.build_in_label(x) == "native" for x in labels) and any(AI.build_in_label(x) == "jvm" for x in labels)
+            assert any(AI.build_in_label(x) == "native" for x in labels) and any(
+                AI.build_in_label(x) == "jvm" for x in labels
+            )
             assert AI.build_in_label(arms[i[0]]) == "native"  # the default install first
     assert [e["backend"] for e in _t(both, "l2")["entries"] if e.get("is_arcadedb")][:2] == [
         "ArcadeDB (embedded, native build)",
@@ -279,7 +327,11 @@ def test_the_served_arm_stands_once_per_build_and_both_builds_name_one_engine(pa
     both = pages[1]
     for tid in ("docs_oltp", "l2"):
         t = _t(both, tid)
-        served = [e for e in t["entries"] if e.get("is_arcadedb") and e.get("deployment") == "server" and "imgdefaults" not in e["backend_key"]]
+        served = [
+            e
+            for e in t["entries"]
+            if e.get("is_arcadedb") and e.get("deployment") == "server" and "imgdefaults" not in e["backend_key"]
+        ]
         assert {e["backend"] for e in served} >= {"ArcadeDB (server, native build)", "ArcadeDB (server, JVM build)"}
         assert {e["build"] for e in served} == {"native", "jvm"}
         assert all(e["build"] is None for e in t["entries"] if "imgdefaults" in e.get("backend_key", ""))
@@ -293,16 +345,30 @@ def test_the_server_tables_disclose_the_cpu_baselines_read_from_the_rows(pages):
     both = pages[1]
     t = _t(both, "docs_oltp")
     note = [c for c in t["conditions"] if "official ArcadeDB server images" in c]
-    assert len(note) == 1 and "native server image is compiled with -march=x86-64-v3" in note[0] and "with -march=compatibility" in note[0]
-    assert note[0].count("native server image") == 1 and note[0].count("native wheel") == 1  # each baseline once (humemai/mmdbbench#226)
+    assert (
+        len(note) == 1
+        and "native server image is compiled with -march=x86-64-v3" in note[0]
+        and "with -march=compatibility" in note[0]
+    )
+    assert (
+        note[0].count("native server image") == 1 and note[0].count("native wheel") == 1
+    )  # each baseline once (humemai/mmdbbench#226)
     assert "launcher" not in note[0] and "\u2014" not in note[0]
     old = _t(pages[0], "docs_oltp")
-    assert not [c for c in old.get("conditions", []) if "official ArcadeDB server images" in c]  # a freeze of old rows says nothing new
+    assert not [
+        c for c in old.get("conditions", []) if "official ArcadeDB server images" in c
+    ]  # a freeze of old rows says nothing new
 
 
 def test_no_table_says_a_native_build_runs_on_a_jvm(pages):
     """The native server image and the native wheel run no JVM: no sentence about the JVM arms names or quotes one (humemai/mmdbbench#226)."""
-    said = [(t["id"], s) for t in pages[1]["tables"] for c in t.get("conditions", []) for s in re.split(r"(?<=\.) ", c) if re.search(r" runs? on a JVM", s)]
+    said = [
+        (t["id"], s)
+        for t in pages[1]["tables"]
+        for c in t.get("conditions", [])
+        for s in re.split(r"(?<=\.) ", c)
+        if re.search(r" runs? on a JVM", s)
+    ]
     assert said and any("JVM build" in s for _tid, s in said)
     assert not [(tid, s) for tid, s in said if "native build" in s]
 
@@ -311,9 +377,13 @@ def test_a_stamped_overlay_stands_per_build_and_the_gate_passes_the_dense_table(
     """An overlay belongs to the build that produced it: the native files (engine_backend=native on every pass) and the JVM files
     (no field: the JVM build) give each in-process dense arm two entries, and l3d no longer fails the build gate."""
     both = pages[1]
-    emb = [e["backend"] for e in _t(both, "l3d")["entries"] if e.get("is_arcadedb") and e.get("deployment") == "embedded"]
+    emb = [
+        e["backend"] for e in _t(both, "l3d")["entries"] if e.get("is_arcadedb") and e.get("deployment") == "embedded"
+    ]
     for prec in ("fp32", "int8"):
-        assert f"ArcadeDB (embedded, {prec}, native build)" in emb and f"ArcadeDB (embedded, {prec}, JVM build)" in emb, emb
+        assert (
+            f"ArcadeDB (embedded, {prec}, native build)" in emb and f"ArcadeDB (embedded, {prec}, JVM build)" in emb
+        ), emb
     assert PC._check_build_pair({"tables": [_t(both, "l3d")]}, []) == 0
     assert PC._check_build_pair(both, list(csv.DictReader((pages[3] / "both" / "runs_paper.csv").open()))) == 0
 
@@ -324,10 +394,17 @@ def test_an_unstamped_overlay_is_the_jvm_build_and_the_native_build_is_declared_
     those of the other lanes: a native row of l3d or l3s with no native overlay file is a refusal (humemai/mmdbbench#160)."""
     bare = pages[4]
     t = _t(bare, "l3d")
-    emb = [e for e in t["entries"] if e.get("is_arcadedb") and e.get("deployment") == "embedded" and e.get("precision") in ("fp32", "int8")]
+    emb = [
+        e
+        for e in t["entries"]
+        if e.get("is_arcadedb") and e.get("deployment") == "embedded" and e.get("precision") in ("fp32", "int8")
+    ]
     assert emb and {e["build"] for e in emb} == {"jvm"}  # (the PQ arm comes from frozen rows, which have native twins)
     assert any(
-        "native build" in a["backend"] and a["kind"] == "not measured" and ("fp32" in a["backend"] or "int8" in a["backend"]) for a in t["declared_absences"]
+        "native build" in a["backend"]
+        and a["kind"] == "not measured"
+        and ("fp32" in a["backend"] or "int8" in a["backend"])
+        for a in t["declared_absences"]
     )
     assert PC._check_build_pair({"tables": [t]}, []) == 0
 
@@ -366,7 +443,9 @@ def test_the_rows_behind_an_entry_are_that_builds_rows():
     old = (X._FROZEN_ROWS, X._SPLIT)
     try:
         X._FROZEN_ROWS, X._SPLIT = rows, True
-        nat = X._entry_rows({"backend": "ArcadeDB (embedded, native build)", "build": "native", "scale": "sf1"}, "l2", "oltp")
+        nat = X._entry_rows(
+            {"backend": "ArcadeDB (embedded, native build)", "build": "native", "scale": "sf1"}, "l2", "oltp"
+        )
         jvm = X._entry_rows({"backend": "ArcadeDB (embedded, JVM build)", "build": "jvm", "scale": "sf1"}, "l2", "oltp")
         assert [r["heap_size"] for r in nat] == ["4g"] and [r["heap_size"] for r in jvm] == ["24g"]
     finally:
@@ -379,7 +458,13 @@ def test_a_native_cap_or_oom_never_censors_the_jvm_entry(monkeypatch):
     pytest.importorskip("pandas")
     import export_web as X
 
-    base = {"lane": "l2", "scale": "sf1", "workload": "oltp", "backend": "arcadedb_graph_embedded", "engine_commit": "abc123def"}
+    base = {
+        "lane": "l2",
+        "scale": "sf1",
+        "workload": "oltp",
+        "backend": "arcadedb_graph_embedded",
+        "engine_commit": "abc123def",
+    }
     log = [
         dict(base, engine_backend="native", error="timeout_after_900s"),
         dict(base, engine_backend="jvm", error=None, rc=0),
@@ -452,8 +537,16 @@ def test_the_pinned_sparse_path_validates_each_build_and_has_no_single_build_def
 
 def test_neither_build_is_a_median_over_both(pages):
     old, both = pages[0], pages[1]
-    one = {(e["scale"], e["metrics"]["new-order p50 ms"]["n"]) for e in _inproc(_t(old, "docs_oltp")) if "new-order p50 ms" in e["metrics"]}
-    two = {(e["scale"], e["metrics"]["new-order p50 ms"]["n"]) for e in _inproc(_t(both, "docs_oltp")) if "new-order p50 ms" in e["metrics"]}
+    one = {
+        (e["scale"], e["metrics"]["new-order p50 ms"]["n"])
+        for e in _inproc(_t(old, "docs_oltp"))
+        if "new-order p50 ms" in e["metrics"]
+    }
+    two = {
+        (e["scale"], e["metrics"]["new-order p50 ms"]["n"])
+        for e in _inproc(_t(both, "docs_oltp"))
+        if "new-order p50 ms" in e["metrics"]
+    }
     assert one and two == one  # twins of the same rows: each build keeps the old n, none doubles it
 
 
@@ -467,7 +560,9 @@ def test_a_lane_with_one_build_prints_the_other_as_not_measured_and_the_gate_rea
     assert not [a for a in _t(part, "docs_oltp").get("declared_absences", []) if a["kind"] == "not measured"]
     assert PC._check_build_pair({"tables": [t]}, []) == 0
     stripped = dict(t, declared_absences=[a for a in t["declared_absences"] if a["kind"] != "not measured"])
-    assert PC._check_build_pair({"tables": [_t(part, "docs_oltp"), stripped]}, []) > 0  # undeclared, the page is refused
+    assert (
+        PC._check_build_pair({"tables": [_t(part, "docs_oltp"), stripped]}, []) > 0
+    )  # undeclared, the page is refused
 
 
 def test_a_failed_native_cell_is_declared_once_on_a_full_export_and_not_also_not_measured(pages):
@@ -497,7 +592,9 @@ def test_a_failed_native_cell_is_declared_once_on_a_full_export_and_not_also_not
     assert [a["kind"] for a in said] == ["failed"], said
     assert not [c for c in t["conditions"] if "was not measured for" in c and arm in c], t["conditions"]
     other = "ArcadeDB (embedded, native build)"  # no row and no run: still said
-    assert [a["kind"] for a in t["declared_absences"] if a["backend"] == other and a["column"] is None] == ["not measured"]
+    assert [a["kind"] for a in t["declared_absences"] if a["backend"] == other and a["column"] is None] == [
+        "not measured"
+    ]
     assert [c for c in t["conditions"] if "was not measured for" in c and other in c]
     assert PC._check_build_pair({"tables": [t]}, []) == 0
 
@@ -542,8 +639,17 @@ def test_a_censored_native_cell_becomes_a_native_row_and_leaves_the_jvm_entry(mo
     pytest.importorskip("pandas")
     import export_web as X
 
-    base = {"lane": "l2", "scale": "sf1", "workload": "oltp", "backend": "arcadedb_graph_embedded", "engine_commit": "abc123def"}
-    log = [dict(base, engine_backend="native", error="timeout_after_900s"), dict(base, engine_backend="jvm", error=None, rc=0)]
+    base = {
+        "lane": "l2",
+        "scale": "sf1",
+        "workload": "oltp",
+        "backend": "arcadedb_graph_embedded",
+        "engine_commit": "abc123def",
+    }
+    log = [
+        dict(base, engine_backend="native", error="timeout_after_900s"),
+        dict(base, engine_backend="jvm", error=None, rc=0),
+    ]
     monkeypatch.delenv("BENCH_ENGINE_COMMIT", raising=False)
     monkeypatch.setattr(X, "_run_log_rows", lambda: log)
     monkeypatch.setattr(X, "_rule_censored", lambda taken, clean: {})

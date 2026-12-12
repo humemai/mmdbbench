@@ -78,7 +78,16 @@ def neo4j_rows():
 
 def fixture():
     clean = neo4j_rows() + [row(run_id="f1"), row(run_id="f2", scale="sf10", mem_cap="24g")]
-    failed = [row(run_id="a1", backend="arangodb_graph", scale="sf10", rc=-1, error="timeout_after_7200s", ts_utc="2026-11-02T00:00:00+00:00")]
+    failed = [
+        row(
+            run_id="a1",
+            backend="arangodb_graph",
+            scale="sf10",
+            rc=-1,
+            error="timeout_after_7200s",
+            ts_utc="2026-11-02T00:00:00+00:00",
+        )
+    ]
     registered = {"l2": ("neo4j_graph", "falkordb_graph", "arangodb_graph", "ghost_graph")}
     return clean, failed, registered
 
@@ -130,7 +139,10 @@ def test_an_arm_without_an_override_gets_none():
 def test_version_image_durability_and_tiers_are_the_rows_values():
     text = page()
     block = text.split("#### FalkorDB: `falkordb_graph`", 1)[1].split("#### ", 1)[0]
-    assert "| `sf1`, `sf10` | `falkordb:4.20.6 (redis 8.6.3)` | `falkordb/falkordb@sha256:0a9fe4d1ee0b` | `relaxed` |" in block
+    assert (
+        "| `sf1`, `sf10` | `falkordb:4.20.6 (redis 8.6.3)` | `falkordb/falkordb@sha256:0a9fe4d1ee0b` | `relaxed` |"
+        in block
+    )
     assert "- Durability, `relaxed`: `appendonly=no: nothing is synced at commit`" in block
     assert "- Setting `mem_cap`: `8g` (`sf1`); `24g` (`sf10`)" in block
     assert "- Setting `topology`: `client_server`" in block
@@ -158,7 +170,9 @@ def test_a_lane_without_rows_says_so_and_an_unmeasured_registered_arm_is_named()
 
 def test_a_missing_stamp_is_a_gap_and_not_a_silent_sentence():
     clean, failed, registered = fixture()
-    clean = [dict(r, neo4j_pagecache=None) if r["scale"] == "sf10" and r["backend"] == "neo4j_graph" else r for r in clean]
+    clean = [
+        dict(r, neo4j_pagecache=None) if r["scale"] == "sf10" and r["backend"] == "neo4j_graph" else r for r in clean
+    ]
     text = G.render(clean, failed, registered, DATE)
     gap = text.split("## Gaps in the rows", 1)[1]
     assert "`neo4j_pagecache` for `neo4j_pagecache` is missing, tier sf10" in gap
@@ -176,10 +190,16 @@ def test_an_override_the_registry_cannot_render_is_a_gap(monkeypatch):
 def test_an_override_not_in_force_for_any_row_prints_no_sentence():
     """`applies` is False for every row (no query-heap stamp), so a sentence about it would be false."""
     clean = [row(lane="l1tpc", scale="tpch1", workload="oltp", backend="arcadedb_embedded", engine_version="26.11.1")]
-    block = G.render(clean, [], {}, DATE).split("#### ArcadeDB (embedded): `arcadedb_embedded`", 1)[1].split("#### ", 1)[0]
+    block = (
+        G.render(clean, [], {}, DATE).split("#### ArcadeDB (embedded): `arcadedb_embedded`", 1)[1].split("#### ", 1)[0]
+    )
     assert "Override `arcadedb_query_ram`" not in block
     stamped = [dict(clean[0], arcadedb_query_max_heap_ram_mb=4096, arcadedb_query_max_heap_ram_source="requested")]
-    block = G.render(stamped, [], {}, DATE).split("#### ArcadeDB (embedded): `arcadedb_embedded`", 1)[1].split("#### ", 1)[0]
+    block = (
+        G.render(stamped, [], {}, DATE)
+        .split("#### ArcadeDB (embedded): `arcadedb_embedded`", 1)[1]
+        .split("#### ", 1)[0]
+    )
     assert "Override `arcadedb_query_ram`" in block
 
 
@@ -192,7 +212,10 @@ def test_mixed_versions_inside_one_tier_are_a_gap():
 
 def test_internal_citations_are_taken_out_and_one_that_survives_refuses():
     clean, failed, registered = fixture()
-    ok = [dict(r, query_language="Cypher (and SQL; DECISIONS #113)") if r["backend"] == "falkordb_graph" else r for r in clean]
+    ok = [
+        dict(r, query_language="Cypher (and SQL; DECISIONS #113)") if r["backend"] == "falkordb_graph" else r
+        for r in clean
+    ]
     text = G.render(ok, failed, registered, DATE)
     assert "DECISIONS" not in text and "`Cypher (and SQL)`" in text
     bad = [dict(r, query_language="see DECISIONS") if r["backend"] == "falkordb_graph" else r for r in clean]
@@ -254,9 +277,24 @@ def test_selection_is_load_canonical_plus_failed_cells(tmp_path):
         row(run_id="new", ts_utc="2026-11-03T00:00:00+00:00", engine_version="falkordb:6.0.1"),  # supersedes `old`
         row(run_id="sweep", cpuset="0-5", backend="neo4j_graph"),  # a sharded sweep row
         row(run_id="rep9", rep=9, backend="neo4j_graph"),  # out of range
-        row(run_id="bad-old", rc=1, error="boom", backend="neo4j_graph", scale="sf10", ts_utc="2026-11-01T00:00:00+00:00"),
-        row(run_id="good", backend="neo4j_graph", scale="sf10", ts_utc="2026-11-02T00:00:00+00:00"),  # after the failure: not listed
-        row(run_id="bad-new", rc=1, error="Trace\nValueError: nope", backend="duckpgq_graph", ts_utc="2026-11-04T00:00:00+00:00"),  # a failed cell
+        row(
+            run_id="bad-old",
+            rc=1,
+            error="boom",
+            backend="neo4j_graph",
+            scale="sf10",
+            ts_utc="2026-11-01T00:00:00+00:00",
+        ),
+        row(
+            run_id="good", backend="neo4j_graph", scale="sf10", ts_utc="2026-11-02T00:00:00+00:00"
+        ),  # after the failure: not listed
+        row(
+            run_id="bad-new",
+            rc=1,
+            error="Trace\nValueError: nope",
+            backend="duckpgq_graph",
+            ts_utc="2026-11-04T00:00:00+00:00",
+        ),  # a failed cell
         row(run_id="bad-scale", rc=1, error="x", backend="duckpgq_graph", scale="tiny"),  # not a published tier
     ]
     p = tmp_path / "runs.jsonl"
@@ -289,7 +327,17 @@ def test_names_and_lane_order_come_from_the_exporter():
     # every lane of the final small-size pass, restart and e4 included
     seq = ["l1tpc", "l2", "l3d", "l3s", "l4", "e2", "lifecycle", "e4", "restart"]
     assert [c for c in order if c in seq] == seq
-    assert [page_of[c] for c in seq] == ["tables", "graphs", "vectors", "vectors", "time-series", "cross-model", "lifecycle", "lifecycle", "lifecycle"]
+    assert [page_of[c] for c in seq] == [
+        "tables",
+        "graphs",
+        "vectors",
+        "vectors",
+        "time-series",
+        "cross-model",
+        "lifecycle",
+        "lifecycle",
+        "lifecycle",
+    ]
 
 
 def test_a_lane_code_in_the_rows_that_no_page_lane_shows_is_a_gap():

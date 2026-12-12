@@ -53,7 +53,12 @@ METRICS = {  # column -> function of a step row
 
 
 def is_data(r):
-    return r.get("steps") and r.get("valid", True) and r.get("role", "data") in ("data", None) and r.get("mode") != "static"
+    return (
+        r.get("steps")
+        and r.get("valid", True)
+        and r.get("role", "data") in ("data", None)
+        and r.get("mode") != "static"
+    )
 
 
 def agg(vals):
@@ -133,7 +138,10 @@ def fmt(x, nd=2):
 def measurements_md(rows, ser=None):
     """The tables of the lane: the step series, maintenance, clean restart (cold and warm), memory after restart and the kills. Generated from the rows, never typed."""
     ser = ser if ser is not None else series(rows)
-    lines = ["Source: kind `standin` (a seeded synthetic set of the shape of the Caselaw single-vector set; never a result of the study).", ""]
+    lines = [
+        "Source: kind `standin` (a seeded synthetic set of the shape of the Caselaw single-vector set; never a result of the study).",
+        "",
+    ]
     lines += [
         "### Per-step series",
         "",
@@ -199,7 +207,11 @@ def measurements_md(rows, ser=None):
         for col in ("load_rate_rows_s", "size_per_live_row", "point_get_ms", "count_by_court_ms"):
             m, lo, hi = step_ratio(rows, *k, col)
             cells.append("-" if m is None else (f"{m:.2f}" + (f" [{lo:.2f}, {hi:.2f}]" if lo is not None else "")))
-        lines.append(f"| {k[0]} | {k[1]} | " + " | ".join(cells) + f" | {sum(1 for x in data_rows if (x['backend'], x['durability_class']) == k)} |")
+        lines.append(
+            f"| {k[0]} | {k[1]} | "
+            + " | ".join(cells)
+            + f" | {sum(1 for x in data_rows if (x['backend'], x['durability_class']) == k)} |"
+        )
     lines += [
         "",
         "### Kill and continue (a process kill cannot show the fsync difference; results say what was lost, never `durable`)",

@@ -68,10 +68,16 @@ def pct(vals):
 
 OLAP_SQL = [
     ("agg_by_region", "SELECT region, count(*) AS c, sum(amount) AS s FROM orders GROUP BY region"),
-    ("top_customers", "SELECT customer_id, sum(amount) AS s FROM orders WHERE status = 'delivered' GROUP BY customer_id ORDER BY s DESC LIMIT 10"),
+    (
+        "top_customers",
+        "SELECT customer_id, sum(amount) AS s FROM orders WHERE status = 'delivered' GROUP BY customer_id ORDER BY s DESC LIMIT 10",
+    ),
     ("filtered_avg", "SELECT avg(amount) AS a, avg(quantity) AS q FROM orders WHERE region = 'eu' AND quantity >= 4"),
     ("status_histogram", "SELECT status, count(*) AS c FROM orders GROUP BY status ORDER BY c DESC"),
-    ("range_agg", "SELECT count(*) AS c, sum(amount) AS s FROM orders WHERE ts_epoch BETWEEN 1650000000 AND 1700000000"),
+    (
+        "range_agg",
+        "SELECT count(*) AS c, sum(amount) AS s FROM orders WHERE ts_epoch BETWEEN 1650000000 AND 1700000000",
+    ),
 ]
 
 
@@ -229,10 +235,27 @@ class Base:
             out[f"olap_{name}_p50_ms"] = round(statistics.median(_s) * 1e3, 3)
             out[f"olap_{name}_p99_ms"] = round(_s[max(0, int(0.99 * (len(_s) - 1)))] * 1e3, 3)
         out["olap_total_ms"] = round(
-            sum(v for k, v in out.items() if k.startswith("olap_") and k.endswith("_ms") and k != "olap_total_ms" and not k.endswith(("_p50_ms", "_p99_ms"))), 3
+            sum(
+                v
+                for k, v in out.items()
+                if k.startswith("olap_")
+                and k.endswith("_ms")
+                and k != "olap_total_ms"
+                and not k.endswith(("_p50_ms", "_p99_ms"))
+            ),
+            3,
         )
-        out["olap_total_p50_ms"] = round(sum(v for k, v in out.items() if k.startswith("olap_") and k.endswith("_p50_ms")), 3)
-        out["cold_olap_total_ms"] = round(sum(v for k, v in out.items() if k.startswith("cold_olap_") and k.endswith("_ms") and k != "cold_olap_total_ms"), 3)
+        out["olap_total_p50_ms"] = round(
+            sum(v for k, v in out.items() if k.startswith("olap_") and k.endswith("_p50_ms")), 3
+        )
+        out["cold_olap_total_ms"] = round(
+            sum(
+                v
+                for k, v in out.items()
+                if k.startswith("cold_olap_") and k.endswith("_ms") and k != "cold_olap_total_ms"
+            ),
+            3,
+        )
         return out
 
 
@@ -512,7 +535,9 @@ class ArcadeEmbedded(Base):
     insert_cols = COLS_SQL
 
     def index_readback(self):
-        return bench_common.arcadedb_index_readback(lambda: self.db.query("sql", "SELECT FROM schema:indexes").to_list())
+        return bench_common.arcadedb_index_readback(
+            lambda: self.db.query("sql", "SELECT FROM schema:indexes").to_list()
+        )
 
     def connect(self):
         import _arcadedb_import
@@ -527,7 +552,8 @@ class ArcadeEmbedded(Base):
         # this by heap, so it disappears at the final release re-pin. See
         # ArcadeData/arcadedb#5215.
         self.db = arcadedb.create_database(
-            bench_common.workdir_path("l1_arcade"), jvm_kwargs={"heap_size": heap, "jvm_args": "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000"}
+            bench_common.workdir_path("l1_arcade"),
+            jvm_kwargs={"heap_size": heap, "jvm_args": "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000"},
         )
         self.version = arcadedb.__version__
         self._tx = False
@@ -554,7 +580,8 @@ class ArcadeEmbedded(Base):
         arcadedb = _arcadedb_import.load()
         heap = os.environ.get("ARCADEDB_HEAP", "4g")
         self.db = arcadedb.open_database(
-            bench_common.workdir_path("l1_arcade"), jvm_kwargs={"heap_size": heap, "jvm_args": "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000"}
+            bench_common.workdir_path("l1_arcade"),
+            jvm_kwargs={"heap_size": heap, "jvm_args": "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000"},
         )
         self._tx = False
 
@@ -596,7 +623,9 @@ class ArcadeEmbedded(Base):
         buf = []
         for row in gen_rows(n):
             vals = f"({row[0]},{row[1]},'{row[2]}','{row[3]}',{row[4]},{row[5]},{row[6]},'{row[7]}')"
-            buf.append(f"INSERT INTO orders (id, customer_id, region, status, amount, quantity, ts_epoch, note) VALUES {vals}")
+            buf.append(
+                f"INSERT INTO orders (id, customer_id, region, status, amount, quantity, ts_epoch, note) VALUES {vals}"
+            )
             if len(buf) >= batch:
                 with self.db.transaction():
                     self.db.command("sqlscript", ";".join(buf))
@@ -680,7 +709,9 @@ class ArcadeServer(Base):
         buf = []
         for row in gen_rows(n):
             vals = f"({row[0]},{row[1]},'{row[2]}','{row[3]}',{row[4]},{row[5]},{row[6]},'{row[7]}')"
-            buf.append(f"INSERT INTO orders (id, customer_id, region, status, amount, quantity, ts_epoch, note) VALUES {vals}")
+            buf.append(
+                f"INSERT INTO orders (id, customer_id, region, status, amount, quantity, ts_epoch, note) VALUES {vals}"
+            )
             if len(buf) >= batch:
                 self._script(";".join(buf))
                 buf = []

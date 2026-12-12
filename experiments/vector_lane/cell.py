@@ -18,7 +18,9 @@ from .engines import ENGINES, CannotExpress, Config, NotInstalled
 from .schedule import SEED
 
 WORKLOAD = "unfiltered_top10"
-EXACT_QUERIES = 200  # PREREG section 3: an exact-scan arm times a fixed random subset of the queries, the same for every dataset
+EXACT_QUERIES = (
+    200  # PREREG section 3: an exact-scan arm times a fixed random subset of the queries, the same for every dataset
+)
 EXACT_WARM = 20  # and warms with the first 20 of that subset
 
 
@@ -123,10 +125,18 @@ def build_cell(
         return {"arm": arm, "dataset": ds_id, "skipped": eng_cls.COPY_NOTE}
     sdir = store.store_dir(store_root, arm, ds_id)
     if store.read_meta(sdir) is not None:
-        raise FileExistsError(f"{sdir} holds a built store ({store.META}); a store is not rebuilt in place, remove the folder to build it again")
+        raise FileExistsError(
+            f"{sdir} holds a built store ({store.META}); a store is not rebuilt in place, remove the folder to build it again"
+        )
     shutil.rmtree(sdir, ignore_errors=True)  # a folder with no record is the leftover of a build that did not finish
     ds = datasets.load_dataset(
-        ds_id, data_root, n_base=n_base, n_queries=n_queries, smoke_base_file=smoke_base, smoke_query_file=smoke_query, verify_sha=verify_sha
+        ds_id,
+        data_root,
+        n_base=n_base,
+        n_queries=n_queries,
+        smoke_base_file=smoke_base,
+        smoke_query_file=smoke_query,
+        verify_sha=verify_sha,
     )
     path = os.path.join(sdir, store.DB)
     cfg = Config(
@@ -147,7 +157,11 @@ def build_cell(
         engine.load(ds.base)
         engine.build_index()
         n_stored = engine.row_count()
-        fields = {k: v for k, v in engine.row_fields().items() if k in ("engine_version", "engine_backend", "durability_class_engine", "durability_readback")}
+        fields = {
+            k: v
+            for k, v in engine.row_fields().items()
+            if k in ("engine_version", "engine_backend", "durability_class_engine", "durability_readback")
+        }
     finally:
         engine.close()
     build_s = time.perf_counter() - t0
@@ -217,11 +231,22 @@ def run_cell(
         eng_cls = ENGINES[arm]
         eng_cls.check_metric(spec.engine_metric)
         ds = datasets.load_dataset(
-            ds_id, data_root, n_base=n_base, n_queries=n_queries, smoke_base_file=smoke_base, smoke_query_file=smoke_query, verify_sha=verify_sha
+            ds_id,
+            data_root,
+            n_base=n_base,
+            n_queries=n_queries,
+            smoke_base_file=smoke_base,
+            smoke_query_file=smoke_query,
+            verify_sha=verify_sha,
         )
         if eng_cls.breadth_kind is None and not smoke_base and not n_base:
             idx = exact_scan_subset(len(ds.queries), ds_id)
-            row["query_subset"] = {"of": len(ds.queries), "count": len(idx), "warm": min(EXACT_WARM, len(idx)), "seed": SEED}
+            row["query_subset"] = {
+                "of": len(ds.queries),
+                "count": len(idx),
+                "warm": min(EXACT_WARM, len(idx)),
+                "seed": SEED,
+            }
             ds = dataclasses.replace(ds, queries=ds.queries[idx], gt_ids=ds.gt_ids[idx], gt_scores=ds.gt_scores[idx])
         row.update({"n": ds.n_base, "n_queries": len(ds.queries), "gt_source": ds.gt_source, "files": ds.files})
         cfg = Config(
@@ -245,7 +270,9 @@ def run_cell(
             engine.build_index()
             row.update({"ingest_s": engine.ingest_s, "index_s": engine.index_s})
         else:
-            row["store_phase"] = "measure"  # the build was an earlier claim (store.py): its times are recorded, not measured here
+            row["store_phase"] = (
+                "measure"  # the build was an earlier claim (store.py): its times are recorded, not measured here
+            )
             if eng_cls.COPY_KIND is None:
                 raise store.StoreError(f"{arm} has no store copy, so its cell is one claim: {eng_cls.COPY_NOTE}")
             sdir = store.store_dir(store_root, arm, ds_id)
@@ -258,7 +285,9 @@ def run_cell(
             engine = eng_cls(cfg)
             engine.open(existing=True)
             if engine.row_count() != meta["n"]:
-                raise store.StoreError(f"{sdir}: the engine reads back {engine.row_count()} vectors from the copy, the build stored {meta['n']}")
+                raise store.StoreError(
+                    f"{sdir}: the engine reads back {engine.row_count()} vectors from the copy, the build stored {meta['n']}"
+                )
             engine.ingest_s, engine.index_s = meta["ingest_s"], meta["index_s"]
             row.update(
                 {
@@ -289,13 +318,17 @@ def run_cell(
         else:
             known = load_oppoints(oppoints_path).get(cell)
             if not known:
-                raise RuntimeError(f"no operating point stored for {cell}; run the first run of the cell with --calibrate or --calibrate-if-missing")
+                raise RuntimeError(
+                    f"no operating point stored for {cell}; run the first run of the cell with --calibrate or --calibrate-if-missing"
+                )
             point = known
         row["operating_breadth"] = point["breadth"]
         row["calibration_tried"] = point["tried"] or None
         if engine.breadth_kind is not None:
             engine.set_breadth(point["breadth"])
-        run_search_pass(engine, ds.queries[: row["query_subset"]["warm"]] if "query_subset" in row else ds.queries)  # warm pass, untimed
+        run_search_pass(
+            engine, ds.queries[: row["query_subset"]["warm"]] if "query_subset" in row else ds.queries
+        )  # warm pass, untimed
         t0 = time.perf_counter()
         ids, secs = run_search_pass(engine, ds.queries)
         wall = time.perf_counter() - t0
@@ -304,7 +337,9 @@ def run_cell(
         row.update(scoring.latency_summary(secs))
         row["qps"] = len(ds.queries) / wall
         row["recall10"] = rec
-        row["outcome"] = ("reached" if rec >= scoring.TARGET else "not reached") if point["outcome"] == "reached" else "not reached"
+        row["outcome"] = (
+            ("reached" if rec >= scoring.TARGET else "not reached") if point["outcome"] == "reached" else "not reached"
+        )
         row["best_recall10"] = point["recall"] if point["outcome"] != "reached" else rec
         row.update(engine.row_fields())
     except CannotExpress as e:
@@ -322,7 +357,9 @@ def run_cell(
             except Exception as e:
                 row["close_error"] = f"{type(e).__name__}: {e}"
         if store_root is not None:
-            shutil.rmtree(os.path.join(workdir, f"measure-{run_id}"), ignore_errors=True)  # the copy of the store is this run's own
+            shutil.rmtree(
+                os.path.join(workdir, f"measure-{run_id}"), ignore_errors=True
+            )  # the copy of the store is this run's own
         containers.sweep_dead_owners()  # also what this cell's own close missed, once its process is the only owner left to judge
         row["ended_at"] = time.time()
         row["container_peak_mib"] = (

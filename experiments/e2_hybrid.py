@@ -229,7 +229,9 @@ class ArcadeE2:
     def index_readback(self):
         """The index kinds the engine built (CAMPAIGN 7 row 68), asked after build() and outside
         every timer; the lane puts it on the row as `index_kinds`."""
-        return bench_common.arcadedb_index_readback(lambda: self.db.query("sql", "SELECT FROM schema:indexes").to_list())
+        return bench_common.arcadedb_index_readback(
+            lambda: self.db.query("sql", "SELECT FROM schema:indexes").to_list()
+        )
 
     # WHAT THE TIMED TRANSACTION HOLDS (DECISIONS #118): the vector search, the
     # hop, and the update, all inside one transaction.
@@ -285,7 +287,9 @@ class ArcadeE2:
         # 0.97x -- keeping the log on is free at this scale, inside the noise.
         # So the asymmetry bought nothing and is not worth having; when a knob
         # moves only our own engine, take the setting that does not flatter us.
-        with db.graph_batch(batch_size=BATCH, expected_edge_count=len(edges), bidirectional=True, commit_every=BATCH, use_wal=True) as b:
+        with db.graph_batch(
+            batch_size=BATCH, expected_edge_count=len(edges), bidirectional=True, commit_every=BATCH, use_wal=True
+        ) as b:
             # A JAVA float[], NOT A PYTHON LIST (F116, 2026-09-23). The list
             # crosses JPype element by element; the array crosses once. This
             # is not about which API loads the vertices -- `create_vertices`
@@ -316,7 +320,12 @@ class ArcadeE2:
         db, a = self.db, self._a
         with db.transaction():
             rows = db.query(
-                "sql", "SELECT pid FROM (SELECT expand(vectorNeighbors(?, ?, ?, ?)))", "Product[embedding]", a.to_java_float_array(qvec), K, search_ef()
+                "sql",
+                "SELECT pid FROM (SELECT expand(vectorNeighbors(?, ?, ?, ?)))",
+                "Product[embedding]",
+                a.to_java_float_array(qvec),
+                K,
+                search_ef(),
             ).to_list()
             pids = [int(r["pid"]) for r in rows]
             # BOUND (DECISIONS #116 item 2): every statement of the
@@ -326,7 +335,11 @@ class ArcadeE2:
             # ONE SET-BASED UPDATE, as every other engine sends (PostgreSQL
             # `pid = ANY(%s)`, Neo4j UNWIND, ArangoDB FOR, MongoDB update_many);
             # it was one UPDATE per product until the re-pin (BUGS F131).
-            db.command("sql", "UPDATE Product SET views = views + 1 WHERE pid IN :ids", {"ids": sorted(set(int(p) for p in touched))})
+            db.command(
+                "sql",
+                "UPDATE Product SET views = views + 1 WHERE pid IN :ids",
+                {"ids": sorted(set(int(p) for p in touched))},
+            )
             if crash:
                 raise RuntimeError("injected-crash")  # txn context rolls back
         return len(touched)
@@ -361,12 +374,19 @@ class ArcadeE2:
     # candidate set. That is what published `filtered recall@10` = 0.013
     # against every other engine's 1.000 actually measured -- our query shape,
     # not the engine (BUGS F112).
-    FILTER_MODE = "pre-filter: the candidate set is restricted first and ranked by vector.l2Distance, exact over the candidates"
+    FILTER_MODE = (
+        "pre-filter: the candidate set is restricted first and ranked by vector.l2Distance, exact over the candidates"
+    )
 
     def _vec_topk(self, qvec, k, ef=None):
         ef = search_ef() if ef is None else ef
         rows = self.db.query(
-            "sql", "SELECT pid FROM (SELECT expand(vectorNeighbors(?, ?, ?, ?)))", "Product[embedding]", self._a.to_java_float_array(qvec), k, max(ef, k)
+            "sql",
+            "SELECT pid FROM (SELECT expand(vectorNeighbors(?, ?, ?, ?)))",
+            "Product[embedding]",
+            self._a.to_java_float_array(qvec),
+            k,
+            max(ef, k),
         ).to_list()
         return [int(r["pid"]) for r in rows]
 
@@ -378,13 +398,19 @@ class ArcadeE2:
     def _hop(self, pids):
         if not pids:
             return []
-        rows = self.db.query("sql", "SELECT pid FROM (SELECT expand(out('RELATED')) FROM Product WHERE pid IN :ids)", {"ids": [int(p) for p in pids]}).to_list()
+        rows = self.db.query(
+            "sql",
+            "SELECT pid FROM (SELECT expand(out('RELATED')) FROM Product WHERE pid IN :ids)",
+            {"ids": [int(p) for p in pids]},
+        ).to_list()
         return [int(r["pid"]) for r in rows]
 
     def _docs(self, pids):
         if not pids:
             return []
-        return self.db.query("sql", "SELECT pid, views FROM Product WHERE pid IN :ids", {"ids": [int(p) for p in pids]}).to_list()
+        return self.db.query(
+            "sql", "SELECT pid, views FROM Product WHERE pid IN :ids", {"ids": [int(p) for p in pids]}
+        ).to_list()
 
     def _rank_candidates(self, qvec, cands, k):
         if not cands:
@@ -431,7 +457,9 @@ class ArcadeE2Server(ArcadeE2):
     TXN_SCOPE = "whole"
 
     def __init__(self):
-        self.durability = bench_common.at_class(bench_common.DURABILITY_ARCADEDB) + bench_common.ARCADE_SERVER_DURABILITY_NOTE
+        self.durability = (
+            bench_common.at_class(bench_common.DURABILITY_ARCADEDB) + bench_common.ARCADE_SERVER_DURABILITY_NOTE
+        )
         import lean_http
 
         self.rq = lean_http.Session()
@@ -485,7 +513,14 @@ class ArcadeE2Server(ArcadeE2):
         def lines():
             for i in range(len(vecs)):
                 yield json.dumps(
-                    {"@type": "vertex", "@class": "Product", "@id": f"p{i}", "pid": i, "views": 0, "embedding": np.asarray(vecs[i], dtype=np.float32).tolist()}
+                    {
+                        "@type": "vertex",
+                        "@class": "Product",
+                        "@id": f"p{i}",
+                        "pid": i,
+                        "views": 0,
+                        "embedding": np.asarray(vecs[i], dtype=np.float32).tolist(),
+                    }
                 )
             for sidx, didx in edges:
                 yield json.dumps({"@type": "edge", "@class": "RELATED", "@from": f"p{sidx}", "@to": f"p{didx}"})
@@ -501,12 +536,17 @@ class ArcadeE2Server(ArcadeE2):
                 yield ("\n".join(buf) + "\n").encode()
 
         r = self.rq.post(
-            f"{self.base}/batch/bench?wal=true&expectedEdgeCount={len(edges)}", data=body(), headers={"Content-Type": "application/x-ndjson"}, timeout=36000
+            f"{self.base}/batch/bench?wal=true&expectedEdgeCount={len(edges)}",
+            data=body(),
+            headers={"Content-Type": "application/x-ndjson"},
+            timeout=36000,
         )
         r.raise_for_status()
         res = r.json()
         if res.get("verticesCreated") != len(vecs) or res.get("edgesCreated") != len(edges):
-            raise RuntimeError(f"/batch loaded {res.get('verticesCreated')} products and {res.get('edgesCreated')} edges of {len(vecs)} and {len(edges)}")
+            raise RuntimeError(
+                f"/batch loaded {res.get('verticesCreated')} products and {res.get('edgesCreated')} edges of {len(vecs)} and {len(edges)}"
+            )
         with bench_common.index_timer(self):
             self._post(
                 "command",
@@ -528,15 +568,24 @@ class ArcadeE2Server(ArcadeE2):
                 sid=sid,
             )
             pids = [int(r["pid"]) for r in rows]
-            rel = self._post("query", "SELECT expand(out('RELATED')) FROM Product WHERE pid = :p", {"p": pids[0]}, sid=sid)
+            rel = self._post(
+                "query", "SELECT expand(out('RELATED')) FROM Product WHERE pid = :p", {"p": pids[0]}, sid=sid
+            )
             touched = pids[:3] + [int(r["pid"]) for r in rel[:3]]
             # ONE REQUEST for the update, as every other engine sends one
             # set-based statement; it was one HTTP round trip per product (up
             # to six) until the re-pin (BUGS F131).
-            self._post("command", "UPDATE Product SET views = views + 1 WHERE pid IN :ids", {"ids": sorted(set(int(p) for p in touched))}, sid=sid)
+            self._post(
+                "command",
+                "UPDATE Product SET views = views + 1 WHERE pid IN :ids",
+                {"ids": sorted(set(int(p) for p in touched))},
+                sid=sid,
+            )
             if crash:
                 raise RuntimeError("injected-crash")
-            self.rq.post(f"{self.base}/commit/bench", headers={"arcadedb-session-id": sid}, timeout=60).raise_for_status()
+            self.rq.post(
+                f"{self.base}/commit/bench", headers={"arcadedb-session-id": sid}, timeout=60
+            ).raise_for_status()
         except Exception:
             try:
                 self.rq.post(f"{self.base}/rollback/bench", headers={"arcadedb-session-id": sid}, timeout=60)
@@ -562,7 +611,11 @@ class ArcadeE2Server(ArcadeE2):
     def _hop(self, pids):
         if not pids:
             return []
-        rows = self._post("query", "SELECT pid FROM (SELECT expand(out('RELATED')) FROM Product WHERE pid IN :ids)", {"ids": [int(p) for p in pids]})
+        rows = self._post(
+            "query",
+            "SELECT pid FROM (SELECT expand(out('RELATED')) FROM Product WHERE pid IN :ids)",
+            {"ids": [int(p) for p in pids]},
+        )
         return [int(r["pid"]) for r in rows]
 
     def _docs(self, pids):
@@ -648,7 +701,10 @@ class SurrealE2:
             # returns per-statement errors in the payload instead of raising.
             # That is exactly what happened: all SurrealDB writes were no-ops
             # and total_views() honestly reported 0 for five campaigns.
-            rows = [{"id": i, "pid": i, "views": 0, "embedding": vecs[i].tolist()} for i in range(s, min(s + BATCH, len(vecs)))]
+            rows = [
+                {"id": i, "pid": i, "views": 0, "embedding": vecs[i].tolist()}
+                for i in range(s, min(s + BATCH, len(vecs)))
+            ]
             self.db.insert("product", rows)
         # Bulk relation insert, not RELATE statements: on the graph lane 5,000
         # RELATEs over the wire took 34.6 s against 0.6 s for one
@@ -657,10 +713,16 @@ class SurrealE2:
         from surrealdb import RecordID
 
         for s in range(0, len(edges), BATCH):
-            self.db.insert("related", [{"in": RecordID("product", a), "out": RecordID("product", b)} for a, b in edges[s : s + BATCH]], relation=True)
+            self.db.insert(
+                "related",
+                [{"in": RecordID("product", a), "out": RecordID("product", b)} for a, b in edges[s : s + BATCH]],
+                relation=True,
+            )
         if self.SETTLE_HNSW:
             with bench_common.index_timer(self):
-                self.settle = surreal_common.await_hnsw_settled(self.db, "product", "embedding", DIM, log=lambda m: print(m, file=sys.stderr, flush=True))
+                self.settle = surreal_common.await_hnsw_settled(
+                    self.db, "product", "embedding", DIM, log=lambda m: print(m, file=sys.stderr, flush=True)
+                )
 
     # BOUND VALUES (DECISIONS #116 item 2): the query vector as $q, record ids
     # as RecordID objects. K and ef stay in the KNN operator's text, which
@@ -694,7 +756,10 @@ class SurrealE2:
     def _vec_topk(self, qvec, k, ef=None):
         ef = search_ef() if ef is None else ef
         rows = _srows(
-            self.db.query(f"SELECT pid FROM product WHERE embedding <|{int(k)},{int(max(ef, k))}|> $q", {"q": [float(x) for x in qvec]}).execute()[-1]
+            self.db.query(
+                f"SELECT pid FROM product WHERE embedding <|{int(k)},{int(max(ef, k))}|> $q",
+                {"q": [float(x) for x in qvec]},
+            ).execute()[-1]
         )
         return [int(r["pid"]) for r in rows]
 
@@ -708,7 +773,9 @@ class SurrealE2:
         if not pids:
             return []
         out = []
-        for r in _srows(self.db.query("SELECT VALUE ->related->product.pid FROM $ids", {"ids": self._rids(pids)}).execute()[-1]):
+        for r in _srows(
+            self.db.query("SELECT VALUE ->related->product.pid FROM $ids", {"ids": self._rids(pids)}).execute()[-1]
+        ):
             out.extend(r if isinstance(r, list) else [r])
         return [int(x) for x in out if x is not None]
 
@@ -799,7 +866,12 @@ class ArangoE2:
         rel = self.db.create_collection("related", edge=True)
         self.durability = arango_common.durability_readback(self.db, "product")
         for s in range(0, len(vecs), BATCH):
-            prod.import_bulk([{"_key": str(i), "pid": i, "views": 0, "embedding": vecs[i].tolist()} for i in range(s, min(s + BATCH, len(vecs)))])
+            prod.import_bulk(
+                [
+                    {"_key": str(i), "pid": i, "views": 0, "embedding": vecs[i].tolist()}
+                    for i in range(s, min(s + BATCH, len(vecs)))
+                ]
+            )
         for s in range(0, len(edges), BATCH):
             rel.import_bulk([{"_from": f"product/{a}", "_to": f"product/{b}"} for a, b in edges[s : s + BATCH]])
         # THE pid INDEX EVERY OTHER ARM ON THIS LANE HAS (BUGS F98). The timed
@@ -863,11 +935,16 @@ class ArangoE2:
             )
         )
         best = pids[0]
-        rel = list(aql.execute("FOR r IN 1..1 OUTBOUND CONCAT('product/', @b) related RETURN r.pid", bind_vars={"b": str(best)}))
+        rel = list(
+            aql.execute(
+                "FOR r IN 1..1 OUTBOUND CONCAT('product/', @b) related RETURN r.pid", bind_vars={"b": str(best)}
+            )
+        )
         touched = list(pids[:3]) + list(rel[:3])
         txn = self.db.begin_transaction(write=["product"])
         txn.aql.execute(
-            "FOR k IN @keys LET p = DOCUMENT('product', k) UPDATE p WITH {views: p.views + 1} IN product", bind_vars={"keys": [str(p) for p in set(touched)]}
+            "FOR k IN @keys LET p = DOCUMENT('product', k) UPDATE p WITH {views: p.views + 1} IN product",
+            bind_vars={"keys": [str(p) for p in set(touched)]},
         )
         if crash:
             # injected failure inside the transaction -> abort (rollback)
@@ -893,14 +970,20 @@ class ArangoE2:
         return [
             int(x)
             for x in self.db.aql.execute(
-                "FOR p IN @ps FOR r IN 1..1 OUTBOUND CONCAT('product/', p) related RETURN r.pid", bind_vars={"ps": [str(int(p)) for p in pids]}
+                "FOR p IN @ps FOR r IN 1..1 OUTBOUND CONCAT('product/', p) related RETURN r.pid",
+                bind_vars={"ps": [str(int(p)) for p in pids]},
             )
         ]
 
     def _docs(self, pids):
         if not pids:
             return []
-        return list(self.db.aql.execute("FOR p IN product FILTER p.pid IN @ids RETURN {pid: p.pid, views: p.views}", bind_vars={"ids": [int(p) for p in pids]}))
+        return list(
+            self.db.aql.execute(
+                "FOR p IN product FILTER p.pid IN @ids RETURN {pid: p.pid, views: p.views}",
+                bind_vars={"ids": [int(p) for p in pids]},
+            )
+        )
 
     def _rank_candidates(self, qvec, cands, k):
         if not cands:
@@ -972,7 +1055,13 @@ class MongoE2:
         prod = self.db.get_collection("product", write_concern=self._wc)
         rel = self.db.get_collection("related", write_concern=self._wc)
         for s in range(0, len(vecs), BATCH):
-            prod.insert_many([{"_id": i, "pid": i, "views": 0, "embedding": vecs[i].tolist()} for i in range(s, min(s + BATCH, len(vecs)))], ordered=False)
+            prod.insert_many(
+                [
+                    {"_id": i, "pid": i, "views": 0, "embedding": vecs[i].tolist()}
+                    for i in range(s, min(s + BATCH, len(vecs)))
+                ],
+                ordered=False,
+            )
         for s in range(0, len(edges), BATCH):
             rel.insert_many([{"src": a, "dst": b} for a, b in edges[s : s + BATCH]], ordered=False)
         with bench_common.index_timer(self):
@@ -980,7 +1069,9 @@ class MongoE2:
         # `pid` as a filter field so the filtered search is a PRE-filter: the
         # candidate set goes into the index, not around it.
         with bench_common.index_timer(self):
-            mongo_common.create_vector_index(prod, "embedding", DIM, 16, 100, similarity="euclidean", filter_paths=("pid",))
+            mongo_common.create_vector_index(
+                prod, "embedding", DIM, 16, 100, similarity="euclidean", filter_paths=("pid",)
+            )
         mongo_common.wait_queryable(prod)
         self.prod, self.rel = prod, rel
         self.TXN_SCOPE = self._probe_txn_scope()
@@ -1006,17 +1097,38 @@ class MongoE2:
         vec = _try(
             "$vectorSearch",
             [
-                {"$vectorSearch": {"index": mongo_common.VECTOR_INDEX, "path": "embedding", "queryVector": qv, "numCandidates": 10, "limit": 1}},
+                {
+                    "$vectorSearch": {
+                        "index": mongo_common.VECTOR_INDEX,
+                        "path": "embedding",
+                        "queryVector": qv,
+                        "numCandidates": 10,
+                        "limit": 1,
+                    }
+                },
                 {"$project": {"_id": 0, "pid": 1}},
             ],
             self.prod,
         )
-        hop = _try("$lookup", [{"$limit": 1}, {"$lookup": {"from": "related", "localField": "src", "foreignField": "src", "as": "h"}}], self.rel)
+        hop = _try(
+            "$lookup",
+            [{"$limit": 1}, {"$lookup": {"from": "related", "localField": "src", "foreignField": "src", "as": "h"}}],
+            self.rel,
+        )
         glk = _try(
             "$graphLookup",
             [
                 {"$limit": 1},
-                {"$graphLookup": {"from": "related", "startWith": "$dst", "connectFromField": "dst", "connectToField": "src", "as": "p", "maxDepth": 1}},
+                {
+                    "$graphLookup": {
+                        "from": "related",
+                        "startWith": "$dst",
+                        "connectFromField": "dst",
+                        "connectToField": "src",
+                        "as": "p",
+                        "maxDepth": 1,
+                    }
+                },
             ],
             self.rel,
         )
@@ -1028,7 +1140,9 @@ class MongoE2:
         touched = list(pids[:3]) + list(rel[:3])
         with self.cl.start_session() as s:
             with s.start_transaction(write_concern=self._wc):
-                self.db["product"].update_many({"_id": {"$in": sorted({int(p) for p in touched})}}, {"$inc": {"views": 1}}, session=s)
+                self.db["product"].update_many(
+                    {"_id": {"$in": sorted({int(p) for p in touched})}}, {"$inc": {"views": 1}}, session=s
+                )
                 if crash:
                     # Injected failure inside the transaction: leaving the
                     # context by exception aborts it, which is the rollback
@@ -1155,18 +1269,26 @@ class PgAgeE2:
         c.execute("SELECT ag_catalog.drop_graph('e2graph', true) FROM ag_catalog.ag_graph WHERE name = 'e2graph'")
         self.cx.commit()
         c = self._cur()
-        c.execute(f"CREATE TABLE product (pid INTEGER PRIMARY KEY, views INTEGER NOT NULL DEFAULT 0, embedding vector({DIM}))")
-        with c.copy("COPY product (pid, views, embedding) FROM STDIN WITH (FORMAT BINARY)") as cp:  # G3c: 9.1x on this load
+        c.execute(
+            f"CREATE TABLE product (pid INTEGER PRIMARY KEY, views INTEGER NOT NULL DEFAULT 0, embedding vector({DIM}))"
+        )
+        with c.copy(
+            "COPY product (pid, views, embedding) FROM STDIN WITH (FORMAT BINARY)"
+        ) as cp:  # G3c: 9.1x on this load
             cp.set_types(["int4", "int4", "vector"])
             for i in range(len(vecs)):
                 cp.write_row((i, 0, vecs[i]))
         with bench_common.index_timer(self):
-            c.execute("CREATE INDEX ON product USING hnsw (embedding vector_l2_ops) WITH (m = 16, ef_construction = 100)")
+            c.execute(
+                "CREATE INDEX ON product USING hnsw (embedding vector_l2_ops) WITH (m = 16, ef_construction = 100)"
+            )
         c.execute("SELECT create_graph('e2graph')")
         c.execute("SELECT * FROM cypher('e2graph', $$ CREATE (:Product {pid: -1}) $$) AS (v agtype)")
         c.execute("SELECT * FROM cypher('e2graph', $$ MATCH (p:Product {pid: -1}) DELETE p $$) AS (v agtype)")
         with bench_common.index_timer(self):
-            c.execute("""CREATE INDEX ON e2graph."Product" USING btree (ag_catalog.agtype_access_operator(properties, '"pid"'::agtype))""")
+            c.execute(
+                """CREATE INDEX ON e2graph."Product" USING btree (ag_catalog.agtype_access_operator(properties, '"pid"'::agtype))"""
+            )
         for s in range(0, len(vecs), BATCH):
             c.execute(
                 "SELECT * FROM cypher('e2graph', $$ UNWIND $rows AS r CREATE (:Product {pid: r}) $$, %s) AS (v agtype)",
@@ -1177,7 +1299,9 @@ class PgAgeE2:
         # the vertex table per row, which put 150k edges at about 6.4 hours
         # on the laptop; `WHERE id(a) = r.s` builds them in 3.7 minutes. The
         # pid->id map is one MATCH over the 50k vertices.
-        c.execute("SELECT * FROM cypher('e2graph', $$ MATCH (p:Product) RETURN p.pid, id(p) $$) AS (pid agtype, gid agtype)")
+        c.execute(
+            "SELECT * FROM cypher('e2graph', $$ MATCH (p:Product) RETURN p.pid, id(p) $$) AS (pid agtype, gid agtype)"
+        )
         gid = {int(str(r[0])): int(str(r[1])) for r in c.fetchall()}
         for s in range(0, len(edges), BATCH):
             c.execute(
@@ -1194,7 +1318,10 @@ class PgAgeE2:
     def hybrid_op(self, qvec, crash=False, mirror=False):
         c = self._cur()
         c.execute(f"SET LOCAL hnsw.ef_search = {self.applied_ef()}")
-        c.execute("SELECT pid FROM product ORDER BY embedding <-> %s::vector LIMIT %s", ("[" + ",".join("%.9g" % float(x) for x in qvec) + "]", K))
+        c.execute(
+            "SELECT pid FROM product ORDER BY embedding <-> %s::vector LIMIT %s",
+            ("[" + ",".join("%.9g" % float(x) for x in qvec) + "]", K),
+        )
         pids = [int(r[0]) for r in c.fetchall()]
         # WHERE a.pid = x, not {pid: x}: the map form scanned (17 ms), the
         # WHERE form uses the expression index on pid (1.0 ms), same probe.
@@ -1245,7 +1372,9 @@ class PgAgeE2:
         # Reported upstream as apache/age#2582 (2026-09-27): bind the list
         # once a pinned AGE release plans a list parameter as `= ANY`.
         lst = ",".join(str(int(p)) for p in pids)
-        c.execute(f"SELECT * FROM cypher('e2graph', $$ MATCH (a:Product)-[:RELATED]->(b) WHERE a.pid IN [{lst}] RETURN b.pid $$) AS (pid agtype)")
+        c.execute(
+            f"SELECT * FROM cypher('e2graph', $$ MATCH (a:Product)-[:RELATED]->(b) WHERE a.pid IN [{lst}] RETURN b.pid $$) AS (pid agtype)"
+        )
         r = [int(str(x[0])) for x in c.fetchall()]
         self.cx.commit()
         return r
@@ -1263,7 +1392,10 @@ class PgAgeE2:
         if not cands:
             return []
         c = self._cur()
-        c.execute("SELECT pid FROM product WHERE pid = ANY(%s) ORDER BY embedding <-> %s::vector LIMIT %s", (list(int(p) for p in cands), self._v(qvec), k))
+        c.execute(
+            "SELECT pid FROM product WHERE pid = ANY(%s) ORDER BY embedding <-> %s::vector LIMIT %s",
+            (list(int(p) for p in cands), self._v(qvec), k),
+        )
         r = [int(x[0]) for x in c.fetchall()]
         self.cx.commit()
         return r
@@ -1310,7 +1442,10 @@ class Neo4jE2:
                 s.run("UNWIND $rows AS r CREATE (:Product {pid: r.pid, views: 0, embedding: r.e})", rows=rows).consume()
             eb = [{"s": a, "d": b} for a, b in edges]
             for b0 in range(0, len(eb), BATCH):
-                s.run("UNWIND $rows AS r MATCH (a:Product {pid: r.s}), (b:Product {pid: r.d}) CREATE (a)-[:RELATED]->(b)", rows=eb[b0 : b0 + BATCH]).consume()
+                s.run(
+                    "UNWIND $rows AS r MATCH (a:Product {pid: r.s}), (b:Product {pid: r.d}) CREATE (a)-[:RELATED]->(b)",
+                    rows=eb[b0 : b0 + BATCH],
+                ).consume()
             # `vector.quantization.type` set, never left to the default: Neo4j
             # 2026.08.1 to 2026.10.0 build BINARY when the definition names none (re-probed on 2026.10.0, 2026-10-23), which this
             # one did until 2026-10-02 (BUGS F164, DECISIONS #135). Read back.
@@ -1321,13 +1456,19 @@ class Neo4jE2:
                 f"`vector.hnsw.m`: 16, `vector.hnsw.ef_construction`: 100}}}}"
             ).consume()
             s.run("CALL db.awaitIndexes(36000)").consume()
-            cfg = s.run("SHOW VECTOR INDEXES YIELD name, options WHERE name = 'prod_emb' RETURN options.indexConfig AS c").single()["c"]
+            cfg = s.run(
+                "SHOW VECTOR INDEXES YIELD name, options WHERE name = 'prod_emb' RETURN options.indexConfig AS c"
+            ).single()["c"]
             if cfg.get("vector.quantization.type") != "NONE":
-                raise RuntimeError(f"neo4j vector index quantization read back {cfg.get('vector.quantization.type')!r}, not 'NONE' (BUGS F164)")
+                raise RuntimeError(
+                    f"neo4j vector index quantization read back {cfg.get('vector.quantization.type')!r}, not 'NONE' (BUGS F164)"
+                )
             # NONE's own default is 1.0 (2026.08.1, 2026.09.0, 2026.10.0); set and checked so
             # a release that moves it cannot widen the candidate pool unseen.
             if float(cfg.get("vector.default_search_expansion_factor") or 0) != 1.0:
-                raise RuntimeError(f"neo4j vector index search expansion read back {cfg.get('vector.default_search_expansion_factor')!r}, not 1.0")
+                raise RuntimeError(
+                    f"neo4j vector index search expansion read back {cfg.get('vector.default_search_expansion_factor')!r}, not 1.0"
+                )
             self.row_extra = {
                 "neo4j_vector_quantization": cfg.get("vector.quantization.type"),
                 "neo4j_vector_index_config": json.dumps(cfg, sort_keys=True, default=str),
@@ -1345,9 +1486,13 @@ class Neo4jE2:
                     k=K,
                 ).data()
                 pids = [int(h["pid"]) for h in hits]
-                rel = tx.run("MATCH (p:Product {pid: $p})-[:RELATED]->(q) RETURN q.pid AS pid LIMIT 3", p=pids[0]).data()
+                rel = tx.run(
+                    "MATCH (p:Product {pid: $p})-[:RELATED]->(q) RETURN q.pid AS pid LIMIT 3", p=pids[0]
+                ).data()
                 touched = pids[:3] + [int(r["pid"]) for r in rel]
-                tx.run("UNWIND $ps AS p MATCH (n:Product {pid: p}) SET n.views = n.views + 1", ps=list(set(touched))).consume()
+                tx.run(
+                    "UNWIND $ps AS p MATCH (n:Product {pid: p}) SET n.views = n.views + 1", ps=list(set(touched))
+                ).consume()
                 if crash:
                     tx.rollback()
                     raise RuntimeError("injected-crash")
@@ -1373,13 +1518,22 @@ class Neo4jE2:
         if not pids:
             return []
         with self.drv.session() as s:
-            return [int(r["pid"]) for r in s.run("MATCH (p:Product)-[:RELATED]->(q) WHERE p.pid IN $ps RETURN q.pid AS pid", ps=[int(p) for p in pids]).data()]
+            return [
+                int(r["pid"])
+                for r in s.run(
+                    "MATCH (p:Product)-[:RELATED]->(q) WHERE p.pid IN $ps RETURN q.pid AS pid",
+                    ps=[int(p) for p in pids],
+                ).data()
+            ]
 
     def _docs(self, pids):
         if not pids:
             return []
         with self.drv.session() as s:
-            return s.run("MATCH (p:Product) WHERE p.pid IN $ids RETURN p.pid AS pid, p.views AS views", ids=[int(p) for p in pids]).data()
+            return s.run(
+                "MATCH (p:Product) WHERE p.pid IN $ids RETURN p.pid AS pid, p.views AS views",
+                ids=[int(p) for p in pids],
+            ).data()
 
     def _rank_candidates(self, qvec, cands, k):
         if not cands:
@@ -1472,7 +1626,10 @@ class MemgraphE2:
                 s.run("UNWIND $rows AS r CREATE (:Product {pid: r.pid, views: 0, embedding: r.e})", rows=rows).consume()
             eb = [{"s": a, "d": b} for a, b in edges]
             for b0 in range(0, len(eb), BATCH):
-                s.run("UNWIND $rows AS r MATCH (a:Product {pid: r.s}), (b:Product {pid: r.d}) CREATE (a)-[:RELATED]->(b)", rows=eb[b0 : b0 + BATCH]).consume()
+                s.run(
+                    "UNWIND $rows AS r MATCH (a:Product {pid: r.s}), (b:Product {pid: r.d}) CREATE (a)-[:RELATED]->(b)",
+                    rows=eb[b0 : b0 + BATCH],
+                ).consume()
             with bench_common.index_timer(self):
                 s.run(
                     f'CREATE VECTOR INDEX prod_emb ON :Product(embedding) WITH CONFIG {{"dimension": {DIM}, "capacity": {len(vecs)}, "metric": "l2sq"}}'
@@ -1494,9 +1651,13 @@ class MemgraphE2:
                     q=[float(x) for x in qvec],
                 ).data()
                 pids = [int(h["pid"]) for h in hits]
-                rel = tx.run("MATCH (p:Product {pid: $p})-[:RELATED]->(q) RETURN q.pid AS pid LIMIT 3", p=pids[0]).data()
+                rel = tx.run(
+                    "MATCH (p:Product {pid: $p})-[:RELATED]->(q) RETURN q.pid AS pid LIMIT 3", p=pids[0]
+                ).data()
                 touched = pids[:3] + [int(r["pid"]) for r in rel]
-                tx.run("UNWIND $ps AS p MATCH (n:Product {pid: p}) SET n.views = n.views + 1", ps=list(set(touched))).consume()
+                tx.run(
+                    "UNWIND $ps AS p MATCH (n:Product {pid: p}) SET n.views = n.views + 1", ps=list(set(touched))
+                ).consume()
                 if crash:
                     tx.rollback()
                     raise RuntimeError("injected-crash")
@@ -1521,13 +1682,22 @@ class MemgraphE2:
         if not pids:
             return []
         with self.drv.session() as s:
-            return [int(r["pid"]) for r in s.run("MATCH (p:Product)-[:RELATED]->(q) WHERE p.pid IN $ps RETURN q.pid AS pid", ps=[int(p) for p in pids]).data()]
+            return [
+                int(r["pid"])
+                for r in s.run(
+                    "MATCH (p:Product)-[:RELATED]->(q) WHERE p.pid IN $ps RETURN q.pid AS pid",
+                    ps=[int(p) for p in pids],
+                ).data()
+            ]
 
     def _docs(self, pids):
         if not pids:
             return []
         with self.drv.session() as s:
-            return s.run("MATCH (p:Product) WHERE p.pid IN $ids RETURN p.pid AS pid, p.views AS views", ids=[int(p) for p in pids]).data()
+            return s.run(
+                "MATCH (p:Product) WHERE p.pid IN $ids RETURN p.pid AS pid, p.views AS views",
+                ids=[int(p) for p in pids],
+            ).data()
 
     def _rank_candidates(self, qvec, cands, k):
         if not cands:
@@ -1640,17 +1810,29 @@ class LadybugE2:
         os.unlink(pcsv)
         os.unlink(rcsv)
         with bench_common.index_timer(self):
-            self._rows("CALL CREATE_VECTOR_INDEX('Product', 'prod_emb', 'embedding', mu := 16, ml := 32, efc := 100, metric := 'l2')")
+            self._rows(
+                "CALL CREATE_VECTOR_INDEX('Product', 'prod_emb', 'embedding', mu := 16, ml := 32, efc := 100, metric := 'l2')"
+            )
 
     _TOPK = "CALL QUERY_VECTOR_INDEX('Product', 'prod_emb', $q, $k, efs := __EFS__) RETURN node.pid AS pid ORDER BY distance"
 
     def hybrid_op(self, qvec, crash=False, mirror=False):
         self._rows("BEGIN TRANSACTION")
         try:
-            pids = [int(r[0]) for r in self._rows(self._TOPK.replace("__EFS__", str(search_ef())), {"q": [float(x) for x in qvec], "k": K})]
-            rel = self._rows("MATCH (p:Product)-[:RELATED]->(r:Product) WHERE p.pid = $p RETURN r.pid LIMIT 3", {"p": pids[0]})
+            pids = [
+                int(r[0])
+                for r in self._rows(
+                    self._TOPK.replace("__EFS__", str(search_ef())), {"q": [float(x) for x in qvec], "k": K}
+                )
+            ]
+            rel = self._rows(
+                "MATCH (p:Product)-[:RELATED]->(r:Product) WHERE p.pid = $p RETURN r.pid LIMIT 3", {"p": pids[0]}
+            )
             touched = pids[:3] + [int(r[0]) for r in rel]
-            self._rows("UNWIND $ps AS p MATCH (n:Product) WHERE n.pid = p SET n.views = n.views + 1", {"ps": list(set(touched))})
+            self._rows(
+                "UNWIND $ps AS p MATCH (n:Product) WHERE n.pid = p SET n.views = n.views + 1",
+                {"ps": list(set(touched))},
+            )
             if crash:
                 self._rows("ROLLBACK")
                 raise RuntimeError("injected-crash")
@@ -1669,19 +1851,32 @@ class LadybugE2:
     def _vec_topk(self, qvec, k, ef=None):
         ef = search_ef() if ef is None else ef
         # efs is the lane's search breadth (search_ef), put into the text; the harness asks at most k = 10.
-        return [int(r[0]) for r in self._rows(self._TOPK.replace("__EFS__", str(int(max(ef, k)))), {"q": [float(x) for x in qvec], "k": k})]
+        return [
+            int(r[0])
+            for r in self._rows(
+                self._TOPK.replace("__EFS__", str(int(max(ef, k)))), {"q": [float(x) for x in qvec], "k": k}
+            )
+        ]
 
     def _hop(self, pids):
         if not pids:
             return []
-        return [int(r[0]) for r in self._rows("MATCH (p:Product)-[:RELATED]->(q:Product) WHERE p.pid IN $ps RETURN q.pid", {"ps": [int(p) for p in pids]})]
+        return [
+            int(r[0])
+            for r in self._rows(
+                "MATCH (p:Product)-[:RELATED]->(q:Product) WHERE p.pid IN $ps RETURN q.pid",
+                {"ps": [int(p) for p in pids]},
+            )
+        ]
 
     def _docs(self, pids):
         if not pids:
             return []
         return [
             {"pid": int(r[0]), "views": int(r[1])}
-            for r in self._rows("MATCH (p:Product) WHERE p.pid IN $ids RETURN p.pid, p.views", {"ids": [int(p) for p in pids]})
+            for r in self._rows(
+                "MATCH (p:Product) WHERE p.pid IN $ids RETURN p.pid, p.views", {"ids": [int(p) for p in pids]}
+            )
         ]
 
     def _rank_candidates(self, qvec, cands, k):
@@ -1750,7 +1945,11 @@ class DuckE2:
         self.cx.execute("INSTALL duckpgq FROM community; LOAD duckpgq;")
         bench_common.duckpgq_enable(self.cx)
         self.cx.execute("SET hnsw_enable_experimental_persistence=true;")
-        ext = dict(self.cx.execute("SELECT extension_name, extension_version FROM duckdb_extensions() WHERE extension_name IN ('vss', 'duckpgq')").fetchall())
+        ext = dict(
+            self.cx.execute(
+                "SELECT extension_name, extension_version FROM duckdb_extensions() WHERE extension_name IN ('vss', 'duckpgq')"
+            ).fetchall()
+        )
         self.version = f"duckdb:{duckdb.__version__} + vss:{ext.get('vss', '?')} + duckpgq:{ext.get('duckpgq', '?')}"
         self.durability = bench_common.DURABILITY_DUCKDB
         # `duckdb_threads` and the VSS persistence flag are the ENGINE's answers
@@ -1765,15 +1964,24 @@ class DuckE2:
         import pyarrow as pa
 
         flat = pa.array(vecs.astype("float32").reshape(-1), type=pa.float32())
-        tbl = pa.table({"pid": pa.array(range(len(vecs)), type=pa.int64()), "emb": pa.FixedSizeListArray.from_arrays(flat, DIM)})
+        tbl = pa.table(
+            {"pid": pa.array(range(len(vecs)), type=pa.int64()), "emb": pa.FixedSizeListArray.from_arrays(flat, DIM)}
+        )
         bench_common.duckdb_drain(self.cx)
         self.cx.register("src", tbl)
-        self.cx.execute(f"CREATE TABLE product AS SELECT pid, 0::INTEGER AS views, emb::FLOAT[{DIM}] AS embedding FROM src")
+        self.cx.execute(
+            f"CREATE TABLE product AS SELECT pid, 0::INTEGER AS views, emb::FLOAT[{DIM}] AS embedding FROM src"
+        )
         self.cx.unregister("src")
         # The primary key as an index over the loaded rows: the point reads and
         # the update find a product by pid.
         self.cx.execute("CREATE UNIQUE INDEX product_pid ON product (pid)")
-        etbl = pa.table({"src": pa.array([a for a, _ in edges], type=pa.int64()), "dst": pa.array([b for _, b in edges], type=pa.int64())})
+        etbl = pa.table(
+            {
+                "src": pa.array([a for a, _ in edges], type=pa.int64()),
+                "dst": pa.array([b for _, b in edges], type=pa.int64()),
+            }
+        )
         bench_common.duckdb_drain(self.cx)
         self.cx.register("esrc", etbl)
         self.cx.execute("CREATE TABLE related AS SELECT src, dst FROM esrc")
@@ -1784,7 +1992,9 @@ class DuckE2:
             "LABEL rel)"
         )
         with bench_common.index_timer(self):
-            self.cx.execute("CREATE INDEX prod_emb ON product USING HNSW (embedding) WITH (metric = 'l2sq', M = 16, ef_construction = 100)")
+            self.cx.execute(
+                "CREATE INDEX prod_emb ON product USING HNSW (embedding) WITH (metric = 'l2sq', M = 16, ef_construction = 100)"
+            )
         self.cx.execute(f"SET hnsw_ef_search = {search_ef()}")
 
     _TOPK = f"SELECT pid FROM product ORDER BY array_distance(embedding, ?::FLOAT[{DIM}]) LIMIT ?"
@@ -1801,7 +2011,9 @@ class DuckE2:
             pids = [int(r[0]) for r in self.cx.execute(self._TOPK, [[float(x) for x in qvec], K]).fetchall()]
             rel = self.cx.execute(self._hop_sql([pids[0]]) + " LIMIT 3").fetchall()
             touched = pids[:3] + [int(r[0]) for r in rel]
-            self.cx.execute("UPDATE product SET views = views + 1 WHERE pid IN (SELECT unnest(?::BIGINT[]))", [list(set(touched))])
+            self.cx.execute(
+                "UPDATE product SET views = views + 1 WHERE pid IN (SELECT unnest(?::BIGINT[]))", [list(set(touched))]
+            )
             if crash:
                 self.cx.execute("ROLLBACK")
                 raise RuntimeError("injected-crash")
@@ -1830,7 +2042,9 @@ class DuckE2:
             return []
         return [
             {"pid": int(r[0]), "views": int(r[1])}
-            for r in self.cx.execute("SELECT pid, views FROM product WHERE pid IN (SELECT unnest(?::BIGINT[]))", [[int(p) for p in pids]]).fetchall()
+            for r in self.cx.execute(
+                "SELECT pid, views FROM product WHERE pid IN (SELECT unnest(?::BIGINT[]))", [[int(p) for p in pids]]
+            ).fetchall()
         ]
 
     def _rank_candidates(self, qvec, cands, k):
@@ -1913,24 +2127,34 @@ class ComposedE2:
         from qdrant_client import models as qm
 
         self.qc.create_collection(
-            "product", vectors_config=qm.VectorParams(size=DIM, distance=qm.Distance.EUCLID, hnsw_config=qm.HnswConfigDiff(m=16, ef_construct=100))
+            "product",
+            vectors_config=qm.VectorParams(
+                size=DIM, distance=qm.Distance.EUCLID, hnsw_config=qm.HnswConfigDiff(m=16, ef_construct=100)
+            ),
         )
         for s in range(0, len(vecs), BATCH):
             n = min(BATCH, len(vecs) - s)
             self.qc.upsert(
                 "product",
                 points=qm.Batch(
-                    ids=list(range(s, s + n)), vectors=[vecs[s + j].tolist() for j in range(n)], payloads=[{"pid": s + j, "views": 0} for j in range(n)]
+                    ids=list(range(s, s + n)),
+                    vectors=[vecs[s + j].tolist() for j in range(n)],
+                    payloads=[{"pid": s + j, "views": 0} for j in range(n)],
                 ),
             )
         with self.neo.session() as s2:
             s2.run("CREATE CONSTRAINT IF NOT EXISTS FOR (p:Product) REQUIRE p.pid IS UNIQUE").consume()
             batch = [{"pid": i, "views": 0} for i in range(len(vecs))]
             for s in range(0, len(batch), BATCH):
-                s2.run("UNWIND $rows AS r CREATE (:Product {pid: r.pid, views: r.views})", rows=batch[s : s + BATCH]).consume()
+                s2.run(
+                    "UNWIND $rows AS r CREATE (:Product {pid: r.pid, views: r.views})", rows=batch[s : s + BATCH]
+                ).consume()
             eb = [{"s": a, "d": b} for a, b in edges]
             for s in range(0, len(eb), BATCH):
-                s2.run("UNWIND $rows AS r MATCH (a:Product {pid: r.s}), (b:Product {pid: r.d}) CREATE (a)-[:RELATED]->(b)", rows=eb[s : s + BATCH]).consume()
+                s2.run(
+                    "UNWIND $rows AS r MATCH (a:Product {pid: r.s}), (b:Product {pid: r.d}) CREATE (a)-[:RELATED]->(b)",
+                    rows=eb[s : s + BATCH],
+                ).consume()
         # THE VECTOR HALF'S INDEXES, SETTLED INSIDE THE BUILD. The payload index
         # the candidate filter reads, then green status, which Qdrant reaches
         # when its optimizer has finished indexing (the dense lane's settle).
@@ -1953,7 +2177,9 @@ class ComposedE2:
         write it always had, and only the atomicity path mirrors."""
         from qdrant_client import models as qm
 
-        hits = self.qc.query_points("product", query=qvec.tolist(), search_params=qm.SearchParams(hnsw_ef=search_ef()), limit=K).points
+        hits = self.qc.query_points(
+            "product", query=qvec.tolist(), search_params=qm.SearchParams(hnsw_ef=search_ef()), limit=K
+        ).points
         pids = [int(h.payload["pid"]) for h in hits]
         with self.neo.session() as s:
             rel = s.run("MATCH (p:Product {pid: $p})-[:RELATED]->(q) RETURN q.pid AS pid LIMIT 3", p=pids[0]).data()
@@ -1966,7 +2192,11 @@ class ComposedE2:
             # two ops adds 2 to the sum but only 1 to the flag count. The two
             # sides therefore diverged even with no crash and no tearing, so
             # their difference could never have evidenced tornness.
-            newv = s.run("MATCH (n:Product) WHERE n.pid IN $ps RETURN n.pid AS pid, n.views AS v", ps=tp).data() if mirror else None
+            newv = (
+                s.run("MATCH (n:Product) WHERE n.pid IN $ps RETURN n.pid AS pid, n.views AS v", ps=tp).data()
+                if mirror
+                else None
+            )
         if crash:
             raise RuntimeError("injected-crash")  # neo4j write done, qdrant skipped
         if mirror:
@@ -1987,20 +2217,31 @@ class ComposedE2:
         ef = search_ef() if ef is None else ef
         from qdrant_client import models as qm
 
-        hits = self.qc.query_points("product", query=list(map(float, qvec)), limit=k, search_params=qm.SearchParams(hnsw_ef=max(ef, k))).points
+        hits = self.qc.query_points(
+            "product", query=list(map(float, qvec)), limit=k, search_params=qm.SearchParams(hnsw_ef=max(ef, k))
+        ).points
         return [int(h.payload["pid"]) for h in hits]
 
     def _hop(self, pids):
         if not pids:
             return []
         with self.neo.session() as s:
-            return [int(r["pid"]) for r in s.run("MATCH (p:Product)-[:RELATED]->(q) WHERE p.pid IN $ps RETURN q.pid AS pid", ps=[int(p) for p in pids]).data()]
+            return [
+                int(r["pid"])
+                for r in s.run(
+                    "MATCH (p:Product)-[:RELATED]->(q) WHERE p.pid IN $ps RETURN q.pid AS pid",
+                    ps=[int(p) for p in pids],
+                ).data()
+            ]
 
     def _docs(self, pids):
         if not pids:
             return []
         with self.neo.session() as s:
-            return s.run("MATCH (p:Product) WHERE p.pid IN $ids RETURN p.pid AS pid, p.views AS views", ids=[int(p) for p in pids]).data()
+            return s.run(
+                "MATCH (p:Product) WHERE p.pid IN $ids RETURN p.pid AS pid, p.views AS views",
+                ids=[int(p) for p in pids],
+            ).data()
 
     def _rank_candidates(self, qvec, cands, k):
         if not cands:
@@ -2008,7 +2249,13 @@ class ComposedE2:
         from qdrant_client import models as qm
 
         flt = qm.Filter(must=[qm.FieldCondition(key="pid", match=qm.MatchAny(any=[int(p) for p in cands]))])
-        hits = self.qc.query_points("product", query=list(map(float, qvec)), query_filter=flt, limit=k, search_params=qm.SearchParams(hnsw_ef=100)).points
+        hits = self.qc.query_points(
+            "product",
+            query=list(map(float, qvec)),
+            query_filter=flt,
+            limit=k,
+            search_params=qm.SearchParams(hnsw_ef=100),
+        ).points
         return [int(h.payload["pid"]) for h in hits]
 
     def total_views(self):
@@ -2029,7 +2276,11 @@ class ComposedE2:
             if offset is None:
                 break
         disagree = [p for p in set(neo) | set(qd) if neo.get(p, 0) != qd.get(p, 0)]
-        return {"neo4j_view_sum": sum(neo.values()), "qdrant_view_sum": sum(qd.values()), "disagreeing_products": len(disagree)}
+        return {
+            "neo4j_view_sum": sum(neo.values()),
+            "qdrant_view_sum": sum(qd.values()),
+            "disagreeing_products": len(disagree),
+        }
 
     def close(self):
         self.neo.close()
@@ -2106,7 +2357,9 @@ class ComposedEmbeddedE2:
     # SUPERSEDED 2026-10-25 (the E2 recall rule, RECALL_TARGET at the top of this file): the target is the dense lane's 0.95 at both tiers, not the
     # dry run's 0.77 and 0.405, which were ArcadeDB at ef 100 and not an operating point anyone would run. The ladder reaches the 500k rung (1200).
     RECALL_TARGETS = {"e2": RECALL_TARGET, "e2_500k": RECALL_TARGET}
-    RECALL_TARGET_SOURCE = "E2 recall rule 2026-10-25: recall@10 >= 0.95, the dense lane's headline target (FAIRNESS F7)"
+    RECALL_TARGET_SOURCE = (
+        "E2 recall rule 2026-10-25: recall@10 >= 0.95, the dense lane's headline target (FAIRNESS F7)"
+    )
     LANCE_EF_LADDER = (100, 125, 150, 200, 250, 300, 400, 600, 800, 1000, 1200, 1600, 2400, 3200)
     CALIBRATION_QUERIES = 200
     FILTER_MODE = "cross-store pre-filter: the candidate ids are read from LadybugDB and pasted into LanceDB's `where` (prefilter), which ranks them"
@@ -2155,7 +2408,10 @@ class ComposedEmbeddedE2:
         # graph store's commit, which has no setting; LanceDB is never written
         # in an operation and never syncs. The SQLite half leads, because it
         # is the half the cell's class changes.
-        self.durability = sqlite_durability + "; LadybugDB graph copy committed in its own transaction, no setting; LanceDB read-only here, never syncs"
+        self.durability = (
+            sqlite_durability
+            + "; LadybugDB graph copy committed in its own transaction, no setting; LanceDB read-only here, never syncs"
+        )
         self.row_extra = {"ladybug_threads": int(got), "ladybug_buffer_pool_mib": (pool >> 20) if pool else None}
 
     def _lb(self, text, params=None):
@@ -2187,7 +2443,10 @@ class ComposedEmbeddedE2:
         # and cross-model arms load).
         self._lb("CREATE NODE TABLE Product(pid INT64, views INT64, PRIMARY KEY(pid))")
         self._lb("CREATE REL TABLE RELATED(FROM Product TO Product)")
-        pcsv, rcsv = bench_common.workdir_path("e2_composed_products.csv"), bench_common.workdir_path("e2_composed_related.csv")
+        pcsv, rcsv = (
+            bench_common.workdir_path("e2_composed_products.csv"),
+            bench_common.workdir_path("e2_composed_related.csv"),
+        )
         with open(pcsv, "w", newline="") as f:
             w = _csv.writer(f)
             for i in range(n):
@@ -2206,11 +2465,16 @@ class ComposedEmbeddedE2:
         # times its Qdrant payload index and the wait for green.
         flat = pa.array(vecs.astype("float32").reshape(-1), type=pa.float32())
         self.tbl = self.lance.create_table(
-            "product", pa.table({"pid": pa.array(range(n), type=pa.int64()), "vector": pa.FixedSizeListArray.from_arrays(flat, DIM)})
+            "product",
+            pa.table(
+                {"pid": pa.array(range(n), type=pa.int64()), "vector": pa.FixedSizeListArray.from_arrays(flat, DIM)}
+            ),
         )
         with bench_common.index_timer(self):
             self.tbl.create_scalar_index("pid", index_type="BTREE")
-            self.tbl.create_index(metric="l2", index_type=self.LANCE_INDEX_TYPE, m=self.LANCE_M, ef_construction=self.LANCE_EFC)
+            self.tbl.create_index(
+                metric="l2", index_type=self.LANCE_INDEX_TYPE, m=self.LANCE_M, ef_construction=self.LANCE_EFC
+            )
             self._calibrate_ef(vecs)
         # Read back once the index exists; the lane's main copies `row_extra` onto the row after the build.
         self.row_extra = {**self.row_extra, **self._lance_index_readback()}
@@ -2221,7 +2485,11 @@ class ComposedEmbeddedE2:
         t0 = time.perf_counter()
         scale = "e2_500k" if len(vecs) >= SCALE_PRODUCTS["e2_500k"] else "e2"
         env = os.environ.get("BENCH_E2_RECALL_TARGET")
-        target, source = (float(env), "env BENCH_E2_RECALL_TARGET") if env else (self.RECALL_TARGETS[scale], self.RECALL_TARGET_SOURCE)
+        target, source = (
+            (float(env), "env BENCH_E2_RECALL_TARGET")
+            if env
+            else (self.RECALL_TARGETS[scale], self.RECALL_TARGET_SOURCE)
+        )
         rng = np.random.default_rng(SEED + 11)
         held = rng.standard_normal((self.CALIBRATION_QUERIES, DIM)).astype(np.float32)
         held /= np.maximum(np.linalg.norm(held, axis=1, keepdims=True), 1e-12)
@@ -2262,7 +2530,10 @@ class ComposedEmbeddedE2:
             raise RuntimeError(
                 f"lancedb vector index type read back {applied!r}, not {self.LANCE_INDEX_TYPE!r}: the row would record fp32 for a different index (BUGS F164)"
             )
-        return {"lancedb_index_type": applied, "lancedb_index_details": json.dumps(getattr(ix[0], "index_details", None), sort_keys=True, default=str)}
+        return {
+            "lancedb_index_type": applied,
+            "lancedb_index_details": json.dumps(getattr(ix[0], "index_details", None), sort_keys=True, default=str),
+        }
 
     def _search(self, qvec, k, where=None):
         q = self.tbl.search([float(x) for x in qvec]).metric("l2").select(["pid"]).limit(k)
@@ -2279,7 +2550,9 @@ class ComposedEmbeddedE2:
         increment in each store), so the timed and atomicity paths are the
         same code."""
         pids = self._search(qvec, K)
-        rel = self._lb("MATCH (p:Product)-[:RELATED]->(r:Product) WHERE p.pid = $p RETURN r.pid LIMIT 3", {"p": pids[0]})
+        rel = self._lb(
+            "MATCH (p:Product)-[:RELATED]->(r:Product) WHERE p.pid = $p RETURN r.pid LIMIT 3", {"p": pids[0]}
+        )
         touched = pids[:3] + [int(r[0]) for r in rel]
         tp = sorted(set(touched))
         marks = ",".join("?" * len(tp))
@@ -2310,7 +2583,13 @@ class ComposedEmbeddedE2:
     def _hop(self, pids):
         if not pids:
             return []
-        return [int(r[0]) for r in self._lb("MATCH (p:Product)-[:RELATED]->(q:Product) WHERE p.pid IN $ps RETURN q.pid", {"ps": [int(p) for p in pids]})]
+        return [
+            int(r[0])
+            for r in self._lb(
+                "MATCH (p:Product)-[:RELATED]->(q:Product) WHERE p.pid IN $ps RETURN q.pid",
+                {"ps": [int(p) for p in pids]},
+            )
+        ]
 
     def _docs(self, pids):
         if not pids:
@@ -2318,7 +2597,9 @@ class ComposedEmbeddedE2:
         pids = [int(p) for p in pids]
         return [
             {"pid": int(r[0]), "views": int(r[1])}
-            for r in self.sq.execute(f"SELECT pid, views FROM product WHERE pid IN ({','.join('?' * len(pids))})", pids).fetchall()
+            for r in self.sq.execute(
+                f"SELECT pid, views FROM product WHERE pid IN ({','.join('?' * len(pids))})", pids
+            ).fetchall()
         ]
 
     def _rank_candidates(self, qvec, cands, k):
@@ -2335,7 +2616,11 @@ class ComposedEmbeddedE2:
         sq = {int(p): int(v) for p, v in self.sq.execute("SELECT pid, views FROM product WHERE views > 0")}
         lb = {int(r[0]): int(r[1]) for r in self._lb("MATCH (n:Product) WHERE n.views > 0 RETURN n.pid, n.views")}
         disagree = [p for p in set(sq) | set(lb) if sq.get(p, 0) != lb.get(p, 0)]
-        return {"sqlite_view_sum": sum(sq.values()), "ladybug_view_sum": sum(lb.values()), "disagreeing_products": len(disagree)}
+        return {
+            "sqlite_view_sum": sum(sq.values()),
+            "ladybug_view_sum": sum(lb.values()),
+            "disagreeing_products": len(disagree),
+        }
 
     def close(self):
         self.sq.close()
@@ -2438,7 +2723,9 @@ def main():
     if hasattr(b, "index_readback"):
         b.row_extra = {**(getattr(b, "row_extra", None) or {}), **b.index_readback()}
     if hasattr(b, "applied_ef"):
-        out["vector_ef"] = b.applied_ef()  # an arm that calibrates its breadth in the build (LanceDB) or has none (IVF) says so here
+        out["vector_ef"] = (
+            b.applied_ef()
+        )  # an arm that calibrates its breadth in the build (LanceDB) or has none (IVF) says so here
     out.update(getattr(b, "row_extra", None) or {})
     # THE SPLIT (FAIRNESS F14). This lane builds the page's most expensive
     # indexes -- LSM_VECTOR, HNSW, FAISS IVF, a MongoDB vector search index --
@@ -2582,7 +2869,9 @@ def main():
         # DECISIONS #89 as amended: this workload times no query. Its own
         # first operation is a clean composed WRITE, and the cold column the
         # page prints comes from the hybrid cell beside it.
-        out["cold_first_query_na"] = "this workload times an interrupted write, not a query; the cold column comes from the hybrid cell (DECISIONS #89)"
+        out["cold_first_query_na"] = (
+            "this workload times an interrupted write, not a query; the cold column comes from the hybrid cell (DECISIONS #89)"
+        )
         _beat.mark("atomicity-warmup-start", n=warm_clean, trials=trials)
         for q in queries[:warm_clean]:
             b.hybrid_op(q, mirror=True)
@@ -2649,12 +2938,16 @@ def main():
     _v12 = bench_common.instrument_at_least("2026-12")
     with _beat.phase("close"):
         if _v12:
-            _t = time.perf_counter()  # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
+            _t = (
+                time.perf_counter()
+            )  # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
         b.close()
         if _v12:
             out["close_s"] = round(time.perf_counter() - _t, 3)
     if not _v12:
-        out["close_s"] = round(time.perf_counter() - _t, 3)  # 2026-11: read after the mark's exit work, as every earlier row was
+        out["close_s"] = round(
+            time.perf_counter() - _t, 3
+        )  # 2026-11: read after the mark's exit work, as every earlier row was
     # `reconnects` on every SurrealDB row, zero when nothing happened
     # (DECISIONS #91): a dropped connection has to be visible as a number on
     # the row, not as a traceback in a log nobody reads until a cell dies.

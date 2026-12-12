@@ -67,7 +67,12 @@ def scan_file(path):
     import io
 
     lens = []
-    type_year, status_year, topics, doi = collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter()
+    type_year, status_year, topics, doi = (
+        collections.Counter(),
+        collections.Counter(),
+        collections.Counter(),
+        collections.Counter(),
+    )
     cbc_by_ty = {}
     with gzip.open(io.BytesIO(raw), "rb") as g:
         for ln in g:
@@ -86,7 +91,16 @@ def scan_file(path):
             r = dd.doi_registrant(d)
             if r:
                 doi[r] += 1
-    return {"path": path, "sha256": sha, "lens": lens, "type_year": type_year, "status_year": status_year, "topics": topics, "doi": doi, "cbc": cbc_by_ty}
+    return {
+        "path": path,
+        "sha256": sha,
+        "lens": lens,
+        "type_year": type_year,
+        "status_year": status_year,
+        "topics": topics,
+        "doi": doi,
+        "cbc": cbc_by_ty,
+    }
 
 
 def d07a_ok(counter):
@@ -119,7 +133,14 @@ def cmd_stats(a):
         files = files_of(a.root, size)
         if len(files) != pin["folders"][size]["files"]:
             fail(f"{size}: {len(files)} files, pinned {pin['folders'][size]['files']}")
-        lens, ty, sy, tp, dr, cbc = [], collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter(), {}
+        lens, ty, sy, tp, dr, cbc = (
+            [],
+            collections.Counter(),
+            collections.Counter(),
+            collections.Counter(),
+            collections.Counter(),
+            {},
+        )
         with cf.ProcessPoolExecutor(a.workers) as ex:
             for r in ex.map(scan_file, files, chunksize=4):
                 rel = os.path.relpath(r["path"], a.root)
@@ -152,7 +173,12 @@ def cmd_stats(a):
                 "D11 topic": sum(1 for c in tp.values() if c >= FLOOR),
                 "D13 DOI registrant": sum(1 for c in dr.values() if c >= FLOOR),
             },
-            "values_in_all": {"D08 (type, year)": len(ty), "D10 (oa_status, year)": len(sy), "D11 topic": len(tp), "D13 DOI registrant": len(dr)},
+            "values_in_all": {
+                "D08 (type, year)": len(ty),
+                "D10 (oa_status, year)": len(sy),
+                "D11 topic": len(tp),
+                "D13 DOI registrant": len(dr),
+            },
             "d07a_type_year_pairs_with_a_10_to_30_cut": d07,
             "seconds": round(time.time() - t0),
         }
@@ -172,7 +198,9 @@ def cmd_draw(a):
     load = files_of(a.root, a.size)
     ins = load  # only the keys of D06 that must not exist come from it; no binding depends on it
     t0 = time.time()
-    params, _ = dd.draw_params(load, ins, "small")  # raises SystemExit when a binding is outside its rule (check_floors)
+    params, _ = dd.draw_params(
+        load, ins, "small"
+    )  # raises SystemExit when a binding is outside its rule (check_floors)
     counts = params["match_counts"]
     res = {
         "size": a.size,

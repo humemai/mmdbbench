@@ -59,12 +59,19 @@ def test_the_sentence_is_not_written_when_no_row_carries_the_field():
 
 
 def test_the_sentence_needs_a_row_that_is_printed_in_a_table():
-    assert E._native_server_equiv_note(TABLES, [_row(backend="arcadedb_graph_server", server_engine_commit_equiv=EQ)]) == []
+    assert (
+        E._native_server_equiv_note(TABLES, [_row(backend="arcadedb_graph_server", server_engine_commit_equiv=EQ)])
+        == []
+    )
     assert E._native_server_equiv_note([], [_row(server_engine_commit_equiv=EQ)]) == []
 
 
 def test_many_rows_of_one_pair_give_one_sentence():
-    rows = [_row(server_engine_commit_equiv=EQ), _row(server_engine_commit_equiv=EQ, rep=2), _row(server_engine_commit_equiv=EQ[:9])]
+    rows = [
+        _row(server_engine_commit_equiv=EQ),
+        _row(server_engine_commit_equiv=EQ, rep=2),
+        _row(server_engine_commit_equiv=EQ[:9]),
+    ]
     assert len(set(E._native_server_equiv_note(TABLES, rows))) == 1
 
 
@@ -96,7 +103,11 @@ def test_the_global_conditions_carry_it_only_with_the_field(monkeypatch):
 # ------------------------------------------------------------------------------------------------ (2) which client each served row used
 def _client_note(monkeypatch, *, client=LEAN):
     entry = {"backend_key": "arcadedb_server"}
-    monkeypatch.setattr(E, "_FROZEN_ROWS", [{"backend": "arcadedb_server", "arcadedb_http_client": client, "arcadedb_http_client_role": "sensitivity"}])
+    monkeypatch.setattr(
+        E,
+        "_FROZEN_ROWS",
+        [{"backend": "arcadedb_server", "arcadedb_http_client": client, "arcadedb_http_client_role": "sensitivity"}],
+    )
     return E._arcadedb_client_note({"entries": [entry]})
 
 

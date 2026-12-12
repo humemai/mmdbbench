@@ -31,7 +31,9 @@ def env(tmp_path):
     e.pop("FAKE_GH_FAIL", None)
 
     def put(endpoint, obj):
-        (data / (endpoint.replace("/", "_").replace("?", "_").replace("#", "_").replace("=", "_") + ".json")).write_text(json.dumps(obj))
+        (
+            data / (endpoint.replace("/", "_").replace("?", "_").replace("#", "_").replace("=", "_") + ".json")
+        ).write_text(json.dumps(obj))
 
     e["put"] = put  # not an env var: popped by run()
     return e, tmp_path
@@ -40,7 +42,9 @@ def env(tmp_path):
 def run(env, target, *args, **kw):
     e = {k: v for k, v in env.items() if k != "put"}
     e.update(kw.get("extra", {}))
-    r = subprocess.run([sys.executable, "-I", TOOL, str(target), "--today", "2026-10-29", *args], env=e, capture_output=True, text=True)
+    r = subprocess.run(
+        [sys.executable, "-I", TOOL, str(target), "--today", "2026-10-29", *args], env=e, capture_output=True, text=True
+    )
     return r.returncode, r.stdout, r.stderr
 
 
@@ -87,11 +91,17 @@ def test_issue_fresh_and_stale(env):
 def test_repo_fresh_stale_and_prefix(env):
     e, tp = env
     ep = "repos/o/r/compare/abc123...HEAD?per_page=100"
-    e["put"](ep, {"status": "ahead", "ahead_by": 2, "files": [{"filename": "docs/x.md"}, {"filename": "py/pkg/mod.py"}]})
+    e["put"](
+        ep, {"status": "ahead", "ahead_by": 2, "files": [{"filename": "docs/x.md"}, {"filename": "py/pkg/mod.py"}]}
+    )
     assert run(e, pins(tp, "repo o/r abc123 src/ py/other\n" + CHK))[0] == 0  # touched files are outside the prefixes
     code, out, _ = run(e, pins(tp, "repo o/r abc123 src/ py/pkg\n" + CHK))
-    assert code == 3 and "STALE-PIN repo o/r abc123: default branch is 2 commit(s) ahead and changed py/pkg/mod.py" in out
-    e["put"](ep, {"status": "ahead", "ahead_by": 1, "files": [{"filename": "new/a.py", "previous_filename": "py/pkg/a.py"}]})
+    assert (
+        code == 3 and "STALE-PIN repo o/r abc123: default branch is 2 commit(s) ahead and changed py/pkg/mod.py" in out
+    )
+    e["put"](
+        ep, {"status": "ahead", "ahead_by": 1, "files": [{"filename": "new/a.py", "previous_filename": "py/pkg/a.py"}]}
+    )
     assert run(e, pins(tp, "repo o/r abc123 py/pkg\n" + CHK))[0] == 3  # a rename out of the path counts
     e["put"](ep, {"status": "identical", "ahead_by": 0, "files": []})
     assert run(e, pins(tp, "repo o/r abc123 py/pkg\n" + CHK))[0] == 0
@@ -189,14 +199,23 @@ CMP = "repos/o/r/compare/abc123...HEAD?per_page=100"
 
 
 def ahead(*names, **renames):
-    return {"status": "ahead", "ahead_by": 2, "files": [{"filename": n} for n in names] + [{"filename": n, "previous_filename": o} for n, o in renames.items()]}
+    return {
+        "status": "ahead",
+        "ahead_by": 2,
+        "files": [{"filename": n} for n in names]
+        + [{"filename": n, "previous_filename": o} for n, o in renames.items()],
+    }
 
 
 def test_repo_docs_only_change_is_not_stale(env):
     e, tp = env
-    e["put"](CMP, ahead("native/wheel/README.md", "README.md", "native/notes.adoc", "native/x/y.rst", "src/docs/index.md"))
+    e["put"](
+        CMP, ahead("native/wheel/README.md", "README.md", "native/notes.adoc", "native/x/y.rst", "src/docs/index.md")
+    )
     code, out, _ = run(e, pins(tp, "repo o/r abc123 native src\n" + CHK))
-    assert code == 0 and "ignored 4 documentation-only file(s)" in out  # README.md at the root is outside the watched prefixes: not counted
+    assert (
+        code == 0 and "ignored 4 documentation-only file(s)" in out
+    )  # README.md at the root is outside the watched prefixes: not counted
     d = json.loads(run(e, tp, "--json")[1])
     assert d["status"] == "fresh" and d["ignored_docs"] == 4
     e["put"](CMP, ahead("docs/a/b.png", "docs/index.html"))  # top-level docs/ of any file type
@@ -252,7 +271,9 @@ def test_repo_docs_dir_ignored_when_watched_through_a_parent(env):
     code, out, _ = run(e, pins(tp, "repo o/r abc123 docs\n" + CHK))
     assert code == 3  # PATH `docs` is itself documentation: deliberate
     e["put"](CMP, ahead("docs/img/a.png", "docs/conf.json"))
-    code, out, _ = run(e, pins(tp, "repo o/r abc123 d\n" + CHK))  # prefix `d` is no documentation path: docs/ files are ignored
+    code, out, _ = run(
+        e, pins(tp, "repo o/r abc123 d\n" + CHK)
+    )  # prefix `d` is no documentation path: docs/ files are ignored
     assert code == 0 and "ignored 2 documentation-only file(s)" in out
 
 
@@ -262,7 +283,9 @@ def test_repo_exactly_listed_doc_file_stays_watched(env):
     code, out, _ = run(e, pins(tp, "repo o/r abc123 native/wheel/README.md\n" + CHK))
     assert code == 3 and "changed native/wheel/README.md" in out  # a file listed by name is a deliberate watch
     code, out, _ = run(e, pins(tp, "repo o/r abc123 native/wheel/README.md native/\n" + CHK))
-    assert code == 3 and "changed native/wheel/README.md; ignored 1 documentation-only file(s)" in out  # the other .md still ignored
+    assert (
+        code == 3 and "changed native/wheel/README.md; ignored 1 documentation-only file(s)" in out
+    )  # the other .md still ignored
     code, out, _ = run(e, pins(tp, "repo o/r abc123 native/other.md\n" + CHK))
     assert code == 3 and "native/other.md" in out and "native/wheel" not in out
 
@@ -271,7 +294,9 @@ def test_repo_rename_of_doc_to_code_is_stale(env):
     e, tp = env
     e["put"](CMP, ahead(**{"native/run.py": "native/run.md"}))
     code, out, _ = run(e, pins(tp, "repo o/r abc123 native\n" + CHK))
-    assert code == 3 and "native/run.py" in out and "ignored 1" in out  # the old .md name is documentation, the new .py name is code
+    assert (
+        code == 3 and "native/run.py" in out and "ignored 1" in out
+    )  # the old .md name is documentation, the new .py name is code
     e["put"](CMP, ahead(**{"native/b.md": "native/a.md"}))
     assert run(e, pins(tp, "repo o/r abc123 native\n" + CHK))[0] == 0
 
@@ -299,7 +324,14 @@ def study(tp, wheel=WHEEL, content=b"wheel bytes", sums=True, sha=None):
 
 def release_api(e, up_status="ahead", up_files=(), down_status="ahead"):
     e["put"](CMP, ahead("native/new.py", "src/arcadedb/core.py"))
-    e["put"](UP, {"status": up_status, "ahead_by": 0 if up_status == "identical" else 1, "files": [{"filename": n} for n in up_files]})
+    e["put"](
+        UP,
+        {
+            "status": up_status,
+            "ahead_by": 0 if up_status == "identical" else 1,
+            "files": [{"filename": n} for n in up_files],
+        },
+    )
     e["put"](DOWN, {"status": down_status, "ahead_by": 16, "files": []})
 
 
@@ -313,7 +345,9 @@ def test_release_pin_with_code_drift_is_fresh_and_visible(env):
     code, out, _ = run(e, pins(tp, PINLINE))
     assert code == 0 and f"RELEASE-PIN repo o/r abc123 {NOTE}" in out and "fresh: 1 pin(s)" in out
     d = json.loads(run(e, tp, "--json")[1])
-    assert d["status"] == "fresh" and d["release_pins"] == [{"repo": "o/r", "sha": "abc123", "tag": "26.11.1", "commits_after": 16}]
+    assert d["status"] == "fresh" and d["release_pins"] == [
+        {"repo": "o/r", "sha": "abc123", "tag": "26.11.1", "commits_after": 16}
+    ]
     release_api(
         e, "ahead", up_files=["pom.xml", "server/pom.xml"]
     )  # the release commit only bumps versions outside the watched prefixes (the engine case a3a5d12457 -> tag)
@@ -325,7 +359,9 @@ def test_release_pin_other_pin_lines_still_count(env):
     study(tp)
     release_api(e, "identical")
     code, out, _ = run(e, pins(tp, PINLINE + "path " + str(tp / "gone") + "\n"))
-    assert code == 3 and "STALE-PIN path missing" in out and "RELEASE-PIN" in out  # a stale pin elsewhere still stops the study
+    assert (
+        code == 3 and "STALE-PIN path missing" in out and "RELEASE-PIN" in out
+    )  # a stale pin elsewhere still stops the study
 
 
 def test_dev_pin_with_drift_stays_stale(env):
@@ -333,13 +369,19 @@ def test_dev_pin_with_drift_stays_stale(env):
     release_api(e, "identical")
     study(tp, wheel="arcadedb_jvm-26.11.1.dev0-py3-none-manylinux_2_28_x86_64.whl")  # a dev wheel: no release version
     code, out, _ = run(e, pins(tp, PINLINE))
-    assert code == 3 and "STALE-PIN repo o/r abc123: default branch is 2 commit(s) ahead and changed native/new.py" in out and "RELEASE-PIN" not in out
+    assert (
+        code == 3
+        and "STALE-PIN repo o/r abc123: default branch is 2 commit(s) ahead and changed native/new.py" in out
+        and "RELEASE-PIN" not in out
+    )
     study(tp, sums=False)  # a study without any sha256 pin of a wheel or jar
     assert run(e, tp)[0] == 3
     (tp / "SHA256SUMS").write_text("0" * 64 + "  prep.sh\n")  # SHA256SUMS lists only scripts
     assert run(e, tp)[0] == 3
     study(tp, wheel="arcadedb-26.11.1-SNAPSHOT.jar")  # snapshot jars are dev builds too
-    (tp / "SHA256SUMS").write_text(f"{__import__('hashlib').sha256(b'wheel bytes').hexdigest()}  {tp / 'wheels' / 'arcadedb-26.11.1-SNAPSHOT.jar'}\n")
+    (tp / "SHA256SUMS").write_text(
+        f"{__import__('hashlib').sha256(b'wheel bytes').hexdigest()}  {tp / 'wheels' / 'arcadedb-26.11.1-SNAPSHOT.jar'}\n"
+    )
     assert run(e, tp)[0] == 3
 
 
@@ -367,7 +409,9 @@ def test_pin_not_in_release_history_stays_stale(env):
     release_api(e, "ahead", down_status="diverged")  # the tag is not on the default branch
     assert run(e, tp)[0] == 3
     release_api(e, "identical")
-    os.remove(tp / "data" / "repos_o_r_compare_abc123...26.11.1_per_page_100.json")  # the tag does not exist (404 from the fake): old rule
+    os.remove(
+        tp / "data" / "repos_o_r_compare_abc123...26.11.1_per_page_100.json"
+    )  # the tag does not exist (404 from the fake): old rule
     assert run(e, tp)[0] == 3
 
 
@@ -425,8 +469,18 @@ def test_newer_post_tags_lists_the_post_releases_of_the_pinned_tag_in_order():
     spec = importlib.util.spec_from_file_location("pin_check_mod", TOOL)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    names = ["26.11.1", "26.11.1.post10", "26.11.1.post2", "26.11.1.post1", "26.11.1.dev1", "26.11.10.post1", "26.10.2.post1"]
+    names = [
+        "26.11.1",
+        "26.11.1.post10",
+        "26.11.1.post2",
+        "26.11.1.post1",
+        "26.11.1.dev1",
+        "26.11.10.post1",
+        "26.10.2.post1",
+    ]
     assert mod.newer_post_tags("26.11.1", names) == ["26.11.1.post1", "26.11.1.post2", "26.11.1.post10"]
     assert (
-        mod.newer_post_tags("26.10.2", names) == ["26.10.2.post1"] and mod.newer_post_tags("26.11.1", []) == [] and mod.newer_post_tags("26.12.0", names) == []
+        mod.newer_post_tags("26.10.2", names) == ["26.10.2.post1"]
+        and mod.newer_post_tags("26.11.1", []) == []
+        and mod.newer_post_tags("26.12.0", names) == []
     )

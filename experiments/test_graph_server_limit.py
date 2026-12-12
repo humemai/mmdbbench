@@ -187,7 +187,8 @@ class _BoltTimeout(Exception):
     code = "Memgraph.TransientError.MemgraphError.MemgraphError"
 
     def __init__(
-        self, msg="{neo4j_code: Memgraph.TransientError.MemgraphError.MemgraphError} {message: Transaction was asked to abort because of transaction timeout.}"
+        self,
+        msg="{neo4j_code: Memgraph.TransientError.MemgraphError.MemgraphError} {message: Transaction was asked to abort because of transaction timeout.}",
     ):
         super().__init__(msg)
 
@@ -243,12 +244,18 @@ def test_memgraph_transaction_timeout_is_a_killed_query_and_other_errors_still_r
     ad.olap_limit_s = 1
     with pytest.raises(G.QueryKilled):
         ad.run_olap("triangles")
-    other = _BoltTimeout("{neo4j_code: Memgraph.TransientError.MemgraphError.MemgraphError} {message: Memory limit exceeded!}")
+    other = _BoltTimeout(
+        "{neo4j_code: Memgraph.TransientError.MemgraphError.MemgraphError} {message: Memory limit exceeded!}"
+    )
     ad = _memgraph(lambda n: (_ for _ in ()).throw(other))  # same class and code, another cause: a real failure
     ad.olap_limit_s = 1
     with pytest.raises(_BoltTimeout):
         ad.run_olap("triangles")
-    assert G.is_bolt_tx_timeout(_BoltTimeout()) and not G.is_bolt_tx_timeout(other) and not G.is_bolt_tx_timeout(ValueError("x"))
+    assert (
+        G.is_bolt_tx_timeout(_BoltTimeout())
+        and not G.is_bolt_tx_timeout(other)
+        and not G.is_bolt_tx_timeout(ValueError("x"))
+    )
     neo = ValueError("neo4j says no")
     neo.code = "Neo.ClientError.Transaction.TransactionTimedOutClientConfiguration"
     assert G.is_bolt_tx_timeout(neo)  # Neo4j's own code names it too
@@ -312,7 +319,11 @@ def lane(monkeypatch, tmp_path):
         monkeypatch.setattr(L, "OLAP_ITERATIONS", 3)
         monkeypatch.setenv("BENCH_GRAPH_OLAP_BUDGET_S", env.pop("budget", "50"))
         out = tmp_path / "row.json"
-        monkeypatch.setattr(sys, "argv", ["l2_graph.py", "--backend", "stub_graph", "--workload", "olap", "--scale", "micro", "--out", str(out)])
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["l2_graph.py", "--backend", "stub_graph", "--workload", "olap", "--scale", "micro", "--out", str(out)],
+        )
         L.main()
         return json.loads(out.read_text()), stub
 
@@ -338,7 +349,9 @@ def test_a_query_killed_on_the_cold_pass_is_a_censored_row_with_no_answer(lane):
     assert "cold pass" in row[f"{TRI}_server_killed"] and "lower bound" in row[f"{TRI}_server_killed"]
     assert row[f"{TRI}_rows"] is None
     digest = row[f"res_{TRI}_digest"]
-    assert bench_common.is_censored_answer(digest) and "killed by the server" in digest  # honest: no digest of an answer
+    assert (
+        bench_common.is_censored_answer(digest) and "killed by the server" in digest
+    )  # honest: no digest of an answer
     assert row[f"res_{TRI}_sample"] == digest and row[f"res_{TRI}_n"] is None
     assert "killed" in row[f"cold_warm_{TRI}_na"]
     assert [c for q, c, _l in stub.LIMITS if q == TRI] == [1]  # no timed iteration after a kill

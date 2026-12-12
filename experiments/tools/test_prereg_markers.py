@@ -22,7 +22,10 @@ def _tree(tmp_path, a="no marker here", b="x PLACEHOLDER y PLACEHOLDER and UNVER
 
 def test_counts_words_per_file_and_skips_the_template(tmp_path):
     counts = P.count(_tree(tmp_path))
-    assert counts == {"lane_a/PREREG-a.md": {"PLACEHOLDER": 0, "UNVERIFIED": 0}, "lane_b/PREREG-b.md": {"PLACEHOLDER": 2, "UNVERIFIED": 1}}
+    assert counts == {
+        "lane_a/PREREG-a.md": {"PLACEHOLDER": 0, "UNVERIFIED": 0},
+        "lane_b/PREREG-b.md": {"PLACEHOLDER": 2, "UNVERIFIED": 1},
+    }
 
 
 def test_baseline_ratchet_refuses_growth_and_a_stale_baseline(tmp_path):
@@ -61,4 +64,6 @@ def test_the_committed_baseline_matches_the_committed_files():
     done = subprocess.run([sys.executable, "-I", str(HERE / "prereg_markers.py")], capture_output=True, text=True)
     assert done.returncode == 0, done.stdout[-800:]
     got = P.count()
-    assert all(c == {"PLACEHOLDER": 0, "UNVERIFIED": 0} for c in got.values()), got  # the freeze of #343 (2026-12-07): 27 and 2 before it
+    assert all(c == {"PLACEHOLDER": 0, "UNVERIFIED": 0} for c in got.values()), (
+        got
+    )  # the freeze of #343 (2026-12-07): 27 and 2 before it

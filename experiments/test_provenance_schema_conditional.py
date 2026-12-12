@@ -61,7 +61,13 @@ def test_a_first_rep_that_predates_the_phase_probes_is_not_a_split():
 def test_a_matched_point_the_sweep_could_not_reach_is_not_a_split():
     rows = [
         _row(1, beam_max_recall_at_10=0.9889),
-        _row(2, beam_max_recall_at_10=0.9931, matched_r099_beam=400, matched_r099_p50_ms=3.1, matched_r099_recall_at_10=0.9931),
+        _row(
+            2,
+            beam_max_recall_at_10=0.9931,
+            matched_r099_beam=400,
+            matched_r099_p50_ms=3.1,
+            matched_r099_recall_at_10=0.9931,
+        ),
         _row(3, beam_max_recall_at_10=0.9893),
     ]
     assert _check(rows)[0] == 0
@@ -70,7 +76,13 @@ def test_a_matched_point_the_sweep_could_not_reach_is_not_a_split():
 def test_a_matched_point_that_was_reached_and_not_recorded_is_still_a_split():
     rows = [
         _row(1, beam_max_recall_at_10=0.9931),
-        _row(2, beam_max_recall_at_10=0.9931, matched_r099_beam=400, matched_r099_p50_ms=3.1, matched_r099_recall_at_10=0.9931),
+        _row(
+            2,
+            beam_max_recall_at_10=0.9931,
+            matched_r099_beam=400,
+            matched_r099_p50_ms=3.1,
+            matched_r099_recall_at_10=0.9931,
+        ),
         _row(3, beam_max_recall_at_10=0.9893),
     ]
     bad, text = _check(rows)
@@ -78,7 +90,11 @@ def test_a_matched_point_that_was_reached_and_not_recorded_is_still_a_split():
 
 
 def test_a_row_with_no_sweep_figure_cannot_explain_a_missing_matched_point():
-    rows = [_row(1, beam_max_recall_at_10=None), _row(2, matched_r099_beam=400, matched_r099_p50_ms=3.1, matched_r099_recall_at_10=0.9931), _row(3)]
+    rows = [
+        _row(1, beam_max_recall_at_10=None),
+        _row(2, matched_r099_beam=400, matched_r099_p50_ms=3.1, matched_r099_recall_at_10=0.9931),
+        _row(3),
+    ]
     assert _check(rows)[0] == 1
 
 

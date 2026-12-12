@@ -194,7 +194,9 @@ def host_problem(host):
         if not label:
             return f"the host name has an empty label: {host!r}"
         if len(label) > DNS_LABEL_MAX:
-            return f"the host name has a label of {len(label)} characters, over the DNS limit of {DNS_LABEL_MAX}: {host!r}"
+            return (
+                f"the host name has a label of {len(label)} characters, over the DNS limit of {DNS_LABEL_MAX}: {host!r}"
+            )
     return None
 
 
@@ -241,7 +243,9 @@ class LeanSession:
     def _connect(self, scheme, host, port, timeout):
         problem = host_problem(host)
         if problem:
-            raise ConnectionError(problem)  # a ConnectionError that says why, in place of http.client's UnicodeError (humemai/mmdbbench#166)
+            raise ConnectionError(
+                problem
+            )  # a ConnectionError that says why, in place of http.client's UnicodeError (humemai/mmdbbench#166)
         if scheme == "https":
             conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=ssl.create_default_context())
         else:
@@ -268,7 +272,9 @@ class LeanSession:
                 conn = self._connect(key[0], key[1], key[2], timeout)
             except socket.timeout as e:
                 raise Timeout(f"connect to {key[1]}:{key[2]} timed out") from e
-            except UnicodeError as e:  # the IDNA encoding of a host name http.client could not make (host_problem catches the usual two)
+            except (
+                UnicodeError
+            ) as e:  # the IDNA encoding of a host name http.client could not make (host_problem catches the usual two)
                 raise ConnectionError(f"cannot connect to {key[1]}:{key[2]}: {e}") from e
             except OSError as e:
                 raise ConnectionError(f"cannot connect to {key[1]}:{key[2]}: {e}") from e
@@ -354,7 +360,9 @@ class LeanSession:
                 http.client.NotConnected,
                 http.client.BadStatusLine,
             ) as e:
-                sent_but_unanswered = isinstance(e, (http.client.RemoteDisconnected, ConnectionResetError, http.client.BadStatusLine))
+                sent_but_unanswered = isinstance(
+                    e, (http.client.RemoteDisconnected, ConnectionResetError, http.client.BadStatusLine)
+                )
                 safe = replayable and (not sent_but_unanswered or _is_read(method, path))
                 if reused and not retried and safe:
                     self._drop(key)
@@ -363,10 +371,14 @@ class LeanSession:
                 # Raising: first read the answer the server may already have given to a request that died while it was being SENT
                 # (see _early_answer). RemoteDisconnected and BadStatusLine come from the read itself, so there is nothing more to read.
                 early = None
-                if isinstance(e, (BrokenPipeError, ConnectionResetError)) and not isinstance(e, http.client.RemoteDisconnected):
+                if isinstance(e, (BrokenPipeError, ConnectionResetError)) and not isinstance(
+                    e, http.client.RemoteDisconnected
+                ):
                     early = _early_answer(conn)
                 self._drop(key)
-                raise ConnectionError(f"{method} {url}: {e}" + (f" (the server had already answered {early})" if early else "")) from e
+                raise ConnectionError(
+                    f"{method} {url}: {e}" + (f" (the server had already answered {early})" if early else "")
+                ) from e
             except OSError as e:
                 self._drop(key)
                 raise ConnectionError(f"{method} {url}: {e}") from e
@@ -501,16 +513,30 @@ class OfficialSession:
             self.official_calls += 1
             run = db.query if m["kind"] == "query" else db.command
             try:
-                env = run(language=json["language"], command=json["command"], params=json.get("params"), limit=json.get("limit"))
+                env = run(
+                    language=json["language"],
+                    command=json["command"],
+                    params=json.get("params"),
+                    limit=json.get("limit"),
+                )
             except self._driver.ArcadeDBError as e:
-                return _OfficialResponse(e.status, {"error": e.error, "detail": e.detail, "exception": e.exception}, url, e.error or "")
+                return _OfficialResponse(
+                    e.status, {"error": e.error, "detail": e.detail, "exception": e.exception}, url, e.error or ""
+                )
             except self._httpx.TimeoutException as e:
                 raise Timeout(f"POST {url} timed out after {timeout} s") from e
             except self._httpx.TransportError as e:
                 raise ConnectionError(f"POST {url}: {e}") from e
-            return _OfficialResponse(200, {"result": env.result, "limit": env.limit, "returned": env.returned, "truncated": env.truncated}, url, "OK")
+            return _OfficialResponse(
+                200,
+                {"result": env.result, "limit": env.limit, "returned": env.returned, "truncated": env.truncated},
+                url,
+                "OK",
+            )
         self.fallback_calls += 1
-        return self._fallback.post(url, json=json, data=data, auth=auth or self.auth, headers=headers, timeout=timeout, **kw)
+        return self._fallback.post(
+            url, json=json, data=data, auth=auth or self.auth, headers=headers, timeout=timeout, **kw
+        )
 
     def close(self):
         for srv in self._servers.values():
@@ -634,11 +660,17 @@ class PgSession:
     def _fall(self, reason):
         self.fallback_calls += 1
         if reason not in self.fallback_reasons:
-            print(f"PGWIRE_FALLBACK {reason}", flush=True)  # the first sight of each reason, so the cell's log names it even if the lane exits hard
+            print(
+                f"PGWIRE_FALLBACK {reason}", flush=True
+            )  # the first sight of each reason, so the cell's log names it even if the lane exits hard
         self.fallback_reasons[reason] = self.fallback_reasons.get(reason, 0) + 1
 
     def summary(self):
-        return {"pg_calls": self.pg_calls, "fallback_calls": self.fallback_calls, "fallback_reasons": dict(sorted(self.fallback_reasons.items()))}
+        return {
+            "pg_calls": self.pg_calls,
+            "fallback_calls": self.fallback_calls,
+            "fallback_reasons": dict(sorted(self.fallback_reasons.items())),
+        }
 
     def _route(self, url, json, data, headers, kw):
         """(match, reason): the data-plane match when this call goes to the wire, else None and why not."""
@@ -689,17 +721,30 @@ class PgSession:
                 self.pg_calls += 1
                 return _OfficialResponse(
                     500,
-                    {"error": str(e).splitlines()[0] if str(e) else type(e).__name__, "detail": str(e), "exception": type(e).__name__},
+                    {
+                        "error": str(e).splitlines()[0] if str(e) else type(e).__name__,
+                        "detail": str(e),
+                        "exception": type(e).__name__,
+                    },
                     url,
                     type(e).__name__,
                 )
             else:
                 self.pg_calls += 1
                 if self.pg_calls == 1:
-                    print("PGWIRE_SUMMARY " + _json.dumps(self.summary(), sort_keys=True), flush=True)  # the first call proves the wire in the log
-                return _OfficialResponse(200, {"result": rows, "limit": json.get("limit", -1), "returned": len(rows), "truncated": truncated}, url, "OK")
+                    print(
+                        "PGWIRE_SUMMARY " + _json.dumps(self.summary(), sort_keys=True), flush=True
+                    )  # the first call proves the wire in the log
+                return _OfficialResponse(
+                    200,
+                    {"result": rows, "limit": json.get("limit", -1), "returned": len(rows), "truncated": truncated},
+                    url,
+                    "OK",
+                )
         self._fall(why or "other")
-        return self._fallback.post(url, json=json, data=data, auth=auth or self.auth, headers=headers, timeout=timeout, **kw)
+        return self._fallback.post(
+            url, json=json, data=data, auth=auth or self.auth, headers=headers, timeout=timeout, **kw
+        )
 
     def ndjson_rows(self, url, json):
         """The rows of a query a lane asked to stream as NDJSON, read over the wire instead (the wire has no NDJSON): a list, or None when this
@@ -750,7 +795,10 @@ def Session():  # noqa: N802 - requests' own spelling, so a lane changes by one 
 
 def row_fields(session):
     """What a served ArcadeDB row records about its client, read from the session it ran with (not from the environment)."""
-    out = {"arcadedb_http_client": getattr(session, "client_name", None) or type(session).__module__ + "." + type(session).__name__}
+    out = {
+        "arcadedb_http_client": getattr(session, "client_name", None)
+        or type(session).__module__ + "." + type(session).__name__
+    }
     if isinstance(session, OfficialSession):
         out["arcadedb_http_client_role"] = "headline"
     elif os.environ.get("BENCH_ARCADEDB_CLIENT_ROLE"):
@@ -797,7 +845,9 @@ def ndjson_records(body):
         elif isinstance(o, dict) and "stats" in o and stats is None:
             stats = o["stats"]
         else:
-            raise NdjsonError(f"unexpected NDJSON line {str(o)[:200]!r} (a record after the stats line, or not a record or stats line)")
+            raise NdjsonError(
+                f"unexpected NDJSON line {str(o)[:200]!r} (a record after the stats line, or not a record or stats line)"
+            )
     if stats is None:
         raise NdjsonError(f"NDJSON answer of {len(rows)} records has no stats line")
     if stats.get("returned") != len(rows):

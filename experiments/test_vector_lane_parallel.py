@@ -77,7 +77,10 @@ def test_the_memory_of_the_runs_in_flight_never_exceeds_the_budget():
     for r in out["records"]:
         live = [x for x in out["records"] if x["t0"] <= r["t0"] < (x["t1"] if x["t1"] is not None else float("inf"))]
         assert sum(x["need_mb"] for x in live) <= c.budget_mb
-    assert max(sum(x["need_mb"] for x in out["records"] if x["t0"] <= r["t0"] < x["t1"]) for r in out["records"]) <= c.budget_mb
+    assert (
+        max(sum(x["need_mb"] for x in out["records"] if x["t0"] <= r["t0"] < x["t1"]) for r in out["records"])
+        <= c.budget_mb
+    )
 
 
 def test_smaller_needs_pack_more_cells_at_once():
@@ -134,7 +137,10 @@ def test_each_cell_meets_many_different_neighbours():
 def test_the_permutation_is_seeded_and_differs_by_seed():
     s = schedule.build_schedule(CELLS)
     a = queue_of(s, cfg())
-    assert a == queue_of(s, cfg()) and a["jobs"] != sq.build_queue(schedule.queue_cells(s), 3, needed=5, seed=1, spares=1)["jobs"]
+    assert (
+        a == queue_of(s, cfg())
+        and a["jobs"] != sq.build_queue(schedule.queue_cells(s), 3, needed=5, seed=1, spares=1)["jobs"]
+    )
 
 
 def _args(**kw):
@@ -150,7 +156,13 @@ def test_the_timed_need_is_1_2_times_the_learned_peak_never_above_the_cap_and_th
     cells = ["a/x", "b/y", "duckdb_vss/sift1m", "duckdb_vss/sift1m@aa", "c/z"]
     peaks = {"a/x": 1000.0, "b/y": 23000.0, "duckdb_vss/sift1m": 500.5}
     need = cli.block_needs(_args(), cells, peaks, c, calibration=False)
-    assert need == {"a/x": 1200, "b/y": 24 * 1024, "duckdb_vss/sift1m": 601, "duckdb_vss/sift1m@aa": 601, "c/z": 24 * 1024}
+    assert need == {
+        "a/x": 1200,
+        "b/y": 24 * 1024,
+        "duckdb_vss/sift1m": 601,
+        "duckdb_vss/sift1m@aa": 601,
+        "c/z": 24 * 1024,
+    }
     assert set(cli.block_needs(_args(), cells, peaks, c, calibration=True).values()) == {24 * 1024}
 
 
@@ -158,7 +170,9 @@ def test_mixed_needs_are_not_refused_only_one_need_above_the_budget_is():
     from vector_lane import __main__ as cli
 
     c = cfg("0,1/2,3/4,5/6,7/8,9/10,11", budget_gb=56)
-    cli.block_needs(_args(), ["a/x", "b/y"], {"a/x": 100.0}, c, calibration=False)  # six workers on 56 GiB with a 24 GiB cell in the mix: first-fit handles it
+    cli.block_needs(
+        _args(), ["a/x", "b/y"], {"a/x": 100.0}, c, calibration=False
+    )  # six workers on 56 GiB with a 24 GiB cell in the mix: first-fit handles it
     with pytest.raises(SystemExit):
         cli.block_needs(_args(mem_gib=100), ["a/x"], {}, c, calibration=False)
 
@@ -201,7 +215,13 @@ def _run_plan(tmp_path, *extra):
     here = os.path.dirname(os.path.abspath(__file__))
     sched = tmp_path / "schedule.json"
     env = dict(os.environ, PYTHONPATH=here)
-    subprocess.run([sys.executable, "-m", "vector_lane", "plan", "--out", str(sched)], cwd=here, env=env, check=True, capture_output=True)
+    subprocess.run(
+        [sys.executable, "-m", "vector_lane", "plan", "--out", str(sched)],
+        cwd=here,
+        env=env,
+        check=True,
+        capture_output=True,
+    )
     return subprocess.run(
         [
             sys.executable,
@@ -225,12 +245,27 @@ def _run_plan(tmp_path, *extra):
 
 
 def test_dry_run_prints_the_calibration_block_and_the_queue_and_starts_no_engine(tmp_path):
-    r = _run_plan(tmp_path, "queue", "--dry-run", "--workers", "0,1/2,3/4,5/6,7/8,9/10,11", "--budget-gb", "56", "--margin-mb", "512")
+    r = _run_plan(
+        tmp_path,
+        "queue",
+        "--dry-run",
+        "--workers",
+        "0,1/2,3/4,5/6,7/8,9/10,11",
+        "--budget-gb",
+        "56",
+        "--margin-mb",
+        "512",
+    )
     assert r.returncode == 0, r.stderr
     starts = [x for x in r.stdout.splitlines() if x.startswith("  t=")]
     assert len(starts) == 20 and "calibration block" in r.stdout and "dry run, queue" in r.stdout
     cal = starts[:10]
-    assert all("need  25088 MiB" in x for x in cal) and "cpus 0-1 " in cal[0] and "cpus 2-3 " in cal[1] and "declared in use  50176" in cal[1]
+    assert (
+        all("need  25088 MiB" in x for x in cal)
+        and "cpus 0-1 " in cal[0]
+        and "cpus 2-3 " in cal[1]
+        and "declared in use  50176" in cal[1]
+    )
     assert not (tmp_path / "run" / "rows.jsonl").exists() and not (tmp_path / "run" / "rows_CALIBRATION.jsonl").exists()
     cj = json.load(open(tmp_path / "run" / "queue_CALIBRATION.json"))
     assert len(cj["jobs"]) == 2 * 28 and all(j["job"].startswith("c") for j in cj["jobs"])

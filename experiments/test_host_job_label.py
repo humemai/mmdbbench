@@ -89,20 +89,29 @@ def test_every_docker_run_in_the_harness_carries_the_job_label():
     sites, bare = 0, []
     for p in sorted(HERE.rglob("*.py")):
         rel = p.relative_to(HERE).as_posix()
-        if p.name.startswith("test_") or rel in _OWN_TEST or "/results/" in rel or rel.startswith(("results/", "runs/", "evidence/", "repros/")):
+        if (
+            p.name.startswith("test_")
+            or rel in _OWN_TEST
+            or "/results/" in rel
+            or rel.startswith(("results/", "runs/", "evidence/", "repros/"))
+        ):
             continue
         text = p.read_text()
         for m in _SITE.finditer(text):
             sites += 1
             if "JOB_LABEL" not in text[m.end() : m.end() + 200]:
                 bare.append(f"{rel}:{text.count(chr(10), 0, m.start()) + 1}")
-    assert sites >= MIN_SITES, f"found {sites} docker run/create call sites, expected at least {MIN_SITES}: the census regex no longer matches the tree"
+    assert sites >= MIN_SITES, (
+        f"found {sites} docker run/create call sites, expected at least {MIN_SITES}: the census regex no longer matches the tree"
+    )
     assert not bare, f"{len(bare)} of {sites} docker run/create call sites lack JOB_LABEL (hostjob.py): {bare}"
 
 
 # shell scripts: a `docker run` / `docker create` command (not a comment, not a quoted message) takes the expansion that vanishes when HUMEMOPS_JOB is unset
 SH_LABEL = '${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"}'
-_SH_SITE = re.compile(r"(?:^[ \t]*|[=(] ?|\$\(|(?:&&|\|\||[;|])[ \t]*)docker (?:run|create)(?= |$)", re.M)  # a command start, indented or not
+_SH_SITE = re.compile(
+    r"(?:^[ \t]*|[=(] ?|\$\(|(?:&&|\|\||[;|])[ \t]*)docker (?:run|create)(?= |$)", re.M
+)  # a command start, indented or not
 # the generators are format strings: their braces are doubled
 _GEN_LABEL = SH_LABEL.replace("{", "{{").replace("}", "}}")
 MIN_SH_SITES = 15
@@ -142,14 +151,22 @@ def test_the_shell_census_sees_every_command_form(tmp_path):
         )
         + "\n"
     )
-    found = [line for line in f.read_text().splitlines() if _SH_SITE.search(line) and not line.lstrip().startswith("#")]  # _census skips comments the same way
+    found = [
+        line for line in f.read_text().splitlines() if _SH_SITE.search(line) and not line.lstrip().startswith("#")
+    ]  # _census skips comments the same way
     assert len(found) == 8, found
 
 
 def test_every_docker_run_in_the_shell_scripts_carries_the_job_label():
-    paths = [p for p in sorted(HERE.rglob("*.sh")) if not any(part in ("results", "runs", "evidence", "repros") for part in p.relative_to(HERE).parts)]
+    paths = [
+        p
+        for p in sorted(HERE.rglob("*.sh"))
+        if not any(part in ("results", "runs", "evidence", "repros") for part in p.relative_to(HERE).parts)
+    ]
     sites, bare = _census(paths, SH_LABEL)
-    assert sites >= MIN_SH_SITES, f"found {sites} shell docker run/create sites, expected at least {MIN_SH_SITES}: the census regex no longer matches the tree"
+    assert sites >= MIN_SH_SITES, (
+        f"found {sites} shell docker run/create sites, expected at least {MIN_SH_SITES}: the census regex no longer matches the tree"
+    )
     assert not bare, f"{len(bare)} of {sites} shell docker run/create sites lack the HUMEMOPS_JOB label: {bare}"
 
 
@@ -163,7 +180,10 @@ def test_every_docker_run_in_the_stage_generator_templates_carries_the_job_label
 
 def test_the_shell_label_vanishes_when_the_job_is_unset_and_survives_set_u():
     script = f"set -u; echo docker run {SH_LABEL} --rm img"
-    for env, want in (({}, "docker run --rm img"), ({"HUMEMOPS_JOB": JOB}, f"docker run --label humemops.job={JOB} --rm img")):
+    for env, want in (
+        ({}, "docker run --rm img"),
+        ({"HUMEMOPS_JOB": JOB}, f"docker run --label humemops.job={JOB} --rm img"),
+    ):
         e = {k: v for k, v in os.environ.items() if k != "HUMEMOPS_JOB"} | env
         r = subprocess.run(["bash", "-c", script], env=e, capture_output=True, text=True, check=True)
         assert r.stdout.strip() == want

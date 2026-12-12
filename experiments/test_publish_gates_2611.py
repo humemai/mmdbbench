@@ -50,7 +50,14 @@ def payload_dir(tmp_path_factory):
     results = _stage(root / "results")
     (root / "site").mkdir()
     for script in ("make_paper_tables.py", "export_web.py"):
-        proc = subprocess.run([sys.executable, str(HERE / script)], cwd=HERE, env=_env(results), capture_output=True, text=True, timeout=900)
+        proc = subprocess.run(
+            [sys.executable, str(HERE / script)],
+            cwd=HERE,
+            env=_env(results),
+            capture_output=True,
+            text=True,
+            timeout=900,
+        )
         assert proc.returncode == 0, proc.stderr[-2000:]
     return {"results": results, "site": root / "site"}
 
@@ -116,7 +123,12 @@ def test_the_paper_figures_draw_or_skip_with_a_named_reason(payload_dir):
         if not shutil.which(tool):
             pytest.skip(f"make_paper_figures needs {tool} (it crops the PDFs and reads their text back)")
     proc = subprocess.run(
-        [sys.executable, str(HERE / "make_paper_figures.py")], cwd=HERE, env=_env(payload_dir["results"]), capture_output=True, text=True, timeout=900
+        [sys.executable, str(HERE / "make_paper_figures.py")],
+        cwd=HERE,
+        env=_env(payload_dir["results"]),
+        capture_output=True,
+        text=True,
+        timeout=900,
     )
     assert proc.returncode == 0, _tail(proc)
     # f3 reads sparse_cliff.jsonl, a one-shot artifact the fixture does not carry: it says so instead of crashing

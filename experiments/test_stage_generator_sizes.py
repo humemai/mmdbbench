@@ -38,7 +38,9 @@ import size_classes  # noqa: E402
 FINAL = "final-small"
 KEPT = ("small", "extra")
 LANE_ORDER = G.CORE_LANES + G.SECOND_LANES
-FINAL_ORDER = LANE_ORDER + G.FINAL_LANES  # the lanes of `--profile final-small`: the second list, then the restart table and the e4 decomposition
+FINAL_ORDER = (
+    LANE_ORDER + G.FINAL_LANES
+)  # the lanes of `--profile final-small`: the second list, then the restart table and the e4 decomposition
 
 # Counted by hand, per build, for `--profile final-small`:
 #   l2         sf1 oltp: 2 arms x (relaxed, strict) = 4, sf1full olap: 2 arms x (GAV on, GAV off) = 4
@@ -101,13 +103,20 @@ def cells_of(stages):
 def table_cells(build):
     """Every ArcadeDB cell of the unfiltered stage table for one build's chain: what the filters start from, read without them."""
     skip = set(G.build_less_served_arms()) if build == "native" else set()
-    return [c for spec in G.ALL_STAGES for c in G.stage_cells(spec) if G.engine_of(c.backend) == "arcadedb" and c.backend not in skip]
+    return [
+        c
+        for spec in G.ALL_STAGES
+        for c in G.stage_cells(spec)
+        if G.engine_of(c.backend) == "arcadedb" and c.backend not in skip
+    ]
 
 
 def expected_per_lane(build):
     """The cells the final profile owes: the table's cells whose size class is small or extra, less the arms the profile drops."""
     return collections.Counter(
-        c.lane for c in table_cells(build) if size_classes.SIZE_CLASS[(c.lane, c.scale)] in KEPT and G.drop_reason(FINAL, c.lane, c.backend) is None
+        c.lane
+        for c in table_cells(build)
+        if size_classes.SIZE_CLASS[(c.lane, c.scale)] in KEPT and G.drop_reason(FINAL, c.lane, c.backend) is None
     )
 
 
@@ -118,7 +127,11 @@ def test_the_cells_per_lane_of_the_final_small_chain(build, monkeypatch):
     assert sizes == "small"
     have = collections.Counter(c.lane for c in cells_of(stages))
     per_size = collections.Counter((c.lane, c.scale) for c in cells_of(stages))
-    print(f"\n{build} chain, --profile {FINAL}: " + ", ".join(f"{lane} {have[lane]}" for lane in FINAL_ORDER) + f"; total {sum(have.values())} cells per build")
+    print(
+        f"\n{build} chain, --profile {FINAL}: "
+        + ", ".join(f"{lane} {have[lane]}" for lane in FINAL_ORDER)
+        + f"; total {sum(have.values())} cells per build"
+    )
     print("  per size: " + ", ".join(f"{lane}/{sc} {n}" for (lane, sc), n in sorted(per_size.items())))
     assert have == expected_per_lane(build)  # derived from SIZE_CLASS and the stage table
     assert dict(have) == dict(TYPED, **(TYPED_JVM_ONLY if build == "jvm" else {}))  # the hand count
@@ -131,7 +144,10 @@ def test_both_chains_run_the_same_cells_at_the_small_sizes(monkeypatch):
     jvm = sorted(c.label for c in cells_of(chain(monkeypatch, "jvm")[0]))
     native = sorted(c.label for c in cells_of(chain(monkeypatch, "native")[0]))
     buildless = set(G.build_less_served_arms())
-    assert native and sorted(c.label for c in cells_of(chain(monkeypatch, "jvm")[0]) if c.backend not in buildless) == native
+    assert (
+        native
+        and sorted(c.label for c in cells_of(chain(monkeypatch, "jvm")[0]) if c.backend not in buildless) == native
+    )
     assert [ln for ln in jvm if ln not in native] == ["e4/e2/arcadedb_e4/decomp"]
 
 
@@ -147,13 +163,21 @@ def test_sf1full_stays_and_every_large_size_is_gone(monkeypatch):
             assert st[4] and not set(st[4]) & LARGE_SCALE_NAMES, st[0]
             assert all(size_classes.SIZE_CLASS[(st[2], x)] in KEPT for x in st[4]), st[0]
     # and the pairs are what SIZE_CLASS says for the lanes of this chain, the restart table and the e4 decomposition included
-    assert SMALL_PAIRS == {(lane, sc) for (lane, sc), cls in size_classes.SIZE_CLASS.items() if cls in KEPT and lane in FINAL_ORDER}
+    assert SMALL_PAIRS == {
+        (lane, sc) for (lane, sc), cls in size_classes.SIZE_CLASS.items() if cls in KEPT and lane in FINAL_ORDER
+    }
 
 
 def test_the_filter_reads_size_class_and_not_the_large_scales_tuple(monkeypatch):
     base = sorted(c.label for c in cells_of(chain(monkeypatch, "jvm")[0]))
-    for fake in ((), ("sf1", "tpch1", "small", "tiny", "ts100", "e2", "lc1m"), tuple(sorted(LARGE_SCALE_NAMES | {"sf1full"}))):
-        monkeypatch.setattr(G, "LARGE_SCALES", fake)  # it moves stage boundaries (the tiers of subset_specs), never the cells
+    for fake in (
+        (),
+        ("sf1", "tpch1", "small", "tiny", "ts100", "e2", "lc1m"),
+        tuple(sorted(LARGE_SCALE_NAMES | {"sf1full"})),
+    ):
+        monkeypatch.setattr(
+            G, "LARGE_SCALES", fake
+        )  # it moves stage boundaries (the tiers of subset_specs), never the cells
         assert sorted(c.label for c in cells_of(chain(monkeypatch, "jvm")[0])) == base, fake
 
 
@@ -161,7 +185,9 @@ def test_a_stage_left_with_no_scale_is_dropped(monkeypatch):
     every = chain(monkeypatch, "jvm", "full", "all")[0]
     small = chain(monkeypatch, "jvm", "full", "small")[0]
     only_large = [s for s in every if all(size_classes.SIZE_CLASS[(s[2], x)] == "large" for x in s[4])]
-    assert any(G.stage_backends(s) == ["arcadedb_imgdefaults_server"] for s in only_large)  # the JVM image-defaults arm runs at tpch10 only
+    assert any(
+        G.stage_backends(s) == ["arcadedb_imgdefaults_server"] for s in only_large
+    )  # the JVM image-defaults arm runs at tpch10 only
     assert len(small) == len(every) - len(only_large)
     assert not any("arcadedb_imgdefaults_server" in G.stage_backends(s) for s in small)
     assert all(s[4] for s in small)
@@ -169,7 +195,9 @@ def test_a_stage_left_with_no_scale_is_dropped(monkeypatch):
 
 def test_a_size_without_a_class_is_refused_and_never_guessed(monkeypatch):
     assert G.size_table_problems() == []
-    monkeypatch.setattr(size_classes, "SIZE_CLASS", {k: v for k, v in size_classes.SIZE_CLASS.items() if k != ("l4", "ts100")})
+    monkeypatch.setattr(
+        size_classes, "SIZE_CLASS", {k: v for k, v in size_classes.SIZE_CLASS.items() if k != ("l4", "ts100")}
+    )
     assert any("l4/ts100" in p and "no class" in p for p in G.size_table_problems())
     with pytest.raises(SystemExit) as e:
         G.subset_specs(["arcadedb"], ["l4"], sizes="small")
@@ -189,7 +217,9 @@ def test_the_proofs_compare_against_the_filtered_list(monkeypatch):
     assert any("is in no stage" in p for p in G.stage_problems(stages, ["arcadedb"], lanes, skip))
     # and a list with a large size in it fails the filtered proofs, the plan's and the profile's own
     whole = G.number(G.subset_specs(["arcadedb"], lanes, "biggest-last", skip, True), "qZ")
-    assert any("scheduled 1 times, expected 0" in p for p in G.stage_problems(whole, ["arcadedb"], lanes, skip, "small"))
+    assert any(
+        "scheduled 1 times, expected 0" in p for p in G.stage_problems(whole, ["arcadedb"], lanes, skip, "small")
+    )
     assert any("a large size" in p for p in G.plan_problems(whole, 3, G.pass_plan(whole, 3, True), True, "small"))
     probs = G.profile_problems(FINAL, whole)
     assert any("l2/sf10" in p and "a large size" in p for p in probs) and any("lc10m" in p for p in probs)
@@ -205,9 +235,13 @@ def test_the_arms_that_are_not_on_the_page_are_left_out_and_the_others_stay(monk
     assert OUT_ARMS <= {c.backend for c in full}
     extra = [c for c in full if c.backend in OUT_ARMS]
     assert len(extra) == 8  # int8 dense: 2 arms x 2; nocompact: 1 arm x 2 sizes x 2 (lane cell and overlay)
-    assert len(full) - len(extra) == sum(TYPED[lane] for lane in LANE_ORDER)  # `full` has no restart or e4 stage: only the final profile does
+    assert len(full) - len(extra) == sum(
+        TYPED[lane] for lane in LANE_ORDER
+    )  # `full` has no restart or e4 stage: only the final profile does
     # the profile's own proof names an arm it must not carry
-    unskipped = G.number(G.subset_specs(["arcadedb"], G.parse_lanes(None, True, "full"), "biggest-last", (), True, "small"), "qZ")
+    unskipped = G.number(
+        G.subset_specs(["arcadedb"], G.parse_lanes(None, True, "full"), "biggest-last", (), True, "small"), "qZ"
+    )
     probs = G.profile_problems(FINAL, unskipped)
     assert any("int8" in p for p in probs) and any("nocompact" in p for p in probs)
 
@@ -229,9 +263,15 @@ def test_the_twins_of_the_served_cells_stay_in(monkeypatch):
     }
     wired = set()
     for c in served:
-        jobs = [j for j in runner.build_jobs([c.lane], [c.workload], c.scale) if j["backend"] == c.backend and j["workload"] == c.workload]
+        jobs = [
+            j
+            for j in runner.build_jobs([c.lane], [c.workload], c.scale)
+            if j["backend"] == c.backend and j["workload"] == c.workload
+        ]
         wire = c.backend in runner.PGWIRE_SQL_ARMS.get(c.lane, ()) and c.scale not in runner.LARGE_SCALES
-        assert sorted(j.get("http_client", "") for j in jobs) == sorted(["", runner.SENSITIVITY_CLIENT] + ([runner.PGWIRE_CLIENT] if wire else [])), c.label
+        assert sorted(j.get("http_client", "") for j in jobs) == sorted(
+            ["", runner.SENSITIVITY_CLIENT] + ([runner.PGWIRE_CLIENT] if wire else [])
+        ), c.label
         if wire:
             wired.add(c.lane)
     assert wired == {"l1tpc", "l3s", "l3d", "l4"}
@@ -239,19 +279,45 @@ def test_the_twins_of_the_served_cells_stay_in(monkeypatch):
 
 # ------------------------------------------------------------------------------------------------ the profile and its arguments
 def test_the_paper_profile_and_the_full_profile_are_what_they_were():
-    assert G.PROFILES["paper-2611"]["drops"] == (G.DROP_SECOND_LIST, G.DROP_NEO4J_MEMGRAPH_DENSE, G.DROP_QUANTIZED_DENSE)
-    assert G.PROFILES["full"]["drops"] == () and "sizes" not in G.PROFILES["full"] and "sizes" not in G.PROFILES["paper-2611"]
-    assert G.profile_skip("paper-2611") == tuple(b for b in runner.LANES["l3d"][1] if G.engine_of(b) and G.drop_reason("paper-2611", "l3d", b))
-    assert G.profile_skip("full") == () and G.profile_lanes("paper-2611") == G.CORE_LANES and G.profile_lanes("full") == LANE_ORDER
+    assert G.PROFILES["paper-2611"]["drops"] == (
+        G.DROP_SECOND_LIST,
+        G.DROP_NEO4J_MEMGRAPH_DENSE,
+        G.DROP_QUANTIZED_DENSE,
+    )
+    assert (
+        G.PROFILES["full"]["drops"] == ()
+        and "sizes" not in G.PROFILES["full"]
+        and "sizes" not in G.PROFILES["paper-2611"]
+    )
+    assert G.profile_skip("paper-2611") == tuple(
+        b for b in runner.LANES["l3d"][1] if G.engine_of(b) and G.drop_reason("paper-2611", "l3d", b)
+    )
+    assert (
+        G.profile_skip("full") == ()
+        and G.profile_lanes("paper-2611") == G.CORE_LANES
+        and G.profile_lanes("full") == LANE_ORDER
+    )
     assert G.profile_lanes(FINAL) == FINAL_ORDER
     assert set(G.profile_skip(FINAL)) >= OUT_ARMS and not set(G.profile_skip(FINAL)) & IN_ARMS
-    assert G.resolve_sizes("paper-2611", None) == "all" and G.resolve_sizes("full", "small") == "small" and G.resolve_sizes(FINAL, None) == "small"
+    assert (
+        G.resolve_sizes("paper-2611", None) == "all"
+        and G.resolve_sizes("full", "small") == "small"
+        and G.resolve_sizes(FINAL, None) == "small"
+    )
 
 
 def test_the_final_profile_cannot_run_at_all_sizes(tmp_path):
     out = tmp_path / "o"
-    r = run(rerun_args() + ["--after", "none", "--id-prefix", "qWV", "--profile", FINAL, "--sizes", "all", "--out", str(out)])
-    assert r.returncode != 0 and "REFUSING" in (r.stdout + r.stderr) and "--sizes all" in (r.stdout + r.stderr) and not list(out.glob("*.sh"))
+    r = run(
+        rerun_args()
+        + ["--after", "none", "--id-prefix", "qWV", "--profile", FINAL, "--sizes", "all", "--out", str(out)]
+    )
+    assert (
+        r.returncode != 0
+        and "REFUSING" in (r.stdout + r.stderr)
+        and "--sizes all" in (r.stdout + r.stderr)
+        and not list(out.glob("*.sh"))
+    )
     r = run(rerun_args() + ["--check", "--profile", FINAL, "--sizes", "all"])
     assert r.returncode != 0 and "small-size pass" in (r.stdout + r.stderr)
     r = run(rerun_args() + ["--check", "--sizes", "everything"])
@@ -261,7 +327,10 @@ def test_the_final_profile_cannot_run_at_all_sizes(tmp_path):
 def test_the_final_profile_implies_its_sizes_and_its_second_list():
     alone = run(rerun_args() + ["--check", "--profile", FINAL])
     assert alone.returncode == 0, alone.stdout[-600:] + alone.stderr[-400:]
-    assert "lanes: l2, e2, l1tpc, l3d, l3s, l4, lifecycle, restart, e4\n" in alone.stdout and "sizes small:" in alone.stdout
+    assert (
+        "lanes: l2, e2, l1tpc, l3d, l3s, l4, lifecycle, restart, e4\n" in alone.stdout
+        and "sizes small:" in alone.stdout
+    )
     spelled = run(rerun_args() + ["--check", "--profile", FINAL, "--sizes", "small", "--second-list"])
     assert spelled.returncode == 0 and spelled.stdout == alone.stdout
     sparse = run(rerun_args() + ["--check", "--profile", FINAL, "--lanes", "sparse,lifecycle"])
@@ -277,8 +346,14 @@ def test_the_final_profile_implies_its_sizes_and_its_second_list():
 
 def test_another_profile_can_take_the_small_sizes_and_a_default_call_prints_no_size_line():
     r = run(rerun_args() + ["--check", "--profile", "full", "--second-list", "--sizes", "small"])
-    assert r.returncode == 0 and "lanes: l2, e2, l1tpc, l3d, l3s, l4, lifecycle\n" in r.stdout and "sizes small:" in r.stdout
-    assert "restart" not in r.stdout and "e4/e2" not in r.stdout  # `full` does not stage the final pass's lanes, and its size lines do not list them
+    assert (
+        r.returncode == 0
+        and "lanes: l2, e2, l1tpc, l3d, l3s, l4, lifecycle\n" in r.stdout
+        and "sizes small:" in r.stdout
+    )
+    assert (
+        "restart" not in r.stdout and "e4/e2" not in r.stdout
+    )  # `full` does not stage the final pass's lanes, and its size lines do not list them
     r = run(rerun_args() + ["--check", "--profile", "paper-2611", "--sizes", "small"])
     assert r.returncode == 0 and "lanes: l2, e2, l1tpc, l3d\n" in r.stdout, r.stdout[-500:]
     for extra in ([], ["--sizes", "all"], ["--profile", "full", "--second-list"]):
@@ -297,7 +372,9 @@ def test_the_written_drafts_of_the_final_chain_lint_clean_and_hold_only_the_smal
     r = run(rerun_args() + ["--after", "none", "--id-prefix", "qWV", "--profile", FINAL, "--out", str(out)])
     assert r.returncode == 0, r.stdout[-600:] + r.stderr[-400:]
     files = sorted(out.glob("qWV*.sh"))
-    assert len(files) == 40  # the pair install, and 13 stages x 3 passes (8 lane stages, 4 restart stages, the e4 stage)
+    assert (
+        len(files) == 40
+    )  # the pair install, and 13 stages x 3 passes (8 lane stages, 4 restart stages, the e4 stage)
     seen = collections.Counter()
     for f in files:
         text = f.read_text()
@@ -314,9 +391,27 @@ def test_the_written_drafts_of_the_final_chain_lint_clean_and_hold_only_the_smal
 
 def test_the_lint_refuses_drafts_of_all_sizes_for_the_final_profile(tmp_path):
     out = tmp_path / "o"
-    r = run(rerun_args() + ["--after", "none", "--id-prefix", "qWV", "--profile", "full", "--second-list", "--lanes", "sparse,lifecycle", "--out", str(out)])
+    r = run(
+        rerun_args()
+        + [
+            "--after",
+            "none",
+            "--id-prefix",
+            "qWV",
+            "--profile",
+            "full",
+            "--second-list",
+            "--lanes",
+            "sparse,lifecycle",
+            "--out",
+            str(out),
+        ]
+    )
     assert r.returncode == 0, r.stdout[-600:] + r.stderr[-400:]
-    r = run(rerun_args() + ["--check", "--profile", "full", "--second-list", "--lanes", "sparse,lifecycle", "--drafts", str(out)])
+    r = run(
+        rerun_args()
+        + ["--check", "--profile", "full", "--second-list", "--lanes", "sparse,lifecycle", "--drafts", str(out)]
+    )
     assert r.returncode == 0, r.stdout[-600:]
     r = run(rerun_args() + ["--check", "--profile", FINAL, "--lanes", "sparse,lifecycle", "--drafts", str(out)])
     assert r.returncode == 1
@@ -334,7 +429,19 @@ def test_a_call_with_sizes_all_writes_the_drafts_of_a_call_without_it(tmp_path):
         for out, extra in ((a, []), (b, ["--sizes", "all"])):
             r = run(
                 args
-                + ["--after", "none", "--id-prefix", "qWV", "--lanes", "graph,dense,sparse", "--profile", "full", "--second-list", "--out", str(out)]
+                + [
+                    "--after",
+                    "none",
+                    "--id-prefix",
+                    "qWV",
+                    "--lanes",
+                    "graph,dense,sparse",
+                    "--profile",
+                    "full",
+                    "--second-list",
+                    "--out",
+                    str(out),
+                ]
                 + extra
             )
             assert r.returncode == 0, r.stdout[-600:] + r.stderr[-400:]

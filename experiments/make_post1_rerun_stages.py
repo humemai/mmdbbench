@@ -117,9 +117,13 @@ def read_cells(path):
         got[tuple(r[:7])] = r[7]
     want = {tuple(cell_row(c, "x")[:7]) for c, _m in default_cells()}
     if set(got) - want:
-        raise SystemExit(f"{path}: cells the paper profile does not run as embedded cells: {sorted(set(got) - want)[:3]}")
+        raise SystemExit(
+            f"{path}: cells the paper profile does not run as embedded cells: {sorted(set(got) - want)[:3]}"
+        )
     if want - set(got):
-        raise SystemExit(f"{path}: {len(want - set(got))} cell(s) missing (name every cell, set mode skip to leave one out): {sorted(want - set(got))[:3]}")
+        raise SystemExit(
+            f"{path}: {len(want - set(got))} cell(s) missing (name every cell, set mode skip to leave one out): {sorted(want - set(got))[:3]}"
+        )
     return got
 
 
@@ -156,12 +160,21 @@ def plan_pieces(modes):
                                 out.append((p, mode))
                                 covered |= set(ks)
     # the overlay is part of a piece of an overlay lane unless the piece runs build-only: the stage text drops it for build-only pieces
-    have = {tuple(cell_row(c, "x")[:7]) for p, m in out for c in M.stage_cells(p) if not (m == "build-only" and c.kind == "overlay")}
+    have = {
+        tuple(cell_row(c, "x")[:7])
+        for p, m in out
+        for c in M.stage_cells(p)
+        if not (m == "build-only" and c.kind == "overlay")
+    }
     if not set(want) <= have:
-        raise SystemExit(f"internal: the pieces cover {len(have)} cells, the list wants {len(want)}: {sorted(set(want) - have)[:3]}")
+        raise SystemExit(
+            f"internal: the pieces cover {len(have)} cells, the list wants {len(want)}: {sorted(set(want) - have)[:3]}"
+        )
     extra = {k for k in have if k not in want}
     if extra:
-        raise SystemExit(f"internal: the pieces would also run {sorted(extra)[:3]}, which the cell list skips; split the list differently")
+        raise SystemExit(
+            f"internal: the pieces would also run {sorted(extra)[:3]}, which the cell list skips; split the list differently"
+        )
     return out
 
 
@@ -169,7 +182,9 @@ def plan_pieces(modes):
 def _sub(text, old, new, must=1, what=""):
     n = text.count(old)
     if n != must:
-        raise SystemExit(f"generator drift: anchor {what or old[:60]!r} found {n}x, expected {must}; make_2611_stages.py changed, fix this script")
+        raise SystemExit(
+            f"generator drift: anchor {what or old[:60]!r} found {n}x, expected {must}; make_2611_stages.py changed, fix this script"
+        )
     return text.replace(old, new)
 
 
@@ -307,12 +322,16 @@ def chain_pins(a, chain):
     sha = getattr(a, f"{chain}_wheel_sha256")
     url = getattr(a, f"{chain}_wheel_url")
     if not (name and sha and url):
-        raise SystemExit(f"REFUSING: the {chain} chain needs --{chain}-wheel-name, --{chain}-wheel-sha256 and --{chain}-wheel-url")
+        raise SystemExit(
+            f"REFUSING: the {chain} chain needs --{chain}-wheel-name, --{chain}-wheel-sha256 and --{chain}-wheel-url"
+        )
     if not re.fullmatch(r"[0-9a-f]{64}", sha):
         raise SystemExit(f"REFUSING: --{chain}-wheel-sha256 must be 64 hex characters")
     pre = "arcadedb_jvm" if chain == "jvm" else "arcadedb"
     if not name.startswith(f"{pre}-{a.wheel_label}-") or not name.endswith(".whl"):
-        raise SystemExit(f"REFUSING: {name} is not a {pre} wheel of {a.wheel_label} (the file name carries the version the stage pins)")
+        raise SystemExit(
+            f"REFUSING: {name} is not a {pre} wheel of {a.wheel_label} (the file name carries the version the stage pins)"
+        )
     if not (url.startswith("https://") or url.startswith("file:///")) or not url.endswith(name):
         raise SystemExit("REFUSING: the wheel URL must be https (or file:///) and end in the wheel's file name")
     pins = {
@@ -325,7 +344,9 @@ def chain_pins(a, chain):
     }
     if chain == "native":
         if not a.native_image_digest:
-            raise SystemExit("REFUSING: the native chain needs --native-image-digest (the pass's own pin; the stage re-verifies the image)")
+            raise SystemExit(
+                "REFUSING: the native chain needs --native-image-digest (the pass's own pin; the stage re-verifies the image)"
+            )
         pins["ARCADEDB_NATIVE_SERVER_IMAGE"] = f"arcadedata/arcadedb@{a.native_image_digest}"
     return pins, url
 
@@ -375,7 +396,9 @@ def emit_chain(a, chain, modes, out, first_after, start_index=0):
             for spec, mode in pieces:
                 idx += 1
                 sid = f"{prefix}{idx:02d}"
-                title = (POST_TAG.upper() + " build-only, " if mode == "build-only" else POST_TAG.upper() + " ") + spec[1]
+                title = (POST_TAG.upper() + " build-only, " if mode == "build-only" else POST_TAG.upper() + " ") + spec[
+                    1
+                ]
                 s = list(spec)
                 s[0], s[1] = sid, title
                 M.OVERLAY.clear()
@@ -383,14 +406,23 @@ def emit_chain(a, chain, modes, out, first_after, start_index=0):
                     M.OVERLAY.update(saved_overlay)
                 params = dict(M.stage_params(a.reps), pass_no=pass_no)
                 text = M.stage_script(idx - 1, total, tuple(s), after, pins, params)
-                text = post1_patch(text, a.wheel_label, pins["wheel_name"], pins["wheel_sha256"], mode == "build-only", chain)
+                text = post1_patch(
+                    text, a.wheel_label, pins["wheel_name"], pins["wheel_sha256"], mode == "build-only", chain
+                )
                 if a.tree_root:
                     text = tree_patch(text, tree, a.harness_sha)
                 p = os.path.join(out, f"{sid}.sh")
                 with open(p, "w", encoding="utf-8") as fh:
                     fh.write(text)
                 os.chmod(p, 0o755)
-                order.append((sid, pass_no, mode, [c for c in M.stage_cells(tuple(s)) if not (mode == "build-only" and c.kind == "overlay")]))
+                order.append(
+                    (
+                        sid,
+                        pass_no,
+                        mode,
+                        [c for c in M.stage_cells(tuple(s)) if not (mode == "build-only" and c.kind == "overlay")],
+                    )
+                )
                 after = sid
     finally:
         M.OVERLAY.clear()
@@ -430,7 +462,13 @@ def estimate(order, chain, reps, hours):
 def print_dry_run(a, modes, hours):
     for chain in a.chains:
         order = (
-            emit_chain(a, chain, modes, tempfile.mkdtemp(prefix="post1dry-"), M._after_arg(a.after) if hasattr(M, "_after_arg") else None)
+            emit_chain(
+                a,
+                chain,
+                modes,
+                tempfile.mkdtemp(prefix="post1dry-"),
+                M._after_arg(a.after) if hasattr(M, "_after_arg") else None,
+            )
             if a.wheel_label and a.engine_commit and getattr(a, f"{chain}_wheel_name")
             else dry_order(a, chain, modes)
         )
@@ -465,7 +503,14 @@ def dry_order(a, chain, modes):
     for pass_no in range(1, a.reps + 1):
         for spec, mode in pieces:
             idx += 1
-            order.append((f"{prefix}{idx:02d}", pass_no, mode, [c for c in M.stage_cells(tuple(spec)) if not (mode == "build-only" and c.kind == "overlay")]))
+            order.append(
+                (
+                    f"{prefix}{idx:02d}",
+                    pass_no,
+                    mode,
+                    [c for c in M.stage_cells(tuple(spec)) if not (mode == "build-only" and c.kind == "overlay")],
+                )
+            )
     return order
 
 
@@ -479,7 +524,11 @@ def selftest():
 
     modes = {tuple(cell_row(c, "x")[:7]): m for c, m in default_cells()}
     check("22 default cells", len(modes) == 22)
-    check("2 overlays skipped", sum(1 for k, m in modes.items() if m == "skip") == 2 and all(k[6] == "overlay" for k, m in modes.items() if m == "skip"))
+    check(
+        "2 overlays skipped",
+        sum(1 for k, m in modes.items() if m == "skip") == 2
+        and all(k[6] == "overlay" for k, m in modes.items() if m == "skip"),
+    )
     check("embedded arms only", all(embedded(k[3]) for k in modes))
     pieces = plan_pieces(modes)
     jobs = [c for p, m in pieces for c in M.stage_cells(p) if c.kind == "lane"]
@@ -516,10 +565,16 @@ def selftest():
         check(f"{sid}: build-only flag", 'BUILD_ONLY_FLAG="--build-only"' in text and "$BUILD_ONLY_FLAG" in text)
         check(f"{sid}: post1 rows file", "_2611_post1.jsonl" in text and 'RF="runs_page_${PIN}_2611.jsonl"' not in text)
         check(f"{sid}: post1 rep state", "-post1.tsv" in text)
-        check(f"{sid}: wheel label exported", "BENCH_WHEEL_LABEL=26.11.1.post1" in text and "BENCH_WHEEL_SHA256=" + "c" * 64 in text)
+        check(
+            f"{sid}: wheel label exported",
+            "BENCH_WHEEL_LABEL=26.11.1.post1" in text and "BENCH_WHEEL_SHA256=" + "c" * 64 in text,
+        )
         check(f"{sid}: no overlay in a build-only stage", 'run_overlay "' not in text)
         check(f"{sid}: temp gate and rep gate kept", "temp_gate " in text and "rep_gate " in text)
-        check(f"{sid}: worktree, no pull", "git pull" not in text and ("REPO=/home/x/post1-wt/jvm" in text) and "turbo_gate" in text)
+        check(
+            f"{sid}: worktree, no pull",
+            "git pull" not in text and ("REPO=/home/x/post1-wt/jvm" in text) and "turbo_gate" in text,
+        )
         check(f"{sid}: pass {pass_no}", f"PASS={pass_no} " in text or f"PASS={pass_no}\n" in text)
     dr = os.path.join(d, "run_post1.sh")
     with open(dr, "w", encoding="utf-8") as fh:
@@ -542,13 +597,23 @@ def selftest():
     t2 = {f: open(os.path.join(d2, f), encoding="utf-8").read() for f in sorted(os.listdir(d2)) if f.endswith(".sh")}
     check(
         "post2: no post1 name in any stage",
-        len(t2) == 1 + len(pieces) * 2 and not any("post1" in t.lower().replace("post1_rows", "").replace("make_post1_rerun_stages", "") for t in t2.values()),
+        len(t2) == 1 + len(pieces) * 2
+        and not any(
+            "post1" in t.lower().replace("post1_rows", "").replace("make_post1_rerun_stages", "") for t in t2.values()
+        ),
     )  # module names, not tags
     check(
         "post2: rows file, rep state, label",
-        all("_2611_post2.jsonl" in t and "-post2.tsv" in t and "BENCH_WHEEL_LABEL=26.11.1.post2" in t for f, t in t2.items() if f != "qPV00.sh"),
+        all(
+            "_2611_post2.jsonl" in t and "-post2.tsv" in t and "BENCH_WHEEL_LABEL=26.11.1.post2" in t
+            for f, t in t2.items()
+            if f != "qPV00.sh"
+        ),
     )
-    check("post2: names and tree", POST_TAG == "post2" and "REPO=/home/x/post2-wt/jvm" in t2["qPV01.sh"] and "POST2 wheel stage" in t2["qPV00.sh"])
+    check(
+        "post2: names and tree",
+        POST_TAG == "post2" and "REPO=/home/x/post2-wt/jvm" in t2["qPV01.sh"] and "POST2 wheel stage" in t2["qPV00.sh"],
+    )
     set_post_tag("26.11.1.post1")
     import engine_pin
 
@@ -572,7 +637,10 @@ def selftest():
                 got[(tuple(cell_row(c, "x")[:7]), m)] += 1
     check("split: no skipped cell runs", all(k != k1 for (k, _m) in got))
     check("split: the full cell runs full, once", got[(k2, "full")] == 1)
-    check("split: every other lane cell build-only once", sum(1 for (k, m), n in got.items() if m == "build-only" and n == 1 and k[6] == "lane") == 18)
+    check(
+        "split: every other lane cell build-only once",
+        sum(1 for (k, m), n in got.items() if m == "build-only" and n == 1 and k[6] == "lane") == 18,
+    )
     # a drifted anchor is refused, not silently skipped
     try:
         post1_patch("#!/bin/bash\nnothing\n", "26.11.1.post1", "x.whl", "0" * 64, True, "jvm")
@@ -580,9 +648,15 @@ def selftest():
     except SystemExit:
         pass
     # the cost table: a priced and an unpriced cell
-    hrs = {("jvm", c.lane, c.workload, c.scale, c.backend, c.cls, c.arm or "-", c.kind): (1.0, 0.25) for c, _m in default_cells()}
+    hrs = {
+        ("jvm", c.lane, c.workload, c.scale, c.backend, c.cls, c.arm or "-", c.kind): (1.0, 0.25)
+        for c, _m in default_cells()
+    }
     est = estimate(order, "jvm", 2, hrs)
-    check("estimate: build-only priced at h_build", abs(sum(e[3] for e in est) - 0.25 * 20 * 2) < 1e-9 and all(not e[5] for e in est))
+    check(
+        "estimate: build-only priced at h_build",
+        abs(sum(e[3] for e in est) - 0.25 * 20 * 2) < 1e-9 and all(not e[5] for e in est),
+    )
     for f in fails:
         print("FAIL", f)
     print(f"make_post1_rerun_stages selftest: {'FAILED' if fails else 'ok'} ({len(fails)} failure(s))")
@@ -595,7 +669,11 @@ def build_parser():
     ap.add_argument("--write-cells", metavar="FILE", help="write the default cell list and stop")
     ap.add_argument("--cells", metavar="FILE", help="the cell list (default: every embedded cell, build-only)")
     ap.add_argument("--dry-run", action="store_true", help="print the stage list and the estimate; write nothing")
-    ap.add_argument("--hours", metavar="TSV", help="per-cell hours for the estimate (chain lane workload scale backend class arm kind h_full h_build)")
+    ap.add_argument(
+        "--hours",
+        metavar="TSV",
+        help="per-cell hours for the estimate (chain lane workload scale backend class arm kind h_full h_build)",
+    )
     ap.add_argument("--chains", default="jvm,native")
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--out")
@@ -611,7 +689,11 @@ def build_parser():
         ap.add_argument(f"--{ch}-wheel-sha256", default="")
         ap.add_argument(f"--{ch}-wheel-url", default="")
     ap.add_argument("--native-image-digest", default="")
-    ap.add_argument("--tree-root", default="", help="directory of the pinned worktrees (<root>/jvm, <root>/native); without it the stages keep git pull")
+    ap.add_argument(
+        "--tree-root",
+        default="",
+        help="directory of the pinned worktrees (<root>/jvm, <root>/native); without it the stages keep git pull",
+    )
     ap.add_argument("--harness-sha", default="")
     ap.add_argument("--id-prefix-jvm", default=DEFAULT_PREFIX["jvm"])
     ap.add_argument("--id-prefix-native", default=DEFAULT_PREFIX["native"])
@@ -630,7 +712,9 @@ def main(argv=None):
         return 0
     a.chains = [c for c in a.chains.split(",") if c]
     if any(c not in CHAINS for c in a.chains) or not 1 <= a.reps <= 3:
-        raise SystemExit("--chains is jvm and/or native; --reps is 1 to 3 (the n=4 and n=5 passes are dropped, 2026-11-14)")
+        raise SystemExit(
+            "--chains is jvm and/or native; --reps is 1 to 3 (the n=4 and n=5 passes are dropped, 2026-11-14)"
+        )
     modes = read_cells(a.cells) if a.cells else {tuple(cell_row(c, "x")[:7]): m for c, m in default_cells()}
     hours = load_hours(a.hours) if a.hours else None
     if a.dry_run:
@@ -642,7 +726,9 @@ def main(argv=None):
         raise SystemExit("REFUSING: --tree-root needs the full 40-character --harness-sha the worktrees are at")
     after = M._after_arg(a.after)
     allorder = []
-    for chain in a.chains:  # one chain after the other, each stage waiting for its predecessor's marker: one timed job at a time
+    for chain in (
+        a.chains
+    ):  # one chain after the other, each stage waiting for its predecessor's marker: one timed job at a time
         d = os.path.join(a.out, chain)
         order = emit_chain(a, chain, modes, d, after)
         allorder.append((chain, order))

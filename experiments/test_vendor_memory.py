@@ -62,7 +62,9 @@ def test_runner_gives_neo4j_the_tool_numbers(scale):
     cap = runner.MEM_BY_SCALE[scale]
     for b in NEO4J_ARMS:
         assert runner.heap_for(b, scale) == vm.NEO4J_MEMORY[cap][0]
-        assert runner._pagecache_for(runner.mem_bytes(cap), runner.heap_for(b, scale), b, cap) == vm.NEO4J_MEMORY[cap][1]
+        assert (
+            runner._pagecache_for(runner.mem_bytes(cap), runner.heap_for(b, scale), b, cap) == vm.NEO4J_MEMORY[cap][1]
+        )
 
 
 def test_other_engines_keep_the_tier_heap_and_the_formula():

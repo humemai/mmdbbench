@@ -16,11 +16,24 @@ import version_consistency_check as V  # noqa: E402
 
 
 def _payload(version_name, backend):
-    return {"tables": [{"id": "docs_olap", "entries": [{"backend": backend, "version_name": version_name, "metrics": {"Q1 p50 ms": {"median": 1.0}}}]}]}
+    return {
+        "tables": [
+            {
+                "id": "docs_olap",
+                "entries": [
+                    {"backend": backend, "version_name": version_name, "metrics": {"Q1 p50 ms": {"median": 1.0}}}
+                ],
+            }
+        ]
+    }
 
 
 def test_redis_and_cratedb_versions_are_read():
-    for backend, version in (("Redis", "redis 8.10.2"), ("cratedb tpc", "crate 6.4.6"), ("cratedb tpc", "cratedb 6.4.6")):
+    for backend, version in (
+        ("Redis", "redis 8.10.2"),
+        ("cratedb tpc", "crate 6.4.6"),
+        ("cratedb tpc", "cratedb 6.4.6"),
+    ):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d, "p.json")
             path.write_text(json.dumps(_payload(version, backend)))

@@ -66,11 +66,20 @@ def notes(monkeypatch):
 
 
 def test_an_old_outcome_names_the_old_version_while_the_engine_has_moved(notes):
-    (note,) = notes("l2", [_failed("duckpgq_graph"), _finished("duckpgq_graph", DUCK_OLD), _finished("duckpgq_graph", DUCK_NEW, commit=NEW)])
+    (note,) = notes(
+        "l2",
+        [
+            _failed("duckpgq_graph"),
+            _finished("duckpgq_graph", DUCK_OLD),
+            _finished("duckpgq_graph", DUCK_NEW, commit=NEW),
+        ],
+    )
     assert note.endswith("The run used DuckDB 1.5.6 + DuckPGQ 61f5d082."), note
     assert "2.0.1" not in note, note
     (record,) = [r for r in E._GENERATED if r["text"] == note]
-    assert "DuckDB 1.5.6 + DuckPGQ 61f5d082" in record["values"], record["values"]  # page_check: every digit is a registered value
+    assert "DuckDB 1.5.6 + DuckPGQ 61f5d082" in record["values"], record[
+        "values"
+    ]  # page_check: every digit is a registered value
 
 
 def test_the_failed_runs_own_version_wins(notes):
@@ -97,7 +106,13 @@ def test_an_in_process_arm_with_no_finished_run_reads_the_engine_at_its_harness_
             _failed("surrealdb_dense", lane="l3d", scale="small", workload="search"),
             _finished("surrealdb_tpc", "surrealdb-embedded:2.3.10 (sdk 2.0.0)", lane="l1tpc", scale="tpch1"),
             _finished("surrealdb_tpc", "surrealdb-embedded:9.9.9 (sdk 2.0.0)", lane="l1tpc", scale="tpch1", commit=NEW),
-            _finished("surrealdb_tpc_server", "surrealdb-server:3.2.4+20260803.93ab219", lane="l1tpc", scale="tpch1", image="sha256:ccc"),
+            _finished(
+                "surrealdb_tpc_server",
+                "surrealdb-server:3.2.4+20260803.93ab219",
+                lane="l1tpc",
+                scale="tpch1",
+                image="sha256:ccc",
+            ),
         ],
     )
     assert "The run used SurrealDB 2.3.10." in note, note
@@ -110,10 +125,18 @@ def test_engines_that_share_a_sentence_are_each_named_with_their_version(notes):
             _failed("surrealdb_graph", scale="sf1full", workload="olap"),
             _failed("surrealdb_graph_server", scale="sf1full", workload="olap", image="sha256:ccc"),
             _finished("surrealdb_graph", "surrealdb-embedded:2.3.10 (sdk 2.0.0)", scale="sf1", workload="oltp"),
-            _finished("surrealdb_graph_server", "surrealdb-server:3.2.4+20260803.93ab219", scale="sf1", workload="oltp", image="sha256:ccc"),
+            _finished(
+                "surrealdb_graph_server",
+                "surrealdb-server:3.2.4+20260803.93ab219",
+                scale="sf1",
+                workload="oltp",
+                image="sha256:ccc",
+            ),
         ],
     )
-    assert "SurrealDB 2.3.10 for SurrealDB (embedded)" in note and "SurrealDB 3.2.4 for SurrealDB (server)" in note, note
+    assert "SurrealDB 2.3.10 for SurrealDB (embedded)" in note and "SurrealDB 3.2.4 for SurrealDB (server)" in note, (
+        note
+    )
     assert "The runs used " in note, note
 
 
@@ -144,4 +167,6 @@ def test_an_export_with_no_version_to_name_is_refused(notes):
 
 def test_two_versions_for_one_run_are_refused(notes):
     with pytest.raises(SystemExit, match="DuckDB 1.5.6"):
-        notes("l2", [_failed("duckpgq_graph"), _finished("duckpgq_graph", DUCK_OLD), _finished("duckpgq_graph", DUCK_NEW)])
+        notes(
+            "l2", [_failed("duckpgq_graph"), _finished("duckpgq_graph", DUCK_OLD), _finished("duckpgq_graph", DUCK_NEW)]
+        )

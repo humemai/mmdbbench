@@ -47,7 +47,9 @@ class TextMongoText(te.TextMixin, tl.Engine):
     DESIGN_ROW = "mongodb"
     IMAGE = tm.MONGO_IMAGE
     CLASS_SETTINGS = tm.MongoEngine.CLASS_SETTINGS
-    REPLSET = tm.MongoEngine.REPLSET  # `tm.MongoEngine._start` (called from `_up`) starts a one-member replica set and reads these two from `self`
+    REPLSET = (
+        tm.MongoEngine.REPLSET
+    )  # `tm.MongoEngine._start` (called from `_up`) starts a one-member replica set and reads these two from `self`
     _initiate = tm.MongoEngine._initiate
     ANALYZER = {
         "aligned": {
@@ -166,7 +168,9 @@ class TextMongoText(te.TextMixin, tl.Engine):
         return {
             "write_concern_w": wc.get("w"),
             "write_concern_j": wc.get("j"),
-            "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"],
+            "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})[
+                "journalCommitInterval"
+            ],
         }
 
     def expected_settings(self):
@@ -185,7 +189,13 @@ class TextMongoText(te.TextMixin, tl.Engine):
     def prepare_rows(self, prep, run_dir):
         if self.config == "aligned":
             return [
-                {"_id": i, "id": i, "share": share, "contents": data.flat_text(t, x), "tokens": " ".join(data.tokenize(data.flat_text(t, x)))}
+                {
+                    "_id": i,
+                    "id": i,
+                    "share": share,
+                    "contents": data.flat_text(t, x),
+                    "tokens": " ".join(data.tokenize(data.flat_text(t, x))),
+                }
                 for i, share, t, x in prep
             ]
         return [{"_id": i, "id": i, "share": share, "title": t, "text": x} for i, share, t, x in prep]
@@ -209,7 +219,10 @@ class TextMongoText(te.TextMixin, tl.Engine):
             "path": "`mongoimport` of the pinned image (NDJSON, one insertion worker per core, at most 8), then `createIndex` of the text index",
             "load_s": t1 - t0,
             "index_build_s": t2 - t1,
-            "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()},
+            "load_durability": {
+                "requested": f"none (bulk path); the engine is configured {self.durability}",
+                **self.durability_readback(),
+            },
         }
 
     def finish_store(self):
@@ -223,7 +236,9 @@ class TextMongoText(te.TextMixin, tl.Engine):
 
     def digest(self):
         if self.config == "aligned":
-            return data.table_digest((d["id"], d["share"], d["contents"]) for d in self.coll.find({}, {"id": 1, "share": 1, "contents": 1}))
+            return data.table_digest(
+                (d["id"], d["share"], d["contents"]) for d in self.coll.find({}, {"id": 1, "share": 1, "contents": 1})
+            )
         return data.table_digest(
             (d["id"], d["share"], (d["title"] + "\n" + d["text"]) if d["title"] else d["text"])
             for d in self.coll.find({}, {"id": 1, "share": 1, "title": 1, "text": 1})
@@ -249,7 +264,11 @@ class TextMongoText(te.TextMixin, tl.Engine):
     def _top(self, b, k):
         if not b["terms"]:
             return {"ids": [], "total": None}
-        cur = self.coll.find(self._filter(b), {"_id": 0, "id": 1, "s": {"$meta": "textScore"}}).sort([("s", {"$meta": "textScore"}), ("id", 1)]).limit(int(k))
+        cur = (
+            self.coll.find(self._filter(b), {"_id": 0, "id": 1, "s": {"$meta": "textScore"}})
+            .sort([("s", {"$meta": "textScore"}), ("id", 1)])
+            .limit(int(k))
+        )
         return {"ids": [d["id"] for d in cur], "total": None}
 
     def q_term(self, b):
@@ -289,7 +308,13 @@ class TextMongoText(te.TextMixin, tl.Engine):
     def _doc(self, d):
         if self.config == "aligned":
             flat = data.flat_text(d["title"], d["text"])
-            return {"_id": d["id"], "id": d["id"], "share": d["share"], "contents": flat, "tokens": " ".join(data.tokenize(flat))}
+            return {
+                "_id": d["id"],
+                "id": d["id"],
+                "share": d["share"],
+                "contents": flat,
+                "tokens": " ".join(data.tokenize(flat)),
+            }
         return {"_id": d["id"], "id": d["id"], "share": d["share"], "title": d["title"], "text": d["text"]}
 
     def insert_batch(self, docs):
@@ -326,7 +351,9 @@ class TextMongoText(te.TextMixin, tl.Engine):
         raise RuntimeError("`$vectorSearch` ran without a vector index: no vector form to compare")
 
     def cap_bm25_params(self):
-        raise NotImplementedError(f"`$text` scores by `textScore`; the index options take weights and a language, no k1 or b ({DOC})")
+        raise NotImplementedError(
+            f"`$text` scores by `textScore`; the index options take weights and a language, no k1 or b ({DOC})"
+        )
 
     def cap_analyzer_choice(self):
         self.db.get_collection("probe_lang").create_index([("t", "text")], default_language="english", name="probe")

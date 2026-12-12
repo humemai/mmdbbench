@@ -106,7 +106,20 @@ BENCH = {
     "sed",
 }
 # Apps that can hold a camera; only their fds are scanned (scanning every process's fds every 5 s cost 1.6 cores)
-CAMERA_APPS = ("chrome", "chromium", "firefox", "zoom", "slack", "teams", "obs", "discord", "signal", "webex", "skype", "meet")
+CAMERA_APPS = (
+    "chrome",
+    "chromium",
+    "firefox",
+    "zoom",
+    "slack",
+    "teams",
+    "obs",
+    "discord",
+    "signal",
+    "webex",
+    "skype",
+    "meet",
+)
 HZ = os.sysconf("SC_CLK_TCK")
 
 
@@ -158,7 +171,14 @@ def is_work(comm):
 
 def is_bench(comm):
     c = comm.split("/")[0]
-    return c in BENCH or c in COMPARATOR_SERVERS or c.startswith("java") or c.startswith("python") or c.startswith("kworker") or c.startswith("ksoftirq")
+    return (
+        c in BENCH
+        or c in COMPARATOR_SERVERS
+        or c.startswith("java")
+        or c.startswith("python")
+        or c.startswith("kworker")
+        or c.startswith("ksoftirq")
+    )
 
 
 def capture_open(cur):
@@ -386,9 +406,13 @@ def main():
             if siblings:  # the attribution (humem-ops#767); absent when the lane table was not read
                 rec["other_bench_sibling_cores"] = round(sum(sib.values()), 2)
                 rec["other_bench_sibling_lanes"] = {
-                    lane: round(sum(v for (ln, _p), v in sib.items() if ln == lane), 2) for lane in sorted({ln for ln, _p in sib})
+                    lane: round(sum(v for (ln, _p), v in sib.items() if ln == lane), 2)
+                    for lane in sorted({ln for ln, _p in sib})
                 }
-                rec["other_bench_sibling_roots"] = [f"{lane}:{cur[p][0]}({p})={v:.2f}" for (lane, p), v in sorted(sib.items(), key=lambda kv: -kv[1])[:4]]
+                rec["other_bench_sibling_roots"] = [
+                    f"{lane}:{cur[p][0]}({p})={v:.2f}"
+                    for (lane, p), v in sorted(sib.items(), key=lambda kv: -kv[1])[:4]
+                ]
         with open(out, "a") as f:
             f.write(json.dumps(rec) + "\n")
         prev, prev_t, prev_thr = cur, now, thr

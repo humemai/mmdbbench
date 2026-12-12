@@ -30,7 +30,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-os.environ.setdefault("BENCH_ONLY_LANES", "l2,l3d")  # the exporter refuses to load without the E4 overlay unless the lanes are scoped; no table is built here
+os.environ.setdefault(
+    "BENCH_ONLY_LANES", "l2,l3d"
+)  # the exporter refuses to load without the E4 overlay unless the lanes are scoped; no table is built here
 import export_web as EW  # noqa: E402
 import page_status as PS  # noqa: E402
 from publish_instrument import results_dir  # noqa: E402
@@ -52,7 +54,10 @@ REWORDED = (
     ("the same envelope every engine on this table had", "the same envelope every engine at this size had"),
     ("it did not run out of time, and there is no row.", "it did not run out of time, and no result was recorded."),
     ("was not retried; there is no row.", "was not retried; no result was recorded."),
-    ("censors it at every larger size of this lane; there is no row.", "censors it at every larger size of this lane; no result was recorded."),
+    (
+        "censors it at every larger size of this lane; there is no row.",
+        "censors it at every larger size of this lane; no result was recorded.",
+    ),
     ("was not retried, so there is no row.", "was not retried, so no result was recorded."),
     ("because it killed by the server", "because it was killed by the server"),
     ("because it stopped by ", "because it was stopped by "),
@@ -61,10 +66,16 @@ REWORDED = (
         "There is no cold column on this table, and the reason is recorded on the rows themselves: no cold/warm split: ",
         "There is no cold column on this table: ",
     ),
-    ("`lost` means the connection dropped mid-query.", "`lost` means the connection to the server broke before the cell finished."),
+    (
+        "`lost` means the connection dropped mid-query.",
+        "`lost` means the connection to the server broke before the cell finished.",
+    ),
     ("the cell exceeded the budget every engine had", "the cell exceeded the budget every engine at that size had"),
     ("the memory envelope every engine on that table had", "the memory envelope every engine at that size had"),
-    ("means the engine has at least one row on that table", "means the engine has at least one measured result on that table"),
+    (
+        "means the engine has at least one row on that table",
+        "means the engine has at least one measured result on that table",
+    ),
     ("means the table has no row for the engine", "means the table has no measured result for the engine"),
 )
 COLD_SENTENCE = "The cold column is the very first query of a session"
@@ -103,7 +114,9 @@ def _no_result_rows(payload, changes):
                 e["precision"] = EW.DENSE_PRECISION[key]
                 changes.append(f"{t['id']}: {e['backend']} at {e.get('scale_label')} has precision {e['precision']}")
             if key in EW.BACKENDS and e.get("deployment") != EW.deployment_of(key):
-                changes.append(f"{t['id']}: {e['backend']} at {e.get('scale_label')} reads {EW.deployment_of(key)}, not {e.get('deployment')}")
+                changes.append(
+                    f"{t['id']}: {e['backend']} at {e.get('scale_label')} reads {EW.deployment_of(key)}, not {e.get('deployment')}"
+                )
                 e["deployment"] = EW.deployment_of(key)
 
 
@@ -121,11 +134,19 @@ def _relabel(node, old, new):
 def _graph_olap_labels(payload, changes):
     """The full-network size says what it holds, and the caption names the size the table has."""
     new = EW.scale_label("l2", "sf1full")
-    spec = next(v["l2olap"] for v in vars(EW).values() if isinstance(v, dict) and isinstance(v.get("l2olap"), dict) and "dataset" in v["l2olap"])
+    spec = next(
+        v["l2olap"]
+        for v in vars(EW).values()
+        if isinstance(v, dict) and isinstance(v.get("l2olap"), dict) and "dataset" in v["l2olap"]
+    )
     for t in payload["tables"]:
         if t["id"] != "l2olap":
             continue
-        old = {e["scale_label"] for e in t["entries"] if e.get("scale") == "sf1full" and e.get("scale_label") not in (None, new)}
+        old = {
+            e["scale_label"]
+            for e in t["entries"]
+            if e.get("scale") == "sf1full" and e.get("scale_label") not in (None, new)
+        }
         if t.get("dataset") != spec["dataset"]:
             changes.append(f"l2olap: the caption reads {spec['dataset']!r}, not {t.get('dataset')!r}")
             t["dataset"] = spec["dataset"]
@@ -151,7 +172,10 @@ def _legend(payload, changes):
 def _not_measured(payload, changes):
     """An arm with a statement for a size (failed, censored, out of memory) was attempted there: it is not also "not measured" (export_web._declare_missing_builds)."""
     for t in payload["tables"]:
-        absences, said = t.get("declared_absences") or [], [a for a in t.get("declared_absences") or [] if a["kind"] != "not measured"]
+        absences, said = (
+            t.get("declared_absences") or [],
+            [a for a in t.get("declared_absences") or [] if a["kind"] != "not measured"],
+        )
         sizes = {str(e.get("scale_label")) for e in t.get("entries") or [] if e.get("scale_label")}
         keep, touched = [], False
         for a in absences:
@@ -165,13 +189,19 @@ def _not_measured(payload, changes):
                 keep.append(a)
                 continue
             touched = True
-            changes.append(f"{t['id']}: {a['backend']} was attempted at {', '.join(z for z in named if z not in left)}, so it is not also not measured there")
+            changes.append(
+                f"{t['id']}: {a['backend']} was attempted at {', '.join(z for z in named if z not in left)}, so it is not also not measured there"
+            )
             if left:
                 keep.append({**a, "why": f"{a['backend']} was not measured at {EW._join_and(left)}."})
         if not touched:
             continue
         t["declared_absences"] = keep
-        t["conditions"] = [c for c in t["conditions"] if not re.match(r"^The (native|JVM) build was not measured for .*, so those rows are absent\.$", c)]
+        t["conditions"] = [
+            c
+            for c in t["conditions"]
+            if not re.match(r"^The (native|JVM) build was not measured for .*, so those rows are absent\.$", c)
+        ]
         for b, name in EW._AI.BUILD_NAMES.items():
             parts, vals = [], []
             for a in keep:
@@ -180,7 +210,9 @@ def _not_measured(payload, changes):
                     parts.append(f"{a['backend']} at {m.group(2)}")
                     vals += [a["backend"], *[z for z in sorted(sizes) if z in m.group(2)]]
             if parts:
-                t["conditions"].append(EW._gen(f"The {name} was not measured for {EW._join_and(parts)}, so those rows are absent.", *vals))
+                t["conditions"].append(
+                    EW._gen(f"The {name} was not measured for {EW._join_and(parts)}, so those rows are absent.", *vals)
+                )
 
 
 def _reword(text):
@@ -248,7 +280,9 @@ def _size_gaps(payload, changes):
     for t in payload["tables"]:
         for arms, text, values in EW.size_gap_statements(t, t.get("declared_absences") or []):
             note = EW._gen(text, *values)
-            t.setdefault("declared_absences", []).extend({"backend": arm, "column": None, "kind": "not measured", "why": note} for arm in arms)
+            t.setdefault("declared_absences", []).extend(
+                {"backend": arm, "column": None, "kind": "not measured", "why": note} for arm in arms
+            )
             if note not in t["conditions"]:
                 t["conditions"].append(note)
             changes.append(f"{t['id']}: {note}")
@@ -312,7 +346,8 @@ def restate(payload, generated_on=None, status_only=False):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument(
-        "--site", help="humem.ai checkout: rebuild the run's page.json from the restated payload and copy it to src/data/dbbench/<run>.json, checking the copy"
+        "--site",
+        help="humem.ai checkout: rebuild the run's page.json from the restated payload and copy it to src/data/dbbench/<run>.json, checking the copy",
     )
     ap.add_argument("--run", help="the run whose page is rebuilt (default: the newest)")
     ap.add_argument("--status-only", action="store_true", help="refresh the status block and the stamp only")

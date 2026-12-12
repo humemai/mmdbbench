@@ -35,8 +35,16 @@ ROOT = os.environ.get("BENCH_PREP_DATA", os.path.join(HERE, "data"))
 
 # corpus -> (hdf5 basename, directory under data/, {hdf5 key: output suffix})
 CORPORA = {
-    "sift": ("sift-128-euclidean.hdf5", "dense", {"train": "sift_train", "test": "sift_test", "neighbors": "sift_neighbors"}),
-    "deep": ("deep-image-96-angular.hdf5", "deep10m", {"train": "deep_base", "test": "deep_query", "neighbors": "deep_gt"}),
+    "sift": (
+        "sift-128-euclidean.hdf5",
+        "dense",
+        {"train": "sift_train", "test": "sift_test", "neighbors": "sift_neighbors"},
+    ),
+    "deep": (
+        "deep-image-96-angular.hdf5",
+        "deep10m",
+        {"train": "deep_base", "test": "deep_query", "neighbors": "deep_gt"},
+    ),
 }
 DTYPE = {"train": np.float32, "test": np.float32, "neighbors": np.int64}
 CHUNK = 500_000

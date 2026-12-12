@@ -258,7 +258,9 @@ def check(path: str) -> list[str]:
         for version, where in sorted(versions.items()):
             if _OURS.match(version):
                 rows = ", ".join(f"{b} (table {t})" for t, b in sorted(where, key=lambda w: (str(w[0]), w[1])))
-                failures.append(f"{family} wears {version}, which is an ArcadeDB release number, not {family}'s: {rows}")
+                failures.append(
+                    f"{family} wears {version}, which is an ArcadeDB release number, not {family}'s: {rows}"
+                )
 
     # (b) one backend label, two spellings of its version
     # A backend label is read per size class (#134, #192): its small rows and its large rows may name two versions.
@@ -269,7 +271,11 @@ def check(path: str) -> list[str]:
         spellings[key].add(version.strip())
         spelled_in[key].add(str(table))
     for (backend, cls), values in sorted(spellings.items(), key=lambda kv: (str(kv[0][0]), str(kv[0][1]))):
-        who = backend if cls is None else f"{backend} in the {cls} size (table {', '.join(sorted(spelled_in[(backend, cls)]))})"
+        who = (
+            backend
+            if cls is None
+            else f"{backend} in the {cls} size (table {', '.join(sorted(spelled_in[(backend, cls)]))})"
+        )
         # AN OPTIONAL COMPONENT IS NOT A SECOND ENGINE. MongoDB's document
         # arms run mongod alone and its vector arms run mongod beside mongot,
         # so the rows honestly read "mongodb 8.2.12" and "mongodb 8.2.12 +
@@ -297,7 +303,9 @@ def check(path: str) -> list[str]:
         if len(versions) < 2:
             continue
         if family in ALLOWED_SPLITS:
-            print(f"  ALLOWED {family}{' in the ' + cls + ' size' if cls else ''}: {', '.join(sorted(versions))} -- {ALLOWED_SPLITS[family]}")
+            print(
+                f"  ALLOWED {family}{' in the ' + cls + ' size' if cls else ''}: {', '.join(sorted(versions))} -- {ALLOWED_SPLITS[family]}"
+            )
             continue
         lines = [f"{family} wears {len(versions)} versions {'in the ' + cls + ' size ' if cls else ''}on one page:"]
         for version, where in sorted(versions.items()):

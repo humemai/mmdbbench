@@ -209,7 +209,9 @@ def _dense_rows():
     # class build and nothing is skipped.
     import make_paper_tables as _T
 
-    for fp in overlay_merge.files(_T.dense_mp_dir(), "mp_*_b*.json"):  # the lean client's file under the plain name (humemai/mmdbbench#62)
+    for fp in overlay_merge.files(
+        _T.dense_mp_dir(), "mp_*_b*.json"
+    ):  # the lean client's file under the plain name (humemai/mmdbbench#62)
         try:
             d = json.load(open(fp))
         except Exception:
@@ -228,7 +230,9 @@ def _dense_rows():
         except (TypeError, ValueError):
             _rec = None
         if _rec is not None and _rec < _T.RECALL_FLOOR:
-            print(f"  WITHHELD l3d deep10m {r.get('backend')}: recall@10 {_rec:.4f} below the floor; not judged, not printed")
+            print(
+                f"  WITHHELD l3d deep10m {r.get('backend')}: recall@10 {_rec:.4f} below the floor; not judged, not printed"
+            )
             continue
         # Served arms record the client container's cap; the split is the
         # lane's, not the row's, so name it here rather than guess later.
@@ -283,9 +287,15 @@ def _served_envelopes():
 
     _stamp_fields = {c.field for ov in _OV.OVERRIDES for c in ov.carriers if c.lane == "l3d" and c.field}
     _stamp_fields |= {k for ov in _OV.OVERRIDES if any(c.lane == "l3d" for c in ov.carriers) for k in ov.companions}
-    keys = ("server_mem_cap", "server_heap", "mem_split", "client_mem_cap", "server_mem_cap_g", "role", "server_query_max_heap_elements") + tuple(
-        sorted(_stamp_fields)
-    )
+    keys = (
+        "server_mem_cap",
+        "server_heap",
+        "mem_split",
+        "client_mem_cap",
+        "server_mem_cap_g",
+        "role",
+        "server_query_max_heap_elements",
+    ) + tuple(sorted(_stamp_fields))
     _served_envelopes._cache = {be: {kk: r[kk] for kk in keys if r.get(kk) is not None} for be, r in newest.items()}
     return _served_envelopes._cache
 
@@ -405,7 +415,11 @@ def _total_envelope(r):
         # under the new split had been checked.
         raw = r.get("mem_split")
         if raw == "full+client":
-            return (str(srv_heap or "n/a"), f"{srv_cap:g}g") if not (not srv_heap and _is_jvm(r.get("backend"))) else ("NO-WITNESS", f"{srv_cap:g}g")
+            return (
+                (str(srv_heap or "n/a"), f"{srv_cap:g}g")
+                if not (not srv_heap and _is_jvm(r.get("backend")))
+                else ("NO-WITNESS", f"{srv_cap:g}g")
+            )
         try:
             split = float(raw or SERVER_MEM_FRACTION_DEFAULT)
         except (TypeError, ValueError):
@@ -647,10 +661,14 @@ def check_degree(rows):
             # built at cannot be shown to be matched -- and F7 exists because
             # one shared constant once meant two different graphs.
             bad += 1
-            print(f"  FAIL l3d    {scale:8} {len(unstamped[scale])} backend(s) record NO degree, so the match is unverifiable:")
+            print(
+                f"  FAIL l3d    {scale:8} {len(unstamped[scale])} backend(s) record NO degree, so the match is unverifiable:"
+            )
             for be in sorted(unstamped[scale]):
                 print(f"         {be}")
-            print("         The lane stamps degree_param/degree_family; the multipass driver does not carry them through.")
+            print(
+                "         The lane stamps degree_param/degree_family; the multipass driver does not carry them through."
+            )
             if per_be:
                 print(f"         (the {len(per_be)} that do: {sorted({d for s in per_be.values() for d in s})})")
             continue
@@ -837,11 +855,15 @@ def check_close_cost(rows):
                 "a stage still queued."
             )
             return 0
-        print("  Check PAPER_SCALES in make_paper_tables.py: a lane absent from it is deleted by load_canonical before any gate runs.")
+        print(
+            "  Check PAPER_SCALES in make_paper_tables.py: a lane absent from it is deleted by load_canonical before any gate runs."
+        )
         return 1
     print("\n== F13 session cost (open+close): O(written), not O(stored), under 100 ms ==")
     for (be, sit, scale), vals in sorted(_others.items(), key=str):
-        print(f"  info: {be} {sit}/{scale} clean session (open+close) {statistics.median(vals):.1f} ms median of {len(vals)} (comparator, not judged)")
+        print(
+            f"  info: {be} {sit}/{scale} clean session (open+close) {statistics.median(vals):.1f} ms median of {len(vals)} (comparator, not judged)"
+        )
     bad = 0
     # AGGREGATE BY MEDIAN, per (situation, scale). The first version of this
     # assigned into a dict per row, so with N reps it kept whichever rep came
@@ -869,7 +891,9 @@ def check_close_cost(rows):
             # exception for arms that did not.
             known = _known_applies(KNOWN_REGRESSIONS.get(sit), cell_rows)
             if known:
-                print(f"  KNOWN: {sit}/{scale} clean session (open+close) {med:.1f} ms median of {len(vals)} exceeds the 100 ms budget: {known['why']}")
+                print(
+                    f"  KNOWN: {sit}/{scale} clean session (open+close) {med:.1f} ms median of {len(vals)} exceeds the 100 ms budget: {known['why']}"
+                )
             else:
                 print(
                     f"  BAD: {sit}/{scale} clean session (open+close) {med:.1f} ms "
@@ -888,7 +912,9 @@ def check_close_cost(rows):
             if small > 0 and big / small > 1.5:
                 known = _known_applies(KNOWN_REGRESSIONS.get(sit), by_sit_rows[sit])
                 if known:
-                    print(f"  KNOWN: {sit} clean session grows {big / small:.1f}x ({small:.1f} -> {big:.1f} ms medians) over 10x the rows: {known['why']}")
+                    print(
+                        f"  KNOWN: {sit} clean session grows {big / small:.1f}x ({small:.1f} -> {big:.1f} ms medians) over 10x the rows: {known['why']}"
+                    )
                 else:
                     print(
                         f"  BAD: {sit} clean session grows {big / small:.1f}x "
@@ -900,7 +926,9 @@ def check_close_cost(rows):
         # "none over budget" read as a contradiction directly under a KNOWN
         # line that says a cell is over budget. The known ones are disclosed on
         # the page's own lifecycle table, which is what makes them not failures.
-        print(f"  ok {len(lc)} lifecycle row(s), none over budget or scaling except the known regressions printed above")
+        print(
+            f"  ok {len(lc)} lifecycle row(s), none over budget or scaling except the known regressions printed above"
+        )
     return bad
 
 
@@ -1098,7 +1126,11 @@ ARCADEDB_HASH_ID_INDEXES = (
     ("l1tpc", None, (("Part", "p_partkey"), ("OrderNew", "okey"), ("Crud", "ckey"))),
     ("l1", None, (("orders", "id"),)),
     ("e2", None, (("Product", "pid"),)),
-    ("l2", "olap", tuple((label, "id") for label in ("Country", "City", "Forum", "Post", "Comment", "Tag", "TagClass"))),
+    (
+        "l2",
+        "olap",
+        tuple((label, "id") for label in ("Country", "City", "Forum", "Post", "Comment", "Tag", "TagClass")),
+    ),
 )
 
 # NOT HERE: the dense lane's `Article(vid)` UNIQUE_HASH index (#291, CAMPAIGN
@@ -1154,7 +1186,12 @@ def check_index_kinds(rows):
     lanes = {lane for lane, _wl, _pairs in ARCADEDB_HASH_ID_INDEXES}
     for r in rows:
         be, lane = str(r.get("backend")), str(r.get("lane"))
-        if not be.startswith("arcadedb") or lane not in lanes or r.get("error") or str(r.get("instrument") or "") != publish_instrument.PUBLISH_INSTRUMENT:
+        if (
+            not be.startswith("arcadedb")
+            or lane not in lanes
+            or r.get("error")
+            or str(r.get("instrument") or "") != publish_instrument.PUBLISH_INSTRUMENT
+        ):
             continue
         wl = str(r.get("workload"))
         judged += 1
@@ -1249,7 +1286,11 @@ def _check_index_rows(rows):
             if builds is None:
                 unchecked += 1
                 continue
-            got = [r for r in rows if r.get("lane") == lane and str(r.get("backend")) == arm and r.get("index_s") is not None]
+            got = [
+                r
+                for r in rows
+                if r.get("lane") == lane and str(r.get("backend")) == arm and r.get("index_s") is not None
+            ]
             if not got:
                 # Not a failure: every row frozen before the ingest/index split
                 # landed carries no index_s at all, and a lane that has not
@@ -1279,8 +1320,12 @@ def _check_index_rows(rows):
                 bad += 1
     if no_split:
         _w = ", ".join(f"{k} ({v})" for k, v in sorted(no_split.items()))
-        print(f"  note: {sum(no_split.values())} arm(s) have no index_s on any row yet, so nothing to check against: {_w}. The split lands with the re-runs.")
-    print(f"  ok   {checked} arm(s) checked against their rows, {unchecked} not asserted (an index with no build step to time)")
+        print(
+            f"  note: {sum(no_split.values())} arm(s) have no index_s on any row yet, so nothing to check against: {_w}. The split lands with the re-runs."
+        )
+    print(
+        f"  ok   {checked} arm(s) checked against their rows, {unchecked} not asserted (an index with no build step to time)"
+    )
     return bad
 
 
@@ -1319,9 +1364,18 @@ def check_index_decisions(rows=None):
 # are read by export_web as well, so the page and this gate state the same thing.
 PHASE_SPLIT_DECLARED = {
     ("l3d", "chroma_dense"): "builds its HNSW index during the load (`add`)",
-    ("l3d", "qdrant_dense"): "builds its HNSW index in the background as points arrive, and the wait for it is inside the build timer",
-    ("l3d", "qdrant_dense_int8"): "builds its HNSW index in the background as points arrive, and the wait for it is inside the build timer",
-    ("l3d", "qdrant_dense_pq"): "builds its HNSW index in the background as points arrive, and the wait for it is inside the build timer",
+    (
+        "l3d",
+        "qdrant_dense",
+    ): "builds its HNSW index in the background as points arrive, and the wait for it is inside the build timer",
+    (
+        "l3d",
+        "qdrant_dense_int8",
+    ): "builds its HNSW index in the background as points arrive, and the wait for it is inside the build timer",
+    (
+        "l3d",
+        "qdrant_dense_pq",
+    ): "builds its HNSW index in the background as points arrive, and the wait for it is inside the build timer",
     ("l3d", "sqlite_vec_dense"): "has no separate index: `vec0` is a brute-force table",
     ("l3d", "sqlite_vec_dense_int8"): "has no separate index: `vec0` is a brute-force table",
     ("l3d", "surrealdb_dense"): "defines its index before the load, which builds it as rows arrive",
@@ -1396,10 +1450,16 @@ def check_phase_split(rows):
         if not split:
             print(f"  n/a    {lane}: no arm splits, so there is nothing to be inconsistent about ({len(arms)} arm(s))")
             continue
-        disclosed = sorted(b for b, st in arms.items() if not st[1] and not st[2] and (lane, b) in PHASE_SPLIT_DISCLOSED)
-        missing = sorted(b for b, st in arms.items() if not st[1] and not st[2] and (lane, b) not in PHASE_SPLIT_DISCLOSED)
+        disclosed = sorted(
+            b for b, st in arms.items() if not st[1] and not st[2] and (lane, b) in PHASE_SPLIT_DISCLOSED
+        )
+        missing = sorted(
+            b for b, st in arms.items() if not st[1] and not st[2] and (lane, b) not in PHASE_SPLIT_DISCLOSED
+        )
         if missing:
-            print(f"  FAIL   {lane}: {len(split)} of {len(arms)} arms split ingest from index; these do not, and declare no reason: {', '.join(missing)}")
+            print(
+                f"  FAIL   {lane}: {len(split)} of {len(arms)} arms split ingest from index; these do not, and declare no reason: {', '.join(missing)}"
+            )
             bad += len(missing)
         else:
             declared = [b for b, st in arms.items() if not st[1] and st[2]]
@@ -1497,7 +1557,10 @@ def check_durability(rows):
     # of rows measured a different question).
     # ...and the document analytics shapes, per scale (the three
     # queries return a fixed count only if every engine grouped the same way).
-    for lane, fields in (("l4", ("q_groupby_rows", "q_high_rows")), ("l1tpc", ("top_parts_rows", "ship_mode_rows", "by_month_rows"))):
+    for lane, fields in (
+        ("l4", ("q_groupby_rows", "q_high_rows")),
+        ("l1tpc", ("top_parts_rows", "ship_mode_rows", "by_month_rows")),
+    ):
         for qn in fields:
             got = {}
             for r in inst_rows:
@@ -1511,7 +1574,9 @@ def check_durability(rows):
                     print(f"  FAIL {lane} {sc} {qn} disagrees across engines: {d}")
                     bad += 1
     if unverified:
-        print(f"  NAMED EXCEPTION: {sorted(unverified)} run at an engine default this project could not establish; their rows and tables say so (FAIRNESS F10)")
+        print(
+            f"  NAMED EXCEPTION: {sorted(unverified)} run at an engine default this project could not establish; their rows and tables say so (FAIRNESS F10)"
+        )
     if no_setting:
         print(
             f"  NO SETTING: {sorted(no_setting)} have no durability knob "
@@ -1519,7 +1584,9 @@ def check_durability(rows):
             f"prints that one number in both columns (DECISIONS #90)"
         )
     if not bad:
-        print(f"  ok: {len(inst_rows)} 2026-11 rows, every durability recorded, in the class the cell asked for, and both classes present on every write cell")
+        print(
+            f"  ok: {len(inst_rows)} 2026-11 rows, every durability recorded, in the class the cell asked for, and both classes present on every write cell"
+        )
     return bad
 
 

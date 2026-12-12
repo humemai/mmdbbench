@@ -399,7 +399,9 @@ def mutation_enabled(scale):
         return True, "forced on by BENCH_DENSE_MUTATE=1"
     if scale in MUTATE_SCALES:
         return True, f"scale {scale} is the one-million tier (DECISIONS #82d)"
-    return False, (f"scale {scale} is not the one-million tier; #82d runs the two mutation operations at {'/'.join(MUTATE_SCALES)} only")
+    return False, (
+        f"scale {scale} is not the one-million tier; #82d runs the two mutation operations at {'/'.join(MUTATE_SCALES)} only"
+    )
 
 
 # THE ID INDEX FOR THE DELETE (humemai/arcadedb-embedded-python#291, CAMPAIGN section 7 row 84, DECISIONS #178 index parity). The
@@ -581,7 +583,9 @@ class Base:
 
 class ArcadeEmbedded(Base):
     name = "arcadedb_dense_embedded"
-    DB_PATH = bench_common.workdir_path("l3d_arcade")  # the database directory: connect() creates it, the schema.json read-back reads it after close
+    DB_PATH = bench_common.workdir_path(
+        "l3d_arcade"
+    )  # the database directory: connect() creates it, the schema.json read-back reads it after close
     HIERARCHY_INDEX = "Article[embedding]"
     # Extra METADATA entries that follow the quantization key (the PQ arm's subspaces and clusters)
     _quant_extra = ""
@@ -669,7 +673,9 @@ class ArcadeEmbedded(Base):
         pct = os.environ.get("BENCH_DENSE_BUILD_CACHE_PCT", "").strip()
         if pct:
             extra = f"{extra} -Darcadedb.vectorIndex.graphBuildCacheMaxHeapPercent={pct}"
-        self.db = arcadedb.create_database(self.DB_PATH, jvm_kwargs={"heap_size": heap, "jvm_args": extra.strip() or None})
+        self.db = arcadedb.create_database(
+            self.DB_PATH, jvm_kwargs={"heap_size": heap, "jvm_args": extra.strip() or None}
+        )
         self.version = _arcadedb_import.dist_version()
 
     def build(self, vecs):
@@ -691,7 +697,11 @@ class ArcadeEmbedded(Base):
         with db.graph_batch(batch_size=BATCH, commit_every=BATCH, use_wal=True) as gb:
             for s0 in range(0, len(vecs), BATCH):
                 gb.create_vertices(
-                    "Article", [{"vid": s0 + j, "embedding": self._a.to_java_float_array(vecs[s0 + j])} for j in range(min(BATCH, len(vecs) - s0))]
+                    "Article",
+                    [
+                        {"vid": s0 + j, "embedding": self._a.to_java_float_array(vecs[s0 + j])}
+                        for j in range(min(BATCH, len(vecs) - s0))
+                    ],
                 )
         self.ingest_s = round(time.perf_counter() - _t0, 2)
         quant = resolve_quant(os.environ.get("BENCH_DENSE_QUANT", ""))
@@ -716,13 +726,18 @@ class ArcadeEmbedded(Base):
         # wheel of an engine without ArcadeData/arcadedb#13097, and then `readbacks_after_close` reads schema.json once the lane has
         # closed the database; this method records nothing for it, so the row carries no stamp and no error until that read has run.
         stamp, self._hierarchy_tried = bench_common.arcadedb_hierarchy_live(
-            self.db, self.HIERARCHY_INDEX, lambda sql: self.db.query("sql", sql).to_list(), bench_common.engine_backend()
+            self.db,
+            self.HIERARCHY_INDEX,
+            lambda sql: self.db.query("sql", sql).to_list(),
+            bench_common.engine_backend(),
         )
         self._hierarchy_stamp = stamp
         return dict(stamp or {})
 
     _hierarchy_stamp = None
-    _hierarchy_tried = None  # None until readbacks() has run; then the 'source: reason' lines of the sources that gave nothing
+    _hierarchy_tried = (
+        None  # None until readbacks() has run; then the 'source: reason' lines of the sources that gave nothing
+    )
 
     @property
     def hierarchy_unresolved(self):
@@ -773,7 +788,11 @@ class ArcadeEmbedded(Base):
         db = self.db
         db.begin()
         for j, vid in enumerate(ids):
-            db.command("sql", "INSERT INTO Article SET vid = :v, embedding = :e", {"v": int(vid), "e": self._a.to_java_float_array(vecs[j])})
+            db.command(
+                "sql",
+                "INSERT INTO Article SET vid = :v, embedding = :e",
+                {"v": int(vid), "e": self._a.to_java_float_array(vecs[j])},
+            )
         db.commit()
 
     def delete_vectors(self, ids):
@@ -897,7 +916,9 @@ class ArcadeServer(Base):
         # THE SETTING IN FORCE WHERE THE SERVER REPORTS IT (humemai/mmdbbench#168): `schema:index` over HTTP, which has a `metadata` map from
         # ArcadeData/arcadedb#13097 on. A server without it (26.11.1) records what the CREATE INDEX statement asked for, as a REQUEST and with
         # why (CAMPAIGN section 7 row 21, override_registry.py). Taken after the build timer, not inside build().
-        return bench_common.arcadedb_hierarchy_served(getattr(self, "_index_ddl", ""), self.HIERARCHY_INDEX, self._select)
+        return bench_common.arcadedb_hierarchy_served(
+            getattr(self, "_index_ddl", ""), self.HIERARCHY_INDEX, self._select
+        )
 
     def _select(self, sql):
         r = self.rq.post(f"{self.base}/query/bench", json={"language": "sql", "command": sql}, timeout=60)
@@ -916,7 +937,12 @@ class ArcadeServer(Base):
             json={
                 "language": "sql",
                 "command": "SELECT vid FROM (SELECT expand(vectorNeighbors(:idx, :q, :k, :ef))) ORDER BY distance",
-                "params": {"idx": "Article[embedding]", "q": np.asarray(qvec, dtype=np.float32).tolist(), "k": int(k), "ef": EF_SEARCH},
+                "params": {
+                    "idx": "Article[embedding]",
+                    "q": np.asarray(qvec, dtype=np.float32).tolist(),
+                    "k": int(k),
+                    "ef": EF_SEARCH,
+                },
             },
             timeout=600,
         )
@@ -931,12 +957,19 @@ class ArcadeServer(Base):
             self._cmd(
                 "sql",
                 "INSERT INTO Article CONTENT :rows",
-                params={"rows": [{"vid": int(v), "embedding": np.asarray(vecs[lo + j], dtype=np.float32).tolist()} for j, v in enumerate(ids[lo : lo + 200])]},
+                params={
+                    "rows": [
+                        {"vid": int(v), "embedding": np.asarray(vecs[lo + j], dtype=np.float32).tolist()}
+                        for j, v in enumerate(ids[lo : lo + 200])
+                    ]
+                },
             )
 
     def delete_vectors(self, ids):
         for lo in range(0, len(ids), 200):
-            self._cmd("sql", "DELETE FROM Article WHERE vid IN :ids", params={"ids": [int(v) for v in ids[lo : lo + 200]]})
+            self._cmd(
+                "sql", "DELETE FROM Article WHERE vid IN :ids", params={"ids": [int(v) for v in ids[lo : lo + 200]]}
+            )
 
 
 class Chroma(Base):
@@ -965,7 +998,9 @@ class Chroma(Base):
         self.col = self.client.get_collection("articles")
         got = self.col.configuration["hnsw"]["ef_search"]
         if int(got) != int(value):
-            raise RuntimeError(f"chroma ef_search read back {got!r}, not {value}: the sweep would stamp a beam it did not run")
+            raise RuntimeError(
+                f"chroma ef_search read back {got!r}, not {value}: the sweep would stamp a beam it did not run"
+            )
 
     # chromadb 1.5.9 HAS a close: Client.close() releases the client's system
     # and stops it when it is the last client. This said there was none until
@@ -983,7 +1018,13 @@ class Chroma(Base):
         self.version = lib_version(chromadb, "chromadb")
         self.client = chromadb.PersistentClient(path=bench_common.workdir_path("l3d_chroma"))
         self.col = self.client.create_collection(
-            "articles", metadata={"hnsw:space": "l2", "hnsw:M": COMPARATOR_M, "hnsw:construction_ef": EF_CONSTRUCTION, "hnsw:search_ef": EF_SEARCH}
+            "articles",
+            metadata={
+                "hnsw:space": "l2",
+                "hnsw:M": COMPARATOR_M,
+                "hnsw:construction_ef": EF_CONSTRUCTION,
+                "hnsw:search_ef": EF_SEARCH,
+            },
         )
 
     def build(self, vecs):
@@ -1049,7 +1090,10 @@ class LanceDB(Base):
         import pyarrow as pa
 
         tbl = pa.table(
-            {"id": pa.array(range(len(vecs)), type=pa.int64()), "vector": pa.FixedSizeListArray.from_arrays(pa.array(vecs.ravel(), type=pa.float32()), DIM)}
+            {
+                "id": pa.array(range(len(vecs)), type=pa.int64()),
+                "vector": pa.FixedSizeListArray.from_arrays(pa.array(vecs.ravel(), type=pa.float32()), DIM),
+            }
         )
         _t0 = time.perf_counter()
         self.tbl = self.db.create_table("articles", tbl)
@@ -1160,15 +1204,22 @@ class SqliteVec(Base):
         self.cx.execute(f"CREATE VIRTUAL TABLE v USING vec0(embedding float[{DIM}])")
         for i in range(0, len(vecs), BATCH):
             chunk = vecs[i : i + BATCH]
-            self.cx.executemany("INSERT INTO v (rowid, embedding) VALUES (?, ?)", [(i + j, chunk[j].tobytes()) for j in range(len(chunk))])
+            self.cx.executemany(
+                "INSERT INTO v (rowid, embedding) VALUES (?, ?)",
+                [(i + j, chunk[j].tobytes()) for j in range(len(chunk))],
+            )
             self.cx.commit()
 
     def search(self, qvec, k):
-        rows = self.cx.execute("SELECT rowid FROM v WHERE embedding MATCH ? AND k = ? ORDER BY distance", (qvec.tobytes(), k)).fetchall()
+        rows = self.cx.execute(
+            "SELECT rowid FROM v WHERE embedding MATCH ? AND k = ? ORDER BY distance", (qvec.tobytes(), k)
+        ).fetchall()
         return [int(r[0]) for r in rows]
 
     def insert_vectors(self, ids, vecs):
-        self.cx.executemany("INSERT INTO v (rowid, embedding) VALUES (?, ?)", [(int(v), vecs[j].tobytes()) for j, v in enumerate(ids)])
+        self.cx.executemany(
+            "INSERT INTO v (rowid, embedding) VALUES (?, ?)", [(int(v), vecs[j].tobytes()) for j, v in enumerate(ids)]
+        )
         self.cx.commit()
 
     def delete_vectors(self, ids):
@@ -1213,7 +1264,8 @@ class SqliteVecInt8(SqliteVec):
         for i in range(0, len(vecs), BATCH):
             chunk = vecs[i : i + BATCH]
             self.cx.executemany(
-                "INSERT INTO v (rowid, embedding) VALUES (?, vec_quantize_int8(?, 'unit'))", [(i + j, chunk[j].tobytes()) for j in range(len(chunk))]
+                "INSERT INTO v (rowid, embedding) VALUES (?, vec_quantize_int8(?, 'unit'))",
+                [(i + j, chunk[j].tobytes()) for j in range(len(chunk))],
             )
             self.cx.commit()
 
@@ -1221,13 +1273,15 @@ class SqliteVecInt8(SqliteVec):
         # The query is quantized the same way the corpus was; comparing a float
         # probe against int8 storage would measure a type error, not a design.
         rows = self.cx.execute(
-            "SELECT rowid FROM v WHERE embedding MATCH vec_quantize_int8(?, 'unit') AND k = ? ORDER BY distance", (qvec.tobytes(), k)
+            "SELECT rowid FROM v WHERE embedding MATCH vec_quantize_int8(?, 'unit') AND k = ? ORDER BY distance",
+            (qvec.tobytes(), k),
         ).fetchall()
         return [int(r[0]) for r in rows]
 
     def insert_vectors(self, ids, vecs):
         self.cx.executemany(
-            "INSERT INTO v (rowid, embedding) VALUES (?, vec_quantize_int8(?, 'unit'))", [(int(v), vecs[j].tobytes()) for j, v in enumerate(ids)]
+            "INSERT INTO v (rowid, embedding) VALUES (?, vec_quantize_int8(?, 'unit'))",
+            [(int(v), vecs[j].tobytes()) for j, v in enumerate(ids)],
         )
         self.cx.commit()
 
@@ -1288,7 +1342,9 @@ class DuckVSS(Base):
         self.id_index = self.ID_INDEX_DDL
         self.ingest_s = round(time.perf_counter() - _t0, 2)
         _t1 = time.perf_counter()
-        self.cx.execute(f"CREATE INDEX hn ON t USING HNSW (vec) WITH (metric = 'l2sq', M = {COMPARATOR_M}, ef_construction = {EF_CONSTRUCTION})")
+        self.cx.execute(
+            f"CREATE INDEX hn ON t USING HNSW (vec) WITH (metric = 'l2sq', M = {COMPARATOR_M}, ef_construction = {EF_CONSTRUCTION})"
+        )
         self.index_s = round(time.perf_counter() - _t1, 2)
         self.cx.execute(f"SET hnsw_ef_search = {EF_SEARCH}")
 
@@ -1297,18 +1353,24 @@ class DuckVSS(Base):
         self.cx.execute(f"SET hnsw_ef_search = {int(value)}")
 
     def search(self, qvec, k):
-        rows = self.cx.execute(f"SELECT id FROM t ORDER BY array_distance(vec, ?::FLOAT[{DIM}]) LIMIT {k}", [qvec.tolist()]).fetchall()
+        rows = self.cx.execute(
+            f"SELECT id FROM t ORDER BY array_distance(vec, ?::FLOAT[{DIM}]) LIMIT {k}", [qvec.tolist()]
+        ).fetchall()
         return [int(r[0]) for r in rows]
 
     def insert_vectors(self, ids, vecs):
-        self.cx.executemany(f"INSERT INTO t VALUES (?, ?::FLOAT[{DIM}])", [(int(v), vecs[j].tolist()) for j, v in enumerate(ids)])
+        self.cx.executemany(
+            f"INSERT INTO t VALUES (?, ?::FLOAT[{DIM}])", [(int(v), vecs[j].tolist()) for j, v in enumerate(ids)]
+        )
 
     def delete_vectors(self, ids):
         # BOUND (DECISIONS #116 item 2): the batch as one BIGINT[] parameter.
         # Same rows and same time as the literal IN list (2,000 of 20k on an
         # HNSW table, 279 against 277 ms, duckdb 1.5.4, laptop 2026-09-26).
         for lo in range(0, len(ids), 500):
-            self.cx.execute("DELETE FROM t WHERE id IN (SELECT unnest(?::BIGINT[]))", [[int(v) for v in ids[lo : lo + 500]]])
+            self.cx.execute(
+                "DELETE FROM t WHERE id IN (SELECT unnest(?::BIGINT[]))", [[int(v) for v in ids[lo : lo + 500]]]
+            )
 
 
 class Qdrant(Base):
@@ -1330,7 +1392,9 @@ class Qdrant(Base):
         # performance"). A laptop A/B (repros qdrant-transport-ab) measured REST 1.3x to 1.5x slower per query at p50 on the dense, int8,
         # sparse and composed searches, with client CPU per call at 0.6x and identical answers; the bulk loads did not move. REST was the
         # handicap, so the comparator takes the faster transport (the knob rule; DECISIONS #169). Recorded as qdrant_transport.
-        self.cl = QdrantClient(host=os.environ["BENCH_SERVER_HOST"], port=6333, grpc_port=6334, prefer_grpc=True, timeout=600)
+        self.cl = QdrantClient(
+            host=os.environ["BENCH_SERVER_HOST"], port=6333, grpc_port=6334, prefer_grpc=True, timeout=600
+        )
         self.row_extra = {**(getattr(self, "row_extra", None) or {}), "qdrant_transport": "grpc"}
         # THE SERVER'S version, and AFTER the client exists. lib_version reads
         # the CLIENT package, which is right for an embedded comparator and
@@ -1343,17 +1407,28 @@ class Qdrant(Base):
         try:
             self.version = "qdrant:" + str(self.cl.info().version)
         except Exception as e:
-            self.version = "qdrant-client:" + lib_version(qdrant_client, "qdrant-client") + f" (server unreachable: {e.__class__.__name__})"
+            self.version = (
+                "qdrant-client:"
+                + lib_version(qdrant_client, "qdrant-client")
+                + f" (server unreachable: {e.__class__.__name__})"
+            )
 
     def build(self, vecs):
         from qdrant_client import models as qm
 
         self.cl.create_collection(
             "articles",
-            vectors_config=qm.VectorParams(size=DIM, distance=qm.Distance.EUCLID, hnsw_config=qm.HnswConfigDiff(m=COMPARATOR_M, ef_construct=EF_CONSTRUCTION)),
+            vectors_config=qm.VectorParams(
+                size=DIM,
+                distance=qm.Distance.EUCLID,
+                hnsw_config=qm.HnswConfigDiff(m=COMPARATOR_M, ef_construct=EF_CONSTRUCTION),
+            ),
         )
         for i in range(0, len(vecs), BATCH):
-            self.cl.upsert("articles", points=qm.Batch(ids=list(range(i, i + len(vecs[i : i + BATCH]))), vectors=vecs[i : i + BATCH].tolist()))
+            self.cl.upsert(
+                "articles",
+                points=qm.Batch(ids=list(range(i, i + len(vecs[i : i + BATCH]))), vectors=vecs[i : i + BATCH].tolist()),
+            )
 
     def post_build(self):  # settle: wait for green status (indexing done)
         from qdrant_client import models as qm  # noqa: F401
@@ -1366,13 +1441,19 @@ class Qdrant(Base):
     def search(self, qvec, k):
         from qdrant_client import models as qm
 
-        res = self.cl.query_points("articles", query=qvec.tolist(), limit=k, search_params=qm.SearchParams(hnsw_ef=EF_SEARCH))
+        res = self.cl.query_points(
+            "articles", query=qvec.tolist(), limit=k, search_params=qm.SearchParams(hnsw_ef=EF_SEARCH)
+        )
         return [int(p.id) for p in res.points]
 
     def insert_vectors(self, ids, vecs):
         from qdrant_client import models as qm
 
-        self.cl.upsert("articles", points=qm.Batch(ids=[int(v) for v in ids], vectors=[list(map(float, v)) for v in vecs]), wait=True)
+        self.cl.upsert(
+            "articles",
+            points=qm.Batch(ids=[int(v) for v in ids], vectors=[list(map(float, v)) for v in vecs]),
+            wait=True,
+        )
 
     def delete_vectors(self, ids):
         from qdrant_client import models as qm
@@ -1428,7 +1509,9 @@ class PgVector(Base):
                     cp.write_row((i, vecs[i]))
             self.ingest_s = round(time.perf_counter() - _t0, 2)
             _t1 = time.perf_counter()
-            c.execute(f"CREATE INDEX ON articles USING hnsw (embedding vector_l2_ops) WITH (m = {COMPARATOR_M}, ef_construction = {EF_CONSTRUCTION})")
+            c.execute(
+                f"CREATE INDEX ON articles USING hnsw (embedding vector_l2_ops) WITH (m = {COMPARATOR_M}, ef_construction = {EF_CONSTRUCTION})"
+            )
             self.index_s = round(time.perf_counter() - _t1, 2)
             c.execute(f"SET hnsw.ef_search = {EF_SEARCH}")
 
@@ -1439,7 +1522,10 @@ class PgVector(Base):
 
     def search(self, qvec, k):
         with self.cx.cursor() as c:
-            c.execute("SELECT vid FROM articles ORDER BY embedding <-> %s::vector LIMIT %s", ("[" + ",".join("%.9g" % x for x in qvec) + "]", k))
+            c.execute(
+                "SELECT vid FROM articles ORDER BY embedding <-> %s::vector LIMIT %s",
+                ("[" + ",".join("%.9g" % x for x in qvec) + "]", k),
+            )
             return [int(r[0]) for r in c.fetchall()]
 
     def insert_vectors(self, ids, vecs):
@@ -1503,10 +1589,16 @@ class CrateDense(Base):
             )
         with self.cx.cursor() as c:
             _t0 = time.perf_counter()
-            c.execute(f"CREATE TABLE articles (vid INTEGER PRIMARY KEY, embedding FLOAT_VECTOR({DIM})) " + self.cc.with_clause(1))
+            c.execute(
+                f"CREATE TABLE articles (vid INTEGER PRIMARY KEY, embedding FLOAT_VECTOR({DIM})) "
+                + self.cc.with_clause(1)
+            )
             self.id_index = self.ID_INDEX_DDL
             for i in range(0, len(vecs), BATCH):
-                c.executemany("INSERT INTO articles (vid, embedding) VALUES (%s, %s)", [(i + j, vecs[i + j].tolist()) for j in range(len(vecs[i : i + BATCH]))])
+                c.executemany(
+                    "INSERT INTO articles (vid, embedding) VALUES (%s, %s)",
+                    [(i + j, vecs[i + j].tolist()) for j in range(len(vecs[i : i + BATCH]))],
+                )
             self.ingest_s = round(time.perf_counter() - _t0, 2)
 
     def post_build(self):
@@ -1524,12 +1616,18 @@ class CrateDense(Base):
 
     def search(self, qvec, k):
         with self.cx.cursor() as c:
-            c.execute("SELECT vid FROM articles WHERE knn_match(embedding, %s, %s) ORDER BY _score DESC LIMIT %s", (qvec.tolist(), max(k, EF_SEARCH), k))
+            c.execute(
+                "SELECT vid FROM articles WHERE knn_match(embedding, %s, %s) ORDER BY _score DESC LIMIT %s",
+                (qvec.tolist(), max(k, EF_SEARCH), k),
+            )
             return [int(r[0]) for r in c.fetchall()]
 
     def insert_vectors(self, ids, vecs):
         with self.cx.cursor() as c:
-            c.executemany("INSERT INTO articles (vid, embedding) VALUES (%s, %s)", [(int(v), [float(x) for x in vecs[j]]) for j, v in enumerate(ids)])
+            c.executemany(
+                "INSERT INTO articles (vid, embedding) VALUES (%s, %s)",
+                [(int(v), [float(x) for x in vecs[j]]) for j, v in enumerate(ids)],
+            )
             c.execute("REFRESH TABLE articles")
 
     def delete_vectors(self, ids):
@@ -1606,7 +1704,9 @@ class Neo4jVector(Base):
             s.run("CALL db.awaitIndexes(36000)").consume()
             self.index_s = round(time.perf_counter() - _t1, 2)
             # The engine's own answer, never the option we sent (F164).
-            cfg = s.run("SHOW VECTOR INDEXES YIELD name, options WHERE name = 'art_emb' RETURN options.indexConfig AS c").single()["c"]
+            cfg = s.run(
+                "SHOW VECTOR INDEXES YIELD name, options WHERE name = 'art_emb' RETURN options.indexConfig AS c"
+            ).single()["c"]
         applied = cfg.get("vector.quantization.type")
         if applied != self.QUANT_TYPE:
             raise RuntimeError(
@@ -1700,7 +1800,13 @@ class SurrealDense(Base):
 
         for i in range(0, len(vecs), 5_000):
             chunk = vecs[i : i + 5_000]
-            self.db.insert("article", [{"id": RecordID("article", i + j), "vid": i + j, "embedding": chunk[j].tolist()} for j in range(len(chunk))])
+            self.db.insert(
+                "article",
+                [
+                    {"id": RecordID("article", i + j), "vid": i + j, "embedding": chunk[j].tolist()}
+                    for j in range(len(chunk))
+                ],
+            )
 
     @staticmethod
     def _rows(res):
@@ -1715,16 +1821,23 @@ class SurrealDense(Base):
         # both are constant in a cell, so the text still repeats. Same top-10
         # as the pasted form (laptop, 2026-09-26).
         rows = self._rows(
-            self.db.query(f"SELECT vid FROM article WHERE embedding <|{int(k)},{EF_SEARCH}|> $q", {"q": np.asarray(qvec, dtype=np.float32).tolist()}).execute()[
-                -1
-            ]
+            self.db.query(
+                f"SELECT vid FROM article WHERE embedding <|{int(k)},{EF_SEARCH}|> $q",
+                {"q": np.asarray(qvec, dtype=np.float32).tolist()},
+            ).execute()[-1]
         )
         return [int(r["vid"]) for r in rows]
 
     def insert_vectors(self, ids, vecs):
         from surrealdb import RecordID
 
-        self.db.insert("article", [{"id": RecordID("article", int(v)), "vid": int(v), "embedding": [float(x) for x in vecs[j]]} for j, v in enumerate(ids)])
+        self.db.insert(
+            "article",
+            [
+                {"id": RecordID("article", int(v)), "vid": int(v), "embedding": [float(x) for x in vecs[j]]}
+                for j, v in enumerate(ids)
+            ],
+        )
 
     def delete_vectors(self, ids):
         # ONE STATEMENT, ONE TRANSACTION PER BATCH, bound (BUGS F130; DECISIONS
@@ -1770,7 +1883,9 @@ class SurrealDenseServer(SurrealDense):
         super().build(vecs)
         self.ingest_s = round(time.perf_counter() - _t, 2)
         _t = time.perf_counter()
-        self.settle = surreal_common.await_hnsw_settled(self.db, "article", "embedding", DIM, log=lambda m: print(m, file=sys.stderr, flush=True))
+        self.settle = surreal_common.await_hnsw_settled(
+            self.db, "article", "embedding", DIM, log=lambda m: print(m, file=sys.stderr, flush=True)
+        )
         self.index_s = round(time.perf_counter() - _t, 2)
 
 
@@ -1848,11 +1963,19 @@ class MongoDense(Base):
         _t0 = time.perf_counter()
         for i in range(0, len(vecs), BATCH):
             chunk = vecs[i : i + BATCH]
-            self.coll.insert_many([{"_id": i + j, "vid": i + j, "embedding": chunk[j].tolist()} for j in range(len(chunk))], ordered=False)
+            self.coll.insert_many(
+                [{"_id": i + j, "vid": i + j, "embedding": chunk[j].tolist()} for j in range(len(chunk))], ordered=False
+            )
         self.ingest_s = round(time.perf_counter() - _t0, 2)
         _t1 = time.perf_counter()
         mongo_common.create_vector_index(
-            self.coll, "embedding", DIM, COMPARATOR_M, EF_CONSTRUCTION, similarity="euclidean", quantization=self.MONGOT_QUANTIZATION
+            self.coll,
+            "embedding",
+            DIM,
+            COMPARATOR_M,
+            EF_CONSTRUCTION,
+            similarity="euclidean",
+            quantization=self.MONGOT_QUANTIZATION,
         )
         self._index_state = mongo_common.wait_queryable(self.coll)
         self.index_s = round(time.perf_counter() - _t1, 2)
@@ -2024,13 +2147,22 @@ class ArangoDense(Base):
             # Every batch's answer is checked: a short batch raises here, in
             # the load, instead of surfacing as a recall of 0.0 two hours
             # later with n_docs still claiming the full corpus (BUGS F55).
-            arango_common.imported(col.import_bulk([{"_key": str(i + j), "vid": i + j, "embedding": chunk[j].tolist()} for j in range(len(chunk))]), len(chunk))
+            arango_common.imported(
+                col.import_bulk(
+                    [{"_key": str(i + j), "vid": i + j, "embedding": chunk[j].tolist()} for j in range(len(chunk))]
+                ),
+                len(chunk),
+            )
         self.ivf_server_doc_count = int(col.count())
         if self.ivf_server_doc_count != len(vecs):
-            raise RuntimeError(f"arangodb: server holds {self.ivf_server_doc_count} documents, the corpus has {len(vecs)}; refusing to index a short load")
+            raise RuntimeError(
+                f"arangodb: server holds {self.ivf_server_doc_count} documents, the corpus has {len(vecs)}; refusing to index a short load"
+            )
         self.ingest_s = round(time.perf_counter() - _t0, 2)
         _t1 = time.perf_counter()
-        self.ivf_nlists, self.ivf_nprobe = arango_common.vector_index(col, "embedding", DIM, len(vecs), factory=self.FACTORY)
+        self.ivf_nlists, self.ivf_nprobe = arango_common.vector_index(
+            col, "embedding", DIM, len(vecs), factory=self.FACTORY
+        )
         self.index_s = round(time.perf_counter() - _t1, 2)
         # The index as the server reports it, not as we asked for it: from
         # 3.12.10 a failed training leaves the index "unusable" and the
@@ -2041,7 +2173,9 @@ class ArangoDense(Base):
         self.ivf_resolved_nlists = rb.get("resolvedNLists")
         self.ivf_index_bytes = rb.get("memory")
         if self.ivf_training_state != "ready":
-            raise RuntimeError(f"arangodb: vector index is {self.ivf_training_state!r}, not ready: {rb.get('errorMessage')!r}")
+            raise RuntimeError(
+                f"arangodb: vector index is {self.ivf_training_state!r}, not ready: {rb.get('errorMessage')!r}"
+            )
         self.ivf_factory = (rb.get("params") or {}).get("factory")
         want = self.FACTORY.format(nlists=self.ivf_nlists) if self.FACTORY else None
         if self.ivf_factory != want:
@@ -2058,7 +2192,9 @@ class ArangoDense(Base):
         return [int(v) for v in cur]
 
     def insert_vectors(self, ids, vecs):
-        self.db.collection("article").import_bulk([{"_key": str(int(v)), "vid": int(v), "embedding": [float(x) for x in vecs[j]]} for j, v in enumerate(ids)])
+        self.db.collection("article").import_bulk(
+            [{"_key": str(int(v)), "vid": int(v), "embedding": [float(x) for x in vecs[j]]} for j, v in enumerate(ids)]
+        )
 
     def delete_vectors(self, ids):
         self.db.collection("article").delete_many([{"_key": str(int(v))} for v in ids])
@@ -2117,7 +2253,9 @@ class Milvus(Base):
         try:
             self.version = "milvus:" + str(self.cl.get_server_version())
         except Exception as e:
-            self.version = "pymilvus:" + lib_version(pymilvus, "pymilvus") + f" (server unreachable: {e.__class__.__name__})"
+            self.version = (
+                "pymilvus:" + lib_version(pymilvus, "pymilvus") + f" (server unreachable: {e.__class__.__name__})"
+            )
 
     INDEX_TYPE = "HNSW"
     INDEX_EXTRA = {}
@@ -2133,14 +2271,27 @@ class Milvus(Base):
         sch.add_field("id", DataType.INT64, is_primary=True)
         sch.add_field("vec", DataType.FLOAT_VECTOR, dim=DIM)
         idx = self.cl.prepare_index_params()
-        idx.add_index("vec", index_type=self.INDEX_TYPE, metric_type="L2", params={"M": COMPARATOR_M, "efConstruction": EF_CONSTRUCTION, **self.INDEX_EXTRA})
+        idx.add_index(
+            "vec",
+            index_type=self.INDEX_TYPE,
+            metric_type="L2",
+            params={"M": COMPARATOR_M, "efConstruction": EF_CONSTRUCTION, **self.INDEX_EXTRA},
+        )
         self.cl.create_collection("articles", schema=sch, index_params=idx)
         self._n_rows = len(vecs)
         # The orm schema RemoteBulkWriter wants, rebuilt from the same fields
         from pymilvus import CollectionSchema, FieldSchema
 
-        orm = CollectionSchema([FieldSchema("id", DataType.INT64, is_primary=True), FieldSchema("vec", DataType.FLOAT_VECTOR, dim=DIM)])
-        info = milvus_common.bulk_import(self.cl, os.environ["BENCH_SERVER_HOST"], "articles", orm, ({"id": i, "vec": vecs[i]} for i in range(len(vecs))))
+        orm = CollectionSchema(
+            [FieldSchema("id", DataType.INT64, is_primary=True), FieldSchema("vec", DataType.FLOAT_VECTOR, dim=DIM)]
+        )
+        info = milvus_common.bulk_import(
+            self.cl,
+            os.environ["BENCH_SERVER_HOST"],
+            "articles",
+            orm,
+            ({"id": i, "vec": vecs[i]} for i in range(len(vecs))),
+        )
         # The boundary Milvus has: the import job is complete here; post_build() waits until every segment is sealed,
         # the index is built on all of them, compacts, and loads, and that whole wait is index_s (#74 item 2).
         self.ingest_s = info.pop("ingest_s")
@@ -2212,7 +2363,13 @@ class Milvus(Base):
 
         out = dict(milvus_common.SEARCH_SHAPE)
         out.update(getattr(self, "_bulk_info", {}))
-        out.update({k: v for k, v in getattr(self, "_waits", {}).items() if k not in ("milvus_compactions_forced", "milvus_segments_trace")})
+        out.update(
+            {
+                k: v
+                for k, v in getattr(self, "_waits", {}).items()
+                if k not in ("milvus_compactions_forced", "milvus_segments_trace")
+            }
+        )
         try:
             desc = self.cl.describe_index("articles", "vec")
             for k in ("index_type", "state", "indexed_rows", "total_rows", "pending_index_rows", "metric_type"):
@@ -2234,7 +2391,14 @@ class Milvus(Base):
 
     def search(self, qvec, k):
         # ids and distances only: no output_fields, no vector field, no filter (recorded by engine_stats)
-        res = self.cl.search("articles", data=[qvec.tolist()], limit=k, filter="", output_fields=[], search_params={"params": {"ef": EF_SEARCH}})
+        res = self.cl.search(
+            "articles",
+            data=[qvec.tolist()],
+            limit=k,
+            filter="",
+            output_fields=[],
+            search_params={"params": {"ef": EF_SEARCH}},
+        )
         return [int(h["id"]) for h in res[0]]
 
     def insert_vectors(self, ids, vecs):
@@ -2358,7 +2522,10 @@ class QdrantInt8(Qdrant):
         from qdrant_client import models as qm
 
         res = self.cl.query_points(
-            "articles", query=qvec.tolist(), limit=k, search_params=qm.SearchParams(hnsw_ef=EF_SEARCH, quantization=qm.QuantizationSearchParams(rescore=True))
+            "articles",
+            query=qvec.tolist(),
+            limit=k,
+            search_params=qm.SearchParams(hnsw_ef=EF_SEARCH, quantization=qm.QuantizationSearchParams(rescore=True)),
         )
         return [int(p.id) for p in res.points]
 
@@ -2367,11 +2534,20 @@ class QdrantInt8(Qdrant):
 
         self.cl.create_collection(
             "articles",
-            vectors_config=qm.VectorParams(size=DIM, distance=qm.Distance.EUCLID, hnsw_config=qm.HnswConfigDiff(m=COMPARATOR_M, ef_construct=EF_CONSTRUCTION)),
-            quantization_config=qm.ScalarQuantization(scalar=qm.ScalarQuantizationConfig(type=qm.ScalarType.INT8, quantile=0.99, always_ram=True)),
+            vectors_config=qm.VectorParams(
+                size=DIM,
+                distance=qm.Distance.EUCLID,
+                hnsw_config=qm.HnswConfigDiff(m=COMPARATOR_M, ef_construct=EF_CONSTRUCTION),
+            ),
+            quantization_config=qm.ScalarQuantization(
+                scalar=qm.ScalarQuantizationConfig(type=qm.ScalarType.INT8, quantile=0.99, always_ram=True)
+            ),
         )
         for i in range(0, len(vecs), BATCH):
-            self.cl.upsert("articles", points=qm.Batch(ids=list(range(i, i + len(vecs[i : i + BATCH]))), vectors=vecs[i : i + BATCH].tolist()))
+            self.cl.upsert(
+                "articles",
+                points=qm.Batch(ids=list(range(i, i + len(vecs[i : i + BATCH]))), vectors=vecs[i : i + BATCH].tolist()),
+            )
 
 
 class MilvusInt8(Milvus):
@@ -2445,7 +2621,11 @@ class ElasticDense(Base):
                         "dims": DIM,
                         "index": True,
                         "similarity": "l2_norm",
-                        "index_options": {"type": self.INDEX_TYPE, "m": COMPARATOR_M, "ef_construction": EF_CONSTRUCTION},
+                        "index_options": {
+                            "type": self.INDEX_TYPE,
+                            "m": COMPARATOR_M,
+                            "ef_construction": EF_CONSTRUCTION,
+                        },
                     }
                 }
             },
@@ -2463,7 +2643,10 @@ class ElasticDense(Base):
         self.es.indices.forcemerge(index=self.IDX, max_num_segments=1, request_timeout=36000)
         # The mapping as the server holds it, so a default that overrode our
         # index_options would show on the row rather than hide behind our DDL.
-        _opts = self.es.indices.get_mapping(index=self.IDX)[self.IDX]["mappings"]["properties"]["emb"].get("index_options") or {}
+        _opts = (
+            self.es.indices.get_mapping(index=self.IDX)[self.IDX]["mappings"]["properties"]["emb"].get("index_options")
+            or {}
+        )
         self.row_extra.update({"es_index_options": json.dumps(_opts, sort_keys=True)})
 
     def readbacks(self):
@@ -2482,11 +2665,18 @@ class ElasticDense(Base):
 
     def insert_vectors(self, ids, vecs):
         self.helpers.bulk(
-            self.es, ({"_index": self.IDX, "_id": int(v), "_source": {"emb": [float(x) for x in vecs[j]]}} for j, v in enumerate(ids)), refresh="wait_for"
+            self.es,
+            (
+                {"_index": self.IDX, "_id": int(v), "_source": {"emb": [float(x) for x in vecs[j]]}}
+                for j, v in enumerate(ids)
+            ),
+            refresh="wait_for",
         )
 
     def delete_vectors(self, ids):
-        self.helpers.bulk(self.es, ({"_op_type": "delete", "_index": self.IDX, "_id": int(v)} for v in ids), refresh="wait_for")
+        self.helpers.bulk(
+            self.es, ({"_op_type": "delete", "_index": self.IDX, "_id": int(v)} for v in ids), refresh="wait_for"
+        )
 
     def close(self):
         self.es.close()
@@ -2758,7 +2948,12 @@ class RedisDense(Base):
         import redis
         import importlib.metadata as _md
 
-        self.r = redis.Redis(host=os.environ["BENCH_SERVER_HOST"], port=int(os.environ.get("BENCH_SERVER_PORT", "6379")), socket_timeout=3600, protocol=2)
+        self.r = redis.Redis(
+            host=os.environ["BENCH_SERVER_HOST"],
+            port=int(os.environ.get("BENCH_SERVER_PORT", "6379")),
+            socket_timeout=3600,
+            protocol=2,
+        )
         self.version = "redis:" + self.r.info("server")["redis_version"]
 
         def _cfg(name):
@@ -2948,7 +3143,9 @@ class LadybugDense(Base):
         pa.table(
             {
                 "vid": pa.array(np.asarray(ids, dtype=np.int64)),
-                "embedding": pa.FixedSizeListArray.from_arrays(pa.array(np.asarray(vecs, dtype=np.float32).reshape(-1), type=pa.float32()), DIM),
+                "embedding": pa.FixedSizeListArray.from_arrays(
+                    pa.array(np.asarray(vecs, dtype=np.float32).reshape(-1), type=pa.float32()), DIM
+                ),
             }
         )
         self.cx.execute("COPY Article FROM tbl")
@@ -2967,7 +3164,8 @@ class LadybugDense(Base):
 
     def search(self, qvec, k):
         r = self.cx.execute(
-            f"CALL QUERY_VECTOR_INDEX('Article', 'art', $q, $k, efs := {EF_SEARCH}) RETURN node.vid ORDER BY distance", {"q": qvec.tolist(), "k": k}
+            f"CALL QUERY_VECTOR_INDEX('Article', 'art', $q, $k, efs := {EF_SEARCH}) RETURN node.vid ORDER BY distance",
+            {"q": qvec.tolist(), "k": k},
         )
         out = []
         while r.has_next():
@@ -3021,7 +3219,9 @@ def pq_check(dim=None, subspaces=None):
     dim = DIM if dim is None else dim
     m = PQ_SUBSPACES if subspaces is None else subspaces
     if m < 1 or dim % m:
-        raise SystemExit(f"PQ: {m} subspaces do not divide {dim} dimensions (BENCH_DENSE_PQ_SUBSPACES); every engine would split the vector differently")
+        raise SystemExit(
+            f"PQ: {m} subspaces do not divide {dim} dimensions (BENCH_DENSE_PQ_SUBSPACES); every engine would split the vector differently"
+        )
     return m
 
 
@@ -3102,7 +3302,10 @@ class ArcadeEmbeddedPQ(ArcadeEmbedded):
         try:
             root = bench_common.workdir_path("l3d_arcade")
             out["pq_index_bytes"] = sum(
-                os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(root) for f in fs if any(t in f for t in ("lsmvecidx", "vecgraph", "vecpq"))
+                os.path.getsize(os.path.join(d, f))
+                for d, _, fs in os.walk(root)
+                for f in fs
+                if any(t in f for t in ("lsmvecidx", "vecgraph", "vecpq"))
             )
         except OSError as e:
             out["pq_index_bytes_error"] = f"{type(e).__name__}: {e}"
@@ -3174,13 +3377,22 @@ class QdrantPQ(Qdrant):
         ratio = self._compression()
         self.cl.create_collection(
             "articles",
-            vectors_config=qm.VectorParams(size=DIM, distance=qm.Distance.EUCLID, hnsw_config=qm.HnswConfigDiff(m=COMPARATOR_M, ef_construct=EF_CONSTRUCTION)),
+            vectors_config=qm.VectorParams(
+                size=DIM,
+                distance=qm.Distance.EUCLID,
+                hnsw_config=qm.HnswConfigDiff(m=COMPARATOR_M, ef_construct=EF_CONSTRUCTION),
+            ),
             quantization_config=qm.ProductQuantization(
-                product=qm.ProductQuantizationConfig(compression=getattr(qm.CompressionRatio, f"X{ratio}"), always_ram=True)
+                product=qm.ProductQuantizationConfig(
+                    compression=getattr(qm.CompressionRatio, f"X{ratio}"), always_ram=True
+                )
             ),
         )
         for i in range(0, len(vecs), BATCH):
-            self.cl.upsert("articles", points=qm.Batch(ids=list(range(i, i + len(vecs[i : i + BATCH]))), vectors=vecs[i : i + BATCH].tolist()))
+            self.cl.upsert(
+                "articles",
+                points=qm.Batch(ids=list(range(i, i + len(vecs[i : i + BATCH]))), vectors=vecs[i : i + BATCH].tolist()),
+            )
 
     def readbacks(self):
         q = self.cl.get_collection("articles").config.quantization_config
@@ -3188,7 +3400,9 @@ class QdrantPQ(Qdrant):
         got = str(getattr(getattr(prod, "compression", None), "value", getattr(prod, "compression", None)))
         want = f"x{self._compression()}"
         if got != want:
-            raise RuntimeError(f"qdrant quantization read back {got!r}, not product {want!r}: the row would record PRODUCT for a different index (BUGS F164)")
+            raise RuntimeError(
+                f"qdrant quantization read back {got!r}, not product {want!r}: the row would record PRODUCT for a different index (BUGS F164)"
+            )
         return {"qdrant_quantization": f"product {got}"}
 
     def search(self, qvec, k):
@@ -3198,7 +3412,10 @@ class QdrantPQ(Qdrant):
             "articles",
             query=qvec.tolist(),
             limit=k,
-            search_params=qm.SearchParams(hnsw_ef=EF_SEARCH, quantization=qm.QuantizationSearchParams(rescore=True, oversampling=float(PQ_OVERSAMPLE))),
+            search_params=qm.SearchParams(
+                hnsw_ef=EF_SEARCH,
+                quantization=qm.QuantizationSearchParams(rescore=True, oversampling=float(PQ_OVERSAMPLE)),
+            ),
         )
         return [int(p.id) for p in res.points]
 
@@ -3235,26 +3452,44 @@ class MilvusPQ(Milvus):
             "vec",
             index_type=self.INDEX_TYPE,
             metric_type="L2",
-            params={"M": COMPARATOR_M, "efConstruction": EF_CONSTRUCTION, "m": PQ_SUBSPACES, "nbits": 8, "refine": True, "refine_type": "FP32"},
+            params={
+                "M": COMPARATOR_M,
+                "efConstruction": EF_CONSTRUCTION,
+                "m": PQ_SUBSPACES,
+                "nbits": 8,
+                "refine": True,
+                "refine_type": "FP32",
+            },
         )
         self.cl.create_collection("articles", schema=sch, index_params=idx)
         _t0 = time.perf_counter()
         for i in range(0, len(vecs), BATCH):
-            self.cl.insert("articles", [{"id": i + j, "vec": vecs[i + j].tolist()} for j in range(min(BATCH, len(vecs) - i))])
+            self.cl.insert(
+                "articles", [{"id": i + j, "vec": vecs[i + j].tolist()} for j in range(min(BATCH, len(vecs) - i))]
+            )
         self.ingest_s = round(time.perf_counter() - _t0, 2)
 
     def readbacks(self):
         d = self.cl.describe_index("articles", "vec")
         got = d.get("index_type")
         if got != self.INDEX_TYPE:
-            raise RuntimeError(f"milvus index type read back {got!r}, not {self.INDEX_TYPE!r}: the row would record PRODUCT for a different index (BUGS F164)")
+            raise RuntimeError(
+                f"milvus index type read back {got!r}, not {self.INDEX_TYPE!r}: the row would record PRODUCT for a different index (BUGS F164)"
+            )
         return {
             "milvus_index_type": got,
-            "milvus_index_params": json.dumps({k: d.get(k) for k in ("m", "nbits", "M", "efConstruction", "refine", "refine_type")}, sort_keys=True),
+            "milvus_index_params": json.dumps(
+                {k: d.get(k) for k in ("m", "nbits", "M", "efConstruction", "refine", "refine_type")}, sort_keys=True
+            ),
         }
 
     def search(self, qvec, k):
-        res = self.cl.search("articles", data=[qvec.tolist()], limit=k, search_params={"params": {"ef": EF_SEARCH, "refine_k": PQ_OVERSAMPLE}})
+        res = self.cl.search(
+            "articles",
+            data=[qvec.tolist()],
+            limit=k,
+            search_params={"params": {"ef": EF_SEARCH, "refine_k": PQ_OVERSAMPLE}},
+        )
         return [int(h["id"]) for h in res[0]]
 
 
@@ -3340,13 +3575,22 @@ _unregistered = sorted(
     if getattr(c, "name", None) and c.name not in BACKENDS and c.name not in bench_common.DENSE_PQ_ARMS
 )
 if _unregistered:
-    raise SystemExit("l3d_dense.py: adapter(s) define a name but are absent from BACKENDS, so --backend would reject them: " + ", ".join(_unregistered))
+    raise SystemExit(
+        "l3d_dense.py: adapter(s) define a name but are absent from BACKENDS, so --backend would reject them: "
+        + ", ".join(_unregistered)
+    )
 
 
 def pct(vals):
     s = sorted(vals)
     n = len(s)
-    return {"p50": s[n // 2], "p95": s[int(n * 0.95)], "p99": s[int(n * 0.99)], "mean": statistics.mean(s), "max": s[-1]}
+    return {
+        "p50": s[n // 2],
+        "p95": s[int(n * 0.95)],
+        "p99": s[int(n * 0.99)],
+        "mean": statistics.mean(s),
+        "max": s[-1],
+    }
 
 
 # DECISIONS #81, recorded on every row. This lane times no transactional
@@ -3391,7 +3635,16 @@ def main():
     _beat.mark("dataset-load-start", scale=args.scale, backend=args.backend)
     train, test, gt = load_dataset(args.scale)
     _beat.mark("dataset-loaded", n=len(train), nq=len(test))
-    out = {"lane": "l3d", "n_docs": len(train), "dims": DIM, "k": K, "n_queries": len(test), "m": M, "ef_construction": EF_CONSTRUCTION, "ef_search": EF_SEARCH}
+    out = {
+        "lane": "l3d",
+        "n_docs": len(train),
+        "dims": DIM,
+        "k": K,
+        "n_queries": len(test),
+        "m": M,
+        "ef_construction": EF_CONSTRUCTION,
+        "ef_search": EF_SEARCH,
+    }
 
     b = BACKENDS[args.backend]()
     out["hnsw_M"] = M  # recorded so degree-matched ablation rows are self-describing
@@ -3432,7 +3685,9 @@ def main():
         out["graph_build_cache_pct"] = _bp
     if _bc is not None:
         out["graph_build_cache_size"] = _bc
-        out["graph_build_cache_policy"] = "engine auto (whole corpus up to 25% of heap)" if _bc == 0 else "bounded to the engine's pre-#3144 default"
+        out["graph_build_cache_policy"] = (
+            "engine auto (whole corpus up to 25% of heap)" if _bc == 0 else "bounded to the engine's pre-#3144 default"
+        )
     # The ARM's own declaration wins over the environment. An adapter that
     # quantizes knows it; reading an env var here samples whatever happens to be
     # set at this instant, which for an arm that sets it later is the wrong
@@ -3519,7 +3774,9 @@ def main():
         out["setup_s"] = round(build - out["ingest_s"] - out["index_s"], 2)
     # Ingest only, so the relaxed class only (DECISIONS #90); the class is on
     # the row regardless.
-    bench_common.stamp_durability(out, getattr(b, "durability", None) or DURABILITY.get(args.backend, DURABILITY_INGEST_ONLY))
+    bench_common.stamp_durability(
+        out, getattr(b, "durability", None) or DURABILITY.get(args.backend, DURABILITY_INGEST_ONLY)
+    )
     out["instrument"] = bench_common.INSTRUMENT
     # DECISIONS #89: where the split does not apply, the reason, not a blank.
     out["cold_warm_na"] = bench_common.NA_COLD_WARM_DENSE_LANE

@@ -60,7 +60,11 @@ def reach(depth, start_field="id"):
 def pipeline(qid, b):
     """(collection, pipeline) of one cell for one binding."""
     if qid == "G01":
-        return "knows", [{"$match": {"src": b[0]}}, {"$project": {"_id": 0, "a": "$dst", "b": "$since"}}, {"$sort": {"b": -1, "a": 1}}]
+        return "knows", [
+            {"$match": {"src": b[0]}},
+            {"$project": {"_id": 0, "a": "$dst", "b": "$since"}},
+            {"$sort": {"b": -1, "a": 1}},
+        ]
     if qid == "G02":
         return "person", [
             {"$match": {"id": b[0]}},
@@ -110,7 +114,10 @@ def pipeline(qid, b):
                 "$lookup": {
                     "from": "knows",
                     "let": {"s": "$src", "t": "$b.dst"},
-                    "pipeline": [{"$match": {"$expr": {"$and": [{"$eq": ["$src", "$$s"]}, {"$eq": ["$dst", "$$t"]}]}}}, {"$project": {"_id": 1}}],
+                    "pipeline": [
+                        {"$match": {"$expr": {"$and": [{"$eq": ["$src", "$$s"]}, {"$eq": ["$dst", "$$t"]}]}}},
+                        {"$project": {"_id": 1}},
+                    ],
                     "as": "c",
                 }
             },
@@ -166,7 +173,9 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
         "write concern {w: 1, j: false}; the indexes after the load"
     )
     CLASS_SETTINGS = tm.MongoEngine.CLASS_SETTINGS
-    REPLSET = tm.MongoEngine.REPLSET  # `tm.MongoEngine._start` (called from `_up`) starts a one-member replica set and reads these two from `self`
+    REPLSET = (
+        tm.MongoEngine.REPLSET
+    )  # `tm.MongoEngine._start` (called from `_up`) starts a one-member replica set and reads these two from `self`
     _initiate = tm.MongoEngine._initiate
     INDEXES = [
         ("person", [("id", 1)], {"unique": True, "name": "ix_person_id"}),
@@ -310,11 +319,15 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
         """Asked from the running server and a collection handle with the class's write concern, never assumed."""
         from pymongo import WriteConcern
 
-        wc = self.db.get_collection("readback_probe", write_concern=WriteConcern(w=1, j=(self.durability == bc.STRICT))).write_concern.document
+        wc = self.db.get_collection(
+            "readback_probe", write_concern=WriteConcern(w=1, j=(self.durability == bc.STRICT))
+        ).write_concern.document
         return {
             "write_concern_w": wc.get("w"),
             "write_concern_j": wc.get("j"),
-            "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"],
+            "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})[
+                "journalCommitInterval"
+            ],
         }
 
     def expected_settings(self):

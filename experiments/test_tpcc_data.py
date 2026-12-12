@@ -20,7 +20,16 @@ def tpcc(tmp_path_factory):
 def test_tpcc_cardinalities_are_those_of_the_specification(tpcc):
     _, m = tpcc
     r = {k[:-4]: v["rows"] for k, v in m["files"].items()}
-    assert (r["item"], r["warehouse"], r["district"], r["customer"], r["history"], r["stock"], r["orders"], r["new_order"]) == (
+    assert (
+        r["item"],
+        r["warehouse"],
+        r["district"],
+        r["customer"],
+        r["history"],
+        r["stock"],
+        r["orders"],
+        r["new_order"],
+    ) == (
         100000,
         1,
         10,
@@ -63,5 +72,9 @@ def test_the_tools_have_a_usage_line():
 
 
 def test_the_tpcc_tool_starts():
-    r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "tools", "check_tpcc_data.py"), "--help"], capture_output=True, text=True)
+    r = subprocess.run(
+        [sys.executable, "-I", os.path.join(HERE, "tools", "check_tpcc_data.py"), "--help"],
+        capture_output=True,
+        text=True,
+    )
     assert r.returncode == 0

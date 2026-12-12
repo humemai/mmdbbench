@@ -142,7 +142,9 @@ def recall_target(scale: str) -> tuple[float, str]:
     except OSError:
         vals = []
     if vals:
-        return round(statistics.median(vals), 4), f"runs_paper.csv arcadedb_dense_embedded fp32 {scale} median of {len(vals)}"
+        return round(
+            statistics.median(vals), 4
+        ), f"runs_paper.csv arcadedb_dense_embedded fp32 {scale} median of {len(vals)}"
     return FALLBACK_RECALL_TARGET, "fallback constant (no frozen row at this scale)"
 
 
@@ -220,7 +222,13 @@ def vector_index(col, field: str, dim: int, n: int, metric: str = "l2", factory:
     at nProbe 64, SQ8 0.9905); the server keeps the string in the index's
     params, which index_readback returns."""
     nlists, nprobe = ivf_params(n)
-    params = {"metric": metric, "dimension": dim, "nLists": nlists, "defaultNProbe": nprobe, "trainingIterations": TRAINING_ITERATIONS}
+    params = {
+        "metric": metric,
+        "dimension": dim,
+        "nLists": nlists,
+        "defaultNProbe": nprobe,
+        "trainingIterations": TRAINING_ITERATIONS,
+    }
     if factory:
         params["factory"] = factory.format(nlists=nlists)
     col.add_index({"type": "vector", "fields": [field], "params": params})
@@ -240,7 +248,9 @@ def imported(result, sent: int) -> int:
         return sent
     created = int(result.get("created", 0))
     if created != sent or result.get("errors") or result.get("error"):
-        raise RuntimeError(f"arangodb import_bulk: sent {sent}, created {created}, errors {result.get('errors')}, details {str(result.get('details'))[:500]}")
+        raise RuntimeError(
+            f"arangodb import_bulk: sent {sent}, created {created}, errors {result.get('errors')}, details {str(result.get('details'))[:500]}"
+        )
     return created
 
 

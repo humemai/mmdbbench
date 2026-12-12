@@ -95,7 +95,12 @@ def verify_inputs(root, manifest):
 
 
 def make_manifest(root, rels):
-    return {"files": {r: {"bytes": os.path.getsize(os.path.join(root, r)), "sha256": sha256_file(os.path.join(root, r))} for r in sorted(rels)}}
+    return {
+        "files": {
+            r: {"bytes": os.path.getsize(os.path.join(root, r)), "sha256": sha256_file(os.path.join(root, r))}
+            for r in sorted(rels)
+        }
+    }
 
 
 def append_row(path, row):
@@ -170,7 +175,11 @@ def _t_cdf(t, df):
     x = df / (df + t * t)
     lb = math.lgamma(df / 2) + math.lgamma(0.5) - math.lgamma(df / 2 + 0.5)
     bt = math.exp(df / 2 * math.log(x) + 0.5 * math.log(1 - x) - lb) if 0 < x < 1 else 0.0
-    ib = bt * _betacf(df / 2, 0.5, x) / (df / 2) if x < (df / 2 + 1) / (df / 2 + 1.5 + 0.5) else 1 - bt * _betacf(0.5, df / 2, 1 - x) / 0.5
+    ib = (
+        bt * _betacf(df / 2, 0.5, x) / (df / 2)
+        if x < (df / 2 + 1) / (df / 2 + 1.5 + 0.5)
+        else 1 - bt * _betacf(0.5, df / 2, 1 - x) / 0.5
+    )
     p = 0.5 * ib
     return 1 - p if t > 0 else p
 
@@ -244,7 +253,11 @@ def bounds(cells):
             out[c] = None
             continue
         s = max(own[c], statistics.median(fam[v["family"]]))
-        mets = {m: max(BOUND_MIN, math.exp(K_BOUND * max(x, statistics.median(fam_m[(v["family"], m)]))) - 1) for m, x in own_m[c].items() if x is not None}
+        mets = {
+            m: max(BOUND_MIN, math.exp(K_BOUND * max(x, statistics.median(fam_m[(v["family"], m)]))) - 1)
+            for m, x in own_m[c].items()
+            if x is not None
+        }
         out[c] = {"s": s, "index": max(BOUND_MIN, math.exp(K_BOUND * s) - 1), "metrics": mets}
     return out
 
@@ -259,7 +272,12 @@ def verdict(par, solo, b, caps, per_metric):
         return "UNDECIDED", None, None, "no bound: fewer than two solo runs"
     if b > BOUND_MAX:
         d = statistics.mean(par) - statistics.mean(solo) if par else None
-        return "NOT-DECIDABLE", None if d is None else ratio(d), None, f"the solo spread gives a bound of {b:.1%}, above {BOUND_MAX:.0%}"
+        return (
+            "NOT-DECIDABLE",
+            None if d is None else ratio(d),
+            None,
+            f"the solo spread gives a bound of {b:.1%}, above {BOUND_MAX:.0%}",
+        )
     if caps >= 2:
         return "FAIL", None, None, f"{caps} data runs ended at their cap"
     if len(par) < 2:
@@ -297,7 +315,12 @@ def verdict_oltp(par, base, caps):
     if lo > lim or hi < -lim:
         return "FAIL", math.exp(d), iv, "the 95 percent interval of the ratio is outside plus or minus 10 percent"
     if (hi - lo) / 2 > lim:
-        return "NOT-DECIDABLE", math.exp(d), iv, f"the 95 percent interval of the ratio is wider than plus or minus {OLTP_HALF:.0%}"
+        return (
+            "NOT-DECIDABLE",
+            math.exp(d),
+            iv,
+            f"the 95 percent interval of the ratio is wider than plus or minus {OLTP_HALF:.0%}",
+        )
     if not caps and -lim <= lo90 and hi90 <= lim:
         return "PASS", math.exp(d), iv, ""
     return "UNDECIDED", math.exp(d), iv, "the 90 percent interval reaches over the limit"
@@ -382,7 +405,11 @@ def digest_rows(rows):
     """Order-sensitive digest of a result, taken outside the clock from the timed execution's own rows."""
     h = hashlib.sha256()
     for r in rows:
-        h.update(("|".join("" if v is None else (f"{v:.2f}" if isinstance(v, float) else str(v)) for v in r) + "\n").encode("utf-8"))
+        h.update(
+            ("|".join("" if v is None else (f"{v:.2f}" if isinstance(v, float) else str(v)) for v in r) + "\n").encode(
+                "utf-8"
+            )
+        )
     return h.hexdigest()[:16]
 
 
@@ -437,7 +464,9 @@ def aa_cell(cells, queued):
     return min(queued, key=lambda c: (cells[c]["wall"], c)) if queued else None
 
 
-FALLBACK_WALL_S = 3600.0  # the solo wall time given to a cell that has no solo run: a long cell for the shuffle's duration estimate
+FALLBACK_WALL_S = (
+    3600.0  # the solo wall time given to a cell that has no solo run: a long cell for the shuffle's duration estimate
+)
 
 
 def with_cap_peaks(stats, cell_ids, peak_mb):
@@ -449,9 +478,21 @@ def with_cap_peaks(stats, cell_ids, peak_mb):
     out, seen = [], set()
     for s in stats:
         seen.add(s["id"])
-        out.append(dict(s, peak_source="solo") if (s.get("rss") or 0) > 0 else dict(s, rss=float(peak_mb), peak_source="cap"))
+        out.append(
+            dict(s, peak_source="solo") if (s.get("rss") or 0) > 0 else dict(s, rss=float(peak_mb), peak_source="cap")
+        )
     for cid in sorted(set(cell_ids) - seen):
-        out.append({"id": cid, "rss": float(peak_mb), "io_rate": 0.0, "cores": 0.0, "heat": 0.0, "wall": FALLBACK_WALL_S, "peak_source": "cap"})
+        out.append(
+            {
+                "id": cid,
+                "rss": float(peak_mb),
+                "io_rate": 0.0,
+                "cores": 0.0,
+                "heat": 0.0,
+                "wall": FALLBACK_WALL_S,
+                "peak_source": "cap",
+            }
+        )
     return out
 
 
@@ -459,7 +500,9 @@ def plan_stats(solo, cell_ids, peak_fallback_gb=None):
     """What a lane's `plan` builds the schedule from: the solo figures, the cells without a peak at the fallback cap if one is given, minus the check cells."""
     if not peak_fallback_gb:
         return schedulable(with_cap_peaks(solo, [], None))
-    ids = cell_ids() if callable(cell_ids) else cell_ids  # a callable: the study cells are read only when a fallback is asked for
+    ids = (
+        cell_ids() if callable(cell_ids) else cell_ids
+    )  # a callable: the study cells are read only when a fallback is asked for
     return schedulable(with_cap_peaks(solo, ids, int(round(peak_fallback_gb * 1024))))
 
 
@@ -481,7 +524,13 @@ def build_schedule(stats, seed=SEED):
     aa = aa_cell(cell_info, queued)
     if aa:
         cp = aa + AA_SUFFIX
-        classes[cp], cell_info[cp], peaks[cp], source[cp], needed[cp] = classes[aa], dict(cell_info[aa]), peaks[aa], source[aa], needed[aa]
+        classes[cp], cell_info[cp], peaks[cp], source[cp], needed[cp] = (
+            classes[aa],
+            dict(cell_info[aa]),
+            peaks[aa],
+            source[aa],
+            needed[aa],
+        )
     return {
         "seed": seed,
         "classes": classes,

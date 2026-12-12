@@ -55,9 +55,7 @@ class Clock:
     def __init__(self):
         self.inside = self.total = 0.0
         self.depth = 0  # inside an operation (the calls of the checks, the load and the state read are not part of an operation's time)
-        self.muted = (
-            0  # inside a validation read (CM01 and CM03 run after CM08 and CM09 to see that an id is there or gone): an operation that runs, but is not counted
-        )
+        self.muted = 0  # inside a validation read (CM01 and CM03 run after CM08 and CM09 to see that an id is there or gone): an operation that runs, but is not counted
 
     def wrap(self, obj, names):
         for n in names:
@@ -86,7 +84,9 @@ class Records:
         self.cx.execute(f"PRAGMA synchronous={synchronous}")
 
     def load(self, rec):
-        self.cx.execute("CREATE TABLE records (id INTEGER PRIMARY KEY, title TEXT, year INTEGER, court TEXT, cites INTEGER, views INTEGER, valid INTEGER)")
+        self.cx.execute(
+            "CREATE TABLE records (id INTEGER PRIMARY KEY, title TEXT, year INTEGER, court TEXT, cites INTEGER, views INTEGER, valid INTEGER)"
+        )
         self.cx.execute("CREATE INDEX ix_records_year ON records (year)")
         self.cx.execute("BEGIN")
         self.cx.executemany("INSERT INTO records VALUES (?,?,?,?,?,?,?)", rec)
@@ -94,7 +94,16 @@ class Records:
         self.cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     def get(self, ids, cols=REC):
-        by = {r[0]: r for r in self.cx.execute(f"SELECT {cols} FROM records WHERE id IN ({','.join('?' * len(ids))})", list(ids))} if ids else {}
+        by = (
+            {
+                r[0]: r
+                for r in self.cx.execute(
+                    f"SELECT {cols} FROM records WHERE id IN ({','.join('?' * len(ids))})", list(ids)
+                )
+            }
+            if ids
+            else {}
+        )
         return by
 
     def bump(self, ids):
@@ -104,7 +113,9 @@ class Records:
 
     def read_bump(self, i):
         self.cx.execute("BEGIN")
-        row = self.cx.execute("SELECT id, title, year, court, cites, views, valid FROM records WHERE id = ?", [i]).fetchone()
+        row = self.cx.execute(
+            "SELECT id, title, year, court, cites, views, valid FROM records WHERE id = ?", [i]
+        ).fetchone()
         self.cx.execute("UPDATE records SET views = views + 1, valid = 1 WHERE id = ?", [i])
         self.cx.execute("COMMIT")
         return list(row)
@@ -125,12 +136,15 @@ class Records:
         return [
             list(r)
             for r in self.cx.execute(
-                f"SELECT {REC} FROM records WHERE id IN ({','.join('?' * len(ids))}) AND year >= ? ORDER BY cites DESC, id ASC LIMIT {K}", [*ids, year_min]
+                f"SELECT {REC} FROM records WHERE id IN ({','.join('?' * len(ids))}) AND year >= ? ORDER BY cites DESC, id ASC LIMIT {K}",
+                [*ids, year_min],
             )
         ]
 
     def totals(self):
-        return self.cx.execute("SELECT count(*), coalesce(sum(views), 0), coalesce(sum(valid), 0) FROM records").fetchone()
+        return self.cx.execute(
+            "SELECT count(*), coalesce(sum(views), 0), coalesce(sum(valid), 0) FROM records"
+        ).fetchone()
 
     def all_rows(self):
         return [list(r) for r in self.cx.execute("SELECT id, title, year, court, cites, views, valid FROM records")]
@@ -169,7 +183,11 @@ class QdrantVectors:
             part = vec[s : s + BATCH]
             self.qc.upsert(
                 self.COLLECTION,
-                points=m.Batch(ids=[i for i, _ in part], vectors=[[float(x) for x in v] for _, v in part], payloads=[{"year": years[i]} for i, _ in part]),
+                points=m.Batch(
+                    ids=[i for i, _ in part],
+                    vectors=[[float(x) for x in v] for _, v in part],
+                    payloads=[{"year": years[i]} for i, _ in part],
+                ),
                 wait=True,
             )
         self.qc.create_payload_index(self.COLLECTION, "year", field_schema=m.PayloadSchemaType.INTEGER, wait=True)
@@ -181,12 +199,23 @@ class QdrantVectors:
 
     def top(self, q, k, years=None):
         m = self.m
-        flt = m.Filter(must=[m.FieldCondition(key="year", range=m.Range(gte=years[0], lte=years[1]))]) if years else None
+        flt = (
+            m.Filter(must=[m.FieldCondition(key="year", range=m.Range(gte=years[0], lte=years[1]))]) if years else None
+        )
         sp = m.SearchParams(exact=True) if years else None
-        return [int(p.id) for p in self.qc.query_points(self.COLLECTION, query=[float(x) for x in q], query_filter=flt, search_params=sp, limit=k).points]
+        return [
+            int(p.id)
+            for p in self.qc.query_points(
+                self.COLLECTION, query=[float(x) for x in q], query_filter=flt, search_params=sp, limit=k
+            ).points
+        ]
 
     def upsert(self, i, v, year):
-        self.qc.upsert(self.COLLECTION, points=[self.m.PointStruct(id=i, vector=[float(x) for x in v], payload={"year": year})], wait=True)
+        self.qc.upsert(
+            self.COLLECTION,
+            points=[self.m.PointStruct(id=i, vector=[float(x) for x in v], payload={"year": year})],
+            wait=True,
+        )
 
     def delete(self, i):
         self.qc.delete(self.COLLECTION, points_selector=self.m.PointIdsList(points=[i]), wait=True)
@@ -221,11 +250,17 @@ class LanceVectors:
         pa = self.pa
         flat = pa.array([float(x) for v in vecs for x in v], type=pa.float32())
         return pa.table(
-            {"id": pa.array(ids, type=pa.int64()), "year": pa.array(years, type=pa.int64()), "vector": pa.FixedSizeListArray.from_arrays(flat, dim)}
+            {
+                "id": pa.array(ids, type=pa.int64()),
+                "year": pa.array(years, type=pa.int64()),
+                "vector": pa.FixedSizeListArray.from_arrays(flat, dim),
+            }
         )
 
     def load(self, vec, years, dim):
-        self.t = self.db.create_table("vectors", data=self._table([i for i, _ in vec], [years[i] for i, _ in vec], [v for _, v in vec], dim))
+        self.t = self.db.create_table(
+            "vectors", data=self._table([i for i, _ in vec], [years[i] for i, _ in vec], [v for _, v in vec], dim)
+        )
         self.t.create_index(metric="dot", vector_column_name="vector", index_type="IVF_HNSW_FLAT")
         self.t.create_scalar_index("year")
 
@@ -265,7 +300,8 @@ class CypherGraph:
             [
                 (r[0], r[1])
                 for r in self.run(
-                    f"MATCH (s:{self.LABEL})-[:CITES]->(t:{self.LABEL}) WHERE s.id IN $ids RETURN s.id, t.id ORDER BY s.id, t.id", {"ids": list(ids)}
+                    f"MATCH (s:{self.LABEL})-[:CITES]->(t:{self.LABEL}) WHERE s.id IN $ids RETURN s.id, t.id ORDER BY s.id, t.id",
+                    {"ids": list(ids)},
                 )
             ]
             if ids
@@ -274,7 +310,13 @@ class CypherGraph:
 
     def reach(self, ids):
         return (
-            [r[0] for r in self.run(f"MATCH (s:{self.LABEL})-[:CITES*1..2]->(t:{self.LABEL}) WHERE s.id IN $ids RETURN DISTINCT t.id", {"ids": list(ids)})]
+            [
+                r[0]
+                for r in self.run(
+                    f"MATCH (s:{self.LABEL})-[:CITES*1..2]->(t:{self.LABEL}) WHERE s.id IN $ids RETURN DISTINCT t.id",
+                    {"ids": list(ids)},
+                )
+            ]
             if ids
             else []
         )
@@ -282,13 +324,18 @@ class CypherGraph:
     def add(self, i, refs):
         self.run(f"CREATE (:{self.LABEL} {{id: $i}})", {"i": i})
         for d in refs:
-            self.run(f"MATCH (a:{self.LABEL} {{id: $a}}), (b:{self.LABEL} {{id: $b}}) CREATE (a)-[:CITES]->(b)", {"a": i, "b": d})
+            self.run(
+                f"MATCH (a:{self.LABEL} {{id: $a}}), (b:{self.LABEL} {{id: $b}}) CREATE (a)-[:CITES]->(b)",
+                {"a": i, "b": d},
+            )
 
     def delete(self, i):
         self.run(f"MATCH (n:{self.LABEL} {{id: $i}}) DETACH DELETE n", {"i": i})
 
     def ins(self, i):
-        return [r[0] for r in self.run(f"MATCH (s:{self.LABEL})-[:CITES]->(:{self.LABEL} {{id: $i}}) RETURN s.id", {"i": i})]
+        return [
+            r[0] for r in self.run(f"MATCH (s:{self.LABEL})-[:CITES]->(:{self.LABEL} {{id: $i}}) RETURN s.id", {"i": i})
+        ]
 
     def pairs(self):
         return [(r[0], r[1]) for r in self.run(f"MATCH (s:{self.LABEL})-[:CITES]->(t:{self.LABEL}) RETURN s.id, t.id")]
@@ -324,7 +371,8 @@ class Neo4jGraph(CypherGraph):
                 s.run("UNWIND $rows AS r CREATE (:Paper {id: r})", rows=ids[i : i + BATCH]).consume()
             for i in range(0, len(edges), BATCH):
                 s.run(
-                    "UNWIND $rows AS r MATCH (a:Paper {id: r[0]}), (b:Paper {id: r[1]}) CREATE (a)-[:CITES]->(b)", rows=[list(e) for e in edges[i : i + BATCH]]
+                    "UNWIND $rows AS r MATCH (a:Paper {id: r[0]}), (b:Paper {id: r[1]}) CREATE (a)-[:CITES]->(b)",
+                    rows=[list(e) for e in edges[i : i + BATCH]],
                 ).consume()
 
     def version(self):
@@ -359,7 +407,12 @@ class LadybugGraph(CypherGraph):
         nodes = pa.table({"id": pa.array(ids, type=pa.int64())})
         self.cx.execute("COPY Doc FROM nodes")
         del nodes
-        rels = pa.table({"src": pa.array([a for a, _ in edges], type=pa.int64()), "dst": pa.array([b for _, b in edges], type=pa.int64())})
+        rels = pa.table(
+            {
+                "src": pa.array([a for a, _ in edges], type=pa.int64()),
+                "dst": pa.array([b for _, b in edges], type=pa.int64()),
+            }
+        )
         self.cx.execute("COPY CITES FROM rels")
         del rels
 
@@ -438,13 +491,23 @@ class CmComposed(tl.Engine):
 
     def run_stats(self):
         glue = max(self.clock.total - self.clock.inside, 0.0)
-        return {"glue_s": glue, "op_s": self.clock.total, "glue_share": (glue / self.clock.total) if self.clock.total else None}
+        return {
+            "glue_s": glue,
+            "op_s": self.clock.total,
+            "glue_share": (glue / self.clock.total) if self.clock.total else None,
+        }
 
     def index_plan(self):
-        return ["records (SQLite): primary key on id, an index on year", "vectors: " + self.VECTOR_INDEX, "graph: " + self.GRAPH_INDEX]
+        return [
+            "records (SQLite): primary key on id, an index on year",
+            "vectors: " + self.VECTOR_INDEX,
+            "graph: " + self.GRAPH_INDEX,
+        ]
 
     def version(self):
-        return f"sqlite:{sqlite3.sqlite_version}+" + "+".join([self.vec.version(), self.graph.version()]).replace("qdrant:", "qdrant:", 1)
+        return f"sqlite:{sqlite3.sqlite_version}+" + "+".join([self.vec.version(), self.graph.version()]).replace(
+            "qdrant:", "qdrant:", 1
+        )
 
     def settings(self):
         out = dict(self.rec.readback())
@@ -522,7 +585,13 @@ class CmComposed(tl.Engine):
 
     def totals(self):
         n, v, a = self.rec.totals()
-        return {"records": int(n), "edges": self.graph.count(), "vectors": len(self.vec.ids()), "views_sum": int(v), "valid_sum": int(a)}
+        return {
+            "records": int(n),
+            "edges": self.graph.count(),
+            "vectors": len(self.vec.ids()),
+            "views_sum": int(v),
+            "valid_sum": int(a),
+        }
 
     def counts(self):
         t = self.totals()
@@ -530,7 +599,11 @@ class CmComposed(tl.Engine):
 
     def state_digests(self):
         out = {}
-        for m, rows in (("records", self.rec.all_rows()), ("edges", [list(p) for p in self.graph.pairs()]), ("vectors", self.vec.ids())):
+        for m, rows in (
+            ("records", self.rec.all_rows()),
+            ("edges", [list(p) for p in self.graph.pairs()]),
+            ("vectors", self.vec.ids()),
+        ):
             d = data.Digest()
             for r in rows:
                 d.add(r)
@@ -582,7 +655,9 @@ class CmComposedEmbedded(CmComposed):
 
         self.rec = Records(os.path.join(folder, "records.sqlite"), self.sync_pragma())
         self.vec = LanceVectors(os.path.join(folder, "lance"))
-        self.graph = LadybugGraph(os.path.join(folder, "graph.lbdb"), len(tl_cpus(self.cpus)), int(self.mem_gb * (1 << 30) * 0.8))
+        self.graph = LadybugGraph(
+            os.path.join(folder, "graph.lbdb"), len(tl_cpus(self.cpus)), int(self.mem_gb * (1 << 30) * 0.8)
+        )
 
     def load(self, data_dir, store):
         rec, edges, vec, years = self.load_inputs(data_dir)
@@ -597,7 +672,13 @@ class CmComposedEmbedded(CmComposed):
         rows = self.counts()
         self.close()
         size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(folder) for f in fs)
-        return {"build_s": time.time() - t0, "rows": rows, "store_bytes": size, "bulk_path": self.BULK_PATH, "indexes": self.index_plan()}
+        return {
+            "build_s": time.time() - t0,
+            "rows": rows,
+            "store_bytes": size,
+            "bulk_path": self.BULK_PATH,
+            "indexes": self.index_plan(),
+        }
 
     def open(self, store, run_dir, writable):
         dst = os.path.join(run_dir, self.DIR)
@@ -686,7 +767,10 @@ class CmComposedServed(CmComposed):
                 break
             except Exception:  # noqa: BLE001
                 if time.time() > deadline:
-                    raise RuntimeError("the composed container did not start: " + _docker("logs", "--tail", "8", name, check=False).stderr[-400:])
+                    raise RuntimeError(
+                        "the composed container did not start: "
+                        + _docker("logs", "--tail", "8", name, check=False).stderr[-400:]
+                    )
                 time.sleep(1)
         self.vec = QdrantVectors("127.0.0.1", port(6333), port(6334))
 

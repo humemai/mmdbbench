@@ -51,14 +51,26 @@ class CmMongo(tl.Engine):
     DESIGN_ROW = "mongodb"
     IMAGE = msc.IMAGE
     BUILD = msc.BUILD
-    MODELS = {"vector": "separate process (`mongot`, the Search process of the same distribution)", "graph": "built in", "record": "document"}
+    MODELS = {
+        "vector": "separate process (`mongot`, the Search process of the same distribution)",
+        "graph": "built in",
+        "record": "document",
+    }
     KIND = {**ce.READ_KIND, **ce.TXN_KIND}
     KIND_OF = {"cm07_update_only": "glue"}
     FORMS = {"CM07": ["cm07", "cm07_update_only"]}
     CANNOT = {}
     CLASS_SETTINGS = {
-        tl.CLASS_BOUNDED: {"write_concern_w": 1, "write_concern_j": False, "journalCommitInterval": msc.JOURNAL_INTERVAL_MS},
-        tl.CLASS_STRICT: {"write_concern_w": 1, "write_concern_j": True, "journalCommitInterval": msc.JOURNAL_INTERVAL_MS},
+        tl.CLASS_BOUNDED: {
+            "write_concern_w": 1,
+            "write_concern_j": False,
+            "journalCommitInterval": msc.JOURNAL_INTERVAL_MS,
+        },
+        tl.CLASS_STRICT: {
+            "write_concern_w": 1,
+            "write_concern_j": True,
+            "journalCommitInterval": msc.JOURNAL_INTERVAL_MS,
+        },
     }
     BULK_PATH = (
         "`mongoimport` of the pinned image (root user, NDJSON written before the clock, one insertion worker per core, at most 8, write concern {w: 1, j: false}), then the ordinary indexes, "
@@ -146,7 +158,12 @@ class CmMongo(tl.Engine):
             self._up(golden)
             version = f"mongodb {self.cl.server_info()['version']} + mongot {msc.mongot_version(self.cl)}"
             mb.import_files(
-                self.cname, DBNAME, files, self.cpus, False, auth=("--username", msc.USER, "--password", msc.PASSWORD, "--authenticationDatabase", "admin")
+                self.cname,
+                DBNAME,
+                files,
+                self.cpus,
+                False,
+                auth=("--username", msc.USER, "--password", msc.PASSWORD, "--authenticationDatabase", "admin"),
             )
             t_load = time.time() - t0
             t1 = time.time()
@@ -156,7 +173,12 @@ class CmMongo(tl.Engine):
             msc.create_search_index(
                 self.db["records"],
                 INDEX,
-                {"fields": [{"type": "vector", "path": "embedding", "numDimensions": self.dim, "similarity": "cosine"}, {"type": "filter", "path": "year"}]},
+                {
+                    "fields": [
+                        {"type": "vector", "path": "embedding", "numDimensions": self.dim, "similarity": "cosine"},
+                        {"type": "filter", "path": "year"},
+                    ]
+                },
                 kind="vectorSearch",
             )
             index_s = time.time() - t1
@@ -167,7 +189,9 @@ class CmMongo(tl.Engine):
             }
             if counts != {"records": len(rec), "edges": len(edges), "vectors": len(vec)}:
                 raise SystemExit(f"the load lost records: stored {counts}, files {len(rec)} {len(edges)} {len(vec)}")
-            size = int(self.db.command("collStats", "records").get("storageSize") or 0) + int(self.db.command("collStats", "edges").get("storageSize") or 0)
+            size = int(self.db.command("collStats", "records").get("storageSize") or 0) + int(
+                self.db.command("collStats", "edges").get("storageSize") or 0
+            )
             size += msc.state_bytes(self)
             self.cl.close()
             self.cl = None
@@ -209,7 +233,9 @@ class CmMongo(tl.Engine):
         return {
             "write_concern_w": wc.get("w"),
             "write_concern_j": wc.get("j"),
-            "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"],
+            "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})[
+                "journalCommitInterval"
+            ],
         }
 
     def expected_settings(self):
@@ -237,7 +263,12 @@ class CmMongo(tl.Engine):
 
     def cm01(self, b, exact=False, filt=False):
         docs = list(
-            self.rec.aggregate([self._vs(b, exact, filt), {"$project": {"_id": 0, **{k: 1 for k in ("title", "year", "court", "cites")}, "id": "$_id"}}])
+            self.rec.aggregate(
+                [
+                    self._vs(b, exact, filt),
+                    {"$project": {"_id": 0, **{k: 1 for k in ("title", "year", "court", "cites")}, "id": "$_id"}},
+                ]
+            )
         )
         rows = [self._row(d) for d in docs]
         return {"seeds": [r[0] for r in rows], "rows": rows}
@@ -260,15 +291,35 @@ class CmMongo(tl.Engine):
             }
         }
         docs = list(self.rec.aggregate([self._vs(b), {"$project": {"_id": 1}}, hop]))
-        return {"seeds": sorted(d["_id"] for d in docs), "rows": sorted([d["_id"], *h["r"]] for d in docs for h in d["hop"])}
+        return {
+            "seeds": sorted(d["_id"] for d in docs),
+            "rows": sorted([d["_id"], *h["r"]] for d in docs for h in d["hop"]),
+        }
 
     def cm04(self, b):
         pipe = [
             self._vs(b),
             {"$project": {"_id": 1}},
-            {"$graphLookup": {"from": "edges", "startWith": "$_id", "connectFromField": "dst", "connectToField": "src", "maxDepth": 1, "as": "e"}},
+            {
+                "$graphLookup": {
+                    "from": "edges",
+                    "startWith": "$_id",
+                    "connectFromField": "dst",
+                    "connectToField": "src",
+                    "maxDepth": 1,
+                    "as": "e",
+                }
+            },
             {"$group": {"_id": None, "seeds": {"$push": "$_id"}, "reach": {"$push": "$e.dst"}}},
-            {"$project": {"_id": 0, "seeds": 1, "reach": {"$reduce": {"input": "$reach", "initialValue": [], "in": {"$setUnion": ["$$value", "$$this"]}}}}},
+            {
+                "$project": {
+                    "_id": 0,
+                    "seeds": 1,
+                    "reach": {
+                        "$reduce": {"input": "$reach", "initialValue": [], "in": {"$setUnion": ["$$value", "$$this"]}}
+                    },
+                }
+            },
             {"$project": {"seeds": 1, "reach": {"$setDifference": ["$reach", "$seeds"]}}},
             {
                 "$lookup": {
@@ -303,7 +354,10 @@ class CmMongo(tl.Engine):
             d = self.rec.find_one({"_id": b["id"]}, session=s)
             refs = sorted(e["dst"] for e in self.edges.find({"src": b["id"]}, {"dst": 1}, session=s))
             self.rec.update_one({"_id": b["id"]}, {"$set": {"views": d["views"] + 1, "valid": 1}}, session=s)
-            return {"paper": [d["_id"], d["title"], d["year"], d["court"], d["cites"], d["views"], d["valid"]], "refs": refs}
+            return {
+                "paper": [d["_id"], d["title"], d["year"], d["court"], d["cites"], d["views"], d["valid"]],
+                "refs": refs,
+            }
 
         return self.txn(body)
 
@@ -357,7 +411,9 @@ class CmMongo(tl.Engine):
             if i in hits:
                 return
             if time.perf_counter() - t0 > cap_s:
-                raise RuntimeError(f"the inserted paper {i} was not returned by the vector search {cap_s} s after its commit")
+                raise RuntimeError(
+                    f"the inserted paper {i} was not returned by the vector search {cap_s} s after its commit"
+                )
             time.sleep(0.01)
 
     def cm09(self, b):
@@ -414,7 +470,10 @@ class CmMongo(tl.Engine):
         specs = (
             (
                 "records",
-                lambda: ([d["_id"], d["title"], d["year"], d["court"], d["cites"], d["views"], d["valid"]] for d in self.rec.find({}, {"embedding": 0})),
+                lambda: (
+                    [d["_id"], d["title"], d["year"], d["court"], d["cites"], d["views"], d["valid"]]
+                    for d in self.rec.find({}, {"embedding": 0})
+                ),
             ),
             ("edges", lambda: ([d["src"], d["dst"]] for d in self.edges.find({}))),
             ("vectors", lambda: (d["_id"] for d in self.rec.find({"embedding": {"$exists": True}}, {"_id": 1}))),
@@ -443,7 +502,9 @@ class CmMongo(tl.Engine):
                     pass
             torn += 1 if self.rec.count_documents({"_id": i}) else 0
         c = id0 + n
-        self.txn(lambda s: self.rec.insert_one(self._doc(c, ["control", 2000, "scotus", 0, 0, 1], [0.0] * dim), session=s))
+        self.txn(
+            lambda s: self.rec.insert_one(self._doc(c, ["control", 2000, "scotus", 0, 0, 1], [0.0] * dim), session=s)
+        )
         st = self.state_of([c])[str(c)]
         if st["rec"] is None or not st["vec"]:
             raise RuntimeError("the control write of the atomicity trial is not visible: the trial proves nothing")

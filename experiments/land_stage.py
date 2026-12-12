@@ -176,7 +176,9 @@ def pull_pycost(pin, lanes, host=None, run=None):
     if not dest.exists() or not dest.read_text(encoding="utf-8", errors="replace").strip():
         if dest.exists():
             dest.unlink()
-        print(f"  pycost: no mini_results_{pin}.csv on {host or HOST} yet (the pycost stage has not run at this pin); the table keeps reading the tracked file")
+        print(
+            f"  pycost: no mini_results_{pin}.csv on {host or HOST} yet (the pycost stage has not run at this pin); the table keeps reading the tracked file"
+        )
         return None
     n = sum(1 for ln in dest.read_text(encoding="utf-8", errors="replace").splitlines() if ",RESULT," in ln)
     print(f"  pycost: mini_results_{pin}.csv, {n} RESULT line(s)")
@@ -232,7 +234,11 @@ def _warn_rows_predate_lane_changes(lanes, pin):
         if not spec:
             continue
         out = sh(
-            ["git", "log", f"--since={newest[lane]}", "--format=%h %cI %s", "--", f"experiments/{spec[0]}"], cwd=REPO, check=False, capture=True, quiet=True
+            ["git", "log", f"--since={newest[lane]}", "--format=%h %cI %s", "--", f"experiments/{spec[0]}"],
+            cwd=REPO,
+            check=False,
+            capture=True,
+            quiet=True,
         ).stdout.strip()
         commits = [ln for ln in out.splitlines() if ln.strip()]
         if not commits:
@@ -244,7 +250,9 @@ def _warn_rows_predate_lane_changes(lanes, pin):
         )
         for c in reversed(commits):
             print(f"       {c[:110]}")
-        print("       Additive fields are harmless; a changed DECISION is not (BUGS F98 shipped past all six gates this way).")
+        print(
+            "       Additive fields are harmless; a changed DECISION is not (BUGS F98 shipped past all six gates this way)."
+        )
 
 
 def _published_lanes(payload_path, pin=None, scope=()):
@@ -481,7 +489,8 @@ def overlay_gaps(store_rows, landing_rows, pin, scope=(), results=None, comparat
 
     if want_sparse:
         roots = {
-            t: results / f"sparse_mp_{size_classes.pin_of_size_class(size_classes.SIZE_CLASS[('l3s', t)], landing=pin)}" for t in ("medium", "small", "tiny")
+            t: results / f"sparse_mp_{size_classes.pin_of_size_class(size_classes.SIZE_CLASS[('l3s', t)], landing=pin)}"
+            for t in ("medium", "small", "tiny")
         }
         run = X.sparse_run_arms(list(roots.values()), frozen)
         for tier, root in roots.items():
@@ -489,7 +498,8 @@ def overlay_gaps(store_rows, landing_rows, pin, scope=(), results=None, comparat
     if want_dense:
         for small, cls in ((False, "large"), (True, "small")):
             check(
-                results / (("dense_mp5_small_" if small else "dense_mp5_") + size_classes.pin_of_size_class(cls, landing=pin)),
+                results
+                / (("dense_mp5_small_" if small else "dense_mp5_") + size_classes.pin_of_size_class(cls, landing=pin)),
                 sum(X.dense_files_owed(small, frozen), []),
             )
     return gaps
@@ -513,7 +523,9 @@ def format_overlay_gaps(gaps):
     return "\n".join(lines)
 
 
-def tracked_artifacts(_pycost=None):  # named as in main(): test_land_stage_pycost.py pins the source text of the expression below
+def tracked_artifacts(
+    _pycost=None,
+):  # named as in main(): test_land_stage_pycost.py pins the source text of the expression below
     """The paths step 6 commits: what this publish wrote (the freeze, the payload, the generated tables, PAGE-SPEC.md), `engine_commit_equiv.json`, the registry
     of the native server image's commit, so an entry added for the release being landed is committed with the rows that need it (humemai/mmdbbench#160), and
     `page_status.json`, which the landing day edits to say what the page now holds. The cost file of the pull, when there is one, comes first."""
@@ -580,7 +592,11 @@ def stale_small_cells(store_rows, landing_rows, pin, scope=None, max_rep=0):
     scope = set(scope or ())
     cells = {}
     for r in list(store_rows) + list(landing_rows):
-        if instrument_of(r) != PUBLISH_INSTRUMENT or not arm_identity.is_arcadedb(r) or size_classes.row_size_class(r) != "small":
+        if (
+            instrument_of(r) != PUBLISH_INSTRUMENT
+            or not arm_identity.is_arcadedb(r)
+            or size_classes.row_size_class(r) != "small"
+        ):
             continue
         if scope and r.get("lane") not in scope:
             continue
@@ -607,7 +623,9 @@ def stale_small_cells(store_rows, landing_rows, pin, scope=None, max_rep=0):
             older = [r for r in rs if not _at_pin(r, pin) and r.get("rc") == 0]
             kept = max(older, key=lambda r: str(r.get("ts_utc"))) if older else None
             kept_text = (
-                f"the freeze keeps {kept.get('engine_version') or '?'} at {str(kept.get('engine_commit') or '?')[:9]}" if kept else "no rc=0 row at any pin"
+                f"the freeze keeps {kept.get('engine_version') or '?'} at {str(kept.get('engine_commit') or '?')[:9]}"
+                if kept
+                else "no rc=0 row at any pin"
             )
             if here:
                 last = max(here, key=lambda r: str(r.get("ts_utc")))
@@ -630,7 +648,11 @@ def format_stale_small_cells(stale, pin, limit=80):
     ]
     for name, why in stale[:limit]:
         lane, scale, workload, arm, build, durability, nogav = name
-        who = f"{lane} {scale} {workload} {arm} [{build}]" + ("" if durability == "relaxed" else f" {durability}") + (" (no view)" if nogav else "")
+        who = (
+            f"{lane} {scale} {workload} {arm} [{build}]"
+            + ("" if durability == "relaxed" else f" {durability}")
+            + (" (no view)" if nogav else "")
+        )
         out.append(f"    {who}: " + "; ".join(f"rep {rep} {text}" for rep, text in sorted(why.items())))
     if len(stale) > limit:
         out.append(f"    ... and {len(stale) - limit} more cell(s)")
@@ -652,7 +674,11 @@ def _restore_this_runs_writes(dirty_before, site_files, site_new=()):
         sh(["git", "checkout", "--"] + ours, cwd=REPO)
         print(f"  restored {len(ours)} regenerated artifact(s) this run rewrote")
     written = list(site_files)
-    tracked = [f for f in written if sh(["git", "ls-files", "--error-unmatch", f], cwd=SITE, check=False, quiet=True).returncode == 0]
+    tracked = [
+        f
+        for f in written
+        if sh(["git", "ls-files", "--error-unmatch", f], cwd=SITE, check=False, quiet=True).returncode == 0
+    ]
     if tracked:
         sh(["git", "checkout", "--"] + tracked, cwd=SITE)
         print(f"  restored the site's generated file(s): {', '.join(tracked)}")
@@ -791,7 +817,12 @@ def excluded_by_window(row, windows):
 def replaced_by_repair(row, u):
     """True when the row is BACKEND on LANE and WORKLOAD and its FIELD is not VALUE (absent counts as not VALUE)."""
     backend, lane, workload, field, value = u
-    return str(row.get("backend")) == backend and str(row.get("lane")) == lane and str(row.get("workload")) == workload and str(row.get(field)) != value
+    return (
+        str(row.get("backend")) == backend
+        and str(row.get("lane")) == lane
+        and str(row.get("workload")) == workload
+        and str(row.get(field)) != value
+    )
 
 
 def _head(repo):
@@ -811,11 +842,15 @@ def _commit(repo, paths, subject, name):
         rc = sh(["git", "commit", "-q", "-m", subject], cwd=repo, check=False).returncode
         if _head(repo) != before:
             return True
-        dirty = subprocess.run(["git", "status", "--short", "--"] + paths, cwd=repo, text=True, capture_output=True).stdout.strip()
+        dirty = subprocess.run(
+            ["git", "status", "--short", "--"] + paths, cwd=repo, text=True, capture_output=True
+        ).stdout.strip()
         if not dirty:
             print(f"  nothing to commit in {name} (unchanged)")
             return True
-        print(f"  commit attempt {attempt} in {name} did not move HEAD (rc={rc}); a hook rewrote a staged file, retrying")
+        print(
+            f"  commit attempt {attempt} in {name} did not move HEAD (rc={rc}); a hook rewrote a staged file, retrying"
+        )
     return False
 
 
@@ -841,7 +876,10 @@ def publish_branch(branch, message, site_files, tracked, restore=None):
         return 1
     sh(["git", "switch", "-c", branch], cwd=SITE)
     sh(["git", "switch", "-c", branch], cwd=REPO)
-    repos = ((SITE, site_files, f"dbbench: {message}", "the site"), (REPO, tracked, f"results: {message}", "the bindings repo"))
+    repos = (
+        (SITE, site_files, f"dbbench: {message}", "the site"),
+        (REPO, tracked, f"results: {message}", "the bindings repo"),
+    )
     for repo, paths, subject, name in repos:
         if not _commit(repo, paths, subject, name):
             print(
@@ -851,7 +889,9 @@ def publish_branch(branch, message, site_files, tracked, restore=None):
             return 1
     for repo, _paths, _subject, name in repos:
         rc = sh(["git", "push", "-q", "-u", "origin", branch], cwd=repo, check=False).returncode
-        pushed = subprocess.run(["git", "rev-parse", f"origin/{branch}"], cwd=repo, text=True, capture_output=True).stdout.strip()
+        pushed = subprocess.run(
+            ["git", "rev-parse", f"origin/{branch}"], cwd=repo, text=True, capture_output=True
+        ).stdout.strip()
         if rc != 0 or pushed != _head(repo):
             print(
                 f"\nREFUSED: push did not land in {name} (rc={rc}, origin/{branch} {pushed[:10]} != HEAD {_head(repo)[:10]}). "
@@ -892,13 +932,17 @@ def apply_overlay_merge(specs, exclude_arms, pin, results=None, large_pin=None):
     _known = {label for label, _spin, _d in parsed} | {"existing"}
     for _arm, _label in overlay_merge.parse_exclude(exclude_arms)[1]:
         if _label.split("@", 1)[0] not in _known:
-            sys.exit(f"REFUSING: --overlay-exclude {_arm}@{_label}: no source is labelled {_label!r} (the labels are {sorted(_known)}); nothing was merged.")
+            sys.exit(
+                f"REFUSING: --overlay-exclude {_arm}@{_label}: no source is labelled {_label!r} (the labels are {sorted(_known)}); nothing was merged."
+            )
     for stem, tpin in (("dense_mp5", large_pin or pin), ("dense_mp5_small", pin)):
         target = results / f"{stem}_{tpin}"
         sources = [("existing@" + tpin, target)] if target.is_dir() else []
         held = len(sources)
         for label, spin, d in parsed:
-            src = next((c for c in (Path(d) / f"{stem}_{spin}", Path(d) / f"{stem}_{spin}{ROWS_SUFFIX}") if c.is_dir()), None)
+            src = next(
+                (c for c in (Path(d) / f"{stem}_{spin}", Path(d) / f"{stem}_{spin}{ROWS_SUFFIX}") if c.is_dir()), None
+            )
             if src is None:
                 print(f"  overlay-merge: no {stem}_{spin} in {d}")
                 continue
@@ -906,7 +950,9 @@ def apply_overlay_merge(specs, exclude_arms, pin, results=None, large_pin=None):
         if held and len(sources) == held:
             # NOTHING NEW FOR THIS SIZE: merging the directory into itself rewrote MANIFEST.txt with every file under `existing`, and the record of which
             # chain and pin each file came from was gone (the 9.99M overlay, kept from an earlier landing, at every landing of small rows).
-            print(f"  {target.name}: no source holds this size; the directory and its MANIFEST.txt are left as they are")
+            print(
+                f"  {target.name}: no source holds this size; the directory and its MANIFEST.txt are left as they are"
+            )
             continue
         if sources:
             lines = overlay_merge.merge(sources, target, exclude_arms=tuple(exclude_arms))
@@ -992,7 +1038,11 @@ def sparse_pulls(pin, large_pin):
     its files come from `sparse_mp_<large pin>` and the others from `sparse_mp_<pin>`. One pin for both classes is the one pull of every file."""
     if large_pin == pin:
         return [(pin, "sp_*.json")]
-    return [(large_pin if cls == "large" else pin, f"sp_*_{tier}.json") for (lane, tier), cls in size_classes.SIZE_CLASS.items() if lane == "l3s"]
+    return [
+        (large_pin if cls == "large" else pin, f"sp_*_{tier}.json")
+        for (lane, tier), cls in size_classes.SIZE_CLASS.items()
+        if lane == "l3s"
+    ]
 
 
 def pull_sparse_overlays(pin, large_pin, results=None, scp=None, comparator_pins=()):
@@ -1085,7 +1135,11 @@ def main():
         "tables a landing publishes, so merging every lane's rows fails a "
         "landing on lanes it was not trying to publish. Empty lands everything.",
     )
-    ap.add_argument("--exclude-backends", default="", help="comma list of backends still running on the host; their rows are dropped")
+    ap.add_argument(
+        "--exclude-backends",
+        default="",
+        help="comma list of backends still running on the host; their rows are dropped",
+    )
     ap.add_argument(
         "--exclude-since",
         default="",
@@ -1100,7 +1154,12 @@ def main():
         "repeatable. For rows a repair stage replaced, keyed on the stamp only the repair carries: "
         "qP01's served graph OLTP rows lack server_http_body_max_bytes=68719476736 (DECISIONS #172)",
     )
-    ap.add_argument("--overlay", action="append", default=[], help="dense multipass arm token to pull at both sizes (e.g. neo4jvec, pgvector)")
+    ap.add_argument(
+        "--overlay",
+        action="append",
+        default=[],
+        help="dense multipass arm token to pull at both sizes (e.g. neo4jvec, pgvector)",
+    )
     ap.add_argument("--message", required=True, help="one-line commit subject for both repos")
     ap.add_argument("--apply", action="store_true", help="build, commit and push; default stops after the diff")
     ap.add_argument(
@@ -1122,7 +1181,10 @@ def main():
         "(the rows are left out and each cell is printed as LEFT OUT)",
     )
     ap.add_argument(
-        "--post-tag", default="post1", metavar="postN", help="the rerun whose rows file --post1-reps pulls: runs_page_<pin>_2611_<postN>.jsonl (default post1)"
+        "--post-tag",
+        default="post1",
+        metavar="postN",
+        help="the rerun whose rows file --post1-reps pulls: runs_page_<pin>_2611_<postN>.jsonl (default post1)",
     )
     ap.add_argument(
         "--post1-reps",
@@ -1234,9 +1296,13 @@ def main():
     # A LANDING PUSHES A BRANCH, NEVER `main`. The refusal comes before the pull, so a forgotten flag costs nothing: the first version of
     # this check sat at step 6, after the merge into the store, the gates and the site build.
     if args.apply and not args.branch:
-        sys.exit("REFUSING: --apply needs --branch NAME. Rows land from a new branch through a pull request per repo, never by a push to main.")
+        sys.exit(
+            "REFUSING: --apply needs --branch NAME. Rows land from a new branch through a pull request per repo, never by a push to main."
+        )
     if args.branch in PROTECTED_BRANCHES:
-        sys.exit(f"REFUSING: --branch {args.branch}: a landing never pushes {'/'.join(PROTECTED_BRANCHES)}; name a new branch.")
+        sys.exit(
+            f"REFUSING: --branch {args.branch}: a landing never pushes {'/'.join(PROTECTED_BRANCHES)}; name a new branch."
+        )
 
     # Step 1 pulls `runs_page_<pin>_2611.jsonl` by exact name, so a landing with no pin would fetch nothing, and a
     # guessed one would fetch another build's rows. Refuse instead of guessing.
@@ -1256,9 +1322,13 @@ def main():
     # by the one rule of size_classes.pin_of_size_class. `env` below is copied from the environment, so the gates of step 4 read the same value.
     large_pin = size_classes.pin_of_size_class("large", landing=args.pin)
     if large_pin != args.pin:
-        print(f"  large pin {large_pin}: dense_mp5_{large_pin} and the medium files of sparse_mp_{large_pin} are the large overlays; the rest is at {args.pin}")
+        print(
+            f"  large pin {large_pin}: dense_mp5_{large_pin} and the medium files of sparse_mp_{large_pin} are the large overlays; the rest is at {args.pin}"
+        )
     if os.environ.get("BENCH_INSTRUMENT", PUBLISH_INSTRUMENT) != PUBLISH_INSTRUMENT:
-        sys.exit(f"REFUSING: BENCH_INSTRUMENT={os.environ['BENCH_INSTRUMENT']!r}; this tooling lands {PUBLISH_INSTRUMENT} rows only (DECISIONS #196).")
+        sys.exit(
+            f"REFUSING: BENCH_INSTRUMENT={os.environ['BENCH_INSTRUMENT']!r}; this tooling lands {PUBLISH_INSTRUMENT} rows only (DECISIONS #196)."
+        )
     # A FORGOTTEN LARGE PIN REFUSES HERE, BEFORE ANYTHING IS PULLED OR WRITTEN (humemai/mmdbbench#157). It used to refuse in step 4, after the merge into
     # results/runs.jsonl and a wrong dense_mp5_<pin> directory, with a sentence that did not name the pin.
     if not os.environ.get(size_classes.LARGE_PIN_VAR, "").strip():
@@ -1306,7 +1376,9 @@ def main():
     if _lanes:
         _already = _published_lanes(SITE_PAYLOAD, pin=args.pin, scope=_lanes)
         if _already - _lanes:
-            print(f"  cumulative: landing {','.join(sorted(_lanes))} and keeping {','.join(sorted(_already - _lanes))} already on the page")
+            print(
+                f"  cumulative: landing {','.join(sorted(_lanes))} and keeping {','.join(sorted(_already - _lanes))} already on the page"
+            )
         _lanes |= _already
         env["BENCH_ONLY_LANES"] = ",".join(sorted(_lanes))
     step(1, f"pull {host_name('runs_page', args.pin, '.jsonl')} from {HOST}")
@@ -1344,7 +1416,9 @@ def main():
     # An `scp: ... No such file or directory` line below is expected for a path the host does not hold: the ArcadeDB union is pre-created locally (two worktrees),
     # the medium files do not exist while the large sizes are not rerun, and e4decomp is in the JVM worktree only. A miss that matters is named by the check
     # before the merge, not by scp.
-    print("  (scp: No such file or directory lines for the sparse, medium and e4 directories are expected when the host does not hold them)")
+    print(
+        "  (scp: No such file or directory lines for the sparse, medium and e4 directories are expected when the host does not hold them)"
+    )
     if not _lanes or "l3s" in _lanes:
         pull_sparse_overlays(args.pin, large_pin, comparator_pins=size_classes.comparator_pins())
 
@@ -1361,7 +1435,9 @@ def main():
         # `is_dir()`, so an empty one passes it and the failure moves
         # somewhere less obvious. Leave the clear error in place.
         _e4.rmdir()
-        print(f"  e4decomp_{args.pin}: none on {HOST} yet (the e4 lane has not run at this pin); the export will say so")
+        print(
+            f"  e4decomp_{args.pin}: none on {HOST} yet (the e4 lane has not run at this pin); the export will say so"
+        )
 
     step(2, "drop rows of the backends still running")
     excl = {b.strip() for b in args.exclude_backends.split(",") if b.strip()}
@@ -1382,18 +1458,25 @@ def main():
             sys.exit(f"REFUSING: --post-tag {args.post_tag!r} must look like post2")
         _p1 = SCRATCH / f"runs_page_host_{args.post_tag}.jsonl"
         pull_post_rows(args.post_file, args.pin, args.post_tag, _p1)
-        rows, _dec, _prob = post1_rows.resolve(rows + post1_rows.load_jsonl(str(_p1)), args.post1_reps, orphans=args.post1_orphans)
+        rows, _dec, _prob = post1_rows.resolve(
+            rows + post1_rows.load_jsonl(str(_p1)), args.post1_reps, orphans=args.post1_orphans
+        )
         for _d in _dec:
             print("  post1: " + _d)
         if _prob:
-            sys.exit("REFUSING: the post1 rows do not resolve to one wheel per cell, nothing was merged:\n  " + "\n  ".join(_prob))
+            sys.exit(
+                "REFUSING: the post1 rows do not resolve to one wheel per cell, nothing was merged:\n  "
+                + "\n  ".join(_prob)
+            )
         pulled = SCRATCH / "runs_page_host_resolved.jsonl"
         pulled.write_text("".join(json.dumps(r) + "\n" for r in rows))
     # A BUILD-ONLY ROW IS NOT A CELL (post1_rows.py): it has no timed figure, and the canonical rule (newest ts_utc per key) would let it
     # shadow a full row. It reaches the freeze only merged into a full row by --post1-reps; any other way is refused.
     _bo = [r for r in rows if r.get("row_kind") == "build_only"]
     if _bo:
-        sys.exit(f"REFUSING: {len(_bo)} build-only row(s) in the pulled rows; land them with --post1-reps N (post1_rows.py), never as cells")
+        sys.exit(
+            f"REFUSING: {len(_bo)} build-only row(s) in the pulled rows; land them with --post1-reps N (post1_rows.py), never as cells"
+        )
     # Before the --exclude filters and before any merge: the whole file is one instrument at one pin or it is not landed.
     screen_pulled_rows(rows, args.pin, host_name("runs_page", args.pin, ".jsonl") + f" on {HOST}")
     unless = [parse_drop_unless(x) for x in args.drop_unless]
@@ -1417,7 +1500,9 @@ def main():
             keep.append(r)
     if lanes:
         _held = sorted({str(r.get("lane")) for r in other_lane})
-        print(f"  landing lanes {sorted(lanes)}; {len(other_lane)} row(s) of {_held} stay on the host for a later landing")
+        print(
+            f"  landing lanes {sorted(lanes)}; {len(other_lane)} row(s) of {_held} stay on the host for a later landing"
+        )
     filtered = SCRATCH / "runs_page_filtered.jsonl"
     filtered.write_text("".join(json.dumps(r) + "\n" for r in keep))
     print(f"  {len(rows)} rows pulled, {len(dropped)} dropped ({sorted({r.get('backend') for r in dropped})})")
@@ -1445,25 +1530,45 @@ def main():
 
     # A FAILED OR MISSING SMALL CELL IS NAMED HERE, BEFORE THE GATE THAT REFUSES FOR IT NAMES ONLY TABLES (humemai/mmdbbench#147). A warning, not a
     # refusal: whether a cell is owed (an arm the rerun leaves out on purpose) is a judgment this cannot make. It prints on a dry run too.
-    for _line in format_stale_small_cells(stale_small_cells(_read_jsonl(RESULTS / "runs.jsonl"), keep, args.pin, scope=_lanes, max_rep=args.max_rep), args.pin):
+    for _line in format_stale_small_cells(
+        stale_small_cells(_read_jsonl(RESULTS / "runs.jsonl"), keep, args.pin, scope=_lanes, max_rep=args.max_rep),
+        args.pin,
+    ):
         print(_line)
 
     # A FAILED COMPARATOR CELL AT A COMMIT THE EXPORTER DOES NOT READ REFUSES HERE, BEFORE THE MERGE (humemai/mmdbbench#157). The comparators' chain has a pin of its
     # own (BENCH_COMPARATOR_PIN), and the exporter keeps a row of the run log only at the pin of its size class or at one of those: with the variable unset the
     # failed cells of the comparators were dropped, the payload lost their `envelope` and `censored` entries and page_check printed MISSING, three gates away.
-    _unlisted = unlisted_comparator_commits(_read_jsonl(RESULTS / "runs.jsonl"), keep, args.pin, scope=_lanes, comparator_pins=size_classes.comparator_pins())
+    _unlisted = unlisted_comparator_commits(
+        _read_jsonl(RESULTS / "runs.jsonl"),
+        keep,
+        args.pin,
+        scope=_lanes,
+        comparator_pins=size_classes.comparator_pins(),
+    )
     if _unlisted:
         sys.exit(format_unlisted_comparator_commits(_unlisted, args.pin, large_pin, size_classes.comparator_pins()))
 
     # THE OVERLAY FILES THE EXPORTER WILL NEED ARE THERE, OR THE LANDING REFUSES HERE, BEFORE THE MERGE (humemai/mmdbbench#160). Silent when it cannot decide.
-    _gaps = overlay_gaps(_read_jsonl(RESULTS / "runs.jsonl"), keep, args.pin, scope=_lanes, comparator_pins=size_classes.comparator_pins())
+    _gaps = overlay_gaps(
+        _read_jsonl(RESULTS / "runs.jsonl"),
+        keep,
+        args.pin,
+        scope=_lanes,
+        comparator_pins=size_classes.comparator_pins(),
+    )
     _would_refuse = False
     if _gaps:
         if args.dry_run:
             # A dry run says it and goes on to its usual stop, with rc 1 (humemai/mmdbbench#163): it merges nothing either way, and the same list is the refusal of
             # the run without --dry-run, so a script that runs a dry run first sees the refusal in the exit status and not only in the text.
             _would_refuse = True
-            print("\n  " + format_overlay_gaps(_gaps).replace("REFUSING:", "WOULD REFUSE (the run without --dry-run stops here):", 1).replace("\n", "\n  "))
+            print(
+                "\n  "
+                + format_overlay_gaps(_gaps)
+                .replace("REFUSING:", "WOULD REFUSE (the run without --dry-run stops here):", 1)
+                .replace("\n", "\n  ")
+            )
         else:
             sys.exit(format_overlay_gaps(_gaps))
 
@@ -1512,7 +1617,9 @@ def main():
     # not be either. The pull itself is still checked, above.
     _n_in = sum(1 for _ in open(filtered)) if filtered.exists() else 0
     if _n_in == 0 and lanes:
-        print(f"  no incoming rows for {','.join(sorted(lanes))} at this pin; the store is unchanged and the gates run over what it holds")
+        print(
+            f"  no incoming rows for {','.join(sorted(lanes))} at this pin; the store is unchanged and the gates run over what it holds"
+        )
     else:
         sh([PY, str(HERE / "merge_campaign.py"), "--from-file", str(filtered), "--apply"], cwd=HERE)
 
@@ -1522,7 +1629,11 @@ def main():
     log = SCRATCH / "refresh.log"
     with open(log, "w") as fh:
         rc = subprocess.run(
-            [PY, str(HERE / "refresh_web_page.py"), "--no-build", "--site", str(SITE), "--run", RUN], cwd=REPO, env=env, stdout=fh, stderr=subprocess.STDOUT
+            [PY, str(HERE / "refresh_web_page.py"), "--no-build", "--site", str(SITE), "--run", RUN],
+            cwd=REPO,
+            env=env,
+            stdout=fh,
+            stderr=subprocess.STDOUT,
         ).returncode
     text = log.read_text()
     for line in text.splitlines():
@@ -1590,7 +1701,11 @@ def main():
         old_payload = json.loads(before)
     except json.JSONDecodeError:
         old_payload = {}
-    page_level = sorted(k for k in set(old_payload) | set(new_payload) if k != "tables" and _differs(old_payload.get(k), new_payload.get(k)))
+    page_level = sorted(
+        k
+        for k in set(old_payload) | set(new_payload)
+        if k != "tables" and _differs(old_payload.get(k), new_payload.get(k))
+    )
     if page_level:
         print(f"  page level: {', '.join(page_level)} changed")
     # A TABLE THAT VANISHES IS THE CHANGE MOST WORTH PRINTING, and this loop
@@ -1602,7 +1717,10 @@ def main():
     if gone:
         for tid in gone:
             print(f"  {tid}: {len(old[tid].get('entries', []))} -> GONE")
-        print(f"\n  REFUSING: {len(gone)} table(s) on the page would disappear: {gone}. A landing adds to the page; it does not replace it.", file=sys.stderr)
+        print(
+            f"\n  REFUSING: {len(gone)} table(s) on the page would disappear: {gone}. A landing adds to the page; it does not replace it.",
+            file=sys.stderr,
+        )
         _restore_this_runs_writes(_dirty_before, site_files, _site_new)
         return 1
     if not changed and not page_level:
@@ -1630,7 +1748,13 @@ def main():
     # allowlist an unnamed path is ignored and `git add` on it commits NOTHING,
     # silently.
     tracked = tracked_artifacts(_pycost)
-    return publish_branch(args.branch, args.message, site_files, tracked, restore=lambda: _restore_this_runs_writes(_dirty_before, site_files, _site_new))
+    return publish_branch(
+        args.branch,
+        args.message,
+        site_files,
+        tracked,
+        restore=lambda: _restore_this_runs_writes(_dirty_before, site_files, _site_new),
+    )
 
 
 if __name__ == "__main__":

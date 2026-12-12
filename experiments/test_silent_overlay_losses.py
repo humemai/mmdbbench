@@ -22,13 +22,18 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-os.environ.setdefault("BENCH_ONLY_LANES", "l3s,l3d")  # the exporter refuses to load without the E4 overlay unless the lanes are scoped
+os.environ.setdefault(
+    "BENCH_ONLY_LANES", "l3s,l3d"
+)  # the exporter refuses to load without the E4 overlay unless the lanes are scoped
 
 import land_stage as L  # noqa: E402
 import native_overlay as NO  # noqa: E402
 import size_classes as SC  # noqa: E402
 
-OLD, NEW = "a3a5d1245", "0123abcde"  # the commit of 26.11.1 (the large rows), and a made-up commit for the 26.12.1 landing (the small rows)
+OLD, NEW = (
+    "a3a5d1245",
+    "0123abcde",
+)  # the commit of 26.11.1 (the large rows), and a made-up commit for the 26.12.1 landing (the small rows)
 COMP = "e85469273"  # the comparators' own chain pin
 TIERS = ("small", "tiny")
 DENSE_ARMS = ("fp32", "int8", "arcsrv", "arcsrv_int8")
@@ -86,7 +91,10 @@ def _sparse_passes(backend, tier, build=None):
     }
     if build:
         base["engine_backend"] = build
-    return [dict(base, rep=i, query_p50_ms=80.0 if i == 0 else 10.0 + i, query_p99_ms=300.0 if i == 0 else 20.0 + i) for i in range(6)]
+    return [
+        dict(base, rep=i, query_p50_ms=80.0 if i == 0 else 10.0 + i, query_p99_ms=300.0 if i == 0 else 20.0 + i)
+        for i in range(6)
+    ]
 
 
 def _dense_passes(arm, build=None):
@@ -164,7 +172,9 @@ def _landing(rows=(), sparse=True, dense=True, native_files=True, skip=()):
         if sparse:
             _write_sparse(d / f"sparse_mp_{NEW}", X, native=native_files, skip=[n for n in skip if n.startswith("sp_")])
         if dense:
-            _write_dense(d / f"dense_mp5_small_{NEW}", native=native_files, skip=[n for n in skip if n.startswith("mp_")])
+            _write_dense(
+                d / f"dense_mp5_small_{NEW}", native=native_files, skip=[n for n in skip if n.startswith("mp_")]
+            )
         yield X, d
 
 
@@ -174,7 +184,10 @@ def test_a_complete_overlay_with_native_rows_reads_both_builds_of_both_tables():
 
     with _landing(_sparse_rows(X) + _dense_rows()) as (X, _d):
         sp = X._sparse_multipass_table()["entries"]
-        assert {t: sum(1 for e in sp if e["scale"] == t and e.get("build") == "native") for t in TIERS} == {"small": 3, "tiny": 3}
+        assert {t: sum(1 for e in sp if e["scale"] == t and e.get("build") == "native") for t in TIERS} == {
+            "small": 3,
+            "tiny": 3,
+        }
         dn = X._dense_overlay_entries("small")
         assert sum(1 for e in dn if e.get("build") == "native") == 4, [e["backend"] for e in dn]
 
@@ -187,20 +200,30 @@ def test_each_missing_native_sparse_file_refuses_and_names_the_file():
             name = f"sp_{arm}_native_{tier}.json"
             with _landing(_sparse_rows(X), dense=False, skip=[name]) as (X, d):
                 msg = _refusal(X._sparse_multipass_table)
-                assert name in msg and "1 of 3 native overlay files are missing" in msg and f"sparse_mp_{NEW}" in msg and "l3s" in msg, (name, msg)
+                assert (
+                    name in msg
+                    and "1 of 3 native overlay files are missing" in msg
+                    and f"sparse_mp_{NEW}" in msg
+                    and "l3s" in msg
+                ), (name, msg)
 
 
 def test_every_native_sparse_file_removed_refuses_and_a_tier_that_has_none_is_the_tier_with_native_rows():
     import export_web as X
 
-    with _landing(_sparse_rows(X), dense=False, native_files=False) as (X, _d):  # the rehearsal's case: all of them gone, the all-or-none rule passes it
+    with _landing(_sparse_rows(X), dense=False, native_files=False) as (
+        X,
+        _d,
+    ):  # the rehearsal's case: all of them gone, the all-or-none rule passes it
         msg = _refusal(X._sparse_multipass_table)
         assert "3 of 3 native overlay files are missing" in msg and "sp_arc_int8_native_small.json" in msg, msg
     with _landing(_sparse_rows(X, tiers=("tiny",)), dense=False, native_files=False) as (X, d):
         msg = _refusal(X._sparse_multipass_table)
-        assert "native overlay files are missing" in msg and "sp_arc_int8_native_tiny.json" in msg and "native_small" not in msg, (
-            msg
-        )  # the rows decide the tier
+        assert (
+            "native overlay files are missing" in msg
+            and "sp_arc_int8_native_tiny.json" in msg
+            and "native_small" not in msg
+        ), msg  # the rows decide the tier
 
 
 def test_a_missing_tiny_file_refuses_when_the_rows_hold_tiny_and_names_the_file():
@@ -216,7 +239,10 @@ def test_a_missing_tiny_file_refuses_when_the_rows_hold_tiny_and_names_the_file(
 def test_a_tier_with_no_row_and_no_file_is_absent_and_a_tier_with_files_and_no_row_is_read():
     import export_web as X
 
-    with _landing(_sparse_rows(X, builds=("jvm",), tiers=("small",)), dense=False, skip=["sp_arc_int8_tiny.json"]) as (X, d):
+    with _landing(_sparse_rows(X, builds=("jvm",), tiers=("small",)), dense=False, skip=["sp_arc_int8_tiny.json"]) as (
+        X,
+        d,
+    ):
         assert {e["scale"] for e in X._sparse_multipass_table()["entries"]} == {
             "small",
             "tiny",
@@ -224,7 +250,9 @@ def test_a_tier_with_no_row_and_no_file_is_absent_and_a_tier_with_files_and_no_r
     with _landing(_sparse_rows(X, builds=("jvm",), tiers=("small",)), dense=False) as (X, d):
         for f in d.glob(f"sparse_mp_{NEW}/sp_*_tiny.json"):
             f.unlink()
-        assert {e["scale"] for e in X._sparse_multipass_table()["entries"]} == {"small"}  # no tiny row, no tiny file: absent, nothing to refuse
+        assert {e["scale"] for e in X._sparse_multipass_table()["entries"]} == {
+            "small"
+        }  # no tiny row, no tiny file: absent, nothing to refuse
     with _landing(_sparse_rows(X, builds=("jvm",)), sparse=False, dense=False) as (X, d):
         assert X._sparse_multipass_table() is None  # no directory at all: the lane has not run
 
@@ -236,8 +264,16 @@ def test_each_missing_native_dense_file_of_the_small_overlay_refuses_and_names_t
         name = f"mp_{arm}_native_b2.json"
         with _landing(_dense_rows(), sparse=False, skip=[name]) as (_x, _d):
             msg = _refusal(X._dense_overlay_entries, "small")
-            assert name in msg and "1 of 12 native overlay files are missing" in msg and f"dense_mp5_small_{NEW}" in msg and "l3d" in msg, (name, msg)
-    with _landing(_dense_rows(), sparse=False, native_files=False) as (X, _d):  # the rehearsal's case: the native files of the new small overlay gone
+            assert (
+                name in msg
+                and "1 of 12 native overlay files are missing" in msg
+                and f"dense_mp5_small_{NEW}" in msg
+                and "l3d" in msg
+            ), (name, msg)
+    with _landing(_dense_rows(), sparse=False, native_files=False) as (
+        X,
+        _d,
+    ):  # the rehearsal's case: the native files of the new small overlay gone
         msg = _refusal(X._dense_overlay_entries, "small")
         assert "12 of 12 native overlay files are missing" in msg and "mp_fp32_native_b1.json" in msg, msg
 
@@ -256,13 +292,19 @@ def test_a_table_with_no_native_rows_requires_no_native_file():
 def test_an_arm_the_native_chain_did_not_run_owes_no_native_file():
     import export_web as X
 
-    rows = [r for r in _sparse_rows(X) if not (r["engine_backend"] == "native" and r["backend"] != "arcadedb_sparse_embedded")] + [
+    rows = [
+        r
+        for r in _sparse_rows(X)
+        if not (r["engine_backend"] == "native" and r["backend"] != "arcadedb_sparse_embedded")
+    ] + [
         r for r in _dense_rows() if not (r["engine_backend"] == "native" and r["backend"] != "arcadedb_dense_embedded")
     ]
     keep_sparse = {f"sp_arc_int8_native_{t}.json" for t in TIERS}
     keep_dense = {f"mp_fp32_native_b{k}.json" for k in (1, 2, 3)}
     with _landing(rows) as (X, d):
-        for f in list(d.glob(f"sparse_mp_{NEW}/sp_*_native_*.json")) + list(d.glob(f"dense_mp5_small_{NEW}/mp_*_native_*.json")):
+        for f in list(d.glob(f"sparse_mp_{NEW}/sp_*_native_*.json")) + list(
+            d.glob(f"dense_mp5_small_{NEW}/mp_*_native_*.json")
+        ):
             if f.name not in keep_sparse | keep_dense:
                 f.unlink()
         assert sum(1 for e in X._sparse_multipass_table()["entries"] if e.get("build") == "native") == 2
@@ -272,18 +314,28 @@ def test_an_arm_the_native_chain_did_not_run_owes_no_native_file():
 def test_the_large_dense_overlay_is_not_held_to_native_files_and_one_helper_serves_both_tables():
     import export_web as X
 
-    with _landing(_sparse_rows(X) + _dense_rows() + [_row("l3d", "deep10m", "arcadedb_dense_embedded", "native", OLD)]) as (X, d):
-        _write_dense(d / f"dense_mp5_{OLD}", native=False)  # the 9.99M overlay holds the JVM files only: the large class is the gate's
+    with _landing(
+        _sparse_rows(X) + _dense_rows() + [_row("l3d", "deep10m", "arcadedb_dense_embedded", "native", OLD)]
+    ) as (X, d):
+        _write_dense(
+            d / f"dense_mp5_{OLD}", native=False
+        )  # the 9.99M overlay holds the JVM files only: the large class is the gate's
         assert X._dense_overlay_entries("deep10m")
         seen = []
-        with mock.patch.object(NO, "refuse_missing_native", side_effect=lambda root, owed, lane, tier, label: seen.append((lane, tier, len(owed)))):
+        with mock.patch.object(
+            NO,
+            "refuse_missing_native",
+            side_effect=lambda root, owed, lane, tier, label: seen.append((lane, tier, len(owed))),
+        ):
             X._sparse_multipass_table()
             X._dense_overlay_entries("small")
             X._dense_overlay_entries("deep10m")
         assert seen == [("l3s", "small", 3), ("l3s", "tiny", 3), ("l3d", "small", 12)], (
             seen
         )  # one function, the sparse tiers and the dense small size, never the large size
-    assert (HERE / "export_web.py").read_text(encoding="utf-8").count("_NO.refuse_missing_native(") == 2  # no third copy of the rule
+    assert (HERE / "export_web.py").read_text(encoding="utf-8").count(
+        "_NO.refuse_missing_native("
+    ) == 2  # no third copy of the rule
 
 
 # ------------------------------------------------------------------------------------------------ 2. the equivalence registry
@@ -311,11 +363,18 @@ def test_the_refusal_without_a_registry_entry_ends_with_the_registry_and_the_gen
     rows = [_served(b, rep) for b in ("arcadedb_e2_server", "arcadedb_graph_server") for rep in (1, 2, 3)]
     problems = AI.server_settings_problems(rows)
     assert [p for p in problems if "reports engine commit" in p] == [
-        f"{b}: the native server reports engine commit 6c9f2d8e3 and the row names 5b8e1c7d2" for b in ("arcadedb_e2_server", "arcadedb_graph_server")
+        f"{b}: the native server reports engine commit 6c9f2d8e3 and the row names 5b8e1c7d2"
+        for b in ("arcadedb_e2_server", "arcadedb_graph_server")
     ]  # the sentences as before
     hint = AI.registry_hint(problems)
-    assert hint.count("engine_commit_equiv.json") == 1 and hint.count("make_engine_commit_equiv.py") == 1 and "PUBLISHING.md" in hint, hint
-    assert AI.registry_hint([p for p in problems if "no read-back" in p]) == "" and AI.registry_hint([]) == ""  # other problems carry no hint
+    assert (
+        hint.count("engine_commit_equiv.json") == 1
+        and hint.count("make_engine_commit_equiv.py") == 1
+        and "PUBLISHING.md" in hint
+    ), hint
+    assert (
+        AI.registry_hint([p for p in problems if "no read-back" in p]) == "" and AI.registry_hint([]) == ""
+    )  # other problems carry no hint
     src = (HERE / "export_web.py").read_text(encoding="utf-8")
     assert 'raise SystemExit("REFUSING: " + "; ".join(_bad) + _AI.registry_hint(_bad))' in src
 
@@ -333,7 +392,9 @@ def test_a_row_that_claims_the_equivalence_with_no_registry_entry_names_the_gene
 def test_the_registry_file_is_in_the_list_step_6_commits():
     got = L.tracked_artifacts(None)
     assert "experiments/engine_commit_equiv.json" in got and got[0] == "experiments/results/runs_paper.csv", got
-    assert L.tracked_artifacts(L.REPO / "experiments" / "results" / "pycost.json")[0] == "experiments/results/pycost.json"
+    assert (
+        L.tracked_artifacts(L.REPO / "experiments" / "results" / "pycost.json")[0] == "experiments/results/pycost.json"
+    )
     assert "tracked = tracked_artifacts(_pycost)" in (HERE / "land_stage.py").read_text(encoding="utf-8")
     for doc in ("PUBLISHING.md", "CAMPAIGN.md"):
         text = (HERE / doc).read_text(encoding="utf-8")
@@ -349,21 +410,39 @@ def test_the_pre_merge_check_lists_the_missing_sparse_files_and_the_step_that_ma
     import export_web as X
 
     rows = _sparse_rows(X) + _comparator_sparse_rows()
-    with _landing(rows, dense=False, skip=["sp_qdrant_small.json", "sp_qdrant_tiny.json"]) as (X, d):  # the comparators' files are not on the host
+    with _landing(rows, dense=False, skip=["sp_qdrant_small.json", "sp_qdrant_tiny.json"]) as (
+        X,
+        d,
+    ):  # the comparators' files are not on the host
         got = _gaps(X, rows, d)
         assert got == {f"sparse_mp_{NEW}": ["sp_qdrant_small.json", "sp_qdrant_tiny.json"]}, got
         text = L.format_overlay_gaps(got)
         assert (
-            "made by: the comparators' chain" in text and "BENCH_COMPARATOR_PIN" in text and "Nothing was merged" in text and "sp_qdrant_small.json" in text
+            "made by: the comparators' chain" in text
+            and "BENCH_COMPARATOR_PIN" in text
+            and "Nothing was merged" in text
+            and "sp_qdrant_small.json" in text
         ), text
-    with _landing(rows, dense=False, skip=[f"sp_arc_{a}_{t}.json" for a in ("int8", "fp32", "srv") for t in ("small",)] + ["sp_arc_srv_native_small.json"]) as (
+    with _landing(
+        rows,
+        dense=False,
+        skip=[f"sp_arc_{a}_{t}.json" for a in ("int8", "fp32", "srv") for t in ("small",)]
+        + ["sp_arc_srv_native_small.json"],
+    ) as (
         X,
         d,
     ):
         got = _gaps(X, rows, d)  # the union not pre-created: the comparator copy made the directory
-        assert got[f"sparse_mp_{NEW}"] == ["sp_arc_int8_small.json", "sp_arc_fp32_small.json", "sp_arc_srv_small.json", "sp_arc_srv_native_small.json"], got
+        assert got[f"sparse_mp_{NEW}"] == [
+            "sp_arc_int8_small.json",
+            "sp_arc_fp32_small.json",
+            "sp_arc_srv_small.json",
+            "sp_arc_srv_native_small.json",
+        ], got
         text = L.format_overlay_gaps(got)
-        assert "made by: the ArcadeDB chains" in text and "union" in text and "Two chains, one pin, one landing" in text, text
+        assert (
+            "made by: the ArcadeDB chains" in text and "union" in text and "Two chains, one pin, one landing" in text
+        ), text
     with _landing(rows, dense=False) as (X, d):
         assert _gaps(X, rows, d) == {}  # complete: nothing to say
 
@@ -373,9 +452,14 @@ def test_the_pre_merge_check_reads_the_dense_overlays_and_the_native_files_the_r
 
     rows = _dense_rows()
     with _landing(rows, sparse=False, skip=["mp_fp32_native_b1.json", "mp_arcsrv_b3.json"]) as (_x, d):
-        _write_dense(d / f"dense_mp5_{OLD}", native=False, skip=["mp_int8_b1.json"])  # the large overlay: the plain list only, at the large pin
+        _write_dense(
+            d / f"dense_mp5_{OLD}", native=False, skip=["mp_int8_b1.json"]
+        )  # the large overlay: the plain list only, at the large pin
         got = _gaps(X, rows, d)
-        assert got == {f"dense_mp5_{OLD}": ["mp_int8_b1.json"], f"dense_mp5_small_{NEW}": ["mp_arcsrv_b3.json", "mp_fp32_native_b1.json"]}, got
+        assert got == {
+            f"dense_mp5_{OLD}": ["mp_int8_b1.json"],
+            f"dense_mp5_small_{NEW}": ["mp_arcsrv_b3.json", "mp_fp32_native_b1.json"],
+        }, got
         text = L.format_overlay_gaps(got)
         assert "--overlay-merge" in text and "mp_fp32_native_b1.json" in text and text.count("made by:") == 2, (
             text
@@ -388,14 +472,20 @@ def test_the_pre_merge_check_reads_the_dense_overlays_and_the_native_files_the_r
 def test_the_pre_merge_check_reads_the_rows_at_the_pins_only_and_is_silent_when_it_cannot_decide():
     import export_web as X
 
-    old_native = [_row("l3s", "small", b, "native", OLD) for _a, b in _arc_arms(X)]  # a native row of the old release (the store's, at a pin of no table here)
+    old_native = [
+        _row("l3s", "small", b, "native", OLD) for _a, b in _arc_arms(X)
+    ]  # a native row of the old release (the store's, at a pin of no table here)
     with _landing([], dense=False, native_files=False) as (X, d):
         assert _gaps(X, old_native, d) == {}  # not at the pin of its size class: owes nothing
         assert _gaps(X, [], d) == {}
         assert list(_gaps(X, _sparse_rows(X), d)) == [f"sparse_mp_{NEW}"]
-        assert _gaps(X, _sparse_rows(X), d, scope={"l2", "e2"}) == {}  # a scope without l3s and l3d: nothing of this check is owed
+        assert (
+            _gaps(X, _sparse_rows(X), d, scope={"l2", "e2"}) == {}
+        )  # a scope without l3s and l3d: nothing of this check is owed
         with mock.patch.dict(sys.modules, {"export_web": None}):
-            assert L.overlay_gaps([], _sparse_rows(X), NEW, results=d) is None  # the exporter cannot be read: silent, not a finding
+            assert (
+                L.overlay_gaps([], _sparse_rows(X), NEW, results=d) is None
+            )  # the exporter cannot be read: silent, not a finding
 
 
 def _land(argv, prep, store, pulled, env=None):
@@ -448,15 +538,24 @@ def test_the_landing_refuses_before_the_merge_for_missing_overlay_files_and_writ
         _write_sparse(res / f"sparse_mp_{NEW}", X, skip=["sp_qdrant_small.json", "sp_qdrant_tiny.json"])
 
     outcome, cmds, (before, after), _text = _land(argv, union_only, [], rows)
-    assert outcome.startswith("refused: REFUSING: the exporter reads overlay files that are not in experiments/results/"), outcome
-    assert f"sparse_mp_{NEW}: 2 file(s), sp_qdrant_small.json, sp_qdrant_tiny.json" in outcome and "made by: the comparators' chain" in outcome, outcome
+    assert outcome.startswith(
+        "refused: REFUSING: the exporter reads overlay files that are not in experiments/results/"
+    ), outcome
+    assert (
+        f"sparse_mp_{NEW}: 2 file(s), sp_qdrant_small.json, sp_qdrant_tiny.json" in outcome
+        and "made by: the comparators' chain" in outcome
+    ), outcome
     assert not any("merge_campaign" in c or "refresh_web_page" in c for c in cmds) and before == after, (
         cmds,
         outcome,
     )  # nothing reached the store, no gate ran
-    outcome, cmds, _b, text = _land(argv + ["--dry-run"], lambda res: _write_sparse(res / f"sparse_mp_{NEW}", X), [], rows)  # complete: the check says nothing
+    outcome, cmds, _b, text = _land(
+        argv + ["--dry-run"], lambda res: _write_sparse(res / f"sparse_mp_{NEW}", X), [], rows
+    )  # complete: the check says nothing
     assert outcome == "returned 0" and "DRY RUN" in text, (outcome, text[-300:])
-    outcome, cmds, (before, after), text = _land(argv + ["--dry-run"], union_only, [], rows)  # a dry run says it, and stops as it always does, with rc 1 (#163)
+    outcome, cmds, (before, after), text = _land(
+        argv + ["--dry-run"], union_only, [], rows
+    )  # a dry run says it, and stops as it always does, with rc 1 (#163)
     assert (
         outcome == "returned 1"
         and "WOULD REFUSE (the run without --dry-run stops here): the exporter reads overlay files" in text
@@ -477,9 +576,14 @@ def test_the_e4_pre_read_says_to_copy_the_directory_first_and_keeps_its_cause():
         payload.write_text(json.dumps({"dataset": {"tables": [{"id": "l3s"}]}}))
         msg = _refusal(L._published_lanes, payload, pin=NEW, scope={"l3s", "e4"})
     assert (
-        msg.startswith("REFUSING: cannot read which lanes") and f"e4decomp_{NEW} missing; E4 is pinned only" in msg and "Nothing was pulled or merged." in msg
+        msg.startswith("REFUSING: cannot read which lanes")
+        and f"e4decomp_{NEW} missing; E4 is pinned only" in msg
+        and "Nothing was pulled or merged." in msg
     ), msg
-    assert f"/e4decomp_{NEW}/: copy that directory into experiments/results/e4decomp_{NEW}/ first" in msg and "comes before the pull" in msg, msg
+    assert (
+        f"/e4decomp_{NEW}/: copy that directory into experiments/results/e4decomp_{NEW}/ first" in msg
+        and "comes before the pull" in msg
+    ), msg
     assert "run the e4 lane" in msg  # the exporter's own words stand; the copy is said after them
 
 
@@ -499,17 +603,30 @@ def test_the_log_says_which_scp_misses_are_expected_and_when_the_comparators_fil
         other.mkdir()
         out = io.StringIO()
         with mock.patch.object(L, "REMOTE", str(root)), contextlib.redirect_stdout(out):
-            L.pull_sparse_overlays(NEW, OLD, results=res, scp=scp, comparator_pins=[COMP])  # the landing holds the file the host has
-            L.pull_sparse_overlays(NEW, OLD, results=other, scp=scp, comparator_pins=["ffffffff1"])  # the host holds nothing at that pin
+            L.pull_sparse_overlays(
+                NEW, OLD, results=res, scp=scp, comparator_pins=[COMP]
+            )  # the landing holds the file the host has
+            L.pull_sparse_overlays(
+                NEW, OLD, results=other, scp=scp, comparator_pins=["ffffffff1"]
+            )  # the host holds nothing at that pin
         text = out.getvalue()
-        assert "1 file(s) are already in the landing's directory, none to add" in text and "none to add from" not in text, text
-        assert "none on mini:sparse_mp_ffffffff1" in text and "the check before the merge names what is then missing" in text, text
+        assert (
+            "1 file(s) are already in the landing's directory, none to add" in text and "none to add from" not in text
+        ), text
+        assert (
+            "none on mini:sparse_mp_ffffffff1" in text
+            and "the check before the merge names what is then missing" in text
+        ), text
     src = (HERE / "land_stage.py").read_text(encoding="utf-8")
     assert "scp: No such file or directory lines for the sparse, medium and e4 directories are expected" in src
 
 
 if __name__ == "__main__":
-    names = [n for n in sorted(globals()) if n.startswith("test_") and (len(sys.argv) < 2 or any(a in n for a in sys.argv[1:]))]
+    names = [
+        n
+        for n in sorted(globals())
+        if n.startswith("test_") and (len(sys.argv) < 2 or any(a in n for a in sys.argv[1:]))
+    ]
     for n in names:
         globals()[n]()
         print("ok", n)

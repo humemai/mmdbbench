@@ -43,7 +43,10 @@ def unnull(v):
     The 3.x client keeps NULL (the field is there, holding nothing) apart from NONE (no field): it reads NULL as the `Null` singleton, which is not equal to `None`. The lanes compare answers
     under the rule that an absent field equals a null one (design, comparison rule), so an answer goes through this before it is compared.
     """
-    if type(v).__name__ in ("Null", "NullType"):  # the client's singleton, matched by name so the tests of the lanes run without the client package
+    if type(v).__name__ in (
+        "Null",
+        "NullType",
+    ):  # the client's singleton, matched by name so the tests of the lanes run without the client package
         return None
     if isinstance(v, dict):
         return {k: unnull(x) for k, x in v.items()}
@@ -609,6 +612,8 @@ def await_hnsw_settled(db, table, field, dim, deadline_s=None, sleep=None, log=N
                 "settle_last_ms": round(ms, 2),
             }
         if deadline_s is not None and _time.perf_counter() - t0 > deadline_s:
-            raise RuntimeError(f"HNSW index on {table}.{field} did not settle in {deadline_s:.0f}s (probe latencies ms: {[round(x) for x in lat[-6:]]})")
+            raise RuntimeError(
+                f"HNSW index on {table}.{field} did not settle in {deadline_s:.0f}s (probe latencies ms: {[round(x) for x in lat[-6:]]})"
+            )
         _floor = SETTLE_FAST_GAP_S if lat[0] < SETTLE_FAST_MS else SETTLE_MIN_GAP_S
         sleep(max(_floor, SETTLE_GAP_FACTOR * ms / 1000.0))

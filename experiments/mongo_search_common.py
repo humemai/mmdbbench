@@ -17,10 +17,16 @@ import uuid
 import table_engines as tl
 
 IMAGE = os.environ.get("MMDB_MONGO_SEARCH_IMAGE", "dbbench:mongo-search")
-USER, PASSWORD = "root", "dbbenchpass"  # the entrypoint of the image creates this user (the vector lane's MongoDB arm uses the same)
+USER, PASSWORD = (
+    "root",
+    "dbbenchpass",
+)  # the entrypoint of the image creates this user (the vector lane's MongoDB arm uses the same)
 READY = "DBBENCH mongod+mongot ready"
 JOURNAL_INTERVAL_MS = 100
-BUILD = ("dbbench:mongo-search", "experiments/Dockerfile.mongosearch")  # what the adapter smoke builds before the job (adapter_ci.py)
+BUILD = (
+    "dbbench:mongo-search",
+    "experiments/Dockerfile.mongosearch",
+)  # what the adapter smoke builds before the job (adapter_ci.py)
 DOC_SEARCH = "https://www.mongodb.com/docs/atlas/atlas-search/"
 
 
@@ -135,10 +141,16 @@ def start(eng, vols, prefix):
         out = subprocess.run(["docker", "logs", cname], capture_output=True, text=True)
         if READY in out.stdout + out.stderr:
             break
-        if time.time() > deadline or tl._sh("docker", "inspect", "-f", "{{.State.Running}}", cname, check=False).stdout.strip() != "true":
+        if (
+            time.time() > deadline
+            or tl._sh("docker", "inspect", "-f", "{{.State.Running}}", cname, check=False).stdout.strip() != "true"
+        ):
             raise RuntimeError("mongod and mongot did not report ready: " + (out.stdout + out.stderr)[-400:])
         time.sleep(0.5)
-    eng.cl = pymongo.MongoClient(f"mongodb://{USER}:{PASSWORD}@127.0.0.1:{eng.port}/?directConnection=true&authSource=admin", serverSelectionTimeoutMS=60000)
+    eng.cl = pymongo.MongoClient(
+        f"mongodb://{USER}:{PASSWORD}@127.0.0.1:{eng.port}/?directConnection=true&authSource=admin",
+        serverSelectionTimeoutMS=60000,
+    )
     wait(lambda: bool(eng.cl.admin.command("hello").get("isWritablePrimary")), "a writable primary", 120)
 
 

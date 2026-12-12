@@ -34,14 +34,21 @@ GENERATOR = "lifecycle_lane/1 splitmix64 standin"
 SEED = core.SEED
 M64 = (1 << 64) - 1
 ATTRS = ("court_full_name", "court_jurisdiction", "court_type", "date_filed")
-LEDGER_TOTAL = 1_000_000  # the two-row sum of INV4: every write transaction moves one unit from `a` to `b`, so a + b never changes
+LEDGER_TOTAL = (
+    1_000_000  # the two-row sum of INV4: every write transaction moves one unit from `a` to `b`, so a + b never changes
+)
 LEDGER_BASE = 500_000
 FIRST_DAY = datetime.date(1800, 1, 1).toordinal()
 LAST_DAY = datetime.date(2020, 12, 31).toordinal()
 
 # Twelve synthetic courts with a skewed share (1/rank), three types, three jurisdictions. Names say `Standin`: nothing here is a real court.
 COURTS = [
-    (f"Standin Court {i + 1:02d}", "federal" if i < 4 else ("state" if i < 10 else "territorial"), ("supreme", "appellate", "trial")[i % 3]) for i in range(12)
+    (
+        f"Standin Court {i + 1:02d}",
+        "federal" if i < 4 else ("state" if i < 10 else "territorial"),
+        ("supreme", "appellate", "trial")[i % 3],
+    )
+    for i in range(12)
 ]
 _W = [1.0 / (i + 1) for i in range(len(COURTS))]
 CUM = [sum(_W[: i + 1]) / sum(_W) for i in range(len(COURTS))]
@@ -169,7 +176,9 @@ class Params:
     maintain_steps: tuple = (5, 10)
     checkpoint_steps: tuple = ()  # only the kill life has these (window 5 of the kill windows)
     restart_steps: tuple = (5, 10)
-    timed_per_kind: int = 1000  # single-row operations timed per kind per step; the rest are applied untimed in the same order
+    timed_per_kind: int = (
+        1000  # single-row operations timed per kind per step; the rest are applied untimed in the same order
+    )
     queries: int = 100  # held-out vector queries
     point_gets: int = 200  # ids of the point get probe
     k: int = 10
@@ -212,7 +221,13 @@ def kill_life(p, kill_steps=3):
 
 KINDS_TIMED = ("insert", "update", "delete")
 WRITE_KINDS = ("insert", "update", "delete", "expire")  # a write op is one transaction and moves one unit of the ledger
-WINDOW_OF = {"insert": "batch insert", "update": "update", "delete": "delete batch", "maintain": "maintenance", "checkpoint": "index build or checkpoint"}
+WINDOW_OF = {
+    "insert": "batch insert",
+    "update": "update",
+    "delete": "delete batch",
+    "maintain": "maintenance",
+    "checkpoint": "index build or checkpoint",
+}
 WINDOWS = ("batch insert", "update", "delete batch", "maintenance", "index build or checkpoint")
 
 
@@ -230,7 +245,14 @@ class Schedule:
         """Deterministic bytes (gzip with a zero timestamp, sorted keys): the file is the artifact, its SHA-256 is recorded, a seed alone is not trusted."""
         with open(path, "wb") as raw:
             with gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0, compresslevel=6) as gz:
-                gz.write((json.dumps({"header": self.params.as_dict(), "kind": KIND, "ops": len(self.ops)}, sort_keys=True) + "\n").encode())
+                gz.write(
+                    (
+                        json.dumps(
+                            {"header": self.params.as_dict(), "kind": KIND, "ops": len(self.ops)}, sort_keys=True
+                        )
+                        + "\n"
+                    ).encode()
+                )
                 for o in self.ops:
                     gz.write((json.dumps(o, sort_keys=True, separators=(",", ":")) + "\n").encode())
 

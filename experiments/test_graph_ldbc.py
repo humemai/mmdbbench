@@ -30,7 +30,13 @@ def snb(tmp_path):
         "id|firstName|lastName|gender|birthday|creationDate|locationIP|browserUsed|place|language|email",
         *[f"{i}|N{i}|L|male|1|2|1.1.1.1|Firefox|{100 + i % 2}|en|x@y" for i in (10, 20, 30, 40)],
     )
-    write(os.path.join(d, "person_knows_person_0_0.csv"), "Person.id|Person.id|creationDate", "10|20|5", "20|30|6", "10|30|7")
+    write(
+        os.path.join(d, "person_knows_person_0_0.csv"),
+        "Person.id|Person.id|creationDate",
+        "10|20|5",
+        "20|30|6",
+        "10|30|7",
+    )
     write(
         os.path.join(d, "post_0_0.csv"),
         "id|imageFile|creationDate|locationIP|browserUsed|language|content|length|creator|Forum.id|place",

@@ -40,7 +40,11 @@ def rows_from(fn):
     return [json.loads(ln) for ln in p.read_text().splitlines() if ln.strip()] if p.exists() else []
 
 
-main = [r for r in rows_from("runs_page_8d6af9475.jsonl") if r.get("scale") == "deep10m" and "arcadedb" in str(r.get("backend"))]
+main = [
+    r
+    for r in rows_from("runs_page_8d6af9475.jsonl")
+    if r.get("scale") == "deep10m" and "arcadedb" in str(r.get("backend"))
+]
 abl = [r for r in rows_from("ablation_cache_8d6af9475.jsonl") if r.get("scale") == "deep10m"]
 
 
@@ -70,7 +74,9 @@ ARMS = [
 ]
 print("  deep10m, heap 24g, cpuset 0-11, engine container cap 36g")
 print()
-print(f"  {'#':>2} {'q':4} {'dep':4} {'asked':>8} {'chosen':>10} {'n':>4} {'build min':>11} {'peak tot GiB':>12} {'peak anon GiB':>13} {'anon%':>6}")
+print(
+    f"  {'#':>2} {'q':4} {'dep':4} {'asked':>8} {'chosen':>10} {'n':>4} {'build min':>11} {'peak tot GiB':>12} {'peak anon GiB':>13} {'anon%':>6}"
+)
 n = 0
 for src, pool in (("main", main), ("abl", abl)):
     for q, dep, be in ARMS:
@@ -80,7 +86,9 @@ for src, pool in (("main", main), ("abl", abl)):
         chs = sorted({c for c in (chosen(be, r.get("rep")) for r in rs) if c})
         tot = [r.get("peak_mib_sum") for r in rs]
         anon = [r.get("peak_anon_mib_sum") for r in rs]
-        pct = [100 * a / t for a, t in zip(anon, tot) if isinstance(a, (int, float)) and isinstance(t, (int, float)) and t]
+        pct = [
+            100 * a / t for a, t in zip(anon, tot) if isinstance(a, (int, float)) and isinstance(t, (int, float)) and t
+        ]
         tgt = 5 if src == "main" else 2
         print(
             f"  {n:>2} {q:4} {dep:4} {asked:>8} {(','.join(f'{c:,}' for c in chs) or '-'):>10} "

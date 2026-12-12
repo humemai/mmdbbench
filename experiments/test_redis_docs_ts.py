@@ -160,7 +160,11 @@ def test_the_three_redis_arms_share_one_image_and_the_memory_and_thread_rules():
     assert len({c["server_image"] for c in cfg}) == 1
     for c in cfg:
         cmd = " ".join(c["server_cmd"])
-        assert "--maxmemory {mem90_mib}mb" in cmd and "--maxmemory-policy noeviction" in cmd and "--io-threads {io_threads}" in cmd
+        assert (
+            "--maxmemory {mem90_mib}mb" in cmd
+            and "--maxmemory-policy noeviction" in cmd
+            and "--io-threads {io_threads}" in cmd
+        )
     assert "--search-on-timeout fail" in " ".join(runner.BACKENDS["redis_tpc"]["server_cmd"])
     assert "--search-workers" not in " ".join(runner.BACKENDS["redis_ts"]["server_cmd"])
 

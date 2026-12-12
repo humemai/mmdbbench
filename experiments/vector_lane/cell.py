@@ -81,6 +81,15 @@ def base_row(arm, ds_id, rep, mode, extra):
         "role": os.environ.get("VECLANE_ROLE", "data"),
         "error": None,
     }
+    for col, var in (
+        ("modality", "VECLANE_MODALITY"),
+        ("mixed_pass", "VECLANE_MIXED_PASS"),
+        ("exec_id", "VECLANE_EXEC"),
+    ):
+        if os.environ.get(
+            var
+        ):  # a mixed pass (mixed_pass.py) names its modality and its id; a per-lane pass has neither
+            row[col] = os.environ[var]
     row.update({k: v for k, v in extra.items() if k != "smoke"})
     return row
 

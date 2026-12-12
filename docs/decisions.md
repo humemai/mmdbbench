@@ -146,4 +146,15 @@ One shared queue over several modalities (humemai/mmdbbench#588) is built in `ex
 - Environment: the children use the driver's Python, so the driver needs the union of the lanes' `--with` packages (`mixed_pass.py deps`, read from the wrappers); `deps` and `parallel` refuse on a pin conflict or a missing package, with the fix named.
 - Label: the lifecycle lane's served containers carry `mmdb.table_lanes=1` like every other lane's (a hard cut; it had `mmdb.lifecycle=1`), so the driver's foreign-container check does not void them.
 - All lanes must carry the same schedule seed (the queue takes it), or the run names one.
-- The vector and graph lanes are not part of it yet: they have their own queue runners, and keep their `par` phase.
+- The vector and graph lanes join in humemai/mmdbbench#648 (below).
+
+## The vector and graph lanes join the mixed pass (2026-12-13)
+
+Humemai/mmdbbench#648, after #588. Choices that the issue left open, none of which changes what a cell measures:
+
+- Graph was a table-driver lane that still carried the two-slot arguments of the old pass (`--slot-a`, `--slot-b`, `--rounds`), which `driver.parallel_pass` no longer takes. It now has the shared queue's `--workers`, `--budget-gb`, `--margin-mb`, `--peak-fallback-gb` and `--no-cgroup` like the key-value and time series lanes, and a `parallel_lane`.
+- The vector lane keeps its own harness (its schedule, `arm/dataset` cells, child `python -m vector_lane cell`, rows and `verdict`). `mixed_pass.VectorLane` gives it the methods of `Lane` (calibrate, items, hooks, valid runs of a restart); the run hooks are the ones its own pass uses (`queue_run.queue_hooks`, split out of `run_queue_phase`). A cell's need is 1.2 times its learned peak, never above the cap, as before; a cell above the whole budget still stops the start.
+- Its rows get `modality` and `mixed_pass` from the child's environment (`VECLANE_MODALITY`, `VECLANE_MIXED_PASS`), so a restart counts only the rows of its pass.
+- Its containers also carry the table lanes' study label `mmdb.table_lanes=1`, as the lifecycle lane's do, so the table driver does not count them as foreign containers and void table runs beside them. They have no run label, so the table driver never sweeps them.
+- Not decided here: the vector lane has no solo wall time, so the queue predicts the same duration for each of its cells (as its own queue does). Only the order's balance depends on it, not a run. A wall time from its calibration block would be a separate change.
+- A row of the vector lane and the queue record of its run are joined by an execution id (`exec_id`, new at every start, given to the child as `VECLANE_EXEC`), not by the job id: two passes in one folder, or a restart, give one job id to different runs. A child that writes no row is a failed attempt, never credited with an earlier row. Rows and records from before the id (neither has it) are joined by job id, so earlier folders stay readable. Records also carry `mixed_pass`, and the verdict reads one pass (`--pass-id`; standalone: those with none). On HDF5 sets a smoke prefix gets answers recomputed on the prefix (`bruteforce-smoke`), as the Big-ANN sets do.

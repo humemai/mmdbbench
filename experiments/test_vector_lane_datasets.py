@@ -140,3 +140,37 @@ def test_smoke_prefix_uses_bruteforce_answers_and_says_so(tmp_path, monkeypatch)
     monkeypatch.setitem(datasets.SPECS, "toy2", spec)
     ds = datasets.load_dataset("toy2", str(tmp_path), n_base=30, n_queries=3, smoke_base_file=str(tmp_path / "b.bin"))
     assert ds.gt_source == "bruteforce-smoke" and ds.gt_ids.shape == (3, 30) and ds.n_base == 30
+
+
+def test_an_hdf5_smoke_prefix_gets_answers_computed_on_the_prefix(tmp_path, monkeypatch):
+    """The published neighbours of an HDF5 set name rows of the whole base: on a prefix they are recomputed (bruteforce-smoke); a full run keeps them."""
+    import sys
+    import types
+
+    rng = np.random.default_rng(1)
+    train = rng.normal(size=(40, 4)).astype(np.float32)
+    test = rng.normal(size=(3, 4)).astype(np.float32)
+    published = np.full((3, 5), 39, dtype=np.uint32)  # all in the part of the base that a prefix of 10 does not hold
+
+    class File(dict):
+        def __init__(self, *a, **k):
+            super().__init__(train=train, test=test, neighbors=published, distances=np.zeros((3, 5), dtype=np.float32))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setitem(sys.modules, "h5py", types.SimpleNamespace(File=File))
+    monkeypatch.setitem(
+        datasets.SPECS,
+        "tiny_h5",
+        dataclasses.replace(datasets.SPECS["sift1m"], id="tiny_h5", dim=4, n_base=40, n_queries=3),
+    )
+    os.makedirs(tmp_path / "sift1m")
+    (tmp_path / "sift1m" / "sift-128-euclidean.hdf5").write_bytes(b"x")
+    smoke = datasets.load_dataset("tiny_h5", str(tmp_path), n_base=10, n_queries=3)
+    assert smoke.gt_source == "bruteforce-smoke" and int(smoke.gt_ids.max()) < 10
+    full = datasets.load_dataset("tiny_h5", str(tmp_path))
+    assert full.gt_source == "published" and (full.gt_ids == published).all()

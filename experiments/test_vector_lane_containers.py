@@ -53,7 +53,9 @@ class FakeDocker:
 def test_a_container_carries_the_harness_label_and_its_owner():
     args = engines.PgVector(engines.Config(8, "l2", 6, mem_gib=24, cpuset="0-5", run_id="t")).docker_args()
     labels = [args[i + 1] for i, a in enumerate(args) if a == "--label"]
-    assert containers.LABEL in labels
+    assert (
+        containers.LABEL in labels and containers.STUDY_LABEL in labels
+    )  # the table driver does not call a vector container foreign (mixed pass)
     assert f"{containers.PID_KEY}={os.getpid()}" in labels
     assert f"{containers.START_KEY}={containers.pid_start(os.getpid())}" in labels
     assert args.index("--label") < args.index(

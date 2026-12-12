@@ -401,3 +401,80 @@ def test_the_pass_id_keeps_which_run_name_each_lane_had_and_ignores_lane_order(t
         assert analyze.verdicts(rows)["cells"][cid]["n_valid"] == 2
     finally:
         analyze.PASS_ID = None
+
+
+def make_vector_lane(tmp_path, name="vector", extra=()):
+    import vector_lane.__main__ as vm
+    from vector_lane import schedule as vs
+
+    (tmp_path / "vs.json").write_text(json.dumps(vs.build_schedule(["duckdb_vss/sift1m", "sqlite_vec/sift1m"])))
+    argv = ["run-plan", "--data-root", str(tmp_path), "--schedule", str(tmp_path / "vs.json")]
+    argv += ["--out-dir", str(tmp_path / "vout"), "--phase", "queue", "--run-name", "t", *extra]
+    return mp.VectorLane(name, vm.parser().parse_args(argv), vm)
+
+
+def test_the_vector_lane_joins_with_its_own_cells_peaks_and_copy(tmp_path):
+    a, _ = make_lane(tmp_path, "table", "sqlite", "b", 6, 300.0)
+    v = make_vector_lane(tmp_path)
+    learned = {"vector": {"duckdb_vss/sift1m": 1000.0, "sqlite_vec/sift1m": 2000.0}}
+    queue, solo = mp.merge([a, v], cfg(), learned)
+    assert not solo
+    vec = {mp.split_key(k)[1]: k for k in queue["needed"] if mp.split_key(k)[0] == "vector"}
+    assert set(vec) == {
+        "duckdb_vss/sift1m",
+        "duckdb_vss/sift1m@aa",
+        "sqlite_vec/sift1m",
+    }  # the lane's cells and its A/A copy
+    assert all(queue["needed"][k] == 5 and queue["modalities"][k] == "vector" for k in vec.values())
+    assert queue["aa_cells"] == sorted([vec["duckdb_vss/sift1m@aa"], mp.key("table", a.schedule["aa"]["copy"])])
+    assert queue["peaks_mb"][vec["duckdb_vss/sift1m"]] == queue["peaks_mb"][vec["duckdb_vss/sift1m@aa"]] == 1200
+    assert queue["peaks_mb"][vec["sqlite_vec/sift1m"]] == 2400  # 1.2 times the learned peak, as the lane's own queue
+    assert {mp.split_key(j["cell"])[0] for j in queue["jobs"][:12]} == {"table", "vector"}
+    assert mp.default_pass_id([a, v]) == 'mixed-[["table","t"],["vector","t"]]'
+
+
+def test_a_vector_cell_without_a_learned_peak_needs_the_lane_cap(tmp_path):
+    v = make_vector_lane(tmp_path)
+    items, solo = v.items({}, cfg())
+    assert not solo and {it["peak"] for it in items.values()} == {24 * 1024}
+
+
+def test_the_vector_lane_refuses_a_dry_run(tmp_path):
+    with pytest.raises(sq.QueueError, match="run-plan --phase queue"):
+        make_vector_lane(tmp_path, extra=["--dry-run"])
+
+
+def test_the_vector_verdict_of_a_mixed_pass_reports_the_mixed_result_not_a_stale_one(tmp_path, capsys):
+    v = make_vector_lane(tmp_path)
+    (tmp_path / "vout").mkdir(exist_ok=True)
+    (tmp_path / "vout" / "result.json").write_text(json.dumps({"short": {"stale/cell": 3}, "broken": ["stale/cell"]}))
+    work = tmp_path / "mixed"
+    work.mkdir()
+    (work / "queue_mixed_result.json").write_text(
+        json.dumps(
+            {
+                "short": {"vector|duckdb_vss/sift1m": 2, "table|a00": 1},
+                "broken": ["table|a01"],
+                "stopped": {},
+            }
+        )
+    )
+    with pytest.raises(sq.QueueError, match="--work"):
+        v.analyze()
+    v.mixed_work = str(work)
+    v.analyze()
+    out = json.loads(capsys.readouterr().out)
+    assert out["pass"] == {"short": {"duckdb_vss/sift1m": 2}, "broken": [], "stopped": {}}
+
+
+def test_a_stand_in_cell_defaults_to_the_stand_in_counts_and_takes_explicit_ones(tmp_path, monkeypatch):
+    import vector_lane.__main__ as vm
+
+    seen = []
+    monkeypatch.setattr(vm.containers, "install_term_handlers", lambda: None)
+    monkeypatch.setattr(vm.cellmod, "run_cell", lambda *a, **kw: seen.append(kw) or {"outcome": "reached"})
+    base = ["cell", "--data-root", str(tmp_path), "--arm", "duckdb_vss", "--dataset", "wiki768", "--smoke-data"]
+    vm.cmd_cell(vm.parser().parse_args(base))
+    vm.cmd_cell(vm.parser().parse_args(base + ["--n-base", "500", "--n-queries", "7"]))
+    vm.cmd_cell(vm.parser().parse_args(base[:-1]))  # no --smoke-data: no default count
+    assert [(k["n_base"], k["n_queries"]) for k in seen] == [(vm.SMOKE_ROWS, vm.SMOKE_QUERIES), (500, 7), (None, None)]

@@ -275,7 +275,8 @@ def mkctx(a):
         "mem_gb": a.mem_gb,
         "nice": a.nice,
         "solo_cpus": a.solo_cpus,
-        "slots": {"measured": a.slot_a, "code": a.slot_b},
+        "queue": {"workers": a.workers, "budget_gb": a.budget_gb, "margin_mb": a.margin_mb},
+        "no_cgroup": getattr(a, "no_cgroup", False),
         "claim_cpus": a.solo_cpus,
         "run_name": a.run_name,
         "allow_foreign": a.allow_foreign,
@@ -294,7 +295,13 @@ def cmd_solo(a):
 
 def cmd_plan(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
-    sched = core.build_schedule(analyze.solo_stats(rows))
+    sched = core.build_schedule(
+        core.plan_stats(
+            analyze.solo_stats(rows),
+            lambda: [core.cell_id(c) for c, _ in study_cells(a)],
+            getattr(a, "peak_fallback_gb", None),
+        )
+    )
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
     print(
@@ -305,16 +312,15 @@ def cmd_plan(a):
     return 1 if probs and not a.allow_problems else 0
 
 
-def cmd_parallel(a):
+def parallel_lane(a):
+    """(ctx, schedule, cells) of this lane's parallel pass: what `driver.parallel_pass` takes, and what a mixed pass (experiments/mixed_pass.py) merges."""
     sched = read_json(p(a.work, "schedule.json"))
     cs = [c for c, f in study_cells(a)]
-    ctx = mkctx(a)
-    ctx["claim_cpus"] = f"{a.slot_a},{a.slot_b}"
-    rounds = None
-    if a.rounds:
-        lo, _, hi = a.rounds.partition("-")
-        rounds = (int(lo), int(hi or lo))
-    driver.parallel_pass(ctx, sched, cs, rounds=rounds)
+    return mkctx(a), sched, cs
+
+
+def cmd_parallel(a):
+    driver.parallel_pass(*parallel_lane(a))
     return 0
 
 
@@ -394,8 +400,10 @@ def cmd_smoke(a):
         mem_gb=a.mem_gb,
         profile=a.profile,
         solo_cpus=a.cpus,
-        slot_a=a.slot_a,
-        slot_b=a.slot_b,
+        workers=a.workers,
+        budget_gb=a.budget_gb,
+        margin_mb=a.margin_mb,
+        no_cgroup=getattr(a, "no_cgroup", False),
         nice=19,
         run_name="smoke",
         allow_foreign=True,
@@ -403,7 +411,6 @@ def cmd_smoke(a):
         backends=",".join(backends),
         only=a.only,
         reps=1,
-        rounds="",
         allow_problems=True,
     )
     os.makedirs(sub.work)
@@ -447,8 +454,30 @@ def parser():
             sp.add_argument("--backends", default=",".join(BACKENDS))
             sp.add_argument("--only", default="", help="comma list of cells to keep (smoke)")
             sp.add_argument("--solo-cpus", default="0-11")
-            sp.add_argument("--slot-a", default="0-5")
-            sp.add_argument("--slot-b", default="6-11")
+            sp.add_argument(
+                "--workers",
+                default=None,
+                help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)",
+            )
+            sp.add_argument(
+                "--budget-gb",
+                type=float,
+                default=None,
+                help="parallel: the memory budget of the host in GiB, no default",
+            )
+            sp.add_argument(
+                "--margin-mb",
+                type=int,
+                default=None,
+                help="parallel: MiB added to the solo peak of a cell for its memory need, no default",
+            )
+            sp.add_argument(
+                "--peak-fallback-gb",
+                type=float,
+                default=None,
+                help="plan: a cell with no measured solo peak is queued at this memory cap (GiB) instead of staying solo only; the schedule records `peak_source`",
+            )
+            sp.add_argument("--no-cgroup", action="store_true", help="smoke only: no cgroup memory limit per run")
             sp.add_argument("--nice", type=int, default=None)
             sp.add_argument("--run-name", default="unnamed")
             sp.add_argument(
@@ -457,7 +486,6 @@ def parser():
                 help="smoke only: do not void runs for containers of other users",
             )
             sp.add_argument("--gate-wait-s", type=int, default=900)
-            sp.add_argument("--rounds", default="", help="parallel only: the rounds A-B of the schedule (default all)")
 
     s = sub.add_parser("make-synth")
     s.add_argument("--data-root", required=True)
@@ -521,8 +549,9 @@ def parser():
     s.add_argument("--backends", default=",".join(BACKENDS))
     s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
     s.add_argument("--cpus", default="0-5")
-    s.add_argument("--slot-a", default="0-2")
-    s.add_argument("--slot-b", default="3-5")
+    s.add_argument("--workers", default=None)
+    s.add_argument("--budget-gb", type=float, default=None)
+    s.add_argument("--margin-mb", type=int, default=None)
     s.add_argument("--mem-gb", type=int, default=2)
     s.add_argument("--only", default="", help="comma list of cells to keep")
     s.add_argument(

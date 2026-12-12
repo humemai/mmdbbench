@@ -26,6 +26,7 @@ import memory_peak  # noqa: E402
 
 LABEL_KEY = "vector_lane"
 LABEL = f"{LABEL_KEY}=1"
+STUDY_LABEL = "mmdb.table_lanes=1"  # the label the table driver reads (`table_driver.foreign_containers`): in a mixed pass (mixed_pass.py) a table run does not count a vector container as foreign and void
 PID_KEY = "vector_lane.pid"
 START_KEY = "vector_lane.pid_start"
 
@@ -44,7 +45,16 @@ def pid_start(pid):
 def owner_labels(pid=None):
     """The `--label` arguments of `docker run` that name the process that owns the container."""
     pid = pid or os.getpid()
-    return ["--label", LABEL, "--label", f"{PID_KEY}={pid}", "--label", f"{START_KEY}={pid_start(pid)}"]
+    return [
+        "--label",
+        LABEL,
+        "--label",
+        STUDY_LABEL,
+        "--label",
+        f"{PID_KEY}={pid}",
+        "--label",
+        f"{START_KEY}={pid_start(pid)}",
+    ]
 
 
 def owner_alive(pid, start):

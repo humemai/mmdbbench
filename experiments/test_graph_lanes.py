@@ -253,10 +253,6 @@ def test_the_smoke_runs_every_cell_once(tmp_path, lanes):
             "micro",
             "--cpus",
             "0-1",
-            "--slot-a",
-            "0",
-            "--slot-b",
-            "1",
         ]
     )
     assert graph_cli.cmd_smoke(ns) == 0

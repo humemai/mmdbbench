@@ -38,7 +38,11 @@ def run(tmp_path, queue, argv_for, rows=None, **kw):
     def logged_rows():
         """a row for every run in the queue log (the top-up runs have jobs of their own)"""
         try:
-            return [{"job": json.loads(x)["job"], "outcome": "reached"} for x in open(log) if x.strip()]
+            return [
+                {"job": json.loads(x)["job"], "exec_id": json.loads(x)["exec_id"], "outcome": "reached"}
+                for x in open(log)
+                if x.strip()
+            ]
         except FileNotFoundError:
             return []
 
@@ -259,3 +263,88 @@ def test_study_script_parses_and_names_every_phase():
             capture_output=True,
         )
     assert res.returncode == 2 and b"unknown phase" in res.stderr
+
+
+def _row(execid, job, cell, mixed=None, **kw):
+    arm, ds = cell.split("/")
+    r = {
+        "backend": arm,
+        "dataset": ds,
+        "mode": "parallel",
+        "role": "data",
+        "job": job,
+        "outcome": "reached",
+        "p50_ms": 2.0,
+        "qps": 500.0,
+        "ingest_s": 10.0,
+        "index_s": 20.0,
+        "cpus_ok": True,
+        "error": None,
+    }
+    if execid:
+        r["exec_id"] = execid
+    if mixed:
+        r["mixed_pass"] = mixed
+    return r | kw
+
+
+def _rec(execid, job, cell, mixed=None, start=0.0):
+    r = {"job": job, "cell": cell, "busy_fraction": 1.0, "foreign_busy_cores": 0.0, "start": start}
+    if execid:
+        r["exec_id"] = execid
+    if mixed:
+        r["mixed_pass"] = mixed
+    return r
+
+
+def _write(tmp_path, rows, recs):
+    (tmp_path / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (tmp_path / "queue.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
+
+
+def test_two_passes_in_one_folder_never_join_a_row_to_the_other_passes_record(tmp_path, capsys):
+    from vector_lane import __main__ as cli
+
+    ctl = {"cell": "duckdb_vss/sift1m", "copy": "duckdb_vss/sift1m@aa"}
+    (tmp_path / "queue.json").write_text(json.dumps({"control": ctl}))
+    # both passes give the job id q0000 to different cells
+    rows = [_row("ea", "q0000", "pgvector/wiki768", "A"), _row("eb", "q0000", "qdrant/wiki768", "B")]
+    recs = [_rec("ea", "q0000", "pgvector/wiki768", "A"), _rec("eb", "q0000", "qdrant/wiki768", "B")]
+    _write(tmp_path, rows, recs)
+    seen = {}
+    for pid in ("A", "B"):
+        assert cli.main(["verdict", "--out-dir", str(tmp_path), "--pass-id", pid]) == 0
+        seen[pid] = json.loads(capsys.readouterr().out)["cells"]
+    assert set(seen["A"]) == {"pgvector/wiki768"} and set(seen["B"]) == {"qdrant/wiki768"}
+    assert seen["A"]["pgvector/wiki768"]["n"] == 1 and seen["B"]["qdrant/wiki768"]["n"] == 1
+    assert cli.main(["verdict", "--out-dir", str(tmp_path)]) == 0  # standalone: neither pass
+    assert json.loads(capsys.readouterr().out)["cells"] == {}
+    # the restart count joins by pass and execution too
+    assert cli.valid_have(str(tmp_path / "rows.jsonl"), str(tmp_path / "queue.jsonl"), False, mixed_pass="A") == {
+        "pgvector/wiki768": 1
+    }
+    assert cli.valid_have(str(tmp_path / "rows.jsonl"), str(tmp_path / "queue.jsonl"), False, mixed_pass="B") == {
+        "qdrant/wiki768": 1
+    }
+
+
+def test_a_restart_does_not_credit_a_run_that_wrote_no_row_with_an_earlier_row(tmp_path):
+    from vector_lane import __main__ as cli
+
+    # one pass: the first attempt of q0003 wrote its row; its restart (same job id, a new execution) ended without one
+    _write(
+        tmp_path,
+        [_row("e1", "q0003", "pgvector/wiki768")],
+        [_rec("e1", "q0003", "pgvector/wiki768"), _rec("e2", "q0003", "pgvector/wiki768", start=5.0)],
+    )
+    assert cli.valid_have(str(tmp_path / "rows.jsonl"), str(tmp_path / "queue.jsonl"), False) == {"pgvector/wiki768": 1}
+    # rows and records from before the execution id are still read, joined by their job id
+    _write(tmp_path, [_row(None, "q1", "pgvector/wiki768")], [_rec(None, "q1", "pgvector/wiki768")])
+    assert cli.valid_have(str(tmp_path / "rows.jsonl"), str(tmp_path / "queue.jsonl"), False) == {"pgvector/wiki768": 1}
+
+
+def test_a_child_that_writes_no_row_is_a_failed_attempt_even_when_an_earlier_row_has_its_job_id(tmp_path):
+    q = jobs_of(["x/d1", "y/d2"])
+    earlier = [{"job": j["job"], "exec_id": "from-an-earlier-pass", "outcome": "reached"} for j in q["jobs"]]
+    out, recs = run(tmp_path, q, lambda job: [sys.executable, "-c", "pass"], rows=lambda: earlier)
+    assert out["short"] == {"x/d1": 1, "y/d2": 1} and all(r["invalid_reason"] == "no row" for r in out["records"])

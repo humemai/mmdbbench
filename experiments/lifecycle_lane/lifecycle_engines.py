@@ -2663,7 +2663,7 @@ class CrateLife(ServedLife):
 
 ARCADE_IMAGE = os.environ.get(
     "LIFELANE_ARCADEDB_IMAGE",
-    "arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035",
+    "arcadedata/arcadedb@sha256:6d1f66511614d59c8d696963eefb6be176bc65d23986df2c66d99871c02f4892",
 )  # 26.11.1, the served pin of the other lanes
 ARCADE_DOCS = "https://docs.arcadedb.com/"
 ARCADE_USER, ARCADE_PASSWORD = (

@@ -321,3 +321,117 @@ def test_a_missing_report_file_is_a_problem_that_names_the_command(tmp_path):
 def test_the_landing_calls_the_gate_before_it_pulls_or_merges():
     src = (HERE / "land_stage.py").read_text(encoding="utf-8")
     assert src.index("pin_freshness.landing_check()") < src.index("published_large_commits(SITE_PAYLOAD, args.pin)")
+
+
+# ------------------------------------------------------------------ the lane wrappers (humemai/mmdbbench#649)
+def _lane(root, name, text):
+    (root / name).parent.mkdir(parents=True, exist_ok=True)
+    (root / name).write_text(text, encoding="utf-8")
+
+
+def test_one_package_at_two_versions_across_the_lanes_is_reported_and_stops_the_landing(tmp_path):
+    root = _root(tmp_path, {})
+    _lane(root, "a_lane/run_ab.sh", "cli() { uv run --with arcadedb-jvm==26.11.1 --with numpy==2.5.3 python x; }\n")
+    _lane(root, "b_lane/run_ab.sh", "cli() { uv run --with arcadedb-jvm==26.12.1 --with numpy==2.5.3 python x; }\n")
+    _lane(
+        root, "b_lane/b_engines.py", '    EXTRA_DEPS = ["arcadedb-jvm==26.12.1"]  # arcadedb-jvm==26.0.0 in a comment\n'
+    )
+    split = P.split_pins(root)
+    assert [s["name"] for s in split][0] == "arcadedb-jvm"  # the release of wheel and image is split too
+    assert split[0]["versions"] == {
+        "26.11.1": ["a_lane/run_ab.sh"],
+        "26.12.1": ["b_lane/run_ab.sh", "b_lane/b_engines.py"],
+    }
+    result = P.report(fetch=_fetcher({"pypi.org": _pypi("26.11.1", "26.12.1")}), root=root, today="2026-02-03")
+    assert result["split_pins"] == split and P.exit_status(result) == 1
+    assert any("arcadedb-jvm is pinned at 2 versions" in p for p in P.landing_problems(result, today="2026-02-03"))
+    assert "One package at two versions across the lanes" in P.markdown(result)
+    _lane(root, "a_lane/run_ab.sh", "cli() { uv run --with arcadedb-jvm==26.12.1 python x; }\n")
+    assert P.split_pins(root) == []
+
+
+def test_a_lane_left_on_an_older_wheel_than_pypi_is_behind(tmp_path):
+    root = _root(tmp_path, {})
+    _lane(root, "a_lane/run_ab.sh", "cli() { uv run --with arcadedb-jvm==26.11.1 python x; }\n")
+    result = P.report(fetch=_fetcher({"pypi.org": _pypi("26.11.1", "26.12.1")}), root=root, today="2026-02-03")
+    row = next(r for r in result["pins"] if r["name"] == "arcadedb-jvm")
+    assert (row["status"], row["latest_compatible"], row["files"]) == ("behind", "26.12.1", ["a_lane/run_ab.sh"])
+    assert P.exit_status(result) == 1
+
+
+def test_the_lanes_of_this_repository_pin_every_package_once():
+    assert P.split_pins() == []
+    arcade = [p for p in P.collect_pins() if p.name in P.LANE_JUDGED]
+    assert {p.name for p in arcade} >= {"arcadedb-jvm"} and len(
+        {p.version for p in arcade if p.name == "arcadedb-jvm"}
+    ) == 1
+
+
+def test_a_server_image_of_another_release_than_the_wheel_is_a_split(tmp_path):
+    root = _root(tmp_path, {})
+    digests = {"a" * 64: "26.12.1", "b" * 64: "26.11.1"}
+    _lane(root, "a_lane/run_ab.sh", "cli() { uv run --with arcadedb-jvm==26.12.1 python x; }\n")
+    _lane(root, "a_lane/a_engines.py", f'IMAGE = "arcadedata/arcadedb@sha256:{"a" * 64}"\n')
+    assert P.split_pins(root, digests) == []
+    _lane(root, "b_lane/b_engines.py", f'IMAGE = "arcadedata/arcadedb@sha256:{"b" * 64}"\n')
+    [split] = P.split_pins(root, digests)
+    assert split["versions"] == {
+        "26.12.1": ["a_lane/run_ab.sh", "a_lane/a_engines.py"],
+        "26.11.1": ["b_lane/b_engines.py"],
+    }
+    _lane(root, "b_lane/b_engines.py", f'IMAGE = "arcadedata/arcadedb@sha256:{"c" * 64}"\n')  # a digest no source names
+    assert "digest cccccccccccc" in P.split_pins(root, digests)[0]["versions"]
+
+
+def test_a_requirement_built_from_a_module_constant_is_a_pin(tmp_path):
+    root = _root(tmp_path, {})
+    _lane(
+        root,
+        "g_lanes/g_engine_arcadedb.py",
+        'JAR_PIN = "==26.11.1"\nDEPS = [f"arcadedb-jvm{JAR_PIN}", "numpy" + "==2.5.3"]\n',
+    )
+    _lane(
+        root,
+        "adapter_ci.py",
+        'ARCADEDB_SPEC = "==26.11.1"\nARMS = {"native": [f"arcadedb{ARCADEDB_SPEC}"], "jvm": ["arcadedb-jvm" + ARCADEDB_SPEC]}\n',
+    )
+    _lane(root, "a_lane/run_ab.sh", "cli() { uv run --with arcadedb-jvm==26.12.1 python x; }\n")
+    pins = P.lane_pins(root)
+    assert pins["arcadedb-jvm"] == {
+        "26.11.1": ["g_lanes/g_engine_arcadedb.py", "adapter_ci.py"],
+        "26.12.1": ["a_lane/run_ab.sh"],
+    }
+    assert pins["arcadedb"] == {"26.11.1": ["adapter_ci.py"]} and pins["numpy"] == {
+        "2.5.3": ["g_lanes/g_engine_arcadedb.py"]
+    }
+    assert [s["name"] for s in P.split_pins(root)] == ["arcadedb-jvm", "arcadedb release (wheel and server image)"]
+    row = next(
+        r
+        for r in P.report(fetch=_fetcher({"pypi.org": _pypi("26.11.1", "26.12.1")}), root=root, today="2026-02-03")[
+            "pins"
+        ]
+        if r["name"] == "arcadedb" and r["pinned"] == "26.11.1"
+    )
+    assert row["status"] == "behind" and row["files"] == ["adapter_ci.py"]
+    _lane(root, "g_lanes/g_engine_arcadedb.py", 'JAR_PIN = "==26.12.1"\nDEPS = [f"arcadedb-jvm{JAR_PIN}"]\n')
+    _lane(root, "adapter_ci.py", 'ARCADEDB_SPEC = "==26.12.1"\nARMS = [f"arcadedb{ARCADEDB_SPEC}"]\n')
+    assert [s["name"] for s in P.split_pins(root, {})] == []
+    assert P.lane_pins(root)["arcadedb-jvm"].keys() == {"26.12.1"}
+
+
+def test_the_report_reads_the_image_digests_of_the_sources_it_is_given(tmp_path):
+    root = _root(tmp_path, {})
+    _lane(root, "a_lane/run_ab.sh", "cli() { uv run --with arcadedb-jvm==26.12.1 python x; }\n")
+    _lane(root, "a_lane/a_engines.py", f'IMAGE = "arcadedata/arcadedb@sha256:{"d" * 64}"\n')
+    sources = {"images": {"arcadedata/arcadedb": {"own": "x", "digests": {"d" * 64: "26.12.1"}}}, "packages": {}}
+    constraints = {"exceptions": []}
+    fetch = _fetcher({"pypi.org": _pypi("26.12.1")})
+    assert (
+        P.report(fetch=fetch, root=root, sources=sources, constraints=constraints, today="2026-02-03")["split_pins"]
+        == []
+    )
+    sources["images"]["arcadedata/arcadedb"]["digests"] = {}
+    [split] = P.report(fetch=fetch, root=root, sources=sources, constraints=constraints, today="2026-02-03")[
+        "split_pins"
+    ]
+    assert "digest dddddddddddd" in split["versions"]

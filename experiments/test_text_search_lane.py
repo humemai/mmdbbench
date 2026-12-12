@@ -1701,7 +1701,7 @@ def test_surrealdb_is_a_served_class_and_builds_its_match_predicates():
 def test_arcadedb_text_class_is_real_with_its_own_job_and_packages():
     assert "arcadedb_embedded" in te.ENGINES and "arcadedb_embedded" not in te.STUBS and "arcadedb" not in te.ENGINES
     c = te.ENGINES["arcadedb_embedded"]
-    assert c.OWN_JOB and c.JAVA == "21" and c.EXTRA_DEPS == ["arcadedb-jvm==26.11.1"] and c.klass == "in-process"
+    assert c.OWN_JOB and c.JAVA == "21" and c.EXTRA_DEPS == ["arcadedb-jvm==26.12.1"] and c.klass == "in-process"
 
 
 def test_arcadedb_text_class_statements_and_phrase_form():
@@ -1723,14 +1723,56 @@ def test_arcadedb_text_class_statements_and_phrase_form():
     assert "EnglishAnalyzer" in v._meta() and v._where({"op": "or", "terms": ["a"]})[0].startswith(
         "SEARCH_FIELDS(['title', 'text']"
     )
+    e._phrase = {"form": "F", "returned": ["ab", "ba"], "in_order_only": False}  # the verdict is the probe's (below)
     with pytest.raises(NotImplementedError, match="26.12.1"):
         e.q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 10})
+    e._phrase = {"form": "F", "returned": ["ab"], "in_order_only": True}
+    e._rows = lambda sql, *p: [{"id": "7"}]
+    assert e.q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 10}) == {"ids": ["7"], "total": None}
     assert e._doc_row({"id": "1", "share": 3, "title": "Foo_bar", "text": "it's"}) == (
         "1",
         3,
         "Foo_bar\nit's",
         "foo bar it s",
     )
+
+
+def test_the_phrase_probe_runs_before_the_first_timer_of_a_cell_and_never_inside_it(monkeypatch):
+    """A fresh engine (`run-one`) has no verdict: the probe must not land in a cold or timed sample (CodeRabbit on #654)."""
+    import types
+
+    e = te.TextArcadeDB(cpus="0", mem_gb=1)
+    probes, seen = [], []
+    e._probe_phrase = lambda: probes.append(1) or {"form": "F", "returned": ["ab"], "in_order_only": True}
+    e._rows = lambda sql, *p: [{"id": "7"}]
+    monkeypatch.setattr(tc, "time", types.SimpleNamespace(perf_counter=lambda: seen.append(len(probes)) or 0.0))
+    monkeypatch.setattr(tc, "check_sets", lambda *a, **k: (True, "", {}))
+    binds = [{"op": "phrase", "terms": ["a", "b"], "k": 10, "qid": "q"}]
+    ds = {"bindings": {"T04": binds}, "expected": {}, "profile_params": {"sample": 1}}
+    row = tc.run_query(e, {"workload": "T04.aligned"}, "q_phrase", ds, {}, None, w=2)
+    assert row["answer_ok"] and len(probes) == 1 and seen and set(seen) == {1}  # once, and before every timer reading
+    tc.run_query(e, {"workload": "T04.aligned"}, "q_phrase", ds, {}, None, w=2)
+    assert len(probes) == 1  # the verdict is kept
+
+
+def test_a_stalled_before_timed_hook_ends_in_the_over_cap_path(monkeypatch):
+    """The hook runs under the cell watchdog: a stalled probe gives the over-cap row, not a hang with no row (CodeRabbit on #654)."""
+    import threading
+
+    fired = threading.Event()
+
+    class Stalls:
+        def before_timed(self, binds):
+            assert fired.wait(5)  # the watchdog must fire while the hook is still stalled
+
+        def q_term(self, b):
+            return {"ids": [], "total": None}
+
+    monkeypatch.setattr(tc, "check_sets", lambda *a, **k: (True, "", {}))
+    binds = [{"op": "or", "terms": ["a"], "k": 10, "qid": "q"}]
+    ds = {"bindings": {"T01": binds}, "expected": {}, "profile_params": {"sample": 1}}
+    tc.run_query(Stalls(), {"workload": "T01.aligned"}, "q_term", ds, {}, lambda t: fired.set(), cap_s=0.05, w=1)
+    assert fired.is_set()
 
 
 def test_arcadedb_server_text_class_is_the_served_arm_of_the_same_statements():
@@ -1743,7 +1785,7 @@ def test_arcadedb_server_text_class_is_the_served_arm_of_the_same_statements():
         == te.data.ENGINE_DESIGN_ROW["arcadedb_server"]
         == te.data.ENGINE_DESIGN_ROW["arcadedb_embedded"]
     )
-    assert c.IMAGE.startswith("arcadedata/arcadedb@sha256:22a049898f34") and not getattr(c, "OWN_JOB", False)
+    assert c.IMAGE.startswith("arcadedata/arcadedb@sha256:6d1f66511614") and not getattr(c, "OWN_JOB", False)
     assert issubclass(c, te.ArcadeTextSql) and issubclass(te.TextArcadeDB, te.ArcadeTextSql)
     b, s = c(durability="bounded"), c(durability="strict")
     assert (
@@ -1781,9 +1823,11 @@ def test_arcadedb_server_phrase_is_decided_by_the_probe_on_the_pinned_image():
     assert e.q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 10}) == {"ids": ["7"], "total": None} and seen[0][
         1
     ] == ('"a b"',)
-    # the embedded class keeps its own verdict, the documented one before v26.12.1
-    with pytest.raises(NotImplementedError, match="26.12.1"):
-        te.TextArcadeDB(cpus="0", mem_gb=1).q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 10})
+    # the embedded class decides the same way, by a probe in a scratch database of the pinned release
+    m = te.TextArcadeDB(cpus="0", mem_gb=1)
+    m._probe_phrase = lambda: {"form": "F", "returned": ["ab", "ba"], "in_order_only": False}
+    with pytest.raises(NotImplementedError, match="26.12.1.*ab.*ba"):
+        m.q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 10})
 
 
 def test_humemdb_text_class_uses_the_public_api_and_fts5_forms():

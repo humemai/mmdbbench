@@ -255,8 +255,8 @@ def test_the_two_arcadedb_arms_have_a_job_each_and_only_the_jvm_one_sets_up_java
     )
     assert jobs["arcadedb_jvm"]["java"] == "21" and all(j["java"] == "" for n, j in jobs.items() if n != "arcadedb_jvm")
     assert (
-        "arcadedb==26.11.1.post4" in ci.VECTOR_ARMS["arcadedb_native"]["deps"]
-        and "arcadedb-jvm==26.11.1.post4" in ci.VECTOR_ARMS["arcadedb_jvm"]["deps"]
+        "arcadedb==26.12.1" in ci.VECTOR_ARMS["arcadedb_native"]["deps"]
+        and "arcadedb-jvm==26.12.1" in ci.VECTOR_ARMS["arcadedb_jvm"]["deps"]
     )
 
 
@@ -362,13 +362,13 @@ def test_an_engine_class_adds_its_own_packages_and_java_to_its_job():
     ci.registry("time_series")
 
     class Fake:
-        EXTRA_DEPS = ["arcadedb-jvm==26.11.1"]
+        EXTRA_DEPS = ["arcadedb-jvm==26.12.1"]
         JAVA = "21"
 
     real = ci.registry
     ci.registry = lambda lane: {"fake": Fake}
     try:
-        assert ci.engine_deps("time_series", ["fake"])[-1] == "arcadedb-jvm==26.11.1"
+        assert ci.engine_deps("time_series", ["fake"])[-1] == "arcadedb-jvm==26.12.1"
         assert ci.engine_deps("time_series", ["fake"]).count("duckdb==2.0.1") == 1
     finally:
         ci.registry = real
@@ -383,12 +383,12 @@ def test_the_table_arcadedb_embedded_job_reads_each_class_back_in_a_process_of_i
 def test_the_document_lane_arcadedb_embedded_has_a_job_with_its_wheel_and_java():
     job = next(j for j in ci.build_matrix()[0] if j["lane"] == "document" and j["name"] == "arcadedb_embedded")
     assert job["java"] == "21" and job["backends"] == "arcadedb_embedded"
-    assert "arcadedb-jvm==26.11.1" in ci.engine_deps("document", ["arcadedb_embedded"])
+    assert "arcadedb-jvm==26.12.1" in ci.engine_deps("document", ["arcadedb_embedded"])
 
 
 def test_the_text_search_lane_arcadedb_has_a_job_with_its_wheel_and_java():
     job = next(j for j in ci.build_matrix()[0] if j["lane"] == "text_search" and j["name"] == "arcadedb_embedded")
-    assert job["java"] == "21" and "arcadedb-jvm==26.11.1" in ci.engine_deps("text_search", ["arcadedb_embedded"])
+    assert job["java"] == "21" and "arcadedb-jvm==26.12.1" in ci.engine_deps("text_search", ["arcadedb_embedded"])
     srv = next(j for j in ci.build_matrix()[0] if j["lane"] == "text_search" and j["name"] == "arcadedb_server")
     assert srv["java"] == "" and "@sha256:" in srv["pull_image"]
 

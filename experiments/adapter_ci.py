@@ -187,7 +187,7 @@ VECTOR_JOBS = {
     "arangodb": ["arangodb"],
     "ladybugdb": ["ladybugdb"],
 }
-ARCADEDB_SPEC = "==26.11.1.post4"  # the two ArcadeDB wheels at the latest release of PyPI (docs/reproduce-next.md); the kit's `ARM_DEPS` write the version as `{spec}`
+ARCADEDB_SPEC = "==26.12.1"  # the two ArcadeDB wheels at the latest release of PyPI (docs/reproduce-next.md); the kit's `ARM_DEPS` write the version as `{spec}`
 VECTOR_ARMS = {
     "arcadedb_native": {"deps": ["numpy", f"arcadedb{ARCADEDB_SPEC}"], "image": ""},
     "arcadedb_jvm": {

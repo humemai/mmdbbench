@@ -9,7 +9,10 @@
       "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)$"
     },
     "arcadedata/arcadedb": {
-      "own": "ArcadeDB is what is measured: the campaign's engine pin replaces this image"
+      "own": "ArcadeDB is what is measured: the campaign's engine pin replaces this image",
+      "digests": {
+        "6d1f66511614d59c8d696963eefb6be176bc65d23986df2c66d99871c02f4892": "26.12.1"
+      }
     },
     "crate": {
       "digest": "978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8",

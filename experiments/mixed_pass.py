@@ -104,7 +104,7 @@ def wrapper_deps(cli_path):
                 spec = next(g for g in m.groups() if g)
                 d = re.fullmatch(
                     r"\$\{[A-Z_]+:-([^}]+)\}", spec
-                )  # a default such as ${KV_ARCADE_PACKAGE:-arcadedb==26.11.1.post4}
+                )  # a default such as ${KV_ARCADE_PACKAGE:-arcadedb==26.12.1}
                 out.append(d.group(1) if d else spec)
     return out
 

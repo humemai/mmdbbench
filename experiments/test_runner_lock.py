@@ -170,7 +170,7 @@ def test_every_container_the_runner_starts_names_its_runner():
 
 def test_under_a_host_job_every_container_names_the_job():
     # humem-ops#971: the Worker counts a container's load as the job's own only by `humemops.job`; a fresh interpreter, because the labels are fixed at import
-    code = "import sys; sys.path.insert(0, sys.argv[1]); import runner; print(repr(runner.RUNNER_LABELS))"
+    code = "import sys; sys.path.insert(0, sys.argv[1]); import runner; assert runner.engine_pin.JOB_LABEL == runner.RUNNER_LABELS[4:]; print(repr(runner.RUNNER_LABELS))"
     env = {**os.environ, "HUMEMOPS_JOB": "humemops-job-x.service"}
     out = subprocess.run([sys.executable, "-c", code, str(HERE)], env=env, capture_output=True, text=True, check=True).stdout
     assert out.strip().endswith("'--label', 'humemops.job=humemops-job-x.service')")

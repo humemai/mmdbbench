@@ -135,10 +135,16 @@ def normalize_jar_version(v):
     return re.sub(r"-SNAPSHOT$", ".dev0", v)
 
 
+# Under a host job every container this harness starts names the job's unit (humem-ops#971): the host Worker counts a
+# container's load as the job's own only by this label, so a probe without it reads as foreign load and voids the run.
+# Empty when HUMEMOPS_JOB is not set. The one definition; runner.py uses it too.
+JOB_LABEL = ("--label", f"humemops.job={os.environ['HUMEMOPS_JOB']}") if os.environ.get("HUMEMOPS_JOB") else ()
+
+
 def _docker(args, run, timeout=180):
     run = run or subprocess.run
     try:
-        r = run(["docker", "run", "--rm"] + args, capture_output=True, text=True, timeout=timeout)
+        r = run(["docker", "run", "--rm", *JOB_LABEL] + args, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as e:
         return None, f"docker failed ({e.__class__.__name__}: {e})"
     if r.returncode != 0:

@@ -44,5 +44,5 @@ MX=("${X[@]}" "$HERE/mixed_pass.py")
 POOL=(--work "$W/mixed" --workers "$WORKERS" --budget-gb 6 --margin-mb 256)
 "${MX[@]}" plan "${POOL[@]}" "${LANES[@]}"
 "${MX[@]}" parallel "${POOL[@]}" "${LANES[@]}"
-"${MX[@]}" analyze "${LANES[@]}"
+"${MX[@]}" analyze "${POOL[@]}" "${LANES[@]}"
 uv run --no-project python -I "$HERE/mixed_pass_smoke_check.py" "$W"

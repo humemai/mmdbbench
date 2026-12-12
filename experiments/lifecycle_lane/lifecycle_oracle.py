@@ -106,6 +106,36 @@ def diagnose(model, state, acked, issued):
 WINDOW_SLACK_MS = 100.0  # the engine's flush clock starts at its commit and the harness's at the acknowledgement it reads afterwards: a lost operation may be this much older than the window
 
 
+# INV5 as registered: a row of a deleted id that is present counts, whatever the age of its delete
+INV5_RULE_ORIGINAL = "original"
+INV5_RULE_WINDOW = "2026-12-12"  # amendment of 2026-12-12 (#660): a delete acknowledged inside the class window is a lost write (INV2), not a returned row
+INV5_RULES = (INV5_RULE_ORIGINAL, INV5_RULE_WINDOW)
+
+
+def deletes_in_window(model, ids, acked, klass, window, ack_ages_ms):
+    """The ids of `ids` whose last removal is an acknowledged operation (index below `acked`) that lies inside the class window: only a `bounded` class has one. A time window
+    is read from the acknowledgement ages (age at most the window plus `WINDOW_SLACK_MS`, as INV2 does), a count window from the operation's distance to `acked`. A window
+    that is a size, has no time bound, is not verified, or a delete without a recorded age is not inside it, so the id stays an INV5 candidate."""
+    kind, value = window or ("unverified", None)
+    if klass != "bounded" or kind not in ("time", "count") or not ids:
+        return []
+    want, last = set(ids), {}
+    for j in range(min(acked, len(model.ops))):
+        for i, v in model.effect(j).items():
+            if i in want and v is None:
+                last[i] = j
+    out = []
+    for i, j in last.items():
+        if kind == "time":
+            age = (ack_ages_ms or {}).get(j)
+            inside = age is not None and age <= value + WINDOW_SLACK_MS
+        else:
+            inside = acked - j <= value
+        if inside:
+            out.append(i)
+    return sorted(out)
+
+
 def judge_inv2(klass, lost, lost_ops, prefix, window=None, ages_ms=None):
     """INV2 per class (design 3.11). At `strict` the lost count must be 0. At `bounded` the lost operations must be the last ones before the kill (a state that is not a prefix of
     the issued order has lost something from before the window) and must fit the engine's disclosed window where the harness can check it: a time (every lost operation was
@@ -153,10 +183,12 @@ def check_invariants(
     window=None,
     ack_ages_ms=None,
     no_txn=False,
+    inv5_rule=INV5_RULE_ORIGINAL,
 ):
     """The invariants INV1 to INV8 for one restart. Every entry is {"status": "pass"|"fail"|"result"|"does not apply"|"no check", ...}.
 
     state: {id: version} read back; content_bad: ids whose stored parts disagree with their own version (INV4); ledger: (a, b);
+    inv5_rule: `INV5_RULE_ORIGINAL` (the registered rule, for the rows recorded so far) or `INV5_RULE_WINDOW` (amendment of 2026-12-12, for the next run);
     no_txn: the engine has no multi-statement transaction (design 3.11, #336 option A): a tear is counted and INV4 is a `result`, never a failure;
     opened: {"ok": bool, "s": seconds, "manual": bool}; native: {"status": "ok"|"fail"|"no check", "form": text} (INV7); vector: None, or the dict of `check_vector` (INV6)."""
     d = diagnose(model, state, acked, issued)
@@ -200,7 +232,23 @@ def check_invariants(
         gone, ref_a, ref_i = {i for i in state if i < hi}, model.after(acked), None
         ref_i = set(model.after(d["issued"]))
         back = sorted(i for i in gone if i not in ref_a and i not in ref_i)
+    if inv5_rule not in INV5_RULES:
+        raise ValueError(f"INV5 has no rule {inv5_rule!r}")
+    lost_deletes = (
+        deletes_in_window(model, back, acked, klass, window, ack_ages_ms) if inv5_rule == INV5_RULE_WINDOW else []
+    )
+    back = [i for i in back if i not in set(lost_deletes)]
     r["INV5"] = {"status": "pass" if not back else "fail", "returned": len(back), "ids": back[:5]}
+    if inv5_rule == INV5_RULE_WINDOW:
+        r["INV5"]["rule"] = inv5_rule
+        r["INV2"]["lost_deletes_in_window"] = len(lost_deletes)
+        # the published loss sums read `lost_writes`; only a `bounded` class has a window, where INV2 already fails on a state that is not a prefix
+        r["INV2"]["lost_writes"] += len(lost_deletes)
+        r["INV2"]["lost_delete_ids"] = lost_deletes[:5]
+        if lost_deletes and r["INV2"].get("window_fits") is None:
+            r["INV2"]["window_fits"] = (
+                True  # a delete is excused only when it lies inside a time or count window the harness checked, so INV2 can say it fits
+            )
     if vector is None:
         r["INV6"] = {"status": "does not apply", "note": "no vector model"}
     else:

@@ -30,6 +30,7 @@ HARNESS = "lifecycle_lane/1"
 LANE = "lifecycle"
 WORKLOADS = ("growth", "kill")
 COLD_MAX_RESIDENT = 0.10  # decided 2026-12-07 (PREREG section 6): the share of the data files that may be resident in the page cache for a reopen to count as cold (design 3.11: "verified cold")
+INV5_RULE = oracle.INV5_RULE_WINDOW  # the INV5 rule of the code a run is built from: the amendment of 2026-12-12 (#660) applies to the next run; rows recorded before it carry no `inv5_rule` and were judged under `original`
 KILLS_SMALL = 10  # kills of one life (design 3.11: 10 seeded points; the plan is 5 lives at the small size, 1 life at the large size, per engine and class)
 
 
@@ -525,6 +526,7 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
                 cpus=eng.cpus,
                 mem_gb=eng.mem_gb,
                 vector_check=lambda w, state: vector_check(w, state, sched.params),
+                inv5_rule=INV5_RULE,
             )
             ks = life["kills"]
             row.update(
@@ -532,6 +534,7 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
                     "kills": [dict(k, **base) for k in ks],
                     "kills_planned": cfg.kills,
                     "kills_done": len(ks),
+                    "inv5_rule": INV5_RULE,
                     "short_windows": short,
                     "completed": life["completed"],
                     "final": life.get("final"),

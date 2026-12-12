@@ -181,10 +181,12 @@ def run_life(
     cpus=None,
     mem_gb=None,
     vector_check=None,
+    inv5_rule=oracle.INV5_RULE_ORIGINAL,
 ):
     """Run the schedule on one engine in one class and kill the engine at `kills` (a list of KillPoint): the worker process for an embedded engine, the container for a served
     one (`cpus` and `mem_gb` are its cpuset and memory cap). Returns {"kills": [...], "final": {...}, "completed": bool}.
     `vector_check(worker, state)` runs INV6 after each restart for an engine with a vector part (None: INV6 does not apply).
+    `inv5_rule` is the INV5 rule of the registration in force (`oracle.INV5_RULES`; the original one unless the run is judged under the amendment of 2026-12-12).
     `expect` is the settings dict to check at open (the class as read back). The data directory is `root/store`, the acknowledgement log `root/ack.log`."""
     model = model or data.Model(sched)
     ops, n_ops = sched.ops, len(sched.ops)
@@ -328,6 +330,7 @@ def run_life(
                 window=window,
                 ack_ages_ms=ages,
                 no_txn=cls.NO_TXN,
+                inv5_rule=inv5_rule,
             )
             if expect is not None:
                 row["settings_ok"] = all(str(info.get("settings", {}).get(k)) == str(v) for k, v in expect.items())

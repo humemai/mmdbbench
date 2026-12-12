@@ -971,7 +971,8 @@ class TextElasticsearch(TextMixin, tl.Engine):
             es = self._start(self.golden_vol)
             settings, mappings = self._index_body(refresh=False)
             es.indices.create(index=ES_INDEX, settings=settings, mappings=mappings)
-            if self.durability != bc.BOUNDED:      # the index is created at the load's class; a fresh engine of another class (the durability step) is set to its own and read back
+            # the index is created at the load's class; a fresh engine of another class (the durability step) is set to its own and read back
+            if self.durability != bc.BOUNDED:
                 es.indices.put_settings(index=ES_INDEX, settings=dict(self.CLASS_SETTINGS[self.durability]))
             return
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
@@ -1282,7 +1283,8 @@ class TextCrateDB(TextMixin, tc.CrateEngine):
                 )
             self.cur.execute(self._ddl())
             self._wait_green()
-            if self.durability != bc.BOUNDED:      # the table is created at the load's class; a fresh engine of another class (the durability step) is set to its own
+            # the table is created at the load's class; a fresh engine of another class (the durability step) is set to its own
+            if self.durability != bc.BOUNDED:
                 self._set_class()
             return
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]

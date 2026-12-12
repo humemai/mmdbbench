@@ -271,7 +271,7 @@ def cmd_durability(a):
         eng = make_engine(a.backend, a, cls)
         eng.fresh = True
         try:
-            eng.open(None, run_dir, True)      # inside the try: an open that fails after its server started (the class step) still stops it
+            eng.open(None, run_dir, True)  # inside the try: an open that fails after its server started (the class step) still stops it
             ok, bad = eng.settings_ok()
             fields = eng.durability_fields()
             counted = None

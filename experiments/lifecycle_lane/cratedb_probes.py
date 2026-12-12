@@ -30,7 +30,7 @@ def lifecycle_pin():
     import re
 
     src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lifecycle_engines.py")).read()
-    return re.search(r'^CRATE_IMAGE = os\.environ\.get\("LIFELANE_CRATEDB_IMAGE", "([^"]+)"\)', src, re.M).group(1)
+    return re.search(r'^CRATE_IMAGE = os\.environ\.get\(\s*"LIFELANE_CRATEDB_IMAGE",\s*"([^"]+)",?\s*\)', src, re.M).group(1)
 
 
 def sh(*a, check=True):

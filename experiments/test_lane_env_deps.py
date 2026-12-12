@@ -20,10 +20,11 @@ import adapter_ci
 HERE = Path(__file__).resolve().parent
 STDLIB = set(sys.stdlib_module_names)
 LOCAL = {f.stem for f in HERE.rglob("*.py")} | {d.name for d in HERE.iterdir() if d.is_dir()}
-DIST = {"arango": "python-arango", "qdrant_client": "qdrant-client"}      # import name -> package, where they differ
+DIST = {"arango": "python-arango", "qdrant_client": "qdrant-client", "arcadedb": "arcadedb-jvm"}      # import name -> package, where they differ
 IMPLIED = {"python-arango": {"requests"}}      # a package that installs another one the engines import
 
-# A class is read with its base classes only: a module that the class calls into is not followed, so a client that only a helper module imports (`surrealdb` in `table_engine_surrealdb`) is declared by hand.
+# What a class needs: the imports in its own source and its base classes' (function-level ones included), `find_spec("pkg")` guards, the classes and functions of its own module that it uses by name,
+# and, from the first-party helper modules it imports, the functions and classes it names there plus the helper's module-level imports (one level: further reaches the shared harness, which imports every client lazily).
 
 
 def lane_ids():
@@ -37,19 +38,77 @@ def declared(script):
     return have.union(*(IMPLIED.get(h, set()) for h in have))
 
 
-def imported(cls):
-    """Third-party top-level modules imported in the source of the class and of its bases."""
+def _names(tree):
     found = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            found |= {a.name.split(".")[0] for a in n.names}
+        elif isinstance(n, ast.ImportFrom) and n.level == 0 and n.module:
+            found.add(n.module.split(".")[0])
+        elif isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", "")) in ("find_spec", "import_module") and n.args and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str):
+            found.add(n.args[0].value.split(".")[0])
+    return found
+
+
+def _first_party(path):
+    files = list(HERE.rglob(path + ".py")) or list(HERE.glob(path + "/__init__.py"))
+    return ast.parse(files[0].read_text(encoding="utf-8")) if files else None
+
+
+def _used_helpers(module, scope, seen):
+    """Third-party names that the first-party helper modules need for what `scope` takes from them: the functions and classes it names (`alias.name` or `from helper import name`) with what those use in their module, and the helper's module-level imports."""
+    attrs = {}      # local name -> attributes taken from it
+    for n in ast.walk(scope):
+        if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name):
+            attrs.setdefault(n.value.id, set()).add(n.attr)
+    used = {n.id for n in ast.walk(scope) if isinstance(n, ast.Name)}
+    out = set()
+    for n in module.body:
+        if isinstance(n, ast.Import):
+            wanted = {(a.name.split(".")[0], a.asname or a.name.split(".")[0], attrs.get(a.asname or a.name.split(".")[0])) for a in n.names}
+        elif isinstance(n, ast.ImportFrom) and not n.level:
+            wanted = {((n.module or "").split(".")[0], a.asname or a.name, {a.name}) for a in n.names if (a.asname or a.name) in used}
+        else:
+            continue
+        for root, local, taken in wanted:
+            if root in LOCAL and local in used:
+                tree = _first_party(root)
+                if tree is not None:
+                    pick = [d for d in tree.body if isinstance(d, (ast.ClassDef, ast.FunctionDef)) and d.name in (taken or ())]
+                    for d in pick:
+                        out |= _names(d)
+                        for t in _same_module(tree, d):
+                            out |= _names(t)
+                    out |= {x for m in tree.body if isinstance(m, (ast.Import, ast.ImportFrom)) for x in _names(m)}
+    return out
+
+
+def _same_module(module, scope):
+    """The classes and functions of the same module that `scope` uses by name, and those they use, as trees."""
+    defs = {n.name: n for n in module.body if isinstance(n, (ast.ClassDef, ast.FunctionDef))}
+    done, todo = set(), [scope]
+    while todo:
+        for n in ast.walk(todo.pop()):
+            if isinstance(n, ast.Name) and n.id in defs and n.id not in done:
+                done.add(n.id)
+                todo.append(defs[n.id])
+    return [defs[k] for k in done]
+
+
+def imported(cls):
+    """Third-party top-level modules a class needs (see the comment above)."""
+    found, seen = set(), set()
     for c in cls.__mro__:
         if c is object:
             continue
         try:
-            tree = ast.parse(textwrap.dedent(inspect.getsource(c)))
-        except (OSError, TypeError):
+            scope = ast.parse(textwrap.dedent(inspect.getsource(c)))
+            module = ast.parse(inspect.getsource(sys.modules[c.__module__]))
+            for t in [scope, *_same_module(module, scope)]:
+                found |= _names(t)
+            found |= _used_helpers(module, scope, seen)
+        except (OSError, TypeError, KeyError):
             continue
-        for n in ast.walk(tree):
-            names = [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) and n.level == 0 and n.module else []
-            found |= {x.split(".")[0] for x in names}
     return {m for m in found if m not in STDLIB and m not in LOCAL}
 
 

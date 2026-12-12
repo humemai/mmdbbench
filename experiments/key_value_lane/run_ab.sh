@@ -19,7 +19,7 @@ BACKENDS=${KV_BACKENDS:-sqlite,duckdb,duckdb_threads,humemdb,redis,arcadedb,arca
 REAL=${KV_REAL:-sqlite,duckdb,duckdb_threads,humemdb,redis,arcadedb,arcadedb_jvm,arcadedb_server}
 CLIENTS=${KV_CLIENTS:-1,8,32}
 # ArcadeDB: `arcadedb` (native) and `arcadedb-jvm` share the import name, so one environment holds one of them: KV_ARCADE_PACKAGE names it, and the other row set runs in a pass of its own
-cli() { uv run --no-project --with duckdb==2.0.1 --with redis==8.2.0 --with humemdb==0.2.0 --with requests --with "${KV_ARCADE_PACKAGE:-arcadedb==26.11.1.post4}" --with 'psycopg[binary]==3.3.9' --with pymongo==4.20.2 --with python-arango==8.3.8 --with crate==2.4.0 python -I "$CLI" "$@"; }
+cli() { uv run --no-project --with duckdb==2.0.1 --with redis==8.2.0 --with humemdb==0.2.0 --with requests --with "${KV_ARCADE_PACKAGE:-arcadedb==26.11.1.post4}" --with 'psycopg[binary]==3.3.9' --with pymongo==4.20.2 --with python-arango==8.3.8 --with crate==2.4.0 --with 'surrealdb[embedded]==3.0.0' python -I "$CLI" "$@"; }
 COMMON=(--data-root "$KV_DATA" --work "$KV_WORK" --mem-gb "${KV_MEM_GB:-24}" --cpus "$CPUS" --clients "$CLIENTS")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$KV_RUN")
 mkdir -p "$KV_WORK"

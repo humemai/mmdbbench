@@ -17,7 +17,7 @@ TL_WORK=${TL_WORK:?TL_WORK is the study folder}
 TL_RUN=${TL_RUN:?TL_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
 BACKENDS=${TL_BACKENDS:-sqlite,duckdb,postgresql,arcadedb_embedded}
-cli() { uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]==3.3.9' python -I "$CLI" "$@"; }
+cli() { uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.12.1 --with 'psycopg[binary]==3.3.9' python -I "$CLI" "$@"; }
 COMMON=(--data-root "$TL_DATA" --work "$TL_WORK" --mem-gb "${TL_MEM_GB:-24}" --cpus "$CPUS")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TL_RUN")
 mkdir -p "$TL_WORK"

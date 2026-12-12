@@ -423,7 +423,7 @@ class DocPostgres(DocBase, tl.PostgresEngine):
 class DocArcade(DocBase, tl.ArcadeEngine):
     name = "arcadedb_embedded"
     OWN_JOB = True                                  # an adapter smoke job of its own (adapter_ci.served_engines)
-    EXTRA_DEPS = ["arcadedb-jvm==26.11.1"]          # the Java engine through JPype, the package of the table lane's embedded class
+    EXTRA_DEPS = ["arcadedb-jvm==26.12.1"]          # the Java engine through JPype, the package of the table lane's embedded class
     JAVA = "21"
     TABLE = "Work"
     SCAN_CELLS = {"D10", "D11", "D13"}

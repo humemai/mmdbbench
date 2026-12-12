@@ -2,7 +2,7 @@
 Registered by `text_search_engines.py`, which imports this file at its end. humemai/mmdbbench#332.
 
 What runs
-  the pinned image of the table lanes (`table_engine_arcadedb_server.IMAGE`, `arcadedata/arcadedb:26.11.1` by digest), one container per run on a copy of the loaded volume, `--cpuset-cpus` and
+  the pinned image of the table lanes (`table_engine_arcadedb_server.IMAGE`, `arcadedata/arcadedb:26.12.1` by digest), one container per run on a copy of the loaded volume, `--cpuset-cpus` and
   `--memory` of the cell, SQL over HTTP (`POST /api/v1/command/<db>`, `docs/ ... /http-api`). The statements, the two indexes and the Lucene query strings are the embedded class's own
   (`ArcadeTextSql`): a `FULL_TEXT` index with BM25 (`bm25_k1` 1.2 and `bm25_b` 0.75 set in the index metadata), `SEARCH_INDEX` and `SEARCH_FIELDS`, ranked by `$score`.
   The bulk path is a `sqlscript` of `BEGIN; INSERT INTO docs SET ...; ... COMMIT;` with named parameters, 1,000 documents per request (the table lanes' path), then `CREATE INDEX ... FULL_TEXT`
@@ -160,14 +160,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
     # T04 --------------------------------------------------------------
     def _probe_phrase(self):
         """Run the phrase form on two scratch documents on the pinned image: the answer of this server, not a copy of the documented behaviour. A dict with the ids the form returned."""
-        self._cmd("CREATE DOCUMENT TYPE phraseprobe")
-        self._cmd("CREATE PROPERTY phraseprobe.t STRING")
-        self._cmd("CREATE PROPERTY phraseprobe.n STRING")
-        self._cmd(f'CREATE INDEX ON phraseprobe (t) FULL_TEXT METADATA {{"analyzer": "{self.WS}", "similarity": "BM25", "bm25_k1": 1.2, "bm25_b": 0.75}}')
-        self._cmd("INSERT INTO phraseprobe SET n = 'ab', t = 'a b'")
-        self._cmd("INSERT INTO phraseprobe SET n = 'ba', t = 'b a'")
-        got = sorted(r["n"] for r in self._rows("SELECT n FROM phraseprobe WHERE SEARCH_INDEX('phraseprobe[t]', ?) = true", '"a b"'))
-        return {"form": 'SEARCH_INDEX(index, \'"a b"\')', "returned": got, "in_order_only": got == ["ab"]}
+        return self._run_phrase_probe(self._cmd, self._rows)
 
     def phrase_guard(self, b):
         if self._phrase is None:

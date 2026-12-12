@@ -5,7 +5,7 @@ The language is the engine's SQL, the documented one of the pinned version, and 
 the statement fails to parse, and the lane records the engine's own error text. The lane's forms of `table_tpch.chain` run in order (`interval-precision`, `fold-date-arith`,
 `fold-literal-arith`), the same rewrite rules as the embedded class, and the answer of the first form that runs is checked against the oracle.
 
-  image        the pinned `arcadedata/arcadedb@sha256:22a04989...`, the digest of the key-value lane's served ArcadeDB (`TABLELANES_ARCADEDB_IMAGE` overrides it).
+  image        the pinned `arcadedata/arcadedb@sha256:6d1f6651...`, the digest of the key-value lane's served ArcadeDB (`TABLELANES_ARCADEDB_IMAGE` overrides it).
   tables       one document type per TPC-H table, the columns as typed properties (`LONG`, `DOUBLE`, `STRING`; dates are ISO text), the lane's index list (`table_tpch.INDEXES`)
                as `CREATE INDEX ... UNIQUE | NOTUNIQUE` after the load.
   load         `sqlscript` over HTTP, `BEGIN; INSERT INTO t CONTENT {...}; ... COMMIT;` of 1,000 records per request (the same path as the key-value class), row counts checked.
@@ -30,7 +30,7 @@ import uuid
 import table_engines as tl
 import table_tpch as tpch
 
-IMAGE = os.environ.get("TABLELANES_ARCADEDB_IMAGE", "arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035")
+IMAGE = os.environ.get("TABLELANES_ARCADEDB_IMAGE", "arcadedata/arcadedb@sha256:6d1f66511614d59c8d696963eefb6be176bc65d23986df2c66d99871c02f4892")
 USER, PASSWORD = "root", "tablelanes-local-only"
 ARCADE_DB = "tpch"
 BATCH = 1000

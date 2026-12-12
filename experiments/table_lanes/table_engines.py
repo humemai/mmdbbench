@@ -580,7 +580,7 @@ class PostgresEngine(Engine):
 class ArcadeEngine(Engine):
     name = "arcadedb_embedded"
     OWN_JOB = True                      # an adapter smoke job of its own (adapter_ci.served_engines)
-    EXTRA_DEPS = ["arcadedb-jvm==26.11.1"]      # the Java engine through JPype, the wheel of the lane's other commands (table_cli.py)
+    EXTRA_DEPS = ["arcadedb-jvm==26.12.1"]      # the Java engine through JPype, the wheel of the lane's other commands (table_cli.py)
     JAVA = "21"
     TYPES = {"int": "LONG", "dec": "DOUBLE", "text": "STRING", "date": "STRING"}
     # `txWalFlush` is set as a JVM argument at process start (a cell is one process), so the setting is read from the opened database and not from an

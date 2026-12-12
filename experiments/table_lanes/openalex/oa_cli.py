@@ -8,7 +8,7 @@
                                         Not a study: nothing is timed.
 
 Run it with the engines' packages, e.g. (SQLite is the standard library; PostgreSQL needs Docker and the pinned image):
-  nice -n 19 taskset -c 12-15 uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]' \\
+  nice -n 19 taskset -c 12-15 uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.12.1 --with 'psycopg[binary]' \\
       python -I experiments/table_lanes/openalex/oa_cli.py smoke --subset <dir>
 """
 

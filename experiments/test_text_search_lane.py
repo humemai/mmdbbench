@@ -1701,7 +1701,7 @@ def test_surrealdb_is_a_served_class_and_builds_its_match_predicates():
 def test_arcadedb_text_class_is_real_with_its_own_job_and_packages():
     assert "arcadedb_embedded" in te.ENGINES and "arcadedb_embedded" not in te.STUBS and "arcadedb" not in te.ENGINES
     c = te.ENGINES["arcadedb_embedded"]
-    assert c.OWN_JOB and c.JAVA == "21" and c.EXTRA_DEPS == ["arcadedb-jvm==26.11.1"] and c.klass == "in-process"
+    assert c.OWN_JOB and c.JAVA == "21" and c.EXTRA_DEPS == ["arcadedb-jvm==26.12.1"] and c.klass == "in-process"
 
 
 def test_arcadedb_text_class_statements_and_phrase_form():

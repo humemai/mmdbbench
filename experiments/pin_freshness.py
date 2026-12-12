@@ -57,6 +57,12 @@ PIN_FILES = (
     "Dockerfile.pgage",
 )
 
+# THE LANE WRAPPERS pin the wheels the lanes run (humemai/mmdbbench#649): the files below are read for every `name==version` and, for the ArcadeDB
+# wheels, each pin is judged like any other. One package at two versions across them is reported, because a lane left behind was invisible while only
+# the image files above were read (`arcadedb-jvm` stood at three versions and none was flagged).
+LANE_FILES = ("*/run_ab.sh", "*/smoke.sh", "*/*_engines.py", "*/*_cli.py", "*/*/*_cli.py", "adapter_ci.py")
+LANE_JUDGED = ("arcadedb", "arcadedb-jvm")
+
 IMAGE_RE = re.compile(r"(?P<name>[a-z0-9][a-z0-9._/-]*)(?::[A-Za-z0-9._-]+)?@sha256:(?P<digest>[0-9a-f]{64})")
 PACKAGE_RE = re.compile(
     r"(?<![\w$.-])(?P<name>[A-Za-z][A-Za-z0-9_.-]*)(?:\[[a-z0-9_,-]+\])?==(?P<version>[0-9][0-9A-Za-z.]*)"
@@ -103,8 +109,36 @@ def collect_pins(root: Path = HERE) -> list:
                 files = found.setdefault(key, [])
                 if name not in files:
                     files.append(name)
+    for name, versions in lane_pins(root).items():
+        for version, files in versions.items():
+            if name in LANE_JUDGED:
+                found.setdefault(("pypi", name, version, None), []).extend(
+                    f for f in files if f not in found.get(("pypi", name, version, None), [])
+                )
     return [
         Pin(*key, tuple(files)) for key, files in sorted(found.items(), key=lambda kv: tuple(str(x) for x in kv[0]))
+    ]
+
+
+def lane_pins(root: Path = HERE) -> dict:
+    """{package: {version: [files]}} of every `name==version` the lane wrappers, engines and CLIs carry. Comments are not pins."""
+    found: dict = {}
+    for pattern in LANE_FILES:
+        for path in sorted(root.glob(pattern)):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                code = re.split(r"(?:^|\s)#", line, maxsplit=1)[0]
+                for m in PACKAGE_RE.finditer(code):
+                    files = found.setdefault(m["name"].lower(), {}).setdefault(m["version"], [])
+                    rel = path.relative_to(root).as_posix()
+                    if rel not in files:
+                        files.append(rel)
+    return found
+
+
+def split_pins(root: Path = HERE) -> list:
+    """The packages the lanes pin at more than one version: [{name, versions: {version: [files]}}]."""
+    return [
+        {"name": name, "versions": versions} for name, versions in sorted(lane_pins(root).items()) if len(versions) > 1
     ]
 
 
@@ -324,7 +358,11 @@ def report(
     constraints = constraints if constraints is not None else json.loads(CONSTRAINTS.read_text(encoding="utf-8"))
     cache = {}
     rows = [judge(pin, sources, constraints, fetch, cache) for pin in collect_pins(root)]
-    return {"read_on": today or datetime.datetime.now(datetime.timezone.utc).date().isoformat(), "pins": rows}
+    return {
+        "read_on": today or datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+        "pins": rows,
+        "split_pins": split_pins(root),
+    }
 
 
 LANDING_MAX_AGE_DAYS = 7
@@ -354,6 +392,11 @@ def landing_problems(result, today: str | None = None, max_age_days: int = LANDI
         for r in result.get("pins", [])
         if r["status"] == "behind"
     ]
+    problems += [
+        f"{s['name']} is pinned at {len(s['versions'])} versions across the lanes: "
+        + "; ".join(f"{v} in {', '.join(f)}" for v, f in sorted(s["versions"].items()))
+        for s in result.get("split_pins", [])
+    ]
     return problems
 
 
@@ -371,7 +414,7 @@ def landing_check(path=None, today: str | None = None) -> list:
 
 def exit_status(result: dict) -> int:
     statuses = {r["status"] for r in result["pins"]}
-    return 1 if "behind" in statuses else 2 if "unread" in statuses else 0
+    return 1 if "behind" in statuses or result.get("split_pins") else 2 if "unread" in statuses else 0
 
 
 def markdown(result: dict) -> str:
@@ -400,6 +443,13 @@ def markdown(result: dict) -> str:
                 ]
                 + [""]
             )
+    split = result.get("split_pins") or []
+    if split:
+        out += ["## One package at two versions across the lanes", ""]
+        out += [
+            f"- `{s['name']}`: " + "; ".join(f"{v} in {', '.join(f)}" for v, f in sorted(s["versions"].items()))
+            for s in split
+        ] + [""]
     stale = [r for r in rows if r.get("unnamed_by_hold")]
     if stale:
         out += ["## Holds whose exception line does not name the latest release", ""]

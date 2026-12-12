@@ -321,3 +321,47 @@ def test_a_missing_report_file_is_a_problem_that_names_the_command(tmp_path):
 def test_the_landing_calls_the_gate_before_it_pulls_or_merges():
     src = (HERE / "land_stage.py").read_text(encoding="utf-8")
     assert src.index("pin_freshness.landing_check()") < src.index("published_large_commits(SITE_PAYLOAD, args.pin)")
+
+
+# ------------------------------------------------------------------ the lane wrappers (humemai/mmdbbench#649)
+def _lane(root, name, text):
+    (root / name).parent.mkdir(parents=True, exist_ok=True)
+    (root / name).write_text(text, encoding="utf-8")
+
+
+def test_one_package_at_two_versions_across_the_lanes_is_reported_and_stops_the_landing(tmp_path):
+    root = _root(tmp_path, {})
+    _lane(root, "a_lane/run_ab.sh", "cli() { uv run --with arcadedb-jvm==26.11.1 --with numpy==2.5.3 python x; }\n")
+    _lane(root, "b_lane/run_ab.sh", "cli() { uv run --with arcadedb-jvm==26.12.1 --with numpy==2.5.3 python x; }\n")
+    _lane(
+        root, "b_lane/b_engines.py", '    EXTRA_DEPS = ["arcadedb-jvm==26.12.1"]  # arcadedb-jvm==26.0.0 in a comment\n'
+    )
+    split = P.split_pins(root)
+    assert [s["name"] for s in split] == ["arcadedb-jvm"]
+    assert split[0]["versions"] == {
+        "26.11.1": ["a_lane/run_ab.sh"],
+        "26.12.1": ["b_lane/run_ab.sh", "b_lane/b_engines.py"],
+    }
+    result = P.report(fetch=_fetcher({"pypi.org": _pypi("26.11.1", "26.12.1")}), root=root, today="2026-02-03")
+    assert result["split_pins"] == split and P.exit_status(result) == 1
+    assert any("arcadedb-jvm is pinned at 2 versions" in p for p in P.landing_problems(result, today="2026-02-03"))
+    assert "One package at two versions across the lanes" in P.markdown(result)
+    _lane(root, "a_lane/run_ab.sh", "cli() { uv run --with arcadedb-jvm==26.12.1 python x; }\n")
+    assert P.split_pins(root) == []
+
+
+def test_a_lane_left_on_an_older_wheel_than_pypi_is_behind(tmp_path):
+    root = _root(tmp_path, {})
+    _lane(root, "a_lane/run_ab.sh", "cli() { uv run --with arcadedb-jvm==26.11.1 python x; }\n")
+    result = P.report(fetch=_fetcher({"pypi.org": _pypi("26.11.1", "26.12.1")}), root=root, today="2026-02-03")
+    row = next(r for r in result["pins"] if r["name"] == "arcadedb-jvm")
+    assert (row["status"], row["latest_compatible"], row["files"]) == ("behind", "26.12.1", ["a_lane/run_ab.sh"])
+    assert P.exit_status(result) == 1
+
+
+def test_the_lanes_of_this_repository_pin_every_package_once():
+    assert P.split_pins() == []
+    arcade = [p for p in P.collect_pins() if p.name in P.LANE_JUDGED]
+    assert {p.name for p in arcade} >= {"arcadedb-jvm"} and len(
+        {p.version for p in arcade if p.name == "arcadedb-jvm"}
+    ) == 1

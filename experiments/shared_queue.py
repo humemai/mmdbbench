@@ -25,11 +25,15 @@ The rules (issue #378, design decided with the owner on 2026-12-06):
   give no new valid run of a short cell (#589).
 * Record: per run, the runs that overlapped it and for how long, and the share of the run during which all workers were busy (`busy_fraction`).
 * Validity: a run is invalid only for a cause outside the harness, and `finish` decides which: a crash or error, a wrong result, out of memory, or foreign
-  load (a process or container that is not part of the pass). Throttle time is recorded, not a rule. How busy the workers were is never a validity
+  load (a process or container that is not part of the pass), or throttling over the registered bound (`THROTTLE_MAX_SHARE`, 3 percent of the run's wall
+  time, humemai/mmdbbench#596). The throttled time of a run is the delta of the host's package throttle counter between its start and its end; runs overlap,
+  so the share is an upper bound for each of them. A throttled run is invalid for a cause outside the cell (it never breaks a cell) and is topped up. How busy the workers were is never a validity
   rule, because the harness itself decides it: the old rule "all workers busy for 90 percent of the run" voided 443 document runs, since a top-up
   block with few runs cannot keep the host busy. The neighbours and the load are recorded and reported.
 """
+import glob
 import math
+import os
 import random
 import subprocess
 import time
@@ -40,6 +44,8 @@ TRIES = 300             # seeded shuffles drawn by `build_queue`
 CONFLICT_WEIGHT = 1_000_000
 MAX_OWN_INVALID = 3     # invalid runs of one cell before the cell is broken
 MAX_STALL = 3           # top-up blocks in a row without a new valid run of a short cell before the pass stops
+THROTTLE_MAX_SHARE = 0.03       # a run whose host was throttled for more than this share of its wall time is invalid (PREREGs, amendments of 2026-12-12; #596)
+THROTTLE_PREFIX = "throttled"   # its reason starts so: the host's heat, not the cell's, so it never breaks a cell either
 FOREIGN_PREFIX = "foreign"      # a reason that starts so (foreign CPU, foreign container, foreign load) is the host's, not the cell's: it never breaks a cell
 
 
@@ -314,11 +320,35 @@ def busy_fraction(rec, others, n_workers, t_from=None, t_to=None):
 
 # ---------------------------------------------------------------- the runner
 
-def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.sleep, poll_s=0.05, log=print, have=None):
+def sysfs_throttle_ms(root="/sys/devices/system/cpu"):
+    """The host's package throttle counter in ms (the largest `package_throttle_total_time_ms` of any cpu), or None where the kernel has none."""
+    vals = []
+    for f in glob.glob(os.path.join(root, "cpu[0-9]*", "thermal_throttle", "package_throttle_total_time_ms")):
+        try:
+            with open(f) as fh:
+                vals.append(int(fh.read()))
+        except (OSError, ValueError):
+            pass
+    return max(vals) if vals else None
+
+
+def throttle_reason(throttle_ms, wall_s, bound=THROTTLE_MAX_SHARE):
+    """The invalid reason for a run throttled over the bound, else None. `throttle_ms` None (no counter) never voids."""
+    if throttle_ms is None or wall_s <= 0:
+        return None
+    share = throttle_ms / (wall_s * 1000.0)
+    if share > bound:
+        return f"{THROTTLE_PREFIX} {share:.1%} of the run (bound {bound:.0%})"
+    return None
+
+
+def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.sleep, poll_s=0.05, log=print, have=None, throttle_read=None):
     """Run the queue. `start(job, cpus, need_mb) -> proc` starts a run pinned to `cpus` (proc has `.poll()`, None while running, and `.kill()`);
     `finish(job, proc, rec) -> reason or None` reads the run's row after it ended, where rec holds t0, t1, worker, cpus, need_mb, overlaps,
     busy_fraction and `window(a, b)`, which gives (overlaps, busy_fraction) within a window such as the timed section of the run. `finish` returns the
-    final reason (None = valid); how busy the workers were is recorded, never a reason.
+    final reason (None = valid); how busy the workers were is recorded, never a reason. `throttle_read() -> ms or None` (e.g. `sysfs_throttle_ms`) is the
+    host's throttle counter: it is read at the start and the end of every run, `rec["throttle_ms"]` is the delta, and a run over `THROTTLE_MAX_SHARE` of
+    its wall time (`rec["throttle_reason"]`, set at completion, before `finish` runs, so a driver can persist the final decision) that `finish` found valid becomes invalid with a reason starting `throttled`. None (the default) records nothing and voids nothing.
     Returns {"records", "valid", "short", "dropped", "broken", "stopped", "topups"}: the log of every run, the valid runs per cell, the cells below
     `needed`, the runs never started, {cell: [reasons]} of the cells broken by `MAX_OWN_INVALID` runs invalid for their own reason, {cell: reason} of
     the cells the pass gave up on (`MAX_STALL` blocks without progress), and the jobs of the top-up blocks (see the top)."""
@@ -430,6 +460,7 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
             need = need_mb(cfg, peaks_mb[pick["cell"]])
             rec = {"job": pick["job"], "cell": pick["cell"], "rep": pick["rep"], "block": pick["block"], "worker": w, "cpus": cfg.workers[w],
                    "need_mb": need, "t0": clock(), "t1": None, "extra": valid[pick["cell"]] >= needed[pick["cell"]]}
+            rec["throttle_at_start"] = throttle_read() if throttle_read else None
             proc = start(pick, cfg.workers[w], need)
             running[w] = (pick, proc, rec)
             running_cells.add(pick["cell"])
@@ -441,18 +472,26 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
         t = clock()
         for w in [w for w, (_, p, _) in running.items() if p.poll() is not None]:
             finished.append(running.pop(w))
-            finished[-1][2]["t1"] = t
+            r = finished[-1][2]
+            r["t1"] = t
+            # the end counter is read at completion, before any `finish` callback reads rows, writes logs or removes containers, so the delta and the wall time have the same boundaries
+            t_end = throttle_read() if throttle_read else None
+            t_beg = r.pop("throttle_at_start", None)
+            r["throttle_ms"] = None if t_end is None or t_beg is None else max(0, t_end - t_beg)
+            r["throttle_reason"] = throttle_reason(r["throttle_ms"], r["t1"] - r["t0"])
         for job, proc, rec in finished:
             rec["overlaps"] = overlaps_of(rec, records)
             rec["busy_fraction"] = busy_fraction(rec, records, cfg.n)
             rec["window"] = lambda a, b, rec=rec: (overlaps_of(rec, records, a, b), busy_fraction(rec, records, cfg.n, a, b))
             reason = finish(job, proc, rec)
             del rec["window"]
+            if reason is None:
+                reason = rec["throttle_reason"]     # a backstop: the drivers' `finish` read `rec["throttle_reason"]` themselves, before they persisted the row
             rec["valid"] = reason is None
             if reason:
                 rec["invalid_reason"] = reason
                 bad = own_bad.setdefault(rec["cell"], [])
-                if not str(reason).startswith(FOREIGN_PREFIX):
+                if not str(reason).startswith((FOREIGN_PREFIX, THROTTLE_PREFIX)):
                     bad.append(reason)
                 if len(bad) >= MAX_OWN_INVALID and rec["cell"] not in broken:
                     broken[rec["cell"]] = list(bad)

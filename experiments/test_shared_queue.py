@@ -408,3 +408,76 @@ def test_a_topup_block_of_two_short_cells_on_six_workers_gives_valid_runs(seed):
     top = [r for r in out["records"] if r["block"] > 1]
     assert {r["cell"] for r in top} == {"c0", "c1"} and len(top) == 2 and all(r["valid"] and r["busy_fraction"] < 0.9 for r in top)
     assert out["short"] == {} and out["stopped"] == {} and out["broken"] == {}
+
+
+class HotProc(FakeProc):
+    """A run whose host counter advances by `ms` while it runs (the counter moves when the run is seen finished, before the queue reads its end)."""
+    def __init__(self, clock, dur, hot, ms):
+        super().__init__(clock, dur)
+        self.hot, self.ms, self.done = hot, ms, False
+
+    def poll(self):
+        r = super().poll()
+        if r is not None and not self.done:
+            self.done = True
+            self.hot["ms"] += self.ms
+        return r
+
+
+def test_a_run_throttled_over_the_bound_is_voided_and_topped_up_an_unthrottled_one_is_not():
+    c = cfg(1)      # one worker: no run overlaps another, so the host counter is the run's own (with overlap the share is an upper bound for each)
+    q = sq.build_queue(CELLS, 1, seed=9, tries=10)
+    cell = _cell_with_spare_outside_the_tail(q, 1)
+    clk, hot = Clock(), {"ms": 0}
+    seen = []
+
+    def start(job, cpus, need):
+        return HotProc(clk, 10.0, hot, 500 if (job["cell"], job["rep"]) == (cell, 1) else 0)      # 5 percent of the 10 s run, the first run of `cell` only
+
+    def finish(job, proc, rec):
+        seen.append((job["cell"], job["rep"], rec["throttle_reason"]))      # a driver reads the decision before it persists the row
+        return None
+
+    out = sq.run_queue(c, q, {x: 10 for x in CELLS}, start, finish, clock=clk.now, sleep=clk.sleep, poll_s=0.01, log=lambda *_: None, throttle_read=lambda: hot["ms"])
+    bad = [r for r in out["records"] if not r["valid"]]
+    assert [(r["cell"], r["rep"]) for r in bad] == [(cell, 1)]
+    assert bad[0]["invalid_reason"].startswith("throttled") and not bad[0]["invalid_reason"].startswith("foreign")
+    assert bad[0]["throttle_ms"] == 500 and all(r["throttle_ms"] == 0 for r in out["records"] if r["valid"])
+    assert [x for x in seen if x[2]] == [(cell, 1, bad[0]["invalid_reason"])]
+    assert out["short"] == {} and out["valid"][cell] >= 5 and out["broken"] == {}      # topped up (here by the spare), and a throttled run never breaks a cell
+
+
+def test_throttling_during_the_finish_callback_is_not_charged_to_the_run():
+    c = cfg(1)
+    q = sq.build_queue(CELLS, 1, seed=9, tries=10)
+    clk, hot = Clock(), {"ms": 0}
+
+    def finish(job, proc, rec):
+        hot["ms"] += 5000       # cleanup after the run ended: a counter move here is not the run's
+        return None
+
+    out = sq.run_queue(c, q, {x: 10 for x in CELLS}, lambda j, cpus, need: FakeProc(clk, 10.0), finish, clock=clk.now, sleep=clk.sleep, poll_s=0.01,
+                       log=lambda *_: None, throttle_read=lambda: hot["ms"])
+    assert all(r["valid"] for r in out["records"]) and out["short"] == {}
+
+
+def test_throttled_runs_never_break_a_cell_and_no_counter_voids_nothing():
+    assert sq.throttle_reason(None, 10) is None and sq.throttle_reason(299, 10) is None and sq.throttle_reason(300, 10) is None
+    assert sq.throttle_reason(301, 10).startswith("throttled")
+    c = cfg(1)
+    q = sq.build_queue(CELLS, 1, seed=9, tries=10)
+    cell = _cell_with_spare_outside_the_tail(q, 1)
+    clk, hot = Clock(), {"ms": 0, "n": 0}
+
+    def start(job, cpus, need):
+        first_four = job["cell"] == cell and hot["n"] < 4
+        hot["n"] += first_four
+        return HotProc(clk, 10.0, hot, 1000 if first_four else 0)       # the first four runs of `cell` are throttled 10 percent each
+
+    out = sq.run_queue(c, q, {x: 10 for x in CELLS}, start, lambda j, p, r: None, clock=clk.now, sleep=clk.sleep, poll_s=0.01,
+                       log=lambda *_: None, throttle_read=lambda: hot["ms"])
+    assert out["broken"] == {} and out["valid"][cell] >= 5 and sum(1 for r in out["records"] if not r["valid"]) >= 3
+    clk2 = Clock()
+    out2 = sq.run_queue(c, q, {x: 10 for x in CELLS}, lambda j, cpus, need: FakeProc(clk2, 10.0), lambda j, p, r: None, clock=clk2.now, sleep=clk2.sleep,
+                        poll_s=0.01, log=lambda *_: None)
+    assert all(r["valid"] and r["throttle_ms"] is None for r in out2["records"])

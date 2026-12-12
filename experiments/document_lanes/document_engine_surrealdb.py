@@ -284,7 +284,10 @@ class DocSurreal(de.DocBase, tl.Engine):
         return d
 
     def count(self):
-        r = self.cx.query(f"SELECT count() AS n FROM {self.TABLE} GROUP ALL").execute()[-1]
+        # not a measured query (the load's check that every work is stored, and the rollback probe): it waits
+        # surreal_common.VERIFY_TIMEOUT_S, not the client's 30 s (a 1M-work load died on that wait, 2026-12-12)
+        with surreal_common.verify_timeout(self.cx):
+            r = self.cx.query(f"SELECT count() AS n FROM {self.TABLE} GROUP ALL").execute()[-1]
         return int(r[0]["n"]) if r else 0
 
     def present_ids(self, ids):

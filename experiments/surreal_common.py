@@ -376,6 +376,28 @@ def served_client(url=None, ns="bench", db="bench", user="root", password="root"
     return ReconnectingClient(_open)
 
 
+# The 3.x SDK waits 30 s for each reply (`timeout=30` on the connection). That is right for a
+# measured query, which must fail loudly rather than hide a stall, and it is wrong for the one
+# statement a load runs after its last batch to check that every record is there: on the mini
+# (2026-12-12, document-lanes loadb) the count of a 1,000,000-record table after a 5,000 s load
+# got no reply within 30 s and threw the whole load away. `SELECT count() ... GROUP ALL` is
+# already the documented cheap count (a CountScan over record keys, see the DEFINE INDEX page,
+# "Count index"), so the fix is not another query: it is a longer wait for this one call, through
+# the SDK's own scoped override `db.timeout(seconds)`. Measured queries never go through here.
+VERIFY_TIMEOUT_S = 900
+
+
+def verify_timeout(client, seconds=VERIFY_TIMEOUT_S):
+    """A context manager that gives the verification call inside it `seconds` to be answered.
+
+    A client without the SDK's `timeout()` (the embedded one has no socket to wait on) gets a
+    no-op, so a caller does not need to know which arm it is on.
+    """
+    import contextlib
+    scope = getattr(client, "timeout", None)
+    return scope(seconds) if callable(scope) else contextlib.nullcontext()
+
+
 _SAMPLE_EPOCHS = {}
 
 

@@ -1843,6 +1843,7 @@ _NATIVE_SERVER_EQUIV = tuple(x for x in os.environ.get("NATIVE_SERVER_EQUIV_SHAS
 # THE STAGE'S PINNED ARCADEDB VERSION, and the image tag that names it (engine_pin.py, 2026-10-22). BACKENDS says `dbbench:arcadedb`, the
 # logical build target; the image a cell runs is `dbbench:arcadedb-<version>`, swapped in below, so no cell can start on a floating tag.
 import engine_pin  # noqa: E402
+from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
 import arm_identity as _AI  # noqa: E402
 _ENGINE_PIN = engine_pin.pin_from_wheel(_LOCAL_WHEEL)
 # The build the wheel is ("native" / "jvm", "" for the older arcadedb_embedded wheel): part of the image tag and read back from the image.
@@ -2353,7 +2354,7 @@ def jpype_version_in_image(image, timeout=180):
     """The JPype version a bench image holds (`jpype.__version__`, read by importing it there), or "" when it
     cannot be read: docker absent, the image missing, JPype not installed. Never a guess."""
     try:
-        r = subprocess.run(["docker", "run", "--rm", "--entrypoint", "python3", image, "-c",
+        r = subprocess.run(["docker", "run", "--rm", *JOB_LABEL, "--entrypoint", "python3", image, "-c",
                             "import jpype; print(jpype.__version__)"],
                            capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
@@ -2780,7 +2781,7 @@ def container_disk(cid, settle_s=3.0, tries=3):
                 name = volume_name(d)
                 if not name:
                     return None, f"du {d}: {se[:80]} (no volume name)"
-                so, se, rc = _docker(["run", "--rm", "-v", f"{name}:/v:ro",
+                so, se, rc = _docker(["run", "--rm", *JOB_LABEL, "-v", f"{name}:/v:ro",
                                       "dbbench:client", "du", "-sb", "/v"])
                 if rc != 0:
                     return None, f"du {d} via helper: {se[:80]}"
@@ -4448,8 +4449,10 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
 
 
 # EVERY CONTAINER A RUNNER STARTS CARRIES `dbbench=1` AND THE PID OF THE RUNNER THAT STARTED IT, so a
-# sweep can tell a crashed runner's orphan from a live runner's cell (re-pin rehearsal defect 2).
-RUNNER_LABELS = ("--label", "dbbench=1", "--label", f"dbbench.runner={os.getpid()}")
+# sweep can tell a crashed runner's orphan from a live runner's cell (re-pin rehearsal defect 2). Under a host job it also
+# carries `humemops.job` (hostjob.JOB_LABEL, also on the short helper containers): the host's Worker counts a container's load
+# as the job's own only by that label (humem-ops#971).
+RUNNER_LABELS = ("--label", "dbbench=1", "--label", f"dbbench.runner={os.getpid()}", *JOB_LABEL)
 
 
 def lock_paths():

@@ -28,6 +28,8 @@ import os
 import re
 import subprocess
 
+from hostjob import JOB_LABEL  # the label of a host job's containers (humem-ops#971)
+
 LOGICAL_IMAGE = "dbbench:arcadedb"
 TARGET = "arcadedb"
 VERSION_RE = r"\d+\.\d+\.\d+(?:\.(?:dev|post)\d+)?"
@@ -135,10 +137,12 @@ def normalize_jar_version(v):
     return re.sub(r"-SNAPSHOT$", ".dev0", v)
 
 
+
+
 def _docker(args, run, timeout=180):
     run = run or subprocess.run
     try:
-        r = run(["docker", "run", "--rm"] + args, capture_output=True, text=True, timeout=timeout)
+        r = run(["docker", "run", "--rm", *JOB_LABEL] + args, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as e:
         return None, f"docker failed ({e.__class__.__name__}: {e})"
     if r.returncode != 0:

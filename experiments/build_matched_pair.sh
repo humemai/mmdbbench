@@ -39,7 +39,7 @@ docker pull -q "$SRC" >/dev/null
 
 # 1. the commit these jars actually are. Never trust the tag.
 TMP=$(mktemp)
-docker run --rm --entrypoint sh "$SRC" -c 'cat /home/arcadedb/lib/arcadedb-engine-*.jar' > "$TMP"
+docker run ${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"} --rm --entrypoint sh "$SRC" -c 'cat /home/arcadedb/lib/arcadedb-engine-*.jar' > "$TMP"
 SHA=$(python3 - "$TMP" <<'PY'
 import sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
@@ -56,7 +56,7 @@ say "jars are upstream commit $SHORT"
 # 2. extract the whole assembly, not just lib: bin/server.sh and config are
 #    upstream's too, and rebuilding them here would be inventing a deployment.
 rm -rf "$WORK"; mkdir -p "$WORK/ctx"
-CID=$(docker create "$SRC")
+CID=$(docker create ${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"} "$SRC")
 docker cp "$CID:/home/arcadedb" "$WORK/ctx/arcadedb-assembly" >/dev/null
 docker rm -f "$CID" >/dev/null
 JARS=$(ls "$WORK/ctx/arcadedb-assembly/lib"/*.jar | wc -l)
@@ -99,8 +99,8 @@ docker build -q -t "$IMG" \
 say "built $IMG"
 
 # 4. prove the image runs the JVM we asked for, and the jars we gave it.
-docker run --rm --entrypoint sh "$IMG" -c 'java -version' 2>&1 | head -2 | sed 's/^/    /'
-IMGSHA=$(docker run --rm --entrypoint sh "$IMG" -c 'cat /home/arcadedb/lib/arcadedb-engine-*.jar' \
+docker run ${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"} --rm --entrypoint sh "$IMG" -c 'java -version' 2>&1 | head -2 | sed 's/^/    /'
+IMGSHA=$(docker run ${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"} --rm --entrypoint sh "$IMG" -c 'cat /home/arcadedb/lib/arcadedb-engine-*.jar' \
   | python3 -c "
 import sys, zipfile, io
 z = zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))

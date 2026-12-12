@@ -26,7 +26,7 @@ PY
 )
 NAME=smoke-arango-maxruntime-$$
 trap 'docker rm -f "$NAME" >/dev/null 2>&1' EXIT
-docker run -d --name "$NAME" --cpuset-cpus "$CORES" --memory "$MEM" -p "$PORT:8529" -e ARANGO_ROOT_PASSWORD=dbbenchpass "$IMG" arangod >/dev/null || { echo "SMOKE FAIL: docker run"; exit 1; }
+docker run ${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"} -d --name "$NAME" --cpuset-cpus "$CORES" --memory "$MEM" -p "$PORT:8529" -e ARANGO_ROOT_PASSWORD=dbbenchpass "$IMG" arangod >/dev/null || { echo "SMOKE FAIL: docker run"; exit 1; }
 for _ in $(seq 1 120); do docker logs "$NAME" 2>&1 | grep -q "is ready for business" && break; sleep 1; done
 docker logs "$NAME" 2>&1 | grep -q "is ready for business" || { echo "SMOKE FAIL: server not ready"; exit 1; }
 EXP=$PWD BENCH_SERVER_HOST=localhost BENCH_SERVER_PORT=$PORT LIMIT=$LIMIT SLACK=$SLACK \

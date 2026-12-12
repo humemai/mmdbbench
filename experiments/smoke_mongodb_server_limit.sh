@@ -25,7 +25,7 @@ PY
 NAME=smoke-mongodb-server-limit-$$
 trap 'docker rm -f "$NAME" >/dev/null 2>&1' EXIT
 docker image inspect "$IMG" >/dev/null 2>&1 || docker pull -q "$IMG" >/dev/null || { echo "SMOKE FAIL: cannot pull $IMG"; exit 1; }
-docker run -d --name "$NAME" --cpuset-cpus "$CORES" --memory "$MEM" -p "$PORT:27017" "$IMG" mongod --bind_ip_all >/dev/null || { echo "SMOKE FAIL: docker run"; exit 1; }
+docker run ${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"} -d --name "$NAME" --cpuset-cpus "$CORES" --memory "$MEM" -p "$PORT:27017" "$IMG" mongod --bind_ip_all >/dev/null || { echo "SMOKE FAIL: docker run"; exit 1; }
 for _ in $(seq 1 60); do docker logs "$NAME" 2>&1 | grep -q "Waiting for connections" && break; sleep 1; done
 docker logs "$NAME" 2>&1 | grep -q "Waiting for connections" || { echo "SMOKE FAIL: server not ready"; exit 1; }
 EXP=$PWD PORT=$PORT LIMIT=$LIMIT SLACK=$SLACK \

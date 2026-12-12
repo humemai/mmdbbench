@@ -40,10 +40,10 @@ host_port() { docker port "$1" "$2/tcp" | head -n 1 | sed 's/.*://'; }
 py() { uv run --no-project --with "psycopg[binary]==$PSYCOPG" python -I "$@"; }
 
 started+=("$PG_NAME")
-docker run -d --name "$PG_NAME" --cpuset-cpus "$CPUSET" -m "$MEM" -p 127.0.0.1::5432 \
+docker run ${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"} -d --name "$PG_NAME" --cpuset-cpus "$CPUSET" -m "$MEM" -p 127.0.0.1::5432 \
   -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=corpus "$PG_IMAGE" >/dev/null
 started+=("$ADB_NAME")
-docker run -d --name "$ADB_NAME" --cpuset-cpus "$CPUSET" -m "$MEM" -p 127.0.0.1::5432 -p 127.0.0.1::2480 \
+docker run ${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"} -d --name "$ADB_NAME" --cpuset-cpus "$CPUSET" -m "$MEM" -p 127.0.0.1::5432 -p 127.0.0.1::2480 \
   -e JAVA_OPTS="-Xmx$ADB_HEAP -Darcadedb.server.rootPassword=$PW -Darcadedb.server.defaultDatabases=corpus[root] -Darcadedb.server.plugins=Postgres:com.arcadedb.postgres.PostgresProtocolPlugin" \
   "$ADB_IMAGE" >/dev/null
 

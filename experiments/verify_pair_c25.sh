@@ -54,7 +54,7 @@ case "$(basename "$W" | cut -d- -f1)" in arcadedb) WB=native ;; arcadedb_jvm) WB
 [ -n "$EMBEDDED_IMAGE" ] || EMBEDDED_IMAGE="dbbench:arcadedb-$(basename "$W" | cut -d- -f2)${WB:+-$WB}"
 
 # 1. the image's jars
-ISHA=$(docker run --rm --entrypoint sh "$IMG" -c 'cat /home/arcadedb/lib/arcadedb-engine-*.jar' \
+ISHA=$(docker run ${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"} --rm --entrypoint sh "$IMG" -c 'cat /home/arcadedb/lib/arcadedb-engine-*.jar' \
   | python3 -c "
 import sys, zipfile, io
 z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))
@@ -84,7 +84,7 @@ print(next(l.split('=',1)[1].strip() for l in p.splitlines() if l.strip().starts
 
 # 3. THE JVMs. Same major on both sides or the deployment axis is not transport.
 [ "$WB" = native ] || {
-IJ=$(docker run --rm --entrypoint sh "$IMG" -c 'java -version 2>&1' | head -1 | grep -oE '"[0-9]+' | tr -d '"')
+IJ=$(docker run ${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"} --rm --entrypoint sh "$IMG" -c 'java -version 2>&1' | head -1 | grep -oE '"[0-9]+' | tr -d '"')
 # The venv's JRE when this checkout has one (the bench host does); otherwise the JRE inside the
 # embedded image, which is the JVM the embedded arm actually runs (a worktree has no .venv).
 VENV_JAVA=""
@@ -94,7 +94,7 @@ done
 if [ -n "$VENV_JAVA" ]; then
   EJ=$("$VENV_JAVA" -version 2>&1 | head -1 | grep -oE '"[0-9]+' | tr -d '"')
 else
-  EJ=$(docker run --rm --entrypoint python3 "$EMBEDDED_IMAGE" -c "
+  EJ=$(docker run ${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"} --rm --entrypoint python3 "$EMBEDDED_IMAGE" -c "
 import importlib.metadata as m, pathlib, subprocess
 d = next(pathlib.Path(m.distribution(n).locate_file(p)) for n, p in (('arcadedb-jvm', 'arcadedb'), ('arcadedb', 'arcadedb'), ('arcadedb-embedded', 'arcadedb_embedded')) if any(m.distributions(name=n)))
 print(subprocess.run([str(d / 'jre' / 'bin' / 'java'), '-version'], capture_output=True, text=True).stderr.splitlines()[0])" \
@@ -113,10 +113,10 @@ fi
 # ArcadeDB versions with this script reporting PAIR VERIFIED. A wheel FILE on
 # disk is not the engine a cell ran; the image is.
 if [ "$WB" = native ] && docker image inspect "$EMBEDDED_IMAGE" >/dev/null 2>&1; then
-  NV=$(docker run --rm --entrypoint python3 "$EMBEDDED_IMAGE" -c "from arcadedb._build_info import ENGINE_VERSION as v; print(v)" 2>/dev/null | tr -dc '0-9a-zA-Z.-')
+  NV=$(docker run ${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"} --rm --entrypoint python3 "$EMBEDDED_IMAGE" -c "from arcadedb._build_info import ENGINE_VERSION as v; print(v)" 2>/dev/null | tr -dc '0-9a-zA-Z.-')
   engine_matches "$NV" "$WV" || fail "$EMBEDDED_IMAGE's native engine is '$NV', the wheel is $WV (rebuild it with ARCADEDB_WHEEL set)"
   # 4b. THE COMMIT THE NATIVE ENGINE REPORTS, asked in SQL inside the image that will run the cells.
-  NSHA=$(docker run --rm --entrypoint python3 "$EMBEDDED_IMAGE" -c "
+  NSHA=$(docker run ${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"} --rm --entrypoint python3 "$EMBEDDED_IMAGE" -c "
 import os, tempfile, arcadedb
 db = arcadedb.create_database(os.path.join(tempfile.mkdtemp(), 'p'))
 print(db.query('sql', 'SELECT version() AS v').first().get('v'))
@@ -124,7 +124,7 @@ db.close()" 2>/dev/null | tail -1 | sed -n 's/.*(build \([0-9a-f]\{7,40\}\)\/.*/
   [ -n "$NSHA" ] || fail "$EMBEDDED_IMAGE's native engine did not answer SELECT version() with a build commit"
   [ "${NSHA:0:9}" = "$SHORT" ] || fail "$EMBEDDED_IMAGE's native engine reports commit ${NSHA:0:9}, expected $SHORT"
 elif docker image inspect "$EMBEDDED_IMAGE" >/dev/null 2>&1; then
-  BSHA=$(docker run --rm --entrypoint python3 "$EMBEDDED_IMAGE" -c "
+  BSHA=$(docker run ${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"} --rm --entrypoint python3 "$EMBEDDED_IMAGE" -c "
 import importlib.metadata as m, pathlib, zipfile, io, sys
 d = next(pathlib.Path(m.distribution(n).locate_file(p)) for n, p in (('arcadedb-jvm', 'arcadedb'), ('arcadedb', 'arcadedb'), ('arcadedb-embedded', 'arcadedb_embedded')) if any(m.distributions(name=n)))
 j = next(x for x in (d / 'jars').glob('arcadedb-engine-*.jar'))
@@ -145,7 +145,7 @@ HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 [ "$WB" = native ] || {
 WANT_J=$(sed -n 's/^ARG JPYPE_VERSION=//p' "$HERE/Dockerfile.bench")
 [ -n "$WANT_J" ] || fail "no 'ARG JPYPE_VERSION=<x.y.z>' default in $HERE/Dockerfile.bench"
-HAVE_J=$(docker run --rm --entrypoint python3 "$EMBEDDED_IMAGE" -c 'import jpype; print(jpype.__version__)' 2>/dev/null | tr -dc '0-9a-zA-Z.-')
+HAVE_J=$(docker run ${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"} --rm --entrypoint python3 "$EMBEDDED_IMAGE" -c 'import jpype; print(jpype.__version__)' 2>/dev/null | tr -dc '0-9a-zA-Z.-')
 [ "$HAVE_J" = "$WANT_J" ] || fail "$EMBEDDED_IMAGE runs JPype '$HAVE_J', the pin is $WANT_J (rebuild it: ./build_images.sh arcadedb)"
 }
 

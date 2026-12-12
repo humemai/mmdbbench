@@ -1477,7 +1477,7 @@ ARCADE_POST_CHECKS = '''# VERIFY THE ARM, NOT THE FILE: read the version out of 
 # The pair check below is the REPO copy, not ~/verify_pair_c25.sh: that
 # one is a stale copy from 2026-08-30 and would miss its own fourth
 # check. A script pulled with the tree cannot drift from it.
-IV=$(docker run --rm --entrypoint python3 "dbbench:arcadedb-$WV$WB" -c      'import importlib.metadata as m
+IV=$(docker run ${{HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"}} --rm --entrypoint python3 "dbbench:arcadedb-$WV$WB" -c      'import importlib.metadata as m
 for n in ("arcadedb", "arcadedb-jvm", "arcadedb-embedded"):
     try: print(m.version(n)); break
     except m.PackageNotFoundError: pass' 2>/dev/null | tr -dc "0-9a-zA-Z.-")
@@ -1486,7 +1486,7 @@ say "$ID: dbbench:arcadedb carries wheel $IV, matching dist"
 if [ "$WB" = "-native" ]; then
   say "$ID: dbbench:arcadedb$WB is the native build: no JVM, no JPype to pin"
 else
-  IJ=$(docker run --rm --entrypoint python3 "dbbench:arcadedb-$WV$WB" -c 'import jpype; print(jpype.__version__)' 2>/dev/null | tr -dc "0-9a-zA-Z.-")
+  IJ=$(docker run ${{HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"}} --rm --entrypoint python3 "dbbench:arcadedb-$WV$WB" -c 'import jpype; print(jpype.__version__)' 2>/dev/null | tr -dc "0-9a-zA-Z.-")
   [ "$IJ" = "{jpype_version}" ] || {{ say "$ID ABORT: dbbench:arcadedb runs JPype '$IJ', the pin is {jpype_version} (Dockerfile.bench, ARG JPYPE_VERSION); rebuild dbbench:arcadedb, which installs the pin"; exit 1; }}
   say "$ID: dbbench:arcadedb$WB runs JPype $IJ, the pin"
 fi

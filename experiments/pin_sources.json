@@ -40,7 +40,8 @@
       "version": "3.14.0",
       "source": "dockerhub",
       "repository": "memgraph/memgraph",
-      "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)$"
+      "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)$",
+      "exception": "Memgraph server (memgraph_graph, memgraph_dense, memgraph_e2)"
     },
     "milvusdb/milvus": {
       "digest": "812cb91ad04e847e5ebb4d19593c69f2e207593073063ede0fd604bbba5fddf1",
@@ -67,14 +68,16 @@
       "version": "9.0.8",
       "source": "dockerhub",
       "repository": "library/mongo",
-      "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)$"
+      "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)$",
+      "exception": "MongoDB server with mongot (mongodb, mongodb_graph, mongodb_dense, mongodb_e2)"
     },
     "mongodb/mongodb-community-search": {
       "digest": "4512001a59ea05f7ee79dc1d6a86ad677d92d739617d2193568ed354f01e611e",
       "version": "1.79.1",
       "source": "dockerhub",
       "repository": "mongodb/mongodb-community-search",
-      "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)$"
+      "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)$",
+      "exception": "MongoDB server with mongot (mongodb, mongodb_graph, mongodb_dense, mongodb_e2)"
     },
     "neo4j": {
       "digest": "b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854",
@@ -82,7 +85,8 @@
       "source": "dockerhub",
       "repository": "library/neo4j",
       "stable": "^(?P<v>\\d{4}\\.\\d\\d\\.\\d+)-community$",
-      "name_filter": "community"
+      "name_filter": "community",
+      "exception": "Neo4j server (neo4j_graph, composed_qdrant_neo4j; the Neo4j image of dbbench:composed)"
     },
     "pgvector/pgvector": {
       "digest": "4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00",
@@ -236,6 +240,15 @@
     },
     "websockets": {
       "own": "the official ArcadeDB driver layer of the served arms and its locked dependencies"
+    },
+    "psycopg": {
+      "exception": "psycopg, qdrant-client, elasticsearch (clients on the dbbench:client line)"
+    },
+    "qdrant-client": {
+      "exception": "psycopg, qdrant-client, elasticsearch (clients on the dbbench:client line)"
+    },
+    "elasticsearch": {
+      "exception": "psycopg, qdrant-client, elasticsearch (clients on the dbbench:client line)"
     }
   },
   "apt": {

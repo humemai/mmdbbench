@@ -1,7 +1,7 @@
 [project]
 name = "mmdbbench"
 version = "0.0.0"
-description = "An open benchmark of multi-model databases (documentation scaffold; the benchmark code moves here after its first paper)."
+description = "An open benchmark of multi-model databases: the benchmark code, pins, and results."
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "Apache-2.0" }

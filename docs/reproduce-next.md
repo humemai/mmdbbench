@@ -768,7 +768,7 @@ mapfile -t W < <(uv run --no-project python experiments/mixed_pass.py deps "${LA
 MX=(uv run --no-project "${W[@]}" python -I experiments/mixed_pass.py)
 "${MX[@]}" plan     --work $MIXED --workers 0-3/4-7/8-11 --budget-gb 56 --margin-mb 256 "${LANES[@]}"
 "${MX[@]}" parallel --work $MIXED --workers 0-3/4-7/8-11 --budget-gb 56 --margin-mb 256 "${LANES[@]}"
-"${MX[@]}" analyze "${LANES[@]}"
+"${MX[@]}" analyze --work $MIXED "${LANES[@]}"
 ```
 
 The children of the pass start with the Python of the mixed driver, not with the `--with` of each lane's `run_ab.sh`, so the driver runs in an environment that holds the packages of every lane: `deps` prints the union, read from the lanes' `run_ab.sh`. When two lanes pin one package differently (today `arcadedb-jvm` is 26.11.1 in the table, document, time-series and text-search wrappers and 26.11.1.post4 in the cross-model and graph ones), `deps` refuses and names the packages; the lanes then need one pin, or separate passes. `parallel` also refuses to start when a package of a lane's wrapper is not installed in its environment. `experiments/mixed_pass_smoke.sh WORKDIR` runs the pass over the real graph, time series and vector lane CLIs at the smallest scale (stand-in data, in-process engines) and `mixed_pass_smoke_check.py` asserts scored rows, A/A copies and the pass id per modality; CI runs it as `Mixed Pass Smoke`. Every lane's containers carry the one label `mmdb.table_lanes=1` (the lifecycle lane too), which is how the driver tells the study's containers from foreign ones.

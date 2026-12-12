@@ -21,7 +21,7 @@ REAL=${TX_REAL:-sqlite,duckdb}
 DATASETS=${TX_DATASETS:-nq,cohere}
 CONFIGS=${TX_CONFIGS:-aligned,vendor}
 PROFILE=${TX_PROFILE:-small}
-cli() { uv run --no-project --with duckdb==2.0.1 python -I "$CLI" "$@"; }
+cli() { uv run --no-project --with duckdb==2.0.1 --with 'psycopg[binary]==3.3.9' --with elasticsearch==9.5.1 --with crate==2.4.0 --with 'surrealdb[embedded]==3.0.0' --with neo4j==6.4.1 --with python-arango==8.3.8 --with pymongo==4.20.2 --with humemdb==0.2.0 --with numpy python -I "$CLI" "$@"; }
 COMMON=(--data-root "$TX_DATA" --work "$TX_WORK" --mem-gb "${TX_MEM_GB:-24}" --cpus "$CPUS" --profile "$PROFILE")
 STUDY=(--backends "$BACKENDS" --datasets "$DATASETS" --configs "$CONFIGS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TX_RUN")
 mkdir -p "$TX_WORK"

@@ -235,6 +235,9 @@ def load_dataset(
             gt_ids = np.asarray(f["neighbors"][:nq], dtype=np.uint32)
             gt_scores = np.asarray(f["distances"][:nq], dtype=np.float32)
         gt_source = "published"
+        if smoke:  # a prefix of the base: the published answers name neighbours of the whole base, so the answers are recomputed on the prefix
+            gt_ids, gt_scores = exact_gt(spec.score_metric, base, queries)
+            gt_source = "bruteforce-smoke"
     else:
         nb = n_base or spec.n_base
         bpath = smoke_base_file or os.path.join(root, spec.base)

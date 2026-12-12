@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 
 from . import containers, covariates, verdict
 
@@ -55,8 +56,10 @@ class _Child:
         peak_of=memory_peak.cgroup_peak_mib,
         temp_of=covariates.package_temp_c,
         cap_s=None,
+        exec_id=None,
     ):
         self.p, self.stat0, self.stop_wait_s = p, stat0, stop_wait_s
+        self.exec_id = exec_id
         self.cap_s, self.t_start, self.timed_out = cap_s, time.time(), False
         self.temp0, self.throttle0, self.peak_of, self.temp_of = temp0, throttle0, peak_of, temp_of
         self.peak_mib, self.temp_max = None, temp0
@@ -97,16 +100,29 @@ def learn_peaks(qlog, rows):
     """{cell: peak in MiB} from the valid runs of a calibration block: the run's cgroup peak (the client and an in-process engine) plus the container's own
     peak for a served engine (`container_peak_mib` of the row, read before the container stopped), the highest over the cell's runs. A run with neither
     reading gives no figure, and a cell with no figure is not in the result."""
-    row_of = {r.get("job"): r for r in rows}
+    row_of = {r.get("exec_id") or ("job", r.get("job")): r for r in rows}
     out = {}
     for rec in qlog:
-        row = row_of.get(rec["job"])
+        row = row_of.get(rec.get("exec_id") or ("job", rec["job"]))
         if row is None or rec.get("timeout") or row.get("error") or row.get("outcome") in ("error", None):
             continue
         v = memory_peak.run_peak_mib(rec.get("memory_peak_mib"), row.get("container_peak_mib"))
         if v is not None:
             out[rec["cell"]] = max(out.get(rec["cell"], 0.0), v)
     return {c: round(v, 1) for c, v in out.items()}
+
+
+def record_index(qlog):
+    """`of(row)`: the queue record of a row, or None. A row and a record are joined by the id of the one execution (`exec_id`: new for every start of a run,
+    given to the child as VECLANE_EXEC and written into its row), never by the job id, which two passes in one folder, or a restart of one pass, give again to
+    other runs. A row and a record from before the execution id (neither has it) are joined by their job id, so earlier folders stay readable."""
+    by_exec = {x["exec_id"]: x for x in qlog if x.get("exec_id")}
+    by_job = {x["job"]: x for x in qlog if not x.get("exec_id")}
+
+    def of(row):
+        return by_exec.get(row["exec_id"]) if row.get("exec_id") else by_job.get(row.get("job"))
+
+    return of
 
 
 def read_log(path):
@@ -140,10 +156,12 @@ def queue_hooks(
         used |= set(cpu_list(w))
 
     def start(job, cpus, need):
+        exec_id = uuid.uuid4().hex  # one id per start: a restart or another pass that reuses the job id never shares it
         env = dict(
             os.environ,
             VECLANE_MEM_LIMIT_MB=str(int(need)),
             VECLANE_JOB=job["job"],
+            VECLANE_EXEC=exec_id,
             VECLANE_WORKER=str(cfg.workers.index(cpus)),
             VECLANE_CPUS=cpus,
             VECLANE_ROLE="data",
@@ -163,6 +181,7 @@ def queue_hooks(
             throttle0=throttle_ms(),
             temp_of=temp_now,
             cap_s=cap_s,
+            exec_id=exec_id,
         )
 
     def finish(job, child, rec):
@@ -170,6 +189,8 @@ def queue_hooks(
         foreign = covariates.busy_cores(child.stat0, stat1, [c for c in stat1 if c not in used])
         record = {
             "job": job["job"],
+            "exec_id": child.exec_id,
+            "mixed_pass": (env_extra or {}).get("VECLANE_MIXED_PASS"),
             "cell": job["cell"],
             "rep": job["rep"],
             "worker": rec["worker"],
@@ -203,7 +224,9 @@ def queue_hooks(
         containers.sweep_dead_owners()  # a container of a cell that ended without closing it goes here; one whose owner lives is never touched
         if child.timed_out:
             return f"did not finish: stopped after the cap of {cap_s} s"
-        mine = [r for r in rows() if r.get("job") == job["job"]]
+        mine = [
+            r for r in rows() if r.get("exec_id") == child.exec_id
+        ]  # this execution's row: a child that wrote none is not credited with an earlier run's
         if not mine:
             return "no row"
         ok, why = verdict.run_valid(mine[-1], record, foreign)

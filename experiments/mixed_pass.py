@@ -144,6 +144,7 @@ class VectorLane:
         self.rows_path = os.path.join(a.out_dir, "rows.jsonl")
         self.log_path = os.path.join(a.out_dir, "queue.jsonl")
         os.makedirs(a.out_dir, exist_ok=True)
+        self.pass_id = None  # the id of the pass (set before `analyze`): the verdict reads only its rows and records
         self.mixed_work = None  # the folder of the mixed pass (`--work`), set before `analyze`: its result file is the one the verdict reports
 
         def analyze():
@@ -153,6 +154,7 @@ class VectorLane:
                 )
             result = os.path.join(self.mixed_work, "queue_mixed_result.json")
             argv = ["verdict", "--out-dir", a.out_dir, "--schedule", a.schedule, "--result", result, "--lane", name]
+            argv += ["--pass-id", self.pass_id] if self.pass_id else []
             return vm.cmd_verdict(vm.parser().parse_args(argv))
 
         self.analyze = analyze
@@ -475,7 +477,7 @@ def main(argv=None):
             for ln in lanes:
                 ln.setup()
                 if isinstance(ln, VectorLane):
-                    ln.mixed_work = a.work
+                    ln.mixed_work, ln.pass_id = a.work, pid
                 if ln.analyze is None:
                     raise sq.QueueError(f"lane {ln.name}: give its arguments starting with `parallel`")
                 ln.analyze()

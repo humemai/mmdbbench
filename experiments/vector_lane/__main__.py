@@ -354,9 +354,9 @@ def valid_have(rows_path, log_path, calibration, mixed_pass=None):
     """Valid runs of a restart per cell: read from the logged records (they have the cell), never from the first queue: top-up jobs (`t1-000`) are not in
     it. Only the rows of this pass count: a mixed pass (`mixed_pass` = its id) counts the rows with its id, a per-lane pass the rows with none."""
     have = {}
-    by_job = {x["job"]: x for x in queue_run.read_log(log_path)}
+    record_of = queue_run.record_index(queue_run.read_log(log_path))
     for r in read_rows(rows_path):
-        rec = by_job.get(r.get("job"))
+        rec = record_of(r)
         if (
             rec is not None
             and r.get("mode") == ("calibration" if calibration else "parallel")
@@ -514,27 +514,31 @@ def cmd_verdict(a):
     ctl = json.load(open(getattr(a, "schedule", None) or os.path.join(a.out_dir, "queue.json"), encoding="utf-8"))[
         "control"
     ]
-    by_job = {r["job"]: r for r in queue_run.read_log(os.path.join(a.out_dir, "queue.jsonl"))}
-    cell_of = {
-        j: r["cell"] for j, r in by_job.items()
-    }  # the logged records have the cell of every run, top-up jobs (`t1-000`) included
+    pass_id = getattr(
+        a, "pass_id", None
+    )  # a mixed pass reads its own rows and records; standalone, the ones that have no pass id
+    qlog = [x for x in queue_run.read_log(os.path.join(a.out_dir, "queue.jsonl")) if x.get("mixed_pass") == pass_id]
+    rows = [r for r in rows if r.get("mixed_pass") == pass_id]
+    record_of = queue_run.record_index(
+        qlog
+    )  # the logged records have the cell of every run, top-up jobs (`t1-000`) included
     valid, attempts, dnf = {}, {}, {}
     for r in sorted(
-        rows, key=lambda r: by_job.get(r.get("job"), {}).get("start") or 0.0
+        (r for r in rows if record_of(r)), key=lambda r: record_of(r).get("start") or 0.0
     ):  # queue order is the order the runs started
-        if r.get("mode") != "parallel" or r.get("role", "data") != "data" or r.get("job") not in cell_of:
+        if r.get("mode") != "parallel" or r.get("role", "data") != "data":
             continue
-        rec = by_job[r["job"]]
-        cid = cell_of[r["job"]]
+        rec = record_of(r)
+        cid = rec["cell"]
         ok, _ = verdict.run_valid(r, rec, rec["foreign_busy_cores"])
         attempts[cid] = attempts.get(cid, 0) + 1
         if ok:
             valid.setdefault(cid, []).append(r)
-    for rec in by_job.values():
+    for rec in qlog:
         if rec.get("timeout"):
-            dnf[cell_of[rec["job"]]] = dnf.get(cell_of[rec["job"]], 0) + 1
+            dnf[rec["cell"]] = dnf.get(rec["cell"], 0) + 1
     cells = {}
-    for cid in sorted(set(cell_of.values())):
+    for cid in sorted({x["cell"] for x in qlog}):
         runs = valid.get(cid, [])[: schedule.NEEDED]
         fig = verdict.cell_figure(runs)
         fig["attempts"] = attempts.get(cid, 0) + dnf.get(cid, 0)
@@ -759,6 +763,9 @@ def parser():
     s.add_argument(
         "--result",
         help="the pass result to report (default: <out-dir>/result.json; a mixed pass: its queue_mixed_result.json)",
+    )
+    s.add_argument(
+        "--pass-id", help="a mixed pass: the id of the pass whose rows and records are read (default: those with none)"
     )
     s.add_argument("--lane", help="a mixed pass: the name of this lane in it, whose cells of the result are reported")
     s.set_defaults(f=cmd_verdict)

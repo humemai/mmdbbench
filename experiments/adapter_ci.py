@@ -706,6 +706,9 @@ def judge_lifecycle(rows, backends, classes_of):
                 and set(r.get("failures")) <= inv3_finding_failures(k, r.get("inv5_rule"))
                 and not r.get("completed")
                 and r.get("settings_ok") is True
+                and all(
+                    kl.get("settings_ok") is not False for kl in r.get("kills") or []
+                )  # the read-back after every restart too
             ):
                 # an engine with no multi-statement transaction (#336, option A): a kill inside a multi-row insert left part of the batch, which ends the life. A finding about the engine, not a fault of the harness.
                 declared.append((cell, "finding: " + (r.get("summary") or "")[:150]))

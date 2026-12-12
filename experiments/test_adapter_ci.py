@@ -395,6 +395,10 @@ def test_judge_lifecycle_passes_answered_cells_and_names_every_other_outcome():
         },  # an INV5 the new rule leaves is a row that came back
         {"failures": ["INV3"], "transaction": None},
         {"failures": ["INV3"], "settings_ok": False},
+        {
+            "failures": ["INV2", "INV3"],
+            "kills": [{"settings_ok": True}, {"settings_ok": False}],
+        },  # a restart read back another setting
     ):
         assert len(ci.judge_lifecycle([*cr, finding(**kw)], ["cratedb"], only_bounded)[0]) == 1, kw
 

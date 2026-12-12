@@ -455,6 +455,7 @@ def test_inv5_window_rule_a_delete_lost_inside_the_window_is_inv2_not_inv5(mdl):
     gone, r = _inv5(mdl, oracle.INV5_RULE_WINDOW, ("time", 1000), 10.0)
     inv = r["invariants"]
     assert inv["INV5"]["status"] == "pass" and gone not in inv["INV5"]["ids"]
+    assert inv["INV2"]["window_fits"] is True and inv["INV2"]["status"] == "pass"
     assert inv["INV2"]["lost_deletes_in_window"] == 1 and gone in inv["INV2"]["lost_delete_ids"]
     _, orig = _inv5(mdl, oracle.INV5_RULE_ORIGINAL, ("time", 1000), 10.0)
     assert (

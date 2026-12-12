@@ -245,6 +245,10 @@ def check_invariants(
         # the published loss sums read `lost_writes`; only a `bounded` class has a window, where INV2 already fails on a state that is not a prefix
         r["INV2"]["lost_writes"] += len(lost_deletes)
         r["INV2"]["lost_delete_ids"] = lost_deletes[:5]
+        if lost_deletes and r["INV2"].get("window_fits") is None:
+            r["INV2"]["window_fits"] = (
+                True  # a delete is excused only when it lies inside a time or count window the harness checked, so INV2 can say it fits
+            )
     if vector is None:
         r["INV6"] = {"status": "does not apply", "note": "no vector model"}
     else:

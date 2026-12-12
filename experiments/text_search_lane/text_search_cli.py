@@ -249,10 +249,18 @@ def cmd_durability(a):
         eng.open(None, run_dir, True)
         ok, bad = eng.settings_ok()
         fields = eng.durability_fields()
+        counted = None
+        if hasattr(eng, "server_sync_count"):        # a served engine that exposes its own counter
+            counted = eng.server_sync_count([{"id": "w%d" % i, "share": 0, "title": "t", "text": "w%d" % i, "marker": "w%d" % i} for i in range(a.commits)])
         eng.close()
         shutil.rmtree(run_dir, ignore_errors=True)
-        counted = bc.count_sync_calls(CHILD.format(paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=p(a.work, "run", f"dur-{a.backend}-{cls}-traced"), n=a.commits),
-                                      a.commits, p(a.work, "run", f"dur-{a.backend}-{cls}-trace"), cpus=a.cpus)
+        if counted is not None:
+            pass
+        elif ENGINES[a.backend].klass == "served":       # its calls happen in a process the client tracer cannot see: zero there is not a count
+            counted = {"status": "not run", "reason": f"{a.backend} is a served engine: its calls are counted on the server side by experiments/durability_audit, not under the client tracer"}
+        else:
+            counted = bc.count_sync_calls(CHILD.format(paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=p(a.work, "run", f"dur-{a.backend}-{cls}-traced"), n=a.commits),
+                                          a.commits, p(a.work, "run", f"dur-{a.backend}-{cls}-trace"), cpus=a.cpus)
         check = bc.sync_check_for(data.ENGINE_DESIGN_ROW.get(a.backend), cls, counted["calls"], counted["commits"]) if "calls" in counted else {"class": cls, **counted}
         out[cls] = {"settings_ok": ok, "differs": bad, "row_fields": fields, "sync_count": counted, "sync_check": check}
         bad_any = bad_any or not ok or check["status"] == "failed"

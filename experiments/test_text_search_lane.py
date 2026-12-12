@@ -616,8 +616,11 @@ def test_duckdb_runs_when_installed(study, tmp_path, lanes, cfg):
     rows = []
     tc.execute(cell, eng, text_search_cli.store_of(work, "cohere", "duckdb", cfg), str(tmp_path / "d"), forms, ds, "0", lambda r, hard: rows.append(r))
     assert rows[0]["outcome"] == "answered" and rows[0]["class_flag"] == "stricter"
-    caps = json.load(open(os.path.join(work, f"capabilities_duckdb.{cfg}.json"))) if os.path.exists(os.path.join(work, f"capabilities_duckdb.{cfg}.json")) else None
-    assert caps is None or caps["fusion"]["status"] == "cannot"
+    assert text_search_cli.cmd_capabilities(b) == 0
+    caps = json.load(open(os.path.join(work, f"capabilities_duckdb.{cfg}.json")))
+    assert caps["fusion"]["status"] == "cannot"
+    # the macro lives in the schema of the index: the probe calls it qualified and reaches the engine in both configurations
+    assert caps["bm25_params"]["status"] == "works" and "fts_main_docs.match_bm25(" in caps["bm25_params"]["statement"]
 
 
 # ---------------------------------------------------------------- the command line steps
@@ -863,6 +866,39 @@ def test_the_durability_step_counts_syncs_at_both_classes(study, tmp_path):
     assert rc == 0 and out["bounded"]["sync_check"]["status"] == "ok" and out["strict"]["sync_check"]["status"] == "ok"
     assert out["bounded"]["sync_check"]["calls_per_commit"] < 0.25 <= 1.0 <= out["strict"]["sync_check"]["calls_per_commit"]
     assert out["bounded"]["settings_ok"] and out["strict"]["settings_ok"]
+
+
+def test_a_served_engine_without_a_server_counter_is_not_run_not_failed(study, tmp_path, monkeypatch):
+    """A tracer on the client process sees no call of a server in a container: a zero there is not a count and must not read as `not strict`."""
+    a, root, work0, params = study
+    monkeypatch.setattr(te.TextSQLite, "klass", "served")
+    a2 = argparse.Namespace(**dict(vars(a), work=str(tmp_path / "w"), commits=5, cpus=""))
+    os.makedirs(a2.work)
+    assert text_search_cli.cmd_durability(a2) == 0
+    out = json.load(open(os.path.join(a2.work, "durability_sqlite.json")))
+    for cls in ("bounded", "strict"):
+        assert out[cls]["sync_check"]["status"] == "not run" and "served engine" in out[cls]["sync_check"]["reason"] and out[cls]["settings_ok"]
+
+
+def test_postgres_counts_the_server_fsyncs_from_its_own_counter(monkeypatch):
+    calls, fsyncs = [], iter([10, 310])
+
+    class Cx:
+        def execute(self, sql, *a):
+            calls.append(sql)
+            return self
+
+        def fetchone(self):
+            return (next(fsyncs),)
+
+    e = te.TextPostgres(durability="strict")
+    e.cx = Cx()
+    monkeypatch.setattr(e, "commit_probe", lambda d: calls.append("commit"))
+    monkeypatch.setattr(te.time, "sleep", lambda s: None)
+    got = e.server_sync_count([{"id": "w%d" % i} for i in range(300)])
+    assert got["calls"] == 300 and got["commits"] == 300 and "pg_stat_io" in got["tracer"]
+    assert calls[0] == "SELECT pg_stat_force_next_flush()" and "object = 'wal'" in calls[1] and calls.count("commit") == 300
+    assert bc.sync_check_for("postgresql", "strict", got["calls"], got["commits"])["status"] == "ok"
 
 
 def test_the_registration_has_the_generated_durability_table_and_no_strict_only_note():

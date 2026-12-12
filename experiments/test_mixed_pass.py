@@ -430,3 +430,39 @@ def test_a_vector_cell_without_a_learned_peak_needs_the_lane_cap(tmp_path):
 def test_the_vector_lane_refuses_a_dry_run(tmp_path):
     with pytest.raises(sq.QueueError, match="run-plan --phase queue"):
         make_vector_lane(tmp_path, extra=["--dry-run"])
+
+
+def test_the_vector_verdict_of_a_mixed_pass_reports_the_mixed_result_not_a_stale_one(tmp_path, capsys):
+    v = make_vector_lane(tmp_path)
+    (tmp_path / "vout").mkdir(exist_ok=True)
+    (tmp_path / "vout" / "result.json").write_text(json.dumps({"short": {"stale/cell": 3}, "broken": ["stale/cell"]}))
+    work = tmp_path / "mixed"
+    work.mkdir()
+    (work / "queue_mixed_result.json").write_text(
+        json.dumps(
+            {
+                "short": {"vector|duckdb_vss/sift1m": 2, "table|a00": 1},
+                "broken": ["table|a01"],
+                "stopped": {},
+            }
+        )
+    )
+    with pytest.raises(sq.QueueError, match="--work"):
+        v.analyze()
+    v.mixed_work = str(work)
+    v.analyze()
+    out = json.loads(capsys.readouterr().out)
+    assert out["pass"] == {"short": {"duckdb_vss/sift1m": 2}, "broken": [], "stopped": {}}
+
+
+def test_a_stand_in_cell_defaults_to_the_stand_in_counts_and_takes_explicit_ones(tmp_path, monkeypatch):
+    import vector_lane.__main__ as vm
+
+    seen = []
+    monkeypatch.setattr(vm.containers, "install_term_handlers", lambda: None)
+    monkeypatch.setattr(vm.cellmod, "run_cell", lambda *a, **kw: seen.append(kw) or {"outcome": "reached"})
+    base = ["cell", "--data-root", str(tmp_path), "--arm", "duckdb_vss", "--dataset", "wiki768", "--smoke-data"]
+    vm.cmd_cell(vm.parser().parse_args(base))
+    vm.cmd_cell(vm.parser().parse_args(base + ["--n-base", "500", "--n-queries", "7"]))
+    vm.cmd_cell(vm.parser().parse_args(base[:-1]))  # no --smoke-data: no default count
+    assert [(k["n_base"], k["n_queries"]) for k in seen] == [(vm.SMOKE_ROWS, vm.SMOKE_QUERIES), (500, 7), (None, None)]

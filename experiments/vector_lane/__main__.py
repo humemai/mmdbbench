@@ -123,6 +123,12 @@ def cmd_cell(a):
     smoke_base, smoke_query = a.smoke_base, None
     if a.smoke_data:
         smoke_base, smoke_query = smoke_files(a.data_root, datasets.SPECS[a.dataset])
+    n_base, n_queries = a.n_base, a.n_queries
+    if (
+        a.smoke_data
+    ):  # the stand-in files hold SMOKE_ROWS vectors and SMOKE_QUERIES queries: an explicit count still overrides
+        n_base = n_base or SMOKE_ROWS
+        n_queries = n_queries or SMOKE_QUERIES
     row = cellmod.run_cell(
         a.arm,
         a.dataset,
@@ -138,8 +144,8 @@ def cmd_cell(a):
         calibrate_if_missing=a.calibrate_if_missing,
         smoke_base=smoke_base,
         smoke_query=smoke_query,
-        n_base=a.n_base,
-        n_queries=a.n_queries,
+        n_base=n_base,
+        n_queries=n_queries,
         verify_sha=a.verify_sha,
         store_root=a.store_root,
     )
@@ -535,8 +541,18 @@ def cmd_verdict(a):
         fig["did_not_finish"] = dnf.get(cid, 0)
         fig["outcomes"] = sorted({r.get("outcome") for r in runs})
         cells[cid] = fig
-    rpath = os.path.join(a.out_dir, "result.json")
+    rpath = getattr(a, "result", None) or os.path.join(a.out_dir, "result.json")
     pass_result = json.load(open(rpath, encoding="utf-8")) if os.path.exists(rpath) else {}
+    lane = getattr(a, "lane", None)
+    if lane:  # a mixed pass's result holds the cells of every lane as `<lane>|<cell>`: this lane's own, by its cell id
+        pre = lane + "|"
+        pass_result = {
+            k: {c[len(pre) :]: v for c, v in x.items() if c.startswith(pre)}
+            if isinstance(x, dict)
+            else [c[len(pre) :] for c in x if c.startswith(pre)]
+            for k, x in pass_result.items()
+            if k in ("short", "broken", "stopped") and x is not None
+        }
     result = {
         "pass": {k: pass_result.get(k) for k in ("short", "broken", "stopped")},
         "cells": cells,
@@ -740,6 +756,11 @@ def parser():
     s.add_argument(
         "--schedule", help="the schedule whose control is read (default: the `control` of <out-dir>/queue.json)"
     )
+    s.add_argument(
+        "--result",
+        help="the pass result to report (default: <out-dir>/result.json; a mixed pass: its queue_mixed_result.json)",
+    )
+    s.add_argument("--lane", help="a mixed pass: the name of this lane in it, whose cells of the result are reported")
     s.set_defaults(f=cmd_verdict)
     s = sub.add_parser("smoke")
     cellopts(s)

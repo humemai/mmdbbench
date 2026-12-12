@@ -103,9 +103,9 @@ def wrapper_deps(cli_path):
             for m in re.finditer(r"--with\s+(?:'([^']+)'|\"([^\"]+)\"|(\S+))", line):
                 spec = next(g for g in m.groups() if g)
                 d = re.fullmatch(
-                    r"\$\{[A-Z_]+:-([^}]+)\}", spec
-                )  # a default such as ${KV_ARCADE_PACKAGE:-arcadedb==26.12.1}
-                out.append(d.group(1) if d else spec)
+                    r"\$\{([A-Z_]+):-([^}]+)\}", spec
+                )  # a default such as ${KV_ARCADE_PACKAGE:-arcadedb==26.12.1}; the variable, when set and not empty, replaces it
+                out.append((os.environ.get(d.group(1)) or d.group(2)) if d else spec)
     return out
 
 

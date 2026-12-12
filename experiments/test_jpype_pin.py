@@ -515,7 +515,8 @@ def test_the_image_reader_returns_the_last_line_and_an_empty_value_for_anything_
 
     def fake(stdout, rc=0, exc=None):
         def run(cmd, **kw):
-            assert cmd[:5] == ["docker", "run", "--rm", "--entrypoint", "python3"]
+            head = ["docker", "run", "--rm", *runner.JOB_LABEL, "--entrypoint", "python3"]  # the job label only under a host job (humem-ops#971)
+            assert cmd[:len(head)] == head
             assert cmd[-1] == "import jpype; print(jpype.__version__)"
             if exc:
                 raise exc

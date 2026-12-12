@@ -238,6 +238,85 @@ def test_d13_is_a_half_open_range_on_the_prefix(eng):
     assert not (v["lo"] <= "https://doi.org/10.1017/x" < v["hi"]) and not (v["lo"] <= "https://doi.org/10.1015/x" < v["hi"])
 
 
+def test_count_waits_longer_than_the_clients_30_s_and_the_measured_queries_do_not(eng):
+    # 2026-12-12 mini: the load's count of 1M works got no reply within the SDK's 30 s and threw the load away.
+    # The count is a verification, so it runs under the SDK's scoped `timeout()`; a measured read must not.
+    import contextlib
+    import surreal_common
+
+    waits = []
+
+    class Timed(Fake):
+        @contextlib.contextmanager
+        def timeout(self, seconds):
+            waits.append(("enter", seconds))
+            yield
+            waits.append(("exit", seconds))
+
+        def query(self, sql, vars=None):
+            waits.append(("query", sql.split()[0]))
+            return super().query(sql, vars)
+
+    eng.cx = Timed([{"n": 1000000}])
+    assert eng.count() == 1000000
+    assert waits == [("enter", surreal_common.VERIFY_TIMEOUT_S), ("query", "SELECT"), ("exit", surreal_common.VERIFY_TIMEOUT_S)]
+    assert surreal_common.VERIFY_TIMEOUT_S > 30
+    waits.clear()
+    eng.cx = Timed([])
+    eng.d07b("W1")                  # a measured statement: no scoped wait
+    assert [w[0] for w in waits] == ["query"]
+    # a client with no `timeout()` (the embedded one) is left alone
+    eng.cx = Fake([{"n": 3}])
+    assert eng.count() == 3
+
+
+def test_a_reconnect_inside_the_verification_wait_keeps_the_wait_on_the_new_connection():
+    import contextlib
+    import surreal_common
+
+    log = []
+
+    class Conn:
+        def __init__(self, tag, fail):
+            self.tag, self.fail = tag, fail
+
+        @contextlib.contextmanager
+        def timeout(self, seconds):
+            log.append((self.tag, "enter", seconds))
+            yield
+            log.append((self.tag, "exit", seconds))
+
+        def close(self):
+            pass
+
+        def query(self, sql):
+            conn = self
+
+            class B:
+                def execute(self):
+                    if conn.fail:
+                        raise ConnectionResetError("no close frame received or sent")
+                    log.append((conn.tag, "query"))
+                    return [[{"n": 1}]]
+            return B()
+
+    conns = iter([Conn(0, True), Conn(1, False)])
+    cx = surreal_common.ReconnectingClient(lambda: next(conns))
+    with surreal_common.verify_timeout(cx, 900):
+        cx.query("SELECT count() AS n FROM works GROUP ALL").execute()
+    assert log == [(0, "enter", 900), (1, "enter", 900), (1, "query"), (1, "exit", 900), (0, "exit", 900)]
+    assert cx._verify_s is None and cx._verify_cms == []
+    # two reconnects: the scopes end in reverse order of entry and none is left behind
+    log.clear()
+    conns = iter([Conn(0, False), Conn(1, False), Conn(2, False)])
+    cx = surreal_common.ReconnectingClient(lambda: next(conns))
+    with surreal_common.verify_timeout(cx, 900):
+        cx.reconnect()
+        cx.reconnect()
+    assert log == [(0, "enter", 900), (1, "enter", 900), (2, "enter", 900), (2, "exit", 900), (1, "exit", 900), (0, "exit", 900)]
+    assert cx._verify_s is None and cx._verify_cms == []
+
+
 def test_index_plan_names_the_indexes_of_the_registered_predicates():
     plan = " ".join(ds.DocSurreal().index_plan())
     for needle in ("type, publication_year, cited_by_count", "FIELDS cited_by_count", "open_access.oa_status, publication_year", "ids.doi", "topics[*].id", "starts_with"):

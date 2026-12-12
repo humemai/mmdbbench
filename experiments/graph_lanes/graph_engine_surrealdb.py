@@ -44,6 +44,7 @@ import bounded_class as bc  # noqa: E402
 import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
 import document_engine_surrealdb as _doc_surreal  # noqa: E402
+import surreal_common  # noqa: E402
 import table_engines as tl  # noqa: E402
 
 NS, DBNAME = "bench", "graph"      # the embedded arm; the served arm uses the namespace and database of the document lanes' container helper
@@ -167,7 +168,8 @@ class SurrealGraphMixin:
     def counts(self):
         out = {}
         for t in data.TABLES:
-            r = self._last(f"SELECT count() AS n FROM {t} GROUP ALL")
+            with surreal_common.verify_timeout(self.cx):   # the load's check, not a measured query: not the client's 30 s
+                r = self._last(f"SELECT count() AS n FROM {t} GROUP ALL")
             out[t] = int(r[0]["n"]) if r else 0
         return out
 

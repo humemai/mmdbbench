@@ -276,6 +276,7 @@ def run_life(
             else:
                 raise RuntimeError(f"operation {nxt} failed: {rep}")
             t_kill = time.perf_counter()
+            pre_sample = _diag_sql(box) if box is not None and os.environ.get("LIFE_DIAG_DIR") else None
             if box is not None:
                 box.kill()  # the fault: SIGKILL of the container, from outside
             w.kill9()
@@ -349,6 +350,8 @@ def run_life(
                     rep = w.call({"cmd": "set_ledger", "a": a_p, "b": data.LEDGER_TOTAL - a_p}, 300)
                     if not rep.get("ok"):
                         raise RuntimeError(f"the ledger could not be restored after the tear: {rep.get('error')}")
+            if os.environ.get("LIFE_DIAG_DIR"):
+                _diag_write(row, model, ops, st, state_of(st), acked, issued, ack_t, t_kill, pre_sample, _diag_sql(box) if box is not None else None)
             out.append(row)
             log(
                 f"kill {row['kill']} {kp.window} op {nxt} {landed}: prefix {p} lost {inv['invariants']['INV2']['lost_writes']} failures {row['failures']}"
@@ -377,6 +380,63 @@ def run_life(
             if box is not None:
                 box.remove()  # whatever the worker teardown did, the container goes
             log_.close()
+
+
+def _diag_sql(box):
+    """Diagnostics for humemai/mmdbbench#657 only: the translog and sequence-number stats of the two tables, read over CrateDB's HTTP endpoint (None for another engine or on any error)."""
+    import urllib.request
+
+    try:
+        body = json.dumps(
+            {"stmt": "SELECT table_name, translog_stats, seq_no_stats, num_docs FROM sys.shards WHERE table_name IN ('cases', 'ledger')"}
+        ).encode()
+        req = urllib.request.Request(f"http://{box.endpoint}/_sql", data=body, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=1.0) as r:
+            return {"wall": time.time(), "rows": json.loads(r.read()).get("rows")}
+    except Exception as e:  # diagnostics never fail a run
+        return {"wall": time.time(), "error": f"{type(e).__name__}: {e}"}
+
+
+def _diag_write(row, model, ops, st, state, acked, issued, ack_t, t_kill, pre, post):
+    """Diagnostics for #657: per kill, the operations of the last 2 s with their acknowledgement age, what of each operation is present after the restart, the ids lost and returned. Written as JSON."""
+    try:
+        def eff_status(j):
+            eff = model.effect(j)
+            if not eff:
+                return "no effect"
+            have = sum(1 for i, v in eff.items() if (state.get(i) == v if v is not None else i not in state))
+            return "present" if have == len(eff) else ("absent" if have == 0 else f"partly {have}/{len(eff)}")
+
+        def brief(j):
+            o = ops[j]
+            return {k: o[k] for k in ("n", "k", "id", "lo", "hi", "ver", "cutoff") if k in o}
+
+        lo = max(0, min(acked, issued) - 80)
+        last = []
+        for j in range(lo, issued):
+            age = (t_kill - ack_t[j]) * 1000.0 if j in ack_t else None
+            last.append({**brief(j), "age_ms": age, "acked": j in ack_t, "after_restart": eff_status(j)})
+        last = [x for x in last if x["age_ms"] is None or x["age_ms"] <= 2500 or x["after_restart"] != "present"]
+        want_a, want_i = model.after(acked), dict(model.after(issued))
+        want_a = {i: v for i, v in model.after(acked).items()}
+        missing = sorted(i for i in want_a if i not in state)
+        extra = sorted(i for i in state if i not in want_a)
+        stale = sorted(i for i, v in want_a.items() if i in state and state[i] != v)
+        rec = {
+            "kill": row["kill"], "window": row["window"], "op_no": row["op_no"], "op_kind": row["op_kind"], "landed": row["landed"],
+            "acked": acked, "issued": issued, "prefix": row.get("diagnosis", {}).get("prefix"), "failures": row.get("failures"),
+            "inv2": row["invariants"].get("INV2"), "inv5": row["invariants"].get("INV5"), "kill_wall": time.time(),
+            "pre_kill_sample": pre, "post_restart_sample": post,
+            "missing": {"n": len(missing), "ids": missing[:60]}, "extra": {"n": len(extra), "ids": extra[:60]},
+            "stale": {"n": len(stale), "ids": stale[:60]}, "ops_last": last,
+            "returned_deleted": [i for i in extra if i not in want_i][:60],
+        }
+        d = os.environ["LIFE_DIAG_DIR"]
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, f"kill-{os.getpid()}-{row['kill']}-{int(time.time()*1000)}.json"), "w") as fh:
+            json.dump(rec, fh, indent=1, default=str)
+    except Exception as e:  # diagnostics never fail a run
+        print(f"[diag657] {type(e).__name__}: {e}", file=sys.stderr, flush=True)
 
 
 def check_failed_open(opened):

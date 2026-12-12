@@ -680,6 +680,15 @@ def inv3_finding_failures(klass, inv5_rule):
     return {"INV2", "INV3"} | ({"INV5"} if not inv5_rule else set())
 
 
+def is_inv3_finding(r, klass):
+    """True when the failed invariants of a kill cell are a registered INV3 finding, judged per kill (the row's `failures` merges the kills): a kill that fails INV3 may carry only
+    what `inv3_finding_failures` allows, as collateral of its own cut, and a kill that fails anything else (an INV2 loss of an earlier kill with a valid prefix, say) is not a
+    finding. At least one kill fails INV3. A row with no kill rows is judged as one kill by its own `failures`."""
+    per_kill = [set(kl.get("failures") or []) for kl in r.get("kills") or []] or [set(r.get("failures") or [])]
+    allowed = inv3_finding_failures(klass, r.get("inv5_rule"))
+    return any("INV3" in f for f in per_kill) and all(not f or ("INV3" in f and f <= allowed) for f in per_kill)
+
+
 def judge_lifecycle(rows, backends, classes_of):
     """(problems, declared) of the smoke rows of the lifecycle lane. A cell passes when it ended `answered` (the whole schedule applied and the state equal to the model; for the
     kill workload every kill recovered with no invariant failed and the life completed) with the settings of its class read back. `classes_of(engine)` is the registry's list of the
@@ -702,8 +711,7 @@ def judge_lifecycle(rows, backends, classes_of):
             if (
                 r.get("transaction")
                 and r.get("outcome") == "wrong"
-                and "INV3" in (r.get("failures") or [])
-                and set(r.get("failures")) <= inv3_finding_failures(k, r.get("inv5_rule"))
+                and is_inv3_finding(r, k)
                 and not r.get("completed")
                 and r.get("settings_ok") is True
                 and all(

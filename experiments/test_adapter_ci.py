@@ -383,8 +383,17 @@ def test_judge_lifecycle_passes_answered_cells_and_names_every_other_outcome():
             [*cr, finding(failures=fails, inv5_rule="2026-12-12")], ["cratedb"], only_bounded
         )
         assert problems == [] and len(declared) == 1 and declared[0][1].startswith("finding: ")
+    # per kill: INV2 beside INV3 on the same kill is collateral, whatever the other kills did without failing
+    ok_kills = [{"failures": []}, {"failures": ["INV2", "INV3"], "settings_ok": True}]
+    problems, declared = ci.judge_lifecycle(
+        [*cr, finding(failures=["INV2", "INV3"], kills=ok_kills)], ["cratedb"], only_bounded
+    )
+    assert problems == [] and len(declared) == 1
     # an unregistered violation still fails: another invariant, no INV3, an engine with a transaction, or a wrong setting
     for kw in (
+        # the merged set looks like a finding, but kill 1 lost acknowledged writes out of window with a valid prefix (INV2 alone): a real loss
+        {"failures": ["INV2", "INV3"], "kills": [{"failures": ["INV2"]}, {"failures": ["INV3"]}]},
+        {"failures": ["INV2", "INV3"], "kills": [{"failures": []}, {"failures": ["INV2"]}, {"failures": ["INV3"]}]},
         {"failures": ["INV1", "INV3"]},
         {"failures": ["INV3", "INV4"]},
         {"failures": ["INV2"]},
@@ -397,7 +406,7 @@ def test_judge_lifecycle_passes_answered_cells_and_names_every_other_outcome():
         {"failures": ["INV3"], "settings_ok": False},
         {
             "failures": ["INV2", "INV3"],
-            "kills": [{"settings_ok": True}, {"settings_ok": False}],
+            "kills": [{"settings_ok": True}, {"settings_ok": False, "failures": ["INV2", "INV3"]}],
         },  # a restart read back another setting
     ):
         assert len(ci.judge_lifecycle([*cr, finding(**kw)], ["cratedb"], only_bounded)[0]) == 1, kw

@@ -99,7 +99,7 @@ def test_every_docker_run_in_the_harness_carries_the_job_label():
 
 # shell scripts: a `docker run` / `docker create` command (not a comment, not a quoted message) takes the expansion that vanishes when HUMEMOPS_JOB is unset
 SH_LABEL = '${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"}'
-_SH_SITE = re.compile(r'(?:^|[=(] ?|\$\()docker (?:run|create)(?= |$)', re.M)
+_SH_SITE = re.compile(r'(?:^[ \t]*|[=(] ?|\$\()docker (?:run|create)(?= |$)', re.M)  # a command start, indented or not
 # the generators are format strings: their braces are doubled
 _GEN_LABEL = SH_LABEL.replace("{", "{{").replace("}", "}}")
 MIN_SH_SITES = 15
@@ -118,6 +118,20 @@ def _census(paths, label):
             if not text[m.end():m.end() + len(label) + 2].lstrip().startswith(label):
                 bare.append(f"{p.relative_to(HERE).as_posix()}:{text.count(chr(10), 0, m.start()) + 1}")
     return sites, bare
+
+
+def test_the_shell_census_sees_every_command_form(tmp_path):
+    f = tmp_path / "forms.sh"
+    f.write_text("\n".join([
+        "docker run --rm x",                     # a bare command
+        "    docker run --rm x",                 # indented (inside a function or an if)
+        "\tdocker create x",                     # tab-indented
+        "cid=$(docker run -d x)",                # command substitution
+        "  # docker run in a comment",           # a comment: not a site
+        'echo "then call docker run yourself"',  # a quoted message: not a site
+    ]) + "\n")
+    found = [line for line in f.read_text().splitlines() if _SH_SITE.search(line) and not line.lstrip().startswith("#")]  # _census skips comments the same way
+    assert len(found) == 4, found
 
 
 def test_every_docker_run_in_the_shell_scripts_carries_the_job_label():

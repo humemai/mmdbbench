@@ -142,15 +142,22 @@ def need_mb(cfg, peak_mb):
     return int(math.ceil(peak_mb)) + cfg.margin_mb
 
 
-def split_by_peak(cells, peaks_mb, cfg):
-    """(queued, solo_only): a cell without a measured peak, or one whose need exceeds the whole budget, stays solo and is never queued."""
+def charge_mb(cfg, peak_mb, weight=1):
+    """What a run takes from the budget: its need once per memory-limited consumer (`weight`: 2 for a served cell, whose client scope and server container
+    each get the need as their limit, #678)."""
+    return need_mb(cfg, peak_mb) * weight
+
+
+def split_by_peak(cells, peaks_mb, cfg, weights=None):
+    """(queued, solo_only): a cell without a measured peak, or one whose charge exceeds the whole budget, stays solo and is never queued."""
+    weights = weights or {}
     queued, solo_only = [], {}
     for c in cells:
         p = peaks_mb.get(c)
         if p is None:
             solo_only[c] = "no measured solo peak"
-        elif need_mb(cfg, p) > cfg.budget_mb:
-            solo_only[c] = f"need {need_mb(cfg, p)} MiB is above the budget {cfg.budget_mb} MiB"
+        elif charge_mb(cfg, p, weights.get(c, 1)) > cfg.budget_mb:
+            solo_only[c] = f"need {charge_mb(cfg, p, weights.get(c, 1))} MiB is above the budget {cfg.budget_mb} MiB"
         else:
             queued.append(c)
     return queued, solo_only
@@ -419,8 +426,9 @@ def run_queue(
     log=print,
     have=None,
     throttle_read=None,
+    weights=None,
 ):
-    """Run the queue. `start(job, cpus, need_mb) -> proc` starts a run pinned to `cpus` (proc has `.poll()`, None while running, and `.kill()`);
+    """Run the queue. `weights` {cell: n} (default 1): a cell with n memory-limited consumers is charged n times its need against the budget (`charge_mb`). `start(job, cpus, need_mb) -> proc` starts a run pinned to `cpus` (proc has `.poll()`, None while running, and `.kill()`);
     `finish(job, proc, rec) -> reason or None` reads the run's row after it ended, where rec holds t0, t1, worker, cpus, need_mb, overlaps,
     busy_fraction and `window(a, b)`, which gives (overlaps, busy_fraction) within a window such as the timed section of the run. `finish` returns the
     final reason (None = valid); how busy the workers were is recorded, never a reason. `throttle_read() -> ms or None` (e.g. `sysfs_throttle_ms`) is the
@@ -430,10 +438,11 @@ def run_queue(
     `needed`, the runs never started, {cell: [reasons]} of the cells broken by `MAX_OWN_INVALID` runs invalid for their own reason, {cell: reason} of
     the cells the pass gave up on (`MAX_STALL` blocks without progress), and the jobs of the top-up blocks (see the top)."""
     needed = queue["needed"]
+    weights = weights or {}
     for j in queue["jobs"]:
-        if need_mb(cfg, peaks_mb[j["cell"]]) > cfg.budget_mb:
+        if charge_mb(cfg, peaks_mb[j["cell"]], weights.get(j["cell"], 1)) > cfg.budget_mb:
             raise QueueError(
-                f"{j['cell']}: need {need_mb(cfg, peaks_mb[j['cell']])} MiB is above the budget {cfg.budget_mb} MiB; it stays solo"
+                f"{j['cell']}: need {charge_mb(cfg, peaks_mb[j['cell']], weights.get(j['cell'], 1))} MiB is above the budget {cfg.budget_mb} MiB; it stays solo"
             )
     pending = list(queue["jobs"])
     running = {}  # worker index -> (job, proc, rec)
@@ -455,7 +464,7 @@ def run_queue(
         return c not in broken and c not in stopped
 
     def used():
-        return sum(r["need_mb"] for _, _, r in running.values())
+        return sum(r["charge_mb"] for _, _, r in running.values())
 
     def complete():
         return all(valid[c] >= n for c, n in needed.items() if active(c))
@@ -538,7 +547,7 @@ def run_queue(
             for j in pending:
                 if j["cell"] in running_cells:
                     continue
-                if need_mb(cfg, peaks_mb[j["cell"]]) + used() > cfg.budget_mb:
+                if charge_mb(cfg, peaks_mb[j["cell"]], weights.get(j["cell"], 1)) + used() > cfg.budget_mb:
                     continue
                 pick = j
                 break
@@ -554,6 +563,7 @@ def run_queue(
                 "worker": w,
                 "cpus": cfg.workers[w],
                 "need_mb": need,
+                "charge_mb": need * weights.get(pick["cell"], 1),
                 "t0": clock(),
                 "t1": None,
                 "extra": valid[pick["cell"]] >= needed[pick["cell"]],

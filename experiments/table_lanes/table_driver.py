@@ -328,11 +328,23 @@ def have_valid(ctx, cells, mixed_pass=None):
     return out
 
 
+def client_scoped(ctx):
+    """True when client runs get a memory-limited scope of their own (`systemd-run` present and no `--no-cgroup`)."""
+    return bool(shutil.which("systemd-run")) and not ctx.get("no_cgroup")
+
+
+def queue_weights(ctx, cells_by_id):
+    """{cell: 2} for a served cell: its client scope and its server container each get the run's need as a memory limit, so the queue charges it twice (#678).
+    The names of the served backends come from the context (`mkctx` reads them from the engines; the driver imports none). Other cells are charged once."""
+    served = set(ctx.get("served_backends") or ())
+    return {c: 2 for c, cell in cells_by_id.items() if cell["backend"] in served}
+
+
 def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_extra=None, log=print):
     """The `start` and `finish` of `shared_queue.run_queue` over the `Run`s of one lane. Every parallel row carries its worker, its overlaps (the runs that
     overlapped it and for how long), `busy_fraction` (the share of the run in which all workers were busy, recorded and never a validity rule) and the
     memory need it was admitted with. `row_extra` is merged into every row (a mixed pass names the modality there). The job's `cell` is the lane's own cell id."""
-    cgroup = bool(shutil.which("systemd-run")) and not ctx.get("no_cgroup")
+    cgroup = client_scoped(ctx)
     if not cgroup:
         log("no systemd-run (or --no-cgroup): the runs get no cgroup limit; rows say cgroup_limit_mb null")
     claim = ctx["claim_cpus"]
@@ -388,7 +400,7 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
             if (
                 reason
                 and peaks[job["cell"]] < schedule["peaks_mb"][job["cell"]]
-                and breached_cap(dict(row, valid=False))
+                and breached_cap(dict(row, valid=False, invalid_reason=reason))
             ):  # the child's own `valid` is not the decision: `reason` is
                 reason = f"{sq.OVER_CAP_PREFIX}: {reason}"  # the first, smaller cap of a two-step calibration: no repeat at this cap (#676)
         record(ctx, row, reason)
@@ -416,6 +428,7 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print, calibration=Fa
         log=log,
         have=have,
         throttle_read=sq.sysfs_throttle_ms,
+        weights=queue_weights(ctx, cells_by_id),
     )
 
 
@@ -444,6 +457,10 @@ def timed_needs(schedule, peaks):
     return out
 
 
+HOST_REASONS = (
+    "foreign",
+    sq.THROTTLE_PREFIX,
+)  # invalid reasons that name the host (`judge`: foreign CPU, foreign container; the throttle bound), never memory
 BREACH_FRACTION = 0.95  # a run whose cgroup peak reached this share of its memory limit hit the cap
 
 
@@ -458,6 +475,8 @@ def breached_cap(row):
     err = str(row.get("error") or "")
     if str(row.get("invalid_reason")).endswith("no row") and ("child exit -9" in err or "child exit 137" in err):
         return True
+    if str(row.get("invalid_reason") or "").startswith(HOST_REASONS):
+        return False  # the host's load or heat made the run invalid, not memory: a peak near the limit is no evidence (#678)
     peak, limit = row.get("cgroup_peak_mib"), row.get("cgroup_limit_mb")
     return bool(peak and limit and peak >= BREACH_FRACTION * limit)
 
@@ -517,7 +536,20 @@ def calibrate(ctx, cfg, schedule, cbid, log=print):
         log("calibration: every cell has a peak, nothing to calibrate")
         return peaks
     full = {c: schedule["peaks_mb"][c] for c in todo}
+    weights = queue_weights(ctx, cbid)
+    too_big = sorted(c for c in todo if sq.charge_mb(cfg, full[c], weights.get(c, 1)) > cfg.budget_mb)
+    if too_big:  # a breach of the first cap would otherwise find this after the first stage ran, and its peaks would not be committed (#678)
+        raise SystemExit(
+            f"CALIBRATION_BUDGET: the calibration at the lane cap needs more than the budget of {cfg.budget_mb} MiB for {too_big[:5]} "
+            f"(e.g. {sq.charge_mb(cfg, full[too_big[0]], weights.get(too_big[0], 1))} MiB with the margin); raise --budget-gb or lower the cap"
+        )
     first = schedule.get("calibration_first_mb")
+    if first and not client_scoped(ctx):
+        log(
+            "calibration: no systemd-run (or --no-cgroup), so the client runs have no memory limit and the first cap cannot protect the budget; "
+            "calibrating at the lane cap"
+        )
+        first = None
     res = {}
     if first:
         small = {c: min(float(first), full[c]) for c in todo}
@@ -579,7 +611,9 @@ def parallel_pass(ctx, schedule, cells, log=print):
     if schedule.get("aa") and schedule["aa"]["cell"] in cbid:
         cbid[schedule["aa"]["copy"]] = cbid[schedule["aa"]["cell"]]
     peaks = timed_needs(schedule, calibrate(ctx, cfg, schedule, cbid, log))
-    queued, solo_only = sq.split_by_peak([c for c in schedule["needed"] if c in cbid], peaks, cfg)
+    queued, solo_only = sq.split_by_peak(
+        [c for c in schedule["needed"] if c in cbid], peaks, cfg, queue_weights(ctx, cbid)
+    )
     solo_only = dict(schedule.get("solo_only", {}), **solo_only)
     wall = {c: v["wall"] for c, v in schedule["cells"].items()}
     queue = sq.build_queue(

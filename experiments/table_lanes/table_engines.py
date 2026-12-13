@@ -605,6 +605,8 @@ class PostgresEngine(Engine):
                 "run",
                 *JOB_LABEL,
                 "--rm",
+                "--memory",
+                docker_memory(self.mem_gb),
                 "--label",
                 LABEL,
                 "--label",

@@ -239,6 +239,8 @@ class CrateEngine(tl.Engine):
                 "run",
                 *tl.JOB_LABEL,
                 "--rm",
+                "--memory",
+                tl.docker_memory(self.mem_gb),
                 "--label",
                 tl.LABEL,
                 "--label",

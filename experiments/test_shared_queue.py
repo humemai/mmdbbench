@@ -695,3 +695,28 @@ def test_a_test_can_opt_out_of_the_throttle_counter_stub(tmp_path):
     cpu.mkdir(parents=True)
     (cpu / "package_throttle_total_time_ms").write_text("126544")
     assert sq.sysfs_throttle_ms.__name__ == "sysfs_throttle_ms" and sq.sysfs_throttle_ms(str(tmp_path)) == 126544
+
+
+def test_a_cell_with_two_memory_limited_consumers_is_charged_twice_against_the_budget():
+    """A served cell's client scope and server container each get the need as a limit (#678): weight 2 charges both."""
+    c = cfg(3, budget=1000, margin=100)
+    cells = ["a", "b", "c"]
+    q = sq.build_queue(cells, 3, needed=1, seed=1, spares=0)
+    peaks = {x: 200 for x in cells}  # a need of 300 each: three fit side by side at weight 1, two at weight 2
+    clk, live, most = Clock(), [], [0]
+
+    def start(job, cpus, need):
+        live.append(FakeProc(clk, 1.0))
+        most[0] = max(most[0], sum(1 for p in live if p.poll() is None))
+        return live[-1]
+
+    sq.run_queue(c, q, peaks, start, lambda *a: None, clock=clk.now, sleep=clk.sleep, poll_s=0.01, log=lambda *_: None)
+    assert most[0] == 3
+    live.clear()
+    most[0] = 0
+    out = sq.run_queue(
+        c, q, peaks, start, lambda *a: None, clock=clk.now, sleep=clk.sleep, poll_s=0.01, log=lambda *_: None,
+        weights={x: 2 for x in cells},
+    )  # fmt: skip
+    assert most[0] == 1 and all(r["charge_mb"] == 600 and r["need_mb"] == 300 for r in out["records"])
+    assert sq.split_by_peak(cells, {"a": 200, "b": 450, "c": 100}, c, {"a": 2, "b": 2})[1].keys() == {"b"}

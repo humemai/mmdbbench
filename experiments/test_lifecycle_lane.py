@@ -1593,3 +1593,12 @@ def test_inv6_after_a_kill_checks_the_search_against_the_state_the_engine_holds(
         type("F", (), {"call": lambda self, m, t: {"ok": False, "error": "boom"}})(), state, p
     )  # a failed search is an INV6 failure, not an exception that drops the kill rows
     assert failed["ok"] is False and "boom" in failed["error"]
+
+
+def test_the_lifecycle_plan_has_no_first_calibration_cap():
+    """A kill cell recovers in an inner container whose out-of-memory kill the breach check cannot see, so a first-cap OOM there would be recorded as a wrong
+    answer; this lane calibrates at the fallback cap only, and its plan refuses the flag (#676)."""
+    base = ["plan", "--work", "w", "--data-root", "d"]
+    assert lifecycle_cli.parser().parse_args(base).cmd == "plan"
+    with pytest.raises(SystemExit):
+        lifecycle_cli.parser().parse_args(base + ["--calibration-first-gb", "8"])

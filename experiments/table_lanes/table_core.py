@@ -513,7 +513,13 @@ def plan_stats(solo, cell_ids, peak_fallback_gb=None):
 
 def calibration_first_mb(gb):
     """The first calibration cap in MiB from `--calibration-first-gb`, None when it is not given (humemai/mmdbbench#676)."""
-    return int(round(gb * 1024)) if gb else None
+    if gb is None:
+        return None
+    if gb <= 0:
+        raise SystemExit(
+            f"--calibration-first-gb must be above 0 GiB, got {gb}: a cap of 0 or less would reserve nothing in the queue (#678)"
+        )
+    return int(round(gb * 1024))
 
 
 def calibration_first_kwargs(gb):

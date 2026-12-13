@@ -2255,3 +2255,11 @@ def test_humemdb_transactions_are_real(tmp_path):
     c.exec("INSERT INTO t VALUES (2)")
     c.rollback()
     assert c.fetch("SELECT a FROM t") == [(1,)]
+
+
+@pytest.mark.parametrize("gb", [0, -1, -0.5])
+def test_a_first_cap_of_zero_or_less_is_refused_before_the_schedule_is_written(gb):
+    """A nonpositive first cap would reserve nothing in the queue and admit every worker (#678)."""
+    with pytest.raises(SystemExit, match="above 0 GiB"):
+        core.calibration_first_mb(gb)
+    assert core.calibration_first_mb(None) is None and core.calibration_first_mb(8) == 8192

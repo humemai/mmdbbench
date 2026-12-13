@@ -2308,7 +2308,7 @@ def test_a_fallback_block_that_cannot_fit_the_budget_is_refused_before_any_run(t
     assert not os.path.exists(tmp_path / "rows.jsonl") and not clock.procs
 
 
-def test_a_served_cell_is_charged_twice_and_the_first_cap_block_packs_fewer_of_them(tmp_path, monkeypatch):
+def test_served_cells_at_the_first_cap_pack_two_at_a_time_where_unserved_pack_five(tmp_path, monkeypatch):
     ctx, _, cs = _queue_study(tmp_path, 6)
     cs = [dict(c, backend="postgresql") for c in cs]
     assert driver.queue_weights(dict(ctx, served_backends=["postgresql"]), {core.cell_id(c): c for c in cs}) == {
@@ -2318,14 +2318,35 @@ def test_a_served_cell_is_charged_twice_and_the_first_cap_block_packs_fewer_of_t
     sched = _cap_schedule(cs, 8)
     clock = _FakeClock()
     _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
-    ctx = dict(
-        _cap_ctx(ctx),
-        served_backends=["postgresql"],
-        queue={"workers": "0-1/2-3/4-5/6-7/8-9/10-11", "budget_gb": 64, "margin_mb": 1024},
-    )
+    ctx = dict(_cap_ctx(ctx), served_backends=["postgresql"])
     driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None)
     rows = [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]
-    assert len(rows) == 6 and _max_overlap(rows) == 3  # 64 GiB budget, 2 x (8 + 1) GiB each: three at once, not six
+    assert len(rows) == 6 and _max_overlap(rows) == 2  # 45 GiB budget, 2 x (8 + 1) = 18 GiB each: two at once, not five
+
+
+def test_a_served_fallback_calibration_at_24_gib_runs_alone_in_a_45_gib_budget(tmp_path, monkeypatch):
+    ctx, _, cs = _queue_study(tmp_path, 3)
+    cs = [dict(c, backend="postgresql") for c in cs]
+    sched = _cap_schedule(cs, None)
+    clock = _FakeClock()
+    _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
+    ctx = dict(_cap_ctx(ctx), served_backends=["postgresql"])
+    driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None)
+    rows = [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]
+    assert len(rows) == 3 and {r["peak_mb"] for r in rows} == {24 * 1024.0} and _max_overlap(rows) == 1
+
+
+def test_a_timed_served_cell_is_charged_once(tmp_path, monkeypatch):
+    ctx, sched, cs = _queue_study(tmp_path, 3)
+    ctx = dict(ctx, served_backends=["duckdb"])
+    seen = {}
+    monkeypatch.setattr(driver.sq, "run_queue", lambda *a, **k: seen.update(k) or {})
+    cfg = driver.queue_config(ctx)
+    cbid = {core.cell_id(c): c for c in cs}
+    driver.queue_pass(ctx, cfg, {"needed": {}}, sched, cbid, log=lambda *_: None)
+    assert seen["weights"] is None
+    driver.queue_pass(ctx, cfg, {"needed": {}}, sched, cbid, log=lambda *_: None, calibration=True)
+    assert seen["weights"] == {c: 2 for c in cbid}
 
 
 def test_every_volume_clone_helper_container_runs_under_the_runs_memory_limit():

@@ -143,21 +143,20 @@ def need_mb(cfg, peak_mb):
 
 
 def charge_mb(cfg, peak_mb, weight=1):
-    """What a run takes from the budget: its need once per memory-limited consumer (`weight`: 2 for a served cell, whose client scope and server container
-    each get the need as their limit, #678)."""
-    return need_mb(cfg, peak_mb) * weight
+    """What a run takes from the budget: its need once per memory-limited consumer (`weight`: 2 for a served cell in a calibration block, whose client scope and
+    server container can each reach the cap, #678), never above the budget: a run charged the whole budget runs alone."""
+    return min(need_mb(cfg, peak_mb) * weight, cfg.budget_mb)
 
 
-def split_by_peak(cells, peaks_mb, cfg, weights=None):
-    """(queued, solo_only): a cell without a measured peak, or one whose charge exceeds the whole budget, stays solo and is never queued."""
-    weights = weights or {}
+def split_by_peak(cells, peaks_mb, cfg):
+    """(queued, solo_only): a cell without a measured peak, or one whose need exceeds the whole budget, stays solo and is never queued."""
     queued, solo_only = [], {}
     for c in cells:
         p = peaks_mb.get(c)
         if p is None:
             solo_only[c] = "no measured solo peak"
-        elif charge_mb(cfg, p, weights.get(c, 1)) > cfg.budget_mb:
-            solo_only[c] = f"need {charge_mb(cfg, p, weights.get(c, 1))} MiB is above the budget {cfg.budget_mb} MiB"
+        elif need_mb(cfg, p) > cfg.budget_mb:
+            solo_only[c] = f"need {need_mb(cfg, p)} MiB is above the budget {cfg.budget_mb} MiB"
         else:
             queued.append(c)
     return queued, solo_only
@@ -440,9 +439,9 @@ def run_queue(
     needed = queue["needed"]
     weights = weights or {}
     for j in queue["jobs"]:
-        if charge_mb(cfg, peaks_mb[j["cell"]], weights.get(j["cell"], 1)) > cfg.budget_mb:
+        if need_mb(cfg, peaks_mb[j["cell"]]) > cfg.budget_mb:
             raise QueueError(
-                f"{j['cell']}: need {charge_mb(cfg, peaks_mb[j['cell']], weights.get(j['cell'], 1))} MiB is above the budget {cfg.budget_mb} MiB; it stays solo"
+                f"{j['cell']}: need {need_mb(cfg, peaks_mb[j['cell']])} MiB is above the budget {cfg.budget_mb} MiB; it stays solo"
             )
     pending = list(queue["jobs"])
     running = {}  # worker index -> (job, proc, rec)
@@ -563,7 +562,7 @@ def run_queue(
                 "worker": w,
                 "cpus": cfg.workers[w],
                 "need_mb": need,
-                "charge_mb": need * weights.get(pick["cell"], 1),
+                "charge_mb": charge_mb(cfg, peaks_mb[pick["cell"]], weights.get(pick["cell"], 1)),
                 "t0": clock(),
                 "t1": None,
                 "extra": valid[pick["cell"]] >= needed[pick["cell"]],

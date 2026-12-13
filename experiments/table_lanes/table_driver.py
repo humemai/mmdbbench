@@ -334,7 +334,8 @@ def client_scoped(ctx):
 
 
 def queue_weights(ctx, cells_by_id):
-    """{cell: 2} for a served cell: its client scope and its server container each get the run's need as a memory limit, so the queue charges it twice (#678).
+    """{cell: 2} for a served cell in a calibration block: its client scope and its server container can each reach the cap, so the queue charges it twice (#678). A learned peak already
+    sums both (`run_peak_mib`), so the timed queue charges once.
     The names of the served backends come from the context (`mkctx` reads them from the engines; the driver imports none). Other cells are charged once."""
     served = set(ctx.get("served_backends") or ())
     return {c: 2 for c, cell in cells_by_id.items() if cell["backend"] in served}
@@ -428,7 +429,7 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print, calibration=Fa
         log=log,
         have=have,
         throttle_read=sq.sysfs_throttle_ms,
-        weights=queue_weights(ctx, cells_by_id),
+        weights=queue_weights(ctx, cells_by_id) if calibration else None,
     )
 
 
@@ -536,12 +537,11 @@ def calibrate(ctx, cfg, schedule, cbid, log=print):
         log("calibration: every cell has a peak, nothing to calibrate")
         return peaks
     full = {c: schedule["peaks_mb"][c] for c in todo}
-    weights = queue_weights(ctx, cbid)
-    too_big = sorted(c for c in todo if sq.charge_mb(cfg, full[c], weights.get(c, 1)) > cfg.budget_mb)
+    too_big = sorted(c for c in todo if sq.need_mb(cfg, full[c]) > cfg.budget_mb)
     if too_big:  # a breach of the first cap would otherwise find this after the first stage ran, and its peaks would not be committed (#678)
         raise SystemExit(
             f"CALIBRATION_BUDGET: the calibration at the lane cap needs more than the budget of {cfg.budget_mb} MiB for {too_big[:5]} "
-            f"(e.g. {sq.charge_mb(cfg, full[too_big[0]], weights.get(too_big[0], 1))} MiB with the margin); raise --budget-gb or lower the cap"
+            f"(e.g. {sq.need_mb(cfg, full[too_big[0]])} MiB with the margin); raise --budget-gb or lower the cap"
         )
     first = schedule.get("calibration_first_mb")
     if first and not client_scoped(ctx):
@@ -611,9 +611,7 @@ def parallel_pass(ctx, schedule, cells, log=print):
     if schedule.get("aa") and schedule["aa"]["cell"] in cbid:
         cbid[schedule["aa"]["copy"]] = cbid[schedule["aa"]["cell"]]
     peaks = timed_needs(schedule, calibrate(ctx, cfg, schedule, cbid, log))
-    queued, solo_only = sq.split_by_peak(
-        [c for c in schedule["needed"] if c in cbid], peaks, cfg, queue_weights(ctx, cbid)
-    )
+    queued, solo_only = sq.split_by_peak([c for c in schedule["needed"] if c in cbid], peaks, cfg)
     solo_only = dict(schedule.get("solo_only", {}), **solo_only)
     wall = {c: v["wall"] for c, v in schedule["cells"].items()}
     queue = sq.build_queue(

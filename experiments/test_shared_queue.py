@@ -719,4 +719,12 @@ def test_a_cell_with_two_memory_limited_consumers_is_charged_twice_against_the_b
         weights={x: 2 for x in cells},
     )  # fmt: skip
     assert most[0] == 1 and all(r["charge_mb"] == 600 and r["need_mb"] == 300 for r in out["records"])
-    assert sq.split_by_peak(cells, {"a": 200, "b": 450, "c": 100}, c, {"a": 2, "b": 2})[1].keys() == {"b"}
+    # the charge is clamped to the budget: a run whose weighted need is above it is admitted when nothing else runs
+    live.clear()
+    most[0] = 0
+    out = sq.run_queue(
+        c, q, {x: 450 for x in cells}, start, lambda *a: None, clock=clk.now, sleep=clk.sleep, poll_s=0.01, log=lambda *_: None,
+        weights={x: 2 for x in cells},
+    )  # fmt: skip
+    assert most[0] == 1 and all(r["charge_mb"] == 1000 and r["need_mb"] == 550 for r in out["records"])
+    assert sq.split_by_peak(cells, {"a": 200, "b": 950, "c": 100}, c)[1].keys() == {"b"}  # the need itself, unweighted

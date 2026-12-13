@@ -1,0 +1,12 @@
+== e-neighbour en 2026-12-12T20:15:43Z host laptop cpus 0-15 cpu all memory_gb 24
+inputs present and checked
+sqlite: 1000000 records, 0 wrong, digest equal
+duckdb 2.0.1
+cell {"backend": "sqlite", "lane": "key_value", "scale": "ycsb_small", "workload": "C.1clients", "durability_class": "-"}
+selftest ok
+18 blocks: B01:QUIET B02:LOADED_E B03:LOADED_LPE B04:LOADED_LPE B05:LOADED_E B06:QUIET B07:QUIET B08:LOADED_E B09:LOADED_LPE B10:LOADED_LPE B11:LOADED_E B12:QUIET B13:QUIET B14:LOADED_E B15:LOADED_LPE B16:LOADED_LPE B17:LOADED_E B18:QUIET
+05:18:23 block B10 LOADED_LPE (4 copies at once)
+05:21:05   valid=True run times s: 147.9, 146.0, 147.4, 148.2; E busy share 1.00, neighbour cpu s 604
+05:21:25 block B11 LOADED_E (4 copies at once)
+05:24:08   valid=True run times s: 148.8, 147.0, 149.3, 148.9; E busy share 0.52, neighbour cpu s 608
+05:24:28 block B12 QUIET (4 copies at once)

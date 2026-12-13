@@ -50,7 +50,7 @@ env:
 jobs:
   plan:
     name: plan
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
       mode: ${{ steps.p.outputs.mode }}
@@ -102,7 +102,7 @@ jobs:
     name: prepare ${{ matrix.dataset }}
     needs: [plan]
     if: ${{ needs.plan.outputs.mode == 'full' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -146,7 +146,7 @@ jobs:
     name: ${{ matrix.cell.name }}.${{ matrix.rep }}
     needs: [plan, prep]
     if: ${{ needs.plan.outputs.mode == 'full' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -215,7 +215,7 @@ jobs:
     name: report
     needs: [plan, cell]
     if: ${{ always() && needs.plan.outputs.mode == 'full' && needs.plan.result == 'success' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Checkout code
@@ -263,7 +263,7 @@ jobs:
     name: smoke (sift128, 10,000 vectors)
     needs: [plan]
     if: ${{ needs.plan.outputs.mode == 'smoke' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     env:
       QS_WHEEL: ${{ needs.plan.outputs.wheel }}
@@ -300,7 +300,7 @@ jobs:
     name: open or comment on the failure issue
     needs: [plan, prep, cell, report, smoke]
     if: ${{ always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read

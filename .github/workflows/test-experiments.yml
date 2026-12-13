@@ -41,7 +41,7 @@ concurrency:
 jobs:
   test:
     name: pytest experiments (shard ${{ matrix.shard }} of 4)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     # Four shards of the same suite (the serial run took 8 minutes and one run reached the 15-minute limit): pytest-split gives each shard a quarter of the collected tests,
     # every test runs in exactly one shard, and each shard stays well under 10 minutes. `fail-fast` is off so one red shard does not hide the others.
@@ -85,7 +85,7 @@ jobs:
     name: open or comment on the failure issue
     needs: [test]
     if: ${{ failure() && github.event_name != 'pull_request' && github.event_name != 'workflow_dispatch' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read

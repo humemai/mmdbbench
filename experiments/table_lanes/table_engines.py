@@ -118,6 +118,14 @@ class Engine:
     DESIGN_ROW = None
     CLASS_SETTINGS = {CLASS_BOUNDED: {}, CLASS_STRICT: {}}
 
+    clone_oom_killed = False
+
+    def clone_failed(self, r):
+        """Raise for a failed volume clone helper `r` (a CompletedProcess). Exit 137 is the kernel's out-of-memory kill at the helper's `--memory`: it is recorded so
+        `run_stats` reports `server_oom_killed` and the calibration reads it as a breach of the cap (#678)."""
+        self.clone_oom_killed = r.returncode == 137
+        raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS):
         self.cpus, self.mem_gb, self.durability = cpus, mem_gb, bc.check_class(durability)
         self.cx = None
@@ -626,7 +634,7 @@ class PostgresEngine(Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         cx0 = self._start(
             self.run_vol,
             None,
@@ -662,6 +670,8 @@ class PostgresEngine(Engine):
                     break
         except Exception as e:  # a missing cgroup file only costs a covariate
             out["server_stats_error"] = str(e)[:120]
+        if self.clone_oom_killed:  # the clone helper was killed at the cap, before any server ran
+            out["server_oom_killed"] = True
         return out
 
     def close(self):

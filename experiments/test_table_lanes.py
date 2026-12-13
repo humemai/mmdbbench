@@ -2352,7 +2352,19 @@ def test_a_timed_served_cell_is_charged_once(tmp_path, monkeypatch):
 def test_every_volume_clone_helper_container_runs_under_the_runs_memory_limit():
     for f in sorted(glob.glob(os.path.join(TL, "table_engine*.py"))):
         src = open(f, encoding="utf-8").read()
-        if "clone failed" in src:
-            block = src[: src.index("clone failed")]
+        if "self.clone_failed(r)" in src:
+            block = src[: src.index("self.clone_failed(r)")]
             block = block[block.rindex('"--entrypoint"') - 400 :]
             assert "docker_memory(self.mem_gb)" in block, f
+
+
+def test_a_clone_helper_killed_at_its_memory_limit_reads_as_a_breach_of_the_cap(monkeypatch):
+    import table_engines
+
+    monkeypatch.setattr(table_engines, "_sh", lambda *a, **k: SimpleNamespace(stdout=""))
+    for code, breach in ((137, True), (1, False)):
+        e = table_engines.PostgresEngine()
+        with pytest.raises(RuntimeError, match="clone failed"):
+            e.clone_failed(SimpleNamespace(returncode=code, stderr="killed"))
+        row = dict(e.run_stats(), valid=False, invalid_reason="errored", outcome="error")
+        assert driver.breached_cap(row) is breach

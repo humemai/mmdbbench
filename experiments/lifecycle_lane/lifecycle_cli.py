@@ -288,8 +288,8 @@ def cmd_plan(a):
             analyze.solo_stats(rows),
             lambda: [core.cell_id(c) for c, _ in study_cells(a)],
             getattr(a, "peak_fallback_gb", None),
-        )
-    )
+        ),
+    )  # no first cap here (#676): a kill cell recovers in an inner container whose OOM the breach check cannot see, so this lane calibrates at the fallback cap only
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
     print(

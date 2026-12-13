@@ -47,6 +47,7 @@ MAX_OWN_INVALID = 3  # invalid runs of one cell before the cell is broken
 MAX_STALL = 3  # top-up blocks in a row without a new valid run of a short cell before the pass stops
 THROTTLE_MAX_SHARE = 0.03  # a run whose host was throttled for more than this share of its wall time is invalid (PREREGs, amendments of 2026-12-12; #596)
 THROTTLE_PREFIX = "throttled"  # its reason starts so: the host's heat, not the cell's, so it never breaks a cell either
+OVER_CAP_PREFIX = "over memory cap"  # a reason that starts so (a first calibration run that hit its smaller cap, #676) ends the cell in this block at once: the driver runs it again at the lane cap
 FOREIGN_PREFIX = "foreign"  # a reason that starts so (foreign CPU, foreign container, foreign load) is the host's, not the cell's: it never breaks a cell
 
 
@@ -595,7 +596,9 @@ def run_queue(
                 bad = own_bad.setdefault(rec["cell"], [])
                 if not str(reason).startswith((FOREIGN_PREFIX, THROTTLE_PREFIX)):
                     bad.append(reason)
-                if len(bad) >= MAX_OWN_INVALID and rec["cell"] not in broken:
+                if (len(bad) >= MAX_OWN_INVALID or str(reason).startswith(OVER_CAP_PREFIX)) and rec[
+                    "cell"
+                ] not in broken:
                     broken[rec["cell"]] = list(bad)
                     log(f"queue: {rec['cell']} is broken, {len(bad)} runs invalid for their own reason: {bad}")
             else:

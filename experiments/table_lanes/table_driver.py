@@ -385,6 +385,12 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
         )  # the throttle bound is decided before the row is persisted (#596)
         if calibration:
             row["calibration_peak_mib"] = run_peak_mib(row)
+            if (
+                reason
+                and peaks[job["cell"]] < schedule["peaks_mb"][job["cell"]]
+                and breached_cap(dict(row, valid=False))
+            ):  # the child's own `valid` is not the decision: `reason` is
+                reason = f"{sq.OVER_CAP_PREFIX}: {reason}"  # the first, smaller cap of a two-step calibration: no repeat at this cap (#676)
         record(ctx, row, reason)
         return reason
 
@@ -438,9 +444,64 @@ def timed_needs(schedule, peaks):
     return out
 
 
+BREACH_FRACTION = 0.95  # a run whose cgroup peak reached this share of its memory limit hit the cap
+
+
+def breached_cap(row):
+    """True when a calibration run was stopped by its memory cap: it is not valid, and either its child was killed by SIGKILL (the kernel's out-of-memory kill:
+    `child exit -9` or `137` in the error of a row the child could not write), or the cgroup peak it recorded reached the limit it ran in (an engine that
+    refused an allocation at the cap and wrote an error row), or its served engine's container says it was OOM-killed."""
+    if row.get("valid"):
+        return False
+    if row.get("server_oom_killed") in (True, "True", "true"):
+        return True
+    err = str(row.get("error") or "")
+    if str(row.get("invalid_reason")).endswith("no row") and ("child exit -9" in err or "child exit 137" in err):
+        return True
+    peak, limit = row.get("cgroup_peak_mib"), row.get("cgroup_limit_mb")
+    return bool(peak and limit and peak >= BREACH_FRACTION * limit)
+
+
+def calibration_rows(ctx):
+    """The calibration rows of this run name, in file order."""
+    return [
+        r
+        for r in core.read_rows(os.path.join(ctx["work"], "rows.jsonl"))
+        if r.get("mode") == "calibration" and r.get("run") == ctx.get("run_name")
+    ]
+
+
+def calibration_block(ctx, cfg, schedule, cbid, cells, caps, name, log):
+    """One calibration block: every cell of `cells` runs once at its cap `caps[cell]` (MiB), never as data. The queue is written to `name`."""
+    n_order = max(1, min(cfg.n, len(cells)))
+    q = sq.build_queue(cells, n_order, needed=1, seed=schedule["seed"], spares=0)
+    for j in q["jobs"]:
+        j["job"] = "c" + j["job"][1:]
+    path = os.path.join(ctx["work"], name)
+    with open(path, "w") as fh:
+        json.dump(dict(q, config=cfg.as_dict(), calibration=True, peak_factor=PEAK_FACTOR), fh, indent=1)
+    log(
+        f"calibration block (never data): {len(q['jobs'])} runs of {len(cells)} cells at caps of "
+        f"{sorted({int(caps[c]) for c in cells})} MiB on {cfg.n} workers"
+    )
+    return queue_pass(
+        dict(ctx, claim_cpus=",".join(cfg.workers)),
+        cfg,
+        q,
+        schedule,
+        cbid,
+        log,
+        calibration=True,
+        peaks={c: caps[c] for c in cells},
+    )
+
+
 def calibrate(ctx, cfg, schedule, cbid, log=print):
     """The calibration block: every queued cell whose peak is only the lane's cap runs once at the cap, never as data (rows of mode `calibration`), and its
-    real peak is written to peaks.json. A cell that is not in peaks.json is calibrated; a restart skips the ones that are. Returns the peaks."""
+    real peak is written to peaks.json. A cell that is not in peaks.json is calibrated; a restart skips the ones that are. Returns the peaks.
+
+    Two steps when the schedule has `calibration_first_mb` (`--calibration-first-gb`, #676): the cell first runs at that smaller cap, so several runs fit the memory
+    budget at once; a run that hit it (`breached_cap`) runs again at the lane's cap. A restart sends a cell with a breached first run straight to the lane's cap."""
     peaks = read_peaks(ctx)
     todo = sorted(
         c
@@ -455,32 +516,46 @@ def calibrate(ctx, cfg, schedule, cbid, log=print):
     if not todo:
         log("calibration: every cell has a peak, nothing to calibrate")
         return peaks
-    n_order = max(1, min(cfg.n, len(todo)))
-    q = sq.build_queue(todo, n_order, needed=1, seed=schedule["seed"], spares=0)
-    for j in q["jobs"]:
-        j["job"] = "c" + j["job"][1:]
-    path = os.path.join(ctx["work"], "queue_calibration.json")
-    with open(path, "w") as fh:
-        json.dump(dict(q, config=cfg.as_dict(), calibration=True, peak_factor=PEAK_FACTOR), fh, indent=1)
-    log(f"calibration block (never data): {len(q['jobs'])} runs of {len(todo)} cells at the cap on {cfg.n} workers")
-    res = queue_pass(
-        dict(ctx, claim_cpus=",".join(cfg.workers)),
-        cfg,
-        q,
-        schedule,
-        cbid,
-        log,
-        calibration=True,
-        peaks={c: schedule["peaks_mb"][c] for c in todo},
-    )
+    full = {c: schedule["peaks_mb"][c] for c in todo}
+    first = schedule.get("calibration_first_mb")
+    res = {}
+    if first:
+        small = {c: min(float(first), full[c]) for c in todo}
+        went_over = {
+            core.row_key(r)
+            for r in calibration_rows(ctx)
+            if breached_cap(r) and r.get("peak_mb") == small.get(core.row_key(r))
+        }
+        step1 = [c for c in todo if c not in went_over and small[c] < full[c]]
+        step2 = [c for c in todo if c not in step1]
+        if step1:
+            res = calibration_block(ctx, cfg, schedule, cbid, step1, small, "queue_calibration.json", log)
+            step2 += sorted(
+                {
+                    core.row_key(r)
+                    for r in calibration_rows(ctx)
+                    if breached_cap(r) and r.get("peak_mb") == small.get(core.row_key(r))
+                }
+                & set(step1)
+            )
+        step2 = sorted(set(step2))
+        if step2:
+            log(f"calibration: {len(step2)} cells go to the lane cap (over the first cap, or no smaller cap)")
+            res = calibration_block(
+                ctx,
+                cfg,
+                schedule,
+                cbid,
+                step2,
+                full,
+                "queue_calibration_fallback.json" if step1 else "queue_calibration.json",
+                log,
+            )
+    else:
+        res = calibration_block(ctx, cfg, schedule, cbid, todo, full, "queue_calibration.json", log)
     learned = {}
-    for r in core.read_rows(os.path.join(ctx["work"], "rows.jsonl")):
-        if (
-            r.get("mode") == "calibration"
-            and r.get("valid")
-            and r.get("run") == ctx.get("run_name")
-            and r.get("calibration_peak_mib")
-        ):
+    for r in calibration_rows(ctx):
+        if r.get("valid") and r.get("calibration_peak_mib"):
             learned[core.row_key(r)] = max(learned.get(core.row_key(r), 0.0), r["calibration_peak_mib"])
     peaks = dict(peaks, **{c: round(v, 1) for c, v in learned.items()})
     tmp = os.path.join(ctx["work"], "peaks.json.new")

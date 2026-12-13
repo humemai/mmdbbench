@@ -2158,6 +2158,10 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
         super().__init__(cpus, mem_gb, durability, **kw)
         self.cname = self.run_vol = self.url_ = self.http = None
 
+    def run_stats(self):
+        # the server container's OOM flag, peak and I/O, read before `close()` removes it: a server killed at a calibration's first cap is a breach (#676)
+        return {**TsBase.run_stats(self), **tl.PostgresEngine.run_stats(self)}
+
     @classmethod
     def unavailable_reason(cls):
         import importlib.util

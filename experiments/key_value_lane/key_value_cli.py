@@ -344,7 +344,8 @@ def cmd_plan(a):
             analyze.solo_stats(rows),
             lambda: [core.cell_id(c) for c, _ in study_cells(a)],
             getattr(a, "peak_fallback_gb", None),
-        )
+        ),
+        **core.calibration_first_kwargs(getattr(a, "calibration_first_gb", None)),
     )
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
@@ -617,6 +618,12 @@ def parser():
                 type=float,
                 default=None,
                 help="plan: a cell with no measured solo peak is queued at this memory cap (GiB) instead of staying solo only; the schedule records `peak_source`",
+            )
+            sp.add_argument(
+                "--calibration-first-gb",
+                type=float,
+                default=None,
+                help="plan: with --peak-fallback-gb, a cell with no measured peak is first calibrated at this smaller memory cap (GiB) so several calibration runs fit the budget at once; a run that goes over it is calibrated again at the fallback cap. Without it every such cell is calibrated at the fallback cap",
             )
             sp.add_argument("--no-cgroup", action="store_true", help="smoke only: no cgroup memory limit per run")
             sp.add_argument("--nice", type=int, default=None)

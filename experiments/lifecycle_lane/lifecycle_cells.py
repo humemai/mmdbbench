@@ -232,6 +232,7 @@ class LifeHandle(tl.Engine):
                 if k not in ("backend", "durability_class", "harness", "lane")
             },
             "durability_readback": self.settings(),
+            **(self.box.server_stats() if self.box is not None else {}),
         }
 
 

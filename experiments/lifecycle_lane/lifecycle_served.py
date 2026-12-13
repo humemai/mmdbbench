@@ -135,5 +135,15 @@ class ServedContainer:
             self.sh("rm", "-f", "-v", self.name, check=False)
             self.created = False
 
+    def server_stats(self):
+        """The container's out-of-memory flag and cgroup peak, read while it still exists (before `remove`): a server killed at a calibration's first cap is a breach (#676)."""
+        if not self.created:
+            return {}
+        r = self.sh("inspect", "-f", "{{.Id}} {{.State.OOMKilled}}", self.name, check=False)
+        if r.returncode or len(r.stdout.split()) != 2:
+            return {"server_stats_error": (r.stderr or r.stdout).strip()[:120]}
+        cid, oom = r.stdout.split()
+        return {"server_oom_killed": oom == "true", "server_mem_peak_mib": tl.memory_peak.container_peak_mib(cid)}
+
     def logs_tail(self, n=5):
         return self.sh("logs", "--tail", str(n), self.name, check=False).stderr[-300:]

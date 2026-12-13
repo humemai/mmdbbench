@@ -934,3 +934,25 @@ def test_a_served_container_carries_the_driver_run_owner_label_that_cleanup_run_
     monkeypatch.setattr(table_driver, "_docker", lambda *a: seen.append(a) or [])
     table_driver.cleanup_run(tl.RUN_LABEL.split("=", 1)[1])
     assert any("label=" + tl.RUN_LABEL in a for a in seen)  # the filter of `cleanup_run` is the label of the container
+
+
+def test_a_served_containers_oom_flag_and_peak_reach_the_row_before_it_is_removed(tmp_path, monkeypatch):
+    """A served lifecycle engine killed by the kernel at a calibration's first cap is a breach: `server_stats` reads the flag and the peak (#676)."""
+    from types import SimpleNamespace
+
+    import table_driver as driver
+
+    box = served.ServedContainer("pg", {"image": "i", "port": 1, "mount": "/d"}, str(tmp_path))
+    assert box.server_stats() == {}  # never created: nothing to read
+    box.created = True
+    monkeypatch.setattr(
+        box, "sh", lambda *a, check=True: SimpleNamespace(returncode=0, stdout="cid1 true\n", stderr="")
+    )
+    monkeypatch.setattr(tl.memory_peak, "container_peak_mib", lambda cid: 512.0 if cid == "cid1" else None)
+    stats = box.server_stats()
+    assert stats == {"server_oom_killed": True, "server_mem_peak_mib": 512.0}
+    assert driver.breached_cap({"valid": False, "invalid_reason": "errored", **stats})
+    monkeypatch.setattr(
+        box, "sh", lambda *a, check=True: SimpleNamespace(returncode=1, stdout="", stderr="No such container")
+    )
+    assert box.server_stats() == {"server_stats_error": "No such container"}

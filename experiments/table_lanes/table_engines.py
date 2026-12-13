@@ -640,6 +640,10 @@ class PostgresEngine(Engine):
         out = {}
         try:
             cid = _sh("docker", "inspect", "-f", "{{.Id}}", self.cname).stdout.strip()
+            # the kernel's out-of-memory kill of the server at its `--memory` limit; read here, before `close()` removes the container (#676)
+            out["server_oom_killed"] = (
+                _sh("docker", "inspect", "-f", "{{.State.OOMKilled}}", self.cname, check=False).stdout.strip() == "true"
+            )
             for base in (f"/sys/fs/cgroup/system.slice/docker-{cid}.scope", f"/sys/fs/cgroup/docker/{cid}"):
                 if os.path.isdir(base):
                     out["server_mem_peak_mib"] = memory_peak.container_peak_mib(cid)

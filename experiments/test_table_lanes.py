@@ -2297,15 +2297,32 @@ def test_the_first_cap_is_used_only_when_client_runs_are_memory_scoped(tmp_path,
     assert driver.client_scoped(dict(ctx, no_cgroup=True)) is False
 
 
-def test_a_fallback_block_that_cannot_fit_the_budget_is_refused_before_any_run(tmp_path, monkeypatch):
+def test_a_cell_that_goes_straight_to_the_lane_cap_and_cannot_fit_the_budget_is_refused_before_any_run(
+    tmp_path, monkeypatch
+):
     ctx, _, cs = _queue_study(tmp_path, 6)
-    sched = _cap_schedule(cs, 8)  # the lane cap is 24 GiB, so a run needs 25 GiB with the margin
+    sched = _cap_schedule(cs, None)  # no first cap: the lane cap is 24 GiB, so a run needs 25 GiB with the margin
     clock = _FakeClock()
     _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
     ctx = dict(_cap_ctx(ctx), queue={"workers": "0-1/2-3", "budget_gb": 20, "margin_mb": 1024})
     with pytest.raises(SystemExit, match="CALIBRATION_BUDGET"):
         driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None)
     assert not os.path.exists(tmp_path / "rows.jsonl") and not clock.procs
+
+
+def test_a_cell_with_a_first_cap_run_is_not_refused_for_a_fallback_that_does_not_fit_and_may_never_be_needed(
+    tmp_path, monkeypatch
+):
+    ctx, _, cs = _queue_study(tmp_path, 6)
+    sched = _cap_schedule(cs, 8)
+    clock = _FakeClock()
+    _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
+    ctx = dict(_cap_ctx(ctx), queue={"workers": "0-1/2-3", "budget_gb": 20, "margin_mb": 1024})
+    peaks = driver.calibrate(
+        ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None
+    )
+    rows = [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]
+    assert len(rows) == 6 and {r["peak_mb"] for r in rows} == {8192.0} and len(peaks) == 6
 
 
 def test_served_cells_at_the_first_cap_pack_two_at_a_time_where_unserved_pack_five(tmp_path, monkeypatch):

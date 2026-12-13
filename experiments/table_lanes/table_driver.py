@@ -537,12 +537,16 @@ def calibrate(ctx, cfg, schedule, cbid, log=print):
         log("calibration: every cell has a peak, nothing to calibrate")
         return peaks
     full = {c: schedule["peaks_mb"][c] for c in todo}
-    too_big = sorted(c for c in todo if sq.need_mb(cfg, full[c]) > cfg.budget_mb)
-    if too_big:  # a breach of the first cap would otherwise find this after the first stage ran, and its peaks would not be committed (#678)
-        raise SystemExit(
-            f"CALIBRATION_BUDGET: the calibration at the lane cap needs more than the budget of {cfg.budget_mb} MiB for {too_big[:5]} "
-            f"(e.g. {sq.need_mb(cfg, full[too_big[0]])} MiB with the margin); raise --budget-gb or lower the cap"
-        )
+
+    def refuse_over_budget(cells):
+        """A cell that goes straight to the lane cap and cannot fit the budget never runs: refuse before any stage (#678). A cell with a first-cap run is checked only when it reaches the fallback block."""
+        too_big = sorted(c for c in cells if sq.need_mb(cfg, full[c]) > cfg.budget_mb)
+        if too_big:
+            raise SystemExit(
+                f"CALIBRATION_BUDGET: the calibration at the lane cap needs more than the budget of {cfg.budget_mb} MiB for {too_big[:5]} "
+                f"(e.g. {sq.need_mb(cfg, full[too_big[0]])} MiB with the margin); raise --budget-gb or lower the cap"
+            )
+
     first = schedule.get("calibration_first_mb")
     if first and not client_scoped(ctx):
         log(
@@ -560,6 +564,7 @@ def calibrate(ctx, cfg, schedule, cbid, log=print):
         }
         step1 = [c for c in todo if c not in went_over and small[c] < full[c]]
         step2 = [c for c in todo if c not in step1]
+        refuse_over_budget(step2)
         if step1:
             res = calibration_block(ctx, cfg, schedule, cbid, step1, small, "queue_calibration.json", log)
             step2 += sorted(
@@ -584,6 +589,7 @@ def calibrate(ctx, cfg, schedule, cbid, log=print):
                 log,
             )
     else:
+        refuse_over_budget(todo)
         res = calibration_block(ctx, cfg, schedule, cbid, todo, full, "queue_calibration.json", log)
     learned = {}
     for r in calibration_rows(ctx):

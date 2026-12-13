@@ -3,7 +3,7 @@
 # Phases, in this order, one claim each: inputs, check, load, qualify, solo, plan, parallel (or par: plan, parallel and analyze), analyze.
 # Environment: GL_DATA (the data root this study reads: load/ and inputs.json), GL_WORK (the study folder), GL_RUN (run name, YY.MM),
 # HUMEM_HOST_CPUS (the solo lane's cpus, default 0-11), GL_MEM_GB (memory cap of one cell, default 24: two caps fit in 48 GB), GL_PROFILE (small by default),
-# GL_BACKENDS, GL_ONLY (comma list of cells for `solo`), Parallel pass (shared queue, humemai/mmdbbench#378): QUEUE_WORKERS (equal pinned cpusets separated by '/', e.g. 0-3/4-7), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB, no defaults (the pass refuses to start without them); QUEUE_PEAK_FALLBACK_GB (optional, `plan` only).
+# GL_BACKENDS, GL_ONLY (comma list of cells for `solo`), Parallel pass (shared queue, humemai/mmdbbench#378): QUEUE_WORKERS (equal pinned cpusets separated by '/', e.g. 0-3/4-7), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB, no defaults (the pass refuses to start without them); QUEUE_PEAK_FALLBACK_GB (optional, `plan` only). QUEUE_CALIBRATION_FIRST_GB (optional, with it, `plan` only): a cell with no measured peak is first calibrated at this smaller cap in GiB so several calibration runs fit the budget at once, and again at the fallback cap if it goes over (#676).
 # `inputs` writes the STAND-IN data root (the loader of the pinned LDBC files is the next step of the lane, #330): a study on it is never a result.
 # `inputs`, `check`, `load`, `qualify` are untimed. The timed claims are `solo` and `parallel`, on the solo lane's cpus.
 set -euo pipefail
@@ -26,9 +26,9 @@ case "$OUT" in
   load)    for b in ${REAL//,/ }; do cli load "${COMMON[@]}" --backend "$b"; done ;;
   qualify) for b in ${REAL//,/ }; do cli qualify "${COMMON[@]}" --backend "$b"; done ;;
   solo)    cli solo "${COMMON[@]}" "${STUDY[@]}" ${GL_ONLY:+--only "$GL_ONLY"} ;;
-  plan)    cli plan "${COMMON[@]}" "${STUDY[@]}" ${QUEUE_PEAK_FALLBACK_GB:+--peak-fallback-gb "$QUEUE_PEAK_FALLBACK_GB"} ;;
+  plan)    cli plan "${COMMON[@]}" "${STUDY[@]}" ${QUEUE_PEAK_FALLBACK_GB:+--peak-fallback-gb "$QUEUE_PEAK_FALLBACK_GB"} ${QUEUE_CALIBRATION_FIRST_GB:+--calibration-first-gb "$QUEUE_CALIBRATION_FIRST_GB"} ;;
   parallel) cli parallel "${COMMON[@]}" "${STUDY[@]}" ;;
   analyze) cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
-  par)     cli plan "${COMMON[@]}" "${STUDY[@]}" ${QUEUE_PEAK_FALLBACK_GB:+--peak-fallback-gb "$QUEUE_PEAK_FALLBACK_GB"}; cli parallel "${COMMON[@]}" "${STUDY[@]}"; cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
+  par)     cli plan "${COMMON[@]}" "${STUDY[@]}" ${QUEUE_PEAK_FALLBACK_GB:+--peak-fallback-gb "$QUEUE_PEAK_FALLBACK_GB"} ${QUEUE_CALIBRATION_FIRST_GB:+--calibration-first-gb "$QUEUE_CALIBRATION_FIRST_GB"}; cli parallel "${COMMON[@]}" "${STUDY[@]}"; cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
   *) echo "unknown OUT=$OUT" >&2; exit 2 ;;
 esac

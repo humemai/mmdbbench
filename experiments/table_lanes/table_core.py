@@ -511,7 +511,18 @@ def plan_stats(solo, cell_ids, peak_fallback_gb=None):
     return schedulable(with_cap_peaks(solo, ids, int(round(peak_fallback_gb * 1024))))
 
 
-def build_schedule(stats, seed=SEED):
+def calibration_first_mb(gb):
+    """The first calibration cap in MiB from `--calibration-first-gb`, None when it is not given (humemai/mmdbbench#676)."""
+    return int(round(gb * 1024)) if gb else None
+
+
+def calibration_first_kwargs(gb):
+    """`build_schedule` keyword for `--calibration-first-gb`: empty when the flag is not given, so a plan without it is the call it was."""
+    mb = calibration_first_mb(gb)
+    return {"calibration_first_mb": mb} if mb else {}
+
+
+def build_schedule(stats, seed=SEED, calibration_first_mb=None):
     """stats: [{"id", "rss", "io_rate", "cores", "heat", "wall"}]. Returns the schedule dict (JSON-able).
 
     The parallel pass is one shared queue (shared_queue.py, #378): the queue itself is built by `parallel` from this schedule and the workers config,
@@ -536,7 +547,7 @@ def build_schedule(stats, seed=SEED):
             source[aa],
             needed[aa],
         )
-    return {
+    out = {
         "seed": seed,
         "classes": classes,
         "cells": cell_info,
@@ -546,6 +557,11 @@ def build_schedule(stats, seed=SEED):
         "solo_only": solo_only,
         "aa": {"cell": aa, "copy": aa + AA_SUFFIX} if aa else None,
     }
+    if calibration_first_mb:
+        out["calibration_first_mb"] = int(
+            calibration_first_mb
+        )  # a cell with only the cap is first calibrated at this smaller cap (#676)
+    return out
 
 
 def schedule_check(sched):

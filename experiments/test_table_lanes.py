@@ -1062,6 +1062,133 @@ def test_cells_with_only_the_cap_are_calibrated_first_and_then_queued_at_1_2_tim
     assert len([r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]) == n
 
 
+def _cap_children(monkeypatch, clock, real_peak_mb, dur=10.0):
+    """Fake children for the two-step calibration (#676): a cell whose real peak is above the cap it was given (its `TABLELANES_MEM_LIMIT_MB`) is
+    killed by the kernel (no row, exit -9), as in a cgroup out-of-memory kill; any other cell answers."""
+
+    class FakeProc:
+        def __init__(self, cmd, stdout=None, stderr=None, env=None):
+            cell = json.loads(cmd[cmd.index("--cell-json") + 1])
+            self.start, self.end, self.returncode = clock.now, None, None
+            self.dur, self.killed = dur, real_peak_mb[cell["query"]] > float(env["TABLELANES_MEM_LIMIT_MB"])
+            if not self.killed:
+                stdout.write("ROW " + json.dumps(dict(cell, outcome="answered", metrics={"median_ms": 1.0})) + "\n")
+                stdout.flush()
+            self.limit = float(env["TABLELANES_MEM_LIMIT_MB"])
+            clock.procs.append(self)
+
+        def poll(self):
+            if self.end is None and clock.now >= self.start + self.dur:
+                self.end, self.returncode = self.start + self.dur, -9 if self.killed else 0
+            return self.returncode
+
+        def terminate(self):
+            if self.end is None:
+                self.end, self.returncode = clock.now, -15
+
+        def wait(self, timeout=None):
+            return self.returncode
+
+        kill = terminate
+
+    monkeypatch.setattr(driver, "time", clock)
+    monkeypatch.setattr(driver.subprocess, "Popen", FakeProc)
+    monkeypatch.setattr(driver, "_docker", lambda *a: [])
+    monkeypatch.setattr(driver, "_docker_lines", lambda *a: [])
+    monkeypatch.setattr(driver, "temp_gate", lambda *a, **k: (True, None))
+    monkeypatch.setattr(driver, "run_peak_mib", lambda row: real_peak_mb[row["query"]])
+
+
+def _max_overlap(rows):
+    ev = sorted([(r["t0"], 1) for r in rows] + [(r["t1"], -1) for r in rows], key=lambda e: (e[0], e[1]))
+    cur = best = 0
+    for _, d in ev:
+        cur += d
+        best = max(best, cur)
+    return best
+
+
+def _cap_schedule(cs, first_gb):
+    ids = [core.cell_id(c) for c in cs]
+    st = [{"id": i, "rss": 0.0, "io_rate": 0.0, "cores": 1.0, "heat": 1.0, "wall": 1.0} for i in ids]
+    return core.build_schedule(core.plan_stats(st, ids, 24), calibration_first_mb=core.calibration_first_mb(first_gb))
+
+
+def _cap_ctx(ctx):
+    return dict(ctx, queue={"workers": "0-1/2-3/4-5/6-7/8-9/10-11", "budget_gb": 45, "margin_mb": 1024})
+
+
+def test_without_a_first_cap_the_calibration_block_runs_one_run_at_a_time_and_the_schedule_has_no_new_key(
+    tmp_path, monkeypatch
+):
+    ctx, _, cs = _queue_study(tmp_path, 6)
+    sched = _cap_schedule(cs, None)
+    assert "calibration_first_mb" not in sched and sched == core.build_schedule(
+        core.plan_stats(
+            [{"id": core.cell_id(c), "rss": 0.0, "io_rate": 0.0, "cores": 1.0, "heat": 1.0, "wall": 1.0} for c in cs],
+            [core.cell_id(c) for c in cs],
+            24,
+        )
+    )
+    clock = _FakeClock()
+    _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
+    driver.calibrate(
+        _cap_ctx(ctx), driver.queue_config(_cap_ctx(ctx)), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None
+    )
+    rows = [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]
+    assert len(rows) == 6 and {r["peak_mb"] for r in rows} == {24 * 1024.0} and _max_overlap(rows) == 1
+    assert not (tmp_path / "queue_calibration_fallback.json").exists()
+
+
+def test_with_a_first_cap_of_8_gib_and_a_45_gib_budget_five_calibration_runs_fit_at_once(tmp_path, monkeypatch):
+    ctx, _, cs = _queue_study(tmp_path, 6)
+    sched = _cap_schedule(cs, 8)
+    assert sched["calibration_first_mb"] == 8192 and all(sched["peaks_mb"][core.cell_id(c)] == 24 * 1024 for c in cs)
+    clock = _FakeClock()
+    _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
+    ctx = _cap_ctx(ctx)
+    peaks = driver.calibrate(
+        ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None
+    )
+    rows = [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]
+    assert len(rows) == 6 and {r["peak_mb"] for r in rows} == {8192.0} and _max_overlap(rows) == 5
+    assert all(r["role"] == "calibration" and r["valid"] for r in rows) and len(peaks) == 6
+    # the timed queue still needs ceil(1.2 x the measured peak)
+    needs = driver.timed_needs(sched, peaks)
+    assert all(needs[core.cell_id(c)] == math.ceil(1.2 * 3000.0) for c in cs)
+
+
+def test_a_calibration_run_that_goes_over_the_first_cap_is_calibrated_again_at_the_fallback_cap(tmp_path, monkeypatch):
+    ctx, _, cs = _queue_study(tmp_path, 6)
+    sched = _cap_schedule(cs, 8)
+    big = cs[2]["query"]
+    clock = _FakeClock()
+    _cap_children(monkeypatch, clock, {c["query"]: (15000.0 if c["query"] == big else 3000.0) for c in cs})
+    ctx = _cap_ctx(ctx)
+    cbid = {core.cell_id(c): c for c in cs}
+    peaks = driver.calibrate(ctx, driver.queue_config(ctx), sched, cbid, log=lambda *_: None)
+    rows = [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]
+    mine = [r for r in rows if r["query"] == big]
+    assert [(r["peak_mb"], r["valid"]) for r in mine] == [
+        (8192.0, False),
+        (24576.0, True),
+    ]  # one run at the first cap, no repeat there
+    assert driver.breached_cap(mine[0]) and not driver.breached_cap(mine[1])
+    assert len([r for r in rows if r["query"] != big]) == 5 and all(
+        r["valid"] and r["peak_mb"] == 8192.0 for r in rows if r["query"] != big
+    )
+    assert (
+        peaks[core.cell_id(cs[2])] == 15000.0
+        and len(peaks) == 6
+        and (tmp_path / "queue_calibration_fallback.json").exists()
+    )
+    assert driver.timed_needs(sched, peaks)[core.cell_id(cs[2])] == math.ceil(1.2 * 15000.0)
+    # a restart has all peaks: nothing runs again
+    n = len(rows)
+    assert driver.calibrate(ctx, driver.queue_config(ctx), sched, cbid, log=lambda *_: None) == peaks
+    assert len([r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]) == n
+
+
 def test_a_served_engine_gets_the_runs_need_as_its_docker_memory_never_above_the_cap():
     import table_engines
 

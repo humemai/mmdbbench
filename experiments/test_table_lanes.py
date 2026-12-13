@@ -3,12 +3,14 @@
 No docker, no JVM and no DuckDB here: the engine tests use the SQLite of the Python build on a few rows written by the test itself.
 """
 
+import glob
 import json
 import math
 import os
 import random
 import re
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -1067,6 +1069,8 @@ def _cap_children(monkeypatch, clock, real_peak_mb, dur=10.0):
     killed by the kernel (no row, exit -9), as in a cgroup out-of-memory kill; any other cell answers."""
 
     class FakeProc:
+        pid = 0
+
         def __init__(self, cmd, stdout=None, stderr=None, env=None):
             cell = json.loads(cmd[cmd.index("--cell-json") + 1])
             self.start, self.end, self.returncode = clock.now, None, None
@@ -1097,6 +1101,10 @@ def _cap_children(monkeypatch, clock, real_peak_mb, dur=10.0):
     monkeypatch.setattr(driver, "_docker_lines", lambda *a: [])
     monkeypatch.setattr(driver, "temp_gate", lambda *a, **k: (True, None))
     monkeypatch.setattr(driver, "run_peak_mib", lambda row: real_peak_mb[row["query"]])
+    monkeypatch.setattr(
+        driver, "client_scoped", lambda ctx: True
+    )  # the first cap is used only for runs in a memory scope (#678)
+    monkeypatch.setattr(driver.memory_peak, "Watch", lambda pid: SimpleNamespace(peak_mib=None, poll=lambda: None))
 
 
 def _max_overlap(rows):
@@ -2263,3 +2271,117 @@ def test_a_first_cap_of_zero_or_less_is_refused_before_the_schedule_is_written(g
     with pytest.raises(SystemExit, match="above 0 GiB"):
         core.calibration_first_mb(gb)
     assert core.calibration_first_mb(None) is None and core.calibration_first_mb(8) == 8192
+
+
+def test_a_host_invalid_run_near_its_limit_is_not_a_breach_but_a_memory_signal_still_is():
+    near = {"valid": False, "cgroup_peak_mib": 9000.0, "cgroup_limit_mb": 9216, "outcome": "answered"}
+    assert driver.breached_cap(dict(near, invalid_reason="errored"))
+    for why in ("foreign CPU 0.90 cores", "foreign container", "throttled 4.0 percent of the run"):
+        assert not driver.breached_cap(dict(near, invalid_reason=why))
+        assert driver.breached_cap(
+            dict(near, invalid_reason=why, server_oom_killed=True)
+        )  # the container's OOM flag is memory, not the host
+
+
+def test_the_first_cap_is_used_only_when_client_runs_are_memory_scoped(tmp_path, monkeypatch):
+    ctx, _, cs = _queue_study(tmp_path, 6)
+    sched = _cap_schedule(cs, 8)
+    clock = _FakeClock()
+    _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
+    monkeypatch.setattr(driver, "client_scoped", lambda ctx: False)
+    ctx, lines = _cap_ctx(ctx), []
+    driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lines.append)
+    rows = [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]
+    assert len(rows) == 6 and {r["peak_mb"] for r in rows} == {24 * 1024.0} and _max_overlap(rows) == 1
+    assert len([x for x in lines if "no memory limit" in x and "lane cap" in x]) == 1
+    assert driver.client_scoped(dict(ctx, no_cgroup=True)) is False
+
+
+def test_a_cell_that_goes_straight_to_the_lane_cap_and_cannot_fit_the_budget_is_refused_before_any_run(
+    tmp_path, monkeypatch
+):
+    ctx, _, cs = _queue_study(tmp_path, 6)
+    sched = _cap_schedule(cs, None)  # no first cap: the lane cap is 24 GiB, so a run needs 25 GiB with the margin
+    clock = _FakeClock()
+    _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
+    ctx = dict(_cap_ctx(ctx), queue={"workers": "0-1/2-3", "budget_gb": 20, "margin_mb": 1024})
+    with pytest.raises(SystemExit, match="CALIBRATION_BUDGET"):
+        driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None)
+    assert not os.path.exists(tmp_path / "rows.jsonl") and not clock.procs
+
+
+def test_a_cell_with_a_first_cap_run_is_not_refused_for_a_fallback_that_does_not_fit_and_may_never_be_needed(
+    tmp_path, monkeypatch
+):
+    ctx, _, cs = _queue_study(tmp_path, 6)
+    sched = _cap_schedule(cs, 8)
+    clock = _FakeClock()
+    _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
+    ctx = dict(_cap_ctx(ctx), queue={"workers": "0-1/2-3", "budget_gb": 20, "margin_mb": 1024})
+    peaks = driver.calibrate(
+        ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None
+    )
+    rows = [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]
+    assert len(rows) == 6 and {r["peak_mb"] for r in rows} == {8192.0} and len(peaks) == 6
+
+
+def test_served_cells_at_the_first_cap_pack_two_at_a_time_where_unserved_pack_five(tmp_path, monkeypatch):
+    ctx, _, cs = _queue_study(tmp_path, 6)
+    cs = [dict(c, backend="postgresql") for c in cs]
+    assert driver.queue_weights(dict(ctx, served_backends=["postgresql"]), {core.cell_id(c): c for c in cs}) == {
+        core.cell_id(c): 2 for c in cs
+    }
+    assert driver.queue_weights(ctx, {core.cell_id(c): c for c in cs}) == {}
+    sched = _cap_schedule(cs, 8)
+    clock = _FakeClock()
+    _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
+    ctx = dict(_cap_ctx(ctx), served_backends=["postgresql"])
+    driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None)
+    rows = [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]
+    assert len(rows) == 6 and _max_overlap(rows) == 2  # 45 GiB budget, 2 x (8 + 1) = 18 GiB each: two at once, not five
+
+
+def test_a_served_fallback_calibration_at_24_gib_runs_alone_in_a_45_gib_budget(tmp_path, monkeypatch):
+    ctx, _, cs = _queue_study(tmp_path, 3)
+    cs = [dict(c, backend="postgresql") for c in cs]
+    sched = _cap_schedule(cs, None)
+    clock = _FakeClock()
+    _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
+    ctx = dict(_cap_ctx(ctx), served_backends=["postgresql"])
+    driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None)
+    rows = [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]
+    assert len(rows) == 3 and {r["peak_mb"] for r in rows} == {24 * 1024.0} and _max_overlap(rows) == 1
+
+
+def test_a_timed_served_cell_is_charged_once(tmp_path, monkeypatch):
+    ctx, sched, cs = _queue_study(tmp_path, 3)
+    ctx = dict(ctx, served_backends=["duckdb"])
+    seen = {}
+    monkeypatch.setattr(driver.sq, "run_queue", lambda *a, **k: seen.update(k) or {})
+    cfg = driver.queue_config(ctx)
+    cbid = {core.cell_id(c): c for c in cs}
+    driver.queue_pass(ctx, cfg, {"needed": {}}, sched, cbid, log=lambda *_: None)
+    assert seen["weights"] is None
+    driver.queue_pass(ctx, cfg, {"needed": {}}, sched, cbid, log=lambda *_: None, calibration=True)
+    assert seen["weights"] == {c: 2 for c in cbid}
+
+
+def test_every_volume_clone_helper_container_runs_under_the_runs_memory_limit():
+    for f in sorted(glob.glob(os.path.join(TL, "table_engine*.py"))):
+        src = open(f, encoding="utf-8").read()
+        if "self.clone_failed(r)" in src:
+            block = src[: src.index("self.clone_failed(r)")]
+            block = block[block.rindex('"--entrypoint"') - 400 :]
+            assert "docker_memory(self.mem_gb)" in block, f
+
+
+def test_a_clone_helper_killed_at_its_memory_limit_reads_as_a_breach_of_the_cap(monkeypatch):
+    import table_engines
+
+    monkeypatch.setattr(table_engines, "_sh", lambda *a, **k: SimpleNamespace(stdout=""))
+    for code, breach in ((137, True), (1, False)):
+        e = table_engines.PostgresEngine()
+        with pytest.raises(RuntimeError, match="clone failed"):
+            e.clone_failed(SimpleNamespace(returncode=code, stderr="killed"))
+        row = dict(e.run_stats(), valid=False, invalid_reason="errored", outcome="error")
+        assert driver.breached_cap(row) is breach

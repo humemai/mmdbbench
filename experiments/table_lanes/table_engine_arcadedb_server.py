@@ -266,6 +266,8 @@ class ArcadeServerEngine(tl.Engine):
                 "run",
                 *tl.JOB_LABEL,
                 "--rm",
+                "--memory",
+                tl.docker_memory(self.mem_gb),
                 "--user",
                 "root",
                 "--label",
@@ -286,7 +288,7 @@ class ArcadeServerEngine(tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self.cx = self
         self.applied_by = "process start (JAVA_OPTS)"

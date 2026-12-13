@@ -255,6 +255,8 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
                 "run",
                 *tl.JOB_LABEL,
                 "--rm",
+                "--memory",
+                tl.docker_memory(self.mem_gb),
                 "--label",
                 tl.LABEL,
                 "--label",
@@ -274,7 +276,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         try:
             self._start(self.run_vol)
         except BaseException:

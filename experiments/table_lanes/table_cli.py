@@ -285,6 +285,7 @@ def mkctx(a):
         "solo_cpus": a.solo_cpus,
         "queue": {"workers": a.workers, "budget_gb": a.budget_gb, "margin_mb": a.margin_mb},
         "no_cgroup": getattr(a, "no_cgroup", False),
+        "served_backends": sorted(b for b, c in engines.ENGINES.items() if c.klass == "served"),
         "claim_cpus": a.solo_cpus,
         "run_name": a.run_name,
         "allow_foreign": a.allow_foreign,

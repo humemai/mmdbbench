@@ -53,7 +53,7 @@ env:
 jobs:
   manifest:
     name: manifest, URLs, small files, Hugging Face listing
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - name: Checkout code
@@ -87,7 +87,7 @@ jobs:
   hash-large-files:
     name: files from 100 MB up, hashed in full
     if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',hash-large-files,'))) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     steps:
       - name: Checkout code
@@ -112,7 +112,7 @@ jobs:
   hugging-face-all:
     name: every file of the Hugging Face dataset, hashed
     if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',hugging-face-all,'))) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - name: Checkout code
@@ -131,7 +131,7 @@ jobs:
   tsbs:
     name: TSBS regenerated with the pinned commit, ${{ matrix.id }}
     if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',tsbs,'))) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -173,7 +173,7 @@ jobs:
   openalex-stats:
     name: OpenAlex published files, bytes per work and value spaces
     if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',openalex-stats,'))) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - name: Checkout code
@@ -195,7 +195,7 @@ jobs:
   openalex-draw:
     name: OpenAlex bindings drawn by the harness on the ${{ matrix.size }} size
     if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',openalex-draw,'))) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -221,7 +221,7 @@ jobs:
   beir:
     name: BEIR NQ and HotpotQA zips, members and test queries
     if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',beir,'))) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - name: Checkout code
@@ -248,7 +248,7 @@ jobs:
   lsqb:
     name: LSQB SF${{ matrix.sf }} answers against expected-output.csv
     if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',lsqb,'))) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -281,7 +281,7 @@ jobs:
   snb:
     name: LDBC SNB SF${{ matrix.sf }} row counts of the Interactive, update and BI archives
     if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',snb,'))) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -334,7 +334,7 @@ jobs:
   join:
     name: Caselaw joined to the CourtListener citation map (cross-model lane graph)
     if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',join,'))) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 90
     steps:
       - name: Checkout code
@@ -381,7 +381,7 @@ jobs:
   bm25:
     name: BM25 on BEIR ${{ matrix.dataset }} against the Pyserini anchor
     if: ${{ github.event_name == 'workflow_dispatch' && contains(format(',{0},', inputs.jobs), ',bm25,') }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -435,7 +435,7 @@ jobs:
   tpch-standin:
     name: TPC-H SF10 DuckDB stand-in regenerated
     if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',tpch-standin,'))) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - name: Checkout code
@@ -454,7 +454,7 @@ jobs:
   tpcc:
     name: TPC-C data regenerated and checked (${{ matrix.id }})
     if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',tpcc,'))) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -481,7 +481,7 @@ jobs:
     name: open or comment on the failure issue
     needs: [manifest, hash-large-files, hugging-face-all, tsbs, openalex-stats, openalex-draw, lsqb, snb, join, beir, tpch-standin, tpcc]
     if: ${{ failure() && github.event_name != 'pull_request' && github.event_name != 'workflow_dispatch' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read

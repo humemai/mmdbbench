@@ -52,7 +52,7 @@ env:
 jobs:
   plan:
     name: plan the matrix
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
@@ -101,7 +101,7 @@ jobs:
     name: ${{ matrix.lane }} / ${{ matrix.name }}
     needs: [plan]
     if: ${{ needs.plan.outputs.count != '0' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -160,7 +160,7 @@ jobs:
     name: open or comment on the failure issue
     needs: [plan, smoke]
     if: ${{ failure() && (github.event_name == 'schedule' || github.event_name == 'push') }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read

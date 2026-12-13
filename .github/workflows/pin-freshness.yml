@@ -51,7 +51,7 @@ concurrency:
 jobs:
   report:
     name: pin freshness report
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     defaults:
       run:
@@ -98,7 +98,7 @@ jobs:
 
   native-image:
     name: native server image is the pinned commit
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     defaults:
       run:

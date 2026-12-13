@@ -385,7 +385,11 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
         )  # the throttle bound is decided before the row is persisted (#596)
         if calibration:
             row["calibration_peak_mib"] = run_peak_mib(row)
-            if reason and peaks[job["cell"]] < schedule["peaks_mb"][job["cell"]] and breached_cap(row):
+            if (
+                reason
+                and peaks[job["cell"]] < schedule["peaks_mb"][job["cell"]]
+                and breached_cap(dict(row, valid=False))
+            ):  # the child's own `valid` is not the decision: `reason` is
                 reason = f"{sq.OVER_CAP_PREFIX}: {reason}"  # the first, smaller cap of a two-step calibration: no repeat at this cap (#676)
         record(ctx, row, reason)
         return reason

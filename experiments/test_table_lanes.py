@@ -1189,6 +1189,99 @@ def test_a_calibration_run_that_goes_over_the_first_cap_is_calibrated_again_at_t
     assert len([r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]) == n
 
 
+def test_an_error_row_with_a_near_limit_peak_at_the_first_cap_goes_straight_to_the_fallback_block(
+    tmp_path, monkeypatch
+):
+    """The child writes `valid: true` on its own error rows (table_cells); the queue must decide with the verdict, so the breach is seen and the run is not repeated at the small cap (#676)."""
+    ctx, _, cs = _queue_study(tmp_path, 6)
+    sched = _cap_schedule(cs, 8)
+    big = cs[2]["query"]
+    clock = _FakeClock()
+    peak_of = {}
+
+    class FakeProc:
+        pid = 0
+
+        def __init__(self, cmd, stdout=None, stderr=None, env=None):
+            cell = json.loads(cmd[cmd.index("--cell-json") + 1])
+            limit = float(env["TABLELANES_MEM_LIMIT_MB"])
+            self.start, self.end, self.returncode, self.dur = clock.now, None, None, 10.0
+            err = cell["query"] == big and limit < 15000
+            row = dict(cell, outcome="error" if err else "answered", metrics={}, valid=True)
+            if err:
+                row["error"] = "RuntimeError: engine refused an allocation"
+            stdout.write("ROW " + json.dumps(row) + "\n")
+            stdout.flush()
+            FakeProc.pid += 1
+            self.pid = FakeProc.pid
+            peak_of[self.pid] = 0.99 * limit if err else 3000.0
+            clock.procs.append(self)
+
+        def poll(self):
+            if self.end is None and clock.now >= self.start + self.dur:
+                self.end, self.returncode = self.start + self.dur, 0
+            return self.returncode
+
+        def terminate(self):
+            if self.end is None:
+                self.end, self.returncode = clock.now, -15
+
+        def wait(self, timeout=None):
+            return self.returncode
+
+        kill = terminate
+
+    class FakeWatch:
+        def __init__(self, pid):
+            self.pid = pid
+
+        @property
+        def peak_mib(self):
+            return peak_of[self.pid]
+
+        def poll(self):
+            pass
+
+    monkeypatch.setattr(driver, "time", clock)
+    monkeypatch.setattr(driver.subprocess, "Popen", FakeProc)
+    monkeypatch.setattr(driver.memory_peak, "Watch", FakeWatch)
+    monkeypatch.setattr(driver.shutil, "which", lambda x: "/usr/bin/" + x)
+    monkeypatch.setattr(driver, "_docker", lambda *a: [])
+    monkeypatch.setattr(driver, "_docker_lines", lambda *a: [])
+    monkeypatch.setattr(driver, "temp_gate", lambda *a, **k: (True, None))
+    monkeypatch.setattr(driver, "run_peak_mib", lambda row: row["cgroup_peak_mib"])
+    ctx = dict(_cap_ctx(ctx), no_cgroup=False)
+    driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None)
+    mine = [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration" and r["query"] == big]
+    assert [(r["peak_mb"], r["valid"]) for r in mine] == [(8192.0, False), (24576.0, True)]
+    assert mine[0]["invalid_reason"].startswith("over memory cap") and driver.breached_cap(mine[0])
+
+
+def test_a_served_engine_reads_the_containers_oom_flag_into_server_oom_killed(monkeypatch):
+    from types import SimpleNamespace
+
+    def fake_sh(*args, check=True, **kw):
+        fmt = args[args.index("-f") + 1]
+        return SimpleNamespace(stdout={"{{.Id}}": "abc\n", "{{.State.OOMKilled}}": answer[0] + "\n"}[fmt])
+
+    answer = ["true"]
+    monkeypatch.setattr(engines, "_sh", fake_sh)
+    e = engines.PostgresEngine()
+    e.cname = "mmdb-x"
+    assert e.run_stats()["server_oom_killed"] is True
+    answer[0] = "false"
+    assert e.run_stats()["server_oom_killed"] is False
+    # a client error row with a peak far under the limit is still a breach when the server was killed
+    row = {
+        "valid": False,
+        "invalid_reason": "errored",
+        "cgroup_peak_mib": 100.0,
+        "cgroup_limit_mb": 9216,
+        "server_oom_killed": True,
+    }
+    assert driver.breached_cap(row) and not driver.breached_cap(dict(row, server_oom_killed=False))
+
+
 def test_a_served_engine_gets_the_runs_need_as_its_docker_memory_never_above_the_cap():
     import table_engines
 

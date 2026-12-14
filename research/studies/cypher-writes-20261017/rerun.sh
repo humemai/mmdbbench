@@ -16,4 +16,4 @@ for b in min min2; do                          # hand-minimised cases
   python3 -I compare_w.py out/$b.jsonl out/$b > /dev/null
 done
 python3 -I summary.py > /dev/null
-docker rm -f cwrite-neo4j
+docker rm -f -v cwrite-neo4j

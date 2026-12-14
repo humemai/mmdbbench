@@ -13,7 +13,7 @@ N=${NROUNDS:-12}; MAX=${MAXR:-20}; O=${OUT:-$H/ab}; case $O in /*) ;; *) O=$H/$O
 [ "$(docker image inspect $IMG --format '{{.Id}}')" = "$IMG_ID" ] || { echo "image id changed"; exit 1; }
 # Night queue (2026-10-23): start the server container here when it is not running (untimed, cores 4,5, before any round takes the lock), and remove it when this run ends, so no idle server sits on the laptop between nights.
 [ "$(docker inspect -f '{{.State.Running}}' $NAME 2>/dev/null)" = true ] || { echo "$(date +%T) container $NAME not running: setup.sh"; bash "$H/setup.sh" || { echo "setup.sh failed"; exit 1; }; }
-trap 'docker rm -f $NAME >/dev/null 2>&1' EXIT
+trap 'docker rm -f -v $NAME >/dev/null 2>&1' EXIT
 for w in "$WT_A" "$WT_B"; do git -C "$w" diff --quiet HEAD -- . || { echo "worktree $w dirty"; exit 1; }; done
 printf 'A upstream main %s\nB PR branch %s\nimage %s (%s)\nops %s calls %s warm %s; cpus %s; %s; %s\n' "$(git -C $WT_A rev-parse HEAD)" "$(git -C $WT_B rev-parse HEAD)" "$IMG" "$IMG_ID" "$OPS" "$CALLS" "$WARM" "$CPUS" "$(uname -r)" "$(grep -m1 'model name' /proc/cpuinfo)" > "$O/arms.txt"
 docker logs $NAME 2>&1 | grep -m1 "ArcadeDB Server v" >> "$O/arms.txt"

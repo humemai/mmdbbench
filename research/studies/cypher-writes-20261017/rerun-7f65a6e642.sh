@@ -16,4 +16,4 @@ for b in min min2; do
   QTMO=8 ./run_all.sh $O/$b.jsonl $O/$b
   python3 -I compare_w.py $O/$b.jsonl $O/$b > $O/$b.counts.txt
 done
-docker rm -f cwrite-neo4j
+docker rm -f -v cwrite-neo4j

@@ -2440,3 +2440,23 @@ def test_no_harness_file_removes_a_container_without_its_anonymous_volumes():
                 if "tl.remove_container" not in ln and re.search(r'tl\._sh\("docker",\s*"rm"', ln):
                     bad.append(f"{os.path.relpath(path, root)}:{n}")
     assert not bad, bad
+
+
+def test_no_tracked_shell_script_removes_a_container_without_its_anonymous_volumes():
+    """#684 for the scripts: `docker rm` of a container takes `-v`. A volume, network or `docker ps` line is not a container removal."""
+    import re
+    import subprocess
+
+    repo = os.path.dirname(HERE)
+    tracked = subprocess.run(
+        ["git", "-C", repo, "ls-files", "*.sh"], capture_output=True, text=True, check=True
+    ).stdout.split()
+    assert tracked
+    bad = []
+    for rel in tracked:
+        for n, ln in enumerate(open(os.path.join(repo, rel), encoding="utf-8"), 1):
+            if re.search(r"\bdocker (container )?rm\b", ln) and not re.search(
+                r"\bdocker (container )?rm (-\w*v\b| -?f -v)|docker rm -f -v|docker rm -v", ln
+            ):
+                bad.append(f"{rel}:{n}")
+    assert not bad, bad

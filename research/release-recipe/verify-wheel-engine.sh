@@ -10,7 +10,7 @@ FAILS=0; fail() { printf 'FAIL  %s\n' "$*"; FAILS=$((FAILS+1)); }; pass() { prin
 mkdir -p "$W/image-lib" "$W/wheel-x" "$W/maven"
 docker image inspect "arcadedata/arcadedb:$V" >/dev/null 2>&1 || docker pull "arcadedata/arcadedb:$V" >/dev/null || { fail "cannot pull arcadedata/arcadedb:$V"; exit 1; }
 printf 'image digest: %s\n' "$(docker image inspect "arcadedata/arcadedb:$V" --format '{{index .RepoDigests 0}}')"
-CID=$(docker create "arcadedata/arcadedb:$V") && docker cp "$CID:/home/arcadedb/lib/." "$W/image-lib/" && docker rm "$CID" >/dev/null
+CID=$(docker create "arcadedata/arcadedb:$V") && docker cp "$CID:/home/arcadedb/lib/." "$W/image-lib/" && docker rm -v "$CID" >/dev/null
 (cd "$W/wheel-x" && unzip -q -o "$WHEEL")
 n=0; bad=0
 for j in "$W"/wheel-x/arcadedb_embedded/jars/*.jar; do

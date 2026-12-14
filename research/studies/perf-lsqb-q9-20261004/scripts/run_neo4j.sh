@@ -17,14 +17,14 @@ done
 docker network inspect lsqbnet >/dev/null 2>&1 || docker network create lsqbnet >/dev/null
 DBD=$W/db/$NAME; rm -rf "$DBD"; mkdir -p "$DBD/data" "$DBD/logs" "$DBD/tmp"
 SRV=lsqbneo
-docker rm -f $SRV >/dev/null 2>&1 || true
+docker rm -f -v $SRV >/dev/null 2>&1 || true
 docker run -d --name $SRV --network lsqbnet --user "$(id -u):$(id -g)" --cpuset-cpus 6-7 -m 3g --memory-swap 3g \
   -e NEO4J_AUTH=neo4j/dbbenchpass -e NEO4J_server_memory_heap_initial__size=1g -e NEO4J_server_memory_heap_max__size=1g \
   -e NEO4J_server_memory_pagecache_size=1g -e NEO4J_db_checkpoint_interval_time=5s \
   -v "$DBD/data:/data" -v "$DBD/logs:/logs" $IMG >/dev/null
 end=$(( $(date +%s) + 180 ))
 until docker logs $SRV 2>&1 | grep -q "Started\." || [ "$(date +%s)" -ge $end ]; do sleep 2; done
-docker logs $SRV 2>&1 | grep -q "Started\." || { echo "neo4j did not start"; docker logs $SRV 2>&1 | tail -20; docker rm -f $SRV; exit 1; }
+docker logs $SRV 2>&1 | grep -q "Started\." || { echo "neo4j did not start"; docker logs $SRV 2>&1 | tail -20; docker rm -f -v $SRV; exit 1; }
 python3 "$N/scripts/hw.py" snap > "$W/hw-$NAME.before"; rm -f "$W/hw-$NAME.samples"
 python3 "$N/scripts/hw.py" sample "$W/hw-$NAME.samples" 2 "lsqbneocl-$$" & SAMP=$!
 set +e
@@ -38,7 +38,7 @@ kill $SAMP 2>/dev/null || true; wait $SAMP 2>/dev/null || true
 python3 "$N/scripts/hw.py" snap > "$W/hw-$NAME.after"
 python3 "$N/scripts/hw.py" diff "$W/hw-$NAME.before" "$W/hw-$NAME.after" "$W/hw-$NAME.samples" > "$N/out/$NAME.hw.json"
 echo "rc=$RC harness $(cat $W/exp/HEAD) server $IMG" >> "$N/out/$NAME.txt"
-docker rm -f $SRV >/dev/null
+docker rm -f -v $SRV >/dev/null
 tail -5 "$W/err-$NAME.log" | sed 's/^/  [stderr] /'
 grep -E "^(RESULT|SUMMARY|rc=)" "$N/out/$NAME.txt"; cat "$N/out/$NAME.hw.json"; echo
 docker run --rm -v "$W/db:/d" alpine rm -rf "/d/$NAME" 2>/dev/null || rm -rf "$DBD"

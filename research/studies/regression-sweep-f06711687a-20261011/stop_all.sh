@@ -5,5 +5,5 @@ pids=$( (pgrep -f "$D/"; pgrep -f "bash \./(run-full|run-all|run-rest|ab-chain-n
 for p in $pids; do kill -STOP "$p" 2>/dev/null; done
 for p in $pids; do kill -9 "$p" 2>/dev/null; done
 sleep 1
-for n in $(docker ps -a --filter 'name=sweep-f067-' --format '{{.Names}}'); do docker rm -f "$n" >/dev/null 2>&1; done
-docker ps -a --format '{{.Names}}' | grep -E '^(wad-|vh-)' | xargs -r docker rm -f >/dev/null 2>&1
+for n in $(docker ps -a --filter 'name=sweep-f067-' --format '{{.Names}}'); do docker rm -f -v "$n" >/dev/null 2>&1; done
+docker ps -a --format '{{.Names}}' | grep -E '^(wad-|vh-)' | xargs -r docker rm -f -v >/dev/null 2>&1

@@ -12,7 +12,7 @@ IMG_334=surrealdb/surrealdb@sha256:0d25256bbbe25235beb0ae8d785065fbafade32169956
 RES=${RES:-$HERE/results.txt}; : > "$RES"
 UVRUN=(uv run --no-project --with surrealdb==2.0.0 python -I)
 cid=""
-cleanup() { [ -n "$cid" ] && docker rm -f "$cid" >/dev/null; }
+cleanup() { [ -n "$cid" ] && docker rm -f -v "$cid" >/dev/null; }
 trap cleanup EXIT
 echo "study start $(date -Is): $RUNS runs per version, alternating"
 "${UVRUN[@]}" -c "import surrealdb; print('surrealdb client import ok')" || { echo "FATAL client env failed"; exit 1; }
@@ -35,7 +35,7 @@ for r in $(seq 1 "$RUNS"); do
         echo "server $v run $r not ready; logs follow" >&2; docker logs "$cid" >&2
       fi
     fi
-    docker rm -f "$cid" >/dev/null 2>&1; cid=""
+    docker rm -f -v "$cid" >/dev/null 2>&1; cid=""
     if [ -n "$line" ]; then miss=0; echo "$line" | tee -a "$RES"
     else
       miss=$((miss + 1)); total_miss=$((total_miss + 1)); echo "NO RESULT version=$v run=$r (consecutive misses: $miss)" >&2

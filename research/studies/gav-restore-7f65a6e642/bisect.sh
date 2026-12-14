@@ -31,7 +31,7 @@ build() { # build SHA -> path of engine jar
   echo $B/engine-$s.jar
 }
 say "step 0: the published 26.11.1-SNAPSHOT image engine jar"
-docker rm -f gavbis-img >/dev/null 2>&1; c=$(docker create arcadedata/arcadedb:26.11.1-SNAPSHOT); docker cp $c:/home/arcadedb/lib/arcadedb-engine-26.11.1-SNAPSHOT.jar $B/engine-image.jar; docker rm $c >/dev/null
+docker rm -f -v gavbis-img >/dev/null 2>&1; c=$(docker create arcadedata/arcadedb:26.11.1-SNAPSHOT); docker cp $c:/home/arcadedb/lib/arcadedb-engine-26.11.1-SNAPSHOT.jar $B/engine-image.jar; docker rm -v $c >/dev/null
 say "image-engine: $(probe image $B/engine-image.jar)"
 say "26.10.2-image-engine: $(probe v26102 $HOME/build-scratch/gav-restore-dbs/libs/lib-26.10.2/arcadedb-engine-26.10.2.jar)"
 lo=0; hi=$(( ${#L[@]} - 1 ))

@@ -11,8 +11,8 @@ mkdir -p "$JARS" "$BASE/x"; rm -rf "$BASE/x/w"; mkdir -p "$BASE/x/w"
 ls "$JARS" | grep -q '^jvector-4\.0\.2\.jar$' || { echo "prep.sh: jvector 4.0.2 not in the wheel"; exit 1; }
 for v in $JDKS; do
   d=$(JDKDIR "$v"); [ -x "$d/bin/java" ] && continue
-  c=exact-scan-micro-jdk$v; docker rm -f "$c" > /dev/null 2>&1 || true
-  docker create --name "$c" "eclipse-temurin:$v-jdk" > /dev/null && rm -rf "${d:?}" && docker cp "$c:/opt/java/openjdk" "$d" && docker rm "$c" > /dev/null
+  c=exact-scan-micro-jdk$v; docker rm -f -v "$c" > /dev/null 2>&1 || true
+  docker create --name "$c" "eclipse-temurin:$v-jdk" > /dev/null && rm -rf "${d:?}" && docker cp "$c:/opt/java/openjdk" "$d" && docker rm -v "$c" > /dev/null
   [ -x "$d/bin/javac" ] || { echo "prep.sh: no compiler in $d"; exit 1; }
 done
 CP=$(ls "$JARS"/*.jar | tr '\n' ':')

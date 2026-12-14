@@ -8,7 +8,7 @@ SP=$(uv run --no-project --python 3.14 --with "$W" python -c "import arcadedb_em
 PYB=$(uv run --no-project --python 3.14 --with "$W" python -c "import sys,os;print(os.path.realpath(sys._base_executable))")
 OV=$HOME/build-scratch/heapprobe-overlay  # merged-main python sources (git 7f65a6e642) over the wheel jars/jre; the wheel itself still has the old 4g default
 PYR=$(dirname "$(dirname "$PYB")")
-docker rm -f "$NAME" >/dev/null 2>&1
+docker rm -f -v "$NAME" >/dev/null 2>&1
 WORK=$(mktemp -d "$HOME/build-scratch/heapprobe-work-XXXX")  # disk-backed, NOT tmpfs: tmpfs data counts against the container limit (run 1 mistake)
 mkdir -p "$H/log"
 docker run --name "$NAME" --cpuset-cpus 12-15 -m "$MEM" --memory-swap "$MEM" \
@@ -16,5 +16,5 @@ docker run --name "$NAME" --cpuset-cpus 12-15 -m "$MEM" --memory-swap "$MEM" \
   python:3.12-slim bash -c "PY=$PYB; ${PROBE_CMD:-\$PY /h/probe.py $*}" > "$H/log/$ID.log" 2>&1
 RC=$?
 echo "container=$NAME exit=$RC oomkilled=$(docker inspect -f '{{.State.OOMKilled}}' "$NAME")" | tee -a "$H/log/$ID.log"
-docker rm -f "$NAME" >/dev/null
+docker rm -f -v "$NAME" >/dev/null
 rm -rf -- "$WORK"

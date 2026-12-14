@@ -44,7 +44,7 @@ NAME="nsv-$$"
 CID=$(docker run ${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"} -d --rm --name "$NAME" -p 127.0.0.1::2480 "$IMG" -Xmx2g -Darcadedb.server.rootPassword=$PW \
   -Darcadedb.server.defaultDatabases='bench[root]' -Darcadedb.server.mode=development -Darcadedb.server.httpIncomingHost=0.0.0.0 \
   -Darcadedb.server.httpIncomingPort=2480) || fail "docker run"
-trap 'docker rm -f "$NAME" >/dev/null 2>&1' EXIT
+trap 'docker rm -f -v "$NAME" >/dev/null 2>&1' EXIT
 PORT=$(docker port "$NAME" 2480/tcp | head -1 | sed 's/.*://')
 [ -n "$PORT" ] || fail "no mapped port"
 up=0

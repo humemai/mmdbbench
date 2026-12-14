@@ -15,7 +15,7 @@ for rep in 0 1 2 3 4 5 6 7; do
   echo "rep=$rep $(python3 ~/repos/humemai/arcadedb-embedded-python/.notes/bench/repros/protocol-audit3-20261007/harness/tcp_floor.py 4 0 5000 1 | tail -1 | sed 's/.*median/floor median/')" >> out/rerun.txt
   echo "END $rep temp_end=$(cat $PKG/temp) throttle_delta=$(( $(thr) - t0 ))" >> out/rerun.txt
 done
-docker rm -f psp-arcadedb >/dev/null
+docker rm -f -v psp-arcadedb >/dev/null
 # embedded Java, server stopped, cores 0-3
 : > out/rerun-emb.txt
 for rep in 0 1 2 3 4 5 6 7; do for op in cy.read1 cy.noop sql.read1; do

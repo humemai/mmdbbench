@@ -6,11 +6,11 @@ V=$(cd "$(dirname "$0")" && pwd)
 PW=$(cat "$V/../hunt-cypher-20261003/.neo4j-pass")
 "$V/memgate.sh" 3 || exit 3
 NAME=v9158-neo4j
-docker rm -f $NAME >/dev/null 2>&1
+docker rm -f -v $NAME >/dev/null 2>&1
 docker run -d --name $NAME --cpuset-cpus 12-15 -m 3g --memory-swap 3g -p 127.0.0.1:17689:7687 \
   -e NEO4J_AUTH="neo4j/$PW" -e NEO4J_server_memory_heap_max__size=1g -e NEO4J_server_memory_heap_initial__size=1g \
   -e NEO4J_server_memory_pagecache_size=256m e702d6b535d9 > /dev/null || exit 1
-trap 'docker rm -f $NAME >/dev/null 2>&1' EXIT
+trap 'docker rm -f -v $NAME >/dev/null 2>&1' EXIT
 for i in $(seq 1 90); do docker logs $NAME 2>&1 | grep -q "Started." && break; sleep 2; done
 docker logs $NAME 2>&1 | grep -E "Started|version" | head -3
 cd "$V" && taskset -c 12-15 uv run -q --no-project --no-config --with neo4j==6.2.0 python neo_extras.py > "$V/out/neo4j-extras.txt" 2>&1

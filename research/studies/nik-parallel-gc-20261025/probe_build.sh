@@ -16,7 +16,7 @@ docker run --rm --name nik-pgc-probe-build-$$ -m 19g --memory-swap 19g --cpuset-
 # 2026-10-25: no `COPY --chmod` (this docker has no BuildKit; the probe died on it at 09:21): chmod on the host copy instead, as in ../graal-g1-20261024.
 for arm in serial parallel; do
   C=$W/ctx-$arm; rm -rf "$C"; mkdir -p "$C"; cp "$W/out/arcadedb-$arm" "$C/arcadedb"; chmod 0755 "$C/arcadedb"
-  cid=$(docker create "$REF") && docker cp "$cid:/home/arcadedb/config" "$C/config" && docker rm "$cid" >/dev/null || fail 5 "config extract"
+  cid=$(docker create "$REF") && docker cp "$cid:/home/arcadedb/config" "$C/config" && docker rm -v "$cid" >/dev/null || fail 5 "config extract"
   cat > "$C/Dockerfile" <<DEOF
 FROM $BASE
 RUN mkdir -p /home/arcadedb/bin /home/arcadedb/databases /home/arcadedb/backups /home/arcadedb/replication /home/arcadedb/log && chown -R 1000:1000 /home/arcadedb

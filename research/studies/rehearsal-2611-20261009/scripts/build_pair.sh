@@ -68,7 +68,7 @@ say "wheel export build"
 docker build "${ARGS[@]}" --target export -t rehearsal-python-package-export:$S9 ../.. > $W/wheel-build.log 2>&1 \
   || { tail -40 $W/wheel-build.log; say "ABORT: wheel export build failed"; exit 1; }
 rm -rf $W/wheel; mkdir -p $W/wheel
-CID=$(docker create rehearsal-python-package-export:$S9); docker cp $CID:/build/dist/. $W/wheel/; docker rm $CID >/dev/null
+CID=$(docker create rehearsal-python-package-export:$S9); docker cp $CID:/build/dist/. $W/wheel/; docker rm -v $CID >/dev/null
 WHL=$(ls $W/wheel/*.whl | head -1); say "wheel $WHL"; sha256sum "$WHL"
 python3 - "$WHL" "$SHA" <<'PY'
 import sys, zipfile, io

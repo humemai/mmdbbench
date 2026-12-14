@@ -21,7 +21,7 @@ for jdk in 21 25; do
   cname=v11100-$role-jdk$jdk
   timeout 2400 docker run --rm --name "$cname" --cpuset-cpus "$CPUS" -m 2g -v "$J/arcadedb-lib:/jars:ro" -v "$H:/w:ro" -w /tmp -e VERIFY_DEADLINE_SEC="$DEADLINE" "eclipse-temurin:${jdk}-jdk" bash -c \
     "mkdir -p /tmp/c && javac -cp '/jars/*' -d /tmp/c /w/Verify11100.java && java -Xmx1g --add-modules jdk.incubator.vector -cp '/jars/*:/tmp/c' Verify11100 /tmp/db $role $N0 $CHURN_SEC $REPS_MANUAL $REPS_ASYNC" > "$O/$T.log" 2>&1
-  [ $? -eq 124 ] && docker rm -f "$cname" > /dev/null 2>&1
+  [ $? -eq 124 ] && docker rm -f -v "$cname" > /dev/null 2>&1
   grep -aoE "(NOTE|CHECK|RESULT) .*" "$O/$T.log" > "$O/$T.txt"   # 2026-11-01: engine log lines end without a newline, so a marker can follow one on the same line
   grep -aq "RESULT fails=" "$O/$T.log" || { echo "empty run $T"; tail -n 20 "$O/$T.log"; rc=1; }
 done

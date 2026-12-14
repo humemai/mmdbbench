@@ -13,7 +13,7 @@ IMG_324=surrealdb/surrealdb@sha256:6a5002363ff5b000b72a55f985203e951e3175e578002
 IMG_334=surrealdb/surrealdb@sha256:0d25256bbbe25235beb0ae8d785065fbafade32169956c5b468daebc67de31df
 LOGS=$BUILD_SCRATCH/bisect-334-logs; mkdir -p "$LOGS"
 UVRUN=(uv run --no-project --with surrealdb==2.0.0 python -I)
-cid=""; cleanup() { [ -n "$cid" ] && docker rm -f "$cid" >/dev/null; }; trap cleanup EXIT
+cid=""; cleanup() { [ -n "$cid" ] && docker rm -f -v "$cid" >/dev/null; }; trap cleanup EXIT
 echo "standalone start $(date -Is): pairs=$PAIRS reads=$READS"
 "${UVRUN[@]}" -c "import surrealdb; print('surrealdb client import ok')" || { echo "FATAL client env failed"; exit 1; }
 miss=0; declare -A bad=([3.2.4]=0 [3.3.4]=0) good=([3.2.4]=0 [3.3.4]=0) nores=([3.2.4]=0 [3.3.4]=0)
@@ -31,7 +31,7 @@ for p in $(seq 1 "$PAIRS"); do
       else echo "server $v pair $p not ready; logs follow" >&2; docker logs "$cid" >&2; fi
     fi
     if [ -n "$line" ] && ! echo "$line" | grep -q 'leftover_persons=0 leftover_edges=0'; then docker logs "$cid" > "$LOGS/standalone-$v-run$p.serverlog" 2>&1; bad[$v]=$((bad[$v] + 1)); fi
-    [ -n "$cid" ] && docker rm -f "$cid" >/dev/null 2>&1; cid=""
+    [ -n "$cid" ] && docker rm -f -v "$cid" >/dev/null 2>&1; cid=""
     if [ -n "$line" ]; then miss=0; good[$v]=$((good[$v] + 1)); echo "$line" | tee -a "$RES"
     else
       miss=$((miss + 1)); nores[$v]=$((nores[$v] + 1)); echo "NO RESULT version=$v run=$p (consecutive misses: $miss)" >&2

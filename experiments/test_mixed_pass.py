@@ -597,3 +597,24 @@ def test_a_planned_queue_records_what_balance_needs(tmp_path):
     assert queue["durations"] and queue["classes"]
     lines = mp.balance_report(json.loads(json.dumps(queue)))
     assert "differ" not in lines[0]  # the recomputed score is the one the queue was chosen by
+
+
+def test_calibrate_fails_and_lists_the_cells_that_still_have_no_peak_and_keeps_the_written_ones(tmp_path, monkeypatch):
+    a, ca = make_cap_lane(tmp_path, "document", "duckdb", "a", 8)
+    clock = _FakeClock()
+    _fake_children(monkeypatch, clock, {c["query"]: 0.4 + 0.1 * i for i, c in enumerate(ca)})
+    monkeypatch.setattr(driver, "run_peak_mib", lambda row: 1000.0 + int(row["workload"][1:]))
+    real = driver.calibration_block
+    failed = []
+
+    def block(ctx, cfg_, schedule, cbid, cells, caps, name, log):
+        failed.append(sorted(cells)[0])  # the first cell's calibration run fails: no row, no peak
+        return real(ctx, cfg_, schedule, cbid, sorted(cells)[1:], caps, name, log)
+
+    monkeypatch.setattr(driver, "calibration_block", block)
+    with pytest.raises(sq.QueueError, match="calibration is incomplete") as e:
+        mp.calibrate_all([a], cfg(), log=lambda *_: None)
+    assert mp.key("document", failed[0]) in str(e.value)
+    assert failed[0] not in a.read_peaks() and len(a.read_peaks()) == len(a.missing_peaks({})) - 1  # the others stay
+    # a cell named as broken may stay out
+    assert mp.calibrate_all([a], cfg(), log=lambda *_: None, allow_missing=[mp.key("document", failed[0])])

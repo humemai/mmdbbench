@@ -90,6 +90,20 @@ class Lane:
         self.setup()
         return driver.calibrate(self.ctx, cfg, self.schedule, self.cbid, log)
 
+    def missing_peaks(self, peaks):
+        """The cells the calibration block must give a peak (the driver's own list: capped, needed, not the A/A copy) that `peaks` lacks."""
+        sch = self.schedule
+        return sorted(
+            c
+            for c, src in sch["peak_source"].items()
+            if src == "cap"
+            and c in sch["needed"]
+            and c in self.cbid
+            and not c.endswith(core.AA_SUFFIX)
+            and c not in peaks
+            and sch["peaks_mb"][c] > 0
+        )
+
     def items(self, learned, cfg):
         """(items, solo_only): the cells this lane puts in the queue, each {needed, wall, cls, peak, aa} (`aa`: it is the lane's A/A copy; `wall` is the solo wall time the queue predicts overlaps
         from, None when the lane has none; `peak` the memory need in MiB before the margin), and the cells that stay out with their reasons."""
@@ -185,6 +199,9 @@ class VectorLane:
         if missing:  # a cell with no learned peak is calibrated once, never as data (PREREG-vector-lane.md section 12)
             self.vm.run_block(self.a, self.sched, cfg, self.spec, missing, peaks, self.peaks_path, calibration=True)
         return self.read_peaks()
+
+    def missing_peaks(self, peaks):
+        return sorted(c for c in self.sched["cells"] if c not in peaks)
 
     def items(self, learned, cfg):
         cells = self.vm.schedule.queue_cells(self.sched)
@@ -454,11 +471,23 @@ def default_pass_id(lanes):
     return "mixed-" + json.dumps(pairs, separators=(",", ":"))
 
 
-def calibrate_all(lanes, cfg, log=print):
+def calibrate_all(lanes, cfg, log=print, allow_missing=()):
     """The calibration block of `mixed_pass` alone: each lane's cells without a learned peak run once, their peaks are written, no timed run starts.
-    Returns {lane: peaks}. `parallel` afterwards finds every peak and calibrates nothing."""
+    Returns {lane: peaks}. `parallel` afterwards finds every peak and calibrates nothing. A cell the pass needs that still has no peak (a failed
+    calibration run) is a QueueError listing them, since `parallel` would calibrate it and queue it, a queue other than the one `plan` showed; the
+    peaks that were written stay, so a rerun calibrates only the missing cells. `allow_missing` ('<lane>|<cell>' keys, e.g. cells the driver
+    reported broken) may stay out."""
     check_env(lanes)
-    return {ln.name: ln.calibrate(cfg, log) for ln in lanes}
+    out = {ln.name: ln.calibrate(cfg, log) for ln in lanes}
+    allowed = set(allow_missing)
+    missing = [key(ln.name, c) for ln in lanes for c in ln.missing_peaks(out[ln.name])]
+    missing = [k for k in missing if k not in allowed]
+    if missing:
+        raise sq.QueueError(
+            f"calibration is incomplete: {len(missing)} cells have no peak: {missing}; the saved peaks stay, run `calibrate` again "
+            "(or name a broken cell with --allow-missing)"
+        )
+    return out
 
 
 def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
@@ -539,6 +568,12 @@ def main(argv=None):
     ap.add_argument(
         "--margin-mb", type=int, help="MiB added to the solo peak of a cell for its memory need (no default)"
     )
+    ap.add_argument(
+        "--allow-missing",
+        action="append",
+        default=[],
+        help="calibrate: a '<lane>|<cell>' that may stay without a peak (a cell the driver reported broken); repeatable",
+    )
     ap.add_argument("--seed", type=int, help="the seed of the permutation (default: the lanes' schedule seed)")
     a = ap.parse_args(argv)
     if a.cmd == "deps":  # before any lane is loaded: loading needs the packages
@@ -574,7 +609,7 @@ def main(argv=None):
         cfg = sq.QueueConfig.from_args(a.workers, a.budget_gb, a.margin_mb)
         lanes = [load_lane(s) for s in a.lane]
         if a.cmd == "calibrate":
-            peaks = calibrate_all(lanes, cfg)
+            peaks = calibrate_all(lanes, cfg, allow_missing=a.allow_missing)
             print(f"calibrated: {', '.join(f'{n} {len(p)} peaks' for n, p in sorted(peaks.items()))}")
             return 0
         if a.cmd == "parallel":

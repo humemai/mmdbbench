@@ -61,7 +61,6 @@ One row per study directory: the number of published files and the first line of
 | `bulk-update-delete-20261204` | 11 | bulk-update-delete-20261204 (arcadedb-python #360): changing or removing many existing records, four shapes, both wheels |
 | `bulk-update-delete-ab-laptop-20261026` | 19 | Changing or removing many existing records through the shipped Python API: one statement, a key loop, or the record API (timed ab.py on the  |
 | `bulk-update-delete-laptop-20261207-2612final` | 11 | bulk-update-delete-laptop-20261207-2612final (arcadedb-python #360): changing or removing many existing records, four shapes, both wheels |
-| `chunk181-20261128` | 9 | chunk181: graph chunks of 64 slots against 1,024 (tiervec#181) |
 | `churn-space-20261026` | 7 | Churn space reuse: graph_batch never reuses freed pages (2026-10-26) |
 | `close-hang-e382db4fbc-20261023` | 7 | Close hang at e382db4fbc (#10629): Issue6125SnapshotBarrierAndCapTest |
 | `close-per-index` | 5 |  |
@@ -444,8 +443,6 @@ One row per study directory: the number of published files and the first line of
 | `pr11319-binary-rerank-ab-laptop-20261105` | 12 | PR 11319 timed A/B: does reading the BINARY rerank's vectors in place make `ad-BINARY` queries faster? (pre-registered 2026-11-05, written b |
 | `pr11324-alloc-laptop-20261105` | 11 | PR 11324 verify-on-merge, allocation: does the merge allocate fewer bytes per Cypher indexed point lookup than its first parent? (pre-regist |
 | `pr11324-cypher-lookup-ab-laptop-20261105` | 21 | PR 11324 verify-on-merge: is the Cypher indexed point lookup faster on the merge than on its first parent? (pre-registered 2026-11-05 14:4x  |
-| `pr13762-head306a0c70e6-20261204` | 15 | pr13762-head306a0c70e6: does the read-once gain of PR #13762 hold on its new head (2026-12-04) |
-| `pr13762-range-once-20261129` | 2 |  |
 | `pr13786-20261129` | 10 |  |
 | `prerelease-candidates-20261101` | 10 | REMOVE WHEN: this folder's four checks are run and read, and the 26.11.1 cut is out (milestone due 2026-11-04). |
 | `profile-warn-20261020` | 5 |  |
@@ -549,7 +546,6 @@ One row per study directory: the number of published files and the first line of
 | `tablelanes-parallel-v3-20261203` | 3 |  |
 | `text-nonbmp-20261021` | 5 |  |
 | `tiervec-measure-20261112` | 9 | tiervec: the three measurements the README status table is missing (untimed claims, directional, prepared 2026-11-12) |
-| `tiervec-night-20261129` | 10 | tvnight-20261129: many small collections (tiervec#165) on the laptop |
 | `tiervec-vkern-order-ab-20261112` | 17 | tiervec: what the fixed-order lane sum costs in speed (PR 105, prepared 2026-11-12, nothing timed yet) |
 | `traversal-bisect-20261023` | 8 | Bisect of the Cypher variable-length slowdown (prepared 2026-10-23, nothing timed yet) |
 | `traverse-cost` | 3 |  |
@@ -651,8 +647,6 @@ One row per study directory: the number of published files and the first line of
 | `verify-wave-20261028` | 17 |  |
 | `verify-wave2-20261028` | 4 |  |
 | `view-light-fuzz-20261020` | 20 |  |
-| `vkern169-20261128` | 8 | vkern169: what the fixed-order lane sum (tiervec#105) costs in speed |
-| `vkern169b-20261129` | 8 | vkern169b: does a cheaper fixed lane order remove the cost of tiervec#105 |
 | `vkern169b-screen-20261129` | 15 | Rough screen of lane-sum shapes for tiervec#169, 2026-11-29, laptop, one core, beside other work. It only chose a shape. Never a result; nev |
 | `wal-flush-scope` | 4 |  |
 | `which-package-ab-laptop-20261026` | 17 | Which package, native or JVM, on the shipped wheels: timed ab.py on the laptop night queue (prepared 2026-10-26) |

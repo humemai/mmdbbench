@@ -190,15 +190,35 @@ def spread_of(figures):
     return max(figures) / min(figures) - 1.0
 
 
-def runs_owed(figures, needed=NEEDED, needed_spread=NEEDED_SPREAD, spread_limit=SPREAD_LIMIT):
-    """The valid runs a cell owes, read from the figures of the runs it has: `needed_spread` once its first `needed` runs spread by more than the limit, else `needed`."""
-    s = spread_of(figures[:needed]) if len(figures) >= needed else None
-    return needed_spread if s is not None and s > spread_limit else needed
+SPREAD_TOLERANCE = 1e-9  # a spread of exactly the limit (1.05 over 1.0) is not over it, whatever the round-off
 
 
-def aa_min_runs(rule_holder):
-    """Valid runs a copy needs for an A/A verdict: 3 under the spread rule (a schedule or queue with `needed_spread`), 4 for one without it, as before #689."""
-    return NEEDED if "needed_spread" in rule_holder else 4
+def spread_over(figures, limit):
+    """True when the figures spread by more than `limit` (largest over smallest, minus 1)."""
+    s = spread_of(figures)
+    return s is not None and s > limit + SPREAD_TOLERANCE
+
+
+def rule_of_holder(holder):
+    """(needed, needed_spread, spread_limit) saved in a schedule or queue, never the current defaults: one without the keys (planned before #689) is 5 runs for every cell and no spread rule."""
+    n = holder.get("needed") if holder else None
+    n = next(iter(n.values()), 5) if isinstance(n, dict) else (n or 5)
+    return (
+        n,
+        holder.get("needed_spread", n) if holder else n,
+        holder.get("spread_limit", SPREAD_LIMIT) if holder else SPREAD_LIMIT,
+    )
+
+
+def runs_owed(figures, holder=None):
+    """The valid runs a cell owes, read from the figures of the runs it has and the rule saved in `holder` (a schedule or queue): `needed_spread` once its first `needed` runs spread by more than the limit, else `needed`. No holder is the rule of a run before #689 (5)."""
+    needed, needed_spread, spread_limit = rule_of_holder(holder)
+    return needed_spread if len(figures) >= needed and spread_over(figures[:needed], spread_limit) else needed
+
+
+def aa_min_runs(holder):
+    """Valid runs a copy needs for an A/A verdict: 4 as before #689, or fewer when the cells need fewer."""
+    return min(4, rule_of_holder(holder)[0])
 
 
 def add_needed_args(parser):
@@ -222,11 +242,20 @@ def add_needed_args(parser):
 
 def needed_kwargs(a):
     """`build_schedule` keywords from the arguments of `add_needed_args`."""
-    return {
+    out = {
         "needed": getattr(a, "needed", NEEDED),
         "needed_spread": getattr(a, "needed_spread", NEEDED_SPREAD),
         "spread_limit": getattr(a, "spread_limit", SPREAD_LIMIT),
     }
+    if out["needed"] < 1:
+        raise SystemExit(f"--needed must be at least 1, got {out['needed']}")
+    if out["needed_spread"] < out["needed"]:
+        raise SystemExit(
+            f"--needed-spread must be at least --needed ({out['needed']}), got {out['needed_spread']}; give the same number for no top-up"
+        )
+    if out["spread_limit"] < 0:
+        raise SystemExit(f"--spread-limit must not be negative, got {out['spread_limit']}")
+    return out
 
 
 def rule_of(needed, needed_spread, spread_limit):
@@ -523,10 +552,11 @@ def run_queue(
     def check_spread(c):
         n = needed[c]
         if spread_to and spread_to > n and len(figures[c]) >= n and valid[c] >= n:
-            s = spread_of(figures[c][:n])
-            if s is not None and s > spread_limit:
+            if spread_over(figures[c][:n], spread_limit):
                 needed[c] = spread_to
-                log(f"queue: {c} spread {s:.1%} over its first {n} valid runs, it needs {spread_to}")
+                log(
+                    f"queue: {c} spread {spread_of(figures[c][:n]):.1%} over its first {n} valid runs, it needs {spread_to}"
+                )
 
     for c in needed:
         check_spread(c)

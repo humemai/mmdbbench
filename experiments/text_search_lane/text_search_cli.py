@@ -508,7 +508,7 @@ def cmd_analyze(a):
         r for r in core.read_rows(p(a.work, "rows.jsonl")) if not tc.is_check_cell(r)
     ]  # a check cell has solo rows only: no verdict of the parallel pass
     sched = read_json(p(a.work, "schedule.json")) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
-    v = analyze.verdicts(rows, sched.get("classes"), core.sq.aa_min_runs(sched))
+    v = analyze.verdicts(rows, sched.get("classes"), sched)
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
     open(p(a.work, "verdicts.md"), "w").write(analyze.table(v))
     aa = v["aa"] or {}

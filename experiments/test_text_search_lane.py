@@ -1315,7 +1315,7 @@ def test_the_parallel_pass_and_the_verdicts_leave_the_check_cells_out(study, tmp
     monkeypatch.setattr(
         text_search_cli.analyze,
         "verdicts",
-        lambda rs, classes: (
+        lambda rs, classes, rule=None: (
             got.setdefault("verdicts", [r["durability_class"] for r in rs])
             and {"cells": {}, "aa": None, "engine_versions": {}}
         ),

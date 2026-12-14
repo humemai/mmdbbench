@@ -325,7 +325,7 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES):
     if len({ln.name for ln in lanes}) != len(lanes):
         raise sq.QueueError("two lanes have one name")
     cells, needed, durations, classes, modalities, peaks, solo_only, aa_cells = [], {}, {}, {}, {}, {}, {}, []
-    rules = set()  # the spread rule of every queued cell: one for the whole pass
+    rules = set()  # the base `needed` and the spread rule of every queued cell: one for the whole pass
     for ln in lanes:
         items, solo = ln.items((learned or {}).get(ln.name, {}), cfg)
         for c, why in solo.items():
@@ -334,7 +334,7 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES):
             k = key(ln.name, c)
             cells.append(k)
             needed[k] = it["needed"]
-            rules.add(tuple(sorted(it.get("rule", {}).items())))
+            rules.add((it["needed"], tuple(sorted(it.get("rule", {}).items()))))
             if it["wall"] is not None:
                 durations[k] = it["wall"]
             classes[k] = key(ln.name, it["cls"])  # a class name of one lane never meets the same name of another
@@ -346,7 +346,7 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES):
         raise sq.QueueError("no cell is queued in any lane")
     if len(rules) > 1:
         raise sq.QueueError(
-            f"the lanes' schedules have different spread rules {sorted(rules)}; plan them with the same --needed, --needed-spread and --spread-limit"
+            f"the lanes' schedules have different run rules {sorted(rules)}; plan them with the same --needed, --needed-spread and --spread-limit"
         )
     queue = sq.build_queue(
         cells,
@@ -357,7 +357,7 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES):
         durations=durations,
         classes=classes,
         modalities=modalities,
-        **dict(rules.pop()),
+        **dict(rules.pop()[1]),
     )
     queue["peaks_mb"] = peaks
     queue["aa_cells"] = sorted(aa_cells)

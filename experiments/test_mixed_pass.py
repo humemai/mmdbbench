@@ -490,11 +490,19 @@ def test_a_mixed_queue_carries_one_spread_rule_of_the_lanes_and_refuses_two(tmp_
     assert set(queue["needed"].values()) == {3}
     b, _ = make_lane(tmp_path, "table", "sqlite", "b", 6, 300.0)
     b.schedule = dict(b.schedule, needed_spread=7)
-    with pytest.raises(sq.QueueError, match="spread rules"):
+    with pytest.raises(sq.QueueError, match="run rules"):
         mp.merge([a, b], cfg())
     c, _ = make_lane(tmp_path, "olap", "sqlite", "c", 6, 300.0)
     c.schedule = {
         k: x for k, x in c.schedule.items() if k not in ("needed_spread", "spread_limit")
     }  # a lane planned at --needed 5
-    with pytest.raises(sq.QueueError, match="spread rules"):
+    with pytest.raises(sq.QueueError, match="run rules"):
         mp.merge([a, c], cfg())
+
+
+def test_a_mixed_queue_refuses_lanes_with_different_base_needed(tmp_path):
+    a, _ = make_lane(tmp_path, "document", "duckdb", "a", 6, 200.0)
+    b, _ = make_lane(tmp_path, "table", "sqlite", "b", 6, 300.0)
+    b.schedule = dict(b.schedule, needed={c: 4 for c in b.schedule["needed"]})
+    with pytest.raises(sq.QueueError, match="run rules"):
+        mp.merge([a, b], cfg())

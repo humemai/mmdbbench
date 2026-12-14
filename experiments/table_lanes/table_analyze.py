@@ -84,7 +84,7 @@ def _table_index(row):
     return core.run_index(row["metrics"])
 
 
-def verdicts(rows, classes=None, aa_min_runs=4):
+def verdicts(rows, classes=None, rule=None):
     """The mixed-load figure per cell and the A/A control of the parallel pass (PREREG-vector-lane.md sections 6 and 12, the same code: `vector_lane.verdict`).
     There is no solo reference and no anchor: a cell is read from its first 5 valid runs in queue order, and what is said about a cell is that figure with
     its number of valid runs. The A/A control compares the control cell with its copy (`core.AA_SUFFIX`), permuted with all the others."""
@@ -107,7 +107,7 @@ def verdicts(rows, classes=None, aa_min_runs=4):
         fig = vv.cell_figure(first, index=_table_index, metrics=names, log_of=_table_log)
         fig["n_valid"] = len(rs)
         fig["short"] = len(rs) < sq.runs_owed(
-            [core.run_figure(r) for r in rs]
+            [core.run_figure(r) for r in rs], rule
         )  # 3 runs, 5 when the first 3 spread (#689)
         cells[key] = fig
     aa = None
@@ -116,7 +116,10 @@ def verdicts(rows, classes=None, aa_min_runs=4):
             orig = key[: -len(core.AA_SUFFIX)]
             aa = dict(
                 vv.aa_control(
-                    par[key][: core.N_RUNS], par.get(orig, [])[: core.N_RUNS], min_runs=aa_min_runs, index=_table_index
+                    par[key][: core.N_RUNS],
+                    par.get(orig, [])[: core.N_RUNS],
+                    min_runs=sq.aa_min_runs(rule),
+                    index=_table_index,
                 ),
                 cell=orig,
                 copy=key,

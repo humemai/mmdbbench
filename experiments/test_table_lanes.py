@@ -1014,7 +1014,7 @@ def test_parallel_pass_runs_the_shared_queue_on_equal_workers(tmp_path, monkeypa
         ] == 300
         assert r["valid"]  # the load of a run is recorded, never a validity rule (#378)
         valid[core.row_key(r)] = valid.get(core.row_key(r), 0) + 1
-    assert all(valid.get(core.cell_id(c), 0) >= 5 for c in cs) and valid.get(sched["aa"]["copy"], 0) >= 5
+    assert all(valid.get(core.cell_id(c), 0) >= 3 for c in cs) and valid.get(sched["aa"]["copy"], 0) >= 3
     # never two runs of one cell at once, and no filler rows any more
     for a in par:
         for b in par:
@@ -2493,3 +2493,25 @@ def test_the_table_schedule_carries_the_run_rule_and_needed_5_has_none():
         core.run_figure({"metrics": {"median_ms": 4.0}}) == pytest.approx(4.0)
         and core.run_figure({"metrics": {}}) is None
     )
+
+
+def test_the_analysis_reads_the_saved_rule_and_an_old_schedule_as_before():
+    rows = [r for r in _mixed() if r["workload"] != "q03"]
+    q03 = sorted((r for r in _mixed() if r["workload"] == "q03"), key=lambda r: r["t0"])
+    four = rows + q03[:4]
+    cell = "sqlite/table_olap/tpch_small/q03@-"
+    old = {"needed": {cell: 5}}  # planned before #689: 5 for every cell, no spread keys
+    new = {"needed": {cell: 3}, "needed_spread": 5, "spread_limit": 10.0}  # a limit no spread reaches: 3 owed
+    assert analyze.verdicts(four, None, old)["cells"][cell]["short"]  # 4 of 5
+    assert analyze.verdicts(four)["cells"][cell]["short"]  # no schedule given is the old rule too
+    assert not analyze.verdicts(four, None, new)["cells"][cell]["short"]  # 4 of 3
+    assert not analyze.verdicts(q03[:0] + rows + q03[:5], None, old)["cells"][cell]["short"]
+
+
+def test_plan_refuses_a_nonpositive_needed_and_a_spread_below_it():
+    import argparse as ap
+
+    for kw in ({"needed": 0}, {"needed": 3, "needed_spread": 2}, {"spread_limit": -0.1}):
+        with pytest.raises(SystemExit, match="--"):
+            core.sq.needed_kwargs(ap.Namespace(**dict({"needed": 3, "needed_spread": 5, "spread_limit": 0.05}, **kw)))
+    assert core.sq.needed_kwargs(ap.Namespace(needed=5, needed_spread=5, spread_limit=0.05))["needed"] == 5

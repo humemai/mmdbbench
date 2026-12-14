@@ -236,7 +236,7 @@ build_jvm() {
 
 # ---------------------------------------------------------------- native wheel (the workflow's image build and gates)
 give_back() { # the container ran as root: give the files back with a throwaway container, no sudo
-    docker rm -f -v "cand-$TAG-native" > /dev/null 2>&1 || true # a timeout kills the client, not the container
+    docker rm -f "cand-$TAG-native" > /dev/null 2>&1 || true # a timeout kills the client, not the container
     docker run --rm --name "cand-$TAG-chown" -v "$JD/work/native:$JD/work/native" "$MX_CONTAINER" chown -R "$(id -u):$(id -g)" "$JD/work/native/lib" "$JD/work/native/m2" "$JD/work/native/src" 2> /dev/null || true
 }
 

@@ -22,7 +22,7 @@ for jdk in 21 25; do
   rm -f "$O/$T"-*.log "$O/$T"-*.txt
   timeout 3000 docker run --rm --name "$cname" --user "$(id -u):$(id -g)" --cpuset-cpus "$CPUS" -m 6g -v "$J/arcadedb-lib:/jars:ro" -v "$H:/w:ro" -v "$O:/out" -w /tmp \
     -e ARM="$arm" -e S="$s" -e JDK="$jdk" -e N="$N" -e DIM="$DIM" -e NQ="$NQ" -e REPS="$REPS" "eclipse-temurin:${jdk}-jdk" bash /w/inner.sh > "$O/$T-container.log" 2>&1
-  [ $? -eq 124 ] && docker rm -f -v "$cname" > /dev/null 2>&1
+  [ $? -eq 124 ] && docker rm -f "$cname" > /dev/null 2>&1
   [ -s "$O/$T-javac.log" ] && { echo "javac failed $T"; tail -n 20 "$O/$T-container.log"; rc=1; continue; }
   # one .log and one .txt per check; rid = build + REPS x (api, sql-rid) in order
   cat "$O/$T-rid-0.log" > "$O/$T-rid.log" 2>/dev/null

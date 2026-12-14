@@ -8,7 +8,7 @@ H=$(cd "$(dirname "$0")" && pwd); S=$(dirname "$H"); ID=$1; MEM=$2; ARM=$3; shif
 case $ARM in d80) ISO="";; h50) ISO="-XX:MaximumHeapSizePercent=50";; *) echo "bad arm $ARM"; exit 1;; esac
 [ "$(sha256sum "$WHEEL" | cut -d' ' -f1)" = "$WANT_SHA" ] || { echo "wheel hash differs: stop"; exit 1; }
 [ -d "$NAT/arcadedb_native" ] || { mkdir -p "$NAT"; unzip -q -o "$WHEEL" -d "$NAT" || exit 1; }
-docker rm -f -v "$NAME" >/dev/null 2>&1
+docker rm -f "$NAME" >/dev/null 2>&1
 WORK=$(mktemp -d "$HOME/build-scratch/nheapprobe-work-XXXX")  # disk-backed, NOT tmpfs: tmpfs data counts against the container limit (the JVM study's run 1 mistake)
 mkdir -p "$H/log"; L=$H/log/$ARM.$ID.log
 docker run --name "$NAME" --cpuset-cpus 8-13 -m "$MEM" --memory-swap "$MEM" \
@@ -17,5 +17,5 @@ docker run --name "$NAME" --cpuset-cpus 8-13 -m "$MEM" --memory-swap "$MEM" \
   python:3.12-slim bash -c "PY=python3; ${PROBE_CMD:-\$PY /h/probe_native.py $*}" > "$L" 2>&1
 RC=$?
 echo "container=$NAME arm=$ARM mem=$MEM exit=$RC oomkilled=$(docker inspect -f '{{.State.OOMKilled}}' "$NAME")" | tee -a "$L"
-docker rm -f -v "$NAME" >/dev/null
+docker rm -f "$NAME" >/dev/null
 rm -rf -- "$WORK"

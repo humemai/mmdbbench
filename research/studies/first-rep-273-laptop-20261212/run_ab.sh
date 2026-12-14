@@ -29,7 +29,7 @@ CONTAINER=firstrep-srv; ACTIVE_WD=""
 cleanup() {   # whatever ended the script: no work folder and no container left behind; the exit status is kept
   local rc=$?
   [ -z "$ACTIVE_WD" ] || rm -rf "$ACTIVE_WD"
-  docker rm -f -v "$CONTAINER" >/dev/null 2>&1 || true
+  docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
   exit "$rc"
 }
 trap cleanup EXIT
@@ -46,7 +46,7 @@ rep() {     # ARM COND BLOCK REP EVICT: one fresh process (and for the served ar
   local arm=$1 cond=$2 block=$3 n=$4 ev=$5 name=$CONTAINER
   LAST_RC=0
   if [ "$arm" = arcadedb_e2_server ]; then
-    docker rm -f -v "$name" >/dev/null 2>&1 || true
+    docker rm -f "$name" >/dev/null 2>&1 || true
     docker run -d --name "$name" -p 127.0.0.1:2480:2480 -e ARCADEDB_OPTS_MEMORY=-Xmx6g -e ARCADEDB_OPTS_GC= \
       -e JAVA_OPTS="-Darcadedb.server.rootPassword=dbbenchpass -Darcadedb.server.defaultDatabases=bench[root] -Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000" \
       "$KIT_SERVER_IMAGE" >/dev/null
@@ -60,7 +60,7 @@ rep() {     # ARM COND BLOCK REP EVICT: one fresh process (and for the served ar
   # shellcheck disable=SC2046
   BENCH_WORKDIR="$wd" uv run --no-project --quiet --python "$KIT_PYTHON" $(uvrun "$arm") python -I -B "$HERE/rep.py" "$arm" "$cond" "$block" "$n" "$ev" "$D" "$CK" > "$D/log_${arm}_${block}_${cond}_${n}.txt" 2>&1 || { FAIL=1; LAST_RC=1; }
   rm -rf "$wd"; ACTIVE_WD=""
-  if [ "$arm" = arcadedb_e2_server ]; then docker rm -f -v "$name" >/dev/null 2>&1 || true; fi
+  if [ "$arm" = arcadedb_e2_server ]; then docker rm -f "$name" >/dev/null 2>&1 || true; fi
   mv -f "$D/rep_${block}_${cond}_${n}.json" "$D/rep_${arm}_${block}_${cond}_${n}.json" 2>/dev/null || true
   mv -f "$D/row_${block}_${cond}_${n}.json" "$D/row_${arm}_${block}_${cond}_${n}.json" 2>/dev/null || true
 }

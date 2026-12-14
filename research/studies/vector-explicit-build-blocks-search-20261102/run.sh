@@ -23,7 +23,7 @@ for jdk in $JDKS; do
   rm -f "$O/$T".log "$O/$T".txt "$O/$T"-javac.log "$O/$T"-container.log
   timeout 1800 docker run --rm --name "$cname" --user "$(id -u):$(id -g)" --cpuset-cpus "$CPUS" -m 4g -v "$J/arcadedb-lib:/jars:ro" -v "$H:/w:ro" -v "$O:/out" -w /tmp \
     -e JDK="$jdk" -e N="$N" -e DIM="$DIM" -e SEARCH="$SEARCH" -e SETTINGS="$SETTINGS" -e SKIP_ASYNC="${SKIP_ASYNC:-0}" -e NO_WRITES="${NO_WRITES:-0}" -e REOPEN="$REOPEN" "eclipse-temurin:${jdk}-jdk" bash /w/inner.sh > "$O/$T-container.log" 2>&1
-  [ $? -eq 124 ] && docker rm -f -v "$cname" > /dev/null 2>&1
+  [ $? -eq 124 ] && docker rm -f "$cname" > /dev/null 2>&1
   [ -s "$O/$T-javac.log" ] && { echo "javac failed $T"; tail -n 20 "$O/$T-javac.log"; rc=1; continue; }
   grep -aoE "(CHECK|OBS|RESULT) .*" "$O/$T.log" > "$O/$T.txt"   # engine log lines end without a newline, so a marker can follow one on the same line
   [ "$(grep -ac '^RESULT fails=' "$O/$T.txt")" = 1 ] && [ "$(grep -ac '^RESULT engine ' "$O/$T.txt")" = 1 ] || { echo "empty run $T"; tail -n 20 "$O/$T.log"; rc=1; }

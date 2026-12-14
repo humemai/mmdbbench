@@ -31,7 +31,7 @@ uvrun() {   # ARM: the packages of the arm, as the guide's e2 blocks name them
 rep() {     # ARM COND BLOCK REP EVICT: one fresh process (and for the served arm one fresh container) with its own page-cache record
   local arm=$1 cond=$2 block=$3 n=$4 ev=$5 name=firstrep-srv
   if [ "$arm" = arcadedb_e2_server ]; then
-    docker rm -f -v "$name" >/dev/null 2>&1 || true
+    docker rm -f "$name" >/dev/null 2>&1 || true
     docker run -d --name "$name" -p 127.0.0.1:2480:2480 -e ARCADEDB_OPTS_MEMORY=-Xmx6g -e ARCADEDB_OPTS_GC= \
       -e JAVA_OPTS="-Darcadedb.server.rootPassword=dbbenchpass -Darcadedb.server.defaultDatabases=bench[root] -Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000" \
       "$KIT_SERVER_IMAGE" >/dev/null
@@ -41,7 +41,7 @@ rep() {     # ARM COND BLOCK REP EVICT: one fresh process (and for the served ar
   fi
   # shellcheck disable=SC2046
   uv run --no-project --quiet $(uvrun "$arm") python -I -B "$HERE/rep.py" "$arm" "$cond" "$block" "$n" "$ev" "$D" "$CK" > "$D/log_${arm}_${block}_${cond}_${n}.txt" 2>&1 || FAIL=1
-  if [ "$arm" = arcadedb_e2_server ]; then docker rm -f -v "$name" >/dev/null 2>&1 || true; fi
+  if [ "$arm" = arcadedb_e2_server ]; then docker rm -f "$name" >/dev/null 2>&1 || true; fi
   mv -f "$D/rep_${block}_${cond}_${n}.json" "$D/rep_${arm}_${block}_${cond}_${n}.json" 2>/dev/null || true
   mv -f "$D/row_${block}_${cond}_${n}.json" "$D/row_${arm}_${block}_${cond}_${n}.json" 2>/dev/null || true
 }

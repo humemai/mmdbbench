@@ -18,7 +18,7 @@ echo "$SRC" > "$W/out/arcadedb-src.sha"
 docker run --rm --name graal-shen-probe-build-$$ -m 19g --memory-swap 19g --cpuset-cpus 4,5,8-15 --user "$(id -u):$(id -g)" \
   -e HOME=/work/home -e W=/work -e SHEN_POLYGLOT="$G1MODE" -e SHEN_MODE=satb -v "$W":/work -v "$A":/scripts:ro -v "$P":/g1study:ro "$IMG" bash /scripts/probe_build_inner.sh || fail 4 "server native build ($(cat "$W/out/last_step" 2>/dev/null))"
 arm=shenandoah; C=$W/ctx-$arm; rm -rf "$C"; mkdir -p "$C"; cp "$W/out/arcadedb-$arm" "$C/arcadedb"; chmod 0755 "$C/arcadedb"
-cid=$(docker create "$REF") && docker cp "$cid:/home/arcadedb/config" "$C/config" && docker rm -v "$cid" >/dev/null || fail 5 "config extract"
+cid=$(docker create "$REF") && docker cp "$cid:/home/arcadedb/config" "$C/config" && docker rm "$cid" >/dev/null || fail 5 "config extract"
 cat > "$C/Dockerfile" <<DEOF
 FROM $BASE
 RUN mkdir -p /home/arcadedb/bin /home/arcadedb/databases /home/arcadedb/backups /home/arcadedb/replication /home/arcadedb/log && chown -R 1000:1000 /home/arcadedb

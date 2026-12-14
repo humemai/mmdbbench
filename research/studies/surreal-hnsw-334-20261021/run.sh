@@ -7,7 +7,7 @@ CORES=4,5,8,9
 run() { # tag test storage cmd...
   local tag=$1 test=$2 store=$3; shift 3
   local name="surreal-hnsw334-${tag//./}-$test"
-  docker rm -f -v "$name" >/dev/null 2>&1
+  docker rm -f "$name" >/dev/null 2>&1
   docker run -d --name "$name" -p 127.0.0.1:8000:8000 --cpus 4 --cpuset-cpus $CORES \
     surrealdb/surrealdb:$tag start --user root --pass root $store >/dev/null
   sleep 3
@@ -16,7 +16,7 @@ run() { # tag test storage cmd...
   for i in $(seq 30); do curl -sf http://127.0.0.1:8000/health >/dev/null && break; sleep 1; done
   docker exec "$name" /surreal version 2>/dev/null || docker run --rm surrealdb/surrealdb:$tag version
   nice -n 10 taskset -c $CORES uv run --no-project python "$@"
-  docker rm -f -v "$name" >/dev/null
+  docker rm -f "$name" >/dev/null
 }
 for tag in "$@"; do
   { run $tag 7542 rocksdb:/tmp/db "$D/concurrent_trace.py" 50000 64 40

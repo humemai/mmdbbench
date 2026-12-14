@@ -34,7 +34,7 @@ srv_args=(--memory "$MEM" --memory-swap "$MEM" --shm-size "$MEM"); cli_args=(--m
 rargs=(); [ "$READS" = 1 ] && rargs+=(--oltp-reads all); case "$READS" in 0|1) ;; *) rargs+=(--oltp-reads "$READS");; esac; [ "$SCANS" = 1 ] && rargs+=(--scans); rargs+=(--tag "$TAG")
 UVRUN=(uv run --no-project --with surrealdb==2.0.0 python -I)
 cid=""; netmade=0
-cleanup() { [ -n "$cid" ] && docker rm -f -v "$cid" >/dev/null; [ "$netmade" = 1 ] && docker network rm "$NETNAME" >/dev/null; }
+cleanup() { [ -n "$cid" ] && docker rm -f "$cid" >/dev/null; [ "$netmade" = 1 ] && docker network rm "$NETNAME" >/dev/null; }
 trap cleanup EXIT
 echo "bisect start $(date -Is): tag=$TAG version=$VERSION runs=$RUNS mem=$MEM cpuset=${CPUSET:-none} net=$NET client=$CLIENT reads=$READS scans=$SCANS"
 if [ "$NET" = 1 ]; then docker network create "$NETNAME" >/dev/null || { echo "FATAL network create failed"; exit 1; }; netmade=1; fi
@@ -64,7 +64,7 @@ for r in $(seq 1 "$RUNS"); do
   if [ -n "$line" ] && ! echo "$line" | grep -q 'leftover_persons=0 leftover_edges=0'; then
     docker logs "$cid" > "$LOGS/$TAG-$VERSION-run$r.serverlog" 2>&1; bad=$((bad + 1))
   fi
-  docker rm -f -v "$cid" >/dev/null 2>&1; cid=""
+  docker rm -f "$cid" >/dev/null 2>&1; cid=""
   if [ -n "$line" ]; then miss=0; echo "$line" | tee -a "$RES"
   else
     miss=$((miss + 1)); total_miss=$((total_miss + 1)); echo "NO RESULT tag=$TAG version=$VERSION run=$r (consecutive misses: $miss)" >&2

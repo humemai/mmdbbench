@@ -3,7 +3,7 @@
 # Called inside tools/quiet_build.sh (declared 7 GB for a 6g container). Removes its container on exit.
 set -u; D=$(cd "$(dirname "$0")" && pwd); TAG=$1 IMG=$2 CAP=$3 HEAP=$4 LIMIT=$5; OV=${6:-}; shift 6 2>/dev/null || shift $#
 LP=${LP:-~/bench-data/tsbs/cpu_influx_s1000.lp}; NAME=tsdoc-$TAG-$$
-trap 'docker rm -f -v $NAME >/dev/null 2>&1' EXIT
+trap 'docker rm -f $NAME >/dev/null 2>&1' EXIT
 ENVV=(); VOL=(); [ -n "$OV" ] && { VOL=(-v "$OV:/ov:ro"); ENVV=(-e PYTHONPATH=/ov); }
 docker run --rm --name "$NAME" -m "$CAP" --memory-swap "$CAP" "${VOL[@]}" "${ENVV[@]}" \
   -v "$D:/work" -v "$(dirname "$LP"):/data:ro" --entrypoint python "$IMG" /work/probe.py \

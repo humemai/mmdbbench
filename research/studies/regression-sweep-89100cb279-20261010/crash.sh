@@ -17,7 +17,7 @@ for round in $(seq 1 "$ROUNDS"); do
     name=sweep-8910-crash-$arm-$round-$$
     jvm=(-Xmx2g $EXTRA -Darcadedb.txWalFlush=2 --add-modules=jdk.incubator.vector --enable-native-access=ALL-UNNAMED -cp '/al/*')
     common=(--cpuset-cpus 6-7 -m 4g --memory-swap 4g --user "$(id -u):$(id -g)" -w /db -e HOME=/tmp -v "$lib:/al:ro" -v "$SRC:/src:ro" -v "$W:/db" --entrypoint java)
-    docker rm -f -v "$name" >/dev/null 2>&1
+    docker rm -f "$name" >/dev/null 2>&1
     docker run -d --name "$name" "${common[@]}" eclipse-temurin:$JDK-jdk "${jvm[@]}" /src/CrashLifecycle.java write /db/d > /dev/null
     for i in $(seq 1 300); do docker logs "$name" 2>&1 | grep -q READY-TO-KILL && break; sleep 1; done
     sleep $((8 + round * 3))
@@ -29,7 +29,7 @@ for round in $(seq 1 "$ROUNDS"); do
     { echo "# arm $arm round $round jdk $JDK lib $(basename "$(dirname "$lib")")/$(basename "$lib") | source: CrashLifecycle.java | watermark $wm | verify wall $(( $(date +%s) - t0 )) s"; echo "# exit $rc"; cat "$W/out.log"; } > "$OB.txt"
     cp "$W/err.log" "$OB.stderr"
     python3 -I "$S/canon.py" "$OB.txt"
-    docker rm -f -v "$name" >/dev/null 2>&1; rm -rf "$W"
+    docker rm -f "$name" >/dev/null 2>&1; rm -rf "$W"
     echo "$(date +%T) crash $arm r$round jdk$JDK wm=$wm rc=$rc"
   done
 done

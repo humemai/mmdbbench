@@ -3,7 +3,7 @@
 # rerun.sh QUERIES.jsonl OUTPFX [combo ...]   combos (default main25): main25 main21 rel25 rel21
 #   main = ~/build-scratch/jars-a759246daa (main 26.11.1-SNAPSHOT), rel = jars-e5040d0339 (26.10.2); 25/21 = JDK of the container
 # Full run:  ./gen.py . && ./rerun.sh queries.jsonl out/full main25     Minimal repros: ./rerun.sh min.jsonl out/min main25 main21 rel25 rel21
-# Starts MY Neo4j container ctd-neo4j (left running; remove with: docker rm -f -v ctd-neo4j) and one ArcadeDB container at a time.
+# Starts MY Neo4j container ctd-neo4j (left running; remove with: docker rm -f ctd-neo4j) and one ArcadeDB container at a time.
 set -u
 F=$(cd "$(dirname "$0")" && pwd); Q=$(readlink -f "$1"); P=$2; shift 2
 COMBOS=("$@"); [ ${#COMBOS[@]} -eq 0 ] && COMBOS=(main25)

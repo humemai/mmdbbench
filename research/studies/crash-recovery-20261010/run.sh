@@ -7,7 +7,7 @@ for arm in r26101:$HOME/build-scratch/lib-official-26.10.1 new:$HOME/build-scrat
     base=(docker run --rm --cpuset-cpus 12-15 -m 4g --user $(id -u):$(id -g) -w /db -e HOME=/tmp -v $lib:/al:ro -v $S:/src:ro -v $W:/db --entrypoint java eclipse-temurin:25-jdk)
     jvm=(-Xmx2g -XX:+UseCompactObjectHeaders -Darcadedb.txWalFlush=2 --add-modules=jdk.incubator.vector --enable-native-access=ALL-UNNAMED -cp '/al/*')
     name=crash-$tag
-    docker rm -f -v $name >/dev/null 2>&1
+    docker rm -f $name >/dev/null 2>&1
     docker run -d --name $name --cpuset-cpus 12-15 -m 4g --user $(id -u):$(id -g) -w /db -e HOME=/tmp -v $lib:/al:ro -v $S:/src:ro -v $W:/db --entrypoint java eclipse-temurin:25-jdk "${jvm[@]}" /src/CrashLifecycle.java write /db/d > /dev/null
     for i in $(seq 1 300); do docker logs $name 2>&1 | grep -q READY-TO-KILL && break; sleep 1; done
     sleep $((8 + round * 3))
@@ -15,7 +15,7 @@ for arm in r26101:$HOME/build-scratch/lib-official-26.10.1 new:$HOME/build-scrat
     docker logs $name 2>&1 | grep "^WM " | tail -1 | awk '{print $2}' > $W/wm
     wm=$(cat $W/wm)
     "${base[@]}" "${jvm[@]}" /src/CrashLifecycle.java verify /db/d $wm > $S/out/$tag.txt 2> $S/out/$tag.err
-    docker rm -f -v $name >/dev/null 2>&1
+    docker rm -f $name >/dev/null 2>&1
     rm -rf $W
   done
 done

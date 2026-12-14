@@ -608,3 +608,13 @@ def test_the_close_timer_moves_inside_the_close_mark_only_under_2026_12():
             'if not _v12:out["close_s"]'
         ) in _n(src), lane
     assert 'with _beat.phase("close"):' in (here / "l3d_dense.py").read_text(encoding="utf-8")
+
+
+def test_the_grant_verification_in_the_host_readme_tears_down_by_the_started_id():
+    """#687: the verification starts a container by name and gets its id, so a late cleanup by the fixed name could remove another operator's container
+    (and its volumes). The `docker rm` in that snippet takes the id the `docker run` returned."""
+    text = open(os.path.join(HERE, "host", "README.md"), encoding="utf-8").read()
+    snippet = text.split("## Verify", 1)[1].split("## Refusals", 1)[0]
+    assert "id=$(docker run -d --rm --name grant-check" in snippet
+    assert 'docker rm -f -v "$id"' in snippet
+    assert "docker rm -f -v grant-check" not in snippet

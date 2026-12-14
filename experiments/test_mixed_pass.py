@@ -506,3 +506,94 @@ def test_a_mixed_queue_refuses_lanes_with_different_base_needed(tmp_path):
     b.schedule = dict(b.schedule, needed={c: 4 for c in b.schedule["needed"]})
     with pytest.raises(sq.QueueError, match="run rules"):
         mp.merge([a, b], cfg())
+
+
+def make_cap_lane(tmp_path, name, backend, prefix, n_cells):
+    """A lane whose odd cells have no solo peak, so the queue admits them by the lane's cap until a calibration run measures them."""
+    lane, cs = make_lane(tmp_path, name, backend, prefix, n_cells, 200.0)
+    ids = [core.cell_id(c) for c in cs]
+    st = [
+        {"id": i, "rss": 0.0 if k % 2 else 200.0, "io_rate": float(k), "cores": 1.0, "heat": 1.0, "wall": 1.0 + k}
+        for k, i in enumerate(ids)
+    ]
+    return mp.Lane(name, lane.ctx, core.build_schedule(core.plan_stats(st, ids, 24)), cs), cs
+
+
+def test_calibrate_measures_the_capped_cells_without_a_timed_run_and_parallel_then_runs_the_planned_queue(
+    tmp_path, monkeypatch
+):
+    a, ca = make_cap_lane(tmp_path, "document", "duckdb", "a", 8)
+    b, cb = make_cap_lane(tmp_path, "table", "sqlite", "b", 6)
+    clock = _FakeClock()
+    _fake_children(monkeypatch, clock, {c["query"]: 0.4 + 0.1 * i for i, c in enumerate(ca + cb)})
+    monkeypatch.setattr(driver, "run_peak_mib", lambda row: 1000.0 + int(row["workload"][1:]))
+    work = tmp_path / "mixed"
+    lines = []
+    peaks = mp.calibrate_all([a, b], cfg(), log=lines.append)
+    capped = {
+        ln.name: sorted(
+            c for c, v in ln.schedule["peak_source"].items() if v == "cap" and not c.endswith(core.AA_SUFFIX)
+        )
+        for ln in (a, b)
+    }
+    assert all(capped.values())
+    for ln in (a, b):
+        assert (
+            set(capped[ln.name]) <= set(peaks[ln.name]) and ln.read_peaks() == peaks[ln.name]
+        )  # written to peaks.json
+        rows = core.read_rows(os.path.join(ln.ctx["work"], "rows.jsonl"))
+        assert rows and {r["mode"] for r in rows} == {"calibration"}  # no timed run
+    assert not (work / "queue_mixed.json").exists()
+    # `plan` after `calibrate` is the queue of `parallel`: the same jobs, and no calibration run again
+    planned, _ = mp.merge([a, b], cfg(), {ln.name: ln.read_peaks() for ln in (a, b)})
+    n = {ln.name: len(core.read_rows(os.path.join(ln.ctx["work"], "rows.jsonl"))) for ln in (a, b)}
+    mp.mixed_pass([a, b], cfg(), str(work), log=lambda *_: None)
+    q = json.load(open(work / "queue_mixed.json"))
+    assert q["jobs"] == planned["jobs"] and q["score"] == planned["score"]
+    for ln in (a, b):
+        rows = core.read_rows(os.path.join(ln.ctx["work"], "rows.jsonl"))
+        assert len([r for r in rows if r["mode"] == "calibration"]) == n[ln.name]
+
+
+def _balance_queue():
+    """Two modalities of two cells, two workers, every run one time unit: the queue runs a1|b1 together, then a2|b2, then a1|b2, then a2|b1."""
+    mods = {"a|1": "a", "a|2": "a", "b|1": "b", "b|2": "b"}
+    order = [("a|1", 1), ("b|1", 1), ("a|2", 1), ("b|2", 1), ("a|1", 2), ("b|2", 2), ("a|2", 2), ("b|1", 2)]
+    conflicts, imbalance, score = sq.neighbour_score(order, 2, {}, None, mods)
+    return {
+        "n_workers": 2,
+        "needed": {c: 2 for c in mods},
+        "modalities": mods,
+        "durations": {},
+        "classes": {},
+        "score": score,
+        "jobs": [{"job": f"q{i:04d}", "cell": c, "rep": r, "block": 1} for i, (c, r) in enumerate(order)],
+    }
+
+
+def test_balance_reports_the_time_each_modality_spends_beside_the_others_and_the_pairs_met_most_and_least():
+    lines = mp.balance_report(_balance_queue(), top=2)
+    text = "\n".join(lines)
+    assert lines[0].startswith("balance: 8 runs of 4 cells, 2 workers, score ") and "differ" not in lines[0]
+    # each cell sits beside the other modality for 2 units (its two other-modality cells once each): even
+    assert "a (2 cells): mean time per cell beside b 2.0; min 2.0, max 2.0, ratio 1.00" in text
+    assert "b (2 cells): mean time per cell beside a 2.0; min 2.0, max 2.0, ratio 1.00" in text
+    assert "cell pairs: 6, never met 2" in text  # a|1 + a|2 and b|1 + b|2 share no slot
+    assert "most met: " in text and "least met: a|1 + a|2 0.0; b|1 + b|2 0.0" in text
+
+
+def test_balance_command_reads_the_queue_file_alone_and_asks_for_plan_first(tmp_path, capsys):
+    with pytest.raises(SystemExit, match="run `plan` first"):
+        mp.main(["balance", "--work", str(tmp_path)])
+    (tmp_path / "queue_mixed.json").write_text(json.dumps(_balance_queue()))
+    assert mp.main(["balance", "--work", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.startswith("balance: 8 runs of 4 cells")
+
+
+def test_a_planned_queue_records_what_balance_needs(tmp_path):
+    a, _ = make_lane(tmp_path, "document", "duckdb", "a", 8, 200.0)
+    b, _ = make_lane(tmp_path, "table", "sqlite", "b", 6, 300.0)
+    queue, _ = mp.merge([a, b], cfg())
+    assert queue["durations"] and queue["classes"]
+    lines = mp.balance_report(json.loads(json.dumps(queue)))
+    assert "differ" not in lines[0]  # the recomputed score is the one the queue was chosen by

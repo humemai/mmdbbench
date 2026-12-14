@@ -278,6 +278,22 @@ def _simulate(order, durations, n_workers):
     return out
 
 
+def overlap_events(order, n_workers, durations=None):
+    """(cell_i, cell_j, overlap) of every pair of runs of an order of (cell, rep) jobs whose predicted times overlap (the simulation of `neighbour_score`)."""
+    durations = durations or {}
+    iv = _simulate(order, durations, n_workers)
+    idx = sorted(range(len(order)), key=lambda i: iv[i][0])
+    for a, i in enumerate(idx):
+        si, ei = iv[i]
+        for j in idx[a + 1 :]:
+            sj, ej = iv[j]
+            if sj >= ei:
+                break
+            ov = min(ei, ej) - max(si, sj)
+            if ov > 0:
+                yield order[i][0], order[j][0], ov
+
+
 def neighbour_score(order, n_workers, durations=None, classes=None, modalities=None):
     """(conflicts, imbalance, score) of an order of (cell, rep) jobs from the predicted overlaps.
 
@@ -286,31 +302,19 @@ def neighbour_score(order, n_workers, durations=None, classes=None, modalities=N
     the sum of squares is smallest when every cell meets every other cell (and class) about equally often and no neighbour repeats. `modalities`
     ({cell: modality}, a mixed pass over several lanes) adds one more term of the same kind: the sum over (cell, neighbour modality) of the squared
     overlap, so every engine of a modality meets the other modalities for about the same time."""
-    durations = durations or {}
-    iv = _simulate(order, durations, n_workers)
-    idx = sorted(range(len(order)), key=lambda i: iv[i][0])
     pair, per_class, per_mod, conflicts = {}, {}, {}, 0
-    for a, i in enumerate(idx):
-        si, ei = iv[i]
-        for j in idx[a + 1 :]:
-            sj, ej = iv[j]
-            if sj >= ei:
-                break
-            ov = min(ei, ej) - max(si, sj)
-            if ov <= 0:
-                continue
-            ci, cj = order[i][0], order[j][0]
-            if ci == cj:
-                conflicts += 1
-                continue
-            key = (ci, cj) if ci < cj else (cj, ci)
-            pair[key] = pair.get(key, 0.0) + ov
-            if classes:
-                per_class[(ci, classes.get(cj))] = per_class.get((ci, classes.get(cj)), 0.0) + ov
-                per_class[(cj, classes.get(ci))] = per_class.get((cj, classes.get(ci)), 0.0) + ov
-            if modalities:
-                per_mod[(ci, modalities.get(cj))] = per_mod.get((ci, modalities.get(cj)), 0.0) + ov
-                per_mod[(cj, modalities.get(ci))] = per_mod.get((cj, modalities.get(ci)), 0.0) + ov
+    for ci, cj, ov in overlap_events(order, n_workers, durations):
+        if ci == cj:
+            conflicts += 1
+            continue
+        key = (ci, cj) if ci < cj else (cj, ci)
+        pair[key] = pair.get(key, 0.0) + ov
+        if classes:
+            per_class[(ci, classes.get(cj))] = per_class.get((ci, classes.get(cj)), 0.0) + ov
+            per_class[(cj, classes.get(ci))] = per_class.get((cj, classes.get(ci)), 0.0) + ov
+        if modalities:
+            per_mod[(ci, modalities.get(cj))] = per_mod.get((ci, modalities.get(cj)), 0.0) + ov
+            per_mod[(cj, modalities.get(ci))] = per_mod.get((cj, modalities.get(ci)), 0.0) + ov
     imbalance = (
         sum(v * v for v in pair.values())
         + sum(v * v for v in per_class.values())

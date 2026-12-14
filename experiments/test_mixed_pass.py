@@ -693,3 +693,61 @@ def test_a_cell_the_schedule_does_not_run_needs_no_store(tmp_path):
     assert b.missing_stores()
     b.schedule["needed"] = {}  # the lane arguments list the backend, the schedule measures none of its cells
     assert b.missing_stores() == {}
+
+
+def test_a_vector_store_needs_its_payload_and_not_only_its_meta(tmp_path):
+    v = make_vector_lane(tmp_path, extra=["--store-root", str(tmp_path / "stores")])
+    store = v.vm.cellmod.store
+    built = [p for p in v.missing_stores()]
+    assert built
+    for p in built:  # the meta alone: the payload is missing, the child would write a StoreError row
+        os.makedirs(p)
+        with open(os.path.join(p, store.META), "w", encoding="utf-8") as fh:
+            json.dump({}, fh)
+    assert set(v.missing_stores()) == set(built)
+    with pytest.raises(sq.QueueError, match="lane vector"):
+        mp.check_stores([v])
+    for p in built:
+        os.makedirs(os.path.join(p, store.DB))
+    assert v.missing_stores() == {}
+    mp.check_stores([v])
+
+
+def test_a_cell_allowed_to_stay_without_a_peak_stays_out_of_plan_and_parallel(tmp_path, monkeypatch):
+    a, ca = make_cap_lane(tmp_path, "document", "duckdb", "a", 8)
+    clock = _FakeClock()
+    _fake_children(monkeypatch, clock, {c["query"]: 0.4 + 0.1 * i for i, c in enumerate(ca)})
+    monkeypatch.setattr(driver, "run_peak_mib", lambda row: 1000.0 + int(row["workload"][1:]))
+    real = driver.calibration_block
+    failed = []
+
+    def block(ctx, cfg_, schedule, cbid, cells, caps, name, log):
+        failed.append(sorted(cells)[0])
+        return real(ctx, cfg_, schedule, cbid, sorted(cells)[1:], caps, name, log)
+
+    monkeypatch.setattr(driver, "calibration_block", block)
+    work = str(tmp_path / "mixed")
+    with pytest.raises(sq.QueueError, match="calibration is incomplete"):
+        mp.calibrate_all([a], cfg(), log=lambda *_: None, work=work)
+    assert not os.path.exists(mp.excluded_path(work))  # a refused calibration records nothing
+    k = mp.key("document", failed[0])
+    mp.calibrate_all([a], cfg(), log=lambda *_: None, allow_missing=[k], work=work)
+    assert mp.read_excluded(work) == {k}
+    # a later calibrate without the flag keeps the exclusion
+    mp.calibrate_all([a], cfg(), log=lambda *_: None, work=work)
+    assert mp.read_excluded(work) == {k}
+    # plan: the queue leaves the cell out and lists it among the cells that stay out
+    learned = {"document": a.read_peaks()}
+    queue, solo = mp.merge([a], cfg(), learned, exclude=mp.read_excluded(work))
+    assert k not in queue["needed"] and k in solo and "excluded" in solo[k]
+    other, _ = mp.merge([a], cfg(), learned)
+    assert set(queue["needed"]) <= set(other["needed"]) and len(queue["needed"]) == len(other["needed"]) - 1
+    # parallel: the calibration retry now succeeds, and the cell still stays out
+    monkeypatch.setattr(driver, "calibration_block", real)
+    mp.mixed_pass([a], cfg(), work, log=lambda *_: None)
+    assert failed[0] in a.read_peaks()
+    q = json.load(open(os.path.join(work, "queue_mixed.json")))
+    assert k not in q["needed"] and set(q["needed"]) == set(queue["needed"])
+    # an excluded cell that gets a peak is dropped from the file at the next calibrate
+    mp.calibrate_all([a], cfg(), log=lambda *_: None, work=work)
+    assert mp.read_excluded(work) == set()

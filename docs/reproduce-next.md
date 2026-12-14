@@ -766,8 +766,8 @@ LANES=(--lane "document=experiments/document_lanes/document_cli.py parallel --da
        --lane "table=experiments/table_lanes/table_cli.py parallel --data-root $TBLROOT --work $TBLW --run-name YY.MM")
 mapfile -t W < <(uv run --no-project python experiments/mixed_pass.py deps "${LANES[@]}")   # the union of the lanes' --with packages, read from their run_ab.sh
 MX=(uv run --no-project "${W[@]}" python -I experiments/mixed_pass.py)
-"${MX[@]}" plan     --work $MIXED --workers 0-3/4-7/8-11 --budget-gb 56 --margin-mb 256 "${LANES[@]}"
-"${MX[@]}" parallel --work $MIXED --workers 0-3/4-7/8-11 --budget-gb 56 --margin-mb 256 "${LANES[@]}"
+"${MX[@]}" plan     --work $MIXED --workers 0-1/2-3/4-5/6-7/8-9/10-11 --budget-gb 56 --margin-mb 256 "${LANES[@]}"
+"${MX[@]}" parallel --work $MIXED --workers 0-1/2-3/4-5/6-7/8-9/10-11 --budget-gb 56 --margin-mb 256 "${LANES[@]}"
 "${MX[@]}" analyze --work $MIXED "${LANES[@]}"
 ```
 

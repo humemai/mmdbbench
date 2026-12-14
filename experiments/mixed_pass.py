@@ -126,12 +126,15 @@ class Lane:
             and sch["peaks_mb"][c] > 0
         )
 
-    def items(self, learned, cfg):
+    def items(self, learned, cfg, exclude=()):
         """(items, solo_only): the cells this lane puts in the queue, each {needed, wall, cls, peak, aa} (`aa`: it is the lane's A/A copy; `wall` is the solo wall time the queue predicts overlaps
         from, None when the lane has none; `peak` the memory need in MiB before the margin), and the cells that stay out with their reasons."""
         lp = self.peaks(learned)
-        queued, solo = sq.split_by_peak([c for c in self.schedule["needed"] if c in self.cbid], lp, cfg)
-        out = {
+        cells, out = split_excluded(
+            [c for c in self.schedule["needed"] if c in self.cbid], set(exclude), core.AA_SUFFIX
+        )
+        queued, solo = sq.split_by_peak(cells, lp, cfg)
+        items = {
             c: dict(
                 needed=self.schedule["needed"][c],
                 rule={k: self.schedule[k] for k in ("needed_spread", "spread_limit") if k in self.schedule},
@@ -142,7 +145,7 @@ class Lane:
             )
             for c in queued
         }
-        return out, dict(self.schedule.get("solo_only", {}), **solo)
+        return items, dict(self.schedule.get("solo_only", {}), **solo, **{c: EXCLUDED_WHY for c in out})
 
     def hooks(self, cfg, pass_id, learned, log):
         """The `start` and `finish` of `shared_queue.run_queue` for this lane's runs (their job `cell` is the lane's own cell id)."""
@@ -164,6 +167,15 @@ class Lane:
     def have_figures(self, cells, pass_id):
         """{cell: [figure of each valid run]} of the same runs: what the spread rule reads on a restart."""
         return driver.have_figures(self.ctx, set(cells), mixed_pass=pass_id)
+
+
+EXCLUDED_WHY = "excluded: allowed to stay without a peak (calibrate --allow-missing)"
+
+
+def split_excluded(cells, exclude, aa_suffix):
+    """(kept, out): `out` are the cells named in `exclude` and the A/A copy (`<cell><aa_suffix>`) of each; `kept` the rest, in order."""
+    out = [c for c in cells if c in exclude or (c.endswith(aa_suffix) and c[: -len(aa_suffix)] in exclude)]
+    return [c for c in cells if c not in out], out
 
 
 class VectorLane:
@@ -221,7 +233,11 @@ class VectorLane:
         for cid in self.sched["cells"]:
             arm, ds = self.vm.schedule.split_cell(cid)
             path = self.vm.cellmod.store.store_dir(root, arm, ds)
-            if self.vm.engines.ENGINES[arm].COPY_KIND is not None and self.vm.cellmod.store.read_meta(path) is None:
+            if self.vm.engines.ENGINES[arm].COPY_KIND is None:
+                continue
+            store = self.vm.cellmod.store
+            # built means the meta and the payload are both on disk (existence only, no hashing): a child that opens a store with no payload writes a StoreError row
+            if store.read_meta(path) is None or not os.path.exists(os.path.join(path, store.DB)):
                 out[path] = "build"
         return out
 
@@ -238,9 +254,10 @@ class VectorLane:
     def missing_peaks(self, peaks):
         return sorted(c for c in self.sched["cells"] if c not in peaks)
 
-    def items(self, learned, cfg):
-        cells = self.vm.schedule.queue_cells(self.sched)
-        try:
+    def items(self, learned, cfg, exclude=()):
+        suffix = self.vm.schedule.CONTROL_SUFFIX
+        cells, out = split_excluded(self.vm.schedule.queue_cells(self.sched), set(exclude), suffix)
+        try:  # excluded cells are out before the admission check: their default cap may not fit a small budget
             needs = self.vm.block_needs(self.a, cells, learned, cfg, False)
         except SystemExit as e:  # the lane's own refusal: a cell above the whole budget stops the start
             raise sq.QueueError(str(e))
@@ -251,10 +268,10 @@ class VectorLane:
                 wall=None,
                 cls="vector",
                 peak=needs[c],
-                aa=c.endswith(self.vm.schedule.CONTROL_SUFFIX),
+                aa=c.endswith(suffix),
             )
             for c in cells
-        }, {}
+        }, {c: EXCLUDED_WHY for c in out}
 
     def hooks(self, cfg, pass_id, learned, log):
         a = self.a
@@ -388,9 +405,10 @@ def check_env(lanes):
         )
 
 
-def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES):
+def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=()):
     """The one queue of all lanes. `learned` is {lane: {cell: peak}} (the lane's peaks.json). Returns (queue, solo_only): the queue over `<lane>|<cell>`
-    keys, with every lane's A/A copy and its own `needed`; `solo_only` is {key: reason} of the cells that stay out (no measured peak, or above the budget)."""
+    keys, with every lane's A/A copy and its own `needed`; `solo_only` is {key: reason} of the cells that stay out (no measured peak, above the budget, or
+    named in `exclude`: the '<lane>|<cell>' keys that `calibrate --allow-missing` left without a peak)."""
     seeds = {ln.seed for ln in lanes}
     if seed is None:
         if len(seeds) != 1:
@@ -399,9 +417,11 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES):
     if len({ln.name for ln in lanes}) != len(lanes):
         raise sq.QueueError("two lanes have one name")
     cells, needed, durations, classes, modalities, peaks, solo_only, aa_cells = [], {}, {}, {}, {}, {}, {}, []
+    excluded = set(exclude)
     rules = set()  # the base `needed` and the spread rule of every queued cell: one for the whole pass
     for ln in lanes:
-        items, solo = ln.items((learned or {}).get(ln.name, {}), cfg)
+        mine = {split_key(k)[1] for k in excluded if split_key(k)[0] == ln.name}
+        items, solo = ln.items((learned or {}).get(ln.name, {}), cfg, exclude=mine)
         for c, why in solo.items():
             solo_only[key(ln.name, c)] = why
         for c, it in items.items():
@@ -527,22 +547,38 @@ def default_pass_id(lanes):
     return "mixed-" + json.dumps(pairs, separators=(",", ":"))
 
 
-def calibrate_all(lanes, cfg, log=print, allow_missing=()):
+def excluded_path(work):
+    return os.path.join(work, "excluded_cells.json")
+
+
+def read_excluded(work):
+    """The '<lane>|<cell>' keys that `calibrate --allow-missing` left out of the pass, kept next to the queue; empty when there are none."""
+    path = excluded_path(work)
+    return set(json.load(open(path, encoding="utf-8"))) if os.path.exists(path) else set()
+
+
+def calibrate_all(lanes, cfg, log=print, allow_missing=(), work=None):
     """The calibration block of `mixed_pass` alone: each lane's cells without a learned peak run once, their peaks are written, no timed run starts.
     Returns {lane: peaks}. `parallel` afterwards finds every peak and calibrates nothing. A cell the pass needs that still has no peak (a failed
     calibration run) is a QueueError listing them, since `parallel` would calibrate it and queue it, a queue other than the one `plan` showed; the
     peaks that were written stay, so a rerun calibrates only the missing cells. `allow_missing` ('<lane>|<cell>' keys, e.g. cells the driver
-    reported broken) may stay out."""
+    reported broken) may stay out; with `work` they are written to `excluded_cells.json` there (together with the ones an earlier call kept, as far as
+    they still have no peak), and `plan` and `parallel` leave them out of the queue."""
     check_env(lanes)
     out = {ln.name: ln.calibrate(cfg, log) for ln in lanes}
-    allowed = set(allow_missing)
+    allowed = set(allow_missing) | (read_excluded(work) if work else set())
     missing = [key(ln.name, c) for ln in lanes for c in ln.missing_peaks(out[ln.name])]
+    excluded = sorted(k for k in missing if k in allowed)
     missing = [k for k in missing if k not in allowed]
     if missing:
         raise sq.QueueError(
             f"calibration is incomplete: {len(missing)} cells have no peak: {missing}; the saved peaks stay, run `calibrate` again "
             "(or name a broken cell with --allow-missing)"
         )
+    if work:
+        os.makedirs(work, exist_ok=True)
+        with open(excluded_path(work), "w", encoding="utf-8") as fh:
+            json.dump(excluded, fh, indent=1)
     return out
 
 
@@ -555,7 +591,7 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
     learned = {}
     for ln in lanes:
         learned[ln.name] = ln.calibrate(cfg, log)
-    queue, solo_only = merge(lanes, cfg, learned, seed)
+    queue, solo_only = merge(lanes, cfg, learned, seed, exclude=read_excluded(work))
     queue["pass_id"] = pass_id
     path, probs = write_queue(work, queue, cfg, solo_only, lanes)
     for line in summary(queue, solo_only):
@@ -630,7 +666,7 @@ def main(argv=None):
         "--allow-missing",
         action="append",
         default=[],
-        help="calibrate: a '<lane>|<cell>' that may stay without a peak (a cell the driver reported broken); repeatable",
+        help="calibrate: a '<lane>|<cell>' that may stay without a peak (a cell the driver reported broken); kept in <work>/excluded_cells.json and left out of plan and parallel; repeatable",
     )
     ap.add_argument("--seed", type=int, help="the seed of the permutation (default: the lanes' schedule seed)")
     a = ap.parse_args(argv)
@@ -667,7 +703,7 @@ def main(argv=None):
         cfg = sq.QueueConfig.from_args(a.workers, a.budget_gb, a.margin_mb)
         lanes = [load_lane(s) for s in a.lane]
         if a.cmd == "calibrate":
-            peaks = calibrate_all(lanes, cfg, allow_missing=a.allow_missing)
+            peaks = calibrate_all(lanes, cfg, allow_missing=a.allow_missing, work=a.work)
             print(f"calibrated: {', '.join(f'{n} {len(p)} peaks' for n, p in sorted(peaks.items()))}")
             return 0
         if a.cmd == "parallel":
@@ -675,7 +711,7 @@ def main(argv=None):
             return 0
         check_stores(lanes)
         learned = {ln.name: ln.read_peaks() for ln in lanes}
-        queue, solo_only = merge(lanes, cfg, learned, a.seed)
+        queue, solo_only = merge(lanes, cfg, learned, a.seed, exclude=read_excluded(a.work))
     except sq.QueueError as e:
         raise SystemExit(f"QUEUE_CONFIG: {e}")
     path, probs = write_queue(a.work, queue, cfg, solo_only, lanes)

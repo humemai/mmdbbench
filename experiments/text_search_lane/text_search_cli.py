@@ -90,6 +90,11 @@ def store_of(work, dataset, backend, config):
     return p(work, "store", dataset, f"{backend}.{config}")
 
 
+def store_of_cell(work, cell):
+    """The store a cell opens (a mixed pass checks it is on disk before it plans)."""
+    return store_of(work, data.BY_SCALE[cell["scale"]], cell["backend"], tc.split_workload(cell["workload"])[1])
+
+
 def check(a):
     return data.check_manifest(a.data_root)
 

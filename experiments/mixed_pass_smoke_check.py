@@ -1,6 +1,7 @@
 """The assertions of mixed_pass_smoke.sh (humemai/mmdbbench#648): after one mixed pass over the real graph, time series and vector lane CLIs, every modality has
 scored rows that carry the pass id, its A/A copy ran, and the pass ended with no cell short or broken. usage: mixed_pass_smoke_check.py WORKDIR"""
 
+import glob
 import json
 import os
 import sys
@@ -14,7 +15,8 @@ def rows_of(path):
 
 
 def main(w):
-    res = json.load(open(os.path.join(w, "mixed", "queue_mixed_result.json"), encoding="utf-8"))
+    (result,) = glob.glob(os.path.join(w, "mixed", "queue_mixed_result-*.json"))  # one pass in this folder
+    res = json.load(open(result, encoding="utf-8"))
     queue = json.load(open(os.path.join(w, "mixed", "queue_mixed.json"), encoding="utf-8"))
     problems = []
     for what in ("short", "broken", "stopped"):  # `dropped` is the spare runs the queue did not need

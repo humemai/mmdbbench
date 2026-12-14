@@ -215,8 +215,8 @@ def runs_owed(figures, holder=None):
 
 
 def aa_min_runs(holder):
-    """Valid runs a copy needs for an A/A verdict: 4 as before #689, or fewer when the cells need fewer."""
-    return min(4, rule_of_holder(holder)[0])
+    """Valid runs a copy needs for an A/A verdict: 4 as before #689, or 3 when the cells need 3 or fewer: never below 3, so one identical run cannot pass."""
+    return max(3, min(4, rule_of_holder(holder)[0]))
 
 
 def add_needed_args(parser):

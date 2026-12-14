@@ -2367,11 +2367,13 @@ def test_a_timed_served_cell_is_charged_once(tmp_path, monkeypatch):
 
 
 def test_every_volume_clone_helper_container_runs_under_the_runs_memory_limit():
-    for f in sorted(glob.glob(os.path.join(TL, "table_engine*.py"))):
+    files = sorted(glob.glob(os.path.join(TL, "table_engine*.py"))) + [
+        os.path.join(HERE, "cross_model_lane", "cross_model_engines.py")
+    ]
+    for f in files:
         src = open(f, encoding="utf-8").read()
-        if "self.clone_failed(r)" in src:
-            block = src[: src.index("self.clone_failed(r)")]
-            block = block[block.rindex('"--entrypoint"') - 400 :]
+        for chunk in src.split("self.clone_failed(r)")[:-1]:  # each call site, with the helper's argv before it
+            block = chunk[chunk.rindex('"--entrypoint"') - 400 :]
             assert "docker_memory(self.mem_gb)" in block, f
 
 

@@ -531,9 +531,10 @@ def cmd_verdict(a):
     """The mixed-load figure of every cell and the A/A control, from rows.jsonl and queue.jsonl (PREREG section 12). A cell with more valid runs than
     needed is read by its first 5 in queue order; a copy of the control cell is read by the job's queue cell, not by its arm and dataset."""
     rows = read_rows(os.path.join(a.out_dir, "rows.jsonl"))
-    ctl = json.load(open(getattr(a, "schedule", None) or os.path.join(a.out_dir, "queue.json"), encoding="utf-8"))[
-        "control"
-    ]
+    rule_holder = json.load(
+        open(getattr(a, "schedule", None) or os.path.join(a.out_dir, "queue.json"), encoding="utf-8")
+    )
+    ctl = rule_holder["control"]
     pass_id = getattr(
         a, "pass_id", None
     )  # a mixed pass reads its own rows and records; standalone, the ones that have no pass id
@@ -584,6 +585,7 @@ def cmd_verdict(a):
             verdict.aa_control(
                 valid.get(ctl["cell"], [])[: schedule.NEEDED_SPREAD],
                 valid.get(ctl["copy"], [])[: schedule.NEEDED_SPREAD],
+                min_runs=sq.aa_min_runs(rule_holder),
             ),
             cell=ctl["cell"],
             copy=ctl["copy"],

@@ -373,7 +373,7 @@ def cmd_parallel(a):
 def cmd_analyze(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     sched = read_json(p(a.work, "schedule.json")) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
-    v = analyze.verdicts(rows, sched.get("classes"))
+    v = analyze.verdicts(rows, sched.get("classes"), core.sq.aa_min_runs(sched))
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
     open(p(a.work, "verdicts.md"), "w").write(analyze.table(v))
     aa = v["aa"] or {}

@@ -182,7 +182,3 @@ What changes: the schedule gets an eleventh arm, `sqlite_vec1`, which is `vec1`,
 - Durability: the class `bounded` as for `sqlite_vec` (WAL, `synchronous=NORMAL`), set explicitly and read back with the `PRAGMA`s, in the SQLite row of section 9. The copy of a built store is the database file after a clean close, like `sqlite_vec`; the extension is loaded again when the copy is opened.
 - Close: both SQLite arms checkpoint the WAL (`PRAGMA wal_checkpoint(TRUNCATE)`) when they close and raise unless it reports no busy and equal log and checkpointed frame counts and no `-wal` content is left, so a copied database file is the whole store. It runs after the last query and changes no measured quantity.
 - Run: `uv run --no-project --with numpy --with apsw==3.54.1.0 ...`, with a C compiler on the host (`cc`) and network access to sqlite.org the first time (the build is cached in the work folder).
-
-## Amendment 2026-12-14 (humemai/mmdbbench#689, decisions.md "A cell needs 3 valid runs")
-
-From the next run, a cell needs 3 valid runs (`needed`), and 5 (`needed_spread`) when the run index of its first 3 valid runs, as a ratio, has a largest over smallest value more than 5 percent above 1 (`spread_limit`). The A/A copy follows the same rule. The figure and the verdict read the first 5 valid runs a cell has, and the A/A verdict needs 3 valid runs in a copy. A schedule planned with `--needed 5` keeps 5 runs for every cell and has no spread rule; schedules written before the amendment have no such keys and are unchanged.

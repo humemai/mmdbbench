@@ -196,6 +196,11 @@ def runs_owed(figures, needed=NEEDED, needed_spread=NEEDED_SPREAD, spread_limit=
     return needed_spread if s is not None and s > spread_limit else needed
 
 
+def aa_min_runs(rule_holder):
+    """Valid runs a copy needs for an A/A verdict: 3 under the spread rule (a schedule or queue with `needed_spread`), 4 for one without it, as before #689."""
+    return NEEDED if "needed_spread" in rule_holder else 4
+
+
 def add_needed_args(parser):
     """The three numbers of the run rule on a `plan` command: they go into the schedule, and a pass reads them from there."""
     parser.add_argument(

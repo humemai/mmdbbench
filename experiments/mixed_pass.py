@@ -97,6 +97,7 @@ class Lane:
         out = {
             c: dict(
                 needed=self.schedule["needed"][c],
+                rule={k: self.schedule[k] for k in ("needed_spread", "spread_limit") if k in self.schedule},
                 wall=self.schedule["cells"][c]["wall"],
                 cls=self.schedule["classes"][c],
                 peak=lp[c],
@@ -122,6 +123,10 @@ class Lane:
     def have(self, cells, pass_id):
         """Valid parallel runs of this pass already on disk, per cell (a restart does not repeat them)."""
         return driver.have_valid(self.ctx, set(cells), mixed_pass=pass_id)
+
+    def have_figures(self, cells, pass_id):
+        """{cell: [figure of each valid run]} of the same runs: what the spread rule reads on a restart."""
+        return driver.have_figures(self.ctx, set(cells), mixed_pass=pass_id)
 
 
 class VectorLane:
@@ -189,6 +194,7 @@ class VectorLane:
         return {
             c: dict(
                 needed=self.sched["needed"],
+                rule={k: self.sched[k] for k in ("needed_spread", "spread_limit") if k in self.sched},
                 wall=None,
                 cls="vector",
                 peak=needs[c],
@@ -212,6 +218,9 @@ class VectorLane:
 
     def have(self, cells, pass_id):
         return self.vm.valid_have(self.rows_path, self.log_path, calibration=False, mixed_pass=pass_id)
+
+    def have_figures(self, cells, pass_id):
+        return self.vm.valid_figures(self.rows_path, self.log_path, mixed_pass=pass_id)
 
 
 def load_lane(spec):
@@ -316,6 +325,7 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES):
     if len({ln.name for ln in lanes}) != len(lanes):
         raise sq.QueueError("two lanes have one name")
     cells, needed, durations, classes, modalities, peaks, solo_only, aa_cells = [], {}, {}, {}, {}, {}, {}, []
+    rules = set()  # the base `needed` and the spread rule of every queued cell: one for the whole pass
     for ln in lanes:
         items, solo = ln.items((learned or {}).get(ln.name, {}), cfg)
         for c, why in solo.items():
@@ -324,6 +334,7 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES):
             k = key(ln.name, c)
             cells.append(k)
             needed[k] = it["needed"]
+            rules.add((it["needed"], tuple(sorted(it.get("rule", {}).items()))))
             if it["wall"] is not None:
                 durations[k] = it["wall"]
             classes[k] = key(ln.name, it["cls"])  # a class name of one lane never meets the same name of another
@@ -333,8 +344,20 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES):
                 aa_cells.append(k)
     if not cells:
         raise sq.QueueError("no cell is queued in any lane")
+    if len(rules) > 1:
+        raise sq.QueueError(
+            f"the lanes' schedules have different run rules {sorted(rules)}; plan them with the same --needed, --needed-spread and --spread-limit"
+        )
     queue = sq.build_queue(
-        cells, cfg.n, needed=needed, seed=seed, tries=tries, durations=durations, classes=classes, modalities=modalities
+        cells,
+        cfg.n,
+        needed=needed,
+        seed=seed,
+        tries=tries,
+        durations=durations,
+        classes=classes,
+        modalities=modalities,
+        **dict(rules.pop()[1]),
     )
     queue["peaks_mb"] = peaks
     queue["aa_cells"] = sorted(aa_cells)
@@ -399,12 +422,14 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
     if probs:
         raise SystemExit("QUEUE_PROBLEMS: " + "; ".join(probs[:5]))
     by_name = {ln.name: ln for ln in lanes}
-    hooks, have = {}, {}
+    hooks, have, have_figures = {}, {}, {}
     for ln in lanes:
         hooks[ln.name] = ln.hooks(cfg, pass_id, learned[ln.name], log)
         queued = [split_key(k)[1] for k in queue["needed"] if split_key(k)[0] == ln.name]
         for c, n in ln.have(queued, pass_id).items():
             have[key(ln.name, c)] = n
+        for c, v in ln.have_figures(queued, pass_id).items():
+            have_figures[key(ln.name, c)] = v
 
     def start(job, cpus, need):
         lane, cid = split_key(job["cell"])
@@ -427,6 +452,7 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
         poll_s=driver.QUEUE_POLL_S,
         log=log,
         have=have,
+        have_figures=have_figures,
         throttle_read=sq.sysfs_throttle_ms,
     )
     log(

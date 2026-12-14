@@ -104,6 +104,12 @@ def run_index(row):
     return None if any(v is None for v in vals) else statistics.fmean(vals)
 
 
+def run_figure(row):
+    """The figure of one valid run for the spread rule: the run index the analysis reads, as a ratio. None when a metric is missing."""
+    ix = run_index(row)
+    return None if ix is None else math.exp(ix)
+
+
 def sd(xs):
     return statistics.stdev(xs) if len(xs) > 1 else 0.0
 

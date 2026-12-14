@@ -88,3 +88,23 @@ def test_busy_share_is_recorded_and_never_a_validity_rule():
         0
     ]  # #596: over 3 percent of the run
     assert verdict.run_valid(ok, {"start": 0.0, "end": 100.0, "throttle_ms": 3000})[0]
+
+
+def test_aa_min_runs_is_3_under_the_spread_rule_and_4_without_it():
+    import shared_queue as sq
+
+    assert sq.aa_min_runs({"needed_spread": 5}) == 3 and sq.aa_min_runs({"needed": 5}) == 4
+    a, b = noisy(3, 1.0, 0.003, 1), noisy(3, 1.0, 0.003, 2)
+    assert "ratio" in verdict.aa_control(a, b, min_runs=3)
+    assert verdict.aa_control(a, b)["verdict"] == "UNDECIDED"
+
+
+def test_needed_1_or_2_never_gives_an_aa_pass_on_one_identical_run():
+    import shared_queue as sq
+
+    for n in (1, 2):
+        assert sq.aa_min_runs({"needed": {"c": n}, "needed_spread": n}) == 3  # never below 3
+    one = verdict.aa_control(
+        noisy(1, 1.0, 0.0, 1), noisy(1, 1.0, 0.0, 2), min_runs=sq.aa_min_runs({"needed": {"c": 1}})
+    )
+    assert one["verdict"] == "UNDECIDED" and "ratio" not in one

@@ -255,8 +255,8 @@ def test_schedule_holds_what_the_shared_queue_is_built_from(n, seed):
     aa = s["aa"]
     assert aa["copy"] == aa["cell"] + core.AA_SUFFIX and aa["cell"] in s["needed"] and aa["copy"] in s["needed"]
     assert (
-        set(s["needed"].values()) == {5} and len(s["needed"]) == n + 1
-    )  # every cell needs 5 valid runs, the control cell is queued twice
+        set(s["needed"].values()) == {3} and len(s["needed"]) == n + 1
+    )  # every cell needs 3 valid runs (5 for a cell whose first 3 spread, #689), the control cell is queued twice
     assert s["cells"][aa["cell"]]["wall"] == min(
         c["wall"] for k, c in s["cells"].items() if not k.endswith(core.AA_SUFFIX)
     )  # the cheapest cell
@@ -307,7 +307,10 @@ def test_a_cell_is_read_by_its_first_five_valid_runs_and_has_no_verdict():
         and "verdict" not in c
         and c["median_ms"]["geomean"] == pytest.approx(50.0, rel=0.02)
     )
-    few = [r for r in _mixed() if r["workload"] != "q03" or r["t0"] < 23.0]  # q03 keeps 4 of its 6 runs
+    q03 = sorted((r for r in _mixed() if r["workload"] == "q03"), key=lambda r: r["t0"])
+    few = [r for r in _mixed() if r["workload"] != "q03"] + q03[
+        :2
+    ]  # q03 keeps 2 of its 6 runs: fewer than the 3 it owes
     assert analyze.verdicts(few)["cells"]["sqlite/table_olap/tpch_small/q03@-"]["short"]
 
 
@@ -1002,7 +1005,7 @@ def test_parallel_pass_runs_the_shared_queue_on_equal_workers(tmp_path, monkeypa
     rows = core.read_rows(str(tmp_path / "rows.jsonl"))
     par = [r for r in rows if r["mode"] == "parallel"]
     q = json.load(open(tmp_path / "queue.json"))
-    assert len(q["jobs"]) == 9 * 6 and q["config"]["workers"] == ["0-1", "2-3", "4-5"] and q["problems"] == []
+    assert len(q["jobs"]) == 9 * 4 and q["config"]["workers"] == ["0-1", "2-3", "4-5"] and q["problems"] == []
     assert {r["cpus"] for r in par} == {"0-1", "2-3", "4-5"} and all(r["role"] == "data" for r in par)
     valid = {}
     for r in par:
@@ -1011,7 +1014,7 @@ def test_parallel_pass_runs_the_shared_queue_on_equal_workers(tmp_path, monkeypa
         ] == 300
         assert r["valid"]  # the load of a run is recorded, never a validity rule (#378)
         valid[core.row_key(r)] = valid.get(core.row_key(r), 0) + 1
-    assert all(valid.get(core.cell_id(c), 0) >= 5 for c in cs) and valid.get(sched["aa"]["copy"], 0) >= 5
+    assert all(valid.get(core.cell_id(c), 0) >= 3 for c in cs) and valid.get(sched["aa"]["copy"], 0) >= 3
     # never two runs of one cell at once, and no filler rows any more
     for a in par:
         for b in par:
@@ -2479,3 +2482,36 @@ def test_no_tracked_shell_script_removes_a_container_without_its_anonymous_volum
             ):
                 bad.append(f"{rel}:{n}")
     assert not bad, bad
+
+
+def test_the_table_schedule_carries_the_run_rule_and_needed_5_has_none():
+    s = core.build_schedule(_stats(10))
+    assert set(s["needed"].values()) == {3} and (s["needed_spread"], s["spread_limit"]) == (5, 0.05)
+    old = core.build_schedule(_stats(10), needed=5)
+    assert set(old["needed"].values()) == {5} and "needed_spread" not in old and core.schedule_check(old) == []
+    assert (
+        core.run_figure({"metrics": {"median_ms": 4.0}}) == pytest.approx(4.0)
+        and core.run_figure({"metrics": {}}) is None
+    )
+
+
+def test_the_analysis_reads_the_saved_rule_and_an_old_schedule_as_before():
+    rows = [r for r in _mixed() if r["workload"] != "q03"]
+    q03 = sorted((r for r in _mixed() if r["workload"] == "q03"), key=lambda r: r["t0"])
+    four = rows + q03[:4]
+    cell = "sqlite/table_olap/tpch_small/q03@-"
+    old = {"needed": {cell: 5}}  # planned before #689: 5 for every cell, no spread keys
+    new = {"needed": {cell: 3}, "needed_spread": 5, "spread_limit": 10.0}  # a limit no spread reaches: 3 owed
+    assert analyze.verdicts(four, None, old)["cells"][cell]["short"]  # 4 of 5
+    assert analyze.verdicts(four)["cells"][cell]["short"]  # no schedule given is the old rule too
+    assert not analyze.verdicts(four, None, new)["cells"][cell]["short"]  # 4 of 3
+    assert not analyze.verdicts(q03[:0] + rows + q03[:5], None, old)["cells"][cell]["short"]
+
+
+def test_plan_refuses_a_nonpositive_needed_and_a_spread_below_it():
+    import argparse as ap
+
+    for kw in ({"needed": 0}, {"needed": 3, "needed_spread": 2}, {"spread_limit": -0.1}):
+        with pytest.raises(SystemExit, match="--"):
+            core.sq.needed_kwargs(ap.Namespace(**dict({"needed": 3, "needed_spread": 5, "spread_limit": 0.05}, **kw)))
+    assert core.sq.needed_kwargs(ap.Namespace(needed=5, needed_spread=5, spread_limit=0.05))["needed"] == 5

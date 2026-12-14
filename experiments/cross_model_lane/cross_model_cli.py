@@ -385,7 +385,7 @@ def cmd_plan(a):
     rows = [
         r for r in core.read_rows(p(a.work, "rows.jsonl")) if not cc.is_check_cell(r)
     ]  # the check cell is not part of the parallel pass
-    sched = core.build_schedule(analyze.solo_stats(rows))
+    sched = core.build_schedule(analyze.solo_stats(rows), **core.sq.needed_kwargs(a))
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
     print(
@@ -412,7 +412,7 @@ def cmd_analyze(a):
         r for r in core.read_rows(p(a.work, "rows.jsonl")) if not cc.is_check_cell(r)
     ]  # a check cell has solo rows only: no verdict of the parallel pass
     sched = read_json(p(a.work, "schedule.json")) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
-    v = analyze.verdicts(rows, sched.get("classes"))
+    v = analyze.verdicts(rows, sched.get("classes"), sched)
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
     open(p(a.work, "verdicts.md"), "w").write(analyze.table(v))
     aa = v["aa"] or {}
@@ -587,6 +587,7 @@ def parser():
     s.add_argument("--reps", type=int, default=core.N_RUNS)
     s.set_defaults(f=cmd_solo)
     s = sub.add_parser("plan")
+    core.sq.add_needed_args(s)
     common(s, True)
     s.add_argument("--allow-problems", action="store_true")
     s.set_defaults(f=cmd_plan)

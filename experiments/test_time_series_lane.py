@@ -681,8 +681,8 @@ def test_schedule_and_verdicts_over_time_series_cells(lanes):
         c: set(range(n)) for c, n in sched["needed"].items()
     }  # the runs each cell needs from the shared queue (#378)
     assert len(rounds) == len(cells) + 1 and all(
-        len(r) == 5 for r in rounds.values()
-    )  # n=5 per side for every cell, loads included
+        len(r) == 3 for r in rounds.values()
+    )  # n=3 per side for every cell, loads included
     assert not any(core.is_oltp(core.cell_id(c)) for c in cells) and all(
         core.runs_per_side(core.cell_id(c)) == core.N_RUNS for c in cells
     )
@@ -853,14 +853,14 @@ def test_the_check_cell_is_solo_only_with_three_repetitions(root, tmp_path, lane
         "solo_stats",
         lambda rs: got.setdefault("plan", {r["durability_class"] for r in rs}) and [],
     )
-    monkeypatch.setattr(time_series_cli.core, "build_schedule", lambda st: {"needed": {}, "cells": {}})
+    monkeypatch.setattr(time_series_cli.core, "build_schedule", lambda st, **kw: {"needed": {}, "cells": {}})
     monkeypatch.setattr(time_series_cli.core, "schedule_check", lambda sched: [])
     time_series_cli.cmd_plan(argparse.Namespace(work=str(tmp_path / "w"), allow_problems=True))
     assert "strict" not in got["plan"] and "bounded" in got["plan"]
     monkeypatch.setattr(
         time_series_cli.analyze,
         "verdicts",
-        lambda rs, classes: (
+        lambda rs, classes, rule=None: (
             got.setdefault("verdicts", {r["durability_class"] for r in rs})
             and {"cells": {}, "aa": None, "engine_versions": {}}
         ),

@@ -479,7 +479,7 @@ def test_schedule_and_verdicts_over_document_cells(lanes):
     rounds = {
         c: set(range(n)) for c, n in sched["needed"].items()
     }  # the runs each cell needs from the shared queue (#378)
-    assert all(len(rounds[c]) == 5 for c in oltp + olap)
+    assert all(len(rounds[c]) == 3 for c in oltp + olap)  # 3 runs, 5 for a spread cell (#689)
     fake = _fake_rows(cells)
     v = analyze.verdicts(
         fake + [dict(r, aa_copy=True) for r in fake if core.cell_id(r) == sched["aa"]["cell"]], sched["classes"]

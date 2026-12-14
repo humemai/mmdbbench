@@ -172,7 +172,7 @@ def test_a_mixed_pass_with_stub_children_scores_rows_in_every_modality(tmp_path,
         valid = {}
         for r in par:
             valid[core.row_key(r)] = valid.get(core.row_key(r), 0) + 1
-        assert all(valid.get(c, 0) >= 5 for c in ln.schedule["needed"]) and valid.get(ln.schedule["aa"]["copy"], 0) >= 5
+        assert all(valid.get(c, 0) >= 3 for c in ln.schedule["needed"]) and valid.get(ln.schedule["aa"]["copy"], 0) >= 3
         assert any(r.get("aa_copy") for r in par)
         assert all({"overlaps", "busy_fraction", "worker", "need_mb", "n_workers"} <= set(r) for r in par)
     # the neighbours of a run are named with their lane, so a document run recorded table neighbours
@@ -267,7 +267,9 @@ def test_a_restart_of_the_mixed_pass_resumes_from_its_own_rows_and_not_from_the_
     rows = core.read_rows(os.path.join(a.ctx["work"], "rows.jsonl"))
     mixed = [r for r in rows if r.get("mixed_pass") == mp.default_pass_id([a, b])]
     first = core.cell_id(ca[0])
-    assert sum(1 for r in mixed if core.row_key(r) == first and r["valid"]) >= 5  # all five were run again
+    assert (
+        sum(1 for r in mixed if core.row_key(r) == first and r["valid"]) >= 3
+    )  # the cell was run again for its own 3: the five rows of the lane pass do not count
     n = len(rows)
     mp.mixed_pass([a, b], cfg(), str(tmp_path / "m"), log=lambda *_: None)  # a restart: nothing short, nothing repeated
     assert len(core.read_rows(os.path.join(a.ctx["work"], "rows.jsonl"))) == n
@@ -425,7 +427,7 @@ def test_the_vector_lane_joins_with_its_own_cells_peaks_and_copy(tmp_path):
         "duckdb_vss/sift1m@aa",
         "sqlite_vec/sift1m",
     }  # the lane's cells and its A/A copy
-    assert all(queue["needed"][k] == 5 and queue["modalities"][k] == "vector" for k in vec.values())
+    assert all(queue["needed"][k] == 3 and queue["modalities"][k] == "vector" for k in vec.values())
     assert queue["aa_cells"] == sorted([vec["duckdb_vss/sift1m@aa"], mp.key("table", a.schedule["aa"]["copy"])])
     assert queue["peaks_mb"][vec["duckdb_vss/sift1m"]] == queue["peaks_mb"][vec["duckdb_vss/sift1m@aa"]] == 1200
     assert queue["peaks_mb"][vec["sqlite_vec/sift1m"]] == 2400  # 1.2 times the learned peak, as the lane's own queue
@@ -478,3 +480,29 @@ def test_a_stand_in_cell_defaults_to_the_stand_in_counts_and_takes_explicit_ones
     vm.cmd_cell(vm.parser().parse_args(base + ["--n-base", "500", "--n-queries", "7"]))
     vm.cmd_cell(vm.parser().parse_args(base[:-1]))  # no --smoke-data: no default count
     assert [(k["n_base"], k["n_queries"]) for k in seen] == [(vm.SMOKE_ROWS, vm.SMOKE_QUERIES), (500, 7), (None, None)]
+
+
+def test_a_mixed_queue_carries_one_spread_rule_of_the_lanes_and_refuses_two(tmp_path):
+    a, _ = make_lane(tmp_path, "document", "duckdb", "a", 8, 200.0)
+    v = make_vector_lane(tmp_path)
+    queue, _ = mp.merge([a, v], cfg(), {"vector": {"duckdb_vss/sift1m": 1000.0, "sqlite_vec/sift1m": 2000.0}})
+    assert (queue["needed_spread"], queue["spread_limit"]) == (5, 0.05)
+    assert set(queue["needed"].values()) == {3}
+    b, _ = make_lane(tmp_path, "table", "sqlite", "b", 6, 300.0)
+    b.schedule = dict(b.schedule, needed_spread=7)
+    with pytest.raises(sq.QueueError, match="run rules"):
+        mp.merge([a, b], cfg())
+    c, _ = make_lane(tmp_path, "olap", "sqlite", "c", 6, 300.0)
+    c.schedule = {
+        k: x for k, x in c.schedule.items() if k not in ("needed_spread", "spread_limit")
+    }  # a lane planned at --needed 5
+    with pytest.raises(sq.QueueError, match="run rules"):
+        mp.merge([a, c], cfg())
+
+
+def test_a_mixed_queue_refuses_lanes_with_different_base_needed(tmp_path):
+    a, _ = make_lane(tmp_path, "document", "duckdb", "a", 6, 200.0)
+    b, _ = make_lane(tmp_path, "table", "sqlite", "b", 6, 300.0)
+    b.schedule = dict(b.schedule, needed={c: 4 for c in b.schedule["needed"]})
+    with pytest.raises(sq.QueueError, match="run rules"):
+        mp.merge([a, b], cfg())

@@ -281,6 +281,7 @@ def cmd_plan(a):
             getattr(a, "peak_fallback_gb", None),
         ),
         **core.calibration_first_kwargs(getattr(a, "calibration_first_gb", None)),
+        **core.sq.needed_kwargs(a),
     )  # the check cell is solo only
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
@@ -307,7 +308,7 @@ def cmd_parallel(a):
 def cmd_analyze(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     sched = read_json(p(a.work, "schedule.json")) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
-    v = analyze.verdicts(rows, sched.get("classes"))
+    v = analyze.verdicts(rows, sched.get("classes"), sched)
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
     open(p(a.work, "verdicts.md"), "w").write(analyze.table(v))
     aa = v["aa"] or {}
@@ -490,6 +491,7 @@ def parser():
                 default=None,
                 help="plan: a cell with no measured solo peak is queued at this memory cap (GiB) instead of staying solo only; the schedule records `peak_source`",
             )
+            core.sq.add_needed_args(sp)
             sp.add_argument(
                 "--calibration-first-gb",
                 type=float,

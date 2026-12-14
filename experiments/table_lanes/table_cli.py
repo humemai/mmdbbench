@@ -314,7 +314,9 @@ def cmd_plan(a):
         lambda: [core.cell_id(c) for c, _ in study_cells(a)],
         getattr(a, "peak_fallback_gb", None),
     )  # the check cell is solo only
-    sched = core.build_schedule(stats, **core.calibration_first_kwargs(getattr(a, "calibration_first_gb", None)))
+    sched = core.build_schedule(
+        stats, **core.calibration_first_kwargs(getattr(a, "calibration_first_gb", None)), **core.sq.needed_kwargs(a)
+    )
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
     # no bounds here: the bound of a cell comes from its anchors of the pass and is computed by `analyze` (PREREG-pass-2 section 3)
@@ -361,7 +363,7 @@ def cmd_analyze(a):
     sched = (
         json.load(open(p(a.work, "schedule.json"))) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
     )
-    v = analyze.verdicts(rows, sched.get("classes"))
+    v = analyze.verdicts(rows, sched.get("classes"), sched)
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
     open(p(a.work, "verdicts.md"), "w").write(analyze.table(v))
     aa = v["aa"] or {}
@@ -537,6 +539,7 @@ def parser():
                 default=None,
                 help="plan: a cell with no measured solo peak is queued at this memory cap (GiB) instead of staying solo only; the schedule records `peak_source`",
             )
+            core.sq.add_needed_args(sp)
             sp.add_argument(
                 "--calibration-first-gb",
                 type=float,

@@ -12,6 +12,12 @@ THE RULES (written before the first timed run; the kit's PREREG.md has the same 
     the top, the exit status is 3, and no difference between two arms of that group is read. The open time is printed and is not judged (milliseconds, dominated by the file system).
  4. The noise floor of an arm is its own max |b / a - 1| over the same figures; a difference between two arms below the larger floor is no difference.
  5. Nothing is ranked and nothing is recommended here. A change of a figure, a limit or a reference arm after a published run is a new study.
+
+ 6. A replica counts only when each of its processes printed its closing marker (BUILD ok, QUERY ok, JV ok, the lines run_cell.sh checks): rows of a process that stopped before it make the
+    replica INCOMPLETE and the report exits 3. A cell counts only when every figure it shows (build, open, warm-up, every query setting) is present in both replicas; a figure of one replica
+    is never shown as a mean.
+ 7. jvector arms (jv-*) build, reopen, warm up and query in ONE JVM (their quantizers and codes live in memory after the build). Their A/A therefore measures an in-process reopen of the
+    written graph, not a fresh query process as the ArcadeDB arms do. The tables label them "(in-process reopen)" and a jvector warm-up is not comparable to an ArcadeDB warm-up.
 Exit status: 0 all A/A arms valid and every planned cell present; 3 otherwise (the tables are still printed); 2 no rows."""
 
 import argparse
@@ -24,6 +30,7 @@ import sys
 AA_TIME_LIMIT = 0.10
 REF_ARMS = ("NONE", "jv-FP32")
 JUDGE_EF = 100
+MARKERS = ("BUILD ok", "QUERY ok", "JV ok")  # the closing lines run_cell.sh checks
 
 
 def lay(r):
@@ -37,13 +44,18 @@ def arm_label(r):
 def parse(dirpath):
     rows = []
     for f in sorted(glob.glob(os.path.join(dirpath, "**", "*.out"), recursive=True)):
-        for line in open(f, errors="replace"):
+        lines = open(f, errors="replace").read().splitlines()
+        done = any(ln.rstrip() in MARKERS for ln in lines)
+        for line in lines:
             i = line.find("RESULT {")
             if i >= 0:
                 try:
-                    rows.append(json.loads(line[i + 7 :]))
+                    r = json.loads(line[i + 7 :])
                 except ValueError:
-                    pass
+                    continue
+                if isinstance(r, dict):
+                    r["_done"] = done
+                    rows.append(r)
     return rows
 
 
@@ -54,6 +66,8 @@ def cells(rows):
             continue
         d = out[(lay(r), r["dataset"], arm_label(r))][r.get("rep", "a")]
         ph = r["phase"]
+        if not r.get("_done", True):
+            d["incomplete"] = True
         if ph == "build":
             if "build_s" in r:
                 d["build_s"] = r["build_s"]
@@ -98,8 +112,16 @@ def lacking(d):
 
 
 def mean(c, get):
-    v = [x for x in (get(c["a"]), get(c["b"])) if x is not None]
-    return sum(v) / len(v) if v else None
+    """The mean of the two replicas, or None unless both have the figure."""
+    v = [get(c["a"]), get(c["b"])]
+    return None if any(x is None for x in v) else sum(v) / 2
+
+
+def unpaired(c):
+    """The figures one replica has and the other lacks."""
+    a, b = c["a"], c["b"]
+    odd = [k for k in ("build_s", "open_s", "warmup_s") if (k in a) != (k in b)]
+    return odd + [f"ms@ef{ef}/rr={rr}" for ef, rr in sorted(set(a["q"]) ^ set(b["q"]))]
 
 
 def fmt(x, nd=2):
@@ -128,6 +150,10 @@ def main():
         for rp in ("a", "b"):
             if "build_s" not in c[rp] or not c[rp]["q"]:
                 problems.append(f"missing replica {rp} of {ly} {ds} {arm}")
+            if c[rp].get("incomplete"):
+                problems.append(f"incomplete replica {rp} of {ly} {ds} {arm}: a process printed no closing marker")
+        if unpaired(c):
+            problems.append(f"unpaired figures of {ly} {ds} {arm}: " + ", ".join(unpaired(c)))
     verdict = {}
     for g, arms in sorted(groups.items()):
         bad = []
@@ -151,12 +177,20 @@ def main():
         if bad:
             lines.append(f"**A/A INVALID** {g[0]} {g[1]}: " + "; ".join(bad))
             problems.append(f"A/A invalid {g}")
-    lines += [f"missing: {p}" for p in problems if p.startswith("missing")] + [""]
+    lines += [f"problem: {p}" for p in problems if p.startswith(("missing", "incomplete", "unpaired"))] + [""]
     out = {}
     for g, arms in sorted(groups.items()):
         lines += [
             f"## {g[0]} {g[1]} (A/A {'INVALID' if verdict[g] else 'valid'})",
             "",
+            *(
+                [
+                    "jvector arms query in the JVM that built them: their reopen is in-process, not a fresh process (rule 7).",
+                    "",
+                ]
+                if any(a.startswith("jv-") for a in arms)
+                else []
+            ),
             "| arm | build s | open s | warm-up s | ms/query ef100 default | rr0 | rr5 | rr10 | noise floor |",
             "|---|---|---|---|---|---|---|---|---|",
         ]
@@ -166,7 +200,7 @@ def main():
             sp, _ = spread(c)
             floor = max((abs(v) for v in sp.values()), default=None)
             lines.append(
-                f"| {arm} | {fmt(mean(c, lambda d: d.get('build_s')))} | {fmt(mean(c, lambda d: d.get('open_s')), 3)} | {fmt(mean(c, lambda d: d.get('warmup_s')))} | "
+                f"| {arm}{' (in-process reopen)' if arm.startswith('jv-') else ''} | {fmt(mean(c, lambda d: d.get('build_s')))} | {fmt(mean(c, lambda d: d.get('open_s')), 3)} | {fmt(mean(c, lambda d: d.get('warmup_s')))} | "
                 f"{fmt(ms['default'], 3)} | {fmt(ms['0'], 3)} | {fmt(ms['5'], 3)} | {fmt(ms['10'], 3)} | {fmt(floor, 3)} |"
             )
             out[f"{g[0]}.{g[1]}.{arm}"] = {

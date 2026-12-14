@@ -24,6 +24,7 @@ def run(scale):
         with open(os.path.join(d, "x.out"), "w") as f:
             for r in rows(scale):
                 f.write("\nRESULT " + json.dumps(r) + "\n")
+            f.write("QUERY ok\n")
         p = subprocess.run(
             [sys.executable, "-I", os.path.join(HERE, "timing_report.py"), d], capture_output=True, text=True
         )
@@ -54,6 +55,7 @@ def run_rows(rs):
         with open(os.path.join(d, "x.out"), "w") as f:
             for r in rs:
                 f.write("\nRESULT " + json.dumps(r) + "\n")
+            f.write("QUERY ok\n")
         p = subprocess.run(
             [sys.executable, "-I", os.path.join(HERE, "timing_report.py"), d], capture_output=True, text=True
         )
@@ -83,3 +85,58 @@ def test_zero_figure_is_unjudgeable():
             r["query_s"] = 0.0 if r["rep"] == "a" else 0.002
     rc, out = run_rows(rs)
     assert rc == 3 and "A/A INVALID" in out
+
+
+def run_files(files):
+    """files: name -> (rows, closing marker line or None)."""
+    with tempfile.TemporaryDirectory() as d:
+        for name, (rs, marker) in files.items():
+            with open(os.path.join(d, name), "w") as f:
+                for r in rs:
+                    f.write("\nRESULT " + json.dumps(r) + "\n")
+                if marker:
+                    f.write(marker + "\n")
+        p = subprocess.run(
+            [sys.executable, "-I", os.path.join(HERE, "timing_report.py"), d], capture_output=True, text=True
+        )
+    return p.returncode, p.stdout
+
+
+def test_missing_closing_marker_is_incomplete():
+    rs = rows(1.0)
+    a = [r for r in rs if r["rep"] == "a"]
+    b = [r for r in rs if r["rep"] == "b"]
+    rc, out = run_files({"a.out": (a, "QUERY ok"), "b.out": (b, "QUERY ok")})
+    assert rc == 0
+    rc, out = run_files({"a.out": (a, "QUERY ok"), "b.out": (b, None)})
+    assert rc == 3 and "incomplete replica b of py-jvm sift128 NONE" in out
+
+
+def test_partial_query_map_is_unpaired():
+    int8 = [dict(r, arm="INT8") for r in rows(1.0)]
+    int8 += [dict(r, arm="INT8", ef=20) for r in int8 if r["phase"] == "query" and r["rep"] == "a"]
+    rc, out = run_rows(rows(1.0) + int8)
+    assert rc == 3 and "unpaired figures of py-jvm sift128 INT8: ms@ef20/rr=default" in out
+    assert "| INT8 |" in out
+
+
+def test_single_replica_value_is_not_a_mean():
+    int8 = [dict(r, arm="INT8") for r in rows(1.0)]
+    for r in int8:
+        if r["phase"] == "reopen" and r["rep"] == "b":
+            del r["warmup_s"]
+    rc, out = run_rows(rows(1.0) + int8)
+    row = [ln for ln in out.splitlines() if ln.startswith("| INT8 ")][0]
+    assert rc == 3 and "unpaired figures" in out and row.split("|")[4].strip() == "-"
+
+
+def test_jvector_arm_is_labelled_in_process():
+    jv = []
+    for r in rows(1.0):
+        r = dict(r, layer="java", kind="jvector", arm="FP32")
+        if r["phase"] == "build":
+            r = {k: v for k, v in r.items() if k not in ("load_s", "create_index_s", "graph_s")}
+            r["build_s"] = 10.0
+        jv.append(r)
+    rc, out = run_rows(jv)
+    assert rc == 0 and "jv-FP32 (in-process reopen)" in out and "not a fresh process" in out

@@ -283,7 +283,7 @@ class DocCrateDB(de.DocBase, tl.Engine):
         """A clean stop (the engine closes its shards and flushes), then removal; harmless when no container was started."""
         if getattr(self, "cname", None):
             tl._sh("docker", "stop", "-t", "120", self.cname, check=False)
-            tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+            tl.remove_container(self.cname, check=False)
 
     def _q(self, stmt, params=None):
         self.cur.execute(stmt, params) if params is not None else self.cur.execute(stmt)
@@ -328,7 +328,7 @@ class DocCrateDB(de.DocBase, tl.Engine):
                     except Exception:
                         pass
                 self.cx = self.cur = None
-                tl._sh("docker", "rm", "-f", "-v", getattr(self, "cname", "none"), check=False)
+                tl.remove_container(getattr(self, "cname", "none"), check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": CRATE_IMAGE, "shards": shards, "replicas": 0}, fh)
@@ -410,7 +410,7 @@ class DocCrateDB(de.DocBase, tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self._wait_green()
         # the class of the cell, set explicitly on the opened table and read back by `settings()` (design 3.0)
@@ -426,7 +426,7 @@ class DocCrateDB(de.DocBase, tl.Engine):
         finally:
             self.cx = self.cur = None
             if getattr(self, "cname", None):
-                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
             if getattr(self, "run_vol", None):
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 

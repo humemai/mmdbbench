@@ -2367,11 +2367,13 @@ def test_a_timed_served_cell_is_charged_once(tmp_path, monkeypatch):
 
 
 def test_every_volume_clone_helper_container_runs_under_the_runs_memory_limit():
-    for f in sorted(glob.glob(os.path.join(TL, "table_engine*.py"))):
+    files = sorted(glob.glob(os.path.join(TL, "table_engine*.py"))) + [
+        os.path.join(HERE, "cross_model_lane", "cross_model_engines.py")
+    ]
+    for f in files:
         src = open(f, encoding="utf-8").read()
-        if "self.clone_failed(r)" in src:
-            block = src[: src.index("self.clone_failed(r)")]
-            block = block[block.rindex('"--entrypoint"') - 400 :]
+        for chunk in src.split("self.clone_failed(r)")[:-1]:  # each call site, with the helper's argv before it
+            block = chunk[chunk.rindex('"--entrypoint"') - 400 :]
             assert "docker_memory(self.mem_gb)" in block, f
 
 
@@ -2385,3 +2387,95 @@ def test_a_clone_helper_killed_at_its_memory_limit_reads_as_a_breach_of_the_cap(
             e.clone_failed(SimpleNamespace(returncode=code, stderr="killed"))
         row = dict(e.run_stats(), valid=False, invalid_reason="errored", outcome="error")
         assert driver.breached_cap(row) is breach
+
+
+def test_a_failed_volume_clone_removes_the_temporary_run_volume(monkeypatch):
+    import table_engines
+
+    calls = []
+    monkeypatch.setattr(table_engines, "_sh", lambda *a, **k: calls.append(list(a)) or SimpleNamespace(stdout=""))
+    e = table_engines.PostgresEngine()
+    e.run_vol = "tl_pg_run_abc"
+    with pytest.raises(RuntimeError, match="clone failed"):
+        e.clone_failed(SimpleNamespace(returncode=137, stderr="killed"))
+    assert ["docker", "volume", "rm", "-f", "tl_pg_run_abc"] in calls
+
+
+def test_every_engine_makes_its_run_volume_before_its_clone_helper_can_fail():
+    """#683: `clone_failed` removes `self.run_vol`, so every call site, in every lane, must come after the method made it, and no lane raises its own clone error."""
+    import re
+
+    found = 0
+    for dirpath, dirs, files in os.walk(HERE):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__pycache__"]
+        for fn in files:
+            if not fn.endswith(".py") or fn.startswith("test_"):
+                continue
+            path = os.path.join(dirpath, fn)
+            lines = open(path, encoding="utf-8").read().split("\n")
+            for n, ln in enumerate(lines):
+                if "clone failed: " in ln and not path.endswith("table_engines.py"):
+                    raise AssertionError(f"{path}:{n + 1} raises its own clone error; call self.clone_failed(r)")
+                if "self.clone_failed(r)" in ln and "def clone_failed" not in ln:
+                    start = max(i for i in range(n) if re.match(r"    def ", lines[i]))
+                    assert any("self.run_vol = " in x for x in lines[start:n]), f"{path}:{n + 1}"
+                    found += 1
+    assert found >= 25
+
+
+def test_remove_container_drops_anonymous_volumes_and_takes_several_names(monkeypatch):
+    import table_engines
+
+    seen = []
+    monkeypatch.setattr(
+        table_engines.subprocess, "run", lambda argv, **k: seen.append((argv, k)) or SimpleNamespace(stdout="")
+    )
+    table_engines.remove_container("a")
+    table_engines.remove_container("b", "c", check=True)
+    assert seen[0][0] == ["docker", "rm", "-f", "-v", "a"] and seen[0][1]["check"] is False
+    assert seen[1][0] == ["docker", "rm", "-f", "-v", "b", "c"] and seen[1][1]["check"] is True
+
+
+def test_no_harness_file_removes_a_container_without_its_anonymous_volumes():
+    """#684: `docker rm -f` without `-v` leaks one anonymous volume per container. Lane code goes through `table_engines.remove_container`; the files that cannot
+    import it (the driver, the runner, the vector lane, the audits) spell `-v` themselves."""
+    import re
+
+    root = HERE
+    bad = []
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "__pycache__") and not d.startswith(".")]
+        for fn in files:
+            if not fn.endswith(".py") or fn.startswith("test_"):
+                continue
+            path = os.path.join(dirpath, fn)
+            for n, ln in enumerate(open(path, encoding="utf-8"), 1):
+                if re.search(
+                    r'"rm",\s*"-f"|"docker",\s*"rm"|\b_docker\(("rm"|run, "rm")|\bsh\("rm",\s*"-f"', ln
+                ) and not re.search(r'"-f?v"|"volume"', ln):
+                    bad.append(f"{os.path.relpath(path, root)}:{n}")
+                if "tl.remove_container" not in ln and re.search(r'tl\._sh\("docker",\s*"rm"', ln):
+                    bad.append(f"{os.path.relpath(path, root)}:{n}")
+    assert not bad, bad
+
+
+def test_no_tracked_shell_script_removes_a_container_without_its_anonymous_volumes():
+    """#684 for the scripts: `docker rm` of a container takes `-v`. A volume, network or `docker ps` line is not a container removal."""
+    import re
+    import subprocess
+
+    repo = os.path.dirname(HERE)
+    tracked = subprocess.run(
+        ["git", "-C", repo, "ls-files", "*.sh"], capture_output=True, text=True, check=True
+    ).stdout.split()
+    assert tracked
+    bad = []
+    for rel in tracked:
+        if rel.startswith("research/"):  # frozen study records, kept exactly as they ran
+            continue
+        for n, ln in enumerate(open(os.path.join(repo, rel), encoding="utf-8"), 1):
+            if re.search(r"\bdocker (container )?rm\b", ln) and not re.search(
+                r"\bdocker (container )?rm (-\w*v\b| -?f -v)|docker rm -f -v|docker rm -v", ln
+            ):
+                bad.append(f"{rel}:{n}")
+    assert not bad, bad

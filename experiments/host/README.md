@@ -32,7 +32,7 @@ print("before", os.pread(fd, 64, 0).decode().strip())
 os.write(fd, b"reset")
 print("after ", os.pread(fd, 64, 0).decode().strip())
 PY
-docker rm -f grant-check
+docker rm -f -v grant-check
 ```
 
 Expected: `granted`, then two byte counts with `after` at or below `before` (the reset applies to reads through this descriptor). `Permission denied` on the open means the grant did not apply.

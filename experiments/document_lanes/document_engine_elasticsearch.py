@@ -299,7 +299,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         """A clean stop (the engine flushes), then removal; harmless when no container was started."""
         if getattr(self, "cname", None):
             tl._sh("docker", "stop", "-t", "120", self.cname, check=False)
-            tl._sh("docker", "rm", "-f", self.cname, check=False)
+            tl.remove_container(self.cname, check=False)
 
     # ------------------------------------------------------------ load and open
     def load(self, data_dir, store):
@@ -399,7 +399,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         es = self._start(self.run_vol)
         es.cluster.health(index=INDEX, wait_for_status="green", timeout="120s")
         # the class of the cell, set explicitly on the open index and read back by `settings()` (design 3.0)
@@ -412,7 +412,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         finally:
             self.es = self.cx = None
             if getattr(self, "cname", None):
-                tl._sh("docker", "rm", "-f", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
             if getattr(self, "run_vol", None):
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 

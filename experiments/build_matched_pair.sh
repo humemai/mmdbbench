@@ -58,7 +58,7 @@ say "jars are upstream commit $SHORT"
 rm -rf "$WORK"; mkdir -p "$WORK/ctx"
 CID=$(docker create ${HUMEMOPS_JOB:+--label "humemops.job=$HUMEMOPS_JOB"} "$SRC")
 docker cp "$CID:/home/arcadedb" "$WORK/ctx/arcadedb-assembly" >/dev/null
-docker rm -f "$CID" >/dev/null
+docker rm -f -v "$CID" >/dev/null
 JARS=$(ls "$WORK/ctx/arcadedb-assembly/lib"/*.jar | wc -l)
 say "assembly extracted, $JARS jars"
 [ "$JARS" -gt 50 ] || { say "ABORT: only $JARS jars"; exit 1; }

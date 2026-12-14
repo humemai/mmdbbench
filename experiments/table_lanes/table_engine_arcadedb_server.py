@@ -192,7 +192,7 @@ class ArcadeServerEngine(tl.Engine):
     def _stop_container(self):
         if self.cname:
             tl._sh("docker", "stop", "-t", "120", self.cname, check=False)
-            tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+            tl.remove_container(self.cname, check=False)
             self.cname = None
 
     # ------------------------------------------------------------ load and open
@@ -241,7 +241,7 @@ class ArcadeServerEngine(tl.Engine):
             ok = True
         finally:  # a failed load must not leave its container or its volume behind
             if not ok:
-                tl._sh("docker", "rm", "-f", "-v", self.cname or "none", check=False)
+                tl.remove_container(self.cname or "none", check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": IMAGE}, fh)

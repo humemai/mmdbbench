@@ -73,6 +73,12 @@ def _sh(*args, check=True, **kw):
     return subprocess.run(list(args), capture_output=True, text=True, check=check, **kw)
 
 
+def remove_container(*names, check=False):
+    """Force-remove containers with their anonymous volumes. An engine image that declares a data directory (`VOLUME`) makes an unnamed volume at `docker run`, and
+    `docker rm -f` without `-v` leaves it behind (#684). `-v` removes only a container's anonymous volumes, never a named one (a golden store, a run volume)."""
+    return _sh("docker", "rm", "-f", "-v", *names, check=check)
+
+
 # A run ends by SIGTERM when the driver stops a filler (table_driver.Run.kill). Python's default action ends the process with no `finally`, and a SIGTERM that
 # lands while `docker run -d` is in flight kills the docker client after the daemon has taken the request: the container then appears after the run's cleanup
 # and nothing removes it (#370). So the run turns the signals into SystemExit, which runs the `finally` and the engine's close, and a signal that arrives during
@@ -124,6 +130,10 @@ class Engine:
         """Raise for a failed volume clone helper `r` (a CompletedProcess). Exit 137 is the kernel's out-of-memory kill at the helper's `--memory`: it is recorded so
         `run_stats` reports `server_oom_killed` and the calibration reads it as a breach of the cap (#678)."""
         self.clone_oom_killed = r.returncode == 137
+        if getattr(
+            self, "run_vol", None
+        ):  # the helper's volume was made just before it ran; a direct command (`qualify`) has no run-ID cleanup to take it (#683)
+            _sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
         raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS):
@@ -589,7 +599,7 @@ class PostgresEngine(Engine):
         cx.execute("CHECKPOINT")
         cx.close()
         _sh("docker", "stop", "-t", "120", self.cname)
-        _sh("docker", "rm", "-f", self.cname)
+        remove_container(self.cname, check=True)
         import json
 
         with open(os.path.join(store, "store.json"), "w") as fh:
@@ -681,7 +691,7 @@ class PostgresEngine(Engine):
         finally:
             self.cx = None
             if getattr(self, "cname", None):
-                _sh("docker", "rm", "-f", self.cname, check=False)
+                remove_container(self.cname, check=False)
             if getattr(self, "run_vol", None):
                 _sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 

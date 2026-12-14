@@ -136,7 +136,7 @@ def served(kind, scratch):
             "survived_rows": n,
         }
     finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+        subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True)
         subprocess.run(
             [
                 "docker",

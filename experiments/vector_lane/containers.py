@@ -94,7 +94,7 @@ def sweep_dead_owners(run=subprocess.run, alive=owner_alive):
     try:
         dead = [cid for cid, pid, start in labelled(run) if not (pid.isdigit() and alive(int(pid), start))]
         if dead:
-            _docker(run, "rm", "-f", *dead)
+            _docker(run, "rm", "-f", "-v", *dead)
         return dead
     except Exception as e:  # a daemon that does not answer must not turn a good cell into an error row
         print(f"container sweep skipped: {type(e).__name__}: {e}", file=sys.stderr)
@@ -114,7 +114,7 @@ def remove(name, run=subprocess.run):
     """Stop and remove one container by name, the way the cell that made it ends it. Errors are ignored: it may be gone already."""
     PEAKS_MIB[name] = memory_peak.container_peak_by_name_mib(name, run)
     _docker(run, "stop", "-t", "5", name)
-    _docker(run, "rm", "-f", name)
+    _docker(run, "rm", "-f", "-v", name)
 
 
 def install_term_handlers():

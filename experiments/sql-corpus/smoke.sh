@@ -23,7 +23,7 @@ ADB_NAME=$ID-arcadedb
 PW=$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')
 started=()
 cleanup() {
-  for name in "${started[@]}"; do docker rm -f "$name" >/dev/null 2>&1 || true; done
+  for name in "${started[@]}"; do docker rm -f -v "$name" >/dev/null 2>&1 || true; done
 }
 trap cleanup EXIT
 mkdir -p "$OUT"

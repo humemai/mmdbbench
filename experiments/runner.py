@@ -5338,7 +5338,7 @@ def sweep_orphans(proc_root="/proc"):
         print(f"leaving {name} alone: it belongs to the live runner {owner}")
     if gone:
         print(f"sweeping {len(gone)} orphaned bench container(s): " + " ".join(n for _, n in gone))
-        subprocess.run(["docker", "rm", "-f"] + [c for c, _ in gone], capture_output=True)
+        subprocess.run(["docker", "rm", "-f", "-v"] + [c for c, _ in gone], capture_output=True)
 
 
 def _cpu_numbers(cpuset):

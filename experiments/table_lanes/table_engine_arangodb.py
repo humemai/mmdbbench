@@ -135,7 +135,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
     def _stop(self):
         if getattr(self, "cname", None):
             tl._sh("docker", "stop", "-t", "120", self.cname, check=False)
-            tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+            tl.remove_container(self.cname, check=False)
 
     def _connect(self):
         self.db = self.client.db(DBNAME, username="root", password=PASSWORD, verify=True)
@@ -182,7 +182,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         finally:  # a failed load must not leave its container or its volume behind
             if not ok:
                 self.db = None
-                tl._sh("docker", "rm", "-f", "-v", getattr(self, "cname", "none"), check=False)
+                tl.remove_container(getattr(self, "cname", "none"), check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": ARANGO_IMAGE}, fh)
@@ -249,7 +249,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         finally:
             self.client = self.db = None
             if getattr(self, "cname", None):
-                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
             if getattr(self, "run_vol", None):
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 

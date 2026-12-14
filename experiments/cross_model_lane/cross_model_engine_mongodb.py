@@ -118,7 +118,7 @@ class CmMongo(tl.Engine):
         finally:
             self.cl = self.db = self.rec = self.edges = self.rec_wc = self.cx = None
             if self.cname:
-                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
             if self.run_vols:
                 msc.remove_volumes(self.run_vols)
                 self.run_vols = None
@@ -203,7 +203,7 @@ class CmMongo(tl.Engine):
                     os.remove(f)
             if not ok:
                 self.cl = None
-                tl._sh("docker", "rm", "-f", "-v", self.cname or "none", check=False)
+                tl.remove_container(self.cname or "none", check=False)
                 msc.remove_volumes(golden)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({**golden, "image": self.IMAGE}, fh)

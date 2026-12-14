@@ -40,7 +40,7 @@ def test_the_container_name_is_recorded_before_docker_run_returns(monkeypatch):
         e._start("vol")
     assert e.cname.startswith("tl-pg-")
     e.close()
-    assert ["docker", "rm", "-f", e.cname] in calls
+    assert ["docker", "rm", "-f", "-v", e.cname] in calls
 
 
 def test_a_stop_during_docker_run_waits_for_the_call_then_exits(tmp_path):
@@ -112,7 +112,7 @@ def test_sweep_removes_a_container_created_after_its_run_was_cleaned_up(monkeypa
         if a[0] == "ps":
             return [cid for cid, run in state["containers"] if a[-1] == f"label=mmdb.table_lanes.run={run}"]
         if a[0] == "rm":
-            state["removed"] += a[2:]
+            state["removed"] += a[3:]
         return []
 
     monkeypatch.setattr(driver, "_docker", docker)

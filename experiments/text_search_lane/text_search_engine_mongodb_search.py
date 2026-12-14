@@ -116,7 +116,7 @@ class TextMongoSearch(mt.TextMongoText):
         finally:
             self.cl = self.db = self.coll = self.cx = None
             if self.cname:
-                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
             if getattr(self, "run_vols", None):
                 msc.remove_volumes(self.run_vols)
                 self.run_vols = None

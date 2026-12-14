@@ -455,7 +455,7 @@ class TsPostgres(TsBase, tl.PostgresEngine):
         self.cx.close()
         self.cx = None
         tl._sh("docker", "stop", "-t", "120", self.cname)
-        tl._sh("docker", "rm", "-f", self.cname)
+        tl.remove_container(self.cname, check=True)
         self.cname = None
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
@@ -790,7 +790,7 @@ class TsQuestDB(TsPostgres):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self.cx = self._start(self.run_vol)
 
     # -- schema
@@ -895,7 +895,7 @@ class TsQuestDB(TsPostgres):
         self.cx.close()
         self.cx = None
         tl._sh("docker", "stop", "-t", "120", self.cname)
-        tl._sh("docker", "rm", "-f", self.cname)
+        tl.remove_container(self.cname, check=True)
         self.cname = None
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
@@ -1079,7 +1079,7 @@ class TsCrateDB(TsBase, tc.CrateEngine):
         finally:  # a failed load must not leave its container or its volume behind
             if not ok:
                 self.cx = self.cur = None
-                tl._sh("docker", "rm", "-f", "-v", self.cname or "none", check=False)
+                tl.remove_container(self.cname or "none", check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
@@ -1130,7 +1130,7 @@ class TsCrateDB(TsBase, tc.CrateEngine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self._wait_green()
         self.cur.execute(
@@ -1487,13 +1487,13 @@ class TsSurrealServer(SurrealTsMixin, TsBase, tse.SurrealEngine):
             self.cx.close()
             self.cx = self.db = None
             tl._sh("docker", "stop", "-t", "120", self.cname)
-            tl._sh("docker", "rm", "-f", self.cname)
+            tl.remove_container(self.cname, check=True)
             self.cname = None
             ok = True
         finally:  # a failed load must not leave its container or its volume behind
             if not ok:
                 self.cx = self.db = None
-                tl._sh("docker", "rm", "-f", "-v", self.cname or "none", check=False)
+                tl.remove_container(self.cname or "none", check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
@@ -1712,7 +1712,7 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
         finally:  # a failed load must not leave its container or its volume behind
             if not ok:
                 self.client = self.db = None
-                tl._sh("docker", "rm", "-f", "-v", self.cname or "none", check=False)
+                tl.remove_container(self.cname or "none", check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
@@ -1766,7 +1766,7 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self._connect()
         for c in (
@@ -2301,12 +2301,12 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
             self.http.close()
             self.http = None
             tl._sh("docker", "stop", "-t", "60", self.cname)
-            tl._sh("docker", "rm", "-f", self.cname)
+            tl.remove_container(self.cname, check=True)
             self.cname = None
             ok = True
         finally:
             if not ok:
-                tl._sh("docker", "rm", "-f", self.cname or "none", check=False)
+                tl.remove_container(self.cname or "none", check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
@@ -2358,7 +2358,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         want = ARCADE_TX_WAL_FLUSH[self.durability]
         self.applied_by = "process start (JAVA_OPTS)"
@@ -2375,7 +2375,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
         finally:
             self.http = None
             if self.cname:
-                tl._sh("docker", "rm", "-f", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
                 self.cname = None
             if self.run_vol:
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)

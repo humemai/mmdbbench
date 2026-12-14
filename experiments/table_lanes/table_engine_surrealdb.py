@@ -272,13 +272,13 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
             self.cx.close()
             self.cx = self.db = None
             tl._sh("docker", "stop", "-t", "120", self.cname)
-            tl._sh("docker", "rm", "-f", self.cname)
+            tl.remove_container(self.cname, check=True)
             self.cname = None
             ok = True
         finally:  # a failed load must not leave its container or its volume behind
             if not ok:
                 self.cx = self.db = None
-                tl._sh("docker", "rm", "-f", "-v", getattr(self, "cname", None) or "none", check=False)
+                tl.remove_container(getattr(self, "cname", None) or "none", check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": SURREAL_IMAGE}, fh)
@@ -338,7 +338,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         finally:
             self.cx = self.db = None
             if getattr(self, "cname", None):
-                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
             if getattr(self, "run_vol", None):
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 

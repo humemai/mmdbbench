@@ -471,7 +471,7 @@ def docker_start(prefix, image, cpus, mem_gb, container_port, run_args=()):
     try:
         return cname, int(tl._sh("docker", "port", cname, f"{container_port}/tcp").stdout.split()[0].split(":")[-1])
     except BaseException:
-        tl._sh("docker", "rm", "-f", "-v", cname, check=False)
+        tl.remove_container(cname, check=False)
         raise
 
 
@@ -620,7 +620,7 @@ class KVRedis(tl.Engine):
 
     def _stop(self):
         if self.cname:
-            tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+            tl.remove_container(self.cname, check=False)
             self.cname = None
         self.url_ = None
 
@@ -1276,7 +1276,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
         dig = data.table_digest((k, [r[f] for f in data.FIELDS]) for k, r in s.all_rows())
         s.close()
         tl._sh("docker", "stop", "-t", "60", self.cname)
-        tl._sh("docker", "rm", "-f", self.cname)
+        tl.remove_container(self.cname, check=True)
         self.cname = None
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
@@ -1324,7 +1324,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self.cx = self._session()
         self.writable = writable
@@ -1344,7 +1344,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
         finally:
             self.cx = None
             if self.cname:
-                tl._sh("docker", "rm", "-f", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
                 self.cname = None
             if self.run_vol:
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
@@ -1493,7 +1493,7 @@ class KVPostgres(KVMixin, tl.PostgresEngine):
         read_back = cx.execute("SHOW synchronous_commit").fetchone()[0]
         cx.close()
         tl._sh("docker", "stop", "-t", "120", self.cname)
-        tl._sh("docker", "rm", "-f", self.cname)
+        tl.remove_container(self.cname, check=True)
         self.cname = None
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": tl.PG_IMAGE}, fh)
@@ -1745,13 +1745,13 @@ class KVMongoDB(KVMixin, tl.Engine):
             version = cl.server_info()["version"]
             cl.close()
             tl._sh("docker", "stop", "-t", "300", self.cname)
-            tl._sh("docker", "rm", "-f", "-v", self.cname)
+            tl.remove_container(self.cname, check=True)
             self.cname = None
             ok = True
         finally:
             if not ok:
                 if self.cname:
-                    tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                    tl.remove_container(self.cname, check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
@@ -1802,7 +1802,7 @@ class KVMongoDB(KVMixin, tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self.cl = self._start(self.run_vol)
         self.coll = self.session().coll
         self.cx = self.coll
@@ -1815,7 +1815,7 @@ class KVMongoDB(KVMixin, tl.Engine):
         finally:
             self.cl = self.coll = self.cx = None
             if self.cname:
-                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
                 self.cname = None
             if self.run_vol:
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
@@ -2130,13 +2130,13 @@ class KVSurrealDB(KVMixin, tl.Engine):
             s.close()
             self.cx = None
             tl._sh("docker", "stop", "-t", "120", self.cname)
-            tl._sh("docker", "rm", "-f", self.cname)
+            tl.remove_container(self.cname, check=True)
             self.cname = None
             ok = True
         finally:
             if not ok:
                 if self.cname:
-                    tl._sh("docker", "rm", "-f", self.cname, check=False)
+                    tl.remove_container(self.cname, check=False)
                     self.cname = None
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
@@ -2188,7 +2188,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self.writable = writable
 
@@ -2199,7 +2199,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
         finally:
             self.cx = None
             if self.cname:
-                tl._sh("docker", "rm", "-f", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
                 self.cname = None
             if self.run_vol:
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
@@ -2447,7 +2447,7 @@ class KVArangoDB(KVMixin, tl.Engine):
 
     def _stop(self):
         tl._sh("docker", "stop", "-t", "120", self.cname)
-        tl._sh("docker", "rm", "-f", "-v", self.cname)
+        tl.remove_container(self.cname, check=True)
         self.cname = None
 
     def load(self, data_dir, store):
@@ -2483,7 +2483,7 @@ class KVArangoDB(KVMixin, tl.Engine):
         finally:
             if not ok:
                 if self.cname:
-                    tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                    tl.remove_container(self.cname, check=False)
                     self.cname = None
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
@@ -2542,7 +2542,7 @@ class KVArangoDB(KVMixin, tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self._connect()
         self.col.configure(
@@ -2557,7 +2557,7 @@ class KVArangoDB(KVMixin, tl.Engine):
         finally:
             self.client = self.db = self.col = self.cx = None
             if self.cname:
-                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
                 self.cname = None
             if self.run_vol:
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
@@ -2797,7 +2797,7 @@ class KVCrateDB(KVMixin, tce.CrateEngine):
                     except Exception:
                         pass
                 self.cx = self.cur = None
-                tl._sh("docker", "rm", "-f", "-v", getattr(self, "cname", None) or "none", check=False)
+                tl.remove_container(getattr(self, "cname", None) or "none", check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
             shutil.rmtree(stage, ignore_errors=True)
         with open(os.path.join(store, "store.json"), "w") as fh:
@@ -2851,7 +2851,7 @@ class KVCrateDB(KVMixin, tce.CrateEngine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self._wait_green()
         want = self.CLASS_SETTINGS[self.durability]

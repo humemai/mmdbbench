@@ -333,7 +333,7 @@ def ensure_rootfs(base, image):
         subprocess.run(["tar", "-x", "-C", str(rootfs), "--no-same-owner"], stdin=exp.stdout, check=False)
         exp.wait()
     finally:
-        subprocess.run(["docker", "rm", cid], capture_output=True)
+        subprocess.run(["docker", "rm", "-v", cid], capture_output=True)
     marker.write_text(image + "\n")
     return rootfs
 

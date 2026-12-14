@@ -63,7 +63,7 @@ def _labelled(kind, key):
 
 def sweep_ended():
     """Remove what a run left behind after its own cleanup: containers and volumes whose run label names a run this driver has ended."""
-    for kind, rm in (("ps", ["rm", "-f"]), ("volume", ["volume", "rm", "-f"])):
+    for kind, rm in (("ps", ["rm", "-f", "-v"]), ("volume", ["volume", "rm", "-f"])):
         ids = [x[0] for x in _labelled(kind, "mmdb.table_lanes.run") if len(x) == 2 and x[1] in ENDED]
         if ids:
             _docker(*rm, *ids)
@@ -73,7 +73,7 @@ def cleanup_run(run_id):
     ENDED.add(run_id)
     ids = _docker("ps", "-aq", "--filter", f"label=mmdb.table_lanes.run={run_id}")
     if ids:
-        _docker("rm", "-f", *ids)
+        _docker("rm", "-f", "-v", *ids)
     vols = _docker("volume", "ls", "-q", "--filter", f"label=mmdb.table_lanes.run={run_id}")
     if vols:
         _docker("volume", "rm", "-f", *vols)

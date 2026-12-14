@@ -170,7 +170,7 @@ class DocArango(tl.Engine):
 
     def _stop(self):
         tl._sh("docker", "stop", "-t", "120", self.cname)
-        tl._sh("docker", "rm", "-f", "-v", self.cname)
+        tl.remove_container(self.cname, check=True)
 
     def _connect(self):
         self.db = self.client.db(DBNAME, username="root", password=PASSWORD, verify=True)
@@ -251,7 +251,7 @@ class DocArango(tl.Engine):
             try:
                 self._stop()
             except Exception:
-                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": ARANGO_IMAGE}, fh)
         return {
@@ -300,7 +300,7 @@ class DocArango(tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self._connect()
         # the class of the run, set explicitly on the collection (the setting is the collection's, so it is read back from it in `settings`)
@@ -312,7 +312,7 @@ class DocArango(tl.Engine):
             self.cx = None
         finally:
             if getattr(self, "cname", None):
-                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
             if getattr(self, "run_vol", None):
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 

@@ -10,15 +10,16 @@ A cell of the queue is `<lane>|<cell id>`: the lane name keeps the cell ids of t
 column; the neighbour record of a run (`overlaps`) names the neighbours with their lane. Setup, loads and the solo pass of every lane are done before the
 pass (the lanes' own phases); the lanes' `plan` writes `schedule.json` in each work folder.
 
-    uv run --no-project python experiments/mixed_pass.py deps|plan|parallel|analyze ...   (see docs/reproduce-next.md for the environment: `deps` prints the lanes' `--with` union)
+    uv run --no-project python experiments/mixed_pass.py deps|calibrate|plan|balance|parallel|analyze ...   (see docs/reproduce-next.md for the environment: `deps` prints the lanes' `--with` union)
     uv run --no-project python experiments/mixed_pass.py plan --work DIR --workers 0-3/4-7 --budget-gb 56 --margin-mb 256 \\
         --lane "document=experiments/document_lanes/document_cli.py parallel --data-root ... --work ... --run-name 26.12 ..." \\
         --lane "table=experiments/table_lanes/table_cli.py parallel --data-root ... --work ... --run-name 26.12 ..."
 
 A `--lane` is `NAME=PATH-TO-LANE-CLI` and then the lane's own arguments, the ones its `run_ab.sh` gives `parallel`. The lanes that run through the table
 driver are supported (table, document, key-value, lifecycle, time series, text search, cross model, graph). The vector lane has its own harness and joins as
-`vector=experiments/vector_lane/__main__.py run-plan --phase queue ...` (`VectorLane`). `plan` builds the merged queue and writes it without running anything;
-`parallel` calibrates, builds and runs it.
+`vector=experiments/vector_lane/__main__.py run-plan --phase queue ...` (`VectorLane`). `calibrate` runs the calibration block of every lane (as `parallel` does before its timed runs) and writes the peaks, with no timed run; `plan` builds the
+merged queue and writes it without running anything (the queue `parallel` then runs, once every peak is saved); `balance --work DIR` prints how even that
+queue's shuffle is, from `DIR/queue_mixed.json` alone; `parallel` calibrates what is not calibrated yet, builds and runs the queue.
 """
 
 import argparse
@@ -88,6 +89,20 @@ class Lane:
         """The lane's calibration block (its own, as `driver.parallel_pass` runs it): returns the learned peaks {cell: MiB}."""
         self.setup()
         return driver.calibrate(self.ctx, cfg, self.schedule, self.cbid, log)
+
+    def missing_peaks(self, peaks):
+        """The cells the calibration block must give a peak (the driver's own list: capped, needed, not the A/A copy) that `peaks` lacks."""
+        sch = self.schedule
+        return sorted(
+            c
+            for c, src in sch["peak_source"].items()
+            if src == "cap"
+            and c in sch["needed"]
+            and c in self.cbid
+            and not c.endswith(core.AA_SUFFIX)
+            and c not in peaks
+            and sch["peaks_mb"][c] > 0
+        )
 
     def items(self, learned, cfg):
         """(items, solo_only): the cells this lane puts in the queue, each {needed, wall, cls, peak, aa} (`aa`: it is the lane's A/A copy; `wall` is the solo wall time the queue predicts overlaps
@@ -184,6 +199,9 @@ class VectorLane:
         if missing:  # a cell with no learned peak is calibrated once, never as data (PREREG-vector-lane.md section 12)
             self.vm.run_block(self.a, self.sched, cfg, self.spec, missing, peaks, self.peaks_path, calibration=True)
         return self.read_peaks()
+
+    def missing_peaks(self, peaks):
+        return sorted(c for c in self.sched["cells"] if c not in peaks)
 
     def items(self, learned, cfg):
         cells = self.vm.schedule.queue_cells(self.sched)
@@ -360,6 +378,10 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES):
         **dict(rules.pop()[1]),
     )
     queue["peaks_mb"] = peaks
+    queue["durations"] = (
+        durations  # what `balance` reads to simulate the overlaps again (cells without a solo wall time count one unit)
+    )
+    queue["classes"] = classes
     queue["aa_cells"] = sorted(aa_cells)
     return queue, solo_only
 
@@ -386,6 +408,50 @@ def summary(queue, solo_only):
     return lines
 
 
+def balance_report(queue, top=3):
+    """The shuffle's balance from a built queue (`queue_mixed.json`), as lines; no threshold is applied. The overlaps are simulated again as the score does
+    (`shared_queue.overlap_events`: the predicted solo wall time of a cell, one unit when it has none; time is in those units). Per modality M and other
+    modality N: the mean over the cells of M of the time spent beside cells of N, and per M the min, max and max/min of those means over N. Then the cell
+    pairs met most and least (pairs of one modality included; a pair never met has 0)."""
+    mods = queue.get("modalities") or {}
+    cells = sorted(queue["needed"])
+    durations, classes = queue.get("durations") or {}, queue.get("classes") or None
+    order = [(j["cell"], j["rep"]) for j in queue["jobs"]]
+    conflicts, imbalance, score = sq.neighbour_score(order, queue["n_workers"], durations, classes, mods or None)
+    pair, beside = {}, {}  # beside[(cell, modality)]: time of the cell beside cells of that modality
+    for ci, cj, ov in sq.overlap_events(order, queue["n_workers"], durations):
+        if ci == cj:
+            continue
+        pair[(ci, cj) if ci < cj else (cj, ci)] = pair.get((ci, cj) if ci < cj else (cj, ci), 0.0) + ov
+        for a, b in ((ci, cj), (cj, ci)):
+            beside[(a, mods.get(b))] = beside.get((a, mods.get(b)), 0.0) + ov
+    lines = [
+        f"balance: {len(order)} runs of {len(cells)} cells, {queue['n_workers']} workers, score {score:g} (conflicts {conflicts}, imbalance {imbalance:g}); "
+        f"the queue file records score {queue['score']:g}"
+        + ("" if abs(score - queue["score"]) <= 1e-6 * max(1.0, abs(score)) else " (they differ)")
+    ]
+    names = sorted(set(mods.values()))
+    for m in names:
+        mine = [c for c in cells if mods[c] == m]
+        means = {n: sum(beside.get((c, n), 0.0) for c in mine) / len(mine) for n in names if n != m}
+        if not means:
+            continue
+        lo, hi = min(means.values()), max(means.values())
+        lines.append(
+            f"  {m} ({len(mine)} cells): mean time per cell beside "
+            + ", ".join(f"{n} {v:.1f}" for n, v in sorted(means.items()))
+            + f"; min {lo:.1f}, max {hi:.1f}, ratio "
+            + (f"{hi / lo:.2f}" if lo > 0 else "inf")
+        )
+    allpairs = {(a, b): pair.get((a, b), 0.0) for i, a in enumerate(cells) for b in cells[i + 1 :]}
+    ranked = sorted(allpairs.items(), key=lambda kv: (kv[1], kv[0]))
+    never = sum(1 for _, v in ranked if v == 0)
+    lines.append(f"  cell pairs: {len(ranked)}, never met {never}")
+    lines.append("  most met: " + "; ".join(f"{a} + {b} {v:.1f}" for (a, b), v in reversed(ranked[-top:])))
+    lines.append("  least met: " + "; ".join(f"{a} + {b} {v:.1f}" for (a, b), v in ranked[:top]))
+    return lines
+
+
 def write_queue(work, queue, cfg, solo_only, lanes):
     probs = sq.check_queue(queue)
     os.makedirs(work, exist_ok=True)
@@ -403,6 +469,25 @@ def default_pass_id(lanes):
     """The identity of a mixed pass: its (lane, run name) pairs. A restart of the same pass has the same id; a per-lane pass has none."""
     pairs = sorted((ln.name, str(ln.run_name)) for ln in lanes)  # the pairing of lane and run name, in no lane order
     return "mixed-" + json.dumps(pairs, separators=(",", ":"))
+
+
+def calibrate_all(lanes, cfg, log=print, allow_missing=()):
+    """The calibration block of `mixed_pass` alone: each lane's cells without a learned peak run once, their peaks are written, no timed run starts.
+    Returns {lane: peaks}. `parallel` afterwards finds every peak and calibrates nothing. A cell the pass needs that still has no peak (a failed
+    calibration run) is a QueueError listing them, since `parallel` would calibrate it and queue it, a queue other than the one `plan` showed; the
+    peaks that were written stay, so a rerun calibrates only the missing cells. `allow_missing` ('<lane>|<cell>' keys, e.g. cells the driver
+    reported broken) may stay out."""
+    check_env(lanes)
+    out = {ln.name: ln.calibrate(cfg, log) for ln in lanes}
+    allowed = set(allow_missing)
+    missing = [key(ln.name, c) for ln in lanes for c in ln.missing_peaks(out[ln.name])]
+    missing = [k for k in missing if k not in allowed]
+    if missing:
+        raise sq.QueueError(
+            f"calibration is incomplete: {len(missing)} cells have no peak: {missing}; the saved peaks stay, run `calibrate` again "
+            "(or name a broken cell with --allow-missing)"
+        )
+    return out
 
 
 def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
@@ -466,7 +551,7 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["plan", "parallel", "analyze", "deps"])
+    ap.add_argument("cmd", choices=["calibrate", "plan", "balance", "parallel", "analyze", "deps"])
     ap.add_argument(
         "--work", help="the folder of the merged queue (queue_mixed.json, queue_mixed_result.json); plan and parallel"
     )
@@ -474,7 +559,6 @@ def main(argv=None):
     ap.add_argument(
         "--lane",
         action="append",
-        required=True,
         help="NAME=PATH-TO-LANE-CLI and the lane's own arguments (see the top)",
     )
     ap.add_argument("--workers", help="the equal pinned cpusets of the shared queue, separated by '/' (no default)")
@@ -483,6 +567,12 @@ def main(argv=None):
     )
     ap.add_argument(
         "--margin-mb", type=int, help="MiB added to the solo peak of a cell for its memory need (no default)"
+    )
+    ap.add_argument(
+        "--allow-missing",
+        action="append",
+        default=[],
+        help="calibrate: a '<lane>|<cell>' that may stay without a peak (a cell the driver reported broken); repeatable",
     )
     ap.add_argument("--seed", type=int, help="the seed of the permutation (default: the lanes' schedule seed)")
     a = ap.parse_args(argv)
@@ -495,6 +585,14 @@ def main(argv=None):
         return 0
     if a.cmd != "analyze" and not a.work:
         raise SystemExit("--work is required")
+    if a.cmd == "balance":  # reads the built queue only: no lane is loaded
+        path = os.path.join(a.work, "queue_mixed.json")
+        if not os.path.exists(path):
+            raise SystemExit(f"no {path}: run `plan` first")
+        print("\n".join(balance_report(json.load(open(path, encoding="utf-8")))))
+        return 0
+    if not a.lane:
+        raise SystemExit("--lane is required")
     try:
         if a.cmd == "analyze":
             lanes = [load_lane(s) for s in a.lane]
@@ -510,6 +608,10 @@ def main(argv=None):
             return 0
         cfg = sq.QueueConfig.from_args(a.workers, a.budget_gb, a.margin_mb)
         lanes = [load_lane(s) for s in a.lane]
+        if a.cmd == "calibrate":
+            peaks = calibrate_all(lanes, cfg, allow_missing=a.allow_missing)
+            print(f"calibrated: {', '.join(f'{n} {len(p)} peaks' for n, p in sorted(peaks.items()))}")
+            return 0
         if a.cmd == "parallel":
             mixed_pass(lanes, cfg, a.work, a.seed, pass_id=a.pass_id)
             return 0

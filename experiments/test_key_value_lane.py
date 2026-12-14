@@ -1068,7 +1068,7 @@ def test_schedule_and_verdicts_over_key_value_cells(lanes):
     rounds = {
         c: set(range(n)) for c, n in sched["needed"].items()
     }  # the runs each cell needs from the shared queue (#378)
-    assert all(len(rounds[core.cell_id(c)]) == core.N_RUNS for c in cells)
+    assert all(len(rounds[core.cell_id(c)]) == core.sq.NEEDED for c in cells)
     fake = _fake_rows(cells)
     v = analyze.verdicts(
         fake + [dict(r, aa_copy=True) for r in fake if core.cell_id(r) == sched["aa"]["cell"]], sched["classes"]

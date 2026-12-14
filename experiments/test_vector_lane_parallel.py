@@ -101,19 +101,19 @@ def test_every_running_cell_has_its_own_disjoint_cores():
 
 def test_a_cell_stops_at_five_valid_runs_and_the_leftover_is_dropped():
     out, starts, q = run(cfg(), need=lambda cell: 8 * 1024)
-    assert all(n >= 5 for n in out["valid"].values()) and out["short"] == {}
+    assert all(n >= 3 for n in out["valid"].values()) and out["short"] == {}
     assert len(starts) < len(q["jobs"]) and len(out["dropped"]) == len(q["jobs"]) - len(starts)
 
 
 def test_a_cell_that_always_fails_stays_short_and_does_not_hold_the_others_back():
     out, starts, _ = run(cfg(), need=lambda cell: 8 * 1024, bad=lambda cell, rep: cell == "arm0/ds0")
-    assert out["valid"]["arm0/ds0"] == 0 and out["short"]["arm0/ds0"] == 5
-    assert all(n >= 5 for c, n in out["valid"].items() if c != "arm0/ds0")
+    assert out["valid"]["arm0/ds0"] == 0 and out["short"]["arm0/ds0"] == 3
+    assert all(n >= 3 for c, n in out["valid"].items() if c != "arm0/ds0")
 
 
 def test_one_invalid_run_is_replaced_by_a_later_run():
     out, starts, _ = run(cfg(), need=lambda cell: 8 * 1024, bad=lambda cell, rep: cell == "arm1/ds1" and rep == 1)
-    assert out["valid"]["arm1/ds1"] == 5
+    assert out["valid"]["arm1/ds1"] == 3
 
 
 def test_the_control_is_two_cells_of_the_permutation_that_never_run_at_once_with_themselves():

@@ -767,7 +767,7 @@ def rule_queue(cells=CELLS, seed=4):
 def test_the_defaults_are_3_runs_5_for_a_spread_over_5_percent():
     assert (sq.NEEDED, sq.NEEDED_SPREAD, sq.SPREAD_LIMIT) == (3, 5, 0.05)
     assert sq.spread_of([1.0, 1.04, 1.02]) == pytest.approx(0.04) and sq.spread_of([1.0]) is None
-    assert sq.runs_owed([1.0, 1.0, 1.06]) == 5 and sq.runs_owed([1.0, 1.0, 1.05]) == 3 and sq.runs_owed([1.0, 1.5]) == 3
+    assert sq.runs_owed([1.0, 1.0, 1.06]) == 5 and sq.runs_owed([1.0, 1.0, 1.04]) == 3 and sq.runs_owed([1.0, 1.5]) == 3
 
 
 def test_a_steady_cell_stops_at_3():

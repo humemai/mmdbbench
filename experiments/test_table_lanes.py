@@ -307,7 +307,10 @@ def test_a_cell_is_read_by_its_first_five_valid_runs_and_has_no_verdict():
         and "verdict" not in c
         and c["median_ms"]["geomean"] == pytest.approx(50.0, rel=0.02)
     )
-    few = [r for r in _mixed() if r["workload"] != "q03" or r["t0"] < 23.0]  # q03 keeps 4 of its 6 runs
+    q03 = sorted((r for r in _mixed() if r["workload"] == "q03"), key=lambda r: r["t0"])
+    few = [r for r in _mixed() if r["workload"] != "q03"] + q03[
+        :2
+    ]  # q03 keeps 2 of its 6 runs: fewer than the 3 it owes
     assert analyze.verdicts(few)["cells"]["sqlite/table_olap/tpch_small/q03@-"]["short"]
 
 
@@ -1002,7 +1005,7 @@ def test_parallel_pass_runs_the_shared_queue_on_equal_workers(tmp_path, monkeypa
     rows = core.read_rows(str(tmp_path / "rows.jsonl"))
     par = [r for r in rows if r["mode"] == "parallel"]
     q = json.load(open(tmp_path / "queue.json"))
-    assert len(q["jobs"]) == 9 * 6 and q["config"]["workers"] == ["0-1", "2-3", "4-5"] and q["problems"] == []
+    assert len(q["jobs"]) == 9 * 4 and q["config"]["workers"] == ["0-1", "2-3", "4-5"] and q["problems"] == []
     assert {r["cpus"] for r in par} == {"0-1", "2-3", "4-5"} and all(r["role"] == "data" for r in par)
     valid = {}
     for r in par:

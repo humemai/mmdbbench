@@ -1025,7 +1025,7 @@ def test_schedule_and_verdicts_over_text_cells(lanes):
         c: set(range(n)) for c, n in sched["needed"].items()
     }  # the runs each cell needs from the shared queue (#378)
     for c in cells:
-        assert len(rounds[core.cell_id(c)]) == core.N_RUNS, core.cell_id(c)
+        assert len(rounds[core.cell_id(c)]) == core.sq.NEEDED, core.cell_id(c)
     fake = _fake_rows(cells)
     v = analyze.verdicts(
         fake + [dict(r, aa_copy=True) for r in fake if core.cell_id(r) == sched["aa"]["cell"]], sched["classes"]
@@ -1308,7 +1308,7 @@ def test_the_parallel_pass_and_the_verdicts_leave_the_check_cells_out(study, tmp
         "solo_stats",
         lambda rs: got.setdefault("plan", [r["durability_class"] for r in rs]) and [],
     )
-    monkeypatch.setattr(text_search_cli.core, "build_schedule", lambda st: {"needed": {}, "cells": {}})
+    monkeypatch.setattr(text_search_cli.core, "build_schedule", lambda st, **kw: {"needed": {}, "cells": {}})
     monkeypatch.setattr(text_search_cli.core, "schedule_check", lambda sched: [])
     text_search_cli.cmd_plan(argparse.Namespace(work=w, allow_problems=True))
     assert set(got["plan"]) == {"bounded"}

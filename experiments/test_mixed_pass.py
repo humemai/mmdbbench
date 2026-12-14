@@ -267,7 +267,9 @@ def test_a_restart_of_the_mixed_pass_resumes_from_its_own_rows_and_not_from_the_
     rows = core.read_rows(os.path.join(a.ctx["work"], "rows.jsonl"))
     mixed = [r for r in rows if r.get("mixed_pass") == mp.default_pass_id([a, b])]
     first = core.cell_id(ca[0])
-    assert sum(1 for r in mixed if core.row_key(r) == first and r["valid"]) >= 5  # all five were run again
+    assert (
+        sum(1 for r in mixed if core.row_key(r) == first and r["valid"]) >= 3
+    )  # the cell was run again for its own 3: the five rows of the lane pass do not count
     n = len(rows)
     mp.mixed_pass([a, b], cfg(), str(tmp_path / "m"), log=lambda *_: None)  # a restart: nothing short, nothing repeated
     assert len(core.read_rows(os.path.join(a.ctx["work"], "rows.jsonl"))) == n

@@ -17,7 +17,7 @@ def test_the_ladder_is_the_listed_one():
 
 def test_target_k_seed_and_bound_constants():
     assert "recall@10 is at least 0.95" in TEXT and (scoring.K, scoring.TARGET) == (10, 0.95)
-    assert f"seed ({schedule.SEED})" in TEXT and schedule.NEEDED == 5
+    assert f"seed ({schedule.SEED})" in TEXT and schedule.NEEDED == 3
     assert f"constant {verdict.K_BOUND}" in TEXT and f"{int(verdict.FLOOR * 100)} percent floor" in TEXT
     assert f"above {int(verdict.UNDECIDABLE * 100)} percent" in TEXT
 
@@ -105,5 +105,5 @@ def test_section_12_registers_the_whole_host_parallel_study_and_the_code_agrees(
         "300 seeded shuffles",
     ):
         assert needle in TEXT, needle
-    assert (schedule.RUN_CAP_S, schedule.NEEDED, schedule.CONTROL_CELL) == (7200, 5, "duckdb_vss/sift1m")
+    assert (schedule.RUN_CAP_S, schedule.NEEDED, schedule.CONTROL_CELL) == (7200, 3, "duckdb_vss/sift1m")
     assert "with no default in the code" in TEXT

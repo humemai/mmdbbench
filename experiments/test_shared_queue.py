@@ -104,7 +104,7 @@ def test_cgroup_prefix():
 
 
 def test_queue_has_six_runs_per_cell_second_block_last():
-    q = sq.build_queue(CELLS, 3, seed=1, tries=20)
+    q = sq.build_queue(CELLS, 3, needed=5, seed=1, tries=20)
     assert sq.check_queue(q) == []
     assert len(q["jobs"]) == 12 * 6
     for c in CELLS:
@@ -124,15 +124,15 @@ def test_never_two_runs_of_one_cell_at_once_in_the_order():
 
 
 def test_queue_is_a_function_of_the_seed():
-    a = sq.build_queue(CELLS, 3, seed=5, tries=30)
-    b = sq.build_queue(CELLS, 3, seed=5, tries=30)
-    c = sq.build_queue(CELLS, 3, seed=6, tries=30)
+    a = sq.build_queue(CELLS, 3, needed=5, seed=5, tries=30)
+    b = sq.build_queue(CELLS, 3, needed=5, seed=5, tries=30)
+    c = sq.build_queue(CELLS, 3, needed=5, seed=6, tries=30)
     assert a == b and a["jobs"] != c["jobs"]
 
 
 def test_more_tries_never_score_worse_and_the_best_is_kept():
-    one = sq.build_queue(CELLS, 4, seed=3, tries=1)
-    many = sq.build_queue(CELLS, 4, seed=3, tries=200)
+    one = sq.build_queue(CELLS, 4, needed=5, seed=3, tries=1)
+    many = sq.build_queue(CELLS, 4, needed=5, seed=3, tries=200)
     assert many["score"] <= one["score"]
     order = [(j["cell"], j["rep"]) for j in many["jobs"]]
     assert sq.neighbour_score(order, 4)[2] == many["score"]
@@ -191,7 +191,7 @@ def test_overlap_and_busy_fraction():
 
 def test_every_cell_gets_needed_valid_runs_and_the_rest_is_dropped():
     c = cfg(3)
-    q = sq.build_queue(CELLS, 3, seed=2, tries=20)
+    q = sq.build_queue(CELLS, 3, needed=5, seed=2, tries=20)
     out, started = drive(c, q, {x: 100 for x in CELLS})
     assert all(v >= 5 for v in out["valid"].values()) and out["short"] == {}
     assert out["dropped"], "once every cell has its five, the rest of the queue is never started"
@@ -200,7 +200,7 @@ def test_every_cell_gets_needed_valid_runs_and_the_rest_is_dropped():
 
 def test_never_two_runs_of_one_cell_at_once_when_running():
     c = cfg(3)
-    q = sq.build_queue(CELLS, 3, seed=2, tries=1)
+    q = sq.build_queue(CELLS, 3, needed=5, seed=2, tries=1)
     out, _ = drive(c, q, {x: 100 for x in CELLS}, dur={x: 1.0 + i * 0.37 for i, x in enumerate(CELLS)})
     recs = out["records"]
     for a in recs:
@@ -243,7 +243,7 @@ def _cell_with_spare_outside_the_tail(q, n):
 
 def test_an_invalid_run_is_replaced_by_the_spare():
     c = cfg(3)
-    q = sq.build_queue(CELLS, 3, seed=9, tries=10)
+    q = sq.build_queue(CELLS, 3, needed=5, seed=9, tries=10)
     cell = _cell_with_spare_outside_the_tail(q, 3)
     out, _ = drive(c, q, {x: 10 for x in CELLS}, bad={(cell, 1)})
     assert out["valid"][cell] >= 5 and cell not in out["short"]
@@ -253,7 +253,7 @@ def test_an_invalid_run_is_replaced_by_the_spare():
 
 def test_a_cell_short_after_the_six_queued_is_topped_up_until_it_has_five():
     c = cfg(3)
-    q = sq.build_queue(CELLS, 3, seed=9, tries=10)
+    q = sq.build_queue(CELLS, 3, needed=5, seed=9, tries=10)
     cell = _cell_with_spare_outside_the_tail(q, 3)
     out, started = drive(c, q, {x: 10 for x in CELLS}, bad={(cell, 1), (cell, 2)})
     assert out["short"] == {} and out["valid"][cell] >= 5 and out["broken"] == {} and out["stopped"] == {}
@@ -267,7 +267,7 @@ def test_a_cell_short_after_the_six_queued_is_topped_up_until_it_has_five():
 
 def test_topup_blocks_are_a_function_of_the_seed():
     c = cfg(3)
-    q = sq.build_queue(CELLS, 3, seed=9, tries=10)
+    q = sq.build_queue(CELLS, 3, needed=5, seed=9, tries=10)
     cell = _cell_with_spare_outside_the_tail(q, 3)
     out1, _ = drive(c, q, {x: 10 for x in CELLS}, bad={(cell, 1), (cell, 2)})
     out2, _ = drive(c, q, {x: 10 for x in CELLS}, bad={(cell, 1), (cell, 2)})
@@ -278,7 +278,7 @@ def test_topup_blocks_are_a_function_of_the_seed():
 
 def test_a_cell_that_crashes_three_times_is_broken_and_the_pass_goes_on():
     c = cfg(3)
-    q = sq.build_queue(CELLS, 3, seed=9, tries=10)
+    q = sq.build_queue(CELLS, 3, needed=5, seed=9, tries=10)
     cell = CELLS[4]
     clk = Clock()
     seen = []
@@ -301,7 +301,7 @@ def test_a_cell_that_crashes_three_times_is_broken_and_the_pass_goes_on():
 
 def test_valid_runs_already_on_disk_count(tmp_path):
     c = cfg(3)
-    q = sq.build_queue(CELLS, 3, seed=9, tries=10)
+    q = sq.build_queue(CELLS, 3, needed=5, seed=9, tries=10)
     clk = Clock()
     n = []
     out = sq.run_queue(
@@ -481,7 +481,7 @@ def test_a_job_above_the_budget_is_refused_before_anything_starts():
 
 def test_workers_get_their_own_cpus():
     c = cfg(3)
-    q = sq.build_queue(CELLS, 3, seed=2, tries=5)
+    q = sq.build_queue(CELLS, 3, needed=5, seed=2, tries=5)
     _, started = drive(c, q, {x: 10 for x in CELLS})
     assert {s[2] for s in started} == {"0-1", "2-3", "4-5"}
 
@@ -575,7 +575,7 @@ def test_a_run_throttled_over_the_bound_is_voided_and_topped_up_an_unthrottled_o
     c = cfg(
         1
     )  # one worker: no run overlaps another, so the host counter is the run's own (with overlap the share is an upper bound for each)
-    q = sq.build_queue(CELLS, 1, seed=9, tries=10)
+    q = sq.build_queue(CELLS, 1, needed=5, seed=9, tries=10)
     cell = _cell_with_spare_outside_the_tail(q, 1)
     clk, hot = Clock(), {"ms": 0}
     seen = []
@@ -615,7 +615,7 @@ def test_a_run_throttled_over_the_bound_is_voided_and_topped_up_an_unthrottled_o
 
 def test_throttling_during_the_finish_callback_is_not_charged_to_the_run():
     c = cfg(1)
-    q = sq.build_queue(CELLS, 1, seed=9, tries=10)
+    q = sq.build_queue(CELLS, 1, needed=5, seed=9, tries=10)
     clk, hot = Clock(), {"ms": 0}
 
     def finish(job, proc, rec):
@@ -645,7 +645,7 @@ def test_throttled_runs_never_break_a_cell_and_no_counter_voids_nothing():
     )
     assert sq.throttle_reason(301, 10).startswith("throttled")
     c = cfg(1)
-    q = sq.build_queue(CELLS, 1, seed=9, tries=10)
+    q = sq.build_queue(CELLS, 1, needed=5, seed=9, tries=10)
     cell = _cell_with_spare_outside_the_tail(q, 1)
     clk, hot = Clock(), {"ms": 0, "n": 0}
 
@@ -728,3 +728,84 @@ def test_a_cell_with_two_memory_limited_consumers_is_charged_twice_against_the_b
     )  # fmt: skip
     assert most[0] == 1 and all(r["charge_mb"] == 1000 and r["need_mb"] == 550 for r in out["records"])
     assert sq.split_by_peak(cells, {"a": 200, "b": 950, "c": 100}, c)[1].keys() == {"b"}  # the need itself, unweighted
+
+
+# ---------------------------------------------------------------- 3 valid runs, 5 when the first 3 spread (#689)
+
+
+def drive_figures(c, q, figure, have=None, have_figures=None):
+    """Run the queue with a figure per (cell, rep) set on every valid run, as the lanes' `finish` does."""
+    clk = Clock()
+
+    def finish(job, proc, rec):
+        rec["figure"] = figure(job["cell"], job["rep"])
+        return None
+
+    return sq.run_queue(
+        c,
+        q,
+        {x: 100 for x in q["needed"]},
+        lambda job, cpus, need: FakeProc(clk, 1.0),
+        finish,
+        clock=clk.now,
+        sleep=clk.sleep,
+        poll_s=0.01,
+        log=lambda *_: None,
+        have=have,
+        have_figures=have_figures,
+    )
+
+
+def data_runs(out, cell):
+    return [r for r in out["records"] if r["cell"] == cell and r["valid"] and not r["extra"]]
+
+
+def rule_queue(cells=CELLS, seed=4):
+    return sq.build_queue(cells, 3, needed=sq.NEEDED, needed_spread=sq.NEEDED_SPREAD, seed=seed, tries=10)
+
+
+def test_the_defaults_are_3_runs_5_for_a_spread_over_5_percent():
+    assert (sq.NEEDED, sq.NEEDED_SPREAD, sq.SPREAD_LIMIT) == (3, 5, 0.05)
+    assert sq.spread_of([1.0, 1.04, 1.02]) == pytest.approx(0.04) and sq.spread_of([1.0]) is None
+    assert sq.runs_owed([1.0, 1.0, 1.06]) == 5 and sq.runs_owed([1.0, 1.0, 1.05]) == 3 and sq.runs_owed([1.0, 1.5]) == 3
+
+
+def test_a_steady_cell_stops_at_3():
+    out = drive_figures(cfg(3), rule_queue(), lambda c, r: 1.0 + 0.01 * (r % 2))
+    assert out["short"] == {} and out["topups"] == []
+    assert all(len(data_runs(out, c)) == 3 for c in CELLS) and set(out["needed"].values()) == {3}
+
+
+def test_a_cell_with_10_percent_spread_in_its_first_3_gets_5():
+    out = drive_figures(cfg(3), rule_queue(), lambda c, r: 1.1 if (c, r) == ("c03", 3) else 1.0)
+    assert out["short"] == {} and out["needed"]["c03"] == 5
+    assert len(data_runs(out, "c03")) == 5
+    assert all(len(data_runs(out, c)) == 3 for c in CELLS if c != "c03")
+
+
+def test_the_spread_of_the_first_3_decides_not_a_later_one():
+    out = drive_figures(cfg(3), rule_queue(), lambda c, r: 1.5 if r == 4 else 1.0)
+    assert set(out["needed"].values()) == {3}
+
+
+def test_an_aa_copy_follows_the_same_rule_apart_from_its_cell():
+    cells = CELLS + ["c00~aa"]
+    out = drive_figures(cfg(3), rule_queue(cells), lambda c, r: 1.1 if (c, r) == ("c00~aa", 2) else 1.0)
+    assert out["needed"]["c00~aa"] == 5 and out["needed"]["c00"] == 3
+    assert len(data_runs(out, "c00~aa")) == 5 and len(data_runs(out, "c00")) == 3
+
+
+def test_a_restart_reads_the_figures_of_the_runs_on_disk():
+    have = {c: 3 for c in CELLS}
+    figs = {c: [1.0, 1.0, 1.0] for c in CELLS}
+    figs["c05"] = [1.0, 1.2, 1.0]
+    out = drive_figures(cfg(3), rule_queue(), lambda c, r: 1.0, have=have, have_figures=figs)
+    assert out["needed"]["c05"] == 5 and out["short"] == {} and out["valid"]["c05"] >= 5
+    assert [c for c, n in out["needed"].items() if n == 5] == ["c05"]
+
+
+def test_a_queue_without_the_rule_needs_what_it_says():
+    q = sq.build_queue(CELLS, 3, needed=5, seed=4, tries=10)
+    assert "needed_spread" not in q
+    out = drive_figures(cfg(3), q, lambda c, r: 1.0 + r)  # wild spread, no rule
+    assert set(out["needed"].values()) == {5} and all(len(data_runs(out, c)) == 5 for c in CELLS)

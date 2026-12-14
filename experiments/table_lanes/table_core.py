@@ -10,7 +10,13 @@ import math
 import os
 import random
 import statistics
+import sys
 import time
+
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)  # experiments/: shared_queue.py (stdlib only)
+import shared_queue as sq  # noqa: E402
 
 HARNESS = "table_lanes/2"
 SEED = 20261203
@@ -452,8 +458,15 @@ def assign_classes(stats):
 
 
 def runs_per_side(cell_id):
-    """Valid runs a cell needs: 5 for every cell (the mixed-load figure of the first 5, PREREG-vector-lane.md section 12 and #378)."""
+    """Valid runs a cell has in the solo pass and at most in the parallel one: 5 (the mixed-load figure of the first 5, PREREG-vector-lane.md section 12 and #378).
+    A parallel schedule asks fewer (`build_schedule`: 3, and 5 for a cell whose first 3 spread, #689)."""
     return N_RUNS
+
+
+def run_figure(row):
+    """The figure of one valid run for the spread rule: the geometric run index the analysis reads (`run_index`), as a ratio. None when the row has none."""
+    ix = run_index(row.get("metrics") or {})
+    return None if ix is None else math.exp(ix)
 
 
 AA_SUFFIX = "~aa"  # the id of the copy of the control cell: the same cell, run in the same permutation
@@ -528,12 +541,19 @@ def calibration_first_kwargs(gb):
     return {"calibration_first_mb": mb} if mb else {}
 
 
-def build_schedule(stats, seed=SEED, calibration_first_mb=None):
+def build_schedule(
+    stats,
+    seed=SEED,
+    calibration_first_mb=None,
+    needed=sq.NEEDED,
+    needed_spread=sq.NEEDED_SPREAD,
+    spread_limit=sq.SPREAD_LIMIT,
+):
     """stats: [{"id", "rss", "io_rate", "cores", "heat", "wall"}]. Returns the schedule dict (JSON-able).
 
     The parallel pass is one shared queue (shared_queue.py, #378): the queue itself is built by `parallel` from this schedule and the workers config,
     which has no default. This holds what the queue is built from: every cell with its class, its wall time and its peak memory (`rss`, in MiB; see
-    `peak_source`), the runs it needs (5), the cells that stay solo because they have no peak, and the A/A control: one queued cell is queued a second
+    `peak_source`), the runs it needs (`needed`, 3 by default, and `needed_spread` for a cell whose first runs spread by more than `spread_limit`, #689), the cells that stay solo because they have no peak, and the A/A control: one queued cell is queued a second
     time under the id of its copy (`aa`), permuted with the others. There are no anchors and no solo reference."""
     classes = assign_classes(stats)
     cells = [{"id": s["id"], "class": classes[s["id"]], "wall": s["wall"]} for s in stats]
@@ -542,16 +562,16 @@ def build_schedule(stats, seed=SEED, calibration_first_mb=None):
     queued = [c["id"] for c in cells if c["id"] not in solo_only]
     cell_info = {c["id"]: {"class": c["class"], "wall": c["wall"]} for c in cells}
     source = {x["id"]: x.get("peak_source", "solo") for x in stats}
-    needed = {c: runs_per_side(c) for c in queued}
+    need = {c: needed for c in queued}  # the first runs; `needed_spread` and `spread_limit` ride in the schedule
     aa = aa_cell(cell_info, queued)
     if aa:
         cp = aa + AA_SUFFIX
-        classes[cp], cell_info[cp], peaks[cp], source[cp], needed[cp] = (
+        classes[cp], cell_info[cp], peaks[cp], source[cp], need[cp] = (
             classes[aa],
             dict(cell_info[aa]),
             peaks[aa],
             source[aa],
-            needed[aa],
+            need[aa],
         )
     out = {
         "seed": seed,
@@ -559,9 +579,10 @@ def build_schedule(stats, seed=SEED, calibration_first_mb=None):
         "cells": cell_info,
         "peaks_mb": peaks,
         "peak_source": source,
-        "needed": needed,
+        "needed": need,
         "solo_only": solo_only,
         "aa": {"cell": aa, "copy": aa + AA_SUFFIX} if aa else None,
+        **sq.rule_of(needed, needed_spread, spread_limit),
     }
     if calibration_first_mb:
         out["calibration_first_mb"] = int(
@@ -571,15 +592,15 @@ def build_schedule(stats, seed=SEED, calibration_first_mb=None):
 
 
 def schedule_check(sched):
-    """Problems of a schedule: every queued cell has a peak and a class, needs 5 runs, and some cell is queued at all."""
+    """Problems of a schedule: every queued cell has a peak and a class, needs the same runs as the others, and some cell is queued at all."""
     problems = []
     if not sched["needed"]:
         problems.append("no cell has a peak: nothing to queue")
     for c, n in sched["needed"].items():
         if c not in sched["classes"] or sched["peaks_mb"].get(c, 0) <= 0:
             problems.append(f"{c}: no class or no peak")
-        if n != runs_per_side(c):
-            problems.append(f"{c}: needs {n} runs, expected {runs_per_side(c)}")
+        if n != next(iter(sched["needed"].values())):
+            problems.append(f"{c}: needs {n} runs, the first cell needs {next(iter(sched['needed'].values()))}")
     if sched.get("aa") and sched["aa"]["copy"] not in sched["needed"]:
         problems.append("the A/A copy is not queued")
     return problems

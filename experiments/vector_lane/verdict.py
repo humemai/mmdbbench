@@ -104,6 +104,12 @@ def run_index(row):
     return None if any(v is None for v in vals) else statistics.fmean(vals)
 
 
+def run_figure(row):
+    """The figure of one valid run for the spread rule: the run index the analysis reads, as a ratio. None when a metric is missing."""
+    ix = run_index(row)
+    return None if ix is None else math.exp(ix)
+
+
 def sd(xs):
     return statistics.stdev(xs) if len(xs) > 1 else 0.0
 
@@ -138,7 +144,7 @@ def cell_figure(rows, index=None, metrics=METRICS, log_of=None):
     return out
 
 
-def aa_control(rows_a, rows_b, min_runs=4, index=None):
+def aa_control(rows_a, rows_b, min_runs=sq.NEEDED, index=None):
     """The A/A control of PREREG section 12: two copies of one cell run in the same permutation. The figure is the ratio of the mean run index of copy A to
     copy B (1 means no difference) with Welch intervals; the bound is that of section 6 with the pooled standard deviation of the two copies, and the verdict
     is PASS when the 90 percent interval lies inside the bound, FAIL when the 95 percent interval lies wholly outside it, NOT-DECIDABLE when the bound is

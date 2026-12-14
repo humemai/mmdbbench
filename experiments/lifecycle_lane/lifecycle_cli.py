@@ -289,6 +289,7 @@ def cmd_plan(a):
             lambda: [core.cell_id(c) for c, _ in study_cells(a)],
             getattr(a, "peak_fallback_gb", None),
         ),
+        **core.sq.needed_kwargs(a),
     )  # no first cap here (#676): a kill cell recovers in an inner container whose OOM the breach check cannot see, so this lane calibrates at the fallback cap only
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
@@ -470,6 +471,7 @@ def parser():
     s.add_argument("--reps", type=int, default=core.N_RUNS)
     s.set_defaults(f=cmd_solo)
     s = sub.add_parser("plan")
+    core.sq.add_needed_args(s)
     common(s, True)
     s.add_argument("--allow-problems", action="store_true")
     s.set_defaults(f=cmd_plan)

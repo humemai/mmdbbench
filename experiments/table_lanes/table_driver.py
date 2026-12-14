@@ -313,8 +313,17 @@ def queue_config(ctx):
 def have_valid(ctx, cells, mixed_pass=None):
     """Valid parallel data runs of this run name already in rows.jsonl, per cell: a restart of the pass does not repeat them. Only the rows of this pass
     count: a mixed pass (`mixed_pass` = its id, humemai/mmdbbench#588) counts the rows with its id, a per-lane pass the rows with none."""
+    return {c: len(v) for c, v in have_rows(ctx, cells, mixed_pass).items()}
+
+
+def have_figures(ctx, cells, mixed_pass=None):
+    """{cell: [figure of each valid run in start order]}: what the spread rule reads on a restart (`core.run_figure`)."""
+    return {c: [core.run_figure(r) for r in v] for c, v in have_rows(ctx, cells, mixed_pass).items()}
+
+
+def have_rows(ctx, cells, mixed_pass=None):
     out = {}
-    for r in core.read_rows(os.path.join(ctx["work"], "rows.jsonl")):
+    for r in sorted(core.read_rows(os.path.join(ctx["work"], "rows.jsonl")), key=lambda r: r.get("t0", 0.0)):
         if (
             r.get("mode") == "parallel"
             and r.get("role") == "data"
@@ -324,7 +333,7 @@ def have_valid(ctx, cells, mixed_pass=None):
             and r.get("mixed_pass") == mixed_pass
             and core.row_key(r) in cells
         ):
-            out[core.row_key(r)] = out.get(core.row_key(r), 0) + 1
+            out.setdefault(core.row_key(r), []).append(r)
     return out
 
 
@@ -405,6 +414,8 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
             ):  # the child's own `valid` is not the decision: `reason` is
                 reason = f"{sq.OVER_CAP_PREFIX}: {reason}"  # the first, smaller cap of a two-step calibration: no repeat at this cap (#676)
         record(ctx, row, reason)
+        if reason is None:
+            rec["figure"] = core.run_figure(row)  # read by the spread rule of the queue (#689)
         return reason
 
     return start, finish
@@ -428,6 +439,7 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print, calibration=Fa
         poll_s=QUEUE_POLL_S,
         log=log,
         have=have,
+        have_figures={} if calibration else have_figures(ctx, set(queue["needed"])),
         throttle_read=sq.sysfs_throttle_ms,
         weights=queue_weights(ctx, cells_by_id) if calibration else None,
     )
@@ -627,6 +639,7 @@ def parallel_pass(ctx, schedule, cells, log=print):
         seed=schedule["seed"],
         durations=wall,
         classes=schedule["classes"],
+        **{k: schedule[k] for k in ("needed_spread", "spread_limit") if k in schedule},
     )
     probs = sq.check_queue(queue)
     path = os.path.join(ctx["work"], "queue.json")

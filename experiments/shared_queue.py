@@ -12,10 +12,10 @@ The rules (issue #378, design decided with the owner on 2026-12-06):
   of its need (`cgroup_prefix`), so one under-declared cell cannot take its neighbours' memory (that run is invalid and is repeated).
 * Order: a seeded balanced shuffle. `build_queue` draws many seeded shuffles and keeps the one with the lowest neighbour-balance score. Two runs of
   one cell never run at once: the queue builder minimises the predicted conflicts and the runner never starts a cell that is already running.
-* Runs: every cell is queued `needed + spares` times (5 + 1 by default); the spare runs are a second block at the end. The runner stops starting
+* Runs: every cell is queued `needed + spares` times (3 + 1 by default); the spare runs are a second block at the end. The runner stops starting
   runs when every cell has `needed` valid runs and drops what is left. A spare also replaces any run that is invalid for another reason. While some
   cell still lacks runs, the next run in the queue starts even when its own cell is complete (`extra: true` in the log), because a spare that
-  replaces an invalid run needs neighbours to be valid; a cell with more than `needed` valid runs is analysed by its first `needed` in queue order.
+  replaces an invalid run needs neighbours to be valid; a cell with more valid runs than it needs is analysed by its first 5 in queue order (`NEEDED_SPREAD`). A cell whose first `needed` valid runs spread by more than `SPREAD_LIMIT` needs `NEEDED_SPREAD` (top-up blocks add them, #689).
 * Top-up (owner decision 2026-12-08, the pass is not capped at the 6 queued): when the queue is used up and a cell still lacks valid runs, the runner
   appends a block: one run per short cell, and nothing else (no filler runs; humemai/mmdbbench#378, #587). The block is ordered by the same seeded shuffle
   and `neighbour_score` (seed from the base seed and the block number). Blocks repeat until every cell is complete. Workers may idle in such a block;
@@ -39,8 +39,10 @@ import random
 import subprocess
 import time
 
-NEEDED = 5  # valid runs per cell
-SPARE_SHARE = 0.2  # spare runs queued per cell: ceil(needed * SPARE_SHARE), at least 1 (5 needed gives 6 queued)
+NEEDED = 3  # valid runs per cell (humemai/mmdbbench#689)
+NEEDED_SPREAD = 5  # valid runs of a cell whose first NEEDED valid runs spread by more than SPREAD_LIMIT
+SPREAD_LIMIT = 0.05  # largest over smallest figure of those runs, minus 1
+SPARE_SHARE = 0.2  # spare runs queued per cell: ceil(needed * SPARE_SHARE), at least 1 (3 needed gives 4 queued)
 TRIES = 300  # seeded shuffles drawn by `build_queue`
 CONFLICT_WEIGHT = 1_000_000
 MAX_OWN_INVALID = 3  # invalid runs of one cell before the cell is broken
@@ -181,6 +183,52 @@ def cgroup_prefix(limit_mb, name):
 # ---------------------------------------------------------------- the queue
 
 
+def spread_of(figures):
+    """Largest over smallest figure, minus 1; None when there are fewer than 2 figures or one is missing or not positive."""
+    if len(figures) < 2 or any(f is None or not f > 0 for f in figures):
+        return None
+    return max(figures) / min(figures) - 1.0
+
+
+def runs_owed(figures, needed=NEEDED, needed_spread=NEEDED_SPREAD, spread_limit=SPREAD_LIMIT):
+    """The valid runs a cell owes, read from the figures of the runs it has: `needed_spread` once its first `needed` runs spread by more than the limit, else `needed`."""
+    s = spread_of(figures[:needed]) if len(figures) >= needed else None
+    return needed_spread if s is not None and s > spread_limit else needed
+
+
+def add_needed_args(parser):
+    """The three numbers of the run rule on a `plan` command: they go into the schedule, and a pass reads them from there."""
+    parser.add_argument(
+        "--needed", type=int, default=NEEDED, help="plan: valid runs every cell needs (default %(default)s)"
+    )
+    parser.add_argument(
+        "--needed-spread",
+        type=int,
+        default=NEEDED_SPREAD,
+        help="plan: valid runs of a cell whose first --needed runs spread by more than --spread-limit (default %(default)s; not above --needed means no top-up for spread, e.g. --needed 5)",
+    )
+    parser.add_argument(
+        "--spread-limit",
+        type=float,
+        default=SPREAD_LIMIT,
+        help="plan: largest over smallest figure minus 1 (default %(default)s)",
+    )
+
+
+def needed_kwargs(a):
+    """`build_schedule` keywords from the arguments of `add_needed_args`."""
+    return {
+        "needed": getattr(a, "needed", NEEDED),
+        "needed_spread": getattr(a, "needed_spread", NEEDED_SPREAD),
+        "spread_limit": getattr(a, "spread_limit", SPREAD_LIMIT),
+    }
+
+
+def rule_of(needed, needed_spread, spread_limit):
+    """The schedule keys of the rule: empty when a spread cell would get no more runs than any other (a schedule without them is the rule of a run before #689)."""
+    return {"needed_spread": needed_spread, "spread_limit": spread_limit} if needed_spread > needed else {}
+
+
 def spares_for(needed):
     return max(1, int(math.ceil(needed * SPARE_SHARE)))
 
@@ -268,11 +316,14 @@ def build_queue(
     classes=None,
     spares=None,
     modalities=None,
+    needed_spread=None,
+    spread_limit=SPREAD_LIMIT,
 ):
     """The queue: `needed` runs of every cell in a first block, the spares in a second block at the end, each block shuffled by a seed. Of `tries`
     seeded variants the one with the lowest `neighbour_score` is taken. `needed` is an int or {cell: int}. `modalities` ({cell: modality}) is the one
     random permutation of a mixed pass over several lanes: the score then balances the modalities too, and the queue records the map for the top-up blocks.
-    Returns a JSON-able dict."""
+    `needed_spread` (int or None): the valid runs of a cell whose first `needed` valid runs spread by more than `spread_limit`; it is recorded in the queue and
+    `run_queue` adds the runs in top-up blocks. Returns a JSON-able dict."""
     cells = sorted(cells)
     if n_workers < 1:
         raise QueueError("n_workers must be at least 1")
@@ -312,6 +363,8 @@ def build_queue(
     }
     if modalities:
         out["modalities"] = {c: modalities[c] for c in cells}
+    if needed_spread:
+        out["needed_spread"], out["spread_limit"] = needed_spread, spread_limit
     return out
 
 
@@ -426,8 +479,9 @@ def run_queue(
     have=None,
     throttle_read=None,
     weights=None,
+    have_figures=None,
 ):
-    """Run the queue. `weights` {cell: n} (default 1): a cell with n memory-limited consumers is charged n times its need against the budget (`charge_mb`). `start(job, cpus, need_mb) -> proc` starts a run pinned to `cpus` (proc has `.poll()`, None while running, and `.kill()`);
+    """Run the queue. The rule of the queue (`needed_spread`, `spread_limit`): when a cell's first `needed` valid runs are in and their figures (`rec["figure"]`, set by `finish` for a valid run, greater than 0; `have_figures` {cell: [figures in run order]} for the runs of a restart) spread by more than the limit, the cell needs `needed_spread` valid runs; the added runs are top-up runs. A queue without the keys needs `needed` for every cell. `weights` {cell: n} (default 1): a cell with n memory-limited consumers is charged n times its need against the budget (`charge_mb`). `start(job, cpus, need_mb) -> proc` starts a run pinned to `cpus` (proc has `.poll()`, None while running, and `.kill()`);
     `finish(job, proc, rec) -> reason or None` reads the run's row after it ended, where rec holds t0, t1, worker, cpus, need_mb, overlaps,
     busy_fraction and `window(a, b)`, which gives (overlaps, busy_fraction) within a window such as the timed section of the run. `finish` returns the
     final reason (None = valid); how busy the workers were is recorded, never a reason. `throttle_read() -> ms or None` (e.g. `sysfs_throttle_ms`) is the
@@ -436,7 +490,9 @@ def run_queue(
     Returns {"records", "valid", "short", "dropped", "broken", "stopped", "topups"}: the log of every run, the valid runs per cell, the cells below
     `needed`, the runs never started, {cell: [reasons]} of the cells broken by `MAX_OWN_INVALID` runs invalid for their own reason, {cell: reason} of
     the cells the pass gave up on (`MAX_STALL` blocks without progress), and the jobs of the top-up blocks (see the top)."""
-    needed = queue["needed"]
+    needed = dict(queue["needed"])  # a cell's target: raised to `needed_spread` by the spread rule
+    spread_to, spread_limit = queue.get("needed_spread"), queue.get("spread_limit", SPREAD_LIMIT)
+    figures = {c: list((have_figures or {}).get(c, [])) for c in needed}
     weights = weights or {}
     for j in queue["jobs"]:
         if need_mb(cfg, peaks_mb[j["cell"]]) > cfg.budget_mb:
@@ -458,6 +514,17 @@ def run_queue(
     for j in queue["jobs"]:
         next_rep[j["cell"]] = max(next_rep.get(j["cell"], 0), j["rep"])
     state = {"blocks": 0, "stall": 0, "valid_at_block": None, "evaluated": None}
+
+    def check_spread(c):
+        n = needed[c]
+        if spread_to and spread_to > n and len(figures[c]) >= n and valid[c] >= n:
+            s = spread_of(figures[c][:n])
+            if s is not None and s > spread_limit:
+                needed[c] = spread_to
+                log(f"queue: {c} spread {s:.1%} over its first {n} valid runs, it needs {spread_to}")
+
+    for c in needed:
+        check_spread(c)
 
     def active(c):
         return c not in broken and c not in stopped
@@ -612,6 +679,8 @@ def run_queue(
                     log(f"queue: {rec['cell']} is broken, {len(bad)} runs invalid for their own reason: {bad}")
             else:
                 valid[rec["cell"]] += 1
+                figures[rec["cell"]].append(rec.get("figure"))
+                check_spread(rec["cell"])
             log(
                 f"queue {rec['job']} {rec['cell']} rep {rec['rep']} worker {rec['worker']}: {'valid' if rec['valid'] else 'INVALID ' + reason}"
             )
@@ -634,6 +703,7 @@ def run_queue(
         "broken": broken,
         "stopped": stopped,
         "topups": topups,
+        "needed": needed,
     }
 
 

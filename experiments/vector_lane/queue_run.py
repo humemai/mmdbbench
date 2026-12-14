@@ -230,6 +230,8 @@ def queue_hooks(
         if not mine:
             return "no row"
         ok, why = verdict.run_valid(mine[-1], record, foreign)
+        if ok:
+            rec["figure"] = verdict.run_figure(mine[-1])  # read by the spread rule of the queue (#689)
         return None if ok else why
 
     return start, finish
@@ -246,6 +248,7 @@ def run_queue_phase(
     busy_required=True,
     have=None,
     log=print,
+    have_figures=None,
     clock=None,
     sleep=None,
     throttle_ms=covariates.throttle_ms,
@@ -255,5 +258,15 @@ def run_queue_phase(
     kw = {k: v for k, v in (("clock", clock), ("sleep", sleep)) if v is not None}
     start, finish = queue_hooks(cfg, argv_for, rows, log_path, throttle_ms=throttle_ms, **hook_kw)
     return sq.run_queue(
-        cfg, queue, peaks_mb, start, finish, poll_s=poll_s, log=log, have=have, throttle_read=throttle_ms, **kw
+        cfg,
+        queue,
+        peaks_mb,
+        start,
+        finish,
+        poll_s=poll_s,
+        log=log,
+        have=have,
+        have_figures=have_figures,
+        throttle_read=throttle_ms,
+        **kw,
     )

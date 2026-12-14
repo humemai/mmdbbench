@@ -13,7 +13,15 @@ def cells(n):
 def test_schedule_has_the_control_and_the_registered_counts(n):
     s = schedule.build_schedule(cells(n))
     assert schedule.check_schedule(s)
-    assert s["needed"] == 5 and s["run_cap_s"] == 7200 and "solo" not in s and "anchors" not in s and "pairs" not in s
+    assert (
+        s["needed"] == 3
+        and s["needed_spread"] == 5
+        and s["spread_limit"] == 0.05
+        and s["run_cap_s"] == 7200
+        and "solo" not in s
+        and "anchors" not in s
+        and "pairs" not in s
+    )
     assert schedule.queue_cells(s) == sorted(s["cells"] + [schedule.CONTROL_CELL + "@aa"])
 
 
@@ -46,3 +54,46 @@ def test_the_small_size_cells_leave_out_what_the_engine_cannot_express_and_the_l
     assert len(c) == 11 * 3 - 3 and "ladybugdb/wiki768" not in c and "ladybugdb/caselaw1536" in c
     s = schedule.build_schedule(c)
     assert schedule.check_schedule(s) and len(schedule.queue_cells(s)) == 31
+
+
+def test_the_schedule_carries_the_run_rule_and_needed_5_has_none():
+    s = schedule.build_schedule(cells(6))
+    assert (s["needed"], s["needed_spread"], s["spread_limit"]) == (3, 5, 0.05)
+    old = schedule.build_schedule(cells(6), needed=5)  # a kit that keeps 5 runs
+    assert old["needed"] == 5 and "needed_spread" not in old and schedule.check_schedule(old)
+
+
+def test_the_vector_lane_queue_honours_the_rule():
+    import shared_queue as sq
+    from test_shared_queue import Clock, FakeProc, cfg
+
+    s = schedule.build_schedule(cells(6))
+    q = sq.build_queue(
+        schedule.queue_cells(s),
+        3,
+        needed=s["needed"],
+        needed_spread=s["needed_spread"],
+        spread_limit=s["spread_limit"],
+        seed=1,
+        tries=5,
+    )
+    spread_cell = schedule.CONTROL_CELL + "@aa"
+    clk = Clock()
+
+    def finish(job, proc, rec):
+        rec["figure"] = 1.2 if (job["cell"], job["rep"]) == (spread_cell, 1) else 1.0
+        return None
+
+    out = sq.run_queue(
+        cfg(3),
+        q,
+        {c: 100 for c in q["needed"]},
+        lambda job, cpus, need: FakeProc(clk, 1.0),
+        finish,
+        clock=clk.now,
+        sleep=clk.sleep,
+        poll_s=0.01,
+        log=lambda *_: None,
+    )
+    assert out["needed"][spread_cell] == 5 and sum(1 for n in out["needed"].values() if n == 5) == 1
+    assert out["short"] == {}

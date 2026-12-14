@@ -385,7 +385,7 @@ def cmd_plan(a):
     rows = [
         r for r in core.read_rows(p(a.work, "rows.jsonl")) if not cc.is_check_cell(r)
     ]  # the check cell is not part of the parallel pass
-    sched = core.build_schedule(analyze.solo_stats(rows))
+    sched = core.build_schedule(analyze.solo_stats(rows), **core.sq.needed_kwargs(a))
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
     print(
@@ -587,6 +587,7 @@ def parser():
     s.add_argument("--reps", type=int, default=core.N_RUNS)
     s.set_defaults(f=cmd_solo)
     s = sub.add_parser("plan")
+    core.sq.add_needed_args(s)
     common(s, True)
     s.add_argument("--allow-problems", action="store_true")
     s.set_defaults(f=cmd_plan)

@@ -7,6 +7,8 @@ import sys
 
 import table_core as core
 
+sq = core.sq
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from vector_lane import verdict as vv  # noqa: E402  (one implementation of the mixed-load figure and the A/A verdict)
 
@@ -104,7 +106,9 @@ def verdicts(rows, classes=None):
         names = sorted({m for r in first for m in r["metrics"]})
         fig = vv.cell_figure(first, index=_table_index, metrics=names, log_of=_table_log)
         fig["n_valid"] = len(rs)
-        fig["short"] = len(rs) < core.N_RUNS
+        fig["short"] = len(rs) < sq.runs_owed(
+            [core.run_figure(r) for r in rs]
+        )  # 3 runs, 5 when the first 3 spread (#689)
         cells[key] = fig
     aa = None
     for key in sorted(par):
@@ -124,7 +128,7 @@ def table(v):
     for cid, c in v["cells"].items():
         mets = ", ".join(f"{m} {x['geomean']:.4g}" for m, x in c.items() if isinstance(x, dict))
         ix = "n/a" if c["index_mean"] is None else f"{c['index_mean']:.4f}, {c['index_sd']:.4f}"
-        lines.append(f"| `{cid}` | {c['n_valid']}{' (fewer than 5)' if c['short'] else ''} | {ix} | {mets} |")
+        lines.append(f"| `{cid}` | {c['n_valid']}{' (short)' if c['short'] else ''} | {ix} | {mets} |")
     out = "\n".join(lines) + "\n"
     aa = v.get("aa")
     if aa:

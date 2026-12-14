@@ -1,16 +1,28 @@
 """The parallel whole-host study of the vector lane, fixed by script from a seed before any run (PREREG-vector-lane.md section 12).
 
-There are no solo or anchor runs. The study is the shared queue of experiments/shared_queue.py (humemai/mmdbbench#378): 5 valid runs are needed per cell, and one A/A control (a cell run against a second copy of itself) is part of the same permutation.
+There are no solo or anchor runs. The study is the shared queue of experiments/shared_queue.py (humemai/mmdbbench#378): 3 valid runs are needed per cell (5 when the first 3 spread by more than 5 percent, #689), and one A/A control (a cell run against a second copy of itself) is part of the same permutation.
 """
 
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/: shared_queue.py
+import shared_queue as sq  # noqa: E402
+
 SEED = 20261203
-NEEDED = 5
+NEEDED = sq.NEEDED
+NEEDED_SPREAD = (
+    sq.NEEDED_SPREAD
+)  # a cell whose first NEEDED valid runs spread by more than SPREAD_LIMIT gets this many (#689)
+SPREAD_LIMIT = sq.SPREAD_LIMIT
 RUN_CAP_S = 7200  # a run still going after this long is stopped: outcome "did not finish", never data
 CONTROL_CELL = "duckdb_vss/sift1m"  # the A/A control: this cell and its copy `CONTROL_CELL@aa` are two cells of the queue that run the same arm and dataset
 CONTROL_SUFFIX = "@aa"
 
 
-def build_schedule(cells, seed=SEED, control=CONTROL_CELL):
+def build_schedule(
+    cells, seed=SEED, control=CONTROL_CELL, needed=NEEDED, needed_spread=NEEDED_SPREAD, spread_limit=SPREAD_LIMIT
+):
     """The cells of the study and the control. The order of the runs is built from this by `run-plan --phase queue` (seed, cells, workers config).
     `control` is the registered one; another is for the smoke of the mixed pass on stand-in data (humemai/mmdbbench#648), never a study."""
     cells = sorted(cells)
@@ -19,8 +31,9 @@ def build_schedule(cells, seed=SEED, control=CONTROL_CELL):
         "seed": seed,
         "cells": cells,
         "control": {"cell": control, "copy": control + CONTROL_SUFFIX},
-        "needed": NEEDED,
+        "needed": needed,
         "run_cap_s": RUN_CAP_S,
+        **sq.rule_of(needed, needed_spread, spread_limit),
     }
 
 
@@ -31,7 +44,7 @@ def check_schedule(s):
         and s["control"]["copy"] == s["control"]["cell"] + CONTROL_SUFFIX
         and s["control"]["copy"] not in s["cells"]
     )
-    assert (s["needed"], s["run_cap_s"]) == (NEEDED, RUN_CAP_S)
+    assert s["run_cap_s"] == RUN_CAP_S and s["needed"] >= 1
     return True
 
 
@@ -79,6 +92,8 @@ __all__ = [
     "split_cell",
     "small_cells",
     "NEEDED",
+    "NEEDED_SPREAD",
+    "SPREAD_LIMIT",
     "RUN_CAP_S",
     "CONTROL_CELL",
 ]

@@ -58,7 +58,7 @@ def test_aa_with_a_twenty_percent_gap_fails():
 
 def test_aa_with_noisy_copies_is_not_decidable_and_with_few_runs_undecided():
     assert verdict.aa_control(noisy(5, 1.0, 0.1, 5), noisy(5, 1.0, 0.1, 6))["verdict"] == "NOT-DECIDABLE"
-    assert verdict.aa_control(noisy(3, 1.0, 0.003, 1), noisy(5, 1.0, 0.003, 2))["verdict"] == "UNDECIDED"
+    assert verdict.aa_control(noisy(2, 1.0, 0.003, 1), noisy(5, 1.0, 0.003, 2))["verdict"] == "UNDECIDED"
 
 
 def test_cell_figure_is_the_mixed_load_figure_without_a_reference():

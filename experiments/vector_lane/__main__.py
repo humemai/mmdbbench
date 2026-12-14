@@ -68,7 +68,7 @@ def read_rows(path):
 
 
 def cmd_plan(a):
-    s = schedule.build_schedule(schedule.small_cells(engines.support_table()), seed=a.seed)
+    s = schedule.build_schedule(schedule.small_cells(engines.support_table()), seed=a.seed, **sq.needed_kwargs(a))
     schedule.check_schedule(s)
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(s, f, indent=1)
@@ -350,6 +350,18 @@ def timed_argv_for(a, spec, base, calibration):
     return argv_for
 
 
+def valid_figures(rows_path, log_path, mixed_pass=None):
+    """{cell: [figure of each valid timed run, in start order]} of a restart: what the spread rule reads (`verdict.run_figure`)."""
+    record_of = queue_run.record_index(queue_run.read_log(log_path))
+    out = {}
+    for r in sorted(read_rows(rows_path), key=lambda r: (record_of(r) or {}).get("start") or 0.0):
+        rec = record_of(r)
+        if rec is not None and r.get("mode") == "parallel" and r.get("mixed_pass") == mixed_pass:
+            if verdict.run_valid(r, rec, rec["foreign_busy_cores"])[0]:
+                out.setdefault(rec["cell"], []).append(verdict.run_figure(r))
+    return out
+
+
 def valid_have(rows_path, log_path, calibration, mixed_pass=None):
     """Valid runs of a restart per cell: read from the logged records (they have the cell), never from the first queue: top-up jobs (`t1-000`) are not in
     it. Only the rows of this pass count: a mixed pass (`mixed_pass` = its id) counts the rows with its id, a per-lane pass the rows with none."""
@@ -376,7 +388,13 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
         return
     needs = block_needs(a, cells, peaks, cfg, calibration)
     n_order = max(1, min(cfg.n, len(cells)))
-    q = sq.build_queue(cells, n_order, needed=1 if calibration else s["needed"], seed=s["seed"])
+    q = sq.build_queue(
+        cells,
+        n_order,
+        needed=1 if calibration else s["needed"],
+        seed=s["seed"],
+        **({} if calibration else {k: s[k] for k in ("needed_spread", "spread_limit") if k in s}),
+    )
     if calibration:
         for j in q["jobs"]:
             j["job"] = "c" + j["job"][1:]
@@ -415,6 +433,7 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
 
     argv_for = timed_argv_for(a, spec, base, calibration)
     have = valid_have(rows_path, log_path, calibration)
+    figures = {} if calibration else valid_figures(rows_path, log_path)
     res = queue_run.run_queue_phase(
         cfg,
         q,
@@ -424,6 +443,7 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
         log_path,
         cgroup=not a.no_cgroup,
         have=have,
+        have_figures=figures,
         cap_s=s["run_cap_s"],
         busy_required=not calibration,
     )
@@ -539,7 +559,7 @@ def cmd_verdict(a):
             dnf[rec["cell"]] = dnf.get(rec["cell"], 0) + 1
     cells = {}
     for cid in sorted({x["cell"] for x in qlog}):
-        runs = valid.get(cid, [])[: schedule.NEEDED]
+        runs = valid.get(cid, [])[: schedule.NEEDED_SPREAD]
         fig = verdict.cell_figure(runs)
         fig["attempts"] = attempts.get(cid, 0) + dnf.get(cid, 0)
         fig["did_not_finish"] = dnf.get(cid, 0)
@@ -562,7 +582,8 @@ def cmd_verdict(a):
         "cells": cells,
         "aa_control": dict(
             verdict.aa_control(
-                valid.get(ctl["cell"], [])[: schedule.NEEDED], valid.get(ctl["copy"], [])[: schedule.NEEDED]
+                valid.get(ctl["cell"], [])[: schedule.NEEDED_SPREAD],
+                valid.get(ctl["copy"], [])[: schedule.NEEDED_SPREAD],
             ),
             cell=ctl["cell"],
             copy=ctl["copy"],
@@ -658,6 +679,7 @@ def parser():
     p = argparse.ArgumentParser(prog="vector_lane")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("plan")
+    sq.add_needed_args(s)
     s.add_argument("--out", required=True)
     s.add_argument("--seed", type=int, default=schedule.SEED)
     s.set_defaults(f=cmd_plan)

@@ -41,6 +41,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.ForkJoinPool;
+import java.util.function.BiFunction;
 import java.util.function.IntFunction;
 import java.util.regex.*;
 import java.util.stream.IntStream;
@@ -176,14 +177,22 @@ public class QuantScreen {
     final int[] efs = ints(a.getOrDefault("efs", System.getenv().getOrDefault("QS_EFS", "0,20,50,100,200,400")), false);
     final int[] rrs = ints(a.getOrDefault("reranks", System.getenv().getOrDefault("QS_RERANKS", "d,0,5,10")), true);
     final boolean quantized = !arm.equals("NONE");   // a rerank option has no meaning for NONE: one column, option omitted
+    final long tOpen = System.nanoTime();
     final Database db = new DatabaseFactory(dbdir.toString()).open();
+    final double openS = (System.nanoTime() - tOpen) / 1e9;
     try {
       final String eng = String.valueOf(com.arcadedb.Constants.getVersion()) + "@" + String.valueOf(com.arcadedb.Constants.getBuildNumber()).substring(0, 10);
       emit("arcadedb", arm, "engine", "engine", eng);
+      final long tWarm = System.nanoTime();
       run(db, Q, gt, 0, -1, nq, arm);   // warm-up: the first query loads the graph
+      final double warmS = (System.nanoTime() - tWarm) / 1e9;
+      // timing rows (#106, timed kit): reopen = open_s (database open) + first_query_s of the warm-up pass (nq queries, the first loads the graph); seconds, never recall
+      emit("arcadedb", arm, "reopen", "open_s", Math.round(openS * 1000) / 1000.0, "warmup_s", Math.round(warmS * 1000) / 1000.0, "nq", nq);
       for (final int ef : efs) for (final int rr : quantized ? rrs : new int[] { -1 }) {
+        final long tq = System.nanoTime();
         final int[] hits = run(db, Q, gt, ef, rr, nq, arm); long tot = 0; for (final int h : hits) tot += h;
-        emit("arcadedb", arm, "query", "ef", ef, "rerank", rr < 0 ? "default" : String.valueOf(rr), "recall10", Math.round(100000.0 * tot / (K * (double) nq)) / 100000.0, "nq", nq, "hits", hits);
+        final double queryS = (System.nanoTime() - tq) / 1e9;
+        emit("arcadedb", arm, "query", "query_s", Math.round(queryS * 1000) / 1000.0, "ef", ef, "rerank", rr < 0 ? "default" : String.valueOf(rr), "recall10", Math.round(100000.0 * tot / (K * (double) nq)) / 100000.0, "nq", nq, "hits", hits);
       }
       System.gc(); Thread.sleep(300); System.gc();
       final Runtime rt = Runtime.getRuntime(); long direct = -1;
@@ -218,6 +227,7 @@ public class QuantScreen {
     final Matcher sm = Pattern.compile("(FP32|BQ|PQ|NVQ)(\\d*)").matcher(arm); if (!sm.matches()) throw new IllegalArgumentException("arm " + arm);
     final String kindArm = sm.group(1); final int subs = sm.group(2).isEmpty() ? 0 : Integer.parseInt(sm.group(2));
     final int cpus = Runtime.getRuntime().availableProcessors();
+    final long tBuild = System.nanoTime();   // timed kit (#106): build_s covers training, graph build and the write of the graph and codes
     final RandomAccessVectorValues ravv = new ListRandomAccessVectorValues(base, dim);
     final ForkJoinPool pool = new ForkJoinPool(cpus);
     MutablePQVectors pqv = null; BQVectors bqv = null; BuildScoreProvider bsp;
@@ -255,34 +265,51 @@ public class QuantScreen {
     long codes = 0;
     if (pqv != null) { try (SimpleWriter pw = new SimpleWriter(ppath)) { pqv.write(pw); } codes = Files.size(ppath); }
     if (bqv != null) codes = (long) n * ((dim + 63) / 64) * 8;
+    final double buildS = (System.nanoTime() - tBuild) / 1e9;
     System.gc(); System.gc(); final Runtime rt = Runtime.getRuntime();
-    emit("jvector", arm, "build", "graph_bytes", Files.size(gpath), "codes_bytes", codes, "nvq_bytes", nvq == null ? 0 : (long) nvq.compressedVectorSize() * n, "fp32_bytes", (long) n * dim * 4,
+    emit("jvector", arm, "build", "build_s", Math.round(buildS * 100) / 100.0, "cpus", cpus, "graph_bytes", Files.size(gpath), "codes_bytes", codes, "nvq_bytes", nvq == null ? 0 : (long) nvq.compressedVectorSize() * n, "fp32_bytes", (long) n * dim * 4,
         "heap_used_gc_mb", (rt.totalMemory() - rt.freeMemory()) >> 20, "vmhwm_mb", vm("VmHWM"), "jvector", String.valueOf(GraphIndexBuilder.class.getPackage().getImplementationVersion()));
+    final long tLoad = System.nanoTime();
     final OnDiskGraphIndex disk = OnDiskGraphIndex.load(ReaderSupplierFactory.open(gpath));
+    final double openS = (System.nanoTime() - tLoad) / 1e9;
     final boolean exact = kindArm.equals("FP32");
+    final MutablePQVectors pqvF = pqv; final BQVectors bqvF = bqv;
+    // one pass of nq queries at (efEff, rr): the hits per query; used for the warm-up pass after the reopen and for every measured setting
+    final BiFunction<Integer, Integer, int[]> pass = (efEff, rr) -> {
+      final int rerankK = Math.max(K * Math.max(rr, 1), efEff); final int[] hits = new int[nq];
+      try (GraphSearcher s = new GraphSearcher(disk)) {
+        for (int qi = 0; qi < nq; qi++) {
+          final VectorFloat<?> qv = queries.get(ask(qi, nq));
+          final ScoreFunction.ExactScoreFunction fp = o -> VSF.compare(qv, base.get(o));
+          final SearchScoreProvider ssp;
+          if (exact) ssp = new DefaultSearchScoreProvider(fp);
+          else {
+            final ScoreFunction.ApproximateScoreFunction approx = pqvF != null ? pqvF.precomputedScoreFunctionFor(qv, VSF) : bqvF.precomputedScoreFunctionFor(qv, VSF);
+            if (rr == 0) ssp = new DefaultSearchScoreProvider(approx);
+            else ssp = new DefaultSearchScoreProvider(approx, kindArm.equals("NVQ") ? ((OnDiskGraphIndex.View) s.getView()).rerankerFor(qv, VSF) : fp);
+          }
+          final SearchResult r;
+          try { r = s.search(ssp, K, rerankK, 0.0f, 0.0f, Bits.ALL); } catch (final Exception e) { throw new RuntimeException(e); }
+          final Set<Integer> want = new HashSet<>(); for (int j = 0; j < K; j++) want.add(gt[qi][j]);
+          for (final SearchResult.NodeScore ns : r.getNodes()) if (want.contains(ns.node)) hits[qi]++;
+        }
+      } catch (final Exception e) { throw new RuntimeException(e); }
+      return hits;
+    };
+    // the warm-up pass after the reopen (loads the graph and the codes), timed apart from the measured sweep; NVQ has no rerank 0, so it warms at the first rerank above 0
+    final long tWarm = System.nanoTime();
+    int rrWarm = exact ? 0 : rrs[0]; if (kindArm.equals("NVQ") && rrWarm == 0) { rrWarm = 5; for (final int x : rrs) if (x > 0) { rrWarm = x; break; } }
+    pass.apply(efs[0] != 0 ? efs[0] : 20, rrWarm);
+    emit("jvector", arm, "reopen", "open_s", Math.round(openS * 1000) / 1000.0, "warmup_s", Math.round((System.nanoTime() - tWarm) / 1e6) / 1000.0, "nq", nq);
     for (final int ef : efs) {
       final int efEff = ef != 0 ? ef : 20;   // the engine's default beam at 10,000 vectors or more
       for (final int rr : exact ? new int[] { 0 } : rrs) {
         if (kindArm.equals("NVQ") && rr == 0) continue;   // NVQ is a re-ranker: no scores-alone setting
-        final int rerankK = Math.max(K * Math.max(rr, 1), efEff); final int[] hits = new int[nq];
-        try (GraphSearcher s = new GraphSearcher(disk)) {
-          for (int qi = 0; qi < nq; qi++) {
-            final VectorFloat<?> qv = queries.get(ask(qi, nq));
-            final ScoreFunction.ExactScoreFunction fp = o -> VSF.compare(qv, base.get(o));
-            final SearchScoreProvider ssp;
-            if (exact) ssp = new DefaultSearchScoreProvider(fp);
-            else {
-              final ScoreFunction.ApproximateScoreFunction approx = pqv != null ? pqv.precomputedScoreFunctionFor(qv, VSF) : bqv.precomputedScoreFunctionFor(qv, VSF);
-              if (rr == 0) ssp = new DefaultSearchScoreProvider(approx);
-              else ssp = new DefaultSearchScoreProvider(approx, kindArm.equals("NVQ") ? ((OnDiskGraphIndex.View) s.getView()).rerankerFor(qv, VSF) : fp);
-            }
-            final SearchResult r = s.search(ssp, K, rerankK, 0.0f, 0.0f, Bits.ALL);
-            final Set<Integer> want = new HashSet<>(); for (int j = 0; j < K; j++) want.add(gt[qi][j]);
-            for (final SearchResult.NodeScore ns : r.getNodes()) if (want.contains(ns.node)) hits[qi]++;
-          }
-        }
+        final long tq = System.nanoTime();
+        final int[] hits = pass.apply(efEff, rr); final int rerankK = Math.max(K * Math.max(rr, 1), efEff);
+        final double queryS = (System.nanoTime() - tq) / 1e9;
         long tot = 0; for (final int h : hits) tot += h;
-        emit("jvector", arm, "query", "ef", ef, "rerank", String.valueOf(rr), "rerankK", rerankK, "recall10", Math.round(100000.0 * tot / (K * (double) nq)) / 100000.0, "nq", nq, "hits", hits);
+        emit("jvector", arm, "query", "query_s", Math.round(queryS * 1000) / 1000.0, "ef", ef, "rerank", String.valueOf(rr), "rerankK", rerankK, "recall10", Math.round(100000.0 * tot / (K * (double) nq)) / 100000.0, "nq", nq, "hits", hits);
       }
     }
     System.gc(); System.gc();

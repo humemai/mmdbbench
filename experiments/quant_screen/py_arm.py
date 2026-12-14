@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """py_arm.py build|query ARM DATADIR DBDIR --rep a|b: one ArcadeDB LSM_VECTOR arm through Python and SQL, on whichever released wheel the interpreter has
-(the Python layer of the quantization screen, humemai/mmdbbench#106). RECALL AND COUNTERS ONLY: seconds are written to the rows, no table prints them, nothing here is a timing claim.
+(the Python layer of the quantization screen, humemai/mmdbbench#106). Recall and counters in CI; the seconds in the rows (build, open, warm-up, query_s) are read only by timing_report.py on the benchmark host.
 
 The two released builds both import as `arcadedb`: `arcadedb` (native, no JVM) and `arcadedb-jvm` (JVM); they cannot share one environment, so run_cell.sh starts this
 file under `uv run --with arcadedb==V` or `--with arcadedb-jvm==V`. The same file runs on both.
@@ -149,7 +149,9 @@ else:
     gt = np.load(os.path.join(data, "gt.npy"))
     nq = len(Q)
     fault = os.environ.get("QS_FAULT") == "aa" and rep == "b"
+    t_open = time.perf_counter()
     db = adb.open_database(dbdir, **open_kwargs())
+    open_s = time.perf_counter() - t_open
     to_vec = np.ascontiguousarray if NATIVE else (lambda v: adb.to_java_float_array(v.tolist()))
     quantized = arm != "NONE"
 
@@ -170,12 +172,19 @@ else:
 
     try:
         emit("engine", pin=md.version(DIST))
+        t_warm = time.perf_counter()
         run(0, -1)  # warm-up: the first query loads the graph
+        emit(
+            "reopen", open_s=round(open_s, 3), warmup_s=round(time.perf_counter() - t_warm, 3), nq=nq
+        )  # timed kit (#106): seconds, never recall
         for ef in EFS:
             for rr in RERANKS if quantized else [-1]:
+                t_q = time.perf_counter()
                 hits = run(ef, rr)
+                query_s = round(time.perf_counter() - t_q, 3)
                 emit(
                     "query",
+                    query_s=query_s,
                     ef=ef,
                     rerank="default" if rr < 0 else str(rr),
                     recall10=round(sum(hits) / (K * nq), 5),

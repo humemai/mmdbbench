@@ -37,7 +37,13 @@ By hand, one machine (uv, a JDK 21 or newer with `javac`, Linux): `QS_WHEEL=<ver
 | `run_cell.sh`, `run_all.sh`, `compile_java.sh`, `jars_dir.sh` | one cell, the whole plan on one machine, the java compile against the wheel's jars |
 | `plan.py` | the cells (one place for the workflow matrix and the completeness check) |
 | `report.py` | tables, A/A verdict, completeness; exit status 0 or 3 |
+| `timing_report.py` | the timing tables of the timed study on the benchmark host (not CI): build, open, warm-up and milliseconds a query, with their own A/A rule; exit status 0 or 3 |
+| `test_timing_report.py` | tests of that rule on synthetic rows |
 | `test_quant_screen.py` | tests of the rules above on synthetic rows (runs in `test-experiments.yml`) |
+
+## Timers and the timed study
+
+`QuantScreen.java` and `py_arm.py` write seconds into the RESULT rows next to the counters: `build_s` (jvector: training, graph build and write; ArcadeDB rows keep `load_s`, `create_index_s`, `graph_s`), a `reopen` row (`open_s`, and `warmup_s` for the first pass of queries after the reopen, which loads the graph) and `query_s` on every query row. The CI job and `report.py` do not read them. The timed study runs the cells of `plan.py` one after the other on the benchmark host and reads them with `timing_report.py`, whose rules (A/A limit of 10 percent between the two replicas of the reference arms `NONE` and `jv-FP32`) are written in its docstring before the first timed run. The jvector arms build, reopen, warm up and query in one JVM (their quantizers and codes live in memory after the build), so their A/A measures an in-process reopen of the written graph, not a fresh query process as the ArcadeDB arms; `timing_report.py` labels them `(in-process reopen)` and their warm-up is not compared with an ArcadeDB one. A replica counts only when each process printed its closing marker, and a cell only when every figure is present in both replicas. The kit with its claim lives with the benchmark host's study folders (`#106`).
 
 ## Settings
 

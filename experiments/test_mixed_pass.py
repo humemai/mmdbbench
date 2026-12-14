@@ -751,3 +751,32 @@ def test_a_cell_allowed_to_stay_without_a_peak_stays_out_of_plan_and_parallel(tm
     # an excluded cell that gets a peak is dropped from the file at the next calibrate
     mp.calibrate_all([a], cfg(), log=lambda *_: None, work=work)
     assert mp.read_excluded(work) == set()
+
+
+def test_an_excluded_vector_cell_is_out_before_the_admission_check_of_a_small_budget(tmp_path):
+    v = make_vector_lane(tmp_path)
+    learned = {"vector": {"sqlite_vec/sift1m": 1000.0}}
+    with pytest.raises(sq.QueueError):  # the cell without a peak needs the 24 GiB cap, above this budget
+        mp.merge([v], cfg(n=1, budget_gb=10), learned)
+    gone = mp.key("vector", "duckdb_vss/sift1m")
+    queue, solo = mp.merge([v], cfg(n=1, budget_gb=10), learned, exclude={gone})
+    assert set(queue["needed"]) == {mp.key("vector", "sqlite_vec/sift1m")}
+    assert "excluded" in solo[gone]
+
+
+def test_excluding_an_original_cell_excludes_its_aa_copy_in_every_lane_kind(tmp_path):
+    a, _ = make_lane(tmp_path, "table", "sqlite", "b", 6, 300.0)
+    v = make_vector_lane(tmp_path)
+    learned = {"vector": {"duckdb_vss/sift1m": 1000.0, "sqlite_vec/sift1m": 2000.0}}
+    ctl = a.schedule["aa"]["cell"]
+    copy = a.schedule["aa"]["copy"]
+    base = mp.merge([a, v], cfg(), learned)[0]
+    ex = {mp.key("vector", "duckdb_vss/sift1m"), mp.key("table", ctl)}
+    queue, solo = mp.merge([a, v], cfg(), learned, exclude=ex)
+    for k in (*ex, mp.key("vector", "duckdb_vss/sift1m@aa"), mp.key("table", copy)):
+        assert k not in queue["needed"] and "excluded" in solo[k]
+    assert set(base["needed"]) - set(queue["needed"]) == set(solo)
+    assert not any(k in queue["aa_cells"] for k in solo)
+    # a pair with no exclusion stays whole
+    other, _ = mp.merge([a, v], cfg(), learned, exclude={mp.key("vector", "sqlite_vec/sift1m")})
+    assert mp.key("vector", "duckdb_vss/sift1m@aa") in other["needed"] and mp.key("table", copy) in other["needed"]

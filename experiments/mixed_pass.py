@@ -126,12 +126,15 @@ class Lane:
             and sch["peaks_mb"][c] > 0
         )
 
-    def items(self, learned, cfg):
+    def items(self, learned, cfg, exclude=()):
         """(items, solo_only): the cells this lane puts in the queue, each {needed, wall, cls, peak, aa} (`aa`: it is the lane's A/A copy; `wall` is the solo wall time the queue predicts overlaps
         from, None when the lane has none; `peak` the memory need in MiB before the margin), and the cells that stay out with their reasons."""
         lp = self.peaks(learned)
-        queued, solo = sq.split_by_peak([c for c in self.schedule["needed"] if c in self.cbid], lp, cfg)
-        out = {
+        cells, out = split_excluded(
+            [c for c in self.schedule["needed"] if c in self.cbid], set(exclude), core.AA_SUFFIX
+        )
+        queued, solo = sq.split_by_peak(cells, lp, cfg)
+        items = {
             c: dict(
                 needed=self.schedule["needed"][c],
                 rule={k: self.schedule[k] for k in ("needed_spread", "spread_limit") if k in self.schedule},
@@ -142,7 +145,7 @@ class Lane:
             )
             for c in queued
         }
-        return out, dict(self.schedule.get("solo_only", {}), **solo)
+        return items, dict(self.schedule.get("solo_only", {}), **solo, **{c: EXCLUDED_WHY for c in out})
 
     def hooks(self, cfg, pass_id, learned, log):
         """The `start` and `finish` of `shared_queue.run_queue` for this lane's runs (their job `cell` is the lane's own cell id)."""
@@ -164,6 +167,15 @@ class Lane:
     def have_figures(self, cells, pass_id):
         """{cell: [figure of each valid run]} of the same runs: what the spread rule reads on a restart."""
         return driver.have_figures(self.ctx, set(cells), mixed_pass=pass_id)
+
+
+EXCLUDED_WHY = "excluded: allowed to stay without a peak (calibrate --allow-missing)"
+
+
+def split_excluded(cells, exclude, aa_suffix):
+    """(kept, out): `out` are the cells named in `exclude` and the A/A copy (`<cell><aa_suffix>`) of each; `kept` the rest, in order."""
+    out = [c for c in cells if c in exclude or (c.endswith(aa_suffix) and c[: -len(aa_suffix)] in exclude)]
+    return [c for c in cells if c not in out], out
 
 
 class VectorLane:
@@ -242,9 +254,10 @@ class VectorLane:
     def missing_peaks(self, peaks):
         return sorted(c for c in self.sched["cells"] if c not in peaks)
 
-    def items(self, learned, cfg):
-        cells = self.vm.schedule.queue_cells(self.sched)
-        try:
+    def items(self, learned, cfg, exclude=()):
+        suffix = self.vm.schedule.CONTROL_SUFFIX
+        cells, out = split_excluded(self.vm.schedule.queue_cells(self.sched), set(exclude), suffix)
+        try:  # excluded cells are out before the admission check: their default cap may not fit a small budget
             needs = self.vm.block_needs(self.a, cells, learned, cfg, False)
         except SystemExit as e:  # the lane's own refusal: a cell above the whole budget stops the start
             raise sq.QueueError(str(e))
@@ -255,10 +268,10 @@ class VectorLane:
                 wall=None,
                 cls="vector",
                 peak=needs[c],
-                aa=c.endswith(self.vm.schedule.CONTROL_SUFFIX),
+                aa=c.endswith(suffix),
             )
             for c in cells
-        }, {}
+        }, {c: EXCLUDED_WHY for c in out}
 
     def hooks(self, cfg, pass_id, learned, log):
         a = self.a
@@ -407,12 +420,10 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=()):
     excluded = set(exclude)
     rules = set()  # the base `needed` and the spread rule of every queued cell: one for the whole pass
     for ln in lanes:
-        items, solo = ln.items((learned or {}).get(ln.name, {}), cfg)
+        mine = {split_key(k)[1] for k in excluded if split_key(k)[0] == ln.name}
+        items, solo = ln.items((learned or {}).get(ln.name, {}), cfg, exclude=mine)
         for c, why in solo.items():
             solo_only[key(ln.name, c)] = why
-        for c in [c for c in items if key(ln.name, c) in excluded]:
-            del items[c]
-            solo_only[key(ln.name, c)] = "excluded: allowed to stay without a peak (calibrate --allow-missing)"
         for c, it in items.items():
             k = key(ln.name, c)
             cells.append(k)

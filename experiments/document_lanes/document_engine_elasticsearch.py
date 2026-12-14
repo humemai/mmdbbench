@@ -399,7 +399,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         es = self._start(self.run_vol)
         es.cluster.health(index=INDEX, wait_for_status="green", timeout="120s")
         # the class of the cell, set explicitly on the open index and read back by `settings()` (design 3.0)

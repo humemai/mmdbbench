@@ -335,7 +335,7 @@ class DocSurreal(de.DocBase, tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
 
     def close(self):

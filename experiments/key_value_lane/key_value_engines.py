@@ -1324,7 +1324,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self.cx = self._session()
         self.writable = writable
@@ -1802,7 +1802,7 @@ class KVMongoDB(KVMixin, tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self.cl = self._start(self.run_vol)
         self.coll = self.session().coll
         self.cx = self.coll
@@ -2188,7 +2188,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self.writable = writable
 
@@ -2542,7 +2542,7 @@ class KVArangoDB(KVMixin, tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self._connect()
         self.col.configure(
@@ -2851,7 +2851,7 @@ class KVCrateDB(KVMixin, tce.CrateEngine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self._wait_green()
         want = self.CLASS_SETTINGS[self.durability]

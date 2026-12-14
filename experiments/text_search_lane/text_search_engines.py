@@ -1129,7 +1129,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         es = self._start(self.run_vol)
         es.cluster.health(index=ES_INDEX, wait_for_status="green", timeout="120s")
         es.indices.put_settings(
@@ -1505,7 +1505,7 @@ class TextCrateDB(TextMixin, tc.CrateEngine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self._wait_green()
         self._set_class()
@@ -2832,7 +2832,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self._connect()
         self.db.collection("docs").configure(

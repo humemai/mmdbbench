@@ -378,7 +378,7 @@ class GraphPostgresAge(graph_base.GraphBase, tl.PostgresEngine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol, None, self._flags()).close()
         self.cx = self._connect()
 

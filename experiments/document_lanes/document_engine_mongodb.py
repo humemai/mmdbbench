@@ -375,7 +375,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self.cl = self._connect(initiate=False)
         self.db = self.cl[DBNAME]

@@ -2400,10 +2400,25 @@ def test_a_failed_volume_clone_removes_the_temporary_run_volume(monkeypatch):
 
 
 def test_every_engine_makes_its_run_volume_before_its_clone_helper_can_fail():
-    for f in sorted(glob.glob(os.path.join(TL, "table_engine*.py"))):
-        src = open(f, encoding="utf-8").read()
-        if "self.clone_failed(r)" in src:
-            assert "self.run_vol = " in src[: src.index("self.clone_failed(r)")], f
+    """#683: `clone_failed` removes `self.run_vol`, so every call site, in every lane, must come after the method made it, and no lane raises its own clone error."""
+    import re
+
+    found = 0
+    for dirpath, dirs, files in os.walk(HERE):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__pycache__"]
+        for fn in files:
+            if not fn.endswith(".py") or fn.startswith("test_"):
+                continue
+            path = os.path.join(dirpath, fn)
+            lines = open(path, encoding="utf-8").read().split("\n")
+            for n, ln in enumerate(lines):
+                if "clone failed: " in ln and not path.endswith("table_engines.py"):
+                    raise AssertionError(f"{path}:{n + 1} raises its own clone error; call self.clone_failed(r)")
+                if "self.clone_failed(r)" in ln and "def clone_failed" not in ln:
+                    start = max(i for i in range(n) if re.match(r"    def ", lines[i]))
+                    assert any("self.run_vol = " in x for x in lines[start:n]), f"{path}:{n + 1}"
+                    found += 1
+    assert found >= 25
 
 
 def test_remove_container_drops_anonymous_volumes_and_takes_several_names(monkeypatch):

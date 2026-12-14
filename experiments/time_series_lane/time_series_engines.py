@@ -790,7 +790,7 @@ class TsQuestDB(TsPostgres):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self.cx = self._start(self.run_vol)
 
     # -- schema
@@ -1130,7 +1130,7 @@ class TsCrateDB(TsBase, tc.CrateEngine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self._wait_green()
         self.cur.execute(
@@ -1766,7 +1766,7 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         self._connect()
         for c in (
@@ -2358,7 +2358,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
             text=True,
         )
         if r.returncode:
-            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+            self.clone_failed(r)
         self._start(self.run_vol)
         want = ARCADE_TX_WAL_FLUSH[self.durability]
         self.applied_by = "process start (JAVA_OPTS)"

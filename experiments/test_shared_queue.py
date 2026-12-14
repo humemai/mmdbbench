@@ -767,11 +767,18 @@ def rule_queue(cells=CELLS, seed=4):
 def test_the_defaults_are_3_runs_5_for_a_spread_over_5_percent():
     assert (sq.NEEDED, sq.NEEDED_SPREAD, sq.SPREAD_LIMIT) == (3, 5, 0.05)
     assert sq.spread_of([1.0, 1.04, 1.02]) == pytest.approx(0.04) and sq.spread_of([1.0]) is None
+    rule = {"needed": 3, "needed_spread": 5, "spread_limit": 0.05}  # the rule a plan without flags saves
     assert (
-        sq.runs_owed([1.0, 1.0, 1.06]) == 5
-        and sq.runs_owed([1.0, 1.0, 1.05]) == 3
-        and sq.runs_owed([1.0, 1.0, 1.04]) == 3
-        and sq.runs_owed([1.0, 1.5]) == 3
+        sq.runs_owed([1.0, 1.0, 1.06], rule) == 5
+        and sq.runs_owed([1.0, 1.0, 1.05], rule) == 3
+        and sq.runs_owed([1.0, 1.0, 1.04], rule) == 3
+        and sq.runs_owed([1.0, 1.5], rule) == 3
+    )
+    assert (
+        sq.runs_owed([1.0, 1.0, 1.5]) == 5 and sq.runs_owed([1.0, 1.0, 1.5], {"needed": {"c": 5}}) == 5
+    )  # no rule saved: 5
+    assert (
+        sq.aa_min_runs({"needed_spread": 5}) == 3 and sq.aa_min_runs({"needed": 5}) == 4 and sq.aa_min_runs(None) == 4
     )
 
 

@@ -200,14 +200,12 @@ def spread_over(figures, limit):
 
 
 def rule_of_holder(holder):
-    """(needed, needed_spread, spread_limit) saved in a schedule or queue, never the current defaults: one without the keys (planned before #689) is 5 runs for every cell and no spread rule."""
-    n = holder.get("needed") if holder else None
-    n = next(iter(n.values()), 5) if isinstance(n, dict) else (n or 5)
-    return (
-        n,
-        holder.get("needed_spread", n) if holder else n,
-        holder.get("spread_limit", SPREAD_LIMIT) if holder else SPREAD_LIMIT,
-    )
+    """(needed, needed_spread, spread_limit) saved in a schedule or queue, never the current defaults. A holder with `needed_spread` is the rule of #689 (base `needed` 3 when it names none); one without it is the rule of a run before (5 runs for every cell, no spread rule)."""
+    holder = holder or {}
+    n = holder.get("needed")
+    n = next(iter(n.values()), None) if isinstance(n, dict) else n
+    n = n or (NEEDED if "needed_spread" in holder else 5)
+    return n, holder.get("needed_spread", n), holder.get("spread_limit", SPREAD_LIMIT)
 
 
 def runs_owed(figures, holder=None):

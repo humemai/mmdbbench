@@ -1,0 +1,59 @@
+== e-neighbour en 2026-12-12T19:16:56Z host laptop cpus 0-15 cpu all memory_gb 24
+trace A: 5351772 bytes
+trace B: 3699801 bytes
+trace C: 3332721 bytes
+trace F: 5351531 bytes
+trace D: 2861515 bytes
+trace E: 4694320 bytes
+data root /home/tk/build-scratch/e-neighbour-laptop-20261212/data: 6 traces, 1000000 records, 1000000 operations (+100000 warm) each
+/home/tk/build-scratch/e-neighbour-laptop-20261212/data: 6 files, 0 problems
+prepared {'A': {'update': 550373, 'read': 549627}, 'B': {'read': 1044902, 'update': 55098}, 'C': {'read': 1100000}, 'F': {'read': 550091, 'rmw': 549909}, 'D': {'read': 1044977, 'insert': 55023}, 'E': {'scan': 1045371, 'insert': 54629}} load digest 3917e4f31eccef95
+sqlite loaded by executemany in batches of 5,000 inside one transaction (SQLite has no bulk loader in its Python client), `synchronous` of the class set explicitly in 142.7 s {'usertable': 1000000} digest equal to the oracle's
+sqlite: 1000000 records, 0 wrong, digest equal
+sqlite read answered read
+sqlite update answered update
+sqlite insert answered insert
+sqlite scan answered scan
+sqlite rmw answered rmw
+duckdb 2.0.1
+cell {"backend": "sqlite", "lane": "key_value", "scale": "ycsb_small", "workload": "C.1clients", "durability_class": "-"}
+selftest ok
+18 blocks: B01:QUIET B02:LOADED_E B03:LOADED_LPE B04:LOADED_LPE B05:LOADED_E B06:QUIET B07:QUIET B08:LOADED_E B09:LOADED_LPE B10:LOADED_LPE B11:LOADED_E B12:QUIET B13:QUIET B14:LOADED_E B15:LOADED_LPE B16:LOADED_LPE B17:LOADED_E B18:QUIET
+04:26:41 block B01 QUIET (4 copies at once)
+04:29:21   valid=False run times s: 157.1, 157.1, 157.1, 157.1; E busy share 0.03, neighbour cpu s 0  INVALID: foreign CPU 0.94 cores on the host beyond the copies and the neighbour (outside_mem [{'name': 'code', 'mb': 1856}, {'name': 'chrome', 'mb': 923}, {'name': 'claude', 'mb': 288}])
+04:29:41 block B02 LOADED_E (4 copies at once)
+04:32:24   valid=False run times s: 146.5, 150.0, 147.3, 146.3; E busy share 0.52, neighbour cpu s 610  INVALID: foreign CPU 0.88 cores on the host beyond the copies and the neighbour (outside_mem [{'name': 'code', 'mb': 1848}, {'name': 'chrome', 'mb': 1008}, {'name': 'claude', 'mb': 276}])
+04:32:44 block B03 LOADED_LPE (4 copies at once)
+04:35:29   valid=False run times s: 146.6, 147.9, 151.1, 147.5; E busy share 1.00, neighbour cpu s 616  INVALID: foreign CPU 0.87 cores on the host beyond the copies and the neighbour (outside_mem [{'name': 'code', 'mb': 1857}, {'name': 'chrome', 'mb': 906}, {'name': 'claude', 'mb': 272}])
+04:35:49 block B04 LOADED_LPE (4 copies at once)
+04:38:40   valid=False run times s: 156.9, 146.0, 145.6, 147.0; E busy share 1.00, neighbour cpu s 639  INVALID: foreign CPU 0.96 cores on the host beyond the copies and the neighbour (outside_mem [{'name': 'code', 'mb': 1897}, {'name': 'chrome', 'mb': 906}, {'name': 'claude', 'mb': 279}])
+04:39:00 block B05 LOADED_E (4 copies at once)
+04:41:43   valid=False run times s: 146.7, 149.9, 149.4, 146.1; E busy share 0.52, neighbour cpu s 610  INVALID: foreign CPU 0.89 cores on the host beyond the copies and the neighbour (outside_mem [{'name': 'code', 'mb': 1854}, {'name': 'chrome', 'mb': 907}, {'name': 'claude', 'mb': 270}])
+04:42:03 block B06 QUIET (4 copies at once)
+04:44:40   valid=False run times s: 153.7, 144.8, 146.6, 146.6; E busy share 0.03, neighbour cpu s 0  INVALID: foreign CPU 0.94 cores on the host beyond the copies and the neighbour (outside_mem [{'name': 'code', 'mb': 1878}, {'name': 'chrome', 'mb': 1012}, {'name': 'claude', 'mb': 265}])
+04:45:00 block B07 QUIET (4 copies at once)
+04:47:32   valid=False run times s: 146.6, 147.6, 148.8, 148.4; E busy share 0.02, neighbour cpu s 0  INVALID: foreign CPU 0.88 cores on the host beyond the copies and the neighbour (outside_mem [{'name': 'code', 'mb': 1853}, {'name': 'chrome', 'mb': 907}, {'name': 'claude', 'mb': 265}])
+04:47:32 STOP: 3 invalid blocks of QUIET; reported, not repeated
+04:47:52 block B08 LOADED_E (4 copies at once)
+04:50:34   valid=False run times s: 147.8, 146.5, 147.3, 147.2; E busy share 0.53, neighbour cpu s 602  INVALID: foreign CPU 1.04 cores on the host beyond the copies and the neighbour (outside_mem [{'name': 'code', 'mb': 1709}, {'name': 'chrome', 'mb': 908}, {'name': 'claude', 'mb': 273}])
+04:50:34 STOP: 3 invalid blocks of LOADED_E; reported, not repeated
+04:50:54 block B09 LOADED_LPE (4 copies at once)
+04:53:38   valid=False run times s: 147.9, 148.4, 148.3, 150.4; E busy share 1.00, neighbour cpu s 612  INVALID: foreign CPU 0.88 cores on the host beyond the copies and the neighbour (outside_mem [{'name': 'code', 'mb': 1676}, {'name': 'chrome', 'mb': 908}, {'name': 'claude', 'mb': 271}])
+04:53:38 STOP: 3 invalid blocks of LOADED_LPE; reported, not repeated
+e_neighbour: an arm has no scored rows
+| arm | valid blocks | rows | median of block medians (s) | median (max/min - 1) | median CV | median busy share of its cores | median busy cpu s | median neighbour cpu s |
+|---|---|---|---|---|---|---|---|---|
+| QUIET | 0 (invalid 3) | 0 | - | - | - | - | - | - |
+| LOADED_E | 0 (invalid 3) | 0 | - | - | - | - | - | - |
+| LOADED_LPE | 0 (invalid 3) | 0 | - | - | - | - | - | - |
+
+| arm / QUIET | ratio | 95% CI (bootstrap over blocks) | ratio within rule | CI upper bound within rule | complete | neighbour check | allowed |
+|---|---|---|---|---|---|---|---|
+| LOADED_E | - | - | False | False | False | False | False |
+| LOADED_LPE | - | - | False | False | False | False | False |
+
+Rows scored in every arm: False
+Untimed work on the LOADED_E cores may run beside timed P-core cells: False
+Untimed work on the LOADED_LPE cores may run beside timed P-core cells: False
+
+FINAL FAIL en rc=3

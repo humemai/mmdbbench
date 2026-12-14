@@ -1,0 +1,73 @@
+{
+ "inputs_sha256": "1bb7f015debd60fd39b275c6db6c91601c38ccac53a81e4f79ce116475ac68ef",
+ "load_digest": {
+  "digest": "3917e4f31eccef95d60fcf43c51901a1",
+  "rows": 1000000
+ },
+ "operationcount": 1000000,
+ "profile": "small",
+ "recordcount": 1000000,
+ "seed": 20261203,
+ "traces": {
+  "A": {
+   "expected_count": 1000000,
+   "file": "traces/A.kvt.gz",
+   "length": 1100000,
+   "ops": {
+    "read": 549627,
+    "update": 550373
+   },
+   "sha256": "39a77721cb7b2ae30576ab35bde751a631d7ad3b963ade64f304262c237d2fa7"
+  },
+  "B": {
+   "expected_count": 1000000,
+   "file": "traces/B.kvt.gz",
+   "length": 1100000,
+   "ops": {
+    "read": 1044902,
+    "update": 55098
+   },
+   "sha256": "f2c760d83fe2d08773fa806b6aa83e0746e92ebd16261729a26ff650caa6597c"
+  },
+  "C": {
+   "expected_count": 1000000,
+   "file": "traces/C.kvt.gz",
+   "length": 1100000,
+   "ops": {
+    "read": 1100000
+   },
+   "sha256": "5b979454a3b63e3d6d532636d51588c5dce85f0ba65dc61f0a6f00a149815c01"
+  },
+  "D": {
+   "expected_count": 1055023,
+   "file": "traces/D.kvt.gz",
+   "length": 1100000,
+   "ops": {
+    "insert": 55023,
+    "read": 1044977
+   },
+   "sha256": "ee6c036f1b67f8f168ea147da9e9723e7ef2648df6d2a25a40d053b104d6f8e1"
+  },
+  "E": {
+   "expected_count": 1054629,
+   "file": "traces/E.kvt.gz",
+   "length": 1100000,
+   "ops": {
+    "insert": 54629,
+    "scan": 1045371
+   },
+   "sha256": "d10756e05763ec7529d96b0169781981c5e6b3b0078e431972439100c8488e82"
+  },
+  "F": {
+   "expected_count": 1000000,
+   "file": "traces/F.kvt.gz",
+   "length": 1100000,
+   "ops": {
+    "read": 550091,
+    "rmw": 549909
+   },
+   "sha256": "761d21a706749ca6d36e0475cf4a99828e16e7d1db8cf3e571197da7498f3247"
+  }
+ },
+ "warm": 100000
+}

@@ -1,0 +1,49 @@
+== e-neighbour probe 2026-12-12T17:43:02Z host laptop cpus 0-15 cpu none memory_gb none
+trace A: 5351772 bytes
+trace B: 3699801 bytes
+trace C: 3332721 bytes
+trace F: 5351531 bytes
+trace D: 2861515 bytes
+trace E: 4694320 bytes
+data root /home/tk/build-scratch/e-neighbour-laptop-probe/data: 6 traces, 1000000 records, 1000000 operations (+100000 warm) each
+/home/tk/build-scratch/e-neighbour-laptop-probe/data: 6 files, 0 problems
+prepared {'A': {'update': 550373, 'read': 549627}, 'B': {'read': 1044902, 'update': 55098}, 'C': {'read': 1100000}, 'F': {'read': 550091, 'rmw': 549909}, 'D': {'read': 1044977, 'insert': 55023}, 'E': {'scan': 1045371, 'insert': 54629}} load digest 3917e4f31eccef95
+sqlite loaded by executemany in batches of 5,000 inside one transaction (SQLite has no bulk loader in its Python client), `synchronous` of the class set explicitly in 143.3 s {'usertable': 1000000} digest equal to the oracle's
+sqlite: 1000000 records, 0 wrong, digest equal
+sqlite read answered read
+sqlite update answered update
+sqlite insert answered insert
+sqlite scan answered scan
+sqlite rmw answered rmw
+duckdb 2.0.1
+cell {"backend": "sqlite", "lane": "key_value", "scale": "ycsb_small", "workload": "C.1clients", "durability_class": "-"}
+selftest ok
+6 blocks: B01:QUIET B02:LOADED_E B03:LOADED_LPE B04:LOADED_LPE B05:LOADED_E B06:QUIET
+02:52:12 block B01 QUIET (1 copies at once)
+02:54:43   valid=True run times s: 147.8; E busy share 0.45, neighbour cpu s 0
+02:55:03 block B02 LOADED_E (1 copies at once)
+02:57:42   valid=True run times s: 144.8; E busy share 0.80, neighbour cpu s 590
+02:58:02 block B03 LOADED_LPE (1 copies at once)
+03:00:38   valid=True run times s: 142.9; E busy share 1.00, neighbour cpu s 582
+03:00:58 block B04 LOADED_LPE (1 copies at once)
+03:03:37   valid=True run times s: 145.5; E busy share 1.00, neighbour cpu s 592
+03:03:57 block B05 LOADED_E (1 copies at once)
+03:06:36   valid=True run times s: 145.1; E busy share 0.80, neighbour cpu s 591
+03:06:56 block B06 QUIET (1 copies at once)
+03:09:23   valid=True run times s: 144.5; E busy share 0.32, neighbour cpu s 0
+| arm | valid blocks | rows | median of block medians (s) | median (max/min - 1) | median CV | median busy share of its cores | median busy cpu s | median neighbour cpu s |
+|---|---|---|---|---|---|---|---|---|
+| QUIET | 2 (invalid 0) | 2 | 146.15 | - | - | 0.383 | 680.5 | 0.0 |
+| LOADED_E | 2 (invalid 0) | 2 | 144.92 | - | - | 0.801 | 945.0 | 590.4 |
+| LOADED_LPE | 2 (invalid 0) | 2 | 144.18 | - | - | 0.999 | 587.6 | 587.1 |
+
+| arm / QUIET | ratio | 95% CI (bootstrap over blocks) | ratio within rule | CI upper bound within rule | complete | neighbour check | allowed |
+|---|---|---|---|---|---|---|---|
+| LOADED_E | 0.9916 | 0.9793 to 1.0042 | True | True | True | False | False |
+| LOADED_LPE | 0.9865 | 0.9666 to 1.0070 | True | True | True | False | False |
+
+Rows scored in every arm: True
+Untimed work on the LOADED_E cores may run beside timed P-core cells: False
+Untimed work on the LOADED_LPE cores may run beside timed P-core cells: False
+
+FINAL PASS probe

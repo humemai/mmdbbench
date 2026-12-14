@@ -780,3 +780,80 @@ def test_excluding_an_original_cell_excludes_its_aa_copy_in_every_lane_kind(tmp_
     # a pair with no exclusion stays whole
     other, _ = mp.merge([a, v], cfg(), learned, exclude={mp.key("vector", "sqlite_vec/sift1m")})
     assert mp.key("vector", "duckdb_vss/sift1m@aa") in other["needed"] and mp.key("table", copy) in other["needed"]
+
+
+def test_calibration_skips_an_excluded_vector_cell_that_does_not_fit_a_small_budget_and_retries_it_when_it_fits(
+    tmp_path, monkeypatch
+):
+    v = make_vector_lane(tmp_path)
+    seen = []
+    monkeypatch.setattr(v.vm, "run_block", lambda a, s, c, sp, missing, *r, **kw: seen.append(sorted(missing)))
+    gone = "duckdb_vss/sift1m"
+    # a 10 GiB budget cannot hold the 24 GiB cap of a calibration run: an unexcluded cell stops the start, the excluded one is skipped
+    assert v.calibrate(cfg(n=1, budget_gb=10), print, exclude={gone}) == {}
+    assert seen == [sorted(c for c in v.sched["cells"] if c != gone)]
+    seen.clear()
+    v.calibrate(cfg(n=1, budget_gb=56), print, exclude={gone})  # the budget suffices: the excluded cell is retried
+    assert seen == [sorted(v.sched["cells"])]
+
+
+def test_parallel_does_not_stop_on_an_excluded_unpeaked_cell_under_a_small_budget(tmp_path, monkeypatch):
+    v = make_vector_lane(tmp_path)
+    calls = []
+    monkeypatch.setattr(
+        v.vm,
+        "run_block",
+        lambda a, s, c, sp, missing, peaks, pp, calibration: calls.append((calibration, sorted(missing))),
+    )
+    monkeypatch.setattr(mp, "check_env", lambda lanes: None)
+    monkeypatch.setattr(mp, "check_stores", lambda lanes: None)
+    gone = mp.key("vector", "duckdb_vss/sift1m")
+    work = str(tmp_path / "mixed")
+    os.makedirs(work)
+    with open(mp.excluded_path(work), "w", encoding="utf-8") as fh:
+        json.dump([gone], fh)
+    json.dump({"sqlite_vec/sift1m": 1000.0}, open(v.peaks_path, "w"))
+    ran = []
+    monkeypatch.setattr(
+        sq,
+        "run_queue",
+        lambda c, queue, *r, **kw: (
+            ran.append(queue) or dict(valid={}, short={}, broken={}, stopped={}, dropped=[], topups=[])
+        ),
+    )
+    mp.mixed_pass(
+        [v], cfg(n=1, budget_gb=10), work, log=lambda *_: None
+    )  # no admission refusal of the excluded cell's 24 GiB cap
+    assert len(ran) == 1 and gone not in ran[0]["needed"] and mp.key("vector", "sqlite_vec/sift1m") in ran[0]["needed"]
+    assert calls == []  # the excluded cell was not sent to calibration at the 24 GiB cap
+
+
+def test_calibration_skips_an_excluded_table_cell_above_the_budget_and_retries_it_when_it_fits(tmp_path, monkeypatch):
+    a, _ = make_cap_lane(tmp_path, "document", "duckdb", "a", 8)
+    seen = []
+
+    def block(ctx, cfg_, schedule, cbid, cells, caps, name, log):
+        seen.append(sorted(cells))
+        return {}
+
+    monkeypatch.setattr(driver, "calibration_block", block)
+    monkeypatch.setattr(driver, "client_scoped", lambda ctx: False)
+    allc = sorted(
+        c
+        for c, v in a.schedule["peak_source"].items()
+        if v == "cap"
+        and not c.endswith(core.AA_SUFFIX)
+        and c in a.schedule["needed"]
+        and c in a.cbid
+        and a.schedule["peaks_mb"][c] > 0
+    )
+    gone = allc[0]
+    small = cfg(n=1, budget_gb=10)
+    with pytest.raises(
+        SystemExit, match="CALIBRATION_BUDGET"
+    ):  # the others still go past the cap check of the budget: the lane refuses as it did
+        a.calibrate(small, print)
+    a.calibrate(small, print, exclude=set(allc))  # all excluded and too big: nothing to calibrate, no refusal
+    assert seen == []
+    a.calibrate(cfg(), print, exclude={gone})  # fits: the excluded cell is retried
+    assert gone in seen[0]

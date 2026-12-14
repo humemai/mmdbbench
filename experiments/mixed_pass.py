@@ -107,10 +107,10 @@ class Lane:
     def read_peaks(self):
         return driver.read_peaks(self.ctx)
 
-    def calibrate(self, cfg, log):
-        """The lane's calibration block (its own, as `driver.parallel_pass` runs it): returns the learned peaks {cell: MiB}."""
+    def calibrate(self, cfg, log, exclude=()):
+        """The lane's calibration block (its own, as `driver.parallel_pass` runs it): returns the learned peaks {cell: MiB}. An excluded cell is retried when its cap fits the budget."""
         self.setup()
-        return driver.calibrate(self.ctx, cfg, self.schedule, self.cbid, log)
+        return driver.calibrate(self.ctx, cfg, self.schedule, self.cbid, log, exclude=exclude)
 
     def missing_peaks(self, peaks):
         """The cells the calibration block must give a peak (the driver's own list: capped, needed, not the A/A copy) that `peaks` lacks."""
@@ -244,9 +244,12 @@ class VectorLane:
     def read_peaks(self):
         return json.load(open(self.peaks_path, encoding="utf-8")) if os.path.exists(self.peaks_path) else {}
 
-    def calibrate(self, cfg, log):
+    def calibrate(self, cfg, log, exclude=()):
         peaks = self.read_peaks()
         missing = [c for c in self.sched["cells"] if c not in peaks]
+        if exclude:  # an excluded cell is retried when its cap fits the budget, skipped (not refused) when it does not
+            _, too_big = self.vm.queue_run.split_by_need(missing, self.a.mem_gib * 1024, {}, cfg)
+            missing = [c for c in missing if c not in too_big or c not in set(exclude)]
         if missing:  # a cell with no learned peak is calibrated once, never as data (PREREG-vector-lane.md section 12)
             self.vm.run_block(self.a, self.sched, cfg, self.spec, missing, peaks, self.peaks_path, calibration=True)
         return self.read_peaks()
@@ -557,6 +560,11 @@ def read_excluded(work):
     return set(json.load(open(path, encoding="utf-8"))) if os.path.exists(path) else set()
 
 
+def lane_exclusions(lane, keys):
+    """The cells of `lane` named in the '<lane>|<cell>' `keys`."""
+    return {split_key(k)[1] for k in keys if split_key(k)[0] == lane.name}
+
+
 def calibrate_all(lanes, cfg, log=print, allow_missing=(), work=None):
     """The calibration block of `mixed_pass` alone: each lane's cells without a learned peak run once, their peaks are written, no timed run starts.
     Returns {lane: peaks}. `parallel` afterwards finds every peak and calibrates nothing. A cell the pass needs that still has no peak (a failed
@@ -565,8 +573,8 @@ def calibrate_all(lanes, cfg, log=print, allow_missing=(), work=None):
     reported broken) may stay out; with `work` they are written to `excluded_cells.json` there (together with the ones an earlier call kept, as far as
     they still have no peak), and `plan` and `parallel` leave them out of the queue."""
     check_env(lanes)
-    out = {ln.name: ln.calibrate(cfg, log) for ln in lanes}
     allowed = set(allow_missing) | (read_excluded(work) if work else set())
+    out = {ln.name: ln.calibrate(cfg, log, exclude=lane_exclusions(ln, allowed)) for ln in lanes}
     missing = [key(ln.name, c) for ln in lanes for c in ln.missing_peaks(out[ln.name])]
     excluded = sorted(k for k in missing if k in allowed)
     missing = [k for k in missing if k not in allowed]
@@ -588,10 +596,11 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
     pass_id = pass_id or default_pass_id(lanes)
     check_env(lanes)
     check_stores(lanes)
+    excluded = read_excluded(work)
     learned = {}
     for ln in lanes:
-        learned[ln.name] = ln.calibrate(cfg, log)
-    queue, solo_only = merge(lanes, cfg, learned, seed, exclude=read_excluded(work))
+        learned[ln.name] = ln.calibrate(cfg, log, exclude=lane_exclusions(ln, excluded))
+    queue, solo_only = merge(lanes, cfg, learned, seed, exclude=excluded)
     queue["pass_id"] = pass_id
     path, probs = write_queue(work, queue, cfg, solo_only, lanes)
     for line in summary(queue, solo_only):

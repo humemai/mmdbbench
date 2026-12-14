@@ -528,9 +528,11 @@ def calibration_block(ctx, cfg, schedule, cbid, cells, caps, name, log):
     )
 
 
-def calibrate(ctx, cfg, schedule, cbid, log=print):
+def calibrate(ctx, cfg, schedule, cbid, log=print, exclude=()):
     """The calibration block: every queued cell whose peak is only the lane's cap runs once at the cap, never as data (rows of mode `calibration`), and its
     real peak is written to peaks.json. A cell that is not in peaks.json is calibrated; a restart skips the ones that are. Returns the peaks.
+
+    `exclude` (cells left out by `calibrate --allow-missing`): such a cell is retried when its cap fits the budget and skipped, never refused, when it does not.
 
     Two steps when the schedule has `calibration_first_mb` (`--calibration-first-gb`, #676): the cell first runs at that smaller cap, so several runs fit the memory
     budget at once; a run that hit it (`breached_cap`) runs again at the lane's cap. A restart sends a cell with a breached first run straight to the lane's cap."""
@@ -544,6 +546,7 @@ def calibrate(ctx, cfg, schedule, cbid, log=print):
         and not c.endswith(core.AA_SUFFIX)
         and c not in peaks
         and schedule["peaks_mb"][c] > 0
+        and not (c in set(exclude) and sq.need_mb(cfg, schedule["peaks_mb"][c]) > cfg.budget_mb)
     )
     if not todo:
         log("calibration: every cell has a peak, nothing to calibrate")

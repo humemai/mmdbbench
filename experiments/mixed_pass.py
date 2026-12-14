@@ -23,6 +23,7 @@ queue's shuffle is, from `DIR/queue_mixed.json` alone; `parallel` calibrates wha
 """
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -45,6 +46,16 @@ VECTOR_DEPS = [
 ]  # what the vector lane's own process imports; each cell child brings the packages of its arm (`vector_lane.__main__.ARM_DEPS`)
 
 
+def work_store(work, cell):
+    """Where a cell of a table-driver lane opens its store, unless its lane CLI says otherwise (`store_of_cell`): `<work>/store/<backend>`."""
+    return os.path.join(work, "store", cell["backend"])
+
+
+def result_path(work, pass_id):
+    """The result status file of one pass (`queue_mixed_result-<hash of the pass id>.json`): two passes in one `--work` keep their own `short`, `broken` and `stopped`."""
+    return os.path.join(work, "queue_mixed_result-" + hashlib.sha256(pass_id.encode()).hexdigest()[:16] + ".json")
+
+
 def key(lane, cid):
     return f"{lane}{SEP}{cid}"
 
@@ -58,13 +69,14 @@ class Lane:
     """One lane of the pass: its name, its `driver.parallel_pass` arguments (ctx, schedule, cells) and `setup`, which puts the harness globals of the lane
     (`core.HARNESS`, the lane registration, `driver.CLI`) in place; it is called before every step that reads them."""
 
-    def __init__(self, name, ctx, schedule, cells, setup=None, analyze=None, deps=()):
+    def __init__(self, name, ctx, schedule, cells, setup=None, analyze=None, deps=(), store_of_cell=work_store):
         if SEP in name or not name:
             raise sq.QueueError(f"bad lane name {name!r}")
         self.name, self.ctx, self.schedule, self.cells = name, ctx, schedule, cells
         self.setup = setup or (lambda: None)
         self.analyze = analyze  # a callable: the lane's own `analyze`
         self.deps = list(deps)  # the `--with` packages of the lane's wrapper
+        self.store_of_cell = store_of_cell  # (work, cell) -> the store the cell opens, None when it opens none, or None for the lane: no store check
         self.setup()
         self.cbid = {core.cell_id(c): c for c in cells}
         aa = schedule.get("aa")
@@ -78,6 +90,16 @@ class Lane:
     @property
     def run_name(self):
         return self.ctx.get("run_name")
+
+    def missing_stores(self):
+        """{path: the lane step that makes it} of the stores the cells of this lane open that are not on disk."""
+        if not self.store_of_cell:
+            return {}
+        queued = (
+            c for c in self.cells if core.cell_id(c) in self.schedule["needed"]
+        )  # a cell the schedule does not run is never opened
+        paths = {self.store_of_cell(self.ctx["work"], c) for c in queued}
+        return {p: "load" for p in sorted(p for p in paths if p) if not os.path.isdir(p)}
 
     def peaks(self, learned):
         return driver.timed_needs(self.schedule, learned)
@@ -168,13 +190,13 @@ class VectorLane:
         self.mixed_work = None  # the folder of the mixed pass (`--work`), set before `analyze`: its result file is the one the verdict reports
 
         def analyze():
-            if not self.mixed_work:
+            if not self.mixed_work or not self.pass_id:
                 raise sq.QueueError(
-                    "analyze of the vector lane needs --work, the folder of the mixed pass (its result file)"
+                    "analyze of the vector lane needs --work and a pass id, the folder and the identity of the mixed pass (its result file)"
                 )
-            result = os.path.join(self.mixed_work, "queue_mixed_result.json")
+            result = result_path(self.mixed_work, self.pass_id)
             argv = ["verdict", "--out-dir", a.out_dir, "--schedule", a.schedule, "--result", result, "--lane", name]
-            argv += ["--pass-id", self.pass_id] if self.pass_id else []
+            argv += ["--pass-id", self.pass_id]
             return vm.cmd_verdict(vm.parser().parse_args(argv))
 
         self.analyze = analyze
@@ -189,6 +211,19 @@ class VectorLane:
 
     def setup(self):
         pass
+
+    def missing_stores(self):
+        """{path: the lane step that makes it} of the built stores (`--store-root`) of the cells that have a store copy; a cell with none runs as one claim."""
+        root = getattr(self.a, "store_root", None)
+        if not root:
+            return {}
+        out = {}
+        for cid in self.sched["cells"]:
+            arm, ds = self.vm.schedule.split_cell(cid)
+            path = self.vm.cellmod.store.store_dir(root, arm, ds)
+            if self.vm.engines.ENGINES[arm].COPY_KIND is not None and self.vm.cellmod.store.read_meta(path) is None:
+                out[path] = "build"
+        return out
 
     def read_peaks(self):
         return json.load(open(self.peaks_path, encoding="utf-8")) if os.path.exists(self.peaks_path) else {}
@@ -269,7 +304,16 @@ def load_lane(spec):
     a = mod.parser().parse_args(argv)
     ctx, sched, cells = mod.parallel_lane(a)
     an = mod.parser().parse_args(["analyze"] + argv[1:]) if argv[:1] == ["parallel"] else None
-    return Lane(name, ctx, sched, cells, setup, (lambda: mod.cmd_analyze(an)) if an else None, wrapper_deps(path))
+    return Lane(
+        name,
+        ctx,
+        sched,
+        cells,
+        setup,
+        (lambda: mod.cmd_analyze(an)) if an else None,
+        wrapper_deps(path),
+        getattr(mod, "store_of_cell", work_store),
+    )
 
 
 def wrapper_deps(cli_path):
@@ -311,6 +355,18 @@ def union_deps(lane_deps):
             + ". Move the lanes to one pin, or run them in separate passes"
         )
     return sorted(s for v in pins.values() for s in v)
+
+
+def check_stores(lanes):
+    """The precondition of a pass: setup and loads of every modality are done, so every store a cell opens is on disk. A lane with a store missing would
+    fail at its first run, after the other lanes started; refuse here, naming the lane, the path and the step."""
+    for ln in lanes:
+        missing = ln.missing_stores()
+        if missing:
+            path, step = next(iter(missing.items()))
+            raise sq.QueueError(
+                f"lane {ln.name}: {len(missing)} store(s) missing, first {path}; run the lane's `{step}` for it, then plan again"
+            )
 
 
 def check_env(lanes):
@@ -495,6 +551,7 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
     `shared_queue.run_queue`'s result, whose cells are `<lane>|<cell>` keys."""
     pass_id = pass_id or default_pass_id(lanes)
     check_env(lanes)
+    check_stores(lanes)
     learned = {}
     for ln in lanes:
         learned[ln.name] = ln.calibrate(cfg, log)
@@ -544,7 +601,7 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
         f"queue done: {sum(res['valid'].values())} valid runs, cells short {res['short']}, broken {sorted(res.get('broken', {}))}, "
         f"stopped {sorted(res.get('stopped', {}))}, never started {len(res['dropped'])}, top-up runs {len(res.get('topups', []))}"
     )
-    with open(os.path.join(work, "queue_mixed_result.json"), "w") as fh:
+    with open(result_path(work, pass_id), "w") as fh:
         json.dump({k: res.get(k) for k in ("valid", "short", "broken", "stopped", "dropped", "topups")}, fh, indent=1)
     return res
 
@@ -553,7 +610,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["calibrate", "plan", "balance", "parallel", "analyze", "deps"])
     ap.add_argument(
-        "--work", help="the folder of the merged queue (queue_mixed.json, queue_mixed_result.json); plan and parallel"
+        "--work",
+        help="the folder of the merged queue (queue_mixed.json, queue_mixed_result-<pass>.json); plan and parallel",
     )
     ap.add_argument("--pass-id", help="the identity of the pass in its rows (default: its lanes and run names)")
     ap.add_argument(
@@ -615,6 +673,7 @@ def main(argv=None):
         if a.cmd == "parallel":
             mixed_pass(lanes, cfg, a.work, a.seed, pass_id=a.pass_id)
             return 0
+        check_stores(lanes)
         learned = {ln.name: ln.read_peaks() for ln in lanes}
         queue, solo_only = merge(lanes, cfg, learned, a.seed)
     except sq.QueueError as e:

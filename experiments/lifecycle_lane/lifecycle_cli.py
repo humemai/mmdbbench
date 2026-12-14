@@ -301,6 +301,9 @@ def cmd_plan(a):
     return 1 if probs and not a.allow_problems else 0
 
 
+store_of_cell = None  # the cells of this lane open no store: each builds its own state in its run folder (a mixed pass has no store to check)
+
+
 def parallel_lane(a):
     """(ctx, schedule, cells) of this lane's parallel pass: what `driver.parallel_pass` takes, and what a mixed pass (experiments/mixed_pass.py) merges."""
     sched = read_json(p(a.work, "schedule.json"))

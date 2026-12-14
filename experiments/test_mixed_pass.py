@@ -20,7 +20,7 @@ from test_shared_queue import Clock, FakeProc  # noqa: E402
 from test_table_lanes import _FakeClock, _fake_children  # noqa: E402
 
 
-def make_lane(tmp_path, name, backend, prefix, n_cells, rss, setup=None):
+def make_lane(tmp_path, name, backend, prefix, n_cells, rss, setup=None, store=True):
     def mk(q):
         return {
             "backend": backend,
@@ -38,6 +38,8 @@ def make_lane(tmp_path, name, backend, prefix, n_cells, rss, setup=None):
     ]
     work = tmp_path / name
     work.mkdir()
+    if store:  # the loaded store of the backend, which a pass finds on disk (#669)
+        (work / "store" / backend).mkdir(parents=True)
     ctx = {
         "work": str(work),
         "data_root": str(tmp_path),
@@ -464,9 +466,66 @@ def test_the_vector_verdict_of_a_mixed_pass_reports_the_mixed_result_not_a_stale
     with pytest.raises(sq.QueueError, match="--work"):
         v.analyze()
     v.mixed_work = str(work)
+    with pytest.raises(sq.QueueError, match="pass id"):
+        v.analyze()
+    v.pass_id = "p1"
+    mp_result = mp.result_path(str(work), "p1")
+    os.replace(work / "queue_mixed_result.json", mp_result)
     v.analyze()
     out = json.loads(capsys.readouterr().out)
     assert out["pass"] == {"short": {"duckdb_vss/sift1m": 2}, "broken": [], "stopped": {}}
+
+
+def test_two_passes_in_one_work_keep_their_own_result_status(tmp_path, capsys):
+    """#673: the status file is per pass id, so the analysis of pass A reports A's short, broken and stopped even after pass B wrote its own in the same --work."""
+    v = make_vector_lane(tmp_path)
+    work = tmp_path / "mixed"
+    work.mkdir()
+    a, b = mp.result_path(str(work), "mixed-A"), mp.result_path(str(work), "mixed-B")
+    assert a != b and os.path.dirname(a) == str(work)
+    json.dump({"short": {"vector|duckdb_vss/sift1m": 2}, "broken": [], "stopped": {}}, open(a, "w"))
+    json.dump({"short": {}, "broken": ["vector|sqlite_vec/sift1m"], "stopped": {}}, open(b, "w"))
+    v.mixed_work = str(work)
+    for pid, want in (
+        ("mixed-A", {"short": {"duckdb_vss/sift1m": 2}, "broken": [], "stopped": {}}),
+        ("mixed-B", {"short": {}, "broken": ["sqlite_vec/sift1m"], "stopped": {}}),
+    ):
+        v.pass_id = pid
+        v.analyze()
+        assert json.loads(capsys.readouterr().out)["pass"] == want
+
+
+def test_a_pass_writes_its_result_status_under_its_pass_id(tmp_path, monkeypatch):
+    a, ca = make_lane(tmp_path, "document", "duckdb", "a", 4, 200.0)
+    clock = _FakeClock()
+    _fake_children(monkeypatch, clock, {c["query"]: 0.5 for c in ca})
+    work = tmp_path / "mixed"
+    mp.mixed_pass([a], cfg(), str(work), log=lambda *_: None, pass_id="mixed-A")
+    assert os.path.exists(mp.result_path(str(work), "mixed-A"))
+    assert not os.path.exists(mp.result_path(str(work), "mixed-B")) and not (work / "queue_mixed_result.json").exists()
+
+
+def test_plan_refuses_a_lane_whose_stores_are_missing_and_names_the_lane_and_path(tmp_path):
+    a, _ = make_lane(tmp_path, "document", "duckdb", "a", 4, 200.0)
+    b, _ = make_lane(tmp_path, "table", "sqlite", "b", 4, 300.0, store=False)
+    mp.check_stores([a])  # a lane with its stores passes
+    with pytest.raises(sq.QueueError) as e:
+        mp.check_stores([a, b])
+    msg = str(e.value)
+    assert "lane table" in msg and str(tmp_path / "table" / "store" / "sqlite") in msg and "`load`" in msg
+    assert "document" not in msg
+    (tmp_path / "table" / "store" / "sqlite").mkdir(parents=True)
+    mp.check_stores([a, b])
+    b.store_of_cell = None  # a lane whose cells open no store (lifecycle) has nothing to check
+    (tmp_path / "table" / "store" / "sqlite").rmdir()
+    mp.check_stores([a, b])
+
+
+def test_a_pass_refuses_to_start_with_a_lane_whose_stores_are_missing(tmp_path):
+    a, _ = make_lane(tmp_path, "document", "duckdb", "a", 4, 200.0, store=False)
+    with pytest.raises(sq.QueueError, match="lane document"):
+        mp.mixed_pass([a], cfg(), str(tmp_path / "mixed"), log=lambda *_: None)
+    assert not (tmp_path / "mixed").exists()  # nothing was calibrated, started or written
 
 
 def test_a_stand_in_cell_defaults_to_the_stand_in_counts_and_takes_explicit_ones(tmp_path, monkeypatch):
@@ -618,3 +677,19 @@ def test_calibrate_fails_and_lists_the_cells_that_still_have_no_peak_and_keeps_t
     assert failed[0] not in a.read_peaks() and len(a.read_peaks()) == len(a.missing_peaks({})) - 1  # the others stay
     # a cell named as broken may stay out
     assert mp.calibrate_all([a], cfg(), log=lambda *_: None, allow_missing=[mp.key("document", failed[0])])
+
+
+def test_the_vector_lane_names_a_missing_built_store(tmp_path):
+    v = make_vector_lane(tmp_path, extra=["--store-root", str(tmp_path / "stores")])
+    missing = v.missing_stores()
+    assert missing and all(p.startswith(str(tmp_path / "stores")) and step == "build" for p, step in missing.items())
+    with pytest.raises(sq.QueueError, match="lane vector"):
+        mp.check_stores([v])
+    assert make_vector_lane(tmp_path).missing_stores() == {}  # no --store-root: every cell runs as one claim
+
+
+def test_a_cell_the_schedule_does_not_run_needs_no_store(tmp_path):
+    b, cb = make_lane(tmp_path, "table", "sqlite", "b", 4, 300.0, store=False)
+    assert b.missing_stores()
+    b.schedule["needed"] = {}  # the lane arguments list the backend, the schedule measures none of its cells
+    assert b.missing_stores() == {}

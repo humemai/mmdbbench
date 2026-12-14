@@ -2102,3 +2102,14 @@ def test_t08_of_an_engine_with_an_approximate_index_passes_on_recall_and_an_exac
     )
     e = Approx(["a", "b"])
     assert tc.check_vectors(e, binds, q, ids, matrix, 5) == (True, "") and e.sample_recall == 1.0
+
+
+def test_a_bulk_load_cell_opens_no_store_and_a_query_cell_opens_the_loaded_one(tmp_path):
+    """#669: a mixed pass checks the stores its cells open; a bulk-load cell builds a fresh database, so it needs none."""
+    scale = next(iter(data.DATASETS.values()))["scale"]
+    load = {"backend": "sqlite", "scale": scale, "workload": tc.LOAD_BULK + ".aligned"}
+    assert text_search_cli.store_of_cell(str(tmp_path), load) is None
+    query = dict(load, workload="T09.aligned")
+    assert text_search_cli.store_of_cell(str(tmp_path), query) == str(
+        tmp_path / "store" / data.BY_SCALE[scale] / "sqlite.aligned"
+    )

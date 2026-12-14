@@ -95,7 +95,10 @@ class Lane:
         """{path: the lane step that makes it} of the stores the cells of this lane open that are not on disk."""
         if not self.store_of_cell:
             return {}
-        paths = {self.store_of_cell(self.ctx["work"], c) for c in self.cells}
+        queued = (
+            c for c in self.cells if core.cell_id(c) in self.schedule["needed"]
+        )  # a cell the schedule does not run is never opened
+        paths = {self.store_of_cell(self.ctx["work"], c) for c in queued}
         return {p: "load" for p in sorted(p for p in paths if p) if not os.path.isdir(p)}
 
     def peaks(self, learned):

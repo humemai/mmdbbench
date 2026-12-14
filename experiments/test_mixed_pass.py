@@ -686,3 +686,10 @@ def test_the_vector_lane_names_a_missing_built_store(tmp_path):
     with pytest.raises(sq.QueueError, match="lane vector"):
         mp.check_stores([v])
     assert make_vector_lane(tmp_path).missing_stores() == {}  # no --store-root: every cell runs as one claim
+
+
+def test_a_cell_the_schedule_does_not_run_needs_no_store(tmp_path):
+    b, cb = make_lane(tmp_path, "table", "sqlite", "b", 4, 300.0, store=False)
+    assert b.missing_stores()
+    b.schedule["needed"] = {}  # the lane arguments list the backend, the schedule measures none of its cells
+    assert b.missing_stores() == {}

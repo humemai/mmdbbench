@@ -1457,3 +1457,12 @@ def test_the_arcadedb_server_reads_its_containers_oom_flag_into_the_row(monkeypa
     stats = s.run_stats()
     assert stats["server_oom_killed"] is True and stats["durability_flag"] == "f"
     assert driver.breached_cap({"valid": False, "invalid_reason": "errored", **stats})
+
+
+def test_an_ingest_cell_opens_no_store_and_a_query_cell_opens_the_loaded_one(tmp_path):
+    """#669: a mixed pass checks the stores its cells open; an ingest cell builds a fresh database in its run folder, so it needs none."""
+    ingest = {"backend": "sqlite", "workload": tc.BULK}
+    assert time_series_cli.store_of_cell(str(tmp_path), ingest) is None
+    assert time_series_cli.store_of_cell(str(tmp_path), dict(ingest, workload="not-an-ingest")) == str(
+        tmp_path / "store" / "sqlite"
+    )

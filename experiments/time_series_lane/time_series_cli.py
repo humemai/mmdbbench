@@ -387,6 +387,11 @@ def cmd_qualify(a):
     return 0 if load["equal_to_manifest"] and dur_ok else 1
 
 
+def store_of_cell(work, cell):
+    """The store a cell opens (a mixed pass checks it is on disk before it plans); an ingest cell builds a fresh one in its run folder and opens none."""
+    return None if tc.is_write(cell) else p(work, "store", cell["backend"])
+
+
 def cmd_run_one(a):
     cell = json.loads(a.cell_json)
     eng = make_engine(

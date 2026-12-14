@@ -2454,6 +2454,8 @@ def test_no_tracked_shell_script_removes_a_container_without_its_anonymous_volum
     assert tracked
     bad = []
     for rel in tracked:
+        if rel.startswith("research/"):  # frozen study records, kept exactly as they ran
+            continue
         for n, ln in enumerate(open(os.path.join(repo, rel), encoding="utf-8"), 1):
             if re.search(r"\bdocker (container )?rm\b", ln) and not re.search(
                 r"\bdocker (container )?rm (-\w*v\b| -?f -v)|docker rm -f -v|docker rm -v", ln

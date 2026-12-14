@@ -348,3 +348,29 @@ def test_a_child_that_writes_no_row_is_a_failed_attempt_even_when_an_earlier_row
     earlier = [{"job": j["job"], "exec_id": "from-an-earlier-pass", "outcome": "reached"} for j in q["jobs"]]
     out, recs = run(tmp_path, q, lambda job: [sys.executable, "-c", "pass"], rows=lambda: earlier)
     assert out["short"] == {"x/d1": 1, "y/d2": 1} and all(r["invalid_reason"] == "no row" for r in out["records"])
+
+
+def test_a_failed_end_read_of_the_throttle_counter_stays_not_measured_and_a_later_sample_does_not_void_the_run(
+    tmp_path,
+):
+    """#615: when the queue cannot read the counter at a run's end, the record has no figure (None) and the 3 percent bound does not apply. A counter that
+    moved during cleanup (500 ms after a 0.2 s run) must not be charged to the run by a read inside `finish`."""
+    done = tmp_path / "done"
+    reads = []
+
+    def counter():
+        if not done.exists():
+            return 0  # the start of the run
+        reads.append(1)
+        return (
+            None if len(reads) == 1 else 500
+        )  # the end read fails; a later read sees a throttle that landed during cleanup
+
+    q = jobs_of(["x/d1"])
+
+    def argv(job):
+        return [sys.executable, "-c", f"import time; time.sleep(0.2); open({str(done)!r}, 'w').close()"]
+
+    out, recs = run(tmp_path, q, argv, throttle_ms=counter)
+    assert recs[0]["throttle_ms"] is None
+    assert not out["broken"] and out["valid"] == {"x/d1": 1}

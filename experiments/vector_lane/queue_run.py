@@ -52,7 +52,6 @@ class _Child:
         stat0,
         stop_wait_s,
         temp0=None,
-        throttle0=None,
         peak_of=memory_peak.cgroup_peak_mib,
         temp_of=covariates.package_temp_c,
         cap_s=None,
@@ -61,7 +60,7 @@ class _Child:
         self.p, self.stat0, self.stop_wait_s = p, stat0, stop_wait_s
         self.exec_id = exec_id
         self.cap_s, self.t_start, self.timed_out = cap_s, time.time(), False
-        self.temp0, self.throttle0, self.peak_of, self.temp_of = temp0, throttle0, peak_of, temp_of
+        self.temp0, self.peak_of, self.temp_of = temp0, peak_of, temp_of
         self.peak_mib, self.temp_max = None, temp0
 
     def poll(self):
@@ -141,7 +140,6 @@ def queue_hooks(
     taskset=True,
     cgroup=False,
     cap_s=None,
-    throttle_ms=covariates.throttle_ms,
     temp_now=covariates.package_temp_c,
     read_stat=lambda: covariates._read("/proc/stat"),
     stop_wait_s=STOP_WAIT_S,
@@ -178,7 +176,6 @@ def queue_hooks(
             stat0,
             stop_wait_s,
             temp0=temp_now(),
-            throttle0=throttle_ms(),
             temp_of=temp_now,
             cap_s=cap_s,
             exec_id=exec_id,
@@ -213,9 +210,9 @@ def queue_hooks(
             "pkg_temp_start_c": child.temp0,
             "pkg_temp_max_c": child.temp_max,
             "pkg_temp_end_c": temp_now(),
-            "throttle_ms": rec["throttle_ms"]
-            if rec.get("throttle_ms") is not None
-            else (None if child.throttle0 is None or throttle_ms() is None else throttle_ms() - child.throttle0),
+            "throttle_ms": rec[
+                "throttle_ms"
+            ],  # the queue's own delta; a failed end read stays None (not measured), never a later sample (#615)
             "timeout": child.timed_out,
             "outcome": "did not finish" if child.timed_out else None,
         }
@@ -256,7 +253,7 @@ def run_queue_phase(
 ):
     """Run the queue. `queue_hooks` makes the runs; the rest is `shared_queue.run_queue`, whose result this returns."""
     kw = {k: v for k, v in (("clock", clock), ("sleep", sleep)) if v is not None}
-    start, finish = queue_hooks(cfg, argv_for, rows, log_path, throttle_ms=throttle_ms, **hook_kw)
+    start, finish = queue_hooks(cfg, argv_for, rows, log_path, **hook_kw)
     return sq.run_queue(
         cfg,
         queue,

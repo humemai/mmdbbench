@@ -47,3 +47,39 @@ def test_no_rows():
             [sys.executable, "-I", os.path.join(HERE, "timing_report.py"), d], capture_output=True, text=True
         )
     assert p.returncode == 2
+
+
+def run_rows(rs):
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "x.out"), "w") as f:
+            for r in rs:
+                f.write("\nRESULT " + json.dumps(r) + "\n")
+        p = subprocess.run(
+            [sys.executable, "-I", os.path.join(HERE, "timing_report.py"), d], capture_output=True, text=True
+        )
+    return p.returncode, p.stdout
+
+
+def test_exact_ten_percent_is_valid():
+    rc, out = run(1.1)
+    assert rc == 0 and "A/A INVALID" not in out
+
+
+def test_missing_replica_of_a_non_reference_cell_fails():
+    int8 = [dict(r, arm="INT8") for r in rows(1.0) if r["rep"] == "a"]
+    rc, out = run_rows(rows(1.0) + int8)
+    assert rc == 3 and "missing replica b of py-jvm sift128 INT8" in out
+
+
+def test_build_only_reference_fails():
+    rc, out = run_rows([r for r in rows(1.0) if r["phase"] == "build"])
+    assert rc == 3 and "lacks warmup_s" in out
+
+
+def test_zero_figure_is_unjudgeable():
+    rs = rows(1.0)
+    for r in rs:
+        if r["phase"] == "query":
+            r["query_s"] = 0.0 if r["rep"] == "a" else 0.002
+    rc, out = run_rows(rs)
+    assert rc == 3 and "A/A INVALID" in out

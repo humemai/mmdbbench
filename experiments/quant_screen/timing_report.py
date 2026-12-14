@@ -83,7 +83,18 @@ def figures(d):
 def spread(c):
     fa, fb = figures(c["a"]), figures(c["b"])
     keys = sorted(set(fa) & set(fb))
-    return {k: fb[k] / fa[k] - 1 for k in keys if fa[k] > 0}, set(fa) ^ set(fb)
+    zero = {
+        k for k in keys if fa[k] <= 0
+    }  # the producers round: a zero first figure cannot be judged, so it counts as a figure the replicas do not share
+    return {k: fb[k] / fa[k] - 1 for k in keys if k not in zero}, (set(fa) ^ set(fb)) | zero
+
+
+def lacking(d):
+    """The judged figures a replica must have and does not."""
+    f = figures(d)
+    return [k for k in ("build_s", "warmup_s") if k not in f] + (
+        [] if any(k.startswith("ms@") for k in f) else [f"ms@ef{JUDGE_EF}"]
+    )
 
 
 def mean(c, get):
@@ -113,6 +124,10 @@ def main():
         for cell in json.load(open(a.plan))["cells"]:
             if (cell["layer"], cell["dataset"], cell["arm"]) not in cs:
                 problems.append(f"missing cell {cell['name']}")
+    for (ly, ds, arm), c in sorted(cs.items()):
+        for rp in ("a", "b"):
+            if "build_s" not in c[rp] or not c[rp]["q"]:
+                problems.append(f"missing replica {rp} of {ly} {ds} {arm}")
     verdict = {}
     for g, arms in sorted(groups.items()):
         bad = []
@@ -122,7 +137,12 @@ def main():
             sp, odd = spread(cs[(*g, ref)])
             if odd or not sp:
                 bad.append(f"{ref}: a and b do not have the same figures")
-            bad += [f"{ref} {k}: b/a-1 = {v:+.3f}" for k, v in sp.items() if abs(v) > AA_TIME_LIMIT]
+            for rp in ("a", "b"):
+                if lacking(cs[(*g, ref)][rp]):
+                    bad.append(f"{ref} replica {rp} lacks " + ", ".join(lacking(cs[(*g, ref)][rp])))
+            bad += [
+                f"{ref} {k}: b/a-1 = {v:+.3f}" for k, v in sp.items() if abs(v) > AA_TIME_LIMIT + 1e-9
+            ]  # 1e-9: 11 / 10 - 1 is 0.10000000000000009, and the limit is inclusive
         if not any(r in arms for r in REF_ARMS):
             bad.append("no reference arm")
         verdict[g] = bad

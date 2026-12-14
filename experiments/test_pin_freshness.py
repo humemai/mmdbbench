@@ -446,3 +446,25 @@ def test_the_report_reads_the_image_digests_of_the_sources_it_is_given(tmp_path)
         "split_pins"
     ]
     assert "digest dddddddddddd" in split["versions"]
+
+
+def test_every_pgvector_pin_but_the_age_image_is_the_one_in_runner():
+    """#651: the pin collector reads `runner.py` and the Dockerfiles; the vector and cross-model adapters and `adapter_ci.py` pin the same image in their
+    own constants. If those drifted together to another build, a fresh report would see the old digest only in `Dockerfile.pgage` (the one image that stays
+    on PostgreSQL 18) and the adapters would still agree with each other. Every `pgvector/pgvector@sha256:` digest outside `Dockerfile.pgage` is the one in
+    `runner.py`."""
+    pin = re.compile(r"pgvector/pgvector@sha256:([0-9a-f]{64})")
+    want = {d for line in _code_lines("runner.py") for d in pin.findall(line)}
+    assert len(want) == 1, want
+    seen = {}
+    for f in list(HERE.rglob("*.py")) + list(HERE.glob("Dockerfile*")) + list(HERE.rglob("*.sh")):
+        rel = f.relative_to(HERE).as_posix()
+        if f.name.startswith("test_") or f.name == "Dockerfile.pgage" or rel.startswith(("research/", "results/")):
+            continue
+        for line in f.read_text(encoding="utf-8").splitlines():
+            if not line.lstrip().startswith("#"):
+                seen.setdefault(rel, set()).update(pin.findall(line))
+    seen = {rel: ds for rel, ds in seen.items() if ds}
+    for adapter in ("vector_lane/engines.py", "cross_model_lane/cross_model_engines.py", "adapter_ci.py"):
+        assert adapter in seen, f"{adapter} no longer pins pgvector, or the scan misses it"
+    assert {rel: ds for rel, ds in seen.items() if ds != want} == {}

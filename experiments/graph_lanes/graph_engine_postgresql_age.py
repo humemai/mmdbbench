@@ -334,7 +334,7 @@ class GraphPostgresAge(graph_base.GraphBase, tl.PostgresEngine):
         self.cx.close()
         self.cx = None
         tl._sh("docker", "stop", "-t", "120", self.cname)
-        tl._sh("docker", "rm", "-f", self.cname)
+        tl.remove_container(self.cname, check=True)
         self.cname = None
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": LOCAL_IMAGE}, fh)

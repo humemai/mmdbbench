@@ -434,11 +434,11 @@ class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
             self._start(vol)
             counts = self._load_data(data_dir)
             tl._sh("docker", "stop", "-t", "120", self.cname)
-            tl._sh("docker", "rm", "-f", self.cname)
+            tl.remove_container(self.cname, check=True)
             self.cname = None
         except BaseException:
             if self.cname:
-                tl._sh("docker", "rm", "-f", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
                 self.cname = None
             tl._sh("docker", "volume", "rm", "-f", vol, check=False)
             raise

@@ -158,7 +158,7 @@ def stop(eng):
     """A clean stop (the entrypoint stops `mongot`, then `mongod`), then remove the container."""
     if getattr(eng, "cname", None):
         tl._sh("docker", "stop", "-t", "300", eng.cname, check=False)
-        tl._sh("docker", "rm", "-f", "-v", eng.cname, check=False)
+        tl.remove_container(eng.cname, check=False)
 
 
 def wait(fn, what, seconds):

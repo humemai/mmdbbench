@@ -2385,3 +2385,58 @@ def test_a_clone_helper_killed_at_its_memory_limit_reads_as_a_breach_of_the_cap(
             e.clone_failed(SimpleNamespace(returncode=code, stderr="killed"))
         row = dict(e.run_stats(), valid=False, invalid_reason="errored", outcome="error")
         assert driver.breached_cap(row) is breach
+
+
+def test_a_failed_volume_clone_removes_the_temporary_run_volume(monkeypatch):
+    import table_engines
+
+    calls = []
+    monkeypatch.setattr(table_engines, "_sh", lambda *a, **k: calls.append(list(a)) or SimpleNamespace(stdout=""))
+    e = table_engines.PostgresEngine()
+    e.run_vol = "tl_pg_run_abc"
+    with pytest.raises(RuntimeError, match="clone failed"):
+        e.clone_failed(SimpleNamespace(returncode=137, stderr="killed"))
+    assert ["docker", "volume", "rm", "-f", "tl_pg_run_abc"] in calls
+
+
+def test_every_engine_makes_its_run_volume_before_its_clone_helper_can_fail():
+    for f in sorted(glob.glob(os.path.join(TL, "table_engine*.py"))):
+        src = open(f, encoding="utf-8").read()
+        if "self.clone_failed(r)" in src:
+            assert "self.run_vol = " in src[: src.index("self.clone_failed(r)")], f
+
+
+def test_remove_container_drops_anonymous_volumes_and_takes_several_names(monkeypatch):
+    import table_engines
+
+    seen = []
+    monkeypatch.setattr(
+        table_engines.subprocess, "run", lambda argv, **k: seen.append((argv, k)) or SimpleNamespace(stdout="")
+    )
+    table_engines.remove_container("a")
+    table_engines.remove_container("b", "c", check=True)
+    assert seen[0][0] == ["docker", "rm", "-f", "-v", "a"] and seen[0][1]["check"] is False
+    assert seen[1][0] == ["docker", "rm", "-f", "-v", "b", "c"] and seen[1][1]["check"] is True
+
+
+def test_no_harness_file_removes_a_container_without_its_anonymous_volumes():
+    """#684: `docker rm -f` without `-v` leaks one anonymous volume per container. Lane code goes through `table_engines.remove_container`; the files that cannot
+    import it (the driver, the runner, the vector lane, the audits) spell `-v` themselves."""
+    import re
+
+    root = HERE
+    bad = []
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "__pycache__") and not d.startswith(".")]
+        for fn in files:
+            if not fn.endswith(".py") or fn.startswith("test_"):
+                continue
+            path = os.path.join(dirpath, fn)
+            for n, ln in enumerate(open(path, encoding="utf-8"), 1):
+                if re.search(
+                    r'"rm",\s*"-f"|"docker",\s*"rm"|\b_docker\(("rm"|run, "rm")|\bsh\("rm",\s*"-f"', ln
+                ) and not re.search(r'"-f?v"|"volume"', ln):
+                    bad.append(f"{os.path.relpath(path, root)}:{n}")
+                if "tl.remove_container" not in ln and re.search(r'tl\._sh\("docker",\s*"rm"', ln):
+                    bad.append(f"{os.path.relpath(path, root)}:{n}")
+    assert not bad, bad

@@ -189,7 +189,7 @@ class TsRedis(te.TsBase, tl.Engine):
 
     def _stop(self):
         tl._sh("docker", "stop", "-t", "300", self.cname, check=False)
-        tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+        tl.remove_container(self.cname, check=False)
 
     def _wait_rewrite(self):
         self.r.bgrewriteaof()
@@ -305,7 +305,7 @@ class TsRedis(te.TsBase, tl.Engine):
         finally:  # a failed load must not leave its container or its volume behind
             if not ok:
                 self.r = self.cx = None
-                tl._sh("docker", "rm", "-f", "-v", self.cname or "none", check=False)
+                tl.remove_container(self.cname or "none", check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
@@ -359,7 +359,7 @@ class TsRedis(te.TsBase, tl.Engine):
         finally:
             self.r = self.cx = None
             if getattr(self, "cname", None):
-                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
             if getattr(self, "run_vol", None):
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 

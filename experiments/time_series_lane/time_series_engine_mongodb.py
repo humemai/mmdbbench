@@ -249,7 +249,7 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
             shutil.rmtree(tmp, ignore_errors=True)
             if not ok:
                 self.cl = self.db = None
-                tl._sh("docker", "rm", "-f", "-v", self.cname or "none", check=False)
+                tl.remove_container(self.cname or "none", check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)

@@ -254,7 +254,7 @@ class DocSurreal(de.DocBase, tl.Engine):
         except BaseException:
             # a load that fails leaves no container and no half-loaded volume behind (the failed load of 2026-12-05 left both, 4 GB of memory held by a container nobody used)
             if getattr(self, "cname", None):
-                tl._sh("docker", "rm", "-f", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
                 self.cname = None
             tl._sh("docker", "volume", "rm", "-f", vol, check=False)
             raise
@@ -277,7 +277,7 @@ class DocSurreal(de.DocBase, tl.Engine):
         for name, fields in self.INDEXES:
             self._define_index(name, fields)
         tl._sh("docker", "stop", "-t", "120", self.cname)
-        tl._sh("docker", "rm", "-f", self.cname)
+        tl.remove_container(self.cname, check=True)
         self.cname = None
         du = tl._sh(
             "docker",
@@ -348,7 +348,7 @@ class DocSurreal(de.DocBase, tl.Engine):
         finally:
             self.cx = self.db = None
             if getattr(self, "cname", None):
-                tl._sh("docker", "rm", "-f", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
             if getattr(self, "run_vol", None):
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 

@@ -1150,7 +1150,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
         finally:
             self.es = self.cx = None
             if getattr(self, "cname", None):
-                tl._sh("docker", "rm", "-f", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
             if self.run_vol:
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 

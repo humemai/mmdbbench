@@ -215,7 +215,7 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
 
     def _stop(self):
         tl._sh("docker", "stop", "-t", "300", self.cname, check=False)
-        tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+        tl.remove_container(self.cname, check=False)
 
     def close(self):
         try:
@@ -224,7 +224,7 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
         finally:
             self.cl = self.db = self.cx = None
             if self.cname:
-                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
             if self.run_vol:
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
                 self.run_vol = None
@@ -261,7 +261,7 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
             shutil.rmtree(tmp, ignore_errors=True)
             if not ok:
                 self.cl = self.db = None
-                tl._sh("docker", "rm", "-f", "-v", self.cname or "none", check=False)
+                tl.remove_container(self.cname or "none", check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)

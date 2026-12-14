@@ -497,7 +497,7 @@ class DocPostgres(DocBase, tl.PostgresEngine):
         cx.execute("CHECKPOINT")
         cx.close()
         tl._sh("docker", "stop", "-t", "120", self.cname)
-        tl._sh("docker", "rm", "-f", self.cname)
+        tl.remove_container(self.cname, check=True)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": tl.PG_IMAGE}, fh)
         return {

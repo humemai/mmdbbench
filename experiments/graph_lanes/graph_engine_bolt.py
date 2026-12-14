@@ -188,7 +188,7 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
             self.driver = None
         if self.cname:
             _docker("stop", "-t", "120" if clean else "5", self.cname, check=False)
-            _docker("rm", "-f", self.cname, check=False)
+            tl.remove_container(self.cname, check=False)
             self.cname = None
 
     def close(self):

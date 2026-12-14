@@ -891,7 +891,7 @@ class CmComposedServed(CmComposed):
         self.rec = self.vec = self.graph = None
         if getattr(self, "cname", None):
             _docker("stop", "-t", "120", self.cname, check=False)
-            _docker("rm", "-f", self.cname, check=False)
+            tl.remove_container(self.cname, check=False)
             self.cname = None
         if volumes:
             for v in getattr(self, "run_vols", []):

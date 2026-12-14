@@ -47,7 +47,7 @@ class FakeDocker:
         return types.SimpleNamespace(returncode=0, stdout="", stderr="")
 
     def removed(self):
-        return [a for c in self.calls if c[1] == "rm" for a in c[3:]]
+        return [a for c in self.calls if c[1] == "rm" for a in c[3:] if a != "-v"]
 
 
 def test_a_container_carries_the_harness_label_and_its_owner():
@@ -106,7 +106,11 @@ def test_close_removes_the_container_even_when_the_connection_close_fails_or_ope
 def test_remove_stops_then_removes():
     fake = FakeDocker([])
     containers.remove("vector_lane-abc", run=fake)
-    assert [c[1] for c in fake.calls] == ["inspect", "stop", "rm"] and fake.calls[2][-2:] == ["-f", "vector_lane-abc"]
+    assert [c[1] for c in fake.calls] == ["inspect", "stop", "rm"] and fake.calls[2][-3:] == [
+        "-f",
+        "-v",
+        "vector_lane-abc",
+    ]
 
 
 def test_run_cell_sweeps_at_its_start_and_its_end_and_closes_the_engine_when_the_run_is_cut_short(

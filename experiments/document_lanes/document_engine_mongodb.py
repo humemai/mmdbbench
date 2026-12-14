@@ -269,7 +269,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
 
     def _stop(self):
         tl._sh("docker", "stop", "-t", "300", self.cname)
-        tl._sh("docker", "rm", "-f", "-v", self.cname)
+        tl.remove_container(self.cname, check=True)
 
     # ---------------------------------------------------------------- load
 
@@ -323,7 +323,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
             ok = True
         finally:
             if not ok:
-                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": MONGO_IMAGE}, fh)
@@ -390,7 +390,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
         finally:
             self.cl = None
             if getattr(self, "cname", None):
-                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
             if getattr(self, "run_vol", None):
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 

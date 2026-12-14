@@ -328,7 +328,7 @@ class PostgresOA(OAEngine):
         finally:
             self.cx = None
             if getattr(self._pg, "cname", None):
-                table_engines._sh("docker", "rm", "-f", self._pg.cname, check=False)
+                table_engines.remove_container(self._pg.cname, check=False)
             if getattr(self, "_vol", None):
                 table_engines._sh("docker", "volume", "rm", "-f", self._vol, check=False)
 

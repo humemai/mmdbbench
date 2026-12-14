@@ -590,7 +590,7 @@ class CmPostgres(CmBase, tl.PostgresEngine):
         self.cx.close()
         self.cx = None
         tl._sh("docker", "stop", "-t", "120", self.cname)
-        tl._sh("docker", "rm", "-f", self.cname)
+        tl.remove_container(self.cname, check=True)
         self.cname = None
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
@@ -754,7 +754,7 @@ class CmArango(DocArango):
             try:
                 self._stop()
             except Exception:  # noqa: BLE001
-                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": ARANGO_IMAGE}, fh)
         return {
@@ -1168,13 +1168,13 @@ class CmSurreal(DocSurreal):
             index_s = time.time() - t1
             rows = self.counts()
             tl._sh("docker", "stop", "-t", "120", self.cname)
-            tl._sh("docker", "rm", "-f", self.cname)
+            tl.remove_container(self.cname, check=True)
             self.cname = None
             ok = True
         finally:
             if not ok:
                 if getattr(self, "cname", None):
-                    tl._sh("docker", "rm", "-f", self.cname, check=False)
+                    tl.remove_container(self.cname, check=False)
                     self.cname = None
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         du = tl._sh(

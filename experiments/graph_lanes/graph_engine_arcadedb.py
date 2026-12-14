@@ -415,7 +415,7 @@ class GraphArcadeServer(ArcadeGraphBase):
     def _stop(self):
         if self.cname:
             self._docker("stop", "-t", "60", self.cname, check=False)
-            self._docker("rm", "-f", self.cname, check=False)
+            tl.remove_container(self.cname, check=False)
             self.cname = None
 
     def _post(self, path, body, **kw):

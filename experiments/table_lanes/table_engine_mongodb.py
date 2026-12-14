@@ -180,7 +180,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
     def _stop(self):
         if getattr(self, "cname", None):
             tl._sh("docker", "stop", "-t", "300", self.cname, check=False)
-            tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+            tl.remove_container(self.cname, check=False)
 
     # ------------------------------------------------------------ load and open
     def load(self, data_dir, store):
@@ -228,7 +228,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
                     except Exception:
                         pass
                 self.cl = self.db = None
-                tl._sh("docker", "rm", "-f", "-v", getattr(self, "cname", "none"), check=False)
+                tl.remove_container(getattr(self, "cname", "none"), check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": MONGO_IMAGE}, fh)
@@ -293,7 +293,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
             self.cl = self.db = None
             self.handles = {}
             if getattr(self, "cname", None):
-                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
             if getattr(self, "run_vol", None):
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 

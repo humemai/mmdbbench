@@ -160,7 +160,7 @@ def test_sweep_removes_only_the_orphans(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(RN.subprocess, "run", lambda cmd, **kw: removed.append(cmd) or SimpleNamespace(stdout=""))
     monkeypatch.setattr(RN.os, "getpid", lambda: 31337)
     RN.sweep_orphans(proc_root=_fake_proc(tmp_path))
-    assert removed == [["docker", "rm", "-f", "bbb222", "ccc333", "ddd444", "eee555"]]
+    assert removed == [["docker", "rm", "-f", "-v", "bbb222", "ccc333", "ddd444", "eee555"]]
     out = capsys.readouterr().out
     assert "leaving cli-live alone: it belongs to the live runner 4242" in out
     assert "aaa111" not in " ".join(removed[0])

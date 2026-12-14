@@ -162,7 +162,7 @@ class CrateEngine(tl.Engine):
     def _stop_container(self):
         if getattr(self, "cname", None):
             tl._sh("docker", "stop", "-t", "120", self.cname, check=False)
-            tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+            tl.remove_container(self.cname, check=False)
 
     # ------------------------------------------------------------ load and open
     def ddl(self, table, shards):
@@ -214,7 +214,7 @@ class CrateEngine(tl.Engine):
                     except Exception:
                         pass
                 self.cx = self.cur = None
-                tl._sh("docker", "rm", "-f", "-v", getattr(self, "cname", "none"), check=False)
+                tl.remove_container(getattr(self, "cname", "none"), check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": CRATE_IMAGE, "shards": shards, "replicas": 0}, fh)

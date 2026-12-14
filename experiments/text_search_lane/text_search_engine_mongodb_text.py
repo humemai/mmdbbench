@@ -95,7 +95,7 @@ class TextMongoText(te.TextMixin, tl.Engine):
 
     def _stop(self):
         tl._sh("docker", "stop", "-t", "300", self.cname, check=False)
-        tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+        tl.remove_container(self.cname, check=False)
 
     def open(self, store, run_dir, writable):
         if self.fresh:
@@ -150,7 +150,7 @@ class TextMongoText(te.TextMixin, tl.Engine):
         finally:
             self.cl = self.db = self.coll = self.cx = None
             if self.cname:
-                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                tl.remove_container(self.cname, check=False)
             if self.run_vol:
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
                 self.run_vol = None

@@ -160,7 +160,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
     def _stop(self):
         if self.cname:
             _sh("docker", "stop", "-t", "120", self.cname, check=False)
-            _sh("docker", "rm", "-f", "-v", self.cname, check=False)
+            tl.remove_container(self.cname, check=False)
             self.cname = None
 
     def close(self):

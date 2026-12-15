@@ -3,7 +3,7 @@
 !!! note "Status"
     This page is for the next run of MMDBBench, which is still a design ([The next design](next-design.md#36-vector-lane)). The rules of the vector lane are pre-registered in [`experiments/vector_lane/PREREG-vector-lane.md`](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md), and the harness is built and tested, but no timed pass has run and no result exists. Nothing here is a measurement.
 
-The harness lives in `experiments/vector_lane/`. It reads the published files exactly, builds one index per engine with the engine's documented defaults, searches at the engine's own smallest breadth that reaches recall@10 of 0.95 against the published ground truth, and writes one row per repetition. A second command runs the permuted two-slot parallel pass of [#195](https://github.com/humemai/mmdbbench/issues/195) and gives a verdict per cell: does a cell give the same figure beside another cell as it does alone?
+The harness lives in `experiments/vector_lane/`. It reads the published files exactly, builds one index per engine with the engine's documented defaults, searches at the engine's own smallest breadth that reaches recall@10 of 0.95 against the published ground truth, and writes one row per repetition. A second command runs the permuted whole-host parallel pass over all modalities and gives each cell a mixed-load figure with its A/A control beside it.
 
 ## Data
 
@@ -61,7 +61,7 @@ uv run --no-project --with numpy --with arcadedb-jvm \
 
 ## The study
 
-There is one study: the whole-host parallel pass (section 12 of `experiments/vector_lane/PREREG-vector-lane.md`, decided 2026-12-08). There are no solo or anchor runs. `plan` writes the schedule from a fixed seed (the 28 cells and the A/A control). The study is one shared queue (`experiments/shared_queue.py`): every cell runs until it has 5 valid runs (a cell that fails on its own 3 times is reported broken), N equal pinned workers share one memory budget, and the order is a seeded shuffle chosen by a neighbour-balance score. The cells are started through `uv run` with the dependencies of their arm. Pass the version of the ArcadeDB wheels with `--arcadedb`.
+There is one study: the whole-host parallel pass (section 12 of `experiments/vector_lane/PREREG-vector-lane.md`, decided 2026-12-08). There are no solo or anchor runs. `plan` writes the schedule from a fixed seed (the 28 cells and the A/A control). The study is one shared queue (`experiments/shared_queue.py`): every cell runs until it has 3 valid runs, 5 when the first 3 spread by more than 5 percent (a cell that fails on its own 3 times is reported broken), N equal workers share one memory budget, and the order is a seeded shuffle chosen by a neighbour-balance score. The cells are started through `uv run` with the dependencies of their arm. Pass the version of the ArcadeDB wheels with `--arcadedb`.
 
 ```bash
 cd experiments
@@ -91,4 +91,4 @@ An engine with no copy (pgvector, until a volume snapshot is built) keeps buildi
 
 ## Reading the result
 
-A cell has its mixed-load figure: the geometric mean of the median latency, the throughput and the load time over its first 5 valid runs, with the spread of the run index. There is no solo figure and no PASS or FAIL per cell. The A/A control (`duckdb_vss/sift1m` against its copy in the same queue) is PASS when the 90 percent interval of the ratio lies inside its bound `max(3 percent, exp(3.2 s) - 1)`, FAIL when the 95 percent interval lies wholly outside it, NOT-DECIDABLE when the bound is above 10 percent, and UNDECIDED otherwise. A cell that does not reach recall 0.95 or fails has no speed to show. The rules and the constants are in the pre-registration, and the tests in `experiments/test_vector_lane_*.py` hold the code to them.
+A cell has its mixed-load figure: the geometric mean of the median latency, the throughput and the load time over its first 3 valid runs (5 when the first 3 spread by more than 5 percent), with the spread of the run index. There is no solo figure and no PASS or FAIL per cell. The A/A control (`duckdb_vss/sift1m` against its copy in the same queue) is PASS when the 90 percent interval of the ratio lies inside its bound `max(3 percent, exp(3.2 s) - 1)`, FAIL when the 95 percent interval lies wholly outside it, NOT-DECIDABLE when the bound is above 10 percent, and UNDECIDED otherwise. A cell that does not reach recall 0.95 or fails has no speed to show. The rules and the constants are in the pre-registration, and the tests in `experiments/test_vector_lane_*.py` hold the code to them.

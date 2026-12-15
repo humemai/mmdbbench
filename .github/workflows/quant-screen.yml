@@ -261,7 +261,7 @@ jobs:
           set -uo pipefail
           # hashFiles() sees only the workspace, so the check for this run's tables.json is here
           [ -s "$RUNNER_TEMP/tables.json" ] || { echo "::notice::no tables.json in this run: the repeat check is skipped"; exit 0; }
-          prev=$(gh run list --workflow quant-screen.yml --branch main --event schedule --status completed --limit 5 --json databaseId --jq "[.[] | select(.databaseId != ${GITHUB_RUN_ID})][0].databaseId // empty") || prev=""
+          prev=$(gh run list --workflow quant-screen.yml --branch main --event schedule --status completed --limit 20 --json databaseId --jq "[.[] | select(.databaseId < ${GITHUB_RUN_ID})][0].databaseId // empty") || prev=""
           mkdir -p "$RUNNER_TEMP/prev"
           if [ -n "$prev" ] && gh run download "$prev" -n quant-screen-report -D "$RUNNER_TEMP/prev"; then :; else prev=""; fi
           rc=0

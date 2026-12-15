@@ -326,6 +326,26 @@ def check_op(seconds, cap_s=None):
         raise OpOverCap(f"one operation took {seconds:.0f} s, past the cap of {cap_s} s")
 
 
+@contextlib.contextmanager
+def capped_op(cap_s=None):
+    """Time one operation against the cap. A success past the cap and an exception (the client's reply-wait timeout, say) after running past the cap both
+    raise OpOverCap; an exception within the cap is raised as it is. Every operation loop that enforces the cap uses this one wrapper."""
+    cap_s = core.CAP_S if cap_s is None else cap_s
+    t0 = time.perf_counter()
+    try:
+        yield
+    except OpOverCap:
+        raise
+    except Exception as e:
+        seconds = time.perf_counter() - t0
+        if seconds > cap_s:
+            raise OpOverCap(
+                f"one operation failed after {seconds:.0f} s, past the cap of {cap_s} s ({type(e).__name__})"
+            ) from e
+        raise
+    check_op(time.perf_counter() - t0, cap_s)
+
+
 class Watchdog:
     """Writes the over-cap row and ends the process when one execution passes the cap (an engine cannot be asked to stop)."""
 
@@ -509,19 +529,15 @@ def run_oltp(eng, cell, ws, row):
         t0 = time.perf_counter()
         if w == "tpch_rf1":
             for o, lines in sets:
-                t_op = time.perf_counter()
-                with transaction(eng):
+                with capped_op(), transaction(eng):
                     eng.exec(eng.insert_sql("orders"), eng.adapt_row("orders", o))
                     if lines:
                         eng.many(eng.insert_sql("lineitem"), [eng.adapt_row("lineitem", x) for x in lines])
-                check_op(time.perf_counter() - t_op)
         else:
             for k in sets:
-                t_op = time.perf_counter()
-                with transaction(eng):
+                with capped_op(), transaction(eng):
                     eng.exec(f"DELETE FROM lineitem WHERE l_orderkey = {ph}", (k,))
                     eng.exec(f"DELETE FROM orders WHERE o_orderkey = {ph}", (k,))
-                check_op(time.perf_counter() - t_op)
         total = time.perf_counter() - t0
         after = state(eng)
         if w == "tpch_rf1":
@@ -553,15 +569,14 @@ def run_oltp(eng, cell, ws, row):
 
     all_ok = True
     for x in warm:
-        t0 = time.perf_counter()
-        all_ok &= bool(op(x))
-        check_op(time.perf_counter() - t0)
+        with capped_op():
+            all_ok &= bool(op(x))
     t_all = time.perf_counter()
     for x in timed:
         t0 = time.perf_counter()
-        all_ok &= bool(op(x))
+        with capped_op():
+            all_ok &= bool(op(x))
         dt = time.perf_counter() - t0
-        check_op(dt)
         lat.append(dt * 1000)
     wall = time.perf_counter() - t_all
     after = state(eng)

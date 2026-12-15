@@ -258,20 +258,18 @@ def replay(ops, call, acked, seed, lat, keep):
             f = data.FIELDS[arg]
             payload = data.value(key, f, ver, seed)
         t0 = perf()
-        if op == data.READ:
-            res = call[kind](key)
-        elif op == data.UPDATE:
-            call[kind](key, {f: payload})
-        elif op == data.INSERT:
-            call[kind](key, payload)
-        elif op == data.SCAN:
-            res = call[kind](key, arg)
-        else:
-            res = call[kind](key, f, payload)
+        with tcells.capped_op():  # the client's own reply wait is longer than the cap (#726): a late answer or a late failure is over cap, not a sample
+            if op == data.READ:
+                res = call[kind](key)
+            elif op == data.UPDATE:
+                call[kind](key, {f: payload})
+            elif op == data.INSERT:
+                call[kind](key, payload)
+            elif op == data.SCAN:
+                res = call[kind](key, arg)
+            else:
+                res = call[kind](key, f, payload)
         t1 = perf()
-        tcells.check_op(
-            t1 - t0
-        )  # the client's own reply wait is longer than the cap (#726): a late answer is over cap, not a sample
         if op == data.INSERT:
             acked[i] = 1
         if lat is not None:

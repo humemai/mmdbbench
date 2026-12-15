@@ -8,6 +8,7 @@ Run with `uv run --with pytest python -m pytest test_surreal_reply_timeout.py -q
 """
 
 import sys
+import time
 import types
 from pathlib import Path
 
@@ -16,6 +17,7 @@ sys.path.insert(0, str(HERE))
 for sub in ("table_lanes", "graph_lanes", "document_lanes", "key_value_lane"):
     sys.path.insert(0, str(HERE / sub))
 
+import pytest  # noqa: E402
 import surreal_common  # noqa: E402
 
 
@@ -173,6 +175,24 @@ def test_check_op_rejects_a_reply_at_310_s_and_accepts_one_at_299_s():
         table_cells.check_op(310)
 
 
+class _Clock:
+    """A perf_counter the test moves by hand: an operation 'takes' the seconds it adds."""
+
+    def __init__(self, monkeypatch):
+        self.t = 0.0
+        monkeypatch.setattr(time, "perf_counter", lambda: self.t)
+
+
+def _op(clock, seconds, fail=False):
+    def run(*_a, **_k):
+        clock.t += seconds
+        if fail:
+            raise RuntimeError("TransportTimeoutError: no reply within 330s")
+        return [(1,)]
+
+    return run
+
+
 def test_key_value_replay_does_not_accept_a_310_s_reply(monkeypatch):
     import array
 
@@ -181,14 +201,113 @@ def test_key_value_replay_does_not_accept_a_310_s_reply(monkeypatch):
     import pytest
     import table_cells
 
+    clock = _Clock(monkeypatch)
     ops = [(0, data.READ, "k", 0, 0, -1)]
     lat = {k: array.array("d") for k in data.OP_NAMES.values()}
-    seen = []
-    # perf reads in replay: t_begin, tp, t0, t1 (310 s after t0), then the final span
-    monkeypatch.setattr(kv.time, "perf_counter", iter([0.0, 0.0, 0.0, 310.0, 311.0, 312.0, 313.0]).__next__)
     with pytest.raises(table_cells.OpOverCap):
-        kv.replay(ops, {"read": lambda key: seen.append(key)}, bytearray(1), 1, lat, None)
-    assert seen == ["k"] and len(lat["read"]) == 0
+        kv.replay(ops, {"read": _op(clock, 310)}, bytearray(1), 1, lat, None)
+    assert len(lat["read"]) == 0
+
+
+@pytest.mark.parametrize("seconds,expected", [(310, "OpOverCap"), (10, "RuntimeError")])
+def test_key_value_replay_failure_after_the_cap_is_over_cap(monkeypatch, seconds, expected):
+    import array
+
+    import key_value_cells as kv
+    import key_value_data as data
+
+    clock = _Clock(monkeypatch)
+    ops = [(0, data.READ, "k", 0, 0, -1)]
+    lat = {k: array.array("d") for k in data.OP_NAMES.values()}
+    with pytest.raises(Exception) as e:
+        kv.replay(ops, {"read": _op(clock, seconds, fail=True)}, bytearray(1), 1, lat, None)
+    assert type(e.value).__name__ == expected
+
+
+class _TableEng:
+    ph = "?"
+
+    def __init__(self, op):
+        self.op = op
+
+    def fetch(self, sql, params=None):
+        if "WHERE o_orderkey" in sql:
+            return self.op()
+        return [(1, 1, 1)]
+
+
+@pytest.mark.parametrize("seconds,expected", [(310, "OpOverCap"), (10, "RuntimeError")])
+def test_table_oltp_failure_after_the_cap_is_over_cap(monkeypatch, seconds, expected):
+    import table_cells
+
+    clock = _Clock(monkeypatch)
+    eng = _TableEng(_op(clock, seconds, fail=True))
+    with pytest.raises(Exception) as e:
+        table_cells.run_oltp(eng, {"workload": "point_read"}, {"point_read": ([1], [2])}, {})
+    assert type(e.value).__name__ == expected
+
+
+def test_table_oltp_late_success_is_over_cap(monkeypatch):
+    import table_cells
+
+    clock = _Clock(monkeypatch)
+    eng = _TableEng(_op(clock, 310))
+    with pytest.raises(table_cells.OpOverCap):
+        table_cells.run_oltp(eng, {"workload": "point_read"}, {"point_read": ([1], [2])}, {})
+
+
+@pytest.mark.parametrize("seconds,expected", [(310, "OpOverCap"), (10, "RuntimeError")])
+def test_table_refresh_transaction_failure_after_the_cap_is_over_cap(monkeypatch, seconds, expected):
+    import table_cells
+
+    clock = _Clock(monkeypatch)
+
+    class Eng(_TableEng):
+        def fetch(self, sql, params=None):
+            return [(1, 1, 1)]
+
+        def exec(self, *a):
+            return _op(clock, seconds, fail=True)()
+
+        def many(self, *a):
+            pass
+
+        def insert_sql(self, t):
+            return t
+
+        def adapt_row(self, t, r):
+            return r
+
+        def begin(self):
+            pass
+
+        def commit(self):
+            pass
+
+        def rollback(self):
+            pass
+
+    monkeypatch.setattr(table_cells, "transaction", lambda eng: __import__("contextlib").nullcontext())
+    with pytest.raises(Exception) as e:
+        table_cells.run_oltp(Eng(None), {"workload": "tpch_rf1"}, {"tpch_rf1": [({}, [])]}, {})
+    assert type(e.value).__name__ == expected
+
+
+@pytest.mark.parametrize("seconds,expected", [(310, "OpOverCap"), (10, "RuntimeError")])
+def test_document_oltp_failure_after_the_cap_is_over_cap(monkeypatch, seconds, expected):
+    import document_cells as dc
+
+    clock = _Clock(monkeypatch)
+    monkeypatch.setattr(dc, "ops_of", lambda *a: ([1], [2]))
+    monkeypatch.setattr(dc, "call", lambda eng, form, wl, x: _op(clock, seconds, fail=True)())
+
+    class Eng:
+        def count(self):
+            return 0
+
+    with pytest.raises(Exception) as e:
+        dc.run_oltp(Eng(), {"workload": "D01"}, "f", {}, {}, None, "small", {})
+    assert type(e.value).__name__ == expected
 
 
 def test_a_client_over_cap_surfaces_as_over_cap_not_a_client_error():

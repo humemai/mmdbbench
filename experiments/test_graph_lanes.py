@@ -603,7 +603,7 @@ def test_the_adapter_smoke_has_a_graph_job_for_the_reference_engines():
     assert {j["lane"] for j in changed} == {"graph"}
     steps, common = adapter_ci.lane_steps("graph", "/x", "0-1", 3)
     assert [s[0] for s in steps] == ["make-synth", "check-data", "prepare"] and common[-2:] == ["--profile", "smoke"]
-    assert adapter_ci.engine_steps("graph", "sqlite") == [("load", []), ("qualify", [])]
+    assert adapter_ci.engine_steps("graph", "sqlite") == [("load", []), ("qualify", []), ("readback", [])]
 
 
 def test_run_script_and_prereg_exist():

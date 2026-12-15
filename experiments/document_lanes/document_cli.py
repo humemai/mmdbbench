@@ -26,7 +26,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
-for p_ in (HERE, TL):
+EXP = os.path.dirname(HERE)
+for p_ in (HERE, TL, EXP):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
@@ -37,6 +38,7 @@ import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
 import table_engines as tengines  # noqa: E402
+import bounded_class as bc  # noqa: E402
 
 
 def setup():
@@ -174,6 +176,21 @@ def cmd_capabilities(a):
     for k, v in caps.items():
         print(a.backend, k, v["status"], (v.get("statement") or v.get("error") or "")[:90])
     return 0
+
+
+def cmd_readback(a):
+    """Untimed: the class applied at open and read back from the running engine on the loaded store, at `bounded` and, where the engine has a check cell, at `strict` (#329). Writes
+    `durability_readback_<backend>.json`; exit 1 when a class read back differs from the class applied."""
+    os.makedirs(a.work, exist_ok=True)
+    classes = [tengines.CLASS_BOUNDED] + ([tengines.CLASS_STRICT] if ENGINES[a.backend].has_check_cell() else [])
+    return bc.readback_classes(
+        p(a.work, f"durability_readback_{a.backend}.json"),
+        classes,
+        lambda cls: make_engine(a.backend, a, cls),
+        lambda eng, run_dir: eng.open(p(a.work, "store", a.backend), run_dir, True),
+        lambda cls: p(a.work, "run", f"readback-{a.backend}-{cls}"),
+        a.only_class,
+    )
 
 
 def cmd_durability(a):
@@ -526,6 +543,11 @@ def parser():
     common(s)
     s.add_argument("--backend", required=True, choices=list(de.ENGINES))
     s.set_defaults(f=cmd_capabilities)
+    s = sub.add_parser("readback")
+    common(s)
+    s.add_argument("--backend", required=True, choices=list(de.ENGINES))
+    s.add_argument("--only-class", default="", choices=["", "bounded", "strict"])
+    s.set_defaults(f=cmd_readback)
     s = sub.add_parser("durability")
     s.add_argument("--work", required=True)
     s.add_argument("--backend", required=True, choices=list(de.ENGINES))

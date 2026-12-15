@@ -26,10 +26,12 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
-for p_ in (HERE, TL):
+EXP = os.path.dirname(HERE)
+for p_ in (HERE, TL, EXP):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import bounded_class as bc  # noqa: E402
 import key_value_cells as kc  # noqa: E402
 import key_value_data as data  # noqa: E402
 import key_value_durability as kd  # noqa: E402
@@ -246,6 +248,20 @@ def cmd_qualify(a):
     eng.close()
     shutil.rmtree(run_dir, ignore_errors=True)
     return 0
+
+
+def cmd_readback(a):
+    """Untimed: the class applied at open and read back from the running engine on the loaded store, at every class the engine has a cell for (`bounded`, and `strict` where it
+    has a check cell; #334). Writes `durability_readback_<backend>.json`; exit 1 when a class read back differs from the class applied."""
+    require_loaded(a, a.backend)
+    return bc.readback_classes(
+        p(a.work, f"durability_readback_{a.backend}.json"),
+        kd.classes_of(a.backend),
+        lambda cls: make_engine(a.backend, a, cls),
+        lambda eng, run_dir: eng.open(p(a.work, "store", a.backend), run_dir, True),
+        lambda cls: p(a.work, "run", f"readback-{a.backend}-{cls}"),
+        a.only_class,
+    )
 
 
 def cmd_run_one(a):
@@ -679,6 +695,11 @@ def parser():
     common(s)
     backend(s)
     s.set_defaults(f=cmd_qualify)
+    s = sub.add_parser("readback")
+    common(s)
+    backend(s)
+    s.add_argument("--only-class", default="", choices=["", *kd.CLASSES])
+    s.set_defaults(f=cmd_readback)
     s = sub.add_parser("run-one")
     common(s)
     s.add_argument("--cell-json", required=True)

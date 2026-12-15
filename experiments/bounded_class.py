@@ -13,6 +13,7 @@ equal in durability: the class is comparable, not identical.
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -395,3 +396,45 @@ def count_sync_calls(child_code, commits, workdir, cpus="14,15"):
         "counts": summ["commits"]["counts"],
         "tracer": "strace -f (experiments/durability_audit/audit.py parser)",
     }
+
+
+def readback_classes(path, classes, make, open_engine, run_dir_of, only_class=""):
+    """Untimed read-back of the classes of one engine, shared by the lane kits (#328 and #332 did it first): for each class the engine is built in it, opened with
+    `open_engine(engine, run_dir)`, and asked for the setting it runs with (`settings_ok`: the setting read back from the running engine against the one the class asks, and
+    `durability_fields`, the fields a write row carries). Writes `path` as {class: {applied, settings_ok, differs, row_fields}}. An engine that cannot be opened, or whose read-back
+    cannot be taken, is a record with `settings_ok` false and its error. `only_class` reads one class and merges it into the file (an engine whose class is a process argument,
+    such as ArcadeDB's JVM, reads one class per process). Returns 1 when any class read back differs from the class applied."""
+    out = json.load(open(path)) if only_class and os.path.exists(path) else {}
+    bad_any = False
+    for cls in [c for c in classes if not only_class or c == only_class]:
+        run_dir = run_dir_of(cls)
+        eng = make(cls)
+        try:
+            open_engine(eng, run_dir)
+            ok, bad = eng.settings_ok()
+            fields = eng.durability_fields()
+            out[cls] = {"applied": eng.durability, "settings_ok": bool(ok), "differs": bad, "row_fields": fields}
+        except Exception as e:  # noqa: BLE001
+            out[cls] = {
+                "applied": cls,
+                "settings_ok": False,
+                "differs": {"error": f"{type(e).__name__}: {e}"[:400]},
+                "row_fields": {},
+            }
+        finally:
+            try:
+                eng.close()
+            except Exception:  # noqa: BLE001
+                pass
+            shutil.rmtree(run_dir, ignore_errors=True)
+        r = out[cls]
+        bad_any = bad_any or not r["settings_ok"] or r["applied"] != cls
+        print(
+            "readback",
+            cls,
+            "ok" if r["settings_ok"] else f"DIFFER {r['differs']}",
+            r["row_fields"].get("durability_readback"),
+        )
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    json.dump(out, open(path, "w"), indent=1, default=str)
+    return 1 if bad_any else 0

@@ -407,7 +407,7 @@ def lane_steps(lane, work, cpus, mem_gb):
 def engine_steps(lane, backend):
     """(step, extra arguments) in order. The text lane loads and qualifies each engine in both configurations on both datasets and reads the class settings back once."""
     if lane == "document":
-        return [(st, []) for st in ("load", "qualify", "capabilities")]
+        return [(st, []) for st in ("load", "qualify", "capabilities")] + readback_steps(lane, backend)
     if lane == "table":
         if getattr(
             registry(lane).get(backend), "JAVA", ""
@@ -424,7 +424,12 @@ def engine_steps(lane, backend):
         ):  # a class with a transaction: a failure inside read_modify_write leaves no partial write (#547)
             steps.append(("txncheck", []))
         return steps
-    if lane in ("time_series", "graph", "cross_model"):
+    if lane == "graph":
+        return [(st, []) for st in ("load", "qualify")] + readback_steps(lane, backend)
+    if lane in (
+        "time_series",
+        "cross_model",
+    ):  # `qualify` reads both classes back itself and exits 1 when one differs (`durability_record`)
         return [(st, []) for st in ("load", "qualify")]
     if lane == "text_search":
         out = []
@@ -435,7 +440,15 @@ def engine_steps(lane, backend):
                     for st in (("load", "qualify", "capabilities") if ds == "nq" else ("load", "qualify"))
                 ]
         return out + [("readback", ["--config", "aligned", "--dataset", "nq"])]
-    return [(st, []) for st in ("load", "integrity", "qualify")]
+    return [(st, []) for st in ("load", "integrity", "qualify")] + readback_steps(lane, backend)
+
+
+def readback_steps(lane, backend):
+    """The read-back of the class at `bounded` and, where the engine has a check cell, at `strict` (`bounded_class.readback_classes`). An engine whose class is a JVM argument of the
+    process (`JAVA`) reads one class per process."""
+    if getattr(registry(lane).get(backend), "JAVA", ""):
+        return [("readback", ["--only-class", c]) for c in ("bounded", "strict")]
+    return [("readback", [])]
 
 
 def remove_run_containers(volumes=False):
@@ -467,6 +480,48 @@ def read_json_files(study, prefix):
             for k, v in json.load(open(os.path.join(study, fn))).items():
                 out[f"{k} [{tail}]" if tail else k] = v
     return out
+
+
+READBACK_LANES = ("document", "graph", "key_value", "time_series", "cross_model")
+
+
+def read_readback(study, backend):
+    """The classes of an engine that were read back, {class: record}: `durability_readback_<engine>.json` (the `readback` step) and `durability_<engine>.json` (what the time series
+    and cross-model `qualify` writes, where each record has the setting read back and the sync count of its class)."""
+    out = {}
+    for fn in (f"durability_{backend}.json", f"durability_readback_{backend}.json"):
+        fp = os.path.join(study, fn)
+        if os.path.exists(fp):
+            out.update(
+                {k: v for k, v in json.load(open(fp)).items() if isinstance(v, dict) and k in ("bounded", "strict")}
+            )
+    return out
+
+
+def judge_readback(records):
+    """The problems of the class read-back of one engine (#329 to #335). The class `bounded` must be read back, and `strict` too unless the engine is flagged (`stricter` or `class
+    unreachable`: it has only its one cell). A class passes when the setting read back from the running engine equals the one the class asks (`settings_ok`), the engine was
+    opened in the class that was applied, and the row fields carry a read-back that was taken (an engine flagged `stricter` has no setting to read, so its read-back may be empty, never missing or an error)."""
+    problems = []
+    if not records:
+        return ["no class was read back (no durability read-back file)"]
+    if "bounded" not in records:
+        problems.append("the class bounded was not read back")
+    else:
+        rf = records["bounded"].get("row_fields") or {}
+        if not (rf.get("durability_flag") or rf.get("class_flag")) and "strict" not in records:
+            problems.append("the check class strict was not read back (the engine has a check cell)")
+    for cls, r in sorted(records.items()):
+        rf = r.get("row_fields") or {}
+        back = rf.get("durability_readback")
+        applied = r.get("applied") or rf.get("durability_class_engine") or rf.get("durability_class")
+        if r.get("settings_ok") is not True:
+            problems.append(f"{cls}: the setting read back differs from the class applied: {r.get('differs')}")
+        elif applied != cls:
+            problems.append(f"{cls}: the engine ran in class {applied}, not the class applied")
+        elif back is None or "error" in back or (not back and not (rf.get("durability_flag") or rf.get("class_flag"))):
+            problems.append(f"{cls}: the setting was not read back onto the row: {back}")
+    return problems
 
 
 def read_forms(study, backend):
@@ -846,6 +901,8 @@ def run_job(lane, backends, work, expected, cpus, mem_gb):
             forms, caps = read_forms(study, b), read_caps(study, b)
             more, declared = judge(forms, caps, TABLE_DECLARED if lane == "table" else (DECLARED,))
             problems += more
+            if lane in READBACK_LANES:
+                problems += [f"class read-back: {x}" for x in judge_readback(read_readback(study, b))]
             summary.append(summary_md(lane, b, forms, caps, problems, declared, time.time() - t_b))
             failures += [f"{b}: {x}" for x in problems]
     if lane == "table":

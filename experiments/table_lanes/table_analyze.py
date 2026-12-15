@@ -110,7 +110,9 @@ def verdicts(rows, classes=None, rule=None):
         names = sorted({m for r in first for m in r["metrics"]})
         fig = vv.cell_figure(first, index=_table_index, metrics=names, log_of=_table_log)
         fig["n_valid"] = len(rs)
-        fig["runs_used"] = [r.get("queue_job") or r.get("job") for r in first]
+        fig["runs_used"] = [
+            r.get("run_id") or r.get("queue_job") or r.get("job") for r in first
+        ]  # the runs themselves: a restart reuses a queue job (#733)
         fig["short"] = len(rs) < sq.runs_owed(
             [core.run_figure(r) for r in rs], rule
         )  # 3 runs, 5 when the first 3 spread (#689)

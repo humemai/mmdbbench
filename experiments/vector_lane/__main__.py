@@ -564,8 +564,8 @@ def cmd_verdict(a):
         fig = verdict.cell_figure(runs)
         fig["n_valid"] = len(valid.get(cid, []))
         fig["runs_used"] = [
-            r.get("job") for r in runs
-        ]  # the runs the figure is read from; the others stay in rows.jsonl
+            r.get("exec_id") or r.get("job") for r in runs
+        ]  # the executions the figure is read from (a restart reuses a job id, #733); the others stay in rows.jsonl
         fig["attempts"] = attempts.get(cid, 0) + dnf.get(cid, 0)
         fig["did_not_finish"] = dnf.get(cid, 0)
         fig["outcomes"] = sorted({r.get("outcome") for r in runs})

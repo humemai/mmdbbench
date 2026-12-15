@@ -212,7 +212,7 @@ def test_verdict_reads_top_up_jobs_from_the_logged_records(tmp_path, capsys):
     assert out["cells"]["pgvector/wiki768"]["n"] == 5 and out["pass"]["broken"] == {"x/y": ["a", "b", "c"]}
 
 
-def _cell_runs_verdict(tmp_path, capsys, factors):
+def _cell_runs_verdict(tmp_path, capsys, factors, exec_ids=False):
     """The verdict of one cell whose valid runs finish in the order of `factors` (the run figure is p50 times the factor), under the saved rule 3 runs, 5 on a spread over 5 percent."""
     from vector_lane import __main__ as cli
 
@@ -226,6 +226,7 @@ def _cell_runs_verdict(tmp_path, capsys, factors):
             "rep": 1,
             "role": "data",
             "job": j,
+            **({"exec_id": f"x-{j}"} if exec_ids else {}),
             "outcome": "reached",
             "p50_ms": 2.0 * f,
             "qps": 500.0 / f,
@@ -237,7 +238,15 @@ def _cell_runs_verdict(tmp_path, capsys, factors):
         for j, f in zip(ids, factors)
     ]
     plog = [
-        {"job": j, "cell": cell, "busy_fraction": 1.0, "foreign_busy_cores": 0.0, "start": 0.0, "end": 10.0 + i}
+        {
+            "job": j,
+            **({"exec_id": f"x-{j}"} if exec_ids else {}),
+            "cell": cell,
+            "busy_fraction": 1.0,
+            "foreign_busy_cores": 0.0,
+            "start": 0.0,
+            "end": 10.0 + i,
+        }
         for i, j in enumerate(ids)
     ]
     (tmp_path / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
@@ -261,6 +270,12 @@ def test_a_figure_uses_exactly_the_first_3_runs_when_they_spread_by_at_most_5_pe
     """#731: the first 3 valid runs spread by 2 percent and a 4th valid run finished after them (a spare): the figure is over 3 and names them."""
     c = _cell_runs_verdict(tmp_path, capsys, [1.00, 1.01, 1.02, 3.0])
     assert c["n"] == 3 and c["n_valid"] == 4 and c["runs_used"] == ["q0", "q1", "q2"]
+
+
+def test_runs_used_names_the_executions_when_the_rows_carry_them(tmp_path, capsys):
+    """#733: a restart of a pass gives a job id again, so runs_used names the execution (`exec_id`) when the row has one."""
+    c = _cell_runs_verdict(tmp_path, capsys, [1.00, 1.01, 1.02, 3.0], exec_ids=True)
+    assert c["runs_used"] == ["x-q0", "x-q1", "x-q2"]
 
 
 def test_a_figure_uses_the_first_5_runs_when_the_first_3_spread_by_more_than_5_percent(tmp_path, capsys):

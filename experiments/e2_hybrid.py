@@ -726,17 +726,15 @@ class SurrealE2:
     # and ingest figures keep their meaning). A pending HNSW compaction can still be running, and
     # would land in the first measured search (#566), so the driver calls this AFTER it stops the
     # build timer and before the first search: the wait is in no timed figure, and its evidence goes
-    # on the row in the same `settle_*` fields the served arm writes. Bounded, so a probe that never
-    # drains ends in a recorded timeout instead of a hang.
+    # on the row in the same `settle_*` fields the served arm writes. Bounded: a probe that never
+    # drains raises like the served arm does: searches on an index that never settled would be
+    # measured against a moving target, so the cell fails instead of publishing them.
     SETTLE_AFTER_BUILD_DEADLINE_S = 600
 
     def settle_after_build(self):
         if self.SETTLE_HNSW:
             return  # the served arm settled inside build(), in its index timer
-        try:
-            self._settle(deadline_s=self.SETTLE_AFTER_BUILD_DEADLINE_S)
-        except RuntimeError as e:
-            self.settle = {"settle_timeout_s": self.SETTLE_AFTER_BUILD_DEADLINE_S, "settle_error": str(e)}
+        self._settle(deadline_s=self.SETTLE_AFTER_BUILD_DEADLINE_S)
 
     def _settle(self, deadline_s=None):
         self.settle = surreal_common.await_hnsw_settled(

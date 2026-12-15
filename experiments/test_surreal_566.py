@@ -151,7 +151,7 @@ def test_embedded_build_does_not_settle_and_settle_after_build_does(e2, monkeypa
     assert a.settle == evidence
 
 
-def test_embedded_settle_is_bounded_and_a_timeout_is_recorded(e2, monkeypatch):
+def test_embedded_settle_is_bounded_and_a_timeout_fails_the_cell(e2, monkeypatch):
     seen = {}
 
     def never(db, table, field, dim, deadline_s=None, **kw):
@@ -161,10 +161,9 @@ def test_embedded_settle_is_bounded_and_a_timeout_is_recorded(e2, monkeypatch):
     monkeypatch.setattr(surreal_common, "await_hnsw_settled", never)
     a = object.__new__(e2.SurrealE2)
     a.db = FakeEmbeddedDb()
-    a.settle_after_build()
+    with pytest.raises(RuntimeError, match="did not settle"):
+        a.settle_after_build()
     assert seen["deadline_s"] == e2.SurrealE2.SETTLE_AFTER_BUILD_DEADLINE_S
-    assert a.settle["settle_timeout_s"] == seen["deadline_s"]
-    assert "did not settle" in a.settle["settle_error"]
 
 
 def test_driver_settles_after_the_build_timer_and_before_the_first_search():

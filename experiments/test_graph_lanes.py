@@ -442,6 +442,17 @@ def test_the_reset_unlinks_a_symlink_and_leaves_its_target(tmp_path):
     assert (outside / "keep.txt").read_text() == "x"  # the target was not followed
 
 
+def test_smoke_refuses_a_symlink_as_its_work_folder(tmp_path, lanes):
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "keep.txt").write_text("x")
+    link = tmp_path / "smoke"
+    link.symlink_to(target, target_is_directory=True)
+    ns = graph_cli.parser().parse_args(["smoke", "--work", str(link) + "/", "--backends", "sqlite"])
+    assert ns.f(ns) == 1
+    assert os.listdir(target) == ["keep.txt"] and link.is_symlink()  # nothing was deleted or created
+
+
 def test_smoke_refuses_to_reset_while_a_qualify_holds_the_lock(tmp_path, lanes):
     work = tmp_path / "smoke"
     (work / "study").mkdir(parents=True)

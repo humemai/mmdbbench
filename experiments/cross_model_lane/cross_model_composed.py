@@ -491,13 +491,17 @@ class CmComposed(tl.Engine):
 
     def run_stats(self):
         glue = max(self.clock.total - self.clock.inside, 0.0)
-        return {
+        out = {
             "glue_s": glue,
             "op_s": self.clock.total,
             "glue_share": (glue / self.clock.total) if self.clock.total else None,
-            # every row says which class it ran in, read cells too (#723)
-            **self.durability_fields(),
         }
+        try:  # every row says which class it ran in, read cells too (#723); a member that cannot answer its version call must not take the glue fields with it
+            out.update(self.durability_fields())
+        except Exception as e:  # noqa: BLE001
+            out["durability_class_engine"] = self.durability
+            out["durability_readback"] = {"error": f"{type(e).__name__}: {e}"[:200]}
+        return out
 
     def index_plan(self):
         return [

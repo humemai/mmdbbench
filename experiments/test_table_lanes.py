@@ -1783,6 +1783,19 @@ def test_a_postgres_store_loaded_on_another_image_is_refused_before_it_is_cloned
     assert calls == []
 
 
+def test_a_store_image_is_compared_by_digest_not_by_registry_spelling(tmp_path):
+    """The same digest under another registry prefix opens (CodeRabbit on #641); another digest, no digest on one side, or no record is refused."""
+    d = "a" * 64
+    (tmp_path / "store.json").write_text(json.dumps({"volume": "v", "image": f"docker.io/library/postgres@sha256:{d}"}))
+    assert engines.check_store_image(str(tmp_path), f"postgres@sha256:{d}")["volume"] == "v"
+    for expected in (f"postgres@sha256:{'b' * 64}", "postgres:19.0"):
+        with pytest.raises(RuntimeError, match="reload the store"):
+            engines.check_store_image(str(tmp_path), expected)
+    (tmp_path / "store.json").write_text(json.dumps({"volume": "v"}))
+    with pytest.raises(RuntimeError, match="reload the store"):
+        engines.check_store_image(str(tmp_path), f"postgres@sha256:{d}")
+
+
 def test_the_arcadedb_flag_follows_the_class_and_the_setting_is_read_from_the_opened_database():
     import bench_common
 

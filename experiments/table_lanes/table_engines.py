@@ -485,6 +485,17 @@ class DuckDBEngine(Engine):
 # ---------------------------------------------------------------- PostgreSQL (container)
 
 
+def _same_image(recorded, expected):
+    """Two references name the same image when they carry the same immutable digest, whatever registry prefix or repository spelling they use
+    (`postgres@sha256:D` and `docker.io/library/postgres@sha256:D`); a reference without a digest is compared as a whole string."""
+    import re
+
+    digests = [re.search(r"@(sha256:[0-9a-f]{64})$", ref) for ref in (recorded, expected)]
+    if all(digests):
+        return digests[0].group(1) == digests[1].group(1)
+    return recorded == expected
+
+
 def check_store_image(store, expected):
     """Refuse a golden store that was loaded on another image than the pin (humemai/mmdbbench#636).
 
@@ -495,7 +506,7 @@ def check_store_image(store, expected):
     with open(os.path.join(store, "store.json")) as fh:
         meta = json.load(fh)
     recorded = meta.get("image")
-    if recorded != expected:
+    if not recorded or not _same_image(recorded, expected):
         raise RuntimeError(
             f"the store {store} was loaded on {recorded or 'an image it does not record'}, the pin is {expected}: "
             "reload the store (a PostgreSQL volume is not opened by another image)"

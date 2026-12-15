@@ -244,6 +244,8 @@ def execute(cell, eng, store, run_dir, forms, params, golden, claim_cpus, emit):
 
 
 CAPPED_EXIT = 3  # exit code of a qualify process ended at the cap
+NO_CHECKPOINT_EXIT = 4  # the cap fired but its checkpoint is not confirmed: the caller must not restart
+CHECKPOINT_WRITTEN = threading.Event()  # set by the cap callback once the checkpoint is on disk
 CAP_GRACE_S = 5  # how long the main thread waits for a cap callback that has started
 
 
@@ -273,8 +275,8 @@ def qualify_query(eng, q, params, golden, classify, cap_s=core.CAP_S, on_cap=Non
                 if not gate.acquire(
                     blocking=False
                 ):  # the cap won and is ending the process; a callback that does not finish in time is ended here
-                    threading.Event().wait(CAP_GRACE_S)
-                    os._exit(CAPPED_EXIT)
+                    confirmed = CHECKPOINT_WRITTEN.wait(CAP_GRACE_S)
+                    os._exit(CAPPED_EXIT if confirmed else NO_CHECKPOINT_EXIT)
 
             with tcells.Watchdog(cap_s, fire):
                 try:

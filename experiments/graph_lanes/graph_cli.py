@@ -25,6 +25,7 @@ import json
 import multiprocessing
 import os
 import shutil
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -189,7 +190,12 @@ def stub_form(eng_cls, q):
 QUALIFY_CAPPED = (
     gc.CAPPED_EXIT
 )  # exit code of the qualify child that wrote an over-cap form (the table lanes' `os._exit(3)`)
-QUALIFY_NO_CHECKPOINT = 4  # the child could not write that checkpoint: not restarted
+QUALIFY_NO_CHECKPOINT = gc.NO_CHECKPOINT_EXIT  # the child could not confirm that checkpoint: not restarted
+
+QUALIFY_CODES = {
+    1: "the store's settings differ from the registration (or the child failed)",
+    QUALIFY_NO_CHECKPOINT: "a form passed the cap and the checkpoint was not confirmed, so qualify was not restarted",
+}
 
 
 def classify(eng):
@@ -201,6 +207,9 @@ def cmd_qualify(a):
     ends the child (an embedded engine's query runs on the calling thread and cannot be stopped), and the loop starts a new child, which reopens the engine
     (`open` and `settings_ok` must accept the store the killed form left) and goes on with the next form."""
     ctx = multiprocessing.get_context("fork")  # this process opens no engine; the child does
+    _release_killed(
+        a
+    )  # a record left by an interrupted parent: its resources go before the first child can overwrite the record
     while True:
         child = ctx.Process(target=_qualify_child, args=(a,))
         child.start()
@@ -237,9 +246,15 @@ def _resources_path(a):
     return p(a.work, f"qualify_resources_{a.backend}.json")
 
 
+def _gone(kind, name):
+    """True when docker no longer knows the container or volume (the adapters' `close` ignores a failed removal, so the parent checks)."""
+    return subprocess.run(["docker", kind, "inspect", name], capture_output=True).returncode != 0
+
+
 def _release_killed(a):
     """A killed child skipped the adapter's `close`: its container and run volume stay. The child wrote their names right after `open`; the parent gives
-    them to a fresh adapter object and calls the adapter's own `close`, before the next child starts."""
+    them to a fresh adapter object and calls the adapter's own `close`, before the next child starts. The record is deleted only when docker confirms
+    that nothing it names is left; otherwise it stays and this fails loudly."""
     rpath = _resources_path(a)
     if not os.path.exists(rpath):
         return
@@ -247,11 +262,19 @@ def _release_killed(a):
     eng = make_engine(a.backend, a)
     for k, v in names.items():
         setattr(eng, k, v)
+    err = None
     try:
         eng.close()
     except Exception as e:
-        print(
-            a.backend, "cleanup of the killed child's resources failed:", f"{type(e).__name__}: {e}"[:300], flush=True
+        err = f"{type(e).__name__}: {e}"[:300]
+    left = [
+        n
+        for k, kind in (("cname", "container"), ("volume", "volume"), ("run_vol", "volume"))
+        if (n := names.get(k)) and not _gone(kind, n)
+    ]
+    if err or left:
+        raise RuntimeError(
+            f"{a.backend}: cleanup of the killed child's resources is not confirmed ({err or 'still present: ' + ', '.join(left)}); the record {rpath} is kept"
         )
     os.remove(rpath)
 
@@ -285,12 +308,13 @@ def _qualify_once(a):
             continue
 
         def on_cap(tried, q=q):
-            code = QUALIFY_CAPPED
+            code = QUALIFY_NO_CHECKPOINT
             try:
                 _write_json(ppath, {q: tried})
-            except BaseException:
-                code = QUALIFY_NO_CHECKPOINT
-            os._exit(code)  # nothing here may block: the parent prints the diagnostic from the checkpoint
+                gc.CHECKPOINT_WRITTEN.set()
+                code = QUALIFY_CAPPED
+            finally:
+                os._exit(code)  # nothing here may block: the parent prints the diagnostic from the checkpoint
 
         forms[q] = gc.qualify_query(eng, q, params, golden, classify(eng), cap_s, on_cap, partial.get(q, ()))
         _write_json(fpath, forms)
@@ -513,11 +537,15 @@ def cmd_smoke(a):
         if getattr(ENGINES[b], "STUB", False):
             continue
         sub.backend = b
+        rc = 0
         try:
             cmd_load(sub)
-            cmd_qualify(sub)
+            rc = cmd_qualify(sub)
         except Exception as e:
             print(f"{b}: {type(e).__name__}: {str(e)[:300]}")
+        if rc:  # a status, not an exception: the solo pass would run on incomplete forms
+            print(f"{b}: qualify stopped with code {rc}: {QUALIFY_CODES.get(rc, 'failed')}")
+            return 1
     cmd_solo(sub)
     table = outcome_table(core.read_rows(p(sub.work, "rows.jsonl")), backends)
     open(p(sub.work, "smoke_outcomes.md"), "w").write(table + "\n")

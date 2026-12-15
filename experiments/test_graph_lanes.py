@@ -293,7 +293,8 @@ def test_a_cap_that_fires_after_the_form_returned_does_nothing(root, prepared, t
     assert f["outcome"] == "answered" and fired == []
 
 
-def test_a_stuck_cap_callback_does_not_hang_the_form_end(root, prepared, tmp_path, lanes, monkeypatch):
+@pytest.mark.parametrize("confirmed,code", [(False, gc.NO_CHECKPOINT_EXIT), (True, gc.CAPPED_EXIT)])
+def test_a_stuck_cap_callback_does_not_hang_the_form_end(root, prepared, tmp_path, lanes, monkeypatch, confirmed, code):
     """The cap callback started but blocks (a full pipe, say) while the form returns: the main thread waits a short grace and ends with the cap code."""
     import threading
 
@@ -306,7 +307,11 @@ def test_a_stuck_cap_callback_does_not_hang_the_form_end(root, prepared, tmp_pat
     eng.open(os.path.join(work, "store", "sqlite"), str(tmp_path / "run"), False)
     started, exits = threading.Event(), []
 
+    monkeypatch.setattr(gc, "CHECKPOINT_WRITTEN", threading.Event())
+
     def stuck(tried):
+        if confirmed:
+            gc.CHECKPOINT_WRITTEN.set()  # the checkpoint is on disk, only the exit stalls
         started.set()
         threading.Event().wait(30)
 
@@ -334,7 +339,22 @@ def test_a_stuck_cap_callback_does_not_hang_the_form_end(root, prepared, tmp_pat
     with pytest.raises(Ended):
         gc.qualify_query(eng, "G01", params, golden, graph_cli.classify(eng), 1, stuck)
     eng.close()
-    assert exits == [gc.CAPPED_EXIT]
+    assert exits == [code]  # 3 (restart) only for a confirmed checkpoint, 4 (stop) otherwise
+
+
+def test_a_resource_record_is_deleted_only_when_the_removal_is_confirmed(root, tmp_path, lanes, monkeypatch):
+    work = str(tmp_path / "study")
+    a = args(root, work)
+    os.makedirs(work)
+    rpath = graph_cli._resources_path(a)
+    json.dump({"cname": "gl-x", "run_vol": "gl_y"}, open(rpath, "w"))
+    monkeypatch.setattr(graph_cli, "_gone", lambda kind, name: False)  # docker still knows them
+    with pytest.raises(RuntimeError, match="not confirmed"):
+        graph_cli._release_killed(a)
+    assert os.path.exists(rpath)  # kept
+    monkeypatch.setattr(graph_cli, "_gone", lambda kind, name: True)
+    graph_cli._release_killed(a)
+    assert not os.path.exists(rpath)
 
 
 def test_the_lines_of_the_qualify_child_reach_a_pipe(root, tmp_path, lanes):

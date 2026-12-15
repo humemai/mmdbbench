@@ -308,6 +308,22 @@ def test_the_parent_ends_a_form_the_in_child_timer_cannot_stop(root, tmp_path, l
     )  # no record is left to end a later child
 
 
+def test_the_parent_reads_the_record_only_once_the_child_is_stopped():
+    """SIGSTOP is delivered asynchronously: `_wait_stopped` returns only once the child is in the stopped state, and False for a child that ended."""
+    import signal
+    import subprocess
+
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        os.kill(child.pid, signal.SIGSTOP)
+        assert graph_cli._wait_stopped(child.pid)
+        os.kill(child.pid, signal.SIGCONT)
+    finally:
+        child.kill()
+        child.wait()
+    assert not graph_cli._wait_stopped(child.pid, timeout_s=0.5)  # reaped: no process left to stop
+
+
 def test_a_stale_running_record_does_not_end_a_new_child(root, tmp_path, lanes):
     work = str(tmp_path / "study")
     a = args(root, work)

@@ -287,9 +287,28 @@ def _read_running(a):
 def _over_cap_form(a, cap_s):
     """The record of the form the child runs, when it has run longer than the cap plus the grace of the in-child timer; else None."""
     rec = _read_running(a)
-    if rec and time.time() - rec["start"] > cap_s + gc.CAP_GRACE_S:
+    if (
+        rec and time.monotonic() - rec["start"] > cap_s + gc.CAP_GRACE_S
+    ):  # the monotonic clock is the same for parent and child, and a wall-clock step cannot end a form early
         return rec
     return None
+
+
+def _wait_stopped(pid, timeout_s=5.0):
+    """True once the process is in the stopped state (SIGSTOP is delivered asynchronously); False when it ended first or did not stop in time."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        try:
+            with open(f"/proc/{pid}/stat") as fh:
+                state = fh.read().rpartition(")")[2].split()[0]
+        except (FileNotFoundError, ProcessLookupError, IndexError):
+            return False
+        if state in ("T", "t"):
+            return True
+        if state in ("Z", "X"):
+            return False
+        time.sleep(0.01)
+    return False
 
 
 def _kill_over_cap(a, cap_s, child, ppath):
@@ -298,7 +317,17 @@ def _kill_over_cap(a, cap_s, child, ppath):
     the partial is written as the child's callback would write it. Returns False when that form had ended. A child that was already ending at the cap (exit
     code 3) wrote the partial itself and the parent writes nothing."""
     os.kill(child.pid, signal.SIGSTOP)
-    rec = _over_cap_form(a, cap_s)
+    if not _wait_stopped(
+        child.pid
+    ):  # the child ended on its own meanwhile (the join loop reads its exit), or did not stop: it goes on
+        try:
+            os.kill(child.pid, signal.SIGCONT)
+        except ProcessLookupError:
+            pass
+        return False
+    rec = _over_cap_form(
+        a, cap_s
+    )  # read only once the child is stopped, so a form cannot end between this read and the kill
     if not rec:
         os.kill(child.pid, signal.SIGCONT)
         return False
@@ -432,7 +461,7 @@ def _qualify_once(a):
             if form is None:
                 _remove_running(a)
             else:  # the parent ends the child when this form runs past the cap and the thread timer could not
-                _write_json(_running_path(a), {"q": q, "form": form, "tried": tried, "start": time.time()})
+                _write_json(_running_path(a), {"q": q, "form": form, "tried": tried, "start": time.monotonic()})
 
         forms[q] = gc.qualify_query(eng, q, params, golden, classify(eng), cap_s, on_cap, partial.get(q, ()), track)
         _write_json(fpath, forms)

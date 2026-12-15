@@ -198,7 +198,9 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         deadline = time.time() + 180
         while True:
             try:
-                self.cx = surreal_common.served_client(url=f"ws://127.0.0.1:{port}/rpc", ns=NS, db=DBNAME)
+                self.cx = surreal_common.served_client(
+                    url=f"ws://127.0.0.1:{port}/rpc", ns=NS, db=DBNAME, reply_timeout_s=surreal_common.REPLY_TIMEOUT_S
+                )
                 break
             except Exception:
                 state = tl._sh("docker", "inspect", "-f", "{{.State.Running}}", cname, check=False).stdout.strip()

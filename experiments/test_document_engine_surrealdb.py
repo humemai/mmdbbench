@@ -177,6 +177,8 @@ def _fake_docker(monkeypatch, calls):
 def test_the_container_is_pinned_capped_pinned_to_cpus_and_started_with_the_class_setting(monkeypatch, cls, sync):
     calls = []
     _fake_docker(monkeypatch, calls)
+    import surreal_common
+
     e = ds.DocSurreal(cpus="12-15", mem_gb=4, durability=cls)
     e._start("vol1")
     run = next(c for c in calls if c[:2] == ["docker", "run"])
@@ -191,7 +193,9 @@ def test_the_container_is_pinned_capped_pinned_to_cpus_and_started_with_the_clas
     )
     assert run[run.index(ds.IMAGE) + 1] == "start" and "--no-banner" in run
     assert any(
-        c[0] == "connect" and c[1] == "ws://127.0.0.1:32768/rpc" and c[2] == {"ns": ds.NS, "db": ds.DBNAME}
+        c[0] == "connect"
+        and c[1] == "ws://127.0.0.1:32768/rpc"
+        and c[2] == {"ns": ds.NS, "db": ds.DBNAME, "reply_timeout_s": surreal_common.REPLY_TIMEOUT_S}
         for c in calls
     )
 

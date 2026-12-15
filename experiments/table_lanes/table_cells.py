@@ -315,6 +315,45 @@ def check_answer(rows, ref):
     return core.rows_equal([list(r) for r in rows], ref)
 
 
+class OpOverCap(Exception):
+    """One operation took longer than the cap. The cap is enforced here, at the operation boundary, whatever the client's own reply wait is (#726)."""
+
+
+def check_op(seconds, cap_s=None):
+    """Raise OpOverCap when one operation took longer than the cap (`core.CAP_S`)."""
+    cap_s = core.CAP_S if cap_s is None else cap_s
+    if seconds > cap_s:
+        raise OpOverCap(f"one operation took {seconds:.0f} s, past the cap of {cap_s} s")
+
+
+class _Elapsed:
+    """The one duration of an operation: what `capped_op` checks against the cap is what the caller records."""
+
+    seconds = 0.0
+
+
+@contextlib.contextmanager
+def capped_op(cap_s=None):
+    """Time one operation against the cap. A success past the cap and an exception (the client's reply-wait timeout, say) after running past the cap both
+    raise OpOverCap; an exception within the cap is raised as it is. Every operation loop that enforces the cap uses this one wrapper."""
+    cap_s = core.CAP_S if cap_s is None else cap_s
+    box = _Elapsed()
+    t0 = time.perf_counter()
+    try:
+        yield box
+    except OpOverCap:
+        raise
+    except Exception as e:
+        seconds = time.perf_counter() - t0
+        if seconds > cap_s:
+            raise OpOverCap(
+                f"one operation failed after {seconds:.0f} s, past the cap of {cap_s} s ({type(e).__name__})"
+            ) from e
+        raise
+    box.seconds = time.perf_counter() - t0
+    check_op(box.seconds, cap_s)
+
+
 class Watchdog:
     """Writes the over-cap row and ends the process when one execution passes the cap (an engine cannot be asked to stop)."""
 
@@ -498,13 +537,13 @@ def run_oltp(eng, cell, ws, row):
         t0 = time.perf_counter()
         if w == "tpch_rf1":
             for o, lines in sets:
-                with transaction(eng):
+                with capped_op(), transaction(eng):
                     eng.exec(eng.insert_sql("orders"), eng.adapt_row("orders", o))
                     if lines:
                         eng.many(eng.insert_sql("lineitem"), [eng.adapt_row("lineitem", x) for x in lines])
         else:
             for k in sets:
-                with transaction(eng):
+                with capped_op(), transaction(eng):
                     eng.exec(f"DELETE FROM lineitem WHERE l_orderkey = {ph}", (k,))
                     eng.exec(f"DELETE FROM orders WHERE o_orderkey = {ph}", (k,))
         total = time.perf_counter() - t0
@@ -538,12 +577,13 @@ def run_oltp(eng, cell, ws, row):
 
     all_ok = True
     for x in warm:
-        all_ok &= bool(op(x))
+        with capped_op():
+            all_ok &= bool(op(x))
     t_all = time.perf_counter()
     for x in timed:
-        t0 = time.perf_counter()
-        all_ok &= bool(op(x))
-        lat.append((time.perf_counter() - t0) * 1000)
+        with capped_op() as t:
+            all_ok &= bool(op(x))
+        lat.append(t.seconds * 1000)
     wall = time.perf_counter() - t_all
     after = state(eng)
     n = len(warm) + len(timed)
@@ -660,7 +700,10 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
         if not ok:
             row.update({"outcome": "not run", "error": f"settings read back differ: {bad}", "metrics": {}})
         else:
-            body(row, on_cap)
+            try:
+                body(row, on_cap)
+            except OpOverCap:  # an operation that came back after the cap is over cap, however long the client waits
+                on_cap(time.perf_counter())
     except SystemExit:
         # the run is being stopped (a SIGTERM turned into SystemExit): the engine still closes, so a container does not outlive the run (#370)
         try:

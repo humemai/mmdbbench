@@ -258,21 +258,24 @@ def replay(ops, call, acked, seed, lat, keep):
             f = data.FIELDS[arg]
             payload = data.value(key, f, ver, seed)
         t0 = perf()
-        if op == data.READ:
-            res = call[kind](key)
-        elif op == data.UPDATE:
-            call[kind](key, {f: payload})
-        elif op == data.INSERT:
-            call[kind](key, payload)
-        elif op == data.SCAN:
-            res = call[kind](key, arg)
-        else:
-            res = call[kind](key, f, payload)
+        with (
+            tcells.capped_op() as t
+        ):  # the client's own reply wait is longer than the cap (#726): a late answer or a late failure is over cap, not a sample
+            if op == data.READ:
+                res = call[kind](key)
+            elif op == data.UPDATE:
+                call[kind](key, {f: payload})
+            elif op == data.INSERT:
+                call[kind](key, payload)
+            elif op == data.SCAN:
+                res = call[kind](key, arg)
+            else:
+                res = call[kind](key, f, payload)
         t1 = perf()
         if op == data.INSERT:
             acked[i] = 1
         if lat is not None:
-            lat[kind].append(t1 - t0)
+            lat[kind].append(t.seconds)
         if keep is not None:
             if op == data.SCAN:
                 keep.append((i, summarize_scan(res)))
@@ -304,7 +307,14 @@ def client_main(t, plan, open_session, barrier, acked, seed, kinds, keep_answers
         except Exception:
             pass
         out.put(
-            (t, {"error": f"{type(e).__name__}: {e}"[:500], "secondary": isinstance(e, threading.BrokenBarrierError)})
+            (
+                t,
+                {
+                    "error": f"{type(e).__name__}: {e}"[:500],
+                    "secondary": isinstance(e, threading.BrokenBarrierError),
+                    "over_cap": isinstance(e, tcells.OpOverCap),
+                },
+            )
         )
     finally:
         if sess is not None:
@@ -381,7 +391,10 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode):
         w.join()
     errors = [r for r in results.values() if "error" in r]
     if errors:
-        raise ClientError(next((r for r in errors if not r["secondary"]), errors[0])["error"])
+        first = next((r for r in errors if not r["secondary"]), errors[0])
+        if first.get("over_cap"):
+            raise tcells.OpOverCap(first["error"])
+        raise ClientError(first["error"])
     lat = {k: array.array("d") for k in data.OP_NAMES.values()}
     held = []
     for r in results.values():

@@ -208,6 +208,20 @@ def test_readback_classes_writes_each_class_and_fails_on_a_difference(tmp_path):
     got = __import__("json").load(open(path))
     assert set(got) == {"bounded", "strict"} and got["strict"]["settings_ok"] and got["strict"]["applied"] == "strict"
     assert bc.readback_classes(path, bc.CLASSES, lambda c: Eng(c, drift=c == "strict"), *args) == 1
+
+    # a read-back for the row that failed fails the class; an empty one (an engine with no setting) does not
+    class Err(Eng):
+        def durability_fields(self):
+            return {"durability_readback": {"error": "boom"}}
+
+    class Empty(Eng):
+        def durability_fields(self):
+            return {"durability_readback": {}}
+
+    assert bc.readback_classes(path, ["bounded"], Err, *args) == 1
+    assert "boom" in str(__import__("json").load(open(path))["bounded"]["differs"])
+    assert bc.readback_classes(path, ["bounded"], Empty, *args) == 0
+    assert bc.readback_classes(path, bc.CLASSES, Eng, *args) == 0
     # one class per process merges into the file
     assert bc.readback_classes(path, bc.CLASSES, Eng, *args, only_class="strict") == 0
     assert set(__import__("json").load(open(path))) == {"bounded", "strict"}

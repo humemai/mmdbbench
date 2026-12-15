@@ -428,6 +428,11 @@ def readback_classes(path, classes, make, open_engine, run_dir_of, only_class=""
                 pass
             shutil.rmtree(run_dir, ignore_errors=True)
         r = out[cls]
+        back = r["row_fields"].get("durability_readback") if r["settings_ok"] else None
+        if (
+            r["settings_ok"] and isinstance(back, dict) and "error" in back
+        ):  # a read-back that could not be taken is a failed class, an empty one (a `stricter` engine) is not
+            r["settings_ok"], r["differs"] = False, {"error": f"the read-back for the row failed: {back['error']}"}
         bad_any = bad_any or not r["settings_ok"] or r["applied"] != cls
         print(
             "readback",
@@ -435,6 +440,6 @@ def readback_classes(path, classes, make, open_engine, run_dir_of, only_class=""
             "ok" if r["settings_ok"] else f"DIFFER {r['differs']}",
             r["row_fields"].get("durability_readback"),
         )
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     json.dump(out, open(path, "w"), indent=1, default=str)
     return 1 if bad_any else 0

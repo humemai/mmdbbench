@@ -496,6 +496,18 @@ def test_judge_readback_fails_a_class_that_differs_is_missing_or_was_not_read_ba
     )
 
 
+def test_the_jvm_engines_of_the_lanes_read_each_class_back_in_a_process_of_its_own():
+    for lane, name in (
+        ("key_value", "arcadedb_jvm"),
+        ("document", "arcadedb_embedded"),
+        ("graph", "arcadedb_embedded"),
+    ):
+        assert ci.engine_steps(lane, name)[-2:] == [
+            ("readback", ["--only-class", "bounded"]),
+            ("readback", ["--only-class", "strict"]),
+        ], (lane, name)
+
+
 def test_every_lane_that_writes_reads_the_class_back_in_its_smoke(tmp_path):
     for lane in ("document", "graph", "key_value"):
         name = next(iter(ci.registry(lane)))

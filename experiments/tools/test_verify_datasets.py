@@ -257,3 +257,69 @@ def test_a_5xx_after_the_retries_is_the_host_being_down_and_a_4xx_is_a_failure(m
     rep = V.Report()
     rep.http_error("a", "504", err(504))
     assert [n for n, _ in rep.failures] == ["a"]
+
+
+def test_a_content_or_protocol_failure_is_fatal_even_with_network_errors_warn(monkeypatch):
+    monkeypatch.setattr(V.time, "sleep", lambda s: None)
+    monkeypatch.setitem(V.NET, "warn", True)
+    f = {"path": "ds/x.bin", "kind": "range", "range": "0-9", "url": "http://x/x.bin", "bytes": 10, "sha256": "0" * 64}
+
+    def not_206(url, rng=None):
+        raise RuntimeError("the host answered 200 to a range request, not 206")
+
+    monkeypatch.setattr(V, "stream_hash", not_206)
+    rep = run(V.check_hash, f)
+    assert [n for n, _ in rep.failures] == ["ds/x.bin"] and rep.warnings == []
+
+    def corrupt(url):
+        raise V.zlib.error("incorrect header check")
+
+    monkeypatch.setattr(V, "count_lines_gz", corrupt)
+    monkeypatch.setattr(V, "hf_resolve", lambda repo, p: "http://x/" + p)
+    rep = V.Report()
+    V.hf_hash_one(rep, "o/r", "ids/a.txt.gz", "0" * 64)
+    assert [n for n, _ in rep.failures] == ["hf:ids/a.txt.gz"] and rep.warnings == []
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        ConnectionResetError("reset"),
+        TimeoutError("t"),
+        V.http.client.IncompleteRead(b"x"),
+        V.urllib.error.URLError(ConnectionRefusedError()),
+    ],
+)
+def test_a_network_failure_is_a_warning_with_network_errors_warn(monkeypatch, exc):
+    monkeypatch.setattr(V.time, "sleep", lambda s: None)
+    monkeypatch.setitem(V.NET, "warn", True)
+    f = {"path": "ds/x.bin", "kind": "download", "url": "http://x/x.bin", "bytes": 10, "sha256": "0" * 64}
+
+    def boom(url, rng=None):
+        raise exc
+
+    monkeypatch.setattr(V, "stream_hash", boom)
+    rep = run(V.check_hash, f)
+    assert rep.failures == [] and [n for n, _ in rep.warnings] == ["ds/x.bin"]
+    assert V.is_network_error(exc)
+    assert not V.is_network_error(RuntimeError("x")) and not V.is_network_error(V.zlib.error("x"))
+    assert not V.is_network_error(V.http.client.BadStatusLine("NOT-HTTP"))  # a malformed answer fails in every mode
+    assert V.is_network_error(V.http.client.RemoteDisconnected("x"))
+
+
+@pytest.mark.parametrize(
+    ("code", "network"), [(503, True), (502, True), (429, True), (404, False), (416, False), (403, False)]
+)
+def test_an_http_error_is_a_network_error_only_when_the_host_is_not_serving(code, network):
+    exc = V.urllib.error.HTTPError("https://example.invalid/x", code, "x", {}, None)
+    assert V.is_network_error(exc) is network
+
+
+def test_a_folder_total_is_compared_only_when_every_shard_has_a_count():
+    pin = {"id_list_lines": {"ids/ids_small.txt.gz": 10, "ids/ids_large.txt.gz": 5}}
+    rep = V.Report()
+    V.check_work_totals(rep, {"small/a": 4, "small/b": None, "large/a": 5}, ["small/a", "small/b", "large/a"], pin)
+    assert rep.failures == [] and [n for n, _ in rep.warnings] == ["hf:small/"]
+    rep = V.Report()
+    V.check_work_totals(rep, {"small/a": 4, "small/b": 5}, ["small/a", "small/b"], pin)
+    assert [n for n, _ in rep.failures] == ["hf:small/"]

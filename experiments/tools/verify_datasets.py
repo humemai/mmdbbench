@@ -38,6 +38,7 @@ import base64
 import concurrent.futures as cf
 import gzip
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -151,6 +152,24 @@ def rate_limit_wait(headers):
         return min(300, int(ra) + 1)
     m = re.search(r"\bt=(\d+)", headers.get("RateLimit", ""))
     return min(300, int(m.group(1)) + 2) if m else 30
+
+
+NETWORK_ERRORS = (
+    urllib.error.URLError,
+    TimeoutError,
+    ConnectionError,
+    http.client.IncompleteRead,
+)  # RemoteDisconnected is a ConnectionError; BadStatusLine (a malformed answer) is not here and fails
+
+
+def is_network_error(exc):
+    """A host that did not answer or dropped the connection (a refusal, a reset, a timeout, a cut body). A bad answer or a bad body
+    (a 200 to a range request, a corrupt gzip stream) is not one: it is a content failure and fails in every mode."""
+    if isinstance(
+        exc, urllib.error.HTTPError
+    ):  # a 5xx or a 429 left after the retries of `opener` is a host that is not serving, not a bad answer
+        return exc.code >= 500 or exc.code == 429
+    return isinstance(exc, NETWORK_ERRORS)
 
 
 def opener(url, method="GET", headers=None, tries=None, timeout=30):
@@ -309,6 +328,8 @@ def check_hash(rep, f):
         except urllib.error.HTTPError as e:
             return rep.http_error(name, f"{f['url']} answers HTTP {e.code}", e)
         except Exception as e:  # noqa: BLE001
+            if not is_network_error(e):
+                return rep.fail(name, f"the download is not what was asked for ({type(e).__name__}: {e})")
             if attempt == 2:
                 return rep.unreachable(name, f"the download failed ({type(e).__name__}: {e})", e)
             time.sleep(5)
@@ -424,6 +445,8 @@ def hf_hash_one(rep, repo, path, want):
         except urllib.error.HTTPError as e:
             return rep.http_error(f"hf:{path}", f"download answers HTTP {e.code}", e)
         except Exception as e:  # noqa: BLE001
+            if not is_network_error(e):
+                return rep.fail(f"hf:{path}", f"the download is not what was asked for ({type(e).__name__}: {e})")
             if attempt == 2:
                 return rep.unreachable(f"hf:{path}", f"the download failed ({type(e).__name__}: {e})", e)
             time.sleep(5)
@@ -452,6 +475,24 @@ def check_manifest_against_sums(rep, sums):
             rep.fail(f"manifest:{p}", "listed in SHA256SUMS but not in datasets/manifest.json")
     if not bad:
         rep.ok("every file of SHA256SUMS is in the manifest with the same SHA-256")
+
+
+def check_work_totals(rep, lines, paths, pin):
+    """The works in the shards of a folder equal the id list, when every selected shard has a count. A shard with none (it did not answer and
+    was a warning, or it failed) leaves that folder's total unchecked, and says so."""
+    for top, key in (("small/", "ids/ids_small.txt.gz"), ("large/", "ids/ids_large.txt.gz")):
+        selected = [p for p in paths if p.startswith(top)]
+        missing = [p for p in selected if lines.get(p) is None]
+        if missing:
+            msg = f"works total not checked: {len(missing)} of {len(selected)} files have no line count"
+            rep.warnings.append((f"hf:{top}", msg))
+            print(f"WARN hf:{top}: {msg}", flush=True)
+        elif selected:
+            got_works = sum(lines[p] for p in selected)
+            if got_works != pin["id_list_lines"][key]:
+                rep.fail(f"hf:{top}", f"the files hold {got_works} works, {key} lists {pin['id_list_lines'][key]}")
+            else:
+                rep.ok("works in the files equal the id list")
 
 
 def cmd_hf(args):
@@ -522,13 +563,7 @@ def cmd_hf(args):
                 rep.fail(f"hf:{p}", f"{lines[p]} ids, the pin says {want}")
             elif lines.get(p) is not None:
                 rep.ok("id list line count equals the pin")
-        for top, key in (("small/", "ids/ids_small.txt.gz"), ("large/", "ids/ids_large.txt.gz")):
-            got_works = sum(v or 0 for p, v in lines.items() if p.startswith(top))
-            if any(p.startswith(top) for p in paths):
-                if got_works != pin["id_list_lines"][key]:
-                    rep.fail(f"hf:{top}", f"the files hold {got_works} works, {key} lists {pin['id_list_lines'][key]}")
-                else:
-                    rep.ok("works in the files equal the id list")
+        check_work_totals(rep, lines, paths, pin)
     return rep.finish("Hugging Face dataset")
 
 

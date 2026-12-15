@@ -185,7 +185,12 @@ class CmLadybug(tl.Engine):
         self.db = None
 
     def run_stats(self):
-        return {}
+        # every row says which class it ran in, read cells too (#723)
+        fields = self.durability_fields()
+        fields.pop(
+            "durability_class", None
+        )  # a read cell keeps its own class ("-"); the engine's class is durability_class_engine
+        return fields
 
     def version(self):
         import ladybug
@@ -206,6 +211,7 @@ class CmLadybug(tl.Engine):
     def durability_fields(self):
         out = super().durability_fields()
         out["durability_readback"] = self.settings()
+        out["durability_class_engine"] = self.durability
         return out
 
     # -- reads

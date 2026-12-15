@@ -2,7 +2,7 @@
 
 1. The SDK's own reconnect (idle socket drop, SDK 3.0.0 `reconnect=True`) is counted through the SDK's
    `subscribe("reconnecting", ...)` event, so `reconnects` and `reconnect_epoch` advance and `sample_kept()` drops the sample.
-2. The embedded e2 adapter waits for its HNSW index to settle after the build, outside the timers, and records the
+2. The embedded e2 adapter settles its HNSW index after the driver stops the build timer (`settle_after_build`), bounded, and records the
    same `settle_*` evidence as the served adapter.
 """
 
@@ -141,13 +141,56 @@ def _build(e2, cls, monkeypatch):
     return a, calls, evidence
 
 
-def test_embedded_build_waits_for_the_index_outside_the_index_timer(e2, monkeypatch):
+def test_embedded_build_does_not_settle_and_settle_after_build_does(e2, monkeypatch):
     a, calls, evidence = _build(e2, e2.SurrealE2, monkeypatch)
     assert e2.SurrealE2.SETTLE_HNSW is False
+    assert calls == []  # build() waits for nothing, so build_s and ingest_s keep their meaning
+    assert not hasattr(a, "settle")
+    a.settle_after_build()
     assert calls == [("product", "embedding", e2.DIM)]
     assert a.settle == evidence
-    # the index timer holds only the DEFINE INDEX statement, not the wait: the fake settle ran after it ended
-    assert a.index_s < 1.0
+
+
+def test_embedded_settle_is_bounded_and_a_timeout_is_recorded(e2, monkeypatch):
+    seen = {}
+
+    def never(db, table, field, dim, deadline_s=None, **kw):
+        seen["deadline_s"] = deadline_s
+        raise RuntimeError("HNSW index on product.embedding did not settle in 600s")
+
+    monkeypatch.setattr(surreal_common, "await_hnsw_settled", never)
+    a = object.__new__(e2.SurrealE2)
+    a.db = FakeEmbeddedDb()
+    a.settle_after_build()
+    assert seen["deadline_s"] == e2.SurrealE2.SETTLE_AFTER_BUILD_DEADLINE_S
+    assert a.settle["settle_timeout_s"] == seen["deadline_s"]
+    assert "did not settle" in a.settle["settle_error"]
+
+
+def test_driver_settles_after_the_build_timer_and_before_the_first_search():
+    src = open(os.path.join(HERE, "e2_hybrid.py"), encoding="utf-8").read()
+    built = src.index('out["build_s"] = round(time.perf_counter() - t0, 2)')
+    settled = src.index("b.settle_after_build()")
+    copied = src.index('for _k, _v in (getattr(b, "settle", None) or {}).items():')
+    assert built < settled < copied
+
+
+def test_the_served_arm_has_no_after_build_settle(e2, monkeypatch):
+    a, calls, _ = _build(e2, e2.SurrealServedE2, monkeypatch)
+    n = len(calls)
+    a.settle_after_build()
+    assert len(calls) == n
+
+
+def test_sdk_reconnect_during_the_first_timed_query_discards_that_sample():
+    sdk = SdkLikeClient()
+    ad = Adapter()
+    ad.db = surreal_common.ReconnectingClient(lambda: sdk)
+    sdk.emit("reconnecting")  # no earlier keep() call
+    samples = []
+    surreal_common.keep(ad, samples, 999.0)
+    surreal_common.keep(ad, samples, 1.0)
+    assert samples == [1.0]
 
 
 def test_served_build_still_settles_inside_the_index_timer(e2, monkeypatch):

@@ -298,6 +298,9 @@ class ReconnectingClient:
         self._verify_s = None
         self._verify_cms = []
         self._unsubscribe = None
+        # the sample baseline, set before the watcher can fire: an SDK reconnect during the FIRST timed
+        # query must discard that sample (sample_kept would otherwise adopt the moved epoch as baseline)
+        _SAMPLE_EPOCHS[id(self)] = 0
         self._c = open_fn()
         self._watch_sdk_reconnect()
 

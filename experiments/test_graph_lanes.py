@@ -408,12 +408,58 @@ def test_smoke_releases_every_kept_record_before_the_reset(tmp_path, lanes, monk
     assert rec.exists()  # not reset
 
 
+def test_qualify_given_the_lock_keeps_its_ownership(tmp_path, lanes, monkeypatch):
+    a = args(str(tmp_path), str(tmp_path / "study"))
+    monkeypatch.setattr(graph_cli, "_qualify_loop", lambda a: 0)
+    held = graph_cli._lock(a.work)
+    assert (
+        graph_cli.cmd_qualify(a, held_lock=held) == 0 and not held.closed
+    )  # smoke keeps the lock for the rest of its run
+    held.close()
+    with pytest.raises(BlockingIOError):  # and a direct qualify of the same folder finds it taken
+        other = graph_cli._lock(a.work)
+        try:
+            graph_cli._lock(a.work)
+        finally:
+            other.close()
+
+
+def test_the_reset_unlinks_a_symlink_and_leaves_its_target(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("x")
+    work = tmp_path / "smoke"
+    (work / "sub").mkdir(parents=True)
+    (work / "sub" / "f").write_text("y")
+    (work / "data").symlink_to(outside, target_is_directory=True)
+    (work / "file").write_text("z")
+    lock = work / "study.qualify.lock"
+    lock.write_text("")
+    graph_cli._reset_folder(str(work), str(lock))
+    assert sorted(os.listdir(work)) == [
+        "study.qualify.lock"
+    ]  # the link, the folder and the file are gone, the lock stays
+    assert (outside / "keep.txt").read_text() == "x"  # the target was not followed
+
+
+def test_smoke_refuses_a_symlink_as_its_work_folder(tmp_path, lanes):
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "keep.txt").write_text("x")
+    link = tmp_path / "smoke"
+    link.symlink_to(target, target_is_directory=True)
+    for suffix in ("", "/", "/."):
+        ns = graph_cli.parser().parse_args(["smoke", "--work", str(link) + suffix, "--backends", "sqlite"])
+        assert ns.f(ns) == 1
+    assert os.listdir(target) == ["keep.txt"] and link.is_symlink()  # nothing was deleted or created
+
+
 def test_smoke_refuses_to_reset_while_a_qualify_holds_the_lock(tmp_path, lanes):
     work = tmp_path / "smoke"
     (work / "study").mkdir(parents=True)
     keep = work / "study" / "marker"
     keep.write_text("x")
-    held = graph_cli._lock(str(work))
+    held = graph_cli._lock(str(work / "study"))  # the lock a direct `qualify --work <work>/study` takes
     try:
         ns = graph_cli.parser().parse_args(["smoke", "--work", str(work), "--backends", "sqlite"])
         assert ns.f(ns) == 1 and keep.exists()

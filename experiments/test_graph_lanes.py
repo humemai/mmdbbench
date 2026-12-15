@@ -408,12 +408,28 @@ def test_smoke_releases_every_kept_record_before_the_reset(tmp_path, lanes, monk
     assert rec.exists()  # not reset
 
 
+def test_qualify_given_the_lock_keeps_its_ownership(tmp_path, lanes, monkeypatch):
+    a = args(str(tmp_path), str(tmp_path / "study"))
+    monkeypatch.setattr(graph_cli, "_qualify_loop", lambda a: 0)
+    held = graph_cli._lock(a.work)
+    assert (
+        graph_cli.cmd_qualify(a, held_lock=held) == 0 and not held.closed
+    )  # smoke keeps the lock for the rest of its run
+    held.close()
+    with pytest.raises(BlockingIOError):  # and a direct qualify of the same folder finds it taken
+        other = graph_cli._lock(a.work)
+        try:
+            graph_cli._lock(a.work)
+        finally:
+            other.close()
+
+
 def test_smoke_refuses_to_reset_while_a_qualify_holds_the_lock(tmp_path, lanes):
     work = tmp_path / "smoke"
     (work / "study").mkdir(parents=True)
     keep = work / "study" / "marker"
     keep.write_text("x")
-    held = graph_cli._lock(str(work))
+    held = graph_cli._lock(str(work / "study"))  # the lock a direct `qualify --work <work>/study` takes
     try:
         ns = graph_cli.parser().parse_args(["smoke", "--work", str(work), "--backends", "sqlite"])
         assert ns.f(ns) == 1 and keep.exists()

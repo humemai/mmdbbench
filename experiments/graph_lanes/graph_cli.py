@@ -206,19 +206,21 @@ def classify(eng):
     return lambda e: "syntax" if eng.is_syntax_error(e) else "error"
 
 
-def cmd_qualify(a):
+def cmd_qualify(a, held_lock=None):
     """Qualify under the cap of one execution. The work runs in a child process (`_qualify_once`): a form that passes the cap is written as `over cap` and
     ends the child (an embedded engine's query runs on the calling thread and cannot be stopped), and the loop starts a new child, which reopens the engine
-    (`open` and `settings_ok` must accept the store the killed form left) and goes on with the next form."""
+    (`open` and `settings_ok` must accept the store the killed form left) and goes on with the next form. The lock of the work folder is held until this returns;
+    smoke passes the lock it already holds (`held_lock`) and keeps its ownership."""
     try:
-        lock = _lock(a.work)
+        lock = held_lock or _lock(a.work)
     except BlockingIOError:
         print(f"{a.backend}: another qualify or smoke holds {_lock_path(a.work)}; not started", flush=True)
         return QUALIFY_LOCKED
-    try:  # the lock is held until this returns
+    try:
         return _qualify_loop(a)
     finally:
-        lock.close()
+        if not held_lock:
+            lock.close()
 
 
 def _qualify_loop(a):
@@ -548,19 +550,21 @@ def installed(name):
 
 def cmd_smoke(a):
     """Every step on a tiny stand-in data root: every cell once per engine (through the same child process as a study run), then the table of outcomes.
-    The lock of the work folder is held for the whole smoke: no qualify runs on the folder while it is reset, and none starts during the reset."""
+    Smoke holds the lock of the folder it qualifies (`<work>/study`), the same lock a direct `qualify --work <work>/study` takes, for the whole smoke: the
+    cleanup of a kept record, the reset and its own qualify calls are one lock domain. The lock file sits in the folder that is reset, so the reset keeps it."""
+    study = os.path.join(os.path.abspath(a.work), "study")
     try:
-        lock = _lock(a.work)
+        lock = _lock(study)
     except BlockingIOError:
-        print(f"another qualify or smoke holds {_lock_path(a.work)}; the smoke folder is not reset", flush=True)
+        print(f"another qualify or smoke holds {_lock_path(study)}; the smoke folder is not reset", flush=True)
         return 1
     try:
-        return _smoke(a)
+        return _smoke(a, lock)
     finally:
         lock.close()
 
 
-def _smoke(a):
+def _smoke(a, lock):
     work = os.path.abspath(a.work)
     backends = [
         b for b in a.backends.split(",") if b in ENGINES and (installed(b) or getattr(ENGINES.get(b), "STUB", False))
@@ -570,8 +574,10 @@ def _smoke(a):
     ):  # every record, selected or not: the reset below would orphan its resources
         b = os.path.basename(rec)[len("qualify_resources_") : -len(".json")]
         _release_killed(argparse.Namespace(work=p(work, "study"), backend=b, cpus=a.cpus, mem_gb=a.mem_gb))
-    shutil.rmtree(work, ignore_errors=True)
-    os.makedirs(work)
+    for entry in os.listdir(work):  # the lock file stays: unlinking a held lock would let a second run take a new one
+        if os.path.join(work, entry) != _lock_path(p(work, "study")):
+            full = os.path.join(work, entry)
+            shutil.rmtree(full, ignore_errors=True) if os.path.isdir(full) else os.remove(full)
     root = p(work, "data")
     data.generate(root, a.profile)
     sub = argparse.Namespace(
@@ -605,7 +611,7 @@ def _smoke(a):
         rc = 0
         try:
             cmd_load(sub)
-            rc = cmd_qualify(sub)
+            rc = cmd_qualify(sub, held_lock=lock)
         except Exception as e:  # a failed prerequisite: the solo pass would run on missing forms
             print(f"{b}: qualify stopped: {type(e).__name__}: {str(e)[:300]}")
             return 1

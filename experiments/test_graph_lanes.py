@@ -454,6 +454,26 @@ def test_smoke_refuses_a_symlink_as_its_work_folder(tmp_path, lanes):
     assert os.listdir(target) == ["keep.txt"] and link.is_symlink()  # nothing was deleted or created
 
 
+def test_a_symlink_at_the_lock_path_is_refused_and_its_target_kept(tmp_path, lanes, capsys):
+    target = tmp_path / "target.txt"
+    target.write_text("keep")
+    work = tmp_path / "smoke"
+    work.mkdir()
+    (work / "study").mkdir()
+    (work / "marker").write_text("x")
+    (work / "study.qualify.lock").symlink_to(target)
+    ns = graph_cli.parser().parse_args(["smoke", "--work", str(work), "--backends", "sqlite"])
+    assert ns.f(ns) == 1
+    assert (
+        "study.qualify.lock" in capsys.readouterr().out and (work / "marker").exists()
+    )  # names the path, nothing reset
+    qa = args(str(tmp_path), str(tmp_path / "q"))
+    (tmp_path / "q.qualify.lock").symlink_to(target)
+    assert graph_cli.cmd_qualify(qa) == 1
+    assert "q.qualify.lock" in capsys.readouterr().out
+    assert target.read_text() == "keep"
+
+
 def test_smoke_refuses_to_reset_while_a_qualify_holds_the_lock(tmp_path, lanes):
     work = tmp_path / "smoke"
     (work / "study").mkdir(parents=True)

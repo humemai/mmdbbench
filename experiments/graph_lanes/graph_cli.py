@@ -216,6 +216,12 @@ def cmd_qualify(a, held_lock=None):
     except BlockingIOError:
         print(f"{a.backend}: another qualify or smoke holds {_lock_path(a.work)}; not started", flush=True)
         return QUALIFY_LOCKED
+    except OSError as e:
+        print(
+            f"{a.backend}: cannot take the lock {_lock_path(a.work)} ({e.strerror}; a symlink is refused); not started",
+            flush=True,
+        )
+        return 1
     try:
         return _qualify_loop(a)
     finally:
@@ -264,7 +270,9 @@ def _lock_path(work):
 def _lock(work):
     """The run's lock on a work folder, held while the returned file stays open (children inherit it). BlockingIOError when another run holds it."""
     os.makedirs(os.path.dirname(_lock_path(work)), exist_ok=True)
-    fh = open(_lock_path(work), "w")
+    fh = os.fdopen(
+        os.open(_lock_path(work), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o666), "w"
+    )  # a symlink at the lock path is refused (ELOOP)
     try:
         fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BaseException:
@@ -563,6 +571,12 @@ def cmd_smoke(a):
         lock = _lock(study)
     except BlockingIOError:
         print(f"another qualify or smoke holds {_lock_path(study)}; the smoke folder is not reset", flush=True)
+        return 1
+    except OSError as e:
+        print(
+            f"cannot take the lock {_lock_path(study)} ({e.strerror}; a symlink is refused); nothing was reset",
+            flush=True,
+        )
         return 1
     try:
         return _smoke(a, lock)

@@ -720,9 +720,20 @@ class SurrealE2:
             )
         if self.SETTLE_HNSW:
             with bench_common.index_timer(self):
-                self.settle = surreal_common.await_hnsw_settled(
-                    self.db, "product", "embedding", DIM, log=lambda m: print(m, file=sys.stderr, flush=True)
-                )
+                self._settle()
+        else:
+            # The embedded core maintains the index during the insert, so the
+            # build timer is unchanged (no wait inside it). A pending HNSW
+            # compaction can still be running, though, and would land in the
+            # first measured search (#566): wait for it OUTSIDE the timers and
+            # record the same `settle_*` evidence as the served arm, so the
+            # rows keep one schema and the build figure stays comparable.
+            self._settle()
+
+    def _settle(self):
+        self.settle = surreal_common.await_hnsw_settled(
+            self.db, "product", "embedding", DIM, log=lambda m: print(m, file=sys.stderr, flush=True)
+        )
 
     # BOUND VALUES (DECISIONS #116 item 2): the query vector as $q, record ids
     # as RecordID objects. K and ef stay in the KNN operator's text, which

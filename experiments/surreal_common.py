@@ -288,8 +288,8 @@ class ReconnectingClient:
 
     def __init__(self, open_fn):
         self._open_fn = open_fn
-        self._c = open_fn()
         self.reconnects = 0
+        self.last_reconnect_error = None
         # Bumped on every reconnect. sample_kept() reads it to decide whether
         # the sample just timed ran on an unbroken connection.
         self.reconnect_epoch = 0
@@ -297,6 +297,44 @@ class ReconnectingClient:
         # replacement connection after a reconnect (None outside a scope)
         self._verify_s = None
         self._verify_cms = []
+        self._unsubscribe = None
+        self._c = open_fn()
+        self._watch_sdk_reconnect()
+
+    def _watch_sdk_reconnect(self):
+        """Count the SDK's own reconnects (issue #566).
+
+        SDK 3.0.0 websocket connections reconnect by themselves when the socket
+        drops (`reconnect=True` is the default) and publish the `"reconnecting"`
+        event (`db.subscribe(event, listener)`, surrealdb/connections/events.py)
+        when they start. That event is the signal: it advances `reconnects` and
+        `reconnect_epoch` exactly like the harness's own reconnect, so
+        `sample_kept()` drops the sample that paid for it. A drop noticed while
+        idle advances the epoch between samples and costs the next sample,
+        which is the conservative direction `sample_kept` documents. A query
+        that fails on a dropped socket after the SDK gave up is still retried
+        and counted by `reconnect()`. Clients without `subscribe` (a fake, an
+        embedded connection) are not watched.
+        """
+        if self._unsubscribe is not None:
+            try:
+                self._unsubscribe()
+            except Exception:  # noqa: BLE001
+                pass
+            self._unsubscribe = None
+        sub = getattr(self._c, "subscribe", None)
+        if not callable(sub):
+            return
+
+        def _on_sdk_reconnecting(*_a):
+            self.reconnects += 1
+            self.reconnect_epoch += 1
+            self.last_reconnect_error = "SDK reconnect (connection dropped)"
+
+        try:
+            self._unsubscribe = sub("reconnecting", _on_sdk_reconnecting)
+        except Exception:  # noqa: BLE001
+            self._unsubscribe = None
 
     def _end_verify(self):
         cms, self._verify_cms, self._verify_s = self._verify_cms, [], None
@@ -357,6 +395,7 @@ class ReconnectingClient:
         while True:
             try:
                 self._c = self._open_fn()
+                self._watch_sdk_reconnect()
                 break
             except Exception as e:  # noqa: BLE001
                 last = e

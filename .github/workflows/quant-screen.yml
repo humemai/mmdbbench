@@ -253,12 +253,14 @@ jobs:
       # a group A/A invalid in two scheduled runs in a row is not chance (#718): compare with tables.json of the previous completed scheduled run on main; no previous run or
       # artifact is a notice, never a failure
       - name: Same group A/A invalid in the previous scheduled run
-        if: ${{ always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && hashFiles(format('{0}/tables.json', runner.temp)) != '' }}
+        if: ${{ always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -uo pipefail
+          # hashFiles() sees only the workspace, so the check for this run's tables.json is here
+          [ -s "$RUNNER_TEMP/tables.json" ] || { echo "::notice::no tables.json in this run: the repeat check is skipped"; exit 0; }
           prev=$(gh run list --workflow quant-screen.yml --branch main --event schedule --status completed --limit 5 --json databaseId --jq "[.[] | select(.databaseId != ${GITHUB_RUN_ID})][0].databaseId // empty") || prev=""
           mkdir -p "$RUNNER_TEMP/prev"
           if [ -n "$prev" ] && gh run download "$prev" -n quant-screen-report -D "$RUNNER_TEMP/prev"; then :; else prev=""; fi

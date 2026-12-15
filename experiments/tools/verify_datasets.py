@@ -154,13 +154,20 @@ def rate_limit_wait(headers):
     return min(300, int(m.group(1)) + 2) if m else 30
 
 
-NETWORK_ERRORS = (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException)
+NETWORK_ERRORS = (
+    urllib.error.URLError,
+    TimeoutError,
+    ConnectionError,
+    http.client.IncompleteRead,
+)  # RemoteDisconnected is a ConnectionError; BadStatusLine (a malformed answer) is not here and fails
 
 
 def is_network_error(exc):
     """A host that did not answer or dropped the connection (a refusal, a reset, a timeout, a cut body). A bad answer or a bad body
     (a 200 to a range request, a corrupt gzip stream) is not one: it is a content failure and fails in every mode."""
-    if isinstance(exc, urllib.error.HTTPError):  # a 5xx or a 429 left after the retries of `opener` is a host that is not serving, not a bad answer
+    if isinstance(
+        exc, urllib.error.HTTPError
+    ):  # a 5xx or a 429 left after the retries of `opener` is a host that is not serving, not a bad answer
         return exc.code >= 500 or exc.code == 429
     return isinstance(exc, NETWORK_ERRORS)
 

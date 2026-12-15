@@ -261,6 +261,7 @@ def _lock_path(work):
 
 def _lock(work):
     """The run's lock on a work folder, held while the returned file stays open (children inherit it). BlockingIOError when another run holds it."""
+    os.makedirs(os.path.dirname(_lock_path(work)), exist_ok=True)
     fh = open(_lock_path(work), "w")
     try:
         fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -280,11 +281,21 @@ def _resources_path(a):
 
 
 def _gone(kind, name):
-    """True only when docker says there is no such container or volume of this name (the adapters' `close` ignores a failed removal, so the parent checks)."""
-    r = subprocess.run(["docker", kind, "inspect", name], capture_output=True, text=True)
-    return (
-        r.returncode != 0 and f"no such {kind}: {name}".lower() in r.stderr.lower()
-    )  # docker's own not-found message for this name; any other failure (unreachable, "no such host") is unknown, which counts as present
+    """True only when docker lists no object of this exact name and exits 0 (the adapters' `close` ignores a failed removal, so the parent checks). A non-zero
+    exit (docker unreachable) is unknown, which counts as present."""
+    fmt = "{{.Names}}" if kind == "container" else "{{.Name}}"
+    cmd = [
+        "docker",
+        kind,
+        "ls",
+        *(["-a"] if kind == "container" else []),
+        "--filter",
+        f"name=^{name}$",
+        "--format",
+        fmt,
+    ]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    return r.returncode == 0 and name not in r.stdout.split()
 
 
 def _release_killed(a):

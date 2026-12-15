@@ -357,21 +357,26 @@ def test_a_resource_record_is_deleted_only_when_the_removal_is_confirmed(root, t
     assert not os.path.exists(rpath)
 
 
-def test_an_unreachable_docker_is_not_a_removal(root, tmp_path, lanes, monkeypatch):
+def test_gone_needs_a_clean_listing_without_the_exact_name(monkeypatch):
     import subprocess
 
-    def fake(cmd, **kw):
-        return subprocess.CompletedProcess(cmd, 1, "", kw_err[0])
+    out = {"rc": 0, "stdout": ""}
+    monkeypatch.setattr(
+        graph_cli.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, out["rc"], out["stdout"], "")
+    )
+    assert graph_cli._gone("container", "gl-x") is True  # exit 0, nothing listed
+    out["stdout"] = "gl-xy\n"
+    assert graph_cli._gone("container", "gl-x") is True  # another name is not this one
+    out["stdout"] = "gl-x\n"
+    assert graph_cli._gone("volume", "gl-x") is False  # listed: present
+    out.update(rc=1, stdout="")
+    assert graph_cli._gone("volume", "gl-x") is False  # docker unreachable: unknown counts as present
 
-    kw_err = ["Cannot connect to the Docker daemon"]
-    monkeypatch.setattr(graph_cli.subprocess, "run", fake)
-    assert graph_cli._gone("container", "gl-x") is False  # unknown counts as present
-    kw_err[0] = "dial tcp: lookup registry: no such host"
-    assert graph_cli._gone("container", "gl-x") is False
-    kw_err[0] = "Error response from daemon: No such container: gl-y"
-    assert graph_cli._gone("container", "gl-x") is False  # another name
-    kw_err[0] = "Error response from daemon: No such container: gl-x"
-    assert graph_cli._gone("container", "gl-x") is True
+
+def test_the_lock_creates_its_parent_folder(tmp_path):
+    fh = graph_cli._lock(str(tmp_path / "new-parent" / "smoke"))
+    fh.close()
+    assert (tmp_path / "new-parent" / "smoke.qualify.lock").exists()
 
 
 def test_qualify_refuses_while_another_run_holds_the_lock(root, tmp_path, lanes):
@@ -389,6 +394,14 @@ def test_smoke_releases_every_kept_record_before_the_reset(tmp_path, lanes, monk
     rec = work / "study" / "qualify_resources_neo4j.json"  # a backend this smoke does not select
     rec.write_text(json.dumps({"cname": "gl-x"}))
     monkeypatch.setattr(graph_cli, "_gone", lambda kind, name: False)
+
+    class NoDocker:
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        graph_cli, "make_engine", lambda name, a, durability=None: NoDocker()
+    )  # no real docker command runs here
     ns = graph_cli.parser().parse_args(["smoke", "--work", str(work), "--backends", "sqlite"])
     with pytest.raises(RuntimeError, match="not confirmed"):
         ns.f(ns)

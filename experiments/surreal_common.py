@@ -428,11 +428,14 @@ def served_durability():
     return bench_common.at_class(bench_common.DURABILITY_SURREAL_SERVER)
 
 
-def served_client(url=None, ns="bench", db="bench", user="root", password="root"):
+def served_client(url=None, ns="bench", db="bench", user="root", password="root", reply_timeout_s=None):
     """The served SurrealDB connection every lane opens, with #91's treatment.
 
     One function rather than four copies of the same four lines, so a lane
     cannot end up with the reconnect path and another without it.
+
+    `reply_timeout_s` is the SDK's wait for each reply (`Surreal(url, timeout=...)`); None keeps the SDK's 30 s.
+    The lanes that have a cap per query execution pass REPLY_TIMEOUT_S (#726), so the cap fires before the client gives up.
     """
     import os
 
@@ -442,7 +445,7 @@ def served_client(url=None, ns="bench", db="bench", user="root", password="root"
         from surrealdb import Surreal
 
         host = os.environ.get("BENCH_SERVER_HOST", "localhost")
-        c = Surreal(url or f"ws://{host}:8000/rpc")
+        c = Surreal(url or f"ws://{host}:8000/rpc", **({} if reply_timeout_s is None else {"timeout": reply_timeout_s}))
         c.signin({"username": user, "password": password})
         c.use(ns, db)
         return c
@@ -459,6 +462,14 @@ def served_client(url=None, ns="bench", db="bench", user="root", password="root"
 # "Count index"), so the fix is not another query: it is a longer wait for this one call, through
 # the SDK's own scoped override `db.timeout(seconds)`. Measured queries never go through here.
 VERIFY_TIMEOUT_S = 900
+
+# The lanes' measured queries have a cap per execution (300 s, `table_core.CAP_S`, PREREG section 6), and the SDK's 30 s ended
+# them first: a graph query over 30 s came back as a TransportTimeoutError, not `over cap` (#726), and the server went on
+# running it, so the next form and cell met a busy server. A measured query now waits for the cap, plus a margin that
+# is longer than the grace the qualify parent gives the cap's own handler (`graph_cells.CAP_GRACE_S`, 5 s): the cap
+# fires first, the row is `over cap`, and the qualify child is ended and its server container removed, so the next form
+# runs on a fresh server. It is still a bound, so a stalled query fails loudly. The lanes pass it to `served_client`.
+REPLY_TIMEOUT_S = 330
 
 
 def verify_timeout(client, seconds=VERIFY_TIMEOUT_S):

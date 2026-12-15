@@ -1902,7 +1902,9 @@ def surreal_connect(url):
         sys.path.append(exp)
     import surreal_common
 
-    return surreal_common.served_client(url=url, ns=SURREAL_NS, db=SURREAL_DB)
+    return surreal_common.served_client(
+        url=url, ns=SURREAL_NS, db=SURREAL_DB, reply_timeout_s=surreal_common.REPLY_TIMEOUT_S
+    )
 
 
 def surreal_session(url):

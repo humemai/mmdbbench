@@ -217,6 +217,9 @@ jobs:
     if: ${{ always() && needs.plan.outputs.mode == 'full' && needs.plan.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -245,6 +248,25 @@ jobs:
           [ -s "$RUNNER_TEMP/report.md" ] && cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
           cp "$RUNNER_TEMP/plan.json" "$RUNNER_TEMP/results/plan.json" || true
           echo "report exit status $rc"
+          exit "$rc"
+
+      # a group A/A invalid in two scheduled runs in a row is not chance (#718): compare with tables.json of the previous completed scheduled run on main; no previous run or
+      # artifact is a notice, never a failure
+      - name: Same group A/A invalid in the previous scheduled run
+        if: ${{ always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          # hashFiles() sees only the workspace, so the check for this run's tables.json is here
+          [ -s "$RUNNER_TEMP/tables.json" ] || { echo "::notice::no tables.json in this run: the repeat check is skipped"; exit 0; }
+          # 100 runs: a rerun is allowed for 30 days, so at most about 30 newer nightly runs sit before its predecessor
+          prev=$(gh run list --workflow quant-screen.yml --branch main --event schedule --status completed --limit 100 --json databaseId --jq "[.[] | select(.databaseId < ${GITHUB_RUN_ID})][0].databaseId // empty") || prev=""
+          mkdir -p "$RUNNER_TEMP/prev"
+          if [ -n "$prev" ] && gh run download "$prev" -n quant-screen-report -D "$RUNNER_TEMP/prev"; then :; else prev=""; fi
+          rc=0
+          uv run --no-project python -I experiments/quant_screen/aa_repeat.py "$RUNNER_TEMP/tables.json" "$RUNNER_TEMP/prev/tables.json" --run "$GITHUB_RUN_ID" --previous-run "${prev:-none}" || rc=$?
           exit "$rc"
 
       - name: Upload the report

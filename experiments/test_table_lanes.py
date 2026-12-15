@@ -2521,6 +2521,26 @@ def test_the_table_schedule_carries_the_run_rule_and_needed_5_has_none():
     )
 
 
+def test_a_table_figure_uses_exactly_the_runs_the_spread_rule_names():
+    """#731: 3 runs when the first 3 agree within 5 percent, 5 when they spread more; the extra valid runs stay out of the figure."""
+    rows = [r for r in _mixed() if r["workload"] != "q03"]
+    q03 = sorted((r for r in _mixed() if r["workload"] == "q03"), key=lambda r: r["t0"])
+    assert len(q03) >= 5
+    cell = "sqlite/table_olap/tpch_small/q03@-"
+    rule = {"needed": {cell: 3}, "needed_spread": 5, "spread_limit": 0.05}
+
+    def with_ms(ms):
+        out = []
+        for r, m in zip(q03, ms):
+            out.append(dict(r, metrics=dict(r["metrics"], median_ms=m)))
+        return rows + out
+
+    tight = analyze.verdicts(with_ms([100.0, 101.0, 102.0, 500.0, 500.0]), None, rule)["cells"][cell]
+    assert tight["n"] == 3 and tight["n_valid"] == 5 and not tight["short"] and len(tight["runs_used"]) == 3
+    loose = analyze.verdicts(with_ms([100.0, 104.0, 108.0, 100.0, 100.0]), None, rule)["cells"][cell]
+    assert loose["n"] == 5 and loose["n_valid"] == 5
+
+
 def test_the_analysis_reads_the_saved_rule_and_an_old_schedule_as_before():
     rows = [r for r in _mixed() if r["workload"] != "q03"]
     q03 = sorted((r for r in _mixed() if r["workload"] == "q03"), key=lambda r: r["t0"])

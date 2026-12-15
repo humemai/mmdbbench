@@ -86,7 +86,7 @@ def _table_index(row):
 
 def verdicts(rows, classes=None, rule=None):
     """The mixed-load figure per cell and the A/A control of the parallel pass (PREREG-vector-lane.md sections 6 and 12, the same code: `vector_lane.verdict`).
-    There is no solo reference and no anchor: a cell is read from its first 5 valid runs in queue order, and what is said about a cell is that figure with
+    There is no solo reference and no anchor: a cell is read from its first valid runs in finish order (3, or 5 when the first 3 spread by more than 5 percent: `sq.runs_used`), and what is said about a cell is that figure with
     its number of valid runs. The A/A control compares the control cell with its copy (`core.AA_SUFFIX`), permuted with all the others."""
     par = {}
     rows = [
@@ -95,17 +95,24 @@ def verdicts(rows, classes=None, rule=None):
     # a filler (a run of a cell that already had 5 valid runs, started to keep the workers busy) is never data
     for r in sorted(
         (r for r in valid(rows, "parallel") if r.get("role") == "data" and not r.get("extra_run")),
-        key=lambda r: r.get("t0", 0.0),
+        key=lambda r: (
+            r.get("t1") or r.get("t0", 0.0)
+        ),  # the order the runs finished, as the queue read their figures (#731)
     ):
         par.setdefault(core.row_key(r), []).append(r)
     cells = {}
     for key, rs in sorted(par.items()):
         if key.endswith(core.AA_SUFFIX):
             continue
-        first = rs[: core.N_RUNS]
+        first = sq.runs_used(
+            rs, core.run_figure, rule
+        )  # 3 runs, 5 when the first 3 spread; no schedule is the rule before #689 (5)
         names = sorted({m for r in first for m in r["metrics"]})
         fig = vv.cell_figure(first, index=_table_index, metrics=names, log_of=_table_log)
         fig["n_valid"] = len(rs)
+        fig["runs_used"] = [
+            r.get("run_id") or r.get("queue_job") or r.get("job") for r in first
+        ]  # the runs themselves: a restart reuses a queue job (#733)
         fig["short"] = len(rs) < sq.runs_owed(
             [core.run_figure(r) for r in rs], rule
         )  # 3 runs, 5 when the first 3 spread (#689)
@@ -116,8 +123,8 @@ def verdicts(rows, classes=None, rule=None):
             orig = key[: -len(core.AA_SUFFIX)]
             aa = dict(
                 vv.aa_control(
-                    par[key][: core.N_RUNS],
-                    par.get(orig, [])[: core.N_RUNS],
+                    sq.runs_used(par[key], core.run_figure, rule),
+                    sq.runs_used(par.get(orig, []), core.run_figure, rule),
                     min_runs=sq.aa_min_runs(rule),
                     index=_table_index,
                 ),

@@ -720,9 +720,31 @@ class SurrealE2:
             )
         if self.SETTLE_HNSW:
             with bench_common.index_timer(self):
-                self.settle = surreal_common.await_hnsw_settled(
-                    self.db, "product", "embedding", DIM, log=lambda m: print(m, file=sys.stderr, flush=True)
-                )
+                self._settle()
+
+    # The embedded core maintains the index during the insert, so build() does not wait (the build
+    # and ingest figures keep their meaning). A pending HNSW compaction can still be running, and
+    # would land in the first measured search (#566), so the driver calls this AFTER it stops the
+    # build timer and before the first search: the wait is in no timed figure, and its evidence goes
+    # on the row in the same `settle_*` fields the served arm writes. Bounded: a probe that never
+    # drains raises like the served arm does: searches on an index that never settled would be
+    # measured against a moving target, so the cell fails instead of publishing them.
+    SETTLE_AFTER_BUILD_DEADLINE_S = 600
+
+    def settle_after_build(self):
+        if self.SETTLE_HNSW:
+            return  # the served arm settled inside build(), in its index timer
+        self._settle(deadline_s=self.SETTLE_AFTER_BUILD_DEADLINE_S)
+
+    def _settle(self, deadline_s=None):
+        self.settle = surreal_common.await_hnsw_settled(
+            self.db,
+            "product",
+            "embedding",
+            DIM,
+            deadline_s=deadline_s,
+            log=lambda m: print(m, file=sys.stderr, flush=True),
+        )
 
     # BOUND VALUES (DECISIONS #116 item 2): the query vector as $q, record ids
     # as RecordID objects. K and ef stay in the KNN operator's text, which
@@ -2717,6 +2739,8 @@ def main():
     with _beat.phase("build", n=PRODUCTS, n_edges=len(edges)):
         b.build(vecs, edges)
     out["build_s"] = round(time.perf_counter() - t0, 2)
+    if hasattr(b, "settle_after_build"):
+        b.settle_after_build()  # untimed, before the first search (#566)
     # And again after the build: what an adapter can only read once its index
     # exists (Neo4j's applied vector quantization, BUGS F164) joins the row here, and so
     # do the index kinds an ArcadeDB arm's engine reports (CAMPAIGN 7 row 68).

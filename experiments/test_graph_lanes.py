@@ -366,15 +366,44 @@ def test_an_unreachable_docker_is_not_a_removal(root, tmp_path, lanes, monkeypat
     kw_err = ["Cannot connect to the Docker daemon"]
     monkeypatch.setattr(graph_cli.subprocess, "run", fake)
     assert graph_cli._gone("container", "gl-x") is False  # unknown counts as present
-    kw_err[0] = "Error: No such container: gl-x"
+    kw_err[0] = "dial tcp: lookup registry: no such host"
+    assert graph_cli._gone("container", "gl-x") is False
+    kw_err[0] = "Error response from daemon: No such container: gl-y"
+    assert graph_cli._gone("container", "gl-x") is False  # another name
+    kw_err[0] = "Error response from daemon: No such container: gl-x"
     assert graph_cli._gone("container", "gl-x") is True
 
 
 def test_qualify_refuses_while_another_run_holds_the_lock(root, tmp_path, lanes):
     a = args(root, str(tmp_path / "study"))
-    held = graph_cli._lock(a)
+    held = graph_cli._lock(a.work)
     try:
         assert graph_cli.cmd_qualify(a) == graph_cli.QUALIFY_LOCKED
+    finally:
+        held.close()
+
+
+def test_smoke_releases_every_kept_record_before_the_reset(tmp_path, lanes, monkeypatch):
+    work = tmp_path / "smoke"
+    (work / "study").mkdir(parents=True)
+    rec = work / "study" / "qualify_resources_neo4j.json"  # a backend this smoke does not select
+    rec.write_text(json.dumps({"cname": "gl-x"}))
+    monkeypatch.setattr(graph_cli, "_gone", lambda kind, name: False)
+    ns = graph_cli.parser().parse_args(["smoke", "--work", str(work), "--backends", "sqlite"])
+    with pytest.raises(RuntimeError, match="not confirmed"):
+        ns.f(ns)
+    assert rec.exists()  # not reset
+
+
+def test_smoke_refuses_to_reset_while_a_qualify_holds_the_lock(tmp_path, lanes):
+    work = tmp_path / "smoke"
+    (work / "study").mkdir(parents=True)
+    keep = work / "study" / "marker"
+    keep.write_text("x")
+    held = graph_cli._lock(str(work))
+    try:
+        ns = graph_cli.parser().parse_args(["smoke", "--work", str(work), "--backends", "sqlite"])
+        assert ns.f(ns) == 1 and keep.exists()
     finally:
         held.close()
 

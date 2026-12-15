@@ -22,6 +22,7 @@ import argparse
 import gzip
 import importlib.util
 import fcntl
+import glob
 import json
 import multiprocessing
 import os
@@ -210,9 +211,9 @@ def cmd_qualify(a):
     ends the child (an embedded engine's query runs on the calling thread and cannot be stopped), and the loop starts a new child, which reopens the engine
     (`open` and `settings_ok` must accept the store the killed form left) and goes on with the next form."""
     try:
-        lock = _lock(a)
+        lock = _lock(a.work)
     except BlockingIOError:
-        print(f"{a.backend}: another qualify holds {_lock_path(a)}; not started", flush=True)
+        print(f"{a.backend}: another qualify or smoke holds {_lock_path(a.work)}; not started", flush=True)
         return QUALIFY_LOCKED
     try:  # the lock is held until this returns
         return _qualify_loop(a)
@@ -252,15 +253,20 @@ def _qualify_child(a):
     os._exit(rc)
 
 
-def _lock_path(a):
-    return p(a.work, f"qualify_{a.backend}.lock")
+def _lock_path(work):
+    return (
+        os.path.abspath(work).rstrip("/") + ".qualify.lock"
+    )  # next to the folder, never inside it: a smoke reset deletes the folder
 
 
-def _lock(a):
-    """The run's lock on its work folder and backend, held while the returned file stays open (children inherit it). BlockingIOError when another run holds it."""
-    os.makedirs(a.work, exist_ok=True)
-    fh = open(_lock_path(a), "w")
-    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+def _lock(work):
+    """The run's lock on a work folder, held while the returned file stays open (children inherit it). BlockingIOError when another run holds it."""
+    fh = open(_lock_path(work), "w")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BaseException:
+        fh.close()
+        raise
     return fh
 
 
@@ -274,11 +280,11 @@ def _resources_path(a):
 
 
 def _gone(kind, name):
-    """True only when docker says there is no such container or volume (the adapters' `close` ignores a failed removal, so the parent checks)."""
+    """True only when docker says there is no such container or volume of this name (the adapters' `close` ignores a failed removal, so the parent checks)."""
     r = subprocess.run(["docker", kind, "inspect", name], capture_output=True, text=True)
     return (
-        r.returncode != 0 and "no such" in r.stderr.lower()
-    )  # any other failure (docker unreachable) is unknown, which counts as present
+        r.returncode != 0 and f"no such {kind}: {name}".lower() in r.stderr.lower()
+    )  # docker's own not-found message for this name; any other failure (unreachable, "no such host") is unknown, which counts as present
 
 
 def _release_killed(a):
@@ -530,18 +536,29 @@ def installed(name):
 
 
 def cmd_smoke(a):
-    """Every step on a tiny stand-in data root: every cell once per engine (through the same child process as a study run), then the table of outcomes."""
+    """Every step on a tiny stand-in data root: every cell once per engine (through the same child process as a study run), then the table of outcomes.
+    The lock of the work folder is held for the whole smoke: no qualify runs on the folder while it is reset, and none starts during the reset."""
+    try:
+        lock = _lock(a.work)
+    except BlockingIOError:
+        print(f"another qualify or smoke holds {_lock_path(a.work)}; the smoke folder is not reset", flush=True)
+        return 1
+    try:
+        return _smoke(a)
+    finally:
+        lock.close()
+
+
+def _smoke(a):
     work = os.path.abspath(a.work)
     backends = [
         b for b in a.backends.split(",") if b in ENGINES and (installed(b) or getattr(ENGINES.get(b), "STUB", False))
     ]
-    for b in (
-        backends
-    ):  # a record kept by an earlier smoke names resources the reset below would orphan: release it first, or stop
-        old = argparse.Namespace(work=p(work, "study"), backend=b, cpus=a.cpus, mem_gb=a.mem_gb)
-        if os.path.exists(_resources_path(old)):
-            with _lock(old):
-                _release_killed(old)
+    for rec in sorted(
+        glob.glob(p(work, "study", "qualify_resources_*.json"))
+    ):  # every record, selected or not: the reset below would orphan its resources
+        b = os.path.basename(rec)[len("qualify_resources_") : -len(".json")]
+        _release_killed(argparse.Namespace(work=p(work, "study"), backend=b, cpus=a.cpus, mem_gb=a.mem_gb))
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
     root = p(work, "data")

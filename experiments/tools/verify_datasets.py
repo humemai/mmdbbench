@@ -160,7 +160,9 @@ NETWORK_ERRORS = (urllib.error.URLError, TimeoutError, ConnectionError, http.cli
 def is_network_error(exc):
     """A host that did not answer or dropped the connection (a refusal, a reset, a timeout, a cut body). A bad answer or a bad body
     (a 200 to a range request, a corrupt gzip stream) is not one: it is a content failure and fails in every mode."""
-    return isinstance(exc, NETWORK_ERRORS) and not isinstance(exc, urllib.error.HTTPError)
+    if isinstance(exc, urllib.error.HTTPError):  # a 5xx or a 429 left after the retries of `opener` is a host that is not serving, not a bad answer
+        return exc.code >= 500 or exc.code == 429
+    return isinstance(exc, NETWORK_ERRORS)
 
 
 def opener(url, method="GET", headers=None, tries=None, timeout=30):

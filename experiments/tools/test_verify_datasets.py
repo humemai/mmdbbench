@@ -305,6 +305,12 @@ def test_a_network_failure_is_a_warning_with_network_errors_warn(monkeypatch, ex
     assert not V.is_network_error(RuntimeError("x")) and not V.is_network_error(V.zlib.error("x"))
 
 
+@pytest.mark.parametrize(("code", "network"), [(503, True), (502, True), (429, True), (404, False), (416, False), (403, False)])
+def test_an_http_error_is_a_network_error_only_when_the_host_is_not_serving(code, network):
+    exc = V.urllib.error.HTTPError("https://example.invalid/x", code, "x", {}, None)
+    assert V.is_network_error(exc) is network
+
+
 def test_a_folder_total_is_compared_only_when_every_shard_has_a_count():
     pin = {"id_list_lines": {"ids/ids_small.txt.gz": 10, "ids/ids_large.txt.gz": 5}}
     rep = V.Report()

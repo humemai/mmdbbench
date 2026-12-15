@@ -357,6 +357,39 @@ def test_a_resource_record_is_deleted_only_when_the_removal_is_confirmed(root, t
     assert not os.path.exists(rpath)
 
 
+def test_an_unreachable_docker_is_not_a_removal(root, tmp_path, lanes, monkeypatch):
+    import subprocess
+
+    def fake(cmd, **kw):
+        return subprocess.CompletedProcess(cmd, 1, "", kw_err[0])
+
+    kw_err = ["Cannot connect to the Docker daemon"]
+    monkeypatch.setattr(graph_cli.subprocess, "run", fake)
+    assert graph_cli._gone("container", "gl-x") is False  # unknown counts as present
+    kw_err[0] = "Error: No such container: gl-x"
+    assert graph_cli._gone("container", "gl-x") is True
+
+
+def test_qualify_refuses_while_another_run_holds_the_lock(root, tmp_path, lanes):
+    a = args(root, str(tmp_path / "study"))
+    held = graph_cli._lock(a)
+    try:
+        assert graph_cli.cmd_qualify(a) == graph_cli.QUALIFY_LOCKED
+    finally:
+        held.close()
+
+
+def test_smoke_stops_when_qualify_raises(tmp_path, lanes, monkeypatch):
+    def boom(sub):
+        raise RuntimeError("cleanup is not confirmed")
+
+    called = []
+    monkeypatch.setattr(graph_cli, "cmd_qualify", boom)
+    monkeypatch.setattr(graph_cli, "cmd_solo", lambda sub: called.append("solo"))
+    ns = graph_cli.parser().parse_args(["smoke", "--work", str(tmp_path / "smoke"), "--backends", "sqlite"])
+    assert ns.f(ns) == 1 and called == []
+
+
 def test_the_lines_of_the_qualify_child_reach_a_pipe(root, tmp_path, lanes):
     import subprocess
 

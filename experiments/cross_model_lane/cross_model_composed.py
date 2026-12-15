@@ -519,6 +519,17 @@ class CmComposed(tl.Engine):
         }
         return out
 
+    def durability_fields(self):
+        """The stack has no row of 6.6 of its own (its check cell is the SQLite member's): the setting the class asks of that member and what the running stack reads back."""
+        out = tl.bc.not_in_design(self.name)
+        out.update(
+            durability_setting=json.dumps(self.CLASS_SETTINGS[self.durability]),
+            durability_readback=self.settings(),
+            durability_class_engine=self.durability,
+            durability_flag=None,
+        )
+        return out
+
     def is_syntax_error(self, exc):
         return False
 

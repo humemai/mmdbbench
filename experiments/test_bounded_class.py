@@ -182,3 +182,53 @@ def test_the_generated_block_is_replaced_in_place_and_is_stable():
     )
     assert bc.splice(again, ["sqlite", "duckdb"]) == again
     assert "—" not in bc.generated_block(list(bc.ROWS)) and "arcadedb-embedded" not in bc.generated_block(list(bc.ROWS))
+
+
+def test_readback_classes_writes_each_class_and_fails_on_a_difference(tmp_path):
+    class Eng:
+        def __init__(self, cls, drift=False):
+            self.durability, self.drift, self.opened = cls, drift, False
+
+        def open(self, run_dir):
+            self.opened = True
+
+        def close(self):
+            self.opened = False
+
+        def settings_ok(self):
+            return (not self.drift), ({} if not self.drift else {"sync": ("off", "on")})
+
+        def durability_fields(self):
+            return {"durability_readback": {"sync": "on"}}
+
+    path = str(tmp_path / "rb.json")
+    run = lambda cls: str(tmp_path / f"run-{cls}")  # noqa: E731
+    args = (lambda e, d: e.open(d), run)
+    assert bc.readback_classes(path, bc.CLASSES, Eng, *args) == 0
+    got = __import__("json").load(open(path))
+    assert set(got) == {"bounded", "strict"} and got["strict"]["settings_ok"] and got["strict"]["applied"] == "strict"
+    assert bc.readback_classes(path, bc.CLASSES, lambda c: Eng(c, drift=c == "strict"), *args) == 1
+
+    # a read-back for the row that failed fails the class; an empty one (an engine with no setting) does not
+    class Err(Eng):
+        def durability_fields(self):
+            return {"durability_readback": {"error": "boom"}}
+
+    class Empty(Eng):
+        def durability_fields(self):
+            return {"durability_readback": {}}
+
+    assert bc.readback_classes(path, ["bounded"], Err, *args) == 1
+    assert "boom" in str(__import__("json").load(open(path))["bounded"]["differs"])
+    assert bc.readback_classes(path, ["bounded"], Empty, *args) == 0
+    assert bc.readback_classes(path, bc.CLASSES, Eng, *args) == 0
+    # one class per process merges into the file
+    assert bc.readback_classes(path, bc.CLASSES, Eng, *args, only_class="strict") == 0
+    assert set(__import__("json").load(open(path))) == {"bounded", "strict"}
+
+    # an engine that cannot be opened is a failed record, not a crash
+    def boom(e, d):
+        raise RuntimeError("no engine")
+
+    assert bc.readback_classes(path, ["bounded"], Eng, boom, run) == 1
+    assert __import__("json").load(open(path))["bounded"]["settings_ok"] is False

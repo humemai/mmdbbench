@@ -206,6 +206,28 @@ def classify(eng):
     return lambda e: "syntax" if eng.is_syntax_error(e) else "error"
 
 
+def cmd_readback(a):
+    """Untimed: the class applied at open and read back from the running engine on the loaded store, at `bounded` and, where the engine has a check cell, at `strict` (#330).
+    Writes `durability_readback_<backend>.json`; exit 1 when a class read back differs from the class applied. The work folder's lock is held, as `qualify` holds it."""
+    try:
+        lock = _lock(a.work)
+    except OSError as e:
+        print(f"{a.backend}: cannot take the lock {_lock_path(a.work)} ({e}); not started", flush=True)
+        return 1
+    try:
+        classes = [bc.BOUNDED] + ([bc.STRICT] if bc.has_check_cell(ENGINES[a.backend].DESIGN_ROW) else [])
+        return bc.readback_classes(
+            p(a.work, f"durability_readback_{a.backend}.json"),
+            classes,
+            lambda cls: make_engine(a.backend, a, cls),
+            lambda eng, run_dir: eng.open(p(a.work, "store", a.backend), run_dir, False),
+            lambda cls: p(a.work, "run", f"readback-{a.backend}-{cls}"),
+            a.only_class,
+        )
+    finally:
+        lock.close()
+
+
 def cmd_qualify(a, held_lock=None):
     """Qualify under the cap of one execution. The work runs in a child process (`_qualify_once`): a form that passes the cap is written as `over cap` and
     ends the child (an embedded engine's query runs on the calling thread and cannot be stopped), and the loop starts a new child, which reopens the engine
@@ -760,6 +782,11 @@ def parser():
         help="the cap of one form (the shared 300 s of PREREG section 6; a test sets it short)",
     )
     s.set_defaults(f=cmd_qualify)
+    s = sub.add_parser("readback")
+    common(s)
+    s.add_argument("--backend", required=True, choices=list(ge.ENGINES))
+    s.add_argument("--only-class", default="", choices=["", *bc.CLASSES])
+    s.set_defaults(f=cmd_readback)
     s = sub.add_parser("run-one")
     common(s)
     s.add_argument("--cell-json", required=True)

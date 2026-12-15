@@ -460,3 +460,59 @@ def test_the_text_search_lane_arcadedb_has_a_job_with_its_wheel_and_java():
 def test_the_text_search_lane_neo4j_has_a_job_with_its_driver():
     job = next(j for j in ci.build_matrix()[0] if j["lane"] == "text_search" and j["name"] == "neo4j")
     assert job["backends"] == "neo4j" and "neo4j==6.4.1" in ci.engine_deps("text_search", ["neo4j"])
+
+
+def _rec(cls, ok=True, flag=None, back=None):
+    return {
+        "applied": cls,
+        "settings_ok": ok,
+        "differs": {} if ok else {"x": ("1", "2")},
+        "row_fields": {"durability_readback": {"x": "1"} if back is None else back, "durability_flag": flag},
+    }
+
+
+def test_judge_readback_fails_a_class_that_differs_is_missing_or_was_not_read_back():
+    both = {"bounded": _rec("bounded"), "strict": _rec("strict")}
+    assert ci.judge_readback(both) == []
+    # the setting read back differs from the one the class asks
+    assert len(ci.judge_readback({**both, "strict": _rec("strict", ok=False)})) == 1
+    # the engine ran in another class than the one applied
+    assert len(ci.judge_readback({**both, "strict": {**_rec("strict"), "applied": "bounded"}})) == 1
+    # a read-back that could not be taken
+    assert len(ci.judge_readback({**both, "strict": _rec("strict", back={"error": "boom"})})) == 1
+    # an empty read-back is a failure for an engine with a setting, and fine for a flagged one that has none
+    assert len(ci.judge_readback({"bounded": _rec("bounded", back={}), "strict": both["strict"]})) == 1
+    assert ci.judge_readback({"bounded": _rec("bounded", flag="stricter", back={})}) == []
+    # nothing read back, no bounded, or no strict for an engine with a check cell
+    assert ci.judge_readback({}) != [] and ci.judge_readback({"strict": both["strict"]}) != []
+    assert len(ci.judge_readback({"bounded": both["bounded"]})) == 1
+    # an engine flagged stricter has the one class
+    assert ci.judge_readback({"bounded": _rec("bounded", flag="stricter")}) == []
+    assert (
+        ci.judge_readback(
+            {"bounded": {**_rec("bounded"), "row_fields": {"durability_readback": {"x": 1}, "class_flag": "stricter"}}}
+        )
+        == []
+    )
+
+
+def test_the_jvm_engines_of_the_lanes_read_each_class_back_in_a_process_of_its_own():
+    for lane, name in (
+        ("key_value", "arcadedb_jvm"),
+        ("document", "arcadedb_embedded"),
+        ("graph", "arcadedb_embedded"),
+    ):
+        assert ci.engine_steps(lane, name)[-2:] == [
+            ("readback", ["--only-class", "bounded"]),
+            ("readback", ["--only-class", "strict"]),
+        ], (lane, name)
+
+
+def test_every_lane_that_writes_reads_the_class_back_in_its_smoke(tmp_path):
+    for lane in ("document", "graph", "key_value"):
+        name = next(iter(ci.registry(lane)))
+        assert ci.engine_steps(lane, name)[-1][0] == "readback", lane
+    assert set(ci.READBACK_LANES) == {"document", "graph", "key_value", "time_series", "cross_model"}
+    (tmp_path / "durability_e.json").write_text(json.dumps({"bounded": _rec("bounded"), "strict": _rec("strict")}))
+    (tmp_path / "durability_readback_e.json").write_text(json.dumps({"strict": _rec("strict", ok=False)}))
+    assert len(ci.judge_readback(ci.read_readback(str(tmp_path), "e"))) == 1  # the later file's record of a class wins

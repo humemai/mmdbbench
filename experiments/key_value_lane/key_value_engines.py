@@ -1150,6 +1150,7 @@ class KVArcadeJVM(KVArcadeEmbedded):
     name = "arcadedb_jvm"
     DIST = "arcadedb-jvm"
     BUILD = "jvm"
+    JAVA = "21"  # `txWalFlush` is a JVM argument and a JVM starts once: the class read-back runs one process per class (adapter_ci.readback_steps)
 
 
 class KVArcadeServer(KVMixin, tl.Engine):

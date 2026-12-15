@@ -180,8 +180,16 @@ def durability_record(a, commits=300):
     reason, never a pass."""
     out, ok_all = {}, True
     key = cc.ENGINE_DESIGN_ROW.get(a.backend)
-    if key is None:
-        return {}, True
+    if (
+        key is None
+    ):  # a composed stack has no row of 6.6 of its own (its check cell is the SQLite member's, so both classes are read back): the class is read back, and no sync call is counted
+        return {}, not bc.readback_classes(
+            p(a.work, f"durability_readback_{a.backend}.json"),
+            [bc.BOUNDED, bc.STRICT],
+            lambda cls: make_engine(a.backend, a, cls),
+            lambda eng, run_dir: eng.open(p(a.work, "store", a.backend), run_dir, False),
+            lambda cls: p(a.work, "run", f"readback-{a.backend}-{cls}"),
+        )
     for cls in [bc.BOUNDED] + ([bc.STRICT] if bc.has_check_cell(key) else []):
         run = p(a.work, "run", f"dur-{a.backend}-{cls}")
         e = make_engine(a.backend, a, cls)

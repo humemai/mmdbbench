@@ -240,6 +240,32 @@ def test_a_form_the_engine_lacks_cannot_express(root, prepared, tmp_path, lanes)
     assert f["outcome"] == "cannot express" and "no form" in f["error"]
 
 
+def test_a_form_over_the_cap_is_over_cap_and_the_next_form_runs(root, tmp_path, lanes, monkeypatch):
+    import time
+
+    class Slow(ge.ENGINES["sqlite"]):
+        FORMS = {"G01": ["slow", "sql"], "G02": ["slow"], "G03": ["sql"]}
+
+        def slow(self, qid, binding):
+            time.sleep(30)
+
+    monkeypatch.setitem(graph_cli.ENGINES, "sqlite", Slow)
+    work = str(tmp_path / "study")
+    a = args(root, work, cap_s=1)
+    graph_cli.cmd_prepare(a)
+    graph_cli.cmd_load(a)
+    t0 = time.time()
+    monkeypatch.setattr(gc, "QUERIES", ["G01", "G02", "G03"])
+    assert graph_cli.cmd_qualify(a) == 0
+    assert time.time() - t0 < 25  # the sleeping form was ended at the cap, not waited for
+    forms = json.load(open(os.path.join(work, "forms_sqlite.json")))
+    assert [t["status"] for t in forms["G01"]["tried"]] == ["over cap", "ok"]  # the next form of the cell ran
+    assert forms["G01"]["form"] == "sql" and forms["G01"]["outcome"] == "rewrite"
+    assert forms["G02"]["outcome"] == "over cap" and forms["G02"]["tried"] == [{"form": "slow", "status": "over cap"}]
+    assert forms["G03"]["outcome"] == "answered"  # the engine was reopened and the next cell ran
+    assert not os.path.exists(os.path.join(work, "qualify_partial_sqlite.json"))
+
+
 def test_the_smoke_runs_every_cell_once(tmp_path, lanes):
     work = str(tmp_path / "smoke")
     ns = graph_cli.parser().parse_args(

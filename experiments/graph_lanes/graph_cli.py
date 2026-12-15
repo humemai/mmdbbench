@@ -27,8 +27,10 @@ import json
 import multiprocessing
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
@@ -234,13 +236,23 @@ def _qualify_loop(a):
     _release_killed(
         a
     )  # a record found under the lock belongs to a stopped run: its resources go before the first child can overwrite the record
+    cap_s = getattr(a, "cap_s", None) or core.CAP_S
+    ppath = p(a.work, f"qualify_partial_{a.backend}.json")
     while True:
+        _remove_running(a)  # a record left by a stopped run must never end a new child
         child = ctx.Process(target=_qualify_child, args=(a,))
         child.start()
-        child.join()
+        killed = False
+        while True:
+            child.join(1)
+            if child.exitcode is not None:
+                break
+            if _over_cap_form(a, cap_s) and _kill_over_cap(a, cap_s, child, ppath):
+                killed = True
+                break
+        _remove_running(a)
         _release_killed(a)  # every exit but a clean one skipped the adapter's `close`, code 4 included
-        if child.exitcode == QUALIFY_CAPPED:
-            ppath = p(a.work, f"qualify_partial_{a.backend}.json")
+        if killed or child.exitcode == QUALIFY_CAPPED:
             for q, tried in read_json(ppath).items() if os.path.exists(ppath) else ():
                 print(
                     a.backend,
@@ -252,6 +264,49 @@ def _qualify_loop(a):
                 )
         else:
             return child.exitcode
+
+
+def _running_path(a):
+    return p(a.work, f"qualify_running_{a.backend}.json")
+
+
+def _remove_running(a):
+    try:
+        os.remove(_running_path(a))
+    except FileNotFoundError:
+        pass
+
+
+def _read_running(a):
+    try:
+        return read_json(_running_path(a))
+    except (FileNotFoundError, ValueError):  # no form runs, or the file is not readable: nothing to act on
+        return None
+
+
+def _over_cap_form(a, cap_s):
+    """The record of the form the child runs, when it has run longer than the cap plus the grace of the in-child timer; else None."""
+    rec = _read_running(a)
+    if rec and time.time() - rec["start"] > cap_s + gc.CAP_GRACE_S:
+        return rec
+    return None
+
+
+def _kill_over_cap(a, cap_s, child, ppath):
+    """The in-child timer is a thread: an embedded engine that holds the GIL starves it (#721), so the parent ends the child. The child is stopped first and
+    the record read again, so the form that is ended is the one that was over the cap (a form that returned in between is left alone); then it is killed and
+    the partial is written as the child's callback would write it. Returns False when that form had ended. A child that was already ending at the cap (exit
+    code 3) wrote the partial itself and the parent writes nothing."""
+    os.kill(child.pid, signal.SIGSTOP)
+    rec = _over_cap_form(a, cap_s)
+    if not rec:
+        os.kill(child.pid, signal.SIGCONT)
+        return False
+    os.kill(child.pid, signal.SIGKILL)
+    child.join()
+    if child.exitcode != QUALIFY_CAPPED:
+        _write_json(ppath, {rec["q"]: rec["tried"] + [{"form": rec["form"], "status": "over cap"}]})
+    return True
 
 
 def _qualify_child(a):
@@ -373,7 +428,13 @@ def _qualify_once(a):
             finally:
                 os._exit(code)  # nothing here may block: the parent prints the diagnostic from the checkpoint
 
-        forms[q] = gc.qualify_query(eng, q, params, golden, classify(eng), cap_s, on_cap, partial.get(q, ()))
+        def track(form, tried, q=q):
+            if form is None:
+                _remove_running(a)
+            else:  # the parent ends the child when this form runs past the cap and the thread timer could not
+                _write_json(_running_path(a), {"q": q, "form": form, "tried": tried, "start": time.time()})
+
+        forms[q] = gc.qualify_query(eng, q, params, golden, classify(eng), cap_s, on_cap, partial.get(q, ()), track)
         _write_json(fpath, forms)
         if os.path.exists(ppath):
             os.remove(ppath)

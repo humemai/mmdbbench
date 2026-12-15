@@ -266,6 +266,62 @@ def test_a_form_over_the_cap_is_over_cap_and_the_next_form_runs(root, tmp_path, 
     assert not os.path.exists(os.path.join(work, "qualify_partial_sqlite.json"))
 
 
+def test_the_parent_ends_a_form_the_in_child_timer_cannot_stop(root, tmp_path, lanes, monkeypatch):
+    """An embedded engine that holds the GIL starves the thread timer (#721): with the timer unable to fire, the parent ends the child at the cap, writes the
+    over-cap partial once, and the next form runs and is chosen."""
+    import time
+
+    class NoTimer:
+        def __init__(self, seconds, on_fire):
+            pass
+
+        def __enter__(self):
+            pass
+
+        def __exit__(self, *e):
+            pass
+
+    class Slow(ge.ENGINES["sqlite"]):
+        FORMS = {"G01": ["slow", "sql"], "G02": ["sql"]}
+
+        def slow(self, qid, binding):
+            time.sleep(60)
+
+    monkeypatch.setitem(graph_cli.ENGINES, "sqlite", Slow)
+    monkeypatch.setattr(gc.tcells, "Watchdog", NoTimer)
+    monkeypatch.setattr(gc, "CAP_GRACE_S", 1)
+    work = str(tmp_path / "study")
+    a = args(root, work, cap_s=1)
+    graph_cli.cmd_prepare(a)
+    graph_cli.cmd_load(a)
+    monkeypatch.setattr(gc, "QUERIES", ["G01", "G02"])
+    t0 = time.time()
+    assert graph_cli.cmd_qualify(a) == 0
+    assert time.time() - t0 < 30  # ended about at cap + grace, not after the 60 s sleep
+    forms = json.load(open(os.path.join(work, "forms_sqlite.json")))
+    assert [t["status"] for t in forms["G01"]["tried"]] == ["over cap", "ok"]  # one over-cap entry, the next form ran
+    assert forms["G01"]["form"] == "sql" and forms["G01"]["outcome"] == "rewrite"
+    assert forms["G02"]["outcome"] == "answered"
+    assert not os.path.exists(os.path.join(work, "qualify_partial_sqlite.json"))
+    assert not os.path.exists(
+        os.path.join(work, "qualify_running_sqlite.json")
+    )  # no record is left to end a later child
+
+
+def test_a_stale_running_record_does_not_end_a_new_child(root, tmp_path, lanes):
+    work = str(tmp_path / "study")
+    a = args(root, work)
+    graph_cli.cmd_prepare(a)
+    graph_cli.cmd_load(a)
+    graph_cli._write_json(
+        graph_cli._running_path(a), {"q": "G01", "form": "sql", "tried": [], "start": 1.0}
+    )  # a form that "started" long ago
+    assert graph_cli.cmd_qualify(a) == 0
+    forms = json.load(open(os.path.join(work, "forms_sqlite.json")))
+    assert all(f["outcome"] == "answered" for f in forms.values())
+    assert not os.path.exists(graph_cli._running_path(a))
+
+
 def test_a_cap_that_fires_after_the_form_returned_does_nothing(root, prepared, tmp_path, lanes, monkeypatch):
     """The form's end and the cap take one gate: a callback that starts after the form has returned must not end the process (finding of #708)."""
     work = str(tmp_path / "study")

@@ -249,13 +249,16 @@ CHECKPOINT_WRITTEN = threading.Event()  # set by the cap callback once the check
 CAP_GRACE_S = 5  # how long the main thread waits for a cap callback that has started
 
 
-def qualify_query(eng, q, params, golden, classify, cap_s=core.CAP_S, on_cap=None, prior=()):
+def qualify_query(eng, q, params, golden, classify, cap_s=core.CAP_S, on_cap=None, prior=(), track=None):
     """Try the engine's forms of one cell in order on the first binding; the first with a right answer wins (`answered` for the first form, `rewrite` for a
     later one). Returns {"form", "outcome"} or {"outcome", "error", "tried"}. `classify(exc)` names an error (`syntax` or `error`).
 
     One form runs under the cap of one execution (`cap_s`, the shared 300 s of PREREG section 6), with the watchdog of the timed path. A form that passes it
     is `over cap`: the engine cannot be asked to stop, so `on_cap(tried)` receives the forms tried so far with the over-cap one last and ends the process
-    (the caller restarts it: the engine is reopened, and `prior` carries the forms already tried, so the next form of the cell goes on)."""
+    (the caller restarts it: the engine is reopened, and `prior` carries the forms already tried, so the next form of the cell goes on).
+
+    The watchdog is a thread, and an embedded engine that holds the GIL for the whole query starves it. So `track(form, tried)` is called before each form and
+    `track(None, None)` when it ends: the parent of the qualify child reads that record and ends the child at the cap itself (#721)."""
     tried, kinds, last = [dict(t) for t in prior], set(), None
     for t in tried:
         kinds.add({"wrong": "wrong", "over cap": "over cap"}.get(t["status"], "error"))
@@ -278,11 +281,15 @@ def qualify_query(eng, q, params, golden, classify, cap_s=core.CAP_S, on_cap=Non
                     confirmed = CHECKPOINT_WRITTEN.wait(CAP_GRACE_S)
                     os._exit(CAPPED_EXIT if confirmed else NO_CHECKPOINT_EXIT)
 
+            if track:
+                track(form, list(tried))
             with tcells.Watchdog(cap_s, fire):
                 try:
                     r = call(eng, form, q, params[q][0])
                 finally:
                     done()
+                    if track:
+                        track(None, None)
             ok = data.equal(r, golden[q][0])
             tried.append({"form": form, "status": "ok" if ok else "wrong", "rows": len(r)})
             if ok:

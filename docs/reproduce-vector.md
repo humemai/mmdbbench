@@ -3,7 +3,7 @@
 !!! note "Status"
     This page is for the next run of MMDBBench, which is still a design ([The next design](next-design.md#36-vector-lane)). The rules of the vector lane are pre-registered in [`experiments/vector_lane/PREREG-vector-lane.md`](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md), and the harness is built and tested, but no timed pass has run and no result exists. Nothing here is a measurement.
 
-The harness lives in `experiments/vector_lane/`. It reads the published files exactly, builds one index per engine with the engine's documented defaults, searches at the engine's own smallest breadth that reaches recall@10 of 0.95 against the published ground truth, and writes one row per repetition. A second command runs the permuted whole-host parallel pass over all modalities and gives each cell a mixed-load figure with its A/A control beside it.
+The harness lives in `experiments/vector_lane/`. It reads the published files exactly, builds one index per engine with the engine's documented defaults, searches at the engine's own smallest breadth that reaches recall@10 of 0.95 against the published ground truth, and writes one row per repetition. A second command runs the permuted whole-host parallel pass over the 28 vector cells only and gives each cell a figure with its A/A control beside it. The pass over all modalities, which includes these cells and gives the mixed-load figure, is the `mixed_pass.py` command of [Reproduce the next run's data](reproduce-next.md).
 
 ## Data
 

@@ -33,6 +33,7 @@ CAP_GRACE_S = float(
 )  # the driver acts this long after the deadline: the in-child timer gets the first chance and writes the richer row
 _SLOT_ENTRY = struct.Struct("dd")  # (deadline on CLOCK_MONOTONIC, cap seconds); deadline 0 = no execution running
 _SLOTS = 64  # entry 0: the run itself; entry t + 1: key-value client t
+CAP_CLIENTS = _SLOTS - 1  # the most key-value clients one run can have a cap entry for (#732)
 
 
 class CapSlot:

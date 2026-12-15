@@ -240,3 +240,33 @@ def test_replay_stops_before_the_next_operation_when_the_flag_is_set():
             [(i, data.READ, f"k{i}", 0, 0, -1) for i in range(5)], {"read": read}, bytearray(5), 0, None, None, stop
         )
     assert seen == ["k0"]
+
+
+def test_replay_stops_when_the_wait_for_an_insert_ends_because_the_flag_was_set():
+    # The flag is clear at the top of the operation; while the client waits for the insert it depends on, the client that went over the cap sets the flag
+    # and releases every wait. The released client must stop, not start its engine call (#732).
+    acked = bytearray(2)
+
+    class Flag:
+        calls = 0
+
+        def is_set(self):
+            Flag.calls += 1
+            if Flag.calls == 1:  # the check at the top of the operation
+                acked[0] = (
+                    1  # the peer over the cap sets the flag and acknowledges every insert, all before this client looks again
+                )
+                return False
+            return True
+
+    def read(key):
+        raise AssertionError("the client started an operation after the flag was set")
+
+    with pytest.raises(kc.PeerStopped):
+        kc.replay([(1, data.READ, "k1", 0, 0, 0)], {"read": read}, acked, 0, None, None, Flag())
+
+
+def test_a_run_with_more_clients_than_cap_entries_is_refused_before_any_client_starts():
+    plans = [{"warm": [], "timed": []}] * (core.CAP_CLIENTS + 1)
+    with pytest.raises(ValueError, match="--clients"):
+        kc.run_clients(None, plans, 0, {}, 0, False, "threads")

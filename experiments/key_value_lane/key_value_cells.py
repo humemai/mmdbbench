@@ -259,6 +259,10 @@ def replay(ops, call, acked, seed, lat, keep, stop=None):
                 if stop is not None and stop.is_set():
                     raise PeerStopped("another client went over the cap")
                 time.sleep(0)
+            if (
+                stop is not None and stop.is_set()
+            ):  # the wait can end because the client that went over the cap released it (#732)
+                raise PeerStopped("another client went over the cap")
         kind = data.OP_NAMES[op]
         if op == data.INSERT:
             payload = dict(zip(data.FIELDS, data.record_values(key)))
@@ -358,6 +362,11 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode):
     """Start one client per plan, in a process (the registered mode) or a thread, collect their results after they finish. Returns (wall seconds, {kind:
     latencies}, held answers): the wall is the longest active time of a client."""
     clients = len(plans)
+    if clients > tcells.core.CAP_CLIENTS:
+        raise ValueError(
+            f"{clients} clients: the cap file has entries for at most {tcells.core.CAP_CLIENTS} clients; run with --clients "
+            f"{tcells.core.CAP_CLIENTS} or fewer, or raise _SLOTS in table_lanes/table_core.py"
+        )
     if mode == "threads":
         acked, barrier, out, stop = bytearray(n), threading.Barrier(clients), queue.Queue(), threading.Event()
         workers = [

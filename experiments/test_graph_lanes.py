@@ -424,6 +424,24 @@ def test_qualify_given_the_lock_keeps_its_ownership(tmp_path, lanes, monkeypatch
             other.close()
 
 
+def test_the_reset_unlinks_a_symlink_and_leaves_its_target(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("x")
+    work = tmp_path / "smoke"
+    (work / "sub").mkdir(parents=True)
+    (work / "sub" / "f").write_text("y")
+    (work / "data").symlink_to(outside, target_is_directory=True)
+    (work / "file").write_text("z")
+    lock = work / "study.qualify.lock"
+    lock.write_text("")
+    graph_cli._reset_folder(str(work), str(lock))
+    assert sorted(os.listdir(work)) == [
+        "study.qualify.lock"
+    ]  # the link, the folder and the file are gone, the lock stays
+    assert (outside / "keep.txt").read_text() == "x"  # the target was not followed
+
+
 def test_smoke_refuses_to_reset_while_a_qualify_holds_the_lock(tmp_path, lanes):
     work = tmp_path / "smoke"
     (work / "study").mkdir(parents=True)

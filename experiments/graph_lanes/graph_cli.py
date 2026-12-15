@@ -564,6 +564,18 @@ def cmd_smoke(a):
         lock.close()
 
 
+def _reset_folder(work, keep):
+    """Empty `work` except the file `keep`. A symlink or a file is unlinked, never followed; a folder is removed, and a failure is raised."""
+    for entry in os.listdir(work):
+        full = os.path.join(work, entry)
+        if full == keep:
+            continue
+        if os.path.islink(full) or not os.path.isdir(full):
+            os.unlink(full)
+        else:
+            shutil.rmtree(full)
+
+
 def _smoke(a, lock):
     work = os.path.abspath(a.work)
     backends = [
@@ -574,10 +586,9 @@ def _smoke(a, lock):
     ):  # every record, selected or not: the reset below would orphan its resources
         b = os.path.basename(rec)[len("qualify_resources_") : -len(".json")]
         _release_killed(argparse.Namespace(work=p(work, "study"), backend=b, cpus=a.cpus, mem_gb=a.mem_gb))
-    for entry in os.listdir(work):  # the lock file stays: unlinking a held lock would let a second run take a new one
-        if os.path.join(work, entry) != _lock_path(p(work, "study")):
-            full = os.path.join(work, entry)
-            shutil.rmtree(full, ignore_errors=True) if os.path.isdir(full) else os.remove(full)
+    _reset_folder(
+        work, _lock_path(p(work, "study"))
+    )  # the lock file stays: unlinking a held lock would let a second run take a new one
     root = p(work, "data")
     data.generate(root, a.profile)
     sub = argparse.Namespace(

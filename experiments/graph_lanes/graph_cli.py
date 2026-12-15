@@ -552,10 +552,13 @@ def cmd_smoke(a):
     """Every step on a tiny stand-in data root: every cell once per engine (through the same child process as a study run), then the table of outcomes.
     Smoke holds the lock of the folder it qualifies (`<work>/study`), the same lock a direct `qualify --work <work>/study` takes, for the whole smoke: the
     cleanup of a kept record, the reset and its own qualify calls are one lock domain. The lock file sits in the folder that is reset, so the reset keeps it."""
-    if os.path.islink(a.work.rstrip("/") or a.work):  # the path as given: a reset would empty the link's target
+    work = os.path.abspath(
+        a.work
+    )  # the one path the guard, the lock, the listing and the reset all use: `smoke/`, `smoke/.` and `smoke` are the same
+    if os.path.islink(a.work) or os.path.islink(work):  # a reset would empty the link's target
         print(f"{a.work} is a symlink; the smoke work folder must be a real folder, nothing was changed", flush=True)
         return 1
-    study = os.path.join(os.path.abspath(a.work), "study")
+    study = os.path.join(work, "study")
     try:
         lock = _lock(study)
     except BlockingIOError:

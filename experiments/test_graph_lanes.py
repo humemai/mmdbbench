@@ -448,8 +448,9 @@ def test_smoke_refuses_a_symlink_as_its_work_folder(tmp_path, lanes):
     (target / "keep.txt").write_text("x")
     link = tmp_path / "smoke"
     link.symlink_to(target, target_is_directory=True)
-    ns = graph_cli.parser().parse_args(["smoke", "--work", str(link) + "/", "--backends", "sqlite"])
-    assert ns.f(ns) == 1
+    for suffix in ("", "/", "/."):
+        ns = graph_cli.parser().parse_args(["smoke", "--work", str(link) + suffix, "--backends", "sqlite"])
+        assert ns.f(ns) == 1
     assert os.listdir(target) == ["keep.txt"] and link.is_symlink()  # nothing was deleted or created
 
 

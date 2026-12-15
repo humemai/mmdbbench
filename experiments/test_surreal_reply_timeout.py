@@ -373,3 +373,49 @@ def test_the_envelope_turns_an_over_cap_op_into_the_over_cap_row():
         cell, Eng(), "s", "r", "0", lambda row, hard=False: rows.append((dict(row), hard)), False, body
     )
     assert rows[0][0]["outcome"] == "over cap" and rows[0][1] is True
+
+
+def test_the_recorded_sample_is_the_checked_duration(monkeypatch):
+    import table_cells
+
+    clock = _Clock(monkeypatch)
+    with table_cells.capped_op() as t:
+        clock.t += 299.9
+    assert t.seconds == pytest.approx(299.9)
+    with pytest.raises(table_cells.OpOverCap):
+        with table_cells.capped_op():
+            clock.t += 300.1
+
+
+def test_key_value_records_the_checked_duration(monkeypatch):
+    import array
+
+    import key_value_cells as kv
+    import key_value_data as data
+
+    clock = _Clock(monkeypatch)
+    lat = {k: array.array("d") for k in data.OP_NAMES.values()}
+    kv.replay([(0, data.READ, "k", 0, 0, -1)], {"read": _op(clock, 299.9)}, bytearray(1), 1, lat, None)
+    assert list(lat["read"]) == [pytest.approx(299.9)]
+    with pytest.raises(Exception) as e:
+        kv.replay([(0, data.READ, "k", 0, 0, -1)], {"read": _op(clock, 300.1)}, bytearray(1), 1, lat, None)
+    assert type(e.value).__name__ == "OpOverCap"
+
+
+def test_table_and_document_record_the_checked_duration(monkeypatch):
+    import document_cells as dc
+    import table_cells
+
+    clock = _Clock(monkeypatch)
+    eng = _TableEng(_op(clock, 299.9))
+    row = table_cells.run_oltp(eng, {"workload": "point_read"}, {"point_read": ([1], [2])}, {})
+    assert row["metrics"]["median_ms"] == pytest.approx(299900.0)
+    monkeypatch.setattr(dc, "ops_of", lambda *a: ([1], [2]))
+    monkeypatch.setattr(dc, "call", lambda eng, form, wl, x: _op(clock, 300.1)())
+
+    class Eng:
+        def count(self):
+            return 0
+
+    with pytest.raises(table_cells.OpOverCap):
+        dc.run_oltp(Eng(), {"workload": "D01"}, "f", {}, {}, None, "small", {})

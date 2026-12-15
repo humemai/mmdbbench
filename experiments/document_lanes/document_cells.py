@@ -342,11 +342,9 @@ def run_oltp(eng, cell, form, params, golden, insert_files, profile, row):
             got_all.append(call(eng, form, wl, x))
     t_all = time.perf_counter()
     for x in timed:
-        t0 = time.perf_counter()
-        with tcells.capped_op():
+        with tcells.capped_op() as t:
             r = call(eng, form, wl, x)
-        dt = time.perf_counter() - t0
-        lat.append(dt * 1000)
+        lat.append(t.seconds * 1000)
         got_all.append(r)
     wall = time.perf_counter() - t_all
     if wl == "D01":

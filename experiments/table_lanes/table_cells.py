@@ -326,14 +326,21 @@ def check_op(seconds, cap_s=None):
         raise OpOverCap(f"one operation took {seconds:.0f} s, past the cap of {cap_s} s")
 
 
+class _Elapsed:
+    """The one duration of an operation: what `capped_op` checks against the cap is what the caller records."""
+
+    seconds = 0.0
+
+
 @contextlib.contextmanager
 def capped_op(cap_s=None):
     """Time one operation against the cap. A success past the cap and an exception (the client's reply-wait timeout, say) after running past the cap both
     raise OpOverCap; an exception within the cap is raised as it is. Every operation loop that enforces the cap uses this one wrapper."""
     cap_s = core.CAP_S if cap_s is None else cap_s
+    box = _Elapsed()
     t0 = time.perf_counter()
     try:
-        yield
+        yield box
     except OpOverCap:
         raise
     except Exception as e:
@@ -343,7 +350,8 @@ def capped_op(cap_s=None):
                 f"one operation failed after {seconds:.0f} s, past the cap of {cap_s} s ({type(e).__name__})"
             ) from e
         raise
-    check_op(time.perf_counter() - t0, cap_s)
+    box.seconds = time.perf_counter() - t0
+    check_op(box.seconds, cap_s)
 
 
 class Watchdog:
@@ -573,11 +581,9 @@ def run_oltp(eng, cell, ws, row):
             all_ok &= bool(op(x))
     t_all = time.perf_counter()
     for x in timed:
-        t0 = time.perf_counter()
-        with capped_op():
+        with capped_op() as t:
             all_ok &= bool(op(x))
-        dt = time.perf_counter() - t0
-        lat.append(dt * 1000)
+        lat.append(t.seconds * 1000)
     wall = time.perf_counter() - t_all
     after = state(eng)
     n = len(warm) + len(timed)

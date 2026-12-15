@@ -57,7 +57,7 @@ The packages are named on the command line, `uv run --no-project --with <package
 | `e2` | one vector search, one graph hop and one record update in one transaction | none, generated | [e2](#e2-the-smallest-cell-about-10-seconds) |
 | `e2` | the same cell against the ArcadeDB server, over HTTP | none, generated; the release server image, about 300 MB | [e2 served](#e2-served-arcadedb-as-a-server-from-the-release-image) |
 | `l1tpc` | TPC-H SF1 analytics and a New-Order-style transaction mix on documents | generated with DuckDB, 214 MB | [tpch1](#l1tpc-tpc-h-sf1) |
-| `table_olap`, `table_oltp` | the table lanes of the next run: TPC-H Q1 to Q22 and seven write cells on SQLite, DuckDB, PostgreSQL and ArcadeDB, solo and in the two-slot parallel layout with a verdict per cell | the official TPC-H 3.0.1 `dbgen` at SF1, about 1.1 GB | [table_lanes](#table_lanes-the-table-lanes-small-size-solo-and-parallel) |
+| `table_olap`, `table_oltp` | the table lanes of the next run: TPC-H Q1 to Q22 and seven write cells on SQLite, DuckDB, PostgreSQL and ArcadeDB, in one mixed pass over all modalities, with a verdict per cell | the official TPC-H 3.0.1 `dbgen` at SF1, about 1.1 GB | [table_lanes](#table_lanes-the-table-lanes-small-size-mixed-pass) |
 | `l3d` | dense vector search on SIFT1M at a matched HNSW operating point | ann-benchmarks download, 525 MB | [small](#l3d-dense-vectors-sift1m) |
 | `l2` | graph reads and writes on the LDBC persons and `KNOWS` graph | LDBC download, 211 MB | [sf1 and hop3f](#l2-graph-ldbc-sf1-and-the-filtered-3-hop-read) |
 | `l2` | graph analytics on the persons, friendships, and messages of the same network | the same LDBC download | [sf1full](#l2-analytics-the-graph-questions-on-the-full-sf1-network) |
@@ -411,9 +411,9 @@ uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.3 \
 
 `vector` (the HNSW index) is the situation whose close was the slowest in earlier releases. Each cell builds its database first and removes the earlier one. In the clean-room run, with a 3 GB heap, the `vector` cell took 8 s and exited with code 0: the first open in the process took 353 ms, and an open and a close after the pages were evicted took 3.6 and 7.0 ms. The comparator `surrealdb_lifecycle` is SurrealDB embedded and needs `--with 'surrealdb[embedded]==3.0.0'` in place of the ArcadeDB wheel.
 
-### table_lanes: the table lanes, small size, solo and parallel
+### table_lanes: the table lanes, small size, mixed pass
 
-The harness of the table OLTP and table OLAP lanes of the next run ([#118](https://github.com/humemai/mmdbbench/issues/118), harness [#266](https://github.com/humemai/mmdbbench/issues/266)). Its rules are fixed in `experiments/table_lanes/PREREG-pass-1.md` before any timed run. Every cell runs solo (n=5) and again as n=5 parallel runs in the two-slot layout of [#195](https://github.com/humemai/mmdbbench/issues/195), and `analyze` prints one verdict per cell: the parallel figure matches the solo figure within a bound fixed from the solo runs, or not. A cell an engine cannot run is a row with the error and the forms that were tried, never a missing row. Every write cell runs in the class `bounded` (SQLite `synchronous=NORMAL`, PostgreSQL `synchronous_commit=off`, ArcadeDB `txWalFlush=0`, each read back onto the row with its loss window), and `read_modify_write` also runs once at `strict` as the check cell, solo and never in the parallel pass; DuckDB has no relaxed setting, so its rows carry the flag `stricter` and it has no check cell.
+The harness of the table OLTP and table OLAP lanes of the next run ([#118](https://github.com/humemai/mmdbbench/issues/118), harness [#266](https://github.com/humemai/mmdbbench/issues/266)). Its rules are fixed in `experiments/table_lanes/PREREG-pass-1.md` before any timed run. The cross-modality mixed pass that gives the cells their mixed-load figures is the `mixed_pass.py` command of [Reproduce the next run's data](reproduce-next.md); the commands below are the table-lane study on its own (`table_cli.py parallel` runs the table-lane queue only, with table cells as the only co-runners). Every cell runs, until it has 3 valid runs (5 when the first 3 spread by more than 5 percent), and `analyze` prints one verdict per cell from the rows of the pass. A cell an engine cannot run is a row with the error and the forms that were tried, never a missing row. Every write cell runs in the class `bounded` (SQLite `synchronous=NORMAL`, PostgreSQL `synchronous_commit=off`, ArcadeDB `txWalFlush=0`, each read back onto the row with its loss window), and `read_modify_write` also runs once at `strict` as the check cell, solo and never in the parallel pass; DuckDB has no relaxed setting, so its rows carry the flag `stricter` and it has no check cell.
 
 The data is not downloaded and not re-hosted. Download the TPC-H tools 3.0.1 from tpc.org (a registration form, TPC EULA: results must be labelled as not comparable to TPC Benchmark Results), build `dbgen` and `qgen` unmodified, and generate SF1 into one folder. `check-data` compares every file with its SHA-256 in `experiments/table_lanes/inputs_small.json` and stops on a difference.
 
@@ -442,11 +442,11 @@ for b in sqlite duckdb postgresql arcadedb_embedded; do $TL qualify $ARGS --back
 `load` loads one engine once into a store under `$TL_WORK/store`; every run opens that store, never the source files. `qualify` is untimed: for each query it tries the suite's text first, then the engine's named rewrites in a fixed order, checks the answer against the kit's answer file (counts exact, other numbers within 0.0051; for q17 the specification's 348406.05 replaces the kit file's 348406.02, see #281), and writes `forms_<engine>.json` with the outcome, the form and every error. The timed steps read that file.
 
 ```bash
-STUDY="--solo-cpus 0-11 --workers 0-3/4-7/8-11 --budget-gb 56 --margin-mb 512 --run-name YY.MM"
-$TL solo $ARGS $STUDY            # n=5 solo runs per cell, repetition-major
+STUDY="--workers 0-1/2-3/4-5/6-7/8-9/10-11 --budget-gb 56 --margin-mb 512 --run-name YY.MM"
+$TL solo $ARGS $STUDY            # the solo rows that plan reads for the queue's time prediction; no figure is taken from them
 $TL plan $ARGS $STUDY            # classes, the peaks, the anchors, the A/A cells
 $TL parallel $ARGS $STUDY        # the shared-queue pass (workers, budget and margin have no default: set after humem-ops#771; the values here are an example)
-$TL analyze $ARGS $STUDY         # verdicts.json and verdicts.md: solo and parallel side by side
+$TL analyze $ARGS $STUDY         # verdicts.json and verdicts.md
 ```
 
 The second pass (`experiments/table_lanes/PREREG-pass-2.md`) takes its baseline from the anchors of its own rounds and its bound from their spread (`analyze`), runs table OLTP cells 20 times per side, and reuses the solo rows of the first pass as a separate column: the `import-solo` command (`--source ROWS.jsonl --source-sha256 SHA`) copies the valid solo runs once, and `solo --only q17` runs the cells that the first pass could not answer. The filler gap gate stops the pass after round 1 when the empty time between two fillers is above 15 ms (median).

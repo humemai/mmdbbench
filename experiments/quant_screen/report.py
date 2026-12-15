@@ -10,11 +10,14 @@ THE RULES (written before the first run, README.md has the same text)
     arms of the (layer, dataset) group, so one group has a 5 percent chance of a false alarm, not one per setting). The A/A arm of a (layer, dataset) is VALID when, for its reference arms (ArcadeDB NONE and jvector FP32, which have no training step), at every
     setting the interval contains 0 and |mean difference| <= 0.005, and both replicas exist with the same settings, the same row count and the same query count. Anything else
     is INVALID, and so is a missing reference arm. An INVALID A/A arm means no difference between two arms of that (layer, dataset) is read; the report says so at the top and
-    the exit status is 3. A quantized arm's own spread (max |mean difference| over settings) is printed as its noise floor; a difference between two arms below it is no difference.
+    the exit status is 3 when two or more groups are INVALID or the harness failed (rule 2a). A quantized arm's own spread (max |mean difference| over settings) is printed as its noise floor; a difference between two arms below it is no difference.
  3. Matched recall. Targets 0.95 and 0.99. For every arm and every rerank setting, the smallest efSearch of the grid at which BOTH replicas reach the target; "not reached" when
     none does. ef `default` is the engine's own beam (option omitted). No arm is ranked and nothing is recommended here.
  4. Counters: bytes on disk (vector index files, codes, the whole database), heap after a forced GC, peak resident set. They are read once per replica and printed as the mean.
-Exit status: 0 all A/A arms valid and every planned cell present; 3 otherwise (the tables are still printed); 2 no rows."""
+    2a. Exit status of rule 2 (humemai/mmdbbench#704): the per-group rule above is unchanged. Each group has a 5 percent chance of a false alarm, so one invalid group among the
+    eight of a run is expected about a third of the time. One group INVALID by the interval or the limit and nothing else wrong: the exit status stays 0 and a `::warning` annotation goes to stderr.
+    Two or more such groups: 3. A harness failure (a missing planned cell, an incomplete or mismatched replica, a missing reference arm): 3.
+Exit status: 0 every planned cell present, no harness failure, and at most one A/A INVALID group (a warning on stderr; the report keeps the A/A INVALID headline); 3 a harness failure or AA_INVALID_GROUPS_FAIL (2) or more A/A INVALID groups (the tables are still printed); 2 no rows."""
 
 import argparse
 import collections
@@ -29,6 +32,7 @@ import numpy as np
 
 TARGETS = (0.95, 0.99)
 AA_MEAN_LIMIT = 0.005
+AA_INVALID_GROUPS_FAIL = 2  # exit 3 when this many (layer, dataset) groups of one run are A/A invalid; one such group is a warning (humemai/mmdbbench#704)
 BOOT, SEED = 10000, 1
 REF_ARMS = ("NONE", "jv-FP32")
 
@@ -198,11 +202,14 @@ def main():
                     missing.append((c["layer"], c["dataset"], c["arm"]))
     groups = sorted({(k[0], k[1]) for k in cells})
     aa_status, aa_info, tables = {}, {}, {}
+    harness = []  # harness failures: no reference arm, an incomplete or mismatched replica
+    aa_stat = set()  # groups invalid by the statistical rule (interval, limit)
     for g in groups:
         reasons = []
         refs = [k for k in cells if k[0] == g[0] and k[1] == g[1] and k[2] in REF_ARMS]
         if not refs:
             reasons.append("no reference arm (NONE or jv-FP32)")
+            harness.append(f"{g[0]} {g[1]}: no reference arm")
         zg = family_z(sum(len(settings(cells[k])) for k in refs))
         for k in cells:
             if k[0] != g[0] or k[1] != g[1]:
@@ -214,15 +221,22 @@ def main():
             if k[2] in REF_ARMS:
                 for p in probs:
                     reasons.append(f"{k[2]}: {p}")
+                    harness.append(f"{g[0]} {g[1]} {k[2]}: {p}")
                 if res:
                     if over_limit(worst):
                         reasons.append(f"{k[2]}: max |mean difference| {worst:.4f} > {AA_MEAN_LIMIT}")
+                        aa_stat.add(g)
                     if excl:
                         reasons.append(f"{k[2]}: {excl} of {len(res)} settings have an interval that excludes 0")
+                        aa_stat.add(g)
         aa_status[g] = reasons
     invalid = [g for g in groups if aa_status[g]]
-    if invalid or missing:
+    if harness or missing or len(aa_stat) >= AA_INVALID_GROUPS_FAIL:
         status = 3
+    elif aa_stat:
+        # stderr: the workflow and run_all.sh send stdout to /dev/null, stderr reaches the job log
+        g = sorted(aa_stat)[0]
+        print(f"::warning title=A/A invalid::{g[0]} {g[1]}: " + "; ".join(aa_status[g]), file=sys.stderr)
     P("# Vector quantization screen: recall at matched settings, A/A arm, counters (humemai/mmdbbench#106)")
     P("")
     if invalid:

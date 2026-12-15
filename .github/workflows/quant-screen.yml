@@ -292,6 +292,7 @@ jobs:
           rc=0
           bash experiments/quant_screen/run_all.sh smoke > "$RUNNER_TEMP/smoke.log" 2>&1 || rc=$?
           tail -n 150 "$RUNNER_TEMP/smoke.log"
+          grep -h '^::warning ' "$RUNNER_TEMP/smoke.log" || true  # the A/A warning of report.py (#704), even when the tail above does not reach it
           [ -s "$QS_ROOT/report.md" ] && cat "$QS_ROOT/report.md" >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
 

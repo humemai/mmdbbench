@@ -522,6 +522,7 @@ def test_the_composed_stacks_share_one_glue_and_print_their_glue_share():
     )
     e = emb.__new__(emb)
     e.clock = cmp_.Clock()
+    e.durability, e.settings = bc.BOUNDED, lambda: {}
 
     class Vec:
         PUBLIC = ("top",)
@@ -554,6 +555,27 @@ def test_the_composed_stacks_share_one_glue_and_print_their_glue_share():
     )
 
 
+def test_every_row_of_the_composed_stacks_and_ladybugdb_carries_the_durability_class_fields():
+    """#723: `run_stats` is what the row envelope merges into every row, read cells included; the fields were missing for these three engines."""
+    import cross_model_composed as cmp_
+    import cross_model_engines as cm
+
+    emb = cm.ENGINES["composed_sqlite_lance_ladybug"].__new__(cm.ENGINES["composed_sqlite_lance_ladybug"])
+    emb.clock, emb.durability = cmp_.Clock(), bc.STRICT
+    emb.settings = lambda: {"synchronous": "FULL"}
+    st = emb.run_stats()
+    assert st["durability_class_engine"] == bc.STRICT and st["durability_readback"] == {"synchronous": "FULL"}
+    assert "durability_setting" in st and "glue_share" in st
+
+    lb = cm.ENGINES["ladybugdb"].__new__(cm.ENGINES["ladybugdb"])
+    lb.durability = bc.BOUNDED
+    lb.setting = lambda name: "1"
+    st = lb.run_stats()
+    assert st["durability_class_engine"] == bc.BOUNDED
+    assert st["durability_readback"]["fsync"] == "at commit, not configurable"
+    assert {"durability_setting", "loss_window", "durability_flag"} <= set(st)
+
+
 def test_the_validation_reads_after_cm08_and_cm09_are_not_in_the_operation_time_or_the_glue_share():
     import cross_model_composed as cmp_
     import cross_model_engines as cm
@@ -561,6 +583,7 @@ def test_the_validation_reads_after_cm08_and_cm09_are_not_in_the_operation_time_
     emb = cm.ENGINES["composed_sqlite_lance_ladybug"]
     e = emb.__new__(emb)
     e.clock = cmp_.Clock()
+    e.durability, e.settings = bc.BOUNDED, lambda: {}
 
     def slow(*a, **kw):
         time.sleep(0.02)

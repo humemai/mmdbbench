@@ -495,6 +495,8 @@ class CmComposed(tl.Engine):
             "glue_s": glue,
             "op_s": self.clock.total,
             "glue_share": (glue / self.clock.total) if self.clock.total else None,
+            # every row says which class it ran in, read cells too (#723)
+            **self.durability_fields(),
         }
 
     def index_plan(self):

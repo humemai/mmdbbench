@@ -529,7 +529,7 @@ def dry_run(a, cfg, q, peaks, s, show=10, title="queue"):
 
 def cmd_verdict(a):
     """The mixed-load figure of every cell and the A/A control, from rows.jsonl and queue.jsonl (PREREG section 12). A cell with more valid runs than
-    needed is read by its first 5 in queue order; a copy of the control cell is read by the job's queue cell, not by its arm and dataset."""
+    needed is read by its first 3 valid runs in finish order, or its first 5 when those 3 spread by more than 5 percent (the rule saved in the schedule, `sq.runs_used`, #731); a copy of the control cell is read by the job's queue cell, not by its arm and dataset."""
     rows = read_rows(os.path.join(a.out_dir, "rows.jsonl"))
     rule_holder = json.load(
         open(getattr(a, "schedule", None) or os.path.join(a.out_dir, "queue.json"), encoding="utf-8")
@@ -545,8 +545,8 @@ def cmd_verdict(a):
     )  # the logged records have the cell of every run, top-up jobs (`t1-000`) included
     valid, attempts, dnf = {}, {}, {}
     for r in sorted(
-        (r for r in rows if record_of(r)), key=lambda r: record_of(r).get("start") or 0.0
-    ):  # queue order is the order the runs started
+        (r for r in rows if record_of(r)), key=lambda r: record_of(r).get("end") or record_of(r).get("start") or 0.0
+    ):  # the order the runs finished: the order the queue read their figures in (#731)
         if r.get("mode") != "parallel" or r.get("role", "data") != "data":
             continue
         rec = record_of(r)
@@ -560,8 +560,12 @@ def cmd_verdict(a):
             dnf[rec["cell"]] = dnf.get(rec["cell"], 0) + 1
     cells = {}
     for cid in sorted({x["cell"] for x in qlog}):
-        runs = valid.get(cid, [])[: schedule.NEEDED_SPREAD]
+        runs = sq.runs_used(valid.get(cid, []), verdict.run_figure, rule_holder)
         fig = verdict.cell_figure(runs)
+        fig["n_valid"] = len(valid.get(cid, []))
+        fig["runs_used"] = [
+            r.get("job") for r in runs
+        ]  # the runs the figure is read from; the others stay in rows.jsonl
         fig["attempts"] = attempts.get(cid, 0) + dnf.get(cid, 0)
         fig["did_not_finish"] = dnf.get(cid, 0)
         fig["outcomes"] = sorted({r.get("outcome") for r in runs})
@@ -583,8 +587,8 @@ def cmd_verdict(a):
         "cells": cells,
         "aa_control": dict(
             verdict.aa_control(
-                valid.get(ctl["cell"], [])[: schedule.NEEDED_SPREAD],
-                valid.get(ctl["copy"], [])[: schedule.NEEDED_SPREAD],
+                sq.runs_used(valid.get(ctl["cell"], []), verdict.run_figure, rule_holder),
+                sq.runs_used(valid.get(ctl["copy"], []), verdict.run_figure, rule_holder),
                 min_runs=sq.aa_min_runs(rule_holder),
             ),
             cell=ctl["cell"],

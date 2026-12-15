@@ -15,7 +15,7 @@ The rules (issue #378, design decided with the owner on 2026-12-06):
 * Runs: every cell is queued `needed + spares` times (3 + 1 by default); the spare runs are a second block at the end. The runner stops starting
   runs when every cell has `needed` valid runs and drops what is left. A spare also replaces any run that is invalid for another reason. While some
   cell still lacks runs, the next run in the queue starts even when its own cell is complete (`extra: true` in the log), because a spare that
-  replaces an invalid run needs neighbours to be valid; a cell with more valid runs than it needs is analysed by its first 5 in queue order (`NEEDED_SPREAD`). A cell whose first `needed` valid runs spread by more than `SPREAD_LIMIT` needs `NEEDED_SPREAD` (top-up blocks add them, #689).
+  replaces an invalid run needs neighbours to be valid; a cell with more valid runs than it needs is analysed by its first `needed` valid runs in finish order, or its first `NEEDED_SPREAD` when those spread (`runs_used`, #731). A cell whose first `needed` valid runs spread by more than `SPREAD_LIMIT` needs `NEEDED_SPREAD` (top-up blocks add them, #689).
 * Top-up (owner decision 2026-12-08, the pass is not capped at the 6 queued): when the queue is used up and a cell still lacks valid runs, the runner
   appends a block: one run per short cell, and nothing else (no filler runs; humemai/mmdbbench#378, #587). The block is ordered by the same seeded shuffle
   and `neighbour_score` (seed from the base seed and the block number). Blocks repeat until every cell is complete. Workers may idle in such a block;
@@ -191,6 +191,13 @@ def spread_of(figures):
 
 
 SPREAD_TOLERANCE = 1e-9  # a spread of exactly the limit (1.05 over 1.0) is not over it, whatever the round-off
+
+
+def runs_used(rows, figure_of, holder=None):
+    """The runs a cell's figure is read from: its first `rows` (valid runs, in the order they finished) up to `runs_owed` of them, so exactly the first `needed` when
+    their figures spread by at most the limit and the first `needed_spread` otherwise; a valid run beyond that stays in the raw rows and is not in the figure (#731).
+    `figure_of(row)` is the lane's run figure, the one the queue's spread rule read (`rec["figure"]`); `holder` is the saved schedule or queue (None: the rule of a run before #689)."""
+    return rows[: runs_owed([figure_of(r) for r in rows], holder)]
 
 
 def spread_over(figures, limit):

@@ -428,13 +428,27 @@ def served_durability():
     return bench_common.at_class(bench_common.DURABILITY_SURREAL_SERVER)
 
 
+SETUP_TIMEOUT_S = (
+    30  # the SDK's own default wait, kept for sign-in and namespace selection (a measured query waits REPLY_TIMEOUT_S)
+)
+
+
+def _setup_wait(c):
+    """The 30 s scope of session setup on a connection built with the long reply wait; a client without `timeout()` gets a no-op."""
+    import contextlib
+
+    if callable(getattr(c, "timeout", None)):
+        return c.timeout(SETUP_TIMEOUT_S)
+    return contextlib.nullcontext()
+
+
 def served_client(url=None, ns="bench", db="bench", user="root", password="root", reply_timeout_s=None):
     """The served SurrealDB connection every lane opens, with #91's treatment.
 
     One function rather than four copies of the same four lines, so a lane
     cannot end up with the reconnect path and another without it.
 
-    `reply_timeout_s` is the SDK's wait for each reply (`Surreal(url, timeout=...)`); None keeps the SDK's 30 s.
+    `reply_timeout_s` is the SDK's wait for each reply (`Surreal(url, timeout=...)`); None keeps the SDK's 30 s. Sign-in and namespace selection always wait SETUP_TIMEOUT_S.
     The lanes that have a cap per query execution pass REPLY_TIMEOUT_S (#726), so the cap fires before the client gives up.
     """
     import os
@@ -446,8 +460,10 @@ def served_client(url=None, ns="bench", db="bench", user="root", password="root"
 
         host = os.environ.get("BENCH_SERVER_HOST", "localhost")
         c = Surreal(url or f"ws://{host}:8000/rpc", **({} if reply_timeout_s is None else {"timeout": reply_timeout_s}))
-        c.signin({"username": user, "password": password})
-        c.use(ns, db)
+        # session setup keeps the SDK's old 30 s: a stalled sign-in must not outlast the lane's startup deadline and the reconnect window
+        with _setup_wait(c):
+            c.signin({"username": user, "password": password})
+            c.use(ns, db)
         return c
 
     return ReconnectingClient(_open)

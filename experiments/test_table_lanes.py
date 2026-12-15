@@ -1758,7 +1758,7 @@ def test_the_server_flag_of_postgresql_follows_the_class(monkeypatch, tmp_path):
         stdout = ""
 
     (tmp_path / "store").mkdir()
-    (tmp_path / "store" / "store.json").write_text(json.dumps({"volume": "v"}))
+    (tmp_path / "store" / "store.json").write_text(json.dumps({"volume": "v", "image": engines.PG_IMAGE}))
     monkeypatch.setattr(engines, "_sh", lambda *a, **k: Done())
     monkeypatch.setattr(engines.subprocess, "run", lambda *a, **k: Done())
     for klass, want in (("bounded", "off"), ("strict", "on")):
@@ -1768,6 +1768,32 @@ def test_the_server_flag_of_postgresql_follows_the_class(monkeypatch, tmp_path):
         e._start = lambda vol, data_dir=None, flags=(): started.append(flags) or Cx()
         e.open(str(tmp_path / "store"), str(tmp_path / "run"), True)
         assert started[-1] == ("-c", f"synchronous_commit={want}"), klass
+
+
+@pytest.mark.parametrize("meta", [{"volume": "v", "image": "postgres@sha256:" + "1" * 64}, {"volume": "v"}])
+def test_a_postgres_store_loaded_on_another_image_is_refused_before_it_is_cloned(tmp_path, monkeypatch, meta):
+    """A PostgreSQL 18 golden store must not be started on the PostgreSQL 19 pin (humemai/mmdbbench#636): the open says to reload, and touches no docker."""
+    (tmp_path / "store").mkdir()
+    (tmp_path / "store" / "store.json").write_text(json.dumps(meta))
+    calls = []
+    monkeypatch.setattr(engines, "_sh", lambda *a, **k: calls.append(a))
+    monkeypatch.setattr(engines.subprocess, "run", lambda *a, **k: calls.append(a))
+    with pytest.raises(RuntimeError, match="reload the store"):
+        engines.PostgresEngine(durability="strict").open(str(tmp_path / "store"), str(tmp_path / "run"), True)
+    assert calls == []
+
+
+def test_a_store_image_is_compared_by_digest_not_by_registry_spelling(tmp_path):
+    """The same digest under another registry prefix opens (CodeRabbit on #641); another digest, no digest on one side, or no record is refused."""
+    d = "a" * 64
+    (tmp_path / "store.json").write_text(json.dumps({"volume": "v", "image": f"docker.io/library/postgres@sha256:{d}"}))
+    assert engines.check_store_image(str(tmp_path), f"postgres@sha256:{d}")["volume"] == "v"
+    for expected in (f"postgres@sha256:{'b' * 64}", "postgres:19.0"):
+        with pytest.raises(RuntimeError, match="reload the store"):
+            engines.check_store_image(str(tmp_path), expected)
+    (tmp_path / "store.json").write_text(json.dumps({"volume": "v"}))
+    with pytest.raises(RuntimeError, match="reload the store"):
+        engines.check_store_image(str(tmp_path), f"postgres@sha256:{d}")
 
 
 def test_the_arcadedb_flag_follows_the_class_and_the_setting_is_read_from_the_opened_database():

@@ -418,11 +418,11 @@ class CmDuckDB(CmBase, tl.DuckDBEngine):
 
 # ---------------------------------------------------------------- PostgreSQL with pgvector (a container)
 
-PGVECTOR_IMAGE = "pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00"  # 0.8.7-pg18, the image of the vector lane
+PGVECTOR_IMAGE = "pgvector/pgvector@sha256:9fd1e61398799f1d6b64a852bce2bb59863c0ebbcd96178e20c7b10059e9ea5e"  # 0.8.7-pg19, the image of the vector lane
 
 
 class CmPostgres(CmBase, tl.PostgresEngine):
-    """PostgreSQL 18 with pgvector 0.8.7 in a container pinned by digest (the image of the vector lane), one database, three plain tables and an HNSW index on the vectors at the
+    """PostgreSQL 19 with pgvector 0.8.7 in a container pinned by digest (the image of the vector lane), one database, three plain tables and an HNSW index on the vectors at the
     extension's defaults (`vector_ip_ops`, m 16, ef_construction 64, ef_search 40), through psycopg in autocommit with explicit transactions. The vector step is the documented
     index form, `ORDER BY v <#> q LIMIT 10`, so it is approximate and its recall is measured against the exact top-10; for the filtered cell the documented answer to a filter that
     removes index candidates, `hnsw.iterative_scan = strict_order` (pgvector 0.8), is set on the connection and read back. The class is `synchronous_commit` as a server flag at the
@@ -603,11 +603,10 @@ class CmPostgres(CmBase, tl.PostgresEngine):
         }
 
     def open(self, store, run_dir, writable):
-        import json
         import subprocess
         import uuid
 
-        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
+        vol = tl.check_store_image(store, self.IMAGE)["volume"]
         self.run_vol = f"cm_pg_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
         r = subprocess.run(

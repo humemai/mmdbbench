@@ -28,7 +28,7 @@ The two base prefixes are not header-patched: the header says 35,000,000 or 7,41
 | `duckdb_vss` | DuckDB 2.0.1 with `vss`, HNSW | `ip` | `l2sq` | `hnsw_ef_search` |
 | `sqlite_vec` | SQLite with `sqlite-vec`, exact scan | `cannot express` (no inner product) | L2 | none, recall is read as measured on a fixed random subset of 200 queries (20 warm-up) |
 | `sqlite_vec1` | SQLite 3.54.1 with its own `vec1` extension (built from the pinned release, run in `apsw` 3.54.1.0), flat index, exact scan | `cannot express` (no dot product) | L2 | none, recall is read as measured on a fixed random subset of 200 queries (20 warm-up) |
-| `pgvector` | PostgreSQL 18, pgvector 0.8.7, HNSW, container pinned by digest | `vector_ip_ops` | `vector_l2_ops` | `hnsw.ef_search` |
+| `pgvector` | PostgreSQL 19, pgvector 0.8.7, HNSW, container pinned by digest | `vector_ip_ops` | `vector_l2_ops` | `hnsw.ef_search` |
 | `qdrant` | Qdrant 1.20.2, HNSW | `Dot` | `Euclid` | `hnsw_ef` |
 | `redis` | Redis 8.12.0, HNSW | `IP` | `L2` | `ef_runtime` |
 | `mongodb` | MongoDB 9.0.8 with mongot 1.79.1 | `dotProduct` | `euclidean` | `numCandidates` |

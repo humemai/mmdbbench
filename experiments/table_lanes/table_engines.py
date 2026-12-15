@@ -30,9 +30,9 @@ import bounded_class as bc  # noqa: E402
 import memory_peak  # noqa: E402
 from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
 
-# postgres:18.7 by digest: the tag can move, the digest cannot.
+# postgres:19.0 by digest (the amd64 manifest): the tag can move, the digest cannot.
 PG_IMAGE = os.environ.get(
-    "TABLELANES_PG_IMAGE", "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+    "TABLELANES_PG_IMAGE", "postgres@sha256:3fb624f672a1cb628d0bdc0f533cffad31345421eedf16ab1f85ed1ea0d07d2e"
 )
 MEM_LIMIT_ENV = "TABLELANES_MEM_LIMIT_MB"
 
@@ -485,6 +485,35 @@ class DuckDBEngine(Engine):
 # ---------------------------------------------------------------- PostgreSQL (container)
 
 
+def _same_image(recorded, expected):
+    """Two references name the same image when they carry the same immutable digest, whatever registry prefix or repository spelling they use
+    (`postgres@sha256:D` and `docker.io/library/postgres@sha256:D`); a reference without a digest is compared as a whole string."""
+    import re
+
+    digests = [re.search(r"@(sha256:[0-9a-f]{64})$", ref) for ref in (recorded, expected)]
+    if all(digests):
+        return digests[0].group(1) == digests[1].group(1)
+    return recorded == expected
+
+
+def check_store_image(store, expected):
+    """Refuse a golden store that was loaded on another image than the pin (humemai/mmdbbench#636).
+
+    A volume loaded by PostgreSQL 18 cannot be started by 19 (the data directory is per major), and a store that records no image cannot be told apart. The check runs
+    before the store is cloned, and says to reload: the store is a cache of a load, never converted."""
+    import json
+
+    with open(os.path.join(store, "store.json")) as fh:
+        meta = json.load(fh)
+    recorded = meta.get("image")
+    if not recorded or not _same_image(recorded, expected):
+        raise RuntimeError(
+            f"the store {store} was loaded on {recorded or 'an image it does not record'}, the pin is {expected}: "
+            "reload the store (a PostgreSQL volume is not opened by another image)"
+        )
+    return meta
+
+
 class PostgresEngine(Engine):
     name = "postgresql"
     DBNAME = DB
@@ -612,9 +641,7 @@ class PostgresEngine(Engine):
         }
 
     def open(self, store, run_dir, writable):
-        import json
-
-        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
+        vol = check_store_image(store, getattr(self, "IMAGE", None) or PG_IMAGE)["volume"]
         self.run_vol = f"tl_pg_run_{uuid.uuid4().hex[:10]}"
         _sh("docker", "volume", "create", "--label", RUN_LABEL, self.run_vol)
         r = subprocess.run(

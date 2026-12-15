@@ -426,7 +426,7 @@ mkdir -p "$OUT/data" "$OUT/updates" "$OUT/queries-validation" "$OUT/answers"
 cp "$KIT"/answers/q*.out "$OUT/answers/"
 ```
 
-The engines' packages go in one environment. DuckDB is 2.0.1, ArcadeDB is the pinned `arcadedb-jvm` release, and PostgreSQL 18 runs in a container started by digest (set `TABLELANES_PG_IMAGE` to use another reference).
+The engines' packages go in one environment. DuckDB is 2.0.1, ArcadeDB is the pinned `arcadedb-jvm` release, and PostgreSQL 19 runs in a container started by digest (set `TABLELANES_PG_IMAGE` to use another reference).
 
 ```bash
 cd experiments

@@ -101,13 +101,13 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Download and hash
-        run: $VERIFY hash --min-bytes 100000001 --max-bytes 1000000000
+        run: $VERIFY --network-errors $NETERR hash --min-bytes 100000001 --max-bytes 1000000000
 
       # The two prefixes of the vector files (3.07 GB and 6.14 GB) by byte range, never the 107 GB and 45 GB files they are cut from. Every step runs
       # even when an earlier one failed, so a run names every file that is wrong, not the first.
       - name: Download and hash the two prefixes
         if: ${{ !cancelled() }}
-        run: $VERIFY hash --ranges --min-bytes 1000000001 --max-bytes 10000000000
+        run: $VERIFY --network-errors $NETERR hash --ranges --min-bytes 1000000001 --max-bytes 10000000000
 
   hugging-face-all:
     name: every file of the Hugging Face dataset, hashed
@@ -126,7 +126,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Download, hash and count the works of small and large
-        run: $VERIFY hf --hash all
+        run: $VERIFY --network-errors $NETERR hf --hash all
 
   tsbs:
     name: TSBS regenerated with the pinned commit, ${{ matrix.id }}

@@ -164,6 +164,8 @@ def main():
             if odd or not sp:
                 bad.append(f"{ref}: a and b do not have the same figures")
             for rp in ("a", "b"):
+                if cs[(*g, ref)][rp].get("incomplete"):
+                    bad.append(f"{ref} replica {rp} is incomplete")
                 if lacking(cs[(*g, ref)][rp]):
                     bad.append(f"{ref} replica {rp} lacks " + ", ".join(lacking(cs[(*g, ref)][rp])))
             bad += [

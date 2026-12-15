@@ -21,10 +21,13 @@ Run with the engines' packages in one environment, for example
 import argparse
 import gzip
 import importlib.util
+import fcntl
+import glob
 import json
 import multiprocessing
 import os
 import shutil
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -189,7 +192,14 @@ def stub_form(eng_cls, q):
 QUALIFY_CAPPED = (
     gc.CAPPED_EXIT
 )  # exit code of the qualify child that wrote an over-cap form (the table lanes' `os._exit(3)`)
-QUALIFY_NO_CHECKPOINT = 4  # the child could not write that checkpoint: not restarted
+QUALIFY_NO_CHECKPOINT = gc.NO_CHECKPOINT_EXIT  # the child could not confirm that checkpoint: not restarted
+
+QUALIFY_LOCKED = 5  # another qualify of this work folder and backend is running
+QUALIFY_CODES = {
+    QUALIFY_LOCKED: "another qualify of this folder and engine is running",
+    1: "the store's settings differ from the registration (or the child failed)",
+    QUALIFY_NO_CHECKPOINT: "a form passed the cap and the checkpoint was not confirmed, so qualify was not restarted",
+}
 
 
 def classify(eng):
@@ -200,7 +210,22 @@ def cmd_qualify(a):
     """Qualify under the cap of one execution. The work runs in a child process (`_qualify_once`): a form that passes the cap is written as `over cap` and
     ends the child (an embedded engine's query runs on the calling thread and cannot be stopped), and the loop starts a new child, which reopens the engine
     (`open` and `settings_ok` must accept the store the killed form left) and goes on with the next form."""
+    try:
+        lock = _lock(a.work)
+    except BlockingIOError:
+        print(f"{a.backend}: another qualify or smoke holds {_lock_path(a.work)}; not started", flush=True)
+        return QUALIFY_LOCKED
+    try:  # the lock is held until this returns
+        return _qualify_loop(a)
+    finally:
+        lock.close()
+
+
+def _qualify_loop(a):
     ctx = multiprocessing.get_context("fork")  # this process opens no engine; the child does
+    _release_killed(
+        a
+    )  # a record found under the lock belongs to a stopped run: its resources go before the first child can overwrite the record
     while True:
         child = ctx.Process(target=_qualify_child, args=(a,))
         child.start()
@@ -228,6 +253,24 @@ def _qualify_child(a):
     os._exit(rc)
 
 
+def _lock_path(work):
+    return (
+        os.path.abspath(work).rstrip("/") + ".qualify.lock"
+    )  # next to the folder, never inside it: a smoke reset deletes the folder
+
+
+def _lock(work):
+    """The run's lock on a work folder, held while the returned file stays open (children inherit it). BlockingIOError when another run holds it."""
+    os.makedirs(os.path.dirname(_lock_path(work)), exist_ok=True)
+    fh = open(_lock_path(work), "w")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BaseException:
+        fh.close()
+        raise
+    return fh
+
+
 def _write_json(path, obj):
     json.dump(obj, open(path + ".tmp", "w"), indent=1)
     os.replace(path + ".tmp", path)  # a reader never sees a half-written file
@@ -237,9 +280,28 @@ def _resources_path(a):
     return p(a.work, f"qualify_resources_{a.backend}.json")
 
 
+def _gone(kind, name):
+    """True only when docker lists no object of this exact name and exits 0 (the adapters' `close` ignores a failed removal, so the parent checks). A non-zero
+    exit (docker unreachable) is unknown, which counts as present."""
+    fmt = "{{.Names}}" if kind == "container" else "{{.Name}}"
+    cmd = [
+        "docker",
+        kind,
+        "ls",
+        *(["-a"] if kind == "container" else []),
+        "--filter",
+        f"name=^{name}$",
+        "--format",
+        fmt,
+    ]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    return r.returncode == 0 and name not in r.stdout.split()
+
+
 def _release_killed(a):
     """A killed child skipped the adapter's `close`: its container and run volume stay. The child wrote their names right after `open`; the parent gives
-    them to a fresh adapter object and calls the adapter's own `close`, before the next child starts."""
+    them to a fresh adapter object and calls the adapter's own `close`, before the next child starts. The record is deleted only when docker confirms
+    that nothing it names is left; otherwise it stays and this fails loudly."""
     rpath = _resources_path(a)
     if not os.path.exists(rpath):
         return
@@ -247,11 +309,19 @@ def _release_killed(a):
     eng = make_engine(a.backend, a)
     for k, v in names.items():
         setattr(eng, k, v)
+    err = None
     try:
         eng.close()
     except Exception as e:
-        print(
-            a.backend, "cleanup of the killed child's resources failed:", f"{type(e).__name__}: {e}"[:300], flush=True
+        err = f"{type(e).__name__}: {e}"[:300]
+    left = [
+        n
+        for k, kind in (("cname", "container"), ("volume", "volume"), ("run_vol", "volume"))
+        if (n := names.get(k)) and not _gone(kind, n)
+    ]
+    if err or left:
+        raise RuntimeError(
+            f"{a.backend}: cleanup of the killed child's resources is not confirmed ({err or 'still present: ' + ', '.join(left)}); the record {rpath} is kept"
         )
     os.remove(rpath)
 
@@ -285,12 +355,13 @@ def _qualify_once(a):
             continue
 
         def on_cap(tried, q=q):
-            code = QUALIFY_CAPPED
+            code = QUALIFY_NO_CHECKPOINT
             try:
                 _write_json(ppath, {q: tried})
-            except BaseException:
-                code = QUALIFY_NO_CHECKPOINT
-            os._exit(code)  # nothing here may block: the parent prints the diagnostic from the checkpoint
+                gc.CHECKPOINT_WRITTEN.set()
+                code = QUALIFY_CAPPED
+            finally:
+                os._exit(code)  # nothing here may block: the parent prints the diagnostic from the checkpoint
 
         forms[q] = gc.qualify_query(eng, q, params, golden, classify(eng), cap_s, on_cap, partial.get(q, ()))
         _write_json(fpath, forms)
@@ -476,15 +547,33 @@ def installed(name):
 
 
 def cmd_smoke(a):
-    """Every step on a tiny stand-in data root: every cell once per engine (through the same child process as a study run), then the table of outcomes."""
+    """Every step on a tiny stand-in data root: every cell once per engine (through the same child process as a study run), then the table of outcomes.
+    The lock of the work folder is held for the whole smoke: no qualify runs on the folder while it is reset, and none starts during the reset."""
+    try:
+        lock = _lock(a.work)
+    except BlockingIOError:
+        print(f"another qualify or smoke holds {_lock_path(a.work)}; the smoke folder is not reset", flush=True)
+        return 1
+    try:
+        return _smoke(a)
+    finally:
+        lock.close()
+
+
+def _smoke(a):
     work = os.path.abspath(a.work)
+    backends = [
+        b for b in a.backends.split(",") if b in ENGINES and (installed(b) or getattr(ENGINES.get(b), "STUB", False))
+    ]
+    for rec in sorted(
+        glob.glob(p(work, "study", "qualify_resources_*.json"))
+    ):  # every record, selected or not: the reset below would orphan its resources
+        b = os.path.basename(rec)[len("qualify_resources_") : -len(".json")]
+        _release_killed(argparse.Namespace(work=p(work, "study"), backend=b, cpus=a.cpus, mem_gb=a.mem_gb))
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
     root = p(work, "data")
     data.generate(root, a.profile)
-    backends = [
-        b for b in a.backends.split(",") if b in ENGINES and (installed(b) or getattr(ENGINES.get(b), "STUB", False))
-    ]
     sub = argparse.Namespace(
         data_root=root,
         work=p(work, "study"),
@@ -513,11 +602,16 @@ def cmd_smoke(a):
         if getattr(ENGINES[b], "STUB", False):
             continue
         sub.backend = b
+        rc = 0
         try:
             cmd_load(sub)
-            cmd_qualify(sub)
-        except Exception as e:
-            print(f"{b}: {type(e).__name__}: {str(e)[:300]}")
+            rc = cmd_qualify(sub)
+        except Exception as e:  # a failed prerequisite: the solo pass would run on missing forms
+            print(f"{b}: qualify stopped: {type(e).__name__}: {str(e)[:300]}")
+            return 1
+        if rc:  # a status, not an exception: the solo pass would run on incomplete forms
+            print(f"{b}: qualify stopped with code {rc}: {QUALIFY_CODES.get(rc, 'failed')}")
+            return 1
     cmd_solo(sub)
     table = outcome_table(core.read_rows(p(sub.work, "rows.jsonl")), backends)
     open(p(sub.work, "smoke_outcomes.md"), "w").write(table + "\n")

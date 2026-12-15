@@ -293,7 +293,8 @@ def test_a_cap_that_fires_after_the_form_returned_does_nothing(root, prepared, t
     assert f["outcome"] == "answered" and fired == []
 
 
-def test_a_stuck_cap_callback_does_not_hang_the_form_end(root, prepared, tmp_path, lanes, monkeypatch):
+@pytest.mark.parametrize("confirmed,code", [(False, gc.NO_CHECKPOINT_EXIT), (True, gc.CAPPED_EXIT)])
+def test_a_stuck_cap_callback_does_not_hang_the_form_end(root, prepared, tmp_path, lanes, monkeypatch, confirmed, code):
     """The cap callback started but blocks (a full pipe, say) while the form returns: the main thread waits a short grace and ends with the cap code."""
     import threading
 
@@ -306,7 +307,11 @@ def test_a_stuck_cap_callback_does_not_hang_the_form_end(root, prepared, tmp_pat
     eng.open(os.path.join(work, "store", "sqlite"), str(tmp_path / "run"), False)
     started, exits = threading.Event(), []
 
+    monkeypatch.setattr(gc, "CHECKPOINT_WRITTEN", threading.Event())
+
     def stuck(tried):
+        if confirmed:
+            gc.CHECKPOINT_WRITTEN.set()  # the checkpoint is on disk, only the exit stalls
         started.set()
         threading.Event().wait(30)
 
@@ -334,7 +339,97 @@ def test_a_stuck_cap_callback_does_not_hang_the_form_end(root, prepared, tmp_pat
     with pytest.raises(Ended):
         gc.qualify_query(eng, "G01", params, golden, graph_cli.classify(eng), 1, stuck)
     eng.close()
-    assert exits == [gc.CAPPED_EXIT]
+    assert exits == [code]  # 3 (restart) only for a confirmed checkpoint, 4 (stop) otherwise
+
+
+def test_a_resource_record_is_deleted_only_when_the_removal_is_confirmed(root, tmp_path, lanes, monkeypatch):
+    work = str(tmp_path / "study")
+    a = args(root, work)
+    os.makedirs(work)
+    rpath = graph_cli._resources_path(a)
+    json.dump({"cname": "gl-x", "run_vol": "gl_y"}, open(rpath, "w"))
+    monkeypatch.setattr(graph_cli, "_gone", lambda kind, name: False)  # docker still knows them
+    with pytest.raises(RuntimeError, match="not confirmed"):
+        graph_cli._release_killed(a)
+    assert os.path.exists(rpath)  # kept
+    monkeypatch.setattr(graph_cli, "_gone", lambda kind, name: True)
+    graph_cli._release_killed(a)
+    assert not os.path.exists(rpath)
+
+
+def test_gone_needs_a_clean_listing_without_the_exact_name(monkeypatch):
+    import subprocess
+
+    out = {"rc": 0, "stdout": ""}
+    monkeypatch.setattr(
+        graph_cli.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, out["rc"], out["stdout"], "")
+    )
+    assert graph_cli._gone("container", "gl-x") is True  # exit 0, nothing listed
+    out["stdout"] = "gl-xy\n"
+    assert graph_cli._gone("container", "gl-x") is True  # another name is not this one
+    out["stdout"] = "gl-x\n"
+    assert graph_cli._gone("volume", "gl-x") is False  # listed: present
+    out.update(rc=1, stdout="")
+    assert graph_cli._gone("volume", "gl-x") is False  # docker unreachable: unknown counts as present
+
+
+def test_the_lock_creates_its_parent_folder(tmp_path):
+    fh = graph_cli._lock(str(tmp_path / "new-parent" / "smoke"))
+    fh.close()
+    assert (tmp_path / "new-parent" / "smoke.qualify.lock").exists()
+
+
+def test_qualify_refuses_while_another_run_holds_the_lock(root, tmp_path, lanes):
+    a = args(root, str(tmp_path / "study"))
+    held = graph_cli._lock(a.work)
+    try:
+        assert graph_cli.cmd_qualify(a) == graph_cli.QUALIFY_LOCKED
+    finally:
+        held.close()
+
+
+def test_smoke_releases_every_kept_record_before_the_reset(tmp_path, lanes, monkeypatch):
+    work = tmp_path / "smoke"
+    (work / "study").mkdir(parents=True)
+    rec = work / "study" / "qualify_resources_neo4j.json"  # a backend this smoke does not select
+    rec.write_text(json.dumps({"cname": "gl-x"}))
+    monkeypatch.setattr(graph_cli, "_gone", lambda kind, name: False)
+
+    class NoDocker:
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        graph_cli, "make_engine", lambda name, a, durability=None: NoDocker()
+    )  # no real docker command runs here
+    ns = graph_cli.parser().parse_args(["smoke", "--work", str(work), "--backends", "sqlite"])
+    with pytest.raises(RuntimeError, match="not confirmed"):
+        ns.f(ns)
+    assert rec.exists()  # not reset
+
+
+def test_smoke_refuses_to_reset_while_a_qualify_holds_the_lock(tmp_path, lanes):
+    work = tmp_path / "smoke"
+    (work / "study").mkdir(parents=True)
+    keep = work / "study" / "marker"
+    keep.write_text("x")
+    held = graph_cli._lock(str(work))
+    try:
+        ns = graph_cli.parser().parse_args(["smoke", "--work", str(work), "--backends", "sqlite"])
+        assert ns.f(ns) == 1 and keep.exists()
+    finally:
+        held.close()
+
+
+def test_smoke_stops_when_qualify_raises(tmp_path, lanes, monkeypatch):
+    def boom(sub):
+        raise RuntimeError("cleanup is not confirmed")
+
+    called = []
+    monkeypatch.setattr(graph_cli, "cmd_qualify", boom)
+    monkeypatch.setattr(graph_cli, "cmd_solo", lambda sub: called.append("solo"))
+    ns = graph_cli.parser().parse_args(["smoke", "--work", str(tmp_path / "smoke"), "--backends", "sqlite"])
+    assert ns.f(ns) == 1 and called == []
 
 
 def test_the_lines_of_the_qualify_child_reach_a_pipe(root, tmp_path, lanes):

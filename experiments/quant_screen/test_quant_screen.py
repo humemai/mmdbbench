@@ -258,3 +258,31 @@ def test_missing_cell_with_no_invalid_group_exits_three(tmp_path):
     ]
     rc, out = run_report(tmp_path, _group_rows("java", False), plan_cells)
     assert rc == 3 and "MISSING" in out and "A/A INVALID" not in out
+
+
+def _aa_repeat(tmp_path, this, prev):
+    def w(name, groups):
+        p = tmp_path / name
+        p.write_text(json.dumps({"aa_invalid": groups}))
+        return str(p)
+
+    args = [sys.executable, "-I", os.path.join(HERE, "aa_repeat.py"), w("this.json", this)]
+    if prev is not None:
+        args.append(w("prev.json", prev))
+    r = subprocess.run(args + ["--run", "2", "--previous-run", "1"], capture_output=True, text=True)
+    return r.returncode, r.stdout
+
+
+def test_same_group_invalid_twice_fails(tmp_path):
+    rc, out = _aa_repeat(tmp_path, [["java", "sift128"]], [["java", "sift128"], ["python", "dbpedia768"]])
+    assert rc == 3 and "java sift128" in out and "run 1" in out and "run 2" in out
+
+
+def test_different_groups_pass(tmp_path):
+    rc, _ = _aa_repeat(tmp_path, [["java", "sift128"]], [["python", "dbpedia768"]])
+    assert rc == 0
+
+
+def test_no_previous_run_passes(tmp_path):
+    rc, out = _aa_repeat(tmp_path, [["java", "sift128"]], None)
+    assert rc == 0 and "skipped" in out

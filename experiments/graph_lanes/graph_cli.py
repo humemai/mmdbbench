@@ -186,7 +186,9 @@ def stub_form(eng_cls, q):
     return {"outcome": "not run", "error": eng_cls.reason, "tried": []}
 
 
-QUALIFY_CAPPED = 3  # exit code of the qualify child that wrote an over-cap form (the table lanes' `os._exit(3)`)
+QUALIFY_CAPPED = (
+    gc.CAPPED_EXIT
+)  # exit code of the qualify child that wrote an over-cap form (the table lanes' `os._exit(3)`)
 QUALIFY_NO_CHECKPOINT = 4  # the child could not write that checkpoint: not restarted
 
 
@@ -203,9 +205,20 @@ def cmd_qualify(a):
         child = ctx.Process(target=_qualify_child, args=(a,))
         child.start()
         child.join()
-        if child.exitcode != QUALIFY_CAPPED:
+        _release_killed(a)  # every exit but a clean one skipped the adapter's `close`, code 4 included
+        if child.exitcode == QUALIFY_CAPPED:
+            ppath = p(a.work, f"qualify_partial_{a.backend}.json")
+            for q, tried in read_json(ppath).items() if os.path.exists(ppath) else ():
+                print(
+                    a.backend,
+                    q,
+                    "form",
+                    tried[-1]["form"],
+                    f"over cap ({getattr(a, 'cap_s', None) or core.CAP_S} s), the engine is reopened for the next form",
+                    flush=True,
+                )
+        else:
             return child.exitcode
-        _release_killed(a)
 
 
 def _qualify_child(a):
@@ -277,19 +290,7 @@ def _qualify_once(a):
                 _write_json(ppath, {q: tried})
             except BaseException:
                 code = QUALIFY_NO_CHECKPOINT
-            try:
-                print(
-                    a.backend,
-                    q,
-                    "form",
-                    tried[-1]["form"],
-                    f"over cap ({cap_s} s), the engine is reopened for the next form",
-                    flush=True,
-                )
-            except BaseException:
-                pass  # a closed pipe must not keep the cap from ending the process
-            finally:
-                os._exit(code)
+            os._exit(code)  # nothing here may block: the parent prints the diagnostic from the checkpoint
 
         forms[q] = gc.qualify_query(eng, q, params, golden, classify(eng), cap_s, on_cap, partial.get(q, ()))
         _write_json(fpath, forms)

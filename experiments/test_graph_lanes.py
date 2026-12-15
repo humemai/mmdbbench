@@ -293,6 +293,50 @@ def test_a_cap_that_fires_after_the_form_returned_does_nothing(root, prepared, t
     assert f["outcome"] == "answered" and fired == []
 
 
+def test_a_stuck_cap_callback_does_not_hang_the_form_end(root, prepared, tmp_path, lanes, monkeypatch):
+    """The cap callback started but blocks (a full pipe, say) while the form returns: the main thread waits a short grace and ends with the cap code."""
+    import threading
+
+    work = str(tmp_path / "study")
+    a = args(root, work)
+    graph_cli.cmd_prepare(a)
+    graph_cli.cmd_load(a)
+    params, golden = prepared
+    eng = graph_cli.make_engine("sqlite", a)
+    eng.open(os.path.join(work, "store", "sqlite"), str(tmp_path / "run"), False)
+    started, exits = threading.Event(), []
+
+    def stuck(tried):
+        started.set()
+        threading.Event().wait(30)
+
+    class EarlyWatchdog:
+        def __init__(self, seconds, on_fire):
+            self.on_fire = on_fire
+
+        def __enter__(self):
+            threading.Thread(target=self.on_fire, daemon=True).start()
+            started.wait(5)
+
+        def __exit__(self, *e):
+            pass
+
+    class Ended(BaseException):
+        pass
+
+    def fake_exit(code):
+        exits.append(code)
+        raise Ended
+
+    monkeypatch.setattr(gc.tcells, "Watchdog", EarlyWatchdog)
+    monkeypatch.setattr(gc, "CAP_GRACE_S", 0.2)
+    monkeypatch.setattr(os, "_exit", fake_exit)
+    with pytest.raises(Ended):
+        gc.qualify_query(eng, "G01", params, golden, graph_cli.classify(eng), 1, stuck)
+    eng.close()
+    assert exits == [gc.CAPPED_EXIT]
+
+
 def test_the_lines_of_the_qualify_child_reach_a_pipe(root, tmp_path, lanes):
     import subprocess
 

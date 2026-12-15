@@ -14,6 +14,7 @@ here is an LDBC SNB or LSQB query, and no figure of this kit is called an LDBC b
 import os
 import statistics
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -258,9 +259,21 @@ def qualify_query(eng, q, params, golden, classify, cap_s=core.CAP_S, on_cap=Non
         try:
             if not hasattr(eng, form):
                 raise NotImplementedError(f"the engine class has no form {form}")
-            fire = lambda form=form: on_cap and on_cap(tried + [{"form": form, "status": "over cap"}])  # noqa: E731
+            gate = threading.Lock()  # the form's end and the cap both take it: exactly one wins, so the cap never ends the process while a result is written
+
+            def fire(form=form, gate=gate):
+                if gate.acquire(blocking=False) and on_cap:
+                    on_cap(tried + [{"form": form, "status": "over cap"}])
+
+            def done(gate=gate):
+                if not gate.acquire(blocking=False):  # the cap won and is ending the process
+                    threading.Event().wait()
+
             with tcells.Watchdog(cap_s, fire):
-                r = call(eng, form, q, params[q][0])
+                try:
+                    r = call(eng, form, q, params[q][0])
+                finally:
+                    done()
             ok = data.equal(r, golden[q][0])
             tried.append({"form": form, "status": "ok" if ok else "wrong", "rows": len(r)})
             if ok:

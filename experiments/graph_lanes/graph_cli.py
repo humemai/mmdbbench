@@ -187,6 +187,7 @@ def stub_form(eng_cls, q):
 
 
 QUALIFY_CAPPED = 3  # exit code of the qualify child that wrote an over-cap form (the table lanes' `os._exit(3)`)
+QUALIFY_NO_CHECKPOINT = 4  # the child could not write that checkpoint: not restarted
 
 
 def classify(eng):
@@ -199,11 +200,47 @@ def cmd_qualify(a):
     (`open` and `settings_ok` must accept the store the killed form left) and goes on with the next form."""
     ctx = multiprocessing.get_context("fork")  # this process opens no engine; the child does
     while True:
-        child = ctx.Process(target=lambda: os._exit(_qualify_once(a) or 0))
+        child = ctx.Process(target=_qualify_child, args=(a,))
         child.start()
         child.join()
         if child.exitcode != QUALIFY_CAPPED:
             return child.exitcode
+        _release_killed(a)
+
+
+def _qualify_child(a):
+    rc = _qualify_once(a) or 0
+    sys.stdout.flush()  # os._exit skips the flush, and the lines of this child are what the caller counts
+    sys.stderr.flush()
+    os._exit(rc)
+
+
+def _write_json(path, obj):
+    json.dump(obj, open(path + ".tmp", "w"), indent=1)
+    os.replace(path + ".tmp", path)  # a reader never sees a half-written file
+
+
+def _resources_path(a):
+    return p(a.work, f"qualify_resources_{a.backend}.json")
+
+
+def _release_killed(a):
+    """A killed child skipped the adapter's `close`: its container and run volume stay. The child wrote their names right after `open`; the parent gives
+    them to a fresh adapter object and calls the adapter's own `close`, before the next child starts."""
+    rpath = _resources_path(a)
+    if not os.path.exists(rpath):
+        return
+    names = read_json(rpath)
+    eng = make_engine(a.backend, a)
+    for k, v in names.items():
+        setattr(eng, k, v)
+    try:
+        eng.close()
+    except Exception as e:
+        print(
+            a.backend, "cleanup of the killed child's resources failed:", f"{type(e).__name__}: {e}"[:300], flush=True
+        )
+    os.remove(rpath)
 
 
 def _qualify_once(a):
@@ -219,6 +256,13 @@ def _qualify_once(a):
     eng = make_engine(a.backend, a)
     run_dir = p(a.work, "run", "qualify-" + a.backend)
     eng.open(p(a.work, "store", a.backend), run_dir, False)
+    held = {
+        k: getattr(eng, k) for k in ("cname", "volume", "run_vol", "own_volume") if getattr(eng, k, None) is not None
+    }
+    if held:
+        _write_json(
+            _resources_path(a), held
+        )  # a served engine's container and volume, for the parent to remove if this child is killed
     ok, bad = eng.settings_ok()
     if not ok:
         print("settings differ:", bad)
@@ -228,19 +272,27 @@ def _qualify_once(a):
             continue
 
         def on_cap(tried, q=q):
-            json.dump({q: tried}, open(ppath, "w"), indent=1)
-            print(
-                a.backend,
-                q,
-                "form",
-                tried[-1]["form"],
-                f"over cap ({cap_s} s), the engine is reopened for the next form",
-                flush=True,
-            )
-            os._exit(QUALIFY_CAPPED)
+            code = QUALIFY_CAPPED
+            try:
+                _write_json(ppath, {q: tried})
+            except BaseException:
+                code = QUALIFY_NO_CHECKPOINT
+            try:
+                print(
+                    a.backend,
+                    q,
+                    "form",
+                    tried[-1]["form"],
+                    f"over cap ({cap_s} s), the engine is reopened for the next form",
+                    flush=True,
+                )
+            except BaseException:
+                pass  # a closed pipe must not keep the cap from ending the process
+            finally:
+                os._exit(code)
 
         forms[q] = gc.qualify_query(eng, q, params, golden, classify(eng), cap_s, on_cap, partial.get(q, ()))
-        json.dump(forms, open(fpath, "w"), indent=1)
+        _write_json(fpath, forms)
         if os.path.exists(ppath):
             os.remove(ppath)
         print(a.backend, q, forms[q]["outcome"], forms[q].get("form", ""))

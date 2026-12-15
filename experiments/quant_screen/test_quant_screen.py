@@ -78,7 +78,7 @@ def write(tmp, allrows):
     return str(d)
 
 
-def run_report(tmp, allrows, plan_cells=None):
+def run_report(tmp, allrows, plan_cells=None, err=False):
     d = write(tmp, allrows)
     args = [sys.executable, "-I", os.path.join(HERE, "report.py"), d]
     if plan_cells is not None:
@@ -86,7 +86,7 @@ def run_report(tmp, allrows, plan_cells=None):
         p.write_text(json.dumps({"cells": plan_cells}))
         args += ["--plan", str(p)]
     r = subprocess.run(args, capture_output=True, text=True)
-    return r.returncode, r.stdout
+    return (r.returncode, r.stdout, r.stderr) if err else (r.returncode, r.stdout)
 
 
 def test_identical_builds_are_a_valid_aa(tmp_path):
@@ -104,7 +104,7 @@ def test_shifted_replica_is_an_invalid_aa(tmp_path):
     hb = {(20, "default"): np.roll(ha[(20, "default")], 1)}  # the injected fault: the next query's answer
     hb[(20, "default")][:] = np.clip(hb[(20, "default")] - 2, 0, 10)
     rc, out = run_report(tmp_path, rows("python", "jvm", "NONE", "a", ha) + rows("python", "jvm", "NONE", "b", hb))
-    assert rc == 3
+    assert rc == 0  # one invalid group alone is a warning (#704); two are exit 3, see below
     assert "**A/A INVALID**" in out
 
 
@@ -225,3 +225,36 @@ def test_exact_truth_matches_a_plain_loop(sim):
 @pytest.mark.parametrize("script", ["run_cell.sh", "run_all.sh", "compile_java.sh", "jars_dir.sh"])
 def test_scripts_parse(script):
     assert subprocess.run(["bash", "-n", os.path.join(HERE, script)]).returncode == 0
+
+
+def _group_rows(layer, shifted):
+    rng = np.random.default_rng(7)
+    ha = {(20, "default"): rng.integers(8, 11, NQ)}
+    hb = {(20, "default"): np.clip(ha[(20, "default")] - 2, 0, 10) if shifted else ha[(20, "default")]}
+    return rows(layer, "arcadedb", "NONE", "a", ha) + rows(layer, "arcadedb", "NONE", "b", hb)
+
+
+def test_exit_zero_with_no_invalid_group(tmp_path):
+    rc, out, err = run_report(tmp_path, _group_rows("java", False) + _group_rows("python", False), err=True)
+    assert rc == 0 and "::warning" not in err
+
+
+def test_one_invalid_group_exits_zero_with_a_warning(tmp_path):
+    rc, out, err = run_report(tmp_path, _group_rows("java", True) + _group_rows("python", False), err=True)
+    assert rc == 0, out
+    assert "**A/A INVALID** for java sift128" in out
+    assert "::warning title=A/A invalid::java sift128" in err and "::warning" not in out
+
+
+def test_two_invalid_groups_exit_three(tmp_path):
+    rc, out, err = run_report(tmp_path, _group_rows("java", True) + _group_rows("python", True), err=True)
+    assert rc == 3 and "**A/A INVALID**" in out
+
+
+def test_missing_cell_with_no_invalid_group_exits_three(tmp_path):
+    plan_cells = [
+        dict(layer="java", dataset="sift128", arm="NONE"),
+        dict(layer="java", dataset="sift128", arm="INT8"),
+    ]
+    rc, out = run_report(tmp_path, _group_rows("java", False), plan_cells)
+    assert rc == 3 and "MISSING" in out and "A/A INVALID" not in out

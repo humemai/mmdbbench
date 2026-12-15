@@ -9,6 +9,7 @@ import math
 import os
 import random
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -96,6 +97,9 @@ def temp_gate(max_c=70.0, wait_s=900):
 class Run:
     """A child process: pinned, with its own output file; `finish()` reads its row."""
 
+    slot = None  # the cap file of the run (set by __init__)
+    capped = None  # the cap (seconds) of the execution that this driver ended, if it did
+
     def __init__(self, cell, cpus, claim, ctx, role, mode, extra=None):
         self.cell, self.cpus, self.role, self.mode = cell, cpus, role, mode
         self.extra = extra or {}
@@ -129,6 +133,10 @@ class Run:
             os.path.join(ctx["work"], "run", self.run_id),
         ]
         env = dict(os.environ, TABLELANES_RUN_ID=self.run_id)
+        # the cap seen from here (#725): the child writes the deadline of its running execution into this file; a child past it is ended by poll()
+        self.slot_path = os.path.join(ctx["work"], "logs", self.run_id + ".cap")
+        self.slot = core.CapSlot(self.slot_path, create=True)
+        env[core.CAP_SLOT_ENV] = self.slot_path
         if self.extra.get(
             "need_mb"
         ):  # a served engine's container gets the run's need as its `--memory` (table_engines.docker_memory), never above the cap
@@ -144,9 +152,50 @@ class Run:
     def poll(self):
         if self.t1 is None and self.p.poll() is not None:
             self.t1 = time.time()
-        elif self.t1 is None and self.watch:
-            self.watch.poll()
+        elif self.t1 is None:
+            if self.watch:
+                self.watch.poll()
+            self.end_if_over_cap()
         return self.t1 is not None
+
+    def end_if_over_cap(self):
+        """End the child when one execution is past its cap plus `core.CAP_GRACE_S` and the child has not ended it: the cap in the child is a timer thread that an
+        engine holding the GIL keeps from running (#725). The child and its client processes are killed (SIGKILL: a Python signal handler cannot run either)."""
+        cap = self.slot.overdue(core.CAP_GRACE_S) if self.slot is not None else None
+        if cap is None:
+            return
+        self.capped = cap
+        for pid in _descendants(self.p.pid):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+        self.p.kill()
+        self.p.wait()
+        self.t1 = time.time()
+
+    def capped_row(self):
+        """The over-cap row of a run the driver ended: the child's row as it stood before the timed part, with the fields of the child's own over-cap row."""
+        try:
+            row = json.load(open(self.slot_path + ".partial"))
+        except (OSError, ValueError):
+            row = dict(self.cell, harness=core.HARNESS, durability_class=self.cell.get("durability_class"))
+        cap = int(self.capped) if float(self.capped).is_integer() else self.capped
+        row.update(
+            {
+                "outcome": "over cap",
+                "cap_s": cap,
+                "error": f"one execution passed the cap of {cap} s; the run was stopped by the driver",
+                "valid": True,
+                "metrics": {},
+                "cap_enforced_by": "driver",
+            }
+        )
+        try:
+            row.update(json.load(open(self.slot_path + ".extra")))
+        except (OSError, ValueError):
+            pass
+        return row
 
     def kill(self):
         """Stop the child (SIGTERM, then SIGKILL after 15 s) and remove what it started. The child closes its engine on SIGTERM; the cleanup is the second line."""
@@ -170,6 +219,15 @@ class Run:
         except OSError:
             pass
         cleanup_run(self.run_id)
+        if row is None and self.capped is not None:
+            row = self.capped_row()
+        if self.slot is not None:
+            self.slot.close()
+        for suffix in ("", ".partial", ".extra"):
+            try:
+                os.remove(getattr(self, "slot_path", "") + suffix)
+            except OSError:
+                pass
         if row is None:
             tail = ""
             try:
@@ -201,6 +259,25 @@ class Run:
         row.update(self.extra)
         row["cgroup_peak_mib"] = self.watch.peak_mib if self.watch else None
         return row
+
+
+def _descendants(pid):
+    """The pids below `pid` (children, their children, ...), from /proc."""
+    parent_of = {}
+    for name in os.listdir("/proc"):
+        if name.isdigit():
+            try:
+                with open(f"/proc/{name}/stat") as f:
+                    parent_of[int(name)] = int(f.read().rsplit(")", 1)[1].split()[1])
+            except (OSError, ValueError, IndexError):
+                pass
+    out, todo = [], [pid]
+    while todo:
+        cur = todo.pop()
+        kids = [c for c, pp in parent_of.items() if pp == cur]
+        out.extend(kids)
+        todo.extend(kids)
+    return out
 
 
 def judge(row, ctx):

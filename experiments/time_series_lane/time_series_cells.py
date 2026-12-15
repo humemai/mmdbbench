@@ -221,7 +221,7 @@ def run_ingest(eng, cell, params, run_dir, files, profile, row, emit):
         )
         emit(row, hard=True)
 
-    with tcells.Watchdog(INGEST_CAP_S, lambda: fire(time.perf_counter())):
+    with tcells.Watchdog(INGEST_CAP_S, lambda: fire(time.perf_counter()), extra={"lower_bound_s": INGEST_CAP_S}):
         t0 = time.perf_counter()
         info = eng.ingest(prep, run_dir)
         dt = time.perf_counter() - t0

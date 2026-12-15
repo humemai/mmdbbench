@@ -338,6 +338,9 @@ def capped_op(cap_s=None):
     raise OpOverCap; an exception within the cap is raised as it is. Every operation loop that enforces the cap uses this one wrapper."""
     cap_s = core.CAP_S if cap_s is None else cap_s
     box = _Elapsed()
+    core.arm_cap(
+        cap_s
+    )  # the driver ends the run if this operation passes the cap while the engine holds the GIL (#725)
     t0 = time.perf_counter()
     try:
         yield box
@@ -350,6 +353,8 @@ def capped_op(cap_s=None):
                 f"one operation failed after {seconds:.0f} s, past the cap of {cap_s} s ({type(e).__name__})"
             ) from e
         raise
+    finally:
+        core.disarm_cap()
     box.seconds = time.perf_counter() - t0
     check_op(box.seconds, cap_s)
 
@@ -357,15 +362,23 @@ def capped_op(cap_s=None):
 class Watchdog:
     """Writes the over-cap row and ends the process when one execution passes the cap (an engine cannot be asked to stop)."""
 
-    def __init__(self, seconds, on_fire):
+    def __init__(self, seconds, on_fire, extra=None):
+        self.seconds = seconds
         self.t = threading.Timer(seconds, on_fire)
         self.t.daemon = True
+        self.extra = extra  # fields of the over-cap row that only the process holding the row knows (the driver adds them if it ends the run)
 
     def __enter__(self):
+        if self.extra:
+            core.publish_cap_row(self.extra, ".extra")
+        core.arm_cap(
+            self.seconds
+        )  # a memory store: the driver ends the run if this execution passes the cap while the engine holds the GIL (#725)
         self.t.start()
 
     def __exit__(self, *a):
         self.t.cancel()
+        core.disarm_cap()
 
 
 def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIMED, on_cap=None):
@@ -697,6 +710,9 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
             # a write row says what the engine ran at: the class, the setting as read back, the loss window and the flag (design 3.0, 6.6)
             row.update(eng.durability_fields())
         row["settings_ok"] = ok
+        core.publish_cap_row(
+            row
+        )  # untimed, once: the driver completes it into the over-cap row if it has to end the run (#725)
         if not ok:
             row.update({"outcome": "not run", "error": f"settings read back differ: {bad}", "metrics": {}})
         else:

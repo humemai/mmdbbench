@@ -430,7 +430,7 @@ def run_load(eng, cell, ds, run_dir, row, emit):
         )
         emit(row, hard=True)
 
-    with tcells.Watchdog(INGEST_CAP_S, lambda: fire(time.perf_counter())):
+    with tcells.Watchdog(INGEST_CAP_S, lambda: fire(time.perf_counter()), extra={"lower_bound_s": INGEST_CAP_S}):
         t0 = time.perf_counter()
         info = eng.ingest_rows(rows, run_dir)
         dt = time.perf_counter() - t0

@@ -7,10 +7,13 @@ differs from that file is a bug in one of the two, and test_table_lanes_core.py 
 import hashlib
 import json
 import math
+import mmap
 import os
 import random
 import statistics
+import struct
 import sys
+import threading
 import time
 
 sys.path.insert(
@@ -19,6 +22,101 @@ sys.path.insert(
 import shared_queue as sq  # noqa: E402
 
 HARNESS = "table_lanes/2"
+
+
+# ---------------------------------------------------------------- the cap seen from the driver (#725)
+# The in-child cap is a threading.Timer: an embedded engine that holds the GIL for a whole call keeps it from running. So the child also writes the deadline of the
+# execution it is in into a small shared-memory file (a memory store, no syscall and no fork) and the driver, a process of its own, ends a child that is past it.
+CAP_SLOT_ENV = "MMDB_CAP_SLOT"
+CAP_GRACE_S = float(
+    os.environ.get("MMDB_CAP_GRACE_S") or 10.0
+)  # the driver acts this long after the deadline: the in-child timer gets the first chance and writes the richer row
+_SLOT_ENTRY = struct.Struct("dd")  # (deadline on CLOCK_MONOTONIC, cap seconds); deadline 0 = no execution running
+_SLOTS = 64  # entry 0: the run itself; entry t + 1: key-value client t
+CAP_CLIENTS = _SLOTS - 1  # the most key-value clients one run can have a cap entry for (#732)
+
+
+class CapSlot:
+    """The shared-memory file of one run: `arm(i, cap_s)` before an execution, `disarm(i)` after it, `overdue(grace)` from the driver."""
+
+    SIZE = _SLOTS * _SLOT_ENTRY.size
+
+    def __init__(self, path, create=False):
+        if create:
+            with open(path, "wb") as f:
+                f.write(b"\0" * self.SIZE)
+        self.path = path
+        self.f = open(path, "r+b")
+        self.m = mmap.mmap(self.f.fileno(), self.SIZE)
+
+    def arm(self, i, cap_s):
+        _SLOT_ENTRY.pack_into(self.m, i * _SLOT_ENTRY.size, time.monotonic() + cap_s, float(cap_s))
+
+    def disarm(self, i):
+        _SLOT_ENTRY.pack_into(self.m, i * _SLOT_ENTRY.size, 0.0, 0.0)
+
+    def overdue(self, grace=0.0):
+        """The cap (seconds) of the first execution past its deadline plus `grace`, or None."""
+        now = time.monotonic()
+        for i in range(_SLOTS):
+            deadline, cap = _SLOT_ENTRY.unpack_from(self.m, i * _SLOT_ENTRY.size)
+            if deadline > 0.0 and now > deadline + grace:
+                return cap
+        return None
+
+    def close(self):
+        try:
+            self.m.close()
+            self.f.close()
+        except (OSError, ValueError, BufferError):
+            pass
+
+
+_child = threading.local()
+_slot_cache = {}
+
+
+def set_slot_index(i):
+    """The entry this thread arms (key-value client t uses t + 1)."""
+    _child.index = i
+
+
+def child_slot():
+    """The run's slot in this process, or None when the driver did not give one (a run outside the driver, a unit test)."""
+    path = os.environ.get(CAP_SLOT_ENV)
+    if not path:
+        return None
+    if path not in _slot_cache:
+        try:
+            _slot_cache[path] = CapSlot(path)
+        except (OSError, ValueError):
+            _slot_cache[path] = None
+    return _slot_cache[path]
+
+
+def arm_cap(cap_s):
+    sl = child_slot()
+    if sl is not None:
+        sl.arm(getattr(_child, "index", 0), cap_s)
+
+
+def disarm_cap():
+    sl = child_slot()
+    if sl is not None:
+        sl.disarm(getattr(_child, "index", 0))
+
+
+def publish_cap_row(row, suffix=".partial"):
+    """The row so far, for the driver to complete with the over-cap fields if it has to end the run (called once, outside every timed span)."""
+    path = os.environ.get(CAP_SLOT_ENV)
+    if not path:
+        return
+    tmp = path + suffix + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(row, f, default=str)
+    os.replace(tmp, path + suffix)
+
+
 SEED = 20261203
 CAP_S = int(
     os.environ.get("TABLELANES_SMOKE_CAP_S") or 300

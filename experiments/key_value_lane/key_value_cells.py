@@ -240,17 +240,29 @@ def build_plans(trace, oracle, ins_pos, clients):
     return plans
 
 
-def replay(ops, call, acked, seed, lat, keep):
+class PeerStopped(Exception):
+    """Another client went over the cap: this one stops at its next operation (#728)."""
+
+
+def replay(ops, call, acked, seed, lat, keep, stop=None):
     """Run the operations of one client. Returns its active seconds: the span minus the time spent outside the clock (building a payload, waiting until the
     insert that an operation depends on is acknowledged, and keeping an answer). `lat` ({kind: array of seconds}) and `keep` ([(position, answer)]) are None in
     the warm-up."""
     perf = time.perf_counter
     t_begin, excl = perf(), 0.0
     for i, op, key, arg, ver, dep in ops:
+        if stop is not None and stop.is_set():
+            raise PeerStopped("another client went over the cap")
         tp = perf()
         if dep >= 0:
             while not acked[dep]:
+                if stop is not None and stop.is_set():
+                    raise PeerStopped("another client went over the cap")
                 time.sleep(0)
+            if (
+                stop is not None and stop.is_set()
+            ):  # the wait can end because the client that went over the cap released it (#732)
+                raise PeerStopped("another client went over the cap")
         kind = data.OP_NAMES[op]
         if op == data.INSERT:
             payload = dict(zip(data.FIELDS, data.record_values(key)))
@@ -287,20 +299,25 @@ def replay(ops, call, acked, seed, lat, keep):
     return (perf() - t_begin) - excl
 
 
-def client_main(t, plan, open_session, barrier, acked, seed, kinds, keep_answers, out):
+def client_main(t, plan, open_session, barrier, acked, seed, kinds, keep_answers, out, stop=None):
     """One client: open its own session, replay the warm-up, wait at the barrier, replay the timed positions, and put its result on `out`: `(t, payload)`
     with the active seconds, the latencies per operation kind (arrays of seconds) and the kept answers, or `{"error": text}`."""
     sess = None
+    tcells.core.set_slot_index(
+        t + 1
+    )  # this client's entry of the cap file: the driver ends the run if an operation of this client passes the cap (#725)
     try:
         sess = open_session()
         call = {k: getattr(sess, kinds[k]) for k in kinds}
         barrier.wait()  # every session is open
-        replay(plan["warm"], call, acked, seed, None, None)
+        replay(plan["warm"], call, acked, seed, None, None, stop)
         barrier.wait()  # the warm-up is over for every client, then the clock
         lat, keep = {k: array.array("d") for k in data.OP_NAMES.values()}, ([] if keep_answers else None)
-        span = replay(plan["timed"], call, acked, seed, lat, keep)
+        span = replay(plan["timed"], call, acked, seed, lat, keep, stop)
         out.put((t, {"span": span, "lat": lat, "held": keep or []}))
     except BaseException as e:
+        if stop is not None and isinstance(e, tcells.OpOverCap):
+            stop.set()  # the peers stop at their next operation, close their sessions and release their waits
         acked_all(acked)
         try:
             barrier.abort()
@@ -311,7 +328,7 @@ def client_main(t, plan, open_session, barrier, acked, seed, kinds, keep_answers
                 t,
                 {
                     "error": f"{type(e).__name__}: {e}"[:500],
-                    "secondary": isinstance(e, threading.BrokenBarrierError),
+                    "secondary": isinstance(e, (threading.BrokenBarrierError, PeerStopped)),
                     "over_cap": isinstance(e, tcells.OpOverCap),
                 },
             )
@@ -329,10 +346,10 @@ def _watch_parent(pid):
             os._exit(1)
 
 
-def process_entry(t, plan, spec, barrier, acked, seed, kinds, keep_answers, out, parent_pid):
+def process_entry(t, plan, spec, barrier, acked, seed, kinds, keep_answers, out, parent_pid, stop):
     threading.Thread(target=_watch_parent, args=(parent_pid,), daemon=True).start()
     factory, kwargs = spec
-    client_main(t, plan, lambda: factory(**kwargs), barrier, acked, seed, kinds, keep_answers, out)
+    client_main(t, plan, lambda: factory(**kwargs), barrier, acked, seed, kinds, keep_answers, out, stop)
 
 
 def acked_all(acked):
@@ -345,22 +362,28 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode):
     """Start one client per plan, in a process (the registered mode) or a thread, collect their results after they finish. Returns (wall seconds, {kind:
     latencies}, held answers): the wall is the longest active time of a client."""
     clients = len(plans)
+    if clients > tcells.core.CAP_CLIENTS:
+        raise ValueError(
+            f"{clients} clients: the cap file has entries for at most {tcells.core.CAP_CLIENTS} clients; run with --clients "
+            f"{tcells.core.CAP_CLIENTS} or fewer, or raise _SLOTS in table_lanes/table_core.py"
+        )
     if mode == "threads":
-        acked, barrier, out = bytearray(n), threading.Barrier(clients), queue.Queue()
+        acked, barrier, out, stop = bytearray(n), threading.Barrier(clients), queue.Queue(), threading.Event()
         workers = [
             threading.Thread(
-                target=client_main, args=(t, plans[t], eng.session, barrier, acked, seed, kinds, keep_answers, out)
+                target=client_main,
+                args=(t, plans[t], eng.session, barrier, acked, seed, kinds, keep_answers, out, stop),
             )
             for t in range(clients)
         ]
     else:
         ctx = multiprocessing.get_context("spawn")
-        acked, barrier, out = ctx.RawArray("b", n), ctx.Barrier(clients), ctx.Queue()
+        acked, barrier, out, stop = ctx.RawArray("b", n), ctx.Barrier(clients), ctx.Queue(), ctx.Event()
         spec = eng.client_spec()
         workers = [
             ctx.Process(
                 target=process_entry,
-                args=(t, plans[t], spec, barrier, acked, seed, kinds, keep_answers, out, os.getpid()),
+                args=(t, plans[t], spec, barrier, acked, seed, kinds, keep_answers, out, os.getpid(), stop),
                 daemon=True,
             )
             for t in range(clients)
@@ -391,9 +414,12 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode):
         w.join()
     errors = [r for r in results.values() if "error" in r]
     if errors:
+        over = next((r for r in errors if r.get("over_cap")), None)
+        if (
+            over is not None
+        ):  # a client over the cap makes the cell `over cap`, whatever an ordinary failure of another client came first (#728)
+            raise tcells.OpOverCap(over["error"])
         first = next((r for r in errors if not r["secondary"]), errors[0])
-        if first.get("over_cap"):
-            raise tcells.OpOverCap(first["error"])
         raise ClientError(first["error"])
     lat = {k: array.array("d") for k in data.OP_NAMES.values()}
     held = []

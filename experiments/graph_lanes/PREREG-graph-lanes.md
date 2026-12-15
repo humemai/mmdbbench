@@ -66,7 +66,7 @@ Registered and not yet in the kit: the insert operations of Interactive v1 (INS1
 
 ## 6. What one run measures
 
-One cold execution of every binding (answers checked, median printed as `cold_ms`), then 3 timed executions of every binding; the figure is the median over all timed executions, as the table lanes' OLAP run. The cap of one execution is the shared 300 s. A cell that does not finish is `over cap` and stays on the page as a censored column.
+One cold execution of every binding (answers checked, median printed as `cold_ms`), then 3 timed executions of every binding; the figure is the median over all timed executions, as the table lanes' OLAP run. The cap of one execution is the shared 300 s. A cell that does not finish is `over cap` and stays on the page as a censored column. The untimed `qualify` step applies the same cap to each form it tries: a form that passes it is `over cap` in `forms_<engine>.json`, and qualify goes on with the next form (humemai/mmdbbench#707).
 
 ## 7. Solo pass
 

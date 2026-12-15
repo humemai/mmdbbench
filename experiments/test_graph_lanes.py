@@ -240,6 +240,119 @@ def test_a_form_the_engine_lacks_cannot_express(root, prepared, tmp_path, lanes)
     assert f["outcome"] == "cannot express" and "no form" in f["error"]
 
 
+def test_a_form_over_the_cap_is_over_cap_and_the_next_form_runs(root, tmp_path, lanes, monkeypatch):
+    import time
+
+    class Slow(ge.ENGINES["sqlite"]):
+        FORMS = {"G01": ["slow", "sql"], "G02": ["slow"], "G03": ["sql"]}
+
+        def slow(self, qid, binding):
+            time.sleep(30)
+
+    monkeypatch.setitem(graph_cli.ENGINES, "sqlite", Slow)
+    work = str(tmp_path / "study")
+    a = args(root, work, cap_s=1)
+    graph_cli.cmd_prepare(a)
+    graph_cli.cmd_load(a)
+    t0 = time.time()
+    monkeypatch.setattr(gc, "QUERIES", ["G01", "G02", "G03"])
+    assert graph_cli.cmd_qualify(a) == 0
+    assert time.time() - t0 < 25  # the sleeping form was ended at the cap, not waited for
+    forms = json.load(open(os.path.join(work, "forms_sqlite.json")))
+    assert [t["status"] for t in forms["G01"]["tried"]] == ["over cap", "ok"]  # the next form of the cell ran
+    assert forms["G01"]["form"] == "sql" and forms["G01"]["outcome"] == "rewrite"
+    assert forms["G02"]["outcome"] == "over cap" and forms["G02"]["tried"] == [{"form": "slow", "status": "over cap"}]
+    assert forms["G03"]["outcome"] == "answered"  # the engine was reopened and the next cell ran
+    assert not os.path.exists(os.path.join(work, "qualify_partial_sqlite.json"))
+
+
+def test_a_cap_that_fires_after_the_form_returned_does_nothing(root, prepared, tmp_path, lanes, monkeypatch):
+    """The form's end and the cap take one gate: a callback that starts after the form has returned must not end the process (finding of #708)."""
+    work = str(tmp_path / "study")
+    a = args(root, work)
+    graph_cli.cmd_prepare(a)
+    graph_cli.cmd_load(a)
+    params, golden = prepared
+    eng = graph_cli.make_engine("sqlite", a)
+    eng.open(os.path.join(work, "store", "sqlite"), str(tmp_path / "run"), False)
+    fired = []
+
+    class LateWatchdog:
+        def __init__(self, seconds, on_fire):
+            self.on_fire = on_fire
+
+        def __enter__(self):
+            pass
+
+        def __exit__(self, *e):
+            self.on_fire()  # the timer's callback starts after the form has returned
+
+    monkeypatch.setattr(gc.tcells, "Watchdog", LateWatchdog)
+    f = gc.qualify_query(eng, "G01", params, golden, graph_cli.classify(eng), 1, fired.append)
+    eng.close()
+    assert f["outcome"] == "answered" and fired == []
+
+
+def test_a_stuck_cap_callback_does_not_hang_the_form_end(root, prepared, tmp_path, lanes, monkeypatch):
+    """The cap callback started but blocks (a full pipe, say) while the form returns: the main thread waits a short grace and ends with the cap code."""
+    import threading
+
+    work = str(tmp_path / "study")
+    a = args(root, work)
+    graph_cli.cmd_prepare(a)
+    graph_cli.cmd_load(a)
+    params, golden = prepared
+    eng = graph_cli.make_engine("sqlite", a)
+    eng.open(os.path.join(work, "store", "sqlite"), str(tmp_path / "run"), False)
+    started, exits = threading.Event(), []
+
+    def stuck(tried):
+        started.set()
+        threading.Event().wait(30)
+
+    class EarlyWatchdog:
+        def __init__(self, seconds, on_fire):
+            self.on_fire = on_fire
+
+        def __enter__(self):
+            threading.Thread(target=self.on_fire, daemon=True).start()
+            started.wait(5)
+
+        def __exit__(self, *e):
+            pass
+
+    class Ended(BaseException):
+        pass
+
+    def fake_exit(code):
+        exits.append(code)
+        raise Ended
+
+    monkeypatch.setattr(gc.tcells, "Watchdog", EarlyWatchdog)
+    monkeypatch.setattr(gc, "CAP_GRACE_S", 0.2)
+    monkeypatch.setattr(os, "_exit", fake_exit)
+    with pytest.raises(Ended):
+        gc.qualify_query(eng, "G01", params, golden, graph_cli.classify(eng), 1, stuck)
+    eng.close()
+    assert exits == [gc.CAPPED_EXIT]
+
+
+def test_the_lines_of_the_qualify_child_reach_a_pipe(root, tmp_path, lanes):
+    import subprocess
+
+    work = str(tmp_path / "study")
+    cli = [sys.executable, os.path.join(GL, "graph_cli.py")]
+    common = ["--data-root", root, "--work", work, "--profile", "smoke", "--cpus", "0-1", "--mem-gb", "1"]
+    for step in ("prepare", "load", "qualify"):
+        r = subprocess.run(
+            cli + [step] + common + ["--backend", "sqlite"] if step != "prepare" else cli + [step] + common,
+            capture_output=True,
+            text=True,
+        )
+        assert r.returncode == 0, r.stderr
+    assert r.stdout.count(" answered ") == len(gc.QUERIES) and "loaded state" in r.stdout
+
+
 def test_the_smoke_runs_every_cell_once(tmp_path, lanes):
     work = str(tmp_path / "smoke")
     ns = graph_cli.parser().parse_args(

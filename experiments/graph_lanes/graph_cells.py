@@ -14,6 +14,7 @@ here is an LDBC SNB or LSQB query, and no figure of this kit is called an LDBC b
 import os
 import statistics
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -242,15 +243,44 @@ def execute(cell, eng, store, run_dir, forms, params, golden, claim_cpus, emit):
 # ---------------------------------------------------------------- qualify: pick the form of each cell, untimed
 
 
-def qualify_query(eng, q, params, golden, classify):
+CAPPED_EXIT = 3  # exit code of a qualify process ended at the cap
+CAP_GRACE_S = 5  # how long the main thread waits for a cap callback that has started
+
+
+def qualify_query(eng, q, params, golden, classify, cap_s=core.CAP_S, on_cap=None, prior=()):
     """Try the engine's forms of one cell in order on the first binding; the first with a right answer wins (`answered` for the first form, `rewrite` for a
-    later one). Returns {"form", "outcome"} or {"outcome", "error", "tried"}. `classify(exc)` names an error (`syntax` or `error`)."""
-    tried, kinds, last = [], set(), None
+    later one). Returns {"form", "outcome"} or {"outcome", "error", "tried"}. `classify(exc)` names an error (`syntax` or `error`).
+
+    One form runs under the cap of one execution (`cap_s`, the shared 300 s of PREREG section 6), with the watchdog of the timed path. A form that passes it
+    is `over cap`: the engine cannot be asked to stop, so `on_cap(tried)` receives the forms tried so far with the over-cap one last and ends the process
+    (the caller restarts it: the engine is reopened, and `prior` carries the forms already tried, so the next form of the cell goes on)."""
+    tried, kinds, last = [dict(t) for t in prior], set(), None
+    for t in tried:
+        kinds.add({"wrong": "wrong", "over cap": "over cap"}.get(t["status"], "error"))
     for k, form in enumerate(forms_of(eng, q)):
+        if any(t["form"] == form for t in tried):
+            continue
         try:
             if not hasattr(eng, form):
                 raise NotImplementedError(f"the engine class has no form {form}")
-            r = call(eng, form, q, params[q][0])
+            gate = threading.Lock()  # the form's end and the cap both take it: exactly one wins, so the cap never ends the process while a result is written
+
+            def fire(form=form, gate=gate):
+                if gate.acquire(blocking=False) and on_cap:
+                    on_cap(tried + [{"form": form, "status": "over cap"}])
+
+            def done(gate=gate):
+                if not gate.acquire(
+                    blocking=False
+                ):  # the cap won and is ending the process; a callback that does not finish in time is ended here
+                    threading.Event().wait(CAP_GRACE_S)
+                    os._exit(CAPPED_EXIT)
+
+            with tcells.Watchdog(cap_s, fire):
+                try:
+                    r = call(eng, form, q, params[q][0])
+                finally:
+                    done()
             ok = data.equal(r, golden[q][0])
             tried.append({"form": form, "status": "ok" if ok else "wrong", "rows": len(r)})
             if ok:
@@ -265,5 +295,10 @@ def qualify_query(eng, q, params, golden, classify):
             tried.append({"form": form, "status": "error", "error": err})
             kinds.add(classify(e))
             last = err
-    outcome = "wrong" if "wrong" in kinds else ("cannot express" if kinds == {"syntax"} else "error")
+    if "wrong" in kinds:
+        outcome = "wrong"
+    elif "over cap" in kinds:
+        outcome, last = "over cap", f"a form passed the cap of {cap_s} s"
+    else:
+        outcome = "cannot express" if kinds == {"syntax"} else "error"
     return {"outcome": outcome, "error": last, "tried": tried}

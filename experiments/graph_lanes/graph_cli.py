@@ -22,6 +22,7 @@ import argparse
 import gzip
 import importlib.util
 import json
+import multiprocessing
 import os
 import shutil
 import sys
@@ -185,18 +186,96 @@ def stub_form(eng_cls, q):
     return {"outcome": "not run", "error": eng_cls.reason, "tried": []}
 
 
+QUALIFY_CAPPED = (
+    gc.CAPPED_EXIT
+)  # exit code of the qualify child that wrote an over-cap form (the table lanes' `os._exit(3)`)
+QUALIFY_NO_CHECKPOINT = 4  # the child could not write that checkpoint: not restarted
+
+
 def classify(eng):
     return lambda e: "syntax" if eng.is_syntax_error(e) else "error"
 
 
 def cmd_qualify(a):
+    """Qualify under the cap of one execution. The work runs in a child process (`_qualify_once`): a form that passes the cap is written as `over cap` and
+    ends the child (an embedded engine's query runs on the calling thread and cannot be stopped), and the loop starts a new child, which reopens the engine
+    (`open` and `settings_ok` must accept the store the killed form left) and goes on with the next form."""
+    ctx = multiprocessing.get_context("fork")  # this process opens no engine; the child does
+    while True:
+        child = ctx.Process(target=_qualify_child, args=(a,))
+        child.start()
+        child.join()
+        _release_killed(a)  # every exit but a clean one skipped the adapter's `close`, code 4 included
+        if child.exitcode == QUALIFY_CAPPED:
+            ppath = p(a.work, f"qualify_partial_{a.backend}.json")
+            for q, tried in read_json(ppath).items() if os.path.exists(ppath) else ():
+                print(
+                    a.backend,
+                    q,
+                    "form",
+                    tried[-1]["form"],
+                    f"over cap ({getattr(a, 'cap_s', None) or core.CAP_S} s), the engine is reopened for the next form",
+                    flush=True,
+                )
+        else:
+            return child.exitcode
+
+
+def _qualify_child(a):
+    rc = _qualify_once(a) or 0
+    sys.stdout.flush()  # os._exit skips the flush, and the lines of this child are what the caller counts
+    sys.stderr.flush()
+    os._exit(rc)
+
+
+def _write_json(path, obj):
+    json.dump(obj, open(path + ".tmp", "w"), indent=1)
+    os.replace(path + ".tmp", path)  # a reader never sees a half-written file
+
+
+def _resources_path(a):
+    return p(a.work, f"qualify_resources_{a.backend}.json")
+
+
+def _release_killed(a):
+    """A killed child skipped the adapter's `close`: its container and run volume stay. The child wrote their names right after `open`; the parent gives
+    them to a fresh adapter object and calls the adapter's own `close`, before the next child starts."""
+    rpath = _resources_path(a)
+    if not os.path.exists(rpath):
+        return
+    names = read_json(rpath)
+    eng = make_engine(a.backend, a)
+    for k, v in names.items():
+        setattr(eng, k, v)
+    try:
+        eng.close()
+    except Exception as e:
+        print(
+            a.backend, "cleanup of the killed child's resources failed:", f"{type(e).__name__}: {e}"[:300], flush=True
+        )
+    os.remove(rpath)
+
+
+def _qualify_once(a):
+    cap_s = getattr(a, "cap_s", None) or core.CAP_S
     params = read_json(p(a.work, "params.json"))
     golden = read_json(p(a.work, "golden.json.gz"), gz=True)
     fpath = p(a.work, f"forms_{a.backend}.json")
+    ppath = p(
+        a.work, f"qualify_partial_{a.backend}.json"
+    )  # forms already tried of the cell in progress, kept across the restart after an over-cap form
     forms = read_json(fpath) if os.path.exists(fpath) else {}
+    partial = read_json(ppath) if os.path.exists(ppath) else {}
     eng = make_engine(a.backend, a)
     run_dir = p(a.work, "run", "qualify-" + a.backend)
     eng.open(p(a.work, "store", a.backend), run_dir, False)
+    held = {
+        k: getattr(eng, k) for k in ("cname", "volume", "run_vol", "own_volume") if getattr(eng, k, None) is not None
+    }
+    if held:
+        _write_json(
+            _resources_path(a), held
+        )  # a served engine's container and volume, for the parent to remove if this child is killed
     ok, bad = eng.settings_ok()
     if not ok:
         print("settings differ:", bad)
@@ -204,8 +283,19 @@ def cmd_qualify(a):
     for q in gc.QUERIES:
         if q in forms:
             continue
-        forms[q] = gc.qualify_query(eng, q, params, golden, classify(eng))
-        json.dump(forms, open(fpath, "w"), indent=1)
+
+        def on_cap(tried, q=q):
+            code = QUALIFY_CAPPED
+            try:
+                _write_json(ppath, {q: tried})
+            except BaseException:
+                code = QUALIFY_NO_CHECKPOINT
+            os._exit(code)  # nothing here may block: the parent prints the diagnostic from the checkpoint
+
+        forms[q] = gc.qualify_query(eng, q, params, golden, classify(eng), cap_s, on_cap, partial.get(q, ()))
+        _write_json(fpath, forms)
+        if os.path.exists(ppath):
+            os.remove(ppath)
         print(a.backend, q, forms[q]["outcome"], forms[q].get("form", ""))
         for t in forms[q].get("tried", []):
             if t["status"] != "ok":
@@ -532,6 +622,12 @@ def parser():
     s = sub.add_parser("qualify")
     common(s)
     s.add_argument("--backend", required=True, choices=list(ge.ENGINES))
+    s.add_argument(
+        "--cap-s",
+        type=float,
+        default=core.CAP_S,
+        help="the cap of one form (the shared 300 s of PREREG section 6; a test sets it short)",
+    )
     s.set_defaults(f=cmd_qualify)
     s = sub.add_parser("run-one")
     common(s)

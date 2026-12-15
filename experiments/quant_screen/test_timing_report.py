@@ -110,6 +110,8 @@ def test_missing_closing_marker_is_incomplete():
     assert rc == 0
     rc, out = run_files({"a.out": (a, "QUERY ok"), "b.out": (b, None)})
     assert rc == 3 and "incomplete replica b of py-jvm sift128 NONE" in out
+    assert "A/A INVALID" in out and "(A/A INVALID)" in out and "NONE replica b is incomplete" in out
+    assert "(A/A valid)" not in out
 
 
 def test_partial_query_map_is_unpaired():

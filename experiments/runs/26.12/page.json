@@ -22,7 +22,7 @@
    "eyebrow": "Run",
    "title": "Run 26.12.",
    "body": [
-    "Instrument 2026-11 · ArcadeDB 26.11.1 · generated 2026-11-25",
+    "Run 26.12 · Instrument 2026-11 · ArcadeDB 26.11.1 · generated 2026-11-25",
     "ArcadeDB release of the rows: small sizes 26.11.1, large sizes 26.11.1. The rerun of the small sizes on a newer release has not landed; its rows replace the small rows then.",
     "Run 26.12 is the first run named by month. It carries the rows of the 2026-11 instrument, and no earlier run exists to compare with. Its document lanes use documents shaped like the TPC-H tables, where the next design uses OpenAlex works, so those rows will not compare with the next run.",
     "- [Table OLTP](#table-oltp): not run yet\n- [Table OLAP](#table-olap): not run yet\n- [Document OLTP](#document-oltp): rows in this run\n- [Document OLAP](#document-olap): rows in this run\n- [Graph OLTP](#graph-oltp): rows in this run\n- [Graph OLAP](#graph-olap): rows in this run\n- [Vector](#vector): rows in this run\n- [Text search](#text-search): not run yet\n- [Time series](#time-series): not run yet\n- [Key-value](#key-value): not run yet\n- [Cross-model](#cross-model): rows in this run\n- [Lifecycle](#lifecycle): rows in this run",
@@ -322,11 +322,12 @@
    }
   },
   "status": {
-   "stamp": "Instrument 2026-11 · ArcadeDB 26.11.1 · generated 2026-11-25",
+   "stamp": "Run 26.12 · Instrument 2026-11 · ArcadeDB 26.11.1 · generated 2026-11-25",
    "lines": [
     "These rows are ArcadeDB 26.11.1 (the November 2026 instrument). The final numbers are the 26.12.1 rerun at the small size of every lane: it starts on 2026-12-03, after the release on 2026-12-02, and the rows of the ArcadeDB arms update then. The large sizes keep their 26.11.1 rows until 2027.",
     "Each table lists the engine version of every build behind its rows, and says which ArcadeDB release its small rows and its large rows are."
    ],
+   "run": "26.12",
    "small_release": "26.11.1",
    "large_release": "26.11.1",
    "rerun_state": "scheduled"

@@ -877,7 +877,7 @@ public class CrashStudy {
     for (final String k : keys)
       if (!"0".equals(kv.get(k)))   // a missing counter is not clean either
         return false;
-    return true;
+    return !kv.containsKey("ledger_parse_error") || "0".equals(kv.get("ledger_parse_error"));   // printed only when the ledger did not parse
   }
 
   interface Cond {

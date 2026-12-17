@@ -104,7 +104,7 @@ def test_shifted_replica_is_an_invalid_aa(tmp_path):
     hb = {(20, "default"): np.roll(ha[(20, "default")], 1)}  # the injected fault: the next query's answer
     hb[(20, "default")][:] = np.clip(hb[(20, "default")] - 2, 0, 10)
     rc, out = run_report(tmp_path, rows("python", "jvm", "NONE", "a", ha) + rows("python", "jvm", "NONE", "b", hb))
-    assert rc == 0  # one invalid group alone is a warning (#704); two are exit 3, see below
+    assert rc == 0  # one invalid group alone is a warning (#704); four are exit 3, see below
     assert "**A/A INVALID**" in out
 
 
@@ -246,8 +246,30 @@ def test_one_invalid_group_exits_zero_with_a_warning(tmp_path):
     assert "::warning title=A/A invalid::java sift128" in err and "::warning" not in out
 
 
-def test_two_invalid_groups_exit_three(tmp_path):
-    rc, out, err = run_report(tmp_path, _group_rows("java", True) + _group_rows("python", True), err=True)
+def _invalid_groups(n):
+    specs = [
+        ("java", "arcadedb", "sift128"),
+        ("python", "jvm", "sift128"),
+        ("java", "arcadedb", "dbpedia768"),
+        ("python", "jvm", "dbpedia768"),
+    ]
+    out = []
+    for layer, kind, dataset in specs[:n]:
+        rng = np.random.default_rng(7)
+        ha = {(20, "default"): rng.integers(8, 11, NQ)}
+        hb = {(20, "default"): np.clip(ha[(20, "default")] - 2, 0, 10)}
+        out += rows(layer, kind, "NONE", "a", ha, dataset) + rows(layer, kind, "NONE", "b", hb, dataset)
+    return out
+
+
+def test_three_invalid_groups_warn_each_and_exit_zero(tmp_path):
+    rc, out, err = run_report(tmp_path, _invalid_groups(3), err=True)
+    assert rc == 0, out
+    assert err.count("::warning title=A/A invalid::") == 3 and "**A/A INVALID**" in out
+
+
+def test_four_invalid_groups_exit_three(tmp_path):
+    rc, out, err = run_report(tmp_path, _invalid_groups(4), err=True)
     assert rc == 3 and "**A/A INVALID**" in out
 
 

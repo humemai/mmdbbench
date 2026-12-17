@@ -5,7 +5,7 @@ It reads only the payload: no rows, no overlay directories of the bench host, no
 the part that runs on every pull request. Each rule is an ERROR (exit 1) or a WARNING (printed, exit 0 unless `--strict`).
 
 ERRORS
-  placeholder   a string that holds TODO, TBD, FIXME, undefined, NaN, null, None, `{name}` or `<name>` (the source path and URL lists name a
+  placeholder   a string that holds TODO, TBD, FIXME, undefined, NaN, null, None (the word in "None of" is English and passes), `{name}` or `<name>` (the source path and URL lists name a
                 `<pin>` directory on purpose and are left out; the site prints it as text)
   oddity        a metric whose min, median and max are not in order; a p99 below its p50 (same unit and condition); a recall outside 0 to 1
   contradiction one backend declared absent in one table, at one size, as both `not measured` and `censored` or `failed` (#124: the ArcadeDB native
@@ -45,7 +45,7 @@ LEGACY_OK = frozenset(
 
 RUN_NAME = re.compile(r"^\d{2}\.(0[1-9]|1[0-2])(\.\d+)?$")
 PLACEHOLDER = re.compile(
-    r"\b(TODO|TBD|FIXME|undefined|NaN|null|None)\b|\{[A-Za-z_][A-Za-z0-9_]*\}|<[A-Za-z_][A-Za-z0-9_-]*>"
+    r"\b(TODO|TBD|FIXME|undefined|NaN|null)\b|\bNone\b(?!\s+of\b)|\{[A-Za-z_][A-Za-z0-9_]*\}|<[A-Za-z_][A-Za-z0-9_-]*>"
 )
 PATH_LISTS = ("source_paths", "source_urls", "source_path", "source_url")  # name a `<pin>` directory on purpose
 BUDGET_FORMS = (
@@ -72,10 +72,15 @@ def _snippet(text, m):
 
 
 def size_tokens(text: str) -> set:
-    """The sizes a sentence names (`1M vectors`, `500k products`, `SF10`), so two declarations of one backend are compared at one size."""
+    """The sizes a sentence is about (`1M vectors`, `500k products`, `SF10`), so two declarations of one backend are compared at one size.
+
+    Only the clause before the first semicolon counts: a later clause gives the reason ("have no result at 9.99M vectors; at 1M vectors each exceeded
+    its budget" is about 9.99M, and the 1M cell is the one declared `censored`)."""
     return {
         m.group(0).lower()
-        for m in re.finditer(r"\b\d[\d.,]*[MKk]? (?:vectors|products|documents|works|rows)\b|\bSF\d+\b", text)
+        for m in re.finditer(
+            r"\b\d[\d.,]*[MKk]? (?:vectors|products|documents|works|rows)\b|\bSF\d+\b", text.split(";")[0]
+        )
     }
 
 

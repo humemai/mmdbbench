@@ -181,3 +181,28 @@ def test_the_committed_payload_passes_the_way_the_job_runs_it():
     done = subprocess.run([sys.executable, "-I", str(HERE / "payload_lint.py")], capture_output=True, text=True)
     assert done.returncode == 0, done.stdout[-1500:]
     assert "9 tables" in done.stdout or "tables," in done.stdout
+
+
+def test_the_english_none_of_is_not_a_placeholder_but_a_bare_none_is():
+    p = good()
+    p["tables"][0]["conditions"] = ["None of these queries joins two tables."]
+    assert not [f for f in L.lint(p) if f[1] == "placeholder"]
+    p["tables"][0]["conditions"] = ["took None ms", "None"]
+    assert len([f for f in L.lint(p) if f[1] == "placeholder"]) == 2
+
+
+def test_a_reason_clause_naming_the_small_size_is_not_the_size_of_a_not_measured_absence():
+    p = good()
+    p["tables"][0]["declared_absences"] = [
+        {"backend": "B", "kind": "censored", "why": "B at 1M vectors: the cell exceeded its budget"},
+        {
+            "backend": "B",
+            "kind": "not measured",
+            "why": "B has no result at 9.99M vectors; at 1M vectors it exceeded its budget.",
+        },
+    ]
+    assert rules(p) == []
+    p["tables"][0]["declared_absences"][1]["why"] = (
+        "B has no result at 1M vectors; at 1M vectors it exceeded its budget."
+    )
+    assert rules(p) == ["contradiction"]

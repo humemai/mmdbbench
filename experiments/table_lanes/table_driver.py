@@ -476,6 +476,8 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
                 "busy_fraction": round(busy, 4),
                 "n_workers": cfg.n,
                 "cgroup_limit_mb": proc.run.limit_mb,
+                "throttle_ms": rec.get("throttle_ms"),
+                "throttle_share": rec.get("throttle_share"),  # recorded for every run, calibration included (#755)
             }
         )
         row.update(row_extra or {})

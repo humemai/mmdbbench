@@ -144,6 +144,7 @@ def queue_hooks(
     read_stat=lambda: covariates._read("/proc/stat"),
     stop_wait_s=STOP_WAIT_S,
     env_extra=None,
+    throttle_voids=True,
 ):
     """The `start` and `finish` of `shared_queue.run_queue` over the runs of this lane. `argv_for(job)` is the command of a run (the job's `cell` is this
     lane's own cell id); `rows()` returns the rows written so far (each has the `job` the child got in VECLANE_JOB). `env_extra` is added to the
@@ -213,6 +214,7 @@ def queue_hooks(
             "throttle_ms": rec[
                 "throttle_ms"
             ],  # the queue's own delta; a failed end read stays None (not measured), never a later sample (#615)
+            "throttle_share": rec.get("throttle_share"),  # recorded for every run, calibration included (#755)
             "timeout": child.timed_out,
             "outcome": "did not finish" if child.timed_out else None,
         }
@@ -226,7 +228,9 @@ def queue_hooks(
         ]  # this execution's row: a child that wrote none is not credited with an earlier run's
         if not mine:
             return "no row"
-        ok, why = verdict.run_valid(mine[-1], record, foreign)
+        ok, why = verdict.run_valid(
+            mine[-1], record if throttle_voids else None, foreign
+        )  # a calibration run is never invalid for heat: without the record the verdict skips the throttle bound, as `valid_have` does on a restart (#755)
         if ok:
             rec["figure"] = verdict.run_figure(mine[-1])  # read by the spread rule of the queue (#689)
         return None if ok else why
@@ -254,7 +258,7 @@ def run_queue_phase(
 ):
     """Run the queue. `queue_hooks` makes the runs; the rest is `shared_queue.run_queue`, whose result this returns."""
     kw = {k: v for k, v in (("clock", clock), ("sleep", sleep)) if v is not None}
-    start, finish = queue_hooks(cfg, argv_for, rows, log_path, **hook_kw)
+    start, finish = queue_hooks(cfg, argv_for, rows, log_path, throttle_voids=throttle_voids, **hook_kw)
     return sq.run_queue(
         cfg,
         queue,

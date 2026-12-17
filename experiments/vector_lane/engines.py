@@ -1137,7 +1137,7 @@ class ArangoDB(ServedEngine):
                 "true",
                 "--server.options-api",
                 "admin",
-                *arango_common.pool_flags(cores_of(self.cfg.cpuset)),
+                *arango_common.pool_flags(cores_of(self.cfg.cpuset) if self.cfg.cpuset else self.cfg.n_cpus),
             ],
         )  # the second option only lets the root user read /_admin/options (the read-back)
         self.port = ports[8529]

@@ -496,9 +496,7 @@ def run_workload(eng, cell, forms, trace, oracle, seed, row):
 
 def execute(cell, eng, store, run_dir, forms, trace, oracle, claim_cpus, emit, seed=data.SEED):
     """Run one cell once; `emit(row, hard)` receives the finished row. `forms` is {kind: entry} as `qualify` wrote it."""
-    emit = hostjob.emit_with_cell_fields(
-        emit, claim_cpus
-    )  # the cell's cores and CPU quota on every row (mmdbbench#754)
+    emit = hostjob.emit_with_cell_fields(emit, None)  # the cell's cores and CPU quota on every row (mmdbbench#754)
     letter, clients = split_workload(cell["workload"])
 
     def body(row, on_cap):

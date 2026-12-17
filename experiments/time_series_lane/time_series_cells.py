@@ -255,9 +255,7 @@ def run_ingest(eng, cell, params, run_dir, files, profile, row, emit):
 
 def execute(cell, eng, store, run_dir, forms, params, golden, files, profile, claim_cpus, emit):
     """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row)."""
-    emit = hostjob.emit_with_cell_fields(
-        emit, claim_cpus
-    )  # the cell's cores and CPU quota on every row (mmdbbench#754)
+    emit = hostjob.emit_with_cell_fields(emit, None)  # the cell's cores and CPU quota on every row (mmdbbench#754)
     wl = cell["workload"]
     if cell["durability_class"] != bc.NO_CLASS and cell["durability_class"] != eng.durability:
         raise ValueError(

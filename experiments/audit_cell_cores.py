@@ -827,9 +827,12 @@ def table(path):
         pool = r.get("pool") or {}
         if r["kind"] == "embedded":
             pool = {**pool, "os.cpu_count": r.get("cpu_count"), "affinity": r.get("affinity")}
-        ptxt = "; ".join(f"{k} {v}" for k, v in pool.items() if v not in (None, "")) or "none reported"
+        if r.get("pool_error"):
+            ptxt = f"pool query failed: {r['pool_error']}"
+        else:
+            ptxt = "; ".join(f"{k} {v}" for k, v in pool.items() if v not in (None, "")) or "none reported"
         out.append(
-            f"| {r['engine']} | {r['variant']} | {str(r.get('version') or '')[:40]} | {r['threads_idle']} | {r['threads_load']} | {ptxt[:200]} |"
+            f"| {r['engine']} | {r['variant']} | {('version query failed: ' + str(r['version_error'])[:30]) if r.get('version_error') else str(r.get('version') or '')[:40]} | {r['threads_idle']} | {r['threads_load']} | {ptxt[:200]} |"
         )
     return "\n".join(out)
 
@@ -856,6 +859,10 @@ def main():
             row = measure_served(sp, a.cpus, a.settle)
             f.write(json.dumps(row) + "\n")
             f.flush()
+            if not row.get("removed"):
+                raise SystemExit(
+                    f"container of {row['engine']} was not removed; stop before the next engine shares its CPUs"
+                )
             print(
                 row["engine"],
                 row["variant"],
@@ -871,6 +878,10 @@ def main():
             row = measure_embedded(name, image, probe, a.cpus)
             f.write(json.dumps(row) + "\n")
             f.flush()
+            if not row.get("removed"):
+                raise SystemExit(
+                    f"container of {row['engine']} was not removed; stop before the next engine shares its CPUs"
+                )
             print(
                 row["engine"],
                 row.get("threads_idle"),

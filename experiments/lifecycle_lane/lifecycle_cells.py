@@ -501,6 +501,9 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
     workload, klass = cell["workload"], cell["durability_class"]
     key = eng.name
     base = base_row(key, klass)
+    emit = hostjob.emit_with_cell_fields(
+        emit, None
+    )  # top-level rows carry the cell fields like base_row (mmdbbench#754)
 
     def body(row, on_cap):
         row["exec_t0"] = time.time()

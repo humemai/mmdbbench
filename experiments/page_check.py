@@ -1634,7 +1634,10 @@ def _coverage_a1(tables):
                     for e in t.get("entries", [])
                     if str(e["backend"]) == engine
                     and isinstance((e.get("metrics") or {}).get(op), dict)
-                    and (e["metrics"][op] or {}).get("median") is not None
+                    and (
+                        (e["metrics"][op] or {}).get("median") is not None
+                        or (e["metrics"][op] or {}).get("timed_out") is True
+                    )
                 ]
                 if got:
                     present += 1

@@ -154,7 +154,13 @@ def rate_limit_wait(headers):
     return min(300, int(m.group(1)) + 2) if m else 30
 
 
+class ErrorReply(OSError):
+    """The host answered, but with an error page and not with the file (a status outside 2xx, or a few hundred bytes of JSON or HTML for a
+    file of megabytes, as repository.surf.nl does to GitHub's runners). A host that is not serving, so a network error; the message shows what came."""
+
+
 NETWORK_ERRORS = (
+    ErrorReply,
     urllib.error.URLError,
     TimeoutError,
     ConnectionError,
@@ -304,26 +310,58 @@ def cmd_layout(args):
 
 
 def stream_hash(url, rng=None):
-    """Download once (the byte range `rng` of the file, as `0-N`, when given); return (bytes, sha256 hex, md5 hex)."""
+    """Download once (the byte range `rng` of the file, as `0-N`, when given); return (bytes, sha256 hex, md5 hex, reply), where `reply` is
+    (status, content type, the first 200 bytes of the body) for `error_reply`."""
     sha, md5, n = hashlib.sha256(), hashlib.md5(), 0  # noqa: S324 - md5 only compares with the host's own checksum
     with opener(url, headers={"Range": f"bytes={rng}"} if rng else None, timeout=300) as r:
-        if rng and r.status != 206:
-            raise RuntimeError(f"the host answered {r.status} to a range request, not 206")
+        status, ctype, head = r.status, r.headers.get("Content-Type", ""), b""
+        if not 200 <= status < 300:
+            head = r.read(200)
+            raise ErrorReply(reply_text(status, ctype, head, f"HTTP {status} is not a 2xx answer"))
+        if rng and status != 206:
+            raise RuntimeError(f"the host answered {status} to a range request, not 206")
         while True:
             b = r.read(CHUNK)
             if not b:
                 break
+            if len(head) < 200:
+                head += b[: 200 - len(head)]
             sha.update(b)
             md5.update(b)
             n += len(b)
-    return n, sha.hexdigest(), md5.hexdigest()
+    return n, sha.hexdigest(), md5.hexdigest(), (status, ctype, head)
+
+
+ERROR_TYPES = ("text/", "application/json", "application/xml", "application/problem")
+
+
+def reply_text(status, ctype, head, why):
+    return f"{why} (status {status}, content type {ctype or 'none'}, first 200 bytes {head[:200]!r})"
+
+
+def error_reply(f, n, reply):
+    """The message when a download of `n` bytes is an error page and not the file: far smaller than the manifest size (under half) and neither of
+    the file's own type (by the extension of its path) nor binary. A full-size download with a wrong size or hash is not one: it is a mismatch."""
+    status, ctype, head = reply
+    if n * 2 >= f["bytes"]:
+        return None
+    own_text = f["path"].lower().endswith((".json", ".csv", ".txt", ".html", ".xml", ".md", ".tsv", ".sql"))
+    looks_text = ctype.lower().startswith(ERROR_TYPES) or head.lstrip()[:1] in (b"{", b"<", b"[")
+    if own_text or not looks_text:
+        return None
+    return reply_text(
+        status, ctype, head, f"{n} bytes came for a file of {f['bytes']}, an error reply and not the file"
+    )
 
 
 def check_hash(rep, f):
     name = f["path"]
     for attempt in range(3):
         try:
-            n, sha, md5 = stream_hash(f["url"], f.get("range"))
+            n, sha, md5, reply = stream_hash(f["url"], f.get("range"))
+            why = error_reply(f, n, reply)
+            if why:
+                raise ErrorReply(why)
             break
         except urllib.error.HTTPError as e:
             return rep.http_error(name, f"{f['url']} answers HTTP {e.code}", e)

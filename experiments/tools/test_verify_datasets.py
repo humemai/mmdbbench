@@ -323,3 +323,91 @@ def test_a_folder_total_is_compared_only_when_every_shard_has_a_count():
     rep = V.Report()
     V.check_work_totals(rep, {"small/a": 4, "small/b": 5}, ["small/a", "small/b"], pin)
     assert [n for n, _ in rep.failures] == ["hf:small/"]
+
+
+class ErrorHandler(http.server.BaseHTTPRequestHandler):
+    """Answers like repository.surf.nl to a GitHub runner: a short error body in place of the file."""
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        body, ctype, code = {
+            "/json.zst": (b'{"error":"rate limited","retry":"later"}', "application/json", 200),
+            "/html.zst": (b"<html><body>Access denied</body></html>", "text/html", 200),
+            "/short.zst": (b"\x00" * 20, "application/octet-stream", 200),
+            "/full.zst": (b"x" * 400, "application/octet-stream", 200),
+        }[self.path]
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@pytest.fixture(scope="module")
+def err_base():
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), ErrorHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+def err_entry(base, name, size=1000):
+    return {"path": f"ds/{name}", "kind": "download", "url": f"{base}/{name}", "bytes": size, "sha256": "0" * 64}
+
+
+@pytest.mark.parametrize("name", ["json.zst", "html.zst"])
+def test_a_short_error_body_is_a_warning_with_the_reply_shown_and_a_failure_otherwise(err_base, monkeypatch, name):
+    monkeypatch.setattr(V.time, "sleep", lambda s: None)
+    f = err_entry(err_base, name)
+    monkeypatch.setitem(V.NET, "warn", True)
+    rep = run(V.check_hash, f)
+    assert rep.failures == [] and [n for n, _ in rep.warnings] == [f["path"]]
+    text = rep.warnings[0][1]
+    assert "status 200" in text and "first 200 bytes" in text and ("error" in text or "denied" in text)
+    assert "content type " + ("application/json" if name == "json.zst" else "text/html") in text
+    monkeypatch.setitem(V.NET, "warn", False)
+    rep = run(V.check_hash, f)
+    assert [n for n, _ in rep.failures] == [f["path"]] and rep.warnings == []
+
+
+def test_a_non_2xx_reply_that_urllib_does_not_raise_is_a_network_error(monkeypatch):
+    monkeypatch.setattr(V.time, "sleep", lambda s: None)
+    monkeypatch.setitem(V.NET, "warn", True)
+
+    class Reply:
+        status, headers = 305, {"Content-Type": "text/html"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n):
+            return b"<html>proxy page</html>"
+
+    monkeypatch.setattr(V, "opener", lambda *a, **k: Reply())
+    f = {"path": "ds/x.zst", "kind": "download", "url": "http://x/x.zst", "bytes": 1000, "sha256": "0" * 64}
+    rep = run(V.check_hash, f)
+    assert rep.failures == [] and "status 305" in rep.warnings[0][1] and "proxy page" in rep.warnings[0][1]
+
+
+def test_a_full_size_or_binary_download_with_a_wrong_hash_stays_a_failure(err_base, monkeypatch):
+    monkeypatch.setattr(V.time, "sleep", lambda s: None)
+    monkeypatch.setitem(V.NET, "warn", True)
+    full = run(V.check_hash, err_entry(err_base, "full.zst", size=400))  # right size, wrong SHA-256
+    assert [n for n, _ in full.failures] == ["ds/full.zst"] and "SHA-256" in full.failures[0][1] and full.warnings == []
+    short = run(V.check_hash, err_entry(err_base, "short.zst"))  # short but binary: a truncated file, a mismatch
+    assert [n for n, _ in short.failures] == ["ds/short.zst"] and short.warnings == []
+    nearly = run(
+        V.check_hash, err_entry(err_base, "json.zst", size=60)
+    )  # a JSON body of more than half the size is a mismatch
+    assert [n for n, _ in nearly.failures] == ["ds/json.zst"] and nearly.warnings == []
+
+
+def test_a_file_that_is_json_itself_is_not_taken_for_an_error_page():
+    f = {"path": "ds/x.json", "bytes": 1000}
+    assert V.error_reply(f, 10, (200, "application/json", b"{}")) is None
+    assert V.error_reply({"path": "ds/x.zst", "bytes": 1000}, 10, (200, "application/json", b"{}")) is not None

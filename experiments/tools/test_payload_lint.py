@@ -19,6 +19,7 @@ def good():
         return {"median": v, "min": v, "max": v, "n": 3}
 
     return {
+        "status": {"run": "26.12"},
         "tables": [
             {
                 "id": "l3d",
@@ -150,6 +151,30 @@ def test_an_empty_or_unreadable_payload_fails(tmp_path):
     f = tmp_path / "p.json"
     f.write_text("{}")
     assert L.main([str(f)]) == 1 and L.main([str(tmp_path / "missing.json")]) == 1
+
+
+def test_a_payload_must_name_its_run(tmp_path):
+    p = good()
+    del p["status"]
+    assert rules(p) == ["run-name"]
+    for bad in ("", "2612", "26.13", "26.12.1.1", "26-12", None, 26.12):
+        p["status"] = {"run": bad}
+        assert rules(p) == ["run-name"], bad
+    for ok in ("26.12", "26.12.2", "27.02"):
+        p["status"] = {"run": ok}
+        assert rules(p) == [], ok
+    p["status"] = {"run": "26.12"}
+    p["tables"][0]["entries"][0]["run"] = "26.11"  # an entry of another run in this run's table
+    assert rules(p) == ["run-name"]
+    p["tables"][0]["entries"][0]["run"] = "26.12"
+    assert rules(p) == []
+    del p["status"]
+    f = tmp_path / "p.json"
+    f.write_text(json.dumps(p))
+    assert L.main([str(f)]) == 1  # a payload the exporter wrote without a run fails
+    p["restated"] = {"on": "2026-11-25"}  # a restated payload predates the field: a warning
+    f.write_text(json.dumps(p))
+    assert L.main([str(f)]) == 0 and L.main([str(f), "--strict"]) == 1
 
 
 def test_the_committed_payload_passes_the_way_the_job_runs_it():

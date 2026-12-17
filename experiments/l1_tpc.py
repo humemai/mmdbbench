@@ -485,6 +485,8 @@ class DuckTPC:
         self.row_extra = bench_common.duckdb_readback(self.cx)
         self.version = duckdb.__version__
 
+    ingest_marker = True  # the first index step follows the last row (#104 gap 4)
+
     def build(self, li, part):
         # The first streamed frame creates the table (CTAS, the shape the
         # whole-frame load used); every later frame is INSERT INTO ... SELECT
@@ -725,6 +727,8 @@ class MongoTPC:
         # makes the ack wait for the journal sync (DECISIONS #90).
         self._wc = WriteConcern(w=1, j=bench_common.journal_ack())
         self.durability = bench_common.at_class(bench_common.DURABILITY_MONGODB)
+
+    ingest_marker = True  # the first index step follows the last row (#104 gap 4)
 
     def build(self, li, part):
         lc, pc, oc = self.db["lineitem"], self.db["part"], self.db["orders_new"]
@@ -1071,6 +1075,8 @@ class PostgresTPC:
         except Exception as e:
             self.version = f"postgres:unknown ({e.__class__.__name__})"
 
+    ingest_marker = True  # the first index step follows the last row (#104 gap 4)
+
     def build(self, li, part):
         cur = self.cx.cursor()
         cur.execute(
@@ -1207,6 +1213,8 @@ class ArcadeTPC:
         qr = bench_common.arcade_query_ram_readback()  # {} unless the query heap budget override is on (DECISIONS #175)
         if qr:
             self.row_extra = {**(getattr(self, "row_extra", None) or {}), **qr}
+
+    ingest_marker = True  # the first index step follows the last row (#104 gap 4)
 
     def build(self, li, part):
         db = self.db
@@ -1444,6 +1452,8 @@ class ArcadeServerTPC(ArcadeTPC):
         r = self.rq.post(f"{self.base}/command/bench", json=body, timeout=timeout)
         r.raise_for_status()
         return r.json().get("result", [])
+
+    ingest_marker = True  # the first index step follows the last row (#104 gap 4)
 
     def build(self, li, part):
         # Hash indexes on the three equality-only ids, as the embedded arm
@@ -1961,6 +1971,8 @@ class RedisTPC:
     def _date_n(s):
         return int(s[:4]) * 10000 + int(s[5:7]) * 100 + int(s[8:10])
 
+    ingest_marker = True  # the first index step follows the last row (#104 gap 4)
+
     def build(self, li, part):
         r = self.r
         r.flushall()
@@ -2420,10 +2432,13 @@ def main():
         b.connect()
     out["engine_version"] = b.version
     out["engine_backend"] = bench_common.engine_backend()
+    _ingest_marked = bench_common.ingest_marker_arm(b, _beat)  # 2026-12 and an opted-in arm only (#104 gap 4)
     t0 = time.perf_counter()
-    with _beat.phase("build", n=len(li)):
+    with _beat.phase("build-index" if _ingest_marked else "build", n=len(li)):
         b.build(li, part)
-    out["build_s"] = round(time.perf_counter() - t0, 2)
+    out["build_s"] = round(bench_common.ingest_marker_close(b, _beat, time.perf_counter() - t0), 2)
+    if _ingest_marked:
+        out["ingest_marker_probe_s"] = b.ingest_probe_s
     # THE SPLIT (FAIRNESS F14). build_s is the whole of build(); index_s is
     # what the index DDL inside it cost, accumulated by index_timer; ingest is
     # the remainder. An arm that builds no index reports 0.0, which is a

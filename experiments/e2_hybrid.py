@@ -489,6 +489,8 @@ class ArcadeE2Server(ArcadeE2):
         r.raise_for_status()
         return r.json().get("result", [])
 
+    ingest_marker = True  # the first index step follows the last row (#104 gap 4)
+
     def build(self, vecs, edges):
         for ddl in (
             "CREATE VERTEX TYPE Product",
@@ -881,6 +883,8 @@ class ArangoE2:
     def __init__(self):
         self.cl, self.db, self.version = arango_common.connect()
 
+    ingest_marker = True  # the first index step follows the last row (#104 gap 4)
+
     def build(self, vecs, edges):
         # waitForSync on the collection the timed transaction writes (#90).
         _sync = arango_common.sync_flag()
@@ -1072,6 +1076,8 @@ class MongoE2:
         self.version = mongod + " + " + mongo_common.search_version(self.cl)
         self.durability = bench_common.at_class(mongo_common.DURABILITY)
         self._wc = mongo_common.write_concern()
+
+    ingest_marker = True  # the first index step follows the last row (#104 gap 4)
 
     def build(self, vecs, edges):
         prod = self.db.get_collection("product", write_concern=self._wc)
@@ -1283,6 +1289,8 @@ class PgAgeE2:
         c.execute("LOAD 'age'")
         c.execute('SET search_path = ag_catalog, "$user", public')
         return c
+
+    ingest_marker = True  # the first index step follows the last row (#104 gap 4)
 
     def build(self, vecs, edges):
         c = self._cur()
@@ -1638,6 +1646,8 @@ class MemgraphE2:
             "memgraph_wal_flush_every_n_tx": _int_or(cfg.get("storage_wal_file_flush_every_n_tx")),
         }
 
+    ingest_marker = True  # the first index step follows the last row (#104 gap 4)
+
     def build(self, vecs, edges):
         with self.drv.session() as s:
             # The pid index first, as Neo4j's uniqueness constraint is: the edge
@@ -1813,6 +1823,8 @@ class LadybugE2:
             out.append(res.get_next())
         return out
 
+    ingest_marker = True  # the first index step follows the last row (#104 gap 4)
+
     def build(self, vecs, edges):
         import csv as _csv
 
@@ -1982,6 +1994,8 @@ class DuckE2:
             "duckdb_memory_limit": self.cx.execute("SELECT current_setting('memory_limit')").fetchone()[0],
         }
 
+    ingest_marker = True  # the first index step follows the last row (#104 gap 4)
+
     def build(self, vecs, edges):
         import pyarrow as pa
 
@@ -2144,6 +2158,8 @@ class ComposedE2:
         # fitted to the cell, and the checkpoint interval set short.
         with self.neo.session() as _s:
             self.row_extra = bench_common.neo4j_readback(_s, checkpoint=True)
+
+    ingest_marker = True  # the first index step follows the last row (#104 gap 4)
 
     def build(self, vecs, edges):
         from qdrant_client import models as qm
@@ -2449,6 +2465,8 @@ class ComposedEmbeddedE2:
             out.append(res.get_next())
         return out
 
+    ingest_marker = True  # the first index step follows the last row (#104 gap 4)
+
     def build(self, vecs, edges):
         import csv as _csv
         import pyarrow as pa
@@ -2735,10 +2753,13 @@ def main():
     # LadybugDB's fitted threads): read from the engine, not restated from the
     # flags the runner sent.
     out.update(getattr(b, "row_extra", None) or {})
+    _ingest_marked = bench_common.ingest_marker_arm(b, _beat)  # 2026-12 and an opted-in arm only (#104 gap 4)
     t0 = time.perf_counter()
-    with _beat.phase("build", n=PRODUCTS, n_edges=len(edges)):
+    with _beat.phase("build-index" if _ingest_marked else "build", n=PRODUCTS, n_edges=len(edges)):
         b.build(vecs, edges)
-    out["build_s"] = round(time.perf_counter() - t0, 2)
+    out["build_s"] = round(bench_common.ingest_marker_close(b, _beat, time.perf_counter() - t0), 2)
+    if _ingest_marked:
+        out["ingest_marker_probe_s"] = b.ingest_probe_s
     if hasattr(b, "settle_after_build"):
         b.settle_after_build()  # untimed, before the first search (#566)
     # And again after the build: what an adapter can only read once its index

@@ -618,3 +618,128 @@ def test_the_grant_verification_in_the_host_readme_tears_down_by_the_started_id(
     assert "id=$(docker run -d --rm --name grant-check" in snippet
     assert 'docker rm -f -v "$id"' in snippet
     assert "docker rm -f -v grant-check" not in snippet
+
+
+# ---------------------------------------------------------------------------
+# #104 gap 4: the ingest / index-build marker in the documents and cross-model lanes
+
+
+class _Beat:
+    """Stands in for PhaseBeat: records the marks, and spends `wait_s` in `ingest-done` the way the probe does."""
+
+    def __init__(self, wait_s=0.0):
+        self.marks = []
+        self.wait_s = wait_s
+
+    def mark(self, name, **kw):
+        import time
+
+        self.marks.append(name)
+        if name == "ingest-done":
+            time.sleep(self.wait_s)
+
+
+class _Arm:
+    ingest_marker = True
+
+
+def test_the_ingest_marker_is_off_under_2026_11_and_for_an_adapter_that_did_not_opt_in(monkeypatch):
+    """Under 2026-11 nothing is armed and index_timer takes no mark, so a 2026-11 row (and the calibration rows) is the one it was."""
+    beat, a = _Beat(), _Arm()
+    assert bench_common.INSTRUMENT == "2026-11" or os.environ.get("BENCH_INSTRUMENT")
+    monkeypatch.setattr(bench_common, "INSTRUMENT", "2026-11")
+    assert bench_common.ingest_marker_arm(a, beat) is False
+    with bench_common.index_timer(a):
+        pass
+    assert beat.marks == [] and not hasattr(a, "_ingest_beat") and not hasattr(a, "ingest_probe_s")
+    assert bench_common.ingest_marker_close(a, beat, 12.34) == 12.34 and beat.marks == []
+    monkeypatch.setattr(bench_common, "INSTRUMENT", "2026-12")
+    b = type("NoOptIn", (), {})()
+    assert bench_common.ingest_marker_arm(b, beat) is False
+    with bench_common.index_timer(b):
+        pass
+    assert beat.marks == []
+
+
+def test_the_ingest_marker_fires_once_outside_the_index_timer_and_out_of_build_s(monkeypatch):
+    """2026-12, armed: `ingest-done` once at the first index step, before the timer starts; the probe's wait is in neither index_s nor
+    ingest_s (build_s loses it); `post-build-done` closes the index_build phase after build_s is fixed."""
+    monkeypatch.setattr(bench_common, "INSTRUMENT", "2026-12")
+    beat, a = _Beat(wait_s=0.2), _Arm()
+    assert bench_common.ingest_marker_arm(a, beat) is True
+    import time
+
+    t0 = time.perf_counter()
+    with bench_common.index_timer(a):
+        pass
+    with bench_common.index_timer(a):
+        pass
+    assert beat.marks == ["ingest-done"]
+    assert a.index_s < 0.05 and a.ingest_probe_s >= 0.2
+    build = bench_common.ingest_marker_close(a, beat, time.perf_counter() - t0)
+    assert beat.marks == ["ingest-done", "post-build-done"]
+    assert build < 0.05
+    ingest_s, index_s, _ = bench_common.index_split(a, build)
+    assert ingest_s + index_s < 0.1
+
+
+def test_an_armed_adapter_with_no_index_step_falls_back_to_build_done(monkeypatch):
+    monkeypatch.setattr(bench_common, "INSTRUMENT", "2026-12")
+    beat, a = _Beat(), _Arm()
+    assert bench_common.ingest_marker_arm(a, beat)
+    assert bench_common.ingest_marker_close(a, beat, 3.0) == 3.0
+    assert beat.marks == ["build-done"]
+
+
+def test_the_marker_leaves_every_timer_where_it_was():
+    """Source pins. The build timer still starts on the line before the build phase and stops on the line after it; the 2026-11 phase name
+    `build` is kept for every cell that is not armed; index_timer takes the mark before its own `_t`; the adapters that opt in are the ones whose
+    first index step follows the last row, and none of the before-load arms is among them."""
+    import pathlib
+
+    here = pathlib.Path(__file__).resolve().parent
+    l1 = _n((here / "l1_tpc.py").read_text(encoding="utf-8"))
+    e2 = _n((here / "e2_hybrid.py").read_text(encoding="utf-8"))
+    bc = _n((here / "bench_common.py").read_text(encoding="utf-8"))
+    assert (
+        _n(
+            't0 = time.perf_counter()with _beat.phase("build-index" if _ingest_marked else "build", n=len(li)):b.build(li, part)'
+        )
+        in l1
+    )
+    assert (
+        _n(
+            't0 = time.perf_counter()with _beat.phase("build-index" if _ingest_marked else "build", n=PRODUCTS, n_edges=len(edges)):b.build(vecs, edges)'
+        )
+        in e2
+    )
+    for src in (l1, e2):
+        assert (
+            _n('out["build_s"] = round(bench_common.ingest_marker_close(b, _beat, time.perf_counter() - t0), 2)') in src
+        )
+    assert (
+        _n(
+            "_ingest_mark(adapter)# 2026-12 and an armed adapter only: a no-op otherwise, and always before `_t` is taken_t = time.perf_counter()"
+        )
+        in bc
+    )
+    opted = {
+        p: re.findall(
+            r"^class (\w+)\b[^\n]*:\n(?:(?!^class ).*\n)*?    ingest_marker = True",
+            (here / p).read_text(encoding="utf-8"),
+            re.M,
+        )
+        for p in ("l1_tpc.py", "e2_hybrid.py")
+    }
+    assert opted["l1_tpc.py"] == ["DuckTPC", "MongoTPC", "PostgresTPC", "ArcadeTPC", "ArcadeServerTPC", "RedisTPC"]
+    assert opted["e2_hybrid.py"] == [
+        "ArcadeE2Server",
+        "ArangoE2",
+        "MongoE2",
+        "PgAgeE2",
+        "MemgraphE2",
+        "LadybugE2",
+        "DuckE2",
+        "ComposedE2",
+        "ComposedEmbeddedE2",
+    ]

@@ -219,6 +219,16 @@ def study_b(out):
             elif line.startswith("LAT "):
                 lat.append(dict(KV.findall(line)))
         cells.setdefault((jdk, grp), []).append((label, res, lat, f))
+    # A8 provenance: final_miss means different things under the base rule (miss at efSearch 100) and A8 (also missed at 1000 and by id). Records without final_miss_rule are base-rule.
+    rules = Counter(r[1].get("final_miss_rule", "base") for reps in cells.values() for r in reps if r[1])
+    if len(rules) > 1:
+        print(
+            f"STUDY B REFUSED: result files mix final_miss rules {dict(rules)}. Score base-rule and a8 records in separate OUTDIRs (delete or move the other set), never in one verdict."
+        )
+        return 2
+    print(
+        f"final_miss rule of this result set: {next(iter(rules), 'none')} (base = misses at efSearch 100, a8 = amendment A8)"
+    )
     verdicts = []
     for key, n in sorted(expected_cells().items()):
         got = sum(1 for r in cells.get(key, []) if r[1])

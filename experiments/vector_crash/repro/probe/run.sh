@@ -9,11 +9,16 @@ H=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 source "$H/env.sh"
 v=$1; n=$2; mode=$3; tag=$4
 OUT=${OUT:-$BASE/probe-out}; mkdir -p "$OUT"
-d=$BASE/probe-$v-$n-$tag; rm -rf "$d"; cp -r "$BASE/tmpl/b-n$n" "$d"
+# One attempt = one id (UTC time + pid): its own work copy and log names, nothing of an earlier attempt is truncated or overwritten.
+# A lock per (jdk, n, tag) keeps overlapping invocations from sharing a copy; done.log gets a line only after this attempt's artifacts are complete.
+A=$(date -u +%Y%m%dT%H%M%S)-$$
+exec 9>"$OUT/lock-$v-$n-$tag"; flock -n 9 || { echo "run.sh: another invocation holds $v $n $tag; use a different TAG" >&2; exit 1; }
+d=$BASE/probe-$v-$n-$tag-$A; cp -r "$BASE/tmpl/b-n$n" "$d"
 J="$(jdkdir "$v")/bin/java $(jflags_of "$v" 2g) -Dvcc.engine.build=$ENGINE_BUILD -cp $(cp_of):$BASE/probe-classes$v"
-if [ "$mode" = base ]; then $J Probe "$d" Memory > "$OUT/out-$v-$n-base-$tag.txt" 2>&1
+sfx="$v-$n-$tag-$A"
+if [ "$mode" = base ]; then $J Probe "$d" Memory > "$OUT/out-$v-$n-base-$sfx.txt" 2>&1
 else
-  $J ConcStudy cell "$d" 4 4 90 "$n" "probe-$tag" > "$OUT/cell-$v-$n-$tag.txt" 2> "$OUT/err-$v-$n-cell-$tag.txt"
-  $J Probe "$d" Memory > "$OUT/out-$v-$n-cell-$tag.txt" 2>&1
+  $J ConcStudy cell "$d" 4 4 90 "$n" "probe-$tag-$A" > "$OUT/cell-$sfx.txt" 2> "$OUT/err-$v-$n-cell-$sfx.txt"
+  $J Probe "$d" Memory > "$OUT/out-$v-$n-cell-$sfx.txt" 2>&1
 fi
-echo "done $v $n $mode $tag" >> "$OUT/done.log"
+echo "done $v $n $mode $tag attempt=$A" >> "$OUT/done.log"

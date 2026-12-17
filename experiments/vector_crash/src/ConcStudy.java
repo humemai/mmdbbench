@@ -273,7 +273,7 @@ public class ConcStudy {
       res.append(" del_checks=").append(delChecks.get()).append(" del_found=").append(delFound.get());
       res.append(" exceptions=").append(exceptions.get()).append(" workers_failed=").append(workersFailed.get()).append(" retries=").append(retries.get()).append(" null_rows=").append(Common.NULL_ROWS.get());
       res.append(" rows=").append(rowsNow).append(" rows_expected=").append(expected).append(" count_mismatch=").append(rowsNow == expected ? 0 : 1);
-      res.append(" final_checked=").append(finalChecked).append(" final_miss_ef100=").append(finalMissEf100).append(" final_miss=").append(finalMiss);
+      res.append(" final_checked=").append(finalChecked).append(" final_miss_ef100=").append(finalMissEf100).append(" final_miss=").append(finalMiss).append(" final_miss_rule=a8");
       res.append(" async_rebuilds=").append(nrb).append(" rebuild_count_delta=").append(cnt1 - cnt0).append(" inline_rebuilds=").append(Math.max(0, cnt1 - cnt0 - nrb));
       System.out.println(res);
       for (final String s : Common.NULL_ROW_EXAMPLES)

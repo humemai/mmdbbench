@@ -713,10 +713,19 @@ def test_the_marker_leaves_every_timer_where_it_was():
         )
         in e2
     )
-    for src in (l1, e2):
+    src_raw = {
+        "l1": (here / "l1_tpc.py").read_text(encoding="utf-8"),
+        "e2": (here / "e2_hybrid.py").read_text(encoding="utf-8"),
+    }
+    for src_name, src in (("l1", l1), ("e2", e2)):
         assert (
-            _n('out["build_s"] = round(bench_common.ingest_marker_close(b, _beat, time.perf_counter() - t0), 2)') in src
+            _n(
+                'out["build_s"] = round(bench_common.ingest_marker_close(b, _beat, (_t_built if bench_common.instrument_at_least("2026-12") else time.perf_counter()) - t0), 2)'
+            )
+            in src
         )
+        # the stop reading sits inside the phase, right after the build call, so the phase's own `build-done` mark is not in it (2026-12)
+        assert re.search(r"b\.build\([^)]*\)\s*_t_built = time\.perf_counter\(\)", src_raw[src_name]), src_name
     assert (
         _n(
             "_ingest_mark(adapter)# 2026-12 and an armed adapter only: a no-op otherwise, and always before `_t` is taken_t = time.perf_counter()"
@@ -743,3 +752,24 @@ def test_the_marker_leaves_every_timer_where_it_was():
         "ComposedE2",
         "ComposedEmbeddedE2",
     ]
+
+
+def test_a_not_armed_arm_reads_build_s_before_the_build_done_mark_under_2026_12(monkeypatch):
+    """The phase's own `build-done` mark waits for the probe, and `build_s` used to be read after the `with` exited. Under 2026-12 the lane
+    reads the stop inside the phase. Here the real PhaseBeat is driven the way the lane drives it, with a probe that sleeps 0.2 s on
+    `build-done`: the 2026-12 reading excludes the wait, the 2026-11 reading (after the exit) keeps it as it always did."""
+    import time
+
+    class Slow(bench_common.PhaseBeat):
+        def mark(self, name, **kw):
+            if name == "build-done":
+                time.sleep(0.2)
+
+    for inst, slow in (("2026-12", False), ("2026-11", True)):
+        monkeypatch.setattr(bench_common, "INSTRUMENT", inst)
+        beat = Slow(out=open(os.devnull, "w"))
+        t0 = time.perf_counter()
+        with beat.phase("build"):
+            _t_built = time.perf_counter()
+        got = (_t_built if bench_common.instrument_at_least("2026-12") else time.perf_counter()) - t0
+        assert (got >= 0.2) is slow, (inst, got)

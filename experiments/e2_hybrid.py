@@ -2757,7 +2757,13 @@ def main():
     t0 = time.perf_counter()
     with _beat.phase("build-index" if _ingest_marked else "build", n=PRODUCTS, n_edges=len(edges)):
         b.build(vecs, edges)
-    out["build_s"] = round(bench_common.ingest_marker_close(b, _beat, time.perf_counter() - t0), 2)
+        _t_built = time.perf_counter()  # 2026-12: read here, before the phase's `build-done` mark waits for the probe
+    out["build_s"] = round(
+        bench_common.ingest_marker_close(
+            b, _beat, (_t_built if bench_common.instrument_at_least("2026-12") else time.perf_counter()) - t0
+        ),
+        2,
+    )
     if _ingest_marked:
         out["ingest_marker_probe_s"] = b.ingest_probe_s
     if hasattr(b, "settle_after_build"):

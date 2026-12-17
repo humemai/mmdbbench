@@ -27,7 +27,9 @@ The rules (issue #378, design decided with the owner on 2026-12-06):
 * Validity: a run is invalid only for a cause outside the harness, and `finish` decides which: a crash or error, a wrong result, out of memory, or foreign
   load (a process or container that is not part of the pass), or throttling over the registered bound (`THROTTLE_MAX_SHARE`, 3 percent of the run's wall
   time, humemai/mmdbbench#596). The throttled time of a run is the delta of the host's package throttle counter between its start and its end; runs overlap,
-  so the share is an upper bound for each of them. A throttled run is invalid for a cause outside the cell (it never breaks a cell) and is topped up. How busy the workers were is never a validity
+  so the share is an upper bound for each of them. A throttled run is invalid for a cause outside the cell (it never breaks a cell) and is topped up. A calibration run
+  (`throttle_voids=False`) only records its throttle time and share (`throttle_ms`, `throttle_share`) and is never invalid for it: it measures a memory peak, which does not
+  depend on the clock speed, and voiding it under steady heat wasted hours and could stall cells (`MAX_STALL`). How busy the workers were is never a validity
   rule, because the harness itself decides it: the old rule "all workers busy for 90 percent of the run" voided 443 document runs, since a top-up
   block with few runs cannot keep the host busy. The neighbours and the load are recorded and reported.
 """
@@ -523,13 +525,14 @@ def run_queue(
     throttle_read=None,
     weights=None,
     have_figures=None,
+    throttle_voids=True,
 ):
     """Run the queue. The rule of the queue (`needed_spread`, `spread_limit`): when a cell's first `needed` valid runs are in and their figures (`rec["figure"]`, set by `finish` for a valid run, greater than 0; `have_figures` {cell: [figures in run order]} for the runs of a restart) spread by more than the limit, the cell needs `needed_spread` valid runs; the added runs are top-up runs. A queue without the keys needs `needed` for every cell. `weights` {cell: n} (default 1): a cell with n memory-limited consumers is charged n times its need against the budget (`charge_mb`). `start(job, cpus, need_mb) -> proc` starts a run pinned to `cpus` (proc has `.poll()`, None while running, and `.kill()`);
     `finish(job, proc, rec) -> reason or None` reads the run's row after it ended, where rec holds t0, t1, worker, cpus, need_mb, overlaps,
     busy_fraction and `window(a, b)`, which gives (overlaps, busy_fraction) within a window such as the timed section of the run. `finish` returns the
     final reason (None = valid); how busy the workers were is recorded, never a reason. `throttle_read() -> ms or None` (e.g. `sysfs_throttle_ms`) is the
     host's throttle counter: it is read at the start and the end of every run, `rec["throttle_ms"]` is the delta, and a run over `THROTTLE_MAX_SHARE` of
-    its wall time (`rec["throttle_reason"]`, set at completion, before `finish` runs, so a driver can persist the final decision) that `finish` found valid becomes invalid with a reason starting `throttled`. None (the default) records nothing and voids nothing.
+    its wall time (`rec["throttle_reason"]`, set at completion, before `finish` runs, so a driver can persist the final decision) that `finish` found valid becomes invalid with a reason starting `throttled`. None (the default) records nothing and voids nothing. `throttle_voids=False` (a calibration block, which only measures memory peaks) records `throttle_ms` and `rec["throttle_share"]` but leaves `rec["throttle_reason"]` None, so the run is never invalid for heat.
     Returns {"records", "valid", "short", "dropped", "broken", "stopped", "topups"}: the log of every run, the valid runs per cell, the cells below
     `needed`, the runs never started, {cell: [reasons]} of the cells broken by `MAX_OWN_INVALID` runs invalid for their own reason, {cell: reason} of
     the cells the pass gave up on (`MAX_STALL` blocks without progress), and the jobs of the top-up blocks (see the top)."""
@@ -696,7 +699,9 @@ def run_queue(
             t_end = throttle_read() if throttle_read else None
             t_beg = r.pop("throttle_at_start", None)
             r["throttle_ms"] = None if t_end is None or t_beg is None else max(0, t_end - t_beg)
-            r["throttle_reason"] = throttle_reason(r["throttle_ms"], r["t1"] - r["t0"])
+            wall = r["t1"] - r["t0"]
+            r["throttle_share"] = None if r["throttle_ms"] is None or wall <= 0 else r["throttle_ms"] / (wall * 1000.0)
+            r["throttle_reason"] = throttle_reason(r["throttle_ms"], wall) if throttle_voids else None
         for job, proc, rec in finished:
             rec["overlaps"] = overlaps_of(rec, records)
             rec["busy_fraction"] = busy_fraction(rec, records, cfg.n)

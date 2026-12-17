@@ -518,6 +518,7 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print, calibration=Fa
         have=have,
         have_figures={} if calibration else have_figures(ctx, set(queue["needed"])),
         throttle_read=sq.sysfs_throttle_ms,
+        throttle_voids=not calibration,  # a calibration run measures a memory peak: heat is recorded, never a reason
         weights=queue_weights(ctx, cells_by_id) if calibration else None,
     )
 

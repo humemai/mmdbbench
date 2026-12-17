@@ -249,6 +249,7 @@ def run_queue_phase(
     clock=None,
     sleep=None,
     throttle_ms=covariates.throttle_ms,
+    throttle_voids=True,
     **hook_kw,
 ):
     """Run the queue. `queue_hooks` makes the runs; the rest is `shared_queue.run_queue`, whose result this returns."""
@@ -265,5 +266,6 @@ def run_queue_phase(
         have=have,
         have_figures=have_figures,
         throttle_read=throttle_ms,
+        throttle_voids=throttle_voids,
         **kw,
     )

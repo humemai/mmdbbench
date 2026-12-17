@@ -613,6 +613,38 @@ def test_a_run_throttled_over_the_bound_is_voided_and_topped_up_an_unthrottled_o
     )  # topped up (here by the spare), and a throttled run never breaks a cell
 
 
+def _run_all_throttled(throttle_voids):
+    c = cfg(1)
+    q = sq.build_queue(CELLS, 1, needed=2, seed=9, tries=10)
+    clk, hot = Clock(), {"ms": 0}
+    out = sq.run_queue(
+        c,
+        q,
+        {x: 10 for x in CELLS},
+        lambda job, cpus, need: HotProc(
+            clk, 10.0, hot, 1000
+        ),  # every run throttled 10 percent, over the 3 percent bound
+        lambda j, p, r: None,
+        clock=clk.now,
+        sleep=clk.sleep,
+        poll_s=0.01,
+        log=lambda *_: None,
+        throttle_read=lambda: hot["ms"],
+        throttle_voids=throttle_voids,
+    )
+    return out
+
+
+def test_a_throttled_calibration_run_is_valid_and_records_its_share_a_throttled_data_run_is_not():
+    cal = _run_all_throttled(False)
+    assert cal["records"] and all(r["valid"] and "invalid_reason" not in r for r in cal["records"])
+    assert all(r["throttle_ms"] == 1000 and abs(r["throttle_share"] - 0.1) < 0.005 for r in cal["records"])
+    assert cal["short"] == {} and cal["broken"] == {} and cal["stopped"] == {}
+    data = _run_all_throttled(True)  # the default: unchanged
+    bad = [r for r in data["records"] if not r["valid"]]
+    assert bad and all(r["invalid_reason"].startswith("throttled") for r in bad)
+
+
 def test_throttling_during_the_finish_callback_is_not_charged_to_the_run():
     c = cfg(1)
     q = sq.build_queue(CELLS, 1, needed=5, seed=9, tries=10)

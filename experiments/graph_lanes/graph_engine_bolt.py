@@ -520,6 +520,9 @@ class GraphMemgraph(GraphBolt):
             "--storage-snapshot-on-exit=true",
             "--data-recovery-on-startup=true",
             "--telemetry-enabled=false",
+            f"--bolt-num-workers={tl.cores_of(self.cpus)}",  # Memgraph sizes all three from the host (FAIRNESS F6, mmdbbench#754)
+            f"--storage-snapshot-thread-count={tl.cores_of(self.cpus)}",
+            f"--storage-recovery-thread-count={tl.cores_of(self.cpus)}",
         ]
 
     def index_ddl(self, label):
@@ -540,6 +543,8 @@ class GraphMemgraph(GraphBolt):
                 "storage_wal_enabled",
                 "storage_wal_file_flush_every_n_tx",
                 "bolt_num_workers",
+                "storage_snapshot_thread_count",
+                "storage_recovery_thread_count",
             )
         }
 

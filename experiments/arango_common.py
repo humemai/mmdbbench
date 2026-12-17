@@ -59,6 +59,13 @@ import bench_common as _bc
 DURABILITY = _bc.DURABILITY_ARANGO
 
 
+def pool_flags(cores):
+    """ArangoDB's thread pools from the cell's cores (FAIRNESS F6, mmdbbench#754). `arangod` sizes `--server.maximal-threads` (vendor default
+    max(32, 2 x cores)) and `--server.io-threads` (vendor default max(1, cores / 4)) from the HOST's core count, and a pin plus a CPU quota does not
+    change that (measured on a 2-core cell of a 20-CPU host: 40 and 5). The vendor's own formulas, applied to the cell's cores."""
+    return ["--server.maximal-threads", str(max(32, 2 * cores)), "--server.io-threads", str(max(1, cores // 4))]
+
+
 def durability_readback(db, collection):
     """ASK THE COLLECTION whether waitForSync is on, do not assert it.
 

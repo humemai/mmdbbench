@@ -108,3 +108,7 @@ benchmarks/python-bindings/
   rebuild them.
 - `results/runs_paper.csv`, `results/tables.md`, and the per-run latency summaries are
   tracked. The append log and memory time series are not (rules in the root `.gitignore`).
+
+## Disclosure: DuckDB threads in `runs_paper.csv` (2026-12-17)
+
+The 30 DuckDB rows in `results/runs_paper.csv` ran at cpuset `0-7` from `tabular_bench.py`, which connects with DuckDB's defaults and records no thread count. DuckDB reads the CPU quota of its cgroup and not the affinity mask (2.0.1 under `taskset -c 0-1` with no quota: 16 threads on a 16-CPU host; with `CPUQuota=200%`: 2; humemai/mmdbbench#754), and these runs had no quota, so DuckDB likely used the host's thread count and not 8. The rows are published as they were and are not changed. Later lanes set `threads` from the cell's cores and record it (`docs/decisions.md`, "Every cell has a CPU quota equal to its cores").

@@ -28,6 +28,7 @@ import bisect  # noqa: E402
 import key_value_data as data  # noqa: E402
 import key_value_durability as kd  # noqa: E402
 import table_cells as tcells  # noqa: E402
+import hostjob  # noqa: E402
 
 HARNESS = "key_value_lane/1"
 LANE = "key_value"
@@ -495,6 +496,9 @@ def run_workload(eng, cell, forms, trace, oracle, seed, row):
 
 def execute(cell, eng, store, run_dir, forms, trace, oracle, claim_cpus, emit, seed=data.SEED):
     """Run one cell once; `emit(row, hard)` receives the finished row. `forms` is {kind: entry} as `qualify` wrote it."""
+    emit = hostjob.emit_with_cell_fields(
+        emit, claim_cpus
+    )  # the cell's cores and CPU quota on every row (mmdbbench#754)
     letter, clients = split_workload(cell["workload"])
 
     def body(row, on_cap):

@@ -27,6 +27,7 @@ import subprocess
 import time
 import uuid
 
+import arango_common
 import table_engines as tl
 import table_arango_queries as aq
 import table_mongo_queries as mq
@@ -111,6 +112,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
             "arangod",
             "--server.options-api",
             "admin",
+            *arango_common.pool_flags(tl.cores_of(self.cpus)),
             *self.SERVER_FLAGS,
         ]
         self.cname = cname  # recorded before the container exists, so close() removes it however `docker run -d` ends
@@ -275,7 +277,13 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
             "rocksdb.sync-interval": o.get("rocksdb.sync-interval"),
             "collections": len(tpch.LOAD_ORDER),
         }
-        for k in ("rocksdb.block-cache-size", "rocksdb.total-write-buffer-size", "cache.size"):
+        for k in (
+            "rocksdb.block-cache-size",
+            "rocksdb.total-write-buffer-size",
+            "cache.size",
+            "server.maximal-threads",
+            "server.io-threads",
+        ):
             out[k] = o.get(k)
         return out
 

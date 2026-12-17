@@ -33,6 +33,7 @@ import bounded_class as bc  # noqa: E402
 import cross_model_data as data  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
+import hostjob  # noqa: E402
 
 HARNESS = "cross_model_lane/1"
 LANE_READ, LANE_WRITE = "cross_model_read", "cross_model_write"
@@ -369,6 +370,9 @@ def run_writes(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S)
 
 def execute(cell, eng, store, run_dir, forms, params, grader, claim_cpus, emit):
     """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row)."""
+    emit = hostjob.emit_with_cell_fields(
+        emit, claim_cpus
+    )  # the cell's cores and CPU quota on every row (mmdbbench#754)
     op = cell["workload"]
     if cell["durability_class"] != bc.NO_CLASS and cell["durability_class"] != eng.durability:
         raise ValueError(

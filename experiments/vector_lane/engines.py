@@ -1124,12 +1124,21 @@ class ArangoDB(ServedEngine):
     def open(self):
         from arango import ArangoClient
 
+        import arango_common
+
         self.name, ports = start_container(
             self.cfg,
             ARANGO_IMAGE,
             [8529],
             args=["-e", f"ARANGO_ROOT_PASSWORD={self.PASSWORD}"],
-            command=["arangod", "--vector-index", "true", "--server.options-api", "admin"],
+            command=[
+                "arangod",
+                "--vector-index",
+                "true",
+                "--server.options-api",
+                "admin",
+                *arango_common.pool_flags(cores_of(self.cfg.cpuset)),
+            ],
         )  # the second option only lets the root user read /_admin/options (the read-back)
         self.port = ports[8529]
         self.cl = ArangoClient(hosts=f"http://127.0.0.1:{self.port}", request_timeout=None)

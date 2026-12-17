@@ -16,6 +16,7 @@ from . import containers, covariates, datasets, scoring, store
 from .engines import bc
 from .engines import ENGINES, CannotExpress, Config, NotInstalled
 from .schedule import SEED
+import hostjob  # noqa: E402
 
 WORKLOAD = "unfiltered_top10"
 EXACT_QUERIES = (
@@ -67,6 +68,7 @@ def base_row(arm, ds_id, rep, mode, extra):
         "scale": spec.size if not extra.get("smoke") else "smoke",
         "workload": WORKLOAD,
         "durability_class": "-",
+        **hostjob.cell_fields(),  # the cell's cores and CPU quota (mmdbbench#754)
         "rep": rep,
         "mode": mode,
         "dataset": ds_id,

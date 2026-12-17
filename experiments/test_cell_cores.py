@@ -109,3 +109,37 @@ def test_the_cell_scope_carries_a_cpu_quota_of_the_cells_cores():
     assert "CPUQuota=200%" in sq.cgroup_prefix(1024, "x", "0-1")
     assert "CPUQuota=600%" in sq.cgroup_prefix(1024, "x", "0-5")
     assert not any(a.startswith("CPUQuota") for a in sq.cgroup_prefix(1024, "x"))
+
+
+def test_cell_fields_name_the_cores_and_the_quota():
+    import hostjob
+
+    assert hostjob.cell_fields("10-11") == {"cell_cores": 2, "cell_cpu_quota_pct": 200}
+    assert hostjob.cell_fields("0-3,8") == {"cell_cores": 5, "cell_cpu_quota_pct": 500}
+
+
+def test_emit_with_cell_fields_adds_them_to_every_row_and_keeps_the_rest():
+    import hostjob
+
+    got = []
+    emit = hostjob.emit_with_cell_fields(lambda row, hard=False: got.append((dict(row), hard)), "4-7")
+    emit({"backend": "x"}, hard=True)
+    emit({"backend": "y", "cell_cores": 9})
+    assert got[0] == ({"backend": "x", "cell_cores": 4, "cell_cpu_quota_pct": 400}, True)
+    assert got[1][0]["cell_cores"] == 9 and got[1][0]["cell_cpu_quota_pct"] == 400
+
+
+def test_every_lane_execute_stamps_its_rows_with_the_cell_cores():
+    import pathlib
+
+    root = pathlib.Path(__file__).parent
+    for f in (
+        "table_lanes/table_cells.py",
+        "graph_lanes/graph_cells.py",
+        "time_series_lane/time_series_cells.py",
+        "text_search_lane/text_search_cells.py",
+        "key_value_lane/key_value_cells.py",
+        "document_lanes/document_cells.py",
+        "cross_model_lane/cross_model_cells.py",
+    ):
+        assert "emit=hostjob.emit_with_cell_fields(emit,claim_cpus)" in "".join((root / f).read_text().split()), f

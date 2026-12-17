@@ -33,6 +33,7 @@ EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
     sys.path.insert(0, EXP)
 import bounded_class as bc  # noqa: E402
+import hostjob  # noqa: E402
 
 HARNESS = "text_search_lane/1"
 LANE_QUERY, LANE_LOAD, LANE_WRITE = "text_search_query", "text_search_load", "text_search_write"
@@ -528,6 +529,9 @@ def run_insert(eng, cell, form, ds, row, on_cap, cap_s=core.CAP_S):
 def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=None):
     """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row). `ds` is the dataset's entry of params.json
     plus the paths `dir`, `corpus` and the vector files."""
+    emit = hostjob.emit_with_cell_fields(
+        emit, claim_cpus
+    )  # the cell's cores and CPU quota on every row (mmdbbench#754)
     cls, config = split_workload(cell["workload"])
     if cell["durability_class"] != bc.NO_CLASS and cell["durability_class"] != eng.durability:
         raise ValueError(

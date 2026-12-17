@@ -484,3 +484,26 @@ def test_a_failed_end_read_of_the_throttle_counter_stays_not_measured_and_a_late
     out, recs = run(tmp_path, q, argv, throttle_ms=counter)
     assert recs[0]["throttle_ms"] is None
     assert not out["broken"] and out["valid"] == {"x/d1": 1}
+
+
+@pytest.mark.parametrize("throttle_voids", [False, True])
+def test_a_throttled_calibration_run_is_valid_and_logs_its_share_a_throttled_data_run_is_not(tmp_path, throttle_voids):
+    """#755: a calibration block (`throttle_voids=False`) only measures memory peaks, so heat is recorded (`throttle_ms`, `throttle_share` in the queue
+    log) and is never a reason: `verdict.run_valid` must not apply the bound on its own either. A data run over the bound stays invalid."""
+    done = tmp_path / "done"
+
+    def counter():
+        return 10_000 if done.exists() else 0  # 10 s throttled over a run of about 0.2 s: far over the bound
+
+    q = jobs_of(["x/d1"])
+
+    def argv(job):
+        return [sys.executable, "-c", f"import time; time.sleep(0.2); open({str(done)!r}, 'w').close()"]
+
+    out, recs = run(tmp_path, q, argv, throttle_ms=counter, throttle_voids=throttle_voids)
+    assert recs[0]["throttle_ms"] == 10_000 and recs[0]["throttle_share"] > 0.03
+    if throttle_voids:
+        first = out["records"][0]  # the top-up after it sees no new throttle and is valid
+        assert not first["valid"] and first["invalid_reason"].startswith("throttled")
+    else:
+        assert out["valid"] == {"x/d1": 1} and not out["broken"]

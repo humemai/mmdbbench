@@ -446,6 +446,7 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
         have_figures=figures,
         cap_s=s["run_cap_s"],
         busy_required=not calibration,
+        throttle_voids=not calibration,  # a calibration run measures a memory peak: heat is recorded, never a reason
     )
     print(
         f"{what} done: valid runs {sum(res['valid'].values())}, cells short {res['short']}, broken {res['broken'] or 'none'}, stopped {res['stopped'] or 'none'}, never started {len(res['dropped'])}"

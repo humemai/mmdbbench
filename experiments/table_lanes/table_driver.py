@@ -476,6 +476,8 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
                 "busy_fraction": round(busy, 4),
                 "n_workers": cfg.n,
                 "cgroup_limit_mb": proc.run.limit_mb,
+                "throttle_ms": rec.get("throttle_ms"),
+                "throttle_share": rec.get("throttle_share"),  # recorded for every run, calibration included (#755)
             }
         )
         row.update(row_extra or {})
@@ -518,6 +520,7 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print, calibration=Fa
         have=have,
         have_figures={} if calibration else have_figures(ctx, set(queue["needed"])),
         throttle_read=sq.sysfs_throttle_ms,
+        throttle_voids=not calibration,  # a calibration run measures a memory peak: heat is recorded, never a reason
         weights=queue_weights(ctx, cells_by_id) if calibration else None,
     )
 

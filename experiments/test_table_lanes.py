@@ -2390,9 +2390,11 @@ def test_a_timed_served_cell_is_charged_once(tmp_path, monkeypatch):
     cfg = driver.queue_config(ctx)
     cbid = {core.cell_id(c): c for c in cs}
     driver.queue_pass(ctx, cfg, {"needed": {}}, sched, cbid, log=lambda *_: None)
-    assert seen["weights"] is None
+    assert seen["weights"] is None and seen["throttle_voids"] is True  # a data run is voided by heat
     driver.queue_pass(ctx, cfg, {"needed": {}}, sched, cbid, log=lambda *_: None, calibration=True)
-    assert seen["weights"] == {c: 2 for c in cbid}
+    assert (
+        seen["weights"] == {c: 2 for c in cbid} and seen["throttle_voids"] is False
+    )  # a calibration run only records it
 
 
 def test_every_volume_clone_helper_container_runs_under_the_runs_memory_limit():

@@ -6822,7 +6822,7 @@ def _arango_ivf_note(table, rows):
             got = ""
             if recs:
                 lo, hi = f"{recs[0]:.3f}", f"{recs[-1]:.3f}"
-                got = f", which gave recall@10 {lo if lo == hi else f'{lo} to {hi}'} on the timed queries"
+                got = f", which reached recall@10 {lo if lo == hi else f'{lo} to {hi}'} on the timed queries of the campaign pass (the recall@10 column is the median of the later passes)"
                 values += [lo, hi]
             per.append(f"{lead} {chose} lists{builds}{got}")
             values += [size, f"{nps[0]:,}", f"{nps[-1]:,}"] + list(tg if len(tg) == 1 else [])

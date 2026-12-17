@@ -346,7 +346,10 @@ def error_reply(f, n, reply):
     if n * 2 >= f["bytes"]:
         return None
     own_text = f["path"].lower().endswith((".json", ".csv", ".txt", ".html", ".xml", ".md", ".tsv", ".sql"))
-    looks_text = ctype.lower().startswith(ERROR_TYPES) or head.lstrip()[:1] in (b"{", b"<", b"[")
+    is_text = not any(
+        c < 32 and c not in (9, 10, 13) for c in head
+    )  # a control byte (NUL first) means binary, whatever the first character is
+    looks_text = is_text and (ctype.lower().startswith(ERROR_TYPES) or head.lstrip()[:1] in (b"{", b"<", b"["))
     if own_text or not looks_text:
         return None
     return reply_text(

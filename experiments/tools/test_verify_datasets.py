@@ -411,3 +411,9 @@ def test_a_file_that_is_json_itself_is_not_taken_for_an_error_page():
     f = {"path": "ds/x.json", "bytes": 1000}
     assert V.error_reply(f, 10, (200, "application/json", b"{}")) is None
     assert V.error_reply({"path": "ds/x.zst", "bytes": 1000}, 10, (200, "application/json", b"{}")) is not None
+
+
+def test_a_binary_body_that_starts_like_json_or_html_is_not_an_error_page():
+    f = {"path": "ds/x.zst", "bytes": 1000}
+    assert V.error_reply(f, 10, (200, "application/octet-stream", b"{\x00\x01\x02")) is None
+    assert V.error_reply(f, 10, (200, "application/octet-stream", b"<\x00\xff")) is None

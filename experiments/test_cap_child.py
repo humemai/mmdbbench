@@ -6,6 +6,7 @@ An embedded engine that holds the GIL for a whole call keeps the in-child cap (a
 """
 
 import os
+import queue
 import sys
 import textwrap
 import threading
@@ -213,6 +214,29 @@ def test_peers_stop_at_their_next_operation_when_one_client_is_over_cap(mode):
     with pytest.raises(tcells.OpOverCap):
         kc.run_clients(FakeEng(), plans, 1500, {"read": "read"}, 0, False, mode)
     assert time.time() - t0 < 15
+
+
+def test_a_failure_after_the_last_barrier_does_not_break_the_barrier():
+    # #739: client 0 failed at once, aborted the barrier while client 1 was let through but not yet awake, and client 1 ended with BrokenBarrierError
+    # before its first operation, so the over-cap client never ran. Deterministic form: one client, so the barrier is released the moment it waits.
+    barrier, out = threading.Barrier(1), queue.Queue()
+    kc.client_main(0, plan(["boom"]), make_sess, barrier, bytearray(1), 0, {"read": "read"}, False, out)
+    t, payload = out.get_nowait()
+    assert payload["error"] == "RuntimeError: boom" and not payload["secondary"]
+    assert not barrier.broken
+
+
+def test_a_failure_before_the_last_barrier_still_releases_the_peers():
+    barrier, out = threading.Barrier(2), queue.Queue()
+
+    def fail_to_open():
+        raise RuntimeError("no session")
+
+    peer = threading.Thread(target=lambda: pytest.raises(threading.BrokenBarrierError, barrier.wait))
+    peer.start()
+    kc.client_main(0, plan(["slow"]), fail_to_open, barrier, bytearray(1), 0, {"read": "read"}, False, out)
+    peer.join(10)
+    assert not peer.is_alive() and barrier.broken
 
 
 @pytest.mark.parametrize("mode", ["threads", "processes"])

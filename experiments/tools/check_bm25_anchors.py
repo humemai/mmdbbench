@@ -121,6 +121,16 @@ def call(es, method, path, body=None, ndjson=False):
         return json.loads(r.read())
 
 
+def ranking_of(qid, resp):
+    """The ranked ids of one _msearch response item. An item with an error, `timed_out: true` or failed shards carries partial or empty hits: scoring it as a complete
+    ranking could leave the average within the tolerance and print OK, so it ends the run and names the query. A complete search with no hits is accepted."""
+    if resp.get("error") or resp.get("timed_out") or (resp.get("_shards") or {}).get("failed"):
+        raise SystemExit(
+            f"incomplete search for query {qid}: error={resp.get('error')!r} timed_out={resp.get('timed_out')!r} shards={resp.get('_shards')!r}"
+        )
+    return [h["_id"] for h in resp["hits"]["hits"]]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--zip", required=True)
@@ -175,7 +185,7 @@ def main(argv=None):
             json.dumps({"index": INDEX}) + "\n" + json.dumps(query_body(queries[q], multi)) + "\n" for q in chunk
         )
         for q, r in zip(chunk, call(a.es, "POST", "/_msearch", lines.encode(), ndjson=True)["responses"]):
-            run[q] = [h["_id"] for h in r["hits"]["hits"]]
+            run[q] = ranking_of(q, r)
     with open(os.path.join(a.out, f"run-{a.dataset}-{a.fields}.trec"), "w", encoding="utf-8") as f:
         for q, docs in run.items():
             for rank, d in enumerate(docs):

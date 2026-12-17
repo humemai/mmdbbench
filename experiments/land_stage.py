@@ -1468,6 +1468,14 @@ def main():
                 "REFUSING: the post1 rows do not resolve to one wheel per cell, nothing was merged:\n  "
                 + "\n  ".join(_prob)
             )
+        if args.max_rep:
+            # the post rows joined after the first cap: cap again, so a repetition above --max-rep cannot arrive through the post file (#766)
+            rows, _late2 = drop_reps_above(rows, args.max_rep, str(_p1))
+            if _late2:
+                print(
+                    f"  --max-rep {args.max_rep} after the post rows joined: {sum(_late2.values())} row(s) of later repetitions left out "
+                    f"({', '.join(f'rep {k}: {v}' for k, v in sorted(_late2.items()))}); {len(rows)} kept"
+                )
         pulled = SCRATCH / "runs_page_host_resolved.jsonl"
         pulled.write_text("".join(json.dumps(r) + "\n" for r in rows))
     # A BUILD-ONLY ROW IS NOT A CELL (post1_rows.py): it has no timed figure, and the canonical rule (newest ts_utc per key) would let it

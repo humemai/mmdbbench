@@ -60,6 +60,27 @@ def read_sums(root):
     return sums
 
 
+def check_listed_extras(root, sums):
+    """Every file SHA256SUMS lists outside the two work folders (the `ids/` files) must exist and match its entry: the work scan reads only `small/` and `large/`,
+    so without this a missing or changed ID file would not change the result (humemai/mmdbbench#766). Returns the number of files checked."""
+    n = 0
+    for rel in sorted(sums):
+        if rel.split("/", 1)[0] in ("small", "large"):
+            continue
+        path = os.path.join(root, rel)
+        if not os.path.isfile(path):
+            fail(f"{rel}: listed in SHA256SUMS, not found under {root}")
+            continue
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for blk in iter(lambda: f.read(1 << 20), b""):
+                h.update(blk)
+        if h.hexdigest() != sums[rel]:
+            fail(f"{rel}: SHA-256 {h.hexdigest()} is not the one in SHA256SUMS ({sums[rel]})")
+        n += 1
+    return n
+
+
 def scan_file(path):
     """One file: its SHA-256, the works, the byte length of every line, and the counters of the binding families."""
     raw = open(path, "rb").read()
@@ -127,6 +148,7 @@ def cmd_stats(a):
     if got != pin["sha256sums_sha256"]:
         fail(f"SHA256SUMS hash {got} is not the pinned {pin['sha256sums_sha256']}")
     sizes = ["small", "large"] if a.size == "both" else [a.size]
+    print(f"listed files outside small/ and large/ checked: {check_listed_extras(a.root, sums)}", flush=True)
     out = {}
     for size in sizes:
         t0 = time.time()

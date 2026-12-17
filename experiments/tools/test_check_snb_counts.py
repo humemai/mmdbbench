@@ -133,3 +133,18 @@ def test_lsqb_tables_are_split_into_nodes_and_edges(tmp_path):
         and got["total_edges"] == 1
     )
     assert S.counter_of("lsqb-sf1/social-network-sf1-projected-fk.tar.zst") is S.count_lsqb
+
+
+def test_a_selection_that_matches_no_archive_fails(tmp_path, capsys):
+    """`--only` matching nothing (a typo) compared nothing: it must not print OK and exit 0 (humemai/mmdbbench#764)."""
+    save = tmp_path / "counts.json"
+    rc = S.main(["--sf", "1", "--dir", str(tmp_path), "--only", "no-such-archive-name", "--save", str(save)])
+    out = capsys.readouterr().out
+    assert rc != 0
+    assert "no archive matched" in out
+    assert "OK: every count equals the manifest" not in out
+    assert not save.exists()  # nothing to keep as a record of the run
+
+
+def test_print_mode_with_no_matching_archive_also_fails(tmp_path):
+    assert S.main(["--sf", "1", "--dir", str(tmp_path), "--only", "no-such-archive-name", "--print"]) != 0

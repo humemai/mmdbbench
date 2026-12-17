@@ -211,6 +211,12 @@ def main(argv=None):
                 bad.append(f"{e['path']}: no counts in the manifest")
             else:
                 diff(e["path"], e["counts"], got, bad)
+    if not printed:  # nothing matched (a typo in --only, or an SF with no archive): never report success for a check that compared nothing (#764)
+        msg = f"no archive matched (--sf {a.sf}, --only {a.only!r}); nothing was counted or compared"
+        print("FAIL: " + msg)
+        if os.environ.get("GITHUB_ACTIONS"):
+            print("::error::" + msg)
+        return 1
     if a.save:
         with open(a.save, "w", encoding="utf-8") as f:
             json.dump(printed, f, indent=1)

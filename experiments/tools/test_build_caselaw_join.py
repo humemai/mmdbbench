@@ -118,3 +118,18 @@ def test_compare_names_a_changed_file_and_a_changed_count():
     }
     bad = J.compare(res, entry)
     assert len(bad) == 2 and any("sha256" in b for b in bad) and any("counts.x" in b for b in bad)
+
+
+def test_a_range_response_must_be_206_with_the_matching_content_range_and_length():
+    import pytest
+
+    J.check_range_response(206, "bytes 10-19/100", b"x" * 10, 10, 19)
+    J.check_range_response(206, "bytes 10-19/*", b"x" * 10, 10, 19)
+    with pytest.raises(ValueError, match="not 206"):
+        J.check_range_response(200, None, b"x" * 100, 10, 19)  # the whole object, Range ignored
+    with pytest.raises(ValueError, match="Content-Range"):
+        J.check_range_response(206, "bytes 0-9/100", b"x" * 10, 10, 19)
+    with pytest.raises(ValueError, match="Content-Range"):
+        J.check_range_response(206, None, b"x" * 10, 10, 19)
+    with pytest.raises(OSError, match="expected"):
+        J.check_range_response(206, "bytes 10-19/100", b"x" * 4, 10, 19)

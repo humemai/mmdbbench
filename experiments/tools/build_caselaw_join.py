@@ -18,6 +18,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -36,6 +37,18 @@ def vector_prefix_range(rows, dim):
     """The HTTP byte range of the first `rows` rows of a fp32 base file with the 8-byte header of the published files (count, dimension, both uint32)."""
     n = 8 + rows * dim * 4
     return f"0-{n - 1}", n
+
+
+def check_range_response(status, content_range, body, lo, hi):
+    """A server may ignore `Range` and return the whole object with status 200: cached as block i, a nonzero block would hand pyarrow bytes from the wrong offset.
+    Require 206 and a Content-Range of exactly bytes lo-hi/total; a body of another length than the range is a short read (OSError, so the caller retries)."""
+    if status != 206:
+        raise ValueError(f"range bytes={lo}-{hi}: status {status}, not 206 (the server ignored the Range header)")
+    m = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+|\*)", content_range or "")
+    if not m or (int(m.group(1)), int(m.group(2))) != (lo, hi):
+        raise ValueError(f"range bytes={lo}-{hi}: Content-Range {content_range!r} does not match")
+    if len(body) != hi - lo + 1:
+        raise OSError(f"range bytes={lo}-{hi}: {len(body)} bytes received, {hi - lo + 1} expected")
 
 
 class HttpRange(io.RawIOBase):
@@ -68,6 +81,7 @@ class HttpRange(io.RawIOBase):
                     req = urllib.request.Request(self.url, headers={**UA, "Range": f"bytes={lo}-{hi}"})
                     with urllib.request.urlopen(req, timeout=120) as r:
                         b = r.read()
+                        check_range_response(r.status, r.headers.get("Content-Range"), b, lo, hi)
                     break
                 except (OSError, urllib.error.URLError, HTTPException):  # IncompleteRead is not an OSError
                     if k == 7:

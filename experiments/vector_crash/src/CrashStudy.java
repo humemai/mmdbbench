@@ -25,6 +25,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -520,7 +521,7 @@ public class CrashStudy {
         final List<Long> truth = Common.exactTop(q, rid2, rv2, 10);
         final List<Long> g = Common.ids(db, NN, q);
         int hit = 0;
-        for (final long x : g)
+        for (final long x : new HashSet<>(g))   // each returned id counts once: ten copies of one reference id are recall 0.1, not 1.0
           if (truth.contains(x))
             hit++;
         final double rc = truth.isEmpty() ? 1.0 : hit / (double) truth.size();
@@ -608,6 +609,42 @@ public class CrashStudy {
     volatile String last = "none";
     volatile long calibMs = -1;
     volatile long nulls;
+    volatile Thread reader;
+    volatile long gfT;   // the child's own timestamp of the first GF marker
+    final List<long[]> rbEv = Collections.synchronizedList(new ArrayList<>());   // {state, child timestamp} of every RB marker, in order
+
+    /** Wait (bounded) for the stdout reader to reach EOF, so every marker the child printed is processed before the final state is read. The child must have exited. */
+    void drain() throws InterruptedException {
+      final Thread r = reader;
+      if (r != null)
+        r.join(10_000);
+    }
+
+    /** The RB state as of `at` (child timestamps), not as of the moment the reader got to the marker: {alive 0/1, first on, last off} with 0 for none. */
+    long[] rbAt(final long at) {
+      long alive = 0, firstOn = 0, lastOff = 0;
+      synchronized (rbEv) {
+        for (final long[] e : rbEv) {
+          if (e[1] > at)
+            break;
+          alive = e[0];
+          if (e[0] == 1 && firstOn == 0)
+            firstOn = e[1];
+          if (e[0] == 0)
+            lastOff = e[1];
+        }
+      }
+      return new long[] { alive, firstOn, lastOff };
+    }
+  }
+
+  /** Wait for a child to exit; one that outlives the wait is killed and reaped, and false is returned (it is never inspected as if it had exited). */
+  static boolean reap(final Process p, final long seconds) throws InterruptedException {
+    if (p.waitFor(seconds, TimeUnit.SECONDS))
+      return true;
+    p.destroyForcibly();
+    p.waitFor();
+    return false;
   }
 
   static Process spawn(final List<String> args, final Path err, final Probe pr) throws IOException {
@@ -645,6 +682,7 @@ public class CrashStudy {
             pr.acks = Integer.parseInt(w[2]);
             break;
           case "RB":
+            pr.rbEv.add(new long[] { w[2].equals("1") ? 1 : 0, w.length > 3 ? Long.parseLong(w[3]) : now });
             if (w[2].equals("1")) {
               pr.rbAlive = true;
               if (pr.rbOnAt == 0)
@@ -657,8 +695,10 @@ public class CrashStudy {
             }
             break;
           case "GF":
-            if (pr.gfAt == 0)
+            if (pr.gfAt == 0) {
               pr.gfAt = now;
+              pr.gfT = w.length > 2 ? Long.parseLong(w[2]) : now;
+            }
             break;
           case "OPENED":
             pr.openedAt = now;
@@ -678,6 +718,7 @@ public class CrashStudy {
       }
     }, "vcc-reader");
     rd.setDaemon(true);
+    pr.reader = rd;
     rd.start();
     return p;
   }
@@ -698,11 +739,8 @@ public class CrashStudy {
     pb.redirectError(err.toFile());
     final long t = System.nanoTime();
     final Process p = pb.start();
-    final boolean done = p.waitFor(600, TimeUnit.SECONDS);
-    if (!done) {
-      p.destroyForcibly();
+    if (!reap(p, 600))   // killed and reaped before the caller reads its output
       return "exit=timeout wall_ms=" + Common.f(Common.ms(t));
-    }
     return "exit=" + p.exitValue() + " wall_ms=" + Common.f(Common.ms(t));
   }
 
@@ -722,11 +760,12 @@ public class CrashStudy {
         final Probe pr = new Probe();
         final Process p = spawn(List.of("child", d.resolve("db").toString(), d.resolve("ledger.txt").toString(), "calib", String.valueOf(1000 + i), String.valueOf(n0), "calib"),
             d.resolve("child.err"), pr);
-        p.waitFor(120, TimeUnit.SECONDS);
-        Thread.sleep(200);
-        if (pr.calibMs > 0)
+        final boolean exited = reap(p, 120);
+        pr.drain();
+        final int cexit = exited ? p.exitValue() : -1;
+        if (exited && cexit == 0 && pr.clean && pr.calibMs > 0)   // a child that failed after printing a rebuild duration must not set the delays of the later trials
           ds.add(pr.calibMs);
-        Files.writeString(outFile, "CALIB jdk=" + jdk + " run=" + i + " rebuild_ms=" + pr.calibMs + " exit=" + p.exitValue() + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        Files.writeString(outFile, "CALIB jdk=" + jdk + " run=" + i + " rebuild_ms=" + pr.calibMs + " exit=" + (exited ? String.valueOf(cexit) : "timeout") + " clean=" + (pr.clean ? 1 : 0) + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         Common.deleteTree(d);
       }
       java.util.Collections.sort(ds);
@@ -753,10 +792,11 @@ public class CrashStudy {
         // amendment A5: the stop time is uniform in 300 ms .. 2 x D + 2,000 ms, so the controls cover the table sizes of the killed runs; the child's limit is this stop time
         final long ms = 300 + dr.nextInt((int) Math.max(1, 2 * dCal + 2000 - 300) + 1);
         final Process p = spawn(List.of("child", db.toString(), ledger.toString(), kp, String.valueOf(seed), String.valueOf(n0), "clean:" + ms), d.resolve("child.err"), pr);
-        p.waitFor(300, TimeUnit.SECONDS);
-        Thread.sleep(100);
-        validRun = p.exitValue() == 0 && pr.clean;
-        info += " delay_ms=" + ms + " child_exit=" + p.exitValue();
+        final boolean exited = reap(p, 300);
+        pr.drain();
+        final int cexit = exited ? p.exitValue() : -1;
+        validRun = exited && cexit == 0 && pr.clean;
+        info += " delay_ms=" + ms + " child_exit=" + (exited ? String.valueOf(cexit) : "timeout");
       } else {
         Process p;
         long delay;
@@ -765,9 +805,13 @@ public class CrashStudy {
           first = p1;
           final Process c1 = spawn(List.of("child", db.toString(), ledger.toString(), "insert", String.valueOf(seed), String.valueOf(n0), "kill"), d.resolve("child1.err"), p1);
           final long d1 = 300 + dr.nextInt(700);
-          waitUntil(() -> p1.readyAt != 0 && System.currentTimeMillis() - p1.readyAt >= d1, c1, 60_000);
+          final boolean c1Ready = waitUntil(() -> p1.readyAt != 0 && System.currentTimeMillis() - p1.readyAt >= d1, c1, 60_000);
+          final boolean c1Alive = c1.isAlive();
           c1.destroyForcibly();
           c1.waitFor();
+          p1.drain();
+          if (!c1Ready || !c1Alive || c1.exitValue() != 137)   // the first crash must be a forced kill of a running child that got as far as READY
+            validRun = false;
           final long tStart = System.currentTimeMillis();
           final long dl2 = dr.nextInt(1500);
           delay = dl2;
@@ -819,12 +863,15 @@ public class CrashStudy {
         final boolean aliveBefore = p.isAlive();
         p.destroyForcibly();
         p.waitFor();
-        Thread.sleep(50);
+        pr.drain();
         final int exit = p.exitValue();
         if (!aliveBefore || exit != 137)
           validRun = false;
-        info += " delay_ms=" + delay + " child_exit=" + exit + " rb_alive_at_kill=" + (pr.rbAlive ? 1 : 0) + " ms_since_rb_on=" + (pr.rbOnAt == 0 ? -1 : killAt - pr.rbOnAt)
-            + " ms_since_rb_off=" + (pr.rbOffAt == 0 ? -1 : killAt - pr.rbOffAt) + " ms_since_gf=" + (pr.gfAt == 0 ? -1 : killAt - pr.gfAt) + " acks=" + pr.acks + " last_marker=" + pr.last
+        if (kp.equals("reopen") && pr.fqAt != 0)   // the first query had already finished: this is not a kill during the reopen and first query
+          validRun = false;
+        final long[] rbk = pr.rbAt(killAt);   // the state at the kill from the markers' own timestamps, not from when the reader got to them
+        info += " delay_ms=" + delay + " child_exit=" + exit + " rb_alive_at_kill=" + rbk[0] + " ms_since_rb_on=" + (rbk[1] == 0 ? -1 : killAt - rbk[1])
+            + " ms_since_rb_off=" + (rbk[2] == 0 ? -1 : killAt - rbk[2]) + " ms_since_gf=" + (pr.gfT == 0 || pr.gfT > killAt ? -1 : killAt - pr.gfT) + " acks=" + pr.acks + " last_marker=" + pr.last
             + " d_cal_ms=" + (long) dCal;
       }
       final String v = run(List.of("verify", db.toString(), ledger.toString(), String.valueOf(n0), kp + "/" + jdk + "/" + attempts), d.resolve("verify.out"), d.resolve("verify.err"));
@@ -839,11 +886,27 @@ public class CrashStudy {
         valid++;
       final long childNulls = pr.nulls + (first == null ? 0 : first.nulls);
       Files.writeString(outFile, "RUN " + info + " child_null_rows=" + childNulls + " valid=" + (validRun ? 1 : 0) + " verify_" + v.replace(" ", " verify_") + " " + resLine + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-      if (childNulls == 0 && resLine.contains("verify_exception=0") && validRun && vout.lines().noneMatch(l -> l.startsWith("EX ")))
+      if (childNulls == 0 && v.startsWith("exit=0 ") && validRun && cleanVerdict(resLine) && vout.lines().noneMatch(l -> l.startsWith("EX ")))
         Common.deleteTree(d);   // a clean valid run is deleted; violating or invalid ones stay on disk with their ledger, logs and database
     }
     System.out.println("drive " + kp + " jdk " + jdk + " valid " + valid + " of " + iters + " attempts " + attempts);
     return valid >= iters ? 0 : 1;
+  }
+
+  /** True when the RES line shows no violation: every violation counter is 0 and the verifier finished (`verify_exception=0`). The `EX` lines are examples only (`exact_sql_mismatch`, `dup_rows` and `bad_vec_type` print none). */
+  static boolean cleanVerdict(final String resLine) {
+    final String[] keys = { "lost", "bad_vec", "phantom_rb", "deleted_present", "unknown_rows", "partial_txn", "idindex_bad", "exact_miss", "graph_miss_recent", "ghost", "deleted_returned",
+        "dup_rows", "bad_vec_type", "exact_sql_mismatch", "null_rows", "verify_exception" };
+    final Map<String, String> kv = new HashMap<>();
+    for (final String t : resLine.split(" ")) {
+      final int i = t.indexOf('=');
+      if (i > 0)
+        kv.put(t.substring(0, i), t.substring(i + 1));
+    }
+    for (final String k : keys)
+      if (!"0".equals(kv.get(k)))   // a missing counter is not clean either
+        return false;
+    return !kv.containsKey("ledger_parse_error") || "0".equals(kv.get("ledger_parse_error"));   // printed only when the ledger did not parse
   }
 
   interface Cond {

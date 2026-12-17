@@ -8,12 +8,18 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="${MMDB_DATA:-$PWD/mmdb-data}"
 mkdir -p "$root"
 
-fetch() { # url path [range]
-  local url="$1" dest="$root/$2" range="${3:-}"
-  if [ -f "$dest" ]; then echo "have $2"; return 0; fi
+fetch() { # url path range sha256: a file that fails its pin is fetched again, and a download is checked before it takes its final name
+  local url="$1" dest="$root/$2" range="${3:-}" sha="${4:-}"
+  if [ -f "$dest" ]; then
+    if [ -z "$sha" ] || [ "$(sha256sum "$dest" | cut -d" " -f1)" = "$sha" ]; then echo "have $2"; return 0; fi
+    echo "bad  $2 (SHA-256 is not the pin): fetching it again"
+  fi
   mkdir -p "$(dirname "$dest")"
   echo "get  $2"
   curl -fL --retry 5 --retry-all-errors ${range:+-r "$range"} -o "$dest.part" "$url"
+  if [ -n "$sha" ] && [ "$(sha256sum "$dest.part" | cut -d" " -f1)" != "$sha" ]; then
+    echo "FAIL $2: the download does not match its pinned SHA-256; kept as $dest.part" >&2; return 1
+  fi
   mv "$dest.part" "$dest"
 }
 
@@ -22,62 +28,62 @@ verify() { # dataset-id: checks every file of the dataset, a missing file fails
 }
 
 get_wiki_cohere_768() {
-  fetch "https://comp21storage.z5.web.core.windows.net/wiki-cohere-35M/wikipedia_query.bin" "wiki-cohere-768/wikipedia_query.bin"
-  fetch "https://comp21storage.z5.web.core.windows.net/wiki-cohere-35M/wikipedia-100K" "wiki-cohere-768/wikipedia-100K"
-  fetch "https://comp21storage.z5.web.core.windows.net/wiki-cohere-35M/wikipedia-1M" "wiki-cohere-768/wikipedia-1M"
-  fetch "https://comp21storage.z5.web.core.windows.net/wiki-cohere-35M/wikipedia_base.bin" "wiki-cohere-768/wikipedia_base_prefix1M.bin" "0-3072000007"
+  fetch "https://comp21storage.z5.web.core.windows.net/wiki-cohere-35M/wikipedia_query.bin" "wiki-cohere-768/wikipedia_query.bin" "" "b695b4e50b09a3eecdbb678f0548eabcc5b3bcd9e9a618a0153db218ee5ceffe"
+  fetch "https://comp21storage.z5.web.core.windows.net/wiki-cohere-35M/wikipedia-100K" "wiki-cohere-768/wikipedia-100K" "" "0158500a59d955ec7caa088c126a949964020b2b60996593071861078493b357"
+  fetch "https://comp21storage.z5.web.core.windows.net/wiki-cohere-35M/wikipedia-1M" "wiki-cohere-768/wikipedia-1M" "" "ea7504ceffe18597f32ece7d4d93c2ad3e8b64e3ce656f317c1d938a261b04c1"
+  fetch "https://comp21storage.z5.web.core.windows.net/wiki-cohere-35M/wikipedia_base.bin" "wiki-cohere-768/wikipedia_base_prefix1M.bin" "0-3072000007" "57b355849f913305452c8d93a6a271334eb9bd36fef622395bae9e4a8515b9c4"
 }
 
 get_caselaw_1536() {
-  fetch "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_gt_100K.bin" "caselaw-1536/caselaw_gt_100K.bin"
-  fetch "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_gt_1M.bin" "caselaw-1536/caselaw_gt_1M.bin"
-  fetch "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_query_embeddings.bin" "caselaw-1536/caselaw_query_embeddings.bin"
-  fetch "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_base_embeddings.bin" "caselaw-1536/caselaw_base_prefix1M.bin" "0-6144000007"
+  fetch "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_gt_100K.bin" "caselaw-1536/caselaw_gt_100K.bin" "" "28bd78533208020633226b0c9163e49a7e497fbc70c0d785103ed111a683b0d4"
+  fetch "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_gt_1M.bin" "caselaw-1536/caselaw_gt_1M.bin" "" "6a7003cb96aeacee420ab3a9e6e8e3f0286d513db0326e2a3c0c3b55a8752a85"
+  fetch "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_query_embeddings.bin" "caselaw-1536/caselaw_query_embeddings.bin" "" "ac539cfa062ddf84cd131feedfd00a966ddd406ef86a074e896bb241fdc77e13"
+  fetch "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_base_embeddings.bin" "caselaw-1536/caselaw_base_prefix1M.bin" "0-6144000007" "4c6c4a758d9cde87a8c774d3122b293574b7d35048098ffd02618e02fbcc5ee7"
 }
 
 get_ldbc_snb_sf1() {
-  fetch "https://datasets.ldbcouncil.org/snb-interactive-v1/social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter.tar.zst" "ldbc-snb-sf1/social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter.tar.zst"
-  fetch "https://repository.surf.nl/api/records/dv8ar-apd97/files/interactive-updates-sf1.tar.zst/content" "ldbc-snb-sf1/interactive-updates-sf1.tar.zst"
-  fetch "https://repository.surf.nl/api/records/bxcrd-mv733/files/snb-sf1-factors.tar.zst/content" "ldbc-snb-sf1/snb-sf1-factors.tar.zst"
-  fetch "https://repository.surf.nl/api/records/jvcff-0fq32/files/bi-parameters-sf1-to-sf30000.zip/content" "ldbc-snb-sf1/bi-parameters-sf1-to-sf30000.zip"
-  fetch "https://datasets.ldbcouncil.org/bi-pre-audit/bi-sf1-composite-merged-fk.tar.zst" "ldbc-snb-sf1/bi-sf1-composite-merged-fk.tar.zst"
-  fetch "https://datasets.ldbcouncil.org/bi-pre-audit/bi-sf1-composite-projected-fk.tar.zst" "ldbc-snb-sf1/bi-sf1-composite-projected-fk.tar.zst"
-  fetch "https://datasets.ldbcouncil.org/bi-pre-audit/bi-composite-merged-fk-md5sums.tar.zst" "ldbc-snb-sf1/bi-composite-merged-fk-md5sums.tar.zst"
-  fetch "https://datasets.ldbcouncil.org/bi-pre-audit/bi-composite-projected-fk-md5sums.tar.zst" "ldbc-snb-sf1/bi-composite-projected-fk-md5sums.tar.zst"
-  fetch "https://datasets.ldbcouncil.org/bi-pre-audit/output-sf10-validation-umbra.tar.zst" "ldbc-snb-sf1/output-sf10-validation-umbra.tar.zst"
-  fetch "https://datasets.ldbcouncil.org/interactive-v1/validation_params-interactive-v1.0.0-sf0.1-to-sf10.tar.zst" "ldbc-snb-sf1/validation_params-interactive-v1.0.0-sf0.1-to-sf10.tar.zst"
+  fetch "https://datasets.ldbcouncil.org/snb-interactive-v1/social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter.tar.zst" "ldbc-snb-sf1/social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter.tar.zst" "" "0b2e240061e51098bc19e9d5ee535cc16d01da522c8aab3d6dfde6350cbe5bf6"
+  fetch "https://repository.surf.nl/api/records/dv8ar-apd97/files/interactive-updates-sf1.tar.zst/content" "ldbc-snb-sf1/interactive-updates-sf1.tar.zst" "" "00ccb42205908496871d123319b537daac2cb8c447251e00ea55c7fce6dc63c6"
+  fetch "https://repository.surf.nl/api/records/bxcrd-mv733/files/snb-sf1-factors.tar.zst/content" "ldbc-snb-sf1/snb-sf1-factors.tar.zst" "" "b30ffaea12cc9a4a86a048599de2249abc547d8c770ff4e8d50996de5dd7ce55"
+  fetch "https://repository.surf.nl/api/records/jvcff-0fq32/files/bi-parameters-sf1-to-sf30000.zip/content" "ldbc-snb-sf1/bi-parameters-sf1-to-sf30000.zip" "" "07c28bab6085886f95efc3f6b118d5bc3d976e84a13afc3ba69be6270045648d"
+  fetch "https://datasets.ldbcouncil.org/bi-pre-audit/bi-sf1-composite-merged-fk.tar.zst" "ldbc-snb-sf1/bi-sf1-composite-merged-fk.tar.zst" "" "a72938e244e6aa9d99632fcd5065e50c669ecf4d00f60bd162b266df4a7aba13"
+  fetch "https://datasets.ldbcouncil.org/bi-pre-audit/bi-sf1-composite-projected-fk.tar.zst" "ldbc-snb-sf1/bi-sf1-composite-projected-fk.tar.zst" "" "79c135ed3eb76369befd9952ffc8f53c3135aedd8438d86c61877410f51b300e"
+  fetch "https://datasets.ldbcouncil.org/bi-pre-audit/bi-composite-merged-fk-md5sums.tar.zst" "ldbc-snb-sf1/bi-composite-merged-fk-md5sums.tar.zst" "" "4324b55c4052881f310b47b0c815e5967d4fdaf21581c24b575678f1e6692acf"
+  fetch "https://datasets.ldbcouncil.org/bi-pre-audit/bi-composite-projected-fk-md5sums.tar.zst" "ldbc-snb-sf1/bi-composite-projected-fk-md5sums.tar.zst" "" "b6770dfaf7b9d5741997ff0705feaeffe10f1ee5702b4ef8e96ee977113b8c02"
+  fetch "https://datasets.ldbcouncil.org/bi-pre-audit/output-sf10-validation-umbra.tar.zst" "ldbc-snb-sf1/output-sf10-validation-umbra.tar.zst" "" "b491c73deb27c53cb8a98a57c06f3fa7d71a298f1b7a34c5a80d076f7bc93dd6"
+  fetch "https://datasets.ldbcouncil.org/interactive-v1/validation_params-interactive-v1.0.0-sf0.1-to-sf10.tar.zst" "ldbc-snb-sf1/validation_params-interactive-v1.0.0-sf0.1-to-sf10.tar.zst" "" "1fc17c19426c2ea04e4b2119b28a8813323b8d0b4f7a6731bb7b8445dd9cf707"
 }
 
 get_lsqb_sf1() {
-  fetch "https://datasets.ldbcouncil.org/lsqb/social-network-sf1-merged-fk.tar.zst" "lsqb-sf1/social-network-sf1-merged-fk.tar.zst"
-  fetch "https://datasets.ldbcouncil.org/lsqb/social-network-sf1-projected-fk.tar.zst" "lsqb-sf1/social-network-sf1-projected-fk.tar.zst"
+  fetch "https://datasets.ldbcouncil.org/lsqb/social-network-sf1-merged-fk.tar.zst" "lsqb-sf1/social-network-sf1-merged-fk.tar.zst" "" "0d56264a388720addeb30cc6d5cd15f52c22505b87cc6cbff448ae4f30c2615d"
+  fetch "https://datasets.ldbcouncil.org/lsqb/social-network-sf1-projected-fk.tar.zst" "lsqb-sf1/social-network-sf1-projected-fk.tar.zst" "" "a92b8799c9b8077c62fd70aaf8e91f3d5c53cf1b36acd30dddd3fbaea63a9404"
 }
 
 get_ycsb_1m() {
-  fetch "https://github.com/brianfrankcooper/YCSB/archive/refs/tags/0.17.0.tar.gz" "ycsb-1m/0.17.0.tar.gz"
-  fetch "https://github.com/brianfrankcooper/YCSB/releases/download/0.17.0/ycsb-0.17.0.tar.gz" "ycsb-1m/ycsb-0.17.0.tar.gz"
+  fetch "https://github.com/brianfrankcooper/YCSB/archive/refs/tags/0.17.0.tar.gz" "ycsb-1m/0.17.0.tar.gz" "" "5dd1a3d4dd7ac336eadccc83b097c811e142cfe1b23fc278f247054a1892c0e0"
+  fetch "https://github.com/brianfrankcooper/YCSB/releases/download/0.17.0/ycsb-0.17.0.tar.gz" "ycsb-1m/ycsb-0.17.0.tar.gz" "" "d80d8b67c4b1da9c7d9dc0d40cdd9a651f0c0f44e580aea00fb3f86cffb6f5cc"
 }
 
 get_openalex_works() {
-  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0000.jsonl.gz" "openalex-works/small/works_small_0000.jsonl.gz"
-  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0001.jsonl.gz" "openalex-works/small/works_small_0001.jsonl.gz"
-  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0002.jsonl.gz" "openalex-works/small/works_small_0002.jsonl.gz"
-  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0003.jsonl.gz" "openalex-works/small/works_small_0003.jsonl.gz"
-  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0004.jsonl.gz" "openalex-works/small/works_small_0004.jsonl.gz"
-  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0005.jsonl.gz" "openalex-works/small/works_small_0005.jsonl.gz"
-  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0006.jsonl.gz" "openalex-works/small/works_small_0006.jsonl.gz"
-  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0007.jsonl.gz" "openalex-works/small/works_small_0007.jsonl.gz"
-  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0008.jsonl.gz" "openalex-works/small/works_small_0008.jsonl.gz"
-  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0009.jsonl.gz" "openalex-works/small/works_small_0009.jsonl.gz"
-  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/ids/ids_large.txt.gz" "openalex-works/ids/ids_large.txt.gz"
-  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/ids/ids_small.txt.gz" "openalex-works/ids/ids_small.txt.gz"
-  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/ids/pool_ids.tsv.gz" "openalex-works/ids/pool_ids.tsv.gz"
-  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/ids/small_ids.tsv.gz" "openalex-works/ids/small_ids.tsv.gz"
-  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/SHA256SUMS" "openalex-works/SHA256SUMS"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0000.jsonl.gz" "openalex-works/small/works_small_0000.jsonl.gz" "" "8babc31f8bc73c9a911ef06cb91aaa1e337ddfa77ad17ec34923d4d943bf8d38"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0001.jsonl.gz" "openalex-works/small/works_small_0001.jsonl.gz" "" "e24f5d235955281a9d1576c95d430485bf90fde6375dc89ca3db963983bf2990"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0002.jsonl.gz" "openalex-works/small/works_small_0002.jsonl.gz" "" "ad192c18ea59df50c96d6cda592347b154b044358f1aeb8d49d7a62832ddbe91"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0003.jsonl.gz" "openalex-works/small/works_small_0003.jsonl.gz" "" "f073914565af6c4a0150bf9e1ff39d1c4a496a69c3c74cdccb4a8d7f27f1dec2"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0004.jsonl.gz" "openalex-works/small/works_small_0004.jsonl.gz" "" "7dc087a83cef3807b50b7fb620bdf9b103cdfadeec1878eaaa1d1e4cbb677932"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0005.jsonl.gz" "openalex-works/small/works_small_0005.jsonl.gz" "" "48e401add850597cd598ad9a3a9ac109cf9aac48bb91e00271d8c2d23e7ad995"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0006.jsonl.gz" "openalex-works/small/works_small_0006.jsonl.gz" "" "db8019cf91c8326cb7cdda71eb38d85f4fa29d7a3bb40634d95ac20d0ea37d45"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0007.jsonl.gz" "openalex-works/small/works_small_0007.jsonl.gz" "" "ce8162003135238a852b503ffc0840d3230da18e943b3cedb34531286dfe8eff"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0008.jsonl.gz" "openalex-works/small/works_small_0008.jsonl.gz" "" "84922cf8a8bd544b175e9d819b76da8eac13e1f2875f6ee375040db954357f4b"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0009.jsonl.gz" "openalex-works/small/works_small_0009.jsonl.gz" "" "99b3ac831fdc5024039987da3e499b9265db767e5f5a623d8ffba95e360f4f05"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/ids/ids_large.txt.gz" "openalex-works/ids/ids_large.txt.gz" "" "33d693058edda3a228caec5b93cfabc24cadfead8732c5ab5cd0cb18bba4e678"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/ids/ids_small.txt.gz" "openalex-works/ids/ids_small.txt.gz" "" "92a439ccf0d4fa0bc7f39a0250633657828d3c82b60053d48aa2b19c5cbc2ed3"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/ids/pool_ids.tsv.gz" "openalex-works/ids/pool_ids.tsv.gz" "" "5e98d7a92ef0f14191d5b2ba67307ea7a81c0a9c64d1674d98eef4f43f917a38"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/ids/small_ids.tsv.gz" "openalex-works/ids/small_ids.tsv.gz" "" "a5c05e64f705796b2a552eaf6ff7d3e980831efb7bc30e8fa55e2e80ac37cda8"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/SHA256SUMS" "openalex-works/SHA256SUMS" "" "5fe8490f5eaa668815f1916b3520a2331afff12bd87ac7b65072a1fe6a618379"
 }
 
 get_beir_nq() {
-  fetch "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/nq.zip" "beir-nq/nq.zip"
+  fetch "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/nq.zip" "beir-nq/nq.zip" "" "2553bf7bfbab47b1436ca00a34bce57320e18e611fd00999a2a3a1b4714be752"
 }
 
 ids="wiki-cohere-768 caselaw-1536 ldbc-snb-sf1 lsqb-sf1 ycsb-1m openalex-works beir-nq"

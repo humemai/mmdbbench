@@ -33,6 +33,7 @@ import bounded_class as bc  # noqa: E402
 import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
+import arango_common  # noqa: E402
 from document_engine_arangodb import ARANGO_IMAGE, PASSWORD, SYNTAX_ERRORS, cpu_count  # noqa: E402
 
 DBNAME = "graph"
@@ -141,6 +142,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
             "arangod",
             "--server.options-api",
             "admin",
+            *arango_common.pool_flags(tl.cores_of(self.cpus)),
         )
         port = int(_sh("docker", "port", cname, "8529/tcp").stdout.split(":")[-1].strip())
         from arango import ArangoClient
@@ -275,6 +277,8 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         try:
             opts = self.sysdb.options() if hasattr(self.sysdb, "options") else {}
             out["rocksdb.sync-interval"] = opts.get("rocksdb.sync-interval")
+            out["server.maximal-threads"] = opts.get("server.maximal-threads")
+            out["server.io-threads"] = opts.get("server.io-threads")
         except Exception as e:  # noqa: BLE001
             out["rocksdb.sync-interval"] = f"unreadable: {type(e).__name__}"
         return out

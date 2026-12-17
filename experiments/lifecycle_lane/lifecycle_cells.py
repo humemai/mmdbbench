@@ -25,6 +25,7 @@ import lifecycle_oracle as oracle  # noqa: E402
 import lifecycle_served as served_mod  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_engines as tl  # noqa: E402
+import hostjob  # noqa: E402
 
 HARNESS = "lifecycle_lane/1"
 LANE = "lifecycle"
@@ -96,6 +97,7 @@ def base_row(engine_key, klass):
         "lane": LANE,
         "backend": engine_key,
         "durability_class": klass,
+        **hostjob.cell_fields(),  # the cell's cores and CPU quota (mmdbbench#754)
         "engine_kind": "test double" if cls.double else "engine",
         "class_flag": engines.class_flag(engine_key, klass),
         "vector": "present" if cls.has_vector else f"does not apply ({cls.vector_note})",
@@ -499,6 +501,9 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
     workload, klass = cell["workload"], cell["durability_class"]
     key = eng.name
     base = base_row(key, klass)
+    emit = hostjob.emit_with_cell_fields(
+        emit, None
+    )  # top-level rows carry the cell fields like base_row (mmdbbench#754)
 
     def body(row, on_cap):
         row["exec_t0"] = time.time()

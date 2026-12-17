@@ -16,6 +16,25 @@ def cell_cores():
     return max(1, len(os.sched_getaffinity(0)))
 
 
+def cell_fields(cpus=None):
+    """What a row says about its cell's CPU signals (mmdbbench#754): the cores of the cell and the CPU quota that equals them
+    (`CPUQuota=<cores>00%` on the scope, `docker --cpus`). `cpus` is the cell's cpu list; None reads the affinity of this process."""
+    n = cores_of(cpus) if cpus else cell_cores()
+    return {"cell_cores": n, "cell_cpu_quota_pct": n * 100}
+
+
+def emit_with_cell_fields(emit, cpus):
+    """`emit` with the cell's cores and quota added to every row it receives (a lane's `execute(..., claim_cpus, emit)`)."""
+    fields = cell_fields(cpus)
+
+    def wrapped(row, *a, **k):
+        for key, v in fields.items():
+            row.setdefault(key, v)
+        return emit(row, *a, **k)
+
+    return wrapped
+
+
 def cores_of(cpus):
     """How many cores a cpu list names: "0-1" is 2, "0-3,8" is 5, "14,15" is 2. A cell's CPU quota (`CPUQuota=`, `docker --cpus`) is this
     number of cores, the one signal every engine reads the same way (cgroup quota), next to the pin that places the cell."""

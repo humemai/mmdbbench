@@ -57,6 +57,7 @@ for p_ in (HERE, TL):
 
 import document_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
+import arango_common  # noqa: E402
 
 # arangodb:3.12.14 by digest: the tag can move, the digest cannot (COMPARATORS.md, runner.py "arangodb_tpc").
 ARANGO_IMAGE = os.environ.get(
@@ -148,6 +149,7 @@ class DocArango(tl.Engine):
             "arangod",
             "--server.options-api",
             "admin",
+            *arango_common.pool_flags(tl.cores_of(self.cpus)),
             *flags,
         ]
         r = subprocess.run(args, capture_output=True, text=True)
@@ -342,7 +344,14 @@ class DocArango(tl.Engine):
             "waitForSync": bool(self.col.properties().get("sync")),
             "rocksdb.sync-interval": o.get("rocksdb.sync-interval"),
         }
-        for k in ("rocksdb.block-cache-size", "rocksdb.total-write-buffer-size", "cache.size", "ttl.frequency"):
+        for k in (
+            "rocksdb.block-cache-size",
+            "rocksdb.total-write-buffer-size",
+            "cache.size",
+            "ttl.frequency",
+            "server.maximal-threads",
+            "server.io-threads",
+        ):
             out[k] = o.get(k)
         return out
 

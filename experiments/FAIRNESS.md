@@ -57,7 +57,45 @@ Fitting the pool is resource fitting, the first of the four sanctioned override 
 | CrateDB | `sys.nodes`: `os_info['available_processors']` reads the `processors` setting, which defaults to the host's CPU count (the vendor's `node.rst`: "by default ... the available processors on the system"); with `-Cprocessors={ncpu}` a 12-CPU cell reports 12 (probed 2026-10-23: 6 under a 6-CPU cpuset) | **host default**; fitted (`cratedb_processors`; heap `cratedb_heap_max_mib`, F3d) |
 | PostgreSQL (every arm: AGE, `postgres_tuned`, `timescaledb`, `pgvector_dense`, `pgvector_sparse`, `postgres_ts`) | `SHOW` under an 8-CPU cpuset and a 16 GiB cap: `max_parallel_workers_per_gather` 2 and `work_mem` 4MB, fixed defaults rather than host-sized ones, so not F6's bug as stated; but every other engine's pools reach the cell's cores and cap, and these reach 3 of 12 cores and spill rather than use the cap. Same-run A/B, defaults against fitted (`BENCH_PG_FIT=off`), answers identical in every pair: LSQB q2 on AGE 1.8x faster fitted, TPC-H Q1 on `postgres_tuned` 1.47x, `work_mem` fitted from the cap cut temp-file spill from 42 GB to 0.7 GB per analytics pass; TimescaleDB and pgvector search unchanged within run noise | **fixed default**; fitted through `runner.PG_FIT_CMD` on every PostgreSQL arm except `postgres`, the defaults arm by design (`pg_*` fields, or `server_cmd` on the cross-model rows). `BENCH_PG_FIT=off` exists for the A/B only |
 
-The comparators this audit did not cover (MongoDB, QuestDB, SurrealDB, SQLite, and ArangoDB) are not yet audited, and memory pools have been checked for a host-sized default only where one was found (Memgraph's memory limit and LadybugDB's buffer pool, BUGS F160); CAMPAIGN.md section 7, item 20 carries both.
+**Audit under pin plus quota (2026-12-17, mini, i9-12900HK with 20 CPUs).** Every served engine started as a cell starts it: the lane's pinned image and server flags, `--cpuset-cpus 10-11 --cpus 2 --memory 4g`; every embedded engine in a container of the harness image with the same pin and quota; one engine at a time, idle for 10 seconds, then a few light queries. `threads` is the cgroup's `pids.current` (it counts threads) for a served engine and `/proc/self/status` for an embedded one. The pool column is what the engine itself reports (its own query, its JVM's `-XshowSettings:system`, its option listing). Rows marked `harness` add the pool setting the harness applies; `default` rows do not. Script `experiments/audit_cell_cores.py`, raw rows `experiments/results/audit_cell_cores_20261217.jsonl`, this table generated from them with `audit_cell_cores.py table`.
+
+| engine | variant | version | threads idle | threads under load | pool the engine reports |
+|---|---|---|---|---|---|
+| arcadedb-server | default |  | 40 | 45 | jvm Effective CPU Count: 2 |
+| neo4j | default | "5" | 66 | 73 | jvm Effective CPU Count: 2 |
+| memgraph | default | 3.14.0 | 45 | 45 | bolt_num_workers 20; storage_recovery_thread_count 20; storage_snapshot_thread_count 20 |
+| memgraph | harness | 3.14.0 | 27 | 27 | bolt_num_workers 2; storage_recovery_thread_count 2; storage_snapshot_thread_count 2 |
+| falkordb | default | 4.20.6 | 11 | 11 | THREAD_COUNT 2; OMP_THREAD_COUNT 2 |
+| falkordb | harness | 4.20.6 | 11 | 11 | THREAD_COUNT 2; OMP_THREAD_COUNT 2 |
+| cratedb | default | 6.4.7 | 35 | 41 | available_processors 2 |
+| cratedb | harness | 6.4.7 | 35 | 42 | available_processors 2 |
+| postgresql | default | 19.0 (Debian 19.0-2.pgdg13+1) | 8 | 8 | max_worker_processes 8; max_parallel_workers 8; max_parallel_workers_per_gather 2 |
+| timescaledb | default | 18.6 | 11 | 11 | max_worker_processes 21; max_parallel_workers 2; max_parallel_workers_per_gather 1 |
+| pgvector | default | 19.0 (Debian 19.0-1.pgdg12+1) | 8 | 8 | max_worker_processes 8; max_parallel_workers 8; max_parallel_workers_per_gather 2 |
+| surrealdb | default | surrealdb-3.2.6+20261018.c63e805 | 29 | 29 | none reported |
+| mongodb | default | 9.0.8 | 72 | 72 | numCores 20; numCoresAvailableToProcess 2 |
+| questdb | default |  | 39 | 39 | shared.network.worker.count 2; shared.worker.count 2; shared.query.worker.count 2; shared.write.worker.count 2 |
+| arangodb | default | 3.12.14 | 127 | 127 | server.io-threads 5; server.maintenance-slow-threads 3; server.maintenance-threads 6; server.maximal-threads 40; server.minimal-threads 4 |
+| redis | default | 8.12.0 | 6 | 6 | io-threads 1 |
+| redis | harness | 8.12.0 | 7 | 7 | io-threads 2 |
+| qdrant | default | 1.20.2 | 16 | 21 | none reported |
+| elasticsearch | default | 9.5.4 | 95 | 97 | available_processors 2; allocated_processors 2 |
+| duckdb | default | 2.0.1 | 10 | 10 | threads 2; os.cpu_count 20; affinity 2 |
+| sqlite | default | 3.46.1 | 1 | 1 | compile_threadsafe [['THREADSAFE=1']]; os.cpu_count 20; affinity 2 |
+| ladybugdb | default | 0.22.3 | 21 | 21 | threads ['20']; os.cpu_count 20; affinity 2 |
+| lancedb | default | 0.39.0 | 7 | 10 | os.cpu_count 20; affinity 2 |
+| chroma | default | 1.5.9 | 7 | 9 | os.cpu_count 20; affinity 2 |
+| arcadedb-embedded-jvm | default | arcadedb-jvm 26.11.1 | 23 | 23 | jvm Effective CPU Count: 2; os.cpu_count 20; affinity 2 |
+| arcadedb-embedded-native | default | arcadedb 26.11.1 | 6 | 6 | jvm no JVM (native build); os.cpu_count 20; affinity 2 |
+| humemdb | default | 0.2.0 | 1 | 1 | os.cpu_count 20; affinity 2 |
+| ladybugdb | harness | 0.22.3 | 3 | 3 | threads ['2']; os.cpu_count 20; affinity 2 |
+| arangodb | harness | 3.12.14 | 123 | 123 | server.io-threads 1; server.maintenance-slow-threads 3; server.maintenance-threads 6; server.maximal-threads 32; server.minimal-threads 4 |
+
+What the table says, as settings and not as judgements. The JVM engines (ArcadeDB server and embedded, Neo4j, Elasticsearch, CrateDB) report 2 processors under pin plus quota. FalkorDB 4.20.6, PostgreSQL, MongoDB (`numCoresAvailableToProcess` 2, `numCores` 20), QuestDB and DuckDB (`threads` 2, read from the quota; with the pin alone it read the host's count, measured in #754) report cell-sized pools or fixed defaults. Three engines still size a pool from the host: Memgraph (`bolt_num_workers`, `storage_snapshot_thread_count` and `storage_recovery_thread_count` 20), LadybugDB (`threads` 20), and ArangoDB (`server.maximal-threads` 40 and `server.io-threads` 5, the vendor's formulas `max(32, 2 x cores)` and `max(1, cores / 4)` on the host's 20). Each is set from the cell's cores: Memgraph's three flags on every lane that starts it (the graph and cross-model lanes set none before this audit, the runner's arms set the first two; all three now), LadybugDB's `max_num_threads` (already fitted on every lane), ArangoDB's two flags through `arango_common.pool_flags` (the vendor's formulas on the cell's cores: 32 and 1 on a 2-core cell; the thread count moves from 127 to 123 because most of its threads are fixed maintenance and search pools), each read back onto the row. TimescaleDB's image tunes `max_worker_processes` at 21 on this host; the PostgreSQL fit (`PG_FIT_CMD`) overrides it on every PostgreSQL arm. SurrealDB, Qdrant, LanceDB, Chroma, HumemDB and SQLite report no pool setting; their thread counts are in the table. Not measured: Milvus (its pinned image is not on the host and a cell needs its etcd and MinIO beside it; the Go runtime reads the affinity, see the Milvus row above). DuckDB's `threads` is also set explicitly from the cell's cores on every lane (above). The LadybugDB row was measured on the harness image's 0.22.3; `build_images.sh` pins 0.23.1, and the image on this host predates that pin.
+
+Every result row now carries `cell_cores` and `cell_cpu_quota_pct` (`hostjob.cell_fields`, stamped by every lane's `execute` and by the lifecycle and vector lanes' base rows), so a row says the quota its cell ran under.
+
+Memory pools have been checked for a host-sized default only where one was found (Memgraph's memory limit and LadybugDB's buffer pool, BUGS F160); CAMPAIGN.md section 7, item 20 carries that.
 
 Two ways to get this audit wrong, both nearly recorded. Total OS thread count is not pool sizing: a JVM server runs dozens of threads irrespective of cpuset, so the question for a JVM is `availableProcessors()` and the named pool settings. And running `nproc` inside a container answers about the container, not about the engine: ask the engine's own metrics.
 

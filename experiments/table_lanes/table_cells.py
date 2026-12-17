@@ -17,6 +17,7 @@ import time
 import table_core as core
 import table_engines as engines  # puts experiments/ on sys.path
 import table_tpch as tpch
+import hostjob  # noqa: E402
 
 import bounded_class as bc  # noqa: E402
 
@@ -639,6 +640,7 @@ def run_oltp(eng, cell, ws, row):
 
 def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir, claim_cpus, emit):
     """Run one table cell once. `emit(row)` receives the finished row (also called by the watchdog with an over-cap row)."""
+    emit = hostjob.emit_with_cell_fields(emit, None)  # the cell's cores and CPU quota on every row (mmdbbench#754)
 
     def body(row, on_cap):
         if cell["lane"] == LANE_OLAP:
@@ -677,6 +679,7 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
             "ts_utc": core.now_utc(),
             "durability_class": cell["durability_class"],
             "pid": os.getpid(),
+            **hostjob.cell_fields(),  # the child's own affinity, also on the over-cap row the driver completes (mmdbbench#754)
         }
     )
     cell_class = cell["durability_class"]

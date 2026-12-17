@@ -1,7 +1,7 @@
 """The page's statement of itself: which ArcadeDB release its rows are, and what the 26.12.1 rerun does to them (mmdbbench#173).
 
 `page_status.json` is the one place that says it. The exporter (export_web.main) and the restate step (restate_web_page.py) read it and write
-the payload's `status` field, which the MMDBBench page renders at the top of its results: a stamp line (instrument, engine release, the date the
+the payload's `status` field, which the MMDBBench page renders at the top of its results: a stamp line (run name, instrument, engine release, the date the
 data was generated) and the status sentences. The sentences are built here from the fields, so changing the page on a rerun day is a change of one
 line of the JSON (`rerun_state`, then `small_release` when the 26.12.1 small rows have landed) and no change of code.
 
@@ -25,6 +25,7 @@ HERE = Path(__file__).resolve().parent
 STATUS_FILE = HERE / "page_status.json"
 STATES = ("scheduled", "running", "landed")
 FIELDS = (
+    "run",
     "instrument",
     "instrument_month",
     "small_release",
@@ -36,6 +37,9 @@ FIELDS = (
     "large_run_year",
     "large_run_host",
 )
+_RUN = re.compile(
+    r"^\d{2}\.(0[1-9]|1[0-2])(\.\d+)?$"
+)  # YY.MM, or YY.MM.N for a second run in one month (mmdbbench#254)
 _RELEASE = re.compile(r"^\d{2}\.\d{1,2}\.\d+$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -55,6 +59,10 @@ def load(path: Path | str | None = None) -> dict:
     if extra or missing:
         raise SystemExit(
             f"{path.name}: unknown field(s) {extra}, missing field(s) {missing}; the fields are {', '.join(FIELDS)}"
+        )
+    if not _RUN.match(data["run"]):
+        raise SystemExit(
+            f"{path.name}: run {data['run']!r} is not a run name such as 26.12 (YY.MM, or YY.MM.N for a second run in one month)"
         )
     for f in ("small_release", "large_release", "final_release"):
         if not _RELEASE.match(data[f]):
@@ -101,11 +109,12 @@ def block(s: dict, generated_on: str) -> dict:
     else:
         engine = f"ArcadeDB {s['small_release']} (small) and {s['large_release']} (large)"
     return {
-        "stamp": f"Instrument {s['instrument']} · {engine} · generated {generated_on}",
+        "stamp": f"Run {s['run']} · Instrument {s['instrument']} · {engine} · generated {generated_on}",
         "lines": [
             f"{_rows_sentence(s)} {_rerun_sentence(s)} The large sizes keep their {s['large_release']} rows until {s['large_run_year']}.",
             "Each table lists the engine version of every build behind its rows, and says which ArcadeDB release its small rows and its large rows are.",
         ],
+        "run": s["run"],
         "small_release": s["small_release"],
         "large_release": s["large_release"],
         "rerun_state": s["rerun_state"],

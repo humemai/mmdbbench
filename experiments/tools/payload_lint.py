@@ -16,6 +16,8 @@ ERRORS
   pending       a table id both printed and listed as pending, or a pending table with no sentence
 
 STRICT RULES (an error on a payload the exporter wrote; a warning on a restated payload, see below)
+  run-name      a payload whose `status.run` is missing or not a run name (`26.12`: YY.MM, or YY.MM.N for a second run in one month), and a table
+                entry whose own `run` differs from the payload's (humemai/mmdbbench#254: runs are named YY.MM, one address each)
   budget-form   a time budget not written `2.035 h`, `30 min`, `300 s`: `2.035 hour`, `>30m`, `>2h`. The exporter writes the new forms since #197.
 
 A RESTATED payload (it has a `restated` field: restate_web_page.py applied the exporter's later statements to the payload of the last landing) predates
@@ -34,13 +36,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 DEFAULT = HERE.parent / "results" / "web_benchmarks.json"
 STRICT = frozenset(
-    {"budget-form"}
+    {"budget-form", "run-name"}
 )  # rule names that fail the run even without --strict, unless the payload is a restated one (LEGACY_OK)
 
 LEGACY_OK = frozenset(
-    {"budget-form"}
+    {"budget-form", "run-name"}
 )  # strict rules that stay warnings on a payload with a `restated` field: it predates the rule
 
+RUN_NAME = re.compile(r"^\d{2}\.(0[1-9]|1[0-2])(\.\d+)?$")
 PLACEHOLDER = re.compile(
     r"\b(TODO|TBD|FIXME|undefined|NaN|null|None)\b|\{[A-Za-z_][A-Za-z0-9_]*\}|<[A-Za-z_][A-Za-z0-9_-]*>"
 )
@@ -91,6 +94,15 @@ def lint(payload: dict) -> list:
         for pattern, fix in BUDGET_FORMS:
             for m in pattern.finditer(text):
                 add("warning", "budget-form", path, f"`{m.group(0)}`: {fix}")
+    status = payload.get("status")
+    run = status.get("run") if isinstance(status, dict) else None
+    if not (isinstance(run, str) and RUN_NAME.match(run)):
+        add(
+            "warning",
+            "run-name",
+            "status/run",
+            f"the payload names no run (found {run!r}): `status.run` must be `YY.MM` or `YY.MM.N`, such as `26.12`",
+        )
     tables = payload.get("tables") or []
     pending = payload.get("pending_tables") or {}
     ids = [t.get("id") for t in tables]
@@ -118,6 +130,13 @@ def lint(payload: dict) -> list:
                     add("error", "label", where, f"the title or dataset names {sf}, but no size label does: {labels}")
         by_backend, deployments, kinds = {}, {}, {}
         for e in t.get("entries") or []:
+            if isinstance(run, str) and e.get("run") not in (None, run):
+                add(
+                    "warning",
+                    "run-name",
+                    f"{where}/{e.get('backend')}",
+                    f"the entry is run {e.get('run')!r}, the payload is run {run!r}",
+                )
             by_backend.setdefault(e.get("backend"), []).append(e)
             deployments.setdefault(e.get("backend"), set()).add(e.get("deployment"))
             for key, m in (e.get("metrics") or {}).items():

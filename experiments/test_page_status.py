@@ -162,7 +162,9 @@ def test_the_status_reads_as_worded_and_changes_with_one_line():
         "it starts on 2026-12-03, after the release on 2026-12-02, and the rows of the ArcadeDB arms update then. "
         "The large sizes keep their 26.11.1 rows until 2027."
     ), scheduled["lines"][0]
-    assert scheduled["stamp"] == "Instrument 2026-11 · ArcadeDB 26.11.1 · generated 2026-11-25", scheduled["stamp"]
+    assert scheduled["stamp"] == "Run 26.12 · Instrument 2026-11 · ArcadeDB 26.11.1 · generated 2026-11-25", scheduled[
+        "stamp"
+    ]
     running = PS.block(_status(rerun_state="running"), DAY)["lines"][0]
     assert (
         "it started on 2026-12-03" in running and "update as each lane lands" in running and "starts on" not in running
@@ -172,7 +174,8 @@ def test_the_status_reads_as_worded_and_changes_with_one_line():
         "The small rows are ArcadeDB 26.12.1 and the large rows are ArcadeDB 26.11.1"
     ), landed["lines"][0]
     assert (
-        landed["stamp"] == "Instrument 2026-11 · ArcadeDB 26.12.1 (small) and 26.11.1 (large) · generated 2026-11-25"
+        landed["stamp"]
+        == "Run 26.12 · Instrument 2026-11 · ArcadeDB 26.12.1 (small) and 26.11.1 (large) · generated 2026-11-25"
     ), landed["stamp"]
     for text in scheduled["lines"] + running.split(". ") + landed["lines"]:
         assert "—" not in text and "dev" not in text.lower().split(), text  # no em dash; the sizes are small and large

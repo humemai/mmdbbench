@@ -24688,11 +24688,12 @@
     "note": "the exporter's statements applied to the payload of the last landing; no row or cell changed; the next full export replaces this"
   },
   "status": {
-    "stamp": "Instrument 2026-11 \u00b7 ArcadeDB 26.11.1 \u00b7 generated 2026-11-25",
+    "stamp": "Run 26.12 \u00b7 Instrument 2026-11 \u00b7 ArcadeDB 26.11.1 \u00b7 generated 2026-11-25",
     "lines": [
       "These rows are ArcadeDB 26.11.1 (the November 2026 instrument). The final numbers are the 26.12.1 rerun at the small size of every lane: it starts on 2026-12-03, after the release on 2026-12-02, and the rows of the ArcadeDB arms update then. The large sizes keep their 26.11.1 rows until 2027.",
       "Each table lists the engine version of every build behind its rows, and says which ArcadeDB release its small rows and its large rows are."
     ],
+    "run": "26.12",
     "small_release": "26.11.1",
     "large_release": "26.11.1",
     "rerun_state": "scheduled"

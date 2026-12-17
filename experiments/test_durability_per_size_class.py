@@ -204,7 +204,7 @@ def test_the_cross_model_transaction_keeps_one_entry_per_catalog_size_and_names_
         ("crossmodel_txn_500k", "large"),
     ], entries
     assert [e["version_name"] for e in entries] == [f"arcadedb {NEW} · {NEW_SHA}", f"arcadedb {OLD} · {OLD_SHA}"]
-    assert entries[0]["scale_label"] == "Small: one transaction across three models (cross-model, 50k products)", (
+    assert entries[0]["scale_label"] == "Small: vector search, graph hop, and record update (cross-model, 50k products)", (
         entries[0]["scale_label"]
     )
 

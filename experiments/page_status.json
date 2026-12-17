@@ -7,7 +7,7 @@
   "final_release": "26.12.1",
   "release_date": "2026-12-02",
   "rerun_start": "2026-12-03",
-  "rerun_state": "scheduled",
+  "rerun_state": "running",
   "large_run_year": "2027",
   "large_run_host": "the new host"
 }

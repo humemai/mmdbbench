@@ -359,7 +359,7 @@ def test_the_e4_sentence_names_the_engine_as_the_page_does_and_page_check_passes
         table = EW._e4_table()
     sentence = next(c for c in table["conditions"] if "One engine build" in c)
     assert (
-        f"One engine build (ArcadeDB 26.12.1 · {NEW}) in all three deployments, 15 repetitions after 3 warmup"
+        f"One engine build (ArcadeDB 26.12.1 · {NEW}) in all three deployments, 15 timed repetitions after 3 warmup in each run"
         in sentence
     ), sentence
     values = {v for rec in EW._GENERATED if rec["text"] == sentence for v in rec["values"]}

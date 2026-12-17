@@ -158,8 +158,8 @@ def test_the_file_is_checked_on_load():
 def test_the_status_reads_as_worded_and_changes_with_one_line():
     scheduled = PS.block(_status(), DAY)
     assert scheduled["lines"][0] == (
-        "These rows are ArcadeDB 26.11.1 (the November 2026 instrument). The final numbers are the 26.12.1 rerun at the small size of every lane: "
-        "it starts on 2026-12-03, after the release on 2026-12-02, and the rows of the ArcadeDB arms update then. "
+        "These rows are ArcadeDB 26.11.1 (the November 2026 instrument). The final numbers are the 26.12.1 rerun at the small size of every lane, "
+        "which follows the release on 2026-12-02; the rows of the ArcadeDB arms update as each lane lands. "
         "The large sizes keep their 26.11.1 rows until 2027."
     ), scheduled["lines"][0]
     assert scheduled["stamp"] == "Run 26.12 · Instrument 2026-11 · ArcadeDB 26.11.1 · generated 2026-11-25", scheduled[
@@ -167,7 +167,11 @@ def test_the_status_reads_as_worded_and_changes_with_one_line():
     ]
     running = PS.block(_status(rerun_state="running"), DAY)["lines"][0]
     assert (
-        "it started on 2026-12-03" in running and "update as each lane lands" in running and "starts on" not in running
+        "which is under way after the release on 2026-12-02" in running
+        and "update as each lane lands" in running
+        and "2026-12-03" not in running
+        and "starts on" not in scheduled["lines"][0]
+        and "2026-12-03" not in scheduled["lines"][0]
     ), running
     landed = PS.block(_status(rerun_state="landed", small_release="26.12.1"), DAY)
     assert landed["lines"][0].startswith(

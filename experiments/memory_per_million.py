@@ -136,24 +136,26 @@ def _peak(entry):
 
 
 def second_size_engines(table):
-    """(engines with a peak memory reading at a second size, engines with a small-size reading and none at a second size), by label, in the
-    order the table prints them.
+    """(engines with a peak memory reading at a second size, every other engine of the table), by label, in the order the table prints them.
 
     A slope needs two sizes of the same engine, so it is read per engine, from the finished payload: the entries that carry a peak memory
     number (a censored entry carries a mark and no number), over the sizes the table prints. The second size may be any other size of the
-    table: the large size of the pair or an extra size."""
-    sizes_of, small, order = {}, [], []
+    table: the large size of the pair or an extra size. The second list is every engine the table prints that has no slope, whether its
+    small-size run gave a reading and its large one did not, or the other way round, or its small-size cell is censored (a mark, no number)."""
+    sizes_of, small, order, printed = {}, [], [], []
     for e in table.get("entries") or []:
+        label = e.get("backend")
+        if label not in printed:
+            printed.append(label)
         if e.get("outcome") or _peak(e) is None:
             continue
-        label = e.get("backend")
         sizes_of.setdefault(label, set()).add(str(e.get("size_id") or e.get("scale")))
         if label not in order:
             order.append(label)
         if e.get("size_class") == "small" and label not in small:
             small.append(label)
     both = [label for label in order if len(sizes_of[label]) >= 2 and label in small]
-    only = [label for label in small if len(sizes_of[label]) < 2]
+    only = [label for label in printed if label not in both]
     return both, only
 
 

@@ -52,6 +52,9 @@ public class CrashStudy {
     case "firstquery":
       System.exit(firstQuery(a[1]));
       break;
+    case "selftest":
+      System.exit(selftest());
+      break;
     case "verify":
       System.exit(verify(a[1], a[2], Integer.parseInt(a[3]), a[4]));
       break;
@@ -404,7 +407,7 @@ public class CrashStudy {
           phantomRb.add(id);
         else if (inRanges(ii, id)) {
           durableUnacked++;
-          if (e.getValue() == null || maxDiff(e.getValue(), Common.vec(id, 0)) >= 1e-5)
+          if (e.getValue() == null || e.getValue().length != Common.DIM || !(maxDiff(e.getValue(), Common.vec(id, 0)) < 1e-5))
             badVec.add(id);
           else
             rowVer.put(id, 0);
@@ -565,11 +568,37 @@ public class CrashStudy {
     }
   }
 
+  /** Largest absolute component difference; +Infinity when any component of either vector is NaN or infinite (Math.max would propagate NaN, and a NaN compares false against every tolerance). */
   static double maxDiff(final float[] a, final float[] b) {
     double m = 0;
-    for (int i = 0; i < a.length; i++)
-      m = Math.max(m, Math.abs(a[i] - b[i]));
+    for (int i = 0; i < a.length; i++) {
+      if (!Float.isFinite(a[i]) || !Float.isFinite(b[i]))
+        return Double.POSITIVE_INFINITY;
+      m = Math.max(m, Math.abs((double) a[i] - b[i]));
+    }
     return m;
+  }
+
+  /** Self test of the vector comparison (humemai/mmdbbench#765): a NaN or infinite component is never "intact". Exit 0 when all cases hold. */
+  static int selftest() {
+    final float[] exp = Common.vec(7, 0);
+    final float[] ok = exp.clone(), nan = exp.clone(), pinf = exp.clone(), ninf = exp.clone(), off = exp.clone();
+    nan[3] = Float.NaN;
+    pinf[5] = Float.POSITIVE_INFINITY;
+    ninf[0] = Float.NEGATIVE_INFINITY;
+    off[1] += 1e-3f;
+    int bad = 0;
+    bad += check("identical vector is intact", maxDiff(ok, exp) < 1e-5);
+    bad += check("NaN component is not intact", !(maxDiff(nan, exp) < 1e-5) && maxDiff(nan, exp) >= 1e-5);
+    bad += check("+Inf component is not intact", !(maxDiff(pinf, exp) < 1e-5) && maxDiff(pinf, exp) >= 1e-5);
+    bad += check("-Inf component is not intact", !(maxDiff(ninf, exp) < 1e-5) && maxDiff(ninf, exp) >= 1e-5);
+    bad += check("finite difference above the tolerance is not intact", !(maxDiff(off, exp) < 1e-5));
+    return bad == 0 ? 0 : 1;
+  }
+
+  static int check(final String what, final boolean ok) {
+    System.out.println((ok ? "PASS " : "FAIL ") + what);
+    return ok ? 0 : 1;
   }
 
   // ------------------------------------------------------------------------------------------------ driver

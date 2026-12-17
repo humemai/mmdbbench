@@ -97,3 +97,23 @@ def test_the_declared_absences_of_a_censored_or_failed_dense_cell_carry_the_arm_
     assert appends and all("_dense_arm_label" in ast.get_source_segment(src, c) for c in appends), (
         "the declaration label is not the arm table's for the dense lane"
     )
+
+
+def test_a1_counts_a_timed_out_cell_as_answered():
+    """A cell marked timed_out records what the run did, so A1 does not call it blank (humemai/humem.ai#232)."""
+    import page_check as PC
+
+    table = {
+        "columns": [op for op in PC.OPERATION_MANIFEST["l2olap"]],
+        "entries": [
+            {
+                "backend": "E",
+                "metrics": {
+                    op: {"timed_out": True, "budget_s": 300.0, "n": 3} for op in PC.OPERATION_MANIFEST["l2olap"]
+                },
+            }
+        ],
+        "declared_absences": [],
+    }
+    _expected, _present, _declared, _undeclared, bad = PC._coverage_a1({"l2olap": table})
+    assert bad == 0

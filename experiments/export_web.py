@@ -47,6 +47,7 @@ RESULTS = _PI.results_dir()
 
 from runner import BACKENDS, MEM_BY_SCALE, HEAP_BY_SCALE  # noqa: E402  (path set above)
 import bench_common  # noqa: E402
+import timed_out as _TO  # noqa: E402
 import arm_identity as _AI  # noqa: E402
 import size_classes as _SC  # noqa: E402
 import page_status as _PS  # noqa: E402  (the page's statement of its own engine release and rerun, humemai/mmdbbench#173)
@@ -3128,13 +3129,29 @@ def _beam_metrics():
     return cols
 
 
+def _arm_key(e):
+    """The key of an arm's campaign cell: its backend AND its build. The two ArcadeDB builds share one backend key, so a dict keyed by the
+    backend alone keeps the later build's cell for both, and the other build's entry then carries values it never measured."""
+    return (e["backend_key"], e.get("build") or None)
+
+
+def _carry_mutate(overlay_entries, campaign_by_key, cols):
+    """The insert and delete columns live on the campaign cell, not in the multipass overlay. An overlay entry takes them from the campaign
+    cell of its own arm and build, and keeps its own value where it has one."""
+    for e in overlay_entries:
+        src = (campaign_by_key.get(_arm_key(e)) or {}).get("metrics", {})
+        for col in cols:
+            if col in src and col not in e["metrics"]:
+                e["metrics"][col] = src[col]
+
+
 def _carry_beam(overlay_entries, campaign_by_key):
     """The matched-recall columns and the recall-latency curve live on the campaign cell, not in the multipass overlay,
     whose files carry only the query passes. An overlay entry that replaces a campaign entry keeps them, the way it keeps
     peak memory and disk; an overlay entry has its own value where it has one."""
     cols = [label for _f, label in _beam_metrics()]
     for e in overlay_entries:
-        camp = campaign_by_key.get(e["backend_key"]) or {}
+        camp = campaign_by_key.get(_arm_key(e)) or {}
         for col in cols:
             if col in (camp.get("metrics") or {}) and col not in e["metrics"]:
                 e["metrics"][col] = camp["metrics"][col]
@@ -10172,6 +10189,7 @@ def main() -> int:
                     src = [r for r in rs if r.get("workload") == "oltp"] or rs
                 got = _agg(src, field)
                 if got is not None:
+                    got = _TO.timed_out_cell(src, field) or got
                     entry["metrics"][label] = got
             if lane == "l3d":
                 _beam_extras(entry, rs)
@@ -10215,7 +10233,7 @@ def main() -> int:
             # precision family of their own, so they stay beside the overlay's arms.
             _mp = _dense_overlay_entries("deep10m")
             if _mp:
-                _campaign_deep = {e["backend_key"]: e for e in entries if e["scale"] == "deep10m"}
+                _campaign_deep = {_arm_key(e): e for e in entries if e["scale"] == "deep10m"}
                 _carry_beam(_mp, _campaign_deep)
                 entries = [
                     e for e in entries if e["scale"] != "deep10m" or e["backend_key"] in bench_common.DENSE_PQ_ARMS
@@ -10239,15 +10257,11 @@ def main() -> int:
                 # the way peak memory and disk already are: from the campaign
                 # cell of the same arm at the same size. An overlay row keeps
                 # its own value where it has one.
-                _campaign_small = {e["backend_key"]: e for e in entries if e["scale"] == "small"}
+                _campaign_small = {_arm_key(e): e for e in entries if e["scale"] == "small"}
                 _mutate_cols = [
                     lbl for fld, lbl in OCT_TABLE_METRICS["l3d"] if isinstance(fld, str) and fld.startswith("mutate_")
                 ]
-                for _e in _mps:
-                    _src = (_campaign_small.get(_e["backend_key"]) or {}).get("metrics", {})
-                    for _col in _mutate_cols:
-                        if _col in _src and _col not in _e["metrics"]:
-                            _e["metrics"][_col] = _src[_col]
+                _carry_mutate(_mps, _campaign_small, _mutate_cols)
                 _carry_beam(_mps, _campaign_small)
                 entries = [
                     e for e in entries if e["scale"] != "small" or e["backend_key"] in bench_common.DENSE_PQ_ARMS

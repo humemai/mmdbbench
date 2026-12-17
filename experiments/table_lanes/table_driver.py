@@ -394,13 +394,16 @@ def have_valid(ctx, cells, mixed_pass=None):
 
 
 def have_figures(ctx, cells, mixed_pass=None):
-    """{cell: [figure of each valid run in start order]}: what the spread rule reads on a restart (`core.run_figure`)."""
+    """{cell: [figure of each valid run in finish order]}: what the spread rule reads on a restart (`core.run_figure`). The order is the verdict's
+    (`table_analyze.verdicts` sorts by `t1`, falling back to `t0`), so the restart and the verdict pick the same first runs when runs of a cell finish out of start order."""
     return {c: [core.run_figure(r) for r in v] for c, v in have_rows(ctx, cells, mixed_pass).items()}
 
 
 def have_rows(ctx, cells, mixed_pass=None):
     out = {}
-    for r in sorted(core.read_rows(os.path.join(ctx["work"], "rows.jsonl")), key=lambda r: r.get("t0", 0.0)):
+    for r in sorted(
+        core.read_rows(os.path.join(ctx["work"], "rows.jsonl")), key=lambda r: r.get("t1") or r.get("t0", 0.0)
+    ):
         if (
             r.get("mode") == "parallel"
             and r.get("role") == "data"

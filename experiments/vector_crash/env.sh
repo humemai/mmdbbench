@@ -2,13 +2,13 @@
 H=${H:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}
 BASE=${BASE:-${XDG_CACHE_HOME:-$HOME/.cache}/mmdbbench-vector-crash}   # templates, class dirs, per-run database copies, markers: a disk path, not a RAM disk
 # ENGINE PIN (the three values below change together at a re-pin; a re-pin is declared in README.md before any run): the released jars of the arcadedb-jvm wheel of ENGINE_VERSION, see fetch_jars.sh. The build stamp in SQL version() must start with ENGINE_BUILD (engineCheck in Common.java, CHECK FAIL ENGINE otherwise).
-ENGINE_VERSION=${ENGINE_VERSION:-26.11.1}
-ENGINE_JAR_SHA=${ENGINE_JAR_SHA:-b88f8a7b0d5423df31a99e3c5ba4a416d935f01e32094f28dfac3f2c565318ac}
-ENGINE_BUILD=${ENGINE_BUILD:-a3a5d12457}
+ENGINE_VERSION=${ENGINE_VERSION:-26.12.1}
+ENGINE_JAR_SHA=${ENGINE_JAR_SHA:-6753b6aba1ed6b7db65a2a33504b9eabc40a92e141dcafe987ca8a400ccfb541}
+ENGINE_BUILD=${ENGINE_BUILD:-c55540759ba455cde88f8232567779a6142e9984}
 JARS=${JARS:-$BASE/jars}
 ENGINE_JAR=$JARS/arcadedb-engine-$ENGINE_VERSION.jar
 # JDKs 21 and 25: two JDK trees (Temurin), JDKBASE/jdk21 and JDKBASE/jdk25 (JDK 21.0.12 and 25.0.5 were used for the smoke).
-JDKBASE=${JDKBASE:-$HOME/jdks}
+JDKBASE=${JDKBASE:-$HOME/jdks}   # laptop: JDKBASE=$HOME/build-scratch/jdks
 JDKS=${JDKS:-"25 21"}
 CPUS=${CPUS:-$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status)}   # untimed study: every java process of a stage is pinned to these cpus by taskset (default: the cpus this shell may use)
 jdkdir() { echo "$JDKBASE/jdk$1"; }

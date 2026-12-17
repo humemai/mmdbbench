@@ -9,26 +9,29 @@ Two correctness studies on the ArcadeDB engine API (JDK 21 and 25): does a reope
 | rules | registered here (sections 3 and 4 and the amendments below); a rule change after a run is a new study |
 | harness | `src/*.java`, `prep.sh`, `run_all.sh`, `run_ab.sh`, `score.py`; the version of 2026-11-07 compiled and ran a dry run on 26.11.1 on 2026-11-11; the null-row counter and the matched-control changes of 2026-11-27 (A3, A5, A6) are compiled for the first time by the smoke, see "Smoke" |
 | smoke | a rehearsal on 26.11.1 (the engine jars the harness was written against), never a result |
-| registered run | waits for the decision on the 26.12.1 engine pin (A1); the pin lines are the first block of `env.sh` |
+| registered run | pin declared: 26.12.1 (A1, jar sha256 and build in `env.sh`); runs untimed on the laptop through the Tower queue (A7), then `OUT=a`, `OUT=b`, `OUT=summary` |
 
 ## Running it
 
 Needs `uv`, Linux with `taskset`, and two JDK trees (Temurin 21 and 25) as `$JDKBASE/jdk21` and `$JDKBASE/jdk25`. `fetch_jars.sh` copies the release jars out of the `arcadedb-jvm` wheel (`prep.sh` calls it when the jars are missing; the sha256 of the engine jar is checked against the pin in `env.sh`).
 
 ```
-export JDKBASE=$HOME/jdks            # holds jdk21/ and jdk25/
+export JDKBASE=$HOME/jdks            # holds jdk21/ and jdk25/ (laptop: $HOME/build-scratch/jdks)
 export CPUS=12-15                    # optional: the cpus every java process is pinned to (default: the cpus this shell may use)
-OUT=smoke bash run_ab.sh             # prep, then the dry run on both JDKs, then score.py on its output: a rehearsal
+OUT=build bash run_ab.sh             # jars, sha256 check, compile with both JDKs, seed templates
+OUT=smoke bash run_ab.sh             # (build if needed), then the dry run on both JDKs, then score.py on its output: a rehearsal
 OUT=a bash run_ab.sh                 # study A (needs prep.OK and dry.OK in $BASE/markers)
 OUT=b bash run_ab.sh                 # study B
+OUT=summary bash run_ab.sh           # score.py a and b over the counted output, results/summary.txt
 ```
 
-Output goes to `$BASE/out/<label>` (`BASE` defaults to `~/.cache/mmdbbench-vector-crash`), never into the source tree. Memory: a child JVM has 1 GB heap in study A and 2 GB in study B; declare 3 GB and 5 GB for a job runner. Estimates (design figures, not measured): prep 5 to 10 minutes, study A about 2.5 hours, study B about 3 hours.
+Output goes to `results/<label>/` next to the scripts (`RESULTS` overrides it). Templates, jars, markers, work copies and the lock are in `$BASE` (`BASE` defaults to `~/.cache/mmdbbench-vector-crash`), never into the source tree. Memory: a child JVM has 1 GB heap in study A and 2 GB in study B; declare 3 GB and 5 GB for a job runner. Estimates (design figures, not measured): prep 5 to 10 minutes, study A about 2.5 hours, study B about 3 hours.
 
 ## Amendments to the first draft of the rules (2026-11-07), all written before any run
 
-- A1, engine: the 26.12.1 release jars from the `arcadedb-jvm` wheel on PyPI (was 26.11.1, `a3a5d12457`). The build number is `buildNumber` in `com/arcadedb/arcadedb.properties` of the engine jar.
+- A1, engine: the 26.12.1 release jars from the `arcadedb-jvm` wheel on PyPI (was 26.11.1, `a3a5d12457`; now `c55540759ba455cde88f8232567779a6142e9984`, jar sha256 in `env.sh`). The build number is `buildNumber` in `com/arcadedb/arcadedb.properties` of the engine jar.
 - A2, host: the registered run is on the benchmark host (12 logical cpus visible to the engine) instead of six laptop cores. Rule 10 keeps `min(M, 6 cores)`.
+- A7, host (replaces A2 for the counted run): the counted run is on the laptop, untimed, through the Tower queue, because both studies judge correctness and no figure of them is a timing claim (the latency tables of study B stay descriptive). Every java process runs under `taskset` on the cpus the job may use, so the engine sees that many cpus; rule 10 keeps `min(M, 6 cores)`. Output goes to `results/<label>/` of the kit folder; the kit folder carries `SHA256SUMS`, its work folder and its lock are `$BASE` (`env.sh`). Declared 2026-12-17, before any counted run.
 - A3, `null_rows`: a search result row without an `id` is counted and the thread goes on. **Any `null_rows` is a FAIL**, in A and in B. The verdict is the same as before (the harness raised a `NullPointerException`, counted in `exceptions`), but a reader no longer dies. This happened in the 2026-11-11 smoke: in the heavy cell at 1,000 rows all four readers died that way in `Common.ids`. Whether it is an engine fault (for example a row deleted between the search and the record load) is not established; it needs a reproduction on the engine API before anything goes upstream.
 - A4, judge: a kill point or cell that is missing is `INCOMPLETE` (before, it was left out and the study could pass); a violation is `FAIL` even when the unit is also short; the last line is `STUDY <A|B> VERDICT: PASS|FAIL|INCOMPLETE`; exit 0 judged, 3 incomplete.
 - A5, rules 2 and 3 (graph misses and recall against the controls) are replaced, because they were confounded with the length of a run: recall falls as the table grows, and the controls stopped early (300 to 1,500 ms), so in the 2026-11-11 smoke four kill points would have failed with no violation (table below). Now there are **40 valid control runs per JDK** (attempt cap 80), each stopped after a time drawn uniformly from 300 ms to `2 x D + 2,000` ms (D: the calibrated rebuild duration of that JDK; the child's time limit is that stop time). A killed run is compared only with the usable controls of the same JDK whose row count (table rows after reopen) is within 15 percent of its own (`|control - run| <= 0.15 x run`). With fewer than 3 such controls the run is **not comparable**. A kill point in which more than half of the valid runs are not comparable is `INCOMPLETE`. The margins are unchanged: recall at least the matched minimum minus 0.02; graph misses at most the matched maximum.
@@ -114,7 +117,7 @@ Files: `src/ConcStudy` (modes seed, cell, many), `src/Common`, `run_all.sh`.
 
 ## Smoke
 
-The smoke is a rehearsal of the harness on 26.11.1, never a result: `OUT=smoke bash run_ab.sh` compiles with both JDKs, seeds the templates, runs the dry run on both JDKs (2 valid kills per kill point, 6 controls, one 15 s heavy cell, one 15 s many-small cell) and the scorer on its output. Every verdict of it is INCOMPLETE or meaningless by design.
+The smoke is a rehearsal of the harness (26.11.1 on 2026-12-07, 26.12.1 on 2026-12-17), never a result: `OUT=smoke bash run_ab.sh` compiles with both JDKs, seeds the templates, runs the dry run on both JDKs (2 valid kills per kill point, 6 controls, one 15 s heavy cell, one 15 s many-small cell) and the scorer on its output. Every verdict of it is INCOMPLETE or meaningless by design.
 
 It also runs in CI: `.github/workflows/vector-crash-rehearsal.yml`, weekly and on dispatch, on a clean runner with Temurin 21 and 25 (`fetch_jars.sh`, `prep.sh`, `OUT=smoke run_ab.sh`, then the repro below). The job summary says it is a rehearsal and prefixes every scorer line with `REHEARSAL, NOT A RESULT`. On a pull request that touches this folder, only the fetch, the compile and the template seeding run.
 

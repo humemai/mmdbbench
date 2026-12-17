@@ -55,3 +55,7 @@ benchmarks/python-bindings/jpype_overhead/dbs_*/
 benchmarks/python-bindings/jpype_overhead/data_*/
 benchmarks/python-bindings/jpype_overhead/results/*.log
 benchmarks/python-bindings/jpype_overhead/*.class
+
+# vector_crash kit: raw output of a run, and the SHA256SUMS that sums.sh writes in a study-root copy
+experiments/vector_crash/results/
+experiments/vector_crash/SHA256SUMS

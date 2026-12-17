@@ -3,7 +3,7 @@
 The 26.12.1 landing keeps the 2026-11 rules so the rows stay comparable, and the page says each choice as a fact about the method:
 (1) the document analytics need no join, because ArcadeDB's SQL has none (OCT_PROSE["docs_olap"]["no_joins"]); (2) LSQB Q6 and Q9
 were left out at the full SF1 network after ArcadeDB's own first run (OCT_PROSE["l2olap"]["lsqb_excluded"]); (3) the cap rule's
-reference includes the slowest ArcadeDB arm, so the rule never censors one (_cap_rule_note, after every legend of a cap mark); (4)
+reference includes the slowest ArcadeDB arm, so the ten-times term never cuts one short (_cap_rule_note, after every legend of a cap mark); (4)
 the cross-model search breadth is the one at which ArcadeDB's embedded arm reaches the recall target (_e2_search_breadth_note).
 
 In-process, on synthetic rows; nothing is read from results/. Run with `python -m pytest test_arcadedb_choices_disclosed.py -q`.
@@ -68,7 +68,8 @@ def test_the_lsqb_sentence_is_printed_only_where_the_exclusion_applies():
 # ------------------------------------------------------------------------------------------------ (3) the cap rule
 def test_the_cap_rule_sentence_says_arcadedb_is_in_the_reference():
     text = E._cap_rule_note()
-    assert "never censors an ArcadeDB arm" in text and "slowest ArcadeDB arm" in text
+    assert "never cuts an ArcadeDB arm short" in text and "slowest ArcadeDB arm" in text
+    assert "the tier's cap still applies to every engine" in text and "never censors" not in text
     assert f"at least {cap_rule.FLOOR_S // 60:,} minutes" in text
     assert f"{E._count_word(cap_rule.K)} times a reference time" in text
     _plain(text)
@@ -102,9 +103,11 @@ E2_ROWS = [
 
 def test_the_breadth_sentence_names_arcadedb_as_the_reference_and_reads_every_number_off_the_rows():
     text = E._e2_search_breadth_note(E2_TABLE, E2_ROWS)
-    assert text.startswith("Every engine's vector step is held to the same recall@10 target, 0.95.")
+    assert text.startswith("The recall@10 target of 0.95 calibrates the search breadth of ArcadeDB's embedded arm")
+    assert "Every engine's vector step is held" not in text
     assert "300 at 50k products and 1,200 at 500k products" in text
-    assert "the smallest at which ArcadeDB's embedded arm reaches that target" in text
+    assert "the smallest at which that arm reaches the target" in text
+    assert "the latency columns are not matched at 0.95" in text
     assert "The exception: PostgreSQL + pgvector + AGE searches at 1,000 at 500k products." in text
     assert "ArangoDB and SQLite + LanceDB + LadybugDB have no comparable breadth" in text
     _plain(text)

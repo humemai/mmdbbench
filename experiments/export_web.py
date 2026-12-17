@@ -3347,7 +3347,7 @@ LANES = {
     },
     "e2": {
         "title": "Cross-model transaction",
-        "dataset": f"Vector hit to graph traversal to {MODEL_STEP}, in one transaction",
+        "dataset": f"Vector hit to graph traversal to {MODEL_STEP}",
         "metrics": [
             ("hybrid_p50_ms", "p50 ms"),
             ("hybrid_p99_ms", "p99 ms"),
@@ -3656,6 +3656,7 @@ def _e4_table():
     arms = _e4_arms(loaded)
 
     entries = []
+    _runs_per_cell = []
     for size in sizes:
         per_arm = {}
         for arm, _ in arms:
@@ -3663,17 +3664,22 @@ def _e4_table():
                 d["results"][arm][size]["p50_ms"] for d in loaded if arm in d["results"] and size in d["results"][arm]
             ]
             if vals:
-                per_arm[arm] = statistics.median(vals)
+                per_arm[arm] = vals
         if len(per_arm) != len(arms):
             continue
 
         metrics = {}
         for arm, label in arms:
+            # Each artifact holds one median (its `p50_ms`), itself the median of its timed repetitions (meta `reps`), so the spread
+            # that exists is across artifacts: min and max bound those medians and n counts them. One artifact has no
+            # spread across runs, so its cell has min = median = max and n = 1; the conditions say so.
+            vals = per_arm[arm]
+            _runs_per_cell.append(len(vals))
             metrics[label] = {
-                "median": round(per_arm[arm], 4),
-                "min": round(per_arm[arm], 4),
-                "max": round(per_arm[arm], 4),
-                "n": len(loaded),
+                "median": round(statistics.median(vals), 4),
+                "min": round(min(vals), 4),
+                "max": round(max(vals), 4),
+                "n": len(vals),
             }
         # No derived differences (packing cost, separate process) beside the
         # two columns (DECISIONS #73): a negative "cost" cell confused more than
@@ -3707,6 +3713,13 @@ def _e4_table():
     _e4_engine = re.sub(
         r"^arcadedb\b", "ArcadeDB", str(_engine_identity(meta.get("engine_version"), meta.get("engine_commit")))
     )
+    # The runs behind a cell are the artifacts that carry its arm and size, which may be fewer than the artifacts loaded.
+    _lo, _hi = min(_runs_per_cell, default=0), max(_runs_per_cell, default=0)
+    _runs_said = (
+        ("one run" if _lo == 1 else f"{_count_word(_lo)} runs")
+        if _lo == _hi
+        else f"{_count_word(_lo)} to {_count_word(_hi)} runs (the runs that carry the cell)"
+    )
     return {
         "id": "e4",
         "title": "What the client/server split costs",
@@ -3726,7 +3739,7 @@ def _e4_table():
             _gen(
                 f"Every number is milliseconds. One engine build "
                 f"({_e4_engine}) in all three deployments, "
-                f"{meta.get('reps')} repetitions after {meta.get('warmup')} warmup, "
+                f"{meta.get('reps')} timed repetitions after {meta.get('warmup')} warmup in each run, "
                 f"identical cpuset {meta.get('cpuset')}, memory cap {meta.get('mem_cap')} "
                 f"and heap {meta.get('heap')}.",
                 _e4_engine,
@@ -3735,6 +3748,16 @@ def _e4_table():
                 str(meta.get("cpuset")),
                 str(meta.get("mem_cap")),
                 str(meta.get("heap")),
+            ),
+            _gen(
+                (
+                    "Each cell is the median of those repetitions in one run, so the cell has no spread across runs: its minimum "
+                    "and maximum equal the median."
+                    if len(loaded) == 1
+                    else f"Each cell is the median over {_runs_said} of each run's median of those repetitions; the "
+                    f"minimum and maximum are the lowest and highest of those runs' medians."
+                ),
+                *([] if len(loaded) == 1 else [_runs_said]),
             ),
             *_e4_client_sentences(meta),
             _R("e4", "same_materialisation"),
@@ -4373,7 +4396,7 @@ def _lifecycle_table(all_rows):
 #
 # ONE OPERATION PER LANE, not one for the whole table. The three lanes that
 # run a write run different writes -- a single record, a person with an edge,
-# one transaction across three models -- and the engines on them barely
+# a vector search, a graph hop and a record update -- and the engines on them barely
 # overlap: Neo4j and LadybugDB never appear on the document lane, and #90 names
 # both as rows this table owes a number. So the operation rides the Size axis,
 # which is also what makes the renderer's per-size bolding correct: the fastest
@@ -4410,7 +4433,7 @@ DURABILITY_WRITES = [
     ("l2", "oltp", "write_p50_ms", "graph_insert", "one person and one edge inserted (graph)"),
     ("l2", "oltp", "update_p50_ms", "graph_update", "one person's property updated (graph)"),
     ("l2", "oltp", "delete_p50_ms", "graph_delete", "one person and its edges deleted (graph)"),
-    ("e2", "hybrid", "hybrid_p50_ms", "crossmodel_txn", "one transaction across three models (cross-model)"),
+    ("e2", "hybrid", "hybrid_p50_ms", "crossmodel_txn", "vector search, graph hop, and record update (cross-model)"),
 ]
 
 
@@ -6788,14 +6811,28 @@ def _arango_ivf_note(table, rows):
             builds = f" across {_count_word(len(here))} builds" if len(here) > 1 else ""
             tg = {str(r.get("ivf_recall_target")) for r in here if _num(r.get("ivf_recall_target"))}
             lead = (
-                f"At {size} that target is {next(iter(tg))} and the calibration chose"
+                f"At {size} that target is {next(iter(tg))} on the held-out queries and the calibration chose"
                 if len(tg) == 1
                 else f"At {size} the calibration chose"
             )
-            per.append(f"{lead} {chose} lists{builds}")
+            # The target is met on the held-out slice; the timed queries are other queries, so the recall the headline rows
+            # report is its own number, printed beside the choice (the first version read as if the choice reached the
+            # target on the timed queries, and the matched-recall columns hold other points of the sweep).
+            recs = sorted(_num(r.get("recall_at_10")) for r in here if _num(r.get("recall_at_10")))
+            got = ""
+            if recs:
+                lo, hi = f"{recs[0]:.3f}", f"{recs[-1]:.3f}"
+                got = f", which reached recall@10 {lo if lo == hi else f'{lo} to {hi}'} on the timed queries of the campaign pass (the recall@10 column is the median of the later passes)"
+                values += [lo, hi]
+            per.append(f"{lead} {chose} lists{builds}{got}")
             values += [size, f"{nps[0]:,}", f"{nps[-1]:,}"] + list(tg if len(tg) == 1 else [])
         if per:
             parts.append("; ".join([per[0]] + [p[0].lower() + p[1:] for p in per[1:]]) + ".")
+            parts.append(
+                "The headline timings use the calibrated number of lists; the columns that name a recall of 0.90, 0.95, or 0.99 are "
+                "separate points of a sweep over the number of lists, not the headline."
+            )
+            values += ["0.90", "0.95", "0.99"]
     return _gen(" ".join(parts), *dict.fromkeys(values))
 
 
@@ -6853,10 +6890,13 @@ def _e2_search_breadth_note(table, rows):
         if ef and sc in ref and int(ef) != ref[sc]:
             other.setdefault((display_name(b), sc), set()).add(int(ef))
     parts = [
-        f"Every engine's vector step is held to the same recall@10 target, {target}. Every engine whose index takes a "
-        f"search breadth (ef) searches at one breadth per size, {_join_and(per)}, the smallest at which ArcadeDB's embedded "
-        f"arm reaches that target on this catalog, found by an untimed sweep of ArcadeDB alone; an engine that reaches the "
-        f"target at a smaller breadth searches wider than it needs to."
+        f"The recall@10 target of {target} calibrates the search breadth of ArcadeDB's embedded arm, by an untimed sweep of "
+        f"ArcadeDB alone. Every engine whose index takes a search breadth (ef) and is not calibrated on its own, below, searches "
+        f"at that arm's breadth, one per size, "
+        f"{_join_and(per)}, the smallest at which that arm reaches the target on this catalog. The other engines are not held to "
+        f"the target by that: each reports the recall@10 it reached, in the retrieval recall@10 column beside its latency, and the "
+        f"latency columns are not matched at {target}. An engine that reaches the target at a smaller breadth searches wider "
+        f"than it needs to."
     ]
     if other:
         said = []
@@ -6887,7 +6927,8 @@ def _cap_rule_note():
         f"Each cell's cap comes from one rule for every engine: {_count_word(cap_rule.K)} times a reference time, at least "
         f"{floor} minutes and at most the tier's cap. The reference is the slower of two medians from the first pass of the "
         f"cell: the slowest ArcadeDB arm's time and the median of every engine's time. Because the slowest ArcadeDB arm is "
-        f"part of the reference, the rule never censors an ArcadeDB arm.",
+        f"part of the reference, the {_count_word(cap_rule.K)}-times term never cuts an ArcadeDB arm short; the tier's cap "
+        f"still applies to every engine, ArcadeDB included.",
         floor,
     )
 
@@ -7708,7 +7749,10 @@ def _censored_entries(table):
                 "version_name": None,
                 "host": None,
                 "outcome": kind,
-                "metrics": {c: {"text": mark} for c in cols},
+                # The normalized memory column is a dash for a row with no memory reading or no record count (the column's
+                # own definition, memory_per_million.py), and an outcome row has neither: the mark stays in the cells that
+                # report the failure, and the key is left out here so the cell prints as a dash.
+                "metrics": {c: {"text": mark} for c in cols if not _MPM.unit_of(c)},
             }
         )
     return out, marks
@@ -7793,7 +7837,7 @@ def _not_comparable_entries(table, held=frozenset()):
                 "version_name": None,
                 "host": None,
                 "outcome": "not comparable",
-                "metrics": {c: {"text": "n/c"} for c in cols},
+                "metrics": {c: {"text": "n/c"} for c in cols if not _MPM.unit_of(c)},
             }
         )
         _declare_absence(table.get("id"), label, None, "not comparable", _one_list_note(backend, scale, items))
@@ -10187,7 +10231,15 @@ def main() -> int:
                     # workload produces and wrong for one both produce. Report
                     # the transactional run rather than a median straddling two.
                     src = [r for r in rs if r.get("workload") == "oltp"] or rs
-                got = _agg(src, field)
+                if field == "cold_first_query_ms" and src_lane in MERGED_WORKLOAD_LANES:
+                    # The cold column is the first TPC-H Q1 of a session (the
+                    # analytical table's definition). An OLTP row also records a
+                    # first query, the first new_order, and the merged group
+                    # medianed the two kinds together (ArangoDB SF1 and SF10
+                    # cells, n 6 against 3 for the by-month column beside it).
+                    # Only analytical rows count; a cell with none stays empty.
+                    src = [r for r in rs if r.get("workload") == "olap"]
+                got = _agg(src, field) if src else None
                 if got is not None:
                     got = _TO.timed_out_cell(src, field) or got
                     entry["metrics"][label] = got

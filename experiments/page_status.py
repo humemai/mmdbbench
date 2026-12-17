@@ -88,16 +88,18 @@ def _rows_sentence(s: dict) -> str:
 
 
 def _rerun_sentence(s: dict) -> str:
+    """The sentence about the rerun. A date appears only where it is a fact someone else set (the release) or one that has happened (the start of a
+    rerun that is under way or landed); a planned start is not printed, because it is false the day it passes (mmdbbench review of #767)."""
     final, start, rel = s["final_release"], s["rerun_start"], s["release_date"]
     if s["rerun_state"] == "scheduled":
         return (
-            f"The final numbers are the {final} rerun at the small size of every lane: it starts on {start}, after the release on {rel}, "
-            f"and the rows of the ArcadeDB arms update then."
+            f"The final numbers are the {final} rerun at the small size of every lane, which follows the release on {rel}; "
+            f"the rows of the ArcadeDB arms update as each lane lands."
         )
     if s["rerun_state"] == "running":
         return (
-            f"The final numbers are the {final} rerun at the small size of every lane: it started on {start}, after the release on {rel}, "
-            f"and the rows of the ArcadeDB arms update as each lane lands."
+            f"The final numbers are the {final} rerun at the small size of every lane, which is under way after the release on {rel}; "
+            f"the rows of the ArcadeDB arms update as each lane lands."
         )
     return f"The small rows are the final numbers: the {final} rerun at the small size of every lane, started on {start}, after the release on {rel}."
 

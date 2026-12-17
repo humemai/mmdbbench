@@ -50,7 +50,7 @@
      "type": "details",
      "summary": "Notes shared by several tables",
      "body": [
-      "- Disk is what the workload left on disk, in GiB: the engine's writable layer plus its volumes after the cell, minus the same engine's empty footprint. (Tables: Dense vector search, Graph OLTP, Graph OLAP, Cross-model transaction, Document OLTP, Document OLAP.)\n- Both server arms are the official ArcadeDB server images, one built for the JVM and one compiled to a native executable, started with the same server settings, which each server reports back when it starts. The CPU baselines differ: the native server image is compiled with -march=x86-64-v3 and the native wheel (the embedded arm) with -march=compatibility, and the JVM server compiles for the CPU it runs on. (Tables: Dense vector search, Graph OLTP, Graph OLAP, Cross-model transaction: what survives a crash, Cross-model transaction, What waiting for the disk costs, Document OLTP, Document OLAP.)\n- DuckDB is given one thread for each CPU the run may use; left alone it sizes its pool from the machine's cores and not from the CPUs the run was given. (Tables: Dense vector search, Graph OLTP, Graph OLAP, Cross-model transaction: what survives a crash, Cross-model transaction, Document OLTP, Document OLAP.)\n- DuckDB's vector rows keep their HNSW index in the database through a persistence feature that its vector extension still labels experimental and that has to be switched on for the index to be stored at all. (Tables: Dense vector search, Cross-model transaction: what survives a crash, Cross-model transaction.)\n- The ArcadeDB server is started with the limit on the records or groups that one sorting, grouping, or distinct query may hold in memory fixed at 5,000,000, while the embedded package leaves that limit at the engine's default, which grows with the heap, so the two deployments can run different limits. (Tables: Dense vector search, Graph OLTP, Graph OLAP, Cross-model transaction: what survives a crash, Cross-model transaction, What the client/server split costs, Document OLTP, Document OLAP.)\n- ArcadeDB's served rows time every call through the benchmark's own minimal HTTP client, lean_http (http.client, keep-alive) (source: experiments/lean_http.py), which keeps one persistent http.client connection per host. The other engines are measured through their vendors' own Python clients, so client weight differs between the served engines. (Tables: Dense vector search, Graph OLTP, Graph OLAP, Cross-model transaction: what survives a crash, Cross-model transaction, Document OLTP, Document OLAP.)\n- Each cell's cap comes from one rule for every engine: ten times a reference time, at least 30 minutes and at most the tier's cap. The reference is the slower of two medians from the first pass of the cell: the slowest ArcadeDB arm's time and the median of every engine's time. Because the slowest ArcadeDB arm is part of the reference, the rule never censors an ArcadeDB arm. (Tables: Dense vector search, Graph OLAP, Cross-model transaction: what survives a crash, Cross-model transaction, Document OLTP, Document OLAP.)\n- Neo4j's page cache is sized from the memory the run was given, what is left after its heap and a fixed reserve, where its image would set one small fixed size whatever the container holds. (Tables: Graph OLTP, Graph OLAP, Cross-model transaction: what survives a crash, Cross-model transaction.)\n- Neo4j checkpoints its store every 5 seconds, where its default is every 15 minutes, so that the disk reading taken after a run finds the data on disk. (Tables: Graph OLTP, Graph OLAP, Cross-model transaction: what survives a crash, Cross-model transaction.)\n- The ArcadeDB server that loads its data through the bulk endpoint is started with the limit on one HTTP request body raised to 64 GiB, where the engine's default is 100 MiB. The default refuses the single streamed request that carries the larger graph and cross-model loads (the engine's own message says to raise the limit or split the payload), so the load stays one request, as the embedded arm's is one call. The limit caps how much one request may carry and is no speed setting; the embedded arms have no HTTP body. (Tables: Graph OLTP, Graph OLAP, Cross-model transaction: what survives a crash, Cross-model transaction.)\n- These are not LDBC Benchmark Results. This table is derived from the LDBC Social Network Benchmark and credits the Linked Data Benchmark Council (LDBC) under CC BY 4.0; we ran it ourselves, it was not audited by an LDBC-approved auditor, and LDBC has not endorsed it. (Tables: Graph OLTP, Graph OLAP.)\n- Ingest paths: ArcadeDB embedded loads through the Python package's graph_batch, the engine's bulk graph loader, with the WAL on, fed 5,000 records at a time; served streams the vertices and edges as JSONL to the HTTP batch endpoint with the WAL on; Neo4j and Memgraph UNWIND batches over bolt; FalkorDB the same UNWIND batches over the Redis protocol; LadybugDB COPY from CSV, its native bulk path; DuckPGQ registers each batch as an Arrow table and INSERT ... SELECTs from it into the Person and knows tables, then defines the property graph over them; PostgreSQL + AGE writes each vertex label and each edge label, the message half included, with one COPY ... FROM STDIN stream into AGE's own label tables, with the ids AGE's sequences would assign, then builds a btree on the Person id property and runs ANALYZE, all inside the build timer; ArangoDB import_bulk; MongoDB insert_many; SurrealDB inserts the persons through its Python SDK and the KNOWS edges as bulk relation inserts. (Tables: Graph OLTP, Graph OLAP.)\n- Peak memory GiB per million vertices+edges is the peak memory GiB of the same row divided by the number of vertices+edges the table loads, counted in millions. It is printed for the small size only: at every other size, and for a row that records no count of vertices+edges, the cell is a dash. A small-size figure mixes the cost of the data with a fixed cost that does not depend on it (heap and cache defaults, buffers allocated up front). Dividing by the number of vertices+edges spreads that fixed cost over few of them, so it overstates the cost of one, most at the smallest sizes. (Tables: Graph OLTP, Graph OLAP, Cross-model transaction.)\n- Each repetition runs every query 100 times; the p50 and p99 are over those runs. (Tables: Graph OLAP, Document OLAP.)\n- In the cells: `>2 h` means the cell ran past its tier's cap and was not retried. `OOM` means ran out of memory at the cell's memory envelope, killed by the kernel or stopped by the engine's own out-of-memory error, rather than running out of time. A dash means the column does not apply to that row, or the step was not run at that size, or the engine cannot express the operation (declared under the table). It never stands for a slow one. (Tables: Graph OLAP, Document OLTP.)\n- In the cells: `>30 min` means the cell ran past its tier's cap and was not retried. A dash means the column does not apply to that row, or the step was not run at that size, or the engine cannot express the operation (declared under the table). It never stands for a slow one. (Tables: Cross-model transaction: what survives a crash, Cross-model transaction.)\n- Engine versions of the other rows: small size, ArangoDB 3.12.12, DuckDB 1.5.6 + VSS b833341 + DuckPGQ 61f5d082, LadybugDB 0.22.0, Memgraph 3.14.0, MongoDB 9.0.4 + MongoDB Search Community Version 1.70.5, PostgreSQL 18.6 + pgvector 0.8.7 + AGE 1.8.0, Qdrant 1.20.0 + Neo4j 2026.10.0, SQLite 3.46.1 + LanceDB 0.39.0 + LadybugDB 0.22.0, SurrealDB 2.3.10, SurrealDB 3.2.4; large size, ArangoDB 3.12.12, DuckDB 1.5.6 + VSS b833341 + DuckPGQ 61f5d082, LadybugDB 0.22.0, Memgraph 3.14.0, MongoDB 9.0.4 + MongoDB Search Community Version 1.70.5, PostgreSQL 18.6 + pgvector 0.8.7 + AGE 1.8.0, Qdrant 1.20.0 + Neo4j 2026.10.0, SQLite 3.46.1 + LanceDB 0.39.0 + LadybugDB 0.22.0. (Tables: Cross-model transaction: what survives a crash, Cross-model transaction.)\n- Durability is matched at the relaxed end: on every engine that has the setting, a commit returns without waiting for the disk and the log is flushed by the engine's own background policy, which is ArcadeDB's engine default and a documented production mode for each of the others. Each row records what it ran as `durability`, and every engine's setting was read out of the engine rather than assumed. The exception on this table is DuckDB, which has no setting to relax and waits for the disk at every commit; its write and transaction cells are paying for that. (Tables: Document OLTP, Document OLAP.)\n- PostgreSQL's memory cell adds two containers. At TPC-H SF10 (60.0M line items), of the 1.69 GiB shown, 1.485 GiB is our Python client and 0.211 GiB is the database. (Tables: Document OLTP, Document OLAP.)\n- ArcadeDB (server, JVM build) and CrateDB run on a JVM, and for them this column is close to the heap they were given rather than the memory the work needed: CrateDB's 5.72 GiB at TPC-H SF1 is about 143 per cent of its 4g heap. Every engine on a table gets the same memory envelope; how much of it a JVM takes is a property of the runtime, so read these cells against each other rather than against an engine that manages its own memory. ArcadeDB (embedded, JVM build) runs on a JVM too, but it starts with no initial heap size, so its column follows what the work needed and not the heap the JVM was allowed to grow into. (Tables: Document OLTP, Document OLAP.)\n- ArcadeDB's indexes on `Part.p_partkey`, `OrderNew.okey`, and `Crud.ckey` are hash indexes (`UNIQUE_HASH`), because the benchmark never ranges over or orders by those ids. A hash index keeps no key order: an equality lookup goes straight to its bucket instead of walking a sorted tree, and building it can cost more than building a sorted index when the ids arrive in ascending order, which is the order this loader sends them. Any such cost is in ArcadeDB's ingest and index times on this table. (Tables: Document OLTP, Document OLAP.)\n- `ingest total s` is the whole of building this corpus. `ingest s` and `index s` are the two phases timed inside it -- writing the data, then building whatever index the engine was given -- and they are not a division of it: each engine's ingest clock starts after the setup it does first, creating a schema or a collection, which neither phase counts. How much is left over depends on the engine: nothing on some of the ones here, up to about 1 per cent on others. Read the two as what each phase cost, and the total as what the whole of it cost. (Tables: Document OLTP, Document OLAP.)\n- CrateDB, SurrealDB (embedded), and SurrealDB (server) define their index before the first row is loaded, so the index s printed for them times only the definition and the work of building the index is inside ingest s. (Tables: Document OLTP, Document OLAP.)\n- Ingest paths: DuckDB and ArcadeDB embedded load whole frames, DuckDB with CREATE TABLE AS SELECT from in-memory frames and ArcadeDB embedded through the Python package's insert_columns, which hands each batch of the file to the engine as whole columns and builds the documents in Java; ArcadeDB served binds 2,000-row INSERT ... CONTENT batches over HTTP; PostgreSQL COPY FROM STDIN, SQLite executemany, MongoDB insert_many, ArangoDB import_bulk, and SurrealDB's Python SDK are fed row by row. (Tables: Document OLTP, Document OLAP.)\n- Redis was not run at TPC-H SF10 (60.0M line items): it keeps the data in memory, and its memory per row, measured at a smaller size, puts this size far above the memory cap. (Tables: Document OLTP, Document OLAP.)\n- Peak memory GiB per million documents is the peak memory GiB of the same row divided by the number of documents the table loads, counted in millions. It is printed for the small size only: at every other size, and for a row that records no count of documents, the cell is a dash. A small-size figure mixes the cost of the data with a fixed cost that does not depend on it (heap and cache defaults, buffers allocated up front). Dividing by the number of documents spreads that fixed cost over few of them, so it overstates the cost of one, most at the smallest sizes. (Tables: Document OLTP, Document OLAP.)"
+      "- Disk is what the workload left on disk, in GiB: the engine's writable layer plus its volumes after the cell, minus the same engine's empty footprint. (Tables: Dense vector search, Graph OLTP, Graph OLAP, Cross-model transaction, Document OLTP, Document OLAP.)\n- Both server arms are the official ArcadeDB server images, one built for the JVM and one compiled to a native executable, started with the same server settings, which each server reports back when it starts. The CPU baselines differ: the native server image is compiled with -march=x86-64-v3 and the native wheel (the embedded arm) with -march=compatibility, and the JVM server compiles for the CPU it runs on. (Tables: Dense vector search, Graph OLTP, Graph OLAP, Cross-model transaction: what survives a crash, Cross-model transaction, What waiting for the disk costs, Document OLTP, Document OLAP.)\n- DuckDB is given one thread for each CPU the run may use; left alone it sizes its pool from the machine's cores and not from the CPUs the run was given. (Tables: Dense vector search, Graph OLTP, Graph OLAP, Cross-model transaction: what survives a crash, Cross-model transaction, Document OLTP, Document OLAP.)\n- DuckDB's vector rows keep their HNSW index in the database through a persistence feature that its vector extension still labels experimental and that has to be switched on for the index to be stored at all. (Tables: Dense vector search, Cross-model transaction: what survives a crash, Cross-model transaction.)\n- The ArcadeDB server is started with the limit on the records or groups that one sorting, grouping, or distinct query may hold in memory fixed at 5,000,000, while the embedded package leaves that limit at the engine's default, which grows with the heap, so the two deployments can run different limits. (Tables: Dense vector search, Graph OLTP, Graph OLAP, Cross-model transaction: what survives a crash, Cross-model transaction, What the client/server split costs, Document OLTP, Document OLAP.)\n- ArcadeDB's served rows time every call through the benchmark's own minimal HTTP client, lean_http (http.client, keep-alive) (source: experiments/lean_http.py), which keeps one persistent http.client connection per host. The other engines are measured through their vendors' own Python clients, so client weight differs between the served engines. (Tables: Dense vector search, Graph OLTP, Graph OLAP, Cross-model transaction: what survives a crash, Cross-model transaction, Document OLTP, Document OLAP.)\n- Each cell's cap comes from one rule for every engine: ten times a reference time, at least 30 minutes and at most the tier's cap. The reference is the slower of two medians from the first pass of the cell: the slowest ArcadeDB arm's time and the median of every engine's time. Because the slowest ArcadeDB arm is part of the reference, the ten-times term never cuts an ArcadeDB arm short; the tier's cap still applies to every engine, ArcadeDB included. (Tables: Dense vector search, Graph OLAP, Cross-model transaction: what survives a crash, Cross-model transaction, Document OLTP, Document OLAP.)\n- Neo4j's page cache is sized from the memory the run was given, what is left after its heap and a fixed reserve, where its image would set one small fixed size whatever the container holds. (Tables: Graph OLTP, Graph OLAP, Cross-model transaction: what survives a crash, Cross-model transaction.)\n- Neo4j checkpoints its store every 5 seconds, where its default is every 15 minutes, so that the disk reading taken after a run finds the data on disk. (Tables: Graph OLTP, Graph OLAP, Cross-model transaction: what survives a crash, Cross-model transaction.)\n- The ArcadeDB server that loads its data through the bulk endpoint is started with the limit on one HTTP request body raised to 64 GiB, where the engine's default is 100 MiB. The default refuses the single streamed request that carries the larger graph and cross-model loads (the engine's own message says to raise the limit or split the payload), so the load stays one request, as the embedded arm's is one call. The limit caps how much one request may carry and is no speed setting; the embedded arms have no HTTP body. (Tables: Graph OLTP, Graph OLAP, Cross-model transaction: what survives a crash, Cross-model transaction.)\n- These are not LDBC Benchmark Results. This table is derived from the LDBC Social Network Benchmark and credits the Linked Data Benchmark Council (LDBC) under CC BY 4.0; we ran it ourselves, it was not audited by an LDBC-approved auditor, and LDBC has not endorsed it. (Tables: Graph OLTP, Graph OLAP.)\n- Ingest paths: ArcadeDB embedded loads through the Python package's graph_batch, the engine's bulk graph loader, with the WAL on, fed 5,000 records at a time; served streams the vertices and edges as JSONL to the HTTP batch endpoint with the WAL on; Neo4j and Memgraph UNWIND batches over bolt; FalkorDB the same UNWIND batches over the Redis protocol; LadybugDB COPY from CSV, its native bulk path; DuckPGQ registers each batch as an Arrow table and INSERT ... SELECTs from it into the Person and knows tables, then defines the property graph over them; PostgreSQL + AGE writes each vertex label and each edge label, the message half included, with one COPY ... FROM STDIN stream into AGE's own label tables, with the ids AGE's sequences would assign, then builds a btree on the Person id property and runs ANALYZE, all inside the build timer; ArangoDB import_bulk; MongoDB insert_many; SurrealDB inserts the persons through its Python SDK and the KNOWS edges as bulk relation inserts. (Tables: Graph OLTP, Graph OLAP.)\n- Peak memory GiB per million vertices+edges is the peak memory GiB of the same row divided by the number of vertices+edges the table loads, counted in millions. It is printed for the small size only: at every other size, and for a row that records no count of vertices+edges, the cell is a dash. A small-size figure mixes the cost of the data with a fixed cost that does not depend on it (heap and cache defaults, buffers allocated up front). Dividing by the number of vertices+edges spreads that fixed cost over few of them, so it overstates the cost of one, most at the smallest sizes. (Tables: Graph OLTP, Graph OLAP, Cross-model transaction.)\n- Each repetition runs every query 100 times; the p50 and p99 are over those runs. (Tables: Graph OLAP, Document OLAP.)\n- In the cells: `>2 h` means the cell ran past its tier's cap and was not retried. `OOM` means ran out of memory at the cell's memory envelope, killed by the kernel or stopped by the engine's own out-of-memory error, rather than running out of time. A dash means the column does not apply to that row, or the step was not run at that size, or the engine cannot express the operation (declared under the table). It never stands for a slow one. (Tables: Graph OLAP, Document OLTP.)\n- In the cells: `>30 min` means the cell ran past its tier's cap and was not retried. A dash means the column does not apply to that row, or the step was not run at that size, or the engine cannot express the operation (declared under the table). It never stands for a slow one. (Tables: Cross-model transaction: what survives a crash, Cross-model transaction.)\n- Engine versions of the other rows: small size, ArangoDB 3.12.12, DuckDB 1.5.6 + VSS b833341 + DuckPGQ 61f5d082, LadybugDB 0.22.0, Memgraph 3.14.0, MongoDB 9.0.4 + MongoDB Search Community Version 1.70.5, PostgreSQL 18.6 + pgvector 0.8.7 + AGE 1.8.0, Qdrant 1.20.0 + Neo4j 2026.10.0, SQLite 3.46.1 + LanceDB 0.39.0 + LadybugDB 0.22.0, SurrealDB 2.3.10, SurrealDB 3.2.4; large size, ArangoDB 3.12.12, DuckDB 1.5.6 + VSS b833341 + DuckPGQ 61f5d082, LadybugDB 0.22.0, Memgraph 3.14.0, MongoDB 9.0.4 + MongoDB Search Community Version 1.70.5, PostgreSQL 18.6 + pgvector 0.8.7 + AGE 1.8.0, Qdrant 1.20.0 + Neo4j 2026.10.0, SQLite 3.46.1 + LanceDB 0.39.0 + LadybugDB 0.22.0. (Tables: Cross-model transaction: what survives a crash, Cross-model transaction.)\n- Durability is matched at the relaxed end: on every engine that has the setting, a commit returns without waiting for the disk and the log is flushed by the engine's own background policy, which is ArcadeDB's engine default and a documented production mode for each of the others. Each row records what it ran as `durability`, and every engine's setting was read out of the engine rather than assumed. The exception on this table is DuckDB, which has no setting to relax and waits for the disk at every commit; its write and transaction cells are paying for that. (Tables: Document OLTP, Document OLAP.)\n- PostgreSQL's memory cell adds two containers. At TPC-H SF10 (60.0M line items), of the 1.69 GiB shown, 1.485 GiB is our Python client and 0.211 GiB is the database. (Tables: Document OLTP, Document OLAP.)\n- ArcadeDB (server, JVM build) and CrateDB run on a JVM, and for them this column is close to the heap they were given rather than the memory the work needed: CrateDB's 5.72 GiB at TPC-H SF1 is about 143 per cent of its 4g heap. Every engine on a table gets the same memory envelope; how much of it a JVM takes is a property of the runtime, so read these cells against each other rather than against an engine that manages its own memory. ArcadeDB (embedded, JVM build) runs on a JVM too, but it starts with no initial heap size, so its column follows what the work needed and not the heap the JVM was allowed to grow into. (Tables: Document OLTP, Document OLAP.)\n- ArcadeDB's indexes on `Part.p_partkey`, `OrderNew.okey`, and `Crud.ckey` are hash indexes (`UNIQUE_HASH`), because the benchmark never ranges over or orders by those ids. A hash index keeps no key order: an equality lookup goes straight to its bucket instead of walking a sorted tree, and building it can cost more than building a sorted index when the ids arrive in ascending order, which is the order this loader sends them. Any such cost is in ArcadeDB's ingest and index times on this table. (Tables: Document OLTP, Document OLAP.)\n- `ingest total s` is the whole of building this corpus. `ingest s` and `index s` are the two phases timed inside it -- writing the data, then building whatever index the engine was given -- and they are not a division of it: each engine's ingest clock starts after the setup it does first, creating a schema or a collection, which neither phase counts. How much is left over depends on the engine: nothing on some of the ones here, up to about 1 per cent on others. Read the two as what each phase cost, and the total as what the whole of it cost. (Tables: Document OLTP, Document OLAP.)\n- CrateDB, SurrealDB (embedded), and SurrealDB (server) define their index before the first row is loaded, so the index s printed for them times only the definition and the work of building the index is inside ingest s. (Tables: Document OLTP, Document OLAP.)\n- Ingest paths: DuckDB and ArcadeDB embedded load whole frames, DuckDB with CREATE TABLE AS SELECT from in-memory frames and ArcadeDB embedded through the Python package's insert_columns, which hands each batch of the file to the engine as whole columns and builds the documents in Java; ArcadeDB served binds 2,000-row INSERT ... CONTENT batches over HTTP; PostgreSQL COPY FROM STDIN, SQLite executemany, MongoDB insert_many, ArangoDB import_bulk, and SurrealDB's Python SDK are fed row by row. (Tables: Document OLTP, Document OLAP.)\n- Redis was not run at TPC-H SF10 (60.0M line items): it keeps the data in memory, and its memory per row, measured at a smaller size, puts this size far above the memory cap. (Tables: Document OLTP, Document OLAP.)\n- Peak memory GiB per million documents is the peak memory GiB of the same row divided by the number of documents the table loads, counted in millions. It is printed for the small size only: at every other size, and for a row that records no count of documents, the cell is a dash. A small-size figure mixes the cost of the data with a fixed cost that does not depend on it (heap and cache defaults, buffers allocated up front). Dividing by the number of documents spreads that fixed cost over few of them, so it overstates the cost of one, most at the smallest sizes. (Tables: Document OLTP, Document OLAP.)"
      ]
     }
    ]
@@ -328,13 +328,13 @@
   "status": {
    "stamp": "Run 26.12 · Instrument 2026-11 · ArcadeDB 26.11.1 · generated 2026-12-17",
    "lines": [
-    "These rows are ArcadeDB 26.11.1 (the November 2026 instrument). The final numbers are the 26.12.1 rerun at the small size of every lane: it starts on 2026-12-03, after the release on 2026-12-02, and the rows of the ArcadeDB arms update then. The large sizes keep their 26.11.1 rows until 2027.",
+    "These rows are ArcadeDB 26.11.1 (the November 2026 instrument). The final numbers are the 26.12.1 rerun at the small size of every lane, which is under way after the release on 2026-12-02; the rows of the ArcadeDB arms update as each lane lands. The large sizes keep their 26.11.1 rows until 2027.",
     "Each table lists the engine version of every build behind its rows, and says which ArcadeDB release its small rows and its large rows are."
    ],
    "run": "26.12",
    "small_release": "26.11.1",
    "large_release": "26.11.1",
-   "rerun_state": "scheduled"
+   "rerun_state": "running"
   },
   "pending_tables": {
    "l3s": "Still being measured at this version. This table appears here when its run finishes.",
@@ -359,7 +359,7 @@
      "Every engine searches this corpus with the same distance, squared Euclidean, although the corpus is one whose published neighbours were computed by angle. The two agree here: every vector and every query is scaled to unit length before anything is indexed, and once they are, ordering by Euclidean distance and ordering by angle produce the same list. So the recall column is measured against the dataset's own published neighbours, unchanged, while every engine runs one metric rather than each running its own -- which is what makes the latencies comparable at all.",
      "ArcadeDB's maxConnections is a Vamana per-layer degree, not hnswlib's M. Matching the parameter names would compare a half-degree graph against a full-degree one, so the graphs are matched by effect instead.",
      "ArangoDB, ArcadeDB, DuckDB VSS, LadybugDB, MongoDB, Qdrant, Redis, pgvector, and sqlite-vec have an index on the vector id, the key the delete pass finds each vector by, and building it is part of the ingest time.",
-     "ArangoDB's vector index is FAISS IVF (inverted lists over trained centroids), not HNSW, so the degree match above does not apply to it, and its rows record its operating point instead. Its number of lists is four times the square root of the vector count, the low end of the range FAISS's own guidelines give, which makes 4,000 lists at 1M vectors and 12,643 lists at 9.99M vectors. The number of lists each query probes is calibrated, not set: after the build and before any timed pass, the benchmark picks the smallest number whose recall@10 on 200 queries held out from the timed ones reaches the recall target its rows record. At 1M vectors that target is 0.95 and the calibration chose 38 to 47 lists across three builds; at 9.99M vectors that target is 0.95 and the calibration chose 38 to 41 lists across three builds.",
+     "ArangoDB's vector index is FAISS IVF (inverted lists over trained centroids), not HNSW, so the degree match above does not apply to it, and its rows record its operating point instead. Its number of lists is four times the square root of the vector count, the low end of the range FAISS's own guidelines give, which makes 4,000 lists at 1M vectors and 12,643 lists at 9.99M vectors. The number of lists each query probes is calibrated, not set: after the build and before any timed pass, the benchmark picks the smallest number whose recall@10 on 200 queries held out from the timed ones reaches the recall target its rows record. At 1M vectors that target is 0.95 on the held-out queries and the calibration chose 38 to 47 lists across three builds, which reached recall@10 0.932 to 0.951 on the timed queries of the campaign pass (the recall@10 column is the median of the later passes); at 9.99M vectors that target is 0.95 on the held-out queries and the calibration chose 38 to 41 lists across three builds, which reached recall@10 0.936 to 0.945 on the timed queries of the campaign pass (the recall@10 column is the median of the later passes). The headline timings use the calibrated number of lists; the columns that name a recall of 0.90, 0.95, or 0.99 are separate points of a sweep over the number of lists, not the headline.",
      "ArcadeDB (server, fp32, JVM build) runs on a JVM, and for it this column is close to the heap it was given rather than the memory the work needed: ArcadeDB (server, fp32, JVM build)'s 28.50 GiB at 9.99M vectors is about 119 per cent of its 24g heap. Every engine on a table gets the same memory envelope; how much of it a JVM takes is a property of the runtime, so read these cells against each other rather than against an engine that manages its own memory. ArcadeDB (embedded, fp32, JVM build) runs on a JVM too, but it starts with no initial heap size, so its column follows what the work needed and not the heap the JVM was allowed to grow into.",
      "Each pass answers 1,000 queries; cold is the first pass after the build and warm pools the four passes after it, over three builds.",
      "`ingest+index total s` is the whole of building this corpus. `ingest s` and `index s` are the two phases timed inside it -- writing the data, then building whatever index the engine was given -- and they are not a division of it: each engine's ingest clock starts after the setup it does first, creating a schema or a collection, which neither phase counts. How much is left over depends on the engine: nothing on some of the ones here, up to about 40 per cent on others. Read the two as what each phase cost, and the total as what the whole of it cost.",
@@ -367,7 +367,7 @@
      "Ingest paths: ArcadeDB embedded loads through the Python package's graph_batch with the WAL on, 10,000 vectors per commit, each vector as one Java float array, then CREATE INDEX ... LSM_VECTOR; served binds 2,000-row INSERT ... CONTENT batches over HTTP with each vector as a JSON array, then the same CREATE INDEX; Chroma add() in batches of 5,000; LanceDB an Arrow table then create_index; Qdrant upserts in batches; Milvus writes Parquet files to its MinIO with the vendor's bulk writer and runs one import job (file preparation, upload and the job are all inside the ingest time); DuckDB VSS and sqlite-vec executemany; pgvector COPY FROM STDIN then CREATE INDEX; Elasticsearch creates its index first and bulk-indexes the vectors in batches of 5,000, then refreshes and force-merges to one segment, all inside the build time; Memgraph loads UNWIND batches of 5,000 over bolt and then creates its vector index, which returns once it holds every node; FalkorDB loads UNWIND batches of 5,000 over the Redis protocol, creates its vector index, and waits until the index reports itself operational, which counts as index time; LadybugDB loads Arrow tables of up to 100,000 vectors with COPY and then builds its vector index; Neo4j loads then builds its vector index; MongoDB insert_many then its vector search index; ArangoDB import_bulk then its FAISS IVF index; SurrealDB inserts through its Python SDK under the HNSW index it defines first; the server builds that index in the background, so the served build time includes waiting until a query probe shows the index has caught up.",
      "Engine versions of the other rows: small size, ArangoDB 3.12.12, DuckDB VSS 1.5.6, LadybugDB 0.22.0, MongoDB 9.0.4 + MongoDB Search Community Version 1.70.5, pgvector 0.8.7, Qdrant 1.20.0, Redis 8.10.2, sqlite-vec 0.1.9; large size, ArangoDB 3.12.12, DuckDB VSS 1.5.6, LadybugDB 0.22.0, MongoDB 9.0.4 + MongoDB Search Community Version 1.70.5, pgvector 0.8.7, Qdrant 1.20.0, Redis 8.10.2, sqlite-vec 0.1.9.",
      "Peak memory GiB per million vectors is the peak memory GiB of the same row divided by the number of vectors the table loads, counted in millions. It is printed for the small size only: at every other size, and for a row that records no count of vectors, the cell is a dash. A small-size figure mixes the cost of the data with a fixed cost that does not depend on it (heap and cache defaults, buffers allocated up front). Dividing by the number of vectors spreads that fixed cost over few of them, so it overstates the cost of one, most at the smallest sizes.",
-     "The reliable comparison is the slope between two sizes: the extra memory an engine holds at the larger size, divided by the extra vectors. A slope needs a second size with a peak memory reading for the same engine. Every engine on this table has one except ArcadeDB (server, fp32, native build). The column flags heavy engines at the small size. It does not show how an engine behaves at scale: a failure at a large size, such as running out of memory, is not a straight line from the small numbers."
+     "The reliable comparison is the slope between two sizes: the extra memory an engine holds at the larger size, divided by the extra vectors. A slope needs a second size with a peak memory reading for the same engine. Every engine on this table has one except ArcadeDB (server, fp32, native build), CrateDB (fp32), SurrealDB (embedded, fp32), and SurrealDB (server, fp32). The column flags heavy engines at the small size. It does not show how an engine behaves at scale: a failure at a large size, such as running out of memory, is not a straight line from the small numbers."
     ],
     "columns": [
      "cold p50 ms",
@@ -1464,9 +1464,6 @@
         "text": ">30 min"
        },
        "peak memory GiB": {
-        "text": ">30 min"
-       },
-       "peak memory GiB per million vectors": {
         "text": ">30 min"
        },
        "disk GiB": {
@@ -2871,9 +2868,6 @@
        "peak memory GiB": {
         "text": ">30 min"
        },
-       "peak memory GiB per million vectors": {
-        "text": ">30 min"
-       },
        "disk GiB": {
         "text": ">30 min"
        },
@@ -2967,9 +2961,6 @@
         "text": ">30 min"
        },
        "peak memory GiB": {
-        "text": ">30 min"
-       },
-       "peak memory GiB per million vectors": {
         "text": ">30 min"
        },
        "disk GiB": {
@@ -3539,9 +3530,6 @@
         "text": "lost"
        },
        "peak memory GiB": {
-        "text": "lost"
-       },
-       "peak memory GiB per million vectors": {
         "text": "lost"
        },
        "disk GiB": {
@@ -4839,7 +4827,7 @@
      "SurrealDB (server) at SF10 (66k people, 1.9M friendships): 3-hop filtered (8 starts).",
      "In the cells: `OOM` means ran out of memory at the cell's memory envelope, killed by the kernel or stopped by the engine's own out-of-memory error, rather than running out of time. A dash means the column does not apply to that row, or the step was not run at that size, or the engine cannot express the operation (declared under the table). It never stands for a slow one.",
      "Engine versions of the other rows: small size, ArangoDB 3.12.12, LadybugDB 0.22.0, Memgraph 3.14.0, MongoDB 9.0.4, Neo4j 2026.10.0, PostgreSQL 18.6 + AGE 1.8.0, SurrealDB 2.3.10, SurrealDB 3.2.4; large size, ArangoDB 3.12.12, LadybugDB 0.22.0, Memgraph 3.14.0, MongoDB 9.0.4, Neo4j 2026.10.0, PostgreSQL 18.6 + AGE 1.8.0, SurrealDB 2.3.10, SurrealDB 3.2.4.",
-     "The reliable comparison is the slope between two sizes: the extra memory an engine holds at the larger size, divided by the extra vertices+edges. A slope needs a second size with a peak memory reading for the same engine. Every engine on this table has one. The column flags heavy engines at the small size. It does not show how an engine behaves at scale: a failure at a large size, such as running out of memory, is not a straight line from the small numbers."
+     "The reliable comparison is the slope between two sizes: the extra memory an engine holds at the larger size, divided by the extra vertices+edges. A slope needs a second size with a peak memory reading for the same engine. Every engine on this table has one except DuckPGQ. The column flags heavy engines at the small size. It does not show how an engine behaves at scale: a failure at a large size, such as running out of memory, is not a straight line from the small numbers."
     ],
     "columns": [
      "point p50 ms",
@@ -5469,9 +5457,6 @@
         "text": "OOM"
        },
        "peak memory GiB": {
-        "text": "OOM"
-       },
-       "peak memory GiB per million vertices+edges": {
         "text": "OOM"
        },
        "disk GiB": {
@@ -6827,9 +6812,6 @@
         "text": "OOM"
        },
        "peak memory GiB": {
-        "text": "OOM"
-       },
-       "peak memory GiB per million vertices+edges": {
         "text": "OOM"
        },
        "disk GiB": {
@@ -9877,9 +9859,6 @@
        "peak memory GiB": {
         "text": "OOM"
        },
-       "peak memory GiB per million vertices+edges": {
-        "text": "OOM"
-       },
        "disk GiB": {
         "text": "OOM"
        },
@@ -9964,9 +9943,6 @@
         "text": ">2 h"
        },
        "peak memory GiB": {
-        "text": ">2 h"
-       },
-       "peak memory GiB per million vertices+edges": {
         "text": ">2 h"
        },
        "disk GiB": {
@@ -11341,7 +11317,7 @@
    {
     "id": "e2",
     "title": "Cross-model transaction",
-    "dataset": "Vector hit to graph traversal to record update (a document, a table row, or a node's properties), in one transaction",
+    "dataset": "Vector hit to graph traversal to record update (a document, a table row, or a node's properties)",
     "conditions": [
      "The transaction is the update, and every engine here commits it all or nothing. ArcadeDB (one transaction), ArcadeDB (server, one transaction), DuckDB (vss + DuckPGQ), LadybugDB (vector extension), Memgraph (vector index), and PostgreSQL + pgvector + AGE also run the vector search and the hop inside it; ArangoDB, MongoDB, SurrealDB (embedded), and SurrealDB (server) run those two reads first and wrap only the update (MongoDB cannot do otherwise: it refuses a vector search inside a multi-document transaction, and its rows record the refusal). One client runs at a time, so the answers are the same either way. Qdrant + Neo4j (no shared transaction) and SQLite + LanceDB + LadybugDB (no shared transaction) have no transaction spanning their two systems, which is what those rows exist to show.",
      "The last step is a record update: it raises the views counter of each touched product by one, and that record is a document, a table row, or a node's properties, depending on the engine. ArangoDB, ArcadeDB (one transaction), ArcadeDB (server, one transaction), SurrealDB (embedded), and SurrealDB (server) have the vector index, the graph, and the document built in. DuckDB (vss + DuckPGQ), LadybugDB (vector extension), and PostgreSQL + pgvector + AGE reach the vector search, the graph, or both through an extension. LadybugDB (vector extension) and Memgraph (vector index) keep the record as the properties of a graph node. Qdrant + Neo4j (no shared transaction) and SQLite + LanceDB + LadybugDB (no shared transaction) are stacks of separate products. For MongoDB, vector search: separate process (mongot); graph: none (the hop is a $lookup join); record: document.",
@@ -11350,7 +11326,7 @@
      "Atomic means all or nothing: the whole update happens, or none of it does, with no state in between that anyone can observe. One engine can promise that across a vector, a graph edge, and a document because they share a transaction. Qdrant and Neo4j cannot promise it to each other, because nothing spans the two.",
      "So the interesting result here is not the speed. It is what a crash halfway through leaves behind, and the atomicity table below shows it: for each engine, how many interrupted writes left the store holding some but not all of the write after it was reopened. That is what this comparison exists to show.",
      "SurrealDB embedded runs on the SDK's SurrealKV store on disk and SurrealDB server on RocksDB, and each has its own disk reading.",
-     "Every engine's vector step is held to the same recall@10 target, 0.95. Every engine whose index takes a search breadth (ef) searches at one breadth per size, 300 at 50k products and 1,200 at 500k products, the smallest at which ArcadeDB's embedded arm reaches that target on this catalog, found by an untimed sweep of ArcadeDB alone; an engine that reaches the target at a smaller breadth searches wider than it needs to. The exception: PostgreSQL + pgvector + AGE searches at 1,000 at 500k products. ArangoDB and SQLite + LanceDB + LadybugDB have no comparable breadth and are tuned to the target inside the cell instead.",
+     "The recall@10 target of 0.95 calibrates the search breadth of ArcadeDB's embedded arm, by an untimed sweep of ArcadeDB alone. Every engine whose index takes a search breadth (ef) and is not calibrated on its own, below, searches at that arm's breadth, one per size, 300 at 50k products and 1,200 at 500k products, the smallest at which that arm reaches the target on this catalog. The other engines are not held to the target by that: each reports the recall@10 it reached, in the retrieval recall@10 column beside its latency, and the latency columns are not matched at 0.95. An engine that reaches the target at a smaller breadth searches wider than it needs to. The exception: PostgreSQL + pgvector + AGE searches at 1,000 at 500k products. ArangoDB and SQLite + LanceDB + LadybugDB have no comparable breadth and are tuned to the target inside the cell instead.",
      "ArcadeDB (server, one transaction, JVM build) and Qdrant + Neo4j (no shared transaction) run on a JVM, and for them this column is close to the heap they were given rather than the memory the work needed: Qdrant + Neo4j (no shared transaction)'s 5.33 GiB at 50k products is about 119 per cent of its 4.49g heap. Every engine on a table gets the same memory envelope; how much of it a JVM takes is a property of the runtime, so read these cells against each other rather than against an engine that manages its own memory. ArcadeDB (one transaction, JVM build) runs on a JVM too, but it starts with no initial heap size, so its column follows what the work needed and not the heap the JVM was allowed to grow into.",
      "Each repetition runs the transaction 300 times; the p50 and p99 are over those.",
      "Indexes on this table are matched by effect rather than by rule: ArangoDB, ArcadeDB (one transaction), ArcadeDB (server, one transaction), DuckDB (vss + DuckPGQ), LadybugDB (vector extension), Memgraph (vector index), MongoDB, Neo4j (vector index), PostgreSQL + pgvector + AGE, Qdrant + Neo4j (no shared transaction), SQLite + LanceDB + LadybugDB (no shared transaction), SurrealDB (embedded), and SurrealDB (server) build one. Where building one was a choice, the engine was timed with it and without it and the faster configuration kept; where an engine reaches these queries through its own primary key or record id, that is its equivalent. The time an index took to build is the index column.",
@@ -14091,9 +14067,6 @@
        "peak memory GiB": {
         "text": ">30 min"
        },
-       "peak memory GiB per million vertices+edges": {
-        "text": ">30 min"
-       },
        "disk GiB": {
         "text": ">30 min"
        },
@@ -14152,9 +14125,6 @@
         "text": ">30 min"
        },
        "peak memory GiB": {
-        "text": ">30 min"
-       },
-       "peak memory GiB per million vertices+edges": {
         "text": ">30 min"
        },
        "disk GiB": {
@@ -21381,9 +21351,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_50k",
-      "scale_label": "Small: one transaction across three models (cross-model, 50k products)",
+      "scale_label": "Small: vector search, graph hop, and record update (cross-model, 50k products)",
       "size_class": "small",
-      "size_corpus": "one transaction across three models (cross-model, 50k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 50k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21417,9 +21387,9 @@
       "build": "native",
       "is_arcadedb": true,
       "scale": "crossmodel_txn_50k",
-      "scale_label": "Small: one transaction across three models (cross-model, 50k products)",
+      "scale_label": "Small: vector search, graph hop, and record update (cross-model, 50k products)",
       "size_class": "small",
-      "size_corpus": "one transaction across three models (cross-model, 50k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 50k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21453,9 +21423,9 @@
       "build": "jvm",
       "is_arcadedb": true,
       "scale": "crossmodel_txn_50k",
-      "scale_label": "Small: one transaction across three models (cross-model, 50k products)",
+      "scale_label": "Small: vector search, graph hop, and record update (cross-model, 50k products)",
       "size_class": "small",
-      "size_corpus": "one transaction across three models (cross-model, 50k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 50k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21489,9 +21459,9 @@
       "build": "native",
       "is_arcadedb": true,
       "scale": "crossmodel_txn_50k",
-      "scale_label": "Small: one transaction across three models (cross-model, 50k products)",
+      "scale_label": "Small: vector search, graph hop, and record update (cross-model, 50k products)",
       "size_class": "small",
-      "size_corpus": "one transaction across three models (cross-model, 50k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 50k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21525,9 +21495,9 @@
       "build": "jvm",
       "is_arcadedb": true,
       "scale": "crossmodel_txn_50k",
-      "scale_label": "Small: one transaction across three models (cross-model, 50k products)",
+      "scale_label": "Small: vector search, graph hop, and record update (cross-model, 50k products)",
       "size_class": "small",
-      "size_corpus": "one transaction across three models (cross-model, 50k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 50k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21561,9 +21531,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_50k",
-      "scale_label": "Small: one transaction across three models (cross-model, 50k products)",
+      "scale_label": "Small: vector search, graph hop, and record update (cross-model, 50k products)",
       "size_class": "small",
-      "size_corpus": "one transaction across three models (cross-model, 50k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 50k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21585,9 +21555,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_50k",
-      "scale_label": "Small: one transaction across three models (cross-model, 50k products)",
+      "scale_label": "Small: vector search, graph hop, and record update (cross-model, 50k products)",
       "size_class": "small",
-      "size_corpus": "one transaction across three models (cross-model, 50k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 50k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21609,9 +21579,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_50k",
-      "scale_label": "Small: one transaction across three models (cross-model, 50k products)",
+      "scale_label": "Small: vector search, graph hop, and record update (cross-model, 50k products)",
       "size_class": "small",
-      "size_corpus": "one transaction across three models (cross-model, 50k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 50k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21645,9 +21615,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_50k",
-      "scale_label": "Small: one transaction across three models (cross-model, 50k products)",
+      "scale_label": "Small: vector search, graph hop, and record update (cross-model, 50k products)",
       "size_class": "small",
-      "size_corpus": "one transaction across three models (cross-model, 50k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 50k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21681,9 +21651,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_50k",
-      "scale_label": "Small: one transaction across three models (cross-model, 50k products)",
+      "scale_label": "Small: vector search, graph hop, and record update (cross-model, 50k products)",
       "size_class": "small",
-      "size_corpus": "one transaction across three models (cross-model, 50k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 50k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21717,9 +21687,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_50k",
-      "scale_label": "Small: one transaction across three models (cross-model, 50k products)",
+      "scale_label": "Small: vector search, graph hop, and record update (cross-model, 50k products)",
       "size_class": "small",
-      "size_corpus": "one transaction across three models (cross-model, 50k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 50k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21741,9 +21711,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_50k",
-      "scale_label": "Small: one transaction across three models (cross-model, 50k products)",
+      "scale_label": "Small: vector search, graph hop, and record update (cross-model, 50k products)",
       "size_class": "small",
-      "size_corpus": "one transaction across three models (cross-model, 50k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 50k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21777,9 +21747,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_50k",
-      "scale_label": "Small: one transaction across three models (cross-model, 50k products)",
+      "scale_label": "Small: vector search, graph hop, and record update (cross-model, 50k products)",
       "size_class": "small",
-      "size_corpus": "one transaction across three models (cross-model, 50k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 50k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21813,9 +21783,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_50k",
-      "scale_label": "Small: one transaction across three models (cross-model, 50k products)",
+      "scale_label": "Small: vector search, graph hop, and record update (cross-model, 50k products)",
       "size_class": "small",
-      "size_corpus": "one transaction across three models (cross-model, 50k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 50k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21849,9 +21819,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_500k",
-      "scale_label": "Large: one transaction across three models (cross-model, 500k products)",
+      "scale_label": "Large: vector search, graph hop, and record update (cross-model, 500k products)",
       "size_class": "large",
-      "size_corpus": "one transaction across three models (cross-model, 500k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 500k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21885,9 +21855,9 @@
       "build": "native",
       "is_arcadedb": true,
       "scale": "crossmodel_txn_500k",
-      "scale_label": "Large: one transaction across three models (cross-model, 500k products)",
+      "scale_label": "Large: vector search, graph hop, and record update (cross-model, 500k products)",
       "size_class": "large",
-      "size_corpus": "one transaction across three models (cross-model, 500k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 500k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21921,9 +21891,9 @@
       "build": "jvm",
       "is_arcadedb": true,
       "scale": "crossmodel_txn_500k",
-      "scale_label": "Large: one transaction across three models (cross-model, 500k products)",
+      "scale_label": "Large: vector search, graph hop, and record update (cross-model, 500k products)",
       "size_class": "large",
-      "size_corpus": "one transaction across three models (cross-model, 500k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 500k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21957,9 +21927,9 @@
       "build": "native",
       "is_arcadedb": true,
       "scale": "crossmodel_txn_500k",
-      "scale_label": "Large: one transaction across three models (cross-model, 500k products)",
+      "scale_label": "Large: vector search, graph hop, and record update (cross-model, 500k products)",
       "size_class": "large",
-      "size_corpus": "one transaction across three models (cross-model, 500k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 500k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -21993,9 +21963,9 @@
       "build": "jvm",
       "is_arcadedb": true,
       "scale": "crossmodel_txn_500k",
-      "scale_label": "Large: one transaction across three models (cross-model, 500k products)",
+      "scale_label": "Large: vector search, graph hop, and record update (cross-model, 500k products)",
       "size_class": "large",
-      "size_corpus": "one transaction across three models (cross-model, 500k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 500k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -22029,9 +21999,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_500k",
-      "scale_label": "Large: one transaction across three models (cross-model, 500k products)",
+      "scale_label": "Large: vector search, graph hop, and record update (cross-model, 500k products)",
       "size_class": "large",
-      "size_corpus": "one transaction across three models (cross-model, 500k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 500k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -22053,9 +22023,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_500k",
-      "scale_label": "Large: one transaction across three models (cross-model, 500k products)",
+      "scale_label": "Large: vector search, graph hop, and record update (cross-model, 500k products)",
       "size_class": "large",
-      "size_corpus": "one transaction across three models (cross-model, 500k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 500k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -22077,9 +22047,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_500k",
-      "scale_label": "Large: one transaction across three models (cross-model, 500k products)",
+      "scale_label": "Large: vector search, graph hop, and record update (cross-model, 500k products)",
       "size_class": "large",
-      "size_corpus": "one transaction across three models (cross-model, 500k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 500k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -22113,9 +22083,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_500k",
-      "scale_label": "Large: one transaction across three models (cross-model, 500k products)",
+      "scale_label": "Large: vector search, graph hop, and record update (cross-model, 500k products)",
       "size_class": "large",
-      "size_corpus": "one transaction across three models (cross-model, 500k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 500k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -22149,9 +22119,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_500k",
-      "scale_label": "Large: one transaction across three models (cross-model, 500k products)",
+      "scale_label": "Large: vector search, graph hop, and record update (cross-model, 500k products)",
       "size_class": "large",
-      "size_corpus": "one transaction across three models (cross-model, 500k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 500k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -22185,9 +22155,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_500k",
-      "scale_label": "Large: one transaction across three models (cross-model, 500k products)",
+      "scale_label": "Large: vector search, graph hop, and record update (cross-model, 500k products)",
       "size_class": "large",
-      "size_corpus": "one transaction across three models (cross-model, 500k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 500k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -22209,9 +22179,9 @@
       "build": null,
       "is_arcadedb": false,
       "scale": "crossmodel_txn_500k",
-      "scale_label": "Large: one transaction across three models (cross-model, 500k products)",
+      "scale_label": "Large: vector search, graph hop, and record update (cross-model, 500k products)",
       "size_class": "large",
-      "size_corpus": "one transaction across three models (cross-model, 500k products)",
+      "size_corpus": "vector search, graph hop, and record update (cross-model, 500k products)",
       "operation": "crossmodel_txn",
       "workload": "write",
       "n_docs": null,
@@ -22263,7 +22233,8 @@
     "title": "What the client/server split costs",
     "dataset": "200,000-document projection, one engine, three deployments",
     "conditions": [
-     "Every number is milliseconds. One engine build (ArcadeDB 26.11.1 · a3a5d1245) in all three deployments, 15 repetitions after 3 warmup, identical cpuset 0-11, memory cap 8g and heap 6g.",
+     "Every number is milliseconds. One engine build (ArcadeDB 26.11.1 · a3a5d1245) in all three deployments, 15 timed repetitions after 3 warmup in each run, identical cpuset 0-11, memory cap 8g and heap 6g.",
+     "Each cell is the median of those repetitions in one run, so the cell has no spread across runs: its minimum and maximum equal the median.",
      "Each HTTP column is measured through two Python clients, in the same rounds against the same server: urllib shim (e4_decomp._shim_requests, one connection per call), the client this table was measured with before the second was added, and lean_http (http.client, keep-alive), one persistent connection. Two columns of one deployment differ only in the client; the HTTP columns against the in-process column add the wire format and, for the separate container, the process boundary.",
      "All three deployments turn the answer into Python objects the same way, so the difference is how the database was deployed and not how we read the result.",
      "The separate container runs on the same machine, talking over the local network interface. It says what running the database beside your program costs, and says nothing about a database on another machine across a real network."
@@ -25213,9 +25184,6 @@
        "peak memory GiB": {
         "text": "OOM"
        },
-       "peak memory GiB per million documents": {
-        "text": "OOM"
-       },
        "owned memory after queries GiB": {
         "text": "OOM"
        },
@@ -25279,9 +25247,6 @@
         "text": ">2 h"
        },
        "peak memory GiB": {
-        "text": ">2 h"
-       },
-       "peak memory GiB per million documents": {
         "text": ">2 h"
        },
        "owned memory after queries GiB": {
@@ -25445,7 +25410,7 @@
      "SQLite at TPC-H SF10 (60.0M line items): Q1 (10 to 11 of 100 iterations, reaching 878 to 921 s), by month (14 to 17, reaching 866 to 909 s), ship mode (22 to 26, reaching 868 to 887 s), and top parts (15 to 17, reaching 882 to 905 s).",
      "In the cells: `>2 h` and `>122 min` mean the cell ran past its tier's cap and was not retried; each tier has its own cap, the same for every engine on it. A dash means the column does not apply to that row, or the step was not run at that size, or the engine cannot express the operation (declared under the table). It never stands for a slow one.",
      "Engine versions of the other rows: small size, ArangoDB 3.12.12, CrateDB 6.4.6, DuckDB 1.5.6, MongoDB 9.0.4, PostgreSQL 18.6, Redis 8.10.2, SQLite 3.46.1; large size, ArangoDB 3.12.12, CrateDB 6.4.6, DuckDB 1.5.6, PostgreSQL 18.6, SQLite 3.46.1.",
-     "The reliable comparison is the slope between two sizes: the extra memory an engine holds at the larger size, divided by the extra documents. A slope needs a second size with a peak memory reading for the same engine. Every engine on this table has one except MongoDB and Redis. The column flags heavy engines at the small size. It does not show how an engine behaves at scale: a failure at a large size, such as running out of memory, is not a straight line from the small numbers."
+     "The reliable comparison is the slope between two sizes: the extra memory an engine holds at the larger size, divided by the extra documents. A slope needs a second size with a peak memory reading for the same engine. Every engine on this table has one except MongoDB, Redis, SurrealDB (embedded), and SurrealDB (server). The column flags heavy engines at the small size. It does not show how an engine behaves at scale: a failure at a large size, such as running out of memory, is not a straight line from the small numbers."
     ],
     "columns": [
      "Q1 p50 ms",
@@ -25518,10 +25483,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 1828.5525,
-        "min": 5.781,
+        "median": 3743.5292,
+        "min": 3649.2842,
         "max": 3826.636,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 47928.4299,
@@ -25627,10 +25592,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 1718.2946,
-        "min": 6.8727,
+        "median": 3671.075,
+        "min": 3429.6445,
         "max": 3769.0547,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 92756.513,
@@ -25739,10 +25704,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 1309.887,
-        "min": 58.1548,
+        "median": 2673.5197,
+        "min": 2555.2694,
         "max": 2687.4625,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 144084.0387,
@@ -25851,10 +25816,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 1741.7253,
-        "min": 6.5626,
+        "median": 3558.2765,
+        "min": 3475.6834,
         "max": 3642.8542,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 28951.9403,
@@ -25963,10 +25928,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 1179.7226,
-        "min": 43.484,
+        "median": 2586.8373,
+        "min": 2307.7624,
         "max": 2719.9771,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 43190.0845,
@@ -26075,10 +26040,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 419.0843,
-        "min": 2.9435,
+        "median": 835.7699,
+        "min": 834.9489,
         "max": 1290.7091,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 33477.5926,
@@ -26187,10 +26152,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 27.5576,
-        "min": 17.7247,
+        "median": 37.3472,
+        "min": 37.2043,
         "max": 38.5813,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 246129.0377,
@@ -26296,10 +26261,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 8529.9644,
-        "min": 3.5746,
+        "median": 17230.1901,
+        "min": 17055.9756,
         "max": 17332.1997,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 55388.1188,
@@ -26405,10 +26370,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 388.0604,
-        "min": 1.6669,
+        "median": 780.4129,
+        "min": 774.3785,
         "max": 788.3353,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 109794.8969,
@@ -26514,10 +26479,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 3374.7178,
-        "min": 0.753,
+        "median": 6757.0808,
+        "min": 6748.4406,
         "max": 6776.1999,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 10106.1872,
@@ -26623,10 +26588,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 3499.1864,
-        "min": 0.1914,
+        "median": 7004.9321,
+        "min": 6998.1724,
         "max": 7090.9246,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 118029.1771,
@@ -26732,9 +26697,6 @@
        "peak memory GiB": {
         "text": ">122 min"
        },
-       "peak memory GiB per million documents": {
-        "text": ">122 min"
-       },
        "owned memory after queries GiB": {
         "text": ">122 min"
        },
@@ -26795,9 +26757,6 @@
         "text": ">122 min"
        },
        "peak memory GiB": {
-        "text": ">122 min"
-       },
-       "peak memory GiB per million documents": {
         "text": ">122 min"
        },
        "owned memory after queries GiB": {
@@ -26862,10 +26821,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 19691.8738,
-        "min": 5.8364,
+        "median": 91726.172,
+        "min": 39373.4846,
         "max": 102555.6177,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 41198.9764,
@@ -26965,10 +26924,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 20813.0294,
-        "min": 7.0762,
+        "median": 42018.658,
+        "min": 41618.813,
         "max": 42650.3749,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 87906.6148,
@@ -27071,10 +27030,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 9486.6842,
-        "min": 60.1364,
+        "median": 19612.3429,
+        "min": 18908.3772,
         "max": 19724.4447,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 144553.6534,
@@ -27177,10 +27136,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 31021.4745,
-        "min": 7.0904,
+        "median": 91532.8239,
+        "min": 62024.3445,
         "max": 110002.6514,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 26496.1289,
@@ -27283,10 +27242,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 8325.4459,
-        "min": 63.5815,
+        "median": 17014.8697,
+        "min": 16580.4197,
         "max": 18001.6533,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 42119.246,
@@ -27389,10 +27348,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 2805.1709,
-        "min": 2.8494,
+        "median": 5649.3267,
+        "min": 5607.4266,
         "max": 5748.2359,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 36643.6654,
@@ -27495,10 +27454,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 161.8666,
-        "min": 9.6269,
+        "median": 306.3931,
+        "min": 304.6049,
         "max": 306.9451,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 249110.1734,
@@ -27598,9 +27557,6 @@
        "peak memory GiB": {
         "text": ">2 h"
        },
-       "peak memory GiB per million documents": {
-        "text": ">2 h"
-       },
        "owned memory after queries GiB": {
         "text": ">2 h"
        },
@@ -27663,10 +27619,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 7330.3169,
-        "min": 1.8067,
+        "median": 16026.2363,
+        "min": 14658.6231,
         "max": 18664.1324,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 111685.5077,
@@ -27766,10 +27722,10 @@
         "n": 3
        },
        "cold first query ms": {
-        "median": 38614.4474,
-        "min": 10.7824,
+        "median": 77249.4278,
+        "min": 77218.0537,
         "max": 79788.8777,
-        "n": 6
+        "n": 3
        },
        "ingest documents/s": {
         "median": 118893.4612,
@@ -27867,9 +27823,6 @@
         "text": ">2 h"
        },
        "peak memory GiB": {
-        "text": ">2 h"
-       },
-       "peak memory GiB per million documents": {
         "text": ">2 h"
        },
        "owned memory after queries GiB": {

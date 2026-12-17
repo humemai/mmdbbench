@@ -128,6 +128,26 @@ def test_a_row_with_a_non_integer_rep_refuses_by_default_naming_the_row_and_the_
         assert isinstance(rc, SystemExit) and "--max-rep" in str(rc.code), (flags, rc)
 
 
+def test_the_cap_applies_again_after_the_post_rows_join():
+    """--max-rep 3 --post1-reps 4: repetition 4 of a complete post file must not reach the landing (humemai/mmdbbench#766)."""
+    import post1_rows
+
+    rows = [_row(r, c) for c in "ab" for r in (1, 2, 3)]
+    joined = [_row(r, c) for c in "ab" for r in (1, 2, 3, 4)]
+
+    def fake_pull(post_file, pin, tag, dest, scp=None):
+        Path(dest).write_text("")
+
+    with (
+        mock.patch.object(L, "pull_post_rows", fake_pull),
+        mock.patch.object(post1_rows, "resolve", lambda rs, reps, orphans="refuse": (joined, ["decided"], [])),
+    ):
+        rc, kept, out, _ = _run_main(rows, ["--max-rep", "3", "--post1-reps", "4"])
+    assert rc == 0, out
+    assert sorted({r["rep"] for r in kept}) == [1, 2, 3] and len(kept) == 6, (len(kept), out)
+    assert "after the post rows joined: 2 row(s)" in out and "rep 4: 2" in out, out
+
+
 if __name__ == "__main__":
     for _n, _f in sorted(globals().items()):
         if _n.startswith("test_") and callable(_f):

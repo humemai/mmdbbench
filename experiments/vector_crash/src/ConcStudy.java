@@ -5,7 +5,7 @@
 //   many DB M SECONDS LABEL            M types Mem0..Mem<M-1> of 200..800 vectors, each written by its own thread (insert + delete of an old own row + immediate query), one JVM
 // Output: INFO lines, one "RES ..." line (counters; every correctness counter must be 0), "LAT ..." lines (descriptive latency per op kind and phase), "SERIES ..." lines (rebuild state over time).
 // Phase of an operation = the state of the index at the operation's START as seen by a 2 ms sampler of LSMVectorIndex.getStats(): `rebuild` = asyncRebuildInProgress != 0; `swap` = the start lies in [end of a rebuild - 50 ms, end + 250 ms];
-// `idle` = neither. A rebuild of a graph under 1000 nodes runs inline on the query thread and is NOT seen by the sampler (reported as inline_rebuilds = graphRebuildCount delta - async intervals).
+// `idle` = neither. A rebuild of a graph under 1000 nodes runs inline on the query thread and is NOT seen by the sampler (reported as rebuilds_not_seen_as_async = graphRebuildCount delta - async intervals; this holds inline rebuilds AND async rebuilds whose boundary the sampler missed (two back to back rebuilds can read as one busy interval), so it is a count of unobserved rebuilds, never of inline ones).
 import com.arcadedb.database.Database;
 import com.arcadedb.database.DatabaseFactory;
 import com.arcadedb.exception.NeedRetryException;
@@ -231,6 +231,7 @@ public class ConcStudy {
         System.out.flush();
         Runtime.getRuntime().halt(3);
       }
+      sampler.join(5000);   // the sampler's buffers are read below: it has stopped (stop is set), so they are complete
       Thread.sleep(300);
       final long cnt1 = Common.stat(idx.getStats(), "graphRebuildCount");
 
@@ -255,10 +256,11 @@ public class ConcStudy {
 
       // ---- phases
       final int nrb = rbStart.n;
-      final long[] rs0 = new long[nrb], re0 = new long[nrb];
+      final long[] rs0 = new long[nrb], re0 = new long[nrb], reSwap = new long[nrb];
       for (int i = 0; i < nrb; i++) {
         rs0[i] = rbStart.a[i];
-        re0[i] = i < rbEnd.n ? rbEnd.a[i] : tEnd - T0;
+        re0[i] = i < rbEnd.n ? rbEnd.a[i] : tEnd - T0;   // an unobserved end closes the `rebuild` interval at the end of the workload ...
+        reSwap[i] = i < rbEnd.n ? rbEnd.a[i] : Long.MIN_VALUE;   // ... but is no swap: only an observed end opens a swap window
       }
       final StringBuilder res = new StringBuilder("RES cell=" + label + " W=" + W + " R=" + R + " n0=" + n0 + " secs=" + seconds + " hang=0");
       res.append(" inserts=").append(inserts.get()).append(" deletes=").append(deletes.get());
@@ -270,7 +272,7 @@ public class ConcStudy {
       res.append(" exceptions=").append(exceptions.get()).append(" workers_failed=").append(workersFailed.get()).append(" retries=").append(retries.get()).append(" null_rows=").append(Common.NULL_ROWS.get());
       res.append(" rows=").append(rowsNow).append(" rows_expected=").append(expected).append(" count_mismatch=").append(rowsNow == expected ? 0 : 1);
       res.append(" final_checked=").append(finalChecked).append(" final_miss=").append(finalMiss);
-      res.append(" async_rebuilds=").append(nrb).append(" rebuild_count_delta=").append(cnt1 - cnt0).append(" inline_rebuilds=").append(Math.max(0, cnt1 - cnt0 - nrb));
+      res.append(" async_rebuilds=").append(nrb).append(" rebuild_count_delta=").append(cnt1 - cnt0).append(" rebuilds_not_seen_as_async=").append(Math.max(0, cnt1 - cnt0 - nrb));
       System.out.println(res);
       for (final String s : Common.NULL_ROW_EXAMPLES)
         System.out.println("NULLROW " + s);
@@ -282,13 +284,13 @@ public class ConcStudy {
         System.out.println("MISS " + s);
       for (final String s : series)
         System.out.println(s);
-      printLat(label, recs, rs0, re0, nrb, true);
+      printLat(label, recs, rs0, re0, reSwap, nrb, true);
       db.close();
       return 0;
     }
   }
 
-  static void printLat(final String label, final Rec[] recs, final long[] rs0, final long[] re0, final int nrb, final boolean phases) {
+  static void printLat(final String label, final Rec[] recs, final long[] rs0, final long[] re0, final long[] reSwap, final int nrb, final boolean phases) {
     final String[] pn = { "idle", "rebuild", "swap" };
     final Common.LongBuf[][] d = new Common.LongBuf[KN.length][3];
     for (int k = 0; k < KN.length; k++)
@@ -300,7 +302,7 @@ public class ConcStudy {
         int ph = 0;
         if (phases)
           for (int j = 0; j < nrb; j++) {
-            if (t >= re0[j] - 50_000_000L && t <= re0[j] + 250_000_000L) {
+            if (reSwap[j] != Long.MIN_VALUE && t >= reSwap[j] - 50_000_000L && t <= reSwap[j] + 250_000_000L) {
               ph = 2;
               break;
             }
@@ -556,7 +558,7 @@ public class ConcStudy {
         System.out.println("EXC " + e.getValue().get() + " " + e.getKey());
       for (final String s : stacks)
         System.out.println("STACKTRACE " + s.replace("\n", " | "));
-      printLat(label, recs, new long[0], new long[0], 0, false);
+      printLat(label, recs, new long[0], new long[0], new long[0], 0, false);
       db.close();
       return 0;
     }

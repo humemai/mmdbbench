@@ -273,12 +273,18 @@ def render_fetch(m, size="small"):
         'root="${MMDB_DATA:-$PWD/mmdb-data}"',
         'mkdir -p "$root"',
         "",
-        "fetch() { # url path [range]",
-        '  local url="$1" dest="$root/$2" range="${3:-}"',
-        '  if [ -f "$dest" ]; then echo "have $2"; return 0; fi',
+        "fetch() { # url path range sha256: a file that fails its pin is fetched again, and a download is checked before it takes its final name",
+        '  local url="$1" dest="$root/$2" range="${3:-}" sha="${4:-}"',
+        '  if [ -f "$dest" ]; then',
+        '    if [ -z "$sha" ] || [ "$(sha256sum "$dest" | cut -d" " -f1)" = "$sha" ]; then echo "have $2"; return 0; fi',
+        '    echo "bad  $2 (SHA-256 is not the pin): fetching it again"',
+        "  fi",
         '  mkdir -p "$(dirname "$dest")"',
         '  echo "get  $2"',
         '  curl -fL --retry 5 --retry-all-errors ${range:+-r "$range"} -o "$dest.part" "$url"',
+        '  if [ -n "$sha" ] && [ "$(sha256sum "$dest.part" | cut -d" " -f1)" != "$sha" ]; then',
+        '    echo "FAIL $2: the download does not match its pinned SHA-256; kept as $dest.part" >&2; return 1',
+        "  fi",
         '  mv "$dest.part" "$dest"',
         "}",
         "",
@@ -297,7 +303,7 @@ def render_fetch(m, size="small"):
         ids.append(d["id"])
         o.append("%s() {" % fn_name(d["id"]))
         for f in fetchable:
-            o.append('  fetch "%s" "%s"%s' % (f["url"], f["path"], (' "%s"' % f["range"]) if f.get("range") else ""))
+            o.append('  fetch "%s" "%s" "%s" "%s"' % (f["url"], f["path"], f.get("range") or "", f["sha256"]))
         o.append("}")
         o.append("")
     o += [

@@ -56,3 +56,20 @@ def test_the_flat_form_is_one_field_and_the_multifield_form_sums_two():
     ] == {"match": {"contents": {"query": "q"}}}
     s = B.settings(0.9, 0.4, False)["settings"]
     assert s["number_of_shards"] == 1 and s["similarity"]["default"] == {"type": "BM25", "k1": 0.9, "b": 0.4}
+
+
+def test_an_incomplete_msearch_item_ends_the_run_naming_the_query():
+    import pytest
+
+    ok = {"hits": {"hits": [{"_id": "d1"}, {"_id": "d2"}]}, "timed_out": False, "_shards": {"failed": 0}}
+    assert B.ranking_of("q1", ok) == ["d1", "d2"]
+    assert (
+        B.ranking_of("q2", {"hits": {"hits": []}, "timed_out": False}) == []
+    )  # a complete search with no hits is fine
+    for bad in (
+        {"hits": {"hits": [{"_id": "d1"}]}, "timed_out": True},
+        {"hits": {"hits": []}, "_shards": {"failed": 1}},
+        {"error": {"type": "search_phase_execution_exception"}, "status": 500},
+    ):
+        with pytest.raises(SystemExit, match="query q9"):
+            B.ranking_of("q9", bad)

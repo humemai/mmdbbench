@@ -237,7 +237,9 @@ def study_b(out):
                     bad[k] = bad.get(k, 0) + int(v)
             if (
                 grp.startswith(("h-", "l-"))
-                and num(res.get("async_rebuilds", "0")) + num(res.get("inline_rebuilds", "0")) == 0
+                and num(res.get("async_rebuilds", "0"))
+                + num(res.get("rebuilds_not_seen_as_async", res.get("inline_rebuilds", "0")))
+                == 0
             ):
                 incomplete = True
         verdict = "FAIL" if bad else ("INCOMPLETE" if incomplete else "PASS")

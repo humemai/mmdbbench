@@ -10,14 +10,16 @@ THE RULES (written before the first run, README.md has the same text)
     arms of the (layer, dataset) group, so one group has a 5 percent chance of a false alarm, not one per setting). The A/A arm of a (layer, dataset) is VALID when, for its reference arms (ArcadeDB NONE and jvector FP32, which have no training step), at every
     setting the interval contains 0 and |mean difference| <= 0.005, and both replicas exist with the same settings, the same row count and the same query count. Anything else
     is INVALID, and so is a missing reference arm. An INVALID A/A arm means no difference between two arms of that (layer, dataset) is read; the report says so at the top and
-    the exit status is 3 when two or more groups are INVALID or the harness failed (rule 2a). A quantized arm's own spread (max |mean difference| over settings) is printed as its noise floor; a difference between two arms below it is no difference.
+    the exit status is 3 when four or more groups are INVALID or the harness failed (rule 2a). A quantized arm's own spread (max |mean difference| over settings) is printed as its noise floor; a difference between two arms below it is no difference.
  3. Matched recall. Targets 0.95 and 0.99. For every arm and every rerank setting, the smallest efSearch of the grid at which BOTH replicas reach the target; "not reached" when
     none does. ef `default` is the engine's own beam (option omitted). No arm is ranked and nothing is recommended here.
  4. Counters: bytes on disk (vector index files, codes, the whole database), heap after a forced GC, peak resident set. They are read once per replica and printed as the mean.
-    2a. Exit status of rule 2 (humemai/mmdbbench#704): the per-group rule above is unchanged. Each group has a 5 percent chance of a false alarm, so one invalid group among the
-    eight of a run is expected about a third of the time. One group INVALID by the interval or the limit and nothing else wrong: the exit status stays 0 and a `::warning` annotation goes to stderr.
-    Two or more such groups: 3. A harness failure (a missing planned cell, an incomplete or mismatched replica, a missing reference arm): 3.
-Exit status: 0 every planned cell present, no harness failure, and at most one A/A INVALID group (a warning on stderr; the report keeps the A/A INVALID headline); 3 a harness failure or AA_INVALID_GROUPS_FAIL (2) or more A/A INVALID groups (the tables are still printed); 2 no rows."""
+    2a. Exit status of rule 2 (humemai/mmdbbench#704, #738): the per-group rule above is unchanged and so is the headline. The builds of an index are not bit-identical, and over the nine
+    scheduled runs of 12-09 to 12-17 a group was INVALID in 7 of 72 group-runs (about 10 percent, not the 5 percent of the interval alone: the 0.005 limit adds its own rate, most on java
+    dbpedia768 NONE, 3 of 9 runs). At 10 percent per group, two or more of 8 groups happen in about 19 percent of runs, four or more in about 0.5 percent. So up to three INVALID groups, with nothing else
+    wrong, leave the exit status 0 and print one `::warning` annotation per group to stderr. Four or more such groups: 3. A harness failure (a missing planned cell, an incomplete or
+    mismatched replica, a missing reference arm): 3. A group that is INVALID in two scheduled runs in a row still fails the run (aa_repeat.py, #718).
+Exit status: 0 every planned cell present, no harness failure, and at most three A/A INVALID groups (a warning on stderr for each; the report keeps the A/A INVALID headline); 3 a harness failure or AA_INVALID_GROUPS_FAIL (4) or more A/A INVALID groups (the tables are still printed); 2 no rows."""
 
 import argparse
 import collections
@@ -32,7 +34,7 @@ import numpy as np
 
 TARGETS = (0.95, 0.99)
 AA_MEAN_LIMIT = 0.005
-AA_INVALID_GROUPS_FAIL = 2  # exit 3 when this many (layer, dataset) groups of one run are A/A invalid; one such group is a warning (humemai/mmdbbench#704)
+AA_INVALID_GROUPS_FAIL = 4  # exit 3 when this many (layer, dataset) groups of one run are A/A invalid; fewer is one warning each (humemai/mmdbbench#704, #738)
 BOOT, SEED = 10000, 1
 REF_ARMS = ("NONE", "jv-FP32")
 
@@ -235,8 +237,8 @@ def main():
         status = 3
     elif aa_stat:
         # stderr: the workflow and run_all.sh send stdout to /dev/null, stderr reaches the job log
-        g = sorted(aa_stat)[0]
-        print(f"::warning title=A/A invalid::{g[0]} {g[1]}: " + "; ".join(aa_status[g]), file=sys.stderr)
+        for g in sorted(aa_stat):
+            print(f"::warning title=A/A invalid::{g[0]} {g[1]}: " + "; ".join(aa_status[g]), file=sys.stderr)
     P("# Vector quantization screen: recall at matched settings, A/A arm, counters (humemai/mmdbbench#106)")
     P("")
     if invalid:

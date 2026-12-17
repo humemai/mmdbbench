@@ -303,6 +303,7 @@ def client_main(t, plan, open_session, barrier, acked, seed, kinds, keep_answers
     """One client: open its own session, replay the warm-up, wait at the barrier, replay the timed positions, and put its result on `out`: `(t, payload)`
     with the active seconds, the latencies per operation kind (arrays of seconds) and the kept answers, or `{"error": text}`."""
     sess = None
+    released = False  # past the last barrier: every peer has been let through, so there is nothing left to abort
     tcells.core.set_slot_index(
         t + 1
     )  # this client's entry of the cap file: the driver ends the run if an operation of this client passes the cap (#725)
@@ -312,6 +313,7 @@ def client_main(t, plan, open_session, barrier, acked, seed, kinds, keep_answers
         barrier.wait()  # every session is open
         replay(plan["warm"], call, acked, seed, None, None, stop)
         barrier.wait()  # the warm-up is over for every client, then the clock
+        released = True
         lat, keep = {k: array.array("d") for k in data.OP_NAMES.values()}, ([] if keep_answers else None)
         span = replay(plan["timed"], call, acked, seed, lat, keep, stop)
         out.put((t, {"span": span, "lat": lat, "held": keep or []}))
@@ -319,10 +321,13 @@ def client_main(t, plan, open_session, barrier, acked, seed, kinds, keep_answers
         if stop is not None and isinstance(e, tcells.OpOverCap):
             stop.set()  # the peers stop at their next operation, close their sessions and release their waits
         acked_all(acked)
-        try:
-            barrier.abort()
-        except Exception:
-            pass
+        if not released:
+            # Only a failure before the last barrier releases peers that wait there. After it, an abort could only break a peer that was let through
+            # but has not woken yet: that peer would end with BrokenBarrierError before its first operation and the over-cap one would never run (#739).
+            try:
+                barrier.abort()
+            except Exception:
+                pass
         out.put(
             (
                 t,

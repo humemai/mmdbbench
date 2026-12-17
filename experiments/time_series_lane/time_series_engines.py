@@ -24,6 +24,7 @@ other than `hostname`. Indexes after the TSBS rule, on every measurement: `(host
 
 import csv
 import os
+
 import re
 import shutil
 import sys
@@ -307,7 +308,7 @@ class TsDuckDB(TsBase, tl.DuckDBEngine):
 
         self.duckdb = duckdb
         os.makedirs(run_dir, exist_ok=True)
-        self.cx = duckdb.connect(os.path.join(run_dir, self.FILE), config={"memory_limit": self.duckdb_memory_limit()})
+        self.cx = duckdb.connect(os.path.join(run_dir, self.FILE), config=self.duckdb_config())
 
     def durability_readback(self):
         """The read-back of 6.6 (`SELECT name, value FROM duckdb_settings()`, the wal, sync and checkpoint entries) beside the fact that the engine has no setting
@@ -353,7 +354,7 @@ class TsDuckDB(TsBase, tl.DuckDBEngine):
                 os.remove(path + suffix)
         prep = data.prepare_batches(data.files_of(data_dir), 10_000)
         self.duckdb = duckdb
-        self.cx = duckdb.connect(path, config={"memory_limit": self.duckdb_memory_limit()})
+        self.cx = duckdb.connect(path, config=self.duckdb_config())
         t0 = time.time()
         self.create_schema(prep[0], with_indexes=False)
         tmp = os.path.join(store, "csv")
@@ -542,6 +543,8 @@ class TsTimescale(TsPostgres):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             "--shm-size",
@@ -705,6 +708,8 @@ class TsQuestDB(TsPostgres):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             "-e",
@@ -2199,6 +2204,8 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             "-e",

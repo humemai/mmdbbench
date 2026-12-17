@@ -28,7 +28,7 @@ if EXPERIMENTS not in sys.path:
 
 import bounded_class as bc  # noqa: E402
 import memory_peak  # noqa: E402
-from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
+from hostjob import JOB_LABEL, cell_cores, cores_of  # noqa: E402  the label of a host job's containers (humem-ops#971); the cell's core count (F6)
 
 # postgres:19.0 by digest (the amd64 manifest): the tag can move, the digest cannot.
 PG_IMAGE = os.environ.get(
@@ -400,7 +400,7 @@ class DuckDBEngine(Engine):
         for suffix in ("", ".wal"):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
-        cx = duckdb.connect(path, config={"memory_limit": self.duckdb_memory_limit()})
+        cx = duckdb.connect(path, config=self.duckdb_config())
         t0 = time.time()
         counts = {}
         for t in tpch.LOAD_ORDER:
@@ -434,9 +434,9 @@ class DuckDBEngine(Engine):
             os.makedirs(run_dir, exist_ok=True)
             dst = os.path.join(run_dir, self.FILE)
             shutil.copyfile(src, dst)
-            self.cx = duckdb.connect(dst, config={"memory_limit": self.duckdb_memory_limit()})
+            self.cx = duckdb.connect(dst, config=self.duckdb_config())
         else:
-            self.cx = duckdb.connect(src, read_only=True, config={"memory_limit": self.duckdb_memory_limit()})
+            self.cx = duckdb.connect(src, read_only=True, config=self.duckdb_config())
 
     def close(self):
         if self.cx:
@@ -453,6 +453,11 @@ class DuckDBEngine(Engine):
 
     def probe_commit(self, i):
         self.cx.execute("INSERT INTO probe VALUES (?, 'x')", [i])
+
+    def duckdb_config(self):
+        """The connect config of every DuckDB cell: the memory limit of the cell's budget and `threads` = the cores of the cell (FAIRNESS F6).
+        DuckDB sizes its worker pool from the host's cores, not from the cpuset, so a cell pinned to 2 cores of a 20-core host would start 20."""
+        return {"memory_limit": self.duckdb_memory_limit(), "threads": cell_cores()}
 
     def duckdb_memory_limit(self):
         # the vendor's default proportion (80 percent of the memory it may use) of this cell's budget, not of the host
@@ -554,6 +559,8 @@ class PostgresEngine(Engine):
             RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(cores_of(self.cpus)),
             "--memory",
             docker_memory(self.mem_gb),
             "--shm-size",

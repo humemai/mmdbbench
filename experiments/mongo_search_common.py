@@ -9,6 +9,7 @@ turns into a clean stop of `mongot` first and `mongod` after.
 
 import json
 import os
+
 import shutil
 import subprocess
 import time
@@ -114,6 +115,8 @@ def start(eng, vols, prefix):
         tl.RUN_LABEL,
         "--cpuset-cpus",
         eng.cpus,
+        "--cpus",
+        str(tl.cores_of(eng.cpus)),
         "--memory",
         tl.docker_memory(eng.mem_gb),
         "-v",

@@ -15,6 +15,7 @@ Durability: reads only in this first cut; `settings()` reads `waitForSync` of th
 
 import json
 import os
+
 import subprocess
 import sys
 import time
@@ -127,6 +128,8 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             *env,

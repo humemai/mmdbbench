@@ -60,6 +60,7 @@ Capabilities (untimed): replace a document (`replace_one`), transaction with rol
 
 import json
 import os
+
 import re
 import subprocess
 import sys
@@ -209,6 +210,8 @@ class DocMongoDB(de.DocBase, tl.Engine):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             "-v",

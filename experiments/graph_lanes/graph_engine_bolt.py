@@ -25,6 +25,7 @@ plain bounded variable-length pattern as a rewrite.
 
 import csv
 import os
+
 import shutil
 import subprocess
 import sys
@@ -144,6 +145,8 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             *self.container_args(),
@@ -440,6 +443,8 @@ class GraphNeo4j(GraphBolt):
                     tl.RUN_LABEL,
                     "--cpuset-cpus",
                     self.cpus,
+                    "--cpus",
+                    str(tl.cores_of(self.cpus)),
                     "--memory",
                     tl.docker_memory(self.mem_gb),
                     "-e",

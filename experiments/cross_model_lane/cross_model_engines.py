@@ -24,6 +24,7 @@ an engine that stores the corpus in its own best form (a graph, a document) says
 
 import json
 import os
+
 import shutil
 import struct
 import subprocess
@@ -396,7 +397,7 @@ class CmDuckDB(CmBase, tl.DuckDBEngine):
                 os.remove(path + suffix)
         rec, edges, vec = self.load_rows(data_dir)
         self.duckdb = duckdb
-        self.cx = duckdb.connect(path, config={"memory_limit": self.duckdb_memory_limit()})
+        self.cx = duckdb.connect(path, config=self.duckdb_config())
         t0 = time.time()
         for s in self.schema_ddl():
             self.exec(s)
@@ -491,6 +492,8 @@ class CmPostgres(CmBase, tl.PostgresEngine):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             "--shm-size",

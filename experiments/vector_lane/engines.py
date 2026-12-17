@@ -26,7 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if os.path.dirname(HERE) not in sys.path:
     sys.path.insert(0, os.path.dirname(HERE))
 import bench_common  # noqa: E402
-from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
+from hostjob import JOB_LABEL, cores_of  # noqa: E402  the label of a host job's containers (humem-ops#971)
 import bounded_class as bc  # noqa: E402
 from . import containers  # noqa: E402
 from .schedule import RUN_CAP_S  # noqa: E402
@@ -570,7 +570,7 @@ class PgVector(Engine):
             "127.0.0.1::5432",
         ]
         if self.cfg.cpuset:
-            a += ["--cpuset-cpus", self.cfg.cpuset]
+            a += ["--cpuset-cpus", self.cfg.cpuset, "--cpus", str(cores_of(self.cfg.cpuset))]
         a += containers.owner_labels()  # the label of this harness and the owner process: the sweep removes what an owner that is gone left (containers.py)
         a += JOB_LABEL  # the host's job runner finds a job's containers by this label (hostjob.py)
         a += [
@@ -682,7 +682,7 @@ def start_container(cfg, image, ports, args=(), command=()):
     name = f"vector_lane-{cfg.run_id}"
     a = ["docker", "run", "-d", "--rm", "--name", name, "--memory", cfg.container_memory()]
     if cfg.cpuset:
-        a += ["--cpuset-cpus", cfg.cpuset]
+        a += ["--cpuset-cpus", cfg.cpuset, "--cpus", str(cores_of(cfg.cpuset))]
     for p in ports:
         a += ["-p", f"127.0.0.1::{p}"]
     a += containers.owner_labels()

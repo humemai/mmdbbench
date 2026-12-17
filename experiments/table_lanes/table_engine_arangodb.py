@@ -22,6 +22,7 @@ or document calls through the seven operations of `table_native.py`. Every query
 
 import json
 import os
+
 import subprocess
 import time
 import uuid
@@ -97,6 +98,8 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             *self._env(),

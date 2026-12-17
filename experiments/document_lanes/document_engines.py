@@ -298,7 +298,7 @@ class DocDuckDB(DocBase, tl.DuckDBEngine):
         for suffix in ("", ".wal"):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
-        cx = duckdb.connect(path, config={"memory_limit": self.duckdb_memory_limit()})
+        cx = duckdb.connect(path, config=self.duckdb_config())
         t0, n = time.time(), 0
         cx.execute("CREATE TABLE works (id VARCHAR PRIMARY KEY, doc JSON)")
         batch = []

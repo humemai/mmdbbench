@@ -26,6 +26,7 @@ design says document engines run the TPC tables as collections with `$lookup` (d
 
 import json
 import os
+
 import subprocess
 import time
 import uuid
@@ -92,6 +93,8 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             "-v",

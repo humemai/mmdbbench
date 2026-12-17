@@ -42,6 +42,7 @@ What is chosen, and why (the same tuning rules as every engine of the lane, PRER
 
 import json
 import os
+
 import re
 import subprocess
 import sys
@@ -134,6 +135,8 @@ class DocArango(tl.Engine):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             *self._env(),

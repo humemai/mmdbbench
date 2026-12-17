@@ -112,7 +112,7 @@ class Run:
             cmd = ["nice", "-n", str(ctx["nice"])] + cmd
         self.limit_mb = self.extra.get("need_mb") if self.extra.get("cgroup") else None
         if self.limit_mb:
-            cmd = sq.cgroup_prefix(self.limit_mb, "mmdb-" + self.run_id) + cmd
+            cmd = sq.cgroup_prefix(self.limit_mb, "mmdb-" + self.run_id, cpus) + cmd
         cmd += [
             sys.executable,
             CLI,

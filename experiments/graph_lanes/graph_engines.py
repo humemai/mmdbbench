@@ -231,7 +231,7 @@ class GraphDuckDB(SqlGraph, tl.DuckDBEngine):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
         self.duckdb = duckdb
-        cx = duckdb.connect(path, config={"memory_limit": self.duckdb_memory_limit()})
+        cx = duckdb.connect(path, config=self.duckdb_config())
         t0 = time.time()
         for s in DDL:
             cx.execute(s)

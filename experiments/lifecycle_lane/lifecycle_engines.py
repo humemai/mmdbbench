@@ -31,6 +31,10 @@ if HERE not in sys.path:
 
 import lifecycle_data as data  # noqa: E402
 
+if EXPERIMENTS not in sys.path:
+    sys.path.insert(0, EXPERIMENTS)
+from hostjob import cell_cores  # noqa: E402
+
 # ---------------------------------------------------------------- design 6.6: the durability settings of the engines of the lifecycle lane
 
 # engine, key, engine default (information, never timed), strict (the check cell's setting), note (verbatim from the table of 6.6; a test compares them with the
@@ -658,7 +662,7 @@ class DuckDBLife(SQLiteLife):
         import duckdb
 
         os.makedirs(self.path, exist_ok=True)
-        self.cx = duckdb.connect(os.path.join(self.path, self.FILE))
+        self.cx = duckdb.connect(os.path.join(self.path, self.FILE), config={"threads": cell_cores()})
         if create:
             self.cx.execute(
                 "CREATE TABLE IF NOT EXISTS cases (id BIGINT PRIMARY KEY, ver BIGINT NOT NULL, court_full_name VARCHAR, court_jurisdiction VARCHAR, "
@@ -677,7 +681,10 @@ class DuckDBLife(SQLiteLife):
         return {"version": "duckdb " + __import__("duckdb").__version__, "settings": self.settings()}
 
     def settings(self):
-        return {"fsync": "at commit, not configurable"}
+        return {
+            "fsync": "at commit, not configurable",
+            "threads": int(self.cx.execute("SELECT current_setting('threads')").fetchone()[0]),
+        }
 
     def apply(self, op, payload):
         k, cx = op["k"], self.cx
@@ -3848,7 +3855,7 @@ class LadybugLife(_Probed, LifeEngine):
         self.FORMS, self.formok = dict(type(self).FORMS), {}
         os.makedirs(self.path, exist_ok=True)
         pool = self._pool_bytes()
-        kw = {"max_num_threads": max(1, len(os.sched_getaffinity(0)))}
+        kw = {"max_num_threads": cell_cores()}
         if pool:
             kw["buffer_pool_size"] = (
                 pool  # 0.8 of the memory cap of the cell, the fit of the graph lane (COMPARATORS.md, FAIRNESS F6); with no cap the engine's own default

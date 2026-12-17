@@ -27,6 +27,7 @@ LIGHT_SIZES=${LIGHT_SIZES:-"500 1000 20000"}
 MANY_M=${MANY_M:-"1 4 16 64"}
 A_KPS=${A_KPS:-"control insert aftercommit rebuild swap graphwrite reopen"}
 A_ITERS=${A_ITERS:-20}
+A_CONTROL_ITERS=${A_CONTROL_ITERS:-40}   # amendment A5: 40 control runs per JDK in the counted study A (the smoke sets its own); score.py reads the same default
 B_REPS=${B_REPS:-3}
 B_SECS=${B_SECS:-90}
 MANY_SECS=${MANY_SECS:-75}

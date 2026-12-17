@@ -13,6 +13,7 @@ for v in $JDKS; do
   rm -rf "${BASE:?}/classes$v"; mkdir -p "$BASE/classes$v"
   "$d/bin/javac" --add-modules jdk.incubator.vector -cp "$CP" -d "$BASE/classes$v" "$H"/src/*.java 2>&1 | grep -v -e '^Note:' -e incubating -e '^warning' -e '^[0-9]* warning' ; [ "${PIPESTATUS[0]}" = 0 ] || fail "javac failed for jdk $v"
   [ -e "$BASE/classes$v/CrashStudy.class" ] && [ -e "$BASE/classes$v/ConcStudy.class" ] || fail "classes missing for jdk $v"
+  "$d/bin/java" --add-modules jdk.incubator.vector -cp "$CP:$BASE/classes$v" CrashStudy selftest > "$BASE/selftest$v.out" 2>&1 || { cat "$BASE/selftest$v.out" >&2; fail "CrashStudy selftest failed for jdk $v"; }
   echo "INFO jdk$v compiled: $("$d/bin/java" -version 2>&1 | head -1)"
 done
 J25=$(jdkdir 25)/bin/java; FL=$(jflags_of 25 "$HEAP_B")

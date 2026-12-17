@@ -47,6 +47,7 @@ RESULTS = _PI.results_dir()
 
 from runner import BACKENDS, MEM_BY_SCALE, HEAP_BY_SCALE  # noqa: E402  (path set above)
 import bench_common  # noqa: E402
+import timed_out as _TO  # noqa: E402
 import arm_identity as _AI  # noqa: E402
 import size_classes as _SC  # noqa: E402
 import page_status as _PS  # noqa: E402  (the page's statement of its own engine release and rerun, humemai/mmdbbench#173)
@@ -10172,6 +10173,7 @@ def main() -> int:
                     src = [r for r in rs if r.get("workload") == "oltp"] or rs
                 got = _agg(src, field)
                 if got is not None:
+                    got = _TO.timed_out_cell(src, field) or got
                     entry["metrics"][label] = got
             if lane == "l3d":
                 _beam_extras(entry, rs)

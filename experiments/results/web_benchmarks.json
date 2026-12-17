@@ -8594,27 +8594,23 @@
               "n": 3
             },
             "triangle count p50 ms": {
-              "median": 300011.39,
-              "min": 300011.34,
-              "max": 300025.66,
+              "timed_out": true,
+              "budget_s": 300.0,
               "n": 3
             },
             "LSQB Q1 p50 ms": {
-              "median": 300002.03,
-              "min": 300001.97,
-              "max": 300009.31,
+              "timed_out": true,
+              "budget_s": 300.0,
               "n": 3
             },
             "LSQB Q2 p50 ms": {
-              "median": 300002.17,
-              "min": 300002.02,
-              "max": 300011.02,
+              "timed_out": true,
+              "budget_s": 300.0,
               "n": 3
             },
             "LSQB Q3 p50 ms": {
-              "median": 300002.68,
-              "min": 300002.57,
-              "max": 300009.22,
+              "timed_out": true,
+              "budget_s": 300.0,
               "n": 3
             },
             "LSQB Q4 p50 ms": {
@@ -8624,9 +8620,8 @@
               "n": 3
             },
             "LSQB Q5 p50 ms": {
-              "median": 300002.03,
-              "min": 300001.95,
-              "max": 300002.08,
+              "timed_out": true,
+              "budget_s": 300.0,
               "n": 3
             },
             "LSQB Q7 p50 ms": {
@@ -8636,9 +8631,8 @@
               "n": 3
             },
             "LSQB Q8 p50 ms": {
-              "median": 300002.3,
-              "min": 300002.15,
-              "max": 300002.34,
+              "timed_out": true,
+              "budget_s": 300.0,
               "n": 3
             },
             "cold first query ms": {
@@ -9005,15 +8999,13 @@
               "n": 3
             },
             "LSQB Q2 p50 ms": {
-              "median": 300010.29,
-              "min": 299925.08,
-              "max": 300068.47,
+              "timed_out": true,
+              "budget_s": 300.0,
               "n": 3
             },
             "LSQB Q3 p50 ms": {
-              "median": 300090.51,
-              "min": 299990.64,
-              "max": 300099.48,
+              "timed_out": true,
+              "budget_s": 300.0,
               "n": 3
             },
             "LSQB Q4 p50 ms": {
@@ -9132,27 +9124,23 @@
               "n": 3
             },
             "LSQB Q1 p50 ms": {
-              "median": 300008.34,
-              "min": 300008.06,
-              "max": 300009.19,
+              "timed_out": true,
+              "budget_s": 300.0,
               "n": 3
             },
             "LSQB Q2 p50 ms": {
-              "median": 299999.83,
-              "min": 299999.67,
-              "max": 300000.73,
+              "timed_out": true,
+              "budget_s": 300.0,
               "n": 3
             },
             "LSQB Q3 p50 ms": {
-              "median": 300000.34,
-              "min": 300000.17,
-              "max": 300000.87,
+              "timed_out": true,
+              "budget_s": 300.0,
               "n": 3
             },
             "LSQB Q4 p50 ms": {
-              "median": 300001.37,
-              "min": 300000.1,
-              "max": 300007.74,
+              "timed_out": true,
+              "budget_s": 300.0,
               "n": 3
             },
             "LSQB Q5 p50 ms": {
@@ -9162,15 +9150,13 @@
               "n": 3
             },
             "LSQB Q7 p50 ms": {
-              "median": 300009.45,
-              "min": 300001.28,
-              "max": 300010.54,
+              "timed_out": true,
+              "budget_s": 300.0,
               "n": 3
             },
             "LSQB Q8 p50 ms": {
-              "median": 300000.56,
-              "min": 300000.38,
-              "max": 300001.52,
+              "timed_out": true,
+              "budget_s": 300.0,
               "n": 3
             },
             "cold first query ms": {
@@ -9365,15 +9351,13 @@
           "host": null,
           "metrics": {
             "average friend age p50 ms": {
-              "median": 60000.87,
-              "min": 60000.8,
-              "max": 60000.89,
+              "timed_out": true,
+              "budget_s": 60.0,
               "n": 3
             },
             "average friend age p99 ms": {
-              "median": 60000.87,
-              "min": 60000.8,
-              "max": 60000.89,
+              "timed_out": true,
+              "budget_s": 60.0,
               "n": 3
             },
             "friends in same city p50 ms": {
@@ -9383,21 +9367,18 @@
               "n": 3
             },
             "most friends p50 ms": {
-              "median": 60001.34,
-              "min": 60001.28,
-              "max": 60001.38,
+              "timed_out": true,
+              "budget_s": 60.0,
               "n": 3
             },
             "degree distribution p50 ms": {
-              "median": 300003.72,
-              "min": 300003.67,
-              "max": 300003.82,
+              "timed_out": true,
+              "budget_s": 300.0,
               "n": 3
             },
             "triangle count p50 ms": {
-              "median": 300000.73,
-              "min": 300000.73,
-              "max": 300000.81,
+              "timed_out": true,
+              "budget_s": 300.0,
               "n": 3
             },
             "LSQB Q1 p50 ms": {
@@ -9413,9 +9394,8 @@
               "n": 3
             },
             "LSQB Q3 p50 ms": {
-              "median": 300000.78,
-              "min": 300000.78,
-              "max": 300001.13,
+              "timed_out": true,
+              "budget_s": 300.0,
               "n": 3
             },
             "LSQB Q4 p50 ms": {
@@ -9443,9 +9423,8 @@
               "n": 3
             },
             "cold first query ms": {
-              "median": 60001.34,
-              "min": 60001.28,
-              "max": 60001.38,
+              "timed_out": true,
+              "budget_s": 60.0,
               "n": 3
             },
             "ingest vertices+edges/s": {

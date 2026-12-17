@@ -168,7 +168,7 @@ def test_embedded_settle_is_bounded_and_a_timeout_fails_the_cell(e2, monkeypatch
 
 def test_driver_settles_after_the_build_timer_and_before_the_first_search():
     src = open(os.path.join(HERE, "e2_hybrid.py"), encoding="utf-8").read()
-    built = src.index('out["build_s"] = round(time.perf_counter() - t0, 2)')
+    built = src.index('out["build_s"] = round(')
     settled = src.index("b.settle_after_build()")
     copied = src.index('for _k, _v in (getattr(b, "settle", None) or {}).items():')
     assert built < settled < copied

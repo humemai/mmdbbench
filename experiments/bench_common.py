@@ -710,6 +710,7 @@ def arcade_durability_readback(fallback_cls=None, db=None):
 @contextlib.contextmanager
 def index_timer(adapter):
     """Accumulate the time an adapter spends building indexes."""
+    _ingest_mark(adapter)  # 2026-12 and an armed adapter only: a no-op otherwise, and always before `_t` is taken
     _t = time.perf_counter()
     try:
         yield
@@ -719,6 +720,48 @@ def index_timer(adapter):
         # and discard the second. MongoDB's document arm builds four.
         _prev = getattr(adapter, "index_s", 0.0) or 0.0
         adapter.index_s = round(_prev + (time.perf_counter() - _t), 3)
+
+
+def _ingest_mark(adapter):
+    """The first index step of an armed adapter is the end of its ingest: say so to the probe, once, OUTSIDE the index timer (#104 gap 4).
+
+    The probe waits at the mark (and, under 2026-12, forces a GC on a JVM engine), so the wait is added to `adapter.ingest_probe_s`, which
+    `ingest_marker_close` takes out of build_s. It is therefore in neither `index_s` (the timer starts after this returns) nor `ingest_s`
+    (build_s minus index_s). An adapter that was not armed has no `_ingest_beat`, so nothing here runs for it."""
+    beat = getattr(adapter, "_ingest_beat", None)
+    if beat is None or getattr(adapter, "_ingest_marked", False):
+        return
+    adapter._ingest_marked = True
+    _t = time.perf_counter()
+    beat.mark("ingest-done")
+    adapter.ingest_probe_s = round(time.perf_counter() - _t, 3)
+
+
+def ingest_marker_arm(adapter, beat):
+    """True when this cell carries the ingest/index-build marker: instrument 2026-12 and an adapter that declares `ingest_marker = True`.
+
+    An adapter declares it only when its first index step comes after its last row is written. An arm that creates the index before the
+    first row (SurrealDB, the embedded ArcadeDB arm of the cross-model lane, CrateDB's `index_before_load`) or builds none does not, and its
+    row has no `index_build` phase, which is what `index_before_load` already says. Under 2026-11 this returns False and touches nothing."""
+    if not (instrument_at_least("2026-12") and getattr(adapter, "ingest_marker", False)):
+        return False
+    adapter._ingest_beat = beat
+    adapter._ingest_marked = False
+    adapter.ingest_probe_s = 0.0
+    return True
+
+
+def ingest_marker_close(adapter, beat, build_s):
+    """build_s as the lane writes it. Unarmed: `build_s` unchanged. Armed: minus the probe's wait at the ingest mark, then the lane's
+    `post-build-done` mark (the index_build phase), taken after build_s is fixed. If the adapter never reached an index step the
+    marker never fired, and the lane's ordinary `build-done` stands in for it."""
+    if getattr(adapter, "_ingest_beat", None) is None:
+        return build_s
+    if not adapter._ingest_marked:
+        beat.mark("build-done")
+        return build_s
+    beat.mark("post-build-done")
+    return build_s - adapter.ingest_probe_s
 
 
 def index_split(adapter, total_s):

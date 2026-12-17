@@ -101,7 +101,7 @@ public class CrashStudy {
             final boolean now = Common.stat(stw, "asyncRebuildInProgress") != 0;
             final long cnt = Common.stat(stw, "graphRebuildCount");
             final long t = System.currentTimeMillis();
-            // 2026-11-11: under this unthrottled write stream the accumulated mutations already exceed the threshold when a rebuild ends, so the next rebuild starts in the same millisecond and the flag never reads 0 between two polls (the 2026-11-11 dry run: 4 of 5 calibration runs saw no end of the first rebuild in 60 s). graphRebuildCount moving while the flag is set is the end of one rebuild and the start of the next.
+            // 2026-11-11: under this unthrottled write stream the accumulated mutations already exceed the threshold when a rebuild ends, so the next rebuild starts in the same millisecond and the flag never reads 0 between two polls (the 2026-11-11 dry run: 4 of 5 calibration runs saw no end of the first rebuild in 60 s). graphRebuildCount moving while the flag is set is the end of one rebuild and the start of the next. ArcadeDB 26.12.1 increments graphRebuildCount when it publishes the graph, before persisting it, so RB 0 marks the publish in both cases; after a lone rebuild the RB 1 that follows covers its persistence (rb_alive_at_kill reads 1 there).
             if (cnt != lastCnt) {
               lastCnt = cnt;
               if (rbState && now) {
@@ -750,7 +750,7 @@ public class CrashStudy {
     final Path template = Path.of(a[4]), root = Path.of(a[5]), outFile = Path.of(a[7]);
     final double dCal = Double.parseDouble(System.getProperty("vcc.D", "1500"));
     Files.createDirectories(root);
-    if (kp.equals("calib")) {   // three uninterrupted runs: the duration of the first async rebuild (marker RB 1 to RB 0) under the workload
+    if (kp.equals("calib")) {   // five uninterrupted runs, at least three valid: the duration of the first async rebuild (marker RB 1 to RB 0) under the workload. RB 0 is the publish of the new graph (graphRebuildCount moves), before its persistence; asyncRebuildInProgress stays set while the graph is persisted, and the graphwrite kill point covers that write
       final List<Long> ds = new ArrayList<>();
       for (int i = 1; i <= 5; i++) {
         final Path d = root.resolve("calib-" + i);

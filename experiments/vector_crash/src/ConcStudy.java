@@ -245,12 +245,16 @@ public class ConcStudy {
           if (!c.deleted)
             alive.add(c);
       final Random rnd = new Random(99);
-      long finalMiss = 0, finalChecked = 0;
+      long finalMiss = 0, finalMissEf100 = 0, finalChecked = 0;
       for (int i = 0; i < 1000 && !alive.isEmpty(); i++) {
         final Cm c = alive.get(rnd.nextInt(alive.size()));
         finalChecked++;
-        if (!Common.ids(db, NN, Common.vec(c.id, 0)).contains(c.id))
-          finalMiss++;
+        final float[] q = Common.vec(c.id, 0);
+        if (!Common.ids(db, NN, q).contains(c.id)) {
+          finalMissEf100++;   // amendment A8: descriptive, approximate-search recall at efSearch 100
+          if (!Common.ids(db, Common.nnSql(T, 10, 1000), q).contains(c.id) && !Common.presentWithVector(db, T, c.id, q))
+            finalMiss++;   // amendment A8: counted only if also missing at efSearch 1000 and not readable by id with its vector
+        }
       }
 
       // ---- phases
@@ -269,7 +273,7 @@ public class ConcStudy {
       res.append(" del_checks=").append(delChecks.get()).append(" del_found=").append(delFound.get());
       res.append(" exceptions=").append(exceptions.get()).append(" workers_failed=").append(workersFailed.get()).append(" retries=").append(retries.get()).append(" null_rows=").append(Common.NULL_ROWS.get());
       res.append(" rows=").append(rowsNow).append(" rows_expected=").append(expected).append(" count_mismatch=").append(rowsNow == expected ? 0 : 1);
-      res.append(" final_checked=").append(finalChecked).append(" final_miss=").append(finalMiss);
+      res.append(" final_checked=").append(finalChecked).append(" final_miss_ef100=").append(finalMissEf100).append(" final_miss=").append(finalMiss);
       res.append(" async_rebuilds=").append(nrb).append(" rebuild_count_delta=").append(cnt1 - cnt0).append(" inline_rebuilds=").append(Math.max(0, cnt1 - cnt0 - nrb));
       System.out.println(res);
       for (final String s : Common.NULL_ROW_EXAMPLES)

@@ -53,6 +53,16 @@ public final class Common {
     return "SELECT id FROM (SELECT expand(vectorNeighbors('" + type + "[embedding]', ?, " + k + ", { efSearch: " + ef + " })))";
   }
 
+  /** Exact read by id (amendment A8): the row exists and its stored vector equals the vector it was written with. */
+  static boolean presentWithVector(final Database db, final String type, final long id, final float[] expected) {
+    try (ResultSet rs = db.query("sql", "SELECT embedding FROM " + type + " WHERE id = ?", new Object[] { id })) {
+      if (!rs.hasNext())
+        return false;
+      final Object e = rs.next().getProperty("embedding");
+      return e instanceof float[] f && java.util.Arrays.equals(f, expected);
+    }
+  }
+
   static String exactSql(final String type, final int k) {
     return "SELECT id, vectorCosineSimilarity(embedding, ?) AS s FROM " + type + " ORDER BY s DESC LIMIT " + k;
   }

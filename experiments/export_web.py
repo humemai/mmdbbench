@@ -3656,6 +3656,7 @@ def _e4_table():
     arms = _e4_arms(loaded)
 
     entries = []
+    _runs_per_cell = []
     for size in sizes:
         per_arm = {}
         for arm, _ in arms:
@@ -3673,6 +3674,7 @@ def _e4_table():
             # that exists is across artifacts: min and max bound those medians and n counts them. One artifact has no
             # spread across runs, so its cell has min = median = max and n = 1; the conditions say so.
             vals = per_arm[arm]
+            _runs_per_cell.append(len(vals))
             metrics[label] = {
                 "median": round(statistics.median(vals), 4),
                 "min": round(min(vals), 4),
@@ -3711,6 +3713,13 @@ def _e4_table():
     _e4_engine = re.sub(
         r"^arcadedb\b", "ArcadeDB", str(_engine_identity(meta.get("engine_version"), meta.get("engine_commit")))
     )
+    # The runs behind a cell are the artifacts that carry its arm and size, which may be fewer than the artifacts loaded.
+    _lo, _hi = min(_runs_per_cell, default=0), max(_runs_per_cell, default=0)
+    _runs_said = (
+        ("one run" if _lo == 1 else f"{_count_word(_lo)} runs")
+        if _lo == _hi
+        else f"{_count_word(_lo)} to {_count_word(_hi)} runs (the runs that carry the cell)"
+    )
     return {
         "id": "e4",
         "title": "What the client/server split costs",
@@ -3745,10 +3754,10 @@ def _e4_table():
                     "Each cell is the median of those repetitions in one run, so the cell has no spread across runs: its minimum "
                     "and maximum equal the median."
                     if len(loaded) == 1
-                    else f"Each cell is the median over {_count_word(len(loaded))} runs of each run's median of those repetitions; the "
-                    f"minimum and maximum are the lowest and highest of the {_count_word(len(loaded))} runs' medians."
+                    else f"Each cell is the median over {_runs_said} of each run's median of those repetitions; the "
+                    f"minimum and maximum are the lowest and highest of those runs' medians."
                 ),
-                *([] if len(loaded) == 1 else [_count_word(len(loaded))]),
+                *([] if len(loaded) == 1 else [_runs_said]),
             ),
             *_e4_client_sentences(meta),
             _R("e4", "same_materialisation"),
@@ -6881,10 +6890,11 @@ def _e2_search_breadth_note(table, rows):
         if ef and sc in ref and int(ef) != ref[sc]:
             other.setdefault((display_name(b), sc), set()).add(int(ef))
     parts = [
-        f"The recall@10 target of {target} calibrates one arm: ArcadeDB's embedded arm, by an untimed sweep of ArcadeDB alone. "
-        f"Every engine whose index takes a search breadth (ef) searches at that arm's breadth, one per size, "
+        f"The recall@10 target of {target} calibrates the search breadth of ArcadeDB's embedded arm, by an untimed sweep of "
+        f"ArcadeDB alone. Every engine whose index takes a search breadth (ef) and is not calibrated on its own, below, searches "
+        f"at that arm's breadth, one per size, "
         f"{_join_and(per)}, the smallest at which that arm reaches the target on this catalog. The other engines are not held to "
-        f"the target: each reports the recall@10 it reached, in the retrieval recall@10 column beside its latency, and the "
+        f"the target by that: each reports the recall@10 it reached, in the retrieval recall@10 column beside its latency, and the "
         f"latency columns are not matched at {target}. An engine that reaches the target at a smaller breadth searches wider "
         f"than it needs to."
     ]

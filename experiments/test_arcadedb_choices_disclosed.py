@@ -103,7 +103,7 @@ E2_ROWS = [
 
 def test_the_breadth_sentence_names_arcadedb_as_the_reference_and_reads_every_number_off_the_rows():
     text = E._e2_search_breadth_note(E2_TABLE, E2_ROWS)
-    assert text.startswith("The recall@10 target of 0.95 calibrates one arm: ArcadeDB's embedded arm")
+    assert text.startswith("The recall@10 target of 0.95 calibrates the search breadth of ArcadeDB's embedded arm")
     assert "Every engine's vector step is held" not in text
     assert "300 at 50k products and 1,200 at 500k products" in text
     assert "the smallest at which that arm reaches the target" in text

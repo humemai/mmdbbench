@@ -1237,6 +1237,25 @@ def test_chroma_index_answer_fails_inv7_only_on_a_not_live_id():
     assert not le.index_answer_ok(1)
 
 
+def test_chroma_integrity_reads_more_ids_than_the_sqlite_variable_limit(tmp_path):
+    """#751: an unfiltered `get(include=["metadatas"])` binds every id in one statement and failed with `too many SQL variables` past about 32 thousand rows, so every Chroma kill cell ended in error."""
+    pytest.importorskip("chromadb")
+    eng = le.ENGINES["chroma"](str(tmp_path), "bounded", 7, 8)
+    eng.open(create=True)
+    n = 33000
+    for lo in range(0, n, eng.maxb):
+        ids = list(range(lo, min(n, lo + eng.maxb)))
+        eng.cases.add(
+            ids=[str(i) for i in ids],
+            embeddings=[[float(i % 5), 1.0] for i in ids],
+            metadatas=[{"court_type": "a" if i % 2 else "b", "date_num": i} for i in ids],
+        )
+    res = eng.integrity()
+    eng.close()
+    assert res["status"] == "ok", res
+    assert res["detail"]["rows"] == n and res["detail"]["through"] == {"court_type": n, "date_num": n}
+
+
 def test_schedule_and_verdicts_over_lifecycle_cells(lanes):
     cells = lc.cell_list(
         ["sqlite", "duckdb", "neo4j", "chroma"], "smoke"

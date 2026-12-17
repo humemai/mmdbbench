@@ -3718,7 +3718,14 @@ class ChromaLife(LifeEngine):
         """The scan: the row count against the distinct ids, against the count through the filter of each secondary attribute, and the answer of one query on the HNSW index."""
         n = self.cases.count()
         ids = self.cases.get(include=[])["ids"]
-        types = sorted({m["court_type"] for m in self.cases.get(include=["metadatas"])["metadatas"]}) if n else []
+        # the metadata is read a page of ids at a time: an unfiltered `get` binds every id in one SQLite statement and fails with "too many SQL variables" past about 32 thousand rows (#751)
+        types = sorted(
+            {
+                m["court_type"]
+                for lo in range(0, len(ids), self.PAGE)
+                for m in self.cases.get(ids=ids[lo : lo + self.PAGE], include=["metadatas"])["metadatas"]
+            }
+        )
         through = {
             "court_type": len(self.cases.get(where={"court_type": {"$in": types}}, include=[])["ids"]) if types else 0,
             "date_num": len(self.cases.get(where={"date_num": {"$gte": 0}}, include=[])["ids"]) if n else 0,

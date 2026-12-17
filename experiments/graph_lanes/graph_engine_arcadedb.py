@@ -18,6 +18,7 @@ Durability: `txWalFlush` is a process-start setting (`-Darcadedb.txWalFlush` for
 import itertools
 import json
 import os
+
 import shutil
 import subprocess
 import sys
@@ -385,6 +386,8 @@ class GraphArcadeServer(ArcadeGraphBase):
                 tl.RUN_LABEL,
                 "--cpuset-cpus",
                 self.cpus,
+                "--cpus",
+                str(tl.cores_of(self.cpus)),
                 "--memory",
                 tl.docker_memory(self.mem_gb),
                 "-e",

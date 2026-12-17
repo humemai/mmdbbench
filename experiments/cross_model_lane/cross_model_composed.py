@@ -27,6 +27,7 @@ of trials (the 26.12 result was 40 of 40 on both stacks).
 import contextlib
 import json
 import os
+
 import shutil
 import sqlite3
 import sys
@@ -754,6 +755,8 @@ class CmComposedServed(CmComposed):
                 tl.RUN_LABEL,
                 "--cpuset-cpus",
                 self.cpus,
+                "--cpus",
+                str(tl.cores_of(self.cpus)),
                 "--memory",
                 tl.docker_memory(self.mem_gb),
                 "-e",

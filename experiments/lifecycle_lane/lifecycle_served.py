@@ -84,7 +84,7 @@ class ServedContainer:
             f"{self.data_dir}:{sp['mount']}",
         ]
         if self.cpus:
-            args += ["--cpuset-cpus", str(self.cpus)]
+            args += ["--cpuset-cpus", str(self.cpus), "--cpus", str(tl.cores_of(self.cpus))]
         if self.mem_gb:
             args += ["--memory", tl.docker_memory(self.mem_gb)]
         if sp.get("host_user"):

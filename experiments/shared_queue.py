@@ -41,6 +41,9 @@ import random
 import subprocess
 import time
 
+import hostjob
+
+
 NEEDED = 3  # valid runs per cell (humemai/mmdbbench#689)
 NEEDED_SPREAD = 5  # valid runs of a cell whose first NEEDED valid runs spread by more than SPREAD_LIMIT
 SPREAD_LIMIT = 0.05  # largest over smallest figure of those runs, minus 1
@@ -166,8 +169,11 @@ def split_by_peak(cells, peaks_mb, cfg):
     return queued, solo_only
 
 
-def cgroup_prefix(limit_mb, name):
-    """The command prefix that puts a run in its own cgroup scope with a hard memory limit (user scope, no swap)."""
+def cgroup_prefix(limit_mb, name, cpus=None):
+    """The command prefix that puts a run in its own cgroup scope with a hard memory limit (user scope, no swap) and, given the cell's `cpus`, a CPU
+    quota of that many cores (`CPUQuota`): the pin places the cell, the quota is the signal engines read to size their pools (DuckDB, the JVM and Go
+    runtimes read the cgroup quota; `taskset` alone is invisible to some, FAIRNESS F6, mmdbbench#754)."""
+    quota = ["-p", f"CPUQuota={hostjob.cores_of(cpus) * 100}%"] if cpus else []
     return [
         "systemd-run",
         "--user",
@@ -179,6 +185,7 @@ def cgroup_prefix(limit_mb, name):
         f"MemoryMax={int(limit_mb)}M",
         "-p",
         "MemorySwapMax=0",
+        *quota,
     ]
 
 
@@ -762,7 +769,7 @@ def popen_start(argv_for, cwd=None, env=None, cgroup=False):
     def start(job, cpus, need):
         argv = ["taskset", "-c", cpus] + argv_for(job, cpus, need)
         if cgroup:
-            argv = cgroup_prefix(need, "mmdbq-" + job["job"]) + argv
+            argv = cgroup_prefix(need, "mmdbq-" + job["job"], cpus) + argv
         return subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True)
 
     return start

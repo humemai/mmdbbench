@@ -29,6 +29,7 @@ Queries (RESP2, so replies are lists): one command of the module's range family 
 import json
 import math
 import os
+
 import shutil
 import subprocess
 import time
@@ -154,6 +155,8 @@ class TsRedis(te.TsBase, tl.Engine):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             "-v",

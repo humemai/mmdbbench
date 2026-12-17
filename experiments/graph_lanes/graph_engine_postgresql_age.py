@@ -23,6 +23,7 @@ Analytics option (#272): `graph_options.py` (`postgresql_age` row).
 
 import json
 import os
+
 import re
 import sys
 import time
@@ -180,6 +181,8 @@ class GraphPostgresAge(graph_base.GraphBase, tl.PostgresEngine):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             "--shm-size",

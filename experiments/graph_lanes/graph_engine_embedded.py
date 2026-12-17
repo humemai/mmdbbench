@@ -286,7 +286,7 @@ class GraphDuckPGQ(graph_base.GraphBase, tl.DuckDBEngine):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
         self.duckdb = duckdb
-        cx = duckdb.connect(path, config={"memory_limit": self.duckdb_memory_limit()})
+        cx = duckdb.connect(path, config=self.duckdb_config())
         t0 = time.time()
         for s in self.TABLES_DDL:
             cx.execute(s)
@@ -315,7 +315,7 @@ class GraphDuckPGQ(graph_base.GraphBase, tl.DuckDBEngine):
         shutil.copyfile(
             os.path.join(store, self.FILE), dst
         )  # the property graph is created in the copy (the catalog entry is a write)
-        self.cx = duckdb.connect(dst, config={"memory_limit": self.duckdb_memory_limit()})
+        self.cx = duckdb.connect(dst, config=self.duckdb_config())
         self._pgq(self.cx)
 
     def version(self):

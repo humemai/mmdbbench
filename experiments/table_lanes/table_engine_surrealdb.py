@@ -24,6 +24,7 @@ on an indexed column, or by `IN` over a `LET` set. A query that has no such form
 
 import json
 import os
+
 import re
 import subprocess
 import time
@@ -170,6 +171,8 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             "-v",

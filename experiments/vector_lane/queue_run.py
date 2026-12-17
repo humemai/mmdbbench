@@ -170,7 +170,7 @@ def queue_hooks(
         if taskset:
             argv = ["taskset", "-c", cpus] + argv
         if cgroup:
-            argv = sq.cgroup_prefix(need, "vl-" + job["job"]) + argv
+            argv = sq.cgroup_prefix(need, "vl-" + job["job"], cpus if taskset else None) + argv
         stat0 = covariates.parse_cpu_busy(read_stat() or "")
         return _Child(
             subprocess.Popen(argv, env=env, start_new_session=True),

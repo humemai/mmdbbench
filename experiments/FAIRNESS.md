@@ -38,11 +38,13 @@ Note the scope. The rule is about *resources*. Upgrading one engine's version is
 
 The call that sees the restriction is `sched_getaffinity`. **`os.cpu_count()`, `nproc --all` and `/proc/cpuinfo` report the host and ignore the mask**, so any of them in an adapter is this bug. Plain `nproc` does respect affinity, verified rather than assumed: under `taskset -c 0-11` on a 16-CPU box, `nproc`=12 while `nproc --all`=16 and `/proc/cpuinfo`=16.
 
+Every cell also carries the same CPU quota as its pin (mmdbbench#754): the run's systemd scope gets `CPUQuota=<cores>00%` (`shared_queue.cgroup_prefix`) and every served engine's container gets `--cpus=<cores>` beside `--cpuset-cpus` (`hostjob.cores_of`). DuckDB reads the cgroup quota and not the affinity (2.0.1 under `taskset -c 0-1`: 16 threads alone, 2 with `CPUQuota=200%`); runtimes that read either signal now see the same cores.
+
 Fitting the pool is resource fitting, the first of the four sanctioned override categories, so it is applied rather than merely disclosed. What each fit sets, and the row field that reads it back, is in PROTOCOL.md section 7; the pins are in COMPARATORS.md. This table is the audit: what each runtime does under a cpuset, and the verdict.
 
 | runtime | evidence | verdict |
 |---|---|---|
-| DuckDB | default `threads`=20 under a 12-CPU cpuset in the real bench image; every lane sets `PRAGMA threads` from `sched_getaffinity` (`duckdb_threads`, `duckpgq_threads` on the graph arm) | host default; fitted |
+| DuckDB | default `threads`=20 under a 12-CPU cpuset in the real bench image; every lane sets `threads` from `sched_getaffinity` (`hostjob.cell_cores()`; `PRAGMA threads` on the older lanes, the connect config on the key-value, table, time-series, text-search, graph, document, cross-model and lifecycle lanes; read back as `duckdb_threads`, `duckpgq_threads` on the graph arm, or `threads` in the engine settings, humemai/mmdbbench#754) | host default; fitted |
 | Qdrant | `actix-rt` runtime 11 threads, update pool ~11, from `/proc/<pid>/task` | cpuset |
 | Elasticsearch | `_nodes/os` reports `available_processors: 12`, `allocated_processors: 12` | cpuset |
 | Neo4j | 10 `GC Thread#N`; G1 derives `8 + (N-8)*5/8` above 8, so 12 CPUs gives 10 | cpuset |

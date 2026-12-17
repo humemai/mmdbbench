@@ -26,6 +26,7 @@ import importlib.util
 import json
 import math
 import os
+
 import re
 import shutil
 import sys
@@ -523,7 +524,7 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
         import duckdb
 
         self.duckdb = duckdb
-        cfg = {"memory_limit": self.duckdb_memory_limit()}
+        cfg = self.duckdb_config()
         if self.fresh:
             os.makedirs(run_dir, exist_ok=True)
             self.path = os.path.join(run_dir, self.FILE)
@@ -1045,6 +1046,8 @@ class TextElasticsearch(TextMixin, tl.Engine):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             "--memory-swap",

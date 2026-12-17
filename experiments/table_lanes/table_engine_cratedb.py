@@ -26,6 +26,7 @@ What the class does, and why (the document lanes' class for the same engine, `do
 
 import json
 import os
+
 import re
 import subprocess
 import sys
@@ -113,6 +114,8 @@ class CrateEngine(tl.Engine):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             "--memory-swap",

@@ -52,6 +52,7 @@ What the class does, and why (the same text is in COMPARATORS.md, "CrateDB in th
 
 import json
 import os
+
 import re
 import subprocess
 import sys
@@ -234,6 +235,8 @@ class DocCrateDB(de.DocBase, tl.Engine):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             "--memory-swap",

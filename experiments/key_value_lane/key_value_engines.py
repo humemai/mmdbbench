@@ -32,6 +32,7 @@ import csv
 import importlib.util
 import json
 import os
+
 import re
 import shutil
 import subprocess
@@ -83,12 +84,13 @@ def sqlite_session(path, ro, durability=kd.DEFAULT_CLASS):
     return SQLSession(cx)
 
 
-def duckdb_session(path, ro, memory_limit):
+def duckdb_session(path, ro, memory_limit, threads):
     """The session of one DuckDB client that has its own database instance (a process of its own)."""
     import duckdb
 
     return SQLSession(
-        duckdb.connect(path, read_only=ro, config={"memory_limit": memory_limit}), retry=(duckdb.TransactionException,)
+        duckdb.connect(path, read_only=ro, config={"memory_limit": memory_limit, "threads": threads}),
+        retry=(duckdb.TransactionException,),
     )
 
 
@@ -374,7 +376,7 @@ class KVDuckDB(KVMixin, tl.DuckDBEngine):
         for suffix in ("", ".wal"):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
-        cx = duckdb.connect(path, config={"memory_limit": self.duckdb_memory_limit()})
+        cx = duckdb.connect(path, config=self.duckdb_config())
         t0, n = time.time(), 0
         cx.execute(self.TABLE_DDL)
         csv_path = os.path.join(store, "load.csv")
@@ -415,7 +417,12 @@ class KVDuckDB(KVMixin, tl.DuckDBEngine):
         self.path = os.path.join(run_dir if writable else store, self.FILE)
 
     def client_spec(self):
-        return duckdb_session, {"path": self.path, "ro": not self.writable, "memory_limit": self.duckdb_memory_limit()}
+        return duckdb_session, {
+            "path": self.path,
+            "ro": not self.writable,
+            "memory_limit": self.duckdb_memory_limit(),
+            "threads": tl.cell_cores(),
+        }
 
     def release_for_clients(self, mode):
         if mode == "processes" and self.writable and self.cx is not None:
@@ -424,7 +431,7 @@ class KVDuckDB(KVMixin, tl.DuckDBEngine):
 
     def reclaim_after_clients(self, mode):
         if mode == "processes" and self.writable and self.cx is None:
-            self.cx = self.duckdb.connect(self.path, config={"memory_limit": self.duckdb_memory_limit()})
+            self.cx = self.duckdb.connect(self.path, config=self.duckdb_config())
 
     def session(self):
         cur = self.cx.cursor()
@@ -458,6 +465,8 @@ def docker_start(prefix, image, cpus, mem_gb, container_port, run_args=()):
         tl.RUN_LABEL,
         "--cpuset-cpus",
         cpus,
+        "--cpus",
+        str(tl.cores_of(cpus)),
         "--memory",
         tl.docker_memory(mem_gb),
         *run_args,
@@ -1657,6 +1666,8 @@ class KVMongoDB(KVMixin, tl.Engine):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             "-v",
@@ -2053,6 +2064,8 @@ class KVSurrealDB(KVMixin, tl.Engine):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             "-v",
@@ -2407,6 +2420,8 @@ class KVArangoDB(KVMixin, tl.Engine):
             tl.RUN_LABEL,
             "--cpuset-cpus",
             self.cpus,
+            "--cpus",
+            str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
             "-e",

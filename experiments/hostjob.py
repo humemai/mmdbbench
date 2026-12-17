@@ -8,3 +8,20 @@ JOB_LABEL. Empty when HUMEMOPS_JOB is not set (a run by hand, a test), so nothin
 import os
 
 JOB_LABEL = ("--label", f"humemops.job={os.environ['HUMEMOPS_JOB']}") if os.environ.get("HUMEMOPS_JOB") else ()
+
+
+def cell_cores():
+    """The number of cores this cell may run on: `len(os.sched_getaffinity(0))`, at least 1. A cell is pinned to its own cores, and
+    `os.cpu_count()` and `nproc --all` report the host (FAIRNESS F6), so every engine that sizes a pool is told this number."""
+    return max(1, len(os.sched_getaffinity(0)))
+
+
+def cores_of(cpus):
+    """How many cores a cpu list names: "0-1" is 2, "0-3,8" is 5, "14,15" is 2. A cell's CPU quota (`CPUQuota=`, `docker --cpus`) is this
+    number of cores, the one signal every engine reads the same way (cgroup quota), next to the pin that places the cell."""
+    n = 0
+    for part in str(cpus).split(","):
+        a, _, z = part.strip().partition("-")
+        if a:
+            n += int(z) - int(a) + 1 if z else 1
+    return max(1, n)

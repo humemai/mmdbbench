@@ -12,6 +12,8 @@ import json
 import os
 import re
 import sys
+import time
+import types
 
 import pytest
 
@@ -754,6 +756,45 @@ def run_cell(a, backend, workload, klass):
     )
     assert lifecycle_cli.cmd_cell(a) == 0
     return core.read_rows(os.path.join(a.work, "rows.jsonl"))[-1]
+
+
+def with_budget(monkeypatch, budget_s):
+    monkeypatch.setattr(lifecycle_cli, "cfg_of", lambda a: lc.Cfg(settle_s=0.0, kills=a.kills, budget_s=budget_s))
+
+
+@pytest.mark.parametrize("workload,klass", [("growth", "strict"), ("kill", "strict")])
+def test_a_cell_past_its_time_budget_is_not_finished_and_says_where(study, lanes, monkeypatch, workload, klass):
+    with_budget(monkeypatch, 1e-9)  # past the budget at the first operation
+    row = run_cell(study, "sqlite", workload, klass)
+    assert row["outcome"] == "not finished" and row["valid"] is True and row["metrics"] == {}
+    assert row["error"].startswith("not finished within 0 s: reached ") and row["budget_s"] == 1e-9
+    assert row["reached"]["op_no"] == 0 and row["reached"]["ops_total"] > 0
+    assert "step 1 of 10" in row["error"] if workload == "growth" else "0 kills made" in row["error"]
+
+
+def test_a_cell_inside_its_budget_is_untouched(study, lanes, monkeypatch):
+    with_budget(monkeypatch, 3600)
+    row = run_cell(study, "sqlite", "growth", "strict")
+    assert row["outcome"] == "answered" and "reached" not in row
+
+
+def test_the_budget_ends_a_growth_between_two_operations_with_the_steps_done(lanes):
+    sched = data.generate(data.params_of("smoke"))
+
+    class Worker:
+        def call(self, msg, timeout):
+            time.sleep(0.05)
+            return {"ok": True, "s": 0.05}
+
+    h = types.SimpleNamespace(worker=Worker(), store="/nonexistent", info={})
+    with pytest.raises(kill.CellBudget) as e:
+        lc.run_growth(h, sched, data.Model(sched), lc.Cfg(), {}, deadline=time.monotonic() + 0.3)
+    r = e.value.reached
+    assert r["step"] == 1 and 0 < r["op_no"] < r["ops_total"] and r["steps"] == [] and r["steps_total"] == 10
+
+
+def test_the_budget_reads_as_a_reader_says_it():
+    assert [lc.budget_text(x) for x in (7200, 5400, 90, 45)] == ["2 h", "90 min", "90 s", "45 s"]
 
 
 def test_growth_life_on_sqlite_measures_every_column(study, lanes):

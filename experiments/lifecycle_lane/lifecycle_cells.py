@@ -34,8 +34,23 @@ INV5_RULE = oracle.INV5_RULE_WINDOW  # the INV5 rule of the code a run is built 
 KILLS_SMALL = 10  # kills of one life (design 3.11: 10 seeded points; the plan is 5 lives at the small size, 1 life at the large size, per engine and class)
 
 
+CELL_BUDGET_S = int(
+    os.environ.get("LIFECYCLE_CELL_BUDGET_S") or 7200
+)  # one cell (a growth or a kill life) of one engine; past it the cell is `not finished` with the step it reached (#740)
+
+
+def budget_text(s):
+    """`2 h`, `90 min`, `45 s`: the budget as a reader says it."""
+    s = int(s)
+    for unit, size in (("h", 3600), ("min", 60)):
+        if s >= size and s % size == 0:
+            return f"{s // size} {unit}"
+    return f"{s} s"
+
+
 @dataclass
 class Cfg:
+    budget_s: float = CELL_BUDGET_S  # the time budget of one cell, counted from the start of its body (#740)
     settle_s: float = 0.0  # decided 0 s on 2026-12-07 (PREREG section 6): the wait before size and memory are read ("after the engine settles")
     idle_s: float = 1.0  # the idle point of the memory after restart
     kills: int = KILLS_SMALL
@@ -384,9 +399,10 @@ def measure_restart(h, ids, cfg, log=lambda *_: None):
 # ---------------------------------------------------------------- the growth life
 
 
-def run_growth(h, sched, model, cfg, base, log=lambda *_: None):
+def run_growth(h, sched, model, cfg, base, log=lambda *_: None, deadline=None):
     """Ten steps on the engine of `h`: the step's operations in order (the timed sample and the untimed rest, the same order for every engine), then size, probes,
-    the maintenance figures and, at the restart steps, the clean restart. Returns the list of step rows."""
+    the maintenance figures and, at the restart steps, the clean restart. Returns the list of step rows.
+    Past `deadline` (time.monotonic) the run ends between two operations with `kill.CellBudget`, which says the step and the operation it reached and carries the steps done (#740)."""
     p, ops, steps = sched.params, sched.ops, []
     pos, deleted = 0, set()
     for s in range(1, p.steps + 1):
@@ -397,6 +413,10 @@ def run_growth(h, sched, model, cfg, base, log=lambda *_: None):
         )
         maint = None
         while pos < len(ops) and ops[pos]["s"] == s:
+            if deadline is not None and time.monotonic() > deadline:
+                raise kill.CellBudget(
+                    {"step": s, "steps_total": p.steps, "op_no": pos, "ops_total": len(ops), "steps": steps}
+                )
             op = ops[pos]
             k = op["k"]
             counts[k] = counts.get(k, 0) + 1
@@ -482,6 +502,30 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
 
     def body(row, on_cap):
         row["exec_t0"] = time.time()
+        deadline = time.monotonic() + cfg.budget_s if cfg.budget_s else None
+        try:
+            run_cell_body(row, deadline)
+        except kill.CellBudget as e:
+            # a result for the lane, not a failure of the harness: the cell keeps its row as a time bound, with the step it reached (#740, decisions: a censored cell)
+            r = e.reached
+            where = (
+                f"step {r['step']} of {r['steps_total']}, operation {r['op_no']} of {r['ops_total']}"
+                if "step" in r
+                else f"operation {r['op_no']} of {r['ops_total']}, {r['kills_done']} kills made"
+            )
+            row.update(
+                {
+                    "outcome": "not finished",
+                    "budget_s": cfg.budget_s,
+                    "error": f"not finished within {budget_text(cfg.budget_s)}: reached {where}",
+                    "reached": {k: v for k, v in r.items() if k != "steps"},
+                    "metrics": {},
+                }
+            )
+            if r.get("steps"):
+                row["steps"] = r["steps"]
+
+    def run_cell_body(row, deadline):
         if (
             engines.class_flag(key, klass) == "class unreachable" and klass == engines.CHECK_CLASS
         ):  # the engine has the `bounded` cell; only the class it cannot reach is not run
@@ -493,7 +537,7 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
         if workload == "growth":
             sched = data.read_schedule(sched_dir, "growth")
             model = data.Model(sched)
-            steps = run_growth(eng, sched, model, cfg, base, log)
+            steps = run_growth(eng, sched, model, cfg, base, log, deadline)
             row.update(
                 {
                     "steps": steps,
@@ -528,6 +572,7 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
                 mem_gb=eng.mem_gb,
                 vector_check=lambda w, state: vector_check(w, state, sched.params),
                 inv5_rule=INV5_RULE,
+                deadline=deadline,
             )
             ks = life["kills"]
             row.update(

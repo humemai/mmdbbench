@@ -33,6 +33,14 @@ WORKER = os.path.join(HERE, "lifecycle_worker.py")
 OP_TIMEOUT_S = 600
 
 
+class CellBudget(Exception):
+    """The cell passed its time budget (#740): `reached` says how far it got. Raised between two operations, never inside one (an operation has `OP_TIMEOUT_S`)."""
+
+    def __init__(self, reached):
+        super().__init__("the cell passed its time budget")
+        self.reached = reached
+
+
 class WorkerDied(RuntimeError):
     pass
 
@@ -182,11 +190,13 @@ def run_life(
     mem_gb=None,
     vector_check=None,
     inv5_rule=oracle.INV5_RULE_ORIGINAL,
+    deadline=None,
 ):
     """Run the schedule on one engine in one class and kill the engine at `kills` (a list of KillPoint): the worker process for an embedded engine, the container for a served
     one (`cpus` and `mem_gb` are its cpuset and memory cap). Returns {"kills": [...], "final": {...}, "completed": bool}.
     `vector_check(worker, state)` runs INV6 after each restart for an engine with a vector part (None: INV6 does not apply).
     `inv5_rule` is the INV5 rule of the registration in force (`oracle.INV5_RULES`; the original one unless the run is judged under the amendment of 2026-12-12).
+    `deadline` (time.monotonic seconds, None: no budget) ends the life between two operations with `CellBudget` (#740).
     `expect` is the settings dict to check at open (the class as read back). The data directory is `root/store`, the acknowledgement log `root/ack.log`."""
     model = model or data.Model(sched)
     ops, n_ops = sched.ops, len(sched.ops)
@@ -252,6 +262,8 @@ def run_life(
     window = engines.window_spec(engine) if durability == "bounded" else None
     try:
         while nxt < n_ops:
+            if deadline is not None and time.monotonic() > deadline:
+                raise CellBudget({"op_no": nxt, "ops_total": n_ops, "kills_done": len(out)})
             op = ops[nxt]
             kp = by_op.pop(nxt, None)
             w.send({"cmd": "op", "op": op})

@@ -351,10 +351,13 @@ def timed_argv_for(a, spec, base, calibration):
 
 
 def valid_figures(rows_path, log_path, mixed_pass=None):
-    """{cell: [figure of each valid timed run, in start order]} of a restart: what the spread rule reads (`verdict.run_figure`)."""
+    """{cell: [figure of each valid timed run, in finish order]} of a restart: what the spread rule reads (`verdict.run_figure`). The order is `cmd_verdict`'s
+    (the record's `end`, falling back to its `start`), so a restart and the verdict pick the same first runs when runs of a cell finish out of start order."""
     record_of = queue_run.record_index(queue_run.read_log(log_path))
     out = {}
-    for r in sorted(read_rows(rows_path), key=lambda r: (record_of(r) or {}).get("start") or 0.0):
+    for r in sorted(
+        read_rows(rows_path), key=lambda r: (record_of(r) or {}).get("end") or (record_of(r) or {}).get("start") or 0.0
+    ):
         rec = record_of(r)
         if rec is not None and r.get("mode") == "parallel" and r.get("mixed_pass") == mixed_pass:
             if verdict.run_valid(r, rec, rec["foreign_busy_cores"])[0]:

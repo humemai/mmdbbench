@@ -107,7 +107,7 @@ A wrong answer is `wrong`, not a fast time.
 - Nothing from the stand-in is a result. No figure ranks one engine's vector index against another's: the reference arms scan exactly.
 - The 26.12 figures of the old harness (`experiments/e2_hybrid.py`) are not pooled with this study.
 - Isolation anomalies across models, concurrent clients, CM05 and the text-and-record class are parked (design 3.10).
-- The HumemDB and tiervec arms enter only under the rules for engines we maintain; none is registered here.
+- The HumemDB and tiervec arms enter only under the rules for engines we maintain; none is registered here. (Change for the next pass, Refs #788; no timed run has used it yet: HumemDB has a class in this lane, `cross_model_engine_humemdb.py`. Its vector step is an exact scan by `vec1_cos_distance`, which ranks the lane's unit vectors as the inner product does. tiervec has none.)
 
 ## 11. Decisions of the harness author, to confirm
 

@@ -30,6 +30,7 @@ ARM_DEPS = {
     ],  # the SQLite library of the release that vec1 is pinned to (vec1_ext.py)
     "humemdb": ["numpy", humemdb_pin.REQUIREMENT],
     "surrealdb": ["numpy", "surrealdb[embedded]==3.0.0"],
+    "surrealdb_server": ["numpy", "surrealdb[embedded]==3.0.0"],
     "pgvector": ["numpy", "psycopg[binary]", "pgvector"],
     "qdrant": ["numpy", "qdrant-client==1.20.0"],
     "redis": ["numpy", "redis==8.2.0"],

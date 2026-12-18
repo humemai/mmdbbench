@@ -2290,3 +2290,4 @@ STUBS = {n: _stub(n, k, None) for n, k in (("mongodb", "served"),)}
 
 # the engine classes in their own files (they take their base classes from this module, so they are imported here, after it exists)
 import cross_model_engine_mongodb  # noqa: E402,F401
+import cross_model_engine_humemdb  # noqa: E402,F401

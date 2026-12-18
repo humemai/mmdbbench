@@ -216,7 +216,34 @@ class TsBase:
 # ---------------------------------------------------------------- SQLite
 
 
-class TsSQLite(TsBase, tl.SQLiteEngine):
+class TsKeyedLayout:
+    """The table layout of the two SQLite-file engines (SQLite and HumemDB, humemai/mmdbbench#788), one definition so that the two cannot differ: the table is keyed by its primary key `(hostname, time)` and declared
+    `WITHOUT ROWID` (the table's own order), and the one secondary index is `(time)`, created after the load. HumemDB documents `WITHOUT ROWID` for time series, and SQLite is the measure of HumemDB's overhead.
+    A measurement without the host tag stays a rowid table with the `(time)` index only."""
+
+    def ddl(self, schema):
+        out = []
+        for m, (tags, fields) in schema.m.items():
+            cols = (
+                [f"{_q(t)} {self.TAG_TYPE} NOT NULL" if t == HOST_COL else f"{_q(t)} {self.TAG_TYPE}" for t in tags]
+                + ['"time" BIGINT NOT NULL']
+                + [f"{_q(f)} {self.TYPES[k]}" for f, k in fields]
+            )
+            key = f', PRIMARY KEY ({HOST_COL}, "time")) WITHOUT ROWID' if HOST_COL in tags else ")"
+            out.append(f"CREATE TABLE {_q(m)} ({', '.join(cols)}{key}")
+        return out
+
+    def index_ddl(self, schema):
+        return [f'CREATE INDEX ix_{m}_time ON {m} ("time")' for m in schema.m]
+
+    def index_plan(self):
+        return [
+            "every measurement: the primary key (hostname, time) as WITHOUT ROWID (the table's own order), and (time), the second created after the load, inside the clock of the load",
+            "no index on the tags other than hostname; the five query types that read all hosts scan the window",
+        ]
+
+
+class TsSQLite(TsKeyedLayout, TsBase, tl.SQLiteEngine):
     name = "sqlite"
     FILE = "time_series_lane.sqlite"
     BULK_PATH = (

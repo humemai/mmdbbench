@@ -18,7 +18,7 @@ A session has the five operations of YCSB's core workloads and nothing else:
 session has no ordered range read raises NotImplementedError from `scan`, and workload E ends `cannot express` with what was tried.
 
 Engines that run here:   sqlite (the stock `sqlite3`), duckdb (when installed; `duckdb_threads` is its row set with thread clients), humemdb (the version of humemdb_pin.py, `humemdb.connect`), all as one keyed
-                         table `usertable(ycsb_key, field0 ... field9)`, the layout of YCSB's JDBC binding (HumemDB's is `WITHOUT ROWID`); redis (an adapter that starts the pinned image in a container of its own per run;
+                         table `usertable(ycsb_key, field0 ... field9)`, the layout of YCSB's JDBC binding (`WITHOUT ROWID` for SQLite and HumemDB, since the pass after 26.12); redis (an adapter that starts the pinned image in a container of its own per run;
                          skipped when docker or the image is missing); ArcadeDB in three forms, each a document type `usertable` with a UNIQUE index on `ycsb_key` reached through SQL (its Redis
                          `SET` and `GET` are memory only and cannot be the client path): `arcadedb` (the native build), `arcadedb_jvm` (arcadedb-jvm), both embedded, and
                          `arcadedb_server` (a container, SQL over HTTP).
@@ -237,6 +237,8 @@ class KVMixin:
 class KVSQLite(KVMixin, tl.SQLiteEngine):
     name = "sqlite"
     FILE = "usertable.sqlite"
+    # the layout of HumemDB's class, `WITHOUT ROWID` on the primary key, so that SQLite is the measure of HumemDB's overhead (humemai/mmdbbench#788)
+    TABLE_DDL = KVMixin.TABLE_DDL + " WITHOUT ROWID"
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
         kd.init_engine(self, cpus, mem_gb, durability)
@@ -347,7 +349,9 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
         return fn(**kw)
 
     def index_plan(self):
-        return [f"{data.TABLE}({data.KEY_COLUMN}) primary key (the layout of YCSB's JDBC binding)"]
+        return [
+            f"{data.TABLE}({data.KEY_COLUMN}) primary key, WITHOUT ROWID (the layout of YCSB's JDBC binding, keyed as HumemDB's table)"
+        ]
 
 
 # ---------------------------------------------------------------- DuckDB
@@ -2299,6 +2303,139 @@ def arango_session(port, durability=kd.DEFAULT_CLASS):
     return ArangoSession(client, db, col)
 
 
+class _SharedSurrealSession(SurrealSession):
+    """A client thread of the embedded engine: the one in-process client is shared, and a thread closing its session does not close it (the engine's `close` does)."""
+
+    def close(self):
+        pass
+
+
+class KVSurrealEmbedded(KVSurrealDB):
+    """SurrealDB embedded (humemai/mmdbbench#788): the vendor's Python SDK `surrealdb[embedded]` opens the SurrealKV disk store in the process (`surrealkv://<dir>?sync=...`). The same schemaless table
+    `usertable` with the key as the record id, the ten fields as stored fields, the same SurrealQL statements (`SurrealSession`) and the same bulk insert of 1,000 records per statement as the served
+    class, which this class inherits; only the store and the client differ. Class `bounded`: the store path option `sync=1s`; `strict`: `sync=every`, read back from the path the store opened with
+    (design 6.6). A store is locked by the process that opens it, so the clients are threads of one process sharing the one client, as the ArcadeDB embedded class does. A run works on a copy of the loaded store.
+
+    KNOWN LIMIT (CodeRabbit, not fixed here): on GIL-enabled Python the SDK's synchronous `execute` holds the GIL while it waits for the database, so client threads do not overlap their calls
+    and the 8 and 32 client cells measure a serialized path. Read those cells as such until a form that overlaps calls exists."""
+
+    name = "surrealdb_embedded"
+    klass = "in-process"
+    OWN_JOB = True
+    EXTRA_DEPS = ["surrealdb[embedded]==3.0.0"]
+    CLIENT_MODE = "threads"
+    MULTI_PROCESS_WRITERS = False
+    DIRNAME = "surrealkv"
+    CLASS_SETTINGS = {"bounded": {"sync": "1s"}, "strict": {"sync": "every"}}
+    INGEST_PATH = f"`INSERT INTO usertable $docs RETURN NONE`, {KVSurrealDB.LOAD_BATCH} records per statement through the in-process SDK on the SurrealKV store (the bulk form of INSERT); no index is defined (the key is the record id)"
+
+    @classmethod
+    def unavailable_reason(cls):
+        import importlib.metadata as md
+
+        try:
+            md.version(
+                "surrealdb-embedded"
+            )  # the native engine is a separate distribution (`surrealdb[embedded]`); the client alone cannot open `surrealkv://`
+        except md.PackageNotFoundError:
+            return "the surrealdb-embedded package is not installed in this environment (install `surrealdb[embedded]`)"
+        return None
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
+        kd.init_engine(self, cpus, mem_gb, durability)
+        self.cx = None
+
+    def _open_store(self, path):
+        exp = os.path.dirname(HERE)
+        if exp not in sys.path:
+            sys.path.append(exp)
+        import surreal_common
+        from surrealdb import Surreal
+
+        self._opened_url = surreal_common.with_sync("surrealkv://" + path, self.durability)
+        self.cx = Surreal(self._opened_url)
+        self.cx.use(SURREAL_NS, SURREAL_DB)
+
+    def load(self, data_dir, store):
+        spec = read_spec(data_dir)
+        os.makedirs(store, exist_ok=True)
+        path = os.path.join(store, self.DIRNAME)
+        shutil.rmtree(path, ignore_errors=True)
+        t0, n = time.time(), 0
+        self._open_store(path)
+        s = SurrealSession(self.cx)
+        batch = []
+        for _, k, v in data.iter_records(spec["recordcount"]):
+            batch.append({"id": s.rid(k), **dict(zip(data.FIELDS, v))})
+            n += 1
+            if len(batch) >= self.LOAD_BATCH:
+                s._q(f"INSERT INTO {data.TABLE} $docs RETURN NONE", {"docs": batch})
+                batch = []
+        if batch:
+            s._q(f"INSERT INTO {data.TABLE} $docs RETURN NONE", {"docs": batch})
+        stored = s.count()
+        if stored != n:
+            raise SystemExit(f"{data.TABLE}: stored {stored} of {n} records, the load lost records")
+        dig = data.table_digest((k, [r[f] for f in data.FIELDS]) for k, r in s.all_rows())
+        back = self.settings()
+        self.close()
+        size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs)
+        return {
+            "build_s": time.time() - t0,
+            "rows": {data.TABLE: stored},
+            "store_bytes": size,
+            "indexes": self.index_plan(),
+            "ingest_path": self.INGEST_PATH,
+            "load_durability": {"requested": self.durability, "sync": back["sync"]},
+            "digest": dig["digest"],
+            "digest_rows": dig["rows"],
+        }
+
+    def open(self, store, run_dir, writable):
+        os.makedirs(run_dir, exist_ok=True)
+        dst = os.path.join(run_dir, self.DIRNAME)
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(
+            os.path.join(store, self.DIRNAME), dst
+        )  # a SurrealKV store is locked by the process that opens it: every run has its own copy
+        self._open_store(dst)
+        self.writable = writable
+
+    def close(self):
+        if self.cx is not None:
+            try:
+                self.cx.close()
+            except Exception:
+                pass
+            self.cx = None
+
+    def version(self):
+        exp = os.path.dirname(HERE)
+        if exp not in sys.path:
+            sys.path.append(exp)
+        import surreal_common
+
+        return surreal_common.engine_stamp(self.cx)
+
+    def settings(self):
+        """The `sync` option of the path the store opened with: the one place the engine has it (design 6.6)."""
+        import surreal_common
+
+        return {"sync": surreal_common.sync_of(self._opened_url)}
+
+    def client_spec(self):
+        raise NotImplementedError("the embedded engine's clients are threads of the process that holds the store")
+
+    def session(self):
+        return _SharedSurrealSession(self.cx)
+
+    def run_stats(self):
+        return {
+            **self.durability_fields(),
+            "ingest_path": self.INGEST_PATH,
+        }  # in the process: no container to read a cgroup from
+
+
 class ArangoSession:
     """One client of ArangoDB: one document per record, `_key` is the key (the primary index is the ordered index of the range read; the engine's own `_key`, `_id` and `_rev` are not returned).
     `scan` is an AQL range on `_key` with a sort and a limit, which the optimizer serves from the primary index (the plan is checked by `plan_of_scan`)."""
@@ -2953,6 +3090,7 @@ ENGINES = {
         KVPostgres,
         KVMongoDB,
         KVSurrealDB,
+        KVSurrealEmbedded,
         KVArangoDB,
         KVCrateDB,
     )

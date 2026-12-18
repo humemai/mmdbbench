@@ -1543,6 +1543,7 @@ def test_the_registered_classes_and_the_default():
 
 def test_every_engine_of_the_kit_is_registered_with_its_settings():
     assert {
+        "surrealdb_embedded",
         "sqlite",
         "duckdb",
         "duckdb_threads",

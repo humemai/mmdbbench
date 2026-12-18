@@ -29,7 +29,7 @@ bc = te.bc
 _q = te._q
 
 
-class TsHumemDB(te.TsBase, th.HumemDBEngine):
+class TsHumemDB(te.TsKeyedLayout, te.TsBase, th.HumemDBEngine):
     name = "humemdb"
     klass = "in-process"
     OWN_JOB = True
@@ -37,27 +37,6 @@ class TsHumemDB(te.TsBase, th.HumemDBEngine):
     FILE = "time_series_lane.humemdb"
     DESIGN_ROW = "humemdb"
     BULK_PATH = "`executemany` inside one transaction (the library has no bulk loader), the table keyed `(hostname, time)` as WITHOUT ROWID, the `time` index created after"
-
-    def ddl(self, schema):
-        out = []
-        for m, (tags, fields) in schema.m.items():
-            cols = (
-                [f"{_q(t)} {self.TAG_TYPE} NOT NULL" if t == te.HOST_COL else f"{_q(t)} {self.TAG_TYPE}" for t in tags]
-                + ['"time" BIGINT NOT NULL']
-                + [f"{_q(f)} {self.TYPES[k]}" for f, k in fields]
-            )
-            key = f', PRIMARY KEY ({te.HOST_COL}, "time")) WITHOUT ROWID' if te.HOST_COL in tags else ")"
-            out.append(f"CREATE TABLE {_q(m)} ({', '.join(cols)}{key}")
-        return out
-
-    def index_ddl(self, schema):
-        return [f'CREATE INDEX ix_{m}_time ON {m} ("time")' for m in schema.m]
-
-    def index_plan(self):
-        return [
-            "every measurement: the primary key (hostname, time) as WITHOUT ROWID (the table's own order), and (time), the second created after the load, inside the clock of the load",
-            "no index on the tags other than hostname; the five query types that read all hosts scan the window",
-        ]
 
     def open(self, store, run_dir, writable):
         if not self.fresh:

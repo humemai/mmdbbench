@@ -167,3 +167,11 @@ The rule:
 Why: the 26.12.1 pass showed that the slowest engine decides how long a key-value test takes, and the time is not information: a throughput and a latency over two minutes of operations say what they say over 1,000,000. The rule is the same for every engine, and a row says which of the two ended it, so a reader sees when a figure comes from a stopped run. No timed row of the next pass exists yet, so nothing recorded is reinterpreted; the published 26.12 rows ran every operation and keep their figures.
 
 What does not change: the trace, the workloads, the client counts, the durability class, the integrity checks of the load, and the `keys` and answers rules above.
+
+## Change for the next pass: SQLite has HumemDB's table layout, and the HumemDB version is the shared pin (Refs #788; no timed run has used it yet)
+
+What changed: the SQLite class declared `usertable` with a text primary key as a rowid table. It now declares it `WITHOUT ROWID`, the layout of the HumemDB class, with the same key and no other index. The HumemDB class takes its version from `experiments/humemdb_pin.py`, which every HumemDB class of every lane uses, so the table above that names HumemDB 0.2.0 describes the 26.12 pass only.
+
+Why: the SQLite row also measures the overhead of HumemDB, which runs on SQLite's file format, so the two share the table layout, the indexes, and the durability class. HumemDB documents `WITHOUT ROWID` for key-value tables.
+
+What stays: the published rows of the 26.12 pass and their data files are unchanged and were made with the rowid layout for SQLite.

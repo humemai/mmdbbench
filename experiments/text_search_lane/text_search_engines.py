@@ -285,6 +285,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
             self._wal = True
         else:
             self.path = os.path.join(store, self.FILE)
+            tl.pagecache.store_in_place(self.path)  # T6: opened in place
             self.cx = self._connect(self.path, ro=True)
             self._wal = False
         self.cx.execute(
@@ -542,6 +543,7 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
             self.cx.execute("LOAD fts")
         else:
             self.path = os.path.join(store, self.FILE)
+            tl.pagecache.store_in_place(self.path)  # T6: opened in place
             self.cx = duckdb.connect(self.path, read_only=True, config=cfg)
             self.cx.execute("LOAD fts")
 

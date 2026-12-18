@@ -158,6 +158,7 @@ class GraphLadybug(graph_base.GraphBase, tl.Engine):
             tl.pagecache.copyfile(src, dst)
             self._db(dst)
         else:
+            tl.pagecache.store_in_place(src)  # T6: opened in place
             self._db(src, read_only=True)
 
     def close(self):

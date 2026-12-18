@@ -511,7 +511,7 @@ class Oracle:
         for i in range(len(trace)):
             if trace.ops[i] == INSERT:
                 self.names.append(key_name(trace.keys[i]))
-        self.index = {k: n for n, k in enumerate(self.names)}
+        self.full_index = {k: n for n, k in enumerate(self.names)}
         self._apply(None)
         self.sample = set(random.Random(f"{seed}/state").sample(range(rc), min(STATE_SAMPLE, rc)))
         self.sorted_initial = sorted(self.names[:rc])
@@ -519,6 +519,16 @@ class Oracle:
     def _apply(self, done):
         """The writes and the record count of the operations in `done` (None: the whole trace)."""
         self.log = write_log(self.trace, done)
+        if done is None:
+            self.index = self.full_index
+        else:  # a key of an insert that was not acknowledged is no key of the run: a row that holds it fails the lookup
+            rc, j = self.recordcount, 0
+            self.index = {k: n for k, n in self.full_index.items() if n < rc}
+            for i in range(len(self.trace)):
+                if self.trace.ops[i] == INSERT:
+                    if done[i]:
+                        self.index[self.names[rc + j]] = rc + j
+                    j += 1
         self.written = {}
         for kn, f in self.log:
             self.written.setdefault(kn, []).append(f)

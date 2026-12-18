@@ -305,8 +305,11 @@ def replay(ops, call, acked, seed, lat, keep, stop=None, deadline=None, done=Non
                     late = True
                     break
                 time.sleep(0)
+            if not late and deadline is not None and mono() >= deadline:
+                late = True  # the insert was acknowledged after the deadline: the operation is not started
             if late:
                 info["stopped"] = True
+                excl += perf() - tp  # the last wait is outside the clock, like every other wait
                 break
             if (
                 stop is not None and stop.is_set()

@@ -374,6 +374,68 @@ def test_replay_ends_a_wait_for_an_insert_at_the_deadline():
     assert 0.15 < time.monotonic() - t0 < 5 and info["stopped"] and not info.get("n") and span >= 0
 
 
+def test_the_last_wait_before_the_deadline_is_outside_the_active_span():
+    ops = [(5, data.READ, "user1", 0, 0, 3)]
+    info = {}
+    span = _bounded(
+        lambda: kc.replay(
+            ops,
+            {"read": lambda k: None},
+            bytearray(10),
+            1,
+            None,
+            None,
+            None,
+            time.monotonic() + 0.3,
+            bytearray(10),
+            info,
+        ),
+        30,
+    )
+    assert info["stopped"] and span < 0.1  # it waited 0.3 s, which is not active time
+
+
+def test_an_insert_acknowledged_after_the_deadline_does_not_start_the_dependent_operation():
+    class LateAck:
+        """The insert is acknowledged, but only after the deadline has passed."""
+
+        def __getitem__(self, i):
+            time.sleep(0.3)
+            return 1
+
+    ran, done, info = [], bytearray(10), {}
+    ops = [(5, data.READ, "user1", 0, 0, 3)]
+    _bounded(
+        lambda: kc.replay(
+            ops, {"read": lambda k: ran.append(k)}, LateAck(), 1, None, None, None, time.monotonic() + 0.1, done, info
+        ),
+        30,
+    )
+    assert not ran and info["stopped"] and not done[5]
+
+
+def test_a_restricted_oracle_has_no_key_of_an_unacknowledged_insert(study):
+    _, root, _, params, _ = study
+    trace = data.read_trace(os.path.join(root, params["traces"]["D"]["file"]))
+    full = data.Oracle(trace, params["seed"])
+    ins = [i for i in range(len(trace)) if trace.ops[i] == data.INSERT]
+    assert len(ins) >= 2
+    done = bytearray(len(trace))
+    done[ins[0]] = 1
+    part = full.restricted(done)
+    first, second = full.names[full.recordcount], full.names[full.recordcount + 1]
+    assert first in part.index and second not in part.index and second in full.index
+
+    def rows(inserted):
+        return [
+            (k, dict(zip(data.FIELDS, data.record_values(k)))) for k in [*full.names[: full.recordcount], *inserted]
+        ]
+
+    assert part.check_state(rows([first]), True)[0]
+    ok, why = part.check_state(rows([second]), True)  # the same count, but the acknowledged insert is missing
+    assert not ok and "not a key of the trace" in why
+
+
 def test_a_client_that_stops_at_the_deadline_releases_its_peer():
     """Two threads share one deadline: the first stops with an insert it did not make, the second waits for that insert and ends at the same deadline."""
     acked, done, info1, info2 = bytearray(10), bytearray(10), {}, {}

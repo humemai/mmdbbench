@@ -80,8 +80,9 @@ def test_a_package_that_stays_hot_starts_anyway_after_the_cap_with_gate_ok_false
 def test_no_coretemp_sensor_starts_ungated_and_says_so(tmp_path):
     (tmp_path / "hw").mkdir()
     out, status = _gate(tmp_path, tmp_path / "hw")
-    assert out == "|0|false|70"
-    assert "start unknown C, waited 0 s, gate_ok=false" in status
+    temp, wait, ok, limit = out.split("|")  # whole seconds, so a loaded runner can tick over to 1 (#499)
+    assert (temp, ok, limit) == ("", "false", "70") and int(wait) <= 1
+    assert f"start unknown C, waited {wait} s, gate_ok=false" in status and "waiting" not in status
 
 
 def test_every_run_cell_and_run_overlay_gates_after_the_skip_checks_and_before_the_runner():

@@ -42,7 +42,9 @@ CHILD = textwrap.dedent(
         klass = "in-process"
 
         def open(self, *a):
-            pass
+            import pagecache
+
+            pagecache.DROPS.not_applicable("a toy engine has no files")
 
         def version(self):
             return "fake 1"

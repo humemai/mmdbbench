@@ -60,7 +60,8 @@ def test_duckdb_connect_config_carries_threads_equal_to_the_affinity_count(monke
 def test_kv_client_session_gets_threads_and_the_disclosure_row_records_it(monkeypatch, fake_duckdb, tmp_path):
     monkeypatch.setattr(os, "sched_getaffinity", lambda pid: {0, 1})
     e = ke.KVDuckDBThreads(cpus="0-1", mem_gb=2)
-    e.open(str(tmp_path), str(tmp_path), False)
+    (tmp_path / "usertable.duckdb").write_bytes(b"")  # a read-only open now copies the store file into the run dir (T6)
+    e.open(str(tmp_path), str(tmp_path / "run"), False)
     fn, kw = e.client_spec()
     assert fn is ke.duckdb_session and kw["threads"] == 2
     fn(**kw)

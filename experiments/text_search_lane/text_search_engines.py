@@ -284,8 +284,9 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
             self.cx.execute("PRAGMA journal_mode=WAL")
             self._wal = True
         else:
-            self.path = os.path.join(store, self.FILE)
-            tl.pagecache.store_in_place(self.path)  # T6: opened in place
+            os.makedirs(run_dir, exist_ok=True)  # every cell has its own copy, read-only ones too (T6)
+            self.path = os.path.join(run_dir, self.FILE)
+            tl.pagecache.copyfile(os.path.join(store, self.FILE), self.path)
             self.cx = self._connect(self.path, ro=True)
             self._wal = False
         self.cx.execute(
@@ -542,8 +543,9 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
             self.cx = duckdb.connect(self.path, config=cfg)
             self.cx.execute("LOAD fts")
         else:
-            self.path = os.path.join(store, self.FILE)
-            tl.pagecache.store_in_place(self.path)  # T6: opened in place
+            os.makedirs(run_dir, exist_ok=True)  # every cell has its own copy, read-only ones too (T6)
+            self.path = os.path.join(run_dir, self.FILE)
+            tl.pagecache.copyfile(os.path.join(store, self.FILE), self.path)
             self.cx = duckdb.connect(self.path, read_only=True, config=cfg)
             self.cx.execute("LOAD fts")
 

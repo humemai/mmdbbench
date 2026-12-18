@@ -219,10 +219,11 @@ def resident_fraction(root):
     return r / t if t else None
 
 
-def _job_label():
-    """The label that tells the host Worker a container belongs to the running job (empty outside a job), so the helper is not read as foreign load."""
-    jid = os.environ.get("HUMEMOPS_JOB")
-    return ("--label", f"humemops.job={jid}") if jid else ()
+def _hostjob():
+    """hostjob: its JOB_LABEL tells the host Worker that a container belongs to the running job (empty outside a job), so the helper is not read as foreign load."""
+    import hostjob
+
+    return hostjob
 
 
 def evict_volumes(volumes, image=None, binds=(), verify=True, tolerance_pages=0, run=subprocess.run):
@@ -234,7 +235,7 @@ def evict_volumes(volumes, image=None, binds=(), verify=True, tolerance_pages=0,
     """
     image = image or HELPER_IMAGE
     mounts = [f"{v}:/v/{i}:ro" for i, v in enumerate(list(volumes) + list(binds))]
-    args = ["docker", "run", "--rm", *_job_label(), "--memory", "256m", "--entrypoint", "python3"]
+    args = ["docker", "run", "--rm", *_hostjob().JOB_LABEL, "--memory", "256m", "--entrypoint", "python3"]
     for m in mounts:
         args += ["-v", m]
     args += ["-v", f"{os.path.abspath(__file__)}:/pc/pagecache.py:ro", image, "/pc/pagecache.py", "--json"]
@@ -338,11 +339,6 @@ def copytree(src, dst, **kw):
     out = shutil.copytree(src, dst, **kw)
     DROPS.evict(f"copy {os.path.basename(dst)}", dst)
     return out
-
-
-def store_in_place(path):
-    """Drop a store an engine is about to open in place (a read-only open of the loaded file), before the open."""
-    DROPS.evict(f"store {os.path.basename(path.rstrip('/'))}", path)
 
 
 def main(argv=None):

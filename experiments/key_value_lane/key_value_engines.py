@@ -323,10 +323,9 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
             self.path = os.path.join(run_dir, self.FILE)
             tl.pagecache.copyfile(src, self.path)
         else:
-            self.path = src
-            tl.pagecache.store_in_place(
-                src
-            )  # T6: opened in place, so the loaded file leaves the cache before the engine starts
+            os.makedirs(run_dir, exist_ok=True)  # every cell has its own copy, read-only ones too (T6)
+            self.path = os.path.join(run_dir, self.FILE)
+            tl.pagecache.copyfile(src, self.path)
         self.writable = writable
         self.cx = sqlite_session(
             self.path, not writable, self.durability

@@ -29,6 +29,7 @@ Analytics option (#272): `graph_options.py` (`surrealdb` row, both arms; vendor 
 
 import json
 import os
+import shutil
 import sys
 import time
 import uuid
@@ -355,10 +356,10 @@ class GraphSurrealEmbedded(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
         }
 
     def open(self, store, run_dir, writable):
-        tl.pagecache.store_in_place(
-            os.path.join(store, self.DIR)
-        )  # T6: opened in place, so the store leaves the cache before the engine starts
-        self._connect(store)
+        os.makedirs(run_dir, exist_ok=True)  # every cell has its own copy of the store, read-only ones too (T6)
+        shutil.rmtree(os.path.join(run_dir, self.DIR), ignore_errors=True)
+        tl.pagecache.copytree(os.path.join(store, self.DIR), os.path.join(run_dir, self.DIR))
+        self._connect(run_dir)
 
     def close(self):
         try:

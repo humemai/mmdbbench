@@ -336,10 +336,10 @@ class SQLiteEngine(Engine):
             self.cx = sqlite3.connect(dst, isolation_level=None)
             self.cx.execute("PRAGMA journal_mode=WAL")
         else:
-            pagecache.store_in_place(
-                src
-            )  # T6: opened in place, so the loaded file itself leaves the cache before the engine starts
-            self.cx = sqlite3.connect(f"file:{src}?mode=ro", uri=True, isolation_level=None)
+            os.makedirs(run_dir, exist_ok=True)  # every cell has its own copy, read-only ones too (T6)
+            dst = os.path.join(run_dir, self.FILE)
+            pagecache.copyfile(src, dst)
+            self.cx = sqlite3.connect(f"file:{dst}?mode=ro", uri=True, isolation_level=None)
         self.cx.execute(f"PRAGMA synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}")
         self.sqlite3 = sqlite3
 
@@ -450,8 +450,10 @@ class DuckDBEngine(Engine):
             pagecache.copyfile(src, dst)
             self.cx = duckdb.connect(dst, config=self.duckdb_config())
         else:
-            pagecache.store_in_place(src)  # T6: opened in place (see SQLiteEngine.open)
-            self.cx = duckdb.connect(src, read_only=True, config=self.duckdb_config())
+            os.makedirs(run_dir, exist_ok=True)  # every cell has its own copy, read-only ones too (T6)
+            dst = os.path.join(run_dir, self.FILE)
+            pagecache.copyfile(src, dst)
+            self.cx = duckdb.connect(dst, read_only=True, config=self.duckdb_config())
 
     def close(self):
         if self.cx:

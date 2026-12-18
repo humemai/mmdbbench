@@ -4,9 +4,9 @@ The corpus is three plain tables, as for SQLite: `records`, `edges` (src, dst) a
 A write cell is one `with conn.transaction():` block (the library refuses BEGIN, COMMIT and ROLLBACK in SQL text), so CM06, CM08, CM09 and CM10 are one transaction each and a rollback leaves the block by an exception.
 The class is the `durability` argument of `humemdb.connect` (`relaxed` is WAL with `synchronous=NORMAL`, `strict` is `synchronous=FULL`), set explicitly and read back with `PRAGMA` (table_engine_humemdb.py).
 
-What the pinned release cannot express is shown, with the library's own message: the vector step of this lane scores by inner product. `vec1` offers cosine and L2 distances in SQL (`vec1_cos_distance`, `vec1_l2_distance`) and no inner product,
-and the Cypher form `vector_distance(n.v, $q, 'ip')` is refused by the release. So CM01, CM02, CM03, CM04 and CM07, which start with the vector step, are `cannot express`: the class asks the library at run time, and the cell shows its answer.
-CM08 and CM09 write through SQL, but the lane checks them with CM01 and CM03, which need the vector step, so their cells end `cannot express` with the same message. CM06 (read, then update, one transaction) and CM10 (atomicity) run. No other score is substituted (cosine equals the inner product only on unit vectors, which is a different function and a different rewrite). When a later release accepts the form, the cell does not pass silently: it fails until the composed form is written.
+The vector step is the exact top-K by `vec1_cos_distance`, the library's own SQL function, ties by id, in the SQL texts of the base class. The lane's vectors are unit vectors, so cosine and the inner product rank them alike;
+ArangoDB, SurrealDB, ArcadeDB, Neo4j and MongoDB use another metric than the inner product here on the same ground. No vector index is created: the default index of the pinned release is an exact scan as well, and a function in the
+statement keeps CM01 to CM04 one statement each.
 """
 
 import os
@@ -16,8 +16,6 @@ import time
 import cross_model_engines as cm
 import table_engine_humemdb as th
 
-OPS_WITH_VECTOR_STEP = ("CM01", "CM02", "CM03", "CM04", "CM07")
-
 
 class CmHumemDB(cm.CmBase, th.HumemDBEngine):
     name = "humemdb"
@@ -25,32 +23,17 @@ class CmHumemDB(cm.CmBase, th.HumemDBEngine):
     VTYPE = "BLOB"
     BULK_PATH = "one `transaction()` block of batched `executemany` INSERTs (the library has no bulk loader), indexes created after"
     MODELS = {
-        "vector": "built in",
+        "vector": "built in",  # the SQL function `vec1_cos_distance` over a BLOB column: an exact scan
         "graph": "none (the hop is a join on the edge table; Cypher over the mapped tables was not used)",
         "record": "table row",
     }
-    KIND = {**cm.CmBase.KIND, **{op: "cannot" for op in OPS_WITH_VECTOR_STEP}}
-    # the Cypher text of the vector step, as the lane scores it: exact inner product, ties by id
-    TOP_CYPHER = (
-        "MATCH (n:vectors) RETURN n.id AS id, vector_distance(n.v, $q, 'ip') AS s ORDER BY s DESC, id ASC LIMIT 10"
-    )
+    IP = "(1.0 - vec1_cos_distance(v.v, ?))"  # the cosine similarity; unit vectors, so the order of the inner product
 
     def qv(self, q):
         return struct.pack(f"{len(q)}f", *q)
 
     def rollback(self):
         th.HumemDBEngine.rollback(self)
-
-    def _vector_step(self, b):
-        try:
-            rows = list(self.cx.cypher(self.TOP_CYPHER, {"q": [float(x) for x in b["q"]]}))
-        except Exception as e:  # noqa: BLE001  the library's own message is the reason of the cell
-            raise NotImplementedError(f"{type(e).__name__}: {e}") from e
-        raise RuntimeError(
-            f"the release answered the vector step ({len(rows)} rows): this class has no composed form of the operation yet, write it before the cell can pass"
-        )
-
-    cm01 = cm02 = cm03 = cm04 = cm07 = _vector_step
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)

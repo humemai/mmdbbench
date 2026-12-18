@@ -220,6 +220,15 @@ def test_the_reference_engine_answers_every_operation(tmp_path, root, prepared):
         assert f["form"] == ce.CmSQLite.KIND[op]
 
 
+def test_humemdb_answers_every_operation_with_its_own_cosine_distance(tmp_path, root, prepared):
+    pytest.importorskip("humemdb")
+    cls = ce.ENGINES["humemdb"]
+    for op in cc.OPS:
+        f = _qualify(tmp_path / op, root, prepared, cls, op)
+        assert f["outcome"] == "answered", (op, f)
+        assert f["form"] == cls.KIND[op] == ce.CmSQLite.KIND[op]
+
+
 def test_a_dropped_hop_row_is_wrong(tmp_path, root, prepared):
     class Bad(Wrong):
         DROP_HOP = True

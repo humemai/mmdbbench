@@ -262,8 +262,7 @@ class CrateEngine(tl.Engine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._start(self.run_vol)
         self._wait_green()
         want = self.CLASS_SETTINGS[self.durability]

@@ -329,8 +329,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._start(self.run_vol)
 
     def close(self):
@@ -596,7 +595,7 @@ class SurrealEmbeddedEngine(SurrealEngine):
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, self.DIRNAME)
         shutil.rmtree(dst, ignore_errors=True)
-        shutil.copytree(
+        tl.pagecache.copytree(
             os.path.join(store, self.DIRNAME), dst
         )  # every run works on a copy of the loaded store (a SurrealKV store is locked by the process that opens it)
         self._open_store(dst)

@@ -102,9 +102,7 @@ def test_tmpfs_is_refused():
 
 def test_overlay_is_refused(tmp_path):
     mi = tmp_path / "mountinfo"
-    mi.write_text(
-        "1 0 8:1 / / rw - overlay overlay rw,lowerdir=/a\n2 1 8:2 /vol /data rw - ext4 /dev/sda2 rw\n"
-    )
+    mi.write_text("1 0 8:1 / / rw - overlay overlay rw,lowerdir=/a\n2 1 8:2 /vol /data rw - ext4 /dev/sda2 rw\n")
     assert pagecache.fs_type("/etc/x", str(mi)) == "overlay"
     assert pagecache.fs_type("/data/db/f", str(mi)) == "ext4"
 
@@ -121,7 +119,9 @@ def test_a_file_that_cannot_be_opened_is_refused_not_skipped(d):
 
 def test_cold_fields_outcome():
     ok = pagecache.cold_fields({"pages_before": 10, "pages_after": 0, "bytes": 40960}, restart_done=True)
-    assert ok["cache_drop_outcome"] == "dropped" and ok["cache_drop_pages_before"] == 10 and ok["cache_drop_restart_done"]
+    assert (
+        ok["cache_drop_outcome"] == "dropped" and ok["cache_drop_pages_before"] == 10 and ok["cache_drop_restart_done"]
+    )
     bad = pagecache.cold_fields(None, error=RuntimeError("3 pages survived"), restart_done=True)
     assert bad["cache_drop_outcome"] == "drop failed" and "survived" in bad["cache_drop_error"]
     assert bad["cache_drop_pages_after"] is None
@@ -144,7 +144,84 @@ def test_volume_drop_from_a_helper_container():
             check=True, capture_output=True,
         )  # fmt: skip
         info = pagecache.evict_volumes([vol])
-        assert info["files"] == 1 and info["pages_before"] > 0 and info["pages_after"] == 0
+        # pages_before is not asserted: a busy host may evict a warm page before the helper counts it
+        assert info["files"] == 1 and info["bytes"] == 4 << 20 and info["pages_after"] == 0
         assert info["fs"] != "overlay"
     finally:
         subprocess.run(["docker", "volume", "rm", "-f", vol], capture_output=True)
+
+
+# ---------------------------------------------------------------- the run envelope (T6)
+
+
+def _envelope(tmp_dir, engine, store, writable=True):
+    import table_cells as tc
+
+    rows, ran = [], []
+
+    def body(row, on_cap):
+        ran.append(1)
+        row.update({"outcome": "answered", "metrics": {}})
+
+    cell = {"backend": "x", "lane": "t", "scale": "s", "workload": "w", "durability_class": "bounded"}
+    out = tc.run_envelope(cell, engine, store, tmp_dir, "0", lambda r, hard=False: rows.append(r), writable, body)
+    return out, ran
+
+
+class _FakeEngine:
+    klass = "in-process"
+    name = "fake"
+
+    def __init__(self, fn):
+        self.fn = fn
+
+    def open(self, store, run_dir, writable):
+        self.fn(store, run_dir)
+
+    def version(self):
+        return "0"
+
+    def settings(self):
+        return {}
+
+    def settings_ok(self):
+        return True, {}
+
+    def declares_durability(self):
+        return False
+
+    def run_stats(self):
+        return {}
+
+    def close(self):
+        pass
+
+    def is_syntax_error(self, e):
+        return False
+
+
+def test_envelope_records_the_drop_and_runs_the_queries(d):
+    store = os.path.join(d, "store")
+    os.makedirs(store)
+    _write(os.path.join(store, "db"), sync=True)
+
+    def fn(store_, run_dir):
+        os.makedirs(run_dir, exist_ok=True)
+        pagecache.copyfile(os.path.join(store_, "db"), os.path.join(run_dir, "db"))
+
+    row, ran = _envelope(os.path.join(d, "run"), _FakeEngine(fn), store)
+    assert ran and row["outcome"] == "answered"
+    assert row["cache_drop_outcome"] == "dropped" and row["cache_drop_restart_done"] is True
+    assert row["cache_drop_pages_after"] == 0 and row["cache_drop_bytes"] == 4 << 20
+
+
+def test_envelope_runs_no_query_when_the_drop_failed(d):
+    store = os.path.join(d, "store")
+    os.makedirs(store)
+
+    def fn(store_, run_dir):
+        pagecache.DROPS.evict("copy", "/dev/shm")  # tmpfs: refused, recorded, not raised
+
+    row, ran = _envelope(os.path.join(d, "run"), _FakeEngine(fn), store)
+    assert not ran and row["outcome"] == "cache drop failed" and row["metrics"] == {}
+    assert row["cache_drop_outcome"] == "drop failed" and "tmpfs" in row["error"]

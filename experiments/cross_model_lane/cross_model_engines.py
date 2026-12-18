@@ -638,8 +638,7 @@ class CmPostgres(CmBase, tl.PostgresEngine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._start(self.run_vol, None, self._flags()).close()
         self.cx = self._connect()
 
@@ -806,8 +805,7 @@ class CmArango(DocArango):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._start(self.run_vol, ("--vector-index", "true"))
         self._connect()
         sync = self.CLASS_SETTINGS[self.durability]["waitForSync"]
@@ -1781,7 +1779,7 @@ class CmSurrealEmbedded(CmSurreal):
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, self.DIRNAME)
         shutil.rmtree(dst, ignore_errors=True)
-        shutil.copytree(os.path.join(store, self.DIRNAME), dst)
+        tl.pagecache.copytree(os.path.join(store, self.DIRNAME), dst)
         self._open_store(dst)
 
     def probe_open(self, run_dir):

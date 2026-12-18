@@ -18,6 +18,7 @@ import table_core as core
 import table_engines as engines  # puts experiments/ on sys.path
 import table_tpch as tpch
 import hostjob  # noqa: E402
+import pagecache  # noqa: E402
 
 import bounded_class as bc  # noqa: E402
 
@@ -669,9 +670,12 @@ def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir,
     return run_envelope(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body)
 
 
-def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, harness=None):
+def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, harness=None, cold_start=True):
     """The part of a run every lane family shares: covariates, open, settings read-back, the cell's own `body(row, on_cap)`, errors as results, stats,
-    close and the row. `body` fills `row` (outcome, metrics, exec_t0) and may call `on_cap(now)` for the watchdog. Used by experiments/document_lanes too."""
+    close and the row. `body` fills `row` (outcome, metrics, exec_t0) and may call `on_cap(now)` for the watchdog. Used by the other lanes too.
+
+    `cold_start` (rule T6): the engine's own files leave the page cache between the load and the engine's start, the outcome goes on the row as
+    `cache_drop_*`, and a cell whose drop failed runs no queries (outcome `cache drop failed`). The lifecycle lane has its own cold reopen and passes False."""
     row = dict(cell)
     row.update(
         {
@@ -701,10 +705,18 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
         row.update(state_box)
         emit(row, hard=True)
 
+    pagecache.DROPS.reset()
     try:
+        if cold_start and store and not writable and getattr(eng, "klass", "in-process") == "in-process":
+            pagecache.store_in_place(
+                store
+            )  # a read-only open reads the loaded store in place: it leaves the cache before the engine starts (T6)
         t0 = time.perf_counter()
         eng.open(store, run_dir, writable)
         row["open_s"] = time.perf_counter() - t0
+        # T6: the engine process that answers the queries started after the drop (the copy is dropped inside `open`, before the start)
+        if cold_start:
+            row.update(pagecache.DROPS.fields(restart_done=True))
         row["engine_version"] = eng.version()
         row["engine_class"] = eng.klass
         row["settings"] = eng.settings()
@@ -718,6 +730,15 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
         )  # untimed, once: the driver completes it into the over-cap row if it has to end the run (#725)
         if not ok:
             row.update({"outcome": "not run", "error": f"settings read back differ: {bad}", "metrics": {}})
+        elif cold_start and pagecache.DROPS.failed():
+            # a repetition never reports a cold figure when the drop failed (T6)
+            row.update(
+                {
+                    "outcome": "cache drop failed",
+                    "error": row["cache_drop_error"],
+                    "metrics": {},
+                }
+            )
         else:
             try:
                 body(row, on_cap)

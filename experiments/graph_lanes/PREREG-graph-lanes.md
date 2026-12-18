@@ -89,3 +89,10 @@ No engine is the reference of the lane. No figure of this kit is a published res
 - The nine cells are shapes of the design's eight classes, not suite queries; the suite queries replace them when the loader of the pinned files is written. The names and ids `G01` to `G09` may then change (the cells that stay carry their suite id).
 - The shortest-path cell searches to 8 hops and answers -1 beyond it, for every engine alike (the stand-in is small); the cap is a decision to confirm for the pinned data.
 - The two arms of an option are separate cells of the same engine, not one cell with a switch, so that each has its own load and its own build time.
+
+
+## Amendment of 2026-12-18: every database starts from a dropped cache of its own files (Refs #799; added before any timed run of the next pass)
+
+What changed: after the load, before the engine starts on a store, the files the cell works on (the copy of the loaded store, or the store itself when the engine opens it in place and read-only) are dropped from the page cache with `posix_fadvise` DONTNEED, flushed file by file and never the whole host (rule T6 of the registration draft, `experiments/pagecache.py`). Files in a Docker volume are dropped from a helper container with the volume mounted. The row carries `cache_drop_outcome`, `cache_drop_pages_before`, `cache_drop_pages_after`, `cache_drop_bytes` and `cache_drop_restart_done`; a cell whose files did not leave, or sit on tmpfs or a container's own layer, has the outcome `cache drop failed` and runs no query. The restart is the engine process that starts after the drop; the restart and the drop are outside every timed window.
+
+Why: cells run side by side on one host, so a host-wide drop would empty the neighbours' caches in the middle of their measurements. What stays: the published 26.12 rows and their data files.

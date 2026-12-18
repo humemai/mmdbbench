@@ -380,8 +380,7 @@ class GraphPostgresAge(graph_base.GraphBase, tl.PostgresEngine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._start(self.run_vol, None, self._flags()).close()
         self.cx = self._connect()
 

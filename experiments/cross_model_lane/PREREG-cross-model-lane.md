@@ -119,3 +119,10 @@ A wrong answer is `wrong`, not a fast time.
 6. **Seeds per run.** 20 bindings per operation at `small`, 3 timed repetitions of the read bindings, 40 trials of CM10 (design). Parameters of the code.
 7. **CM02 filter.** A year range only at first; a court filter (the vector lane's attribute filter) is added when the real attributes are read.
 8. **Insert and delete targets.** CM08 inserts ids above the largest id, with five edges to seeded existing ids and a copy of an existing vector; CM09 deletes distinct seeded ids. The citation count is a stored attribute and is not maintained by CM08 and CM09.
+
+
+## Amendment of 2026-12-18: every database starts from a dropped cache of its own files (Refs #799; added before any timed run of the next pass)
+
+What changed: after the load, before the engine starts on a store, the files the cell works on (the copy of the loaded store, or the store itself when the engine opens it in place and read-only) are dropped from the page cache with `posix_fadvise` DONTNEED, flushed file by file and never the whole host (rule T6 of the registration draft, `experiments/pagecache.py`). Files in a Docker volume are dropped from a helper container with the volume mounted. The row carries `cache_drop_outcome`, `cache_drop_pages_before`, `cache_drop_pages_after`, `cache_drop_bytes` and `cache_drop_restart_done`; a cell whose files did not leave, or sit on tmpfs or a container's own layer, has the outcome `cache drop failed` and runs no query. The restart is the engine process that starts after the drop; the restart and the drop are outside every timed window.
+
+Why: cells run side by side on one host, so a host-wide drop would empty the neighbours' caches in the middle of their measurements. What stays: the published 26.12 rows and their data files.

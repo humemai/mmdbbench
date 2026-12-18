@@ -25,8 +25,11 @@ module exists to make impossible.
 
 import ctypes
 import ctypes.util
+import json
 import os
 import re
+import subprocess
+import sys
 
 _libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
 # ctypes defaults to a 32-bit int return, which TRUNCATES the 64-bit pointer
@@ -101,10 +104,6 @@ def resident_pages(path):
 # that has started has read its catalogue and indexes back in, so a drop after the start
 # either fails its own check (mapped files) or measures a cache the engine just refilled
 # (test_pagecache.py shows the first on a real mapping).
-
-import json
-import subprocess
-import sys
 
 # file system types where a drop proves nothing: the pages are memory (tmpfs, ramfs), or
 # belong to another file's page cache entry (overlay: the container's own layer).
@@ -255,10 +254,87 @@ def cold_fields(info=None, error=None, restart_done=None):
     }
 
 
+class Drops:
+    """The drops one cell (one process) made, and the row fields they add up to.
+
+    The lanes' engines copy their store (a file, a directory or a Docker volume) in `open`, before they start the engine; each copy goes
+    through `copyfile`, `copytree` or `clone_volume` below, which drops the copy right after it is written and records the outcome here. The
+    run envelope (`table_cells.run_envelope`) reads `fields()` into the row and refuses to run the queries of a cell whose drop failed.
+    A failure is recorded, not raised, so the engine's own `open` and `close` run as they always do.
+    """
+
+    def __init__(self):
+        self.events = []
+
+    def reset(self):
+        self.events = []
+
+    def note(self, what, info=None, error=None):
+        self.events.append({"what": what, "info": info, "error": None if error is None else str(error)})
+
+    def failed(self):
+        return [e for e in self.events if e["error"] is not None]
+
+    def fields(self, restart_done=None):
+        """`cache_drop_*` fields: the sum over every drop of the cell, `outcome` `dropped` only when there was at least one and none failed;
+        `none` when nothing was dropped (an engine whose store the harness could not reach), which is not a cold figure either."""
+        if not self.events:
+            return {**cold_fields(None, restart_done=restart_done), "cache_drop_outcome": "none", "cache_drop_what": []}
+        bad = self.failed()
+        infos = [e["info"] for e in self.events if e["info"]]
+        tot = {k: sum(i[k] for i in infos) for k in ("pages_before", "pages_after", "bytes")} if infos else None
+        out = cold_fields(tot, error="; ".join(e["error"] for e in bad) if bad else None, restart_done=restart_done)
+        out["cache_drop_what"] = [e["what"] for e in self.events]
+        return out
+
+    def ok(self):
+        return bool(self.events) and not self.failed()
+
+    def evict(self, what, path):
+        try:
+            self.note(what, evict(path))
+        except Exception as e:  # a drop that did not happen is a result, not a crash of the engine's open
+            self.note(what, error=e)
+
+    def evict_volume(self, what, volume, image=None):
+        try:
+            self.note(what, evict_volumes([volume], image=image))
+        except Exception as e:
+            self.note(what, error=e)
+
+
+DROPS = Drops()
+
+
+def copyfile(src, dst, **kw):
+    """`shutil.copyfile`, then the copy leaves the page cache (T6): an engine that opens `dst` next starts from the disk."""
+    import shutil
+
+    out = shutil.copyfile(src, dst, **kw)
+    DROPS.evict(f"copy {os.path.basename(dst)}", dst)
+    return out
+
+
+def copytree(src, dst, **kw):
+    """`shutil.copytree`, then the copy leaves the page cache (T6)."""
+    import shutil
+
+    out = shutil.copytree(src, dst, **kw)
+    DROPS.evict(f"copy {os.path.basename(dst)}", dst)
+    return out
+
+
+def store_in_place(path):
+    """Drop a store an engine is about to open in place (a read-only open of the loaded file), before the open."""
+    DROPS.evict(f"store {os.path.basename(path.rstrip('/'))}", path)
+
+
 def main(argv=None):
     import argparse
 
-    ap = argparse.ArgumentParser(description="drop paths from the page cache and print the pages before and after as JSON")
+    ap = argparse.ArgumentParser(
+        description="drop paths from the page cache and print the pages before and after as JSON"
+    )
     ap.add_argument("paths", nargs="+")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--no-verify", action="store_true")

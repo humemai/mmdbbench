@@ -177,3 +177,10 @@ What changed: the SQLite class of this lane declared each measurement as a rowid
 Why: the SQLite row also measures the overhead of HumemDB, which runs on SQLite's file format, so the two share the table layout, the indexes, and the durability class. HumemDB documents `WITHOUT ROWID` for time series. There is no extra arm.
 
 What stays: the published rows of the 26.12 pass and their data files are unchanged and were made with the old rowid layout. The SQL texts of the queries are unchanged.
+
+
+## Amendment of 2026-12-18: every database starts from a dropped cache of its own files (Refs #799; added before any timed run of the next pass)
+
+What changed: after the load, before the engine starts on a store, the files the cell works on (the copy of the loaded store, or the store itself when the engine opens it in place and read-only) are dropped from the page cache with `posix_fadvise` DONTNEED, flushed file by file and never the whole host (rule T6 of the registration draft, `experiments/pagecache.py`). Files in a Docker volume are dropped from a helper container with the volume mounted. The row carries `cache_drop_outcome`, `cache_drop_pages_before`, `cache_drop_pages_after`, `cache_drop_bytes` and `cache_drop_restart_done`; a cell whose files did not leave, or sit on tmpfs or a container's own layer, has the outcome `cache drop failed` and runs no query. The restart is the engine process that starts after the drop; the restart and the drop are outside every timed window.
+
+Why: cells run side by side on one host, so a host-wide drop would empty the neighbours' caches in the middle of their measurements. What stays: the published 26.12 rows and their data files.

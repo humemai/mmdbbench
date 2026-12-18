@@ -321,7 +321,7 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
         if writable:
             os.makedirs(run_dir, exist_ok=True)
             self.path = os.path.join(run_dir, self.FILE)
-            shutil.copyfile(src, self.path)
+            tl.pagecache.copyfile(src, self.path)
         else:
             self.path = src
         self.writable = writable
@@ -845,7 +845,7 @@ class KVHumemDB(KVMixin, tl.Engine):
         self.humemdb = humemdb
         os.makedirs(run_dir, exist_ok=True)
         self.path = os.path.join(run_dir, self.FILE)
-        shutil.copyfile(os.path.join(store, self.FILE), self.path)
+        tl.pagecache.copyfile(os.path.join(store, self.FILE), self.path)
         self.writable = writable
         self.cx = humemdb_session(self.path, self.durability).cx
 
@@ -1121,7 +1121,9 @@ class KVArcadeEmbedded(KVMixin, tl.Engine):
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, "db")
         shutil.rmtree(dst, ignore_errors=True)
-        shutil.copytree(os.path.join(store, "db"), dst)  # one JVM per database directory: every run has its own copy
+        tl.pagecache.copytree(
+            os.path.join(store, "db"), dst
+        )  # one JVM per database directory: every run has its own copy
         self.db = arcadedb.open_database(dst, **self._kw())
         self.cx = self.db
         self.writable = writable
@@ -1344,8 +1346,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._start(self.run_vol)
         self.cx = self._session()
         self.writable = writable
@@ -1830,8 +1831,7 @@ class KVMongoDB(KVMixin, tl.Engine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self.cl = self._start(self.run_vol)
         self.coll = self.session().coll
         self.cx = self.coll
@@ -2220,8 +2220,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._start(self.run_vol)
         self.writable = writable
 
@@ -2405,7 +2404,7 @@ class KVSurrealEmbedded(KVSurrealDB):
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, self.DIRNAME)
         shutil.rmtree(dst, ignore_errors=True)
-        shutil.copytree(
+        tl.pagecache.copytree(
             os.path.join(store, self.DIRNAME), dst
         )  # a SurrealKV store is locked by the process that opens it: every run has its own copy
         self._open_store(dst)
@@ -2709,8 +2708,7 @@ class KVArangoDB(KVMixin, tl.Engine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._start(self.run_vol)
         self._connect()
         self.col.configure(
@@ -3018,8 +3016,7 @@ class KVCrateDB(KVMixin, tce.CrateEngine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._start(self.run_vol)
         self._wait_green()
         want = self.CLASS_SETTINGS[self.durability]

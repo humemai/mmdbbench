@@ -17,6 +17,7 @@ from .engines import bc
 from .engines import ENGINES, CannotExpress, Config, NotInstalled
 from .schedule import SEED
 import hostjob  # noqa: E402
+import pagecache  # noqa: E402
 
 WORKLOAD = "unfiltered_top10"
 EXACT_QUERIES = (
@@ -293,6 +294,13 @@ def run_cell(
             row["store_copy_s"] = store.copy_store(os.path.join(sdir, store.DB), cfg.path)
             if store.tree_sha256(cfg.path) != meta["store_sha256"]:
                 raise store.StoreError(f"{sdir}: the copy differs from the recorded SHA-256 of the stored bytes")
+            # T6: the check above read the whole copy into the page cache; it leaves before the engine opens it (the open is the restart)
+            pagecache.DROPS.reset()
+            pagecache.DROPS.evict("store copy", cfg.path)
+            row.update(pagecache.DROPS.fields(restart_done=True))
+            if pagecache.DROPS.failed():
+                row["outcome"] = "cache drop failed"
+                raise store.StoreError(f"cache drop failed: {row['cache_drop_error']}")
             engine = eng_cls(cfg)
             engine.open(existing=True)
             if engine.row_count() != meta["n"]:
@@ -356,7 +364,12 @@ def run_cell(
     except CannotExpress as e:
         row.update({"outcome": "cannot express", "error": None, "reason": str(e)})
     except store.StoreError as e:
-        row.update({"outcome": "error", "error": f"StoreError: {e}"})
+        row.update(
+            {
+                "outcome": row.get("outcome") if row.get("outcome") == "cache drop failed" else "error",
+                "error": f"StoreError: {e}",
+            }
+        )
     except NotInstalled as e:
         row.update({"outcome": "error", "error": f"not installed: {e}"})
     except Exception as e:  # a failure is a result

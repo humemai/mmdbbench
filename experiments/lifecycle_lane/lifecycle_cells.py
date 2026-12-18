@@ -26,6 +26,7 @@ import lifecycle_served as served_mod  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402
+import pagecache  # noqa: E402
 
 HARNESS = "lifecycle_lane/1"
 LANE = "lifecycle"
@@ -107,56 +108,6 @@ def base_row(engine_key, klass):
 
 
 # ---------------------------------------------------------------- page cache and memory
-
-
-def drop_file_cache(path):
-    """Ask the kernel to drop the clean pages of every file under `path` (the dirty ones are synced first)."""
-    for root, _, files in os.walk(path):
-        for f in files:
-            try:
-                fd = os.open(os.path.join(root, f), os.O_RDONLY)
-                try:
-                    os.fsync(fd)
-                    os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
-                finally:
-                    os.close(fd)
-            except OSError:
-                pass
-
-
-def resident_fraction(path):
-    """The share of the pages of the files under `path` that are in the page cache (mincore), or None where it cannot be read."""
-    import ctypes
-    import mmap
-
-    libc = ctypes.CDLL(None, use_errno=True)
-    total = res = 0
-    try:
-        for root, _, files in os.walk(path):
-            for f in files:
-                fp = os.path.join(root, f)
-                size = os.path.getsize(fp)
-                if not size:
-                    continue
-                fd = os.open(fp, os.O_RDONLY)
-                try:
-                    mm = mmap.mmap(fd, size, flags=mmap.MAP_PRIVATE, prot=mmap.PROT_READ | mmap.PROT_WRITE)
-                    try:
-                        buf = ctypes.c_char.from_buffer(mm)
-                        pages = (size + mmap.PAGESIZE - 1) // mmap.PAGESIZE
-                        vec = (ctypes.c_ubyte * pages)()
-                        if libc.mincore(ctypes.c_void_p(ctypes.addressof(buf)), ctypes.c_size_t(size), vec) != 0:
-                            return None
-                        total += pages
-                        res += sum(v & 1 for v in vec)
-                        del buf
-                    finally:
-                        mm.close()
-                finally:
-                    os.close(fd)
-    except (OSError, ValueError, BufferError):
-        return None
-    return res / total if total else None
 
 
 # ---------------------------------------------------------------- the parent-side handle (the interface of the table lanes' engines)
@@ -370,8 +321,13 @@ def measure_restart(h, ids, cfg, log=lambda *_: None):
         verified = frac = None
         if mode == "cold":
             if cfg.drop_cache:
-                drop_file_cache(h.store)
-            frac = resident_fraction(h.store)
+                try:
+                    pagecache.evict(
+                        h.store, verify=False
+                    )  # the shared drop (per-file fsync, own files only); the residency below is the proof
+                except RuntimeError:
+                    pass  # a refused placement (tmpfs, overlay) leaves the files cached, and the residency read below says so
+            frac = pagecache.resident_fraction(h.store)
             verified = None if frac is None else frac <= COLD_MAX_RESIDENT
         t0 = time.perf_counter()
         info = h.spawn(False)
@@ -609,7 +565,9 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
             )
             row["outcome"] = "answered" if row["answer_ok"] else "wrong"
 
-    return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit, True, body, harness=HARNESS)
+    return tcells.run_envelope(
+        cell, eng, store, run_dir, claim_cpus, emit, True, body, harness=HARNESS, cold_start=False
+    )
 
 
 PROCESS_KILL_NOTE = (

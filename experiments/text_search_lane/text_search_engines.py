@@ -279,7 +279,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
         elif writable:
             os.makedirs(run_dir, exist_ok=True)
             self.path = os.path.join(run_dir, self.FILE)
-            shutil.copyfile(os.path.join(store, self.FILE), self.path)
+            tl.pagecache.copyfile(os.path.join(store, self.FILE), self.path)
             self.cx = self._connect(self.path)
             self.cx.execute("PRAGMA journal_mode=WAL")
             self._wal = True
@@ -537,7 +537,7 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
         elif writable:
             os.makedirs(run_dir, exist_ok=True)
             self.path = os.path.join(run_dir, self.FILE)
-            shutil.copyfile(os.path.join(store, self.FILE), self.path)
+            tl.pagecache.copyfile(os.path.join(store, self.FILE), self.path)
             self.cx = duckdb.connect(self.path, config=cfg)
             self.cx.execute("LOAD fts")
         else:
@@ -1131,8 +1131,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         es = self._start(self.run_vol)
         es.cluster.health(index=ES_INDEX, wait_for_status="green", timeout="120s")
         es.indices.put_settings(
@@ -1507,8 +1506,7 @@ class TextCrateDB(TextMixin, tc.CrateEngine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._start(self.run_vol)
         self._wait_green()
         self._set_class()
@@ -2320,7 +2318,9 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
             for c, t in (("id", "STRING"), ("share", "INTEGER"), *[(c, "STRING") for c in self._props()]):
                 self.db.command("sql", f"CREATE PROPERTY docs.{c} {t}")
             return
-        shutil.copytree(os.path.join(store, "db"), dst)  # one JVM per database directory: every run has its own copy
+        tl.pagecache.copytree(
+            os.path.join(store, "db"), dst
+        )  # one JVM per database directory: every run has its own copy
         self.db = arcadedb.open_database(dst, **self._kw())
         self.cx = self.db
         want = self.CLASS_SETTINGS[self.durability]["txWalFlush"]
@@ -2895,8 +2895,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._start(self.run_vol)
         self._connect()
         self.db.collection("docs").configure(

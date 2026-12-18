@@ -412,8 +412,7 @@ class DocCrateDB(de.DocBase, tl.Engine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._start(self.run_vol)
         self._wait_green()
         # the class of the cell, set explicitly on the opened table and read back by `settings()` (design 3.0)

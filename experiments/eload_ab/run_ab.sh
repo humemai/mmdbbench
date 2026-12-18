@@ -102,8 +102,11 @@ build_lane() { # build_lane <line>
     cell_fields "$1"
     lane_dirs "$C_LANE"
     [ -d "$SRC_WORK" ] && [ -d "$SRC_DATA" ] || { echo "MISSING: $C_LANE work $SRC_WORK or data $SRC_DATA"; MISS=1; return 0; }
-    [ -e "$SRC_WORK/store/$C_BACKEND" ] && [ -e "$SRC_WORK/forms_$C_BACKEND.json" -o "$C_LANE" = text ] || { echo "MISSING: store or forms of $C_BACKEND in $SRC_WORK"; MISS=1; return 0; }
-    echo "lane $C_LANE: $C_BACKEND $C_WORKLOAD, work $SRC_WORK ($(du -shL "$SRC_WORK/store/$C_BACKEND" 2> /dev/null | cut -f1))"
+    local store="$SRC_WORK/store/$C_BACKEND" forms="$SRC_WORK/forms_$C_BACKEND.json"
+    # the text lane keeps one store and one form file per data set and configuration (store_of in text_search_cli.py); its cell of config.env runs nq, aligned
+    [ "$C_LANE" = text ] && { store="$SRC_WORK/store/nq/$C_BACKEND.aligned"; forms="$SRC_WORK/forms_$C_BACKEND.aligned.nq.json"; }
+    [ -e "$store" ] && [ -e "$forms" ] || { echo "MISSING: store or forms of $C_BACKEND in $SRC_WORK"; MISS=1; return 0; }
+    echo "lane $C_LANE: $C_BACKEND $C_WORKLOAD, work $SRC_WORK ($(du -shL "$store" 2> /dev/null | cut -f1))"
 }
 # --- the load: the untimed job of arm B ---
 load_cmd() {

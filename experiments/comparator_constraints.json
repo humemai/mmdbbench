@@ -85,7 +85,7 @@
     {
       "backend": "SurrealDB",
       "component": "server 3.3.x (delete behaviour)",
-      "supported_versions": "3.3.4 left a deleted person and its edge behind in 6 of 12 runs against 0 of 12 on 3.2.4; 3.3.5 and 4.0.1 have not been put through the delete study",
+      "supported_versions": "3.3.4 left a deleted person and its edge behind in 6 of 12 runs against 0 of 12 on 3.2.4; 4.1.0 left nothing behind in 12 runs (2026-12-18, research/studies/surrealdb-delete-4x-20261218c); 3.3.5 and 4.0.1 have not been put through the delete study",
       "source_url": "https://github.com/humemai/arcadedb-embedded-python/issues/483",
       "date_read": "2026-11-25",
       "lanes": "graph (l2 OLTP delete), tables, vectors, cross-model, time series (served)"

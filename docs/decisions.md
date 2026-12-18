@@ -240,4 +240,3 @@ From the next timed pass, after the load and the settle step every database is s
 ## The vector test restarts every database and drops its own files before the first query (2026-12-18)
 
 Rule T6 ([#799](https://github.com/humemai/mmdbbench/issues/799)) now holds for the vector test too ([#804](https://github.com/humemai/mmdbbench/issues/804)). After the build and the settle step, every served arm (pgvector, Qdrant, ArangoDB, SurrealDB server, ArcadeDB server) is stopped, the files of its named data volume are dropped from the page cache and counted before and after, and it starts again before the first query; an embedded arm that builds and measures in one claim is closed, dropped and reopened the same way. The row records the pages and the outcome, and a database that does not come back with its rows fails loudly. Registered in `experiments/vector_lane/PREREG-vector-lane.md`. The published 26.12 rows do not change.
-

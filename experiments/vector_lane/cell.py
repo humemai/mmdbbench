@@ -281,6 +281,17 @@ def run_cell(
             engine.load(ds.base)
             engine.build_index()
             row.update({"ingest_s": engine.ingest_s, "index_s": engine.index_s})
+            # T6: the build and the settle step are done; stop the engine, drop its own files from the page cache, start it again on the same store and
+            # wait until it answers with the same rows. The queries start from there. The restart and the drop are outside every timed window.
+            pagecache.DROPS.reset()
+            if eng_cls.RESTARTABLE:
+                engine.restart_cold()
+                row.update(pagecache.DROPS.fields(restart_done=True))
+                if not pagecache.DROPS.ok():
+                    row["outcome"] = "cache drop failed"
+                    raise store.StoreError(f"cache drop failed: {row.get('cache_drop_error') or 'nothing was dropped'}")
+            else:
+                row.update({"cache_drop_outcome": "not wired", "cache_drop_restart_done": False})
         else:
             row["store_phase"] = (
                 "measure"  # the build was an earlier claim (store.py): its times are recorded, not measured here

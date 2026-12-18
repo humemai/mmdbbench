@@ -227,6 +227,9 @@ class FakeEngine(engines.Engine):
     def open(self):
         self.version = "fake 1"
 
+    def restart_cold(self):
+        engines.pagecache.DROPS.not_applicable("a fake engine has no files")
+
     def load(self, base):
         self.base = np.asarray(base)
         self.ingest_s = 0.01

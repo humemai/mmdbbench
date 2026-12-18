@@ -1466,6 +1466,11 @@ SCHEDULED = (
     "pgvector",
     "qdrant",
     "arangodb",
+    "arcadedb_server",
+    "arcadedb_server_native",
+    "surrealdb",
+    "surrealdb_server",
+    "humemdb",
 )
 
 

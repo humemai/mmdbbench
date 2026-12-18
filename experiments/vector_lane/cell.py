@@ -12,7 +12,7 @@ import shutil
 import time
 import uuid
 
-from . import containers, covariates, datasets, scoring, store
+from . import containers, covariates, datasets, index_readback, scoring, store
 from .engines import bc
 from .engines import ENGINES, CannotExpress, Config, NotInstalled
 from .schedule import SEED
@@ -332,6 +332,9 @@ def run_cell(
                     "store_engine_version": meta.get("engine_version"),
                 }
             )
+        row["index_metric_readback"] = index_readback.check(
+            engine, spec.engine_metric
+        )  # the index answers with the distance the dataset asks for
         row.update({"breadth_kind": engine.breadth_kind, "breadth_note": engine.breadth_note or None})
         if engine.breadth_kind is None:
             point = {"outcome": "reached", "breadth": None, "recall": None, "tried": []}

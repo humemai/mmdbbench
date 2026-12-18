@@ -22,6 +22,9 @@ def _no_container_sweep(monkeypatch):
 class FileEngine(engines.Engine):
     """Exact search over vectors kept in one SQLite file: the whole of `Engine` an in-process engine needs for a store copy."""
 
+    def read_index_metric(self):
+        return self.cfg.metric
+
     arm = "fake_file"
     metrics = frozenset({"l2"})
     breadth_kind = "ef"
@@ -83,7 +86,7 @@ def toy(tmp_path, monkeypatch):
             f.write(struct.pack("<II", hdr or len(rows), 8))
             f.write(rows.tobytes())
     spec = dataclasses.replace(
-        datasets.SPECS["caselaw1536"], id="toy5", dim=8, queries="q.bin", n_base=300, n_queries=20
+        datasets.SPECS["caselaw1536"], id="toy5", engine_metric="l2", dim=8, queries="q.bin", n_base=300, n_queries=20
     )
     monkeypatch.setitem(datasets.SPECS, "toy5", spec)
     monkeypatch.setitem(engines.ENGINES, "fake_file", FileEngine)
@@ -279,7 +282,7 @@ def test_real_sqlite_vec_builds_once_and_measures_on_a_copy(tmp_path, arm, modul
             f.write(struct.pack("<II", len(rows), 16))
             f.write(rows.tobytes())
     spec = dataclasses.replace(
-        datasets.SPECS["caselaw1536"], id="toy6", dim=16, queries="q.bin", n_base=400, n_queries=25
+        datasets.SPECS["caselaw1536"], id="toy6", engine_metric="l2", dim=16, queries="q.bin", n_base=400, n_queries=25
     )
     datasets.SPECS["toy6"] = spec
     try:

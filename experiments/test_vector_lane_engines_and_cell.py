@@ -221,6 +221,7 @@ def test_cell_argv_runs_the_package_with_the_arm_dependencies():
 
 class FakeEngine(engines.Engine):
     arm = "fake_exact"
+    read_index_metric = lambda self: self.cfg.metric  # noqa: E731
     metrics = frozenset({"l2"})
     breadth_kind = "ef"
 
@@ -257,7 +258,7 @@ def toy(tmp_path, monkeypatch):
             f.write(struct.pack("<II", hdr or len(rows), 8))
             f.write(rows.tobytes())
     spec = dataclasses.replace(
-        datasets.SPECS["caselaw1536"], id="toy3", dim=8, queries="q.bin", n_base=300, n_queries=20
+        datasets.SPECS["caselaw1536"], id="toy3", engine_metric="l2", dim=8, queries="q.bin", n_base=300, n_queries=20
     )
     monkeypatch.setitem(datasets.SPECS, "toy3", spec)
     monkeypatch.setitem(engines.ENGINES, "fake_exact", FakeEngine)
@@ -351,7 +352,9 @@ def test_an_exact_scan_arm_times_a_fixed_subset_of_200_queries_with_a_warm_pass_
     rng = np.random.default_rng(3)
     base, q = rng.normal(size=(300, 8)).astype("f4"), rng.normal(size=(1000, 8)).astype("f4")
     gt = np.stack([np.sort(scoring.exact_scores_matrix("l2sq", base, x))[:100] for x in q]).astype("f4")
-    spec = dataclasses.replace(datasets.SPECS["caselaw1536"], id="toy4", dim=8, n_base=300, n_queries=1000)
+    spec = dataclasses.replace(
+        datasets.SPECS["caselaw1536"], id="toy4", dim=8, n_base=300, n_queries=1000, engine_metric="l2"
+    )
     ds = datasets.Dataset(spec, base, q, np.zeros((1000, 100), "u4"), gt, 300, "published", [])
     monkeypatch.setitem(datasets.SPECS, "toy4", spec)
     monkeypatch.setattr(datasets, "load_dataset", lambda *a, **k: ds)

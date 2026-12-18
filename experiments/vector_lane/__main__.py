@@ -663,8 +663,8 @@ def cmd_make_smoke_data(a):
         for rel, n, part in ((spec.base, SMOKE_ROWS, "parts_base"), (spec.queries, SMOKE_QUERIES, "parts_query")):
             x = centers[rng.integers(0, SMOKE_CENTERS, n)] + 0.3 * rng.normal(size=(n, spec.dim)).astype(np.float32)
             if (
-                spec.engine_metric == "ip"
-            ):  # inner-product embeddings are published unit length (Cohere), and an engine that offers only the unit-length form of the distance needs it
+                spec.engine_metric in ("ip", "cosine")
+            ):  # inner-product and cosine embeddings are published unit length (Cohere, caselaw), and an engine that offers only the unit-length form of the distance needs it
                 x /= np.linalg.norm(x, axis=1, keepdims=True)
             path = os.path.join(a.data_root, os.path.dirname(rel), part, "part000")
             os.makedirs(os.path.dirname(path), exist_ok=True)

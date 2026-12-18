@@ -57,7 +57,7 @@ SPECS = {
         Spec(
             "caselaw1536",
             1536,
-            "l2",
+            "cosine",  # the engines are asked for cosine; the published scores stay squared L2, which ranks the same on unit-length vectors (#800)
             "l2sq",
             1e-5,
             "bigann",

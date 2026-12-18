@@ -16,9 +16,10 @@ LL_WORK=${LL_WORK:?LL_WORK is the study folder}
 LL_RUN=${LL_RUN:?LL_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
 PROFILE=${LL_PROFILE:-small}
-BACKENDS=${LL_BACKENDS:-sqlite,arangodb,arcadedb,ladybugdb,mongodb,neo4j,postgresql,qdrant,redis,surrealdb_embedded,surrealdb_served}
+# `arcadedb_embedded_native` is not in the default: its wheel (`arcadedb`) cannot share an environment with `arcadedb-jvm` (the same import name, #794); name it in LL_BACKENDS with an environment of its own.
+BACKENDS=${LL_BACKENDS:-sqlite,arangodb,arcadedb,arcadedb_embedded,arcadedb_server_native,ladybugdb,mongodb,neo4j,postgresql,qdrant,redis,surrealdb_embedded,surrealdb_served}
 REAL=${LL_REAL:-sqlite}
-cli() { uv run --no-project --with numpy --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with python-arango==8.3.8 --with ladybug==0.23.1 --with neo4j==6.4.1 --with 'psycopg[binary]==3.3.10' --with pyarrow --with pymongo==4.20.3 --with qdrant-client==1.20.1 --with redis==8.2.1 --with requests --with 'surrealdb[embedded]==3.0.0' python -I "$CLI" "$@"; }
+cli() { uv run --no-project --with numpy --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with arcadedb-jvm==26.12.1 --with python-arango==8.3.8 --with ladybug==0.23.1 --with neo4j==6.4.1 --with 'psycopg[binary]==3.3.10' --with pyarrow --with pymongo==4.20.3 --with qdrant-client==1.20.1 --with redis==8.2.1 --with requests --with 'surrealdb[embedded]==3.0.0' python -I "$CLI" "$@"; }
 COMMON=(--data-root "$LL_DATA" --work "$LL_WORK" --mem-gb "${LL_MEM_GB:-24}" --cpus "$CPUS" --kills "${LL_KILLS:-10}" --settle-s "${LL_SETTLE_S:-0}")
 STUDY=(--backends "$BACKENDS" --scale "$PROFILE" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$LL_RUN")
 cell() { cli cell "${COMMON[@]}" --cell-json "{\"backend\": \"$1\", \"lane\": \"lifecycle\", \"scale\": \"$PROFILE\", \"workload\": \"$2\", \"durability_class\": \"$3\"}"; }

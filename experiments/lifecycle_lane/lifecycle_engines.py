@@ -34,6 +34,7 @@ import lifecycle_data as data  # noqa: E402
 if EXPERIMENTS not in sys.path:
     sys.path.insert(0, EXPERIMENTS)
 from hostjob import cell_cores  # noqa: E402
+import arcadedb_build as ab  # noqa: E402
 import humemdb_pin  # noqa: E402
 import surreal_common  # noqa: E402
 
@@ -464,6 +465,13 @@ DURABILITY = [
     ),
 ]
 BY_KEY = {r[1]: dict(zip(("engine", "key", "default", "strict", "note", "flags"), r)) for r in DURABILITY}
+# The three other versions of ArcadeDB (embedded JVM, embedded native, server native) have the row of the one ArcadeDB of design 6.6 (`arcadedb`, which is the server on the JVM image,
+# as the published rows ran it): the class is the same setting, `arcadedb.txWalFlush`, read back from the engine (humemai/mmdbbench#788).
+ARCADEDB_VERSIONS = ("arcadedb_embedded", "arcadedb_embedded_native", "arcadedb_server_native")
+for _k in ARCADEDB_VERSIONS:
+    BY_KEY[_k] = BY_KEY["arcadedb"]
+    BOUNDED_BY_KEY[_k] = BOUNDED_BY_KEY["arcadedb"]
+    WINDOWS[_k] = WINDOWS["arcadedb"]
 
 
 def class_flag(key, klass):
@@ -2331,93 +2339,27 @@ ARCADE_DATABASES = "/" + "/".join(
 )  # the image's database folder (written in parts: the repository test refuses a literal home path in a public file)
 
 
-class ArcadeLife(ServedLife):
-    """ArcadeDB 26.11.1 in a container (the stock image of the other served lanes, by digest) on the bind-mounted database folder; the client is the engine's HTTP API (`/api/v1`), with
-    the standard library only. The class is `arcadedb.txWalFlush`, a JVM property that the server reads when it starts: `0` at `bounded` (no flush of the transaction log at commit, the
-    window of 6.6 is OS writeback with no time bound) and `1` at `strict` (data-only sync at every commit), given in `JAVA_OPTS` of the container (the engine sets 1 itself in production
-    server mode when the property is absent, so it is always explicit) and read back after every start with `SELECT FROM schema:database` (the `settings` entry `arcadedb.txWalFlush`). One
-    write transaction is one HTTP session (`/begin`, the statements, `/commit`): the statement of the operation and the two ledger moves, so the engine has multi-statement transactions
-    and INV4 is a `failure` when it breaks. A case is a document of type `cases` with a unique index on `id` and indexes on the court and the date; the ledger is the type `ledger`."""
+class _ArcadeOps:
+    """The ArcadeDB SQL of the lane, one text for the four versions (embedded and served, JVM and native): the schema, the probes, the settings read-back, one write transaction (the statement
+    of the operation and the two ledger moves), the reads and the native check. A subclass gives the transport: `sql(text, session=None, lang="sql", **params)` (a list of dicts), `_transact(statements)`
+    (all statements in one transaction, rolled back when one raises), `_seed_ledger()` and `_reopen()` (the setup reaches the files before the first operation). A case is a document of type
+    `cases` with a unique index on `id` and indexes on the court and the date; the ledger is the type `ledger`."""
 
-    name = "arcadedb"
-    key = "arcadedb"
-    IMAGE = ARCADE_IMAGE
     DB = "lifelane"
     FLUSH = {"bounded": 0, "strict": 1}
-    CONNECT_WAIT_S = 200
     PAGE = 5000
     FORMS = {
-        "update": "UPDATE cases SET ... WHERE id = :id, in an HTTP session",
-        "expire": "DELETE FROM cases WHERE date_filed < :cutoff (uses the date index), in an HTTP session",
+        "update": "UPDATE cases SET ... WHERE id = :id, in a transaction",
+        "expire": "DELETE FROM cases WHERE date_filed < :cutoff (uses the date index), in a transaction",
     }
     vector_note = "does not apply: not built in this class (the LSM_VECTOR index is approximate, so a top-10 filtered on the court type needs an over-fetch that is checked against the 0.90 floor of INV6; it has not been built)"
     COLS = "id, ver, court_full_name, court_jurisdiction, court_type, date_filed"
-
-    @classmethod
-    def container(cls, durability, mem_gb):
-        require_class(durability)
-        heap = max(1, int(mem_gb * 0.75)) if mem_gb else 2
-        opts = f"-Xmx{heap}g -Darcadedb.server.rootPassword={ARCADE_PASSWORD} -Darcadedb.txWalFlush={cls.FLUSH[durability]}"
-        return {
-            "image": cls.IMAGE,
-            "port": 2480,
-            "mount": ARCADE_DATABASES,
-            "env": {"JAVA_OPTS": opts, "ARCADEDB_OPTS_GC": ""},
-            "world_writable": True,
-        }  # the image runs as its own user
+    LEDGER_SEED = ("INSERT INTO ledger SET k = 'a', v = :a", "INSERT INTO ledger SET k = 'b', v = :b")
+    LEDGER_MOVE = ("UPDATE ledger SET v = v + 1 WHERE k = 'a'", "UPDATE ledger SET v = v - 1 WHERE k = 'b'")
 
     @classmethod
     def expected_settings(cls, durability=DEFAULT_CLASS):
         return {"txWalFlush": cls.FLUSH[require_class(durability)]}
-
-    def _http(self, path, body=None, method=None, session=None, timeout=300):
-        import base64
-        import json
-        import urllib.error
-        import urllib.request
-
-        host, port = self.endpoint()
-        h = {
-            "Authorization": "Basic " + base64.b64encode(f"{ARCADE_USER}:{ARCADE_PASSWORD}".encode()).decode(),
-            "Content-Type": "application/json",
-        }
-        if session:
-            h["arcadedb-session-id"] = session
-        req = urllib.request.Request(
-            f"http://{host}:{port}{path}",
-            data=None if body is None else json.dumps(body).encode(),
-            headers=h,
-            method=method or ("POST" if body is not None else "GET"),
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                raw = r.read()
-                return (json.loads(raw) if raw else None), r.headers
-        except urllib.error.HTTPError as e:
-            detail = e.read().decode(errors="replace")
-            try:
-                d = json.loads(detail)
-                detail = f"{d.get('exception', '')}: {d.get('detail') or d.get('error')}"
-            except ValueError:
-                pass
-            raise RuntimeError(f"HTTP {e.code}: {' '.join(detail.split())[:400]}") from None
-
-    def sql(self, text, session=None, lang="sql", **params):
-        body, _ = self._http(
-            f"/api/v1/command/{self.DB}", {"language": lang, "command": text, "params": params}, session=session
-        )
-        return body["result"]
-
-    def _server(self, command):
-        self._http("/api/v1/server", {"command": command})
-
-    def _connect(self):
-        import urllib.request
-
-        host, port = self.endpoint()
-        with urllib.request.urlopen(f"http://{host}:{port}/api/v1/ready", timeout=5):
-            pass
-        return self._http("/api/v1/server?mode=basic")[0]
 
     def _probe(self, key, fn, ok_text):
         try:
@@ -2430,40 +2372,29 @@ class ArcadeLife(ServedLife):
             )
         print(f"[probe] {self.key} {key}: {self.FORMS[key]}", file=sys.stderr, flush=True)
 
-    def open(self, create=False):
-        self.FORMS, self.formok = dict(type(self).FORMS), {}
-        self.wait_connect(self._connect)
-        if create:
-            self._server(f"create database {self.DB}")
-            self.sql("CREATE DOCUMENT TYPE cases")
-            for p in (
-                "id LONG",
-                "ver LONG",
-                "court_full_name STRING",
-                "court_jurisdiction STRING",
-                "court_type STRING",
-                "date_filed STRING",
-            ):
-                self.sql(f"CREATE PROPERTY cases.{p}")
-            self.sql("CREATE INDEX ON cases (id) UNIQUE")
-            self.sql("CREATE INDEX ON cases (court_full_name) NOTUNIQUE")
-            self.sql("CREATE INDEX ON cases (date_filed) NOTUNIQUE")
-            self.sql("CREATE DOCUMENT TYPE ledger")
-            self.sql("CREATE PROPERTY ledger.k STRING")
-            self.sql("CREATE PROPERTY ledger.v LONG")
-            self.sql("CREATE INDEX ON ledger (k) UNIQUE")
-            self.sql(
-                "BEGIN;\nINSERT INTO ledger SET k = 'a', v = :a;\nINSERT INTO ledger SET k = 'b', v = :b;\nCOMMIT;",
-                lang="sqlscript",
-                a=data.LEDGER_BASE,
-                b=data.LEDGER_TOTAL - data.LEDGER_BASE,
-            )
-            for cmd in (
-                f"close database {self.DB}",
-                f"open database {self.DB}",
-            ):  # the setup reaches the files before the first operation, so that a `bounded` kill cannot lose it
-                self._server(cmd)
-        else:
+    def _schema(self):
+        self.sql("CREATE DOCUMENT TYPE cases")
+        for p in (
+            "id LONG",
+            "ver LONG",
+            "court_full_name STRING",
+            "court_jurisdiction STRING",
+            "court_type STRING",
+            "date_filed STRING",
+        ):
+            self.sql(f"CREATE PROPERTY cases.{p}")
+        self.sql("CREATE INDEX ON cases (id) UNIQUE")
+        self.sql("CREATE INDEX ON cases (court_full_name) NOTUNIQUE")
+        self.sql("CREATE INDEX ON cases (date_filed) NOTUNIQUE")
+        self.sql("CREATE DOCUMENT TYPE ledger")
+        self.sql("CREATE PROPERTY ledger.k STRING")
+        self.sql("CREATE PROPERTY ledger.v LONG")
+        self.sql("CREATE INDEX ON ledger (k) UNIQUE")
+        self._seed_ledger()
+        self._reopen()  # the setup reaches the files before the first operation, so that a `bounded` kill cannot lose it
+
+    def _after_open(self, create):
+        if not create:
             self.sql("SELECT count(*) AS n FROM cases")  # the first answer needs the log replayed
         self._probe("checkpoint", lambda: self.sql("CHECKPOINT"), "CHECKPOINT")
         self._probe(
@@ -2475,17 +2406,28 @@ class ArcadeLife(ServedLife):
             "CHECK DATABASE (records, links and indexes of the whole database), then a scan of the document count against the distinct ids and the entries of each index",
             True,
         )  # the native check is the first half
-        ver = self.sql("SELECT version() AS v")[0]["v"]
-        return {
-            "version": "arcadedb " + str(ver).split(" (")[0] + " image " + self.IMAGE.split("@")[-1][:19],
-            "settings": self.settings(),
-        }
 
     def settings(self):
         for e in self.sql("SELECT FROM schema:database")[0]["settings"]:
             if e.get("key") == "arcadedb.txWalFlush":
                 return {"txWalFlush": int(e["value"])}
         return {"txWalFlush": None}
+
+    def _statement(self, op, payload):
+        k = op["k"]
+        if k == "insert":
+            import json
+
+            names = ("id", "ver", "court_full_name", "court_jurisdiction", "court_type", "date_filed")
+            return "INSERT INTO cases CONTENT " + json.dumps([dict(zip(names, r[:6])) for r in payload]), {}
+        if k == "update":
+            return (
+                "UPDATE cases SET ver = :ver, court_full_name = :n, court_jurisdiction = :j, court_type = :t, date_filed = :d WHERE id = :id",
+                dict(zip(("id", "ver", "n", "j", "t", "d"), payload[:6])),
+            )
+        if k == "delete":
+            return "DELETE FROM cases WHERE id = :id", {"id": op["id"]}
+        return "DELETE FROM cases WHERE date_filed < :cutoff", {"cutoff": op["cutoff"]}
 
     def apply(self, op, payload):
         k = op["k"]
@@ -2497,33 +2439,7 @@ class ArcadeLife(ServedLife):
             if self.formok.get("checkpoint"):
                 self.sql("CHECKPOINT")
             return
-        if k == "insert":
-            import json
-
-            names = ("id", "ver", "court_full_name", "court_jurisdiction", "court_type", "date_filed")
-            text, bind = "INSERT INTO cases CONTENT " + json.dumps([dict(zip(names, r[:6])) for r in payload]), {}
-        elif k == "update":
-            text, bind = (
-                "UPDATE cases SET ver = :ver, court_full_name = :n, court_jurisdiction = :j, court_type = :t, date_filed = :d WHERE id = :id",
-                dict(zip(("id", "ver", "n", "j", "t", "d"), payload[:6])),
-            )
-        elif k == "delete":
-            text, bind = "DELETE FROM cases WHERE id = :id", {"id": op["id"]}
-        else:
-            text, bind = "DELETE FROM cases WHERE date_filed < :cutoff", {"cutoff": op["cutoff"]}
-        _, h = self._http(f"/api/v1/begin/{self.DB}", {})
-        sid = h["arcadedb-session-id"]
-        try:
-            self.sql(text, session=sid, **bind)
-            self.sql("UPDATE ledger SET v = v + 1 WHERE k = 'a'", session=sid)
-            self.sql("UPDATE ledger SET v = v - 1 WHERE k = 'b'", session=sid)
-            self._http(f"/api/v1/commit/{self.DB}", {}, session=sid)
-        except BaseException:
-            try:
-                self._http(f"/api/v1/rollback/{self.DB}", {}, session=sid)
-            except Exception:
-                pass
-            raise
+        self._transact([self._statement(op, payload), *((t, {}) for t in self.LEDGER_MOVE)])
 
     @staticmethod
     def _row(d):
@@ -2597,8 +2513,214 @@ class ArcadeLife(ServedLife):
             else {"check": bad, "rows": n, "ids": ids, "through": through, "active_documents": active},
         }
 
+
+class ArcadeLife(_ArcadeOps, ServedLife):
+    """ArcadeDB 26.12.1 in a container (the JVM image; `arcadedb_server_native` is this class on the native image, `arcadedb_build.variant`) (the stock image of the other served lanes, by digest) on the bind-mounted database folder; the client is the engine's HTTP API (`/api/v1`), with
+    the standard library only. The class is `arcadedb.txWalFlush`, a JVM property that the server reads when it starts: `0` at `bounded` (no flush of the transaction log at commit, the
+    window of 6.6 is OS writeback with no time bound) and `1` at `strict` (data-only sync at every commit), given in `JAVA_OPTS` of the container (the engine sets 1 itself in production
+    server mode when the property is absent, so it is always explicit) and read back after every start with `SELECT FROM schema:database` (the `settings` entry `arcadedb.txWalFlush`). One
+    write transaction is one HTTP session (`/begin`, the statements, `/commit`): the statement of the operation and the two ledger moves, so the engine has multi-statement transactions
+    and INV4 is a `failure` when it breaks. A case is a document of type `cases` with a unique index on `id` and indexes on the court and the date; the ledger is the type `ledger`."""
+
+    name = "arcadedb"
+    key = "arcadedb"
+    IMAGE = ARCADE_IMAGE
+    ARCADEDB_BUILD = "jvm"
+    FORM = "server"
+    CONNECT_WAIT_S = 200
+
+    @classmethod
+    def container(cls, durability, mem_gb):
+        require_class(durability)
+        heap = max(1, int(mem_gb * 0.75)) if mem_gb else 2
+        opts = f"-Xmx{heap}g -Darcadedb.server.rootPassword={ARCADE_PASSWORD} -Darcadedb.txWalFlush={cls.FLUSH[durability]}"
+        return {
+            "image": cls.IMAGE,
+            "port": 2480,
+            "mount": ARCADE_DATABASES,
+            "env": {"JAVA_OPTS": opts, "ARCADEDB_OPTS_GC": ""} if cls.ARCADEDB_BUILD == "jvm" else {},
+            "args": ab.command_args(
+                cls.ARCADEDB_BUILD, opts
+            ),  # the native executable takes the same -Xmx and -D tokens as its command, not JAVA_OPTS
+            "world_writable": True,
+        }  # the image runs as its own user
+
+    def _http(self, path, body=None, method=None, session=None, timeout=300):
+        import base64
+        import json
+        import urllib.error
+        import urllib.request
+
+        host, port = self.endpoint()
+        h = {
+            "Authorization": "Basic " + base64.b64encode(f"{ARCADE_USER}:{ARCADE_PASSWORD}".encode()).decode(),
+            "Content-Type": "application/json",
+        }
+        if session:
+            h["arcadedb-session-id"] = session
+        req = urllib.request.Request(
+            f"http://{host}:{port}{path}",
+            data=None if body is None else json.dumps(body).encode(),
+            headers=h,
+            method=method or ("POST" if body is not None else "GET"),
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                raw = r.read()
+                return (json.loads(raw) if raw else None), r.headers
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode(errors="replace")
+            try:
+                d = json.loads(detail)
+                detail = f"{d.get('exception', '')}: {d.get('detail') or d.get('error')}"
+            except ValueError:
+                pass
+            raise RuntimeError(f"HTTP {e.code}: {' '.join(detail.split())[:400]}") from None
+
+    def sql(self, text, session=None, lang="sql", **params):
+        body, _ = self._http(
+            f"/api/v1/command/{self.DB}", {"language": lang, "command": text, "params": params}, session=session
+        )
+        return body["result"]
+
+    def _server(self, command):
+        self._http("/api/v1/server", {"command": command})
+
+    def _connect(self):
+        import urllib.request
+
+        host, port = self.endpoint()
+        with urllib.request.urlopen(f"http://{host}:{port}/api/v1/ready", timeout=5):
+            pass
+        return self._http("/api/v1/server?mode=basic")[0]
+
+    def open(self, create=False):
+        self.FORMS, self.formok = dict(type(self).FORMS), {}
+        self.wait_connect(self._connect)
+        if create:
+            self._server(f"create database {self.DB}")
+            self._schema()
+        self._after_open(create)
+        ver = self.sql("SELECT version() AS v")[0]["v"]
+        return {
+            "version": "arcadedb " + str(ver).split(" (")[0] + " image " + self.IMAGE.split("@")[-1][:19],
+            "settings": self.settings(),
+            **ab.identity(self.FORM, self.ARCADEDB_BUILD, image_ref=self.IMAGE),
+        }
+
+    def _seed_ledger(self):
+        self.sql(
+            "BEGIN;\n" + ";\n".join(self.LEDGER_SEED) + ";\nCOMMIT;",
+            lang="sqlscript",
+            a=data.LEDGER_BASE,
+            b=data.LEDGER_TOTAL - data.LEDGER_BASE,
+        )
+
+    def _reopen(self):
+        for cmd in (f"close database {self.DB}", f"open database {self.DB}"):
+            self._server(cmd)
+
+    def _transact(self, statements):
+        """One HTTP session: `/begin`, the statements, `/commit`; a statement that raises rolls the session back."""
+        _, h = self._http(f"/api/v1/begin/{self.DB}", {})
+        sid = h["arcadedb-session-id"]
+        try:
+            for text, bind in statements:
+                self.sql(text, session=sid, **bind)
+            self._http(f"/api/v1/commit/{self.DB}", {}, session=sid)
+        except BaseException:
+            try:
+                self._http(f"/api/v1/rollback/{self.DB}", {}, session=sid)
+            except Exception:
+                pass
+            raise
+
     def close(self):
         pass
+
+
+class ArcadeEmbeddedLife(_ArcadeOps, LifeEngine):
+    """ArcadeDB in the worker process (the Python wheel `arcadedb-jvm`, the Java engine through JPype; `arcadedb_embedded_native` is this class on the `arcadedb` wheel, a GraalVM native library,
+    `arcadedb_build.variant`). The SQL, the schema and the transaction are the ones of the served class (`_ArcadeOps`); only the transport differs: `db.command` and `db.query` in the process, and
+    `with db.transaction()` for a write. The class is `arcadedb.txWalFlush`, a JVM system property (an isolate argument on the native build) given when the database is opened, `0` at `bounded` and `1` at
+    `strict`, read back from `schema:database`. The heap is 75% of the cell's memory cap (`LIFELANE_MEM_GB`, set by the harness), as the served class sizes the server."""
+
+    name = "arcadedb_embedded"
+    key = "arcadedb_embedded"
+    klass = "in-process"
+    OWN_JOB = True
+    JAVA = "21"
+    ARCADEDB_BUILD = "jvm"
+    FORM = "embedded"
+    EXTRA_DEPS = [ab.wheel_dep("jvm"), "numpy"]
+    db = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        return (
+            None
+            if importlib.util.find_spec("arcadedb")
+            else f"the `{ab.WHEELS[cls.ARCADEDB_BUILD]}` package is not installed in this environment"
+        )
+
+    def _kw(self):
+        gb = float(os.environ.get("LIFELANE_MEM_GB") or 0)
+        return {
+            "jvm_kwargs": {
+                "heap_size": f"{max(1, int(gb * 0.75)) if gb else 2}g",
+                "jvm_args": f"-Darcadedb.txWalFlush={self.FLUSH[self.durability]}",
+            }
+        }
+
+    def _lib(self):
+        import _arcadedb_import
+
+        self.ai = _arcadedb_import
+        lib = _arcadedb_import.load()
+        ab.check_loaded(self.ARCADEDB_BUILD)
+        return lib
+
+    def sql(self, text, session=None, lang="sql", **params):
+        run = self.db.query if lang == "sql" and text.lstrip().upper().startswith("SELECT") else self.db.command
+        rs = run(lang, text, params) if params else run(lang, text)
+        return [] if rs is None else rs.to_list()
+
+    def open(self, create=False):
+        self.FORMS, self.formok = dict(type(self).FORMS), {}
+        lib = self._lib()
+        os.makedirs(self.path, exist_ok=True)
+        self.dbpath = os.path.join(self.path, "db")
+        self.lib = lib
+        self.db = (lib.create_database if create else lib.open_database)(self.dbpath, **self._kw())
+        if create:
+            self._schema()
+        self._after_open(create)
+        return {
+            "version": f"{ab.WHEELS[self.ARCADEDB_BUILD]} {self.ai.dist_version()}",
+            "settings": self.settings(),
+            **ab.identity(self.FORM, self.ARCADEDB_BUILD),
+        }
+
+    def _seed_ledger(self):
+        with self.db.transaction():
+            for t, bind in zip(
+                self.LEDGER_SEED, ({"a": data.LEDGER_BASE}, {"b": data.LEDGER_TOTAL - data.LEDGER_BASE})
+            ):
+                self.db.command("sql", t, bind)
+
+    def _reopen(self):
+        self.db.close()
+        self.db = self.lib.open_database(self.dbpath, **self._kw())
+
+    def _transact(self, statements):
+        with self.db.transaction():  # commits at the end of the block, rolls back when it raises
+            for text, bind in statements:
+                self.sql(text, **bind)
+
+    def close(self):
+        if self.db is not None:
+            self.db.close()
+            self.db = None
 
 
 QDRANT_IMAGE = os.environ.get(
@@ -3206,6 +3328,9 @@ ENGINES = {
         Neo4jLife,
         ArangoLife,
         ArcadeLife,
+        ArcadeEmbeddedLife,
+        ab.variant(ArcadeEmbeddedLife, "arcadedb_embedded_native", "native", key="arcadedb_embedded_native", JAVA=""),
+        ab.variant(ArcadeLife, "arcadedb_server_native", "native", key="arcadedb_server_native"),
         QdrantLife,
         LadybugLife,
     )

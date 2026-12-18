@@ -264,6 +264,9 @@ def test_lifecycle_lane_has_a_job_for_each_served_class_and_one_for_the_referenc
         "neo4j",
         "arangodb",
         "arcadedb",
+        "arcadedb_embedded",
+        "arcadedb_embedded_native",
+        "arcadedb_server_native",
         "humemdb",
         "qdrant",
         "ladybugdb",
@@ -273,9 +276,26 @@ def test_lifecycle_lane_has_a_job_for_each_served_class_and_one_for_the_referenc
     assert all(
         "@sha256:" in j["pull_image"]
         for j in jobs
-        if j["name"] not in ("reference", "surrealdb_embedded", "lancedb", "chroma", "ladybugdb", "humemdb")
+        if j["name"]
+        not in (
+            "reference",
+            "surrealdb_embedded",
+            "lancedb",
+            "chroma",
+            "ladybugdb",
+            "humemdb",
+            "arcadedb_embedded",
+            "arcadedb_embedded_native",
+        )
     )
     assert next(j for j in jobs if j["name"] == "redis")["pull_image"] == ci.REDIS_IMAGE
+    by = {j["name"]: j for j in jobs}
+    assert (
+        by["arcadedb_server_native"]["pull_image"].split()[0].endswith(ci.arcadedb_build.image("native").split("@")[-1])
+    )
+    assert (
+        by["arcadedb_embedded"]["java"] == "21" and by["arcadedb_embedded_native"]["java"] == ""
+    )  # the native wheel has no JVM
     assert "lifecycle" in {j["lane"] for j in ci.build_matrix(["experiments/lifecycle_lane/lifecycle_served.py"])[0]}
 
 

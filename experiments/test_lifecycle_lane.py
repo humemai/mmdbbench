@@ -968,6 +968,9 @@ def test_every_engine_of_the_lifecycle_roster_has_a_class_or_a_stub_and_a_settin
     roster = (
         "arangodb",
         "arcadedb",
+        "arcadedb_embedded",
+        "arcadedb_embedded_native",
+        "arcadedb_server_native",
         "ladybugdb",
         "mongodb",
         "neo4j",

@@ -4,7 +4,7 @@
 #   prep   compile + templates (prep.sh)                                                                    -> markers/prep.OK | prep.FAILED
 #   dry    plumbing only (2 iterations per kill point on the first JDK, one 15 s cell, one 15 s many cell); numbers are not data -> markers/dry.OK | dry.FAILED
 #   a      study A: per JDK (JDKS order): calibration, then each kill point A_KPS x A_ITERS valid kills         -> markers/a.OK | a.FAILED
-#   b      study B: per JDK: the heavy and light cells (B_REPS reps, reps interleaved), then the many-small-indexes cells -> markers/b.OK | b.FAILED
+#   b      study B: per JDK: the heavy and light cells (B_REPS reps, reps interleaved), then the no-writer controls of amendment A8 (one per size, B_CONTROL_SAMPLES self-queries), then the many-small-indexes cells -> markers/b.OK | b.FAILED
 # Every java process runs under `taskset -c $CPUS` (default: the cpus this process may use). a, b and dry refuse (exit 3, with a FAILED marker) unless markers/prep.OK exists; a and b also need markers/dry.OK. Smoke knobs (defaults unchanged): DRY_JDKS, DRY_A_ITERS, DRY_A_CONTROL_ITERS, DRY_A_KPS, DRY_B_SECS, DRY_MANY_SECS; BASE, CPUS, HEAP_A and HEAP_B can be set from outside.
 set -u
 H=$(cd "$(dirname "$0")" && pwd); . "$H/env.sh"
@@ -19,7 +19,7 @@ CP=$(cp_of); fail=0
 { date -Is; uname -a; lscpu | grep -E 'Model name|Thread|Core|Socket|MHz|L2|L3'; echo "no_turbo=$(cat /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null)"; echo "cpus=$CPUS"; echo "load: $(cat /proc/loadavg)"; free -m | head -2
   echo "engine_jar_sha256 $(sha256sum < "$ENGINE_JAR" | cut -d' ' -f1)"; sha256sum "$H"/src/*.java; } > "$OUT/host.txt"
 case $ST in
-  dry) JDKS=${DRY_JDKS:-${JDKS%% *}}; A_ITERS=${DRY_A_ITERS:-2}; A_CONTROL_ITERS=${DRY_A_CONTROL_ITERS:-6}; A_KPS=${DRY_A_KPS:-$A_KPS}; B_REPS=1; B_SECS=${DRY_B_SECS:-15}; MANY_SECS=${DRY_MANY_SECS:-15}; B_SIZES=1000; LIGHT_SIZES=""; MANY_M="4";;
+  dry) JDKS=${DRY_JDKS:-${JDKS%% *}}; A_ITERS=${DRY_A_ITERS:-2}; A_CONTROL_ITERS=${DRY_A_CONTROL_ITERS:-6}; A_KPS=${DRY_A_KPS:-$A_KPS}; B_REPS=1; B_SECS=${DRY_B_SECS:-15}; MANY_SECS=${DRY_MANY_SECS:-15}; B_SIZES=1000; LIGHT_SIZES=""; MANY_M="4"; B_CONTROL_SAMPLES=${DRY_B_CONTROL_SAMPLES:-50};;
 esac
 jrun() { # jrun JDK CLASS HEAP OUTFILE ERRFILE [-Dextra...] -- ARGS...
   local v=$1 cls=$2 heap=$3 of=$4 ef=$5; shift 5; local extra=(); while [ "$1" != -- ]; do extra+=("$1"); shift; done; shift
@@ -56,6 +56,13 @@ if [ "$ST" = b ] || [ "$ST" = dry ]; then
     for rep in $(seq 1 "$B_REPS"); do
       for n in $B_SIZES; do cellrun "h-n$n-r$rep" "$BASE/tmpl/b-n$n" 4 4 "$B_SECS" "$n"; done
       for n in $LIGHT_SIZES; do cellrun "l-n$n-r$rep" "$BASE/tmpl/b-n$n" 1 1 "$B_SECS" "$n"; done
+    done
+    # amendment A8: the no-writer control of the approximate self-recall, one per size and JDK, on a fresh copy of the template (nothing writes, reads concurrently or rebuilds)
+    for n in $B_SIZES; do
+      label="control-n$n"; d=$WORK/jdk$v-$label
+      rm -rf "$d" && cp -r "$BASE/tmpl/b-n$n" "$d" || { fail=$((fail+1)); continue; }
+      jrun "$v" ConcStudy "$HEAP_B" "$OUT/jdk$v/$label.control" "$OUT/jdk$v/$label.err" -- control "$d" "$n" "$B_CONTROL_SAMPLES" "$label"; rc=$?
+      echo "$(date +%T) jdk $v control $label rc $rc"; [ $rc = 0 ] || fail=$((fail+1)); rm -rf "$d"
     done
     for rep in $(seq 1 "$B_REPS"); do
       for m in $MANY_M; do

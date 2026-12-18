@@ -2,6 +2,7 @@
 // Study B (R4 and R1: concurrent writers and readers while rebuilds trigger; many small indexes in one JVM). Modes (all through run_all.sh):
 //   seed DB N0                         template database with N0 rows (type Memory, graph built), closed cleanly
 //   cell DB W R SECONDS N0 LABEL       W writer threads (one insert per transaction, then an immediate query by the same thread), R reader threads, SECONDS of load on a COPY of the template
+//   control DB N0 SAMPLES LABEL       no-writer control (amendment A8): on a COPY of the template, SAMPLES seeded rows query their own vector (k 10, efSearch 100); prints one CONTROL_RECALL line
 //   many DB M SECONDS LABEL            M types Mem0..Mem<M-1> of 200..800 vectors, each written by its own thread (insert + delete of an old own row + immediate query), one JVM
 // Output: INFO lines, one "RES ..." line (counters; every correctness counter must be 0), "LAT ..." lines (descriptive latency per op kind and phase), "SERIES ..." lines (rebuild state over time).
 // Phase of an operation = the state of the index at the operation's START as seen by a 2 ms sampler of LSMVectorIndex.getStats(): `rebuild` = asyncRebuildInProgress != 0; `swap` = the start lies in [end of a rebuild - 50 ms, end + 250 ms];
@@ -81,6 +82,9 @@ public class ConcStudy {
       break;
     case "cell":
       System.exit(cell(a[1], Integer.parseInt(a[2]), Integer.parseInt(a[3]), Integer.parseInt(a[4]), Integer.parseInt(a[5]), a[6]));
+      break;
+    case "control":
+      System.exit(control(a[1], Integer.parseInt(a[2]), Integer.parseInt(a[3]), a[4]));
       break;
     case "many":
       System.exit(many(a[1], Integer.parseInt(a[2]), Integer.parseInt(a[3]), a[4]));
@@ -211,6 +215,72 @@ public class ConcStudy {
         if (inTable[j] && er != 1)
           counts[3]++;
       }
+    }
+  }
+
+  /**
+   * Amendment A8, the gate of the final check: for every sampled id, whether a read by id finds the row (inTable) and the exact rank of its stored vector for its own query
+   * (exact_rank: 1 + the rows whose stored vector has a strictly higher dot product with the query than the row's own stored vector; unit vectors, so the cosine order;
+   * -1 = no readable vector or not in the table). One pass over every row for all sampled queries at once. A row fails the gate when not in the table, exact_rank != 1, or a read error.
+   */
+  static void exactCheck(final Database db, final List<Long> ids, final boolean[] inTable, final int[] exactRank, final boolean[] err) {
+    final int n = ids.size();
+    final float[][] q = new float[n][];
+    final double[] self = new double[n];
+    final int[] higher = new int[n];
+    for (int j = 0; j < n; j++) {
+      final long id = ids.get(j);
+      q[j] = Common.vec(id, 0);
+      self[j] = Double.NaN;
+      try (ResultSet rs = db.query("sql", "SELECT embedding FROM " + T + " WHERE id = ?", new Object[] { id })) {
+        if (rs.hasNext()) {
+          inTable[j] = true;
+          final Object e = rs.next().getProperty("embedding");
+          if (e != null)
+            self[j] = dot(toFloats(e), q[j]);
+        }
+      } catch (final Throwable e) {
+        err[j] = true;
+      }
+    }
+    try (ResultSet rs = db.query("sql", "SELECT id, embedding FROM " + T)) {
+      while (rs.hasNext()) {
+        final com.arcadedb.query.sql.executor.Result r = rs.next();
+        final Number rid = r.getProperty("id");
+        final Object e = r.getProperty("embedding");
+        if (rid == null || e == null)
+          continue;
+        final float[] v = toFloats(e);
+        final long id = rid.longValue();
+        for (int j = 0; j < n; j++)
+          if (!Double.isNaN(self[j]) && id != ids.get(j) && dot(v, q[j]) > self[j])
+            higher[j]++;
+      }
+    } catch (final Throwable e) {
+      java.util.Arrays.fill(err, true);
+    }
+    for (int j = 0; j < n; j++)
+      exactRank[j] = Double.isNaN(self[j]) ? -1 : 1 + higher[j];
+  }
+
+  /** No-writer control of amendment A8: nothing writes, reads concurrently or rebuilds; SAMPLES seeded ids query their own vector with k 10 and efSearch 100. */
+  static int control(final String dir, final int n0, final int samples, final String label) throws Exception {
+    try (DatabaseFactory f = new DatabaseFactory(dir)) {
+      final Database db = f.open();
+      if (!Common.engineCheck(db))
+        return 4;
+      Common.lsm(db, T).warmUp();
+      final Random rnd = new Random(99);
+      long checked = 0, miss = 0;
+      for (int i = 0; i < samples && n0 > 0; i++) {
+        final long id = rnd.nextInt(n0);
+        checked++;
+        if (!Common.ids(db, NN, Common.vec(id, 0)).contains(id))
+          miss++;
+      }
+      System.out.println("CONTROL_RECALL cell=" + label + " n0=" + n0 + " checked=" + checked + " miss=" + miss + " null_rows=" + Common.NULL_ROWS.get());
+      db.close();
+      return 0;
     }
   }
 
@@ -348,10 +418,11 @@ public class ConcStudy {
             alive.add(c);
       final Random rnd = new Random(99);
       long finalMiss = 0, finalChecked = 0;
-      final List<Long> missIds = new ArrayList<>(), forcedIds = new ArrayList<>();
+      final List<Long> missIds = new ArrayList<>(), forcedIds = new ArrayList<>(), sampled = new ArrayList<>();
       for (int i = 0; i < 1000 && !alive.isEmpty(); i++) {
         final Cm c = alive.get(rnd.nextInt(alive.size()));
         finalChecked++;
+        sampled.add(c.id);
         if (!Common.ids(db, NN, Common.vec(c.id, 0)).contains(c.id)) {
           finalMiss++;
           missIds.add(c.id);
@@ -360,11 +431,26 @@ public class ConcStudy {
           forcedIds.add(c.id);   // test hook of the probe: explained like a miss, never counted as one
       }
 
+      final boolean rebuildRunning = Common.stat(idx.getStats(), "asyncRebuildInProgress") != 0;   // the graph state when the sample was taken, read before the slow exact pass
+      final long rebuildCountEnd = Common.stat(idx.getStats(), "graphRebuildCount");
+
+      // ---- amendment A8, the gate: every sampled row is visible by an exact search (read by id, and its stored vector is its own exact nearest)
+      long exactMiss = 0;
+      {
+        final int ns = sampled.size();
+        final boolean[] inT = new boolean[ns], er = new boolean[ns];
+        final int[] rk = new int[ns];
+        final long nullRowsBefore = Common.NULL_ROWS.get();
+        exactCheck(db, sampled, inT, rk, er);
+        Common.NULL_ROWS.set(nullRowsBefore);
+        for (int j = 0; j < ns; j++)
+          if (er[j] || !inT[j] || rk[j] != 1)
+            exactMiss++;
+      }
+
       // ---- probe of the final misses: explains them, decides nothing (final_miss above is the gate)
       final long[] probeCounts = new long[5];   // absent, ranked_low, not_found, exact_not_1, probe_errors
       final List<String> probeLines = new ArrayList<>();
-      final boolean rebuildRunning = Common.stat(idx.getStats(), "asyncRebuildInProgress") != 0;
-      final long rebuildCountEnd = Common.stat(idx.getStats(), "graphRebuildCount");
       if (!missIds.isEmpty() || !forcedIds.isEmpty()) {
         final List<Long> all = new ArrayList<>(missIds);
         all.addAll(forcedIds);
@@ -391,6 +477,7 @@ public class ConcStudy {
       res.append(" exceptions=").append(exceptions.get()).append(" workers_failed=").append(workersFailed.get()).append(" retries=").append(retries.get()).append(" null_rows=").append(Common.NULL_ROWS.get());
       res.append(" rows=").append(rowsNow).append(" rows_expected=").append(expected).append(" count_mismatch=").append(rowsNow == expected ? 0 : 1);
       res.append(" final_checked=").append(finalChecked).append(" final_miss=").append(finalMiss);
+      res.append(" final_exact_checked=").append(finalChecked).append(" final_exact_miss=").append(exactMiss);
       res.append(" final_miss_absent=").append(probeCounts[0]).append(" final_miss_ranked_low=").append(probeCounts[1]).append(" final_miss_not_found=").append(probeCounts[2])
           .append(" final_miss_exact_not_1=").append(probeCounts[3]).append(" final_probe_errors=").append(probeCounts[4]);
       res.append(" final_rebuild_running=").append(rebuildRunning ? 1 : 0).append(" final_rebuild_count=").append(rebuildCountEnd);

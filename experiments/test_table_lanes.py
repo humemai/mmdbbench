@@ -483,6 +483,12 @@ def test_overlap_and_validity_rules():
     assert driver.judge(dict(base, outcome="error"), ctx) == "errored"
     assert driver.judge(dict(base, invalid_reason="no row"), ctx) == "no row"
     assert driver.judge(dict(base, outcome="over cap"), ctx) is None  # a run at the cap is a result
+    # an OLTP run with no throughput (non-positive wall) is invalid, so the run-count rule reads the next valid run (#737)
+    assert driver.judge(dict(base, metrics={"median_ms": 1.0, "ops_per_s": None}), ctx) == "no ops_per_s"
+    assert driver.judge(dict(base, metrics={"median_ms": 1.0, "ops_per_s": 5.0}), ctx) is None
+    assert (
+        driver.judge(dict(base, metrics={"median_ms": 1.0}), ctx) is None
+    )  # a cell with no throughput metric is unaffected
 
 
 # ---------------------------------------------------------------- analysis

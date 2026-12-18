@@ -293,6 +293,9 @@ def judge(row, ctx):
         return f"foreign CPU {f:.2f} cores"
     if row.get("foreign_containers"):
         return "foreign container"
+    m = row.get("metrics") or {}
+    if "ops_per_s" in m and m["ops_per_s"] is None:
+        return "no ops_per_s"  # a non-positive wall: the run has no throughput, so the run-count rule must read the next valid run (#737)
     return None
 
 

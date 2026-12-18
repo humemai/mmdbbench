@@ -129,6 +129,9 @@ class Served:
 
     # overridden per engine
     def ready(self, c): ...
+    def prepare(self, c):
+        """Whatever must be in place before the idle thread count is read (after `ready`, before the settle time)."""
+
     def load(self, c): ...
     def pool(self, c):
         return {}
@@ -306,8 +309,10 @@ class Mongo(Served):
             "while (!db.hello().isWritablePrimary) { sleep(200); }"
         )
 
-    def load(self, c):
+    def prepare(self, c):
         dx(c, "mongosh", "--quiet", "--eval", self.initiate(), timeout=120)
+
+    def load(self, c):
         dx(
             c,
             "mongosh",
@@ -619,6 +624,9 @@ def measure_served(sp, cpus, settle):
         row["cpu_max"] = rd("cpu.max")
         row["cpuset_effective"] = rd("cpuset.cpus.effective")
         wait(lambda: sp.ready(cname), "ready", 240)
+        sp.prepare(
+            cname
+        )  # MongoDB: the replica set is initiated before the idle sample, so idle and load describe one deployment
         time.sleep(settle)
         row["threads_idle"] = int(rd("pids.current"))
         t0 = time.time()

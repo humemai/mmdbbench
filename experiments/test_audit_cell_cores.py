@@ -18,9 +18,11 @@ def test_the_audit_starts_mongod_as_a_replica_set_member():
     assert cmd[cmd.index("--replSet") + 1] == "rs0"
 
 
-def test_the_audit_initiates_the_set_and_waits_for_the_primary_before_the_load(monkeypatch):
+def test_the_audit_initiates_the_set_and_waits_for_the_primary_before_the_idle_sample(monkeypatch):
     calls = []
     monkeypatch.setattr(audit, "dx", lambda c, *a, **k: calls.append(" ".join(a)))
-    mongo_spec().load("c")
-    assert "rs.initiate" in calls[0] and '"rs0"' in calls[0] and "isWritablePrimary" in calls[0]
-    assert "insertMany" in calls[1]
+    sp = mongo_spec()
+    sp.prepare("c")  # measure_served calls this after `ready` and before it reads the idle thread count
+    assert len(calls) == 1 and "rs.initiate" in calls[0] and '"rs0"' in calls[0] and "isWritablePrimary" in calls[0]
+    sp.load("c")
+    assert len(calls) == 2 and "insertMany" in calls[1]

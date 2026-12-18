@@ -511,11 +511,21 @@ def test_data_defaults_match_the_design():
     )
 
 
-def test_only_selects_from_all_six_workloads_and_workloads_overrides():
-    ns = argparse.Namespace
-    assert key_value_cli.workloads_of(ns(only="", workloads="")) == kc.TIMED_WORKLOADS
-    assert key_value_cli.workloads_of(ns(only="B", workloads="")) == tuple(data.RUN_ORDER)
-    assert key_value_cli.workloads_of(ns(only="", workloads="B,F")) == ("B", "F")
+def test_workloads_of_through_the_real_parser():
+    def w(*args):
+        return key_value_cli.workloads_of(
+            key_value_cli.parser().parse_args(["solo", "--data-root", "d", "--work", "w", *args])
+        )
+
+    assert w() == kc.TIMED_WORKLOADS == ("A", "C", "E")
+    assert w("--only", "B") == tuple(data.RUN_ORDER)
+    assert w("--workloads", "B,F") == ("B", "F")
+    assert w("--workloads", "B,F", "--only", "F") == ("B", "F")
+    for bad in (["--workloads", "A,G"], ["--only", "Z"], ["--workloads", "A,C", "--only", "B"]):
+        with pytest.raises(SystemExit):
+            w(*bad)
+    smoke = key_value_cli.parser().parse_args(["smoke", "--work", "w", "--only", "F"])
+    assert key_value_cli.workloads_of(smoke) == tuple(data.RUN_ORDER)
 
 
 def test_cell_list_classes():

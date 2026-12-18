@@ -77,11 +77,18 @@ def make_engine(name, a, durability=None):
 
 
 def workloads_of(a):
+    """The workload letters of the cells: `--workloads`, else all six when `--only` is given (it names letters), else the timed design. A letter outside A to F, or an `--only` letter that `--workloads` leaves out, is refused: a run never silently has no cells."""
     given = tuple(x for x in str(getattr(a, "workloads", "")).split(",") if x)
+    only = tuple(x for x in str(getattr(a, "only", "")).split(",") if x)
+    bad = [x for x in given + only if x not in data.RUN_ORDER]
+    if bad:
+        sys.exit(f"unknown workload letter(s) {','.join(bad)}: the workloads are {','.join(sorted(data.RUN_ORDER))}")
     if given:
+        missing = [x for x in only if x not in given]
+        if missing:
+            sys.exit(f"--only {','.join(missing)} is not in --workloads {','.join(given)}: no cell would run")
         return given
-    # `--only` names a workload by letter, so it selects from all six; with neither option the timed design is the default
-    return tuple(data.RUN_ORDER) if getattr(a, "only", "") else kc.TIMED_WORKLOADS
+    return tuple(data.RUN_ORDER) if only else kc.TIMED_WORKLOADS
 
 
 def clients_of(a):
@@ -619,8 +626,8 @@ def parser():
         )
         sp.add_argument(
             "--workloads",
-            default=",".join(kc.TIMED_WORKLOADS),
-            help="the workload letters of the cells (default: the timed design A, C and E; any of A to F is available)",
+            default="",
+            help="the workload letters of the cells (default: the timed design A, C and E, or all six with --only; any of A to F is available)",
         )
         client_mode_arg(sp)
         if study:

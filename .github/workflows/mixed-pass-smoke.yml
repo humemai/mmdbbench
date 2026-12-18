@@ -1,5 +1,5 @@
 # The mixed parallel pass on the real lane CLIs at the smallest scale (humemai/mmdbbench#648, pass of #588): the graph, time series and vector lanes in one shared queue
-# on stand-in data and in-process engines (SQLite and DuckDB; DuckDB VSS and sqlite-vec), through experiments/mixed_pass_smoke.sh. The test of the pass in test-experiments.yml
+# on stand-in data and in-process engines (SQLite and DuckDB; SQLite with vec1 and HumemDB), through experiments/mixed_pass_smoke.sh. The test of the pass in test-experiments.yml
 # uses stub children; this one starts the lanes' own children, so a change to a lane's CLI, its rows or the pass itself that breaks the join shows here. It checks that every
 # modality has scored rows with the pass id, that each lane's A/A copy got its valid runs, and that no cell ended short or broken. Nothing is timed and no result is written.
 #

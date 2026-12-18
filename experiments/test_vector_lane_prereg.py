@@ -30,7 +30,7 @@ def test_tolerances_and_sizes_are_the_listed_ones():
 
 
 def test_the_pinned_versions_and_slots_are_the_listed_ones():
-    assert "DuckDB 2.0.1" in TEXT and engines.DUCKDB_VERSION == "2.0.1" and "pgvector 0.8.7" in TEXT
+    assert "DuckDB 2.0.1" in TEXT and "pgvector 0.8.7" in TEXT
     assert "cpus 0 to 5" in TEXT and "cpus 6 to 11" in TEXT and "24 GiB" in TEXT
 
 
@@ -77,7 +77,7 @@ def test_the_durability_table_matches_the_engines_of_the_first_cut():
     import bounded_class as bc
 
     assert {engines.ENGINES[a].DESIGN_ROW for a in engines.SCHEDULED} <= set(bc.ROWS)
-    assert engines.ArcadeNative.TX_WAL_FLUSH == {"bounded": 0, "strict": 1} and engines.SqliteVec.SYNCHRONOUS == {
+    assert engines.ArcadeNative.TX_WAL_FLUSH == {"bounded": 0, "strict": 1} and engines.SqliteBase.SYNCHRONOUS == {
         "bounded": "NORMAL",
         "strict": "FULL",
     }
@@ -89,7 +89,7 @@ def test_section_12_registers_the_whole_host_parallel_study_and_the_code_agrees(
     for needle in (
         "2026-12-08",
         "7,200 s",
-        "duckdb_vss/sift1m@aa",
+        "sqlite_vec1/sift1m@aa",
         "fails on its own 3 times",
         "`MemoryMax`",
         "peaks are learned first",
@@ -105,5 +105,5 @@ def test_section_12_registers_the_whole_host_parallel_study_and_the_code_agrees(
         "300 seeded shuffles",
     ):
         assert needle in TEXT, needle
-    assert (schedule.RUN_CAP_S, schedule.NEEDED, schedule.CONTROL_CELL) == (7200, 3, "duckdb_vss/sift1m")
+    assert (schedule.RUN_CAP_S, schedule.NEEDED, schedule.CONTROL_CELL) == (7200, 3, "sqlite_vec1/sift1m")
     assert "with no default in the code" in TEXT

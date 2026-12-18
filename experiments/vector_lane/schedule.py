@@ -16,7 +16,7 @@ NEEDED_SPREAD = (
 )  # a cell whose first NEEDED valid runs spread by more than SPREAD_LIMIT gets this many (#689)
 SPREAD_LIMIT = sq.SPREAD_LIMIT
 RUN_CAP_S = 7200  # a run still going after this long is stopped: outcome "did not finish", never data
-CONTROL_CELL = "duckdb_vss/sift1m"  # the A/A control: this cell and its copy `CONTROL_CELL@aa` are two cells of the queue that run the same arm and dataset
+CONTROL_CELL = "sqlite_vec1/sift1m"  # the A/A control: this cell and its copy `CONTROL_CELL@aa` are two cells of the queue that run the same arm and dataset
 CONTROL_SUFFIX = "@aa"
 
 

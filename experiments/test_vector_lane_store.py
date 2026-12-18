@@ -229,16 +229,13 @@ def test_an_engine_with_no_copy_stays_one_claim_and_says_why(toy):
 
 def test_the_command_line_passes_the_store_only_to_arms_that_have_a_copy():
     ns = type("A", (), {"store_root": "/s"})()
-    assert cli.store_args(ns, "sqlite_vec") == ["--store-root", "/s"] and cli.store_args(ns, "duckdb_vss") == [
-        "--store-root",
-        "/s",
-    ]
+    assert cli.store_args(ns, "sqlite_vec1") == ["--store-root", "/s"]
     assert cli.store_args(ns, "arcadedb_native") == ["--store-root", "/s"] and cli.store_args(ns, "arcadedb_jvm") == [
         "--store-root",
         "/s",
     ]
     assert cli.store_args(ns, "pgvector") == []
-    assert cli.store_args(type("A", (), {"store_root": None})(), "sqlite_vec") == []
+    assert cli.store_args(type("A", (), {"store_root": None})(), "sqlite_vec1") == []
 
 
 def test_every_scheduled_engine_declares_its_copy_or_why_it_has_none():
@@ -248,32 +245,27 @@ def test_every_scheduled_engine_declares_its_copy_or_why_it_has_none():
     assert {a: engines.ENGINES[a].COPY_KIND for a in engines.SCHEDULED} == {
         "arcadedb_native": "directory",
         "arcadedb_jvm": "directory",
-        "duckdb_vss": "file",
-        "sqlite_vec": "file",
         "sqlite_vec1": "file",
         "pgvector": None,
         "qdrant": None,
-        "redis": None,
-        "mongodb": None,
         "arangodb": None,
-        "ladybugdb": None,
     }
     assert "volume" in engines.PgVector.COPY_NOTE and "one claim" in engines.PgVector.COPY_NOTE
 
 
 def test_build_argv_is_the_cell_command_of_the_arm_with_the_build_verb():
-    argv = cli.build_argv("sqlite_vec", "wiki768", ["--one"])
+    argv = cli.build_argv("sqlite_vec1", "caselaw1536", ["--one"])
     assert (
         argv[argv.index("-m") + 1] == "vector_lane"
         and argv[argv.index("-m") + 2] == "build"
-        and "sqlite-vec" in argv
+        and "apsw==3.54.1.0" in argv
         and argv[-1] == "--one"
     )
 
 
-@pytest.mark.parametrize("arm,module", (("sqlite_vec", "sqlite_vec"), ("sqlite_vec1", "apsw")))
+@pytest.mark.parametrize("arm,module", (("sqlite_vec1", "apsw"),))
 def test_real_sqlite_vec_builds_once_and_measures_on_a_copy(tmp_path, arm, module):
-    """The same checks on the real engine, when `sqlite-vec` is installed (`uv run --with sqlite-vec --with pytest --with numpy`), or `apsw` for `vec1` (built from the pinned archives: needs network and a C compiler)."""
+    """The same checks on the real engine, when `apsw` is installed (`uv run --with apsw==3.54.1.0 --with pytest --with numpy`; `vec1` is built from the pinned archives: needs network and a C compiler)."""
     pytest.importorskip(module)
     rng = np.random.default_rng(11)
     base, q = rng.normal(size=(400, 16)).astype("f4"), rng.normal(size=(25, 16)).astype("f4")
@@ -326,8 +318,6 @@ def test_real_sqlite_vec_builds_once_and_measures_on_a_copy(tmp_path, arm, modul
             and row["recall10"] == mono["recall10"]
         )
         assert row["store_sha256"] == meta["store_sha256"] and row["index_s"] == meta["index_s"]
-        assert (meta["index_s"] == 0.0) == (
-            arm == "sqlite_vec"
-        )  # vec0 has no index build; vec1 rebuilds into the flat index
+        assert meta["index_s"] > 0.0  # vec1 rebuilds into the flat index
     finally:
         datasets.SPECS.pop("toy6", None)

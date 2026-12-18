@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smoke of the mixed parallel pass on the REAL lane CLIs at the smallest scale (humemai/mmdbbench#648, pass of #588): the graph lane, the time series lane and
-# the vector lane, in one shared queue, on stand-in data and the in-process engines (SQLite for the graph lane, SQLite and DuckDB for the time series lane, DuckDB VSS and sqlite-vec for the
+# the vector lane, in one shared queue, on stand-in data and the in-process engines (SQLite for the graph lane, SQLite and DuckDB for the time series lane, SQLite with vec1 and HumemDB for the
 # vector lane). It is not a study: nothing here is a result. Each lane is set up with its own commands (smoke, plan), then `mixed_pass.py parallel` runs the one
 # queue, and mixed_pass_smoke_check.py asserts scored rows, A/A copies and the pass id in every modality.
 # usage: mixed_pass_smoke.sh WORKDIR     (from any folder; needs uv and a Linux host with taskset; WORKDIR is emptied first)
@@ -39,7 +39,7 @@ X=(uv run --no-project "${DEPS[@]}" python -I)
 mkdir -p "$W/vector/data" "$W/vector/work" "$W/vector/run"
 uvx_vec() { uv run --no-project --with numpy --with h5py python -I -c "import sys; sys.path.insert(0, sys.argv[1]); from vector_lane.__main__ import main; sys.exit(main(sys.argv[2:]))" "$HERE" "$@"; }
 uvx_vec make-smoke-data --data-root "$W/vector/data" --datasets caselaw1536 sift1m
-uv run --no-project --with numpy python -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from vector_lane import schedule as s; json.dump(s.build_schedule(["duckdb_vss/sift1m", "duckdb_vss/caselaw1536", "sqlite_vec/caselaw1536"], control="duckdb_vss/sift1m"), open(sys.argv[2], "w"))' "$HERE" "$W/vector/schedule.json"
+uv run --no-project --with numpy python -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from vector_lane import schedule as s; json.dump(s.build_schedule(["sqlite_vec1/sift1m", "sqlite_vec1/caselaw1536", "humemdb/caselaw1536"], control="sqlite_vec1/sift1m"), open(sys.argv[2], "w"))' "$HERE" "$W/vector/schedule.json"
 
 # the mixed pass: plan (nothing runs), then the one queue
 MX=("${X[@]}" "$HERE/mixed_pass.py")

@@ -49,19 +49,14 @@ case "$OUT" in
     [ -n "${VECLANE_STORES:-}" ] || { echo "OUT=build needs VECLANE_STORES, the folder of built stores" >&2; exit 2; }
     vl build --schedule "$HERE/schedule.json" --store-root "$VECLANE_STORES" --data-root "$DATA" --workdir "$WORK" --arcadedb "$AVER" ;;
   smoke)
-    for arm in arcadedb_native arcadedb_jvm duckdb_vss sqlite_vec sqlite_vec1 pgvector qdrant redis mongodb arangodb ladybugdb; do
+    for arm in arcadedb_native arcadedb_jvm sqlite_vec1 pgvector qdrant arangodb; do
       case "$arm" in
         arcadedb_native) deps=(--with numpy --with "arcadedb==$AVER") ;;
         arcadedb_jvm) deps=(--with numpy --with "arcadedb-jvm==$AVER") ;;
-        duckdb_vss) deps=(--with numpy --with pyarrow --with duckdb==2.0.1) ;;
-        sqlite_vec) deps=(--with numpy --with sqlite-vec) ;;
         sqlite_vec1) deps=(--with numpy --with apsw==3.54.1.0) ;;
         pgvector) deps=(--with numpy --with 'psycopg[binary]' --with pgvector) ;;
         qdrant) deps=(--with numpy --with qdrant-client==1.20.1) ;;
-        redis) deps=(--with numpy --with redis==8.2.1) ;;
-        mongodb) deps=(--with numpy --with pymongo==4.20.3) ;;
         arangodb) deps=(--with numpy --with python-arango==8.3.8) ;;
-        ladybugdb) deps=(--with numpy --with pyarrow --with ladybug==0.23.1) ;;
       esac
       uv run --no-project "${deps[@]}" python -m vector_lane smoke --data-root "$DATA" --workdir "$WORK" \
         --out-dir "$HERE/$OUT" --arms "$arm" --heap 4g --mem-gib 6

@@ -153,14 +153,14 @@ def test_the_timed_need_is_1_2_times_the_learned_peak_never_above_the_cap_and_th
     from vector_lane import __main__ as cli
 
     c = cfg("0,1/2,3/4,5/6,7/8,9/10,11", budget_gb=56)
-    cells = ["a/x", "b/y", "duckdb_vss/sift1m", "duckdb_vss/sift1m@aa", "c/z"]
-    peaks = {"a/x": 1000.0, "b/y": 23000.0, "duckdb_vss/sift1m": 500.5}
+    cells = ["a/x", "b/y", "sqlite_vec1/sift1m", "sqlite_vec1/sift1m@aa", "c/z"]
+    peaks = {"a/x": 1000.0, "b/y": 23000.0, "sqlite_vec1/sift1m": 500.5}
     need = cli.block_needs(_args(), cells, peaks, c, calibration=False)
     assert need == {
         "a/x": 1200,
         "b/y": 24 * 1024,
-        "duckdb_vss/sift1m": 601,
-        "duckdb_vss/sift1m@aa": 601,
+        "sqlite_vec1/sift1m": 601,
+        "sqlite_vec1/sift1m@aa": 601,
         "c/z": 24 * 1024,
     }
     assert set(cli.block_needs(_args(), cells, peaks, c, calibration=True).values()) == {24 * 1024}
@@ -268,7 +268,7 @@ def test_dry_run_prints_the_calibration_block_and_the_queue_and_starts_no_engine
     )
     assert not (tmp_path / "run" / "rows.jsonl").exists() and not (tmp_path / "run" / "rows_CALIBRATION.jsonl").exists()
     cj = json.load(open(tmp_path / "run" / "queue_CALIBRATION.json"))
-    assert len(cj["jobs"]) == 2 * 22 and all(j["job"].startswith("c") for j in cj["jobs"])
+    assert len(cj["jobs"]) == 2 * 12 and all(j["job"].startswith("c") for j in cj["jobs"])
     assert json.load(open(tmp_path / "run" / "queue.json"))["needs_mb"]["pgvector/caselaw1536"] == 24 * 1024
 
 
@@ -279,7 +279,7 @@ def test_a_cell_with_a_learned_peak_is_not_calibrated_again(tmp_path):
     r = _run_plan(tmp_path, "calibrate", "--dry-run", "--workers", "0,1/2,3", "--budget-gb", "56", "--margin-mb", "512")
     assert r.returncode == 0, r.stderr
     cj = json.load(open(tmp_path / "run" / "queue_CALIBRATION.json"))
-    assert len(cj["jobs"]) == 2 * 20 and not any(j["cell"] in cells for j in cj["jobs"])
+    assert len(cj["jobs"]) == 2 * 10 and not any(j["cell"] in cells for j in cj["jobs"])
 
 
 def test_the_driver_refuses_to_start_without_workers_budget_and_margin(tmp_path):

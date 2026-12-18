@@ -38,8 +38,6 @@ REDIS_IMAGE = (
     "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177"  # 8.12.0, the pin of COMPARATORS.md
 )
 REFERENCE = ("sqlite", "duckdb")
-# The vector lane's arms that the next pass no longer runs (humemai/mmdbbench#788, docs/decisions.md, 2026-12-18); the kit follows in #803.
-NOT_RUN_VECTOR_ARMS = frozenset({"sqlite_vec", "duckdb_vss"})
 
 
 OK_OUTCOMES = ("answered", "rewrite")
@@ -190,16 +188,13 @@ VECTOR_JOBS = {
     "arcadedb_jvm": ["arcadedb_jvm"],
     "arcadedb_server": ["arcadedb_server"],
     "arcadedb_server_native": ["arcadedb_server_native"],
-    "reference": ["sqlite_vec", "sqlite_vec1", "duckdb_vss"],
+    "reference": ["sqlite_vec1"],  # the job keeps its name; SQLite with vec1 is the only reference arm left in it
     "humemdb": ["humemdb"],
     "surrealdb": ["surrealdb"],
     "surrealdb_server": ["surrealdb_server"],
     "pgvector": ["pgvector"],
     "qdrant": ["qdrant"],
-    "redis": ["redis"],
-    "mongodb": ["mongodb"],
     "arangodb": ["arangodb"],
-    "ladybugdb": ["ladybugdb"],
 }
 ARCADEDB_SPEC = "==26.12.1"  # the two ArcadeDB wheels at the latest release of PyPI (docs/reproduce-next.md); the kit's `ARM_DEPS` write the version as `{spec}`
 VECTOR_ARMS = {
@@ -212,12 +207,10 @@ VECTOR_ARMS = {
     # the server arms (humemai/mmdbbench#788): the image of the build is pulled first, the client is the standard library
     "arcadedb_server": {"deps": ["numpy"], "image": arcadedb_build.image("jvm")},
     "arcadedb_server_native": {"deps": ["numpy"], "image": arcadedb_build.image("native")},
-    "sqlite_vec": {"deps": ["numpy", "sqlite-vec"], "image": ""},
     "sqlite_vec1": {
         "deps": ["numpy", "apsw==3.54.1.0"],
         "image": "",
     },  # vec1 is compiled from the pinned SQLite release by the arm (vector_lane/vec1_ext.py)
-    "duckdb_vss": {"deps": ["numpy", "pyarrow", "duckdb==2.0.1"], "image": ""},
     "humemdb": {
         "deps": ["numpy", humemdb_pin.REQUIREMENT],
         "image": "",
@@ -231,21 +224,10 @@ VECTOR_ARMS = {
         "deps": ["numpy", "psycopg[binary]", "pgvector"],
         "image": "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40",
     },
-    "redis": {"deps": ["numpy", "redis==8.2.1"], "image": REDIS_IMAGE},
-    # an image that is built from a Dockerfile of this repository (both digests it starts from are pinned in the file) and not pulled: tag and file
-    "mongodb": {
-        "deps": ["numpy", "pymongo==4.20.3"],
-        "image": "",
-        "build": ("dbbench:mongo-search", "experiments/Dockerfile.mongosearch"),
-    },
     "arangodb": {
         "deps": ["numpy", "python-arango==8.3.8"],
         "image": "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975",
     },
-    "ladybugdb": {
-        "deps": ["numpy", "pyarrow", "ladybug==0.23.1"],
-        "image": "",
-    },  # embedded: the job downloads the official `vector` extension at connect
     "qdrant": {
         "deps": ["numpy", "qdrant-client==1.20.1"],
         "image": "qdrant/qdrant@sha256:4868e8a12c0bd99dff4bf3f532ae52b5137f9a905901f50b5de15b3b9c8cfa82",
@@ -254,7 +236,7 @@ VECTOR_ARMS = {
 VECTOR_DATASETS = {
     "bounded": ["caselaw1536", "sift1m"],
     "strict": ["caselaw1536"],
-}  # both L2; the strict check cell runs on the main one
+}  # caselaw1536 is asked with cosine and sift1m with L2; the strict check cell runs on the main one
 # files that every lane shares: the table lanes' harness (the engine base classes, the driver, the oracle helpers) and this file
 SHARED = [
     "experiments/table_lanes/table_*.py",
@@ -295,9 +277,7 @@ def build_matrix(changed=None, only_lanes=None, only_backends=None):
                 continue
         if lane == "vector":
             served, ref = [], []
-            entries = [
-                (name, ",".join(a for a in arms if a not in NOT_RUN_VECTOR_ARMS)) for name, arms in VECTOR_JOBS.items()
-            ]
+            entries = [(name, ",".join(arms)) for name, arms in VECTOR_JOBS.items()]
         else:
             served, ref = served_engines(lane)
             if not served and not ref:

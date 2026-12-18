@@ -294,3 +294,49 @@ def test_a_run_with_more_clients_than_cap_entries_is_refused_before_any_client_s
     plans = [{"warm": [], "timed": []}] * (core.CAP_CLIENTS + 1)
     with pytest.raises(ValueError, match="--clients"):
         kc.run_clients(None, plans, 0, {}, 0, False, "threads")
+
+
+def _capped_run(root):
+    """A Run reduced to what `end_if_over_cap` touches: a slot that is overdue and the driver's child process."""
+
+    class Slot:
+        def overdue(self, grace):
+            return 1.0
+
+    r = object.__new__(driver.Run)
+    r.slot, r.p, r.capped, r.t1 = Slot(), root, None, None
+    return r
+
+
+def _alive(p):
+    return p.poll() is None
+
+
+def test_the_cap_path_kills_the_descendants_of_the_run_and_not_a_process_outside_it(monkeypatch):
+    # The descendants come from a /proc listing and a pid can be reused before the signal is sent (#736). `stranger` stands for the process that now holds a
+    # listed pid: it is not below the run, so it must stay alive; the real grandchild of the run must die.
+    import subprocess
+
+    root = subprocess.Popen(["sh", "-c", "sleep 60 & echo $! ; wait"], stdout=subprocess.PIPE, text=True)
+    grandchild = int(root.stdout.readline())
+    stranger = subprocess.Popen(["sleep", "60"])
+    try:
+        real = driver._descendants
+        monkeypatch.setattr(driver, "_descendants", lambda pid: real(pid) + [stranger.pid])
+        _capped_run(root).end_if_over_cap()
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            try:
+                os.kill(grandchild, 0)
+                time.sleep(0.05)
+            except ProcessLookupError:
+                break
+        else:
+            raise AssertionError("the run's own descendant was not killed")
+        assert _alive(stranger), "a process outside the run was signalled"
+    finally:
+        for p in (root, stranger):
+            if p.poll() is None:
+                p.kill()
+            p.wait()
+        root.stdout.close()

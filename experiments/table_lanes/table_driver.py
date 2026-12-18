@@ -165,11 +165,7 @@ class Run:
         if cap is None:
             return
         self.capped = cap
-        for pid in _descendants(self.p.pid):
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except OSError:
-                pass
+        _kill_descendants(self.p.pid)
         self.p.kill()
         self.p.wait()
         self.t1 = time.time()
@@ -259,6 +255,67 @@ class Run:
         row.update(self.extra)
         row["cgroup_peak_mib"] = self.watch.peak_mib if self.watch else None
         return row
+
+
+def _parent_of(pid):
+    """The parent pid of `pid` from /proc, or None when it is gone."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return int(f.read().rsplit(")", 1)[1].split()[1])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _below(root, pid):
+    """True when the parent chain of `pid` reaches `root`."""
+    seen = set()
+    while pid is not None and pid > 1 and pid not in seen:
+        if pid == root:
+            return True
+        seen.add(pid)
+        pid = _parent_of(pid)
+    return False
+
+
+def _pidfd_open(pid):
+    """A pidfd for `pid`. Some Python builds (the standalone 3.12 among them) lack `os.pidfd_open`; the syscall numbers 434 and 424 are the same on x86-64 and arm64."""
+    if hasattr(os, "pidfd_open"):
+        return os.pidfd_open(pid)
+    import ctypes
+
+    fd = ctypes.CDLL(None, use_errno=True).syscall(434, pid, 0)
+    if fd < 0:
+        e = ctypes.get_errno()
+        raise OSError(e, os.strerror(e))
+    return fd
+
+
+def _pidfd_send_signal(fd, sig):
+    if hasattr(signal, "pidfd_send_signal"):
+        return signal.pidfd_send_signal(fd, sig)
+    import ctypes
+
+    if ctypes.CDLL(None, use_errno=True).syscall(424, fd, int(sig), None, 0) < 0:
+        e = ctypes.get_errno()
+        raise OSError(e, os.strerror(e))
+
+
+def _kill_descendants(root, sig=signal.SIGKILL):
+    """Signal every process below `root` through a pidfd. The list comes from /proc and the numbers can be reused before a signal is sent; a pidfd is opened first,
+    the process behind it is checked to be below `root` (its parent chain reaches `root`), and the signal goes through the pidfd, so a process that exited and whose
+    pid was reused is skipped or fails with ProcessLookupError, and never an unrelated process of the account is hit (#736)."""
+    for pid in _descendants(root):
+        try:
+            fd = _pidfd_open(pid)
+        except OSError:
+            continue
+        try:
+            if _below(root, pid):
+                _pidfd_send_signal(fd, sig)
+        except OSError:
+            pass
+        finally:
+            os.close(fd)
 
 
 def _descendants(pid):

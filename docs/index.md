@@ -14,10 +14,15 @@ MMDBBench has twelve lanes: table OLTP, table OLAP, document OLTP, document OLAP
 
 Every engine is compared only in the lanes it is built for. An in-process engine and a server engine are different categories and are labelled as such.
 
+## Which databases
+
+The next timed pass runs 4 multi-model databases on all seven models (ArcadeDB, ArangoDB, SurrealDB, and HumemDB) and, for each model, the reference databases that are most popular for it. The list per model, the reasons, and the databases that are no longer run are in [The next design](next-design.md#61-roster-per-lane) and [Decisions](decisions.md#the-database-list-of-the-next-timed-pass-2026-12-18). The maintainer of this benchmark works on ArcadeDB and maintains HumemDB, and both are on the list for that reason. The project page keeps the 26.12 run with the engines it was measured with.
+
 ## Where to go next
 
 - [Names](naming.md): the one scheme for lanes, sizes, queries and directories.
 - [Methodology](methodology.md): the rules every run follows.
+- [Licenses](licenses.md): the license of each database on the list, read at the pinned version, and whether it is permissive, copyleft or source-available.
 - [Engines](engines.md): what we run for each engine, and how to tell us it is wrong (generated from the 2026-11 rows; not generated yet).
 - [Reproduce](reproduce.md): how to repeat a result on your own hardware.
 - [Result rows](results-schema.md): what one published measurement contains.

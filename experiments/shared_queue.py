@@ -713,67 +713,74 @@ def run_queue(
     dropped_extra = []
     finished = []
     previous_handler = install_stop_handler()
-    while True:
-        if STOP["requested"]:
-            # the host job is being stopped: no new run, end the running ones (their scopes also end with the job's unit), and leave without a result
+    try:
+        while True:
+            if STOP["requested"]:
+                raise SystemExit(128 + signal.SIGTERM)  # the host job is being stopped: no new run
+            t = clock()
+            for w in [w for w, (_, p, _) in running.items() if p.poll() is not None]:
+                finished.append(running.pop(w))
+                r = finished[-1][2]
+                r["t1"] = t
+                # the end counter is read at completion, before any `finish` callback reads rows, writes logs or removes containers, so the delta and the wall time have the same boundaries
+                t_end = throttle_read() if throttle_read else None
+                t_beg = r.pop("throttle_at_start", None)
+                r["throttle_ms"] = None if t_end is None or t_beg is None else max(0, t_end - t_beg)
+                wall = r["t1"] - r["t0"]
+                r["throttle_share"] = (
+                    None if r["throttle_ms"] is None or wall <= 0 else r["throttle_ms"] / (wall * 1000.0)
+                )
+                r["throttle_reason"] = throttle_reason(r["throttle_ms"], wall) if throttle_voids else None
+            for job, proc, rec in finished:
+                rec["overlaps"] = overlaps_of(rec, records)
+                rec["busy_fraction"] = busy_fraction(rec, records, cfg.n)
+                rec["window"] = lambda a, b, rec=rec: (
+                    overlaps_of(rec, records, a, b),
+                    busy_fraction(rec, records, cfg.n, a, b),
+                )
+                reason = finish(job, proc, rec)
+                del rec["window"]
+                if reason is None:
+                    reason = rec[
+                        "throttle_reason"
+                    ]  # a backstop: the drivers' `finish` read `rec["throttle_reason"]` themselves, before they persisted the row
+                rec["valid"] = reason is None
+                if reason:
+                    rec["invalid_reason"] = reason
+                    bad = own_bad.setdefault(rec["cell"], [])
+                    if not str(reason).startswith((FOREIGN_PREFIX, THROTTLE_PREFIX)):
+                        bad.append(reason)
+                    if (len(bad) >= MAX_OWN_INVALID or str(reason).startswith(OVER_CAP_PREFIX)) and rec[
+                        "cell"
+                    ] not in broken:
+                        broken[rec["cell"]] = list(bad)
+                        log(f"queue: {rec['cell']} is broken, {len(bad)} runs invalid for their own reason: {bad}")
+                else:
+                    valid[rec["cell"]] += 1
+                    figures[rec["cell"]].append(rec.get("figure"))
+                    check_spread(rec["cell"])
+                log(
+                    f"queue {rec['job']} {rec['cell']} rep {rec['rep']} worker {rec['worker']}: {'valid' if rec['valid'] else 'INVALID ' + reason}"
+                )
+            finished = []
+            prune()
+            if not complete() and not pending:
+                topup()
+            if not complete():
+                admit()
+            if not running:
+                break  # complete, or nothing left that could start (the queue is used up)
+            sleep(poll_s)
+    except SystemExit as e:
+        if e.code == 128 + signal.SIGTERM:
+            # stopped (also from `cgroup_prefix` in the middle of an admit): end the running ones; under a host job their scopes also end with the job's unit
             for _, proc, _ in running.values():
                 proc.kill()
             log(f"queue: stop requested, {len(running)} run(s) ended, {len(pending)} never started")
-            raise SystemExit(128 + signal.SIGTERM)
-        t = clock()
-        for w in [w for w, (_, p, _) in running.items() if p.poll() is not None]:
-            finished.append(running.pop(w))
-            r = finished[-1][2]
-            r["t1"] = t
-            # the end counter is read at completion, before any `finish` callback reads rows, writes logs or removes containers, so the delta and the wall time have the same boundaries
-            t_end = throttle_read() if throttle_read else None
-            t_beg = r.pop("throttle_at_start", None)
-            r["throttle_ms"] = None if t_end is None or t_beg is None else max(0, t_end - t_beg)
-            wall = r["t1"] - r["t0"]
-            r["throttle_share"] = None if r["throttle_ms"] is None or wall <= 0 else r["throttle_ms"] / (wall * 1000.0)
-            r["throttle_reason"] = throttle_reason(r["throttle_ms"], wall) if throttle_voids else None
-        for job, proc, rec in finished:
-            rec["overlaps"] = overlaps_of(rec, records)
-            rec["busy_fraction"] = busy_fraction(rec, records, cfg.n)
-            rec["window"] = lambda a, b, rec=rec: (
-                overlaps_of(rec, records, a, b),
-                busy_fraction(rec, records, cfg.n, a, b),
-            )
-            reason = finish(job, proc, rec)
-            del rec["window"]
-            if reason is None:
-                reason = rec[
-                    "throttle_reason"
-                ]  # a backstop: the drivers' `finish` read `rec["throttle_reason"]` themselves, before they persisted the row
-            rec["valid"] = reason is None
-            if reason:
-                rec["invalid_reason"] = reason
-                bad = own_bad.setdefault(rec["cell"], [])
-                if not str(reason).startswith((FOREIGN_PREFIX, THROTTLE_PREFIX)):
-                    bad.append(reason)
-                if (len(bad) >= MAX_OWN_INVALID or str(reason).startswith(OVER_CAP_PREFIX)) and rec[
-                    "cell"
-                ] not in broken:
-                    broken[rec["cell"]] = list(bad)
-                    log(f"queue: {rec['cell']} is broken, {len(bad)} runs invalid for their own reason: {bad}")
-            else:
-                valid[rec["cell"]] += 1
-                figures[rec["cell"]].append(rec.get("figure"))
-                check_spread(rec["cell"])
-            log(
-                f"queue {rec['job']} {rec['cell']} rep {rec['rep']} worker {rec['worker']}: {'valid' if rec['valid'] else 'INVALID ' + reason}"
-            )
-        finished = []
-        prune()
-        if not complete() and not pending:
-            topup()
-        if not complete():
-            admit()
-        if not running:
-            break  # complete, or nothing left that could start (the queue is used up)
-        sleep(poll_s)
-    if previous_handler is not None:
-        signal.signal(signal.SIGTERM, previous_handler)
+        raise
+    finally:
+        if previous_handler is not None:
+            signal.signal(signal.SIGTERM, previous_handler)
     dropped = [j["job"] for j in pending] + dropped_extra
     short = {c: n - valid[c] for c, n in needed.items() if valid[c] < n}
     return {

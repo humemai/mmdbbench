@@ -872,3 +872,4 @@ STUBS = {
 
 # An engine class in its own file registers itself here (and replaces its stub of the same name).
 __import__("document_engine_surrealdb")
+__import__("document_engine_humemdb")

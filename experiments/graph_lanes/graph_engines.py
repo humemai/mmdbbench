@@ -39,6 +39,7 @@ ENGINE_DESIGN_ROW = {
     "sqlite": "sqlite",
     "duckdb": "duckdb",
     "duckdb_duckpgq": "duckdb",
+    "humemdb": "humemdb",
     "arangodb": "arangodb",
     "arcadedb_embedded": "arcadedb",
     "arcadedb_server": "arcadedb",
@@ -177,12 +178,13 @@ class GraphSQLite(SqlGraph, tl.SQLiteEngine):
         }
 
 
-class GraphHumemDB(SqlGraph, tl.HumemDBEngine):
+class GraphHumemDBSql(SqlGraph, tl.HumemDBEngine):
     """HumemDB (review issue #521): the same five tables and the same SQL texts as `GraphSQLite`, through `humemdb.connect` (SQLite SQL on a SQLite file). Its Cypher form over the same tables
     ("tables as a graph", docs/mapping.md of the library) is not a cell of this class: the graph cells of the reference engines are SQL, and the kit runs the Cypher forms of the engines that have
     only Cypher."""
 
-    name = "humemdb"
+    name = "humemdb_sql"  # the SQL form of 26.12, when this class was `humemdb`; not registered (the Cypher class is `humemdb`, graph_engine_humemdb.py), kept as the code of those rows
+    ANALYTICS_KEY = "humemdb"
     FILE = "graph_lanes.humemdb"
     BULK_PATH = "`executemany` INSERT in one call per table (one transaction each), the class set on the connection"
     DESIGN_ROW = "humemdb"
@@ -300,6 +302,7 @@ import graph_engine_arangodb as arango  # noqa: E402
 import graph_engine_arcadedb as arcadedb  # noqa: E402
 import graph_engine_bolt as bolt  # noqa: E402
 import graph_engine_embedded as embedded  # noqa: E402
+import graph_engine_humemdb as humemdb  # noqa: E402
 import graph_engine_mongodb as mongo  # noqa: E402
 import graph_engine_postgresql_age as pgage  # noqa: E402
 import graph_engine_surrealdb as surreal  # noqa: E402
@@ -316,7 +319,7 @@ ENGINES = {
         *surreal.CLASSES,
         *mongo.CLASSES,
         *pgage.CLASSES,
-        GraphHumemDB,
+        *humemdb.CLASSES,  # `GraphHumemDBSql` (the SQL form of 26.12) is not registered: its rows are data, and the roster is the Cypher class
     )
 }
 STUBS = {}

@@ -31,6 +31,7 @@ import text_search_cli  # noqa: E402
 import text_search_data as data  # noqa: E402
 import text_search_engines as te  # noqa: E402
 import bounded_class as bc  # noqa: E402
+import humemdb_pin  # noqa: E402
 import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
@@ -1836,7 +1837,7 @@ def test_humemdb_text_class_uses_the_public_api_and_fts5_forms():
         c.OWN_JOB
         and c.klass == "in-process"
         and c.DESIGN_ROW is None
-        and c.EXTRA_DEPS == ["humemdb==0.2.0"]
+        and c.EXTRA_DEPS == [humemdb_pin.REQUIREMENT]
         and "humemdb" not in te.STUBS
     )
     e, v = c(config="aligned"), c(config="vendor", durability="strict")

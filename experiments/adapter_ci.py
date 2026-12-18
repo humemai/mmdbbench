@@ -28,6 +28,9 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import humemdb_pin  # noqa: E402
 
 REDIS_IMAGE = (
     "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"  # 8.12.0, the pin of COMPARATORS.md
@@ -63,6 +66,7 @@ LANES = {
         "registry": "key_value_engines",
         "deps": [
             "duckdb==2.0.1",
+            "arcadedb==26.12.1",  # KVArcadeEmbedded (verified by hand: the class has no job of its own yet)
             "redis==8.2.0",
             "requests",
             "psycopg[binary]==3.3.9",
@@ -180,6 +184,8 @@ VECTOR_JOBS = {
     "arcadedb_native": ["arcadedb_native"],
     "arcadedb_jvm": ["arcadedb_jvm"],
     "reference": ["sqlite_vec", "sqlite_vec1", "duckdb_vss"],
+    "humemdb": ["humemdb"],
+    "surrealdb": ["surrealdb"],
     "pgvector": ["pgvector"],
     "qdrant": ["qdrant"],
     "redis": ["redis"],
@@ -201,6 +207,11 @@ VECTOR_ARMS = {
         "image": "",
     },  # vec1 is compiled from the pinned SQLite release by the arm (vector_lane/vec1_ext.py)
     "duckdb_vss": {"deps": ["numpy", "pyarrow", "duckdb==2.0.1"], "image": ""},
+    "humemdb": {
+        "deps": ["numpy", humemdb_pin.REQUIREMENT],
+        "image": "",
+    },  # in-process: HumemDB's own `vec1` index through its Cypher procedure
+    "surrealdb": {"deps": ["numpy", "surrealdb[embedded]==3.0.0"], "image": ""},  # embedded: SurrealKV on disk, HNSW
     "pgvector": {
         "deps": ["numpy", "psycopg[binary]", "pgvector"],
         "image": "pgvector/pgvector@sha256:9fd1e61398799f1d6b64a852bce2bb59863c0ebbcd96178e20c7b10059e9ea5e",

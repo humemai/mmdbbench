@@ -45,6 +45,7 @@ USE_CASE = "devops"
 ENGINE_DESIGN_ROW = {
     "sqlite": "sqlite",
     "duckdb": "duckdb",
+    "humemdb": "humemdb",
     "postgresql": "postgresql",
     "arangodb": "arangodb",
     "arcadedb_embedded": "arcadedb",

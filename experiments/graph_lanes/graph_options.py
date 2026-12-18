@@ -41,7 +41,7 @@ OPTIONS = {
     "humemdb": {
         "option": None,
         "arms": ARM_DEFAULT,
-        "creation": "none: tables and the indexes of `graph_engines.index_plan`; the library's graph is a mapping over tables (inferred or `CREATE PROPERTY GRAPH`), not a separate structure",
+        "creation": "`CREATE NODE TABLE` and `CREATE REL TABLE`, HumemDB's own graph statements; it makes its traversal indexes from the schema (the SQL form `humemdb_sql` of 26.12 used the five plain tables and the indexes of `graph_engines.index_plan`)",
         "default": "the row store of the engine (SQLite storage)",
         "keep_current": "not applicable",
         "memory": "not applicable",

@@ -273,6 +273,7 @@ def test_lifecycle_lane_has_a_job_for_each_served_class_and_one_for_the_referenc
         "arangodb",
         "cratedb",
         "arcadedb",
+        "humemdb",
         "qdrant",
         "lancedb",
         "chroma",
@@ -283,7 +284,7 @@ def test_lifecycle_lane_has_a_job_for_each_served_class_and_one_for_the_referenc
     assert all(
         "@sha256:" in j["pull_image"]
         for j in jobs
-        if j["name"] not in ("reference", "surrealdb_embedded", "lancedb", "chroma", "ladybugdb")
+        if j["name"] not in ("reference", "surrealdb_embedded", "lancedb", "chroma", "ladybugdb", "humemdb")
     )
     assert next(j for j in jobs if j["name"] == "redis")["pull_image"] == ci.REDIS_IMAGE
     assert "lifecycle" in {j["lane"] for j in ci.build_matrix(["experiments/lifecycle_lane/lifecycle_served.py"])[0]}

@@ -3,10 +3,10 @@
 # The Worker starts it as `bash ./run_ab.sh` with OUT=<phase> in the environment (default `study`); one claim per phase:
 #   OUT=smoke   one run per version (2 cells, about 15 minutes): checks that the harness, the images and the row reader work. Never a result.
 #   OUT=study   RUNS (12) runs per version, versions alternating, the control first in each pair: 24 cells of about 7 minutes, about 3 hours.
-# Each run is the real l2 graph OLTP cell of the benchmark (`runner.py --lanes l2 --backends surrealdb_graph_server --scale micro --reps 1 --mem 4g`), a fresh server container (and client container) per cell, untimed.
+# Each run is the real l2 graph OLTP cell of the benchmark (`runner.py --lanes l2 --backends surrealdb_graph_server --scale micro --reps 1 --mem 4g --tier sweep --workers 1`), a fresh server container (and client container) per cell, untimed.
 # One LANE line per run goes to results/$OUT/lane-results.txt; run.log ends with `FINAL PASS $OUT` (every run gave a LANE line) or `FINAL FAIL $OUT rc=N`. A run that LEFT a row behind is a finding, not a failure.
 # Environment: HUMEM_HOST_CPUS (the cpus of the claim, default 8-11: four, both containers of the cell are confined to them), WORK_ROOT (where the harness checkout and the corpus root live; on disk, never /tmp), RUNS.
-# Needs docker, the client image CLIENT_IMAGE (config.env: the benchmark's `dbbench:client`, with the `surrealdb` package), git, python3 and network access to docker hub for the two images on the first run.
+# Needs docker (it builds its own client image, config.env), git, python3 and network access to docker hub and PyPI for the images on the first run.
 # Exit: 0 PASS, 1 FAIL (a step failed, or three runs in a row gave no row), 2 usage, SHA256SUMS differ, or HARNESS_SHA not set.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -28,7 +28,7 @@ case "$runs" in '' | *[!0-9]*) echo "RUNS must be a positive integer, got '$runs
 runs=$((10#$runs))  # 08 is eight, not an octal error
 [ "$runs" -gt 0 ] || { echo "RUNS must be a positive integer" >&2; exit 2; }
 CPUS="${HUMEM_HOST_CPUS:-8-11}"
-echo "kit surrealdb-delete-4x-20261218b OUT=$OUT runs=$runs cpus=$CPUS harness=$HARNESS_SHA host=$(hostname -s) $(date -Is)"
+echo "kit surrealdb-delete-4x-20261218c OUT=$OUT runs=$runs cpus=$CPUS harness=$HARNESS_SHA host=$(hostname -s) $(date -Is)"
 # the harness at the pinned commit
 if [ ! -d "$HARNESS/.git" ]; then git clone --quiet --no-checkout "$HARNESS_URL" "$HARNESS" || fail 1; fi
 git -C "$HARNESS" cat-file -e "$HARNESS_SHA^{commit}" 2>/dev/null || git -C "$HARNESS" fetch --quiet origin || fail 1
@@ -43,9 +43,11 @@ for pair in "$OLD_VERSION $OLD_IMAGE" "$NEW_VERSION $NEW_IMAGE"; do
   got="$(docker run --rm "$2" version 2>&1 | head -1)"
   case "$got" in "$1 "* | "$1+"*) echo "image $2 reports: $got" ;; *) echo "image $2 reports '$got', not $1" >&2; fail 1 ;; esac
 done
-docker image inspect "$CLIENT_IMAGE" > /dev/null 2>&1 || { echo "the client image $CLIENT_IMAGE is not present: build it with the harness's build_images.sh (client)" >&2; fail 1; }
+mkdir -p "$EXP/docker-wheels"  # the Dockerfile copies it; git does not carry the empty folder
+(cd "$EXP" && docker build -q -t "$CLIENT_IMAGE" --build-arg PIP_PACKAGES="$CLIENT_PACKAGES" -f Dockerfile.bench .) || { echo "the client image did not build" >&2; fail 1; }
 echo "client image $CLIENT_IMAGE $(docker image inspect "$CLIENT_IMAGE" --format '{{.Id}}')"
-docker run --rm "$CLIENT_IMAGE" python -c "import importlib.metadata as m; print('surrealdb SDK', m.version('surrealdb'))" || fail 1
+sdk="$(docker run --rm "$CLIENT_IMAGE" python -c "import importlib.metadata as m; print(m.version('surrealdb'))")" || fail 1
+echo "surrealdb SDK $sdk"; [ "$sdk" = "$CLIENT_SDK" ] || { echo "the client image holds SDK $sdk, not $CLIENT_SDK" >&2; fail 1; }
 export BENCH_HOST="${HUMEM_HOST:-$(hostname -s)}" BENCH_DATA="$BENCH_DATA_DIR" BENCH_CPUSET="$CPUS"
 {
   echo "harness $HARNESS_SHA"; echo "old $OLD_VERSION $OLD_IMAGE"; echo "new $NEW_VERSION $NEW_IMAGE"
@@ -58,7 +60,7 @@ for r in $(seq 1 "$runs"); do
   for v in "$OLD_VERSION" "$NEW_VERSION"; do
     img="$OLD_IMAGE"; [ "$v" = "$NEW_VERSION" ] && img="$NEW_IMAGE"
     jf="lane-$v-$r-$$.jsonl"; log="$LOG/run-$v-$r-$$.log"; t0=$(date +%s)
-    SURREAL_IMAGE="$img" python3 -u "$HERE/lane_wrap.py" "$EXP" --lanes l2 --backends surrealdb_graph_server --scale micro --reps 1 --mem "$CELL_MEM" --results-file "$jf" > "$log" 2>&1
+    SURREAL_IMAGE="$img" python3 -u "$HERE/lane_wrap.py" "$EXP" --lanes l2 --backends surrealdb_graph_server --scale micro --reps 1 --mem "$CELL_MEM" --tier sweep --workers 1 --results-file "$jf" > "$log" 2>&1
     rc=$?
     secs=$(( $(date +%s) - t0 ))
     tail -3 "$log"

@@ -629,10 +629,18 @@ def cmd_make_smoke_data(a):
             import h5py
 
             path = os.path.join(a.data_root, spec.hdf5)
-            if os.path.exists(path):  # a real published file may sit in this root: never truncate it
-                raise SystemExit(
-                    f"{path} exists: make-smoke-data writes only into an empty directory, it will not overwrite a dataset"
-                )
+            if os.path.exists(
+                path
+            ):  # a real published file may sit in this root: only a stand-in of an earlier run (it carries the attribute) is replaced
+                try:
+                    with h5py.File(path, "r") as old:
+                        standin = bool(old.attrs.get("mmdbbench_smoke_standin", False))
+                except OSError:
+                    standin = False
+                if not standin:
+                    raise SystemExit(
+                        f"{path} exists and is not a stand-in of make-smoke-data: it will not be overwritten"
+                    )
             os.makedirs(os.path.dirname(path), exist_ok=True)
 
             def pick(n):
@@ -640,11 +648,16 @@ def cmd_make_smoke_data(a):
                     np.float32
                 )
 
-            with h5py.File(path, "w") as f:
+            tmp = (
+                path + ".tmp"
+            )  # written aside and renamed, so an interrupted write leaves no half file under the real name
+            with h5py.File(tmp, "w") as f:
+                f.attrs["mmdbbench_smoke_standin"] = True
                 f["train"] = pick(SMOKE_ROWS).astype("<f4")
                 f["test"] = pick(SMOKE_QUERIES).astype("<f4")
                 f["neighbors"] = np.zeros((SMOKE_QUERIES, 100), dtype="<u4")  # replaced by brute force in the smoke
                 f["distances"] = np.zeros((SMOKE_QUERIES, 100), dtype="<f4")
+            os.replace(tmp, path)
             print(f"{path}: {SMOKE_ROWS} x {spec.dim}")
             continue
         for rel, n, part in ((spec.base, SMOKE_ROWS, "parts_base"), (spec.queries, SMOKE_QUERIES, "parts_query")):

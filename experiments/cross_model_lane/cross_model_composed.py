@@ -901,6 +901,9 @@ class CmComposedServed(CmComposed):
                 "/from/.",
                 "/to/",
             )
+            tl.pagecache.DROPS.evict_volume(
+                "run volume", r
+            )  # T6: the copy leaves the cache before the containers start on it
         self.rec = Records(dst, self.sync_pragma())
         self._container(self.run_vols)
         self._wire()

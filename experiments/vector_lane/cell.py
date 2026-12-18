@@ -297,12 +297,13 @@ def run_cell(
             # T6: the check above read the whole copy into the page cache; it leaves before the engine opens it (the open is the restart)
             pagecache.DROPS.reset()
             pagecache.DROPS.evict("store copy", cfg.path)
-            row.update(pagecache.DROPS.fields(restart_done=True))
+            row.update(pagecache.DROPS.fields(restart_done=False))
             if pagecache.DROPS.failed():
                 row["outcome"] = "cache drop failed"
                 raise store.StoreError(f"cache drop failed: {row['cache_drop_error']}")
             engine = eng_cls(cfg)
             engine.open(existing=True)
+            row["cache_drop_restart_done"] = True  # the engine started on the dropped copy
             if engine.row_count() != meta["n"]:
                 raise store.StoreError(
                     f"{sdir}: the engine reads back {engine.row_count()} vectors from the copy, the build stored {meta['n']}"

@@ -735,6 +735,8 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
                     "outcome": "cache drop failed",
                     "error": row.get("cache_drop_error") or "the engine's open recorded no drop of its files",
                     "metrics": {},
+                    "valid": False,  # no figure was measured: the run does not count toward the cell's valid runs
+                    "invalid_reason": "cache drop failed",
                 }
             )
         else:

@@ -149,8 +149,14 @@ def check_placement(path):
 def _files(root):
     if os.path.isfile(root):
         return [root]
+    if not os.path.isdir(root):
+        raise RuntimeError(f"{root} does not exist: there is nothing to drop")
+
+    def _walk_error(e):
+        raise RuntimeError(f"cannot list {e.filename} to drop it: {e}") from e
+
     out = []
-    for dirpath, _, names in os.walk(root):
+    for dirpath, _, names in os.walk(root, onerror=_walk_error):
         out.extend(os.path.join(dirpath, n) for n in names)
     return sorted(out)
 
@@ -213,6 +219,12 @@ def resident_fraction(root):
     return r / t if t else None
 
 
+def _job_label():
+    """The label that tells the host Worker a container belongs to the running job (empty outside a job), so the helper is not read as foreign load."""
+    jid = os.environ.get("HUMEMOPS_JOB")
+    return ("--label", f"humemops.job={jid}") if jid else ()
+
+
 def evict_volumes(volumes, image=None, binds=(), verify=True, tolerance_pages=0, run=subprocess.run):
     """`evict` for files that sit in named Docker volumes (or host directories the caller cannot read), from a short-lived helper container.
 
@@ -222,7 +234,7 @@ def evict_volumes(volumes, image=None, binds=(), verify=True, tolerance_pages=0,
     """
     image = image or HELPER_IMAGE
     mounts = [f"{v}:/v/{i}:ro" for i, v in enumerate(list(volumes) + list(binds))]
-    args = ["docker", "run", "--rm", "--memory", "256m", "--entrypoint", "python3"]
+    args = ["docker", "run", "--rm", *_job_label(), "--memory", "256m", "--entrypoint", "python3"]
     for m in mounts:
         args += ["-v", m]
     args += ["-v", f"{os.path.abspath(__file__)}:/pc/pagecache.py:ro", image, "/pc/pagecache.py", "--json"]

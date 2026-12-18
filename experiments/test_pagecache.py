@@ -233,3 +233,8 @@ def test_envelope_refuses_a_cell_whose_engine_dropped_nothing(d):
     os.makedirs(store)
     row, ran = _envelope(os.path.join(d, "run"), _FakeEngine(lambda s, r: None), store)
     assert not ran and row["outcome"] == "cache drop failed" and row["cache_drop_outcome"] == "none"
+
+
+def test_a_missing_path_is_refused_not_counted_as_dropped(d):
+    with pytest.raises(RuntimeError, match="does not exist"):
+        pagecache.evict(os.path.join(d, "nope"))

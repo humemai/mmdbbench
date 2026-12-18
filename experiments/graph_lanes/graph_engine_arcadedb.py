@@ -204,7 +204,9 @@ class ArcadeGraphBase(graph_base.GraphBase, tl.Engine):
         return {}  # the embedded database reports no heap ceiling of its own: the asked `heap_size` is on the row of the lane
 
     def identity(self):
-        return ab.identity(self.FORM, self.ARCADEDB_BUILD, getattr(self, "java_opts", lambda: "")())
+        return ab.identity(
+            self.FORM, self.ARCADEDB_BUILD, getattr(self, "java_opts", lambda: "")(), getattr(self, "IMAGE", None)
+        )
 
     def is_syntax_error(self, exc):
         m = str(exc).lower()

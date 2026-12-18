@@ -1208,14 +1208,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
     def unavailable_reason(cls):
         if importlib.util.find_spec("requests") is None:
             return "the requests package is not installed in this environment"
-        r = (
-            subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
-            if shutil.which("docker")
-            else None
-        )
-        if r is None:
-            return "docker is not available"
-        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+        return ab.images_reason(cls.IMAGE)
 
     def index_plan(self):
         return [f"{data.TABLE}({data.KEY_COLUMN}) UNIQUE (LSM tree)"]
@@ -1392,7 +1385,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
             "heap_max_bytes_read_back": ab.heap_max_read_back(
                 self.cx.http.get(self.url_ + "/api/v1/server?mode=default").json()
             ),
-            **ab.identity("server", self.ARCADEDB_BUILD, self.java_opts()),
+            **ab.identity("server", self.ARCADEDB_BUILD, self.java_opts(), self.IMAGE),
         }
 
     def client_spec(self):

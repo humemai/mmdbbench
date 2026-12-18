@@ -58,13 +58,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
 
     @classmethod
     def unavailable_reason(cls):
-        import shutil
-        import subprocess
-
-        if not shutil.which("docker"):
-            return "docker is not available"
-        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
-        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+        return tas.ab.images_reason(cls.IMAGE)
 
     # HTTP -------------------------------------------------------------
     def run(self, sql, params=None, language="sql"):

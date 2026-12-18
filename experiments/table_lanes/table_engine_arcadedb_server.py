@@ -323,7 +323,7 @@ class ArcadeServerEngine(tl.Engine):
             "heap": f"{max(1, int(self.mem_gb * 0.75))}g",
             "applied_by": self.applied_by,
             "heap_max_bytes_read_back": ab.heap_max_read_back(self._http("/api/v1/server?mode=default", None, "GET")),
-            **ab.identity("server", self.ARCADEDB_BUILD, getattr(self, "opts", "")),
+            **ab.identity("server", self.ARCADEDB_BUILD, getattr(self, "opts", ""), self.IMAGE),
         }
 
     def expected_settings(self):

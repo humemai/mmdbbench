@@ -69,3 +69,41 @@ def test_the_matrix_selects_the_four_versions_on_their_own():
     assert len(four) == 28  # seven lanes, four versions
     server_native = [j for j in jobs if j["name"] == ab.VERSIONS[j["lane"]][("server", "native")]]
     assert len(server_native) == 7 and all(j["pull_image"] == ab.image("native") for j in server_native)
+
+
+def test_a_password_never_reaches_the_dropped_flags_and_only_xx_flags_do():
+    opts = "-Xmx1g -Darcadedb.server.rootPassword=pass word -XX:MaxRAMPercentage=75 -Darcadedb.txWalFlush=1 -Dx=1"
+    assert ab.dropped_flags("native", opts) == [
+        "-XX:MaxRAMPercentage=75"
+    ]  # `word` (the rest of a split password) and the -D tokens are not copied
+    assert ab.identity("server", "native", opts)["arcadedb_dropped_flags"] == ["-XX:MaxRAMPercentage=75"]
+    assert ab.dropped_flags("jvm", opts) == []
+
+
+def test_a_row_reports_the_digest_of_the_image_that_really_ran():
+    other = "arcadedata/arcadedb@sha256:" + "ab" * 32
+    assert ab.identity("server", "jvm", "", other)["arcadedb_package"] == "sha256:" + "ab" * 32
+    assert ab.identity("server", "jvm")["arcadedb_package"] == ab.image("jvm").split("@")[-1]
+    import graph_engine_arcadedb as ga
+
+    cls = ga.GraphArcadeServer
+    got = type("G", (cls,), {"IMAGE": other, "read_wal_flush": lambda self: 0, "java_opts": lambda self: ""})
+    assert got.identity(got.__new__(got))["arcadedb_package"] == "sha256:" + "ab" * 32
+
+
+def test_the_availability_check_names_the_jvm_image_the_copy_needs(monkeypatch):
+    import subprocess
+
+    present = {ab.image("native")}
+
+    def fake(argv, **kw):
+        return subprocess.CompletedProcess(argv, 0 if argv[-1] in present else 1, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/docker")
+    reason = ab.images_reason(ab.image("native"))
+    assert ab.image("jvm") in reason and "volume copy" in reason and "size check" in reason
+    present.add(ab.image("jvm"))
+    assert ab.images_reason(ab.image("native")) is None
+    present.discard(ab.image("native"))
+    assert ab.image("native") in ab.images_reason(ab.image("native"))

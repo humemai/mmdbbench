@@ -113,7 +113,8 @@ def variant(cls, name, build, **attrs):
 
 def native_tokens(opts):
     """([kept], [dropped]) of the tokens of a JVM `JAVA_OPTS` string for the native executable: `-Xmx` and `-D` stay (the first of a setting; the JVM takes the last, so the
-    string is read from the end), every `-XX:` and other JVM flag is dropped."""
+    string is read from the end). The dropped list holds the `-XX:` flags only, the one kind of token the native executable cannot take: nothing else of the string (a password in a
+    `-D` token, or a duplicate) is ever copied into it."""
     kept, dropped, seen = [], [], set()
     for t in reversed(opts.split()):
         if t.startswith("-D"):
@@ -124,7 +125,7 @@ def native_tokens(opts):
         elif t.startswith("-Xmx") and "-Xmx" not in seen:
             seen.add("-Xmx")
             kept.append(t)
-        else:
+        elif t.startswith("-XX:"):
             dropped.append(t)
     return list(reversed(kept)), list(reversed(dropped))
 
@@ -158,12 +159,13 @@ def package_of(form, build):
         return f"{WHEELS[build]} not installed"
 
 
-def identity(form, build, opts=""):
-    """The row fields of a version: form, build, package (wheel version or image digest), release, and the flags the native server could not take."""
+def identity(form, build, opts="", image_ref=None):
+    """The row fields of a version: form, build, package (wheel version, or the digest of the image that really ran: `image_ref`, the lane's image when an environment variable
+    overrides the pin), release, and the `-XX:` flags the native server could not take."""
     out = {
         "arcadedb_form": form,
         "arcadedb_build": build,
-        "arcadedb_package": package_of(form, build),
+        "arcadedb_package": image_ref.split("@")[-1] if image_ref else package_of(form, build),
         "arcadedb_release": RELEASE,
     }
     if form == "server" and build == "native":
@@ -178,6 +180,23 @@ def heap_max_read_back(server_info):
         return int(server_info["metrics"]["profiler"]["ramHeapMax"]["space"])
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def images_reason(image_ref):
+    """None when the image of a server class AND the JVM image are on this host, else the reason. The volume copy and the size check of every server version run in the JVM
+    image (the native image has no `cp`), so a host that holds only the native image cannot load."""
+    import shutil
+    import subprocess
+
+    if not shutil.which("docker"):
+        return "docker is not available"
+    for ref, why in (
+        (image_ref, ""),
+        (IMAGES["jvm"], " (the volume copy and the size check of every server version run in the JVM image)"),
+    ):
+        if subprocess.run(["docker", "image", "inspect", ref], capture_output=True, text=True).returncode:
+            return f"the image {ref} is not present{why} (docker pull it)"
+    return None
 
 
 def check_loaded(build):

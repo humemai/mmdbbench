@@ -2210,14 +2210,10 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
     @classmethod
     def unavailable_reason(cls):
         import importlib.util
-        import subprocess
 
         if importlib.util.find_spec("requests") is None:
             return "the requests package is not installed in this environment"
-        if not shutil.which("docker"):
-            return "docker is not available"
-        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
-        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+        return ab.images_reason(cls.IMAGE)
 
     def java_opts(self):
         return (
@@ -2442,7 +2438,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
             "heap_max_bytes_read_back": ab.heap_max_read_back(
                 self.http.get(self.url_ + "/api/v1/server?mode=default", timeout=60).json()
             ),
-            **ab.identity("server", self.ARCADEDB_BUILD, self.java_opts()),
+            **ab.identity("server", self.ARCADEDB_BUILD, self.java_opts(), self.IMAGE),
         }
 
     def durability_readback(self):

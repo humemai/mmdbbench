@@ -431,6 +431,9 @@ public class ConcStudy {
           forcedIds.add(c.id);   // test hook of the probe: explained like a miss, never counted as one
       }
 
+      final boolean rebuildRunning = Common.stat(idx.getStats(), "asyncRebuildInProgress") != 0;   // the graph state when the sample was taken, read before the slow exact pass
+      final long rebuildCountEnd = Common.stat(idx.getStats(), "graphRebuildCount");
+
       // ---- amendment A8, the gate: every sampled row is visible by an exact search (read by id, and its stored vector is its own exact nearest)
       long exactMiss = 0;
       {
@@ -448,8 +451,6 @@ public class ConcStudy {
       // ---- probe of the final misses: explains them, decides nothing (final_miss above is the gate)
       final long[] probeCounts = new long[5];   // absent, ranked_low, not_found, exact_not_1, probe_errors
       final List<String> probeLines = new ArrayList<>();
-      final boolean rebuildRunning = Common.stat(idx.getStats(), "asyncRebuildInProgress") != 0;
-      final long rebuildCountEnd = Common.stat(idx.getStats(), "graphRebuildCount");
       if (!missIds.isEmpty() || !forcedIds.isEmpty()) {
         final List<Long> all = new ArrayList<>(missIds);
         all.addAll(forcedIds);

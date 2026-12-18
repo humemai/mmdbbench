@@ -241,6 +241,12 @@ def study_b(out):
                 c = dict(KV.findall(line))
                 controls[(jdk, c.get("n0"))] = c
     verdicts = []
+    for (jdk, n0), c in sorted(controls.items()):
+        if num(c.get("null_rows", "0")):
+            print(
+                f"== jdk {jdk} control-n{n0}: FAIL violations {{'null_rows': {int(num(c['null_rows']))}}} (A3: any null_rows is a FAIL)"
+            )
+            verdicts.append("FAIL")
     for key, n in sorted(expected_cells().items()):
         got = sum(1 for r in cells.get(key, []) if r[1])
         if got < n:

@@ -1,7 +1,7 @@
 """Neo4j and Memgraph in the graph lanes: two served engines (containers, pinned by digest), one openCypher text over Bolt through the `neo4j` Python driver
 (the engines' own documented client path). One engine among the peers of the lane: nothing here is a claim about quality, it records what the class does.
 
-Roster and pins (COMPARATORS.md): `neo4j@sha256:b022ed34...` (2026.10.2 community), `memgraph/memgraph@sha256:c7478d17...` (3.14.0), driver `neo4j==6.4.1`.
+Roster and pins (COMPARATORS.md): `neo4j@sha256:1d3f7f7a...` (2026.10.2 community), `memgraph/memgraph@sha256:c7478d17...` (3.14.0), driver `neo4j==6.4.1`.
 
 Graph model, the same for both: `(:Person {id, first_name, city})`, `(:Message {id})-[:HAS_CREATOR]->(:Person)`, `(:Message)-[:HAS_TAG]->(:Tag {id})`, and
 `(:Person)-[:KNOWS {since}]->(:Person)` once per DIRECTION of a friendship (the file holds both directions, so a cell counts what the SQL forms count).
@@ -47,7 +47,7 @@ import table_engines as tl  # noqa: E402
 import vendor_memory  # noqa: E402
 
 NEO4J_IMAGE = os.environ.get(
-    "GRAPHLANES_NEO4J_IMAGE", "neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854"
+    "GRAPHLANES_NEO4J_IMAGE", "neo4j@sha256:1d3f7f7ac5e7786b674675fbc2868fab48c0468aa6a09c7f2948c99ea9c36699"
 )
 MEMGRAPH_IMAGE = os.environ.get(
     "GRAPHLANES_MEMGRAPH_IMAGE",

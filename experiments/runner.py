@@ -658,7 +658,7 @@ BACKENDS = {
         "topology": "embedded",
         "image": "dbbench:client",
     },
-    # MongoDB 9.0.8 (from 2026-11-25; 9.0.4, mongo@sha256:b609cdfba3a8..., from 2026-10-23 to 2026-11-25: the move and its boot test are
+    # MongoDB 9.0.9 (from 2026-12-18; 9.0.8 from 2026-11-25 to 2026-12-18; 9.0.4, mongo@sha256:b609cdfba3a8..., from 2026-10-23 to 2026-11-25: the move and its boot test are
     # in COMPARATORS.md, "Pins moved for the 26.12.1 small pass"). History: 8.0 refused to start on Linux
     # >= 6.19 (SERVER-121912) and the pin moved to 8.2.12; in September and early
     # October the 8.3 line (8.3.11) refused to boot on the bench kernel with
@@ -697,7 +697,7 @@ BACKENDS = {
     "timescaledb": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "timescale/timescaledb@sha256:26e20a5e5a7ab6bec7ff217a52ffe21c9f4799603816718b2a573e7be839d8b4",  # 2.31.0-pg18
+        "server_image": "timescale/timescaledb@sha256:af11314fa86e7b62287441aea87c24411999562c09126c90781104f57609b5de",  # 2.32.3-pg18
         "server_env": ["-e", "POSTGRES_PASSWORD=dbbenchpass", "-e", "POSTGRES_DB=bench"],
         "server_cmd": [
             "-c",
@@ -743,7 +743,7 @@ BACKENDS = {
     "mongodb": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d",  # 9.0.8
+        "server_image": "mongo@sha256:d1abe5d5fdd87e8f4b69dc66cc7f969d56dc723de91cb17bb5a56ab428f06dd8",  # 9.0.9
         "server_cmd": ["--replSet", "rs0", "--bind_ip_all"],
         "server_port": 27017,
         "ready_regex": r"Waiting for connections",
@@ -757,7 +757,7 @@ BACKENDS = {
     "mongodb_graph": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d",  # 9.0.8
+        "server_image": "mongo@sha256:d1abe5d5fdd87e8f4b69dc66cc7f969d56dc723de91cb17bb5a56ab428f06dd8",  # 9.0.9
         "server_cmd": ["--replSet", "rs0", "--bind_ip_all"],
         "server_port": 27017,
         "ready_regex": r"Waiting for connections",
@@ -958,7 +958,7 @@ BACKENDS = {
     "neo4j_graph": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854",  # 2026.10.2-community
+        "server_image": "neo4j@sha256:1d3f7f7ac5e7786b674675fbc2868fab48c0468aa6a09c7f2948c99ea9c36699",  # 2026.11.0-community
         # heap parity with the ArcadeDB deployments (same per-scale heap)
         "server_env": [
             "-e",
@@ -1191,7 +1191,7 @@ BACKENDS = {
     "neo4j_e2": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854",  # 2026.10.2-community
+        "server_image": "neo4j@sha256:1d3f7f7ac5e7786b674675fbc2868fab48c0468aa6a09c7f2948c99ea9c36699",  # 2026.11.0-community
         "server_env": [
             "-e",
             "NEO4J_AUTH=neo4j/dbbenchpass",
@@ -1219,7 +1219,7 @@ BACKENDS = {
     "arangodb_tpc": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899",  # 3.12.14
+        "server_image": "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975",  # 3.12.15
         "server_env": ["-e", "ARANGO_ROOT_PASSWORD=dbbenchpass"],
         "server_cmd": ["arangod", "--vector-index", "true"],
         "server_port": 8529,
@@ -1228,7 +1228,7 @@ BACKENDS = {
     "arangodb_graph": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899",  # 3.12.14
+        "server_image": "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975",  # 3.12.15
         "server_env": ["-e", "ARANGO_ROOT_PASSWORD=dbbenchpass"],
         "server_cmd": ["arangod", "--vector-index", "true"],
         "server_port": 8529,
@@ -1237,7 +1237,7 @@ BACKENDS = {
     "arangodb_dense": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899",  # 3.12.14
+        "server_image": "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975",  # 3.12.15
         "server_env": ["-e", "ARANGO_ROOT_PASSWORD=dbbenchpass"],
         "server_cmd": ["arangod", "--vector-index", "true"],
         "server_port": 8529,
@@ -1247,7 +1247,7 @@ BACKENDS = {
     "arangodb_dense_int8": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899",  # 3.12.14
+        "server_image": "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975",  # 3.12.15
         "server_env": ["-e", "ARANGO_ROOT_PASSWORD=dbbenchpass"],
         "server_cmd": ["arangod", "--vector-index", "true"],
         "server_port": 8529,
@@ -1256,7 +1256,7 @@ BACKENDS = {
     "arangodb_e2": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899",  # 3.12.14
+        "server_image": "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975",  # 3.12.15
         "server_env": ["-e", "ARANGO_ROOT_PASSWORD=dbbenchpass"],
         "server_cmd": ["arangod", "--vector-index", "true"],
         "server_port": 8529,
@@ -1266,7 +1266,7 @@ BACKENDS = {
     "surrealdb_graph_server": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",  # v3.2.6, held below 3.3.x: v3.3.4 leaves deleted graph rows behind in the l2 OLTP delete, see #483 (v3.2.4 until 2026-11-25)
+        "server_image": "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",  # v4.1.0 (v3.2.6 until 2026-12-18; the delete study of #483 runs on both)
         # NO DURABILITY FLAG HERE, because 3.2.4 has none to set. This
         # carried SURREAL_DATASTORE_SYNC_DATA=never, which the server does not
         # read: the pinned binary contains zero occurrences of "SYNC_DATA" and
@@ -1294,7 +1294,7 @@ BACKENDS = {
     "surrealdb_tpc_server": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",  # v3.2.6, held below 3.3.x: v3.3.4 leaves deleted graph rows behind in the l2 OLTP delete, see #483 (v3.2.4 until 2026-11-25)
+        "server_image": "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",  # v4.1.0 (v3.2.6 until 2026-12-18; the delete study of #483 runs on both)
         # NO DURABILITY FLAG HERE, because 3.2.4 has none to set. This
         # carried SURREAL_DATASTORE_SYNC_DATA=never, which the server does not
         # read: the pinned binary contains zero occurrences of "SYNC_DATA" and
@@ -1335,7 +1335,7 @@ BACKENDS = {
     "surrealdb_dense_server": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",  # v3.2.6, held below 3.3.x: v3.3.4 leaves deleted graph rows behind in the l2 OLTP delete, see #483 (v3.2.4 until 2026-11-25)
+        "server_image": "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",  # v4.1.0 (v3.2.6 until 2026-12-18; the delete study of #483 runs on both)
         # NO DURABILITY FLAG HERE, because 3.2.4 has none to set. This
         # carried SURREAL_DATASTORE_SYNC_DATA=never, which the server does not
         # read: the pinned binary contains zero occurrences of "SYNC_DATA" and
@@ -1362,7 +1362,7 @@ BACKENDS = {
     "surrealdb_e2_server": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",  # v3.2.6, held below 3.3.x: v3.3.4 leaves deleted graph rows behind in the l2 OLTP delete, see #483 (v3.2.4 until 2026-11-25)
+        "server_image": "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",  # v4.1.0 (v3.2.6 until 2026-12-18; the delete study of #483 runs on both)
         # NO DURABILITY FLAG HERE, because 3.2.4 has none to set. This
         # carried SURREAL_DATASTORE_SYNC_DATA=never, which the server does not
         # read: the pinned binary contains zero occurrences of "SYNC_DATA" and
@@ -1394,7 +1394,7 @@ BACKENDS = {
     "surrealdb_ts_server": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",  # v3.2.6, held below 3.3.x: v3.3.4 leaves deleted graph rows behind in the l2 OLTP delete, see #483 (v3.2.4 until 2026-11-25)
+        "server_image": "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",  # v4.1.0 (v3.2.6 until 2026-12-18; the delete study of #483 runs on both)
         # No durability flag: 3.2.4 has none to set (see surrealdb_graph_server).
         "server_cmd": [
             "start",
@@ -1412,7 +1412,7 @@ BACKENDS = {
     "arangodb_ts": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899",  # 3.12.14
+        "server_image": "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975",  # 3.12.15
         "server_env": ["-e", "ARANGO_ROOT_PASSWORD=dbbenchpass"],
         "server_cmd": ["arangod", "--vector-index", "true"],
         "server_port": 8529,
@@ -1535,7 +1535,7 @@ BACKENDS = {
     "qdrant_sparse": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386",  # v1.20.2
+        "server_image": "qdrant/qdrant@sha256:4868e8a12c0bd99dff4bf3f532ae52b5137f9a905901f50b5de15b3b9c8cfa82",  # v1.20.4
         "server_port": 6333,
         "ready_regex": r"Qdrant (HTTP|gRPC) listening|Actix runtime found",
     },
@@ -1543,7 +1543,7 @@ BACKENDS = {
     "qdrant_sparse_uint8": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386",  # v1.20.2
+        "server_image": "qdrant/qdrant@sha256:4868e8a12c0bd99dff4bf3f532ae52b5137f9a905901f50b5de15b3b9c8cfa82",  # v1.20.4
         "server_port": 6333,
         "ready_regex": r"Qdrant (HTTP|gRPC) listening|Actix runtime found",
     },
@@ -1551,7 +1551,7 @@ BACKENDS = {
     "elasticsearch_sparse": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420",  # server 9.5.4; the client image pins elasticsearch==9.5.1, the newest client release (the client line lags the server line; both re-pinned 2026-09-19, DECISIONS #87)
+        "server_image": "docker.elastic.co/elasticsearch/elasticsearch@sha256:ff159fe107068d95a96c377267b193194875e855fd488df289be80da1e8a2d3b",  # server 9.6.0; the client image pins elasticsearch==9.6.2, the newest client release (the client line lags the server line; both re-pinned 2026-09-19, DECISIONS #87)
         "server_env": [
             "-e",
             "discovery.type=single-node",
@@ -1660,7 +1660,7 @@ BACKENDS = {
     "qdrant_dense": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386",  # v1.20.2
+        "server_image": "qdrant/qdrant@sha256:4868e8a12c0bd99dff4bf3f532ae52b5137f9a905901f50b5de15b3b9c8cfa82",  # v1.20.4
         "server_port": 6333,
         "ready_regex": r"Qdrant (HTTP|gRPC) listening|Actix runtime found",
     },
@@ -1671,11 +1671,11 @@ BACKENDS = {
     "qdrant_dense_int8": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386",  # v1.20.2
+        "server_image": "qdrant/qdrant@sha256:4868e8a12c0bd99dff4bf3f532ae52b5137f9a905901f50b5de15b3b9c8cfa82",  # v1.20.4
         "server_port": 6333,
         "ready_regex": r"Qdrant (HTTP|gRPC) listening|Actix runtime found",
     },
-    # pgvector 0.8.7 on PostgreSQL 19. maintenance_work_mem at half the cap:
+    # pgvector 1.0.0 on PostgreSQL 19. maintenance_work_mem at half the cap:
     # the HNSW build spills to a slow path when the graph outgrows it, and at
     # the 64 MB default a 10M build does not finish inside the envelope.
     # shared_buffers a quarter of the cap so the index can be resident, the
@@ -1683,7 +1683,7 @@ BACKENDS = {
     "pgvector_dense": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "pgvector/pgvector@sha256:9fd1e61398799f1d6b64a852bce2bb59863c0ebbcd96178e20c7b10059e9ea5e",  # 0.8.7-pg19
+        "server_image": "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40",  # 1.0.0-pg19
         "server_env": ["-e", "POSTGRES_PASSWORD=dbbenchpass", "-e", "POSTGRES_DB=bench"],
         "server_cmd": [
             "-c",
@@ -1705,7 +1705,7 @@ BACKENDS = {
     "pgvector_sparse": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "pgvector/pgvector@sha256:9fd1e61398799f1d6b64a852bce2bb59863c0ebbcd96178e20c7b10059e9ea5e",  # 0.8.7-pg19
+        "server_image": "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40",  # 1.0.0-pg19
         "server_env": ["-e", "POSTGRES_PASSWORD=dbbenchpass", "-e", "POSTGRES_DB=bench"],
         "server_cmd": [
             "-c",
@@ -1764,7 +1764,7 @@ BACKENDS = {
     "neo4j_dense": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854",  # 2026.10.2-community
+        "server_image": "neo4j@sha256:1d3f7f7ac5e7786b674675fbc2868fab48c0468aa6a09c7f2948c99ea9c36699",  # 2026.11.0-community
         "server_env": [
             "-e",
             "NEO4J_AUTH=neo4j/dbbenchpass",
@@ -1781,7 +1781,7 @@ BACKENDS = {
     "neo4j_dense_int8": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854",  # 2026.10.2-community
+        "server_image": "neo4j@sha256:1d3f7f7ac5e7786b674675fbc2868fab48c0468aa6a09c7f2948c99ea9c36699",  # 2026.11.0-community
         "server_env": [
             "-e",
             "NEO4J_AUTH=neo4j/dbbenchpass",
@@ -1803,7 +1803,7 @@ BACKENDS = {
     "elasticsearch_dense": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420",  # 9.5.4, the sparse arm's
+        "server_image": "docker.elastic.co/elasticsearch/elasticsearch@sha256:ff159fe107068d95a96c377267b193194875e855fd488df289be80da1e8a2d3b",  # 9.6.0, the sparse arm's
         "server_env": [
             "-e",
             "discovery.type=single-node",
@@ -1820,7 +1820,7 @@ BACKENDS = {
     "elasticsearch_dense_int8": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420",  # 9.5.4, the sparse arm's
+        "server_image": "docker.elastic.co/elasticsearch/elasticsearch@sha256:ff159fe107068d95a96c377267b193194875e855fd488df289be80da1e8a2d3b",  # 9.6.0, the sparse arm's
         "server_env": [
             "-e",
             "discovery.type=single-node",
@@ -1903,7 +1903,7 @@ BACKENDS = {
     "redis_dense": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5",  # 8.12.0, amd64
+        "server_image": "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177",  # 8.12.2, amd64
         "server_cmd": [
             "--maxmemory",
             "{mem90_mib}mb",
@@ -1920,7 +1920,7 @@ BACKENDS = {
         "ready_regex": r"Ready to accept connections",
         "pre_disk_cmd": ["redis-cli", "SAVE"],
     },
-    # REDIS 8.12.0 (8.10.2 until 2026-11-25), documents (l1tpc) and time series (l4): the same image, digest, memory rule, thread fit and durability
+    # REDIS 8.12.2 (8.12.0 until 2026-12-18, 8.10.2 until 2026-11-25), documents (l1tpc) and time series (l4): the same image, digest, memory rule, thread fit and durability
     # patch as redis_dense above (one server, three models). Lane-specific settings, each from the vendor's docs:
     #   --search-on-timeout fail (documents only): the Query Engine's default query timeout is 500 ms and its default
     #     policy RETURNS the partial result when it expires
@@ -1930,7 +1930,7 @@ BACKENDS = {
     "redis_tpc": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5",  # 8.12.0, amd64
+        "server_image": "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177",  # 8.12.2, amd64
         "server_cmd": [
             "--maxmemory",
             "{mem90_mib}mb",
@@ -1952,7 +1952,7 @@ BACKENDS = {
     "redis_ts": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5",  # 8.12.0, amd64
+        "server_image": "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177",  # 8.12.2, amd64
         "server_cmd": [
             "--maxmemory",
             "{mem90_mib}mb",

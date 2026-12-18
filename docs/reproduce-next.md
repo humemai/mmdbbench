@@ -605,7 +605,7 @@ The harness of document OLTP and document OLAP (D01 to D13 of [The next design](
 Run the sampling kit's size step on the pool first: it reports the size of the records and the value space of every binding (the values per query that have at least 20 matching works, and the `(type, year)` pairs with a D07a predicate of 10 to 30 works) for the small and the large size, so you see that enough values exist before any engine loads the data. The data is the sampling kit's small size (the loaded works) and the next ranks of its pool (the insert set). Nothing is downloaded or re-hosted here. `make-inputs` links the small size, extracts the insert set and writes `inputs.json` with the SHA-256 of every file, and `check-data` stops on a difference.
 
 ```bash
-DL=(uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]==3.3.9' --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with pymongo==4.20.2 --with elasticsearch==9.5.1 --with crate==2.4.0 python -I experiments/document_lanes/document_cli.py)
+DL=(uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]==3.3.10' --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with pymongo==4.20.3 --with elasticsearch==9.6.2 --with crate==2.4.0 python -I experiments/document_lanes/document_cli.py)
 KIT=$HOME/bench-data/openalex-works ROOT=$HOME/bench-data/document_lanes-inputs W=$HOME/bench-data/document_lanes-study
 "${DL[@]}" make-inputs --data-root $ROOT --small $KIT/small --pool $KIT/pool --ids $KIT/pool_ids.tsv.gz --k 1000000 --n-insert 12000
 "${DL[@]}" check-data --data-root $ROOT --work $W
@@ -628,7 +628,7 @@ The harness of the time-series lane (the 15 TSBS `devops` query types and the lo
 `generate` calls the real `tsbs_generate_data` when it is on `PATH` (or named by `TSBS_GEN`) and records its command line and the pinned commit that you state with `--tsbs-commit`. When the binary is not there it writes a stand-in that has the same line protocol, measurements and point counts and different numbers. The stand-in is not the TSBS generator, is labelled in `inputs.json` and in every row, and is never data of a published figure. `shape-check` lists the differences between a real output and the stand-in's schema. The query bindings are drawn by our seeded program with the shape of each TSBS query, because the query generator of TSBS writes files that Python cannot read.
 
 ```bash
-TS="uv run --no-project --with duckdb==2.0.1 python -I experiments/time_series_lane/time_series_cli.py"
+TS="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 python -I experiments/time_series_lane/time_series_cli.py"
 ROOT=$HOME/bench-data/time_series_lane-inputs W=$HOME/bench-data/time_series_lane-study
 $TS generate --data-root $ROOT --scale 100 --tsbs-commit <pinned commit>     # the real binary on PATH; add --standin for the stand-in
 $TS check-data --data-root $ROOT --work $W --deep
@@ -651,7 +651,7 @@ The harness of the graph lanes (graph OLTP and graph OLAP, section 3.5 of [The n
 The loader of the pinned LDBC files is the next step of the lane. Until it is there the kit runs on a stand-in: `make-synth` writes a social graph of the same five tables from a seed, its `inputs.json` says `kind: standin`, and no row on it is a result.
 
 ```bash
-GL="uv run --no-project --with duckdb==2.0.1 python -I experiments/graph_lanes/graph_cli.py"
+GL="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 python -I experiments/graph_lanes/graph_cli.py"
 ROOT=$HOME/bench-data/graph_lanes-inputs W=$HOME/bench-data/graph_lanes-study
 $GL make-synth --data-root $ROOT --profile small          # the stand-in: five CSV files and inputs.json
 $GL check-data --data-root $ROOT --work $W --profile small
@@ -674,7 +674,7 @@ The harness of the key-value lane (YCSB 0.17.0 workloads A to F, section 3.9 of 
 YCSB 0.17.0 has no seed, so the harness generates the request stream of each workload once by the rules of the 0.17.0 sources, writes it as a trace file with a SHA-256, and every engine replays that file. The values follow the `dataintegrity=true` template of YCSB, and every read, scan and the final table are checked against it outside the clock. There are no data files to download. The client counts are a placeholder parameter until the registration freezes them.
 
 ```bash
-KV="uv run --no-project --with duckdb==2.0.1 --with redis==8.2.0 --with humemdb==0.2.0 --with requests --with arcadedb==26.11.1.post4 python -I experiments/key_value_lane/key_value_cli.py"
+KV="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with redis==8.2.1 --with humemdb==0.3.0 --with requests --with arcadedb==26.11.1.post4 python -I experiments/key_value_lane/key_value_cli.py"
 ROOT=$HOME/bench-data/key_value_lane-inputs W=$HOME/bench-data/key_value_lane-study
 $KV make-inputs --data-root $ROOT --profile small          # the six trace files and inputs.json
 $KV check-data --data-root $ROOT --work $W
@@ -696,7 +696,7 @@ $KV plan --data-root $ROOT --work $W --run-name YY.MM && $KV parallel --data-roo
 The harness of the lifecycle lane (ten growth steps of insert, update, delete, expire and maintain, clean restart, and `kill -9` with an acknowledgement-log oracle, section 3.11 of [The next design](next-design.md)) is `experiments/lifecycle_lane`, and its rules are fixed in `experiments/lifecycle_lane/PREREG-lifecycle-lane.md` before any timed run. The real Caselaw vectors of the shared manifest are not read by the harness yet: it runs on a seeded synthetic stand-in of the same shape, and every file and every row says `kind: standin`. An embedded engine runs in a worker process, and the kill is a SIGKILL of that worker from outside at seeded points inside five windows. The model derives the exact live set and versions at every operation number from the seeded schedule, the harness appends the operation number to a side file after the engine returned success, and after each restart the invariants INV1 to INV8 are checked and the run continues. A process kill cannot show the fsync difference between the classes, so a result reads `no loss in N kills`. It runs SQLite (records and attributes; the vector part is `does not apply` without sqlite-vec) and DuckDB when installed. SurrealDB embedded runs in the worker too (SurrealKV, class `SURREAL_SYNC_DATA`; maintenance and checkpoint are `cannot express`, as SurrealQL has no such statement). The other engines of the roster have stub classes: their cells are rows that say `not run` and why, with the class flags of 6.6.
 
 ```bash
-LL="uv run --no-project --with numpy --with duckdb==2.0.1 python -I experiments/lifecycle_lane/lifecycle_cli.py"
+LL="uv run --no-project --with numpy --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 python -I experiments/lifecycle_lane/lifecycle_cli.py"
 ROOT=$HOME/bench-data/lifecycle_lane-inputs W=$HOME/bench-data/lifecycle_lane-study
 $LL make-inputs --data-root $ROOT --profile small          # the growth and the kill schedule and inputs.json
 $LL check-data --data-root $ROOT --work $W
@@ -721,7 +721,7 @@ The harness of the text search lane (BM25 retrieval on BEIR NQ and HotpotQA, the
 The kit downloads nothing. A BEIR zip that is already on disk is unpacked after its md5 is compared with the one the design records, and the SHA-256 of every file goes into `inputs.json`. The first data root holds BEIR NQ and the Cohere Wikipedia text prefix (the large size adds HotpotQA). The hybrid class needs the published BGE-base-en-v1.5 vectors in a raw float32 layout; the converter is a placeholder, so without them Q8 ends `cannot express`.
 
 ```bash
-TX="uv run --no-project --with duckdb==2.0.1 python -I experiments/text_search_lane/text_search_cli.py"
+TX="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 python -I experiments/text_search_lane/text_search_cli.py"
 ROOT=$HOME/bench-data/text_search_lane-inputs W=$HOME/bench-data/text_search_lane-study
 $TX make-inputs --data-root $ROOT --zip nq=/path/to/nq.zip --adopt cohere      # md5 checked, nothing downloaded
 $TX check-data --data-root $ROOT --work $W
@@ -743,7 +743,7 @@ The harness of the cross-model lane (a vector search, a one-hop graph expansion 
 The registered data is the Caselaw cases joined to the CourtListener citation map (`caselaw-courtlistener-join` in `datasets/manifest.json`). That derived set is not built yet, so `generate` writes only the labelled stand-in (`--standin`, profiles `smoke` and `micro`), which is never data of a published figure, and the profile `small` refuses.
 
 ```bash
-CM="uv run --no-project --with duckdb==2.0.1 python -I experiments/cross_model_lane/cross_model_cli.py"
+CM="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 python -I experiments/cross_model_lane/cross_model_cli.py"
 ROOT=$HOME/bench-data/cross_model_lane-inputs W=$HOME/bench-data/cross_model_lane-study
 $CM generate --data-root $ROOT --profile smoke --standin
 $CM check-data --data-root $ROOT --work $W --deep

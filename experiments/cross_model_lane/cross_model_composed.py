@@ -29,7 +29,6 @@ import json
 import os
 
 import shutil
-import sqlite3
 import sys
 import time
 import uuid
@@ -80,6 +79,7 @@ class Records:
     PUBLIC = ("load", "get", "bump", "read_bump", "insert", "delete", "filtered", "totals", "all_rows", "close")
 
     def __init__(self, path, synchronous):
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py  # inside the method: the registry is read without the client packages
         self.cx = sqlite3.connect(path, isolation_level=None)
         self.cx.execute("PRAGMA journal_mode=WAL")
         self.cx.execute(f"PRAGMA synchronous={synchronous}")
@@ -151,6 +151,7 @@ class Records:
         return [list(r) for r in self.cx.execute("SELECT id, title, year, court, cites, views, valid FROM records")]
 
     def readback(self):
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py  # inside the method: the registry is read without the client packages
         return {
             "sqlite_journal_mode": self.cx.execute("PRAGMA journal_mode").fetchone()[0],
             "sqlite_synchronous": str(self.cx.execute("PRAGMA synchronous").fetchone()[0]),
@@ -514,6 +515,7 @@ class CmComposed(tl.Engine):
         ]
 
     def version(self):
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py  # inside the method: the registry is read without the client packages
         return f"sqlite:{sqlite3.sqlite_version}+" + "+".join([self.vec.version(), self.graph.version()]).replace(
             "qdrant:", "qdrant:", 1
         )

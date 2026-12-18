@@ -15,7 +15,6 @@ import math
 import glob
 import hashlib
 import os
-import re
 import subprocess
 import sys
 import time
@@ -33,14 +32,14 @@ import bounded_class as bc  # noqa: E402
 from . import containers  # noqa: E402
 from .schedule import RUN_CAP_S  # noqa: E402
 
-PG_IMAGE = "pgvector/pgvector@sha256:9fd1e61398799f1d6b64a852bce2bb59863c0ebbcd96178e20c7b10059e9ea5e"  # 0.8.7-pg19
+PG_IMAGE = "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40"  # 0.8.7-pg19
 DUCKDB_VERSION = "2.0.1"
-REDIS_IMAGE = "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"  # 8.12.0
+REDIS_IMAGE = "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177"  # 8.12.0
 MONGO_SEARCH_IMAGE = (
-    "dbbench:mongo-search"  # built from Dockerfile.mongosearch, which pins mongod 9.0.8 and mongot 1.79.1 by digest
+    "dbbench:mongo-search"  # built from Dockerfile.mongosearch, which pins mongod 9.0.9 and mongot 1.80.0 by digest
 )
-ARANGO_IMAGE = "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899"  # 3.12.14
-QDRANT_IMAGE = "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386"  # v1.20.2
+ARANGO_IMAGE = "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975"  # 3.12.14
+QDRANT_IMAGE = "qdrant/qdrant@sha256:4868e8a12c0bd99dff4bf3f532ae52b5137f9a905901f50b5de15b3b9c8cfa82"  # v1.20.2
 CHUNK = 10_000
 
 
@@ -697,7 +696,7 @@ class SurrealDB(Engine):
 
 
 class PgVector(Engine):
-    """PostgreSQL 19 with pgvector 0.8.7 in a container pinned by digest; HNSW at the extension's defaults."""
+    """PostgreSQL 19 with pgvector 1.0.0 in a container pinned by digest; HNSW at the extension's defaults."""
 
     arm = "pgvector"
     metrics = frozenset({"ip", "l2", "cosine"})
@@ -1041,7 +1040,7 @@ class ArcadeServerNative(ArcadeServer):
 
 
 class Qdrant(ServedEngine):
-    """Qdrant v1.20.2 in a container pinned by digest, one collection, the HNSW index at the engine's defaults (no `m` or `ef_construct` set), over gRPC.
+    """Qdrant v1.20.4 in a container pinned by digest, one collection, the HNSW index at the engine's defaults (no `m` or `ef_construct` set), over gRPC.
 
     gRPC is the transport the vendor recommends and the dense lane already uses (DECISIONS #169). Qdrant has no setting that loosens the commit (design 6.6, flagged
     `stricter`): the one cell runs at the only setting, every upsert waits for its acknowledgement (`wait=True`), and the WAL and flush settings are read back
@@ -1128,7 +1127,7 @@ class Qdrant(ServedEngine):
 
 
 class Redis(ServedEngine):
-    """Redis 8.12.0 (the official image, with the Query Engine) in a container pinned by digest: a hash per vector, one `FT.CREATE ... VECTOR HNSW` index at the
+    """Redis 8.12.2 (the official image, with the Query Engine) in a container pinned by digest: a hash per vector, one `FT.CREATE ... VECTOR HNSW` index at the
     engine's defaults (no `M` or `EF_CONSTRUCTION` set), `FT.SEARCH` with a `KNN` clause and `EF_RUNTIME` as the search breadth.
 
     The index is created after the load, so that the load and the index build are two timers, the way the other engines of the lane have them: the build runs in the
@@ -1240,7 +1239,7 @@ class Redis(ServedEngine):
 
 
 class MongoDB(ServedEngine):
-    """MongoDB 9.0.8 with MongoDB Search (mongot) Community 1.79.1 in one container, the image of `Dockerfile.mongosearch` (both digests pinned in that file), queried with
+    """MongoDB 9.0.9 with MongoDB Search (mongot) Community 1.79.1 in one container, the image of `Dockerfile.mongosearch` (both digests pinned in that file), queried with
     `$vectorSearch` over a `vectorSearch` index at the index defaults (no `maxEdges`, `numEdgeCandidates` or `quantization` set); `numCandidates` is the search breadth.
 
     mongot builds the index out of band from the oplog, so the build is the wait until the index reports READY and queryable, and that wait is `index_s`. mongot needs
@@ -1384,11 +1383,11 @@ def find_key(node, suffix):
     return None
 
 
-SURREAL_IMAGE = "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3"  # v3.2.6, the digest of every served SurrealDB arm (the document lanes' IMAGE)
+SURREAL_IMAGE = "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53"  # v4.1.0, the digest of every served SurrealDB arm (the document lanes' IMAGE)
 
 
 class SurrealDBServer(SurrealDB, ServedEngine):
-    """SurrealDB as a server (humemai/mmdbbench#788): the pinned v3.2.6 image on a RocksDB store inside the container, the vendor's Python SDK over the WebSocket RPC. The same table, record ids,
+    """SurrealDB as a server (humemai/mmdbbench#788): the pinned v4.1.0 image on a store (`rocksdb:` is a deprecated alias of SurrealKV in 4.x) inside the container, the vendor's Python SDK over the WebSocket RPC. The same table, record ids,
     `HNSW` definition and defaults, KNN operator and `cannot express` for inner product as the embedded arm, which this class inherits; only the store and the client differ.
     The class is the `sync` option of the RocksDB path of `surreal start` (`1s` at `bounded`, `every` at `strict`, design 6.6), read back from the startup log of the container
     (`Sync mode:`). The memory cap and the cpuset are the cell's. A served store is not copied: its cells build and measure in one claim."""
@@ -1408,8 +1407,10 @@ class SurrealDBServer(SurrealDB, ServedEngine):
 
     def durability_readback(self):
         log = subprocess.run(["docker", "logs", self.name], capture_output=True, text=True)
-        m = re.search(r"Sync mode: ([^\r\n]+)", (log.stdout or "") + (log.stderr or ""))
-        return {"sync_mode": m.group(1).strip() if m else None, "via": "the startup log of the server (`Sync mode:`)"}
+        import surreal_common
+
+        mode, _interval = surreal_common.sync_readback((log.stdout or "") + (log.stderr or ""))  # 3.x and 4.x wording
+        return {"sync_mode": mode, "via": "the startup log of the server (`Sync mode:`)"}
 
     def open(self, existing=False):
         import surreal_common
@@ -1464,7 +1465,7 @@ class SurrealDBServer(SurrealDB, ServedEngine):
 
 
 class ArangoDB(ServedEngine):
-    """ArangoDB 3.12.14 served (the image has the one self-managed build, started with `--vector-index true`, the opt-in of the feature in 3.12): one collection, a
+    """ArangoDB 3.12.15 served (the image has the one self-managed build, started with `--vector-index true`, the opt-in of the feature in 3.12): one collection, a
     `vector` index (FAISS IVF, trained on the documents that are there, so it is created after the load), queried with `APPROX_NEAR_L2` or `APPROX_NEAR_COSINE`.
 
     The index has no HNSW graph: it needs `nLists` (the number of centroids), which has no default, so it is set by the rule `4 * sqrt(n)` of the dense lane

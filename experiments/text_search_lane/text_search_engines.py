@@ -252,7 +252,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
 
     # state ------------------------------------------------------------
     def _connect(self, path, ro=False):
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         self.sqlite3 = sqlite3
         if ro:
@@ -263,7 +263,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
         cx.execute(f"CREATE VIRTUAL TABLE fts USING {self.ANALYZER[self.config]['index']}")
 
     def open(self, store, run_dir, writable):
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         self.sqlite3 = sqlite3
         if self.fresh:
@@ -958,7 +958,7 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
 # server 9.5.4 by digest: the pin of the other lanes and of the durability audit (COMPARATORS.md); the same value as the document lanes' class
 ES_IMAGE = os.environ.get(
     "TEXTLANE_ES_IMAGE",
-    "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420",
+    "docker.elastic.co/elasticsearch/elasticsearch@sha256:ff159fe107068d95a96c377267b193194875e855fd488df289be80da1e8a2d3b",
 )
 ES_INDEX = "docs"
 ES_DATA = "/usr/share/elasticsearch/data"
@@ -1743,7 +1743,7 @@ class TextCrateDB(TextMixin, tc.CrateEngine):
 
 
 class TextSurreal(TextMixin, ts.SurrealEngine):
-    """SurrealDB (served): the pinned v3.2.6 image of the table lanes, the vendor's Python SDK over the WebSocket RPC, one schemaless table `docs` (record id = the document id, the id
+    """SurrealDB (served): the pinned v4.1.0 image of the table lanes, the vendor's Python SDK over the WebSocket RPC, one schemaless table `docs` (record id = the document id, the id
     again in `docid`), a `FULLTEXT` index on one field, searched with the matches operator `@0,OR@` or `@0,AND@` and ranked by `search::score(0)` (BM25, `BM25(1.2, 0.75)` set explicitly on
     the index, as for Elasticsearch). Aligned: `TOKENIZERS blank, punct` and the `lowercase` filter (letters and digits as tokens, no stop words, no stemming). Vendor: the same tokenizers
     with `lowercase` and `snowball(english)`, over `contents`, a field the engine computes (`DEFINE FIELD ... VALUE string::concat(title, ' ', text)`) because a full-text index takes one field.
@@ -2424,7 +2424,7 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
 
 
 class TextNeo4j(TextMixin, tl.Engine):
-    """Neo4j (served): the pinned 2026.10.2 community image of the graph lanes, the vendor's Python driver over Bolt, one node label `Doc` (`docid`, `share`, and the text properties), a
+    """Neo4j (served): the pinned 2026.11.0 community image of the graph lanes, the vendor's Python driver over Bolt, one node label `Doc` (`docid`, `share`, and the text properties), a
     Lucene fulltext index (`CREATE FULLTEXT INDEX ... FOR (d:Doc) ON EACH [...]`, `fulltext.eventually_consistent` false so a committed write is in the index at commit), searched with the
     procedure `db.index.fulltext.queryNodes` (a Lucene query string built from the binding: `a b` for OR, `+a +b` for AND, `"a b"` for a phrase, `abc*` for a prefix) and ranked by its score
     (Lucene's default similarity, BM25; the index definition has no k1 or b option, so none is claimed as set: `cap_bm25_params` tries the key and records the answer).
@@ -2766,7 +2766,7 @@ class TextNeo4j(TextMixin, tl.Engine):
 
 
 class TextArango(TextMixin, tar.ArangoEngine):
-    """ArangoDB 3.12.14 (served): the table lanes' pinned container and `python-arango` over HTTP, one collection `docs` in the database `textsearch`, searched through an `arangosearch` view with
+    """ArangoDB 3.12.15 (served): the table lanes' pinned container and `python-arango` over HTTP, one collection `docs` in the database `textsearch`, searched through an `arangosearch` view with
     a link on `docs`, in AQL (`SEARCH`, `ANALYZER`, `PHRASE`, `STARTS_WITH`), ranked by `BM25(d, 1.2, 0.75)` with k1 and b given in every query (ArangoSearch takes them per query, not in the view;
     https://docs.arango.ai/arangodb/3.12/aql/functions/arangosearch/#bm25). Aligned: the documented analyzers of the pinned version either keep ICU word segmentation (a decimal point or an underscore does not split
     a token) or break on one fixed delimiter, so the configuration is a named rewrite: the document carries the published `contents` and a second attribute `tokens`, the lane's own tokens

@@ -51,6 +51,7 @@ import key_value_data as data  # noqa: E402
 import key_value_durability as kd  # noqa: E402
 import table_engines as tl  # noqa: E402
 import humemdb_pin  # noqa: E402
+import surreal_common  # noqa: E402
 import table_engine_cratedb as tce  # noqa: E402
 
 BULK_BATCH = 5000
@@ -69,7 +70,7 @@ SYNC_NAMES = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}
 def sqlite_session(path, ro, durability=kd.DEFAULT_CLASS):
     """The session of one SQLite client (in the process that calls it). `synchronous` is a setting of the connection, so the client that commits sets it and reads it back: a
     client that did not get the class of its cell raises, and the run is an error row, never a number at another class."""
-    import sqlite3
+    import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
     cx = (
         sqlite3.connect(f"file:{path}?mode=ro", uri=True, isolation_level=None, check_same_thread=False, timeout=120)
@@ -246,7 +247,7 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
         self.path = None
 
     def _connect(self, path, ro=False):
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         cx = (
             sqlite3.connect(
@@ -260,7 +261,7 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
     INGEST_PATH = "executemany in batches of 5,000 inside one transaction (SQLite has no bulk loader in its Python client), `synchronous` of the class set explicitly"
 
     def load(self, data_dir, store):
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         spec = read_spec(data_dir)
         os.makedirs(store, exist_ok=True)
@@ -314,7 +315,7 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
             cx.close()
 
     def open(self, store, run_dir, writable):
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         self.sqlite3 = sqlite3
         src = os.path.join(store, self.FILE)
@@ -583,7 +584,7 @@ class KVRedis(tl.Engine):
     FORMS, SCAN_CELLS, STUB = {}, set(), False
     URL_ENV = "KV_REDIS_URL"
     IMAGE = os.environ.get(
-        "KV_REDIS_IMAGE", "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"
+        "KV_REDIS_IMAGE", "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177"
     )  # 8.12.0, the pin of COMPARATORS.md
 
     INGEST_PATH = "a pipeline of HSET and ZADD commands, 1,000 records per execute, into a flushed server"
@@ -1565,7 +1566,7 @@ class KVPostgres(KVMixin, tl.PostgresEngine):
 # ---------------------------------------------------------------- MongoDB (a container; the collection `usertable`, the key as `_id`)
 
 MONGO_IMAGE = os.environ.get(
-    "KV_MONGO_IMAGE", "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d"
+    "KV_MONGO_IMAGE", "mongo@sha256:d1abe5d5fdd87e8f4b69dc66cc7f969d56dc723de91cb17bb5a56ab428f06dd8"
 )  # mongo:9.0.8, the pin of COMPARATORS.md (the document lanes' pin)
 MONGO_DB = "kvbench"
 MONGO_JOURNAL_MS = 100
@@ -1634,7 +1635,7 @@ class MongoSession:
 
 
 class KVMongoDB(KVMixin, tl.Engine):
-    """MongoDB 9.0.8 in a container (`MONGO_IMAGE`, pinned by digest), a standalone `mongod` (a key-value lane needs no transaction, so no replica set and no oplog write), the collection `usertable`
+    """MongoDB 9.0.9 in a container (`MONGO_IMAGE`, pinned by digest), a standalone `mongod` (a key-value lane needs no transaction, so no replica set and no oplog write), the collection `usertable`
     with the key as `_id` and the ten fields as string fields, pymongo, one client per process. Load: `mongoimport`, the documented bulk loader of the pinned image. The class is
     the write concern of the collection handle (`{w: 1, j: false}` for `bounded`, `{w: 1, j: true}` for `strict`) with the journal interval fixed at 100 ms at the start of the
     server (design 6.6); both are read back, the write concern from the handle of the engine's client and of every session, the interval from `getParameter`. One container per run on
@@ -1909,8 +1910,8 @@ class KVMongoDB(KVMixin, tl.Engine):
 # ---------------------------------------------------------------- SurrealDB (a container; the schemaless table `usertable`, the key is the record id)
 
 SURREAL_IMAGE = os.environ.get(
-    "KV_SURREALDB_IMAGE", "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3"
-)  # v3.2.6, the document lanes' pin
+    "KV_SURREALDB_IMAGE", "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53"
+)  # v4.1.0, the document lanes' pin
 SURREAL_NS, SURREAL_DB = "bench", "kv"
 SURREAL_SYNC = {"bounded": "1s", "strict": "every"}  # the RocksDB path option `sync` of `surreal start` (design 6.6)
 SURREAL_NONROOT = "65532:65532"  # the user the image runs as; a new volume is owned by root
@@ -2023,7 +2024,7 @@ class SurrealSession:
 
 
 class KVSurrealDB(KVMixin, tl.Engine):
-    """SurrealDB v3.2.6 served from a container (`SURREAL_IMAGE`, pinned by digest, the document lanes' pin) on RocksDB, the schemaless table `usertable` with the key as the record id, the
+    """SurrealDB v4.1.0 served from a container (`SURREAL_IMAGE`, pinned by digest, the document lanes' pin) on RocksDB, the schemaless table `usertable` with the key as the record id, the
     ten fields as stored fields, SurrealQL over the WebSocket RPC, one connection per client process. Load: the bulk form of `INSERT INTO usertable $docs RETURN NONE`, 1,000 records per
     statement. The class is the RocksDB path option `sync` of `surreal start`: `1s` (a background flush of the write-ahead log every second) for `bounded`, `every` (a sync at every
     commit) for `strict`; both are read back from the server's startup log (`Sync mode: ...`, `Background write-ahead-log flushing: enabled (interval=...)`). One container per run on a
@@ -2247,10 +2248,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
         """Read back from the server's startup log, never assumed."""
         log = self._log()
         out = {}
-        m = re.search(r"Sync mode: ([^\r\n]+)", log)
-        out["sync_mode"] = m.group(1).strip() if m else None
-        m = re.search(r"Background write-ahead-log flushing: enabled \(interval=(\d+)ms\)", log)
-        out["wal_flush_interval_ms"] = int(m.group(1)) if m else None
+        out["sync_mode"], out["wal_flush_interval_ms"] = surreal_common.sync_readback(log)
         return out
 
     def expected_settings(self):
@@ -2278,8 +2276,8 @@ class KVSurrealDB(KVMixin, tl.Engine):
 # ---------------------------------------------------------------- ArangoDB (a container; the collection `usertable`, the key is `_key`)
 
 ARANGO_IMAGE = os.environ.get(
-    "KV_ARANGODB_IMAGE", "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899"
-)  # 3.12.14, the document lanes' pin
+    "KV_ARANGODB_IMAGE", "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975"
+)  # 3.12.15, the document lanes' pin
 ARANGO_PASSWORD = "dbbenchpass"  # the image's own ARANGO_ROOT_PASSWORD, as in every other ArangoDB arm of the harness
 ARANGO_DB = "kvbench"
 ARANGO_SYNC = {"bounded": False, "strict": True}  # `waitForSync` of the collection (design 6.6)
@@ -2520,7 +2518,7 @@ class ArangoSession:
 
 
 class KVArangoDB(KVMixin, tl.Engine):
-    """ArangoDB 3.12.14 in a container (`ARANGO_IMAGE`, pinned by digest, the document lanes' pin), the collection `usertable` with the key as `_key` and the ten fields as string attributes,
+    """ArangoDB 3.12.15 in a container (`ARANGO_IMAGE`, pinned by digest, the document lanes' pin), the collection `usertable` with the key as `_key` and the ten fields as string attributes,
     python-arango (an HTTP client), one client per process. Load: the server's import endpoint (`POST /_api/import`, the one `arangoimport` uses) through `import_bulk`, batches of 5,000 records,
     `waitForSync=false`, no index but the primary one. The class is the `waitForSync` property of the collection (`false` for `bounded`, `true` for `strict`) with `rocksdb.sync-interval` at its default
     of 100 ms; the property is read back from the server by the engine and by every client, the interval from `/_admin/options`. One container per run on a clone of the loaded volume, the memory

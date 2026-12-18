@@ -69,7 +69,7 @@ def _prepare(cls, monkeypatch, tmp_path):
 
     part = pd.DataFrame({"p_partkey": [1, 2, 3, 4], "p_retailprice": [1.0, 2.0, 3.0, 4.0]})
     if cls is T.SQLiteTPC:
-        import sqlite3
+        import sqlean as sqlite3  # the SQLite arms run sqlean, sqlite_pin.py
 
         real = sqlite3.connect
         monkeypatch.setattr(sqlite3, "connect", lambda _p, *a, **k: real(str(tmp_path / "t.db"), *a, **k))

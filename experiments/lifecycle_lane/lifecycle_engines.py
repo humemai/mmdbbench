@@ -35,6 +35,7 @@ if EXPERIMENTS not in sys.path:
     sys.path.insert(0, EXPERIMENTS)
 from hostjob import cell_cores  # noqa: E402
 import humemdb_pin  # noqa: E402
+import surreal_common  # noqa: E402
 
 # ---------------------------------------------------------------- design 6.6: the durability settings of the engines of the lifecycle lane
 
@@ -549,7 +550,7 @@ class SQLiteLife(LifeEngine):
         return {"journal_mode": "wal", "synchronous": SYNCHRONOUS[require_class(durability)]}
 
     def _connect(self):
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         cx = sqlite3.connect(os.path.join(self.path, self.FILE), isolation_level=None, timeout=60)
         cx.execute("PRAGMA journal_mode=WAL")
@@ -578,7 +579,10 @@ class SQLiteLife(LifeEngine):
             self.cx.execute(
                 "SELECT count(*) FROM cases"
             ).fetchone()  # the first answer needs the schema and the log replayed
-        return {"version": "sqlite " + __import__("sqlite3").sqlite_version, "settings": self.settings()}
+        return {
+            "version": "sqlite " + self.cx.execute("SELECT sqlite_version()").fetchone()[0],
+            "settings": self.settings(),
+        }
 
     def settings(self):
         sync = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}[self.cx.execute("PRAGMA synchronous").fetchone()[0]]
@@ -1184,9 +1188,9 @@ class TornDouble(SQLiteLife):
         super().apply(op, payload)
 
 
-# the image of the key-value and vector lanes (experiments/COMPARATORS.md: Redis 8.12.0, by digest)
+# the image of the key-value and vector lanes (experiments/COMPARATORS.md: Redis 8.12.2, by digest)
 REDIS_IMAGE = os.environ.get(
-    "LIFELANE_REDIS_IMAGE", "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"
+    "LIFELANE_REDIS_IMAGE", "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177"
 )
 
 
@@ -1375,9 +1379,9 @@ class RedisLife(ServedLife):
                 self.cx = None
 
 
-# the image of the document lanes (experiments/COMPARATORS.md: MongoDB 9.0.8, by digest)
+# the image of the document lanes (experiments/COMPARATORS.md: MongoDB 9.0.9, by digest)
 MONGO_IMAGE = os.environ.get(
-    "LIFELANE_MONGO_IMAGE", "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d"
+    "LIFELANE_MONGO_IMAGE", "mongo@sha256:d1abe5d5fdd87e8f4b69dc66cc7f969d56dc723de91cb17bb5a56ab428f06dd8"
 )
 
 
@@ -1583,8 +1587,8 @@ class MongoLife(ServedLife):
 
 SURREAL_IMAGE = os.environ.get(
     "LIFELANE_SURREAL_IMAGE",
-    "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",
-)  # v3.2.6, the pin of COMPARATORS.md
+    "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",
+)  # v4.1.0, the pin of COMPARATORS.md
 SURREAL_NS = SURREAL_DB = "lifelane"
 SURREAL_DOCS = "https://surrealdb.com/docs/surrealql/statements"
 
@@ -1763,7 +1767,7 @@ class SurrealEmbeddedLife(_SurrealOps, LifeEngine):
 
 
 class SurrealServedLife(_SurrealOps, ServedLife):
-    """SurrealDB served: `surreal start` in a container (v3.2.6 by digest) on RocksDB in the bind-mounted data directory, with the path option `sync` set explicitly: `1s` at `bounded`
+    """SurrealDB served: `surreal start` in a container (v4.1.0 by digest) on RocksDB in the bind-mounted data directory, with the path option `sync` set explicitly: `1s` at `bounded`
     (a background flush of the write-ahead log every second, the window of 6.6), `every` at `strict`. Both are read back from the server's startup log (`Sync mode: ...` and
     `Background write-ahead-log flushing: enabled (interval=...)`), the last one of the container (a restart after a kill logs them again). The client is the SDK over WebSocket."""
 
@@ -1848,22 +1852,17 @@ class SurrealServedLife(_SurrealOps, ServedLife):
         return re.sub(r"\x1b\[[0-9;]*m", "", r.stdout + r.stderr)
 
     def settings(self):
-        import re
 
         log = self._log()
-        modes = re.findall(r"Sync mode: ([^\r\n]+)", log)
-        ints = re.findall(r"Background write-ahead-log flushing: enabled \(interval=(\d+)ms\)", log)
-        return {
-            "sync_mode": modes[-1].strip() if modes else None,
-            "wal_flush_interval_ms": int(ints[-1]) if ints and self.durability == "bounded" else None,
-        }
+        mode, interval = surreal_common.sync_readback(log)
+        return {"sync_mode": mode, "wal_flush_interval_ms": interval if self.durability == "bounded" else None}
 
 
 # ---------------------------------------------------------------- Neo4j and Memgraph (Bolt, openCypher)
 
 NEO4J_IMAGE = os.environ.get(
-    "LIFELANE_NEO4J_IMAGE", "neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854"
-)  # 2026.10.2 community, the pin of COMPARATORS.md
+    "LIFELANE_NEO4J_IMAGE", "neo4j@sha256:1d3f7f7ac5e7786b674675fbc2868fab48c0468aa6a09c7f2948c99ea9c36699"
+)  # 2026.11.0 community, the pin of COMPARATORS.md
 NEO4J_DOCS = "https://neo4j.com/docs/operations-manual/2026.10/"
 MEMGRAPH_IMAGE = os.environ.get(
     "LIFELANE_MEMGRAPH_IMAGE",
@@ -2039,7 +2038,7 @@ class _BoltOps(_Probed):
 
 
 class Neo4jLife(_BoltOps, ServedLife):
-    """Neo4j 2026.10.2 community in a container (the digest of COMPARATORS.md), the data directory bind-mounted at `/data`, the client the `neo4j` driver over Bolt. No relaxed setting exists
+    """Neo4j 2026.11.0 community in a container (the digest of COMPARATORS.md), the data directory bind-mounted at `/data`, the client the `neo4j` driver over Bolt. No relaxed setting exists
     (design 6.6: it commits with a forced write of the transaction log), so the class is flagged `stricter than the class`: the lane runs the one `bounded` cell and no `strict` twin. What the
     class reads back is the durability settings that `SHOW SETTINGS` lists (names with tx_log, checkpoint, sync or flush), so that the row shows what the server ran with. The forms of
     maintenance and of the native check are probed on the pinned version when the class opens."""
@@ -2248,14 +2247,14 @@ class MemgraphLife(_BoltOps, ServedLife):
 # ---------------------------------------------------------------- ArangoDB
 
 ARANGO_IMAGE = os.environ.get(
-    "LIFELANE_ARANGODB_IMAGE", "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899"
-)  # 3.12.14, the pin of COMPARATORS.md
+    "LIFELANE_ARANGODB_IMAGE", "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975"
+)  # 3.12.15, the pin of COMPARATORS.md
 ARANGO_DOCS = "https://docs.arangodb.com/3.12/"
 ARANGO_PASSWORD = ""  # the image's own `ARANGO_NO_AUTH=1`: its root-password initialisation does not finish under the harness user (the container sat in "Initializing root user"), and the port is bound to 127.0.0.1
 
 
 class ArangoLife(ServedLife):
-    """ArangoDB 3.12.14 in a container (the digest of COMPARATORS.md, RocksDB storage) on the bind-mounted `/var/lib/arangodb3`, the client python-arango over HTTP. The class is the `waitForSync`
+    """ArangoDB 3.12.15 in a container (the digest of COMPARATORS.md, RocksDB storage) on the bind-mounted `/var/lib/arangodb3`, the client python-arango over HTTP. The class is the `waitForSync`
     property of the two collections: `false` at `bounded` (the server's default, set explicitly when the collection is created, with `rocksdb.sync-interval` at its default of 100 ms, the window
     of 6.6) and `true` at `strict`; both are read back from the collection properties and from `/_admin/options`. One write transaction is one stream transaction over the two collections
     (`begin_transaction`, one AQL statement of the operation, the two ledger moves, `commit_transaction`). A case is a document `cases/<id>` with persistent indexes on the court and the date;
@@ -3038,13 +3037,13 @@ class ArcadeLife(ServedLife):
 
 
 QDRANT_IMAGE = os.environ.get(
-    "LIFELANE_QDRANT_IMAGE", "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386"
+    "LIFELANE_QDRANT_IMAGE", "qdrant/qdrant@sha256:4868e8a12c0bd99dff4bf3f532ae52b5137f9a905901f50b5de15b3b9c8cfa82"
 )  # v1.20.2, the pin of COMPARATORS.md
 QDRANT_DOCS = "https://qdrant.tech/documentation/"
 
 
 class QdrantLife(ServedLife):
-    """Qdrant v1.20.2 in a container (the digest of COMPARATORS.md) on the bind-mounted `/qdrant/storage`, `qdrant-client` 1.20.0 over REST on 6333. A record is one point of the collection `cases`
+    """Qdrant v1.20.4 in a container (the digest of COMPARATORS.md) on the bind-mounted `/qdrant/storage`, `qdrant-client` 1.20.0 over REST on 6333. A record is one point of the collection `cases`
     (the vector of the lane, the four attributes and the version as payload, the id as the point id) with a payload index on each secondary attribute (`court_type`, `court_full_name`, `date_filed`).
     Every write is `wait=true`: the call returns when the operation is in the write-ahead log and applied. There is no relaxed setting (6.6: about one sync per upsert, flagged `stricter than the class`),
     so the class has the one setting of `bounded` and `strict` alike, set when the collections are created and read back from `GET /collections/c`: `wal_config.wal_capacity_mb`,
@@ -3725,7 +3724,7 @@ class ChromaLife(LifeEngine):
         return {"version": "chromadb " + chromadb.__version__, "settings": self.settings(), "transaction": NO_TXN_NOTE}
 
     def settings(self):
-        import sqlite3
+        import sqlite3  # reads Chroma's own file, a dropped arm: the stock module
         import chromadb
 
         cx = sqlite3.connect(f"file:{os.path.join(self.path, 'chroma.sqlite3')}?mode=ro", uri=True, timeout=30)

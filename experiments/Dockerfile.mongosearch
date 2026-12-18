@@ -1,5 +1,5 @@
-# MongoDB Community 9.0.8 + MongoDB Search (mongot) Community 1.79.1 in one
-# container (moved from 9.0.4 + 1.70.5 on 2026-11-25, humemai/mmdbbench#114 and #175; the old pair stays
+# MongoDB Community 9.0.9 + MongoDB Search (mongot) Community 1.80.0 in one
+# container (moved from 9.0.8 + 1.79.1 on 2026-12-18, humemai/mmdbbench#796; from 9.0.4 + 1.70.5 on 2026-11-25, humemai/mmdbbench#114 and #175; the old pair stays
 # recorded in COMPARATORS.md, "Pins moved for the 26.12.1 small pass"): the self-hosted, generally available way to run $vectorSearch.
 #
 # THE OCTOBER HOLD AT mongod 8.2.12 / mongot 1.70.4 WAS LIFTED ON 2026-10-23.
@@ -45,8 +45,8 @@
 # document rows come from one engine build rather than two.
 #
 # Built as dbbench:mongo-search by build_images.sh.
-FROM mongodb/mongodb-community-search@sha256:4512001a59ea05f7ee79dc1d6a86ad677d92d739617d2193568ed354f01e611e AS mongot
-FROM mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d
+FROM mongodb/mongodb-community-search@sha256:4eab2db5e2516124ca1a0d7cd28cc7061ac331e05f352a9e99f943c0baba8812 AS mongot
+FROM mongo@sha256:d1abe5d5fdd87e8f4b69dc66cc7f969d56dc723de91cb17bb5a56ab428f06dd8
 # mongot bundles its own jlink'd JDK under bin/jdk, so the whole directory is
 # self-contained and nothing has to be installed into the mongod image.
 COPY --from=mongot /mongot-community /mongot-community

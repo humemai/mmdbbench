@@ -159,7 +159,7 @@ class SQLiteOA(OAEngine):
         return self.ddl[kind]
 
     def load(self, tables_dir, store):
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, "oa.sqlite")

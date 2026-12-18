@@ -3,7 +3,7 @@ the Python client `elasticsearch` over HTTP. Registered in `document_engines.py`
 
 What the class does, and why (the same text is in COMPARATORS.md, "Elasticsearch in the document lanes"):
 
-  image       the pinned image `docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff4...` (server 9.5.4, the pin of the other lanes and of the durability audit),
+  image       the pinned image `docker.elastic.co/elasticsearch/elasticsearch@sha256:ff159fe1...` (server 9.6.0, the pin of the other lanes and of the durability audit),
               single node (`discovery.type=single-node`), `xpack.security.enabled=false` and the GeoIP downloader off (harness plumbing, as in PROTOCOL.md section 7).
   memory      `--memory` = `--memory-swap` = the cell's cap; the JVM heap is the vendor's rule (`vendor_memory.elasticsearch_heap`): half the cap, below 26 GiB,
               `-Xms` = `-Xmx`. The rest of the cap is the file-system cache, as Elastic documents it. The cpuset is the cell's.
@@ -58,7 +58,7 @@ import vendor_memory  # noqa: E402
 # server 9.5.4 by digest, the pin of the sparse and dense lanes and of the durability audit (`durability_audit/engines.py`, COMPARATORS.md)
 ES_IMAGE = os.environ.get(
     "DOCLANES_ES_IMAGE",
-    "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420",
+    "docker.elastic.co/elasticsearch/elasticsearch@sha256:ff159fe107068d95a96c377267b193194875e855fd488df289be80da1e8a2d3b",
 )
 INDEX = "works"
 DATA_PATH = "/usr/share/elasticsearch/data"

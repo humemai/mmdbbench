@@ -260,7 +260,7 @@ class TsSQLite(TsKeyedLayout, TsBase, tl.SQLiteEngine):
         if not self.fresh:
             super().open(store, run_dir, writable)
         else:
-            import sqlite3
+            import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
             os.makedirs(run_dir, exist_ok=True)
             self.sqlite3 = sqlite3
@@ -288,7 +288,7 @@ class TsSQLite(TsKeyedLayout, TsBase, tl.SQLiteEngine):
         return {"path": self.BULK_PATH, "batches": 1, "index_build_s": time.perf_counter() - t0}
 
     def load(self, data_dir, store):
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, self.FILE)
@@ -536,7 +536,7 @@ class TsPostgres(TsBase, tl.PostgresEngine):
 
 TIMESCALE_IMAGE = os.environ.get(
     "TSLANE_TIMESCALE_IMAGE",
-    "timescale/timescaledb@sha256:26e20a5e5a7ab6bec7ff217a52ffe21c9f4799603816718b2a573e7be839d8b4",
+    "timescale/timescaledb@sha256:af11314fa86e7b62287441aea87c24411999562c09126c90781104f57609b5de",
 )  # 2.31.0-pg18, the pin of COMPARATORS.md
 HYPERTABLE_CHUNK_S = 43200  # 12 hours in epoch seconds, the chunk interval of TSBS's own TimescaleDB loader (`-chunk-time 12h`); `time` is a BIGINT of epoch seconds here
 
@@ -1459,7 +1459,7 @@ class TsSurrealEmbedded(SurrealTsMixin, TsBase, tl.Engine):
 
 
 class TsSurrealServer(SurrealTsMixin, TsBase, tse.SurrealEngine):
-    """SurrealDB served: the table lanes' container (`tse.SURREAL_IMAGE`, v3.2.6 pinned by digest) and client (the SDK over the WebSocket RPC, `surreal_common.served_client`), on RocksDB. The
+    """SurrealDB served: the table lanes' container (`tse.SURREAL_IMAGE`, v4.1.0 pinned by digest) and client (the SDK over the WebSocket RPC, `surreal_common.served_client`), on RocksDB. The
     same SCHEMALESS tables, bulk path and SurrealQL as the embedded class; the two indexes are built after the load with `DEFINE INDEX ... CONCURRENTLY` and polled until `ready`, inside the
     clock. The class is the RocksDB path option of `surreal start` (`sync=1s` at `bounded`, `sync=every` at `strict`, design 6.6), read back from the server's startup log. The container's
     database is the table lanes' (`bench`, `tpch`): a name only."""

@@ -11,7 +11,7 @@ operation of the session is the cold number; the row records `oltp_warmup` and s
 """
 
 import json
-import sqlite3
+import sqlean as sqlite3  # the SQLite arms run sqlean, sqlite_pin.py
 import sys
 from pathlib import Path
 

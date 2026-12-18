@@ -66,10 +66,10 @@ import document_engines as de  # noqa: E402
 import table_engines as tl  # noqa: E402
 import surreal_common  # noqa: E402
 
-# surrealdb/surrealdb v3.2.6 by digest (the tag can move, the digest cannot): the pin of every served SurrealDB arm of the repository (`runner.BACKENDS`, COMPARATORS.md).
+# surrealdb/surrealdb v4.1.0 by digest (the tag can move, the digest cannot): the pin of every served SurrealDB arm of the repository (`runner.BACKENDS`, COMPARATORS.md).
 IMAGE = os.environ.get(
     "DOCLANES_SURREALDB_IMAGE",
-    "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",
+    "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",
 )
 NS, DBNAME = "bench", "docs"
 LOAD_BATCH = 1000
@@ -373,14 +373,11 @@ class DocSurreal(de.DocBase, tl.Engine):
     def settings(self):
         log = self._log()
         out = {}
-        m = re.search(r"Sync mode: ([^\r\n]+)", log)
-        out["sync_mode"] = m.group(1).strip() if m else None
-        m = re.search(r"Background write-ahead-log flushing: enabled \(interval=(\d+)ms\)", log)
-        out["wal_flush_interval_ms"] = int(m.group(1)) if m else None
+        out["sync_mode"], out["wal_flush_interval_ms"] = surreal_common.sync_readback(log)
         for key, pat in (
             ("memory_limit_bytes", r"total memory limit: (\d+)"),
-            ("block_cache_bytes", r"Memory manager: block cache size: (\d+)"),
-            ("write_buffer_bytes", r"write buffer size: (\d+)"),
+            ("block_cache_bytes", r"(?:Memory manager: block cache size|Setting block cache capacity): (\d+)"),
+            ("write_buffer_bytes", r"(?:write buffer size|Setting max memtable size): (\d+)"),
         ):
             m = re.search(pat, log)
             out[key] = int(m.group(1)) if m else None

@@ -1060,7 +1060,7 @@ class SQLiteTS:
     name = "sqlite"
 
     def connect(self):
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         self._sqlite3 = sqlite3
         self.cx = sqlite3.connect(bench_common.workdir_path("l4_sqlite.db"))

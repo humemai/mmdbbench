@@ -1,7 +1,7 @@
 """MongoDB in the cross-model lane: the engine class `CmMongo` (backend `mongodb`; registered by `cross_model_engines.py`, which imports this file at its end), humemai/mmdbbench#335.
 
 What runs
-  `dbbench:mongo-search` (`Dockerfile.mongosearch`: mongod 9.0.8 and mongot 1.79.1, both by digest; the adapter smoke builds it), one replica set of one member with access control on (what `mongot` needs, and what
+  `dbbench:mongo-search` (`Dockerfile.mongosearch`: mongod 9.0.9 and mongot 1.80.0, both by digest; the adapter smoke builds it), one replica set of one member with access control on (what `mongot` needs, and what
   the multi-document transactions of the lane need), client `pymongo`. One container per run on clones of the two volumes of the loaded store (`/data/db` and `/mongot-state`, `mongo_search_common.py`).
 
 The corpus in MongoDB's own form

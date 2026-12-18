@@ -16,7 +16,7 @@ cd "$(dirname "$0")"
 # while the other three carried 3.0.6. They convert every vector and every
 # result set, so they are part of the instrument. Pinned at what the October
 # images on mini and the laptop resolved (2026-09-19); move them deliberately.
-HARNESS_PKGS="numpy==2.5.3 pandas==3.0.6 pyarrow==25.0.1"
+HARNESS_PKGS="numpy==2.5.5 pandas==3.1.2 pyarrow==26.0.1"  # moved 2026-12-18 (#796): the 4,510 harness tests and every adapter smoke pass on them; before: numpy 2.5.3, pandas 3.0.6, pyarrow 25.0.1
 # NO SILENT PYPI FALLBACK (2026-10-22). The engine under test is always a named wheel: the `arcadedb` image takes it from
 # ARCADEDB_WHEEL and nothing else, because the old default here (`arcadedb-embedded==26.8.1` from PyPI) was a stale pin that
 # a build with the variable forgotten would have baked in without a word, two ArcadeDB versions on one table (F5). The
@@ -99,14 +99,14 @@ declare -A PKGS=(
   # python-arango 8.3.6 to 8.3.7, redis 8.1.0 to 8.2.0. Each is the latest on PyPI and supports Python 3.12; the readings and every client that STAYS
   # behind its latest (with its exception line) are in COMPARATORS.md, "Client packages", and comparator_constraints.json. The image is rebuilt anyway
   # (ladybug 0.22.3), so this is the one rebuild in which they move.
-  [client]="requests==2.34.2 psycopg[binary]==3.3.9 $HARNESS_PKGS surrealdb[embedded]==3.0.0 qdrant-client==1.20.0 pymilvus[bulk_writer]==3.0.2 minio==7.2.20 azure-storage-blob==12.31.0 ml-dtypes==0.6.0 elasticsearch==9.5.1 neo4j==6.4.1 ladybug==0.23.1 pymongo==4.20.1 python-arango==8.3.7 falkordb==1.7.1 redis==8.2.0 neo4j-rust-ext==6.4.1.0 pgvector==0.5.1 arcadedb-driver==0.2.0"
+  [client]="requests==2.34.2 psycopg[binary]==3.3.10 $HARNESS_PKGS surrealdb[embedded]==3.0.0 qdrant-client==1.20.1 pymilvus[bulk_writer]==3.0.2 minio==7.2.20 azure-storage-blob==12.31.0 ml-dtypes==0.6.0 elasticsearch==9.6.2 neo4j==6.4.1 ladybug==0.23.1 pymongo==4.20.3 python-arango==8.3.8 falkordb==1.7.1 redis==8.2.1 neo4j-rust-ext==6.4.1.0 pgvector==0.5.1 arcadedb-driver==0.2.0 sqlean.py==3.54.1.0"
   # arcadedb-driver==0.2.0 on the client line stays 0.2.0 ON PURPOSE (DECISIONS #259 (2)): this line is the build arg of dbbench:client, the
   # image every comparator's measured rows ran on, and any edit to it rebuilds that image under a new digest. The served ArcadeDB arms run on
   # the `client-arcadedb` layer below (ARCADEDB_DRIVER_PKGS, lean_http.OFFICIAL_PIN = 0.4.0), not on this driver.
   # ladybug==0.23.1 is the SAME pin as the client line above, here for the composed embedded cross-model arm
   # (composed_embedded_sqlite_lance_ladybug, 2026-10-25): SQLite + LanceDB + LadybugDB must import in ONE process, and
   # lancedb lives in this image. No new version: the dense lane's arms import none of it.
-  [dense]="chromadb==1.5.9 lancedb==0.39.0 sqlite-vec==0.1.9 duckdb==2.0.1 ladybug==0.23.1 $HARNESS_PKGS"
+  [dense]="chromadb==1.5.9 lancedb==0.39.0 sqlite-vec==0.1.9 duckdb==2.0.1 ladybug==0.23.1 sqlean.py==3.54.1.0 $HARNESS_PKGS"
 )
 # RUNTIME EXTENSIONS ARE PINNED BY SHA256 AND INSTALLED AT IMAGE BUILD TIME (2026-10-25). The client image's LadybugDB arms
 # (ladybug_e2, ladybug_dense, ladybug_lifecycle) used to run `INSTALL vector` in every cell, which downloads the binary from

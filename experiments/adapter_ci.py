@@ -32,9 +32,10 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import humemdb_pin  # noqa: E402
 import arcadedb_build  # noqa: E402  (the pins of the four ArcadeDB versions)
+import sqlite_pin  # noqa: E402
 
 REDIS_IMAGE = (
-    "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"  # 8.12.0, the pin of COMPARATORS.md
+    "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177"  # 8.12.0, the pin of COMPARATORS.md
 )
 REFERENCE = ("sqlite", "duckdb")
 OK_OUTCOMES = ("answered", "rewrite")
@@ -53,11 +54,12 @@ LANES = {
         "registry": "document_engines",
         "deps": [
             "duckdb==2.0.1",
-            "psycopg[binary]==3.3.9",
+            sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
+            "psycopg[binary]==3.3.10",
             "python-arango==8.3.8",
             "surrealdb[embedded]==3.0.0",
-            "pymongo==4.20.2",
-            "elasticsearch==9.5.1",
+            "pymongo==4.20.3",
+            "elasticsearch==9.6.2",
             "crate==2.4.0",
         ],
     },
@@ -67,10 +69,11 @@ LANES = {
         "registry": "key_value_engines",
         "deps": [
             "duckdb==2.0.1",
-            "redis==8.2.0",
+            sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
+            "redis==8.2.1",
             "requests",
-            "psycopg[binary]==3.3.9",
-            "pymongo==4.20.2",
+            "psycopg[binary]==3.3.10",
+            "pymongo==4.20.3",
             "surrealdb[embedded]==3.0.0",
             "python-arango==8.3.8",
             "crate==2.4.0",
@@ -83,9 +86,10 @@ LANES = {
         "registry": "table_engines",
         "deps": [
             "duckdb==2.0.1",
-            "psycopg[binary]==3.3.9",
+            sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
+            "psycopg[binary]==3.3.10",
             "crate==2.4.0",
-            "pymongo==4.20.2",
+            "pymongo==4.20.3",
             "python-arango==8.3.8",
             "surrealdb[embedded]==3.0.0",
         ],
@@ -96,13 +100,14 @@ LANES = {
         "registry": "text_search_engines",
         "deps": [
             "duckdb==2.0.1",
-            "psycopg[binary]==3.3.9",
-            "elasticsearch==9.5.1",
+            sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
+            "psycopg[binary]==3.3.10",
+            "elasticsearch==9.6.2",
             "crate==2.4.0",
             "surrealdb[embedded]==3.0.0",
             "neo4j==6.4.1",
             "python-arango==8.3.8",
-            "pymongo==4.20.2",
+            "pymongo==4.20.3",
             "numpy",
         ],
     },
@@ -113,12 +118,13 @@ LANES = {
         "registry": "time_series_engines",
         "deps": [
             "duckdb==2.0.1",
-            "psycopg[binary]==3.3.9",
+            sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
+            "psycopg[binary]==3.3.10",
             "crate==2.4.0",
             "surrealdb[embedded]==3.0.0",
             "python-arango==8.3.8",
-            "pymongo==4.20.2",
-            "redis==8.2.0",
+            "pymongo==4.20.3",
+            "redis==8.2.1",
         ],
     },
     # the data is the stand-in of cross_model_data.py (the Caselaw and CourtListener join is not built; the data root says `standin` and no row of a figure comes from it)
@@ -128,12 +134,13 @@ LANES = {
         "registry": "cross_model_engines",
         "deps": [
             "duckdb==2.0.1",
-            "psycopg[binary]==3.3.9",
+            sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
+            "psycopg[binary]==3.3.10",
             "python-arango==8.3.8",
             "surrealdb[embedded]==3.0.0",
-            "qdrant-client==1.20.0",
+            "qdrant-client==1.20.1",
             "neo4j==6.4.1",
-            "pymongo==4.20.2",
+            "pymongo==4.20.3",
             "lancedb==0.39.0",
             "ladybug==0.23.1",
             "pyarrow",
@@ -146,12 +153,13 @@ LANES = {
         "registry": "graph_engines",
         "deps": [
             "duckdb==2.0.1",
+            sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
             "neo4j==6.4.1",
             "python-arango==8.3.8",
             "ladybug==0.23.1",
             "surrealdb[embedded]==3.0.0",
-            "pymongo==4.20.2",
-            "psycopg[binary]==3.3.9",
+            "pymongo==4.20.3",
+            "psycopg[binary]==3.3.10",
         ],
     },
     # the lifecycle lane runs its own `smoke` command (every cell once per engine and class on the tiny `smoke` stand-in schedules, no timing is judged); a served engine is killed by
@@ -163,14 +171,15 @@ LANES = {
         "deps": [
             "numpy",
             "duckdb==2.0.1",
-            "psycopg[binary]==3.3.9",
-            "redis==8.2.0",
-            "pymongo==4.20.2",
+            sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
+            "psycopg[binary]==3.3.10",
+            "redis==8.2.1",
+            "pymongo==4.20.3",
             "surrealdb[embedded]==3.0.0",
             "neo4j==6.4.1",
             "python-arango==8.3.8",
             "crate==2.4.0",
-            "qdrant-client==1.20.0",
+            "qdrant-client==1.20.1",
             "lancedb==0.39.0",
             "pyarrow",
             "ladybug==0.23.1",
@@ -220,30 +229,30 @@ VECTOR_ARMS = {
     "surrealdb": {"deps": ["numpy", "surrealdb[embedded]==3.0.0"], "image": ""},  # embedded: SurrealKV on disk, HNSW
     "surrealdb_server": {
         "deps": ["numpy", "surrealdb[embedded]==3.0.0"],
-        "image": "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",
-    },  # the pinned v3.2.6 image, RocksDB in the container, HNSW
+        "image": "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",
+    },  # the pinned v4.1.0 image, SurrealKV in the container, HNSW
     "pgvector": {
         "deps": ["numpy", "psycopg[binary]", "pgvector"],
-        "image": "pgvector/pgvector@sha256:9fd1e61398799f1d6b64a852bce2bb59863c0ebbcd96178e20c7b10059e9ea5e",
+        "image": "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40",
     },
-    "redis": {"deps": ["numpy", "redis==8.2.0"], "image": REDIS_IMAGE},
+    "redis": {"deps": ["numpy", "redis==8.2.1"], "image": REDIS_IMAGE},
     # an image that is built from a Dockerfile of this repository (both digests it starts from are pinned in the file) and not pulled: tag and file
     "mongodb": {
-        "deps": ["numpy", "pymongo==4.20.2"],
+        "deps": ["numpy", "pymongo==4.20.3"],
         "image": "",
         "build": ("dbbench:mongo-search", "experiments/Dockerfile.mongosearch"),
     },
     "arangodb": {
         "deps": ["numpy", "python-arango==8.3.8"],
-        "image": "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899",
+        "image": "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975",
     },
     "ladybugdb": {
         "deps": ["numpy", "pyarrow", "ladybug==0.23.1"],
         "image": "",
     },  # embedded: the job downloads the official `vector` extension at connect
     "qdrant": {
-        "deps": ["numpy", "qdrant-client==1.20.0"],
-        "image": "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386",
+        "deps": ["numpy", "qdrant-client==1.20.1"],
+        "image": "qdrant/qdrant@sha256:4868e8a12c0bd99dff4bf3f532ae52b5137f9a905901f50b5de15b3b9c8cfa82",
     },
 }
 VECTOR_DATASETS = {

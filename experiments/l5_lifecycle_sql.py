@@ -91,7 +91,7 @@ class SQLiteEngine(Engine):
     durability = bench_common.DURABILITY_SQLITE
 
     def connect(self):
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         cx = sqlite3.connect(self.db_path, isolation_level=None)
         cx.execute("PRAGMA journal_mode=WAL")
@@ -99,7 +99,7 @@ class SQLiteEngine(Engine):
         return cx
 
     def version(self):
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         return f"sqlite {sqlite3.sqlite_version}"
 
@@ -379,7 +379,7 @@ def measure_stale(eng, situation, mode):
 def _cold_process(eng, situation):
     """Interpreter start, package import, first open, close, in a FRESH process (L.main's span)."""
     if eng.name == "sqlite":
-        imp, opn = "import sqlite3", f"cx = sqlite3.connect({eng.db_path!r})"
+        imp, opn = "import sqlean as sqlite3", f"cx = sqlite3.connect({eng.db_path!r})"
     else:
         imp = "import duckdb"
         ext = {

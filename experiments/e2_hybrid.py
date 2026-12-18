@@ -2408,7 +2408,7 @@ class ComposedEmbeddedE2:
     def __init__(self):
         import importlib.metadata as md
         import shutil
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
         import lancedb
         import ladybug
         from l2_graph import _ladybug_fit

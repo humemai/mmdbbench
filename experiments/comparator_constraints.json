@@ -173,36 +173,12 @@
   ],
   "exceptions": [
     {
-      "backend": "pgvector (pgvector_dense, pgvector_sparse, cross-model PostgreSQL arm)",
-      "pinned": "0.8.7 (on PostgreSQL 19)",
-      "latest_release": "1.0.0 (2026-12-08)",
-      "reason": "1.0.0 is a major release of the extension and its notes were not read in the move to PostgreSQL 19 (humemai/mmdbbench#636), which changed the PostgreSQL major and nothing else; the pgvector rows of the 26.12.1 pass are measured on 0.8.7, so a move of the extension is a measurement of its own. The AGE image keeps 0.8.7-pg18 as its base",
-      "date": "2026-12-13",
-      "decided_by": "proposed in humemai/mmdbbench#641, to be confirmed by the owner at review"
-    },
-    {
       "backend": "PostgreSQL + Apache AGE (pgage_graph, pg_age_e2)",
       "pinned": "18.7 (pgvector 0.8.7-pg18 base, AGE 1.8.0)",
-      "latest_release": "19.0 (2026-11-19)",
+      "latest_release": "19.0 (2026-11-19); the AGE base image pgvector/pgvector 0.8.7-pg18 stays at 0.8.7 because only the -pg18 tags fit (pgvector 1.0.0 is the latest release of the extension, and the vector lane runs it on PostgreSQL 19)",
       "reason": "Apache AGE supports PostgreSQL up to 18 and has no PostgreSQL 19 release, and it is packaged per major (postgresql-18-age), so the AGE image alone stays on 18.7 until PGDG carries a PostgreSQL 19 build. Plain PostgreSQL (postgres, postgres_tuned, postgres_ts) and pgvector run on 19.0. The PostgreSQL version is written on every row",
       "date": "2026-12-12",
       "decided_by": "the owner, 2026-12-12: drop the rule that the PostgreSQL arms move as one major (humemai/mmdbbench#103d)"
-    },
-    {
-      "backend": "SurrealDB server (surrealdb_graph_server, _tpc_server, _e2_server)",
-      "pinned": "v3.2.6",
-      "latest_release": "v4.0.2 (2026-12-04); v4.0.1 (2026-11-09); v3.3.5 (2026-10-29)",
-      "reason": "v3.3.4 left a deleted graph row and its edge behind in 6 of 12 runs against 0 of 12 on v3.2.4 (humemai/arcadedb-embedded-python#483); v3.3.5, v4.0.1 and v4.0.2 have not been put through the delete study. v4.0.2 has no release notes (its release page says only `Release v4.0.2`); read 2026-12-07, its 15 commits over v4.0.1 are index-build and KNN-permission fixes, a credential-redaction fix, a keyspace export job and CI, none of them a delete fix. v3.2.6 is the patch of the studied line and was smoked before it landed; the SurrealDB server rows of the 26.12.1 small pass are measured at v3.2.6",
-      "date": "2026-11-25",
-      "decided_by": "the owner, by \"I go with your recommendations\" on the proposal of humemai/mmdbbench#114"
-    },
-    {
-      "backend": "SQLite (sqlite, composed_embedded; sqlite-vec loads into it)",
-      "pinned": "3.46.1 (the library of python:3.12-slim, not a pin)",
-      "latest_release": "3.54.1 (2026-10-16)",
-      "reason": "a newer SQLite needs a compiled SQLite or another binding and a smoke that enable_load_extension still loads sqlite-vec: a build change, not a pin edit. The page footnote says the Python image's library and that 3.54.1 exists",
-      "date": "2026-11-25",
-      "decided_by": "the owner, by \"I go with your recommendations\" on the proposal of humemai/mmdbbench#114"
     },
     {
       "backend": "CrateDB (cratedb_tpc)",
@@ -213,17 +189,17 @@
       "decided_by": "the owner, by \"I go with your recommendations\" on the proposal of humemai/mmdbbench#114"
     },
     {
-      "backend": "TimescaleDB, QuestDB, LanceDB (no landed rows)",
-      "pinned": "2.31.0-pg18, 10.0.1, 0.39.0",
-      "latest_release": "2.32.2, 10.2.0, 0.42.1",
+      "backend": "QuestDB, LanceDB (no landed rows)",
+      "pinned": "10.0.1, 0.39.0",
+      "latest_release": "10.3.0, 0.42.1",
       "reason": "no rows on the page, so a new pin loses no old number; each takes the latest compatible release at its first landing (TimescaleDB stays on its pg18 build in the 2026-12-12 move of plain PostgreSQL and pgvector to 19). Notes read 2026-12-07: TimescaleDB 2.32.2 (2026-12-01) is bug fixes (a planner and execution snapshot race, a crash in vectorized aggregation with polymorphic functions, job scheduler fixes) and no change of a default; LanceDB 0.42.0 and 0.42.1 (2026-11-30) are one backport fix each (SDK correctness, Blob V2 direct reads); QuestDB 10.2.0 was named before and its notes were not read again",
       "date": "2026-11-25",
       "decided_by": "the owner, by \"I go with your recommendations\" on the proposal of humemai/mmdbbench#114"
     },
     {
-      "backend": "FalkorDB, Milvus, Elasticsearch (not run in the 26.12.1 small pass)",
-      "pinned": "6.0.1, v3.0.3, server 9.5.4",
-      "latest_release": "6.2.1, v3.0.7, 9.5.7",
+      "backend": "FalkorDB, Milvus (not run in the 26.12.1 small pass)",
+      "pinned": "6.0.1, v3.0.3",
+      "latest_release": "6.2.1, v3.0.7",
       "reason": "not run in this pass (#114 comment of 2026-11-23). FalkorDB 6.2 also switches its default image from Redis to Valkey, and a Valkey image cannot read Redis 7.4+ save files, so it is decided on its own. Milvus v3.0.7 (2026-11-30, notes of v3.0.4 to v3.0.7 read 2026-12-07) changes defaults: SVS on by default in Linux x86-64 builds, the Bounded consistency staleness from 5 s to 60 s, the gRPC client keep-alive timeout from 20 s to 2 s, Import V3 on once every node runs 3.0.7, and removes the milvus_proxy_resource_group_* metrics, so a move is a measurement of its own",
       "date": "2026-11-25",
       "decided_by": "the owner, by \"I go with your recommendations\" on the proposal of humemai/mmdbbench#114"
@@ -253,68 +229,12 @@
       "decided_by": "decided by the 2026-11-24 latest-compatible directive (humemai/mmdbbench#175)"
     },
     {
-      "backend": "numpy, pandas, pyarrow (harness libraries)",
-      "pinned": "numpy==2.5.3, pandas==3.0.6, pyarrow==25.0.1",
-      "latest_release": "2.5.5, 3.1.2, 26.0.1 (as read 2026-12-07; numpy 2.5.4 and 2.5.5, and pandas 3.1.0 to 3.1.2, are newer than the pins)",
-      "reason": "the instrument shared by every arm including the ArcadeDB arms, not a comparator; build_images.sh says to move them deliberately; moving them changes how every vector and result set is converted, and pyarrow 26 is a major. pandas 3.1.2 (notes read 2026-12-07) is a minor ahead of the pin and also changes dtype inference (sort_values on an object column of strings keeps object dtype again) and read_csv index handling",
-      "date": "2026-11-30",
-      "decided_by": "decided by the 2026-11-24 latest-compatible directive (humemai/mmdbbench#175); numpy 2.5.5 held on the proposal of humemai/mmdbbench#138 (2026-11-30)"
-    },
-    {
       "backend": "jpype1 (the JVM bridge of the ArcadeDB embedded JVM arm)",
       "pinned": "1.7.1",
       "latest_release": "1.8.1 (2026-11-30); 1.8.0 (2026-11-29)",
       "reason": "part of the instrument of the embedded JVM arm, not a comparator; 1.8.0 lists memory and reference leak fixes (int and float conversion among them), which can move that arm's memory, so a move needs its own measurement and is not a release-day change. 1.8.1 (notes read 2026-12-07) only fixes a segmentation fault of 1.8.0 on Python 3.10 and 3.11 (the harness runs 3.12), so it does not remove that reason",
       "date": "2026-11-30",
       "decided_by": "the proposal of humemai/mmdbbench#138 (2026-11-30)"
-    },
-    {
-      "backend": "pymongo (client of the MongoDB arms)",
-      "pinned": "4.20.1",
-      "latest_release": "4.20.3 (as read 2026-12-13)",
-      "reason": "four fixes (a GridFS argument type check, a misspelled logging variable, a bounds check on truncated arrays in the C BSON decoder, OCSP handling), none on the measured path; the MongoDB comparator rows of the 26.12.1 small pass are measured with 4.20.1",
-      "date": "2026-11-30",
-      "decided_by": "the proposal of humemai/mmdbbench#138 (2026-11-30)"
-    },
-    {
-      "backend": "python-arango (client of the ArangoDB arms)",
-      "pinned": "8.3.7",
-      "latest_release": "8.3.8 (2026-11-26)",
-      "reason": "8.3.8 renews a JWT after the token expires; the harness uses the client's default basic authentication, so no measured path changes; the ArangoDB comparator rows of the 26.12.1 small pass are measured with 8.3.7",
-      "date": "2026-11-30",
-      "decided_by": "the proposal of humemai/mmdbbench#138 (2026-11-30)"
-    },
-    {
-      "backend": "Qdrant server (qdrant_dense, composed_qdrant_neo4j; the Qdrant binary of dbbench:composed)",
-      "pinned": "v1.20.2",
-      "latest_release": "1.20.3 (2026-12-01)",
-      "reason": "the 26.12.1 small-pass rows are measured at 1.20.2 (qdrant_dense l3d small, 3 rows; composed_qdrant_neo4j e2, 9 rows; run cmp-small-2612-s-20261130-b5, 2026-11-30 to 2026-12-01), and a row does not land next to another pin of its engine. 1.20.3 (notes read 2026-12-07) makes sparse-vector search 1.7x to 4.9x faster and speeds up filter checks, filters on unindexed payload fields and upserts that overwrite points in optimized segments, so the dense and hybrid cells can move; it also fixes filter, order_by, grouped-query, WAL and snapshot bugs. A move needs those 12 cells measured again",
-      "date": "2026-12-07",
-      "decided_by": "the proposal of humemai/mmdbbench#175 (2026-12-07): no pin moves under rows already measured"
-    },
-    {
-      "backend": "Redis server (redis_dense, redis_tpc)",
-      "pinned": "8.12.0",
-      "latest_release": "8.12.1 (2026-12-04)",
-      "reason": "the 26.12.1 small-pass rows are measured at 8.12.0 (redis_dense l3d small, 3 rows; redis_tpc l1tpc tpch1, 9 rows; run cmp-small-2612-s-20261130-b5, 2026-11-30 to 2026-12-02), and a row does not land next to another pin of its engine. 8.12.1 (notes read 2026-12-07) is one fix, for clients that hang in the TLS handshake once a TLS-enabled server has more than 1024 connections; the harness starts the server with no TLS, so no measured path changes, and moving the pin would only mean measuring those 12 cells again",
-      "date": "2026-12-07",
-      "decided_by": "the proposal of humemai/mmdbbench#175 (2026-12-07): no pin moves under rows already measured"
-    },
-    {
-      "backend": "Neo4j server (neo4j_graph, composed_qdrant_neo4j; the Neo4j image of dbbench:composed)",
-      "pinned": "2026.10.2",
-      "latest_release": "2026.11.0 (as read 2026-12-13)",
-      "reason": "the 26.12.1 small-pass rows are measured at 2026.10.2 (neo4j_graph, composed_qdrant_neo4j; run cmp-small-2612-s-20261130-b5), and a row does not land next to another pin of its engine. The notes of 2026.11.0 (read 2026-12-13) change defaults of a measured engine: the Block store format becomes the default for new databases and the page cache prefetcher is on by default (`dbms.memory.pagecache.prefetch_enabled`), so build, load and cold-read cells can move; the rest is new Cypher 25 functions and GenAI plugin functions the harness does not call. A move needs the Neo4j and composed cells measured again. Lifts when 26.12.1 lands: the pin moves at the start of the next run.",
-      "date": "2026-12-13",
-      "decided_by": "the proposal of humemai/mmdbbench#175 (2026-12-07): no pin moves under rows already measured; applied to the behind pins in humemai/mmdbbench#637"
-    },
-    {
-      "backend": "MongoDB server with mongot (mongodb, mongodb_graph, mongodb_dense, mongodb_e2)",
-      "pinned": "mongo 9.0.8, mongodb-community-search 1.79.1",
-      "latest_release": "mongo 9.0.9, mongodb-community-search 1.80.0 (as read 2026-12-13)",
-      "reason": "the 26.12.1 small-pass rows are measured at mongod 9.0.8 with mongot 1.79.1 (run cmp-small-2612-s-20261130-b5), and a row does not land next to another pin of its engine. mongod 9.0.9 (changelog read 2026-12-13) lists dozens of ticket titles: two security fixes, a memory leak in exhaust command readers, WiredTiger compaction and reconciliation fixes, and a $merge fix; none is a documented default change, but WiredTiger fixes can touch the measured load and scan cells. The release notes of mongot 1.80.0 were not found (the Atlas search changelog does not map to community versions; the self-managed notes page was not read), so that half has no reading yet. A move needs the MongoDB cells measured again. Lifts when 26.12.1 lands: the pin moves at the start of the next run.",
-      "date": "2026-12-13",
-      "decided_by": "the proposal of humemai/mmdbbench#175 (2026-12-07): no pin moves under rows already measured; applied to the behind pins in humemai/mmdbbench#637"
     },
     {
       "backend": "Memgraph server (memgraph_graph, memgraph_dense, memgraph_e2)",
@@ -325,12 +245,20 @@
       "decided_by": "the proposal of humemai/mmdbbench#175 (2026-12-07): no pin moves under rows already measured; applied to the behind pins in humemai/mmdbbench#637"
     },
     {
-      "backend": "psycopg, qdrant-client, elasticsearch (clients on the dbbench:client line)",
-      "pinned": "psycopg[binary]==3.3.9, qdrant-client==1.20.0, elasticsearch==9.5.1",
-      "latest_release": "3.3.10, 1.20.1, 9.6.1 (as read 2026-12-13)",
-      "reason": "all three sit on the `[client]` line of build_images.sh, the build arg of `dbbench:client`, the image every measured comparator row ran on: any edit rebuilds it under a new digest, and the measured rows record psycopg's version (`driver_version`). psycopg 3.3.10 (notes read 2026-12-13) fixes binary COPY of nested empty lists, makes out-of-range numbers raise DataError in binary dumps, fixes json loading under a non-UTF-8 encoding, a segfault, a prepared-statement leak on the server when a query fails, and reduces GIL contention for concurrent connections, which can touch the PostgreSQL-wire cells. qdrant-client 1.20.1 (notes read 2026-12-13) stops decoding REST responses with orjson and removes the `orjson` extra (the harness installs no extra) and tightens local storage loading; Qdrant rows are measured with the 1.20.0 client. elasticsearch 9.6.1 raises the minimum elastic-transport to 9.6.0, which removes the default 10 s read timeout, and the server pin is 9.5.4 (client 9.6 against server 9.5 is a pair the harness has not run); Elasticsearch has no 26.12.1 small-pass rows. They move together with the next deliberate rebuild of `dbbench:client`. Lifts when 26.12.1 lands: the pin moves at the start of the next run.",
-      "date": "2026-12-13",
-      "decided_by": "the proposal of humemai/mmdbbench#175 (2026-12-07): no pin moves under rows already measured; applied to the behind pins in humemai/mmdbbench#637"
+      "backend": "sqlean.py (the SQLite of the SQLite arms, pinned to the SQLite inside HumemDB)",
+      "pinned": "3.54.1.0",
+      "latest_release": "3.55.0 (the package sqlean.py 3.55.0.0, 2026-12-08)",
+      "reason": "the SQLite arms exist to show HumemDB's overhead, so they run the SQLite that the pinned HumemDB release carries (humemdb 0.3.0: SQLite 3.54.1, `humemdb.sqlite_version`); sqlean.py is CPython's own sqlite3 module built on the SQLite named in its version, and 3.55.0.0 would put the SQLite arms on a newer SQLite than HumemDB's. test_sqlite_pin.py fails when the two differ; the pin moves with the next HumemDB release that carries 3.55",
+      "date": "2026-12-18",
+      "decided_by": "humemai/mmdbbench#796 (2026-12-18): both must run the same SQLite version in every lane"
+    },
+    {
+      "backend": "SurrealDB server (surrealdb_graph_server, _tpc_server, _e2_server)",
+      "pinned": "v4.1.0",
+      "latest_release": "4.1.1 (a Docker Hub tag pushed 2026-12-17; no release page, no GitHub tag or release)",
+      "reason": "surrealdb.com/releases lists 4.1.0 (2026-12-08) as the latest stable release and has no 4.1.1; the public repository has no v4.1.0 or v4.1.1 tag either (its newest tag is v4.0.2). The pin is the newest release that the vendor's own release page names. 4.1.1 moves in when it is listed there. The delete study (research/studies/surrealdb-delete-4x-20261218) runs on the same v4.1.0",
+      "date": "2026-12-18",
+      "decided_by": "the owner's brief of humemai/mmdbbench#796 (2026-12-18): take 4.1.1 only if the release page lists it, otherwise 4.1.0"
     }
   ]
 }

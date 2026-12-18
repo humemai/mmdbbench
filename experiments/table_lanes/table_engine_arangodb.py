@@ -4,7 +4,7 @@ vendor's Python client `python-arango` over HTTP. Registered in `table_engines.p
 The engine does not take SQL: the 22 queries are AQL (`table_arango_queries.py`, one form `aql`, outcome `rewrite` in the lane's vocabulary) and the OLTP statements are AQL statements
 or document calls through the seven operations of `table_native.py`. Every query has a form in AQL, so no query of this class is `cannot express`.
 
-  image       the pinned `arangodb@sha256:b3a7b110...` (3.12.14, the pin of the document lanes and of the durability audit), the image's own `arangod --server.options-api admin` (only so that
+  image       the pinned `arangodb@sha256:93c1d1d3...` (3.12.15, the pin of the document lanes and of the durability audit), the image's own `arangod --server.options-api admin` (only so that
               the settings can be read back from `/_admin/options`; it changes no behaviour). The memory budget is given the way the document lanes give it: `--memory` and the documented
               `ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY` and `ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES`, so that the vendor's proportions apply to the cell's budget and not to the host's.
   collections one per TPC-H table in the database `tpch`, one document per row with the table's column names as attributes, the server's own `_key`. Dates are ISO text and decimals doubles,
@@ -35,7 +35,7 @@ import table_native as nat
 import table_tpch as tpch
 
 ARANGO_IMAGE = os.environ.get(
-    "TABLELANES_ARANGO_IMAGE", "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899"
+    "TABLELANES_ARANGO_IMAGE", "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975"
 )
 PASSWORD = "dbbenchpass"  # the image's own ARANGO_ROOT_PASSWORD, as in every other ArangoDB arm of the harness
 DBNAME = "tpch"

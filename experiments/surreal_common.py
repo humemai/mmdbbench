@@ -37,6 +37,24 @@ def core_version() -> str | None:
     return None
 
 
+def sync_readback(log: str):
+    """(sync mode, flush interval in ms) of the LAST start in a served SurrealDB's startup log, as the line prints them.
+
+    3.x printed `Sync mode: background syncing on interval` and, on its own line, `Background write-ahead-log flushing: enabled (interval=1000ms)`.
+    4.x prints the interval inside the mode line, `Sync mode: background syncing on interval (1000ms)`, and `Sync mode: never (handled by the OS)`.
+    The mode returned has the parenthesis removed, so both read the same: `background syncing on interval`, `never`, `every transaction commit`."""
+    modes = re.findall(r"Sync mode: ([^\r\n]+)", log)
+    mode = interval = None
+    if modes:
+        mode = re.sub(r"\s*\(.*\)\s*$", "", modes[-1]).strip()
+        m = re.search(r"\((\d+)ms\)\s*$", modes[-1].strip())
+        interval = int(m.group(1)) if m else None
+    ints = re.findall(r"Background write-ahead-log flushing: enabled \(interval=(\d+)ms\)", log)
+    if ints and interval is None:  # the 3.x wording; a 4.x mode line carries its own interval
+        interval = int(ints[-1])
+    return mode, interval
+
+
 def unnull(v):
     """The value with every SurrealQL `NULL` the 3.x client reads as `Null` turned into Python `None`.
 

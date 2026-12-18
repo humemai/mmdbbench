@@ -511,8 +511,27 @@ def test_data_defaults_match_the_design():
     )
 
 
+def test_workloads_of_through_the_real_parser():
+    def w(*args):
+        return key_value_cli.workloads_of(
+            key_value_cli.parser().parse_args(["solo", "--data-root", "d", "--work", "w", *args])
+        )
+
+    assert w() == kc.TIMED_WORKLOADS == ("A", "C", "E")
+    assert w("--only", "B") == tuple(data.RUN_ORDER)
+    assert w("--workloads", "B,F") == ("B", "F")
+    assert w("--workloads", "B,F", "--only", "F") == ("B", "F")
+    for bad in (["--workloads", "A,G"], ["--only", "Z"], ["--workloads", "A,C", "--only", "B"]):
+        with pytest.raises(SystemExit):
+            w(*bad)
+    smoke = key_value_cli.parser().parse_args(["smoke", "--work", "w", "--only", "F"])
+    assert key_value_cli.workloads_of(smoke) == tuple(data.RUN_ORDER)
+
+
 def test_cell_list_classes():
-    cells = kc.cell_list(["sqlite"], "s", (1, 8, 32))
+    cells = kc.cell_list(
+        ["sqlite"], "s", (1, 8, 32), data.RUN_ORDER
+    )  # every workload and count stay available by option
     assert len({core.cell_id(c) for c in cells}) == len(cells) == 3 * (1 + 5) + 1  # and the one strict check cell
     assert all(c["durability_class"] == "-" for c in cells if kc.split_workload(c["workload"])[0] == "C")
     assert all(c["durability_class"] == "bounded" for c in cells if kc.is_write(c) and not kc.is_check(c)) and not any(
@@ -520,7 +539,12 @@ def test_cell_list_classes():
     )
     assert not kc.is_write({"workload": "C.8clients"}) and kc.is_write({"workload": "A.1clients"})
     assert kc.split_workload("E.32clients") == ("E", 32) and kc.workload_name("F", 4) == "F.4clients"
-    assert [c["workload"] for c in kc.cell_list(["x"], "s", (2,))] == [
+    # the default schedule (amendment of 2026-12-18, #788): A, C and E at 1 and 8 clients, the check cell at 1
+    default = kc.cell_list(["sqlite"])
+    assert [c["workload"] for c in default] == [f"{w}.{n}clients" for w in "ACE" for n in (1, 8)] + ["A.1clients"]
+    assert len(default) == 3 * 2 + 1 and len(kc.cell_list(["duckdb"])) == 3 * 2
+    assert kc.TIMED_WORKLOADS == ("A", "C", "E") and kc.CLIENT_COUNTS == (1, 8)
+    assert [c["workload"] for c in kc.cell_list(["x"], "s", (2,), data.RUN_ORDER)] == [
         "A.2clients",
         "B.2clients",
         "C.2clients",
@@ -1018,14 +1042,16 @@ def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatc
     cs = key_value_cli.study_cells(a)
     for b in ("stubengine", "redis"):
         mine = [(c, f) for c, f in cs if c["backend"] == b]
-        assert len(mine) == 2 * (1 + 5) + 1 and all(f["outcome"] == "not run" and f["error"] for _, f in mine)
+        assert len(mine) == 2 * len(kc.TIMED_WORKLOADS) + 1 and all(
+            f["outcome"] == "not run" and f["error"] for _, f in mine
+        )
     assert all(not f.get("form") for c, f in cs if c["backend"] == "sqlite")  # no forms file yet
     stub = [(c, f) for c, f in cs if c["backend"] == "stubengine"]
     ctx = {"work": str(tmp_path), "run_name": "t"}
     driver.static_rows(ctx, stub)
     rows = core.read_rows(os.path.join(str(tmp_path), "rows.jsonl"))
     assert (
-        len(rows) == 13
+        len(rows) == 2 * len(kc.TIMED_WORKLOADS) + 1
         and {r["outcome"] for r in rows} == {"not run"}
         and all(r["harness"] == "key_value_lane/1" for r in rows)
     )
@@ -1414,7 +1440,7 @@ def test_prereg_states_the_constants():
         10000,
         0.015,
     )
-    assert kc.CLIENT_COUNTS == (1, 8, 32) and "1, 8 and 32" in PREREG
+    assert kc.ALL_CLIENT_COUNTS == (1, 8, 32) and "1, 8 and 32" in PREREG
     assert (
         "client mode is processes" in PREREG
         and "not used for registered numbers" in PREREG

@@ -3,7 +3,7 @@
 # Phases, in this order, one claim each: inputs, check, load, qualify, solo, plan, parallel (or par: plan, parallel and analyze), analyze.
 # Environment: KV_DATA (the data root: traces/ and inputs.json), KV_WORK (the study folder), KV_RUN (run name, YY.MM), HUMEM_HOST_CPUS (the solo lane's cpus, default 0-11),
 # KV_MEM_GB (memory cap of one cell, default 24: two caps fit in 48 GB), KV_PROFILE (small by default; `inputs` only), KV_BACKENDS, KV_REAL (engines that load and qualify),
-# KV_CLIENTS (comma list of client counts: a PLACEHOLDER until the registration freezes them), KV_ONLY (comma list of workload letters for `solo`)
+# KV_CLIENTS (comma list of client counts, default 1,8), KV_WORKLOADS (comma list of workload letters of the cells, default A,C,E), KV_ONLY (comma list of workload letters for `solo`)
 # KV_CLIENT_MODE (processes, the registered mode and the default; threads is an opt-in that is not used for registered numbers).
 # `inputs`, `check`, `load`, `qualify` are untimed. The timed claims are `solo` and `parallel`, on the solo lane's cpus. Nothing here is started by hand on the mini.
 # Parallel pass (shared queue, humemai/mmdbbench#378): QUEUE_WORKERS (equal pinned cpusets separated by '/', e.g. 0-3/4-7), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771). QUEUE_PEAK_FALLBACK_GB (optional, `plan` only): the memory cap in GiB that a cell with no measured solo peak is queued at; QUEUE_CALIBRATION_FIRST_GB (optional, with it, `plan` only): a cell with no measured peak is first calibrated at this smaller cap in GiB so several calibration runs fit the budget at once, and again at the fallback cap if it goes over (#676); without it such a cell stays solo only.
@@ -17,10 +17,12 @@ KV_RUN=${KV_RUN:?KV_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
 BACKENDS=${KV_BACKENDS:-sqlite,humemdb,redis,arcadedb,arcadedb_jvm,arcadedb_server,postgresql,mongodb,surrealdb,arangodb}
 REAL=${KV_REAL:-sqlite,humemdb,redis,arcadedb,arcadedb_jvm,arcadedb_server}
-CLIENTS=${KV_CLIENTS:-1,8,32}
+# The timed design (amendment of 2026-12-18, #788): workloads A, C and E at 1 and 8 clients. KV_WORKLOADS and KV_CLIENTS name any other set (A to F, 32 clients).
+CLIENTS=${KV_CLIENTS:-1,8}
+WORKLOADS=${KV_WORKLOADS:-${KV_ONLY:-A,C,E}}
 # ArcadeDB: `arcadedb` (native) and `arcadedb-jvm` share the import name, so one environment holds one of them: KV_ARCADE_PACKAGE names it, and the other row set runs in a pass of its own
 cli() { uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with redis==8.2.1 --with humemdb==0.4.0 --with requests --with "${KV_ARCADE_PACKAGE:-arcadedb==26.12.1}" --with 'psycopg[binary]==3.3.10' --with pymongo==4.20.3 --with python-arango==8.3.8 --with crate==2.4.0 --with 'surrealdb[embedded]==3.0.0' python -I "$CLI" "$@"; }
-COMMON=(--data-root "$KV_DATA" --work "$KV_WORK" --mem-gb "${KV_MEM_GB:-24}" --cpus "$CPUS" --clients "$CLIENTS")
+COMMON=(--data-root "$KV_DATA" --work "$KV_WORK" --mem-gb "${KV_MEM_GB:-24}" --cpus "$CPUS" --clients "$CLIENTS" --workloads "$WORKLOADS")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$KV_RUN")
 mkdir -p "$KV_WORK"
 case "$OUT" in

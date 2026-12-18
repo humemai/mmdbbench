@@ -76,6 +76,21 @@ def make_engine(name, a, durability=None):
     )
 
 
+def workloads_of(a):
+    """The workload letters of the cells: `--workloads`, else all six when `--only` is given (it names letters), else the timed design. A letter outside A to F, or an `--only` letter that `--workloads` leaves out, is refused: a run never silently has no cells."""
+    given = tuple(x for x in str(getattr(a, "workloads", "")).split(",") if x)
+    only = tuple(x for x in str(getattr(a, "only", "")).split(",") if x)
+    bad = [x for x in given + only if x not in data.RUN_ORDER]
+    if bad:
+        sys.exit(f"unknown workload letter(s) {','.join(bad)}: the workloads are {','.join(sorted(data.RUN_ORDER))}")
+    if given:
+        missing = [x for x in only if x not in given]
+        if missing:
+            sys.exit(f"--only {','.join(missing)} is not in --workloads {','.join(given)}: no cell would run")
+        return given
+    return tuple(data.RUN_ORDER) if only else kc.TIMED_WORKLOADS
+
+
 def clients_of(a):
     return tuple(int(x) for x in str(getattr(a, "clients", "")).split(",") if x) or kc.CLIENT_COUNTS
 
@@ -315,7 +330,7 @@ def study_cells(a):
         fp = p(a.work, f"forms_{b}.json")
         forms = read_json(fp) if os.path.exists(fp) else {}
         reason = ENGINES[b].unavailable_reason()
-        for c in kc.cell_list([b], kc.SCALE, clients_of(a)):
+        for c in kc.cell_list([b], kc.SCALE, clients_of(a), workloads_of(a)):
             letter = kc.split_workload(c["workload"])[0]
             if only and letter not in only:
                 continue
@@ -553,6 +568,7 @@ def cmd_smoke(a):
         rounds="",
         allow_problems=True,
         clients=a.clients,
+        workloads=getattr(a, "workloads", ""),
         durability=kd.DEFAULT_CLASS,
     )
     os.makedirs(sub.work)
@@ -607,6 +623,11 @@ def parser():
             "--clients",
             default=",".join(str(c) for c in kc.CLIENT_COUNTS),
             help="the client counts of the cells (the registered counts of PREREG section 5)",
+        )
+        sp.add_argument(
+            "--workloads",
+            default="",
+            help="the workload letters of the cells (default: the timed design A, C and E, or all six with --only; any of A to F is available)",
         )
         client_mode_arg(sp)
         if study:
@@ -730,6 +751,9 @@ def parser():
     s.add_argument("--margin-mb", type=int, default=None)
     s.add_argument("--mem-gb", type=int, default=2)
     s.add_argument("--clients", default="1,4")
+    s.add_argument(
+        "--workloads", default="", help="comma list of workload letters (default: A, C and E, or all six with --only)"
+    )
     client_mode_arg(s)
     s.add_argument("--only", default="", help="comma list of workload letters to keep")
     s.add_argument("--parallel", action="store_true")

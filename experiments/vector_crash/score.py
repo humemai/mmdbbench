@@ -49,11 +49,14 @@ B_ZERO = [
     "exceptions",
     "workers_failed",
     "count_mismatch",
-    "final_miss",
     "hang",
     "cross_index_leak",
     "null_rows",
 ]
+# Amendment A8 (2026-12-18): the gate of the final check is final_exact_miss (a sampled row is not found by id, or its stored vector is not its own exact nearest). final_miss, the approximate
+# self-miss at k 10 and efSearch 100, is descriptive. A result without final_exact_miss (a run before A8) is judged by the old rule: final_miss must be 0.
+B_FINAL_GATE = "final_exact_miss"
+B_FINAL_OLD = "final_miss"
 KILL_POINTS = ["control", "insert", "aftercommit", "rebuild", "swap", "graphwrite", "reopen"]
 ROW_BAND = 0.15  # A5: a killed run is compared with the controls whose row count is within 15 percent of its own
 MIN_CONTROLS = 3  # fewer: the run is not comparable
@@ -216,7 +219,7 @@ def study_a(out):
 
 
 def study_b(out):
-    cells, probes = {}, {}
+    cells, probes, controls = {}, {}, {}
     for f in sorted(glob.glob(os.path.join(out, "jdk*", "*.txt"))):
         jdk = re.search(r"jdk(\d+)", os.path.basename(os.path.dirname(f))).group(1)
         label = os.path.basename(f)[:-4]
@@ -231,6 +234,12 @@ def study_b(out):
                 lat.append(dict(KV.findall(line)))
         cells.setdefault((jdk, grp), []).append((label, res, lat, f))
         probes[(jdk, label)] = probe
+    for f in sorted(glob.glob(os.path.join(out, "jdk*", "control-n*.control"))):
+        jdk = re.search(r"jdk(\d+)", os.path.basename(os.path.dirname(f))).group(1)
+        for line in open(f, errors="replace"):
+            if line.startswith("CONTROL_RECALL "):
+                c = dict(KV.findall(line))
+                controls[(jdk, c.get("n0"))] = c
     verdicts = []
     for key, n in sorted(expected_cells().items()):
         got = sum(1 for r in cells.get(key, []) if r[1])
@@ -243,7 +252,7 @@ def study_b(out):
             if not res:
                 incomplete = True
                 continue
-            for k in B_ZERO:
+            for k in B_ZERO + [B_FINAL_GATE if B_FINAL_GATE in res else B_FINAL_OLD]:
                 v = num(res.get(k, "0"))
                 if v:
                     bad[k] = bad.get(k, 0) + int(v)
@@ -257,6 +266,22 @@ def study_b(out):
         verdict = "FAIL" if bad else ("INCOMPLETE" if incomplete else "PASS")
         verdicts.append(verdict)
         print(f"== jdk {jdk} {grp}: reps {len(reps)} {verdict} violations {bad or 0}")
+        for label, res, lat, f in reps:
+            if res and B_FINAL_GATE not in res:
+                print(
+                    f"   {label}: no {B_FINAL_GATE} in this result (a run before amendment A8): judged by the old rule, final_miss must be 0"
+                )
+            elif res:
+                ctl = controls.get((jdk, res.get("n0")))
+                cs = (
+                    f"control (no writer) miss {ctl.get('miss')} of {ctl.get('checked')}"
+                    if ctl
+                    else "control: none in this output"
+                )
+                print(
+                    f"   self-recall {label}: final_miss {res.get('final_miss', 'n/a')} of {res.get('final_checked', 'n/a')} (k 10, efSearch 100, descriptive); {cs};"
+                    f" gate final_exact_miss {res.get(B_FINAL_GATE)} of {res.get('final_exact_checked', 'n/a')}"
+                )
         for label, res, lat, f in reps:
             # the probe of the final misses (explains final_miss, not part of the verdict); forced=1 lines are the probe's own test hook and are not reported
             real = [p for p in probes.get((jdk, label), []) if p.get("forced") != "1"]

@@ -31,6 +31,15 @@ A_ZERO = [
     "ledger_parse_error",
 ]
 A_NULLS = ["null_rows", "child_null_rows"]  # any of them in ANY run of a kill point, valid or not, is a FAIL
+# Probe of a final miss (ConcStudy.probeFinalMisses): explains `final_miss`, never decides it. Classes: absent (no row with that id), ranked_low (in the table, found by a larger k or efSearch),
+# not_found (in the table, found by neither), exact_not_1 (its stored vector is not its own nearest, counted besides the other three), probe_errors (the probe itself threw).
+B_PROBE = [
+    "final_miss_absent",
+    "final_miss_ranked_low",
+    "final_miss_not_found",
+    "final_miss_exact_not_1",
+    "final_probe_errors",
+]
 B_ZERO = [
     "ryw_same_miss",
     "ryw_other_miss",
@@ -207,18 +216,21 @@ def study_a(out):
 
 
 def study_b(out):
-    cells = {}
+    cells, probes = {}, {}
     for f in sorted(glob.glob(os.path.join(out, "jdk*", "*.txt"))):
         jdk = re.search(r"jdk(\d+)", os.path.basename(os.path.dirname(f))).group(1)
         label = os.path.basename(f)[:-4]
         grp = re.sub(r"-r\d+$", "", label)
-        res, lat = {}, []
+        res, lat, probe = {}, [], []
         for line in open(f, errors="replace"):
             if line.startswith("RES "):
                 res = dict(KV.findall(line))
+            elif line.startswith("FINAL_MISS "):
+                probe.append(dict(KV.findall(line)))
             elif line.startswith("LAT "):
                 lat.append(dict(KV.findall(line)))
         cells.setdefault((jdk, grp), []).append((label, res, lat, f))
+        probes[(jdk, label)] = probe
     verdicts = []
     for key, n in sorted(expected_cells().items()):
         got = sum(1 for r in cells.get(key, []) if r[1])
@@ -245,6 +257,19 @@ def study_b(out):
         verdict = "FAIL" if bad else ("INCOMPLETE" if incomplete else "PASS")
         verdicts.append(verdict)
         print(f"== jdk {jdk} {grp}: reps {len(reps)} {verdict} violations {bad or 0}")
+        for label, res, lat, f in reps:
+            # the probe of the final misses (explains final_miss, not part of the verdict); forced=1 lines are the probe's own test hook and are not reported
+            real = [p for p in probes.get((jdk, label), []) if p.get("forced") != "1"]
+            if res and (num(res.get("final_miss", "0")) or real):
+                counts = " ".join(f"{k}={res.get(k, 'n/a')}" for k in B_PROBE)
+                print(
+                    f"   probe {label}: final_miss {res.get('final_miss', 'n/a')} of {res.get('final_checked', 'n/a')} {counts}"
+                    f" rebuild_running_at_end {res.get('final_rebuild_running', 'n/a')} rebuild_count_end {res.get('final_rebuild_count', 'n/a')} rebuild_count_delta {res.get('rebuild_count_delta', 'n/a')}"
+                )
+                for p in real:
+                    print(
+                        f"   FINAL_MISS id={p.get('id')} in_table={p.get('in_table')} rank_k100={p.get('rank_k100')} rank_ef={p.get('rank_ef')} (efSearch {p.get('ef')}) exact_rank={p.get('exact_rank')}"
+                    )
         agg = {}
         for label, res, lat, f in reps:
             for d in lat:

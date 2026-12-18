@@ -22,14 +22,12 @@ def test_full_matrix_has_the_served_adapters_of_every_lane():
         "document/arangodb",
         "document/mongodb",
         "document/elasticsearch",
-        "document/cratedb",
         "document/surrealdb",
         "key_value/redis",
         "key_value/arcadedb_server",
         "document/reference",
         "key_value/reference",
         "table/postgresql",
-        "table/cratedb",
         "table/mongodb",
         "table/arangodb",
         "table/surrealdb",
@@ -134,7 +132,6 @@ def test_table_lane_has_a_job_for_the_served_class_and_one_for_the_reference_eng
     jobs = [j for j in ci.build_matrix()[0] if j["lane"] == "table"]
     assert {j["name"] for j in jobs} == {
         "postgresql",
-        "cratedb",
         "mongodb",
         "arangodb",
         "surrealdb",
@@ -272,18 +269,14 @@ def test_lifecycle_lane_has_a_job_for_each_served_class_and_one_for_the_referenc
         "surrealdb_served",
         "surrealdb_embedded",
         "neo4j",
-        "memgraph",
         "arangodb",
-        "cratedb",
         "arcadedb",
         "humemdb",
         "qdrant",
-        "lancedb",
-        "chroma",
         "ladybugdb",
         "reference",
     }
-    assert next(j for j in jobs if j["name"] == "reference")["backends"] == "sqlite,duckdb"
+    assert next(j for j in jobs if j["name"] == "reference")["backends"] == "sqlite"
     assert all(
         "@sha256:" in j["pull_image"]
         for j in jobs
@@ -520,3 +513,15 @@ def test_every_lane_that_writes_reads_the_class_back_in_its_smoke(tmp_path):
     (tmp_path / "durability_e.json").write_text(json.dumps({"bounded": _rec("bounded"), "strict": _rec("strict")}))
     (tmp_path / "durability_readback_e.json").write_text(json.dumps({"strict": _rec("strict", ok=False)}))
     assert len(ci.judge_readback(ci.read_readback(str(tmp_path), "e"))) == 1  # the later file's record of a class wins
+
+
+def test_the_databases_that_are_no_longer_run_have_no_job():
+    """humemai/mmdbbench#788: no job for a database that the next pass does not run; DuckDB has a job as a reference arm in the table lane only."""
+    jobs, _ = ci.build_matrix()
+    assert not {j["name"] for j in jobs} & ci.NOT_RUN
+    for j in jobs:
+        arms = j["backends"].split(",")
+        assert "duckdb" not in arms or j["lane"] == "table", j
+        assert not set(arms) & ci.NOT_RUN_VECTOR_ARMS, j
+    assert next(j for j in jobs if j["lane"] == "table" and j["name"] == "reference")["backends"] == "sqlite,duckdb"
+    assert next(j for j in jobs if j["lane"] == "vector" and j["name"] == "reference")["backends"] == "sqlite_vec1"

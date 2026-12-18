@@ -1,6 +1,6 @@
 # The graph lanes on the real pinned LDBC SNB Interactive v1 SF1 files at tiny scale (humemai/mmdbbench#330, loader experiments/graph_lanes/graph_ldbc.py).
 # Downloads the pinned archive (211 MB), checks its SHA-256 against datasets/manifest.json, maps it to the five tables of the lane, keeps the 100 best-connected
-# persons and what hangs on them, and runs the two reference engines (SQLite and DuckDB) through load and qualify: every cell must answer as the Python oracle does.
+# persons and what hangs on them, and runs the reference engine (SQLite) through load and qualify: every cell must answer as the Python oracle does.
 # Pull request or push to main (a change to the loader or this file) and by hand. No key, no token; nothing is uploaded. A selection of the graph is never called SF1.
 name: Graph LDBC
 
@@ -65,7 +65,7 @@ jobs:
           $cli make-ldbc --data-root "$d/data" --snb-dir "$RUNNER_TEMP/snb/$name" --max-persons 100
           $cli check-data --data-root "$d/data" --work "$d/study" --profile small
           $cli prepare --data-root "$d/data" --work "$d/study" --profile small
-          for b in sqlite duckdb; do
+          for b in sqlite; do
             $cli load --data-root "$d/data" --work "$d/study" --profile small --backend "$b"
             $cli qualify --data-root "$d/data" --work "$d/study" --profile small --backend "$b" | tee "$d/q-$b.txt"
             test "$(grep -c ' answered ' "$d/q-$b.txt")" = 9

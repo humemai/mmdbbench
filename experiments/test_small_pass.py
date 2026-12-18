@@ -26,7 +26,17 @@ def test_arcadedb_is_in_four_versions_on_every_lane():
 
 
 def test_dropped_databases_are_not_in_the_roster():
-    dropped = {"cratedb", "memgraph", "duckdb_duckpgq", "postgresql_age", "sqlite_vec", "duckdb_vss", "chroma", "lancedb", "questdb"}
+    dropped = {
+        "cratedb",
+        "memgraph",
+        "duckdb_duckpgq",
+        "postgresql_age",
+        "sqlite_vec",
+        "duckdb_vss",
+        "chroma",
+        "lancedb",
+        "questdb",
+    }
     for lane, engines in sp.ROSTER.items():
         assert not dropped & {n for n, _ in engines}, lane
     # DuckDB is a compared database in the table lane only

@@ -50,8 +50,13 @@ def test_the_scripts_parse():
 
 def test_the_two_embedded_arcadedb_wheels_are_named_and_differ():
     c = config()
-    assert c["JVM_WHEEL"] == "arcadedb-jvm==" + c["ARCADEDB_VERSION"] and c["NATIVE_WHEEL"] == "arcadedb==" + c["ARCADEDB_VERSION"]
-    assert c["KV_ARCADE_PACKAGE"] == c["JVM_WHEEL"]  # the key-value wrapper defaults to the native wheel, the driver holds the JVM one
+    assert (
+        c["JVM_WHEEL"] == "arcadedb-jvm==" + c["ARCADEDB_VERSION"]
+        and c["NATIVE_WHEEL"] == "arcadedb==" + c["ARCADEDB_VERSION"]
+    )
+    assert (
+        c["KV_ARCADE_PACKAGE"] == c["JVM_WHEEL"]
+    )  # the key-value wrapper defaults to the native wheel, the driver holds the JVM one
     import arcadedb_build as ab
 
     assert c["ARCADEDB_VERSION"] == ab.RELEASE

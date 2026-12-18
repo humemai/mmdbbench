@@ -198,7 +198,10 @@ def main(argv):
     for lane, name, what, state, _ in rows:
         print(f"| {lane} | `{name}` | {what} | {state} |")
     missing = [r for r in rows if r[3] == "missing"]
-    print(f"\n{len(rows)} cells of the roster, {len(missing)} without a class: " + ", ".join(f"{r[0]}/{r[1]}" for r in missing))
+    print(
+        f"\n{len(rows)} cells of the roster, {len(missing)} without a class: "
+        + ", ".join(f"{r[0]}/{r[1]}" for r in missing)
+    )
     return 0
 
 

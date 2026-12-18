@@ -112,17 +112,17 @@ lane_plan() {
     lane_def "$1"
     local w extra=(--peak-fallback-gb "$FALLBACK_GB")
     case " $FIRST_CAP_LANES " in *" $1 "*) extra+=(--calibration-first-gb "$QUEUE_CALIBRATION_FIRST_GB") ;; esac
-    mapfile -t w < <(uv run --no-project python -I "$(EXP)/mixed_pass.py" deps --lane "$1=$CLI parallel $ARGS")
+    mapfile -t w < <(uv run --no-project python -I "$(EXP)/mixed_pass.py" deps --lane "$1=$CLI parallel $ARGS") || return $?
     echo "plan $1 (${extra[*]})"
     # shellcheck disable=SC2086
-    uv run --no-project "${w[@]}" python -I "$CLI" plan $ARGS "${extra[@]}"
+    uv run --no-project "${w[@]}" python -I "$CLI" plan $ARGS "${extra[@]}" || return $?
 }
 reuse_calibration() {
     local l old
     for l in table document; do
         case "$l" in table) old="$CALIB_FROM_TABLE" ;; document) old="$CALIB_FROM_DOCUMENT" ;; esac
         lane_def "$l"
-        if [ -e "$old" ]; then uv run --no-project python -I "$HERE/calib_reuse.py" "$l" "$WORKF" "$old" "$CALIB_REUSE_ENGINES"; else echo "no old calibration $old: the pass calibrates every cell of $l"; fi
+        if [ -e "$old" ]; then uv run --no-project python -I "$HERE/calib_reuse.py" "$l" "$WORKF" "$old" "$CALIB_REUSE_ENGINES" || return 1; else echo "no old calibration $old: the pass calibrates every cell of $l"; fi
     done
 }
 non_native() { local b out=() ; for b in ${1//,/ }; do case ",$NATIVE_EMBEDDED_BACKENDS," in *",$b,"*) ;; *) out+=("$b") ;; esac; done; (IFS=,; echo "${out[*]}"); }
@@ -183,7 +183,7 @@ run() {
         need_shape; build_envs || return $?
         local l pairs=() oldargs=() f vec=()
         for l in $LANES; do [ "$l" = vector ] && continue; lane_plan "$l" || return $?; done
-        reuse_calibration
+        reuse_calibration || return $?
         for l in $LANES; do [ "$l" = vector ] && continue; lane_def "$l"; pairs+=("$l=$WORKF"); done
         [ -e "$VEC_DIR/schedule.json" ] && vec=(--vector "$VEC_DIR/schedule.json")
         for f in "table=$CALIB_FROM_TABLE" "document=$CALIB_FROM_DOCUMENT"; do :; done
@@ -216,7 +216,7 @@ run() {
         graph) mkdir -p "$GL_WORK"; build_envs || return $?
             [ -e "$GL_DATA/inputs.json" ] || { [ -d "$GL_SNB_DIR" ] || { echo "no LDBC SF1 tree $GL_SNB_DIR"; return 4; }; lane_def graph; "$JVM_PY" -I "$CLI" make-ldbc --data-root "$GL_DATA" --snb-dir "$GL_SNB_DIR" || return 1; }
             lane_def graph; local c=(--data-root "$GL_DATA" --work "$GL_WORK" --mem-gb "$MEM_GB_GRAPH_UNTIMED" --cpus "${cpus:-0}" --profile "$PROFILE") b
-            "$JVM_PY" -I "$CLI" check-data "${c[@]}"; "$JVM_PY" -I "$CLI" prepare "${c[@]}"
+            "$JVM_PY" -I "$CLI" check-data "${c[@]}" || return 1; "$JVM_PY" -I "$CLI" prepare "${c[@]}" || return 1
             for b in $(non_native "$GL_BACKENDS" | tr ',' ' '); do "$JVM_PY" -I "$CLI" load "${c[@]}" --backend "$b" && "$JVM_PY" -I "$CLI" qualify "${c[@]}" --backend "$b" || return 1; done ;;
         esac
         ;;
@@ -253,15 +253,15 @@ run() {
         mkdir -p "$WORK_ROOT/queue"
         [ -e "$VEC_DIR/schedule.json" ] || { echo "no vector schedule: run OUT=vector-plan first"; return 4; }
         case "$OUT" in
-        mixed-calibrate) for l in $LANES; do [ "$l" = vector ] || lane_plan "$l" || return $?; done; reuse_calibration
-            "${MX[@]}" calibrate "${P[@]}" "${LANE_ARGS[@]}" ;;
-        mixed-plan) "${MX[@]}" plan "${P[@]}" "${LANE_ARGS[@]}"; cp "$WORK_ROOT/queue/queue_mixed.json" "$WORK_ROOT/queue/queue_mixed.balanced.json" ;;
-        mixed-balance) "${MX[@]}" balance --work "$WORK_ROOT/queue" ;;
+        mixed-calibrate) for l in $LANES; do [ "$l" = vector ] || lane_plan "$l" || return $?; done; reuse_calibration || return $?
+            "${MX[@]}" calibrate "${P[@]}" "${LANE_ARGS[@]}" || return $? ;;
+        mixed-plan) "${MX[@]}" plan "${P[@]}" "${LANE_ARGS[@]}" || return $?; cp "$WORK_ROOT/queue/queue_mixed.json" "$WORK_ROOT/queue/queue_mixed.balanced.json" ;;
+        mixed-balance) "${MX[@]}" balance --work "$WORK_ROOT/queue" || return $? ;;
         mixed-par)
             [ -e "$WORK_ROOT/queue/queue_mixed.balanced.json" ] || { echo "no checked queue: run mixed-calibrate, mixed-plan and mixed-balance first"; return 4; }
-            "${MX[@]}" plan "${P[@]}" "${LANE_ARGS[@]}"
+            "${MX[@]}" plan "${P[@]}" "${LANE_ARGS[@]}" || return $?
             cmp -s "$WORK_ROOT/queue/queue_mixed.json" "$WORK_ROOT/queue/queue_mixed.balanced.json" || { echo "the queue differs from the one mixed-balance reported on"; return 4; }
-            "${MX[@]}" parallel "${P[@]}" "${LANE_ARGS[@]}"; "${MX[@]}" analyze "${P[@]}" "${LANE_ARGS[@]}" ;;
+            "${MX[@]}" parallel "${P[@]}" "${LANE_ARGS[@]}" || return $?; "${MX[@]}" analyze "${P[@]}" "${LANE_ARGS[@]}" || return $? ;;
         esac
         ;;
     *) echo "unknown label '$OUT'" >&2; return 2 ;;

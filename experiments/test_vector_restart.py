@@ -55,3 +55,11 @@ def test_every_scheduled_served_arm_keeps_its_store_in_a_named_volume():
 
 def test_arms_the_next_pass_drops_are_not_wired():
     assert not engines.ENGINES["redis"].RESTARTABLE and not engines.ENGINES["mongodb"].RESTARTABLE
+
+
+def test_qdrant_waits_one_flush_interval_before_the_stop_and_checks_the_state_after():
+    """Qdrant does not flush its log at SIGTERM: a stop within the flush interval of the last write restarts into a replayed, half-indexed collection (humemai/mmdbbench#810)."""
+    from vector_lane import engines
+
+    assert "before_stop" in vars(engines.Qdrant) and "settle_after_restart" in vars(engines.Qdrant)
+    assert engines.ServedEngine.before_stop is not engines.Qdrant.before_stop

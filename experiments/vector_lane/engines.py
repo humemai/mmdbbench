@@ -751,6 +751,7 @@ class ServedEngine(Engine):
         """T6 for a served arm: stop the container (graceful, so the store is flushed), drop the volume's files from the page cache from a helper container,
         start a new container on the same volume, and wait until it answers with the same number of rows."""
         before = self.row_count()
+        self.before_stop()
         self.close_client()
         # the build container's peak memory, read before it is stopped: `containers.remove` records the query container's peak under the same name
         containers.PEAKS_MIB[self.name + "#build"] = containers.memory_peak.container_peak_by_name_mib(self.name)
@@ -775,6 +776,13 @@ class ServedEngine(Engine):
         after = self.row_count()
         if after != before:
             raise RuntimeError(f"{self.arm}: the store holds {after} vectors after the restart, {before} before")
+        self.settle_after_restart()
+
+    def before_stop(self):
+        """What a served engine needs before its container is stopped (nothing for most)."""
+
+    def settle_after_restart(self):
+        """What an engine needs after a restart to be in the state the build left (nothing for most)."""
 
     def image_id(self):
         return subprocess.run(
@@ -1185,6 +1193,30 @@ class Qdrant(ServedEngine):
             lambda: self._green(qm), "qdrant collection status green", seconds=RUN_CAP_S
         )  # no cap below the registered run cap; a direct `cell` run that never gets ready also ends there
         self.index_s = time.perf_counter() - t0
+
+    def before_stop(self):
+        """Qdrant flushes its write-ahead log into the segments every `flush_interval_sec` (5 s) and does not flush at SIGTERM. A collection that
+        is stopped within that interval of its last write starts again by replaying the log: the replayed points sit beside the indexed copies, the
+        optimizer is left queued and never starts (status `grey` for good), and HNSW then covers only part of the points (recall of one index:
+        0.99 before the stop, 0.83 after it with 4 CPUs on 10,000 vectors, 0.45 on the CI runner of humemai/mmdbbench#810). The collection is
+        green long before that, so the stop waits one flush interval, read from the collection, and the restart is checked to be the same state."""
+        c = self.cl.get_collection(self.COLLECTION).config.optimizer_config
+        self.flush_wait_s = float(c.flush_interval_sec) + 2.0
+        time.sleep(self.flush_wait_s)
+        self.extra["restart_flush_wait_s"] = self.flush_wait_s
+        c = self.cl.get_collection(self.COLLECTION)
+        self.before_state = (c.points_count, c.indexed_vectors_count, c.segments_count)
+
+    def settle_after_restart(self):
+        """The restart must give back the state of the build: green, every vector indexed, the same segments (a replayed log shows as more of them)."""
+        from qdrant_client import models as qm
+
+        c = wait_until(lambda: self._green(qm), "qdrant collection green after the restart", seconds=RUN_CAP_S)
+        now = (c.points_count, c.indexed_vectors_count, c.segments_count)
+        if now != self.before_state:
+            raise RuntimeError(
+                f"qdrant is not in the state of the build after the restart: (points, indexed, segments) {now}, {self.before_state} before the stop"
+            )
 
     def _green(self, qm):
         c = self.cl.get_collection(self.COLLECTION)

@@ -18,7 +18,7 @@ THE RULES (written before the first run, README.md has the same text)
     scheduled runs of 12-09 to 12-17 a group was INVALID in 7 of 72 group-runs (about 10 percent, not the 5 percent of the interval alone: the 0.005 limit adds its own rate, most on java
     dbpedia768 NONE, 3 of 9 runs). At 10 percent per group, two or more of 8 groups happen in about 19 percent of runs, four or more in about 0.5 percent. So up to three INVALID groups, with nothing else
     wrong, leave the exit status 0 and print one `::warning` annotation per group to stderr. Four or more such groups: 3. A harness failure (a missing planned cell, an incomplete or
-    mismatched replica, a missing reference arm): 3. A group that is INVALID in two scheduled runs in a row still fails the run (aa_repeat.py, #718).
+    mismatched replica, a missing reference arm): 3.
 Exit status: 0 every planned cell present, no harness failure, and at most three A/A INVALID groups (a warning on stderr for each; the report keeps the A/A INVALID headline); 3 a harness failure or AA_INVALID_GROUPS_FAIL (4) or more A/A INVALID groups (the tables are still printed); 2 no rows."""
 
 import argparse

@@ -2014,6 +2014,66 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         return "DEFINE ANALYZER name TOKENIZERS blank, punct, class, camel FILTERS lowercase, ascii, snowball(english), ngram, edgengram, then FULLTEXT ANALYZER name on the index"
 
 
+class TextSurrealEmbedded(TextSurreal, ts.SurrealEmbeddedEngine):
+    """SurrealDB embedded (humemai/mmdbbench#788): the vendor's Python SDK opens the SurrealKV disk store in the process (`surrealkv://<dir>?sync=...`). The same schemaless table `docs`, analyzers,
+    `FULLTEXT` index with `BM25(1.2, 0.75)`, `HNSW` index, SurrealQL texts and `cannot express` cells as the served class, which this class inherits; only the store and the client differ. Class
+    `bounded`: the store path option `sync=1s`; the check cell at `strict`: `sync=every`, read back from the path the store opened with (design 6.6). A run works on a copy of the loaded
+    store, because a SurrealKV store is locked by the process that opens it."""
+
+    name = "surrealdb_embedded"
+    klass = "in-process"
+    OWN_JOB = True
+    DESIGN_ROW = "surrealdb_embedded"
+    CLASS_SETTINGS = ts.SurrealEmbeddedEngine.CLASS_SETTINGS
+
+    @classmethod
+    def unavailable_reason(cls):
+        import importlib.metadata as md
+
+        try:
+            md.version(
+                "surrealdb-embedded"
+            )  # the native engine is a separate distribution (`surrealdb[embedded]`); the client alone cannot open `surrealkv://`
+        except md.PackageNotFoundError:
+            return "the surrealdb-embedded package is not installed in this environment (install `surrealdb[embedded]`)"
+        return None
+
+    def open(self, store, run_dir, writable):
+        if not self.fresh:
+            return ts.SurrealEmbeddedEngine.open(self, store, run_dir, writable)  # a copy of the loaded store
+        os.makedirs(run_dir, exist_ok=True)
+        self.store_dir = run_dir
+        path = os.path.join(run_dir, self.DIRNAME)
+        shutil.rmtree(path, ignore_errors=True)
+        self._open_store(path)
+        self._q("DEFINE TABLE docs SCHEMALESS")
+        self._q(self.ANALYZER_DDL[self.config])
+        if self.config == "vendor":
+            self._q("DEFINE FIELD contents ON docs VALUE string::concat(title, ' ', text)")
+
+    def close(self):
+        ts.SurrealEmbeddedEngine.close(self)  # closing the client flushes the store
+        self._loaded = False
+
+    def run_stats(self):
+        return TextMixin.run_stats(self)
+
+    def ingest_rows(self, rows, run_dir):
+        out = TextSurreal.ingest_rows(self, rows, run_dir)
+        out["path"] = out["path"].replace("over the WebSocket RPC", "through the in-process SDK on the SurrealKV store")
+        return out
+
+    def store_bytes(self):
+        path = os.path.join(self.store_dir, self.DIRNAME)
+        return sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs)
+
+    def expected_settings(self):
+        return dict(self.CLASS_SETTINGS[self.durability])
+
+    def durability_readback(self):
+        return ts.SurrealEmbeddedEngine.settings(self)
+
+
 # ---------------------------------------------------------------- ArcadeDB embedded
 
 
@@ -3187,6 +3247,7 @@ ENGINES = {
         TextElasticsearch,
         TextCrateDB,
         TextSurreal,
+        TextSurrealEmbedded,
         TextArcadeDB,
         TextNeo4j,
         TextArango,

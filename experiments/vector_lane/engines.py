@@ -15,6 +15,7 @@ import math
 import glob
 import hashlib
 import os
+import re
 import subprocess
 import sys
 import time
@@ -1249,6 +1250,85 @@ def find_key(node, suffix):
     return None
 
 
+SURREAL_IMAGE = "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3"  # v3.2.6, the digest of every served SurrealDB arm (the document lanes' IMAGE)
+
+
+class SurrealDBServer(SurrealDB, ServedEngine):
+    """SurrealDB as a server (humemai/mmdbbench#788): the pinned v3.2.6 image on a RocksDB store inside the container, the vendor's Python SDK over the WebSocket RPC. The same table, record ids,
+    `HNSW` definition and defaults, KNN operator and `cannot express` for inner product as the embedded arm, which this class inherits; only the store and the client differ.
+    The class is the `sync` option of the RocksDB path of `surreal start` (`1s` at `bounded`, `every` at `strict`, design 6.6), read back from the startup log of the container
+    (`Sync mode:`). The memory cap and the cpuset are the cell's. A served store is not copied: its cells build and measure in one claim."""
+
+    arm = "surrealdb_server"
+    container_image = SURREAL_IMAGE
+    DESIGN_ROW = "surrealdb_served"
+    COPY_KIND = None
+    COPY_NOTE = "served: the store is inside the container, not copied; its cells build and measure in one claim"
+    SYNC_WORDS = {
+        bc.BOUNDED: "background syncing on interval",
+        bc.STRICT: "every transaction commit",
+    }  # what the server prints for `sync=1s` and `sync=every`
+
+    def expected_readback(self):
+        return {"sync_mode": self.SYNC_WORDS[self.durability]}
+
+    def durability_readback(self):
+        log = subprocess.run(["docker", "logs", self.name], capture_output=True, text=True)
+        m = re.search(r"Sync mode: ([^\r\n]+)", (log.stdout or "") + (log.stderr or ""))
+        return {"sync_mode": m.group(1).strip() if m else None, "via": "the startup log of the server (`Sync mode:`)"}
+
+    def open(self, existing=False):
+        import surreal_common
+
+        if existing:
+            raise NotInstalled("surrealdb_server has no copied store: its cells build and measure in one claim")
+        sync = surreal_common.SYNC_OPTION[self.durability]
+        self.name, ports = start_container(
+            self.cfg,
+            SURREAL_IMAGE,
+            [8000],
+            args=[
+                "--user",
+                "0:0",
+            ],  # the container's own file system is the store; the image's default user cannot create /store
+            command=[
+                "start",
+                "--user",
+                "root",
+                "--pass",
+                "root",
+                "--log",
+                "info",
+                "--no-banner",
+                f"rocksdb:/store/db?sync={sync}",
+            ],
+        )
+        port = ports[8000]
+        self.db = wait_until(
+            lambda: surreal_common.served_client(url=f"ws://127.0.0.1:{port}/rpc", ns="bench", db="vector"),
+            "surrealdb server",
+            seconds=180,
+        )
+        self.version = (
+            "surrealdb "
+            + str(self.db.version()).replace("surrealdb-", "")
+            + " image "
+            + SURREAL_IMAGE.split("@")[-1][:19]
+        )
+        self.extra["image_id"] = self.image_id()
+        self.verify_durability()
+
+    def close_client(self):
+        db = getattr(self, "db", None)
+        if db is not None:
+            try:
+                db.close()
+            finally:
+                self.db = None
+
+    close = ServedEngine.close
+
+
 class ArangoDB(ServedEngine):
     """ArangoDB 3.12.14 served (the image has the one self-managed build, started with `--vector-index true`, the opt-in of the feature in 3.12): one collection, a
     `vector` index (FAISS IVF, trained on the documents that are there, so it is created after the load), queried with `APPROX_NEAR_L2` or `APPROX_NEAR_COSINE`.
@@ -1506,6 +1586,7 @@ ENGINES = {
         SqliteVec1,
         HumemDB,
         SurrealDB,
+        SurrealDBServer,
         PgVector,
         Qdrant,
         Redis,

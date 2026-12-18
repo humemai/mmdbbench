@@ -52,6 +52,13 @@ DESIGN_ROWS = {
         "yes",
         "none",
     ),
+    "surrealdb_embedded": (
+        "SurrealDB embedded",
+        "sync=1s on the store path (SurrealKV, SDK 3.0.0, core 4.0.0)",
+        "not verified (the sync=<duration> option of the 3.x and 4.x pages is a background flush at that interval; it was not counted for the embedded core)",
+        "not verified",
+        "none",
+    ),
     "arangodb": (
         "ArangoDB",
         "waitForSync=false (collection), rocksdb.sync-interval at its default",
@@ -131,6 +138,17 @@ SPECS = {
         "strict": (
             "RocksDB path option sync=every (surreal start rocksdb:...?sync=every); read back from the startup log",
             {"sync_mode": "every transaction commit"},
+        ),
+    },
+    "surrealdb_embedded": {
+        "design": "surrealdb_embedded",
+        "bounded": (
+            "SurrealKV store path option sync=1s (surrealkv://...?sync=1s); read back from the path the store opened with",
+            {"sync": "1s"},
+        ),
+        "strict": (
+            "SurrealKV store path option sync=every (surrealkv://...?sync=every); read back from the path the store opened with",
+            {"sync": "every"},
         ),
     },
     "arangodb": {

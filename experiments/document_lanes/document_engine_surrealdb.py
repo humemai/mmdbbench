@@ -51,6 +51,7 @@ import json
 import os
 
 import re
+import shutil
 import sys
 import time
 import uuid
@@ -569,5 +570,99 @@ class DocSurreal(de.DocBase, tl.Engine):
         raise RuntimeError(f"{sql} was accepted; expiry of records was not verified")
 
 
+class DocSurrealEmbedded(DocSurreal):
+    """SurrealDB embedded (humemai/mmdbbench#788): the vendor's Python SDK `surrealdb[embedded]` opens the SurrealKV disk store in the process (`surrealkv://<dir>?sync=...`). The same
+    `works` table, record ids, five indexes (`DEFINE INDEX ... CONCURRENTLY`, polled until `ready`), batch insert and SurrealQL texts as the served class, which this class inherits; only the
+    store and the client differ. Class `bounded`: the store path option `sync=1s`; the check cell at `strict`: `sync=every`, part of the path the store opens with (the core reads it then) and read
+    back from that path, the one place the engine has it (design 6.6). A run works on a copy of the loaded store, because a SurrealKV store is locked by the process that opens it. The queries
+    run in the process, so the memory limit is the driver's cgroup and `--cpus` is not applied by this class."""
+
+    name = "surrealdb_embedded"
+    klass = "in-process"
+    OWN_JOB = True
+    DESIGN_ROW = "surrealdb_embedded"
+    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"sync": "1s"}, tl.CLASS_STRICT: {"sync": "every"}}
+    DIRNAME = "surrealkv"
+    run_stats_cgroup = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        import importlib.metadata as md
+
+        try:
+            md.version(
+                "surrealdb-embedded"
+            )  # the native engine is a separate distribution (`surrealdb[embedded]`); the client alone cannot open `surrealkv://`
+        except md.PackageNotFoundError:
+            return "the surrealdb-embedded package is not installed in this environment (install `surrealdb[embedded]`)"
+        return None
+
+    def _open_store(self, path):
+        from surrealdb import Surreal
+
+        self._opened_url = surreal_common.with_sync("surrealkv://" + path, self.durability)
+        self.cx = self.db = Surreal(self._opened_url)
+        self.cx.use(NS, DBNAME)
+
+    def load(self, data_dir, store):
+        os.makedirs(store, exist_ok=True)
+        self.load_conflict_retries = 0
+        path = os.path.join(store, self.DIRNAME)
+        shutil.rmtree(path, ignore_errors=True)
+        t0 = time.time()
+        self._open_store(path)
+        n, batch = 0, []
+        for _, d, _ in data.iter_docs(self.load_files(data_dir)):
+            batch.append(d)
+            n += 1
+            if len(batch) >= LOAD_BATCH:
+                self._load_statement(batch)
+                batch = []
+        if batch:
+            self._load_statement(batch)
+        stored = self.count()
+        if stored != n:
+            raise SystemExit(f"stored {stored} of {n} works, the load lost records")
+        for name, fields in self.INDEXES:
+            self._define_index(name, fields)
+        self.close()
+        size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs)
+        return {
+            "build_s": time.time() - t0,
+            "rows": {"works": n},
+            "store_bytes": size,
+            "indexes": self.index_plan(),
+            "load_conflict_retries": self.load_conflict_retries,
+            "ingest_path": f"`INSERT INTO works $docs RETURN NONE`, {LOAD_BATCH} works per statement through the in-process SDK on the SurrealKV store (the bulk form of INSERT); indexes defined after the load "
+            f"(`DEFINE INDEX ... CONCURRENTLY`, polled until `ready`); store path `sync={self.CLASS_SETTINGS[self.durability]['sync']}` (class `{self.durability}`)",
+        }
+
+    def open(self, store, run_dir, writable):
+        os.makedirs(run_dir, exist_ok=True)
+        dst = os.path.join(run_dir, self.DIRNAME)
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(os.path.join(store, self.DIRNAME), dst)
+        self._open_store(dst)
+
+    def close(self):
+        if self.cx:
+            try:
+                self.cx.close()
+            except Exception:
+                pass
+        self.cx = self.db = None
+
+    def run_stats(self):
+        return {}
+
+    def version(self):
+        return surreal_common.engine_stamp(self.cx)
+
+    def settings(self):
+        """The environment of the process the core read when the store opened: the one place the engine has this setting (design 6.6)."""
+        return {"sync": surreal_common.sync_of(self._opened_url)}
+
+
 de.ENGINES[DocSurreal.name] = DocSurreal  # registered here, so document_engines.py needs one import line
+de.ENGINES[DocSurrealEmbedded.name] = DocSurrealEmbedded
 de.STUBS.pop(DocSurreal.name, None)

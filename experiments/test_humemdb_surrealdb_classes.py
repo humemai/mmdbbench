@@ -12,7 +12,15 @@ import types
 import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-for sub in ("document_lanes", "time_series_lane", "lifecycle_lane", "table_lanes", ""):
+for sub in (
+    "document_lanes",
+    "time_series_lane",
+    "lifecycle_lane",
+    "table_lanes",
+    "key_value_lane",
+    "text_search_lane",
+    "",
+):
     p_ = os.path.join(HERE, sub) if sub else HERE
     if p_ not in sys.path:
         sys.path.insert(0, p_)
@@ -92,3 +100,23 @@ def test_the_humemdb_vector_arm_finds_the_exact_nearest_and_reads_the_class_back
                 "NORMAL" if cls == "bounded" else "FULL"
             )
             eng.close()
+
+
+def test_sqlite_and_humemdb_share_the_time_series_layout_and_the_keyed_table():
+    import humemdb_pin
+    import key_value_engines as ke
+
+    assert te.TsSQLite.ddl is te.TsKeyedLayout.ddl and te.ENGINES["humemdb"].ddl is te.TsKeyedLayout.ddl
+    assert te.TsSQLite.index_ddl is te.ENGINES["humemdb"].index_ddl
+    assert ke.KVSQLite.TABLE_DDL == ke.KVHumemDB.TABLE_DDL and ke.KVSQLite.TABLE_DDL.endswith("WITHOUT ROWID")
+    assert ke.KVHumemDB.OWN_JOB and ke.KVHumemDB.EXTRA_DEPS == [humemdb_pin.REQUIREMENT]
+
+
+def test_the_surrealdb_embedded_forms_are_registered_beside_the_served_ones():
+    import key_value_engines as ke
+    import text_search_engines as tx
+
+    assert de.ENGINES["surrealdb_embedded"].klass == "in-process" and de.ENGINES["surrealdb"].klass == "served"
+    assert ke.ENGINES["surrealdb_embedded"].klass == "in-process" and ke.ENGINES["surrealdb"].klass == "served"
+    assert tx.ENGINES["surrealdb_embedded"].klass == "in-process" and tx.ENGINES["surrealdb"].klass == "served"
+    assert ve.ENGINES["surrealdb_server"].container_image.startswith("surrealdb/surrealdb@sha256:")

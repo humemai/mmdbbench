@@ -325,6 +325,7 @@ def test_the_lane_is_registered_in_the_adapter_smoke():
         ("composed_qdrant_neo4j_sqlite", "composed_qdrant_neo4j_sqlite"),
         ("composed_sqlite_lance_ladybug", "composed_sqlite_lance_ladybug"),
         ("mongodb", "mongodb"),
+        ("humemdb", "humemdb"),
         ("reference", "sqlite,duckdb"),
     ]
     assert all(

@@ -186,6 +186,7 @@ VECTOR_JOBS = {
     "reference": ["sqlite_vec", "sqlite_vec1", "duckdb_vss"],
     "humemdb": ["humemdb"],
     "surrealdb": ["surrealdb"],
+    "surrealdb_server": ["surrealdb_server"],
     "pgvector": ["pgvector"],
     "qdrant": ["qdrant"],
     "redis": ["redis"],
@@ -212,6 +213,10 @@ VECTOR_ARMS = {
         "image": "",
     },  # in-process: HumemDB's own `vec1` index through its Cypher procedure
     "surrealdb": {"deps": ["numpy", "surrealdb[embedded]==3.0.0"], "image": ""},  # embedded: SurrealKV on disk, HNSW
+    "surrealdb_server": {
+        "deps": ["numpy", "surrealdb[embedded]==3.0.0"],
+        "image": "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",
+    },  # the pinned v3.2.6 image, RocksDB in the container, HNSW
     "pgvector": {
         "deps": ["numpy", "psycopg[binary]", "pgvector"],
         "image": "pgvector/pgvector@sha256:9fd1e61398799f1d6b64a852bce2bb59863c0ebbcd96178e20c7b10059e9ea5e",

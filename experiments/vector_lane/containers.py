@@ -89,12 +89,36 @@ def labelled(run=subprocess.run):
     return rows
 
 
+def labelled_volumes(run=subprocess.run):
+    """[(volume name, owner pid, owner start)] of every named volume that has the label of this harness."""
+    rc, out, _ = _docker(
+        run,
+        "volume",
+        "ls",
+        "--filter",
+        f"label={LABEL}",
+        "--format",
+        '{{.Name}}\t{{.Label "' + PID_KEY + '"}}\t{{.Label "' + START_KEY + '"}}',
+    )
+    if rc:
+        return []
+    rows = []
+    for ln in out.splitlines():
+        parts = ln.split("\t")
+        if len(parts) == 3 and parts[0]:
+            rows.append(tuple(parts))
+    return rows
+
+
 def sweep_dead_owners(run=subprocess.run, alive=owner_alive):
     """Remove every labelled container whose owner process is gone. Returns the ids removed. Never raises: a sweep is cleanup, not a result."""
     try:
         dead = [cid for cid, pid, start in labelled(run) if not (pid.isdigit() and alive(int(pid), start))]
         if dead:
             _docker(run, "rm", "-f", "-v", *dead)
+        vols = [n for n, pid, start in labelled_volumes(run) if not (pid.isdigit() and alive(int(pid), start))]
+        if vols:  # the named data volumes of served cells (`ServedEngine.volume_args`) that a killed cell left
+            _docker(run, "volume", "rm", "-f", *vols)
         return dead
     except Exception as e:  # a daemon that does not answer must not turn a good cell into an error row
         print(f"container sweep skipped: {type(e).__name__}: {e}", file=sys.stderr)

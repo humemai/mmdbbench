@@ -139,6 +139,13 @@ jobs:
           FILE: ${{ matrix.build_file }}
         run: docker build -t "$IMAGE" -f "$FILE" experiments
 
+      # The vector lane's served arms restart their database and drop its files from the page cache (`pagecache.evict_volumes`), from a helper container that has python. A bench host has `dbbench:client`; a job builds this small image and names it (humemai/mmdbbench#804).
+      - name: Build the drop helper image
+        if: ${{ matrix.lane == 'vector' }}
+        run: |
+          docker build -t dbbench:drophelper -f experiments/Dockerfile.drophelper experiments
+          echo "MMDB_DROP_HELPER_IMAGE=dbbench:drophelper" >> "$GITHUB_ENV"
+
       # The vector lane's JVM build of ArcadeDB (`arcadedb-jvm`) starts the Java engine through JPype.
       - name: Set up Java
         if: ${{ matrix.java != '' }}

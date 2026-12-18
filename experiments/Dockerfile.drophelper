@@ -1,0 +1,4 @@
+# The helper container of the page-cache drop (`pagecache.evict_volumes`): it mounts a Docker volume read-only as root and drops its files from the
+# page cache with python. It needs python and nothing else. On a bench host the helper is `dbbench:client` (build_images.sh); a CI job has no such image
+# and builds this one, then names it with MMDB_DROP_HELPER_IMAGE (humemai/mmdbbench#804). The base is the one of Dockerfile.bench, pinned by digest.
+FROM python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016

@@ -29,6 +29,7 @@ import bench_common  # noqa: E402
 from hostjob import JOB_LABEL, cores_of  # noqa: E402  the label of a host job's containers (humem-ops#971)
 import arcadedb_build  # noqa: E402
 import bounded_class as bc  # noqa: E402
+import pagecache  # noqa: E402  the drop of an engine's own files between the build and the queries (T6)
 from . import containers  # noqa: E402
 from .schedule import RUN_CAP_S  # noqa: E402
 
@@ -106,6 +107,31 @@ class Engine:
         if metric not in cls.metrics:
             raise CannotExpress(
                 cls.CANNOT.get(metric) or f"{cls.arm} offers no {metric} distance in its documented interface"
+            )
+
+    RESTARTABLE = True  # False: the arm has no stop, drop and start between its build and its queries (an arm the next pass does not schedule)
+
+    def store_path(self):
+        """The file or directory of an in-process engine's store (set by its `open`)."""
+        return getattr(self, "path", None)
+
+    def restart_cold(self):
+        """T6 for an arm that builds and measures in one claim: close, drop the store's own files from the page cache, open the same store again. A store
+        that does not come back with its rows is an error (never a warm run on a store the restart lost)."""
+        path = self.store_path()
+        if path is None:
+            raise NotInstalled(f"{self.arm} has no store path to drop")
+        before = self.row_count()
+        self.close()
+        pagecache.DROPS.evict("store", path)
+        self.cfg.path = path
+        try:
+            self.open(existing=True)
+        except Exception as e:  # noqa: BLE001
+            raise RuntimeError(f"{self.arm} did not come back after the restart: {type(e).__name__}: {e}") from e
+        if self.row_count() != before:
+            raise RuntimeError(
+                f"{self.arm}: the store holds {self.row_count()} vectors after the restart, {before} before"
             )
 
     def open(self, existing=False):
@@ -695,7 +721,98 @@ class SurrealDB(Engine):
             self.db = None
 
 
-class PgVector(Engine):
+class ServedEngine(Engine):
+    """An engine that runs in a container started by the cell: the container is removed on close, and by the sweep when the cell is killed."""
+
+    name = None
+    DATA_DIR = None  # where the engine keeps its store inside the container: a named volume is mounted there, so the store can be dropped from the page cache
+    vol = None
+    restarting = False
+
+    def make_volume(self):
+        """Create the labelled named volume (once)."""
+        if self.vol is None:
+            self.vol = f"vector_lane_{self.cfg.run_id}"
+            subprocess.run(
+                ["docker", "volume", "create", *containers.owner_labels(), self.vol],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+
+    def volume_args(self, create=True):
+        """`-v <named volume>:<DATA_DIR>`: made on first use (`create`), removed on close. The volume (not the container's own layer, where a drop proves
+        nothing) carries the store across the stop and the start of `restart_cold`."""
+        if create:
+            self.make_volume()
+        return ["-v", f"{self.vol or 'vector_lane_' + str(self.cfg.run_id)}:{self.DATA_DIR}"]
+
+    def restart_cold(self):
+        """T6 for a served arm: bring the store to a state that survives a restart (`settle_before_restart`), stop the container (graceful, so the
+        store is flushed), drop the volume's files from the page cache from a helper container, start a new container on the same volume, and wait
+        until it answers with the same number of rows and in the same state. Anything that reads the whole store (an optimizer) runs BEFORE the drop,
+        so the queries start from a cold cache like those of the other arms."""
+        before = self.row_count()
+        self.settle_before_restart()
+        self._stop_container()
+        pagecache.DROPS.evict_volume("data volume", self.vol)
+        self._start_again()
+        after = self.row_count()
+        if after != before:
+            raise RuntimeError(f"{self.arm}: the store holds {after} vectors after the restart, {before} before")
+        self.check_after_restart()
+
+    def _stop_container(self):
+        self.close_client()
+        # the build container's peak memory, read before it is stopped: `containers.remove` records the query container's peak under the same name
+        containers.PEAKS_MIB.setdefault(
+            self.name + "#build", containers.memory_peak.container_peak_by_name_mib(self.name)
+        )
+        r = subprocess.run(["docker", "stop", "-t", "600", self.name], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError(f"{self.arm}: docker stop failed: {r.stderr.strip()[:200]}")
+        end = time.time() + 120
+        while (
+            subprocess.run(["docker", "inspect", self.name], capture_output=True).returncode == 0
+        ):  # `--rm`: gone once stopped
+            if time.time() > end:
+                raise RuntimeError(f"{self.arm}: container {self.name} still exists after docker stop")
+            time.sleep(0.5)
+
+    def _start_again(self):
+        self.restarting = True
+        try:
+            self.open()
+        except Exception as e:  # noqa: BLE001
+            raise RuntimeError(f"{self.arm} did not come back after the restart: {type(e).__name__}: {e}") from e
+        finally:
+            self.restarting = False
+
+    def settle_before_restart(self):
+        """What a served engine needs before the measured restart, while its files may still be warm (nothing for most)."""
+
+    def check_after_restart(self):
+        """What must hold after the measured restart, read without touching the store (nothing for most)."""
+
+    def image_id(self):
+        return subprocess.run(
+            ["docker", "inspect", "--format", "{{.Image}}", self.name], capture_output=True, text=True
+        ).stdout.strip()
+
+    def close(self):
+        try:
+            self.close_client()
+        finally:
+            if self.name:
+                containers.remove(self.name)
+            if self.vol:
+                subprocess.run(["docker", "volume", "rm", "-f", self.vol], capture_output=True)
+
+    def close_client(self):
+        pass
+
+
+class PgVector(ServedEngine):
     """PostgreSQL 19 with pgvector 1.0.0 in a container pinned by digest; HNSW at the extension's defaults."""
 
     arm = "pgvector"
@@ -704,6 +821,7 @@ class PgVector(Engine):
     container_image = PG_IMAGE
     OPS = {"ip": ("vector_ip_ops", "<#>"), "l2": ("vector_l2_ops", "<->"), "cosine": ("vector_cosine_ops", "<=>")}
     DESIGN_ROW = "postgresql"
+    DATA_DIR = "/var/lib/postgresql"
     SYNC_COMMIT = {
         bc.BOUNDED: "off",
         bc.STRICT: "on",
@@ -746,6 +864,7 @@ class PgVector(Engine):
             "POSTGRES_PASSWORD=vector_lane",
             "-p",
             "127.0.0.1::5432",
+            *self.volume_args(create=False),
         ]
         if self.cfg.cpuset:
             a += ["--cpuset-cpus", self.cfg.cpuset, "--cpus", str(cores_of(self.cfg.cpuset))]
@@ -779,6 +898,7 @@ class PgVector(Engine):
         import psycopg
 
         self.name = f"vector_lane-{self.cfg.run_id}"
+        self.make_volume()
         subprocess.run(self.docker_args(), check=True, capture_output=True, text=True)
         port = (
             subprocess.run(["docker", "port", self.name, "5432/tcp"], check=True, capture_output=True, text=True)
@@ -844,14 +964,10 @@ class PgVector(Engine):
             c.execute(f"SELECT id FROM t ORDER BY embedding {op} %s LIMIT %s", (q, k))
             return [int(r[0]) for r in c.fetchall()]
 
-    def close(self):
-        try:
-            cx = getattr(self, "cx", None)
-            if cx is not None:
-                cx.close()
-        finally:
-            if getattr(self, "name", None):
-                containers.remove(self.name)
+    def close_client(self):
+        cx = getattr(self, "cx", None)
+        if cx is not None:
+            cx.close()
 
 
 def start_container(cfg, image, ports, args=(), command=()):
@@ -885,27 +1001,6 @@ def wait_until(fn, what, seconds=120):
             time.sleep(1.0)
 
 
-class ServedEngine(Engine):
-    """An engine that runs in a container started by the cell: the container is removed on close, and by the sweep when the cell is killed."""
-
-    name = None
-
-    def image_id(self):
-        return subprocess.run(
-            ["docker", "inspect", "--format", "{{.Image}}", self.name], capture_output=True, text=True
-        ).stdout.strip()
-
-    def close(self):
-        try:
-            self.close_client()
-        finally:
-            if self.name:
-                containers.remove(self.name)
-
-    def close_client(self):
-        pass
-
-
 class ArcadeServer(ServedEngine):
     """ArcadeDB as a server (humemai/mmdbbench#788): the image of the build (`arcadedb_build.image`: the JVM image, or the `-native` one) in a container, the index and the SQL of the embedded arms
     (`CREATE INDEX ... LSM_VECTOR`, index defaults; `vectorNeighbors`), over HTTP (`/api/v1/command` and `/api/v1/query`, named parameters). The load is `sqlscript` of `INSERT INTO Article CONTENT`
@@ -923,6 +1018,7 @@ class ArcadeServer(ServedEngine):
     TX_WAL_FLUSH = ArcadeDB.TX_WAL_FLUSH
     USER, PASSWORD, DB = "root", "vectorlane-local-only", "vectors"
     HTTP_BATCH = 200
+    DATA_DIR = arcadedb_build.DB_FOLDER
 
     def java_opts(self):
         heap = max(1, int(self.cfg.mem_gib * 0.75))
@@ -960,12 +1056,13 @@ class ArcadeServer(ServedEngine):
             self.cfg,
             self.container_image,
             [2480],
-            args=[*ab.env_args(self.ARCADEDB_BUILD, opts), "-v", f"{ab.DB_FOLDER}"],
+            args=[*ab.env_args(self.ARCADEDB_BUILD, opts), *self.volume_args()],
             command=ab.command_args(self.ARCADEDB_BUILD, opts),
         )
         self.url = f"http://127.0.0.1:{ports[2480]}"
         wait_until(lambda: self._http("/api/v1/ready", None, "GET", timeout=5), "arcadedb server")
-        self._http("/api/v1/server", {"command": f"create database {self.DB}"})
+        if not self.restarting:
+            self._http("/api/v1/server", {"command": f"create database {self.DB}"})
         self.version = f"arcadedb server {self._http('/api/v1/server?mode=basic', None, 'GET').get('version', '')}"[:60]
         self.extra["image_id"] = self.image_id()
         self.extra.update(ab.identity("server", self.ARCADEDB_BUILD, opts))
@@ -1056,16 +1153,21 @@ class Qdrant(ServedEngine):
     DISTANCE = {"ip": "Dot", "l2": "Euclid", "cosine": "Cosine"}
     COLLECTION = "articles"
     UPSERT = 1000
+    DATA_DIR = "/qdrant/storage"
 
     def open(self):
         from qdrant_client import QdrantClient
 
-        self.name, ports = start_container(self.cfg, QDRANT_IMAGE, [6333, 6334])
+        self.name, ports = start_container(self.cfg, QDRANT_IMAGE, [6333, 6334], args=self.volume_args())
+        self.rest_port = ports[6333]
         self.cl = QdrantClient(host="127.0.0.1", port=ports[6333], grpc_port=ports[6334], prefer_grpc=True, timeout=600)
         wait_until(self.cl.get_collections, "qdrant")
         self.version = f"qdrant v{self.cl.info().version}"
         self.extra["image_id"] = self.image_id()
         self.extra["qdrant_transport"] = "grpc"
+
+    def row_count(self):
+        return int(self.cl.count(self.COLLECTION, exact=True).count)
 
     def durability_readback(self):
         c = self.cl.get_collection(self.COLLECTION).config
@@ -1103,6 +1205,97 @@ class Qdrant(ServedEngine):
         )  # no cap below the registered run cap; a direct `cell` run that never gets ready also ends there
         self.index_s = time.perf_counter() - t0
 
+    STALL_S = 60  # a status that does not change, with no optimizer running, for this long is an error and not a wait until the run cap
+    SETTLE_ROUNDS = 3
+
+    def _key(self, c):
+        return (c.points_count, c.indexed_vectors_count, c.segments_count)
+
+    def _optimizer_running(self):
+        import json
+        import urllib.request
+
+        try:
+            url = f"http://127.0.0.1:{self.rest_port}/collections/{self.COLLECTION}/optimizations"
+            with urllib.request.urlopen(url, timeout=10) as r:
+                return bool(json.load(r)["result"].get("running"))
+        except Exception:  # noqa: BLE001  an answer that cannot be read is not proof that one runs
+            return False
+
+    def _wait_green(self, what):
+        """Wait for status green. An unchanged (status, points, indexed, segments) with no optimizer running for `STALL_S` s is an error that prints the state."""
+        from qdrant_client import models as qm
+
+        t0 = last_change = time.time()
+        last = None
+        while True:
+            c = self.cl.get_collection(self.COLLECTION)
+            if c.status == qm.CollectionStatus.GREEN:
+                return c
+            cur = (str(c.status), *self._key(c))
+            if cur != last or self._optimizer_running():
+                last, last_change = cur, time.time()
+            elif time.time() - last_change > self.STALL_S:
+                raise RuntimeError(
+                    f"qdrant {what}: status {c.status} unchanged for {self.STALL_S} s with no optimizer running: {cur}"
+                )
+            if time.time() - t0 > RUN_CAP_S:
+                raise RuntimeError(f"qdrant {what}: not green after {RUN_CAP_S} s: {cur}")
+            time.sleep(1.0)
+
+    def _trigger_optimizers(self):
+        """Qdrant restarts with its pending optimizations paused (status `grey`, `GET /collections/c/optimizations` shows one queued and none running) and
+        starts them again on any update operation: an update of the collection with an empty `optimizers_config`
+        (https://qdrant.tech/documentation/concepts/collections/, "Collection statuses")."""
+        from qdrant_client import models as qm
+
+        self.cl.update_collection(self.COLLECTION, optimizers_config=qm.OptimizersConfigDiff())
+
+    def settle_before_restart(self):
+        """Bring the collection to a state that survives a restart, shown by the state and not by a wait.
+
+        A collection stopped soon after its last write restarts into a replayed log (the write-ahead log is flushed every `flush_interval_sec` and not at
+        SIGTERM): extra segments, the optimizer paused (`grey`), HNSW over part of the points (recall of one index 0.99 before and 0.83 after on 10,000
+        vectors with 4 CPUs, 0.45 on the CI runner of humemai/mmdbbench#810). So: restart, start the optimizer if the collection is not green, wait for
+        green, and repeat until one restart comes back green at once with the segments it had before that stop. At most `SETTLE_ROUNDS` rounds, then an
+        error with the states seen. This reads the whole store, which is why it runs before the cache drop; its rounds and time go on the row
+        (`restart_settle_rounds`, `restart_settle_s`) and are not query time."""
+        t0 = time.perf_counter()
+        state = self._key(self._wait_green("after the build"))
+        seen = [("build", "green", state)]
+        flush = float(self.cl.get_collection(self.COLLECTION).config.optimizer_config.flush_interval_sec)
+        for rnd in range(1, self.SETTLE_ROUNDS + 1):
+            time.sleep(
+                flush * 2 ** (rnd - 1) + 1.0
+            )  # Qdrant flushes its log every `flush_interval_sec` and not at SIGTERM; a longer wait each round, and the check below is on the state
+            self._stop_container()
+            self._start_again()
+            first = str(self.cl.get_collection(self.COLLECTION).status)
+            if first.lower().endswith("green"):
+                now = self._key(self._wait_green("after a restart"))
+            else:
+                self._trigger_optimizers()
+                now = self._key(self._wait_green("after the optimizers were started"))
+            seen.append((rnd, first, now))
+            if first.lower().endswith("green") and now == state:
+                self.settled_state = now
+                self.extra["restart_settle_rounds"] = rnd
+                self.extra["restart_settle_seen"] = repr(seen)[:300]
+                self.extra["restart_settle_s"] = time.perf_counter() - t0
+                return
+            state = now
+        raise RuntimeError(
+            f"qdrant: no restart came back green with the segments it had before the stop in {self.SETTLE_ROUNDS} rounds; (round, first status, (points, indexed, segments)): {seen}"
+        )
+
+    def check_after_restart(self):
+        """The measured restart must come back as the settled one: green at once (no optimizer is started, it would read the store warm) and the same segments."""
+        c = self._wait_green("after the measured restart")
+        if self._key(c) != self.settled_state:
+            raise RuntimeError(
+                f"qdrant: (points, indexed, segments) {self._key(c)} after the measured restart, {self.settled_state} settled"
+            )
+
     def _green(self, qm):
         c = self.cl.get_collection(self.COLLECTION)
         if c.status != qm.CollectionStatus.GREEN:
@@ -1137,6 +1330,7 @@ class Redis(ServedEngine):
     """
 
     arm = "redis"
+    RESTARTABLE = False  # not in the next pass (#788): no stop, drop and start
     metrics = frozenset({"ip", "l2", "cosine"})
     breadth_kind = "ef_runtime"
     container_image = REDIS_IMAGE
@@ -1249,6 +1443,7 @@ class MongoDB(ServedEngine):
     """
 
     arm = "mongodb"
+    RESTARTABLE = False  # not in the next pass (#788): no stop, drop and start
     metrics = frozenset({"ip", "l2", "cosine"})
     breadth_kind = "numCandidates"
     container_image = MONGO_SEARCH_IMAGE
@@ -1396,7 +1591,8 @@ class SurrealDBServer(SurrealDB, ServedEngine):
     container_image = SURREAL_IMAGE
     DESIGN_ROW = "surrealdb_served"
     COPY_KIND = None
-    COPY_NOTE = "served: the store is inside the container, not copied; its cells build and measure in one claim"
+    DATA_DIR = "/store"  # the RocksDB path of `surreal start`, in a named volume (see ServedEngine.volume_args)
+    COPY_NOTE = "served: the store is in a named volume, not copied; its cells build and measure in one claim"
     SYNC_WORDS = {
         bc.BOUNDED: "background syncing on interval",
         bc.STRICT: "every transaction commit",
@@ -1425,7 +1621,8 @@ class SurrealDBServer(SurrealDB, ServedEngine):
             args=[
                 "--user",
                 "0:0",
-            ],  # the container's own file system is the store; the image's default user cannot create /store
+                *self.volume_args(),
+            ],  # the volume at /store is the store; the image's default user cannot create /store
             command=[
                 "start",
                 "--user",
@@ -1489,6 +1686,7 @@ class ArangoDB(ServedEngine):
     }
     metrics = frozenset(FORMS)
     BATCH = 5000
+    DATA_DIR = "/var/lib/arangodb3"
 
     def sync(self):
         return self.durability == bc.STRICT
@@ -1522,7 +1720,7 @@ class ArangoDB(ServedEngine):
             self.cfg,
             ARANGO_IMAGE,
             [8529],
-            args=["-e", f"ARANGO_ROOT_PASSWORD={self.PASSWORD}"],
+            args=["-e", f"ARANGO_ROOT_PASSWORD={self.PASSWORD}", *self.volume_args()],
             command=[
                 "arangod",
                 "--vector-index",
@@ -1535,10 +1733,14 @@ class ArangoDB(ServedEngine):
         self.port = ports[8529]
         self.cl = ArangoClient(hosts=f"http://127.0.0.1:{self.port}", request_timeout=None)
         sysdb = wait_until(lambda: self._sysdb(), "arangodb")
-        sysdb.create_database(self.DB)
+        if not self.restarting:
+            sysdb.create_database(self.DB)
         self.db = self.cl.db(self.DB, username="root", password=self.PASSWORD)
         self.version = f"arangodb {sysdb.version()}"
         self.extra["image_id"] = self.image_id()
+
+    def row_count(self):
+        return int(self.db.collection(self.COLLECTION).count())
 
     def _sysdb(self):
         db = self.cl.db("_system", username="root", password=self.PASSWORD, verify=True)
@@ -1621,13 +1823,14 @@ class LadybugDB(Engine):
     TABLE, INDEX = "Article", "art"
     MU, ML = 60, 120
 
-    def open(self):
+    def open(self, existing=False):
         import ladybug
 
         self.version = f"ladybug {ladybug.__version__} + vector"
         os.makedirs(self.cfg.workdir, exist_ok=True)
+        self.path = os.path.join(self.cfg.workdir, f"ladybug-{self.cfg.run_id}")
         self.db = ladybug.Database(
-            os.path.join(self.cfg.workdir, f"ladybug-{self.cfg.run_id}"),
+            self.path,
             max_num_threads=self.cfg.n_cpus,
             buffer_pool_size=int(self.cfg.mem_gib * 0.8) << 30,
         )
@@ -1639,6 +1842,9 @@ class LadybugDB(Engine):
             with open(found[0], "rb") as fh:
                 self.extra["ladybug_vector_extension_sha256"] = hashlib.sha256(fh.read()).hexdigest()
         self.verify_durability()
+
+    def row_count(self):
+        return int(self.cx.execute(f"MATCH (n:{self.TABLE}) RETURN count(*)").get_next()[0])
 
     def setting(self, name):
         r = self.cx.execute(f"CALL current_setting('{name}') RETURN *")

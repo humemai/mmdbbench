@@ -69,7 +69,6 @@ RULES = {
     "arcadedb_server": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
     "arcadedb_embedded_native": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
     "arcadedb_server_native": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
-    "cratedb": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
 }
 
 
@@ -946,7 +945,6 @@ class ArcadeEngine(Engine):
         )
 
 
-from table_engine_cratedb import CrateEngine  # noqa: E402  (after the base classes: the modules import this one)
 from table_engine_mongodb import MongoEngine  # noqa: E402
 from table_engine_arangodb import ArangoEngine  # noqa: E402
 from table_engine_surrealdb import SurrealEngine, SurrealEmbeddedEngine  # noqa: E402
@@ -960,7 +958,6 @@ ENGINES = {
         DuckDBEngine,
         PostgresEngine,
         ArcadeEngine,
-        CrateEngine,
         MongoEngine,
         ArangoEngine,
         SurrealEngine,

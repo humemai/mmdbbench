@@ -468,23 +468,6 @@ def test_the_neo4j_class_keeps_papers_and_citations_and_is_flagged_stricter():
         assert callable(getattr(neo, m_)), m_
 
 
-def test_the_memgraph_class_sets_the_wal_flush_in_both_classes_and_reads_it_back():
-    mem = ce.ENGINES["memgraph"]
-    assert (
-        mem.klass == "served"
-        and "@sha256:" in mem.IMAGE
-        and "vector_search.search" in mem.TOP
-        and bc.flag_of(mem.DESIGN_ROW) is None
-    )
-    assert (
-        mem.CLASS_SETTINGS[bc.BOUNDED]["storage_wal_file_flush_every_n_tx"] == "100000"
-        and mem.CLASS_SETTINGS[bc.STRICT]["storage_wal_file_flush_every_n_tx"] == "1"
-    )
-    assert "--storage-wal-file-flush-every-n-tx=100000" in mem(cpus="0", mem_gb=1, durability=bc.BOUNDED).server_flags()
-    assert "--storage-wal-file-flush-every-n-tx=1" in mem(cpus="0", mem_gb=1, durability=bc.STRICT).server_flags()
-    assert mem(cpus="0", mem_gb=1, durability=bc.BOUNDED).expected_settings()["storage_wal_enabled"] == "true"
-
-
 def test_mongodb_is_a_real_class_with_the_search_process_and_a_glue_form_for_cm07():
     cls = ce.ENGINES["mongodb"]
     assert (
@@ -524,24 +507,18 @@ def test_the_ladybugdb_class_is_real_embedded_and_stricter_than_the_class():
     assert cls.KIND_OF["cm04"] == "glue" and cls.FORMS == {"CM07": ["cm07", "cm07_outside"]}
 
 
-def test_the_composed_stacks_share_one_glue_and_print_their_glue_share():
+def test_the_composed_stack_prints_their_glue_share():
     import cross_model_composed as cmp_
     import cross_model_engines as cm
 
-    assert not ({"composed_qdrant_neo4j_sqlite", "composed_sqlite_lance_ladybug"} & set(cm.STUBS))
-    served, emb = cm.ENGINES["composed_qdrant_neo4j_sqlite"], cm.ENGINES["composed_sqlite_lance_ladybug"]
+    assert "composed_qdrant_neo4j_sqlite" not in cm.STUBS and "composed_sqlite_lance_ladybug" not in cm.ENGINES
+    emb = cm.ENGINES["composed_qdrant_neo4j_sqlite"]
     assert (
-        served.BUILD == ("dbbench:composed", "experiments/Dockerfile.composed")
-        and not hasattr(served, "IMAGE")
+        emb.BUILD == ("dbbench:composed", "experiments/Dockerfile.composed")
+        and not hasattr(emb, "IMAGE")
         and emb.OWN_JOB
-        and served.OWN_JOB
     )
-    assert (
-        set(served.KIND.values()) == {"glue"}
-        and served.KIND == emb.KIND
-        and served.cm01 is emb.cm01
-        and served.trial_atomicity is emb.trial_atomicity
-    )
+    assert set(emb.KIND.values()) == {"glue"}
     e = emb.__new__(emb)
     e.clock = cmp_.Clock()
     e.durability, e.settings = bc.BOUNDED, lambda: {}
@@ -577,12 +554,12 @@ def test_the_composed_stacks_share_one_glue_and_print_their_glue_share():
     )
 
 
-def test_every_row_of_the_composed_stacks_and_ladybugdb_carries_the_durability_class_fields():
+def test_every_row_of_the_composed_stack_and_ladybugdb_carries_the_durability_class_fields():
     """#723: `run_stats` is what the row envelope merges into every row, read cells included; the fields were missing for these three engines."""
     import cross_model_composed as cmp_
     import cross_model_engines as cm
 
-    emb = cm.ENGINES["composed_sqlite_lance_ladybug"].__new__(cm.ENGINES["composed_sqlite_lance_ladybug"])
+    emb = cm.ENGINES["composed_qdrant_neo4j_sqlite"].__new__(cm.ENGINES["composed_qdrant_neo4j_sqlite"])
     emb.clock, emb.durability = cmp_.Clock(), bc.STRICT
     emb.settings = lambda: {"synchronous": "FULL"}
     st = emb.run_stats()
@@ -618,7 +595,7 @@ def test_the_validation_reads_after_cm08_and_cm09_are_not_in_the_operation_time_
     import cross_model_composed as cmp_
     import cross_model_engines as cm
 
-    emb = cm.ENGINES["composed_sqlite_lance_ladybug"]
+    emb = cm.ENGINES["composed_qdrant_neo4j_sqlite"]
     e = emb.__new__(emb)
     e.clock = cmp_.Clock()
     e.durability, e.settings = bc.BOUNDED, lambda: {}

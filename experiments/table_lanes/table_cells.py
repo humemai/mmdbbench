@@ -453,7 +453,7 @@ def _in_list(keys):
 def transaction(eng):
     """One transaction around the statements of a transactional cell (read_modify_write, tpch_rf1, tpch_rf2): `begin`, the body, `commit`. A failure inside the body rolls the
     transaction back before the error goes on, on an engine that has a transaction (`has_txn`), so no half of the statements stays written (#547). An engine without one
-    (CrateDB, Elasticsearch) has nothing to roll back and its `begin` and `commit` do nothing."""
+    (Elasticsearch) has nothing to roll back and its `begin` and `commit` do nothing."""
     eng.begin()
     try:
         yield

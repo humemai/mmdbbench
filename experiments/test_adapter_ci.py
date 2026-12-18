@@ -286,13 +286,6 @@ def test_lifecycle_lane_has_a_job_for_each_served_class_and_one_for_the_referenc
     assert "lifecycle" in {j["lane"] for j in ci.build_matrix(["experiments/lifecycle_lane/lifecycle_served.py"])[0]}
 
 
-def test_the_chroma_lifecycle_job_installs_its_wheel_and_no_other_lifecycle_job_does():
-    assert "chromadb==1.5.9" in ci.engine_deps("lifecycle", ["chroma"]) and "chromadb==1.5.9" not in ci.engine_deps(
-        "lifecycle", ["postgresql"]
-    )
-    assert "chromadb==1.5.9" not in ci.LANES["lifecycle"]["deps"]
-
-
 def test_judge_lifecycle_passes_answered_cells_and_names_every_other_outcome():
     def row(b, w, k, **kw):
         return {
@@ -516,12 +509,22 @@ def test_every_lane_that_writes_reads_the_class_back_in_its_smoke(tmp_path):
 
 
 def test_the_databases_that_are_no_longer_run_have_no_job():
-    """humemai/mmdbbench#788: no job for a database that the next pass does not run; DuckDB has a job as a reference arm in the table lane only."""
+    """humemai/mmdbbench#788: no job for a database that the next pass does not run; DuckDB has a job as a reference arm in the table lane and, as the second reference engine of its registration, in the time-series lane."""
     jobs, _ = ci.build_matrix()
-    assert not {j["name"] for j in jobs} & ci.NOT_RUN
+    dropped = {
+        "cratedb",
+        "questdb",
+        "memgraph",
+        "duckdb_duckpgq",
+        "postgresql_age",
+        "lancedb",
+        "chroma",
+        "composed_sqlite_lance_ladybug",
+    }
+    assert not {j["name"] for j in jobs} & dropped
     for j in jobs:
         arms = j["backends"].split(",")
-        assert "duckdb" not in arms or j["lane"] == "table", j
+        assert "duckdb" not in arms or j["lane"] in ("table", "time_series"), j
         assert not set(arms) & ci.NOT_RUN_VECTOR_ARMS, j
     assert next(j for j in jobs if j["lane"] == "table" and j["name"] == "reference")["backends"] == "sqlite,duckdb"
     assert next(j for j in jobs if j["lane"] == "vector" and j["name"] == "reference")["backends"] == "sqlite_vec1"

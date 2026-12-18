@@ -929,54 +929,6 @@ def test_stub_and_class_unreachable_rows(study, lanes):
 # ---------------------------------------------------------------- the LanceDB class (embedded, no transaction over two tables, class unreachable, #336)
 
 
-def test_lancedb_is_an_embedded_class_with_a_vector_part_and_only_the_bounded_cells():
-    cls = le.ENGINES["lancedb"]
-    assert "lancedb" not in le.STUBS and cls.NO_TXN and cls.has_vector and not cls.served and cls.OWN_JOB
-    assert (
-        le.classes_of("lancedb") == ("bounded",)
-        and le.class_flag("lancedb", "strict") == "class unreachable"
-        and le.WINDOWS["lancedb"] == ("unverified", None)
-    )
-    assert (
-        cls.expected_settings("bounded") == cls.expected_settings("strict")
-        and "not configurable" in cls.expected_settings()["sync_at_commit"]
-    )
-    assert not any(c.NO_TXN for k, c in le.ENGINES.items() if k not in ("cratedb", "qdrant", "lancedb", "chroma"))
-
-
-def test_lancedb_one_write_operation_is_the_record_write_then_the_ledger_write():
-    calls = []
-    cls = le.ENGINES["lancedb"]
-    eng = cls.__new__(cls)
-    eng.vdim, eng.formok = 2, {}
-    t = type(
-        "T",
-        (),
-        {
-            "add": lambda s, tb: calls.append("add"),
-            "delete": lambda s, w: calls.append("delete " + w),
-            "update": lambda s, where, values: calls.append("update " + where),
-        },
-    )()
-    eng.tbl = t
-    eng._ledger_move = lambda: calls.append("ledger")
-    import struct
-
-    vec = struct.pack("<2f", 0.5, 1.5)
-    for op, payload, want in (
-        ({"k": "delete", "id": 7}, None, ["delete id = 7", "ledger"]),
-        ({"k": "expire", "cutoff": "2000-01-01"}, None, ["delete date_filed < '2000-01-01'", "ledger"]),
-        ({"k": "update"}, (3, 1, "a", "b", "c", "d", vec), ["update id = 3", "ledger"]),
-    ):
-        calls.clear()
-        eng.apply(op, payload)
-        assert calls == want
-
-
-def test_lancedb_literals_double_the_quote():
-    assert le.ENGINES["lancedb"]._lit("O'Brien") == "'O''Brien'"
-
-
 @pytest.mark.skipif(
     importlib.util.find_spec("lancedb") is None or importlib.util.find_spec("pyarrow") is None,
     reason="lancedb is not installed here",
@@ -1016,12 +968,7 @@ def test_every_engine_of_the_lifecycle_roster_has_a_class_or_a_stub_and_a_settin
     roster = (
         "arangodb",
         "arcadedb",
-        "chroma",
-        "cratedb",
-        "duckdb",
         "ladybugdb",
-        "lancedb",
-        "memgraph",
         "mongodb",
         "neo4j",
         "postgresql",
@@ -1227,31 +1174,6 @@ def test_no_pass_logic_is_copied():
         and lifecycle_cli.core is core
         and lc.tcells.run_envelope
     )
-
-
-def test_chroma_index_answer_fails_inv7_only_on_a_not_live_id():
-    """#634: an approximate HNSW query that leaves out a live id (98 of 99) or has a low recall is INV6's to judge, not an integrity fault; an answer id that is not live fails INV7."""
-    assert le.index_answer_ok(0)
-    assert not le.index_answer_ok(1)
-
-
-def test_chroma_integrity_reads_more_ids_than_the_sqlite_variable_limit(tmp_path):
-    """#751: an unfiltered `get(include=["metadatas"])` binds every id in one statement and failed with `too many SQL variables` past about 32 thousand rows, so every Chroma kill cell ended in error."""
-    pytest.importorskip("chromadb")
-    eng = le.ENGINES["chroma"](str(tmp_path), "bounded", 7, 8)
-    eng.open(create=True)
-    n = 33000
-    for lo in range(0, n, eng.maxb):
-        ids = list(range(lo, min(n, lo + eng.maxb)))
-        eng.cases.add(
-            ids=[str(i) for i in ids],
-            embeddings=[[float(i % 5), 1.0] for i in ids],
-            metadatas=[{"court_type": "a" if i % 2 else "b", "date_num": i} for i in ids],
-        )
-    res = eng.integrity()
-    eng.close()
-    assert res["status"] == "ok", res
-    assert res["detail"]["rows"] == n and res["detail"]["through"] == {"court_type": n, "date_num": n}
 
 
 def test_schedule_and_verdicts_over_lifecycle_cells(lanes):

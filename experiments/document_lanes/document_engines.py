@@ -270,186 +270,6 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
 # ---------------------------------------------------------------- DuckDB
 
 
-class DocDuckDB(DocBase, tl.DuckDBEngine):
-    name = "duckdb"
-    FILE = "works.duckdb"
-    SCAN_CELLS = {
-        "D08",
-        "D09",
-        "D10",
-        "D11",
-        "D13",
-    }  # no index on an expression of a JSON column (design 6.3: binder error)
-    REPLACE_STMT = "UPDATE works SET doc = ? WHERE id = ?"
-    # D04b: DuckDB has no function that sets an array element in place; `json_set` is tried first (the error is the evidence), then a rewrite in the client.
-    FORMS = {"D04b": ["d04b", "d04b_rewrite"], "D05": ["d05", "d05_rewrite"]}
-
-    def index_plan(self):
-        return [
-            "works(id) primary key",
-            "no index on a JSON path: DuckDB 2.0.1 refuses an expression of a JSON column in an index (design 6.3), so D08 to D11 and D13 are scans",
-        ]
-
-    def load(self, data_dir, store):
-        import duckdb
-
-        os.makedirs(store, exist_ok=True)
-        path = os.path.join(store, self.FILE)
-        for suffix in ("", ".wal"):
-            if os.path.exists(path + suffix):
-                os.remove(path + suffix)
-        cx = duckdb.connect(path, config=self.duckdb_config())
-        t0, n = time.time(), 0
-        cx.execute("CREATE TABLE works (id VARCHAR PRIMARY KEY, doc JSON)")
-        batch = []
-        for i, _, raw in data.iter_docs(self.load_files(data_dir)):
-            batch.append((i, raw.decode("utf-8")))
-            n += 1
-            if len(batch) >= 2000:
-                cx.executemany("INSERT INTO works VALUES (?, ?)", batch)
-                batch = []
-        if batch:
-            cx.executemany("INSERT INTO works VALUES (?, ?)", batch)
-        cx.execute("CHECKPOINT")
-        cx.close()
-        return {
-            "build_s": time.time() - t0,
-            "rows": {"works": n},
-            "store_bytes": os.path.getsize(path),
-            "indexes": self.index_plan(),
-            "ingest_path": "batched `executemany` INSERT of 2,000 rows into a JSON column (no CSV or Appender path is used)",
-        }
-
-    def d01(self, key):
-        r = self.cx.execute("SELECT doc FROM works WHERE id = ?", [key]).fetchone()
-        return json.loads(r[0]) if r else None
-
-    def d02(self, doc):
-        self.cx.execute("INSERT INTO works VALUES (?, ?)", [doc["id"], json.dumps(doc)])
-
-    def d03(self, docs):
-        self.cx.execute("BEGIN")
-        try:
-            self.cx.executemany("INSERT INTO works VALUES (?, ?)", [[d["id"], json.dumps(d)] for d in docs])
-            self.cx.execute("COMMIT")
-        except Exception:
-            self.cx.execute("ROLLBACK")
-            raise
-
-    CBC = "CAST(doc->>'$.cited_by_count' AS BIGINT)"
-    YEAR = "CAST(doc->>'$.publication_year' AS BIGINT)"
-
-    def d08(self, t, y):
-        return [
-            r[0]
-            for r in self.cx.execute(
-                f"SELECT id FROM works WHERE doc->>'$.type' = ? AND {self.YEAR} = ? ORDER BY {self.CBC} DESC, id LIMIT 20",
-                [t, y],
-            ).fetchall()
-        ]
-
-    def d09(self, lo, hi):
-        return [
-            r[0]
-            for r in self.cx.execute(
-                f"SELECT id FROM works WHERE {self.CBC} >= ? AND {self.CBC} < ? ORDER BY id LIMIT 100", [lo, hi]
-            ).fetchall()
-        ]
-
-    def d10(self, s, y):
-        return [
-            {"id": r[0], "oa_status": r[1], "cited_by_count": r[2]}
-            for r in self.cx.execute(
-                f"SELECT id, doc->>'$.open_access.oa_status', {self.CBC} FROM works WHERE doc->>'$.open_access.oa_status' = ? AND {self.YEAR} >= ? ORDER BY id LIMIT 100",
-                [s, y],
-            ).fetchall()
-        ]
-
-    def d11(self, t):
-        return [
-            r[0]
-            for r in self.cx.execute(
-                "SELECT id FROM works WHERE list_contains(from_json(json_extract(doc, '$.topics[*].id'), '[\"VARCHAR\"]'), ?) ORDER BY id LIMIT 100",
-                [t],
-            ).fetchall()
-        ]
-
-    def d12(self):
-        return [
-            {"type": r[0], "count": int(r[1]), "sum": int(r[2]), "avg": float(r[3])}
-            for r in self.cx.execute(
-                f"SELECT doc->>'$.type' t, count(*), sum({self.CBC}), avg({self.CBC}) FROM works GROUP BY t ORDER BY t"
-            ).fetchall()
-        ]
-
-    def d13(self, prefix):
-        return [
-            r[0]
-            for r in self.cx.execute(
-                "SELECT id FROM works WHERE starts_with(doc->>'$.ids.doi', ?) ORDER BY id LIMIT 100", [prefix]
-            ).fetchall()
-        ]
-
-    def d04a(self, key, status, cbc):
-        self.cx.execute(
-            "UPDATE works SET doc = json_merge_patch(doc, ?) WHERE id = ?",
-            [json.dumps({"open_access": {"oa_status": status}, "cited_by_count": cbc}), key],
-        )
-
-    def d04b(self, key, i, value):
-        self.cx.execute(
-            f"UPDATE works SET doc = json_set(doc, '$.authorships[{int(i)}].is_corresponding', ?) WHERE id = ?",
-            [value, key],
-        )
-
-    def _rewrite(self, key, fn):
-        d = self.d01(key)
-        fn(d)
-        self.cx.execute("UPDATE works SET doc = ? WHERE id = ?", [json.dumps(d), key])
-
-    def d04b_rewrite(self, key, i, value):
-        self._rewrite(key, lambda d: d["authorships"][int(i)].__setitem__("is_corresponding", value))
-
-    def d05(self, key, keyword):
-        self.cx.execute(
-            "UPDATE works SET doc = json_merge_patch(doc, json_object('keywords', to_json(list_append(CAST(json_extract(doc, '$.keywords') AS JSON[]), CAST(? AS JSON))), "
-            f"'cited_by_count', {self.CBC} + 1)) WHERE id = ?",
-            [json.dumps(keyword), key],
-        )
-
-    def d05_rewrite(self, key, keyword):
-        def f(d):
-            d["keywords"].append(keyword)
-            d["cited_by_count"] = (d.get("cited_by_count") or 0) + 1
-
-        self._rewrite(key, f)
-
-    def d06(self, key, cbc, t):
-        self.cx.execute(
-            "INSERT INTO works VALUES (?, json_object('id', ?, 'cited_by_count', ?, 'type', ?)) "
-            "ON CONFLICT (id) DO UPDATE SET doc = json_merge_patch(works.doc, ?)",
-            [key, key, cbc, t, json.dumps({"cited_by_count": cbc, "type": t})],
-        )
-
-    def d07a(self, y, t, c):
-        return int(
-            self.cx.execute(
-                f"DELETE FROM works WHERE {self.YEAR} = ? AND doc->>'$.type' = ? AND {self.CBC} >= ?", [y, t, c]
-            ).fetchone()[0]
-        )
-
-    def d07b(self, key):
-        return int(self.cx.execute("DELETE FROM works WHERE id = ?", [key]).fetchone()[0])
-
-    def replace_doc(self, key, doc):
-        self.cx.execute("UPDATE works SET doc = ? WHERE id = ?", [json.dumps(doc), key])
-
-    def cap_nested_distinct(self, doc):
-        if not self.cx.execute("SELECT DISTINCT doc->>'$.open_access.oa_status' FROM works").fetchall():
-            raise RuntimeError("no value")
-        return "SELECT DISTINCT doc->>'$.open_access.oa_status' FROM works"
-
-
 # ---------------------------------------------------------------- PostgreSQL (container, jsonb)
 
 
@@ -851,19 +671,14 @@ def _stub(name, klass):
 from document_engine_arangodb import DocArango  # noqa: E402  (its own file: the engine classes that are not table-lane engines live beside it)
 from document_engine_mongodb import DocMongoDB  # noqa: E402  (the same; it takes DocBase from this module, so it is imported here)
 from document_engine_elasticsearch import DocElasticsearch  # noqa: E402
-from document_engine_cratedb import DocCrateDB  # noqa: E402
 
-ENGINES = {
-    c.name: c
-    for c in (DocSQLite, DocDuckDB, DocPostgres, DocArcade, DocArango, DocMongoDB, DocElasticsearch, DocCrateDB)
-}
+ENGINES = {c.name: c for c in (DocSQLite, DocPostgres, DocArcade, DocArango, DocMongoDB, DocElasticsearch)}
 STUBS = {
     n: _stub(n, k)
     for n, k in (
         ("mongodb", "served"),
         ("surrealdb", "served"),
         ("arangodb", "served"),
-        ("cratedb", "served"),
         ("couchbase", "served"),
         ("elasticsearch", "served"),
     )

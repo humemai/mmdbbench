@@ -38,27 +38,8 @@ REDIS_IMAGE = (
     "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177"  # 8.12.0, the pin of COMPARATORS.md
 )
 REFERENCE = ("sqlite", "duckdb")
-# The databases that the next pass no longer runs (humemai/mmdbbench#788, docs/decisions.md, 2026-12-18; removal of their code: #803). They have no job, so no pull request or push to
-# main starts them; their adapters stay in the registries until the code is removed. DuckDB is a reference arm in the table lane only: elsewhere it computes expected answers inside `prepare`
-# and has no job of its own.
-NOT_RUN_VECTOR_ARMS = frozenset({"sqlite_vec", "duckdb_vss"})  # arms of the vector lane (the kit follows in #803)
-NOT_RUN = frozenset(
-    {
-        "cratedb",
-        "questdb",
-        "memgraph",
-        "duckdb_duckpgq",
-        "postgresql_age",
-        "lancedb",
-        "chroma",
-        "composed_sqlite_lance_ladybug",
-    }
-)
-
-
-def reference_engines(lane):
-    """The reference arms that have a job in the lane: SQLite everywhere, DuckDB in the table lane."""
-    return tuple(r for r in REFERENCE if r != "duckdb" or lane == "table")
+# The vector lane's arms that the next pass no longer runs (humemai/mmdbbench#788, docs/decisions.md, 2026-12-18); the kit follows in #803.
+NOT_RUN_VECTOR_ARMS = frozenset({"sqlite_vec", "duckdb_vss"})
 
 
 OK_OUTCOMES = ("answered", "rewrite")
@@ -83,7 +64,6 @@ LANES = {
             "surrealdb[embedded]==3.0.0",
             "pymongo==4.20.3",
             "elasticsearch==9.6.2",
-            "crate==2.4.0",
         ],
     },
     "key_value": {
@@ -99,7 +79,6 @@ LANES = {
             "pymongo==4.20.3",
             "surrealdb[embedded]==3.0.0",
             "python-arango==8.3.8",
-            "crate==2.4.0",
         ],
     },
     # the data is the stand-in of table_standin.py (DuckDB's own dbgen, answers checked against DuckDB's expected ones): the official dbgen and qgen cannot be fetched
@@ -111,7 +90,6 @@ LANES = {
             "duckdb==2.0.1",
             sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
             "psycopg[binary]==3.3.10",
-            "crate==2.4.0",
             "pymongo==4.20.3",
             "python-arango==8.3.8",
             "surrealdb[embedded]==3.0.0",
@@ -126,7 +104,6 @@ LANES = {
             sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
             "psycopg[binary]==3.3.10",
             "elasticsearch==9.6.2",
-            "crate==2.4.0",
             "surrealdb[embedded]==3.0.0",
             "neo4j==6.4.1",
             "python-arango==8.3.8",
@@ -143,7 +120,6 @@ LANES = {
             "duckdb==2.0.1",
             sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
             "psycopg[binary]==3.3.10",
-            "crate==2.4.0",
             "surrealdb[embedded]==3.0.0",
             "python-arango==8.3.8",
             "pymongo==4.20.3",
@@ -164,7 +140,6 @@ LANES = {
             "qdrant-client==1.20.1",
             "neo4j==6.4.1",
             "pymongo==4.20.3",
-            "lancedb==0.39.0",
             "ladybug==0.23.1",
             "pyarrow",
         ],
@@ -201,9 +176,7 @@ LANES = {
             "surrealdb[embedded]==3.0.0",
             "neo4j==6.4.1",
             "python-arango==8.3.8",
-            "crate==2.4.0",
             "qdrant-client==1.20.1",
-            "lancedb==0.39.0",
             "pyarrow",
             "ladybug==0.23.1",
         ],
@@ -305,11 +278,9 @@ def registry(lane):
 def served_engines(lane):
     """The engines of the lane's registry that are real (not a stub) and served (or in-process with their own job: `OWN_JOB`), and the in-process reference engines that are there."""
     engines = registry(lane)
-    return [
-        k
-        for k, v in engines.items()
-        if (getattr(v, "klass", None) == "served" or getattr(v, "OWN_JOB", False)) and k not in NOT_RUN
-    ], [k for k in reference_engines(lane) if k in engines]
+    return [k for k, v in engines.items() if (getattr(v, "klass", None) == "served" or getattr(v, "OWN_JOB", False))], [
+        k for k in REFERENCE if k in engines
+    ]
 
 
 def build_matrix(changed=None, only_lanes=None, only_backends=None):

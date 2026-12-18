@@ -571,9 +571,9 @@ def test_prereg_has_no_results_and_neutral_wording():
 
 
 def test_every_engine_of_the_registration_exists():
-    for name in ("sqlite", "duckdb", "postgresql", "arcadedb_embedded", "mongodb", "cratedb"):
+    for name in ("sqlite", "postgresql", "arcadedb_embedded", "mongodb"):
         assert name in de.ENGINES
-    for name in ("MongoDB", "SurrealDB", "ArangoDB", "CrateDB", "Couchbase", "Elasticsearch"):
+    for name in ("MongoDB", "SurrealDB", "ArangoDB", "Couchbase", "Elasticsearch"):
         assert name in PREREG and name.lower() in {**de.ENGINES, **de.STUBS}
 
 
@@ -599,7 +599,6 @@ def test_every_document_engine_runs_bounded_by_default_with_the_settings_of_6_6(
         ("sqlite", de.DocSQLite, tl.SQLiteEngine),
         ("postgresql", de.DocPostgres, tl.PostgresEngine),
         ("arcadedb_embedded", de.DocArcade, tl.ArcadeEngine),
-        ("duckdb", de.DocDuckDB, tl.DuckDBEngine),
     ):
         assert (
             doc.DESIGN_ROW == table.DESIGN_ROW
@@ -608,18 +607,6 @@ def test_every_document_engine_runs_bounded_by_default_with_the_settings_of_6_6(
         ), name
     with pytest.raises(ValueError, match="bounded"):
         de.DocSQLite(durability="relaxed")
-
-
-def test_duckdb_is_flagged_stricter_and_has_no_check_cell_and_a_stub_has_none_either():
-    e = de.DocDuckDB()
-    assert e.durability_flag() == "stricter" and not de.DocDuckDB.has_check_cell()
-    for name in de.ENGINES:
-        cs = dc.cell_list([name], "openalex_small")
-        assert ("strict" in {c["durability_class"] for c in cs}) == (name != "duckdb"), name
-    for name, stub in de.STUBS.items():
-        assert not stub.has_check_cell(), name
-        assert {c["durability_class"] for c in dc.cell_list([name], "openalex_small")} == {"-", "bounded"}, name
-    assert not [c for c in dc.cell_list(["sqlite"], "openalex_large") if c["durability_class"] == "strict"]
 
 
 def test_the_check_cell_stays_out_of_the_parallel_schedule_and_runs_solo_three_times(tmp_path, lanes):

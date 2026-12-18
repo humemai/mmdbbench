@@ -581,7 +581,7 @@ def test_duckdb_class_flag_without_the_package():
 # ---------------------------------------------------------------- stubs are rows, never gaps
 
 
-def test_stub_cells_are_not_run_rows_and_cratedb_cannot_three(tmp_path, lanes, monkeypatch):
+def test_stub_cells_are_not_run_rows(tmp_path, lanes, monkeypatch):
     # every engine of the roster has a class now, so the stub path is checked on a stub made for the test
     monkeypatch.setitem(time_series_cli.ENGINES, "arcadedb_server", te._stub("arcadedb_server", "served"))
     a = type(
@@ -590,16 +590,6 @@ def test_stub_cells_are_not_run_rows_and_cratedb_cannot_three(tmp_path, lanes, m
     cs = time_series_cli.study_cells(a)
     mongo = [(c, f) for c, f in cs if c["backend"] == "arcadedb_server"]
     assert len(mongo) == 17 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in mongo)
-    # CrateDB is a real class now: its three `cannot express` types are written by `qualify` as forms, and a cell with such a form is a static row
-    forms = {q: time_series_cli.stub_form(te.TsCrateDB, q) for q in te.TsCrateDB.CANNOT}
-    assert set(forms) == {"cpu-max-all-1", "cpu-max-all-8", "high-cpu-all"} and all(
-        f["outcome"] == "cannot express" and "design 3.8" in f["error"] for f in forms.values()
-    )
-    with open(os.path.join(str(tmp_path), "forms_cratedb.json"), "w") as fh:
-        json.dump(forms, fh)
-    b = type("measured", (), {"backends": "cratedb", "only": "", "work": str(tmp_path), "profile": "small"})()
-    crate = {c["workload"]: f for c, f in time_series_cli.study_cells(b)}
-    assert {w for w, f in crate.items() if f.get("outcome") == "cannot express"} == set(forms)
     ctx = {"work": str(tmp_path), "run_name": "t"}
     driver.static_rows(ctx, mongo)
     rows = core.read_rows(os.path.join(str(tmp_path), "rows.jsonl"))
@@ -711,11 +701,7 @@ def test_table_lanes_are_unchanged_without_setup():
 
 
 def test_bounded_is_the_default_class_and_only_the_two_classes_are_registered():
-    assert (
-        te.TsSQLite().durability == "bounded"
-        and te.TsDuckDB().durability == "bounded"
-        and te.TsQuestDB().durability == "bounded"
-    )
+    assert te.TsSQLite().durability == "bounded" and te.TsDuckDB().durability == "bounded"
     assert te.TsSQLite(durability="strict").durability == "strict"
     for bad in ("loose", "none", ""):
         with pytest.raises(ValueError, match="bounded"):
@@ -750,11 +736,10 @@ def test_sqlite_sets_the_class_explicitly_in_a_store_and_a_fresh_database(root, 
 
 
 def test_the_cell_list_has_the_bounded_ingest_and_one_strict_check_cell_per_engine_with_a_bounded_setting():
-    cells = tc.cell_list(["sqlite", "duckdb", "questdb", "timescaledb", "redis"], "devops_small")
+    cells = tc.cell_list(["sqlite", "duckdb", "timescaledb", "redis"], "devops_small")
     checks = {c["backend"] for c in cells if c["durability_class"] == "strict"}
     assert checks == {
         "sqlite",
-        "questdb",
         "timescaledb",
         "redis",
     }  # DuckDB syncs at every commit: its one cell is flagged `stricter`
@@ -768,7 +753,7 @@ def test_the_cell_list_has_the_bounded_ingest_and_one_strict_check_cell_per_engi
         c for c in tc.cell_list(["sqlite"], "devops_large") if c["durability_class"] == "strict"
     ]  # the small size only
     assert bc.flag_of("duckdb") == "stricter" and all(
-        bc.flag_of(data.ENGINE_DESIGN_ROW[b]) is None for b in ("sqlite", "questdb", "timescaledb", "redis", "cratedb")
+        bc.flag_of(data.ENGINE_DESIGN_ROW[b]) is None for b in ("sqlite", "timescaledb", "redis")
     )
 
 
@@ -777,10 +762,8 @@ def test_every_backend_has_its_row_in_design_6_6():
     for name, key in data.ENGINE_DESIGN_ROW.items():
         cls = {**te.ENGINES, **te.STUBS}[name]
         assert cls.DESIGN_ROW == key and key in bc.ROWS
-    for name in ("questdb", "cratedb", "timescaledb", "postgresql"):  # the settings of the brief, as 6.6 words them
+    for name in ("timescaledb", "postgresql"):  # the settings of the brief, as 6.6 words them
         assert {
-            "questdb": "cairo.commit.mode=nosync",
-            "cratedb": "translog.sync_interval='1s'",
             "timescaledb": "synchronous_commit=off",
             "postgresql": "synchronous_commit=off",
         }[name] in bc.ROWS[data.ENGINE_DESIGN_ROW[name]]["bounded"]
@@ -1007,9 +990,7 @@ def test_every_engine_of_the_registration_exists():
         "PostgreSQL",
         "ArangoDB",
         "ArcadeDB",
-        "CrateDB",
         "MongoDB",
-        "QuestDB",
         "Redis",
         "SurrealDB",
         "TimescaleDB",
@@ -1068,43 +1049,6 @@ def test_timescaledb_image_is_the_pin_of_comparators():
     assert te.TIMESCALE_IMAGE.split("@")[-1][:19] in comp
 
 
-def test_questdb_class_uses_its_own_sql_and_commit_mode_as_the_class():
-    b, s = te.TsQuestDB(durability="bounded"), te.TsQuestDB(durability="strict")
-    assert (
-        b.klass == "served"
-        and b.DESIGN_ROW == "questdb"
-        and b.class_flag() is None
-        and b.IMAGE.startswith("questdb/questdb@sha256:")
-        and "questdb" not in te.STUBS
-        and "questdb" in te.ENGINES
-    )
-    assert b.expected_settings() == {"cairo.commit.mode": "nosync"} and s.expected_settings() == {
-        "cairo.commit.mode": "sync"
-    }
-    ddl = b.ddl(types.SimpleNamespace(m={"cpu": (["hostname", "region"], [("usage_user", "f"), ("n", "i")])}))
-    assert ddl == [
-        "CREATE TABLE cpu (hostname SYMBOL INDEX, region SYMBOL, time_s LONG, usage_user DOUBLE, n LONG, ts TIMESTAMP) TIMESTAMP(ts) PARTITION BY DAY WAL"
-    ]
-    bind = {"hosts": ["host_1"], "metrics": ["usage_user"], "start": 1767225600, "end": 1767229200}
-    assert "SAMPLE BY 60s ALIGN TO CALENDAR" in b.sql_text("single-groupby-1-1-1", bind, ["usage_user"])
-    assert "LATEST ON ts PARTITION BY hostname" in b.sql_text("lastpoint", {}, ["usage_user"])
-    assert b.sql_text("groupby-orderby-limit", {"metrics": ["usage_user"], "end": 1767229200}, []).endswith(
-        "ORDER BY ts DESC LIMIT 5"
-    )
-    sch = types.SimpleNamespace(m={"cpu": (["hostname"], [("usage_user", "f"), ("n", "i")])})
-    assert (
-        b._lines(sch, "cpu", [("h 1", 100, 2.0, 3)])
-        == "cpu,hostname=h\\ 1 time_s=100i,usage_user=2.0,n=3i 100000000000\n"
-    )
-    with pytest.raises(ValueError):
-        te.TsQuestDB(durability="relaxed")
-
-
-def test_questdb_image_is_the_pin_of_comparators():
-    comp = open(os.path.join(HERE, "COMPARATORS.md")).read()
-    assert te.QUESTDB_IMAGE.split("@")[-1][:19] in comp
-
-
 def test_adopt_takes_the_data_kit_output_and_refuses_a_wrong_commit_command_or_file(tmp_path):
     kit = tmp_path / "kit"
     root = tmp_path / "root"
@@ -1144,36 +1088,6 @@ def test_adopt_takes_the_data_kit_output_and_refuses_a_wrong_commit_command_or_f
     json.dump(rec, open(rp, "w"))
     with pytest.raises(SystemExit):
         data.adopt(*args)
-
-
-def test_cratedb_class_runs_the_common_sql_with_the_translog_as_the_class():
-    b, s = te.TsCrateDB(durability="bounded"), te.TsCrateDB(durability="strict")
-    assert b.klass == "served" and b.DESIGN_ROW == "cratedb" and not getattr(b, "STUB", False)
-    assert "cratedb" not in te.STUBS and "cratedb" in te.ENGINES and b.IMAGE.startswith("crate@sha256:")
-    assert (
-        b.expected_settings()["translog.durability"] == "ASYNC"
-        and b.expected_settings()["translog.sync_interval_ms"] == 1000
-        and s.expected_settings()["translog.durability"] == "REQUEST"
-    )
-    sch = types.SimpleNamespace(m={"cpu": (["hostname", "region"], [("usage_user", "f"), ("n", "i")])})
-    ddl = b.ddl(sch)
-    assert len(ddl) == 1 and ddl[0].startswith(
-        'CREATE TABLE cpu (hostname TEXT, region TEXT, "time" BIGINT, usage_user DOUBLE PRECISION, n BIGINT) CLUSTERED INTO 6 SHARDS WITH (number_of_replicas = 0'
-    )
-    assert (
-        "'ASYNC'" in ddl[0]
-        and "'1000ms'" in ddl[0]
-        and "'REQUEST'" in s.ddl(sch)[0]
-        and "sync_interval" not in s.ddl(sch)[0]
-    )
-    assert set(te.CRATE_CANNOT) == set(b.CANNOT) == {"cpu-max-all-1", "cpu-max-all-8", "high-cpu-all"}
-    with pytest.raises(ValueError):
-        te.TsCrateDB(durability="relaxed")
-
-
-def test_cratedb_image_is_the_pin_of_comparators():
-    comp = open(os.path.join(HERE, "COMPARATORS.md")).read()
-    assert te.TsCrateDB.IMAGE.split("@")[-1][:19] in comp
 
 
 def test_surrealdb_classes_run_surrealql_with_their_own_class_settings():

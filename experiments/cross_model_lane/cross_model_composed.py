@@ -1,23 +1,21 @@
-"""The two composed stacks of the cross-model lane (design 3.10, "Composed stacks"; humemai/mmdbbench#335): products that each hold one model, wired together by glue code in the
+"""The composed stack of the cross-model lane (design 3.10, "Composed stacks"; humemai/mmdbbench#335): products that each hold one model, wired together by glue code in the
 client. Nothing spans the products: no shared transaction, no shared log, no cross-product recovery. This is what the lane prices, so the class says `glue` for every cross-model cell.
 
   composed_qdrant_neo4j_sqlite    Qdrant (vectors) + Neo4j (graph) served in ONE container (`Dockerfile.composed`, `dbbench:composed`, both digests pinned in the file, so one cgroup
                                   caps, pins and measures both halves), SQLite (records) in the client process.
-  composed_sqlite_lance_ladybug   SQLite (records) + LanceDB (vectors, `lancedb==0.39.0`) + LadybugDB (graph, `ladybug==0.23.1`), embedded, three stores in ONE Python process.
 
-THE GLUE IS WRITTEN ONCE (this file's `CmComposed`): the operations CM01 to CM10 are composed from the three small store interfaces below, and the two stacks differ only in which
-stores they plug in. Reading it is reading the whole glue; it is published in the repository and is to be shown to one maintainer of each product before a run (design 3.10).
+THE GLUE IS WRITTEN ONCE (this file's `CmComposed`): the operations CM01 to CM10 are composed from the three small store interfaces below, and a stack differs only in which
+stores it plugs in. Reading it is reading the whole glue; it is published in the repository and is to be shown to one maintainer of each product before a run (design 3.10).
 
   records (SQLite)   `records(id PRIMARY KEY, title, year, court, cites, views, valid)`; every write is one SQLite transaction
-  vectors            id, year and the vector; top-k by inner product; a year range as the engine's own pre-filter, exact (Qdrant: a payload range filter with `exact`; Lance: `where` with
-                     `prefilter` and `bypass_vector_index`); the vector index at the product's defaults (Qdrant HNSW m 16, ef_construct 100; Lance IVF_HNSW_FLAT, m 20, ef_construction 300)
-  graph              `(:Paper {id})-[:CITES]->(:Paper)` in openCypher: Neo4j over Bolt, LadybugDB in the process
+  vectors            id, year and the vector; top-k by inner product; a year range as the engine's own pre-filter, exact (Qdrant: a payload range filter with `exact`); the vector index at the product's defaults (Qdrant HNSW m 16, ef_construct 100)
+  graph              `(:Paper {id})-[:CITES]->(:Paper)` in openCypher: Neo4j over Bolt
 
 The glue share: the time of a cell's operations that is spent in the client between the products' calls, from the wall time of each operation minus the time inside the stores' calls
-(`run_stats`: `glue_s`, `op_s`, `glue_share`). Printed on every row of these two classes.
+(`run_stats`: `glue_s`, `op_s`, `glue_share`). Printed on every row of this class.
 
 Durability (design 3.0 and 6.6): the stacks declare no engine row of 6.6 (their members have three different settings). The write path's SQLite follows the cell's class (WAL; `synchronous`
-NORMAL at `bounded`, FULL at `strict`) and is read back; Neo4j and LadybugDB sync at every commit with no relaxed setting, Qdrant and LanceDB have none this kit can set (6.6), and the
+NORMAL at `bounded`, FULL at `strict`) and is read back; Neo4j syncs at every commit with no relaxed setting, Qdrant has none this kit can set (6.6), and the
 members' read-backs are on the row.
 
 Atomicity (CM10): the failure is injected after the record write and before the vector write. The record store has committed, and nothing takes it back, so the torn count is the number
@@ -28,7 +26,6 @@ import contextlib
 import json
 import os
 
-import shutil
 import sys
 import time
 import uuid
@@ -164,7 +161,7 @@ class Records:
         self.cx.close()
 
 
-# ---------------------------------------------------------------- vectors: Qdrant, LanceDB
+# ---------------------------------------------------------------- vectors: Qdrant
 
 
 class QdrantVectors:
@@ -237,59 +234,6 @@ class QdrantVectors:
 
     def version(self):
         return "qdrant:" + str(self.qc.info().version)
-
-
-class LanceVectors:
-    PUBLIC = ("load", "top", "upsert", "delete", "has", "ids")
-
-    def __init__(self, path):
-        import lancedb
-        import pyarrow as pa
-
-        self.pa, self.lancedb, self.path = pa, lancedb, path
-        self.db = lancedb.connect(path)
-        self.t = self.db.open_table("vectors") if "vectors" in self.db.table_names() else None
-
-    def _table(self, ids, years, vecs, dim):
-        pa = self.pa
-        flat = pa.array([float(x) for v in vecs for x in v], type=pa.float32())
-        return pa.table(
-            {
-                "id": pa.array(ids, type=pa.int64()),
-                "year": pa.array(years, type=pa.int64()),
-                "vector": pa.FixedSizeListArray.from_arrays(flat, dim),
-            }
-        )
-
-    def load(self, vec, years, dim):
-        self.t = self.db.create_table(
-            "vectors", data=self._table([i for i, _ in vec], [years[i] for i, _ in vec], [v for _, v in vec], dim)
-        )
-        self.t.create_index(metric="dot", vector_column_name="vector", index_type="IVF_HNSW_FLAT")
-        self.t.create_scalar_index("year")
-
-    def top(self, q, k, years=None):
-        s = self.t.search([float(x) for x in q], vector_column_name="vector").metric("dot").select(["id"]).limit(k)
-        if years:
-            s = s.where(f"year >= {int(years[0])} AND year <= {int(years[1])}", prefilter=True).bypass_vector_index()
-        return [int(r["id"]) for r in s.to_list()]
-
-    def upsert(self, i, v, year):
-        self.t.add(self._table([i], [year], [v], len(v)))
-
-    def delete(self, i):
-        self.t.delete(f"id = {int(i)}")
-
-    def has(self, i):
-        return self.t.count_rows(f"id = {int(i)}") > 0
-
-    def ids(self):
-        return [int(x) for x in self.t.to_arrow().column("id").to_pylist()]
-
-    def version(self):
-        import importlib.metadata as md
-
-        return "lancedb:" + md.version("lancedb")
 
 
 # ---------------------------------------------------------------- graph: Neo4j, LadybugDB (one openCypher text for both)
@@ -384,50 +328,6 @@ class Neo4jGraph(CypherGraph):
 
     def close(self):
         self.driver.close()
-
-
-class LadybugGraph(CypherGraph):
-    LABEL = "Doc"
-
-    def __init__(self, path, threads, pool_bytes):
-        import ladybug
-
-        self.lb = ladybug
-        self.db = ladybug.Database(path, max_num_threads=threads, buffer_pool_size=pool_bytes)
-        self.cx = ladybug.Connection(self.db)
-
-    def run(self, text, params=None):
-        r = self.cx.execute(text, params or {})
-        out = []
-        while r.has_next():
-            out.append(tuple(r.get_next()))
-        return out
-
-    def load(self, ids, edges):
-        import pyarrow as pa
-
-        self.cx.execute("CREATE NODE TABLE Doc(id INT64, PRIMARY KEY(id))")
-        self.cx.execute("CREATE REL TABLE CITES(FROM Doc TO Doc)")
-        nodes = pa.table({"id": pa.array(ids, type=pa.int64())})
-        self.cx.execute("COPY Doc FROM nodes")
-        del nodes
-        rels = pa.table(
-            {
-                "src": pa.array([a for a, _ in edges], type=pa.int64()),
-                "dst": pa.array([b for _, b in edges], type=pa.int64()),
-            }
-        )
-        self.cx.execute("COPY CITES FROM rels")
-        del rels
-
-    def version(self):
-        import importlib.metadata as md
-
-        return "ladybug:" + md.version("ladybug")
-
-    def close(self):
-        self.cx = None
-        self.db = None
 
 
 # ---------------------------------------------------------------- the glue, written once
@@ -669,65 +569,6 @@ class CmComposed(tl.Engine):
         return rec, edges, vec, {r[0]: r[2] for r in rec}
 
 
-class CmComposedEmbedded(CmComposed):
-    """SQLite + LanceDB + LadybugDB in one process; a run works on a copy of the three stores' folder."""
-
-    name = "composed_sqlite_lance_ladybug"
-    PACKAGES = ("lancedb", "ladybug", "pyarrow")
-    MODELS = {"vector": "separate product (LanceDB)", "graph": "separate product (LadybugDB)", "record": "table row"}
-    VECTOR_INDEX = "LanceDB `IVF_HNSW_FLAT` (dot, the library's defaults), a scalar index on year"
-    GRAPH_INDEX = "LadybugDB node table `Doc` (primary key on id) and rel table `CITES`"
-    BULK_PATH = "SQLite: `executemany` in one transaction; LanceDB: one Arrow table, then the index; LadybugDB: `COPY` from Arrow tables (nodes, then `CITES`)"
-    DIR = "composed_embedded"
-
-    def _open_stores(self, folder):
-        from graph_engine_embedded import tl_cpus
-
-        self.rec = Records(os.path.join(folder, "records.sqlite"), self.sync_pragma())
-        self.vec = LanceVectors(os.path.join(folder, "lance"))
-        self.graph = LadybugGraph(
-            os.path.join(folder, "graph.lbdb"), len(tl_cpus(self.cpus)), int(self.mem_gb * (1 << 30) * 0.8)
-        )
-
-    def load(self, data_dir, store):
-        rec, edges, vec, years = self.load_inputs(data_dir)
-        folder = os.path.join(store, self.DIR)
-        shutil.rmtree(folder, ignore_errors=True)
-        os.makedirs(folder)
-        t0 = time.time()
-        self._open_stores(folder)
-        self.rec.load(rec)
-        self.vec.load(vec, years, self.dim)
-        self.graph.load([r[0] for r in rec], edges)
-        rows = self.counts()
-        self.close()
-        size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(folder) for f in fs)
-        return {
-            "build_s": time.time() - t0,
-            "rows": rows,
-            "store_bytes": size,
-            "bulk_path": self.BULK_PATH,
-            "indexes": self.index_plan(),
-        }
-
-    def open(self, store, run_dir, writable):
-        dst = os.path.join(run_dir, self.DIR)
-        shutil.rmtree(dst, ignore_errors=True)
-        os.makedirs(run_dir, exist_ok=True)
-        tl.pagecache.copytree(os.path.join(store, self.DIR), dst)
-        self._open_stores(dst)
-        self._wire()
-
-    def close(self):
-        for s in (self.rec, self.graph):
-            if s is not None:
-                try:
-                    s.close()
-                except Exception:  # noqa: BLE001
-                    pass
-        self.rec = self.vec = self.graph = None
-
-
 class CmComposedServed(CmComposed):
     """Qdrant + Neo4j in one container (the built image `dbbench:composed`) and SQLite in the client process. The container's data folders are two volumes, cloned for each run."""
 
@@ -951,4 +792,4 @@ class CmComposedServed(CmComposed):
         )
 
 
-CLASSES = (CmComposedServed, CmComposedEmbedded)
+CLASSES = (CmComposedServed,)

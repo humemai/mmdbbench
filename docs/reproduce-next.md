@@ -665,7 +665,7 @@ done
 $GL solo --data-root $ROOT --work $W --profile small --run-name YY.MM
 ```
 
-`experiments/graph_lanes/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (never a result of the study): `$GL smoke --work $HOME/build-scratch/graph-smoke --backends sqlite,duckdb`. The adapter smoke of CI (`experiments/adapter_ci.py run --lane graph --backend sqlite,duckdb`) loads the stand-in through each engine and fails when any cell is not `answered`, `rewrite` or a declared `cannot express`.
+`experiments/graph_lanes/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (never a result of the study): `$GL smoke --work $HOME/build-scratch/graph-smoke --backends sqlite`. The adapter smoke of CI (`experiments/adapter_ci.py run --lane graph --backend sqlite`) loads the stand-in through each engine and fails when any cell is not `answered`, `rewrite` or a declared `cannot express`.
 
 ## Key-value lane: harness and smoke
 
@@ -755,14 +755,14 @@ done
 $CM solo --data-root $ROOT --work $W --run-name YY.MM
 ```
 
-`experiments/cross_model_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$CM smoke --work $HOME/build-scratch/cross_model_lane-smoke`. The adapter smoke of CI runs it per engine: `uv run --no-project python -I experiments/adapter_ci.py run --lane cross_model --backend sqlite,duckdb`.
+`experiments/cross_model_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$CM smoke --work $HOME/build-scratch/cross_model_lane-smoke`. The adapter smoke of CI runs it per engine: `uv run --no-project python -I experiments/adapter_ci.py run --lane cross_model --backend sqlite`.
 
 ## Mixed parallel pass: one queue over several lanes
 
 One whole-host pass can run the cells of several lanes at once (humemai/mmdbbench#588), so a memory-heavy cell of one modality runs beside light cells of another instead of the end of a pass waiting on a few heavy cells of one kind. `experiments/mixed_pass.py` takes each lane's own arguments (the ones its `run_ab.sh` gives `parallel`), merges the lanes' schedules into one queue (one random permutation over all cells, the best of 300 seeded shuffles by `neighbour_score`, with the modality as one more balance term), and runs it on one memory budget. Each lane keeps its schedule, its A/A copy, its work folder, its rows file and its `analyze`. The table, document, key-value, lifecycle, time-series, text-search, cross-model, graph and vector lanes take part. The vector lane is given as its `run-plan --phase queue` arguments (`--lane "vector=experiments/vector_lane/__main__.py run-plan --schedule ... --out-dir ... --data-root ... --workdir ... --phase queue --run-name YY.MM"`); it calibrates its cells without a learned peak first, as its own pass does, and its rows (`rows.jsonl` of its `--out-dir`) carry `modality` and `mixed_pass`; its `analyze` is its `verdict` (give `--work`: it reports the mixed pass result for the lane's cells). It has no solo pass, so the queue predicts no wall time for its cells (every one counts as one unit, as in its own queue).
 
 ```
-LANES=(--lane "document=experiments/document_lanes/document_cli.py parallel --data-root $DOCROOT --work $DOCW --run-name YY.MM --backends sqlite,duckdb"
+LANES=(--lane "document=experiments/document_lanes/document_cli.py parallel --data-root $DOCROOT --work $DOCW --run-name YY.MM --backends sqlite,postgresql"
        --lane "table=experiments/table_lanes/table_cli.py parallel --data-root $TBLROOT --work $TBLW --run-name YY.MM")
 mapfile -t W < <(uv run --no-project python experiments/mixed_pass.py deps "${LANES[@]}")   # the union of the lanes' --with packages, read from their run_ab.sh
 MX=(uv run --no-project "${W[@]}" python -I experiments/mixed_pass.py)

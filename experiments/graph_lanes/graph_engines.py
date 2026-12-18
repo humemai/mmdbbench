@@ -38,7 +38,6 @@ DEPTH = data.MAX_DEPTH
 ENGINE_DESIGN_ROW = {
     "sqlite": "sqlite",
     "duckdb": "duckdb",
-    "duckdb_duckpgq": "duckdb",
     "humemdb": "humemdb",
     "arangodb": "arangodb",
     "arcadedb_embedded": "arcadedb",
@@ -46,10 +45,8 @@ ENGINE_DESIGN_ROW = {
     "arcadedb_embedded_native": "arcadedb",
     "arcadedb_server_native": "arcadedb",
     "ladybugdb": "ladybugdb",
-    "memgraph": "memgraph",
     "mongodb": "mongodb",
     "neo4j": "neo4j",
-    "postgresql_age": "postgresql",
     "surrealdb_embedded": "surrealdb_embedded",
     "surrealdb_server": "surrealdb_served",
 }
@@ -220,44 +217,6 @@ class GraphHumemDBSql(SqlGraph, tl.HumemDBEngine):
         }
 
 
-class GraphDuckDB(SqlGraph, tl.DuckDBEngine):
-    name = "duckdb"
-    FILE = "graph_lanes.duckdb"
-    BULK_PATH = "`INSERT ... SELECT FROM read_csv` (DuckDB's CSV bulk path), indexes created after"
-    DESIGN_ROW = "duckdb"
-
-    def load(self, data_dir, store):
-        import duckdb
-
-        os.makedirs(store, exist_ok=True)
-        path = os.path.join(store, self.FILE)
-        for suffix in ("", ".wal"):
-            if os.path.exists(path + suffix):
-                os.remove(path + suffix)
-        self.duckdb = duckdb
-        cx = duckdb.connect(path, config=self.duckdb_config())
-        t0 = time.time()
-        for s in DDL:
-            cx.execute(s)
-        counts = {}
-        for t in data.TABLES:
-            cx.execute(
-                f"INSERT INTO {t} SELECT * FROM read_csv('{os.path.join(data_dir, data.LOAD, t + '.csv')}', header=true)"
-            )
-            counts[t] = cx.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
-        for s in INDEXES:
-            cx.execute(s)
-        cx.execute("CHECKPOINT")
-        cx.close()
-        return {
-            "build_s": time.time() - t0,
-            "rows": counts,
-            "store_bytes": os.path.getsize(path),
-            "bulk_path": self.BULK_PATH,
-            "indexes": self.index_plan(),
-        }
-
-
 # ---------------------------------------------------------------- the roster's other engines
 
 
@@ -306,21 +265,18 @@ import graph_engine_bolt as bolt  # noqa: E402
 import graph_engine_embedded as embedded  # noqa: E402
 import graph_engine_humemdb as humemdb  # noqa: E402
 import graph_engine_mongodb as mongo  # noqa: E402
-import graph_engine_postgresql_age as pgage  # noqa: E402
 import graph_engine_surrealdb as surreal  # noqa: E402
 
 ENGINES = {
     c.name: c
     for c in (
         GraphSQLite,
-        GraphDuckDB,
         *bolt.CLASSES,
         *arango.CLASSES,
         *embedded.CLASSES,
         *arcadedb.CLASSES,
         *surreal.CLASSES,
         *mongo.CLASSES,
-        *pgage.CLASSES,
         *humemdb.CLASSES,  # `GraphHumemDBSql` (the SQL form of 26.12) is not registered: its rows are data, and the roster is the Cypher class
     )
 }

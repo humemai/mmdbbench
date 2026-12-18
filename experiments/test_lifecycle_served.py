@@ -422,49 +422,6 @@ def test_neo4j_one_write_transaction_is_the_record_statement_and_the_two_ledger_
 # ---------------------------------------------------------------- the Memgraph class
 
 
-def test_memgraph_is_a_served_class_at_the_pin_of_the_graph_lanes_with_a_count_window():
-    cls = le.ENGINES["memgraph"]
-    gl = open(os.path.join(HERE, "graph_lanes", "graph_engine_bolt.py"), encoding="utf-8").read()
-    assert (
-        cls.served
-        and "memgraph" not in le.STUBS
-        and cls.IMAGE == le.MEMGRAPH_IMAGE
-        and le.MEMGRAPH_IMAGE.split("@")[-1] in gl
-        and "latest" not in le.MEMGRAPH_IMAGE
-    )
-    assert le.classes_of("memgraph") == ("bounded", "strict") and le.WINDOWS["memgraph"] == ("count", 100000)
-
-
-@pytest.mark.parametrize("klass,n", [("bounded", 100000), ("strict", 1)])
-def test_memgraph_class_is_the_wal_flush_count_set_explicitly_and_read_back(klass, n):
-    cls = le.ENGINES["memgraph"]
-    spec = cls.container(klass, 4)
-    assert (
-        f"--storage-wal-file-flush-every-n-tx={n}" in spec["args"]
-        and "--storage-wal-enabled=true" in spec["args"]
-        and "--data-recovery-on-startup=true" in spec["args"]
-    )
-    assert cls.expected_settings(klass) == {
-        "storage_wal_enabled": "true",
-        "storage_wal_file_flush_every_n_tx": str(n),
-        "data_recovery_on_startup": "true",
-    }
-    assert spec["mount"] == "/var/lib/memgraph" and spec["port"] == 7687
-    assert le.BOUNDED_BY_KEY["memgraph"]["setting"].startswith("WAL on, --storage-wal-file-flush-every-n-tx=100000")
-
-
-def test_memgraph_indexes_and_the_forms_that_the_server_refuses():
-    eng = le.ENGINES["memgraph"].__new__(le.ENGINES["memgraph"])
-    assert eng.index_ddl()[0] == "CREATE INDEX ON :Case(id)" and len(eng.index_ddl()) == 4
-    eng.FORMS, eng.formok = dict(le.ENGINES["memgraph"].FORMS), {}
-    eng._no_such(
-        "integrity", lambda: [("mg.procedures",), ("mg.load_all",)], ("integrity", "consistency"), le.MEMGRAPH_DOCS
-    )
-    assert eng.FORMS["integrity"].startswith(
-        "cannot express: no procedure name on the pinned server contains integrity/consistency (https://memgraph.com/docs)"
-    )
-
-
 # ---------------------------------------------------------------- the ArangoDB class
 
 
@@ -555,94 +512,6 @@ def test_a_wait_for_a_server_whose_container_has_exited_ends_at_once_with_the_lo
 
 
 # ---------------------------------------------------------------- the CrateDB class (no multi-statement transaction, #336 option A)
-
-
-def test_cratedb_is_a_served_class_at_the_pin_of_the_table_lanes_and_is_no_stub():
-    cls = le.ENGINES["cratedb"]
-    tbl = open(os.path.join(HERE, "table_lanes", "table_engine_cratedb.py"), encoding="utf-8").read()
-    assert (
-        cls.served
-        and cls.NO_TXN
-        and "cratedb" not in le.STUBS
-        and cls.IMAGE == le.CRATE_IMAGE
-        and le.CRATE_IMAGE.split("@")[-1] in tbl
-        and "latest" not in le.CRATE_IMAGE
-    )
-    assert le.classes_of("cratedb") == ("bounded", "strict") and le.WINDOWS["cratedb"] == ("time", 1000)
-    assert not any(c.NO_TXN for k, c in le.ENGINES.items() if k not in ("cratedb", "qdrant", "lancedb", "chroma"))
-
-
-@pytest.mark.parametrize(
-    "klass,want",
-    [
-        ("bounded", {"translog.durability": "ASYNC", "translog.sync_interval_ms": 1000}),
-        ("strict", {"translog.durability": "REQUEST"}),
-    ],
-)
-def test_cratedb_class_is_the_translog_of_the_two_tables_and_is_read_back(klass, want):
-    cls = le.ENGINES["cratedb"]
-    spec = cls.container(klass, 4)
-    assert (
-        cls.expected_settings(klass) == want
-        and spec["mount"] == "/data"
-        and spec["port"] == 4200
-        and spec["env"]["CRATE_HEAP_SIZE"] == "1g"
-    )
-    assert le.BOUNDED_BY_KEY["cratedb"]["setting"] == "translog.durability='ASYNC', translog.sync_interval='1s'"
-
-
-def test_cratedb_one_write_operation_is_two_statements_with_no_transaction_around_them():
-    calls = []
-    eng = le.ENGINES["cratedb"].__new__(le.ENGINES["cratedb"])
-    eng.formok = {}
-    eng.cur = type(
-        "C",
-        (),
-        {
-            "execute": lambda s, text, args=None: calls.append(text.split()[0]),
-            "description": None,
-            "executemany": lambda s, text, rows: calls.append(text.split()[0]) or [{"rowcount": 1}] * len(rows),
-        },
-    )()
-    for op, payload in (
-        ({"k": "delete", "id": 7}, None),
-        ({"k": "expire", "cutoff": "2000-01-01"}, None),
-        ({"k": "insert"}, [(1, 0, "a", "b", "c", "d", None)]),
-    ):
-        calls.clear()
-        eng.apply(op, payload)
-        assert (
-            calls in (["DELETE", "UPDATE"], ["REFRESH", "DELETE", "UPDATE"], ["INSERT", "UPDATE"])
-            and "BEGIN" not in calls
-            and "COMMIT" not in calls
-        )
-
-
-def test_cratedb_a_rejected_row_of_an_insert_is_an_error_not_a_silent_loss():
-    eng = le.ENGINES["cratedb"].__new__(le.ENGINES["cratedb"])
-    eng.formok = {}
-    eng.cur = type(
-        "C",
-        (),
-        {
-            "execute": lambda s, *a: None,
-            "description": None,
-            "executemany": lambda s, text, rows: [{"rowcount": 1}, {"rowcount": -2}],
-        },
-    )()
-    with pytest.raises(RuntimeError, match="1 of 2 rows of the insert were rejected"):
-        eng.apply({"k": "insert"}, [(1, 0, "a", "b", "c", "d", None), (2, 0, "a", "b", "c", "d", None)])
-
-
-def test_cratedb_wait_green_waits_for_both_tables_to_be_listed_not_only_for_no_red_table(monkeypatch):
-    """humemai/mmdbbench#657: after a restart `sys.health` is empty until the cluster state is recovered, and "no table is not green" held at once."""
-    answers = iter([(0, 0), (1, 0), (2, 1), (2, 0)])
-    eng = le.ENGINES["cratedb"].__new__(le.ENGINES["cratedb"])
-    asked = []
-    eng._q = lambda text, args=None: asked.append(text) or [next(answers)]
-    monkeypatch.setattr(le.time, "sleep", lambda s: None)
-    eng._wait_green(wait_s=60)
-    assert len(asked) == 4 and "'cases', 'ledger'" in asked[0]
 
 
 # ---------------------------------------------------------------- the ArcadeDB class
@@ -866,58 +735,6 @@ class _FakeCollection:
                 {"ids": [], "metadatas": [{"v": 5}, {"v": 7}][:0]},
             )[1]
         raise AttributeError(call)
-
-
-def test_chroma_is_an_embedded_class_with_a_vector_part_and_the_flags_of_6_6():
-    cls = le.ENGINES["chroma"]
-    assert not cls.served and cls.NO_TXN and cls.has_vector and cls.OWN_JOB and "chroma" not in le.STUBS
-    assert cls.EXTRA_DEPS == ["chromadb==1.5.9"] and le.CHROMA_PIN in cls.expected_settings("strict")["chromadb"]
-    assert le.classes_of("chroma") == ("bounded",) and le.class_flag("chroma", "bounded") == "stricter"
-    assert (
-        cls.expected_settings("bounded")
-        == cls.expected_settings("strict")
-        == {"chromadb": "1.5.9", "journal_mode": "delete"}
-    )
-
-
-def test_chroma_one_write_operation_is_a_record_call_and_a_ledger_call_in_two_collections():
-    cls = le.ENGINES["chroma"]
-    eng = cls.__new__(cls)
-    calls = []
-    eng.cases, eng.led, eng.maxb = _FakeCollection(calls, "cases"), None, 5461
-    moves = []
-    eng._move = lambda: moves.append(len(calls))
-    row = (1, 0, "a", "b", "c", "2020-01-02", __import__("struct").pack("<2f", 0.5, 1.5))
-    for op, payload, want in (
-        ({"k": "insert"}, [row], "add"),
-        ({"k": "update"}, row, "update"),
-        ({"k": "delete", "id": 3}, None, "delete"),
-        ({"k": "expire", "cutoff": "2020-01-01"}, None, "delete"),
-    ):
-        calls.clear()
-        moves.clear()
-        eng.apply(op, payload)
-        assert calls == [("cases", want)] and moves == [
-            1
-        ]  # the record call first, the ledger call after it, nothing around the two
-    assert cls._meta(row)["date_num"] == 20200102 and list(cls._vec(row[6])) == [0.5, 1.5]
-
-
-def test_chroma_forms_that_the_pinned_client_has_no_call_for_are_cannot_express_with_the_reason():
-    cls = le.ENGINES["chroma"]
-    eng = cls.__new__(cls)
-    eng.FORMS, eng.formok = dict(cls.FORMS), {}
-    eng.cl, eng.cases = object(), _FakeCollection([], "cases")
-    eng._probe("maintain", ("vacuum", "optimize", "compact", "defrag"), "the only vacuum is the offline command")
-    assert (
-        eng.formok["maintain"] is False
-        and eng.FORMS["maintain"].startswith("cannot express: no call named vacuum/optimize/compact/defrag")
-        and "docs.trychroma.com" in eng.FORMS["maintain"]
-    )
-    assert "cannot express" in cls.FORMS["checkpoint"] and "update" in cls.FORMS and "expire" in cls.FORMS
-    eng.cl = type("C", (), {"vacuum": lambda s: None})()
-    eng._probe("maintain", ("vacuum",), "x")
-    assert eng.FORMS["maintain"].startswith("candidates found by name: client.vacuum")
 
 
 def test_a_served_container_carries_the_driver_run_owner_label_that_cleanup_run_matches(

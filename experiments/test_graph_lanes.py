@@ -81,12 +81,15 @@ def test_roster_of_the_design_is_the_roster_of_the_kit():
     wanted = [re.sub(r" \(embedded and server\)", "", x) for x in named]
     assert set(wanted) == set(ROSTER_NAMES), wanted
     keys = {k for ks in ROSTER_NAMES.values() for k in ks}
-    assert keys == set(ge.STUBS) | {
-        "neo4j",
+    dropped = {
         "memgraph",
+        "duckdb_duckpgq",
+        "postgresql_age",
+    }  # still named on the design page (published text), no longer in the kit (#803)
+    assert keys - dropped == set(ge.STUBS) | {
+        "neo4j",
         "arangodb",
         "ladybugdb",
-        "duckdb_duckpgq",
         "arcadedb_embedded",
         "arcadedb_server",
         "arcadedb_embedded_native",
@@ -94,18 +97,14 @@ def test_roster_of_the_design_is_the_roster_of_the_kit():
         "surrealdb_embedded",
         "surrealdb_server",
         "mongodb",
-        "postgresql_age",
         "humemdb",
     }  # every engine of the roster has a class, real or a stub
     assert set(ge.ENGINES) == {
         "sqlite",
         "humemdb",
-        "duckdb",
         "neo4j",
-        "memgraph",
         "arangodb",
         "ladybugdb",
-        "duckdb_duckpgq",
         "arcadedb_embedded",
         "arcadedb_server",
         "arcadedb_embedded_native",
@@ -113,7 +112,6 @@ def test_roster_of_the_design_is_the_roster_of_the_kit():
         "surrealdb_embedded",
         "surrealdb_server",
         "mongodb",
-        "postgresql_age",
     } and not (set(ge.ENGINES) & set(ge.STUBS))
 
 
@@ -639,7 +637,9 @@ def test_every_engine_of_the_registry_has_a_complete_option_entry():
 
 
 def test_the_registration_file_holds_the_table_of_the_code():
-    assert options.markdown() in PREREG
+    # the design page also keeps the rows of the databases that are no longer run (#803): the rows of the code are rows of its options table
+    table = PREREG[PREREG.index("| engine | option |") :].split("\n\n")[0].splitlines()
+    assert all(ln in table for ln in options.markdown().splitlines())
     # every engine of the roster is registered (the Neo4j row, read from the GDS manual's source, was the last one: humemai/mmdbbench#272)
     assert options.pending() == []
     assert (
@@ -699,10 +699,7 @@ def test_one_cypher_text_per_cell_and_every_form_is_a_method():
         assert cls.klass == "served" and "@sha256:" in cls.IMAGE and cls.DESIGN_ROW in bc.ROWS
         for q, forms in cls.FORMS.items():
             assert q in gc.BY_ID and all(hasattr(cls, f) for f in forms), (cls.name, q)
-    assert bolt.GraphNeo4j.FORMS["G03"] == ["cypher_shortest", "cypher"] and bolt.GraphMemgraph.FORMS["G03"] == [
-        "cypher_bfs",
-        "cypher",
-    ]
+    assert bolt.GraphNeo4j.FORMS["G03"] == ["cypher_shortest", "cypher"]
 
 
 def test_cypher_parameters_follow_the_bindings(prepared):
@@ -716,7 +713,6 @@ def test_neo4j_memory_follows_the_vendor_table_and_the_smoke_falls_back():
     assert bolt.GraphNeo4j(mem_gb=24).memory()[:2] == ("8g", "10g")
     heap, cache, source = bolt.GraphNeo4j(mem_gb=2).memory()
     assert (heap, cache) == ("921m", "512m") and "fallback" in source
-    assert bolt.GraphMemgraph(mem_gb=10).server_flags()[0] == "--memory-limit=9216"
 
 
 def test_the_arcadedb_classes_state_every_cell_in_opencypher_and_ask_for_their_own_wheel_and_java():
@@ -767,43 +763,6 @@ def test_mongodb_pipelines_walk_the_edge_collection_with_graph_lookup():
     )
 
 
-def test_the_postgresql_age_class_wraps_every_cell_as_one_cypher_call_and_builds_its_image():
-    import graph_engine_postgresql_age as ga
-
-    cls = ge.ENGINES["postgresql_age"]
-    assert (
-        cls.klass == "served"
-        and cls.DESIGN_ROW == "postgresql"
-        and cls.BUILD == ("dbbench:pg-age", "experiments/Dockerfile.pgage")
-        and not hasattr(cls, "IMAGE")
-    )
-    assert set(ga.CYPHER) == {f"G0{i}" for i in range(1, 10)} and set(cls.FORMS) == set(ga.CYPHER)
-    for q, text in ga.CYPHER.items():
-        sql, cols = ga.wrap(text, bool(ga.params_of(q, (1, "Ada"))))
-        assert (
-            sql.startswith("SELECT * FROM cypher('glgraph', $$ ")
-            and sql.count("agtype") == len(cols)
-            and "$p" not in sql.split("$$")[0]
-        )
-    assert ga.columns(ga.CYPHER["G08"]) == ["a", "b", "c"] and ga.columns(ga.CYPHER["G01"]) == ["f", "since"]
-    assert ga.value("3") == 3 and ga.value('"Ada"') == "Ada" and ga.value("2::numeric") == 2 and ga.value(None) is None
-    assert (
-        cls.CLASS_SETTINGS["bounded"]["synchronous_commit"] == "off"
-        and cls.CLASS_SETTINGS["strict"]["synchronous_commit"] == "on"
-    )
-
-
-def test_the_postgresql_age_levels_form_answers_from_one_call_per_level():
-    cls = ge.ENGINES["postgresql_age"]
-    e = cls.__new__(cls)
-    graph = {1: [2, 3], 2: [4], 3: [4], 4: [5], 5: []}
-    e.run = lambda text, params=None, timeout_s=None: (
-        [(b,) for a in params["f"] for b in graph[a]] if "DISTINCT b.id" in text else [(i,) for i in params["ids"]]
-    )
-    assert e.levels(1, 8) == {1: 0, 2: 1, 3: 1, 4: 2, 5: 3}
-    assert e.bfs("G03", (1, 5)) == [(3,)] and e.bfs("G03", (5, 1)) == [(-1,)] and e.bfs("G04", (1,)) == [(4,)]
-
-
 def test_neo4j_initial_load_is_the_admin_import_from_csv_files_and_names_its_path(tmp_path):
     tables = {
         "person": [(1, "Ann", 7), (2, "Bo, Jr", 8)],
@@ -824,7 +783,7 @@ def test_neo4j_initial_load_is_the_admin_import_from_csv_files_and_names_its_pat
         and "--id-type=integer" in args
         and "--bad-tolerance=0" in args
     )  # the name before the options that take any number of files
-    assert "neo4j-admin database import full" in bolt.GraphNeo4j.BULK_PATH and "UNWIND" in bolt.GraphMemgraph.BULK_PATH
+    assert "neo4j-admin database import full" in bolt.GraphNeo4j.BULK_PATH
 
 
 class _Stop(Exception):

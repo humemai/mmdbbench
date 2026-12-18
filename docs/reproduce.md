@@ -4,6 +4,8 @@ Every published number can be repeated on your own hardware. The benchmark runs 
 
 The results page names the run each figure belongs to (`26.12` for the `2026-11` instrument); compare with the rows of one run only. A reproduction is comparable when it keeps the memory cap, the durability class and the corpus the same, and compares engines on the same machine. Absolute times on different hardware differ; the order of engines and the size of the gaps are what a reproduction should be compared on. The rest of the protocol is in [Methodology](methodology.md) and in [`experiments/PROTOCOL.md`](https://github.com/humemai/mmdbbench/blob/main/experiments/PROTOCOL.md).
 
+A published run is reproduced from the commit it names: check out that commit to repeat a run's cells, including those of databases that later releases no longer run (the next run drops CrateDB, Memgraph, DuckPGQ, Apache AGE, QuestDB, LanceDB, Chroma and `sqlite-vec`, and keeps DuckDB in the table lane only; [#803](https://github.com/humemai/mmdbbench/issues/803) removes their code from the lane kits on `main`).
+
 ## What you need
 
 - A Linux machine on x86-64 with `git`, `curl` and [`uv`](https://docs.astral.sh/uv/). `uv` fetches Python 3.12 (the repository pins it in `.python-version`) and every package, so you install nothing else. The graph cell also needs `zstd`, because the LDBC data is a `.tar.zst` file, and the time-series cell needs [Go](https://go.dev/dl/) to build the TSBS data generator. The `arcadedb-jvm` wheels for macOS arm64 and Linux arm64 exist too, but the benchmark was only run on Linux x86-64.

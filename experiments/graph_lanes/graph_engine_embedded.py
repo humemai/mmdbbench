@@ -1,16 +1,12 @@
-"""LadybugDB and DuckDB with DuckPGQ in the graph lanes: two embedded engines, each in its own language (Cypher, SQL/PGQ). One engine among the peers of the lane:
-nothing here is a claim about quality, it records what the classes do.
+"""LadybugDB in the graph lanes: an embedded engine with its own language (Cypher). One engine among the peers of the lane:
+nothing here is a claim about quality, it records what the class does.
 
 LadybugDB (`ladybug==0.23.1`): node tables Person, Message, Tag; rel tables KNOWS (once per direction), HAS_CREATOR, HAS_TAG; bulk load by `COPY ... FROM` the lane's CSV
 files (the engine's own bulk path). Cypher text: as the Bolt engines, with `length(path)`; G03 uses the engine's `* SHORTEST 1..8` form. The thread pool is the
 cell's cpu count and the buffer pool 80 percent of the cell's memory, both read back from the engine. A bare `*1..8` pattern enumerates paths without dedup, so it is not
 offered for G03 (it does not finish on a graph with hundreds of friends of friends); the cell uses `SHORTEST`.
 
-DuckDB with DuckPGQ (`duckdb==2.0.1`, the community extension, grammar switched on by `bench_common.duckpgq_enable`): the five tables in a DuckDB file, one property graph
-over them (`CREATE PROPERTY GRAPH`), every cell as `GRAPH_TABLE (... MATCH ...)` with the aggregation around it in SQL. A graph query cannot bind a parameter (cwida/duckpgq-extension#75),
-so the integer ids are written into the text. `message` is both a vertex table and the edge table HAS_CREATOR (id to creator), so G05 and G09 walk a graph edge.
-
-Analytics option (#272): see `graph_options.py` (LadybugDB: `PROJECT_GRAPH` is not materialized; DuckPGQ: no documented structure); every row says `default`.
+Analytics option (#272): see `graph_options.py` (LadybugDB: `PROJECT_GRAPH` is not materialized); every row says `default`.
 """
 
 import os
@@ -25,7 +21,6 @@ for p_ in (HERE, TL, os.path.dirname(HERE)):
 
 import bounded_class as bc  # noqa: E402
 
-import bench_common  # noqa: E402
 import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
@@ -198,144 +193,4 @@ def tl_cpus(spec):
     return out
 
 
-# ---------------------------------------------------------------- DuckDB with DuckPGQ
-
-GRAPH_DDL = """CREATE PROPERTY GRAPH g VERTEX TABLES (person, message, tag) EDGE TABLES (
- knows SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) LABEL knows,
- has_tag SOURCE KEY (message) REFERENCES message (id) DESTINATION KEY (tag) REFERENCES tag (id) LABEL has_tag,
- message AS has_creator SOURCE KEY (id) REFERENCES message (id) DESTINATION KEY (creator) REFERENCES person (id) LABEL has_creator)"""
-
-
-def pgq_text(qid, b):
-    """SQL/PGQ text of a cell. A graph query binds no parameter, so the integers are written into the text and a name is quoted."""
-    if qid == "G01":
-        return (
-            f"SELECT f, since FROM GRAPH_TABLE (g MATCH (a:person WHERE a.id = {int(b[0])})-[k:knows]->(f:person) COLUMNS (f.id AS f, k.since AS since)) "
-            "ORDER BY since DESC, f"
-        )
-    if qid == "G02":
-        name = str(b[1]).replace("'", "''")
-        return (
-            f"SELECT x, min(d) AS dist FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:person WHERE a.id = {int(b[0])})-[k:knows]->{{1,3}}(f:person) "
-            f"COLUMNS (f.id AS x, f.first_name AS n, path_length(p) AS d)) WHERE n = '{name}' AND x <> {int(b[0])} GROUP BY x ORDER BY dist, x LIMIT 20"
-        )
-    if qid == "G03":
-        return (
-            f"SELECT min(d) FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:person WHERE a.id = {int(b[0])})-[k:knows]->{{1,{DEPTH}}}(f:person WHERE f.id = {int(b[1])}) "
-            "COLUMNS (path_length(p) AS d))"
-        )
-    if qid == "G04":
-        return (
-            f"SELECT count(DISTINCT x) FROM GRAPH_TABLE (g MATCH (a:person WHERE a.id = {int(b[0])})-[k:knows]->{{1,4}}(f:person) COLUMNS (f.id AS x)) "
-            f"WHERE x <> {int(b[0])}"
-        )
-    if qid == "G05":
-        return (
-            f"SELECT f, count(m) AS c FROM GRAPH_TABLE (g MATCH (a:person WHERE a.id = {int(b[0])})-[k:knows]->(f:person) COLUMNS (f.id AS f)) "
-            "LEFT JOIN (SELECT m, creator FROM GRAPH_TABLE (g MATCH (m0:message)-[h:has_creator]->(c:person) COLUMNS (m0.id AS m, c.id AS creator))) ON creator = f "
-            "GROUP BY f ORDER BY c DESC, f LIMIT 10"
-        )
-    if qid == "G06":
-        return (
-            "SELECT count(*) FROM GRAPH_TABLE (g MATCH (a:person)-[k:knows]->(b:person)-[k2:knows]->(c:person), (a:person)-[k3:knows]->(c:person) "
-            "COLUMNS (a.id AS x, b.id AS y, c.id AS z)) WHERE x < y AND y < z"
-        )
-    if qid == "G07":
-        return "SELECT count(*) FROM GRAPH_TABLE (g MATCH (a:person)-[k:knows]->(b:person)-[k2:knows]->(c:person) COLUMNS (a.id AS x, c.id AS z)) WHERE x <> z"
-    if qid == "G08":
-        return (
-            "SELECT t1, t2, count(*) AS c FROM GRAPH_TABLE (g MATCH (a:tag)<-[h1:has_tag]-(m:message)-[h2:has_tag]->(b:tag) COLUMNS (a.id AS t1, b.id AS t2)) "
-            "WHERE t1 < t2 GROUP BY t1, t2 ORDER BY c DESC, t1, t2 LIMIT 10"
-        )
-    if qid == "G09":
-        return (
-            "SELECT p.city, count(DISTINCT p.id), count(m.m) FROM person p LEFT JOIN GRAPH_TABLE (g MATCH (q:person)<-[h:has_creator]-(m0:message) "
-            "COLUMNS (q.id AS pid, m0.id AS m)) m ON m.pid = p.id GROUP BY p.city ORDER BY p.city"
-        )
-    raise KeyError(qid)
-
-
-class GraphDuckPGQ(graph_base.GraphBase, tl.DuckDBEngine):
-    name = "duckdb_duckpgq"
-    OWN_JOB = True
-    FILE = "graph_lanes_pgq.duckdb"
-    DESIGN_ROW = "duckdb"
-    ANALYTICS_KEY = "duckdb_duckpgq"
-    FORMS = {q: ["pgq"] for q in CYPHER_LB}
-    SCAN_CELLS = set()
-    BULK_PATH = (
-        "`INSERT ... SELECT FROM read_csv` (DuckDB's CSV bulk path), then `CREATE PROPERTY GRAPH` over the tables"
-    )
-    TABLES_DDL = [
-        "CREATE TABLE person (id BIGINT PRIMARY KEY, first_name TEXT NOT NULL, city BIGINT NOT NULL)",
-        "CREATE TABLE knows (src BIGINT NOT NULL, dst BIGINT NOT NULL, since BIGINT NOT NULL)",
-        "CREATE TABLE message (id BIGINT PRIMARY KEY, creator BIGINT NOT NULL)",
-        "CREATE TABLE tag (id BIGINT PRIMARY KEY)",
-        "CREATE TABLE has_tag (message BIGINT NOT NULL, tag BIGINT NOT NULL)",
-    ]
-
-    def _pgq(self, cx):
-        cx.execute("INSTALL duckpgq FROM community; LOAD duckpgq;")
-        bench_common.duckpgq_enable(cx)
-        cx.execute(GRAPH_DDL)
-
-    def load(self, data_dir, store):
-        import duckdb
-
-        os.makedirs(store, exist_ok=True)
-        path = os.path.join(store, self.FILE)
-        for suffix in ("", ".wal"):
-            if os.path.exists(path + suffix):
-                os.remove(path + suffix)
-        self.duckdb = duckdb
-        cx = duckdb.connect(path, config=self.duckdb_config())
-        t0 = time.time()
-        for s in self.TABLES_DDL:
-            cx.execute(s)
-        counts = {}
-        for t in data.TABLES:
-            cx.execute(
-                f"INSERT INTO {t} SELECT * FROM read_csv('{os.path.join(data_dir, data.LOAD, t + '.csv')}', header=true)"
-            )
-            counts[t] = cx.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
-        cx.execute("CHECKPOINT")
-        cx.close()
-        return {
-            "build_s": time.time() - t0,
-            "rows": counts,
-            "store_bytes": os.path.getsize(path),
-            "bulk_path": self.BULK_PATH,
-            "indexes": ["primary keys"],
-        }
-
-    def open(self, store, run_dir, writable):
-        import duckdb
-
-        self.duckdb = duckdb
-        os.makedirs(run_dir, exist_ok=True)
-        dst = os.path.join(run_dir, self.FILE)
-        tl.pagecache.copyfile(
-            os.path.join(store, self.FILE), dst
-        )  # the property graph is created in the copy (the catalog entry is a write)
-        self.cx = duckdb.connect(dst, config=self.duckdb_config())
-        self._pgq(self.cx)
-
-    def version(self):
-        ext = self.cx.execute(
-            "SELECT extension_version FROM duckdb_extensions() WHERE extension_name = 'duckpgq'"
-        ).fetchone()
-        return f"duckdb {self.duckdb.__version__} + duckpgq {ext[0] if ext else '?'}"
-
-    def counts(self):
-        return {t: int(self.cx.execute(f"SELECT count(*) FROM {t}").fetchone()[0]) for t in data.TABLES}
-
-    def pgq(self, qid, binding):
-        if qid == "G03" and binding[0] == binding[1]:
-            return [(0,)]
-        rows = self.cx.execute(pgq_text(qid, binding)).fetchall()
-        if qid == "G03":
-            return [(int(rows[0][0]) if rows and rows[0][0] is not None else -1,)]
-        return [tuple(int(v) for v in r) for r in rows]
-
-
-CLASSES = (GraphLadybug, GraphDuckPGQ)
+CLASSES = (GraphLadybug,)

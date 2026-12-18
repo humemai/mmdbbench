@@ -9,7 +9,7 @@ design says document engines run the TPC tables as collections with `$lookup` (d
               `127.0.0.1:27017`, initiated at the first start; a multi-document transaction needs a replica set, see below), `--wiredTigerCacheSizeGB` the vendor's own default proportion of the cap (50 percent of the memory minus 1 GB, at least 0.25 GB), `--memory`
               = the cap, the cell's cpuset. The container's port is published on 127.0.0.1 only; no access control (as in every other lane).
   collections one per TPC-H table in the database `tpch`, one document per row with the table's column names as fields, no `_id` of our own (the server adds an ObjectId). `date` columns are ISO
-              text, as in SQLite, ArcadeDB and CrateDB (the registered rules fold the date arithmetic the same way, `date_plus`); decimals are doubles.
+              text, as in SQLite and ArcadeDB (the registered rules fold the date arithmetic the same way, `date_plus`); decimals are doubles.
   indexes     the lane's one list (`table_tpch.INDEXES`): the unique ones are unique indexes (compound for `partsupp` and `lineitem`), the others plain indexes, all built after the load.
               MongoDB has every kind of index of the list, so none is skipped.
   load        `insert_many(ordered=False)` of 20,000 documents per call at write concern `{w: 1, j: false}` (the driver's bulk form, the same rows as the other classes, read from the `.tbl` files

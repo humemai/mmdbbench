@@ -1,0 +1,152 @@
+"""ArcadeDB server in the document lane (humemai/mmdbbench#788): the engine class `DocArcadeServer` (backend `arcadedb_server`, and `arcadedb_server_native` on the native image).
+
+It is the embedded class `DocArcade` with one difference, the client path: the cells (`d01` to `d13`, the document type `Work`, its three indexes, the statements and their parameters) are
+the embedded class's own code, and `self.db` is `HttpDb`, a thin object with the embedded package's `query`, `command`, `begin`, `commit` and `rollback` that sends each call over HTTP
+(`POST /api/v1/command/<db>`, a transaction as `begin`, `commit` and `rollback` with the session id header) to the server of the table lanes (`table_engine_arcadedb_server.ArcadeServerEngine`:
+the container of the pinned image, one container per run on a copy of the loaded volume, `txWalFlush` in `JAVA_OPTS`, or a `-D` argument of the native executable, read back from `schema:database`).
+The load is `sqlscript` over HTTP, `BEGIN; INSERT INTO Work CONTENT {...}; ... COMMIT;` of 1,000 documents per request, the three indexes after the load.
+"""
+
+import json
+import os
+import time
+import uuid
+
+import arcadedb_build as ab
+import document_data as data
+import document_engines as de
+import table_engine_arcadedb_server as tas
+import table_engines as tl
+
+BATCH = 1000
+
+
+class _Rows(list):
+    def to_list(self):
+        return list(self)
+
+    def first(self):
+        return self[0] if self else None
+
+
+class HttpDb:
+    """The calls of the embedded package that `DocArcade` and the lane's read-back use, over the server's HTTP API. A row is the record's properties (the `@rid`, `@type` and `@cat` keys of the
+    HTTP answer are not properties of the document, and the embedded package does not return them)."""
+
+    def __init__(self, server):
+        self.s = server
+
+    @staticmethod
+    def _clean(rows):
+        return _Rows({k: v for k, v in r.items() if not k.startswith("@")} for r in rows)
+
+    def _call(self, language, sql, params):
+        if len(params) == 1 and isinstance(params[0], (list, tuple)):
+            params = tuple(
+                params[0]
+            )  # the embedded package reads one list argument as the list of positional parameters (`present_ids` passes `[part]`)
+        if params:
+            sql, named = tas.positional_to_named(sql, params)
+        else:
+            named = None
+        return self._clean(self.s.run(sql, named, language=language))
+
+    def query(self, language, sql, *params):
+        return self._call(language, sql, params)
+
+    def command(self, language, sql, *params):
+        return self._call(language, sql, params)
+
+    def begin(self):
+        self.s.begin()
+
+    def commit(self):
+        self.s.commit()
+
+    def rollback(self):
+        self.s.rollback()
+
+    def close(self):
+        pass
+
+
+class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
+    name = "arcadedb_server"
+    klass = "served"
+    OWN_JOB = False
+    EXTRA_DEPS = []
+    JAVA = ""
+    ARCADEDB_BUILD = "jvm"
+    FORM = "server"
+    DOC_DB = (
+        "tpch"  # the database name of the table lanes' server class (`tas.ARCADE_DB`), which its `run` and `begin` use
+    )
+
+    def index_plan(self):
+        return de.DocArcade.index_plan(self)
+
+    def open(self, store, run_dir, writable):
+        tas.ArcadeServerEngine.open(self, store, run_dir, writable)
+        self.db = HttpDb(self)
+
+    def load(self, data_dir, store):
+        os.makedirs(store, exist_ok=True)
+        vol = f"tl_adb_golden_{uuid.uuid4().hex[:8]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        t0, n, ok = time.time(), 0, False
+        try:
+            self._start(vol)
+            self.server_command(f"create database {tas.ARCADE_DB}")
+            self.run("CREATE DOCUMENT TYPE Work")
+            for prop, kind in (
+                ("id", "STRING"),
+                ("type", "STRING"),
+                ("publication_year", "LONG"),
+                ("cited_by_count", "LONG"),
+            ):
+                self.run(f"CREATE PROPERTY Work.{prop} {kind}")
+            batch = []
+
+            def flush(docs):
+                script = (
+                    "BEGIN;\n" + "\n".join(f"INSERT INTO Work CONTENT {json.dumps(d)};" for d in docs) + "\nCOMMIT;"
+                )
+                self.run(script, language="sqlscript")
+
+            for _, d, _ in data.iter_docs(self.load_files(data_dir)):
+                batch.append(d)
+                n += 1
+                if len(batch) >= BATCH:
+                    flush(batch)
+                    batch = []
+            if batch:
+                flush(batch)
+            stored = int(self.run("SELECT count(*) AS n FROM Work")[0]["n"])
+            if stored != n:
+                raise SystemExit(f"stored {stored} of {n} works, the load lost records")
+            self.run("CREATE INDEX ON Work (id) UNIQUE")
+            self.run("CREATE INDEX ON Work (type, publication_year) NOTUNIQUE")
+            self.run("CREATE INDEX ON Work (cited_by_count) NOTUNIQUE")
+            version = str(self._http("/api/v1/server?mode=basic", None, "GET").get("version", ""))
+            self._stop_container()
+            ok = True
+        finally:  # a failed load must not leave its container or its volume behind
+            if not ok:
+                tl.remove_container(self.cname or "none", check=False)
+                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+        flush_class = self.CLASS_SETTINGS[self.durability]["txWalFlush"]
+        return {
+            "build_s": time.time() - t0,
+            "rows": {"works": n},
+            "volume": vol,
+            "indexes": self.index_plan(),
+            "server_version": version,
+            "ingest_path": f"`sqlscript` over HTTP, `BEGIN; INSERT INTO Work CONTENT {{...}}; ... COMMIT;` of {BATCH} documents per request, indexes after the load; `arcadedb.txWalFlush={flush_class}` (class `{self.durability}`) at process start",
+        }
+
+
+de.ENGINES["arcadedb_server"] = DocArcadeServer
+de.ENGINES["arcadedb_server_native"] = ab.variant(DocArcadeServer, "arcadedb_server_native", "native")
+de.ENGINES["arcadedb_embedded_native"] = ab.variant(de.DocArcade, "arcadedb_embedded_native", "native")

@@ -1438,7 +1438,9 @@ def test_arcadedb_timestamps_and_mutable_samples_are_read_from_either_arm():
 
 def test_arcadedb_server_image_is_the_pin_of_the_key_value_lane():
     kv = open(os.path.join(HERE, "key_value_lane", "key_value_engines.py")).read()
-    assert te.TsArcadeServer.IMAGE.split("@")[-1] in kv
+    assert 'ab.image("jvm")' in kv and te.TsArcadeServer.IMAGE == te.ab.image(
+        "jvm"
+    )  # the one pin of the four versions, arcadedb_build.py
     line = te.TsArcadeServer.line("cpu", ["hostname", "region"], [("u", "f"), ("n", "i")], ("h1", "r1", 1700, 1.5, 7))
     assert line == "cpu,hostname=h1,region=r1 u=1.5,n=7i 1700"
 

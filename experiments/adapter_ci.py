@@ -31,6 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import humemdb_pin  # noqa: E402
+import arcadedb_build  # noqa: E402  (the pins of the four ArcadeDB versions)
 
 REDIS_IMAGE = (
     "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"  # 8.12.0, the pin of COMPARATORS.md
@@ -66,7 +67,6 @@ LANES = {
         "registry": "key_value_engines",
         "deps": [
             "duckdb==2.0.1",
-            "arcadedb==26.12.1",  # KVArcadeEmbedded (verified by hand: the class has no job of its own yet)
             "redis==8.2.0",
             "requests",
             "psycopg[binary]==3.3.9",
@@ -183,6 +183,8 @@ LANES = {
 VECTOR_JOBS = {
     "arcadedb_native": ["arcadedb_native"],
     "arcadedb_jvm": ["arcadedb_jvm"],
+    "arcadedb_server": ["arcadedb_server"],
+    "arcadedb_server_native": ["arcadedb_server_native"],
     "reference": ["sqlite_vec", "sqlite_vec1", "duckdb_vss"],
     "humemdb": ["humemdb"],
     "surrealdb": ["surrealdb"],
@@ -202,6 +204,9 @@ VECTOR_ARMS = {
         "image": "",
         "java": "21",
     },  # the Java engine through JPype: the job sets up the JDK first
+    # the server arms (humemai/mmdbbench#788): the image of the build is pulled first, the client is the standard library
+    "arcadedb_server": {"deps": ["numpy"], "image": arcadedb_build.image("jvm")},
+    "arcadedb_server_native": {"deps": ["numpy"], "image": arcadedb_build.image("native")},
     "sqlite_vec": {"deps": ["numpy", "sqlite-vec"], "image": ""},
     "sqlite_vec1": {
         "deps": ["numpy", "apsw==3.54.1.0"],
@@ -250,6 +255,7 @@ SHARED = [
     "experiments/table_lanes/table_*.py",
     "experiments/bounded_class.py",
     "experiments/adapter_ci.py",
+    "experiments/arcadedb_build.py",
     ".github/workflows/adapter-smoke.yml",
 ]
 
@@ -308,8 +314,16 @@ def build_matrix(changed=None, only_lanes=None, only_backends=None):
             else:
                 # an engine class of a table-kind lane names the image of this repository that its adapter starts (`BUILD = (tag, Dockerfile)`): the job builds it, and pulls nothing
                 build = getattr(registry(lane).get(name), "BUILD", ("", "")) if name != "reference" else ("", "")
+                if not isinstance(
+                    build, tuple
+                ):  # an in-process ArcadeDB class of the key-value lane has a `BUILD` that says "native" or "jvm", not an image to build
+                    build = ("", "")
                 if build[0]:
                     pull = ""
+                cls = registry(lane).get(name)
+                if pull and getattr(cls, "ARCADEDB_BUILD", "") == "native":
+                    # every ArcadeDB server version copies and sizes its volume in the JVM image: the job pulls it too
+                    pull = f"{pull} {arcadedb_build.image('jvm')}"
             jobs.append(
                 {
                     "lane": lane,
@@ -338,6 +352,11 @@ def cmd_matrix(a):
     jobs, skipped = build_matrix(
         changed, set(filter(None, a.lanes.split(","))), set(filter(None, a.backends.split(",")))
     )
+    if getattr(
+        a, "arcadedb", ""
+    ):  # only the ArcadeDB jobs of one selection of versions: main (embedded native, server JVM), four, or one such as server-native
+        keep = {lane: set(arcadedb_build.names(lane, a.arcadedb)) for lane in arcadedb_build.VERSIONS}
+        jobs = [j for j in jobs if j["name"] in keep.get(j["lane"], ())]
     names = {f"{j['lane']}/{j['name']}" for j in jobs}
     # a name in the list that is no job in the full matrix is a typo or a job that is gone: the list must not hold it
     full = {f"{j['lane']}/{j['name']}" for j in build_matrix()[0]}
@@ -886,6 +905,15 @@ def run_job(lane, backends, work, expected, cpus, mem_gb):
     os.makedirs(work, exist_ok=True)
     study = os.path.join(work, "study")
     failures, summary = [], []
+    for b in backends:
+        # a served ArcadeDB class whose image (or the JVM image its volume copy needs) is not on the host skips its load with exit 0: the job fails here, with the reason
+        cls = registry(lane).get(b)
+        if getattr(cls, "ARCADEDB_BUILD", "") and getattr(cls, "IMAGE", ""):
+            why = arcadedb_build.images_reason(cls.IMAGE)
+            if why:
+                failures.append(f"{b}: {why}")
+    if failures:
+        return finish(lane, backends, summary, failures, expected)
     for st in steps:
         if uv(deps, script, st):
             failures.append(f"step {st[0]} failed")
@@ -949,6 +977,11 @@ def main():
     )
     s.add_argument("--lanes", default="", help="comma list: only these lanes")
     s.add_argument("--backends", default="", help="comma list of job names: only these")
+    s.add_argument(
+        "--arcadedb",
+        default="",
+        help="only the ArcadeDB jobs of these versions: main (embedded native and server JVM), four (the four-version comparison), or one of embedded-jvm, embedded-native, server-jvm, server-native",
+    )
     s.set_defaults(f=cmd_matrix)
     s = sub.add_parser("run")
     s.add_argument("--lane", required=True, choices=list(LANES))

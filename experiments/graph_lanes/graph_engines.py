@@ -43,6 +43,8 @@ ENGINE_DESIGN_ROW = {
     "arangodb": "arangodb",
     "arcadedb_embedded": "arcadedb",
     "arcadedb_server": "arcadedb",
+    "arcadedb_embedded_native": "arcadedb",
+    "arcadedb_server_native": "arcadedb",
     "ladybugdb": "ladybugdb",
     "memgraph": "memgraph",
     "mongodb": "mongodb",

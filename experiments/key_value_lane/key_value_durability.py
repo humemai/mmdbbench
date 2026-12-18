@@ -197,6 +197,10 @@ for _n, _how in (
         "arcadedb.txWalFlush={n} set at process start (JVM argument through ARCADEDB_JVM_ARGS, arcadedb-jvm)",
     ),
     ("arcadedb_server", "arcadedb.txWalFlush={n} set at process start (JAVA_OPTS of the server container)"),
+    (
+        "arcadedb_server_native",
+        "arcadedb.txWalFlush={n} set at process start (a `-D` argument of the native server executable, which has no JAVA_OPTS)",
+    ),
 ):
     SPECS[_n] = {
         "design": "arcadedb",

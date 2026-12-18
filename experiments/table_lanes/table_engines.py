@@ -26,6 +26,7 @@ EXPERIMENTS = os.path.dirname(HERE)
 if EXPERIMENTS not in sys.path:
     sys.path.insert(0, EXPERIMENTS)
 
+import arcadedb_build as ab  # noqa: E402
 import bounded_class as bc  # noqa: E402
 import memory_peak  # noqa: E402
 from hostjob import JOB_LABEL, cell_cores, cores_of  # noqa: E402  the label of a host job's containers (humem-ops#971); the cell's core count (F6)
@@ -65,6 +66,8 @@ RULES = {
     ],  # SQLite SQL on a SQLite file
     "arcadedb_embedded": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
     "arcadedb_server": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
+    "arcadedb_embedded_native": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
+    "arcadedb_server_native": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
     "cratedb": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
 }
 
@@ -785,6 +788,8 @@ class ArcadeEngine(Engine):
         "arcadedb-jvm==26.12.1"
     ]  # the Java engine through JPype, the wheel of the lane's other commands (table_cli.py)
     JAVA = "21"
+    ARCADEDB_BUILD = "jvm"  # `arcadedb_embedded_native` is this class on the `arcadedb` wheel (arcadedb_build.variant)
+    FORM = "embedded"
     TYPES = {"int": "LONG", "dec": "DOUBLE", "text": "STRING", "date": "STRING"}
     # `txWalFlush` is set as a JVM argument at process start (a cell is one process), so the setting is read from the opened database and not from an
     # `ALTER DATABASE` that reads back at once and takes effect only after a reopen (design 6.6).
@@ -796,7 +801,9 @@ class ArcadeEngine(Engine):
         import bench_common
 
         self.ai, self.bc = _arcadedb_import, bench_common
-        return _arcadedb_import.load()
+        lib = _arcadedb_import.load()
+        ab.check_loaded(self.ARCADEDB_BUILD)
+        return lib
 
     def _kw(self):
         flush = self.CLASS_SETTINGS[self.durability]["txWalFlush"]
@@ -860,7 +867,11 @@ class ArcadeEngine(Engine):
         return "arcadedb " + self.ai.dist_version()
 
     def settings(self):
-        return {"txWalFlush": self.tx_wal_flush(), "heap": f"{max(1, int(self.mem_gb * 0.75))}g"}
+        return {
+            "txWalFlush": self.tx_wal_flush(),
+            "heap": f"{max(1, int(self.mem_gb * 0.75))}g",
+            **ab.identity(self.FORM, self.ARCADEDB_BUILD),
+        }
 
     def probe_open(self, run_dir):
         arcadedb = self._lib()
@@ -945,3 +956,12 @@ ENGINES = {
         HumemDBEngine,
     )
 }
+ENGINES.update(  # the native builds of ArcadeDB: the same classes on the `arcadedb` wheel and the `-native` server image (arcadedb_build.variant)
+    {
+        c.name: c
+        for c in (
+            ab.variant(ArcadeEngine, "arcadedb_embedded_native", "native"),
+            ab.variant(ArcadeServerEngine, "arcadedb_server_native", "native"),
+        )
+    }
+)

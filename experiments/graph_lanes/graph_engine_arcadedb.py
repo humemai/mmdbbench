@@ -31,6 +31,7 @@ for p_ in (HERE, TL, os.path.dirname(HERE)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import arcadedb_build as ab  # noqa: E402
 import bounded_class as bc  # noqa: E402
 
 import graph_base  # noqa: E402
@@ -40,8 +41,8 @@ import table_engines as tl  # noqa: E402
 DEPTH = data.MAX_DEPTH
 JAR_PIN = "==26.12.1"  # the ArcadeDB wheels at the pin of adapter_ci.ARCADEDB_SPEC
 SERVER_IMAGE = os.environ.get(
-    "KV_ARCADEDB_IMAGE", "arcadedata/arcadedb@sha256:6d1f66511614d59c8d696963eefb6be176bc65d23986df2c66d99871c02f4892"
-)  # the key-value lane's pin
+    "KV_ARCADEDB_IMAGE", ab.image("jvm")
+)  # the key-value lane's pin; `arcadedb_server_native` runs the native image (arcadedb_build.variant)
 USER, PASSWORD, DB = "root", "graphlane-local-only", "graphlanes"
 TX_WAL_FLUSH = {bc.BOUNDED: 0, bc.STRICT: 1}
 BATCH = 5000
@@ -197,7 +198,15 @@ class ArcadeGraphBase(graph_base.GraphBase, tl.Engine):
         return wal_flush(self.run("sql", "SELECT settings FROM schema:database")[0].get("settings"))
 
     def settings(self):
-        return {"txWalFlush": self.read_wal_flush()}
+        return {"txWalFlush": self.read_wal_flush(), **self.identity(), **self.heap_read_back()}
+
+    def heap_read_back(self):
+        return {}  # the embedded database reports no heap ceiling of its own: the asked `heap_size` is on the row of the lane
+
+    def identity(self):
+        return ab.identity(
+            self.FORM, self.ARCADEDB_BUILD, getattr(self, "java_opts", lambda: "")(), getattr(self, "IMAGE", None)
+        )
 
     def is_syntax_error(self, exc):
         m = str(exc).lower()
@@ -226,13 +235,17 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
         "numpy",
     ]  # numpy: the client turns a vector answer of the engine into arrays
     JAVA = "21"
+    ARCADEDB_BUILD = "jvm"  # `arcadedb_embedded_native` is this class on the `arcadedb` wheel (arcadedb_build.variant)
+    FORM = "embedded"
     BULK_PATH = "`GraphBatch` (`db.graph_batch`, the engine's bulk graph loader) with the write-ahead log on and the edge count given, the UNIQUE indexes created first"
 
     def _lib(self):
         import _arcadedb_import
 
         self.ai = _arcadedb_import
-        return _arcadedb_import.load()
+        lib = _arcadedb_import.load()
+        ab.check_loaded(self.ARCADEDB_BUILD)
+        return lib
 
     def _kw(self):
         # the JVM starts once per process: its argument is the class of the first database of the process; a later database at the other class is moved by `ALTER DATABASE` and a reopen
@@ -352,6 +365,8 @@ class GraphArcadeServer(ArcadeGraphBase):
     name = "arcadedb_server"
     klass = "served"
     IMAGE = SERVER_IMAGE
+    ARCADEDB_BUILD = "jvm"
+    FORM = "server"
     BULK_PATH = "`POST /api/v1/batch/<db>` (JSONL, `wal=true`, the edge count given: the server's `GraphBatch` loader), vertices first, edges naming their endpoints by `@id`, the UNIQUE indexes created first"
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
@@ -390,15 +405,13 @@ class GraphArcadeServer(ArcadeGraphBase):
                 str(tl.cores_of(self.cpus)),
                 "--memory",
                 tl.docker_memory(self.mem_gb),
-                "-e",
-                f"JAVA_OPTS={self.java_opts()}",
-                "-e",
-                "ARCADEDB_OPTS_GC=",
+                *ab.env_args(self.ARCADEDB_BUILD, self.java_opts()),
                 "-v",
                 f"{volume}:/home/arcadedb/databases",
                 "-p",
                 "127.0.0.1::2480",
                 self.IMAGE,
+                *ab.command_args(self.ARCADEDB_BUILD, self.java_opts()),
             )
         self.url = f"http://127.0.0.1:{int(self._docker('port', cname, '2480/tcp').stdout.split(':')[-1].strip())}"
         deadline = time.time() + 180
@@ -414,6 +427,12 @@ class GraphArcadeServer(ArcadeGraphBase):
                     + self._docker("logs", "--tail", "5", cname, check=False).stderr[-300:]
                 )
             time.sleep(0.5)
+
+    def heap_read_back(self):
+        import requests
+
+        got = requests.get(self.url + "/api/v1/server?mode=default", auth=(USER, PASSWORD), timeout=60).json()
+        return {"heap_max_bytes_read_back": ab.heap_max_read_back(got)}
 
     def _stop(self):
         if self.cname:
@@ -512,7 +531,7 @@ class GraphArcadeServer(ArcadeGraphBase):
             f"{golden}:/from:ro",
             "-v",
             f"{self.volume}:/to",
-            self.IMAGE,
+            ab.image("jvm"),  # the same files, copied in the JVM image (the native image has no `cp`)
             "-a",
             "/from/.",
             "/to/",
@@ -541,4 +560,16 @@ class GraphArcadeServer(ArcadeGraphBase):
         )
 
 
-CLASSES = (GraphArcadeEmbedded, GraphArcadeServer)
+CLASSES = (
+    GraphArcadeEmbedded,
+    GraphArcadeServer,
+    # the native builds: the same classes on the `arcadedb` wheel and the `-native` server image (arcadedb_build.variant)
+    ab.variant(
+        GraphArcadeEmbedded,
+        "arcadedb_embedded_native",
+        "native",
+        EXTRA_DEPS=[ab.wheel_dep("native"), "numpy"],
+        ANALYTICS_KEY="arcadedb_embedded",  # the option row of the registration is the JVM build's: one row per engine
+    ),
+    ab.variant(GraphArcadeServer, "arcadedb_server_native", "native", ANALYTICS_KEY="arcadedb_server"),
+)

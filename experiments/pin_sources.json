@@ -11,7 +11,8 @@
     "arcadedata/arcadedb": {
       "own": "ArcadeDB is what is measured: the campaign's engine pin replaces this image",
       "digests": {
-        "6d1f66511614d59c8d696963eefb6be176bc65d23986df2c66d99871c02f4892": "26.12.1"
+        "6d1f66511614d59c8d696963eefb6be176bc65d23986df2c66d99871c02f4892": "26.12.1",
+        "3e66b3fa4cfd5657d43bd80a0536bbf5344541a3362ae3d9beb513d3e0b035b1": "26.12.1"
       }
     },
     "crate": {

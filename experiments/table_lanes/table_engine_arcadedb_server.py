@@ -29,13 +29,13 @@ import urllib.error
 import urllib.request
 import uuid
 
+import arcadedb_build as ab
 import table_engines as tl
 import table_tpch as tpch
 
 IMAGE = os.environ.get(
-    "TABLELANES_ARCADEDB_IMAGE",
-    "arcadedata/arcadedb@sha256:6d1f66511614d59c8d696963eefb6be176bc65d23986df2c66d99871c02f4892",
-)
+    "TABLELANES_ARCADEDB_IMAGE", ab.image("jvm")
+)  # the JVM server; `arcadedb_server_native` runs `ab.image("native")` (arcadedb_build.variant)
 USER, PASSWORD = "root", "tablelanes-local-only"
 ARCADE_DB = "tpch"
 BATCH = 1000
@@ -86,6 +86,8 @@ class ArcadeServerEngine(tl.Engine):
     has_txn = True
     TXN_CHECK = True
     IMAGE = IMAGE
+    ARCADEDB_BUILD = "jvm"
+    FORM = "server"
     TYPES = {"int": "LONG", "dec": "DOUBLE", "text": "STRING", "date": "STRING"}
     DESIGN_ROW = "arcadedb"
     CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"txWalFlush": 0}, tl.CLASS_STRICT: {"txWalFlush": 1}}
@@ -160,16 +162,15 @@ class ArcadeServerEngine(tl.Engine):
             tl.docker_memory(self.mem_gb),
             "--memory-swap",
             tl.docker_memory(self.mem_gb),
-            "-e",
-            f"JAVA_OPTS={opts}",
-            "-e",
-            "ARCADEDB_OPTS_GC=",
+            *ab.env_args(self.ARCADEDB_BUILD, opts),
             "-v",
             f"{volume}:{DATABASES}",
             "-p",
             "127.0.0.1::2480",
-            IMAGE,
+            self.IMAGE,
+            *ab.command_args(self.ARCADEDB_BUILD, opts),
         ]
+        self.opts = opts
         self.cname = cname  # recorded before the container exists, so close() removes it however `docker run -d` ends
         with tl.term_deferred():
             r = subprocess.run(args, capture_output=True, text=True)
@@ -247,7 +248,7 @@ class ArcadeServerEngine(tl.Engine):
                 tl.remove_container(self.cname or "none", check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": IMAGE}, fh)
+            json.dump({"volume": vol, "image": self.IMAGE}, fh)
         return {
             "build_s": time.time() - t0,
             "index_s": index_s,
@@ -283,7 +284,9 @@ class ArcadeServerEngine(tl.Engine):
                 f"{rec['volume']}:/from:ro",
                 "-v",
                 f"{self.run_vol}:/to",
-                IMAGE,
+                ab.image(
+                    "jvm"
+                ),  # the copy runs in the JVM image (GNU tools; the native image holds only BusyBox applets and no `cp`): the same files
                 "-c",
                 "cp -a /from/. /to/ && chown --reference=/from /to",
             ],
@@ -312,13 +315,15 @@ class ArcadeServerEngine(tl.Engine):
 
     def version(self):
         v = self._http("/api/v1/server?mode=basic", None, "GET").get("version", "")
-        return "arcadedb server " + str(v)[:40] + " image " + IMAGE.split("@")[-1][:19]
+        return "arcadedb server " + str(v)[:40] + " image " + self.IMAGE.split("@")[-1][:19]
 
     def settings(self):
         return {
             "txWalFlush": flush_value(self.run("SELECT FROM schema:database")[0]["settings"]),
             "heap": f"{max(1, int(self.mem_gb * 0.75))}g",
             "applied_by": self.applied_by,
+            "heap_max_bytes_read_back": ab.heap_max_read_back(self._http("/api/v1/server?mode=default", None, "GET")),
+            **ab.identity("server", self.ARCADEDB_BUILD, getattr(self, "opts", ""), self.IMAGE),
         }
 
     def expected_settings(self):

@@ -650,7 +650,10 @@ def test_cratedb_wait_green_waits_for_both_tables_to_be_listed_not_only_for_no_r
 
 def test_arcadedb_is_a_served_class_at_the_pin_of_the_other_served_lanes_and_is_no_stub():
     cls = le.ENGINES["arcadedb"]
-    kv = open(os.path.join(HERE, "key_value_lane", "key_value_engines.py"), encoding="utf-8").read()
+    # the key-value lane takes its pin from the one definition of the four ArcadeDB versions (`arcadedb_build.IMAGES`), which holds the digest
+    kv = open(os.path.join(HERE, "arcadedb_build.py"), encoding="utf-8").read()
+    kv_engines = open(os.path.join(HERE, "key_value_lane", "key_value_engines.py"), encoding="utf-8").read()
+    assert 'ab.image("jvm")' in kv_engines
     assert (
         cls.served
         and not cls.NO_TXN

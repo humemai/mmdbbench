@@ -22,6 +22,10 @@ EXPERIMENTS = os.path.dirname(HERE)
 ARM_DEPS = {
     "arcadedb_native": ["numpy", "arcadedb{spec}"],
     "arcadedb_jvm": ["numpy", "arcadedb-jvm{spec}"],
+    "arcadedb_server": [
+        "numpy"
+    ],  # the server of the JVM image (arcadedb_build.image): no wheel, the client is the standard library
+    "arcadedb_server_native": ["numpy"],  # the server of the native image
     "duckdb_vss": ["numpy", "pyarrow", "duckdb==2.0.1"],
     "sqlite_vec": ["numpy", "sqlite-vec"],
     "sqlite_vec1": [

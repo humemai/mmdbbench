@@ -45,6 +45,7 @@ import table_engine_arangodb as tar  # noqa: E402
 EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
     sys.path.insert(0, EXP)
+import arcadedb_build as ab  # noqa: E402
 import bounded_class as bc  # noqa: E402
 
 SAFE = re.compile(r"^[A-Za-z0-9_.\-]+$")
@@ -2035,7 +2036,9 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
     OWN_JOB = True
     PROCESS_START_CLASS = True  # `txWalFlush` is a JVM argument: each class is read back in a process of its own (time_series_cli.durability_record)
     JAVA = "21"
-    EXTRA_DEPS = ["arcadedb-jvm==26.12.1", "numpy"]
+    ARCADEDB_BUILD = "jvm"  # `arcadedb_embedded_native` is this class on the `arcadedb` wheel (arcadedb_build.variant)
+    FORM = "embedded"
+    EXTRA_DEPS = [ab.wheel_dep("jvm"), "numpy"]
     DESIGN_ROW = "arcadedb"
     CLASS_SETTINGS = {bc.BOUNDED: {"txWalFlush": 0}, bc.STRICT: {"txWalFlush": 1}}
     BULK_PATH = "the Python package's `append_samples` on the async executor (one call per measurement and batch of 10,000 lines), `wait_completion()` at the end; no index step"
@@ -2055,7 +2058,9 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
         import _arcadedb_import
 
         self.ai = _arcadedb_import
-        return _arcadedb_import.load()
+        lib = _arcadedb_import.load()
+        ab.check_loaded(self.ARCADEDB_BUILD)
+        return lib
 
     def _kw(self):
         return {
@@ -2150,7 +2155,11 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
 
     def settings(self):
         row = self.db.query("sql", "SELECT settings FROM schema:database").first().to_dict()
-        return {"txWalFlush": _arcade_wal_flush(row["settings"]), "heap": f"{max(1, int(self.mem_gb * 0.75))}g"}
+        return {
+            "txWalFlush": _arcade_wal_flush(row["settings"]),
+            "heap": f"{max(1, int(self.mem_gb * 0.75))}g",
+            **ab.identity(self.FORM, self.ARCADEDB_BUILD),
+        }
 
     def durability_readback(self):
         return {
@@ -2177,7 +2186,11 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
     klass = "served"
     EXTRA_DEPS = ["requests"]
     DESIGN_ROW = "arcadedb"
-    IMAGE = "arcadedata/arcadedb@sha256:6d1f66511614d59c8d696963eefb6be176bc65d23986df2c66d99871c02f4892"  # the pin of the key-value lane (key_value_engines.KVArcadeServer.IMAGE)
+    IMAGE = ab.image(
+        "jvm"
+    )  # the pin of the key-value lane (key_value_engines.KVArcadeServer.IMAGE); `arcadedb_server_native` runs the native image (arcadedb_build.variant)
+    ARCADEDB_BUILD = "jvm"
+    FORM = "server"
     USER, PASSWORD = "root", "tslane-local-only"
     CLASS_SETTINGS = {bc.BOUNDED: {"txWalFlush": 0}, bc.STRICT: {"txWalFlush": 1}}
     BULK_PATH = (
@@ -2197,14 +2210,10 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
     @classmethod
     def unavailable_reason(cls):
         import importlib.util
-        import subprocess
 
         if importlib.util.find_spec("requests") is None:
             return "the requests package is not installed in this environment"
-        if not shutil.which("docker"):
-            return "docker is not available"
-        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
-        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+        return ab.images_reason(cls.IMAGE)
 
     def java_opts(self):
         return (
@@ -2235,15 +2244,13 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
             str(tl.cores_of(self.cpus)),
             "--memory",
             tl.docker_memory(self.mem_gb),
-            "-e",
-            f"JAVA_OPTS={self.java_opts()}",
-            "-e",
-            "ARCADEDB_OPTS_GC=",
+            *ab.env_args(self.ARCADEDB_BUILD, self.java_opts()),
             "-v",
             f"{volume}:/home/arcadedb/databases",
             "-p",
             "127.0.0.1::2480",
             self.IMAGE,
+            *ab.command_args(self.ARCADEDB_BUILD, self.java_opts()),
         ]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
@@ -2384,7 +2391,9 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
                 f"{meta['volume']}:/from:ro",
                 "-v",
                 f"{self.run_vol}:/to",
-                self.IMAGE,
+                ab.image(
+                    "jvm"
+                ),  # the copy runs in the JVM image (GNU tools; the native image holds only BusyBox applets and no `cp`): the same files
                 "-c",
                 "cp -a /from/. /to/ && chown --reference=/from /to",
             ],
@@ -2424,7 +2433,13 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
         )
 
     def settings(self):
-        return {"txWalFlush": _arcade_wal_flush(self.rows("SELECT settings FROM schema:database")[0]["settings"])}
+        return {
+            "txWalFlush": _arcade_wal_flush(self.rows("SELECT settings FROM schema:database")[0]["settings"]),
+            "heap_max_bytes_read_back": ab.heap_max_read_back(
+                self.http.get(self.url_ + "/api/v1/server?mode=default", timeout=60).json()
+            ),
+            **ab.identity("server", self.ARCADEDB_BUILD, self.java_opts(), self.IMAGE),
+        }
 
     def durability_readback(self):
         return {
@@ -2482,6 +2497,17 @@ ENGINES = {
         TsArcadeServer,
     )
 }
+ENGINES.update(  # the native builds of ArcadeDB: the same classes on the `arcadedb` wheel and the `-native` server image (arcadedb_build.variant)
+    {
+        c.name: c
+        for c in (
+            ab.variant(
+                TsArcadeEmbedded, "arcadedb_embedded_native", "native", EXTRA_DEPS=[ab.wheel_dep("native"), "numpy"]
+            ),
+            ab.variant(TsArcadeServer, "arcadedb_server_native", "native"),
+        )
+    }
+)
 STUBS = {}
 
 # the engines whose classes are in their own files (they take `TsBase` from this module, so they are imported here, after it exists)

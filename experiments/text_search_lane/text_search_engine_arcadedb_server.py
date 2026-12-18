@@ -58,13 +58,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
 
     @classmethod
     def unavailable_reason(cls):
-        import shutil
-        import subprocess
-
-        if not shutil.which("docker"):
-            return "docker is not available"
-        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
-        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+        return tas.ab.images_reason(cls.IMAGE)
 
     # HTTP -------------------------------------------------------------
     def run(self, sql, params=None, language="sql"):
@@ -165,7 +159,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
             "du",
             "-v",
             f"{self.golden_vol}:/d:ro",
-            self.IMAGE,
+            tas.ab.image("jvm"),  # the same files, measured in the JVM image (the native image has a BusyBox `du` only)
             "-sb",
             "/d",
         )
@@ -253,3 +247,5 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
 
 
 te.ENGINES["arcadedb_server"] = TextArcadeServer
+te.ENGINES["arcadedb_server_native"] = tas.ab.variant(TextArcadeServer, "arcadedb_server_native", "native")
+te.ENGINES["arcadedb_embedded_native"] = tas.ab.variant(te.TextArcadeDB, "arcadedb_embedded_native", "native")

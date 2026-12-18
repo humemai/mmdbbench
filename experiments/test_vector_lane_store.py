@@ -265,7 +265,7 @@ def test_build_argv_is_the_cell_command_of_the_arm_with_the_build_verb():
 
 @pytest.mark.parametrize("arm,module", (("sqlite_vec1", "apsw"),))
 def test_real_sqlite_vec_builds_once_and_measures_on_a_copy(tmp_path, arm, module):
-    """The same checks on the real engine, when `sqlite-vec` is installed (`uv run --with sqlite-vec --with pytest --with numpy`), or `apsw` for `vec1` (built from the pinned archives: needs network and a C compiler)."""
+    """The same checks on the real engine, when `apsw` is installed (`uv run --with apsw==3.54.1.0 --with pytest --with numpy`; `vec1` is built from the pinned archives: needs network and a C compiler)."""
     pytest.importorskip(module)
     rng = np.random.default_rng(11)
     base, q = rng.normal(size=(400, 16)).astype("f4"), rng.normal(size=(25, 16)).astype("f4")

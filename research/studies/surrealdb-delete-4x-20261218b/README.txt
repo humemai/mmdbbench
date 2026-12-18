@@ -1,6 +1,6 @@
 REMOVE WHEN: the 4.1.0 result is posted on humemai/arcadedb-embedded-python#483 and on the SurrealDB page of the benchmark (humemai/mmdbbench#796).
 
-surrealdb-delete-4x-20261218: the SurrealDB delete study of humemai/arcadedb-embedded-python#483 on the pinned server of the next pass (v4.1.0), with v3.2.6 (the pin of the 26.12.1 pass) as the control.
+surrealdb-delete-4x-20261218b: the SurrealDB delete study of humemai/arcadedb-embedded-python#483 on the pinned server of the next pass (v4.1.0), with v3.2.6 (the pin of the 26.12.1 pass) as the control.
 
 The question: after `BEGIN; DELETE $n<->knows; DELETE $n; COMMIT;` over the 1,000 persons that the cell created, does a scan still find one person and its edge? On v3.3.4 it did in 6 of 12 runs (0 of 12 on v3.2.4), with no error and delete_ops 1000 every time, and only after the cell had served a read workload first (surrealdb/surrealdb#7627). A clean run has delete_n 0 and edges_n 0.
 
@@ -15,8 +15,8 @@ Phases (one claim each; never started by hand on a lane host)
 Results: results/$OUT/lane-results.txt (one LANE line per run, then LANE-SUMMARY per version), results/$OUT/env.txt, run.log (last line `FINAL PASS $OUT` or `FINAL FAIL $OUT rc=N`). A run that left a row behind is a finding and the kit still passes; FINAL FAIL means a step failed or three runs in a row gave no row.
 
 Tower claim (queue the smoke first, then the study; both untimed, no cell_class)
-  queue_add study=surrealdb-delete-4x-20261218 out=smoke memory_gb=8 cpus=4 est_hours=0.4 issue=humemai/mmdbbench#796
-  queue_add study=surrealdb-delete-4x-20261218 out=study memory_gb=8 cpus=4 est_hours=3.2 issue=humemai/mmdbbench#796 after=surrealdb-delete-4x-20261218@smoke
+  queue_add study=surrealdb-delete-4x-20261218b out=smoke memory_gb=8 cpus=4 est_hours=0.4 issue=humemai/mmdbbench#796
+  queue_add study=surrealdb-delete-4x-20261218b out=study memory_gb=8 cpus=4 est_hours=3.2 issue=humemai/mmdbbench#796 after=surrealdb-delete-4x-20261218b@smoke
   cpu 4: both containers of a cell are confined to HUMEM_HOST_CPUS (the 3.3.4 study used four cpus, 8-11). memory 8 GB: the server container is capped at 4 GB (swap off), the client container and the docker daemon sit beside it (the 3.3.4 study reserved 8). Hours: 24 cells x 430 s = 2.9 h, plus the first pull of two images and the checkout: 3.2 h.
 
 Before the claim: set HARNESS_SHA in config.env to the merge commit of the PR of #796 (the commit that carries the v4.1.0 pin and the sync-mode read-back of 4.x), then seal: `sha256sum config.env lane_wrap.py check_row.py run_ab.sh README.txt > SHA256SUMS` (run_ab.sh refuses a changed file). The host needs the benchmark's client image `dbbench:client` (build_images.sh client of the harness; its surrealdb package must be 2.x or 3.x, both talk to v3.2.6 and v4.1.0 over the WebSocket RPC) and docker; the first run pulls the two server images.

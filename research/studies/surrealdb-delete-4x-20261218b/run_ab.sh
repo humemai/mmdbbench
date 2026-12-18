@@ -28,7 +28,7 @@ case "$runs" in '' | *[!0-9]*) echo "RUNS must be a positive integer, got '$runs
 runs=$((10#$runs))  # 08 is eight, not an octal error
 [ "$runs" -gt 0 ] || { echo "RUNS must be a positive integer" >&2; exit 2; }
 CPUS="${HUMEM_HOST_CPUS:-8-11}"
-echo "kit surrealdb-delete-4x-20261218 OUT=$OUT runs=$runs cpus=$CPUS harness=$HARNESS_SHA host=$(hostname -s) $(date -Is)"
+echo "kit surrealdb-delete-4x-20261218b OUT=$OUT runs=$runs cpus=$CPUS harness=$HARNESS_SHA host=$(hostname -s) $(date -Is)"
 # the harness at the pinned commit
 if [ ! -d "$HARNESS/.git" ]; then git clone --quiet --no-checkout "$HARNESS_URL" "$HARNESS" || fail 1; fi
 git -C "$HARNESS" cat-file -e "$HARNESS_SHA^{commit}" 2>/dev/null || git -C "$HARNESS" fetch --quiet origin || fail 1
@@ -41,7 +41,7 @@ for pair in "$OLD_VERSION $OLD_IMAGE" "$NEW_VERSION $NEW_IMAGE"; do
   set -- $pair
   docker pull --quiet "$2" > /dev/null || fail 1
   got="$(docker run --rm "$2" version 2>&1 | head -1)"
-  case "$got" in "$1 "*) echo "image $2 reports: $got" ;; *) echo "image $2 reports '$got', not $1" >&2; fail 1 ;; esac
+  case "$got" in "$1 "* | "$1+"*) echo "image $2 reports: $got" ;; *) echo "image $2 reports '$got', not $1" >&2; fail 1 ;; esac
 done
 docker image inspect "$CLIENT_IMAGE" > /dev/null 2>&1 || { echo "the client image $CLIENT_IMAGE is not present: build it with the harness's build_images.sh (client)" >&2; fail 1; }
 echo "client image $CLIENT_IMAGE $(docker image inspect "$CLIENT_IMAGE" --format '{{.Id}}')"

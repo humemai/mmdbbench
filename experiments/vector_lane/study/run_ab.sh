@@ -49,11 +49,16 @@ case "$OUT" in
     [ -n "${VECLANE_STORES:-}" ] || { echo "OUT=build needs VECLANE_STORES, the folder of built stores" >&2; exit 2; }
     vl build --schedule "$HERE/schedule.json" --store-root "$VECLANE_STORES" --data-root "$DATA" --workdir "$WORK" --arcadedb "$AVER" ;;
   smoke)
-    for arm in arcadedb_native arcadedb_jvm sqlite_vec1 pgvector qdrant arangodb; do
+    for arm in arcadedb_native arcadedb_jvm arcadedb_server arcadedb_server_native sqlite_vec1 humemdb surrealdb surrealdb_server pgvector qdrant arangodb; do
       case "$arm" in
         arcadedb_native) deps=(--with numpy --with "arcadedb==$AVER") ;;
         arcadedb_jvm) deps=(--with numpy --with "arcadedb-jvm==$AVER") ;;
         sqlite_vec1) deps=(--with numpy --with apsw==3.54.1.0) ;;
+        arcadedb_server) deps=(--with numpy) ;;
+        arcadedb_server_native) deps=(--with numpy) ;;
+        humemdb) deps=(--with numpy --with humemdb==0.4.0) ;;
+        surrealdb) deps=(--with numpy --with 'surrealdb[embedded]==3.0.0') ;;
+        surrealdb_server) deps=(--with numpy --with 'surrealdb[embedded]==3.0.0') ;;
         pgvector) deps=(--with numpy --with 'psycopg[binary]' --with pgvector) ;;
         qdrant) deps=(--with numpy --with qdrant-client==1.20.1) ;;
         arangodb) deps=(--with numpy --with python-arango==8.3.8) ;;

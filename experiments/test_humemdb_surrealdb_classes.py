@@ -72,11 +72,9 @@ def test_the_vector_arms_say_why_the_inner_product_cannot_be_expressed():
     assert ve.ENGINES["humemdb"].DESIGN_ROW == "humemdb" and ve.ENGINES["surrealdb"].DESIGN_ROW == "surrealdb_embedded"
 
 
-def test_the_new_arms_are_in_the_smoke_jobs_and_not_in_the_schedule_of_the_registration():
+def test_the_new_arms_are_in_the_smoke_jobs_and_in_the_schedule_of_the_registration():
     assert ci.VECTOR_JOBS["humemdb"] == ["humemdb"] and ci.VECTOR_JOBS["surrealdb"] == ["surrealdb"]
-    assert (
-        "humemdb" not in ve.SCHEDULED and "surrealdb" not in ve.SCHEDULED
-    )  # joins by a dated amendment of the registration
+    assert "humemdb" in ve.SCHEDULED and "surrealdb" in ve.SCHEDULED  # joined by the amendment of 2026-12-18 (#788)
 
 
 def test_the_humemdb_vector_arm_finds_the_exact_nearest_and_reads_the_class_back(tmp_path):

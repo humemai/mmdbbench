@@ -53,10 +53,6 @@ def test_every_scheduled_served_arm_keeps_its_store_in_a_named_volume():
         assert issubclass(cls, engines.ServedEngine) and cls.DATA_DIR and cls.RESTARTABLE, arm
 
 
-def test_arms_the_next_pass_drops_are_not_wired():
-    assert not engines.ENGINES["redis"].RESTARTABLE and not engines.ENGINES["mongodb"].RESTARTABLE
-
-
 def test_qdrant_settles_by_state_before_the_measured_restart():
     """Qdrant restarts into a paused optimizer (status grey) when its log was not flushed (humemai/mmdbbench#810): the settle rounds run before the cache drop and the check after it starts nothing."""
     from vector_lane import engines

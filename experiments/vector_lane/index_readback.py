@@ -26,6 +26,11 @@ NORMAL = {
 }
 
 
+def _seen(x):
+    """What a reader looked at, cut to 200 characters, for the error of a reader that found nothing."""
+    return repr(x)[:200]
+
+
 def _norm(token):
     key = str(token).strip().strip("'\"").lower()
     key = key.rsplit(".", 1)[-1]  # an enum printed as `Distance.COSINE`
@@ -35,10 +40,15 @@ def _norm(token):
 
 
 def _arcade_rows(rows, name):
+    """The row of the vector index by name. `indexType` is a Python string on the native wheel and a Java enum object on the JVM wheel, so the
+    row is told apart by its metadata, which both give as a dict with `similarity` only for a vector index."""
     for r in rows:
-        if r.get("indexType") == "LSM_VECTOR" and r.get("name") == name:
-            return _norm((r.get("metadata") or {})["similarity"])
-    raise RuntimeError(f"no LSM_VECTOR index {name} in the catalog of the database")
+        meta = r.get("metadata") or {}
+        if r.get("name") == name and "similarity" in meta:
+            return _norm(meta["similarity"])
+    raise RuntimeError(
+        f"no vector index {name} in the catalog of the database; saw {_seen([r.get('name') for r in rows])}"
+    )
 
 
 def arcade_embedded(e):
@@ -53,7 +63,7 @@ def arcade_server(e):
 def duckdb_vss(e):
     rows = e.cx.execute("SELECT metric FROM pragma_hnsw_index_info()").fetchall()
     if len(rows) != 1:
-        raise RuntimeError(f"expected one HNSW index in DuckDB, found {len(rows)}")
+        raise RuntimeError(f"expected one HNSW index in DuckDB, found {len(rows)}: {_seen(rows)}")
     return _norm(rows[0][0])
 
 
@@ -89,7 +99,7 @@ def surrealdb(e):
     text = " ".join(str(v) for v in (info.get("indexes") or {}).values()) if isinstance(info, dict) else str(info)
     m = re.search(r"DIST\s+(\w+)", text)
     if not m:
-        raise RuntimeError(f"no HNSW DIST in the index definition of {e.TABLE}: {text[:200]}")
+        raise RuntimeError(f"no HNSW DIST in the index definition of {e.TABLE}: {_seen(text)}")
     return _norm(m.group(1))
 
 
@@ -98,10 +108,10 @@ def pgvector(e):
         c.execute("SELECT indexdef FROM pg_indexes WHERE tablename = 't' AND indexdef ILIKE '%USING hnsw%'")
         rows = c.fetchall()
     if len(rows) != 1:
-        raise RuntimeError(f"expected one HNSW index on t, found {len(rows)}")
+        raise RuntimeError(f"expected one HNSW index on t, found {len(rows)}: {_seen(rows)}")
     m = re.search(r"vector_(\w+?)_ops", rows[0][0])
     if not m:
-        raise RuntimeError(f"no operator class in {rows[0][0]}")
+        raise RuntimeError(f"no operator class in {_seen(rows[0][0])}")
     return _norm({"l2": "l2", "cosine": "cosine", "ip": "ip"}[m.group(1)])
 
 
@@ -111,13 +121,14 @@ def qdrant(e):
 
 
 def redis(e):
+    """`FT.INFO` lists the attributes as lists of name and value; the vector one carries `distance_metric` (lower case in Redis 8)."""
     info = e.cl.ft(e.INDEX).info()
-    attrs = info.get("attributes") or info.get(b"attributes")
+    attrs = info.get("attributes") or info.get(b"attributes") or []
     flat = [x.decode() if isinstance(x, bytes) else str(x) for a in attrs for x in a]
     for i, tok in enumerate(flat):
-        if tok == "DISTANCE_METRIC":
+        if tok.lower() == "distance_metric":
             return _norm(flat[i + 1])
-    raise RuntimeError(f"no DISTANCE_METRIC in FT.INFO of {e.INDEX}")
+    raise RuntimeError(f"no distance_metric in FT.INFO of {e.INDEX}; saw {_seen(attrs)}")
 
 
 def mongodb(e):
@@ -125,13 +136,15 @@ def mongodb(e):
         for f in (ix.get("latestDefinition") or ix.get("definition") or {}).get("fields", []):
             if f.get("type") == "vector":
                 return _norm(f["similarity"])
-    raise RuntimeError(f"no vector field in the search index {e.INDEX}")
+    raise RuntimeError(
+        f"no vector field in the search index {e.INDEX}; saw {_seen(list(e.coll.list_search_indexes(e.INDEX)))}"
+    )
 
 
 def arangodb(e):
     idx = [i for i in e.db.collection(e.COLLECTION).indexes() if i.get("type") == "vector"]
     if len(idx) != 1:
-        raise RuntimeError(f"expected one vector index in {e.COLLECTION}, found {len(idx)}")
+        raise RuntimeError(f"expected one vector index in {e.COLLECTION}, found {len(idx)}: {_seen(idx)}")
     return _norm((idx[0].get("params") or {})["metric"])
 
 
@@ -142,7 +155,7 @@ def ladybugdb(e):
         if row[2] == "HNSW":
             m = re.search(r"metric\s*:=\s*'(\w+)'", row[-1])
             if not m:
-                raise RuntimeError(f"no metric in {row[-1]}")
+                raise RuntimeError(f"no metric in {_seen(row)}")
             return _norm(m.group(1))
     raise RuntimeError("no HNSW index in SHOW_INDEXES()")
 

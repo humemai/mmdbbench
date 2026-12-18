@@ -47,3 +47,35 @@ def test_the_arcade_catalog_row_is_read_by_name_and_similarity():
         {"indexType": "LSM_VECTOR", "name": "Article[embedding]", "metadata": {"similarity": "COSINE"}},
     ]
     assert index_readback._arcade_rows(rows, "Article[embedding]") == "cosine"
+
+
+def test_the_arcade_row_is_found_when_the_index_type_is_a_java_object():
+    """On the JVM wheel `indexType` is a Java enum object, on the native wheel a string: the row is told apart by its metadata."""
+
+    class JavaEnum:
+        pass
+
+    rows = [
+        {"indexType": JavaEnum(), "name": "Article[embedding]", "metadata": {"similarity": "COSINE"}},
+        {"indexType": JavaEnum(), "name": "Article_0_1", "metadata": {}},
+    ]
+    assert index_readback._arcade_rows(rows, "Article[embedding]") == "cosine"
+    with pytest.raises(RuntimeError, match="saw"):
+        index_readback._arcade_rows(rows, "Missing")
+
+
+def test_the_redis_reader_takes_the_lower_case_attribute_name_of_redis_8():
+    class Ft:
+        def info(self):
+            return {"attributes": [["identifier", "vec", "type", "VECTOR", "dim", 16, "distance_metric", "COSINE"]]}
+
+    class Cl:
+        def ft(self, name):
+            return Ft()
+
+    class E:
+        arm = "redis"
+        INDEX = "idx"
+        cl = Cl()
+
+    assert index_readback.redis(E()) == "cosine"

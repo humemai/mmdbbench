@@ -500,7 +500,9 @@ class CmComposed(tl.Engine):
         try:  # every row says which class it ran in, read cells too (#723); a member that cannot answer its version call must not take the glue fields with it
             out.update(self.durability_fields())
         except Exception as e:  # noqa: BLE001
-            out["durability_class_engine"] = self.durability
+            out.update(
+                self.static_durability_fields()
+            )  # these do not depend on the readback (#723 asks for them on every write row) (#735)
             out["durability_readback"] = {"error": f"{type(e).__name__}: {e}"[:200]}
         return out
 
@@ -528,10 +530,15 @@ class CmComposed(tl.Engine):
 
     def durability_fields(self):
         """The stack has no row of 6.6 of its own (its check cell is the SQLite member's): the setting the class asks of that member and what the running stack reads back."""
+        out = self.static_durability_fields()
+        out["durability_readback"] = self.settings()
+        return out
+
+    def static_durability_fields(self):
+        """The durability fields that do not need a member to answer: the setting the class asks of the SQLite member, the class, the 6.6 fields of an engine with no row there."""
         out = tl.bc.not_in_design(self.name)
         out.update(
             durability_setting=json.dumps(self.CLASS_SETTINGS[self.durability]),
-            durability_readback=self.settings(),
             durability_class_engine=self.durability,
             durability_flag=None,
         )

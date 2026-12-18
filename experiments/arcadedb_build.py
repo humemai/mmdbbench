@@ -59,6 +59,12 @@ VERSIONS = {
         ("server", "jvm"): "arcadedb_server",
         ("server", "native"): "arcadedb_server_native",
     },
+    "lifecycle": {  # the server on the JVM image keeps the name of the published rows, `arcadedb`
+        ("embedded", "jvm"): "arcadedb_embedded",
+        ("embedded", "native"): "arcadedb_embedded_native",
+        ("server", "jvm"): "arcadedb",
+        ("server", "native"): "arcadedb_server_native",
+    },
     "vector": {
         ("embedded", "jvm"): "arcadedb_jvm",
         ("embedded", "native"): "arcadedb_native",

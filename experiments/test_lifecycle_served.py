@@ -605,6 +605,71 @@ def test_arcadedb_the_checkpoint_the_server_refuses_is_cannot_express_with_the_e
     )
 
 
+# ---------------------------------------------------------------- the four versions of ArcadeDB (humemai/mmdbbench#788)
+
+
+def test_the_four_arcadedb_versions_share_one_text_and_each_says_its_build():
+    import arcadedb_build as ab
+
+    names = {k: le.ENGINES[k] for k in ab.names("lifecycle", "four")}
+    assert sorted(names) == ["arcadedb", "arcadedb_embedded", "arcadedb_embedded_native", "arcadedb_server_native"]
+    for k, cls in names.items():
+        assert cls.key == cls.name == k and issubclass(cls, le._ArcadeOps) and not cls.has_vector
+        # the statements, the schema, the reads and the write transaction are the shared ones, never a copy
+        for m in ("apply", "_statement", "_schema", "integrity", "point_get", "settings", "rows"):
+            assert getattr(cls, m) is getattr(le._ArcadeOps, m), (k, m)
+        assert le.classes_of(k) == ("bounded", "strict") and le.WINDOWS[k] == ("unbounded", None)
+        assert le.BOUNDED_BY_KEY[k] is le.BOUNDED_BY_KEY["arcadedb"] and le.BY_KEY[k] is le.BY_KEY["arcadedb"]
+        assert cls.expected_settings("strict") == {"txWalFlush": 1} and k not in le.STUBS
+    assert (le.ENGINES["arcadedb_embedded"].ARCADEDB_BUILD, le.ENGINES["arcadedb_embedded_native"].ARCADEDB_BUILD) == (
+        "jvm",
+        "native",
+    )
+    assert le.ENGINES["arcadedb_embedded"].EXTRA_DEPS[0] == ab.wheel_dep("jvm")
+    assert le.ENGINES["arcadedb_embedded_native"].EXTRA_DEPS[0] == ab.wheel_dep("native")
+    assert not le.ENGINES["arcadedb_embedded"].served and le.ENGINES["arcadedb_embedded"].OWN_JOB
+
+
+def test_the_native_server_runs_the_native_image_and_takes_the_class_as_command_tokens():
+    import arcadedb_build as ab
+
+    cls = le.ENGINES["arcadedb_server_native"]
+    spec = cls.container("strict", 4)
+    assert cls.IMAGE == ab.image("native") and spec["image"] == ab.image("native") and spec["env"] == {}
+    assert (
+        "-Darcadedb.txWalFlush=1" in spec["args"]
+        and "-Xmx3g" in spec["args"]
+        and not any(t.startswith("-XX:") for t in spec["args"])
+    )
+    jvm = le.ENGINES["arcadedb"].container("bounded", 4)
+    assert jvm["args"] == [] and "-Darcadedb.txWalFlush=0" in jvm["env"]["JAVA_OPTS"]
+
+
+def test_the_embedded_arcadedb_runs_a_write_a_ledger_move_and_a_reopen_where_the_wheel_is_installed(
+    tmp_path, monkeypatch
+):
+    pytest.importorskip("arcadedb")
+    import arcadedb_build as ab
+
+    monkeypatch.setenv("LIFELANE_MEM_GB", "2")
+    for key in ("arcadedb_embedded", "arcadedb_embedded_native"):
+        cls = le.ENGINES[key]
+        if cls.unavailable_reason():
+            continue
+        try:
+            ab.check_loaded(cls.ARCADEDB_BUILD)
+        except RuntimeError:
+            continue  # the other wheel is the one installed
+        eng = cls(str(tmp_path / key), "bounded", 7, 8)
+        info = eng.open(create=True)
+        assert info["settings"] == {"txWalFlush": 0} and info["arcadedb_form"] == "embedded"
+        base = eng.ledger()
+        op = {"k": "insert", "lo": 0, "hi": 3}
+        eng.apply(op, eng.prepare(op))
+        assert eng.count() == 3 and eng.ledger() == (base[0] + 1, base[1] - 1) and eng.integrity()["status"] == "ok"
+        eng.close()
+
+
 # ---------------------------------------------------------------- the Qdrant class (a vector engine, no multi-statement transaction, flagged `stricter than the class`)
 
 

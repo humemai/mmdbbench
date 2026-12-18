@@ -153,7 +153,9 @@ def test_sqlite_vec_cannot_express_inner_product_and_tiervec_is_an_extension_poi
     with pytest.raises(engines.NotInstalled):
         engines.Tiervec(engines.Config(8, "l2", 1)).open()
     assert "tiervec" not in engines.SCHEDULED and set(engines.SCHEDULED) <= set(engines.ENGINES)
-    assert set(engines.SCHEDULED) == set(cli.ARM_DEPS) and len(engines.SCHEDULED) == 11
+    assert (
+        set(engines.SCHEDULED) <= set(cli.ARM_DEPS) and len(engines.SCHEDULED) == 11
+    )  # the arms of #788 are in ARM_DEPS before the schedule
 
 
 def test_pgvector_image_is_the_pinned_digest_of_the_repository_pin():

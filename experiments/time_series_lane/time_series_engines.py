@@ -2460,3 +2460,4 @@ STUBS = {}
 # the engines whose classes are in their own files (they take `TsBase` from this module, so they are imported here, after it exists)
 import time_series_engine_mongodb  # noqa: E402,F401
 import time_series_engine_redis  # noqa: E402,F401
+import time_series_engine_humemdb  # noqa: E402,F401

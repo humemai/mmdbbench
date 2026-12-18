@@ -517,6 +517,183 @@ class SqliteVec1(SqliteVec):
         return [int(r[0]) for r in rows]
 
 
+class HumemDB(SqliteVec):
+    """HumemDB's own vector search (`vec1`, bundled in its SQLite), through the public Python API of the published release, default settings plus the class (humemai/mmdbbench#788).
+
+    The documented path (HumemDB docs, "Keyword and vector search"): a table with a BLOB column of packed float32 (`id INTEGER PRIMARY KEY, embedding BLOB`), `CREATE VECTOR INDEX ... IF NOT EXISTS FOR (d:vec)
+    ON d.embedding OPTIONS {indexConfig: {`vector.dimensions`: N, `vector.similarity_function`: 'cosine' | 'euclidean'}}` in Cypher, and `CALL db.index.vector.queryNodes(name, k, $vector)` for the search. The index
+    is a `vec1` virtual table in its default mode (the catalog shows `USING vec1(vector)`): an exact scan, so there is no search breadth and recall is read as measured. The vector index takes cosine and
+    euclidean (L2) only: `vector.hnsw` and `vector.quantization` settings are ignored by the engine and are not sent. A built-in vector index over a plain table, not a built-in vector type: the column is a BLOB.
+    The class is `humemdb.connect(path, durability="relaxed")` (WAL, `synchronous=NORMAL`) for `bounded` and `"strict"` (`synchronous=FULL`) for the check cell, set explicitly and read back with `PRAGMA`.
+    """
+
+    arm = "humemdb"
+    metrics = frozenset({"l2", "cosine"})
+    CANNOT = {
+        "ip": "HumemDB's vector index takes cosine and euclidean only (`vector.similarity_function` is 'cosine' or 'euclidean'); the inner product is an exact scan of `vector_distance(..., 'ip')` that no index ranks by "
+        "(https://github.com/humemai/humemdb/blob/main/docs/cypher.md, vector index and `vector_distance`)"
+    }
+    DESIGN_ROW = "humemdb"
+    ARG = {bc.BOUNDED: "relaxed", bc.STRICT: "strict"}  # the `durability` argument of `humemdb.connect`
+    FUNCTION = {"l2": "euclidean", "cosine": "cosine"}  # `vector.similarity_function`
+    INDEX = "vec_embedding"
+    SEARCH = f"CALL db.index.vector.queryNodes('{INDEX}', $k, $q) YIELD node, score RETURN node.id AS id"  # the procedure returns the nearest first
+
+    def open(self, existing=False):
+        import humemdb
+
+        self.humemdb = humemdb
+        self.version = f"humemdb {humemdb.__version__} (bundled SQLite, `vec1`)"
+        os.makedirs(self.cfg.workdir, exist_ok=True)
+        self.path = self.cfg.path or os.path.join(self.cfg.workdir, f"humemdb-{self.cfg.run_id}.db")
+        os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
+        self.cx = humemdb.connect(self.path, durability=self.ARG[self.durability])  # the class, set explicitly
+        self.verify_durability()
+
+    def row_count(self):
+        return int(self.cx.execute("SELECT count(*) FROM vec").fetchall()[0][0])
+
+    def load(self, base):
+        self.cx.execute("CREATE TABLE vec (id INTEGER PRIMARY KEY, embedding BLOB)")
+        t0 = time.perf_counter()
+        for s, block in chunks(base):
+            self.cx.executemany(  # one transaction per call
+                "INSERT INTO vec (id, embedding) VALUES (?, ?)",
+                [(s + j, block[j].tobytes()) for j in range(len(block))],
+            )
+        self.ingest_s = time.perf_counter() - t0
+
+    def build_index(self):
+        t0 = time.perf_counter()
+        self.cx.cypher(
+            f"CREATE VECTOR INDEX {self.INDEX} IF NOT EXISTS FOR (d:vec) ON d.embedding "
+            f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(self.cfg.dim)}, `vector.similarity_function`: '{self.FUNCTION[self.cfg.metric]}'}}}}"
+        )
+        self.index_s = time.perf_counter() - t0
+
+    def search(self, q, k):
+        rows = self.cx.cypher(self.SEARCH, k=int(k), q=np.ascontiguousarray(q, dtype=np.float32)).data()
+        return [int(r["id"]) for r in rows]
+
+    def close(self):
+        """As the SQLite arms: checkpoint the WAL into the database file and refuse to go on unless it all landed (the store is copied as the database file alone)."""
+        try:
+            busy, log, done = self.cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()[0]
+        finally:
+            self.cx.close()
+        wal = f"{self.path}-wal"
+        if busy != 0 or log != done or (os.path.exists(wal) and os.path.getsize(wal) > 0):
+            raise RuntimeError(
+                f"{self.arm}: the WAL checkpoint of {self.path} did not complete (busy={busy}, log frames={log}, checkpointed={done}, "
+                f"-wal bytes={os.path.getsize(wal) if os.path.exists(wal) else 0}): the database file alone is not the store"
+            )
+
+
+class SurrealDB(Engine):
+    """SurrealDB embedded (the Python SDK `surrealdb[embedded]==3.0.0`, core 4.0.0, on a SurrealKV store on disk): one table, a record per vector, and its documented vector index, `HNSW` (humemai/mmdbbench#788).
+
+    `DEFINE INDEX ix ON items FIELDS embedding HNSW DIMENSION <dim> DIST COSINE | EUCLIDEAN`, with the engine's defaults for everything else (`EFC 150`, `M 12`, the vector type; the definition is read back
+    onto the row), and the search is the KNN operator `embedding <|k, ef|> $q` (https://surrealdb.com/docs/surrealql/statements/define/indexes#hnsw, https://surrealdb.com/docs/surrealql/operators#knn).
+    The search breadth is `ef`. The vector is a plain `array<float>` field, not a built-in vector type. The index is defined before the load, the order the engine builds in (BUGS F41 and F134: a post-load `DEFINE INDEX`
+    failed on this store at scale, and the index fills in the background), and the build waits inside its timer until a probe query answers at steady latency (`surreal_common.await_hnsw_settled`), so no timed query meets an index that has not caught up.
+    The class is the `sync` option of the store path (`sync=1s` at `bounded`, `sync=every` at `strict`, design 6.6), read back from the path the store was opened with: the engine has no SurrealQL read-back of it.
+    DIST has no inner product in the documented list (`EUCLIDEAN`, `COSINE`, `MANHATTAN`, `MINKOWSKI`, `CHEBYSHEV`, `HAMMING`, `JACCARD`, `PEARSON`; `DOT` and `INNERPRODUCT` are parse errors on the pinned core), so `ip` is `cannot express`.
+    """
+
+    arm = "surrealdb"
+    metrics = frozenset({"l2", "cosine"})
+    breadth_kind = "ef"
+    breadth_note = "`ef` of the KNN operator `<|k, ef|>` (raised to k when lower: the operator needs ef at least k)"
+    CANNOT = {
+        "ip": "the HNSW index of SurrealDB has no inner-product distance: DIST is one of EUCLIDEAN, COSINE, MANHATTAN, MINKOWSKI, CHEBYSHEV, HAMMING "
+        "(https://surrealdb.com/docs/surrealql/statements/define/indexes#hnsw)"
+    }
+    DESIGN_ROW = "surrealdb_embedded"
+    COPY_KIND = "directory"
+    COPY_NOTE = "the SurrealKV directory, copied after a clean close"
+    DIST = {"l2": "EUCLIDEAN", "cosine": "COSINE"}
+    TABLE = "items"
+    BATCH = 1000
+    SYNC = {bc.BOUNDED: "1s", bc.STRICT: "every"}  # design 6.6: `sync=1s` is bounded, `sync=every` is strict
+
+    def expected_readback(self):
+        return {"sync": self.SYNC[self.durability]}
+
+    def durability_readback(self):
+        import surreal_common
+
+        return {
+            "sync": surreal_common.sync_of(self._url),
+            "via": "the `sync` option of the store path the engine was opened with",
+        }
+
+    def q(self, sql, vars=None):
+        r = self.db.query(sql, vars) if vars is not None else self.db.query(sql)
+        return r.execute()[-1]
+
+    def open(self, existing=False):
+        import surreal_common
+        from surrealdb import Surreal
+
+        os.makedirs(self.cfg.workdir, exist_ok=True)
+        self.path = self.cfg.path or os.path.join(self.cfg.workdir, f"surrealdb-{self.cfg.run_id}")
+        os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
+        self._url = surreal_common.with_sync("surrealkv://" + self.path, self.durability)  # the class, set explicitly
+        self.db = Surreal(self._url)
+        self.db.use("bench", "vector")
+        self.version = surreal_common.engine_stamp(self.db)
+        self.verify_durability()
+
+    def row_count(self):
+        rows = self.q(f"SELECT count() FROM {self.TABLE} GROUP ALL")
+        return int(rows[0]["count"]) if rows else 0
+
+    def load(self, base):
+        ddl = f"DEFINE INDEX ix ON {self.TABLE} FIELDS embedding HNSW DIMENSION {int(self.cfg.dim)} DIST {self.DIST[self.cfg.metric]}"
+        self.q(ddl)
+        self.extra["surrealdb_index_ddl"] = ddl
+        t0 = time.perf_counter()
+        for s, block in chunks(base, self.BATCH):
+            docs = [{"id": s + j, "embedding": block[j].tolist()} for j in range(len(block))]
+            self.q(f"INSERT INTO {self.TABLE} $docs RETURN NONE", {"docs": docs})
+        self.ingest_s = time.perf_counter() - t0
+
+    def build_index(self):
+        import surreal_common
+
+        t0 = time.perf_counter()
+        self.extra.update(
+            {
+                "surrealdb_" + k: v
+                for k, v in surreal_common.await_hnsw_settled(
+                    self.db, self.TABLE, "embedding", int(self.cfg.dim)
+                ).items()
+            }
+        )
+        self.index_s = time.perf_counter() - t0
+        info = self.q(f"INFO FOR TABLE {self.TABLE}")
+        self.extra["surrealdb_index_definition"] = str(
+            (info.get("indexes") or {}).get("ix")
+        )  # the defaults as the engine reports them
+
+    def set_breadth(self, value):
+        self.ef = int(value)
+
+    def search(self, q, k):
+        ef = max(int(getattr(self, "ef", k)), int(k))
+        rows = self.q(
+            f"SELECT id, vector::distance::knn() AS d FROM {self.TABLE} WHERE embedding <|{int(k)},{ef}|> $q ORDER BY d",
+            {"q": q.tolist()},
+        )
+        return [int(r["id"].id) for r in rows]
+
+    def close(self):
+        db = getattr(self, "db", None)
+        if db is not None:
+            db.close()
+            self.db = None
+
+
 class PgVector(Engine):
     """PostgreSQL 19 with pgvector 0.8.7 in a container pinned by digest; HNSW at the extension's defaults."""
 
@@ -1327,6 +1504,8 @@ ENGINES = {
         DuckVSS,
         SqliteVec,
         SqliteVec1,
+        HumemDB,
+        SurrealDB,
         PgVector,
         Qdrant,
         Redis,

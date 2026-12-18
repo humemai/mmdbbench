@@ -1082,9 +1082,6 @@ def test_durability_settings_equal_the_table_of_design_66():
         for ln in sec.splitlines()
         if ln.startswith("| ") and not ln.startswith("| Engine") and not ln.startswith("|---")
     ]
-    rows = [
-        r for r in rows if r[0] != "HumemDB"
-    ]  # HumemDB has a row on the page (design 6.6) but no lifecycle class: an engine we maintain (design 6.1)
     assert [r[0] for r in rows] == [e for e, _, _, _, _, _ in le.DURABILITY] and all(len(r) == 3 for r in rows)
     assert [(r[0], r[1]) for r, k in zip(rows, le.DURABILITY) if k[3] != "the same"] == [
         (e, strict) for e, _, _, strict, _, _ in le.DURABILITY if strict != "the same"

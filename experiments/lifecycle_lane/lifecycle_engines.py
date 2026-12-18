@@ -84,6 +84,16 @@ BOUNDED = [
         ),
     ),
     (
+        "humemdb",
+        (
+            "HumemDB",
+            'humemdb.connect(path, durability="relaxed"): WAL with synchronous=NORMAL; stated in report.py, not read from an audit result, until the HumemDB audit runs',
+            "not verified (the page says the commits since the last sync of the log may be lost at a power cut or an operating system crash; no interval is stated and none was counted)",
+            "not verified",
+            "none",
+        ),
+    ),
+    (
         "duckdb",
         (
             "DuckDB",
@@ -270,6 +280,7 @@ WINDOWS = {
     "redis": ("time", 1000),
     "memgraph": ("count", 100000),
     "sqlite": ("size", None),
+    "humemdb": ("unverified", None),
     "arcadedb": ("unbounded", None),
     "questdb": ("unbounded", None),
     "surrealdb_embedded": ("unverified", None),
@@ -303,6 +314,14 @@ DURABILITY = [
         "`synchronous=FULL` (the library default)",
         "WAL, `synchronous=FULL`",
         "WAL is set explicitly; the library default (rollback journal) syncs 4 times per commit; sqlite-vec strict: 1.015 per commit. Read-back: `PRAGMA journal_mode; PRAGMA synchronous; SELECT sqlite_version()`. Audit: 1.003 per commit (vendor default 4.000).",
+        {},
+    ),
+    (
+        "HumemDB",
+        "humemdb",
+        '`durability="relaxed"`: WAL with `synchronous=NORMAL`',
+        '`durability="strict"`: WAL with `synchronous=FULL` (`fullfsync=ON` on macOS)',
+        "the page says a commit returns after its log is on the device. Read-back: `PRAGMA journal_mode; PRAGMA synchronous`. Audit: not counted yet.",
         {},
     ),
     (
@@ -635,6 +654,71 @@ class SQLiteLife(LifeEngine):
         if self.cx is not None:
             self.cx.close()
             self.cx = None
+
+
+class HumemDBLife(SQLiteLife):
+    """HumemDB through `humemdb.connect(path, durability=...)`: the SQLite class's tables, indexes and statements on HumemDB's own bundled SQLite (humemai/mmdbbench#788). The class is the
+    `durability` argument (`relaxed` is WAL with `synchronous=NORMAL`, `strict` is `synchronous=FULL`), set on every connection, so after a kill the reopen sets it again, and read back with `PRAGMA`.
+    The library refuses `BEGIN`, `COMMIT` and `ROLLBACK` in SQL text: a write transaction is `with conn.transaction():`, which commits when the block ends and rolls back when it raises.
+    Only the published release runs (`humemdb==0.3.0`, the latest on PyPI, published 2026-12-14; the other lanes' HumemDB classes still pin 0.2.0)."""
+
+    name = "humemdb"
+    key = "humemdb"
+    klass = "in-process"
+    OWN_JOB = True
+    EXTRA_DEPS = ["humemdb==0.3.0"]
+    vector_note = "HumemDB has a vector index (`vec1`), not part of this lane's data"
+    FILE = "cases.humemdb"
+    FORMS = {
+        "update": "native UPDATE in place",
+        "expire": "DELETE WHERE date_filed < cutoff",
+        "maintain": "VACUUM",
+        "checkpoint": "PRAGMA wal_checkpoint(TRUNCATE)",
+    }
+    DURABILITY_ARG = {"bounded": "relaxed", "strict": "strict"}
+
+    @classmethod
+    def unavailable_reason(cls):
+        return (
+            None if importlib.util.find_spec("humemdb") else "the humemdb package is not installed in this environment"
+        )
+
+    def _connect(self):
+        import humemdb
+
+        self.humemdb = humemdb
+        return humemdb.connect(os.path.join(self.path, self.FILE), durability=self.DURABILITY_ARG[self.durability])
+
+    def open(self, create=False):
+        info = super().open(create)
+        info["version"] = "humemdb " + self.humemdb.__version__
+        return info
+
+    def apply(self, op, payload):
+        k, cx = op["k"], self.cx
+        if k == "maintain":
+            cx.execute("VACUUM")
+            return
+        if k == "checkpoint":
+            cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+            return
+        with cx.transaction():  # commits at the end of the block, rolls back when it raises
+            if k == "insert":
+                cx.executemany("INSERT INTO cases VALUES (?, ?, ?, ?, ?, ?)", [r[:6] for r in payload])
+            elif k == "update":
+                r = payload
+                cx.execute(
+                    "UPDATE cases SET ver = ?, court_full_name = ?, court_jurisdiction = ?, court_type = ?, date_filed = ? WHERE id = ?",
+                    (*r[1:6], r[0]),
+                )
+            elif k == "delete":
+                cx.execute("DELETE FROM cases WHERE id = ?", (op["id"],))
+            elif k == "expire":
+                cx.execute("DELETE FROM cases WHERE date_filed < ?", (op["cutoff"],))
+            self._transfer()
+
+    def vector_search(self, q, k, court_type):
+        raise NotImplementedError("the vector part is not part of this lane's data for HumemDB")
 
 
 class DuckDBLife(SQLiteLife):
@@ -4038,6 +4122,7 @@ ENGINES = {
     c.key: c
     for c in (
         SQLiteLife,
+        HumemDBLife,
         DuckDBLife,
         PostgresLife,
         RedisLife,

@@ -30,9 +30,9 @@ The table lanes of the next run (`table_olap`, `table_oltp`; `experiments/table_
 | `lane`, `scale`, `workload` | `table_olap` or `table_oltp`; the dataset and scale (`tpch_small`); the query (`q01` to `q22`) or the write cell (`point_read`, `insert`, `update`, `delete`, `read_modify_write`, `rf1`, `rf2`) |
 | `outcome` | `answered`, `rewrite`, `cannot express`, `error`, `wrong`, `over cap` or `not run`; for a cell that did not run, `error` holds the engine's error and `tried` the forms that were tried |
 | `form` | `suite` (the text of the suite), or the rewrite rules applied, joined by `+` |
-| `mode` | `solo`, `parallel`, `anchor`, `drift` or `static` (a cell with no timed run) |
+| `mode` | `solo`, `parallel`, `anchor`, `drift`, `calibration` (a calibration run, never data) or `static` (a cell with no timed run) |
 | `role`, `cell_class` | parallel runs: `data` (`calibration` in the calibration block); the class of the run's own cell |
-| `overlaps` | parallel runs: the runs that overlapped this one, each with its `cell` (`<lane>\|<cell id>` in a mixed pass) and how long they overlapped |
+| `overlaps` | parallel runs: the runs that overlapped this one, each with its `cell` (`<lane>\|<cell id>` in a mixed pass) and how long they overlapped; they are counted over the timed section (`exec_t0` to `exec_t1`) when the row has one, and over the whole process otherwise |
 | `neighbour`, `neighbour_class`, `filler` role | historical: the cell beside a run, its class, and the filler runs of the two-slot design; old result files carry them, new rows do not |
 | `slot`, `round` | historical: the slot (`A` or `B`) and the round of the two-slot Latin square of [#195](https://github.com/humemai/mmdbbench/issues/195), dropped; old result files carry them, new ones do not |
 | `valid`, `invalid_reason` | whether the run is read; the reason it is not (no row, foreign CPU, foreign container, settings differ; the old "neighbour present less than 90 percent" rule ended on 2026-12-12 for the shared queue, #378) |

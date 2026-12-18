@@ -44,3 +44,15 @@ def cores_of(cpus):
         if a:
             n += int(z) - int(a) + 1 if z else 1
     return max(1, n)
+
+
+def job_unit():
+    """The systemd unit of the host job this process runs in (the Worker's HUMEMOPS_JOB), or None when run by hand or in a test."""
+    return os.environ.get("HUMEMOPS_JOB") or None
+
+
+def scope_job_properties():
+    """`systemd-run -p` arguments that tie a cell's scope to the job's unit: `BindsTo=<unit>` stops the scope when the unit stops (the scope is a child of the
+    user manager, not of the unit, so a stop of the job would leave the cell running), `After=<unit>` orders it behind the unit. Empty outside a host job."""
+    unit = job_unit()
+    return ["-p", f"BindsTo={unit}", "-p", f"After={unit}"] if unit else []

@@ -38,6 +38,7 @@ import glob
 import math
 import os
 import random
+import signal
 import subprocess
 import time
 
@@ -169,11 +170,25 @@ def split_by_peak(cells, peaks_mb, cfg):
     return queued, solo_only
 
 
+STOP = {"requested": False}
+
+
+def install_stop_handler():
+    """SIGTERM (a stop of the host job) sets STOP, so `cgroup_prefix` starts no new cell and the queue ends its running cells; returns the previous handler.
+    Only in the main thread; elsewhere a no-op."""
+    try:
+        return signal.signal(signal.SIGTERM, lambda signum, frame: STOP.update(requested=True))
+    except ValueError:
+        return None
+
+
 def cgroup_prefix(limit_mb, name, cpus=None):
     """The command prefix that puts a run in its own cgroup scope with a hard memory limit (user scope, no swap) and, given the cell's `cpus`, a CPU
     quota of that many cores (`CPUQuota`): the pin places the cell, the quota is the signal engines read to size their pools (DuckDB, the JVM and Go
     runtimes read the cgroup quota; `taskset` alone is invisible to some, FAIRNESS F6, mmdbbench#754)."""
     quota = ["-p", f"CPUQuota={hostjob.cores_of(cpus) * 100}%"] if cpus else []
+    if STOP["requested"]:
+        raise SystemExit(128 + signal.SIGTERM)  # the driver was told to stop: no new cell starts
     return [
         "systemd-run",
         "--user",
@@ -186,6 +201,7 @@ def cgroup_prefix(limit_mb, name, cpus=None):
         "-p",
         "MemorySwapMax=0",
         *quota,
+        *hostjob.scope_job_properties(),  # under a host job the scope ends with the job's unit (a stop of the job must not leave cells running)
     ]
 
 
@@ -696,59 +712,75 @@ def run_queue(
 
     dropped_extra = []
     finished = []
-    while True:
-        t = clock()
-        for w in [w for w, (_, p, _) in running.items() if p.poll() is not None]:
-            finished.append(running.pop(w))
-            r = finished[-1][2]
-            r["t1"] = t
-            # the end counter is read at completion, before any `finish` callback reads rows, writes logs or removes containers, so the delta and the wall time have the same boundaries
-            t_end = throttle_read() if throttle_read else None
-            t_beg = r.pop("throttle_at_start", None)
-            r["throttle_ms"] = None if t_end is None or t_beg is None else max(0, t_end - t_beg)
-            wall = r["t1"] - r["t0"]
-            r["throttle_share"] = None if r["throttle_ms"] is None or wall <= 0 else r["throttle_ms"] / (wall * 1000.0)
-            r["throttle_reason"] = throttle_reason(r["throttle_ms"], wall) if throttle_voids else None
-        for job, proc, rec in finished:
-            rec["overlaps"] = overlaps_of(rec, records)
-            rec["busy_fraction"] = busy_fraction(rec, records, cfg.n)
-            rec["window"] = lambda a, b, rec=rec: (
-                overlaps_of(rec, records, a, b),
-                busy_fraction(rec, records, cfg.n, a, b),
-            )
-            reason = finish(job, proc, rec)
-            del rec["window"]
-            if reason is None:
-                reason = rec[
-                    "throttle_reason"
-                ]  # a backstop: the drivers' `finish` read `rec["throttle_reason"]` themselves, before they persisted the row
-            rec["valid"] = reason is None
-            if reason:
-                rec["invalid_reason"] = reason
-                bad = own_bad.setdefault(rec["cell"], [])
-                if not str(reason).startswith((FOREIGN_PREFIX, THROTTLE_PREFIX)):
-                    bad.append(reason)
-                if (len(bad) >= MAX_OWN_INVALID or str(reason).startswith(OVER_CAP_PREFIX)) and rec[
-                    "cell"
-                ] not in broken:
-                    broken[rec["cell"]] = list(bad)
-                    log(f"queue: {rec['cell']} is broken, {len(bad)} runs invalid for their own reason: {bad}")
-            else:
-                valid[rec["cell"]] += 1
-                figures[rec["cell"]].append(rec.get("figure"))
-                check_spread(rec["cell"])
-            log(
-                f"queue {rec['job']} {rec['cell']} rep {rec['rep']} worker {rec['worker']}: {'valid' if rec['valid'] else 'INVALID ' + reason}"
-            )
-        finished = []
-        prune()
-        if not complete() and not pending:
-            topup()
-        if not complete():
-            admit()
-        if not running:
-            break  # complete, or nothing left that could start (the queue is used up)
-        sleep(poll_s)
+    previous_handler = install_stop_handler()
+    try:
+        while True:
+            if STOP["requested"]:
+                raise SystemExit(128 + signal.SIGTERM)  # the host job is being stopped: no new run
+            t = clock()
+            for w in [w for w, (_, p, _) in running.items() if p.poll() is not None]:
+                finished.append(running.pop(w))
+                r = finished[-1][2]
+                r["t1"] = t
+                # the end counter is read at completion, before any `finish` callback reads rows, writes logs or removes containers, so the delta and the wall time have the same boundaries
+                t_end = throttle_read() if throttle_read else None
+                t_beg = r.pop("throttle_at_start", None)
+                r["throttle_ms"] = None if t_end is None or t_beg is None else max(0, t_end - t_beg)
+                wall = r["t1"] - r["t0"]
+                r["throttle_share"] = (
+                    None if r["throttle_ms"] is None or wall <= 0 else r["throttle_ms"] / (wall * 1000.0)
+                )
+                r["throttle_reason"] = throttle_reason(r["throttle_ms"], wall) if throttle_voids else None
+            for job, proc, rec in finished:
+                rec["overlaps"] = overlaps_of(rec, records)
+                rec["busy_fraction"] = busy_fraction(rec, records, cfg.n)
+                rec["window"] = lambda a, b, rec=rec: (
+                    overlaps_of(rec, records, a, b),
+                    busy_fraction(rec, records, cfg.n, a, b),
+                )
+                reason = finish(job, proc, rec)
+                del rec["window"]
+                if reason is None:
+                    reason = rec[
+                        "throttle_reason"
+                    ]  # a backstop: the drivers' `finish` read `rec["throttle_reason"]` themselves, before they persisted the row
+                rec["valid"] = reason is None
+                if reason:
+                    rec["invalid_reason"] = reason
+                    bad = own_bad.setdefault(rec["cell"], [])
+                    if not str(reason).startswith((FOREIGN_PREFIX, THROTTLE_PREFIX)):
+                        bad.append(reason)
+                    if (len(bad) >= MAX_OWN_INVALID or str(reason).startswith(OVER_CAP_PREFIX)) and rec[
+                        "cell"
+                    ] not in broken:
+                        broken[rec["cell"]] = list(bad)
+                        log(f"queue: {rec['cell']} is broken, {len(bad)} runs invalid for their own reason: {bad}")
+                else:
+                    valid[rec["cell"]] += 1
+                    figures[rec["cell"]].append(rec.get("figure"))
+                    check_spread(rec["cell"])
+                log(
+                    f"queue {rec['job']} {rec['cell']} rep {rec['rep']} worker {rec['worker']}: {'valid' if rec['valid'] else 'INVALID ' + reason}"
+                )
+            finished = []
+            prune()
+            if not complete() and not pending:
+                topup()
+            if not complete():
+                admit()
+            if not running:
+                break  # complete, or nothing left that could start (the queue is used up)
+            sleep(poll_s)
+    except SystemExit as e:
+        if e.code == 128 + signal.SIGTERM:
+            # stopped (also from `cgroup_prefix` in the middle of an admit): end the running ones; under a host job their scopes also end with the job's unit
+            for _, proc, _ in running.values():
+                proc.kill()
+            log(f"queue: stop requested, {len(running)} run(s) ended, {len(pending)} never started")
+        raise
+    finally:
+        if previous_handler is not None:
+            signal.signal(signal.SIGTERM, previous_handler)
     dropped = [j["job"] for j in pending] + dropped_extra
     short = {c: n - valid[c] for c, n in needed.items() if valid[c] < n}
     return {

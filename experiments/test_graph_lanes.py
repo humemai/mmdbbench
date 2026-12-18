@@ -572,6 +572,39 @@ def test_smoke_stops_when_qualify_raises(tmp_path, lanes, monkeypatch):
     assert ns.f(ns) == 1 and called == []
 
 
+def test_smoke_loads_in_a_child_process_and_stops_on_a_failed_load(tmp_path, lanes, monkeypatch):
+    """The parent of the smoke opens no engine (a forked JVM hangs): load runs in another pid, and its exit code is read."""
+    mine = os.getpid()
+    seen = tmp_path / "load-pids"
+    marker = {"rc": 0}
+
+    def fake_load(sub):
+        with open(seen, "a") as fh:
+            fh.write(f"{os.getpid()}\n")
+        return marker["rc"]
+
+    called = []
+    monkeypatch.setattr(graph_cli, "cmd_load", fake_load)
+    monkeypatch.setattr(graph_cli, "cmd_qualify", lambda sub, held_lock=None: called.append("qualify") or 0)
+    monkeypatch.setattr(graph_cli, "cmd_solo", lambda sub: called.append("solo"))
+    ns = graph_cli.parser().parse_args(["smoke", "--work", str(tmp_path / "ok"), "--backends", "sqlite"])
+    assert ns.f(ns) == 0 and called == ["qualify", "solo"]
+    pids = [int(x) for x in seen.read_text().split()]
+    assert pids and mine not in pids
+    for rc in (1, 7):  # a load that returns non-zero stops the smoke before qualify
+        called.clear()
+        marker["rc"] = rc
+        ns = graph_cli.parser().parse_args(["smoke", "--work", str(tmp_path / f"bad{rc}"), "--backends", "sqlite"])
+        assert ns.f(ns) == 1 and called == []
+
+    def boom(sub):
+        raise RuntimeError("no store")
+
+    monkeypatch.setattr(graph_cli, "cmd_load", boom)
+    ns = graph_cli.parser().parse_args(["smoke", "--work", str(tmp_path / "raise"), "--backends", "sqlite"])
+    assert ns.f(ns) == 1 and called == []
+
+
 def test_the_lines_of_the_qualify_child_reach_a_pipe(root, tmp_path, lanes):
     import subprocess
 

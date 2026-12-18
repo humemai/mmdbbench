@@ -512,7 +512,9 @@ def test_data_defaults_match_the_design():
 
 
 def test_cell_list_classes():
-    cells = kc.cell_list(["sqlite"], "s", (1, 8, 32), data.RUN_ORDER)  # every workload and count stay available by option
+    cells = kc.cell_list(
+        ["sqlite"], "s", (1, 8, 32), data.RUN_ORDER
+    )  # every workload and count stay available by option
     assert len({core.cell_id(c) for c in cells}) == len(cells) == 3 * (1 + 5) + 1  # and the one strict check cell
     assert all(c["durability_class"] == "-" for c in cells if kc.split_workload(c["workload"])[0] == "C")
     assert all(c["durability_class"] == "bounded" for c in cells if kc.is_write(c) and not kc.is_check(c)) and not any(
@@ -1023,14 +1025,16 @@ def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatc
     cs = key_value_cli.study_cells(a)
     for b in ("stubengine", "redis"):
         mine = [(c, f) for c, f in cs if c["backend"] == b]
-        assert len(mine) == 2 * len(kc.TIMED_WORKLOADS) + 1 and all(f["outcome"] == "not run" and f["error"] for _, f in mine)
+        assert len(mine) == 2 * len(kc.TIMED_WORKLOADS) + 1 and all(
+            f["outcome"] == "not run" and f["error"] for _, f in mine
+        )
     assert all(not f.get("form") for c, f in cs if c["backend"] == "sqlite")  # no forms file yet
     stub = [(c, f) for c, f in cs if c["backend"] == "stubengine"]
     ctx = {"work": str(tmp_path), "run_name": "t"}
     driver.static_rows(ctx, stub)
     rows = core.read_rows(os.path.join(str(tmp_path), "rows.jsonl"))
     assert (
-        len(rows) == 13
+        len(rows) == 2 * len(kc.TIMED_WORKLOADS) + 1
         and {r["outcome"] for r in rows} == {"not run"}
         and all(r["harness"] == "key_value_lane/1" for r in rows)
     )

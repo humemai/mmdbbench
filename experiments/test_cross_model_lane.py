@@ -329,13 +329,11 @@ def test_the_lane_is_registered_in_the_adapter_smoke():
         ("arcadedb_embedded", "arcadedb_embedded"),
         ("arcadedb_server", "arcadedb_server"),
         ("neo4j", "neo4j"),
-        ("memgraph", "memgraph"),
         ("ladybugdb", "ladybugdb"),
         ("composed_qdrant_neo4j_sqlite", "composed_qdrant_neo4j_sqlite"),
-        ("composed_sqlite_lance_ladybug", "composed_sqlite_lance_ladybug"),
         ("mongodb", "mongodb"),
         ("humemdb", "humemdb"),
-        ("reference", "sqlite,duckdb"),
+        ("reference", "sqlite"),
     ]
     assert all(
         "@sha256:" in j["pull_image"] and "latest" not in j["pull_image"] for j in jobs[:3]

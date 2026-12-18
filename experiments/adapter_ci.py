@@ -38,6 +38,29 @@ REDIS_IMAGE = (
     "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177"  # 8.12.0, the pin of COMPARATORS.md
 )
 REFERENCE = ("sqlite", "duckdb")
+# The databases that the next pass no longer runs (humemai/mmdbbench#788, docs/decisions.md, 2026-12-18; removal of their code: #803). They have no job, so no pull request or push to
+# main starts them; their adapters stay in the registries until the code is removed. DuckDB is a reference arm in the table lane only: elsewhere it computes expected answers inside `prepare`
+# and has no job of its own.
+NOT_RUN_VECTOR_ARMS = frozenset({"sqlite_vec", "duckdb_vss"})  # arms of the vector lane (the kit follows in #803)
+NOT_RUN = frozenset(
+    {
+        "cratedb",
+        "questdb",
+        "memgraph",
+        "duckdb_duckpgq",
+        "postgresql_age",
+        "lancedb",
+        "chroma",
+        "composed_sqlite_lance_ladybug",
+    }
+)
+
+
+def reference_engines(lane):
+    """The reference arms that have a job in the lane: SQLite everywhere, DuckDB in the table lane."""
+    return tuple(r for r in REFERENCE if r != "duckdb" or lane == "table")
+
+
 OK_OUTCOMES = ("answered", "rewrite")
 RECALL_FLOOR = 0.95  # the vector lane's target (vector_lane.scoring.TARGET): a tiny cell must reach it against the brute-force answers
 SMOKE_BEST_FLOOR = 0.90  # the same as vector_lane.scoring.SMOKE_BEST_FLOOR: see there
@@ -282,9 +305,11 @@ def registry(lane):
 def served_engines(lane):
     """The engines of the lane's registry that are real (not a stub) and served (or in-process with their own job: `OWN_JOB`), and the in-process reference engines that are there."""
     engines = registry(lane)
-    return [k for k, v in engines.items() if getattr(v, "klass", None) == "served" or getattr(v, "OWN_JOB", False)], [
-        k for k in REFERENCE if k in engines
-    ]
+    return [
+        k
+        for k, v in engines.items()
+        if (getattr(v, "klass", None) == "served" or getattr(v, "OWN_JOB", False)) and k not in NOT_RUN
+    ], [k for k in reference_engines(lane) if k in engines]
 
 
 def build_matrix(changed=None, only_lanes=None, only_backends=None):
@@ -299,7 +324,9 @@ def build_matrix(changed=None, only_lanes=None, only_backends=None):
                 continue
         if lane == "vector":
             served, ref = [], []
-            entries = [(name, ",".join(arms)) for name, arms in VECTOR_JOBS.items()]
+            entries = [
+                (name, ",".join(a for a in arms if a not in NOT_RUN_VECTOR_ARMS)) for name, arms in VECTOR_JOBS.items()
+            ]
         else:
             served, ref = served_engines(lane)
             if not served and not ref:

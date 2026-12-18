@@ -661,10 +661,8 @@ def test_the_adapter_smoke_has_a_graph_job_for_the_reference_engines():
     jobs, skipped = adapter_ci.build_matrix(only_lanes={"graph"})
     assert [(j["name"], j["backends"]) for j in jobs] == [
         ("neo4j", "neo4j"),
-        ("memgraph", "memgraph"),
         ("arangodb", "arangodb"),
         ("ladybugdb", "ladybugdb"),
-        ("duckdb_duckpgq", "duckdb_duckpgq"),
         ("arcadedb_embedded", "arcadedb_embedded"),
         ("arcadedb_server", "arcadedb_server"),
         ("arcadedb_embedded_native", "arcadedb_embedded_native"),
@@ -672,11 +670,10 @@ def test_the_adapter_smoke_has_a_graph_job_for_the_reference_engines():
         ("surrealdb_embedded", "surrealdb_embedded"),
         ("surrealdb_server", "surrealdb_server"),
         ("mongodb", "mongodb"),
-        ("postgresql_age", "postgresql_age"),
         ("humemdb", "humemdb"),
-        ("reference", "sqlite,duckdb"),
+        ("reference", "sqlite"),
     ] and not skipped
-    assert {j["name"]: j["pull_image"] for j in jobs}["neo4j"] == bolt.NEO4J_IMAGE and "sha256:" in bolt.MEMGRAPH_IMAGE
+    assert {j["name"]: j["pull_image"] for j in jobs}["neo4j"] == bolt.NEO4J_IMAGE
     changed, _ = adapter_ci.build_matrix(["experiments/graph_lanes/graph_cells.py"])
     assert {j["lane"] for j in changed} == {"graph"}
     steps, common = adapter_ci.lane_steps("graph", "/x", "0-1", 3)

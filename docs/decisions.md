@@ -219,4 +219,6 @@ That is 4 multi-model databases and 9 references: PostgreSQL (with pgvector and 
 
 **Rules.** One setup per database and model, unless the setup is the question (ArcadeDB embedded against server). A row says whether a database used a built-in type for the model or a plain table or collection. What a database cannot do is shown as `cannot express`, never left out.
 
+**Setups agreed on #788 (2026-12-18).** Embedded and server databases are ranked apart, and every embedded database is called from Python. ArcadeDB runs in four versions, (server, embedded) times (JVM, native); the main results show embedded native and server JVM, and all four are in a table of their own. The SQLite row is the measure of HumemDB's overhead. The licenses of the 13 databases are on [Licenses](licenses.md).
+
 **Conflict of interest.** The maintainer of this benchmark works on ArcadeDB and maintains HumemDB, and both are on the list for that reason. The procedure for engines we maintain stays as in [the draft](preregistration-draft.md#engines-we-maintain).

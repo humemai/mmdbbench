@@ -22,6 +22,7 @@ The next timed pass runs 4 multi-model databases on all seven models (ArcadeDB, 
 
 - [Names](naming.md): the one scheme for lanes, sizes, queries and directories.
 - [Methodology](methodology.md): the rules every run follows.
+- [Licenses](licenses.md): the license of each database on the list, read at the pinned version, and whether it is permissive, copyleft or source-available.
 - [Engines](engines.md): what we run for each engine, and how to tell us it is wrong (generated from the 2026-11 rows; not generated yet).
 - [Reproduce](reproduce.md): how to repeat a result on your own hardware.
 - [Result rows](results-schema.md): what one published measurement contains.

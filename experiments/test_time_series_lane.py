@@ -1382,3 +1382,27 @@ def test_an_ingest_cell_opens_no_store_and_a_query_cell_opens_the_loaded_one(tmp
     assert time_series_cli.store_of_cell(str(tmp_path), dict(ingest, workload="not-an-ingest")) == str(
         tmp_path / "store" / "sqlite"
     )
+
+
+def test_run_ab_times_the_roster_and_checks_answers_with_two_engines():
+    """The default lists of run_ab.sh: the timed engines are the row of #788, and DuckDB only checks answers."""
+    text = open(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "time_series_lane", "run_ab.sh"), encoding="utf-8"
+    ).read()
+    default = {
+        k: set(re.search(r"^%s=\$\{TS_%s:-([a-z_,]+)\}$" % (k, k), text, re.M).group(1).split(","))
+        for k in ("BACKENDS", "REAL")
+    }
+    assert default["BACKENDS"] == {
+        "arangodb",
+        "arcadedb_embedded",
+        "arcadedb_server",
+        "arcadedb_server_native",
+        "humemdb",
+        "surrealdb_embedded",
+        "surrealdb_server",
+        "sqlite",
+        "timescaledb",
+    }
+    assert default["REAL"] == {"sqlite", "duckdb"}
+    assert default["BACKENDS"] | default["REAL"] <= set(time_series_cli.BACKENDS)

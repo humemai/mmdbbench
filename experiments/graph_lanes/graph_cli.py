@@ -360,6 +360,27 @@ def _kill_over_cap(a, cap_s, child, ppath):
     return True
 
 
+def _load_child(a):
+    """Body of the smoke's load process: the exit code is the load's own (non-zero when it failed or raised)."""
+    try:
+        rc = cmd_load(a) or 0
+    except BaseException as e:  # noqa: BLE001 - the exit code is what the parent reads
+        print(f"{a.backend}: load raised {type(e).__name__}: {str(e)[:300]}", flush=True)
+        rc = 1
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(rc)
+
+
+def _load_in_child(a):
+    """The load of the smoke runs in a process of its own: it starts the engine (a JVM for ArcadeDB), and this process must open none, because the qualify children are forked from it and a forked JVM
+    keeps one thread and waits for ever. Returns the child's exit code."""
+    child = multiprocessing.get_context("fork").Process(target=_load_child, args=(a,))
+    child.start()
+    child.join()
+    return child.exitcode
+
+
 def _qualify_child(a):
     rc = _qualify_once(a) or 0
     sys.stdout.flush()  # os._exit skips the flush, and the lines of this child are what the caller counts
@@ -751,7 +772,10 @@ def _smoke(a, lock):
         sub.backend = b
         rc = 0
         try:
-            cmd_load(sub)
+            rc = _load_in_child(sub)
+            if rc:  # a failed or crashed load: the qualify would run on a missing or partial store
+                print(f"{b}: load stopped with code {rc}")
+                return 1
             rc = cmd_qualify(sub, held_lock=lock)
         except Exception as e:  # a failed prerequisite: the solo pass would run on missing forms
             print(f"{b}: qualify stopped: {type(e).__name__}: {str(e)[:300]}")

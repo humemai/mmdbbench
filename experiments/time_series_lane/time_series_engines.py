@@ -2440,7 +2440,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
         return {
             "txWalFlush": _arcade_wal_flush(self.rows("SELECT settings FROM schema:database")[0]["settings"]),
             "heap_max_bytes_read_back": ab.heap_max_read_back(
-                self.http.get(self.url_ + "/api/v1/server?mode=default").json()
+                self.http.get(self.url_ + "/api/v1/server?mode=default", timeout=60).json()
             ),
             **ab.identity("server", self.ARCADEDB_BUILD, self.java_opts()),
         }

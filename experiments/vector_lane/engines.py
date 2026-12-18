@@ -929,7 +929,7 @@ class ArcadeServer(ServedEngine):
         heap = max(1, int(self.cfg.mem_gib * 0.75))
         return f"-Xmx{heap}g -Darcadedb.server.rootPassword={self.PASSWORD} -Darcadedb.txWalFlush={self.TX_WAL_FLUSH[self.durability]}"
 
-    def _http(self, path, body, method="POST"):
+    def _http(self, path, body, method="POST", timeout=3600):
         import base64
         import json
         import urllib.request
@@ -943,7 +943,7 @@ class ArcadeServer(ServedEngine):
                 "Authorization": "Basic " + base64.b64encode(f"{self.USER}:{self.PASSWORD}".encode()).decode(),
             },
         )
-        with urllib.request.urlopen(req, timeout=3600) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             raw = r.read()
         return json.loads(raw) if raw.strip() else {}
 
@@ -965,7 +965,7 @@ class ArcadeServer(ServedEngine):
             command=ab.command_args(self.ARCADEDB_BUILD, opts),
         )
         self.url = f"http://127.0.0.1:{ports[2480]}"
-        wait_until(lambda: self._http("/api/v1/ready", None, "GET"), "arcadedb server")
+        wait_until(lambda: self._http("/api/v1/ready", None, "GET", timeout=5), "arcadedb server")
         self._http("/api/v1/server", {"command": f"create database {self.DB}"})
         self.version = f"arcadedb server {self._http('/api/v1/server?mode=basic', None, 'GET').get('version', '')}"[:60]
         self.extra["image_id"] = self.image_id()

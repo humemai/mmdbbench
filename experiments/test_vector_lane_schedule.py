@@ -47,13 +47,18 @@ def test_a_schedule_without_the_control_cell_is_refused():
 
 def test_the_small_size_cells_leave_out_what_the_engine_cannot_express_and_the_large_comparison():
     c = schedule.small_cells(engines.support_table())
-    assert "sqlite_vec/wiki768" not in c and "sqlite_vec/caselaw1536" in c
-    assert "sqlite_vec1/wiki768" not in c and "sqlite_vec1/caselaw1536" in c and "sqlite_vec1/sift1m" in c
+    assert not any(
+        x.endswith("/wiki768") for x in c
+    )  # retired from the timed design (#800): inner product is not offered by every database
+    assert "sqlite_vec/caselaw1536" in c and "sqlite_vec/sift1m" in c
+    assert "sqlite_vec1/caselaw1536" in c and "sqlite_vec1/sift1m" in c
     assert not any(x.endswith("/deep96") for x in c) and not any(x.startswith("tiervec") for x in c)
-    assert "pgvector/sift1m" in c and "arcadedb_native/wiki768" in c and "arcadedb_jvm/wiki768" in c
-    assert len(c) == 11 * 3 - 3 and "ladybugdb/wiki768" not in c and "ladybugdb/caselaw1536" in c
+    assert "pgvector/sift1m" in c and "arcadedb_native/caselaw1536" in c and "arcadedb_jvm/caselaw1536" in c
+    assert (
+        len(c) == 11 * 2 and "ladybugdb/caselaw1536" in c and "ladybugdb/sift1m" in c
+    )  # every arm offers L2: no cell is empty
     s = schedule.build_schedule(c)
-    assert schedule.check_schedule(s) and len(schedule.queue_cells(s)) == 31
+    assert schedule.check_schedule(s) and len(schedule.queue_cells(s)) == 23
 
 
 def test_the_schedule_carries_the_run_rule_and_needed_5_has_none():

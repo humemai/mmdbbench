@@ -48,7 +48,7 @@ SPECS = {
             "wiki-cohere-768/wikipedia-1M",
             1_000_000,
             5000,
-            "small",
+            "retired",  # not in the timed design of the next pass (#800): inner product is not offered by every database; the published 26.12 rows keep it
         ),
         Spec(
             "caselaw1536",

@@ -601,6 +601,9 @@ def test_every_row_of_the_composed_stacks_and_ladybugdb_carries_the_durability_c
     st = e2.run_stats()
     assert {"glue_s", "op_s", "glue_share"} <= set(st)
     assert st["durability_class_engine"] == bc.BOUNDED and "qdrant is down" in st["durability_readback"]["error"]
+    # the static fields of #723 stay too (#735)
+    assert {"durability_setting", "loss_window", "loss_window_fits_1s", "durability_flag"} <= set(st)
+    assert st["durability_setting"] == json.dumps(e2.CLASS_SETTINGS[bc.BOUNDED])
 
 
 def test_the_validation_reads_after_cm08_and_cm09_are_not_in_the_operation_time_or_the_glue_share():

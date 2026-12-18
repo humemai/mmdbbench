@@ -498,6 +498,9 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
             )
             return
         row["forms"] = eng.info["forms"]
+        row.update(
+            {k: v for k, v in eng.info.items() if k.startswith("arcadedb_")}
+        )  # which of the four ArcadeDB versions ran (form, build, package, release)
         if workload == "growth":
             sched = data.read_schedule(sched_dir, "growth")
             model = data.Model(sched)

@@ -192,3 +192,31 @@ The budget decides nothing about the engine's adapter. Whether the LanceDB adapt
 A cell is pinned to its cores (`taskset`, `--cpuset-cpus`) and also gets a CPU quota equal to the number of those cores (`CPUQuota=<cores>00%` on the systemd scope, `--cpus=<cores>` on every container). The pin says where the cell runs, the quota says how much CPU time it may use, and engines read one of the two: DuckDB 2.0.1 under `taskset -c 0-1` alone started 16 threads on a 16-CPU laptop and 2 with `CPUQuota=200%` (humemai/mmdbbench#754). One uniform signal for every engine beats a per-engine rule, and an engine that reads neither signal gets its documented pool setting from the cell's cores, declared on its rows.
 
 The audit of 2026-12-17 started each engine as a cell starts it, pinned to 2 CPUs with the 2-core quota (FAIRNESS F6, `experiments/audit_cell_cores.py`). Memgraph (three pools), LadybugDB (`threads`) and ArangoDB (`server.maximal-threads`, `server.io-threads`) sized from the host's 20 CPUs despite pin plus quota, so each is set from the cell's cores and read back onto its rows; the other engines reported cell-sized pools or fixed defaults. Every result row carries `cell_cores` and `cell_cpu_quota_pct`. No engine is judged by this: the table lists what each reports. Published rows are not changed; the python-bindings DuckDB rows are disclosed in that folder's README.
+
+## The database list of the next timed pass (2026-12-18)
+
+This replaces the decision of 2026-12-12 that no engine is dropped (every engine of the 26.12 run, each lane's candidates, and the arms added since stayed on the schedule). It is decided on [#788](https://github.com/humemai/mmdbbench/issues/788) for the next timed pass; the published 26.12 rows and their engine names do not change.
+
+The reason is the share of the tests. In the 26.12.1 pass, DuckDB, SQLite, and PostgreSQL took 48 percent of the 641 small-size tests (vector not counted), while ArcadeDB had no text search or time series cells, and ArangoDB and SurrealDB ran documents and graphs only. A benchmark of multi-model databases should give most of its tests to multi-model databases, and compare each model against the databases people most often use for that model.
+
+**Multi-model databases, on all seven models:** ArcadeDB, ArangoDB, SurrealDB, HumemDB.
+
+**Reference databases, chosen because they are popular for that model:**
+
+| Model | References |
+|---|---|
+| Table | PostgreSQL, DuckDB, SQLite |
+| Document | MongoDB, PostgreSQL, SQLite |
+| Graph | Neo4j, LadybugDB |
+| Vector | Qdrant, PostgreSQL with pgvector, SQLite (`vec1`) |
+| Text search | Elasticsearch, SQLite (FTS5) |
+| Time series | TimescaleDB, SQLite |
+| Key-value | Redis, SQLite |
+
+That is 4 multi-model databases and 9 references: PostgreSQL (with pgvector and TimescaleDB), DuckDB, SQLite, MongoDB, Neo4j, LadybugDB, Qdrant, Elasticsearch, and Redis. SQLite runs on every model except graph, as the plain embedded database that the others can be read against; it has no graph language, so a graph test would only measure plain joins.
+
+**No longer run in the next timed pass:** CrateDB, Memgraph, DuckPGQ, Apache AGE, `sqlite-vec`, Chroma, LanceDB, QuestDB, and DuckDB outside the table tests. Their adapters stay in the repository, and their published rows stay as they are.
+
+**Rules.** One setup per database and model, unless the setup is the question (ArcadeDB embedded against server). A row says whether a database used a built-in type for the model or a plain table or collection. What a database cannot do is shown as `cannot express`, never left out.
+
+**Conflict of interest.** The maintainer of this benchmark works on ArcadeDB and maintains HumemDB, and both are on the list for that reason. The procedure for engines we maintain stays as in [the draft](preregistration-draft.md#engines-we-maintain).

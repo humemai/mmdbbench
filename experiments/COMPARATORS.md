@@ -1,5 +1,7 @@
 # Comparators: what runs against ArcadeDB, pinned
 
+**The list of the next timed pass is shorter (2026-12-18, #788).** The table below is the pin list of the 26.12 run and stays as it is. CrateDB, Memgraph, DuckPGQ, Apache AGE, `sqlite-vec`, Chroma, LanceDB, QuestDB, and DuckDB outside the table tests are no longer run from the next pass (their pins stay, so the adapters still build); the list and the reasons are in `docs/decisions.md` and `docs/next-design.md` section 6.1.
+
 One row per engine. The digest is the amd64 manifest digest (`docker manifest inspect -v <tag>`), which is what `runner.BACKENDS` pins and what every row records under `server_image`; the tag beside it is for humans. Client-side packages are pinned in `build_images.sh` (`PKGS[client]`). The version a row publishes is what the engine reported at connect time, never the tag.
 
 Which arms are on the October page, with their rows and columns, is PAGE-SPEC.md section 2; the queue chain is CAMPAIGN.md section 6. This file says only what each engine is pinned to and why it runs the way it does.

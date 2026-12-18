@@ -36,6 +36,10 @@ MMDBBench has twelve lanes. A lane is one shape of data and one kind of workload
 
 OLTP means many small operations measured as latency and throughput. OLAP means few large queries measured as time to answer. Sizes are `small` and `large`. Query ids, evidence names and directory names follow [docs/naming.md](docs/naming.md), the one page that states the scheme. The design of every lane is in [docs/next-design.md](docs/next-design.md), and [docs/reproduce-next.md](docs/reproduce-next.md) tells you how to get every dataset of the small size and check it by SHA-256 (the manifest is `datasets/manifest.json`). The results page keeps the 26.12 run with the lane names it was measured under.
 
+## Which databases
+
+The next timed pass runs 4 multi-model databases on all seven models (ArcadeDB, ArangoDB, SurrealDB, and HumemDB) and, for each model, the reference databases that are most popular for it (PostgreSQL, DuckDB, SQLite, MongoDB, Neo4j, LadybugDB, Qdrant, Elasticsearch, TimescaleDB, and Redis). The list per model, the reasons, and the databases that are no longer run are in [The next design](docs/next-design.md#61-roster-per-lane) and [Decisions](docs/decisions.md#the-database-list-of-the-next-timed-pass-2026-12-18). The maintainer of this benchmark works on ArcadeDB and maintains HumemDB, and both are on the list for that reason. The published 26.12 results keep the engines they were measured with.
+
 ## Status
 
 The benchmark code is in [`experiments/`](experiments/): the runner, the engine adapters, the landing and page generators, the gates and the pins. It was copied in steps from

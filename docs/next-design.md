@@ -232,7 +232,7 @@ Capability cells, reported as works or cannot with the statement and not timed: 
 
 **Clients.** As in [3.1](#31-table-oltp): latency and throughput at registered client counts, in separate deployment classes.
 
-**Who runs what.** Document engines run the native form. PostgreSQL, DuckDB and SQLite run documents as JSON columns and stay as baselines (decided on #118): an agent store really is built on PostgreSQL `jsonb`, and the lane then shows the cost of a document layer over a table engine. ArcadeDB uses its document type. Roster in [6.3](#63-document-lanes-matrix).
+**Who runs what.** Document engines run the native form. PostgreSQL and SQLite run documents as JSON columns and stay as baselines (decided on #118; DuckDB no longer runs documents from the next pass, #788): an agent store really is built on PostgreSQL `jsonb`, and the lane then shows the cost of a document layer over a table engine. ArcadeDB uses its document type. Roster in [6.3](#63-document-lanes-matrix).
 
 **How answers are compared** (applied by the harness before any timing):
 
@@ -426,7 +426,7 @@ Outcomes follow the shared rule ([3.0](#30-what-every-lane-shares)). A set that 
 
 **Sparse vectors.** Learned sparse retrieval is parked as a note of this lane. The 26.12 sparse rows stay as measured. The sparse track of the draft has the size of MS MARCO passage (8,841,823 passages and 6,980 dev queries), which this lane excludes for its terms, so whether that data can run here is *to verify before the run*.
 
-**Who runs what.** The roster is in [6.1](#61-roster-per-lane) and the matrix of the operations in [6.4](#64-text-search-matrix). **Cannot run.** An operation without a form in the engine's documented language is `cannot express` with what was tried (for example phrase and prefix in the DuckDB `match_bm25` function), and an engine whose index is static is `cannot` for T09.
+**Who runs what.** The roster is in [6.1](#61-roster-per-lane) and the matrix of the operations in [6.4](#64-text-search-matrix). **Cannot run.** An operation without a form in the engine's documented language is `cannot express` with what was tried (for example phrase and prefix in the `match_bm25` function of DuckDB, which the 26.12 run used and the next pass does not), and an engine whose index is static is `cannot` for T09.
 
 ### 3.8 Time series lane
 
@@ -458,7 +458,7 @@ Evidence: `measured` for the recency and the breadth of reads (Gorilla, Monarch)
 
 The generator cannot produce three query types for CrateDB: `cpu-max-all-1`, `cpu-max-all-8` and `high-cpu-all` (the generator exits with an error). For that engine they are `cannot`, and the cell says so.
 
-**Who runs what.** The roster is in [6.1](#61-roster-per-lane). Engines with a time-series type run it (ArcadeDB's native type, TimescaleDB, QuestDB, MongoDB's time-series collection, Redis TimeSeries), and the other engines run a plain table or collection with an index on host and time, so the table shows what the type buys over the engine it extends. The cell names the form. **Cannot run.** A query with no form in an engine's language is `cannot express`; a query over the cap is `>cap`.
+**Who runs what.** The roster is in [6.1](#61-roster-per-lane). Engines with a time-series type run it (ArcadeDB's native type and TimescaleDB), and the other engines (ArangoDB, HumemDB, SQLite, SurrealDB) run a plain table or collection with an index on host and time, so the table shows what the type buys over the engine it extends. The cell names the form. **Cannot run.** A query with no form in an engine's language is `cannot express`; a query over the cap is `>cap`.
 
 ### 3.9 Key-value lane
 
@@ -678,19 +678,23 @@ Our seeded subset of a CC0 dataset (OpenAlex) is archived with its checksum, as 
 
 ### 6.1 Roster per lane
 
-The engines the repository already runs come first, each list in alphabetical order. The list is read from the rows of the 26.12 run; a new engine joins a lane only if its documentation claims the model.
+The list of the next timed pass was decided on 2026-12-18 ([#788](https://github.com/humemai/mmdbbench/issues/788), [Decisions](decisions.md#the-database-list-of-the-next-timed-pass-2026-12-18)); it replaces the earlier rule that no engine is dropped. It has 4 multi-model databases, each on all seven models, and 9 reference databases, each chosen because it is popular for its model: ArcadeDB, ArangoDB, SurrealDB, and HumemDB; PostgreSQL (with pgvector and TimescaleDB), DuckDB, SQLite, MongoDB, Neo4j, LadybugDB, Qdrant, Elasticsearch, and Redis. The maintainer of this benchmark works on ArcadeDB and maintains HumemDB, and both are on the list for that reason. Each list below is in alphabetical order.
 
-| Lane | Engines already in the repository | Candidates later |
+| Model | Multi-model databases | Reference databases |
 |---|---|---|
-| Table OLTP and OLAP | ArangoDB, ArcadeDB (embedded and server), CrateDB, DuckDB, MongoDB, PostgreSQL (plain and tuned), SQLite, SurrealDB (embedded and server); HumemDB (0.2.0, the SQL of SQLite on its file, the same statements as the SQLite class) | none chosen yet |
-| Document OLTP and OLAP | ArangoDB, ArcadeDB, CrateDB, MongoDB, SurrealDB; DuckDB, PostgreSQL and SQLite as JSON baselines | Couchbase, Elasticsearch (or OpenSearch); DynamoDB and Cosmos DB listed as `cannot` from their documentation |
-| Graph OLTP and OLAP | ArangoDB, ArcadeDB (embedded and server), DuckDB with DuckPGQ, LadybugDB, Memgraph, MongoDB, Neo4j, PostgreSQL with AGE, SurrealDB, HumemDB | none chosen yet |
-| Vector | ArangoDB, ArcadeDB (embedded and server), DuckDB (VSS), LadybugDB, MongoDB, pgvector, Qdrant, Redis, SQLite (sqlite-vec, and its own `vec1`, flat) | Milvus; tiervec reads the same manifest and runs as an arm (decided on 2026-12-08) from its first installable release, under the rules for engines we maintain |
-| Text search | ArangoDB (ArangoSearch), ArcadeDB (embedded and server), CrateDB, DuckDB (`fts`), Elasticsearch, MongoDB (Search through `mongot`, and `$text` as a not-BM25 arm), Neo4j (fulltext index), PostgreSQL (`tsvector`, shown as `partial`), SQLite (FTS5), SurrealDB | HumemDB runs as an arm (decided on 2026-12-08, FTS5 through its search procedure, fixed BM25 parameters) from its published release 0.2.0, under the rules for engines we maintain; PostgreSQL with a BM25 extension on its own image, labelled; OpenSearch; Meilisearch and Typesense for the Boolean and latency classes only (not BM25); Qdrant, Milvus, LanceDB and Chroma for the hybrid class only if their text path is BM25 |
-| Time series | with a time-series type: ArcadeDB (native type, embedded and server), MongoDB (time-series collection), QuestDB, Redis (TimeSeries), TimescaleDB; on plain tables: ArangoDB, CrateDB, DuckDB, PostgreSQL, SQLite, SurrealDB (embedded and server); ArcadeDB's document form too | none chosen yet |
-| Key-value | Redis; as keyed tables or collections: ArangoDB, ArcadeDB, CrateDB, DuckDB, MongoDB, PostgreSQL, SQLite, SurrealDB | dedicated key-value stores, chosen when the roster freezes |
-| Cross-model | ArangoDB, ArcadeDB, DuckDB (VSS and DuckPGQ), LadybugDB, Memgraph, MongoDB (with `mongot`), Neo4j, PostgreSQL with pgvector (and AGE), SurrealDB, and the composed stacks (Qdrant with Neo4j and SQLite; SQLite, Lance and LadybugDB) | HumemDB |
-| Lifecycle | ArangoDB, ArcadeDB, Chroma, CrateDB, DuckDB, LadybugDB, LanceDB, Memgraph, MongoDB, Neo4j, PostgreSQL, Qdrant, Redis, SQLite (and sqlite-vec), SurrealDB | HumemDB and tiervec, under the rules for engines we maintain |
+| Table | ArangoDB, ArcadeDB, HumemDB, SurrealDB | DuckDB, PostgreSQL, SQLite |
+| Document | ArangoDB, ArcadeDB, HumemDB, SurrealDB | MongoDB, PostgreSQL (JSON), SQLite (JSON) |
+| Graph | ArangoDB, ArcadeDB, HumemDB, SurrealDB | LadybugDB, Neo4j |
+| Vector | ArangoDB, ArcadeDB, HumemDB, SurrealDB | PostgreSQL with pgvector, Qdrant, SQLite (`vec1`, flat) |
+| Text search | ArangoDB (ArangoSearch), ArcadeDB, HumemDB (FTS5), SurrealDB | Elasticsearch, SQLite (FTS5) |
+| Time series | ArangoDB, ArcadeDB (native type), HumemDB, SurrealDB | SQLite, TimescaleDB |
+| Key-value | ArangoDB, ArcadeDB, HumemDB, SurrealDB | Redis, SQLite |
+
+SQLite runs on every model except graph: it has no graph language, so a graph test would only measure plain joins. ArcadeDB runs embedded and as a server, as two setups, because the setup is the question there; every other database has one setup per model. A row says whether a database used a built-in type for the model or a plain table or collection, and what a database cannot do is `cannot express`, never left out.
+
+Per lane: table OLTP and OLAP, document OLTP and OLAP, graph OLTP and OLAP, vector, text search, time series, and key-value take the row of their model above. Cross-model and lifecycle are not models of their own; they follow the list as the issue states it: cross-model runs the four multi-model databases and the stacks that are composed of listed databases only, and lifecycle runs the four multi-model databases and the listed references that store data for the model they are listed under.
+
+No longer run in the next timed pass: CrateDB, Memgraph, DuckPGQ, Apache AGE, `sqlite-vec`, Chroma, LanceDB, QuestDB, and DuckDB outside the table tests. The matrices of 6.3 to 6.5 and the durability table of 6.6 record studies of engines at the time they were made, so engines that are no longer run keep their rows there as history. Their adapters stay in the repository and their published 26.12 rows and engine names do not change. Candidates that earlier versions of this section listed for later (Couchbase, OpenSearch, Milvus, Meilisearch, Typesense, DynamoDB and Cosmos DB) are not part of the next pass. tiervec, which reads the vector manifest and runs as an arm under the rules for engines we maintain (decided on 2026-12-08), is not on the list of #788 either, and only returns by a new decision.
 
 HumemDB 0.2.0 has a class in the table lanes and the graph lanes (the SQL of SQLite on its file, so the cells are the SQLite class's statements; its Cypher form is not a graph cell yet) and in text search and key-value. HumemDB (the embedded SQLite and DuckDB database with SQL and Cypher) joins once its first installable release exists, under the same rules as every other engine (#118, 2026-11-30). It has run as an arm of the key-value lane since release 0.2.0 and joins the text search lane on 2026-12-08 (#332). Engines we maintain follow the [rules of the draft](preregistration-draft.md#engines-we-maintain). Versions follow the repository's pins (for example MongoDB 9.0.8, SurrealDB v3.2.6, CrateDB 6.4.7 and ArangoDB 3.12.14), not the current documentation, and a documentation link moves to the pinned version when the roster freezes.
 

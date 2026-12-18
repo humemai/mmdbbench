@@ -56,7 +56,7 @@ lane_def() {
     document) CLI=$E/document_lanes/document_cli.py; WORKF=$DL_WORK; BACKS=$DL_BACKENDS
         ARGS="--data-root $DL_DATA --work $DL_WORK $m --profile $PROFILE --backends $DL_BACKENDS $(STUDYQ)" ;;
     kv) CLI=$E/key_value_lane/key_value_cli.py; WORKF=$KV_WORK; BACKS=$KV_BACKENDS
-        ARGS="--data-root $KV_DATA --work $KV_WORK $m --clients 1,8,32 --backends $KV_BACKENDS $(STUDYQ)" ;;
+        ARGS="--data-root $KV_DATA --work $KV_WORK $m --backends $KV_BACKENDS $(STUDYQ)" ;;
     lifecycle) CLI=$E/lifecycle_lane/lifecycle_cli.py; WORKF=$LL_WORK; BACKS=$LL_BACKENDS
         ARGS="--data-root $LL_DATA --work $LL_WORK $m --kills 10 --settle-s 0 --backends $LL_BACKENDS --scale $PROFILE $(STUDYQ)" ;;
     ts) CLI=$E/time_series_lane/time_series_cli.py; WORKF=$TS_WORK; BACKS=$TS_BACKENDS
@@ -125,7 +125,9 @@ reuse_calibration() {
         if [ -e "$old" ]; then uv run --no-project python -I "$HERE/calib_reuse.py" "$l" "$WORKF" "$old" "$CALIB_REUSE_ENGINES" || return 1; else echo "no old calibration $old: the pass calibrates every cell of $l"; fi
     done
 }
-non_native() { local b out=() ; for b in ${1//,/ }; do case ",$NATIVE_EMBEDDED_BACKENDS," in *",$b,"*) ;; *) out+=("$b") ;; esac; done; (IFS=,; echo "${out[*]}"); }
+# the arms of a lane that run on the native wheel (the lane's own name for it)
+native_names() { case "$1" in kv) echo arcadedb ;; vector) echo arcadedb_native ;; *) echo arcadedb_embedded_native ;; esac; }
+non_native() { local b out=() n; n=",$(native_names "$2"),"; for b in ${1//,/ }; do case "$n" in *",$b,"*) ;; *) out+=("$b") ;; esac; done; (IFS=,; echo "${out[*]}"); }
 # lane_cli_native <lane> args...: the lane CLI in the native environment
 lane_cli_native() { local l="$1"; shift; lane_def "$l"; "$NATIVE_PY" -I "$CLI" "$@"; }
 run() {
@@ -154,20 +156,20 @@ run() {
     smoke)
         pinned_harness || return $?
         build_envs || return $?
-        local S="$WORK_ROOT/smoke" l b nn nat specs=() E; E="$(EXP)"
+        local S="$WORK_ROOT/smoke" l b nn nat py specs=() E; E="$(EXP)"
         [ -n "${SMOKE_ONLY:-}" ] || rm -rf "$S"; mkdir -p "$S" # SMOKE_ONLY="text graph table": rerun only those lanes and keep the others' rows (a resume after a failed lane)
         want() { [ -z "${SMOKE_ONLY:-}" ] || case " $SMOKE_ONLY " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
         local c0=(--cpus "${SMOKE_CPUS:-0-1}" --mem-gb 2) c
         for l in document kv ts text graph; do
             c=("${c0[@]}"); [ "$l" = text ] || c+=(--profile micro) # the text lane's `smoke` has no --profile
-            lane_def "$l"; nn="$(non_native "$BACKS")"
-            nat=""; for b in ${BACKS//,/ }; do case ",$NATIVE_EMBEDDED_BACKENDS," in *",$b,"*) nat="${nat:+$nat,}$b" ;; esac; done
+            lane_def "$l"; nn="$(non_native "$BACKS" "$l")"
+            nat=""; for b in ${BACKS//,/ }; do case ",$(native_names "$l")," in *",$b,"*) nat="${nat:+$nat,}$b" ;; esac; done
             if want "$l"; then echo "== smoke $l (driver environment): $nn"
-            "$JVM_PY" -I "$CLI" smoke --work "$S/$l" --backends "$nn" "${c[@]}" || { echo "SMOKE $l FAILED"; return 1; }; fi
+            timeout "$SMOKE_TIMEOUT_S" "$JVM_PY" -I "$CLI" smoke --work "$S/$l" --backends "$nn" "${c[@]}" || { echo "SMOKE $l FAILED (exit $?; 124 is the time limit of ${SMOKE_TIMEOUT_S} s)"; return 1; }; fi
             specs+=("$l:$nn")
             if [ -n "$nat" ]; then
                 if want "$l"; then echo "== smoke $l (native environment): $nat"
-                "$NATIVE_PY" -I "$CLI" smoke --work "$S/$l-native" --backends "$nat" "${c[@]}" || { echo "SMOKE $l native FAILED"; return 1; }; fi
+                timeout "$SMOKE_TIMEOUT_S" "$NATIVE_PY" -I "$CLI" smoke --work "$S/$l-native" --backends "$nat" "${c[@]}" || { echo "SMOKE $l native FAILED (exit $?; 124 is the time limit of ${SMOKE_TIMEOUT_S} s)"; return 1; }; fi
                 specs+=("$l-native:$nat")
             fi
         done
@@ -176,7 +178,8 @@ run() {
             for b in ${bl//,/ }; do
                 want "$l" || continue
                 echo "== adapter smoke $l $b"
-                "$JVM_PY" -I "$E/adapter_ci.py" run --lane "$l" --backend "$b" || { echo "SMOKE $l $b FAILED"; return 1; }
+                py="$JVM_PY"; case ",$(native_names "$l")," in *",$b,"*) py="$NATIVE_PY" ;; esac # the native embedded arm starts in the native environment
+                timeout "$SMOKE_TIMEOUT_S" "$py" -I "$E/adapter_ci.py" run --lane "$l" --backend "$b" --work "$S/adapter/$l-$b" || { echo "SMOKE $l $b FAILED (exit $?; 124 is the time limit of ${SMOKE_TIMEOUT_S} s)"; return 1; }
             done
         done
         uv run --no-project python -I "$HERE/smoke_check.py" "$S" "${specs[@]}"
@@ -198,29 +201,29 @@ run() {
         [ "$(free_gb)" -ge 30 ] || { echo "disk: $(free_gb) GB free"; return 4; }
         local l="${OUT%-data}" ph E; E="$(EXP)"
         case "$l" in
-        table) mkdir -p "$TL_WORK"; local X=(env TL_DATA="$TL_DATA" TL_WORK="$TL_WORK" TL_RUN="$RUN" TL_MEM_GB="$MEM_GB_UNTIMED" TL_BACKENDS="$(non_native "$TL_BACKENDS")")
+        table) mkdir -p "$TL_WORK"; local X=(env TL_DATA="$TL_DATA" TL_WORK="$TL_WORK" TL_RUN="$RUN" TL_MEM_GB="$MEM_GB_UNTIMED" TL_BACKENDS="$(non_native "$TL_BACKENDS" table)")
             for ph in check load qualify; do "${X[@]}" OUT="$ph" bash "$E/table_lanes/run_ab.sh" || return 1; done ;;
-        document) mkdir -p "$DL_WORK" "$DL_DATA"; local D="$(non_native "$DL_BACKENDS")"
+        document) mkdir -p "$DL_WORK" "$DL_DATA"; local D="$(non_native "$DL_BACKENDS" document)"
             local X=(env DL_KIT="$DL_KIT_SRC" DL_DATA="$DL_DATA" DL_WORK="$DL_WORK" DL_RUN="$RUN" DL_K="$DL_K" DL_PROFILE="$PROFILE" DL_MEM_GB="$MEM_GB_UNTIMED" DL_BACKENDS="$D" DL_REAL="$D")
             [ -e "$DL_DATA/inputs.json" ] || "${X[@]}" OUT=inputs bash "$E/document_lanes/run_ab.sh" || return 1
             for ph in check load qualify; do "${X[@]}" OUT="$ph" bash "$E/document_lanes/run_ab.sh" || return 1; done ;;
-        kv) mkdir -p "$KV_WORK" "$KV_DATA"; local K="$(non_native "$KV_BACKENDS")"
+        kv) mkdir -p "$KV_WORK" "$KV_DATA"; local K="$(non_native "$KV_BACKENDS" kv)"
             local X=(env KV_DATA="$KV_DATA" KV_WORK="$KV_WORK" KV_RUN="$RUN" KV_PROFILE="$PROFILE" KV_MEM_GB="$MEM_GB_UNTIMED" KV_BACKENDS="$KV_BACKENDS" KV_REAL="$K" KV_ARCADE_PACKAGE="$KV_ARCADE_PACKAGE")
             for ph in inputs check load qualify; do "${X[@]}" OUT="$ph" bash "$E/key_value_lane/run_ab.sh" || return 1; done ;;
         lifecycle) mkdir -p "$LL_WORK" "$LL_DATA"
-            local X=(env -u QUEUE_CALIBRATION_FIRST_GB LL_DATA="$LL_DATA" LL_WORK="$LL_WORK" LL_RUN="$RUN" LL_PROFILE="$PROFILE" LL_MEM_GB="$MEM_GB_UNTIMED" LL_BACKENDS="$LL_BACKENDS" LL_REAL="$LL_BACKENDS")
+            local X=(env -u QUEUE_CALIBRATION_FIRST_GB LL_DATA="$LL_DATA" LL_WORK="$LL_WORK" LL_RUN="$RUN" LL_PROFILE="$PROFILE" LL_MEM_GB="$MEM_GB_UNTIMED" LL_BACKENDS="$(non_native "$LL_BACKENDS" lifecycle)" LL_REAL="$(non_native "$LL_BACKENDS" lifecycle)")
             for ph in inputs check; do "${X[@]}" OUT="$ph" bash "$E/lifecycle_lane/run_ab.sh" || return 1; done ;;
-        ts) mkdir -p "$TS_WORK" "$TS_DATA"; local T="$(non_native "$TS_BACKENDS")"
+        ts) mkdir -p "$TS_WORK" "$TS_DATA"; local T="$(non_native "$TS_BACKENDS" ts)"
             local X=(env TS_DATA="$TS_DATA" TS_WORK="$TS_WORK" TS_RUN="$RUN" TS_PROFILE="$PROFILE" TS_MEM_GB="$MEM_GB_UNTIMED" TS_BACKENDS="$TS_BACKENDS" TS_REAL="$TS_REAL_CHECK,$T" TS_ADOPT="$TS_ADOPT" TS_ADOPT_RECORD="$TS_ADOPT_RECORD" TS_TSBS_COMMIT="$TS_TSBS_COMMIT")
             for ph in inputs check load qualify; do "${X[@]}" OUT="$ph" bash "$E/time_series_lane/run_ab.sh" || return 1; done ;;
-        text) mkdir -p "$TX_WORK" "$TX_DATA"; [ -e "$TX_DATA/nq" ] || ln -s "$TX_BEIR_NQ" "$TX_DATA/nq"; local T="$(non_native "$TX_BACKENDS")"
+        text) mkdir -p "$TX_WORK" "$TX_DATA"; [ -e "$TX_DATA/nq" ] || ln -s "$TX_BEIR_NQ" "$TX_DATA/nq"; local T="$(non_native "$TX_BACKENDS" text)"
             local X=(env TX_DATA="$TX_DATA" TX_WORK="$TX_WORK" TX_RUN="$RUN" TX_PROFILE="$PROFILE" TX_MEM_GB="$MEM_GB_TEXT" TX_BACKENDS="$TX_BACKENDS" TX_REAL="$T" TX_DATASETS="$TX_DATASETS" TX_CONFIGS="$TX_CONFIGS" TX_ADOPT=nq)
             for ph in inputs check load qualify; do "${X[@]}" OUT="$ph" bash "$E/text_search_lane/run_ab.sh" || return 1; done ;;
         graph) mkdir -p "$GL_WORK"; build_envs || return $?
             [ -e "$GL_DATA/inputs.json" ] || { [ -d "$GL_SNB_DIR" ] || { echo "no LDBC SF1 tree $GL_SNB_DIR"; return 4; }; lane_def graph; "$JVM_PY" -I "$CLI" make-ldbc --data-root "$GL_DATA" --snb-dir "$GL_SNB_DIR" || return 1; }
             lane_def graph; local c=(--data-root "$GL_DATA" --work "$GL_WORK" --mem-gb "$MEM_GB_GRAPH_UNTIMED" --cpus "${cpus:-0}" --profile "$PROFILE") b
             "$JVM_PY" -I "$CLI" check-data "${c[@]}" || return 1; "$JVM_PY" -I "$CLI" prepare "${c[@]}" || return 1
-            for b in $(non_native "$GL_BACKENDS" | tr ',' ' '); do "$JVM_PY" -I "$CLI" load "${c[@]}" --backend "$b" && "$JVM_PY" -I "$CLI" qualify "${c[@]}" --backend "$b" || return 1; done ;;
+            for b in $(non_native "$GL_BACKENDS" graph | tr ',' ' '); do "$JVM_PY" -I "$CLI" load "${c[@]}" --backend "$b" && "$JVM_PY" -I "$CLI" qualify "${c[@]}" --backend "$b" || return 1; done ;;
         esac
         ;;
     native-data)
@@ -240,6 +243,9 @@ run() {
         done
         (export KV_DATA KV_WORK KV_RUN="$RUN" KV_PROFILE="$PROFILE" KV_MEM_GB="$MEM_GB_UNTIMED" KV_BACKENDS KV_REAL=arcadedb KV_ARCADE_PACKAGE="$NATIVE_WHEEL"
          for ph in load qualify; do OUT="$ph" bash "$(EXP)/key_value_lane/run_ab.sh" || exit 1; done)
+        # lifecycle: its run_ab.sh picks the native wheel itself (LL_ARCADE_PACKAGE) when LL_BACKENDS names arcadedb_embedded_native and not arcadedb_embedded
+        (export LL_DATA LL_WORK LL_RUN="$RUN" LL_PROFILE="$PROFILE" LL_MEM_GB="$MEM_GB_UNTIMED" LL_BACKENDS=arcadedb_embedded_native LL_REAL=arcadedb_embedded_native
+         unset QUEUE_CALIBRATION_FIRST_GB; for ph in inputs check; do OUT="$ph" bash "$(EXP)/lifecycle_lane/run_ab.sh" || exit 1; done)
         ;;
     vector-plan)
         pinned_harness || return $?

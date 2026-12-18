@@ -748,13 +748,26 @@ class ServedEngine(Engine):
         return ["-v", f"{self.vol or 'vector_lane_' + str(self.cfg.run_id)}:{self.DATA_DIR}"]
 
     def restart_cold(self):
-        """T6 for a served arm: stop the container (graceful, so the store is flushed), drop the volume's files from the page cache from a helper container,
-        start a new container on the same volume, and wait until it answers with the same number of rows."""
+        """T6 for a served arm: bring the store to a state that survives a restart (`settle_before_restart`), stop the container (graceful, so the
+        store is flushed), drop the volume's files from the page cache from a helper container, start a new container on the same volume, and wait
+        until it answers with the same number of rows and in the same state. Anything that reads the whole store (an optimizer) runs BEFORE the drop,
+        so the queries start from a cold cache like those of the other arms."""
         before = self.row_count()
-        self.before_stop()
+        self.settle_before_restart()
+        self._stop_container()
+        pagecache.DROPS.evict_volume("data volume", self.vol)
+        self._start_again()
+        after = self.row_count()
+        if after != before:
+            raise RuntimeError(f"{self.arm}: the store holds {after} vectors after the restart, {before} before")
+        self.check_after_restart()
+
+    def _stop_container(self):
         self.close_client()
         # the build container's peak memory, read before it is stopped: `containers.remove` records the query container's peak under the same name
-        containers.PEAKS_MIB[self.name + "#build"] = containers.memory_peak.container_peak_by_name_mib(self.name)
+        containers.PEAKS_MIB.setdefault(
+            self.name + "#build", containers.memory_peak.container_peak_by_name_mib(self.name)
+        )
         r = subprocess.run(["docker", "stop", "-t", "600", self.name], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError(f"{self.arm}: docker stop failed: {r.stderr.strip()[:200]}")
@@ -765,7 +778,8 @@ class ServedEngine(Engine):
             if time.time() > end:
                 raise RuntimeError(f"{self.arm}: container {self.name} still exists after docker stop")
             time.sleep(0.5)
-        pagecache.DROPS.evict_volume("data volume", self.vol)
+
+    def _start_again(self):
         self.restarting = True
         try:
             self.open()
@@ -773,16 +787,12 @@ class ServedEngine(Engine):
             raise RuntimeError(f"{self.arm} did not come back after the restart: {type(e).__name__}: {e}") from e
         finally:
             self.restarting = False
-        after = self.row_count()
-        if after != before:
-            raise RuntimeError(f"{self.arm}: the store holds {after} vectors after the restart, {before} before")
-        self.settle_after_restart()
 
-    def before_stop(self):
-        """What a served engine needs before its container is stopped (nothing for most)."""
+    def settle_before_restart(self):
+        """What a served engine needs before the measured restart, while its files may still be warm (nothing for most)."""
 
-    def settle_after_restart(self):
-        """What an engine needs after a restart to be in the state the build left (nothing for most)."""
+    def check_after_restart(self):
+        """What must hold after the measured restart, read without touching the store (nothing for most)."""
 
     def image_id(self):
         return subprocess.run(
@@ -1149,6 +1159,7 @@ class Qdrant(ServedEngine):
         from qdrant_client import QdrantClient
 
         self.name, ports = start_container(self.cfg, QDRANT_IMAGE, [6333, 6334], args=self.volume_args())
+        self.rest_port = ports[6333]
         self.cl = QdrantClient(host="127.0.0.1", port=ports[6333], grpc_port=ports[6334], prefer_grpc=True, timeout=600)
         wait_until(self.cl.get_collections, "qdrant")
         self.version = f"qdrant v{self.cl.info().version}"
@@ -1194,28 +1205,95 @@ class Qdrant(ServedEngine):
         )  # no cap below the registered run cap; a direct `cell` run that never gets ready also ends there
         self.index_s = time.perf_counter() - t0
 
-    def before_stop(self):
-        """Qdrant flushes its write-ahead log into the segments every `flush_interval_sec` (5 s) and does not flush at SIGTERM. A collection that
-        is stopped within that interval of its last write starts again by replaying the log: the replayed points sit beside the indexed copies, the
-        optimizer is left queued and never starts (status `grey` for good), and HNSW then covers only part of the points (recall of one index:
-        0.99 before the stop, 0.83 after it with 4 CPUs on 10,000 vectors, 0.45 on the CI runner of humemai/mmdbbench#810). The collection is
-        green long before that, so the stop waits one flush interval, read from the collection, and the restart is checked to be the same state."""
-        c = self.cl.get_collection(self.COLLECTION).config.optimizer_config
-        self.flush_wait_s = float(c.flush_interval_sec) + 2.0
-        time.sleep(self.flush_wait_s)
-        self.extra["restart_flush_wait_s"] = self.flush_wait_s
-        c = self.cl.get_collection(self.COLLECTION)
-        self.before_state = (c.points_count, c.indexed_vectors_count, c.segments_count)
+    STALL_S = 60  # a status that does not change, with no optimizer running, for this long is an error and not a wait until the run cap
+    SETTLE_ROUNDS = 3
 
-    def settle_after_restart(self):
-        """The restart must give back the state of the build: green, every vector indexed, the same segments (a replayed log shows as more of them)."""
+    def _key(self, c):
+        return (c.points_count, c.indexed_vectors_count, c.segments_count)
+
+    def _optimizer_running(self):
+        import json
+        import urllib.request
+
+        try:
+            url = f"http://127.0.0.1:{self.rest_port}/collections/{self.COLLECTION}/optimizations"
+            with urllib.request.urlopen(url, timeout=10) as r:
+                return bool(json.load(r)["result"].get("running"))
+        except Exception:  # noqa: BLE001  an answer that cannot be read is not proof that one runs
+            return False
+
+    def _wait_green(self, what):
+        """Wait for status green. An unchanged (status, points, indexed, segments) with no optimizer running for `STALL_S` s is an error that prints the state."""
         from qdrant_client import models as qm
 
-        c = wait_until(lambda: self._green(qm), "qdrant collection green after the restart", seconds=RUN_CAP_S)
-        now = (c.points_count, c.indexed_vectors_count, c.segments_count)
-        if now != self.before_state:
+        t0 = last_change = time.time()
+        last = None
+        while True:
+            c = self.cl.get_collection(self.COLLECTION)
+            if c.status == qm.CollectionStatus.GREEN:
+                return c
+            cur = (str(c.status), *self._key(c))
+            if cur != last or self._optimizer_running():
+                last, last_change = cur, time.time()
+            elif time.time() - last_change > self.STALL_S:
+                raise RuntimeError(
+                    f"qdrant {what}: status {c.status} unchanged for {self.STALL_S} s with no optimizer running: {cur}"
+                )
+            if time.time() - t0 > RUN_CAP_S:
+                raise RuntimeError(f"qdrant {what}: not green after {RUN_CAP_S} s: {cur}")
+            time.sleep(1.0)
+
+    def _trigger_optimizers(self):
+        """Qdrant restarts with its pending optimizations paused (status `grey`, `GET /collections/c/optimizations` shows one queued and none running) and
+        starts them again on any update operation: an update of the collection with an empty `optimizers_config`
+        (https://qdrant.tech/documentation/concepts/collections/, "Collection statuses")."""
+        from qdrant_client import models as qm
+
+        self.cl.update_collection(self.COLLECTION, optimizers_config=qm.OptimizersConfigDiff())
+
+    def settle_before_restart(self):
+        """Bring the collection to a state that survives a restart, shown by the state and not by a wait.
+
+        A collection stopped soon after its last write restarts into a replayed log (the write-ahead log is flushed every `flush_interval_sec` and not at
+        SIGTERM): extra segments, the optimizer paused (`grey`), HNSW over part of the points (recall of one index 0.99 before and 0.83 after on 10,000
+        vectors with 4 CPUs, 0.45 on the CI runner of humemai/mmdbbench#810). So: restart, start the optimizer if the collection is not green, wait for
+        green, and repeat until one restart comes back green at once with the segments it had before that stop. At most `SETTLE_ROUNDS` rounds, then an
+        error with the states seen. This reads the whole store, which is why it runs before the cache drop; its rounds and time go on the row
+        (`restart_settle_rounds`, `restart_settle_s`) and are not query time."""
+        t0 = time.perf_counter()
+        state = self._key(self._wait_green("after the build"))
+        seen = [("build", "green", state)]
+        flush = float(self.cl.get_collection(self.COLLECTION).config.optimizer_config.flush_interval_sec)
+        for rnd in range(1, self.SETTLE_ROUNDS + 1):
+            time.sleep(
+                flush * 2 ** (rnd - 1) + 1.0
+            )  # Qdrant flushes its log every `flush_interval_sec` and not at SIGTERM; a longer wait each round, and the check below is on the state
+            self._stop_container()
+            self._start_again()
+            first = str(self.cl.get_collection(self.COLLECTION).status)
+            if first.lower().endswith("green"):
+                now = self._key(self._wait_green("after a restart"))
+            else:
+                self._trigger_optimizers()
+                now = self._key(self._wait_green("after the optimizers were started"))
+            seen.append((rnd, first, now))
+            if first.lower().endswith("green") and now == state:
+                self.settled_state = now
+                self.extra["restart_settle_rounds"] = rnd
+                self.extra["restart_settle_seen"] = repr(seen)[:300]
+                self.extra["restart_settle_s"] = time.perf_counter() - t0
+                return
+            state = now
+        raise RuntimeError(
+            f"qdrant: no restart came back green with the segments it had before the stop in {self.SETTLE_ROUNDS} rounds; (round, first status, (points, indexed, segments)): {seen}"
+        )
+
+    def check_after_restart(self):
+        """The measured restart must come back as the settled one: green at once (no optimizer is started, it would read the store warm) and the same segments."""
+        c = self._wait_green("after the measured restart")
+        if self._key(c) != self.settled_state:
             raise RuntimeError(
-                f"qdrant is not in the state of the build after the restart: (points, indexed, segments) {now}, {self.before_state} before the stop"
+                f"qdrant: (points, indexed, segments) {self._key(c)} after the measured restart, {self.settled_state} settled"
             )
 
     def _green(self, qm):

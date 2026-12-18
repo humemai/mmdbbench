@@ -57,9 +57,11 @@ def test_arms_the_next_pass_drops_are_not_wired():
     assert not engines.ENGINES["redis"].RESTARTABLE and not engines.ENGINES["mongodb"].RESTARTABLE
 
 
-def test_qdrant_waits_one_flush_interval_before_the_stop_and_checks_the_state_after():
-    """Qdrant does not flush its log at SIGTERM: a stop within the flush interval of the last write restarts into a replayed, half-indexed collection (humemai/mmdbbench#810)."""
+def test_qdrant_settles_by_state_before_the_measured_restart():
+    """Qdrant restarts into a paused optimizer (status grey) when its log was not flushed (humemai/mmdbbench#810): the settle rounds run before the cache drop and the check after it starts nothing."""
     from vector_lane import engines
 
-    assert "before_stop" in vars(engines.Qdrant) and "settle_after_restart" in vars(engines.Qdrant)
-    assert engines.ServedEngine.before_stop is not engines.Qdrant.before_stop
+    for name in ("settle_before_restart", "check_after_restart", "_trigger_optimizers", "_wait_green"):
+        assert name in vars(engines.Qdrant)
+    assert engines.ServedEngine.settle_before_restart is not engines.Qdrant.settle_before_restart
+    assert engines.Qdrant.SETTLE_ROUNDS == 3 and engines.Qdrant.STALL_S == 60

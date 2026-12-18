@@ -7,7 +7,7 @@ The graph: `CREATE NODE TABLE Person(id INT64, first_name STRING, city INT64, PR
 `HAS_TAG(FROM Message TO Tag)`, the declaration of the library (docs/mapping.md of HumemDB), which makes the tables. Nothing else is declared: HumemDB makes its own traversal indexes from the schema (humemai/humemdb#510).
 The load is `executemany` INSERT (one transaction per call; the library has no bulk loader) into those tables, then `ANALYZE`, which a user can run too. The nine texts are `graph_engine_bolt.CYPHER`, unchanged.
 G03 is the same text; a rewrite that computes the distance in the client is not used. A statement that the pinned release refuses (`humemdb.NotSupportedError`) is a `NotImplementedError` with the library's own message, so
-the cell ends `cannot express` with that text, and a later release that accepts the statement fills the cell by a pin change, with no change here. On 0.3.0 G02 and G03 are refused (`read.named_path`, and `read.shortest_path`
+the cell ends `cannot express` with that text, and a later release that accepts the statement fills the cell by a pin change, with no change here. Since 0.4.0 all nine are answered; 0.3.0 refused G02 and G03 (`read.named_path`, and `read.shortest_path`
 for `shortestPath`).
 """
 

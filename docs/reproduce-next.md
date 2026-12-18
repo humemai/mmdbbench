@@ -674,7 +674,7 @@ The harness of the key-value lane (YCSB 0.17.0 workloads A to F, section 3.9 of 
 YCSB 0.17.0 has no seed, so the harness generates the request stream of each workload once by the rules of the 0.17.0 sources, writes it as a trace file with a SHA-256, and every engine replays that file. The values follow the `dataintegrity=true` template of YCSB, and every read, scan and the final table are checked against it outside the clock. There are no data files to download. The client counts are a placeholder parameter until the registration freezes them.
 
 ```bash
-KV="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with redis==8.2.1 --with humemdb==0.3.0 --with requests --with arcadedb==26.11.1.post4 python -I experiments/key_value_lane/key_value_cli.py"
+KV="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with redis==8.2.1 --with humemdb==0.4.0 --with requests --with arcadedb==26.11.1.post4 python -I experiments/key_value_lane/key_value_cli.py"
 ROOT=$HOME/bench-data/key_value_lane-inputs W=$HOME/bench-data/key_value_lane-study
 $KV make-inputs --data-root $ROOT --profile small          # the six trace files and inputs.json
 $KV check-data --data-root $ROOT --work $W

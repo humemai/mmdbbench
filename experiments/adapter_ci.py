@@ -67,7 +67,6 @@ LANES = {
         "registry": "key_value_engines",
         "deps": [
             "duckdb==2.0.1",
-            "arcadedb==26.12.1",  # KVArcadeEmbedded (verified by hand: the class has no job of its own yet)
             "redis==8.2.0",
             "requests",
             "psycopg[binary]==3.3.9",

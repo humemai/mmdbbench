@@ -38,6 +38,7 @@ import glob
 import math
 import os
 import random
+import signal
 import subprocess
 import time
 
@@ -169,11 +170,25 @@ def split_by_peak(cells, peaks_mb, cfg):
     return queued, solo_only
 
 
+STOP = {"requested": False}
+
+
+def install_stop_handler():
+    """SIGTERM (a stop of the host job) sets STOP, so `cgroup_prefix` starts no new cell and the queue ends its running cells; returns the previous handler.
+    Only in the main thread; elsewhere a no-op."""
+    try:
+        return signal.signal(signal.SIGTERM, lambda signum, frame: STOP.update(requested=True))
+    except ValueError:
+        return None
+
+
 def cgroup_prefix(limit_mb, name, cpus=None):
     """The command prefix that puts a run in its own cgroup scope with a hard memory limit (user scope, no swap) and, given the cell's `cpus`, a CPU
     quota of that many cores (`CPUQuota`): the pin places the cell, the quota is the signal engines read to size their pools (DuckDB, the JVM and Go
     runtimes read the cgroup quota; `taskset` alone is invisible to some, FAIRNESS F6, mmdbbench#754)."""
     quota = ["-p", f"CPUQuota={hostjob.cores_of(cpus) * 100}%"] if cpus else []
+    if STOP["requested"]:
+        raise SystemExit(128 + signal.SIGTERM)  # the driver was told to stop: no new cell starts
     return [
         "systemd-run",
         "--user",
@@ -186,6 +201,7 @@ def cgroup_prefix(limit_mb, name, cpus=None):
         "-p",
         "MemorySwapMax=0",
         *quota,
+        *hostjob.scope_job_properties(),  # under a host job the scope ends with the job's unit (a stop of the job must not leave cells running)
     ]
 
 
@@ -696,7 +712,14 @@ def run_queue(
 
     dropped_extra = []
     finished = []
+    previous_handler = install_stop_handler()
     while True:
+        if STOP["requested"]:
+            # the host job is being stopped: no new run, end the running ones (their scopes also end with the job's unit), and leave without a result
+            for _, proc, _ in running.values():
+                proc.kill()
+            log(f"queue: stop requested, {len(running)} run(s) ended, {len(pending)} never started")
+            raise SystemExit(128 + signal.SIGTERM)
         t = clock()
         for w in [w for w, (_, p, _) in running.items() if p.poll() is not None]:
             finished.append(running.pop(w))
@@ -749,6 +772,8 @@ def run_queue(
         if not running:
             break  # complete, or nothing left that could start (the queue is used up)
         sleep(poll_s)
+    if previous_handler is not None:
+        signal.signal(signal.SIGTERM, previous_handler)
     dropped = [j["job"] for j in pending] + dropped_extra
     short = {c: n - valid[c] for c, n in needed.items() if valid[c] < n}
     return {

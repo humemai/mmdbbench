@@ -100,6 +100,39 @@ def test_cgroup_prefix():
     assert "--collect" in p  # a stopped or failed run leaves no failed unit behind (#603)
 
 
+def test_cgroup_prefix_binds_the_scope_to_the_host_job_unit(monkeypatch):
+    monkeypatch.delenv("HUMEMOPS_JOB", raising=False)
+    assert not any("BindsTo" in a for a in sq.cgroup_prefix(2048, "u1", "0-1"))  # by hand: as before
+    monkeypatch.setenv("HUMEMOPS_JOB", "humem-job-x.service")
+    p = sq.cgroup_prefix(2048, "u1", "0-1")
+    assert "BindsTo=humem-job-x.service" in p and "After=humem-job-x.service" in p
+    assert p[p.index("BindsTo=humem-job-x.service") - 1] == "-p" and p[p.index("After=humem-job-x.service") - 1] == "-p"
+
+
+def test_stop_request_starts_no_new_cell_and_ends_running_ones(monkeypatch):
+    c = cfg(n=2)
+    q = sq.build_queue(CELLS[:4], 2, needed=3, seed=1, tries=5)
+    peaks = {x: 100 for x in CELLS[:4]}
+    clk = Clock()
+    started, procs = [], []
+
+    def start(job, cpus, need):
+        started.append(job["job"])
+        procs.append(FakeProc(clk, 100.0))
+        return procs[-1]
+
+    def sleep(s):
+        clk.sleep(s)
+        sq.STOP["requested"] = True  # what the SIGTERM handler sets
+
+    monkeypatch.setitem(sq.STOP, "requested", False)
+    with pytest.raises(SystemExit) as e:
+        sq.run_queue(c, q, peaks, start, lambda *a: None, clock=clk.now, sleep=sleep, poll_s=0.01, log=lambda *_: None)
+    assert e.value.code == 143 and len(started) == 2 and all(p.killed for p in procs)
+    with pytest.raises(SystemExit):
+        sq.cgroup_prefix(1024, "late")  # no cell scope is built after the stop
+
+
 # ---------------------------------------------------------------- the queue
 
 

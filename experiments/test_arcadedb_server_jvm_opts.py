@@ -48,6 +48,21 @@ def test_the_image_collector_default_is_cleared():
         keys = {id(k) for d in dicts for k in d.keys}
         args = [t for n, t in _strings(tree) if id(n) not in keys and t.startswith("ARCADEDB_OPTS_GC")]
         envs = [v for d in dicts for k, v in zip(d.keys, d.values) if _text(k) == "ARCADEDB_OPTS_GC"]
-        assert args or envs, f"{f}: ARCADEDB_OPTS_GC is not set"
+        # the four ArcadeDB versions share one definition of the JVM image's flags (`arcadedb_build.env_args`); a file either sets the variable itself or takes it from there
+        shared = any(
+            isinstance(n, ast.Attribute) and n.attr == "env_args" or isinstance(n, ast.Name) and n.id == "env_args"
+            for n in ast.walk(tree)
+        )
+        assert args or envs or shared, f"{f}: ARCADEDB_OPTS_GC is not set"
         assert all(a == "ARCADEDB_OPTS_GC=" for a in args), f"{f}: collector argument {args}"
         assert all(_text(v) == "" for v in envs), f"{f}: collector env value"
+
+
+def test_the_shared_definition_clears_the_collector_on_the_jvm_image():
+    """The one place the shared flags come from: the JVM image gets the empty collector option and the same JAVA_OPTS, the native image (no JAVA_OPTS) none of them."""
+    import arcadedb_build as ab
+
+    assert ab.env_args("jvm", "-Xmx512m") == ["-e", "JAVA_OPTS=-Xmx512m", "-e", "ARCADEDB_OPTS_GC="]
+    assert ab.env_args("native", "-Xmx512m") == []
+    tree = ast.parse((HERE / "arcadedb_build.py").read_text())
+    assert "ARCADEDB_OPTS_GC=" in [t for _, t in _strings(tree)]

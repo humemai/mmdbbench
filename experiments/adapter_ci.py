@@ -320,6 +320,10 @@ def build_matrix(changed=None, only_lanes=None, only_backends=None):
                     build = ("", "")
                 if build[0]:
                     pull = ""
+                cls = registry(lane).get(name)
+                if pull and getattr(cls, "ARCADEDB_BUILD", "") == "native":
+                    # every ArcadeDB server version copies and sizes its volume in the JVM image: the job pulls it too
+                    pull = f"{pull} {arcadedb_build.image('jvm')}"
             jobs.append(
                 {
                     "lane": lane,
@@ -901,6 +905,15 @@ def run_job(lane, backends, work, expected, cpus, mem_gb):
     os.makedirs(work, exist_ok=True)
     study = os.path.join(work, "study")
     failures, summary = [], []
+    for b in backends:
+        # a served ArcadeDB class whose image (or the JVM image its volume copy needs) is not on the host skips its load with exit 0: the job fails here, with the reason
+        cls = registry(lane).get(b)
+        if getattr(cls, "ARCADEDB_BUILD", "") and getattr(cls, "IMAGE", ""):
+            why = arcadedb_build.images_reason(cls.IMAGE)
+            if why:
+                failures.append(f"{b}: {why}")
+    if failures:
+        return finish(lane, backends, summary, failures, expected)
     for st in steps:
         if uv(deps, script, st):
             failures.append(f"step {st[0]} failed")

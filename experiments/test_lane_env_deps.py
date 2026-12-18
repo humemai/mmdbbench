@@ -39,8 +39,11 @@ def lane_ids():
 def declared(script):
     line = re.search(r"^cli\(\) \{ uv run (.*?) python ", script, re.M).group(1)
     toks = shlex.split(line)
+    # a requirement may be `${VAR:-pkg==x}`: the default is the package the line installs when the variable is not set
     have = {
-        re.split(r"[=<>\[]", toks[i + 1])[0].lower().replace("_", "-") for i, t in enumerate(toks[:-1]) if t == "--with"
+        re.split(r"[=<>\[]", re.sub(r"^\$\{\w+:-", "", toks[i + 1]))[0].lower().replace("_", "-")
+        for i, t in enumerate(toks[:-1])
+        if t == "--with"
     }
     return have.union(*(IMPLIED.get(h, set()) for h in have))
 
@@ -151,6 +154,14 @@ def test_run_ab_declares_the_clients_of_its_default_engines(lane):
     assert not missing(lane), f"{lane}: run_ab.sh cli() lacks --with for {sorted(missing(lane))}"
 
 
+# wheels that share one import name, so one environment holds one of them (`run_ab.sh` names which through a variable and runs the other row set in a pass of its own)
+EXCLUSIVE = {"arcadedb", "arcadedb-jvm"}
+
+
+def d_name(d):
+    return re.split(r"[=<>\[]", d)[0].lower().replace("_", "-")
+
+
 def missing_extra(lane):
     """The `EXTRA_DEPS` packages (an in-process engine's own wheel, such as `arcadedb-jvm`) of the lane's default engines that the `cli()` line does not declare: the load and qualify phases
     open these engines in that environment, and an import made inside a method (`import _arcadedb_import`) is out of reach of the source scan above."""
@@ -164,6 +175,9 @@ def missing_extra(lane):
         if b in engines
         for d in getattr(engines[b], "EXTRA_DEPS", [])
         if re.split(r"[=<>\[]", d)[0].lower().replace("_", "-") not in have
+        and not (
+            d_name(d) in EXCLUSIVE and have & EXCLUSIVE
+        )  # one wheel of the group is in the line: the other runs in a pass of its own
     }
 
 

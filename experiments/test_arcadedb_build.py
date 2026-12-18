@@ -68,7 +68,10 @@ def test_the_matrix_selects_the_four_versions_on_their_own():
     four = {(j["lane"], j["name"]) for j in jobs if j["name"] in ab.names(j["lane"], "four")}
     assert len(four) == 28  # seven lanes, four versions
     server_native = [j for j in jobs if j["name"] == ab.VERSIONS[j["lane"]][("server", "native")]]
-    assert len(server_native) == 7 and all(j["pull_image"] == ab.image("native") for j in server_native)
+    # the native server job pulls the JVM image too (the volume copy and the size check run in it), except the vector lane, which copies no volume
+    both = f"{ab.image('native')} {ab.image('jvm')}"
+    assert len(server_native) == 7
+    assert all(j["pull_image"] == (ab.image("native") if j["lane"] == "vector" else both) for j in server_native)
 
 
 def test_a_password_never_reaches_the_dropped_flags_and_only_xx_flags_do():
@@ -107,3 +110,10 @@ def test_the_availability_check_names_the_jvm_image_the_copy_needs(monkeypatch):
     assert ab.images_reason(ab.image("native")) is None
     present.discard(ab.image("native"))
     assert ab.image("native") in ab.images_reason(ab.image("native"))
+
+
+def test_a_job_whose_image_is_missing_fails_at_the_start_with_the_reason(monkeypatch, tmp_path):
+    """The load of a served class skips with exit 0 when its image is absent; the job names the reason before the first step instead of failing three steps later."""
+    monkeypatch.setattr(ab, "images_reason", lambda ref: f"the image {ref} is not present")
+    monkeypatch.setattr(ci, "uv", lambda *a, **k: pytest.fail("a step ran although the image is missing"))
+    assert ci.run_job("key_value", ["arcadedb_server_native"], str(tmp_path), False, "0", 3) != 0

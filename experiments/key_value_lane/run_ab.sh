@@ -19,7 +19,7 @@ BACKENDS=${KV_BACKENDS:-sqlite,humemdb,redis,arcadedb,arcadedb_jvm,arcadedb_serv
 REAL=${KV_REAL:-sqlite,humemdb,redis,arcadedb,arcadedb_jvm,arcadedb_server}
 # The timed design (amendment of 2026-12-18, #788): workloads A, C and E at 1 and 8 clients. KV_WORKLOADS and KV_CLIENTS name any other set (A to F, 32 clients).
 CLIENTS=${KV_CLIENTS:-1,8}
-WORKLOADS=${KV_WORKLOADS:-A,C,E}
+WORKLOADS=${KV_WORKLOADS:-${KV_ONLY:-A,C,E}}
 # ArcadeDB: `arcadedb` (native) and `arcadedb-jvm` share the import name, so one environment holds one of them: KV_ARCADE_PACKAGE names it, and the other row set runs in a pass of its own
 cli() { uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with redis==8.2.1 --with humemdb==0.4.0 --with requests --with "${KV_ARCADE_PACKAGE:-arcadedb==26.12.1}" --with 'psycopg[binary]==3.3.10' --with pymongo==4.20.3 --with python-arango==8.3.8 --with crate==2.4.0 --with 'surrealdb[embedded]==3.0.0' python -I "$CLI" "$@"; }
 COMMON=(--data-root "$KV_DATA" --work "$KV_WORK" --mem-gb "${KV_MEM_GB:-24}" --cpus "$CPUS" --clients "$CLIENTS" --workloads "$WORKLOADS")

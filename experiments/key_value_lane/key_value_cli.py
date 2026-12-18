@@ -77,7 +77,11 @@ def make_engine(name, a, durability=None):
 
 
 def workloads_of(a):
-    return tuple(x for x in str(getattr(a, "workloads", "")).split(",") if x) or kc.TIMED_WORKLOADS
+    given = tuple(x for x in str(getattr(a, "workloads", "")).split(",") if x)
+    if given:
+        return given
+    # `--only` names a workload by letter, so it selects from all six; with neither option the timed design is the default
+    return tuple(data.RUN_ORDER) if getattr(a, "only", "") else kc.TIMED_WORKLOADS
 
 
 def clients_of(a):
@@ -740,6 +744,9 @@ def parser():
     s.add_argument("--margin-mb", type=int, default=None)
     s.add_argument("--mem-gb", type=int, default=2)
     s.add_argument("--clients", default="1,4")
+    s.add_argument(
+        "--workloads", default="", help="comma list of workload letters (default: A, C and E, or all six with --only)"
+    )
     client_mode_arg(s)
     s.add_argument("--only", default="", help="comma list of workload letters to keep")
     s.add_argument("--parallel", action="store_true")

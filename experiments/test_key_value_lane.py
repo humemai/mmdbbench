@@ -511,6 +511,13 @@ def test_data_defaults_match_the_design():
     )
 
 
+def test_only_selects_from_all_six_workloads_and_workloads_overrides():
+    ns = argparse.Namespace
+    assert key_value_cli.workloads_of(ns(only="", workloads="")) == kc.TIMED_WORKLOADS
+    assert key_value_cli.workloads_of(ns(only="B", workloads="")) == tuple(data.RUN_ORDER)
+    assert key_value_cli.workloads_of(ns(only="", workloads="B,F")) == ("B", "F")
+
+
 def test_cell_list_classes():
     cells = kc.cell_list(
         ["sqlite"], "s", (1, 8, 32), data.RUN_ORDER

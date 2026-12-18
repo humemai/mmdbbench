@@ -31,6 +31,9 @@ class Spec:
     n_queries: int
     size: str  # small or large
     hdf5: str = ""
+    timed: bool = (
+        True  # False: not in the scheduled design (wiki768, #800: inner product is not offered by every database)
+    )
 
 
 SPECS = {
@@ -48,7 +51,8 @@ SPECS = {
             "wiki-cohere-768/wikipedia-1M",
             1_000_000,
             5000,
-            "retired",  # not in the timed design of the next pass (#800): inner product is not offered by every database; the published 26.12 rows keep it
+            "small",
+            timed=False,  # kept for the published 26.12 rows and by name, not scheduled (#800)
         ),
         Spec(
             "caselaw1536",

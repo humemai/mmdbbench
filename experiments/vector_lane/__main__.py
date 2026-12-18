@@ -629,6 +629,10 @@ def cmd_make_smoke_data(a):
             import h5py
 
             path = os.path.join(a.data_root, spec.hdf5)
+            if os.path.exists(path):  # a real published file may sit in this root: never truncate it
+                raise SystemExit(
+                    f"{path} exists: make-smoke-data writes only into an empty directory, it will not overwrite a dataset"
+                )
             os.makedirs(os.path.dirname(path), exist_ok=True)
 
             def pick(n):

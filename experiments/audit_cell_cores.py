@@ -291,10 +291,23 @@ class Surreal(Served):
 
 
 class Mongo(Served):
+    """MongoDB as the table, graph, text-search and time-series lanes start it: one member of the replica set `rs0` (docs/decisions.md), so the thread counts
+    come from the deployment the cells run (#761)."""
+
+    REPLICA_SET = "rs0"
+
     def ready(self, c):
         return "1" in dx(c, "mongosh", "--quiet", "--eval", "1").stdout
 
+    def initiate(self):
+        """The mongosh script that initiates the one-member set and waits until the member is primary."""
+        return (
+            f'rs.initiate({{_id: "{self.REPLICA_SET}", members: [{{_id: 0, host: "127.0.0.1:27017"}}]}});'
+            "while (!db.hello().isWritablePrimary) { sleep(200); }"
+        )
+
     def load(self, c):
+        dx(c, "mongosh", "--quiet", "--eval", self.initiate(), timeout=120)
         dx(
             c,
             "mongosh",
@@ -528,7 +541,7 @@ def served_specs(cpus):
             "default",
             PINS["mongodb"],
             27017,
-            cmd=["mongod", "--bind_ip_all", "--nounixsocket", "--wiredTigerCacheSizeGB", "1"],
+            cmd=["mongod", "--replSet", "rs0", "--bind_ip_all", "--nounixsocket", "--wiredTigerCacheSizeGB", "1"],
         ),
         Quest("questdb", "default", PINS["questdb"], 9000, env=["-e", "QDB_TELEMETRY_ENABLED=false"]),
         Arango(

@@ -458,7 +458,7 @@ Evidence: `measured` for the recency and the breadth of reads (Gorilla, Monarch)
 
 The generator cannot produce three query types for CrateDB: `cpu-max-all-1`, `cpu-max-all-8` and `high-cpu-all` (the generator exits with an error). For that engine they are `cannot`, and the cell says so.
 
-**Who runs what.** The roster is in [6.1](#61-roster-per-lane). Engines with a time-series type run it (ArcadeDB's native type and TimescaleDB), and the other engines (ArangoDB, HumemDB, SQLite, SurrealDB) run a plain table or collection with an index on host and time, so the table shows what the type buys over the engine it extends. The cell names the form. **Cannot run.** A query with no form in an engine's language is `cannot express`; a query over the cap is `>cap`.
+**Who runs what.** The roster is in [6.1](#61-roster-per-lane). Engines with a time-series type run it (ArcadeDB's native type and TimescaleDB), and the other engines (ArangoDB, HumemDB, SQLite, SurrealDB) run a plain table or collection with an index on host and time, so the table shows what a native type buys over a plain table in the other listed databases (plain PostgreSQL, the engine TimescaleDB extends, is not on the time-series list of #788). The cell names the form. **Cannot run.** A query with no form in an engine's language is `cannot express`; a query over the cap is `>cap`.
 
 ### 3.9 Key-value lane
 

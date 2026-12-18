@@ -152,17 +152,17 @@ def test_sqlite_vec1_expresses_l2_and_tiervec_is_an_extension_point():
     with pytest.raises(engines.NotInstalled):
         engines.Tiervec(engines.Config(8, "l2", 1)).open()
     assert "tiervec" not in engines.SCHEDULED and set(engines.SCHEDULED) <= set(engines.ENGINES)
-    assert (
-        set(engines.SCHEDULED) <= set(cli.ARM_DEPS) and len(engines.SCHEDULED) == 6
-    )  # the arms of #788 are in ARM_DEPS before the schedule
+    assert set(engines.SCHEDULED) <= set(cli.ARM_DEPS) and len(engines.SCHEDULED) == 11  # the 11 arms of #788
     assert not {"sqlite_vec", "duckdb_vss", "redis", "mongodb", "ladybugdb"} & (
         set(engines.ENGINES) | set(cli.ARM_DEPS)
     )  # left the next pass (#803)
-    SERVER_ARMS = {
+    assert {
         "arcadedb_server",
         "arcadedb_server_native",
-    }  # selectable, not scheduled in the registered pass (humemai/mmdbbench#788)
-    assert SERVER_ARMS <= set(engines.ENGINES) and not SERVER_ARMS & set(engines.SCHEDULED)
+        "surrealdb",
+        "surrealdb_server",
+        "humemdb",
+    } <= set(engines.SCHEDULED)  # joined by the amendment of 2026-12-18 (humemai/mmdbbench#788)
 
 
 def test_pgvector_image_is_the_pinned_digest_of_the_repository_pin():
@@ -400,6 +400,11 @@ def test_every_scheduled_arm_names_its_row_in_design_6_6():
         "pgvector": "postgresql",
         "qdrant": "qdrant",
         "arangodb": "arangodb",
+        "arcadedb_server": "arcadedb",
+        "arcadedb_server_native": "arcadedb",
+        "surrealdb": "surrealdb_embedded",
+        "surrealdb_server": "surrealdb_served",
+        "humemdb": "humemdb",
     }
     assert (
         all(engines.ENGINES[a].DESIGN_ROW in bc.ROWS for a in engines.SCHEDULED) and engines.Tiervec.DESIGN_ROW is None

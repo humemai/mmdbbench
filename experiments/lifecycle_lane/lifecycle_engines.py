@@ -8,7 +8,7 @@ SIGKILL of the process that holds it. One class is one engine: records, the two 
   rows()               every stored row (id, version, attributes, vector or None), in id order
   integrity()          the engine's native check (INV7), else a full scan that counts rows and index entries
 
-Engines that run here: sqlite (the stock `sqlite3`; records and attributes, the vector part is `does not apply` without sqlite-vec) and duckdb (when installed).
+Engines that run here: sqlite (the stock `sqlite3`; records and attributes, the vector part is `does not apply` without sqlite-vec).
 A served engine (postgresql) is a `ServedLife`: the harness starts its container (`lifecycle_served.py`), the worker holds the client, and the fault is `docker kill --signal KILL`
 of the container followed by `docker start` of the same container on the same bind-mounted data directory.
 `DOUBLES` are test doubles with deliberate faults, named `double-*`: they exist so that the tests can show that the oracle catches a lost acknowledged write, a gap, a torn

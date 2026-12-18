@@ -54,11 +54,11 @@ def test_the_small_size_cells_leave_out_what_the_engine_cannot_express_and_the_l
     assert not any(x.endswith("/deep96") for x in c) and not any(x.startswith("tiervec") for x in c)
     assert "pgvector/sift1m" in c and "arcadedb_native/caselaw1536" in c and "arcadedb_jvm/caselaw1536" in c
     assert (
-        len(c) == 6 * 2
-    )  # six arms by two datasets (sqlite_vec, duckdb_vss, redis, mongodb and ladybugdb left the next pass, #803); every arm offers L2 and cosine
+        len(c) == 11 * 2
+    )  # eleven arms by two datasets (sqlite_vec, duckdb_vss, redis, mongodb and ladybugdb left the next pass, #803; the five arms of #788 joined); every arm offers L2 and cosine
     assert not any(x.split("/")[0] in {"sqlite_vec", "duckdb_vss", "redis", "mongodb", "ladybugdb"} for x in c)
     s = schedule.build_schedule(c)
-    assert schedule.check_schedule(s) and len(schedule.queue_cells(s)) == 13
+    assert schedule.check_schedule(s) and len(schedule.queue_cells(s)) == 23
 
 
 def test_the_schedule_carries_the_run_rule_and_needed_5_has_none():

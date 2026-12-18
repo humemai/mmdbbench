@@ -898,17 +898,6 @@ def test_a_double_is_refused_without_the_flag_and_flagged_when_run(study, lanes)
     )
 
 
-@pytest.mark.skipif(importlib.util.find_spec("duckdb") is None, reason="duckdb is not installed here")
-def test_duckdb_runs_and_is_flagged_stricter(study, lanes):
-    row = run_cell(study, "duckdb", "growth", "strict")
-    assert (
-        row["outcome"] == "answered"
-        and row["class_flag"] == "stricter"
-        and row["steps"][4]["maintain"]["form"].startswith("CHECKPOINT")
-    )
-    assert run_cell(study, "duckdb", "kill", "strict")["failures"] == []
-
-
 def test_page_cache_helpers_run_on_a_real_file(tmp_path):
     (tmp_path / "f").write_bytes(os.urandom(1 << 16))
     f = lc.pagecache.resident_fraction(
@@ -1522,12 +1511,6 @@ def test_bounded_cells_set_and_read_back_the_class_and_carry_the_window(study, l
     assert k["window_within_1s"] == "not applicable" and k["outcome"] == "answered"
     assert run_cell(study, "lancedb", "kill", "strict")["outcome"] == "class unreachable"
     assert [c["durability_class"] for c in lc.cell_list(["duckdb"], "s") if c["workload"] == "kill"] == ["bounded"]
-
-
-def test_duckdb_has_only_the_bounded_cell_and_is_flagged_stricter(study, lanes):
-    pytest.importorskip("duckdb")
-    d = run_cell(study, "duckdb", "kill", "bounded")
-    assert d["class_flag"] == "stricter" and d["window_within_1s"] == "not applicable" and d["failures"] == []
 
 
 def test_kill_classes_command_and_the_script(capsys):

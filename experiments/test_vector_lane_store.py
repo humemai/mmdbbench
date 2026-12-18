@@ -249,6 +249,11 @@ def test_every_scheduled_engine_declares_its_copy_or_why_it_has_none():
         "pgvector": None,
         "qdrant": None,
         "arangodb": None,
+        "arcadedb_server": None,
+        "arcadedb_server_native": None,
+        "surrealdb": "directory",
+        "surrealdb_server": None,
+        "humemdb": "file",
     }
     assert "volume" in engines.PgVector.COPY_NOTE and "one claim" in engines.PgVector.COPY_NOTE
 

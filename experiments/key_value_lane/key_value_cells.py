@@ -36,7 +36,11 @@ SCALE = "ycsb_small"
 
 # The client counts of the registration. PLACEHOLDER: the design leaves them open (8.2, question 2) and the numbers here are not registered. They are a
 # parameter of every command (`--clients`), never a constant of a cell.
-CLIENT_COUNTS = (1, 8, 32)
+# Amendment of 2026-12-18 (#788): the timed design runs the workloads A, C and E at 1 and 8 clients. All six workloads and every client count stay available
+# (`--workloads`, `--clients`); only these defaults changed. `ALL_CLIENT_COUNTS` are the counts of the 26.12 pass.
+ALL_CLIENT_COUNTS = (1, 8, 32)
+CLIENT_COUNTS = (1, 8)
+TIMED_WORKLOADS = ("A", "C", "E")
 # What a run checks after the clock has stopped. A record costs about 150 microseconds to check in pure Python, so the checks that YCSB does not do at all are
 # bounded: YCSB's `verifyRow` covers every read and every read-modify-write (all of them are kept and checked here, `VERIFY_EVERY = 1`; the answers are held in
 # memory until the phase ends), but not scans. A scan result is checked for its keys (exactly, for one client) and for its first and last record in full.
@@ -116,12 +120,12 @@ def split_workload(name):
     return letter, int(c[: -len("clients")])
 
 
-def cell_list(backends, scale=SCALE, clients=CLIENT_COUNTS):
-    """Every cell of the study: the six workloads at every client count, the write ones in `bounded`, then the check cell `A@strict` at the smallest client count for every engine
+def cell_list(backends, scale=SCALE, clients=CLIENT_COUNTS, workloads=TIMED_WORKLOADS):
+    """Every cell of the study: the workloads (default A, C and E; any of the six by option) at every client count, the write ones in `bounded`, then the check cell `A@strict` at the smallest client count for every engine
     that has a strict setting of its own (an engine flagged `stricter` has the one cell)."""
     out = []
     for b in backends:
-        for w in data.RUN_ORDER:
+        for w in [x for x in data.RUN_ORDER if x in workloads]:
             for c in clients:
                 out.append(
                     {

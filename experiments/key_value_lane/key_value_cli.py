@@ -76,6 +76,10 @@ def make_engine(name, a, durability=None):
     )
 
 
+def workloads_of(a):
+    return tuple(x for x in str(getattr(a, "workloads", "")).split(",") if x) or kc.TIMED_WORKLOADS
+
+
 def clients_of(a):
     return tuple(int(x) for x in str(getattr(a, "clients", "")).split(",") if x) or kc.CLIENT_COUNTS
 
@@ -315,7 +319,7 @@ def study_cells(a):
         fp = p(a.work, f"forms_{b}.json")
         forms = read_json(fp) if os.path.exists(fp) else {}
         reason = ENGINES[b].unavailable_reason()
-        for c in kc.cell_list([b], kc.SCALE, clients_of(a)):
+        for c in kc.cell_list([b], kc.SCALE, clients_of(a), workloads_of(a)):
             letter = kc.split_workload(c["workload"])[0]
             if only and letter not in only:
                 continue
@@ -553,6 +557,7 @@ def cmd_smoke(a):
         rounds="",
         allow_problems=True,
         clients=a.clients,
+        workloads=getattr(a, "workloads", ""),
         durability=kd.DEFAULT_CLASS,
     )
     os.makedirs(sub.work)
@@ -607,6 +612,11 @@ def parser():
             "--clients",
             default=",".join(str(c) for c in kc.CLIENT_COUNTS),
             help="the client counts of the cells (the registered counts of PREREG section 5)",
+        )
+        sp.add_argument(
+            "--workloads",
+            default=",".join(kc.TIMED_WORKLOADS),
+            help="the workload letters of the cells (default: the timed design A, C and E; any of A to F is available)",
         )
         client_mode_arg(sp)
         if study:

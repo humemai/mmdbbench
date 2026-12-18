@@ -1397,6 +1397,8 @@ def test_run_ab_times_the_roster_and_checks_answers_with_two_engines():
         "arangodb",
         "arcadedb_embedded",
         "arcadedb_server",
+        "arcadedb_server_native",
+        "humemdb",
         "surrealdb_embedded",
         "surrealdb_server",
         "sqlite",

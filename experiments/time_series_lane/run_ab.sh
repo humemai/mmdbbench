@@ -16,11 +16,11 @@ TS_DATA=${TS_DATA:?TS_DATA is the data root}
 TS_WORK=${TS_WORK:?TS_WORK is the study folder}
 TS_RUN=${TS_RUN:?TS_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
-# the timed engines: the time series row of humemai/mmdbbench#788
-BACKENDS=${TS_BACKENDS:-sqlite,arangodb,arcadedb_embedded,arcadedb_server,surrealdb_embedded,surrealdb_server,timescaledb}
+# the timed engines: the time series row of humemai/mmdbbench#788, without arcadedb_embedded_native (its wheel cannot share an environment with arcadedb-jvm, #794)
+BACKENDS=${TS_BACKENDS:-sqlite,humemdb,arangodb,arcadedb_embedded,arcadedb_server,arcadedb_server_native,surrealdb_embedded,surrealdb_server,timescaledb}
 # the untimed answer check (`load`, `qualify`): two independent engines that must both give the expected answers; DuckDB is only here
 REAL=${TS_REAL:-sqlite,duckdb}
-cli() { uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with 'psycopg[binary]==3.3.10' --with python-arango==8.3.8 --with numpy --with pymongo==4.20.3 --with redis==8.2.1 --with requests --with 'surrealdb[embedded]==3.0.0' --with arcadedb-jvm==26.12.1 python -I "$CLI" "$@"; }
+cli() { uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with 'psycopg[binary]==3.3.10' --with python-arango==8.3.8 --with numpy --with pymongo==4.20.3 --with redis==8.2.1 --with requests --with humemdb==0.4.0 --with 'surrealdb[embedded]==3.0.0' --with arcadedb-jvm==26.12.1 python -I "$CLI" "$@"; }
 COMMON=(--data-root "$TS_DATA" --work "$TS_WORK" --mem-gb "${TS_MEM_GB:-24}" --cpus "$CPUS" --profile "${TS_PROFILE:-small}")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TS_RUN")
 mkdir -p "$TS_WORK"

@@ -272,6 +272,10 @@ class Drops:
     def note(self, what, info=None, error=None):
         self.events.append({"what": what, "info": info, "error": None if error is None else str(error)})
 
+    def not_applicable(self, why):
+        """An engine with no store file to drop (it fills a fresh server in memory): recorded, so the cell is not a silent `none`."""
+        self.note(f"not applicable: {why}", {"pages_before": 0, "pages_after": 0, "bytes": 0})
+
     def failed(self):
         return [e for e in self.events if e["error"] is not None]
 

@@ -692,6 +692,9 @@ class KVRedis(tl.Engine):
     def open(self, store, run_dir, writable):
         with open(os.path.join(store, "redis_spec.json")) as fh:
             self.spec = json.load(fh)
+        tl.pagecache.DROPS.not_applicable(
+            "a fresh server is filled in memory from the spec: no file of a loaded store is read"
+        )
         try:
             self._start()
             self.client = self._connect()

@@ -2523,6 +2523,9 @@ class TextNeo4j(TextMixin, tl.Engine):
             "/from/.",
             "/to/",
         )
+        tl.pagecache.DROPS.evict_volume(
+            "run volume", self.volume
+        )  # T6: the copy leaves the cache before the server starts on it
         self._start(self.volume)
 
     def close(self):

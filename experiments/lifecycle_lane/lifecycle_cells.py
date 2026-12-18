@@ -320,15 +320,16 @@ def measure_restart(h, ids, cfg, log=lambda *_: None):
         out.setdefault("stop_s", stop_s)
         verified = frac = None
         if mode == "cold":
+            refused = False
             if cfg.drop_cache:
                 try:
                     pagecache.evict(
                         h.store, verify=False
                     )  # the shared drop (per-file fsync, own files only); the residency below is the proof
                 except RuntimeError:
-                    pass  # a refused placement (tmpfs, overlay) leaves the files cached, and the residency read below says so
+                    refused = True  # a refused placement (tmpfs, overlay) or an unreadable file is never counted cold
             frac = pagecache.resident_fraction(h.store)
-            verified = None if frac is None else frac <= COLD_MAX_RESIDENT
+            verified = None if frac is None else (frac <= COLD_MAX_RESIDENT and not refused)
         t0 = time.perf_counter()
         info = h.spawn(False)
         open_s = time.perf_counter() - t0

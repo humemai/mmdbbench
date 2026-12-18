@@ -707,10 +707,6 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
 
     pagecache.DROPS.reset()
     try:
-        if cold_start and store and not writable and getattr(eng, "klass", "in-process") == "in-process":
-            pagecache.store_in_place(
-                store
-            )  # a read-only open reads the loaded store in place: it leaves the cache before the engine starts (T6)
         t0 = time.perf_counter()
         eng.open(store, run_dir, writable)
         row["open_s"] = time.perf_counter() - t0
@@ -730,12 +726,12 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
         )  # untimed, once: the driver completes it into the over-cap row if it has to end the run (#725)
         if not ok:
             row.update({"outcome": "not run", "error": f"settings read back differ: {bad}", "metrics": {}})
-        elif cold_start and pagecache.DROPS.failed():
-            # a repetition never reports a cold figure when the drop failed (T6)
+        elif cold_start and not pagecache.DROPS.ok():
+            # a repetition never reports a cold figure when the drop failed, or when the engine's open dropped nothing (T6)
             row.update(
                 {
                     "outcome": "cache drop failed",
-                    "error": row["cache_drop_error"],
+                    "error": row.get("cache_drop_error") or "the engine's open recorded no drop of its files",
                     "metrics": {},
                 }
             )

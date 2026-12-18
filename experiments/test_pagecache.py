@@ -128,8 +128,9 @@ def test_cold_fields_outcome():
 
 
 def _docker_ok():
-    r = subprocess.run(["docker", "image", "inspect", pagecache.HELPER_IMAGE], capture_output=True)
-    return r.returncode == 0
+    if shutil.which("docker") is None:
+        return False
+    return subprocess.run(["docker", "image", "inspect", pagecache.HELPER_IMAGE], capture_output=True).returncode == 0
 
 
 @pytest.mark.skipif(not _docker_ok(), reason="the helper image is not built here")
@@ -225,3 +226,10 @@ def test_envelope_runs_no_query_when_the_drop_failed(d):
     row, ran = _envelope(os.path.join(d, "run"), _FakeEngine(fn), store)
     assert not ran and row["outcome"] == "cache drop failed" and row["metrics"] == {}
     assert row["cache_drop_outcome"] == "drop failed" and "tmpfs" in row["error"]
+
+
+def test_envelope_refuses_a_cell_whose_engine_dropped_nothing(d):
+    store = os.path.join(d, "store")
+    os.makedirs(store)
+    row, ran = _envelope(os.path.join(d, "run"), _FakeEngine(lambda s, r: None), store)
+    assert not ran and row["outcome"] == "cache drop failed" and row["cache_drop_outcome"] == "none"

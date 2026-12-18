@@ -89,6 +89,9 @@ def clone_volumes(store_json, prefix):
         if r.returncode:
             remove_volumes(dst)
             raise RuntimeError(f"clone of {key} failed: " + r.stderr.strip()[:300])
+        tl.pagecache.DROPS.evict_volume(
+            f"run volume {key}", dst[key]
+        )  # T6: the copy leaves the cache before the server starts on it
     return dst
 
 

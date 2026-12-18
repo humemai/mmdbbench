@@ -372,51 +372,6 @@ class CmSQLite(CmBase, tl.SQLiteEngine):
 # ---------------------------------------------------------------- DuckDB
 
 
-class CmDuckDB(CmBase, tl.DuckDBEngine):
-    name = "duckdb"
-    FILE = "cross_model_lane.duckdb"
-    VTYPE = "FLOAT[]"
-    IP = "list_inner_product(v.v, ?::FLOAT[])"
-    BULK_PATH = "batched `executemany` INSERTs in one transaction (the lane's stand-in scale; the Appender and COPY are for the real size), indexes created after"
-    MODELS = {
-        "vector": "built in",
-        "graph": "none (the hop is a join on the edge table)",
-        "record": "table row",
-    }  # the list inner product is in core; no index on this arm: an exact scan
-
-    def qv(self, q):
-        return [float(x) for x in q]
-
-    def load(self, data_dir, store):
-        import duckdb
-
-        os.makedirs(store, exist_ok=True)
-        path = os.path.join(store, self.FILE)
-        for suffix in ("", ".wal"):
-            if os.path.exists(path + suffix):
-                os.remove(path + suffix)
-        rec, edges, vec = self.load_rows(data_dir)
-        self.duckdb = duckdb
-        self.cx = duckdb.connect(path, config=self.duckdb_config())
-        t0 = time.time()
-        for s in self.schema_ddl():
-            self.exec(s)
-        self.bulk_insert(rec, edges, vec)
-        for s in self.index_ddl():
-            self.exec(s)
-        self.exec("CHECKPOINT")
-        build = time.time() - t0
-        info = self.load_info(build, path)
-        self.close()
-        return info
-
-    def many(self, sql, rows):
-        self.cx.executemany(sql, [list(r) for r in rows])
-
-    def begin(self):
-        self.exec("BEGIN TRANSACTION")
-
-
 # ---------------------------------------------------------------- PostgreSQL with pgvector (a container)
 
 PGVECTOR_IMAGE = "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40"  # 0.8.7-pg19, the image of the vector lane
@@ -1814,8 +1769,8 @@ class CmSurrealEmbedded(CmSurreal):
 
 
 class CmBoltMixin:
-    """Neo4j and Memgraph in the cross-model lane, on the Bolt classes of the graph lanes (`graph_engine_bolt`: the pinned container by digest, the `neo4j` driver, the volume that
-    is stopped cleanly and copied for every run). The corpus in the engines' own graph model, openCypher over Bolt for both: `(:Paper {id, title, year, court, cites, views,
+    """Neo4j in the cross-model lane, on the Bolt classes of the graph lanes (`graph_engine_bolt`: the pinned container by digest, the `neo4j` driver, the volume that
+    is stopped cleanly and copied for every run). The corpus in the engine's own graph model, openCypher over Bolt: `(:Paper {id, title, year, court, cites, views,
     valid, embedding})` and `(:Paper)-[:CITES]->(:Paper)`, so a record and its vector are one write. A unique constraint on `id` and an index on `year` are created before the
     load (`UNWIND $rows` batches, the engines' client bulk path); the vector index is created after it, cosine over fp32, the engine's other index settings at their defaults,
     and read back. The vector step is the engine's documented procedure; the filtered cell (CM02) is the exact form (a `WHERE`, then a sort by the engine's cosine function).
@@ -2158,90 +2113,6 @@ class CmNeo4j(CmBoltMixin, gb.GraphNeo4j):
         return out
 
 
-class CmMemgraph(CmBoltMixin, gb.GraphMemgraph):
-    """Memgraph 3.14.0, served, IN_MEMORY_TRANSACTIONAL. Vector step: the documented vector index `CREATE VECTOR INDEX name ON :Paper(embedding) WITH CONFIG {"dimension", "capacity",
-    "metric": "cos"}` (fp32; the index takes no graph parameters, so they stay at the engine's defaults) searched with `CALL vector_search.search(index, k, vector)`; the capacity is the
-    node count plus 1,024 for the inserts of CM08. CM02 sorts by `vector_search.cosine_similarity`. CM04 runs as one statement, CM07 runs the procedure inside the transaction (both
-    tested in the smoke job). The class `bounded`: the WAL on and `--storage-wal-file-flush-every-n-tx=100000` set explicitly and read back from `SHOW CONFIG` (design 6.6); the check
-    cell at `strict`: the flush every transaction (`1`)."""
-
-    TOP = "CALL vector_search.search('paper_emb', 10, $q) YIELD node, distance"
-    RANK = "distance ASC"
-    CLASS_SETTINGS = {
-        bc.BOUNDED: {"storage_wal_enabled": "true", "storage_wal_file_flush_every_n_tx": "100000"},
-        bc.STRICT: {"storage_wal_enabled": "true", "storage_wal_file_flush_every_n_tx": "1"},
-    }
-    BULK_PATH = (
-        "`UNWIND $rows` batches of 1,000 over Bolt (the engine's client bulk path) after the unique constraint on `id` and the indexes on `id` and `year`; the vector index is "
-        "created after the load"
-    )
-    INDEXES = [
-        "Paper: unique constraint on id and an index on id, an index on year (the CM02 filter and the CM04 filter)",
-        "CITES: the engine's own edge lists (out and in)",
-        "Paper.embedding: vector index (HNSW), cosine, fp32, the engine's defaults for the graph parameters, built after the load",
-    ]
-
-    def server_flags(self):
-        flags = super().server_flags()
-        return flags + [
-            f"--storage-wal-file-flush-every-n-tx={self.CLASS_SETTINGS[self.durability]['storage_wal_file_flush_every_n_tx']}"
-        ]
-
-    FORMS = {"CM09": ["cm09", "cm09_remove_vector_first", "cm09_edges_then_node"]}
-
-    def cm09(self, b):
-        try:
-            return super().cm09(b)
-        except Exception as e:  # noqa: BLE001
-            print(f"memgraph CM09 probe: the plain DETACH DELETE failed: {type(e).__name__}: {e}"[:500], flush=True)
-            raise
-
-    def cm09_remove_vector_first(self, b):
-        """A rewrite, named: the property of the vector index is removed before the node is deleted, in the same transaction (the plain `DETACH DELETE` of the pinned version fails
-        on a node that is in the vector index: `Trying to get properties from a deleted object`)."""
-
-        def body(tx):
-            tx.run("MATCH (p:Paper {id: $id}) REMOVE p.embedding", id=b["id"]).consume()
-            tx.run("MATCH (p:Paper {id: $id}) DETACH DELETE p", id=b["id"]).consume()
-
-        self._txn(body)
-        print("memgraph CM09 probe: remove the vector property first, then DETACH DELETE: accepted", flush=True)
-        return {}
-
-    def cm09_edges_then_node(self, b):
-        """A rewrite, named: the relationships are deleted first, then the node, in the same transaction."""
-
-        def body(tx):
-            tx.run("MATCH (:Paper {id: $id})-[r:CITES]-(:Paper) DELETE r", id=b["id"]).consume()
-            tx.run("MATCH (p:Paper {id: $id}) DELETE p", id=b["id"]).consume()
-
-        self._txn(body)
-        print("memgraph CM09 probe: delete the relationships, then the node: accepted", flush=True)
-        return {}
-
-    def schema_ddl(self):
-        return [
-            "CREATE INDEX ON :Paper(id)",
-            "CREATE CONSTRAINT ON (p:Paper) ASSERT p.id IS UNIQUE",
-            "CREATE INDEX ON :Paper(year)",
-        ]
-
-    def make_vector_index(self, s, n):
-        s.run(
-            f'CREATE VECTOR INDEX {self.VEC_INDEX} ON :Paper(embedding) WITH CONFIG {{"dimension": {self.dim}, "capacity": {n + 1024}, "metric": "cos"}}'
-        ).consume()
-        info = [dict(r) for r in s.run("SHOW VECTOR INDEX INFO")]
-        mine = next((r for r in info if r.get("index_name") == self.VEC_INDEX), {})
-        if int(mine.get("size") or 0) != n:
-            raise RuntimeError(
-                f"memgraph: the vector index holds {mine.get('size')} of {n} nodes after its build: {mine}"
-            )
-        self.index_config = mine
-
-    def cosine(self):
-        return "vector_search.cosine_similarity(p.embedding, $q)"
-
-
 # ---------------------------------------------------------------- the roster's other engines
 
 
@@ -2271,7 +2142,6 @@ ENGINES = {
     c.name: c
     for c in (
         CmSQLite,
-        CmDuckDB,
         CmPostgres,
         CmArango,
         CmSurreal,
@@ -2279,7 +2149,6 @@ ENGINES = {
         CmArcadeEmbedded,
         CmArcadeServer,
         CmNeo4j,
-        CmMemgraph,
         *cm_ladybug.CLASSES,
         *cm_composed.CLASSES,
     )

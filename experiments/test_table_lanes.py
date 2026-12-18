@@ -1506,7 +1506,6 @@ def test_every_engine_class_takes_its_words_from_its_row_of_6_6_and_the_shared_m
         "duckdb": False,
         "postgresql": True,
         "arcadedb_embedded": True,
-        "cratedb": True,
         "mongodb": True,
         "arangodb": True,
         "surrealdb": True,
@@ -1895,23 +1894,6 @@ def test_an_engine_class_that_declares_no_durability_puts_no_durability_fields_o
         and "durability_setting" not in got[0]
         and "durability_flag" not in got[0]
         and got[0]["durability_class"] == "strict"
-    )
-
-
-def test_cratedb_class_is_registered_served_and_reads_the_class_back_from_the_engine():
-    c = engines.ENGINES["cratedb"]
-    assert c.klass == "served" and not c.has_txn and c.has_check_cell()
-    assert c.CLASS_SETTINGS[engines.CLASS_STRICT] == {"translog.durability": "REQUEST"}
-    assert c.CLASS_SETTINGS[engines.CLASS_BOUNDED] == {
-        "translog.durability": "ASYNC",
-        "translog.sync_interval_ms": 1000,
-    }
-    e = c(cpus="0-3", mem_gb=4, durability=engines.CLASS_STRICT)
-    e.layout = {"shards": 4}
-    assert e.expected_settings() == {"translog.durability": "REQUEST", "tables": 8, "shards": [4], "replicas": ["0"]}
-    assert e.forms()[-1].endswith("fold-literal-arith") and "@sha256:" in __import__("table_engine_cratedb").CRATE_IMAGE
-    assert e.is_syntax_error(Exception("ParsingException[line 1:16: missing 'AS' at '(']")) and not e.is_syntax_error(
-        Exception("timeout")
     )
 
 
@@ -2461,7 +2443,7 @@ def test_every_engine_makes_its_run_volume_before_its_clone_helper_can_fail():
                     start = max(i for i in range(n) if re.match(r"    def ", lines[i]))
                     assert any("self.run_vol = " in x for x in lines[start:n]), f"{path}:{n + 1}"
                     found += 1
-    assert found >= 25
+    assert found >= 23
 
 
 def test_remove_container_drops_anonymous_volumes_and_takes_several_names(monkeypatch):

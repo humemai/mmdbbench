@@ -486,7 +486,7 @@ def parser():
     s.set_defaults(f=cmd_analyze)
     s = sub.add_parser("smoke")
     s.add_argument("--work", required=True)
-    s.add_argument("--backends", default="sqlite,duckdb,lancedb,postgresql")
+    s.add_argument("--backends", default="sqlite,postgresql")
     s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
     s.add_argument("--cpus", default="0-3")
     s.add_argument("--mem-gb", type=int, default=2)

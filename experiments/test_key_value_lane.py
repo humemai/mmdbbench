@@ -1031,7 +1031,6 @@ def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatc
     )
     for name, cls in ke.STUBS.items():
         assert cls.STUB and name in key_value_cli.BACKENDS
-    assert not ke.KVDuckDB.unavailable_reason() or "duckdb" in ke.KVDuckDB.unavailable_reason()
 
 
 def test_integrity_skips_an_engine_that_load_skipped(tmp_path, lanes, monkeypatch, capsys):
@@ -1231,61 +1230,6 @@ def test_redis_open_that_fails_removes_its_container(monkeypatch, tmp_path):
     with pytest.raises(ConnectionError):
         e.open(str(tmp_path), str(tmp_path), False)
     assert removed == [["docker", "rm", "-f", "-v", "kv-redis-test"]] and e.cname is None
-
-
-def test_duckdb_is_flagged_stricter():
-    assert ke.KVDuckDB(durability="strict").class_flag() == "stricter"
-    assert ke.KVSQLite(durability="strict").class_flag() is None
-
-
-def test_duckdb_runs_when_installed(study, tmp_path, lanes):
-    pytest.importorskip("duckdb")
-    a, root, work, params, _ = study
-    e = ke.KVDuckDB(cpus="0", mem_gb=1)
-    info = e.load(root, str(tmp_path / "duck"))
-    assert info["digest"] == params["load_digest"]["digest"]
-    forms = {k: {"form": k, "outcome": "answered"} for k in ke.KINDS}
-    st = (a, root, work, params, str(tmp_path / "duck"))
-
-    def cell(b, w, d):
-        return {"backend": b, "lane": kc.LANE, "scale": "s", "workload": w, "durability_class": d}
-
-    # the registered mode: processes. One writer process per file: writing clients cannot run, one client and the read-only workload do
-    r = _run(st, tmp_path, cell("duckdb", "F.3clients", "strict"), eng=ke.KVDuckDB(cpus="0", mem_gb=1), forms=forms)
-    assert r["outcome"] == "cannot express" and "duckdb_threads" in r["error"] and r["metrics"] == {}
-    r = _run(st, tmp_path, cell("duckdb", "F.1clients", "strict"), eng=ke.KVDuckDB(cpus="0", mem_gb=1), forms=forms)
-    assert r["outcome"] == "answered" and r["class_flag"] == "stricter" and r["client_mode"] == "processes"
-    r = _run(st, tmp_path, cell("duckdb", "C.3clients", "-"), eng=ke.KVDuckDB(cpus="0", mem_gb=1), forms=forms)
-    assert r["outcome"] == "answered" and r["client_mode"] == "processes"
-    # the DuckDB-only row set: threads of one process, with writing clients
-    for w, d in (("F.3clients", "strict"), ("A.3clients", "strict"), ("E.3clients", "strict"), ("C.3clients", "-")):
-        r = _run(
-            st,
-            tmp_path,
-            cell("duckdb_threads", w, d),
-            eng=ke.KVDuckDBThreads(cpus="0", mem_gb=1, durability="strict"),
-            forms=forms,
-        )
-        assert r["outcome"] == "answered" and r["client_mode"] == "threads" and r["clients"] == 3, (
-            w,
-            r.get("error"),
-            r.get("answer_note"),
-        )
-
-
-def test_the_duckdb_thread_row_set_is_its_own_engine(monkeypatch):
-    monkeypatch.delenv(kc.CLIENT_MODE_ENV, raising=False)
-    t, d = ke.KVDuckDBThreads(), ke.KVDuckDB()
-    assert ke.ENGINES["duckdb_threads"] is ke.KVDuckDBThreads and t.name == "duckdb_threads" != d.name
-    assert kc.mode_of(t) == "threads" and kc.mode_of(d) == "processes" and kc.mode_of(ke.KVSQLite()) == "processes"
-    assert d.MULTI_PROCESS_WRITERS is False and t.class_flag() == ke.KVDuckDB(durability="strict").class_flag()
-    assert t.FILE == d.FILE and t.unavailable_reason() == d.unavailable_reason()
-    monkeypatch.setenv(
-        kc.CLIENT_MODE_ENV, "threads"
-    )  # the global opt-in does not turn the process row sets into the thread row set, or the reverse
-    assert kc.mode_of(t) == "threads" and kc.mode_of(d) == "threads"
-    cells = kc.cell_list(["duckdb", "duckdb_threads"], "s", (1, 8))
-    assert len({core.cell_id(c) for c in cells}) == len(cells)
 
 
 # ---------------------------------------------------------------- the command line steps
@@ -1492,7 +1436,7 @@ def test_prereg_has_no_results_and_neutral_wording():
     assert "—" not in PREREG and "ArcadeDB's gaps" not in PREREG
     for name in ("SQLite", "DuckDB", "Redis", "PostgreSQL", "MongoDB", "SurrealDB", "ArangoDB", "CrateDB", "ArcadeDB"):
         assert name in PREREG, name
-    assert not ke.STUBS and {"postgresql", "mongodb", "surrealdb", "arangodb", "cratedb"} <= set(ke.ENGINES)
+    assert not ke.STUBS and {"postgresql", "mongodb", "surrealdb", "arangodb"} <= set(ke.ENGINES)
 
 
 def test_run_script_parses():
@@ -1524,7 +1468,6 @@ def test_the_registered_classes_and_the_default():
     )
     for cls in (
         ke.KVSQLite,
-        ke.KVDuckDB,
         ke.KVRedis,
         ke.KVHumemDB,
         ke.KVArcadeEmbedded,
@@ -1534,7 +1477,6 @@ def test_the_registered_classes_and_the_default():
         ke.KVMongoDB,
         ke.KVSurrealDB,
         ke.KVArangoDB,
-        ke.KVCrateDB,
     ):
         assert cls().durability == "bounded", cls
         with pytest.raises(ValueError, match="bounded, strict"):
@@ -1545,8 +1487,6 @@ def test_every_engine_of_the_kit_is_registered_with_its_settings():
     assert {
         "surrealdb_embedded",
         "sqlite",
-        "duckdb",
-        "duckdb_threads",
         "redis",
         "humemdb",
         "arcadedb",
@@ -1557,7 +1497,6 @@ def test_every_engine_of_the_kit_is_registered_with_its_settings():
         "mongodb",
         "surrealdb",
         "arangodb",
-        "cratedb",
     } == set(ke.ENGINES)
     assert not {"arcadedb_embedded"} & (set(ke.ENGINES) | set(ke.STUBS))
     for name in ke.ENGINES:
@@ -1599,7 +1538,8 @@ def test_the_design_text_of_each_engine_is_the_page_text():
             and t2[name][2] == fits
             and t2[name][4] == flag
         ), name
-    assert {kd.spec_of(n)["design"] for n in ke.ENGINES if kd.spec_of(n)["design"]} == set(kd.DESIGN_ROWS)
+    # the design table keeps the rows of the databases that are no longer run (published text, #803)
+    assert {kd.spec_of(n)["design"] for n in ke.ENGINES if kd.spec_of(n)["design"]} <= set(kd.DESIGN_ROWS)
     assert (
         kd.window_of("arcadedb_server") == kd.window_of("arcadedb")
         and kd.window_of("redis")[1] == "yes"
@@ -2063,17 +2003,6 @@ def test_redis_sets_the_appendfsync_of_its_class(tmp_path, monkeypatch):
         assert sets == [("appendonly", "yes"), ("appendfsync", fsync)] and e.settings_ok()[0]
 
 
-def test_duckdb_has_the_bounded_cells_only_and_the_flag():
-    for cls in (ke.KVDuckDB, ke.KVDuckDBThreads):
-        assert cls().class_flag() == "stricter" and kd.classes_of(cls.name) == ("bounded",)
-        f = kd.row_fields(cls.name, "bounded", {"fsync": "at commit"})
-        assert (
-            f["class_flag"] == "stricter"
-            and f["window_within_1s"] == "not applicable"
-            and f["loss_window"] == "none: syncs at every commit"
-        )
-
-
 def test_prereg_no_longer_says_the_kit_runs_strict():
     assert (
         "until the kit follows" not in PREREG
@@ -2246,27 +2175,6 @@ def test_arangodb_cpu_count():
 # ---------------------------------------------------------------- CrateDB (#334)
 
 
-def test_cratedb_class_settings_follow_the_class():
-    b, s = ke.KVCrateDB(durability="bounded"), ke.KVCrateDB(durability="strict")
-    assert b.klass == "served" and b.class_flag() is None and kd.classes_of("cratedb") == ("bounded", "strict")
-    assert b.expected_settings() == {
-        "translog.durability": "ASYNC",
-        "translog.sync_interval_ms": 1000,
-    } and s.expected_settings() == {"translog.durability": "REQUEST"}
-    assert (
-        ke.CRATE_TRANSLOG == {"bounded": "ASYNC", "strict": "REQUEST"}
-        and b.IMAGE.startswith("crate@sha256:")
-        and kd.window_of("cratedb")[1] == "yes"
-    )
-    with pytest.raises(ValueError, match="bounded, strict"):
-        ke.KVCrateDB(durability="relaxed")
-
-
-def test_cratedb_image_is_the_pin_of_the_table_and_document_lanes():
-    for rel in (("table_lanes", "table_engine_cratedb.py"), ("document_lanes", "document_engine_cratedb.py")):
-        assert f'"{ke.CRATE_IMAGE}"' in open(os.path.join(HERE, *rel)).read(), rel
-
-
 class _FakeCursor:
     def __init__(self, rows):
         self.rows, self.sql = rows, []
@@ -2276,22 +2184,3 @@ class _FakeCursor:
 
     def fetchall(self):
         return self.rows
-
-
-def test_cratedb_settings_are_read_from_information_schema():
-    assert ke.crate_settings(_FakeCursor([("ASYNC", "1000")])) == {
-        "translog.durability": "ASYNC",
-        "translog.sync_interval_ms": 1000,
-    }
-    assert ke.crate_settings(_FakeCursor([(None, None)])) == {
-        "translog.durability": "REQUEST",
-        "translog.sync_interval_ms": None,
-    }
-
-
-def test_cratedb_insert_refreshes_before_the_range_read_can_miss_it():
-    cur = _FakeCursor([])
-    cur.rowcount = 1
-    sess = ke.CrateSession(None, cur)
-    sess.insert("user1", {f: "x" for f in data.FIELDS})
-    assert cur.sql[0].startswith("INSERT INTO usertable") and cur.sql[1] == "REFRESH TABLE usertable"

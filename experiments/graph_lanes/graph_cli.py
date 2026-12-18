@@ -655,9 +655,7 @@ def installed(name):
     served = getattr(ENGINES.get(name), "klass", "") == "served"
     pkg = {
         "duckdb": "duckdb",
-        "duckdb_duckpgq": "duckdb",
         "neo4j": "neo4j",
-        "memgraph": "neo4j",
         "arangodb": "arango",
         "ladybugdb": "ladybug",
         "surrealdb_embedded": "surrealdb",

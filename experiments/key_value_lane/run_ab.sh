@@ -15,8 +15,8 @@ KV_DATA=${KV_DATA:?KV_DATA is the data root}
 KV_WORK=${KV_WORK:?KV_WORK is the study folder}
 KV_RUN=${KV_RUN:?KV_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
-BACKENDS=${KV_BACKENDS:-sqlite,duckdb,duckdb_threads,humemdb,redis,arcadedb,arcadedb_jvm,arcadedb_server,postgresql,mongodb,surrealdb,arangodb,cratedb}
-REAL=${KV_REAL:-sqlite,duckdb,duckdb_threads,humemdb,redis,arcadedb,arcadedb_jvm,arcadedb_server}
+BACKENDS=${KV_BACKENDS:-sqlite,humemdb,redis,arcadedb,arcadedb_jvm,arcadedb_server,postgresql,mongodb,surrealdb,arangodb}
+REAL=${KV_REAL:-sqlite,humemdb,redis,arcadedb,arcadedb_jvm,arcadedb_server}
 CLIENTS=${KV_CLIENTS:-1,8,32}
 # ArcadeDB: `arcadedb` (native) and `arcadedb-jvm` share the import name, so one environment holds one of them: KV_ARCADE_PACKAGE names it, and the other row set runs in a pass of its own
 cli() { uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with redis==8.2.1 --with humemdb==0.4.0 --with requests --with "${KV_ARCADE_PACKAGE:-arcadedb==26.12.1}" --with 'psycopg[binary]==3.3.10' --with pymongo==4.20.3 --with python-arango==8.3.8 --with crate==2.4.0 --with 'surrealdb[embedded]==3.0.0' python -I "$CLI" "$@"; }

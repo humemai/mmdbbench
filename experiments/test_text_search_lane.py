@@ -805,104 +805,6 @@ def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatc
         and "stub" in cells["mongodb_search/text_search_query/beir_nq_small/T02.aligned@-"]["error"]
     )
     assert cells["sqlite/text_search_load/beir_nq_small/bulk-load.aligned@-"]["form"] == "ingest"
-    monkeypatch.setattr(
-        te.TextDuckDB,
-        "unavailable_reason",
-        classmethod(lambda cls: "the duckdb package is not installed in this environment"),
-    )
-    a2 = argparse.Namespace(work=str(tmp_path), backends="duckdb", only="T02", datasets="nq", configs="aligned,vendor")
-    assert [f["outcome"] for c, f in text_search_cli.study_cells(a2)] == ["not run", "not run"]
-
-
-def test_duckdb_is_flagged_stricter_in_the_class_bounded():
-    assert (
-        te.TextDuckDB(durability="bounded").class_flag() == "stricter"
-        and te.TextSQLite(durability="bounded").class_flag() is None
-    )
-
-
-def duckdb_ready():
-    return te.TextDuckDB.unavailable_reason() is None
-
-
-def test_duckdb_copy_loads_quoted_fields_with_line_breaks(tmp_path):
-    # a small buffer makes a 5 MB file span many parallel chunks, as the 1.39 GB nq corpus does at the default buffer
-    duckdb = pytest.importorskip("duckdb")
-    import csv
-    import random
-
-    rnd = random.Random(2)
-    words = ["alpha", "beta", "\n", "\n\n", '""', '"""', "a,b", ",", "\r\n", "gamma"]
-    path = str(tmp_path / "load.csv")
-    n = 5000
-    with open(path, "w", newline="", encoding="utf-8") as fh:
-        w = csv.writer(fh, quoting=csv.QUOTE_ALL)
-        for i in range(n):
-            w.writerow(
-                [
-                    str(i),
-                    i % 3,
-                    "".join(rnd.choice(words) for _ in range(rnd.randint(0, 20))),
-                    " ".join(rnd.choice(words) for _ in range(rnd.randint(0, 400))),
-                ]
-            )
-
-    def load(options):
-        cx = duckdb.connect(config={"threads": 8})
-        cx.execute("CREATE TABLE docs (id VARCHAR, share INTEGER, title VARCHAR, text VARCHAR)")
-        cx.execute(f"COPY docs FROM '{path}' ({options}, buffer_size 16384)")
-        return cx.execute("SELECT count(*) FROM docs").fetchone()[0]
-
-    with pytest.raises(duckdb.NotImplementedException, match="Parallel CSV Reader"):
-        load(te.TextDuckDB.COPY_OPTIONS.replace(", PARALLEL false", ""))
-    assert load(te.TextDuckDB.COPY_OPTIONS) == n
-
-
-@pytest.mark.skipif(not duckdb_ready(), reason="the duckdb package or its fts extension is not available here")
-@pytest.mark.parametrize("cfg", data.CONFIGS)
-def test_duckdb_runs_when_installed(study, tmp_path, lanes, cfg):
-    a, root, work, params = study
-    b = argparse.Namespace(**dict(vars(a), backend="duckdb", config=cfg, dataset="cohere"))
-    assert text_search_cli.cmd_load(b) == 0 and text_search_cli.cmd_qualify(b) == 0
-    forms = json.load(open(os.path.join(work, f"forms_duckdb.{cfg}.cohere.json")))
-    assert (
-        forms["T04"]["outcome"] == forms["T07"]["outcome"] == "cannot express"
-        and forms["T09"]["outcome"] == "cannot express"
-    )
-    assert (
-        forms["insert-batch"]["outcome"] == "rewrite"
-        and forms["insert-batch"]["form"] == "insert_batch_rebuild"
-        and forms["T03"]["outcome"] == "answered"
-    )
-    ds = text_search_cli.ds_ctx(b, params, "cohere")
-    eng = te.TextDuckDB(cpus="0", mem_gb=1, config=cfg, dataset="cohere")
-    cell = {
-        "backend": "duckdb",
-        "lane": tc.LANE_QUERY,
-        "scale": "cohere_text",
-        "workload": tc.workload_name("T03", cfg),
-        "durability_class": "-",
-    }
-    rows = []
-    tc.execute(
-        cell,
-        eng,
-        text_search_cli.store_of(work, "cohere", "duckdb", cfg),
-        str(tmp_path / "d"),
-        forms,
-        ds,
-        "0",
-        lambda r, hard: rows.append(r),
-    )
-    assert rows[0]["outcome"] == "answered" and rows[0]["class_flag"] == "stricter"
-    assert text_search_cli.cmd_capabilities(b) == 0
-    caps = json.load(open(os.path.join(work, f"capabilities_duckdb.{cfg}.json")))
-    assert caps["fusion"]["status"] == "cannot"
-    # the macro lives in the schema of the index: the probe calls it qualified and reaches the engine in both configurations
-    assert caps["bm25_params"]["status"] == "works" and "fts_main_docs.match_bm25(" in caps["bm25_params"]["statement"]
-
-
-# ---------------------------------------------------------------- the command line steps
 
 
 def test_cli_steps_on_a_tiny_root(study, tmp_path, capsys):
@@ -1157,11 +1059,7 @@ def test_prereg_has_no_results_and_neutral_wording():
 
 
 def test_bounded_is_the_default_class_and_only_the_two_classes_are_registered():
-    assert (
-        te.TextSQLite().durability == "bounded"
-        and te.TextDuckDB().durability == "bounded"
-        and a_stub()().durability == "bounded"
-    )
+    assert te.TextSQLite().durability == "bounded" and a_stub()().durability == "bounded"
     assert te.TextSQLite(durability="strict").durability == "strict"
     for bad in ("loose", "none", ""):
         with pytest.raises(ValueError, match="bounded"):
@@ -1327,11 +1225,7 @@ def test_the_parallel_pass_and_the_verdicts_leave_the_check_cells_out(study, tmp
 
 
 def test_a_stricter_engine_is_flagged_on_the_row_and_has_the_one_cell():
-    assert (
-        te.TextDuckDB().class_flag() == "stricter"
-        and te.TextNeo4j().class_flag() == "stricter"
-        and te.TextElasticsearch().class_flag() is None
-    )
+    assert te.TextNeo4j().class_flag() == "stricter" and te.TextElasticsearch().class_flag() is None
     f = bc.row_fields("duckdb", "bounded", {"fsync": "at commit"})
     assert f["durability_setting"] == "none: no relaxed setting" and f["loss_window_fits_1s"] == "not applicable"
 
@@ -1535,25 +1429,6 @@ def test_a_fresh_elasticsearch_index_of_the_strict_class_is_set_strict(tmp_path,
         assert puts == want
 
 
-def test_a_fresh_cratedb_table_of_the_strict_class_is_set_strict(tmp_path, monkeypatch):
-    sql = []
-
-    class Cur:
-        def execute(self, q, *a):
-            sql.append(q)
-
-    monkeypatch.setattr(te.tl, "_sh", lambda *a, **k: None)
-    for cls in ("bounded", "strict"):
-        sql.clear()
-        e = te.TextCrateDB(durability=cls)
-        e.fresh, e.cur = True, Cur()
-        monkeypatch.setattr(e, "_start", lambda vol: None)
-        monkeypatch.setattr(e, "_wait_green", lambda: None)
-        e.open(None, str(tmp_path / cls), True)
-        alters = [q for q in sql if q.startswith("ALTER TABLE docs SET")]
-        assert alters == ([] if cls == "bounded" else [alters[0]]) and (cls == "bounded" or "'REQUEST'" in alters[0])
-
-
 def test_elasticsearch_text_class_settings_and_requests():
     b, s = te.TextElasticsearch(durability="bounded"), te.TextElasticsearch(durability="strict")
     assert b.expected_settings() == {
@@ -1642,32 +1517,6 @@ def test_elasticsearch_hybrid_class_uses_dense_vector_and_knn(monkeypatch):
 
 def test_settle_is_a_noop_for_engines_without_a_refresh_interval():
     assert te.TextPostgres().settle() is None and te.TextSQLite().settle() is None
-
-
-def test_cratedb_is_a_served_class_and_builds_its_match_predicates():
-    assert (
-        "cratedb" in te.ENGINES
-        and "cratedb" not in te.STUBS
-        and te.TextCrateDB.klass == "served"
-        and te.TextCrateDB.IMAGE.startswith("crate@sha256:")
-    )
-    e = te.TextCrateDB(config="aligned")
-    assert e._where({"op": "phrase", "terms": ["a", "b"]}) == ("MATCH(contents, ?) USING phrase", ["a b"])
-    assert e._where({"op": "and", "terms": ["a", "b"], "filter": {"share_lt": 5}}) == (
-        "MATCH(contents, ?) USING best_fields WITH (operator = 'and') AND share < ?",
-        ["a b", 5],
-    )
-    v = te.TextCrateDB(config="vendor")
-    assert (
-        v._where({"op": "and", "terms": ["a"]})[0]
-        == "MATCH((title, text), ?) USING cross_fields WITH (operator = 'and')"
-    )
-    assert v._where({"op": "prefix", "terms": ["ab"]})[0] == "MATCH((title, text), ?) USING phrase_prefix"
-    assert (
-        "TOKEN_FILTERS" not in e._ddl() and "'aligned'" in e._ddl() and "'english'" in v._ddl() and "SHARDS" in e._ddl()
-    )
-    with pytest.raises(NotImplementedError):
-        e.cap_bm25_params()
 
 
 def test_surrealdb_is_a_served_class_and_builds_its_match_predicates():

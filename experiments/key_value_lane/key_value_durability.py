@@ -66,13 +66,6 @@ DESIGN_ROWS = {
         "yes",
         "none",
     ),
-    "cratedb": (
-        "CrateDB",
-        "translog.durability='ASYNC', translog.sync_interval='1s'",
-        "1 s (configured; the default is 5 s); the audit counted the 5 s interval, not 1 s",
-        "yes",
-        "none",
-    ),
     "redis": (
         "Redis",
         "appendonly yes, appendfsync everysec",
@@ -160,17 +153,6 @@ SPECS = {
         "strict": (
             "collection property waitForSync=true, rocksdb.sync-interval 100 ms; read back from the collection and from /_admin/options",
             {"waitForSync": True, "rocksdb.sync-interval": 100},
-        ),
-    },
-    "cratedb": {
-        "design": "cratedb",
-        "bounded": (
-            "translog.durability='ASYNC', translog.sync_interval='1s' on the table; read back from information_schema.tables",
-            {"translog.durability": "ASYNC", "translog.sync_interval_ms": 1000},
-        ),
-        "strict": (
-            "translog.durability='REQUEST' on the table; read back from information_schema.tables",
-            {"translog.durability": "REQUEST"},
         ),
     },
     "humemdb": {

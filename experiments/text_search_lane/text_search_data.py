@@ -90,7 +90,6 @@ ENGINE_DESIGN_ROW = {
     "mongodb_search": "mongodb",
     "mongodb_text": "mongodb",
     "neo4j": "neo4j",
-    "cratedb": "cratedb",
     "surrealdb": "surrealdb_served",
     "postgresql": "postgresql",
 }

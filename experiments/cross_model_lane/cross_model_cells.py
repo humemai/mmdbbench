@@ -76,12 +76,10 @@ ENGINE_DESIGN_ROW = {
     "arcadedb_server": "arcadedb",
     "mongodb": "mongodb",
     "neo4j": "neo4j",
-    "memgraph": "memgraph",
     "ladybugdb": "ladybugdb",
     "surrealdb_embedded": "surrealdb_embedded",
     "surrealdb_server": "surrealdb_served",
     "composed_qdrant_neo4j_sqlite": None,
-    "composed_sqlite_lance_ladybug": None,
 }
 
 
@@ -91,7 +89,6 @@ def scale_name(profile):
 
 COMPOSED = (
     "composed_qdrant_neo4j_sqlite",
-    "composed_sqlite_lance_ladybug",
 )  # no row of 6.6 of their own: the check cell is the SQLite member's (NORMAL against FULL, PREREG section 3)
 
 

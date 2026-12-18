@@ -1,25 +1,24 @@
-"""Neo4j and Memgraph in the graph lanes: two served engines (containers, pinned by digest), one openCypher text over Bolt through the `neo4j` Python driver
+"""Neo4j in the graph lanes: a served engine (a container, pinned by digest), one openCypher text over Bolt through the `neo4j` Python driver
 (the engines' own documented client path). One engine among the peers of the lane: nothing here is a claim about quality, it records what the class does.
 
-Roster and pins (COMPARATORS.md): `neo4j@sha256:1d3f7f7a...` (2026.10.2 community), `memgraph/memgraph@sha256:c7478d17...` (3.14.0), driver `neo4j==6.4.1`.
+Roster and pins (COMPARATORS.md): `neo4j@sha256:1d3f7f7a...` (2026.10.2 community), driver `neo4j==6.4.1`.
 
-Graph model, the same for both: `(:Person {id, first_name, city})`, `(:Message {id})-[:HAS_CREATOR]->(:Person)`, `(:Message)-[:HAS_TAG]->(:Tag {id})`, and
+Graph model: `(:Person {id, first_name, city})`, `(:Message {id})-[:HAS_CREATOR]->(:Person)`, `(:Message)-[:HAS_TAG]->(:Tag {id})`, and
 `(:Person)-[:KNOWS {since}]->(:Person)` once per DIRECTION of a friendship (the file holds both directions, so a cell counts what the SQL forms count).
 
-Load: Memgraph: an index on every label's `id` first, then `UNWIND $rows` batches over Bolt (its standard client bulk path), `INGEST_BATCH` rows per statement. Neo4j: the
+Load: the
 vendor's offline bulk path, `neo4j-admin database import full` from CSV files that the harness writes from the same five tables, into the empty data volume (design 3.0: "the initial
 load uses the bulk-load path only and names it", decided in humemai/mmdbbench#336); then the server starts and the index on every label's `id` is created and awaited. `UNWIND`
-batches stay for the insert cells of a write lane (none in this first cut). The index DDL differs (`CREATE INDEX FOR (n:L) ON (n.id)` for Neo4j, `CREATE INDEX ON :L(id)` for Memgraph) and Neo4j populates its index in the background, so the
+batches stay for the insert cells of a write lane (none in this first cut). The index (`CREATE INDEX FOR (n:L) ON (n.id)`) is populated in the background, so the
 load waits (`CALL db.awaitIndexes()`). The loaded database is stopped cleanly into a docker volume; every run copies the volume and starts its own container.
 
 Memory (design 3.0, "the memory budget of the cell in the vendor's proportion"): Neo4j takes the heap and page cache of `vendor_memory.NEO4J_MEMORY` for the
 cap of the cell (the `neo4j-admin server memory-recommendation` values of the pinned image); a cap below the table (the CI smoke) takes 45 percent of it for the heap and
-25 percent for the page cache, and the values are read back from the server onto the row. Memgraph takes `--memory-limit` at 90 percent of the cap (its own limit
-ignores the cgroup, `l2_graph.py`). Durability: reads only in this first cut, so no class applies; the strict and bounded settings of 6.6 are the write cells' (next step).
+25 percent for the page cache, and the values are read back from the server onto the row. Durability: reads only in this first cut, so no class applies; the strict and bounded settings of 6.6 are the write cells' (next step).
 
-Analytics option (#272): `graph_options.py` (`neo4j` row: the GDS projection is a plugin the kit does not load; Memgraph has no analytics structure); neither engine has an option arm, the row says `default`.
+Analytics option (#272): `graph_options.py` (`neo4j` row: the GDS projection is a plugin the kit does not load); it has no option arm, the row says `default`.
 
-Forms: `cypher` is the one text; G03 first tries the engine's own shortest-path form (`shortestPath` for Neo4j, the `*BFS` expansion for Memgraph), then the
+Forms: `cypher` is the one text; G03 first tries the engine's own shortest-path form (`shortestPath`), then the
 plain bounded variable-length pattern as a rewrite.
 """
 
@@ -48,10 +47,6 @@ import vendor_memory  # noqa: E402
 
 NEO4J_IMAGE = os.environ.get(
     "GRAPHLANES_NEO4J_IMAGE", "neo4j@sha256:1d3f7f7ac5e7786b674675fbc2868fab48c0468aa6a09c7f2948c99ea9c36699"
-)
-MEMGRAPH_IMAGE = os.environ.get(
-    "GRAPHLANES_MEMGRAPH_IMAGE",
-    "memgraph/memgraph@sha256:c7478d1737edb77fa2b1fcd4e37e34a68f10272d0ec7d7f9aa92d0afc8e0be9f",
 )
 NEO4J_PASSWORD = "dbbenchpass"
 INGEST_BATCH = 5000
@@ -99,7 +94,7 @@ def _docker(*args, check=True):
 
 
 class GraphBolt(graph_base.GraphBase, tl.Engine):
-    """What Neo4j and Memgraph share: the container lifecycle (start, stop cleanly, copy the volume), the Bolt session and the load by `UNWIND`."""
+    """What the Bolt engines share: the container lifecycle (start, stop cleanly, copy the volume), the Bolt session and the load by `UNWIND`."""
 
     klass = "served"
     IMAGE = ""
@@ -505,61 +500,4 @@ class GraphNeo4j(GraphBolt):
         return [(int(rows[0][0]) if rows else -1,)]
 
 
-class GraphMemgraph(GraphBolt):
-    name = "memgraph"
-    IMAGE = MEMGRAPH_IMAGE
-    DATA_DIR = "/var/lib/memgraph"
-    AUTH = None
-    DESIGN_ROW = "memgraph"
-    ANALYTICS_KEY = "memgraph"
-    FORMS = {**GraphBolt.FORMS, "G03": ["cypher_bfs", "cypher"]}
-
-    def container_args(self):
-        return []
-
-    def server_flags(self):
-        return [
-            f"--memory-limit={int(self.mem_gb * 1024 * 0.9)}",
-            "--storage-snapshot-on-exit=true",
-            "--data-recovery-on-startup=true",
-            "--telemetry-enabled=false",
-            f"--bolt-num-workers={tl.cores_of(self.cpus)}",  # Memgraph sizes all three from the host (FAIRNESS F6, mmdbbench#754)
-            f"--storage-snapshot-thread-count={tl.cores_of(self.cpus)}",
-            f"--storage-recovery-thread-count={tl.cores_of(self.cpus)}",
-        ]
-
-    def index_ddl(self, label):
-        return f"CREATE INDEX ON :{label}(id)"
-
-    def server_version(self):
-        with self.driver.session() as s:
-            return "memgraph " + s.run("SHOW VERSION").single()["version"]
-
-    def settings(self):
-        with self.driver.session() as s:
-            cfg = {r["name"]: r["current_value"] for r in s.run("SHOW CONFIG")}
-        return {
-            k: cfg.get(k)
-            for k in (
-                "storage_mode",
-                "memory_limit",
-                "storage_wal_enabled",
-                "storage_wal_file_flush_every_n_tx",
-                "bolt_num_workers",
-                "storage_snapshot_thread_count",
-                "storage_recovery_thread_count",
-            )
-        }
-
-    def cypher_bfs(self, qid, binding):
-        a, b = binding
-        if a == b:
-            return [(0,)]
-        rows = self.run(
-            f"MATCH path = (:Person {{id: $a}})-[:KNOWS *BFS ..{DEPTH}]->(:Person {{id: $b}}) RETURN size(relationships(path))",
-            {"a": a, "b": b},
-        )
-        return [(int(rows[0][0]) if rows else -1,)]
-
-
-CLASSES = (GraphNeo4j, GraphMemgraph)
+CLASSES = (GraphNeo4j,)

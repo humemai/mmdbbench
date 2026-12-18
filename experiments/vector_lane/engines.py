@@ -729,9 +729,8 @@ class ServedEngine(Engine):
     vol = None
     restarting = False
 
-    def volume_args(self):
-        """`-v <named volume>:<DATA_DIR>`: made on first use, removed on close. The volume (not the container's own layer, where a drop proves nothing)
-        carries the store across the stop and the start of `restart_cold`."""
+    def make_volume(self):
+        """Create the labelled named volume (once)."""
         if self.vol is None:
             self.vol = f"vector_lane_{self.cfg.run_id}"
             subprocess.run(
@@ -740,7 +739,13 @@ class ServedEngine(Engine):
                 capture_output=True,
                 text=True,
             )
-        return ["-v", f"{self.vol}:{self.DATA_DIR}"]
+
+    def volume_args(self, create=True):
+        """`-v <named volume>:<DATA_DIR>`: made on first use (`create`), removed on close. The volume (not the container's own layer, where a drop proves
+        nothing) carries the store across the stop and the start of `restart_cold`."""
+        if create:
+            self.make_volume()
+        return ["-v", f"{self.vol or 'vector_lane_' + str(self.cfg.run_id)}:{self.DATA_DIR}"]
 
     def restart_cold(self):
         """T6 for a served arm: stop the container (graceful, so the store is flushed), drop the volume's files from the page cache from a helper container,
@@ -841,7 +846,7 @@ class PgVector(ServedEngine):
             "POSTGRES_PASSWORD=vector_lane",
             "-p",
             "127.0.0.1::5432",
-            *self.volume_args(),
+            *self.volume_args(create=False),
         ]
         if self.cfg.cpuset:
             a += ["--cpuset-cpus", self.cfg.cpuset, "--cpus", str(cores_of(self.cfg.cpuset))]
@@ -875,6 +880,7 @@ class PgVector(ServedEngine):
         import psycopg
 
         self.name = f"vector_lane-{self.cfg.run_id}"
+        self.make_volume()
         subprocess.run(self.docker_args(), check=True, capture_output=True, text=True)
         port = (
             subprocess.run(["docker", "port", self.name, "5432/tcp"], check=True, capture_output=True, text=True)

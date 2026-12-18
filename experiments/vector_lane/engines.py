@@ -747,6 +747,8 @@ class ServedEngine(Engine):
         start a new container on the same volume, and wait until it answers with the same number of rows."""
         before = self.row_count()
         self.close_client()
+        # the build container's peak memory, read before it is stopped: `containers.remove` records the query container's peak under the same name
+        containers.PEAKS_MIB[self.name + "#build"] = containers.memory_peak.container_peak_by_name_mib(self.name)
         r = subprocess.run(["docker", "stop", "-t", "600", self.name], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError(f"{self.arm}: docker stop failed: {r.stderr.strip()[:200]}")

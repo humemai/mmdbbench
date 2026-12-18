@@ -1,5 +1,5 @@
 """MongoDB with MongoDB Search (`mongot`) in one container, shared by the lane classes that use it: the text search lane's `mongodb_search` and the cross-model lane's `mongodb`
-(humemai/mmdbbench#332, #335). The image is `dbbench:mongo-search`, built from `Dockerfile.mongosearch` (mongod 9.0.8 and mongot 1.79.1, both by digest; the CI job builds it before the
+(humemai/mmdbbench#332, #335). The image is `dbbench:mongo-search`, built from `Dockerfile.mongosearch` (mongod 9.0.9 and mongot 1.80.0, both by digest; the CI job builds it before the
 adapter starts). One container is one replica set of one member with access control on, which `mongot` needs; the client is `pymongo` with the root user the entrypoint creates.
 
 A loaded store is TWO volumes, because the two processes keep their state apart: `/data/db` (the collections) and `/mongot-state` (the search indexes and the keyfile). The adapters

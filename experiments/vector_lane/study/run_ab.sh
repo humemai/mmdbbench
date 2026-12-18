@@ -57,9 +57,9 @@ case "$OUT" in
         sqlite_vec) deps=(--with numpy --with sqlite-vec) ;;
         sqlite_vec1) deps=(--with numpy --with apsw==3.54.1.0) ;;
         pgvector) deps=(--with numpy --with 'psycopg[binary]' --with pgvector) ;;
-        qdrant) deps=(--with numpy --with qdrant-client==1.20.0) ;;
-        redis) deps=(--with numpy --with redis==8.2.0) ;;
-        mongodb) deps=(--with numpy --with pymongo==4.20.2) ;;
+        qdrant) deps=(--with numpy --with qdrant-client==1.20.1) ;;
+        redis) deps=(--with numpy --with redis==8.2.1) ;;
+        mongodb) deps=(--with numpy --with pymongo==4.20.3) ;;
         arangodb) deps=(--with numpy --with python-arango==8.3.8) ;;
         ladybugdb) deps=(--with numpy --with pyarrow --with ladybug==0.23.1) ;;
       esac

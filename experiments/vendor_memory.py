@@ -24,8 +24,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 NEO4J_RECOMMENDATION_FILE = os.path.join(HERE, "neo4j_memory_recommendation.json")
 
-# The image the tool ran from: the digest every Neo4j arm in runner.BACKENDS pins (2026.10.2-community; 2026.10.0, sha256:c3903fa9..., until 2026-11-25).
-NEO4J_IMAGE_DIGEST = "sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854"
+# The image the tool ran from: the digest every Neo4j arm in runner.BACKENDS pins (2026.11.0-community; 2026.10.0, sha256:c3903fa9..., until 2026-11-25).
+NEO4J_IMAGE_DIGEST = "sha256:1d3f7f7ac5e7786b674675fbc2868fab48c0468aa6a09c7f2948c99ea9c36699"
 # The command that produced the table, per cap (`{cap}` is the cell's memory cap). It runs against an empty data directory, so
 # the page cache it recommends is the one for a server whose memory is the only input, as for the cells that build their store.
 NEO4J_RECOMMENDATION_COMMAND = (

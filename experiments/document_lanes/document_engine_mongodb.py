@@ -3,7 +3,7 @@
 Import `document_engines`, not this file: the registry imports this module after `DocBase` exists, and this module takes `DocBase` from the registry.
 
 What runs
-  mongod 9.0.8 from the pinned image `mongo@sha256:e5964383...` (COMPARATORS.md), one container per run, started from a copy of the loaded data volume (the clone of the
+  mongod 9.0.9 from the pinned image `mongo@sha256:d1abe5d5...` (COMPARATORS.md), one container per run, started from a copy of the loaded data volume (the clone of the
   PostgreSQL class), `--cpuset-cpus` and `--memory` of the cell, client `pymongo`. No access control (the harness's document arm of every earlier lane runs the same way);
   the container's port is published on 127.0.0.1 only. A single-node replica set (`--replSet rs0`, initiated once at the load), because the capability probe of a multi-document
   transaction needs one (MongoDB refuses a transaction on a standalone server); the oplog is capped at 1,024 MB (`--oplogSize`) so that the copy of a loaded volume is the data
@@ -78,7 +78,7 @@ import table_engines as tl  # noqa: E402
 
 # mongo:9.0.8 by digest: the tag can move, the digest cannot (COMPARATORS.md).
 MONGO_IMAGE = os.environ.get(
-    "DOCLANES_MONGO_IMAGE", "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d"
+    "DOCLANES_MONGO_IMAGE", "mongo@sha256:d1abe5d5fdd87e8f4b69dc66cc7f969d56dc723de91cb17bb5a56ab428f06dd8"
 )
 DBNAME = "works"
 COLL = "works"

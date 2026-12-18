@@ -48,7 +48,7 @@ rm -rf "$W"/e2_arcade "$W"/e2_duck.db "$W"/tpc_arcade "$W"/tpc_sqlite.db "$W"/l3
 rm -rf "$W"/l3_arcade "$W"/l4_arcade "$W"/l4_duck.db
 ```
 
-The packages are named on the command line, `uv run --no-project --with <package>==<version>`: nothing is installed into your system and nothing is added to the repository. The versions are the ones the published images carry (`experiments/build_images.sh`): `numpy==2.5.3`, `pandas==3.0.6`, `pyarrow==25.0.1`, `duckdb==2.0.1`, and the ArcadeDB wheel of the published rows, `arcadedb-jvm==26.11.1` (the Java engine through JPype) or `arcadedb==26.11.1` (the native build). A test fails when a version on this page differs from `build_images.sh`. A cell writes its result row next to the script, to the file you give with `--out`; delete the rows when you are done.
+The packages are named on the command line, `uv run --no-project --with <package>==<version>`: nothing is installed into your system and nothing is added to the repository. The versions are the ones the published images carry (`experiments/build_images.sh`): `numpy==2.5.5`, `pandas==3.1.2`, `pyarrow==26.0.1`, `duckdb==2.0.1`, and the ArcadeDB wheel of the published rows, `arcadedb-jvm==26.11.1` (the Java engine through JPype) or `arcadedb==26.11.1` (the native build). A test fails when a version on this page differs from `build_images.sh`. A cell writes its result row next to the script, to the file you give with `--out`; delete the rows when you are done.
 
 ## The cells
 
@@ -76,7 +76,7 @@ The `e2` lane runs 50,000 products with 64-dimensional vectors and about 150,000
 ```bash
 export ARCADEDB_HEAP=6g              # heap of the engine; the published cap of this cell is 12g
 export BENCH_DURABILITY=relaxed      # the default class; strict also flushes the write-ahead log on every commit
-uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.3 \
+uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.5 \
   python e2_hybrid.py --backend arcadedb_e2 --workload hybrid --scale e2 --out e2_arcadedb.json
 ```
 
@@ -84,7 +84,7 @@ The cell prints `PHASE` lines while it runs and ends with one `RESULT {...}` lin
 
 <!-- runnable: e2-compare -->
 ```bash
-uv run --no-project --with pandas==3.0.6 python tools/compare_published.py e2_arcadedb.json \
+uv run --no-project --with pandas==3.1.2 python tools/compare_published.py e2_arcadedb.json \
   --lane e2 --backend arcadedb_e2 --scale e2 --workload hybrid
 ```
 
@@ -94,7 +94,7 @@ A comparator that needs nothing but a package is DuckDB with its `vss` and `duck
 
 <!-- runnable: e2-duckdb -->
 ```bash
-uv run --no-project --with duckdb==2.0.1 --with numpy==2.5.3 --with pyarrow==25.0.1 \
+uv run --no-project --with duckdb==2.0.1 --with numpy==2.5.5 --with pyarrow==26.0.1 \
   python e2_hybrid.py --backend duckdb_e2 --workload hybrid --scale e2 --out e2_duckdb.json
 ```
 
@@ -119,7 +119,7 @@ timeout 120 sh -c 'until curl -sf http://127.0.0.1:2480/api/v1/ready; do sleep 1
 export BENCH_SERVER_HOST=127.0.0.1 BENCH_SERVER_PORT=2480
 export BENCH_ARCADEDB_HTTP_CLIENT=lean   # the benchmark's own HTTP client; the default is the vendor's driver, which needs more packages
 export BENCH_DURABILITY=relaxed          # the engine default: no flush at commit; the server needs no flag for it
-uv run --no-project --with numpy==2.5.3 \
+uv run --no-project --with numpy==2.5.5 \
   python e2_hybrid.py --backend arcadedb_e2_server --workload hybrid --scale e2 --out e2_served_arcadedb.json
 ```
 
@@ -132,7 +132,7 @@ uv run --no-project python -c 'import json, os, sys; p = sys.argv[1]; r = json.l
 
 <!-- runnable: e2-served-compare -->
 ```bash
-uv run --no-project --with pandas==3.0.6 python tools/compare_published.py e2_served_arcadedb.json \
+uv run --no-project --with pandas==3.1.2 python tools/compare_published.py e2_served_arcadedb.json \
   --lane e2 --backend arcadedb_e2_server --scale e2 --workload hybrid
 ```
 
@@ -165,18 +165,18 @@ This takes about 10 seconds. DuckDB installs its `tpch` extension on the first c
 export BENCH_TPC_DATA=$HOME/bench-data/tpch
 export ARCADEDB_HEAP=8g              # the published cap of this cell is 16g
 export BENCH_DURABILITY=relaxed
-uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.3 --with pandas==3.0.6 --with pyarrow==25.0.1 \
+uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.5 --with pandas==3.1.2 --with pyarrow==26.0.1 \
   python l1_tpc.py --backend arcadedb_embedded --workload olap --scale tpch1 --out tpch1_olap_arcadedb.json
 ```
 
 In the clean-room run on four efficiency cores of a laptop at the lowest priority this cell took 13.5 minutes (810 s) and exited with code 0, and all five answer digests matched the published rows. The rows of the benchmark host sum to 513 s. For a smoke run set `BENCH_OLAP_ITER=5`: the row then records the lower count and is not comparable with a published row.
 
-SQLite is the comparator that needs nothing at all (it is the `sqlite3` of the Python build). Its transaction-mix cell:
+SQLite runs through `sqlean.py`, the SQLite that HumemDB carries (`experiments/sqlite_pin.py`). Its transaction-mix cell:
 
 <!-- runnable: tpch1-sqlite -->
 ```bash
 export BENCH_TPC_DATA=$HOME/bench-data/tpch
-uv run --no-project --with numpy==2.5.3 --with pandas==3.0.6 --with pyarrow==25.0.1 \
+uv run --no-project --with sqlean.py==3.54.1.0 --with numpy==2.5.5 --with pandas==3.1.2 --with pyarrow==26.0.1 \
   python l1_tpc.py --backend sqlite --workload oltp --scale tpch1 --out tpch1_oltp_sqlite.json
 ```
 
@@ -208,7 +208,7 @@ The last line turns the HDF5 file into the three `.npy` files the cell reads (`s
 export BENCH_DENSE_DATA=$HOME/bench-data/dense
 export ARCADEDB_HEAP=8g              # the published cap of this cell is 16g
 export BENCH_DURABILITY=relaxed
-uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.3 \
+uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.5 \
   python l3d_dense.py --backend arcadedb_dense_embedded --workload search --scale small --out l3d_small_arcadedb.json
 ```
 
@@ -217,7 +217,7 @@ In the clean-room run on four efficiency cores at the lowest priority this cell 
 <!-- runnable: l3d-sqlitevec -->
 ```bash
 export BENCH_DENSE_DATA=$HOME/bench-data/dense
-uv run --no-project --with sqlite-vec==0.1.9 --with numpy==2.5.3 \
+uv run --no-project --with sqlite-vec==0.1.9 --with numpy==2.5.5 \
   python l3d_dense.py --backend sqlite_vec_dense --workload search --scale small --out l3d_small_sqlitevec.json
 ```
 
@@ -250,7 +250,7 @@ export BENCH_GRAPH_DATA=$HOME/bench-data/ldbc
 export ARCADEDB_HEAP=4g               # heap of the engine; the published cap of this cell is 8g
 export BENCH_DURABILITY=relaxed
 export BENCH_GRAPH_SAMPLES_OUT=$PWD/samples.jsonl   # optional: one record per timed read, see below
-uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.3 \
+uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.5 \
   python l2_graph.py --backend arcadedb_graph_embedded --workload oltp --scale sf1 --out hop3f_sf1.json
 ```
 
@@ -275,7 +275,7 @@ export BENCH_GRAPH_SOURCE=ldbc
 export BENCH_GRAPH_DATA=$HOME/bench-data/ldbc
 export ARCADEDB_HEAP=8g              # the published rows ran a 16g heap under a 32g cap
 export BENCH_DURABILITY=relaxed
-uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.3 \
+uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.5 \
   python l2_graph.py --backend arcadedb_graph_embedded --workload olap --scale sf1full --out sf1full_olap_arcadedb.json
 ```
 
@@ -283,7 +283,7 @@ Then compare it with the published rows of the same arm:
 
 <!-- runnable: l2olap-compare -->
 ```bash
-uv run --no-project --with pandas==3.0.6 python tools/compare_published.py sf1full_olap_arcadedb.json \
+uv run --no-project --with pandas==3.1.2 python tools/compare_published.py sf1full_olap_arcadedb.json \
   --lane l2 --backend arcadedb_graph_embedded --scale sf1full --workload olap
 ```
 
@@ -329,7 +329,7 @@ export BENCH_SPARSE_SOURCE=bigann     # the Big-ANN files; without it the synthe
 export BENCH_SPARSE_DATA=$HOME/bench-data/bigann
 export ARCADEDB_HEAP=4g               # heap of the engine; the published cap of this cell is 8g
 export BENCH_DURABILITY=relaxed
-uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.3 \
+uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.5 \
   python l3_sparse.py --backend arcadedb_sparse_embedded --workload search --scale tiny --out ./l3s_tiny_arcadedb.json
 ```
 
@@ -344,7 +344,7 @@ export BENCH_SPARSE_SOURCE=bigann
 export BENCH_SPARSE_DATA=$HOME/bench-data/bigann
 export ARCADEDB_HEAP=4g
 export BENCH_MP_BACKEND=arcadedb_sparse_embedded BENCH_MP_SCALE=tiny PROBE_OUT=$PWD/l3s_tiny_multipass_arcadedb.json
-uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.3 \
+uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.5 \
   python -u sparse_multipass_driver.py
 ```
 
@@ -379,7 +379,7 @@ export BENCH_TSBS_DIR=$HOME/bench-data/tsbs
 export ARCADEDB_HEAP=8g               # heap of the engine; the published cap of this cell is 16g
 export BENCH_DURABILITY=relaxed
 export BENCH_TS_SETTLE_S=90           # the wait between the ingest and the first query, outside the timers, as the published rows ran
-uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.3 \
+uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.5 \
   python l4_tsbs.py --backend arcadedb_ts_native --workload ingest --scale ts100 --out ts100_arcadedb.json
 ```
 
@@ -389,7 +389,7 @@ The cell times the ingest, waits, and then runs each query 100 times within 600 
 ```bash
 export BENCH_TSBS_DIR=$HOME/bench-data/tsbs
 export BENCH_TS_SETTLE_S=90
-uv run --no-project --with duckdb==2.0.1 --with numpy==2.5.3 --with pyarrow==25.0.1 \
+uv run --no-project --with duckdb==2.0.1 --with numpy==2.5.5 --with pyarrow==26.0.1 \
   python l4_tsbs.py --backend duckdb --workload ingest --scale ts100 --out ts100_duckdb.json
 ```
 
@@ -405,7 +405,7 @@ export BENCH_LC_DB=$HOME/bench-data/lifecycle/lc   # on a disk: the cell refuses
 export ARCADEDB_HEAP=4g                            # heap of the engine; the published cap of this cell is 8g
 export BENCH_LC_ITERS=5 BENCH_LC_WARMUP=2          # the cycles of the published rows; the script's defaults are 3 and 1
 mkdir -p "$HOME/bench-data/lifecycle"
-uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.3 \
+uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.5 \
   python l5_lifecycle.py --backend arcadedb_embedded --workload vector --scale lc10k --out ./lc10k_vector_arcadedb.json
 ```
 
@@ -431,7 +431,7 @@ The engines' packages go in one environment. DuckDB is 2.0.1, ArcadeDB is the pi
 ```bash
 cd experiments
 export TL_WORK=$HOME/bench-data/table-lanes-study
-TL="uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with psycopg[binary]==3.3.9 python table_lanes/table_cli.py"
+TL="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with arcadedb-jvm==26.11.1 --with psycopg[binary]==3.3.10 python table_lanes/table_cli.py"
 ARGS="--data-root $OUT --work $TL_WORK"
 $TL check-data $ARGS
 $TL prepare $ARGS
@@ -508,7 +508,7 @@ timeout 120 sh -c 'until curl -sf http://127.0.0.1:2481/api/v1/ready; do sleep 1
 ```bash
 export BENCH_SERVER_HOST=127.0.0.1 BENCH_SERVER_PORT=2481
 export ARCADEDB_HEAP=6g              # heap of the engine in the process; the published cap of this cell is 12g
-uv run --no-project --with arcadedb-jvm==26.11.1 --with requests==2.34.2 --with numpy==2.5.3 \
+uv run --no-project --with arcadedb-jvm==26.11.1 --with requests==2.34.2 --with numpy==2.5.5 \
   python e4_decomp.py --backend arcadedb_e4 --workload decomp --scale e2 --out e4_arcadedb.json
 ```
 
@@ -540,7 +540,7 @@ export BENCH_SERVER_CONTAINER=arcadedb-restart   # the container the cell stops 
 export BENCH_GRAPH_DATA=$HOME/bench-data/ldbc    # the download of the l2 section
 export BENCH_ARCADEDB_HTTP_CLIENT=lean
 export BENCH_RS_ITERS=3 BENCH_RS_WARMUP=1        # the cycles of a smoke run; the script's defaults are 5 and 1
-uv run --no-project --with requests==2.34.2 --with numpy==2.5.3 \
+uv run --no-project --with requests==2.34.2 --with numpy==2.5.5 \
   python l6_restart.py --backend arcadedb_graph_server --workload restart --scale sf1 --out l6_arcadedb.json
 ```
 

@@ -1,7 +1,7 @@
 """Redis TimeSeries in the time-series lane: the engine class `TsRedis` (registered by `time_series_engines.py`, which imports this file at its end; import that, not this file).
 
 What runs
-  Redis 8.12.0, the official image pinned by digest (the pin of COMPARATORS.md; it carries the TimeSeries module, which ships at the version of the release and cannot be pinned apart), one container
+  Redis 8.12.2, the official image pinned by digest (the pin of COMPARATORS.md; it carries the TimeSeries module, which ships at the version of the release and cannot be pinned apart), one container
   per run on a copy of the loaded data volume, `--cpuset-cpus` and `--memory` of the cell, client `redis-py` (RESP2). `maxmemory` is 90 percent of the cap with `noeviction` (a store that evicts would drop points
   without an error), as in the dense lane's Redis class.
 
@@ -41,7 +41,7 @@ import table_engines as tl  # noqa: E402
 data, bc = te.data, te.bc
 HOST_COL = te.HOST_COL
 REDIS_IMAGE = os.environ.get(
-    "TSLANE_REDIS_IMAGE", "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"
+    "TSLANE_REDIS_IMAGE", "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177"
 )
 MADD_CHUNK = 50_000
 APPENDFSYNC = {bc.BOUNDED: "everysec", bc.STRICT: "always"}  # design 6.6

@@ -1,6 +1,6 @@
 {
- "image": "neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854",
- "command": "docker run --rm -m 2g --entrypoint neo4j-admin neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854 server memory-recommendation --memory={cap} --docker",
+ "image": "neo4j@sha256:1d3f7f7ac5e7786b674675fbc2868fab48c0468aa6a09c7f2948c99ea9c36699",
+ "command": "docker run --rm -m 2g --entrypoint neo4j-admin neo4j@sha256:1d3f7f7ac5e7786b674675fbc2868fab48c0468aa6a09c7f2948c99ea9c36699 server memory-recommendation --memory={cap} --docker",
  "caps": {
   "8g": {
    "heap_initial": "3600m",

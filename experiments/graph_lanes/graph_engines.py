@@ -148,7 +148,7 @@ class GraphSQLite(SqlGraph, tl.SQLiteEngine):
     DESIGN_ROW = "sqlite"
 
     def load(self, data_dir, store):
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, self.FILE)

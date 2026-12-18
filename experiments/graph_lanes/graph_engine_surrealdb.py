@@ -402,7 +402,7 @@ class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
         super().__init__(cpus, mem_gb, durability=durability, **kw)
         self.cname = self.run_vol = None
 
-    IMAGE = _doc_surreal.IMAGE  # the pinned v3.2.6 digest of every served SurrealDB arm; the smoke job pulls it first
+    IMAGE = _doc_surreal.IMAGE  # the pinned v4.1.0 digest of every served SurrealDB arm; the smoke job pulls it first
 
     def _ds(self):
         return _doc_surreal

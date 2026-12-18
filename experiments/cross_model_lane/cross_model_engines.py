@@ -342,7 +342,7 @@ class CmSQLite(CmBase, tl.SQLiteEngine):
         self.cx.execute("ROLLBACK")
 
     def load(self, data_dir, store):
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, self.FILE)
@@ -419,11 +419,11 @@ class CmDuckDB(CmBase, tl.DuckDBEngine):
 
 # ---------------------------------------------------------------- PostgreSQL with pgvector (a container)
 
-PGVECTOR_IMAGE = "pgvector/pgvector@sha256:9fd1e61398799f1d6b64a852bce2bb59863c0ebbcd96178e20c7b10059e9ea5e"  # 0.8.7-pg19, the image of the vector lane
+PGVECTOR_IMAGE = "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40"  # 0.8.7-pg19, the image of the vector lane
 
 
 class CmPostgres(CmBase, tl.PostgresEngine):
-    """PostgreSQL 19 with pgvector 0.8.7 in a container pinned by digest (the image of the vector lane), one database, three plain tables and an HNSW index on the vectors at the
+    """PostgreSQL 19 with pgvector 1.0.0 in a container pinned by digest (the image of the vector lane), one database, three plain tables and an HNSW index on the vectors at the
     extension's defaults (`vector_ip_ops`, m 16, ef_construction 64, ef_search 40), through psycopg in autocommit with explicit transactions. The vector step is the documented
     index form, `ORDER BY v <#> q LIMIT 10`, so it is approximate and its recall is measured against the exact top-10; for the filtered cell the documented answer to a filter that
     removes index candidates, `hnsw.iterative_scan = strict_order` (pgvector 0.8), is set on the connection and read back. The class is `synchronous_commit` as a server flag at the
@@ -674,7 +674,7 @@ class CmPostgres(CmBase, tl.PostgresEngine):
 
 
 class CmArango(DocArango):
-    """ArangoDB 3.12.14 served (the image of the document lanes, by digest), `python-arango` over HTTP. The corpus in its own best form: a document collection `records` (the case
+    """ArangoDB 3.12.15 served (the image of the document lanes, by digest), `python-arango` over HTTP. The corpus in its own best form: a document collection `records` (the case
     as a document, its vector in the attribute `embedding`, so the record and its vector are one write) and an edge collection `edges` (`_from`, `_to`). The vector step is the
     documented index form, `APPROX_NEAR_L2` over the vector index (FAISS IVF, `--vector-index true`, built after the load, `nLists` and `defaultNProbe` as the other lanes' ArangoDB arms
     set them, `arango_common.ivf_params`); L2 and the inner product rank unit vectors alike. The filtered cell is the exact form (a `FILTER`, then a sort by `L2_DISTANCE`), because a
@@ -2101,7 +2101,7 @@ class CmBoltMixin:
 
 
 class CmNeo4j(CmBoltMixin, gb.GraphNeo4j):
-    """Neo4j 2026.10.2 community, served. Vector step: the documented procedure `db.index.vector.queryNodes(index, k, vector)` over a vector index `CREATE VECTOR INDEX ... OPTIONS
+    """Neo4j 2026.11.0 community, served. Vector step: the documented procedure `db.index.vector.queryNodes(index, k, vector)` over a vector index `CREATE VECTOR INDEX ... OPTIONS
     {indexConfig: {`vector.dimensions`, `vector.similarity_function`: 'cosine', `vector.quantization.type`: 'NONE'}}` (the quantization named, never the default of the release),
     awaited and read back. CM02 sorts by `vector.similarity.cosine`. The class: no relaxed setting is documented, the commit syncs: `stricter than the class` on every row, the
     one cell (design 6.6); `SHOW SETTINGS` is read back onto the row. Writes in an explicit transaction; the procedure runs inside it in CM07 (tested in the smoke job)."""

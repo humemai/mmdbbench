@@ -712,7 +712,7 @@ The engines the repository already runs come first, each list in alphabetical or
 | Cross-model | ArangoDB, ArcadeDB, DuckDB (VSS and DuckPGQ), LadybugDB, Memgraph, MongoDB (with `mongot`), Neo4j, PostgreSQL with pgvector (and AGE), SurrealDB, and the composed stacks (Qdrant with Neo4j and SQLite; SQLite, Lance and LadybugDB) | HumemDB |
 | Lifecycle | ArangoDB, ArcadeDB, Chroma, CrateDB, DuckDB, LadybugDB, LanceDB, Memgraph, MongoDB, Neo4j, PostgreSQL, Qdrant, Redis, SQLite (and sqlite-vec), SurrealDB | HumemDB and tiervec, under the rules for engines we maintain |
 
-HumemDB 0.2.0 has a class in the table lanes and the graph lanes (the SQL of SQLite on its file, so the cells are the SQLite class's statements; its Cypher form is not a graph cell yet) and in text search and key-value. HumemDB (the embedded SQLite and DuckDB database with SQL and Cypher) joins once its first installable release exists, under the same rules as every other engine (#118, 2026-11-30). It has run as an arm of the key-value lane since release 0.2.0 and joins the text search lane on 2026-12-08 (#332). Engines we maintain follow the [rules of the draft](preregistration-draft.md#engines-we-maintain). Versions follow the repository's pins (for example MongoDB 9.0.8, SurrealDB v3.2.6, CrateDB 6.4.7 and ArangoDB 3.12.14), not the current documentation, and a documentation link moves to the pinned version when the roster freezes.
+HumemDB 0.2.0 has a class in the table lanes and the graph lanes (the SQL of SQLite on its file, so the cells are the SQLite class's statements; its Cypher form is not a graph cell yet) and in text search and key-value. HumemDB (the embedded SQLite and DuckDB database with SQL and Cypher) joins once its first installable release exists, under the same rules as every other engine (#118, 2026-11-30). It has run as an arm of the key-value lane since release 0.2.0 and joins the text search lane on 2026-12-08 (#332). Engines we maintain follow the [rules of the draft](preregistration-draft.md#engines-we-maintain). Versions follow the repository's pins (for example MongoDB 9.0.9, SurrealDB v3.2.6, CrateDB 6.4.7 and ArangoDB 3.12.15), not the current documentation, and a documentation link moves to the pinned version when the roster freezes.
 
 ### 6.2 Join forms where SQL has no ad hoc join
 
@@ -744,11 +744,11 @@ A separate PostgreSQL-style SQL language with `JOIN` exists as a prototype in a 
 
 ### 6.3 Document lanes matrix
 
-A study of 24 document operations on 12 engines (288 cells), one statement per cell, in each engine's own language. Check levels: **V** we ran the statement and its answer equals the expected one, **D** the syntax is in the documentation page we read, **K** from our knowledge of the documentation, not re-fetched. A K cell is a lead, not a verified statement, and every K and D cell is *to verify before the run*. Statements were run for ArcadeDB `26.12.1-SNAPSHOT` (`5f31f6ceff`), PostgreSQL 18.7, DuckDB 2.0.1 and SQLite 3.53.1 on a small example, and for MongoDB 9.0.8, SurrealDB v3.2.6, CrateDB 6.4.7 and ArangoDB 3.12.14 on the repository's pinned images, all 24 operations each, with the answer compared to an expected answer computed in Python. D01 to D12 ran as well, on 20,000 seeded documents, on these four engines and on PostgreSQL, SQLite and DuckDB (ArcadeDB was not run): every answer matched the expected one, and the only difference was CrateDB's explicit nulls (below). Nothing was timed, and 20,000 documents is a correctness size, not a benchmark size. We will publish the statements with the registration that freezes the lane.
+A study of 24 document operations on 12 engines (288 cells), one statement per cell, in each engine's own language. Check levels: **V** we ran the statement and its answer equals the expected one, **D** the syntax is in the documentation page we read, **K** from our knowledge of the documentation, not re-fetched. A K cell is a lead, not a verified statement, and every K and D cell is *to verify before the run*. Statements were run for ArcadeDB `26.12.1-SNAPSHOT` (`5f31f6ceff`), PostgreSQL 18.7, DuckDB 2.0.1 and SQLite 3.53.1 on a small example, and for MongoDB 9.0.9, SurrealDB v3.2.6, CrateDB 6.4.7 and ArangoDB 3.12.15 on the repository's pinned images, all 24 operations each, with the answer compared to an expected answer computed in Python. D01 to D12 ran as well, on 20,000 seeded documents, on these four engines and on PostgreSQL, SQLite and DuckDB (ArcadeDB was not run): every answer matched the expected one, and the only difference was CrateDB's explicit nulls (below). Nothing was timed, and 20,000 documents is a correctness size, not a benchmark size. We will publish the statements with the registration that freezes the lane.
 
 | Engine, language | works | partial | cannot | V | D | K |
 |---|---:|---:|---:|---:|---:|---:|
-| ArangoDB 3.12.14, AQL | 24 | 0 | 0 | 24 | 0 | 0 |
+| ArangoDB 3.12.15, AQL | 24 | 0 | 0 | 24 | 0 | 0 |
 | ArcadeDB 26.12.1-SNAPSHOT, SQL | 20 | 3 | 1 | 24 | 0 | 0 |
 | Azure Cosmos DB for NoSQL | 20 | 3 | 1 | 0 | 8 | 16 |
 | Couchbase Server 8.0, SQL++ | 24 | 0 | 0 | 0 | 7 | 17 |
@@ -756,7 +756,7 @@ A study of 24 document operations on 12 engines (288 cells), one statement per c
 | DuckDB 2.0.1, SQL and `JSON` | 21 | 1 | 2 | 21 | 0 | 3 |
 | DynamoDB, PartiQL | 8 | 7 | 9 | 0 | 14 | 10 |
 | Elasticsearch 8.19, REST and Query DSL | 21 | 2 | 1 | 0 | 0 | 24 |
-| MongoDB 9.0.8, MQL | 23 | 1 | 0 | 24 | 0 | 0 |
+| MongoDB 9.0.9, MQL | 23 | 1 | 0 | 24 | 0 | 0 |
 | PostgreSQL 18.7, SQL and `jsonb` | 23 | 0 | 1 | 23 | 0 | 1 |
 | SQLite 3.53.1, SQL and JSON functions | 22 | 1 | 1 | 10 | 0 | 14 |
 | SurrealDB v3.2.6, SurrealQL | 23 | 0 | 1 | 24 | 0 | 0 |
@@ -803,13 +803,13 @@ A run of the text operations on a seven-document example in each engine's own la
 |---|---|---|---|
 | Elasticsearch 9.5.4 | yes (Lucene) | defaults 1.2 and 0.75, set at index creation only (V, D) | every operation ran; the RRF retriever was refused on the default licence, so fusion is done outside the engine |
 | ArcadeDB 26.8.1 | yes | not tested (U) | every operation ran; scores equal Elasticsearch's for the same index |
-| ArangoDB 3.12.14, ArangoSearch | yes | `BM25(doc, k, b)` per query, defaults 1.2 and 0.75 (V, D) | every operation ran once the field was linked in the view (a gap in our setup, not an engine limit) |
+| ArangoDB 3.12.15, ArangoSearch | yes | `BM25(doc, k, b)` per query, defaults 1.2 and 0.75 (V, D) | every operation ran once the field was linked in the view (a gap in our setup, not an engine limit) |
 | MongoDB Search (`mongot`, community) | yes (Lucene, without the `(k1+1)` factor) | not exposed in the index definition used (U) | every operation ran; the index is applied asynchronously |
-| MongoDB 9.0.8 `$text` | no (its own `textScore`) | none | prefix returned 0 rows; one text index per collection |
+| MongoDB 9.0.9 `$text` | no (its own `textScore`) | none | prefix returned 0 rows; one text index per collection |
 | SurrealDB 3.2.6 | yes | `BM25(k1, b)` accepted, no default stated (V, D) | a term in half or more of the documents gets weight zero, so scores tie; phrase and prefix returned 0 rows in the forms tried |
 | DuckDB 1.5.6 `fts` | yes (`match_bm25`) | `k := 1.2`, `b := 0.75` per query (V, D) | phrase and prefix `cannot` in `match_bm25`; the index is static and rebuilt after changes |
 | SQLite 3.46.1 FTS5 | yes (`bm25()`) | hard-coded 1.2 and 0.75 (D) | the same weight-zero ties as SurrealDB |
-| Neo4j 2026.10.2 community | Lucene fulltext index | the options read were the analyzer only (U) | every operation ran; scores equal `mongot`'s |
+| Neo4j 2026.11.0 community | Lucene fulltext index | the options read were the analyzer only (U) | every operation ran; scores equal `mongot`'s |
 | CrateDB 6.4.7 | Lucene scoring through `MATCH` | not found (U) | the order differs from the other engines, from shard-local statistics |
 | PostgreSQL 18.7 | no BM25 in core | none | `ts_rank` ties on the example; Boolean classes ran; `partial` |
 

@@ -3,7 +3,7 @@ It is a subclass of the `$text` class (`text_search_engine_mongodb_text.py`): th
 instead of a text index. MongoDB `$text` and Search are one server and one row of design 6.6.
 
 What runs
-  `dbbench:mongo-search` (`Dockerfile.mongosearch`, mongod 9.0.8 and mongot 1.79.1 by digest) with access control on, one container per run on clones of the two volumes of the loaded store
+  `dbbench:mongo-search` (`Dockerfile.mongosearch`, mongod 9.0.9 and mongot 1.80.0 by digest) with access control on, one container per run on clones of the two volumes of the loaded store
   (`/data/db` and `/mongot-state`, `mongo_search_common.py`), `--cpuset-cpus` and `--memory` of the cell, client `pymongo`. A search index is built by `mongot` out of band from the oplog: the index
   build of the load is the wait until the index is READY and queryable, and a write is searchable after `mongot` has applied it (T09 measures that; `settle` waits for it outside the clock).
 

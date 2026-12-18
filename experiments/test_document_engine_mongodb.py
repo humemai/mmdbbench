@@ -236,7 +236,7 @@ def test_the_load_streams_into_mongoimport_with_a_worker_per_core():
         and a[a.index("--numInsertionWorkers") + 1] == "4"
         and a[a.index("--writeConcern") + 1] == "{w: 1, j: false}"
     )
-    assert M.MONGO_IMAGE.startswith("mongo@sha256:e5964383") and len(M.MONGO_IMAGE.split(":")[-1]) == 64
+    assert M.MONGO_IMAGE.startswith("mongo@sha256:d1abe5d5") and len(M.MONGO_IMAGE.split(":")[-1]) == 64
 
 
 def test_errors_that_mean_cannot_express():
@@ -361,7 +361,7 @@ def test_the_choices_are_written_down_in_comparators_and_in_the_class():
         "commitIntervalMs",
         "wiredTigerCacheSizeGB",
         "single-node replica set",
-        "e5964383",
+        "d1abe5d5",
         "(topics.id, id)",
     ):
         assert token in sec, token

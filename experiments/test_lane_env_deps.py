@@ -25,6 +25,7 @@ DIST = {
     "arango": "python-arango",
     "qdrant_client": "qdrant-client",
     "arcadedb": "arcadedb-jvm",
+    "sqlean": "sqlean.py",
 }  # import name -> package, where they differ
 IMPLIED = {"python-arango": {"requests"}}  # a package that installs another one the engines import
 

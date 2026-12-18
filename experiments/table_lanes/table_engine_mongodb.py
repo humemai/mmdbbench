@@ -5,7 +5,7 @@ The engine does not take SQL: the 22 queries are aggregation pipelines (`table_m
 the same answer) and the OLTP statements are the driver's own calls (`find_one`, `insert_one` and `insert_many`, `update_one` with `$inc`, `delete_many`, `count_documents`, `$group`). The
 design says document engines run the TPC tables as collections with `$lookup` (docs/next-design.md, section 2). Every query has a form, so no query of this class is `cannot express`.
 
-  image       the pinned `mongo@sha256:e5964383...` (9.0.8, the pin of the document lanes and of the durability audit), `mongod` as a single-node replica set (`--replSet rs0`, one member
+  image       the pinned `mongo@sha256:d1abe5d5...` (9.0.9, the pin of the document lanes and of the durability audit), `mongod` as a single-node replica set (`--replSet rs0`, one member
               `127.0.0.1:27017`, initiated at the first start; a multi-document transaction needs a replica set, see below), `--wiredTigerCacheSizeGB` the vendor's own default proportion of the cap (50 percent of the memory minus 1 GB, at least 0.25 GB), `--memory`
               = the cap, the cell's cpuset. The container's port is published on 127.0.0.1 only; no access control (as in every other lane).
   collections one per TPC-H table in the database `tpch`, one document per row with the table's column names as fields, no `_id` of our own (the server adds an ObjectId). `date` columns are ISO
@@ -37,7 +37,7 @@ import table_native as nat
 import table_tpch as tpch
 
 MONGO_IMAGE = os.environ.get(
-    "TABLELANES_MONGO_IMAGE", "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d"
+    "TABLELANES_MONGO_IMAGE", "mongo@sha256:d1abe5d5fdd87e8f4b69dc66cc7f969d56dc723de91cb17bb5a56ab428f06dd8"
 )
 DBNAME = "tpch"
 JOURNAL_INTERVAL_MS = 100

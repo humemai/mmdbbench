@@ -644,7 +644,7 @@ def test_mongodb_sets_the_journal_interval_and_the_write_concern_of_the_class_an
     with open(os.path.join(HERE, "Dockerfile.mongosearch"), encoding="utf-8") as f:
         text = f.read()
     assert (
-        "FROM mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d" in text
+        "FROM mongo@sha256:d1abe5d5fdd87e8f4b69dc66cc7f969d56dc723de91cb17bb5a56ab428f06dd8" in text
         and "mongodb-community-search@sha256:" in text
     )
     assert "mongodb" in engines.SCHEDULED

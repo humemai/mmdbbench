@@ -30,9 +30,9 @@ The two base prefixes are not header-patched: the header says 35,000,000 or 7,41
 | `sqlite_vec1` | SQLite 3.54.1 with its own `vec1` extension (built from the pinned release, run in `apsw` 3.54.1.0), flat index, exact scan | `cannot express` (no dot product) | L2 | none, recall is read as measured on a fixed random subset of 200 queries (20 warm-up) |
 | `pgvector` | PostgreSQL 19, pgvector 0.8.7, HNSW, container pinned by digest | `vector_ip_ops` | `vector_l2_ops` | `hnsw.ef_search` |
 | `qdrant` | Qdrant 1.20.2, HNSW | `Dot` | `Euclid` | `hnsw_ef` |
-| `redis` | Redis 8.12.0, HNSW | `IP` | `L2` | `ef_runtime` |
-| `mongodb` | MongoDB 9.0.8 with mongot 1.79.1 | `dotProduct` | `euclidean` | `numCandidates` |
-| `arangodb` | ArangoDB 3.12.14, vector index | `innerProduct` | `l2` | `nProbe` |
+| `redis` | Redis 8.12.2, HNSW | `IP` | `L2` | `ef_runtime` |
+| `mongodb` | MongoDB 9.0.9 with mongot 1.80.0 | `dotProduct` | `euclidean` | `numCandidates` |
+| `arangodb` | ArangoDB 3.12.15, vector index | `innerProduct` | `l2` | `nProbe` |
 | `ladybugdb` | LadybugDB 0.23.1, `vector` extension, `mu` 60 and `ml` 120 | `cannot express` (the extension's `dotproduct` is not a similarity) | `l2` | `efs` |
 | `tiervec` | extension point only | | | |
 

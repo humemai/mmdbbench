@@ -159,7 +159,7 @@ class _Lines:
 def _adapter(cls, monkeypatch, tmp_path):
     part = __import__("pandas").DataFrame({"p_partkey": [1, 2, 3], "p_retailprice": [1.0, 2.0, 3.0]})
     if cls is T.SQLiteTPC:
-        import sqlite3
+        import sqlean as sqlite3  # the SQLite arms run sqlean, sqlite_pin.py
 
         real = sqlite3.connect
         monkeypatch.setattr(sqlite3, "connect", lambda _p, *a, **k: real(str(tmp_path / "t.db"), *a, **k))
@@ -246,7 +246,7 @@ def test_the_lanes_q1_equals_duckdbs_bundled_official_answer_at_sf001(monkeypatc
     for cls in (T.SQLiteTPC, T.DuckTPC):
         li = T.LineItems(str(path))
         if cls is T.SQLiteTPC:
-            import sqlite3
+            import sqlean as sqlite3  # the SQLite arms run sqlean, sqlite_pin.py
 
             real = sqlite3.connect
             monkeypatch.setattr(sqlite3, "connect", lambda _p, *a_, **k: real(str(tmp_path / "o.sqlite"), *a_, **k))

@@ -581,7 +581,7 @@ class SQLiteTPC:
     durability = bench_common.DURABILITY_SQLITE
 
     def connect(self):
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         self.cx = sqlite3.connect(bench_common.workdir_path("tpc_sqlite.db"))
         self.cx.execute("PRAGMA foreign_keys=ON")  # no schema here declares one; stated for completeness

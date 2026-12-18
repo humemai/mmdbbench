@@ -6,7 +6,7 @@ The engine does not take SQL: the 22 queries are SurrealQL (`table_surreal_queri
 statements through the seven operations of `table_native.py`. SurrealQL has no `JOIN`: a query reaches a related row by record id (`type::record('orders', l_orderkey)`), by a subquery
 on an indexed column, or by `IN` over a `LET` set. A query that has no such form is `cannot express` and carries the vendor page; the module of the queries says which.
 
-  image       the pinned `surrealdb/surrealdb@sha256:516880cf...` (v3.2.6), the digest of every served SurrealDB arm of the repository (the document lanes' `IMAGE`).
+  image       the pinned `surrealdb/surrealdb@sha256:22a0c49a...` (v4.1.0), the digest of every served SurrealDB arm of the repository (the document lanes' `IMAGE`).
   tables      one table per TPC-H table in the database `tpch`, one record per row with the table's column names as fields. The record id is the primary key (the key of the table, or the
               array of the two columns of `partsupp` and `lineitem`), so a lookup by key is a record fetch. Dates are ISO text and decimals floats, as in the other native classes.
   indexes     the lane's one list (`table_tpch.INDEXES`) as `DEFINE INDEX`, the unique ones `UNIQUE`, built after the load with `CONCURRENTLY` and polled until `ready`.
@@ -31,6 +31,7 @@ import time
 import uuid
 
 import table_engines as tl
+import surreal_common
 import table_surreal_queries as sq
 import table_mongo_queries as mq
 import table_native as nat
@@ -38,7 +39,7 @@ import table_tpch as tpch
 
 SURREAL_IMAGE = os.environ.get(
     "TABLELANES_SURREALDB_IMAGE",
-    "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",
+    "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",
 )
 NS, DBNAME = "bench", "tpch"
 BATCH = 1000
@@ -365,13 +366,10 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         """Read back from the startup log of the running server, never assumed."""
         log = self._log()
         out = {}
-        m = re.search(r"Sync mode: ([^\r\n]+)", log)
-        out["sync_mode"] = m.group(1).strip() if m else None
-        m = re.search(r"Background write-ahead-log flushing: enabled \(interval=(\d+)ms\)", log)
-        out["wal_flush_interval_ms"] = int(m.group(1)) if m else None
+        out["sync_mode"], out["wal_flush_interval_ms"] = surreal_common.sync_readback(log)
         for key, pat in (
             ("memory_limit_bytes", r"total memory limit: (\d+)"),
-            ("block_cache_bytes", r"Memory manager: block cache size: (\d+)"),
+            ("block_cache_bytes", r"(?:Memory manager: block cache size|Setting block cache capacity): (\d+)"),
         ):
             m = re.search(pat, log)
             out[key] = int(m.group(1)) if m else None

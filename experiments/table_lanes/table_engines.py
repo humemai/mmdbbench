@@ -283,7 +283,7 @@ class SQLiteEngine(Engine):
     }
 
     def load(self, data_dir, store):
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, self.FILE)
@@ -326,7 +326,7 @@ class SQLiteEngine(Engine):
         }
 
     def open(self, store, run_dir, writable):
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         src = os.path.join(store, self.FILE)
         if writable:
@@ -344,7 +344,7 @@ class SQLiteEngine(Engine):
         self.sqlite3 = sqlite3
 
     def probe_open(self, run_dir):
-        import sqlite3
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         os.makedirs(run_dir, exist_ok=True)
         self.sqlite3 = sqlite3

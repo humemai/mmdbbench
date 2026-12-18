@@ -155,23 +155,26 @@ run() {
         pinned_harness || return $?
         build_envs || return $?
         local S="$WORK_ROOT/smoke" l b nn nat specs=() E; E="$(EXP)"
-        rm -rf "$S"; mkdir -p "$S"
-        local c=(--profile micro --cpus "${SMOKE_CPUS:-0-1}" --mem-gb 2)
+        [ -n "${SMOKE_ONLY:-}" ] || rm -rf "$S"; mkdir -p "$S" # SMOKE_ONLY="text graph table": rerun only those lanes and keep the others' rows (a resume after a failed lane)
+        want() { [ -z "${SMOKE_ONLY:-}" ] || case " $SMOKE_ONLY " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+        local c0=(--cpus "${SMOKE_CPUS:-0-1}" --mem-gb 2) c
         for l in document kv ts text graph; do
+            c=("${c0[@]}"); [ "$l" = text ] || c+=(--profile micro) # the text lane's `smoke` has no --profile
             lane_def "$l"; nn="$(non_native "$BACKS")"
             nat=""; for b in ${BACKS//,/ }; do case ",$NATIVE_EMBEDDED_BACKENDS," in *",$b,"*) nat="${nat:+$nat,}$b" ;; esac; done
-            echo "== smoke $l (driver environment): $nn"
-            "$JVM_PY" -I "$CLI" smoke --work "$S/$l" --backends "$nn" "${c[@]}" || { echo "SMOKE $l FAILED"; return 1; }
+            if want "$l"; then echo "== smoke $l (driver environment): $nn"
+            "$JVM_PY" -I "$CLI" smoke --work "$S/$l" --backends "$nn" "${c[@]}" || { echo "SMOKE $l FAILED"; return 1; }; fi
             specs+=("$l:$nn")
             if [ -n "$nat" ]; then
-                echo "== smoke $l (native environment): $nat"
-                "$NATIVE_PY" -I "$CLI" smoke --work "$S/$l-native" --backends "$nat" "${c[@]}" || { echo "SMOKE $l native FAILED"; return 1; }
+                if want "$l"; then echo "== smoke $l (native environment): $nat"
+                "$NATIVE_PY" -I "$CLI" smoke --work "$S/$l-native" --backends "$nat" "${c[@]}" || { echo "SMOKE $l native FAILED"; return 1; }; fi
                 specs+=("$l-native:$nat")
             fi
         done
         for l in table lifecycle vector; do # these lanes have no `smoke` command of their own: the adapter CI job of the engine judges (every cell answered or declared, the vector recall floor)
             case "$l" in table) bl="$TL_BACKENDS" ;; lifecycle) bl="$LL_BACKENDS" ;; vector) bl="$VEC_ARMS" ;; esac
             for b in ${bl//,/ }; do
+                want "$l" || continue
                 echo "== adapter smoke $l $b"
                 "$JVM_PY" -I "$E/adapter_ci.py" run --lane "$l" --backend "$b" || { echo "SMOKE $l $b FAILED"; return 1; }
             done

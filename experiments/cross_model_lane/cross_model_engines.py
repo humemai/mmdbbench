@@ -2153,6 +2153,17 @@ ENGINES = {
         *cm_composed.CLASSES,
     )
 }
+import arcadedb_build as ab  # noqa: E402
+
+ENGINES.update(  # the native builds of ArcadeDB: the same classes on the `arcadedb` wheel and the `-native` server image (arcadedb_build.variant), #794
+    {
+        c.name: c
+        for c in (
+            ab.variant(CmArcadeEmbedded, "arcadedb_embedded_native", "native", EXTRA_DEPS=[ab.wheel_dep("native"), "numpy"]),
+            ab.variant(CmArcadeServer, "arcadedb_server_native", "native"),
+        )
+    }
+)
 STUBS = {n: _stub(n, k, None) for n, k in (("mongodb", "served"),)}
 
 # the engine classes in their own files (they take their base classes from this module, so they are imported here, after it exists)

@@ -136,6 +136,107 @@ public class ConcStudy {
     }
   }
 
+  /** Test hook: -Dvcc.probe_force=N also probes the first N sampled ids as if they were misses (printed with forced=1, never counted). 0 in a counted run. */
+  static final int PROBE_FORCE = Integer.getInteger("vcc.probe_force", 0);
+  static final int PROBE_K = 100, PROBE_EF = 1000;
+
+  /**
+   * Explains each final miss; never changes a verdict. Per id: in_table (by id), rank_k100 (1-based rank in the graph search with k=100 and efSearch 100, -1 if absent),
+   * rank_ef (k=100, efSearch PROBE_EF), exact_rank (1 + the rows whose stored vector has a strictly higher dot product with the query than the row's own stored vector; the
+   * vectors are unit vectors, so this is the cosine order; 1 is correct, -1 means the row has no readable vector), and the graph state at the end (rebuild counts, whether an
+   * async rebuild was still running). Classes in counts: absent (not in the table), ranked_low (in the table, found by one of the two searches), not_found (in the table, found by
+   * neither), exact_not_1 (the stored vector is not its own nearest, counted besides the three), probe_errors. A forced id gets its line only.
+   */
+  static void probeFinalMisses(final Database db, final List<Long> ids, final int nReal, final long rowsNow, final long rebuildDelta, final long rebuildCountEnd,
+      final boolean rebuildRunning, final long[] counts, final List<String> lines) {
+    final int n = ids.size();
+    final float[][] q = new float[n][];
+    final float[][] own = new float[n][];
+    final boolean[] inTable = new boolean[n], err = new boolean[n];
+    final int[] rk = new int[n], rkEf = new int[n], higher = new int[n];
+    final String sqlK = Common.nnSql(T, PROBE_K, 100), sqlEf = Common.nnSql(T, PROBE_K, PROBE_EF);
+    for (int j = 0; j < n; j++) {
+      final long id = ids.get(j);
+      q[j] = Common.vec(id, 0);
+      try {
+        try (ResultSet rs = db.query("sql", "SELECT embedding FROM " + T + " WHERE id = ?", new Object[] { id })) {
+          if (rs.hasNext()) {
+            inTable[j] = true;
+            final Object e = rs.next().getProperty("embedding");
+            if (e != null)
+              own[j] = toFloats(e);
+          }
+        }
+        rk[j] = Common.ids(db, sqlK, q[j]).indexOf(id) + 1;
+        rkEf[j] = Common.ids(db, sqlEf, q[j]).indexOf(id) + 1;
+      } catch (final Throwable e) {
+        err[j] = true;
+      }
+    }
+    final double[] self = new double[n];
+    for (int j = 0; j < n; j++)
+      self[j] = own[j] == null ? Double.NaN : dot(own[j], q[j]);
+    try (ResultSet rs = db.query("sql", "SELECT id, embedding FROM " + T)) {   // one exact pass over every row's stored vector, for all ids
+      while (rs.hasNext()) {
+        final com.arcadedb.query.sql.executor.Result r = rs.next();
+        final Number rid = r.getProperty("id");
+        final Object e = r.getProperty("embedding");
+        if (rid == null || e == null)
+          continue;
+        final float[] v = toFloats(e);
+        for (int j = 0; j < n; j++)
+          if (!Double.isNaN(self[j]) && rid.longValue() != ids.get(j) && dot(v, q[j]) > self[j])
+            higher[j]++;
+      }
+    } catch (final Throwable e) {
+      java.util.Arrays.fill(err, true);
+    }
+    for (int j = 0; j < n; j++) {
+      final boolean forced = j >= nReal;
+      final int er = Double.isNaN(self[j]) ? -1 : 1 + higher[j];
+      lines.add("FINAL_MISS id=" + ids.get(j) + " in_table=" + (inTable[j] ? 1 : 0) + " rank_k100=" + (rk[j] == 0 ? -1 : rk[j]) + " rank_ef=" + (rkEf[j] == 0 ? -1 : rkEf[j])
+          + " exact_rank=" + er + " ef=" + PROBE_EF + " rows=" + rowsNow + " rebuild_count_delta=" + rebuildDelta + " rebuild_count_end=" + rebuildCountEnd
+          + " rebuild_running_at_end=" + (rebuildRunning ? 1 : 0) + (err[j] ? " probe_error=1" : "") + (forced ? " forced=1" : ""));
+      if (forced)
+        continue;
+      if (err[j])
+        counts[4]++;
+      else {
+        if (!inTable[j])
+          counts[0]++;
+        else if (rk[j] > 0 || rkEf[j] > 0)
+          counts[1]++;
+        else
+          counts[2]++;
+        if (inTable[j] && er != 1)
+          counts[3]++;
+      }
+    }
+  }
+
+  static float[] toFloats(final Object e) {
+    if (e instanceof float[] f)
+      return f;
+    if (e instanceof List<?> l) {
+      final float[] f = new float[l.size()];
+      for (int i = 0; i < f.length; i++)
+        f[i] = ((Number) l.get(i)).floatValue();
+      return f;
+    }
+    final Object[] a = (Object[]) e;
+    final float[] f = new float[a.length];
+    for (int i = 0; i < f.length; i++)
+      f[i] = ((Number) a[i]).floatValue();
+    return f;
+  }
+
+  static double dot(final float[] a, final float[] b) {
+    double s = 0;
+    for (int i = 0; i < a.length; i++)
+      s += (double) a[i] * b[i];
+    return s;
+  }
+
   // ------------------------------------------------------------------------------------------------ cell
   static int cell(final String dir, final int W, final int R, final int seconds, final int n0, final String label) throws Exception {
     final Rec[] recs = new Rec[W + R];
@@ -247,11 +348,29 @@ public class ConcStudy {
             alive.add(c);
       final Random rnd = new Random(99);
       long finalMiss = 0, finalChecked = 0;
+      final List<Long> missIds = new ArrayList<>(), forcedIds = new ArrayList<>();
       for (int i = 0; i < 1000 && !alive.isEmpty(); i++) {
         final Cm c = alive.get(rnd.nextInt(alive.size()));
         finalChecked++;
-        if (!Common.ids(db, NN, Common.vec(c.id, 0)).contains(c.id))
+        if (!Common.ids(db, NN, Common.vec(c.id, 0)).contains(c.id)) {
           finalMiss++;
+          missIds.add(c.id);
+        }
+        if (i < PROBE_FORCE)
+          forcedIds.add(c.id);   // test hook of the probe: explained like a miss, never counted as one
+      }
+
+      // ---- probe of the final misses: explains them, decides nothing (final_miss above is the gate)
+      final long[] probeCounts = new long[5];   // absent, ranked_low, not_found, exact_not_1, probe_errors
+      final List<String> probeLines = new ArrayList<>();
+      final boolean rebuildRunning = Common.stat(idx.getStats(), "asyncRebuildInProgress") != 0;
+      final long rebuildCountEnd = Common.stat(idx.getStats(), "graphRebuildCount");
+      if (!missIds.isEmpty() || !forcedIds.isEmpty()) {
+        final List<Long> all = new ArrayList<>(missIds);
+        all.addAll(forcedIds);
+        final long nullRowsBefore = Common.NULL_ROWS.get();   // the probe's own queries must not move the verdict counter null_rows
+        probeFinalMisses(db, all, missIds.size(), rowsNow, cnt1 - cnt0, rebuildCountEnd, rebuildRunning, probeCounts, probeLines);
+        Common.NULL_ROWS.set(nullRowsBefore);
       }
 
       // ---- phases
@@ -272,6 +391,9 @@ public class ConcStudy {
       res.append(" exceptions=").append(exceptions.get()).append(" workers_failed=").append(workersFailed.get()).append(" retries=").append(retries.get()).append(" null_rows=").append(Common.NULL_ROWS.get());
       res.append(" rows=").append(rowsNow).append(" rows_expected=").append(expected).append(" count_mismatch=").append(rowsNow == expected ? 0 : 1);
       res.append(" final_checked=").append(finalChecked).append(" final_miss=").append(finalMiss);
+      res.append(" final_miss_absent=").append(probeCounts[0]).append(" final_miss_ranked_low=").append(probeCounts[1]).append(" final_miss_not_found=").append(probeCounts[2])
+          .append(" final_miss_exact_not_1=").append(probeCounts[3]).append(" final_probe_errors=").append(probeCounts[4]);
+      res.append(" final_rebuild_running=").append(rebuildRunning ? 1 : 0).append(" final_rebuild_count=").append(rebuildCountEnd);
       res.append(" async_rebuilds=").append(nrb).append(" rebuild_count_delta=").append(cnt1 - cnt0).append(" rebuilds_not_seen_as_async=").append(Math.max(0, cnt1 - cnt0 - nrb));
       System.out.println(res);
       for (final String s : Common.NULL_ROW_EXAMPLES)
@@ -280,6 +402,8 @@ public class ConcStudy {
         System.out.println("EXC " + e.getValue().get() + " " + e.getKey());
       for (final String s : stacks)
         System.out.println("STACKTRACE " + s.replace("\n", " | "));
+      for (final String s : probeLines)
+        System.out.println(s);
       for (final String s : missLog)
         System.out.println("MISS " + s);
       for (final String s : series)

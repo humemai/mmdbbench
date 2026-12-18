@@ -26,6 +26,7 @@ module exists to make impossible.
 import ctypes
 import ctypes.util
 import os
+import re
 
 _libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
 # ctypes defaults to a 32-bit int return, which TRUNCATES the 64-bit pointer
@@ -57,6 +58,9 @@ _MAP_SHARED = 1
 # 8192/8192 pages resident, then 0/8192 after evict().
 #
 # A caller that cannot make that assertion should not report a cold column.
+#
+# `evict()` refuses both placements itself (`fs_type`, read from /proc/self/mountinfo),
+# so a drop that proves nothing is an error and never a cold figure.
 
 
 def resident_pages(path):
@@ -81,54 +85,192 @@ def resident_pages(path):
         os.close(fd)
 
 
+# Rule T6 (docs/preregistration-draft.md, decided 2026-12-18): after the load and the
+# settle step an engine is stopped, ITS OWN files are dropped from the page cache, and
+# it is started again before its first query. Never the whole host: cells run side by
+# side on one host, and a host-wide drop would empty their caches in the middle of
+# their measurements. So this module never calls os.sync() (that flushes every file
+# system of the host): each file it drops is fsynced by its own descriptor.
+#
+#   evict(path)                 files the caller can read (embedded stores, bind mounts)
+#   evict_volumes(volumes, ...) files in a Docker volume, from a helper container
+#   cold_fields(info)           the row fields of one drop, outcome included
+#
+# Order: the drop goes between stop and start, with nothing holding the files. DONTNEED
+# does not drop a page a process has mapped (the kernel skips mapped pages), and a server
+# that has started has read its catalogue and indexes back in, so a drop after the start
+# either fails its own check (mapped files) or measures a cache the engine just refilled
+# (test_pagecache.py shows the first on a real mapping).
+
+import json
+import subprocess
+import sys
+
+# file system types where a drop proves nothing: the pages are memory (tmpfs, ramfs), or
+# belong to another file's page cache entry (overlay: the container's own layer).
+NO_DROP_FS = frozenset({"tmpfs", "ramfs", "overlay", "overlayfs", "devtmpfs", "squashfs", "proc", "sysfs"})
+
+# the image the helper container runs from: the repo's own client image (python, built by
+# build_images.sh from Dockerfile.bench)
+HELPER_IMAGE = os.environ.get("MMDB_DROP_HELPER_IMAGE", "dbbench:client")
+
+
+def _unescape(s):
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), s)
+
+
+def fs_type(path, mountinfo="/proc/self/mountinfo"):
+    """The file system type of the mount that holds `path` (the longest mount point that is a prefix of its real path)."""
+    real = os.path.realpath(path)
+    best, kind = "", None
+    with open(mountinfo) as fh:
+        for ln in fh:
+            left, _, right = ln.partition(" - ")
+            f = left.split()
+            if len(f) < 5:
+                continue
+            mp = _unescape(f[4])
+            if (real == mp or real.startswith(mp.rstrip("/") + "/")) and len(mp) >= len(best):
+                best, kind = mp, right.split()[0]
+    return kind
+
+
+def check_placement(path):
+    """Raise RuntimeError where a drop of `path` would prove nothing (tmpfs, a container's own layer)."""
+    kind = fs_type(path)
+    if kind is None or kind in NO_DROP_FS:
+        raise RuntimeError(
+            f"{path} is on {kind or 'an unknown file system'}: a page-cache drop proves nothing there "
+            "(tmpfs pages are memory; an overlay layer does not evict what a read faults back in). "
+            "Put the store on a real file system or in a named volume."
+        )
+    return kind
+
+
 def _files(root):
     if os.path.isfile(root):
         return [root]
     out = []
     for dirpath, _, names in os.walk(root):
         out.extend(os.path.join(dirpath, n) for n in names)
-    return out
+    return sorted(out)
 
 
 def evict(root, verify=True, tolerance_pages=0):
-    """Drop `root` (a file or a directory tree) from the page cache.
+    """Drop `root` (a file or a directory tree) from the page cache, and prove it.
 
-    Returns {"files", "pages_before", "pages_after", "bytes"}. Raises RuntimeError
-    when `verify` and more than `tolerance_pages` survive: an un-evicted database
-    reports a warm open under a cold label, which is worse than no measurement.
+    Flushes only the files it drops (fsync on each descriptor, which works on one opened read-only), never the host. Returns
+    {"files", "pages_before", "pages_after", "pages_total", "bytes", "fs"}. Raises RuntimeError when `root` is on tmpfs or an overlay layer,
+    when a file cannot be opened or mapped (a file the caller may not read has no honest residency), and, with `verify`, when more than
+    `tolerance_pages` survive: an un-evicted database reports a warm open under a cold label, which is worse than no measurement.
     """
+    kind = check_placement(root)
     paths = _files(root)
-    # fsync first. DONTNEED declines to drop dirty pages, so an unsynced database
-    # evicts partially and reports a cold open that is nothing of the kind.
-    os.sync()
-
-    before = after = total_bytes = 0
+    before = after = total = total_bytes = 0
     for p in paths:
         try:
-            r, _ = resident_pages(p)
-        except OSError:
-            continue
-        before += r
-        try:
             fd = os.open(p, os.O_RDONLY)
-        except OSError:
-            continue
+        except OSError as e:
+            raise RuntimeError(f"cannot open {p} to drop it: {e}") from e
         try:
+            os.fsync(fd)  # the dirty pages of THIS file; DONTNEED declines to drop them
+            r, n = resident_pages(p)
+            before += r
+            total += n
             os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
             total_bytes += os.fstat(fd).st_size
+            r2, _ = resident_pages(p)
+            after += r2
+        except OSError as e:
+            raise RuntimeError(f"cannot read the residency of {p}: {e}") from e
         finally:
             os.close(fd)
-        try:
-            r2, _ = resident_pages(p)
-        except OSError:
-            r2 = 0
-        after += r2
-
     if verify and after > tolerance_pages:
         raise RuntimeError(
             f"{after} pages of {root} survived eviction (was {before}). "
-            "POSIX_FADV_DONTNEED does not drop dirty pages; something is still "
+            "POSIX_FADV_DONTNEED does not drop dirty pages or pages a process holds mapped; something is still "
             "writing, or a process holds the file mapped. Refusing to report a "
             "cold measurement on a warm database."
         )
-    return {"files": len(paths), "pages_before": before, "pages_after": after, "bytes": total_bytes}
+    return {
+        "files": len(paths),
+        "pages_before": before,
+        "pages_after": after,
+        "pages_total": total,
+        "bytes": total_bytes,
+        "fs": kind,
+    }
+
+
+def resident_fraction(root):
+    """The share of the pages of the files under `root` that are in the page cache, or None where it cannot be read."""
+    try:
+        r = t = 0
+        for p in _files(root):
+            a, b = resident_pages(p)
+            r, t = r + a, t + b
+    except OSError:
+        return None
+    return r / t if t else None
+
+
+def evict_volumes(volumes, image=None, binds=(), verify=True, tolerance_pages=0, run=subprocess.run):
+    """`evict` for files that sit in named Docker volumes (or host directories the caller cannot read), from a short-lived helper container.
+
+    The helper runs as root with each volume mounted read-only at /v/<n>, so it can read what the engine's user owns, and it drops through
+    the same inodes the engine reads (the page cache belongs to the file, not to the mount). Run it after the engine's container is
+    stopped; `binds` are host directories to add the same way. Returns the summed `evict` figures, `per` having one entry per mount.
+    """
+    image = image or HELPER_IMAGE
+    mounts = [f"{v}:/v/{i}:ro" for i, v in enumerate(list(volumes) + list(binds))]
+    args = ["docker", "run", "--rm", "--memory", "256m", "--entrypoint", "python3"]
+    for m in mounts:
+        args += ["-v", m]
+    args += ["-v", f"{os.path.abspath(__file__)}:/pc/pagecache.py:ro", image, "/pc/pagecache.py", "--json"]
+    if not verify:
+        args.append("--no-verify")
+    args += ["--tolerance", str(tolerance_pages)] + [f"/v/{i}" for i in range(len(mounts))]
+    r = run(args, capture_output=True, text=True)
+    out = (r.stdout or "").strip().splitlines()
+    if r.returncode or not out:
+        raise RuntimeError(f"the drop helper failed (exit {r.returncode}): {(r.stderr or r.stdout or '')[-400:]}")
+    per = json.loads(out[-1])
+    tot = {k: sum(x[k] for x in per) for k in ("files", "pages_before", "pages_after", "pages_total", "bytes")}
+    tot.update({"fs": ",".join(sorted({x["fs"] for x in per})), "per": per})
+    return tot
+
+
+def cold_fields(info=None, error=None, restart_done=None):
+    """The row fields of one T6 drop. `outcome` is `dropped`, or `drop failed` when the files did not leave (or could not be dropped at
+    all): a repetition with `drop failed` never reports a cold figure."""
+    ok = info is not None and error is None
+    return {
+        "cache_drop_outcome": "dropped" if ok else "drop failed",
+        "cache_drop_restart_done": restart_done,
+        "cache_drop_pages_before": info["pages_before"] if info else None,
+        "cache_drop_pages_after": info["pages_after"] if info else None,
+        "cache_drop_bytes": info["bytes"] if info else None,
+        "cache_drop_scope": "own files",
+        **({"cache_drop_error": str(error)[:300]} if error else {}),
+    }
+
+
+def main(argv=None):
+    import argparse
+
+    ap = argparse.ArgumentParser(description="drop paths from the page cache and print the pages before and after as JSON")
+    ap.add_argument("paths", nargs="+")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--no-verify", action="store_true")
+    ap.add_argument("--tolerance", type=int, default=0)
+    a = ap.parse_args(argv)
+    res = [evict(p, verify=not a.no_verify, tolerance_pages=a.tolerance) for p in a.paths]
+    print(json.dumps(res) if a.json else res)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except RuntimeError as e:
+        print(e, file=sys.stderr)
+        sys.exit(2)

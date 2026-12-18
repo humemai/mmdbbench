@@ -15,6 +15,7 @@ the field and the version, and the checker can tell which write it comes from.
 
 import array
 import bisect
+import copy
 import functools
 import gzip
 import hashlib
@@ -413,10 +414,13 @@ def insert_positions(trace):
     return {trace.keys[i]: i for i in range(len(trace)) if trace.ops[i] == INSERT}
 
 
-def write_log(trace):
-    """{(key number, field index): [versions written, in trace order]} over updates and read-modify-writes."""
+def write_log(trace, done=None):
+    """{(key number, field index): [versions written, in trace order]} over updates and read-modify-writes. `done`: a byte per position, 1 for an operation
+    that was acknowledged (None: all of them, as when a run is not stopped by its time limit)."""
     out = {}
     for i in range(len(trace)):
+        if done is not None and not done[i]:
+            continue
         if trace.ops[i] in (UPDATE, RMW):
             out.setdefault((trace.keys[i], trace.args[i]), []).append(trace.vers[i])
     return out
@@ -508,12 +512,26 @@ class Oracle:
             if trace.ops[i] == INSERT:
                 self.names.append(key_name(trace.keys[i]))
         self.index = {k: n for n, k in enumerate(self.names)}
-        self.log = write_log(trace)
+        self._apply(None)
+        self.sample = set(random.Random(f"{seed}/state").sample(range(rc), min(STATE_SAMPLE, rc)))
+        self.sorted_initial = sorted(self.names[:rc])
+
+    def _apply(self, done):
+        """The writes and the record count of the operations in `done` (None: the whole trace)."""
+        self.log = write_log(self.trace, done)
         self.written = {}
         for kn, f in self.log:
             self.written.setdefault(kn, []).append(f)
-        self.sample = set(random.Random(f"{seed}/state").sample(range(rc), min(STATE_SAMPLE, rc)))
-        self.sorted_initial = sorted(self.names[:rc])
+        self.expected = len(self.names) - sum(
+            1 for i in range(len(self.trace)) if done is not None and not done[i] and self.trace.ops[i] == INSERT
+        )
+
+    def restricted(self, done):
+        """The oracle of a run that stopped before the end of its trace: the same keys, but only the acknowledged operations (`done`, a byte per position)
+        count as writes and inserts. The state check then expects the loaded records plus the acknowledged inserts."""
+        o = copy.copy(self)
+        o._apply(done)
+        return o
 
     def allowed(self, keynum, f):
         return {0, *self.log.get((keynum, f), ())}
@@ -561,7 +579,7 @@ class Oracle:
                         break
             if len(bad) >= 5:
                 break
-        want = len(self.names)
+        want = self.expected
         if not bad and n != want:
             bad.append(f"{n} records, expected {want}")
         return not bad, "; ".join(bad[:3])

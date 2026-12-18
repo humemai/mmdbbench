@@ -13,7 +13,7 @@
   smoke        every step on a tiny data root: every cell once per engine and class, then the outcome table and the series
 
 Run with the engines' packages in one environment, for example
-  uv run --no-project --with numpy --with duckdb==2.0.1 python -I lifecycle_lane/lifecycle_cli.py ...
+  uv run --no-project --with numpy --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 python -I lifecycle_lane/lifecycle_cli.py ...
 """
 
 import argparse

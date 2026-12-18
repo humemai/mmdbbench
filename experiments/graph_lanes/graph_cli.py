@@ -15,7 +15,7 @@
   smoke        every step on a tiny stand-in data root: every cell once per engine, then the cells and outcomes table
 
 Run with the engines' packages in one environment, for example
-  uv run --no-project --with duckdb==2.0.1 python -I graph_lanes/graph_cli.py ...
+  uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 python -I graph_lanes/graph_cli.py ...
 """
 
 import argparse

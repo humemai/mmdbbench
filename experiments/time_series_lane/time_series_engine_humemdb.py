@@ -7,7 +7,7 @@ class's `("time")`, for the five query types that read all hosts. The SQL texts 
 after. Nothing other than the class is tuned: `humemdb.connect(path, durability=...)` sets WAL with `synchronous=NORMAL` for `relaxed` (the class `bounded`) and `synchronous=FULL` for `strict`, and both are read
 back with `PRAGMA` (table_engine_humemdb.py).
 
-Only a tagged release from PyPI runs (E3 of the preregistration draft): `humemdb==0.3.0`, the latest release on PyPI (published 2026-12-14). The table lane and the other lanes' HumemDB classes still pin 0.2.0.
+Only a tagged release from PyPI runs (E3 of the preregistration draft): the version is `humemdb_pin.VERSION`, one for every lane.
 """
 
 import os
@@ -24,7 +24,7 @@ if TL not in sys.path:
 import table_engine_humemdb as th  # noqa: E402
 import time_series_data as data  # noqa: E402
 
-PINNED = "0.3.0"
+PINNED = th.PINNED
 bc = te.bc
 _q = te._q
 

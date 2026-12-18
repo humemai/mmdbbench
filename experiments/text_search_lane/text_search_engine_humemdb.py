@@ -1,7 +1,7 @@
 """HumemDB in the text-search lane: the engine class `TextHumemDB` (backend `humemdb`; registered by `text_search_engines.py`, which imports this file at its end). humemai/mmdbbench#332.
 
 HumemDB is an engine we maintain. It runs under the same rules as every other engine and under the rules for engines we maintain (design 6.1, `docs/preregistration-draft.md#engines-we-maintain`):
-the version is a published release (`humemdb==0.2.0` from PyPI), the setup is in the review issue of the engine, and no cell is dropped after its figure is seen.
+the version is a published release (`humemdb_pin.VERSION` from PyPI, one for every lane), the setup is in the review issue of the engine, and no cell is dropped after its figure is seen.
 
 What runs
   `humemdb.connect(path, durability=...)`, the library's own Python API, on a file. No raw `sqlite3` is used on the file (HumemDB refuses a file that another SQLite program wrote). One table
@@ -19,7 +19,7 @@ Configurations (design 3.7)
   vendor   `fulltext.analyzer` `standard` on `title` and `text` (one two-column FTS5 table, equal column weights). `unicode61` has no stemmer and no stop words.
   The CJK trigram analyzer (`cjk`) is not used: the lane's data is English.
 
-Vector side of T08: a column `embedding` (JSON text), `CREATE VECTOR INDEX` (cosine), searched with `db.index.vector.queryNodes`.
+Vector side of T08: a column `embedding` (a BLOB made by `vec1_from_json`), `CREATE VECTOR INDEX` (cosine), searched with `db.index.vector.queryNodes`.
 Durability (design 3.0): `durability="relaxed"` is `bounded` and `"strict"` is `strict` (the library default); `PRAGMA journal_mode` and `PRAGMA synchronous` are read back (WAL, NORMAL or FULL). HumemDB has
   no row in design 6.6 yet, so the row says `not verified` for its loss window and nothing is borrowed from SQLite; the check cell runs.
 """
@@ -33,6 +33,7 @@ import time
 import text_search_engines as te  # noqa: E402
 import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
+import humemdb_pin  # noqa: E402  (table_engines puts experiments/ on sys.path)
 
 bc = te.bc
 BULK_BATCH = te.BULK_BATCH
@@ -40,7 +41,7 @@ DURABILITY = {bc.BOUNDED: "relaxed", bc.STRICT: "strict"}
 SYNC = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}
 FILE = "docs.humemdb"
 FT, VEC = "ft", "hv"
-PINNED = "0.2.0"
+PINNED = humemdb_pin.VERSION  # one version for every lane, humemdb_pin.py
 
 
 def encode(token):
@@ -257,15 +258,15 @@ class TextHumemDB(te.TextMixin, tl.Engine):
         )  # autocommit: one commit per document, in the engine's class; the triggers have made it searchable
 
     def attach_vectors(self, ids, matrix):
-        """The vector side of T08: a JSON text column `embedding` filled by `UPDATE` by id, `CREATE VECTOR INDEX` (cosine) after, searched with `db.index.vector.queryNodes`."""
+        """The vector side of T08: a BLOB column `embedding` (0.3.0 refuses JSON text under a vector index) filled by `UPDATE` by id with `vec1_from_json`, `CREATE VECTOR INDEX` (cosine) after, searched with `db.index.vector.queryNodes`."""
         super().attach_vectors(ids, matrix)
         dim = len(matrix[0])
         if self._vec_dim == dim:
             return
-        self.cx.execute("ALTER TABLE docs ADD COLUMN embedding TEXT")
+        self.cx.execute("ALTER TABLE docs ADD COLUMN embedding BLOB")
         for i in range(0, len(ids), 2000):
             self.cx.executemany(
-                "UPDATE docs SET embedding = ? WHERE id = ?",
+                "UPDATE docs SET embedding = vec1_from_json(?) WHERE id = ?",
                 [(json.dumps([float(x) for x in matrix[j]]), ids[j]) for j in range(i, min(i + 2000, len(ids)))],
             )
         self.cx.cypher(

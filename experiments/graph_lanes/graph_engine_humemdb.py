@@ -26,7 +26,7 @@ import graph_data as data  # noqa: E402
 import table_engine_humemdb as th  # noqa: E402
 from graph_engine_bolt import CYPHER, cypher_params  # noqa: E402
 
-PINNED = "0.3.0"
+PINNED = th.PINNED
 SCHEMA = """
 CREATE NODE TABLE Person(id INT64, first_name STRING, city INT64, PRIMARY KEY (id));
 CREATE NODE TABLE Message(id INT64, PRIMARY KEY (id));

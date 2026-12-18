@@ -34,6 +34,7 @@ import lifecycle_data as data  # noqa: E402
 if EXPERIMENTS not in sys.path:
     sys.path.insert(0, EXPERIMENTS)
 from hostjob import cell_cores  # noqa: E402
+import humemdb_pin  # noqa: E402
 
 # ---------------------------------------------------------------- design 6.6: the durability settings of the engines of the lifecycle lane
 
@@ -660,13 +661,13 @@ class HumemDBLife(SQLiteLife):
     """HumemDB through `humemdb.connect(path, durability=...)`: the SQLite class's tables, indexes and statements on HumemDB's own bundled SQLite (humemai/mmdbbench#788). The class is the
     `durability` argument (`relaxed` is WAL with `synchronous=NORMAL`, `strict` is `synchronous=FULL`), set on every connection, so after a kill the reopen sets it again, and read back with `PRAGMA`.
     The library refuses `BEGIN`, `COMMIT` and `ROLLBACK` in SQL text: a write transaction is `with conn.transaction():`, which commits when the block ends and rolls back when it raises.
-    Only the published release runs (`humemdb==0.3.0`, the latest on PyPI, published 2026-12-14; the other lanes' HumemDB classes still pin 0.2.0)."""
+    Only the published release runs (`humemdb_pin.VERSION`, one for every lane)."""
 
     name = "humemdb"
     key = "humemdb"
     klass = "in-process"
     OWN_JOB = True
-    EXTRA_DEPS = ["humemdb==0.3.0"]
+    EXTRA_DEPS = [humemdb_pin.REQUIREMENT]
     vector_note = "HumemDB has a vector index (`vec1`), not part of this lane's data"
     FILE = "cases.humemdb"
     FORMS = {

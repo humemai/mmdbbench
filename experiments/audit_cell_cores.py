@@ -28,6 +28,9 @@ import time
 import urllib.request
 import uuid
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import humemdb_pin  # noqa: E402
+
 MEM = "4g"
 PW = "benchbench1"
 LABEL = "mmdbbench.audit=cell-cores"
@@ -53,7 +56,7 @@ PINS = {  # digests as pinned in the lane modules (grep'd by test_audit_cell_cor
     "elasticsearch": "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420",
     "milvus": "milvusdb/milvus@sha256:812cb91ad04e847e5ebb4d19593c69f2e207593073063ede0fd604bbba5fddf1",
 }
-HUMEMDB_PIN = "humemdb==0.2.0"  # table_lanes/table_engine_humemdb.py
+HUMEMDB_PIN = humemdb_pin.REQUIREMENT  # humemdb_pin.py
 UV_IMAGE = "ghcr.io/astral-sh/uv:python3.12-bookworm-slim"
 
 

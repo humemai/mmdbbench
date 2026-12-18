@@ -4,7 +4,7 @@ The statements are the SQLite class's, word for word (HumemDB runs SQLite SQL), 
 compared on the same answers. What differs is the client and the class: `humemdb.connect(path, durability=...)` sets WAL with `synchronous=NORMAL` for `relaxed` (the class
 `bounded`) and `synchronous=FULL` for `strict`, and the class reads both back with `PRAGMA` after the connection is made (design 6.6, row `humemdb`). The library has no read-only open, so a run works on a copy of the loaded file, and the bulk load is `executemany` (one transaction per call). Transactions are real: `with conn.transaction():` commits when the block ends and rolls back when it raises, and transaction statements in SQL text (`BEGIN`, `COMMIT`) raise by design. So `has_txn` is True and `begin` enters a `conn.transaction()` block, `commit` leaves it normally and `rollback` leaves it by an exception, which makes `read_modify_write`, `tpch_rf1` and `tpch_rf2` one transaction each, as in the other transactional classes (HumemDB docs/transactions.md).
 
-Only a tagged release from PyPI runs (E3 of the preregistration draft): `humemdb==0.2.0`.
+Only a tagged release from PyPI runs (E3 of the preregistration draft): the version is `humemdb_pin.VERSION`, one for every lane.
 """
 
 import os
@@ -13,8 +13,9 @@ import time
 
 import table_engines as tl
 import table_tpch as tpch
+import humemdb_pin  # noqa: E402  (table_engines puts experiments/ on sys.path)
 
-PINNED = "0.2.0"
+PINNED = humemdb_pin.VERSION  # one version for every lane, humemdb_pin.py
 DURABILITY = {tl.CLASS_BOUNDED: "relaxed", tl.CLASS_STRICT: "strict"}  # the `durability` argument of `humemdb.connect`
 SYNC = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}
 BATCH = 50000

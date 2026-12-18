@@ -11,6 +11,7 @@ from . import cell as cellmod
 from . import containers, datasets, engines, queue_run, schedule, scoring, verdict
 
 import bench_common  # noqa: E402  (engines puts experiments/ on sys.path)
+import humemdb_pin  # noqa: E402
 import shared_queue as sq  # noqa: E402
 
 PEAK_FACTOR = (
@@ -27,7 +28,7 @@ ARM_DEPS = {
         "numpy",
         "apsw==3.54.1.0",
     ],  # the SQLite library of the release that vec1 is pinned to (vec1_ext.py)
-    "humemdb": ["numpy", "humemdb==0.3.0"],  # the latest release on PyPI (2026-12-14)
+    "humemdb": ["numpy", humemdb_pin.REQUIREMENT],
     "surrealdb": ["numpy", "surrealdb[embedded]==3.0.0"],
     "pgvector": ["numpy", "psycopg[binary]", "pgvector"],
     "qdrant": ["numpy", "qdrant-client==1.20.0"],

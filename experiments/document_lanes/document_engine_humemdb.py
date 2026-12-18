@@ -8,8 +8,7 @@ queries and the capabilities are compared on the same texts. What differs is the
 refuses `BEGIN`, `COMMIT` and `ROLLBACK` in SQL text, so a multi-statement write is `with conn.transaction():` and a rollback leaves the block by an exception. No setting other than the
 class is touched, and nothing is done that a user of the published package could not do.
 
-Only a tagged release from PyPI runs (E3 of the preregistration draft): `humemdb==0.3.0`, the latest release on PyPI (published 2026-12-14). The table lane and the other lanes' HumemDB classes still
-pin `humemdb==0.2.0`.
+Only a tagged release from PyPI runs (E3 of the preregistration draft): the version is `humemdb_pin.VERSION`, one for every lane.
 """
 
 import json
@@ -26,7 +25,7 @@ import document_data as data  # noqa: E402
 import document_engines as de  # noqa: E402
 import table_engine_humemdb as th  # noqa: E402
 
-PINNED = "0.3.0"
+PINNED = th.PINNED
 BATCH = 5000
 
 

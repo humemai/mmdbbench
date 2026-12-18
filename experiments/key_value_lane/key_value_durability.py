@@ -165,7 +165,7 @@ SPECS = {
             'humemdb.connect(path, durability="strict") (the library default); read back PRAGMA journal_mode and synchronous',
             {"journal_mode": "WAL", "synchronous": "FULL"},
         ),
-        "window": "as SQLite in WAL mode with synchronous=NORMAL (HumemDB 0.2.0 sets it for `relaxed`); not read by the durability audit, so not verified",
+        "window": "as SQLite in WAL mode with synchronous=NORMAL (HumemDB sets it for `relaxed`); not read by the durability audit, so not verified",
         "fits_1s": "not verified",
     },
 }

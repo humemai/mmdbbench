@@ -33,9 +33,9 @@ def test_schedule_is_deterministic_and_seeded():
 
 def test_the_control_copy_runs_the_same_arm_and_dataset():
     assert (
-        schedule.split_cell("duckdb_vss/sift1m@aa")
-        == ("duckdb_vss", "sift1m")
-        == schedule.split_cell("duckdb_vss/sift1m")
+        schedule.split_cell("sqlite_vec1/sift1m@aa")
+        == ("sqlite_vec1", "sift1m")
+        == schedule.split_cell("sqlite_vec1/sift1m")
     )
     assert schedule.real_cell("pgvector/wiki768") == "pgvector/wiki768"
 
@@ -50,15 +50,15 @@ def test_the_small_size_cells_leave_out_what_the_engine_cannot_express_and_the_l
     assert not any(
         x.endswith("/wiki768") for x in c
     )  # retired from the timed design (#800): inner product is not offered by every database
-    assert "sqlite_vec/caselaw1536" in c and "sqlite_vec/sift1m" in c
     assert "sqlite_vec1/caselaw1536" in c and "sqlite_vec1/sift1m" in c
     assert not any(x.endswith("/deep96") for x in c) and not any(x.startswith("tiervec") for x in c)
     assert "pgvector/sift1m" in c and "arcadedb_native/caselaw1536" in c and "arcadedb_jvm/caselaw1536" in c
     assert (
-        len(c) == 11 * 2 and "ladybugdb/caselaw1536" in c and "ladybugdb/sift1m" in c
-    )  # every arm offers L2: no cell is empty
+        len(c) == 6 * 2
+    )  # six arms by two datasets (sqlite_vec, duckdb_vss, redis, mongodb and ladybugdb left the next pass, #803); every arm offers L2 and cosine
+    assert not any(x.split("/")[0] in {"sqlite_vec", "duckdb_vss", "redis", "mongodb", "ladybugdb"} for x in c)
     s = schedule.build_schedule(c)
-    assert schedule.check_schedule(s) and len(schedule.queue_cells(s)) == 23
+    assert schedule.check_schedule(s) and len(schedule.queue_cells(s)) == 13
 
 
 def test_the_schedule_carries_the_run_rule_and_needed_5_has_none():

@@ -411,7 +411,7 @@ def make_vector_lane(tmp_path, name="vector", extra=()):
     import vector_lane.__main__ as vm
     from vector_lane import schedule as vs
 
-    (tmp_path / "vs.json").write_text(json.dumps(vs.build_schedule(["duckdb_vss/sift1m", "sqlite_vec/sift1m"])))
+    (tmp_path / "vs.json").write_text(json.dumps(vs.build_schedule(["sqlite_vec1/sift1m", "humemdb/sift1m"])))
     argv = ["run-plan", "--data-root", str(tmp_path), "--schedule", str(tmp_path / "vs.json")]
     argv += ["--out-dir", str(tmp_path / "vout"), "--phase", "queue", "--run-name", "t", *extra]
     return mp.VectorLane(name, vm.parser().parse_args(argv), vm)
@@ -420,19 +420,19 @@ def make_vector_lane(tmp_path, name="vector", extra=()):
 def test_the_vector_lane_joins_with_its_own_cells_peaks_and_copy(tmp_path):
     a, _ = make_lane(tmp_path, "table", "sqlite", "b", 6, 300.0)
     v = make_vector_lane(tmp_path)
-    learned = {"vector": {"duckdb_vss/sift1m": 1000.0, "sqlite_vec/sift1m": 2000.0}}
+    learned = {"vector": {"sqlite_vec1/sift1m": 1000.0, "humemdb/sift1m": 2000.0}}
     queue, solo = mp.merge([a, v], cfg(), learned)
     assert not solo
     vec = {mp.split_key(k)[1]: k for k in queue["needed"] if mp.split_key(k)[0] == "vector"}
     assert set(vec) == {
-        "duckdb_vss/sift1m",
-        "duckdb_vss/sift1m@aa",
-        "sqlite_vec/sift1m",
+        "sqlite_vec1/sift1m",
+        "sqlite_vec1/sift1m@aa",
+        "humemdb/sift1m",
     }  # the lane's cells and its A/A copy
     assert all(queue["needed"][k] == 3 and queue["modalities"][k] == "vector" for k in vec.values())
-    assert queue["aa_cells"] == sorted([vec["duckdb_vss/sift1m@aa"], mp.key("table", a.schedule["aa"]["copy"])])
-    assert queue["peaks_mb"][vec["duckdb_vss/sift1m"]] == queue["peaks_mb"][vec["duckdb_vss/sift1m@aa"]] == 1200
-    assert queue["peaks_mb"][vec["sqlite_vec/sift1m"]] == 2400  # 1.2 times the learned peak, as the lane's own queue
+    assert queue["aa_cells"] == sorted([vec["sqlite_vec1/sift1m@aa"], mp.key("table", a.schedule["aa"]["copy"])])
+    assert queue["peaks_mb"][vec["sqlite_vec1/sift1m"]] == queue["peaks_mb"][vec["sqlite_vec1/sift1m@aa"]] == 1200
+    assert queue["peaks_mb"][vec["humemdb/sift1m"]] == 2400  # 1.2 times the learned peak, as the lane's own queue
     assert {mp.split_key(j["cell"])[0] for j in queue["jobs"][:12]} == {"table", "vector"}
     assert mp.default_pass_id([a, v]) == 'mixed-[["table","t"],["vector","t"]]'
 
@@ -457,7 +457,7 @@ def test_the_vector_verdict_of_a_mixed_pass_reports_the_mixed_result_not_a_stale
     (work / "queue_mixed_result.json").write_text(
         json.dumps(
             {
-                "short": {"vector|duckdb_vss/sift1m": 2, "table|a00": 1},
+                "short": {"vector|sqlite_vec1/sift1m": 2, "table|a00": 1},
                 "broken": ["table|a01"],
                 "stopped": {},
             }
@@ -473,7 +473,7 @@ def test_the_vector_verdict_of_a_mixed_pass_reports_the_mixed_result_not_a_stale
     os.replace(work / "queue_mixed_result.json", mp_result)
     v.analyze()
     out = json.loads(capsys.readouterr().out)
-    assert out["pass"] == {"short": {"duckdb_vss/sift1m": 2}, "broken": [], "stopped": {}}
+    assert out["pass"] == {"short": {"sqlite_vec1/sift1m": 2}, "broken": [], "stopped": {}}
 
 
 def test_two_passes_in_one_work_keep_their_own_result_status(tmp_path, capsys):
@@ -483,12 +483,12 @@ def test_two_passes_in_one_work_keep_their_own_result_status(tmp_path, capsys):
     work.mkdir()
     a, b = mp.result_path(str(work), "mixed-A"), mp.result_path(str(work), "mixed-B")
     assert a != b and os.path.dirname(a) == str(work)
-    json.dump({"short": {"vector|duckdb_vss/sift1m": 2}, "broken": [], "stopped": {}}, open(a, "w"))
-    json.dump({"short": {}, "broken": ["vector|sqlite_vec/sift1m"], "stopped": {}}, open(b, "w"))
+    json.dump({"short": {"vector|sqlite_vec1/sift1m": 2}, "broken": [], "stopped": {}}, open(a, "w"))
+    json.dump({"short": {}, "broken": ["vector|humemdb/sift1m"], "stopped": {}}, open(b, "w"))
     v.mixed_work = str(work)
     for pid, want in (
-        ("mixed-A", {"short": {"duckdb_vss/sift1m": 2}, "broken": [], "stopped": {}}),
-        ("mixed-B", {"short": {}, "broken": ["sqlite_vec/sift1m"], "stopped": {}}),
+        ("mixed-A", {"short": {"sqlite_vec1/sift1m": 2}, "broken": [], "stopped": {}}),
+        ("mixed-B", {"short": {}, "broken": ["humemdb/sift1m"], "stopped": {}}),
     ):
         v.pass_id = pid
         v.analyze()
@@ -534,7 +534,7 @@ def test_a_stand_in_cell_defaults_to_the_stand_in_counts_and_takes_explicit_ones
     seen = []
     monkeypatch.setattr(vm.containers, "install_term_handlers", lambda: None)
     monkeypatch.setattr(vm.cellmod, "run_cell", lambda *a, **kw: seen.append(kw) or {"outcome": "reached"})
-    base = ["cell", "--data-root", str(tmp_path), "--arm", "duckdb_vss", "--dataset", "wiki768", "--smoke-data"]
+    base = ["cell", "--data-root", str(tmp_path), "--arm", "sqlite_vec1", "--dataset", "caselaw1536", "--smoke-data"]
     vm.cmd_cell(vm.parser().parse_args(base))
     vm.cmd_cell(vm.parser().parse_args(base + ["--n-base", "500", "--n-queries", "7"]))
     vm.cmd_cell(vm.parser().parse_args(base[:-1]))  # no --smoke-data: no default count
@@ -544,7 +544,7 @@ def test_a_stand_in_cell_defaults_to_the_stand_in_counts_and_takes_explicit_ones
 def test_a_mixed_queue_carries_one_spread_rule_of_the_lanes_and_refuses_two(tmp_path):
     a, _ = make_lane(tmp_path, "document", "duckdb", "a", 8, 200.0)
     v = make_vector_lane(tmp_path)
-    queue, _ = mp.merge([a, v], cfg(), {"vector": {"duckdb_vss/sift1m": 1000.0, "sqlite_vec/sift1m": 2000.0}})
+    queue, _ = mp.merge([a, v], cfg(), {"vector": {"sqlite_vec1/sift1m": 1000.0, "humemdb/sift1m": 2000.0}})
     assert (queue["needed_spread"], queue["spread_limit"]) == (5, 0.05)
     assert set(queue["needed"].values()) == {3}
     b, _ = make_lane(tmp_path, "table", "sqlite", "b", 6, 300.0)
@@ -755,31 +755,31 @@ def test_a_cell_allowed_to_stay_without_a_peak_stays_out_of_plan_and_parallel(tm
 
 def test_an_excluded_vector_cell_is_out_before_the_admission_check_of_a_small_budget(tmp_path):
     v = make_vector_lane(tmp_path)
-    learned = {"vector": {"sqlite_vec/sift1m": 1000.0}}
+    learned = {"vector": {"humemdb/sift1m": 1000.0}}
     with pytest.raises(sq.QueueError):  # the cell without a peak needs the 24 GiB cap, above this budget
         mp.merge([v], cfg(n=1, budget_gb=10), learned)
-    gone = mp.key("vector", "duckdb_vss/sift1m")
+    gone = mp.key("vector", "sqlite_vec1/sift1m")
     queue, solo = mp.merge([v], cfg(n=1, budget_gb=10), learned, exclude={gone})
-    assert set(queue["needed"]) == {mp.key("vector", "sqlite_vec/sift1m")}
+    assert set(queue["needed"]) == {mp.key("vector", "humemdb/sift1m")}
     assert "excluded" in solo[gone]
 
 
 def test_excluding_an_original_cell_excludes_its_aa_copy_in_every_lane_kind(tmp_path):
     a, _ = make_lane(tmp_path, "table", "sqlite", "b", 6, 300.0)
     v = make_vector_lane(tmp_path)
-    learned = {"vector": {"duckdb_vss/sift1m": 1000.0, "sqlite_vec/sift1m": 2000.0}}
+    learned = {"vector": {"sqlite_vec1/sift1m": 1000.0, "humemdb/sift1m": 2000.0}}
     ctl = a.schedule["aa"]["cell"]
     copy = a.schedule["aa"]["copy"]
     base = mp.merge([a, v], cfg(), learned)[0]
-    ex = {mp.key("vector", "duckdb_vss/sift1m"), mp.key("table", ctl)}
+    ex = {mp.key("vector", "sqlite_vec1/sift1m"), mp.key("table", ctl)}
     queue, solo = mp.merge([a, v], cfg(), learned, exclude=ex)
-    for k in (*ex, mp.key("vector", "duckdb_vss/sift1m@aa"), mp.key("table", copy)):
+    for k in (*ex, mp.key("vector", "sqlite_vec1/sift1m@aa"), mp.key("table", copy)):
         assert k not in queue["needed"] and "excluded" in solo[k]
     assert set(base["needed"]) - set(queue["needed"]) == set(solo)
     assert not any(k in queue["aa_cells"] for k in solo)
     # a pair with no exclusion stays whole
-    other, _ = mp.merge([a, v], cfg(), learned, exclude={mp.key("vector", "sqlite_vec/sift1m")})
-    assert mp.key("vector", "duckdb_vss/sift1m@aa") in other["needed"] and mp.key("table", copy) in other["needed"]
+    other, _ = mp.merge([a, v], cfg(), learned, exclude={mp.key("vector", "humemdb/sift1m")})
+    assert mp.key("vector", "sqlite_vec1/sift1m@aa") in other["needed"] and mp.key("table", copy) in other["needed"]
 
 
 def test_calibration_skips_an_excluded_vector_cell_that_does_not_fit_a_small_budget_and_retries_it_when_it_fits(
@@ -788,7 +788,7 @@ def test_calibration_skips_an_excluded_vector_cell_that_does_not_fit_a_small_bud
     v = make_vector_lane(tmp_path)
     seen = []
     monkeypatch.setattr(v.vm, "run_block", lambda a, s, c, sp, missing, *r, **kw: seen.append(sorted(missing)))
-    gone = "duckdb_vss/sift1m"
+    gone = "sqlite_vec1/sift1m"
     # a 10 GiB budget cannot hold the 24 GiB cap of a calibration run: an unexcluded cell stops the start, the excluded one is skipped
     assert v.calibrate(cfg(n=1, budget_gb=10), print, exclude={gone}) == {}
     assert seen == [sorted(c for c in v.sched["cells"] if c != gone)]
@@ -807,12 +807,12 @@ def test_parallel_does_not_stop_on_an_excluded_unpeaked_cell_under_a_small_budge
     )
     monkeypatch.setattr(mp, "check_env", lambda lanes: None)
     monkeypatch.setattr(mp, "check_stores", lambda lanes: None)
-    gone = mp.key("vector", "duckdb_vss/sift1m")
+    gone = mp.key("vector", "sqlite_vec1/sift1m")
     work = str(tmp_path / "mixed")
     os.makedirs(work)
     with open(mp.excluded_path(work), "w", encoding="utf-8") as fh:
         json.dump([gone], fh)
-    json.dump({"sqlite_vec/sift1m": 1000.0}, open(v.peaks_path, "w"))
+    json.dump({"humemdb/sift1m": 1000.0}, open(v.peaks_path, "w"))
     ran = []
     monkeypatch.setattr(
         sq,
@@ -824,7 +824,7 @@ def test_parallel_does_not_stop_on_an_excluded_unpeaked_cell_under_a_small_budge
     mp.mixed_pass(
         [v], cfg(n=1, budget_gb=10), work, log=lambda *_: None
     )  # no admission refusal of the excluded cell's 24 GiB cap
-    assert len(ran) == 1 and gone not in ran[0]["needed"] and mp.key("vector", "sqlite_vec/sift1m") in ran[0]["needed"]
+    assert len(ran) == 1 and gone not in ran[0]["needed"] and mp.key("vector", "humemdb/sift1m") in ran[0]["needed"]
     assert calls == []  # the excluded cell was not sent to calibration at the 24 GiB cap
 
 

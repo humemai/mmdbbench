@@ -24,7 +24,7 @@ def test_every_arm_that_can_run_has_a_reader():
 def test_names_of_distances_are_normalised():
     n = index_readback._norm
     assert [n(x) for x in ("COSINE", "cos", "Cosine", "Distance.COSINE", "'cosine'")] == ["cosine"] * 5
-    assert [n(x) for x in ("EUCLIDEAN", "Euclid", "l2", "euclidean", "l2sq")] == ["l2"] * 5
+    assert [n(x) for x in ("EUCLIDEAN", "Euclid", "l2", "euclidean")] == ["l2"] * 4
     with pytest.raises(RuntimeError):
         n("hamming")
 
@@ -62,20 +62,3 @@ def test_the_arcade_row_is_found_when_the_index_type_is_a_java_object():
     assert index_readback._arcade_rows(rows, "Article[embedding]") == "cosine"
     with pytest.raises(RuntimeError, match="saw"):
         index_readback._arcade_rows(rows, "Missing")
-
-
-def test_the_redis_reader_takes_the_lower_case_attribute_name_of_redis_8():
-    class Ft:
-        def info(self):
-            return {"attributes": [["identifier", "vec", "type", "VECTOR", "dim", 16, "distance_metric", "COSINE"]]}
-
-    class Cl:
-        def ft(self, name):
-            return Ft()
-
-    class E:
-        arm = "redis"
-        INDEX = "idx"
-        cl = Cl()
-
-    assert index_readback.redis(E()) == "cosine"

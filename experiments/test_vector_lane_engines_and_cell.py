@@ -27,7 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def test_sqlite_close_refuses_a_checkpoint_that_did_not_land_and_leaves_no_wal(tmp_path):
     import sqlite3
 
-    class Fake(engines.SqliteVec):
+    class Fake(engines.SqliteBase):
         pass
 
     e = Fake(engines.Config(4, "l2", 1, workdir=str(tmp_path)))
@@ -68,7 +68,7 @@ def test_sqlite_close_closes_the_connection_when_the_checkpoint_raises():
         def close(self):
             self.closed = True
 
-    e = engines.SqliteVec(engines.Config(4, "l2", 1, workdir="unused"))
+    e = engines.SqliteBase(engines.Config(4, "l2", 1, workdir="unused"))
     e.path, e.cx = "unused.db", Cx()
     with pytest.raises(OSError, match="disk I/O error"):  # the checkpoint's own error still refuses the store
         e.close()
@@ -146,16 +146,18 @@ def test_real_sqlite_vec1_is_exact_commits_and_reads_the_class_back(tmp_path, me
         e.close()
 
 
-def test_sqlite_vec_cannot_express_inner_product_and_tiervec_is_an_extension_point():
-    with pytest.raises(engines.CannotExpress):
-        engines.SqliteVec.check_metric("ip")
-    engines.SqliteVec.check_metric("l2")
+def test_sqlite_vec1_expresses_l2_and_tiervec_is_an_extension_point():
+    engines.SqliteVec1.check_metric("l2")
+    engines.SqliteVec1.check_metric("cosine")
     with pytest.raises(engines.NotInstalled):
         engines.Tiervec(engines.Config(8, "l2", 1)).open()
     assert "tiervec" not in engines.SCHEDULED and set(engines.SCHEDULED) <= set(engines.ENGINES)
     assert (
-        set(engines.SCHEDULED) <= set(cli.ARM_DEPS) and len(engines.SCHEDULED) == 11
+        set(engines.SCHEDULED) <= set(cli.ARM_DEPS) and len(engines.SCHEDULED) == 6
     )  # the arms of #788 are in ARM_DEPS before the schedule
+    assert not {"sqlite_vec", "duckdb_vss", "redis", "mongodb", "ladybugdb"} & (
+        set(engines.ENGINES) | set(cli.ARM_DEPS)
+    )  # left the next pass (#803)
     SERVER_ARMS = {
         "arcadedb_server",
         "arcadedb_server_native",
@@ -200,15 +202,10 @@ def test_pgvector_shared_memory_holds_the_maintenance_work_mem_the_parallel_buil
 def test_every_arm_offers_the_metric_of_the_datasets_it_runs_or_says_cannot():
     for arm in engines.SCHEDULED:
         assert engines.ENGINES[arm].metrics <= {"ip", "l2", "cosine"}
-    assert (
-        {"ip", "l2"} <= engines.ArcadeNative.metrics
-        and "ip" in engines.PgVector.metrics
-        and "ip" in engines.DuckVSS.metrics
-    )
+    assert {"ip", "l2"} <= engines.ArcadeNative.metrics and "ip" in engines.PgVector.metrics
 
 
-def test_duckdb_is_pinned_and_the_arcadedb_arms_name_their_builds():
-    assert engines.DUCKDB_VERSION == "2.0.1" and "duckdb==2.0.1" in cli.ARM_DEPS["duckdb_vss"]
+def test_the_arcadedb_arms_name_their_builds():
     assert (engines.ArcadeNative.want_backend, engines.ArcadeJvm.want_backend) == ("native", "jvm")
 
 
@@ -392,66 +389,22 @@ def test_bounded_is_the_default_class_and_only_the_two_classes_are_registered():
     for bad in ("loose", "none", ""):
         with pytest.raises(ValueError, match="bounded"):
             engines.Config(8, "l2", 1, durability=bad)
-    assert engines.SqliteVec(engines.Config(8, "l2", 1)).durability == "bounded"
+    assert engines.SqliteVec1(engines.Config(8, "l2", 1)).durability == "bounded"
 
 
 def test_every_scheduled_arm_names_its_row_in_design_6_6():
     assert {a: engines.ENGINES[a].DESIGN_ROW for a in engines.SCHEDULED} == {
         "arcadedb_native": "arcadedb",
         "arcadedb_jvm": "arcadedb",
-        "duckdb_vss": "duckdb",
-        "sqlite_vec": "sqlite",
         "sqlite_vec1": "sqlite",
         "pgvector": "postgresql",
         "qdrant": "qdrant",
-        "redis": "redis",
-        "mongodb": "mongodb",
         "arangodb": "arangodb",
-        "ladybugdb": "ladybugdb",
     }
     assert (
         all(engines.ENGINES[a].DESIGN_ROW in bc.ROWS for a in engines.SCHEDULED) and engines.Tiervec.DESIGN_ROW is None
     )
-    assert bc.flag_of(engines.DuckVSS.DESIGN_ROW) == "stricter" and {
-        a for a in engines.SCHEDULED if bc.flag_of(engines.ENGINES[a].DESIGN_ROW) == "stricter"
-    } == {"duckdb_vss", "qdrant", "ladybugdb"}
-
-
-def _fake_sqlite_vec(monkeypatch):
-    import importlib.metadata
-    import sys
-    import types
-
-    monkeypatch.setitem(sys.modules, "sqlite_vec", types.SimpleNamespace(load=lambda cx: None))
-    monkeypatch.setattr(importlib.metadata, "version", lambda name: "0.test")
-
-
-@pytest.mark.parametrize("cls,sync", (("bounded", "NORMAL"), ("strict", "FULL")))
-def test_sqlite_vec_sets_the_class_explicitly_and_reads_it_back(tmp_path, monkeypatch, cls, sync):
-    _fake_sqlite_vec(monkeypatch)
-    e = engines.SqliteVec(engines.Config(8, "l2", 1, workdir=str(tmp_path), durability=cls))
-    try:
-        e.open()
-    except AttributeError:
-        pytest.skip("this Python's sqlite3 has no load-extension support")
-    try:
-        assert e.durability_readback() == {"journal_mode": "WAL", "synchronous": sync}
-        f = e.row_fields()
-        assert (
-            f["durability_class_engine"] == cls
-            and f["durability_readback"]["synchronous"] == sync
-            and f["durability_setting"] == f"WAL, `synchronous={sync}`"
-        )
-        assert (f["loss_window"], f["loss_window_fits_1s"]) == bc.window_of("sqlite", cls) and f[
-            "durability_flag"
-        ] is None
-        e.cx.execute(
-            "PRAGMA synchronous=FULL" if cls == "bounded" else "PRAGMA synchronous=NORMAL"
-        )  # a setting that changed after the open is caught
-        with pytest.raises(RuntimeError, match="not the class"):
-            e.verify_durability()
-    finally:
-        e.close()
+    assert {a for a in engines.SCHEDULED if bc.flag_of(engines.ENGINES[a].DESIGN_ROW) == "stricter"} == {"qdrant"}
 
 
 @pytest.mark.parametrize("cls,flag", (("bounded", "off"), ("strict", "on")))
@@ -582,21 +535,6 @@ def test_make_smoke_data_writes_the_parts_that_smoke_reads(tmp_path):
     assert ds.gt_source == "bruteforce-smoke" and ds.base.shape == (10_000, 768) and ds.queries.shape == (100, 768)
 
 
-def test_redis_index_build_wait_has_no_cap_below_the_run_cap(monkeypatch):
-    """The build wait must not end a run before the registered run cap does (#574: a 600 s cap made 768 and 1,536 dim cells error)."""
-    import types
-    from vector_lane.schedule import RUN_CAP_S
-
-    pytest.importorskip("redis")
-    waits = []
-    monkeypatch.setattr(engines, "wait_until", lambda fn, what, seconds=120: waits.append((what, seconds)))
-    e = engines.Redis.__new__(engines.Redis)
-    e.cfg = types.SimpleNamespace(dim=8, metric="cosine")
-    e.cl = types.SimpleNamespace(ft=lambda name: types.SimpleNamespace(create_index=lambda *a, **k: None))
-    e.build_index()
-    assert [w for w in waits if "index build" in w[0]] and all(sec == RUN_CAP_S for _, sec in waits)
-
-
 def test_qdrant_index_build_wait_has_no_cap_below_the_run_cap(monkeypatch):
     """The build wait must not end a run before the registered run cap does (#576)."""
     import sys
@@ -608,52 +546,6 @@ def test_qdrant_index_build_wait_has_no_cap_below_the_run_cap(monkeypatch):
     monkeypatch.setattr(engines, "wait_until", lambda fn, what, seconds=120: waits.append((what, seconds)))
     engines.Qdrant.__new__(engines.Qdrant).build_index()
     assert [w for w in waits if "green" in w[0]] and all(sec == RUN_CAP_S for _, sec in waits)
-
-
-def test_mongodb_index_build_wait_has_no_cap_below_the_run_cap(monkeypatch):
-    """The build wait must not end a run before the registered run cap does (#576)."""
-    import types
-    from vector_lane.schedule import RUN_CAP_S
-
-    operations = pytest.importorskip("pymongo.operations")
-    monkeypatch.setattr(operations, "SearchIndexModel", lambda **k: None, raising=False)
-    waits = []
-    monkeypatch.setattr(engines, "wait_until", lambda fn, what, seconds=120: waits.append((what, seconds)))
-    e = engines.MongoDB.__new__(engines.MongoDB)
-    e.cfg = types.SimpleNamespace(dim=8, metric="cosine")
-    e.coll = types.SimpleNamespace(create_search_index=lambda *a, **k: None)
-    e.build_index()
-    assert [w for w in waits if "mongot" in w[0]] and all(sec == RUN_CAP_S for _, sec in waits)
-
-
-def test_redis_is_the_pinned_digest_and_passes_the_class_on_the_command_line_and_reads_it_back():
-    with open(os.path.join(HERE, "COMPARATORS.md"), encoding="utf-8") as f:
-        assert engines.REDIS_IMAGE.split("sha256:")[1][:8] in f.read()
-    assert engines.REDIS_IMAGE.startswith("redis@sha256:") and "redis" in engines.SCHEDULED
-    for cls, fsync in (("bounded", "everysec"), ("strict", "always")):
-        e = engines.Redis(engines.Config(8, "l2", 1, durability=cls))
-        assert e.command() == ["redis-server", "--appendonly", "yes", "--appendfsync", fsync]
-        assert e.expected_readback() == {"appendonly": "yes", "appendfsync": fsync}
-    assert engines.Redis.DESIGN_ROW == "redis" and bc.flag_of("redis") is None and bc.has_check_cell("redis")
-
-
-def test_mongodb_sets_the_journal_interval_and_the_write_concern_of_the_class_and_reads_both_back():
-    for cls, j in (("bounded", False), ("strict", True)):
-        e = engines.MongoDB(engines.Config(8, "l2", 1, durability=cls))
-        assert e.command() == ["--journalCommitInterval", "100"]
-        assert e.expected_readback() == {"commitIntervalMs": 100, "w": 1, "j": j}
-    assert engines.MongoDB.DESIGN_ROW == "mongodb" and engines.MongoDB.SIMILARITY == {
-        "ip": "dotProduct",
-        "l2": "euclidean",
-        "cosine": "cosine",
-    }
-    with open(os.path.join(HERE, "Dockerfile.mongosearch"), encoding="utf-8") as f:
-        text = f.read()
-    assert (
-        "FROM mongo@sha256:d1abe5d5fdd87e8f4b69dc66cc7f969d56dc723de91cb17bb5a56ab428f06dd8" in text
-        and "mongodb-community-search@sha256:" in text
-    )
-    assert "mongodb" in engines.SCHEDULED
 
 
 def test_arangodb_is_pinned_expresses_every_metric_and_sets_waitforsync_by_class():
@@ -674,20 +566,4 @@ def test_arangodb_is_pinned_expresses_every_metric_and_sets_waitforsync_by_class
     assert (
         engines.find_key({"a": {"rocksdb.sync-interval": 100}}, "sync-interval") == 100
         and engines.find_key({"a": 1}, "x") is None
-    )
-
-
-def test_ladybugdb_declares_the_inner_product_as_not_expressible_with_a_reason_and_reads_its_settings_back():
-    assert engines.LadybugDB.metrics == frozenset({"l2", "cosine"}) and "ladybugdb" in engines.SCHEDULED
-    with pytest.raises(engines.CannotExpress, match="dotproduct"):
-        engines.LadybugDB.check_metric("ip")
-    engines.LadybugDB.check_metric("l2")
-    with pytest.raises(
-        engines.CannotExpress, match="offers no"
-    ):  # an engine without its own reason keeps the default sentence
-        engines.SqliteVec.check_metric("ip")
-    assert (
-        engines.LadybugDB.DESIGN_ROW == "ladybugdb"
-        and bc.flag_of("ladybugdb") == "stricter"
-        and not bc.has_check_cell("ladybugdb")
     )

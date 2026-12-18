@@ -25,18 +25,13 @@ The two base prefixes are not header-patched: the header says 35,000,000 or 7,41
 |---|---|---|---|---|
 | `arcadedb_native` | ArcadeDB embedded, native build, JVector | `DOT_PRODUCT` | `EUCLIDEAN` | `efSearch` of `vectorNeighbors` |
 | `arcadedb_jvm` | ArcadeDB embedded, JVM build, JVector | `DOT_PRODUCT` | `EUCLIDEAN` | `efSearch` of `vectorNeighbors` |
-| `duckdb_vss` | DuckDB 2.0.1 with `vss`, HNSW | `ip` | `l2sq` | `hnsw_ef_search` |
-| `sqlite_vec` | SQLite with `sqlite-vec`, exact scan | `cannot express` (no inner product) | L2 | none, recall is read as measured on a fixed random subset of 200 queries (20 warm-up) |
 | `sqlite_vec1` | SQLite 3.54.1 with its own `vec1` extension (built from the pinned release, run in `apsw` 3.54.1.0), flat index, exact scan | `cannot express` (no dot product) | L2 | none, recall is read as measured on a fixed random subset of 200 queries (20 warm-up) |
 | `pgvector` | PostgreSQL 19, pgvector 0.8.7, HNSW, container pinned by digest | `vector_ip_ops` | `vector_l2_ops` | `hnsw.ef_search` |
 | `qdrant` | Qdrant 1.20.2, HNSW | `Dot` | `Euclid` | `hnsw_ef` |
-| `redis` | Redis 8.12.2, HNSW | `IP` | `L2` | `ef_runtime` |
-| `mongodb` | MongoDB 9.0.9 with mongot 1.80.0 | `dotProduct` | `euclidean` | `numCandidates` |
 | `arangodb` | ArangoDB 3.12.15, vector index | `innerProduct` | `l2` | `nProbe` |
-| `ladybugdb` | LadybugDB 0.23.1, `vector` extension, `mu` 60 and `ml` 120 | `cannot express` (the extension's `dotproduct` is not a similarity) | `l2` | `efs` |
 | `tiervec` | extension point only | | | |
 
-Every index uses the engine's defaults, except the degree of LadybugDB (`mu` 60, `ml` 120, written on its row; [registration, section 11](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md)). The only parameter beyond the dimensions and the metric is resource fitting, the same rule for all engines (memory settings from the cell's memory cap, threads from the cpus of the slot). The one tuning knob family is the search breadth, taken from one fixed ladder. `vec1` runs flat only: its approximate (IVF) mode has no documented defaults to take, so it is not registered ([registration, section 15](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md)). tiervec has no installable release in this harness: `Tiervec` in `vector_lane/engines.py` is the extension point, and adding it needs no change elsewhere.
+Every index uses the engine's defaults ([registration, section 11](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md)). The only parameter beyond the dimensions and the metric is resource fitting, the same rule for all engines (memory settings from the cell's memory cap, threads from the cpus of the slot). The one tuning knob family is the search breadth, taken from one fixed ladder. `vec1` runs flat only: its approximate (IVF) mode has no documented defaults to take, so it is not registered ([registration, section 15](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md)). tiervec has no installable release in this harness: `Tiervec` in `vector_lane/engines.py` is the extension point, and adding it needs no change elsewhere.
 
 ## Smoke: 10,000 vectors, seconds
 
@@ -47,8 +42,6 @@ A `pgvector` cell starts one container with the label `vector_lane=1` and the pi
 ```bash
 cd experiments
 export PYTHONPATH=$PWD
-uv run --no-project --with numpy --with pyarrow --with duckdb==2.0.1 --with sqlite-vec --with h5py \
-  python -m vector_lane smoke --data-root "$MMDB_DATA" --workdir "${BENCH_WORKDIR:-/tmp}/vector_lane" --out-dir /tmp/vector_lane-smoke --arms duckdb_vss sqlite_vec
 uv run --no-project --with numpy --with apsw==3.54.1.0 --with h5py \
   python -m vector_lane smoke --data-root "$MMDB_DATA" --workdir "${BENCH_WORKDIR:-/tmp}/vector_lane" --out-dir /tmp/vector_lane-smoke --arms sqlite_vec1
 uv run --no-project --with numpy --with 'psycopg[binary]' --with pgvector \
@@ -83,12 +76,12 @@ The folder `experiments/vector_lane/study/` holds `run_ab.sh`, which runs one ph
 Build once, measure on a copy ([#326](https://github.com/humemai/mmdbbench/issues/326)): load and index build need no quiet host, so they can run as their own claim and the timed claims only measure. Set `VECLANE_STORES` (a folder of built stores) in the study's environment, run `OUT=build` as a `bulk` claim, and queue the timed claims with `after` set to that build claim (the Tower queue's `after` is how a claim declares the store it needs; a `bulk` claim does not hold the solo lane). The build writes `<VECLANE_STORES>/<arm>/<dataset>/{db,store.json}`; each timed claim copies it to a fresh path, checks the copy against the SHA-256 in `store.json`, and its row records the build time apart from the timed figures. The same by hand for one cell:
 
 ```
-uv run --no-project --with numpy --with sqlite-vec --with h5py python -m vector_lane build --one --arm sqlite_vec --dataset sift1m --store-root stores --data-root DATA --workdir work
-uv run --no-project --with numpy --with sqlite-vec --with h5py python -m vector_lane cell --arm sqlite_vec --dataset sift1m --store-root stores --data-root DATA --workdir work --calibrate --oppoints op.json --out rows.jsonl
+uv run --no-project --with numpy --with apsw==3.54.1.0 --with h5py python -m vector_lane build --one --arm sqlite_vec1 --dataset sift1m --store-root stores --data-root DATA --workdir work
+uv run --no-project --with numpy --with apsw==3.54.1.0 --with h5py python -m vector_lane cell --arm sqlite_vec1 --dataset sift1m --store-root stores --data-root DATA --workdir work --calibrate --oppoints op.json --out rows.jsonl
 ```
 
 An engine with no copy (pgvector, until a volume snapshot is built) keeps building inside its own claim, and the build phase says so. Rules: section 10 of `PREREG-vector-lane.md`. The other lane kits (key-value, document, time series, text search) already load once into a store and copy it per run; what this pattern adds, and they take over, is the two SHA-256 of the store, the build time on the row and the `after` ordering.
 
 ## Reading the result
 
-A cell has its mixed-load figure: the geometric mean of the median latency, the throughput and the load time over its first 3 valid runs (5 when the first 3 spread by more than 5 percent), with the spread of the run index. There is no solo figure and no PASS or FAIL per cell. The A/A control (`duckdb_vss/sift1m` against its copy in the same queue) is PASS when the 90 percent interval of the ratio lies inside its bound `max(3 percent, exp(3.2 s) - 1)`, FAIL when the 95 percent interval lies wholly outside it, NOT-DECIDABLE when the bound is above 10 percent, and UNDECIDED otherwise. A cell that does not reach recall 0.95 or fails has no speed to show. The rules and the constants are in the pre-registration, and the tests in `experiments/test_vector_lane_*.py` hold the code to them.
+A cell has its mixed-load figure: the geometric mean of the median latency, the throughput and the load time over its first 3 valid runs (5 when the first 3 spread by more than 5 percent), with the spread of the run index. There is no solo figure and no PASS or FAIL per cell. The A/A control (`sqlite_vec1/sift1m` against its copy in the same queue) is PASS when the 90 percent interval of the ratio lies inside its bound `max(3 percent, exp(3.2 s) - 1)`, FAIL when the 95 percent interval lies wholly outside it, NOT-DECIDABLE when the bound is above 10 percent, and UNDECIDED otherwise. A cell that does not reach recall 0.95 or fails has no speed to show. The rules and the constants are in the pre-registration, and the tests in `experiments/test_vector_lane_*.py` hold the code to them.

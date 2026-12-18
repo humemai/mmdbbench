@@ -140,7 +140,7 @@ def test_verdict_command_reads_rows_by_queue_cell_and_skips_stand_in_rows_and_ru
             "error": None,
         }
 
-    ctl, copy = "duckdb_vss/sift1m", "duckdb_vss/sift1m@aa"
+    ctl, copy = "sqlite_vec1/sift1m", "sqlite_vec1/sift1m@aa"
     jobs = [{"job": f"q{i}", "cell": "pgvector/wiki768", "rep": i, "block": 1} for i in range(1, 6)]
     jobs += [{"job": f"a{i}", "cell": ctl, "rep": i, "block": 1} for i in range(1, 6)] + [
         {"job": f"b{i}", "cell": copy, "rep": i, "block": 1} for i in range(1, 6)
@@ -176,7 +176,7 @@ def test_verdict_command_reads_rows_by_queue_cell_and_skips_stand_in_rows_and_ru
 def test_verdict_reads_top_up_jobs_from_the_logged_records(tmp_path, capsys):
     from vector_lane import __main__ as cli
 
-    ctl, copy = "duckdb_vss/sift1m", "duckdb_vss/sift1m@aa"
+    ctl, copy = "sqlite_vec1/sift1m", "sqlite_vec1/sift1m@aa"
 
     def row(job, cell="pgvector/wiki768", f=1.0):
         arm, ds = cell.split("/")
@@ -216,7 +216,7 @@ def _cell_runs_verdict(tmp_path, capsys, factors, exec_ids=False):
     """The verdict of one cell whose valid runs finish in the order of `factors` (the run figure is p50 times the factor), under the saved rule 3 runs, 5 on a spread over 5 percent."""
     from vector_lane import __main__ as cli
 
-    ctl, copy, cell = "duckdb_vss/sift1m", "duckdb_vss/sift1m@aa", "pgvector/wiki768"
+    ctl, copy, cell = "sqlite_vec1/sift1m", "sqlite_vec1/sift1m@aa", "pgvector/wiki768"
     ids = [f"q{i}" for i in range(len(factors))]
     rows = [
         {
@@ -290,7 +290,7 @@ def test_a_figure_uses_the_first_5_runs_when_the_first_3_spread_by_more_than_5_p
 def test_the_first_runs_are_those_that_finished_first_not_those_that_started_first(tmp_path, capsys):
     from vector_lane import __main__ as cli
 
-    ctl, copy, cell = "duckdb_vss/sift1m", "duckdb_vss/sift1m@aa", "pgvector/wiki768"
+    ctl, copy, cell = "sqlite_vec1/sift1m", "sqlite_vec1/sift1m@aa", "pgvector/wiki768"
     row = lambda j, f: {  # noqa: E731
         "backend": "pgvector", "dataset": "wiki768", "mode": "parallel", "rep": 1, "role": "data", "job": j, "outcome": "reached",
         "p50_ms": 2.0 * f, "qps": 500.0 / f, "ingest_s": 10.0, "index_s": 20.0, "cpus_ok": True, "error": None,
@@ -415,7 +415,7 @@ def _write(tmp_path, rows, recs):
 def test_two_passes_in_one_folder_never_join_a_row_to_the_other_passes_record(tmp_path, capsys):
     from vector_lane import __main__ as cli
 
-    ctl = {"cell": "duckdb_vss/sift1m", "copy": "duckdb_vss/sift1m@aa"}
+    ctl = {"cell": "sqlite_vec1/sift1m", "copy": "sqlite_vec1/sift1m@aa"}
     (tmp_path / "queue.json").write_text(json.dumps({"control": ctl}))
     # both passes give the job id q0000 to different cells
     rows = [_row("ea", "q0000", "pgvector/wiki768", "A"), _row("eb", "q0000", "qdrant/wiki768", "B")]

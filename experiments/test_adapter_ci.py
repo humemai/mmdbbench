@@ -190,8 +190,8 @@ def test_judge_vector_fails_low_recall_a_wrong_class_and_a_read_back_that_failed
         "durability_readback": {"flush_interval_sec": 5},
     }
     assert ci.judge_vector([ok], "bounded") == ([], [])
-    cannot = {"backend": "sqlite_vec", "dataset": "wiki768", "outcome": "cannot express", "reason": "no ip distance"}
-    assert ci.judge_vector([cannot], "bounded") == ([], [("sqlite_vec/wiki768@bounded", "no ip distance")])
+    cannot = {"backend": "sqlite_vec1", "dataset": "wiki768", "outcome": "cannot express", "reason": "no ip distance"}
+    assert ci.judge_vector([cannot], "bounded") == ([], [("sqlite_vec1/wiki768@bounded", "no ip distance")])
     assert len(ci.judge_vector([{**cannot, "reason": None}], "bounded")[0]) == 1
     assert len(ci.judge_vector([{**ok, "recall10": 0.5}], "bounded")[0]) == 1
     assert len(ci.judge_vector([ok], "strict")[0]) == 1
@@ -224,18 +224,11 @@ def test_the_vector_lane_has_a_job_for_the_reference_engines_and_each_served_eng
     assert {"vector/reference", "vector/pgvector", "vector/qdrant"} <= n
 
 
-def test_the_mongodb_job_builds_its_image_from_the_repository_dockerfile_and_pulls_nothing():
-    job = next(j for j in ci.build_matrix()[0] if j["lane"] == "vector" and j["name"] == "mongodb")
-    assert (
-        job["pull_image"] == ""
-        and job["build_image"] == "dbbench:mongo-search"
-        and job["build_file"].endswith("Dockerfile.mongosearch")
-    )
-    others = [
-        j
-        for j in ci.build_matrix()[0]
-        if (j["lane"], j["name"]) != ("vector", "mongodb") and j["build_image"] != "dbbench:pg-age"
-    ]
+def test_the_vector_lane_has_no_job_for_a_database_the_next_pass_does_not_run_there_and_the_mongo_image_is_built_by_the_other_lanes():
+    jobs = ci.build_matrix()[0]
+    vec = {j["name"] for j in jobs if j["lane"] == "vector"}
+    assert not vec & {"mongodb", "redis", "ladybugdb"} and "reference" in vec
+    others = [j for j in jobs if j["build_image"] != "dbbench:pg-age"]
     composed = {"composed_qdrant_neo4j_sqlite", "composed_sqlite_lance_ladybug"}
     mongo = [j for j in others if j["build_image"] and j["name"] not in composed]
     assert {(j["lane"], j["name"]) for j in mongo} == {("text_search", "mongodb_search"), ("cross_model", "mongodb")}
@@ -525,6 +518,7 @@ def test_the_databases_that_are_no_longer_run_have_no_job():
     for j in jobs:
         arms = j["backends"].split(",")
         assert "duckdb" not in arms or j["lane"] in ("table", "time_series"), j
-        assert not set(arms) & ci.NOT_RUN_VECTOR_ARMS, j
+        if j["lane"] == "vector":
+            assert not set(arms) & {"sqlite_vec", "duckdb_vss", "redis", "mongodb", "ladybugdb"}, j
     assert next(j for j in jobs if j["lane"] == "table" and j["name"] == "reference")["backends"] == "sqlite,duckdb"
     assert next(j for j in jobs if j["lane"] == "vector" and j["name"] == "reference")["backends"] == "sqlite_vec1"

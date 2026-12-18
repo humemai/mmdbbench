@@ -12,8 +12,6 @@ engine's bulk path and takes no class of its own: it runs in the setting the eng
 """
 
 import math
-import glob
-import hashlib
 import os
 import subprocess
 import sys
@@ -34,11 +32,6 @@ from . import containers  # noqa: E402
 from .schedule import RUN_CAP_S  # noqa: E402
 
 PG_IMAGE = "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40"  # 0.8.7-pg19
-DUCKDB_VERSION = "2.0.1"
-REDIS_IMAGE = "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177"  # 8.12.0
-MONGO_SEARCH_IMAGE = (
-    "dbbench:mongo-search"  # built from Dockerfile.mongosearch, which pins mongod 9.0.9 and mongot 1.80.0 by digest
-)
 ARANGO_IMAGE = "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975"  # 3.12.14
 QDRANT_IMAGE = "qdrant/qdrant@sha256:4868e8a12c0bd99dff4bf3f532ae52b5137f9a905901f50b5de15b3b9c8cfa82"  # v1.20.2
 CHUNK = 10_000
@@ -322,86 +315,11 @@ class ArcadeJvm(ArcadeDB):
     want_backend = "jvm"
 
 
-class DuckVSS(Engine):
-    arm = "duckdb_vss"
-    metrics = frozenset({"ip", "l2", "cosine"})
-    breadth_kind = "hnsw_ef_search"
-    OPS = {
-        "ip": ("ip", "array_negative_inner_product"),
-        "l2": ("l2sq", "array_distance"),
-        "cosine": ("cosine", "array_cosine_distance"),
-    }
-    DESIGN_ROW = "duckdb"  # flagged `stricter` by design 6.6: no setting that loosens the commit, a sync at every commit; one cell, at its only setting
-    COPY_KIND = "file"
-    COPY_NOTE = "the database file with its persisted HNSW index, copied after a clean close (a checkpoint)"
+class SqliteBase(Engine):
+    """What SQLite-file arms share: the durability class as `journal_mode` and `synchronous`, the row count of the table `v`, and a close that checkpoints the WAL
+    and refuses a store whose file alone is not complete. `sqlite_vec` (vec0) is no longer an arm of the next pass (#788, #803); `SqliteVec1` and `HumemDB` build on this."""
 
-    def durability_readback(self):
-        rows = self.cx.execute(
-            "SELECT name, value FROM duckdb_settings() WHERE name ILIKE '%wal%' OR name ILIKE '%sync%' OR name ILIKE '%checkpoint%' ORDER BY name"
-        ).fetchall()
-        return {"fsync": "at commit, not configurable", "duckdb_settings": {n: v for n, v in rows}}
-
-    def open(self, existing=False):
-        import duckdb
-
-        if duckdb.__version__ != DUCKDB_VERSION:
-            raise NotInstalled(f"duckdb {duckdb.__version__} loaded, {DUCKDB_VERSION} is pinned")
-        self.version = f"duckdb {duckdb.__version__} + vss"
-        os.makedirs(self.cfg.workdir, exist_ok=True)
-        self.path = self.cfg.path or os.path.join(self.cfg.workdir, f"duck-{self.cfg.run_id}.db")
-        os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
-        self.cx = duckdb.connect(self.path)
-        self.cx.execute(f"SET threads={self.cfg.n_cpus}")
-        self.cx.execute(f"SET memory_limit='{int(self.cfg.mem_gib * 0.8)}GB'")
-        self.cx.execute("INSTALL vss; LOAD vss;")
-        self.cx.execute("SET hnsw_enable_experimental_persistence=true;")
-        self.verify_durability()
-
-    def row_count(self):
-        return int(self.cx.execute("SELECT count(*) FROM t").fetchone()[0])
-
-    def load(self, base):
-        import pyarrow as pa
-
-        d = self.cfg.dim
-        self.cx.execute(f"CREATE TABLE t (id BIGINT, vec FLOAT[{d}])")
-        t0 = time.perf_counter()
-        for s, block in chunks(base):
-            flat = pa.array(block.reshape(-1), type=pa.float32())
-            src = pa.table(
-                {
-                    "id": pa.array(range(s, s + len(block)), type=pa.int64()),
-                    "vec": pa.FixedSizeListArray.from_arrays(flat, d),
-                }
-            )
-            self.cx.register("src", src)
-            self.cx.execute(f"INSERT INTO t SELECT id, vec::FLOAT[{d}] FROM src")
-            self.cx.unregister("src")
-        self.ingest_s = time.perf_counter() - t0
-
-    def build_index(self):
-        t0 = time.perf_counter()
-        self.cx.execute(f"CREATE INDEX hn ON t USING HNSW (vec) WITH (metric = '{self.OPS[self.cfg.metric][0]}')")
-        self.index_s = time.perf_counter() - t0
-
-    def set_breadth(self, value):
-        self.cx.execute(f"SET hnsw_ef_search = {int(value)}")
-
-    def search(self, q, k):
-        fn = self.OPS[self.cfg.metric][1]
-        rows = self.cx.execute(
-            f"SELECT id FROM t ORDER BY {fn}(vec, ?::FLOAT[{self.cfg.dim}]) LIMIT {int(k)}", [q.tolist()]
-        ).fetchall()
-        return [int(r[0]) for r in rows]
-
-    def close(self):
-        self.cx.close()
-
-
-class SqliteVec(Engine):
-    """SQLite with sqlite-vec (`vec0`): an exact scan, so no breadth. It offers L2 and cosine only."""
-
-    arm = "sqlite_vec"
+    arm = "?"
     metrics = frozenset({"l2", "cosine"})
     breadth_kind = None
     breadth_note = "exact scan: there is no search breadth and recall is read as measured"
@@ -423,46 +341,8 @@ class SqliteVec(Engine):
     def expected_readback(self):
         return {"journal_mode": "WAL", "synchronous": self.SYNCHRONOUS[self.durability]}
 
-    def open(self, existing=False):
-        import sqlite3
-        import sqlite_vec
-        from importlib.metadata import version
-
-        self.version = f"sqlite-vec {version('sqlite-vec')} on SQLite {sqlite3.sqlite_version}"
-        os.makedirs(self.cfg.workdir, exist_ok=True)
-        self.path = self.cfg.path or os.path.join(self.cfg.workdir, f"sqlitevec-{self.cfg.run_id}.db")
-        os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
-        self.cx = sqlite3.connect(self.path)
-        self.cx.enable_load_extension(True)
-        sqlite_vec.load(self.cx)
-        self.cx.enable_load_extension(False)
-        self.cx.execute("PRAGMA journal_mode=WAL")
-        self.cx.execute(f"PRAGMA synchronous={self.SYNCHRONOUS[self.durability]}")  # the class, set explicitly
-        self.verify_durability()
-
     def row_count(self):
         return int(self.cx.execute("SELECT count(*) FROM v").fetchone()[0])
-
-    def load(self, base):
-        opt = " distance_metric=cosine" if self.cfg.metric == "cosine" else ""
-        self.cx.execute(f"CREATE VIRTUAL TABLE v USING vec0(embedding float[{self.cfg.dim}]{opt})")
-        t0 = time.perf_counter()
-        for s, block in chunks(base):
-            self.cx.executemany(
-                "INSERT INTO v (rowid, embedding) VALUES (?, ?)",
-                [(s + j, block[j].tobytes()) for j in range(len(block))],
-            )
-            self.cx.commit()
-        self.ingest_s = time.perf_counter() - t0
-
-    def build_index(self):
-        self.index_s = 0.0  # vec0 has no separate index build
-
-    def search(self, q, k):
-        rows = self.cx.execute(
-            "SELECT rowid FROM v WHERE embedding MATCH ? AND k = ? ORDER BY distance", (q.tobytes(), k)
-        ).fetchall()
-        return [int(r[0]) for r in rows]
 
     def close(self):
         """Checkpoint the WAL into the database file and refuse to go on unless it all landed: a clean `close()` can return when the final checkpoint failed, and a
@@ -479,7 +359,7 @@ class SqliteVec(Engine):
             )
 
 
-class SqliteVec1(SqliteVec):
+class SqliteVec1(SqliteBase):
     """SQLite with its own `vec1` extension, flat index: an exact scan, so no breadth. It offers L2 and cosine only (dot product is on the extension's list of future work).
 
     `vec1` is compiled from the pinned SQLite source release and loaded into `apsw`, pinned to the SQLite library of the same release (vec1_ext.py). The index is the
@@ -544,7 +424,7 @@ class SqliteVec1(SqliteVec):
         return [int(r[0]) for r in rows]
 
 
-class HumemDB(SqliteVec):
+class HumemDB(SqliteBase):
     """HumemDB's own vector search (`vec1`, bundled in its SQLite), through the public Python API of the published release, default settings plus the class (humemai/mmdbbench#788).
 
     The documented path (HumemDB docs, "Keyword and vector search"): a table with a BLOB column of packed float32 (`id INTEGER PRIMARY KEY, embedding BLOB`), `CREATE VECTOR INDEX ... IF NOT EXISTS FOR (d:vec)
@@ -1319,252 +1199,6 @@ class Qdrant(ServedEngine):
             cl.close()
 
 
-class Redis(ServedEngine):
-    """Redis 8.12.2 (the official image, with the Query Engine) in a container pinned by digest: a hash per vector, one `FT.CREATE ... VECTOR HNSW` index at the
-    engine's defaults (no `M` or `EF_CONSTRUCTION` set), `FT.SEARCH` with a `KNN` clause and `EF_RUNTIME` as the search breadth.
-
-    The index is created after the load, so that the load and the index build are two timers, the way the other engines of the lane have them: the build runs in the
-    background and `FT.INFO` says when it is done. Redis keeps everything in memory, so the memory cap of the cell bounds the collection.
-    Durability (design 6.6): `bounded` is `appendonly yes` with `appendfsync everysec`, `strict` is `appendfsync always`; both are passed on the command line and read
-    back with `CONFIG GET`.
-    """
-
-    arm = "redis"
-    RESTARTABLE = False  # not in the next pass (#788): no stop, drop and start
-    metrics = frozenset({"ip", "l2", "cosine"})
-    breadth_kind = "ef_runtime"
-    container_image = REDIS_IMAGE
-    DESIGN_ROW = "redis"
-    DISTANCE = {"ip": "IP", "l2": "L2", "cosine": "COSINE"}
-    APPENDFSYNC = {bc.BOUNDED: "everysec", bc.STRICT: "always"}  # design 6.6
-    INDEX = "idx"
-    PIPELINE = 1000
-
-    def command(self):
-        """The server's command line: the two settings of the class, set explicitly and not left at the image default."""
-        return ["redis-server", "--appendonly", "yes", "--appendfsync", self.APPENDFSYNC[self.durability]]
-
-    def expected_readback(self):
-        return {"appendonly": "yes", "appendfsync": self.APPENDFSYNC[self.durability]}
-
-    def durability_readback(self):
-        got = {k: v for k, v in self.cl.config_get("appendonly").items()}
-        got.update(self.cl.config_get("appendfsync"))
-        got["via"] = "CONFIG GET appendonly appendfsync"
-        return got
-
-    def open(self):
-        import redis
-
-        self.name, ports = start_container(self.cfg, REDIS_IMAGE, [6379], command=self.command())
-        self.cl = redis.Redis(host="127.0.0.1", port=ports[6379], decode_responses=False)
-        wait_until(self.cl.ping, "redis")
-        info = self.cl.info("server")
-        mods = [
-            {
-                (k.decode() if isinstance(k, bytes) else k): (v.decode() if isinstance(v, bytes) else v)
-                for k, v in m.items()
-            }
-            for m in self.cl.module_list()
-        ]
-        search = next((m for m in mods if m.get("name") in ("search", "ft")), None)
-        self.version = f"redis {info['redis_version']}" + (f" + search module {search.get('ver')}" if search else "")
-        self.extra["image_id"] = self.image_id()
-        self.verify_durability()
-
-    def load(self, base):
-        t0 = time.perf_counter()
-        for s, block in chunks(base, self.PIPELINE):
-            pipe = self.cl.pipeline(transaction=False)
-            for j in range(len(block)):
-                pipe.hset(f"d:{s + j}", mapping={"vec": block[j].tobytes()})
-            pipe.execute()
-        self.ingest_s = time.perf_counter() - t0
-
-    def build_index(self):
-        from redis.commands.search.field import VectorField
-        from redis.commands.search.index_definition import IndexDefinition, IndexType
-
-        t0 = time.perf_counter()
-        self.cl.ft(self.INDEX).create_index(
-            [
-                VectorField(
-                    "vec",
-                    "HNSW",
-                    {"TYPE": "FLOAT32", "DIM": self.cfg.dim, "DISTANCE_METRIC": self.DISTANCE[self.cfg.metric]},
-                )
-            ],
-            definition=IndexDefinition(prefix=["d:"], index_type=IndexType.HASH),
-        )
-        wait_until(
-            self._indexed, "redis index build", seconds=RUN_CAP_S
-        )  # no cap below the registered run cap; a direct `cell` run that never gets ready also ends there
-        self.index_s = time.perf_counter() - t0
-
-    def _indexed(self):
-        d = self.cl.ft(self.INDEX).info()
-        d = {(k.decode() if isinstance(k, bytes) else k): v for k, v in d.items()}
-        if float(d.get("percent_indexed", 1)) < 1 or int(d.get("indexing", 0)):
-            raise RuntimeError("still indexing")
-        return d
-
-    def set_breadth(self, value):
-        self.ef = int(value)
-
-    def search(self, q, k):
-        from redis.commands.search.query import Query
-
-        query = (
-            Query(f"*=>[KNN {int(k)} @vec $q EF_RUNTIME {self.ef} AS dist]")
-            .sort_by("dist")
-            .no_content()
-            .dialect(2)
-            .paging(0, int(k))
-        )
-        return [
-            int(doc.id.split(":")[1])
-            for doc in self.cl.ft(self.INDEX).search(query, query_params={"q": q.tobytes()}).docs
-        ]
-
-    def close_client(self):
-        cl = getattr(self, "cl", None)
-        if cl is not None:
-            cl.close()
-
-
-class MongoDB(ServedEngine):
-    """MongoDB 9.0.9 with MongoDB Search (mongot) Community 1.79.1 in one container, the image of `Dockerfile.mongosearch` (both digests pinned in that file), queried with
-    `$vectorSearch` over a `vectorSearch` index at the index defaults (no `maxEdges`, `numEdgeCandidates` or `quantization` set); `numCandidates` is the search breadth.
-
-    mongot builds the index out of band from the oplog, so the build is the wait until the index reports READY and queryable, and that wait is `index_s`. mongot needs
-    access control on; that is a property of the feature and the row names it. Durability (design 6.6): `bounded` is write concern `{w: 1, j: false}` with
-    `storage.journal.commitIntervalMs` 100 (passed to `mongod` as `--journalCommitInterval 100`), `strict` is `{w: 1, j: true}`; the journal interval is read back with
-    `getCmdLineOpts` and the write concern from the collection handle.
-    """
-
-    arm = "mongodb"
-    RESTARTABLE = False  # not in the next pass (#788): no stop, drop and start
-    metrics = frozenset({"ip", "l2", "cosine"})
-    breadth_kind = "numCandidates"
-    container_image = MONGO_SEARCH_IMAGE
-    DESIGN_ROW = "mongodb"
-    SIMILARITY = {"ip": "dotProduct", "l2": "euclidean", "cosine": "cosine"}
-    COMMIT_INTERVAL_MS = 100
-    USER, PASSWORD = "root", "dbbenchpass"  # the entrypoint of the image creates this user
-    INDEX = "vidx"
-    BATCH = 1000
-
-    def journal_ack(self):
-        return self.durability == bc.STRICT
-
-    def command(self):
-        return ["--journalCommitInterval", str(self.COMMIT_INTERVAL_MS)]
-
-    def expected_readback(self):
-        return {"commitIntervalMs": self.COMMIT_INTERVAL_MS, "w": 1, "j": self.journal_ack()}
-
-    def durability_readback(self):
-        opts = self.cl.admin.command("getCmdLineOpts").get("parsed", {})
-        wc = self.coll.write_concern.document
-        return {
-            "commitIntervalMs": (opts.get("storage", {}).get("journal", {}) or {}).get("commitIntervalMs"),
-            "w": wc.get("w"),
-            "j": bool(wc.get("j")),
-            "via": "db.adminCommand({getCmdLineOpts: 1}); the write concern of the collection handle",
-        }
-
-    def open(self):
-        import pymongo
-        from pymongo import WriteConcern
-
-        if subprocess.run(["docker", "image", "inspect", MONGO_SEARCH_IMAGE], capture_output=True).returncode:
-            raise NotInstalled(
-                f"{MONGO_SEARCH_IMAGE} is not on this host: build it with `docker build -t {MONGO_SEARCH_IMAGE} -f experiments/Dockerfile.mongosearch experiments`"
-            )
-        self.name, ports = start_container(self.cfg, MONGO_SEARCH_IMAGE, [27017], command=self.command())
-
-        def ready():  # the entrypoint prints this line last, once mongod is primary and mongot answers SERVING
-            out = subprocess.run(["docker", "logs", self.name], capture_output=True, text=True)
-            if "DBBENCH mongod+mongot ready" not in out.stdout + out.stderr:
-                raise RuntimeError("not ready")
-
-        wait_until(ready, "mongod and mongot", seconds=300)
-        self.cl = pymongo.MongoClient(
-            f"mongodb://{self.USER}:{self.PASSWORD}@127.0.0.1:{ports[27017]}/?directConnection=true&authSource=admin",
-            serverSelectionTimeoutMS=60000,
-        )
-
-        def primary():
-            if not self.cl.admin.command("hello").get("isWritablePrimary"):
-                raise RuntimeError("not primary")
-
-        wait_until(primary, "mongod primary")
-        self.coll = self.cl["bench"].get_collection("articles", write_concern=WriteConcern(w=1, j=self.journal_ack()))
-        build = self.cl["dbbench"]["build"].find_one({"_id": "mongot"}) or {}
-        self.version = (
-            f"mongodb {self.cl.server_info()['version']} + mongot {build.get('version', 'not recorded by the image')}"
-        )
-        self.extra["image_id"] = self.image_id()
-        self.extra["mongo_access_control"] = True
-        self.verify_durability()
-
-    def load(self, base):
-        t0 = time.perf_counter()
-        for s, block in chunks(base, self.BATCH):
-            self.coll.insert_many(
-                [{"_id": s + j, "embedding": block[j].tolist()} for j in range(len(block))], ordered=False
-            )
-        self.ingest_s = time.perf_counter() - t0
-
-    def build_index(self):
-        from pymongo.operations import SearchIndexModel
-
-        t0 = time.perf_counter()
-        field = {
-            "type": "vector",
-            "path": "embedding",
-            "numDimensions": self.cfg.dim,
-            "similarity": self.SIMILARITY[self.cfg.metric],
-        }
-        self.coll.create_search_index(
-            SearchIndexModel(definition={"fields": [field]}, name=self.INDEX, type="vectorSearch")
-        )
-        wait_until(
-            self._queryable, "mongot vector index", seconds=RUN_CAP_S
-        )  # no cap below the registered run cap; a direct `cell` run that never gets ready also ends there
-        self.index_s = time.perf_counter() - t0
-
-    def _queryable(self):
-        idx = [i for i in self.coll.list_search_indexes() if i.get("name") == self.INDEX]
-        if not (idx and idx[0].get("status") == "READY" and idx[0].get("queryable")):
-            raise RuntimeError(f"index {idx[0].get('status') if idx else 'absent'}")
-
-    def set_breadth(self, value):
-        self.ef = int(value)
-
-    def search(self, q, k):
-        rows = self.coll.aggregate(
-            [
-                {
-                    "$vectorSearch": {
-                        "index": self.INDEX,
-                        "path": "embedding",
-                        "queryVector": q.tolist(),
-                        "numCandidates": max(k, self.ef),
-                        "limit": k,
-                    }
-                },
-                {"$project": {"_id": 1}},
-            ]
-        )
-        return [int(r["_id"]) for r in rows]
-
-    def close_client(self):
-        cl = getattr(self, "cl", None)
-        if cl is not None:
-            cl.close()
-
-
 def find_key(node, suffix):
     """The value of the first key that ends in `suffix` in a nested JSON answer (the server's option listing nests by section on some builds)."""
     if isinstance(node, dict):
@@ -1793,116 +1427,6 @@ class ArangoDB(ServedEngine):
             cl.close()
 
 
-class LadybugDB(Engine):
-    """LadybugDB 0.23.1, embedded, with the official `vector` extension: a node table with a `FLOAT[dim]` column loaded by `COPY` from an Arrow table, then
-    `CREATE_VECTOR_INDEX` (a two-layer HNSW), queried with `QUERY_VECTOR_INDEX`, `efs` as the search breadth.
-
-    Degree. At the engine's defaults (`mu` 30, `ml` 60, `efc` 200) the recall of the 10,000-vector, 1536-dimension stand-in stops under the lane's floor of 0.95 and does
-    not move when `efs` goes from 10 to 1000 (0.84 to 0.95 over runs, the build is multi-threaded); `mu` 60 and `ml` 120 gave 0.981 and `efc` 500 alone gave 0.941 (probe on
-    the stand-in, 2026-12-07). The class therefore sets `mu` and `ml` to twice their defaults, and says so on the row (`ladybug_mu`, `ladybug_ml`). The registration
-    (PREREG section 11) keeps this degree: the dense lane's rule counts in another engine's units and is not used.
-
-    Metrics. The extension page lists `cosine`, `l2`, `l2sq` and `dotproduct` and defines none of them. `l2` and `cosine` rank as their names say (checked on 2,000 random
-    vectors against numpy: the same ten neighbours). `dotproduct` does not rank by similarity: its distance is the dot product itself, so the nearest neighbours
-    are the vectors with the lowest dot product (the top 10 had no vector of the true top 10, on unit-length vectors too). The lane asks for the inner product, so
-    `ip` is declared as not expressible, with that reason, and no transform of the query is made to get it.
-
-    Durability (design 6.6): LadybugDB syncs at every commit and has no setting that loosens it (FAIRNESS F10), so it is flagged `stricter` and its one cell runs at its
-    only setting. What the row reads back is what the running engine reports: its checkpoint settings and the thread count.
-    """
-
-    arm = "ladybugdb"
-    metrics = frozenset({"l2", "cosine"})
-    breadth_kind = "efs"
-    DESIGN_ROW = "ladybugdb"
-    CANNOT = {
-        "ip": "the vector extension lists a `dotproduct` metric and does not define it; on 0.23.1 its distance is the dot product itself, so the nearest are the lowest "
-        "dot products (measured, 0 of the top 10 by similarity), and no query transform is applied to get an inner product"
-    }
-    METRIC = {"l2": "l2", "cosine": "cosine"}
-    TABLE, INDEX = "Article", "art"
-    MU, ML = 60, 120
-
-    def open(self, existing=False):
-        import ladybug
-
-        self.version = f"ladybug {ladybug.__version__} + vector"
-        os.makedirs(self.cfg.workdir, exist_ok=True)
-        self.path = os.path.join(self.cfg.workdir, f"ladybug-{self.cfg.run_id}")
-        self.db = ladybug.Database(
-            self.path,
-            max_num_threads=self.cfg.n_cpus,
-            buffer_pool_size=int(self.cfg.mem_gib * 0.8) << 30,
-        )
-        self.cx = ladybug.Connection(self.db)
-        self.cx.execute("INSTALL vector")
-        self.cx.execute("LOAD vector")
-        found = glob.glob(os.path.expanduser("~/.lbdb/extension/*/*/vector/libvector.lbug_extension"))
-        if len(found) == 1:
-            with open(found[0], "rb") as fh:
-                self.extra["ladybug_vector_extension_sha256"] = hashlib.sha256(fh.read()).hexdigest()
-        self.verify_durability()
-
-    def row_count(self):
-        return int(self.cx.execute(f"MATCH (n:{self.TABLE}) RETURN count(*)").get_next()[0])
-
-    def setting(self, name):
-        r = self.cx.execute(f"CALL current_setting('{name}') RETURN *")
-        return r.get_next()[0]
-
-    def durability_readback(self):
-        return {
-            "fsync": "at commit, not configurable",
-            "auto_checkpoint": self.setting("auto_checkpoint"),
-            "checkpoint_threshold": self.setting("checkpoint_threshold"),
-            "threads": self.setting("threads"),
-            "via": "CALL current_setting(...)",
-            "note": "no setting loosens the commit: the one cell runs at the only setting",
-        }
-
-    def load(self, base):
-        import pyarrow as pa
-
-        d = self.cfg.dim
-        self.cx.execute(f"CREATE NODE TABLE {self.TABLE}(vid INT64, embedding FLOAT[{d}], PRIMARY KEY(vid))")
-        t0 = time.perf_counter()
-        for s, block in chunks(base):
-            tbl = pa.table(
-                {
-                    "vid": pa.array(range(s, s + len(block)), type=pa.int64()),
-                    "embedding": pa.FixedSizeListArray.from_arrays(pa.array(block.reshape(-1), type=pa.float32()), d),
-                }
-            )
-            self.cx.execute(f"COPY {self.TABLE} FROM tbl")  # the engine finds the Arrow table by this name
-            del tbl
-        self.ingest_s = time.perf_counter() - t0
-
-    def build_index(self):
-        t0 = time.perf_counter()
-        self.cx.execute(
-            f"CALL CREATE_VECTOR_INDEX('{self.TABLE}', '{self.INDEX}', 'embedding', metric := '{self.METRIC[self.cfg.metric]}', mu := {self.MU}, ml := {self.ML})"
-        )
-        self.index_s = time.perf_counter() - t0
-        self.extra.update({"ladybug_mu": self.MU, "ladybug_ml": self.ML})
-
-    def set_breadth(self, value):
-        self.ef = int(value)
-
-    def search(self, q, k):
-        r = self.cx.execute(
-            f"CALL QUERY_VECTOR_INDEX('{self.TABLE}', '{self.INDEX}', $q, $k, efs := {max(int(k), self.ef)}) RETURN node.vid ORDER BY distance",
-            {"q": q.tolist(), "k": int(k)},
-        )
-        out = []
-        while r.has_next():
-            out.append(int(r.get_next()[0]))
-        return out
-
-    def close(self):
-        self.cx.close()
-        self.db.close()
-
-
 class Tiervec(Engine):
     """Extension point. tiervec reads the same data manifest (tiervec#321, #338); no installable release is read here.
 
@@ -1924,18 +1448,13 @@ ENGINES = {
         ArcadeJvm,
         ArcadeServer,
         ArcadeServerNative,
-        DuckVSS,
-        SqliteVec,
         SqliteVec1,
         HumemDB,
         SurrealDB,
         SurrealDBServer,
         PgVector,
         Qdrant,
-        Redis,
-        MongoDB,
         ArangoDB,
-        LadybugDB,
         Tiervec,
     )
 }
@@ -1943,15 +1462,10 @@ ENGINES = {
 SCHEDULED = (
     "arcadedb_native",
     "arcadedb_jvm",
-    "duckdb_vss",
-    "sqlite_vec",
     "sqlite_vec1",
     "pgvector",
     "qdrant",
-    "redis",
-    "mongodb",
     "arangodb",
-    "ladybugdb",
 )
 
 

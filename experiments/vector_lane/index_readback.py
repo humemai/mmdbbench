@@ -13,7 +13,6 @@ NORMAL = {
     "euclid": "l2",
     "euclidean": "l2",
     "l2_distance": "l2",
-    "l2sq": "l2",  # DuckDB names its L2 index metric `l2sq` (the squared distance ranks as L2 does)
     "cosine": "cosine",
     "cos": "cosine",
     "cosine_distance": "cosine",
@@ -58,19 +57,6 @@ def arcade_embedded(e):
 
 def arcade_server(e):
     return _arcade_rows(e._sql("SELECT FROM schema:indexes", query=True), "Article[embedding]")
-
-
-def duckdb_vss(e):
-    rows = e.cx.execute("SELECT metric FROM pragma_hnsw_index_info()").fetchall()
-    if len(rows) != 1:
-        raise RuntimeError(f"expected one HNSW index in DuckDB, found {len(rows)}: {_seen(rows)}")
-    return _norm(rows[0][0])
-
-
-def sqlite_vec(e):
-    sql = e.cx.execute("SELECT sql FROM sqlite_master WHERE name = 'v'").fetchone()[0]
-    m = re.search(r"distance_metric\s*=\s*(\w+)", sql)
-    return _norm(m.group(1)) if m else "l2"  # vec0 with no option is L2
 
 
 VEC1_MODEL = {
@@ -120,27 +106,6 @@ def qdrant(e):
     return _norm(getattr(v, "distance", None) or v)
 
 
-def redis(e):
-    """`FT.INFO` lists the attributes as lists of name and value; the vector one carries `distance_metric` (lower case in Redis 8)."""
-    info = e.cl.ft(e.INDEX).info()
-    attrs = info.get("attributes") or info.get(b"attributes") or []
-    flat = [x.decode() if isinstance(x, bytes) else str(x) for a in attrs for x in a]
-    for i, tok in enumerate(flat):
-        if tok.lower() == "distance_metric":
-            return _norm(flat[i + 1])
-    raise RuntimeError(f"no distance_metric in FT.INFO of {e.INDEX}; saw {_seen(attrs)}")
-
-
-def mongodb(e):
-    for ix in e.coll.list_search_indexes(e.INDEX):
-        for f in (ix.get("latestDefinition") or ix.get("definition") or {}).get("fields", []):
-            if f.get("type") == "vector":
-                return _norm(f["similarity"])
-    raise RuntimeError(
-        f"no vector field in the search index {e.INDEX}; saw {_seen(list(e.coll.list_search_indexes(e.INDEX)))}"
-    )
-
-
 def arangodb(e):
     idx = [i for i in e.db.collection(e.COLLECTION).indexes() if i.get("type") == "vector"]
     if len(idx) != 1:
@@ -148,35 +113,18 @@ def arangodb(e):
     return _norm((idx[0].get("params") or {})["metric"])
 
 
-def ladybugdb(e):
-    r = e.cx.execute("CALL SHOW_INDEXES() RETURN *")
-    while r.has_next():
-        row = r.get_next()
-        if row[2] == "HNSW":
-            m = re.search(r"metric\s*:=\s*'(\w+)'", row[-1])
-            if not m:
-                raise RuntimeError(f"no metric in {_seen(row)}")
-            return _norm(m.group(1))
-    raise RuntimeError("no HNSW index in SHOW_INDEXES()")
-
-
 READERS = {
     "arcadedb_native": arcade_embedded,
     "arcadedb_jvm": arcade_embedded,
     "arcadedb_server": arcade_server,
     "arcadedb_server_native": arcade_server,
-    "duckdb_vss": duckdb_vss,
-    "sqlite_vec": sqlite_vec,
     "sqlite_vec1": sqlite_vec1,
     "humemdb": humemdb,
     "surrealdb": surrealdb,
     "surrealdb_server": surrealdb,
     "pgvector": pgvector,
     "qdrant": qdrant,
-    "redis": redis,
-    "mongodb": mongodb,
     "arangodb": arangodb,
-    "ladybugdb": ladybugdb,
 }
 
 

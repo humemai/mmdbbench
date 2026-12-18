@@ -26,8 +26,6 @@ ARM_DEPS = {
         "numpy"
     ],  # the server of the JVM image (arcadedb_build.image): no wheel, the client is the standard library
     "arcadedb_server_native": ["numpy"],  # the server of the native image
-    "duckdb_vss": ["numpy", "pyarrow", "duckdb==2.0.1"],
-    "sqlite_vec": ["numpy", "sqlite-vec"],
     "sqlite_vec1": [
         "numpy",
         "apsw==3.54.1.0",
@@ -37,10 +35,7 @@ ARM_DEPS = {
     "surrealdb_server": ["numpy", "surrealdb[embedded]==3.0.0"],
     "pgvector": ["numpy", "psycopg[binary]", "pgvector"],
     "qdrant": ["numpy", "qdrant-client==1.20.1"],
-    "redis": ["numpy", "redis==8.2.1"],
-    "mongodb": ["numpy", "pymongo==4.20.3"],
     "arangodb": ["numpy", "python-arango==8.3.8"],
-    "ladybugdb": ["numpy", "pyarrow", "ladybug==0.23.1"],
 }
 
 

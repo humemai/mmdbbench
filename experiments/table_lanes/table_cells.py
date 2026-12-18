@@ -706,6 +706,8 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
         emit(row, hard=True)
 
     pagecache.DROPS.reset()
+    if getattr(eng, "fresh", False):
+        pagecache.DROPS.not_applicable("a load cell builds its store from nothing: there is no loaded file to drop")
     try:
         t0 = time.perf_counter()
         eng.open(store, run_dir, writable)

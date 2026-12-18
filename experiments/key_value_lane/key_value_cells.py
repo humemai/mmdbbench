@@ -46,6 +46,16 @@ VERIFY_EVERY = 1
 # GIL is handed between the clients, so the numbers measure the harness as well and are not used for registered numbers.
 CLIENT_MODES = ("processes", "threads")
 CLIENT_MODE_ENV = "KV_CLIENT_MODE"
+# The time limit of a run (humemai/mmdbbench#788, registered in PREREG-key-value-lane.md before any timed run of the next pass). The timed phase ends after
+# `TIMED_LIMIT_S` seconds or when its operations are done, whichever comes first, and the warm-up ends after `WARM_LIMIT_S` seconds or its operations. One
+# deadline per phase is shared by every client: it is `start + limit`, where `start` is the clock of the first client let through the barrier of the phase.
+# The environment variables change the limits for a smoke or a test (read in the parent; the clients get the values as arguments).
+TIMED_LIMIT_S = 120.0
+WARM_LIMIT_S = 20.0
+TIMED_LIMIT_ENV = "KV_TIMED_LIMIT_S"
+WARM_LIMIT_ENV = "KV_WARM_LIMIT_S"
+# A row with fewer completed timed operations than this has no p99 (a 99th percentile of fewer samples is the maximum or close to it).
+P99_MIN_OPS = 1000
 
 
 def client_mode():
@@ -79,6 +89,21 @@ CELLS = [
 BY_ID = {c[0]: dict(zip(("id", "name", "mix", "distribution", "evidence", "queries"), c)) for c in CELLS}
 WRITE_WORKLOADS = {"A", "B", "D", "E", "F"}
 KINDS_OF = {w: [k for k in data.OP_ORDER if data.WORKLOADS[w].get(k, 0) > 0] for w in data.WORKLOADS}
+
+
+def limits():
+    """(warm limit, timed limit) in seconds: the registered values, or the environment's (a smoke or a test)."""
+
+    def one(name, default):
+        v = os.environ.get(name)
+        if v is None or v == "":
+            return default
+        x = float(v)
+        if x <= 0:
+            raise ValueError(f"{name} must be a positive number of seconds, got {v}")
+        return x
+
+    return one(WARM_LIMIT_ENV, WARM_LIMIT_S), one(TIMED_LIMIT_ENV, TIMED_LIMIT_S)
 
 
 def workload_name(letter, clients):
@@ -192,13 +217,17 @@ class Check:
                 return self.fail(i, f"scan returned {k}, not a key of the trace")
             self.record(i, k, self.oracle.index[k], rec, cur)
 
-    def verify(self, trace, held):
-        """`held`: [(position, answer)] of the timed operations whose answers were kept: the record of a read or read-modify-write, the summary of a scan."""
+    def verify(self, trace, held, done=None):
+        """`held`: [(position, answer)] of the timed operations whose answers were kept: the record of a read or read-modify-write, the summary of a scan.
+        `done`: a byte per trace position, 1 for an operation that was acknowledged (None: all of them). A run that stopped at its time limit never ran the rest
+        of the trace, so only the acknowledged operations move the state that the answers are compared with."""
         by = dict(held)
         live = list(self.oracle.sorted_initial) if self.single else None
         cur = {}
         names = self.oracle.names
         for i in range(len(trace)):
+            if done is not None and not done[i]:
+                continue
             op, kn, arg, ver = trace.op(i)
             h = by.get(i)
             if h is not None:
@@ -233,7 +262,7 @@ def build_plans(trace, oracle, ins_pos, clients):
     `(position, op, key, field or scan length, version, position of the insert it depends on or -1)`; the key names are looked up here, so that a client holds
     only its own slice."""
     names, warm = oracle.names, trace.header["warm"]
-    plans = [{"warm": [], "timed": []} for _ in range(clients)]
+    plans = [{"warm": [], "timed": [], "warm_n": warm} for _ in range(clients)]
     for i in range(len(trace)):
         op, kn, arg, ver = trace.op(i)
         dep = -1 if op == data.INSERT else ins_pos.get(kn, -1)
@@ -245,21 +274,43 @@ class PeerStopped(Exception):
     """Another client went over the cap: this one stops at its next operation (#728)."""
 
 
-def replay(ops, call, acked, seed, lat, keep, stop=None):
+def replay(ops, call, acked, seed, lat, keep, stop=None, deadline=None, done=None, info=None, settled_below=None):
     """Run the operations of one client. Returns its active seconds: the span minus the time spent outside the clock (building a payload, waiting until the
     insert that an operation depends on is acknowledged, and keeping an answer). `lat` ({kind: array of seconds}) and `keep` ([(position, answer)]) are None in
-    the warm-up."""
-    perf = time.perf_counter
+    the warm-up.
+
+    `deadline` is a `time.monotonic()` reading shared by every client of the phase (None: no limit). It is checked before every operation and inside the wait for
+    an insert; a client that reaches it stops with the operations it has done, never in the middle of one, and `info["stopped"]` says so. No client leaves a peer
+    waiting: every peer has the same deadline, and its wait for an insert ends at it. `done` (a bytearray with a byte per trace position) gets a 1 for each
+    acknowledged operation. `settled_below`: the positions under it will never run again (the warm-up is over), so an operation that depends on an insert of
+    that range which was not acknowledged is skipped (`info["skipped"]`), not waited for."""
+    perf, mono = time.perf_counter, time.monotonic
     t_begin, excl = perf(), 0.0
     for i, op, key, arg, ver, dep in ops:
         if stop is not None and stop.is_set():
             raise PeerStopped("another client went over the cap")
+        if deadline is not None and mono() >= deadline:
+            info["stopped"] = True
+            break
         tp = perf()
         if dep >= 0:
+            if settled_below is not None and dep < settled_below and not acked[dep]:
+                info["skipped"] = info.get("skipped", 0) + 1
+                continue
+            late = False
             while not acked[dep]:
                 if stop is not None and stop.is_set():
                     raise PeerStopped("another client went over the cap")
+                if deadline is not None and mono() >= deadline:
+                    late = True
+                    break
                 time.sleep(0)
+            if not late and deadline is not None and mono() >= deadline:
+                late = True  # the insert was acknowledged after the deadline: the operation is not started
+            if late:
+                info["stopped"] = True
+                excl += perf() - tp  # the last wait is outside the clock, like every other wait
+                break
             if (
                 stop is not None and stop.is_set()
             ):  # the wait can end because the client that went over the cap released it (#732)
@@ -287,6 +338,10 @@ def replay(ops, call, acked, seed, lat, keep, stop=None):
         t1 = perf()
         if op == data.INSERT:
             acked[i] = 1
+        if done is not None:
+            done[i] = 1
+        if info is not None:
+            info["n"] = info.get("n", 0) + 1
         if lat is not None:
             lat[kind].append(t.seconds)
         if keep is not None:
@@ -300,7 +355,33 @@ def replay(ops, call, acked, seed, lat, keep, stop=None):
     return (perf() - t_begin) - excl
 
 
-def client_main(t, plan, open_session, barrier, acked, seed, kinds, keep_answers, out, stop=None):
+def phase_deadline(clock, slot, limit):
+    """The shared deadline of a phase: the clock of the first client that reads it, plus the limit (None: no limit). `clock` is `(doubles, lock)`, shared by the
+    clients (one slot per phase, 0.0 until the first client sets it)."""
+    if clock is None or limit is None:
+        return None
+    arr, lock = clock
+    with lock:
+        if arr[slot] == 0.0:
+            arr[slot] = time.monotonic()
+        return arr[slot] + limit
+
+
+def client_main(
+    t,
+    plan,
+    open_session,
+    barrier,
+    acked,
+    seed,
+    kinds,
+    keep_answers,
+    out,
+    stop=None,
+    done=None,
+    clock=None,
+    limits_s=(None, None),
+):
     """One client: open its own session, replay the warm-up, wait at the barrier, replay the timed positions, and put its result on `out`: `(t, payload)`
     with the active seconds, the latencies per operation kind (arrays of seconds) and the kept answers, or `{"error": text}`."""
     sess = None
@@ -312,12 +393,49 @@ def client_main(t, plan, open_session, barrier, acked, seed, kinds, keep_answers
         sess = open_session()
         call = {k: getattr(sess, kinds[k]) for k in kinds}
         barrier.wait()  # every session is open
-        replay(plan["warm"], call, acked, seed, None, None, stop)
+        warm_info, info = {}, {}
+        replay(
+            plan["warm"],
+            call,
+            acked,
+            seed,
+            None,
+            None,
+            stop,
+            phase_deadline(clock, 0, limits_s[0]),
+            done,
+            warm_info,
+        )
         barrier.wait()  # the warm-up is over for every client, then the clock
         released = True
         lat, keep = {k: array.array("d") for k in data.OP_NAMES.values()}, ([] if keep_answers else None)
-        span = replay(plan["timed"], call, acked, seed, lat, keep, stop)
-        out.put((t, {"span": span, "lat": lat, "held": keep or []}))
+        span = replay(
+            plan["timed"],
+            call,
+            acked,
+            seed,
+            lat,
+            keep,
+            stop,
+            phase_deadline(clock, 1, limits_s[1]),
+            done,
+            info,
+            settled_below=plan.get("warm_n"),
+        )
+        out.put(
+            (
+                t,
+                {
+                    "span": span,
+                    "lat": lat,
+                    "held": keep or [],
+                    "stopped": bool(info.get("stopped")),
+                    "skipped": info.get("skipped", 0),
+                    "warm_done": warm_info.get("n", 0),
+                    "warm_stopped": bool(warm_info.get("stopped")),
+                },
+            )
+        )
     except BaseException as e:
         if stop is not None and isinstance(e, tcells.OpOverCap):
             stop.set()  # the peers stop at their next operation, close their sessions and release their waits
@@ -352,10 +470,14 @@ def _watch_parent(pid):
             os._exit(1)
 
 
-def process_entry(t, plan, spec, barrier, acked, seed, kinds, keep_answers, out, parent_pid, stop):
+def process_entry(
+    t, plan, spec, barrier, acked, seed, kinds, keep_answers, out, parent_pid, stop, done, clock, limits_s
+):
     threading.Thread(target=_watch_parent, args=(parent_pid,), daemon=True).start()
     factory, kwargs = spec
-    client_main(t, plan, lambda: factory(**kwargs), barrier, acked, seed, kinds, keep_answers, out, stop)
+    client_main(
+        t, plan, lambda: factory(**kwargs), barrier, acked, seed, kinds, keep_answers, out, stop, done, clock, limits_s
+    )
 
 
 def acked_all(acked):
@@ -364,9 +486,12 @@ def acked_all(acked):
         acked[j] = 1
 
 
-def run_clients(eng, plans, n, kinds, seed, keep_answers, mode):
+def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, None)):
     """Start one client per plan, in a process (the registered mode) or a thread, collect their results after they finish. Returns (wall seconds, {kind:
-    latencies}, held answers): the wall is the longest active time of a client."""
+    latencies}, held answers, extra): the wall is the longest active time of a client. `limits_s` is (warm limit, timed limit) in seconds, None for no limit.
+    `extra` is {"done": a byte per trace position, 1 for an acknowledged operation, "per_client": the timed operations each client completed, "warm_done": the
+    warm-up operations completed, "limit_hit": a client stopped at the deadline of the timed phase, "warm_limit_hit": the same for the warm-up, "skipped":
+    timed operations not run because the insert they depend on was never acknowledged}."""
     clients = len(plans)
     if clients > tcells.core.CAP_CLIENTS:
         raise ValueError(
@@ -375,21 +500,52 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode):
         )
     if mode == "threads":
         acked, barrier, out, stop = bytearray(n), threading.Barrier(clients), queue.Queue(), threading.Event()
+        done, clock = bytearray(n), ([0.0, 0.0], threading.Lock())
         workers = [
             threading.Thread(
                 target=client_main,
-                args=(t, plans[t], eng.session, barrier, acked, seed, kinds, keep_answers, out, stop),
+                args=(
+                    t,
+                    plans[t],
+                    eng.session,
+                    barrier,
+                    acked,
+                    seed,
+                    kinds,
+                    keep_answers,
+                    out,
+                    stop,
+                    done,
+                    clock,
+                    limits_s,
+                ),
             )
             for t in range(clients)
         ]
     else:
         ctx = multiprocessing.get_context("spawn")
         acked, barrier, out, stop = ctx.RawArray("b", n), ctx.Barrier(clients), ctx.Queue(), ctx.Event()
+        done, clock = ctx.RawArray("b", n), (ctx.RawArray("d", 2), ctx.Lock())
         spec = eng.client_spec()
         workers = [
             ctx.Process(
                 target=process_entry,
-                args=(t, plans[t], spec, barrier, acked, seed, kinds, keep_answers, out, os.getpid(), stop),
+                args=(
+                    t,
+                    plans[t],
+                    spec,
+                    barrier,
+                    acked,
+                    seed,
+                    kinds,
+                    keep_answers,
+                    out,
+                    os.getpid(),
+                    stop,
+                    done,
+                    clock,
+                    limits_s,
+                ),
                 daemon=True,
             )
             for t in range(clients)
@@ -433,7 +589,15 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode):
         for k, v in r["lat"].items():
             lat[k].extend(v)
         held.extend(r["held"])
-    return max(r["span"] for r in results.values()), lat, held
+    extra = {
+        "done": bytearray(done),
+        "per_client": [sum(len(v) for v in results[t]["lat"].values()) for t in range(clients)],
+        "warm_done": sum(r["warm_done"] for r in results.values()),
+        "limit_hit": any(r["stopped"] for r in results.values()),
+        "warm_limit_hit": any(r["warm_stopped"] for r in results.values()),
+        "skipped": sum(r["skipped"] for r in results.values()),
+    }
+    return max(r["span"] for r in results.values()), lat, held, extra
 
 
 def percentile(xs, q):
@@ -444,19 +608,25 @@ def run_workload(eng, cell, forms, trace, oracle, seed, row):
     letter, clients = split_workload(cell["workload"])
     n = len(trace)
     mode = mode_of(eng)
-    check = Check(oracle, clients == 1)
+    warm_limit, timed_limit = limits()
     plans = build_plans(trace, oracle, data.insert_positions(trace), clients)
     kids0 = resource.getrusage(resource.RUSAGE_CHILDREN)
     eng.release_for_clients(mode)
     try:
-        wall, lat, held = run_clients(eng, plans, n, forms["kinds"], seed, True, mode)
+        wall, lat, held, extra = run_clients(eng, plans, n, forms["kinds"], seed, True, mode, (warm_limit, timed_limit))
     finally:
         eng.reclaim_after_clients(mode)
     kids = resource.getrusage(resource.RUSAGE_CHILDREN)
     row["children_cpu_s"] = (kids.ru_utime + kids.ru_stime) - (kids0.ru_utime + kids0.ru_stime)
     row["children_maxrss_mib"] = kids.ru_maxrss / 1024.0
     warm = trace.header["warm"]
-    check.verify(trace, held)
+    # What was acknowledged is what the checks count: a run that stopped at its limit never ran the rest of the trace (#788). The answers that were kept are
+    # checked against the writes that were acknowledged, and the state of the table is the loaded records plus the acknowledged inserts.
+    done = extra["done"]
+    stopped = extra["limit_hit"] or extra["warm_limit_hit"]
+    oracle = oracle.restricted(done) if stopped or extra["skipped"] else oracle
+    check = Check(oracle, clients == 1)
+    check.verify(trace, held, done if stopped or extra["skipped"] else None)
     ok_run, bad = not check.bad, list(check.bad)
     ok_state, note_state = oracle.check_state(eng.rows(), clients == 1)
     allv = sorted(x for v in lat.values() for x in v)
@@ -465,30 +635,41 @@ def run_workload(eng, cell, forms, trace, oracle, seed, row):
             "n": len(v),
             "median_ms": statistics.median(v) * 1000,
             "p95_ms": percentile(sorted(v), 0.95) * 1000,
-            "p99_ms": percentile(sorted(v), 0.99) * 1000,
+            "p99_ms": percentile(sorted(v), 0.99) * 1000 if len(v) >= P99_MIN_OPS else None,
         }
         for k, v in lat.items()
         if v
     }
-    med = statistics.median(allv) * 1000
-    tput = len(allv) / wall if wall > 0 else None
+    ops = len(allv)
+    med = statistics.median(allv) * 1000 if allv else None
+    tput = ops / wall if wall > 0 and ops else None
     note = "; ".join(bad[:3]) + ("" if ok_state else ("; " if bad else "") + "state: " + note_state)
     row.update(
         {
             "clients": clients,
             "client_mode": mode,
-            "ops": len(allv),
+            "ops": ops,
             "warm_ops": warm,
             "median_ms": med,
-            "p95_ms": percentile(allv, 0.95) * 1000,
-            "p99_ms": percentile(allv, 0.99) * 1000,
+            "p95_ms": percentile(allv, 0.95) * 1000 if allv else None,
+            "p99_ms": percentile(allv, 0.99) * 1000 if ops >= P99_MIN_OPS else None,
             "total_s": wall,
             "ops_per_s": tput,
             "per_op": per,
             "verified_records": check.verified,
             "answer_ok": bool(ok_run and ok_state),
             "answer_note": note,
-            "metrics": {"median_ms": med, "ops_per_s": tput},
+            "metrics": {"median_ms": med, "ops_per_s": tput} if allv else {},
+            # the time limit (#788): what was set, what was done, and what ended the run
+            "time_limit_s": timed_limit,
+            "warm_limit_s": warm_limit,
+            "ops_planned": n - warm,
+            "ops_completed": ops,
+            "ops_completed_per_client": extra["per_client"],
+            "warm_ops_completed": extra["warm_done"],
+            "ended_by": "limit" if extra["limit_hit"] else "count",
+            "warm_ended_by": "limit" if extra["warm_limit_hit"] else "count",
+            "skipped_ops": extra["skipped"],
         }
     )
     return row
@@ -535,7 +716,11 @@ def execute(cell, eng, store, run_dir, forms, trace, oracle, claim_cpus, emit, s
             }
         )
         run_workload(eng, cell, f, trace, oracle, seed, row)
-        row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
+        if not row["ops_completed"]:
+            row["outcome"] = "not finished"
+            row["error"] = f"no timed operation was completed within the limit of {row['time_limit_s']:g} s"
+        else:
+            row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 
     return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)
 

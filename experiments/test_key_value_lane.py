@@ -13,6 +13,8 @@ import os
 import re
 import shutil
 import sys
+import threading
+import time
 import types
 
 import pytest
@@ -152,6 +154,322 @@ def faulty_run(study, tmp_path, workload, durability, fault):
         {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": workload, "durability_class": durability},
         eng=FaultySQLite(fault, cpus="0", mem_gb=1, durability="strict"),
     )
+
+
+# ---------------------------------------------------------------- the time limit of a run (humemai/mmdbbench#788)
+
+
+class SlowSession(ke.SQLSession):
+    """A SQLite session that sleeps before every operation (`delay` seconds, `insert_delay` for an insert): a slow fake engine. Module level, so that a client
+    process started with `spawn` can open it by name."""
+
+    delay = 0.0
+    insert_delay = 0.0
+
+    def read(self, key):
+        time.sleep(self.delay)
+        return super().read(key)
+
+    def update(self, key, fields):
+        time.sleep(self.delay)
+        super().update(key, fields)
+
+    def insert(self, key, fields):
+        time.sleep(self.insert_delay or self.delay)
+        super().insert(key, fields)
+
+    def scan(self, start, n):
+        time.sleep(self.delay)
+        return super().scan(start, n)
+
+    def rmw(self, key, field, value):
+        time.sleep(self.delay)
+        return super().rmw(key, field, value)
+
+
+def slow_sqlite_session(path, ro, delay, insert_delay, durability="bounded"):
+    s = ke.sqlite_session(path, ro, durability)
+    s.__class__ = SlowSession
+    s.delay, s.insert_delay = delay, insert_delay
+    return s
+
+
+class SlowSQLite(ke.KVSQLite):
+    def __init__(self, delay, insert_delay=0.0, **kw):
+        super().__init__(**kw)
+        self.delay, self.insert_delay = delay, insert_delay
+
+    def client_spec(self):
+        fn, kw = super().client_spec()
+        return slow_sqlite_session, dict(kw, delay=self.delay, insert_delay=self.insert_delay)
+
+    def session(self):  # the thread mode opens its sessions here
+        s = super().session()
+        s.__class__ = SlowSession
+        s.delay, s.insert_delay = self.delay, self.insert_delay
+        return s
+
+
+def _cell(workload, durability="bounded"):
+    return {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": workload, "durability_class": durability}
+
+
+def _bounded(fn, seconds=120):
+    """Run `fn` in a thread and fail when it is still running after `seconds`: a deadlock must fail the test, not hang the suite."""
+    box = {}
+
+    def run():
+        try:
+            box["value"] = fn()
+        except BaseException as e:  # noqa: BLE001
+            box["error"] = e
+
+    th = threading.Thread(target=run, daemon=True)
+    th.start()
+    th.join(seconds)
+    assert not th.is_alive(), f"no result after {seconds} s: a client is waiting for an operation that will not come"
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
+
+
+def test_the_registered_limits():
+    assert (kc.WARM_LIMIT_S, kc.TIMED_LIMIT_S, kc.P99_MIN_OPS) == (20.0, 120.0, 1000)
+    assert kc.limits() == (20.0, 120.0)
+
+
+def test_a_run_that_does_all_its_operations_before_the_limit_ends_by_count(study, tmp_path, lanes, monkeypatch):
+    monkeypatch.delenv(kc.CLIENT_MODE_ENV, raising=False)
+    for w in ("A.1clients", "D.3clients"):
+        r = _run(study, tmp_path, _cell(w))
+        assert r["outcome"] == "answered" and r["answer_ok"], r["answer_note"]
+        assert (r["time_limit_s"], r["warm_limit_s"]) == (120.0, 20.0)
+        assert r["ended_by"] == "count" and r["warm_ended_by"] == "count" and r["skipped_ops"] == 0
+        assert r["ops_planned"] == r["ops_completed"] == r["ops"] == sum(r["ops_completed_per_client"]) == 400
+        assert len(r["ops_completed_per_client"]) == r["clients"]
+        assert r["warm_ops_completed"] == r["warm_ops"] == 40
+        assert r["p99_ms"] is None and all(v["p99_ms"] is None for v in r["per_op"].values())  # 400 < 1000 operations
+
+
+def test_p99_needs_1000_completed_operations(study, tmp_path, lanes, monkeypatch):
+    monkeypatch.setattr(kc, "P99_MIN_OPS", 100)
+    r = _run(study, tmp_path, _cell("A.1clients"))
+    assert r["ops"] == 400 and r["p99_ms"] is not None
+    # per operation kind: only a kind with enough samples of its own has one
+    assert all((v["p99_ms"] is not None) == (v["n"] >= 100) for v in r["per_op"].values())
+    monkeypatch.setattr(kc, "P99_MIN_OPS", 401)
+    assert _run(study, tmp_path, _cell("A.1clients"))["p99_ms"] is None
+
+
+@pytest.mark.parametrize("mode", ["threads", "processes"])
+def test_a_slow_engine_stops_at_the_limit_with_the_operations_it_completed(study, tmp_path, lanes, monkeypatch, mode):
+    monkeypatch.setenv(kc.CLIENT_MODE_ENV, mode)
+    monkeypatch.setenv(kc.TIMED_LIMIT_ENV, "1.0")
+    eng = SlowSQLite(0.02, cpus="0", mem_gb=1)
+    t0 = time.monotonic()
+    r = _bounded(lambda: _run(study, tmp_path, _cell("A.3clients"), eng=eng))
+    assert time.monotonic() - t0 < 60
+    assert r["outcome"] == "answered" and r["answer_ok"], r["answer_note"]
+    assert r["ended_by"] == "limit" and r["time_limit_s"] == 1.0
+    assert 0 < r["ops_completed"] < r["ops_planned"] == 400
+    assert (
+        r["ops"] == r["ops_completed"] == sum(r["ops_completed_per_client"]) and len(r["ops_completed_per_client"]) == 3
+    )
+    assert all(c > 0 for c in r["ops_completed_per_client"])
+    # throughput is completed operations over the active span, and the span is about the limit, not the time the rest of the trace would have taken
+    assert r["ops_per_s"] == pytest.approx(r["ops_completed"] / r["total_s"]) and 0.5 < r["total_s"] < 5
+    assert r["p99_ms"] is None  # fewer than 1000 operations
+    # latencies are those of completed operations: each is about the engine's delay, none is a wait for the deadline
+    assert all(v["median_ms"] >= 15 for v in r["per_op"].values())
+
+
+@pytest.mark.parametrize("mode", ["threads", "processes"])
+@pytest.mark.parametrize("workload", ["A", "D", "E", "F"])
+@pytest.mark.parametrize("clients", [1, 3])
+def test_the_state_check_counts_only_acknowledged_operations(
+    study, tmp_path, lanes, monkeypatch, mode, workload, clients
+):
+    monkeypatch.setenv(kc.CLIENT_MODE_ENV, mode)
+    monkeypatch.setenv(kc.TIMED_LIMIT_ENV, "0.6")
+    eng = SlowSQLite(0.01, cpus="0", mem_gb=1)
+    r = _bounded(lambda: _run(study, tmp_path, _cell(f"{workload}.{clients}clients"), eng=eng))
+    assert r["ended_by"] == "limit" and 0 < r["ops_completed"] < r["ops_planned"], r
+    assert r["answer_ok"], r[
+        "answer_note"
+    ]  # the table holds the loaded records plus the acknowledged inserts, and the answers that were kept are checked
+    assert r["outcome"] == "answered"
+
+
+def test_the_state_check_of_the_whole_trace_would_fail_a_stopped_run(study, tmp_path, lanes, monkeypatch):
+    """The restriction is what makes a stopped run valid: the whole-trace oracle expects every insert."""
+    monkeypatch.setenv(kc.CLIENT_MODE_ENV, "threads")
+    monkeypatch.setenv(kc.TIMED_LIMIT_ENV, "0.4")
+    a, root, work, params, store = study
+    tr = params["traces"]["D"]
+    trace = data.read_trace(os.path.join(root, tr["file"]))
+    full = data.Oracle(trace, params["seed"])
+    eng = SlowSQLite(0.01, cpus="0", mem_gb=1)
+    r = _run(study, tmp_path, _cell("D.1clients"), eng=eng)
+    assert r["answer_ok"] and r["ended_by"] == "limit"
+    done = bytearray(len(trace))
+    for i in range(40 + r["ops_completed"]):  # one client: the acknowledged operations are the first ones of the trace
+        done[i] = 1
+    part = full.restricted(done)
+    assert part.expected == full.recordcount + sum(
+        1 for i in range(len(trace)) if done[i] and trace.ops[i] == data.INSERT
+    )
+    assert part.expected < full.expected
+
+
+@pytest.mark.parametrize("mode", ["threads", "processes"])
+def test_inserts_with_dependencies_at_the_deadline_leave_no_client_waiting(study, tmp_path, lanes, monkeypatch, mode):
+    """Workload D reads the latest inserts. The insert takes longer than the limit, so the clients that depend on it wait for it when the deadline comes."""
+    monkeypatch.setenv(kc.CLIENT_MODE_ENV, mode)
+    monkeypatch.setenv(kc.TIMED_LIMIT_ENV, "0.5")
+    eng = SlowSQLite(0.002, insert_delay=1.5, cpus="0", mem_gb=1)
+    t0 = time.monotonic()
+    r = _bounded(lambda: _run(study, tmp_path, _cell("D.3clients"), eng=eng), 120)
+    assert time.monotonic() - t0 < 100
+    assert r["ended_by"] == "limit" and r["answer_ok"], r["answer_note"]
+    assert r["ops_completed"] < r["ops_planned"]
+
+
+@pytest.mark.parametrize("mode", ["threads", "processes"])
+def test_a_warm_up_over_its_limit_leaves_the_timed_phase_running(study, tmp_path, lanes, monkeypatch, mode):
+    monkeypatch.setenv(kc.CLIENT_MODE_ENV, mode)
+    monkeypatch.setenv(kc.WARM_LIMIT_ENV, "0.05")
+    eng = SlowSQLite(0.01, insert_delay=0.01, cpus="0", mem_gb=1)
+    r = _bounded(lambda: _run(study, tmp_path, _cell("D.3clients"), eng=eng))
+    assert r["warm_ended_by"] == "limit" and r["warm_ops_completed"] < r["warm_ops"] == 40
+    assert r["answer_ok"], r["answer_note"]
+    # a timed operation that depends on an insert of the warm-up that never ran is skipped, not waited for
+    assert r["ended_by"] == "count" and r["ops_completed"] + r["skipped_ops"] == r["ops_planned"]
+
+
+def test_no_operation_completed_is_not_finished(study, tmp_path, lanes, monkeypatch):
+    monkeypatch.setenv(kc.CLIENT_MODE_ENV, "threads")
+    monkeypatch.setenv(kc.TIMED_LIMIT_ENV, "1e-9")
+    r = _bounded(lambda: _run(study, tmp_path, _cell("A.1clients")))
+    assert r["outcome"] == "not finished" and r["ops_completed"] == 0 and r["metrics"] == {} and r["p99_ms"] is None
+    assert r["ended_by"] == "limit" and "limit of 1e-09 s" in r["error"]
+
+
+def test_the_limit_is_a_positive_number_of_seconds(monkeypatch):
+    for bad in ("0", "-3"):
+        monkeypatch.setenv(kc.TIMED_LIMIT_ENV, bad)
+        with pytest.raises(ValueError):
+            kc.limits()
+
+
+def test_replay_ends_a_wait_for_an_insert_at_the_deadline():
+    ops = [(5, data.READ, "user1", 0, 0, 3)]  # depends on position 3, which no client will acknowledge
+    acked, info = bytearray(10), {}
+    t0 = time.monotonic()
+    span = _bounded(
+        lambda: kc.replay(
+            ops, {"read": lambda k: None}, acked, 1, None, None, None, time.monotonic() + 0.2, bytearray(10), info
+        ),
+        30,
+    )
+    assert 0.15 < time.monotonic() - t0 < 5 and info["stopped"] and not info.get("n") and span >= 0
+
+
+def test_the_last_wait_before_the_deadline_is_outside_the_active_span():
+    ops = [(5, data.READ, "user1", 0, 0, 3)]
+    info = {}
+    span = _bounded(
+        lambda: kc.replay(
+            ops,
+            {"read": lambda k: None},
+            bytearray(10),
+            1,
+            None,
+            None,
+            None,
+            time.monotonic() + 0.3,
+            bytearray(10),
+            info,
+        ),
+        30,
+    )
+    assert info["stopped"] and span < 0.1  # it waited 0.3 s, which is not active time
+
+
+def test_an_insert_acknowledged_after_the_deadline_does_not_start_the_dependent_operation():
+    class LateAck:
+        """The insert is acknowledged, but only after the deadline has passed."""
+
+        def __getitem__(self, i):
+            time.sleep(0.3)
+            return 1
+
+    ran, done, info = [], bytearray(10), {}
+    ops = [(5, data.READ, "user1", 0, 0, 3)]
+    _bounded(
+        lambda: kc.replay(
+            ops, {"read": lambda k: ran.append(k)}, LateAck(), 1, None, None, None, time.monotonic() + 0.1, done, info
+        ),
+        30,
+    )
+    assert not ran and info["stopped"] and not done[5]
+
+
+def test_a_restricted_oracle_has_no_key_of_an_unacknowledged_insert(study):
+    _, root, _, params, _ = study
+    trace = data.read_trace(os.path.join(root, params["traces"]["D"]["file"]))
+    full = data.Oracle(trace, params["seed"])
+    ins = [i for i in range(len(trace)) if trace.ops[i] == data.INSERT]
+    assert len(ins) >= 2
+    done = bytearray(len(trace))
+    done[ins[0]] = 1
+    part = full.restricted(done)
+    first, second = full.names[full.recordcount], full.names[full.recordcount + 1]
+    assert first in part.index and second not in part.index and second in full.index
+
+    def rows(inserted):
+        return [
+            (k, dict(zip(data.FIELDS, data.record_values(k)))) for k in [*full.names[: full.recordcount], *inserted]
+        ]
+
+    assert part.check_state(rows([first]), True)[0]
+    ok, why = part.check_state(rows([second]), True)  # the same count, but the acknowledged insert is missing
+    assert not ok and "not a key of the trace" in why
+
+
+def test_a_client_that_stops_at_the_deadline_releases_its_peer():
+    """Two threads share one deadline: the first stops with an insert it did not make, the second waits for that insert and ends at the same deadline."""
+    acked, done, info1, info2 = bytearray(10), bytearray(10), {}, {}
+    deadline = time.monotonic() + 0.3
+    calls = {"read": lambda k: None, "insert": lambda k, f: time.sleep(0.05)}
+    first = [(i, data.INSERT, "user%d" % i, 0, 0, -1) for i in range(0, 4)]
+    waiter = [(9, data.READ, "user9", 0, 0, 8)]  # the insert at 8 is in no client's plan
+    th = [
+        threading.Thread(target=kc.replay, args=(first * 40, calls, acked, 1, None, None, None, deadline, done, info1)),
+        threading.Thread(target=kc.replay, args=(waiter, calls, acked, 1, None, None, None, deadline, done, info2)),
+    ]
+    for t in th:
+        t.start()
+    for t in th:
+        t.join(30)
+    assert not any(t.is_alive() for t in th) and info1["stopped"] and info2["stopped"] and not done[9]
+
+
+def test_a_dependency_of_a_settled_range_is_skipped_not_waited_for():
+    ops = [(5, data.READ, "user1", 0, 0, 3), (6, data.READ, "user2", 0, 0, -1)]
+    acked, done, info = bytearray(10), bytearray(10), {}
+    _bounded(
+        lambda: kc.replay(ops, {"read": lambda k: None}, acked, 1, None, None, None, None, done, info, settled_below=4),
+        30,
+    )
+    assert info == {"skipped": 1, "n": 1} and list(done[5:7]) == [0, 1]
+
+
+def test_the_shared_deadline_is_the_first_clients_start_plus_the_limit():
+    clock = ([0.0, 0.0], threading.Lock())
+    d1 = kc.phase_deadline(clock, 1, 120.0)
+    time.sleep(0.01)
+    assert kc.phase_deadline(clock, 1, 120.0) == d1 and clock[0][0] == 0.0 and clock[0][1] != 0.0
+    assert kc.phase_deadline(None, 0, 20.0) is None and kc.phase_deadline(clock, 0, None) is None
 
 
 # ---------------------------------------------------------------- the cells are the design page's

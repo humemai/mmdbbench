@@ -491,7 +491,7 @@ The lane runs the Yahoo! Cloud Serving Benchmark (YCSB) exactly as published: th
 | 4 | short range scan | E | ZippyDB Iterator 3%; more than 60% of UDB iterators read one key | measured, designed |
 | 5 | read-modify-write | F | the UP2X workload of the same study is 92.53% Merge | measured, designed |
 
-**Who runs what.** The roster is in [6.1](#61-roster-per-lane). Key-value and multi-model engines run the native form; SQL, document and graph engines run a table or collection keyed by id with the fields as columns or as one document, and the cell names the form. **Cannot run.** An engine with no ordered range read gets `cannot express` for workload E, with what was tried.
+**Who runs what.** The roster is in [6.1](#61-roster-per-lane). Key-value and multi-model engines run the native form; SQL, document and graph engines run a table or collection keyed by id with the fields as columns or as one document, and the cell names the form. **Cannot run.** An engine with no ordered range read gets `cannot express` for workload E, with what was tried. **Time limit** (decided on 2026-12-18, #788). A timed run ends after 120 s of the timed phase or when its 1,000,000 operations are done, whichever comes first, and the warm-up after 20 s or its operations; the row reports the throughput and the latencies of the operations that were completed, says which of the two ended the run, and has no p99 below 1,000 completed operations (see the amendment of 2026-12-18 in `experiments/key_value_lane/PREREG-key-value-lane.md`).
 
 ### 3.10 Cross-model lane
 

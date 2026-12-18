@@ -138,6 +138,8 @@ def test_table_lane_has_a_job_for_the_served_class_and_one_for_the_reference_eng
         "mongodb",
         "arangodb",
         "surrealdb",
+        "arcadedb_embedded_native",
+        "arcadedb_server_native",
         "surrealdb_embedded",
         "arcadedb_embedded",
         "arcadedb_server",
@@ -145,9 +147,10 @@ def test_table_lane_has_a_job_for_the_served_class_and_one_for_the_reference_eng
         "reference",
     }
     assert next(j for j in jobs if j["name"] == "reference")["backends"] == "sqlite,duckdb"
-    assert {j["name"]: j["java"] for j in jobs if j["java"]} == {"arcadedb_embedded": "21"} and "@sha256:" in next(
-        j for j in jobs if j["name"] == "arcadedb_server"
-    )["pull_image"]
+    assert {j["name"]: j["java"] for j in jobs if j["java"]} == {
+        "arcadedb_embedded": "21",
+        "arcadedb_embedded_native": "21",
+    } and "@sha256:" in next(j for j in jobs if j["name"] == "arcadedb_server")["pull_image"]
     # the table lane's own files bring it into a pull request's matrix
     assert "table" in {j["lane"] for j in ci.build_matrix(["experiments/table_lanes/table_standin.py"])[0]}
 

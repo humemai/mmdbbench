@@ -1552,6 +1552,7 @@ def test_every_engine_of_the_kit_is_registered_with_its_settings():
         "arcadedb",
         "arcadedb_jvm",
         "arcadedb_server",
+        "arcadedb_server_native",
         "postgresql",
         "mongodb",
         "surrealdb",
@@ -1570,7 +1571,7 @@ def test_every_engine_of_the_kit_is_registered_with_its_settings():
         "bounded": "relaxed",
         "strict": "strict",
     }
-    for name in ("arcadedb", "arcadedb_jvm", "arcadedb_server"):
+    for name in ("arcadedb", "arcadedb_jvm", "arcadedb_server", "arcadedb_server_native"):
         assert kd.expectation(name, "bounded") == {"txWalFlush": 0} and kd.expectation(name, "strict") == {
             "txWalFlush": 1
         }

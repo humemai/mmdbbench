@@ -283,6 +283,9 @@ def durability_record(a, commits=300):
     rule; a tracer that cannot run is `not run` with its reason, never a pass."""
     out, ok_all = {}, True
     key = data.ENGINE_DESIGN_ROW.get(a.backend)
+    # the isolate of the native build of ArcadeDB reads its arguments from this variable, and an argument already there wins (`_arcadedb_import.apply_native`): this process
+    # has made its isolate at the first class it opened, so a child that must start at the other class begins without the variable (the JVM build has no such variable)
+    os.environ.pop("ARCADEDB_NATIVE_ISOLATE_ARGS", None)
     for cls in [bc.BOUNDED] + ([bc.STRICT] if bc.has_check_cell(key) else []):
         run = p(a.work, "run", f"dur-{a.backend}-{cls}")
         if getattr(ENGINES[a.backend], "PROCESS_START_CLASS", False):

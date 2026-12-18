@@ -2283,12 +2283,13 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
     def unavailable_reason(cls):
         import importlib.metadata as md
 
+        wheel = tl.ab.WHEELS[
+            cls.ARCADEDB_BUILD
+        ]  # the wheel of the build of this class: `arcadedb-jvm`, or `arcadedb` for `arcadedb_embedded_native`
         try:
-            md.version("arcadedb-jvm")
+            md.version(wheel)
         except md.PackageNotFoundError:
-            return (
-                "the arcadedb-jvm package is not installed in this environment (install it with `uv add arcadedb-jvm`)"
-            )
+            return f"the {wheel} package is not installed in this environment (install it with `uv add {wheel}`)"
         return None
 
     _jvm_started = False  # the JVM arguments and the heap are fixed by the first database of the process

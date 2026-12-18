@@ -778,6 +778,30 @@ The children of the pass start with the Python of the mixed driver, not with the
 
 Before the pass: setup, loads, `solo` (where the lane has one) and the lane's own `plan` (with `--peak-fallback-gb`) are done for every lane, and the disk holds the sum of the lanes' stores; `plan` and `parallel` refuse a lane whose stores are missing (a vector store needs its payload as well as its meta), naming the lane, the path and the step that makes it. The order is `calibrate`, `plan`, `balance`, `parallel`. `calibrate` runs each lane's calibration block (the capped cells without a saved peak, once each, never as data) and writes the peaks, with no timed run. It exits non-zero and lists the cells when a cell the pass needs still has no peak (a failed calibration run; the peaks written stay, a rerun calibrates only the missing ones; `--allow-missing '<lane>|<cell>'` lets a cell the driver reported broken stay out; the cells it names are kept in `$MIXED/excluded_cells.json`, and `plan` and `parallel` leave them out of the queue and list them among the cells that stay out; calibration retries such a cell when its cap fits the budget and skips it, without a refusal, when it does not). `plan` then builds the queue from every peak and writes `$MIXED/queue_mixed.json`, printing the runs per modality and the score without running anything. `balance --work $MIXED` reads that file alone (no lane is loaded) and prints how even the shuffle is: the score recomputed from the recorded predicted wall times, per modality the mean time its cells spend beside each other modality (min, max and max/min over those modalities), and the cell pairs met most and least (and how many never meet). Time is in the units of the prediction: solo wall seconds, one unit for a cell with no solo run. It prints figures and applies no threshold; the operator reads them before `parallel`. `parallel` skips the cells that are calibrated already, builds the same queue (same peaks, same seed), and runs it. Its rows carry the pass id (`--pass-id`, default: the lanes and run names), and a restart counts only the rows of that pass, so a per-lane pass of the same run name in the same folder is neither resumed from nor analyzed with it. `analyze` runs each lane's own `analyze` over the rows of the pass.
 
+## ArcadeDB: four versions on seven models
+
+ArcadeDB runs in four versions, form (embedded or server) times build (JVM or native), on table, document, graph, vector, text search, time series, and key-value (humemai/mmdbbench#788). `experiments/arcadedb_build.py` is the one place that names them: the wheel (`arcadedb-jvm` or `arcadedb`) or the image digest (`arcadedata/arcadedb:26.12.1` or `:26.12.1-native`), the engine name of each version in each lane, and the way a setting reaches the engine. A lane class has an `ARCADEDB_BUILD`, and the class of the other build is `arcadedb_build.variant(cls, name, build)`: the same code with another name, wheel or image. The SQL text, schema, indexes, durability class, client path, and memory and core limits are the same in the four.
+
+| Version | Table, document, graph, text search, time series | Key-value | Vector |
+|---|---|---|---|
+| embedded JVM | `arcadedb_embedded` | `arcadedb_jvm` | `arcadedb_jvm` |
+| embedded native | `arcadedb_embedded_native` | `arcadedb` | `arcadedb_native` |
+| server JVM | `arcadedb_server` | `arcadedb_server` | `arcadedb_server` |
+| server native | `arcadedb_server_native` | `arcadedb_server_native` | `arcadedb_server_native` |
+
+The names of the published 26.12 rows stay (`arcadedb_embedded` and `arcadedb_server` are the JVM builds, as those rows ran). Every row says its version in the settings it reads back: `arcadedb_form`, `arcadedb_build`, `arcadedb_package` (the wheel and its installed version, or the image digest), `arcadedb_release`, `txWalFlush`, and for a server `heap_max_bytes_read_back` (the heap ceiling the running server reports). The main pass runs embedded native and server JVM (`python -I experiments/arcadedb_build.py names <lane> main`); the four-version comparison is its own selection (`... names <lane> four`, or `adapter_ci.py matrix --arcadedb four`, or one of `embedded-jvm`, `embedded-native`, `server-jvm`, `server-native`). The adapter smoke has a job for each of the 28 versions (a job runs in parallel with the others, so a pull request waits no longer than before).
+
+How a setting reaches each version, read back from the running engine:
+
+| Version | `-Xmx` | `arcadedb.txWalFlush` |
+|---|---|---|
+| embedded JVM | `heap_size` of `jvm_kwargs` (JPype) | `jvm_args` of `jvm_kwargs`; read from `schema:database` |
+| embedded native | the same `jvm_kwargs`, turned into `ARCADEDB_NATIVE_ISOLATE_ARGS` by `_arcadedb_import` | the same; read from `schema:database` |
+| server JVM | `JAVA_OPTS` | `JAVA_OPTS`; read from `schema:database` over HTTP |
+| server native | the container command (the entrypoint is the executable: no `JAVA_OPTS`) | the container command; read from `schema:database` over HTTP |
+
+What the native server cannot take: any `-XX:` flag (the executable stops with `Could not find option`), so they are left out and named on the row (`arcadedb_dropped_flags`), and `ARCADEDB_OPTS_GC` (the native image runs the garbage collector of its build). The native image holds only BusyBox applets and has no `cp`: the lanes copy a loaded volume and measure its size with the JVM image, which holds the same files. Where a version cannot run a cell, the cell says `cannot express` with the engine's own error.
+
 ## Licences
 
 - TPC-H: the data is generated with TPC's own tools under the TPC EULA. A result made with it must say that it is not comparable to a TPC Benchmark result, and the kit is not re-hosted.

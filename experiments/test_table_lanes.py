@@ -1422,6 +1422,8 @@ DESIGN_NAME = {
     "duckdb": "DuckDB",
     "postgresql": "PostgreSQL (all variants)",
     "arcadedb_embedded": "ArcadeDB (embedded and served)",
+    "arcadedb_embedded_native": "ArcadeDB (embedded and served)",
+    "arcadedb_server_native": "ArcadeDB (embedded and served)",
     "cratedb": "CrateDB",
     "mongodb": "MongoDB",
     "arangodb": "ArangoDB",

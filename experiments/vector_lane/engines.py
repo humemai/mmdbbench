@@ -28,6 +28,7 @@ if os.path.dirname(HERE) not in sys.path:
     sys.path.insert(0, os.path.dirname(HERE))
 import bench_common  # noqa: E402
 from hostjob import JOB_LABEL, cores_of  # noqa: E402  the label of a host job's containers (humem-ops#971)
+import arcadedb_build  # noqa: E402
 import bounded_class as bc  # noqa: E402
 from . import containers  # noqa: E402
 from .schedule import RUN_CAP_S  # noqa: E402
@@ -906,6 +907,139 @@ class ServedEngine(Engine):
         pass
 
 
+class ArcadeServer(ServedEngine):
+    """ArcadeDB as a server (humemai/mmdbbench#788): the image of the build (`arcadedb_build.image`: the JVM image, or the `-native` one) in a container, the index and the SQL of the embedded arms
+    (`CREATE INDEX ... LSM_VECTOR`, index defaults; `vectorNeighbors`), over HTTP (`/api/v1/command` and `/api/v1/query`, named parameters). The load is `sqlscript` of `INSERT INTO Article CONTENT`
+    statements in a transaction per request. `txWalFlush` is `-Darcadedb.txWalFlush` in `JAVA_OPTS` (JVM image) or an argument of the executable (native image) and is read back from `schema:database`.
+    The store is not copied (`COPY_KIND` None): the cell builds and measures in one claim, like the other served arms."""
+
+    arm = "arcadedb_server"
+    ARCADEDB_BUILD = "jvm"
+    container_image = arcadedb_build.image("jvm")
+    engine_backend = "jvm"
+    metrics = frozenset({"ip", "l2", "cosine"})
+    breadth_kind = "efSearch"
+    SIMILARITY = ArcadeDB.SIMILARITY
+    DESIGN_ROW = "arcadedb"
+    TX_WAL_FLUSH = ArcadeDB.TX_WAL_FLUSH
+    USER, PASSWORD, DB = "root", "vectorlane-local-only", "vectors"
+    HTTP_BATCH = 200
+
+    def java_opts(self):
+        heap = max(1, int(self.cfg.mem_gib * 0.75))
+        return f"-Xmx{heap}g -Darcadedb.server.rootPassword={self.PASSWORD} -Darcadedb.txWalFlush={self.TX_WAL_FLUSH[self.durability]}"
+
+    def _http(self, path, body, method="POST"):
+        import base64
+        import json
+        import urllib.request
+
+        req = urllib.request.Request(
+            self.url + path,
+            data=json.dumps(body).encode() if body is not None else None,
+            method=method,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": "Basic " + base64.b64encode(f"{self.USER}:{self.PASSWORD}".encode()).decode(),
+            },
+        )
+        with urllib.request.urlopen(req, timeout=3600) as r:
+            raw = r.read()
+        return json.loads(raw) if raw.strip() else {}
+
+    def _sql(self, sql, params=None, language="sql", query=False):
+        body = {"language": language, "command": sql, "params": params or {}}
+        return self._http(f"/api/v1/{'query' if query else 'command'}/{self.DB}", body).get("result", [])
+
+    def open(self, existing=False):
+        if existing:
+            raise NotInstalled(f"{self.arm} keeps no copy of a built store: the cell builds and measures in one claim")
+        sys.path.insert(0, os.path.dirname(HERE))
+        ab = arcadedb_build
+        opts = self.java_opts()
+        self.name, ports = start_container(
+            self.cfg,
+            self.container_image,
+            [2480],
+            args=[*ab.env_args(self.ARCADEDB_BUILD, opts), "-v", f"{ab.DB_FOLDER}"],
+            command=ab.command_args(self.ARCADEDB_BUILD, opts),
+        )
+        self.url = f"http://127.0.0.1:{ports[2480]}"
+        wait_until(lambda: self._http("/api/v1/ready", None, "GET"), "arcadedb server")
+        self._http("/api/v1/server", {"command": f"create database {self.DB}"})
+        self.version = f"arcadedb server {self._http('/api/v1/server?mode=basic', None, 'GET').get('version', '')}"[:60]
+        self.extra["image_id"] = self.image_id()
+        self.extra.update(ab.identity("server", self.ARCADEDB_BUILD, opts))
+        self.extra["heap"] = f"{max(1, int(self.cfg.mem_gib * 0.75))}g"
+        self.extra["heap_max_bytes_read_back"] = ab.heap_max_read_back(
+            self._http("/api/v1/server?mode=default", None, "GET")
+        )
+        self.verify_durability()
+
+    def durability_readback(self):
+        row = self._sql("SELECT settings FROM schema:database", query=True)[0]
+        v = {s["key"]: s["value"] for s in row.get("settings") or []}.get("arcadedb.txWalFlush")
+        return {
+            "txWalFlush": None if v is None else int(v),
+            "via": "SELECT settings FROM schema:database over HTTP, after the server started with the flag",
+        }
+
+    def expected_readback(self):
+        return {"txWalFlush": self.TX_WAL_FLUSH[self.durability]}
+
+    def row_count(self):
+        return int(self._sql("SELECT count(*) AS n FROM Article", query=True)[0]["n"])
+
+    def load(self, base):
+        self._sql("CREATE VERTEX TYPE Article")
+        self._sql("CREATE PROPERTY Article.vid INTEGER")
+        self._sql("CREATE PROPERTY Article.embedding ARRAY_OF_FLOATS")
+        import json
+
+        t0 = time.perf_counter()
+        for s, block in chunks(base, self.HTTP_BATCH):
+            script = (
+                "BEGIN;\n"
+                + "\n".join(
+                    f"INSERT INTO Article CONTENT {json.dumps({'vid': s + j, 'embedding': block[j].tolist()})};"
+                    for j in range(len(block))
+                )
+                + "\nCOMMIT;"
+            )
+            self._sql(script, language="sqlscript")
+        self.ingest_s = time.perf_counter() - t0
+
+    def build_index(self):
+        t0 = time.perf_counter()
+        self._sql(
+            f'CREATE INDEX ON Article (embedding) LSM_VECTOR METADATA {{ "dimensions": {self.cfg.dim}, "similarity": "{self.SIMILARITY[self.cfg.metric]}" }}'
+        )
+        self.index_s = time.perf_counter() - t0
+
+    def set_breadth(self, value):
+        self.ef = int(value)
+
+    def search(self, q, k):
+        rows = self._sql(
+            "SELECT vid FROM (SELECT expand(vectorNeighbors(:idx, :vec, :k, :ef))) ORDER BY distance",
+            {"idx": "Article[embedding]", "vec": q.tolist(), "k": int(k), "ef": self.ef},
+            query=True,
+        )
+        return [int(r["vid"]) for r in rows]
+
+    def row_fields(self):
+        out = super().row_fields()
+        out["heap"] = self.extra.get("heap")
+        return out
+
+
+class ArcadeServerNative(ArcadeServer):
+    arm = "arcadedb_server_native"
+    ARCADEDB_BUILD = "native"
+    container_image = arcadedb_build.image("native")
+    engine_backend = "native"
+
+
 class Qdrant(ServedEngine):
     """Qdrant v1.20.2 in a container pinned by digest, one collection, the HNSW index at the engine's defaults (no `m` or `ef_construct` set), over gRPC.
 
@@ -1581,6 +1715,8 @@ ENGINES = {
     for c in (
         ArcadeNative,
         ArcadeJvm,
+        ArcadeServer,
+        ArcadeServerNative,
         DuckVSS,
         SqliteVec,
         SqliteVec1,

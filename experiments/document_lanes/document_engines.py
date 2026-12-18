@@ -873,3 +873,6 @@ STUBS = {
 # An engine class in its own file registers itself here (and replaces its stub of the same name).
 __import__("document_engine_surrealdb")
 __import__("document_engine_humemdb")
+__import__(
+    "document_engine_arcadedb_server"
+)  # ArcadeDB server, and the native builds of the ArcadeDB classes (humemai/mmdbbench#788)

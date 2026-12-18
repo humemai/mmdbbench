@@ -84,6 +84,8 @@ ENGINE_DESIGN_ROW = {
     "elasticsearch": "elasticsearch",
     "arcadedb_embedded": "arcadedb",
     "arcadedb_server": "arcadedb",
+    "arcadedb_embedded_native": "arcadedb",
+    "arcadedb_server_native": "arcadedb",
     "arangodb": "arangodb",
     "mongodb_search": "mongodb",
     "mongodb_text": "mongodb",

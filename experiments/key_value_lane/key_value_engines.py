@@ -46,6 +46,7 @@ for p_ in (HERE, TL):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import arcadedb_build as ab  # noqa: E402
 import key_value_data as data  # noqa: E402
 import key_value_durability as kd  # noqa: E402
 import table_engines as tl  # noqa: E402
@@ -452,7 +453,7 @@ class KVDuckDBThreads(KVDuckDB):
     CLIENT_MODE = "threads"
 
 
-def docker_start(prefix, image, cpus, mem_gb, container_port, run_args=()):
+def docker_start(prefix, image, cpus, mem_gb, container_port, run_args=(), command=()):
     """Start one server container of this run: the harness labels, the run's cpuset and memory, a private loopback port. Returns `(name, host_port)`."""
     import uuid
 
@@ -478,6 +479,7 @@ def docker_start(prefix, image, cpus, mem_gb, container_port, run_args=()):
         "-p",
         f"127.0.0.1::{container_port}",
         image,
+        *command,
     ]
     r = subprocess.run(args, capture_output=True, text=True)
     if r.returncode:
@@ -1035,8 +1037,12 @@ class KVArcadeEmbedded(KVMixin, tl.Engine):
 
     name = "arcadedb"
     klass = "in-process"
+    OWN_JOB = True  # an adapter smoke job of its own (adapter_ci.served_engines)
     DIST = "arcadedb"
     BUILD = "native"
+    ARCADEDB_BUILD = BUILD
+    FORM = "embedded"
+    EXTRA_DEPS = [ab.wheel_dep("native")]
     FORMS = {"read": ["read", "read_sql"]}
     CLIENT_MODE = "threads"
     MULTI_PROCESS_WRITERS = False
@@ -1061,7 +1067,9 @@ class KVArcadeEmbedded(KVMixin, tl.Engine):
         import _arcadedb_import
 
         self.ai = _arcadedb_import
-        return _arcadedb_import.load()
+        lib = _arcadedb_import.load()
+        ab.check_loaded(self.ARCADEDB_BUILD)
+        return lib
 
     def jvm_args(self):
         return f"-Darcadedb.txWalFlush={kd.ARCADE_TX_WAL_FLUSH[self.durability]}"
@@ -1137,7 +1145,11 @@ class KVArcadeEmbedded(KVMixin, tl.Engine):
 
     def settings(self):
         row = self.db.query("sql", "SELECT FROM schema:database").first().to_dict()
-        return {"txWalFlush": arcade_wal_flush(row["settings"]), "heap": f"{max(1, int(self.mem_gb * 0.75))}g"}
+        return {
+            "txWalFlush": arcade_wal_flush(row["settings"]),
+            "heap": f"{max(1, int(self.mem_gb * 0.75))}g",
+            **ab.identity(self.FORM, self.ARCADEDB_BUILD),
+        }
 
     def expected_settings(self):
         return kd.expectation(self.name, self.durability)
@@ -1166,6 +1178,8 @@ class KVArcadeJVM(KVArcadeEmbedded):
     name = "arcadedb_jvm"
     DIST = "arcadedb-jvm"
     BUILD = "jvm"
+    ARCADEDB_BUILD = BUILD
+    EXTRA_DEPS = [ab.wheel_dep("jvm")]
     JAVA = "21"  # `txWalFlush` is a JVM argument and a JVM starts once: the class read-back runs one process per class (adapter_ci.readback_steps)
 
 
@@ -1177,9 +1191,10 @@ class KVArcadeServer(KVMixin, tl.Engine):
     name = "arcadedb_server"
     klass = "served"
     IMAGE = os.environ.get(
-        "KV_ARCADEDB_IMAGE",
-        "arcadedata/arcadedb@sha256:6d1f66511614d59c8d696963eefb6be176bc65d23986df2c66d99871c02f4892",
-    )
+        "KV_ARCADEDB_IMAGE", ab.image("jvm")
+    )  # `arcadedb_server_native` runs the native image (arcadedb_build.variant)
+    ARCADEDB_BUILD = "jvm"
+    FORM = "server"
     USER, PASSWORD = "root", os.environ.get("KV_ARCADEDB_PASSWORD", "kvbench-local-only")
     MULTI_PROCESS_WRITERS = True
     LOAD_BATCH = 1000
@@ -1218,14 +1233,8 @@ class KVArcadeServer(KVMixin, tl.Engine):
             self.cpus,
             self.mem_gb,
             2480,
-            [
-                "-e",
-                f"JAVA_OPTS={self.java_opts()}",
-                "-e",
-                "ARCADEDB_OPTS_GC=",
-                "-v",
-                f"{volume}:/home/arcadedb/databases",
-            ],
+            [*ab.env_args(self.ARCADEDB_BUILD, self.java_opts()), "-v", f"{volume}:/home/arcadedb/databases"],
+            ab.command_args(self.ARCADEDB_BUILD, self.java_opts()),
         )
         cname = self.cname
         self.url_ = f"http://127.0.0.1:{port}"
@@ -1333,7 +1342,9 @@ class KVArcadeServer(KVMixin, tl.Engine):
                 f"{vol}:/from:ro",
                 "-v",
                 f"{self.run_vol}:/to",
-                self.IMAGE,
+                ab.image(
+                    "jvm"
+                ),  # the copy runs in the JVM image (GNU tools; the native image holds only BusyBox applets and no `cp`): the same files
                 "-c",
                 "cp -a /from/. /to/ && chown --reference=/from /to",
             ],
@@ -1376,7 +1387,13 @@ class KVArcadeServer(KVMixin, tl.Engine):
         )
 
     def settings(self):
-        return {"txWalFlush": arcade_wal_flush(self.cx.run("SELECT FROM schema:database")[0]["settings"])}
+        return {
+            "txWalFlush": arcade_wal_flush(self.cx.run("SELECT FROM schema:database")[0]["settings"]),
+            "heap_max_bytes_read_back": ab.heap_max_read_back(
+                self.cx.http.get(self.url_ + "/api/v1/server?mode=default").json()
+            ),
+            **ab.identity("server", self.ARCADEDB_BUILD, self.java_opts()),
+        }
 
     def client_spec(self):
         return arcade_server_session, {"url": self.url_, "db": ARCADE_DB, "user": self.USER, "password": self.PASSWORD}
@@ -3087,6 +3104,7 @@ ENGINES = {
         KVArcadeEmbedded,
         KVArcadeJVM,
         KVArcadeServer,
+        ab.variant(KVArcadeServer, "arcadedb_server_native", "native"),
         KVPostgres,
         KVMongoDB,
         KVSurrealDB,

@@ -344,7 +344,7 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, "db")
         shutil.rmtree(dst, ignore_errors=True)
-        shutil.copytree(os.path.join(store, "db"), dst)
+        tl.pagecache.copytree(os.path.join(store, "db"), dst)
         self.db = self.cx = arcadedb.open_database(dst, **self._kw())
         self._to_class(
             dst
@@ -536,6 +536,9 @@ class GraphArcadeServer(ArcadeGraphBase):
             "/from/.",
             "/to/",
         )
+        tl.pagecache.DROPS.evict_volume(
+            "run volume", self.volume
+        )  # T6: the copy leaves the cache before the server starts on it
         self._start(self.volume)
         want = TX_WAL_FLUSH[self.durability]
         if self.read_wal_flush() != want:

@@ -257,6 +257,9 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
             "/from/.",
             "/to/",
         )
+        tl.pagecache.DROPS.evict_volume(
+            "run volume", self.run_vol
+        )  # T6: the copy leaves the cache before the server starts on it
         self._start(self.run_vol)
         self.db = self.client.db(DBNAME, username="root", password=PASSWORD, verify=True)
         self.cx = self.db

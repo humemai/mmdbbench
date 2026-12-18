@@ -709,7 +709,7 @@ class CmComposedEmbedded(CmComposed):
         dst = os.path.join(run_dir, self.DIR)
         shutil.rmtree(dst, ignore_errors=True)
         os.makedirs(run_dir, exist_ok=True)
-        shutil.copytree(os.path.join(store, self.DIR), dst)
+        tl.pagecache.copytree(os.path.join(store, self.DIR), dst)
         self._open_stores(dst)
         self._wire()
 
@@ -880,7 +880,7 @@ class CmComposedServed(CmComposed):
         golden = json.load(open(os.path.join(store, "store.json")))["volumes"]
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, self.SQLITE)
-        shutil.copyfile(os.path.join(store, self.SQLITE), dst)
+        tl.pagecache.copyfile(os.path.join(store, self.SQLITE), dst)
         self.run_vols = [f"cm_comp_run{i}_{uuid.uuid4().hex[:10]}" for i in range(2)]
         for g, r in zip(golden, self.run_vols):
             _docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, r)
@@ -901,6 +901,9 @@ class CmComposedServed(CmComposed):
                 "/from/.",
                 "/to/",
             )
+            tl.pagecache.DROPS.evict_volume(
+                "run volume", r
+            )  # T6: the copy leaves the cache before the containers start on it
         self.rec = Records(dst, self.sync_pragma())
         self._container(self.run_vols)
         self._wire()

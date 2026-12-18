@@ -911,8 +911,9 @@ def test_duckdb_runs_and_is_flagged_stricter(study, lanes):
 
 def test_page_cache_helpers_run_on_a_real_file(tmp_path):
     (tmp_path / "f").write_bytes(os.urandom(1 << 16))
-    lc.drop_file_cache(str(tmp_path))
-    f = lc.resident_fraction(str(tmp_path))
+    f = lc.pagecache.resident_fraction(
+        str(tmp_path)
+    )  # the lane uses the shared helper (pagecache.evict refuses this tmpfs, see test_pagecache)
     assert f is None or 0.0 <= f <= 1.0
 
 

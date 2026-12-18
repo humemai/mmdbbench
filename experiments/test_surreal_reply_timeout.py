@@ -342,7 +342,9 @@ def test_the_envelope_turns_an_over_cap_op_into_the_over_cap_row():
         klass = "served"
 
         def open(self, *a):
-            pass
+            import pagecache
+
+            pagecache.DROPS.not_applicable("a toy engine has no files")
 
         def version(self):
             return "v"

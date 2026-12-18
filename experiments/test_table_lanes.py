@@ -2413,7 +2413,7 @@ def test_every_volume_clone_helper_container_runs_under_the_runs_memory_limit():
     ]
     for f in files:
         src = open(f, encoding="utf-8").read()
-        for chunk in src.split("self.clone_failed(r)")[:-1]:  # each call site, with the helper's argv before it
+        for chunk in src.split("self.clone_checked(r)")[:-1]:  # each call site, with the helper's argv before it
             block = chunk[chunk.rindex('"--entrypoint"') - 400 :]
             assert "docker_memory(self.mem_gb)" in block, f
 
@@ -2457,7 +2457,7 @@ def test_every_engine_makes_its_run_volume_before_its_clone_helper_can_fail():
             for n, ln in enumerate(lines):
                 if "clone failed: " in ln and not path.endswith("table_engines.py"):
                     raise AssertionError(f"{path}:{n + 1} raises its own clone error; call self.clone_failed(r)")
-                if "self.clone_failed(r)" in ln and "def clone_failed" not in ln:
+                if "self.clone_checked(r)" in ln and "def clone_checked" not in ln:
                     start = max(i for i in range(n) if re.match(r"    def ", lines[i]))
                     assert any("self.run_vol = " in x for x in lines[start:n]), f"{path}:{n + 1}"
                     found += 1

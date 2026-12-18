@@ -822,8 +822,7 @@ class TsQuestDB(TsPostgres):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self.cx = self._start(self.run_vol)
 
     # -- schema
@@ -1162,8 +1161,7 @@ class TsCrateDB(TsBase, tc.CrateEngine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._start(self.run_vol)
         self._wait_green()
         self.cur.execute(
@@ -1423,7 +1421,9 @@ class TsSurrealEmbedded(SurrealTsMixin, TsBase, tl.Engine):
         shutil.rmtree(path, ignore_errors=True)
         os.makedirs(run_dir, exist_ok=True)
         if not self.fresh:
-            shutil.copytree(os.path.join(store, self.DIRNAME), path)  # one store per run, on a copy of the loaded one
+            tl.pagecache.copytree(
+                os.path.join(store, self.DIRNAME), path
+            )  # one store per run, on a copy of the loaded one
         self._connect(path)
 
     def probe_prepare(self):
@@ -1798,8 +1798,7 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._start(self.run_vol)
         self._connect()
         for c in (
@@ -2134,7 +2133,9 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
             self.db = self.cx = arcadedb.create_database(dst, **self._kw())
             self.applied_by = "process start (JVM argument)"
             return
-        shutil.copytree(os.path.join(store, "db"), dst)  # one JVM per database directory: every run has its own copy
+        tl.pagecache.copytree(
+            os.path.join(store, "db"), dst
+        )  # one JVM per database directory: every run has its own copy
         self.db = self.cx = arcadedb.open_database(dst, **self._kw())
         self.applied_by = "process start (JVM argument)"
         want = ARCADE_TX_WAL_FLUSH[self.durability]
@@ -2400,8 +2401,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._start(self.run_vol)
         want = ARCADE_TX_WAL_FLUSH[self.durability]
         self.applied_by = "process start (JAVA_OPTS)"

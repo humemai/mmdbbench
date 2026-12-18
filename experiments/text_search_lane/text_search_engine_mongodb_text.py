@@ -132,8 +132,7 @@ class TextMongoText(te.TextMixin, tl.Engine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._up(self.run_vol)
 
     def close(self):

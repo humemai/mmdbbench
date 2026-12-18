@@ -304,8 +304,7 @@ class DocArango(tl.Engine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._start(self.run_vol)
         self._connect()
         # the class of the run, set explicitly on the collection (the setting is the collection's, so it is read back from it in `settings`)

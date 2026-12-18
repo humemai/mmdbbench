@@ -14,7 +14,6 @@ Analytics option (#272): see `graph_options.py` (LadybugDB: `PROJECT_GRAPH` is n
 """
 
 import os
-import shutil
 import sys
 import time
 
@@ -156,10 +155,13 @@ class GraphLadybug(graph_base.GraphBase, tl.Engine):
         if writable:
             os.makedirs(run_dir, exist_ok=True)
             dst = os.path.join(run_dir, self.FILE)
-            shutil.copyfile(src, dst)
+            tl.pagecache.copyfile(src, dst)
             self._db(dst)
         else:
-            self._db(src, read_only=True)
+            os.makedirs(run_dir, exist_ok=True)  # every cell has its own copy, read-only ones too (T6)
+            dst = os.path.join(run_dir, self.FILE)
+            tl.pagecache.copyfile(src, dst)
+            self._db(dst, read_only=True)
 
     def close(self):
         self.cx = None
@@ -312,7 +314,7 @@ class GraphDuckPGQ(graph_base.GraphBase, tl.DuckDBEngine):
         self.duckdb = duckdb
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, self.FILE)
-        shutil.copyfile(
+        tl.pagecache.copyfile(
             os.path.join(store, self.FILE), dst
         )  # the property graph is created in the copy (the catalog entry is a write)
         self.cx = duckdb.connect(dst, config=self.duckdb_config())

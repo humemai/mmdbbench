@@ -340,8 +340,7 @@ class DocSurreal(de.DocBase, tl.Engine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         self._start(self.run_vol)
 
     def close(self):
@@ -641,7 +640,7 @@ class DocSurrealEmbedded(DocSurreal):
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, self.DIRNAME)
         shutil.rmtree(dst, ignore_errors=True)
-        shutil.copytree(os.path.join(store, self.DIRNAME), dst)
+        tl.pagecache.copytree(os.path.join(store, self.DIRNAME), dst)
         self._open_store(dst)
 
     def close(self):

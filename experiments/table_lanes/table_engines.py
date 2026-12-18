@@ -29,6 +29,7 @@ if EXPERIMENTS not in sys.path:
 import arcadedb_build as ab  # noqa: E402
 import bounded_class as bc  # noqa: E402
 import memory_peak  # noqa: E402
+import pagecache  # noqa: E402  the page-cache drop of the store a run starts from (T6)
 from hostjob import JOB_LABEL, cell_cores, cores_of  # noqa: E402  the label of a host job's containers (humem-ops#971); the cell's core count (F6)
 
 # postgres:19.0 by digest (the amd64 manifest): the tag can move, the digest cannot.
@@ -128,6 +129,13 @@ class Engine:
     CLASS_SETTINGS = {CLASS_BOUNDED: {}, CLASS_STRICT: {}}
 
     clone_oom_killed = False
+
+    def clone_checked(self, r):
+        """After a volume clone helper `r`: raise if it failed; else drop the run volume from the page cache before the server starts on it (T6).
+        The clone leaves the whole copy in the cache; the server that starts next is the restart, and nothing holds the files yet."""
+        if r.returncode:
+            self.clone_failed(r)
+        pagecache.DROPS.evict_volume("run volume", self.run_vol)
 
     def clone_failed(self, r):
         """Raise for a failed volume clone helper `r` (a CompletedProcess). Exit 137 is the kernel's out-of-memory kill at the helper's `--memory`: it is recorded so
@@ -324,11 +332,14 @@ class SQLiteEngine(Engine):
         if writable:
             os.makedirs(run_dir, exist_ok=True)
             dst = os.path.join(run_dir, self.FILE)
-            shutil.copyfile(src, dst)
+            pagecache.copyfile(src, dst)
             self.cx = sqlite3.connect(dst, isolation_level=None)
             self.cx.execute("PRAGMA journal_mode=WAL")
         else:
-            self.cx = sqlite3.connect(f"file:{src}?mode=ro", uri=True, isolation_level=None)
+            os.makedirs(run_dir, exist_ok=True)  # every cell has its own copy, read-only ones too (T6)
+            dst = os.path.join(run_dir, self.FILE)
+            pagecache.copyfile(src, dst)
+            self.cx = sqlite3.connect(f"file:{dst}?mode=ro", uri=True, isolation_level=None)
         self.cx.execute(f"PRAGMA synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}")
         self.sqlite3 = sqlite3
 
@@ -436,10 +447,13 @@ class DuckDBEngine(Engine):
         if writable:
             os.makedirs(run_dir, exist_ok=True)
             dst = os.path.join(run_dir, self.FILE)
-            shutil.copyfile(src, dst)
+            pagecache.copyfile(src, dst)
             self.cx = duckdb.connect(dst, config=self.duckdb_config())
         else:
-            self.cx = duckdb.connect(src, read_only=True, config=self.duckdb_config())
+            os.makedirs(run_dir, exist_ok=True)  # every cell has its own copy, read-only ones too (T6)
+            dst = os.path.join(run_dir, self.FILE)
+            pagecache.copyfile(src, dst)
+            self.cx = duckdb.connect(dst, read_only=True, config=self.duckdb_config())
 
     def close(self):
         if self.cx:
@@ -680,8 +694,7 @@ class PostgresEngine(Engine):
             capture_output=True,
             text=True,
         )
-        if r.returncode:
-            self.clone_failed(r)
+        self.clone_checked(r)
         cx0 = self._start(
             self.run_vol,
             None,
@@ -854,7 +867,7 @@ class ArcadeEngine(Engine):
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, "db")
         shutil.rmtree(dst, ignore_errors=True)
-        shutil.copytree(os.path.join(store, "db"), dst)  # one JVM per database directory: every run has its own copy
+        pagecache.copytree(os.path.join(store, "db"), dst)  # one JVM per database directory: every run has its own copy
         self.db = arcadedb.open_database(dst, **self._kw())
         self.cx = self.db
 

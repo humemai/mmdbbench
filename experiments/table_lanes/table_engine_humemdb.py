@@ -8,7 +8,6 @@ Only a tagged release from PyPI runs (E3 of the preregistration draft): the vers
 """
 
 import os
-import shutil
 import time
 
 import table_engines as tl
@@ -106,7 +105,7 @@ class HumemDBEngine(tl.SQLiteEngine):
         for suffix in ("", "-wal", "-shm"):
             if os.path.exists(dst + suffix):
                 os.remove(dst + suffix)
-        shutil.copyfile(
+        tl.pagecache.copyfile(
             os.path.join(store, self.FILE), dst
         )  # the library has no read-only open: every run works on its own copy
         self._connect(dst)

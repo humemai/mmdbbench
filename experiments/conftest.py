@@ -78,3 +78,37 @@ def _no_host_throttle_counter(request, monkeypatch):
     import shared_queue
 
     monkeypatch.setattr(shared_queue, "sysfs_throttle_ms", lambda *args, **kwargs: None)
+
+
+@pytest.fixture(autouse=True)
+def _tests_run_on_tmpfs(request, monkeypatch):
+    """Tests keep their stores under pytest's tmp_path, which is tmpfs, where `pagecache.evict` rightly refuses (T6). Every test but
+    test_pagecache.py, which runs the real drop on ext4, gets a stand-in that reports an empty cache."""
+    if request.module.__name__ == "test_pagecache":
+        return
+    import pagecache
+
+    monkeypatch.setattr(
+        pagecache,
+        "evict",
+        lambda root, **kw: {
+            "files": 0,
+            "pages_before": 0,
+            "pages_after": 0,
+            "pages_total": 0,
+            "bytes": 0,
+            "fs": "test",
+        },
+    )
+    monkeypatch.setattr(
+        pagecache,
+        "evict_volumes",
+        lambda vols, **kw: {
+            "files": 0,
+            "pages_before": 0,
+            "pages_after": 0,
+            "pages_total": 0,
+            "bytes": 0,
+            "fs": "test",
+        },
+    )

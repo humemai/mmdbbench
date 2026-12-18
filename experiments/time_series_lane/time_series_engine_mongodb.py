@@ -291,8 +291,7 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
                 capture_output=True,
                 text=True,
             )
-            if r.returncode:
-                self.clone_failed(r)
+            self.clone_checked(r)
         self._up(self.run_vol)
 
     # -- durability read-back

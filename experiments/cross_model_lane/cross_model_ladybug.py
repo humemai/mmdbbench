@@ -167,7 +167,7 @@ class CmLadybug(tl.Engine):
     def open(self, store, run_dir, writable):
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, self.FILE)
-        shutil.copyfile(os.path.join(store, self.FILE), dst)
+        tl.pagecache.copyfile(os.path.join(store, self.FILE), dst)
         self._open_db(dst)
 
     def probe_open(self, run_dir):

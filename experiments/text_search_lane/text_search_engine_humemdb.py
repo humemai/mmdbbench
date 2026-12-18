@@ -27,7 +27,6 @@ Durability (design 3.0): `durability="relaxed"` is `bounded` and `"strict"` is `
 import importlib.util
 import json
 import os
-import shutil
 import time
 
 import text_search_engines as te  # noqa: E402
@@ -101,7 +100,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
             if os.path.exists(self.path + suffix):
                 os.remove(self.path + suffix)
         if not self.fresh:
-            shutil.copyfile(
+            tl.pagecache.copyfile(
                 os.path.join(store, FILE), self.path
             )  # the library has no read-only open: every run has its own copy
         self.cx = humemdb.connect(self.path, durability=DURABILITY[self.durability])

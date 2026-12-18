@@ -301,20 +301,28 @@ def _pidfd_send_signal(fd, sig):
 
 
 def _kill_descendants(root, sig=signal.SIGKILL):
-    """Signal every process below `root` through a pidfd. The list comes from /proc and the numbers can be reused before a signal is sent; a pidfd is opened first,
-    the process behind it is checked to be below `root` (its parent chain reaches `root`), and the signal goes through the pidfd, so a process that exited and whose
-    pid was reused is skipped or fails with ProcessLookupError, and never an unrelated process of the account is hit (#736)."""
-    for pid in _descendants(root):
-        try:
-            fd = _pidfd_open(pid)
-        except OSError:
-            continue
-        try:
+    """Signal every process below `root` through a pidfd. The list comes from /proc and the numbers can be reused before a signal is sent. A pidfd is opened for
+    every listed process and the process behind it is checked to be below `root` (its parent chain reaches `root`) before any signal goes out, because killing a
+    parent reparents its children and would fail the check of the next one; the signals then go through the pidfds, so a process that exited and whose pid was
+    reused is skipped or fails with ProcessLookupError, and an unrelated process of the account is never hit (#736)."""
+    fds = []
+    try:
+        for pid in _descendants(root):
+            try:
+                fd = _pidfd_open(pid)
+            except OSError:
+                continue
             if _below(root, pid):
+                fds.append(fd)
+            else:
+                os.close(fd)
+        for fd in fds:
+            try:
                 _pidfd_send_signal(fd, sig)
-        except OSError:
-            pass
-        finally:
+            except OSError:
+                pass
+    finally:
+        for fd in fds:
             os.close(fd)
 
 

@@ -308,6 +308,14 @@ def _capped_run(root):
     return r
 
 
+def _running(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+
+
 def _alive(p):
     return p.poll() is None
 
@@ -317,7 +325,10 @@ def test_the_cap_path_kills_the_descendants_of_the_run_and_not_a_process_outside
     # listed pid: it is not below the run, so it must stay alive; the real grandchild of the run must die.
     import subprocess
 
-    root = subprocess.Popen(["sh", "-c", "sleep 60 & echo $! ; wait"], stdout=subprocess.PIPE, text=True)
+    # two levels below the run: killing the middle shell first reparents the sleeper, which must still be found and killed
+    root = subprocess.Popen(
+        ["sh", "-c", 'sh -c "sleep 60 & echo \\$! ; wait" & wait'], stdout=subprocess.PIPE, text=True
+    )
     grandchild = int(root.stdout.readline())
     stranger = subprocess.Popen(["sleep", "60"])
     try:
@@ -325,14 +336,9 @@ def test_the_cap_path_kills_the_descendants_of_the_run_and_not_a_process_outside
         monkeypatch.setattr(driver, "_descendants", lambda pid: real(pid) + [stranger.pid])
         _capped_run(root).end_if_over_cap()
         deadline = time.time() + 5
-        while time.time() < deadline:
-            try:
-                os.kill(grandchild, 0)
-                time.sleep(0.05)
-            except ProcessLookupError:
-                break
-        else:
-            raise AssertionError("the run's own descendant was not killed")
+        while _running(grandchild):  # a zombie waiting for its adopter to reap it is ended
+            assert time.time() < deadline, "the run's own descendant was not killed"
+            time.sleep(0.05)
         assert _alive(stranger), "a process outside the run was signalled"
     finally:
         for p in (root, stranger):

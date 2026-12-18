@@ -49,7 +49,10 @@ def sync_readback(log: str):
         mode = re.sub(r"\s*\(.*\)\s*$", "", modes[-1]).strip()
         m = re.search(r"\((\d+)ms\)\s*$", modes[-1].strip())
         interval = int(m.group(1)) if m else None
-    ints = re.findall(r"Background write-ahead-log flushing: enabled \(interval=(\d+)ms\)", log)
+    last = list(re.finditer(r"Sync mode: ", log))
+    ints = re.findall(
+        r"Background write-ahead-log flushing: enabled \(interval=(\d+)ms\)", log[last[-1].start() :] if last else log
+    )  # the last start only
     if ints and interval is None:  # the 3.x wording; a 4.x mode line carries its own interval
         interval = int(ints[-1])
     return mode, interval

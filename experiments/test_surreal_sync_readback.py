@@ -39,3 +39,11 @@ def test_a_4x_interval_is_not_overwritten_by_an_earlier_3x_line():
         "Sync mode: background syncing on interval (500ms)\n"
     )
     assert surreal_common.sync_readback(log) == ("background syncing on interval", 500)
+
+
+def test_a_3x_interval_of_an_earlier_start_is_not_the_one_of_the_last_start():
+    log = (
+        "Sync mode: background syncing on interval\nBackground write-ahead-log flushing: enabled (interval=1000ms)\n"
+        "Sync mode: never (handled by the OS)\n"
+    )
+    assert surreal_common.sync_readback(log) == ("never", None)

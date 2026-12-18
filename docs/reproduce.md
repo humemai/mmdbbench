@@ -431,7 +431,7 @@ The engines' packages go in one environment. DuckDB is 2.0.1, ArcadeDB is the pi
 ```bash
 cd experiments
 export TL_WORK=$HOME/bench-data/table-lanes-study
-TL="uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with psycopg[binary]==3.3.10 python table_lanes/table_cli.py"
+TL="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with arcadedb-jvm==26.11.1 --with psycopg[binary]==3.3.10 python table_lanes/table_cli.py"
 ARGS="--data-root $OUT --work $TL_WORK"
 $TL check-data $ARGS
 $TL prepare $ARGS

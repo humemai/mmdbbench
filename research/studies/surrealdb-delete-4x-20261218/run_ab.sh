@@ -24,7 +24,9 @@ mkdir -p "$RES" "$WORK_ROOT" "$BENCH_DATA_DIR"
 exec > >(tee -a "$RES/run.log") 2>&1
 fail() { echo "FINAL FAIL $OUT rc=$1"; exit 1; }
 runs=$RUNS; [ "$OUT" = smoke ] && runs=1
-case "$runs" in ''|*[!0-9]*|0) echo "RUNS must be a positive integer, got '$runs'" >&2; exit 2 ;; esac
+case "$runs" in '' | *[!0-9]*) echo "RUNS must be a positive integer, got '$runs'" >&2; exit 2 ;; esac
+runs=$((10#$runs))  # 08 is eight, not an octal error
+[ "$runs" -gt 0 ] || { echo "RUNS must be a positive integer" >&2; exit 2; }
 CPUS="${HUMEM_HOST_CPUS:-8-11}"
 echo "kit surrealdb-delete-4x-20261218 OUT=$OUT runs=$runs cpus=$CPUS harness=$HARNESS_SHA host=$(hostname -s) $(date -Is)"
 # the harness at the pinned commit

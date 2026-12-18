@@ -1512,6 +1512,8 @@ def test_every_engine_class_takes_its_words_from_its_row_of_6_6_and_the_shared_m
         "surrealdb": True,
         "surrealdb_embedded": True,
         "arcadedb_server": True,
+        "arcadedb_embedded_native": True,
+        "arcadedb_server_native": True,
         "humemdb": True,
     }
 

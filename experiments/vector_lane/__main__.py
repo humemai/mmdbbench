@@ -623,11 +623,48 @@ def cmd_make_smoke_data(a):
         spec = datasets.SPECS[ds_id]
         rng = np.random.default_rng(int.from_bytes(hashlib.sha256(f"smoke/{ds_id}".encode()).digest()[:8], "little"))
         centers = rng.normal(size=(SMOKE_CENTERS, spec.dim)).astype(np.float32)
+        if (
+            spec.fmt == "hdf5"
+        ):  # the published file is one HDF5 file (train, test, neighbors, distances); the smoke recomputes the answers on its prefix
+            import h5py
+
+            path = os.path.join(a.data_root, spec.hdf5)
+            if os.path.exists(
+                path
+            ):  # a real published file may sit in this root: only a stand-in of an earlier run (it carries the attribute) is replaced
+                try:
+                    with h5py.File(path, "r") as old:
+                        standin = bool(old.attrs.get("mmdbbench_smoke_standin", False))
+                except OSError:
+                    standin = False
+                if not standin:
+                    raise SystemExit(
+                        f"{path} exists and is not a stand-in of make-smoke-data: it will not be overwritten"
+                    )
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+
+            def pick(n):
+                return centers[rng.integers(0, SMOKE_CENTERS, n)] + 0.3 * rng.normal(size=(n, spec.dim)).astype(
+                    np.float32
+                )
+
+            tmp = (
+                path + ".tmp"
+            )  # written aside and renamed, so an interrupted write leaves no half file under the real name
+            with h5py.File(tmp, "w") as f:
+                f.attrs["mmdbbench_smoke_standin"] = True
+                f["train"] = pick(SMOKE_ROWS).astype("<f4")
+                f["test"] = pick(SMOKE_QUERIES).astype("<f4")
+                f["neighbors"] = np.zeros((SMOKE_QUERIES, 100), dtype="<u4")  # replaced by brute force in the smoke
+                f["distances"] = np.zeros((SMOKE_QUERIES, 100), dtype="<f4")
+            os.replace(tmp, path)
+            print(f"{path}: {SMOKE_ROWS} x {spec.dim}")
+            continue
         for rel, n, part in ((spec.base, SMOKE_ROWS, "parts_base"), (spec.queries, SMOKE_QUERIES, "parts_query")):
             x = centers[rng.integers(0, SMOKE_CENTERS, n)] + 0.3 * rng.normal(size=(n, spec.dim)).astype(np.float32)
             if (
-                spec.engine_metric == "ip"
-            ):  # inner-product embeddings are published unit length (Cohere), and an engine that offers only the unit-length form of the distance needs it
+                spec.engine_metric in ("ip", "cosine")
+            ):  # inner-product and cosine embeddings are published unit length (Cohere, caselaw), and an engine that offers only the unit-length form of the distance needs it
                 x /= np.linalg.norm(x, axis=1, keepdims=True)
             path = os.path.join(a.data_root, os.path.dirname(rel), part, "part000")
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -814,14 +851,14 @@ def parser():
     s.add_argument("--out-dir", required=True)
     s.add_argument("--arms", nargs="*")
     s.add_argument("--cpus")
-    s.add_argument("--datasets", nargs="+", default=["wiki768", "caselaw1536"])
+    s.add_argument("--datasets", nargs="+", default=["caselaw1536", "sift1m"])
     s.add_argument("--n-base", type=int, default=10_000)
     s.add_argument("--n-queries", type=int, default=100)
     s.add_argument("--durability", choices=engines.bc.CLASSES, default=engines.bc.DEFAULT_CLASS)
     s.set_defaults(f=cmd_smoke)
     s = sub.add_parser("make-smoke-data")
     s.add_argument("--data-root", required=True)
-    s.add_argument("--datasets", nargs="+", default=["wiki768", "caselaw1536"])
+    s.add_argument("--datasets", nargs="+", default=["caselaw1536", "sift1m"])
     s.set_defaults(f=cmd_make_smoke_data)
     return p
 

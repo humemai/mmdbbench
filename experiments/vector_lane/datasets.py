@@ -31,6 +31,9 @@ class Spec:
     n_queries: int
     size: str  # small or large
     hdf5: str = ""
+    timed: bool = (
+        True  # False: not in the scheduled design (wiki768, #800: inner product is not offered by every database)
+    )
 
 
 SPECS = {
@@ -49,11 +52,12 @@ SPECS = {
             1_000_000,
             5000,
             "small",
+            timed=False,  # kept for the published 26.12 rows and by name, not scheduled (#800)
         ),
         Spec(
             "caselaw1536",
             1536,
-            "l2",
+            "cosine",  # the engines are asked for cosine; the published scores stay squared L2, which ranks the same on unit-length vectors (#800)
             "l2sq",
             1e-5,
             "bigann",

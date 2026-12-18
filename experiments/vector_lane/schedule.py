@@ -77,7 +77,7 @@ def small_cells(arms_support):
     out = []
     for arm, metrics in sorted(arms_support.items()):
         for ds, spec in sorted(SPECS.items()):
-            if spec.size == "small" and spec.engine_metric in metrics:
+            if spec.size == "small" and spec.timed and spec.engine_metric in metrics:
                 out.append(cell_id(arm, ds))
     return out
 

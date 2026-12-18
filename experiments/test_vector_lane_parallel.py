@@ -268,18 +268,18 @@ def test_dry_run_prints_the_calibration_block_and_the_queue_and_starts_no_engine
     )
     assert not (tmp_path / "run" / "rows.jsonl").exists() and not (tmp_path / "run" / "rows_CALIBRATION.jsonl").exists()
     cj = json.load(open(tmp_path / "run" / "queue_CALIBRATION.json"))
-    assert len(cj["jobs"]) == 2 * 30 and all(j["job"].startswith("c") for j in cj["jobs"])
-    assert json.load(open(tmp_path / "run" / "queue.json"))["needs_mb"]["pgvector/wiki768"] == 24 * 1024
+    assert len(cj["jobs"]) == 2 * 22 and all(j["job"].startswith("c") for j in cj["jobs"])
+    assert json.load(open(tmp_path / "run" / "queue.json"))["needs_mb"]["pgvector/caselaw1536"] == 24 * 1024
 
 
 def test_a_cell_with_a_learned_peak_is_not_calibrated_again(tmp_path):
     (tmp_path / "run").mkdir()
-    cells = {c: 1000.0 for c in ("pgvector/wiki768", "pgvector/sift1m")}
+    cells = {c: 1000.0 for c in ("pgvector/caselaw1536", "pgvector/sift1m")}
     (tmp_path / "run" / "peaks.json").write_text(json.dumps(cells))
     r = _run_plan(tmp_path, "calibrate", "--dry-run", "--workers", "0,1/2,3", "--budget-gb", "56", "--margin-mb", "512")
     assert r.returncode == 0, r.stderr
     cj = json.load(open(tmp_path / "run" / "queue_CALIBRATION.json"))
-    assert len(cj["jobs"]) == 2 * 28 and not any(j["cell"] in cells for j in cj["jobs"])
+    assert len(cj["jobs"]) == 2 * 20 and not any(j["cell"] in cells for j in cj["jobs"])
 
 
 def test_the_driver_refuses_to_start_without_workers_budget_and_margin(tmp_path):

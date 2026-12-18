@@ -86,6 +86,8 @@ def test_specs_follow_the_preregistration():
         1e-5,
         5000,
     )
+    # the next pass asks caselaw1536 with cosine and sift1m with L2; the published squared L2 scores still score the caselaw answers (unit length: same ranking)
+    assert (s["caselaw1536"].engine_metric, s["sift1m"].engine_metric) == ("cosine", "l2")
     assert s["sift1m"].size == "small" and s["deep96"].size == "large" and s["deep96"].n_base == 9_990_000
     assert all(x.n_base == 1_000_000 for x in (s["wiki768"], s["caselaw1536"], s["sift1m"]))
 

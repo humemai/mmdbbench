@@ -252,9 +252,9 @@ VECTOR_ARMS = {
     },
 }
 VECTOR_DATASETS = {
-    "bounded": ["wiki768", "caselaw1536"],
+    "bounded": ["caselaw1536", "sift1m"],
     "strict": ["caselaw1536"],
-}  # ip and l2; the strict check cell runs on the one every engine can express
+}  # both L2; the strict check cell runs on the main one
 # files that every lane shares: the table lanes' harness (the engine base classes, the driver, the oracle helpers) and this file
 SHARED = [
     "experiments/table_lanes/table_*.py",
@@ -677,7 +677,7 @@ def run_vector_job(arms, work, expected, cpus, mem_gb):
     data = os.path.join(work, "data")
     os.makedirs(work, exist_ok=True)
     failures, summary = [], []
-    if uv_vector(["numpy"], ["make-smoke-data", "--data-root", data]):
+    if uv_vector(["numpy", "h5py"], ["make-smoke-data", "--data-root", data]):
         failures.append("step make-smoke-data failed")
     for arm in [] if failures else arms:
         t_b = time.time()
@@ -686,7 +686,7 @@ def run_vector_job(arms, work, expected, cpus, mem_gb):
             out = os.path.join(work, "out", f"{arm}-{durability}")
             shutil.rmtree(out, ignore_errors=True)  # the rows of an earlier run in this folder are not this run's
             rc = uv_vector(
-                VECTOR_ARMS[arm]["deps"],
+                [*VECTOR_ARMS[arm]["deps"], "h5py"],  # `sift1m` is one HDF5 file
                 [
                     "smoke",
                     "--data-root",

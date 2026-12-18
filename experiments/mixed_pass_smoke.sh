@@ -37,9 +37,9 @@ X=(uv run --no-project "${DEPS[@]}" python -I)
 
 # vector: stand-in files in the layout the lane's smoke reads, and a schedule of three cells whose control is on them (the registered control is on sift1m)
 mkdir -p "$W/vector/data" "$W/vector/work" "$W/vector/run"
-uvx_vec() { uv run --no-project --with numpy python -I -c "import sys; sys.path.insert(0, sys.argv[1]); from vector_lane.__main__ import main; sys.exit(main(sys.argv[2:]))" "$HERE" "$@"; }
-uvx_vec make-smoke-data --data-root "$W/vector/data" --datasets wiki768 caselaw1536
-uv run --no-project --with numpy python -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from vector_lane import schedule as s; json.dump(s.build_schedule(["duckdb_vss/wiki768", "duckdb_vss/caselaw1536", "sqlite_vec/caselaw1536"], control="duckdb_vss/wiki768"), open(sys.argv[2], "w"))' "$HERE" "$W/vector/schedule.json"
+uvx_vec() { uv run --no-project --with numpy --with h5py python -I -c "import sys; sys.path.insert(0, sys.argv[1]); from vector_lane.__main__ import main; sys.exit(main(sys.argv[2:]))" "$HERE" "$@"; }
+uvx_vec make-smoke-data --data-root "$W/vector/data" --datasets caselaw1536 sift1m
+uv run --no-project --with numpy python -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from vector_lane import schedule as s; json.dump(s.build_schedule(["duckdb_vss/sift1m", "duckdb_vss/caselaw1536", "sqlite_vec/caselaw1536"], control="duckdb_vss/sift1m"), open(sys.argv[2], "w"))' "$HERE" "$W/vector/schedule.json"
 
 # the mixed pass: plan (nothing runs), then the one queue
 MX=("${X[@]}" "$HERE/mixed_pass.py")

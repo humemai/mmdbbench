@@ -242,7 +242,7 @@ run() {
             done
         done
         (export KV_DATA KV_WORK KV_RUN="$RUN" KV_PROFILE="$PROFILE" KV_MEM_GB="$MEM_GB_UNTIMED" KV_BACKENDS KV_REAL=arcadedb KV_ARCADE_PACKAGE="$NATIVE_WHEEL"
-         for ph in load qualify; do OUT="$ph" bash "$(EXP)/key_value_lane/run_ab.sh" || exit 1; done)
+         for ph in load qualify; do OUT="$ph" bash "$(EXP)/key_value_lane/run_ab.sh" || exit 1; done) || return $?
         # lifecycle: its run_ab.sh picks the native wheel itself (LL_ARCADE_PACKAGE) when LL_BACKENDS names arcadedb_embedded_native and not arcadedb_embedded
         (export LL_DATA LL_WORK LL_RUN="$RUN" LL_PROFILE="$PROFILE" LL_MEM_GB="$MEM_GB_UNTIMED" LL_BACKENDS=arcadedb_embedded_native LL_REAL=arcadedb_embedded_native
          unset QUEUE_CALIBRATION_FIRST_GB; for ph in inputs check; do OUT="$ph" bash "$(EXP)/lifecycle_lane/run_ab.sh" || exit 1; done)

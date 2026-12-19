@@ -61,7 +61,7 @@ def main(argv):
     med = {lane: {c: statistics.median(v) for c, v in d.items()} for lane, d in walls.items()}
     lane_med = {lane: statistics.median(d.values()) for lane, d in med.items() if d}
     all_med = statistics.median(lane_med.values()) if lane_med else None
-    rows = []
+    rows, nopeak = [], set()
 
     def wall_of(lane, cell):
         if cell in med.get(lane, {}):
@@ -78,6 +78,8 @@ def main(argv):
         for c, n in sorted(sch["needed"].items()):
             orig = c[:-3] if c.endswith("~aa") else c
             mem = min(cap[c], math.ceil(1.2 * peaks[orig])) if orig in peaks else cap[c]
+            if orig not in peaks:
+                nopeak.add((lane, c))
             w, basis = wall_of(lane, orig)
             rows.append((lane, c, c.split("/", 1)[0], n, mem, w, basis))
     if vector:
@@ -101,7 +103,7 @@ def main(argv):
     for lvl in (1, 2):
         print(f"wall hours at {lvl} cell(s) at a time: {tot3 / lvl:.1f} at 3 runs per cell, {tot5 / lvl:.1f} if every cell needed 5")
     mx = max((r[4] for r in rows if r[4]), default=0)
-    print(f"largest memory need of a cell: {mx} MiB; cells without a learned peak (calibrated first at the cap): {sum(1 for r in rows if r[4] and r[4] >= 8192)}")
+    print(f"largest memory need of a cell: {mx} MiB; cells without a learned peak (calibrated first at the cap): {len(nopeak)}")
     print(f"wrote {out}")
     return 0
 

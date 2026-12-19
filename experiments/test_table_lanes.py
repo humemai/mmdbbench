@@ -1001,7 +1001,7 @@ def test_a_query_that_never_gives_the_interpreter_back_is_ended_from_outside(tmp
     assert "q10" not in forms  # the next start goes on with it
 
 
-def test_a_query_that_ended_just_before_the_kill_is_not_written_as_over_the_cap(tmp_path):
+def test_a_query_that_ended_just_before_the_kill_is_not_written_as_over_the_cap(tmp_path, monkeypatch):
     import types
 
     import table_cli
@@ -1009,8 +1009,12 @@ def test_a_query_that_ended_just_before_the_kill_is_not_written_as_over_the_cap(
     a = types.SimpleNamespace(backend="fake", work=str(tmp_path))
     path = str(tmp_path / "x.cap")
     slot = table_cli.core.CapSlot(path, create=True)  # no deadline stands
+    (tmp_path / "x.cap.extra").write_text(json.dumps({"key": "q09", "form": {}, "cname": "c1", "run_vol": "v1"}))
+    gone = []
+    monkeypatch.setattr(table_cli, "_remove_server_detached", lambda e: gone.append((e.cname, e.run_vol)))
     assert table_cli._record_killed(a, slot, path) == table_cli.OVER_CAP_EXIT
     assert not (tmp_path / "forms_fake.json").exists()
+    assert gone == [("c1", "v1")]  # the ended child could not remove its server
 
 
 def test_a_check_that_dies_of_a_signal_is_a_failure(tmp_path, monkeypatch):

@@ -212,6 +212,7 @@ def cmd_qualify(a):
     `core.CAP_GRACE_S`: the in-child timer gets the first chance. This process opens no engine, so the fork copies none."""
     slot_path = p(a.work, f"qualify_{a.backend}.cap")
     slot = core.CapSlot(slot_path, create=True)
+    child = None
     try:
         child = multiprocessing.get_context("fork").Process(target=_qualify_child, args=(a, slot_path))
         child.start()
@@ -225,6 +226,9 @@ def cmd_qualify(a):
             child.exitcode if child.exitcode >= 0 else 128 - child.exitcode
         )  # ended by a signal: the code a shell gives
     finally:
+        if child is not None and child.is_alive():  # this process was interrupted: no query goes on without its cap
+            child.kill()
+            child.join()
         slot.close()
         for suffix in ("", ".extra"):
             try:
@@ -235,17 +239,18 @@ def cmd_qualify(a):
 
 def _record_killed(a, slot, slot_path):
     """Write the query that the ended child was in as over the cap. The child is dead, so the slot and the files stand still: when no deadline is past any more, the
-    query had ended in the moment before the kill and nothing is written, and the next start runs whatever is not on file."""
+    query had ended in the moment before the kill and nothing is written, and the next start runs whatever is not on file. The server of the ended child goes in
+    both cases, because its `close` never ran."""
+    now = json.load(open(slot_path + ".extra"))
+    _remove_server_detached(types.SimpleNamespace(cname=now["cname"], run_vol=now["run_vol"]))
     if slot.overdue(core.CAP_GRACE_S) is None:
         return OVER_CAP_EXIT
-    now = json.load(open(slot_path + ".extra"))
     fpath = p(a.work, f"forms_{a.backend}.json")
     forms = json.load(open(fpath)) if os.path.exists(fpath) else {}
     if now["key"] not in forms:
         forms[now["key"]] = now["form"]
         _write_forms(fpath, forms)
         print(a.backend, now["key"], "over cap", now["form"]["tried"][-1]["form"], "(ended from outside)", flush=True)
-    _remove_server_detached(types.SimpleNamespace(cname=now["cname"], run_vol=now["run_vol"]))
     return OVER_CAP_EXIT
 
 

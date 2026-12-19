@@ -15,7 +15,7 @@ KV_DATA=${KV_DATA:?KV_DATA is the data root}
 KV_WORK=${KV_WORK:?KV_WORK is the study folder}
 KV_RUN=${KV_RUN:?KV_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
-BACKENDS=${KV_BACKENDS:-sqlite,humemdb,redis,arcadedb,arcadedb_jvm,arcadedb_server,postgresql,mongodb,surrealdb,arangodb}
+BACKENDS=${KV_BACKENDS:-arcadedb_jvm,arcadedb,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb,humemdb,sqlite,redis}
 REAL=${KV_REAL:-sqlite,humemdb,redis,arcadedb,arcadedb_jvm,arcadedb_server}
 # The timed design (amendment of 2026-12-18, #788): workloads A, C and E at 1 and 8 clients. KV_WORKLOADS and KV_CLIENTS name any other set (A to F, 32 clients).
 CLIENTS=${KV_CLIENTS:-1,8}
@@ -38,5 +38,7 @@ case "$OUT" in
   parallel) cli parallel "${COMMON[@]}" "${STUDY[@]}" ;;
   analyze) cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
   par)     cli plan "${COMMON[@]}" "${STUDY[@]}" ${QUEUE_PEAK_FALLBACK_GB:+--peak-fallback-gb "$QUEUE_PEAK_FALLBACK_GB"} ${QUEUE_CALIBRATION_FIRST_GB:+--calibration-first-gb "$QUEUE_CALIBRATION_FIRST_GB"}; cli parallel "${COMMON[@]}" "${STUDY[@]}"; cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
+  preflight) CLI="$HERE/../small_pass.py" cli preflight key_value "$BACKENDS" ;;  # every engine of the list has its class, packages and image: run it before the first load
+  smoke)   ready=$(CLI="$HERE/../small_pass.py" cli ready key_value "$BACKENDS") && [ -n "$ready" ] && cli smoke --work "${KV_WORK}/smoke" --backends "$ready" --cpus "${SMOKE_CPUS:-0-3}" --mem-gb 2 --profile micro ;;  # the lane's own smallest scale, the engines whose image is here
   *) echo "unknown OUT=$OUT" >&2; exit 2 ;;
 esac

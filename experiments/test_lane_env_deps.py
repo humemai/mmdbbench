@@ -3,6 +3,8 @@
 A claim starts `bash ./run_ab.sh` in `uv run --no-project --with ...`, which has only the packages in that `cli()` line. The text-search lane named `duckdb` only, and its PostgreSQL
 engine failed at open with `ModuleNotFoundError: No module named 'psycopg'` after SQLite and DuckDB had loaded. For each lane this test reads the `cli()` line and the default engine
 list (`*_BACKENDS`), and checks that every third-party module that an engine class of the registry imports (its own source and its base classes', function-level imports included) is declared.
+The engines are the roster of small_pass.py (humemai/mmdbbench#788: the table of the next pass), not the lane's older default: the default list of each `run_ab.sh` must equal the roster's (without the native
+embedded ArcadeDB arm, which has its own environment), and every package those engines need must be in the `cli()` line (the kit of 2026-12-19 failed table at `arango` and document at `humemdb` after hours of loading).
 It reads source only: no Docker, no engine, no client package needed.
 """
 
@@ -17,6 +19,7 @@ from pathlib import Path
 import pytest
 
 import adapter_ci
+import small_pass
 
 HERE = Path(__file__).resolve().parent
 STDLIB = set(sys.stdlib_module_names)
@@ -144,7 +147,7 @@ def missing(lane):
     cfg = adapter_ci.LANES[lane]
     script = (HERE / cfg["dir"] / "run_ab.sh").read_text(encoding="utf-8")
     have = declared(script)
-    backends = re.search(r"^BACKENDS=\$\{\w+:-([^}]+)\}", script, re.M).group(1).split(",")
+    backends = small_pass.driver_backends(lane).split(",")
     engines = adapter_ci.registry(lane)
     need = {m for b in backends if b in engines for m in imported(engines[b])}
     return {m for m in need if DIST.get(m, m).replace("_", "-").lower() not in have}
@@ -168,7 +171,7 @@ def missing_extra(lane):
     open these engines in that environment, and an import made inside a method (`import _arcadedb_import`) is out of reach of the source scan above."""
     script = (HERE / adapter_ci.LANES[lane]["dir"] / "run_ab.sh").read_text(encoding="utf-8")
     have = declared(script)
-    backends = re.search(r"^BACKENDS=\$\{\w+:-([^}]+)\}", script, re.M).group(1).split(",")
+    backends = small_pass.driver_backends(lane).split(",")
     engines = adapter_ci.registry(lane)
     return {
         d
@@ -185,3 +188,11 @@ def missing_extra(lane):
 @pytest.mark.parametrize("lane", lane_ids())
 def test_run_ab_declares_the_extra_deps_of_its_default_engines(lane):
     assert not missing_extra(lane), f"{lane}: run_ab.sh cli() lacks --with for {sorted(missing_extra(lane))}"
+
+
+@pytest.mark.parametrize("lane", lane_ids())
+def test_run_ab_default_engines_are_the_roster(lane):
+    """One place holds the engines of a lane (small_pass.ROSTER); the default `BACKENDS=` of the lane's `run_ab.sh` is that list, in the roster's order."""
+    script = (HERE / adapter_ci.LANES[lane]["dir"] / "run_ab.sh").read_text(encoding="utf-8")
+    default = re.search(r"^BACKENDS=\$\{\w+:-([^}]+)\}", script, re.M).group(1)
+    assert default == small_pass.driver_backends(lane), f"{lane}: the default list differs from the roster"

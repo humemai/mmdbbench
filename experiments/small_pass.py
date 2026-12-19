@@ -4,6 +4,9 @@
     uv run --no-project --with numpy --with duckdb --with sqlean.py==3.54.1.0 --with humemdb==0.4.0 --with requests python -I experiments/small_pass.py table
     ... small_pass.py backends LANE        the comma list that a kit passes as `--backends` for LANE (every engine of the roster that has a class)
     ... small_pass.py cells                one line per lane x engine x version: its state, read from the registries of the lane kits and the adapter CI matrix
+    ... small_pass.py preflight LANE BACKENDS   exit 1 and one line per problem when an engine of the comma list has no class, reports itself unavailable (a client package that its import needs), lacks a wheel of its
+                                           `EXTRA_DEPS`, or has its image missing; run it in the lane's own environment (`run_ab.sh` OUT=preflight) before the first load
+    ... small_pass.py ready LANE BACKENDS       the comma list of the engines that have no problem (a smoke on a laptop runs these); the others are named on stderr
 
 States of a cell of the roster:
   adapter+ci   the lane's registry has a class and `adapter_ci.py matrix` has a smoke job for it (the strict read-back, answers checked against the oracle)
@@ -184,7 +187,66 @@ def backends(lane):
     return ",".join(CLI_NAME.get(n, n) for n, _ in ROSTER[lane] if n in reg)
 
 
+# The arm that runs on the native ArcadeDB wheel (`arcadedb`), which cannot share an environment with the JVM wheel (`arcadedb-jvm`, the same import name): it is loaded in the native environment (#815,
+# the kit's `native-data` label). The key-value wrapper picks its wheel through KV_ARCADE_PACKAGE, so its default list holds both arms.
+NATIVE_ARM = {"vector": "arcadedb_native", "key_value": None}
+
+
+def driver_backends(lane):
+    """The engines of the roster that the lane's `run_ab.sh` runs in its own (driver) environment: `backends(lane)` without the native embedded arm. This is the default list of every lane's `run_ab.sh`
+    (test_lane_env_deps.py compares them), so a roster engine and the packages it needs cannot drift apart."""
+    out = NATIVE_ARM.get(lane, "arcadedb_embedded_native")
+    return ",".join(b for b in backends(lane).split(",") if b != out)
+
+
+def problems(lane, names):
+    """{engine: [problem, ...]} for the engines of `names` that cannot start in this environment (see `preflight` above)."""
+    import re
+    import subprocess
+    from importlib import metadata
+
+    reg = registry(lane)
+    images = {}
+    out = {}
+    for b in names:
+        cls = reg.get(b)
+        if cls is None:
+            out[b] = ["no class in the registry of the lane"]
+            continue
+        found = []
+        reason = getattr(cls, "unavailable_reason", None)
+        if callable(reason) and reason():
+            found.append(str(reason()))
+        for dep in getattr(cls, "EXTRA_DEPS", []):
+            name = re.split(r"[=<>\[ ;]", dep)[0]
+            try:
+                metadata.version(name)
+            except metadata.PackageNotFoundError:
+                found.append(f"package {name} is not installed")
+        image = getattr(cls, "IMAGE", "")
+        if image and isinstance(image, str):
+            if image not in images:
+                images[image] = (
+                    subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode == 0
+                )
+            if not images[image]:
+                found.append(f"image {image} is missing")
+        if found:
+            out[b] = found
+    return out
+
+
 def main(argv):
+    if len(argv) == 3 and argv[0] in ("preflight", "ready"):
+        names = [n for n in argv[2].split(",") if n]
+        bad = problems(argv[1], names)
+        for b, found in bad.items():
+            print(f"{argv[1]}/{b}: " + "; ".join(found), file=sys.stderr)
+        if argv[0] == "ready":
+            print(",".join(n for n in names if n not in bad))
+            return 0
+        print(f"preflight {argv[1]}: {len(names) - len(bad)} of {len(names)} engines ready")
+        return 1 if bad else 0
     if len(argv) >= 2 and argv[0] == "backends":
         print(backends(argv[1]))
         return 0

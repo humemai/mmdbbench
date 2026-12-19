@@ -17,7 +17,7 @@ TS_WORK=${TS_WORK:?TS_WORK is the study folder}
 TS_RUN=${TS_RUN:?TS_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
 # the timed engines: the time series row of humemai/mmdbbench#788, without arcadedb_embedded_native (its wheel cannot share an environment with arcadedb-jvm, #794)
-BACKENDS=${TS_BACKENDS:-sqlite,humemdb,arangodb,arcadedb_embedded,arcadedb_server,arcadedb_server_native,surrealdb_embedded,surrealdb_server,timescaledb}
+BACKENDS=${TS_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb_server,humemdb,sqlite,timescaledb}
 # the untimed answer check (`load`, `qualify`): two independent engines that must both give the expected answers; DuckDB is only here
 REAL=${TS_REAL:-sqlite,duckdb}
 cli() { uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with 'psycopg[binary]==3.3.10' --with python-arango==8.3.8 --with numpy --with pymongo==4.20.3 --with redis==8.2.1 --with requests --with humemdb==0.4.0 --with 'surrealdb[embedded]==3.0.0' --with arcadedb-jvm==26.12.1 python -I "$CLI" "$@"; }
@@ -34,5 +34,7 @@ case "$OUT" in
   parallel) cli parallel "${COMMON[@]}" "${STUDY[@]}" ;;
   analyze) cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
   par)     cli plan "${COMMON[@]}" "${STUDY[@]}" ${QUEUE_PEAK_FALLBACK_GB:+--peak-fallback-gb "$QUEUE_PEAK_FALLBACK_GB"} ${QUEUE_CALIBRATION_FIRST_GB:+--calibration-first-gb "$QUEUE_CALIBRATION_FIRST_GB"}; cli parallel "${COMMON[@]}" "${STUDY[@]}"; cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
+  preflight) CLI="$HERE/../small_pass.py" cli preflight time_series "$BACKENDS" ;;  # every engine of the list has its class, packages and image: run it before the first load
+  smoke)   ready=$(CLI="$HERE/../small_pass.py" cli ready time_series "$BACKENDS") && [ -n "$ready" ] && cli smoke --work "${TS_WORK}/smoke" --backends "$ready" --cpus "${SMOKE_CPUS:-0-3}" --mem-gb 2 --profile micro ;;  # the lane's own smallest scale, the engines whose image is here
   *) echo "unknown OUT=$OUT" >&2; exit 2 ;;
 esac

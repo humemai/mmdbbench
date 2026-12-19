@@ -2,15 +2,16 @@
 expected answers computed in Python.
 
 Two sources, one layout. The registered source is the Caselaw cases (the vector lane's order) joined to the CourtListener citation map (datasets/manifest.json,
-`caselaw-courtlistener-join`, open point 18 of docs/next-design.md: the lane keeps this join and drops Semantic Scholar). That derived set is not built yet (its manifest
-entry has no files), so `generate` writes only the labelled STAND-IN: a seeded corpus of the same shape (clustered unit vectors, a citation graph that points to older
-records, the attributes year, court, citation count, views and validity). The data root says `standin` and no row of a figure comes from it.
+`caselaw-courtlistener-join`, open point 18 of docs/next-design.md: the lane keeps this join and drops Semantic Scholar). `generate --profile small --sources DIR` builds it
+from the public files of the manifest (cross_model_real.py: the vectors stay in the binary file of the vector lane, `load/vectors.bin`). `generate` without sources writes the
+labelled STAND-IN: a seeded corpus of the same shape (clustered unit vectors, a citation graph that points to older records, the attributes year, court, citation count, views
+and validity). The data root says `standin` and no row of a figure comes from it.
 
 Layout of a data root:
   inputs.json                    the SHA-256 manifest: files, generator, profile, tables {rows, row_hash}
   load/records.jsonl.gz          one JSON array per record: [id, title, year, court, cites, views, valid]
   load/edges.jsonl.gz            [src, dst]: record `src` cites record `dst`
-  load/vectors.jsonl.gz          [id, [x1 .. xd]]
+  load/vectors.jsonl.gz          [id, [x1 .. xd]]   (the real set: load/vectors.bin, fp32 with the 8-byte header of the vector lane, rows in id order; see cross_model_real.py)
 
 The logical operations and what is checked are in cross_model_cells.py. Everything here is pure Python (no numpy) so that the adapter smoke needs no package.
 """
@@ -30,7 +31,7 @@ RECALL_FLOOR = 0.95  # recall@10 against the exact top-10 (design 3.10, answers 
 COURTS = ["scotus", "ca1", "ca2", "ca3", "ca4", "ca5", "ca6", "ca7", "ca8", "ca9", "ca10", "cadc"]
 YEAR0, YEARS = 1950, 75
 PROFILES = {
-    # `small` is the registered size (the first 1,000,000 Caselaw cases): it needs the real join, which is not built, so `generate` refuses it
+    # `small` is the registered size (the first 1,000,000 Caselaw cases): it needs the real sources (`generate --sources`), never the stand-in
     "small": {"n": 1_000_000, "dim": 1536, "ops": 20, "real_only": True},
     "smoke": {"n": 240, "dim": 16, "ops": 3, "real_only": False},
     "micro": {"n": 60, "dim": 8, "ops": 1, "real_only": False},
@@ -98,7 +99,11 @@ def read_gz(path):
 
 
 def files_of(root):
-    return {m: os.path.join(root, "load", f"{m}.jsonl.gz") for m in ("records", "edges", "vectors")}
+    out = {m: os.path.join(root, "load", f"{m}.jsonl.gz") for m in ("records", "edges", "vectors")}
+    binary = os.path.join(root, "load", "vectors.bin")
+    if os.path.exists(binary):  # the real set keeps the vectors in the binary file of the vector lane
+        out["vectors"] = binary
+    return out
 
 
 def sha256_file(path, chunk=1 << 22):
@@ -133,19 +138,47 @@ def table_digests(paths):
     out = {}
     for m, p in paths.items():
         d = Digest()
-        for r in read_gz(p):
-            d.add(r[0] if m == "vectors" else r)
+        if m == "vectors" and p.endswith(".bin"):
+            for i in range(real_rows(p)):
+                d.add(i)
+        else:
+            for r in read_gz(p):
+                d.add(r[0] if m == "vectors" else r)
         out[m] = d.to_json()
     return out
 
 
-def generate(root, profile="smoke", seed=GEN_SEED, standin_flag=True):
-    """Write the stand-in data root of a profile. The real join is not built (datasets/manifest.json, `caselaw-courtlistener-join` has no files), so any other call refuses."""
+def real_rows(path):
+    """Rows of the binary vector file of the real set: the manifest says how many are the set (the file may hold more); a root's `inputs.json` is next to `load/`."""
+    root = os.path.dirname(os.path.dirname(path))
+    man = os.path.join(root, "inputs.json")
+    if os.path.exists(man):
+        return json.load(open(man))["generator"]["n"]
+    raise SystemExit(f"{path}: no inputs.json beside it, so the number of rows is unknown")
+
+
+def generate(root, profile="smoke", seed=GEN_SEED, standin_flag=True, sources=None):
+    """Write the data root of a profile. `small` is the real join and needs `sources` (a folder with the public files, see cross_model_real.py); the stand-in profiles smoke and
+    micro never read a source."""
     pr = PROFILES[profile]
-    if not standin_flag or pr["real_only"]:
+    if pr["real_only"]:
+        if not sources:
+            raise SystemExit(
+                f"profile {profile!r} is the Caselaw and CourtListener join: give --sources DIR with the public files it is built from "
+                "(cross_model_real.py lists them; datasets/manifest.json pins them); the stand-in profiles smoke and micro need none (PREREG-cross-model-lane.md, section 2)"
+            )
+        import cross_model_real as real
+
+        return real.build(root, sources, pr["n"], pr["dim"], pinned=True)
+    if os.path.exists(os.path.join(root, "load", "vectors.bin")) or os.path.exists(
+        os.path.join(root, "load", "build.json")
+    ):
         raise SystemExit(
-            f"profile {profile!r} needs the Caselaw and CourtListener join, which is not built yet (datasets/manifest.json: caselaw-courtlistener-join has no files); "
-            "only the stand-in profiles smoke and micro can be generated (docs: PREREG-cross-model-lane.md, section 2)"
+            f"{root} holds the real set or an unfinished build of it (load/vectors.bin links a public source file, load/build.json records its stages): a stand-in is never written into it"
+        )
+    if not standin_flag:
+        raise SystemExit(
+            f"profile {profile!r} is a stand-in: say so with --standin (the registered profile is `small`, built with --sources)"
         )
     rec, edges, vec = standin(pr["n"], pr["dim"], seed)
     paths = files_of(root)
@@ -285,8 +318,38 @@ def _query(rng, corpus, noise=0.3):
     return _unit([x + noise * rng.gauss(0, 1) / math.sqrt(len(base)) for x in base])
 
 
+def iter_vector_chunks(root, size=4096):
+    """(first id, float32 array of rows) of the vectors of a data root in id order, in bounded memory: the loaders of an engine read the real set through this, never `list(read_gz)`."""
+    import cross_model_real as real
+
+    if real.is_real(root):
+        yield from real.iter_vector_chunks(root, size)
+        return
+    import numpy as np
+
+    batch = []
+    for i, v in read_gz(files_of(root)["vectors"]):
+        batch.append(v)
+        if len(batch) == size:
+            yield i - size + 1, np.asarray(batch, dtype=np.float32)
+            batch = []
+    if batch:
+        yield i - len(batch) + 1, np.asarray(batch, dtype=np.float32)
+
+
+def open_corpus(root):
+    """The oracle's corpus of a data root: in memory for the stand-in, over a memory map for the real set."""
+    import cross_model_real as real
+
+    return real.RealCorpus(root) if real.is_real(root) else Corpus(root)
+
+
 def draw_params(root, profile, seed=SEED):
     """The seeded bindings of every operation and the exact answers of the vector steps (the golden file). Write operations take distinct records."""
+    import cross_model_real as real
+
+    if real.is_real(root):
+        return real.draw_params_real(root, profile, seed)
     pr = PROFILES[profile]
     corpus = Corpus(root)
     rng = random.Random(seed)

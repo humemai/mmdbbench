@@ -270,6 +270,11 @@ class CmBase:
     # -- bulk
     def load_rows(self, data_dir):
         p = data.files_of(data_dir)
+        if p["vectors"].endswith(".bin"):
+            raise SystemExit(
+                "the real set keeps its vectors in a binary file (load/vectors.bin) and this loader reads every table into lists: 1,000,000 x 1,536 values do not fit. "
+                "The loaders must read data.iter_vector_chunks (cross_model_real.py) in batches before the real set can be loaded (humemai/mmdbbench#335, PREREG section 2)"
+            )
         return list(data.read_gz(p["records"])), list(data.read_gz(p["edges"])), list(data.read_gz(p["vectors"]))
 
     def bulk_insert(self, rec, edges, vec):

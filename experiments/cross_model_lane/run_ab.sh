@@ -3,7 +3,7 @@
 # Phases, in this order, one claim each: inputs, check, load, qualify, solo, plan, parallel (or par: plan, parallel and analyze), analyze.
 # Environment: CM_DATA (the data root this study reads: load/ and inputs.json), CM_WORK (the study folder), CM_RUN (run name, YY.MM),
 # HUMEM_HOST_CPUS (the solo lane's cpus, default 0-11), CM_MEM_GB (memory cap of one cell, default 24: two caps fit in 48 GB), CM_BACKENDS, CM_REAL (engines that load and qualify),
-# CM_ONLY (comma list of operations for `solo`), CM_PROFILE (`inputs` only: smoke or micro; the registered `small` size needs the Caselaw and CourtListener join, which is not built).
+# CM_ONLY (comma list of operations for `solo`), CM_PROFILE (`inputs` only: smoke, micro or small), CM_SOURCES (`inputs` with small: the folder of the public source files, see cross_model_real.py).
 # `inputs`, `check`, `load`, `qualify` are untimed. The timed claims are `solo` and `parallel`, on the solo lane's cpus. Nothing here is started by hand on the mini.
 # Parallel pass (shared queue, humemai/mmdbbench#378): QUEUE_WORKERS (equal pinned cpusets separated by '/', e.g. 0-3/4-7), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771).
 set -euo pipefail
@@ -21,7 +21,7 @@ COMMON=(--data-root "$CM_DATA" --work "$CM_WORK" --mem-gb "${CM_MEM_GB:-24}" --c
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$CM_RUN")
 mkdir -p "$CM_WORK"
 case "$OUT" in
-  inputs)  cli generate --data-root "$CM_DATA" --profile "${CM_PROFILE:-smoke}" --standin ;;
+  inputs)  if [ "${CM_PROFILE:-smoke}" = small ]; then cli generate --data-root "$CM_DATA" --profile small --sources "${CM_SOURCES:?CM_SOURCES is the folder of the public source files}"; else cli generate --data-root "$CM_DATA" --profile "${CM_PROFILE:-smoke}" --standin; fi ;;
   check)   cli check-data "${COMMON[@]}" --deep; cli prepare "${COMMON[@]}" ;;
   load)    for b in ${REAL//,/ }; do cli load "${COMMON[@]}" --backend "$b"; done ;;
   qualify) for b in ${REAL//,/ }; do cli qualify "${COMMON[@]}" --backend "$b"; done ;;

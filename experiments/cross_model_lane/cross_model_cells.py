@@ -136,7 +136,7 @@ class Grader:
     @property
     def corpus(self):
         if self._corpus is None:
-            self._corpus = data.Corpus(self.root)
+            self._corpus = data.open_corpus(self.root)
         return self._corpus
 
     def seeds_ok(self, op, i, seeds):

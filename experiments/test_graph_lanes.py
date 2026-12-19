@@ -586,9 +586,22 @@ def test_smoke_loads_in_a_child_process_and_stops_on_a_failed_load(tmp_path, lan
     called = []
     monkeypatch.setattr(graph_cli, "cmd_load", fake_load)
     monkeypatch.setattr(graph_cli, "cmd_qualify", lambda sub, held_lock=None: called.append("qualify") or 0)
-    monkeypatch.setattr(graph_cli, "cmd_solo", lambda sub: called.append("solo"))
+
+    def fake_solo(sub):  # one answered row for each cell, as a healthy solo pass leaves
+        called.append("solo")
+        for c, _ in graph_cli.study_cells(sub):
+            core.append_row(os.path.join(sub.work, "rows.jsonl"), dict(c, outcome="answered", mode="solo", role="data"))
+
+    monkeypatch.setattr(graph_cli, "cmd_solo", fake_solo)
     ns = graph_cli.parser().parse_args(["smoke", "--work", str(tmp_path / "ok"), "--backends", "sqlite"])
     assert ns.f(ns) == 0 and called == ["qualify", "solo"]
+    called.clear()
+    monkeypatch.setattr(
+        graph_cli, "cmd_solo", lambda sub: called.append("solo")
+    )  # solo left no rows: the smoke fails (no row)
+    ns = graph_cli.parser().parse_args(["smoke", "--work", str(tmp_path / "norows"), "--backends", "sqlite"])
+    assert ns.f(ns) == 1 and called == ["qualify", "solo"]
+    called.clear()
     pids = [int(x) for x in seen.read_text().split()]
     assert pids and mine not in pids
     for rc in (1, 7):  # a load that returns non-zero stops the smoke before qualify

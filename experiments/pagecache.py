@@ -114,6 +114,34 @@ NO_DROP_FS = frozenset({"tmpfs", "ramfs", "overlay", "overlayfs", "devtmpfs", "s
 HELPER_IMAGE = os.environ.get("MMDB_DROP_HELPER_IMAGE", "dbbench:client")
 
 
+def helper_problem(registry, names, image=None, run=subprocess.run):
+    """The message of a missing drop helper image, or None. A served engine (`klass == "served"`: its store is a Docker volume, so every cell drops its cache
+    through the helper container) needs `HELPER_IMAGE` on the host (an engine this host cannot run, `unavailable_reason()`, and one that sets `NO_DROP_HELPER`, such as Redis, which has no volume to drop, need nothing); without it every cell of that engine ends `cache drop failed` after its load. Call it once
+    before a study or a smoke. `docker image inspect` pulls nothing, and an embedded-only run never runs docker."""
+    image = image or HELPER_IMAGE
+    served = [
+        n
+        for n in names
+        if getattr(registry.get(n), "klass", None) == "served"
+        and not getattr(registry.get(n), "STUB", False)
+        and not getattr(registry.get(n), "NO_DROP_HELPER", False)
+        and not (hasattr(registry.get(n), "unavailable_reason") and registry[n].unavailable_reason())
+    ]
+    if not served:
+        return None
+    try:
+        r = run(["docker", "image", "inspect", image], capture_output=True, text=True)
+        found = r.returncode == 0
+    except OSError as e:
+        return f"cache drop helper: docker is not usable ({e}), needed by {', '.join(served)}"
+    if found:
+        return None
+    return (
+        f"cache drop helper image '{image}' is not on this host (needed by {', '.join(served)}): build it (experiments/build_images.sh) "
+        "or set MMDB_DROP_HELPER_IMAGE to an image that has python3"
+    )
+
+
 def _unescape(s):
     return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), s)
 

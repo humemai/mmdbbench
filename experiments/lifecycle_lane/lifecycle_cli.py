@@ -25,11 +25,12 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
-for p_ in (HERE, TL):
+for p_ in (HERE, TL, os.path.dirname(HERE)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
 import lifecycle_cells as lc  # noqa: E402
+import smoke_check  # noqa: E402
 import lifecycle_data as data  # noqa: E402
 import lifecycle_engines as le  # noqa: E402
 import lifecycle_series as series  # noqa: E402
@@ -368,6 +369,7 @@ def cmd_smoke(a):
         nice=19,
     )
     os.makedirs(sub.work)
+    errors = []
     cmd_check_data(sub)
     if cmd_prepare(sub):
         return 1
@@ -378,7 +380,9 @@ def cmd_smoke(a):
             try:
                 cmd_cell(sub)
             except Exception as e:
-                print(f"{b} {c['workload']} {c['durability_class']}: {type(e).__name__}: {str(e)[:300]}")
+                smoke_check.note(
+                    errors, f"{b} {c['workload']} {c['durability_class']}: {type(e).__name__}: {str(e)[:300]}"
+                )
     rows = core.read_rows(p(sub.work, "rows.jsonl"))
     table = outcome_table(rows, names)
     open(p(sub.work, "smoke_outcomes.md"), "w").write(table + "\n")
@@ -386,7 +390,15 @@ def cmd_smoke(a):
     print(table)
     print()
     cmd_series(sub)
-    return 0
+    return smoke_check.finish(
+        smoke_check.problems(
+            core.read_rows(p(sub.work, "rows.jsonl")),
+            [c for b in names for c in lc.cell_list([b], a.profile)],
+            core.cell_id,
+            smoke_check.declared_not_run({**le.ENGINES, **le.STUBS}, a.backends.split(",")),
+            errors,
+        )
+    )
 
 
 def parser():

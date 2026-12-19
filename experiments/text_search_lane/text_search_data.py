@@ -81,6 +81,7 @@ CHECK_SCALE = "beir_nq_small"  # the `strict` check cell runs at the small size,
 ENGINE_DESIGN_ROW = {
     "sqlite": "sqlite",
     "duckdb": "duckdb",
+    "humemdb": "humemdb",
     "elasticsearch": "elasticsearch",
     "arcadedb_embedded": "arcadedb",
     "arcadedb_server": "arcadedb",
@@ -91,6 +92,7 @@ ENGINE_DESIGN_ROW = {
     "mongodb_text": "mongodb",
     "neo4j": "neo4j",
     "surrealdb": "surrealdb_served",
+    "surrealdb_embedded": "surrealdb_embedded",
     "postgresql": "postgresql",
 }
 CORPUS, QUERIES, QRELS = "corpus.jsonl", "queries.jsonl", os.path.join("qrels", "test.tsv")

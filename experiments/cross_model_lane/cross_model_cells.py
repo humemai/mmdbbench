@@ -71,10 +71,13 @@ CHECK_SCALES = tuple(f"caselaw_{p}" for p in ("small", "smoke", "micro"))  # the
 ENGINE_DESIGN_ROW = {
     "sqlite": "sqlite",
     "duckdb": "duckdb",
+    "humemdb": "humemdb",
     "postgresql": "postgresql",
     "arangodb": "arangodb",
     "arcadedb_embedded": "arcadedb",
     "arcadedb_server": "arcadedb",
+    "arcadedb_embedded_native": "arcadedb",
+    "arcadedb_server_native": "arcadedb",
     "mongodb": "mongodb",
     "neo4j": "neo4j",
     "ladybugdb": "ladybugdb",

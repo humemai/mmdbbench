@@ -476,6 +476,9 @@ class KVRedis(tl.Engine):
 
     name = "redis"
     klass = "served"
+    NO_DROP_HELPER = (
+        True  # a fresh server filled in memory: `open` records the drop as not applicable, no Docker volume to drop
+    )
     FORMS, SCAN_CELLS, STUB = {}, set(), False
     URL_ENV = "KV_REDIS_URL"
     IMAGE = os.environ.get(

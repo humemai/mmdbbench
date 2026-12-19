@@ -157,6 +157,15 @@ def qualify_effort(eng, op, forms, params, golden):
     return choose(eng, op, forms_of(eng, op)[0], params, golden)
 
 
+def needs_effort(eng, op):
+    """True when `op` runs an approximate vector step on an engine with an effort knob: its form must carry an effort record."""
+    return (
+        bool(getattr(eng, "EFFORT_KNOB", None))
+        and op in VECTOR_OPS
+        and (op in eng.EFFORT_OPS or op in eng.EFFORT_FOLLOWS)
+    )
+
+
 def apply(eng, rec):
     """Set the recorded effort on an engine opened for a timed cell; returns the value the engine reports (None when nothing is set)."""
     if not rec or rec.get("mode") not in ("ladder", "follows"):

@@ -297,11 +297,13 @@ def cmd_qualify(a):
         return e
 
     for op in cc.OPS:
-        if op in forms:
+        if op in forms and (
+            op not in ceff.VECTOR_OPS or "effort" in forms[op]
+        ):  # a form file from before the effort ladder is qualified again
             continue
         # the search effort first (recall only, untimed), then the form check at the chosen effort
         cur_effort[0] = ceff.qualify_effort(eng, op, forms, params, golden)
-        if cur_effort[0] and cur_effort[0].get("steps"):
+        if cur_effort[0] and cur_effort[0].get("mode") == "ladder":
             print(
                 a.backend,
                 op,

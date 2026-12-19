@@ -866,3 +866,15 @@ def test_a_timed_cell_applies_the_recorded_effort_and_the_row_carries_the_choice
     assert (
         "dense_beam" in open(os.path.join(CM, "cross_model_effort.py")).read()
     )  # one method for the beam: the dense lane's values
+
+
+def test_a_form_file_without_an_effort_record_is_qualified_again_and_not_timed():
+    class E(eff.EffortMixin):
+        EFFORT_KNOB = "ef"
+        EFFORT_OPS = ("CM01",)
+
+    assert eff.needs_effort(E(), "CM01") and eff.needs_effort(E(), "CM07") and not eff.needs_effort(E(), "CM06")
+    assert not eff.needs_effort(object.__new__(ce.CmSQLite), "CM01")
+    cli = open(os.path.join(CM, "cross_model_cli.py")).read()
+    assert '"effort" in forms[op]' in cli and 'cur_effort[0].get("mode") == "ladder"' in cli
+    assert "needs_effort(eng, op)" in open(os.path.join(CM, "cross_model_cells.py")).read()

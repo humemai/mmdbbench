@@ -116,7 +116,7 @@ HELPER_IMAGE = os.environ.get("MMDB_DROP_HELPER_IMAGE", "dbbench:client")
 
 def helper_problem(registry, names, image=None, run=subprocess.run):
     """The message of a missing drop helper image, or None. A served engine (`klass == "served"`: its store is a Docker volume, so every cell drops its cache
-    through the helper container) needs `HELPER_IMAGE` on the host (an engine this host cannot run, `unavailable_reason()`, is skipped by the lane and needs nothing); without it every cell of that engine ends `cache drop failed` after its load. Call it once
+    through the helper container) needs `HELPER_IMAGE` on the host (an engine this host cannot run, `unavailable_reason()`, and one that sets `NO_DROP_HELPER`, such as Redis, which has no volume to drop, need nothing); without it every cell of that engine ends `cache drop failed` after its load. Call it once
     before a study or a smoke. `docker image inspect` pulls nothing, and an embedded-only run never runs docker."""
     image = image or HELPER_IMAGE
     served = [
@@ -124,6 +124,7 @@ def helper_problem(registry, names, image=None, run=subprocess.run):
         for n in names
         if getattr(registry.get(n), "klass", None) == "served"
         and not getattr(registry.get(n), "STUB", False)
+        and not getattr(registry.get(n), "NO_DROP_HELPER", False)
         and not (hasattr(registry.get(n), "unavailable_reason") and registry[n].unavailable_reason())
     ]
     if not served:

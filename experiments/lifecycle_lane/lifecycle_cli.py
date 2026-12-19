@@ -30,7 +30,6 @@ for p_ in (HERE, TL, os.path.dirname(HERE)):
         sys.path.insert(0, p_)
 
 import lifecycle_cells as lc  # noqa: E402
-import pagecache  # noqa: E402
 import smoke_check  # noqa: E402
 import lifecycle_data as data  # noqa: E402
 import lifecycle_engines as le  # noqa: E402
@@ -277,10 +276,6 @@ def mkctx(a):
 
 
 def cmd_solo(a):
-    missing = pagecache.helper_problem({**le.ENGINES, **le.STUBS}, a.backends.split(","))
-    if missing:
-        print(missing)
-        return 1
     cs = study_cells(a)
     static_rows(a, cs)
     driver.solo_pass(mkctx(a), [(c, bool(f.get("form"))) for c, f in cs], reps=a.reps)
@@ -357,10 +352,6 @@ def outcome_table(rows, backends):
 
 
 def cmd_smoke(a):
-    missing = pagecache.helper_problem({**le.ENGINES, **le.STUBS}, a.backends.split(","))
-    if missing:
-        print(missing)
-        return 1
     work = os.path.abspath(a.work)
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)

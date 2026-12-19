@@ -169,7 +169,6 @@ def test_every_lane_checks_the_image_in_smoke_and_solo():
         graph_cli._smoke,
         graph_cli.cmd_solo,
         text_search_cli.cmd_smoke,
-        lifecycle_cli.cmd_solo,
         time_series_cli.cmd_solo,
     ):
         assert "pagecache.helper_problem(" in inspect.getsource(fn), fn.__qualname__
@@ -213,3 +212,16 @@ def test_a_step_that_returns_non_zero_without_raising_is_a_problem():
     assert smoke_check.step(errors, "sqlite", "load", 0) == 0 and errors == []
     assert smoke_check.step(errors, "sqlite", "load", 1, out=lambda m: None) == 1
     assert _problems([], [], errors=errors) == ["sqlite: load returned 1"]
+
+
+def test_redis_and_the_lifecycle_lane_need_no_helper_image():
+    import key_value_engines as ke
+
+    assert (
+        ke.KVRedis.NO_DROP_HELPER is True
+        and ke.KVPostgres.klass == "served"
+        and not getattr(ke.KVPostgres, "NO_DROP_HELPER", False)
+    )
+    run = _Run(1)
+    assert pagecache.helper_problem({"redis": ke.KVRedis}, ["redis"], run=run) is None and run.calls == []
+    assert "pagecache" not in inspect.getsource(lifecycle_cli.cmd_smoke) + inspect.getsource(lifecycle_cli.cmd_solo)

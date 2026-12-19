@@ -616,7 +616,7 @@ def cmd_smoke(a):
                 sub.config, sub.dataset = cfg, key
                 try:
                     smoke_check.step(errors, b, "load", cmd_load(sub))
-                    cmd_qualify(sub)
+                    smoke_check.step(errors, f"{b} {cfg} {key}", "qualify", cmd_qualify(sub))
                     if key == "nq":
                         cmd_capabilities(sub)
                         if not counted:  # the class does not depend on the configuration: one count per engine

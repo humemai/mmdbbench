@@ -917,6 +917,58 @@ def test_the_claim_script_has_the_phases_the_guide_and_the_queue_use():
     assert "psycopg[binary]==" in text and "HUMEM_HOST_CPUS" in text and "--run-name" in text
 
 
+def _run_qualify(tmp_path, exits):
+    """`run_ab.sh` OUT=qualify for one engine, with a `uv` that ends with the given codes one after the other; (exit code, starts)."""
+    import subprocess
+
+    uv = tmp_path / "bin" / "uv"
+    uv.parent.mkdir()
+    log = tmp_path / "starts"
+    log.write_text("")
+    uv.write_text(
+        f'#!/usr/bin/env bash\necho x >> "{log}"\nn=$(wc -l < "{log}")\ncodes=({" ".join(map(str, exits))})\nexit "${{codes[$((n - 1))]:-{exits[-1]}}}"\n'
+    )
+    uv.chmod(0o755)
+    env = dict(
+        os.environ,
+        PATH=f"{uv.parent}:{os.environ['PATH']}",
+        OUT="qualify",
+        TL_DATA=str(tmp_path),
+        TL_WORK=str(tmp_path / "work"),
+        TL_RUN="26.12",
+        TL_BACKENDS="surrealdb_embedded",
+    )
+    r = subprocess.run(["bash", os.path.join(TL, "run_ab.sh")], env=env, capture_output=True, text=True)
+    return r.returncode, len(log.read_text().split())
+
+
+def test_the_server_of_a_query_over_the_cap_is_removed_without_waiting_for_docker(tmp_path, monkeypatch):
+    import time
+    import types
+
+    import table_cli
+
+    log = tmp_path / "calls"
+    docker = tmp_path / "docker"
+    docker.write_text(f'#!/usr/bin/env bash\nsleep 1\necho "$@" >> "{log}"\n')
+    docker.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    t = time.monotonic()
+    table_cli._remove_server_detached(types.SimpleNamespace(cname="c1", run_vol="v1"))
+    table_cli._remove_server_detached(types.SimpleNamespace())  # an embedded engine has neither
+    assert time.monotonic() - t < 0.9
+    while time.monotonic() - t < 20 and not (log.exists() and len(log.read_text().splitlines()) == 2):
+        time.sleep(0.05)
+    assert log.read_text().splitlines() == ["rm -f -v c1", "volume rm -f v1"]
+
+
+def test_qualify_goes_on_after_a_query_over_the_cap_and_stops_at_any_other_failure(tmp_path):
+    for i, (exits, want) in enumerate([([3, 3, 0], (0, 3)), ([3, 1], (1, 2)), ([0], (0, 1)), ([3], (3, 23))]):
+        d = tmp_path / str(i)
+        d.mkdir()
+        assert _run_qualify(d, exits) == want, exits
+
+
 # ---------------------------------------------------------------- the parallel pass is one shared queue (#378)
 
 
@@ -1922,6 +1974,19 @@ def test_mongodb_class_is_registered_served_reads_the_class_back_and_has_one_nat
     # the image is the pin of the document lanes, by digest
     doc = open(os.path.join(HERE, "document_lanes", "document_engine_mongodb.py"), encoding="utf-8").read()
     assert re.search(r'"(mongo@sha256:[0-9a-f]{64})"', doc).group(1) == tm.MONGO_IMAGE
+
+
+def test_the_parameter_check_reads_the_fractions_of_the_official_kit():
+    import pytest
+    import table_native as nat
+
+    tokens = ["'1994-01-01'", "0.06 - 0.01", "0.06 + 0.01", "l_quantity < 24"]
+    q6 = "select 1 from lineitem where l_shipdate >= date '1994-01-01' and l_discount between {} - 0.01 and {} + 0.01 and l_quantity < 24"
+    for lead in (".06", "0.06"):
+        nat.check_params(6, [q6.format(lead, lead)], tokens)
+    for other in (".05", "1.06", "0.006"):
+        with pytest.raises(ValueError):
+            nat.check_params(6, [q6.format(other, other)], tokens)
 
 
 def test_every_tpch_query_has_a_mongodb_pipeline_of_known_stages_over_the_eight_tables():

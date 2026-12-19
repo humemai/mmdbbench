@@ -23,6 +23,7 @@ Run with the engines' packages in one environment, for example
 import argparse
 import json
 import os
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -129,6 +130,30 @@ def _syntaxish(eng, exc):
     return eng.is_syntax_error(exc)
 
 
+OVER_CAP_EXIT = 3  # a form passed the cap: it is written to the forms file and the process ends with the query still running. Start `qualify` again: it goes on with the next query.
+
+
+def _remove_server_detached(eng):
+    """Remove the engine's container and run volume in a process of its own: the caller exits at once, without the engine's close (it would wait for the query), so
+    neither a slow docker nor the query that ends when its server stops can hold the process or change the recorded outcome."""
+    cname, vol = getattr(eng, "cname", None), getattr(eng, "run_vol", None)
+    if cname or vol:
+        subprocess.Popen(
+            [
+                "sh",
+                "-c",
+                '[ -z "$1" ] || docker rm -f -v "$1"; [ -z "$2" ] || docker volume rm -f "$2"',
+                "sh",
+                cname or "",
+                vol or "",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+
+
 def cmd_qualify(a):
     m, _ = manifest_for(a)
     eng = make_engine(a.backend, a)
@@ -160,7 +185,11 @@ def cmd_qualify(a):
                     "tried": tried + [{"form": form, "status": "over cap"}],
                 }
                 json.dump(forms, open(fpath, "w"), indent=1)
-                os._exit(3)
+                print(a.backend, key, "over cap", form, flush=True)
+                try:
+                    _remove_server_detached(eng)
+                finally:
+                    os._exit(OVER_CAP_EXIT)
 
             timer = threading.Timer(core.CAP_S, fire)
             timer.daemon = True

@@ -145,6 +145,8 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
             "run",
             *tl.JOB_LABEL,
             "--rm",
+            "--memory",
+            tl.HELPER_MEMORY,
             "--label",
             tl.RUN_LABEL,
             "--entrypoint",
@@ -304,32 +306,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_sdb_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(
-            [
-                "docker",
-                "run",
-                *tl.JOB_LABEL,
-                "--rm",
-                "--memory",
-                tl.docker_memory(self.mem_gb),
-                "--label",
-                tl.LABEL,
-                "--label",
-                tl.RUN_LABEL,
-                "--entrypoint",
-                "cp",
-                "-v",
-                f"{vol}:/from:ro",
-                "-v",
-                f"{self.run_vol}:/to",
-                tl.PG_IMAGE,
-                "-a",
-                "/from/.",
-                "/to/",
-            ],
-            capture_output=True,
-            text=True,
-        )
+        r = tl.copy_volume(vol, self.run_vol, tl.PG_IMAGE, self.mem_gb)
         self.clone_checked(r)
         self._start(self.run_vol)
 

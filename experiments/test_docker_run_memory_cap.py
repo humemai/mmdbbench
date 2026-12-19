@@ -1,0 +1,97 @@
+"""Every `docker run` of the harness's own code carries `--memory`: a container with no limit charges its page cache (the copy of a store fills it) to no one, and takes memory the queue never
+admitted from the runs beside it (measured: SurrealDB copy containers peaked at 39,189 MiB under a 36,864 MiB database cap). Static: the files are parsed, no docker is run."""
+
+import ast
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+# "file relative to experiments/:function" -> why this `docker run` has no `--memory` of its own. Add an entry only with a reason.
+ALLOWED = {
+    "runner.py:run_cell": "the bench client container: its limit is `client_caps` (`--memory` and `--memory-swap`, built a few lines before the call)",
+    "runner.py:jpype_version_in_image": "imports `jpype` in an image to read a version: no database, no volume, exits at once",
+    "engine_pin.py:_docker": "reads a version or a jar listing out of an image: no database, no volume, exits at once",
+    "version_pin_check.py:_installed": "reads a package version out of an image: no database, no volume, exits at once",
+    "version_pin_check.py:check_runtime": "reads the server version out of an image: no database, no volume, exits at once",
+    "durability_audit/kill9.py:served": "the kill -9 audit serves a throwaway PostgreSQL or Redis on a bind-mounted scratch directory: a standalone audit, not a cell of a pass",
+}
+
+
+def _engine_files():
+    for dirpath, dirs, files in os.walk(HERE):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__pycache__"]
+        for fn in sorted(files):
+            if fn.endswith(".py") and not fn.startswith("test_"):
+                yield os.path.join(dirpath, fn)
+
+
+# Functions of the harness that put `docker` in front of their arguments.
+WRAPPERS = {"_docker", "docker", "sh", "_sh"}
+
+
+def _name(f):
+    return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+
+
+def _const(e):
+    return e.value if isinstance(e, ast.Constant) and isinstance(e.value, str) else None
+
+
+def docker_runs(tree):
+    """(line, function, has `--memory`) of each argument sequence that starts `"docker", "run"`: a list, or the positional arguments of a call (`_sh("docker", "run", ...)`)."""
+    owner = {}
+    for fn in ast.walk(tree):
+        if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for c in ast.walk(fn):
+                owner[id(c)] = fn.name  # the innermost function wins: ast.walk goes outer to inner
+    out = []
+    for n in ast.walk(tree):
+        seq = n.elts if isinstance(n, ast.List) else n.args if isinstance(n, ast.Call) else None
+        if (
+            isinstance(n, ast.Call) and _name(n.func) in WRAPPERS
+        ):  # `_docker("run", ...)`, `_docker(["run", ...])`, `_sh("docker", "run", ...)`
+            args = list(n.args[0].elts if n.args and isinstance(n.args[0], ast.List) else n.args)
+            seq = args if [_const(e) for e in args[:1]] == ["docker"] else [ast.Constant("docker"), *args]
+        if not seq or [_const(e) for e in seq[:2]] != ["docker", "run"]:
+            continue
+        flags = [_const(x) or "" for x in ast.walk(n) if isinstance(x, ast.Constant)]
+        out.append(
+            (n.lineno, owner.get(id(n), "<module>"), any(f == "--memory" or f.startswith("--memory=") for f in flags))
+        )
+    return out
+
+
+def test_every_docker_run_of_the_harness_has_a_memory_limit_or_a_reason_not_to():
+    found, used, bad = 0, set(), []
+    for path in _engine_files():
+        rel = os.path.relpath(path, HERE)
+        for line, fn, capped in docker_runs(ast.parse(open(path, encoding="utf-8").read(), path)):
+            found += 1
+            if capped:
+                continue
+            if f"{rel}:{fn}" in ALLOWED:
+                used.add(f"{rel}:{fn}")
+            else:
+                bad.append(f"{rel}:{line} ({fn})")
+    assert found >= 40, f"the scan found only {found} `docker run` calls: it no longer reads the code"
+    assert not bad, (
+        "docker run without --memory (use table_engines.copy_volume / HELPER_MEMORY, or add a reasoned entry to ALLOWED): "
+        + ", ".join(bad)
+    )
+    assert used == set(ALLOWED), f"stale ALLOWED entries: {sorted(set(ALLOWED) - used)}"
+
+
+def test_the_scan_sees_each_form_of_a_docker_run_call():
+    src = (
+        "def a(): return subprocess.run(['docker', 'run', '--memory', '1g', 'x'])\n"
+        "def b(): return subprocess.run(['docker', 'run', 'x'])\n"
+        "def c(): return _sh('docker', 'run', '--memory', '1g', 'x')\n"
+        "def d(): return _sh('docker', 'run', 'x')\n"
+        "def e(): return _docker('run', '--memory', '1g', 'x')\n"
+        "def f(): return _docker('run', 'x')\n"
+        "def g(): return _docker(['run', '--memory', '1g', 'x'])\n"
+        "def h(): return _docker(['run', 'x'])\n"
+        "def i(): return _docker('volume', 'create', 'x')\n"
+    )
+    seen = {fn: capped for _, fn, capped in docker_runs(ast.parse(src))}
+    assert seen == {"a": True, "b": False, "c": True, "d": False, "e": True, "f": False, "g": True, "h": False}

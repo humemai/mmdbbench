@@ -226,7 +226,7 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
         }
 
     def open(self, store, run_dir, writable):
-        self.run_vols = msc.clone_volumes(os.path.join(store, "store.json"), "cm_mongosearch_run")
+        self.run_vols = msc.clone_volumes(os.path.join(store, "store.json"), "cm_mongosearch_run", self.mem_gb)
         self._up(self.run_vols)
 
     # -- the class, read back

@@ -2544,8 +2544,33 @@ def test_every_volume_clone_helper_container_runs_under_the_runs_memory_limit():
     for f in files:
         src = open(f, encoding="utf-8").read()
         for chunk in src.split("self.clone_checked(r)")[:-1]:  # each call site, with the helper's argv before it
-            block = chunk[chunk.rindex('"--entrypoint"') - 400 :]
-            assert "docker_memory(self.mem_gb)" in block, f
+            block = chunk[
+                chunk.rindex("copy_volume(") :
+            ]  # the call that made `r`: it takes the run's `mem_gb`, and the helper turns it into `--memory`
+            assert "self.mem_gb" in block, f
+
+
+def test_copy_volume_runs_one_capped_cp_container_and_returns_its_result(monkeypatch):
+    import table_engines
+
+    seen = []
+    done = SimpleNamespace(returncode=0, stderr="")
+    monkeypatch.setattr(table_engines.subprocess, "run", lambda argv, **k: seen.append((argv, k)) or done)
+    monkeypatch.delenv(table_engines.MEM_LIMIT_ENV, raising=False)
+    assert table_engines.copy_volume("src", "dst", "img:1", 6) is done
+    argv, kw = seen[0]
+    assert argv[:2] == ["docker", "run"] and "--rm" in argv
+    assert argv[argv.index("--memory") + 1] == "6g" and "--user" not in argv
+    assert argv[argv.index("--entrypoint") + 1] == "cp" and argv[-4:] == ["img:1", "-a", "/from/.", "/to/"]
+    assert "src:/from:ro" in argv and "dst:/to" in argv and kw == {"capture_output": True, "text": True}
+    table_engines.copy_volume("src", "dst", "img:1", 6, user="root", chown=True)
+    argv = seen[1][0]
+    assert argv[argv.index("--user") + 1] == "root" and argv[argv.index("--entrypoint") + 1] == "sh"
+    assert argv[-1] == "cp -a /from/. /to/ && chown --reference=/from /to"
+    monkeypatch.setenv(table_engines.MEM_LIMIT_ENV, "2048")
+    table_engines.copy_volume("src", "dst", "img:1", 6)
+    argv = seen[2][0]
+    assert argv[argv.index("--memory") + 1] == "2048m"  # the queue's limit for this run, never above the cap
 
 
 def test_a_clone_helper_killed_at_its_memory_limit_reads_as_a_breach_of_the_cap(monkeypatch):

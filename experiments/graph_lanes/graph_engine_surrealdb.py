@@ -451,6 +451,8 @@ class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
             "run",
             *tl.JOB_LABEL,
             "--rm",
+            "--memory",
+            tl.HELPER_MEMORY,
             "--entrypoint",
             "du",
             "-v",

@@ -3300,7 +3300,19 @@ def container_disk(cid, settle_s=3.0, tries=3):
                 if not name:
                     return None, f"du {d}: {se[:80]} (no volume name)"
                 so, se, rc = _docker(
-                    ["run", "--rm", *JOB_LABEL, "-v", f"{name}:/v:ro", "dbbench:client", "du", "-sb", "/v"]
+                    [
+                        "run",
+                        "--rm",
+                        "--memory",
+                        "256m",
+                        *JOB_LABEL,
+                        "-v",
+                        f"{name}:/v:ro",
+                        "dbbench:client",
+                        "du",
+                        "-sb",
+                        "/v",
+                    ]
                 )
                 if rc != 0:
                     return None, f"du {d} via helper: {se[:80]}"

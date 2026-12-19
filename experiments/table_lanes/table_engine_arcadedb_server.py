@@ -264,35 +264,9 @@ class ArcadeServerEngine(tl.Engine):
         rec = json.load(open(os.path.join(store, "store.json")))
         self.run_vol = f"tl_adb_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(
-            [
-                "docker",
-                "run",
-                *tl.JOB_LABEL,
-                "--rm",
-                "--memory",
-                tl.docker_memory(self.mem_gb),
-                "--user",
-                "root",
-                "--label",
-                tl.LABEL,
-                "--label",
-                tl.RUN_LABEL,
-                "--entrypoint",
-                "sh",
-                "-v",
-                f"{rec['volume']}:/from:ro",
-                "-v",
-                f"{self.run_vol}:/to",
-                ab.image(
-                    "jvm"
-                ),  # the copy runs in the JVM image (GNU tools; the native image holds only BusyBox applets and no `cp`): the same files
-                "-c",
-                "cp -a /from/. /to/ && chown --reference=/from /to",
-            ],
-            capture_output=True,
-            text=True,
-        )
+        r = tl.copy_volume(
+            rec["volume"], self.run_vol, ab.image("jvm"), self.mem_gb, user="root", chown=True
+        )  # the copy runs in the JVM image (GNU tools; the native image holds only BusyBox applets and no `cp`): the same files
         self.clone_checked(r)
         self._start(self.run_vol)
         self.cx = self

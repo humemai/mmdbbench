@@ -1221,33 +1221,9 @@ class KVArcadeServer(KVMixin, tl.Engine):
             vol = json.load(fh)["volume"]
         self.run_vol = f"kv_adb_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(
-            [
-                "docker",
-                "run",
-                *tl.JOB_LABEL,
-                "--rm",
-                "--user",
-                "root",
-                "--label",
-                tl.LABEL,
-                "--label",
-                tl.RUN_LABEL,
-                "--entrypoint",
-                "sh",
-                "-v",
-                f"{vol}:/from:ro",
-                "-v",
-                f"{self.run_vol}:/to",
-                ab.image(
-                    "jvm"
-                ),  # the copy runs in the JVM image (GNU tools; the native image holds only BusyBox applets and no `cp`): the same files
-                "-c",
-                "cp -a /from/. /to/ && chown --reference=/from /to",
-            ],
-            capture_output=True,
-            text=True,
-        )
+        r = tl.copy_volume(
+            vol, self.run_vol, ab.image("jvm"), self.mem_gb, user="root", chown=True
+        )  # the copy runs in the JVM image (GNU tools; the native image holds only BusyBox applets and no `cp`): the same files
         self.clone_checked(r)
         self._start(self.run_vol)
         self.cx = self._session()
@@ -1709,30 +1685,7 @@ class KVMongoDB(KVMixin, tl.Engine):
             vol = json.load(fh)["volume"]
         self.run_vol = f"kv_mongo_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(
-            [
-                "docker",
-                "run",
-                *tl.JOB_LABEL,
-                "--rm",
-                "--label",
-                tl.LABEL,
-                "--label",
-                tl.RUN_LABEL,
-                "--entrypoint",
-                "cp",
-                "-v",
-                f"{vol}:/from:ro",
-                "-v",
-                f"{self.run_vol}:/to",
-                self.IMAGE,
-                "-a",
-                "/from/.",
-                "/to/",
-            ],
-            capture_output=True,
-            text=True,
-        )
+        r = tl.copy_volume(vol, self.run_vol, self.IMAGE, self.mem_gb)
         self.clone_checked(r)
         self.cl = self._start(self.run_vol)
         self.coll = self.session().coll
@@ -2026,6 +1979,8 @@ class KVSurrealDB(KVMixin, tl.Engine):
             "run",
             *tl.JOB_LABEL,
             "--rm",
+            "--memory",
+            tl.HELPER_MEMORY,
             "--label",
             tl.RUN_LABEL,
             "--entrypoint",
@@ -2098,30 +2053,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
             vol = json.load(fh)["volume"]
         self.run_vol = f"kv_sdb_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(
-            [
-                "docker",
-                "run",
-                *tl.JOB_LABEL,
-                "--rm",
-                "--label",
-                tl.LABEL,
-                "--label",
-                tl.RUN_LABEL,
-                "--entrypoint",
-                "cp",
-                "-v",
-                f"{vol}:/from:ro",
-                "-v",
-                f"{self.run_vol}:/to",
-                tl.PG_IMAGE,
-                "-a",
-                "/from/.",
-                "/to/",
-            ],
-            capture_output=True,
-            text=True,
-        )
+        r = tl.copy_volume(vol, self.run_vol, tl.PG_IMAGE, self.mem_gb)
         self.clone_checked(r)
         self._start(self.run_vol)
         self.writable = writable
@@ -2583,30 +2515,7 @@ class KVArangoDB(KVMixin, tl.Engine):
             vol = json.load(fh)["volume"]
         self.run_vol = f"kv_arango_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(
-            [
-                "docker",
-                "run",
-                *tl.JOB_LABEL,
-                "--rm",
-                "--label",
-                tl.LABEL,
-                "--label",
-                tl.RUN_LABEL,
-                "--entrypoint",
-                "cp",
-                "-v",
-                f"{vol}:/from:ro",
-                "-v",
-                f"{self.run_vol}:/to",
-                self.IMAGE,
-                "-a",
-                "/from/.",
-                "/to/",
-            ],
-            capture_output=True,
-            text=True,
-        )
+        r = tl.copy_volume(vol, self.run_vol, self.IMAGE, self.mem_gb)
         self.clone_checked(r)
         self._start(self.run_vol)
         self._connect()

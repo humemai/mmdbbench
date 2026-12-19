@@ -8,7 +8,7 @@ What runs
   The two configurations store the text differently, because HumemDB's index options differ from SQLite's tokenizer options:
   aligned  no Cypher index. HumemDB's SQL is SQLite's, and its documentation (docs/data-models.md, "A full-text index is an FTS5 table. The simplest form is a table of your own") describes an FTS5
            table made in SQL. The table is the SQLite arm's, made through `conn.execute`: `fts5(id UNINDEXED, share UNINDEXED, contents, tokenize='unicode61 remove_diacritics 0')`, the same
-           tokenizer, columns, load (`executemany` in batches of 5,000, then `optimize`), queries (`MATCH`, `ORDER BY rank, id`, `count(*)`, `share < ?`) and writes as `TextSQLite`. No stop
+           tokenizer, columns, load (`executemany` in batches of 5,000, then `optimize`), queries (`MATCH`, `ORDER BY rank, id` (the SQLite arm orders by `rank` alone; the added `id` only fixes the order of equal scores), `count(*)`, `share < ?`) and writes as `TextSQLite`. No stop
            words, no stemming, no diacritic folding, and no client-side encoding is needed.
   vendor   one table `docs(id TEXT PRIMARY KEY, share INTEGER, title TEXT, text TEXT)` and `CREATE FULLTEXT INDEX` (Cypher) on `title` and `text` with `fulltext.analyzer` `standard`, which
            HumemDB builds (since 0.4.0) as one two-column FTS5 table with tokenizer `porter unicode61`, with triggers that keep it current and, for a text key, one key table

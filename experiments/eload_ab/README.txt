@@ -3,7 +3,7 @@ Files: PREREG.md, config.env (pins, the six cells, protocol constants), run_ab.s
 Copy the folder to the host's study root (mini: ~/humem-drill/repros/eload-ab-742-<date>); the Worker starts `bash ./run_ab.sh` with OUT. It refuses when SHA256SUMS differ.
 
 Claims (OUT), in this order:
-  build   untimed   clone the harness (4eb02ccf) and humemdb (LOAD_SHA), `cargo fetch`, check the six lanes' stores in MIXED_ROOT (the mixed pass folders, linked read only). 4 cpus, 16 GB, est 0.5 h.
+  build   untimed   clone the harness (4eb02ccf) and humemdb (LOAD_SHA), `cargo fetch`, check the other five lanes' stores in MIXED_ROOT (the mixed pass folders, linked read only), and make the text cell's Cohere store under AB_ROOT/text from the raw data in TEXT_DATA (make-inputs, prepare, load, qualify of the lane's CLI; the mixed pass has NQ only; kept when build runs again). 4 cpus, 16 GB, est 1 h (an estimate: 1,000,000 passages into SQLite FTS5 plus the expected sets; a rerun is short).
   smoke   untimed   the whole ab on stand-in data at the smallest scale (2 P + 2 E cores), same flags and same validity rules as ab (only data size, a 2 GB cell cap without cgroup scope, and the verdict bars differ); asserts scored rows in every cell. 4 cpus, 16 GB, est 0.5 h. A smoke is not a result.
   ab      TIMED     ABBA of six cells, verdict in results/ab/verdict.md and verdict.json. Whole host (cpu all, claims no `cpus`: the kit pins P and E itself), memory_gb 40 (cell cap 24 + load), est 3 h (about 2 h expected, up to 3 attempts per cell for temperature; no cell run lasts over 15 min).
 Run ab only after the mixed pass has left the host and when nothing else is running: the verdict is about an otherwise idle host. Needs HUMEMOPS_RUN_SAMPLES (exit 2 without it).

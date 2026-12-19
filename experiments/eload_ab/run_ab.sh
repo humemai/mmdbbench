@@ -5,12 +5,13 @@
 # The solo command has the same flags in both arms and in the smoke, `--allow-foreign` included: the E-core load is outside CPU for the harness by design, so the harness's own foreign-CPU
 # rule is off and the kit's block checks decide validity instead (valid scored row, start temperature spread, cell inside its time limit, E cores busy in B and idle in A, no outside load on the P cores).
 # One Tower claim per label OUT=<label>:
-#   build   untimed   clone the harness at HARNESS_SHA and humemdb at LOAD_SHA, warm the cargo cache, link the six lanes' stores from the mixed pass folder (read only), check inputs
+#   build   untimed   clone the harness at HARNESS_SHA and humemdb at LOAD_SHA, warm the cargo cache, link the lanes' stores from the mixed pass folder (read only), check inputs; the text cell's Cohere store
+#                     (the mixed pass has NQ only) is made here under $AB_ROOT/text from the raw data in TEXT_DATA: make-inputs, prepare, load, qualify of the lane's own CLI, kept when build runs again
 #   smoke   untimed   the whole `ab` on stand-in data at the smallest scale (2 P + 2 E cores, one ABBA of each cell), with the flags, the rules and the checks of `ab`; asserts scored rows in every cell and writes nothing a result reads
 #                     (differences from ab: data size, memory cap of the cell 2 GB and no cgroup scope per run, two cores of each type, the stand-in data of the table lane on DuckDB; the pass bars of the verdict are not enforced on stand-in data, the validity rules are)
 #   ab      TIMED     the study: ABBA of the six cells, start temperatures within START_TOL_C, a block that is not valid for a temperature reason runs again (MAX_ATTEMPTS); writes results/ab/verdict.md
 #                     A block that is not valid for a reason that repeats (load under the limit, the harness refuses a run, outside CPU on the P cores) in the first cell stops the claim at once (exit 3).
-# Claim: ab needs the whole host (cpu all) because it pins to both core types itself; est about 3 h. build and smoke: 4 cpus, 16 GB, est 0.5 h.
+# Claim: ab needs the whole host (cpu all) because it pins to both core types itself; est about 3 h. build: 4 cpus, 16 GB, est 1 h (an estimate: 1,000,000 passages loaded into SQLite FTS5 plus the expected sets of the seeded queries, about 0.5 h of that; the first build only, a rerun keeps the store); smoke: 4 cpus, 16 GB, est 0.5 h.
 # Heat: the throttle counter is read from $HUMEMOPS_RUN_SAMPLES (live file of the Worker); a timed claim without it stops at once with exit 2.
 # Exit: 0 PASS, 1 a step failed or the verdict is "stay idle", 2 usage, SHA256SUMS differ, no samples file, 3 no valid block (after MAX_ATTEMPTS, or at once for a reason that repeats in the first cell), 4 precondition, 5 not allowed on all cores,
 # 6 the E-core load never reached LOAD_WARM_MIN, 7 a cell run hit CELL_TIMEOUT_S.
@@ -66,6 +67,7 @@ load_src() { echo "$AB_ROOT/humemdb-${LOAD_SHA:0:8}"; }
 lane_dirs() { # lane_dirs <lane>: sets SRC_DATA SRC_WORK for the study (mixed pass folders)
     case "$1" in
     table) SRC_DATA="$TL_DATA"; SRC_WORK="$MIXED_ROOT/table/work" ;;
+    text) SRC_DATA="$AB_ROOT/text/data"; SRC_WORK="$AB_ROOT/text/work" ;; # the kit's own (the mixed pass has the NQ store only): made by text_prepare
     *) SRC_DATA="$MIXED_ROOT/$1/data"; SRC_WORK="$MIXED_ROOT/$1/work" ;;
     esac
 }
@@ -103,8 +105,23 @@ smoke_lane() { # smoke_lane <line>: stand-in data and stores of one lane under $
     *) uvx "$cli" smoke --work "$W" --backends "$C_BACKEND" --profile micro "${c[@]}" --only "$C_ONLY" ;;
     esac
 }
+text_prepare() { # text_prepare <dataset> <backend>: the text cell's data root, params, store and forms under $AB_ROOT/text (never in the mixed pass folder); finished steps are kept
+    local ds="$1" be="$2" d="$AB_ROOT/text/data" w="$AB_ROOT/text/work" cli="$HARNESS/experiments/text_search_lane/text_search_cli.py" allowed
+    [ -e "$TEXT_DATA/corpus.jsonl" ] || { echo "MISSING: raw $ds text (corpus.jsonl) in TEXT_DATA=$TEXT_DATA"; MISS=1; return 0; }
+    allowed="$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status)"
+    local t=(--data-root "$d" --work "$w" --profile small --cpus "$allowed" --mem-gb 16)
+    mkdir -p "$d" "$w"
+    ln -sfn "$TEXT_DATA" "$d/$ds"
+    [ -s "$d/inputs.json" ] || uvx "$cli" make-inputs --data-root "$d" --adopt "$ds" --profile small
+    uvx "$cli" check-data "${t[@]}"
+    [ -s "$w/params.json" ] || uvx "$cli" prepare "${t[@]}"
+    local store="$w/store/$ds/$be.aligned"
+    [ -s "$store/load.json" ] || { rm -rf "$store"; uvx "$cli" load "${t[@]}" --backend "$be" --config aligned --dataset "$ds"; }
+    [ -s "$w/forms_$be.aligned.$ds.json" ] && grep -q '"T03"' "$w/forms_$be.aligned.$ds.json" || uvx "$cli" qualify "${t[@]}" --backend "$be" --config aligned --dataset "$ds"
+}
 build_lane() { # build_lane <line>
     cell_fields "$1"
+    [ "$C_LANE" = text ] && { harness_ok || return 2; text_prepare "$(sed -n 's/.*--datasets \([a-z]*\).*/\1/p' <<< "$C_EXTRA")" "$C_BACKEND"; }
     lane_dirs "$C_LANE"
     [ -d "$SRC_WORK" ] && [ -d "$SRC_DATA" ] || { echo "MISSING: $C_LANE work $SRC_WORK or data $SRC_DATA"; MISS=1; return 0; }
     local store="$SRC_WORK/store/$C_BACKEND" forms="$SRC_WORK/forms_$C_BACKEND.json"

@@ -320,3 +320,178 @@ def test_a_float32_tie_does_not_hide_the_float64_best(tmp_path):
     q = np.array([1.0, 1.0])
     f64 = sorted(((-float(np.asarray(mm[i], dtype=np.float64) @ q), i) for i in range(25)))
     assert got[0] == [i for _, i in f64[:10]]
+
+
+# ---------------------------------------------------------------- the loaders read the real set as streams (humemai/mmdbbench#335)
+
+
+def _source(root_):
+    p = data.files_of(root_)
+    rec = list(data.read_gz(p["records"]))
+    edges = list(data.read_gz(p["edges"]))
+    vec = np.asarray(real.open_vectors(p["vectors"], N, DIM))
+    return rec, edges, vec
+
+
+def _check_loaded(e, root_, vector_of):
+    """Rows, edges and vectors of the loaded engine equal the files: every record, both edge directions of every id, and every vector."""
+    rec, edges, vec = _source(root_)
+    got = e.state_of(list(range(N)))
+    out, inn = {}, {}
+    for s_, d_ in edges:
+        out.setdefault(s_, []).append(d_)
+        inn.setdefault(d_, []).append(s_)
+    for r in rec:
+        i = r[0]
+        st = got[str(i)]
+        assert st["rec"] == r[1:], i
+        assert st["out"] == sorted(out.get(i, [])) and st["in"] == sorted(inn.get(i, [])), i
+        assert st["vec"], i
+    assert e.counts() == {"records": len(rec), "edges": len(edges), "vectors": N}
+    for i in (0, 7, 10, 11, 20, 21, 63):  # first and last rows and the rows either side of the batch borders below
+        assert np.array_equal(vector_of(i), vec[i]), i
+
+
+@pytest.mark.parametrize("chunk", [10, 64, 100])
+def test_the_sqlite_part_loads_the_slice_batch_by_batch(root, tmp_path, monkeypatch, chunk):
+    pytest.importorskip("sqlean")
+    import bounded_class as bc
+
+    monkeypatch.setattr(data, "LOAD_CHUNK", chunk)  # 10 does not divide 64: the last batch is short
+    for cls in (ce.CmSQLite,):
+        e = cls(cpus="0", mem_gb=1, durability=bc.BOUNDED)
+        info = e.load(root, str(tmp_path / "store"))
+        assert info["rows"]["records"] == N and info["rows"]["vectors"] == N
+        e.open(str(tmp_path / "store"), str(tmp_path / "run"), False)
+        try:
+            _check_loaded(
+                e,
+                root,
+                lambda i: np.frombuffer(e.fetch("SELECT v FROM vectors WHERE id = ?", [i])[0][0], dtype=np.float32),
+            )
+        finally:
+            e.close()
+
+
+@pytest.mark.parametrize("chunk", [10, 64])
+def test_humemdb_loads_the_slice_batch_by_batch(root, tmp_path, monkeypatch, chunk):
+    pytest.importorskip("humemdb")
+    import bounded_class as bc
+
+    monkeypatch.setattr(data, "LOAD_CHUNK", chunk)
+    e = ce.ENGINES["humemdb"](cpus="0", mem_gb=1, durability=bc.BOUNDED)
+    e.load(root, str(tmp_path / "store"))
+    e.open(str(tmp_path / "store"), str(tmp_path / "run"), False)
+    try:
+        _check_loaded(
+            e,
+            root,
+            lambda i: np.frombuffer(e.fetch("SELECT v FROM vectors WHERE id = ?", [i])[0][0], dtype=np.float32),
+        )
+    finally:
+        e.close()
+
+
+@pytest.mark.parametrize("chunk", [10, 64])
+def test_embedded_arcadedb_loads_the_slice_batch_by_batch(root, tmp_path, monkeypatch, chunk):
+    emb = ce.ENGINES["arcadedb_embedded"]
+    import bounded_class as bc
+
+    monkeypatch.setattr(data, "LOAD_CHUNK", chunk)
+    e = emb(cpus="0", mem_gb=1, durability=bc.BOUNDED)
+    try:
+        e._lib()  # the arcadedb-jvm wheel and Java 21: not in the plain test environment (the kit installs them)
+    except BaseException as exc:  # noqa: BLE001
+        pytest.skip(f"embedded ArcadeDB is not available here: {str(exc)[:100]}")
+    e.load(root, str(tmp_path / "store"))
+    e.open(str(tmp_path / "store"), str(tmp_path / "run"), False)
+    try:
+        _check_loaded(
+            e,
+            root,
+            lambda i: np.asarray(
+                e.run("sql", "SELECT embedding FROM Paper WHERE id = :i", {"i": i})[0]["embedding"], dtype=np.float32
+            ),
+        )
+    finally:
+        e.close()
+
+
+def test_the_batches_pair_every_record_with_its_vector_and_cover_every_row(root, monkeypatch):
+    monkeypatch.setattr(data, "LOAD_CHUNK", 10)
+    rec, edges, vec = _source(root)
+    got = list(data.iter_joined(root))
+    assert [len(r) for r, _ in got] == [10] * 6 + [4]
+    assert [r for batch, _ in got for r in batch] == rec
+    assert np.array_equal(np.concatenate([a for _, a in got]), vec)
+    assert [e_ for b in data.iter_edge_batches(root) for e_ in b] == edges
+    c = data.source_counts(root)
+    assert c == {"records": N, "edges": len(edges), "vectors": N, "dim": DIM}
+
+
+def test_a_stand_in_goes_through_the_same_batches(tmp_path, monkeypatch):
+    r = str(tmp_path / "s")
+    data.generate(r, "micro")
+    monkeypatch.setattr(data, "LOAD_CHUNK", 25)
+    joined = list(data.iter_joined(r))
+    assert [len(x) for x, _ in joined] == [25, 25, 10]
+    assert [row[0] for batch, _ in joined for row in batch] == list(range(60))
+    assert data.source_counts(r)["dim"] == 8
+
+
+def test_the_loader_memory_is_bounded_by_the_batch_not_the_set(tmp_path):
+    """50,000 rows of 64 values (12.8 MB of vectors) read through the loader's batches: the growth of the peak stays far under the size of the set."""
+    import tracemalloc
+
+    n, dim = 50_000, 64
+    root_ = str(tmp_path / "big")
+    os.makedirs(os.path.join(root_, "load"))
+    data.write_gz(
+        os.path.join(root_, "load", "records.jsonl.gz"), ([i, f"case {i}", 2000, "scotus", 0, 0, 0] for i in range(n))
+    )
+    data.write_gz(os.path.join(root_, "load", "edges.jsonl.gz"), ([i, i - 1] for i in range(1, n)))
+    rng = np.random.default_rng(1)
+    with open(os.path.join(root_, "load", "vectors.bin"), "wb") as fh:
+        fh.write(struct.pack("<II", n, dim))
+        for lo in range(0, n, 10_000):
+            fh.write(rng.standard_normal((10_000, dim)).astype("<f4").tobytes())
+    with open(os.path.join(root_, "inputs.json"), "w") as fh:
+        json.dump({"generator": {"kind": real.SLICE_KIND, "n": n, "dim": dim}}, fh)
+    whole = n * dim * 4 + n * 100  # the vectors plus a rough size of the records as lists
+    tracemalloc.start()
+    base = tracemalloc.get_traced_memory()[0]
+    seen = [0, 0, 0]
+    for recs, arr in data.iter_joined(root_, 1000):
+        seen[0] += len(recs)
+        seen[2] += int(arr.shape[0])
+    for b in data.iter_edge_batches(root_, 1000):
+        seen[1] += len(b)
+    peak = tracemalloc.get_traced_memory()[1] - base
+    tracemalloc.stop()
+    assert seen == [n, n - 1, n]
+    assert peak < whole / 10, (peak, whole)
+
+
+def test_the_arcadedb_plan_feeds_both_graph_loaders_from_streams(root, monkeypatch):
+    """The graph lanes' loader reads a plan by `len()`, in-order slices (embedded) and iteration (served, `vertex_lines` and `edge_lines`): the plan streams all three the same."""
+    import graph_engine_arcadedb as ga
+
+    monkeypatch.setattr(data, "LOAD_CHUNK", 10)
+    rec, edges, vec = _source(root)
+    e = object.__new__(ce.CmArcadeEmbedded)
+    plan = e.plan(root)
+    (_label, _tag, rows), (_etype, ends, props) = plan["vertices"][0], plan["edges"][0]
+    assert (len(rows), len(ends), props, e.loaded["vectors"]) == (N, len(edges), None, N)
+    ids, got_edges = [], []
+    for i in range(0, len(rows), 7):  # a batch size that divides neither 10 nor 64
+        chunk = rows[i : i + 7]
+        ids += [r["id"] for r in chunk]
+        for r in chunk:
+            assert np.array_equal(np.asarray(r["embedding"], dtype=np.float32), vec[r["id"]])
+    for i in range(0, len(ends), 7):
+        got_edges += [(a, b) for a, b in ends[i : i + 7]]
+    assert ids == [r[0] for r in rec] and got_edges == [(f"p{a}", f"p{b}") for a, b in edges]
+    lines = list(ga.vertex_lines(plan)) + list(ga.edge_lines(plan))
+    assert len(lines) == N + len(edges) and lines[0]["@id"] == "p0" and lines[N]["@type"] == "edge"
+    with pytest.raises(ValueError):
+        rows[3:10]  # a slice that skips back or ahead is refused, not read wrongly

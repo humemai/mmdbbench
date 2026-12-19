@@ -22,6 +22,7 @@ Layout: records(id, title, year, court, cites, views, valid), edges(src, dst) wi
 an engine that stores the corpus in its own best form (a graph, a document) says so in its own class.
 """
 
+import itertools
 import json
 import os
 
@@ -58,6 +59,26 @@ HOW = ("built in", "extension (", "separate process (", "separate product (", "n
 RECORD = ("document", "table row", "node properties")
 READ_KIND = {"CM01": "one", "CM02": "one", "CM03": "one", "CM04": "one"}
 TXN_KIND = {"CM06": "txn", "CM07": "txn", "CM08": "txn", "CM09": "txn", "CM10": "txn"}
+
+
+def joined_docs(data_dir, size, extra=None):
+    """Batches of record documents (the attributes and the vector as `embedding`, so the record and its vector are one write), read as a stream: `extra(row)` adds the engine's own
+    key fields. A batch is `size` documents; nothing larger than a batch is ever held."""
+    for recs, arr in data.iter_joined(data_dir, size):
+        yield [
+            {
+                "id": r[0],
+                **(extra(r) if extra else {}),
+                "title": r[1],
+                "year": r[2],
+                "court": r[3],
+                "cites": r[4],
+                "views": r[5],
+                "valid": r[6],
+                "embedding": v,
+            }
+            for r, v in zip(recs, arr.tolist())
+        ]
 
 
 class InjectedFailure(Exception):
@@ -277,11 +298,18 @@ class CmBase:
             )
         return list(data.read_gz(p["records"])), list(data.read_gz(p["edges"])), list(data.read_gz(p["vectors"]))
 
-    def bulk_insert(self, rec, edges, vec):
+    def bulk_insert(self, data_dir):
+        """One transaction of batched inserts, read as streams (records and edges from their gzip files, vectors through `data.iter_vector_chunks`): no table is ever a list."""
         self.begin()
-        self.many(f"INSERT INTO records VALUES ({', '.join([self.ph] * 7)})", rec)
-        self.many(f"INSERT INTO edges VALUES ({self.ph}, {self.ph})", edges)
-        self.many(f"INSERT INTO vectors VALUES ({self.ph}, {self.ph})", [(i, self.vv(v)) for i, v in vec])
+        for batch in data.iter_record_batches(data_dir):
+            self.many(f"INSERT INTO records VALUES ({', '.join([self.ph] * 7)})", batch)
+        for batch in data.iter_edge_batches(data_dir):
+            self.many(f"INSERT INTO edges VALUES ({self.ph}, {self.ph})", batch)
+        for first, arr in data.iter_vector_chunks(data_dir):
+            self.many(
+                f"INSERT INTO vectors VALUES ({self.ph}, {self.ph})",
+                [(first + k, self.vv(row)) for k, row in enumerate(arr.tolist())],
+            )
         self.commit()
 
     def state_digests(self):
@@ -354,7 +382,6 @@ class CmSQLite(CmBase, tl.SQLiteEngine):
         for suffix in ("", "-wal", "-shm"):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
-        rec, edges, vec = self.load_rows(data_dir)
         self.sqlite3 = sqlite3
         self.cx = sqlite3.connect(path, isolation_level=None)
         self.cx.execute("PRAGMA journal_mode=WAL")
@@ -362,7 +389,7 @@ class CmSQLite(CmBase, tl.SQLiteEngine):
         t0 = time.time()
         for s in self.schema_ddl():
             self.exec(s)
-        self.bulk_insert(rec, edges, vec)
+        self.bulk_insert(data_dir)
         for s in self.index_ddl():
             self.exec(s)
         self.exec("ANALYZE")
@@ -520,20 +547,28 @@ class CmPostgres(CmBase, tl.PostgresEngine):
         r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
         return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
 
-    def bulk_insert(self, rec, edges, vec):
+    def bulk_insert(self, data_dir):
+        """`COPY ... FROM STDIN` (the documented bulk path of PostgreSQL) per table, the rows written to the copy stream batch by batch."""
         with self.cx.cursor() as cur:
-            for table, rows in (("records", rec), ("edges", edges), ("vectors", [(i, self.qv(v)) for i, v in vec])):
-                with cur.copy(f"COPY {table} FROM STDIN") as cp:
-                    for r in rows:
+            with cur.copy("COPY records FROM STDIN") as cp:
+                for batch in data.iter_record_batches(data_dir):
+                    for r in batch:
                         cp.write_row(r)
+            with cur.copy("COPY edges FROM STDIN") as cp:
+                for batch in data.iter_edge_batches(data_dir):
+                    for r in batch:
+                        cp.write_row(r)
+            with cur.copy("COPY vectors FROM STDIN") as cp:
+                for first, arr in data.iter_vector_chunks(data_dir):
+                    for k, row in enumerate(arr.tolist()):
+                        cp.write_row((first + k, self.qv(row)))
 
     def load(self, data_dir, store):
         import json
         import uuid
 
         os.makedirs(store, exist_ok=True)
-        rec, edges, vec = self.load_rows(data_dir)
-        self.dim = len(vec[0][1])
+        self.dim = data.source_counts(data_dir)["dim"]
         vol = f"cm_pg_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t0 = time.time()
@@ -543,7 +578,7 @@ class CmPostgres(CmBase, tl.PostgresEngine):
         self.cx = self._connect()
         for s in self.schema_ddl():
             self.exec(s)
-        self.bulk_insert(rec, edges, vec)
+        self.bulk_insert(data_dir)
         for s in self.index_ddl():
             self.exec(s)
         self.exec("ANALYZE")
@@ -669,8 +704,8 @@ class CmArango(DocArango):
         import arango_common
 
         os.makedirs(store, exist_ok=True)
-        rec, edges, vec = CmBase.load_rows(self, data_dir)
-        self.dim = len(vec[0][1])
+        src = data.source_counts(data_dir)
+        self.dim = src["dim"]
         vol = f"cm_arango_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t0 = time.time()
@@ -681,36 +716,17 @@ class CmArango(DocArango):
             sync = self.CLASS_SETTINGS[tl.CLASS_BOUNDED]["waitForSync"]
             col = self.db.create_collection("records", sync=sync)
             ecol = self.db.create_collection("edges", edge=True, sync=sync)
-            vmap = {i: v for i, v in vec}
-            docs = [
-                {
-                    "_key": str(r[0]),
-                    "id": r[0],
-                    "title": r[1],
-                    "year": r[2],
-                    "court": r[3],
-                    "cites": r[4],
-                    "views": r[5],
-                    "valid": r[6],
-                    "embedding": vmap[r[0]],
-                }
-                for r in rec
-            ]
-            for i in range(0, len(docs), LOAD_BATCH):
-                arango_common.imported(
-                    col.import_bulk(docs[i : i + LOAD_BATCH], halt_on_error=True, details=False, sync=False),
-                    len(docs[i : i + LOAD_BATCH]),
-                )
-            es = [{"_from": f"records/{a}", "_to": f"records/{b}"} for a, b in edges]
-            for i in range(0, len(es), LOAD_BATCH):
-                arango_common.imported(
-                    ecol.import_bulk(es[i : i + LOAD_BATCH], halt_on_error=True, details=False, sync=False),
-                    len(es[i : i + LOAD_BATCH]),
-                )
+            n_docs = 0
+            for docs in joined_docs(data_dir, LOAD_BATCH, extra=lambda r: {"_key": str(r[0])}):
+                arango_common.imported(col.import_bulk(docs, halt_on_error=True, details=False, sync=False), len(docs))
+                n_docs += len(docs)
+            for batch in data.iter_edge_batches(data_dir, LOAD_BATCH):
+                es = [{"_from": f"records/{a}", "_to": f"records/{b}"} for a, b in batch]
+                arango_common.imported(ecol.import_bulk(es, halt_on_error=True, details=False, sync=False), len(es))
             t_load = time.time() - t0
             t1 = time.time()
             col.add_persistent_index(fields=["year"], name="ix_year")
-            nlists, nprobe = arango_common.vector_index(col, "embedding", self.dim, len(docs))
+            nlists, nprobe = arango_common.vector_index(col, "embedding", self.dim, n_docs)
             index_s = time.time() - t1
             rows = {"records": col.count(), "edges": ecol.count(), "vectors": col.count()}
         finally:
@@ -1088,12 +1104,19 @@ class CmSurreal(DocSurreal):
             raise RuntimeError((causes or [str(bad[0].get("result"))])[0][:300])
         return rows
 
+    def _stream_load(self, data_dir):
+        """`INSERT INTO records $docs RETURN NONE` and `INSERT RELATION INTO cites $edges` in batches of `LOAD_BATCH` (the document lanes' bulk path), read as streams."""
+        for docs in joined_docs(data_dir, LOAD_BATCH, extra=lambda r: {"cid": r[0]}):
+            self._retry_conflict("INSERT INTO records $docs RETURN NONE", {"docs": docs})
+        for batch in data.iter_edge_batches(data_dir, LOAD_BATCH):
+            es = [{"in": self._rid(a), "out": self._rid(b)} for a, b in batch]
+            self._retry_conflict("INSERT RELATION INTO cites $edges RETURN NONE", {"edges": es})
+
     def load(self, data_dir, store):
         import surreal_common
 
         os.makedirs(store, exist_ok=True)
-        rec, edges, vec = CmBase.load_rows(self, data_dir)
-        self.dim = len(vec[0][1])
+        self.dim = data.source_counts(data_dir)["dim"]
         self.load_conflict_retries = 0
         vol = f"cm_sdb_golden_{uuid.uuid4().hex[:8]}"
         self._prepare_volume(vol)
@@ -1105,26 +1128,7 @@ class CmSurreal(DocSurreal):
                 f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {self.dim} DIST COSINE TYPE F32"
             )
             self._retry_conflict("DEFINE TABLE cites TYPE RELATION IN records OUT records")
-            vmap = {i: v for i, v in vec}
-            docs = [
-                {
-                    "id": r[0],
-                    "cid": r[0],
-                    "title": r[1],
-                    "year": r[2],
-                    "court": r[3],
-                    "cites": r[4],
-                    "views": r[5],
-                    "valid": r[6],
-                    "embedding": [float(x) for x in vmap[r[0]]],
-                }
-                for r in rec
-            ]
-            for i in range(0, len(docs), LOAD_BATCH):
-                self._retry_conflict("INSERT INTO records $docs RETURN NONE", {"docs": docs[i : i + LOAD_BATCH]})
-            es = [{"in": self._rid(a), "out": self._rid(b)} for a, b in edges]
-            for i in range(0, len(es), LOAD_BATCH):
-                self._retry_conflict("INSERT RELATION INTO cites $edges RETURN NONE", {"edges": es[i : i + LOAD_BATCH]})
+            self._stream_load(data_dir)
             t_load = time.time() - t0
             t1 = time.time()
             self._define_index("ix_year", "year")
@@ -1378,6 +1382,32 @@ COMMIT;""",
 # ---------------------------------------------------------------- ArcadeDB (embedded and served)
 
 
+class Lazy:
+    """A sequence read from a stream, for a loader that wants `len()`, in-order slices and iteration (the graph lanes' ArcadeDB loader): a slice must start where the last one
+    ended, and it reads only its own rows. `iter` starts the stream again."""
+
+    def __init__(self, make, n):
+        self.make, self.n, self.pos, self.it = make, n, 0, None
+
+    def __len__(self):
+        return self.n
+
+    def __iter__(self):
+        return iter(self.make())
+
+    def __getitem__(self, sl):
+        if not isinstance(sl, slice) or sl.step not in (None, 1):
+            raise TypeError("a Lazy sequence is read in order, by slices")
+        lo, hi = sl.start or 0, min(sl.stop, self.n)
+        if self.it is None or lo != self.pos:
+            if lo != 0:
+                raise ValueError(f"a Lazy sequence is read in order: asked for {lo}, the stream is at {self.pos}")
+            self.it = iter(self.make())
+        out = list(itertools.islice(self.it, max(0, hi - lo)))
+        self.pos = lo + len(out)
+        return out
+
+
 class CmArcadeMixin:
     """ArcadeDB in the cross-model lane, on the classes of the graph lanes (`graph_engine_arcadedb`: the package or the pinned container, the bulk graph loader, `txWalFlush`).
     The corpus in the engine's own graph model: a vertex type `Paper` (the case id as `id`, the attributes and the vector as the property `embedding`, so the record and its vector
@@ -1404,23 +1434,19 @@ class CmArcadeMixin:
     ]
 
     def plan(self, data_dir):
-        rec, edges, vec = CmBase.load_rows(self, data_dir)
-        self.dim = len(vec[0][1])
-        self.loaded = {"records": len(rec), "edges": len(edges), "vectors": len(vec)}
-        vmap = {i: v for i, v in vec}
-        rows = [
-            {
-                "id": r[0],
-                "title": r[1],
-                "year": r[2],
-                "court": r[3],
-                "cites": r[4],
-                "views": r[5],
-                "valid": r[6],
-                "embedding": [float(x) for x in vmap[r[0]]],
-            }
-            for r in rec
-        ]
+        """The plan of the graph lanes' loader (`graph_engine_arcadedb`: `graph_batch` embedded, `POST /api/v1/batch` served), with the vertices and the edges as `Lazy` sequences:
+        the loader takes `len()`, slices of its own batch size and iterates, and each slice is read from the files then, so no table is ever held."""
+        src = data.source_counts(data_dir)
+        self.dim = src["dim"]
+        self.loaded = {k: src[k] for k in ("records", "edges", "vectors")}
+        rows = Lazy(
+            lambda: (d for batch in joined_docs(data_dir, None) for d in batch),
+            src["records"],
+        )
+        ends = Lazy(
+            lambda: ((f"p{a}", f"p{b}") for batch in data.iter_edge_batches(data_dir) for a, b in batch),
+            src["edges"],
+        )
         return {
             "schema": [
                 "CREATE VERTEX TYPE Paper",
@@ -1437,7 +1463,7 @@ class CmArcadeMixin:
                 "CREATE INDEX ON Paper (year) NOTUNIQUE",
             ],
             "vertices": [("Paper", "p", rows)],
-            "edges": [("CITES", [(f"p{a}", f"p{b}") for a, b in edges], None)],
+            "edges": [("CITES", ends, None)],
         }
 
     def after_load(self, plan):
@@ -1684,8 +1710,7 @@ class CmSurrealEmbedded(CmSurreal):
         import surreal_common
 
         os.makedirs(store, exist_ok=True)
-        rec, edges, vec = CmBase.load_rows(self, data_dir)
-        self.dim = len(vec[0][1])
+        self.dim = data.source_counts(data_dir)["dim"]
         self.load_conflict_retries = 0
         path = os.path.join(store, self.DIRNAME)
         shutil.rmtree(path, ignore_errors=True)
@@ -1695,26 +1720,7 @@ class CmSurrealEmbedded(CmSurreal):
             f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {self.dim} DIST COSINE TYPE F32"
         )
         self._retry_conflict("DEFINE TABLE cites TYPE RELATION IN records OUT records")
-        vmap = {i: v for i, v in vec}
-        docs = [
-            {
-                "id": r[0],
-                "cid": r[0],
-                "title": r[1],
-                "year": r[2],
-                "court": r[3],
-                "cites": r[4],
-                "views": r[5],
-                "valid": r[6],
-                "embedding": [float(x) for x in vmap[r[0]]],
-            }
-            for r in rec
-        ]
-        for i in range(0, len(docs), LOAD_BATCH):
-            self._retry_conflict("INSERT INTO records $docs RETURN NONE", {"docs": docs[i : i + LOAD_BATCH]})
-        es = [{"in": self._rid(a), "out": self._rid(b)} for a, b in edges]
-        for i in range(0, len(es), LOAD_BATCH):
-            self._retry_conflict("INSERT RELATION INTO cites $edges RETURN NONE", {"edges": es[i : i + LOAD_BATCH]})
+        self._stream_load(data_dir)
         t_load = time.time() - t0
         t1 = time.time()
         self._define_index("ix_year", "year")
@@ -1810,46 +1816,33 @@ class CmBoltMixin:
         os.makedirs(store, exist_ok=True)
         golden = f"gl_{self.name}_{uuid.uuid4().hex[:8]}"
         gb._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
-        rec, edges, vec = CmBase.load_rows(self, data_dir)
-        self.dim = len(vec[0][1])
-        vmap = {i: v for i, v in vec}
-        rows = [
-            {
-                "id": r[0],
-                "title": r[1],
-                "year": r[2],
-                "court": r[3],
-                "cites": r[4],
-                "views": r[5],
-                "valid": r[6],
-                "embedding": [float(x) for x in vmap[r[0]]],
-            }
-            for r in rec
-        ]
+        src = data.source_counts(data_dir)
+        self.dim = src["dim"]
         t0 = time.time()
         self._start(golden)
         try:
             with self.driver.session() as s:
                 for ddl in self.schema_ddl():
                     s.run(ddl).consume()
-                for i in range(0, len(rows), self.LOAD_ROWS):
+                for rows in joined_docs(data_dir, self.LOAD_ROWS):
                     s.run(
                         "UNWIND $rows AS r CREATE (:Paper {id: r.id, title: r.title, year: r.year, court: r.court, cites: r.cites, views: r.views, valid: r.valid, "
                         "embedding: r.embedding})",
-                        rows=rows[i : i + self.LOAD_ROWS],
+                        rows=rows,
                     ).consume()
-                for i in range(0, len(edges), gb.INGEST_BATCH):
+                for batch in data.iter_edge_batches(data_dir, gb.INGEST_BATCH):
                     s.run(
                         "UNWIND $rows AS r MATCH (a:Paper {id: r[0]}), (b:Paper {id: r[1]}) CREATE (a)-[:CITES]->(b)",
-                        rows=[list(e) for e in edges[i : i + gb.INGEST_BATCH]],
+                        rows=[list(e) for e in batch],
                     ).consume()
                 t_load = time.time() - t0
                 t1 = time.time()
-                self.make_vector_index(s, len(rows))
+                self.make_vector_index(s, src["records"])
                 index_s = time.time() - t1
             counts = self.counts()
-            if counts != {"records": len(rec), "edges": len(edges), "vectors": len(vec)}:
-                raise SystemExit(f"the load lost records: stored {counts}, files {len(rec)} {len(edges)} {len(vec)}")
+            want = {k: src[k] for k in ("records", "edges", "vectors")}
+            if counts != want:
+                raise SystemExit(f"the load lost records: stored {counts}, files {want}")
             version = self.server_version()
         finally:
             self._stop(clean=True)

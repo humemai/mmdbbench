@@ -41,12 +41,11 @@ class CmHumemDB(cm.CmBase, th.HumemDBEngine):
         for suffix in ("", "-wal", "-shm"):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
-        rec, edges, vec = self.load_rows(data_dir)
         self._connect(path)
         t0 = time.time()
         for s in self.schema_ddl():
             self.exec(s)
-        self.bulk_insert(rec, edges, vec)
+        self.bulk_insert(data_dir)
         for s in self.index_ddl():
             self.exec(s)
         self.exec("ANALYZE")

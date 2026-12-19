@@ -19,6 +19,7 @@ the row reads back the engine's checkpoint settings and the thread count (`CALL 
 """
 
 import os
+import re
 import shutil
 import sys
 import time
@@ -31,6 +32,7 @@ for p_ in (HERE, GL, os.path.dirname(HERE)):
 
 import cross_model_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
+from cross_model_effort import EffortMixin, ef_ladder  # noqa: E402
 from cross_model_engines import READ_KIND, TXN_KIND, CmBase, InjectedFailure  # noqa: E402
 from graph_engine_embedded import tl_cpus  # noqa: E402
 
@@ -38,11 +40,30 @@ EF = 40
 BATCH = 5000
 DOCS = "https://docs.ladybugdb.com/extensions/vector/"
 FIELDS = "d.cid, d.title, d.year, d.court, d.cites"
-SEARCH = f"CALL QUERY_VECTOR_INDEX('Doc', 'ix', $q, 10, efs := {EF})"
 
 
-class CmLadybug(tl.Engine):
+def search_call(efs):
+    return f"CALL QUERY_VECTOR_INDEX('Doc', 'ix', $q, 10, efs := {efs})"
+
+
+class CmLadybug(EffortMixin, tl.Engine):
     name = "ladybugdb"
+    EFFORT_KNOB = "efs"
+    EFFORT_OPS = ("CM01", "CM03", "CM04")  # CM02 is the exact form
+    EFFORT_DEFAULT = EF  # the value until `qualify` chooses
+
+    @property
+    def SEARCH(self):
+        return search_call(self.effort if self.effort is not None else EF)
+
+    def effort_ladder(self):
+        return ef_ladder(EF)
+
+    def _read_effort(self):
+        return int(
+            re.search(r"efs := (\d+)", self.SEARCH).group(1)
+        )  # a per-query option: the value in the statement the cells send
+
     klass = "in-process"
     OWN_JOB = True
     DESIGN_ROW = "ladybugdb"
@@ -70,7 +91,7 @@ class CmLadybug(tl.Engine):
         return [
             "Doc: primary key on cid",
             "CITES: the engine's own adjacency lists (out and in)",
-            "Doc.embedding: CREATE_VECTOR_INDEX 'ix', HNSW, cosine, fp32, the extension's defaults for mu, ml and efc, built after the load; searched with efs 40",
+            "Doc.embedding: CREATE_VECTOR_INDEX 'ix', HNSW, cosine, fp32, the extension's defaults for mu, ml and efc, built after the load; searched with efs 40 until `qualify` chooses the effort (cross_model_effort)",
             "no index on year is created: the CM02 filter and the CM04 filter scan",
         ]
 
@@ -223,7 +244,7 @@ class CmLadybug(tl.Engine):
         rows = [
             list(r)
             for r in self.rows(
-                f"{SEARCH} WITH node AS d, distance RETURN {FIELDS} ORDER BY distance, d.cid", self.qv(b)
+                f"{self.SEARCH} WITH node AS d, distance RETURN {FIELDS} ORDER BY distance, d.cid", self.qv(b)
             )
         ]
         return {"seeds": [r[0] for r in rows], "rows": rows}
@@ -240,7 +261,7 @@ class CmLadybug(tl.Engine):
 
     def cm03(self, b):
         rows = self.rows(
-            f"{SEARCH} WITH node AS s OPTIONAL MATCH (s)-[:CITES]->(t:Doc) RETURN s.cid, t.cid, t.title, t.year, t.court, t.cites ORDER BY s.cid, t.cid",
+            f"{self.SEARCH} WITH node AS s OPTIONAL MATCH (s)-[:CITES]->(t:Doc) RETURN s.cid, t.cid, t.title, t.year, t.court, t.cites ORDER BY s.cid, t.cid",
             self.qv(b),
         )
         return {"seeds": sorted({r[0] for r in rows}), "rows": [list(r) for r in rows if r[1] is not None]}
@@ -248,7 +269,9 @@ class CmLadybug(tl.Engine):
     def cm04(self, b):
         seeds = [
             r[0]
-            for r in self.rows(f"{SEARCH} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b))
+            for r in self.rows(
+                f"{self.SEARCH} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b)
+            )
         ]
         rows = self.rows(
             "MATCH (s:Doc)-[:CITES*1..2]->(d:Doc) WHERE s.cid IN $seeds AND d.year >= $ym AND NOT d.cid IN $seeds "
@@ -291,7 +314,7 @@ class CmLadybug(tl.Engine):
             seeds = [
                 r[0]
                 for r in self.rows(
-                    f"{SEARCH} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b)
+                    f"{self.SEARCH} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b)
                 )
             ]
             return self._touch(seeds)
@@ -301,7 +324,9 @@ class CmLadybug(tl.Engine):
     def cm07_outside(self, b):
         seeds = [
             r[0]
-            for r in self.rows(f"{SEARCH} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b))
+            for r in self.rows(
+                f"{self.SEARCH} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b)
+            )
         ]
         return self.txn(lambda: self._touch(seeds))
 

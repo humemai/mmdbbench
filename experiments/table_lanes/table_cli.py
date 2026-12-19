@@ -129,6 +129,9 @@ def _syntaxish(eng, exc):
     return eng.is_syntax_error(exc)
 
 
+OVER_CAP_EXIT = 3  # a form passed the cap: it is written to the forms file and the process ends with the query still running. Start `qualify` again: it goes on with the next query.
+
+
 def cmd_qualify(a):
     m, _ = manifest_for(a)
     eng = make_engine(a.backend, a)
@@ -160,7 +163,14 @@ def cmd_qualify(a):
                     "tried": tried + [{"form": form, "status": "over cap"}],
                 }
                 json.dump(forms, open(fpath, "w"), indent=1)
-                os._exit(3)
+                print(a.backend, key, "over cap", form, flush=True)
+                try:  # the exit below skips the engine's close, which would wait for the query: stop its server here
+                    if getattr(eng, "cname", None):
+                        engines.remove_container(eng.cname)
+                    if getattr(eng, "run_vol", None):
+                        engines._sh("docker", "volume", "rm", "-f", eng.run_vol, check=False)
+                finally:
+                    os._exit(OVER_CAP_EXIT)
 
             timer = threading.Timer(core.CAP_S, fire)
             timer.daemon = True

@@ -21,6 +21,16 @@ cli() { uv run --no-project --with python-arango==8.3.8 --with 'surrealdb[embedd
 COMMON=(--data-root "$TL_DATA" --work "$TL_WORK" --mem-gb "${TL_MEM_GB:-24}" --cpus "$CPUS")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TL_RUN")
 mkdir -p "$TL_WORK"
+# A query that passes the cap is written as `over cap` and ends the process with code 3; the next start goes on with the next query, so 22 queries need at most 22 more starts.
+qualify_one() {
+  local rc n
+  for n in {0..22}; do
+    rc=0; cli qualify "${COMMON[@]}" --backend "$1" || rc=$?
+    [ "$rc" = 3 ] || return "$rc"
+    echo "$1: a query passed the cap and is recorded; going on with the next query"
+  done
+  return 3
+}
 # End of the study: the per-run copies of the stores (370 run folders, 571 GB in the second pass) are regenerable and filled the mini's disk on 2026-12-03 (humem-ops#743). Best effort: a missing command never fails the phase.
 cleanup() {
   [ "${TL_KEEP_RUN_COPIES:-0}" = 1 ] && { echo "cleanup: TL_KEEP_RUN_COPIES=1, the run copies stay"; return 0; }
@@ -31,7 +41,7 @@ cleanup() {
 case "$OUT" in
   check)   cli check-data "${COMMON[@]}"; cli prepare "${COMMON[@]}" ;;
   load)    for b in ${BACKENDS//,/ }; do cli load "${COMMON[@]}" --backend "$b"; done ;;
-  qualify) for b in ${BACKENDS//,/ }; do cli qualify "${COMMON[@]}" --backend "$b"; done ;;
+  qualify) for b in ${BACKENDS//,/ }; do qualify_one "$b"; done ;;
   solo)    cli solo "${COMMON[@]}" "${STUDY[@]}" ${TL_ONLY:+--only "$TL_ONLY"} ;;
   reuse)   cli import-solo "${COMMON[@]}" --source "${TL_SOLO_ROWS:?TL_SOLO_ROWS is the rows file of the first pass}" --source-sha256 "${TL_SOLO_SHA256:?TL_SOLO_SHA256}"
            cli solo "${COMMON[@]}" "${STUDY[@]}" --only "${TL_ONLY:?TL_ONLY names the new cells}" ;;

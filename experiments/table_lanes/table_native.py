@@ -28,8 +28,9 @@ def norm(stmts):
 
 
 def check_params(n, stmts, tokens):
-    """The translation of query `n` relies on these literals of the validation text (lower case); a text without one of them is another query or another parameter set."""
-    text = norm(stmts)
+    """The translation of query `n` relies on these literals of the validation text (lower case); a text without one of them is another query or another parameter set.
+    The official kit writes a fraction without its zero (`.06 - 0.01` in Q6), so the text is read with it (`0.06 - 0.01`)."""
+    text = re.sub(r"(?<![\w.])\.(?=\d)", "0.", norm(stmts))
     missing = [t for t in tokens if t.lower() not in text]
     if missing:
         raise ValueError(f"q{n}: the query text does not hold the parameters the translation is written for: {missing}")

@@ -942,6 +942,26 @@ def _run_qualify(tmp_path, exits):
     return r.returncode, len(log.read_text().split())
 
 
+def test_the_server_of_a_query_over_the_cap_is_removed_without_waiting_for_docker(tmp_path, monkeypatch):
+    import time
+    import types
+
+    import table_cli
+
+    log = tmp_path / "calls"
+    docker = tmp_path / "docker"
+    docker.write_text(f'#!/usr/bin/env bash\nsleep 1\necho "$@" >> "{log}"\n')
+    docker.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    t = time.monotonic()
+    table_cli._remove_server_detached(types.SimpleNamespace(cname="c1", run_vol="v1"))
+    table_cli._remove_server_detached(types.SimpleNamespace())  # an embedded engine has neither
+    assert time.monotonic() - t < 0.9
+    while time.monotonic() - t < 20 and not (log.exists() and len(log.read_text().splitlines()) == 2):
+        time.sleep(0.05)
+    assert log.read_text().splitlines() == ["rm -f -v c1", "volume rm -f v1"]
+
+
 def test_qualify_goes_on_after_a_query_over_the_cap_and_stops_at_any_other_failure(tmp_path):
     for i, (exits, want) in enumerate([([3, 3, 0], (0, 3)), ([3, 1], (1, 2)), ([0], (0, 1)), ([3], (3, 23))]):
         d = tmp_path / str(i)

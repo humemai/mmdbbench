@@ -7,6 +7,9 @@
 
 A run: cool down to COOL_MAX_C (the package temperature, hwmon coretemp), record that start temperature, start the E-core load for arm B and let it warm up,
 run CMD pinned by the caller, read the throttle counter and the P and E busy shares from /proc/stat around the cell, kill the load, write one JSON line.
+Arm B's warm-up ends only when the E cores are measured busy (LOAD_WARM_WINDOWS one-second windows in a row at or above LOAD_WARM_MIN, within LOAD_WARM_MAX_S, else exit 6).
+A cell that runs longer than --cell-timeout-s is killed with its processes and the run exits 7. Both arms record the CPU that processes outside the cell used on the P cores.
+Exit codes of `run`: 0 valid row, 1 the run has no valid scored row or the cell failed, 2 usage, 6 the load never reached the E-core limit (stop the claim), 7 the cell hit its time limit (stop the claim).
 """
 
 import argparse
@@ -110,6 +113,88 @@ def busy(a, b, cpus):
     return (1.0 - idl / tot) if tot > 0 else None
 
 
+def proc_table():
+    """{pid: (ppid, utime+stime ticks, last cpu, session id)} of every process, from /proc/<pid>/stat."""
+    out = {}
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            _, _, rest = open(f"/proc/{d}/stat").read().rpartition(")")
+            f = rest.split()
+            out[int(d)] = (int(f[1]), int(f[11]) + int(f[12]), int(f[36]), int(f[3]))
+        except (OSError, ValueError, IndexError):
+            continue
+    return out
+
+
+def descendants(pid, tab):
+    """pid and every process below it in the table."""
+    kids = {}
+    for p, (pp, _, _, _) in tab.items():
+        kids.setdefault(pp, []).append(p)
+    out, todo = set(), [pid]
+    while todo:
+        x = todo.pop()
+        if x not in out:
+            out.add(x)
+            todo.extend(kids.get(x, []))
+    return out
+
+
+def foreign_cores(prev, cur, tree, cpus, hz, dt, me=None, sid=None):
+    """CPU (in cores) that processes outside `tree` and outside the session `sid` of the cell (and not the kit itself) used on `cpus` between two process tables: ticks of a process whose last cpu is in cpus.
+    Approximate, as the harness's own foreign-CPU reading is (a process that ended inside the interval is not seen)."""
+    cpus = set(cpus)
+    ticks = 0
+    for pid, (_, t, cpu, ses) in cur.items():
+        if pid in tree or pid == me or ses == sid or cpu not in cpus:
+            continue
+        ticks += max(0, t - (prev[pid][1] if pid in prev else 0))
+    return ticks / hz / max(dt, 1e-6)
+
+
+def min_window_busy(snaps, cpus, window_s=2.0):
+    """The lowest busy share of `cpus` over any stretch of at least window_s seconds of [(t, proc_stat)] snapshots (the whole stretch when it is shorter)."""
+    if len(snaps) < 2:
+        return None
+    best, j = None, 0
+    for i in range(len(snaps) - 1):
+        j = max(j, i + 1)
+        while j < len(snaps) - 1 and snaps[j][0] - snaps[i][0] < window_s:
+            j += 1
+        b = busy(snaps[i][1], snaps[j][1], cpus)
+        if b is not None and (best is None or b < best):
+            best = b
+        if snaps[j][0] - snaps[i][0] < window_s:
+            break
+    return best
+
+
+def warm_load(load, ecpus, min_share, windows, max_s):
+    """Wait until the E cores were busy at or above min_share in `windows` one-second windows in a row. (True, seconds) or (False, reason)."""
+    t0, ok, prev = time.time(), 0, proc_stat()
+    while time.time() - t0 < max_s:
+        time.sleep(1)
+        if load.poll() is not None:
+            return False, "the load process ended"
+        cur = proc_stat()
+        b = busy(prev, cur, ecpus)
+        prev = cur
+        ok = ok + 1 if b is not None and b >= min_share else 0
+        if ok >= windows:
+            return True, time.time() - t0
+    return False, f"the E cores were not busy at {min_share:.0%} for {windows} s in a row within {max_s:.0f} s"
+
+
+def kill_tree(pid, tab=None):
+    for p in descendants(pid, tab or proc_table()):
+        try:
+            os.kill(p, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
 def cool(max_c, timeout_s):
     t0 = time.time()
     while True:
@@ -138,8 +223,25 @@ def cmd_run(a):
         print(f"no sample in {a.samples}: a timed run never starts without a heat check", file=sys.stderr)
         return 2
     n_rows = len(read_rows(a.rows))
+    os.sched_setaffinity(0, ec)  # the kit's own sampling stays off the P cores
+    hz = os.sysconf("SC_CLK_TCK")
     start_c, cool_timeout = cool(a.cool_max_c, a.cool_timeout_s)
     load = None
+    warm_s = None
+
+    def stop_load():
+        if load is None:
+            return
+        try:
+            os.killpg(load.pid, signal.SIGTERM)
+            load.wait(timeout=30)
+        except (ProcessLookupError, subprocess.TimeoutExpired):
+            pass
+        try:
+            os.killpg(load.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
     if a.arm == "B":
         load = subprocess.Popen(
             ["taskset", "-c", a.ecpus, "nice", "-n", str(a.load_nice), "bash", "-c", a.load_cmd],
@@ -147,33 +249,65 @@ def cmd_run(a):
             stdout=open(a.out + ".load.log", "ab"),
             stderr=subprocess.STDOUT,
         )
-        time.sleep(a.load_warm_s)
-        if load.poll() is not None:
-            print("the E-core load died during warm-up", file=sys.stderr)
-            return 3
+        ok, info = warm_load(load, ec, a.load_warm_min, a.load_warm_windows, a.load_warm_max_s)
+        if not ok:
+            print(f"LOAD NOT BUSY: {info} (cell {a.cell}); stopping, no cell was run", file=sys.stderr)
+            stop_load()
+            return 6
+        warm_s = info
     s_start = last_sample(a.samples)
     t_start = time.time()
     st0 = proc_stat()
-    temps = []
-    proc = subprocess.Popen(a.command, stdout=open(a.out + ".cell.log", "ab"), stderr=subprocess.STDOUT)
-    while proc.poll() is None:
+    snaps = [(t_start, st0)]
+    temps, foreign, intervals = [], [], []
+    tab0 = prev_tab = proc_table()
+    prev_t = t_start
+    timed_out = False
+    proc = subprocess.Popen(
+        a.command, stdout=open(a.out + ".cell.log", "ab"), stderr=subprocess.STDOUT, start_new_session=True
+    )
+    while True:
+        try:
+            proc.wait(timeout=1)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        now = time.time()
+        tab = proc_table()
+        foreign.append(
+            foreign_cores(prev_tab, tab, descendants(proc.pid, tab), pc, hz, now - prev_t, me=os.getpid(), sid=proc.pid)
+        )
+        intervals.append(now - prev_t)
+        prev_tab, prev_t = tab, now
+        snaps.append((now, proc_stat()))
         t = pkg_temp()
         if t is not None:
             temps.append(t)
-        time.sleep(1)
-    st1 = proc_stat()
-    t_end = time.time()
-    load_alive = load is not None and load.poll() is None
-    if load is not None:
-        try:
-            os.killpg(load.pid, signal.SIGTERM)
-            load.wait(timeout=30)
-        except (ProcessLookupError, subprocess.TimeoutExpired):
+        if now - t_start > a.cell_timeout_s:
+            timed_out = True
+            kill_tree(proc.pid, tab)
             try:
-                os.killpg(load.pid, signal.SIGKILL)
+                os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-    s_end = sample_after(a.samples, t_end)
+            proc.wait()
+            break
+    st1 = proc_stat()
+    t_end = time.time()
+    snaps.append((t_end, st1))
+    # two readings, the larger counts: the whole cell in one reading (a cell of two seconds has one or two one-second readings; the cell's own processes are the session
+    # of the cell command), and the time-weighted mean of the one-second readings including the last one (they see an outside process that ended before the cell did)
+    tab_end = proc_table()
+    foreign.append(foreign_cores(prev_tab, tab_end, {proc.pid}, pc, hz, t_end - prev_t, me=os.getpid(), sid=proc.pid))
+    intervals.append(t_end - prev_t)
+    whole = foreign_cores(tab0, tab_end, {proc.pid}, pc, hz, t_end - t_start, me=os.getpid(), sid=proc.pid)
+    foreign_mean = max(whole, sum(f * d for f, d in zip(foreign, intervals)) / max(sum(intervals), 1e-6))
+    load_alive = load is not None and load.poll() is None
+    stop_load()
+    t_last = pkg_temp()
+    if t_last is not None:
+        temps.append(t_last)
+    s_end = last_sample(a.samples) if timed_out else sample_after(a.samples, t_end)
     new = [
         r
         for r in read_rows(a.rows)[n_rows:]
@@ -207,12 +341,24 @@ def cmd_run(a):
         "throttle_share": (thr / win) if thr is not None and win else None,
         "p_busy": busy(st0, st1, pc),
         "e_busy": busy(st0, st1, ec),
+        "e_busy_min_2s": min_window_busy(snaps, ec),
+        "p_foreign_mean": foreign_mean,
+        "p_foreign_max": max(foreign + [foreign_mean]),
+        "timed_out": timed_out,
+        "warm_s": warm_s,
+        "harness_foreign_cores": ok[-1].get("foreign_cores_mean") if ok else None,
+        "invalid_reason": (new[-1].get("invalid_reason") if new and not ok else None),
         "load_alive_at_end": load_alive if load is not None else None,
         "t_start": t_start,
     }
     with open(a.out, "a") as f:
         f.write(json.dumps(rec) + "\n")
     print(json.dumps(rec))
+    if timed_out:
+        print(
+            f"CELL TIME LIMIT: {a.cell} arm {a.arm} ran over {a.cell_timeout_s:.0f} s and was killed", file=sys.stderr
+        )
+        return 7
     if proc.returncode != 0 or not ok:
         return 1
     return 0
@@ -222,13 +368,21 @@ def mean(x):
     return sum(x) / len(x) if x else None
 
 
-def block_valid(recs, tol_c, e_busy_min):
-    """A block (ABBA of one cell) counts when every run has a valid scored row, the start temperatures spread at most tol_c, and arm B's E cores were loaded."""
+TEMPERATURE_REASONS = ("start temperatures", "cool-down")
+
+
+def block_valid(recs, tol_c, e_busy_min, e_idle_max=0.05, p_foreign_max=0.25):
+    """A block (ABBA of one cell) counts when every run has a valid scored row and finished inside its time limit, the start temperatures spread at most tol_c,
+    arm B's E cores were loaded (mean busy share at least e_busy_min, load alive at the end), arm A's E cores were idle (at most e_idle_max), and the P cores had no
+    outside load (processes that are not the cell) above p_foreign_max cores on average, in either arm. Returns (ok, reasons)."""
     why = []
     if len(recs) != 4:
         why.append(f"{len(recs)} runs, not 4")
+    if any(r.get("timed_out") for r in recs):
+        why.append("a cell run hit its time limit")
     if any(not r.get("valid_rows") for r in recs):
-        why.append("a run has no valid scored row")
+        reasons = sorted({str(r.get("invalid_reason")) for r in recs if not r.get("valid_rows")})
+        why.append("a run has no valid scored row (" + ", ".join(reasons) + ")")
     st = [r["start_c"] for r in recs if r.get("start_c") is not None]
     if st and max(st) - min(st) > tol_c:
         why.append(f"start temperatures spread {max(st) - min(st):.1f} C > {tol_c}")
@@ -236,7 +390,16 @@ def block_valid(recs, tol_c, e_busy_min):
         why.append("a cool-down timed out")
     for r in recs:
         if r["arm"] == "B" and (r.get("e_busy") is None or r["e_busy"] < e_busy_min or not r.get("load_alive_at_end")):
-            why.append("arm B's E cores were not loaded")
+            why.append(f"arm B's E cores were not loaded (busy share {fnum(r.get('e_busy'), 2)} < {e_busy_min})")
+            break
+    for r in recs:
+        if r["arm"] == "A" and (r.get("e_busy") is None or r["e_busy"] > e_idle_max):
+            why.append(f"arm A's E cores were not idle (busy share {fnum(r.get('e_busy'), 2)} > {e_idle_max})")
+            break
+    for r in recs:
+        f = r.get("p_foreign_mean")
+        if f is None or f > p_foreign_max:
+            why.append(f"outside CPU on the P cores in arm {r['arm']}: {fnum(f, 2)} cores > {p_foreign_max}")
             break
     return not why, why
 
@@ -254,9 +417,13 @@ def cmd_blockok(a):
     for p in a.records:
         recs += [json.loads(x) for x in open(p) if x.strip()]
     b = [r for r in recs if r["cell"] == a.cell and r["block"] == a.block and r["attempt"] == a.attempt]
-    ok, why = block_valid(b, a.start_tol_c, a.e_busy_min)
+    ok, why = block_valid(b, a.start_tol_c, a.e_busy_min, a.e_idle_max, a.p_foreign_max)
     print("block ok" if ok else "block INVALID: " + "; ".join(why))
-    return 0 if ok else 1
+    if ok:
+        return 0
+    return (
+        1 if all(any(t in w for t in TEMPERATURE_REASONS) for w in why) else 3
+    )  # 1: temperature only, a run again can fix it; 3: a reason that will repeat
 
 
 def cmd_analyze(a):
@@ -279,7 +446,7 @@ def cmd_analyze(a):
         counted = None
         for k in sorted(blocks):
             b = sorted(blocks[k], key=lambda r: r["pos"])
-            ok, why = block_valid(b, a.start_tol_c, a.e_busy_min)
+            ok, why = block_valid(b, a.start_tol_c, a.e_busy_min, a.e_idle_max, a.p_foreign_max)
             if ok:
                 counted = b
         entry = {"blocks_tried": len(blocks)}
@@ -316,8 +483,8 @@ def cmd_analyze(a):
             p_busy_B=mean([r["p_busy"] for r in B]),
             e_busy_A=mean([r["e_busy"] for r in A]),
             e_busy_B=mean([r["e_busy"] for r in B]),
-            temp_max_A=max(r["temp_max_c"] for r in A),
-            temp_max_B=max(r["temp_max_c"] for r in B),
+            temp_max_A=max([r["temp_max_c"] for r in A if r["temp_max_c"] is not None], default=None),
+            temp_max_B=max([r["temp_max_c"] for r in B if r["temp_max_c"] is not None], default=None),
         )
         allok = allok and entry["pass_"]
         lines.append(
@@ -350,7 +517,10 @@ def main(argv=None):
     s.add_argument("--attempt", type=int, default=1)
     s.add_argument("--load-cmd", default="")
     s.add_argument("--load-nice", type=int, default=10)
-    s.add_argument("--load-warm-s", type=float, default=45)
+    s.add_argument("--load-warm-min", type=float, default=0.6)
+    s.add_argument("--load-warm-windows", type=int, default=10)
+    s.add_argument("--load-warm-max-s", type=float, default=600)
+    s.add_argument("--cell-timeout-s", type=float, default=900)
     s.add_argument("--cool-max-c", type=float, default=55)
     s.add_argument("--cool-timeout-s", type=float, default=900)
     s.add_argument("command", nargs=argparse.REMAINDER)
@@ -361,11 +531,15 @@ def main(argv=None):
     s.add_argument("--attempt", type=int, required=True)
     s.add_argument("--start-tol-c", type=float, default=5)
     s.add_argument("--e-busy-min", type=float, default=0.5)
+    s.add_argument("--e-idle-max", type=float, default=0.05)
+    s.add_argument("--p-foreign-max", type=float, default=0.25)
     s = sub.add_parser("analyze")
     s.add_argument("--records", action="append", required=True)
     s.add_argument("--out", required=True)
     s.add_argument("--start-tol-c", type=float, default=5)
     s.add_argument("--e-busy-min", type=float, default=0.5)
+    s.add_argument("--e-idle-max", type=float, default=0.05)
+    s.add_argument("--p-foreign-max", type=float, default=0.25)
     s.add_argument("--floor", type=float, default=0.02)
     s.add_argument("--min-cells", type=int, default=6)
     a = ap.parse_args(argv)

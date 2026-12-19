@@ -8,7 +8,7 @@ What runs
   The two configurations store the text differently, because HumemDB's index options differ from SQLite's tokenizer options:
   aligned  no Cypher index. HumemDB's SQL is SQLite's, and its documentation (docs/data-models.md, "A full-text index is an FTS5 table. The simplest form is a table of your own") describes an FTS5
            table made in SQL. The table is the SQLite arm's, made through `conn.execute`: `fts5(id UNINDEXED, share UNINDEXED, contents, tokenize='unicode61 remove_diacritics 0')`, the same
-           tokenizer, columns, load (`executemany` in batches of 5,000, then `optimize`), queries (`MATCH`, `ORDER BY rank, id` (the SQLite arm orders by `rank` alone; the added `id` only fixes the order of equal scores), `count(*)`, `share < ?`) and writes as `TextSQLite`. No stop
+           tokenizer, columns, load (`executemany` in batches of 5,000, then `optimize`), queries (`MATCH`, `ORDER BY rank`, `count(*)`, `share < ?`) and writes as `TextSQLite`. No stop
            words, no stemming, no diacritic folding, and no client-side encoding is needed.
   vendor   one table `docs(id TEXT PRIMARY KEY, share INTEGER, title TEXT, text TEXT)` and `CREATE FULLTEXT INDEX` (Cypher) on `title` and `text` with `fulltext.analyzer` `standard`, which
            HumemDB builds (since 0.4.0) as one two-column FTS5 table with tokenizer `porter unicode61`, with triggers that keep it current and, for a text key, one key table
@@ -227,7 +227,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
             return {"ids": [], "total": None}
         if self.config == "aligned":
             tail, params = self._sql(b)
-            rows = self.cx.execute(f"SELECT id {tail} ORDER BY rank, id LIMIT ?", (*params, int(k))).fetchall()
+            rows = self.cx.execute(f"SELECT id {tail} ORDER BY rank LIMIT ?", (*params, int(k))).fetchall()
             return {"ids": [r[0] for r in rows], "total": None}
         text, params = self._call(b)
         rows = self._run(text + f" RETURN node.id AS id ORDER BY score DESC, id LIMIT {int(k)}", params)
@@ -317,7 +317,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
         self.cx.cypher(
             "CREATE FULLTEXT INDEX cap_probe IF NOT EXISTS FOR (d:cap_docs) ON EACH [d.body] OPTIONS {indexConfig: {`fulltext.analyzer`: 'cjk'}}"
         )
-        return "CREATE FULLTEXT INDEX ... OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard' | 'standard-no-stop-words' | 'cjk'}}: unicode61 or trigram; no other tokenizer and no tokenizer arguments"
+        return "CREATE FULLTEXT INDEX ... OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard' | 'standard-no-stop-words' | 'cjk'}}: porter unicode61 or trigram; no other tokenizer and no tokenizer arguments"
 
     def is_syntax_error(self, exc):
         m = str(exc).lower()

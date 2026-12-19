@@ -305,3 +305,18 @@ def test_a_stand_in_is_never_written_into_the_real_root(root):
     with pytest.raises(SystemExit) as e:
         data.generate(root, "micro")
     assert "real set" in str(e.value)
+
+
+def test_a_float32_tie_does_not_hide_the_float64_best(tmp_path):
+    path = str(tmp_path / "v.bin")
+    rows = np.zeros((25, 2), dtype="<f4")
+    rows[:24] = (1.0, 0.0)
+    rows[24] = (1.0, 2.0**-25)  # equal to the others in float32 scores of q = (1, 1) only after rounding
+    with open(path, "wb") as fh:
+        fh.write(struct.pack("<II", 25, 2))
+        fh.write(rows.tobytes())
+    mm = real.open_vectors(path, 25, 2)
+    got = real.topk_batch(mm, np.array([[1.0, 1.0]], dtype=np.float32), 10)
+    q = np.array([1.0, 1.0])
+    f64 = sorted(((-float(np.asarray(mm[i], dtype=np.float64) @ q), i) for i in range(25)))
+    assert got[0] == [i for _, i in f64[:10]]

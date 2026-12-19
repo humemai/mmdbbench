@@ -170,9 +170,11 @@ def generate(root, profile="smoke", seed=GEN_SEED, standin_flag=True, sources=No
         import cross_model_real as real
 
         return real.build(root, sources, pr["n"], pr["dim"], pinned=True)
-    if os.path.exists(os.path.join(root, "load", "vectors.bin")):
+    if os.path.exists(os.path.join(root, "load", "vectors.bin")) or os.path.exists(
+        os.path.join(root, "load", "build.json")
+    ):
         raise SystemExit(
-            f"{root} holds the real set (load/vectors.bin is a link to a public source file): a stand-in is never written into it"
+            f"{root} holds the real set or an unfinished build of it (load/vectors.bin links a public source file, load/build.json records its stages): a stand-in is never written into it"
         )
     if not standin_flag:
         raise SystemExit(

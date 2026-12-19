@@ -419,8 +419,10 @@ def topk_batch(mm, queries, k=data.K, years=None, year_of=None, chunk=CHUNK_ROWS
     q32 = np.ascontiguousarray(queries, dtype=np.float32)
     nq = len(q32)
     keep = max(TOPK_KEEP, k)
-    best_s = np.full((nq, keep), -np.inf, dtype=np.float32)
-    best_i = np.full((nq, keep), -1, dtype=np.int64)
+    best_s = [
+        np.empty(0, dtype=np.float32) for _ in range(nq)
+    ]  # per query: the candidates, every tie at the cutoff kept (the float64 re-score orders them)
+    best_i = [np.empty(0, dtype=np.int64) for _ in range(nq)]
     n = len(mm)
     for lo in range(0, n, chunk):
         block = np.asarray(mm[lo : lo + chunk])
@@ -441,11 +443,13 @@ def topk_batch(mm, queries, k=data.K, years=None, year_of=None, chunk=CHUNK_ROWS
                 idx = np.arange(len(col))
             s_all = np.concatenate([best_s[j], col[idx]])
             i_all = np.concatenate([best_i[j], idx.astype(np.int64) + lo])
-            o = np.lexsort((i_all, -s_all))[:keep]  # score descending, then id ascending
+            o = np.lexsort((i_all, -s_all))
+            if len(o) > keep:  # cut at the keep-th score, keeping everything equal to it in float32
+                o = o[s_all[o] >= s_all[o[keep - 1]]]
             best_s[j], best_i[j] = s_all[o], i_all[o]
     out = []
     for j in range(nq):
-        cand = [int(i) for i, s in zip(best_i[j], best_s[j]) if i >= 0 and s > -np.inf]
+        cand = [int(i) for i, s in zip(best_i[j], best_s[j]) if s > -np.inf]
         q64 = queries[j].astype(np.float64)
         scored = sorted((-float(np.asarray(mm[i], dtype=np.float64) @ q64), i) for i in cand)
         out.append([i for _, i in scored[:k]])
@@ -551,9 +555,30 @@ def draw_params_real(root, profile="small", seed=data.SEED):
     params["CM08"] = []
     year_new = max(years_sorted) + 1
     courts = sorted({r[2] for r in corpus.rec.values()})
+    # a copy of an existing vector (PREREG section 11, item 8) whose own exact top-10 would hold the inserted id: fewer than ten existing vectors may score at least as high as the
+    # copy's score against itself (a near-duplicate case would make a correct engine fail the visibility check); such a vector is skipped and the next one drawn
+    chosen = []
+    for _ in range(20):
+        cand = [rng.choice(ids) for _ in range(2 * ops)]
+        qv = np.asarray(corpus.mm[cand], dtype=np.float32)
+        for c, top in zip(cand, topk_batch(corpus.mm, qv, data.K)):
+            self_score = float(
+                np.dot(np.asarray(corpus.mm[c], dtype=np.float64), np.asarray(corpus.mm[c], dtype=np.float64))
+            )
+            tenth = float(
+                np.dot(np.asarray(corpus.mm[top[-1]], dtype=np.float64), np.asarray(corpus.mm[c], dtype=np.float64))
+            )
+            if tenth < self_score - 1e-6 and c not in chosen:
+                chosen.append(c)
+        if len(chosen) >= ops:
+            break
+    if len(chosen) < ops:
+        raise SystemExit(
+            f"only {len(chosen)} of {ops} insert vectors have a clear exact top-10: the set has too many near-duplicates for CM08"
+        )
     for j in range(ops):
         refs = sorted(rng.sample(ids, min(5, len(ids))))
-        base = corpus.vec[rng.choice(ids)]  # a copy of an existing vector (PREREG section 11, item 8)
+        base = corpus.vec[chosen[j]]
         params["CM08"].append(
             {
                 "id": new0 + j,

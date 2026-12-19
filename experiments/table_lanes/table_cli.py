@@ -27,6 +27,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -149,7 +150,12 @@ class CapTimer:
 
     def _fire(self):
         if self.decided.acquire(blocking=False):
-            self.on_cap()
+            try:
+                self.on_cap()
+            except BaseException:  # for example a full disk: the caller waits for the end of the process, so end it, as a failure
+                traceback.print_exc()
+                sys.stderr.flush()
+                os._exit(1)
 
     def done(self):
         """True when the query was over the cap. Never returns when `on_cap` has the decision: it ends the process."""

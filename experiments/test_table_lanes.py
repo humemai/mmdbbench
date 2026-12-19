@@ -1013,6 +1013,18 @@ def test_only_one_side_of_the_cap_decides():
     assert fired == [1] and t.is_alive()
 
 
+def test_a_cap_that_cannot_write_its_result_ends_the_process_as_a_failure():
+    import subprocess
+
+    code = (
+        "import sys, time; sys.path.insert(0, sys.argv[1]); import table_cli\n"
+        "def on_cap(): raise OSError('disk full')\n"
+        "cap = table_cli.CapTimer(0.1, on_cap); time.sleep(0.5); cap.done()"
+    )
+    r = subprocess.run([sys.executable, "-c", code, TL], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 1 and "disk full" in r.stderr
+
+
 def test_the_server_of_a_query_over_the_cap_is_removed_without_waiting_for_docker(tmp_path, monkeypatch):
     import time
     import types

@@ -344,7 +344,9 @@ def test_judge_is_the_one_verdict_of_an_operation():
     ok, mean, worst, note = eff.judge([0.8] * 20)
     assert not ok and worst == 0.8 and "0.800" in note
     assert not eff.judge([])[0]
-    assert eff.judge([1.0] * 10 + [0.9] * 10)[0] and eff.judge([0.9] * 10 + [1.0] * 10)[0]  # a mean of exactly 0.95 passes in any order
+    assert (
+        eff.judge([1.0] * 10 + [0.9] * 10)[0] and eff.judge([0.9] * 10 + [1.0] * 10)[0]
+    )  # a mean of exactly 0.95 passes in any order
     assert not eff.judge([1.0] * 9 + [0.9] * 11)[0] and eff.judge_passes([[1.0] * 10 + [0.9] * 10])[0]
     assert eff.judge_passes([[1.0, 0.9], [1.0, 1.0]])[:3] == (True, pytest.approx(0.975), 0.9)
 

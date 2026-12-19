@@ -143,11 +143,17 @@ def cmd_prepare(a):
 
 
 def cmd_load(a):
+    """One load with its index build, under the limit of its size (`core.load_supervised`), enforced from outside the process that loads."""
+    return core.load_supervised(a.work, a.backend, p(a.work, "store", a.backend), cc.scale_name(getattr(a, "profile", None) or "small"), lambda: _load_body(a))
+
+
+def _load_body(a):
     _, probs = check(a)
     if probs:
         print("inputs differ from their manifest, nothing is loaded:\n  " + "\n  ".join(probs))
         return 1
     eng = make_engine(a.backend, a)
+    core.track_resources(eng)
     store = p(a.work, "store", a.backend)
     info = eng.load(a.data_root, store)
     man = read_json(p(a.data_root, "inputs.json"))
@@ -269,6 +275,15 @@ def durability_record(a, commits=300):
 
 
 def cmd_qualify(a):
+    """The untimed check, under the cap of one query (`core.CAP_S`) that a second process enforces: a query that is over it is on file as `over cap` and the check goes on with the next. An engine whose load passed its limit has nothing to check."""
+    name = a.backend
+    if core.load_over_cap(a.work, name):
+        print(name, "load over cap: no queries to check")
+        return 0
+    return core.qualify_supervised(a.work, name, p(a.work, f"forms_{a.backend}.json"), lambda: _qualify_body(a), label=a.backend)
+
+
+def _qualify_body(a):
     params = read_json(p(a.work, "params.json"))
     golden = read_json(p(a.work, "golden.json.gz"), gz=True)
     man = read_json(p(a.data_root, "inputs.json"))
@@ -331,7 +346,7 @@ def cmd_qualify(a):
                 forms[op].update(
                     outcome="wrong", note=f"the mean recall@10 is under {cur_effort[0]['floor']} at every rung"
                 )
-        json.dump(forms, open(fpath, "w"), indent=1)
+        core.write_json_atomic(fpath, forms)
         print(a.backend, op, forms[op]["outcome"], forms[op].get("form", ""))
         for t_ in (
             forms[op].get("tried", [])[:-1] if forms[op]["outcome"] == "rewrite" else []
@@ -357,7 +372,7 @@ def cmd_qualify(a):
             return e
 
         forms[cc.TRIAL] = cc.qualify_trial(trial_engine, params)
-        json.dump(forms, open(fpath, "w"), indent=1)
+        core.write_json_atomic(fpath, forms)
         print(a.backend, cc.TRIAL, forms[cc.TRIAL]["outcome"], "torn", forms[cc.TRIAL].get("torn"))
     equal = state == {m: {"rows": t["rows"], "row_hash": t["row_hash"]} for m, t in man["tables"].items()}
     load = {"digests": state, "equal_to_manifest": equal, "bulk_path": eng.BULK_PATH}
@@ -401,6 +416,11 @@ def cmd_run_one(a):
 
 
 def study_cells(a):
+    """The cells of the study with their forms; every cell of an engine whose load passed its limit carries the over-cap entry (no form: a static row)."""
+    return core.with_load_over_cap(a.work, _study_cells(a))
+
+
+def _study_cells(a):
     out = []
     only = set(a.only.split(",")) if a.only else None
     man = read_json(p(a.data_root, "inputs.json"))
@@ -467,7 +487,7 @@ def cmd_plan(a):
 def parallel_lane(a):
     """(ctx, schedule, cells) of this lane's parallel pass: what `driver.parallel_pass` takes, and what a mixed pass (experiments/mixed_pass.py) merges."""
     sched = read_json(p(a.work, "schedule.json"))
-    return mkctx(a), sched, [c for c, f in study_cells(a) if not cc.is_check_cell(c)]
+    return mkctx(a), sched, [c for c, f in study_cells(a) if not f.get("load_over_cap") and not cc.is_check_cell(c)]
 
 
 def cmd_parallel(a):
@@ -481,8 +501,9 @@ def cmd_analyze(a):
     ]  # a check cell has solo rows only: no verdict of the parallel pass
     sched = read_json(p(a.work, "schedule.json")) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
     v = analyze.verdicts(rows, sched.get("classes"), sched)
+    v["loads_over_cap"], over_cap_md = core.over_cap_notes(a.work)  # an engine whose load passed its limit shows as over cap, not as missing
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
-    open(p(a.work, "verdicts.md"), "w").write(analyze.table(v))
+    open(p(a.work, "verdicts.md"), "w").write(analyze.table(v) + over_cap_md)
     aa = v["aa"] or {}
     ratio = f", ratio {aa['ratio']:.3f}" if "ratio" in aa else ""
     print("cells", len(v["cells"]), "A/A", aa.get("verdict", "none"), ratio.lstrip(", "))

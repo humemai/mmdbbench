@@ -590,6 +590,7 @@ def qualify_class(eng, cls, ds, classify):
     tried, kinds, last = [], set(), None
     for k, form in enumerate(forms_of(eng, cls)):
         try:
+            core.arm_query(cls, form, eng, tried)  # the cap of one query, seen from outside the process (#846)
             if form != "hybrid" and not hasattr(eng, form):
                 raise NotImplementedError(f"the engine class has no form {form}")
             if cls in WRITE:
@@ -622,6 +623,8 @@ def qualify_class(eng, cls, ds, classify):
             tried.append({"form": form, "status": "error", "error": err})
             kinds.add(classify(e))
             last = err
+        finally:
+            core.disarm_cap()
     outcome = "wrong" if "wrong" in kinds else ("cannot express" if kinds == {"syntax"} else "error")
     return {"outcome": outcome, "error": last, "tried": tried}
 

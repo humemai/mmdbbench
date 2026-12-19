@@ -22,14 +22,11 @@ Run with the engines' packages in one environment, for example
 
 import argparse
 import json
-import multiprocessing
 import os
-import subprocess
 import sys
 import threading
 import time
 import traceback
-import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -110,12 +107,18 @@ def make_engine(name, a, durability=None):
 
 
 def cmd_load(a):
+    """One load with its index build, under the limit of its size (`core.load_supervised`), enforced from outside the process that loads."""
+    return core.load_supervised(a.work, a.backend, p(a.work, "store", a.backend), scale_tag(manifest_for(a)[0]), lambda: _load_body(a))
+
+
+def _load_body(a):
     m, _ = manifest_for(a)
     probs = core.verify_inputs(a.data_root, m)
     if probs:
         print("inputs differ from their manifest, nothing is loaded:\n  " + "\n  ".join(probs))
         return 1
     eng = make_engine(a.backend, a)
+    core.track_resources(eng)
     store = p(a.work, "store", a.backend)
     info = eng.load(os.path.join(a.data_root, "data"), store)
     info.update(
@@ -135,7 +138,7 @@ def _syntaxish(eng, exc):
     return eng.is_syntax_error(exc)
 
 
-OVER_CAP_EXIT = 3  # a form passed the cap: it is written to the forms file and the process ends with the query still running. Start `qualify` again: it goes on with the next query.
+OVER_CAP_EXIT = core.OVER_CAP_EXIT  # a form passed the cap: it is written to the forms file and the process ends with the query still running. Start `qualify` again: it goes on with the next query.
 
 
 class CapTimer:
@@ -173,85 +176,27 @@ class CapTimer:
 
 
 def _remove_server_detached(eng):
-    """Remove the engine's container and run volume in a process of its own: the caller exits at once, without the engine's close (it would wait for the query), so
-    neither a slow docker nor the query that ends when its server stops can hold the process or change the recorded outcome."""
-    cname, vol = getattr(eng, "cname", None), getattr(eng, "run_vol", None)
-    if cname or vol:
-        subprocess.Popen(
-            [
-                "sh",
-                "-c",
-                '[ -z "$1" ] || docker rm -f -v "$1"; [ -z "$2" ] || docker volume rm -f "$2"',
-                "sh",
-                cname or "",
-                vol or "",
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
+    core.remove_server_detached(eng)
 
 
 def _write_forms(fpath, forms):
     """Replace the forms file in one step: the parent may end the process while it writes, and what is on file must stay whole."""
-    with open(fpath + ".tmp", "w") as f:
-        json.dump(forms, f, indent=1)
-    os.replace(fpath + ".tmp", fpath)
-
-
-def _qualify_child(a, slot_path):
-    os.environ[core.CAP_SLOT_ENV] = slot_path
-    sys.exit(_qualify_once(a))
+    core.write_json_atomic(fpath, forms)
 
 
 def cmd_qualify(a):
-    """Qualify in a child process, with the cap of one query also seen from here. The cap in the child is a timer thread, and an embedded engine that holds the
-    interpreter for a whole call keeps it from running (2026-12-19: SurrealDB embedded ran Q20 for 107 minutes under a cap of 300 s). So the child writes the
-    deadline of the query it runs into the slot file that the timed runs use (`core.CapSlot`), and this process ends a child that is past it by
-    `core.CAP_GRACE_S`: the in-child timer gets the first chance. This process opens no engine, so the fork copies none."""
+    """Qualify in a child process, with the cap of one query also seen from here (`core.run_supervised`). The cap in the child is a timer thread, and an embedded
+    engine that holds the interpreter for a whole call keeps it from running (2026-12-19: SurrealDB embedded ran Q20 for 107 minutes under a cap of 300 s). So the
+    child writes the deadline of the query it runs into the slot file, and this process ends a child that is past it by `core.CAP_GRACE_S`: the in-child timer gets the
+    first chance."""
     slot_path = p(a.work, f"qualify_{a.backend}.cap")
-    slot = core.CapSlot(slot_path, create=True)
-    child = None
-    try:
-        child = multiprocessing.get_context("fork").Process(target=_qualify_child, args=(a, slot_path))
-        child.start()
-        while child.exitcode is None:
-            child.join(0.5)
-            if child.exitcode is None and slot.overdue(core.CAP_GRACE_S) is not None:
-                child.kill()
-                child.join()
-                return _record_killed(a, slot, slot_path)
-        return (
-            child.exitcode if child.exitcode >= 0 else 128 - child.exitcode
-        )  # ended by a signal: the code a shell gives
-    finally:
-        if child is not None and child.is_alive():  # this process was interrupted: no query goes on without its cap
-            child.kill()
-            child.join()
-        slot.close()
-        for suffix in ("", ".extra"):
-            try:
-                os.remove(slot_path + suffix)
-            except FileNotFoundError:
-                pass
+    return core.run_supervised(lambda: _qualify_once(a), slot_path, lambda slot, path: _record_killed(a, slot, path))
 
 
 def _record_killed(a, slot, slot_path):
-    """Write the query that the ended child was in as over the cap. The child is dead, so the slot and the files stand still: when no deadline is past any more, the
-    query had ended in the moment before the kill and nothing is written, and the next start runs whatever is not on file. The server of the ended child goes in
-    both cases, because its `close` never ran."""
-    now = json.load(open(slot_path + ".extra"))
-    _remove_server_detached(types.SimpleNamespace(cname=now["cname"], run_vol=now["run_vol"]))
-    if slot.overdue(core.CAP_GRACE_S) is None:
-        return OVER_CAP_EXIT
-    fpath = p(a.work, f"forms_{a.backend}.json")
-    forms = json.load(open(fpath)) if os.path.exists(fpath) else {}
-    if now["key"] not in forms:
-        forms[now["key"]] = now["form"]
-        _write_forms(fpath, forms)
-        print(a.backend, now["key"], "over cap", now["form"]["tried"][-1]["form"], "(ended from outside)", flush=True)
-    return OVER_CAP_EXIT
+    return core.record_killed(
+        slot, slot_path, p(a.work, f"forms_{a.backend}.json"), remove=_remove_server_detached, label=a.backend
+    )
 
 
 def _qualify_once(a):
@@ -410,6 +355,11 @@ def cmd_run_one(a):
 
 
 def study_cells(a):
+    """The cells of the study with their forms; every cell of an engine whose load passed its limit carries the over-cap entry (no form: a static row)."""
+    return core.with_load_over_cap(a.work, _study_cells(a))
+
+
+def _study_cells(a):
     out = []
     only = set(a.only.split(",")) if a.only else None
     m, _ = manifest_for(a)
@@ -446,10 +396,12 @@ def mkctx(a):
 def cmd_solo(a):
     cs = study_cells(a)
     ctx = mkctx(a)
-    driver.static_rows(ctx, [(c, f) for c, f in cs if c["lane"] == cells.LANE_OLAP and not f.get("form")])
+    driver.static_rows(
+        ctx, [(c, f) for c, f in cs if f.get("load_over_cap") or (c["lane"] == cells.LANE_OLAP and not f.get("form"))]
+    )
     driver.solo_pass(
         ctx,
-        [(c, c["lane"] != cells.LANE_OLAP or bool(f.get("form"))) for c, f in cs],
+        [(c, not f.get("load_over_cap") and (c["lane"] != cells.LANE_OLAP or bool(f.get("form")))) for c, f in cs],
         reps=a.reps,
         check_reps=core.CHECK_RUNS,
     )
@@ -460,7 +412,7 @@ def cmd_plan(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     stats = core.plan_stats(
         analyze.solo_stats(rows),
-        lambda: [core.cell_id(c) for c, _ in study_cells(a)],
+        lambda: [core.cell_id(c) for c, f in study_cells(a) if not f.get("load_over_cap")],
         getattr(a, "peak_fallback_gb", None),
     )  # the check cell is solo only
     sched = core.build_schedule(
@@ -480,7 +432,7 @@ def cmd_plan(a):
 def parallel_lane(a):
     """(ctx, schedule, cells) of this lane's parallel pass: what `driver.parallel_pass` takes, and what a mixed pass (experiments/mixed_pass.py) merges."""
     sched = json.load(open(p(a.work, "schedule.json")))
-    cs = [c for c, _ in study_cells(a)]
+    cs = [c for c, f in study_cells(a) if not f.get("load_over_cap")]
     return mkctx(a), sched, cs
 
 
@@ -513,8 +465,9 @@ def cmd_analyze(a):
         json.load(open(p(a.work, "schedule.json"))) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
     )
     v = analyze.verdicts(rows, sched.get("classes"), sched)
+    v["loads_over_cap"], over_cap_md = core.over_cap_notes(a.work)  # an engine whose load passed its limit shows as over cap, not as missing
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
-    open(p(a.work, "verdicts.md"), "w").write(analyze.table(v))
+    open(p(a.work, "verdicts.md"), "w").write(analyze.table(v) + over_cap_md)
     aa = v["aa"] or {}
     ratio = f", ratio {aa['ratio']:.3f}" if "ratio" in aa else ""
     print("cells", len(v["cells"]), "A/A", aa.get("verdict", "none"), ratio.lstrip(", "))

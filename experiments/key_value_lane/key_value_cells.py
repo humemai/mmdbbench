@@ -741,6 +741,7 @@ def qualify_kind(eng, kind, recordcount, classify, seed=data.SEED):
     for k, form in enumerate(eng.forms_of(kind)):
         sess = None
         try:
+            tcells.core.arm_query(kind, form, eng, tried)  # the cap of one query, seen from outside the process (#846)
             sess = eng.session()
             if not hasattr(sess, form):
                 raise NotImplementedError(f"the session class has no form {form}")
@@ -790,6 +791,7 @@ def qualify_kind(eng, kind, recordcount, classify, seed=data.SEED):
             kinds.add(classify(e))
             last = err
         finally:
+            tcells.core.disarm_cap()
             if sess is not None:
                 sess.close()
     outcome = "wrong" if "wrong" in kinds else ("cannot express" if kinds == {"syntax"} else "error")

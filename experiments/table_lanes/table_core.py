@@ -117,6 +117,254 @@ def publish_cap_row(row, suffix=".partial"):
     os.replace(tmp, path + suffix)
 
 
+# ---------------------------------------------------------------- the limits of a step, seen from outside the process that does the work (#846)
+# One mechanism for the untimed check of the queries (300 s per query) and for a load with its index build (one limit per size): the step runs in a child process
+# that writes its deadline into the slot file above, and the parent, which opens no engine, ends the child when the deadline is past. Embedded SurrealDB holds
+# the interpreter for a whole call, so nothing inside the child, a timer thread included, could end it.
+OVER_CAP_EXIT = 3  # a query passed the cap and the check ended with it: the forms file has it, and the next start goes on with the next query
+CAP_FILES = ("", ".extra", ".partial")  # what the supervisor of a slot leaves in the work folder, removed when it ends
+LOAD_CAP_S_BY_SIZE = {
+    "small": 3600
+}  # one load with its index build, in seconds, equal for every engine (decided 2026-12-19; text search had it since 2026-12-07). A size that is not in the table has no limit.
+RESOURCE_ATTRS = ("cname", "run_vol", "golden_vol", "volume")  # what an engine object calls its server container and its volumes
+
+
+def size_of_scale(scale):
+    """`small` or `large` from a lane's scale name (`tpch_small`, `beir_hotpotqa_large`, `devops_small`): every lane runs the small size today, and a name that says
+    `large`, `medium` or `extra` is not one of them."""
+    return "large" if str(scale).rsplit("_", 1)[-1] in ("large", "medium", "extra") else "small"
+
+
+def load_cap_s(scale=None, size=None):
+    """The limit in seconds of one load with its index build at this scale (or size), or None."""
+    return LOAD_CAP_S_BY_SIZE.get(size or size_of_scale(scale))
+
+
+def write_json_atomic(path, obj):
+    """The file is replaced in one step: a process ended while it writes leaves the old file whole."""
+    with open(path + ".tmp", "w") as f:
+        json.dump(obj, f, indent=1, default=str)
+    os.replace(path + ".tmp", path)
+
+
+def arm_query(key, form, eng=None, tried=(), cap_s=None):
+    """Before one query of an untimed check: the row to record if the supervisor has to end the process, then the deadline. Both are no-ops outside a supervised run."""
+    cap_s = CAP_S if cap_s is None else cap_s
+    publish_cap_row(
+        {
+            "key": key,
+            "form": {
+                "outcome": "over cap",
+                "error": f"form {form} passed the cap of {cap_s} s",
+                "tried": list(tried) + [{"form": form, "status": "over cap"}],
+            },
+            **resources_of(eng),
+        },
+        ".extra",
+    )
+    arm_cap(cap_s)
+
+
+def resources_of(eng):
+    return {k: getattr(eng, k, None) for k in RESOURCE_ATTRS} if eng is not None else {}
+
+
+def track_resources(eng, every_s=2.0):
+    """In a supervised load: write the names of the engine's server container and volumes when they appear, so that the parent can remove them. A served engine
+    holds no interpreter lock while it waits on its server, so this thread runs; an embedded engine has no container."""
+    path = os.environ.get(CAP_SLOT_ENV)
+    if not path:
+        return
+
+    def run():
+        last = None
+        while True:
+            now = resources_of(eng)
+            if now != last:
+                last = now
+                publish_cap_row({"key": "load", **now}, ".extra")
+            time.sleep(every_s)
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def remove_server_detached(eng):
+    """Remove the engine's server container and its volumes in a process of its own: the caller goes on at once, and neither a slow docker nor the query that
+    ends when its server stops can hold it or change the recorded outcome."""
+    import subprocess
+
+    names = {k: getattr(eng, k, None) for k in RESOURCE_ATTRS}
+    vols = [v for k, v in names.items() if k != "cname" and v]
+    if names["cname"] or vols:
+        subprocess.Popen(
+            [
+                "sh",
+                "-c",
+                'for c in $1; do docker rm -f -v "$c"; done; for v in $2; do docker volume rm -f "$v"; done',
+                "sh",
+                names["cname"] or "",
+                " ".join(vols),
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+
+
+def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5):
+    """Run `target()` in a forked child of its own process group and end it when a deadline in its slot is past by `grace_s`. Returns the child's exit code (a
+    shell's 128 + signal after a signal), or what `on_kill(slot, slot_path)` returns after the child was ended. This process opens no engine, so the fork copies none."""
+    import multiprocessing
+
+    grace_s = CAP_GRACE_S if grace_s is None else grace_s
+
+    def child_main():
+        os.setpgrp()  # a child of the engine (a server process, a JVM) goes with it
+        os.environ[CAP_SLOT_ENV] = slot_path
+        sys.exit(target() or 0)
+
+    slot = CapSlot(slot_path, create=True)
+    child = None
+    try:
+        child = multiprocessing.get_context("fork").Process(target=child_main)
+        child.start()
+        while child.exitcode is None:
+            child.join(poll_s)
+            if child.exitcode is None and slot.overdue(grace_s) is not None:
+                _kill_group(child)
+                return on_kill(slot, slot_path)
+        return child.exitcode if child.exitcode >= 0 else 128 - child.exitcode
+    finally:
+        if child is not None and child.is_alive():  # this process was interrupted: nothing goes on without its limit
+            _kill_group(child)
+        slot.close()
+        for suffix in CAP_FILES:
+            try:
+                os.remove(slot_path + suffix)
+            except FileNotFoundError:
+                pass
+
+
+def _kill_group(child):
+    import signal
+
+    try:
+        os.killpg(child.pid, signal.SIGKILL)  # the child made itself the leader of a group; before it did, the pid alone is what there is
+    except (ProcessLookupError, PermissionError):
+        child.kill()
+    child.kill()
+    child.join()
+
+
+def record_killed(slot, slot_path, fpath, remove=None, label=""):
+    """The check of one query was ended from outside: write that query as over the cap into the forms file, in one step. The child is dead, so the slot and its files
+    stand still: when no deadline is past any more, the query had ended in the moment before the kill and nothing is written. The server of the ended child goes in
+    both cases, because its `close` never ran."""
+    now = json.load(open(slot_path + ".extra"))
+    (remove or remove_server_detached)(types_ns(now))
+    if slot.overdue(CAP_GRACE_S) is None:
+        return OVER_CAP_EXIT
+    forms = json.load(open(fpath)) if os.path.exists(fpath) else {}
+    if now["key"] not in forms:
+        forms[now["key"]] = now["form"]
+        write_json_atomic(fpath, forms)
+        print(label, now["key"], "over cap", now["form"]["tried"][-1]["form"], "(ended from outside)", flush=True)
+    return OVER_CAP_EXIT
+
+
+def types_ns(d):
+    import types
+
+    return types.SimpleNamespace(**{k: d.get(k) for k in RESOURCE_ATTRS})
+
+
+def qualify_supervised(work, name, fpath, body, label=""):
+    """The untimed check of one engine of a lane, under the cap of one query: `body()` runs supervised, and a query that is over it is on file as `over cap` before
+    the next child goes on with the next query. Returns the code of the last child."""
+    slot_path = os.path.join(work, f"qualify_{name}.cap")
+    for _ in range(10_000):
+        rc = run_supervised(body, slot_path, lambda slot, path: record_killed(slot, path, fpath, label=label or name))
+        if rc != OVER_CAP_EXIT:
+            return rc
+    return 1
+
+
+# a load over its limit: the record, instead of a store
+def load_over_cap_path(work, name):
+    return os.path.join(work, f"load_over_cap_{name}.json")
+
+
+def load_over_cap(work, name):
+    """The record of a load that passed its limit, or None. The queries of that engine are shown as over cap for the load."""
+    path = load_over_cap_path(work, name)
+    return json.load(open(path)) if os.path.exists(path) else None
+
+
+def over_cap_form(work, name):
+    """The forms entry of every query of an engine whose load passed its limit: no `form` or `method`, so each lane writes its static row from it."""
+    rec = load_over_cap(work, name)
+    if rec is None:
+        return None
+    return {"outcome": "over cap", "error": rec["error"], "tried": [], "load_over_cap": True, "cap_s": rec["cap_s"]}
+
+
+def with_load_over_cap(work, cells_with_forms):
+    """[(cell, form)] with the over-cap entry in place of the form of every cell whose engine's load passed its limit."""
+    return [(c, over_cap_form(work, c["backend"]) or f) for c, f in cells_with_forms]
+
+
+def over_cap_notes(work):
+    """(records, markdown) of the loads of this work folder that passed their limit, for the analysis output."""
+    import glob
+
+    recs = [json.load(open(f)) for f in sorted(glob.glob(os.path.join(work, "load_over_cap_*.json")))]
+    lines = [f"- {r['name']}: over cap, the load with its index build passed {r['cap_s']} s" for r in recs]
+    return recs, ("\n## Loads over their limit\n\n" + "\n".join(lines) + "\n") if lines else ""
+
+
+def load_supervised(work, name, store, scale, body, size=None):
+    """One load with its index build under its limit (`load_cap_s`), enforced from outside. `body()` is the lane's load and returns its exit code. A load that
+    passes the limit is ended, its server container and volumes removed, its partial store deleted and one record written (`load_over_cap_<name>.json`); the
+    lane's study cells then show the engine's queries as `over cap`. No limit for the size: the body runs here, as before."""
+    cap = load_cap_s(scale, size)
+    rec_path = load_over_cap_path(work, name)
+    if os.path.exists(rec_path):
+        os.remove(rec_path)  # an earlier load's outcome is not this load's
+    done = os.path.join(store, "load.json")
+    if os.path.exists(done):
+        os.remove(done)  # a load that is running is not a finished one
+    if cap is None:
+        return body()
+
+    def on_kill(slot, slot_path):
+        try:
+            names = json.load(open(slot_path + ".extra"))
+        except (OSError, ValueError):
+            names = {}
+        remove_server_detached(types_ns(names))
+        import shutil
+
+        shutil.rmtree(store, ignore_errors=True)
+        rec = {
+            "name": name,
+            "outcome": "over cap",
+            "cap_s": cap,
+            "scale": scale,
+            "error": f"the load with its index build passed the cap of {cap} s; the run was stopped",
+            "ts_utc": now_utc(),
+        }
+        write_json_atomic(rec_path, rec)
+        print(name, "load over cap", cap, "s (ended from outside; store removed)", flush=True)
+        return 0
+
+    def child():
+        arm_cap(cap)
+        return body()
+
+    return run_supervised(child, os.path.join(work, f"load_{name}.cap"), on_kill)
+
+
 SEED = 20261203
 CAP_S = int(
     os.environ.get("TABLELANES_SMOKE_CAP_S") or 300

@@ -203,6 +203,12 @@ def cmd_prepare(a):
 
 
 def cmd_load(a):
+    """One load with its index build, under the limit of 1 h at the small size (`core.load_supervised`), enforced from outside the process that loads."""
+    name = f"{a.backend}.{a.config}.{a.dataset}"
+    return core.load_supervised(a.work, name, store_of(a.work, a.dataset, a.backend, a.config), "beir_nq_small", lambda: _load_body(a))
+
+
+def _load_body(a):
     _, probs = check(a)
     if probs:
         print("inputs differ from their manifest, nothing is loaded:\n  " + "\n  ".join(probs))
@@ -213,6 +219,7 @@ def cmd_load(a):
         print(f"{a.backend}: skipped, {why}")
         return 0
     eng = make_engine(a.backend, a)
+    core.track_resources(eng)
     store = store_of(a.work, a.dataset, a.backend, a.config)
     info = eng.load(a.data_root, store)
     want = params["datasets"][a.dataset]["digest"]
@@ -239,6 +246,15 @@ def classify(eng):
 
 
 def cmd_qualify(a):
+    """The untimed check, under the cap of one query (`core.CAP_S`) that a second process enforces: a query that is over it is on file as `over cap` and the check goes on with the next. An engine whose load passed its limit has nothing to check."""
+    name = f"{a.backend}.{a.config}.{a.dataset}"
+    if core.load_over_cap(a.work, name):
+        print(name, "load over cap: no queries to check")
+        return 0
+    return core.qualify_supervised(a.work, name, p(a.work, f"forms_{a.backend}.{a.config}.{a.dataset}.json"), lambda: _qualify_body(a), label=f"{a.backend} {a.config} {a.dataset}")
+
+
+def _qualify_body(a):
     params = read_json(p(a.work, "params.json"))
     ds = ds_ctx(a, params, a.dataset)
     fpath = p(a.work, f"forms_{a.backend}.{a.config}.{a.dataset}.json")
@@ -254,7 +270,7 @@ def cmd_qualify(a):
         if cls in forms:
             continue
         forms[cls] = tc.qualify_class(eng, cls, ds, classify(eng))
-        json.dump(forms, open(fpath, "w"), indent=1)
+        core.write_json_atomic(fpath, forms)
         print(a.backend, a.config, cls, forms[cls]["outcome"], forms[cls].get("form", ""))
     eng.close()
     shutil.rmtree(run_dir, ignore_errors=True)
@@ -457,6 +473,16 @@ def stub_form(reason):
 
 
 def study_cells(a):
+    """The cells of the study with their forms; every cell of an engine whose load passed its limit carries the over-cap entry (no form: a static row)."""
+    out = []
+    for c, f in _study_cells(a):
+        key = data.BY_SCALE[c["scale"]]
+        cfg = tc.split_workload(c["workload"])[1]
+        out.append((c, core.over_cap_form(a.work, f"{c['backend']}.{cfg}.{key}") or f))
+    return out
+
+
+def _study_cells(a):
     out = []
     only = set(a.only.split(",")) if a.only else None
     configs = a.configs.split(",") if a.configs else data.CONFIGS
@@ -519,7 +545,7 @@ def cmd_plan(a):
     sched = core.build_schedule(
         core.plan_stats(
             analyze.solo_stats(rows),
-            lambda: [core.cell_id(c) for c, _ in study_cells(a)],
+            lambda: [core.cell_id(c) for c, f in study_cells(a) if not f.get("load_over_cap")],
             getattr(a, "peak_fallback_gb", None),
         ),
         **core.calibration_first_kwargs(getattr(a, "calibration_first_gb", None)),
@@ -538,7 +564,7 @@ def cmd_plan(a):
 def parallel_lane(a):
     """(ctx, schedule, cells) of this lane's parallel pass: what `driver.parallel_pass` takes, and what a mixed pass (experiments/mixed_pass.py) merges."""
     sched = read_json(p(a.work, "schedule.json"))
-    cs = [c for c, f in study_cells(a) if not tc.is_check_cell(c)]
+    cs = [c for c, f in study_cells(a) if not f.get("load_over_cap") and not tc.is_check_cell(c)]
     return mkctx(a), sched, cs
 
 
@@ -553,8 +579,9 @@ def cmd_analyze(a):
     ]  # a check cell has solo rows only: no verdict of the parallel pass
     sched = read_json(p(a.work, "schedule.json")) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
     v = analyze.verdicts(rows, sched.get("classes"), sched)
+    v["loads_over_cap"], over_cap_md = core.over_cap_notes(a.work)  # an engine whose load passed its limit shows as over cap, not as missing
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
-    open(p(a.work, "verdicts.md"), "w").write(analyze.table(v))
+    open(p(a.work, "verdicts.md"), "w").write(analyze.table(v) + over_cap_md)
     aa = v["aa"] or {}
     ratio = f", ratio {aa['ratio']:.3f}" if "ratio" in aa else ""
     print("cells", len(v["cells"]), "A/A", aa.get("verdict", "none"), ratio.lstrip(", "))

@@ -199,8 +199,25 @@ def driver_backends(lane):
     return ",".join(b for b in backends(lane).split(",") if b != out)
 
 
-def problems(lane, names):
-    """{engine: [problem, ...]} for the engines of `names` that cannot start in this environment (see `preflight` above)."""
+WHEELS = (
+    "arcadedb",
+    "arcadedb-jvm",
+)  # one import name: an environment holds one of them, the other arm runs in an environment of its own
+
+
+def _installed(name):
+    from importlib import metadata
+
+    try:
+        metadata.version(name)
+        return True
+    except metadata.PackageNotFoundError:
+        return False
+
+
+def problems(lane, names, either_wheel=False):
+    """{engine: [problem, ...]} for the engines of `names` that cannot start in this environment (see `preflight` above). `either_wheel`: an ArcadeDB wheel is not a problem
+    when the other wheel is installed (a list that names both embedded arms, as the key-value default does); `ready` is strict, so a smoke runs only the arm this environment has."""
     import re
     import subprocess
     from importlib import metadata
@@ -222,15 +239,22 @@ def problems(lane, names):
             try:
                 metadata.version(name)
             except metadata.PackageNotFoundError:
+                if either_wheel and name in WHEELS and any(_installed(w) for w in WHEELS):
+                    continue
                 found.append(f"package {name} is not installed")
         image = getattr(cls, "IMAGE", "")
         if image and isinstance(image, str):
             if image not in images:
-                images[image] = (
-                    subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode == 0
-                )
+                try:
+                    images[image] = (
+                        subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode == 0
+                    )
+                except OSError:
+                    images[image] = (
+                        False  # no docker executable: each engine with an image is a problem, the others are still checked
+                    )
             if not images[image]:
-                found.append(f"image {image} is missing")
+                found.append(f"image {image} is missing or docker is not usable")
         if found:
             out[b] = found
     return out
@@ -239,7 +263,7 @@ def problems(lane, names):
 def main(argv):
     if len(argv) == 3 and argv[0] in ("preflight", "ready"):
         names = [n for n in argv[2].split(",") if n]
-        bad = problems(argv[1], names)
+        bad = problems(argv[1], names, either_wheel=argv[0] == "preflight")
         for b, found in bad.items():
             print(f"{argv[1]}/{b}: " + "; ".join(found), file=sys.stderr)
         if argv[0] == "ready":

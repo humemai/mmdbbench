@@ -25,6 +25,7 @@ an engine that stores the corpus in its own best form (a graph, a document) says
 import itertools
 import json
 import os
+import re
 
 import shutil
 import struct
@@ -42,6 +43,7 @@ for p_ in (HERE, TL, DL, GL, os.path.dirname(HERE)):
         sys.path.insert(0, p_)
 
 import cross_model_data as data  # noqa: E402
+from cross_model_effort import EffortMixin, ef_ladder, nprobe_ladder  # noqa: E402
 import table_engines as tl  # noqa: E402
 from document_engine_arangodb import ARANGO_IMAGE, LOAD_BATCH, PASSWORD, SYNTAX_ERRORS, DocArango  # noqa: E402
 from document_engine_surrealdb import IMAGE as SURREAL_IMAGE, DocSurreal  # noqa: E402
@@ -86,6 +88,7 @@ class InjectedFailure(Exception):
 
 
 class CmBase:
+    EFFORT_NA = "exact scan: no vector index, the vector step searches exactly (no search effort to choose)"
     """The SQL of the reference adapters: one text for every SQL engine, written by us from the logical definitions of cross_model_cells.py. A subclass names its placeholder,
     how a vector is passed and scored, and its bulk path (and inherits the table lanes' engine class for `open`, `settings` and the classes)."""
 
@@ -409,9 +412,9 @@ class CmSQLite(CmBase, tl.SQLiteEngine):
 PGVECTOR_IMAGE = "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40"  # 0.8.7-pg19, the image of the vector lane
 
 
-class CmPostgres(CmBase, tl.PostgresEngine):
+class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
     """PostgreSQL 19 with pgvector 1.0.0 in a container pinned by digest (the image of the vector lane), one database, three plain tables and an HNSW index on the vectors at the
-    extension's defaults (`vector_ip_ops`, m 16, ef_construction 64, ef_search 40), through psycopg in autocommit with explicit transactions. The vector step is the documented
+    extension's defaults (`vector_ip_ops`, m 16, ef_construction 64; the search effort `hnsw.ef_search` is chosen per operation by `qualify`, cross_model_effort), through psycopg in autocommit with explicit transactions. The vector step is the documented
     index form, `ORDER BY v <#> q LIMIT 10`, so it is approximate and its recall is measured against the exact top-10; for the filtered cell the documented answer to a filter that
     removes index candidates, `hnsw.iterative_scan = strict_order` (pgvector 0.8), is set on the connection and read back. The class is `synchronous_commit` as a server flag at the
     start of the container (design 6.6), read back with `SHOW`; one container per run on a clone of the loaded volume. The hop is a join on the edge table (the AGE extension is a
@@ -426,6 +429,15 @@ class CmPostgres(CmBase, tl.PostgresEngine):
     VTYPE = "vector(DIM)"
     IP = "-(v.v <#> ?::vector)"
     BULK_PATH = "`COPY FROM STDIN` per table (PostgreSQL's documented bulk-load path), the HNSW and btree indexes created after the load"
+    EFFORT_KNOB = "hnsw.ef_search"
+    EFFORT_OPS = (
+        "CM01",
+        "CM02",
+        "CM03",
+        "CM04",
+    )  # the filtered cell (CM02) searches the index too, with `hnsw.iterative_scan`
+    EFFORT_DEFAULT = 40
+    EFFORT_MAX = 1000  # `HNSW_MAX_EF_SEARCH` (src/hnsw.h; `pg_settings.max_val` of the pinned image)
     MODELS = {
         "vector": "extension (pgvector)",
         "graph": "none (the hop is a join on the edge table)",
@@ -442,7 +454,7 @@ class CmPostgres(CmBase, tl.PostgresEngine):
 
     def index_plan(self):
         return super().index_plan()[:2] + [
-            "vectors: primary key on id and an HNSW index (`vector_ip_ops`, m 16, ef_construction 64, ef_search 40: the extension's defaults)"
+            "vectors: primary key on id and an HNSW index (`vector_ip_ops`, m 16, ef_construction 64: the extension's defaults; the search effort `hnsw.ef_search` is the ladder's choice, default 40 until then)"
         ]
 
     def top_sql(self, filt):
@@ -456,6 +468,15 @@ class CmPostgres(CmBase, tl.PostgresEngine):
 
     def qv(self, q):
         return "[" + ",".join(repr(float(x)) for x in q) + "]"
+
+    def effort_ladder(self):
+        return ef_ladder(self.EFFORT_DEFAULT, cap=self.EFFORT_MAX)
+
+    def _apply_effort(self, v):
+        self.cx.execute(f"SET hnsw.ef_search = {int(v)}")
+
+    def _read_effort(self):
+        return int(self.cx.execute("SHOW hnsw.ef_search").fetchone()[0])
 
     def _flags(self):
         return ("-c", f"synchronous_commit={self.CLASS_SETTINGS[self.durability]['synchronous_commit']}")
@@ -655,10 +676,18 @@ class CmPostgres(CmBase, tl.PostgresEngine):
             **super().settings(),
             "hnsw.iterative_scan": self.cx.execute("SHOW hnsw.iterative_scan").fetchone()[0],
             "hnsw.ef_search": self.cx.execute("SHOW hnsw.ef_search").fetchone()[0],
+            "hnsw.max_scan_tuples": self.cx.execute("SHOW hnsw.max_scan_tuples").fetchone()[
+                0
+            ],  # the iterative scan's visit limit, left at its default and read back
         }
 
     def expected_settings(self):
-        return {**super().expected_settings(), "hnsw.iterative_scan": "strict_order", "hnsw.ef_search": "40"}
+        return {
+            **super().expected_settings(),
+            "hnsw.iterative_scan": "strict_order",
+            "hnsw.ef_search": str(self.effort if self.effort is not None else self.EFFORT_DEFAULT),
+            "hnsw.max_scan_tuples": "20000",
+        }
 
     def many(self, sql, rows):
         with self.cx.cursor() as cur:
@@ -668,7 +697,7 @@ class CmPostgres(CmBase, tl.PostgresEngine):
 # ---------------------------------------------------------------- ArangoDB (a container)
 
 
-class CmArango(DocArango):
+class CmArango(EffortMixin, DocArango):
     """ArangoDB 3.12.15 served (the image of the document lanes, by digest), `python-arango` over HTTP. The corpus in its own best form: a document collection `records` (the case
     as a document, its vector in the attribute `embedding`, so the record and its vector are one write) and an edge collection `edges` (`_from`, `_to`). The vector step is the
     documented index form, `APPROX_NEAR_L2` over the vector index (FAISS IVF, `--vector-index true`, built after the load, `nLists` and `defaultNProbe` as the other lanes' ArangoDB arms
@@ -683,9 +712,31 @@ class CmArango(DocArango):
     KIND_OF = {"cm07_update_only": "glue"}
     FORMS = {"CM07": ["cm07", "cm07_update_only"]}
     DBNAME = "crossmodel"
-    TOP = "FOR d IN records LET s = APPROX_NEAR_L2(d.embedding, @q) SORT s LIMIT 10"
     FIELDS = "[d.id, d.title, d.year, d.court, d.cites]"
     dim = 0
+    EFFORT_KNOB = "nProbe"
+    EFFORT_OPS = ("CM01", "CM03", "CM04")  # CM02 is the exact form
+
+    @property
+    def TOP(self):
+        opt = f", {{nProbe: {int(self.effort)}}}" if self.effort is not None else ""
+        return f"FOR d IN records LET s = APPROX_NEAR_L2(d.embedding, @q{opt}) SORT s LIMIT 10"
+
+    def _ivf(self):
+        """(defaultNProbe, nLists) of the vector index as the server holds them."""
+        for ix in self.col.indexes():
+            if ix.get("type") == "vector":
+                p = ix.get("params") or ix
+                return int(p["defaultNProbe"]), int(p["nLists"])
+        raise RuntimeError("the vector index is not on records")
+
+    def effort_ladder(self):
+        return nprobe_ladder(*self._ivf())
+
+    def _read_effort(self):
+        return int(
+            re.search(r"nProbe: (\d+)", self.TOP).group(1)
+        )  # a per-query option: the value in the statement the cells send
 
     def _connect(self):
         self.db = self.client.db(self.DBNAME, username="root", password=PASSWORD, verify=True)
@@ -1039,7 +1090,7 @@ class CmArango(DocArango):
         return getattr(exc, "error_code", None) in SYNTAX_ERRORS
 
 
-class CmSurreal(DocSurreal):
+class CmSurreal(EffortMixin, DocSurreal):
     """SurrealDB served (the image of the document lanes, by digest), the vendor's Python SDK over the WebSocket RPC. The corpus in its own best form: a table `records` (the case id
     is the record id and also the field `cid`, the vector is the field `embedding` of the same record, so the record and its vector are one write) and the relation table `cites`
     (`RELATE records:a->cites->records:b`, the engine's graph edge). The vector step is the documented HNSW index (`DEFINE INDEX ... HNSW DIMENSION d DIST COSINE`, defined before
@@ -1056,7 +1107,10 @@ class CmSurreal(DocSurreal):
     KIND_OF = {"cm07_update_only": "glue"}
     FORMS = {"CM07": ["cm07", "cm07_update_only"]}
     BULK_PATH = "`INSERT INTO records $docs RETURN NONE` and `INSERT RELATION INTO cites $edges` over the WebSocket RPC, batches of 1,000; the HNSW index is defined before the load (the engine's own order) and awaited"
-    EF = 40
+    EF = 40  # the engine-neutral default until `qualify` chooses; the instance value is the ladder's choice
+    EFFORT_KNOB = "KNN effort (the second number of <|k,ef|>)"
+    EFFORT_OPS = ("CM01", "CM03", "CM04")  # CM02 is the exact form
+    EFFORT_DEFAULT = 40
     FIELDS = "cid, title, year, court, cites"
     dim = 0
 
@@ -1177,6 +1231,17 @@ class CmSurreal(DocSurreal):
     # -- reads
     def _top(self):
         return f"SELECT {self.FIELDS}, vector::distance::knn() AS d FROM records WHERE embedding <|10,{self.EF}|> $q ORDER BY d"
+
+    def effort_ladder(self):
+        return ef_ladder(self.EFFORT_DEFAULT)
+
+    def _apply_effort(self, v):
+        self.EF = int(v)
+
+    def _read_effort(self):
+        return int(
+            re.search(r"<\|10,(\d+)\|>", self._top()).group(1)
+        )  # a per-query option: the value in the statement the cells send
 
     def cm01(self, b):
         rows = [
@@ -1408,7 +1473,7 @@ class Lazy:
         return out
 
 
-class CmArcadeMixin:
+class CmArcadeMixin(EffortMixin):
     """ArcadeDB in the cross-model lane, on the classes of the graph lanes (`graph_engine_arcadedb`: the package or the pinned container, the bulk graph loader, `txWalFlush`).
     The corpus in the engine's own graph model: a vertex type `Paper` (the case id as `id`, the attributes and the vector as the property `embedding`, so the record and its vector
     are one write) and the edge type `CITES`. The vector step is the documented index form: `CREATE INDEX ON Paper (embedding) LSM_VECTOR METADATA {dimensions, similarity:
@@ -1423,9 +1488,30 @@ class CmArcadeMixin:
     KIND_OF = {"cm04": "glue"}
     FORMS = {}
     FIELDS = "id, title, year, court, cites"
-    TOP = "(SELECT expand(vectorNeighbors('Paper[embedding]', :q, 10)))"
-    SEEDS = f"Paper WHERE id IN (SELECT id FROM {TOP})"
     dim = 0
+    EFFORT_KNOB = "efSearch (the option map of vectorNeighbors)"
+    EFFORT_OPS = ("CM01", "CM03", "CM04")  # CM02 is the exact form
+
+    def _vn(self):
+        opt = f", {{efSearch: {int(self.effort)}}}" if self.effort is not None else ""
+        return f"vectorNeighbors('Paper[embedding]', :q, 10{opt})"
+
+    @property
+    def TOP(self):
+        return f"(SELECT expand({self._vn()}))"
+
+    @property
+    def SEEDS(self):
+        return f"Paper WHERE id IN (SELECT id FROM {self.TOP})"
+
+    def effort_ladder(self):
+        return ef_ladder()
+
+    def _read_effort(self):
+        return int(
+            re.search(r"efSearch: (\d+)", self._vn()).group(1)
+        )  # a per-query option: the value in the statement the cells send
+
     BULK_PATH = ""
     INDEXES = [
         "Paper: UNIQUE on id, NOTUNIQUE on year (the CM02 filter and the CM04 filter)",
@@ -1537,7 +1623,7 @@ class CmArcadeMixin:
 
     def cm07(self, b):
         r = self.sqlscript(
-            "BEGIN;\nLET $top = SELECT expand(vectorNeighbors('Paper[embedding]', :q, 10));\n"
+            "BEGIN;\nLET $top = SELECT expand(" + self._vn() + ");\n"
             "UPDATE Paper SET views = views + 1 WHERE id IN (SELECT id FROM $top) OR id IN (SELECT id FROM (SELECT expand(out('CITES')) FROM Paper WHERE id IN (SELECT id FROM $top)));\n"
             "COMMIT;\nSELECT id FROM $top;",
             self._q(b),
@@ -2060,6 +2146,8 @@ class CmNeo4j(CmBoltMixin, gb.GraphNeo4j):
     one cell (design 6.6); `SHOW SETTINGS` is read back onto the row. Writes in an explicit transaction; the procedure runs inside it in CM07 (tested in the smoke job)."""
 
     TOP = "CALL db.index.vector.queryNodes('paper_emb', 10, $q) YIELD node, score"
+    EFFORT_NA = "approximate, and the documented procedure `db.index.vector.queryNodes(index, k, vector)` takes no effort setting; recall is checked against the floor only"
+    EFFORT_EXACT = False
     RANK = "score DESC"
     BULK_PATH = (
         "`UNWIND $rows` batches of 1,000 over Bolt (the engine's client bulk path) after the unique constraint on `id` and the index on `year`; the vector index is created after "

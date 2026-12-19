@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import shutil
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -290,6 +291,33 @@ e.close()
 """
 
 
+# An in-process engine reads each class back in a process of its own: ArcadeDB's `txWalFlush` is an argument of the JVM (or of the native isolate), which starts once per process,
+# so a second class opened in the same process keeps the setting of the first. The table and time series lanes do the same.
+READBACK_CHILD = """
+import json, sys
+sys.path[:0] = {paths!r}
+import text_search_engines as te
+e = te.ENGINES[{backend!r}](cpus="0", mem_gb=1, durability={cls!r}, config="aligned", dataset="nq")
+e.fresh = True
+e.open(None, {run_dir!r}, True)
+ok, bad = e.settings_ok()
+fields = e.durability_fields()
+e.close()
+print("READBACK" + json.dumps({{"ok": ok, "bad": bad, "fields": fields}}, default=str))
+"""
+
+
+def readback_in_child(backend, cls, run_dir):
+    """(settings ok, differing settings, row fields) of a fresh store opened at `cls` in a new process. A child that fails ends the step: no read-back is never a pass."""
+    code = READBACK_CHILD.format(paths=[HERE, TL, EXP], backend=backend, cls=cls, run_dir=run_dir)
+    r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
+    lines = [x for x in r.stdout.splitlines() if "READBACK{" in x]
+    if r.returncode or not lines:
+        raise RuntimeError(f"the read-back of {backend} at {cls} failed: {r.stderr[-400:]}")
+    d = json.loads(lines[-1].split("READBACK", 1)[1])
+    return d["ok"], d["bad"], d["fields"]
+
+
 def cmd_durability(a):
     """Per class: the setting read back from the running engine, and the durability calls per commit counted under a tracer (design 3.0). Untimed."""
     why = ENGINES[a.backend].unavailable_reason()
@@ -300,24 +328,27 @@ def cmd_durability(a):
     classes = [bc.BOUNDED] + ([bc.STRICT] if bc.has_check_cell(data.ENGINE_DESIGN_ROW.get(a.backend)) else [])
     for cls in classes:
         run_dir = p(a.work, "run", f"dur-{a.backend}-{cls}")
-        eng = make_engine(a.backend, a, cls)
-        eng.fresh = True
-        try:
-            eng.open(
-                None, run_dir, True
-            )  # inside the try: an open that fails after its server started (the class step) still stops it
-            ok, bad = eng.settings_ok()
-            fields = eng.durability_fields()
-            counted = None
-            if hasattr(eng, "server_sync_count"):  # a served engine that exposes its own counter
-                counted = eng.server_sync_count(
-                    [
-                        {"id": "w%d" % i, "share": 0, "title": "t", "text": "w%d" % i, "marker": "w%d" % i}
-                        for i in range(a.commits)
-                    ]
-                )
-        finally:
-            eng.close()  # a probe that raises (the statement timeout) still stops the server it started; its run directory stays as evidence
+        counted = None
+        if ENGINES[a.backend].klass != "served":
+            ok, bad, fields = readback_in_child(a.backend, cls, run_dir)
+        else:
+            eng = make_engine(a.backend, a, cls)
+            eng.fresh = True
+            try:
+                eng.open(
+                    None, run_dir, True
+                )  # inside the try: an open that fails after its server started (the class step) still stops it
+                ok, bad = eng.settings_ok()
+                fields = eng.durability_fields()
+                if hasattr(eng, "server_sync_count"):  # a served engine that exposes its own counter
+                    counted = eng.server_sync_count(
+                        [
+                            {"id": "w%d" % i, "share": 0, "title": "t", "text": "w%d" % i, "marker": "w%d" % i}
+                            for i in range(a.commits)
+                        ]
+                    )
+            finally:
+                eng.close()  # a probe that raises (the statement timeout) still stops the server it started; its run directory stays as evidence
         shutil.rmtree(run_dir, ignore_errors=True)
         if counted is not None:
             pass

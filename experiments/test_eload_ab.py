@@ -7,6 +7,8 @@ import subprocess
 import sys
 import time
 
+import pytest
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "eload_ab"))
 import eab  # noqa: E402
@@ -145,14 +147,10 @@ def test_cell_over_its_time_limit_is_killed_and_the_run_exits_7(tmp_path):
     samples.write_text('{"pkg_c":40,"t":%s,"throttle_ms":0}\n' % time.time())
     rows = tmp_path / "rows.jsonl"
     rows.write_text("")
-    cpu = (
-        sorted(eab.cpulist(open("/sys/devices/cpu_core/cpus").read()))[:1]
-        if os.path.exists("/sys/devices/cpu_core/cpus")
-        else [0]
-    )
-    other = [c for c in range(os.cpu_count()) if c not in cpu][:1]
-    if not other:
-        return
+    mine = sorted(os.sched_getaffinity(0))
+    if len(mine) < 2:
+        pytest.skip("needs two cpus this process may use")
+    cpu, other = [mine[0]], [mine[1]]
     argv = [
         "run", "--arm", "A", "--cell", "t:t:t", "--out", str(tmp_path / "rec.jsonl"), "--samples", str(samples), "--pcpus", str(cpu[0]),
         "--ecpus", str(other[0]), "--rows", str(rows), "--backend", "b", "--workload", "w", "--cool-max-c", "200", "--cell-timeout-s", "2",

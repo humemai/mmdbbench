@@ -259,7 +259,7 @@ def cmd_run(a):
     t_start = time.time()
     st0 = proc_stat()
     snaps = [(t_start, st0)]
-    temps, foreign = [], []
+    temps, foreign, intervals = [], [], []
     tab0 = prev_tab = proc_table()
     prev_t = t_start
     timed_out = False
@@ -277,6 +277,7 @@ def cmd_run(a):
         foreign.append(
             foreign_cores(prev_tab, tab, descendants(proc.pid, tab), pc, hz, now - prev_t, me=os.getpid(), sid=proc.pid)
         )
+        intervals.append(now - prev_t)
         prev_tab, prev_t = tab, now
         snaps.append((now, proc_stat()))
         t = pkg_temp()
@@ -294,8 +295,13 @@ def cmd_run(a):
     st1 = proc_stat()
     t_end = time.time()
     snaps.append((t_end, st1))
-    # the whole cell in one reading (a cell of two seconds has one or two one-second readings): the cell's own processes are the session of the cell command
-    foreign_mean = foreign_cores(tab0, proc_table(), {proc.pid}, pc, hz, t_end - t_start, me=os.getpid(), sid=proc.pid)
+    # two readings, the larger counts: the whole cell in one reading (a cell of two seconds has one or two one-second readings; the cell's own processes are the session
+    # of the cell command), and the time-weighted mean of the one-second readings including the last one (they see an outside process that ended before the cell did)
+    tab_end = proc_table()
+    foreign.append(foreign_cores(prev_tab, tab_end, {proc.pid}, pc, hz, t_end - prev_t, me=os.getpid(), sid=proc.pid))
+    intervals.append(t_end - prev_t)
+    whole = foreign_cores(tab0, tab_end, {proc.pid}, pc, hz, t_end - t_start, me=os.getpid(), sid=proc.pid)
+    foreign_mean = max(whole, sum(f * d for f, d in zip(foreign, intervals)) / max(sum(intervals), 1e-6))
     load_alive = load is not None and load.poll() is None
     stop_load()
     t_last = pkg_temp()

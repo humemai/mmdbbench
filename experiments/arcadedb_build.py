@@ -38,6 +38,9 @@ FORMS = ("embedded", "server")
 DB_FOLDER = (
     "/home/arcadedb/databases"  # the database folder of both images (the native image runs as the same user, 1000)
 )
+# the server's limit on one HTTP request body, for the classes that bulk-load through `POST /api/v1/batch` in one streamed request (CAMPAIGN section 7 row 75):
+# the server's default is 100 MiB and the LDBC SF1 graph is larger. The same value as `runner.HTTP_BODY_MAX_OPT` (test_arcadedb_build.py holds them equal); it never binds.
+HTTP_BODY_MAX_OPT = f"-Darcadedb.server.httpBodyContentMaxSize={64 << 30}"
 ENV = "ARCADEDB_BUILD"  # the build a selection by build reads (`builds_selected`); a class does not read it, it has its own BUILD
 
 # lane -> (form, build) -> the engine name; None: no class yet (a lane lists it as `cannot express`, never skips it)

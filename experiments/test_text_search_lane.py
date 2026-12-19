@@ -1725,14 +1725,14 @@ def test_humemdb_text_class_uses_the_public_api_and_fts5_forms():
         e._match({"op": "phrase", "terms": ["a", "b"]}) == '"a b"'
         and e._match({"op": "prefix", "terms": ["abc"]}) == '"abc" *'
     )
-    text, params = e._call({"op": "or", "terms": ["a"], "filter": {"share_lt": 10}})
+    text, params = v._call({"op": "or", "terms": ["a"], "filter": {"share_lt": 10}})
     assert text == "CALL db.index.fulltext.queryNodes('ft', $q) YIELD node, score WHERE node.share < $s" and params == {
         "q": '"a"',
         "s": 10,
     }
-    # the aligned configuration writes the lane's tokens with non-ASCII characters encoded, and queries carry the same encoding
-    row = e.prepare_rows([("d1", 7, "T", "Caf\u00e9 au lait")], "")[0]
-    assert row[3] == "t cafqze9zq au lait" and e._match({"op": "or", "terms": ["caf\u00e9"]}) == '"cafqze9zq"'
+    # the aligned configuration is the SQLite arm's FTS5 table: one `contents` column, no client-side encoding, the same query text
+    assert e.prepare_rows([("d1", 7, "T", "Caf\u00e9 au lait")], "")[0] == ("d1", 7, "T\nCaf\u00e9 au lait")
+    assert e._match({"op": "or", "terms": ["caf\u00e9"]}) == '"caf\u00e9"'
     assert (
         v.prepare_rows([("d1", 7, "T", "x")], "")[0] == ("d1", 7, "T", "x")
         and v._match({"op": "or", "terms": ["caf\u00e9"]}) == '"caf\u00e9"'
@@ -1740,6 +1740,91 @@ def test_humemdb_text_class_uses_the_public_api_and_fts5_forms():
     with pytest.raises(NotImplementedError, match="k1 1.2 and b 0.75 are fixed"):
         e.cap_bm25_params()
     assert "unicode61" in e.ANALYZER["aligned"]["analyzer"] and "fixed" in e.ANALYZER["aligned"]["bm25"]
+    assert e.ANALYZER["aligned"]["index"] == te.TextSQLite.ANALYZER["aligned"]["index"]
+    assert (
+        "porter unicode61" in v.ANALYZER["vendor"]["analyzer"] and "no stemming" not in v.ANALYZER["vendor"]["analyzer"]
+    )
+
+
+_INFLECTED = [
+    ("d1", 1, "Running", "He runs and is running with the run club"),
+    ("d2", 5, "Cafe", "A caf\u00e9 near the run"),
+    ("d3", 9, "Plain cafe", "the cafe_x runner ran"),
+    ("d4", 2, "", "Run to the cafe"),
+    ("d5", 7, "Prefix", "runway runs; runtime"),
+]
+_FORMS = [
+    {"op": "or", "terms": ["run", "cafe"], "k": 10},
+    {"op": "and", "terms": ["run", "cafe"], "k": 10},
+    {"op": "phrase", "terms": ["the", "run"], "k": 10},
+    {"op": "prefix", "terms": ["run"], "k": 10},
+    {"op": "count", "terms": ["running"], "k": 10},
+    {"op": "or", "terms": ["run", "caf\u00e9"], "k": 10, "filter": {"share_lt": 6}},
+]
+
+
+def _text_engines(tmp_path, cls, **kw):
+    e = cls(config="aligned", **kw)
+    e.fresh = True
+    e.open("", str(tmp_path / cls.name), True)
+    e.ingest_rows(e.prepare_rows(_INFLECTED, ""), "")
+    return e
+
+
+def _answers(e):
+    out = []
+    for b in _FORMS:
+        r = getattr(e, "q_" + ("filtered" if b.get("filter") else b["op"]))(b)
+        out.append((r["ids"], e.count_hits(b), sorted(e.match_all(b))))
+    return out
+
+
+def test_humemdb_aligned_text_equals_the_sqlite_arm_without_stemming(tmp_path):
+    pytest.importorskip("humemdb")
+    pytest.importorskip("sqlean")
+    h, q = _text_engines(tmp_path, te.ENGINES["humemdb"]), _text_engines(tmp_path, te.TextSQLite)
+    try:
+        got = _answers(h)
+        assert got == _answers(q)
+        assert h.count() == q.count() == 5 and h.digest() == q.digest()
+        # no stemming: `run` does not match `running`, `runs` or `ran`; no folding: `caf\u00e9` does not match `cafe`
+        assert h.match_all({"op": "or", "terms": ["run"]}) and sorted(h.match_all({"op": "or", "terms": ["run"]})) == [
+            "d1",
+            "d2",
+            "d4",
+        ]
+        assert h.match_all({"op": "or", "terms": ["caf\u00e9"]}) == ["d2"]
+        # after an insert, an update and a delete (one statement, one commit each, as in the writes lane)
+        new = {"id": "d6", "share": 3, "title": "Run", "text": "running cafe"}
+        for e in (h, q):
+            e.insert_one(new)
+            e.insert_batch([{"id": "d7", "share": 4, "title": "", "text": "run run"}])
+        t = "fts"
+        for e in (h, q):
+            e.cx.execute(f"UPDATE {t} SET contents = ? WHERE id = ?", ("only running here", "d4"))
+            e.cx.execute(f"DELETE FROM {t} WHERE id = ?", ("d1",))
+        assert _answers(h) == _answers(q) and h.count() == q.count() == 6 and h.digest() == q.digest()
+        assert "d1" not in h.match_all({"op": "or", "terms": ["run"]})
+        assert h.match_all({"op": "or", "terms": ["running"]}) == ["d4", "d6"] or sorted(
+            h.match_all({"op": "or", "terms": ["running"]})
+        ) == ["d4", "d6"]
+        assert h.index_plan() == q.index_plan()
+    finally:
+        h.close()
+        q.close()
+
+
+def test_humemdb_vendor_text_stems_as_documented(tmp_path):
+    pytest.importorskip("humemdb")
+    e = te.ENGINES["humemdb"](config="vendor")
+    e.fresh = True
+    e.open("", str(tmp_path / "v"), True)
+    try:
+        e.ingest_rows(e.prepare_rows(_INFLECTED, ""), "")
+        # `standard` is FTS5 `porter unicode61` since HumemDB 0.4.0: `run` finds `running`, `runs`; `ran` stays apart
+        assert set(e.match_all({"op": "or", "terms": ["run"]})) >= {"d1", "d2", "d4", "d5"}
+    finally:
+        e.close()
 
 
 def test_neo4j_is_a_served_class_flagged_stricter_and_builds_lucene_queries():

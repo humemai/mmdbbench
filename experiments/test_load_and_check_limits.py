@@ -77,7 +77,9 @@ def test_a_load_past_its_limit_leaves_no_store_and_one_record(tmp_path):
     assert rec["outcome"] == "over cap" and rec["cap_s"] == 1 and "cap of 1 s" in rec["error"]
     assert [f for f in os.listdir(tmp_path) if f.startswith("load_")] == ["load_over_cap_e.json"]
     form = core.over_cap_form(str(tmp_path), "e")
-    assert form["outcome"] == "over cap" and "form" not in form and "method" not in form  # a lane writes a static row from it
+    assert (
+        form["outcome"] == "over cap" and "form" not in form and "method" not in form
+    )  # a lane writes a static row from it
 
 
 def test_a_load_inside_its_limit_has_no_record_and_a_stale_one_goes(tmp_path):
@@ -109,7 +111,12 @@ def test_an_engine_with_a_load_over_cap_is_over_cap_in_the_study_cells_and_the_a
 
     core.write_json_atomic(
         core.load_over_cap_path(str(tmp_path), "sqlite"),
-        {"name": "sqlite", "outcome": "over cap", "cap_s": 3600, "error": "the load with its index build passed the cap of 3600 s; the run was stopped"},
+        {
+            "name": "sqlite",
+            "outcome": "over cap",
+            "cap_s": 3600,
+            "error": "the load with its index build passed the cap of 3600 s; the run was stopped",
+        },
     )
     a = types.SimpleNamespace(work=str(tmp_path), backends="sqlite", only=None)
     cs = document_cli.study_cells(a)
@@ -123,6 +130,12 @@ def test_an_engine_with_a_load_over_cap_is_over_cap_in_the_study_cells_and_the_a
     assert "sqlite: over cap" in open(tmp_path / "verdicts.md").read()
     import table_driver
 
-    table_driver.static_rows({"work": str(tmp_path), "run_name": "t"}, cs)  # what `solo` writes for them: one row per cell, never a missing one
+    table_driver.static_rows(
+        {"work": str(tmp_path), "run_name": "t"}, cs
+    )  # what `solo` writes for them: one row per cell, never a missing one
     rows = core.read_rows(str(tmp_path / "rows.jsonl"))
-    assert len(rows) == len(cs) and {r["outcome"] for r in rows} == {"over cap"} and {r["backend"] for r in rows} == {"sqlite"}
+    assert (
+        len(rows) == len(cs)
+        and {r["outcome"] for r in rows} == {"over cap"}
+        and {r["backend"] for r in rows} == {"sqlite"}
+    )

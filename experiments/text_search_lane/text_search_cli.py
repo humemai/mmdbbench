@@ -205,7 +205,9 @@ def cmd_prepare(a):
 def cmd_load(a):
     """One load with its index build, under the limit of 1 h at the small size (`core.load_supervised`), enforced from outside the process that loads."""
     name = f"{a.backend}.{a.config}.{a.dataset}"
-    return core.load_supervised(a.work, name, store_of(a.work, a.dataset, a.backend, a.config), "beir_nq_small", lambda: _load_body(a))
+    return core.load_supervised(
+        a.work, name, store_of(a.work, a.dataset, a.backend, a.config), "beir_nq_small", lambda: _load_body(a)
+    )
 
 
 def _load_body(a):
@@ -251,7 +253,13 @@ def cmd_qualify(a):
     if core.load_over_cap(a.work, name):
         print(name, "load over cap: no queries to check")
         return 0
-    return core.qualify_supervised(a.work, name, p(a.work, f"forms_{a.backend}.{a.config}.{a.dataset}.json"), lambda: _qualify_body(a), label=f"{a.backend} {a.config} {a.dataset}")
+    return core.qualify_supervised(
+        a.work,
+        name,
+        p(a.work, f"forms_{a.backend}.{a.config}.{a.dataset}.json"),
+        lambda: _qualify_body(a),
+        label=f"{a.backend} {a.config} {a.dataset}",
+    )
 
 
 def _qualify_body(a):
@@ -579,7 +587,9 @@ def cmd_analyze(a):
     ]  # a check cell has solo rows only: no verdict of the parallel pass
     sched = read_json(p(a.work, "schedule.json")) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
     v = analyze.verdicts(rows, sched.get("classes"), sched)
-    v["loads_over_cap"], over_cap_md = core.over_cap_notes(a.work)  # an engine whose load passed its limit shows as over cap, not as missing
+    v["loads_over_cap"], over_cap_md = core.over_cap_notes(
+        a.work
+    )  # an engine whose load passed its limit shows as over cap, not as missing
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
     open(p(a.work, "verdicts.md"), "w").write(analyze.table(v) + over_cap_md)
     aa = v["aa"] or {}

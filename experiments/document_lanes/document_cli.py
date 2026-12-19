@@ -151,7 +151,9 @@ def cmd_qualify(a):
     if core.load_over_cap(a.work, name):
         print(name, "load over cap: no queries to check")
         return 0
-    return core.qualify_supervised(a.work, name, p(a.work, f"forms_{a.backend}.json"), lambda: _qualify_body(a), label=a.backend)
+    return core.qualify_supervised(
+        a.work, name, p(a.work, f"forms_{a.backend}.json"), lambda: _qualify_body(a), label=a.backend
+    )
 
 
 def _qualify_body(a):
@@ -352,7 +354,9 @@ def cmd_analyze(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     sched = read_json(p(a.work, "schedule.json")) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
     v = analyze.verdicts(rows, sched.get("classes"), sched)
-    v["loads_over_cap"], over_cap_md = core.over_cap_notes(a.work)  # an engine whose load passed its limit shows as over cap, not as missing
+    v["loads_over_cap"], over_cap_md = core.over_cap_notes(
+        a.work
+    )  # an engine whose load passed its limit shows as over cap, not as missing
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
     open(p(a.work, "verdicts.md"), "w").write(analyze.table(v) + over_cap_md)
     aa = v["aa"] or {}

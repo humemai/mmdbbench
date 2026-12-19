@@ -126,7 +126,12 @@ CAP_FILES = ("", ".extra", ".partial")  # what the supervisor of a slot leaves i
 LOAD_CAP_S_BY_SIZE = {
     "small": 3600
 }  # one load with its index build, in seconds, equal for every engine (decided 2026-12-19; text search had it since 2026-12-07). A size that is not in the table has no limit.
-RESOURCE_ATTRS = ("cname", "run_vol", "golden_vol", "volume")  # what an engine object calls its server container and its volumes
+RESOURCE_ATTRS = (
+    "cname",
+    "run_vol",
+    "golden_vol",
+    "volume",
+)  # what an engine object calls its server container and its volumes
 
 
 def size_of_scale(scale):
@@ -250,7 +255,9 @@ def _kill_group(child):
     import signal
 
     try:
-        os.killpg(child.pid, signal.SIGKILL)  # the child made itself the leader of a group; before it did, the pid alone is what there is
+        os.killpg(
+            child.pid, signal.SIGKILL
+        )  # the child made itself the leader of a group; before it did, the pid alone is what there is
     except (ProcessLookupError, PermissionError):
         child.kill()
     child.kill()

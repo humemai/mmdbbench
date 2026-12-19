@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # Do loaded E-cores change what the P-core timed cells measure? (humemai/mmdbbench#742; registration PREREG.md, read it first.)
 # Six cells of the mixed pass, one per modality, each run ABBA: A = on the P cores with the E cores idle, B = the same cell with the E cores running an untimed job
-# (a from-scratch release build of humemdb, niced, pinned to the E cores). Core sets come from /sys/devices/cpu_core/cpus and /sys/devices/cpu_atom/cpus.
+# (LOAD_LOOPS staggered from-scratch release builds of humemdb, niced, in one memory scope, pinned to the E cores). Core sets come from /sys/devices/cpu_core/cpus and /sys/devices/cpu_atom/cpus.
+# The solo command has the same flags in both arms and in the smoke, `--allow-foreign` included: the E-core load is outside CPU for the harness by design, so the harness's own foreign-CPU
+# rule is off and the kit's block checks decide validity instead (valid scored row, start temperature spread, cell inside its time limit, E cores busy in B and idle in A, no outside load on the P cores).
 # One Tower claim per label OUT=<label>:
 #   build   untimed   clone the harness at HARNESS_SHA and humemdb at LOAD_SHA, warm the cargo cache, link the six lanes' stores from the mixed pass folder (read only), check inputs
-#   smoke   untimed   the whole `ab` on stand-in data at the smallest scale (2 P + 2 E cores, one ABBA of each cell); asserts scored rows in every cell and writes nothing a result reads
-#   ab      TIMED     the study: ABBA of the six cells, start temperatures within START_TOL_C, a block that is not valid runs again (MAX_ATTEMPTS); writes results/ab/verdict.md
-# Claim: ab needs the whole host (cpu all) because it pins to both core types itself; est about 4 h. build and smoke: 4 cpus, 16 GB, est 0.5 h.
+#   smoke   untimed   the whole `ab` on stand-in data at the smallest scale (2 P + 2 E cores, one ABBA of each cell), with the flags, the rules and the checks of `ab`; asserts scored rows in every cell and writes nothing a result reads
+#                     (differences from ab: data size, memory cap of the cell 2 GB and no cgroup scope per run, two cores of each type, the stand-in data of the table lane on DuckDB; the pass bars of the verdict are not enforced on stand-in data, the validity rules are)
+#   ab      TIMED     the study: ABBA of the six cells, start temperatures within START_TOL_C, a block that is not valid for a temperature reason runs again (MAX_ATTEMPTS); writes results/ab/verdict.md
+#                     A block that is not valid for a reason that repeats (load under the limit, the harness refuses a run, outside CPU on the P cores) in the first cell stops the claim at once (exit 3).
+# Claim: ab needs the whole host (cpu all) because it pins to both core types itself; est about 3 h. build and smoke: 4 cpus, 16 GB, est 0.5 h.
 # Heat: the throttle counter is read from $HUMEMOPS_RUN_SAMPLES (live file of the Worker); a timed claim without it stops at once with exit 2.
-# Exit: 0 PASS, 1 a step failed or the verdict is "stay idle", 2 usage, SHA256SUMS differ, no samples file, 3 no valid block after MAX_ATTEMPTS, 4 precondition, 5 not allowed on all cores.
+# Exit: 0 PASS, 1 a step failed or the verdict is "stay idle", 2 usage, SHA256SUMS differ, no samples file, 3 no valid block (after MAX_ATTEMPTS, or at once for a reason that repeats in the first cell), 4 precondition, 5 not allowed on all cores,
+# 6 the E-core load never reached LOAD_WARM_MIN, 7 a cell run hit CELL_TIMEOUT_S.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "$HERE"
@@ -103,16 +108,25 @@ build_lane() { # build_lane <line>
     lane_dirs "$C_LANE"
     [ -d "$SRC_WORK" ] && [ -d "$SRC_DATA" ] || { echo "MISSING: $C_LANE work $SRC_WORK or data $SRC_DATA"; MISS=1; return 0; }
     local store="$SRC_WORK/store/$C_BACKEND" forms="$SRC_WORK/forms_$C_BACKEND.json"
-    # the text lane keeps one store and one form file per data set and configuration (store_of in text_search_cli.py); its cell of config.env runs nq, aligned
-    [ "$C_LANE" = text ] && { store="$SRC_WORK/store/nq/$C_BACKEND.aligned"; forms="$SRC_WORK/forms_$C_BACKEND.aligned.nq.json"; }
+    # the text lane keeps one store and one form file per data set and configuration (store_of in text_search_cli.py); its cell of config.env runs cohere, aligned
+    if [ "$C_LANE" = text ]; then
+        local ds
+        ds="$(sed -n 's/.*--datasets \([a-z]*\).*/\1/p' <<< "$C_EXTRA")"
+        store="$SRC_WORK/store/$ds/$C_BACKEND.aligned"; forms="$SRC_WORK/forms_$C_BACKEND.aligned.$ds.json"
+    fi
     [ -e "$store" ] && [ -e "$forms" ] || { echo "MISSING: store or forms of $C_BACKEND in $SRC_WORK"; MISS=1; return 0; }
     echo "lane $C_LANE: $C_BACKEND $C_WORKLOAD, work $SRC_WORK ($(du -shL "$store" 2> /dev/null | cut -f1))"
 }
 # --- the load: the untimed job of arm B ---
-load_cmd() {
-    local src tgt
-    src="$(load_src)"; tgt="$AB_ROOT/load-target"
-    printf 'cd %q && while :; do rm -rf %q; CARGO_TARGET_DIR=%q cargo build --release --locked -j %s; done' "$src" "$tgt" "$tgt" "$NE"
+load_cmd() { # LOAD_LOOPS builds, each from scratch in its own target folder, started LOAD_STAGGER_S apart, in one scope capped at MEM_GB_LOAD
+    local src inner i
+    src="$(load_src)"
+    inner=""
+    for i in $(seq 1 "$LOAD_LOOPS"); do
+        inner+="( sleep $(((i - 1) * LOAD_STAGGER_S)); while :; do rm -rf $(printf '%q' "$AB_ROOT/load-target-$i"); CARGO_TARGET_DIR=$(printf '%q' "$AB_ROOT/load-target-$i") cargo build --release --locked --offline -j $NE || sleep 5; done ) & "
+    done
+    inner+="wait"
+    printf 'cd %q && if command -v systemd-run > /dev/null; then exec systemd-run --user --scope -q -p MemoryMax=%sG -- bash -c %q; else exec bash -c %q; fi' "$src" "$MEM_GB_LOAD" "$inner" "$inner"
 }
 samples_file() {
     if [ "$SMOKE" = 1 ] && [ -z "${HUMEMOPS_RUN_SAMPLES:-}" ]; then # no Worker on a laptop smoke: a stand-in emitter with the Worker's keys (pkg_c, throttle_ms), never in a timed claim
@@ -134,12 +148,16 @@ ab_cell() { # ab_cell <line>: ABBA blocks of one cell
     if [ "$SMOKE" = 1 ]; then src_work="$AB_ROOT/smoke/$C_LANE/study"; src_data="$AB_ROOT/smoke/$C_LANE/data"; else lane_dirs "$C_LANE"; src_work="$SRC_WORK"; src_data="$SRC_DATA"; fi
     rm -rf "$lw"; link_work "$src_work" "$lw"
     local mem="$MEM_GB_CELL" xa="$C_EXTRA"
-    [ "$SMOKE" = 1 ] && { mem=2; xa="${xa//small/micro}"; [ "$C_LANE" = text ] && xa="--profile smoke --configs aligned"; }
+    [ "$SMOKE" = 1 ] && { mem=2; xa="${xa//small/micro}"; [ "$C_LANE" = text ] && xa="${C_EXTRA//small/smoke}"; }
     local solo=(uv run --no-project "${WITH_ARR[@]}" python -I "$cli" solo --data-root "$src_data" --work "$lw" --mem-gb "$mem" --cpus "$PCPUS" --solo-cpus "$PCPUS"
-        --backends "$C_BACKEND" --only "$C_ONLY" --reps 1 --run-name "$RUN" $xa)
-    [ "$SMOKE" = 1 ] && solo+=(--allow-foreign --gate-wait-s 1 --no-cgroup --nice 19)
-    local lc extra=()
+        --backends "$C_BACKEND" --only "$C_ONLY" --reps 1 --run-name "$RUN" --allow-foreign $xa)
+    # the only flag that differs in the smoke: no cgroup scope per run (the 2 GB cap of the smoke is not enforced)
+    [ "$SMOKE" = 1 ] && solo+=(--no-cgroup)
+    local lc extra=() rc
     lc="$(load_cmd)"
+    [ "$STOPRC" = 0 ] || return 0
+    FIRST_CELL=0; [ "$CELLS_DONE" = 0 ] && FIRST_CELL=1
+    CELLS_DONE=$((CELLS_DONE + 1))
     for blk in $(seq 1 "$BLOCKS"); do
         for att in $(seq 1 "$MAX_ATTEMPTS"); do
             echo "== cell $cell block $blk attempt $att"
@@ -147,16 +165,31 @@ ab_cell() { # ab_cell <line>: ABBA blocks of one cell
             for arm in A B B A; do
                 pos=$((pos + 1))
                 extra=()
-                [ "$arm" = B ] && extra=(--load-cmd "$lc" --load-nice "$LOAD_NICE" --load-warm-s "$LOAD_WARM_S")
+                [ "$arm" = B ] && extra=(--load-cmd "$lc" --load-nice "$LOAD_NICE" --load-warm-min "$LOAD_WARM_MIN" --load-warm-windows "$LOAD_WARM_WINDOWS" --load-warm-max-s "$LOAD_WARM_MAX_S")
                 "${EAB[@]}" run --arm "$arm" --cell "$cell" --block "$blk" --pos "$pos" --attempt "$att" --out "$rec" --samples "$SAMPLES" --pcpus "$PCPUS" --ecpus "$ECPUS" \
-                    --rows "$lw/rows.jsonl" --backend "$C_BACKEND" --workload "$C_WORKLOAD" --cool-max-c "$COOL_MAX_C" --cool-timeout-s "$COOL_TIMEOUT_S" "${extra[@]}" -- taskset -c "$PCPUS" "${solo[@]}" \
-                    || { echo "run $arm$pos of $cell failed (rc=$?)"; }
+                    --rows "$lw/rows.jsonl" --backend "$C_BACKEND" --workload "$C_WORKLOAD" --cool-max-c "$COOL_MAX_C" --cool-timeout-s "$COOL_TIMEOUT_S" --cell-timeout-s "$CELL_TIMEOUT_S" "${extra[@]}" -- taskset -c "$PCPUS" "${solo[@]}"
+                rc=$?
+                case "$rc" in
+                0) ;;
+                6) echo "STOP: the E-core load never reached $LOAD_WARM_MIN busy share (cell $cell): nothing to measure, stopping the claim"; STOPRC=6; return 0 ;;
+                7) echo "STOP: cell $cell ran over CELL_TIMEOUT_S=$CELL_TIMEOUT_S s and was killed: stopping the claim"; STOPRC=7; return 0 ;;
+                *) echo "run $arm$pos of $cell failed (rc=$rc)" ;;
+                esac
             done
-            if "${EAB[@]}" blockok --records "$rec" --cell "$cell" --block "$blk" --attempt "$att" --start-tol-c "$START_TOL_C" --e-busy-min "$E_BUSY_MIN"; then break; fi
+            "${EAB[@]}" blockok --records "$rec" --cell "$cell" --block "$blk" --attempt "$att" --start-tol-c "$START_TOL_C" --e-busy-min "$E_BUSY_MIN" --e-idle-max "$E_IDLE_MAX" --p-foreign-max "$P_FOREIGN_MAX"
+            rc=$?
+            [ "$rc" = 0 ] && break
+            if [ "$rc" = 3 ] && [ "$FIRST_CELL" = 1 ] && [ "$att" = 1 ]; then
+                echo "STOP: the first block of the first cell ($cell) is not valid for a reason that will repeat: stopping the claim instead of trying $MAX_ATTEMPTS times in every cell"
+                STOPRC=3; NOVALID=1; return 0
+            fi
             [ "$att" = "$MAX_ATTEMPTS" ] && { echo "cell $cell: no valid block after $MAX_ATTEMPTS attempts"; NOVALID=1; }
         done
     done
 }
+STOPRC=0
+CELLS_DONE=0
+FIRST_CELL=0
 run() {
     local MISS=0 NOVALID=0
     case "$OUT" in
@@ -184,11 +217,13 @@ run() {
             local allowed
             allowed="$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status)"
             for c in $(expand "$PCPUS") $(expand "$ECPUS"); do case " $(expand "$allowed") " in *" $c "*) ;; *) printf 'refused: cpu %s is not in Cpus_allowed_list=%s\n' "$c" "$allowed" | tee "$R/REFUSED.txt" >&2; return 5 ;; esac; done
-        else
-            COOL_MAX_C=200; LOAD_WARM_S=5; MAX_ATTEMPTS=1; E_BUSY_MIN=0.0; START_TOL_C=100
         fi
         for_cells ab_cell
-        "${EAB[@]}" analyze --records "$R/records.jsonl" --out "$R" --start-tol-c "$START_TOL_C" --e-busy-min "$E_BUSY_MIN" --min-cells "$([ "$SMOKE" = 1 ] && echo 1 || echo 6)" || { [ "$SMOKE" = 1 ] || return 1; }
+        rm -rf "$AB_ROOT"/load-target-*
+        [ "$STOPRC" = 0 ] || return "$STOPRC"
+        "${EAB[@]}" analyze --records "$R/records.jsonl" --out "$R" --start-tol-c "$START_TOL_C" --e-busy-min "$E_BUSY_MIN" --e-idle-max "$E_IDLE_MAX" --p-foreign-max "$P_FOREIGN_MAX" --min-cells 6 && arc=0 || arc=$?
+        # 1 is "stay idle": a verdict, not enforced on stand-in data; any other code is a crash of the analysis
+        { [ "$arc" = 0 ] || { [ "$arc" = 1 ] && [ "$SMOKE" = 1 ]; }; } || return "$arc"
         python3 -I - "$R/records.jsonl" "$SMOKE" <<'PY'
 import json, sys
 recs = [json.loads(x) for x in open(sys.argv[1])]

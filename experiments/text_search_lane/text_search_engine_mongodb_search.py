@@ -99,7 +99,7 @@ class TextMongoSearch(mt.TextMongoText):
             self.golden = msc.new_volumes("tx_mongosearch_golden")
             self._up(self.golden)
             return
-        self.run_vols = msc.clone_volumes(os.path.join(store, "store.json"), "tx_mongosearch_run")
+        self.run_vols = msc.clone_volumes(os.path.join(store, "store.json"), "tx_mongosearch_run", self.mem_gb)
         self._up(self.run_vols)
 
     def close(self):

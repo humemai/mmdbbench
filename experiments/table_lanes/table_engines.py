@@ -48,6 +48,24 @@ def docker_memory(mem_gb, env=None):
     return f"{min(int(lim), int(mem_gb * 1024))}m" if lim else f"{mem_gb}g"
 
 
+# The limit of the small helper containers that only measure a volume (`du`) or give it to another user (`chown`): they hold no database, so one fixed size does.
+HELPER_MEMORY = "256m"
+
+
+def copy_volume(src_vol, dst_vol, image, mem_gb, *, user=None, chown=False):
+    """Copy the volume `src_vol` (mounted read only) into the new volume `dst_vol` with `cp -a` in a throwaway container of `image`, and return the CompletedProcess (the caller passes it
+    to `clone_checked`). The container runs under the same memory limit as the engine of this run (`docker_memory(mem_gb)`): the copy fills the page cache of its cgroup, and
+    without a limit that cache is charged to no one and pushes out the cache of the runs beside it. `user` sets `--user` (the image's own user cannot read some stores);
+    `chown` also gives `/to` the owner of `/from` (through `sh`, for images whose server runs as another user)."""
+    argv = ["docker", "run", *JOB_LABEL, "--rm", "--memory", docker_memory(mem_gb)]
+    if user:
+        argv += ["--user", user]
+    argv += ["--label", LABEL, "--label", RUN_LABEL, "--entrypoint", "sh" if chown else "cp"]
+    argv += ["-v", f"{src_vol}:/from:ro", "-v", f"{dst_vol}:/to", image]
+    argv += ["-c", "cp -a /from/. /to/ && chown --reference=/from /to"] if chown else ["-a", "/from/.", "/to/"]
+    return subprocess.run(argv, capture_output=True, text=True)
+
+
 LABEL = "mmdb.table_lanes=1"
 RUN_LABEL = "mmdb.table_lanes.run=" + os.environ.get("TABLELANES_RUN_ID", "manual")
 DB = "tpch"
@@ -667,32 +685,7 @@ class PostgresEngine(Engine):
         vol = check_store_image(store, getattr(self, "IMAGE", None) or PG_IMAGE)["volume"]
         self.run_vol = f"tl_pg_run_{uuid.uuid4().hex[:10]}"
         _sh("docker", "volume", "create", "--label", RUN_LABEL, self.run_vol)
-        r = subprocess.run(
-            [
-                "docker",
-                "run",
-                *JOB_LABEL,
-                "--rm",
-                "--memory",
-                docker_memory(self.mem_gb),
-                "--label",
-                LABEL,
-                "--label",
-                RUN_LABEL,
-                "--entrypoint",
-                "cp",
-                "-v",
-                f"{vol}:/from:ro",
-                "-v",
-                f"{self.run_vol}:/to",
-                PG_IMAGE,
-                "-a",
-                "/from/.",
-                "/to/",
-            ],
-            capture_output=True,
-            text=True,
-        )
+        r = copy_volume(vol, self.run_vol, PG_IMAGE, self.mem_gb)
         self.clone_checked(r)
         cx0 = self._start(
             self.run_vol,

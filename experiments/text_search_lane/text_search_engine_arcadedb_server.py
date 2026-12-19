@@ -151,6 +151,8 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
             "run",
             *tl.JOB_LABEL,
             "--rm",
+            "--memory",
+            tl.HELPER_MEMORY,
             "--user",
             "root",
             "--label",

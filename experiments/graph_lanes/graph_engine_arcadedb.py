@@ -523,6 +523,8 @@ class GraphArcadeServer(ArcadeGraphBase):
             "run",
             *tl.JOB_LABEL,
             "--rm",
+            "--memory",
+            tl.docker_memory(self.mem_gb),
             "--user",
             "0",
             "--entrypoint",

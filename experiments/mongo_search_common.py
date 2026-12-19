@@ -57,35 +57,12 @@ def new_volumes(prefix):
     return out
 
 
-def clone_volumes(store_json, prefix):
-    """Copy both volumes of a loaded store into two new ones (the store itself is read only) and return their names."""
+def clone_volumes(store_json, prefix, mem_gb):
+    """Copy both volumes of a loaded store into two new ones (the store itself is read only) and return their names. The copy runs under the run's memory limit (`mem_gb`)."""
     src = json.load(open(store_json))
     dst = new_volumes(prefix)
     for key in ("volume", "state_volume"):
-        r = subprocess.run(
-            [
-                "docker",
-                "run",
-                *tl.JOB_LABEL,
-                "--rm",
-                "--label",
-                tl.LABEL,
-                "--label",
-                tl.RUN_LABEL,
-                "--entrypoint",
-                "cp",
-                "-v",
-                f"{src[key]}:/from:ro",
-                "-v",
-                f"{dst[key]}:/to",
-                IMAGE,
-                "-a",
-                "/from/.",
-                "/to/",
-            ],
-            capture_output=True,
-            text=True,
-        )
+        r = tl.copy_volume(src[key], dst[key], IMAGE, mem_gb)
         if r.returncode:
             remove_volumes(dst)
             raise RuntimeError(f"clone of {key} failed: " + r.stderr.strip()[:300])

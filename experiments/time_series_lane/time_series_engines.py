@@ -1218,7 +1218,6 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
 
     def open(self, store, run_dir, writable):
         import json
-        import subprocess
         import uuid
 
         self.run_vol = f"ts_arango_run_{uuid.uuid4().hex[:10]}"
@@ -1231,30 +1230,7 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
             self.db.create_collection(self.PROBE, sync=self._sync())
             return
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-        r = subprocess.run(
-            [
-                "docker",
-                "run",
-                *tl.JOB_LABEL,
-                "--rm",
-                "--label",
-                tl.LABEL,
-                "--label",
-                tl.RUN_LABEL,
-                "--entrypoint",
-                "cp",
-                "-v",
-                f"{vol}:/from:ro",
-                "-v",
-                f"{self.run_vol}:/to",
-                self.IMAGE,
-                "-a",
-                "/from/.",
-                "/to/",
-            ],
-            capture_output=True,
-            text=True,
-        )
+        r = tl.copy_volume(vol, self.run_vol, self.IMAGE, self.mem_gb)
         self.clone_checked(r)
         self._start(self.run_vol)
         self._connect()
@@ -1821,7 +1797,6 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
 
     def open(self, store, run_dir, writable):
         import json
-        import subprocess
         import uuid
 
         self.run_vol = f"ts_adb_run_{uuid.uuid4().hex[:10]}"
@@ -1831,33 +1806,9 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
             self.server_command(f"create database {ARCADE_DB}")
             return
         meta = json.load(open(os.path.join(store, "store.json")))
-        r = subprocess.run(
-            [
-                "docker",
-                "run",
-                *tl.JOB_LABEL,
-                "--rm",
-                "--user",
-                "root",
-                "--label",
-                tl.LABEL,
-                "--label",
-                tl.RUN_LABEL,
-                "--entrypoint",
-                "sh",
-                "-v",
-                f"{meta['volume']}:/from:ro",
-                "-v",
-                f"{self.run_vol}:/to",
-                ab.image(
-                    "jvm"
-                ),  # the copy runs in the JVM image (GNU tools; the native image holds only BusyBox applets and no `cp`): the same files
-                "-c",
-                "cp -a /from/. /to/ && chown --reference=/from /to",
-            ],
-            capture_output=True,
-            text=True,
-        )
+        r = tl.copy_volume(
+            meta["volume"], self.run_vol, ab.image("jvm"), self.mem_gb, user="root", chown=True
+        )  # the copy runs in the JVM image (GNU tools; the native image holds only BusyBox applets and no `cp`): the same files
         self.clone_checked(r)
         self._start(self.run_vol)
         want = ARCADE_TX_WAL_FLUSH[self.durability]

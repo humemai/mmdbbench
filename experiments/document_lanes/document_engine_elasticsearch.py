@@ -375,32 +375,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_es_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(
-            [
-                "docker",
-                "run",
-                *tl.JOB_LABEL,
-                "--rm",
-                "--user",
-                "root",
-                "--label",
-                tl.LABEL,
-                "--label",
-                tl.RUN_LABEL,
-                "--entrypoint",
-                "cp",
-                "-v",
-                f"{vol}:/from:ro",
-                "-v",
-                f"{self.run_vol}:/to",
-                ES_IMAGE,
-                "-a",
-                "/from/.",
-                "/to/",
-            ],
-            capture_output=True,
-            text=True,
-        )
+        r = tl.copy_volume(vol, self.run_vol, ES_IMAGE, self.mem_gb, user="root")
         self.clone_checked(r)
         es = self._start(self.run_vol)
         es.cluster.health(index=INDEX, wait_for_status="green", timeout="120s")

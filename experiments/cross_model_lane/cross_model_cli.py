@@ -322,6 +322,9 @@ def cmd_qualify(a):
         forms[op] = cc.qualify_op(eng, op, params, grader, classify(eng), open_writable)
         if cur_effort[0] is not None:
             forms[op]["effort"] = cur_effort[0]
+            if cur_effort[0].get("mode") == "ladder" and not cur_effort[0]["reached"] and forms[op]["outcome"] in ("answered", "rewrite"):
+                # no rung reaches the floor on the mean: the cell stays `wrong` (the form check judges one binding and cannot see it)
+                forms[op].update(outcome="wrong", note=f"the mean recall@10 is under {cur_effort[0]['floor']} at every rung")
         json.dump(forms, open(fpath, "w"), indent=1)
         print(a.backend, op, forms[op]["outcome"], forms[op].get("form", ""))
         for t_ in (

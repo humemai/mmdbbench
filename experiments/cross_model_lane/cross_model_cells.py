@@ -17,6 +17,7 @@ lane. The two sentences disagree, this kit follows 3.0 and says so in the PREREG
 """
 
 import contextlib
+import math
 import os
 import statistics
 import sys
@@ -311,7 +312,7 @@ def run_reads(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S, 
             "answer_rows": rows_n,
             "recall10": mean_recall,  # the mean over the bindings, each counted once per pass, then averaged over the passes: what the floor judges
             "recall10_min": worst_recall,  # the worst single binding in any pass, shown beside it
-            "recall10_passes": [round(sum(p_) / len(p_), 6) for p_ in pass_recalls],
+            "recall10_passes": [round(math.fsum(p_) / len(p_), 6) for p_ in pass_recalls],
             "metrics": {"median_ms": statistics.median(times)},
             "median_ms": statistics.median(times),
             "min_ms": min(times),

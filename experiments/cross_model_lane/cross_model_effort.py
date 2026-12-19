@@ -23,6 +23,7 @@ The record of an operation (`forms_<engine>.json`, `forms[op]["effort"]`, and on
     readback    the value the engine reports after `set_effort` (and `readback_at_run` on the timed row)
 """
 
+import math
 import os
 import sys
 
@@ -97,7 +98,7 @@ def judge(recalls, floor=None):
     floor = data.RECALL_FLOOR if floor is None else floor
     if not recalls:
         return False, 0.0, 0.0, "no recall was measured"
-    mean, worst = sum(recalls) / len(recalls), min(recalls)
+    mean, worst = math.fsum(recalls) / len(recalls), min(recalls)
     ok = mean >= floor
     return ok, mean, worst, "" if ok else f"mean recall {mean:.3f} (worst binding {worst:.2f}) is under {floor}"
 
@@ -109,7 +110,7 @@ def judge_passes(passes, floor=None):
     passes = [p_ for p_ in passes if p_]
     if not passes:
         return judge([], floor)
-    mean = sum(sum(p_) / len(p_) for p_ in passes) / len(passes)
+    mean = math.fsum(math.fsum(p_) / len(p_) for p_ in passes) / len(passes)
     worst = min(r for p_ in passes for r in p_)
     ok = mean >= floor
     return ok, mean, worst, "" if ok else f"mean recall {mean:.3f} (worst binding {worst:.2f}) is under {floor}"
@@ -145,7 +146,7 @@ def choose(eng, op, method, params, golden, floor=None):
         step = {
             "value": v,
             "recall_min": min(recalls),
-            "recall_mean": sum(recalls) / len(recalls),
+            "recall_mean": math.fsum(recalls) / len(recalls),
             "bindings": len(recalls),
         }
         rec["steps"].append(step)

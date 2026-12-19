@@ -40,15 +40,15 @@ def verdict(op, rec, floor, forms=None):
     mode = eff.get("mode")
     if mode == "follows":
         src = (forms or {}).get(eff.get("from"), {})
+        base = verdict(eff["from"], src, floor)
+        # the effort is inherited; the recall of CM07's own bindings is measured in its timed cell, not here
         out.update(
-            {
-                k: v
-                for k, v in verdict(eff["from"], src, floor).items()
-                if k in ("effort", "mean", "worst", "verdict", "knob")
-            }
+            effort=base.get("effort"),
+            knob=base.get("knob"),
+            mode=mode,
+            verdict="effort of " + eff["from"],
+            note="recall of its own bindings is not in the record",
         )
-        out["note"] = f"takes the effort of {eff['from']}"
-        out["mode"] = mode
         return out
     out.update(mode=mode, knob=eff.get("knob"))
     if mode != "ladder":
@@ -78,7 +78,7 @@ def verdict_rows(doc, floor):
 
 
 def table(rows):
-    head = ("op", "effort", "mean", "worst", "verdict", "was (effort, reached)", "note")
+    head = ("op", "effort", "mean", "worst", "verdict", "was (effort, reached)", "form", "note")
     lines = ["  ".join(head)]
     for r in rows:
         was = r.get("was") or {}
@@ -91,6 +91,7 @@ def table(rows):
                     f"{r['worst']:.2f}" if "worst" in r else "-",
                     r["verdict"],
                     f"{was.get('effort')}, {was.get('reached')}" if was else "-",
+                    str(r.get("form_outcome") or "-"),
                     "; ".join(x for x in (r.get("note"), r.get("form_check")) if x) or "-",
                 ]
             )

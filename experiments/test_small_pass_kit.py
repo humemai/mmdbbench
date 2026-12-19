@@ -1,0 +1,120 @@
+"""The kit of the next small pass (research/studies/small-pass-20261218, humemai/mmdbbench#794) against the roster of small_pass.py."""
+
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+KIT = os.path.join(HERE, "..", "research", "studies", "small-pass-20261218")
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import small_pass as sp  # noqa: E402
+
+LANE_VAR = {
+    "table": "TL_BACKENDS",
+    "document": "DL_BACKENDS",
+    "graph": "GL_BACKENDS",
+    "key_value": "KV_BACKENDS",
+    "lifecycle": "LL_BACKENDS",
+    "text_search": "TX_BACKENDS",
+    "time_series": "TS_BACKENDS",
+    "vector": "VEC_ARMS",
+}
+
+
+def config():
+    out = {}
+    for line in open(os.path.join(KIT, "config.env"), encoding="utf-8"):
+        m = re.match(r'^([A-Z_0-9]+)=(?:"([^"]*)"|([^\s#]+))', line.strip())
+        if m:
+            out[m.group(1)] = m.group(2) if m.group(2) is not None else m.group(3)
+    return out
+
+
+def test_every_lane_passes_the_engines_of_the_roster_explicitly():
+    c = config()
+    for lane, var in LANE_VAR.items():
+        assert c[var] == sp.backends(lane), (lane, var)
+
+
+def test_the_cross_model_lane_is_out_until_its_small_set_exists():
+    assert "cross_model" not in config()["LANES"].split() and "cross" not in config()["LANES"]
+
+
+def test_the_scripts_parse():
+    assert subprocess.run(["bash", "-n", os.path.join(KIT, "run_ab.sh")]).returncode == 0
+    for f in ("calib_reuse.py", "dry_run.py", "smoke_check.py"):
+        compile(open(os.path.join(KIT, f), encoding="utf-8").read(), f, "exec")
+
+
+def test_the_two_embedded_arcadedb_wheels_are_named_and_differ():
+    c = config()
+    assert (
+        c["JVM_WHEEL"] == "arcadedb-jvm==" + c["ARCADEDB_VERSION"]
+        and c["NATIVE_WHEEL"] == "arcadedb==" + c["ARCADEDB_VERSION"]
+    )
+    assert (
+        c["KV_ARCADE_PACKAGE"] == c["JVM_WHEEL"]
+    )  # the key-value wrapper defaults to the native wheel, the driver holds the JVM one
+    import arcadedb_build as ab
+
+    assert c["ARCADEDB_VERSION"] == ab.RELEASE
+    native = set(c["NATIVE_EMBEDDED_BACKENDS"].split(","))
+    assert "arcadedb_embedded_native" in native and ab.VERSIONS["key_value"][("embedded", "native")] in native
+
+
+def test_the_reused_calibration_names_only_engines_whose_pins_did_not_move():
+    reuse = set(config()["CALIB_REUSE_ENGINES"].split(","))
+    assert reuse <= {"arcadedb_embedded", "postgresql", "duckdb"}
+
+
+def test_the_seal_matches_when_there_is_one():
+    p = os.path.join(KIT, "SHA256SUMS")
+    if not os.path.exists(p) or not open(p).read().strip():
+        return
+    assert subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=KIT).returncode == 0
+
+
+def test_the_native_arms_are_named_per_lane_and_lifecycle_has_all_four_arcadedb_versions():
+    c = config()
+    for arm in ("arcadedb_embedded", "arcadedb_embedded_native", "arcadedb", "arcadedb_server_native"):
+        assert arm in c["LL_BACKENDS"].split(",")
+    run_ab = open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8").read()
+    assert "--clients 1,8,32" not in run_ab  # the key-value cells are the planner's
+    assert "vector) echo arcadedb_native" in run_ab and "kv) echo arcadedb ;;" in run_ab
+    assert "LL_BACKENDS=arcadedb_embedded_native" in run_ab and 'timeout "$SMOKE_TIMEOUT_S"' in run_ab
+    assert int(c["SMOKE_TIMEOUT_S"]) > 0
+
+
+def test_dry_run_caps_old_key_value_rows_at_the_timed_limit(tmp_path):
+    import importlib.util
+    import json
+
+    spec = importlib.util.spec_from_file_location("kit_dry_run", os.path.join(KIT, "dry_run.py"))
+    dr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dr)
+    cell = "sqlite/key_value/ycsb_small/A.1clients@bounded"
+    row = {
+        "backend": "sqlite",
+        "lane": "key_value",
+        "scale": "ycsb_small",
+        "workload": "A.1clients",
+        "durability_class": "bounded",
+        "valid": True,
+    }
+    old = tmp_path / "kv-rows.jsonl"
+    old.write_text(
+        json.dumps(dict(row, wall_s=1000.0, total_s=800.0))
+        + "\n"
+        + json.dumps(dict(row, wall_s=300.0, total_s=60.0))
+        + "\n"
+    )
+    work = tmp_path / "kv"
+    work.mkdir()
+    (work / "schedule.json").write_text(json.dumps({"peaks_mb": {cell: 2048}, "needed": {cell: 3}}))
+    out = tmp_path / "cells.tsv"
+    assert dr.main([HERE, str(out), f"kv={work}", "--old", f"kv={old}"]) == 0
+    line = out.read_text().splitlines()[1].split("\t")
+    # the first row: 1000 - (800 - 120) = 320 s; the second is under the limit and stays 300 s; the median is 310 s
+    assert float(line[5]) == 310.0 and line[6] == "cell"

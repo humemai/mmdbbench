@@ -1,0 +1,285 @@
+#!/usr/bin/env bash
+# The next small pass (humemai/mmdbbench#794, list and rules of #788): ONE shared queue over the table, document, key-value, lifecycle, time series, text search, graph and vector lanes
+# (experiments/mixed_pass.py), every cell until it has 3 valid runs (5 when the first 3 spread over 5 percent). The Worker starts it as `bash ./run_ab.sh` with OUT=<label>, one claim per label.
+# The host gives the shape of the pass: QUEUE_WORKERS (equal pinned cpusets separated by '/'), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB (no defaults), and WORKER_CPUS (the cpus of the workers, for the whole-host labels).
+# Labels:
+#   setup           clone the harness at HARNESS_SHA (detached), check disk, docker, uv, every pinned image by digest, and both ArcadeDB environments (OUT=envs)
+#   pull            pull a pinned image that is missing, by digest
+#   envs            build and name the two Python environments: the driver one (arcadedb-jvm) and the native one (arcadedb); asserts the engine behind each (`__backend__`)
+#   smoke           every lane's own `smoke` (document kv ts text graph) or adapter CI job (table lifecycle vector) at the smallest scale for every engine of the roster; smoke_check.py asserts scored rows > 0 for EVERY engine (the native embedded arms in the native environment)
+#   dry-run         after the lanes' `plan`: every cell with its estimated hours and memory (dry_run.py), totals at 1 and 2 cells at a time; nothing starts
+#   <lane>-data     table document kv lifecycle ts text graph: the lane's own inputs, check, load, qualify (its run_ab.sh) for the engines of the roster that run in the driver environment
+#   native-data     load and qualify of the embedded native ArcadeDB arms in the native environment (table document ts text graph; kv's arm `arcadedb` through the kv wrapper)
+#   vector-plan     the vector lane's schedule.json and a check that its data files are there
+#   calib-reuse     run each lane's `plan`, then copy the finished peaks of the stopped run for the engines whose pins did not move (calib_reuse.py)
+#   mixed-calibrate each lane's `plan` (peak fallback, first calibration cap), then `mixed_pass.py calibrate`: the cells without a peak, once each, never as data
+#   mixed-plan      the merged queue, written, nothing timed
+#   mixed-balance   prints the balance of that queue (the operator reads it)
+#   mixed-par       plan, parallel and analyze; whole host
+# Exit: 0 PASS, 1 a step failed, 2 usage or SHA256SUMS differ, 4 precondition (disk, docker, missing data). PAR_LOCAL=1 skips the SHA and pin checks (a laptop smoke or dry run, never a result).
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+cd "$HERE"
+export PATH="$HOME/.local/bin:$PATH"
+OUT="${OUT:-}"
+[ -n "$OUT" ] || { echo "OUT is a label: see the head of run_ab.sh" >&2; exit 2; }
+[ "${PAR_LOCAL:-0}" = 1 ] || sha256sum --quiet -c SHA256SUMS || { echo "the files differ from SHA256SUMS: copy the kit again, never edit it" >&2; exit 2; }
+set -a
+# shellcheck source=config.env
+. "${PAR_CONFIG:-$HERE/config.env}"
+set +a
+case "$WORK_ROOT" in /tmp/* | /dev/shm/*) echo "refused: WORK_ROOT $WORK_ROOT is RAM" >&2; exit 2 ;; esac
+R="$HERE/results/$OUT"
+mkdir -p "$R" "$WORK_ROOT"
+cpus="${HUMEM_HOST_CPUS:-${WORKER_CPUS:-}}"
+free_gb() { df -P --block-size=1G "$WORK_ROOT" | awk 'NR==2 {print $4}'; }
+pinned_harness() {
+    local head_sha
+    head_sha="$(git -C "$HARNESS" rev-parse HEAD 2> /dev/null || true)"
+    if [ "${PAR_LOCAL:-0}" = 1 ]; then echo "harness (local) $head_sha"; return 0; fi
+    [ "$head_sha" = "$HARNESS_SHA" ] || { echo "refused: harness $HARNESS is at '$head_sha', pinned $HARNESS_SHA (run OUT=setup first)" | tee "$R/REFUSED.txt" >&2; return 2; }
+    [ -z "$(git -C "$HARNESS" status --porcelain --untracked-files=no)" ] || { echo "refused: harness checkout has local edits" | tee "$R/REFUSED.txt" >&2; return 2; }
+    echo "harness $head_sha"
+}
+need_shape() {
+    : "${QUEUE_WORKERS:?QUEUE_WORKERS is given by the host (equal cpusets separated by /)}" "${QUEUE_BUDGET_GB:?QUEUE_BUDGET_GB is given by the host}" "${QUEUE_MARGIN_MB:?QUEUE_MARGIN_MB is given by the host}" "${WORKER_CPUS:?WORKER_CPUS is given by the host}"
+}
+EXP() { echo "$HARNESS/experiments"; }
+STUDYQ() { printf -- '--solo-cpus %s --workers %s --budget-gb %s --margin-mb %s --run-name %s' "$WORKER_CPUS" "$QUEUE_WORKERS" "$QUEUE_BUDGET_GB" "$QUEUE_MARGIN_MB" "$RUN"; }
+# lane_def <lane>: CLI (the lane CLI), WORKF (its work folder), ARGS (the arguments its run_ab.sh gives `parallel`, minus the word), BACKS (its engines)
+lane_def() {
+    local E m
+    E="$(EXP)"; m="--mem-gb $MEM_GB_CELL --cpus ${WORKER_CPUS:-0}"
+    case "$1" in
+    table) CLI=$E/table_lanes/table_cli.py; WORKF=$TL_WORK; BACKS=$TL_BACKENDS
+        ARGS="--data-root $TL_DATA --work $TL_WORK $m --backends $TL_BACKENDS $(STUDYQ)" ;;
+    document) CLI=$E/document_lanes/document_cli.py; WORKF=$DL_WORK; BACKS=$DL_BACKENDS
+        ARGS="--data-root $DL_DATA --work $DL_WORK $m --profile $PROFILE --backends $DL_BACKENDS $(STUDYQ)" ;;
+    kv) CLI=$E/key_value_lane/key_value_cli.py; WORKF=$KV_WORK; BACKS=$KV_BACKENDS
+        ARGS="--data-root $KV_DATA --work $KV_WORK $m --backends $KV_BACKENDS $(STUDYQ)" ;;
+    lifecycle) CLI=$E/lifecycle_lane/lifecycle_cli.py; WORKF=$LL_WORK; BACKS=$LL_BACKENDS
+        ARGS="--data-root $LL_DATA --work $LL_WORK $m --kills 10 --settle-s 0 --backends $LL_BACKENDS --scale $PROFILE $(STUDYQ)" ;;
+    ts) CLI=$E/time_series_lane/time_series_cli.py; WORKF=$TS_WORK; BACKS=$TS_BACKENDS
+        ARGS="--data-root $TS_DATA --work $TS_WORK $m --profile $PROFILE --backends $TS_BACKENDS $(STUDYQ)" ;;
+    text) CLI=$E/text_search_lane/text_search_cli.py; WORKF=$TX_WORK; BACKS=$TX_BACKENDS
+        ARGS="--data-root $TX_DATA --work $TX_WORK $m --profile $PROFILE --backends $TX_BACKENDS --datasets $TX_DATASETS --configs $TX_CONFIGS $(STUDYQ)" ;;
+    graph) CLI=$E/graph_lanes/graph_cli.py; WORKF=$GL_WORK; BACKS=$GL_BACKENDS
+        ARGS="--data-root $GL_DATA --work $GL_WORK $m --profile $PROFILE --backends $GL_BACKENDS $(STUDYQ)" ;;
+    *) echo "no lane '$1'" >&2; return 2 ;;
+    esac
+}
+lane_specs() { # LANE_ARGS: --lane <spec> for every lane of the pass
+    LANE_ARGS=()
+    local l
+    for l in $LANES; do
+        if [ "$l" = vector ]; then
+            LANE_ARGS+=(--lane "vector=$(EXP)/vector_lane/__main__.py run-plan --schedule $VEC_DIR/schedule.json --out-dir $VEC_DIR/run --data-root $MMDB_DATA --workdir $VEC_DIR/work --phase queue --run-name $RUN --arcadedb $ARCADEDB_VERSION")
+        else
+            lane_def "$l"; LANE_ARGS+=(--lane "$l=$CLI parallel $ARGS")
+        fi
+    done
+}
+# make_env <name> <deps...>: a persistent environment under WORK_ROOT made with the project workflow (`uv init`, `uv add`): the ephemeral `uv run --with` one is removed when it ends, and a cell child needs a path that stays
+make_env() {
+    local name="$1" d="$WORK_ROOT/env-$1" pk=() x; shift
+    for x in "$@"; do [ "$x" = --with ] || pk+=("$x"); done  # `mixed_pass.py deps` prints `--with <spec>` pairs
+    mkdir -p "$d"
+    (cd "$d" && { [ -e pyproject.toml ] || uv init --bare --name "mmdb-env-$name" --python 3.12 > /dev/null; } && uv add --quiet "${pk[@]}" > /dev/null) || return 1
+    [ -x "$d/.venv/bin/python" ] || return 1
+    echo "$d/.venv/bin/python"
+}
+# the two environments: DEPS is the union of the lanes' --with packages with the JVM wheel (the driver and every JVM or non-ArcadeDB cell); NDEPS is the same with the native wheel
+build_envs() {
+    lane_specs
+    mapfile -t DEPS < <(uv run --no-project python -I "$(EXP)/mixed_pass.py" deps "${LANE_ARGS[@]}")
+    [ "${#DEPS[@]}" -gt 0 ] || { echo "deps printed nothing"; return 1; }
+    printf '%s\n' "${DEPS[@]}" | grep -qx -- "$JVM_WHEEL" || { echo "the driver environment has no $JVM_WHEEL: a lane wrapper pins another ArcadeDB wheel"; return 1; }
+    NDEPS=(); local d
+    for d in "${DEPS[@]}"; do if [ "$d" = "$JVM_WHEEL" ]; then NDEPS+=("$NATIVE_WHEEL"); else NDEPS+=("$d"); fi; done
+    JVM_PY="$(make_env jvm "${DEPS[@]}")" || return 1
+    NATIVE_PY="$(make_env native "${NDEPS[@]}")" || return 1
+    [ "$JVM_PY" != "$NATIVE_PY" ] || { echo "the two environments are one: $JVM_PY"; return 1; }
+    MX=("$JVM_PY" -I "$(EXP)/mixed_pass.py")
+    local jb nb
+    jb="$("$JVM_PY" -I -c 'import arcadedb; print(arcadedb.__backend__)')"; nb="$("$NATIVE_PY" -I -c 'import arcadedb; print(arcadedb.__backend__)')"
+    echo "driver environment $JVM_PY: arcadedb backend $jb; native environment $NATIVE_PY: arcadedb backend $nb"
+    [ "$jb" = jvm ] && [ "$nb" = native ] || { echo "an environment holds the wrong ArcadeDB build"; return 1; }
+    MMDB_CHILD_PYTHON="$(uv run --no-project python -I -c 'import json, sys; print(json.dumps({b: sys.argv[1] for b in sys.argv[2].split(",")}))' "$NATIVE_PY" "$NATIVE_EMBEDDED_BACKENDS")"
+    export MMDB_CHILD_PYTHON
+    echo "MMDB_CHILD_PYTHON $MMDB_CHILD_PYTHON"
+}
+lane_plan() {
+    lane_def "$1"
+    local w extra=(--peak-fallback-gb "$FALLBACK_GB")
+    case " $FIRST_CAP_LANES " in *" $1 "*) extra+=(--calibration-first-gb "$QUEUE_CALIBRATION_FIRST_GB") ;; esac
+    mapfile -t w < <(uv run --no-project python -I "$(EXP)/mixed_pass.py" deps --lane "$1=$CLI parallel $ARGS") || return $?
+    echo "plan $1 (${extra[*]})"
+    # shellcheck disable=SC2086
+    uv run --no-project "${w[@]}" python -I "$CLI" plan $ARGS "${extra[@]}" || return $?
+}
+reuse_calibration() {
+    local l old
+    for l in table document; do
+        case "$l" in table) old="$CALIB_FROM_TABLE" ;; document) old="$CALIB_FROM_DOCUMENT" ;; esac
+        lane_def "$l"
+        if [ -e "$old" ]; then uv run --no-project python -I "$HERE/calib_reuse.py" "$l" "$WORKF" "$old" "$CALIB_REUSE_ENGINES" || return 1; else echo "no old calibration $old: the pass calibrates every cell of $l"; fi
+    done
+}
+# the arms of a lane that run on the native wheel (the lane's own name for it)
+native_names() { case "$1" in kv) echo arcadedb ;; vector) echo arcadedb_native ;; *) echo arcadedb_embedded_native ;; esac; }
+non_native() { local b out=() n; n=",$(native_names "$2"),"; for b in ${1//,/ }; do case "$n" in *",$b,"*) ;; *) out+=("$b") ;; esac; done; (IFS=,; echo "${out[*]}"); }
+# lane_cli_native <lane> args...: the lane CLI in the native environment
+lane_cli_native() { local l="$1"; shift; lane_def "$l"; "$NATIVE_PY" -I "$CLI" "$@"; }
+run() {
+    case "$OUT" in
+    setup | pull)
+        docker info > /dev/null || { echo "docker is not up"; return 4; }
+        [ "$OUT" != setup ] || [ "$(free_gb)" -ge "$MIN_FREE_GB" ] || { echo "disk: $(free_gb) GB free on $WORK_ROOT, the kit needs $MIN_FREE_GB"; return 4; }
+        if [ "${PAR_LOCAL:-0}" != 1 ]; then
+            [ "$HARNESS_SHA" != __SET_AT_SEAL__ ] || { echo "HARNESS_SHA is not set"; return 2; }
+            [ -d "$HARNESS/.git" ] || git clone --quiet "$HARNESS_URL" "$HARNESS"
+            git -C "$HARNESS" fetch --quiet origin "$HARNESS_SHA" || true
+            git -C "$HARNESS" checkout --quiet --detach "$HARNESS_SHA"
+        fi
+        pinned_harness || return $?
+        local imgs img missing=0 E; E="$(EXP)"
+        imgs="$(grep -h -o -E '"[^" ]*@sha256:[0-9a-f]{64}"' "$E"/*/*engine*.py "$E/arcadedb_build.py" | tr -d '"' | sort -u)"
+        [ -n "$imgs" ] || { echo "no pinned image found: the grep matched nothing"; return 1; }
+        for img in $imgs; do
+            if docker image inspect "$img" > /dev/null 2>&1; then echo "image present: $img"
+            elif [ "$OUT" = pull ] && docker pull --quiet "$img" > /dev/null && docker image inspect "$img" > /dev/null 2>&1; then echo "PULLED: $img"
+            else echo "image MISSING: $img"; missing=1; fi
+        done
+        [ "$missing" = 0 ] || { echo "a pinned image is missing: run OUT=pull through a claim, never by hand"; return 4; }
+        ;;
+    envs) pinned_harness || return $?; build_envs ;;
+    smoke)
+        pinned_harness || return $?
+        build_envs || return $?
+        local S="$WORK_ROOT/smoke" l b nn nat py specs=() E; E="$(EXP)"
+        [ -n "${SMOKE_ONLY:-}" ] || rm -rf "$S"; mkdir -p "$S" # SMOKE_ONLY="text graph table": rerun only those lanes and keep the others' rows (a resume after a failed lane)
+        want() { [ -z "${SMOKE_ONLY:-}" ] || case " $SMOKE_ONLY " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+        local c0=(--cpus "${SMOKE_CPUS:-0-1}" --mem-gb 2) c
+        for l in document kv ts text graph; do
+            c=("${c0[@]}"); [ "$l" = text ] || c+=(--profile micro) # the text lane's `smoke` has no --profile
+            lane_def "$l"; nn="$(non_native "$BACKS" "$l")"
+            nat=""; for b in ${BACKS//,/ }; do case ",$(native_names "$l")," in *",$b,"*) nat="${nat:+$nat,}$b" ;; esac; done
+            if want "$l"; then echo "== smoke $l (driver environment): $nn"
+            timeout "$SMOKE_TIMEOUT_S" "$JVM_PY" -I "$CLI" smoke --work "$S/$l" --backends "$nn" "${c[@]}" || { echo "SMOKE $l FAILED (exit $?; 124 is the time limit of ${SMOKE_TIMEOUT_S} s)"; return 1; }; fi
+            specs+=("$l:$nn")
+            if [ -n "$nat" ]; then
+                if want "$l"; then echo "== smoke $l (native environment): $nat"
+                timeout "$SMOKE_TIMEOUT_S" "$NATIVE_PY" -I "$CLI" smoke --work "$S/$l-native" --backends "$nat" "${c[@]}" || { echo "SMOKE $l native FAILED (exit $?; 124 is the time limit of ${SMOKE_TIMEOUT_S} s)"; return 1; }; fi
+                specs+=("$l-native:$nat")
+            fi
+        done
+        for l in table lifecycle vector; do # these lanes have no `smoke` command of their own: the adapter CI job of the engine judges (every cell answered or declared, the vector recall floor)
+            case "$l" in table) bl="$TL_BACKENDS" ;; lifecycle) bl="$LL_BACKENDS" ;; vector) bl="$VEC_ARMS" ;; esac
+            for b in ${bl//,/ }; do
+                want "$l" || continue
+                echo "== adapter smoke $l $b"
+                py="$JVM_PY"; case ",$(native_names "$l")," in *",$b,"*) py="$NATIVE_PY" ;; esac # the native embedded arm starts in the native environment
+                timeout "$SMOKE_TIMEOUT_S" "$py" -I "$E/adapter_ci.py" run --lane "$l" --backend "$b" --work "$S/adapter/$l-$b" || { echo "SMOKE $l $b FAILED (exit $?; 124 is the time limit of ${SMOKE_TIMEOUT_S} s)"; return 1; }
+            done
+        done
+        uv run --no-project python -I "$HERE/smoke_check.py" "$S" "${specs[@]}"
+        ;;
+    dry-run)
+        pinned_harness || return $?
+        need_shape; build_envs || return $?
+        local l pairs=() oldargs=() f vec=()
+        for l in $LANES; do [ "$l" = vector ] && continue; lane_plan "$l" || return $?; done
+        reuse_calibration || return $?
+        for l in $LANES; do [ "$l" = vector ] && continue; lane_def "$l"; pairs+=("$l=$WORKF"); done
+        [ -e "$VEC_DIR/schedule.json" ] && vec=(--vector "$VEC_DIR/schedule.json")
+        for f in "table=$CALIB_FROM_TABLE" "document=$CALIB_FROM_DOCUMENT"; do :; done
+        for l in table document kv; do [ -e "$WORK_ROOT/old/$l-rows.jsonl" ] && oldargs+=(--old "$l=$WORK_ROOT/old/$l-rows.jsonl"); done
+        uv run --no-project --with numpy python -I "$HERE/dry_run.py" "$(EXP)" "$R/cells.tsv" "$(IFS=,; echo "${pairs[*]}")" "${oldargs[@]}" "${vec[@]}"
+        ;;
+    table-data | document-data | kv-data | lifecycle-data | ts-data | text-data | graph-data)
+        pinned_harness || return $?
+        [ "$(free_gb)" -ge 30 ] || { echo "disk: $(free_gb) GB free"; return 4; }
+        local l="${OUT%-data}" ph E; E="$(EXP)"
+        case "$l" in
+        table) mkdir -p "$TL_WORK"; local X=(env TL_DATA="$TL_DATA" TL_WORK="$TL_WORK" TL_RUN="$RUN" TL_MEM_GB="$MEM_GB_UNTIMED" TL_BACKENDS="$(non_native "$TL_BACKENDS" table)")
+            for ph in check load qualify; do "${X[@]}" OUT="$ph" bash "$E/table_lanes/run_ab.sh" || return 1; done ;;
+        document) mkdir -p "$DL_WORK" "$DL_DATA"; local D="$(non_native "$DL_BACKENDS" document)"
+            local X=(env DL_KIT="$DL_KIT_SRC" DL_DATA="$DL_DATA" DL_WORK="$DL_WORK" DL_RUN="$RUN" DL_K="$DL_K" DL_PROFILE="$PROFILE" DL_MEM_GB="$MEM_GB_UNTIMED" DL_BACKENDS="$D" DL_REAL="$D")
+            [ -e "$DL_DATA/inputs.json" ] || "${X[@]}" OUT=inputs bash "$E/document_lanes/run_ab.sh" || return 1
+            for ph in check load qualify; do "${X[@]}" OUT="$ph" bash "$E/document_lanes/run_ab.sh" || return 1; done ;;
+        kv) mkdir -p "$KV_WORK" "$KV_DATA"; local K="$(non_native "$KV_BACKENDS" kv)"
+            local X=(env KV_DATA="$KV_DATA" KV_WORK="$KV_WORK" KV_RUN="$RUN" KV_PROFILE="$PROFILE" KV_MEM_GB="$MEM_GB_UNTIMED" KV_BACKENDS="$KV_BACKENDS" KV_REAL="$K" KV_ARCADE_PACKAGE="$KV_ARCADE_PACKAGE")
+            for ph in inputs check load qualify; do "${X[@]}" OUT="$ph" bash "$E/key_value_lane/run_ab.sh" || return 1; done ;;
+        lifecycle) mkdir -p "$LL_WORK" "$LL_DATA"
+            local X=(env -u QUEUE_CALIBRATION_FIRST_GB LL_DATA="$LL_DATA" LL_WORK="$LL_WORK" LL_RUN="$RUN" LL_PROFILE="$PROFILE" LL_MEM_GB="$MEM_GB_UNTIMED" LL_BACKENDS="$(non_native "$LL_BACKENDS" lifecycle)" LL_REAL="$(non_native "$LL_BACKENDS" lifecycle)")
+            for ph in inputs check; do "${X[@]}" OUT="$ph" bash "$E/lifecycle_lane/run_ab.sh" || return 1; done ;;
+        ts) mkdir -p "$TS_WORK" "$TS_DATA"; local T="$(non_native "$TS_BACKENDS" ts)"
+            local X=(env TS_DATA="$TS_DATA" TS_WORK="$TS_WORK" TS_RUN="$RUN" TS_PROFILE="$PROFILE" TS_MEM_GB="$MEM_GB_UNTIMED" TS_BACKENDS="$TS_BACKENDS" TS_REAL="$TS_REAL_CHECK,$T" TS_ADOPT="$TS_ADOPT" TS_ADOPT_RECORD="$TS_ADOPT_RECORD" TS_TSBS_COMMIT="$TS_TSBS_COMMIT")
+            for ph in inputs check load qualify; do "${X[@]}" OUT="$ph" bash "$E/time_series_lane/run_ab.sh" || return 1; done ;;
+        text) mkdir -p "$TX_WORK" "$TX_DATA"; [ -e "$TX_DATA/nq" ] || ln -s "$TX_BEIR_NQ" "$TX_DATA/nq"; local T="$(non_native "$TX_BACKENDS" text)"
+            local X=(env TX_DATA="$TX_DATA" TX_WORK="$TX_WORK" TX_RUN="$RUN" TX_PROFILE="$PROFILE" TX_MEM_GB="$MEM_GB_TEXT" TX_BACKENDS="$TX_BACKENDS" TX_REAL="$T" TX_DATASETS="$TX_DATASETS" TX_CONFIGS="$TX_CONFIGS" TX_ADOPT=nq)
+            for ph in inputs check load qualify; do "${X[@]}" OUT="$ph" bash "$E/text_search_lane/run_ab.sh" || return 1; done ;;
+        graph) mkdir -p "$GL_WORK"; build_envs || return $?
+            [ -e "$GL_DATA/inputs.json" ] || { [ -d "$GL_SNB_DIR" ] || { echo "no LDBC SF1 tree $GL_SNB_DIR"; return 4; }; lane_def graph; "$JVM_PY" -I "$CLI" make-ldbc --data-root "$GL_DATA" --snb-dir "$GL_SNB_DIR" || return 1; }
+            lane_def graph; local c=(--data-root "$GL_DATA" --work "$GL_WORK" --mem-gb "$MEM_GB_GRAPH_UNTIMED" --cpus "${cpus:-0}" --profile "$PROFILE") b
+            "$JVM_PY" -I "$CLI" check-data "${c[@]}" || return 1; "$JVM_PY" -I "$CLI" prepare "${c[@]}" || return 1
+            for b in $(non_native "$GL_BACKENDS" graph | tr ',' ' '); do "$JVM_PY" -I "$CLI" load "${c[@]}" --backend "$b" && "$JVM_PY" -I "$CLI" qualify "${c[@]}" --backend "$b" || return 1; done ;;
+        esac
+        ;;
+    native-data)
+        pinned_harness || return $?
+        build_envs || return $?
+        local l b ph
+        for l in table document ts text graph; do
+            lane_def "$l"
+            local c=(--data-root "$(echo "$ARGS" | sed -n 's/.*--data-root \([^ ]*\).*/\1/p')" --work "$WORKF" --mem-gb "$MEM_GB_UNTIMED" --cpus "${cpus:-0}")
+            [ "$l" = table ] || c+=(--profile "$PROFILE")
+            for b in arcadedb_embedded_native; do
+                echo "== native $l $b"
+                lane_cli_native "$l" load "${c[@]}" --backend "$b" || return 1
+                lane_cli_native "$l" qualify "${c[@]}" --backend "$b" || return 1
+                [ "$l" != document ] || lane_cli_native "$l" capabilities "${c[@]}" --backend "$b" || return 1
+            done
+        done
+        (export KV_DATA KV_WORK KV_RUN="$RUN" KV_PROFILE="$PROFILE" KV_MEM_GB="$MEM_GB_UNTIMED" KV_BACKENDS KV_REAL=arcadedb KV_ARCADE_PACKAGE="$NATIVE_WHEEL"
+         for ph in load qualify; do OUT="$ph" bash "$(EXP)/key_value_lane/run_ab.sh" || exit 1; done) || return $?
+        # lifecycle: its run_ab.sh picks the native wheel itself (LL_ARCADE_PACKAGE) when LL_BACKENDS names arcadedb_embedded_native and not arcadedb_embedded
+        (export LL_DATA LL_WORK LL_RUN="$RUN" LL_PROFILE="$PROFILE" LL_MEM_GB="$MEM_GB_UNTIMED" LL_BACKENDS=arcadedb_embedded_native LL_REAL=arcadedb_embedded_native
+         unset QUEUE_CALIBRATION_FIRST_GB; for ph in inputs check; do OUT="$ph" bash "$(EXP)/lifecycle_lane/run_ab.sh" || exit 1; done)
+        ;;
+    vector-plan)
+        pinned_harness || return $?
+        [ -e "$MMDB_DATA/manifest.json" ] || { echo "no vector data $MMDB_DATA"; return 4; }
+        mkdir -p "$VEC_DIR/run" "$VEC_DIR/work"
+        [ ! -e "$VEC_DIR/schedule.json" ] || { echo "$VEC_DIR/schedule.json exists: never overwritten"; return 4; }
+        (cd "$(EXP)" && uv run --no-project --with numpy python -I -c 'import sys; sys.path.insert(0, "."); from vector_lane.__main__ import main; sys.exit(main(sys.argv[1:]))' plan --out "$VEC_DIR/schedule.json")
+        ;;
+    calib-reuse) pinned_harness || return $?; need_shape; build_envs || return $?; local l; for l in table document; do lane_plan "$l" || return $?; done; reuse_calibration ;;
+    mixed-calibrate | mixed-plan | mixed-balance | mixed-par)
+        pinned_harness || return $?
+        need_shape; build_envs || return $?
+        local l P=(--work "$WORK_ROOT/queue" --workers "$QUEUE_WORKERS" --budget-gb "$QUEUE_BUDGET_GB" --margin-mb "$QUEUE_MARGIN_MB" --pass-id "$PASS_ID")
+        mkdir -p "$WORK_ROOT/queue"
+        [ -e "$VEC_DIR/schedule.json" ] || { echo "no vector schedule: run OUT=vector-plan first"; return 4; }
+        case "$OUT" in
+        mixed-calibrate) for l in $LANES; do [ "$l" = vector ] || lane_plan "$l" || return $?; done; reuse_calibration || return $?
+            "${MX[@]}" calibrate "${P[@]}" "${LANE_ARGS[@]}" || return $? ;;
+        mixed-plan) "${MX[@]}" plan "${P[@]}" "${LANE_ARGS[@]}" || return $?; cp "$WORK_ROOT/queue/queue_mixed.json" "$WORK_ROOT/queue/queue_mixed.balanced.json" ;;
+        mixed-balance) "${MX[@]}" balance --work "$WORK_ROOT/queue" || return $? ;;
+        mixed-par)
+            [ -e "$WORK_ROOT/queue/queue_mixed.balanced.json" ] || { echo "no checked queue: run mixed-calibrate, mixed-plan and mixed-balance first"; return 4; }
+            "${MX[@]}" plan "${P[@]}" "${LANE_ARGS[@]}" || return $?
+            cmp -s "$WORK_ROOT/queue/queue_mixed.json" "$WORK_ROOT/queue/queue_mixed.balanced.json" || { echo "the queue differs from the one mixed-balance reported on"; return 4; }
+            "${MX[@]}" parallel "${P[@]}" "${LANE_ARGS[@]}" || return $?; "${MX[@]}" analyze "${P[@]}" "${LANE_ARGS[@]}" || return $? ;;
+        esac
+        ;;
+    *) echo "unknown label '$OUT'" >&2; return 2 ;;
+    esac
+}
+{ printf 'started %s\nhost %s\nlabel %s\nHARNESS_SHA %s PASS_ID %s\n' "$(date -Is)" "$(hostname)" "$OUT" "${HARNESS_SHA}" "$PASS_ID"; } >> "$R/env.txt"
+set +e
+run 2>&1 | tee -a "$R/run.log"
+rc=${PIPESTATUS[0]}
+set -e
+if [ "$rc" = 0 ]; then echo "FINAL PASS $OUT" | tee -a "$R/run.log"; else echo "FINAL FAIL $OUT rc=$rc" | tee -a "$R/run.log"; fi
+exit "$rc"

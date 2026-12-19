@@ -2555,3 +2555,24 @@ def test_plan_refuses_a_nonpositive_needed_and_a_spread_below_it():
         with pytest.raises(SystemExit, match="--"):
             core.sq.needed_kwargs(ap.Namespace(**dict({"needed": 3, "needed_spread": 5, "spread_limit": 0.05}, **kw)))
     assert core.sq.needed_kwargs(ap.Namespace(needed=5, needed_spread=5, spread_limit=0.05))["needed"] == 5
+
+
+def test_child_python_per_backend(tmp_path):
+    """#794: `MMDB_CHILD_PYTHON` gives a cell its own interpreter, so the two embedded ArcadeDB wheels each have an environment in one mixed pass."""
+    import json
+    import sys
+
+    import table_driver as td
+
+    fake = tmp_path / "python"
+    fake.write_text("")
+    env = {td.CHILD_PYTHON_ENV: json.dumps({"arcadedb_embedded_native": str(fake)})}
+    assert td.child_python({"backend": "arcadedb_embedded_native"}, env) == str(fake)
+    assert td.child_python({"backend": "sqlite"}, env) == sys.executable
+    assert td.child_python({"backend": "sqlite"}, {}) == sys.executable
+    gone = {td.CHILD_PYTHON_ENV: json.dumps({"x": str(tmp_path / "none")})}
+    try:
+        td.child_python({"backend": "x"}, gone)
+        raise AssertionError("a missing interpreter must refuse")
+    except RuntimeError:
+        pass

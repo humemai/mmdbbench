@@ -331,6 +331,8 @@ def test_the_lane_is_registered_in_the_adapter_smoke():
         ("neo4j", "neo4j"),
         ("ladybugdb", "ladybugdb"),
         ("composed_qdrant_neo4j_sqlite", "composed_qdrant_neo4j_sqlite"),
+        ("arcadedb_embedded_native", "arcadedb_embedded_native"),
+        ("arcadedb_server_native", "arcadedb_server_native"),
         ("mongodb", "mongodb"),
         ("humemdb", "humemdb"),
         ("reference", "sqlite"),
@@ -651,3 +653,20 @@ def test_both_composed_stacks_get_the_strict_cm06_check_cell_and_the_stack_footp
     e = cmp_.CmComposedServed.__new__(cmp_.CmComposedServed)
     e.volume_bytes = lambda v: {"a": 100, "b": 1000}.get(v)
     assert e.stack_bytes(str(f), ["a", "b"]) == 1110 and e.stack_bytes(str(f), ["a", "missing"]) is None
+
+
+def test_the_cross_model_lane_has_the_native_builds_of_arcadedb():
+    """#794: the pass runs ArcadeDB in four versions; the lane had the two JVM builds only. The native builds are the same classes on the `arcadedb` wheel and the `-native` image."""
+    import arcadedb_build as ab
+
+    reg = ce.ENGINES
+    for name, build, form in (
+        ("arcadedb_embedded_native", "native", "embedded"),
+        ("arcadedb_server_native", "native", "server"),
+        ("arcadedb_embedded", "jvm", "embedded"),
+        ("arcadedb_server", "jvm", "server"),
+    ):
+        assert reg[name].ARCADEDB_BUILD == build and reg[name].FORM == form, name
+    assert ab.wheel_dep("native") in reg["arcadedb_embedded_native"].EXTRA_DEPS
+    assert ab.wheel_dep("jvm") not in reg["arcadedb_embedded_native"].EXTRA_DEPS
+    assert reg["arcadedb_server_native"].IMAGE == ab.image("native")

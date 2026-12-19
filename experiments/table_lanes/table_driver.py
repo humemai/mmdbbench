@@ -94,6 +94,21 @@ def temp_gate(max_c=70.0, wait_s=900):
         time.sleep(5)
 
 
+CHILD_PYTHON_ENV = "MMDB_CHILD_PYTHON"
+
+
+def child_python(cell, environ=None):
+    """The interpreter of the child of one run. The driver's own, unless `MMDB_CHILD_PYTHON` (a JSON object {backend: path of a python}) names one for the cell's backend: the two embedded
+    ArcadeDB wheels (`arcadedb` native and `arcadedb-jvm`) install the same module and cannot share an environment, so one mixed pass keeps one environment per build and each cell starts in its own (#794)."""
+    raw = (environ if environ is not None else os.environ).get(CHILD_PYTHON_ENV)
+    if not raw:
+        return sys.executable
+    py = json.loads(raw).get(cell.get("backend"))
+    if py and not os.path.exists(py):
+        raise RuntimeError(f"{CHILD_PYTHON_ENV}: {py} (backend {cell.get('backend')}) does not exist")
+    return py or sys.executable
+
+
 class Run:
     """A child process: pinned, with its own output file; `finish()` reads its row."""
 
@@ -114,7 +129,7 @@ class Run:
         if self.limit_mb:
             cmd = sq.cgroup_prefix(self.limit_mb, "mmdb-" + self.run_id, cpus) + cmd
         cmd += [
-            sys.executable,
+            child_python(cell),
             CLI,
             "run-one",
             "--cell-json",

@@ -210,10 +210,9 @@ def test_prepare_draws_published_queries_and_exact_answers_deterministically(roo
     assert len({tuple(x["q"][:3]) for x in a["CM01"]}) == len(a["CM01"])  # drawn without repeat
     grader = cc.Grader(root, a, ga)
     exact = ga["CM01"][0]["exact"]
-    assert (
-        grader.seeds_ok("CM01", 0, exact)[0]
-        and not grader.seeds_ok("CM01", 0, exact[:9] + [63 if 63 not in exact else 62])[0]
-    )
+    assert grader.seeds_ok("CM01", 0, exact) == (True, 1.0, "")
+    # one of ten wrong neighbours is a recall of 0.9 and no fault of the answer: the floor is judged on the mean over the bindings
+    assert grader.seeds_ok("CM01", 0, exact[:9] + [63 if 63 not in exact else 62]) == (True, 0.9, "")
 
 
 def test_a_published_answer_file_that_disagrees_stops_prepare(root, tmp_path):

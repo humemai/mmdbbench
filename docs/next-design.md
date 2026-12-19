@@ -556,7 +556,7 @@ Evidence: `code` for the pattern of every operation except CM07 and the check of
 
 | Part | Must be equal | May differ | Check |
 |---|---|---|---|
-| vector step | every returned id exists, satisfies the CM02 filter and appears once | order, and which borderline ids come back | recall@10 of at least 0.95 against the exact top-10 (brute force, a named tool, a fixed tie-break, checksummed), at the engine's own smallest breadth; below the target the cell is `not reached` with its best recall |
+| vector step | every returned id exists, satisfies the CM02 filter and appears once | order, and which borderline ids come back | the mean recall@10 over the bindings of the operation at least 0.95 against the exact top-10 (brute force, a named tool, a fixed tie-break, checksummed), at the engine's own smallest breadth; below the target the cell is `not reached` with its best recall |
 | candidate set of a filter (CM02) | the set of ids that satisfy the predicate | none | digest of the sorted id set |
 | hop (CM03, CM04) | the neighbour set computed by the harness from the ids that engine returned as seeds | the seeds | the harness holds the adjacency and recomputes the expected set for the returned seeds; a second variant runs the hop from fixed exact seeds so hop timing compares across engines |
 | record fetch, filter, aggregate, order | exact values and aggregates over the returned seeds | float rounding within 1e-6 relative; absent equals null as in [3.3](#33-document-oltp) | digest of the rows after canonical sorting, ties by id |

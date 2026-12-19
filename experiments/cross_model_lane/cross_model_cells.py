@@ -17,6 +17,7 @@ lane. The two sentences disagree, this kit follows 3.0 and says so in the PREREG
 """
 
 import contextlib
+import math
 import os
 import statistics
 import sys
@@ -144,7 +145,8 @@ class Grader:
         return self._corpus
 
     def seeds_ok(self, op, i, seeds):
-        """(ok, recall, note): ten distinct ids that exist, each satisfying the filter of CM02, recall@10 at least the floor against the exact top-10."""
+        """(ok, recall, note) of ONE binding: ten distinct ids that exist, each satisfying the filter of CM02. `ok` never depends on the recall: the floor is judged once per
+        operation on the mean over its bindings (`ceff.judge`, amendment of 2026-12-19, second), so a single binding under it still passes here and its recall is returned."""
         b, exact = self.params[op][i], self.golden[op][i]["exact"]
         if len(seeds) != len(set(seeds)):
             return False, 0.0, "a seed is returned twice"
@@ -160,12 +162,7 @@ class Grader:
                 return False, 0.0, f"seed {s} does not exist"
             if op == "CM02" and not b["year"][0] <= rec[s][1] <= b["year"][1]:
                 return False, 0.0, f"seed {s} is outside the year range"
-        recall = len(set(seeds) & set(exact)) / len(exact)
-        return (
-            recall >= data.RECALL_FLOOR,
-            recall,
-            "" if recall >= data.RECALL_FLOOR else f"recall {recall:.2f} is under {data.RECALL_FLOOR}",
-        )
+        return True, len(set(seeds) & set(exact)) / len(exact), ""
 
     def expected_rows(self, op, i, seeds):
         c, b = self.corpus, self.params[op][i]
@@ -178,7 +175,7 @@ class Grader:
         raise ValueError(op)
 
     def read(self, op, i, got):
-        """(ok, recall, note) of one read answer {"seeds", "rows"}."""
+        """(ok, recall, note) of one read answer {"seeds", "rows"}; `ok` is the structure and the rows, the recall is for the operation's mean."""
         ok, recall, note = self.seeds_ok(op, i, list(got["seeds"]))
         if not ok:
             return False, recall, note
@@ -280,6 +277,7 @@ def run_reads(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S, 
             return r, time.perf_counter() - t0
 
     cold, ok_cold, recalls = [], True, []
+    pass_recalls = []  # the recall of every binding in each pass (the cold pass first): each binding counts once per pass
     for i, b in enumerate(binds):
         r, dt = one(b)
         cold.append(dt)
@@ -288,6 +286,7 @@ def run_reads(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S, 
         recalls.append(recall)
         if not ok:
             row.setdefault("answer_note", note)
+    pass_recalls.append(recalls)
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
     times, ok_last, rows_n = [], True, []
     for _ in range(reps):
@@ -297,17 +296,23 @@ def run_reads(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S, 
             times.append(dt * 1000)
             res.append(r)
         ok_last = all(grader.read(op, i, r)[0] for i, r in enumerate(res))
+        pass_recalls.append([grader.seeds_ok(op, i, list(r["seeds"]))[1] for i, r in enumerate(res)])
         rows_n = [len(r["rows"]) for r in res]
+    ok_recall, mean_recall, worst_recall, recall_note = ceff.judge_passes(pass_recalls)
+    if not ok_recall:
+        row["answer_note"] = "; ".join(x for x in (row.get("answer_note"), recall_note) if x)
     row.update(
         {
             "iters": len(times),
             "bindings": len(binds),
             "w_reduced": reps != w,
             "cold_ms": statistics.median(cold) * 1000,
-            "answer_ok": bool(ok_last and ok_cold),
+            "answer_ok": bool(ok_last and ok_cold and ok_recall),
             "answer_cold_ok": bool(ok_cold),
             "answer_rows": rows_n,
-            "recall10": min(recalls) if recalls else None,
+            "recall10": mean_recall,  # the mean over the bindings, each counted once per pass, then averaged over the passes: what the floor judges
+            "recall10_min": worst_recall,  # the worst single binding in any pass, shown beside it
+            "recall10_passes": [round(math.fsum(p_) / len(p_), 6) for p_ in pass_recalls],
             "metrics": {"median_ms": statistics.median(times)},
             "median_ms": statistics.median(times),
             "min_ms": min(times),
@@ -340,11 +345,20 @@ def run_writes(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S)
         if committed == len(params[op])
         else [f"{errors} of {len(params[op])} operations failed"]
     )
+    recall10 = recall10_min = None
     if op == "CM07":
+        recalls = []
         for i, r in enumerate(results):
-            ok, _, note = grader.seeds_ok("CM07", i, list(r["seeds"]))
+            ok, recall, note = grader.seeds_ok("CM07", i, list(r["seeds"]))
+            recalls.append(recall)
             if not ok:
                 probs.append(f"CM07 seeds of binding {i}: {note}")
+        if recalls and committed == len(params[op]):
+            # each binding once (a write does not repeat); the exact top-10 of the golden file is of the loaded corpus and CM07 changes only the view counters, never a vector,
+            # so an earlier write of the same run does not move the exact answer of a later binding
+            ok_r, recall10, recall10_min, note_r = ceff.judge(recalls)
+            if not ok_r:
+                probs.append(f"CM07 {note_r}")
     if op == "CM06":
         for b, r in zip(params[op], results):
             c = grader.corpus
@@ -360,6 +374,8 @@ def run_writes(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S)
             "txn_errors": errors,
             "answer_ok": not probs,
             "answer_note": "; ".join(probs)[:400],
+            "recall10": recall10,
+            "recall10_min": recall10_min,
             "metrics": {"median_ms": statistics.median(times)} if times else {},
             "median_ms": statistics.median(times) if times else None,
             "min_ms": min(times) if times else None,

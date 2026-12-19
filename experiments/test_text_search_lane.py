@@ -1089,6 +1089,28 @@ def test_sqlite_sets_the_class_explicitly_and_reads_it_back(tmp_path, cls, sync)
         eng.close()
 
 
+def test_the_durability_step_reads_each_class_back_in_a_process_of_its_own(tmp_path, monkeypatch):
+    """ArcadeDB's `txWalFlush` is an argument of the JVM, which starts once per process: with both classes in one process the second read-back was the first class (2026-12-19)."""
+
+    def opened_here(*_):
+        raise AssertionError("an in-process engine was opened in the process of the step")
+
+    monkeypatch.setattr(text_search_cli, "make_engine", opened_here)
+    monkeypatch.setattr(
+        text_search_cli.bc, "count_sync_calls", lambda *_, **__: {"status": "not run", "reason": "no tracer here"}
+    )
+    a = argparse.Namespace(backend="sqlite", work=str(tmp_path), commits=3, cpus="0")
+    assert text_search_cli.cmd_durability(a) == 0
+    got = json.loads((tmp_path / "durability_sqlite.json").read_text())
+    assert {c: got[c]["row_fields"]["durability_readback"]["synchronous"] for c in got} == {
+        "bounded": "NORMAL",
+        "strict": "FULL",
+    }
+    assert all(v["settings_ok"] for v in got.values())
+    with pytest.raises(RuntimeError, match="read-back of sqlite at no such class failed"):
+        text_search_cli.readback_in_child("sqlite", "no such class", str(tmp_path / "r"))
+
+
 def test_a_setting_that_did_not_take_is_not_the_class(tmp_path):
     eng = te.TextSQLite(cpus="0", mem_gb=1, durability="bounded")
     eng.fresh = True

@@ -37,6 +37,7 @@ for p_ in (HERE, GL, os.path.dirname(HERE)):
         sys.path.insert(0, p_)
 
 import cross_model_data as data  # noqa: E402
+import cross_model_effort as ceff  # noqa: E402
 import table_engines as tl  # noqa: E402
 from cross_model_engines import InjectedFailure, K  # noqa: E402
 
@@ -200,12 +201,20 @@ class QdrantVectors:
             time.sleep(1)
         raise RuntimeError("the Qdrant collection never reached green (still optimizing)")
 
+    hnsw_ef = None  # the search effort of the approximate form (`qualify` chooses it; None is the server's default)
+
+    def search_params(self, years):
+        m = self.m
+        if years:
+            return m.SearchParams(exact=True)
+        return m.SearchParams(hnsw_ef=self.hnsw_ef) if self.hnsw_ef is not None else None
+
     def top(self, q, k, years=None):
         m = self.m
         flt = (
             m.Filter(must=[m.FieldCondition(key="year", range=m.Range(gte=years[0], lte=years[1]))]) if years else None
         )
-        sp = m.SearchParams(exact=True) if years else None
+        sp = self.search_params(years)
         return [
             int(p.id)
             for p in self.qc.query_points(
@@ -336,10 +345,24 @@ class Neo4jGraph(CypherGraph):
 # ---------------------------------------------------------------- the glue, written once
 
 
-class CmComposed(tl.Engine):
+class CmComposed(ceff.EffortMixin, tl.Engine):
     """Every cross-model cell of a composed stack: calls into `self.vec`, `self.graph` and `self.rec`, nothing shared between them."""
 
     klass = "composed"
+    EFFORT_KNOB = "hnsw_ef (Qdrant)"
+    EFFORT_OPS = ("CM01", "CM03", "CM04")  # CM02 is the exact form (`exact=True` with the payload filter)
+
+    def effort_ladder(self):
+        return ceff.ef_ladder()
+
+    def _apply_effort(self, v):
+        self.vec.hnsw_ef = int(v)
+
+    def _read_effort(self):
+        return self.vec.search_params(
+            None
+        ).hnsw_ef  # a per-query option: the value in the search parameters the cells send
+
     OWN_JOB = True
     DESIGN_ROW = None
     KIND = {op: "glue" for op in ("CM01", "CM02", "CM03", "CM04", "CM06", "CM07", "CM08", "CM09", "CM10")}

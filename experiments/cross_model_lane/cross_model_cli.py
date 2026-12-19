@@ -33,6 +33,7 @@ for p_ in (HERE, TL):
 
 import cross_model_cells as cc  # noqa: E402
 import cross_model_data as data  # noqa: E402
+import cross_model_effort as ceff  # noqa: E402
 import cross_model_engines as ce  # noqa: E402
 import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
@@ -283,17 +284,40 @@ def cmd_qualify(a):
     eng.dim = params["dim"]
     counter = [0]
 
+    cur_effort = [
+        None
+    ]  # the effort record of the operation being qualified: a writable copy runs the vector step of CM07 at it
+
     def open_writable():
         counter[0] += 1
         e = make_engine(a.backend, a)
         e.open(store, p(a.work, "run", f"qualify-{a.backend}-w{counter[0]}"), True)
         e.dim = params["dim"]
+        ceff.apply(e, cur_effort[0])
         return e
 
     for op in cc.OPS:
-        if op in forms:
+        if op in forms and (
+            op not in ceff.VECTOR_OPS or "effort" in forms[op]
+        ):  # a form file from before the effort ladder is qualified again
             continue
+        # the search effort first (recall only, untimed), then the form check at the chosen effort
+        cur_effort[0] = ceff.qualify_effort(eng, op, forms, params, golden)
+        if cur_effort[0] and cur_effort[0].get("mode") == "ladder":
+            print(
+                a.backend,
+                op,
+                "effort",
+                cur_effort[0]["knob"],
+                "chosen",
+                cur_effort[0]["chosen"],
+                "reached" if cur_effort[0]["reached"] else "NOT REACHED",
+                "best recall",
+                round(cur_effort[0]["best_recall"], 4),
+            )
         forms[op] = cc.qualify_op(eng, op, params, grader, classify(eng), open_writable)
+        if cur_effort[0] is not None:
+            forms[op]["effort"] = cur_effort[0]
         json.dump(forms, open(fpath, "w"), indent=1)
         print(a.backend, op, forms[op]["outcome"], forms[op].get("form", ""))
         for t_ in (

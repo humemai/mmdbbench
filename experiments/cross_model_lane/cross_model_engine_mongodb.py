@@ -32,6 +32,7 @@ for p_ in (HERE, os.path.join(os.path.dirname(HERE), "table_lanes"), os.path.dir
         sys.path.insert(0, p_)
 
 import cross_model_data as data  # noqa: E402
+import cross_model_effort as ceff  # noqa: E402
 import cross_model_engines as ce  # noqa: E402
 import mongo_bulk as mb  # noqa: E402
 import mongo_search_common as msc  # noqa: E402
@@ -45,8 +46,12 @@ VSEARCH = "https://www.mongodb.com/docs/atlas/atlas-vector-search/vector-search-
 FIELDS = {"id": "$_id", "title": "$title", "year": "$year", "court": "$court", "cites": "$cites"}
 
 
-class CmMongo(tl.Engine):
+class CmMongo(ceff.EffortMixin, tl.Engine):
     name = "mongodb"
+    EFFORT_KNOB = "numCandidates"
+    EFFORT_OPS = ("CM01", "CM03", "CM04")  # CM02 is the exact form (`exact: true`)
+    EFFORT_DEFAULT = None  # CANDIDATES until `qualify` chooses
+    EFFORT_MAX = 10000  # the stage's documented maximum
     klass = "served"
     DESIGN_ROW = "mongodb"
     IMAGE = msc.IMAGE
@@ -247,12 +252,20 @@ class CmMongo(tl.Engine):
         return getattr(exc, "code", None) in {2, 9, 40324, 168, 10170, 31082, 5059200}
 
     # -- the vector step
+    def effort_ladder(self):
+        return ceff.ef_ladder(CANDIDATES, cap=self.EFFORT_MAX)
+
+    def _read_effort(self):
+        return self._vs({"q": [0.0]})["$vectorSearch"][
+            "numCandidates"
+        ]  # a per-query option: the value in the stage the cells send
+
     def _vs(self, b, exact=False, filt=False):
         v = {"index": INDEX, "path": "embedding", "queryVector": [float(x) for x in b["q"]], "limit": K}
         if exact:
             v["exact"] = True
         else:
-            v["numCandidates"] = CANDIDATES
+            v["numCandidates"] = self.effort if self.effort is not None else CANDIDATES
         if filt:
             v["filter"] = {"year": {"$gte": b["year"][0], "$lte": b["year"][1]}}
         return {"$vectorSearch": v}

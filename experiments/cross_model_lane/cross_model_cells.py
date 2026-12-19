@@ -33,6 +33,7 @@ import bounded_class as bc  # noqa: E402
 import cross_model_data as data  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
+import cross_model_effort as ceff  # noqa: E402
 import hostjob  # noqa: E402
 
 HARNESS = "cross_model_lane/1"
@@ -397,6 +398,18 @@ def execute(cell, eng, store, run_dir, forms, params, grader, claim_cpus, emit):
                 "models": getattr(eng, "MODELS", None),
             }
         )
+        if ceff.needs_effort(eng, op) and not f.get("effort"):
+            row.update(
+                {
+                    "outcome": "not run",
+                    "error": "the form has no recorded search effort: run qualify again",
+                    "metrics": {},
+                }
+            )
+            return
+        if f.get("effort") is not None:  # the effort `qualify` chose, set and read back before the timed passes
+            got = ceff.apply(eng, f["effort"])
+            row["effort"] = {**f["effort"], "readback_at_run": got}
         (run_writes if is_write(cell) else run_reads)(eng, cell, f["method"], params, grader, row, on_cap)
         row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 

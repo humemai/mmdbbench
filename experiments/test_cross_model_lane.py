@@ -674,3 +674,207 @@ def test_the_cross_model_lane_has_the_native_builds_of_arcadedb():
     assert ab.wheel_dep("native") in reg["arcadedb_embedded_native"].EXTRA_DEPS
     assert ab.wheel_dep("jvm") not in reg["arcadedb_embedded_native"].EXTRA_DEPS
     assert reg["arcadedb_server_native"].IMAGE == ab.image("native")
+
+
+# ---------------------------------------------------------------- the search effort (mmdbbench#335)
+
+import cross_model_effort as eff  # noqa: E402
+
+
+class _Ladder(eff.EffortMixin):
+    """An engine stand-in whose answer is the exact top-10 with `lost(effort)` of its ids replaced by absent ones, so recall depends on the effort and never on a time."""
+
+    EFFORT_KNOB = "ef"
+    EFFORT_OPS = ("CM01", "CM02")
+
+    def __init__(self, golden, params, lost, ladder):
+        self.golden, self.params, self.lost, self.ladder, self.calls = golden, params, lost, ladder, []
+
+    def effort_ladder(self):
+        return self.ladder
+
+    def _read_effort(self):
+        return self.effort
+
+    def cm01(self, b):
+        i = self.params["CM01"].index(b)
+        ex = list(self.golden["CM01"][i]["exact"])
+        n = self.lost(self.effort, i)
+        self.calls.append((self.effort, i))
+        return {"seeds": ex[: len(ex) - n] + [-(k + 1) for k in range(n)], "rows": []}
+
+
+def test_the_ladder_picks_the_smallest_effort_that_reaches_the_floor_on_every_binding(prepared):
+    params, golden, _ = prepared
+    # binding 0 is fine from 100, the last binding needs 400: the choice is the largest need over the bindings, never a middle one
+    need = {0: 100, len(params["CM01"]) - 1: 400}
+    e = _Ladder(golden, params, lambda ef, i: 0 if ef >= need.get(i, 50) else 5, [50, 100, 200, 400, 800])
+    rec = eff.choose(e, "CM01", "cm01", params, golden)
+    assert rec["chosen"] == 400 and rec["reached"] and rec["readback"] == 400 and e.effort == 400
+    assert [s["value"] for s in rec["steps"]] == [50, 100, 200, 400]  # stops at the first rung that reaches the floor
+    assert [s["recall_min"] >= data.RECALL_FLOOR for s in rec["steps"]] == [False, False, False, True]
+    assert all(s["bindings"] == len(params["CM01"]) for s in rec["steps"])
+
+
+def test_a_ladder_that_never_reaches_the_floor_keeps_the_best_rung_and_says_so(prepared):
+    params, golden, _ = prepared
+    e = _Ladder(golden, params, lambda ef, i: 8 - min(ef // 100, 4), [100, 200, 300, 400, 500])
+    rec = eff.choose(e, "CM01", "cm01", params, golden)
+    assert not rec["reached"] and rec["chosen"] == 400 and rec["best_recall"] == 0.6  # a tie goes to the smaller rung
+    assert len(rec["steps"]) == 5 and e.effort == 400
+
+
+def test_a_step_that_raises_is_recorded_as_an_error_not_a_recall(prepared):
+    params, golden, _ = prepared
+    e = _Ladder(golden, params, lambda ef, i: 0, [50])
+    rec = eff.choose(e, "CM03", "cm03", params, golden)  # the stand-in has no cm03
+    assert rec["mode"] == "error" and "cm03" in rec["error"] and eff.apply(e, rec) is None
+
+
+def test_the_effort_of_cm07_follows_cm01_and_an_exact_engine_skips_the_ladder(prepared):
+    params, golden, _ = prepared
+    e = _Ladder(golden, params, lambda ef, i: 0, [50])
+    f = {
+        "CM01": {
+            "effort": {
+                "mode": "ladder",
+                "knob": "ef",
+                "floor": 0.95,
+                "chosen": 200,
+                "reached": True,
+                "best_recall": 1.0,
+            }
+        }
+    }
+    r = eff.qualify_effort(e, "CM07", f, params, golden)
+    assert (
+        r["mode"] == "follows"
+        and r["from"] == "CM01"
+        and r["chosen"] == 200
+        and e.effort == 200
+        and r["readback"] == 200
+    )
+    assert eff.qualify_effort(e, "CM06", f, params, golden) is None  # no vector step
+    for name in ("sqlite", "humemdb"):
+        cls = ce.ENGINES[name]
+        r = eff.qualify_effort(object.__new__(cls), "CM01", {}, params, golden)
+        assert r["mode"] == "exact" and "exact" in r["note"] and eff.apply(object.__new__(cls), r) is None
+
+
+def test_the_ladder_rungs_are_the_dense_lanes_beam_values_continued_upward():
+    import dense_beam
+
+    assert set(dense_beam.ef_values()) <= set(eff.ef_ladder())
+    assert eff.ef_ladder(40, cap=1000) == [
+        40,
+        50,
+        100,
+        200,
+        400,
+        800,
+        1000,
+    ]  # pgvector: its maximum is the last rung, no value above
+    assert eff.ef_ladder()[-1] == max(eff.EXTRA_RUNGS)
+    assert eff.nprobe_ladder(60, 4000) == [30, 60, 120, 240, 4000]
+
+
+def _bare(cls):
+    e = object.__new__(cls)
+    e.effort = None
+    return e
+
+
+def test_every_approximate_engine_sends_the_chosen_effort_and_reads_it_back():
+    import cross_model_composed as comp
+    import cross_model_engine_mongodb as mg
+    import cross_model_ladybug as lb
+
+    for cls, pat in (
+        (ce.CmArango, r"nProbe: {v}\b"),
+        (ce.CmSurreal, r"<\|10,{v}\|>"),
+        (ce.CmArcadeEmbedded, r"efSearch: {v}\b"),
+        (ce.CmArcadeServer, r"efSearch: {v}\b"),
+        (lb.CmLadybug, r"efs := {v}\b"),
+    ):
+        e = _bare(cls)
+        assert e.EFFORT_KNOB and set(e.EFFORT_OPS) == {"CM01", "CM03", "CM04"}, (
+            cls
+        )  # CM02 is the exact form on these engines
+        assert e.set_effort(300) == 300 and e.effort == 300, cls
+        text = {
+            ce.CmArango: lambda: e.TOP,
+            ce.CmSurreal: lambda: e._top(),
+            ce.CmArcadeEmbedded: lambda: e.TOP,
+            ce.CmArcadeServer: lambda: e.TOP,
+            lb.CmLadybug: lambda: e.SEARCH,
+        }[cls]()
+        assert re.search(pat.format(v=300), text), (cls, text)
+    e = _bare(ce.CmArcadeEmbedded)
+    e.set_effort(50)
+    assert (
+        "efSearch: 50" in e.SEEDS and "efSearch: 50" in e._vn()
+    )  # CM03, CM04 and CM07 share the one statement builder
+    m = _bare(mg.CmMongo)
+    assert m.set_effort(1600) == 1600 and m._vs({"q": [0.0]})["$vectorSearch"]["numCandidates"] == 1600
+    assert (
+        m._vs({"q": [0.0], "year": [1, 2]}, exact=True, filt=True)["$vectorSearch"]["exact"] is True
+    )  # CM02 stays exact
+    assert max(m.effort_ladder()) == 10000
+    assert comp.CmComposed.EFFORT_KNOB and set(comp.CmComposed.EFFORT_OPS) == {"CM01", "CM03", "CM04"}
+
+
+def test_a_non_ladder_statement_is_unchanged_until_an_effort_is_set():
+    assert "nProbe" not in _bare(ce.CmArango).TOP and "efSearch" not in _bare(ce.CmArcadeEmbedded).TOP
+    assert "<|10,40|>" in _bare(ce.CmSurreal)._top()
+
+
+def test_pgvector_sets_reads_back_and_expects_the_chosen_ef_search_and_keeps_strict_order():
+    class Cx:
+        def __init__(self):
+            self.guc = {"hnsw.ef_search": "40", "hnsw.max_scan_tuples": "20000", "hnsw.iterative_scan": "strict_order"}
+            self.sql = []
+
+        def execute(self, sql, *a):
+            self.sql.append(sql)
+            if sql.startswith("SET hnsw.ef_search = "):
+                self.guc["hnsw.ef_search"] = sql.rsplit(" ", 1)[1]
+            if sql.startswith("SHOW "):
+                return type("R", (), {"fetchone": lambda s, v=self.guc[sql[5:]]: (v,)})()
+            return type("R", (), {"fetchone": lambda s: ("x",)})()
+
+    e = _bare(ce.CmPostgres)
+    e.cx = Cx()
+    e.mem_gb, e.durability = 6, "bounded"
+    assert e.effort_ladder() == [40, 50, 100, 200, 400, 800, 1000]
+    assert e.set_effort(400) == 400 and "SET hnsw.ef_search = 400" in e.cx.sql
+    assert e.expected_settings()["hnsw.ef_search"] == "400"
+    assert (
+        e.expected_settings()["hnsw.iterative_scan"] == "strict_order"
+        and e.expected_settings()["hnsw.max_scan_tuples"] == "20000"
+    )
+    assert "SET hnsw.iterative_scan = strict_order" in open(os.path.join(CM, "cross_model_engines.py")).read()
+    assert set(e.EFFORT_OPS) == {"CM01", "CM02", "CM03", "CM04"}  # the filtered cell searches the index as well
+
+
+def test_a_timed_cell_applies_the_recorded_effort_and_the_row_carries_the_choice(prepared):
+    params, golden, _ = prepared
+    e = _Ladder(golden, params, lambda ef, i: 0, [50])
+    rec = {"mode": "ladder", "knob": "ef", "chosen": 400, "steps": [{"value": 400, "recall_min": 1.0}], "reached": True}
+    assert eff.apply(e, rec) == 400 and e.effort == 400
+    src = open(os.path.join(CM, "cross_model_cells.py")).read()
+    assert 'row["effort"]' in src and "ceff.apply(eng" in src
+    assert (
+        "dense_beam" in open(os.path.join(CM, "cross_model_effort.py")).read()
+    )  # one method for the beam: the dense lane's values
+
+
+def test_a_form_file_without_an_effort_record_is_qualified_again_and_not_timed():
+    class E(eff.EffortMixin):
+        EFFORT_KNOB = "ef"
+        EFFORT_OPS = ("CM01",)
+
+    assert eff.needs_effort(E(), "CM01") and eff.needs_effort(E(), "CM07") and not eff.needs_effort(E(), "CM06")
+    assert not eff.needs_effort(object.__new__(ce.CmSQLite), "CM01")
+    cli = open(os.path.join(CM, "cross_model_cli.py")).read()
+    assert '"effort" in forms[op]' in cli and 'cur_effort[0].get("mode") == "ladder"' in cli
+    assert "needs_effort(eng, op)" in open(os.path.join(CM, "cross_model_cells.py")).read()

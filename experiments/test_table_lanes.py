@@ -942,7 +942,7 @@ def _run_qualify(tmp_path, exits):
     return r.returncode, len(log.read_text().split())
 
 
-def _qualify(tmp_path, monkeypatch, cap_s, script):
+def _qualify(tmp_path, monkeypatch, cap_s, script, want=0):
     """`cmd_qualify` with an engine whose queries are `script(n)`; every other query is on file already. Returns the forms file after the call."""
     import types
 
@@ -978,8 +978,46 @@ def _qualify(tmp_path, monkeypatch, cap_s, script):
     monkeypatch.setattr(table_cli.cells, "check_answer", lambda rows, ref: (True, ""))
     monkeypatch.setattr(table_cli.core, "CAP_S", cap_s)
     a = types.SimpleNamespace(backend="fake", data_root=str(tmp_path), work=str(work))
-    assert table_cli.cmd_qualify(a) == 0
+    assert table_cli.cmd_qualify(a) == want
+    assert sorted(x.name for x in work.iterdir() if "cap" in x.name or x.suffix == ".tmp") == []
     return json.loads(fpath.read_text())
+
+
+def test_a_query_that_never_gives_the_interpreter_back_is_ended_from_outside(tmp_path, monkeypatch):
+    import ctypes
+    import time
+
+    import table_cli
+
+    # the call holds the interpreter for a minute: no thread of that process can run, so only the parent can end it
+    libc = ctypes.PyDLL(None)
+    monkeypatch.setattr(table_cli.core, "CAP_GRACE_S", 0.3)
+    t = time.monotonic()
+    forms = _qualify(
+        tmp_path, monkeypatch, 0.2, lambda n: libc.sleep(60) and [] if n == 9 else [], want=table_cli.OVER_CAP_EXIT
+    )
+    assert time.monotonic() - t < 20
+    assert forms["q09"]["outcome"] == "over cap" and forms["q09"]["tried"] == [{"form": "f", "status": "over cap"}]
+    assert "q10" not in forms  # the next start goes on with it
+
+
+def test_a_query_that_ended_just_before_the_kill_is_not_written_as_over_the_cap(tmp_path):
+    import types
+
+    import table_cli
+
+    a = types.SimpleNamespace(backend="fake", work=str(tmp_path))
+    path = str(tmp_path / "x.cap")
+    slot = table_cli.core.CapSlot(path, create=True)  # no deadline stands
+    assert table_cli._record_killed(a, slot, path) == table_cli.OVER_CAP_EXIT
+    assert not (tmp_path / "forms_fake.json").exists()
+
+
+def test_a_check_that_dies_of_a_signal_is_a_failure(tmp_path, monkeypatch):
+    import os
+    import signal
+
+    _qualify(tmp_path, monkeypatch, 5, lambda n: os.kill(os.getpid(), signal.SIGKILL), want=137)
 
 
 def test_a_query_that_holds_the_interpreter_past_the_cap_is_over_the_cap_and_the_next_query_runs(tmp_path, monkeypatch):

@@ -22,12 +22,14 @@ Run with the engines' packages in one environment, for example
 
 import argparse
 import json
+import multiprocessing
 import os
 import subprocess
 import sys
 import threading
 import time
 import traceback
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -191,7 +193,63 @@ def _remove_server_detached(eng):
         )
 
 
+def _write_forms(fpath, forms):
+    """Replace the forms file in one step: the parent may end the process while it writes, and what is on file must stay whole."""
+    with open(fpath + ".tmp", "w") as f:
+        json.dump(forms, f, indent=1)
+    os.replace(fpath + ".tmp", fpath)
+
+
+def _qualify_child(a, slot_path):
+    os.environ[core.CAP_SLOT_ENV] = slot_path
+    sys.exit(_qualify_once(a))
+
+
 def cmd_qualify(a):
+    """Qualify in a child process, with the cap of one query also seen from here. The cap in the child is a timer thread, and an embedded engine that holds the
+    interpreter for a whole call keeps it from running (2026-12-19: SurrealDB embedded ran Q20 for 107 minutes under a cap of 300 s). So the child writes the
+    deadline of the query it runs into the slot file that the timed runs use (`core.CapSlot`), and this process ends a child that is past it by
+    `core.CAP_GRACE_S`: the in-child timer gets the first chance. This process opens no engine, so the fork copies none."""
+    slot_path = p(a.work, f"qualify_{a.backend}.cap")
+    slot = core.CapSlot(slot_path, create=True)
+    try:
+        child = multiprocessing.get_context("fork").Process(target=_qualify_child, args=(a, slot_path))
+        child.start()
+        while child.exitcode is None:
+            child.join(0.5)
+            if child.exitcode is None and slot.overdue(core.CAP_GRACE_S) is not None:
+                child.kill()
+                child.join()
+                return _record_killed(a, slot, slot_path)
+        return (
+            child.exitcode if child.exitcode >= 0 else 128 - child.exitcode
+        )  # ended by a signal: the code a shell gives
+    finally:
+        slot.close()
+        for suffix in ("", ".extra"):
+            try:
+                os.remove(slot_path + suffix)
+            except FileNotFoundError:
+                pass
+
+
+def _record_killed(a, slot, slot_path):
+    """Write the query that the ended child was in as over the cap. The child is dead, so the slot and the files stand still: when no deadline is past any more, the
+    query had ended in the moment before the kill and nothing is written, and the next start runs whatever is not on file."""
+    if slot.overdue(core.CAP_GRACE_S) is None:
+        return OVER_CAP_EXIT
+    now = json.load(open(slot_path + ".extra"))
+    fpath = p(a.work, f"forms_{a.backend}.json")
+    forms = json.load(open(fpath)) if os.path.exists(fpath) else {}
+    if now["key"] not in forms:
+        forms[now["key"]] = now["form"]
+        _write_forms(fpath, forms)
+        print(a.backend, now["key"], "over cap", now["form"]["tried"][-1]["form"], "(ended from outside)", flush=True)
+    _remove_server_detached(types.SimpleNamespace(cname=now["cname"], run_vol=now["run_vol"]))
+    return OVER_CAP_EXIT
+
+
+def _qualify_once(a):
     m, _ = manifest_for(a)
     eng = make_engine(a.backend, a)
     qs = tpch.load_queries(os.path.join(a.data_root, "queries-validation"))
@@ -224,18 +282,31 @@ def cmd_qualify(a):
 
             def fire():
                 forms[key] = over_cap()
-                json.dump(forms, open(fpath, "w"), indent=1)
+                _write_forms(fpath, forms)
                 print(a.backend, key, "over cap", form, flush=True)
                 try:
                     _remove_server_detached(eng)
                 finally:
                     os._exit(OVER_CAP_EXIT)
 
+            # what the parent records if it has to end this process; written before the deadline, so a deadline always belongs to it
+            core.publish_cap_row(
+                {
+                    "key": key,
+                    "form": over_cap(),
+                    "cname": getattr(eng, "cname", None),
+                    "run_vol": getattr(eng, "run_vol", None),
+                },
+                ".extra",
+            )
+            core.arm_cap(core.CAP_S)
             cap, rows, exc = CapTimer(core.CAP_S, fire), None, None
             try:
                 rows = eng.script(stmts)
             except Exception as e:
                 exc = e
+            finally:
+                core.disarm_cap()
             if cap.done():  # the query ended by itself, after the cap: the engine is free again, so the next query needs no new process
                 capped = over_cap()
                 break
@@ -284,7 +355,7 @@ def cmd_qualify(a):
             if noref:
                 last_err = "no reference answer for this query"
             forms[key] = {"outcome": outcome, "error": last_err, "tried": tried}
-        json.dump(forms, open(fpath, "w"), indent=1)
+        _write_forms(fpath, forms)
         print(a.backend, key, forms[key]["outcome"], forms[key].get("form", ""))
     eng.close()
     import shutil

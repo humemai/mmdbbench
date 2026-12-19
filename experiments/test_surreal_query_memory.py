@@ -8,7 +8,7 @@ import types
 import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-for d in ("", "table_lanes", "document_lanes", "key_value_lane", "lifecycle_lane", "vector_lane"):
+for d in ("", "table_lanes", "document_lanes"):
     sys.path.insert(0, os.path.join(HERE, d))
 
 import surreal_common  # noqa: E402

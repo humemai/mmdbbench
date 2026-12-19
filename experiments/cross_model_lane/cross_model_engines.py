@@ -88,9 +88,10 @@ class InjectedFailure(Exception):
 
 
 class CmBase:
-    EFFORT_NA = "exact scan: no vector index, the vector step searches exactly (no search effort to choose)"
     """The SQL of the reference adapters: one text for every SQL engine, written by us from the logical definitions of cross_model_cells.py. A subclass names its placeholder,
     how a vector is passed and scored, and its bulk path (and inherits the table lanes' engine class for `open`, `settings` and the classes)."""
+
+    EFFORT_NA = "exact scan: no vector index, the vector step searches exactly (no search effort to choose)"
 
     MODELS = {}
     KIND = {**READ_KIND, **TXN_KIND}

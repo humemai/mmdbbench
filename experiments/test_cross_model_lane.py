@@ -130,13 +130,17 @@ def test_the_generator_is_deterministic_and_the_manifest_checks(tmp_path):
     assert core.verify_inputs(a, ma)
 
 
-def test_the_real_profile_is_refused_until_the_join_is_built(tmp_path):
+def test_the_real_profile_needs_its_sources_and_names_what_is_missing(tmp_path):
     with pytest.raises(SystemExit) as e:
         data.generate(str(tmp_path / "x"), "small")
-    assert "not built" in str(e.value)
+    assert "--sources" in str(e.value)
+    (tmp_path / "src").mkdir()
+    with pytest.raises(SystemExit) as e:
+        data.generate(str(tmp_path / "x"), "small", sources=str(tmp_path / "src"))
+    assert "edges_1000000.u32" in str(e.value) and "nothing was written" in str(e.value)
+    assert not (tmp_path / "x").exists()
     m = json.load(open(os.path.join(HERE, "..", "datasets", "manifest.json")))
     join = next(d for d in m["datasets"] if d["id"] == "caselaw-courtlistener-join")
-    # the join files are pinned (humemai/mmdbbench#342); this harness cannot read them yet (PREREG section 11, item 2), so the real profile stays refused
     assert [f["path"] for f in join["files"]] and all(f["sha256"] for f in join["files"])
 
 

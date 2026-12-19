@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """The cross-model lane: one command for every step of the study (rules in PREREG-cross-model-lane.md, design 3.10 of docs/next-design.md).
 
-  generate     the stand-in data root of a profile (smoke, micro); the registered Caselaw and CourtListener join is not built yet and the real profile refuses
+  generate     the data root of a profile: the stand-in (smoke, micro) or, with `--profile small --sources DIR`, the registered Caselaw and CourtListener join built from
+               the public files of datasets/manifest.json (cross_model_real.py; a missing source is an error that names it)
+  join-report  measure the join on an edge file (shares of cases with an edge, degree distribution); no data root needed
   check-data   verify the data root against its SHA-256 manifest (`inputs.json`); `--deep` also re-reads the files and checks the row hashes
   prepare      draw the seeded bindings of CM01 to CM10 and compute the exact top-10 of every vector step (the oracle)
   load         bulk-load one engine once into a store (the state the read cells run on)
@@ -86,11 +88,28 @@ def check(a, deep=False):
 
 
 def cmd_generate(a):
-    man = data.generate(a.data_root, a.profile, a.seed, standin_flag=a.standin)
+    man = data.generate(a.data_root, a.profile, a.seed, standin_flag=a.standin, sources=a.sources)
     print(
         f"{a.data_root}: {man['generator']['kind']} generator, profile {a.profile}, {man['tables']['records']['rows']} records, {man['tables']['edges']['rows']} edges"
     )
+    for line in man.get("stages", []):
+        print("  " + line)
     return 0
+
+
+def cmd_join_report(a):
+    import cross_model_real as real
+
+    arr_a, arr_b = real.read_edges(a.edges, a.rows)
+    rep = real.join_report(arr_a, arr_b, a.rows)
+    probs = real.check_report(rep, a.expect_edges)
+    rep["problems"] = probs
+    text = json.dumps(rep, indent=1, sort_keys=True)
+    if a.out:
+        with open(a.out, "w") as fh:
+            fh.write(text + "\n")
+    print(text)
+    return 1 if probs else 0
 
 
 def cmd_check_data(a):
@@ -567,8 +586,21 @@ def parser():
     s.add_argument("--data-root", required=True)
     s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
     s.add_argument("--seed", type=int, default=data.GEN_SEED)
-    s.add_argument("--standin", action="store_true", help="required: the real join is not built yet")
+    s.add_argument("--standin", action="store_true", help="required for the stand-in profiles (smoke, micro)")
+    s.add_argument(
+        "--sources",
+        default=None,
+        help="profile small: the folder with the public source files (cross_model_real.SOURCES names them)",
+    )
     s.set_defaults(f=cmd_generate)
+    s = sub.add_parser("join-report")
+    s.add_argument(
+        "--edges", required=True, help="edges_1000000.u32: little-endian uint32 pairs (citing row, cited row)"
+    )
+    s.add_argument("--rows", type=int, default=1_000_000, help="the number of cases (the prefix)")
+    s.add_argument("--expect-edges", type=int, default=None, help="the pinned row count of the file")
+    s.add_argument("--out", default=None)
+    s.set_defaults(f=cmd_join_report)
     s = sub.add_parser("check-data")
     common(s)
     s.add_argument("--deep", action="store_true", help="also re-read the data and compare the row hashes")

@@ -782,9 +782,16 @@ def test_the_ladder_picks_the_smallest_effort_whose_mean_reaches_the_floor(prepa
     params, golden, _ = prepared
     params, golden = _many_bindings(params, golden)
     # binding 0 loses one of ten until 400, the rest until 100: the mean reaches 0.95 at 100 although the worst binding does not until 400
-    e = _Ladder(golden, params, lambda ef, i: (1 if ef < 400 else 0) if i == 0 else (1 if ef < 100 else 0), [50, 100, 200, 400, 800])
+    e = _Ladder(
+        golden,
+        params,
+        lambda ef, i: (1 if ef < 400 else 0) if i == 0 else (1 if ef < 100 else 0),
+        [50, 100, 200, 400, 800],
+    )
     rec = eff.choose(e, "CM01", "cm01", params, golden)
-    assert rec["chosen"] == 100 and rec["reached"] and rec["readback"] == 100 and e.effort == 100 and rec["rule"] == "mean"
+    assert (
+        rec["chosen"] == 100 and rec["reached"] and rec["readback"] == 100 and e.effort == 100 and rec["rule"] == "mean"
+    )
     assert [s["value"] for s in rec["steps"]] == [50, 100]  # stops at the first rung whose mean reaches the floor
     assert [round(s["recall_mean"], 3) for s in rec["steps"]] == [0.9, 0.995]
     assert [s["recall_min"] for s in rec["steps"]] == [0.9, 0.9]  # the worst binding is kept in every step
@@ -1002,4 +1009,6 @@ def test_the_verdict_script_reads_the_recorded_steps_under_the_mean(tmp_path, ca
 
 def test_a_form_check_that_failed_on_recall_alone_is_flagged_for_a_new_form_check():
     rec = {"outcome": "wrong", "tried": [{"form": "cm01", "status": "wrong", "note": "recall 0.90 is under 0.95"}]}
-    assert cv.verdict("CM01", {**rec, "effort": {"mode": "ladder", "steps": _steps((100, 0.9, 0.99))}}, 0.95)["form_check"]
+    assert cv.verdict("CM01", {**rec, "effort": {"mode": "ladder", "steps": _steps((100, 0.9, 0.99))}}, 0.95)[
+        "form_check"
+    ]

@@ -40,20 +40,30 @@ def verdict(op, rec, floor, forms=None):
     mode = eff.get("mode")
     if mode == "follows":
         src = (forms or {}).get(eff.get("from"), {})
-        out.update({k: v for k, v in verdict(eff["from"], src, floor).items() if k in ("effort", "mean", "worst", "verdict", "knob")})
+        out.update(
+            {
+                k: v
+                for k, v in verdict(eff["from"], src, floor).items()
+                if k in ("effort", "mean", "worst", "verdict", "knob")
+            }
+        )
         out["note"] = f"takes the effort of {eff['from']}"
         out["mode"] = mode
         return out
     out.update(mode=mode, knob=eff.get("knob"))
     if mode != "ladder":
-        out.update(effort=None, verdict=mode if mode != "error" else "error", note=eff.get("note") or eff.get("error") or "")
+        out.update(
+            effort=None, verdict=mode if mode != "error" else "error", note=eff.get("note") or eff.get("error") or ""
+        )
         return out
     steps = eff.get("steps") or []
     hit = next((s for s in steps if s["recall_mean"] >= floor), None)
     if hit is not None:
         out.update(effort=hit["value"], mean=hit["recall_mean"], worst=hit["recall_min"], verdict="answered")
     else:
-        best = max(steps, key=lambda s: (s["recall_mean"], -s["value"]))  # a tie goes to the smaller rung, as in `choose`
+        best = max(
+            steps, key=lambda s: (s["recall_mean"], -s["value"])
+        )  # a tie goes to the smaller rung, as in `choose`
         out.update(effort=best["value"], mean=best["recall_mean"], worst=best["recall_min"], verdict="not reached")
     out["was"] = {"effort": eff.get("chosen"), "reached": eff.get("reached")}
     tried = rec.get("tried") or []

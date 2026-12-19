@@ -942,6 +942,89 @@ def _run_qualify(tmp_path, exits):
     return r.returncode, len(log.read_text().split())
 
 
+def _qualify(tmp_path, monkeypatch, cap_s, script):
+    """`cmd_qualify` with an engine whose queries are `script(n)`; every other query is on file already. Returns the forms file after the call."""
+    import types
+
+    import table_cli
+
+    work = tmp_path / "work"
+    work.mkdir(parents=True)
+    fpath = work / "forms_fake.json"
+    fpath.write_text(json.dumps({f"q{n:02d}": {"outcome": "answered"} for n in range(1, 23) if n not in (9, 10)}))
+
+    class Eng:
+        query_no = None
+
+        def open(self, *a):
+            pass
+
+        close = open
+
+        def forms(self):
+            return ["f"]
+
+        def script(self, stmts):
+            return script(self.query_no)
+
+        def is_syntax_error(self, e):
+            return False
+
+    monkeypatch.setattr(table_cli, "manifest_for", lambda a: (None, None))
+    monkeypatch.setattr(table_cli, "make_engine", lambda *a, **k: Eng())
+    monkeypatch.setattr(table_cli.tpch, "load_queries", lambda d: {n: {"stmts": []} for n in range(1, 23)})
+    monkeypatch.setattr(table_cli.tpch, "apply_form", lambda stmts, form: stmts)
+    monkeypatch.setattr(table_cli.cells, "reference", lambda n, a, r: ([], "kit"))
+    monkeypatch.setattr(table_cli.cells, "check_answer", lambda rows, ref: (True, ""))
+    monkeypatch.setattr(table_cli.core, "CAP_S", cap_s)
+    a = types.SimpleNamespace(backend="fake", data_root=str(tmp_path), work=str(work))
+    assert table_cli.cmd_qualify(a) == 0
+    return json.loads(fpath.read_text())
+
+
+def test_a_query_that_holds_the_interpreter_past_the_cap_is_over_the_cap_and_the_next_query_runs(tmp_path, monkeypatch):
+    import ctypes
+
+    import table_cli
+
+    # a timer that never gets to run: the engine holds the interpreter for the whole call (PyDLL keeps the lock), as SurrealDB embedded does
+    libc = ctypes.PyDLL(None)
+    monkeypatch.setattr(table_cli.CapTimer, "_fire", lambda self: None)
+    forms = _qualify(tmp_path, monkeypatch, 0.2, lambda n: libc.usleep(400_000) and [] if n == 9 else [])
+    assert forms["q09"]["outcome"] == "over cap" and forms["q09"]["tried"] == [{"form": "f", "status": "over cap"}]
+    assert forms["q10"]["outcome"] == "rewrite"
+
+
+def test_only_one_side_of_the_cap_decides():
+    import threading
+
+    import table_cli
+
+    fired = []
+    cap = table_cli.CapTimer(30, lambda: fired.append(1))
+    assert cap.done() is False
+    cap._fire()  # the timer wakes late: the query has the decision
+    assert not fired
+    late = table_cli.CapTimer(30, lambda: fired.append(1))
+    late._fire()  # the timer has the decision: done() must not return
+    t = threading.Thread(target=late.done, daemon=True)
+    t.start()
+    t.join(0.3)
+    assert fired == [1] and t.is_alive()
+
+
+def test_a_cap_that_cannot_write_its_result_ends_the_process_as_a_failure():
+    import subprocess
+
+    code = (
+        "import sys, time; sys.path.insert(0, sys.argv[1]); import table_cli\n"
+        "def on_cap(): raise OSError('disk full')\n"
+        "cap = table_cli.CapTimer(0.1, on_cap); time.sleep(0.5); cap.done()"
+    )
+    r = subprocess.run([sys.executable, "-c", code, TL], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 1 and "disk full" in r.stderr
+
+
 def test_the_server_of_a_query_over_the_cap_is_removed_without_waiting_for_docker(tmp_path, monkeypatch):
     import time
     import types

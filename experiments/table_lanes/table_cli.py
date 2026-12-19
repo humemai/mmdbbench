@@ -25,6 +25,9 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
+import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -133,6 +136,40 @@ def _syntaxish(eng, exc):
 OVER_CAP_EXIT = 3  # a form passed the cap: it is written to the forms file and the process ends with the query still running. Start `qualify` again: it goes on with the next query.
 
 
+class CapTimer:
+    """The time cap of one query. Exactly one side decides the outcome: `on_cap` runs in the timer thread when the cap passes first, or `done()` returns in the caller when the query
+    ended first. An embedded engine may hold the interpreter for a whole call, and then the timer runs only after the query has ended: both sides wake at once (2026-12-19, SurrealDB
+    embedded, Q9: the process ended as over the cap and the query was on file as answered). So `done()` also says whether the query took longer than the cap."""
+
+    def __init__(self, seconds, on_cap):
+        self.seconds, self.on_cap, self.decided = seconds, on_cap, threading.Lock()
+        self.t0 = time.monotonic()
+        self.t = threading.Timer(seconds, self._fire)
+        self.t.daemon = True
+        self.t.start()
+
+    def _fire(self):
+        if self.decided.acquire(blocking=False):
+            try:
+                self.on_cap()
+            except (
+                BaseException
+            ):  # for example a full disk: the caller waits for the end of the process, so end it, as a failure
+                try:
+                    traceback.print_exc()
+                    sys.stderr.flush()
+                finally:
+                    os._exit(1)
+
+    def done(self):
+        """True when the query was over the cap. Never returns when `on_cap` has the decision: it ends the process."""
+        took = time.monotonic() - self.t0
+        self.t.cancel()
+        if not self.decided.acquire(blocking=False):
+            threading.Event().wait()
+        return took > self.seconds
+
+
 def _remove_server_detached(eng):
     """Remove the engine's container and run volume in a process of its own: the caller exits at once, without the engine's close (it would wait for the query), so
     neither a slow docker nor the query that ends when its server stops can hold the process or change the recorded outcome."""
@@ -165,7 +202,6 @@ def cmd_qualify(a):
     forms = json.load(open(fpath)) if os.path.exists(fpath) else {}
     run_dir = p(a.work, "run", "qualify-" + a.backend)
     eng.open(p(a.work, "store", a.backend), run_dir, True)  # Q15 creates a view: a copy of the store, like a write cell
-    import threading
 
     for n in range(1, 23):
         key = f"q{n:02d}"
@@ -174,16 +210,20 @@ def cmd_qualify(a):
         ref, src = cells.reference(n, answers_dir, ref_dir)
         tried, chosen, outcome, last_err = [], None, None, None
         kinds = set()
+        capped = None
         for form in eng.forms():
             stmts = tpch.apply_form(qs[n]["stmts"], form)
             eng.query_no = n  # an engine with a language of its own (table_native.py) runs its translation of query n
 
-            def fire():
-                forms[key] = {
+            def over_cap(form=form):
+                return {
                     "outcome": "over cap",
                     "error": f"form {form} passed the cap of {core.CAP_S} s",
                     "tried": tried + [{"form": form, "status": "over cap"}],
                 }
+
+            def fire():
+                forms[key] = over_cap()
                 json.dump(forms, open(fpath, "w"), indent=1)
                 print(a.backend, key, "over cap", form, flush=True)
                 try:
@@ -191,14 +231,16 @@ def cmd_qualify(a):
                 finally:
                     os._exit(OVER_CAP_EXIT)
 
-            timer = threading.Timer(core.CAP_S, fire)
-            timer.daemon = True
-            timer.start()
+            cap, rows, exc = CapTimer(core.CAP_S, fire), None, None
             try:
                 rows = eng.script(stmts)
-                timer.cancel()
             except Exception as e:
-                timer.cancel()
+                exc = e
+            if cap.done():  # the query ended by itself, after the cap: the engine is free again, so the next query needs no new process
+                capped = over_cap()
+                break
+            if exc is not None:
+                e = exc
                 err = f"{type(e).__name__}: {e}"[:500]
                 kinds.add("syntax" if _syntaxish(eng, e) else "other")
                 tried.append({"form": form, "status": "error", "error": err})
@@ -223,7 +265,9 @@ def cmd_qualify(a):
                 chosen = form
                 break
             kinds.add("wrong")
-        if chosen:
+        if capped:
+            forms[key] = capped
+        elif chosen:
             forms[key] = {
                 "form": chosen,
                 "outcome": "answered" if chosen == "suite" else "rewrite",

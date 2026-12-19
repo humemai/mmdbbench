@@ -27,6 +27,7 @@ import cross_model_data as data  # noqa: E402
 import cross_model_engines as ce  # noqa: E402
 import cross_model_real as real  # noqa: E402
 import table_core as core  # noqa: E402
+import table_driver as driver  # noqa: E402
 
 FIX = os.path.join(CM, "fixtures", "caselaw_slice")
 N, DIM = 64, 1536
@@ -45,6 +46,16 @@ def _edges(n=N, seed=5):
 def _write_edges(path, pairs):
     arr = np.array(pairs, dtype="<u4").reshape(-1, 2)
     arr.tofile(path)
+
+
+@pytest.fixture(autouse=True)
+def _shared_lanes():
+    """`cross_model_cli.main` sets the lanes of the shared harness for its process: give the previous ones back after each test, since a worker runs other test files next."""
+    old = (core.HARNESS, list(core.LANES), list(core.OLTP_LANES), driver.CLI)
+    yield
+    core.HARNESS = old[0]
+    core.use_lanes(old[1], old[2])
+    driver.CLI = old[3]
 
 
 @pytest.fixture(scope="module")

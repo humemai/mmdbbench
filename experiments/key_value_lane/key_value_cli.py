@@ -256,13 +256,13 @@ def cmd_qualify(a):
     if core.load_over_cap(a.work, name):
         print(name, "load over cap: no queries to check")
         return 0
+    require_loaded(a, a.backend)  # here, not in the child: the caller gets the error itself
     return core.qualify_supervised(
         a.work, name, p(a.work, f"forms_{a.backend}.json"), lambda: _qualify_body(a), label=a.backend
     )
 
 
 def _qualify_body(a):
-    require_loaded(a, a.backend)
     params = read_json(p(a.work, "params.json"))
     fpath = p(a.work, f"forms_{a.backend}.json")
     forms = read_json(fpath) if os.path.exists(fpath) else {}
@@ -619,7 +619,7 @@ def cmd_smoke(a):
         try:
             smoke_check.step(errors, b, "load", cmd_load(sub))
             smoke_check.step(errors, b, "integrity", cmd_integrity(sub))
-            cmd_qualify(sub)
+            smoke_check.step(errors, b, "qualify", cmd_qualify(sub))
         except Exception as e:
             smoke_check.note(errors, f"{b}: {type(e).__name__}: {str(e)[:300]}")
     cmd_solo(sub)

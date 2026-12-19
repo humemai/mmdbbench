@@ -15,6 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 for d in ("table_lanes", "document_lanes", ""):
     sys.path.insert(0, os.path.join(HERE, d) if d else HERE)
 
+import smoke_check  # noqa: E402
 import table_core as core  # noqa: E402
 
 libc = ctypes.PyDLL(None)  # a call through PyDLL keeps the interpreter lock for its whole duration
@@ -139,3 +140,16 @@ def test_an_engine_with_a_load_over_cap_is_over_cap_in_the_study_cells_and_the_a
         and {r["outcome"] for r in rows} == {"over cap"}
         and {r["backend"] for r in rows} == {"sqlite"}
     )
+
+
+def test_an_error_in_the_supervised_step_is_a_failed_step(tmp_path):
+    """The step runs in a child, so its exception cannot reach the caller: the return value must say that it failed, and the smoke records it."""
+
+    def body():
+        raise RuntimeError("the check broke")
+
+    rc = core.qualify_supervised(str(tmp_path), "x", str(tmp_path / "forms_x.json"), body)
+    assert rc not in (0, None)
+    errors = []
+    smoke_check.step(errors, "x", "qualify", rc, out=lambda *_: None)
+    assert errors

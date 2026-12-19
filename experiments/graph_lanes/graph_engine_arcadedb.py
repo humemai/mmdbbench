@@ -381,7 +381,7 @@ class GraphArcadeServer(ArcadeGraphBase):
         return r
 
     def java_opts(self):
-        return f"-Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={PASSWORD} -Darcadedb.txWalFlush={TX_WAL_FLUSH[self.durability]}"
+        return f"-Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={PASSWORD} -Darcadedb.txWalFlush={TX_WAL_FLUSH[self.durability]} {ab.HTTP_BODY_MAX_OPT}"
 
     def _start(self, volume):
         import requests

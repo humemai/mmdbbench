@@ -314,8 +314,10 @@ def cmd_qualify(a):
                 "chosen",
                 cur_effort[0]["chosen"],
                 "reached" if cur_effort[0]["reached"] else "NOT REACHED",
-                "best recall",
-                round(cur_effort[0]["best_recall"], 4),
+                "mean recall",
+                round(cur_effort[0]["chosen_recall_mean"], 4),
+                "worst binding",
+                round(cur_effort[0]["chosen_recall_min"], 4),
             )
         forms[op] = cc.qualify_op(eng, op, params, grader, classify(eng), open_writable)
         if cur_effort[0] is not None:

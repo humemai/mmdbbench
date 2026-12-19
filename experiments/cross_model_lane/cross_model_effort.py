@@ -1,9 +1,10 @@
 """The search effort of the cross-model lane's vector step: one recall operating point for every engine (FAIRNESS F7, COMPARATORS.md, mmdbbench#335).
 
-The rule is written once: recall@10 of at least `data.RECALL_FLOOR` against the exact top-10. An approximate index answers at the breadth its effort knob sets (pgvector
+The rule is written once: the MEAN recall@10 over the bindings of an operation is at least `data.RECALL_FLOOR` against the exact top-10 (amendment of 2026-12-19, second; the dense lane's `select_operating_point` reads a mean recall too). The worst
+binding is recorded beside it and never judged on its own. An approximate index answers at the breadth its effort knob sets (pgvector
 `hnsw.ef_search`, ArcadeDB `efSearch`, SurrealDB the second number of `<|k,ef|>`, LadybugDB `efs`, MongoDB `numCandidates`, Qdrant `hnsw_ef`, ArangoDB `nProbe`), and an engine's
 default can be too small for the real corpus (pgvector at 40 read 0.80, 0.50 and 0.50 on 1,000,000 cases). So, before any timed cell, `qualify` walks a ladder of efforts per
-operation and picks the smallest one whose recall@10 reaches the floor for ALL parameter bindings of that operation. The same values as the dense lane's beam sweep
+operation and picks the smallest one whose mean recall@10 over all parameter bindings of that operation reaches the floor. The same values as the dense lane's beam sweep
 (`dense_beam.EF_LIST`, `dense_beam.nprobe_values`) are the rungs, extended upward; the choice reads recall only, never a time.
 
 The record of an operation (`forms_<engine>.json`, `forms[op]["effort"]`, and on every timed row as `effort`):
@@ -13,10 +14,12 @@ The record of an operation (`forms_<engine>.json`, `forms[op]["effort"]`, and on
     knob        the setting's name
     floor       the recall floor
     ladder      the rungs
-    steps       [{value, recall_min, recall_mean, bindings}] for every rung tried, in order (the walk stops at the first rung that reaches the floor)
-    chosen      the rung applied (the first that reached the floor; when none did, the rung with the best minimum recall, and the cell stays `wrong`)
-    reached     whether `chosen` reaches the floor on all bindings
-    best_recall the best minimum recall over the rungs
+    rule        "mean" (a record without it was walked under the first rule, the minimum over the bindings: `cross_model_verdict.py` reads it again under the mean)
+    steps       [{value, recall_min, recall_mean, bindings}] for every rung tried, in order (the walk stops at the first rung whose mean reaches the floor)
+    chosen      the rung applied (the first whose mean reached the floor; when none did, the rung with the best mean recall, and the cell stays `wrong`)
+    reached     whether the mean recall at `chosen` reaches the floor
+    best_recall the best mean recall over the rungs
+    chosen_recall_mean, chosen_recall_min   the mean and the worst binding at `chosen`
     readback    the value the engine reports after `set_effort` (and `readback_at_run` on the timed row)
 """
 
@@ -88,6 +91,30 @@ def _recall(seeds, exact):
     return len(set(seeds) & set(exact)) / len(exact) if exact else 1.0
 
 
+def judge(recalls, floor=None):
+    """The one recall verdict of an operation: (ok, mean, worst, note) from the recalls of its bindings (each binding once per pass; a cell with several passes gives the
+    per-pass means to `mean_of_passes` first). The mean must reach the floor; the worst binding is returned for the record and never fails on its own."""
+    floor = data.RECALL_FLOOR if floor is None else floor
+    if not recalls:
+        return False, 0.0, 0.0, "no recall was measured"
+    mean, worst = sum(recalls) / len(recalls), min(recalls)
+    ok = mean >= floor
+    return ok, mean, worst, "" if ok else f"mean recall {mean:.3f} (worst binding {worst:.2f}) is under {floor}"
+
+
+def judge_passes(passes, floor=None):
+    """`judge` for a timed cell that runs the same bindings in several passes: the recall of every binding is counted once per pass (a list of lists), each pass gives its mean,
+    and the figure is the mean of those means; the worst is the lowest single recall of any binding in any pass. Returns (ok, mean, worst, note)."""
+    floor = data.RECALL_FLOOR if floor is None else floor
+    passes = [p_ for p_ in passes if p_]
+    if not passes:
+        return judge([], floor)
+    mean = sum(sum(p_) / len(p_) for p_ in passes) / len(passes)
+    worst = min(r for p_ in passes for r in p_)
+    ok = mean >= floor
+    return ok, mean, worst, "" if ok else f"mean recall {mean:.3f} (worst binding {worst:.2f}) is under {floor}"
+
+
 def describe(eng, op):
     """The record of an operation that has no ladder, or None when the engine has a ladder for it."""
     knob = getattr(eng, "EFFORT_KNOB", None)
@@ -103,7 +130,7 @@ def choose(eng, op, method, params, golden, floor=None):
     """Walk the ladder of `eng` for `op` with the engine's own form `method`, on every binding, against the exact top-10 of the golden file; recall only, no timing."""
     floor = data.RECALL_FLOOR if floor is None else floor
     ladder = list(eng.effort_ladder())
-    rec = {"mode": "ladder", "knob": eng.EFFORT_KNOB, "floor": floor, "ladder": ladder, "steps": []}
+    rec = {"mode": "ladder", "rule": "mean", "knob": eng.EFFORT_KNOB, "floor": floor, "ladder": ladder, "steps": []}
     best = None
     for v in ladder:
         eng.set_effort(v)
@@ -122,13 +149,19 @@ def choose(eng, op, method, params, golden, floor=None):
             "bindings": len(recalls),
         }
         rec["steps"].append(step)
-        if best is None or step["recall_min"] > best["recall_min"]:
+        if best is None or step["recall_mean"] > best["recall_mean"]:
             best = step
-        if step["recall_min"] >= floor:
+        if step["recall_mean"] >= floor:
             break
-    reached = rec["steps"][-1]["recall_min"] >= floor
+    reached = rec["steps"][-1]["recall_mean"] >= floor
     chosen = rec["steps"][-1] if reached else best
-    rec.update(chosen=chosen["value"], reached=reached, best_recall=best["recall_min"])
+    rec.update(
+        chosen=chosen["value"],
+        reached=reached,
+        best_recall=best["recall_mean"],
+        chosen_recall_mean=chosen["recall_mean"],
+        chosen_recall_min=chosen["recall_min"],
+    )
     rec["readback"] = eng.set_effort(chosen["value"])
     return rec
 
@@ -148,7 +181,20 @@ def qualify_effort(eng, op, forms, params, golden):
         if not src or src.get("mode") != "ladder":
             return None
         rec = {
-            **{k: src[k] for k in ("knob", "floor", "chosen", "reached", "best_recall")},
+            **{
+                k: src[k]
+                for k in (
+                    "knob",
+                    "floor",
+                    "chosen",
+                    "reached",
+                    "best_recall",
+                    "rule",
+                    "chosen_recall_mean",
+                    "chosen_recall_min",
+                )
+                if k in src
+            },
             "mode": "follows",
             "from": follows,
         }

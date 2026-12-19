@@ -269,15 +269,82 @@ def _open_w(tmp_path, cls):
     return w
 
 
-def test_a_seed_set_under_the_recall_floor_is_wrong(prepared):
+def test_a_single_binding_under_the_floor_is_not_wrong_by_itself(prepared):
     params, golden, grader = prepared
     exact = golden["CM01"][0]["exact"]
-    ok, recall, _ = grader.seeds_ok("CM01", 0, exact)
-    assert ok and recall == 1.0
+    ok, recall, note = grader.seeds_ok("CM01", 0, exact)
+    assert ok and recall == 1.0 and note == ""
     bad = [i for i in grader.corpus.rec if i not in exact][: len(exact) // 2] + exact[len(exact) // 2 :]
     ok, recall, note = grader.seeds_ok("CM01", 0, bad)
-    assert not ok and recall < data.RECALL_FLOOR and "recall" in note
-    assert not grader.seeds_ok("CM01", 0, exact[:1] * 2)[0]
+    assert ok and recall < data.RECALL_FLOOR and note == ""  # the floor is judged once per operation, on the mean
+    assert not grader.seeds_ok("CM01", 0, exact[:1] * 2)[0]  # a repeated id is a wrong answer at any recall
+    assert not grader.seeds_ok("CM01", 0, [*exact[:-1], -7])[0]  # an id that does not exist is too
+
+
+def _many(prepared, n=20):
+    """The micro profile has one binding per operation: n copies (distinct dicts) of it, so a mean over bindings means something."""
+    params, golden, _ = prepared
+    p2 = {**params, "CM01": [{**params["CM01"][0], "n": k} for k in range(n)]}
+    g2 = {**golden, "CM01": [golden["CM01"][0]] * n}
+    return p2, cc.Grader(prepared[2].root, p2, g2), golden["CM01"][0]["exact"]
+
+
+class _Stub:
+    """Answers CM01 with the exact top-10 of the binding, with `miss(n_binding, pass_no)` ids swapped for other existing ids; `bad` returns an id that does not exist."""
+
+    def __init__(self, grader, exact, miss, bad=None):
+        self.g, self.exact, self.miss, self.bad, self.calls = grader, exact, miss, bad, {}
+
+    def cm01(self, b):
+        k = b["n"]
+        n = self.calls[k] = self.calls.get(k, -1) + 1  # 0 is the cold pass
+        m = self.miss(k, n)
+        others = [i for i in self.g.corpus.rec if i not in self.exact][:m]
+        seeds = list(self.exact[: len(self.exact) - m]) + others
+        if self.bad == k:
+            seeds[0] = -1
+        return {"seeds": seeds, "rows": self.g.expected_rows("CM01", 0, seeds) if self.bad != k else []}
+
+
+def _run(prepared, miss, bad=None):
+    p2, g2, exact = _many(prepared)
+    row = {}
+    cc.run_reads(_Stub(g2, exact, miss, bad), {"workload": "CM01"}, "cm01", p2, g2, row, None)
+    return row
+
+
+def test_one_binding_at_0_9_with_a_mean_of_0_99_passes(prepared):
+    row = _run(prepared, lambda k, n: 1 if k == 0 else 0)  # binding 0 misses one of ten in every pass
+    assert row["answer_ok"] and abs(row["recall10"] - 0.995) < 1e-9 and abs(row["recall10_min"] - 0.9) < 1e-9
+    assert len(row["recall10_passes"]) == 1 + core.W_TIMED  # the cold pass and every timed pass count each binding once
+
+
+def test_a_mean_under_the_floor_is_wrong_and_says_so(prepared):
+    row = _run(prepared, lambda k, n: 1 if k < 5 else 0)  # five of 20 at 0.9: mean 0.975 passes
+    assert row["answer_ok"]
+    row = _run(prepared, lambda k, n: 1 if k < 12 else 0)  # twelve of 20 at 0.9: mean 0.94
+    assert not row["answer_ok"] and abs(row["recall10"] - 0.94) < 1e-9 and "mean recall 0.940" in row["answer_note"]
+    assert abs(row["recall10_min"] - 0.9) < 1e-9
+
+
+def test_the_passes_are_averaged_once_each_not_pooled_by_a_slow_binding(prepared):
+    row = _run(prepared, lambda k, n: 5 if (k == 0 and n == 0) else 0)  # binding 0 misses half, in the cold pass only
+    assert abs(row["recall10_passes"][0] - 0.975) < 1e-9 and row["recall10_passes"][1:] == [1.0] * core.W_TIMED
+    assert abs(row["recall10"] - (0.975 + core.W_TIMED) / (1 + core.W_TIMED)) < 1e-9
+
+
+def test_a_wrong_id_fails_whatever_the_mean_is(prepared):
+    row = _run(prepared, lambda k, n: 0, bad=3)
+    assert not row["answer_ok"] and "does not exist" in row["answer_note"]
+    assert row["recall10"] > 0.9  # the mean alone would have passed
+
+
+def test_judge_is_the_one_verdict_of_an_operation():
+    assert eff.judge([0.9] + [1.0] * 19)[:3] == (True, pytest.approx(0.995), 0.9)
+    ok, mean, worst, note = eff.judge([0.8] * 20)
+    assert not ok and worst == 0.8 and "0.800" in note
+    assert not eff.judge([])[0]
+    assert eff.judge_passes([[1.0, 0.9], [1.0, 1.0]])[:3] == (True, pytest.approx(0.975), 0.9)
 
 
 # ---------------------------------------------------------------- the cli steps end to end on SQLite
@@ -704,24 +771,25 @@ class _Ladder(eff.EffortMixin):
         return {"seeds": ex[: len(ex) - n] + [-(k + 1) for k in range(n)], "rows": []}
 
 
-def test_the_ladder_picks_the_smallest_effort_that_reaches_the_floor_on_every_binding(prepared):
+def _many_bindings(params, golden, n=20):
+    return (
+        {**params, "CM01": [{**params["CM01"][0], "n": k} for k in range(n)]},
+        {**golden, "CM01": [golden["CM01"][0]] * n},
+    )
+
+
+def test_the_ladder_picks_the_smallest_effort_whose_mean_reaches_the_floor(prepared):
     params, golden, _ = prepared
-    # binding 0 is fine from 100, the last binding needs 400: the choice is the largest need over the bindings, never a middle one
-    need = {0: 100, len(params["CM01"]) - 1: 400}
-    e = _Ladder(golden, params, lambda ef, i: 0 if ef >= need.get(i, 50) else 5, [50, 100, 200, 400, 800])
+    params, golden = _many_bindings(params, golden)
+    # binding 0 loses one of ten until 400, the rest until 100: the mean reaches 0.95 at 100 although the worst binding does not until 400
+    e = _Ladder(golden, params, lambda ef, i: (1 if ef < 400 else 0) if i == 0 else (1 if ef < 100 else 0), [50, 100, 200, 400, 800])
     rec = eff.choose(e, "CM01", "cm01", params, golden)
-    assert rec["chosen"] == 400 and rec["reached"] and rec["readback"] == 400 and e.effort == 400
-    assert [s["value"] for s in rec["steps"]] == [50, 100, 200, 400]  # stops at the first rung that reaches the floor
-    assert [s["recall_min"] >= data.RECALL_FLOOR for s in rec["steps"]] == [False, False, False, True]
+    assert rec["chosen"] == 100 and rec["reached"] and rec["readback"] == 100 and e.effort == 100 and rec["rule"] == "mean"
+    assert [s["value"] for s in rec["steps"]] == [50, 100]  # stops at the first rung whose mean reaches the floor
+    assert [round(s["recall_mean"], 3) for s in rec["steps"]] == [0.9, 0.995]
+    assert [s["recall_min"] for s in rec["steps"]] == [0.9, 0.9]  # the worst binding is kept in every step
+    assert rec["chosen_recall_mean"] == rec["steps"][-1]["recall_mean"] and rec["chosen_recall_min"] == 0.9
     assert all(s["bindings"] == len(params["CM01"]) for s in rec["steps"])
-
-
-def test_a_ladder_that_never_reaches_the_floor_keeps_the_best_rung_and_says_so(prepared):
-    params, golden, _ = prepared
-    e = _Ladder(golden, params, lambda ef, i: 8 - min(ef // 100, 4), [100, 200, 300, 400, 500])
-    rec = eff.choose(e, "CM01", "cm01", params, golden)
-    assert not rec["reached"] and rec["chosen"] == 400 and rec["best_recall"] == 0.6  # a tie goes to the smaller rung
-    assert len(rec["steps"]) == 5 and e.effort == 400
 
 
 def test_a_step_that_raises_is_recorded_as_an_error_not_a_recall(prepared):
@@ -878,3 +946,60 @@ def test_a_form_file_without_an_effort_record_is_qualified_again_and_not_timed()
     cli = open(os.path.join(CM, "cross_model_cli.py")).read()
     assert '"effort" in forms[op]' in cli and 'cur_effort[0].get("mode") == "ladder"' in cli
     assert "needs_effort(eng, op)" in open(os.path.join(CM, "cross_model_cells.py")).read()
+
+
+# ---------------------------------------------------------------- the verdict of a recorded qualify under the mean rule (mmdbbench#837)
+
+import json as _json  # noqa: E402
+
+import cross_model_verdict as cv  # noqa: E402
+
+
+def _steps(*rows):
+    return [{"value": v, "recall_min": lo, "recall_mean": mean, "bindings": 20} for v, lo, mean in rows]
+
+
+def test_the_verdict_script_reads_the_recorded_steps_under_the_mean(tmp_path, capsys):
+    # the first rule stopped at the first rung whose MINIMUM reached 0.95, so the smaller rung with a good mean is in the steps
+    forms = {
+        "CM01": {
+            "form": "one",
+            "outcome": "answered",
+            "effort": {
+                "mode": "ladder",
+                "knob": "ef",
+                "chosen": 400,
+                "reached": True,
+                "steps": _steps((40, 0.5, 0.8), (100, 0.8, 0.96), (200, 0.9, 0.99), (400, 1.0, 1.0)),
+            },
+        },
+        "CM02": {
+            "form": "one",
+            "outcome": "wrong",
+            "effort": {
+                "mode": "ladder",
+                "knob": "ef",
+                "chosen": 1000,
+                "reached": False,
+                "steps": _steps((100, 0.5, 0.9), (1000, 0.8, 0.94)),
+            },
+        },
+        "CM07": {"form": "txn", "outcome": "answered", "effort": {"mode": "follows", "from": "CM01", "chosen": 400}},
+        "CM06": {"form": "one", "outcome": "answered"},
+    }
+    f = tmp_path / "forms_pg.json"
+    f.write_text(_json.dumps(forms))
+    rows = {r["op"]: r for r in cv.verdict_rows(_json.load(open(f)), data.RECALL_FLOOR)}
+    assert rows["CM01"]["effort"] == 100 and rows["CM01"]["verdict"] == "answered" and rows["CM01"]["worst"] == 0.8
+    assert rows["CM01"]["was"] == {"effort": 400, "reached": True}
+    assert rows["CM02"]["verdict"] == "not reached" and rows["CM02"]["effort"] == 1000 and rows["CM02"]["mean"] == 0.94
+    assert rows["CM07"]["effort"] == 100 and rows["CM07"]["verdict"] == "answered"
+    assert rows["CM06"]["verdict"] == "no vector step"
+    assert cv.main([str(f)]) == 0
+    out = capsys.readouterr().out
+    assert "CM01  100  0.960" in out and "not reached" in out
+
+
+def test_a_form_check_that_failed_on_recall_alone_is_flagged_for_a_new_form_check():
+    rec = {"outcome": "wrong", "tried": [{"form": "cm01", "status": "wrong", "note": "recall 0.90 is under 0.95"}]}
+    assert cv.verdict("CM01", {**rec, "effort": {"mode": "ladder", "steps": _steps((100, 0.9, 0.99))}}, 0.95)["form_check"]

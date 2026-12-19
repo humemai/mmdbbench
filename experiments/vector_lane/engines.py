@@ -1256,6 +1256,7 @@ class SurrealDBServer(SurrealDB, ServedEngine):
                 "--user",
                 "0:0",
                 *self.volume_args(),
+                *surreal_common.query_memory_args(self.cfg.mem_gib),
             ],  # the volume at /store is the store; the image's default user cannot create /store
             command=[
                 "start",

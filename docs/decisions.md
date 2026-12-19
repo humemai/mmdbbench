@@ -278,3 +278,12 @@ On 2026-12-19 embedded SurrealDB ran one table query for 107 minutes in an untim
 - A limit that is only a timer thread of the process that works cannot be relied on for an embedded database, so the work runs in a child process and the parent, which opens no database, ends it when its deadline is past (`run_supervised`).
 
 The limits change nothing that is timed, no query and no setting of a database. The load of ArcadeDB's native server with the documents took 7,775 s on a busy machine; it is repeated on a quiet one before the limit is applied to that result.
+
+## The SurrealDB server gives its queries half of the cell's memory budget (2026-12-19)
+
+In the untimed table check the SurrealDB server (4.1.0) refused Q3 and Q5 with "The query was not executed due to the memory threshold being reached", in a container of 24 GB. The cause is a default: from 4.0.0 all queries of a server together may hold `SURREAL_MEMORY_LIMIT` in sorts, groups, and joins before they spill to disk, and a query whose values cannot spill fails above it. Unset, it is 2 GiB whatever the container has ([vendor's page](https://surrealdb.com/docs/surrealdb/cli/env)).
+
+- Every engine uses the same memory budget in the proportion its vendor recommends (PostgreSQL 25 percent shared buffers, DuckDB 80 percent, ArcadeDB 75 percent heap). SurrealDB's page names no share of a machine's memory. It sets this limit to half of the memory threshold when a threshold is given, so the harness sets it to half of the cell's budget, in every lane, for the server.
+- The memory threshold itself stays off, as the server ships.
+- The embedded package (3.0.0) has no such limit, so nothing is set there.
+- The queries of the server that were refused or passed the time limit are checked again before anything is timed. No timed row exists.

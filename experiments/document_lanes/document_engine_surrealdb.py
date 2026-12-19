@@ -153,6 +153,7 @@ class DocSurreal(de.DocBase, tl.Engine):
             f"{volume}:/store",
             "-p",
             "127.0.0.1::8000",
+            *surreal_common.query_memory_args(self.mem_gb),
             IMAGE,
             "start",
             "--user",
@@ -169,8 +170,6 @@ class DocSurreal(de.DocBase, tl.Engine):
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
         self.cname = cname
         port = int(tl._sh("docker", "port", cname, "8000/tcp").stdout.split("\n")[0].split(":")[-1].strip())
-        import surreal_common
-
         deadline = time.time() + 180
         while True:
             try:

@@ -1944,6 +1944,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
             f"{volume}:/store",
             "-p",
             "127.0.0.1::8000",
+            *surreal_common.query_memory_args(self.mem_gb),
             self.IMAGE,
             "start",
             "--user",

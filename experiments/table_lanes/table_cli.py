@@ -152,10 +152,14 @@ class CapTimer:
         if self.decided.acquire(blocking=False):
             try:
                 self.on_cap()
-            except BaseException:  # for example a full disk: the caller waits for the end of the process, so end it, as a failure
-                traceback.print_exc()
-                sys.stderr.flush()
-                os._exit(1)
+            except (
+                BaseException
+            ):  # for example a full disk: the caller waits for the end of the process, so end it, as a failure
+                try:
+                    traceback.print_exc()
+                    sys.stderr.flush()
+                finally:
+                    os._exit(1)
 
     def done(self):
         """True when the query was over the cap. Never returns when `on_cap` has the decision: it ends the process."""

@@ -358,11 +358,12 @@ def build(root, sources, n=SMALL_N, dim=DIM, pinned=True):
         },
         "tables": tables,
         "join": {k: rep[k] for k in ("edges", "share_nodes_with_an_edge", "share_nodes_with_out_edge")},
-        "stages": st.log,
     }
     with open(os.path.join(root, "inputs.json"), "w") as fh:
-        json.dump(man, fh, indent=1, sort_keys=True)
-    return man
+        json.dump(
+            man, fh, indent=1, sort_keys=True
+        )  # what the build did (written or resumed) is not part of the data's identity: returned, never stored
+    return {**man, "stages": st.log}
 
 
 # ---------------------------------------------------------------- the oracle
@@ -429,14 +430,19 @@ def topk_batch(mm, queries, k=data.K, years=None, year_of=None, chunk=CHUNK_ROWS
             for j, rng_ in enumerate(years):
                 if rng_ is not None:
                     sc[(yr < rng_[0]) | (yr > rng_[1]), j] = -np.inf
-        scT = sc.T
-        m = min(keep, scT.shape[1])
-        part = np.argpartition(-scT, m - 1, axis=1)[:, :m]
-        cs = np.take_along_axis(scT, part, axis=1)
-        all_s = np.concatenate([best_s, cs], axis=1)
-        all_i = np.concatenate([best_i, part.astype(np.int64) + lo], axis=1)
-        sel = np.argpartition(-all_s, keep - 1, axis=1)[:, :keep]
-        best_s, best_i = np.take_along_axis(all_s, sel, axis=1), np.take_along_axis(all_i, sel, axis=1)
+        for j in range(nq):
+            col = sc[:, j]
+            if (
+                len(col) > keep
+            ):  # every row at or above the keep-th best score stays, so a tie at the cutoff never drops a lower id
+                cut = np.partition(col, len(col) - keep)[len(col) - keep]
+                idx = np.flatnonzero(col >= cut)
+            else:
+                idx = np.arange(len(col))
+            s_all = np.concatenate([best_s[j], col[idx]])
+            i_all = np.concatenate([best_i[j], idx.astype(np.int64) + lo])
+            o = np.lexsort((i_all, -s_all))[:keep]  # score descending, then id ascending
+            best_s[j], best_i[j] = s_all[o], i_all[o]
     out = []
     for j in range(nq):
         cand = [int(i) for i, s in zip(best_i[j], best_s[j]) if i >= 0 and s > -np.inf]

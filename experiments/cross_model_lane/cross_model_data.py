@@ -170,6 +170,10 @@ def generate(root, profile="smoke", seed=GEN_SEED, standin_flag=True, sources=No
         import cross_model_real as real
 
         return real.build(root, sources, pr["n"], pr["dim"], pinned=True)
+    if os.path.exists(os.path.join(root, "load", "vectors.bin")):
+        raise SystemExit(
+            f"{root} holds the real set (load/vectors.bin is a link to a public source file): a stand-in is never written into it"
+        )
     if not standin_flag:
         raise SystemExit(
             f"profile {profile!r} is a stand-in: say so with --standin (the registered profile is `small`, built with --sources)"

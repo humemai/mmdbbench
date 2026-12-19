@@ -89,6 +89,7 @@ def test_the_slice_files_are_the_real_first_rows():
 
 def test_the_builder_writes_the_layout_and_the_manifest_checks(root, sources):
     man = json.load(open(os.path.join(root, "inputs.json")))
+    assert "stages" not in man
     assert man["generator"]["kind"] == "caselaw-slice" and man["tables"]["records"]["rows"] == N
     assert man["tables"]["vectors"]["rows"] == N and man["tables"]["edges"]["rows"] == len(_edges())
     assert core.verify_inputs(root, man) == []
@@ -286,3 +287,21 @@ def test_the_standin_loader_chunks_equal_the_rows(tmp_path):
     data.generate(r, "micro")
     got = list(data.iter_vector_chunks(r, size=25))
     assert [g[0] for g in got] == [0, 25, 50] and sum(len(g[1]) for g in got) == 60
+
+
+def test_a_tie_at_the_cutoff_keeps_the_lowest_ids(tmp_path):
+    path = str(tmp_path / "v.bin")
+    rows = np.zeros((40, 4), dtype="<f4")
+    rows[:, 0] = 1.0  # every row ties for every query
+    with open(path, "wb") as fh:
+        fh.write(struct.pack("<II", 40, 4))
+        fh.write(rows.tobytes())
+    mm = real.open_vectors(path, 40, 4)
+    for chunk in (40, 9, 3):
+        assert real.topk_batch(mm, np.array([[1, 0, 0, 0]], dtype=np.float32), 10, chunk=chunk) == [list(range(10))]
+
+
+def test_a_stand_in_is_never_written_into_the_real_root(root):
+    with pytest.raises(SystemExit) as e:
+        data.generate(root, "micro")
+    assert "real set" in str(e.value)

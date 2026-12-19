@@ -1695,7 +1695,7 @@ class SurrealServedLife(_SurrealOps, ServedLife):
             "image": cls.IMAGE,
             "port": 8000,
             "mount": "/store",
-            "env": {},
+            "env": surreal_common.query_memory_env(mem_gb),
             "host_user": True,
             "args": [
                 "start",

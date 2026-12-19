@@ -436,6 +436,22 @@ class ReconnectingClient:
         return self.reconnects
 
 
+def query_memory_env(mem_gb):
+    """The environment of a served SurrealDB that gives its queries half of the cell's memory budget (`mem_gb`, the cap every engine gets).
+
+    From 4.0.0 all queries of a server together may hold `SURREAL_MEMORY_LIMIT` in sorts, groups and joins before they spill to disk, and a query whose values
+    cannot spill fails above it ("The query was not executed due to the memory threshold being reached"). The server reads the container's limit for its block
+    cache but not for this one: unset, it is 2 GiB whatever the container has (https://surrealdb.com/docs/surrealdb/cli/env). Half is the vendor's own ratio
+    of this limit to the memory threshold. The embedded package (3.0.0) has no such limit.
+    """
+    return {"SURREAL_MEMORY_LIMIT": f"{int(mem_gb * 1024) // 2}MiB"}
+
+
+def query_memory_args(mem_gb):
+    """`query_memory_env` as `docker run` arguments."""
+    return [x for k, v in query_memory_env(mem_gb).items() for x in ("-e", f"{k}={v}")]
+
+
 def served_durability():
     """The served arm's durability string at this cell's class (BUGS F165).
 

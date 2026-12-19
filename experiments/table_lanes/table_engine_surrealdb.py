@@ -182,6 +182,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
             f"{volume}:/store",
             "-p",
             "127.0.0.1::8000",
+            *surreal_common.query_memory_args(self.mem_gb),
             SURREAL_IMAGE,
             "start",
             "--user",
@@ -199,8 +200,6 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
         port = int(tl._sh("docker", "port", cname, "8000/tcp").stdout.split("\n")[0].split(":")[-1].strip())
-        import surreal_common
-
         deadline = time.time() + 180
         while True:
             try:

@@ -32,6 +32,8 @@ for p_ in (HERE, TL, EXP):
         sys.path.insert(0, p_)
 
 import bounded_class as bc  # noqa: E402
+import pagecache  # noqa: E402
+import smoke_check  # noqa: E402
 import key_value_cells as kc  # noqa: E402
 import key_value_data as data  # noqa: E402
 import key_value_durability as kd  # noqa: E402
@@ -356,6 +358,10 @@ def mkctx(a):
 
 
 def cmd_solo(a):
+    missing = pagecache.helper_problem(ENGINES, a.backends.split(","))
+    if missing:
+        print(missing)
+        return 1
     cs = study_cells(a)
     ctx = mkctx(a)
     driver.static_rows(ctx, [(c, f) for c, f in cs if not f.get("form")])
@@ -542,6 +548,10 @@ def outcome_table(rows, backends):
 
 def cmd_smoke(a):
     """Every step on a tiny data root: every cell once per engine (through the same child process as a study run), then the table of outcomes."""
+    missing = pagecache.helper_problem(ENGINES, a.backends.split(","))
+    if missing:
+        print(missing)
+        return 1
     work = os.path.abspath(a.work)
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
@@ -572,6 +582,7 @@ def cmd_smoke(a):
         durability=kd.DEFAULT_CLASS,
     )
     os.makedirs(sub.work)
+    errors = []
     cmd_check_data(sub)
     if cmd_prepare(sub):
         return 1
@@ -585,7 +596,7 @@ def cmd_smoke(a):
             cmd_integrity(sub)
             cmd_qualify(sub)
         except Exception as e:
-            print(f"{b}: {type(e).__name__}: {str(e)[:300]}")
+            smoke_check.note(errors, f"{b}: {type(e).__name__}: {str(e)[:300]}")
     cmd_solo(sub)
     rows = core.read_rows(p(sub.work, "rows.jsonl"))
     table = outcome_table(rows, a.backends.split(","))
@@ -596,7 +607,15 @@ def cmd_smoke(a):
         cmd_plan(sub)
         cmd_parallel(sub)
         cmd_analyze(sub)
-    return 0
+    return smoke_check.finish(
+        smoke_check.problems(
+            core.read_rows(p(sub.work, "rows.jsonl")),
+            [c for c, _ in study_cells(sub)],
+            core.cell_id,
+            smoke_check.declared_not_run(ENGINES, a.backends.split(",")),
+            errors,
+        )
+    )
 
 
 def client_mode_arg(sp):

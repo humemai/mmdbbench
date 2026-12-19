@@ -592,8 +592,8 @@ def cmd_smoke(a):
             continue
         sub.backend = b
         try:
-            cmd_load(sub)
-            cmd_integrity(sub)
+            smoke_check.step(errors, b, "load", cmd_load(sub))
+            smoke_check.step(errors, b, "integrity", cmd_integrity(sub))
             cmd_qualify(sub)
         except Exception as e:
             smoke_check.note(errors, f"{b}: {type(e).__name__}: {str(e)[:300]}")

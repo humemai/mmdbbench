@@ -462,7 +462,7 @@ def cmd_smoke(a):
     for b in real:
         sub.backend = b
         try:
-            cmd_load(sub)
+            smoke_check.step(errors, b, "load", cmd_load(sub))
             cmd_qualify(sub)
             cmd_capabilities(sub)
         except Exception as e:

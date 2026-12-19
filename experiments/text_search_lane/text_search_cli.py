@@ -615,12 +615,12 @@ def cmd_smoke(a):
             for key in DATASET_KEYS:
                 sub.config, sub.dataset = cfg, key
                 try:
-                    cmd_load(sub)
+                    smoke_check.step(errors, b, "load", cmd_load(sub))
                     cmd_qualify(sub)
                     if key == "nq":
                         cmd_capabilities(sub)
                         if not counted:  # the class does not depend on the configuration: one count per engine
-                            cmd_durability(sub)
+                            smoke_check.step(errors, b, "durability", cmd_durability(sub))
                             counted = True
                 except Exception as e:
                     smoke_check.note(errors, f"{b} {cfg} {key}: {type(e).__name__}: {str(e)[:300]}")

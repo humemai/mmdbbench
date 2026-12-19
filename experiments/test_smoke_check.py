@@ -196,3 +196,20 @@ def test_humemdb_gets_the_strict_cm06_check_cell():
 def test_every_engine_a_lane_runs_is_in_its_design_row_map(lane, rows, registry):
     """An explicit None (as the composed stack has) stays allowed: it says the engine has no row of its own. A missing key is a silent skip of the check cell."""
     assert sorted(set(registry) - set(rows)) == [], f"{lane}: engines with no ENGINE_DESIGN_ROW entry"
+
+
+def test_an_engine_the_host_cannot_run_does_not_need_the_helper_image():
+    reg = {
+        "redis": type(
+            "E", (), {"klass": "served", "unavailable_reason": staticmethod(lambda: "docker is not available")}
+        )
+    }
+    run = _Run(1)
+    assert pagecache.helper_problem(reg, ["redis"], run=run) is None and run.calls == []
+
+
+def test_a_step_that_returns_non_zero_without_raising_is_a_problem():
+    errors = []
+    assert smoke_check.step(errors, "sqlite", "load", 0) == 0 and errors == []
+    assert smoke_check.step(errors, "sqlite", "load", 1, out=lambda m: None) == 1
+    assert _problems([], [], errors=errors) == ["sqlite: load returned 1"]

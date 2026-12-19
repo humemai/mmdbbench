@@ -86,3 +86,10 @@ def note(errors, msg, out=print):
     out(msg)
     errors.append(msg)
     return msg
+
+
+def step(errors, who, what, rc, out=print):
+    """A step that reports failure by its return value (`cmd_load`, `cmd_qualify`, ...) and does not raise: a non-zero return is a problem of the smoke."""
+    if rc:
+        note(errors, f"{who}: {what} returned {rc}", out)
+    return rc

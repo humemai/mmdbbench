@@ -734,14 +734,14 @@ def _reset_folder(work, keep):
 
 
 def _smoke(a, lock):
-    missing = pagecache.helper_problem(ENGINES, a.backends.split(","))
-    if missing:
-        print(missing)
-        return 1
     work = os.path.abspath(a.work)
     backends = [
         b for b in a.backends.split(",") if b in ENGINES and (installed(b) or getattr(ENGINES.get(b), "STUB", False))
     ]
+    missing = pagecache.helper_problem(ENGINES, backends)  # only what will run, before the reset below
+    if missing:
+        print(missing)
+        return 1
     for rec in sorted(
         glob.glob(p(work, "study", "qualify_resources_*.json"))
     ):  # every record, selected or not: the reset below would orphan its resources

@@ -47,6 +47,8 @@ import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
 import bounded_class as bc  # noqa: E402
+import pagecache  # noqa: E402
+import smoke_check  # noqa: E402
 
 
 def setup():
@@ -590,6 +592,10 @@ def mkctx(a):
 
 
 def cmd_solo(a):
+    missing = pagecache.helper_problem(ENGINES, a.backends.split(","))
+    if missing:
+        print(missing)
+        return 1
     cs = study_cells(a)
     ctx = mkctx(a)
     driver.static_rows(ctx, [(c, f) for c, f in cs if not f.get("form")])
@@ -732,6 +738,10 @@ def _smoke(a, lock):
     backends = [
         b for b in a.backends.split(",") if b in ENGINES and (installed(b) or getattr(ENGINES.get(b), "STUB", False))
     ]
+    missing = pagecache.helper_problem(ENGINES, backends)  # only what will run, before the reset below
+    if missing:
+        print(missing)
+        return 1
     for rec in sorted(
         glob.glob(p(work, "study", "qualify_resources_*.json"))
     ):  # every record, selected or not: the reset below would orphan its resources
@@ -763,6 +773,7 @@ def _smoke(a, lock):
         allow_problems=True,
     )
     os.makedirs(sub.work)
+    errors = []
     cmd_check_data(sub)
     if cmd_prepare(sub):
         return 1
@@ -778,7 +789,7 @@ def _smoke(a, lock):
                 return 1
             rc = cmd_qualify(sub, held_lock=lock)
         except Exception as e:  # a failed prerequisite: the solo pass would run on missing forms
-            print(f"{b}: qualify stopped: {type(e).__name__}: {str(e)[:300]}")
+            smoke_check.note(errors, f"{b}: qualify stopped: {type(e).__name__}: {str(e)[:300]}")
             return 1
         if rc:  # a status, not an exception: the solo pass would run on incomplete forms
             print(f"{b}: qualify stopped with code {rc}: {QUALIFY_CODES.get(rc, 'failed')}")
@@ -792,7 +803,15 @@ def _smoke(a, lock):
         cmd_plan(sub)
         cmd_parallel(sub)
         cmd_analyze(sub)
-    return 0
+    return smoke_check.finish(
+        smoke_check.problems(
+            core.read_rows(p(sub.work, "rows.jsonl")),
+            [c for c, _ in study_cells(sub)],
+            core.cell_id,
+            smoke_check.declared_not_run(ENGINES, a.backends.split(",")),
+            errors,
+        )
+    )
 
 
 def parser():

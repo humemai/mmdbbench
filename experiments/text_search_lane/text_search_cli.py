@@ -42,6 +42,8 @@ EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
     sys.path.insert(0, EXP)
 import bounded_class as bc  # noqa: E402
+import pagecache  # noqa: E402
+import smoke_check  # noqa: E402
 
 
 def setup():
@@ -465,6 +467,10 @@ def mkctx(a):
 
 
 def cmd_solo(a):
+    missing = pagecache.helper_problem(ENGINES, a.backends.split(","))
+    if missing:
+        print(missing)
+        return 1
     cs = study_cells(a)
     ctx = mkctx(a)
     driver.static_rows(ctx, [(c, f) for c, f in cs if not f.get("form")])
@@ -559,6 +565,10 @@ def outcome_table(rows, backends):
 
 def cmd_smoke(a):
     """Every step on a tiny synthetic data root: every cell once per engine (through the same child process as a study run), then the table of outcomes."""
+    missing = pagecache.helper_problem(ENGINES, a.backends.split(","))
+    if missing:
+        print(missing)
+        return 1
     work = os.path.abspath(a.work)
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
@@ -591,6 +601,7 @@ def cmd_smoke(a):
         commits=300,
     )
     os.makedirs(sub.work)
+    errors = []
     cmd_check_data(sub)
     if cmd_prepare(sub):
         return 1
@@ -604,15 +615,15 @@ def cmd_smoke(a):
             for key in DATASET_KEYS:
                 sub.config, sub.dataset = cfg, key
                 try:
-                    cmd_load(sub)
-                    cmd_qualify(sub)
+                    smoke_check.step(errors, b, "load", cmd_load(sub))
+                    smoke_check.step(errors, f"{b} {cfg} {key}", "qualify", cmd_qualify(sub))
                     if key == "nq":
                         cmd_capabilities(sub)
                         if not counted:  # the class does not depend on the configuration: one count per engine
-                            cmd_durability(sub)
+                            smoke_check.step(errors, b, "durability", cmd_durability(sub))
                             counted = True
                 except Exception as e:
-                    print(f"{b} {cfg} {key}: {type(e).__name__}: {str(e)[:300]}")
+                    smoke_check.note(errors, f"{b} {cfg} {key}: {type(e).__name__}: {str(e)[:300]}")
     cmd_solo(sub)
     rows = core.read_rows(p(sub.work, "rows.jsonl"))
     table = outcome_table(rows, a.backends.split(","))
@@ -623,7 +634,15 @@ def cmd_smoke(a):
         cmd_plan(sub)
         cmd_parallel(sub)
         cmd_analyze(sub)
-    return 0
+    return smoke_check.finish(
+        smoke_check.problems(
+            core.read_rows(p(sub.work, "rows.jsonl")),
+            [c for c, _ in study_cells(sub)],
+            core.cell_id,
+            smoke_check.declared_not_run(ENGINES, a.backends.split(",")),
+            errors,
+        )
+    )
 
 
 def parser():

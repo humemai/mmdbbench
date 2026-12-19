@@ -38,7 +38,7 @@ for p_ in (HERE, GL, os.path.dirname(HERE)):
 
 import cross_model_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
-from cross_model_engines import InjectedFailure, CmBase, K  # noqa: E402
+from cross_model_engines import InjectedFailure, K  # noqa: E402
 
 BATCH = 5000
 NEO4J_PASSWORD = "dbbenchpass"
@@ -82,13 +82,15 @@ class Records:
         self.cx.execute("PRAGMA journal_mode=WAL")
         self.cx.execute(f"PRAGMA synchronous={synchronous}")
 
-    def load(self, rec):
+    def load(self, batches):
+        """`batches`: an iterable of lists of record rows, read as a stream (one `executemany` per batch, all in one transaction)."""
         self.cx.execute(
             "CREATE TABLE records (id INTEGER PRIMARY KEY, title TEXT, year INTEGER, court TEXT, cites INTEGER, views INTEGER, valid INTEGER)"
         )
         self.cx.execute("CREATE INDEX ix_records_year ON records (year)")
         self.cx.execute("BEGIN")
-        self.cx.executemany("INSERT INTO records VALUES (?,?,?,?,?,?,?)", rec)
+        for rec in batches:
+            self.cx.executemany("INSERT INTO records VALUES (?,?,?,?,?,?,?)", rec)
         self.cx.execute("COMMIT")
         self.cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
@@ -177,17 +179,17 @@ class QdrantVectors:
 
         self.m = models
 
-    def load(self, vec, years, dim):
+    def load(self, joined, dim):
+        """`joined`: an iterable of (record rows, float32 array of their vectors) batches, read as a stream; the year of each point comes from its own record row."""
         m = self.m
         self.qc.create_collection(self.COLLECTION, vectors_config=m.VectorParams(size=dim, distance=m.Distance.DOT))
-        for s in range(0, len(vec), BATCH):
-            part = vec[s : s + BATCH]
+        for recs, arr in joined:
             self.qc.upsert(
                 self.COLLECTION,
                 points=m.Batch(
-                    ids=[i for i, _ in part],
-                    vectors=[[float(x) for x in v] for _, v in part],
-                    payloads=[{"year": years[i]} for i, _ in part],
+                    ids=[r[0] for r in recs],
+                    vectors=arr.tolist(),
+                    payloads=[{"year": r[2]} for r in recs],
                 ),
                 wait=True,
             )
@@ -311,16 +313,17 @@ class Neo4jGraph(CypherGraph):
         with self.driver.session() as s:
             return [tuple(r.values()) for r in s.run(text, **(params or {}))]
 
-    def load(self, ids, edges):
+    def load(self, id_batches, edge_batches):
+        """Both arguments are iterables of lists, read as streams."""
         with self.driver.session() as s:
             s.run("CREATE CONSTRAINT IF NOT EXISTS FOR (p:Paper) REQUIRE p.id IS UNIQUE").consume()
             s.run("CALL db.awaitIndexes()").consume()
-            for i in range(0, len(ids), BATCH):
-                s.run("UNWIND $rows AS r CREATE (:Paper {id: r})", rows=ids[i : i + BATCH]).consume()
-            for i in range(0, len(edges), BATCH):
+            for ids in id_batches:
+                s.run("UNWIND $rows AS r CREATE (:Paper {id: r})", rows=ids).consume()
+            for edges in edge_batches:
                 s.run(
                     "UNWIND $rows AS r MATCH (a:Paper {id: r[0]}), (b:Paper {id: r[1]}) CREATE (a)-[:CITES]->(b)",
-                    rows=[list(e) for e in edges[i : i + BATCH]],
+                    rows=[list(e) for e in edges],
                 ).consume()
 
     def version(self):
@@ -564,9 +567,8 @@ class CmComposed(tl.Engine):
         return torn
 
     def load_inputs(self, data_dir):
-        rec, edges, vec = CmBase.load_rows(self, data_dir)
-        self.dim = len(vec[0][1])
-        return rec, edges, vec, {r[0]: r[2] for r in rec}
+        """The vector dimension, from the files; the tables are read as streams by each store's own load (`data.iter_record_batches`, `iter_joined`, `iter_edge_batches`), batches of BATCH rows."""
+        self.dim = data.source_counts(data_dir)["dim"]
 
 
 class CmComposedServed(CmComposed):
@@ -687,7 +689,7 @@ class CmComposedServed(CmComposed):
     def load(self, data_dir, store):
         from graph_engine_bolt import _docker
 
-        rec, edges, vec, years = self.load_inputs(data_dir)
+        self.load_inputs(data_dir)
         os.makedirs(store, exist_ok=True)
         tag = uuid.uuid4().hex[:8]
         vols = [f"cm_comp_neo_{tag}", f"cm_comp_qd_{tag}"]
@@ -701,9 +703,12 @@ class CmComposedServed(CmComposed):
         self.rec = Records(path, self.sync_pragma())
         try:
             self._container(vols)
-            self.rec.load(rec)
-            self.vec.load(vec, years, self.dim)
-            self.graph.load([r[0] for r in rec], edges)
+            self.rec.load(data.iter_record_batches(data_dir, BATCH))
+            self.vec.load(data.iter_joined(data_dir, BATCH), self.dim)
+            self.graph.load(
+                ([r[0] for r in recs] for recs in data.iter_record_batches(data_dir, BATCH)),
+                data.iter_edge_batches(data_dir, BATCH),
+            )
             rows = self.counts()
         finally:
             self.rec.close()

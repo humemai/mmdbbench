@@ -318,10 +318,11 @@ def _query(rng, corpus, noise=0.3):
     return _unit([x + noise * rng.gauss(0, 1) / math.sqrt(len(base)) for x in base])
 
 
-def iter_vector_chunks(root, size=4096):
+def iter_vector_chunks(root, size=None):
     """(first id, float32 array of rows) of the vectors of a data root in id order, in bounded memory: the loaders of an engine read the real set through this, never `list(read_gz)`."""
     import cross_model_real as real
 
+    size = size or LOAD_CHUNK
     if real.is_real(root):
         yield from real.iter_vector_chunks(root, size)
         return
@@ -335,6 +336,63 @@ def iter_vector_chunks(root, size=4096):
             batch = []
     if batch:
         yield i - len(batch) + 1, np.asarray(batch, dtype=np.float32)
+
+
+LOAD_CHUNK = 4096  # rows per batch of a loader: 4,096 x 1,536 x 4 bytes = 24 MiB of vectors at a time
+
+
+def iter_batches(path, size=None):
+    """Lists of up to `size` rows of a gzip JSON-lines file, read as a stream: the loaders read records and edges through this, never `list(read_gz(...))`."""
+    size = size or LOAD_CHUNK  # read at the call, so a test can set a size that does not divide the row count
+    batch = []
+    for row in read_gz(path):
+        batch.append(row)
+        if len(batch) == size:
+            yield batch
+            batch = []
+    if batch:
+        yield batch
+
+
+def iter_record_batches(root, size=None):
+    return iter_batches(files_of(root)["records"], size)
+
+
+def iter_edge_batches(root, size=None):
+    return iter_batches(files_of(root)["edges"], size)
+
+
+def iter_joined(root, size=None):
+    """(record rows, float32 array of their vectors) in batches of `size`, in id order. The vector of a record is the row of the same id: the pairing is checked, so a
+    loader that writes the record and its vector in one write never meets a vector of another record."""
+    chunks = iter_vector_chunks(root, size)
+    for recs in iter_record_batches(root, size):
+        first, arr = next(chunks)
+        ids = [r[0] for r in recs]
+        if len(ids) != len(arr) or ids != list(range(first, first + len(arr))):
+            raise SystemExit(
+                f"the records and the vectors of {root} are not row for row in id order (batch at id {first}: {len(ids)} records, {len(arr)} vectors)"
+            )
+        yield recs, arr
+    if next(chunks, None) is not None:
+        raise SystemExit(f"{root}: more vectors than records")
+
+
+def source_counts(root):
+    """Rows of the three tables and the vector dimension, counted from the files as a stream (the loaded state is checked against these)."""
+    p = files_of(root)
+
+    def lines(path):
+        with gzip.open(path, "rb") as fh:
+            return sum(1 for ln in fh if ln.strip())
+
+    man = (
+        json.load(open(os.path.join(root, "inputs.json"))) if os.path.exists(os.path.join(root, "inputs.json")) else {}
+    )
+    gen = man.get("generator", {})
+    first = next(iter_vector_chunks(root, 1))[1]
+    n_vec = gen["n"] if p["vectors"].endswith(".bin") else lines(p["vectors"])
+    return {"records": lines(p["records"]), "edges": lines(p["edges"]), "vectors": n_vec, "dim": int(first.shape[1])}
 
 
 def open_corpus(root):

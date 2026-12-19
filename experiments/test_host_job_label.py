@@ -82,7 +82,7 @@ _SITE = re.compile(
 )
 # covered by their own tests: runner.py and engine_pin.py (test_runner_lock.py), vector_lane/engines.py (the argv test above, `a += JOB_LABEL`)
 _OWN_TEST = {"runner.py", "engine_pin.py", "vector_lane/engines.py"}
-MIN_SITES = 70
+MIN_SITES = 45  # a floor that shows the regex still reads the tree (51 sites since the volume copies share `table_engines.copy_volume`), not a target
 
 
 def test_every_docker_run_in_the_harness_carries_the_job_label():

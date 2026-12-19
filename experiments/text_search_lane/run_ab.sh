@@ -16,7 +16,7 @@ TX_DATA=${TX_DATA:?TX_DATA is the data root}
 TX_WORK=${TX_WORK:?TX_WORK is the study folder}
 TX_RUN=${TX_RUN:?TX_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
-BACKENDS=${TX_BACKENDS:-sqlite,elasticsearch,arcadedb_embedded,arcadedb_server,arangodb,mongodb_search,mongodb_text,neo4j,surrealdb,postgresql,humemdb}
+BACKENDS=${TX_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb,humemdb,sqlite,elasticsearch}
 REAL=${TX_REAL:-sqlite}
 DATASETS=${TX_DATASETS:-nq,cohere}
 CONFIGS=${TX_CONFIGS:-aligned,vendor}
@@ -52,5 +52,7 @@ case "$OUT" in
   parallel) cli parallel "${COMMON[@]}" "${STUDY[@]}" ;;
   analyze) cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
   par)     cli plan "${COMMON[@]}" "${STUDY[@]}" ${QUEUE_PEAK_FALLBACK_GB:+--peak-fallback-gb "$QUEUE_PEAK_FALLBACK_GB"} ${QUEUE_CALIBRATION_FIRST_GB:+--calibration-first-gb "$QUEUE_CALIBRATION_FIRST_GB"}; cli parallel "${COMMON[@]}" "${STUDY[@]}"; cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
+  preflight) CLI="$HERE/../small_pass.py" cli preflight text_search "$BACKENDS" ;;  # every engine of the list has its class, packages and image: run it before the first load
+  smoke)   ready=$(CLI="$HERE/../small_pass.py" cli ready text_search "$BACKENDS") && [ -n "$ready" ] && cli smoke --work "${TX_WORK}/smoke" --backends "$ready" --cpus "${SMOKE_CPUS:-0-3}" --mem-gb 2 ;;  # the lane's own smallest scale, the engines whose image is here
   *) echo "unknown OUT=$OUT" >&2; exit 2 ;;
 esac

@@ -16,8 +16,8 @@ TL_DATA=${TL_DATA:?TL_DATA is the dbgen output folder}
 TL_WORK=${TL_WORK:?TL_WORK is the study folder}
 TL_RUN=${TL_RUN:?TL_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
-BACKENDS=${TL_BACKENDS:-sqlite,duckdb,postgresql,arcadedb_embedded}
-cli() { uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with arcadedb-jvm==26.12.1 --with 'psycopg[binary]==3.3.10' python -I "$CLI" "$@"; }
+BACKENDS=${TL_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb,humemdb,sqlite,postgresql,duckdb}
+cli() { uv run --no-project --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with humemdb==0.4.0 --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with arcadedb-jvm==26.12.1 --with 'psycopg[binary]==3.3.10' python -I "$CLI" "$@"; }
 COMMON=(--data-root "$TL_DATA" --work "$TL_WORK" --mem-gb "${TL_MEM_GB:-24}" --cpus "$CPUS")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TL_RUN")
 mkdir -p "$TL_WORK"
@@ -39,5 +39,7 @@ case "$OUT" in
   parallel) cli parallel "${COMMON[@]}" "${STUDY[@]}" ;;
   analyze) cli analyze "${COMMON[@]}" "${STUDY[@]}"; cleanup ;;
   par)     cli plan "${COMMON[@]}" "${STUDY[@]}" ${QUEUE_PEAK_FALLBACK_GB:+--peak-fallback-gb "$QUEUE_PEAK_FALLBACK_GB"} ${QUEUE_CALIBRATION_FIRST_GB:+--calibration-first-gb "$QUEUE_CALIBRATION_FIRST_GB"}; cli parallel "${COMMON[@]}" "${STUDY[@]}"; cli analyze "${COMMON[@]}" "${STUDY[@]}"; cleanup ;;
+  preflight) CLI="$HERE/../small_pass.py" cli preflight table "$BACKENDS" ;;  # every engine of the list has its class, packages and image: run it before the first load
+  smoke)   ready=$(CLI="$HERE/../small_pass.py" cli ready table "$BACKENDS") && [ -n "$ready" ] && for b in ${ready//,/ }; do CLI="$HERE/../adapter_ci.py" cli run --lane table --backend "$b" --work "${TL_WORK}/smoke/$b" || exit 1; done ;;  # the adapter CI job of each engine whose image is here
   *) echo "unknown OUT=$OUT" >&2; exit 2 ;;
 esac

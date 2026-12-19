@@ -14,9 +14,9 @@ GL_DATA=${GL_DATA:?GL_DATA is the data root}
 GL_WORK=${GL_WORK:?GL_WORK is the study folder}
 GL_RUN=${GL_RUN:?GL_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
-BACKENDS=${GL_BACKENDS:-sqlite,arangodb,arcadedb_embedded,arcadedb_server,ladybugdb,mongodb,neo4j,surrealdb_embedded,surrealdb_server}
+BACKENDS=${GL_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb_server,humemdb,neo4j,ladybugdb}
 REAL=${GL_REAL:-sqlite}
-cli() { uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with python-arango==8.3.8 --with ladybug==0.23.1 --with neo4j==6.4.1 --with 'psycopg[binary]==3.3.10' --with pymongo==4.20.3 --with requests --with 'surrealdb[embedded]==3.0.0' --with arcadedb-jvm==26.12.1 --with numpy python -I "$CLI" "$@"; }
+cli() { uv run --no-project --with humemdb==0.4.0 --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with python-arango==8.3.8 --with ladybug==0.23.1 --with neo4j==6.4.1 --with 'psycopg[binary]==3.3.10' --with pymongo==4.20.3 --with requests --with 'surrealdb[embedded]==3.0.0' --with arcadedb-jvm==26.12.1 --with numpy python -I "$CLI" "$@"; }
 COMMON=(--data-root "$GL_DATA" --work "$GL_WORK" --mem-gb "${GL_MEM_GB:-24}" --cpus "$CPUS" --profile "${GL_PROFILE:-small}")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$GL_RUN")
 mkdir -p "$GL_WORK"
@@ -30,5 +30,7 @@ case "$OUT" in
   parallel) cli parallel "${COMMON[@]}" "${STUDY[@]}" ;;
   analyze) cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
   par)     cli plan "${COMMON[@]}" "${STUDY[@]}" ${QUEUE_PEAK_FALLBACK_GB:+--peak-fallback-gb "$QUEUE_PEAK_FALLBACK_GB"} ${QUEUE_CALIBRATION_FIRST_GB:+--calibration-first-gb "$QUEUE_CALIBRATION_FIRST_GB"}; cli parallel "${COMMON[@]}" "${STUDY[@]}"; cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
+  preflight) CLI="$HERE/../small_pass.py" cli preflight graph "$BACKENDS" ;;  # every engine of the list has its class, packages and image: run it before the first load
+  smoke)   ready=$(CLI="$HERE/../small_pass.py" cli ready graph "$BACKENDS") && [ -n "$ready" ] && cli smoke --work "${GL_WORK}/smoke" --backends "$ready" --cpus "${SMOKE_CPUS:-0-3}" --mem-gb 2 --profile micro ;;  # the lane's own smallest scale, the engines whose image is here
   *) echo "unknown OUT=$OUT" >&2; exit 2 ;;
 esac

@@ -791,7 +791,7 @@ def qualify_kind(eng, kind, recordcount, classify, seed=data.SEED):
             kinds.add(classify(e))
             last = err
         finally:
-            tcells.core.disarm_cap()
+            tcells.core.disarm_query()
             if sess is not None:
                 sess.close()
     outcome = "wrong" if "wrong" in kinds else ("cannot express" if kinds == {"syntax"} else "error")

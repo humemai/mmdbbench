@@ -206,7 +206,12 @@ def cmd_load(a):
     """One load with its index build, under the limit of 1 h at the small size (`core.load_supervised`), enforced from outside the process that loads."""
     name = f"{a.backend}.{a.config}.{a.dataset}"
     return core.load_supervised(
-        a.work, name, store_of(a.work, a.dataset, a.backend, a.config), "beir_nq_small", lambda: _load_body(a)
+        a.work,
+        name,
+        store_of(a.work, a.dataset, a.backend, a.config),
+        data.DATASETS[a.dataset]["scale"],
+        lambda: _load_body(a),
+        size="small",
     )
 
 
@@ -552,7 +557,7 @@ def cmd_plan(a):
     ]  # the check cells are not part of the parallel pass
     sched = core.build_schedule(
         core.plan_stats(
-            analyze.solo_stats(rows),
+            analyze.solo_stats(core.without_over_cap_loads(a.work, rows)),
             lambda: [core.cell_id(c) for c, f in study_cells(a) if not f.get("load_over_cap")],
             getattr(a, "peak_fallback_gb", None),
         ),

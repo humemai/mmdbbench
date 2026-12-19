@@ -191,6 +191,9 @@ def cmd_qualify(a):
     engine that holds the interpreter for a whole call keeps it from running (2026-12-19: SurrealDB embedded ran Q20 for 107 minutes under a cap of 300 s). So the
     child writes the deadline of the query it runs into the slot file, and this process ends a child that is past it by `core.CAP_GRACE_S`: the in-child timer gets the
     first chance."""
+    if core.load_over_cap(a.work, a.backend):
+        print(a.backend, "load over cap: no queries to check")
+        return 0
     slot_path = p(a.work, f"qualify_{a.backend}.cap")
     return core.run_supervised(lambda: _qualify_once(a), slot_path, lambda slot, path: _record_killed(a, slot, path))
 
@@ -411,7 +414,9 @@ def cmd_solo(a):
 
 
 def cmd_plan(a):
-    rows = core.read_rows(p(a.work, "rows.jsonl"))
+    rows = core.without_over_cap_loads(
+        a.work, core.read_rows(p(a.work, "rows.jsonl"))
+    )  # no cell of an engine whose load is over cap is queued
     stats = core.plan_stats(
         analyze.solo_stats(rows),
         lambda: [core.cell_id(c) for c, f in study_cells(a) if not f.get("load_over_cap")],

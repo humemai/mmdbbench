@@ -98,12 +98,32 @@ def arm_cap(cap_s):
     sl = child_slot()
     if sl is not None:
         sl.arm(getattr(_child, "index", 0), cap_s)
+        _child.deadline = time.monotonic() + cap_s
 
 
 def disarm_cap():
     sl = child_slot()
     if sl is not None:
         sl.disarm(getattr(_child, "index", 0))
+
+
+def exit_if_late():
+    """Called by a supervised step when its work has ended: a step that came back after its deadline but before the supervisor acted (the grace period) is over
+    the cap too. A marker file tells the supervisor, and this process ends at once with the over-cap code."""
+    deadline = getattr(_child, "deadline", None)
+    path = os.environ.get(CAP_SLOT_ENV)
+    if deadline is not None and path and time.monotonic() > deadline:
+        open(path + ".late", "w").close()
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(OVER_CAP_EXIT)
+    _child.deadline = None
+
+
+def disarm_query():
+    """The end of one query of an untimed check: disarm, and end the process as over the cap when the query came back after its deadline."""
+    exit_if_late()
+    disarm_cap()
 
 
 def publish_cap_row(row, suffix=".partial"):
@@ -122,7 +142,12 @@ def publish_cap_row(row, suffix=".partial"):
 # that writes its deadline into the slot file above, and the parent, which opens no engine, ends the child when the deadline is past. Embedded SurrealDB holds
 # the interpreter for a whole call, so nothing inside the child, a timer thread included, could end it.
 OVER_CAP_EXIT = 3  # a query passed the cap and the check ended with it: the forms file has it, and the next start goes on with the next query
-CAP_FILES = ("", ".extra", ".partial")  # what the supervisor of a slot leaves in the work folder, removed when it ends
+CAP_FILES = (
+    "",
+    ".extra",
+    ".partial",
+    ".late",
+)  # what the supervisor of a slot leaves in the work folder, removed when it ends
 LOAD_CAP_S_BY_SIZE = {
     "small": 3600
 }  # one load with its index build, in seconds, equal for every engine (decided 2026-12-19; text search had it since 2026-12-07). A size that is not in the table has no limit.
@@ -132,6 +157,10 @@ RESOURCE_ATTRS = (
     "golden_vol",
     "volume",
 )  # what an engine object calls its server container and its volumes
+RUN_ATTRS = (
+    "cname",
+    "run_vol",
+)  # the per-run ones: a query over its cap may remove only these, never the loaded store (`golden_vol`, `volume`)
 
 
 def size_of_scale(scale):
@@ -163,20 +192,21 @@ def arm_query(key, form, eng=None, tried=(), cap_s=None):
                 "error": f"form {form} passed the cap of {cap_s} s",
                 "tried": list(tried) + [{"form": form, "status": "over cap"}],
             },
-            **resources_of(eng),
+            **resources_of(eng, RUN_ATTRS),
         },
         ".extra",
     )
     arm_cap(cap_s)
 
 
-def resources_of(eng):
-    return {k: getattr(eng, k, None) for k in RESOURCE_ATTRS} if eng is not None else {}
+def resources_of(eng, attrs=RESOURCE_ATTRS):
+    return {k: getattr(eng, k, None) for k in attrs} if eng is not None else {}
 
 
 def track_resources(eng, every_s=2.0):
     """In a supervised load: write the names of the engine's server container and volumes when they appear, so that the parent can remove them. A served engine
     holds no interpreter lock while it waits on its server, so this thread runs; an embedded engine has no container."""
+    _begin_load()
     path = os.environ.get(CAP_SLOT_ENV)
     if not path:
         return
@@ -239,10 +269,20 @@ def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5):
             if child.exitcode is None and slot.overdue(grace_s) is not None:
                 _kill_group(child)
                 return on_kill(slot, slot_path)
+        if os.path.exists(
+            slot_path + ".late"
+        ):  # the step came back after its deadline, inside the grace period: over the cap as well
+            return on_kill(slot, slot_path)
         return child.exitcode if child.exitcode >= 0 else 128 - child.exitcode
     finally:
-        if child is not None and child.is_alive():  # this process was interrupted: nothing goes on without its limit
+        if (
+            child is not None and child.is_alive()
+        ):  # this process was interrupted: nothing goes on without its limit, and its server goes with it
             _kill_group(child)
+            try:
+                remove_server_detached(types_ns(json.load(open(slot_path + ".extra"))))
+            except (OSError, ValueError):
+                pass
         slot.close()
         for suffix in CAP_FILES:
             try:
@@ -270,7 +310,7 @@ def record_killed(slot, slot_path, fpath, remove=None, label=""):
     both cases, because its `close` never ran."""
     now = json.load(open(slot_path + ".extra"))
     (remove or remove_server_detached)(types_ns(now))
-    if slot.overdue(CAP_GRACE_S) is None:
+    if slot.overdue(CAP_GRACE_S) is None and not os.path.exists(slot_path + ".late"):
         return OVER_CAP_EXIT
     forms = json.load(open(fpath)) if os.path.exists(fpath) else {}
     if now["key"] not in forms:
@@ -297,6 +337,16 @@ def qualify_supervised(work, name, fpath, body, label=""):
     return 1
 
 
+_LOAD_START = []
+
+
+def _begin_load():
+    for f in _LOAD_START:
+        if os.path.exists(f):
+            os.remove(f)
+    _LOAD_START.clear()
+
+
 # a load over its limit: the record, instead of a store
 def load_over_cap_path(work, name):
     return os.path.join(work, f"load_over_cap_{name}.json")
@@ -321,6 +371,15 @@ def with_load_over_cap(work, cells_with_forms):
     return [(c, over_cap_form(work, c["backend"]) or f) for c, f in cells_with_forms]
 
 
+def without_over_cap_loads(work, rows):
+    """The rows of a plan, without the earlier solo rows of an engine whose load is now over cap (the plan must not queue its cells)."""
+    import glob
+
+    recs = [json.load(open(f)) for f in glob.glob(os.path.join(work, "load_over_cap_*.json"))]
+    bad = {(r["name"].split(".")[0], r.get("scale") if "." in r["name"] else None) for r in recs}
+    return [r for r in rows if (r.get("backend"), None) not in bad and (r.get("backend"), r.get("scale")) not in bad]
+
+
 def over_cap_notes(work):
     """(records, markdown) of the loads of this work folder that passed their limit, for the analysis output."""
     import glob
@@ -336,11 +395,9 @@ def load_supervised(work, name, store, scale, body, size=None):
     lane's study cells then show the engine's queries as `over cap`. No limit for the size: the body runs here, as before."""
     cap = load_cap_s(scale, size)
     rec_path = load_over_cap_path(work, name)
-    if os.path.exists(rec_path):
-        os.remove(rec_path)  # an earlier load's outcome is not this load's
-    done = os.path.join(store, "load.json")
-    if os.path.exists(done):
-        os.remove(done)  # a load that is running is not a finished one
+    # an earlier load's outcome is not this load's, and a load that is running is not a finished one: both go when the load starts (`track_resources`, after the
+    # inputs were checked), so a load that stops at a failed check leaves the earlier store and record as they were
+    _LOAD_START[:] = [rec_path, os.path.join(store, "load.json")]
     if cap is None:
         return body()
 
@@ -367,7 +424,9 @@ def load_supervised(work, name, store, scale, body, size=None):
 
     def child():
         arm_cap(cap)
-        return body()
+        rc = body()
+        exit_if_late()  # a load that returned after the limit is over it, whatever the supervisor had not yet done
+        return rc
 
     return run_supervised(child, os.path.join(work, f"load_{name}.cap"), on_kill)
 

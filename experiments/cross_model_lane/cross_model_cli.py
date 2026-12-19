@@ -323,7 +323,7 @@ def _qualify_body(a):
 
     for op in cc.OPS:
         if op in forms and (
-            op not in ceff.VECTOR_OPS or "effort" in forms[op]
+            op not in ceff.VECTOR_OPS or "effort" in forms[op] or forms[op].get("outcome") == "over cap"
         ):  # a form file from before the effort ladder is qualified again
             continue
         # the search effort first (recall only, untimed), then the form check at the chosen effort
@@ -481,7 +481,9 @@ def cmd_plan(a):
     rows = [
         r for r in core.read_rows(p(a.work, "rows.jsonl")) if not cc.is_check_cell(r)
     ]  # the check cell is not part of the parallel pass
-    sched = core.build_schedule(analyze.solo_stats(rows), **core.sq.needed_kwargs(a))
+    sched = core.build_schedule(
+        analyze.solo_stats(core.without_over_cap_loads(a.work, rows)), **core.sq.needed_kwargs(a)
+    )
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
     print(

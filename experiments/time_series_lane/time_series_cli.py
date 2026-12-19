@@ -516,7 +516,7 @@ def cmd_plan(a):
     ]  # the check cells are not part of the parallel pass
     sched = core.build_schedule(
         core.plan_stats(
-            analyze.solo_stats(rows),
+            analyze.solo_stats(core.without_over_cap_loads(a.work, rows)),
             lambda: [core.cell_id(c) for c, f in study_cells(a) if not f.get("load_over_cap")],
             getattr(a, "peak_fallback_gb", None),
         ),

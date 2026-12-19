@@ -87,6 +87,7 @@ def test_a_load_inside_its_limit_has_no_record_and_a_stale_one_goes(tmp_path):
     core.write_json_atomic(core.load_over_cap_path(str(tmp_path), "e"), {"name": "e", "cap_s": 1, "error": "old"})
 
     def body(store):
+        core.track_resources(types.SimpleNamespace())  # the load starts: the old record and the old load.json go
         os.makedirs(store)
         (store / "load.json").write_text("{}")
         return 0
@@ -153,3 +154,76 @@ def test_an_error_in_the_supervised_step_is_a_failed_step(tmp_path):
     errors = []
     smoke_check.step(errors, "x", "qualify", rc, out=lambda *_: None)
     assert errors
+
+
+def test_a_load_that_returns_after_its_limit_but_before_the_kill_is_over_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(core, "CAP_GRACE_S", 30.0)  # the supervisor would not have acted yet
+
+    def body(store):
+        os.makedirs(store)
+        time.sleep(1.5)
+        (store / "load.json").write_text("{}")
+        return 0
+
+    store, rc = _load(tmp_path, body)
+    assert rc == 0 and not store.exists() and core.load_over_cap(str(tmp_path), "e")["cap_s"] == 1
+
+
+def test_a_query_that_answers_after_its_cap_is_over_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(core, "CAP_GRACE_S", 30.0)
+    fpath = str(tmp_path / "forms_e.json")
+
+    def body():
+        forms = json.load(open(fpath)) if os.path.exists(fpath) else {}
+        for q in ("q1", "q2"):
+            if q in forms:
+                continue
+            try:
+                core.arm_query(q, "f", None, cap_s=0.3)
+                if q == "q1":
+                    time.sleep(0.8)  # answers, but late
+            finally:
+                core.disarm_query()
+            forms[q] = {"outcome": "answered", "tried": []}
+            core.write_json_atomic(fpath, forms)
+        return 0
+
+    assert core.qualify_supervised(str(tmp_path), "e", fpath, body) == 0
+    forms = json.load(open(fpath))
+    assert forms["q1"]["outcome"] == "over cap" and forms["q2"]["outcome"] == "answered"
+
+
+def test_a_query_over_its_cap_removes_only_per_run_resources(tmp_path):
+    eng = types.SimpleNamespace(cname="c", run_vol="r", golden_vol="g", volume="v")
+    seen = {}
+
+    def body():
+        core.arm_query("q", "f", eng, cap_s=0.2)
+        seen["extra"] = json.load(open(os.environ[core.CAP_SLOT_ENV] + ".extra"))
+        libc.sleep(60)
+
+    removed = []
+    fpath = str(tmp_path / "forms.json")
+    rc = core.run_supervised(
+        body,
+        str(tmp_path / "q.cap"),
+        lambda slot, path: removed.append(json.load(open(path + ".extra"))) or 3,
+        grace_s=0.1,
+        poll_s=0.05,
+    )
+    assert rc == 3 and "golden_vol" not in removed[0] and "volume" not in removed[0]
+    assert removed[0]["cname"] == "c" and removed[0]["run_vol"] == "r" and not os.path.exists(fpath)
+
+
+def test_a_load_that_stops_at_a_failed_check_keeps_the_earlier_store_and_record(tmp_path):
+    store = tmp_path / "store" / "e"
+    os.makedirs(store)
+    (store / "load.json").write_text("{}")
+    _, rc = _load(tmp_path, lambda s: 1)  # the lane's body returned before it made an engine
+    assert rc == 1 and (store / "load.json").exists()
+
+
+def test_the_plan_leaves_out_old_rows_of_an_engine_whose_load_is_over_cap(tmp_path):
+    core.write_json_atomic(core.load_over_cap_path(str(tmp_path), "e"), {"name": "e", "cap_s": 1, "error": "x"})
+    rows = [{"backend": "e", "scale": "s"}, {"backend": "f", "scale": "s"}]
+    assert core.without_over_cap_loads(str(tmp_path), rows) == [rows[1]]

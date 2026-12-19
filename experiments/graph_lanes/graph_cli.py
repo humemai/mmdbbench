@@ -245,6 +245,9 @@ def cmd_qualify(a, held_lock=None):
     ends the child (an embedded engine's query runs on the calling thread and cannot be stopped), and the loop starts a new child, which reopens the engine
     (`open` and `settings_ok` must accept the store the killed form left) and goes on with the next form. The lock of the work folder is held until this returns;
     smoke passes the lock it already holds (`held_lock`) and keeps its ownership."""
+    if core.load_over_cap(a.work, a.backend):
+        print(a.backend, "load over cap: no queries to check")
+        return 0
     try:
         lock = held_lock or _lock(a.work)
     except BlockingIOError:
@@ -620,7 +623,7 @@ def cmd_plan(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     sched = core.build_schedule(
         core.plan_stats(
-            analyze.solo_stats(rows),
+            analyze.solo_stats(core.without_over_cap_loads(a.work, rows)),
             lambda: [core.cell_id(c) for c, f in study_cells(a) if not f.get("load_over_cap")],
             getattr(a, "peak_fallback_gb", None),
         ),

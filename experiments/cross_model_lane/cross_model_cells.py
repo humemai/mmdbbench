@@ -447,7 +447,7 @@ def qualify_op(eng, op, params, grader, classify, open_writable=None):
     for k, method in enumerate(forms_of(eng, op)):
         e = eng if op in READS else open_writable()
         try:
-            core.arm_query(op, method, eng, tried)  # the cap of one query, seen from outside the process (#846)
+            core.arm_query(op, method, e, tried)  # the cap of one query, seen from outside the process (#846)
             if not hasattr(e, method):
                 raise NotImplementedError(f"the engine class has no form {method}")
             e.dim = params["dim"]
@@ -486,7 +486,7 @@ def qualify_op(eng, op, params, grader, classify, open_writable=None):
             kinds.add(classify(ex))
             last = err
         finally:
-            core.disarm_cap()
+            core.disarm_query()
             if op in WRITES:
                 e.close()
     outcome = "wrong" if "wrong" in kinds else ("cannot express" if kinds == {"syntax"} else "error")

@@ -318,7 +318,9 @@ def cmd_solo(a):
 
 
 def cmd_plan(a):
-    rows = core.read_rows(p(a.work, "rows.jsonl"))
+    rows = core.without_over_cap_loads(
+        a.work, core.read_rows(p(a.work, "rows.jsonl"))
+    )  # no cell of an engine whose load is over cap is queued
     sched = core.build_schedule(
         core.plan_stats(
             analyze.solo_stats(rows),

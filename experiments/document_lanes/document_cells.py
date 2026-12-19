@@ -514,7 +514,7 @@ def qualify_cell(eng, wl, params, golden, insert_files, profile, classify):
             kinds.add(classify(e))
             last = err
         finally:
-            core.disarm_cap()
+            core.disarm_query()
     outcome = "wrong" if "wrong" in kinds else ("cannot express" if kinds == {"syntax"} else "error")
     return {"outcome": outcome, "error": last, "tried": tried}
 

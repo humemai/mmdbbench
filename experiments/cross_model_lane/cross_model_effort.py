@@ -34,6 +34,7 @@ for p_ in (HERE, os.path.dirname(HERE)):
 
 import cross_model_data as data  # noqa: E402
 import dense_beam  # noqa: E402
+import table_core as core  # noqa: E402
 
 # The dense lane's beam values (50, 100, 200, 400), continued upward: the real corpus needs more than the stand-in did.
 EXTRA_RUNGS = (800, 1600, 3200)
@@ -138,7 +139,11 @@ def choose(eng, op, method, params, golden, floor=None):
         recalls = []
         try:
             for i, b in enumerate(params[op]):
-                r = getattr(eng, method)(b)
+                core.arm_query(op, method, eng)  # one query of the search, under the cap of one query (#846)
+                try:
+                    r = getattr(eng, method)(b)
+                finally:
+                    core.disarm_query()
                 recalls.append(_recall(list(r["seeds"]), golden[op][i]["exact"]))
         except Exception as ex:  # noqa: BLE001  the form itself fails (not a recall question): the form check that follows reports it
             rec.update(mode="error", error=f"{type(ex).__name__}: {ex}"[:300])

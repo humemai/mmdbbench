@@ -160,12 +160,18 @@ def cmd_prepare(a):
 
 
 def cmd_load(a):
+    """One load with its index build, under the limit of its size (`core.load_supervised`), enforced from outside the process that loads."""
+    return core.load_supervised(a.work, a.backend, p(a.work, "store", a.backend), kc.SCALE, lambda: _load_body(a))
+
+
+def _load_body(a):
     _, probs = check(a)
     if probs:
         print("inputs differ from their manifest, nothing is loaded:\n  " + "\n  ".join(probs))
         return 1
     params = read_json(p(a.work, "params.json"))
     eng = make_engine(a.backend, a)
+    core.track_resources(eng)
     why = ENGINES[a.backend].unavailable_reason()
     if why:
         stale = p(a.work, "store", a.backend, "load.json")
@@ -245,7 +251,18 @@ def require_loaded(a, backend):
 
 
 def cmd_qualify(a):
-    require_loaded(a, a.backend)
+    """The untimed check, under the cap of one query (`core.CAP_S`) that a second process enforces: a query that is over it is on file as `over cap` and the check goes on with the next. An engine whose load passed its limit has nothing to check."""
+    name = a.backend
+    if core.load_over_cap(a.work, name):
+        print(name, "load over cap: no queries to check")
+        return 0
+    require_loaded(a, a.backend)  # here, not in the child: the caller gets the error itself
+    return core.qualify_supervised(
+        a.work, name, p(a.work, f"forms_{a.backend}.json"), lambda: _qualify_body(a), label=a.backend
+    )
+
+
+def _qualify_body(a):
     params = read_json(p(a.work, "params.json"))
     fpath = p(a.work, f"forms_{a.backend}.json")
     forms = read_json(fpath) if os.path.exists(fpath) else {}
@@ -260,7 +277,7 @@ def cmd_qualify(a):
         if kind in forms:
             continue
         forms[kind] = kc.qualify_kind(eng, kind, params["recordcount"], classify(eng), params["seed"])
-        json.dump(forms, open(fpath, "w"), indent=1)
+        core.write_json_atomic(fpath, forms)
         print(a.backend, kind, forms[kind]["outcome"], forms[kind].get("form", ""))
     eng.close()
     shutil.rmtree(run_dir, ignore_errors=True)
@@ -326,6 +343,11 @@ def stub_form(reason):
 
 
 def study_cells(a):
+    """The cells of the study with their forms; every cell of an engine whose load passed its limit carries the over-cap entry (no form: a static row)."""
+    return core.with_load_over_cap(a.work, _study_cells(a))
+
+
+def _study_cells(a):
     out = []
     only = set(a.only.split(",")) if a.only else None
     for b in a.backends.split(","):
@@ -378,8 +400,8 @@ def cmd_plan(a):
     ]  # the check cell is not part of the parallel pass
     sched = core.build_schedule(
         core.plan_stats(
-            analyze.solo_stats(rows),
-            lambda: [core.cell_id(c) for c, _ in study_cells(a)],
+            analyze.solo_stats(core.without_over_cap_loads(a.work, rows)),
+            lambda: [core.cell_id(c) for c, f in study_cells(a) if not f.get("load_over_cap")],
             getattr(a, "peak_fallback_gb", None),
         ),
         **core.calibration_first_kwargs(getattr(a, "calibration_first_gb", None)),
@@ -398,7 +420,7 @@ def cmd_plan(a):
 def parallel_lane(a):
     """(ctx, schedule, cells) of this lane's parallel pass: what `driver.parallel_pass` takes, and what a mixed pass (experiments/mixed_pass.py) merges."""
     sched = read_json(p(a.work, "schedule.json"))
-    cs = [c for c, f in study_cells(a) if not kc.is_check(c)]
+    cs = [c for c, f in study_cells(a) if not f.get("load_over_cap") and not kc.is_check(c)]
     return mkctx(a), sched, cs
 
 
@@ -411,8 +433,11 @@ def cmd_analyze(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     sched = read_json(p(a.work, "schedule.json")) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
     v = analyze.verdicts(rows, sched.get("classes"), sched)
+    v["loads_over_cap"], over_cap_md = core.over_cap_notes(
+        a.work
+    )  # an engine whose load passed its limit shows as over cap, not as missing
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
-    open(p(a.work, "verdicts.md"), "w").write(analyze.table(v))
+    open(p(a.work, "verdicts.md"), "w").write(analyze.table(v) + over_cap_md)
     aa = v["aa"] or {}
     ratio = f", ratio {aa['ratio']:.3f}" if "ratio" in aa else ""
     print("cells", len(v["cells"]), "A/A", aa.get("verdict", "none"), ratio.lstrip(", "))
@@ -594,7 +619,7 @@ def cmd_smoke(a):
         try:
             smoke_check.step(errors, b, "load", cmd_load(sub))
             smoke_check.step(errors, b, "integrity", cmd_integrity(sub))
-            cmd_qualify(sub)
+            smoke_check.step(errors, b, "qualify", cmd_qualify(sub))
         except Exception as e:
             smoke_check.note(errors, f"{b}: {type(e).__name__}: {str(e)[:300]}")
     cmd_solo(sub)

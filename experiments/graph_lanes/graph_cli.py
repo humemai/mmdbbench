@@ -158,11 +158,19 @@ def cmd_options(a):
 
 
 def cmd_load(a):
+    """One load with its index build, under the limit of its size (`core.load_supervised`), enforced from outside the process that loads."""
+    return core.load_supervised(
+        a.work, a.backend, p(a.work, "store", a.backend), gc.scale_name(a.profile), lambda: _load_body(a)
+    )
+
+
+def _load_body(a):
     _, probs = check(a)
     if probs:
         print("inputs differ from their manifest, nothing is loaded:\n  " + "\n  ".join(probs))
         return 1
     eng = make_engine(a.backend, a)
+    core.track_resources(eng)
     store = p(a.work, "store", a.backend)
     info = eng.load(a.data_root, store)
     man = read_json(p(a.data_root, "inputs.json"))
@@ -237,6 +245,9 @@ def cmd_qualify(a, held_lock=None):
     ends the child (an embedded engine's query runs on the calling thread and cannot be stopped), and the loop starts a new child, which reopens the engine
     (`open` and `settings_ok` must accept the store the killed form left) and goes on with the next form. The lock of the work folder is held until this returns;
     smoke passes the lock it already holds (`held_lock`) and keeps its ownership."""
+    if core.load_over_cap(a.work, a.backend):
+        print(a.backend, "load over cap: no queries to check")
+        return 0
     try:
         lock = held_lock or _lock(a.work)
     except BlockingIOError:
@@ -559,6 +570,11 @@ def cmd_run_one(a):
 
 
 def study_cells(a):
+    """The cells of the study with their forms; every cell of an engine whose load passed its limit carries the over-cap entry (no form: a static row)."""
+    return core.with_load_over_cap(a.work, _study_cells(a))
+
+
+def _study_cells(a):
     out = []
     only = set(a.only.split(",")) if a.only else None
     scale = gc.scale_name(a.profile)
@@ -607,8 +623,8 @@ def cmd_plan(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     sched = core.build_schedule(
         core.plan_stats(
-            analyze.solo_stats(rows),
-            lambda: [core.cell_id(c) for c, _ in study_cells(a)],
+            analyze.solo_stats(core.without_over_cap_loads(a.work, rows)),
+            lambda: [core.cell_id(c) for c, f in study_cells(a) if not f.get("load_over_cap")],
             getattr(a, "peak_fallback_gb", None),
         ),
         **core.calibration_first_kwargs(getattr(a, "calibration_first_gb", None)),
@@ -627,7 +643,7 @@ def cmd_plan(a):
 def parallel_lane(a):
     """(ctx, schedule, cells) of this lane's parallel pass: what `driver.parallel_pass` takes, and what a mixed pass (experiments/mixed_pass.py) merges."""
     sched = read_json(p(a.work, "schedule.json"))
-    cs = [c for c, f in study_cells(a)]
+    cs = [c for c, f in study_cells(a) if not f.get("load_over_cap")]
     return mkctx(a), sched, cs
 
 
@@ -640,8 +656,11 @@ def cmd_analyze(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     sched = read_json(p(a.work, "schedule.json")) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
     v = analyze.verdicts(rows, sched.get("classes"), sched)
+    v["loads_over_cap"], over_cap_md = core.over_cap_notes(
+        a.work
+    )  # an engine whose load passed its limit shows as over cap, not as missing
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
-    open(p(a.work, "verdicts.md"), "w").write(analyze.table(v))
+    open(p(a.work, "verdicts.md"), "w").write(analyze.table(v) + over_cap_md)
     aa = v["aa"] or {}
     ratio = f", ratio {aa['ratio']:.3f}" if "ratio" in aa else ""
     print("cells", len(v["cells"]), "A/A", aa.get("verdict", "none"), ratio.lstrip(", "))

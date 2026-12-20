@@ -61,7 +61,7 @@ CELLS = [
         LANE_QUERY,
         "read",
         "multi-term OR, top 10 (the BEIR queries)",
-        "every judged BEIR query as an OR of its distinct tokens, top 10 by BM25",
+        "the 200 judged BEIR queries of the fixed scored sample (all of them when fewer) as an OR of their distinct tokens, top 10 by BM25",
         "scored: nDCG@10 and recall@100 from a top-100 run, by our own function; the OR count and set on a sample of the queries (aligned)",
         "code, designed",
         "the timed figure is the top-10 request; the run file for the scores comes from an untimed top-100 pass",
@@ -121,7 +121,7 @@ CELLS = [
         LANE_QUERY,
         "read",
         "hybrid",
-        "BM25 top 60 and vector top 60, fused by reciprocal rank fusion with k 60 in the client, top 10",
+        "the T02 sample of 200 judged queries (all of them when fewer): BM25 top 60 and vector top 60, fused by reciprocal rank fusion with k 60 in the client, top 10",
         "scored: nDCG@10 and recall@100; the vector side equals brute force on a sample",
         "code",
         "needs the published BGE-base-en-v1.5 vectors (not in this task) and an adapter with a vector top-k; otherwise `cannot express`",
@@ -327,12 +327,37 @@ def check_vectors(eng, binds, qvecs, ids, matrix, sample):
 # ---------------------------------------------------------------- the query cells
 
 
+def sample_ids(binds, ds):
+    """The question ids of the scored sample, in file order: those of the bindings of the class. The identity recorded when the data was prepared must equal that
+    of the bindings, so a sample that changed between `prepare` and the run is an error and never a quiet comparison of two samples."""
+    ids = [b["qid"] for b in binds]
+    want = (ds.get("scored_sample") or {}).get("sha256")
+    if want is not None and data.sample_sha256(ids) != want:
+        raise RuntimeError("the scored sample of the bindings is not the one recorded by prepare (params.json)")
+    return ids
+
+
+def sample_fields(binds, ds):
+    """The identity of the scored sample, on the row of every T02 and T08 cell: its size, the SHA-256 of its question ids and the number of judged questions of the dataset."""
+    ids = sample_ids(binds, ds)
+    return {
+        "scored_sample_n": len(ids),
+        "scored_sample_sha256": data.sample_sha256(ids),
+        "judged_queries_total": (ds.get("scored_sample") or {}).get("judged_total", ds.get("judged_queries")),
+    }
+
+
 def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap_s=core.CAP_S, w=core.W_TIMED):
     """One cold execution of every binding (the warm-up; answers kept, median printed as `cold_ms`), then W timed executions of every binding; the figure is the
     median over all timed executions, with p95 and p99. The answers of the last timed pass are checked after the clock has stopped, and the relevance classes
     get a top-100 pass for the run file."""
     cls, config = split_workload(cell["workload"])
     binds, exp = ds["bindings"][cls], ds["expected"].get(cls, [])
+    if cls in ("T02", "T08"):
+        row.update(sample_fields(binds, ds))
+        core.publish_cap_row(
+            row
+        )  # untimed, once: the row the driver completes if it ends the cell at its limit says which sample it was timing
 
     def one(b):
         with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
@@ -387,6 +412,9 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
     row.update(extra)
     if cls in ("T02", "T08"):
         qrels = data.read_qrels(os.path.join(ds["dir"], data.QRELS))
+        qrels = {
+            q: qrels[q] for q in sample_ids(binds, ds)
+        }  # the scores use exactly the sample that was timed (mmdbbench#857)
         run = {b["qid"]: call_form(eng, form, dict(b, k=100))["ids"] for b in binds}
         sc = data.evaluate(run, qrels)
         row.update(
@@ -564,7 +592,20 @@ def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=Non
             run_query(eng, cell, f["form"], ds, row, on_cap, run_dir, runs_dir)
         row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 
-    return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)
+    if is_load(cell) or is_write(
+        cell
+    ):  # the load has its own limit (INGEST_CAP_S) and the write cells stay as they are
+        return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)
+    # a query cell: one limit for the whole cell, from outside (mmdbbench#857). The deadline is in the cap file and the driver ends the run when it is past
+    limit = core.cell_limit_s(cell["scale"])
+    with core.cell_limit(limit) as guard:
+
+        def emit_checked(row, hard):
+            if guard.passed():  # back after the deadline but inside the driver's grace period: over its limit as well
+                row.update(core.over_limit_fields(limit))
+            return emit(row, hard)
+
+        return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit_checked, False, body, harness=HARNESS)
 
 
 def attach_vectors(eng, ds):

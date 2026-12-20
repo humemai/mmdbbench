@@ -114,6 +114,9 @@ class Run:
 
     slot = None  # the cap file of the run (set by __init__)
     capped = None  # the cap (seconds) of the execution that this driver ended, if it did
+    capped_scope = (
+        None  # "cell" when the limit of the whole cell ended it (mmdbbench#857), None for the cap of one execution
+    )
 
     def __init__(self, cell, cpus, claim, ctx, role, mode, extra=None):
         self.cell, self.cpus, self.role, self.mode = cell, cpus, role, mode
@@ -176,10 +179,11 @@ class Run:
     def end_if_over_cap(self):
         """End the child when one execution is past its cap plus `core.CAP_GRACE_S` and the child has not ended it: the cap in the child is a timer thread that an
         engine holding the GIL keeps from running (#725). The child and its client processes are killed (SIGKILL: a Python signal handler cannot run either)."""
-        cap = self.slot.overdue(core.CAP_GRACE_S) if self.slot is not None else None
-        if cap is None:
+        hit = self.slot.overdue_entry(core.CAP_GRACE_S) if self.slot is not None else None
+        if hit is None:
             return
-        self.capped = cap
+        self.capped = hit[1]
+        self.capped_scope = "cell" if hit[0] == core.CELL_SLOT else None
         _kill_descendants(self.p.pid)
         self.p.kill()
         self.p.wait()
@@ -202,6 +206,11 @@ class Run:
                 "cap_enforced_by": "driver",
             }
         )
+        if self.capped_scope == "cell":
+            row.update(
+                core.over_limit_fields(cap),
+                error=f"the cell passed its limit of {cap} s; the run was stopped by the driver",
+            )
         try:
             row.update(json.load(open(self.slot_path + ".extra")))
         except (OSError, ValueError):

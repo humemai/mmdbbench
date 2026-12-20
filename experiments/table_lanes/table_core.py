@@ -32,8 +32,9 @@ CAP_GRACE_S = float(
     os.environ.get("MMDB_CAP_GRACE_S") or 10.0
 )  # the driver acts this long after the deadline: the in-child timer gets the first chance and writes the richer row
 _SLOT_ENTRY = struct.Struct("dd")  # (deadline on CLOCK_MONOTONIC, cap seconds); deadline 0 = no execution running
-_SLOTS = 64  # entry 0: the run itself; entry t + 1: key-value client t
-CAP_CLIENTS = _SLOTS - 1  # the most key-value clients one run can have a cap entry for (#732)
+_SLOTS = 65  # entry 0: the run itself; entry t + 1: key-value client t; the last entry: the whole cell (`CELL_SLOT`, mmdbbench#857)
+CELL_SLOT = _SLOTS - 1
+CAP_CLIENTS = _SLOTS - 2  # the most key-value clients one run can have a cap entry for (#732)
 
 
 class CapSlot:
@@ -55,14 +56,19 @@ class CapSlot:
     def disarm(self, i):
         _SLOT_ENTRY.pack_into(self.m, i * _SLOT_ENTRY.size, 0.0, 0.0)
 
-    def overdue(self, grace=0.0):
-        """The cap (seconds) of the first execution past its deadline plus `grace`, or None."""
+    def overdue_entry(self, grace=0.0):
+        """(entry, cap seconds) of the first execution past its deadline plus `grace`, or None. The whole-cell entry is looked at first, so a cell that is over its limit is said so."""
         now = time.monotonic()
-        for i in range(_SLOTS):
+        for i in [CELL_SLOT] + list(range(_SLOTS - 1)):
             deadline, cap = _SLOT_ENTRY.unpack_from(self.m, i * _SLOT_ENTRY.size)
             if deadline > 0.0 and now > deadline + grace:
-                return cap
+                return i, cap
         return None
+
+    def overdue(self, grace=0.0):
+        """The cap (seconds) of the first execution past its deadline plus `grace`, or None."""
+        hit = self.overdue_entry(grace)
+        return None if hit is None else hit[1]
 
     def close(self):
         try:
@@ -99,6 +105,62 @@ def arm_cap(cap_s):
     if sl is not None:
         sl.arm(getattr(_child, "index", 0), cap_s)
         _child.deadline = time.monotonic() + cap_s
+
+
+CELL_LIMIT_ENV = (
+    "MMDB_CELL_LIMIT_S"  # a kit or a test sets the limit of a whole cell (seconds); unset, the size's own figure below
+)
+CELL_LIMIT_S_BY_SIZE = {
+    "small": 3600
+}  # one whole query cell of the text search lane, in seconds, equal for every engine (decided 2026-12-20, mmdbbench#857). The large sizes have no figure yet (#174): a size that is not in the table has no limit.
+
+
+def cell_limit_s(scale=None, size=None):
+    """The limit in seconds of one whole query cell at this scale (or size), or None. The variable `MMDB_CELL_LIMIT_S` replaces it (a test, a kit)."""
+    env = os.environ.get(CELL_LIMIT_ENV)
+    if env:
+        return float(env)
+    return CELL_LIMIT_S_BY_SIZE.get(size or size_of_scale(scale))
+
+
+class cell_limit:
+    """The limit of a whole cell, seen from outside the process that runs it: the deadline goes into the cap file's own entry and the driver, a process that opens
+    no engine, ends the run, its descendants and (through the run's cleanup) its server when the deadline is past. The same file and the same driver step as the
+    limit of one query. A no-op without a limit or outside the driver."""
+
+    def __init__(self, limit_s):
+        self.limit_s = limit_s
+
+    def __enter__(self):
+        sl = child_slot()
+        if self.limit_s is not None and sl is not None:
+            sl.arm(CELL_SLOT, self.limit_s)
+            _child.cell_deadline = time.monotonic() + self.limit_s
+        return self
+
+    def passed(self):
+        """True when the cell came back after its deadline but before the driver acted (the grace period): it is over its limit as well."""
+        deadline = getattr(_child, "cell_deadline", None)
+        return deadline is not None and time.monotonic() > deadline
+
+    def __exit__(self, *a):
+        sl = child_slot()
+        if sl is not None:
+            sl.disarm(CELL_SLOT)
+        _child.cell_deadline = None
+
+
+def over_limit_fields(limit_s):
+    """The fields of a row of a cell that passed its limit: the outcome of the existing time bound, `over cap`, with the scope named."""
+    cap = int(limit_s) if float(limit_s).is_integer() else limit_s
+    return {
+        "outcome": "over cap",
+        "cap_s": cap,
+        "cap_scope": "cell",
+        "error": f"the cell passed its limit of {cap} s; the run was stopped",
+        "valid": True,
+        "metrics": {},
+    }
 
 
 def disarm_cap():

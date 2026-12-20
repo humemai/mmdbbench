@@ -124,6 +124,8 @@ The MongoDB classes that share the table lane's start (`table_engine_mongodb.py`
 
 ## Timed runs of a pass use the performance cores; the efficiency cores take other work (2026-12-12)
 
+**Partly replaced on 2026-12-20:** the efficiency cores no longer do untimed work beside a timed pass, on any host. See "The efficiency cores stay idle while a pass is timed (2026-12-20)" below. The rest of this decision stands.
+
 On a host with two core types, every timed run of a pass is pinned to the performance cores, and the efficiency cores take other work: untimed work (setup, loads, data generation, builds and correctness suites), or a timed comparison whose arms all run on efficiency cores, such as an A/B study that reports the ratio of its arms. No cell of a pass runs on them, so there is no second pass on the efficiency cores. The rule is one core type per comparison. A cell whose runs land on both core types has two speeds, so its runs must stay on one type. Databases are deployed on server processors whose cores are all of one kind, and the performance cores are the closer match. A pass on the efficiency cores would give every cell a second set of figures, with its own repetitions and rules, for a class of hardware nobody deploys a database on. The efficiency cores are not left idle, because the untimed work of a campaign keeps them busy. They share the cache and the memory bandwidth with the performance cores; every run records its neighbours, and the A/A copy of the pass measures that noise as for any neighbour. Beside a registered pass, that work runs only as far as the lane's registration allows: the parallel passes of the document, table, key-value, lifecycle, time-series and text-search lanes record a job on the efficiency cores as a co-runner (amendment of 2026-12-09 on [#378](https://github.com/humemai/mmdbbench/issues/378)), while the vector lane voids a run with more than 1.0 busy core outside its workers, so beside the vector pass the efficiency cores carry at most light work until [#622](https://github.com/humemai/mmdbbench/issues/622) is decided. On a host whose cores are all of one kind, the workers cover every core, and no worker spans two core groups. This replaces the efficiency-core pass proposed on 2026-12-11 for the rented host ([#588](https://github.com/humemai/mmdbbench/issues/588)). The registrations already put the workers on the performance cores, so none of them changes ([#618](https://github.com/humemai/mmdbbench/issues/618)). Measured on 2026-12-12 with the rule fixed before each run ([#378](https://github.com/humemai/mmdbbench/issues/378)): on the laptop, untimed work on the efficiency cores did not slow timed cells on the performance cores, so it runs beside a timed pass there. On the mini the rule failed: in unthrottled blocks the ratio was 0.9992, but 3 of 5 loaded blocks were voided by thermal throttling (against 1 of 7 quiet blocks), so on the mini a timed pass claims the whole host and its efficiency cores stay idle during it; untimed work runs between passes. The answer is per host, and a new host is measured before work runs beside its timed passes.
 
 ## Vector lane: SQLite's own vec1 joins the schedule as `sqlite_vec1` (2026-12-13)
@@ -287,3 +289,19 @@ In the untimed table check the SurrealDB server (4.1.0) refused Q3 and Q5 with "
 - The memory threshold itself stays off, as the server ships.
 - The embedded package (3.0.0) has no such limit, so nothing is set there.
 - The queries of the server that were refused or passed the time limit are checked again before anything is timed. No timed row exists.
+
+## The efficiency cores stay idle while a pass is timed (2026-12-20)
+
+This replaces the part of the decision of 2026-12-12 that lets the efficiency cores do untimed work beside timed runs of a pass. The test of [#742](https://github.com/humemai/mmdbbench/issues/742) (`experiments/eload_ab`, registered before the run) compared cells on the performance cores of the mini with idle efficiency cores and with a build running on them:
+
+| Cell | E-cores idle, 2 runs | E-cores loaded, 2 runs | Change | Allowed change |
+|---|---:|---:|---:|---:|
+| document, SQLite, `D09` | 37.26 s and 14.09 s | 14.58 s and 14.45 s | -43.5% | 90.2% |
+| graph, DuckDB, `G06` | 580.1 ms and 589.1 ms | 716.6 ms and 717.9 ms | +22.7% | 2.0% |
+| key-value, SQLite, workload C, 1 client | 160.14 s and 141.09 s | 142.19 s and 141.22 s | -5.9% | 12.6% |
+| table, SQLite, `q01` | 72.79 s and 61.04 s | 65.14 s and 65.27 s | -2.6% | 17.6% |
+| time series, DuckDB, `single-groupby-1-1-12` | 86.0 ms and 84.0 ms | 96.6 ms and 99.5 ms | +15.3% | 2.4% |
+
+Two of the five cells that could be judged got slower by more than the allowed change, and the rule needs every cell to pass. No run throttled, so heat is not the cause. The other three passes say little: their first run with idle E-cores was slower than the second, by up to 2.6 times, which makes the allowed change very wide. The text search cell has no valid block, because other programs used more of the P-cores than the rule allows.
+
+Loads, builds, data generation, and correctness suites therefore run before or after a timed pass, not beside it. A pass still has no cells on the efficiency cores. A timed comparison whose arms all run on efficiency cores is allowed when no pass is timed on that host. The result is from one host with two core types and says nothing about a host whose cores are all of one kind.

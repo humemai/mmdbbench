@@ -49,7 +49,7 @@ The kit gives each engine the class of its cell. A `bounded` cell runs the engin
 Every (engine, cell) pair ends in one outcome of the design: `answered`, `rewrite`, `cannot express`, `error`, `wrong`, `over cap`, `not run`.
 
 - The first form tried is the suite's text (`suite`): the `qgen` text with the dialect step `limit` only (the Oracle `where rownum <= N;` line that `qgen` prints becomes `LIMIT N`) and the statements of Q15 run in order.
-- If it errors or answers wrong, the engine's rewrite chain is tried in a fixed order. Each rewrite is a named, mechanical, deterministic text step (`interval-precision`, `fold-date-arith`, `extract-substring`, `fold-literal-arith`) listed in `table_engines.py`; no other translation exists. The first form with a right answer wins and is named in the row (`form`), outcome `rewrite`.
+- If it errors or answers wrong, the engine's rewrite chain is tried in a fixed order. Each rewrite is a named, mechanical, deterministic text step (`interval-precision`, `fold-date-arith`, `extract-substring`, `fold-literal-arith`, `derived-column-names`) listed in `table_engines.py`; no other translation exists. The first form with a right answer wins and is named in the row (`form`), outcome `rewrite`.
 - A query with no reference answer (smoke scales with no DuckDB answer for it) is `not run`, never `wrong`.
 - Nothing is invented beyond that. A cell where no form works records the error text of every form it tried (`tried`) and ends `error`, `wrong` or `cannot express`. ArcadeDB has no ad hoc `JOIN`, no `EXISTS` subquery and no views: its cells that need them are `cannot express` with the engine's own error.
 - The choice of forms is made once, untimed, by `qualify`, written to `forms_<engine>.json` and frozen by its SHA-256 in the run manifest. Timed runs only read it.
@@ -124,3 +124,10 @@ Checked before any timed run (at `qualify`) and again from every timed run's own
 ## 12. Not claimed
 
 No figure here is a benchmark row of a run until its own registration says so. The first-cut OLTP has one client. Cache state: a fresh process per run; the page cache is not dropped (open decision 15). PostgreSQL's memory is set by the rule of section 3; its other settings are as shipped, and a wider tuning is the settings appendix's decision. Nothing about sizes above SF1.
+
+
+## Amendment of 2026-12-20: a rule for the column list after a derived table's alias (Refs #851; no timed run has used it yet)
+
+What changed: a fifth rewrite rule, `derived-column-names`, is registered for SQLite and HumemDB. It moves a column list that follows a derived table's alias into the derived table as column aliases (`(select a, count(b) from t) as x (c1, c2)` becomes `(select a as c1, count(b) as c2 from t) as x`). It is a general textual step, applied only as a later form of the chain, so engines that run the standard text keep it. TPC-H Q13 is the query that needs it. Q13 on SQLite and HumemDB was `cannot express` (`near "(": syntax error`); it now ends `rewrite` when the answer equals the oracle's. The earlier sentence that SQLite keeps a `cannot express` q13 no longer holds for the next pass.
+
+Why: the issue is a gap of the benchmark, not of the database, because SQLite can answer the query once the names sit inside the derived table. No timed run has used the change yet. The published 26.12 rows and figures stay as they are.

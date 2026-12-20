@@ -425,6 +425,37 @@ def test_rewrites_are_mechanical_and_named():
     assert "substr(c_phone, 1, 2)" in sub and "strftime('%Y', o_orderdate)" in sub
 
 
+Q13 = (
+    "select c_count, count(*) as custdist from (select c_custkey, count(o_orderkey) from customer left outer join orders on "
+    "c_custkey = o_custkey and o_comment not like '%special%requests%' group by c_custkey) as c_orders (c_custkey, c_count) "
+    "group by c_count order by custdist desc, c_count desc;"
+)
+
+
+def test_derived_column_names_move_inside_and_run_on_sqlite():
+    import sqlite3
+
+    out = tpch.apply_form([Q13], "derived-column-names")[0]
+    assert "as c_orders (" not in out and "c_custkey as c_custkey, count(o_orderkey) as c_count from customer" in out
+    assert tpch.apply_form([Q13], "suite") == [Q13]
+    assert tpch.apply_form(["select 1 from (select 2 as a) as t"], "derived-column-names") == [
+        "select 1 from (select 2 as a) as t"
+    ]
+    con = sqlite3.connect(":memory:")
+    con.executescript(
+        "create table customer(c_custkey int); create table orders(o_orderkey int, o_custkey int, o_comment text);"
+        "insert into customer values (1),(2),(3);"
+        "insert into orders values (10,1,'a'),(11,1,'b'),(12,2,'special requests'),(13,2,'c');"
+    )
+    with __import__("pytest").raises(sqlite3.OperationalError):
+        con.execute(Q13.rstrip(";"))
+    assert sorted(con.execute(out.rstrip(";")).fetchall()) == [(0, 1), (1, 1), (2, 1)]
+    nested = "select * from (select a, max(b) from (select x as a, y as b from t) as u (a, b) group by a) as v (p, q)"
+    assert tpch.apply_form([nested], "derived-column-names")[0] == (
+        "select * from (select a as p, max(b) as q from (select x as a, y as b from t) as u group by a) as v"
+    )
+
+
 def test_add_interval_clamps_nothing_and_crosses_years():
     import datetime
 

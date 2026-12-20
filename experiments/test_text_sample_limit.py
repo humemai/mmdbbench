@@ -128,6 +128,15 @@ def test_scores_use_exactly_the_sample_and_the_row_carries_its_identity(sampled,
     } == qids  # the run file holds the sample, no other question
 
 
+def test_a_row_without_a_qualified_form_carries_the_identity_too(sampled, tmp_path):
+    _, _, _, params = sampled
+    for cls in ("T02", "T08"):
+        row = run_cell(sampled, tmp_path, cls, key="nq", forms={cls: {}})
+        assert row["outcome"] == "not run" and not row["metrics"]
+        assert row["scored_sample_n"] == N and row["judged_queries_total"] == 30
+        assert row["scored_sample_sha256"] == params["datasets"]["nq"]["scored_sample"]["sha256"]
+
+
 def test_a_changed_sample_is_refused_and_never_compared_quietly(sampled):
     ds = dict(text_search_cli.ds_ctx(sampled[0], sampled[3], "nq"))
     binds = list(ds["bindings"]["T02"])

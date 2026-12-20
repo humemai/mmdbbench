@@ -353,11 +353,6 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
     get a top-100 pass for the run file."""
     cls, config = split_workload(cell["workload"])
     binds, exp = ds["bindings"][cls], ds["expected"].get(cls, [])
-    if cls in ("T02", "T08"):
-        row.update(sample_fields(binds, ds))
-        core.publish_cap_row(
-            row
-        )  # untimed, once: the row the driver completes if it ends the cell at its limit says which sample it was timing
 
     def one(b):
         with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
@@ -572,6 +567,14 @@ def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=Non
             row["outcome"] = "answered" if row["answer_ok"] else "wrong"
             return
         row["exec_t0"] = time.time()
+        if cls in (
+            "T02",
+            "T08",
+        ):  # before anything can fail: every row of the two classes says which sample it stands for
+            row.update(sample_fields(ds["bindings"][cls], ds))
+            core.publish_cap_row(
+                row
+            )  # untimed, once: the row that the driver completes if it ends the cell at its limit
         f = forms.get(cls, {})
         if not f.get("form"):
             row.update(

@@ -24,6 +24,7 @@ CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "table_cli.py")
 
 # How often the queue loop looks for a finished run: the longest a worker stays empty between two runs (plus the time to fork the child).
 QUEUE_POLL_S = 0.005
+SPLIT_EVERY_S = 0.5  # a calibration run reads what its memory is (anonymous or file cache) at most this often
 
 
 def _docker(*a):
@@ -163,8 +164,9 @@ class Run:
         self.t0 = time.time()
         self.p = subprocess.Popen(cmd, stdout=open(self.out, "w"), stderr=open(self.err, "w"), env=env)
         self.t1 = None
+        split = {"split_every_s": SPLIT_EVERY_S} if mode == "calibration" else {}
         self.watch = (
-            memory_peak.Watch(self.p.pid) if self.limit_mb else None
+            memory_peak.Watch(self.p.pid, **split) if self.limit_mb else None
         )  # only a run in its own scope has a cgroup of its own to read (the pid of systemd-run is the scope's)
 
     def poll(self):
@@ -278,6 +280,8 @@ class Run:
         )
         row.update(self.extra)
         row["cgroup_peak_mib"] = self.watch.peak_mib if self.watch else None
+        if self.watch and self.mode == "calibration":
+            row.update(memory_peak.split_fields("cgroup", self.watch.split_mib))
         return row
 
 
@@ -629,9 +633,16 @@ def run_peak_mib(row):
     return memory_peak.run_peak_mib(row.get("cgroup_peak_mib"), row.get("server_mem_peak_mib"))
 
 
-def read_peaks(ctx):
+def read_peaks(ctx, schedule):
+    """The learned peaks of the lane's peaks.json, without a cell whose only figure is a run that filled a limit below its cap (`filled_smaller_cap`; an earlier
+    version of the calibration saved it, #858): the cell has no peak and is calibrated again."""
     path = os.path.join(ctx["work"], "peaks.json")
-    return json.load(open(path)) if os.path.exists(path) else {}
+    saved = json.load(open(path)) if os.path.exists(path) else {}
+    rows = calibration_rows(ctx) if saved else []
+    full = schedule["peaks_mb"]
+    filled = {core.row_key(r) for r in rows if filled_smaller_cap(r, full.get(core.row_key(r)))}
+    stale = filled - set(learned_peaks(rows, full))
+    return {c: v for c, v in saved.items() if c not in stale}
 
 
 def timed_needs(schedule, peaks):
@@ -667,6 +678,27 @@ def breached_cap(row):
         return False  # the host's load or heat made the run invalid, not memory: a peak near the limit is no evidence (#678)
     peak, limit = row.get("cgroup_peak_mib"), row.get("cgroup_limit_mb")
     return bool(peak and limit and peak >= BREACH_FRACTION * limit)
+
+
+def filled_smaller_cap(row, full_mb):
+    """True when a valid calibration run reached its memory limit, in its own scope or in its server's container, and that limit was below the cell's cap `full_mb`
+    (MiB). The peak counts the file cache, so a run can fill the limit and still pass: the figure is the limit, not the need, and the cell is measured again at
+    the cap (#858). The rule reads the row only, so it is the same for every engine."""
+    cap, limit = row.get("peak_mb"), row.get("cgroup_limit_mb")
+    if not (row.get("valid") and cap and limit and full_mb and cap < full_mb):
+        return False
+    client, server = row.get("cgroup_peak_mib") or 0.0, row.get("server_mem_peak_mib") or 0.0
+    return client >= BREACH_FRACTION * limit or server >= BREACH_FRACTION * min(limit, full_mb)
+
+
+def learned_peaks(rows, full):
+    """{cell: peak in MiB}: the highest peak of the valid calibration runs of each cell, a run that filled a limit below the cell's cap (`full`) left out."""
+    out = {}
+    for r in rows:
+        c = core.row_key(r)
+        if r.get("valid") and r.get("calibration_peak_mib") and not filled_smaller_cap(r, full.get(c)):
+            out[c] = max(out.get(c, 0.0), r["calibration_peak_mib"])
+    return out
 
 
 def calibration_rows(ctx):
@@ -710,8 +742,9 @@ def calibrate(ctx, cfg, schedule, cbid, log=print, exclude=()):
     `exclude` (cells left out by `calibrate --allow-missing`): such a cell is retried when its cap fits the budget and skipped, never refused, when it does not.
 
     Two steps when the schedule has `calibration_first_mb` (`--calibration-first-gb`, #676): the cell first runs at that smaller cap, so several runs fit the memory
-    budget at once; a run that hit it (`breached_cap`) runs again at the lane's cap. A restart sends a cell with a breached first run straight to the lane's cap."""
-    peaks = read_peaks(ctx)
+    budget at once; a run that hit it, failed (`breached_cap`) or valid (`filled_smaller_cap`, #858), runs again at the lane's cap. A restart sends a cell with such a
+    first run straight to the lane's cap. A cell whose run reaches the lane's cap keeps the cap in the timed pass (`timed_needs`: 1.2 times its peak is above it)."""
+    peaks = read_peaks(ctx, schedule)
     todo = sorted(
         c
         for c, src in schedule["peak_source"].items()
@@ -747,27 +780,26 @@ def calibrate(ctx, cfg, schedule, cbid, log=print, exclude=()):
     res = {}
     if first:
         small = {c: min(float(first), full[c]) for c in todo}
-        went_over = {
-            core.row_key(r)
-            for r in calibration_rows(ctx)
-            if breached_cap(r) and r.get("peak_mb") == small.get(core.row_key(r))
-        }
+
+        def over_first_cap():
+            """The cells with a run at the first cap that reached it, failed or valid."""
+            return {
+                core.row_key(r)
+                for r in calibration_rows(ctx)
+                if r.get("peak_mb") == small.get(core.row_key(r))
+                and (breached_cap(r) or filled_smaller_cap(r, full.get(core.row_key(r))))
+            }
+
+        went_over = over_first_cap()
         step1 = [c for c in todo if c not in went_over and small[c] < full[c]]
         step2 = [c for c in todo if c not in step1]
         refuse_over_budget(step2)
         if step1:
             res = calibration_block(ctx, cfg, schedule, cbid, step1, small, "queue_calibration.json", log)
-            step2 += sorted(
-                {
-                    core.row_key(r)
-                    for r in calibration_rows(ctx)
-                    if breached_cap(r) and r.get("peak_mb") == small.get(core.row_key(r))
-                }
-                & set(step1)
-            )
+            step2 += sorted(over_first_cap() & set(step1))
         step2 = sorted(set(step2))
         if step2:
-            log(f"calibration: {len(step2)} cells go to the lane cap (over the first cap, or no smaller cap)")
+            log(f"calibration: {len(step2)} cells go to the lane cap (at or over the first cap, or no smaller cap)")
             res = calibration_block(
                 ctx,
                 cfg,
@@ -781,10 +813,7 @@ def calibrate(ctx, cfg, schedule, cbid, log=print, exclude=()):
     else:
         refuse_over_budget(todo)
         res = calibration_block(ctx, cfg, schedule, cbid, todo, full, "queue_calibration.json", log)
-    learned = {}
-    for r in calibration_rows(ctx):
-        if r.get("valid") and r.get("calibration_peak_mib"):
-            learned[core.row_key(r)] = max(learned.get(core.row_key(r), 0.0), r["calibration_peak_mib"])
+    learned = learned_peaks(calibration_rows(ctx), schedule["peaks_mb"])
     peaks = dict(peaks, **{c: round(v, 1) for c, v in learned.items()})
     tmp = os.path.join(ctx["work"], "peaks.json.new")
     with open(tmp, "w") as fh:

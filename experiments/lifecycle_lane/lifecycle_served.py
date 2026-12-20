@@ -143,7 +143,11 @@ class ServedContainer:
         if r.returncode or len(r.stdout.split()) != 2:
             return {"server_stats_error": (r.stderr or r.stdout).strip()[:120]}
         cid, oom = r.stdout.split()
-        return {"server_oom_killed": oom == "true", "server_mem_peak_mib": tl.memory_peak.container_peak_mib(cid)}
+        return {
+            "server_oom_killed": oom == "true",
+            "server_mem_peak_mib": tl.memory_peak.container_peak_mib(cid),
+            **tl.memory_peak.split_fields("server_end", tl.memory_peak.container_split_mib(cid)),
+        }
 
     def logs_tail(self, n=5):
         return self.sh("logs", "--tail", str(n), self.name, check=False).stderr[-300:]

@@ -42,4 +42,6 @@ The table lanes of the next run (`table_olap`, `table_oltp`; `experiments/table_
 | `settings`, `settings_ok` | the settings read back from the running engine and whether they equal the registered ones |
 | `wall_s`, `cpu_s`, `maxrss_mib`, `io_blocks`, `server_*` | covariates: time, CPU seconds, peak memory and bytes moved of the client process and of a server container |
 | `cgroup_peak_mib`, `container_peak_mib` (table lanes: `server_mem_peak_mib`) | peak memory of the run's cgroup scope (client, children, all threads) and of its server container: the calibration block of the parallel pass learns a cell's peak as their sum (`experiments/memory_peak.py`, both drivers) |
+| `cgroup_anon_mib`, `cgroup_file_mib`, `cgroup_shmem_mib` | calibration runs of the table driver's lanes: the highest anonymous memory, file cache and shared memory of the run's cgroup, each by itself, sampled every 0.5 s. The peak above counts all of them; the kernel can give file cache back, not anonymous memory |
+| `server_end_anon_mib`, `server_end_file_mib`, `server_end_shmem_mib` | the same split of the server container, read once at the end of the run, before it stops |
 | `foreign_cores_mean`, `temp_start_c`, `temp_max_c`, `throttle_ms`, `foreign_containers` | covariates of the host during the run |

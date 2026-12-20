@@ -105,7 +105,7 @@ class Lane:
         return driver.timed_needs(self.schedule, learned)
 
     def read_peaks(self):
-        return driver.read_peaks(self.ctx)
+        return driver.read_peaks(self.ctx, self.schedule)
 
     def calibrate(self, cfg, log, exclude=()):
         """The lane's calibration block (its own, as `driver.parallel_pass` runs it): returns the learned peaks {cell: MiB}. An excluded cell is retried when its cap fits the budget."""

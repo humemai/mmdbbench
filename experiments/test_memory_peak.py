@@ -77,3 +77,51 @@ def test_watch_keeps_the_highest_reading_and_ignores_unreadable_polls():
     assert w.peak_mib is None
     assert [w.poll() for _ in range(4)] == [100.0, 300.0, 300.0, 300.0]
     assert w.peak_mib == 300.0
+
+
+def test_a_child_still_in_the_readers_own_cgroup_has_no_figure_yet(tmp_path):
+    """systemd-run moves the child into its scope some milliseconds after the start; until then `memory.peak` is the driver's (#858)."""
+    (tmp_path / "proc" / "self").mkdir(parents=True)
+    (tmp_path / "proc" / "self" / "cgroup").write_text("0::/user.slice/driver.scope\n")
+    _fake_scope(tmp_path, "user.slice/driver.scope", 350 * MIB)
+    _fake_scope(tmp_path, "user.slice/run.scope", 20 * MIB)
+    _fake_proc(tmp_path, 42, "/user.slice/driver.scope")
+    roots = str(tmp_path / "proc"), str(tmp_path / "cg")
+    w = mp.Watch(42, read=lambda pid: mp.cgroup_peak_mib(pid, *roots))
+    assert w.poll() is None
+    (tmp_path / "proc" / "42" / "cgroup").write_text("0::/user.slice/run.scope\n")
+    assert w.poll() == 20.0
+
+
+STAT = f"anon {5 * MIB}\nfile {70 * MIB}\nkernel {MIB}\nshmem {2 * MIB}\nfile_mapped 7\n"
+
+
+def test_the_split_reads_anonymous_memory_file_cache_and_shared_memory(tmp_path):
+    _fake_proc(tmp_path, 42, "/user.slice/run.scope")
+    for rel in ("user.slice/run.scope", "system.slice/docker-abc.scope"):
+        _fake_scope(tmp_path, rel, MIB)
+        (tmp_path / "cg" / rel / "memory.stat").write_text(STAT)
+    want = {"anon": 5.0, "file": 70.0, "shmem": 2.0}
+    assert mp.cgroup_split_mib(42, str(tmp_path / "proc"), str(tmp_path / "cg")) == want
+    assert mp.container_split_mib("abc", str(tmp_path / "cg")) == want
+    assert mp.container_split_mib("none", str(tmp_path / "cg")) == {}
+    assert mp.split_fields("cgroup", want) == {"cgroup_anon_mib": 5.0, "cgroup_file_mib": 70.0, "cgroup_shmem_mib": 2.0}
+    assert mp.split_fields("cgroup", {}) == {}
+
+
+def test_watch_reads_the_split_only_when_asked_and_at_most_once_per_period():
+    now, reads = [0.0], []
+    seq = iter([{"anon": 5.0, "file": 1.0}, {"anon": 3.0, "file": 9.0}])
+    w = mp.Watch(
+        1,
+        read=lambda p: 1.0,
+        split_every_s=0.5,
+        read_split=lambda p: reads.append(p) or next(seq),
+        clock=lambda: now[0],
+    )
+    for t in (0.0, 0.1, 0.49, 0.5, 0.6):
+        now[0] = t
+        w.poll()
+    assert len(reads) == 2 and w.split_mib == {"anon": 5.0, "file": 9.0}  # each the highest by itself
+    plain = mp.Watch(1, read=lambda p: 1.0, read_split=lambda p: 1 / 0)
+    assert plain.poll() == 1.0 and plain.split_mib == {}

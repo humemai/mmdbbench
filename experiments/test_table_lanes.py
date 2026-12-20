@@ -1321,7 +1321,9 @@ def _cap_children(monkeypatch, clock, real_peak_mb, dur=10.0):
     monkeypatch.setattr(
         driver, "client_scoped", lambda ctx: True
     )  # the first cap is used only for runs in a memory scope (#678)
-    monkeypatch.setattr(driver.memory_peak, "Watch", lambda pid: SimpleNamespace(peak_mib=None, poll=lambda: None))
+    monkeypatch.setattr(
+        driver.memory_peak, "Watch", lambda pid, **kw: SimpleNamespace(peak_mib=None, split_mib={}, poll=lambda: None)
+    )
 
 
 def _max_overlap(rows):
@@ -1414,6 +1416,88 @@ def test_a_calibration_run_that_goes_over_the_first_cap_is_calibrated_again_at_t
     assert len([r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]) == n
 
 
+def _cap_watch(monkeypatch, need_mb, server_mb=None):
+    """The peaks of `_cap_children`, read as the kernel reports them: a run that wants more than its limit (file cache) peaks at the limit and still passes.
+    `server_mb` {query: MiB}: the same for the server's container, limited to the run's limit and never above 24 GiB."""
+    procs = []
+    popen = driver.subprocess.Popen
+
+    class Proc(popen):
+        def __init__(self, cmd, **kw):
+            cell = json.loads(cmd[cmd.index("--cell-json") + 1])
+            limit = float(kw["env"]["TABLELANES_MEM_LIMIT_MB"])
+            self.peak = min(need_mb[cell["query"]], limit)
+            if server_mb:  # the child writes the server's peak into its row
+                cell["server_mem_peak_mib"] = min(server_mb[cell["query"]], limit, 24 * 1024)
+                cmd = list(cmd)
+                cmd[cmd.index("--cell-json") + 1] = json.dumps(cell)
+            super().__init__(cmd, **kw)
+            popen.pid += 1
+            self.pid = popen.pid
+            procs.append(self)
+
+    def watch(pid, **kw):
+        p = next(p for p in procs if p.pid == pid)
+        return SimpleNamespace(peak_mib=p.peak, split_mib={"anon": 10.0, "file": p.peak - 10.0}, poll=lambda: None)
+
+    monkeypatch.setattr(driver.subprocess, "Popen", Proc)
+    monkeypatch.setattr(driver.memory_peak, "Watch", watch)
+    monkeypatch.setattr(driver.shutil, "which", lambda x: "/usr/bin/" + x)
+    monkeypatch.setattr(driver, "run_peak_mib", real_run_peak_mib)
+
+
+real_run_peak_mib = driver.run_peak_mib
+
+
+@pytest.mark.parametrize("side", ["client", "server"])
+@pytest.mark.parametrize("need_mb", [15000.0, 90000.0])
+def test_a_valid_run_that_fills_the_first_cap_is_measured_again_at_the_lane_cap(tmp_path, monkeypatch, side, need_mb):
+    """#858: the peak counts the file cache, so a run can fill its limit and pass. The limit is not its need: it is measured again at the cap, and one that fills the cap too keeps the cap."""
+    ctx, _, cs = _queue_study(tmp_path, 6)
+    sched = _cap_schedule(cs, 8)
+    big, bid = cs[2]["query"], core.cell_id(cs[2])
+    want = {c["query"]: (need_mb if c["query"] == big else 3000.0) for c in cs}
+    clock = _FakeClock()
+    _cap_children(monkeypatch, clock, dict.fromkeys(want, 100.0))  # nothing is killed: every run is valid
+    if side == "client":
+        _cap_watch(monkeypatch, want)
+    else:
+        _cap_watch(monkeypatch, dict.fromkeys(want, 50.0), server_mb=want)
+    ctx = dict(_cap_ctx(ctx), no_cgroup=False)
+    cbid = {core.cell_id(c): c for c in cs}
+
+    def rows():
+        return [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]
+
+    peaks = driver.calibrate(ctx, driver.queue_config(ctx), sched, cbid, log=lambda *_: None)
+    mine = [r for r in rows() if r["query"] == big]
+    assert [(r["peak_mb"], r["valid"]) for r in mine] == [(8192.0, True), (24576.0, True)]
+    assert len(rows()) == 7  # the other five ran once, at the first cap
+    assert all(r["cgroup_anon_mib"] == 10.0 and "cgroup_file_mib" in r for r in rows())
+    assert len(peaks) == 6 and peaks[bid] >= min(need_mb, 24576)
+    need = driver.timed_needs(sched, peaks)[bid]
+    assert need == (24576 if need_mb > 24576 else math.ceil(1.2 * peaks[bid]))
+    # the peaks an earlier version saved from the first run alone do not count: a restart measures that cell at the cap, and no other
+    first_only = [r for r in rows() if not (r["query"] == big and r["peak_mb"] == 24576.0)]
+    (tmp_path / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in first_only))
+    (tmp_path / "peaks.json").write_text(json.dumps(dict(peaks, **{bid: 9216.0})))
+    assert set(driver.read_peaks(ctx, sched)) == set(cbid) - {bid}
+    assert driver.calibrate(ctx, driver.queue_config(ctx), sched, cbid, log=lambda *_: None) == peaks
+    assert [(r["query"], r["peak_mb"]) for r in rows()[6:]] == [(big, 24576.0)]
+
+
+def test_a_run_below_95_percent_of_the_first_cap_or_at_the_lane_cap_is_not_measured_again():
+    row = {"valid": True, "peak_mb": 8192.0, "cgroup_limit_mb": 9216, "cgroup_peak_mib": 0.95 * 9216}
+    assert driver.filled_smaller_cap(row, 24576)
+    assert not driver.filled_smaller_cap(dict(row, cgroup_peak_mib=0.94 * 9216), 24576)
+    assert driver.filled_smaller_cap(dict(row, cgroup_peak_mib=50.0, server_mem_peak_mib=9000.0), 24576)
+    assert not driver.filled_smaller_cap(dict(row, cgroup_peak_mib=5000.0, server_mem_peak_mib=5000.0), 24576)
+    assert not driver.filled_smaller_cap(
+        dict(row, peak_mb=24576.0, cgroup_limit_mb=25600, cgroup_peak_mib=25600), 24576
+    )
+    assert not driver.filled_smaller_cap(dict(row, valid=False), 24576)  # a failed run is `breached_cap`'s
+
+
 def test_an_error_row_with_a_near_limit_peak_at_the_first_cap_goes_straight_to_the_fallback_block(
     tmp_path, monkeypatch
 ):
@@ -1457,7 +1541,9 @@ def test_an_error_row_with_a_near_limit_peak_at_the_first_cap_goes_straight_to_t
         kill = terminate
 
     class FakeWatch:
-        def __init__(self, pid):
+        split_mib = {}
+
+        def __init__(self, pid, **kw):
             self.pid = pid
 
         @property

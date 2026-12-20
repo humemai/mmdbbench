@@ -287,3 +287,19 @@ In the untimed table check the SurrealDB server (4.1.0) refused Q3 and Q5 with "
 - The memory threshold itself stays off, as the server ships.
 - The embedded package (3.0.0) has no such limit, so nothing is set there.
 - The queries of the server that were refused or passed the time limit are checked again before anything is timed. No timed row exists.
+
+## The efficiency cores stay idle while a pass is timed (2026-12-20)
+
+This replaces the part of the decision of 2026-12-12 that lets the efficiency cores do untimed work beside timed runs of a pass. The test of [#742](https://github.com/humemai/mmdbbench/issues/742) (`experiments/eload_ab`, registered before the run) compared cells on the performance cores of the mini with idle efficiency cores and with a build running on them:
+
+| Cell | E-cores idle, 2 runs | E-cores loaded, 2 runs | Change | Allowed change |
+|---|---:|---:|---:|---:|
+| document, SQLite, `D09` | 37.26 s and 14.09 s | 14.58 s and 14.45 s | -43.5% | 90.2% |
+| graph, DuckDB, `G06` | 580.1 ms and 589.1 ms | 716.6 ms and 717.9 ms | +22.7% | 2.0% |
+| key-value, SQLite, workload C, 1 client | 160.14 s and 141.09 s | 142.19 s and 141.22 s | -5.9% | 12.6% |
+| table, SQLite, `q01` | 72.79 s and 61.04 s | 65.14 s and 65.27 s | -2.6% | 17.6% |
+| time series, DuckDB, `single-groupby-1-1-12` | 86.0 ms and 84.0 ms | 96.6 ms and 99.5 ms | +15.3% | 2.4% |
+
+Two of the five cells that could be judged got slower by more than the allowed change, and the rule needs every cell to pass. No run throttled, so heat is not the cause. The other three passes say little: their first run with idle E-cores was slower than the second, by up to 2.6 times, which makes the allowed change very wide. The text search cell has no valid block, because other programs used more of the P-cores than the rule allows.
+
+Loads, builds, data generation, and correctness suites therefore run before or after a timed pass, not beside it. A pass still has no cells on the efficiency cores. A timed comparison whose arms all run on efficiency cores is allowed when no pass is timed on that host. The result is from one host with two core types and says nothing about a host whose cores are all of one kind.

@@ -34,6 +34,7 @@ SEED = core.SEED
 GENERATOR = "text_search_lane/1"
 WARM_SHARE = 0.10
 SET_STORE_MAX = 5000  # an expected set up to this size is stored in full, a larger one as its count and SHA-256 (decision, PREREG section 12)
+SCORED_SAMPLE_N = 200  # judged questions that T02 and T08 time and score (mmdbbench#857): one fixed sample, drawn once with the seed, the same for every engine, configuration, pass and repetition; a dataset with fewer judged questions uses all of them
 SET_SAMPLE = 10  # bindings per class whose whole match set is fetched and compared (untimed)
 
 # ---------------------------------------------------------------- datasets of the design page (3.7)
@@ -341,7 +342,7 @@ def recall_at_k(ranked, qrel, k=100):
 
 
 def evaluate(run, qrels, k_ndcg=10, k_recall=100):
-    """{"ndcg_cut_10", "recall_100", "queries"}: means over the judged queries (every query of `qrels`); a judged query that the run lacks scores 0. `run` is
+    """{"ndcg_cut_10", "recall_100", "queries"}: means over the judged queries of `qrels` (the caller passes the scored sample of mmdbbench#857, or every judged query); a judged query that the run lacks scores 0. `run` is
     {query id: [corpus id in rank order]}. (BEIR's evaluator averages over the queries present in both; the two are equal for a run that answers every query.)"""
     nd = [ndcg_at_k(run.get(q, []), qrel, k_ndcg) for q, qrel in qrels.items()]
     rc = [recall_at_k(run.get(q, []), qrel, k_recall) for q, qrel in qrels.items()]
@@ -461,16 +462,33 @@ def term_deciles(df, min_df):
     return {t: _decile_of(r, n) for r, t in enumerate(terms)}, terms
 
 
+def scored_sample(queries, n=None, seed=SEED):
+    """The fixed sample of judged questions that T02 and T08 time and score (mmdbbench#857). `queries` is [(row, id, text)] in file order; the result is the `n` of
+    them with the lowest SHA-256 of `<seed>/score-sample:<id>`, in file order (a stable function of the id, not of the order, the process or the hash seed of Python).
+    Fewer than `n` judged questions: all of them."""
+    n = SCORED_SAMPLE_N if n is None else n
+    if len(queries) <= n:
+        return list(queries)
+    key = {q[1]: hashlib.sha256(f"{seed}/score-sample:{q[1]}".encode()).hexdigest() for q in queries}
+    keep = set(sorted(key, key=lambda i: (key[i], i))[:n])
+    return [q for q in queries if q[1] in keep]
+
+
+def sample_sha256(qids):
+    """The identity of a sample: SHA-256 of its question ids, in file order, one per line. It is on every scored row, so two rows with different samples are never compared silently."""
+    return hashlib.sha256("\n".join(qids).encode()).hexdigest()
+
+
 def draw_bindings(ids, df, pivots, seed, prof, queries=None, qvec_rows=None):
     """The bindings of every class, drawn by one seeded program (design 3.7, "Queries"). The rules are fixed here before any engine runs:
     T01  `per_decile` single terms from each document-frequency decile of the tokens with df >= min_df
-    T02  every BEIR query as the OR of its distinct tokens (queries.jsonl order)
+    T02  the BEIR queries of the fixed scored sample (`scored_sample`, 200 judged queries, all of them when fewer) as the OR of their distinct tokens (queries.jsonl order)
     T03  two distinct tokens of a pivot document, both in deciles 4 to 9 (so the AND is not empty)
     T04  two adjacent tokens of a pivot document, both df >= min_df (a two-word phrase that occurs at least once)
     T05  the OR of two tokens of a pivot document in deciles 6 to 10, with the exact total hit count
     T06  one token of a pivot document in deciles 5 to 9 and the filter share_key < `share_lt`
     T07  the first 3 characters of a token of 4 or more characters of a pivot document (distinct prefixes)
-    T08  the BEIR queries again, with the row of the query vector"""
+    T08  the same sample again, with the row of the query vector"""
     dec, terms = term_deciles(df, prof["min_df"])
     out = {c: [] for c in CLASS_OPS}
     k = prof["k"]

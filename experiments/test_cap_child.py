@@ -302,8 +302,8 @@ def _capped_run(root):
     """A Run reduced to what `end_if_over_cap` touches: a slot that is overdue and the driver's child process."""
 
     class Slot:
-        def overdue(self, grace):
-            return 1.0
+        def overdue_entry(self, grace):
+            return 0, 1.0
 
     r = object.__new__(driver.Run)
     r.slot, r.p, r.capped, r.t1 = Slot(), root, None, None

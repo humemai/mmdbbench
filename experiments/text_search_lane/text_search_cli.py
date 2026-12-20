@@ -175,7 +175,10 @@ def cmd_prepare(a):
                 for row, (qid, text) in enumerate(data.read_queries(p(a.data_root, key, data.QUERIES)))
                 if qid in qrels
             ]
-        drawn = data.draw_bindings(ids, df, piv, data.SEED, prof, queries)
+        sample = data.scored_sample(
+            queries
+        )  # T02 and T08 time and score these (mmdbbench#857), the same for every engine
+        drawn = data.draw_bindings(ids, df, piv, data.SEED, prof, sample)
         bind = {c: (drawn[c] if c in d["classes"] else []) for c in data.CLASS_OPS}
         exp = data.expected_sets(corpus, ids, df, bind, data.SEED, prof["sample"])
         entry = {
@@ -189,6 +192,12 @@ def cmd_prepare(a):
             "profile_params": prof,
             "judged_queries": len(qrels) if qrels is not None else 0,
         }
+        if d["scored"]:
+            entry["scored_sample"] = {
+                "n": len(sample),
+                "judged_total": len(qrels),
+                "sha256": data.sample_sha256([q[1] for q in sample]),
+            }
         vec = man["datasets"][key].get("vectors_corpus")
         if vec:
             entry["vectors"] = {
@@ -287,6 +296,56 @@ def _qualify_body(a):
         print(a.backend, a.config, cls, forms[cls]["outcome"], forms[cls].get("form", ""))
     eng.close()
     shutil.rmtree(run_dir, ignore_errors=True)
+    return 0
+
+
+def sample_check(sample_scores, all_scores, sample_ids, all_ids):
+    """The comparison of the scores of the sample with those of every judged question (mmdbbench#857): both sets of figures and their differences."""
+    out = {
+        "sample_queries": len(sample_ids),
+        "all_queries": len(all_ids),
+        "sample_sha256": data.sample_sha256(sample_ids),
+    }
+    for k in ("ndcg_cut_10", "recall_100"):
+        out[k] = {"sample": sample_scores[k], "all": all_scores[k], "difference": sample_scores[k] - all_scores[k]}
+    return out
+
+
+def cmd_sample_check(a):
+    """Once, on one fast engine (untimed): the top 100 of EVERY judged question of the dataset, scored over the fixed sample and over all of them, side by side.
+    It runs the whole judged set once (3,452 searches for NQ), so choose an engine that answers in milliseconds; nothing here is timed or a result."""
+    params = read_json(p(a.work, "params.json"))
+    ds = ds_ctx(a, params, a.dataset)
+    fp = p(a.work, f"forms_{a.backend}.{a.config}.{a.dataset}.json")
+    form = (read_json(fp).get("T02") or {}).get("form") if os.path.exists(fp) else None
+    if not form:
+        print(f"no qualified T02 form for {a.backend} {a.config} {a.dataset}: run `qualify` first")
+        return 1
+    qrels = data.read_qrels(p(a.data_root, a.dataset, data.QRELS))
+    queries = [
+        (row, qid, text)
+        for row, (qid, text) in enumerate(data.read_queries(p(a.data_root, a.dataset, data.QUERIES)))
+        if qid in qrels
+    ]
+    sample = [b["qid"] for b in ds["bindings"]["T02"]]
+    eng = make_engine(a.backend, a)
+    run_dir = p(a.work, "run", "sample-check-" + a.backend)
+    eng.open(store_of(a.work, a.dataset, a.backend, a.config), run_dir, True)
+    try:
+        run = {
+            qid: tc.call_form(eng, form, {"op": "or", "terms": data.dedupe(data.tokenize(text)), "k": 100, "qid": qid})[
+                "ids"
+            ]
+            for _, qid, text in queries
+        }
+    finally:
+        eng.close()
+        shutil.rmtree(run_dir, ignore_errors=True)
+    all_ids = [q[1] for q in queries]
+    out = sample_check(data.evaluate(run, {q: qrels[q] for q in sample}), data.evaluate(run, qrels), sample, all_ids)
+    out.update({"backend": a.backend, "config": a.config, "dataset": a.dataset, "form": form})
+    core.write_json_atomic(p(a.work, f"sample_check_{a.backend}.{a.config}.{a.dataset}.json"), out)
+    print(json.dumps(out, indent=1))
     return 0
 
 
@@ -816,6 +875,13 @@ def parser():
     common(s)
     target(s)
     s.set_defaults(f=cmd_qualify)
+    s = sub.add_parser(
+        "sample-check",
+        help="untimed, once on one fast engine: scores of the T02 sample against those of every judged question",
+    )
+    common(s)
+    target(s)
+    s.set_defaults(f=cmd_sample_check)
     s = sub.add_parser("capabilities")
     common(s)
     target(s)

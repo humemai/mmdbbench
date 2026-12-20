@@ -338,3 +338,13 @@ This stands next to the decision of 2026-12-08 on the table lane's ArcadeDB clas
 - The row says that the load stores links. A sentence under the table says that the standard SQL text alone answers 2 of 22.
 - A write cell that inserts a row (`insert`, `tpch_rf1`) stores its links too: the statement finds each parent by its unique key. An application that keeps links has to do the same, so ArcadeDB's write figures carry the cost of the layout that its queries use.
 - No timed run has used this form yet, and no published figure or row changes.
+
+## Text search is timed on a fixed sample of 200 judged questions, and a whole query cell has a limit of 1 h (2026-12-20)
+
+One T02 cell took about 10 hours (3,452 judged questions, 17,260 searches: a warm-up pass, three timed passes and one untimed top-100 pass, at about 2 s each), so the timed small pass of 24 hours, every cell three times, could not finish ([#857](https://github.com/humemai/mmdbbench/issues/857)). In the calibration, the T02 cells of six engine configurations were stopped after 5.1 to 9.4 hours and held all six worker places.
+
+- T02 and T08 are timed on one fixed sample of 200 judged questions, drawn once with the seed of the study, identical for every engine, configuration, pass and repetition, and the same for both classes. Its identity (a SHA-256 of the question ids) is on every row. A dataset with fewer judged questions uses all of them. Three passes still give 600 timed searches for a run.
+- nDCG@10, recall@100, the untimed top-100 pass and the run file use the same 200. The scores say "of 200 judged questions", never "of every judged question". One untimed comparison of the sample's scores with the scores of all questions, on one fast engine, goes on the page (`text_search_cli.py sample-check`).
+- A whole query cell of the text search lane has 3,600 s at the small size, equal for every engine, enforced from outside the process that runs it. It extends the mechanism of the limits of one query and of a load (the cap file and the driver that ends the run, its descendants and its server): one more entry in the same file, one more step in the same driver. A cell over it is `over cap` with `cap_scope: cell`, a result like the other time bounds and not a fault. The vector and lifecycle lanes keep their 7,200 s per cell. The large sizes have no figure yet; it comes with [#174](https://github.com/humemai/mmdbbench/issues/174).
+
+Registered in `experiments/text_search_lane/PREREG-text-search-lane.md` (amendment of 2026-12-20) before any timed run uses it.

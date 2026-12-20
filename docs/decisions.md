@@ -290,6 +290,28 @@ In the untimed table check the SurrealDB server (4.1.0) refused Q3 and Q5 with "
 - The embedded package (3.0.0) has no such limit, so nothing is set there.
 - The queries of the server that were refused or passed the time limit are checked again before anything is timed. No timed row exists.
 
+## Every listed database answers every query of its models, and a flaw is reported to its project (2026-12-20)
+
+The benchmark compares how fast databases give the same answer, so a missing query has to mean that the database cannot do it, not that the benchmark did not write it ([#851](https://github.com/humemai/mmdbbench/issues/851)).
+
+- Every database of the list ([#788](https://github.com/humemai/mmdbbench/issues/788)), multi-model or reference, answers every query of the models it is listed for, in the language its vendor recommends for that model. The query text may differ between databases. The answer may not: it is checked against the same reference answer, and a rewrite is named in its cell.
+- `cannot express` stays only where the documented language of the pinned version has no way to do it.
+- Every database gets equivalent index support, chosen by measurement, and the row says what was built and how long it took (rule F14 of [FAIRNESS.md](https://github.com/humemai/mmdbbench/blob/main/experiments/FAIRNESS.md)).
+- A flaw found in a database is reported to its project, so that it can be fixed. Before that it is reproduced on the newest release without this harness, and the project's existing issues are searched. The report says that it was found while building MMDBBench, and that its author works on ArcadeDB and maintains HumemDB. A missing feature is not a flaw.
+
+## How the limits are chosen, and the larger sizes get theirs before they run (2026-12-20)
+
+A limit is there to end a run that hangs or is hopeless. It is not there to wait for every database. The rule uses a median, so one very slow database cannot stretch it: however slow that database is, the median moves by one place in the order at most.
+
+- **Load with its index build:** five times the median load of all databases, for the data model whose median is the slowest, rounded to whole hours. One limit per size, the same for every database and every model that loads its store once. A build that was stopped by a temporary limit counts as slower than every finished one. If half or more of the builds of a model were stopped, its median is unknown: the temporary limit is raised and those builds run again.
+- **One query:** 300 s at every size that has a limit today. It is a fixed choice: a person would not wait longer for one answer.
+- **Vector and lifecycle:** the load is part of the cell, so it counts against the limit of the whole cell (7,200 s at the small size).
+- A run over its limit is shown as `over cap` (in the vector rows: `did not finish`), which is a result.
+
+**The small size keeps its 3,600 s.** The 73 loads recorded for the next small pass, made while other work ran on the machine, cover the table, document, graph, text search, time series, and key-value models (no vector load is recorded yet; their first untimed builds must show, before the timed pass, that 7,200 s for a cell is enough for five times the median vector build). Documents have the slowest median, 14.3 minutes, so five times it is 72 minutes, which rounds to one hour. 72 of the 73 loads are under the limit. The one over it is ArcadeDB's native server with the documents (7,775 s); it is repeated on a quiet machine ([#846](https://github.com/humemai/mmdbbench/issues/846)), and the limit does not move for it.
+
+**The larger sizes have no load limit yet.** Index builds, above all of vector indexes, need more time there. Before the large run ([#174](https://github.com/humemai/mmdbbench/issues/174)) every database is built once, untimed, at each size, with a temporary limit that ends a hang. The rule above then gives the limit of that size, and it is added to `LOAD_CAP_S_BY_SIZE`. No larger size runs timed without one.
+
 ## The efficiency cores stay idle while a pass is timed (2026-12-20)
 
 This replaces the part of the decision of 2026-12-12 that lets the efficiency cores do untimed work beside timed runs of a pass. The test of [#742](https://github.com/humemai/mmdbbench/issues/742) (`experiments/eload_ab`, registered before the run) compared cells on the performance cores of the mini with idle efficiency cores and with a build running on them:

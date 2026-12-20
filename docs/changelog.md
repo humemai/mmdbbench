@@ -4,6 +4,8 @@ Changes to the protocol, newest first. Engine versions are not listed here; they
 
 ## Next run (design only)
 
+ArcadeDB table queries over record links, 2026-12-20 ([#851](https://github.com/humemai/mmdbbench/issues/851)): the table lane's ArcadeDB classes answer all 22 TPC-H queries, the standard SQL text alone answers 2 of 22 and the other 20 run as the form `sql-links` over foreign keys that the load also stores as record links; the document lane's join-like lookup is a correlated sub-select on the `id` index. No timed run has used them yet; published figures do not change.
+
 Mixed parallel pass, vector and graph, 2026-12-13 ([#648](https://github.com/humemai/mmdbbench/issues/648)): the vector and graph lanes join the mixed pass, and a smoke runs the pass over their real CLIs and the time series lane's (`Mixed Pass Smoke`). The graph lane's `parallel` takes the shared queue's `--workers`, `--budget-gb` and `--margin-mb` like the other table-driver lanes (the two-slot `--slot-a`, `--slot-b` and `--rounds` are gone). Vector containers also carry the table lanes' study label, so a table run beside a vector container is not voided as foreign.
 
 Mixed parallel pass, 2026-12-13 ([#588](https://github.com/humemai/mmdbbench/issues/588)): one shared queue can span the cells of several lanes (one permutation over all cells, the modality as one more balance term of the neighbour score, one memory budget, an A/A copy in every modality). Rows and analysis stay per lane; only within-modality comparisons are published. The per-lane `par` phase is unchanged.

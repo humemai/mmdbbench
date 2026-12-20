@@ -2409,6 +2409,90 @@ def test_arcadedb_classes_have_their_own_jobs_and_the_server_class_runs_plain_sq
     assert srv._row({"@rid": "#1:0", "a": 1, "b": 2}) == (1, 2)
 
 
+def test_arcadedb_classes_store_the_foreign_keys_as_links_and_have_sql_over_links_for_the_20_queries_the_standard_text_cannot_say():
+    import table_arcadedb_links as al
+    import table_arcadedb_queries as aq
+    import table_mongo_queries as mq
+    import table_native as nat
+
+    # the standard SQL text answers Q1 and Q6 (no join); the other 20 are written over links
+    assert sorted(aq.QUERIES) == [n for n in range(1, 23) if n not in (1, 6)]
+    for n, (language, text) in aq.QUERIES.items():
+        assert language == "sql" and text.lstrip().startswith("SELECT"), n
+        assert not re.search(r"\bJOIN\b|\bHAVING\b|\bEXISTS\b|\bUNWIND\b", text, re.I), n
+        assert text.count("(") == text.count(")") and text.count("[") == text.count("]"), n
+        assert "if(" not in text.lower().replace("ifnull(", ""), n  # `if(...)` is a syntax error: CASE WHEN
+        # a count sub-select has an alias and is read by it (an unaliased one answers null)
+        assert not re.search(r"count\(\*\)\)", text), n
+        # every column the select list of the lane names is an alias or a column of the query
+        for col in mq.QUERIES[n][2]:
+            assert re.search(rf"\b{col}\b", text), (n, col)
+    # the links: both ends exist, the parent is loaded first, and every dotted path of a query starts at a link property
+    props = {prop for _, prop, _, _ in aq.LINKS}
+    order = tpch.LOAD_ORDER
+    for child, prop, parent, pairs in aq.LINKS:
+        assert order.index(parent) < order.index(child), (child, parent)
+        assert parent in aq.PARENT_KEYS and tuple(pc for _, pc in pairs) == aq.PARENT_KEYS[parent]
+        assert {c for c, _ in tpch.TABLES[child]}.issuperset(c for c, _ in pairs) and prop not in dict(
+            tpch.TABLES[child]
+        )
+    for n, (_, text) in aq.QUERIES.items():
+        for path in re.findall(r"\b([a-z]+_[a-z]+)\.[a-z_]+", text):
+            assert path in props or path.startswith(("c_phone", "l_shipdate", "o_orderdate")), (n, path)
+    # a correlated sub-select reads an indexed column of the lane's index list (every `EXPLAIN` of one shows FETCH FROM INDEX)
+    indexed = {c[0] for _, c, _ in tpch.INDEXES}
+    for n, (_, text) in aq.QUERIES.items():
+        for col in re.findall(r"WHERE (\w+) = \$parent\.\$current\.", text):
+            assert col in indexed, (n, col)
+    assert (
+        aq.link_ddl("lineitem")
+        == [
+            "CREATE PROPERTY lineitem.l_order LINK OF orders",
+            "CREATE PROPERTY lineitem.l_part LINK OF part",
+            "CREATE PROPERTY lineitem.l_supp LINK OF supplier",
+            "CREATE PROPERTY lineitem.l_ps LINK OF partsupp",
+        ]
+        and aq.link_ddl("region") == []
+    )
+    # a row gets the record id of each parent by its foreign keys
+    maps = {"orders": {7: "#7:0"}, "part": {3: "#5:1"}, "supplier": {9: "#4:2"}, "partsupp": {(3, 9): "#6:3"}}
+    row = {"l_orderkey": 7, "l_partkey": 3, "l_suppkey": 9}
+    assert aq.with_links("lineitem", dict(row), maps) == {
+        **row,
+        "l_order": "#7:0",
+        "l_part": "#5:1",
+        "l_supp": "#4:2",
+        "l_ps": "#6:3",
+    }
+    # the record ids of a parent are read in pages by record id
+    asked = []
+    pages = [[{"p_partkey": 1, "rid": "#5:0"}, {"p_partkey": 2, "rid": "#5:1"}], [{"p_partkey": 3, "rid": "#5:2"}]]
+
+    def select(q):
+        asked.append(q)
+        return pages[len(asked) - 1]
+
+    assert aq.read_rid_map(select, "part", page=2) == {1: "#5:0", 2: "#5:1", 3: "#5:2"}
+    assert "@rid >" not in asked[0] and "WHERE @rid > #5:1 ORDER BY @rid LIMIT 2" in asked[1]
+    # all four classes carry the form: the standard forms of the lane first, then `sql-links`; the form gives the marker line and the lane's text
+    for name in ("arcadedb_embedded", "arcadedb_embedded_native", "arcadedb_server", "arcadedb_server_native"):
+        c = engines.ENGINES[name]
+        assert issubclass(c, al.ArcadeLinks), name
+        assert c(cpus="0-3", mem_gb=3).forms() == tpch.chain(engines.RULES[name]) + ["sql-links"], name
+    assert tpch.apply_form(["select 1"], "sql-links") == [tpch.LINK_MARK, "select 1"]
+    assert tpch.apply_form(["select 1"], "suite") == ["select 1"]
+    # the form runs the text of the query and has no text for Q1 and Q6: `cannot express`, never a wrong answer
+    e = engines.ENGINES["arcadedb_server"](cpus="0-3", mem_gb=3)
+    e.link_docs = lambda language, text: [{"revenue": 5}]
+    e.query_no = 19
+    stmts = [tpch.LINK_MARK, "select 1 where l_discount between 0.05 and 0.07"]
+    with pytest.raises(ValueError):  # the parameters of the query text are checked first
+        e.script(stmts)
+    e.query_no = 1
+    assert e.is_syntax_error(nat.CannotExpress("x")) and not e.is_syntax_error(RuntimeError("HTTP 401: unauthorized"))
+    assert "record links" in e.link_fields()["layout"] and len(e.link_fields()["links"]) == len(aq.LINKS)
+
+
 def test_surrealdb_embedded_class_reads_the_environment_back_and_runs_the_served_queries_unchanged():
     import table_engine_surrealdb as ts
 

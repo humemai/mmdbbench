@@ -118,6 +118,22 @@ def test_arcade_internal_fields_are_ignored():
 # ---------------------------------------------------------------- data, oracle, parameters
 
 
+def test_arcadedb_join_like_is_a_correlated_sub_select_on_the_id_index_and_all_100_must_match():
+    e = de.DocArcade.__new__(de.DocArcade)
+    seen = []
+
+    def rows(sql, *p):
+        seen.append(sql)
+        return [{"n": 100}]
+
+    e._rows = rows
+    sql = e.cap_join_like({})
+    assert sql == seen[0] and "$parent.$current.id" in sql and "JOIN" not in sql.upper().replace("JOIN-LIKE", "")
+    e._rows = lambda sql, *p: [{"n": 99}]
+    with pytest.raises(RuntimeError, match="99 of 100"):
+        e.cap_join_like({})
+
+
 def test_manifest_verifies_and_detects_change(root, tmp_path):
     man = json.load(open(os.path.join(root, "inputs.json")))
     assert core.verify_inputs(root, man) == []

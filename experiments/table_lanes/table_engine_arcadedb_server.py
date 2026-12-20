@@ -30,6 +30,8 @@ import urllib.request
 import uuid
 
 import arcadedb_build as ab
+import table_arcadedb_links as al
+import table_arcadedb_queries as aq
 import table_engines as tl
 import table_tpch as tpch
 
@@ -79,7 +81,7 @@ def flush_value(settings):
     return None
 
 
-class ArcadeServerEngine(tl.Engine):
+class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
     name = "arcadedb_server"
     klass = "served"
     ph = "?"
@@ -206,7 +208,7 @@ class ArcadeServerEngine(tl.Engine):
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t0 = time.time()
         ok = False
-        counts = {}
+        counts, maps = {}, {}
         try:
             self._start(vol)
             self.server_command(f"create database {ARCADE_DB}")
@@ -215,6 +217,8 @@ class ArcadeServerEngine(tl.Engine):
                 self.run(f"CREATE DOCUMENT TYPE {t}")
                 for c, k in cols:
                     self.run(f"CREATE PROPERTY {t}.{c} {self.TYPES[k]}")
+                for ddl in aq.link_ddl(t):
+                    self.run(ddl)
                 names = [c for c, _ in cols]
                 batch, n = [], 0
 
@@ -225,7 +229,7 @@ class ArcadeServerEngine(tl.Engine):
                     self.run(script, language="sqlscript")
 
                 for row in tpch.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
-                    batch.append(dict(zip(names, row)))
+                    batch.append(aq.with_links(t, dict(zip(names, row)), maps))
                     n += 1
                     if len(batch) >= BATCH:
                         flush(batch)
@@ -236,6 +240,10 @@ class ArcadeServerEngine(tl.Engine):
                 if stored != n:
                     raise SystemExit(f"{t}: stored {stored} of {n} rows, the load lost records")
                 counts[t] = stored
+                if t in aq.PARENT_KEYS:  # the record ids of the parents, for the links of the tables that follow
+                    maps[t] = aq.read_rid_map(
+                        lambda q: [{k: v for k, v in d.items() if not k.startswith("@")} for d in self.run(q)], t
+                    )
             t_ix = time.time()
             for t, cols, uniq in tpch.INDEXES:
                 self.run(f"CREATE INDEX ON {t} ({', '.join(cols)}) {'UNIQUE' if uniq else 'NOTUNIQUE'}")
@@ -253,10 +261,11 @@ class ArcadeServerEngine(tl.Engine):
             "build_s": time.time() - t0,
             "index_s": index_s,
             "rows": counts,
+            **self.link_fields(),
             "volume": vol,
             "indexes": self.index_plan(),
             "server_version": version,
-            "ingest_path": f"`sqlscript` over HTTP, `BEGIN; INSERT INTO t CONTENT {{...}}; ... COMMIT;` of {BATCH} records per request; indexes after the load; "
+            "ingest_path": f"`sqlscript` over HTTP, `BEGIN; INSERT INTO t CONTENT {{...}}; ... COMMIT;` of {BATCH} records per request, the links set in the same record from the record ids of the parents (read back by unique key after each parent table); indexes after the load; "
             f"`arcadedb.txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) in `JAVA_OPTS`",
         }
 
@@ -343,6 +352,9 @@ class ArcadeServerEngine(tl.Engine):
         finally:
             self.sid = None
 
+    def link_docs(self, language, text):
+        return self.run(text, language=language)
+
     def is_syntax_error(self, exc):
         m = str(exc).lower()
-        return any(w in m for w in SYNTAX_MARKS)
+        return super().is_syntax_error(exc) or any(w in m for w in SYNTAX_MARKS)

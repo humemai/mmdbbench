@@ -229,10 +229,15 @@ RULES = {
 }
 
 
+LINK_MARK = "-- form: sql-links"  # the first line that `apply_form` gives for the form `sql-links` of the ArcadeDB classes (table_arcadedb_links.py)
+
+
 def apply_form(stmts, form):
-    """`form` is "suite" or rule names joined by `+`, applied in the registered order of RULES."""
+    """`form` is "suite" or rule names joined by `+`, applied in the registered order of RULES. The form `sql-links` is the marker line `LINK_MARK` and the lane's statements unchanged."""
     if form == "suite":
         return list(stmts)
+    if form == "sql-links":
+        return [LINK_MARK] + list(stmts)
     names = form.split("+")
     out = []
     for s in stmts:

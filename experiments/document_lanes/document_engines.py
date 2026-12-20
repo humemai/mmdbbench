@@ -630,8 +630,14 @@ class DocArcade(DocBase, tl.ArcadeEngine):
         self._cmd("UPDATE Work CONTENT " + json.dumps(doc) + " WHERE id = ?", key)
 
     def cap_join_like(self, doc):
-        self._rows("SELECT count(*) FROM Work a JOIN Work b ON a.id = b.id")
-        return "SELECT count(*) FROM Work a JOIN Work b ON a.id = b.id"
+        """ArcadeDB's SQL has no ad hoc `JOIN ... ON` (design 6.2). The join of the lane's check, 100 works each matched to the work of the same `id`, is a correlated sub-select on the
+        unique index of `id`: a nested loop that reads one index entry per outer work (`EXPLAIN` shows `FETCH FROM INDEX`), counted by the database. The check is the one of the other classes:
+        all 100 must match."""
+        sql = "SELECT sum((SELECT count(*) AS m FROM Work WHERE id = $parent.$current.id)[0].m) AS n FROM (SELECT id FROM Work LIMIT 100)"
+        n = int(next(iter(self._rows(sql)[0].values())))
+        if n != 100:
+            raise RuntimeError(f"the join matched {n} of 100 works")
+        return sql
 
     def cap_txn_rollback(self, doc):
         n = self.count()

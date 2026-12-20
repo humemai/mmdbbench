@@ -246,7 +246,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
-        self.config, self.dataset, self.path, self._wal = config, dataset, None, False
+        self.config, self.dataset, self.path, self._wal, self._vec_dim = config, dataset, None, False, None
 
     # state ------------------------------------------------------------
     def _connect(self, path, ro=False):
@@ -373,6 +373,62 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
 
     def q_and(self, b):
         return self._top(self._expr(b, "AND"), b["k"])
+
+    VEC_KEYS, VEC_TABLE = "vec_key", "vec_v"
+
+    def attach_vectors(self, ids, matrix):
+        """The vector side of T08, with SQLite's own `vec1` extension, in the layout of HumemDB's class (`text_search_engine_humemdb`): the FTS5 table cannot carry a vector index, so a side table
+        `docs(id, embedding)` holds the vectors as float32 BLOBs, a key table maps each id to an integer `rid`, and a `vec1` virtual table (rowid = `rid`) is built with the documented `flat` index
+        and cosine distance (`rebuild`), the settings HumemDB's `CREATE VECTOR INDEX` writes. The extension is `vec1.c` of the pinned SQLite release, compiled by `vector_lane.vec1_ext` (a
+        `MMDB_VEC1_DIR` cache). It runs outside the clock when the cell attaches its vectors, once per store; the cell's own copy of the store is opened for writing for this."""
+        import array
+
+        from vector_lane import vec1_ext
+
+        super().attach_vectors(ids, matrix)
+        dim = len(matrix[0])
+        if self._vec_dim == dim:
+            return
+        if (
+            not self._wal and not self.fresh
+        ):  # a read cell opens its copy read-only: this step writes the vector tables into that copy
+            self.cx.close()
+            self.cx = self._connect(self.path)
+            self.cx.execute(f"PRAGMA synchronous={self.PRAGMA_SYNC[self.durability]}")
+        so = vec1_ext.ensure(
+            os.environ.get("MMDB_VEC1_DIR") or os.path.join(os.path.expanduser("~"), ".cache", "mmdbbench")
+        )
+        self.cx.enable_load_extension(True)
+        self.cx.load_extension(so)
+        self.cx.enable_load_extension(False)
+        k, v = self.VEC_KEYS, self.VEC_TABLE
+        self.cx.execute("CREATE TABLE docs(id TEXT PRIMARY KEY, embedding BLOB)")
+        self.cx.execute(f"CREATE TABLE {k}(rid INTEGER PRIMARY KEY AUTOINCREMENT, key NOT NULL UNIQUE)")
+        self.cx.execute(f"CREATE VIRTUAL TABLE {v} USING vec1(vector)")
+        for i in range(0, len(ids), 2000):
+            self.cx.execute("BEGIN")
+            self.cx.executemany(
+                "INSERT INTO docs(id, embedding) VALUES (?, ?)",
+                [
+                    (ids[j], array.array("f", (float(x) for x in matrix[j])).tobytes())
+                    for j in range(i, min(i + 2000, len(ids)))
+                ],
+            )
+            self.cx.execute("COMMIT")
+        self.cx.execute(f"INSERT INTO {k}(key) SELECT id FROM docs")
+        self.cx.execute(f"INSERT INTO {v}(rowid, vector) SELECT rid, embedding FROM {k} JOIN docs ON docs.id = {k}.key")
+        self.cx.execute(f"INSERT INTO {v}(cmd, arg) VALUES('rebuild', '{{index:\"flat\", distance:\"cos\"}}')")
+        self._vec_dim = dim
+
+    def vector_top(self, qvec, k):
+        import array
+
+        q = array.array("f", (float(x) for x in qvec)).tobytes()
+        rows = self.cx.execute(
+            f"SELECT {self.VEC_KEYS}.key FROM {self.VEC_TABLE}(?, ?) AS v JOIN {self.VEC_KEYS} ON {self.VEC_KEYS}.rid = v.rowid ORDER BY v.distance, {self.VEC_KEYS}.key",
+            (q, int(k)),
+        ).fetchall()
+        return [r[0] for r in rows]
 
     def q_phrase(self, b):
         return self._top(quote(" ".join(b["terms"])), b["k"])
@@ -1138,8 +1194,10 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
     the index, as for Elasticsearch). Aligned: `TOKENIZERS blank, punct` and the `lowercase` filter (letters and digits as tokens, no stop words, no stemming). Vendor: the same tokenizers
     with `lowercase` and `snowball(english)`, over `contents`, a field the engine computes (`DEFINE FIELD ... VALUE string::concat(title, ' ', text)`) because a full-text index takes one field.
     The index is built after the load (`CONCURRENTLY`, polled until `ready`) and follows every later write inside its transaction, so a written document is searchable at once and `settle` has
-    nothing to do. A phrase and a prefix have no operator in the full-text documentation of the pinned version and returned 0 rows in the forms tried (design 6.4): those two classes are
-    `cannot express`. The vector side of T08 is an `HNSW` index (cosine) searched with the `<|k,ef|>` operator. The class is the RocksDB path option `sync` (`1s` at `bounded`, `every` at
+    nothing to do. A phrase and a prefix have no operator in the pinned versions (server image v4.1.0, embedded core 4.0.0; tried 2026-12-20: `@0,PHRASE@` is a parse error, a quoted phrase and a
+    trailing `*` in a `@0@` query return 0 rows). Two labelled rewrites, computed by the database, replace them (amendment of 2026-12-20): a phrase is the `@0,AND@` match through the full-text
+    index followed by a check of word order on the stored text (`q_phrase_and_order`), and a prefix is a second full-text index on a copy field `contents_edge` with an `edgengram(3,3)`
+    analyzer (`q_prefix_edgengram`; the prefixes of the lane are 3 characters). The vector side of T08 is an `HNSW` index (cosine) searched with the `<|k,ef|>` operator. The class is the RocksDB path option `sync` (`1s` at `bounded`, `every` at
     `strict`) of `surreal start`, read back from the startup log."""
 
     name = "surrealdb"
@@ -1165,6 +1223,12 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         "vendor": "DEFINE ANALYZER vendor TOKENIZERS blank, punct FILTERS lowercase, snowball(english)",
     }
     EF = 200
+    PREFIX_LEN = 3
+    EDGE_DDL = "DEFINE ANALYZER edge TOKENIZERS blank, punct FILTERS lowercase, edgengram(3, 3)"
+    EDGE_FIELD_DDL = "DEFINE FIELD contents_edge ON docs VALUE contents"
+    EDGE_INDEX_DDL = "DEFINE INDEX fe ON docs FIELDS contents_edge FULLTEXT ANALYZER edge BM25(1.2, 0.75) CONCURRENTLY"
+    FORMS = {"T04": ["q_phrase", "q_phrase_and_order"], "T07": ["q_prefix", "q_prefix_edgengram"]}
+    ORDER_CHECK = "string::contains(string::concat(' ', string::replace(string::lowercase(contents), /[^\\p{L}\\p{N}]+/, ' '), ' '), $p)"  # words are the letters and digits of the text, as the lane's tokenizer reads them
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
@@ -1198,6 +1262,8 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         self._q(self.ANALYZER_DDL[self.config])
         if self.config == "vendor":
             self._q("DEFINE FIELD contents ON docs VALUE string::concat(title, ' ', text)")
+        self._q(self.EDGE_DDL)
+        self._q(self.EDGE_FIELD_DDL)
 
     def close(self):
         if self.fresh and self._loaded and self.cx is not None:
@@ -1228,6 +1294,10 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
             return [{"id": i, "docid": i, "share": share, "contents": data.flat_text(t, x)} for i, share, t, x in prep]
         return [{"id": i, "docid": i, "share": share, "title": t, "text": x} for i, share, t, x in prep]
 
+    def index_plan(self):
+        """Both full-text indexes of the store: the load time and the size in the row include the second one."""
+        return super().index_plan() + [f"{self.EDGE_DDL}; {self.EDGE_FIELD_DDL}; {self.EDGE_INDEX_DDL}"]
+
     def _await_index(self, name):
         deadline = time.time() + ts.INDEX_WAIT_S
         while True:
@@ -1247,9 +1317,11 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         t1 = time.perf_counter()
         self._q(f"DEFINE INDEX ft ON docs FIELDS contents FULLTEXT ANALYZER {self.config} BM25(1.2, 0.75) CONCURRENTLY")
         self._await_index("ft")
+        self._q(self.EDGE_INDEX_DDL)
+        self._await_index("fe")
         t2 = time.perf_counter()
         return {
-            "path": f"`INSERT INTO docs $docs RETURN NONE`, {ts.BATCH} records per statement over the WebSocket RPC, then `DEFINE INDEX ... FULLTEXT ... CONCURRENTLY` polled until `ready`",
+            "path": f"`INSERT INTO docs $docs RETURN NONE`, {ts.BATCH} records per statement over the WebSocket RPC, then `DEFINE INDEX ... FULLTEXT ... CONCURRENTLY` polled until `ready`, and the same for the edge-ngram index of the prefix form",
             "load_s": t1 - t0,
             "index_build_s": t2 - t1,
             "load_durability": {
@@ -1310,8 +1382,16 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
 
     # queries ----------------------------------------------------------
     def _where(self, b):
-        op = "AND" if b["op"] == "and" else "OR"
-        sql, vars_ = f"contents @0,{op}@ $q", {"q": " ".join(b["terms"])}
+        if b["op"] == "prefix":
+            if len(b["terms"][0]) != self.PREFIX_LEN:
+                raise NotImplementedError(f"the edge-ngram index holds prefixes of {self.PREFIX_LEN} characters")
+            sql, vars_ = "contents_edge @0@ $q", {"q": b["terms"][0]}
+        elif b["op"] == "phrase":
+            sql = f"contents @0,AND@ $q AND {self.ORDER_CHECK}"
+            vars_ = {"q": " ".join(b["terms"]), "p": " " + " ".join(b["terms"]) + " "}
+        else:
+            op = "AND" if b["op"] == "and" else "OR"
+            sql, vars_ = f"contents @0,{op}@ $q", {"q": " ".join(b["terms"])}
         if b.get("filter"):
             sql += " AND share < $s"
             vars_["s"] = b["filter"]["share_lt"]
@@ -1334,13 +1414,21 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
 
     def q_phrase(self, b):
         raise NotImplementedError(
-            f"the full-text search page of the pinned version (v3.2.6) documents the matches operator `@@` over analysed terms and no phrase operator; the forms tried in design 6.4 returned 0 rows ({self.DOC})"
+            f"SurrealDB has no phrase operator in the pinned versions (server image v4.1.0, embedded core 4.0.0): `@0,PHRASE@` is a parse error and a quoted phrase in a `@0@` query returns 0 rows ({self.DOC})"
         )
 
     def q_prefix(self, b):
         raise NotImplementedError(
-            f"the full-text search page of the pinned version (v3.2.6) documents no prefix operator, and an edge-ngram filter is a different analyzer from the aligned one; the forms tried in design 6.4 returned 0 rows ({self.DOC})"
+            f"SurrealDB has no prefix operator in the pinned versions (server image v4.1.0, embedded core 4.0.0): a trailing `*` in a `@0@` query returns 0 rows, and the edge-ngram form needs its own analyzer and index ({self.DOC})"
         )
+
+    def q_phrase_and_order(self, b):
+        """Rewrite `and-match-then-word-order`: the full-text `@0,AND@` match of the terms, then the order of the words checked on the stored text by the database."""
+        return self._top(b, b["k"])
+
+    def q_prefix_edgengram(self, b):
+        """Rewrite `edgengram-index`: a second full-text index on `contents_edge` whose analyzer cuts every token to its first 3 characters; the 3-character prefix is a term of it."""
+        return self._top(b, b["k"])
 
     def q_count(self, b):
         r = self._top(b, b["k"])
@@ -1442,6 +1530,8 @@ class TextSurrealEmbedded(TextSurreal, ts.SurrealEmbeddedEngine):
         self._q(self.ANALYZER_DDL[self.config])
         if self.config == "vendor":
             self._q("DEFINE FIELD contents ON docs VALUE string::concat(title, ' ', text)")
+        self._q(self.EDGE_DDL)
+        self._q(self.EDGE_FIELD_DDL)
 
     def close(self):
         ts.SurrealEmbeddedEngine.close(self)  # closing the client flushes the store

@@ -675,6 +675,16 @@ def test_sqlite_qualifies_every_class_but_the_hybrid(study, tmp_path):
         assert f["outcome"] == "answered" and f["form"] == te.DEFAULT_FORMS[cls][0], (cls, f)
 
 
+class NoVector(te.TextSQLite):
+    """SQLite without its `vec1` extension: the stand-in for an adapter that has no vector index (the real SQLite class has one since 2026-12-20, #851)."""
+
+    def attach_vectors(self, ids, matrix):
+        te.TextMixin.attach_vectors(self, ids, matrix)
+
+    def vector_top(self, qvec, k):
+        te.TextMixin.vector_top(self, qvec, k)
+
+
 def test_an_adapter_without_a_form_cannot_express_it(study, tmp_path):
     class NoPhrase(te.TextSQLite):
         def q_phrase(self, b):
@@ -682,7 +692,7 @@ def test_an_adapter_without_a_form_cannot_express_it(study, tmp_path):
 
     f = qualified(study, tmp_path, "T04", "cohere", NoPhrase(cpus="0", mem_gb=1, config="aligned", dataset="cohere"))
     assert f["outcome"] == "cannot express" and "no phrase form" in f["error"] and f["tried"][0]["status"] == "error"
-    f = qualified(study, tmp_path, "T08", "nq", te.TextSQLite(cpus="0", mem_gb=1, config="aligned", dataset="nq"))
+    f = qualified(study, tmp_path, "T08", "nq", NoVector(cpus="0", mem_gb=1, config="aligned", dataset="nq"))
     assert f["outcome"] == "cannot express" and "no vector index" in f["error"]
 
 
@@ -776,9 +786,7 @@ def test_a_wrong_vector_side_is_wrong(study, tmp_path, lanes):
 
 def test_plain_sqlite_hybrid_is_cannot_express_in_a_row(study, tmp_path, lanes):
     forms = {
-        "T08": qualified(
-            study, tmp_path, "T08", "nq", te.TextSQLite(cpus="0", mem_gb=1, config="aligned", dataset="nq")
-        )
+        "T08": qualified(study, tmp_path, "T08", "nq", NoVector(cpus="0", mem_gb=1, config="aligned", dataset="nq"))
     }
     assert forms["T08"]["outcome"] == "cannot express"
     row = run_cell(study, tmp_path, "T08", key="nq", forms=forms)
@@ -807,7 +815,11 @@ def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatc
     assert cells["sqlite/text_search_load/beir_nq_small/bulk-load.aligned@-"]["form"] == "ingest"
 
 
-def test_cli_steps_on_a_tiny_root(study, tmp_path, capsys):
+def test_cli_steps_on_a_tiny_root(study, tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(
+        te.TextSQLite, "attach_vectors", te.TextMixin.attach_vectors
+    )  # this test needs no compiled `vec1`
+    monkeypatch.setattr(te.TextSQLite, "vector_top", te.TextMixin.vector_top)
     a0, root, work0, params = study
     work = str(tmp_path / "work")
     shutil.copytree(work0, work)
@@ -1566,8 +1578,19 @@ def test_surrealdb_is_a_served_class_and_builds_its_match_predicates():
     assert e.prepare_rows([("d1", 7, "T", "x")], "")[0] == {"id": "d1", "docid": "d1", "share": 7, "contents": "T\nx"}
     assert te.TextSurreal(config="vendor").prepare_rows([("d1", 7, "T", "x")], "")[0]["title"] == "T"
     for form in ("q_phrase", "q_prefix"):
-        with pytest.raises(NotImplementedError, match="v3.2.6"):
+        with pytest.raises(NotImplementedError, match="v4.1.0"):
             getattr(e, form)({"op": "phrase", "terms": ["a", "b"], "k": 10})
+    assert e.forms_of("T04") == ["q_phrase", "q_phrase_and_order"] and e.forms_of("T07") == [
+        "q_prefix",
+        "q_prefix_edgengram",
+    ]
+    sql, v = e._where({"op": "phrase", "terms": ["brown", "fox"], "k": 10})
+    assert sql.startswith("contents @0,AND@ $q AND string::contains(") and v == {"q": "brown fox", "p": " brown fox "}
+    assert e._where({"op": "prefix", "terms": ["bro"], "k": 10}) == ("contents_edge @0@ $q", {"q": "bro"})
+    with pytest.raises(NotImplementedError, match="3 characters"):
+        e._where({"op": "prefix", "terms": ["brow"], "k": 10})
+    assert "edgengram(3, 3)" in e.EDGE_DDL
+    assert any("INDEX fe " in x for x in e.index_plan()) and len(e.index_plan()) == 2  # the row names both indexes
 
 
 def test_arcadedb_text_class_is_real_with_its_own_job_and_packages():
@@ -2070,3 +2093,27 @@ def test_a_bulk_load_cell_opens_no_store_and_a_query_cell_opens_the_loaded_one(t
     assert text_search_cli.store_of_cell(str(tmp_path), query) == str(
         tmp_path / "store" / data.BY_SCALE[scale] / "sqlite.aligned"
     )
+
+
+def test_sqlite_hybrid_side_has_a_vec1_flat_cosine_index_like_humemdb(tmp_path):
+    from vector_lane import vec1_ext
+
+    try:
+        vec1_ext.ensure(os.environ.get("MMDB_VEC1_DIR") or str(tmp_path / "vec1"))
+    except Exception as e:  # noqa: BLE001  the extension is compiled from a pinned download: a host with no network or compiler skips
+        pytest.skip(f"vec1 could not be built here: {e}")
+    os.environ.setdefault("MMDB_VEC1_DIR", str(tmp_path / "vec1"))
+    eng = te.TextSQLite(cpus="0", mem_gb=1, config="aligned", dataset="nq")
+    eng.fresh = True
+    eng.open(None, str(tmp_path / "run"), True)
+    ids = ["a", "b", "c"]
+    eng.attach_vectors(ids, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.1, 0.0]])
+    assert eng.vector_top([1.0, 0.05, 0.0], 3) == ["c", "a", "b"]
+    assert eng.vector_top([0.0, 1.0, 0.0], 1) == ["b"]
+    sql = eng.cx.execute(f"SELECT sql FROM sqlite_master WHERE name = '{eng.VEC_TABLE}'").fetchone()[0]
+    assert "USING vec1(vector)" in sql
+    assert (
+        eng.cx.execute(f"SELECT count(*) FROM {eng.VEC_TABLE}_idx").fetchone()[0] > 0
+    )  # the rebuild wrote the flat index
+    eng.attach_vectors(ids, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.1, 0.0]])  # a second call finds the index
+    eng.cx.close()

@@ -76,12 +76,19 @@ CLASS_BOUNDED, CLASS_STRICT = bc.BOUNDED, bc.STRICT
 RULES = {
     "duckdb": ["interval-precision"],
     "postgresql": ["interval-precision"],
-    "sqlite": ["interval-precision", "fold-date-arith", "extract-substring", "fold-literal-arith"],
+    "sqlite": [
+        "interval-precision",
+        "fold-date-arith",
+        "extract-substring",
+        "fold-literal-arith",
+        "derived-column-names",
+    ],
     "humemdb": [
         "interval-precision",
         "fold-date-arith",
         "extract-substring",
         "fold-literal-arith",
+        "derived-column-names",
     ],  # SQLite SQL on a SQLite file
     "arcadedb_embedded": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
     "arcadedb_server": ["interval-precision", "fold-date-arith", "fold-literal-arith"],

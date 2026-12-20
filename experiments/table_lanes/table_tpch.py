@@ -221,11 +221,81 @@ def _r_fold_literal_arith(s):
     return _LITARITH.sub(fold, s)
 
 
+_DERIVED_COLS = re.compile(r"\)\s*as\s+(\w+)\s*\(\s*(\w+(?:\s*,\s*\w+)*)\s*\)", re.I)
+
+
+def _split_top(text):
+    """Split `text` at commas outside parentheses and quotes."""
+    parts, depth, cur, quote = [], 0, [], False
+    for ch in text:
+        if ch == "'":
+            quote = not quote
+        elif not quote and ch == "(":
+            depth += 1
+        elif not quote and ch == ")":
+            depth -= 1
+        if ch == "," and depth == 0 and not quote:
+            parts.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    parts.append("".join(cur))
+    return parts
+
+
+def _r_derived_column_names(s):
+    """`(select a, count(b) from ...) as t (x, y)` becomes `(select a as x, count(b) as y from ...) as t`: the names move inside the derived table
+    as column aliases, for engines with no column list after a derived table's alias (SQLite). A select item that already has an `as` alias is kept as is
+    and the new name replaces it. Only a column list directly after `) as <alias>` is touched."""
+    while True:
+        m = _DERIVED_COLS.search(s)
+        if m is None:
+            return s
+        depth, i = 0, m.start()
+        while i >= 0:  # walk back to the parenthesis that opens the derived table
+            if s[i] == ")":
+                depth += 1
+            elif s[i] == "(":
+                depth -= 1
+                if depth == 0:
+                    break
+            i -= 1
+        if i < 0:
+            return s
+        inner = s[i + 1 : m.start()]
+        sel = re.match(r"(\s*select\s+(?:distinct\s+)?)", inner, re.I)
+        # the select list ends at the first `from` outside parentheses
+        d, cut = 0, None
+        for k in range(len(inner)):
+            c = inner[k]
+            if c == "(":
+                d += 1
+            elif c == ")":
+                d -= 1
+            elif (
+                d == 0
+                and re.match(r"\bfrom\b", inner[k:], re.I)
+                and (k == 0 or not inner[k - 1].isalnum() and inner[k - 1] != "_")
+            ):
+                cut = k
+                break
+        names = [n.strip() for n in m.group(2).split(",")]
+        if sel is None or cut is None:
+            return s
+        items = _split_top(inner[sel.end() : cut])
+        if len(items) != len(names):
+            return s
+        items = [re.sub(r"\s+as\s+\w+\s*$", "", it.rstrip(), flags=re.I) + f" as {n}" for it, n in zip(items, names)]
+        new_inner = sel.group(1) + ", ".join(x.strip() for x in items) + " " + inner[cut:]
+        s = s[: i + 1] + new_inner + ") as " + m.group(1) + s[m.end() :]
+
+
 RULES = {
     "interval-precision": _r_interval_precision,
     "fold-date-arith": _r_fold_date_arith,
     "extract-substring": _r_extract_substring,
     "fold-literal-arith": _r_fold_literal_arith,
+    "derived-column-names": _r_derived_column_names,
 }
 
 

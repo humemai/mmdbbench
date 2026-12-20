@@ -246,7 +246,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
-        self.config, self.dataset, self.path, self._wal = config, dataset, None, False
+        self.config, self.dataset, self.path, self._wal, self._vec_dim = config, dataset, None, False, None
 
     # state ------------------------------------------------------------
     def _connect(self, path, ro=False):
@@ -373,6 +373,62 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
 
     def q_and(self, b):
         return self._top(self._expr(b, "AND"), b["k"])
+
+    VEC_KEYS, VEC_TABLE = "vec_key", "vec_v"
+
+    def attach_vectors(self, ids, matrix):
+        """The vector side of T08, with SQLite's own `vec1` extension, in the layout of HumemDB's class (`text_search_engine_humemdb`): the FTS5 table cannot carry a vector index, so a side table
+        `docs(id, embedding)` holds the vectors as float32 BLOBs, a key table maps each id to an integer `rid`, and a `vec1` virtual table (rowid = `rid`) is built with the documented `flat` index
+        and cosine distance (`rebuild`), the settings HumemDB's `CREATE VECTOR INDEX` writes. The extension is `vec1.c` of the pinned SQLite release, compiled by `vector_lane.vec1_ext` (a
+        `MMDB_VEC1_DIR` cache). It runs outside the clock when the cell attaches its vectors, once per store; the cell's own copy of the store is opened for writing for this."""
+        import array
+
+        from vector_lane import vec1_ext
+
+        super().attach_vectors(ids, matrix)
+        dim = len(matrix[0])
+        if self._vec_dim == dim:
+            return
+        if (
+            not self._wal and not self.fresh
+        ):  # a read cell opens its copy read-only: this step writes the vector tables into that copy
+            self.cx.close()
+            self.cx = self._connect(self.path)
+            self.cx.execute(f"PRAGMA synchronous={self.PRAGMA_SYNC[self.durability]}")
+        so = vec1_ext.ensure(
+            os.environ.get("MMDB_VEC1_DIR") or os.path.join(os.path.expanduser("~"), ".cache", "mmdbbench")
+        )
+        self.cx.enable_load_extension(True)
+        self.cx.load_extension(so)
+        self.cx.enable_load_extension(False)
+        k, v = self.VEC_KEYS, self.VEC_TABLE
+        self.cx.execute("CREATE TABLE docs(id TEXT PRIMARY KEY, embedding BLOB)")
+        self.cx.execute(f"CREATE TABLE {k}(rid INTEGER PRIMARY KEY AUTOINCREMENT, key NOT NULL UNIQUE)")
+        self.cx.execute(f"CREATE VIRTUAL TABLE {v} USING vec1(vector)")
+        for i in range(0, len(ids), 2000):
+            self.cx.execute("BEGIN")
+            self.cx.executemany(
+                "INSERT INTO docs(id, embedding) VALUES (?, ?)",
+                [
+                    (ids[j], array.array("f", (float(x) for x in matrix[j])).tobytes())
+                    for j in range(i, min(i + 2000, len(ids)))
+                ],
+            )
+            self.cx.execute("COMMIT")
+        self.cx.execute(f"INSERT INTO {k}(key) SELECT id FROM docs")
+        self.cx.execute(f"INSERT INTO {v}(rowid, vector) SELECT rid, embedding FROM {k} JOIN docs ON docs.id = {k}.key")
+        self.cx.execute(f"INSERT INTO {v}(cmd, arg) VALUES('rebuild', '{{index:\"flat\", distance:\"cos\"}}')")
+        self._vec_dim = dim
+
+    def vector_top(self, qvec, k):
+        import array
+
+        q = array.array("f", (float(x) for x in qvec)).tobytes()
+        rows = self.cx.execute(
+            f"SELECT {self.VEC_KEYS}.key FROM {self.VEC_TABLE}(?, ?) AS v JOIN {self.VEC_KEYS} ON {self.VEC_KEYS}.rid = v.rowid ORDER BY v.distance, {self.VEC_KEYS}.key",
+            (q, int(k)),
+        ).fetchall()
+        return [r[0] for r in rows]
 
     def q_phrase(self, b):
         return self._top(quote(" ".join(b["terms"])), b["k"])

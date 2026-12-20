@@ -243,11 +243,12 @@ What changed: after the load, before the engine starts on a store, the files the
 Why: cells run side by side on one host, so a host-wide drop would empty the neighbours' caches in the middle of their measurements. What stays: the published 26.12 rows and their data files.
 
 
-## Amendment of 2026-12-20: SurrealDB phrase and prefix (Refs #851; no timed run has used the change yet)
+## Amendment of 2026-12-20: SurrealDB phrase and prefix, and SQLite hybrid (Refs #851; no timed run has used the change yet)
 
-What changed: two cells that were `cannot express` get a form.
+What changed: three cells that were `cannot express` get a form.
 
 - SurrealDB, embedded and served, phrase (T04): the reason text named v3.2.6, which the lane does not run (server image v4.1.0, embedded core 4.0.0). On both there is still no phrase operator (`@0,PHRASE@` is a parse error, a quoted phrase in `@0@` returns 0 rows), so a labelled rewrite `q_phrase_and_order` runs: the full-text `@0,AND@` match of the terms, then a check of word order on the stored text, both computed by the database (the text is lowercased, every run of non-letters and non-digits becomes one space, and the phrase must occur between spaces). Outcome `rewrite`.
 - SurrealDB, embedded and served, prefix (T07): still no prefix operator (a trailing `*` returns 0 rows). The labelled rewrite `q_prefix_edgengram` searches a second full-text index on a copy field `contents_edge` (`DEFINE FIELD contents_edge ON docs VALUE contents`) whose analyzer is `TOKENIZERS blank, punct FILTERS lowercase, edgengram(3, 3)`, so the 3-character prefix is a term of the index. Outcome `rewrite`. The index is built at the load and follows every write, so the load, the index build, the store size, and the write cells of SurrealDB include it from the next pass on; the lane's prefixes are 3 characters, and any other length raises `cannot express`.
+- SQLite, hybrid (T08): the adapter now has a vector index, SQLite's own `vec1` extension, in the layout of the HumemDB class of this lane: a side table `docs(id, embedding)` of float32 BLOBs, a key table, and a `vec1` virtual table with the documented `flat` index and cosine distance (`rebuild`). `vec1.c` is compiled from the pinned SQLite release by the vector lane's `vec1_ext`. Because the SQLite row measures HumemDB's overhead, both use the same layout and settings. PostgreSQL is not on this lane's list and stays as it is.
 
-Why: the issue (#851) says a database should answer every query of the models it is listed for, and a gap of the benchmark is not a gap of the database. The answers are checked against the expected sets of the lane in the adapter smoke. The published 26.12 rows, figures and data files stay as they are.
+Why: the issue (#851) says a database should answer every query of the models it is listed for, and a gap of the benchmark is not a gap of the database. The answers are checked against the expected sets of the lane in the adapter smoke. The published 26.12 rows, figures and data files stay as they are, and the earlier sentence that neither reference adapter has a vector index no longer holds for SQLite.

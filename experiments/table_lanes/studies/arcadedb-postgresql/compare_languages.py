@@ -178,8 +178,12 @@ def run(a):
         {"load": load, "queries": queries}[a.child](a, eng, store, out)
         return 0
     os.makedirs(a.work, exist_ok=True)
-    if os.path.exists(out):
-        raise SystemExit(f"{out} exists: use a new --work, or the rows of two runs mix")
+    try:
+        open(
+            out, "x"
+        ).close()  # exclusive: a second run of the same arm in this folder stops here, before it touches the store
+    except FileExistsError:
+        raise SystemExit(f"{out} exists: use a new --work, or the rows of two runs mix") from None
     me = [sys.executable, os.path.abspath(__file__), *sys.argv[1:], "--child"]
     subprocess.run([*me, "load"], check=True)
     while (rc := subprocess.run([*me, "queries"]).returncode) == OVER_CAP_EXIT:

@@ -918,6 +918,8 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
 
     def exec(self, sql, params=()):
         """ArcadeDB runs a command inside a transaction only: outside an explicit one, each statement is its own (autocommit)."""
+        if ":p0" in sql:  # named parameters (the inserts with links, table_arcadedb_queries.insert_sql)
+            params = ({f"p{i}": v for i, v in enumerate(params)},)
         word = sql.strip().upper()
         if word == "BEGIN":
             self._tx = True
@@ -937,9 +939,6 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
 
     def fetch(self, sql, params=()):
         return [tuple(d.values()) for d in self.db.query("sql", sql, *params).to_list()]
-
-    def insert_sql(self, table):
-        return f"INSERT INTO {table} SET " + ", ".join(f"{c} = ?" for c, _ in tpch.TABLES[table])
 
     def link_docs(self, language, text):
         return self.db.query(language, text).to_list()

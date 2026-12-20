@@ -327,9 +327,6 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
             sql, params = positional_to_named(sql, params)
         return [self._row(d) for d in self.run(sql, params or None)]
 
-    def insert_sql(self, table):
-        return f"INSERT INTO {table} SET " + ", ".join(f"{c} = ?" for c, _ in tpch.TABLES[table])
-
     def begin(self):
         _, got = self._http(f"/api/v1/begin/{ARCADE_DB}", None, want_headers=True)
         self.sid = got.get("arcadedb-session-id")

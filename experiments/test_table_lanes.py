@@ -2464,6 +2464,13 @@ def test_arcadedb_classes_store_the_foreign_keys_as_links_and_have_sql_over_link
         "l_supp": "#4:2",
         "l_ps": "#6:3",
     }
+    # an inserted row stores its links too, each parent found by its unique key; the parameters are the columns in order
+    cols = [c for c, _ in tpch.TABLES["lineitem"]]
+    ins = aq.insert_sql("lineitem", cols)
+    assert all(f"{c} = :p{i}" in ins for i, c in enumerate(cols)) and "?" not in ins
+    k, s = cols.index("l_partkey"), cols.index("l_suppkey")
+    assert f"l_ps = (SELECT @rid AS r FROM partsupp WHERE ps_partkey = :p{k} AND ps_suppkey = :p{s})[0].r" in ins
+    assert ins.count("SELECT @rid") == 4 and "SELECT" not in aq.insert_sql("region", ["r_regionkey", "r_name"])
     # the record ids of a parent are read in pages by record id
     asked = []
     pages = [[{"p_partkey": 1, "rid": "#5:0"}, {"p_partkey": 2, "rid": "#5:1"}], [{"p_partkey": 3, "rid": "#5:2"}]]

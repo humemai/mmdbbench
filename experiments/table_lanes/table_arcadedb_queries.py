@@ -5,7 +5,7 @@ Pure text: no import of the engine, so a test can check every query without a da
 ones with no join): its SQL has no ad hoc `JOIN`, no `HAVING` and no `EXISTS` (design 6.2). The other 20 are written here, in the SQL ArcadeDB documents for its own data model
 (https://docs.arcadedb.com/#SQL-Select), and the lane runs them as the form `sql-links` after the standard forms. That form needs the data stored the way ArcadeDB recommends for
 references between records: the load stores every TPC-H foreign key a second time as a record link (`LINKS`: a `LINK` property that holds the record id of the parent), and
-the plain key columns stay, so the OLTP cells and the indexes do not change. A query follows a link with a dotted path in a projection, in `WHERE` and in `GROUP BY`
+the plain key columns and the indexes stay. A write cell that inserts a row stores its links too (`insert_sql`). A query follows a link with a dotted path in a projection, in `WHERE` and in `GROUP BY`
 (`l_order.o_cust.c_nation.n_name`), a `HAVING` is a sub-select in `FROM` with a `WHERE` on its alias, a semi-join is `IN (SELECT ...)`, a scalar sub-select over the whole set is `LET`,
 and a correlated sub-select is `$parent.$current.col` on an indexed column (every one has an index of `table_tpch.INDEXES`, which `EXPLAIN` shows as `FETCH FROM INDEX`). No query joins
 in Python: the database computes the answer. Each query is `(language, text)` and returns one record per row, named as the select list of the MongoDB translation
@@ -69,6 +69,17 @@ def read_rid_map(select, table, page=RID_PAGE):
         if len(docs) < page:
             return out
         last = str(docs[-1]["rid"])
+
+
+def insert_sql(table, columns):
+    """One row of an OLTP write cell, with its links: the parent of each link is found by its unique key inside the statement, as an application that keeps links has to do. The
+    parameters are named (`:p0` is the first column): ArcadeDB 26.12.1 does not count a `?` inside a sub-select of `INSERT ... SET`."""
+    at = {c: f":p{i}" for i, c in enumerate(columns)}
+    sets = [f"{c} = {at[c]}" for c in columns]
+    for prop, parent, pairs in links_of(table):
+        where = " AND ".join(f"{pc} = {at[c]}" for c, pc in pairs)
+        sets.append(f"{prop} = (SELECT @rid AS r FROM {parent} WHERE {where})[0].r")
+    return f"INSERT INTO {table} SET " + ", ".join(sets)
 
 
 def with_links(table, doc, maps):

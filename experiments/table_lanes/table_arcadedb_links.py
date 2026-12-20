@@ -7,6 +7,7 @@ the form `sql-links` and the load of the record links. The queries are in `table
             `table_native.check_params`); the class then runs its own text of query `query_no`.
   load      parents first (`table_tpch.LOAD_ORDER`): after a parent table is stored its unique key and record id are read back in pages (`table_arcadedb_queries.read_rid_map`), and each
             child row carries the record id of its parents in its link properties. A record id is the address of a stored record, so no row is looked up again by key at load.
+  insert    the OLTP cells that insert (`insert`, `tpch_rf1`) store the links of the row as well, so the cost of keeping them is in the write figures of the same layout.
 """
 
 import table_arcadedb_queries as aq
@@ -38,6 +39,9 @@ class ArcadeLinks:
 
     def is_syntax_error(self, exc):
         return isinstance(exc, nat.CannotExpress) or super().is_syntax_error(exc)
+
+    def insert_sql(self, table):
+        return aq.insert_sql(table, [c for c, _ in tpch.TABLES[table]])
 
     def link_fields(self):
         """What the row says about the layout of the load."""

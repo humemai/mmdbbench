@@ -1138,8 +1138,10 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
     the index, as for Elasticsearch). Aligned: `TOKENIZERS blank, punct` and the `lowercase` filter (letters and digits as tokens, no stop words, no stemming). Vendor: the same tokenizers
     with `lowercase` and `snowball(english)`, over `contents`, a field the engine computes (`DEFINE FIELD ... VALUE string::concat(title, ' ', text)`) because a full-text index takes one field.
     The index is built after the load (`CONCURRENTLY`, polled until `ready`) and follows every later write inside its transaction, so a written document is searchable at once and `settle` has
-    nothing to do. A phrase and a prefix have no operator in the full-text documentation of the pinned version and returned 0 rows in the forms tried (design 6.4): those two classes are
-    `cannot express`. The vector side of T08 is an `HNSW` index (cosine) searched with the `<|k,ef|>` operator. The class is the RocksDB path option `sync` (`1s` at `bounded`, `every` at
+    nothing to do. A phrase and a prefix have no operator in the pinned versions (server image v4.1.0, embedded core 4.0.0; tried 2026-12-20: `@0,PHRASE@` is a parse error, a quoted phrase and a
+    trailing `*` in a `@0@` query return 0 rows). Two labelled rewrites, computed by the database, replace them (amendment of 2026-12-20): a phrase is the `@0,AND@` match through the full-text
+    index followed by a check of word order on the stored text (`q_phrase_and_order`), and a prefix is a second full-text index on a copy field `contents_edge` with an `edgengram(3,3)`
+    analyzer (`q_prefix_edgengram`; the prefixes of the lane are 3 characters). The vector side of T08 is an `HNSW` index (cosine) searched with the `<|k,ef|>` operator. The class is the RocksDB path option `sync` (`1s` at `bounded`, `every` at
     `strict`) of `surreal start`, read back from the startup log."""
 
     name = "surrealdb"
@@ -1165,6 +1167,11 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         "vendor": "DEFINE ANALYZER vendor TOKENIZERS blank, punct FILTERS lowercase, snowball(english)",
     }
     EF = 200
+    PREFIX_LEN = 3
+    EDGE_DDL = "DEFINE ANALYZER edge TOKENIZERS blank, punct FILTERS lowercase, edgengram(3, 3)"
+    EDGE_FIELD_DDL = "DEFINE FIELD contents_edge ON docs VALUE contents"
+    FORMS = {"T04": ["q_phrase", "q_phrase_and_order"], "T07": ["q_prefix", "q_prefix_edgengram"]}
+    ORDER_CHECK = "string::contains(string::concat(' ', string::replace(string::lowercase(contents), /[^\\p{L}\\p{N}]+/, ' '), ' '), $p)"  # words are the letters and digits of the text, as the lane's tokenizer reads them
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
@@ -1198,6 +1205,8 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         self._q(self.ANALYZER_DDL[self.config])
         if self.config == "vendor":
             self._q("DEFINE FIELD contents ON docs VALUE string::concat(title, ' ', text)")
+        self._q(self.EDGE_DDL)
+        self._q(self.EDGE_FIELD_DDL)
 
     def close(self):
         if self.fresh and self._loaded and self.cx is not None:
@@ -1247,9 +1256,11 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         t1 = time.perf_counter()
         self._q(f"DEFINE INDEX ft ON docs FIELDS contents FULLTEXT ANALYZER {self.config} BM25(1.2, 0.75) CONCURRENTLY")
         self._await_index("ft")
+        self._q("DEFINE INDEX fe ON docs FIELDS contents_edge FULLTEXT ANALYZER edge BM25(1.2, 0.75) CONCURRENTLY")
+        self._await_index("fe")
         t2 = time.perf_counter()
         return {
-            "path": f"`INSERT INTO docs $docs RETURN NONE`, {ts.BATCH} records per statement over the WebSocket RPC, then `DEFINE INDEX ... FULLTEXT ... CONCURRENTLY` polled until `ready`",
+            "path": f"`INSERT INTO docs $docs RETURN NONE`, {ts.BATCH} records per statement over the WebSocket RPC, then `DEFINE INDEX ... FULLTEXT ... CONCURRENTLY` polled until `ready`, and the same for the edge-ngram index of the prefix form",
             "load_s": t1 - t0,
             "index_build_s": t2 - t1,
             "load_durability": {
@@ -1310,8 +1321,16 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
 
     # queries ----------------------------------------------------------
     def _where(self, b):
-        op = "AND" if b["op"] == "and" else "OR"
-        sql, vars_ = f"contents @0,{op}@ $q", {"q": " ".join(b["terms"])}
+        if b["op"] == "prefix":
+            if len(b["terms"][0]) != self.PREFIX_LEN:
+                raise NotImplementedError(f"the edge-ngram index holds prefixes of {self.PREFIX_LEN} characters")
+            sql, vars_ = "contents_edge @0@ $q", {"q": b["terms"][0]}
+        elif b["op"] == "phrase":
+            sql = f"contents @0,AND@ $q AND {self.ORDER_CHECK}"
+            vars_ = {"q": " ".join(b["terms"]), "p": " " + " ".join(b["terms"]) + " "}
+        else:
+            op = "AND" if b["op"] == "and" else "OR"
+            sql, vars_ = f"contents @0,{op}@ $q", {"q": " ".join(b["terms"])}
         if b.get("filter"):
             sql += " AND share < $s"
             vars_["s"] = b["filter"]["share_lt"]
@@ -1334,13 +1353,21 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
 
     def q_phrase(self, b):
         raise NotImplementedError(
-            f"the full-text search page of the pinned version (v3.2.6) documents the matches operator `@@` over analysed terms and no phrase operator; the forms tried in design 6.4 returned 0 rows ({self.DOC})"
+            f"SurrealDB has no phrase operator in the pinned versions (server image v4.1.0, embedded core 4.0.0): `@0,PHRASE@` is a parse error and a quoted phrase in a `@0@` query returns 0 rows ({self.DOC})"
         )
 
     def q_prefix(self, b):
         raise NotImplementedError(
-            f"the full-text search page of the pinned version (v3.2.6) documents no prefix operator, and an edge-ngram filter is a different analyzer from the aligned one; the forms tried in design 6.4 returned 0 rows ({self.DOC})"
+            f"SurrealDB has no prefix operator in the pinned versions (server image v4.1.0, embedded core 4.0.0): a trailing `*` in a `@0@` query returns 0 rows, and the edge-ngram form needs its own analyzer and index ({self.DOC})"
         )
+
+    def q_phrase_and_order(self, b):
+        """Rewrite `and-match-then-word-order`: the full-text `@0,AND@` match of the terms, then the order of the words checked on the stored text by the database."""
+        return self._top(b, b["k"])
+
+    def q_prefix_edgengram(self, b):
+        """Rewrite `edgengram-index`: a second full-text index on `contents_edge` whose analyzer cuts every token to its first 3 characters; the 3-character prefix is a term of it."""
+        return self._top(b, b["k"])
 
     def q_count(self, b):
         r = self._top(b, b["k"])
@@ -1442,6 +1469,8 @@ class TextSurrealEmbedded(TextSurreal, ts.SurrealEmbeddedEngine):
         self._q(self.ANALYZER_DDL[self.config])
         if self.config == "vendor":
             self._q("DEFINE FIELD contents ON docs VALUE string::concat(title, ' ', text)")
+        self._q(self.EDGE_DDL)
+        self._q(self.EDGE_FIELD_DDL)
 
     def close(self):
         ts.SurrealEmbeddedEngine.close(self)  # closing the client flushes the store

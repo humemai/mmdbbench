@@ -1566,8 +1566,18 @@ def test_surrealdb_is_a_served_class_and_builds_its_match_predicates():
     assert e.prepare_rows([("d1", 7, "T", "x")], "")[0] == {"id": "d1", "docid": "d1", "share": 7, "contents": "T\nx"}
     assert te.TextSurreal(config="vendor").prepare_rows([("d1", 7, "T", "x")], "")[0]["title"] == "T"
     for form in ("q_phrase", "q_prefix"):
-        with pytest.raises(NotImplementedError, match="v3.2.6"):
+        with pytest.raises(NotImplementedError, match="v4.1.0"):
             getattr(e, form)({"op": "phrase", "terms": ["a", "b"], "k": 10})
+    assert e.forms_of("T04") == ["q_phrase", "q_phrase_and_order"] and e.forms_of("T07") == [
+        "q_prefix",
+        "q_prefix_edgengram",
+    ]
+    sql, v = e._where({"op": "phrase", "terms": ["brown", "fox"], "k": 10})
+    assert sql.startswith("contents @0,AND@ $q AND string::contains(") and v == {"q": "brown fox", "p": " brown fox "}
+    assert e._where({"op": "prefix", "terms": ["bro"], "k": 10}) == ("contents_edge @0@ $q", {"q": "bro"})
+    with pytest.raises(NotImplementedError, match="3 characters"):
+        e._where({"op": "prefix", "terms": ["brow"], "k": 10})
+    assert "edgengram(3, 3)" in e.EDGE_DDL
 
 
 def test_arcadedb_text_class_is_real_with_its_own_job_and_packages():

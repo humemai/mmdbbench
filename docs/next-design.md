@@ -742,6 +742,8 @@ ArcadeDB is the one engine of the roster whose SQL has no ad hoc `JOIN`. Table-s
 
 Each join form needs the data written differently (links, edges, or a copy), so the data model becomes part of the result. The cell therefore names the form and the layout, or says `cannot express` for an ad hoc `JOIN ... ON`. The probe also found statements that run and are wrong, which is why every answer is checked: `UNWIND a, b` over two parallel lists returns the cross product, and a count sub-select without an alias returns null.
 
+In the table lane (2026-12-20, [#851](https://github.com/humemai/mmdbbench/issues/851)) the standard SQL text alone answers 2 of the 22 TPC-H queries in ArcadeDB (Q1 and Q6). The other 20 run as a second form, `sql-links`: the load stores every foreign key also as a record link, and each query is hand-written ArcadeDB SQL over the links (dotted link paths, a sub-select in `FROM` for `HAVING`, `IN (SELECT ...)` for semi-joins, `LET` and correlated sub-selects on indexed columns). On the SF 0.01 stand-in all 22 queries answer equal to the oracle in the four versions. The row says that the load stores links, and its load time and size include them. The document lane's join-like lookup is a correlated sub-select on the unique `id` index. No timed run has used these forms yet.
+
 A separate PostgreSQL-style SQL language with `JOIN` exists as a prototype in a fork (`humemai/arcadedb`). It is not part of the ArcadeDB engine, it is a decision for the ArcadeDB maintainers, and it is not in the headline of this design. If it lands in a release, the join cells for ArcadeDB are repeated in a later run and the old rows stay.
 
 ### 6.3 Document lanes matrix

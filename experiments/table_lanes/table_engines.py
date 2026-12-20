@@ -19,6 +19,8 @@ import sys
 import time
 import uuid
 
+import table_arcadedb_links as al
+import table_arcadedb_queries as aq
 import table_tpch as tpch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -793,7 +795,7 @@ class PostgresEngine(Engine):
 # ---------------------------------------------------------------- ArcadeDB embedded
 
 
-class ArcadeEngine(Engine):
+class ArcadeEngine(al.ArcadeLinks, Engine):
     name = "arcadedb_embedded"
     OWN_JOB = True  # an adapter smoke job of its own (adapter_ci.served_engines)
     EXTRA_DEPS = [
@@ -833,15 +835,17 @@ class ArcadeEngine(Engine):
         shutil.rmtree(path, ignore_errors=True)
         db = arcadedb.create_database(path, **self._kw())
         t0 = time.time()
-        counts = {}
+        counts, maps = {}, {}
         for t in tpch.LOAD_ORDER:
             cols = tpch.TABLES[t]
             db.command("sql", f"CREATE DOCUMENT TYPE {t}")
             for c, k in cols:
                 db.command("sql", f"CREATE PROPERTY {t}.{c} {self.TYPES[k]}")
+            for ddl in aq.link_ddl(t):
+                db.command("sql", ddl)
             batch, n = [], 0
             for row in tpch.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
-                batch.append({c: v for (c, _), v in zip(cols, row)})
+                batch.append(aq.with_links(t, {c: v for (c, _), v in zip(cols, row)}, maps))
                 n += 1
                 if len(batch) >= 20000:
                     db.insert_many(t, batch, parallel=True)
@@ -852,13 +856,20 @@ class ArcadeEngine(Engine):
             if stored != n:
                 raise SystemExit(f"{t}: stored {stored} of {n} rows, the load lost records")
             counts[t] = stored
+            if t in aq.PARENT_KEYS:  # the record ids of the parents, for the links of the tables that follow
+                maps[t] = aq.read_rid_map(lambda q: [dict(d) for d in db.query("sql", q).to_list()], t)
+        t_ix = time.time()
         for t, cols, uniq in tpch.INDEXES:
             db.command("sql", f"CREATE INDEX ON {t} ({', '.join(cols)}) {'UNIQUE' if uniq else 'NOTUNIQUE'}")
+        index_s = time.time() - t_ix
         db.close()
         return {
             "build_s": time.time() - t0,
+            "index_s": index_s,
             "rows": counts,
-            "ingest_path": f"`insert_many(parallel=True)` batches of 20,000 (the engine's batch insert API), `txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) set explicitly",
+            **self.link_fields(),
+            "ingest_path": f"`insert_many(parallel=True)` batches of 20,000 (the engine's batch insert API), `txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) set explicitly; "
+            f"the links are set in the same insert from the record ids of the parents (read back by unique key after each parent table)",
         }
 
     def open(self, store, run_dir, writable):
@@ -914,6 +925,8 @@ class ArcadeEngine(Engine):
 
     def exec(self, sql, params=()):
         """ArcadeDB runs a command inside a transaction only: outside an explicit one, each statement is its own (autocommit)."""
+        if ":p0" in sql:  # named parameters (the inserts with links, table_arcadedb_queries.insert_sql)
+            params = ({f"p{i}": v for i, v in enumerate(params)},)
         word = sql.strip().upper()
         if word == "BEGIN":
             self._tx = True
@@ -934,12 +947,12 @@ class ArcadeEngine(Engine):
     def fetch(self, sql, params=()):
         return [tuple(d.values()) for d in self.db.query("sql", sql, *params).to_list()]
 
-    def insert_sql(self, table):
-        return f"INSERT INTO {table} SET " + ", ".join(f"{c} = ?" for c, _ in tpch.TABLES[table])
+    def link_docs(self, language, text):
+        return self.db.query(language, text).to_list()
 
     def is_syntax_error(self, exc):
         m = str(exc).lower()
-        return any(
+        return super().is_syntax_error(exc) or any(
             w in m
             for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported")
         )

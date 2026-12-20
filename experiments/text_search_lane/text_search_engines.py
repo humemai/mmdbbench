@@ -1226,6 +1226,7 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
     PREFIX_LEN = 3
     EDGE_DDL = "DEFINE ANALYZER edge TOKENIZERS blank, punct FILTERS lowercase, edgengram(3, 3)"
     EDGE_FIELD_DDL = "DEFINE FIELD contents_edge ON docs VALUE contents"
+    EDGE_INDEX_DDL = "DEFINE INDEX fe ON docs FIELDS contents_edge FULLTEXT ANALYZER edge BM25(1.2, 0.75) CONCURRENTLY"
     FORMS = {"T04": ["q_phrase", "q_phrase_and_order"], "T07": ["q_prefix", "q_prefix_edgengram"]}
     ORDER_CHECK = "string::contains(string::concat(' ', string::replace(string::lowercase(contents), /[^\\p{L}\\p{N}]+/, ' '), ' '), $p)"  # words are the letters and digits of the text, as the lane's tokenizer reads them
 
@@ -1293,6 +1294,10 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
             return [{"id": i, "docid": i, "share": share, "contents": data.flat_text(t, x)} for i, share, t, x in prep]
         return [{"id": i, "docid": i, "share": share, "title": t, "text": x} for i, share, t, x in prep]
 
+    def index_plan(self):
+        """Both full-text indexes of the store: the load time and the size in the row include the second one."""
+        return super().index_plan() + [f"{self.EDGE_DDL}; {self.EDGE_FIELD_DDL}; {self.EDGE_INDEX_DDL}"]
+
     def _await_index(self, name):
         deadline = time.time() + ts.INDEX_WAIT_S
         while True:
@@ -1312,7 +1317,7 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         t1 = time.perf_counter()
         self._q(f"DEFINE INDEX ft ON docs FIELDS contents FULLTEXT ANALYZER {self.config} BM25(1.2, 0.75) CONCURRENTLY")
         self._await_index("ft")
-        self._q("DEFINE INDEX fe ON docs FIELDS contents_edge FULLTEXT ANALYZER edge BM25(1.2, 0.75) CONCURRENTLY")
+        self._q(self.EDGE_INDEX_DDL)
         self._await_index("fe")
         t2 = time.perf_counter()
         return {

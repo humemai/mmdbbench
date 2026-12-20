@@ -1590,6 +1590,7 @@ def test_surrealdb_is_a_served_class_and_builds_its_match_predicates():
     with pytest.raises(NotImplementedError, match="3 characters"):
         e._where({"op": "prefix", "terms": ["brow"], "k": 10})
     assert "edgengram(3, 3)" in e.EDGE_DDL
+    assert any("INDEX fe " in x for x in e.index_plan()) and len(e.index_plan()) == 2  # the row names both indexes
 
 
 def test_arcadedb_text_class_is_real_with_its_own_job_and_packages():

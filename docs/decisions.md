@@ -301,13 +301,14 @@ The benchmark compares how fast databases give the same answer, so a missing que
 
 ## How the limits are chosen, and the larger sizes get theirs before they run (2026-12-20)
 
-A limit is there to end a run that hangs or is hopeless. It is not there to wait for every database, and one slow database must not be able to raise it.
+A limit is there to end a run that hangs or is hopeless. It is not there to wait for every database. The rule uses a median, so one very slow database cannot stretch it: however slow that database is, the median moves by one place in the order at most.
 
-- **Load with its index build:** five times the median load of all databases, for the data model whose median is the slowest, rounded to whole hours. One limit per size, the same for every database and every model.
+- **Load with its index build:** five times the median load of all databases, for the data model whose median is the slowest, rounded to whole hours. One limit per size, the same for every database and every model that loads its store once. A build that was stopped by a temporary limit counts as slower than every finished one. If half or more of the builds of a model were stopped, its median is unknown: the temporary limit is raised and those builds run again.
 - **One query:** 300 s at every size that has a limit today. It is a fixed choice: a person would not wait longer for one answer.
+- **Vector and lifecycle:** the load is part of the cell, so it counts against the limit of the whole cell (7,200 s at the small size).
 - A run over its limit is shown as `over cap`, which is a result.
 
-**The small size keeps its 3,600 s.** The 73 loads recorded for the next small pass, made while other work ran on the machine, cover the table, document, graph, text search, time series, and key-value models (the vector and lifecycle loads are not among them). Documents have the slowest median, 14.3 minutes, so five times it is 72 minutes, which rounds to one hour. 72 of the 73 loads are under the limit. The one over it is ArcadeDB's native server with the documents (7,775 s); it is repeated on a quiet machine ([#846](https://github.com/humemai/mmdbbench/issues/846)), and the limit does not move for it.
+**The small size keeps its 3,600 s.** The 73 loads recorded for the next small pass, made while other work ran on the machine, cover the table, document, graph, text search, time series, and key-value models (no vector load is recorded yet; their first untimed builds must show, before the timed pass, that 7,200 s for a cell is enough for five times the median vector build). Documents have the slowest median, 14.3 minutes, so five times it is 72 minutes, which rounds to one hour. 72 of the 73 loads are under the limit. The one over it is ArcadeDB's native server with the documents (7,775 s); it is repeated on a quiet machine ([#846](https://github.com/humemai/mmdbbench/issues/846)), and the limit does not move for it.
 
 **The larger sizes have no load limit yet.** Index builds, above all of vector indexes, need more time there. Before the large run ([#174](https://github.com/humemai/mmdbbench/issues/174)) every database is built once, untimed, at each size, with a temporary limit that ends a hang. The rule above then gives the limit of that size, and it is added to `LOAD_CAP_S_BY_SIZE`. No larger size runs timed without one.
 

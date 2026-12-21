@@ -27,7 +27,6 @@ The next timed pass runs 4 multi-model databases on all seven models (ArcadeDB, 
 - [Reproduce](reproduce.md): how to repeat a result on your own hardware.
 - [Result rows](results-schema.md): what one published measurement contains.
 - [SQL for relational users](sql-for-relational-users.md): the PostgreSQL-style SQL acceptance corpus and what it checks.
-- [Related work](related-work.md): the academic multi-model benchmarks and how MMDBBench differs.
 - [Reproduce the next run's data](reproduce-next.md): the URL, size, SHA-256 and licence of every dataset file of the next run's small size, and how to check your copy.
 - [The next design](next-design.md): what the next run measures and why: lanes by data shape and workload, datasets, queries with their evidence, runs, and what waits for the new host.
 - [Choosing representative queries](query-selection.md): research for the next version on what real workloads look like, how to choose queries without favouring any engine, and where each current query comes from.

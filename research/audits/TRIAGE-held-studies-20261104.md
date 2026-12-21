@@ -23,10 +23,6 @@ State facts used: 26.11.1 is NOT tagged yet (ArcadeData/arcadedb latest release 
 
 Dropped: row 17, row 27, row 28, row 31, row 32 (12.1 h at QUEUE.md estimates; the jvm-gc README models 4.3-5.3 h and the four cut vqs cells would cost 6-9 h build and 1-3 h reopen at README models).
 
-## Paper deadline (SIGMOD industrial 2026-11-24 AoE, ICDE industry fallback 2026-12-01)
-
-None of the 26 is needed for the paper. The paper's ArcadeDB numbers come from the mini four-arm pass on the released wheels (about 2026-11-11 to 11-17, PLAN-26111, DECISIONS #237), and the vector-quant screen is explicitly not paper material (memory vector-quant-screen-scope; paper is fp32 only), nor is the cache ablation or the build-mode matrix. The four that could inform paper prose about native vs JVM, never its tables, are vector-wheels ab2 (13), concurrency-oltp (18), result-transport ab2 (12) and reopen-first-query (20); OPEN-ITEMS 95 sends the publishable comparison to the mini four-arm pass plus ONE ArcadeData Discussion after it. Laptop capacity check: tier 1 kept is about 58.3 h of timed lane, so if the release wheels exist by 2026-11-11 the whole tier fits before 2026-11-24.
-
 ## Table
 
 Row = QUEUE.md row number. Pins: `pin_check.py` run 2026-11-04, exit 3 for all.

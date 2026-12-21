@@ -100,7 +100,6 @@ nav:
   - Reproduce the next run's vector lane: reproduce-vector.md
   - SQL for relational users: sql-for-relational-users.md
   - Result rows: results-schema.md
-  - Related work: related-work.md
   - The next design: next-design.md
   - Durability audit: durability-audit.md
   - Choosing representative queries: query-selection.md

@@ -140,7 +140,7 @@ Rules applied: timed studies on cores 6,7, one at a time (night lock); untimed o
 
 **Phase 2, mini.** Paper pass only: qV04, qN04 (0.32 h per pass, ETA model), qV06, qN06 (3.82 h per pass) inside the four-arm n=3 pass, then n=4 and n=5, with comparators first per #247. No vector study on the mini before the pass ends.
 
-**Must wait until after the paper (2026-11-24, or ICDE 2026-12-01).**
+**Must wait until after the paper pass.**
 - Timed 1M vector cells (row 34) and the 1M or 300k extension units (#254: 1M on the mini).
 - The agent-memory cap-threads arm (row 7, needs the mini) and the mini resource sidecar deployment (#249).
 - The three-way Lucene, jvector, ArcadeDB A/B program and library evaluation rounds, the native-library bridge (#242 and #244 item 2).

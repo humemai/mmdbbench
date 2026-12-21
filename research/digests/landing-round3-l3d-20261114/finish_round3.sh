@@ -4,7 +4,7 @@
 # line (--allow-no-pgage waives only the first); with the rows, the landing branch also empties experiments/roster_pending.json and the PR body says so.
 #   bash finish_round3.sh --plan      read-only: is the lean rerun done (done.list shows qLN03), do the lean directories on the mini hold what is expected, what would run
 #   bash finish_round3.sh --run       scp COPIES of the three lean directories (checked by sha256 against the mini), rehearse the whole landing on copies (land_round3.sh), and, only when it ends
-#                                      REHEARSAL PASSED, stage the promotion locally: the SIGMOD notes folder (commit in the notes repo, never pushed), the mmdbbench landing branch,
+#                                      REHEARSAL PASSED, stage the promotion locally: the PAPER notes folder (commit in the notes repo, never pushed), the mmdbbench landing branch,
 #                                      the humem.ai payload branch (local commits), and the release bundle (written, NOT uploaded)
 #   bash finish_round3.sh --promote   after --run passed and the parent has read SUMMARY.md: push the two branches and open DRAFT PRs. It never creates the release (publish_results_asset.py --publish).
 # THE BASE is the corrected round 2 result (mmdbbench #91: GAV-on rows, post3 and CrateDB OLTP rows; the live page), checked by sha256 against its manifest and its payload against
@@ -25,7 +25,7 @@ while [ $# -gt 0 ]; do
 done
 B=$BUILD_SCRATCH; R=$B/l3d-landing-rehearsal-20261114; DAY=${LANDING_DAY:-$(date +%F)}; OUT=$B/landing3-final-$DAY; LEAN=$R/lean-$DAY
 TOOLS_REPO=$REPOS/humemai/dbbench; TOOLS_REF=${TOOLS_REF:-origin/main}; SITE_REPO=$REPOS/humemai/humem.ai
-NOTES=$REPOS/humemai/arcadedb/.notes; SIGMOD=$NOTES/papers/sigmod-2027-industrial; BN=$REPOS/humemai/arcadedb-embedded-python/.notes
+NOTES=$REPOS/humemai/arcadedb/.notes; PAPER=${PAPER_NOTES:?set PAPER_NOTES to the private paper notes folder}; BN=$REPOS/humemai/arcadedb-embedded-python/.notes
 B2=$B/landing2-final5b-20261115; BASE_RESULTS=$B2/harness/benchmarks/experiments/results; BASE_MANIFEST=$B2/verify/manifest.json
 RD=$R/l3d-rows-$DAY
 PGDIR='~/stages-2611c/pgagesf10'; PGRES='~/comprerun-wt/benchmarks/experiments/results'; PGNAME=runs_page_e85469273_2611_pgagesf10.jsonl; PGPIN=e85469273; PG=$R/pgage-$DAY
@@ -176,14 +176,14 @@ stage() {
   echo "== staging the promotion locally (no push)"
   local X=$OUT/harness/benchmarks/experiments n PGNOTE=()
   [ -z "$PG_LOCAL" ] || PGNOTE=(--note "The two PG+AGE sf10 OLTP cells (relaxed and strict, n=3, rows file $PGNAME, sha256 ${PG_SHA:0:12}) ride in the same landing; their owed entries in roster_pending.json are emptied.")
-  n=$(ls "$SIGMOD" | sed -n 's/^numbers-n3-v\([0-9]*\).*/\1/p' | sort -n | tail -n 1); n=$((n + 1))
-  local DEST=$SIGMOD/numbers-n3-v$n-draft-$DAY
+  n=$(ls "$PAPER" | sed -n 's/^numbers-n3-v\([0-9]*\).*/\1/p' | sort -n | tail -n 1); n=$((n + 1))
+  local DEST=$PAPER/numbers-n3-v$n-draft-$DAY
   [ ! -e "$DEST" ] || die "$DEST exists"
   uv run --no-project python -I "$HERE/../landing-round2-20261114/make_draft_files.py" --out "$OUT" --dest "$DEST" --issue-md "$OUT/ISSUE.md" \
     --note "The l3d landing: the dense vector lane of the n=3 campaign, the comparators at their pin and the ArcadeDB arms at theirs, the lean-client rerun of the served arm's overlay files, the post3 rows of l3d small native." \
     --note "Gates, the verifier chain (with the l3d table recomputed from the overlay files) and the determinism step are in the manifest and in OUT/SUMMARY.md of the rehearsal." \
     --missing "Sparse vectors (l3s), time series (l4), lifecycle and e4 are not in this landing." "${PGNOTE[@]}" || die "make_draft_files failed"
-  ( cd "$SIGMOD" && git -C "$NOTES" add -- "papers/sigmod-2027-industrial/$(basename "$DEST")" && git -C "$NOTES" commit -q -m "$(basename "$DEST"): the n=3 table with the vector lane (l3d), shift report and manifest (local, not pushed)
+  ( cd "$PAPER" && git -C "$NOTES" add -- "${PAPER#$NOTES/}/$(basename "$DEST")" && git -C "$NOTES" commit -q -m "$(basename "$DEST"): the n=3 table with the vector lane (l3d), shift report and manifest (local, not pushed)
 
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>" ) || die "notes commit failed"
   # mmdbbench landing branch: the same files as the round 2 landing PR

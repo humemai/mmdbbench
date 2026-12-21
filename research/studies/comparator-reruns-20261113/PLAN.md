@@ -1,6 +1,6 @@
 # Fix and rerun at n=3 the ten comparator cells of the 2611 pass that never produced a clean rep (PLAN, 2026-11-13)
 
-Read-only research, nothing run, nothing written on the mini, no test run. Legend: `FN` = `$REPOS/humemai/arcadedb/.notes/papers/sigmod-2027-industrial/benchmark-failures-comparators-20261113.md`; `B` = `$REPOS/humemai/arcadedb-embedded-python/.notes/bench`; `H` = `benchmarks/experiments` read from `origin/main` (90d2df9d14) with `git show`, line numbers are those of that blob. UNKNOWN marks what I could not find. Hours are my arithmetic from the cited estimates, never measurements.
+Read-only research, nothing run, nothing written on the mini, no test run. Legend: `FN` = `<private paper notes>/benchmark-failures-comparators-20261113.md`; `B` = `$REPOS/humemai/arcadedb-embedded-python/.notes/bench`; `H` = `benchmarks/experiments` read from `origin/main` (90d2df9d14) with `git show`, line numbers are those of that blob. UNKNOWN marks what I could not find. Hours are my arithmetic from the cited estimates, never measurements.
 
 ## 0. Short answer
 

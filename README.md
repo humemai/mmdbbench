@@ -64,10 +64,6 @@ The DOI for all versions is [10.5281/zenodo.23481288](https://doi.org/10.5281/ze
 }
 ```
 
-## Related work
-
-Four academic benchmarks address multi-model databases: UniBench, M2Bench, MMSBench-Net, and GRBench. [Related work](docs/related-work.md) says what each covers and how MMDBBench differs.
-
 ## Contributing
 
 If a setting we use for your engine differs from what you recommend, open an issue with the engine, the version, what differs and where your documentation says so; see

@@ -5,7 +5,7 @@
         --harness-repo /path/to/harness/worktree --landing-branch landing/2611-... \
         --engine-pin a3a5d1245 --comparator-pin e85469273 \
         --file freeze=results/runs_paper.csv --file payload=src/data/dbbench-benchmarks.json \
-        --file sigmod_draft=numbers/runs_paper_..._draft.csv --file rows=results/runs.jsonl \
+        --file paper_draft=numbers/runs_paper_..._draft.csv --file rows=results/runs.jsonl \
         [--optional mmdbbench_rows=/path/rows.csv] \
         [--site-repo /path/humem.ai --site-ref origin/main --site-path src/data/dbbench-benchmarks.json]
 

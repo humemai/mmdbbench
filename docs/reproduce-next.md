@@ -286,26 +286,26 @@ mkdir -p ../tsbs-devops-s1000/data && ./tsbs_generate_data --use-case=devops --s
 - How: download from the public Hugging Face dataset humemai/mmdbbench-openalex (not private, not gated); small is the 500,000 works of the pool with the lowest rank, records byte for byte as OpenAlex published them, and a subset of large.
 - Licence: CC0 1.0 (OpenAlex data; the Hugging Face dataset card says cc0-1.0).
 - Queries and expected output: https://huggingface.co/datasets/humemai/mmdbbench-openalex (the sampling rule, seed mmdbbench-next-openalex-2026-10-14, is on its dataset card and in research/studies/openalex-small-20261204).
-- Pinned revision: `oa-500k-4m-20261221`.
+- Pinned revision: `acecb5d6b06ce5b8096e423f627d2c02a5cd6424`.
 - the whole Hugging Face dataset is pinned by datasets/hf-openalex.json (hash of SHA256SUMS, the Hub's own hash of all 1853 files, folder counts, works and JSON bytes); `experiments/tools/check_openalex_published.py` measures the published files: bytes per work and the 20 matching works per binding.
 
 | file | where | bytes | sha256 |
 |---|---|---|---|
-| `openalex-works/small/works_small_0000.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/oa-500k-4m-20261221/small/works_small_0000.jsonl.gz) | 48,410,523 | `cfa9b6229c5582a3cbe111fa1ec9652f484ed2766935dc7fe5d16dd245b47a22` |
-| `openalex-works/small/works_small_0001.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/oa-500k-4m-20261221/small/works_small_0001.jsonl.gz) | 36,374,376 | `2833e77ba3af434c52c8b2a7e81f5aef9e6afd50698b478675bd63f5c7aecce2` |
-| `openalex-works/small/works_small_0002.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/oa-500k-4m-20261221/small/works_small_0002.jsonl.gz) | 40,731,504 | `b1991f2a73e33467055d78e67984761b6fec4fb3e85e5321adeaa1426c7efe8f` |
-| `openalex-works/small/works_small_0003.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/oa-500k-4m-20261221/small/works_small_0003.jsonl.gz) | 67,891,967 | `ce74c483d1ed3026986c06d1ee7c52f6daaf7406d52a557f8bf7f1f88cfbae65` |
-| `openalex-works/small/works_small_0004.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/oa-500k-4m-20261221/small/works_small_0004.jsonl.gz) | 75,645,120 | `372fb75be51a00db5e89aa2bc96b82b9a053679ed1a63e4820a86eb517de2c31` |
-| `openalex-works/small/works_small_0005.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/oa-500k-4m-20261221/small/works_small_0005.jsonl.gz) | 98,090,593 | `80ae6c5e775237233b55db4881d030b71f810faaef45562d1cdabf00f7abf066` |
-| `openalex-works/small/works_small_0006.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/oa-500k-4m-20261221/small/works_small_0006.jsonl.gz) | 105,282,813 | `b19220ba4984320c3d347353f5dfa47a25703e68071a5f8f63e62b6a80a4d58f` |
-| `openalex-works/small/works_small_0007.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/oa-500k-4m-20261221/small/works_small_0007.jsonl.gz) | 78,095,275 | `023010ff661254c7d9709e9fb1ebb4a7fde9f43cc4c7929c9964043a9ad009e2` |
-| `openalex-works/small/works_small_0008.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/oa-500k-4m-20261221/small/works_small_0008.jsonl.gz) | 97,047,259 | `1cbe30e5abde283c02606d49fcd1161cc991ed28b9cc41ae205d33e4ff1a9f11` |
-| `openalex-works/small/works_small_0009.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/oa-500k-4m-20261221/small/works_small_0009.jsonl.gz) | 111,337,098 | `7154c7c2005e4b31bf0805b11b7e6dc322c1b6422289011e3d296db11ca69740` |
-| `openalex-works/ids/ids_large.txt.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/oa-500k-4m-20261221/ids/ids_large.txt.gz) | 15,455,269 | `908da948058d792d5693f2337d969f059049a39143c0807c41273cc53842174a` |
-| `openalex-works/ids/ids_small.txt.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/oa-500k-4m-20261221/ids/ids_small.txt.gz) | 2,178,565 | `ea0c9239377cc50bd84fecd54db22d7e767f33bd1de5cca35e8057f8f4d01875` |
-| `openalex-works/ids/pool_ids.tsv.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/oa-500k-4m-20261221/ids/pool_ids.tsv.gz) | 65,832,109 | `90e57c0c78287a8edd3d78b342fb7a9a9f0f337df1264866a019d4835a54033c` |
-| `openalex-works/ids/small_ids.tsv.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/oa-500k-4m-20261221/ids/small_ids.tsv.gz) | 7,915,286 | `09caba95b79b2b6b9e440dfd87c10f8faa95590b6ed4d146d1c96fdbc71e5020` |
-| `openalex-works/SHA256SUMS` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/oa-500k-4m-20261221/SHA256SUMS) | 188,905 | `48beb2171be792b253630ed198d9005932ab6c49c5c7b3e246f901c11116a9f3` |
+| `openalex-works/small/works_small_0000.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/acecb5d6b06ce5b8096e423f627d2c02a5cd6424/small/works_small_0000.jsonl.gz) | 48,410,523 | `cfa9b6229c5582a3cbe111fa1ec9652f484ed2766935dc7fe5d16dd245b47a22` |
+| `openalex-works/small/works_small_0001.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/acecb5d6b06ce5b8096e423f627d2c02a5cd6424/small/works_small_0001.jsonl.gz) | 36,374,376 | `2833e77ba3af434c52c8b2a7e81f5aef9e6afd50698b478675bd63f5c7aecce2` |
+| `openalex-works/small/works_small_0002.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/acecb5d6b06ce5b8096e423f627d2c02a5cd6424/small/works_small_0002.jsonl.gz) | 40,731,504 | `b1991f2a73e33467055d78e67984761b6fec4fb3e85e5321adeaa1426c7efe8f` |
+| `openalex-works/small/works_small_0003.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/acecb5d6b06ce5b8096e423f627d2c02a5cd6424/small/works_small_0003.jsonl.gz) | 67,891,967 | `ce74c483d1ed3026986c06d1ee7c52f6daaf7406d52a557f8bf7f1f88cfbae65` |
+| `openalex-works/small/works_small_0004.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/acecb5d6b06ce5b8096e423f627d2c02a5cd6424/small/works_small_0004.jsonl.gz) | 75,645,120 | `372fb75be51a00db5e89aa2bc96b82b9a053679ed1a63e4820a86eb517de2c31` |
+| `openalex-works/small/works_small_0005.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/acecb5d6b06ce5b8096e423f627d2c02a5cd6424/small/works_small_0005.jsonl.gz) | 98,090,593 | `80ae6c5e775237233b55db4881d030b71f810faaef45562d1cdabf00f7abf066` |
+| `openalex-works/small/works_small_0006.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/acecb5d6b06ce5b8096e423f627d2c02a5cd6424/small/works_small_0006.jsonl.gz) | 105,282,813 | `b19220ba4984320c3d347353f5dfa47a25703e68071a5f8f63e62b6a80a4d58f` |
+| `openalex-works/small/works_small_0007.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/acecb5d6b06ce5b8096e423f627d2c02a5cd6424/small/works_small_0007.jsonl.gz) | 78,095,275 | `023010ff661254c7d9709e9fb1ebb4a7fde9f43cc4c7929c9964043a9ad009e2` |
+| `openalex-works/small/works_small_0008.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/acecb5d6b06ce5b8096e423f627d2c02a5cd6424/small/works_small_0008.jsonl.gz) | 97,047,259 | `1cbe30e5abde283c02606d49fcd1161cc991ed28b9cc41ae205d33e4ff1a9f11` |
+| `openalex-works/small/works_small_0009.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/acecb5d6b06ce5b8096e423f627d2c02a5cd6424/small/works_small_0009.jsonl.gz) | 111,337,098 | `7154c7c2005e4b31bf0805b11b7e6dc322c1b6422289011e3d296db11ca69740` |
+| `openalex-works/ids/ids_large.txt.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/acecb5d6b06ce5b8096e423f627d2c02a5cd6424/ids/ids_large.txt.gz) | 15,455,269 | `908da948058d792d5693f2337d969f059049a39143c0807c41273cc53842174a` |
+| `openalex-works/ids/ids_small.txt.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/acecb5d6b06ce5b8096e423f627d2c02a5cd6424/ids/ids_small.txt.gz) | 2,178,565 | `ea0c9239377cc50bd84fecd54db22d7e767f33bd1de5cca35e8057f8f4d01875` |
+| `openalex-works/ids/pool_ids.tsv.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/acecb5d6b06ce5b8096e423f627d2c02a5cd6424/ids/pool_ids.tsv.gz) | 65,832,109 | `90e57c0c78287a8edd3d78b342fb7a9a9f0f337df1264866a019d4835a54033c` |
+| `openalex-works/ids/small_ids.tsv.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/acecb5d6b06ce5b8096e423f627d2c02a5cd6424/ids/small_ids.tsv.gz) | 7,915,286 | `09caba95b79b2b6b9e440dfd87c10f8faa95590b6ed4d146d1c96fdbc71e5020` |
+| `openalex-works/SHA256SUMS` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/acecb5d6b06ce5b8096e423f627d2c02a5cd6424/SHA256SUMS) | 188,905 | `48beb2171be792b253630ed198d9005932ab6c49c5c7b3e246f901c11116a9f3` |
 
 #### OpenAlex works, seeded subset, large size (document lanes)
 
@@ -314,11 +314,11 @@ mkdir -p ../tsbs-devops-s1000/data && ./tsbs_generate_data --use-case=devops --s
 - How: download from the same Hugging Face dataset; the large size is the first 4,000,000 ranks of the pool (the pool of 4,197,423 works was measured to fit in 64 GB, 4,000,000 is the largest round count under it), and small is a subset of it.
 - Licence: CC0 1.0 (OpenAlex data; the Hugging Face dataset card says cc0-1.0).
 - Queries and expected output: https://huggingface.co/datasets/humemai/mmdbbench-openalex.
-- Pinned revision: `oa-500k-4m-20261221`.
+- Pinned revision: `acecb5d6b06ce5b8096e423f627d2c02a5cd6424`.
 
 | file | where | bytes | sha256 |
 |---|---|---|---|
-| 1839 `large` files, one hash each in `datasets/large.sha256` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/oa-500k-4m-20261221/large)/ (one per file) | 5,920,001,848 | see the manifest |
+| 1839 `large` files, one hash each in `datasets/large.sha256` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/acecb5d6b06ce5b8096e423f627d2c02a5cd6424/large)/ (one per file) | 5,920,001,848 | see the manifest |
 
 #### BEIR NQ (text search lane, small, scored)
 

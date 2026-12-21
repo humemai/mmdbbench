@@ -90,75 +90,13 @@ def test_build_failure_still_reports_a_nonzero_code(toy, monkeypatch):
     assert cli.cmd_build(build_args(toy)) == 1
 
 
-def test_measure_run_times_its_own_load(toy, monkeypatch):
-    b = build(toy)
-    assert b["ingest_s"] == 0.25
-    orig = FileEngine.load
-
-    def load(self, base):  # only the load of a measure run's scratch (`load-<run id>`) reports 0.9 s
-        orig(self, base)
-        if "load-" in self.cfg.path:
-            self.ingest_s = 0.9
-
-    monkeypatch.setattr(FileEngine, "load", load)
-    a = args(toy)
-    row = cell.run_cell(
-        "fake_file",
-        "toy5",
-        1,
-        "parallel",
-        a["data_root"],
-        a["workdir"],
-        None,
-        calibrate=True,
-        smoke_base=a["smoke_base"],
-        n_base=300,
-        n_queries=20,
-        store_root=str(toy[0] / "stores"),
-    )
-    assert row["outcome"] in ("reached", "not reached"), row.get("error")
-    assert row["load_timed_in_run"] is True
-    assert row["ingest_s"] == 0.9 and row["store_ingest_s"] == 0.25  # load_s is the run's own, the build's stays apart
-    assert row["build_s"] > 0 and row["store_build_s"] > 0
-    assert not any(n.startswith("load-") for n in os.listdir(toy[0] / "w"))  # the scratch is removed
-
-
-def test_measure_load_over_cap_is_an_over_cap_row(toy, monkeypatch):
-    b = build(toy)
-    assert b["index_s"] == 0.5
-    monkeypatch.setitem(core.LOAD_CAP_S_BY_SIZE, "small", 0.5)
-    orig = FileEngine.build_index
-    monkeypatch.setattr(
-        FileEngine,
-        "build_index",
-        lambda self: time.sleep(30) if self.cfg.path and "load-" in self.cfg.path else orig(self),
-    )
-    a = args(toy)
-    t0 = time.time()
-    row = cell.run_cell(
-        "fake_file",
-        "toy5",
-        1,
-        "parallel",
-        a["data_root"],
-        a["workdir"],
-        None,
-        calibrate=True,
-        smoke_base=a["smoke_base"],
-        n_base=300,
-        n_queries=20,
-        store_root=str(toy[0] / "stores"),
-    )
-    assert time.time() - t0 < 20
-    assert (
-        row["outcome"] == "over cap" and "cap" in row["error"] and row["cap_s"] == 0.5
-    )  # the load cap, not the query's
-    assert not any(
-        n.startswith("load_over_cap") for n in os.listdir(toy[0] / "w")
-    )  # a run's own record is not the build's
+def test_load_s_is_a_metric_only_from_a_timed_claim():
     from vector_lane import verdict
 
-    assert verdict.run_valid(row, None) == (False, "over cap")
+    single = {"store_phase": "single", "ingest_s": 2.0, "index_s": 3.0}
+    assert verdict.metric_value(single, "load_s") == 5.0
+    assert verdict.metric_value(dict(single, store_phase="measure"), "load_s") is None
+    assert verdict.run_index(dict(single, store_phase="measure", p50_ms=1.0, qps=1.0)) is None
 
 
 def test_query_past_the_cap_is_over_cap(toy, monkeypatch):

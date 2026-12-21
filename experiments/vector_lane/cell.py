@@ -3,7 +3,6 @@
 Two ways to run it: monolithic (`run_cell` with no `store_root`: load and build inside the run) or as a measure run on a built store (`store_root`: `build_cell` made
 the store in an earlier claim, see store.py, #326). The timed pass, the recall and the operating point are the same code in both."""
 
-import copy
 import dataclasses
 import hashlib
 import json
@@ -221,48 +220,6 @@ def build_cell(
     return meta
 
 
-def timed_load(eng_cls, cfg, ds, arm, ds_id, spec, workdir, run_id):
-    """The timed bulk load and index build of a measure run, under the shared load cap and enforced from outside (`limits.build_supervised`). The engine is built at a
-    scratch path of this run, closed, and the scratch is removed; returns {ingest_s, index_s, build_s}. A build past the cap raises `OverCap`: the supervisor ended it,
-    removed the scratch and wrote the record (`load_over_cap_<name>.json`), which this run reads into its row and removes (a run's own record is not the build's)."""
-    scratch = os.path.join(workdir, f"load-{run_id}")
-    result = os.path.join(scratch, "timing.json")
-    name = f"{limits.load_name(arm, ds_id)}.{run_id}"
-    load_cfg = copy.copy(cfg)
-    load_cfg.path = os.path.join(scratch, store.DB)
-
-    def body():
-        engine = eng_cls(load_cfg)
-        limits.core.track_resources(engine)
-        t0 = time.perf_counter()
-        try:
-            engine.open()
-            engine.load(ds.base)
-            engine.build_index()
-        finally:
-            engine.close()
-        out = {"ingest_s": engine.ingest_s, "index_s": engine.index_s, "build_s": time.perf_counter() - t0}
-        with open(result, "w", encoding="utf-8") as f:
-            json.dump(out, f)
-        return 0
-
-    try:
-        rc = limits.build_supervised(workdir, name, scratch, spec, body)
-        rec = limits.over_cap_record(workdir, name)
-        if rec:
-            raise limits.OverCap(rec["error"], rec["cap_s"])
-        if rc or not os.path.exists(result):
-            raise RuntimeError(f"{arm}/{ds_id}: the timed load ended with code {rc} and wrote no time")
-        with open(result, encoding="utf-8") as f:
-            return json.load(f)
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
-        try:
-            os.remove(limits.core.load_over_cap_path(workdir, name))
-        except FileNotFoundError:
-            pass
-
-
 def run_cell(
     arm,
     ds_id,
@@ -354,26 +311,12 @@ def run_cell(
                 row.update({"cache_drop_outcome": "not wired", "cache_drop_restart_done": False})
         else:
             row["store_phase"] = (
-                "measure"  # the build was an earlier claim (store.py): its own times are `store_*_s`; `ingest_s` and `index_s` are measured in this run (#866)
+                "measure"  # the build was an earlier claim (store.py): its times are recorded, not measured here
             )
             if eng_cls.COPY_KIND is None:
                 raise store.StoreError(f"{arm} has no store copy, so its cell is one claim: {eng_cls.COPY_NOTE}")
             sdir = store.store_dir(store_root, arm, ds_id)
             meta = store.check_store(sdir, arm, ds_id, ds.base, spec.engine_metric, eng_cls)
-            # `load_s` is this run's own timed load (#866, PREREG section 16): the bulk load and the index build run once more here, at a scratch path, under the shared
-            # load cap, and the scratch is removed. The queries below run on the copy of the built store, as before; the build's own times stay as `store_*_s`.
-            timed = timed_load(eng_cls, cfg, ds, arm, ds_id, spec, workdir, run_id)
-            row.update(
-                {
-                    "ingest_s": timed["ingest_s"],
-                    "index_s": timed["index_s"],
-                    "build_s": timed["build_s"],
-                    "store_ingest_s": meta["ingest_s"],
-                    "store_index_s": meta["index_s"],
-                    "store_build_s": meta["build_s"],
-                    "load_timed_in_run": True,
-                }
-            )
             copy_dir = os.path.join(workdir, f"measure-{run_id}")
             cfg.path = os.path.join(copy_dir, store.DB)
             row["store_copy_s"] = store.copy_store(os.path.join(sdir, store.DB), cfg.path)
@@ -393,9 +336,12 @@ def run_cell(
                 raise store.StoreError(
                     f"{sdir}: the engine reads back {engine.row_count()} vectors from the copy, the build stored {meta['n']}"
                 )
-            engine.ingest_s, engine.index_s = timed["ingest_s"], timed["index_s"]
+            engine.ingest_s, engine.index_s = meta["ingest_s"], meta["index_s"]
             row.update(
                 {
+                    "ingest_s": meta["ingest_s"],
+                    "index_s": meta["index_s"],
+                    "build_s": meta["build_s"],
                     "store_sha256": meta["store_sha256"],
                     "store_logical_sha256": meta["logical_sha256"],
                     "store_copy_kind": meta["copy_kind"],

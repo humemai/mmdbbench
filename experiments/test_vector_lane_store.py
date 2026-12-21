@@ -130,7 +130,7 @@ def test_a_measure_run_on_a_copy_gives_the_answers_of_a_monolithic_run(toy):
     meta = build(toy)
     assert FileEngine.loads == 2
     row = measure(toy, store_root=str(toy[0] / "stores"))
-    # the timed load of a measure run (#866) runs in a forked child, so this process's count stays at 2
+    assert FileEngine.loads == 2, "a measure run loads nothing"
     assert row["store_phase"] == "measure" and row["outcome"] == mono["outcome"] == "reached"
     assert row["answers_sha256"] == mono["answers_sha256"] and row["recall10"] == mono["recall10"] == 1.0
     assert row["operating_breadth"] == mono["operating_breadth"] == 40
@@ -140,9 +140,7 @@ def test_a_measure_run_on_a_copy_gives_the_answers_of_a_monolithic_run(toy):
 def test_the_row_records_the_build_apart_from_the_measured_time(toy):
     meta = build(toy)
     row = measure(toy, store_root=str(toy[0] / "stores"))
-    # `load_s` is the run's own timed load (#866); the build's recorded times stay apart as `store_*_s`
-    assert (row["ingest_s"], row["index_s"]) == (0.25, 0.5) and row["build_s"] > 0 and row["load_timed_in_run"] is True
-    assert (row["store_ingest_s"], row["store_index_s"], row["store_build_s"]) == (0.25, 0.5, meta["build_s"])
+    assert (row["ingest_s"], row["index_s"], row["build_s"]) == (0.25, 0.5, meta["build_s"]) and meta["build_s"] > 0
     assert (
         row["store_sha256"] == meta["store_sha256"]
         and row["store_logical_sha256"] == meta["logical_sha256"]

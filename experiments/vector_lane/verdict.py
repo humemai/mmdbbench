@@ -87,6 +87,8 @@ def welch_ci(a, b, conf):
 
 def metric_value(row, name):
     if name == "load_s":
+        if row.get("store_phase") == "measure":
+            return None  # a store-mode row carries the build's times for the record; they were not measured in a timed claim (#866)
         return (row.get("ingest_s") or 0.0) + (row.get("index_s") or 0.0)
     return row.get(name)
 

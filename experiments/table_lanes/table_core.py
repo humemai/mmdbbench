@@ -554,7 +554,8 @@ def check_supervised(work, step, name, scale, body, size=None):
             names = json.load(open(slot_path + ".extra"))
         except (OSError, ValueError):
             names = {}
-        remove_server_detached(types_ns(names))
+        # the per-run resources only: a check works on a loaded store, and its end must never remove that store (`golden_vol`, `volume`), as for a query
+        remove_server_detached(types_ns({k: v for k, v in names.items() if k in RUN_ATTRS}))
         write_json_atomic(
             rec_path,
             {

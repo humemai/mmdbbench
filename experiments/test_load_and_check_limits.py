@@ -241,3 +241,22 @@ def test_tracking_for_an_untimed_check_keeps_the_record_and_load_json_of_a_finis
         assert not keep.exists()
     finally:
         core._LOAD_START.clear()
+
+
+def test_a_check_over_its_limit_keeps_the_loaded_store(tmp_path, monkeypatch):
+    """A whole-store check (capabilities, durability, integrity) over its limit removes its own container and run volume, never the loaded store."""
+    eng = types.SimpleNamespace(cname="c", run_vol="r", golden_vol="g", volume="v")
+    removed = []
+    monkeypatch.setattr(
+        core, "remove_server_detached", lambda e: removed.append({k: getattr(e, k, None) for k in core.RESOURCE_ATTRS})
+    )
+    monkeypatch.setattr(core, "load_cap_s", lambda scale, size=None: 0.2)
+
+    def body():
+        core.track_resources(eng, every_s=0.01, begin_load=False)
+        time.sleep(60)  # releases the interpreter lock, so the tracker thread writes the names first
+
+    assert core.check_supervised(str(tmp_path), "capabilities", "e", "x_small", body) == 0
+    assert removed and removed[0]["golden_vol"] is None and removed[0]["volume"] is None
+    assert removed[0]["cname"] == "c" and removed[0]["run_vol"] == "r"
+    assert os.path.exists(core.check_over_cap_path(str(tmp_path), "capabilities", "e"))

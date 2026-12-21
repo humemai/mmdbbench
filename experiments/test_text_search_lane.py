@@ -815,7 +815,7 @@ def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatc
     assert cells["sqlite/text_search_load/beir_nq_small/bulk-load.aligned@-"]["form"] == "ingest"
 
 
-def test_cli_steps_on_a_tiny_root(study, tmp_path, capsys, monkeypatch):
+def test_cli_steps_on_a_tiny_root(study, tmp_path, capfd, monkeypatch):
     monkeypatch.setattr(
         te.TextSQLite, "attach_vectors", te.TextMixin.attach_vectors
     )  # this test needs no compiled `vec1`
@@ -831,7 +831,7 @@ def test_cli_steps_on_a_tiny_root(study, tmp_path, capsys, monkeypatch):
         and forms["T08"]["outcome"] == "cannot express"
         and forms["T02"]["outcome"] == "answered"
     )
-    assert text_search_cli.cmd_capabilities(a) == 0 and "bm25_params cannot" in capsys.readouterr().out
+    assert text_search_cli.cmd_capabilities(a) == 0 and "bm25_params cannot" in capfd.readouterr().out
     caps = json.load(open(os.path.join(work, "capabilities_sqlite.aligned.json")))
     assert (
         caps["bm25_params"]["status"] == "cannot"
@@ -1111,7 +1111,7 @@ def test_the_durability_step_reads_each_class_back_in_a_process_of_its_own(tmp_p
     monkeypatch.setattr(
         text_search_cli.bc, "count_sync_calls", lambda *_, **__: {"status": "not run", "reason": "no tracer here"}
     )
-    a = argparse.Namespace(backend="sqlite", work=str(tmp_path), commits=3, cpus="0")
+    a = argparse.Namespace(backend="sqlite", work=str(tmp_path), commits=3, cpus="0", config="aligned", dataset="nq")
     assert text_search_cli.cmd_durability(a) == 0
     got = json.loads((tmp_path / "durability_sqlite.json").read_text())
     assert {c: got[c]["row_fields"]["durability_readback"]["synchronous"] for c in got} == {
@@ -2133,3 +2133,77 @@ def test_capabilities_of_an_engine_whose_load_passed_its_limit_open_no_store(tmp
     assert text_search_cli.cmd_capabilities(a) == 0
     assert "load over cap" in capsys.readouterr().out
     assert not os.path.exists(os.path.join(work, "capabilities_surrealdb_embedded.aligned.json"))
+
+
+class _SlowEngine:
+    """A stand-in for an engine whose open never returns in time."""
+
+    cname = None
+    run_vol = None
+    golden_vol = None
+
+    def __init__(self, delay_s):
+        self.delay_s = delay_s
+
+    def open(self, *_):
+        import time
+
+        time.sleep(self.delay_s)
+
+    def close(self):
+        pass
+
+
+def _quick_limit(monkeypatch, cap_s):
+    monkeypatch.setattr(core, "CAP_GRACE_S", 0.2)
+    monkeypatch.setattr(core, "LOAD_CAP_S_BY_SIZE", {"small": cap_s})
+
+
+def test_capabilities_over_the_limit_end_with_a_record_and_return_0(tmp_path, capfd, monkeypatch):
+    """#866: the untimed `capabilities` has the load limit, enforced from outside; past it the step is on file and the data phase goes on."""
+    _quick_limit(monkeypatch, 1)
+    monkeypatch.setattr(text_search_cli, "make_engine", lambda *_: _SlowEngine(60))
+    a = argparse.Namespace(work=str(tmp_path), backend="sqlite", config="aligned", dataset="nq")
+    assert text_search_cli.cmd_capabilities(a) == 0
+    assert "capabilities over cap" in capfd.readouterr().out
+    rec = json.load(open(tmp_path / "check_over_cap_capabilities_sqlite.aligned.nq.json"))
+    assert rec["outcome"] == "over cap" and rec["cap_s"] == 1 and rec["step"] == "capabilities"
+    assert not [f for f in os.listdir(tmp_path) if f.endswith(".cap")]
+
+
+def test_capabilities_under_the_limit_give_the_normal_output(tmp_path, capfd, monkeypatch):
+    _quick_limit(monkeypatch, 60)
+    monkeypatch.setattr(text_search_cli, "make_engine", lambda *_: _SlowEngine(0))
+    monkeypatch.setattr(text_search_cli, "store_of", lambda *_: str(tmp_path / "store"))
+    monkeypatch.setattr(tc, "capability_rows", lambda eng: {"k": {"status": "ok", "statement": "s"}})
+    a = argparse.Namespace(work=str(tmp_path), backend="sqlite", config="aligned", dataset="nq")
+    assert text_search_cli.cmd_capabilities(a) == 0
+    assert "sqlite aligned k ok s" in capfd.readouterr().out
+    assert json.load(open(tmp_path / "capabilities_sqlite.aligned.json"))["k"]["status"] == "ok"
+    assert not [f for f in os.listdir(tmp_path) if f.startswith("check_over_cap")]
+
+
+def test_durability_over_the_limit_ends_with_a_record_and_return_0(tmp_path, capfd, monkeypatch):
+    """#866: the readback child and the tracer child are in the ended process group, so the step has an end."""
+    _quick_limit(monkeypatch, 1)
+    import time
+
+    monkeypatch.setattr(text_search_cli, "_durability_body", lambda a: time.sleep(60))
+    a = argparse.Namespace(work=str(tmp_path), backend="sqlite", config="aligned", dataset="nq")
+    assert text_search_cli.cmd_durability(a) == 0
+    assert "durability over cap" in capfd.readouterr().out
+    assert json.load(open(tmp_path / "check_over_cap_durability_sqlite.aligned.nq.json"))["step"] == "durability"
+
+
+def test_durability_under_the_limit_gives_the_normal_output(tmp_path, capfd, monkeypatch):
+    _quick_limit(monkeypatch, 60)
+
+    def body(a):
+        print("durability ran")
+        return 0
+
+    monkeypatch.setattr(text_search_cli, "_durability_body", body)
+    a = argparse.Namespace(work=str(tmp_path), backend="sqlite", config="aligned", dataset="nq")
+    assert text_search_cli.cmd_durability(a) == 0
+    assert "durability ran" in capfd.readouterr().out
+    assert not [f for f in os.listdir(tmp_path) if f.startswith("check_over_cap")]

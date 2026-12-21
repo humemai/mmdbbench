@@ -207,7 +207,12 @@ def _load_body(a):
 
 
 def cmd_integrity(a):
-    """Every record of the loaded store against the template of YCSB's `dataintegrity=true`, and the digest against the oracle's."""
+    """Every record of the loaded store against the template of YCSB's `dataintegrity=true`, and the digest against the oracle's. The scan runs under the load limit of
+    its size (`core.check_supervised`), enforced from outside: a store that cannot be scanned in time is on file as `check_over_cap_integrity_<backend>.json`."""
+    return core.check_supervised(a.work, "integrity", a.backend, kc.SCALE, lambda: _integrity_body(a))
+
+
+def _integrity_body(a):
     # the load decides: no load.json means its load skipped, so there is nothing to check; a loaded engine
     # that is unreachable now owes the check, so that fails
     if not os.path.exists(p(a.work, "store", a.backend, "load.json")):
@@ -219,6 +224,7 @@ def cmd_integrity(a):
         return 1
     params = read_json(p(a.work, "params.json"))
     eng = make_engine(a.backend, a)
+    core.track_resources(eng, begin_load=False)
     eng.open(p(a.work, "store", a.backend), p(a.work, "run", "integrity-" + a.backend), False)
     n, bad = 0, []
     for k, rec in eng.rows():
@@ -619,7 +625,7 @@ def cmd_smoke(a):
         try:
             smoke_check.step(errors, b, "load", cmd_load(sub))
             smoke_check.step(
-                errors, b, "integrity", core.run_in_child(lambda: cmd_integrity(sub))
+                errors, b, "integrity", core.run_in_child(lambda: _integrity_body(sub))
             )  # in a child: an embedded engine's Java VM must not start in this process, which forks the next load (#862)
             smoke_check.step(errors, b, "qualify", cmd_qualify(sub))
         except Exception as e:

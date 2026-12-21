@@ -351,12 +351,23 @@ def cmd_sample_check(a):
 
 def cmd_capabilities(a):
     """The capability rows of an engine, read on a copy of its loaded NQ store. An engine whose load passed its limit has no store to open,
-    so it has no capability rows: the step says so and goes on, as `qualify` does."""
+    so it has no capability rows: the step says so and goes on, as `qualify` does. The read runs under the load limit of 1 h at the small size (`core.check_supervised`)."""
     name = f"{a.backend}.{a.config}.{a.dataset}"
     if core.load_over_cap(a.work, name):
         print(name, "load over cap: no store to read the capabilities from")
         return 0
+    return core.check_supervised(
+        a.work, "capabilities", name, data.DATASETS[a.dataset]["scale"], lambda: _capabilities_body(a), size="small"
+    )
+
+
+def _capabilities_body(a):
+    name = f"{a.backend}.{a.config}.{a.dataset}"
+    if core.load_over_cap(a.work, name):  # also the smoke, which calls the body in its own child
+        print(name, "load over cap: no store to read the capabilities from")
+        return 0
     eng = make_engine(a.backend, a)
+    core.track_resources(eng, begin_load=False)
     run_dir = p(a.work, "run", "caps-" + a.backend)
     eng.open(store_of(a.work, a.dataset, a.backend, a.config), run_dir, True)
     caps = tc.capability_rows(eng)
@@ -413,7 +424,15 @@ def readback_in_child(backend, cls, run_dir):
 
 
 def cmd_durability(a):
-    """Per class: the setting read back from the running engine, and the durability calls per commit counted under a tracer (design 3.0). Untimed."""
+    """Per class: the setting read back from the running engine, and the durability calls per commit counted under a tracer (design 3.0). Untimed, under the load limit
+    of 1 h at the small size (`core.check_supervised`): the read-back and tracer children are in the process group that is ended."""
+    name = f"{a.backend}.{a.config}.{a.dataset}"
+    return core.check_supervised(
+        a.work, "durability", name, data.DATASETS[a.dataset]["scale"], lambda: _durability_body(a), size="small"
+    )
+
+
+def _durability_body(a):
     why = ENGINES[a.backend].unavailable_reason()
     if why:
         print(f"{a.backend}: skipped, {why}")
@@ -427,6 +446,7 @@ def cmd_durability(a):
             ok, bad, fields = readback_in_child(a.backend, cls, run_dir)
         else:
             eng = make_engine(a.backend, a, cls)
+            core.track_resources(eng, begin_load=False)
             eng.fresh = True
             try:
                 eng.open(
@@ -757,10 +777,10 @@ def cmd_smoke(a):
                     smoke_check.step(errors, f"{b} {cfg} {key}", "qualify", cmd_qualify(sub))
                     if key == "nq":
                         smoke_check.step(
-                            errors, f"{b} {cfg}", "capabilities", core.run_in_child(lambda: cmd_capabilities(sub))
+                            errors, f"{b} {cfg}", "capabilities", core.run_in_child(lambda: _capabilities_body(sub))
                         )  # in a child: an embedded engine's Java VM must not start in this process, which forks the next load (#862)
                         if not counted:  # the class does not depend on the configuration: one count per engine
-                            smoke_check.step(errors, b, "durability", cmd_durability(sub))
+                            smoke_check.step(errors, b, "durability", _durability_body(sub))
                             counted = True
                 except Exception as e:
                     smoke_check.note(errors, f"{b} {cfg} {key}: {type(e).__name__}: {str(e)[:300]}")

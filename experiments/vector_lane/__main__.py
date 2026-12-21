@@ -8,7 +8,7 @@ import os
 import sys
 
 from . import cell as cellmod
-from . import containers, datasets, engines, queue_run, schedule, scoring, verdict
+from . import containers, datasets, engines, limits, queue_run, schedule, scoring, verdict
 
 import bench_common  # noqa: E402  (engines puts experiments/ on sys.path)
 import humemdb_pin  # noqa: E402
@@ -121,7 +121,54 @@ def smoke_files(data_root, spec):
 
 
 def cmd_cell(a):
+    """One run of one cell, under the cap of one query seen from outside (#866): the run is a forked child of its own process group, writes the deadline of the
+    query it is in into a slot file, and this process ends it, with its group and its container, when a query is past the cap plus the grace. It then writes the
+    run's row as `over cap`. A run whose store build passed the load cap writes that row at once and opens nothing."""
     containers.install_term_handlers()  # the driver ends a `repeat` run with SIGTERM: the engine must still be closed (containers.py)
+    core = limits.core
+    if a.store_root:
+        why = limits.over_cap_error(a.workdir, limits.load_name(a.arm, a.dataset))
+        if why:
+            row = cellmod.base_row(a.arm, a.dataset, a.rep, a.mode, {})
+            row.update({"outcome": "over cap", "error": why, "load_over_cap": True, "store_phase": "measure"})
+            return _append_over_cap(a, row)
+    os.makedirs(a.workdir, exist_ok=True)
+    slot_path = os.path.join(a.workdir, f"cell-{os.getpid()}.cap")
+    try:
+        return core.run_supervised(lambda: _cell_once(a), slot_path, lambda slot, path: _record_killed(a, slot, path))
+    finally:
+        containers.sweep_dead_owners()  # the end of the claim: a killed run's container goes with it
+
+
+def _append_over_cap(a, row):
+    if a.out and os.environ.get("VECLANE_ROLE", "data") == "data":
+        cellmod.append_row(a.out, row)
+    print(json.dumps({k: row.get(k) for k in ("backend", "dataset", "rep", "outcome", "error")}))
+    return 1
+
+
+def _record_killed(a, slot, slot_path):
+    """The run was ended from outside because a query passed the cap: its row is the one the run had published before its passes, with the over-cap fields."""
+    core = limits.core
+    hit = slot.overdue_entry(core.CAP_GRACE_S)
+    cap = hit[1] if hit else core.CAP_S
+    try:
+        row = json.load(open(slot_path + ".partial"))
+    except (OSError, ValueError):
+        row = cellmod.base_row(a.arm, a.dataset, a.rep, a.mode, {})
+    row.update(
+        {
+            "outcome": "over cap",
+            "cap_s": cap,
+            "error": f"one query passed the cap of {cap:g} s; the run was stopped from outside",
+            "cap_enforced_by": "driver",
+        }
+    )
+    containers.sweep_dead_owners()
+    return _append_over_cap(a, row)
+
+
+def _cell_once(a):
     cpus = cellmod.parse_cpus(a.cpus or os.environ.get("VECLANE_CPUS", "")) or None
     smoke_base, smoke_query = a.smoke_base, None
     if a.smoke_data:
@@ -275,7 +322,27 @@ def cmd_build(a):
             "--heap",
             a.heap,
         ]
-        rc |= subprocess.run(build_argv(arm, ds, extra, spec), check=False).returncode != 0
+        name = limits.load_name(arm, ds)
+        if limits.over_cap_error(
+            a.workdir, name
+        ):  # a build that passed the cap is not tried again; its record is what the later phases read
+            print(f"{cid}: build over cap (record load_over_cap_{name}.json), not tried again", flush=True)
+            continue
+        argv = build_argv(arm, ds, extra, spec)
+        # the build is a child process of this one: under the shared load cap (#866) it is ended from outside as a process group, its partial store removed and
+        # its container swept; the dataset's own size picks the figure (the lane's datasets are small today)
+        rc |= (
+            limits.build_supervised(
+                a.workdir,
+                name,
+                cellmod.store.store_dir(a.store_root, arm, ds),
+                datasets.SPECS[ds],
+                lambda argv=argv: subprocess.run(argv, check=False).returncode,
+            )
+            != 0
+        )
+        if limits.over_cap_error(a.workdir, name):
+            containers.sweep_dead_owners()  # the killed build's container: its owner is gone now
     return int(rc)
 
 

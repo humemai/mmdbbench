@@ -750,7 +750,9 @@ def cmd_smoke(a):
                     smoke_check.step(errors, b, "load", cmd_load(sub))
                     smoke_check.step(errors, f"{b} {cfg} {key}", "qualify", cmd_qualify(sub))
                     if key == "nq":
-                        cmd_capabilities(sub)
+                        smoke_check.step(
+                            errors, f"{b} {cfg}", "capabilities", core.run_in_child(lambda: cmd_capabilities(sub))
+                        )  # in a child: an embedded engine's Java VM must not start in this process, which forks the next load (#862)
                         if not counted:  # the class does not depend on the configuration: one count per engine
                             smoke_check.step(errors, b, "durability", cmd_durability(sub))
                             counted = True

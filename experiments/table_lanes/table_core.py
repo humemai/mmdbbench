@@ -309,11 +309,49 @@ def remove_server_detached(eng):
         )
 
 
+def refuse_fork_with_jvm():
+    """Raise at once when a Java VM runs in this process. A forked child inherits the VM without its threads, and a lock that one of them held at the fork is never
+    released: the child hangs for ever (#862). JPype is not imported to ask: a process that never imported it has no VM through it."""
+    jpype = sys.modules.get("jpype")
+    if jpype is not None and jpype.isJVMStarted():
+        raise RuntimeError(
+            "a Java VM is running in this process (JPype), and a forked child would inherit it without its threads and could hang on a lock. "
+            "Run the engine work that needs the VM in a child (`run_in_child`) or in a fresh process, so that this process starts none (#862)."
+        )
+
+
+def run_in_child(target):
+    """Run `target()` in a forked child and return its exit code (1 when it raised). Engine work that starts a Java VM (embedded ArcadeDB through JPype) goes here
+    when the same process forks later (`run_supervised`, `load_supervised`): the VM lives and dies in the child, and this process starts none."""
+    import multiprocessing
+    import traceback
+
+    refuse_fork_with_jvm()
+
+    def child_main():
+        rc = 1
+        try:
+            rc = target() or 0
+        except BaseException:  # noqa: BLE001 - the exit code is what the parent reads
+            traceback.print_exc()
+        finally:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os._exit(rc)
+
+    child = multiprocessing.get_context("fork").Process(target=child_main)
+    child.start()
+    child.join()
+    return child.exitcode
+
+
 def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5):
     """Run `target()` in a forked child of its own process group and end it when a deadline in its slot is past by `grace_s`. Returns the child's exit code (a
-    shell's 128 + signal after a signal), or what `on_kill(slot, slot_path)` returns after the child was ended. This process opens no engine, so the fork copies none."""
+    shell's 128 + signal after a signal), or what `on_kill(slot, slot_path)` returns after the child was ended. This process opens no engine, so the fork copies none:
+    a Java VM that runs here is refused (`refuse_fork_with_jvm`)."""
     import multiprocessing
 
+    refuse_fork_with_jvm()
     grace_s = CAP_GRACE_S if grace_s is None else grace_s
 
     def child_main():

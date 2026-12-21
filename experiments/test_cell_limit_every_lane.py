@@ -40,12 +40,14 @@ def test_the_limit_is_the_same_figure_for_every_lane_scale(monkeypatch):
     assert core.cell_limit_s("tpch_large") is None  # no figure before #174
 
 
-def test_the_lifecycle_budget_inside_is_the_same_figure(monkeypatch):
+def test_the_lifecycle_budget_inside_ends_before_the_limit_outside(monkeypatch):
+    # the budget inside starts after engine open; it must end first so the row keeps the step it reached (#740)
     monkeypatch.delenv("LIFECYCLE_CELL_BUDGET_S", raising=False)
+    monkeypatch.delenv(core.CELL_LIMIT_ENV, raising=False)
     sys.path.insert(0, os.path.join(HERE, "lifecycle_lane"))
     import lifecycle_cells as lc
 
-    assert lc.CELL_BUDGET_S == 3600
+    assert lc.CELL_BUDGET_S == 3300 and lc.CELL_BUDGET_S < core.cell_limit_s("ldbc_small")
 
 
 CHILD = textwrap.dedent(
@@ -73,6 +75,9 @@ CHILD = textwrap.dedent(
         row["exec_t0"] = 1.0
         if os.environ["CELLTEST_MODE"] == "hang":
             time.sleep(60)
+        if os.environ["CELLTEST_MODE"] == "hang_step":
+            with tcells.Watchdog(50, lambda: None, extra={{"lower_bound_s": 50}}):
+                time.sleep(60)  # a step with its own longer cap (an ingest) that the whole-cell limit ends first
         row["outcome"] = "answered"
 
     def emit(row, hard):
@@ -116,6 +121,13 @@ def test_a_cell_past_its_limit_ends_recorded_whatever_the_scale_and_even_in_engi
     assert row["cap_enforced_by"] == "driver" and row["valid"] is True and row["metrics"] == {}
     assert "the cell passed its limit of 1 s" in row["error"]
     assert took < 15
+
+
+def test_a_cell_ended_by_its_limit_does_not_carry_the_fields_of_a_step_cap(tmp_path, monkeypatch):
+    monkeypatch.setenv(core.CELL_LIMIT_ENV, "1")
+    row, _ = run_driver(tmp_path, monkeypatch, "hang_step", "devops_small")
+    assert row["outcome"] == "over cap" and row["cap_scope"] == "cell" and row["cap_s"] == 1
+    assert "lower_bound_s" not in row
 
 
 def test_a_cell_inside_its_limit_is_not_touched(tmp_path, monkeypatch):

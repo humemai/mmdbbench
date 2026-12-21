@@ -37,8 +37,8 @@ KILLS_SMALL = 10  # kills of one life (design 3.11: 10 seeded points; the plan i
 
 
 CELL_BUDGET_S = int(
-    os.environ.get("LIFECYCLE_CELL_BUDGET_S") or 3600
-)  # one cell (a growth or a kill life) of one engine; past it the cell is `not finished` with the step it reached (#740). 3,600 s is the whole-cell limit of every lane (`core.cell_limit_s`, #866), which is also enforced from outside; the longest cell of the 12-18 pass took 1,262 s
+    os.environ.get("LIFECYCLE_CELL_BUDGET_S") or 3300
+)  # one cell (a growth or a kill life) of one engine; past it the cell is `not finished` with the step it reached (#740). 300 s under the whole-cell limit of every lane (3,600 s, `core.cell_limit_s`, #866, enforced from outside): this budget starts after engine open, so it must end first for the row to keep its progress; the longest cell of the 12-18 pass took 1,262 s
 
 
 def budget_text(s):

@@ -213,10 +213,13 @@ class Run:
                 core.over_limit_fields(cap),
                 error=f"the cell passed its limit of {cap} s; the run was stopped by the driver",
             )
-        try:
-            row.update(json.load(open(self.slot_path + ".extra")))
-        except (OSError, ValueError):
-            pass
+        if (
+            self.capped_scope != "cell"
+        ):  # the fields a step published for its own cap (an ingest's lower bound) do not describe a cell the whole-cell limit ended
+            try:
+                row.update(json.load(open(self.slot_path + ".extra")))
+            except (OSError, ValueError):
+                pass
         return row
 
     def kill(self):

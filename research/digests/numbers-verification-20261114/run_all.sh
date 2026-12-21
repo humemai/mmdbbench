@@ -22,7 +22,9 @@ SITE=${SITE:-$REPOS/humemai/humem.ai}; SITE_REF=${SITE_REF:-origin/main}
 if [ -f "$HARNESS/experiments/export_web.py" ]; then EXPDIR=experiments; else EXPDIR=benchmarks/experiments; fi
 RES=$HARNESS/$EXPDIR/results
 FREEZE=${FREEZE:-$RES/runs_paper.csv}
-PAPER_DIR=${PAPER_NOTES:?set PAPER_NOTES to the private paper notes folder}/numbers-n3-draft-20261114
+# PAPER_NOTES (the private paper notes folder) is needed only when PAPER_CSV or PAPER_SUMS is not given
+if [ -z "${PAPER_CSV:-}" ] || [ -z "${PAPER_SUMS:-}" ]; then : "${PAPER_NOTES:?set PAPER_NOTES, or both PAPER_CSV and PAPER_SUMS}"; fi
+PAPER_DIR=${PAPER_NOTES:-}/numbers-n3-draft-20261114
 PAPER_CSV=${PAPER_CSV:-$PAPER_DIR/runs_paper_e2_l1tpc_l2_draft.csv}; PAPER_SUMS=${PAPER_SUMS:-$PAPER_DIR/SHA256SUMS}
 ROWS=${ROWS:-$RES/runs.jsonl}
 OVERLAY_DIRS=${OVERLAY_DIRS:-}   # the landing's dense overlay directories (dense_mp5_<pin>, dense_mp5_small_<pin>), space separated: a parameter, for the l3d table

@@ -163,10 +163,10 @@ def test_the_hugging_face_pin_agrees_with_itself_and_holds_no_secret():
     pin = json.loads(raw)
     assert sum(d["files"] for d in pin["folders"].values()) == pin["sha256sums_lines"]
     assert (
-        pin["id_list_lines"]["ids/ids_small.txt.gz"] == 1000000
-        and pin["id_list_lines"]["ids/ids_large.txt.gz"] == 4197423
+        pin["id_list_lines"]["ids/ids_small.txt.gz"] == 500000
+        and pin["id_list_lines"]["ids/ids_large.txt.gz"] == 4000000
     )
-    assert pin["folders"]["small"]["files"] == 10 and pin["folders"]["large"]["files"] == 1898
+    assert pin["folders"]["small"]["files"] == 10 and pin["folders"]["large"]["files"] == 1839
     assert "token" not in raw.lower() and "/home/" not in raw
 
 

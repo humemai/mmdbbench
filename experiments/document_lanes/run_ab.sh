@@ -3,7 +3,7 @@
 # Phases, in this order, one claim each: inputs, check, load, qualify, solo, plan, parallel (or par: plan, parallel and analyze), analyze.
 # Environment: DL_KIT (the sampling kit's openalex-works folder: small/, pool/, pool_ids.tsv.gz; `inputs` only), DL_DATA (the data root this study reads: load/, insert/, inputs.json),
 # DL_WORK (the study folder), DL_RUN (run name, YY.MM), HUMEM_HOST_CPUS (the solo lane's cpus, default 0-11), DL_MEM_GB (memory cap of one cell, default 24: two caps fit in 48 GB),
-# DL_PROFILE (small by default), DL_BACKENDS, DL_ONLY (comma list of workloads for `solo`) DL_K (works in the small size, default 1000000).
+# DL_PROFILE (small by default), DL_BACKENDS, DL_ONLY (comma list of workloads for `solo`) DL_K (works in the small size, default 500000).
 # Every write cell runs in the class `bounded`; `solo` also runs the check cell D02@strict (n=3), which the parallel phases leave out.
 # `inputs`, `check`, `load`, `qualify` are untimed. The timed claims are `solo` and `parallel`, on the solo lane's cpus.
 # Parallel pass (shared queue, humemai/mmdbbench#378): QUEUE_WORKERS (equal pinned cpusets separated by '/', e.g. 0-3/4-7), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771). QUEUE_PEAK_FALLBACK_GB (optional, `plan` only): the memory cap in GiB that a cell with no measured solo peak is queued at; QUEUE_CALIBRATION_FIRST_GB (optional, with it, `plan` only): a cell with no measured peak is first calibrated at this smaller cap in GiB so several calibration runs fit the budget at once, and again at the fallback cap if it goes over (#676); without it such a cell stays solo only.
@@ -23,7 +23,7 @@ STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$Q
 mkdir -p "$DL_WORK"
 case "$OUT" in
   inputs)  KIT=${DL_KIT:?DL_KIT is the sampling kit folder}
-           cli make-inputs --data-root "$DL_DATA" --small "$KIT/small" --pool "$KIT/pool" --ids "$KIT/pool_ids.tsv.gz" --k "${DL_K:-1000000}" ;;
+           cli make-inputs --data-root "$DL_DATA" --small "$KIT/small" --pool "$KIT/pool" --ids "$KIT/pool_ids.tsv.gz" --k "${DL_K:-500000}" ;;
   check)   cli check-data "${COMMON[@]}"; cli prepare "${COMMON[@]}" ;;
   load)    for b in ${REAL//,/ }; do cli load "${COMMON[@]}" --backend "$b"; done ;;
   qualify) for b in ${REAL//,/ }; do cli qualify "${COMMON[@]}" --backend "$b"; cli capabilities "${COMMON[@]}" --backend "$b"; done ;;

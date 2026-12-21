@@ -14,7 +14,7 @@ For each cell of the two document lanes (document OLTP and document OLAP) on a s
 - A data root has `load/` (the small size, loaded into every engine) and `insert/` (works that are not loaded, the source of D02, D03 and D06 inserts), and `inputs.json` with the bytes and SHA-256 of every file. `check-data` verifies it before any `prepare`, `load` or run; a difference stops the study before a row exists.
 - Keys are the work `id` as a string in every engine.
 - Parameters are drawn by `prepare` by one seeded program (seed 20261203) from the loaded works: a seeded reservoir per write cell for keys, and bindings from the values that match at least 20 works (a D07a predicate matches 10 to 30 works; a work counts once for a topic it lists twice), counted on the loaded works; `prepare` counts the matches of every drawn binding apart from the draw and stops when one is below its floor. The expected answer of every read binding is computed by plain Python over the same files (the oracle), never by another engine. The parameters, the expected answers and the original records of the touched keys are written to `params.json` and `golden.json.gz`, and their SHA-256 is recorded in the manifest before the first timed row.
-- Sizes follow the design: the small size only in this study. K, the count of works loaded, is 1,000,000 (decided 2026-12-07; design 3.3 gives about 1M for the small size, and 1,000,000 is the default of `make-inputs --k` and of `DL_K`). The insert set is the next 12,000 ranks of the pool (the default of `--n-insert`). The measurement of record size and index overhead that design 3.3 asks for before the counts are fixed is not a condition of the small size any more.
+- Sizes follow the design: the small size only in this study. K, the count of works loaded, is 500,000 (decided 2026-12-21 by the owner for faster iteration; it was 1,000,000 from 2026-12-07, and 500,000 is the default of `make-inputs --k` and of `DL_K`). The insert set is the next 12,000 ranks of the pool (the default of `--n-insert`). The measurement of record size and index overhead that design 3.3 asks for before the counts are fixed is not a condition of the small size any more.
 - The synthetic works of `make-synth` and the smoke exist for the tests and the smoke only. A row of them is never data of the study.
 
 ## 3. Engines and settings
@@ -128,7 +128,7 @@ No figure here is a row of a run until its own registration says so. Nothing abo
 1. n per side is 5 for OLAP and 20 for OLTP, as the table lanes; the design page says n=5 for every cell.
 2. The parameter and size constants that the design page leaves open are set as in section 5: 5 bindings per read cell, 1000 operations per OLTP cell, a batch of 1000 works. The list of open definitions is in the pull request.
 3. D04 and D07 have two parameter sets each; they are cells of their own (D04a and D04b, D07a and D07b), so each has its own verdict.
-4. K is 1,000,000 works (section 2); the run of 2026-12-05 set `DL_K=1000000` and this file now says so.
+4. K is 500,000 works from 2026-12-21 (section 2); the run of 2026-12-05 set `DL_K=1000000`.
 5. ArangoDB and Elasticsearch are engines that run (a real class each), so they have settings rows and rows in the generated durability table of section 3.
 
 

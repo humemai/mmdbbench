@@ -220,3 +220,11 @@ Why: #788 sets the list of databases for the next timed pass, and these five wer
 What was read before this amendment: no row of the vector lane exists in the repository for any of these five arms, under this design or an earlier one. The only files that name `arcadedb_server`, `surrealdb_server` or the other arms are the durability audit results (not vector lane rows) and the adapter smoke, which runs on stand-in data and is not a result. No result of this design was read for them.
 
 What stays: the published 26.12 rows and their data files, and the registration above as it was when those rows were made.
+
+## Amendment of 2026-12-21: time limits from outside, and `load_s` only from timed claims (Refs #866; added before any timed row under it)
+
+What changes: the store build of section 10 runs under the shared load cap (`core.load_cap_s`, 3,600 s at the small size, the same for every engine and lane), and each query runs under the shared query cap (`core.CAP_S`, 300 s). Both are enforced from outside the process that does the work: a build past its cap is ended as a process group, its container swept and its partial store removed, and `load_over_cap_<arm>.<dataset>.json` is written, which later phases read as over cap instead of trying again. A query past its cap ends the run, and the row says `over cap`. A run with an `over cap` row is invalid for the reason `over cap`, is kept and reported, and the cell breaks after 3 such runs as for any own failure.
+
+`load_s` (ingest plus index) is a decision metric only from single-claim rows (`store_phase` `single`), where the load and the index build are inside the timed claim. A store-mode row (`store_phase` `measure`) carries the build's times for the record only, because they were measured in an untimed bulk claim, and its `load_s` is missing in the verdict.
+
+Why: the rule since 2026-12-19 is that every load, index build and query has a limit enforced from outside, and a decision metric is read from a timed measurement. No data, scoring, ladder or engine changes, and no row under this amendment exists yet.

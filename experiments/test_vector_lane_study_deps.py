@@ -18,7 +18,9 @@ PKG = Path(__file__).resolve().parent / "vector_lane"
 SCRIPT = PKG / "study" / "run_ab.sh"
 STDLIB = set(sys.stdlib_module_names)
 # Modules of the experiments folder itself (`bounded_class`): the package puts that folder on sys.path, so they are not packages to name in --with.
-LOCAL = {f.stem for f in PKG.parent.glob("*.py")}
+LOCAL = {f.stem for f in PKG.parent.glob("*.py")} | {
+    f.stem for f in (PKG.parent / "table_lanes").glob("*.py")
+}  # and the shared table_core (`limits.py`, #866)
 
 
 def top_level_third_party():

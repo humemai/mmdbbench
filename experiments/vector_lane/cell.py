@@ -12,7 +12,7 @@ import shutil
 import time
 import uuid
 
-from . import containers, covariates, datasets, index_readback, scoring, store
+from . import containers, covariates, datasets, index_readback, limits, scoring, store
 from .engines import bc
 from .engines import ENGINES, CannotExpress, Config, NotInstalled
 from .schedule import SEED
@@ -98,11 +98,28 @@ def base_row(arm, ds_id, rep, mode, extra):
 
 
 def run_search_pass(engine, queries, k=scoring.K):
+    """The answers and the seconds of each query. Every query runs under the shared cap of one query (`core.CAP_S`, 300 s, #866): the deadline is written into the
+    run's slot file before the query, outside the timed span, and `cmd_cell`'s supervisor ends the run from outside if the query holds the process past it. A query
+    that returns after the cap, or fails after running past it, is over cap here (`OverCap`)."""
+    core = limits.core
     ids, secs = [], []
     for q in queries:
+        core.arm_cap(core.CAP_S)
         t0 = time.perf_counter()
-        r = engine.search(q, k)
-        secs.append(time.perf_counter() - t0)
+        try:
+            r = engine.search(q, k)
+        except Exception as e:
+            if time.perf_counter() - t0 > core.CAP_S:
+                raise limits.OverCap(
+                    f"one query failed after running past the cap of {core.CAP_S} s ({type(e).__name__})"
+                ) from e
+            raise
+        finally:
+            dt = time.perf_counter() - t0
+            core.disarm_cap()
+        if dt > core.CAP_S:
+            raise limits.OverCap(f"one query took {dt:.0f} s, past the cap of {core.CAP_S} s")
+        secs.append(dt)
         ids.append(r)
     return ids, secs
 
@@ -336,6 +353,9 @@ def run_cell(
             engine, spec.engine_metric
         )  # the index answers with the distance the dataset asks for
         row.update({"breadth_kind": engine.breadth_kind, "breadth_note": engine.breadth_note or None})
+        limits.core.publish_cap_row(
+            row
+        )  # the row so far: the supervisor completes it as `over cap` if a query has to be ended from outside (#866)
         if engine.breadth_kind is None:
             point = {"outcome": "reached", "breadth": None, "recall": None, "tried": []}
         elif calibrate or (calibrate_if_missing and not load_oppoints(oppoints_path).get(cell)):
@@ -376,6 +396,8 @@ def run_cell(
         )
         row["best_recall10"] = point["recall"] if point["outcome"] != "reached" else rec
         row.update(engine.row_fields())
+    except limits.OverCap as e:
+        row.update({"outcome": "over cap", "cap_s": e.cap_s, "error": str(e)})
     except CannotExpress as e:
         row.update({"outcome": "cannot express", "error": None, "reason": str(e)})
     except store.StoreError as e:

@@ -533,6 +533,9 @@ def test_a_stand_in_cell_defaults_to_the_stand_in_counts_and_takes_explicit_ones
 
     seen = []
     monkeypatch.setattr(vm.containers, "install_term_handlers", lambda: None)
+    monkeypatch.setattr(vm.containers, "sweep_dead_owners", lambda: None)
+    # the cell runs under its supervisor in a forked child (#866); here inline, so that the stand-in sees the counts
+    monkeypatch.setattr(vm.limits.core, "run_supervised", lambda target, *a, **kw: target())
     monkeypatch.setattr(vm.cellmod, "run_cell", lambda *a, **kw: seen.append(kw) or {"outcome": "reached"})
     base = ["cell", "--data-root", str(tmp_path), "--arm", "sqlite_vec1", "--dataset", "caselaw1536", "--smoke-data"]
     vm.cmd_cell(vm.parser().parse_args(base))

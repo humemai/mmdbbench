@@ -87,6 +87,8 @@ def welch_ci(a, b, conf):
 
 def metric_value(row, name):
     if name == "load_s":
+        if row.get("store_phase") == "measure":
+            return None  # a store-mode row carries the build's times for the record; they were not measured in a timed claim (#866)
         return (row.get("ingest_s") or 0.0) + (row.get("index_s") or 0.0)
     return row.get(name)
 
@@ -185,6 +187,11 @@ def run_valid(row, rec, foreign_busy_cores=0.0):
     How busy the workers were (`rec["busy_fraction"]`) is recorded, never a validity rule (#378)."""
     if rec is not None and rec.get("timeout"):
         return False, "did not finish (run cap)"
+    if row.get("outcome") == "over cap":
+        return (
+            False,
+            "over cap",
+        )  # a step passed its cap (#866): the row is kept and reported, the run is not a figure; the cell breaks after 3 such runs
     if row.get("error") or row.get("outcome") in ("error", None):
         return False, "error"
     if row.get("cpus_ok") is False:

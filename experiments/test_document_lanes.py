@@ -4,6 +4,7 @@ Python build) end to end on synthetic works, the shared passes reused from the t
 No docker, no JVM, no DuckDB and no server here: DuckDB, PostgreSQL and ArcadeDB are exercised by `document_cli.py smoke`, not by CI.
 """
 
+import argparse
 import json
 import os
 import re
@@ -691,3 +692,18 @@ def test_prereg_names_the_bounded_settings_the_check_cell_and_the_flag():
         and "still name the `strict` settings" not in PREREG
         and "class `strict`, set explicitly" not in PREREG
     )
+
+
+def test_capabilities_of_an_engine_whose_load_passed_its_limit_open_no_store(tmp_path, capsys, monkeypatch):
+    """As in the text lane: an engine whose load was over cap has no store, so `capabilities` says so instead of opening one."""
+    work = str(tmp_path)
+    json.dump({"cap_s": 1}, open(core.load_over_cap_path(work, "surrealdb_embedded"), "w"))
+
+    def no_engine(*_):
+        raise AssertionError("an engine was made for a load that passed its limit")
+
+    monkeypatch.setattr(document_cli, "make_engine", no_engine)
+    a = argparse.Namespace(work=work, backend="surrealdb_embedded")
+    assert document_cli.cmd_capabilities(a) == 0
+    assert "load over cap" in capsys.readouterr().out
+    assert not os.path.exists(os.path.join(work, "capabilities_surrealdb_embedded.json"))

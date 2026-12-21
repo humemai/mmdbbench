@@ -531,6 +531,52 @@ def load_supervised(work, name, store, scale, body, size=None):
     return run_supervised(child, os.path.join(work, f"load_{name}.cap"), on_kill)
 
 
+def check_over_cap_path(work, step, name):
+    return os.path.join(work, f"check_over_cap_{step}_{name}.json")
+
+
+def check_supervised(work, step, name, scale, body, size=None):
+    """An untimed whole-store step of a lane (`capabilities`, `durability`, `integrity`) under the load limit of its size (`load_cap_s`), enforced from outside like a
+    load: `body()` runs in a forked child of its own process group. A step that passes the limit is ended with everything it started (its server container and
+    volumes removed), one record written (`check_over_cap_<step>_<name>.json`) and a line printed, and the step returns 0 so that the data phase goes on, as an
+    over-cap load does. No limit for the size: the body runs here. Callers that already run in a forked child (a smoke) call the body, not this: it forks once."""
+    cap = load_cap_s(scale, size)
+    if cap is None:
+        return body()
+    rec_path = check_over_cap_path(work, step, name)
+    if os.path.exists(rec_path):  # an earlier run's outcome is not this run's
+        os.remove(rec_path)
+
+    def on_kill(slot, slot_path):
+        try:
+            names = json.load(open(slot_path + ".extra"))
+        except (OSError, ValueError):
+            names = {}
+        remove_server_detached(types_ns(names))
+        write_json_atomic(
+            rec_path,
+            {
+                "name": name,
+                "step": step,
+                "outcome": "over cap",
+                "cap_s": cap,
+                "scale": scale,
+                "error": f"the {step} check passed the cap of {cap} s; the run was stopped",
+                "ts_utc": now_utc(),
+            },
+        )
+        print(name, step, "over cap", cap, "s (ended from outside)", flush=True)
+        return 0
+
+    def child():
+        arm_cap(cap)
+        rc = body()
+        exit_if_late()
+        return rc
+
+    return run_supervised(child, os.path.join(work, f"check_{step}_{name}.cap"), on_kill)
+
+
 SEED = 20261203
 CAP_S = int(
     os.environ.get("TABLELANES_SMOKE_CAP_S") or 300

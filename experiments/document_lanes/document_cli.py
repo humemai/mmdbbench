@@ -183,13 +183,18 @@ def _qualify_body(a):
 
 def cmd_capabilities(a):
     """The capability rows of an engine, read on its loaded store. An engine whose load passed its limit has no store to open, so it has no
-    capability rows: the step says so and goes on, as `qualify` does."""
+    capability rows: the step says so and goes on, as `qualify` does. The read runs under the load limit of its size (`core.check_supervised`), enforced from outside."""
     if core.load_over_cap(a.work, a.backend):
         print(a.backend, "load over cap: no store to read the capabilities from")
         return 0
+    return core.check_supervised(a.work, "capabilities", a.backend, SCALE, lambda: _capabilities_body(a))
+
+
+def _capabilities_body(a):
     params = read_json(p(a.work, "params.json"))
     golden = read_json(p(a.work, "golden.json.gz"), gz=True)
     eng = make_engine(a.backend, a)
+    core.track_resources(eng)
     run_dir = p(a.work, "run", "caps-" + a.backend)
     eng.open(p(a.work, "store", a.backend), run_dir, True)
     sample = golden[params["D01"]["keys"][0]]
@@ -497,7 +502,7 @@ def cmd_smoke(a):
             smoke_check.step(errors, b, "load", cmd_load(sub))
             smoke_check.step(errors, b, "qualify", cmd_qualify(sub))
             smoke_check.step(
-                errors, b, "capabilities", core.run_in_child(lambda: cmd_capabilities(sub))
+                errors, b, "capabilities", core.run_in_child(lambda: _capabilities_body(sub))
             )  # in a child: an embedded engine's Java VM must not start in this process, which forks the next load (#862)
         except Exception as e:
             smoke_check.note(errors, f"{b}: {type(e).__name__}: {str(e)[:300]}")

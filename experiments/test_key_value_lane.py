@@ -1059,15 +1059,15 @@ def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatc
         assert cls.STUB and name in key_value_cli.BACKENDS
 
 
-def test_integrity_skips_an_engine_that_load_skipped(tmp_path, lanes, monkeypatch, capsys):
+def test_integrity_skips_an_engine_that_load_skipped(tmp_path, lanes, monkeypatch, capfd):
     monkeypatch.setenv(
         "KV_REDIS_URL", "redis://127.0.0.1:1/0"
     )  # nothing listens there: load skips, so no store exists and integrity must not open one
     a = argparse.Namespace(backend="redis", work=str(tmp_path), data_root=str(tmp_path))
-    assert key_value_cli.cmd_integrity(a) == 0 and "redis: skipped" in capsys.readouterr().out
+    assert key_value_cli.cmd_integrity(a) == 0 and "redis: skipped" in capfd.readouterr().out
 
 
-def test_a_skipped_load_removes_an_earlier_loads_record(tmp_path, lanes, monkeypatch, capsys):
+def test_a_skipped_load_removes_an_earlier_loads_record(tmp_path, lanes, monkeypatch, capfd):
     monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")  # nothing listens: this load skips
     monkeypatch.setattr(key_value_cli, "check", lambda a: (None, []))
     monkeypatch.setattr(key_value_cli, "make_engine", lambda *args, **kw: None)
@@ -1077,24 +1077,24 @@ def test_a_skipped_load_removes_an_earlier_loads_record(tmp_path, lanes, monkeyp
     (store / "load.json").write_text("{}")  # left by an earlier load in a reused work directory
     a = argparse.Namespace(backend="redis", work=str(tmp_path), data_root=str(tmp_path))
     assert key_value_cli.cmd_load(a) == 0 and not (store / "load.json").exists()
-    assert key_value_cli.cmd_integrity(a) == 0 and "its load did not run" in capsys.readouterr().out
+    assert key_value_cli.cmd_integrity(a) == 0 and "its load did not run" in capfd.readouterr().out
 
 
-def test_integrity_skips_an_engine_whose_load_skipped_even_if_it_answers_now(tmp_path, lanes, monkeypatch, capsys):
+def test_integrity_skips_an_engine_whose_load_skipped_even_if_it_answers_now(tmp_path, lanes, monkeypatch, capfd):
     monkeypatch.setattr(
         ke.KVRedis, "unavailable_reason", classmethod(lambda cls: None)
     )  # it answers now, but no load wrote a store
     a = argparse.Namespace(backend="redis", work=str(tmp_path), data_root=str(tmp_path))
-    assert key_value_cli.cmd_integrity(a) == 0 and "its load did not run" in capsys.readouterr().out
+    assert key_value_cli.cmd_integrity(a) == 0 and "its load did not run" in capfd.readouterr().out
 
 
-def test_integrity_fails_an_engine_that_loaded_but_is_unavailable_now(tmp_path, lanes, monkeypatch, capsys):
+def test_integrity_fails_an_engine_that_loaded_but_is_unavailable_now(tmp_path, lanes, monkeypatch, capfd):
     monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")
     store = tmp_path / "store" / "redis"
     store.mkdir(parents=True)
     (store / "load.json").write_text("{}")  # load wrote its store, so integrity may not skip it
     a = argparse.Namespace(backend="redis", work=str(tmp_path), data_root=str(tmp_path))
-    assert key_value_cli.cmd_integrity(a) == 1 and "integrity not run" in capsys.readouterr().out
+    assert key_value_cli.cmd_integrity(a) == 1 and "integrity not run" in capfd.readouterr().out
 
 
 def test_qualify_and_run_one_on_a_skipped_load_name_the_skip(tmp_path, lanes, monkeypatch):
@@ -1261,13 +1261,13 @@ def test_redis_open_that_fails_removes_its_container(monkeypatch, tmp_path):
 # ---------------------------------------------------------------- the command line steps
 
 
-def test_cli_steps_on_a_tiny_root(study, tmp_path, capsys):
+def test_cli_steps_on_a_tiny_root(study, tmp_path, capfd):
     a0, root, work0, params, _ = study
     work = str(tmp_path / "work")
     shutil.copytree(work0, work)  # this test damages its store: it works on a copy
     a = argparse.Namespace(**dict(vars(a0), work=work))
     store = os.path.join(work, "store", "sqlite")
-    assert key_value_cli.cmd_integrity(a) == 0 and "0 wrong, digest equal" in capsys.readouterr().out
+    assert key_value_cli.cmd_integrity(a) == 0 and "0 wrong, digest equal" in capfd.readouterr().out
     assert key_value_cli.cmd_qualify(a) == 0
     forms = json.load(open(os.path.join(work, "forms_sqlite.json")))
     assert set(forms) == set(ke.KINDS) and all(f["outcome"] == "answered" for f in forms.values())
@@ -1285,7 +1285,7 @@ def test_cli_steps_on_a_tiny_root(study, tmp_path, capsys):
     )
     cx.commit()
     cx.close()
-    assert key_value_cli.cmd_integrity(a) == 1 and "1 wrong, digest DIFFERS" in capsys.readouterr().out
+    assert key_value_cli.cmd_integrity(a) == 1 and "1 wrong, digest DIFFERS" in capfd.readouterr().out
 
 
 # ---------------------------------------------------------------- the passes are the table lanes' own
@@ -2210,3 +2210,51 @@ class _FakeCursor:
 
     def fetchall(self):
         return self.rows
+
+
+def _integrity_work(tmp_path, monkeypatch, cap_s, rows):
+    monkeypatch.setattr(core, "CAP_GRACE_S", 0.2)
+    monkeypatch.setattr(core, "LOAD_CAP_S_BY_SIZE", {"small": cap_s})
+    os.makedirs(tmp_path / "store" / "sqlite")
+    (tmp_path / "store" / "sqlite" / "load.json").write_text("{}")
+    monkeypatch.setattr(key_value_cli.ENGINES["sqlite"], "unavailable_reason", staticmethod(lambda: None))
+    monkeypatch.setattr(key_value_cli, "read_json", lambda path: {"seed": 1, "load_digest": "d", "recordcount": 0})
+
+    class Eng:
+        cname = run_vol = golden_vol = None
+
+        def open(self, *_):
+            pass
+
+        def rows(self):
+            return rows()
+
+        def digest(self):
+            return "d"
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(key_value_cli, "make_engine", lambda *_: Eng())
+    return argparse.Namespace(backend="sqlite", work=str(tmp_path))
+
+
+def test_integrity_over_the_limit_ends_with_a_record_and_return_0(tmp_path, monkeypatch, capfd):
+    """#866: the full-store scan has the load limit, enforced from outside; past it the step is on file and the data phase goes on."""
+
+    def slow():
+        time.sleep(60)
+        return iter(())
+
+    a = _integrity_work(tmp_path, monkeypatch, 1, slow)
+    assert key_value_cli.cmd_integrity(a) == 0
+    assert "integrity over cap" in capfd.readouterr().out
+    rec = json.load(open(tmp_path / "check_over_cap_integrity_sqlite.json"))
+    assert rec["outcome"] == "over cap" and rec["cap_s"] == 1
+
+
+def test_integrity_under_the_limit_gives_the_normal_output(tmp_path, monkeypatch, capfd):
+    a = _integrity_work(tmp_path, monkeypatch, 60, lambda: iter(()))
+    assert key_value_cli.cmd_integrity(a) == 0
+    assert "0 records, 0 wrong, digest equal" in capfd.readouterr().out
+    assert not [f for f in os.listdir(tmp_path) if f.startswith("check_over_cap")]

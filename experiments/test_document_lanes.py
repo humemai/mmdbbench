@@ -707,3 +707,48 @@ def test_capabilities_of_an_engine_whose_load_passed_its_limit_open_no_store(tmp
     assert document_cli.cmd_capabilities(a) == 0
     assert "load over cap" in capsys.readouterr().out
     assert not os.path.exists(os.path.join(work, "capabilities_surrealdb_embedded.json"))
+
+
+class _SlowEngine:
+    cname = None
+    run_vol = None
+    golden_vol = None
+
+    def open(self, *_):
+        import time
+
+        time.sleep(60)
+
+    def close(self):
+        pass
+
+
+def _caps_work(tmp_path, monkeypatch, cap_s):
+    monkeypatch.setattr(core, "CAP_GRACE_S", 0.2)
+    monkeypatch.setattr(core, "LOAD_CAP_S_BY_SIZE", {"small": cap_s})
+    json.dump({"D01": {"keys": ["k"]}}, open(tmp_path / "params.json", "w"))
+    monkeypatch.setattr(document_cli, "read_json", lambda path, gz=False: {"D01": {"keys": ["k"]}, "k": {}})
+    return argparse.Namespace(work=str(tmp_path), backend="sqlite")
+
+
+def test_capabilities_over_the_limit_end_with_a_record_and_return_0(tmp_path, capfd, monkeypatch):
+    """#866: the untimed `capabilities` has the load limit, enforced from outside; past it the step is on file and the data phase goes on."""
+    a = _caps_work(tmp_path, monkeypatch, 1)
+    monkeypatch.setattr(document_cli, "make_engine", lambda *_: _SlowEngine())
+    assert document_cli.cmd_capabilities(a) == 0
+    assert "capabilities over cap" in capfd.readouterr().out
+    rec = json.load(open(tmp_path / "check_over_cap_capabilities_sqlite.json"))
+    assert rec["outcome"] == "over cap" and rec["cap_s"] == 1
+    assert not os.path.exists(tmp_path / "capabilities_sqlite.json")
+
+
+def test_capabilities_under_the_limit_give_the_normal_output(tmp_path, capfd, monkeypatch):
+    a = _caps_work(tmp_path, monkeypatch, 60)
+    eng = _SlowEngine()
+    eng.open = lambda *_: None
+    monkeypatch.setattr(document_cli, "make_engine", lambda *_: eng)
+    monkeypatch.setattr(dc, "capability_rows", lambda e, sample: {"k": {"status": "ok", "statement": "s"}})
+    assert document_cli.cmd_capabilities(a) == 0
+    assert "sqlite k ok s" in capfd.readouterr().out
+    assert json.load(open(tmp_path / "capabilities_sqlite.json"))["k"]["status"] == "ok"
+    assert not [f for f in os.listdir(tmp_path) if f.startswith("check_over_cap")]

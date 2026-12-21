@@ -572,9 +572,6 @@ def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=Non
             "T08",
         ):  # before anything can fail: every row of the two classes says which sample it stands for
             row.update(sample_fields(ds["bindings"][cls], ds))
-            core.publish_cap_row(
-                row
-            )  # untimed, once: the row that the driver completes if it ends the cell at its limit
         f = forms.get(cls, {})
         if not f.get("form"):
             row.update(
@@ -587,6 +584,10 @@ def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=Non
             )
             return
         row.update({"form": f["form"], "form_outcome": f["outcome"], "load_mode": "bulk"})
+        if cls in ("T02", "T08"):
+            core.publish_cap_row(
+                row
+            )  # untimed, once: the row that the driver completes if it ends the cell at its limit
         if cls in WRITE:
             run_insert(eng, cell, f["form"], ds, row, on_cap)
         else:

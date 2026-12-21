@@ -121,7 +121,7 @@ def _load_body(a):
         print("inputs differ from their manifest, nothing is loaded:\n  " + "\n  ".join(probs))
         return 1
     eng = make_engine(a.backend, a)
-    core.track_resources(eng, begin_load=False)
+    core.track_resources(eng)
     store = p(a.work, "store", a.backend)
     info = eng.load(a.data_root, store)
     info.update(

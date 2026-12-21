@@ -171,7 +171,7 @@ def _load_body(a):
         return 1
     params = read_json(p(a.work, "params.json"))
     eng = make_engine(a.backend, a)
-    core.track_resources(eng, begin_load=False)
+    core.track_resources(eng)
     why = ENGINES[a.backend].unavailable_reason()
     if why:
         stale = p(a.work, "store", a.backend, "load.json")

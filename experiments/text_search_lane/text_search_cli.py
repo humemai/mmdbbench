@@ -235,7 +235,7 @@ def _load_body(a):
         print(f"{a.backend}: skipped, {why}")
         return 0
     eng = make_engine(a.backend, a)
-    core.track_resources(eng, begin_load=False)
+    core.track_resources(eng)
     store = store_of(a.work, a.dataset, a.backend, a.config)
     info = eng.load(a.data_root, store)
     want = params["datasets"][a.dataset]["digest"]

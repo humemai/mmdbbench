@@ -171,7 +171,7 @@ def _load_body(a):
         return 1
     params = read_json(p(a.work, "params.json"))
     eng = make_engine(a.backend, a)
-    core.track_resources(eng)
+    core.track_resources(eng, begin_load=False)
     why = ENGINES[a.backend].unavailable_reason()
     if why:
         stale = p(a.work, "store", a.backend, "load.json")
@@ -224,7 +224,7 @@ def _integrity_body(a):
         return 1
     params = read_json(p(a.work, "params.json"))
     eng = make_engine(a.backend, a)
-    core.track_resources(eng)
+    core.track_resources(eng, begin_load=False)
     eng.open(p(a.work, "store", a.backend), p(a.work, "run", "integrity-" + a.backend), False)
     n, bad = 0, []
     for k, rec in eng.rows():

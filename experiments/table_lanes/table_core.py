@@ -265,10 +265,12 @@ def resources_of(eng, attrs=RESOURCE_ATTRS):
     return {k: getattr(eng, k, None) for k in attrs} if eng is not None else {}
 
 
-def track_resources(eng, every_s=2.0):
+def track_resources(eng, every_s=2.0, begin_load=True):
     """In a supervised load: write the names of the engine's server container and volumes when they appear, so that the parent can remove them. A served engine
-    holds no interpreter lock while it waits on its server, so this thread runs; an embedded engine has no container."""
-    _begin_load()
+    holds no interpreter lock while it waits on its server, so this thread runs; an embedded engine has no container. An untimed check passes `begin_load=False`:
+    it must not remove the record and `load.json` of a load that finished in a parent process (a smoke)."""
+    if begin_load:
+        _begin_load()
     path = os.environ.get(CAP_SLOT_ENV)
     if not path:
         return

@@ -121,7 +121,7 @@ def _load_body(a):
         print("inputs differ from their manifest, nothing is loaded:\n  " + "\n  ".join(probs))
         return 1
     eng = make_engine(a.backend, a)
-    core.track_resources(eng)
+    core.track_resources(eng, begin_load=False)
     store = p(a.work, "store", a.backend)
     info = eng.load(a.data_root, store)
     info.update(
@@ -191,10 +191,13 @@ def cmd_capabilities(a):
 
 
 def _capabilities_body(a):
+    if core.load_over_cap(a.work, a.backend):  # also the smoke, which calls the body in its own child
+        print(a.backend, "load over cap: no store to read the capabilities from")
+        return 0
     params = read_json(p(a.work, "params.json"))
     golden = read_json(p(a.work, "golden.json.gz"), gz=True)
     eng = make_engine(a.backend, a)
-    core.track_resources(eng)
+    core.track_resources(eng, begin_load=False)
     run_dir = p(a.work, "run", "caps-" + a.backend)
     eng.open(p(a.work, "store", a.backend), run_dir, True)
     sample = golden[params["D01"]["keys"][0]]

@@ -235,7 +235,7 @@ def _load_body(a):
         print(f"{a.backend}: skipped, {why}")
         return 0
     eng = make_engine(a.backend, a)
-    core.track_resources(eng)
+    core.track_resources(eng, begin_load=False)
     store = store_of(a.work, a.dataset, a.backend, a.config)
     info = eng.load(a.data_root, store)
     want = params["datasets"][a.dataset]["digest"]
@@ -362,8 +362,12 @@ def cmd_capabilities(a):
 
 
 def _capabilities_body(a):
+    name = f"{a.backend}.{a.config}.{a.dataset}"
+    if core.load_over_cap(a.work, name):  # also the smoke, which calls the body in its own child
+        print(name, "load over cap: no store to read the capabilities from")
+        return 0
     eng = make_engine(a.backend, a)
-    core.track_resources(eng)
+    core.track_resources(eng, begin_load=False)
     run_dir = p(a.work, "run", "caps-" + a.backend)
     eng.open(store_of(a.work, a.dataset, a.backend, a.config), run_dir, True)
     caps = tc.capability_rows(eng)
@@ -442,7 +446,7 @@ def _durability_body(a):
             ok, bad, fields = readback_in_child(a.backend, cls, run_dir)
         else:
             eng = make_engine(a.backend, a, cls)
-            core.track_resources(eng)
+            core.track_resources(eng, begin_load=False)
             eng.fresh = True
             try:
                 eng.open(

@@ -227,3 +227,17 @@ def test_the_plan_leaves_out_old_rows_of_an_engine_whose_load_is_over_cap(tmp_pa
     core.write_json_atomic(core.load_over_cap_path(str(tmp_path), "e"), {"name": "e", "cap_s": 1, "error": "x"})
     rows = [{"backend": "e", "scale": "s"}, {"backend": "f", "scale": "s"}]
     assert core.without_over_cap_loads(str(tmp_path), rows) == [rows[1]]
+
+
+def test_tracking_for_an_untimed_check_keeps_the_record_and_load_json_of_a_finished_load(tmp_path):
+    """#866 review: a smoke runs a load and then a check in one parent; the check must not remove what the load left (`begin_load=False`)."""
+    keep = tmp_path / "load.json"
+    keep.write_text("{}")
+    core._LOAD_START[:] = [str(keep)]
+    try:
+        core.track_resources(types.SimpleNamespace(), begin_load=False)
+        assert keep.exists() and core._LOAD_START == [str(keep)]
+        core.track_resources(types.SimpleNamespace())
+        assert not keep.exists()
+    finally:
+        core._LOAD_START.clear()

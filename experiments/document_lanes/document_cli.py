@@ -182,6 +182,11 @@ def _qualify_body(a):
 
 
 def cmd_capabilities(a):
+    """The capability rows of an engine, read on its loaded store. An engine whose load passed its limit has no store to open, so it has no
+    capability rows: the step says so and goes on, as `qualify` does."""
+    if core.load_over_cap(a.work, a.backend):
+        print(a.backend, "load over cap: no store to read the capabilities from")
+        return 0
     params = read_json(p(a.work, "params.json"))
     golden = read_json(p(a.work, "golden.json.gz"), gz=True)
     eng = make_engine(a.backend, a)

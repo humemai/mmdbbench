@@ -350,6 +350,12 @@ def cmd_sample_check(a):
 
 
 def cmd_capabilities(a):
+    """The capability rows of an engine, read on a copy of its loaded NQ store. An engine whose load passed its limit has no store to open,
+    so it has no capability rows: the step says so and goes on, as `qualify` does."""
+    name = f"{a.backend}.{a.config}.{a.dataset}"
+    if core.load_over_cap(a.work, name):
+        print(name, "load over cap: no store to read the capabilities from")
+        return 0
     eng = make_engine(a.backend, a)
     run_dir = p(a.work, "run", "caps-" + a.backend)
     eng.open(store_of(a.work, a.dataset, a.backend, a.config), run_dir, True)

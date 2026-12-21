@@ -2117,3 +2117,19 @@ def test_sqlite_hybrid_side_has_a_vec1_flat_cosine_index_like_humemdb(tmp_path):
     )  # the rebuild wrote the flat index
     eng.attach_vectors(ids, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.1, 0.0]])  # a second call finds the index
     eng.cx.close()
+
+
+def test_capabilities_of_an_engine_whose_load_passed_its_limit_open_no_store(tmp_path, capsys, monkeypatch):
+    """The small pass of 2026-12-21: SurrealDB embedded's NQ load was over cap, so there was no store, and `capabilities` crashed opening it."""
+    work = str(tmp_path)
+    name = "surrealdb_embedded.aligned.nq"
+    json.dump({"cap_s": 1}, open(core.load_over_cap_path(work, name), "w"))
+
+    def no_engine(*_):
+        raise AssertionError("an engine was made for a load that passed its limit")
+
+    monkeypatch.setattr(text_search_cli, "make_engine", no_engine)
+    a = argparse.Namespace(work=work, backend="surrealdb_embedded", config="aligned", dataset="nq")
+    assert text_search_cli.cmd_capabilities(a) == 0
+    assert "load over cap" in capsys.readouterr().out
+    assert not os.path.exists(os.path.join(work, "capabilities_surrealdb_embedded.aligned.json"))

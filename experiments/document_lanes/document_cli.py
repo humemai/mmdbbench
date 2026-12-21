@@ -646,7 +646,7 @@ def parser():
     s.add_argument("--small", required=True, help="the kit's small/ folder")
     s.add_argument("--pool", required=True, help="the kit's pool folder")
     s.add_argument("--ids", required=True, help="the kit's pool_ids.tsv.gz")
-    s.add_argument("--k", type=int, default=1_000_000, help="works in the small size")
+    s.add_argument("--k", type=int, default=500_000, help="works in the small size")
     s.add_argument("--n-insert", type=int, default=12_000)
     s.set_defaults(f=cmd_make_inputs)
     s = sub.add_parser("smoke")

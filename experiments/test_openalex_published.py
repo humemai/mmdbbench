@@ -69,5 +69,5 @@ def test_the_draw_runs_the_harness_and_reports_every_family(root):
 
 def test_the_pin_holds_the_works_and_bytes_of_both_sizes():
     pin = json.load(open(chk.PIN, encoding="utf-8"))
-    assert pin["works"] == {"small": 1000000, "large": 4197423}
+    assert pin["works"] == {"small": 500000, "large": 4000000}
     assert all(isinstance(v, int) and v > 0 for v in pin["json_bytes"].values())

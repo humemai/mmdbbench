@@ -1,31 +1,31 @@
 {
   "repo": "humemai/mmdbbench-openalex",
-  "sha256sums_sha256": "5fe8490f5eaa668815f1916b3520a2331afff12bd87ac7b65072a1fe6a618379",
-  "sha256sums_lines": 1912,
+  "sha256sums_sha256": "48beb2171be792b253630ed198d9005932ab6c49c5c7b3e246f901c11116a9f3",
+  "sha256sums_lines": 1853,
   "folders": {
     "small": {
       "files": 10,
-      "bytes": 1507901338
+      "bytes": 758906528
     },
     "large": {
-      "files": 1898,
-      "bytes": 6207486322
+      "files": 1839,
+      "bytes": 5920001848
     },
     "ids": {
       "files": 4,
-      "bytes": 104227353
+      "bytes": 91381229
     }
   },
   "id_list_lines": {
-    "ids/ids_small.txt.gz": 1000000,
-    "ids/ids_large.txt.gz": 4197423
+    "ids/ids_small.txt.gz": 500000,
+    "ids/ids_large.txt.gz": 4000000
   },
   "works": {
-    "small": 1000000,
-    "large": 4197423
+    "small": 500000,
+    "large": 4000000
   },
   "json_bytes": {
-    "small": 10838512187,
-    "large": 45465726433
+    "small": 5413898864,
+    "large": 43331180540
   }
 }

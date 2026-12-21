@@ -37,7 +37,7 @@ def test_the_limit_is_the_same_figure_for_every_lane_scale(monkeypatch):
     monkeypatch.delenv(core.CELL_LIMIT_ENV, raising=False)
     for scale in ("tpch_small", "devops_small", "caselaw_small", "kv_small", "ldbc_small", None):
         assert core.cell_limit_s(scale) == 3600
-    assert core.cell_limit_s("tpch_large") is None  # no figure before #174
+    assert core.cell_limit_s("tpch_large") == 36000  # the small figure times 10 (#174)
 
 
 def test_the_lifecycle_budget_inside_ends_before_the_limit_outside(monkeypatch):

@@ -348,3 +348,15 @@ One T02 cell took about 10 hours (3,452 judged questions, 17,260 searches: a war
 - A whole query cell of the text search lane has 3,600 s at the small size, equal for every engine, enforced from outside the process that runs it. It extends the mechanism of the limits of one query and of a load (the cap file and the driver that ends the run, its descendants and its server): one more entry in the same file, one more step in the same driver. A cell over it is `over cap` with `cap_scope: cell`, a result like the other time bounds and not a fault. The vector and lifecycle lanes keep their 7,200 s per cell. The large sizes have no figure yet; it comes with [#174](https://github.com/humemai/mmdbbench/issues/174).
 
 Registered in `experiments/text_search_lane/PREREG-text-search-lane.md` (amendment of 2026-12-20) before any timed run uses it.
+
+## Internal passes run the small size; a published run puts both sizes in one pass, and the small size repeats while the large cells run (2026-12-21)
+
+The owner decided on 2026-12-21 how the two sizes are run. Work for the project itself (checking a fix, tuning a lane, finding a regression) runs the small size only, and its rows are never a run's figures. A published run puts both sizes in one permuted parallel pass, so the figures of each size, and the ratio of one engine's large figure to its small one, come from the same window on the same host.
+
+- Every cell of both sizes runs on the same number of cores, set per host; memory decides how many cells run at once.
+- The large cells are queued first, and the small cells fill the free workers for the whole pass, so cells of both sizes run beside each other from the start to the end.
+- The large size keeps C5: 3 valid repetitions, 5 when the first 3 spread by more than 5 percent.
+- The small size runs in whole rounds: a round is every small cell once, in a new permutation. Rounds keep starting while large cells run, and a round starts only when its estimate ends before the last large cell is expected to end. Every small cell gets every round, at least 3, and C5's spread rule still adds runs to a cell whose first 3 spread by more than 5 percent. Each table prints the n of its size.
+- A small figure is computed over all its valid runs, by the same rule as any cell (the geometric mean of each metric over its valid runs).
+
+Why: a large pass takes several times as long as a small one. Run apart, the two sizes would be measured on different days, and the comparison of one engine across sizes would include the host's state. Run together with the same n, the small cells would end in the first hours and the rest of the pass would be large cells only. Whole rounds of small cells keep the host full, keep both sizes beside each other throughout, and give every small cell the same n.

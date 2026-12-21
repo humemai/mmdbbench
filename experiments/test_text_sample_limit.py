@@ -186,7 +186,7 @@ def test_the_sample_check_compares_the_two_sets_of_scores():
 def test_the_limit_is_3600_s_at_the_small_size_and_none_where_no_figure_exists(monkeypatch):
     monkeypatch.delenv(core.CELL_LIMIT_ENV, raising=False)
     assert core.cell_limit_s("beir_nq_small") == 3600 and core.cell_limit_s("cohere_text") == 3600
-    assert core.cell_limit_s("beir_hotpotqa_large") is None  # no figure before #174
+    assert core.cell_limit_s("beir_hotpotqa_large") == 36000  # the small figure times 10 (#174)
     monkeypatch.setenv(core.CELL_LIMIT_ENV, "2")
     assert core.cell_limit_s("beir_hotpotqa_large") == 2
 

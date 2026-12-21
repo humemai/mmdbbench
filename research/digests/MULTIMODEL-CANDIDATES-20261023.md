@@ -38,4 +38,4 @@ Mini cost is not estimated here; each added engine runs N=3 across its lanes. No
 | TypeDB, Virtuoso | Single-lane (graph) engines with their own dialect (TypeQL, SPARQL); same reason HugeGraph and Dgraph were left out (DECISIONS line 1247) |
 | Oracle 26ai Free, Couchbase, Aerospike, MariaDB, YugabyteDB | Not run before this paper: caps, licence uncertainty, effort, or duplicates of an existing arm (see table) |
 
-Also named in the multi-model benchmark literature (LIT-CHECK-dbbench-20261020.md): AgensGraph (superseded by Apache AGE, which we run) and Polypheny (research prototype, not assessed).
+Also named in the multi-model benchmark literature (literature check kept privately): AgensGraph (superseded by Apache AGE, which we run) and Polypheny (research prototype, not assessed).

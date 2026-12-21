@@ -16,7 +16,7 @@
 #   4  gates     refresh_web_page.py --no-build --site OUT/site: regenerates the freeze, the tables and the payload, runs the seven gates
 #   5  shift     shift_report.py: every cell and metric of the payload that changed against the live payload (git blob at SITE_REF)
 #   6  verify    numbers-verification run_all.sh: compare_copies, verify_numbers (twice), manifest, determinism (A/B under different env)
-#   7  stage     OUT/sigmod-draft (the CSV and its SHA256SUMS), OUT/SUMMARY.md, OUT/PROMOTE-PLAN.txt (commands to review, never run here)
+#   7  stage     OUT/paper-draft (the CSV and its SHA256SUMS), OUT/SUMMARY.md, OUT/PROMOTE-PLAN.txt (commands to review, never run here)
 # Exit 0 only when the gates passed, run_all.sh ended ALL STEPS PASSED and the shift report has no FINDING. Anything else is a finding:
 # read OUT/SUMMARY.md and the logs; do not patch the exporter or the page to silence it.
 # It never writes outside OUT, never uses ssh, never pushes, and never touches a repo checkout (git archive and git clone --local only).
@@ -87,7 +87,7 @@ if [ "$MODE" = dry ]; then
 fi
 
 # ---- 1 snapshot ---------------------------------------------------------------------------------------------------------------------
-H=$OUT/harness; X=$H/benchmarks/experiments; S=$OUT/site; LOGS=$OUT/logs; SHIFT=$OUT/shift; VOUT=$OUT/verify; DRAFT=$OUT/sigmod-draft
+H=$OUT/harness; X=$H/benchmarks/experiments; S=$OUT/site; LOGS=$OUT/logs; SHIFT=$OUT/shift; VOUT=$OUT/verify; DRAFT=$OUT/paper-draft
 for d in "$H/benchmarks" "$S" "$LOGS" "$SHIFT" "$VOUT" "$DRAFT" "$OUT/baseline" "$OUT/filtered"; do need_out "$d/x" && mkdir -p "$d"; done
 export PYTHONDONTWRITEBYTECODE=1
 GITID=(-c user.name=rehearsal -c user.email=rehearsal@invalid)
@@ -164,7 +164,7 @@ EXP=(); for sm in "${SUMMARIES[@]}"; do EXP+=(--expected "$sm"); done
 say "6. numbers verification (run_all.sh)"
 SIGCSV=$DRAFT/runs_paper_$(echo "$LANES" | tr ',' '_')_v2_draft.csv
 cp -- "$X/results/runs_paper.csv" "$SIGCSV" && ( cd "$DRAFT" && sha256sum -- "$(basename "$SIGCSV")" > SHA256SUMS ) || die "cannot stage the CSV"
-env OUT="$VOUT" HARNESS="$H" LANDING_BRANCH="rehearsal on tools $TOOLS_SHA" FREEZE="$X/results/runs_paper.csv" SIGMOD_CSV="$SIGCSV" SIGMOD_SUMS="$DRAFT/SHA256SUMS" \
+env OUT="$VOUT" HARNESS="$H" LANDING_BRANCH="rehearsal on tools $TOOLS_SHA" FREEZE="$X/results/runs_paper.csv" PAPER_CSV="$SIGCSV" PAPER_SUMS="$DRAFT/SHA256SUMS" \
   ROWS="$X/results/runs.jsonl" ENGINE_PIN="$ENGINE_PIN" COMPARATOR_PIN="$COMPARATOR_PIN" LANES="$LANES" PY="$PY" SITE="$S" SITE_REF=rehearsal SCRATCH="$OUT/determinism" NO_DETERMINISM="$NO_DET" \
   nice -n 10 bash "$VERIFY/run_all.sh" > "$LOGS/run_all.log" 2>&1; VERIFY_RC=$?
 grep -E '^==|ALL STEPS|AT LEAST|DIFF|UNMAPPED|identical|DIFFERS|untouched|exit ' "$LOGS/run_all.log" | cut -c1-200 | head -40
@@ -181,14 +181,14 @@ say "7. summary and promote plan"
   echo "## Inputs and outputs by sha256"; echo '```'
   for f in "${RFILES[@]}"; do sha256sum -- "$f"; done
   ( cd "$OUT" && sha256sum -- baseline/results/web_benchmarks.json shift/payload-live.json shift/payload-new.json harness/benchmarks/experiments/results/runs.jsonl \
-      harness/benchmarks/experiments/results/runs_paper.csv sigmod-draft/*.csv shift/shift_report.tsv shift/shift_report.json filtered/rows_*.jsonl verify/manifest.json 2> /dev/null )
+      harness/benchmarks/experiments/results/runs_paper.csv paper-draft/*.csv shift/shift_report.tsv shift/shift_report.json filtered/rows_*.jsonl verify/manifest.json 2> /dev/null )
   echo '```'; echo; "${UVPY[@]}" "$HERE/accounting.py" "$OUT"; echo; echo "## Shift report (first lines)"; echo; sed -n '1,12p' "$SHIFT/shift_report.md"
 } > "$OUT/SUMMARY.md"
 {
   echo "# PROMOTE PLAN: review, then run by hand. land_round2.sh never runs these."
   echo "# 1. mmdbbench landing branch (PR): copy from $X/results/ the files runs_paper.csv, web_benchmarks.json, generated/, and PAGE-SPEC.md from $X/"
   echo "# 2. humem.ai branch (PR): cp $S/$PAGE_PATH <site checkout>/$PAGE_PATH   # sha256 $(sha256sum -- "$S/$PAGE_PATH" | cut -d' ' -f1)"
-  echo "# 3. SIGMOD notes: cp $SIGCSV and $DRAFT/SHA256SUMS into numbers-n3-v2-draft-<date>/; manifest $VOUT/manifest.json"
+  echo "# 3. PAPER notes: cp $SIGCSV and $DRAFT/SHA256SUMS into numbers-n3-v2-draft-<date>/; manifest $VOUT/manifest.json"
   echo "# 4. raw rows asset: tag bench-2026-11-<landing day> on humemai/mmdbbench (publish_results_asset.py after its repo fix, mmdbbench issue)"
   echo "# The payload to merge is the rehearsed one: the real landing is the same command, then the PR carries these exact bytes."
 } > "$OUT/PROMOTE-PLAN.txt"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prove that two copies of the frozen rows are the same numbers, or say which rows and columns differ.
 
-    uv run --no-project python -I compare_copies.py SIGMOD_DRAFT.csv LANDING_FREEZE.csv [--sums SHA256SUMS]
+    uv run --no-project python -I compare_copies.py PAPER_DRAFT.csv LANDING_FREEZE.csv [--sums SHA256SUMS]
 
 Level 1: byte equality (sha256). Level 2 (when bytes differ): the header as a SET of columns, then the
 rows matched by run_id and compared column by column (a different column order or line order is not a

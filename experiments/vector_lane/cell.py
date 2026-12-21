@@ -248,9 +248,9 @@ def timed_load(eng_cls, cfg, ds, arm, ds_id, spec, workdir, run_id):
 
     try:
         rc = limits.build_supervised(workdir, name, scratch, spec, body)
-        why = limits.over_cap_error(workdir, name)
-        if why:
-            raise limits.OverCap(why)
+        rec = limits.over_cap_record(workdir, name)
+        if rec:
+            raise limits.OverCap(rec["error"], rec["cap_s"])
         if rc or not os.path.exists(result):
             raise RuntimeError(f"{arm}/{ds_id}: the timed load ended with code {rc} and wrote no time")
         with open(result, encoding="utf-8") as f:
@@ -451,7 +451,7 @@ def run_cell(
         row["best_recall10"] = point["recall"] if point["outcome"] != "reached" else rec
         row.update(engine.row_fields())
     except limits.OverCap as e:
-        row.update({"outcome": "over cap", "cap_s": limits.core.CAP_S, "error": str(e)})
+        row.update({"outcome": "over cap", "cap_s": e.cap_s, "error": str(e)})
     except CannotExpress as e:
         row.update({"outcome": "cannot express", "error": None, "reason": str(e)})
     except store.StoreError as e:

@@ -127,10 +127,18 @@ def cmd_cell(a):
     containers.install_term_handlers()  # the driver ends a `repeat` run with SIGTERM: the engine must still be closed (containers.py)
     core = limits.core
     if a.store_root:
-        why = limits.over_cap_error(a.workdir, limits.load_name(a.arm, a.dataset))
-        if why:
+        rec = limits.over_cap_record(a.workdir, limits.load_name(a.arm, a.dataset))
+        if rec:
             row = cellmod.base_row(a.arm, a.dataset, a.rep, a.mode, {})
-            row.update({"outcome": "over cap", "error": why, "load_over_cap": True, "store_phase": "measure"})
+            row.update(
+                {
+                    "outcome": "over cap",
+                    "cap_s": rec["cap_s"],
+                    "error": rec["error"],
+                    "load_over_cap": True,
+                    "store_phase": "measure",
+                }
+            )
             return _append_over_cap(a, row)
     os.makedirs(a.workdir, exist_ok=True)
     slot_path = os.path.join(a.workdir, f"cell-{os.getpid()}.cap")

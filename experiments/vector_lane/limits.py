@@ -10,7 +10,11 @@ import table_core as core  # noqa: E402
 
 
 class OverCap(Exception):
-    """A step of a cell passed its cap: the row says `over cap` with the reason, and the run is not data."""
+    """A step of a cell passed its cap: the row says `over cap` with the reason, and the run is not data. `cap_s` is the cap that was passed (a query's or a load's)."""
+
+    def __init__(self, message, cap_s=None):
+        super().__init__(message)
+        self.cap_s = core.CAP_S if cap_s is None else cap_s
 
 
 def load_name(arm, ds_id):
@@ -25,7 +29,12 @@ def build_supervised(work, name, store, spec, body):
     return core.load_supervised(work, name, store, spec.id, body, size=spec.size)
 
 
+def over_cap_record(work, name):
+    """The over-cap record of this build ({error, cap_s, ...}), or None when the build did not pass the cap."""
+    return core.load_over_cap(work, name)
+
+
 def over_cap_error(work, name):
     """The text of the over-cap record of this build, or None when the build did not pass the cap."""
-    rec = core.load_over_cap(work, name)
+    rec = over_cap_record(work, name)
     return None if rec is None else rec["error"]

@@ -150,7 +150,9 @@ def test_measure_load_over_cap_is_an_over_cap_row(toy, monkeypatch):
         store_root=str(toy[0] / "stores"),
     )
     assert time.time() - t0 < 20
-    assert row["outcome"] == "over cap" and "cap" in row["error"]
+    assert (
+        row["outcome"] == "over cap" and "cap" in row["error"] and row["cap_s"] == 0.5
+    )  # the load cap, not the query's
     assert not any(
         n.startswith("load_over_cap") for n in os.listdir(toy[0] / "w")
     )  # a run's own record is not the build's
@@ -258,4 +260,4 @@ def test_cell_of_a_build_over_cap_writes_the_row_and_opens_nothing(toy, monkeypa
     )
     assert cli.cmd_cell(ns) == 1
     row = json.loads(open(out).read())
-    assert row["outcome"] == "over cap" and row["load_over_cap"] is True
+    assert row["outcome"] == "over cap" and row["load_over_cap"] is True and row["cap_s"] == 1

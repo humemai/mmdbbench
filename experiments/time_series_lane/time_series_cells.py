@@ -287,7 +287,7 @@ def execute(cell, eng, store, run_dir, forms, params, golden, files, profile, cl
         run_query(eng, cell, f["form"], params, golden, row, on_cap)
         row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 
-    return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)
+    return tcells.run_limited(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)
 
 
 # ---------------------------------------------------------------- qualify: pick the form of each query, untimed

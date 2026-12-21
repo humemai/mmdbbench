@@ -667,7 +667,22 @@ def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir,
             row.update(run_oltp(eng, cell, ws, row))
             row["outcome"] = "answered" if row.get("answer_ok") else "wrong"
 
-    return run_envelope(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body)
+    return run_limited(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body)
+
+
+def run_limited(cell, eng, store, run_dir, claim_cpus, emit, writable, body, harness=None, cold_start=True):
+    """`run_envelope` under the limit of a whole cell, the same for every lane and every engine (mmdbbench#866). The deadline goes into the cap file when the cell's
+    child starts, so engine open and container start are inside it, and the driver, a process that opens no engine, ends the run when it is past. A cell that
+    comes back after the deadline but inside the driver's grace period is recorded as over its limit as well. No figure for the size (#174): no limit."""
+    limit = core.cell_limit_s(cell.get("scale"))
+    with core.cell_limit(limit) as guard:
+
+        def emit_checked(row, hard):
+            if guard.passed():
+                row.update(core.over_limit_fields(limit))
+            return emit(row, hard)
+
+        return run_envelope(cell, eng, store, run_dir, claim_cpus, emit_checked, writable, body, harness, cold_start)
 
 
 def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, harness=None, cold_start=True):

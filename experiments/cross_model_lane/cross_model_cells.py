@@ -432,7 +432,7 @@ def execute(cell, eng, store, run_dir, forms, params, grader, claim_cpus, emit):
         (run_writes if is_write(cell) else run_reads)(eng, cell, f["method"], params, grader, row, on_cap)
         row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 
-    return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)
+    return tcells.run_limited(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)
 
 
 # ---------------------------------------------------------------- qualify: pick the form of each operation, untimed

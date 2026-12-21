@@ -726,7 +726,7 @@ def execute(cell, eng, store, run_dir, forms, trace, oracle, claim_cpus, emit, s
         else:
             row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 
-    return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)
+    return tcells.run_limited(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)
 
 
 # ---------------------------------------------------------------- qualify: pick the form of each operation, untimed

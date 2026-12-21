@@ -111,8 +111,9 @@ CELL_LIMIT_ENV = (
     "MMDB_CELL_LIMIT_S"  # a kit or a test sets the limit of a whole cell (seconds); unset, the size's own figure below
 )
 CELL_LIMIT_S_BY_SIZE = {
-    "small": 3600
-}  # one whole query cell of the text search lane, in seconds, equal for every engine (decided 2026-12-20, mmdbbench#857). The large sizes have no figure yet (#174): a size that is not in the table has no limit.
+    "small": 3600,
+    "large": 36000,
+}  # one whole query cell, in seconds, equal for every engine (small decided 2026-12-20, mmdbbench#857). Large is the small figure times 10, one round factor for every lane and engine, set before any large row exists (#174, 2026-12-21).
 
 
 def cell_limit_s(scale=None, size=None):
@@ -211,8 +212,9 @@ CAP_FILES = (
     ".late",
 )  # what the supervisor of a slot leaves in the work folder, removed when it ends
 LOAD_CAP_S_BY_SIZE = {
-    "small": 3600
-}  # one load with its index build, in seconds, equal for every engine (decided 2026-12-19; text search had it since 2026-12-07). A size that is not in the table has no limit.
+    "small": 3600,
+    "large": 36000,
+}  # one load with its index build, in seconds, equal for every engine (small decided 2026-12-19; text search had it since 2026-12-07). Large is the small figure times 10, the same factor as the cell limit (#174, 2026-12-21); a query keeps 300 s at every size.
 RESOURCE_ATTRS = (
     "cname",
     "run_vol",

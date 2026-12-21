@@ -37,8 +37,8 @@ KILLS_SMALL = 10  # kills of one life (design 3.11: 10 seeded points; the plan i
 
 
 CELL_BUDGET_S = int(
-    os.environ.get("LIFECYCLE_CELL_BUDGET_S") or 7200
-)  # one cell (a growth or a kill life) of one engine; past it the cell is `not finished` with the step it reached (#740)
+    os.environ.get("LIFECYCLE_CELL_BUDGET_S") or 3600
+)  # one cell (a growth or a kill life) of one engine; past it the cell is `not finished` with the step it reached (#740). 3,600 s is the whole-cell limit of every lane (`core.cell_limit_s`, #866), which is also enforced from outside; the longest cell of the 12-18 pass took 1,262 s
 
 
 def budget_text(s):
@@ -571,9 +571,9 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
             )
             row["outcome"] = "answered" if row["answer_ok"] else "wrong"
 
-    return tcells.run_envelope(
+    return tcells.run_limited(
         cell, eng, store, run_dir, claim_cpus, emit, True, body, harness=HARNESS, cold_start=False
-    )
+    )  # the same whole-cell limit from outside as every lane (#866); `budget_s` is the check inside, at the same figure
 
 
 PROCESS_KILL_NOTE = (

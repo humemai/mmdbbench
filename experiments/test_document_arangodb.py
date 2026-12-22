@@ -18,6 +18,11 @@ import document_cells as dc  # noqa: E402
 import document_engine_arangodb as da  # noqa: E402
 import document_engines as de  # noqa: E402
 
+def R(e, wl, *a):
+    """One operation as the cell runs it: prepared arguments, the form, the answer normalised (document_cells.prepared, invoke, answer_of)."""
+    return e.normalize(wl, getattr(e, wl.lower())(*e.prepare(wl, a)))
+
+
 
 def test_key_of_openalex_ids_and_injective_escape():
     assert da.key_of("https://openalex.org/W2741809807") == "W2741809807"
@@ -126,37 +131,37 @@ def test_d01_returns_the_work_without_the_engines_bookkeeping():
     col.docs["W1"] = {"_key": "W1", "id": "https://openalex.org/W1", "type": "book"}
     e = engine_with(col)
     assert (
-        e.d01("https://openalex.org/W1") == {"id": "https://openalex.org/W1", "type": "book"}
-        and e.d01("https://openalex.org/W9") is None
+        R(e, "D01", "https://openalex.org/W1") == {"id": "https://openalex.org/W1", "type": "book"}
+        and R(e, "D01", "https://openalex.org/W9") is None
     )
 
 
 def test_writes_use_the_derived_key_and_the_document_api_forms():
     col = FakeCol()
     e = engine_with(col)
-    e.d02({"id": "https://openalex.org/W5", "type": "book"})
+    R(e, "D02", {"id": "https://openalex.org/W5", "type": "book"})
     assert col.docs["W5"]["id"] == "https://openalex.org/W5" and col.calls[-1][2] == {"silent": True}
-    e.d04a("https://openalex.org/W5", "gold", 7)
+    R(e, "D04a", "https://openalex.org/W5", "gold", 7)
     kind, doc, kw = col.calls[-1]
     assert (
         kind == "update"
         and doc == {"_key": "W5", "open_access": {"oa_status": "gold"}, "cited_by_count": 7}
         and kw["merge"] is True
     )
-    e.d06("https://openalex.org/W6", 3, "article")
+    R(e, "D06", "https://openalex.org/W6", 3, "article")
     assert (
         col.docs["W6"] == {"_key": "W6", "id": "https://openalex.org/W6", "cited_by_count": 3, "type": "article"}
         and col.calls[-1][2]["overwrite_mode"] == "update"
     )
-    assert e.d07b("https://openalex.org/W6") == 1 and e.d07b("https://openalex.org/W6") == 0
+    assert R(e, "D07b", "https://openalex.org/W6") == 1 and R(e, "D07b", "https://openalex.org/W6") == 0
     assert col.calls[-1][2]["ignore_missing"] is True
 
 
 def test_a_batch_error_is_raised_not_swallowed():
     e = engine_with(FakeCol())
-    e.d03([{"id": "https://openalex.org/W1"}, {"id": "https://openalex.org/W2"}])
+    R(e, "D03", [{"id": "https://openalex.org/W1"}, {"id": "https://openalex.org/W2"}])
     with pytest.raises(RuntimeError, match="unique"):
-        e.d03([{"id": "https://openalex.org/W1"}, {"id": "bad"}])
+        R(e, "D03", [{"id": "https://openalex.org/W1"}, {"id": "bad"}])
 
 
 def test_queries_are_bound_not_formatted_and_sort_by_id():
@@ -164,12 +169,12 @@ def test_queries_are_bound_not_formatted_and_sort_by_id():
     seen = []
     e.aql = lambda q, **b: seen.append((q, b)) or []
     (
-        e.d08("book", 2018),
-        e.d09(1, 5),
-        e.d10("gold", 2000),
-        e.d11("T1"),
-        e.d13("https://doi.org/10.1016/"),
-        e.d07a(2018, "book", 3),
+        R(e, "D08", "book", 2018),
+        R(e, "D09", 1, 5),
+        R(e, "D10", "gold", 2000),
+        R(e, "D11", "T1"),
+        R(e, "D13", "https://doi.org/10.1016/"),
+        R(e, "D07a", 2018, "book", 3),
     )
     for q, b in seen:
         assert "@" in q and all(v not in q for v in b.values() if isinstance(v, str)), q

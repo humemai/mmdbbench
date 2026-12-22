@@ -23,6 +23,11 @@ import document_cells as dc  # noqa: E402
 import document_cli  # noqa: E402
 import document_engines as de  # noqa: E402
 
+def R(e, wl, *a):
+    """One operation as the cell runs it: prepared arguments, the form, the answer normalised (document_cells.prepared, invoke, answer_of)."""
+    return e.normalize(wl, getattr(e, wl.lower())(*e.prepare(wl, a)))
+
+
 M = sys.modules["document_engine_mongodb"]
 
 
@@ -262,9 +267,9 @@ def calls(e):
 
 def test_reads_send_the_native_forms():
     e = engine([{"id": "a"}, {"id": "b"}])
-    assert e.d01("K") == {"id": "a"} and calls(e)[-1] == ("find_one", ({"id": "K"}, {"_id": 0}))
+    assert R(e, "D01", "K") == {"id": "a"} and calls(e)[-1] == ("find_one", ({"id": "K"}, {"_id": 0}))
     e = engine([{"id": "a"}])
-    assert e.d08("article", 2020) == ["a"]
+    assert R(e, "D08", "article", 2020) == ["a"]
     assert (
         calls(e)[0] == ("find", ({"type": "article", "publication_year": 2020}, {"_id": 0, "id": 1}))
         and ("sort", ([("cited_by_count", -1), ("id", 1)],)) in calls(e)
@@ -272,22 +277,22 @@ def test_reads_send_the_native_forms():
     )
     e = engine([{"id": "a"}])
     assert (
-        e.d09(5, 9) == ["a"]
+        R(e, "D09", 5, 9) == ["a"]
         and calls(e)[0][1][0] == {"cited_by_count": {"$gte": 5, "$lt": 9}}
         and ("sort", ("id", 1)) in calls(e)
         and ("limit", (100,)) in calls(e)
     )
     e = engine([{"id": "a"}])
-    assert e.d11("T") == ["a"] and calls(e)[0][1][0] == {"topics.id": "T"}
+    assert R(e, "D11", "T") == ["a"] and calls(e)[0][1][0] == {"topics.id": "T"}
     e = engine([{"id": "a"}])
-    assert e.d13("https://doi.org/10.1016/") == ["a"] and calls(e)[0][1][0] == {
+    assert R(e, "D13", "https://doi.org/10.1016/") == ["a"] and calls(e)[0][1][0] == {
         "ids.doi": {"$regex": r"^https://doi\.org/10\.1016/"}
     }
 
 
 def test_d10_asks_for_the_flat_shape_with_a_project_stage():
     e = engine([{"id": "a", "oa_status": "gold", "cited_by_count": 4}])
-    assert e.d10("gold", 2015) == [{"id": "a", "oa_status": "gold", "cited_by_count": 4}]
+    assert R(e, "D10", "gold", 2015) == [{"id": "a", "oa_status": "gold", "cited_by_count": 4}]
     pipe = calls(e)[0][1][0]
     assert (
         pipe[0] == {"$match": {"open_access.oa_status": "gold", "publication_year": {"$gte": 2015}}}
@@ -299,28 +304,28 @@ def test_d10_asks_for_the_flat_shape_with_a_project_stage():
 
 def test_d12_groups_by_type_and_returns_python_numbers():
     e = engine([{"_id": "article", "count": 3, "sum": 10, "avg": 10 / 3}])
-    assert e.d12() == [{"type": "article", "count": 3, "sum": 10, "avg": 10 / 3}]
+    assert R(e, "D12", ) == [{"type": "article", "count": 3, "sum": 10, "avg": 10 / 3}]
     g = calls(e)[0][1][0][0]["$group"]
     assert g["_id"] == "$type" and g["sum"] == {"$sum": "$cited_by_count"} and g["avg"] == {"$avg": "$cited_by_count"}
 
 
 def test_writes_send_the_native_forms():
     e = engine()
-    e.d04a("K", "gold", 7)
-    e.d04b("K", 2, True)
-    e.d05("K", {"id": "w"})
-    e.d06("K", 9, "article")
+    R(e, "D04a", "K", "gold", 7)
+    R(e, "D04b", "K", 2, True)
+    R(e, "D05", "K", {"id": "w"})
+    R(e, "D06", "K", 9, "article")
     assert calls(e) == [
         ("update_one", ({"id": "K"}, {"$set": {"open_access.oa_status": "gold", "cited_by_count": 7}}, {})),
         ("update_one", ({"id": "K"}, {"$set": {"authorships.2.is_corresponding": True}}, {})),
         ("update_one", ({"id": "K"}, {"$push": {"keywords": {"id": "w"}}, "$inc": {"cited_by_count": 1}}, {})),
         ("update_one", ({"id": "K"}, {"$set": {"cited_by_count": 9, "type": "article"}}, {"upsert": True})),
     ]
-    assert e.d07a(2020, "article", 5) == 3 and calls(e)[-1] == (
+    assert R(e, "D07a", 2020, "article", 5) == 3 and calls(e)[-1] == (
         "delete_many",
         ({"publication_year": 2020, "type": "article", "cited_by_count": {"$gte": 5}},),
     )
-    assert e.d07b("K") == 1 and calls(e)[-1] == ("delete_one", ({"id": "K"},))
+    assert R(e, "D07b", "K") == 1 and calls(e)[-1] == ("delete_one", ({"id": "K"},))
     e.replace_doc("K", {"id": "K", "title": "t"})
     assert calls(e)[-1] == ("replace_one", ({"id": "K"}, {"id": "K", "title": "t"}))
 
@@ -329,10 +334,10 @@ def test_an_insert_never_changes_the_operation_it_was_given():
     """The driver adds `_id` to the dict an insert is given; the harness reads the same dict back to check the state, so the form hands over a copy."""
     e = engine()
     doc = {"id": "W1", "title": "t"}
-    e.d02(doc)
+    R(e, "D02", doc)
     assert doc == {"id": "W1", "title": "t"} and calls(e)[0][1][0]["_id"] == "oid"
     docs = [{"id": "W2"}, {"id": "W3"}]
-    e.d03(docs)
+    R(e, "D03", docs)
     assert docs == [{"id": "W2"}, {"id": "W3"}] and calls(e)[1] == ("insert_many", (2, {"ordered": False}))
 
 

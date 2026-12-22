@@ -11,7 +11,6 @@ class is touched, and nothing is done that a user of the published package could
 Only a tagged release from PyPI runs (E3 of the preregistration draft): the version is `humemdb_pin.VERSION`, one for every lane.
 """
 
-import json
 import os
 import sys
 import time
@@ -26,7 +25,7 @@ import document_engines as de  # noqa: E402
 import table_engine_humemdb as th  # noqa: E402
 
 PINNED = th.PINNED
-BATCH = 5000
+BATCH = de.DocSQLite.LOAD_BATCH  # the SQLite class loads with the same batch and transaction size (humemai/mmdbbench#880)
 
 
 class _Rollback(Exception):
@@ -60,13 +59,7 @@ class DocHumemDB(de.DocSQLite, th.HumemDBEngine):
         if batch:
             cx.executemany("INSERT INTO works VALUES (?, ?)", batch)
 
-        def j(p):
-            return f"json_extract(doc, '{p}')"
-
-        cx.execute(f"CREATE INDEX ix_ty ON works ({j('$.type')}, {j('$.publication_year')}, {j('$.cited_by_count')})")
-        cx.execute(f"CREATE INDEX ix_cbc ON works ({j('$.cited_by_count')})")
-        cx.execute(f"CREATE INDEX ix_oa ON works ({j('$.open_access.oa_status')}, {j('$.publication_year')})")
-        cx.execute(f"CREATE INDEX ix_doi ON works ({j('$.ids.doi')})")
+        self.create_indexes(cx)  # the lane's one index list (document_indexes.py), the SQLite class's own method
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         version = self.version()
@@ -81,9 +74,9 @@ class DocHumemDB(de.DocSQLite, th.HumemDBEngine):
             "ingest_path": f"`executemany` INSERT in batches of {BATCH}, one transaction per call (no bulk loader in the library), the class `{self.durability}` set on the connection; storage: JSON text in a plain table `works(id, doc)` with expression indexes, as HumemDB documents it (not a built-in document type)",
         }
 
-    def d03(self, docs):
+    def d03(self, rows):
         with self.cx.transaction():  # commits when the block ends, rolls back when it raises
-            self.cx.executemany("INSERT INTO works VALUES (?, ?)", [(d["id"], json.dumps(d)) for d in docs])
+            self.cx.executemany("INSERT INTO works VALUES (?, ?)", rows)
 
     def cap_txn_rollback(self, doc):
         n = self.count()

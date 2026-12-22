@@ -300,7 +300,7 @@ def test_document_oltp_failure_after_the_cap_is_over_cap(monkeypatch, seconds, e
 
     clock = _Clock(monkeypatch)
     monkeypatch.setattr(dc, "ops_of", lambda *a: ([1], [2]))
-    monkeypatch.setattr(dc, "call", lambda eng, form, wl, x: _op(clock, seconds, fail=True)())
+    monkeypatch.setattr(dc, "invoke", lambda eng, form, a: _op(clock, seconds, fail=True)())
 
     class Eng:
         def count(self):
@@ -414,7 +414,7 @@ def test_table_and_document_record_the_checked_duration(monkeypatch):
     row = table_cells.run_oltp(eng, {"workload": "point_read"}, {"point_read": ([1], [2])}, {})
     assert row["metrics"]["median_ms"] == pytest.approx(299900.0)
     monkeypatch.setattr(dc, "ops_of", lambda *a: ([1], [2]))
-    monkeypatch.setattr(dc, "call", lambda eng, form, wl, x: _op(clock, 300.1)())
+    monkeypatch.setattr(dc, "invoke", lambda eng, form, a: _op(clock, 300.1)())
 
     class Eng:
         def count(self):

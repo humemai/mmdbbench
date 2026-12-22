@@ -24,6 +24,7 @@ if TL not in sys.path:
     sys.path.insert(0, TL)
 
 import document_data as data  # noqa: E402
+import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
 
 IDS_CHUNK = 500
@@ -38,6 +39,22 @@ class DocBase:
 
     def load_files(self, root):
         return data.files_of(root, "load")
+
+    # Inputs are converted before the clock and answers are normalised after it, for every engine (humemai/mmdbbench#880). `prepare(wl, args)` turns the logical arguments of one operation
+    # (document_cells.ARGS) into what the engine's call takes (a JSON text, a copy of the document, a record id, an escaped pattern): the cell does it for every operation before the first
+    # timed one, and the timed part is the call of the form on the prepared arguments. `normalize(wl, answer)` turns the engine's reply into the lane's comparable value (a record id into its key,
+    # the client's null into None) after the clock has stopped. Only the decoding of the reply (a JSON text parsed, a row read) stays inside the form. A workload with no `prep_<wl>`
+    # method takes its arguments as they are; the forms of one workload (a rewrite included) share the prepared arguments.
+    def prepare(self, wl, args):
+        fn = getattr(self, "prep_" + wl.lower(), None)
+        return tuple(fn(*args)) if fn else tuple(args)
+
+    def normalize(self, wl, answer):
+        return answer
+
+    def read(self, key):
+        """One work as the lane compares it, for the untimed checks (the state after a write, the capability probes): prepared, called and normalised like the timed D01."""
+        return self.normalize("D01", self.d01(*self.prepare("D01", (key,))))
 
     def index_plan(self):
         return []
@@ -81,7 +98,7 @@ class DocBase:
     def cap_replace_document(self, doc):
         new = dict(doc, title="replaced")
         self.replace_doc(doc["id"], new)
-        if not data.equal(self.d01(doc["id"]), new):
+        if not data.equal(self.read(doc["id"]), new):
             raise RuntimeError("the replaced work differs from the input")
         return self.REPLACE_STMT
 
@@ -99,15 +116,28 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
     def j(self, path):
         return f"json_extract(doc, '{path}')"
 
-    def index_plan(self):
+    LOAD_BATCH = 5000  # works per batch and per transaction of the load; HumemDB's `BATCH` is the same number (document_engine_humemdb.py)
+
+    def index_columns(self, name):
+        """The columns of one entry of the lane's index list: `id` is the column, any other field an expression on the JSON column."""
         return [
-            "works(id) primary key",
-            "works(type, publication_year, cited_by_count) expression index",
-            "works(cited_by_count) expression index",
-            "works(open_access.oa_status, publication_year) expression index",
-            "works(ids.doi) expression index",
-            "D11: no index form (scan)",
+            ("id" if f == "id" else self.j("$." + f)) + (" DESC" if f in idx.DESC.get(name, ()) else "")
+            for f in idx.fields(name)
         ]
+
+    def index_plan(self):
+        return ["works(id) primary key"] + [
+            f"{n}({', '.join(self.index_columns(n))}) expression index: {q}" for n, _, q in idx.LIST if n != "ix_topics"
+        ] + [self.index_limits()]
+
+    @staticmethod
+    def index_limits():
+        return "D11 (ix_topics): no index form, `json_each` over the array is a scan"
+
+    def create_indexes(self, cx):
+        for n, _, _ in idx.LIST:
+            if n != "ix_topics":
+                cx.execute(f"CREATE INDEX {n} ON works ({', '.join(self.index_columns(n))})")
 
     def load(self, data_dir, store):
         import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
@@ -119,28 +149,26 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
                 os.remove(path + suffix)
         cx = sqlite3.connect(path, isolation_level=None)
         cx.execute("PRAGMA journal_mode=WAL")
-        cx.execute("PRAGMA synchronous=OFF")
+        # The same `synchronous`, batch size and transaction size as the HumemDB load, so the SQLite row shows what HumemDB adds and not a setting (humemai/mmdbbench#880).
+        cx.execute(f"PRAGMA synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}")
         t0, n = time.time(), 0
         cx.execute("CREATE TABLE works (id TEXT PRIMARY KEY, doc TEXT NOT NULL)")
-        cx.execute("BEGIN")
+
+        def flush(rows):
+            cx.execute("BEGIN")
+            cx.executemany("INSERT INTO works VALUES (?, ?)", rows)
+            cx.execute("COMMIT")
+
         batch = []
         for i, _, raw in data.iter_docs(self.load_files(data_dir)):
             batch.append((i, raw.decode("utf-8")))
             n += 1
-            if len(batch) >= 5000:
-                cx.executemany("INSERT INTO works VALUES (?, ?)", batch)
+            if len(batch) >= self.LOAD_BATCH:
+                flush(batch)
                 batch = []
         if batch:
-            cx.executemany("INSERT INTO works VALUES (?, ?)", batch)
-        cx.execute("COMMIT")
-
-        def j(p):
-            return f"json_extract(doc, '{p}')"
-
-        cx.execute(f"CREATE INDEX ix_ty ON works ({j('$.type')}, {j('$.publication_year')}, {j('$.cited_by_count')})")
-        cx.execute(f"CREATE INDEX ix_cbc ON works ({j('$.cited_by_count')})")
-        cx.execute(f"CREATE INDEX ix_oa ON works ({j('$.open_access.oa_status')}, {j('$.publication_year')})")
-        cx.execute(f"CREATE INDEX ix_doi ON works ({j('$.ids.doi')})")
+            flush(batch)
+        self.create_indexes(cx)
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         cx.close()
@@ -149,20 +177,36 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
             "rows": {"works": n},
             "store_bytes": os.path.getsize(path),
             "indexes": self.index_plan(),
-            "ingest_path": "batched `executemany` INSERT, one transaction (SQLite has no bulk-load tool), `synchronous=OFF` for the load",
+            "ingest_path": f"batched `executemany` INSERT of {self.LOAD_BATCH} works, one transaction per batch (SQLite has no bulk-load tool), `synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}` (class `{self.durability}`), as the HumemDB load",
         }
 
     def d01(self, key):
         r = self.cx.execute("SELECT doc FROM works WHERE id = ?", (key,)).fetchone()
         return json.loads(r[0]) if r else None
 
-    def d02(self, doc):
-        self.cx.execute("INSERT INTO works VALUES (?, ?)", (doc["id"], json.dumps(doc)))
+    # the JSON text of a document, and the patch values, are made before the clock (`prepare`)
+    def prep_d02(self, doc):
+        return doc["id"], json.dumps(doc)
 
-    def d03(self, docs):
+    def prep_d03(self, docs):
+        return ([(d["id"], json.dumps(d)) for d in docs],)
+
+    def prep_d04b(self, key, i, value):
+        return key, i, "true" if value else "false"
+
+    def prep_d05(self, key, keyword):
+        return key, json.dumps(keyword)
+
+    def prep_d13(self, prefix):
+        return (prefix + "*",)
+
+    def d02(self, key, text):
+        self.cx.execute("INSERT INTO works VALUES (?, ?)", (key, text))
+
+    def d03(self, rows):
         self.cx.execute("BEGIN")
         try:
-            self.cx.executemany("INSERT INTO works VALUES (?, ?)", [(d["id"], json.dumps(d)) for d in docs])
+            self.cx.executemany("INSERT INTO works VALUES (?, ?)", rows)
             self.cx.execute("COMMIT")
         except Exception:
             self.cx.execute("ROLLBACK")
@@ -215,11 +259,11 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
             )
         ]
 
-    def d13(self, prefix):
+    def d13(self, pattern):
         return [
             r[0]
             for r in self.cx.execute(
-                f"SELECT id FROM works WHERE {self.j('$.ids.doi')} GLOB ? ORDER BY id LIMIT 100", (prefix + "*",)
+                f"SELECT id FROM works WHERE {self.j('$.ids.doi')} GLOB ? ORDER BY id LIMIT 100", (pattern,)
             )
         ]
 
@@ -229,16 +273,16 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
             (status, cbc, key),
         )
 
-    def d04b(self, key, i, value):
+    def d04b(self, key, i, flag):
         self.cx.execute(
             f"UPDATE works SET doc = json_set(doc, '$.authorships[{int(i)}].is_corresponding', json(?)) WHERE id = ?",
-            ("true" if value else "false", key),
+            (flag, key),
         )
 
-    def d05(self, key, keyword):
+    def d05(self, key, keyword_json):
         self.cx.execute(
             f"UPDATE works SET doc = json_set(json_insert(doc, '$.keywords[#]', json(?)), '$.cited_by_count', {self.j('$.cited_by_count')} + 1) WHERE id = ?",
-            (json.dumps(keyword), key),
+            (keyword_json, key),
         )
 
     def d06(self, key, cbc, t):
@@ -281,15 +325,29 @@ class DocPostgres(DocBase, tl.PostgresEngine):
     CBC = "((doc->>'cited_by_count')::bigint)"
     YEAR = "((doc->>'publication_year')::int)"
 
+    # the expression of each field of the lane's index list (document_indexes.py); `id` is the column
+    EXPR = {
+        "type": "(doc->>'type')",
+        "publication_year": YEAR,
+        "cited_by_count": CBC,
+        "open_access.oa_status": "(doc->'open_access'->>'oa_status')",
+        "ids.doi": "(doc->'ids'->>'doi') text_pattern_ops",  # an anchored LIKE needs the pattern operator class
+        "id": "id",
+    }
+
+    def index_columns(self, name):
+        return [self.EXPR[f] + (" DESC" if f in idx.DESC.get(name, ()) else "") for f in idx.fields(name)]
+
     def index_plan(self):
-        return [
-            "works(id) primary key",
-            "btree ((doc->>'type'), publication_year, cited_by_count)",
-            "btree (cited_by_count)",
-            "btree ((doc->'open_access'->>'oa_status'), publication_year)",
-            "btree ((doc->'ids'->>'doi') text_pattern_ops)",
-            "GIN ((doc->'topics') jsonb_path_ops)",
-        ]
+        return (
+            ["works(id) primary key"]
+            + [f"btree {n}({', '.join(self.index_columns(n))}): {q}" for n, _, q in idx.LIST if n != "ix_topics"]
+            + [self.index_limits()]
+        )
+
+    @staticmethod
+    def index_limits():
+        return "D11 (ix_topics): GIN ((doc->'topics') jsonb_path_ops) on the array alone; a GIN index cannot hold `id` (it would need the btree_gin extension, which the image of the lane does not load), so the sort by id is a sort of the matches"
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
@@ -308,13 +366,11 @@ class DocPostgres(DocBase, tl.PostgresEngine):
             for i, _, raw in data.iter_docs(self.load_files(data_dir)):
                 cp.write_row((i, raw.decode("utf-8")))
                 n += 1
-        cx.execute(f"CREATE INDEX ix_ty ON works ((doc->>'type'), {self.YEAR}, {self.CBC})")
-        cx.execute(f"CREATE INDEX ix_cbc ON works ({self.CBC})")
-        cx.execute(f"CREATE INDEX ix_oa ON works ((doc->'open_access'->>'oa_status'), {self.YEAR})")
-        cx.execute("CREATE INDEX ix_doi ON works ((doc->'ids'->>'doi') text_pattern_ops)")
+        for n, _, _ in idx.LIST:
+            if n != "ix_topics":
+                cx.execute(f"CREATE INDEX {n} ON works ({', '.join(self.index_columns(n))})")
         cx.execute("CREATE INDEX ix_topics ON works USING gin ((doc->'topics') jsonb_path_ops)")
-        cx.execute("ANALYZE")
-        cx.execute("CHECKPOINT")
+        self.finish_load(cx)  # VACUUM (ANALYZE) and a checkpoint, inside the load time (humemai/mmdbbench#880)
         cx.close()
         tl._sh("docker", "stop", "-t", "120", self.cname)
         tl.remove_container(self.cname, check=True)
@@ -325,19 +381,44 @@ class DocPostgres(DocBase, tl.PostgresEngine):
             "rows": {"works": n},
             "volume": vol,
             "indexes": self.index_plan(),
-            "ingest_path": "`COPY FROM STDIN` (PostgreSQL's documented bulk-load path)",
+            "ingest_path": "`COPY FROM STDIN` (PostgreSQL's documented bulk-load path), then `VACUUM (ANALYZE)` inside the load time",
         }
 
     def d01(self, key):
         r = self.cx.execute("SELECT doc FROM works WHERE id = %s", (key,)).fetchone()
         return r[0] if r else None
 
-    def d02(self, doc):
-        self.cx.execute("INSERT INTO works VALUES (%s, %s::jsonb)", (doc["id"], json.dumps(doc)))
+    # the JSON texts of the documents and of the patch values are made before the clock (`prepare`)
+    def prep_d02(self, doc):
+        return doc["id"], json.dumps(doc)
 
-    def d03(self, docs):
+    def prep_d03(self, docs):
+        return ([(d["id"], json.dumps(d)) for d in docs],)
+
+    def prep_d04a(self, key, status, cbc):
+        return key, json.dumps(status), json.dumps(cbc)
+
+    def prep_d04b(self, key, i, value):
+        return key, i, json.dumps(value)
+
+    def prep_d05(self, key, keyword):
+        return key, json.dumps([keyword])
+
+    def prep_d06(self, key, cbc, t):
+        return key, cbc, t, json.dumps({"cited_by_count": cbc, "type": t})
+
+    def prep_d11(self, t):
+        return (json.dumps([{"id": t}]),)
+
+    def prep_d13(self, prefix):
+        return (prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%",)
+
+    def d02(self, key, text):
+        self.cx.execute("INSERT INTO works VALUES (%s, %s::jsonb)", (key, text))
+
+    def d03(self, rows):
         with self.cx.transaction(), self.cx.cursor() as cur:
-            cur.executemany("INSERT INTO works VALUES (%s, %s::jsonb)", [(d["id"], json.dumps(d)) for d in docs])
+            cur.executemany("INSERT INTO works VALUES (%s, %s::jsonb)", rows)
 
     def d08(self, t, y):
         return [
@@ -365,12 +446,11 @@ class DocPostgres(DocBase, tl.PostgresEngine):
             ).fetchall()
         ]
 
-    def d11(self, t):
+    def d11(self, containment):
         return [
             r[0]
             for r in self.cx.execute(
-                "SELECT id FROM works WHERE doc->'topics' @> %s::jsonb ORDER BY id LIMIT 100",
-                (json.dumps([{"id": t}]),),
+                "SELECT id FROM works WHERE doc->'topics' @> %s::jsonb ORDER BY id LIMIT 100", (containment,)
             ).fetchall()
         ]
 
@@ -382,39 +462,38 @@ class DocPostgres(DocBase, tl.PostgresEngine):
             ).fetchall()
         ]
 
-    def d13(self, prefix):
-        esc = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    def d13(self, pattern):
         return [
             r[0]
             for r in self.cx.execute(
-                "SELECT id FROM works WHERE doc->'ids'->>'doi' LIKE %s ORDER BY id LIMIT 100", (esc + "%",)
+                "SELECT id FROM works WHERE doc->'ids'->>'doi' LIKE %s ORDER BY id LIMIT 100", (pattern,)
             ).fetchall()
         ]
 
-    def d04a(self, key, status, cbc):
+    def d04a(self, key, status_json, cbc_json):
         self.cx.execute(
             "UPDATE works SET doc = jsonb_set(jsonb_set(doc, '{open_access,oa_status}', %s::jsonb), '{cited_by_count}', %s::jsonb) WHERE id = %s",
-            (json.dumps(status), json.dumps(cbc), key),
+            (status_json, cbc_json, key),
         )
 
-    def d04b(self, key, i, value):
+    def d04b(self, key, i, value_json):
         self.cx.execute(
             f"UPDATE works SET doc = jsonb_set(doc, '{{authorships,{int(i)},is_corresponding}}', %s::jsonb) WHERE id = %s",
-            (json.dumps(value), key),
+            (value_json, key),
         )
 
-    def d05(self, key, keyword):
+    def d05(self, key, keywords_json):
         self.cx.execute(
             "UPDATE works SET doc = jsonb_set(jsonb_set(doc, '{keywords}', (doc->'keywords') || %s::jsonb), '{cited_by_count}', to_jsonb(((doc->>'cited_by_count')::bigint) + 1)) "
             "WHERE id = %s",
-            (json.dumps([keyword]), key),
+            (keywords_json, key),
         )
 
-    def d06(self, key, cbc, t):
+    def d06(self, key, cbc, t, patch_json):
         self.cx.execute(
             "INSERT INTO works VALUES (%s, jsonb_build_object('id', %s::text, 'cited_by_count', %s::bigint, 'type', %s::text)) "
             "ON CONFLICT (id) DO UPDATE SET doc = works.doc || %s::jsonb",
-            (key, key, cbc, t, json.dumps({"cited_by_count": cbc, "type": t})),
+            (key, key, cbc, t, patch_json),
         )
 
     def d07a(self, y, t, c):
@@ -446,16 +525,26 @@ class DocArcade(DocBase, tl.ArcadeEngine):
     JAVA = "21"
     TABLE = "Work"
     SCAN_CELLS = {"D10", "D11", "D13"}
-    REPLACE_STMT = "UPDATE Work CONTENT {json} WHERE id = ?"
+    REPLACE_STMT = "UPDATE Work CONTENT :d WHERE id = :k"
     FORMS = {"D04b": ["d04b", "d04b_rewrite"], "D05": ["d05", "d05_rewrite"], "D06": ["d06", "d06_rewrite"]}
 
+    # the entries of the lane's index list (document_indexes.py) that this engine can build: properties of the document type. `id` is a property too, so it ends the entry.
+    INDEX_NAMES = ("ix_ty", "ix_cbc")
+
     def index_plan(self):
-        return [
-            "Work.id unique",
-            "Work(type, publication_year) notunique",
-            "Work.cited_by_count notunique",
-            "no index on a nested path or an array of maps on this build (design 6.3): D10, D11 and D13 are scans",
-        ]
+        return ["Work.id unique"] + [
+            f"Work({', '.join(idx.fields(n))}) notunique: {q}" for n, _, q in idx.LIST if n in self.INDEX_NAMES
+        ] + [self.index_limits()]
+
+    @staticmethod
+    def index_limits():
+        return "ix_oa (open_access.oa_status), ix_doi (ids.doi) and ix_topics (topics[*].id): no index on a nested path or on an array of maps on this build (design 6.3), so D10, D11 and D13 are scans"
+
+    def create_indexes(self, run):
+        run("CREATE INDEX ON Work (id) UNIQUE")
+        for n, fields, _ in idx.LIST:
+            if n in self.INDEX_NAMES:
+                run(f"CREATE INDEX ON Work ({', '.join(fields)}) NOTUNIQUE")
 
     def load(self, data_dir, store):
         arcadedb = self._lib()
@@ -484,9 +573,7 @@ class DocArcade(DocBase, tl.ArcadeEngine):
         stored = int(db.query("sql", "SELECT count(*) AS n FROM Work").to_list()[0]["n"])
         if stored != n:
             raise SystemExit(f"stored {stored} of {n} works, the load lost records")
-        db.command("sql", "CREATE INDEX ON Work (id) UNIQUE")
-        db.command("sql", "CREATE INDEX ON Work (type, publication_year) NOTUNIQUE")
-        db.command("sql", "CREATE INDEX ON Work (cited_by_count) NOTUNIQUE")
+        self.create_indexes(lambda sql: db.command("sql", sql))
         db.close()
         return {
             "build_s": time.time() - t0,
@@ -522,20 +609,15 @@ class DocArcade(DocBase, tl.ArcadeEngine):
 
     def d01(self, key):
         r = self._rows("SELECT FROM Work WHERE id = ?", key)
-        return data.norm(r[0]) if r else None
+        return r[0] if r else None  # the row as it came; the lane's comparison drops the engine's own fields and the nulls after the clock
 
+    # The document goes in as a parameter (`CONTENT :d`), not as text in the statement: one parse for every insert, as every other engine's parameter form (humemai/mmdbbench#880).
     def d02(self, doc):
-        self._cmd("INSERT INTO Work CONTENT " + json.dumps(doc))
+        self._cmd("INSERT INTO Work CONTENT :d", {"d": doc})
 
     def d03(self, docs):
-        self.db.begin()
-        try:
-            for d in docs:
-                self.db.command("sql", "INSERT INTO Work CONTENT " + json.dumps(d))
-            self.db.commit()
-        except Exception:
-            self.db.rollback()
-            raise
+        """The engine's batch form, one call: `insert_many` of the embedded package commits the whole batch as one transaction (`commit_every` is its size)."""
+        self.db.insert_many("Work", docs, commit_every=len(docs))
 
     def d08(self, t, y):
         return [
@@ -616,7 +698,7 @@ class DocArcade(DocBase, tl.ArcadeEngine):
         if self._rows("SELECT id FROM Work WHERE id = ?", key):
             self._cmd("UPDATE Work SET cited_by_count = ?, type = ? WHERE id = ?", cbc, t, key)
         else:
-            self._cmd("INSERT INTO Work CONTENT " + json.dumps({"id": key, "cited_by_count": cbc, "type": t}))
+            self._cmd("INSERT INTO Work CONTENT :d", {"d": {"id": key, "cited_by_count": cbc, "type": t}})
 
     def d07a(self, y, t, c):
         r = self._cmd("DELETE FROM Work WHERE publication_year = ? AND type = ? AND cited_by_count >= ?", y, t, c)
@@ -627,7 +709,7 @@ class DocArcade(DocBase, tl.ArcadeEngine):
         return int(next(iter(r[0].values()))) if r else 0
 
     def replace_doc(self, key, doc):
-        self._cmd("UPDATE Work CONTENT " + json.dumps(doc) + " WHERE id = ?", key)
+        self._cmd("UPDATE Work CONTENT :d WHERE id = :k", {"d": doc, "k": key})
 
     def cap_join_like(self, doc):
         """ArcadeDB's SQL has no ad hoc `JOIN ... ON` (design 6.2). The join of the lane's check, 100 works each matched to the work of the same `id`, is a correlated sub-select on the

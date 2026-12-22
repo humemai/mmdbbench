@@ -128,8 +128,8 @@ def test_cpu_window_is_client_plus_server_over_the_marks(tmp_path):
     m.add_container("abc")
     m.mark("start")
     (ctr / "cpu.stat").write_text("usage_usec 3500000\n")
-    end = time.perf_counter() + 0.2
-    while time.perf_counter() < end:  # the client burns about 0.2 s of CPU
+    end = time.process_time() + 0.2
+    while time.process_time() < end:  # the client burns 0.2 s of CPU, however long a busy machine takes for it
         pass
     m.mark("end", 100)
     f = m.cpu_fields()
@@ -207,8 +207,9 @@ def test_a_container_that_holds_memory_is_owned_and_its_reads_are_file():
 
 
 def _burn(seconds):
-    end = time.perf_counter() + seconds
-    while time.perf_counter() < end:
+    """Seconds of CPU, not of the clock: on a busy machine the process gets less CPU than time passes."""
+    end = time.process_time() + seconds
+    while time.process_time() < end:
         pass
 
 

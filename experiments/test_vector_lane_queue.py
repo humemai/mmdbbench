@@ -46,6 +46,7 @@ def run(tmp_path, queue, argv_for, rows=None, **kw):
         except FileNotFoundError:
             return []
 
+    kw.setdefault("throttle_ms", lambda: 0)  # not the counter of this machine: a hot laptop would void the fake runs
     out = queue_run.run_queue_phase(
         cfg(),
         queue,

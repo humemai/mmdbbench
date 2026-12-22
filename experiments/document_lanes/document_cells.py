@@ -436,7 +436,9 @@ def run_olap(eng, cell, form, params, row, on_cap, cap_s=core.CAP_S, w=core.W_TI
             r, dt = one(a)
             times.append(dt * 1000)
             res.append(r)
-        ok_last &= all(data.equal(answer_of(eng, wl, r), e) for r, e in zip(res, exp))  # every timed repetition, normalised after the clock (#878)
+        ok_last &= all(
+            data.equal(answer_of(eng, wl, r), e) for r, e in zip(res, exp)
+        )  # every timed repetition, normalised after the clock (#878)
     row.update(
         {
             "iters": len(times),

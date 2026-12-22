@@ -201,6 +201,16 @@ class TextMixin:
                 out.append([self.vec_ids[j] for j in np.lexsort((rank, -row))[:k]])
         return out
 
+    def calibration_queries(self):
+        """The query vectors that choose the search effort: the first `VECTOR_CALIBRATION_QUERIES` rows that are not a timed binding (`exclude_rows`, the rows of the T08 bindings),
+        asserted disjoint from them. The timed queries never choose the effort they are timed at."""
+        skip = set(getattr(self, "exclude_rows", ()) or ())
+        rows = [r for r in range(len(self.qvecs)) if r not in skip][: self.VECTOR_CALIBRATION_QUERIES]
+        assert not skip & set(rows), "a calibration query is among the timed bindings"
+        assert rows, "no query vector is left to choose the search effort on"
+        self.calibration_rows = rows
+        return [self.qvecs[r] for r in rows]
+
     def calibrate_vectors(self):
         """The smallest breadth of the vector lane's fixed ladder whose recall@10 on the first query vectors reaches `VECTOR_TARGET` (0.95), against the exact top 10, for an engine that
         searches an approximate index. Untimed, once per store, at the load. An engine that scans has no target and keeps no breadth."""
@@ -208,7 +218,7 @@ class TextMixin:
             return
         import vector_lane.scoring as vs
 
-        qs = list(self.qvecs[: self.VECTOR_CALIBRATION_QUERIES])
+        qs = self.calibration_queries()
         kk = min(self.VECTOR_K, len(self.vec_ids))
         want = self.exact_top(qs, kk)
 
@@ -321,6 +331,7 @@ class TextMixin:
                     vectors["corpus"], vectors["dim"], np=True
                 )  # numpy: the lists of the old reader were 66 GB at this size
                 self.qvecs = data.read_f32(vectors["queries"], vectors["dim"], np=True)
+                self.exclude_rows = set(vectors.get("exclude_rows") or ())
                 self.vec_ids, self.vec_matrix = ids, matrix
                 if cap:
                     core.arm_cap(cap)
@@ -2779,7 +2790,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
         """The smallest `nProbe` of the fixed ladder whose recall@10 on the first query vectors reaches the target, against the exact top 10 (`select_operating_point` of the vector lane)."""
         import vector_lane.scoring as vs
 
-        qs = list(self.qvecs[: self.VECTOR_CALIBRATION_QUERIES])
+        qs = self.calibration_queries()
         kk = min(self.VECTOR_K, len(self.vec_ids))  # a corpus of fewer than ten documents has fewer neighbours to find
         want = self.exact_top(qs, kk)
 

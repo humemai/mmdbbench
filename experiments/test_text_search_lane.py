@@ -247,8 +247,8 @@ def test_loader_reads_beir_files(study):
     qs = data.read_queries(os.path.join(root, "nq", data.QUERIES))
     qrels = data.read_qrels(os.path.join(root, "nq", data.QRELS))
     assert (
-        len(qs) == 12
-        and set(qrels) == {q for q, _ in qs}
+        len(qs) == 20  # 12 judged and 8 without a judgment (the queries that choose the search effort of T08)
+        and set(qrels) == {q for q, _ in qs if q.startswith("q")}
         and all(isinstance(v, int) for r in qrels.values() for v in r.values())
     )
     assert not os.path.exists(os.path.join(root, "cohere", data.QUERIES))  # an unscored dataset has a corpus only
@@ -2330,9 +2330,11 @@ def test_the_load_builds_the_vectors_into_the_store_and_writes_their_state(study
         )  # the load runs in a child process
 
     monkeypatch.setattr(te.TextSQLite, "attach_vectors", fake_attach)
-    a = argparse.Namespace(**dict(vars(a0), work=work, dataset="nq", config="aligned"))
-    store = text_search_cli.store_of(work, "nq", "sqlite", "aligned")
-    os.remove(os.path.join(store, data.VECTORS_VERSION_FILE))
+    a = argparse.Namespace(**dict(vars(a0), work=work, dataset="nq", config="aligned", vectors=True))
+    store = text_search_cli.store_of(
+        work, "nq", "sqlite", "aligned", True
+    )  # the hybrid store: apart from the NQ store of T02
+    assert store != text_search_cli.store_of(work, "nq", "sqlite", "aligned")
     assert text_search_cli.cmd_load(a) == 0
     info = json.load(open(os.path.join(store, "load.json")))
     assert json.load(open(tmp_path / "seen.json")) == {
@@ -2342,3 +2344,18 @@ def test_the_load_builds_the_vectors_into_the_store_and_writes_their_state(study
     }  # numpy, and inside the load: never in a timed cell
     assert info["vector_rows"] == 200 and info["vector_build_s"] >= 0 and "load_s" in info
     assert os.path.exists(os.path.join(store, data.VECTORS_VERSION_FILE))
+    assert info["vector_breadth"] is None or info["vector_recall"] is not None
+
+
+def test_the_calibration_queries_are_never_timed_bindings():
+    import numpy as np
+
+    class E(te.TextMixin):
+        VECTOR_CALIBRATION_QUERIES = 3
+
+    e = E.__new__(E)
+    e.qvecs = np.arange(10, dtype=np.float32).reshape(10, 1)
+    e.exclude_rows = {0, 1, 4}
+    got = e.calibration_queries()
+    assert [int(g[0]) for g in got] == [2, 3, 5] and e.calibration_rows == [2, 3, 5]
+    assert not set(e.calibration_rows) & e.exclude_rows

@@ -89,15 +89,18 @@ def make_engine(name, a, durability=None, config=None, dataset=None):
     )
 
 
-def store_of(work, dataset, backend, config):
-    return p(work, "store", dataset, f"{backend}.{config}")
+def store_of(work, dataset, backend, config, vectors=False):
+    """The store of an engine, a configuration and a dataset. The hybrid class (T08) has a store of its own, `<backend>.<config>.vec`: the text side again with the vectors and their index,
+    so that a vector build over the limit costs T08 only and never the NQ store of T02."""
+    return p(work, "store", dataset, f"{backend}.{config}" + (".vec" if vectors else ""))
 
 
 def store_of_cell(work, cell):
     """The store a cell opens (a mixed pass checks it is on disk before it plans); a bulk-load cell builds a fresh one and opens none."""
     if tc.is_load(cell):
         return None
-    return store_of(work, data.BY_SCALE[cell["scale"]], cell["backend"], tc.split_workload(cell["workload"])[1])
+    cls, cfg = tc.split_workload(cell["workload"])
+    return store_of(work, data.BY_SCALE[cell["scale"]], cell["backend"], cfg, cls == "T08")
 
 
 def check(a):
@@ -118,6 +121,7 @@ def ds_ctx(a, params, key):
             "dim": ds["vectors"]["dim"],
             "corpus": p(a.data_root, ds["vectors"]["corpus"]),
             "queries": p(a.data_root, ds["vectors"]["queries"]),
+            "exclude_rows": sorted({b["qvec"] for b in (ds.get("bindings", {}).get("T08") or [])}),
         }
     return ds
 
@@ -213,11 +217,12 @@ def cmd_prepare(a):
 
 def cmd_load(a):
     """One load with its index build, under the limit of 1 h at the small size (`core.load_supervised`), enforced from outside the process that loads."""
-    name = f"{a.backend}.{a.config}.{a.dataset}"
+    vec = bool(getattr(a, "vectors", False))
+    name = f"{a.backend}.{a.config}.{a.dataset}" + (".vec" if vec else "")
     return core.load_supervised(
         a.work,
         name,
-        store_of(a.work, a.dataset, a.backend, a.config),
+        store_of(a.work, a.dataset, a.backend, a.config, vec),
         data.DATASETS[a.dataset]["scale"],
         lambda: _load_body(a),
         size="small",
@@ -237,9 +242,13 @@ def _load_body(a):
         return 0
     eng = make_engine(a.backend, a)
     core.track_resources(eng)
-    store = store_of(a.work, a.dataset, a.backend, a.config)
+    vec = bool(getattr(a, "vectors", False))
+    store = store_of(a.work, a.dataset, a.backend, a.config, vec)
     ds = ds_ctx(a, params, a.dataset)
-    info = eng.load(a.data_root, store, vectors=ds.get("vectors") if "T08" in ds["classes"] else None)
+    if vec and not (ds.get("vectors") and "T08" in ds["classes"]):
+        print(f"{a.dataset}: no vectors in the data root, no hybrid store to build: T08 stays `not run`")
+        return 0
+    info = eng.load(a.data_root, store, vectors=ds.get("vectors") if vec else None)
     want = params["datasets"][a.dataset]["digest"]
     info["digest_ok"] = info["digest"] == want["digest"] and info["digest_rows"] == want["rows"]
     info.update({"backend": a.backend, "inputs_sha256": params["inputs_sha256"], "ts_utc": core.now_utc()})
@@ -290,14 +299,38 @@ def _qualify_body(a):
     if not ok:
         print("settings differ:", bad)
         return 1
-    for cls in ds["classes"] + list(tc.WRITE):
+    for cls in [c for c in ds["classes"] if c != "T08"] + list(tc.WRITE):
         if cls in forms:
             continue
         forms[cls] = tc.qualify_class(eng, cls, ds, classify(eng), store_of(a.work, a.dataset, a.backend, a.config))
         core.write_json_atomic(fpath, forms)
         print(a.backend, a.config, cls, forms[cls]["outcome"], forms[cls].get("form", ""))
+    no_vector_index = "T08" in ds["classes"] and "T08" not in forms and not eng.has_vectors()
+    if no_vector_index:  # the engine's documented language has no vector top-k: `cannot express`, whatever was built
+        forms["T08"] = tc.qualify_class(eng, "T08", ds, classify(eng), store_of(a.work, a.dataset, a.backend, a.config))
+        core.write_json_atomic(fpath, forms)
+        print(a.backend, a.config, "T08", forms["T08"]["outcome"], forms["T08"].get("form", ""))
     eng.close()
     shutil.rmtree(run_dir, ignore_errors=True)
+    if (
+        "T08" in ds["classes"] and "T08" not in forms
+    ):  # the hybrid class is opened on its own store, built by `load --vectors`
+        vstore = store_of(a.work, a.dataset, a.backend, a.config, True)
+        if os.path.exists(p(vstore, "load.json")):
+            eng = make_engine(a.backend, a)
+            vdir = p(a.work, "run", "qualify-vec-" + a.backend)
+            eng.open(vstore, vdir, True)
+            try:
+                forms["T08"] = tc.qualify_class(eng, "T08", ds, classify(eng), vstore)
+            finally:
+                eng.close()
+                shutil.rmtree(vdir, ignore_errors=True)
+        else:
+            forms["T08"] = stub_form(
+                "the hybrid store was not built: the converted vectors are not in the data root, so T08 is not run"
+            )
+        core.write_json_atomic(fpath, forms)
+        print(a.backend, a.config, "T08", forms["T08"]["outcome"], forms["T08"].get("form", ""))
     return 0
 
 
@@ -556,7 +589,7 @@ def cmd_run_one(a):
     tc.execute(
         cell,
         eng,
-        store_of(a.work, key, cell["backend"], config),
+        store_of(a.work, key, cell["backend"], config, cls == "T08"),
         a.run_dir,
         forms,
         ds,
@@ -578,7 +611,16 @@ def study_cells(a):
     for c, f in _study_cells(a):
         key = data.BY_SCALE[c["scale"]]
         cfg = tc.split_workload(c["workload"])[1]
-        out.append((c, core.over_cap_form(a.work, f"{c['backend']}.{cfg}.{key}") or f))
+        out.append(
+            (
+                c,
+                core.over_cap_form(
+                    a.work,
+                    f"{c['backend']}.{cfg}.{key}" + (".vec" if tc.split_workload(c["workload"])[0] == "T08" else ""),
+                )
+                or f,
+            )
+        )
     return out
 
 
@@ -775,7 +817,12 @@ def cmd_smoke(a):
             for key in DATASET_KEYS:
                 sub.config, sub.dataset = cfg, key
                 try:
+                    sub.vectors = False
                     smoke_check.step(errors, b, "load", cmd_load(sub))
+                    if key == "nq":
+                        sub.vectors = True
+                        smoke_check.step(errors, b, "load, hybrid store", cmd_load(sub))
+                        sub.vectors = False
                     smoke_check.step(errors, f"{b} {cfg} {key}", "qualify", cmd_qualify(sub))
                     if key == "nq":
                         smoke_check.step(
@@ -899,6 +946,11 @@ def parser():
         default=bc.DEFAULT_CLASS,
         choices=bc.CLASSES,
         help="the class the engine is configured in; the bulk path takes none, the setting is read back onto the row",
+    )
+    s.add_argument(
+        "--vectors",
+        action="store_true",
+        help="build the hybrid store (T08): the text side again with the vectors and their index, into `<backend>.<config>.vec`; the plain load builds no vectors",
     )
     s.set_defaults(f=cmd_load)
     s = sub.add_parser("qualify")

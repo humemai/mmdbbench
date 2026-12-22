@@ -15,6 +15,7 @@ A cell is (backend, lane, scale, workload, durability class), the key format of 
 The logical definitions below are the design page's own words; a definition the page leaves open is marked `question` and is listed in PREREG-text-search-lane.md.
 """
 
+import json
 import os
 import statistics
 import sys
@@ -750,6 +751,8 @@ def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=Non
             "T08",
         ):  # before anything can fail: every row of the two classes says which sample it stands for
             row.update(sample_fields(ds["bindings"][cls], ds))
+        if cls == "T08" and ds.get("hybrid"):  # and which passages its store holds
+            row.update({"hybrid_" + k: ds["hybrid"][k] for k in data.SET_FIELDS})
         f = forms.get(cls, {})
         if not f.get("form"):
             row.update(
@@ -799,7 +802,8 @@ def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=Non
 def attach_vectors(eng, ds, store):
     """The cell's side of T08: read the vectors (numpy, for the check and the query vectors) and take the store as the load built it (`adopt_vectors`). The vectors, their index and
     the search effort are part of the store and are never built, loaded into the engine or chosen here. Without the vectors (no converted files in the data root, or a store
-    loaded without them) the cell is `not run` with the reason, never `cannot express`."""
+    loaded without them) the cell is `not run` with the reason, never `cannot express`. The ids and the matrix are those of the T08 set (`data.hybrid_view`); a store
+    that was built from another set is refused."""
     if not eng.has_vectors():
         eng.vector_top(
             [0.0] * 8, 1
@@ -815,9 +819,25 @@ def attach_vectors(eng, ds, store):
         raise data.VectorsMissing(
             "the data root has no converted vector files (`vectors/corpus.f32` and `vectors/queries.f32`, PREREG section 2) for the hybrid class: the BGE-base-en-v1.5 vectors are not converted yet"
         )
+    ds = data.hybrid_view(ds)
+    want = ds["vectors"].get("passage_set")
+    state = os.path.join(store, data.VECTORS_VERSION_FILE)
+    if want and os.path.exists(state):  # a store without the file is `not run`, said by `adopt_vectors`
+        with open(state) as fh:
+            built = json.load(fh).get("passage_set")
+        if built != want:
+            raise RuntimeError(
+                f"the hybrid store was built from another passage set ({built}) than this study's ({want})"
+            )
     dim = ds["vectors"]["dim"]
     ids = [i for _, i, _, _ in data.iter_corpus(ds["corpus"])]
     matrix = data.read_f32(ds["vectors"]["corpus"], dim, np=True)
+    if want and (len(ids), data.sample_sha256(ids), len(matrix)) != (
+        want["passages"],
+        want["ids_sha256"],
+        want["passages"],
+    ):
+        raise RuntimeError("the files of the passage set are not the ones that params.json records")
     eng.qvecs = data.read_f32(ds["vectors"]["queries"], dim, np=True)
     eng.adopt_vectors(ids, matrix, store)
 

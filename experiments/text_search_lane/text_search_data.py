@@ -39,7 +39,9 @@ SET_SAMPLE = 10  # bindings per class whose whole match set is fetched and compa
 
 # ---------------------------------------------------------------- datasets of the design page (3.7)
 
-# The scored sizes are used as published, never cut. md5 values are the BEIR README's, as the design page records them (to verify at the source before the run).
+# The scored sizes are used as published, never cut, with one exception that is part of the definition of the data set: `hybrid_passages` (humemai/mmdbbench#887), the
+# number of passages that the store of the hybrid class T08 holds at the small size (`hybrid_ordinals`; the full set is the large size of T08). md5 values are the
+# BEIR README's, as the design page records them (to verify at the source before the run).
 DATASETS = {
     "nq": {
         "scale": "beir_nq_small",
@@ -47,6 +49,7 @@ DATASETS = {
         "scored": True,
         "size": "small",
         "passages": 2_681_468,
+        "hybrid_passages": 250_000,
         "test_queries": 3_452,
         "md5": "d4d3d2e48787a744b6f6e691ff534307",
         "licence": "CC BY-SA 3.0, as the BEIR paper reports it (to verify before the run)",
@@ -133,6 +136,7 @@ PROFILES = {
         "t09_ops": 12,
         "min_df": 2,
         "sample": 4,
+        "hybrid_passages": 120,  # below the synthetic corpus, so tests and smoke draw a set as a study does
     },
 }
 
@@ -661,6 +665,86 @@ def prep_docs(corpus_path, seed=SEED):
 
 def expected_digest(corpus_path, seed=SEED):
     return table_digest((i, share_key(i, seed), flat_text(t, x)) for _, i, t, x in iter_corpus(corpus_path))
+
+
+# ---------------------------------------------------------------- the passages of the hybrid class (T08)
+
+HYBRID_SET_DIR = "hybrid_set"  # in the study folder: `<key>/corpus.jsonl` and `<key>/vectors/corpus.f32` of the passages that the T08 store holds
+SET_FIELDS = (
+    "passages",
+    "ids_sha256",
+    "vectors_sha256",
+)  # what identifies a set: in params.json, on the store, and on the row
+
+
+def hybrid_ordinals(ids, judged, n, seed=SEED):
+    """The positions in `corpus.jsonl` (ascending, so file order) of the `n` passages of the T08 set: every id of `judged` (every passage with a judgement in the qrels)
+    and, up to `n`, those of the other ids with the lowest SHA-256 of `<seed>/hybrid-set:<id>` (a function of the id and the seed only). A corpus of `n` passages or
+    fewer is taken whole."""
+    missing = set(judged).difference(ids)
+    if missing:
+        raise ValueError(f"{len(missing)} judged passages are not in the corpus, e.g. {sorted(missing)[:3]}")
+    if len(ids) <= n:
+        return list(range(len(ids)))
+    keep = [o for o, i in enumerate(ids) if i in judged]
+    if len(keep) > n:
+        raise ValueError(f"{len(keep)} judged passages do not fit in a set of {n}")
+    rest = (
+        (hashlib.sha256(f"{seed}/hybrid-set:{i}".encode()).digest(), o) for o, i in enumerate(ids) if i not in judged
+    )
+    keep += [o for _, o in heapq.nsmallest(n - len(keep), rest)]
+    return sorted(keep)
+
+
+def make_hybrid_set(work, key, corpus_path, vectors_path, dim, ids, qrels, n, seed=SEED):
+    """Write the T08 set into the study folder: the lines of its passages as they are in `corpus.jsonl`, and the matching rows of `vectors/corpus.f32` (copied,
+    never encoded again). Returns its record for `params.json`; `root`, `corpus` and `vectors` are relative to the study folder."""
+    judged = {d for rel in qrels.values() for d in rel}
+    ords = hybrid_ordinals(ids, judged, n, seed)
+    rel_c, rel_v = os.path.join(HYBRID_SET_DIR, key, CORPUS), os.path.join(HYBRID_SET_DIR, key, VECTORS["corpus"])
+    out_c, out_v = os.path.join(work, rel_c), os.path.join(work, rel_v)
+    os.makedirs(os.path.dirname(out_v), exist_ok=True)
+    want = set(ords)
+    with open(out_c, "wb") as fh:
+        for o, ln in enumerate(_lines(corpus_path)):
+            if o in want:
+                fh.write(ln + b"\n")
+    width = 4 * dim
+    if os.path.getsize(vectors_path) != width * len(ids):
+        raise ValueError(f"{vectors_path}: not {len(ids)} rows of {dim} float32")
+    with open(vectors_path, "rb") as src, open(out_v, "wb") as fh:
+        for o in ords:
+            src.seek(o * width)
+            fh.write(src.read(width))
+    return {
+        "passages": len(ords),
+        "judged_passages": len(judged),
+        "ids_sha256": sample_sha256([ids[o] for o in ords]),
+        "corpus_sha256": core.sha256_file(out_c),
+        "vectors_sha256": core.sha256_file(out_v),
+        "digest": expected_digest(out_c, seed),
+        "root": HYBRID_SET_DIR,
+        "corpus": rel_c,
+        "vectors": rel_v,
+    }
+
+
+def hybrid_view(ds):
+    """The one place that says which passages the T08 store holds: `ds` (the context of a data set) with its corpus, passage vectors, and load digest replaced by
+    those of its T08 set, and `set_root`, the folder the store is loaded from. A data set without `hybrid_passages` keeps the full corpus. The queries, the qrels,
+    and the query vectors never change."""
+    h = ds.get("hybrid")
+    if h is None:
+        if ds.get("hybrid_passages") and ds.get("vectors"):
+            raise RuntimeError("params.json records no passage set for the hybrid class: run `prepare` again")
+        return ds
+    return dict(
+        ds,
+        set_root=h["root"],
+        corpus=h["corpus"],
+        digest=h["digest"],
+        vectors=dict(ds["vectors"], corpus=h["vectors"], passage_set={k: h[k] for k in SET_FIELDS}),
+    )
 
 
 # ---------------------------------------------------------------- the documents of the incremental cells

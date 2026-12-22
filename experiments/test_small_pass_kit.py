@@ -1,5 +1,6 @@
 """The kit of the next small pass (research/studies/small-pass-20261218, humemai/mmdbbench#794) against the roster of small_pass.py."""
 
+import json
 import os
 import re
 import subprocess
@@ -212,3 +213,20 @@ def test_the_text_data_set_of_the_kit_schedules_every_query_type():
         if c["lane"] == tsc.LANE_QUERY
     }
     assert got == set(tsc.data.CLASS_OPS)
+
+
+def test_the_t08_passage_set_of_the_data_set_is_the_one_the_kit_checks(tmp_path):
+    """The hybrid class searches a fixed part of NQ (#887): `text-data` refuses a `params.json` that records another set than the pinned one."""
+    kit = os.path.join(HERE, "..", "research", "studies", "small-pass-20261218")
+    config = open(os.path.join(kit, "config.env"), encoding="utf-8").read()
+    text = open(os.path.join(kit, "run_ab.sh"), encoding="utf-8").read()
+    n = re.search(r"^TX_T08_PASSAGES=(\d+)$", config, re.M)[1]
+    sha = re.search(r"^TX_T08_IDS_SHA256=([0-9a-f]{64})$", config, re.M)[1]
+    definition = open(os.path.join(HERE, "text_search_lane", "text_search_data.py"), encoding="utf-8").read()
+    assert f'"hybrid_passages": {int(n):_},' in definition
+    fn = text[text.index("check_t08_set() {") : text.index("# the arms of a lane that run on the native wheel")]
+    env = dict(os.environ, TX_WORK=str(tmp_path), TX_T08_PASSAGES=n, TX_T08_IDS_SHA256=sha)
+    for got, code in ((sha, 0), ("0" * 64, 1), (None, 1)):
+        hybrid = {"hybrid": {"passages": int(n), "ids_sha256": got}} if got else {}
+        (tmp_path / "params.json").write_text(json.dumps({"datasets": {"nq": hybrid}}))
+        assert subprocess.run(["bash", "-c", fn + "\ncheck_t08_set"], env=env, capture_output=True).returncode == code

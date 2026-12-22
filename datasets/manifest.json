@@ -16112,7 +16112,7 @@
   {
    "id": "beir-nq",
    "name": "BEIR NQ (text search lane, small, scored)",
-   "use": "text search lane, small size: the published corpus (2,681,468 passages), the 3,452 test queries and the test qrels, no subset",
+   "use": "text search lane, small size: the published corpus (2,681,468 passages), the 3,452 test queries and the test qrels; the hybrid class T08 searches 250,000 of the passages (every judged one and others drawn once with the seed, mmdbbench#887)",
    "how": "download the zip from the BEIR host (TU Darmstadt) and check the md5 of the BEIR README and our SHA-256; the zip is used unmodified, the corpus is never cut",
    "licence": "CC BY-SA 3.0 (as the BEIR paper reports it; the original owner is the Natural Questions dataset)",
    "source_repo": "https://github.com/beir-cellar/beir (README table of datasets, with the md5 of every zip)",

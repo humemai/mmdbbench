@@ -169,6 +169,7 @@ class TextMixin:
     # search effort of an approximate index is chosen there too, once per store, on the first query vectors and never in a timed cell (`calibrate_vectors`), and written to the
     # store (`vectors.json`); a cell only adopts the store (`adopt_vectors`). Engines that scan (SQLite `vec1`, HumemDB) have no target: their answer is exact.
     VECTOR_TARGET = None
+    passage_set = None  # which passages the hybrid store holds (`data.hybrid_view`), written to `vectors.json`
     VECTOR_K = 10
     VECTOR_CALIBRATION_QUERIES = 100
     breadth = None
@@ -242,6 +243,7 @@ class TextMixin:
         self.vector_build_s = build_s
         state = {k: getattr(self, k, None) for k in self.VECTOR_STATE}
         state["vector_target"] = self.VECTOR_TARGET
+        state["passage_set"] = self.passage_set
         state["vector_tried"] = [list(t) for t in (self.vector_tried or ())]
         tmp = os.path.join(store, data.VECTORS_VERSION_FILE + ".tmp")
         with open(tmp, "w") as fh:
@@ -347,6 +349,7 @@ class TextMixin:
                 self.qvecs = data.read_f32(vectors["queries"], vectors["dim"], np=True)
                 self.exclude_rows = set(vectors.get("exclude_rows") or ())
                 self.vec_ids, self.vec_matrix = ids, matrix
+                self.passage_set = vectors.get("passage_set")
                 if cap:
                     core.arm_cap(cap)
                 tv = time.perf_counter()

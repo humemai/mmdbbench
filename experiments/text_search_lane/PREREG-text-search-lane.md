@@ -339,3 +339,13 @@ A row carries two memory figures, read inside the cell process once per second f
 - The program that computes the expected sets now reads the passages once and keeps none of them, because NQ has 2,681,468. It gives the same sets as before.
 - HotpotQA keeps `T02` only. The Cohere text keeps its six types; the pass does not schedule it.
 
+## Amendment of 2026-12-22: at the small size, the hybrid class T08 searches 250,000 passages of NQ (Refs #887; added before any timed run uses it)
+
+Why: T08 needs a store with the text and the 768-dimension vectors of the passages. With all 2,681,468 passages, the first two databases tried (ArcadeDB server and Elasticsearch) did not finish the load within the limit of 3,600 s in an untimed load test on 4 cpus. A class that most databases cannot load compares nothing.
+
+- **The set.** At the small size the T08 store holds 250,000 passages of NQ: every passage with a judgement in the test qrels, and the others drawn once from the rest, those with the lowest SHA-256 of `<seed>/hybrid-set:<id>`, all in `corpus.jsonl` order. It is a function of the ids, the qrels, and the seed, so it is the same for every engine, configuration, pass, and repetition. The size is part of the definition of the data set (`hybrid_passages` in `text_search_data.py`). The full set is the large size of T08.
+- **The vectors** are the matching rows of `vectors/corpus.f32`, copied, never encoded again. The query vectors, the fusion rule, the pool sizes, and the sample of 200 judged questions do not change.
+- **Identity.** `prepare` writes the set into the study folder and records in `params.json` the number of passages, the SHA-256 of their ids (one per line, in order), and the SHA-256 of the two files. The load checks the files, the store records the set it was built from, a cell refuses a store built from another set, and every T08 row carries `hybrid_passages`, `hybrid_ids_sha256`, and `hybrid_vectors_sha256`. The kit of the next small pass pins the number and the SHA-256 of the ids.
+- **Statistics and oracle.** The BM25 statistics of the T08 store are those of the 250,000 passages, for every engine alike. The exact vector search that checks the vector side runs over the same passages.
+- **What the figures mean.** nDCG@10 and recall@100 stay valid because every judged passage is in the set. They compare databases with each other. They are not comparable with published results on the full NQ set, and not with the T02 figures, which are measured on the full set.
+- **Not changed:** T01 to T07 and T09 to T11 use the full NQ text.

@@ -4,7 +4,7 @@
   make-inputs  a data root: a synthetic BEIR-shaped one (--synthetic, tests and smoke only), or the BEIR zips that the caller already holds (--zip KEY=PATH, md5 checked
                against the design's), or files already unpacked (--adopt KEY); writes `inputs.json` (SHA-256 of every file). Nothing is downloaded
   check-data   verify the data root against its SHA-256 manifest
-  prepare      per dataset: the seeded query lists, the expected sets, the load digest and the documents of the write cells (writes params.json)
+  prepare      per dataset: the seeded query lists, the expected sets, the load digest, the documents of the write cells and the passage set of the hybrid class (`hybrid_set/`, #887) (writes params.json)
   load         load one engine once into a store by its documented bulk path, in a configuration, and check the count and digest of the loaded state against the oracle's
   qualify      untimed: pick each class's form per engine and configuration and check its answer (writes forms_<engine>.<config>.<dataset>.json)
   capabilities untimed: BM25 parameter control, analyzer choice, an engine's own fusion (works or cannot)
@@ -123,6 +123,9 @@ def ds_ctx(a, params, key):
             "queries": p(a.data_root, ds["vectors"]["queries"]),
             "exclude_rows": sorted({b["qvec"] for b in (ds.get("bindings", {}).get("T08") or [])}),
         }
+    ds["hybrid_passages"] = data.DATASETS[key].get("hybrid_passages")
+    if ds.get("hybrid"):
+        ds["hybrid"] = dict(ds["hybrid"], **{k: p(a.work, ds["hybrid"][k]) for k in ("root", "corpus", "vectors")})
     return ds
 
 
@@ -210,6 +213,18 @@ def cmd_prepare(a):
                 "queries": man["datasets"][key]["vectors_queries"],
                 "dim": os.path.getsize(p(a.data_root, vec)) // 4 // len(ids),
             }
+        if vec and d.get("hybrid_passages") and "T08" in d["classes"]:
+            entry["hybrid"] = data.make_hybrid_set(
+                a.work,
+                key,
+                corpus,
+                p(a.data_root, vec),
+                entry["vectors"]["dim"],
+                ids,
+                qrels,
+                prof.get("hybrid_passages", d["hybrid_passages"]),
+            )
+            print(key, "T08 set", {k: entry["hybrid"][k] for k in ("judged_passages", *data.SET_FIELDS)})
         out["datasets"][key] = entry
         print(key, {c: len(b) for c, b in entry["bindings"].items()}, "documents", len(ids))
     json.dump(out, open(p(a.work, "params.json"), "w"), sort_keys=True)
@@ -252,8 +267,19 @@ def _load_body(a):
     if vec and not eng.has_vectors():
         print(f"{a.backend}: this adapter has no vector index, no hybrid store to build: T08 is `cannot express`")
         return 0
-    info = eng.load(a.data_root, store, vectors=ds.get("vectors") if vec else None)
-    want = params["datasets"][a.dataset]["digest"]
+    want, root = params["datasets"][a.dataset]["digest"], a.data_root
+    if vec:  # the hybrid store holds the T08 set of the data set, checked before it is read
+        ds = data.hybrid_view(ds)
+        h = ds.get("hybrid")
+        if h:
+            found = (core.sha256_file(h["corpus"]), core.sha256_file(h["vectors"]))
+            if found != (h["corpus_sha256"], h["vectors_sha256"]):
+                print("the files of the T08 set differ from params.json, nothing is loaded: run `prepare` again")
+                return 1
+            want, root = ds["digest"], ds["set_root"]
+    info = eng.load(root, store, vectors=ds.get("vectors") if vec else None)
+    if vec and ds["vectors"].get("passage_set"):
+        info["passage_set"] = ds["vectors"]["passage_set"]
     info["digest_ok"] = info["digest"] == want["digest"] and info["digest_rows"] == want["rows"]
     info.update({"backend": a.backend, "inputs_sha256": params["inputs_sha256"], "ts_utc": core.now_utc()})
     json.dump(info, open(p(store, "load.json"), "w"), indent=1, default=str)

@@ -34,7 +34,7 @@ PROFILES = {
     # `small` is the registered size (the first 1,000,000 Caselaw cases): it needs the real sources (`generate --sources`), never the stand-in
     "small": {"n": 1_000_000, "dim": 1536, "ops": 20, "real_only": True},
     "smoke": {"n": 240, "dim": 16, "ops": 3, "real_only": False},
-    "micro": {"n": 60, "dim": 8, "ops": 1, "real_only": False},
+    "micro": {"n": 60, "dim": 8, "ops": 3, "real_only": False},
 }
 READ_OPS = ["CM01", "CM02", "CM03", "CM04"]
 WRITE_OPS = ["CM06", "CM07", "CM08", "CM09"]

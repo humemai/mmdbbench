@@ -39,6 +39,7 @@ for p_ in (HERE, GL, os.path.dirname(HERE)):
 import cross_model_data as data  # noqa: E402
 import cross_model_effort as ceff  # noqa: E402
 import table_engines as tl  # noqa: E402
+import vendor_memory  # noqa: E402
 from cross_model_engines import InjectedFailure, K  # noqa: E402
 
 BATCH = 5000
@@ -213,18 +214,18 @@ class QdrantVectors:
 
     hnsw_ef = None  # the search effort of the approximate form (`qualify` chooses it; None is the server's default)
 
-    def search_params(self, years):
+    def search_params(self, years, exact=False):
         m = self.m
-        if years:
+        if exact:
             return m.SearchParams(exact=True)
         return m.SearchParams(hnsw_ef=self.hnsw_ef) if self.hnsw_ef is not None else None
 
-    def top(self, q, k, years=None):
+    def top(self, q, k, years=None, exact=False):
         m = self.m
         flt = (
             m.Filter(must=[m.FieldCondition(key="year", range=m.Range(gte=years[0], lte=years[1]))]) if years else None
         )
-        sp = self.search_params(years)
+        sp = self.search_params(years, exact)
         return [
             int(p.id)
             for p in self.qc.query_points(
@@ -360,7 +361,13 @@ class CmComposed(ceff.EffortMixin, tl.Engine):
 
     klass = "composed"
     EFFORT_KNOB = "hnsw_ef (Qdrant)"
-    EFFORT_OPS = ("CM01", "CM03", "CM04")  # CM02 is the exact form (`exact=True` with the payload filter)
+    EFFORT_OPS = (
+        "CM01",
+        "CM02",
+        "CM03",
+        "CM04",
+    )  # CM02: filtered HNSW (the payload index on year) with the ladder, `exact=True` when no rung reaches the floor
+    CM02_EXACT = "cm02_exact"
 
     def effort_ladder(self):
         return ceff.ef_ladder()
@@ -501,6 +508,10 @@ class CmComposed(ceff.EffortMixin, tl.Engine):
         seeds = self.vec.top(b["q"], K, tuple(b["year"]))
         return {"seeds": seeds, "rows": self._rows(seeds)}
 
+    def cm02_exact(self, b):
+        seeds = self.vec.top(b["q"], K, tuple(b["year"]), exact=True)
+        return {"seeds": seeds, "rows": self._rows(seeds)}
+
     def cm03(self, b):
         seeds = self.vec.top(b["q"], K)
         pairs = self.graph.out(seeds)
@@ -624,6 +635,13 @@ class CmComposedServed(CmComposed):
         """The glue fields, and the container's cgroup counters (peak memory, CPU time, bytes moved) as the other served classes report them."""
         return {**super().run_stats(), **tl.PostgresEngine.run_stats(self)}
 
+    def memory_floor_mb(self):
+        """The container holds Neo4j, which refuses to start below its heap + page cache + native memory (`vendor_memory.container_memory`, #883)."""
+        from graph_engine_bolt import GraphNeo4j
+
+        heap, cache, _ = GraphNeo4j.memory(self)
+        return vendor_memory.neo4j_floor_mib(heap, cache)
+
     def _container(self, vols):
         from graph_engine_bolt import GraphNeo4j, _docker
 
@@ -646,7 +664,7 @@ class CmComposedServed(CmComposed):
                 "--cpus",
                 str(tl.cores_of(self.cpus)),
                 "--memory",
-                tl.docker_memory(self.mem_gb),
+                vendor_memory.container_memory(self, tl.docker_memory(self.mem_gb), int(self.mem_gb * 1024)),
                 "-e",
                 f"NEO4J_AUTH=neo4j/{NEO4J_PASSWORD}",
                 "-e",
@@ -730,20 +748,23 @@ class CmComposedServed(CmComposed):
         vols = [f"cm_comp_neo_{tag}", f"cm_comp_qd_{tag}"]
         for v in vols:
             _docker("volume", "create", "--label", tl.RUN_LABEL, v)
-        t0 = time.time()
         path = os.path.join(store, self.SQLITE)
         for suffix in ("", "-wal", "-shm"):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
         self.rec = Records(path, self.sync_pragma())
         try:
+            t_start = time.time()
             self._container(vols)
+            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
+            t0 = time.time()
             self.rec.load(data.iter_record_batches(data_dir, BATCH))
             self.vec.load(data.iter_joined(data_dir, BATCH), self.dim)
             self.graph.load(
                 ([r[0] for r in recs] for recs in data.iter_record_batches(data_dir, BATCH)),
                 data.iter_edge_batches(data_dir, BATCH),
             )
+            build_s = time.time() - t0
             rows = self.counts()
             qdrant_index = self.vec.index_readback()
         finally:
@@ -753,7 +774,8 @@ class CmComposedServed(CmComposed):
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volumes": vols, "image": self.LOCAL_IMAGE}, fh)
         return {
-            "build_s": time.time() - t0,
+            "build_s": build_s,
+            "container_start_s": container_start_s,
             "rows": rows,
             "volume": vols,
             "store_bytes": self.stack_bytes(path, vols),

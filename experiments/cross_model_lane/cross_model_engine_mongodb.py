@@ -49,7 +49,13 @@ FIELDS = {"id": "$_id", "title": "$title", "year": "$year", "court": "$court", "
 class CmMongo(ceff.EffortMixin, tl.Engine):
     name = "mongodb"
     EFFORT_KNOB = "numCandidates"
-    EFFORT_OPS = ("CM01", "CM03", "CM04")  # CM02 is the exact form (`exact: true`)
+    EFFORT_OPS = (
+        "CM01",
+        "CM02",
+        "CM03",
+        "CM04",
+    )  # CM02: the filtered approximate search with the ladder, `exact: true` when no rung reaches the floor
+    CM02_EXACT = "cm02_exact"
     EFFORT_DEFAULT = None  # CANDIDATES until `qualify` chooses
     EFFORT_MAX = 10000  # the stage's documented maximum
     klass = "served"
@@ -157,10 +163,12 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
             for a, b in edges:
                 fh.write(json.dumps({"src": a, "dst": b}, separators=(",", ":")) + "\n")
         golden = msc.new_volumes("cm_mongosearch_golden")
-        t0 = time.time()
         ok = False
         try:
+            t_start = time.time()
             self._up(golden)
+            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
+            t0 = time.time()
             version = f"mongodb {self.cl.server_info()['version']} + mongot {msc.mongot_version(self.cl)}"
             mb.import_files(
                 self.cname,
@@ -187,6 +195,7 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
                 kind="vectorSearch",
             )
             index_s = time.time() - t1
+            build_s = time.time() - t0
             counts = {
                 "records": int(self.db["records"].count_documents({})),
                 "edges": int(self.db["edges"].count_documents({})),
@@ -213,7 +222,8 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({**golden, "image": self.IMAGE}, fh)
         return {
-            "build_s": time.time() - t0,
+            "build_s": build_s,
+            "container_start_s": container_start_s,
             "load_s": t_load,
             "index_s": index_s,
             "rows": counts,
@@ -287,6 +297,10 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def cm02(self, b):
+        """The documented filtered approximate search: `$vectorSearch` with `filter` on `year` (a filter field of the index) and `numCandidates` from the ladder."""
+        return self.cm01(b, exact=False, filt=True)
+
+    def cm02_exact(self, b):
         return self.cm01(b, exact=True, filt=True)
 
     def cm03(self, b):

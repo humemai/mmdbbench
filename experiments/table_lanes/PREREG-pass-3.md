@@ -95,3 +95,15 @@ Why: cells run side by side on one host, so a host-wide drop would empty the nei
 ## Amendment of 2026-12-20: SQLite q13 (Refs #851; no timed run has used the change yet)
 
 The sentence "SQLite its `cannot express` q13" no longer holds for the next pass: the rule `derived-column-names` of `PREREG-pass-1.md` (amendment of 2026-12-20) lets SQLite and HumemDB run q13. The pass-3 cells and its published rows stay as recorded.
+
+
+## Amendment of 2026-12-22: versions as they are, the checks of the answers, the same load for SQLite and HumemDB (Refs #880; added before any timed row of the next pass)
+
+What changed. No timed row of the next pass exists yet. The pass-3 cells and its published rows stay as recorded.
+
+- **Versions**: SQLite is the `sqlean.py` build of the SQLite inside the pinned HumemDB (`sqlite_pin.py`, 3.54.1), not the stock `sqlite3` of the Python build; PostgreSQL is 19.0, not 18; SurrealDB is v4.1.0, not v3.2.6; ArangoDB is 3.12.15. A run is 3 valid runs per cell, 5 when the first 3 spread by more than 5 percent (`shared_queue.py`: `NEEDED` 3, `NEEDED_SPREAD` 5, `SPREAD_LIMIT` 0.05, #689), where this file or `PREREG-pass-2.md` says 5. The wrapper pins the Python it runs on (`uv run --python 3.12`). The pins of record are `COMPARATORS.md`.
+- **Checks of the answers**: `point_read` compares the row it read with the row of `orders.tbl`, not only that one row came back. A different order of the rows is accepted as a tie only when the query's ORDER BY columns are equal row by row (`table_tpch.ORDER_COLUMNS`). The ratio and average columns (Q1 `avg_qty`, `avg_price`, `avg_disc`; Q8 `mkt_share`; Q14 `promo_revenue`; Q17 `avg_yearly`) are compared within 1e-6 relative against DuckDB's answer at full precision (written when DuckDB is qualified, which now comes first), because the kit prints them rounded and 0.0051 absolute is 10 percent of an average discount of 0.05; every other value keeps the tolerance of section 11 of `PREREG-pass-1.md`. A query whose full-precision reference is missing is checked against the printed one, and the answer note says so. `insert` and `tpch_rf1` read back a sample of 25 inserted orders (and their lineitems) and compare them with the input, besides the counts.
+- **Same work for every database**: SQLite loads at the class's own `synchronous` (`NORMAL`), in batches of 50,000 rows and one transaction per batch, the same as HumemDB. PostgreSQL ends its load with `VACUUM (ANALYZE)` inside the load time. The ArcadeDB server keeps one HTTP connection per run (`lean_http`).
+- **Key lookups**: SurrealDB reads, updates and deletes a row by its record id (`type::record`), and ArangoDB by `_key` (set to the primary key at load), where the key is the whole primary key (`orders`, `customer`); a part of a composite key (`l_orderkey` of lineitem) stays a filter on its index.
+
+Why: each item is a place where the check could pass a wrong answer, or one database was timed on other work than another.

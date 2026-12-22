@@ -23,6 +23,7 @@ import document_cells as dc  # noqa: E402
 import document_cli  # noqa: E402
 import document_engines as de  # noqa: E402
 
+
 def R(e, wl, *a):
     """One operation as the cell runs it: prepared arguments, the form, the answer normalised (document_cells.prepared, invoke, answer_of)."""
     return e.normalize(wl, getattr(e, wl.lower())(*e.prepare(wl, a)))
@@ -304,7 +305,10 @@ def test_d10_asks_for_the_flat_shape_with_a_project_stage():
 
 def test_d12_groups_by_type_and_returns_python_numbers():
     e = engine([{"_id": "article", "count": 3, "sum": 10, "avg": 10 / 3}])
-    assert R(e, "D12", ) == [{"type": "article", "count": 3, "sum": 10, "avg": 10 / 3}]
+    assert R(
+        e,
+        "D12",
+    ) == [{"type": "article", "count": 3, "sum": 10, "avg": 10 / 3}]
     g = calls(e)[0][1][0][0]["$group"]
     assert g["_id"] == "$type" and g["sum"] == {"$sum": "$cited_by_count"} and g["avg"] == {"$avg": "$cited_by_count"}
 

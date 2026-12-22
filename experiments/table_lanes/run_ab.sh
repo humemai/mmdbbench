@@ -17,7 +17,7 @@ TL_WORK=${TL_WORK:?TL_WORK is the study folder}
 TL_RUN=${TL_RUN:?TL_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
 BACKENDS=${TL_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb,humemdb,sqlite,postgresql,duckdb}
-cli() { uv run --no-project --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with humemdb==0.4.0 --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with arcadedb-jvm==26.12.1 --with 'psycopg[binary]==3.3.10' python -I "$CLI" "$@"; }
+cli() { uv run --no-project --python 3.12 --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with humemdb==0.4.0 --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with arcadedb-jvm==26.12.1 --with 'psycopg[binary]==3.3.10' python -I "$CLI" "$@"; }
 COMMON=(--data-root "$TL_DATA" --work "$TL_WORK" --mem-gb "${TL_MEM_GB:-24}" --cpus "$CPUS")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TL_RUN")
 mkdir -p "$TL_WORK"
@@ -41,7 +41,9 @@ cleanup() {
 case "$OUT" in
   check)   cli check-data "${COMMON[@]}"; cli prepare "${COMMON[@]}" ;;
   load)    for b in ${BACKENDS//,/ }; do cli load "${COMMON[@]}" --backend "$b"; done ;;
-  qualify) for b in ${BACKENDS//,/ }; do qualify_one "$b"; done ;;
+  # DuckDB first when it is on the list: its answers at full precision are the reference of the ratio and average columns for every engine that is qualified after it (humemai/mmdbbench#880)
+  qualify) first=""; case ",$BACKENDS," in *,duckdb,*) qualify_one duckdb; first=duckdb ;; esac
+           for b in ${BACKENDS//,/ }; do [ "$b" = "$first" ] || qualify_one "$b"; done ;;
   solo)    cli solo "${COMMON[@]}" "${STUDY[@]}" ${TL_ONLY:+--only "$TL_ONLY"} ;;
   reuse)   cli import-solo "${COMMON[@]}" --source "${TL_SOLO_ROWS:?TL_SOLO_ROWS is the rows file of the first pass}" --source-sha256 "${TL_SOLO_SHA256:?TL_SOLO_SHA256}"
            cli solo "${COMMON[@]}" "${STUDY[@]}" --only "${TL_ONLY:?TL_ONLY names the new cells}" ;;

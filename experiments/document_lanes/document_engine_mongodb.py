@@ -86,6 +86,7 @@ JOURNAL_INTERVAL_MS = 100
 OPLOG_MB = 1024
 MAX_IMPORT_WORKERS = 8
 
+
 def _keys(name):
     """The keys of one entry of the lane's index list (document_indexes.py) in MongoDB's spelling: the array path without `[*]`, and `-1` where the list declares a column descending."""
     return [(f.replace("[*]", ""), -1 if f in idx.DESC.get(name, ()) else 1) for f in idx.fields(name)]
@@ -145,6 +146,10 @@ class DocMongoDB(de.DocBase, tl.Engine):
     SCAN_CELLS = set()
     REPLACE_STMT = "replace_one({id: K}, <document>)"
     DESIGN_ROW = "mongodb"
+    # the registration says D03 is "in one transaction"; the bulk form of MongoDB is not (a transaction would be, and is not the bulk form), so the row says what it is
+    FORM_NOTES = {
+        "D03": "insert_many(ordered=False): MongoDB's bulk form, not atomic; a failed batch can leave part of its works stored"
+    }
     # design 6.6: bounded is w=1 with j=false and a journal commit interval of 100 ms; strict is w=1 with j=true. The keys are what this class reads back.
     CLASS_SETTINGS = {
         tl.CLASS_BOUNDED: {
@@ -470,9 +475,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
     def d13(self, regex):
         return [
             r["id"]
-            for r in self.coll.find({"ids.doi": {"$regex": regex}}, {"_id": 0, "id": 1})
-            .sort("id", 1)
-            .limit(100)
+            for r in self.coll.find({"ids.doi": {"$regex": regex}}, {"_id": 0, "id": 1}).sort("id", 1).limit(100)
         ]
 
     def d04a(self, key, status, cbc):

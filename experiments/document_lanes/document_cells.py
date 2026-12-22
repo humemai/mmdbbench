@@ -474,6 +474,11 @@ def execute(cell, eng, store, run_dir, forms, params, golden, insert_files, prof
             )
             return
         row.update({"form": f["form"], "form_outcome": f["outcome"]})
+        note = getattr(eng, "FORM_NOTES", {}).get(wl)
+        if note:
+            row["form_note"] = (
+                note  # what the form is where the registration says something else (MongoDB D03 is not one transaction)
+            )
         if cell["lane"] == LANE_OLAP:
             run_olap(eng, cell, f["form"], params, row, on_cap)
         else:

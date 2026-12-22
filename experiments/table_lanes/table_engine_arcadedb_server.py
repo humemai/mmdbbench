@@ -122,9 +122,15 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
         return (out, r.headers) if want_headers else out
 
     def run(self, sql, params=None, language="sql"):
-        return self._http(
+        out = self._http(
             f"/api/v1/command/{ARCADE_DB}", {"language": language, "command": sql, "params": params or {}}, session=True
-        ).get("result", [])
+        )
+        if out.get("truncated"):
+            # the server cuts an answer at its `limit` (20,000 rows) unless the statement has a LIMIT of its own; a cut answer is never taken for the answer (humemai/mmdbbench#880)
+            raise HttpError(
+                f"the server cut the answer at {out.get('limit')} rows (`truncated`); the statement needs a LIMIT"
+            )
+        return out.get("result", [])
 
     def server_command(self, command):
         self._http("/api/v1/server", {"command": command})

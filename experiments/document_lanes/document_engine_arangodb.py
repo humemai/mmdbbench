@@ -56,7 +56,7 @@ for p_ in (HERE, TL):
         sys.path.insert(0, p_)
 
 import document_data as data  # noqa: E402
-import document_engines as de  # noqa: E402  (takes DocBase from the registry, which imports this file at its end)
+import document_base as de  # noqa: E402  (DocBase; the registry document_engines imports this file at its end)
 import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
 import arango_common  # noqa: E402

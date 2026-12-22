@@ -311,10 +311,24 @@ def reference(n, answers_dir, ref_dir):
     return None, None
 
 
-def check_answer(rows, ref):
+def full_reference(n, ref_dir):
+    """The full-precision rows of query `n` (DuckDB's answer on the same data, written at its qualify), or None when this work folder has none."""
+    p = os.path.join(ref_dir or "", f"q{n}.json")
+    return json.load(open(p)) if ref_dir and os.path.exists(p) else None
+
+
+def check_answer(rows, ref, n=None, full=None):
+    """The answer against the reference. With the query number the order of the rows is checked on the query's ORDER BY columns, and its ratio and average columns against the
+    full-precision reference when there is one (humemai/mmdbbench#880)."""
     if ref is None:
         return None, "no reference"
-    return core.rows_equal([list(r) for r in rows], ref)
+    return core.rows_equal(
+        [list(r) for r in rows],
+        ref,
+        order_cols=tpch.ORDER_COLUMNS.get(n, ()) if n is not None else None,
+        full=full,
+        ratio_cols=tpch.RATIO_COLUMNS.get(n, ()) if n is not None else (),
+    )
 
 
 class OpOverCap(Exception):
@@ -383,7 +397,7 @@ class Watchdog:
         core.disarm_cap()
 
 
-def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIMED, on_cap=None):
+def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIMED, on_cap=None, full=None):
     n = int(cell["workload"][1:])
     stmts = tpch.apply_form(queries[n]["stmts"], form)
     eng.query_no = n  # an engine with a language of its own (table_native.py) runs its translation of query n
@@ -397,7 +411,7 @@ def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIME
 
     cold_rows, cold = one()
     row["cold_ms"] = cold * 1000
-    ok, note = check_answer(cold_rows, ref)
+    ok, note = check_answer(cold_rows, ref, n, full)
     times, digest = [], core.digest_rows(cold_rows)
     reps = 1 if cold > core.COLD_REDUCE_S else w
     last = cold_rows
@@ -405,7 +419,7 @@ def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIME
         rows, dt = one()
         times.append(dt * 1000)
         last = rows
-    ok2, note2 = check_answer(last, ref)
+    ok2, note2 = check_answer(last, ref, n, full)
     row.update(
         {
             "iters": len(times),
@@ -539,6 +553,46 @@ def rollback_check(eng, ws):
     return out
 
 
+READBACK_SAMPLE = 25  # works of an insert cell that are read back and compared with the input after the clock
+
+
+def _sample(items, n=READBACK_SAMPLE):
+    """At most `n` items spread over the list (the first, the last and evenly between), the same for every engine."""
+    if len(items) <= n:
+        return list(items)
+    step = (len(items) - 1) / (n - 1)
+    return [items[round(i * step)] for i in range(n)]
+
+
+def read_back_orders(eng, rows):
+    """(ok, note): each row of `rows` (text values of a `orders.tbl.u*` line) is read back by its key and equals the input. Taken after the clock."""
+    ph = eng.ph
+    bad = []
+    for x in _sample(rows):
+        got = eng.fetch(f"SELECT * FROM orders WHERE o_orderkey = {ph}", (int(x[0]),))
+        if (
+            len(got) != 1 or not core.rows_equal([list(got[0])[: len(x)]], [list(x)])[0]
+        ):  # ArcadeDB's `*` adds its link properties
+            bad.append(int(x[0]))
+    return not bad, (f"{len(bad)} inserted orders read back differ from the input, first {bad[0]}" if bad else "")
+
+
+def read_back_lines(eng, sets):
+    """(ok, note): the lineitem rows of a sample of the inserted orders, read back by `l_orderkey`, are the input's (as a multiset)."""
+    ph = eng.ph
+    bad = []
+    width = next(
+        (len(ls[0]) for _, ls in sets if ls), None
+    )  # the columns of an input line; ArcadeDB's `*` adds its link properties
+    for o, lines in _sample(sets):
+        got = eng.fetch(f"SELECT * FROM lineitem WHERE l_orderkey = {ph}", (int(o[0]),))
+        if not core.rows_equal([list(r)[:width] for r in got], [list(x) for x in lines])[0]:
+            bad.append(int(o[0]))
+    return not bad, (
+        f"the lineitems of {len(bad)} inserted orders differ from the input, first {bad[0]}" if bad else ""
+    )
+
+
 def run_oltp(eng, cell, ws, row):
     w = cell["workload"]
     ph = eng.ph
@@ -567,6 +621,10 @@ def run_oltp(eng, cell, ws, row):
             ok = after["orders"] == before["orders"] + len(sets) and after["lineitem"] == before["lineitem"] + sum(
                 len(x[1]) for x in sets
             )
+            # the stored values, not only the counts: a sample of the inserted orders and their lineitems is read back and compared with the input (humemai/mmdbbench#880)
+            ok_o, note_o = read_back_orders(eng, [o for o, _ in sets])
+            ok_l, note_l = read_back_lines(eng, sets)
+            ok, note = ok and ok_o and ok_l, "; ".join(x for x in (note_o, note_l) if x)
         else:
             left = eng.fetch(f"SELECT count(*) FROM lineitem WHERE l_orderkey IN ({_in_list(sets)})")[0][0]
             ok = after["orders"] == before["orders"] - len(sets) and left == 0
@@ -576,10 +634,16 @@ def run_oltp(eng, cell, ws, row):
         return row
     warm, timed = ws[w]
 
+    expected_rows = ws.get("point_read_rows")  # key -> the row of `orders.tbl`, drawn with the work set
+
     def op(x):
         if w == "point_read":
             r = eng.fetch(f"SELECT * FROM orders WHERE o_orderkey = {ph}", (x,))
-            return len(r) == 1
+            if len(r) != 1:
+                return False
+            if expected_rows is None:
+                return True  # a work set from before the reference rows: the count of rows only, said in the note below
+            return core.rows_equal([list(r[0])], [expected_rows[str(x)]])[0]
         if w == "insert":
             eng.exec(eng.insert_sql("orders"), eng.adapt_row("orders", x))
         elif w == "update":
@@ -608,10 +672,14 @@ def run_oltp(eng, cell, ws, row):
 
     if w == "point_read":
         ok = all_ok
+        if expected_rows is None:
+            note = "one row came back for each key; the rows were not compared (the work set has no reference rows)"
     elif w == "insert":
         ok = after["orders"] == before["orders"] + n and after["okey_sum"] == before["okey_sum"] + sum(
             key(x) for x in warm + timed
         )
+        ok_r, note = read_back_orders(eng, warm + timed)  # the stored values of a sample, after the clock
+        ok = ok and ok_r
     elif w == "update":
         ok = _close(after["cacct"], before["cacct"] + n)
     elif w == "delete":
@@ -630,6 +698,7 @@ def run_oltp(eng, cell, ws, row):
             "total_s": wall,
             "ops_per_s": len(timed) / wall if wall > 0 else None,
             "answer_ok": bool(ok),
+            "answer_note": note,
             "metrics": {"median_ms": statistics.median(lat), "ops_per_s": len(timed) / wall if wall > 0 else None},
         }
     )
@@ -660,7 +729,7 @@ def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir,
             else:
                 ref, src = reference(n, answers_dir, ref_dir)
                 row.update({"form": f["form"], "reference": src})
-                run_olap(eng, cell, f["form"], queries, ref, row, on_cap=on_cap)
+                run_olap(eng, cell, f["form"], queries, ref, row, on_cap=on_cap, full=full_reference(n, ref_dir))
                 row["outcome"] = ("answered" if f["form"] == "suite" else "rewrite") if row["answer_ok"] else "wrong"
         else:
             row["exec_t0"] = time.time()

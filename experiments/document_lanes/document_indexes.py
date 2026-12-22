@@ -28,7 +28,9 @@ LIST = [
     ("ix_topics", ("topics[*].id", "id"), "D11"),
 ]
 BY_NAME = {n: f for n, f, _ in LIST}
-DESC = {"ix_ty": {"cited_by_count"}}  # per entry, the fields that an engine with directional indexes declares descending
+DESC = {
+    "ix_ty": {"cited_by_count"}
+}  # per entry, the fields that an engine with directional indexes declares descending
 
 
 def fields(name):

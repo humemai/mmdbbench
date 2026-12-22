@@ -25,7 +25,9 @@ import document_engines as de  # noqa: E402
 import table_engine_humemdb as th  # noqa: E402
 
 PINNED = th.PINNED
-BATCH = de.DocSQLite.LOAD_BATCH  # the SQLite class loads with the same batch and transaction size (humemai/mmdbbench#880)
+BATCH = (
+    de.DocSQLite.LOAD_BATCH
+)  # the SQLite class loads with the same batch and transaction size (humemai/mmdbbench#880)
 
 
 class _Rollback(Exception):

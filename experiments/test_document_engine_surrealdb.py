@@ -25,6 +25,7 @@ import document_engine_surrealdb as ds  # noqa: E402
 import document_engines as de  # noqa: E402
 import table_engines as tl  # noqa: E402
 
+
 def R(e, wl, *a):
     """One operation as the cell runs it: prepared arguments, the form, the answer normalised (document_cells.prepared, invoke, answer_of)."""
     return e.normalize(wl, getattr(e, wl.lower())(*e.prepare(wl, a)))
@@ -295,7 +296,10 @@ def test_read_forms_shape_their_answers(eng):
     assert R(eng, "D10", "gold", 2016) == [{"id": "W1", "oa_status": "gold", "cited_by_count": None}]
     assert data.equal(R(eng, "D10", "gold", 2016), [{"id": "W1", "oa_status": "gold"}])
     eng.cx = Fake([{"type": "book", "c": 2, "s": 10, "a": 5.0}])
-    assert R(eng, "D12", ) == [{"type": "book", "count": 2, "sum": 10, "avg": 5.0}]
+    assert R(
+        eng,
+        "D12",
+    ) == [{"type": "book", "count": 2, "sum": 10, "avg": 5.0}]
     eng.cx = Fake([{"id": "W1"}])
     assert (
         R(eng, "D11", "T") == ["W1"]

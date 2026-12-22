@@ -18,10 +18,10 @@ import document_cells as dc  # noqa: E402
 import document_engine_arangodb as da  # noqa: E402
 import document_engines as de  # noqa: E402
 
+
 def R(e, wl, *a):
     """One operation as the cell runs it: prepared arguments, the form, the answer normalised (document_cells.prepared, invoke, answer_of)."""
     return e.normalize(wl, getattr(e, wl.lower())(*e.prepare(wl, a)))
-
 
 
 def test_key_of_openalex_ids_and_injective_escape():

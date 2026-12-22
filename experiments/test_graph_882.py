@@ -408,7 +408,7 @@ def test_a_cell_with_one_binding_is_checked_on_it():
 
 def test_the_registration_says_what_changed():
     text = open(os.path.join(GL, "PREREG-graph-lanes.md"), encoding="utf-8").read()
-    amend = text.split("## Amendment of 2026-12-22")[1]
+    amend = text.split("## Amendment of 2026-12-22: what a cell runs")[1]
     for word in (
         "warm-up",
         "1,000",

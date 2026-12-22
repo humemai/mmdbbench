@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The roster of the next small pass (humemai/mmdbbench#788, kit #794) as data, and what the code has for it.
 
-    uv run --no-project --with numpy==2.5.5 --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with humemdb==0.5.0 --with requests==2.34.2 python -I experiments/small_pass.py table
+    uv run --no-project --with numpy==2.5.5 --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with humemdb==0.5.1 --with requests==2.34.2 python -I experiments/small_pass.py table
     ... small_pass.py backends LANE        the comma list that a kit passes as `--backends` for LANE (every engine of the roster that has a class)
     ... small_pass.py cells                one line per lane x engine x version: its state, read from the registries of the lane kits and the adapter CI matrix
     ... small_pass.py preflight LANE BACKENDS   exit 1 and one line per problem when an engine of the comma list has no class, reports itself unavailable (a client package that its import needs), lacks a wheel of its

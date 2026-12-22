@@ -110,6 +110,12 @@ WINDOW_SLACK_MS = 100.0  # the engine's flush clock starts at its commit and the
 INV5_RULE_ORIGINAL = "original"
 INV5_RULE_WINDOW = "2026-12-12"  # amendment of 2026-12-12 (#660): a delete acknowledged inside the class window is a lost write (INV2), not a returned row
 INV5_RULES = (INV5_RULE_ORIGINAL, INV5_RULE_WINDOW)
+# INV2 as registered: a clean prefix whose oldest lost operation is older than a time window plus the slack fails
+INV2_RULE_ORIGINAL = "original"
+INV2_RULE_AGE = "2026-12-22"  # amendment of 2026-12-22 (#915): such a loss is reported (age and flag), not failed: a flush interval is how often a flush starts, not a maximum age
+INV2_RULES = (INV2_RULE_ORIGINAL, INV2_RULE_AGE)
+INV2_AGE_LIMIT = 10  # times the window: an older loss still fails, a slow flush does not explain it
+OLDER_THAN_WINDOW = "older than its documented window"  # the flag on a row, a verdict, and a printed table
 
 
 def deletes_in_window(model, ids, acked, klass, window, ack_ages_ms):
@@ -136,14 +142,19 @@ def deletes_in_window(model, ids, acked, klass, window, ack_ages_ms):
     return sorted(out)
 
 
-def judge_inv2(klass, lost, lost_ops, prefix, window=None, ages_ms=None):
+def judge_inv2(klass, lost, lost_ops, prefix, window=None, ages_ms=None, rule=INV2_RULE_ORIGINAL):
     """INV2 per class (design 3.11). At `strict` the lost count must be 0. At `bounded` the lost operations must be the last ones before the kill (a state that is not a prefix of
     the issued order has lost something from before the window) and must fit the engine's disclosed window where the harness can check it: a time (every lost operation was
     acknowledged within the window before the kill, plus `WINDOW_SLACK_MS`) or a count of transactions; a window that is a size, has no time bound or is not verified cannot be
-    checked, so the count is printed and `window_fits` is None. Returns the INV2 entry; `window_fits` is True, False or None."""
+    checked, so the count is printed and `window_fits` is None. Returns the INV2 entry; `window_fits` is True, False or None.
+    Under `INV2_RULE_AGE` a state that is a prefix and does not fit a TIME window is not a failure: `window_fits` stays False, the status is `result` and `older_than_window`
+    is True, up to `INV2_AGE_LIMIT` times the window; an older loss fails. A count window is a number of transactions that a slow host does not stretch, so it is judged as before."""
+    if rule not in INV2_RULES:
+        raise ValueError(f"INV2 has no rule {rule!r}")
     out = {"class": klass, "lost_writes": lost, "lost_suffix_ops": lost_ops if prefix is not None else None}
     if klass == "strict":
         out["status"] = "pass" if not lost else "fail"
+        out["lost_age_ms_max"] = max(ages_ms) if ages_ms else None
         return out
     if klass != "bounded":
         raise ValueError(f"INV2 has no rule for the class {klass!r}")
@@ -166,6 +177,14 @@ def judge_inv2(klass, lost, lost_ops, prefix, window=None, ages_ms=None):
             "status": "fail" if fits is False else "pass",
         }
     )
+    if (
+        rule == INV2_RULE_AGE
+        and fits is False
+        and kind == "time"
+        and prefix is not None
+        and max(ages_ms) <= INV2_AGE_LIMIT * value
+    ):
+        out.update({"status": "result", "older_than_window": True})
     return out
 
 
@@ -184,11 +203,13 @@ def check_invariants(
     ack_ages_ms=None,
     no_txn=False,
     inv5_rule=INV5_RULE_ORIGINAL,
+    inv2_rule=INV2_RULE_ORIGINAL,
 ):
     """The invariants INV1 to INV8 for one restart. Every entry is {"status": "pass"|"fail"|"result"|"does not apply"|"no check", ...}.
 
     state: {id: version} read back; content_bad: ids whose stored parts disagree with their own version (INV4); ledger: (a, b);
     inv5_rule: `INV5_RULE_ORIGINAL` (the registered rule, for the rows recorded so far) or `INV5_RULE_WINDOW` (amendment of 2026-12-12, for the next run);
+    inv2_rule: `INV2_RULE_ORIGINAL` (the registered rule) or `INV2_RULE_AGE` (amendment of 2026-12-22, for the next run);
     no_txn: the engine has no multi-statement transaction (design 3.11, #336 option A): a tear is counted and INV4 is a `result`, never a failure;
     opened: {"ok": bool, "s": seconds, "manual": bool}; native: {"status": "ok"|"fail"|"no check", "form": text} (INV7); vector: None, or the dict of `check_vector` (INV6)."""
     d = diagnose(model, state, acked, issued)
@@ -202,7 +223,7 @@ def check_invariants(
     lost_ops = d.get("lost_ops")
     lost = d["lost_writes"] if p is not None else d["lost_rows"]
     ages = [ack_ages_ms[j] for j in range(p, acked) if j in ack_ages_ms] if (p is not None and ack_ages_ms) else None
-    r["INV2"] = judge_inv2(klass, lost, lost_ops, p, window, ages)
+    r["INV2"] = judge_inv2(klass, lost, lost_ops, p, window, ages, inv2_rule)
     r["INV3"] = {
         "status": "pass" if p is not None else "fail",
         "prefix": p,

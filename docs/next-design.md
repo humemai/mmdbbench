@@ -624,7 +624,7 @@ Per-step series are reported, not one average: a step-10 figure and the ratio of
 | Invariant | Id | Rule |
 |---|---|---|
 | the engine opens with no manual step; a rebuild it does by itself is allowed and timed | INV1 | `needs manual step` is a failure |
-| every acknowledged operation is present | INV2 | at `strict` the lost count must be 0 for a pass; at `bounded` the lost operations must be the last ones before the kill, no more than the engine's disclosed window can hold, and the count is printed (an operation lost from before the window is a failure) |
+| every acknowledged operation is present | INV2 | at `strict` the lost count must be 0 for a pass; at `bounded` the lost operations must be the last ones before the kill, no more than the engine's disclosed window can hold, and the count is printed with the age of the oldest lost write; a clean prefix older than a time window plus the 100 ms slack is flagged `older than its documented window` and is not a failure up to ten times the window (amended 2026-12-22, [#915](https://github.com/humemai/mmdbbench/issues/915)); a state that is not a prefix is a failure |
 | what is present is a prefix of the issued order (single writer): no gap | INV3 | a gap is a failure |
 | no transaction is partly present: a record, its vector and its other parts are present together or not at all, and a two-row sum that must stay constant | INV4 | a failure |
 | an id deleted and acknowledged does not come back, in a scan or a vector search | INV5 | a failure |

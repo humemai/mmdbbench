@@ -216,8 +216,8 @@ def measurements_md(rows, ser=None):
         "",
         "### Kill and continue (a process kill cannot show the fsync difference; results say what was lost, never `durable`)",
         "",
-        "| engine | class | kills | planned | lost acknowledged writes | lost suffix (ops, max) | failures | unacknowledged present | recovery s (median) | what the kills showed |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "| engine | class | kills | planned | lost acknowledged writes | lost suffix (ops, max) | oldest lost age (ms) | window flag | failures | unacknowledged present | recovery s (median) | what the kills showed |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in rows:
         if r.get("kills") is not None and r.get("workload") == "kill":
@@ -227,7 +227,7 @@ def measurements_md(rows, ser=None):
             unack = sum((k["invariants"].get("INV8", {}).get("unacked_present") or 0) for k in ks)
             rec = [k["recovery_s"] for k in ks if k.get("recovery_s")]
             lines.append(
-                f"| {r['backend']} | {r['durability_class']} | {len(ks)} | {r.get('kills_planned')} | {lost} | {suffix} | {', '.join(r.get('failures') or []) or 'none'} | {unack} | "
+                f"| {r['backend']} | {r['durability_class']} | {len(ks)} | {r.get('kills_planned')} | {lost} | {suffix} | {fmt(r.get('lost_age_ms_max'), 0)} | {r.get('window_flag') or ''} | {', '.join(r.get('failures') or []) or 'none'} | {unack} | "
                 f"{fmt(statistics.median(rec) if rec else None, 4)} | {r.get('summary')} |"
             )
     return "\n".join(lines) + "\n"

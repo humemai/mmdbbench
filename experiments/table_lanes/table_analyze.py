@@ -152,6 +152,7 @@ def verdicts(rows, classes=None, rule=None):
             rs, run_figure_of, rule
         )  # 3 runs, 5 when the first 3 spread; no schedule is the rule before #689 (5)
         owed = sq.runs_owed([run_figure_of(r) for r in rs], rule)
+        flagged = [r for r in first if r.get("window_flag")]  # a lifecycle run that answered and carries a flag (#915)
         counts = {}
         for r in rs:
             counts[r.get("outcome")] = counts.get(r.get("outcome"), 0) + 1
@@ -200,6 +201,9 @@ def verdicts(rows, classes=None, rule=None):
         )
         if key in statics and not rs:
             fig["error"] = statics[key].get("error")
+        if flagged:
+            fig["window_flag"] = flagged[0]["window_flag"]
+            fig["lost_age_ms_max"] = max(r["lost_age_ms_max"] for r in flagged)
         cells[key] = fig
     aa = None
     for key in sorted(par):
@@ -218,6 +222,12 @@ def verdicts(rows, classes=None, rule=None):
     return {"cells": cells, "aa": aa, "engine_versions": engine_versions(valid(rows, "parallel"))}
 
 
+def _flag_note(c):
+    if not c.get("window_flag"):
+        return ""
+    return f"; {c['window_flag']} (oldest lost {c['lost_age_ms_max']:.0f} ms)"
+
+
 def table(v):
     """Markdown: the mixed-load figure of every cell (geometric mean of each metric over its first 3 or 5 valid runs), the outcome of a cell that has none, and the A/A verdict."""
     lines = [
@@ -229,7 +239,7 @@ def table(v):
         ix = "n/a" if c["index_mean"] is None else f"{c['index_mean']:.4f}, {c['index_sd']:.4f}"
         runs = ", ".join(f"{k} {n}" for k, n in sorted((c.get("outcomes") or {}).items(), key=lambda kv: str(kv[0])))
         lines.append(
-            f"| `{cid}` | {c.get('outcome', 'answered')}{' (short)' if c['short'] else ''} | {runs or '0'} | {ix} | {mets} |"
+            f"| `{cid}` | {c.get('outcome', 'answered')}{' (short)' if c['short'] else ''}{_flag_note(c)} | {runs or '0'} | {ix} | {mets} |"
         )
     out = "\n".join(lines) + "\n"
     aa = v.get("aa")

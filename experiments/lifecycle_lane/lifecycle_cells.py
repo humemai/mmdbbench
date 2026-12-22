@@ -33,6 +33,7 @@ LANE = "lifecycle"
 WORKLOADS = ("growth", "kill")
 COLD_MAX_RESIDENT = 0.10  # decided 2026-12-07 (PREREG section 6): the share of the data files that may be resident in the page cache for a reopen to count as cold (design 3.11: "verified cold")
 INV5_RULE = oracle.INV5_RULE_WINDOW  # the INV5 rule of the code a run is built from: the amendment of 2026-12-12 (#660) applies to the next run; rows recorded before it carry no `inv5_rule` and were judged under `original`
+INV2_RULE = oracle.INV2_RULE_AGE  # the INV2 rule, the same way: the amendment of 2026-12-22 (#915) applies to the next run; a row with no `inv2_rule` was judged under `original`
 KILLS_SMALL = 10  # kills of one life (design 3.11: 10 seeded points; the plan is 5 lives at the small size, 1 life at the large size, per engine and class)
 
 
@@ -579,6 +580,7 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
                 mem_gb=eng.mem_gb,
                 vector_check=lambda w, state: vector_check(w, state, sched.params),
                 inv5_rule=INV5_RULE,
+                inv2_rule=INV2_RULE,
                 deadline=deadline,
             )
             ks = life["kills"]
@@ -588,6 +590,7 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
                     "kills_planned": cfg.kills,
                     "kills_done": len(ks),
                     "inv5_rule": INV5_RULE,
+                    "inv2_rule": INV2_RULE,
                     "short_windows": short,
                     "completed": life["completed"],
                     "final": life.get("final"),
@@ -602,6 +605,9 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
                         "torn_parts": sum(k.get("torn") or 0 for k in ks),
                     }
                 )
+            age, flagged = kill.oldest_lost(ks)
+            row["lost_age_ms_max"] = age
+            row["window_flag"] = oracle.OLDER_THAN_WINDOW if flagged else None
             fails = sorted({f for k in ks for f in k.get("failures", [])})
             row["failures"] = fails
             rec = [k["recovery_s"] * 1000 for k in ks if k.get("recovery_s")]

@@ -4,6 +4,8 @@ Changes to the protocol, newest first. Engine versions are not listed here; they
 
 ## Next run (design only)
 
+Crash test, 2026-12-22 ([#915](https://github.com/humemai/mmdbbench/issues/915)): in the lifecycle lane, a killed database that keeps everything up to a point but lost writes a little older than its documented flush window is no longer called `wrong` from the next run. The cell stays answered and shows the age of the oldest lost write with the flag `older than its documented window`. A loss older than ten times the window stays `wrong`.
+
 Eight clients, 2026-12-22 ([#898](https://github.com/humemai/mmdbbench/issues/898)): the table, document, and text search lanes add short operations with 8 clients at once (`point_read.8clients`, `read_modify_write.8clients`, `D01.8clients`, `D04a.8clients`, `T02.aligned.8clients`), and every answer is checked after the clock. In the mixed pass all 8-client cells, the key-value ones included, run in a second part on bigger workers, so a database is compared with other databases at 8 clients and never with its own 1-client row. Vector search and graph reads still run one client.
 
 Vector changes, 2026-12-22 ([#907](https://github.com/humemai/mmdbbench/issues/907)): after the unfiltered `caselaw1536` cell has written its row, one client adds, replaces, and deletes vectors between searches on the same store (`changing_top10`): 10,000 adds, 10,000 replacements, 5,000 deletes, and 5,000 searches, at most 300 s. The result is a row of its own in `changes_rows.jsonl`, with the recall of the first and the last fifth of the searches. A deleted row in an answer, or a wrong number of rows at the end, makes it `wrong`.

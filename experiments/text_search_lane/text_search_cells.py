@@ -28,6 +28,7 @@ for p_ in (HERE, TL):
 
 import text_search_data as data  # noqa: E402
 import table_cells as tcells  # noqa: E402
+import client_runner  # noqa: E402
 import table_core as core  # noqa: E402
 
 EXP = os.path.dirname(HERE)
@@ -199,7 +200,7 @@ def workload_name(cls, config):
 
 
 def split_workload(name):
-    cls, _, cfg = name.rpartition(".")
+    cls, _, cfg = client_runner.split(name)[0].rpartition(".")
     return cls, cfg
 
 
@@ -222,6 +223,10 @@ def write_classes(backend):
     return [w for w in WRITE if w not in CHANGES or backend in CHANGE_BACKENDS]
 
 
+# The one search that also runs with eight clients (mmdbbench#898): a single term, top 10, on the aligned configuration.
+CLIENT_CLASS = "T01"
+
+
 def cell_list(backends, scale, configs=data.CONFIGS):
     out = []
     classes = data.DATASETS[data.BY_SCALE[scale]]["classes"]
@@ -237,6 +242,9 @@ def cell_list(backends, scale, configs=data.CONFIGS):
                         "durability_class": "-",
                     }
                 )
+            if cfg == data.CONFIGS[0] and CLIENT_CLASS in classes:
+                out.append({**next(x for x in reversed(out) if x["workload"] == workload_name(CLIENT_CLASS, cfg))})
+                out[-1]["workload"] += client_runner.SUFFIX
             out.append(
                 {
                     "backend": b,
@@ -411,6 +419,8 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
             memory_peak.call_mark("end")
             return r, dt
 
+    if client_runner.split(cell["workload"])[1] > 1:
+        return run_query_clients(eng, cls, config, form, ds, binds, exp, row, on_cap)
     prepare = getattr(eng, "before_timed", None)
     if prepare:
         with tcells.Watchdog(
@@ -494,6 +504,34 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
                 os.replace(path + ".tmp", path)
             row["trec_run_sha256"] = core.sha256_file(path)
     row.update({"answer_ok": bool(ok), "answer_note": note})
+    return row
+
+
+def run_query_clients(eng, cls, config, form, ds, binds, exp, row, on_cap=None):
+    """The same bindings with eight clients at the same time: each client warms on its share and goes round it for the run time. Every distinct answer is checked
+    against the expected sets after the clock."""
+    mode, opener = client_runner.form_opener(eng, "text_search_engines", form, cls, False)
+    args = [(b,) for b in binds]
+    try:
+        many = client_runner.run(opener, args, args, mode, cap=True)
+    except tcells.OpOverCap:
+        if on_cap:
+            on_cap(time.perf_counter())  # the lane's own over-cap row
+        raise
+    last = [None] * len(binds)
+    bad = []
+    for i, r in many["answers"]:
+        if last[i] is None:
+            last[i] = r
+        else:
+            bad += check_results(config, [binds[i]], [r], [exp[i]])
+    for i, r in many["warm_answers"]:  # the cold answers of the clients are answers too
+        bad += check_results(config, [binds[i]], [r], [exp[i]])
+    ok, note, extra = check_sets(eng, cls, config, binds, last, exp, ds["profile_params"]["sample"])
+    if ok and bad:
+        ok, note = False, "; ".join(bad[:3])
+    row.update(extra)
+    row.update({"bindings": len(binds), **client_runner.row_fields(many, mode, eng.klass == "in-process", ok, note)})
     return row
 
 

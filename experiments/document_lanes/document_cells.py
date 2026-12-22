@@ -20,6 +20,7 @@ import document_data as data  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
 import table_engines as tengines  # noqa: E402
+import client_runner  # noqa: E402
 import hostjob  # noqa: E402
 import memory_peak  # noqa: E402
 
@@ -226,6 +227,10 @@ def has_check_cell(backend, scale):
     )
 
 
+# The two cells that also run with eight clients (mmdbbench#898): read by key, and change by key (the partial update of top-level and nested fields).
+CLIENT_WORKLOADS = ("D01", "D04a")
+
+
 def cell_list(backends, scale):
     """Every cell for the given engines: reads have no class (`-`), writes run at `bounded`, and D02 also at `strict` for an engine that has a relaxed setting
     to compare with (an engine that is stricter than the class, or a stub, has only the one cell)."""
@@ -233,6 +238,8 @@ def cell_list(backends, scale):
     for b in backends:
         for w in OLTP_READ + OLAP:
             out.append({"backend": b, "lane": BY_ID[w]["lane"], "scale": scale, "workload": w, "durability_class": "-"})
+            if w in CLIENT_WORKLOADS:
+                out.append({**out[-1], "workload": w + client_runner.SUFFIX})
         for w in OLTP_WRITE:
             out.append(
                 {
@@ -243,6 +250,8 @@ def cell_list(backends, scale):
                     "durability_class": tengines.CLASS_BOUNDED,
                 }
             )
+            if w in CLIENT_WORKLOADS:
+                out.append({**out[-1], "workload": w + client_runner.SUFFIX})
             if w == CHECK_WORKLOAD and has_check_cell(b, scale):
                 out.append(
                     {
@@ -257,7 +266,7 @@ def cell_list(backends, scale):
 
 
 def is_write(cell):
-    return cell["workload"] in WRITES
+    return client_runner.split(cell["workload"])[0] in WRITES
 
 
 def forms_of(eng, wl):
@@ -367,7 +376,7 @@ def loaded_count(store):
 
 
 def run_oltp(eng, cell, form, params, golden, insert_files, profile, row, loaded=None):
-    wl = cell["workload"]
+    wl, clients = client_runner.split(cell["workload"])
     warm, timed = ops_of(wl, params, profile, insert_files)
     # The count before the first operation is the load's own record, for every engine alike: asking the engine would warm a PostgreSQL, SQLite or SurrealDB store (a scan) and not a
     # MongoDB or ArangoDB one (metadata) before the first read (humemai/mmdbbench#880). Only D06, D07a and D07b use it. The engine is asked only when the store has no load record.
@@ -375,6 +384,8 @@ def run_oltp(eng, cell, form, params, golden, insert_files, profile, row, loaded
     # The inputs of every operation are converted before the clock; the timed part is the form's call, and the answers are normalised after it.
     warm_args = [prepared(eng, wl, x) for x in warm]
     timed_args = [prepared(eng, wl, x) for x in timed]
+    if clients > 1:
+        return run_oltp_clients(eng, wl, form, params, golden, warm, timed, warm_args, timed_args, row)
     lat, got_all = [], []
     for a in warm_args:
         with tcells.capped_op():
@@ -412,6 +423,28 @@ def run_oltp(eng, cell, form, params, golden, insert_files, profile, row, loaded
     )
     if wl == "D03":
         row["docs_per_s"] = len(timed) * data.PROFILES[profile]["batch"] / wall if wall > 0 else None
+    return row
+
+
+def run_oltp_clients(eng, wl, form, params, golden, warm, timed, warm_args, timed_args, row):
+    """D01 or D04a with eight clients at the same time: the same operations, dealt to the clients, each going round its own part for the run time."""
+    writes = wl in WRITES
+    mode, opener = client_runner.form_opener(eng, "document_engines", form, wl, writes)
+    if writes:
+        # a client goes round its keys many times, and an update that sets the values a work already has is a no-op in several engines (MongoDB and
+        # Elasticsearch say so): each round takes the other of two versions, the second with the count one higher
+        others = [dict(op, cited_by_count=op["cited_by_count"] + 1) for op in timed]
+        entries = [(a, prepared(eng, wl, b)) for a, b in zip(timed_args, others)]
+        many = client_runner.run(opener, [(a,) for a in warm_args], entries, mode, cap=True, variants=True)
+        # the keys are disjoint, so each key's last write is known: the state is that one, or an update was lost
+        last = [b if n % 2 == 0 else a for a, b, n in zip(timed, others, many["runs"])]
+        ok, note = check_state(eng, wl, params, golden, warm + last, None, [])
+    else:
+        many = client_runner.run(opener, warm_args, timed_args, mode, cap=True)
+        got = [(warm[i], r) for i, r in many["warm_answers"]] + [(timed[i], r) for i, r in many["answers"]]
+        bad = [k for k, r in got if not data.equal(r, golden[k])]
+        ok, note = not bad, (f"{len(bad)} answers differ from the loaded record" if bad else "")
+    row.update({"warm_ops": len(warm), **client_runner.row_fields(many, mode, eng.klass == "in-process", ok, note)})
     return row
 
 
@@ -466,7 +499,7 @@ def run_olap(eng, cell, form, params, row, on_cap, cap_s=core.CAP_S, w=core.W_TI
 def execute(cell, eng, store, run_dir, forms, params, golden, insert_files, profile, claim_cpus, emit):
     """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row)."""
     emit = hostjob.emit_with_cell_fields(emit, None)  # the cell's cores and CPU quota on every row (mmdbbench#754)
-    wl = cell["workload"]
+    wl = client_runner.split(cell["workload"])[0]
 
     def body(row, on_cap):
         row["exec_t0"] = time.time()

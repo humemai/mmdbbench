@@ -1,0 +1,440 @@
+"""Several clients at the same time, the part every lane shares (mmdbbench#898).
+
+The key-value lane brought the client machinery; what is not about its traces lives here (the client modes, the parent watch, the collection of the clients'
+results, the percentile) and it imports it from here. The other lanes run their short operations through `run`: every client opens its own session, runs its
+warm-up, waits at a common barrier, then runs its operations one after the other (a closed loop). Throughput is the completed operations over the wall clock from
+the first client's start to the last client's end; latency is the service time of one operation, retries included. The answers are kept and given back, and the
+lane checks them after the clock has stopped.
+
+A session is any object with `op(x) -> answer` and `close()`, and optionally `is_conflict(exc) -> bool` for a write that the engine refused because another client
+was writing (retried inside the clock, at most `MAX_RETRIES` times per operation, counted). `opener` is `(factory, kwargs)`: the factory must be a module-level
+function so that a `spawn`ed process can import it. In the `threads` mode the kwargs may hold a live engine object.
+"""
+
+import array
+import contextlib
+import multiprocessing
+import os
+import pickle
+import queue
+import statistics
+import threading
+import time
+
+import memory_peak
+
+# How many clients the extra cells of the table, document, vector and text lanes run, and the end of their workload ids (`point_read.8clients`).
+CLIENTS = 8
+SUFFIX = f".{CLIENTS}clients"
+MODES = ("processes", "threads")
+# A write that keeps being refused is an error of the cell, not a longer wait. The back-off doubles from 1 ms up to 100 ms.
+MAX_DISTINCT = 8  # distinct answers of one operation that are kept for the check after the clock
+MAX_RETRIES = 200
+BACKOFF_S, BACKOFF_MAX_S = 0.001, 0.1
+# A short operation takes microseconds, so one pass over a lane's operation list would be over before eight clients had all started. Each client instead goes
+# round its own part of the list until this much time has passed (and at least once), the same for every engine. `MMDB_CLIENTS_RUN_S` changes it for a smoke.
+RUN_S = 10.0
+RUN_ENV = "MMDB_CLIENTS_RUN_S"
+
+LATENCY_NOTE = (
+    "service time in a closed loop: each client sends its next operation after the answer to the last, so the latency is the time the engine took to answer and holds no queueing time; "
+    "the throughput is what that many clients got through, not a rate the engine was offered"
+)
+EMBEDDED_CORES_NOTE = "the clients and the engine are in one application and share the cell's cores and memory limit"
+SERVED_CORES_NOTE = "the clients run in the cell's own cores beside the server; all stay inside the cell's limits"
+
+
+def split(workload):
+    """(workload without the client suffix, number of clients) of a cell's workload id."""
+    if workload.endswith(SUFFIX):
+        return workload[: -len(SUFFIX)], CLIENTS
+    return workload, 1
+
+
+def percentile(xs, q):
+    return xs[min(len(xs) - 1, int(q * len(xs)))] if xs else None
+
+
+class ClientError(RuntimeError):
+    """A client failed; the text names the first failure (`Type: message`)."""
+
+
+def watch_parent(pid):
+    """A client process ends with the run that started it (the run is stopped hard by the cap watchdog, which skips the exit of its children)."""
+    while True:
+        time.sleep(0.5)
+        if os.getppid() != pid:
+            os._exit(1)
+
+
+def collect(workers, out, on_gone=lambda: None, on_note=lambda kind, payload: None):
+    """Start the workers and return {client: payload}. The queue is read before any join: a client with a large answer blocks until the parent has read it. A
+    worker that ended without a result gets an `error` payload, and `on_gone` releases whoever waits for it. A message whose first item is a string is not a result:
+    it goes to `on_note`."""
+    clients = len(workers)
+    for w in workers:
+        w.start()
+    results = {}
+    while len(results) < clients:
+        try:
+            t, payload = out.get(timeout=1)
+            if isinstance(t, str):
+                on_note(t, payload)
+                continue
+            results[t] = payload
+            if isinstance(payload, dict) and "error" in payload:
+                on_note("error", t)
+            continue
+        except queue.Empty:
+            pass
+        gone = [t for t, w in enumerate(workers) if t not in results and not w.is_alive()]
+        if gone:
+            try:  # a result put just before the exit may still be on its way
+                t, payload = out.get(timeout=2)
+                if isinstance(t, str):
+                    on_note(t, payload)
+                    continue
+                results[t] = payload
+            except queue.Empty:
+                for t in gone:
+                    results[t] = {
+                        "error": f"client {t} ended without a result (exit code {getattr(workers[t], 'exitcode', None)})",
+                        "secondary": False,
+                    }
+                on_gone()
+    for w in workers:
+        w.join()
+    return results
+
+
+def _op_guard(cap):
+    """The cap of one operation of the table kit (`table_cells.capped_op`), or a plain timer."""
+    if cap:
+        import table_cells
+
+        return table_cells.capped_op
+    return _timer
+
+
+class _Timed:
+    seconds = 0.0
+
+
+@contextlib.contextmanager
+def _timer():
+    t = _Timed()
+    t0 = time.perf_counter()
+    yield t
+    t.seconds = time.perf_counter() - t0
+
+
+def _one(session, x):
+    """Run one operation, retrying a write conflict. Returns (answer, retries)."""
+    conflict = getattr(session, "is_conflict", None)
+    delay, retries = BACKOFF_S, 0
+    while True:
+        try:
+            return session.op(x), retries
+        except Exception as e:
+            if conflict is None or retries >= MAX_RETRIES or not conflict(e):
+                raise
+        retries += 1
+        time.sleep(delay)
+        delay = min(delay * 2, BACKOFF_MAX_S)
+
+
+def _client(t, opener, warm, timed, barrier, go, release, out, cap, run_s, variants):
+    session, released = None, False
+    try:
+        if cap:
+            import table_core
+
+            table_core.set_slot_index(t + 1)  # this client's entry of the cap file (#725)
+        guard = _op_guard(cap)
+        factory, kwargs = opener
+        session = factory(**kwargs)
+        barrier.wait()  # every session is open
+        released = True  # the last barrier: from here the parent releases whoever waits (`go`, `release`)
+        warmed = []
+        for x in warm:
+            with guard():
+                warmed.append(_one(session, x[0] if variants else x)[0])
+        out.put(("ready", t))
+        go.wait()  # the warm-up is over for every client and the parent has marked the start, then the clock
+        lat, first, other, retries = array.array("d"), {}, {}, 0
+        t_first = time.monotonic()  # CLOCK_MONOTONIC is shared by the processes of one host
+        deadline = t_first + run_s
+        i, n = 0, len(timed)
+        while n and (i < n or time.monotonic() < deadline):
+            k = i % n
+            x = (
+                timed[k][(i // n) % len(timed[k])] if variants else timed[k]
+            )  # the next version of a write at each round
+            with guard() as tm:
+                answer, r = _one(session, x)
+            lat.append(tm.seconds)
+            retries += r
+            # the distinct answers of an operation are kept, up to MAX_DISTINCT: enough to check them without holding millions of rows
+            if k not in first:
+                first[k] = answer
+            elif not _same(first[k], answer):
+                seen = other.setdefault(k, [])
+                if len(seen) < MAX_DISTINCT - 1 and not any(_same(a, answer) for a in seen):
+                    seen.append(answer)
+            i += 1
+        t_last = time.monotonic()
+        out.put(("done", len(lat)))
+        release.wait()  # the parent marks the end first: nothing below is in the CPU figure or beside another client's clock
+        finish = getattr(session, "finish", None)
+        if (
+            finish is not None
+        ):  # turn a reply into what the lane compares (and what can leave the process), after the clock
+            first = {k: finish(v) for k, v in first.items()}
+            other = {k: [finish(v) for v in vs] for k, vs in other.items()}
+            warmed = [finish(v) for v in warmed]
+        result = {"t_first": t_first, "t_last": t_last, "lat": lat, "first": first, "other": other, "warmed": warmed}
+        out.put((t, {**result, "retries": retries}))
+    except BaseException as e:
+        if not released:  # peers wait at a barrier only before the last one; an abort after it could break a peer that was let through (#739)
+            with contextlib.suppress(Exception):
+                barrier.abort()
+        out.put(
+            (
+                t,
+                {
+                    "error": f"{type(e).__name__}: {e}"[:500],
+                    "secondary": isinstance(e, threading.BrokenBarrierError),
+                    "over_cap": type(e).__name__ == "OpOverCap",
+                },
+            )
+        )
+    finally:
+        if session is not None:
+            session.close()
+
+
+def _same(a, b):
+    try:
+        return bool(a == b)
+    except ValueError:  # arrays
+        return repr(a) == repr(b)
+
+
+def _process_entry(parent_pid, *args):
+    threading.Thread(target=watch_parent, args=(parent_pid,), daemon=True).start()
+    _client(*args)
+
+
+class _Window:
+    """The timed window of the 8 clients, seen from the parent: it releases them when every one has warmed up, and marks the cell's meter (#901) from that release to the
+    last client's end, with the operations of all clients together. The meter reads the client scope's `cpu.stat`, which holds the client processes; without a scope its
+    fallback (`getrusage` of this process) does not see them while they live, so clients that are processes then get no CPU figure."""
+
+    def __init__(self, clients, mode, go, release):
+        self.clients, self.go, self.release = clients, go, release
+        meter = memory_peak.METER
+        self.marked = meter is not None and (mode == "threads" or bool(meter.client_dir))
+        self.ready, self.done, self.ops, self.failed = 0, 0, 0, False
+
+    def note(self, kind, value):
+        if kind == "ready":
+            self.ready += 1
+            if self.ready == self.clients and not self.failed:
+                if self.marked:
+                    memory_peak.window_mark("start")
+                self.go.set()
+        elif kind == "done":
+            self.done, self.ops = self.done + 1, self.ops + value
+            if self.done == self.clients:
+                if self.marked:
+                    memory_peak.window_mark("end", self.ops)
+                self.release.set()
+        elif kind == "error":
+            self.fail()
+
+    def fail(self):
+        """A client is gone or failed: no figure, and nobody waits for it."""
+        self.failed = True
+        self.go.set()
+        self.release.set()
+
+
+def run_seconds():
+    v = os.environ.get(RUN_ENV)
+    return float(v) if v else RUN_S
+
+
+def deal(items, clients=CLIENTS):
+    """Item i goes to client i % clients, in order."""
+    return [list(items[t::clients]) for t in range(clients)]
+
+
+# The attributes of an open engine that are its connections (each client makes its own) or large data a client has no use for.
+_NOT_STATE = {
+    "cx", "db", "cl", "es", "client", "sysdb", "coll", "col", "handles", "sess", "sid", "txn", "driver", "sqlite3", "psycopg", "humemdb",
+    "duckdb", "vec_ids", "vec_matrix", "qvecs",
+}  # fmt: skip
+
+
+def picklable_state(eng):
+    """What a client process needs to be the same engine object as the open one, without its connections: every attribute that can be sent to it."""
+    out = {}
+    for k, v in eng.__dict__.items():
+        if k in _NOT_STATE:
+            continue
+        try:
+            pickle.dumps(v)
+        except Exception:  # noqa: BLE001 - a lock, a socket, a module: it belongs to the parent
+            continue
+        out[k] = v
+    return out
+
+
+# ---------------------------------------------------------------- the engine classes that share the table lanes' connect protocol
+# An engine class says `client_mode(writes)`, and gives `client_state()` and `client_connect(writes)` for a process, or `client_thread_copy()` for a thread
+# (table_engines.Engine).
+
+
+class FormSession:
+    """One client of a lane that calls a form of the engine by name on prepared arguments (document, text)."""
+
+    def __init__(self, eng, form, workload=None):
+        self.eng, self.form, self.workload = eng, form, workload
+        self.call = getattr(eng, form)
+
+    def op(self, args):
+        return self.call(*args)
+
+    def finish(self, answer):
+        normalize = getattr(self.eng, "normalize", None)
+        return normalize(self.workload, answer) if normalize else answer
+
+    def is_conflict(self, exc):
+        check = getattr(self.eng, "is_conflict", None)
+        return bool(check) and check(exc)
+
+    def close(self):
+        self.eng.client_close()
+
+
+def process_form_client(module, backend, ctor, state, writes, form, workload):
+    import importlib
+
+    eng = importlib.import_module(module).ENGINES[backend](**ctor)
+    eng.__dict__.update(state)
+    eng.client_connect(writes)
+    return FormSession(eng, form, workload)
+
+
+def thread_form_client(engine, form, workload):
+    return FormSession(engine.client_thread_copy(), form, workload)
+
+
+def form_opener(eng, module, form, workload, writes):
+    """(client mode, opener) for `run` on an engine object of a lane."""
+    mode = eng.client_mode(writes)
+    if mode == "threads":
+        return mode, (thread_form_client, {"engine": eng, "form": form, "workload": workload})
+    ctor = {"cpus": eng.cpus, "mem_gb": eng.mem_gb, "durability": eng.durability}
+    kwargs = {"module": module, "backend": eng.name, "ctor": ctor, "state": eng.client_state()}
+    return mode, (process_form_client, {**kwargs, "writes": writes, "form": form, "workload": workload})
+
+
+def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s=None, variants=False):
+    """`warm` and `timed` are the lane's own operation lists; they are dealt to the clients in turn. Returns a dict: `ops`, `wall_s`, `ops_per_s`, `median_ms`,
+    `p99_ms` (None under 1,000 operations), `retries`, `per_client`, `answers` ([(position in `timed`, answer)]: every operation that ran, once, and once more
+    where a later run of it answered differently), `warm_answers` ([(position in `warm`, answer)]) and `runs` (how often each timed operation ran). With
+    `variants`, an operation is a sequence of argument lists and each round of a client takes the next one, so that a repeated write changes the record again
+    (an identical update is a no-op in several engines); warm-up takes the first."""
+    run_s = run_seconds() if run_s is None else run_s
+    if mode not in MODES:
+        raise ValueError(f"client mode {mode!r}: one of {', '.join(MODES)}")
+    warm_parts, parts = deal(warm, clients), deal(timed, clients)
+    if mode == "threads":
+        barrier, out = threading.Barrier(clients), queue.Queue()
+        go, release = threading.Event(), threading.Event()
+        workers = [
+            threading.Thread(
+                target=_client,
+                args=(t, opener, warm_parts[t], parts[t], barrier, go, release, out, cap, run_s, variants),
+            )
+            for t in range(clients)
+        ]
+    else:
+        ctx = multiprocessing.get_context("spawn")
+        barrier, out = ctx.Barrier(clients), ctx.Queue()
+        go, release = ctx.Event(), ctx.Event()
+        workers = [
+            ctx.Process(
+                target=_process_entry,
+                args=(os.getpid(), t, opener, warm_parts[t], parts[t], barrier, go, release, out, cap, run_s, variants),
+                daemon=True,
+            )
+            for t in range(clients)
+        ]
+    window = _Window(clients, mode, go, release)
+
+    def gone():  # a client that died releases the ones waiting for it
+        window.fail()
+        barrier.abort()
+
+    results = collect(workers, out, gone, window.note)
+    errors = [results[t] for t in sorted(results) if "error" in results[t]]
+    if errors:
+        over = next((r for r in errors if r.get("over_cap")), None)
+        if over is not None:
+            import table_cells
+
+            raise table_cells.OpOverCap(over["error"])
+        raise ClientError(next((r for r in errors if not r["secondary"]), errors[0])["error"])
+    answers = [(t + k * clients, a) for t in range(clients) for k, a in results[t]["first"].items()]
+    answers += [(t + k * clients, a) for t in range(clients) for k, vs in results[t]["other"].items() for a in vs]
+    warm_answers = [(t + k * clients, a) for t in range(clients) for k, a in enumerate(results[t]["warmed"])]
+    runs = [0] * len(timed)
+    for t in range(clients):
+        done, size = len(results[t]["lat"]), len(parts[t])
+        for k in range(size):
+            runs[t + k * clients] = (done - k + size - 1) // size
+    lat = sorted(x * 1000 for r in results.values() for x in r["lat"])
+    wall = max(r["t_last"] for r in results.values()) - min(r["t_first"] for r in results.values())
+    ops = len(lat)
+    return {
+        "ops": ops,
+        "wall_s": wall,
+        "ops_per_s": ops / wall if wall > 0 else None,
+        "median_ms": statistics.median(lat) if lat else None,
+        "p95_ms": percentile(lat, 0.95),
+        "p99_ms": percentile(lat, 0.99) if ops >= 1000 else None,
+        "retries": sum(r["retries"] for r in results.values()),
+        "per_client": [len(results[t]["lat"]) for t in range(clients)],
+        "answers": answers,
+        "warm_answers": warm_answers,
+        "runs": runs,
+    }
+
+
+def row_fields(result, mode, embedded, answer_ok, note=""):
+    """The fields of an 8-client row."""
+    r = result
+    return {
+        "clients": CLIENTS,
+        "client_mode": mode,
+        "ops": r["ops"],
+        "median_ms": r["median_ms"],
+        "p95_ms": r["p95_ms"],
+        "p99_ms": r["p99_ms"],
+        "total_s": r["wall_s"],
+        "run_limit_s": run_seconds(),
+        "ops_per_s": r["ops_per_s"],
+        "latency_is": LATENCY_NOTE,
+        "write_retries": r["retries"],
+        "ops_completed_per_client": r["per_client"],
+        "clients_note": EMBEDDED_CORES_NOTE if embedded else SERVED_CORES_NOTE,
+        "answer_ok": bool(answer_ok),
+        "answer_note": note,
+        "metrics": {"median_ms": r["median_ms"], "ops_per_s": r["ops_per_s"]},
+    }
+
+
+def cannot_express(reason):
+    return {"outcome": "cannot express", "error": reason, "clients": CLIENTS, "metrics": {}}

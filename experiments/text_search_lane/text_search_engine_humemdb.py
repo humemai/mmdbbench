@@ -122,6 +122,15 @@ class TextHumemDB(te.TextMixin, tl.Engine):
             self.cx.close()
             self.cx = None
 
+    def client_connect(self, writes):
+        import humemdb
+
+        self.humemdb = humemdb
+        self.cx = humemdb.connect(self.path, durability=DURABILITY[self.durability])
+
+    def client_close(self):
+        self.cx.close()
+
     def version(self):
         return f"humemdb {self.humemdb.__version__}"
 

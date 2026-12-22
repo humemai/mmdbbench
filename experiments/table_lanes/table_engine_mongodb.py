@@ -250,8 +250,6 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         }
 
     def open(self, store, run_dir, writable):
-        from pymongo import WriteConcern
-
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_mongo_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
@@ -262,8 +260,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         except BaseException:
             self.close()  # also drops the cloned run volume
             raise
-        wc = WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT))
-        self.handles = {t: self.db.get_collection(t, write_concern=wc) for t in tpch.LOAD_ORDER}
+        self._handles()
 
     def close(self):
         try:
@@ -340,6 +337,28 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
             grp[f"a{i}"] = {"$sum": 1} if c == "*" else {"$sum": f"${c}"}
         d = next(iter(self.handles[table].aggregate([{"$group": grp}])), None) or {}
         return [d.get(f"a{i}", 0) for i in range(len(cols))]
+
+    def client_connect(self, writes):
+        import pymongo
+
+        self.cl = pymongo.MongoClient(f"mongodb://127.0.0.1:{self.port}/?directConnection=true")
+        self.db = self.cl[DBNAME]
+        self.sess = None
+        self._handles()
+
+    def _handles(self):
+        from pymongo import WriteConcern
+
+        wc = WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT))
+        self.handles = {t: self.db.get_collection(t, write_concern=wc) for t in tpch.LOAD_ORDER}
+
+    def client_close(self):
+        self.cl.close()
+
+    def is_conflict(self, exc):
+        # the label the driver documents for a whole transaction to run again (write conflicts between transactions); an unknown commit result is not replayed
+        label = getattr(exc, "has_error_label", None)
+        return bool(label) and label("TransientTransactionError")
 
     def begin(self):
         from pymongo import WriteConcern

@@ -8,6 +8,8 @@ The engines are the list of #788 (docs/decisions.md 2026-12-18), passed EXPLICIT
   multi-model, on every model: ArcadeDB (four versions), ArangoDB, SurrealDB (embedded and server), HumemDB
   references: table PostgreSQL, DuckDB, SQLite | document MongoDB, PostgreSQL, SQLite | graph Neo4j, LadybugDB | vector SQLite vec1, Qdrant, PostgreSQL pgvector | text search SQLite FTS5, Elasticsearch | time series SQLite, TimescaleDB | key-value SQLite, Redis | lifecycle PostgreSQL, SQLite
   vector datasets: caselaw1536 (cosine, main) and sift1m (L2).
+Eight clients (amendments of 2026-12-22, #898): the table, document, and text lanes add `point_read.8clients`, `read_modify_write.8clients`, `D01.8clients`, `D04a.8clients`, and `T01.aligned.8clients` for every engine (experiments/client_runner.py); vector and graph run one client in this kit.
+The pass has two parts, one queue rule. `mixed-par` runs every one-client cell on QUEUE_WORKERS. `mixed-par-clients` runs the same queue a second time over the 8-client cells only (those above and the key-value ones), on the bigger workers of QUEUE_WORKERS_CLIENTS (on the mini `0-5/6-11`: two workers of three fast cores). The same 3 runs, 5 when spread. One client has one fast core and eight clients have three, so a database is compared with other databases at 8 clients and never with its own 1-client row.
 A roster engine that a lane has no class for is listed in the dry run and in the table of cells, never skipped silently; what a database cannot express is a `cannot express` row, shown on the page.
 
 REGISTERED RULES (fixed here; nothing below changes after the first run of the kit)
@@ -23,7 +25,7 @@ REGISTERED RULES (fixed here; nothing below changes after the first run of the k
 10. The page says that its author works on ArcadeDB and maintains HumemDB, and that both are on the list for that reason; every row says whether the database used a built-in type for the model or a plain table or collection.
 
 ORDER (one Tower claim per label OUT=<label>; the Worker starts `bash ./run_ab.sh`; first `sha256sum -c SHA256SUMS`)
-setup, pull (if setup says missing), envs, smoke, graph-data and the other <lane>-data labels (table document kv lifecycle ts text cross_model), native-data, vector-plan, dry-run (reads the lanes' plans, writes results/dry-run/cells.tsv: every cell with its estimated hours and memory), mixed-calibrate, mixed-plan, mixed-balance (the operator reads it), mixed-par (whole host, nothing beside it).
+setup, pull (if setup says missing), envs, smoke, graph-data and the other <lane>-data labels (table document kv lifecycle ts text cross_model), native-data, vector-plan, dry-run (reads the lanes' plans, writes results/dry-run/cells.tsv: every cell with its estimated hours and memory), mixed-calibrate, mixed-plan, mixed-balance (the operator reads it), mixed-par, mixed-par-clients (each the whole host, nothing beside it).
 `ts-data` also builds the pinned TSBS generator (network: go.dev, github.com, proxy.golang.org; pins of data-tpc-tsbs-20261204/config.env) and writes `append/` beside the adopted data: the next 1,020 time steps, for the time series lane's `append` cell (#908), one per engine of TS_BACKENDS.
 Last line of results/$OUT/run.log: FINAL PASS or FINAL FAIL. Exit 0 PASS, 1 a step failed, 2 usage or SHA256SUMS differ, 4 a precondition (disk, docker, missing data).
 REMOVE WHEN: the pass of this kit is analysed and its results landed (#794).

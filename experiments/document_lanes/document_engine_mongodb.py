@@ -353,6 +353,18 @@ class DocMongoDB(de.DocBase, tl.Engine):
             COLL, write_concern=WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT))
         )
 
+    def client_connect(self, writes):
+        from pymongo import WriteConcern
+
+        self.cl = self._connect(initiate=False)
+        self.db = self.cl[DBNAME]
+        self.coll = self.db.get_collection(
+            COLL, write_concern=WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT))
+        )
+
+    def client_close(self):
+        self.cl.close()
+
     def close(self):
         try:
             if self.cl:

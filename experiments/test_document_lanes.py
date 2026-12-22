@@ -85,8 +85,10 @@ def test_open_definitions_are_marked():
 
 def test_cell_list_classes():
     cells = dc.cell_list(["sqlite"], "s")
-    assert len({core.cell_id(c) for c in cells}) == len(cells) == 16  # 15 cells and the check cell D02@strict
-    assert sum(1 for c in cells if c["durability_class"] == "-") == 7
+    assert (
+        len({core.cell_id(c) for c in cells}) == len(cells) == 18
+    )  # 15 cells, the check cell D02@strict, and two cells with 8 clients
+    assert sum(1 for c in cells if c["durability_class"] == "-") == 8
     assert all(
         c["durability_class"] == "bounded" for c in cells if c["workload"] in dc.WRITES and c["workload"] != "D02"
     )
@@ -345,7 +347,7 @@ def test_sqlite_qualifies_and_runs_every_cell(root, tmp_path, lanes):
             "0",
             lambda row, hard: rows.append(row),
         )
-    assert len(rows) == 16 and all(r["outcome"] == "answered" for r in rows), [
+    assert len(rows) == 18 and all(r["outcome"] == "answered" for r in rows), [
         (r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"
     ]
     assert all(r["harness"] == "document_lanes/1" and r["metrics"] for r in rows)
@@ -436,12 +438,12 @@ def test_stub_cells_are_not_run_rows(tmp_path, lanes):
     a = type("measured", (), {"backends": f"{name},sqlite", "only": "", "work": str(tmp_path)})()
     cs = document_cli.study_cells(a)
     stub = [(c, f) for c, f in cs if c["backend"] == name]
-    assert len(stub) == 15 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in stub)
+    assert len(stub) == 17 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in stub)
     ctx = {"work": str(tmp_path), "run_name": "t"}
     driver.static_rows(ctx, stub)
     rows = core.read_rows(os.path.join(str(tmp_path), "rows.jsonl"))
     assert (
-        len(rows) == 15
+        len(rows) == 17
         and {r["outcome"] for r in rows} == {"not run"}
         and all(r["harness"] == "document_lanes/1" for r in rows)
     )

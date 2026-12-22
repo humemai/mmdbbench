@@ -14,7 +14,8 @@
 #   mixed-calibrate each lane's `plan` (peak fallback, first calibration cap), then `mixed_pass.py calibrate`: the cells without a peak, once each, never as data
 #   mixed-plan      the merged queue, written, nothing timed
 #   mixed-balance   prints the balance of that queue (the operator reads it)
-#   mixed-par       plan, parallel and analyze; whole host
+#   mixed-par       plan, parallel and analyze of every one-client cell; whole host
+#   mixed-par-clients  the same queue a second time over the 8-client cells only, on the bigger workers of QUEUE_WORKERS_CLIENTS (#898), then analyze of all rows; whole host, after mixed-par
 # Exit: 0 PASS, 1 a step failed, 2 usage or SHA256SUMS differ, 4 precondition (disk, docker, missing data). PAR_LOCAL=1 skips the SHA and pin checks (a laptop smoke or dry run, never a result).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -285,22 +286,30 @@ run() {
         [ ! -e "$VEC_DIR/schedule.json" ] || { echo "$VEC_DIR/schedule.json exists: never overwritten"; return 4; }
         (cd "$(EXP)" && uv run --no-project --with numpy python -I -c 'import sys; sys.path.insert(0, "."); from vector_lane.__main__ import main; sys.exit(main(sys.argv[1:]))' plan --out "$VEC_DIR/schedule.json")
         ;;
-    mixed-calibrate | mixed-plan | mixed-balance | mixed-par)
+    mixed-calibrate | mixed-plan | mixed-balance | mixed-par | mixed-par-clients)
         pinned_harness || return $?
         need_shape; build_envs || return $?
-        local l P=(--work "$WORK_ROOT/queue" --workers "$QUEUE_WORKERS" --budget-gb "$QUEUE_BUDGET_GB" --margin-mb "$QUEUE_MARGIN_MB" --pass-id "$PASS_ID")
+        case "$OUT" in mixed-plan | mixed-balance | mixed-par-clients) : "${QUEUE_WORKERS_CLIENTS:?QUEUE_WORKERS_CLIENTS is given by the host (the bigger workers of the 8-client cells, equal cpusets separated by /)}" ;; esac
+        local l B=(--work "$WORK_ROOT/queue" --budget-gb "$QUEUE_BUDGET_GB" --margin-mb "$QUEUE_MARGIN_MB" --pass-id "$PASS_ID")
+        local P=("${B[@]}" --workers "$QUEUE_WORKERS") C=("${B[@]}" --workers "${QUEUE_WORKERS_CLIENTS:-}" --part clients)
         mkdir -p "$WORK_ROOT/queue"
         [ -e "$VEC_DIR/schedule.json" ] || { echo "no vector schedule: run OUT=vector-plan first"; return 4; }
         case "$OUT" in
         mixed-calibrate) for l in $LANES; do [ "$l" = vector ] || lane_plan "$l" || return $?; done
-            "${MX[@]}" calibrate "${P[@]}" "${LANE_ARGS[@]}" || return $? ;;
-        mixed-plan) "${MX[@]}" plan "${P[@]}" "${LANE_ARGS[@]}" || return $?; cp "$WORK_ROOT/queue/queue_mixed.json" "$WORK_ROOT/queue/queue_mixed.balanced.json" ;;
-        mixed-balance) "${MX[@]}" balance --work "$WORK_ROOT/queue" || return $? ;;
+            "${MX[@]}" calibrate "${P[@]}" "${LANE_ARGS[@]}" || return $? ;; # every cell, the 8-client ones too: one calibration run per cell
+        mixed-plan) "${MX[@]}" plan "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?; cp "$WORK_ROOT/queue/queue_mixed.json" "$WORK_ROOT/queue/queue_mixed.balanced.json"
+            "${MX[@]}" plan "${C[@]}" "${LANE_ARGS[@]}" || return $?; cp "$WORK_ROOT/queue/queue_mixed_clients.json" "$WORK_ROOT/queue/queue_mixed_clients.balanced.json" ;;
+        mixed-balance) "${MX[@]}" balance --work "$WORK_ROOT/queue" --part one || return $?; "${MX[@]}" balance --work "$WORK_ROOT/queue" --part clients || return $? ;;
         mixed-par)
             [ -e "$WORK_ROOT/queue/queue_mixed.balanced.json" ] || { echo "no checked queue: run mixed-calibrate, mixed-plan and mixed-balance first"; return 4; }
-            "${MX[@]}" plan "${P[@]}" "${LANE_ARGS[@]}" || return $?
+            "${MX[@]}" plan "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?
             cmp -s "$WORK_ROOT/queue/queue_mixed.json" "$WORK_ROOT/queue/queue_mixed.balanced.json" || { echo "the queue differs from the one mixed-balance reported on"; return 4; }
-            "${MX[@]}" parallel "${P[@]}" "${LANE_ARGS[@]}" || return $?; "${MX[@]}" analyze "${P[@]}" "${LANE_ARGS[@]}" || return $? ;;
+            "${MX[@]}" parallel "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?; "${MX[@]}" analyze "${P[@]}" "${LANE_ARGS[@]}" || return $? ;;
+        mixed-par-clients)
+            [ -e "$WORK_ROOT/queue/queue_mixed_clients.balanced.json" ] || { echo "no checked queue: run mixed-calibrate, mixed-plan and mixed-balance first"; return 4; }
+            "${MX[@]}" plan "${C[@]}" "${LANE_ARGS[@]}" || return $?
+            cmp -s "$WORK_ROOT/queue/queue_mixed_clients.json" "$WORK_ROOT/queue/queue_mixed_clients.balanced.json" || { echo "the queue differs from the one mixed-balance reported on"; return 4; }
+            "${MX[@]}" parallel "${C[@]}" "${LANE_ARGS[@]}" || return $?; "${MX[@]}" analyze "${C[@]}" "${LANE_ARGS[@]}" || return $? ;;
         esac
         ;;
     *) echo "unknown label '$OUT'" >&2; return 2 ;;

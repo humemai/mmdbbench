@@ -52,9 +52,30 @@ def work_store(work, cell):
     return os.path.join(work, "store", cell["backend"])
 
 
-def result_path(work, pass_id):
+PARTS = (
+    "one",
+    "clients",
+)  # the two parts of a pass (#898): every cell with one client, and the 8-client cells, which run on bigger workers
+
+
+def in_part(cid, part):
+    """True when the lane's cell `cid` belongs to the part of the pass `part` (None: the whole pass)."""
+    return part is None or core.is_client_cell(cid) == (part == "clients")
+
+
+def part_tag(part):
+    """The suffix of the queue and result files of the 8-client part, so that both parts keep their own in one `--work` (they share the peaks and the excluded cells)."""
+    return "_clients" if part == "clients" else ""
+
+
+def queue_path(work, part=None):
+    return os.path.join(work, f"queue_mixed{part_tag(part)}.json")
+
+
+def result_path(work, pass_id, part=None):
     """The result status file of one pass (`queue_mixed_result-<hash of the pass id>.json`): two passes in one `--work` keep their own `short`, `broken` and `stopped`."""
-    return os.path.join(work, "queue_mixed_result-" + hashlib.sha256(pass_id.encode()).hexdigest()[:16] + ".json")
+    name = f"queue_mixed{part_tag(part)}_result-{hashlib.sha256(pass_id.encode()).hexdigest()[:16]}.json"
+    return os.path.join(work, name)
 
 
 def key(lane, cid):
@@ -523,10 +544,10 @@ def check_env(lanes):
         )
 
 
-def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=()):
+def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=(), part=None):
     """The one queue of all lanes. `learned` is {lane: {cell: peak}} (the lane's peaks.json). Returns (queue, solo_only): the queue over `<lane>|<cell>`
     keys, with every lane's A/A copy and its own `needed`; `solo_only` is {key: reason} of the cells that stay out (no measured peak, above the budget, or
-    named in `exclude`: the '<lane>|<cell>' keys that `calibrate --allow-missing` left without a peak)."""
+    named in `exclude`: the '<lane>|<cell>' keys that `calibrate --allow-missing` left without a peak). `part` (`PARTS`) keeps only that part's cells."""
     seeds = {ln.seed for ln in lanes}
     if seed is None:
         if len(seeds) != 1:
@@ -542,8 +563,11 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=()):
         mine = {split_key(k)[1] for k in excluded if split_key(k)[0] == ln.name}
         items, solo = ln.items((learned or {}).get(ln.name, {}), cfg, exclude=mine)
         for c, why in solo.items():
-            solo_only[key(ln.name, c)] = why
+            if in_part(c, part):
+                solo_only[key(ln.name, c)] = why
         for c, it in items.items():
+            if not in_part(c, part):
+                continue
             k = key(ln.name, c)
             cells.append(k)
             needed[k] = it["needed"]
@@ -649,10 +673,10 @@ def balance_report(queue, top=3):
     return lines
 
 
-def write_queue(work, queue, cfg, solo_only, lanes):
+def write_queue(work, queue, cfg, solo_only, lanes, part=None):
     probs = sq.check_queue(queue)
     os.makedirs(work, exist_ok=True)
-    path = os.path.join(work, "queue_mixed.json")
+    path = queue_path(work, part)
     with open(path, "w") as fh:
         json.dump(
             dict(queue, config=cfg.as_dict(), solo_only=solo_only, problems=probs, lanes=[ln.name for ln in lanes]),
@@ -789,7 +813,7 @@ def calibrate_all(lanes, cfg, log=print, allow_missing=(), work=None):
     return out
 
 
-def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
+def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None, part=None):
     """Calibrate each lane's capped cells (as `driver.parallel_pass` does), build the one queue, write `queue_mixed.json` and run it. Returns
     `shared_queue.run_queue`'s result, whose cells are `<lane>|<cell>` keys."""
     pass_id = pass_id or default_pass_id(lanes)
@@ -801,9 +825,11 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
     check_stores(lanes)
     excluded = read_excluded(work)
     learned = calibrate_together(lanes, cfg, log, {ln.name: lane_exclusions(ln, excluded) for ln in lanes})
-    queue, solo_only = merge(lanes, cfg, learned, seed, exclude=excluded)
+    queue, solo_only = merge(lanes, cfg, learned, seed, exclude=excluded, part=part)
     queue["pass_id"] = pass_id
-    path, probs = write_queue(work, queue, cfg, solo_only, lanes)
+    path, probs = write_queue(work, queue, cfg, solo_only, lanes, part)
+    if part:  # a lane with no cell in this part has no run, no resume and no static row here
+        lanes = [ln for ln in lanes if any(split_key(k)[0] == ln.name for k in queue["needed"])]
     for line in summary(queue, solo_only):
         log(line)
     log(f"queue sha256 {core.sha256_file(path)[:16]}")
@@ -859,7 +885,7 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
         f"queue done: {sum(res['valid'].values())} valid runs, cells short {res['short']}, broken {sorted(res.get('broken', {}))}, "
         f"stopped {sorted(res.get('stopped', {}))}, never started {len(res['dropped'])}, top-up runs {len(res.get('topups', []))}"
     )
-    with open(result_path(work, pass_id), "w") as fh:
+    with open(result_path(work, pass_id, part), "w") as fh:
         json.dump({k: res.get(k) for k in ("valid", "short", "broken", "stopped", "dropped", "topups")}, fh, indent=1)
     return res
 
@@ -891,6 +917,11 @@ def main(argv=None):
         help="calibrate: a '<lane>|<cell>' that may stay without a peak (a cell the driver reported broken); kept in <work>/excluded_cells.json and left out of plan and parallel; repeatable",
     )
     ap.add_argument("--seed", type=int, help="the seed of the permutation (default: the lanes' schedule seed)")
+    ap.add_argument(
+        "--part",
+        choices=PARTS,
+        help="plan, balance and parallel: only the one-client cells, or only the 8-client cells (give the workers of that part); default: every cell",
+    )
     a = ap.parse_args(argv)
     if a.cmd == "deps":  # before any lane is loaded: loading needs the packages
         try:
@@ -902,7 +933,7 @@ def main(argv=None):
     if a.cmd != "analyze" and not a.work:
         raise SystemExit("--work is required")
     if a.cmd == "balance":  # reads the built queue only: no lane is loaded
-        path = os.path.join(a.work, "queue_mixed.json")
+        path = queue_path(a.work, a.part)
         if not os.path.exists(path):
             raise SystemExit(f"no {path}: run `plan` first")
         print("\n".join(balance_report(json.load(open(path, encoding="utf-8")))))
@@ -929,14 +960,14 @@ def main(argv=None):
             print(f"calibrated: {', '.join(f'{n} {len(p)} peaks' for n, p in sorted(peaks.items()))}")
             return 0
         if a.cmd == "parallel":
-            mixed_pass(lanes, cfg, a.work, a.seed, pass_id=a.pass_id)
+            mixed_pass(lanes, cfg, a.work, a.seed, pass_id=a.pass_id, part=a.part)
             return 0
         check_stores(lanes)
         learned = {ln.name: ln.read_peaks() for ln in lanes}
-        queue, solo_only = merge(lanes, cfg, learned, a.seed, exclude=read_excluded(a.work))
+        queue, solo_only = merge(lanes, cfg, learned, a.seed, exclude=read_excluded(a.work), part=a.part)
     except sq.QueueError as e:
         raise SystemExit(f"QUEUE_CONFIG: {e}")
-    path, probs = write_queue(a.work, queue, cfg, solo_only, lanes)
+    path, probs = write_queue(a.work, queue, cfg, solo_only, lanes, a.part)
     print("\n".join(summary(queue, solo_only)))
     print(f"wrote {path}, sha256 {core.sha256_file(path)[:16]}, {len(probs)} problems")
     return 1 if probs else 0

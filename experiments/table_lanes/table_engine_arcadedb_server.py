@@ -356,6 +356,21 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
         finally:
             self.sid = None
 
+    def client_connect(self, writes):
+        self.cx, self.sid = (
+            self,
+            None,
+        )  # HTTP: a client is a URL, its own kept-alive session and its own transaction session
+        self.sess = None
+        self._session()
+
+    def client_close(self):
+        self.sess.close()
+        self.sid = None
+
+    def is_conflict(self, exc):
+        return "ConcurrentModification" in str(exc) or "NeedRetry" in str(exc)
+
     def link_docs(self, language, text):
         return self.run(text, language=language)
 

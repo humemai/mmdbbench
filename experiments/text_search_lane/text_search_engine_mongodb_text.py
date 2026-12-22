@@ -93,6 +93,17 @@ class TextMongoText(te.TextMixin, tl.Engine):
         self.coll = self.db.get_collection(COLL, write_concern=WriteConcern(w=1, j=(self.durability == bc.STRICT)))
         self.cx = self.cl
 
+    def client_connect(self, writes):
+        import pymongo
+        from pymongo import WriteConcern
+
+        self.cl = self.cx = pymongo.MongoClient(f"mongodb://127.0.0.1:{self.port}/?directConnection=true")
+        self.db = self.cl[DBNAME]
+        self.coll = self.db.get_collection(COLL, write_concern=WriteConcern(w=1, j=(self.durability == bc.STRICT)))
+
+    def client_close(self):
+        self.cl.close()
+
     def _stop(self):
         tl._sh("docker", "stop", "-t", "300", self.cname, check=False)
         tl.remove_container(self.cname, check=False)

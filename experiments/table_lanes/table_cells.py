@@ -23,6 +23,8 @@ import pagecache  # noqa: E402
 import row_provenance  # noqa: E402
 
 import bounded_class as bc  # noqa: E402
+import client_runner  # noqa: E402
+import table_clients  # noqa: E402
 
 LANE_OLAP, LANE_OLTP = "table_olap", "table_oltp"
 OLAP = [f"q{n:02d}" for n in range(1, 23)]
@@ -43,6 +45,15 @@ def cell_list(backends, scale):
             cells.append({"backend": b, "lane": LANE_OLAP, "scale": scale, "workload": w, "durability_class": "-"})
         for w in OLTP_READ:
             cells.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": "-"})
+            cells.append(
+                {
+                    "backend": b,
+                    "lane": LANE_OLTP,
+                    "scale": scale,
+                    "workload": w + client_runner.SUFFIX,
+                    "durability_class": "-",
+                }
+            )
         for w in OLTP_WRITE:
             cells.append(
                 {
@@ -53,6 +64,16 @@ def cell_list(backends, scale):
                     "durability_class": engines.CLASS_BOUNDED,
                 }
             )
+            if w == CHECK_WORKLOAD:
+                cells.append(
+                    {
+                        "backend": b,
+                        "lane": LANE_OLTP,
+                        "scale": scale,
+                        "workload": w + client_runner.SUFFIX,
+                        "durability_class": engines.CLASS_BOUNDED,
+                    }
+                )
             if w == CHECK_WORKLOAD and has_check_cell(b, scale):
                 cells.append(
                     {
@@ -164,7 +185,7 @@ def has_check_cell(backend, scale):
 
 def is_write(cell):
     """A cell works on its own copy of the store when it writes, and Q15 does: it creates and drops a view."""
-    return (cell["lane"] == LANE_OLTP and cell["workload"] in OLTP_WRITE) or (
+    return (cell["lane"] == LANE_OLTP and client_runner.split(cell["workload"])[0] in OLTP_WRITE) or (
         cell["lane"] == LANE_OLAP and cell["workload"] == "q15"
     )
 
@@ -666,6 +687,7 @@ def run_oltp(eng, cell, ws, row):
             {"ops": len(sets), "total_s": total, "metrics": {"total_s": total}, "answer_ok": ok, "answer_note": note}
         )
         return row
+    w, clients = client_runner.split(w)
     warm, timed = ws[w]
 
     expected_rows = ws.get("point_read_rows")  # key -> the row of `orders.tbl`, drawn with the work set
@@ -687,19 +709,27 @@ def run_oltp(eng, cell, ws, row):
         return True
 
     all_ok = True
-    for x in warm:
-        with capped_op():
-            all_ok &= bool(op(x))
-    memory_peak.window_mark("start")
-    t_all = time.perf_counter()
-    for x in timed:
-        with capped_op() as t:
-            all_ok &= bool(op(x))
-        lat.append(t.seconds * 1000)
-    wall = time.perf_counter() - t_all
-    memory_peak.window_mark("end", len(timed))
+    many = None
+    if clients > 1:
+        mode, many = table_clients.run(eng, w, warm, timed)
+        if w == "point_read":
+            read_rows = [(timed[i], r) for i, r in many["answers"]] + [(warm[i], r) for i, r in many["warm_answers"]]
+            all_ok = all(len(r) == 1 for _, r in read_rows)
+        n = len(warm) + many["ops"]  # every acknowledged operation moves the state: a lost update shows in the sums
+    else:
+        for x in warm:
+            with capped_op():
+                all_ok &= bool(op(x))
+        memory_peak.window_mark("start")
+        t_all = time.perf_counter()
+        for x in timed:
+            with capped_op() as t:
+                all_ok &= bool(op(x))
+            lat.append(t.seconds * 1000)
+        wall = time.perf_counter() - t_all
+        memory_peak.window_mark("end", len(timed))
+        n = len(warm) + len(timed)
     after = state(eng)
-    n = len(warm) + len(timed)
 
     def key(x):
         return int(x[0]) if isinstance(x, (tuple, list)) else int(x)
@@ -725,6 +755,11 @@ def run_oltp(eng, cell, ws, row):
         ok = after["orders"] == before["orders"] - n and left == 0
     elif w == "read_modify_write":
         ok = _close(after["ototal"], before["ototal"] + n) and _close(after["cacct"], before["cacct"] - n)
+        if not ok:
+            note = f"lost or doubled updates: {n} operations, the order totals moved by {after['ototal'] - before['ototal']:.2f}, the balances by {after['cacct'] - before['cacct']:.2f}"
+    if many is not None:
+        row.update({"warm_ops": len(warm), **client_runner.row_fields(many, mode, eng.klass == "in-process", ok, note)})
+        return row
     lat.sort()
     p95 = lat[min(len(lat) - 1, int(0.95 * len(lat)))] if lat else None
     row.update(

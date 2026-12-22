@@ -88,6 +88,16 @@ class TextMongoSearch(mt.TextMongoText):
         self.coll = self.db.get_collection(COLL, write_concern=WriteConcern(w=1, j=(self.durability == bc.STRICT)))
         self.cx = self.cl
 
+    def client_connect(self, writes):
+        import pymongo
+        from pymongo import WriteConcern
+
+        self.cl = self.cx = pymongo.MongoClient(
+            f"mongodb://{msc.USER}:{msc.PASSWORD}@127.0.0.1:{self.port}/?directConnection=true&authSource=admin"
+        )
+        self.db = self.cl[DBNAME]
+        self.coll = self.db.get_collection(COLL, write_concern=WriteConcern(w=1, j=(self.durability == bc.STRICT)))
+
     def _stop(self):
         msc.stop(self)
 

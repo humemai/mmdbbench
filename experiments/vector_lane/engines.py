@@ -1272,7 +1272,12 @@ class SurrealDBServer(SurrealDB, ServedEngine):
         )
         port = ports[8000]
         self.db = wait_until(
-            lambda: surreal_common.served_client(url=f"ws://127.0.0.1:{port}/rpc", ns="bench", db="vector"),
+            lambda: surreal_common.served_client(
+                url=f"ws://127.0.0.1:{port}/rpc",
+                ns="bench",
+                db="vector",
+                reply_timeout_s=surreal_common.REPLY_TIMEOUT_S,
+            ),
             "surrealdb server",
             seconds=180,
         )

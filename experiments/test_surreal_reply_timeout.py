@@ -74,6 +74,7 @@ def test_every_lane_opens_its_server_with_the_wait():
         "document_lanes/document_engine_surrealdb.py",
         "table_lanes/table_engine_surrealdb.py",
         "key_value_lane/key_value_engines.py",
+        "vector_lane/engines.py",
     ):
         src = (HERE / rel).read_text()
         assert "reply_timeout_s=surreal_common.REPLY_TIMEOUT_S" in src, rel

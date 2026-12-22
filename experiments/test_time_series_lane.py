@@ -839,7 +839,7 @@ def test_the_check_cell_is_solo_only_with_three_repetitions(root, tmp_path, lane
     monkeypatch.setattr(time_series_cli.core, "build_schedule", lambda st, **kw: {"needed": {}, "cells": {}})
     monkeypatch.setattr(time_series_cli.core, "schedule_check", lambda sched: [])
     time_series_cli.cmd_plan(argparse.Namespace(work=str(tmp_path / "w"), allow_problems=True))
-    assert "strict" not in got["plan"] and "bounded" in got["plan"]
+    assert "strict" in got["plan"] and "bounded" in got["plan"]  # the check cell is in the pass (#878)
     monkeypatch.setattr(
         time_series_cli.analyze,
         "verdicts",
@@ -850,7 +850,7 @@ def test_the_check_cell_is_solo_only_with_three_repetitions(root, tmp_path, lane
     )
     monkeypatch.setattr(time_series_cli.analyze, "table", lambda v: "")
     time_series_cli.cmd_analyze(argparse.Namespace(work=str(tmp_path / "w")))
-    assert "strict" not in got["verdicts"]
+    assert "strict" in got["verdicts"]
 
 
 def test_the_durability_step_counts_syncs_at_both_classes(root, tmp_path):

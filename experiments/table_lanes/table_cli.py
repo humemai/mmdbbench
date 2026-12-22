@@ -423,9 +423,13 @@ def cmd_plan(a):
     )  # no cell of an engine whose load is over cap is queued
     stats = core.plan_stats(
         analyze.solo_stats(rows),
-        lambda: [core.cell_id(c) for c, f in study_cells(a) if not f.get("load_over_cap")],
+        lambda: [
+            core.cell_id(c)
+            for c, f in study_cells(a)
+            if not f.get("load_over_cap") and (c["lane"] != cells.LANE_OLAP or bool(f.get("form")))
+        ],
         getattr(a, "peak_fallback_gb", None),
-    )  # the check cell is solo only
+    )
     sched = core.build_schedule(
         stats, **core.calibration_first_kwargs(getattr(a, "calibration_first_gb", None)), **core.sq.needed_kwargs(a)
     )
@@ -443,8 +447,19 @@ def cmd_plan(a):
 def parallel_lane(a):
     """(ctx, schedule, cells) of this lane's parallel pass: what `driver.parallel_pass` takes, and what a mixed pass (experiments/mixed_pass.py) merges."""
     sched = json.load(open(p(a.work, "schedule.json")))
-    cs = [c for c, f in study_cells(a) if not f.get("load_over_cap")]
-    return mkctx(a), sched, cs
+    cs = study_cells(a)
+    ctx = mkctx(a)
+    # a cell with no form is not run: the pass writes its row itself (`driver.write_static_rows`), as the solo command did (#878)
+    ctx["static"] = [
+        (c, f)
+        for c, f in cs
+        if not f.get("load_over_cap") and not (c["lane"] != cells.LANE_OLAP or bool(f.get("form")))
+    ]
+    return (
+        ctx,
+        sched,
+        [c for c, f in cs if not f.get("load_over_cap") and (c["lane"] != cells.LANE_OLAP or bool(f.get("form")))],
+    )
 
 
 def cmd_parallel(a):

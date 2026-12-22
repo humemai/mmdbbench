@@ -270,6 +270,9 @@ def mkctx(a):
         "claim_cpus": a.solo_cpus,
         "run_name": a.run_name,
         "allow_foreign": a.allow_foreign,
+        "wrong_is_finding": True,  # a wrong answer is a result of this lane: the row stays valid and carries no timing figure (#878)
+        "served_backends": driver.served_of(le.ENGINES),
+        "static_row": lambda c, f: not_run_row(c, f["error"]),
         "gate_c": 70.0,
         "gate_wait_s": a.gate_wait_s,
     }
@@ -287,7 +290,7 @@ def cmd_plan(a):
     sched = core.build_schedule(
         core.plan_stats(
             analyze.solo_stats(rows),
-            lambda: [core.cell_id(c) for c, _ in study_cells(a)],
+            lambda: [core.cell_id(c) for c, f in study_cells(a) if f.get("form")],
             getattr(a, "peak_fallback_gb", None),
         ),
         **core.sq.needed_kwargs(a),
@@ -308,7 +311,12 @@ store_of_cell = None  # the cells of this lane open no store: each builds its ow
 def parallel_lane(a):
     """(ctx, schedule, cells) of this lane's parallel pass: what `driver.parallel_pass` takes, and what a mixed pass (experiments/mixed_pass.py) merges."""
     sched = read_json(p(a.work, "schedule.json"))
-    return mkctx(a), sched, [c for c, f in study_cells(a)]
+    cs = study_cells(a)
+    ctx = mkctx(a)
+    ctx["static"] = [
+        (c, f) for c, f in cs if not f.get("form")
+    ]  # an engine that is not installed or a stub: a `not run` row from the pass itself (#878)
+    return ctx, sched, [c for c, f in cs if f.get("form")]
 
 
 def cmd_parallel(a):

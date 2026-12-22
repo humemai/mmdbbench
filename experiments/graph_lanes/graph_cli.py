@@ -601,6 +601,9 @@ def mkctx(a):
         "no_cgroup": getattr(a, "no_cgroup", False),
         "claim_cpus": a.solo_cpus,
         "run_name": a.run_name,
+        "served_backends": driver.served_of(
+            ENGINES
+        ),  # a served cell is charged for its client and its server in calibration (#678, #878)
         "allow_foreign": a.allow_foreign,
         "gate_c": 70.0,
         "gate_wait_s": a.gate_wait_s,
@@ -624,7 +627,7 @@ def cmd_plan(a):
     sched = core.build_schedule(
         core.plan_stats(
             analyze.solo_stats(core.without_over_cap_loads(a.work, rows)),
-            lambda: [core.cell_id(c) for c, f in study_cells(a) if not f.get("load_over_cap")],
+            lambda: [core.cell_id(c) for c, f in study_cells(a) if not f.get("load_over_cap") and bool(f.get("form"))],
             getattr(a, "peak_fallback_gb", None),
         ),
         **core.calibration_first_kwargs(getattr(a, "calibration_first_gb", None)),
@@ -643,8 +646,11 @@ def cmd_plan(a):
 def parallel_lane(a):
     """(ctx, schedule, cells) of this lane's parallel pass: what `driver.parallel_pass` takes, and what a mixed pass (experiments/mixed_pass.py) merges."""
     sched = read_json(p(a.work, "schedule.json"))
-    cs = [c for c, f in study_cells(a) if not f.get("load_over_cap")]
-    return mkctx(a), sched, cs
+    cs = study_cells(a)
+    ctx = mkctx(a)
+    # a cell with no form is not run: the pass writes its row itself (`driver.write_static_rows`), as the solo command did (#878)
+    ctx["static"] = [(c, f) for c, f in cs if not f.get("load_over_cap") and not (bool(f.get("form")))]
+    return ctx, sched, [c for c, f in cs if not f.get("load_over_cap") and bool(f.get("form"))]
 
 
 def cmd_parallel(a):

@@ -595,7 +595,7 @@ BOUND_MIN, BOUND_MAX, K_BOUND = 0.03, 0.10, 3.2
 MIN_PAR, MIN_SOLO = 4, 3
 AA_BAND = 0.03
 BOOT, BOOT_SEED = 10000, 1
-FOREIGN_CORES = 0.5
+FOREIGN_CORES = sq.FOREIGN_MAX_CORES  # the one threshold of every lane lives in shared_queue (#878)
 OVERLAP_MIN = 0.9  # all workers busy for at least this share of a parallel run (shared_queue.BUSY_MIN, #378)
 # Constants of the two-slot registrations (PREREG-pass-2 and the lane PREREGs, whose tests pin them). The shared queue does not use them; they go with the
 # dated amendment of each registration, in the pull request that schedules that lane's parallel pass (#378).
@@ -628,13 +628,8 @@ def is_oltp(cell_id):
 
 
 def is_check_cell(cell_id):
-    """The `strict` check cell of a write lane: solo only, n=3, never scheduled in the parallel pass."""
+    """The `strict` check cell of a write lane (a registered cell like the others: the parallel pass runs it, #878; the `solo` command still runs it n=3 for a kit that has one)."""
     return cell_id.endswith("@strict")
-
-
-def schedulable(stats):
-    """The solo figures the parallel schedule is built from: every cell but the check cells (a lane's `plan` command calls this before `build_schedule`)."""
-    return [s for s in stats if not is_check_cell(s["id"])]
 
 
 # ---------------------------------------------------------------- files and rows
@@ -1129,13 +1124,13 @@ def with_cap_peaks(stats, cell_ids, peak_mb):
 
 
 def plan_stats(solo, cell_ids, peak_fallback_gb=None):
-    """What a lane's `plan` builds the schedule from: the solo figures, the cells without a peak at the fallback cap if one is given, minus the check cells."""
+    """What a lane's `plan` builds the schedule from: the solo figures, the cells without a peak at the fallback cap if one is given."""
     if not peak_fallback_gb:
-        return schedulable(with_cap_peaks(solo, [], None))
+        return with_cap_peaks(solo, [], None)
     ids = (
         cell_ids() if callable(cell_ids) else cell_ids
     )  # a callable: the study cells are read only when a fallback is asked for
-    return schedulable(with_cap_peaks(solo, ids, int(round(peak_fallback_gb * 1024))))
+    return with_cap_peaks(solo, ids, int(round(peak_fallback_gb * 1024)))
 
 
 def calibration_first_mb(gb):

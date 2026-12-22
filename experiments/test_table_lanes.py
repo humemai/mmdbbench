@@ -361,7 +361,7 @@ def test_a_fallback_cap_queues_cells_without_a_peak_and_says_so():
         and s["peaks_mb"][st[2]["id"]] == 24 * 1024
         and s["peaks_mb"]["x/lane/s/w@bounded"] == 24 * 1024
     )
-    assert "y/lane/s/w@strict" not in s["needed"]
+    assert "y/lane/s/w@strict" in s["needed"]  # a check cell goes into the pass like the others (#878)
     assert (
         s["peak_source"][st[2]["id"]] == "cap"
         and s["peak_source"]["x/lane/s/w@bounded"] == "cap"
@@ -1997,7 +1997,7 @@ def _solo_row(cid, i):
     }
 
 
-def test_the_check_cell_is_never_scheduled_in_the_parallel_pass(tmp_path):
+def test_the_check_cell_is_scheduled_in_the_parallel_pass_like_the_others(tmp_path):
     import argparse
     import table_cli
 
@@ -2009,8 +2009,8 @@ def test_the_check_cell_is_never_scheduled_in_the_parallel_pass(tmp_path):
         core.append_row(str(tmp_path / "rows.jsonl"), _solo_row(cid, i))
     assert table_cli.cmd_plan(argparse.Namespace(work=str(tmp_path), allow_problems=True)) in (0, 1)
     sched = json.load(open(tmp_path / "schedule.json"))
-    assert len(sched["classes"]) == len(ids) and "read_modify_write@strict" not in json.dumps(sched)
-    assert [s["id"] for s in core.schedulable([{"id": i} for i in ids])] == ids[:-1]
+    assert len(sched["classes"]) == len(ids) + 1  # every cell and the A/A copy
+    assert "sqlite/table_oltp/tpch_small/read_modify_write@strict" in sched["needed"]
 
 
 def test_the_check_cell_runs_solo_three_times_and_the_other_cells_five(tmp_path, monkeypatch):

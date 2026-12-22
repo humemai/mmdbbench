@@ -141,6 +141,7 @@ class Lane:
                 wall=self.schedule["cells"][c]["wall"],
                 cls=self.schedule["classes"][c],
                 peak=lp[c],
+                full=self.schedule["peaks_mb"][c],
                 aa=c.endswith(core.AA_SUFFIX),
             )
             for c in queued
@@ -271,6 +272,7 @@ class VectorLane:
                 wall=None,
                 cls="vector",
                 peak=needs[c],
+                full=self.a.mem_gib * 1024,
                 aa=c.endswith(suffix),
             )
             for c in cells
@@ -287,6 +289,7 @@ class VectorLane:
             cgroup=not a.no_cgroup,
             cap_s=self.sched["run_cap_s"],
             env_extra={"VECLANE_MODALITY": self.name, "VECLANE_MIXED_PASS": pass_id},
+            full_mb=a.mem_gib * 1024,
         )
 
     def have(self, cells, pass_id):
@@ -420,6 +423,7 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=()):
     if len({ln.name for ln in lanes}) != len(lanes):
         raise sq.QueueError("two lanes have one name")
     cells, needed, durations, classes, modalities, peaks, solo_only, aa_cells = [], {}, {}, {}, {}, {}, {}, []
+    full = {}  # the full cap of every queued cell: a first memory end sends the cell here (#878)
     excluded = set(exclude)
     rules = set()  # the base `needed` and the spread rule of every queued cell: one for the whole pass
     for ln in lanes:
@@ -437,6 +441,7 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=()):
             classes[k] = key(ln.name, it["cls"])  # a class name of one lane never meets the same name of another
             modalities[k] = ln.name
             peaks[k] = it["peak"]
+            full[k] = it.get("full", it["peak"])
             if it["aa"]:
                 aa_cells.append(k)
     if not cells:
@@ -457,6 +462,7 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=()):
         **dict(rules.pop()[1]),
     )
     queue["peaks_mb"] = peaks
+    queue["full_mb"] = full
     queue["durations"] = (
         durations  # what `balance` reads to simulate the overlaps again (cells without a solo wall time count one unit)
     )
@@ -611,6 +617,11 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
     by_name = {ln.name: ln for ln in lanes}
     hooks, have, have_figures = {}, {}, {}
     for ln in lanes:
+        ln.setup()
+        if ln.ctx.get("static"):
+            driver.write_static_rows(
+                ln.ctx
+            )  # the cells the lane does not run get their row from the pass itself (#878)
         hooks[ln.name] = ln.hooks(cfg, pass_id, learned[ln.name], log)
         queued = [split_key(k)[1] for k in queue["needed"] if split_key(k)[0] == ln.name]
         for c, n in ln.have(queued, pass_id).items():

@@ -241,3 +241,16 @@ What changed, the same for every arm:
 - **ArcadeDB** (server, both builds) loads vectors through its documented batch endpoint, `POST /api/v1/batch/<db>` (JSONL vertices, `wal=true`), as the graph lanes do; and its JVM heap is 75 percent of the cell's memory in both forms (the embedded arms had 16g, 67 percent of 24 GB).
 - **HumemDB and SQLite `vec1`** store the same things: a table of packed float32 BLOBs, and a `vec1` table made from it.
 - **What a row says** (`index_build_threads`, `index_segments`, `index_search`, `index_quantization`, `index_s_contains`, from the arm and its settings, never tuned): Qdrant and SurrealDB index during the load, so only `ingest_s` plus `index_s` compares with the other arms. SurrealDB embedded (core 4.0.0) and served (4.1.0) are two versions with different vector caches (`surrealdb_form`, `surrealdb_core_version`, `surrealdb_hnsw_vector_cache`); no cache or thread setting is tuned.
+
+## Amendment of 2026-12-22: runs over the limit are finished runs, foreign load has one threshold, and a memory end is repeated at the full cap (Refs #878; added before any timed run of the next pass)
+
+What changed:
+
+- A run stopped at the run cap (`did not finish`), a step over its cap (`over cap`), and a run killed for memory at the cell's full cap (`out of memory`) are finished runs. They count toward the runs a cell needs, they have no figure, and the cell no longer breaks after 3 of them (sections 12 to 14 above made them invalid). `verdict` lists every cell of the schedule, with its outcome and the number of its runs per outcome. When one of the runs that are used (the first 3, or 5) is such a run, the cell shows that outcome and no figure, and the 3-or-5 spread rule does not apply to it. A restart counts these runs from the queue records and does not repeat them.
+- A run that ends for memory below the cell's full cap (`--mem-gib`) is not one of the cell's own invalid runs: the cell is queued again at the full cap, for every arm alike.
+- The foreign load of a run is read from the moment its timed part starts (`timed_t0` on the row), not over the copy of the store and the engine's open. The threshold is 0.5 busy core outside the cpus of the pass, the same as every other lane; sections 7 and 12 said 1.0 core.
+- The helper containers of the harness run on the cell's own cpus with the cell's CPU quota.
+
+Why: the audit of #878 found the two rules for runs over the limit disagreed between this lane and the others, a cell that hit the run cap three times was reported broken instead of over its limit, and the foreign threshold of 1.0 core was measured over a run that included the copy and the open, where the harness's own work is. The memory limit of a timed run is 1.2 times one calibration peak, a guess, so a kill by it must not remove a cell.
+
+What stays: the cells, the metrics, the A/A control, the throttle bound, the run cap of 7,200 s, and the published rows.

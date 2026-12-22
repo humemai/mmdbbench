@@ -192,3 +192,18 @@ What changed: `duckdb`, `postgresql`, `mongodb`, and `redis` leave the default l
 Why: #788 fixes at most three references per model. TimescaleDB is PostgreSQL with its time series extension, so plain PostgreSQL adds no separate comparison; MongoDB and Redis are references of the document and key-value models; DuckDB is a reference of the table model.
 
 What stays: the published 26.12 rows and their data files. The engines that left can still be run by name (`TS_BACKENDS`).
+
+## Amendment of 2026-12-22: wrong answers, runs over the limit, check cells, helper containers and foreign load in the parallel pass (Refs #878; added before any timed run of the next pass)
+
+What changed:
+
+- A run whose answer is wrong is invalid for its own reason (`wrong answer`), and the cold answer and every timed repetition are checked, not the last repetition alone. The cell stops after 3 such runs and is in the result with the outcome `wrong` and no figure.
+- A run over its time limit, not finished, or out of memory at the cell's full cap is a finished run: it counts toward the runs a cell needs, and repeating it only wastes hours. The result lists every scheduled cell with its outcome and the number of its runs per outcome. When one of the runs that are used (the first 3, or 5) is such a run, the cell shows that outcome and no figure, and the 3-or-5 spread rule does not apply to it. A cell the pass does not run (`cannot express`, `not run`) gets its row from the pass itself.
+- A run that ends for memory below the cell's full cap is not one of the cell's own invalid runs: the cell is queued again at the full cap, for every engine alike. An end at the full cap is the outcome `out of memory`.
+- A run whose own row says `valid: false` (a failed cache drop) is invalid for the reason the row gives.
+- The `strict` check cell is a cell of the pass, like the others. Where this registration said it runs solo, n=3, and is never in the parallel pass, the owner's decision of 2026-12-22 replaces it: the kit has no solo step, so a check cell that is not in the pass never runs.
+- The helper containers of the harness (the copy of a volume, the page-cache drop, a `chown`) run on the cell's own cpus with the cell's CPU quota. The foreign load of a run is read over its timed part, not over the whole run. The threshold is one for every lane: 0.5 busy core outside the cpus of the pass. (Where this registration said 0.5 core, nothing changes for it.)
+
+Why: the first pass on this machinery has not run, and an audit (#878) found that a wrong answer was averaged into a figure with no mark, a cell over its limit vanished from the result, a cell with one slow run got a figure from its two fast runs, a failed cache drop was stored as valid, the check cells never ran, and the load of the harness's own helper containers could void the cell they served. A memory limit that is 1.2 times one calibration peak is a guess, so three kills by it must not remove a cell.
+
+What stays: the registered cells, queries, repetitions, the 3-or-5 rule for cells that all answered, the throttle bound, and the published 26.12 rows and their data files.

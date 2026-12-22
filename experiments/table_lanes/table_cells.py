@@ -253,7 +253,7 @@ class Cov:
     def __init__(self, claim_cpus):
         self.claim = parse_cpus(claim_cpus)
         self.stop = threading.Event()
-        self.foreign = []
+        self.foreign = []  # (time, busy cores outside the claim) of every second: the window of the timed part is cut in `end` (#878)
         self.temps = []
         self.snap = None
         self.top = []
@@ -269,28 +269,35 @@ class Cov:
         while not self.stop.wait(1.0):
             cur, now = _cpu_busy(), time.time()
             dt = max(now - self.prev_t, 1e-6)
-            self.foreign.append(sum(cur.get(c, 0) - self.prev.get(c, 0) for c in cur if c not in self.claim) / hz / dt)
+            self.foreign.append(
+                (now, sum(cur.get(c, 0) - self.prev.get(c, 0) for c in cur if c not in self.claim) / hz / dt)
+            )
             if (
                 self.snap is not None
             ):  # the second after a sample above the registered limit: who used the cpus outside the claim
                 t_snap, snap = self.snap
-                self.top.append(top_foreign(snap, _proc_busy(), self.claim, hz, now - t_snap))
+                self.top.append((t_snap, top_foreign(snap, _proc_busy(), self.claim, hz, now - t_snap)))
                 self.snap = None
-            elif self.foreign[-1] > core.FOREIGN_CORES and len(self.top) < 20:
+            elif self.foreign[-1][1] > core.FOREIGN_CORES and len(self.top) < 20:
                 self.snap = (now, _proc_busy())
             self.prev, self.prev_t = cur, now
             t = package_temp_c()
             if t is not None:
                 self.temps.append(t)
 
-    def end(self):
+    def end(self, timed_from=None):
+        """The covariates of the run. `timed_from` (the time the timed part started, the row's `exec_t0`) cuts the foreign load to the timed part: the engine's open, the
+        copy of its volume and its helper containers come before it and are not what the figure is measured over (#878). None (a run with no timed part) keeps every sample."""
         self.stop.set()
         self.th.join(2)
         thr1, temp1 = throttle_ms(), package_temp_c()
+        samples = [v for t, v in self.foreign if timed_from is None or t >= timed_from]
+        top = [x for t, x in self.top if timed_from is None or t >= timed_from]
         return {
-            "foreign_cores_mean": statistics.mean(self.foreign) if self.foreign else None,
-            "foreign_cores_max": max(self.foreign) if self.foreign else None,
-            "foreign_top": self.top or None,
+            "foreign_cores_mean": statistics.mean(samples) if samples else None,
+            "foreign_cores_max": max(samples) if samples else None,
+            "foreign_window": "timed part" if timed_from is not None else "whole run",
+            "foreign_top": top or None,
             "temp_start_c": self.temp0,
             "temp_end_c": temp1,
             "temp_max_c": max(self.temps) if self.temps else temp1,
@@ -415,11 +422,16 @@ def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIME
     times, digest = [], core.digest_rows(cold_rows)
     reps = 1 if cold > core.COLD_REDUCE_S else w
     last = cold_rows
+    checks = [(ok, note)]  # the cold answer and every timed repetition are checked, not the last one alone (#878)
     for _ in range(reps):
         rows, dt = one()
         times.append(dt * 1000)
         last = rows
-    ok2, note2 = check_answer(last, ref, n, full)
+        checks.append(check_answer(rows, ref, n, full))
+    ok2, note2 = checks[-1]
+    failed = [c for c in checks if c[0] is False]
+    if failed:
+        ok2, note2 = failed[0]
     row.update(
         {
             "iters": len(times),
@@ -855,7 +867,7 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
     except Exception as e:
         row["close_error"] = str(e)[:200]
     ru = resource.getrusage(resource.RUSAGE_SELF)
-    row.update(cov.end())
+    row.update(cov.end(row.get("exec_t0")))
     row.update(
         {
             "wall_s": time.time() - t_start,

@@ -190,7 +190,7 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
             r, dt = one(b)
             times.append(dt * 1000)
             res.append(r)
-        ok_last = all(data.equal(r, e) for r, e in zip(res, exp))
+        ok_last &= all(data.equal(r, e) for r, e in zip(res, exp))  # every timed repetition, not the last (#878)
         rows_n = [len(r) for r in res]
     row.update(
         {
@@ -198,7 +198,7 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
             "bindings": len(binds),
             "w_reduced": reps != w,
             "cold_ms": statistics.median(cold) * 1000,
-            "answer_ok": bool(ok_last),
+            "answer_ok": bool(ok_last and ok_cold),  # the cold answer and every timed repetition (#878)
             "answer_cold_ok": bool(ok_cold),
             "answer_rows": rows_n,
             "metrics": {"median_ms": statistics.median(times)},

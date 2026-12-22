@@ -459,16 +459,28 @@ def timed_argv_for(a, spec, base, calibration):
 def valid_figures(rows_path, log_path, mixed_pass=None):
     """{cell: [figure of each valid timed run, in finish order]} of a restart: what the spread rule reads (`verdict.run_figure`). The order is `cmd_verdict`'s
     (the record's `end`, falling back to its `start`), so a restart and the verdict pick the same first runs when runs of a cell finish out of start order."""
-    record_of = queue_run.record_index(queue_run.read_log(log_path))
-    out = {}
-    for r in sorted(
-        read_rows(rows_path), key=lambda r: (record_of(r) or {}).get("end") or (record_of(r) or {}).get("start") or 0.0
-    ):
+    qlog = queue_run.read_log(log_path)
+    record_of = queue_run.record_index(qlog)
+    found = []  # (end, cell, figure)
+    for r in read_rows(rows_path):
         rec = record_of(r)
         if rec is not None and r.get("mode") == "parallel" and r.get("mixed_pass") == mixed_pass:
             if verdict.run_valid(r, rec, rec["foreign_busy_cores"])[0]:
-                out.setdefault(rec["cell"], []).append(verdict.run_figure(r))
+                found.append((rec.get("end") or rec.get("start") or 0.0, rec["cell"], verdict.run_figure(r)))
+    for x in finished_without_row(
+        qlog, mixed_pass
+    ):  # the run cap, out of memory at the full cap: finished runs with no figure (#878)
+        found.append((x.get("end") or x.get("start") or 0.0, x["cell"], None))
+    out = {}
+    for _, cell, fig in sorted(found, key=lambda t: t[0]):
+        out.setdefault(cell, []).append(fig)
     return out
+
+
+def finished_without_row(qlog, mixed_pass=None):
+    """The queue records of runs that ended with no row of their own and count as finished runs of their cell: stopped at the run cap (`did not finish`) or killed for memory at the
+    full cap (`out of memory`). A restart counts them and does not repeat them (#878)."""
+    return [x for x in qlog if x.get("outcome") in verdict.CENSORED and x.get("mixed_pass") == mixed_pass]
 
 
 def valid_have(rows_path, log_path, calibration, mixed_pass=None):
@@ -486,6 +498,9 @@ def valid_have(rows_path, log_path, calibration, mixed_pass=None):
             ok, _ = verdict.run_valid(r, None if calibration else rec, rec["foreign_busy_cores"])
             if ok:
                 have[rec["cell"]] = have.get(rec["cell"], 0) + 1
+    if not calibration:
+        for x in finished_without_row(queue_run.read_log(log_path), mixed_pass):
+            have[x["cell"]] = have.get(x["cell"], 0) + 1
     return have
 
 
@@ -507,6 +522,10 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
     if calibration:
         for j in q["jobs"]:
             j["job"] = "c" + j["job"][1:]
+    else:
+        q["full_mb"] = {
+            c: a.mem_gib * 1024 for c in cells
+        }  # a run that ends for memory below this is queued again at it, for every arm alike (#878)
     probs = sq.check_queue(q)
     with open(os.path.join(a.out_dir, f"queue{tag}.json"), "w", encoding="utf-8") as f:
         json.dump(
@@ -556,6 +575,7 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
         cap_s=s["run_cap_s"],
         busy_required=not calibration,
         throttle_voids=not calibration,  # a calibration run measures a memory peak: heat is recorded, never a reason
+        full_mb=None if calibration else a.mem_gib * 1024,
     )
     print(
         f"{what} done: valid runs {sum(res['valid'].values())}, cells short {res['short']}, broken {res['broken'] or 'none'}, stopped {res['stopped'] or 'none'}, never started {len(res['dropped'])}"
@@ -653,7 +673,7 @@ def cmd_verdict(a):
     record_of = queue_run.record_index(
         qlog
     )  # the logged records have the cell of every run, top-up jobs (`t1-000`) included
-    valid, attempts, dnf = {}, {}, {}
+    valid, attempts, invalid = {}, {}, {}
     for r in sorted(
         (r for r in rows if record_of(r)), key=lambda r: record_of(r).get("end") or record_of(r).get("start") or 0.0
     ):  # the order the runs finished: the order the queue read their figures in (#731)
@@ -661,28 +681,64 @@ def cmd_verdict(a):
             continue
         rec = record_of(r)
         cid = rec["cell"]
-        ok, _ = verdict.run_valid(r, rec, rec["foreign_busy_cores"])
+        ok, why = verdict.run_valid(r, rec, rec["foreign_busy_cores"])
         attempts[cid] = attempts.get(cid, 0) + 1
         if ok:
-            valid.setdefault(cid, []).append(r)
+            valid.setdefault(cid, []).append(dict(r, _end=rec.get("end") or rec.get("start") or 0.0))
+        elif not why.startswith(("foreign", sq.THROTTLE_PREFIX, "wrong cpus")):
+            invalid.setdefault(cid, []).append(why)  # invalid for the cell's own reason (an error), not the host's
+    # a run that ended with no row of its own and counts as finished (the run cap, out of memory at the full cap) is a censored run of its cell (#878)
     for rec in qlog:
-        if rec.get("timeout"):
-            dnf[rec["cell"]] = dnf.get(rec["cell"], 0) + 1
+        if rec.get("outcome") in verdict.CENSORED:
+            valid.setdefault(rec["cell"], []).append(
+                {
+                    "outcome": rec["outcome"],
+                    "exec_id": rec.get("exec_id"),
+                    "job": rec["job"],
+                    "_end": rec.get("end") or rec.get("start") or 0.0,
+                }
+            )
+            attempts[rec["cell"]] = attempts.get(rec["cell"], 0) + 1
+    for runs in valid.values():
+        runs.sort(key=lambda r: r["_end"])
     cells = {}
-    for cid in sorted({x["cell"] for x in qlog}):
-        runs = sq.runs_used(valid.get(cid, []), verdict.run_figure, rule_holder)
-        fig = verdict.cell_figure(runs)
-        fig["n_valid"] = len(valid.get(cid, []))
+    for cid in sorted({x["cell"] for x in qlog} | set(rule_holder.get("cells", [])) | {ctl["copy"]}):
+        rs = valid.get(cid, [])
+        runs = sq.runs_used(rs, verdict.run_figure, rule_holder)
+        counts = {}
+        for r in rs:
+            counts[verdict.run_outcome(r, None)] = counts.get(verdict.run_outcome(r, None), 0) + 1
+        for why in invalid.get(cid, []):
+            counts[why] = counts.get(why, 0) + 1
+        censor = [verdict.run_outcome(r, None) for r in runs if verdict.run_outcome(r, None) in verdict.CENSORED]
+        if censor:
+            outcome, fig = (
+                censor[0],
+                {"n": 0, "index_mean": None, "index_sd": None},
+            )  # over the limit, not finished or out of memory: that outcome, no figure
+        else:
+            fig = verdict.cell_figure(runs)
+            outcome = "answered" if rs else "not run"
+            if len(invalid.get(cid, [])) >= sq.MAX_OWN_INVALID and len(rs) < sq.runs_owed(
+                [verdict.run_figure(r) for r in rs], rule_holder
+            ):
+                outcome = "broken"
+        fig.update(
+            {
+                "outcome": outcome,
+                "censored": outcome in verdict.CENSORED or outcome == "not run",
+                "outcomes": counts,
+            }
+        )
+        fig["n_valid"] = len(rs)
         fig["runs_used"] = [
             r.get("exec_id") or r.get("job") for r in runs
         ]  # the executions the figure is read from (a restart reuses a job id, #733); the others stay in rows.jsonl
-        fig["attempts"] = attempts.get(cid, 0) + dnf.get(cid, 0)
-        fig["did_not_finish"] = dnf.get(cid, 0)
-        fig["outcomes"] = sorted({r.get("outcome") for r in runs})
+        fig["attempts"] = attempts.get(cid, 0)
+        fig["did_not_finish"] = sum(1 for r in rs if verdict.run_outcome(r, None) == "did not finish")
+        fig["outcomes_of_runs_used"] = sorted({verdict.run_outcome(r, None) for r in runs}, key=str)
         recalls = [r["recall10"] for r in runs if r.get("recall10") is not None]
-        fig[
-            "recall10"
-        ] = {  # the page prints the recall next to every speed: the lowest and the mean of the runs the figure is read from
+        fig["recall10"] = {  # the page prints the recall next to every speed: the lowest and the mean of the runs the figure is read from (#881)
             "min": min(recalls) if recalls else None,
             "mean": sum(recalls) / len(recalls) if recalls else None,
             "runs_with_a_speed": sum(1 for r in runs if verdict.run_index(r) is not None),

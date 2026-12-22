@@ -56,8 +56,15 @@ class _Child:
         temp_of=covariates.package_temp_c,
         cap_s=None,
         exec_id=None,
+        read_stat=None,
+        snap_every_s=1.0,
     ):
         self.p, self.stat0, self.stop_wait_s = p, stat0, stop_wait_s
+        self.read_stat, self.snap_every_s, self.snaps = (
+            read_stat,
+            snap_every_s,
+            [],
+        )  # (time, cpu busy counters) while the run lasts: the foreign window of the timed part is cut from these (#878)
         self.exec_id = exec_id
         self.cap_s, self.t_start, self.timed_out = cap_s, time.time(), False
         self.temp0, self.peak_of, self.temp_of = temp0, peak_of, temp_of
@@ -78,7 +85,18 @@ class _Child:
             t = self.temp_of()
             if t is not None:
                 self.temp_max = t if self.temp_max is None else max(self.temp_max, t)
+            if self.read_stat is not None:
+                now = time.time()
+                if not self.snaps or now - self.snaps[-1][0] >= self.snap_every_s:
+                    self.snaps.append((now, covariates.parse_cpu_busy(self.read_stat() or "")))
         return rc
+
+    def stat_at(self, t_from):
+        """The cpu counters at the first look at or after `t_from` (the time the timed part started), or None when the run was not looked at then."""
+        for t, snap in self.snaps:
+            if t >= t_from:
+                return snap
+        return None
 
     def kill(self):
         stop_group(self.p, self.stop_wait_s)
@@ -145,6 +163,7 @@ def queue_hooks(
     stop_wait_s=STOP_WAIT_S,
     env_extra=None,
     throttle_voids=True,
+    full_mb=None,
 ):
     """The `start` and `finish` of `shared_queue.run_queue` over the runs of this lane. `argv_for(job)` is the command of a run (the job's `cell` is this
     lane's own cell id); `rows()` returns the rows written so far (each has the `job` the child got in VECLANE_JOB). `env_extra` is added to the
@@ -164,6 +183,7 @@ def queue_hooks(
             VECLANE_WORKER=str(cfg.workers.index(cpus)),
             VECLANE_CPUS=cpus,
             VECLANE_ROLE="data",
+            MMDB_HELPER_CPUS=cpus,  # the helper containers of the cell run on its cpus (`hostjob.JOB_LABEL`, #878)
             **(env_extra or {}),
         )
         argv = argv_for(job)
@@ -180,11 +200,25 @@ def queue_hooks(
             temp_of=temp_now,
             cap_s=cap_s,
             exec_id=exec_id,
+            read_stat=read_stat,
         )
 
     def finish(job, child, rec):
         stat1 = covariates.parse_cpu_busy(read_stat() or "")
-        foreign = covariates.busy_cores(child.stat0, stat1, [c for c in stat1 if c not in used])
+        mine = [
+            r for r in rows() if r.get("exec_id") == child.exec_id
+        ]  # this execution's row: a child that wrote none is not credited with an earlier run's
+        t_timed = mine[-1].get("timed_t0") if mine else None
+        stat_from = (
+            child.stat_at(t_timed) if t_timed else None
+        )  # foreign load is read over the timed part, not the copy of the store and the open (#878)
+        foreign = covariates.busy_cores(stat_from or child.stat0, stat1, [c for c in stat1 if c not in used])
+        memory_end = (
+            not child.timed_out
+            and (not mine or mine[-1].get("outcome") in ("error", None))
+            and memory_peak.ended_for_memory(child.p.returncode, child.peak_mib, rec["need_mb"])
+        )
+        at_full = memory_end and full_mb is not None and rec["need_mb"] >= sq.need_mb(cfg, full_mb)
         record = {
             "job": job["job"],
             "exec_id": child.exec_id,
@@ -216,16 +250,19 @@ def queue_hooks(
             ],  # the queue's own delta; a failed end read stays None (not measured), never a later sample (#615)
             "throttle_share": rec.get("throttle_share"),  # recorded for every run, calibration included (#755)
             "timeout": child.timed_out,
-            "outcome": "over the limit" if child.timed_out else None,
+            "foreign_window": "timed part" if stat_from else "whole run",
+            "outcome": "did not finish" if child.timed_out else ("out of memory" if at_full else None),
         }
         with open(log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
         containers.sweep_dead_owners()  # a container of a cell that ended without closing it goes here; one whose owner lives is never touched
+        mine = [r for r in rows() if r.get("exec_id") == child.exec_id]  # read again: the queue log is a row source too
         if child.timed_out:
-            return f"{sq.OVER_LIMIT_PREFIX}: the run outlived its supervisor and was stopped after {cap_s} s"
-        mine = [
-            r for r in rows() if r.get("exec_id") == child.exec_id
-        ]  # this execution's row: a child that wrote none is not credited with an earlier run's
+            return None  # the run cap passed: a finished run with no figure, `did not finish`; repeating it only wastes hours (#878)
+        if memory_end:
+            if at_full:
+                return None  # out of memory at the full cap: the cell's outcome, a finished run with no figure
+            return f"{sq.MEMORY_END_PREFIX}: the run was killed at {rec['need_mb']} MiB (exit {child.p.returncode})"
         if not mine:
             return "no row"
         ok, why = verdict.run_valid(

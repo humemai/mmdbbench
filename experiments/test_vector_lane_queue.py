@@ -343,15 +343,14 @@ def test_the_record_of_a_run_has_the_covariates_of_the_study(tmp_path):
 def test_a_run_over_the_limit_is_stopped_logged_as_over_the_limit_and_its_cell_is_not_run_again(tmp_path):
     q = jobs_of(["x/d1", "y/d2"])
     out, recs = run(tmp_path, q, lambda job: [sys.executable, "-c", "import time; time.sleep(30)"], cap_s=0.3)
-    # a cell over its limit is over it at its first such run: repeating it only wastes hours (#881), so each of the two cells is run once and broken
-    assert len(recs) == 2 and sorted(r["cell"] for r in recs) == ["x/d1", "y/d2"]
+    # a run that hits the cap is a finished run with no figure (#878): it counts, it is not repeated, the cell shows `did not finish`
     assert (
-        len(recs) >= 2
-        and all(r["timeout"] and r["outcome"] == "over the limit" for r in recs)
-        and out["broken"]
-        and set(out["broken"]) | set(out["stopped"]) == {"x/d1", "y/d2"}
+        len(recs) == 2
+        and all(r["timeout"] and r["outcome"] == "did not finish" for r in recs)
+        and not out["broken"]
+        and not out["short"]
     )
-    assert all(not r["valid"] and r["invalid_reason"].startswith("over the limit") for r in out["records"])
+    assert all(r["valid"] for r in out["records"])  # finished runs
 
 
 def test_study_script_parses_and_names_every_phase():
@@ -426,10 +425,13 @@ def test_two_passes_in_one_folder_never_join_a_row_to_the_other_passes_record(tm
     for pid in ("A", "B"):
         assert cli.main(["verdict", "--out-dir", str(tmp_path), "--pass-id", pid]) == 0
         seen[pid] = json.loads(capsys.readouterr().out)["cells"]
-    assert set(seen["A"]) == {"pgvector/wiki768"} and set(seen["B"]) == {"qdrant/wiki768"}
+    assert {c for c in seen["A"] if not c.endswith("@aa")} == {
+        "pgvector/wiki768"
+    }  # the control copy is listed too (#878)
+    assert {c for c in seen["B"] if not c.endswith("@aa")} == {"qdrant/wiki768"}
     assert seen["A"]["pgvector/wiki768"]["n"] == 1 and seen["B"]["qdrant/wiki768"]["n"] == 1
     assert cli.main(["verdict", "--out-dir", str(tmp_path)]) == 0  # standalone: neither pass
-    assert json.loads(capsys.readouterr().out)["cells"] == {}
+    assert {c for c in json.loads(capsys.readouterr().out)["cells"] if not c.endswith("@aa")} == set()
     # the restart count joins by pass and execution too
     assert cli.valid_have(str(tmp_path / "rows.jsonl"), str(tmp_path / "queue.jsonl"), False, mixed_pass="A") == {
         "pgvector/wiki768": 1

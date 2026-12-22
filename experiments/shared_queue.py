@@ -20,6 +20,9 @@ The rules (issue #378, design decided with the owner on 2026-12-06):
   appends a block: one run per short cell, and nothing else (no filler runs; humemai/mmdbbench#378, #587). The block is ordered by the same seeded shuffle
   and `neighbour_score` (seed from the base seed and the block number). Blocks repeat until every cell is complete. Workers may idle in such a block;
   that is recorded, never a validity rule.
+* Memory (#878): the memory limit of a timed run is 1.2 times one calibration peak, a guess. The first run of a cell that ends for memory below the cell's full cap (`queue["full_mb"]`)
+  is invalid with a reason that starts `MEMORY_END_PREFIX`; it is not one of the cell's own invalid runs, and the cell's memory need rises to the full cap for every later run of it.
+  An end at the full cap is the cell's outcome `out of memory`: the driver records it as a finished run without a figure, so it is not repeated.
 * Stops: a cell whose runs are invalid for its own reason `MAX_OWN_INVALID` (3) times (a crash, a wrong answer, out of memory; not a reason that starts
   with "foreign", which is the host's) is broken: no more runs of it, reported under `broken` with the reasons, and the pass goes on for the others. The pass also stops, with the cells reported short and the reason under `stopped`, when `MAX_STALL` blocks in a row
   give no new valid run of a short cell (#589).
@@ -57,6 +60,8 @@ THROTTLE_MAX_SHARE = 0.03  # a run whose host was throttled for more than this s
 THROTTLE_PREFIX = "throttled"  # its reason starts so: the host's heat, not the cell's, so it never breaks a cell either
 OVER_LIMIT_PREFIX = "over the limit"  # a reason that starts so (a load or a whole cell passed its time limit, #881) ends the cell at once: repeating a cell that is over its limit only wastes hours
 OVER_CAP_PREFIX = "over memory cap"  # a reason that starts so (a first calibration run that hit its smaller cap, #676) ends the cell in this block at once: the driver runs it again at the lane cap
+FOREIGN_MAX_CORES = 0.5  # the one threshold of foreign load for every lane (#878): a run is invalid when the mean busy load outside the pass's own cpus, over its timed part, is above this many cores. 0.5 is the figure the table-driver lanes registered (PREREG-pass-1.md section 10); the vector lane had 1.0, measured over the whole run with setup and load in it, and now reads the timed part like the others
+MEMORY_END_PREFIX = "ended for memory below the full cap"  # a reason that starts so (a timed run that hit its learned limit, which was a guess from one calibration run, #878): the cell is queued again at its full cap, for every engine alike, and the run counts toward nothing
 FOREIGN_PREFIX = "foreign"  # a reason that starts so (foreign CPU, foreign container, foreign load) is the host's, not the cell's: it never breaks a cell
 
 
@@ -550,8 +555,9 @@ def run_queue(
     weights=None,
     have_figures=None,
     throttle_voids=True,
+    full_mb=None,
 ):
-    """Run the queue. The rule of the queue (`needed_spread`, `spread_limit`): when a cell's first `needed` valid runs are in and their figures (`rec["figure"]`, set by `finish` for a valid run, greater than 0; `have_figures` {cell: [figures in run order]} for the runs of a restart) spread by more than the limit, the cell needs `needed_spread` valid runs; the added runs are top-up runs. A queue without the keys needs `needed` for every cell. `weights` {cell: n} (default 1): a cell with n memory-limited consumers is charged n times its need against the budget (`charge_mb`). `start(job, cpus, need_mb) -> proc` starts a run pinned to `cpus` (proc has `.poll()`, None while running, and `.kill()`);
+    """Run the queue. `full_mb` {cell: MiB} (default: `queue["full_mb"]`) is the full cap of a cell: a run that `finish` ends with a reason starting `MEMORY_END_PREFIX` raises that cell's entry in `peaks_mb` (the caller's dict, changed in place, so the hooks that read it see it too) to this figure, and the queue starts the cell's later runs with it. The rule of the queue (`needed_spread`, `spread_limit`): when a cell's first `needed` valid runs are in and their figures (`rec["figure"]`, set by `finish` for a valid run, greater than 0; `have_figures` {cell: [figures in run order]} for the runs of a restart) spread by more than the limit, the cell needs `needed_spread` valid runs; the added runs are top-up runs. A queue without the keys needs `needed` for every cell. `weights` {cell: n} (default 1): a cell with n memory-limited consumers is charged n times its need against the budget (`charge_mb`). `start(job, cpus, need_mb) -> proc` starts a run pinned to `cpus` (proc has `.poll()`, None while running, and `.kill()`);
     `finish(job, proc, rec) -> reason or None` reads the run's row after it ended, where rec holds t0, t1, worker, cpus, need_mb, overlaps,
     busy_fraction and `window(a, b)`, which gives (overlaps, busy_fraction) within a window such as the timed section of the run. `finish` returns the
     final reason (None = valid); how busy the workers were is recorded, never a reason. `throttle_read() -> ms or None` (e.g. `sysfs_throttle_ms`) is the
@@ -564,6 +570,7 @@ def run_queue(
     spread_to, spread_limit = queue.get("needed_spread"), queue.get("spread_limit", SPREAD_LIMIT)
     figures = {c: list((have_figures or {}).get(c, [])) for c in needed}
     weights = weights or {}
+    full_mb = queue.get("full_mb") or {} if full_mb is None else full_mb
     for j in queue["jobs"]:
         if need_mb(cfg, peaks_mb[j["cell"]]) > cfg.budget_mb:
             raise QueueError(
@@ -749,7 +756,19 @@ def run_queue(
                 if reason:
                     rec["invalid_reason"] = reason
                     bad = own_bad.setdefault(rec["cell"], [])
-                    if not str(reason).startswith((FOREIGN_PREFIX, THROTTLE_PREFIX)):
+                    full = full_mb.get(rec["cell"])
+                    if str(reason).startswith(MEMORY_END_PREFIX):
+                        if full is not None and peaks_mb[rec["cell"]] < full and need_mb(cfg, full) <= cfg.budget_mb:
+                            peaks_mb[rec["cell"]] = (
+                                full  # back in the queue at the full cap, not one of its own invalid runs
+                            )
+                            rec["raised_to_mb"] = full
+                            log(
+                                f"queue: {rec['cell']} ended for memory at {rec['need_mb']} MiB, it runs again at its full cap of {full} MiB"
+                            )
+                        else:
+                            bad.append(reason)  # no higher cap to go to: the end counts as the cell's own
+                    elif not str(reason).startswith((FOREIGN_PREFIX, THROTTLE_PREFIX)):
                         bad.append(reason)
                     if (
                         len(bad) >= MAX_OWN_INVALID or str(reason).startswith((OVER_CAP_PREFIX, OVER_LIMIT_PREFIX))

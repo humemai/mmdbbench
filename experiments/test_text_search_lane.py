@@ -1232,7 +1232,7 @@ def test_the_check_cells_are_solo_only_with_three_repetitions(study, tmp_path, l
     assert [c["durability_class"] for c in cs if tc.is_check_cell(c)] == ["strict"]
 
 
-def test_the_parallel_pass_and_the_verdicts_leave_the_check_cells_out(study, tmp_path, lanes, monkeypatch):
+def test_the_parallel_pass_and_the_verdicts_include_the_check_cells(study, tmp_path, lanes, monkeypatch):
     a, root, work, params = study
     w = str(tmp_path / "w")
     os.makedirs(w)
@@ -1254,7 +1254,7 @@ def test_the_parallel_pass_and_the_verdicts_leave_the_check_cells_out(study, tmp
     monkeypatch.setattr(text_search_cli.core, "build_schedule", lambda st, **kw: {"needed": {}, "cells": {}})
     monkeypatch.setattr(text_search_cli.core, "schedule_check", lambda sched: [])
     text_search_cli.cmd_plan(argparse.Namespace(work=w, allow_problems=True))
-    assert set(got["plan"]) == {"bounded"}
+    assert set(got["plan"]) == {"bounded", "strict"}  # the check cell is in the pass (#878)
     monkeypatch.setattr(
         text_search_cli.analyze,
         "verdicts",
@@ -1265,7 +1265,7 @@ def test_the_parallel_pass_and_the_verdicts_leave_the_check_cells_out(study, tmp
     )
     monkeypatch.setattr(text_search_cli.analyze, "table", lambda v: "")
     text_search_cli.cmd_analyze(argparse.Namespace(work=w))
-    assert set(got["verdicts"]) == {"bounded"}
+    assert set(got["verdicts"]) == {"bounded", "strict"}
 
 
 def test_a_stricter_engine_is_flagged_on_the_row_and_has_the_one_cell():

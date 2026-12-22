@@ -151,7 +151,9 @@ class Run:
             "--run-dir",
             os.path.join(ctx["work"], "run", self.run_id),
         ]
-        env = dict(os.environ, TABLELANES_RUN_ID=self.run_id)
+        env = dict(
+            os.environ, TABLELANES_RUN_ID=self.run_id, MMDB_HELPER_CPUS=cpus
+        )  # the helper containers of the run get these cpus (`hostjob.JOB_LABEL`, #878)
         # the cap seen from here (#725): the child writes the deadline of its running execution into this file; a child past it is ended by poll()
         self.slot_path = os.path.join(ctx["work"], "logs", self.run_id + ".cap")
         self.slot = core.CapSlot(self.slot_path, create=True)
@@ -376,12 +378,23 @@ def _descendants(pid):
     return out
 
 
+WRONG_ANSWER = "wrong answer"  # the invalid reason of a run whose answer, cold or in any timed repetition, differs from the reference (#878)
+
+
 def judge(row, ctx):
-    """The reason a run is invalid, or None (PREREG section 10)."""
+    """The reason a run is invalid, or None (PREREG section 10).
+
+    The child's own verdict comes first (#878): a row that says `valid: false` with a reason (the cache drop failed, say) is invalid for that reason, never
+    stored as valid. A run with a wrong answer is invalid for its own reason, so the cell stops after `MAX_OWN_INVALID` of them and shows `wrong`, no figure;
+    in the lifecycle lane (`ctx["wrong_is_finding"]`) a wrong answer is the finding itself: the row stays valid and the lane's cell code leaves its timing out."""
     if row.get("invalid_reason") == "no row":
         return "no row"
+    if row.get("valid") is False:
+        return str(row.get("invalid_reason") or "invalid")
     if row.get("outcome") == "error":
         return "errored"
+    if row.get("outcome") == "wrong" and not ctx.get("wrong_is_finding"):
+        return WRONG_ANSWER
     if row.get("settings_ok") is False:
         return "settings differ"
     f = row.get("foreign_cores_mean")
@@ -436,6 +449,26 @@ def solo_pass(ctx, cells, reps=core.N_RUNS, seed=core.SEED, log=print, check_rep
                         break
             sweep_ended()
     return written
+
+
+def write_static_rows(ctx):
+    """The static row of every cell the pass does not run (`ctx["static"]`, the lane's cells with no form: `cannot express`, `not run`, a stub), once per run name. The
+    kit has no solo step, so the pass writes them itself, and every scheduled cell is in the result with its outcome (#878). Returns the number written."""
+    pairs = ctx.get("static") or []
+    path = os.path.join(ctx["work"], "rows.jsonl")
+    have = {
+        core.row_key(r)
+        for r in core.read_rows(path)
+        if r.get("mode") == "static" and r.get("run") == ctx.get("run_name")
+    }
+    todo = [(c, f) for c, f in pairs if core.cell_id(c) not in have]
+    make = ctx.get("static_row")
+    if make:
+        for c, f in todo:
+            core.append_row(path, dict(make(c, f), mode="static", role="static", run=ctx.get("run_name")))
+    else:
+        static_rows(ctx, todo)
+    return len(todo)
 
 
 def static_rows(ctx, cells_with_forms):
@@ -521,6 +554,11 @@ def client_scoped(ctx):
     return bool(shutil.which("systemd-run")) and not ctx.get("no_cgroup")
 
 
+def served_of(registry):
+    """The names of the served engines of a lane's engine registry ({backend: class}): the ones whose client scope and server container can each reach the memory cap (`queue_weights`)."""
+    return sorted(b for b, c in registry.items() if getattr(c, "klass", None) == "served")
+
+
 def queue_weights(ctx, cells_by_id):
     """{cell: 2} for a served cell in a calibration block: its client scope and its server container can each reach the cap, so the queue charges it twice (#678). A learned peak already
     sums both (`run_peak_mib`), so the timed queue charges once.
@@ -594,6 +632,18 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
                 and breached_cap(dict(row, valid=False, invalid_reason=reason))
             ):  # the child's own `valid` is not the decision: `reason` is
                 reason = f"{sq.OVER_CAP_PREFIX}: {reason}"  # the first, smaller cap of a two-step calibration: no repeat at this cap (#676)
+        if reason and not calibration and ended_for_memory(row, reason):
+            full = schedule["peaks_mb"].get(job["cell"])
+            if full is not None and rec["need_mb"] < sq.need_mb(cfg, full):
+                reason = f"{sq.MEMORY_END_PREFIX}: {reason}"  # the learned limit was a guess: the queue runs the cell again at its full cap, for every engine alike (#878)
+            else:
+                reason = None  # at the full cap: the cell's outcome is `out of memory`, a finished run with no figure, never repeated
+                row.pop("invalid_reason", None)
+                row.update(
+                    outcome="out of memory",
+                    metrics={},
+                    error=f"the run ended for memory at its full cap of {rec['need_mb']} MiB",
+                )
         record(ctx, row, reason)
         if reason is None:
             rec["figure"] = core.run_figure(row)  # read by the spread rule of the queue (#689)
@@ -681,6 +731,13 @@ def breached_cap(row):
         return False  # the host's load or heat made the run invalid, not memory: a peak near the limit is no evidence (#678)
     peak, limit = row.get("cgroup_peak_mib"), row.get("cgroup_limit_mb")
     return bool(peak and limit and peak >= BREACH_FRACTION * limit)
+
+
+def ended_for_memory(row, reason):
+    """True when a timed run that `judge` called invalid for `reason` ended because it ran out of memory at its limit: the child was killed by SIGKILL (the kernel's
+    out-of-memory kill) or wrote an error row with the cgroup peak at its limit, or its server container was OOM-killed (`breached_cap`). A wrong answer, a settings
+    difference or a reason of the host never is (#878)."""
+    return reason in ("no row", "errored") and breached_cap(dict(row, valid=False, invalid_reason=reason))
 
 
 def filled_smaller_cap(row, full_mb):
@@ -835,6 +892,7 @@ def parallel_pass(ctx, schedule, cells, log=print):
     run. One cell is queued twice, the second time as its A/A copy (`aa` of the schedule), permuted with the others. A restart skips the valid runs
     already on disk."""
     cfg = queue_config(ctx)
+    write_static_rows(ctx)
     cbid = {core.cell_id(c): c for c in cells}
     if schedule.get("aa") and schedule["aa"]["cell"] in cbid:
         cbid[schedule["aa"]["copy"]] = cbid[schedule["aa"]["cell"]]
@@ -851,6 +909,9 @@ def parallel_pass(ctx, schedule, cells, log=print):
         classes=schedule["classes"],
         **{k: schedule[k] for k in ("needed_spread", "spread_limit") if k in schedule},
     )
+    queue["full_mb"] = {
+        c: schedule["peaks_mb"][c] for c in queued
+    }  # the full cap of a cell: a first memory end sends it here (#878)
     probs = sq.check_queue(queue)
     path = os.path.join(ctx["work"], "queue.json")
     with open(path, "w") as fh:

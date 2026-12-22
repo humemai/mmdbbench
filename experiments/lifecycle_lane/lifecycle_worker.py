@@ -100,7 +100,12 @@ def handle(eng, msg):
         payload = eng.prepare(op)
         t = time.perf_counter()
         eng.apply(op, payload)
-        return {"ok": True, "no": op["n"], "s": time.perf_counter() - t}
+        return {
+            "ok": True,
+            "no": op["n"],
+            "s": time.perf_counter() - t,
+            "t_done": time.time(),
+        }  # `t_done`: when the engine answered (epoch seconds), to set against the end time of a killed container
     if cmd == "state":
         return {"ok": True, **state(eng)}
     if cmd == "answer":

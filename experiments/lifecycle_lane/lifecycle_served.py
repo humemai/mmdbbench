@@ -32,6 +32,18 @@ def run_label():
     return f"{RUN_LABEL_KEY}={os.environ.get('LIFELANE_RUN_ID', 'manual')}"
 
 
+def parse_docker_time(text):
+    """The seconds since the epoch of a Docker timestamp (`2026-12-22T10:11:12.123456789Z`, the form of `State.FinishedAt`), or None for the zero time of a container that has not ended."""
+    import datetime
+    import re
+
+    m = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?Z", (text or "").strip())
+    if not m or m.group(1).startswith("0001-"):
+        return None
+    base = datetime.datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc)
+    return base.timestamp() + (float("0." + m.group(2)) if m.group(2) else 0.0)
+
+
 def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -53,6 +65,9 @@ class ServedContainer:
         self.port = free_port()
         self.created = False
         self.kills = []  # (name, seconds from the kill to the container being gone), one per kill
+        self.last_kill = {}  # of the last kill: `docker_s` (the kill command and the wait for the exit), `finished_at` (the container's own end time, epoch seconds)
+        self.last_start_s = None  # the seconds the last `docker start` (or `docker run`) command took
+        self.started_at = None  # perf_counter when that command returned: from here the server's own work (log replay, recovery) is what a recovery time measures
 
     @property
     def endpoint(self):
@@ -102,14 +117,23 @@ class ServedContainer:
                 self.data_dir, 0o777
             )  # an image that runs as its own user (not `host_user`) must be able to write the bind-mounted directory
         self.created = True  # recorded before the call, so that `remove` cleans up however `docker run` ends
+        t = time.perf_counter()
         self.sh(*self.run_args())
+        self.started_at = time.perf_counter()
+        self.last_start_s = self.started_at - t
 
     def running(self):
         r = self.sh("inspect", "-f", "{{.State.Running}}", self.name, check=False)
         return r.returncode == 0 and r.stdout.strip() == "true"
 
+    def finished_at(self):
+        """The container's own end time (`State.FinishedAt`, epoch seconds): when the server really stopped, not when the harness found out."""
+        r = self.sh("inspect", "-f", "{{.State.FinishedAt}}", self.name, check=False)
+        return parse_docker_time(r.stdout) if r.returncode == 0 else None
+
     def kill(self):
-        """SIGKILL of this container, then wait until it has exited. Returns the seconds from the kill to the exit."""
+        """SIGKILL of this container, then wait until it has exited. Returns the seconds from the kill to the exit; `last_kill` keeps them and the container's real end time
+        (`finished_at`), which is the moment of the fault: the Docker commands before it are the harness's, and they are reported on their own (#879)."""
         t = time.perf_counter()
         self.sh(*KILL_ARGS, self.name)
         deadline = time.monotonic() + EXIT_WAIT_S
@@ -118,11 +142,15 @@ class ServedContainer:
                 raise DockerError(f"container {self.name} still running {EXIT_WAIT_S} s after the kill")
             time.sleep(0.05)
         self.kills.append((self.name, time.perf_counter() - t))
+        self.last_kill = {"docker_s": self.kills[-1][1], "finished_at": self.finished_at()}
         return self.kills[-1][1]
 
     def restart(self):
-        """Start the same container again after a kill or a clean stop: same data directory, flags, cpuset, memory cap and port."""
+        """Start the same container again after a kill or a clean stop: same data directory, flags, cpuset, memory cap and port. The seconds of the command are `last_start_s`."""
+        t = time.perf_counter()
         self.sh("start", self.name)
+        self.started_at = time.perf_counter()
+        self.last_start_s = self.started_at - t
 
     def stop(self, grace_s=120):
         """A clean stop (the image's stop signal, then SIGKILL after `grace_s`). Returns the seconds it took."""

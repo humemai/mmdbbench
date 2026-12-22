@@ -130,6 +130,9 @@ class LifeHandle(tl.Engine):
         self.worker, self.info, self.store, self.root = None, {}, None, None
         self.cls = engines.engine_class(name)
         self.box = None
+        self.db_t0 = self.docker_start_s = (
+            None  # of the last `spawn` of a served engine: when `docker start` returned, and how long the command took
+        )
         self.klass = self.cls.klass
 
     def spawn(self, create):
@@ -141,8 +144,6 @@ class LifeHandle(tl.Engine):
                 self.box = served_mod.ServedContainer(
                     self.name, self.cls.container(self.durability, self.mem_gb), self.store, self.cpus, self.mem_gb
                 )
-            if not self.box.running():
-                self.box.restart() if self.box.created else self.box.start()
             env = {served_mod.ENDPOINT_ENV: self.box.endpoint}
         w = kill.WorkerProc(
             self.name,
@@ -155,6 +156,15 @@ class LifeHandle(tl.Engine):
             taskset=None,
             stderr_path=os.path.join(self.root, "worker.err"),
         )
+        # the worker process starts before the container: its own start-up is the harness's work, so the database's clock (`db_t0`) starts when `docker start` has returned (#879)
+        self.db_t0, self.docker_start_s = None, None
+        try:
+            if self.box is not None and not self.box.running():
+                self.box.restart() if self.box.created else self.box.start()
+                self.db_t0, self.docker_start_s = self.box.started_at, self.box.last_start_s
+        except BaseException:
+            w.kill9()
+            raise
         rep = w.call({"cmd": "open", "create": create}, 300)
         if not rep.get("ok"):
             w.kill9()
@@ -334,6 +344,9 @@ def measure_restart(h, ids, cfg, log=lambda *_: None):
             verified = None if frac is None else (frac <= COLD_MAX_RESIDENT and not refused)
         t0 = time.perf_counter()
         info = h.spawn(False)
+        t0 = (
+            h.db_t0 or t0
+        )  # a served engine: the database's own work starts when `docker start` has returned; the command is reported beside the times (#879)
         open_s = time.perf_counter() - t0
         a = h.worker.call({"cmd": "answer", "ids": ids}, 600)
         first_s = time.perf_counter() - t0
@@ -342,6 +355,7 @@ def measure_restart(h, ids, cfg, log=lambda *_: None):
         out[mode] = {
             "open_s": open_s,
             "engine_open_s": info.get("open_s"),
+            "docker_start_s": h.docker_start_s,
             "first_answer_s": first_s,
             "answer_equal": all(a[k] == before[k] for k in ("count", "ledger", "points")),
             "mem_after_first": m1,
@@ -382,10 +396,13 @@ def run_growth(h, sched, model, cfg, base, log=lambda *_: None, deadline=None):
             k = op["k"]
             counts[k] = counts.get(k, 0) + 1
             before = engines.dir_bytes(h.store) if k == "maintain" else None
-            rep = h.worker.call({"cmd": "op", "op": op}, kill.OP_TIMEOUT_S)
-            if not rep.get("ok"):
-                raise RuntimeError(f"operation {pos} ({k}) failed: {rep.get('error')}")
-            if op["t"]:
+            rep = kill.timed_call(
+                h.worker, {"cmd": "op", "op": op}, f"operation {pos} ({k})"
+            )  # an operation past the cap is `over cap` whatever the client waits (#879)
+            can_not = str(h.info.get("forms", {}).get(k, "")).startswith("cannot express")
+            if (
+                op["t"] and not can_not
+            ):  # an operation the engine cannot express is not run: its ~0 ms is no time, and stays out of the medians (#879)
                 lat[k].append(rep["s"])
                 if k == "insert":
                     rows_timed += op["hi"] - op["lo"]
@@ -428,7 +445,12 @@ def run_growth(h, sched, model, cfg, base, log=lambda *_: None, deadline=None):
         row["probe"] = probe
         bad_state = 0
         if cfg.verify_state:
+            t_v = time.monotonic()
             st = h.worker.call({"cmd": "state"}, 3600)
+            if deadline is not None:
+                deadline += (
+                    time.monotonic() - t_v
+                )  # the check is untimed: it does not use up the budget of the cell (#879)
             got = kill.state_of(st)
             bad_state = (
                 (0 if got == state else 1)

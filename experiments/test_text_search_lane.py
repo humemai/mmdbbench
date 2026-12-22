@@ -2618,3 +2618,9 @@ def test_qualify_does_a_class_again_when_the_store_or_the_params_changed(study, 
     assert left(forms) == {"T03": forms["T03"]}  # the wrong answer of the class whose expected sets changed is dropped
     data.new_load_id(text_search_cli.store_of(w, "cohere", "sqlite", "aligned"))
     assert left(forms) == {}  # loaded again
+
+
+def test_the_load_id_is_not_counted_as_space_of_the_database():
+    import memory_peak
+
+    assert data.LOAD_ID_FILE in memory_peak.HARNESS_FILES

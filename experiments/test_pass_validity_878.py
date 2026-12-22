@@ -181,6 +181,8 @@ def test_ts_and_graph_answer_covers_cold_and_every_repetition(modname, bad, monk
     mod = __import__(modname)
     monkeypatch.setattr(mod.data, "equal", lambda r, e, *a: r == e)
     qname = next(iter(mod.data.QUERIES)) if hasattr(mod.data, "QUERIES") else "q"
+    if modname == "graph_cells":
+        qname = "G06"  # a whole-graph cell: the cold run and three timed repetitions; the point cells (G01 to G05) have their own run (#883)
     row = {}
     # one binding: call 1 is cold, 2 to 4 the three timed repetitions, so `bad` {2} is the first repetition, not the last
     params, golden = {qname: [0]}, {qname: ["ok"]}

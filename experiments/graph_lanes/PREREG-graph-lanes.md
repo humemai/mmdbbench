@@ -159,4 +159,3 @@ The inserts and deletes follow the shapes of chapter 5 of the LDBC SNB specifica
 **ArcadeDB's Graph Analytical View.** The view of the `on` arm is created with `UPDATE MODE OFF` and does not follow writes, so every ArcadeDB write cell runs without building it, in all four versions, and the row says so (`analytics_option` `off` and `analytics_note`). The `_nogav` arms have no write cells: they would repeat the same run.
 
 **Not covered.** MongoDB is not in the roster of the pass and has no write class. One client only.
-

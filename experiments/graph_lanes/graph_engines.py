@@ -171,7 +171,10 @@ class SqlWrites:
         a, b = op["a"], op["b"]
         self._tx(
             ("UPDATE person SET city = ? WHERE id = ?", (op["city"], a)),
-            ("UPDATE knows SET since = ? WHERE (src = ? AND dst = ?) OR (src = ? AND dst = ?)", (op["since"], a, b, b, a)),
+            (
+                "UPDATE knows SET since = ? WHERE (src = ? AND dst = ?) OR (src = ? AND dst = ?)",
+                (op["since"], a, b, b, a),
+            ),
         )
 
     def w_unfriend(self, op):

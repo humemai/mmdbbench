@@ -279,7 +279,10 @@ class SurrealGraphMixin:
         m = _rid("message", op["m"])
         rels = [{"in": m, "out": _rid("tag", t), "message": op["m"], "tag": t} for t in op["tags"]]
         self._txn(
-            ["CREATE $m SET mid = $mid, creator = $creator RETURN NONE", "INSERT RELATION INTO has_tag $rels RETURN NONE"],
+            [
+                "CREATE $m SET mid = $mid, creator = $creator RETURN NONE",
+                "INSERT RELATION INTO has_tag $rels RETURN NONE",
+            ],
             {"m": m, "mid": op["m"], "creator": op["creator"], "rels": rels},
         )
 
@@ -306,9 +309,7 @@ class SurrealGraphMixin:
         )
 
     def w_delete(self, op):  # the relations of a deleted record are removed by the engine
-        self._txn(
-            ["DELETE message WHERE creator = $pid", "DELETE $p"], {"p": _rid("person", op["p"]), "pid": op["p"]}
-        )
+        self._txn(["DELETE message WHERE creator = $pid", "DELETE $p"], {"p": _rid("person", op["p"]), "pid": op["p"]})
 
     def r_person(self, p):
         return [
@@ -317,7 +318,9 @@ class SurrealGraphMixin:
         ]
 
     def r_edge(self, a, b):
-        return self._last("SELECT VALUE since FROM $a->knows WHERE out = $b", {"a": _rid("person", a), "b": _rid("person", b)})
+        return self._last(
+            "SELECT VALUE since FROM $a->knows WHERE out = $b", {"a": _rid("person", a), "b": _rid("person", b)}
+        )
 
     def r_message(self, m):
         v = {"m": _rid("message", m)}

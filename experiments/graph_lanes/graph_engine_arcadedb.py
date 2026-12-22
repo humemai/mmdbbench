@@ -336,9 +336,7 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
         self.db.command(language, text)
 
     def cy_write(self, text, params):
-        with (
-            self.db.transaction()
-        ):  # the embedded package asks for an explicit transaction around a write
+        with self.db.transaction():  # the embedded package asks for an explicit transaction around a write
             self.db.command("opencypher", text, params)
 
     def probe_open(self, run_dir):

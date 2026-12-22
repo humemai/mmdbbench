@@ -40,7 +40,9 @@ def test_the_write_cells_of_an_engine():
     assert all(gc.is_write(c) and c["lane"] == gc.LANE_OLTP for c in cells)
     # no check cell for an engine that is stricter than the class; no write cell for an arm that would repeat another one, or for a class without them
     assert [c["durability_class"] for c in gc.cell_list(["neo4j"], "snb_small")].count(bc.STRICT) == 0
-    assert not [c for c in gc.cell_list(["arcadedb_server_nogav", "mongodb"], "snb_small") if c["workload"] in gc.WRITES]
+    assert not [
+        c for c in gc.cell_list(["arcadedb_server_nogav", "mongodb"], "snb_small") if c["workload"] in gc.WRITES
+    ]
 
 
 def test_every_engine_of_the_roster_states_the_five_operations():

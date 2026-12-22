@@ -134,7 +134,9 @@ OLAP = [q for q in QUERIES if BY_ID[q]["lane"] == LANE_OLAP]
 WRITES = set(writes.IDS)
 for q_ in writes.IDS:
     BY_ID[q_] = {**writes.BY_ID[q_], "lane": LANE_OLTP}
-ALL = QUERIES + writes.IDS  # every cell of the two lanes; `QUERIES` are the reads, which have a binding and an expected answer
+ALL = (
+    QUERIES + writes.IDS
+)  # every cell of the two lanes; `QUERIES` are the reads, which have a binding and an expected answer
 
 
 def scale_name(profile):
@@ -329,7 +331,9 @@ def execute(cell, eng, store, run_dir, forms, params, golden, claim_cpus, emit):
         row["suite_shape"] = BY_ID[wl]["suite"]
         row["analytics_option"] = eng.analytics_arm()
         if view_off:
-            row["analytics_note"] = "write cell: the Graph Analytical View is not built (`UPDATE MODE OFF` does not follow writes)"
+            row["analytics_note"] = (
+                "write cell: the Graph Analytical View is not built (`UPDATE MODE OFF` does not follow writes)"
+            )
         row["exec_t0"] = time.time()
         f = forms.get(wl, {})
         if not f.get("form"):

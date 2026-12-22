@@ -276,7 +276,9 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         self.db = self.client.db(DBNAME, username="root", password=PASSWORD, verify=True)
         self.cx = self.db
         if self.durability == bc.STRICT:
-            for c in WRITTEN:  # the property of the collection: the server syncs the write-ahead log before it answers a write
+            for c in (
+                WRITTEN
+            ):  # the property of the collection: the server syncs the write-ahead log before it answers a write
                 self.db.collection(c).configure(sync=True)
 
     # -- reads

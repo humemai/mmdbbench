@@ -519,7 +519,6 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
         )
         return [(int(rows[0][0]) if rows else -1,)]
 
-
     # -- the write cells (#896): one auto-commit transaction per statement, the openCypher of `graph_writes.CYPHER` (https://neo4j.com/docs/cypher-manual/current/clauses/merge/ and the create, set and delete pages)
     def cy_write(self, text, params):
         self.run(text, params)

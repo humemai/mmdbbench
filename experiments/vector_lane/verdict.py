@@ -115,7 +115,9 @@ def run_index(row):
 
 
 def run_figure(row):
-    """The figure of one valid run for the spread rule: the run index the analysis reads, as a ratio. None when a metric is missing."""
+    """The figure of one valid run for the spread rule: the run index the analysis reads, as a ratio. None when a metric is missing, or the run has no figure (it is censored, #878)."""
+    if run_outcome(row, None) in CENSORED:
+        return None
     ix = run_index(row)
     return None if ix is None else math.exp(ix)
 
@@ -190,21 +192,34 @@ def aa_control(rows_a, rows_b, min_runs=4, index=None):
     return out
 
 
+CENSORED = (
+    "over cap",
+    "did not finish",
+    "out of memory",
+    "not finished",
+    "over the limit",
+)  # a finished run with no figure (#878): the cell shows this outcome, whatever its other runs say
+
+
+def run_outcome(row, rec):
+    """The outcome of a finished run: the record's own for a run that left no row (`did not finish` at the run cap, `out of memory` at the full cap), else the row's."""
+    if rec is not None and rec.get("outcome") in CENSORED:
+        return rec["outcome"]
+    return None if row is None else row.get("outcome")
+
+
 def run_valid(row, rec, foreign_busy_cores=0.0):
     """PREREG section 12, with the shared queue (#378). `rec` is the driver's record of this run; returns (valid, reason).
-    How busy the workers were (`rec["busy_fraction"]`) is recorded, never a validity rule (#378)."""
+    How busy the workers were (`rec["busy_fraction"]`) is recorded, never a validity rule (#378).
+
+    A run over its limit, not finished or out of memory at the full cap is a FINISHED run (#878): it is valid, it counts toward the runs a cell needs (repeating it only
+    wastes hours), and it has no figure, so the cell shows its outcome (`run_outcome`)."""
     if rec is not None and rec.get("timeout"):
-        return False, f"{sq.OVER_LIMIT_PREFIX} (the run outlived its supervisor)"
-    if row.get("outcome") == "over cap":
-        # a load, a whole cell or one query passed its limit (#866, #881): the row is kept and reported, the run is not a figure, and the cell is over its limit at its first such run
-        # (running it again only wastes hours; the reason starts with `sq.OVER_LIMIT_PREFIX`, which ends the cell in the queue at once)
-        return False, f"{sq.OVER_LIMIT_PREFIX} ({row.get('cap_scope') or 'query'}: {row.get('cap_s')} s)"
-    if row.get("error") or row.get("outcome") in ("error", None):
-        return False, "error"
+        return True, ""
     if row.get("cpus_ok") is False:
         return False, "wrong cpus"
-    if foreign_busy_cores > 1.0:
-        return False, "foreign load above 1.0 busy core"
+    if foreign_busy_cores > sq.FOREIGN_MAX_CORES:
+        return False, f"foreign load above {sq.FOREIGN_MAX_CORES} busy core"
     if (
         rec is not None
         and rec.get("throttle_ms") is not None
@@ -216,4 +231,8 @@ def run_valid(row, rec, foreign_busy_cores=0.0):
         )  # #596: read from the logged record, so a restart and the verdict agree with the queue
         if why:
             return False, why
+    if row.get("outcome") in CENSORED:
+        return True, ""
+    if row.get("error") or row.get("outcome") in ("error", None):
+        return False, "error"
     return True, ""

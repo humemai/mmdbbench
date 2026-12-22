@@ -551,8 +551,10 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
             )
             lat = [s["timed"][k]["median_ms"] for s in steps for k in s["timed"] if s["timed"][k]["median_ms"]]
             rates = [s["load_rate_rows_s"] for s in steps if s["load_rate_rows_s"]]
-            row["metrics"] = {"median_ms": med(lat), "ops_per_s": med(rates)}
-            row["outcome"] = "answered" if row["answer_ok"] else "wrong"
+            row["metrics"] = {"median_ms": med(lat), "ops_per_s": med(rates)} if row["answer_ok"] else {}
+            row["outcome"] = (
+                "answered" if row["answer_ok"] else "wrong"
+            )  # a wrong answer is a finding of this lane: the row stays, with no timing figure (#878)
         else:
             sched = data.read_schedule(sched_dir, "kill")
             model = data.Model(sched)
@@ -600,11 +602,11 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
             fails = sorted({f for k in ks for f in k.get("failures", [])})
             row["failures"] = fails
             rec = [k["recovery_s"] * 1000 for k in ks if k.get("recovery_s")]
-            row["metrics"] = {"median_ms": med(rec)} if rec else {}
             row["answer_ok"] = (
                 not fails and life["completed"] and bool(life.get("final") and life["final"]["state_equal"])
             )
-            row["outcome"] = "answered" if row["answer_ok"] else "wrong"
+            row["metrics"] = {"median_ms": med(rec)} if rec and row["answer_ok"] else {}
+            row["outcome"] = "answered" if row["answer_ok"] else "wrong"  # a finding, kept with no timing figure (#878)
 
     return tcells.run_limited(
         cell, eng, store, run_dir, claim_cpus, emit, True, body, harness=HARNESS, cold_start=False

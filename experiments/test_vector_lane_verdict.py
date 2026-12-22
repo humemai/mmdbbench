@@ -71,9 +71,10 @@ def test_cell_figure_is_the_mixed_load_figure_without_a_reference():
     assert verdict.cell_figure([]) == {"n": 0, "index_mean": None, "index_sd": None}
 
 
-def test_a_run_that_did_not_finish_is_not_valid():
+def test_a_run_that_did_not_finish_is_a_finished_run_with_no_figure():
+    """#878: the run cap is a limit like the others: the run counts, the cell shows `did not finish`."""
     ok = dict(row(), cpus_ok=True)
-    assert not verdict.run_valid(ok, {"busy_fraction": 1.0, "timeout": True})[0]
+    assert verdict.run_valid(ok, {"busy_fraction": 1.0, "timeout": True})[0]
 
 
 def test_busy_share_is_recorded_and_never_a_validity_rule():

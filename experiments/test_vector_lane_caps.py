@@ -241,7 +241,10 @@ def test_a_hung_load_is_ended_from_outside_as_over_the_load_limit(toy, monkeypat
     from vector_lane import verdict
 
     ok, why = verdict.run_valid(row, None)
-    assert not ok and why.startswith("over the limit")  # the queue ends the cell at this first run
+    assert (
+        ok and not why
+    )  # a finished run with no figure: the queue settles the cell at this first run (`rec["settled"]`, #878)
+    assert row["outcome"] in verdict.CENSORED and verdict.run_figure(row) is None
 
 
 def test_a_cell_over_its_whole_limit_is_ended_from_outside_apart_from_the_load(toy, monkeypatch):

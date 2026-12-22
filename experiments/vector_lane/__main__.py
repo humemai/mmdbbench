@@ -12,6 +12,7 @@ from . import containers, datasets, engines, limits, queue_run, schedule, scorin
 
 import bench_common  # noqa: E402  (engines puts experiments/ on sys.path)
 import humemdb_pin  # noqa: E402
+import row_provenance  # noqa: E402
 import shared_queue as sq  # noqa: E402
 
 PEAK_FACTOR = (
@@ -398,10 +399,10 @@ def run_plan(a):
     peaks = json.load(open(peaks_path, encoding="utf-8")) if os.path.exists(peaks_path) else {}
     missing = [c for c in s["cells"] if c not in peaks]
     if a.phase == "calibrate":
-        run_block(a, s, cfg, spec, missing, peaks, peaks_path, calibration=True)
+        calibrate_cells(a, s, cfg, spec, missing, peaks, peaks_path)
         return 0
     if missing:  # the learned peaks come first: a cell absent from peaks.json is calibrated, once, never as data (PREREG section 12)
-        run_block(a, s, cfg, spec, missing, peaks, peaks_path, calibration=True)
+        calibrate_cells(a, s, cfg, spec, missing, peaks, peaks_path)
         peaks = json.load(open(peaks_path, encoding="utf-8")) if os.path.exists(peaks_path) else {}
     run_block(a, s, cfg, spec, schedule.queue_cells(s), peaks, peaks_path, calibration=False)
     return 0
@@ -415,11 +416,11 @@ def queue_config(a):
         sys.exit(f"QUEUE_CONFIG: {e}")
 
 
-def block_needs(a, cells, peaks, cfg, calibration):
+def block_needs(a, cells, peaks, cfg, calibration, cap_mb=None):
     """The memory need of every cell of a block in MiB, before the margin. Calibration block: the lane cap (`--mem-gib`, 24 GiB), because nothing is known yet.
     Timed block: ceil(1.2 x the cell's learned peak), never above the cap; a cell with no learned peak needs the cap. The copy of the control cell takes the
     figure of its original. A cell whose need plus margin is above the whole budget stops the start (that is the only refusal)."""
-    cap = a.mem_gib * 1024
+    cap = cap_mb or a.mem_gib * 1024
     measured = (
         {}
         if calibration
@@ -459,15 +460,41 @@ def timed_argv_for(a, spec, base, calibration):
 def valid_figures(rows_path, log_path, mixed_pass=None):
     """{cell: [figure of each valid timed run, in finish order]} of a restart: what the spread rule reads (`verdict.run_figure`). The order is `cmd_verdict`'s
     (the record's `end`, falling back to its `start`), so a restart and the verdict pick the same first runs when runs of a cell finish out of start order."""
-    record_of = queue_run.record_index(queue_run.read_log(log_path))
-    out = {}
-    for r in sorted(
-        read_rows(rows_path), key=lambda r: (record_of(r) or {}).get("end") or (record_of(r) or {}).get("start") or 0.0
-    ):
+    qlog = queue_run.read_log(log_path)
+    record_of = queue_run.record_index(qlog)
+    found = []  # (end, cell, figure)
+    for r in read_rows(rows_path):
         rec = record_of(r)
         if rec is not None and r.get("mode") == "parallel" and r.get("mixed_pass") == mixed_pass:
             if verdict.run_valid(r, rec, rec["foreign_busy_cores"])[0]:
-                out.setdefault(rec["cell"], []).append(verdict.run_figure(r))
+                found.append((rec.get("end") or rec.get("start") or 0.0, rec["cell"], verdict.run_figure(r)))
+    for x in finished_without_row(
+        qlog, mixed_pass
+    ):  # the run cap, out of memory at the full cap: finished runs with no figure (#878)
+        found.append((x.get("end") or x.get("start") or 0.0, x["cell"], None))
+    out = {}
+    for _, cell, fig in sorted(found, key=lambda t: t[0]):
+        out.setdefault(cell, []).append(fig)
+    return out
+
+
+def finished_without_row(qlog, mixed_pass=None):
+    """The queue records of runs that ended with no row of their own and count as finished runs of their cell: stopped at the run cap (`did not finish`) or killed for memory at the
+    full cap (`out of memory`). A restart counts them and does not repeat them (#878)."""
+    return [x for x in qlog if x.get("outcome") in verdict.CENSORED and x.get("mixed_pass") == mixed_pass]
+
+
+def valid_settled(rows_path, log_path, mixed_pass=None):
+    """{cell: outcome} of the cells a finished run of this pass already settled (over its limit, did not finish, out of memory at the full cap): a restart starts none of their jobs (#878)."""
+    out = {}
+    record_of = queue_run.record_index(queue_run.read_log(log_path))
+    for r in read_rows(rows_path):
+        rec = record_of(r)
+        if rec is not None and r.get("mode") == "parallel" and r.get("mixed_pass") == mixed_pass:
+            if r.get("outcome") in sq.SETTLING_OUTCOMES and verdict.run_valid(r, rec, rec["foreign_busy_cores"])[0]:
+                out.setdefault(rec["cell"], r["outcome"])
+    for x in finished_without_row(queue_run.read_log(log_path), mixed_pass):
+        out.setdefault(x["cell"], x["outcome"])
     return out
 
 
@@ -486,16 +513,19 @@ def valid_have(rows_path, log_path, calibration, mixed_pass=None):
             ok, _ = verdict.run_valid(r, None if calibration else rec, rec["foreign_busy_cores"])
             if ok:
                 have[rec["cell"]] = have.get(rec["cell"], 0) + 1
+    if not calibration:
+        for x in finished_without_row(queue_run.read_log(log_path), mixed_pass):
+            have[x["cell"]] = have.get(x["cell"], 0) + 1
     return have
 
 
-def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
+def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration, cap_mb=None, name_tag=""):
     """One block of the queue: the calibration block (each missing cell once, never data) or the timed queue (every cell until 5 valid runs)."""
-    tag = "_CALIBRATION" if calibration else ""
+    tag = ("_CALIBRATION" if calibration else "") + name_tag
     if not cells:
         print("calibration: every cell has a learned peak, nothing to calibrate", flush=True)
         return
-    needs = block_needs(a, cells, peaks, cfg, calibration)
+    needs = block_needs(a, cells, peaks, cfg, calibration, cap_mb)
     n_order = max(1, min(cfg.n, len(cells)))
     q = sq.build_queue(
         cells,
@@ -507,6 +537,10 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
     if calibration:
         for j in q["jobs"]:
             j["job"] = "c" + j["job"][1:]
+    else:
+        q["full_mb"] = {
+            c: a.mem_gib * 1024 for c in cells
+        }  # a run that ends for memory below this is queued again at it, for every arm alike (#878)
     probs = sq.check_queue(q)
     with open(os.path.join(a.out_dir, f"queue{tag}.json"), "w", encoding="utf-8") as f:
         json.dump(
@@ -535,7 +569,7 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
         dry_run(a, cfg, q, needs, s, title=what)
         return
     base = common_cell_args(a, a.out_dir)
-    rows_path = os.path.join(a.out_dir, f"rows{tag}.jsonl")
+    rows_path = os.path.join(a.out_dir, f"rows{'_CALIBRATION' if calibration else ''}.jsonl")
     if calibration:
         base = base[: base.index("--out")] + ["--out", rows_path]
     log_path = os.path.join(a.out_dir, f"queue{tag}.jsonl")
@@ -543,6 +577,20 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
     argv_for = timed_argv_for(a, spec, base, calibration)
     have = valid_have(rows_path, log_path, calibration)
     figures = {} if calibration else valid_figures(rows_path, log_path)
+
+    def save_learned_peaks(job=None, record=None):
+        """A calibration run's peak is written as the run ends, not when the block ends: an interrupted calibration keeps what it measured (#878)."""
+        learned = queue_run.learn_peaks(
+            qlog=queue_run.read_log(log_path), rows=read_rows(rows_path), full_mb=a.mem_gib * 1024
+        )
+        merged = dict(json.load(open(peaks_path, encoding="utf-8")) if os.path.exists(peaks_path) else {}, **learned)
+        tmp = peaks_path + ".new"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(merged, f, indent=1, sort_keys=True)
+        os.replace(tmp, peaks_path)
+
+    if not calibration:
+        row_provenance.require_known("start the pass", smoke=a.no_cgroup)
     res = queue_run.run_queue_phase(
         cfg,
         q,
@@ -553,9 +601,13 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
         cgroup=not a.no_cgroup,
         have=have,
         have_figures=figures,
+        settled={} if calibration else valid_settled(rows_path, log_path),
         cap_s=s["run_cap_s"],
         busy_required=not calibration,
         throttle_voids=not calibration,  # a calibration run measures a memory peak: heat is recorded, never a reason
+        full_mb=None if calibration else a.mem_gib * 1024,
+        after_run=save_learned_peaks if calibration else None,
+        weights=calibration_weights(cells) if calibration else None,
     )
     print(
         f"{what} done: valid runs {sum(res['valid'].values())}, cells short {res['short']}, broken {res['broken'] or 'none'}, stopped {res['stopped'] or 'none'}, never started {len(res['dropped'])}"
@@ -576,16 +628,59 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
             indent=1,
         )
     if calibration:
-        learned = queue_run.learn_peaks(qlog=queue_run.read_log(log_path), rows=read_rows(rows_path))
-        peaks = dict(peaks, **learned)
-        tmp = peaks_path + ".new"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(peaks, f, indent=1, sort_keys=True)
-        os.replace(tmp, peaks_path)
+        save_learned_peaks()
+        learned = queue_run.learn_peaks(
+            qlog=queue_run.read_log(log_path), rows=read_rows(rows_path), full_mb=a.mem_gib * 1024
+        )
         lost = sorted(c for c in cells if c not in learned)
         print(
             f"learned peaks of {len(learned)} cells written to {peaks_path}; no peak read for {lost or 'none'} (these cells need the cap)"
         )
+
+
+def calibration_weights(cells):
+    """{cell: 2} for a served arm in a calibration block: its client scope and its server container can each reach the limit, so the queue charges the cell twice (#678, #878). An arm with a store copy is one process."""
+    return {c: 2 for c in cells if engines.ENGINES[schedule.split_cell(c)[0]].COPY_KIND is None}
+
+
+FIRST_LIMIT_GIB = 8  # the first limit of a calibration run: several fit the budget at once; a run that reaches 95 percent of it, or fails for memory, runs again at the cap (#878)
+
+
+def calibrate_cells(a, s, cfg, spec, cells, peaks, peaks_path):
+    """The calibration of `cells` in two steps (PREREG-vector-lane.md section 12, #878): every cell first runs once under the first limit (`--calibration-first-gb`, 8 GiB); a cell whose run reached
+    95 percent of it, or failed for memory, runs again at the lane cap. A peak is written as each run ends (`run_block`). The engine's own settings follow the lane's `--mem-gib` in both steps."""
+    cap = a.mem_gib * 1024
+    first = int(round(float(getattr(a, "calibration_first_gb", FIRST_LIMIT_GIB) or 0) * 1024))
+    if not cells:
+        return
+    if not first or first >= cap or a.no_cgroup:
+        run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration=True)
+        return
+    run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration=True, cap_mb=first)
+    if a.dry_run:
+        return  # nothing ran: there is no first-step result to read
+    again = cells_over_first_limit(os.path.join(a.out_dir, "queue_CALIBRATION.jsonl"), cells, cap)
+    peaks = json.load(open(peaks_path, encoding="utf-8")) if os.path.exists(peaks_path) else {}
+    again = sorted(
+        set(again) | {c for c in cells if c not in peaks}
+    )  # no peak after the first step (a failure): the lane cap decides
+    if again:
+        print(
+            f"calibration: {len(again)} cells go to the lane cap of {cap} MiB (they reached the first limit or failed)",
+            flush=True,
+        )
+        run_block(a, s, cfg, spec, again, peaks, peaks_path, calibration=True, cap_mb=cap, name_tag="_FALLBACK")
+
+
+def cells_over_first_limit(log_path, cells, cap_mb):
+    """The cells with a calibration run below the cap that reached 95 percent of its limit or was killed for memory."""
+    return sorted(
+        {
+            r["cell"]
+            for r in queue_run.read_log(log_path)
+            if r["cell"] in set(cells) and (r.get("need_mb") or 0) < cap_mb and queue_run.reached_limit(r)
+        }
+    )
 
 
 def dry_run(a, cfg, q, peaks, s, show=10, title="queue"):
@@ -650,10 +745,11 @@ def cmd_verdict(a):
     )  # a mixed pass reads its own rows and records; standalone, the ones that have no pass id
     qlog = [x for x in queue_run.read_log(os.path.join(a.out_dir, "queue.jsonl")) if x.get("mixed_pass") == pass_id]
     rows = [r for r in rows if r.get("mixed_pass") == pass_id]
+    row_provenance.refuse_mix([r for r in rows if r.get("role", "data") == "data"], "analyse")
     record_of = queue_run.record_index(
         qlog
     )  # the logged records have the cell of every run, top-up jobs (`t1-000`) included
-    valid, attempts, dnf = {}, {}, {}
+    valid, attempts, invalid = {}, {}, {}
     for r in sorted(
         (r for r in rows if record_of(r)), key=lambda r: record_of(r).get("end") or record_of(r).get("start") or 0.0
     ):  # the order the runs finished: the order the queue read their figures in (#731)
@@ -661,28 +757,72 @@ def cmd_verdict(a):
             continue
         rec = record_of(r)
         cid = rec["cell"]
-        ok, _ = verdict.run_valid(r, rec, rec["foreign_busy_cores"])
+        ok, why = verdict.run_valid(r, rec, rec["foreign_busy_cores"])
         attempts[cid] = attempts.get(cid, 0) + 1
         if ok:
-            valid.setdefault(cid, []).append(r)
+            valid.setdefault(cid, []).append(dict(r, _end=rec.get("end") or rec.get("start") or 0.0))
+        elif not why.startswith(("foreign", sq.THROTTLE_PREFIX, "wrong cpus")):
+            invalid.setdefault(cid, []).append(why)  # invalid for the cell's own reason (an error), not the host's
+    # a run that ended with no row of its own and counts as finished (the run cap, out of memory at the full cap) is a censored run of its cell (#878)
     for rec in qlog:
-        if rec.get("timeout"):
-            dnf[rec["cell"]] = dnf.get(rec["cell"], 0) + 1
+        if rec.get("outcome") in verdict.CENSORED:
+            valid.setdefault(rec["cell"], []).append(
+                {
+                    "outcome": rec["outcome"],
+                    "exec_id": rec.get("exec_id"),
+                    "job": rec["job"],
+                    "_end": rec.get("end") or rec.get("start") or 0.0,
+                }
+            )
+            attempts[rec["cell"]] = attempts.get(rec["cell"], 0) + 1
+    for runs in valid.values():
+        runs.sort(key=lambda r: r["_end"])
     cells = {}
-    for cid in sorted({x["cell"] for x in qlog}):
-        runs = sq.runs_used(valid.get(cid, []), verdict.run_figure, rule_holder)
-        fig = verdict.cell_figure(runs)
-        fig["n_valid"] = len(valid.get(cid, []))
+    for cid in sorted({x["cell"] for x in qlog} | set(rule_holder.get("cells", [])) | {ctl["copy"]}):
+        rs = valid.get(cid, [])
+        runs = sq.runs_used(rs, verdict.run_figure, rule_holder)
+        counts = {}
+        for r in rs:
+            counts[verdict.run_outcome(r, None)] = counts.get(verdict.run_outcome(r, None), 0) + 1
+        for why in invalid.get(cid, []):
+            counts[why] = counts.get(why, 0) + 1
+        censor = [verdict.run_outcome(r, None) for r in runs if verdict.run_outcome(r, None) in verdict.CENSORED]
+        if censor:
+            outcome, fig = (
+                censor[0],
+                {"n": 0, "index_mean": None, "index_sd": None},
+            )  # over the limit, not finished or out of memory: that outcome, no figure
+        else:
+            fig = verdict.cell_figure(runs)
+            outcome = "answered" if rs else "not run"
+            if len(invalid.get(cid, [])) >= sq.MAX_OWN_INVALID and len(rs) < sq.runs_owed(
+                [verdict.run_figure(r) for r in rs], rule_holder
+            ):
+                outcome, fig = (
+                    "broken",
+                    {"n": 0, "index_mean": None, "index_sd": None},
+                )  # three runs invalid for the cell's own reason: its outcome and the reasons, no number (#878)
+            elif runs and all(r.get("outcome") == "not reached" for r in runs):
+                outcome = "not reached"  # a finished run (recall under the floor): no speed; the recall stays on the figure (#881)
+        fig.update(
+            {
+                "outcome": outcome,
+                "censored": outcome in verdict.CENSORED or outcome in ("not run", "broken"),
+                "outcomes": counts,
+                "reasons": sorted(set(invalid.get(cid, []))),
+            }
+        )
+        fig["n_valid"] = len(rs)
         fig["runs_used"] = [
             r.get("exec_id") or r.get("job") for r in runs
         ]  # the executions the figure is read from (a restart reuses a job id, #733); the others stay in rows.jsonl
-        fig["attempts"] = attempts.get(cid, 0) + dnf.get(cid, 0)
-        fig["did_not_finish"] = dnf.get(cid, 0)
-        fig["outcomes"] = sorted({r.get("outcome") for r in runs})
+        fig["attempts"] = attempts.get(cid, 0)
+        fig["did_not_finish"] = sum(1 for r in rs if verdict.run_outcome(r, None) == "did not finish")
+        fig["outcomes_of_runs_used"] = sorted({verdict.run_outcome(r, None) for r in runs}, key=str)
         recalls = [r["recall10"] for r in runs if r.get("recall10") is not None]
         fig[
             "recall10"
-        ] = {  # the page prints the recall next to every speed: the lowest and the mean of the runs the figure is read from
+        ] = {  # the page prints the recall next to every speed: the lowest and the mean of the runs the figure is read from (#881)
             "min": min(recalls) if recalls else None,
             "mean": sum(recalls) / len(recalls) if recalls else None,
             "runs_with_a_speed": sum(1 for r in runs if verdict.run_index(r) is not None),
@@ -930,6 +1070,12 @@ def parser():
         help="queue: JSON {cell: learned peak in MiB}, read and written by the calibration block (default: <out-dir>/peaks.json); a cell in it is not calibrated again",
     )
     s.add_argument("--no-cgroup", action="store_true", help="queue: no cgroup memory limit per run (smoke only)")
+    s.add_argument(
+        "--calibration-first-gb",
+        type=float,
+        default=FIRST_LIMIT_GIB,
+        help="calibration: the first memory limit in GiB (default 8); a cell that reaches 95 percent of it or fails for memory runs again at --mem-gib; 0 calibrates every cell at --mem-gib",
+    )
     s.add_argument(
         "--smoke",
         action="store_true",

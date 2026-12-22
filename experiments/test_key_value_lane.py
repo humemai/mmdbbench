@@ -1659,7 +1659,7 @@ def test_a_client_that_did_not_get_its_class_is_an_error_row(study, tmp_path, la
         ke.sqlite_session(str(tmp_path / "x.sqlite"), False, "bounded")
 
 
-def test_the_check_cell_is_solo_n3_and_not_in_the_parallel_pass(tmp_path, lanes, monkeypatch):
+def test_the_check_cell_is_solo_n3_and_also_in_the_parallel_pass(tmp_path, lanes, monkeypatch):
     calls = []
     monkeypatch.setattr(driver, "solo_pass", lambda ctx, cells, reps=0, **kw: calls.append((list(cells), reps)))
     monkeypatch.setattr(driver, "static_rows", lambda *a, **k: None)
@@ -1696,7 +1696,7 @@ def test_the_check_cell_is_solo_n3_and_not_in_the_parallel_pass(tmp_path, lanes,
     monkeypatch.setattr(driver, "parallel_pass", lambda ctx, sched, cs: seen.extend(cs))
     json.dump({"needed": {}}, open(tmp_path / "schedule.json", "w"))
     key_value_cli.cmd_parallel(a)
-    assert seen and not any(kc.is_check(c) for c in seen)
+    assert seen and any(kc.is_check(c) for c in seen)  # in the pass like the others (#878)
 
 
 def test_the_sync_count_rule():

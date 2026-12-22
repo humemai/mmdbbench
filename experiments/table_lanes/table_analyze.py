@@ -6,6 +6,7 @@ import statistics
 import sys
 
 import table_core as core
+import row_provenance
 
 sq = core.sq
 
@@ -16,14 +17,17 @@ from vector_lane import verdict as vv  # noqa: E402  (one implementation of the 
 PASS_ID = None  # the identity of a mixed pass (mixed_pass.py `analyze`); None reads the per-lane pass, whose rows carry no `mixed_pass`
 
 
+ANSWERED = (
+    "answered",
+    "rewrite",
+)  # the outcomes of a run that has a figure; any other finished outcome censors the cell (#878)
+
+
 def valid(rows, mode):
     return [
         r
         for r in rows
-        if r.get("mode") == mode
-        and r.get("valid")
-        and r.get("outcome") in ("answered", "rewrite", "wrong")
-        and r.get("metrics")
+        if r.get("mode") == mode and r.get("valid") and r.get("outcome") in ANSWERED and r.get("metrics")
     ]
 
 
@@ -84,38 +88,118 @@ def _table_index(row):
     return core.run_index(row["metrics"])
 
 
+def own_invalid(row):
+    """True for a run that is invalid for the cell's own reason (a crash, a wrong answer, settings that differ), not the host's (foreign load, heat) and not a first
+    memory end that the queue repeats at the full cap: the runs `shared_queue.MAX_OWN_INVALID` counts."""
+    if row.get("valid") or row.get("valid") is None:
+        return False
+    return not str(row.get("invalid_reason") or "").startswith(
+        (sq.FOREIGN_PREFIX, sq.THROTTLE_PREFIX, sq.MEMORY_END_PREFIX)
+    )
+
+
+def run_figure_of(row):
+    """The figure the queue's spread rule reads of a valid run: None for a run that did not answer (over the limit, not finished, out of memory, wrong), so the
+    spread rule is off for a cell with such a run among its first runs (#878)."""
+    return core.run_figure(row) if row.get("outcome") in ANSWERED else None
+
+
+def _own_label(reason):
+    r = str(reason or "")
+    return "wrong" if r == "wrong answer" else "error" if r in ("errored", "no row") else r
+
+
 def verdicts(rows, classes=None, rule=None):
     """The mixed-load figure per cell and the A/A control of the parallel pass (PREREG-vector-lane.md sections 6 and 12, the same code: `vector_lane.verdict`).
-    There is no solo reference and no anchor: a cell is read from its first valid runs in finish order (3, or 5 when the first 3 spread by more than 5 percent: `sq.runs_used`), and what is said about a cell is that figure with
-    its number of valid runs. The A/A control compares the control cell with its copy (`core.AA_SUFFIX`), permuted with all the others."""
-    par = {}
+
+    EVERY scheduled cell is in the result (#878), with its outcome and the count of its runs per outcome (`outcomes`). A cell is read from its first finished
+    runs in finish order (3, or 5 when the first 3 spread by more than 5 percent: `sq.runs_used`). A run that answered has a figure. A run that finished without one (over
+    its limit, not finished, out of memory, cannot express, or a wrong answer in the lifecycle lane, where it is a finding) is censored: when one of the runs that are used
+    is such a run the cell shows that outcome and no figure, and the spread rule does not apply. A cell whose runs were invalid for their own reason `MAX_OWN_INVALID`
+    times is broken: `wrong` when every one of them was a wrong answer (no figure), else `broken`. A cell the pass did not run (`static` rows, or no run at all) shows
+    that row's outcome or `not run`. The A/A control compares the control cell with its copy (`core.AA_SUFFIX`), permuted with all the others. Rows of more than one harness commit,
+    or of more than one version or image of an engine, are refused (`row_provenance.refuse_mix`, #878)."""
     rows = [
         r for r in rows if r.get("mixed_pass") == PASS_ID or r.get("mode") != "parallel"
     ]  # only the rows of this pass (#588)
-    # a filler (a run of a cell that already had 5 valid runs, started to keep the workers busy) is never data
+    row_provenance.refuse_mix(
+        [r for r in rows if r.get("mode") == "parallel" and r.get("role", "data") == "data"], "analyse"
+    )
+    runs, own, par = {}, {}, {}
+    # a filler (a run of a cell that already had its runs, started to keep the workers busy) is never data
     for r in sorted(
-        (r for r in valid(rows, "parallel") if r.get("role") == "data" and not r.get("extra_run")),
+        (r for r in rows if r.get("mode") == "parallel" and r.get("role") == "data" and not r.get("extra_run")),
         key=lambda r: (
             r.get("t1") or r.get("t0", 0.0)
         ),  # the order the runs finished, as the queue read their figures (#731)
     ):
-        par.setdefault(core.row_key(r), []).append(r)
+        k = core.row_key(r)
+        if r.get("valid"):
+            runs.setdefault(k, []).append(r)
+            if r.get("outcome") in ANSWERED and r.get("metrics"):
+                par.setdefault(k, []).append(r)
+        elif own_invalid(r):
+            own.setdefault(k, []).append(r)
+    statics = {core.row_key(r): r for r in rows if r.get("mode") == "static"}
+    sched = rule or {}
+    keys = set(runs) | set(own) | set(statics) | set(sched.get("cells", {})) | set(sched.get("needed", {}))
     cells = {}
-    for key, rs in sorted(par.items()):
+    for key in sorted(keys):
         if key.endswith(core.AA_SUFFIX):
             continue
+        rs, bad = runs.get(key, []), own.get(key, [])
         first = sq.runs_used(
-            rs, core.run_figure, rule
+            rs, run_figure_of, rule
         )  # 3 runs, 5 when the first 3 spread; no schedule is the rule before #689 (5)
-        names = sorted({m for r in first for m in r["metrics"]})
-        fig = vv.cell_figure(first, index=_table_index, metrics=names, log_of=_table_log)
-        fig["n_valid"] = len(rs)
-        fig["runs_used"] = [
-            r.get("run_id") or r.get("queue_job") or r.get("job") for r in first
-        ]  # the runs themselves: a restart reuses a queue job (#733)
-        fig["short"] = len(rs) < sq.runs_owed(
-            [core.run_figure(r) for r in rs], rule
-        )  # 3 runs, 5 when the first 3 spread (#689)
+        owed = sq.runs_owed([run_figure_of(r) for r in rs], rule)
+        counts = {}
+        for r in rs:
+            counts[r.get("outcome")] = counts.get(r.get("outcome"), 0) + 1
+        for r in bad:
+            lab = _own_label(r.get("invalid_reason"))
+            counts[lab] = counts.get(lab, 0) + 1
+        censor = [r.get("outcome") for r in first if r.get("outcome") not in ANSWERED]
+        broken = len(bad) >= sq.MAX_OWN_INVALID and len(rs) < owed
+        if censor:
+            outcome = censor[0]
+        elif broken:
+            outcome = "wrong" if all(_own_label(r.get("invalid_reason")) == "wrong" for r in bad) else "broken"
+        elif not rs and key in statics:
+            outcome = statics[key].get("outcome") or "not run"
+        elif not rs:
+            outcome = "not run"
+        else:
+            outcome = "answered"
+        if outcome == "answered" and first and any(r.get("metrics") for r in first):
+            names = sorted({m for r in first for m in r["metrics"]})
+            fig = vv.cell_figure(
+                [r for r in first if r.get("metrics")], index=_table_index, metrics=names, log_of=_table_log
+            )
+        else:
+            fig = {
+                "n": 0,
+                "index_mean": None,
+                "index_sd": None,
+            }  # a censored, wrong or unrun cell: its outcome, no figure
+        fig.update(
+            {
+                "outcome": outcome,
+                "censored": outcome != "answered",
+                "reasons": sorted(
+                    {str(r.get("invalid_reason")) for r in bad}
+                ),  # why the runs of a broken or wrong cell were invalid: the cell shows these, no number
+                "outcomes": counts,
+                "n_valid": len(rs),
+                "n_own_invalid": len(bad),
+                "runs_used": [
+                    r.get("run_id") or r.get("queue_job") or r.get("job") for r in first
+                ],  # a restart reuses a queue job (#733)
+                "short": len(rs) < owed
+                and not censor,  # 3 runs, 5 when the first 3 spread (#689); a cell settled by a run over its limit is not short (#878)
+            }
+        )
+        if key in statics and not rs:
+            fig["error"] = statics[key].get("error")
         cells[key] = fig
     aa = None
     for key in sorted(par):
@@ -135,12 +219,18 @@ def verdicts(rows, classes=None, rule=None):
 
 
 def table(v):
-    """Markdown: the mixed-load figure of every cell (geometric mean of each metric over its first 5 valid runs) and the A/A verdict."""
-    lines = ["| cell | valid runs | run index (mean, sd) | metrics (geometric mean) |", "|---|---|---|---|"]
+    """Markdown: the mixed-load figure of every cell (geometric mean of each metric over its first 3 or 5 valid runs), the outcome of a cell that has none, and the A/A verdict."""
+    lines = [
+        "| cell | outcome | runs (by outcome) | run index (mean, sd) | metrics (geometric mean) |",
+        "|---|---|---|---|---|",
+    ]
     for cid, c in v["cells"].items():
-        mets = ", ".join(f"{m} {x['geomean']:.4g}" for m, x in c.items() if isinstance(x, dict))
+        mets = ", ".join(f"{m} {x['geomean']:.4g}" for m, x in c.items() if isinstance(x, dict) and "geomean" in x)
         ix = "n/a" if c["index_mean"] is None else f"{c['index_mean']:.4f}, {c['index_sd']:.4f}"
-        lines.append(f"| `{cid}` | {c['n_valid']}{' (short)' if c['short'] else ''} | {ix} | {mets} |")
+        runs = ", ".join(f"{k} {n}" for k, n in sorted((c.get("outcomes") or {}).items(), key=lambda kv: str(kv[0])))
+        lines.append(
+            f"| `{cid}` | {c.get('outcome', 'answered')}{' (short)' if c['short'] else ''} | {runs or '0'} | {ix} | {mets} |"
+        )
     out = "\n".join(lines) + "\n"
     aa = v.get("aa")
     if aa:

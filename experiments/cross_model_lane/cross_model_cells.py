@@ -295,7 +295,9 @@ def run_reads(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S, 
             r, dt = one(b)
             times.append(dt * 1000)
             res.append(r)
-        ok_last = all(grader.read(op, i, r)[0] for i, r in enumerate(res))
+        ok_last &= all(
+            grader.read(op, i, r)[0] for i, r in enumerate(res)
+        )  # every timed repetition, not the last (#878)
         pass_recalls.append([grader.seeds_ok(op, i, list(r["seeds"]))[1] for i, r in enumerate(res)])
         rows_n = [len(r["rows"]) for r in res]
     ok_recall, mean_recall, worst_recall, recall_note = ceff.judge_passes(pass_recalls)

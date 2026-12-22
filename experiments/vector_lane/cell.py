@@ -18,6 +18,7 @@ from .engines import ENGINES, CannotExpress, Config, NotInstalled
 from .schedule import SEED
 import hostjob  # noqa: E402
 import pagecache  # noqa: E402
+import row_provenance  # noqa: E402
 
 WORKLOAD = "unfiltered_top10"
 EXACT_QUERIES = (
@@ -96,6 +97,7 @@ def base_row(arm, ds_id, rep, mode, extra):
         "job": os.environ.get("VECLANE_JOB"),
         "role": os.environ.get("VECLANE_ROLE", "data"),
         "error": None,
+        "harness_commit": row_provenance.harness_commit(),  # what wrote this row (#878); the engine's version and image come with its own fields
     }
     for col, var in (
         ("modality", "VECLANE_MODALITY"),
@@ -391,6 +393,9 @@ def run_cell(
         limits.core.publish_cap_row(
             row
         )  # the row so far: the supervisor completes it as `over cap` if a query has to be ended from outside (#866)
+        row["timed_t0"] = (
+            time.time()
+        )  # the timed part starts here: the driver reads foreign load from this moment, not from the copy and the open (#878)
         if engine.breadth_kind is None:
             point = {"outcome": "reached", "breadth": None, "recall": None, "tried": []}
         elif calibrate or (calibrate_if_missing and not load_oppoints(oppoints_path).get(cell)):

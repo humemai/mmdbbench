@@ -107,3 +107,28 @@ What changed. No timed row of the next pass exists yet. The pass-3 cells and its
 - **Key lookups**: SurrealDB reads, updates and deletes a row by its record id (`type::record`), and ArangoDB by `_key` (set to the primary key at load), where the key is the whole primary key (`orders`, `customer`); a part of a composite key (`l_orderkey` of lineitem) stays a filter on its index.
 
 Why: each item is a place where the check could pass a wrong answer, or one database was timed on other work than another.
+
+## Amendment of 2026-12-22: wrong answers, runs over the limit, check cells, helper containers and foreign load in the parallel pass (Refs #878; added before any timed run of the next pass)
+
+What changed:
+
+- A run whose answer is wrong is invalid for its own reason (`wrong answer`), and the cold answer and every timed repetition are checked, not the last repetition alone. The cell stops after 3 such runs and is in the result with the outcome `wrong` and no figure.
+- A run over its time limit, not finished, or out of memory at the cell's full cap is a finished run, and the FIRST such run settles the cell (a hopeless cell would cost hours three times): no further run of the cell starts, in the pass or in a restart. A wrong answer is different: the cell stops after three of them. The result lists every scheduled cell with its outcome and the number of its runs per outcome. When one of the runs that are used (the first 3, or 5) is such a run, the cell shows that outcome and no figure, and the 3-or-5 spread rule does not apply to it. A cell the pass does not run (`cannot express`, `not run`) gets its row from the pass itself.
+- A run that ends for memory below the cell's full cap is not one of the cell's own invalid runs: the cell is queued again at the full cap, for every engine alike. An end at the full cap is the outcome `out of memory`.
+- A run whose own row says `valid: false` (a failed cache drop) is invalid for the reason the row gives.
+- The `strict` check cell is a cell of the pass, like the others. Where this registration said it runs solo, n=3, and is never in the parallel pass, the owner's decision of 2026-12-22 replaces it: the kit has no solo step, so a check cell that is not in the pass never runs.
+- The helper containers of the harness (the copy of a volume, the page-cache drop, a `chown`) run on the cell's own cpus with the cell's CPU quota. The foreign load of a run is read over its timed part, not over the whole run. The threshold is one for every lane: 0.5 busy core outside the cpus of the pass. (Where this registration said 0.5 core, nothing changes for it.)
+
+Why: the first pass on this machinery has not run, and an audit (#878) found that a wrong answer was averaged into a figure with no mark, a cell over its limit vanished from the result, a cell with one slow run got a figure from its two fast runs, a failed cache drop was stored as valid, the check cells never ran, and the load of the harness's own helper containers could void the cell they served. A memory limit that is 1.2 times one calibration peak is a guess, so three kills by it must not remove a cell.
+
+What stays: the registered cells, queries, repetitions, the 3-or-5 rule for cells that all answered, the throttle bound, and the published 26.12 rows and their data files.
+
+### Amendment of 2026-12-22: calibration, restart and provenance (Refs #878)
+
+Calibration is one queue over all lanes of a mixed pass, not one block per lane, and the largest limits start first. The first step runs every cell that has no peak at its first limit (`--calibration-first-gb` where the lane has it, else its cap); the second step runs again, at the cap, the cells that reached 95 percent of the first limit or failed at it. A served cell is charged for its client and its server container in every lane. Each run's peak is written to `peaks.json` as the run ends, so an interrupted calibration keeps what it measured and a restart calibrates only the cells that still have no peak. The wall time and load of a calibration run are kept in its row and `plan` reads them for the cells that have no solo run: the balance, the choice of the A/A control (the shortest wall time) and the classes then use measured figures, not the one-hour default. Calibration rows are never data (mode `calibration`): no analysis reads them.
+
+A restart does not repeat a finished run: the queue skips the first `have` jobs of each cell, and a complete cell starts nothing. A run over its limit, a run out of memory at the full cap and a wrong answer in the lifecycle lane are finished runs and count.
+
+Every row carries the commit of the harness (`harness_commit`), the engine version (`engine_version`) and, for a served engine, its image (`image`, a digest). A resume refuses rows of another harness commit, and an analysis refuses rows that mix harness commits, or versions or images of one engine. The message says to start under a new `--run-name` or to remove the rows of the other build.
+
+No engine setting changes. An engine that states the smallest memory it can start with raises its own limits only (`driver.memory_floor_mb`).

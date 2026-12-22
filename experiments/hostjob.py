@@ -7,7 +7,34 @@ JOB_LABEL. Empty when HUMEMOPS_JOB is not set (a run by hand, a test), so nothin
 
 import os
 
-JOB_LABEL = ("--label", f"humemops.job={os.environ['HUMEMOPS_JOB']}") if os.environ.get("HUMEMOPS_JOB") else ()
+HELPER_CPUS_ENV = "MMDB_HELPER_CPUS"  # set by the driver for the child of a pinned cell: its cpu list
+
+
+def cores_of(cpus):
+    """How many cores a cpu list names: "0-1" is 2, "0-3,8" is 5, "14,15" is 2. A cell's CPU quota (`CPUQuota=`, `docker --cpus`) is this
+    number of cores, the one signal every engine reads the same way (cgroup quota), next to the pin that places the cell."""
+    n = 0
+    for part in str(cpus).split(","):
+        a, _, z = part.strip().partition("-")
+        if a:
+            n += int(z) - int(a) + 1 if z else 1
+    return max(1, n)
+
+
+def cell_pin():
+    """`docker run` arguments that put a container on the cell's own cpus with the cell's quota (empty outside a pinned cell). The helper containers of the
+    harness (the copy of a volume, the page-cache drop, a `chown`) run under the Docker daemon, which no `taskset` reaches: without these they ran on any
+    core and the load they made outside the cell's cpus could void the cell as foreign load (#878). An engine's own `--cpuset-cpus` and `--cpus` come
+    later in its argv and win (the last of a repeated flag counts), and they name the same cpus."""
+    cpus = os.environ.get(HELPER_CPUS_ENV)
+    return ("--cpuset-cpus", cpus, "--cpus", str(cores_of(cpus))) if cpus else ()
+
+
+# What every `docker run` of the harness adds: the job label (a container the Worker counts as the job's own) and the cell's pin. Both are read when this module is imported, so a child
+# started with the environment of its cell has them from its first container on.
+JOB_LABEL = (
+    ("--label", f"humemops.job={os.environ['HUMEMOPS_JOB']}") if os.environ.get("HUMEMOPS_JOB") else ()
+) + cell_pin()
 
 
 def cell_cores():
@@ -33,17 +60,6 @@ def emit_with_cell_fields(emit, cpus):
         return emit(row, *a, **k)
 
     return wrapped
-
-
-def cores_of(cpus):
-    """How many cores a cpu list names: "0-1" is 2, "0-3,8" is 5, "14,15" is 2. A cell's CPU quota (`CPUQuota=`, `docker --cpus`) is this
-    number of cores, the one signal every engine reads the same way (cgroup quota), next to the pin that places the cell."""
-    n = 0
-    for part in str(cpus).split(","):
-        a, _, z = part.strip().partition("-")
-        if a:
-            n += int(z) - int(a) + 1 if z else 1
-    return max(1, n)
 
 
 def job_unit():

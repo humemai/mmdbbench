@@ -264,7 +264,7 @@ class Meter:
         self.cids, self.names, self.lock = [], {}, threading.Lock()
         self.owned = self.file = None
         self.samples, self.cost_s = 0, 0.0
-        self.marks, self._stop, self._t = {}, threading.Event(), None
+        self._open, self.acc, self._stop, self._t = None, [0.0, 0.0, 0.0, 0], threading.Event(), None
 
     def add_container(self, cid):
         with self.lock:
@@ -345,21 +345,34 @@ class Meter:
         return self
 
     def _cpu_now(self):
+        """(client CPU s, server CPU s) now. The client is read from `cpu.stat` of its scope when it has one (it counts every thread and every child process, alive or not, as they run);
+        without a scope it is `getrusage` of this process and the children it has waited for."""
         srv = sum((_cpu_usec(_read(d + "/cpu.stat")) or 0) for d in self._dirs()) / 1e6
-        return cpu_self_s(), srv
+        u = _cpu_usec(_read(self.client_dir + "/cpu.stat")) if self.client_dir else None
+        return (u / 1e6 if u is not None else cpu_self_s()), srv
 
-    def mark(self, name):
-        """Snapshot the CPU clocks at the edge of the timed window ("start" or "end"); two file reads, called outside the timed operations."""
-        self.marks[name] = (time.perf_counter(),) + self._cpu_now()
+    def mark(self, name, ops=0):
+        """Mark the start or the end of one timed part (two file reads, called outside the clock). Pairs accumulate: a lane with several timed parts marks each, and the figures are the sums.
+        `ops` on an end mark is the number of operations the part timed."""
+        if name == "start":
+            self._open = (time.perf_counter(),) + self._cpu_now()
+        elif self._open:
+            a, b = self._open, (time.perf_counter(),) + self._cpu_now()
+            self._open = None
+            self.acc = [x + y for x, y in zip(self.acc, (b[0] - a[0], b[1] - a[1], b[2] - a[2], ops))]
 
-    def cpu_fields(self, ops=None):
-        a, b = self.marks.get("start"), self.marks.get("end")
-        if not a or not b:
+    def cpu_fields(self):
+        wall, cl, sv, ops = self.acc
+        if wall <= 0:
             return {}
-        wall, cl, sv = b[0] - a[0], b[1] - a[1], b[2] - a[2]
-        out = {"cpu_window_client_s": cl, "cpu_window_server_s": sv, "cpu_window_s": cl + sv}
-        if wall > 0:
-            out["cores_used"] = (cl + sv) / wall
+        out = {
+            "cpu_window_client_s": cl,
+            "cpu_window_server_s": sv,
+            "cpu_window_s": cl + sv,
+            "cpu_window_wall_s": wall,
+            "cores_used": (cl + sv) / wall,
+            "cpu_source": "cgroup" if self.client_dir else "rusage",
+        }
         if ops:
             out["cpu_ms_per_op"] = 1000 * (cl + sv) / ops
         return out
@@ -388,7 +401,23 @@ def start_meter(**kw):
     return METER
 
 
-def window_mark(name):
-    """Mark the start or end of the timed window on the cell's meter; nothing when there is none."""
+def window_mark(name, ops=0):
+    """Mark the start or the end of a timed part on the cell's meter, right outside the loop whose wall time is the reported metric; nothing when there is no meter. `ops`: on an end
+    mark, the operations the part timed."""
     if METER is not None:
-        METER.mark(name)
+        METER.mark(name, ops)
+
+
+_COUNTING = False
+
+
+def count_calls():
+    """From now on `call_mark` marks: a lane calls this after its cold pass, so that only the timed executions are in the CPU figure."""
+    global _COUNTING
+    _COUNTING = True
+
+
+def call_mark(name):
+    """`window_mark` for one timed call of a lane's `one()` helper, placed inside its watchdog and outside its clock; one operation per end mark. Nothing before `count_calls()`."""
+    if _COUNTING:
+        window_mark(name, 1 if name == "end" else 0)

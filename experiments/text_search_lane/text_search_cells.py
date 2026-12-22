@@ -34,6 +34,7 @@ if EXP not in sys.path:
     sys.path.insert(0, EXP)
 import bounded_class as bc  # noqa: E402
 import hostjob  # noqa: E402
+import memory_peak  # noqa: E402
 
 HARNESS = "text_search_lane/1"
 LANE_QUERY, LANE_LOAD, LANE_WRITE = "text_search_query", "text_search_load", "text_search_write"
@@ -371,9 +372,12 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
 
     def one(b):
         with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
+            memory_peak.call_mark("start")
             t0 = time.perf_counter()
             r = call_form(eng, form, b)
-            return r, time.perf_counter() - t0
+            dt = time.perf_counter() - t0
+            memory_peak.call_mark("end")
+            return r, dt
 
     prepare = getattr(eng, "before_timed", None)
     if prepare:
@@ -388,6 +392,7 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
         r, dt = one(b)
         cold.append(dt)
         cold_res.append(r)
+    memory_peak.count_calls()  # the cold pass is over: the timed executions are the CPU figure
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
     times, last, earlier = (
         [],
@@ -539,6 +544,7 @@ def run_insert(eng, cell, form, ds, row, on_cap, cap_s=core.CAP_S):
     for x in warm:
         fn(x)
     lat = []
+    memory_peak.window_mark("start")
     t_all = time.perf_counter()
     for x in timed:
         with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
@@ -546,6 +552,7 @@ def run_insert(eng, cell, form, ds, row, on_cap, cap_s=core.CAP_S):
             fn(x)
             lat.append((time.perf_counter() - t0) * 1000)
     wall = time.perf_counter() - t_all
+    memory_peak.window_mark("end", len(timed))
     flat = [d for x in warm + timed for d in (x if cls == INSERT_BATCH else [x])]
     missing = visible(eng, flat)
     n_after = eng.count()

@@ -29,6 +29,7 @@ import graph_data as data  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
 import hostjob  # noqa: E402
+import memory_peak  # noqa: E402
 
 HARNESS = "graph_lanes/1"
 LANE_OLTP, LANE_OLAP = "graph_oltp", "graph_olap"
@@ -182,9 +183,11 @@ def run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP
     def one(b, e, first=False):
         nonlocal all_ok, first_ok
         with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
+            memory_peak.call_mark("start")
             t0 = clock()
             r = call(eng, form, q, b)
             dt = clock() - t0
+            memory_peak.call_mark("end")
         ok = data.equal(r, e)
         all_ok &= ok
         if first:
@@ -201,6 +204,7 @@ def run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP
         if spent >= WARM_BUDGET_S:
             break
     times, rows_n, spent = [], [], 0.0
+    memory_peak.count_calls()  # the warm-up is over: the timed executions are the CPU figure
     for i, (b, e) in enumerate(zip(binds[n_warm:], exp[n_warm:])):
         dt, n = one(b, e, first=(n_warm == 0 and i == 0))
         if cold_s is None:
@@ -245,15 +249,19 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
 
     def one(b):
         with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
+            memory_peak.call_mark("start")
             t0 = time.perf_counter()
             r = call(eng, form, q, b)
-            return r, time.perf_counter() - t0
+            dt = time.perf_counter() - t0
+            memory_peak.call_mark("end")
+            return r, dt
 
     cold, ok_cold = [], True
     for b, e in zip(binds, exp):
         r, dt = one(b)
         cold.append(dt)
         ok_cold &= data.equal(r, e)
+    memory_peak.count_calls()  # the cold pass is over: the timed executions are the CPU figure
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
     times, ok_all, rows_n = [], bool(ok_cold), []
     for _ in range(reps):

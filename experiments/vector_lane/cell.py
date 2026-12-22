@@ -454,8 +454,8 @@ def run_cell(
         t0 = time.perf_counter()
         ids, secs = run_search_pass(engine, ds.queries)
         wall = time.perf_counter() - t0
-        memory_peak.window_mark("end")
-        row.update(meter.cpu_fields(len(ds.queries)))
+        memory_peak.window_mark("end", len(ds.queries))
+        row.update(meter.cpu_fields())
         rec, _ = scoring.recall_by_score(spec.score_metric, ds.base, ds.queries, ids, ds.gt_scores, spec.tol)
         row["answers_sha256"] = answers_sha256(ids)
         row.update(scoring.latency_summary(secs))

@@ -28,6 +28,7 @@ import time_series_data as data  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
 import hostjob  # noqa: E402
+import memory_peak  # noqa: E402
 
 HARNESS = "time_series_lane/1"
 LANE_QUERY, LANE_INGEST = "time_series_query", "time_series_load"
@@ -155,9 +156,12 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
 
     def one(b):
         with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
+            memory_peak.call_mark("start")
             t0 = time.perf_counter()
             r = call(eng, form, q, b)
-            return r, time.perf_counter() - t0
+            dt = time.perf_counter() - t0
+            memory_peak.call_mark("end")
+            return r, dt
 
     def ok(r, e):
         return data.equal(r, e, spec["compare"], spec["key"])
@@ -167,6 +171,7 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
         r, dt = one(b)
         cold.append(dt)
         ok_cold &= ok(r, e)
+    memory_peak.count_calls()  # the cold pass is over: the timed executions are the CPU figure
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
     times, ok_last, rows_n = [], True, []
     for _ in range(reps):

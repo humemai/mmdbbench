@@ -131,8 +131,8 @@ def test_cpu_window_is_client_plus_server_over_the_marks(tmp_path):
     end = time.perf_counter() + 0.2
     while time.perf_counter() < end:  # the client burns about 0.2 s of CPU
         pass
-    m.mark("end")
-    f = m.cpu_fields(ops=100)
+    m.mark("end", 100)
+    f = m.cpu_fields()
     assert f["cpu_window_server_s"] == pytest.approx(2.5)
     assert 0.15 < f["cpu_window_client_s"] < 0.5
     assert f["cpu_ms_per_op"] == pytest.approx(1000 * f["cpu_window_s"] / 100)
@@ -206,20 +206,74 @@ def test_a_container_that_holds_memory_is_owned_and_its_reads_are_file():
         subprocess.run(["docker", "rm", "-f", name], capture_output=True)
 
 
-def test_a_lane_that_writes_its_own_row_back_does_not_restart_the_window(tmp_path):
+def _burn(seconds):
+    end = time.perf_counter() + seconds
+    while time.perf_counter() < end:
+        pass
+
+
+class _FakeEngine:
+    """Point reads cost nothing; the aggregates of `state()` (before and after the timed loop) burn 0.15 s of CPU each, like a scan of a big table."""
+
+    ph = "?"
+
+    def fetch(self, sql, params=()):
+        if "WHERE o_orderkey" in sql:
+            return [(1,)]
+        _burn(0.15)
+        return [(1.0, 1.0, 1.0)]
+
+
+def test_run_oltp_counts_only_the_timed_loop_not_the_state_scans_around_it():
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), "table_lanes"))
     import table_cells as tc
 
     m = mp.start_meter()
     try:
-        r = tc.MarkedRow({})
-        r["exec_t0"] = time.time()
-        end = time.perf_counter() + 0.1
-        while time.perf_counter() < end:
-            pass
-        r.update(r)  # run_oltp returns its row and the caller updates the row with it
-        r["exec_t1"] = time.time()
-        assert m.cpu_fields(10)["cpu_window_s"] > 0.05
+        row = tc.run_oltp(_FakeEngine(), {"workload": "point_read"}, {"point_read": ([1, 2], list(range(3, 203)))}, {})
+        f = m.cpu_fields()
+        assert row["ops"] == 200
+        assert f["cpu_window_s"] < 0.05  # the 0.3 s of the two scans is before and after the marks
+        assert f["cpu_ms_per_op"] < 0.25
+        assert f["cpu_window_wall_s"] < 0.1
     finally:
         m.stop()
         mp.METER = None
+
+
+def test_pairs_of_marks_add_up_and_a_lane_without_marks_has_no_figure():
+    m = mp.Meter()
+    m.client_dir = None
+    assert m.cpu_fields() == {}
+    for _ in range(3):
+        m.mark("start")
+        _burn(0.05)
+        m.mark("end", 10)
+        _burn(0.05)  # between the parts: not counted
+    f = m.cpu_fields()
+    assert 0.12 < f["cpu_window_s"] < 0.25
+    assert f["cpu_window_wall_s"] < 0.25
+    assert f["cpu_ms_per_op"] == pytest.approx(1000 * f["cpu_window_s"] / 30)
+    assert f["cpu_source"] == "rusage"
+
+
+def test_client_cpu_comes_from_the_scope_when_it_has_one_so_child_processes_count(tmp_path):
+    proc = tmp_path / "proc" / "self"
+    proc.mkdir(parents=True)
+    (proc / "cgroup").write_text("0::/user.slice/run-1.scope\n")
+    scope = _fake_cg(tmp_path, "user.slice/run-1.scope", 1, 0, 0, usec=1_000_000, mx="1073741824")
+    m = mp.Meter(proc_root=str(tmp_path / "proc"), cgroup_root=str(tmp_path / "cg"))
+    assert m.client_dir
+    m.mark("start")
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(0.3)"]
+    )  # a live child: getrusage cannot see it until it is waited for
+    (scope / "cpu.stat").write_text(
+        "usage_usec 3000000\n"
+    )  # the scope counted 2 s of CPU in the window, the child's included
+    m.mark("end", 4)
+    child.wait()
+    f = m.cpu_fields()
+    assert f["cpu_source"] == "cgroup"
+    assert f["cpu_window_client_s"] == pytest.approx(2.0)
+    assert f["cpu_ms_per_op"] == pytest.approx(500.0)

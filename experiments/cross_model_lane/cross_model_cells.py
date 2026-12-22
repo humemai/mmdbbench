@@ -36,6 +36,7 @@ import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
 import cross_model_effort as ceff  # noqa: E402
 import hostjob  # noqa: E402
+import memory_peak  # noqa: E402
 
 HARNESS = "cross_model_lane/1"
 LANE_READ, LANE_WRITE = "cross_model_read", "cross_model_write"
@@ -273,9 +274,12 @@ def run_reads(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S, 
 
     def one(b):
         with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
+            memory_peak.call_mark("start")
             t0 = time.perf_counter()
             r = call(eng, method, b)
-            return r, time.perf_counter() - t0
+            dt = time.perf_counter() - t0
+            memory_peak.call_mark("end")
+            return r, dt
 
     cold, ok_cold, recalls = [], True, []
     pass_recalls = []  # the recall of every binding in each pass (the cold pass first): each binding counts once per pass
@@ -288,6 +292,7 @@ def run_reads(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S, 
         if not ok:
             row.setdefault("answer_note", note)
     pass_recalls.append(recalls)
+    memory_peak.count_calls()  # the cold pass is over: the timed executions are the CPU figure
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
     times, ok_last, rows_n = [], True, []
     for _ in range(reps):
@@ -331,6 +336,7 @@ def run_writes(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S)
     times, results, committed, rolled_back, errors = [], [], 0, 0, 0
     for b in params[op]:
         with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
+            memory_peak.window_mark("start")
             t0 = time.perf_counter()
             try:
                 r = call(eng, method, b)
@@ -340,6 +346,7 @@ def run_writes(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S)
                 row.setdefault("error", f"{type(e).__name__}: {e}"[:300])
                 r = None
             dt = time.perf_counter() - t0
+            memory_peak.window_mark("end", 1)
         if r is not None:
             times.append(dt * 1000)
             results.append(r)

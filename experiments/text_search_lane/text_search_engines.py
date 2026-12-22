@@ -262,7 +262,8 @@ class TextMixin:
 
     def has_vectors(self):
         """Whether the adapter has a vector top-k at all (the class of an engine without one is `cannot express`; a store without built vectors is `not run`)."""
-        return type(self).vector_top is not TextMixin.vector_top
+        cls = type(self)
+        return cls.attach_vectors is not TextMixin.attach_vectors and cls.vector_top is not TextMixin.vector_top
 
     def reopen_vectors(self):
         """What an engine must do to its fresh connection before it searches a store whose vector index the load built (SQLite `vec1`: load the extension)."""

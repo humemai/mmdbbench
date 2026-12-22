@@ -457,10 +457,13 @@ def engine_steps(lane, backend):
         out = []
         for cfg in ("aligned", "vendor"):
             for ds in ("nq", "cohere"):
-                out += [
-                    (st, ["--config", cfg, "--dataset", ds])
-                    for st in (("load", "qualify", "capabilities") if ds == "nq" else ("load", "qualify"))
-                ]
+                args = ["--config", cfg, "--dataset", ds]
+                out.append(("load", args))
+                if ds == "nq":  # the hybrid class (T08) has a store of its own, built by a load of its own
+                    out.append(("load", [*args, "--vectors"]))
+                out.append(("qualify", args))
+                if ds == "nq":
+                    out.append(("capabilities", args))
         return out + [("readback", ["--config", "aligned", "--dataset", "nq"])]
     return [(st, []) for st in ("load", "integrity", "qualify")] + readback_steps(lane, backend)
 

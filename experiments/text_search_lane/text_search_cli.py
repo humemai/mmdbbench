@@ -248,6 +248,9 @@ def _load_body(a):
     if vec and not (ds.get("vectors") and "T08" in ds["classes"]):
         print(f"{a.dataset}: no vectors in the data root, no hybrid store to build: T08 stays `not run`")
         return 0
+    if vec and not eng.has_vectors():
+        print(f"{a.backend}: this adapter has no vector index, no hybrid store to build: T08 is `cannot express`")
+        return 0
     info = eng.load(a.data_root, store, vectors=ds.get("vectors") if vec else None)
     want = params["datasets"][a.dataset]["digest"]
     info["digest_ok"] = info["digest"] == want["digest"] and info["digest_rows"] == want["rows"]

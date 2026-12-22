@@ -628,6 +628,9 @@ def attach_vectors(eng, ds, store):
     the search effort are part of the store and are never built, loaded into the engine or chosen here. Without the vectors (no converted files in the data root, or a store
     loaded without them) the cell is `not run` with the reason, never `cannot express`."""
     if not eng.has_vectors():
+        eng.vector_top(
+            [0.0] * 8, 1
+        )  # an adapter that knows why its engine has no vector search says it here (`NotImplementedError` with its reason)
         raise NotImplementedError(
             "this adapter has no vector index: the engine's documented language has no vector top-k here"
         )

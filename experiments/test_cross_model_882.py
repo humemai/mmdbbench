@@ -161,7 +161,10 @@ def test_ladybugdb_cm02_projects_the_graph_and_searches_it():
     import cross_model_ladybug as lb
 
     src = inspect.getsource(lb.CmLadybug.cm02)
-    assert "PROJECT_GRAPH" in src and "QUERY_VECTOR_INDEX('cm02pg'" in src and "DROP_PROJECTED_GRAPH" in src
+    assert "PROJECT_GRAPH" in src and "QUERY_VECTOR_INDEX('{name}'" in src and "DROP_PROJECTED_GRAPH" in src
+    assert (
+        "self.pg_count" in src
+    )  # a name of its own for every projection (LadybugDB keeps the filter of the first one of a name)
     assert "CM02" in lb.CmLadybug.EFFORT_OPS and lb.CmLadybug.CM02_EXACT == "cm02_exact"
 
 

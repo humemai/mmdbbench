@@ -257,20 +257,24 @@ class CmLadybug(EffortMixin, tl.Engine):
 
     def cm02(self, b):
         """The documented filtered search (https://docs.ladybugdb.com/extensions/vector/): `PROJECT_GRAPH` with the year condition on `Doc`, `QUERY_VECTOR_INDEX` on the
-        projected graph with the index name and `efs`, then the projection is dropped. The projection is part of the statement, so it is in the time."""
+        projected graph with the index name and `efs`, then the projection is dropped. The projection is part of the statement, so it is in the time. Every call projects under a
+        name of its own: LadybugDB 0.23.1 keeps the filter of the first projection of a name after `DROP_PROJECTED_GRAPH` and a new `PROJECT_GRAPH` of that name (the recall of
+        the first version of this form stood at 0.43 on every rung of the ladder because of it; the smallest script is in the pull request)."""
         y0, y1 = int(b["year"][0]), int(b["year"][1])
-        self.rows(f"CALL PROJECT_GRAPH('cm02pg', {{'Doc': 'n.year >= {y0} AND n.year <= {y1}'}}, [])")
+        self.pg_count = getattr(self, "pg_count", 0) + 1
+        name = f"cm02pg{os.getpid()}x{self.pg_count}"
+        self.rows(f"CALL PROJECT_GRAPH('{name}', {{'Doc': 'n.year >= {y0} AND n.year <= {y1}'}}, [])")
         try:
             rows = [
                 list(r)
                 for r in self.rows(
-                    f"CALL QUERY_VECTOR_INDEX('cm02pg', 'ix', $q, 10, efs := {self.effort if self.effort is not None else EF}) "
+                    f"CALL QUERY_VECTOR_INDEX('{name}', 'ix', $q, 10, efs := {self.effort if self.effort is not None else EF}) "
                     f"WITH node AS d, distance RETURN {FIELDS} ORDER BY distance, d.cid",
                     self.qv(b),
                 )
             ]
         finally:
-            self.rows("CALL DROP_PROJECTED_GRAPH('cm02pg')")
+            self.rows(f"CALL DROP_PROJECTED_GRAPH('{name}')")
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def cm02_exact(self, b):

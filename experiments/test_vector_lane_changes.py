@@ -212,3 +212,10 @@ def test_a_failure_is_the_second_rows_outcome(tmp_path, monkeypatch):
 def test_every_arm_of_the_lane_has_a_documented_write_form():
     assert set(changes.FORMS) == set(engines.SCHEDULED)
     assert all("https://" in c.__doc__ for c in changes.FORMS.values())
+
+
+def test_the_time_cap_ends_the_list_and_the_row_says_how_many_ran(tmp_path, monkeypatch):
+    monkeypatch.setattr(changes, "SMOKE_CAP_S", 0)
+    _, second = run(tmp_path, monkeypatch)
+    assert second["error"] is None, second["error"]
+    assert second["ops_run"] == 0 and second["stopped_by"] == "the time cap" and second["recall10"] is None

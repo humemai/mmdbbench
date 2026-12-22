@@ -223,8 +223,13 @@ def write_classes(backend):
     return [w for w in WRITE if w not in CHANGES or backend in CHANGE_BACKENDS]
 
 
-# The one search that also runs with eight clients (mmdbbench#898): a single term, top 10, on the aligned configuration.
-CLIENT_CLASS = "T01"
+# The one search that also runs with eight clients (mmdbbench#898), top 10, on the aligned configuration: the first of these that the dataset has. The BEIR sets (NQ,
+# the set of the small pass) have no single-term class, so their short search is T02, a judged question as the OR of its words; the Cohere set takes T01, one term.
+CLIENT_CLASSES = ("T01", "T02")
+
+
+def client_class(classes):
+    return next((c for c in CLIENT_CLASSES if c in classes), None)
 
 
 def cell_list(backends, scale, configs=data.CONFIGS):
@@ -242,8 +247,9 @@ def cell_list(backends, scale, configs=data.CONFIGS):
                         "durability_class": "-",
                     }
                 )
-            if cfg == data.CONFIGS[0] and CLIENT_CLASS in classes:
-                out.append({**next(x for x in reversed(out) if x["workload"] == workload_name(CLIENT_CLASS, cfg))})
+            if cfg == data.CONFIGS[0] and client_class(classes):
+                one = workload_name(client_class(classes), cfg)
+                out.append({**next(x for x in reversed(out) if x["workload"] == one)})
                 out[-1]["workload"] += client_runner.SUFFIX
             out.append(
                 {
@@ -510,6 +516,9 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
 def run_query_clients(eng, cls, config, form, ds, binds, exp, row, on_cap=None):
     """The same bindings with eight clients at the same time: each client warms on its share and goes round it for the run time. Every distinct answer is checked
     against the expected sets after the clock."""
+    prepare = getattr(eng, "before_timed", None)
+    if prepare:
+        prepare(binds)  # untimed, and before the clients take their state from this engine
     mode, opener = client_runner.form_opener(eng, "text_search_engines", form, cls, False)
     args = [(b,) for b in binds]
     try:
@@ -524,9 +533,9 @@ def run_query_clients(eng, cls, config, form, ds, binds, exp, row, on_cap=None):
         if last[i] is None:
             last[i] = r
         else:
-            bad += check_results(config, [binds[i]], [r], [exp[i]])
+            bad += check_results(config, [binds[i]], [r], exp[i : i + 1])
     for i, r in many["warm_answers"]:  # the cold answers of the clients are answers too
-        bad += check_results(config, [binds[i]], [r], [exp[i]])
+        bad += check_results(config, [binds[i]], [r], exp[i : i + 1])
     ok, note, extra = check_sets(eng, cls, config, binds, last, exp, ds["profile_params"]["sample"])
     if ok and bad:
         ok, note = False, "; ".join(bad[:3])

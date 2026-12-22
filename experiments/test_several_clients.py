@@ -10,6 +10,7 @@ for d in ("", "table_lanes", "document_lanes", "text_search_lane"):
 import pytest  # noqa: E402
 
 import client_runner as cr  # noqa: E402
+import text_search_data as data  # noqa: E402
 
 
 class Echo:
@@ -180,6 +181,9 @@ def test_the_text_lane_has_one_search():
     got = [c["workload"] for c in tsc.cell_list(["sqlite"], scale)]
     assert [w for w in got if w.endswith(cr.SUFFIX)] == ["T01.aligned.8clients"]
     assert tsc.split_workload("T01.aligned.8clients") == ("T01", "aligned")
+    nq = data.DATASETS["nq"]["scale"]  # the set of the small pass has no T01: the cell must still be there
+    got = [c["workload"] for c in tsc.cell_list(["sqlite"], nq)]
+    assert [w for w in got if w.endswith(cr.SUFFIX)] == ["T02.aligned.8clients"]
 
 
 def test_a_mixed_pass_splits_into_the_one_client_cells_and_the_8_client_cells():

@@ -4,14 +4,14 @@ HumemDB's wheel bundles its own SQLite (`humemdb.sqlite_version`). The stock `sq
 
 Moving to a later HumemDB means changing `VERSION` here to the SQLite that release carries and nothing else; `test_sqlite_pin.py` fails when the two differ, when the installed `sqlean.py` is not this version, and when the compile options differ in a way that is not listed in `COMPILE_OPTION_DIFFERENCES`.
 
-    uv run --no-project --with sqlean.py==3.54.1.0 --with humemdb==0.4.1 python -I experiments/sqlite_pin.py   # print both builds' version and compile options
+    uv run --no-project --with sqlean.py==3.54.1.0 --with humemdb==0.5.0 python -I experiments/sqlite_pin.py   # print both builds' version and compile options
 """
 
-VERSION = "3.54.1"  # the SQLite inside humemdb 0.4.1 (`humemdb.sqlite_version`)
+VERSION = "3.54.1"  # the SQLite inside humemdb 0.5.0 (`humemdb.sqlite_version`)
 PACKAGE_VERSION = f"{VERSION}.0"  # sqlean.py names the SQLite it is built against, then its own build number
 REQUIREMENT = f"sqlean.py=={PACKAGE_VERSION}"
 
-# `PRAGMA compile_options` of the two builds, read 2026-12-18 on sqlean.py 3.54.1.0 and humemdb 0.4.0 and 0.4.1 (Linux x86_64, CPython 3.12). Options present in only one of them,
+# `PRAGMA compile_options` of the two builds, read 2026-12-18 on sqlean.py 3.54.1.0 and humemdb 0.4.0 and 0.4.1, and again 2026-12-22 on 0.5.0 with the same sets (Linux x86_64, CPython 3.12). Options present in only one of them,
 # with what each means for the SQLite rows. The test compares the real sets against this list, so a new build that differs elsewhere is noticed.
 COMPILE_OPTION_DIFFERENCES = {
     "sqlean_only": {

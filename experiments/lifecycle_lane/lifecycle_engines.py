@@ -690,7 +690,7 @@ class SQLiteLife(LifeEngine):
 class HumemDBLife(SQLiteLife):
     """HumemDB through `humemdb.connect(path, durability=...)`: the SQLite class's tables, indexes and statements on HumemDB's own bundled SQLite (humemai/mmdbbench#788). The class is the
     `durability` argument (`relaxed` is WAL with `synchronous=NORMAL`, `strict` is `synchronous=FULL`), set on every connection, so after a kill the reopen sets it again, and read back with `PRAGMA`.
-    The library refuses `BEGIN`, `COMMIT` and `ROLLBACK` in SQL text: a write transaction is `with conn.transaction():`, which commits when the block ends and rolls back when it raises.
+    A write transaction is `with conn.transaction():`, which commits when the block ends and rolls back when it raises.
     Only the published release runs (`humemdb_pin.VERSION`, one for every lane)."""
 
     name = "humemdb"

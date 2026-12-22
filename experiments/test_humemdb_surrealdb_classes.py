@@ -33,9 +33,9 @@ from vector_lane import engines as ve  # noqa: E402
 
 
 def test_the_humemdb_classes_are_registered_with_the_release_pin_and_an_own_job():
-    assert de.ENGINES["humemdb"].EXTRA_DEPS == ["humemdb==0.4.1"] and "humemdb" not in de.STUBS
-    assert te.ENGINES["humemdb"].EXTRA_DEPS == ["humemdb==0.4.1"] and te.ENGINES["humemdb"].DESIGN_ROW == "humemdb"
-    assert le.ENGINES["humemdb"].EXTRA_DEPS == ["humemdb==0.4.1"] and le.classes_of("humemdb") == ("bounded", "strict")
+    assert de.ENGINES["humemdb"].EXTRA_DEPS == ["humemdb==0.5.0"] and "humemdb" not in de.STUBS
+    assert te.ENGINES["humemdb"].EXTRA_DEPS == ["humemdb==0.5.0"] and te.ENGINES["humemdb"].DESIGN_ROW == "humemdb"
+    assert le.ENGINES["humemdb"].EXTRA_DEPS == ["humemdb==0.5.0"] and le.classes_of("humemdb") == ("bounded", "strict")
     for lane in ("document", "time_series", "lifecycle"):
         assert "humemdb" in ci.served_engines(lane)[0], lane
 

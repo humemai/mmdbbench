@@ -724,7 +724,7 @@ class KVHumemDB(KVMixin, tl.Engine):
     EXTRA_DEPS = [humemdb_pin.REQUIREMENT]
     FILE = "usertable.humemdb"
     TABLE_DDL = KVMixin.TABLE_DDL + " WITHOUT ROWID"
-    INGEST_PATH = "`executemany` in batches of 5,000, one transaction each (no bulk loader in the library), `durability` of the class set explicitly"
+    INGEST_PATH = "`executemany` in batches of 5,000, one transaction each (`import_file` not used), `durability` of the class set explicitly"
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
         kd.init_engine(self, cpus, mem_gb, durability)
@@ -757,7 +757,7 @@ class KVHumemDB(KVMixin, tl.Engine):
             batch.append((k, *v))
             n += 1
             if len(batch) >= BULK_BATCH:
-                cx.executemany(sql, batch)  # one transaction per call (the library refuses a BEGIN statement)
+                cx.executemany(sql, batch)  # one transaction per call
                 batch = []
         if batch:
             cx.executemany(sql, batch)

@@ -16,7 +16,7 @@ CM_RUN=${CM_RUN:?CM_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
 BACKENDS=${CM_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb_server,humemdb,postgresql,composed_qdrant_neo4j_sqlite}
 REAL=${CM_REAL:-sqlite}
-cli() { uv run --no-project --with humemdb==0.4.1 --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with python-arango==8.3.8 --with ladybug==0.24.0 --with neo4j==6.4.1 --with 'psycopg[binary]==3.3.10' --with pyarrow==27.0.0 --with pymongo==4.20.3 --with requests==2.34.2 --with 'surrealdb[embedded]==3.0.0' --with qdrant-client==1.21.0 --with arcadedb-jvm==26.12.1.post1 --with numpy==2.5.5 python -I "$CLI" "$@"; }
+cli() { uv run --no-project --with humemdb==0.5.0 --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with python-arango==8.3.8 --with ladybug==0.24.0 --with neo4j==6.4.1 --with 'psycopg[binary]==3.3.10' --with pyarrow==27.0.0 --with pymongo==4.20.3 --with requests==2.34.2 --with 'surrealdb[embedded]==3.0.0' --with qdrant-client==1.21.0 --with arcadedb-jvm==26.12.1.post1 --with numpy==2.5.5 python -I "$CLI" "$@"; }
 COMMON=(--data-root "$CM_DATA" --work "$CM_WORK" --mem-gb "${CM_MEM_GB:-24}" --cpus "$CPUS")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$CM_RUN")
 mkdir -p "$CM_WORK"

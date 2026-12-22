@@ -137,7 +137,11 @@ jobs:
       fail-fast: false
       matrix:
         # 100 hosts (10 GB, 78 s) and 1,000 hosts (the large size, about 100 GB), each hashed as it streams
-        id: [tsbs-devops-s100, tsbs-devops-s1000]
+        include:
+          - id: tsbs-devops-s100
+            go: '1.27.4'
+          - id: tsbs-devops-s1000
+            go: '1.23.4'
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -149,17 +153,17 @@ jobs:
           sh "$installer"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      # The data page says go 1.23.4. The commit is read from the manifest, not typed here, so a changed pin is followed.
+      # The Go version is the one the data page names for the entry. The commit is read from the manifest, not typed here, so a changed pin is followed.
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.23.4'
+          go-version: ${{ matrix.go }}
           cache: false
 
       - name: Build the generators at the pinned commit
         run: |
           set -euo pipefail
-          commit="$(uv run --no-project python -c "import json,re; d=[x for x in json.load(open('datasets/manifest.json'))['datasets'] if x['id']=='tsbs-devops-s100'][0]; print(re.search(r'git checkout ([0-9a-f]{40})', ' '.join(d['generate'])).group(1))")"
+          commit="$(uv run --no-project python -c "import json,re; d=[x for x in json.load(open('datasets/manifest.json'))['datasets'] if x['id']=='${{ matrix.id }}'][0]; print(re.search(r'git checkout ([0-9a-f]{40})', ' '.join(d['generate'])).group(1))")"
           git clone --quiet https://github.com/timescale/tsbs.git "$RUNNER_TEMP/tsbs"
           git -C "$RUNNER_TEMP/tsbs" checkout --quiet "$commit"
           cd "$RUNNER_TEMP/tsbs"

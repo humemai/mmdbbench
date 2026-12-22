@@ -51,7 +51,7 @@ DATASETS = [
         "id": "caselaw-1536",
         "name": "Caselaw single-vector set, 1,536 dimensions (vector lane)",
         "private": ("vectors", "caselaw-1536/"),
-        "use": "vector lane, small size: the first 1,000,000 base rows, the 89,812 published queries and the published answers caselaw_gt_1M; lifecycle lane vectors",
+        "use": "vector lane, small size: the first 1,000,000 base rows, the 89,812 published queries and the published answers caselaw_gt_1M; the lifecycle lane does not read these vectors yet (it runs on a seeded synthetic stand-in)",
         "how": "download; the base file is a byte-range prefix of a 45 GB file",
     },
     {
@@ -88,20 +88,6 @@ DATASETS = [
         "private": ("ycsb-1m", "downloads/"),
         "use": "key-value lane, small size: 1,000,000 records; the timed design is workloads A, C, and E at 1 and 8 clients (amendment of 2026-12-18), and A to F at 1, 8, and 32 clients by option",
         "how": "download the release; YCSB generates its records at run time, so there are no data files and no seed",
-    },
-    {
-        "id": "tsbs-devops-s100",
-        "name": "TSBS devops, 100 hosts (time series lane)",
-        "private": ("tsbs-devops-s100", None),
-        "use": "time series lane, small size: three days at a 10 second interval, 23,328,000 points",
-        "how": "generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e (the repository has no tags); built with go 1.23.4",
-        "generate": [
-            "cd mmdb-data && git clone https://github.com/timescale/tsbs.git && cd tsbs && git checkout 8323e59c74027b108f4ad5ec5d3e498b0101a02e",
-            "go build ./cmd/tsbs_generate_data && go build ./cmd/tsbs_generate_queries",
-            "mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --seed=123 --scale=100 "
-            "--timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx "
-            "> ../tsbs-devops-s100/data/devops_influx_s100.lp",
-        ],
     },
 ]
 
@@ -207,30 +193,6 @@ def from_private(root):
                         )
                     )
             entry["licence"] = licence_of(m["files"])
-        elif src_dir == "tsbs-devops-s100":
-            m = load("tsbs-devops-s100/manifest.json")
-            for f in m["files"]:
-                if f["file"].startswith("data/"):
-                    files.append(
-                        file_entry(
-                            f, "%s/%s" % (d["id"], f["file"]), "generated", {"command": f["source"]}, rows=f.get("rows")
-                        )
-                    )
-                elif f["file"].startswith("queries/"):
-                    files.append(
-                        file_entry(
-                            f,
-                            "%s/%s" % (d["id"], f["file"]),
-                            "generated",
-                            {"command": f["source"]},
-                            rows=f.get("rows"),
-                            group="queries",
-                        )
-                    )
-            entry["licence"] = "MIT (TSBS code); the generated data is synthetic"
-            entry["note"] = (
-                "tsbs_generate_queries failed for three of the 45 combinations of query type and format (cratedb: cpu-max-all-1, cpu-max-all-8, high-cpu-all), so 42 query files exist"
-            )
         entry["files"] = files
         out.append(entry)
     # Entries added by hand from public sources (and the pending list) are not in the private manifests: keep them.

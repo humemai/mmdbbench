@@ -10,6 +10,8 @@ One published measurement is one row. A row says what ran, on what, and how it w
 | `workload` | the task within the lane |
 | `rep` | the repetition number |
 | `engine_version` | the exact engine version; container runs also record the image digest |
+| `harness_commit` | rows of the next run: the commit of the harness that wrote the row: the environment variable `MMDB_HARNESS_COMMIT` if it is set, else the checked-out commit of the harness's own folder, else `unknown` (a timed run is then refused) |
+| `image`, `container_image` | rows of the next run: the image, by digest, of a served engine (`container_image` in the vector lane). A resume or an analysis over rows of two harness commits, or of two versions or images of one engine, is refused |
 | `durability_class` | the durability class the run used, where the engine offers more than one |
 | `mem_cap` | the memory cap the run had |
 | `heap` | the heap setting the cell asked for (`ARCADEDB_HEAP`, for example `4g`) |

@@ -154,7 +154,7 @@ Every file below is at `mmdb-data/<path>`.
 #### Caselaw single-vector set, 1,536 dimensions (vector lane)
 
 - Size: small.
-- Used for: vector lane, small size: the first 1,000,000 base rows, the 89,812 published queries and the published answers caselaw_gt_1M; lifecycle lane vectors.
+- Used for: vector lane, small size: the first 1,000,000 base rows, the 89,812 published queries and the published answers caselaw_gt_1M; the lifecycle lane does not read these vectors yet (it runs on a seeded synthetic stand-in).
 - How: download; the base file is a byte-range prefix of a 45 GB file.
 - Licence: Source text (COLD Cases) CC0 1.0; embeddings and auxiliary files CDLA-Permissive-2.0 per big-ann caselaw_dataset.md.
 
@@ -242,31 +242,30 @@ DSS_PATH=../.. ./dbgen -v -f -s 1
 #### TSBS devops, 100 hosts (time series lane)
 
 - Size: small.
-- Used for: time series lane, small size: three days at a 10 second interval, 23,328,000 points.
-- How: generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e (the repository has no tags); built with go 1.23.4.
+- Used for: time series lane, small size: one day at a 10 second interval, 7,776,000 points (the set the next small pass adopts).
+- How: generated with timescale/tsbs commit c08b6b906f335312f48c3602dce16a21189daf32 (the repository has no tags); built with go 1.27.4.
 - Licence: MIT (TSBS code); the generated data is synthetic.
-- tsbs_generate_queries failed for three of the 45 combinations of query type and format (cratedb: cpu-max-all-1, cpu-max-all-8, high-cpu-all), so 42 query files exist.
+- the lane draws its own query bindings, so no TSBS query files are pinned at this size; the pass keeps the file compressed with `gzip -n -6` (gzip 1.14) as `devops_s100.lp.gz`, 329,444,847 bytes, SHA-256 `05cc874076cc0ecdd5f09bb4f5f5e4e62a0629fef327efb7cb6b6b46c82107f1`; recorded by `research/studies/data-tpc-tsbs-20261204`.
 
 | file | where | bytes | sha256 |
 |---|---|---|---|
-| `tsbs-devops-s100/data/devops_influx_s100.lp` | generated | 10,008,959,124 | `f76990c7f0acc0a71d5966acbe91f9e5fa56531a3e2d474c86dcb6183ba9f6d4` |
-| 42 `queries` files, one hash each in `datasets/small.sha256` | generated | 24,376,482 | see the manifest |
+| `tsbs-devops-s100/data/devops_influx_s100.lp` | generated | 3,322,640,087 | `6f1affc0fd6167d6a7f2cd0f8fe6468d923f671a305284342ee1ab935046961c` |
 
 Commands, run from the directory that holds `mmdb-data`:
 
 ```bash
-cd mmdb-data && git clone https://github.com/timescale/tsbs.git && cd tsbs && git checkout 8323e59c74027b108f4ad5ec5d3e498b0101a02e
-go build ./cmd/tsbs_generate_data && go build ./cmd/tsbs_generate_queries
-mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx > ../tsbs-devops-s100/data/devops_influx_s100.lp
+cd mmdb-data && git clone https://github.com/timescale/tsbs.git && cd tsbs && git checkout c08b6b906f335312f48c3602dce16a21189daf32
+go build ./cmd/tsbs_generate_data
+mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-02T00:00:00Z --log-interval=10s --format=influx > ../tsbs-devops-s100/data/devops_influx_s100.lp
 ```
 
 #### TSBS devops, 1,000 hosts (time series lane, large size)
 
 - Size: large.
 - Used for: time series lane, large size: three days at a 10 second interval for 1,000 hosts, 233,280,000 points (ten times the small size).
-- How: generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e, the same build as `tsbs-devops-s100` (go 1.23.4); only `--scale` changes. The data file is 100.4 GB: it is generated as a stream, hashed and never stored, as the weekly job does (7 minutes 48 seconds on a runner); to use it, pipe it into the loader of each engine.
+- How: generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e, built with go 1.23.4. The data file is 100.4 GB: it is generated as a stream, hashed and never stored, as the weekly job does (7 minutes 48 seconds on a runner); to use it, pipe it into the loader of each engine.
 - Licence: MIT (TSBS code); the generated data is synthetic.
-- chosen on 2026-12-07 (open point 6 of docs/next-design.md): 1,000 hosts, bounded by memory like every large size; same seed (123), period and interval as the small size, so the query shapes are those of the small size at ten times the series. The same three cratedb query types fail as at 100 hosts, so 42 query files exist.
+- chosen on 2026-12-07 (open point 6 of docs/next-design.md): 1,000 hosts, bounded by memory like every large size; same seed (123) and interval as the small size, over three days where the small size has one. tsbs_generate_queries failed for three of the 45 combinations of query type and format (cratedb: cpu-max-all-1, cpu-max-all-8, high-cpu-all), so 42 query files exist.
 
 | file | where | bytes | sha256 |
 |---|---|---|---|
@@ -427,7 +426,7 @@ DSS_PATH=../../updates ./dbgen -v -f -s 10 -U 150
 #### TPC-C data, 10 warehouses (table lanes)
 
 - Size: small.
-- Used for: table OLTP lane, small size: the initial database of TPC-C 5.11.0 for 10 warehouses (about 5.1 million rows).
+- Used for: no lane yet (the table lanes have no TPC-C transactions; their write cells run on the TPC-H tables); pinned for a later run, small size: the initial database of TPC-C 5.11.0 for 10 warehouses (about 5.1 million rows).
 - How: generated by our own seeded generator `experiments/table_lanes/tpcc_data.py`, written from the TPC-C specification (Clause 4.3.3.1 population, 4.3.2 random rules); ours, not TPC-certified, not BenchBase; seed 20261207, load constant C_LOAD = 207, every timestamp 2026-01-01 00:00:00; `check` verifies the twelve consistency conditions of Clause 3.3.2.
 - Licence: the TPC-C specification only; no TPC tool is used and nothing is downloaded; results on this data are not comparable to TPC Benchmark Results; the generated data is not re-hosted, the generator, the seed and the checksums are published.
 
@@ -446,7 +445,7 @@ DSS_PATH=../../updates ./dbgen -v -f -s 10 -U 150
 #### TPC-C data, 100 warehouses (table lanes, large size)
 
 - Size: large.
-- Used for: table OLTP lane, large size: the initial database of TPC-C 5.11.0 for 100 warehouses (49,991,310 rows).
+- Used for: no lane yet (the table lanes have no TPC-C transactions; their write cells run on the TPC-H tables); pinned for a later run, large size: the initial database of TPC-C 5.11.0 for 100 warehouses (49,991,310 rows).
 - How: generated by our own seeded generator `experiments/table_lanes/tpcc_data.py`, written from the TPC-C specification (Clause 4.3.3.1 population, 4.3.2 random rules); ours, not TPC-certified, not BenchBase; seed 20261207, load constant C_LOAD = 207, every timestamp 2026-01-01 00:00:00; `check` verifies the twelve consistency conditions of Clause 3.3.2.
 - Licence: the TPC-C specification only; no TPC tool is used and nothing is downloaded; results on this data are not comparable to TPC Benchmark Results; the generated data is not re-hosted, the generator, the seed and the checksums are published.
 - generated on the laptop in 15 minutes 46 seconds on one core and checked there (the twelve consistency conditions of Clause 3.3.2, `tpcc_data.py check --warehouses 100`, 3 minutes 14 seconds); the weekly job `tpcc` regenerates it on a runner and compares every file (about 9 minutes) and runs the conditions.
@@ -463,10 +462,10 @@ DSS_PATH=../../updates ./dbgen -v -f -s 10 -U 150
 | `tpcc-large/new_order.tbl` | generated | 9,018,000 | `ffb13075c211724e59fc4bf1bf1b31689e62bee926b3deda81e36f559da5086d` |
 | `tpcc-large/order_line.tbl` | generated | 2,033,819,013 | `d5843fd1f805e031ba11106a2a7960c516d39cb4a413a33d345979d09744a0d4` |
 
-#### Caselaw auxiliary files: attributes, filters, filtered answers (vector and lifecycle lanes)
+#### Caselaw auxiliary files: attributes, filters, filtered answers (cross-model lane)
 
 - Size: large.
-- Used for: vector lane filtered arms and lifecycle lane: the metadata of the 7,414,023 base vectors (case id, date, court), the query filters and the published filtered answers, and the low/medium/high match-rate sets.
+- Used for: cross-model lane: `caselaw_base_metadata.jsonl`, the case id, date, and court of the 7,414,023 base vectors; no lane reads the query filters, the published filtered answers, or the low/medium/high match-rate sets yet.
 - How: download from the Big-ANN host (the host sends no checksum; the SHA-256 and MD5 are ours).
 - Licence: Source text (COLD Cases) CC0 1.0; embeddings and auxiliary files CDLA-Permissive-2.0 per big-ann caselaw_dataset.md.
 
@@ -557,7 +556,7 @@ DSS_PATH=../../updates ./dbgen -v -f -s 10 -U 150
 | `caselaw-courtlistener-join/edges_3000000.u32` | generated | 29,155,464 | `ca61bb50883ff2715b116d737d4843dbe7558046934ecf91b4384dab15b56b9c` |
 | `caselaw-courtlistener-join/edges_7414023.u32` | generated | 177,719,352 | `c5c5386aabd7f3188770c77a90d4bc4fd0db33392fecb8b451cb94aaa28d1908` |
 
-The files of the small size listed above add up to 24.95 GB (24,945,774,847 bytes), the TPC-H kit zip excluded.
+The files of the small size listed above add up to 18.24 GB (18,235,079,328 bytes), the TPC-H kit zip excluded.
 
 #### Vector files: counts, dimensions and the host checksum
 
@@ -619,8 +618,6 @@ The next small pass is one kit, `research/studies/small-pass-20261218`. It runs 
 | key-value | Redis, SQLite | request traces generated by the lane |
 | lifecycle | PostgreSQL, SQLite | a seeded synthetic stand-in |
 | cross-model | PostgreSQL with pgvector, and Qdrant + Neo4j + SQLite as one stack | the Caselaw and CourtListener join, 1,000,000 cases |
-
-The one day of TSBS data is not the three-day file pinned above: the kit uses a data set that was generated on 2026-12-04 with TSBS commit `c08b6b906f335312f48c3602dce16a21189daf32` (`research/studies/data-tpc-tsbs-20261204`).
 
 The sections below run one lane by itself. Each lane's `run_ab.sh` still has a `solo` step (one cell at a time), which the next small pass does not use. `plan` and `parallel` need the shape of your machine: `--workers` (equal sets of cpus, separated by `/`), `--budget-gb` (memory for all cells together), and `--margin-mb` (added to each cell's memory need). With no solo figures, `plan` also needs `--peak-fallback-gb`, the memory limit of a cell whose peak is not known yet. The values in the examples are placeholders for a small machine.
 

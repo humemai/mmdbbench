@@ -6,6 +6,7 @@ import struct
 import numpy as np
 import pytest
 
+import memory_peak
 from vector_lane import cell, containers, datasets, engines, schedule, scoped, scoring, verdict
 
 
@@ -156,6 +157,13 @@ def test_a_cell_chooses_the_effort_on_other_queries_and_says_which_form_ran(tmp_
     assert row["workload"] == workload and row["outcome"] == "reached" and row["recall10"] == 1.0
     assert row["operating_breadth"] == 40 and row["search_effort"] == "ladder" and row["rows_outside_scope"] == 0
     assert row["n_calibration_queries"] == 10 and row["n_queries"] == 40 and row["p50_ms"] > 0
+
+
+def test_the_cpu_window_is_marked_around_the_one_timed_pass(tmp_path, monkeypatch):
+    marks = []
+    monkeypatch.setattr(memory_peak, "window_mark", lambda name, ops=0: marks.append((name, ops)))
+    assert run(tmp_path, monkeypatch, "filtered", floor=40)["error"] is None
+    assert marks == [("start", 0), ("end", 40)]
 
 
 def test_a_cell_falls_back_to_the_exact_search(tmp_path, monkeypatch):

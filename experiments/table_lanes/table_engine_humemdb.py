@@ -28,9 +28,7 @@ class HumemDBEngine(tl.SQLiteEngine):
     OWN_JOB = True
     EXTRA_DEPS = [f"humemdb=={PINNED}"]
     FILE = "tpch.humemdb"
-    has_txn = (
-        True  # real transactions through `conn.transaction()` blocks (not `BEGIN` in SQL text)
-    )
+    has_txn = True  # real transactions through `conn.transaction()` blocks (not `BEGIN` in SQL text)
     _tx = None
 
     def begin(self):
@@ -77,9 +75,7 @@ class HumemDBEngine(tl.SQLiteEngine):
                 batch.append(row)
                 n += 1
                 if len(batch) >= BATCH:
-                    cx.executemany(
-                        sql, batch
-                    )  # one transaction per call (the cells use `transaction()` blocks)
+                    cx.executemany(sql, batch)  # one transaction per call (the cells use `transaction()` blocks)
                     batch = []
             if batch:
                 cx.executemany(sql, batch)

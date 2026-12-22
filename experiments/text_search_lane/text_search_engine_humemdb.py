@@ -176,9 +176,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
         sql = self._insert_sql()
         t0 = time.perf_counter()
         for i in range(0, len(rows), BULK_BATCH):
-            self.cx.executemany(
-                sql, self.with_token_column(rows[i : i + BULK_BATCH])
-            )  # one transaction per call
+            self.cx.executemany(sql, self.with_token_column(rows[i : i + BULK_BATCH]))  # one transaction per call
         t1 = time.perf_counter()
         self._create_index()
         t2 = time.perf_counter()

@@ -21,7 +21,9 @@ class CmHumemDB(cm.CmBase, th.HumemDBEngine):
     name = "humemdb"
     FILE = "cross_model_lane.humemdb"
     VTYPE = "BLOB"
-    BULK_PATH = "one `transaction()` block of batched `executemany` INSERTs (`import_file` not used), indexes created after"
+    BULK_PATH = (
+        "one `transaction()` block of batched `executemany` INSERTs (`import_file` not used), indexes created after"
+    )
     MODELS = {
         "vector": "built in",  # the SQL function `vec1_cos_distance` over a BLOB column: an exact scan
         "graph": "none (the hop is a join on the edge table; Cypher over the mapped tables was not used)",

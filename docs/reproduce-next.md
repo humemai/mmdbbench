@@ -1,7 +1,7 @@
 # Reproduce the next run: the data of the small and large sizes
 
 !!! note "Status"
-    This page is for the next run of MMDBBench, which is still a design ([The next design](next-design.md)). No result of it exists yet. The page does one job: it tells you how to get every dataset of the small size and the large sizes pinned so far, with the URL, the size, the SHA-256 and the licence of each file, so that you can check your copy against ours before any run starts. The commands to run the lanes come with the run's pre-registration. For the run that is published today, see [Run it yourself](reproduce.md).
+    This page is for the next run of MMDBBench, which is still a design ([The next design](next-design.md)). No result of it exists yet. The page tells you how to get every dataset of the small size and the large sizes pinned so far, with the URL, the size, the SHA-256 and the licence of each file, so that you can check your copy against ours. After the datasets it shows [what the next small pass runs](#the-next-small-pass) and how to run each lane. For the run that is published today, see [Run it yourself](reproduce.md).
 
 !!! note "Durability class"
     The class of the next run is `bounded` with a small `strict` check cell ([3.0](next-design.md#30-what-every-lane-shares), [6.6](next-design.md#66-durability-settings)).
@@ -92,6 +92,8 @@ uv run --no-project --with duckdb==2.0.1 python -I experiments/tools/check_lsqb.
 
 ## TPC-H SF10 and TPC-C
 
+**The next small pass runs no TPC-C cell.** The table lanes run the 22 TPC-H queries, and their write cells work on the TPC-H tables. They have no TPC-C transactions yet, so the TPC-C files below are pinned and not used by any lane.
+
 **TPC-H SF10: the official files.** `tpch-sf10-official` is the output of the official `dbgen` 3.0.1: the eight tables of scale factor 10 with their rows, bytes and SHA-256, and the refresh data (RF1 inserts and RF2 deletes) of 150 update sets (`orders.tbl.uN`, `lineitem.tbl.uN`, `delete.N`; their counts and the hash of the sorted listing are in the entry, for SF10 and SF1). The kit is behind the tpc.org registration form with a single-use link and may not be re-hosted, so a runner or a stranger cannot fetch it: download it yourself (its SHA-256 is in `tpch-sf1`), build it as the entry says, and run `dbgen -v -f -s 10` (and `-U 150` for the update sets). The weekly workflow cannot regenerate these files, so they are checked by your copy against the pins. The row counts equal the specification (lineitem 59,986,052); region and nation equal the SF1 files byte for byte. `tpch-sf10-standin` is a second source that a runner can regenerate and every row that uses it must say so: the `tpch` extension of DuckDB 2.0.1 (`CALL dbgen(sf=10)`), each table written with `COPY ... (DELIMITER '|', HEADER false)` and a `|` appended to every line. At SF1 the same pipeline is not the official output: its row counts equal the official ones, but only the tables named in the note of the entry are byte for byte equal. Regenerate and compare:
 
 ```bash
@@ -152,7 +154,7 @@ Every file below is at `mmdb-data/<path>`.
 #### Caselaw single-vector set, 1,536 dimensions (vector lane)
 
 - Size: small.
-- Used for: vector lane, small size: the first 1,000,000 base rows, the 89,812 published queries and the published answers caselaw_gt_1M; lifecycle lane vectors.
+- Used for: vector lane, small size: the first 1,000,000 base rows, the 89,812 published queries and the published answers caselaw_gt_1M; the lifecycle lane does not read these vectors yet (it runs on a seeded synthetic stand-in).
 - How: download; the base file is a byte-range prefix of a 45 GB file.
 - Licence: Source text (COLD Cases) CC0 1.0; embeddings and auxiliary files CDLA-Permissive-2.0 per big-ann caselaw_dataset.md.
 
@@ -162,6 +164,17 @@ Every file below is at `mmdb-data/<path>`.
 | `caselaw-1536/caselaw_gt_1M.bin` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_gt_1M.bin) | 71,849,608 | `6a7003cb96aeacee420ab3a9e6e8e3f0286d513db0326e2a3c0c3b55a8752a85` |
 | `caselaw-1536/caselaw_query_embeddings.bin` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_query_embeddings.bin) | 551,804,936 | `ac539cfa062ddf84cd131feedfd00a966ddd406ef86a074e896bb241fdc77e13` |
 | `caselaw-1536/caselaw_base_prefix1M.bin` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_base_embeddings.bin), bytes `0-6144000007` | 6,144,000,008 | `4c6c4a758d9cde87a8c774d3122b293574b7d35048098ffd02618e02fbcc5ee7` |
+
+#### SIFT1M, 128 dimensions (vector lane)
+
+- Size: small.
+- Used for: vector lane, small size: the L2 dataset, 1,000,000 base vectors, 10,000 queries, and the published 100 nearest neighbours of each query.
+- How: download the ann-benchmarks file.
+- Licence: CC0: the authors waived all copyright and related rights (http://corpus-texmex.irisa.fr/).
+
+| file | where | bytes | sha256 |
+|---|---|---|---|
+| `sift1m/sift-128-euclidean.hdf5` | [URL](https://ann-benchmarks.com/sift-128-euclidean.hdf5) | 525,128,288 | `dd6f0a6ed6b7ebb8934680f861a33ed01ff33991eaee4fd60914d854a0ca5984` |
 
 #### TPC-H SF1 (table lanes)
 
@@ -240,31 +253,30 @@ DSS_PATH=../.. ./dbgen -v -f -s 1
 #### TSBS devops, 100 hosts (time series lane)
 
 - Size: small.
-- Used for: time series lane, small size: three days at a 10 second interval, 23,328,000 points.
-- How: generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e (the repository has no tags); built with go 1.23.4.
+- Used for: time series lane, small size: one day at a 10 second interval, 7,776,000 points (the set the next small pass adopts).
+- How: generated with timescale/tsbs commit c08b6b906f335312f48c3602dce16a21189daf32 (the repository has no tags); built with go 1.27.4.
 - Licence: MIT (TSBS code); the generated data is synthetic.
-- tsbs_generate_queries failed for three of the 45 combinations of query type and format (cratedb: cpu-max-all-1, cpu-max-all-8, high-cpu-all), so 42 query files exist.
+- the lane draws its own query bindings, so no TSBS query files are pinned at this size; the pass keeps the file compressed with `gzip -n -6` (gzip 1.14) as `devops_s100.lp.gz`, 329,444,847 bytes, SHA-256 `05cc874076cc0ecdd5f09bb4f5f5e4e62a0629fef327efb7cb6b6b46c82107f1`; recorded by `research/studies/data-tpc-tsbs-20261204`.
 
 | file | where | bytes | sha256 |
 |---|---|---|---|
-| `tsbs-devops-s100/data/devops_influx_s100.lp` | generated | 10,008,959,124 | `f76990c7f0acc0a71d5966acbe91f9e5fa56531a3e2d474c86dcb6183ba9f6d4` |
-| 42 `queries` files, one hash each in `datasets/small.sha256` | generated | 24,376,482 | see the manifest |
+| `tsbs-devops-s100/data/devops_influx_s100.lp` | generated | 3,322,640,087 | `6f1affc0fd6167d6a7f2cd0f8fe6468d923f671a305284342ee1ab935046961c` |
 
 Commands, run from the directory that holds `mmdb-data`:
 
 ```bash
-cd mmdb-data && git clone https://github.com/timescale/tsbs.git && cd tsbs && git checkout 8323e59c74027b108f4ad5ec5d3e498b0101a02e
-go build ./cmd/tsbs_generate_data && go build ./cmd/tsbs_generate_queries
-mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx > ../tsbs-devops-s100/data/devops_influx_s100.lp
+cd mmdb-data && git clone https://github.com/timescale/tsbs.git && cd tsbs && git checkout c08b6b906f335312f48c3602dce16a21189daf32
+go build ./cmd/tsbs_generate_data
+mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-02T00:00:00Z --log-interval=10s --format=influx > ../tsbs-devops-s100/data/devops_influx_s100.lp
 ```
 
 #### TSBS devops, 1,000 hosts (time series lane, large size)
 
 - Size: large.
-- Used for: time series lane, large size: three days at a 10 second interval for 1,000 hosts, 233,280,000 points (ten times the small size).
-- How: generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e, the same build as `tsbs-devops-s100` (go 1.23.4); only `--scale` changes. The data file is 100.4 GB: it is generated as a stream, hashed and never stored, as the weekly job does (7 minutes 48 seconds on a runner); to use it, pipe it into the loader of each engine.
+- Used for: time series lane, large size: three days at a 10 second interval for 1,000 hosts, 233,280,000 points (30 times the small size: ten times the hosts and three times the days).
+- How: generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e, built with go 1.23.4. The data file is 100.4 GB: it is generated as a stream, hashed and never stored, as the weekly job does (7 minutes 48 seconds on a runner); to use it, pipe it into the loader of each engine.
 - Licence: MIT (TSBS code); the generated data is synthetic.
-- chosen on 2026-12-07 (open point 6 of docs/next-design.md): 1,000 hosts, bounded by memory like every large size; same seed (123), period and interval as the small size, so the query shapes are those of the small size at ten times the series. The same three cratedb query types fail as at 100 hosts, so 42 query files exist.
+- chosen on 2026-12-07 (open point 6 of docs/next-design.md): 1,000 hosts, bounded by memory like every large size; same seed (123) and interval as the small size, over three days where the small size has one. tsbs_generate_queries failed for three of the 45 combinations of query type and format (cratedb: cpu-max-all-1, cpu-max-all-8, high-cpu-all), so 42 query files exist.
 
 | file | where | bytes | sha256 |
 |---|---|---|---|
@@ -274,9 +286,9 @@ mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --se
 Commands, run from the directory that holds `mmdb-data`:
 
 ```bash
-cd mmdb-data && git clone https://github.com/timescale/tsbs.git && cd tsbs && git checkout 8323e59c74027b108f4ad5ec5d3e498b0101a02e
+cd mmdb-data && git clone https://github.com/timescale/tsbs.git tsbs-large && cd tsbs-large && git checkout 8323e59c74027b108f4ad5ec5d3e498b0101a02e
 go build ./cmd/tsbs_generate_data && go build ./cmd/tsbs_generate_queries
-mkdir -p ../tsbs-devops-s1000/data && ./tsbs_generate_data --use-case=devops --seed=123 --scale=1000 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx > ../tsbs-devops-s1000/data/devops_influx_s1000.lp
+./tsbs_generate_data --use-case=devops --seed=123 --scale=1000 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx | sha256sum  # 100.4 GB as a stream: pipe it into the loader instead of sha256sum to use it
 ```
 
 #### OpenAlex works, seeded subset, small size (document lanes)
@@ -425,7 +437,7 @@ DSS_PATH=../../updates ./dbgen -v -f -s 10 -U 150
 #### TPC-C data, 10 warehouses (table lanes)
 
 - Size: small.
-- Used for: table OLTP lane, small size: the initial database of TPC-C 5.11.0 for 10 warehouses (about 5.1 million rows).
+- Used for: no lane yet (the table lanes have no TPC-C transactions; their write cells run on the TPC-H tables); pinned for a later run, small size: the initial database of TPC-C 5.11.0 for 10 warehouses (about 5.1 million rows).
 - How: generated by our own seeded generator `experiments/table_lanes/tpcc_data.py`, written from the TPC-C specification (Clause 4.3.3.1 population, 4.3.2 random rules); ours, not TPC-certified, not BenchBase; seed 20261207, load constant C_LOAD = 207, every timestamp 2026-01-01 00:00:00; `check` verifies the twelve consistency conditions of Clause 3.3.2.
 - Licence: the TPC-C specification only; no TPC tool is used and nothing is downloaded; results on this data are not comparable to TPC Benchmark Results; the generated data is not re-hosted, the generator, the seed and the checksums are published.
 
@@ -444,7 +456,7 @@ DSS_PATH=../../updates ./dbgen -v -f -s 10 -U 150
 #### TPC-C data, 100 warehouses (table lanes, large size)
 
 - Size: large.
-- Used for: table OLTP lane, large size: the initial database of TPC-C 5.11.0 for 100 warehouses (49,991,310 rows).
+- Used for: no lane yet (the table lanes have no TPC-C transactions; their write cells run on the TPC-H tables); pinned for a later run, large size: the initial database of TPC-C 5.11.0 for 100 warehouses (49,991,310 rows).
 - How: generated by our own seeded generator `experiments/table_lanes/tpcc_data.py`, written from the TPC-C specification (Clause 4.3.3.1 population, 4.3.2 random rules); ours, not TPC-certified, not BenchBase; seed 20261207, load constant C_LOAD = 207, every timestamp 2026-01-01 00:00:00; `check` verifies the twelve consistency conditions of Clause 3.3.2.
 - Licence: the TPC-C specification only; no TPC tool is used and nothing is downloaded; results on this data are not comparable to TPC Benchmark Results; the generated data is not re-hosted, the generator, the seed and the checksums are published.
 - generated on the laptop in 15 minutes 46 seconds on one core and checked there (the twelve consistency conditions of Clause 3.3.2, `tpcc_data.py check --warehouses 100`, 3 minutes 14 seconds); the weekly job `tpcc` regenerates it on a runner and compares every file (about 9 minutes) and runs the conditions.
@@ -461,10 +473,10 @@ DSS_PATH=../../updates ./dbgen -v -f -s 10 -U 150
 | `tpcc-large/new_order.tbl` | generated | 9,018,000 | `ffb13075c211724e59fc4bf1bf1b31689e62bee926b3deda81e36f559da5086d` |
 | `tpcc-large/order_line.tbl` | generated | 2,033,819,013 | `d5843fd1f805e031ba11106a2a7960c516d39cb4a413a33d345979d09744a0d4` |
 
-#### Caselaw auxiliary files: attributes, filters, filtered answers (vector and lifecycle lanes)
+#### Caselaw auxiliary files: attributes, filters, filtered answers (cross-model lane)
 
 - Size: large.
-- Used for: vector lane filtered arms and lifecycle lane: the metadata of the 7,414,023 base vectors (case id, date, court), the query filters and the published filtered answers, and the low/medium/high match-rate sets.
+- Used for: cross-model lane: `caselaw_base_metadata.jsonl`, the case id, date, and court of the 7,414,023 base vectors; no lane reads the query filters, the published filtered answers, or the low/medium/high match-rate sets yet.
 - How: download from the Big-ANN host (the host sends no checksum; the SHA-256 and MD5 are ours).
 - Licence: Source text (COLD Cases) CC0 1.0; embeddings and auxiliary files CDLA-Permissive-2.0 per big-ann caselaw_dataset.md.
 
@@ -555,7 +567,7 @@ DSS_PATH=../../updates ./dbgen -v -f -s 10 -U 150
 | `caselaw-courtlistener-join/edges_3000000.u32` | generated | 29,155,464 | `ca61bb50883ff2715b116d737d4843dbe7558046934ecf91b4384dab15b56b9c` |
 | `caselaw-courtlistener-join/edges_7414023.u32` | generated | 177,719,352 | `c5c5386aabd7f3188770c77a90d4bc4fd0db33392fecb8b451cb94aaa28d1908` |
 
-The files of the small size listed above add up to 24.95 GB (24,945,774,847 bytes), the TPC-H kit zip excluded.
+The files of the small size listed above add up to 18.76 GB (18,760,207,616 bytes), the TPC-H kit zip excluded.
 
 #### Vector files: counts, dimensions and the host checksum
 
@@ -593,42 +605,66 @@ Every query and base vector file was read completely. A row is non-finite when i
 
 #### Not in the manifest yet
 
-- **SIFT1M and Deep (96 dimensions), the classic vector rows**: sources are the ann-benchmarks files; not in the manifest yet.
+- **Deep, 96 dimensions (vector lane, large size)**: the source is the ann-benchmarks file; not in the manifest yet.
 - **Cohere Wikipedia text (text search lane, unscored)**: the text of Cohere/wikipedia-22-12 and Cohere/wikipedia-22-12-en-embeddings is not downloadable (HTTP 401 anonymously, 404 when logged in; checked 2026-12-04 and 2026-12-08), so the lane uses the first 1,000,000 passages of the en configuration of CohereLabs/wikipedia-2023-11-embed-multilingual-v3 (shards en/0000.parquet to en/0009.parquet, LFS sha256 checked against the Hub), written as corpus.jsonl by experiments/text_search_lane/cohere_corpus.py (sha256 8f5c4905139c599bdd3f60c491f9cede90aa5d852dc9902f6758f0bdae33bd38, 459,663,711 bytes, 1,000,000 distinct ids); it is not aligned with the vector lane rows.
 
 <!-- datasets-table:end -->
 
+## The next small pass
+
+The next small pass is one kit, `research/studies/small-pass-20261218`. It runs the table, document, key-value, lifecycle, time series, text search, graph, cross-model, and vector lanes at the small size only, in one [mixed parallel pass](#mixed-parallel-pass-one-queue-over-several-lanes). There is no solo pass. Every cell (one database, one operation or query) runs until it has 3 valid runs, or 5 when the first 3 spread by more than 5 percent. The cells with 8 clients run as a second part of the same pass, on bigger workers. The kit's commit is set when it is sealed, and no row of it exists yet. [Coverage](coverage.md) says what each lane measures and leaves out.
+
+`config.env` of the kit lists the databases of every lane, and `run_ab.sh` holds the steps: one label per step, `OUT=<label> bash run_ab.sh`, in the order that `README.txt` of the kit gives.
+
+**Databases.** ArcadeDB (embedded and server, each in a JVM and a native build), ArangoDB, SurrealDB (embedded and server), and HumemDB run in every lane. The graph lanes add one more ArcadeDB run, embedded JVM without the Graph Analytical View. Each lane also has reference databases:
+
+| Lane | Reference databases | Input data |
+|---|---|---|
+| table | DuckDB, PostgreSQL, SQLite | TPC-H SF1 from the official `dbgen` |
+| document | MongoDB, PostgreSQL, SQLite | 500,000 OpenAlex works |
+| graph | LadybugDB, Neo4j | LDBC SNB Interactive v1 SF1 |
+| vector | PostgreSQL pgvector, Qdrant, SQLite vec1 | `caselaw1536` and `sift1m` ([vector lane](reproduce-vector.md)) |
+| text search | Elasticsearch, SQLite FTS5 | BEIR NQ and its BGE vectors |
+| time series | SQLite, TimescaleDB | TSBS `devops`, 100 hosts, one day |
+| key-value | Redis, SQLite | request traces generated by the lane |
+| lifecycle | PostgreSQL, SQLite | a seeded synthetic stand-in |
+| cross-model | PostgreSQL with pgvector, and Qdrant + Neo4j + SQLite as one stack | the Caselaw and CourtListener join, 1,000,000 cases |
+
+The sections below run one lane by itself. Each lane's `run_ab.sh` still has a `solo` step (one cell at a time), which the next small pass does not use. `plan` and `parallel` need the shape of your machine: `--workers` (equal sets of cpus, separated by `/`), `--budget-gb` (memory for all cells together), and `--margin-mb` (added to each cell's memory need). With no solo figures, `plan` also needs `--peak-fallback-gb`, the memory limit of a cell whose peak is not known yet. The values in the examples are placeholders for a small machine.
+
 ## Document lanes: harness and smoke
 
-The harness of document OLTP and document OLAP (D01 to D13 of [The next design](next-design.md)) is `experiments/document_lanes`, and its rules are fixed in `experiments/document_lanes/PREREG-document-lanes.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane names changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. It runs SQLite, DuckDB and PostgreSQL on JSON columns, ArcadeDB on its document type, ArangoDB (a container, pinned by digest, queried in AQL and through its document API) on a collection of documents, SurrealDB (a container, pinned by digest) on a schemaless table in SurrealQL, MongoDB on a collection (a pinned container, loaded with `mongoimport`), Elasticsearch on a mapped index (a pinned container, loaded with the bulk API), and CrateDB on a table with an object column (a pinned container, loaded with bulk arguments over its HTTP endpoint). Every write cell runs in the class `bounded` (SQLite `synchronous=NORMAL`, PostgreSQL `synchronous_commit=off`, ArcadeDB `txWalFlush=0`, ArangoDB `waitForSync=false`, SurrealDB RocksDB `sync=1s`, MongoDB write concern `{w: 1, j: false}`, Elasticsearch `index.translog.durability=async` with `sync_interval=1s`, CrateDB `translog.durability=ASYNC` with `sync_interval=1s`, each read back onto the row with its loss window), and D02 also runs once at `strict` as the check cell, solo and never in the parallel pass; DuckDB has no relaxed setting, so its rows carry the flag `stricter` and it has no check cell. The other engines of the roster have stub classes: their cells are rows that say `not run` and why. The adapter smoke has a job for the ArcadeDB class (`document / arcadedb_embedded`: Java 21 and `arcadedb-jvm==26.11.1`, the forms of the pinned release on tiny stand-in data, no timing); a form the pinned release cannot run ends `rewrite` with the form named or `cannot express`.
+The harness of document OLTP and document OLAP (D01 to D13 of [The next design](next-design.md)) is `experiments/document_lanes`, and its rules are fixed in `experiments/document_lanes/PREREG-document-lanes.md` before any timed run. It shares the driver, schedule, and verdict code of the table lanes. The next small pass adds two cells with 8 clients, `D01.8clients` and `D04a.8clients`. Every write cell runs in the durability class `bounded`, with the setting read back onto the row, and D02 also runs once at `strict` as the check cell.
 
-Run the sampling kit's size step on the pool first: it reports the size of the records and the value space of every binding (the values per query that have at least 20 matching works, and the `(type, year)` pairs with a D07a predicate of 10 to 30 works) for the small and the large size, so you see that enough values exist before any engine loads the data. The data is the sampling kit's small size (the loaded works) and the next ranks of its pool (the insert set). Nothing is downloaded or re-hosted here. `make-inputs` links the small size, extracts the insert set and writes `inputs.json` with the SHA-256 of every file, and `check-data` stops on a difference.
+The data is the published OpenAlex works: the 500,000 works of the small size are loaded, and the works of the next 12,000 ranks are the insert set. `make-inputs` takes the small size (`--small`), a folder of works that holds those ranks (`--pool`, the large size here), and the ranked id list. It loads exactly the `--k` works with the lowest ranks: a small file that holds only those is linked, and one that holds others too is copied without them. It then extracts the insert set, stops if either count is off, and writes `inputs.json` with the SHA-256 of every file. `check-data` stops on a difference. Fetch both sizes first (`fetch-small.sh openalex-works` and `fetch-large.sh openalex-works-large`).
 
 ```bash
-DL=(uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]==3.3.10' --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with pymongo==4.20.3 --with elasticsearch==9.6.2 --with crate==2.4.0 python -I experiments/document_lanes/document_cli.py)
-KIT=$HOME/bench-data/openalex-works ROOT=$HOME/bench-data/document_lanes-inputs W=$HOME/bench-data/document_lanes-study
-"${DL[@]}" make-inputs --data-root $ROOT --small $KIT/small --pool $KIT/pool --ids $KIT/pool_ids.tsv.gz --k 1000000 --n-insert 12000
+DL=(uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with humemdb==0.4.1 --with arcadedb-jvm==26.12.1.post1 --with 'psycopg[binary]==3.3.10' --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with pymongo==4.20.3 --with elasticsearch==9.6.2 python -I experiments/document_lanes/document_cli.py)
+DIR=mmdb-data/openalex-works ROOT=$HOME/bench-data/document_lanes-inputs W=$HOME/bench-data/document_lanes-study
+"${DL[@]}" make-inputs --data-root $ROOT --small $DIR/small --pool $DIR/large --ids $DIR/ids/pool_ids.tsv.gz --k 500000 --n-insert 12000
 "${DL[@]}" check-data --data-root $ROOT --work $W
 "${DL[@]}" prepare --data-root $ROOT --work $W                  # seeded parameters, the oracle's answers, the records of the touched keys
-for b in sqlite duckdb postgresql arcadedb_embedded arangodb surrealdb mongodb elasticsearch cratedb; do
+for b in sqlite humemdb; do                                     # the in-process engines; a served engine also needs Docker and its pinned image
   "${DL[@]}" load --data-root $ROOT --work $W --backend $b
   "${DL[@]}" qualify --data-root $ROOT --work $W --backend $b          # untimed: the form of each cell, checked against the oracle
   "${DL[@]}" capabilities --data-root $ROOT --work $W --backend $b     # untimed: works or cannot, with the statement
 done
-"${DL[@]}" solo --data-root $ROOT --work $W --run-name YY.MM
-"${DL[@]}" plan --data-root $ROOT --work $W --run-name YY.MM && "${DL[@]}" parallel --data-root $ROOT --work $W --run-name YY.MM && "${DL[@]}" analyze --data-root $ROOT --work $W --run-name YY.MM
+Q=(--backends sqlite,humemdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+"${DL[@]}" plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
+"${DL[@]}" parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
+"${DL[@]}" analyze --data-root $ROOT --work $W --run-name 26.12
 ```
 
-`prepare` draws a read binding only from values that match at least 20 works (a D07a predicate matches 10 to 30 works), counts the works every binding matches apart from the draw, writes the counts into `params.json` as `match_counts`, and stops when one is outside its rule; the smoke profiles scale the floor to their small pools. `experiments/document_lanes/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `"${DL[@]}" smoke --work $HOME/build-scratch/document_lanes-smoke` uses synthetic works, and `--pool DIR --profile micro` takes a data root made from the kit's six-work smoke pool. `--parallel` also plans and runs the parallel pass.
+`prepare` draws a read binding only from values that match at least 20 works (a D07a predicate matches 10 to 30 works), counts the works every binding matches apart from the draw, writes the counts into `params.json` as `match_counts`, and stops when one is outside its rule. The smoke profiles scale the floor to their small pools. `experiments/document_lanes/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `"${DL[@]}" smoke --work $HOME/build-scratch/document_lanes-smoke` uses synthetic works, and `--pool DIR --profile micro` takes a data root that holds `load/` and `insert/`. `--parallel` also plans and runs the parallel pass. CI has an adapter smoke job for each database (`experiments/adapter_ci.py matrix`).
 
 ## Time-series lane: harness and smoke
 
-The harness of the time-series lane (the 15 TSBS `devops` query types and the load, section 3.8 of [The next design](next-design.md)) is `experiments/time_series_lane`, and its rules are fixed in `experiments/time_series_lane/PREREG-time-series-lane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule, A/A control and verdict code, with the lane names changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. The load is one cell, `bulk-load`, by the engine's bulk path, in the class `bounded` with the engine's real setting read back onto the row, and once more at the small size in the class `strict` as the check cell (`bulk-load@strict`, solo, n=3, not in the parallel pass; an engine flagged `stricter` has only the first). SQLite and DuckDB on plain tables check the expected answers in the untimed `load` and `qualify` phases; SQLite is also timed, DuckDB is not. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.
+The harness of the time-series lane (the 15 TSBS `devops` query types and the load, section 3.8 of [The next design](next-design.md)) is `experiments/time_series_lane`, and its rules are fixed in `experiments/time_series_lane/PREREG-time-series-lane.md` before any timed run. It shares the driver, schedule, A/A control, and verdict code of the table lanes. The load is one cell, `bulk-load`, by the engine's bulk path, in the class `bounded` with the engine's real setting read back onto the row, and once more at the small size in the class `strict` as the check cell (`bulk-load@strict`). The next small pass also adds an `append` cell: all hosts at the next time step in one transaction, at most 1,000 steps or 120 s. SQLite and DuckDB on plain tables check the expected answers in the untimed `load` and `qualify` steps. SQLite is also timed; DuckDB is only the second check.
 
-`generate` calls the real `tsbs_generate_data` when it is on `PATH` (or named by `TSBS_GEN`) and records its command line and the pinned commit that you state with `--tsbs-commit`. When the binary is not there it writes a stand-in that has the same line protocol, measurements and point counts and different numbers. The stand-in is not the TSBS generator, is labelled in `inputs.json` and in every row, and is never data of a published figure. `shape-check` lists the differences between a real output and the stand-in's schema. The query bindings are drawn by our seeded program with the shape of each TSBS query, because the query generator of TSBS writes files that Python cannot read.
+`generate` calls the real `tsbs_generate_data` when it is on `PATH` (or named by `TSBS_GEN`) and records its command line and the pinned commit that you state with `--tsbs-commit`. When the binary is not there, `--standin` writes a stand-in that has the same line protocol, measurements, and point counts and different numbers. The stand-in is not the TSBS generator, is labelled in `inputs.json` and in every row, and is never data of a published figure. `shape-check` lists the differences between a real output and the stand-in's schema. The query bindings are drawn by our seeded program with the shape of each TSBS query, because the query generator of TSBS writes files that Python cannot read.
 
 ```bash
-TS="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 python -I experiments/time_series_lane/time_series_cli.py"
+TS="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with numpy==2.5.5 python -I experiments/time_series_lane/time_series_cli.py"
 ROOT=$HOME/bench-data/time_series_lane-inputs W=$HOME/bench-data/time_series_lane-study
 $TS generate --data-root $ROOT --scale 100 --tsbs-commit <pinned commit>     # the real binary on PATH; add --standin for the stand-in
 $TS check-data --data-root $ROOT --work $W --deep
@@ -638,128 +674,152 @@ for b in sqlite duckdb; do
   $TS load --data-root $ROOT --work $W --backend $b      # bulk load into a store for the read cells
   $TS qualify --data-root $ROOT --work $W --backend $b   # untimed: the form of each query, the bulk-loaded state equal to the manifest, the setting of each class read back and the sync calls per commit counted under strace
 done
-$TS solo --data-root $ROOT --work $W --run-name YY.MM
-$TS plan --data-root $ROOT --work $W --run-name YY.MM && $TS parallel --data-root $ROOT --work $W --run-name YY.MM && $TS analyze --data-root $ROOT --work $W --run-name YY.MM
+Q=(--backends sqlite,duckdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+$TS plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
+$TS parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
+$TS analyze --data-root $ROOT --work $W --run-name 26.12
 ```
 
 `experiments/time_series_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$TS smoke --work $HOME/build-scratch/time_series_lane-smoke`. `--parallel` also plans and runs the parallel pass.
 
 ## Graph lanes: harness and smoke
 
-The harness of the graph lanes (graph OLTP and graph OLAP, section 3.5 of [The next design](next-design.md)) is `experiments/graph_lanes`, and its rules are fixed in `experiments/graph_lanes/PREREG-graph-lanes.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes over nine cells (`G01` to `G09`, shapes of the suite queries of Interactive v1, BI and LSQB, written in `graph_cells.py`), and checks every answer against an oracle that `prepare` computes in Python from the data files (never from an engine). SQLite and DuckDB on plain tables and, in containers, Neo4j and Memgraph (one openCypher text over Bolt) are the engines it runs today; every other engine of the roster is a stub whose cells say `not run` until its adapter lands (humemai/mmdbbench#330). The registration also holds, per engine, the analytics option of the engine, its two arms and what each option needs (humemai/mmdbbench#272): `graph_cli.py options` prints it.
+The harness of the graph lanes (graph OLTP and graph OLAP, section 3.5 of [The next design](next-design.md)) is `experiments/graph_lanes`, and its rules are fixed in `experiments/graph_lanes/PREREG-graph-lanes.md` before any timed run. It shares the driver and verdict code of the table lanes and has fourteen cells:
 
-The loader of the pinned LDBC files is the next step of the lane. Until it is there the kit runs on a stand-in: `make-synth` writes a social graph of the same five tables from a seed, its `inputs.json` says `kind: standin`, and no row on it is a result.
+| Cells | Lane | What they do |
+|---|---|---|
+| `G01` to `G05` | graph OLTP | short reads around one person |
+| `G06` to `G09` | graph OLAP | counts and aggregations over the whole graph |
+| `G10` to `G14` | graph OLTP | writes: add a message, add or update a person, change a person and a friendship, remove a friendship, remove a person |
+
+The read cells are shapes of queries of Interactive v1, BI, and LSQB (`graph_cells.py`), and the write cells follow shapes of Interactive v2 (`graph_writes.py`). None of them is an LDBC query or operation, and no figure is an LDBC result. Every answer is checked against an oracle that `prepare` computes in Python from the data files, never from an engine, and a write cell's final state is read back and compared too. The write cells run in the class `bounded`, and G12 also once at `strict` for an engine that has a relaxed setting. The registration also holds, per engine, its analytics option, the two ArcadeDB runs (with and without the Graph Analytical View), and what each option needs: `graph_cli.py options` prints it.
+
+`make-ldbc` makes a data root from the pinned LDBC SNB Interactive v1 SF1 files: `--snb-dir` is the unpacked `social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter` folder (`bash datasets/fetch-small.sh ldbc-snb-sf1` fetches the archive). `make-synth` writes a social graph of the same five tables from a seed for tests: its `inputs.json` says `kind: standin`, and no row on it is a result.
 
 ```bash
-GL="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 python -I experiments/graph_lanes/graph_cli.py"
+GL="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with humemdb==0.4.1 python -I experiments/graph_lanes/graph_cli.py"
 ROOT=$HOME/bench-data/graph_lanes-inputs W=$HOME/bench-data/graph_lanes-study
-$GL make-synth --data-root $ROOT --profile small          # the stand-in: five CSV files and inputs.json
+$GL make-ldbc --data-root $ROOT --snb-dir <unpacked folder>     # or: make-synth --data-root $ROOT --profile small
 $GL check-data --data-root $ROOT --work $W --profile small
-$GL prepare --data-root $ROOT --work $W --profile small   # seeded bindings, the oracle's answers
+$GL prepare --data-root $ROOT --work $W --profile small   # seeded bindings and operations, the oracle's answers
 $GL print-queries --out $W/queries_sql.md                 # the SQL text of the reference engines
 $GL options                                               # the analytics options of the roster
-for b in sqlite duckdb; do
+for b in sqlite humemdb; do                               # the in-process engines; a served engine also needs Docker and its pinned image
   $GL load --data-root $ROOT --work $W --profile small --backend $b
   $GL qualify --data-root $ROOT --work $W --profile small --backend $b   # untimed: the form of each cell, its answer equal to the oracle's
 done
-$GL solo --data-root $ROOT --work $W --profile small --run-name YY.MM
+Q=(--backends sqlite,humemdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+$GL plan --data-root $ROOT --work $W --profile small --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
+$GL parallel --data-root $ROOT --work $W --profile small --run-name 26.12 "${Q[@]}"
+$GL analyze --data-root $ROOT --work $W --profile small --run-name 26.12
 ```
 
-`experiments/graph_lanes/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (never a result of the study): `$GL smoke --work $HOME/build-scratch/graph-smoke --backends sqlite`. The adapter smoke of CI (`experiments/adapter_ci.py run --lane graph --backend sqlite`) loads the stand-in through each engine and fails when any cell is not `answered`, `rewrite` or a declared `cannot express`.
+`experiments/graph_lanes/run_ab.sh` runs the lane as one claim per phase for a host's Worker (its `inputs` phase makes the stand-in; the kit of the next small pass calls `make-ldbc` itself). The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (never a result of the study): `$GL smoke --work $HOME/build-scratch/graph-smoke --backends sqlite`. The adapter smoke of CI (`experiments/adapter_ci.py run --lane graph --backend ladybugdb`, one job per database) loads the stand-in and fails when any cell is not `answered`, `rewrite`, or a declared `cannot express`.
 
 ## Key-value lane: harness and smoke
 
-The harness of the key-value lane (YCSB 0.17.0 workloads A to F, section 3.9 of [The next design](next-design.md)) is `experiments/key_value_lane`, and its rules are fixed in `experiments/key_value_lane/PREREG-key-value-lane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane name changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. A cell is a workload at a client count and, for the workloads that write, the class `bounded`; workload A at one client also runs once at `strict`, the check cell (solo, n=3, not in the parallel pass). It runs SQLite, DuckDB, HumemDB and PostgreSQL (a container) as one keyed table, MongoDB (a container) as one collection keyed by `_id`, SurrealDB (a container) as one table keyed by record id, ArangoDB (a container) as one collection keyed by `_key`, CrateDB (a container) as one keyed table, Redis as an adapter that is skipped when no server answers, and ArcadeDB (`arcadedb`, `arcadedb_jvm`, `arcadedb_server`) as a document type with a unique index on the key, each with the class set explicitly and read back onto the row; `sync-check` counts the sync calls of a class against its commits. Any engine of the roster without a class is a stub: its cells are rows that say `not run` and why.
+The harness of the key-value lane (YCSB 0.17.0 workloads, section 3.9 of [The next design](next-design.md)) is `experiments/key_value_lane`, and its rules are fixed in `experiments/key_value_lane/PREREG-key-value-lane.md` before any timed run. It shares the driver, schedule, and verdict code of the table lanes. A cell is a workload at a client count and, for the workloads that write, the class `bounded`. The timed design is workloads A, C, and E at 1 and 8 clients, and a timed run ends after 120 s or 1,000,000 operations, whichever comes first. Workload A at one client also runs once at `strict`, the check cell. The other workloads and 32 clients are options (`--workloads`, `--clients`). The databases are those of [the next small pass](#the-next-small-pass), each with the durability class set explicitly and read back onto the row; `sync-check` counts the sync calls of a class against its commits.
 
-YCSB 0.17.0 has no seed, so the harness generates the request stream of each workload once by the rules of the 0.17.0 sources, writes it as a trace file with a SHA-256, and every engine replays that file. The values follow the `dataintegrity=true` template of YCSB, and every read, scan and the final table are checked against it outside the clock. There are no data files to download. The client counts are a placeholder parameter until the registration freezes them.
+YCSB 0.17.0 has no seed, so the harness generates the request stream of each workload once by the rules of the 0.17.0 sources, writes it as a trace file with a SHA-256, and every engine replays that file. The values follow the `dataintegrity=true` template of YCSB, and every read, scan, and the final table are checked against it outside the clock. There are no data files to download.
 
 ```bash
-KV="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with redis==8.2.1 --with humemdb==0.4.1 --with requests==2.34.2 --with arcadedb==26.12.1.post1 python -I experiments/key_value_lane/key_value_cli.py"
+KV="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with redis==8.2.1 --with humemdb==0.4.1 --with requests==2.34.2 --with arcadedb-jvm==26.12.1.post1 python -I experiments/key_value_lane/key_value_cli.py"
 ROOT=$HOME/bench-data/key_value_lane-inputs W=$HOME/bench-data/key_value_lane-study
 $KV make-inputs --data-root $ROOT --profile small          # the six trace files and inputs.json
 $KV check-data --data-root $ROOT --work $W
 $KV prepare --data-root $ROOT --work $W                    # trace hashes, operation counts, the digest the loaded table must have
-for b in sqlite duckdb redis; do
+for b in sqlite humemdb; do                                # the in-process engines; a served engine also needs Docker and its pinned image
   $KV load --data-root $ROOT --work $W --backend $b                                              # the bulk path, the state the runs use
   $KV integrity --data-root $ROOT --work $W --backend $b        # untimed: every record against the template
   $KV qualify --data-root $ROOT --work $W --backend $b          # untimed: the form of each operation
   for d in bounded strict; do $KV sync-check --data-root $ROOT --work $W --backend $b --durability $d; done   # untimed: sync calls against commits (in-process engines)
 done
-$KV solo --data-root $ROOT --work $W --run-name YY.MM
-$KV plan --data-root $ROOT --work $W --run-name YY.MM && $KV parallel --data-root $ROOT --work $W --run-name YY.MM && $KV analyze --data-root $ROOT --work $W --run-name YY.MM
+Q=(--backends sqlite,humemdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+$KV plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
+$KV parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
+$KV analyze --data-root $ROOT --work $W --run-name 26.12
 ```
 
-`experiments/key_value_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$KV smoke --work $HOME/build-scratch/key_value_lane-smoke` uses the `smoke` profile, and `--parallel` also plans and runs the parallel pass.
+`experiments/key_value_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The wheels `arcadedb` (native) and `arcadedb-jvm` install the same module and cannot share an environment, so `KV_ARCADE_PACKAGE` names the one the wrapper uses (its default is the native one). The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$KV smoke --work $HOME/build-scratch/key_value_lane-smoke` uses the `smoke` profile, and `--parallel` also plans and runs the parallel pass.
 
 ## Lifecycle lane: harness and smoke
 
-The harness of the lifecycle lane (ten growth steps of insert, update, delete, expire and maintain, clean restart, and `kill -9` with an acknowledgement-log oracle, section 3.11 of [The next design](next-design.md)) is `experiments/lifecycle_lane`, and its rules are fixed in `experiments/lifecycle_lane/PREREG-lifecycle-lane.md` before any timed run. The real Caselaw vectors of the shared manifest are not read by the harness yet: it runs on a seeded synthetic stand-in of the same shape, and every file and every row says `kind: standin`. An embedded engine runs in a worker process, and the kill is a SIGKILL of that worker from outside at seeded points inside five windows. The model derives the exact live set and versions at every operation number from the seeded schedule, the harness appends the operation number to a side file after the engine returned success, and after each restart the invariants INV1 to INV8 are checked and the run continues. A process kill cannot show the fsync difference between the classes, so a result reads `no loss in N kills`. It runs SQLite (records and attributes; the vector part is `does not apply` without sqlite-vec) and DuckDB when installed. SurrealDB embedded runs in the worker too (SurrealKV, class `SURREAL_SYNC_DATA`; maintenance and checkpoint are `cannot express`, as SurrealQL has no such statement). The other engines of the roster have stub classes: their cells are rows that say `not run` and why, with the class flags of 6.6.
+The harness of the lifecycle lane (ten growth steps of insert, update, delete, expire, and maintain, clean restart, and `kill -9` with an acknowledgement-log oracle, section 3.11 of [The next design](next-design.md)) is `experiments/lifecycle_lane`, and its rules are fixed in `experiments/lifecycle_lane/PREREG-lifecycle-lane.md` before any timed run. The real Caselaw vectors of the shared manifest are not read by the harness yet: it runs on a seeded synthetic stand-in of the same shape, and every file and every row says `kind: standin`. An embedded engine runs in a worker process, and the kill is a SIGKILL of that worker from outside at seeded points inside five windows. The model derives the exact live set and versions at every operation number from the seeded schedule, the harness appends the operation number to a side file after the engine returned success, and after each restart the invariants INV1 to INV8 are checked and the run continues. A process kill cannot show the fsync difference between the classes, so a result reads `no loss in N kills`. Where an engine has no vector part or no maintenance statement, the row says so (`does not apply` or `cannot express`).
 
 ```bash
-LL="uv run --no-project --with numpy --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 python -I experiments/lifecycle_lane/lifecycle_cli.py"
+LL="uv run --no-project --with numpy==2.5.5 --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 python -I experiments/lifecycle_lane/lifecycle_cli.py"
 ROOT=$HOME/bench-data/lifecycle_lane-inputs W=$HOME/bench-data/lifecycle_lane-study
 $LL make-inputs --data-root $ROOT --profile small          # the growth and the kill schedule and inputs.json
 $LL check-data --data-root $ROOT --work $W
 $LL prepare --data-root $ROOT --work $W                    # schedule hashes, operation counts, the digest of the final model state
 $LL engines                                               # the durability settings of 6.6 with the flags the harness derives
-for b in sqlite duckdb; do for w in growth kill; do for d in $([ $w = kill ] && $LL kill-classes --backend $b || echo bounded); do
+for b in sqlite; do for w in growth kill; do for d in $([ $w = kill ] && $LL kill-classes --backend $b || echo bounded); do
   $LL cell --data-root $ROOT --work $W --cell-json "{\"backend\": \"$b\", \"lane\": \"lifecycle\", \"scale\": \"small\", \"workload\": \"$w\", \"durability_class\": \"$d\"}"
 done; done; done
 $LL series --work $W                                      # per-step series and the measurements tables
-$LL solo --data-root $ROOT --work $W --run-name YY.MM
-$LL plan --data-root $ROOT --work $W --run-name YY.MM && $LL parallel --data-root $ROOT --work $W --run-name YY.MM && $LL analyze --data-root $ROOT --work $W --run-name YY.MM
+Q=(--backends sqlite --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+$LL plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
+$LL parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
+$LL analyze --data-root $ROOT --work $W --run-name 26.12
 ```
 
 `experiments/lifecycle_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root, runs every cell once per engine at its classes (`bounded`, and `strict` for the kill workload of an engine with a strict setting), and prints the outcome table and the measurements tables from the rows it wrote (it is never a result of the study): `$LL smoke --work $HOME/build-scratch/lifecycle_lane-smoke`.
 
-A served engine (PostgreSQL, Redis, MongoDB, SurrealDB, Neo4j, Memgraph, ArangoDB, CrateDB, ArcadeDB and Qdrant so far) is a container that the harness owns, with one bind-mounted data directory (`lifecycle_served.py`). The fault is `docker kill --signal KILL <container>`, as the design says in 3.11, followed by `docker start` of the same container (same data directory, flags, cpuset, memory cap and port) and a new worker that reconnects; the old worker, which holds a dead connection, is ended after the container is gone. The adapter smoke jobs `lifecycle / postgresql`, `lifecycle / redis`, `lifecycle / mongodb`, `lifecycle / surrealdb_embedded`, `lifecycle / surrealdb_served`, `lifecycle / neo4j`, `lifecycle / memgraph`, `lifecycle / arangodb`, `lifecycle / cratedb`, `lifecycle / arcadedb`, `lifecycle / qdrant`, `lifecycle / lancedb`, `lifecycle / chroma` and `lifecycle / ladybugdb` (an embedded engine with its own job: the `ladybug` package is installed, no container; `adapter_ci.py run --lane lifecycle --backend postgresql`, needs docker) run the smoke on the pinned image and fails on any cell that is not `answered`, on a failed invariant and on settings that do not read back as the class. Neo4j has no relaxed setting, so it is flagged `stricter than the class` and runs the `bounded` cells only; the forms of checkpoint, compaction and native check are probed on the pinned version when the class opens, and the job summary lists what each probe answered. CrateDB has no multi-statement transaction, so a write operation of its class is two statements (the record, then the ledger move) and the row says `no multi-statement transaction` and reports the torn count of its kills; the job `CrateDB Probes` (`experiments/lifecycle_lane/cratedb_probes.py`) shows `BEGIN`, a multi-row `INSERT` with a failing row and a `kill -9` between the two statements on the pinned image. Qdrant is the same in this respect (a write operation is two calls, the record and then the ledger upsert) and is a vector engine: its class stores the 16-dimension vector, keeps a payload index on the secondary attributes and answers the filtered top-10 of INV6; it has no relaxed setting (about one sync per upsert), so it is flagged `stricter than the class` and runs the `bounded` cells only, with `wal_config` and `flush_interval_sec` read back from the collection. The embedded engines (Chroma and LanceDB) are not served: they run in the worker process and the fault is SIGKILL of that worker, not `docker kill`. Chroma is an embedded engine with its own `chromadb==1.5.9` wheel (no container; its job installs it) and has no relaxed setting, so it is flagged `stricter than the class` and runs the `bounded` cells only; it has no multi-statement transaction across collections, so its write operation is two calls and the row says `no multi-statement transaction` and reports the torn count of its kills; its vector part is present (`l2`, filtered top-10, stored vector bytes), and the maintenance and checkpoint forms are `cannot express`. The memory columns after a clean restart of a served engine are those of the client process, and the row says so; the server's memory is not read yet.
+A served engine is a container that the harness owns, with one bind-mounted data directory (`lifecycle_served.py`). The fault is `docker kill --signal KILL <container>`, as the design says in 3.11, followed by `docker start` of the same container (same data directory, flags, cpuset, memory cap, and port) and a new worker that reconnects. The old worker, which holds a dead connection, is ended after the container is gone. Recovery time counts only the database's own work, from the start of its process to the first answer. CI has one adapter smoke job per engine (`adapter_ci.py run --lane lifecycle --backend postgresql`, needs Docker), which fails on any cell that is not `answered`, on a failed invariant, and on settings that do not read back as the class. An engine with no relaxed setting is flagged `stricter than the class` and runs the `bounded` cells only.
 
 ## Text search lane: harness and smoke
 
-The harness of the text search lane (BM25 retrieval on BEIR NQ and HotpotQA, the Boolean classes, the hybrid class and the bulk load, section 3.7 of [The next design](next-design.md)) is `experiments/text_search_lane`, and its rules are fixed in `experiments/text_search_lane/PREREG-text-search-lane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane names changed). A cell is a query class (or a load, or a write cell) in one of the two configurations of the design, the aligned analyzer and the vendor idiom, and, for the cells that write, the class `bounded`, with `T09` also at `strict` as the check cell (small size, solo, n=3, not in the parallel pass). `durability` reads back the setting of each class and counts the sync calls per commit under `strace` for the in-process engines. It runs SQLite FTS5 and DuckDB `fts` as reference adapters, and ArcadeDB (embedded, `arcadedb-jvm==26.11.1`, a `FULL_TEXT` index with BM25 and an `LSM_VECTOR` index for the hybrid class; the aligned analyzer is a named rewrite and the phrase class `cannot express` at 26.11.1, see the PREREG). A relevance figure (nDCG@10 and recall@100) is computed by our own function from a top-100 run, and the run file is written in TREC format so that `pytrec_eval` or `trec_eval` can check it.
+The harness of the text search lane (BM25 retrieval on BEIR, the Boolean classes, the hybrid class, and the bulk load, section 3.7 of [The next design](next-design.md)) is `experiments/text_search_lane`, and its rules are fixed in `experiments/text_search_lane/PREREG-text-search-lane.md` before any timed run. It shares the driver, schedule, and verdict code of the table lanes. A cell is a query class (or a load, or a write cell) in one of the two configurations of the design, the aligned analyzer and the vendor idiom. The write cells run in the class `bounded`, and `T09` (insert, then find) also at `strict` as the check cell. The next small pass adds `T10` (change the text of one passage) and `T11` (delete one passage), which show no time when a later search does not show the change, and a search with 8 clients, `T02.aligned.8clients`. The judged classes `T02` and `T08` are timed and scored on one fixed sample of 200 questions, and a whole query cell has a limit of 3,600 s at the small size. A relevance figure (nDCG@10 and recall@100) is computed by our own function, and the run file is written in TREC format so that `pytrec_eval` or `trec_eval` can check it. `durability` reads back the setting of each class and counts the sync calls per commit under `strace` for the in-process engines.
 
-The kit downloads nothing. A BEIR zip that is already on disk is unpacked after its md5 is compared with the one the design records, and the SHA-256 of every file goes into `inputs.json`. The first data root holds BEIR NQ and the Cohere Wikipedia text prefix (the large size adds HotpotQA). The hybrid class needs the published BGE-base-en-v1.5 vectors in a raw float32 layout; the converter is a placeholder, so without them Q8 ends `cannot express`.
+The harness downloads nothing. A BEIR zip that is already on disk is unpacked after its md5 is compared with the one the design records, and the SHA-256 of every file goes into `inputs.json`. The next small pass uses BEIR NQ only (the large size adds HotpotQA).
+
+The hybrid class `T08` (BM25 top 60 and vector top 60, fused in the client) needs vectors of the passages and the queries. `experiments/text_search_lane/nq_vectors.py convert` makes them: the passage vectors come from Pyserini's published BGE-base-en-v1.5 index of BEIR NQ, and the query vectors are encoded on CPU with the same model. It downloads that index (about 7.6 GB) and fails unless exact search over the written files reproduces Anserini's published figures within 0.005. The kit of the next small pass checks the SHA-256 of the two files (`config.env`) before it links them. Put the `vectors` folder into the `nq` folder of the data root before `make-inputs`, and build the hybrid store with `load --vectors`. Without the vectors `T08` is `not run`.
 
 ```bash
-TX="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 python -I experiments/text_search_lane/text_search_cli.py"
+TX="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with numpy==2.5.5 --with humemdb==0.4.1 python -I experiments/text_search_lane/text_search_cli.py"
 ROOT=$HOME/bench-data/text_search_lane-inputs W=$HOME/bench-data/text_search_lane-study
-$TX make-inputs --data-root $ROOT --zip nq=/path/to/nq.zip --adopt cohere      # md5 checked, nothing downloaded
+$TX make-inputs --data-root $ROOT --zip nq=mmdb-data/beir-nq/nq.zip      # md5 checked, nothing downloaded
 $TX check-data --data-root $ROOT --work $W
 $TX prepare --data-root $ROOT --work $W                  # the seeded query lists, the expected sets, the load digest, the write cells' passages
-for b in sqlite duckdb; do for d in nq cohere; do for c in aligned vendor; do
-  $TX load --data-root $ROOT --work $W --backend $b --dataset $d --config $c         # the bulk path, the state the runs use, checked against the oracle's digest
-  $TX qualify --data-root $ROOT --work $W --backend $b --dataset $d --config $c  # untimed: the form of each class
-done; done; done
-$TX solo --data-root $ROOT --work $W --run-name YY.MM
-$TX plan --data-root $ROOT --work $W --run-name YY.MM && $TX parallel --data-root $ROOT --work $W --run-name YY.MM && $TX analyze --data-root $ROOT --work $W --run-name YY.MM
+for b in sqlite humemdb; do for c in aligned vendor; do      # the in-process engines; a served engine also needs Docker and its pinned image
+  $TX load --data-root $ROOT --work $W --backend $b --dataset nq --config $c      # the bulk path, the state the runs use, checked against the oracle's digest
+  $TX qualify --data-root $ROOT --work $W --backend $b --dataset nq --config $c   # untimed: the form of each class
+done; done
+Q=(--backends sqlite,humemdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+$TX plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
+$TX parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
+$TX analyze --data-root $ROOT --work $W --run-name 26.12
 ```
 
 `experiments/text_search_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny synthetic BEIR-shaped data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$TX smoke --work $HOME/build-scratch/text_search_lane-smoke`, and `--parallel` also plans and runs the parallel pass.
 
 ## Cross-model lane: harness and smoke
 
-The harness of the cross-model lane (a vector search, a one-hop graph expansion from what it found, and a record update behind each hit in one transaction, with the reads and writes that make up its parts; section 3.10 of [The next design](next-design.md)) is `experiments/cross_model_lane`, and its rules, with what each engine of the roster provides natively for each step, are fixed in `experiments/cross_model_lane/PREREG-cross-model-lane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule, A/A control and verdict code, with the lane names changed). The cells are CM01 to CM04 (reads, class `-`) and CM06 to CM09 (writes, class `bounded`, CM06 once more at `strict` as the check cell); CM10, the atomicity trial, is untimed and is run and recorded by `qualify`. SQLite (with a brute-force vector function) and DuckDB (list inner product) are the reference adapters; the other engines of the roster have stub classes whose cells are rows that say `not run` and why.
+The harness of the cross-model lane (a vector search, a one-hop graph expansion from what it found, and a record update behind each hit in one transaction, with the reads and writes that make up its parts; section 3.10 of [The next design](next-design.md)) is `experiments/cross_model_lane`, and its rules, with what each engine provides natively for each step, are fixed in `experiments/cross_model_lane/PREREG-cross-model-lane.md` before any timed run. It shares the driver, schedule, A/A control, and verdict code of the table lanes. The cells are CM01 to CM04 (reads, class `-`) and CM06 to CM09 (writes, class `bounded`, CM06 once more at `strict` as the check cell). CM10, the atomicity trial, is untimed and is run and recorded by `qualify`.
 
-The registered data is the Caselaw cases joined to the CourtListener citation map (`caselaw-courtlistener-join` in `datasets/manifest.json`). The set is built from the public files by `generate --profile small --sources DIR` (the kit `cross-model-small-data-20261222` downloads them, checks each against its pin, builds the join and the exact answers; 2026-12-22: the set exists and the lane is in the kit of the next small pass, #794). Without `--sources`, `generate` writes only the labelled stand-in (`--standin`, profiles `smoke` and `micro`), which is never data of a published figure, and the profile `small` refuses.
+The registered data is the Caselaw cases joined to the CourtListener citation map (`caselaw-courtlistener-join` in `datasets/manifest.json`). `generate --profile small --sources DIR` builds it from the public files. The kit `cross-model-small-data-20261222` downloads them, checks each against its pin, and builds the join and the exact answers. Without `--sources`, `generate` writes only the labelled stand-in (`--standin`, profiles `smoke` and `micro`), which is never data of a published figure, and the profile `small` refuses.
 
 ```bash
-CM="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 python -I experiments/cross_model_lane/cross_model_cli.py"
+CM="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with numpy==2.5.5 --with humemdb==0.4.1 python -I experiments/cross_model_lane/cross_model_cli.py"
 ROOT=$HOME/bench-data/cross_model_lane-inputs W=$HOME/bench-data/cross_model_lane-study
 $CM generate --data-root $ROOT --profile smoke --standin
 $CM check-data --data-root $ROOT --work $W --deep
 $CM prepare --data-root $ROOT --work $W                  # seeded bindings, the exact top-10 of every vector step
-for b in sqlite duckdb; do
+for b in sqlite humemdb; do                              # the in-process engines; a served engine also needs Docker and its pinned image
   $CM load --data-root $ROOT --work $W --backend $b      # bulk load into a store for the read cells
   $CM qualify --data-root $ROOT --work $W --backend $b   # untimed: the form of each operation, the CM10 trial, the loaded state equal to the manifest, the class settings read back
 done
-$CM solo --data-root $ROOT --work $W --run-name YY.MM
+Q=(--backends sqlite,humemdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+$CM plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
+$CM parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
+$CM analyze --data-root $ROOT --work $W --run-name 26.12
 ```
 
-`experiments/cross_model_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$CM smoke --work $HOME/build-scratch/cross_model_lane-smoke`. The adapter smoke of CI runs it per engine: `uv run --no-project python -I experiments/adapter_ci.py run --lane cross_model --backend sqlite`.
+`experiments/cross_model_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$CM smoke --work $HOME/build-scratch/cross_model_lane-smoke`. The adapter smoke of CI runs it per engine: `uv run --no-project python -I experiments/adapter_ci.py run --lane cross_model --backend humemdb`.
 
 ## Mixed parallel pass: one queue over several lanes
 
-One whole-host pass can run the cells of several lanes at once (humemai/mmdbbench#588), so a memory-heavy cell of one modality runs beside light cells of another instead of the end of a pass waiting on a few heavy cells of one kind. `experiments/mixed_pass.py` takes each lane's own arguments (the ones its `run_ab.sh` gives `parallel`), merges the lanes' schedules into one queue (one random permutation over all cells, the best of 300 seeded shuffles by `neighbour_score`, with the modality as one more balance term), and runs it on one memory budget. Each lane keeps its schedule, its A/A copy, its work folder, its rows file and its `analyze`. The table, document, key-value, lifecycle, time-series, text-search, cross-model, graph and vector lanes take part. The vector lane is given as its `run-plan --phase queue` arguments (`--lane "vector=experiments/vector_lane/__main__.py run-plan --schedule ... --out-dir ... --data-root ... --workdir ... --phase queue --run-name YY.MM"`); it calibrates its cells without a learned peak first, as its own pass does, and its rows (`rows.jsonl` of its `--out-dir`) carry `modality` and `mixed_pass`; its `analyze` is its `verdict` (give `--work`: it reports the mixed pass result for the lane's cells). It has no solo pass, so the queue predicts no wall time for its cells (every one counts as one unit, as in its own queue).
+One whole-host pass can run the cells of several lanes at once (humemai/mmdbbench#588), so a memory-heavy cell of one modality runs beside light cells of another instead of the end of a pass waiting on a few heavy cells of one kind. `experiments/mixed_pass.py` takes each lane's own arguments (the ones its `run_ab.sh` gives `parallel`), merges the lanes' schedules into one queue (one random permutation over all cells, the best of 300 seeded shuffles by `neighbour_score`, with the modality as one more balance term), and runs it on one memory budget. Each lane keeps its schedule, its A/A copy, its work folder, its rows file and its `analyze`. The table, document, key-value, lifecycle, time-series, text-search, cross-model, graph and vector lanes take part. The vector lane is given as its `run-plan --phase queue` arguments (`--lane "vector=experiments/vector_lane/__main__.py run-plan --schedule ... --out-dir ... --data-root ... --workdir ... --phase queue --run-name YY.MM"`); it calibrates its cells without a learned peak first, as its own pass does, and its rows (`rows.jsonl` of its `--out-dir`) carry `modality` and `mixed_pass`; its `analyze` is its `verdict` (give `--work`: it reports the mixed pass result for the lane's cells). It has no solo pass, so the queue predicts no wall time for its cells (every one counts as one unit, as in its own queue). The next small pass runs its queue in two parts: `--part one` holds every cell with one client, and `--part clients` holds the cells with 8 clients, which run on bigger workers. `plan`, `balance`, and `parallel` take the flag.
 
 ```
 LANES=(--lane "document=experiments/document_lanes/document_cli.py parallel --data-root $DOCROOT --work $DOCW --run-name YY.MM --backends sqlite,postgresql"
@@ -774,11 +834,11 @@ ARGS=(--work $MIXED --workers 0-1/2-3/4-5/6-7/8-9/10-11 --budget-gb 56 --margin-
 "${MX[@]}" analyze --work $MIXED "${LANES[@]}"
 ```
 
-The children of the pass start with the Python of the mixed driver, not with the `--with` of each lane's `run_ab.sh`, so the driver runs in an environment that holds the packages of every lane: `deps` prints the union, read from the lanes' `run_ab.sh`. When two lanes pin one package differently (today `arcadedb-jvm` is 26.11.1 in the table, document, time-series and text-search wrappers and 26.11.1.post4 in the cross-model and graph ones), `deps` refuses and names the packages; the lanes then need one pin, or separate passes. `parallel` also refuses to start when a package of a lane's wrapper is not installed in its environment. `experiments/mixed_pass_smoke.sh WORKDIR` runs the pass over the real graph, time series and vector lane CLIs at the smallest scale (stand-in data, in-process engines) and `mixed_pass_smoke_check.py` asserts scored rows, A/A copies and the pass id per modality; CI runs it as `Mixed Pass Smoke`. Every lane's containers carry the one label `mmdb.table_lanes=1` (the lifecycle lane too), which is how the driver tells the study's containers from foreign ones.
+The children of the pass start with the Python of the mixed driver, not with the `--with` of each lane's `run_ab.sh`, so the driver runs in an environment that holds the packages of every lane: `deps` prints the union, read from the lanes' `run_ab.sh`. When two lanes pin one package differently, `deps` refuses and names the packages; the lanes then need one pin, or separate passes. Today they agree. The key-value wrapper defaults to the native ArcadeDB wheel, so set `KV_ARCADE_PACKAGE=arcadedb-jvm==26.12.1.post1` when its lane joins the pass. `parallel` also refuses to start when a package of a lane's wrapper is not installed in its environment. `experiments/mixed_pass_smoke.sh WORKDIR` runs the pass over the real graph, time series and vector lane CLIs at the smallest scale (stand-in data, in-process engines) and `mixed_pass_smoke_check.py` asserts scored rows, A/A copies and the pass id per modality; CI runs it as `Mixed Pass Smoke`. Every lane's containers carry the one label `mmdb.table_lanes=1` (the lifecycle lane too), which is how the driver tells the study's containers from foreign ones.
 
 What the pass does with a run that is not a plain answer (humemai/mmdbbench#878). A wrong answer (the cold answer or any timed repetition) makes the run invalid for its own reason, so the cell stops after three of them and is in the result as `wrong`, with no figure; in the lifecycle lane a wrong answer is the finding, so the row stays valid and carries no timing figure. A run over its limit, not finished, or out of memory at the cell's full cap is a finished run, not repeated; `analyze` lists every scheduled cell with its outcome and its runs per outcome (`outcomes`), and a cell that has such a run among the runs it is read from shows that outcome and no figure. A cell the lane does not run (`cannot express`, not installed) gets its row from the pass itself. A run that ends for memory below the cell's full cap is queued again at the full cap, for every engine alike. The `strict` check cells are cells of the pass. Helper containers (the copy of a volume, the cache drop, a `chown`) run on the cell's cpus with its CPU quota, and foreign load is read over the timed part with one threshold, 0.5 busy core, for every lane.
 
-Before the pass: setup, loads, `solo` (where the lane has one) and the lane's own `plan` (with `--peak-fallback-gb`) are done for every lane, and the disk holds the sum of the lanes' stores; `plan` and `parallel` refuse a lane whose stores are missing (a vector store needs its payload as well as its meta), naming the lane, the path and the step that makes it. The order is `calibrate`, `plan`, `balance`, `parallel`. `calibrate` runs each lane's calibration block (the capped cells without a saved peak, once each, never as data) and writes the peaks, with no timed run. It exits non-zero and lists the cells when a cell the pass needs still has no peak (a failed calibration run; the peaks written stay, a rerun calibrates only the missing ones; `--allow-missing '<lane>|<cell>'` lets a cell the driver reported broken stay out; the cells it names are kept in `$MIXED/excluded_cells.json`, and `plan` and `parallel` leave them out of the queue and list them among the cells that stay out; calibration retries such a cell when its cap fits the budget and skips it, without a refusal, when it does not). `plan` then builds the queue from every peak and writes `$MIXED/queue_mixed.json`, printing the runs per modality and the score without running anything. `balance --work $MIXED` reads that file alone (no lane is loaded) and prints how even the shuffle is: the score recomputed from the recorded predicted wall times, per modality the mean time its cells spend beside each other modality (min, max and max/min over those modalities), and the cell pairs met most and least (and how many never meet). Time is in the units of the prediction: solo wall seconds, one unit for a cell with no solo run. It prints figures and applies no threshold; the operator reads them before `parallel`. `parallel` skips the cells that are calibrated already, builds the same queue (same peaks, same seed), and runs it. Its rows carry the pass id (`--pass-id`, default: the lanes and run names), and a restart counts only the rows of that pass, so a per-lane pass of the same run name in the same folder is neither resumed from nor analyzed with it. `analyze` runs each lane's own `analyze` over the rows of the pass.
+Before the pass: setup, loads, and the lane's own `plan` (with `--peak-fallback-gb`) are done for every lane (and `solo` for a study that wants solo figures; the next small pass has none), and the disk holds the sum of the lanes' stores; `plan` and `parallel` refuse a lane whose stores are missing (a vector store needs its payload as well as its meta), naming the lane, the path and the step that makes it. The order is `calibrate`, `plan`, `balance`, `parallel`. `calibrate` runs each lane's calibration block (the capped cells without a saved peak, once each, never as data) and writes the peaks, with no timed run. It exits non-zero and lists the cells when a cell the pass needs still has no peak (a failed calibration run; the peaks written stay, a rerun calibrates only the missing ones; `--allow-missing '<lane>|<cell>'` lets a cell the driver reported broken stay out; the cells it names are kept in `$MIXED/excluded_cells.json`, and `plan` and `parallel` leave them out of the queue and list them among the cells that stay out; calibration retries such a cell when its cap fits the budget and skips it, without a refusal, when it does not). `plan` then builds the queue from every peak and writes `$MIXED/queue_mixed.json`, printing the runs per modality and the score without running anything. `balance --work $MIXED` reads that file alone (no lane is loaded) and prints how even the shuffle is: the score recomputed from the recorded predicted wall times, per modality the mean time its cells spend beside each other modality (min, max and max/min over those modalities), and the cell pairs met most and least (and how many never meet). Time is in the units of the prediction: solo wall seconds, one unit for a cell with no solo run. It prints figures and applies no threshold; the operator reads them before `parallel`. `parallel` skips the cells that are calibrated already, builds the same queue (same peaks, same seed), and runs it. Its rows carry the pass id (`--pass-id`, default: the lanes and run names), and a restart counts only the rows of that pass, so a per-lane pass of the same run name in the same folder is neither resumed from nor analyzed with it. `analyze` runs each lane's own `analyze` over the rows of the pass.
 
 ## ArcadeDB: four versions on seven models
 

@@ -41,6 +41,10 @@ get_caselaw_1536() {
   fetch "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_base_embeddings.bin" "caselaw-1536/caselaw_base_prefix1M.bin" "0-6144000007" "4c6c4a758d9cde87a8c774d3122b293574b7d35048098ffd02618e02fbcc5ee7"
 }
 
+get_sift1m() {
+  fetch "https://ann-benchmarks.com/sift-128-euclidean.hdf5" "sift1m/sift-128-euclidean.hdf5" "" "dd6f0a6ed6b7ebb8934680f861a33ed01ff33991eaee4fd60914d854a0ca5984"
+}
+
 get_ldbc_snb_sf1() {
   fetch "https://datasets.ldbcouncil.org/snb-interactive-v1/social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter.tar.zst" "ldbc-snb-sf1/social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter.tar.zst" "" "0b2e240061e51098bc19e9d5ee535cc16d01da522c8aab3d6dfde6350cbe5bf6"
   fetch "https://repository.surf.nl/api/records/dv8ar-apd97/files/interactive-updates-sf1.tar.zst/content" "ldbc-snb-sf1/interactive-updates-sf1.tar.zst" "" "00ccb42205908496871d123319b537daac2cb8c447251e00ea55c7fce6dc63c6"
@@ -86,7 +90,7 @@ get_beir_nq() {
   fetch "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/nq.zip" "beir-nq/nq.zip" "" "2553bf7bfbab47b1436ca00a34bce57320e18e611fd00999a2a3a1b4714be752"
 }
 
-ids="wiki-cohere-768 caselaw-1536 ldbc-snb-sf1 lsqb-sf1 ycsb-1m openalex-works beir-nq"
+ids="wiki-cohere-768 caselaw-1536 sift1m ldbc-snb-sf1 lsqb-sf1 ycsb-1m openalex-works beir-nq"
 if [ "${1:-}" = "-l" ] || [ "$#" -eq 0 ]; then echo "datasets: $ids"; exit 0; fi
 if [ "$1" = "all" ]; then set -- $ids; fi
 for id in "$@"; do

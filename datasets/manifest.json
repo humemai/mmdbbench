@@ -108,7 +108,7 @@
   {
    "id": "caselaw-1536",
    "name": "Caselaw single-vector set, 1,536 dimensions (vector lane)",
-   "use": "vector lane, small size: the first 1,000,000 base rows, the 89,812 published queries and the published answers caselaw_gt_1M; lifecycle lane vectors",
+   "use": "vector lane, small size: the first 1,000,000 base rows, the 89,812 published queries and the published answers caselaw_gt_1M; the lifecycle lane does not read these vectors yet (it runs on a seeded synthetic stand-in)",
    "how": "download; the base file is a byte-range prefix of a 45 GB file",
    "licence": "Source text (COLD Cases) CC0 1.0; embeddings and auxiliary files CDLA-Permissive-2.0 per big-ann caselaw_dataset.md",
    "files": [
@@ -199,6 +199,22 @@
       "norm_min": 0.9999998707419993,
       "norm_max": 1.0000001446411144
      }
+    }
+   ]
+  },
+  {
+   "id": "sift1m",
+   "name": "SIFT1M, 128 dimensions (vector lane)",
+   "use": "vector lane, small size: the L2 dataset, 1,000,000 base vectors, 10,000 queries, and the published 100 nearest neighbours of each query",
+   "how": "download the ann-benchmarks file",
+   "licence": "CC0: the authors waived all copyright and related rights (http://corpus-texmex.irisa.fr/)",
+   "files": [
+    {
+     "path": "sift1m/sift-128-euclidean.hdf5",
+     "kind": "download",
+     "url": "https://ann-benchmarks.com/sift-128-euclidean.hdf5",
+     "bytes": 525128288,
+     "sha256": "dd6f0a6ed6b7ebb8934680f861a33ed01ff33991eaee4fd60914d854a0ca5984"
     }
    ]
   },
@@ -827,401 +843,23 @@
   {
    "id": "tsbs-devops-s100",
    "name": "TSBS devops, 100 hosts (time series lane)",
-   "use": "time series lane, small size: three days at a 10 second interval, 23,328,000 points",
-   "how": "generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e (the repository has no tags); built with go 1.23.4",
+   "use": "time series lane, small size: one day at a 10 second interval, 7,776,000 points (the set the next small pass adopts)",
+   "how": "generated with timescale/tsbs commit c08b6b906f335312f48c3602dce16a21189daf32 (the repository has no tags); built with go 1.27.4",
    "generate": [
-    "cd mmdb-data && git clone https://github.com/timescale/tsbs.git && cd tsbs && git checkout 8323e59c74027b108f4ad5ec5d3e498b0101a02e",
-    "go build ./cmd/tsbs_generate_data && go build ./cmd/tsbs_generate_queries",
-    "mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx > ../tsbs-devops-s100/data/devops_influx_s100.lp"
+    "cd mmdb-data && git clone https://github.com/timescale/tsbs.git && cd tsbs && git checkout c08b6b906f335312f48c3602dce16a21189daf32",
+    "go build ./cmd/tsbs_generate_data",
+    "mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-02T00:00:00Z --log-interval=10s --format=influx > ../tsbs-devops-s100/data/devops_influx_s100.lp"
    ],
    "licence": "MIT (TSBS code); the generated data is synthetic",
-   "note": "tsbs_generate_queries failed for three of the 45 combinations of query type and format (cratedb: cpu-max-all-1, cpu-max-all-8, high-cpu-all), so 42 query files exist",
+   "note": "the lane draws its own query bindings, so no TSBS query files are pinned at this size; the pass keeps the file compressed with `gzip -n -6` (gzip 1.14) as `devops_s100.lp.gz`, 329,444,847 bytes, SHA-256 `05cc874076cc0ecdd5f09bb4f5f5e4e62a0629fef327efb7cb6b6b46c82107f1`; recorded by `research/studies/data-tpc-tsbs-20261204`",
    "files": [
     {
      "path": "tsbs-devops-s100/data/devops_influx_s100.lp",
      "kind": "generated",
-     "command": "tsbs_generate_data --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx",
-     "bytes": 10008959124,
-     "sha256": "f76990c7f0acc0a71d5966acbe91f9e5fa56531a3e2d474c86dcb6183ba9f6d4",
-     "rows": 23328000
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_timescaledb_single-groupby-1-1-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-1-1 --format=timescaledb",
-     "bytes": 496754,
-     "sha256": "fa5e2e1cd3c1811826509522a3b6f60a6b7a058b0cc738550470177beaaf685b",
-     "rows": 4007,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_timescaledb_single-groupby-1-1-12.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-1-12 --format=timescaledb",
-     "bytes": 498754,
-     "sha256": "85b969c77e2a5fe0965f5e7e9868df5d40df8de83f039f81f56de46ab438ef44",
-     "rows": 4007,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_timescaledb_single-groupby-1-8-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-8-1 --format=timescaledb",
-     "bytes": 566100,
-     "sha256": "e2ff9d44f19569c2594f1d62a92323b6d28b808bab266464ff38cee45ea6d851",
-     "rows": 4007,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_timescaledb_single-groupby-5-1-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-1-1 --format=timescaledb",
-     "bytes": 644754,
-     "sha256": "d69ad207efd4c649ce9a9910d1ddd0ae5505b9d52744b14f95b9552ad5f4c971",
-     "rows": 4007,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_timescaledb_single-groupby-5-1-12.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-1-12 --format=timescaledb",
-     "bytes": 646754,
-     "sha256": "19cf4618fef6cd8f98f095a152d25467b8e88ab1ca71983bf19be04ce66478fb",
-     "rows": 4007,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_timescaledb_single-groupby-5-8-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-8-1 --format=timescaledb",
-     "bytes": 714100,
-     "sha256": "3691caa0f1d3c382424af0ea12c4ad4b0d3cf25d19cc022e042979f33ce3ddb9",
-     "rows": 4007,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_timescaledb_cpu-max-all-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=cpu-max-all-1 --format=timescaledb",
-     "bytes": 845754,
-     "sha256": "a4bb4d3c94faac644fb884877bf698f38402cd6fb4e6f5851e214b9f605d0ed0",
-     "rows": 4007,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_timescaledb_cpu-max-all-8.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=cpu-max-all-8 --format=timescaledb",
-     "bytes": 915100,
-     "sha256": "bd19c2d754c75d803b14bc94c84442947b5ce7e097232d3634602c9a161b0c3a",
-     "rows": 4007,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_timescaledb_double-groupby-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-1 --format=timescaledb",
-     "bytes": 619877,
-     "sha256": "45dc5d45a091c995cde0db5090a7fc93c0c12f41321de519e730031150927b34",
-     "rows": 11007,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_timescaledb_double-groupby-5.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-5 --format=timescaledb",
-     "bytes": 843877,
-     "sha256": "46120506a2f81427ad7d40c412d685da204c3bd1e88e52e4a2579b10ac037459",
-     "rows": 11007,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_timescaledb_double-groupby-all.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-all --format=timescaledb",
-     "bytes": 1140877,
-     "sha256": "f6e3cb519310a501615b8cb306f32ee33fcb29ab6b1282a4c56a27b44a724124",
-     "rows": 11007,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_timescaledb_high-cpu-all.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=high-cpu-all --format=timescaledb",
-     "bytes": 255877,
-     "sha256": "2518f0014c217831b3e783d0a0508036cd1f1296521f09358ea29a654a18274a",
-     "rows": 7,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_timescaledb_high-cpu-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=high-cpu-1 --format=timescaledb",
-     "bytes": 322774,
-     "sha256": "3039f2d6a49d9a0b2c2c46eb64a005717c182287bb9af2691365e3faaf2c7c9d",
-     "rows": 7,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_timescaledb_lastpoint.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=lastpoint --format=timescaledb",
-     "bytes": 256089,
-     "sha256": "e3089a728af3d6662b36006b9306ebe1050acef3e5c53684e875d83599aaf285",
-     "rows": 7,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_timescaledb_groupby-orderby-limit.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=groupby-orderby-limit --format=timescaledb",
-     "bytes": 362983,
-     "sha256": "ca1415b9c98602322e19231d9e6ec6cae4d74f0977d09d0dadf233f855b3aca4",
-     "rows": 5007,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_influx_single-groupby-1-1-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-1-1 --format=influx",
-     "bytes": 510939,
-     "sha256": "d08ed3d2c41d3d9f891859924178644932d22e8942f7a7b456492129a37d9f64",
-     "rows": 8,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_influx_single-groupby-1-1-12.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-1-12 --format=influx",
-     "bytes": 512939,
-     "sha256": "9d305f7054a9f71191c1065058d2f37d2fb631e1b2b5753ab2290d7a539baae5",
-     "rows": 8,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_influx_single-groupby-1-8-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-8-1 --format=influx",
-     "bytes": 889571,
-     "sha256": "55e85fdd1f070a52ff27b294059241f00dfe98e849fe73c9b005f27a3318038d",
-     "rows": 8,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_influx_single-groupby-5-1-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-1-1 --format=influx",
-     "bytes": 679939,
-     "sha256": "2e0c212c6b56df41e3b7bdd30255e855509755d721ff7b1307d298a53a5f1f98",
-     "rows": 8,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_influx_single-groupby-5-1-12.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-1-12 --format=influx",
-     "bytes": 681939,
-     "sha256": "03a169066a52221d081db4c2a57bebba31e360a71b02e144eba09b9fdd9d4f00",
-     "rows": 8,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_influx_single-groupby-5-8-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-8-1 --format=influx",
-     "bytes": 1057571,
-     "sha256": "21e258092188eacf49524525918c6de6ea386ffd4a16c898d83744c3f2a85571",
-     "rows": 8,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_influx_cpu-max-all-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=cpu-max-all-1 --format=influx",
-     "bytes": 896939,
-     "sha256": "5b3ac058c95f79d4eeb928befdf3d7e3e04991845f42284f237f34fa9be5d780",
-     "rows": 8,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_influx_cpu-max-all-8.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=cpu-max-all-8 --format=influx",
-     "bytes": 1273571,
-     "sha256": "b09227479edd52b268627449dfc18ca3be95a90701a9016e0b6df269a3f4ddb7",
-     "rows": 8,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_influx_double-groupby-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-1 --format=influx",
-     "bytes": 459133,
-     "sha256": "d316018db514d9a5b4ebde9ff42be832b529d851a2999c0081fc35243df2687a",
-     "rows": 8,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_influx_double-groupby-5.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-5 --format=influx",
-     "bytes": 636133,
-     "sha256": "3469d2d5c3270715b9d8652765a98825b6088347c4e9d169918f69aeac14d11e",
-     "rows": 8,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_influx_double-groupby-all.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-all --format=influx",
-     "bytes": 869133,
-     "sha256": "e0cd4df4521d552aa1cad312a3a8abeb156e54dba7be18fb30d3e6e2085d96ca",
-     "rows": 8,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_influx_high-cpu-all.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=high-cpu-all --format=influx",
-     "bytes": 372133,
-     "sha256": "e6054369c589ac5baee42cf953768bed23c43442db2ff5bbeba5d1d916fdb0e4",
-     "rows": 8,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_influx_high-cpu-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=high-cpu-1 --format=influx",
-     "bytes": 434939,
-     "sha256": "86578d255e10e60fb38eb49289a4c06fbf33dbd57f51e35846ee9076f90e8998",
-     "rows": 8,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_influx_lastpoint.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=lastpoint --format=influx",
-     "bytes": 215133,
-     "sha256": "1eae6c9072be90414eda7f712a1396234fbc1e41d03bd6444e3f13cd31fe6e39",
-     "rows": 8,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_influx_groupby-orderby-limit.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=groupby-orderby-limit --format=influx",
-     "bytes": 361133,
-     "sha256": "30ef1eadb4fbbda5a25fbd1f8bc60ccd0cf56722343c409ff3fb2cdb31b8c411",
-     "rows": 8,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_cratedb_single-groupby-1-1-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-1-1 --format=cratedb",
-     "bytes": 396983,
-     "sha256": "fafa51e097885de3c79ebb2cc7743191bd28434d1a60d53463907fdca28752d2",
-     "rows": 9006,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_cratedb_single-groupby-1-1-12.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-1-12 --format=cratedb",
-     "bytes": 398983,
-     "sha256": "a5b0d5724f90973add87860b2194492661a738b325343ff4b9256bfcdec686f9",
-     "rows": 9006,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_cratedb_single-groupby-1-8-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-8-1 --format=cratedb",
-     "bytes": 474299,
-     "sha256": "809f60966f2ab88f0ad33d4cf66fec849058ce56b4b4e61a2963e6ee3463387d",
-     "rows": 9006,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_cratedb_single-groupby-5-1-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-1-1 --format=cratedb",
-     "bytes": 545983,
-     "sha256": "b2a612d0e1a1b99003531bffb543640df8dd0451386b4f556a9e65d3da1521fd",
-     "rows": 9006,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_cratedb_single-groupby-5-1-12.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-1-12 --format=cratedb",
-     "bytes": 547983,
-     "sha256": "74868f75c7675b7b47b57d1a4726d9177de5f216c6fd93850ce7f267c4062974",
-     "rows": 9006,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_cratedb_single-groupby-5-8-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-8-1 --format=cratedb",
-     "bytes": 622299,
-     "sha256": "a02e3a869e44dc6875c6a8e96621452c2d51b6c35d8f97ccead5428f4730e8af",
-     "rows": 9006,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_cratedb_double-groupby-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-1 --format=cratedb",
-     "bytes": 355080,
-     "sha256": "9567521b4edb5e37713bb562c2d446799df1ed889a25ad5a781395d9a7be4a38",
-     "rows": 8006,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_cratedb_double-groupby-5.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-5 --format=cratedb",
-     "bytes": 512080,
-     "sha256": "ddf0c4698c9d40703fe60702b22afb47b858deca6f8e91bd8f5bc5ff5b5c73b2",
-     "rows": 8006,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_cratedb_double-groupby-all.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-all --format=cratedb",
-     "bytes": 719080,
-     "sha256": "57d9f3e8b7ca7d0df035fd5ba2e64a1f019f8e1d905c2f22495f9722aa1669cb",
-     "rows": 8006,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_cratedb_high-cpu-1.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=high-cpu-1 --format=cratedb",
-     "bytes": 255983,
-     "sha256": "73b43df5d319147d3cabd3f8320bb0577580ccec44f30d96d9f26a6f2ec9fff0",
-     "rows": 6006,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_cratedb_lastpoint.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=lastpoint --format=cratedb",
-     "bytes": 262080,
-     "sha256": "fec22cf2be3482765cfc3c664f68143673646ad02b7d48c957fb2f7207b0c92c",
-     "rows": 9006,
-     "group": "queries"
-    },
-    {
-     "path": "tsbs-devops-s100/queries/devops_cratedb_groupby-orderby-limit.txt",
-     "kind": "generated",
-     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=groupby-orderby-limit --format=cratedb",
-     "bytes": 304080,
-     "sha256": "7a90ca0afbb6f5563ac0d9c62d3e009cf9f16cd2a8118cf6a317b6c4b4732fce",
-     "rows": 8006,
-     "group": "queries"
+     "command": "tsbs_generate_data --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-02T00:00:00Z --log-interval=10s --format=influx",
+     "bytes": 3322640087,
+     "sha256": "6f1affc0fd6167d6a7f2cd0f8fe6468d923f671a305284342ee1ab935046961c",
+     "rows": 7776000
     }
    ]
   },
@@ -1229,15 +867,15 @@
    "id": "tsbs-devops-s1000",
    "name": "TSBS devops, 1,000 hosts (time series lane, large size)",
    "size": "large",
-   "use": "time series lane, large size: three days at a 10 second interval for 1,000 hosts, 233,280,000 points (ten times the small size)",
-   "how": "generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e, the same build as `tsbs-devops-s100` (go 1.23.4); only `--scale` changes. The data file is 100.4 GB: it is generated as a stream, hashed and never stored, as the weekly job does (7 minutes 48 seconds on a runner); to use it, pipe it into the loader of each engine",
+   "use": "time series lane, large size: three days at a 10 second interval for 1,000 hosts, 233,280,000 points (30 times the small size: ten times the hosts and three times the days)",
+   "how": "generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e, built with go 1.23.4. The data file is 100.4 GB: it is generated as a stream, hashed and never stored, as the weekly job does (7 minutes 48 seconds on a runner); to use it, pipe it into the loader of each engine",
    "generate": [
-    "cd mmdb-data && git clone https://github.com/timescale/tsbs.git && cd tsbs && git checkout 8323e59c74027b108f4ad5ec5d3e498b0101a02e",
+    "cd mmdb-data && git clone https://github.com/timescale/tsbs.git tsbs-large && cd tsbs-large && git checkout 8323e59c74027b108f4ad5ec5d3e498b0101a02e",
     "go build ./cmd/tsbs_generate_data && go build ./cmd/tsbs_generate_queries",
-    "mkdir -p ../tsbs-devops-s1000/data && ./tsbs_generate_data --use-case=devops --seed=123 --scale=1000 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx > ../tsbs-devops-s1000/data/devops_influx_s1000.lp"
+    "./tsbs_generate_data --use-case=devops --seed=123 --scale=1000 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx | sha256sum  # 100.4 GB as a stream: pipe it into the loader instead of sha256sum to use it"
    ],
    "licence": "MIT (TSBS code); the generated data is synthetic",
-   "note": "chosen on 2026-12-07 (open point 6 of docs/next-design.md): 1,000 hosts, bounded by memory like every large size; same seed (123), period and interval as the small size, so the query shapes are those of the small size at ten times the series. The same three cratedb query types fail as at 100 hosts, so 42 query files exist",
+   "note": "chosen on 2026-12-07 (open point 6 of docs/next-design.md): 1,000 hosts, bounded by memory like every large size; same seed (123) and interval as the small size, over three days where the small size has one. tsbs_generate_queries failed for three of the 45 combinations of query type and format (cratedb: cpu-max-all-1, cpu-max-all-8, high-cpu-all), so 42 query files exist",
    "files": [
     {
      "path": "tsbs-devops-s1000/data/devops_influx_s1000.lp",
@@ -17235,7 +16873,7 @@
    "id": "tpcc-small",
    "name": "TPC-C data, 10 warehouses (table lanes)",
    "size": "small",
-   "use": "table OLTP lane, small size: the initial database of TPC-C 5.11.0 for 10 warehouses (about 5.1 million rows)",
+   "use": "no lane yet (the table lanes have no TPC-C transactions; their write cells run on the TPC-H tables); pinned for a later run, small size: the initial database of TPC-C 5.11.0 for 10 warehouses (about 5.1 million rows)",
    "how": "generated by our own seeded generator `experiments/table_lanes/tpcc_data.py`, written from the TPC-C specification (Clause 4.3.3.1 population, 4.3.2 random rules); ours, not TPC-certified, not BenchBase; seed 20261207, load constant C_LOAD = 207, every timestamp 2026-01-01 00:00:00; `check` verifies the twelve consistency conditions of Clause 3.3.2",
    "licence": "the TPC-C specification only; no TPC tool is used and nothing is downloaded; results on this data are not comparable to TPC Benchmark Results; the generated data is not re-hosted, the generator, the seed and the checksums are published",
    "files": [
@@ -17317,7 +16955,7 @@
    "id": "tpcc-large",
    "name": "TPC-C data, 100 warehouses (table lanes, large size)",
    "size": "large",
-   "use": "table OLTP lane, large size: the initial database of TPC-C 5.11.0 for 100 warehouses (49,991,310 rows)",
+   "use": "no lane yet (the table lanes have no TPC-C transactions; their write cells run on the TPC-H tables); pinned for a later run, large size: the initial database of TPC-C 5.11.0 for 100 warehouses (49,991,310 rows)",
    "how": "generated by our own seeded generator `experiments/table_lanes/tpcc_data.py`, written from the TPC-C specification (Clause 4.3.3.1 population, 4.3.2 random rules); ours, not TPC-certified, not BenchBase; seed 20261207, load constant C_LOAD = 207, every timestamp 2026-01-01 00:00:00; `check` verifies the twelve consistency conditions of Clause 3.3.2",
    "licence": "the TPC-C specification only; no TPC tool is used and nothing is downloaded; results on this data are not comparable to TPC Benchmark Results; the generated data is not re-hosted, the generator, the seed and the checksums are published",
    "files": [
@@ -17398,9 +17036,9 @@
   },
   {
    "id": "caselaw-aux",
-   "name": "Caselaw auxiliary files: attributes, filters, filtered answers (vector and lifecycle lanes)",
+   "name": "Caselaw auxiliary files: attributes, filters, filtered answers (cross-model lane)",
    "size": "large",
-   "use": "vector lane filtered arms and lifecycle lane: the metadata of the 7,414,023 base vectors (case id, date, court), the query filters and the published filtered answers, and the low/medium/high match-rate sets",
+   "use": "cross-model lane: `caselaw_base_metadata.jsonl`, the case id, date, and court of the 7,414,023 base vectors; no lane reads the query filters, the published filtered answers, or the low/medium/high match-rate sets yet",
    "how": "download from the Big-ANN host (the host sends no checksum; the SHA-256 and MD5 are ours)",
    "licence": "Source text (COLD Cases) CC0 1.0; embeddings and auxiliary files CDLA-Permissive-2.0 per big-ann caselaw_dataset.md",
    "files": [
@@ -17888,9 +17526,9 @@
  ],
  "pending": [
   {
-   "id": "sift1m-deep96",
-   "name": "SIFT1M and Deep (96 dimensions), the classic vector rows",
-   "state": "sources are the ann-benchmarks files; not in the manifest yet"
+   "id": "deep96",
+   "name": "Deep, 96 dimensions (vector lane, large size)",
+   "state": "the source is the ann-benchmarks file; not in the manifest yet"
   },
   {
    "id": "cohere-wikipedia-text",

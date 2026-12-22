@@ -18,6 +18,13 @@ Every engine is compared only in the lanes it is built for. An in-process engine
 
 The next timed pass runs 4 multi-model databases on all seven models (ArcadeDB, ArangoDB, SurrealDB, and HumemDB) and, for each model, the reference databases that are most popular for it. The list per model, the reasons, and the databases that are no longer run are in [The next design](next-design.md#61-roster-per-lane) and [Decisions](decisions.md#the-database-list-of-the-next-timed-pass-2026-12-18). The maintainer of this benchmark works on ArcadeDB and maintains HumemDB, and both are on the list for that reason. The project page keeps the 26.12 run with the engines it was measured with.
 
+## What to keep in mind when reading the results
+
+- **Who makes this.** The maintainer works on ArcadeDB and maintains HumemDB, two of the four multi-model databases. HumemDB was developed with the queries of this benchmark in view, so its speed on them says less about other queries than the speed of the others does.
+- **Why these four.** Each of them handles all seven models in one database, in its default package, without extensions. PostgreSQL covers most models too, with extensions (pgvector, TimescaleDB), so it is a reference on the models where it is widely used, and the results show it beside the four.
+- **The small size fits in memory.** Its results say how fast a database works on data it can hold, not how it behaves when the disk is the limit.
+- **What is missing.** [What is tested, and what is not](coverage.md) lists every kind of work, with the open issue for each gap.
+
 ## Where to go next
 
 - [Names](naming.md): the one scheme for lanes, sizes, queries and directories.
@@ -31,6 +38,7 @@ The next timed pass runs 4 multi-model databases on all seven models (ArcadeDB, 
 - [The next design](next-design.md): what the next run measures and why: lanes by data shape and workload, datasets, queries with their evidence, runs, and what waits for the new host.
 - [Choosing representative queries](query-selection.md): research for the next version on what real workloads look like, how to choose queries without favouring any engine, and where each current query comes from.
 - [Pre-registration (draft)](preregistration-draft.md): the exact query list, answer sets, thresholds, and rewrite rules proposed for the next version, for review before any engine runs.
+- [What is tested, and what is not](coverage.md): every kind of work people expect of a database, for each part of the benchmark, with the open issue for what is missing.
 - [Durability audit](durability-audit.md): for each engine, the strict and `bounded` settings and the durability system calls per commit, counted at its pinned version.
 - [Decisions](decisions.md): why the method is what it is, with the date of each decision.
 - [Contribute](contribute.md): corrections, new engines, new queries.

@@ -1,10 +1,11 @@
 # Lints what a landing would refuse, on every pull request that touches the harness or the page payload, so the refusal is seen when the change is made and
-# not on landing day (humemai/mmdbbench#343, #202, #197, #124, #123). No Docker, no data, no engine runs, no network: it reads the committed files.
+# not on landing day (humemai/mmdbbench#343, #202, #197, #124, #123). No Docker, no data, no engine runs: it reads the committed files, and asks GitHub only whether an issue is open (#900).
 #
 #   version_consistency_check.py  one engine wears one version in each size on the committed payload (#202: CrateDB 6.4.6 and 6.4.7 in one size)
 #   version_pin_check.py          the digests and package pins of the code, build_images.sh and COMPARATORS.md agree
 #   tools/prereg_markers.py       the PLACEHOLDER and UNVERIFIED counts of every PREREG file may only fall (#343); `--freeze` says 0 on freeze day
 #   tools/payload_lint.py         placeholder text, numeric oddities, contradicting absences and labels, time-budget forms of the payload (#124, #197)
+#   coverage_check.py             every kind of work has a state for every part of the benchmark, a yes has its file, a no has an open issue or a line on the page (#900)
 #   comparator_pins_check.py      REPORT ONLY: the published rows against today's pins. It names the rows that a landing has not replaced yet, so it is
 #                                 red by design until the 26.12.1 rows land; it sets a warning here and fails nothing
 #
@@ -17,17 +18,22 @@ on:
   pull_request:
     paths:
       - 'experiments/**'
+      - 'docs/coverage.md'
+      - 'research/studies/small-pass-20261218/config.env'
       - '.github/workflows/lint-experiments.yml'
   push:
     branches:
       - main
     paths:
       - 'experiments/**'
+      - 'docs/coverage.md'
+      - 'research/studies/small-pass-20261218/config.env'
       - '.github/workflows/lint-experiments.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
+  issues: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
@@ -76,6 +82,12 @@ jobs:
       - name: Page payload lint
         if: ${{ !cancelled() }}
         run: uv run --no-project python tools/payload_lint.py --markdown | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: The list of what is tested, and its page
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run --no-project python coverage_check.py
 
       - name: Published rows against today's pins (report only)
         if: ${{ !cancelled() }}

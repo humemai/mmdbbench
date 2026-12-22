@@ -282,6 +282,7 @@ run() {
     vector-plan)
         pinned_harness || return $?
         [ -e "$MMDB_DATA/manifest.json" ] || { echo "no vector data $MMDB_DATA"; return 4; }
+        printf '%s  %s\n' "$SIFT1M_SHA256" "$MMDB_DATA/sift1m/sift-128-euclidean.hdf5" | sha256sum --quiet -c - || { echo "the SIFT1M file is missing or differs from datasets/manifest.json"; return 4; }
         mkdir -p "$VEC_DIR/run" "$VEC_DIR/work"
         [ ! -e "$VEC_DIR/schedule.json" ] || { echo "$VEC_DIR/schedule.json exists: never overwritten"; return 4; }
         (cd "$(EXP)" && uv run --no-project --with numpy python -I -c 'import sys; sys.path.insert(0, "."); from vector_lane.__main__ import main; sys.exit(main(sys.argv[1:]))' plan --out "$VEC_DIR/schedule.json")

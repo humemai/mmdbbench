@@ -169,7 +169,7 @@ def build(name: str) -> dict:
     for lane in LANES:
         slug = lane["slug"]
         over = run.get("lane_overrides", {}).get(slug, {})
-        body: list = [lane["measures"]]
+        body: list = [over.get("measures", lane["measures"])]
         if has_rows(slug):
             body.append(f"Data: {over.get('data', lane['data'])}. Queries: {over.get('queries', lane['queries'])}.")
         ids = run["lane_tables"].get(slug, [])

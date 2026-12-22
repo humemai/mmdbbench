@@ -5,11 +5,13 @@ One published measurement is one row. A row says what ran, on what, and how it w
 | field | meaning |
 |---|---|
 | `backend` | the engine and arm that ran, for example an in-process arm or a server arm |
-| `lane` | the lane (tables, graphs, vectors, time series, cross-model, lifecycle) |
+| `lane` | the lane (table, document, graph, vector, text search, time series, key-value, cross-model, lifecycle) |
 | `scale` / `tier` | the corpus size |
 | `workload` | the task within the lane |
 | `rep` | the repetition number |
 | `engine_version` | the exact engine version; container runs also record the image digest |
+| `harness_commit` | rows of the next run: the commit of the harness that wrote the row: the environment variable `MMDB_HARNESS_COMMIT` if it is set, else the checked-out commit of the harness's own folder, else `unknown` (a timed run is then refused) |
+| `image`, `container_image` | rows of the next run: the image, by digest, of a served engine (`container_image` in the vector lane). A resume or an analysis over rows of two harness commits, or of two versions or images of one engine, is refused |
 | `durability_class` | the durability class the run used, where the engine offers more than one |
 | `mem_cap` | the memory cap the run had |
 | `heap` | the heap setting the cell asked for (`ARCADEDB_HEAP`, for example `4g`) |
@@ -27,7 +29,7 @@ The table lanes of the next run (`table_olap`, `table_oltp`; `experiments/table_
 
 | field | meaning |
 |---|---|
-| `lane`, `scale`, `workload` | `table_olap` or `table_oltp`; the dataset and scale (`tpch_small`); the query (`q01` to `q22`) or the write cell (`point_read`, `insert`, `update`, `delete`, `read_modify_write`, `rf1`, `rf2`) |
+| `lane`, `scale`, `workload` | `table_olap` or `table_oltp`; the dataset and scale (`tpch_small`); the query (`q01` to `q22`) or the write cell (`point_read`, `insert`, `update`, `delete`, `read_modify_write`, `tpch_rf1`, `tpch_rf2`) |
 | `outcome` | `answered`, `rewrite`, `cannot express`, `error`, `wrong`, `over cap` or `not run`; for a cell that did not run, `error` holds the engine's error and `tried` the forms that were tried |
 | `form` | `suite` (the text of the suite), or the rewrite rules applied, joined by `+` |
 | `mode` | `solo`, `parallel`, `anchor`, `drift`, `calibration` (a calibration run, never data) or `static` (a cell with no timed run) |

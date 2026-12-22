@@ -875,3 +875,13 @@ What the native server cannot take: any `-XX:` flag (the executable stops with `
 ## What this page does not cover
 
 The datasets under "Not in the manifest yet" are not claimed here. The cross-model lane uses the Caselaw vectors with the CourtListener citation map. A later run may adopt a newer version of a dataset; the manifest of that run says so and the earlier figures keep their version ([The next design, section 5](next-design.md#5-runs)).
+
+## The results page of a pass
+
+Write `experiments/runs/<YY.MM>/run.json` with the run name, `"payload": "payload.json"`, the host (`name`, `cpu`, `memory`, `storage`, `os`), and `lane_overrides.<lane>.data` with each lane's data sets and their versions. Then run, from the repository root:
+
+```bash
+uv run --no-project --with numpy --with sqlean.py==3.54.1.0 --with humemdb==0.4.1 --with requests python experiments/run_payload.py --results <work root of the pass> --run <YY.MM>
+```
+
+It writes `payload.json` and `page.json` in the run folder, and stops with a list when a registered cell has no verdict.

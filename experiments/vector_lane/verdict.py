@@ -139,7 +139,29 @@ def _outside(lo, hi, b):
     return lo > math.log(1.0 + b) or hi < math.log(1.0 / (1.0 + b))
 
 
-def cell_figure(rows, index=None, metrics=METRICS, log_of=None):
+# the resources a row may hold, carried into the verdict as they are (#901): owned peak memory, CPU seconds of the timed parts, disk of a built vector store
+RESOURCES = ("mem_owned_mib", "cpu_window_s", "disk_bytes")
+
+
+def over_runs(values):
+    """{median, min, max, n} of the values the counted runs have (a None is no value); None when none has one. The one helper of every lane (#254)."""
+    v = [x for x in values if x is not None]
+    return {"median": statistics.median(v), "min": min(v), "max": max(v), "n": len(v)} if v else None
+
+
+def resource_figures(rows):
+    """{name: over_runs} of the resources the counted runs hold."""
+    found = {name: over_runs(r.get(name) for r in rows) for name in RESOURCES}
+    return {name: x for name, x in found.items() if x}
+
+
+def spread_flag(figures, holder=None):
+    """True when the cell's first `needed` run figures spread past the limit: the rule that asks for 5 runs (`sq.runs_owed`)."""
+    needed, _, limit = sq.rule_of_holder(holder)
+    return sq.spread_over(figures[:needed], limit)
+
+
+def cell_figure(rows, index=None, metrics=METRICS, log_of=None, value_of=None):
     """The mixed-load figure of one cell from its valid runs (the first `needed` in queue order): for each decision metric the geometric mean, and
     for the run index the mean and the standard deviation (a spread of the log, about the relative spread). There is no solo reference: the figure is
     what the cell did beside its neighbours, and the neighbours are in `queue.jsonl`. `index`, `metrics` and `log_of` default to the vector lane's
@@ -147,6 +169,7 @@ def cell_figure(rows, index=None, metrics=METRICS, log_of=None):
     `row["metrics"]`)."""
     index = index or run_index
     log_of = log_of or log_value
+    value_of = value_of or metric_value
     idx = [x for x in (index(r) for r in rows) if x is not None]
     out = {"n": len(idx), "index_mean": statistics.fmean(idx) if idx else None, "index_sd": sd(idx) if idx else None}
     for m in metrics:
@@ -154,6 +177,8 @@ def cell_figure(rows, index=None, metrics=METRICS, log_of=None):
         if v:
             g = math.exp(statistics.fmean(v))
             out[m] = {"geomean": 1.0 / g if m == "qps" else g, "sd_log": sd(v)}
+            x = over_runs(value_of(r, m) for r in rows if log_of(r, m) is not None)
+            out[m].update({k: x[k] for k in ("median", "min", "max")})
     return out
 
 
@@ -245,6 +270,9 @@ def changes_figure(rows, holder=None):
         figures = [_change_index(r) for r in counted]
         out["spread"] = sq.spread_of(figures)
         out["spread_over_limit"] = sq.spread_over(figures, sq.rule_of_holder(holder)[2])
+    ranged = ("recall10", *CHANGE_SPEEDS) if out["outcome"] == "reached" else ("recall10",)
+    spans = {name: over_runs(r.get(name) for r in counted) for name in ranged}
+    out["range"] = {name: [x["min"], x["max"]] for name, x in spans.items() if x}
     return out
 
 

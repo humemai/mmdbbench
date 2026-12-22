@@ -500,9 +500,7 @@ def cmd_plan(a):
     sched = core.build_schedule(
         core.plan_stats(
             analyze.solo_stats(core.without_over_cap_loads(a.work, rows)),
-            lambda: [
-                core.cell_id(c) for c, f in study_cells(a) if not f.get("load_over_cap") and not cc.is_check_cell(c)
-            ],
+            lambda: [core.cell_id(c) for c, f in study_cells(a) if not f.get("load_over_cap")],
             getattr(a, "peak_fallback_gb", None),
         ),
         **core.calibration_first_kwargs(getattr(a, "calibration_first_gb", None)),
@@ -536,6 +534,7 @@ def cmd_analyze(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     sched = read_json(p(a.work, "schedule.json")) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
     v = analyze.verdicts(rows, sched.get("classes"), sched)
+    v["loads"] = core.load_records(a.work)
     v["loads_over_cap"], over_cap_md = core.over_cap_notes(
         a.work
     )  # an engine whose load passed its limit shows as over cap, not as missing

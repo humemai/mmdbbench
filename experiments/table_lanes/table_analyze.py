@@ -174,8 +174,13 @@ def verdicts(rows, classes=None, rule=None):
         if outcome == "answered" and first and any(r.get("metrics") for r in first):
             names = sorted({m for r in first for m in r["metrics"]})
             fig = vv.cell_figure(
-                [r for r in first if r.get("metrics")], index=_table_index, metrics=names, log_of=_table_log
+                [r for r in first if r.get("metrics")],
+                index=_table_index,
+                metrics=names,
+                log_of=_table_log,
+                value_of=lambda r, m: (r.get("metrics") or {}).get(m),
             )
+            fig["resources"] = vv.resource_figures(first)
         else:
             fig = {
                 "n": 0,
@@ -190,6 +195,7 @@ def verdicts(rows, classes=None, rule=None):
                     {str(r.get("invalid_reason")) for r in bad}
                 ),  # why the runs of a broken or wrong cell were invalid: the cell shows these, no number
                 "outcomes": counts,
+                "spread_over_limit": vv.spread_flag([run_figure_of(r) for r in rs], rule),
                 "n_valid": len(rs),
                 "n_own_invalid": len(bad),
                 "runs_used": [

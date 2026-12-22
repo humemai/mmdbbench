@@ -36,7 +36,7 @@ cd "$HERE" || exit 1
 rc=0
 for CELL in "l2 arcadedb_graph_server oltp" "l1 arcadedb_server oltp"; do
   set -- $CELL
-  uv run --no-project --python 3.12 --with numpy python runner.py --lanes "$1" --backends "$2" --workloads "$3" --scale tiny --reps 1 --tier sweep --mem "$SMOKE_MEM" --heap "$SMOKE_HEAP" \
+  uv run --no-project --python 3.12 --with numpy==2.5.5 python runner.py --lanes "$1" --backends "$2" --workloads "$3" --scale tiny --reps 1 --tier sweep --mem "$SMOKE_MEM" --heap "$SMOKE_HEAP" \
     --results-file "$TAG.jsonl" > "$OUT/run_$1.log" 2>&1 || { tail -20 "$OUT/run_$1.log"; echo "SMOKE FAIL: runner exited non-zero for $1"; rc=1; }
 done
 [ "$rc" = 0 ] || exit 1

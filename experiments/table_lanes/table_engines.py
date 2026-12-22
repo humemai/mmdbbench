@@ -828,7 +828,7 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
     name = "arcadedb_embedded"
     OWN_JOB = True  # an adapter smoke job of its own (adapter_ci.served_engines)
     EXTRA_DEPS = [
-        "arcadedb-jvm==26.12.1"
+        "arcadedb-jvm==26.12.1.post1"
     ]  # the Java engine through JPype, the wheel of the lane's other commands (table_cli.py)
     JAVA = "21"
     ARCADEDB_BUILD = "jvm"  # `arcadedb_embedded_native` is this class on the `arcadedb` wheel (arcadedb_build.variant)

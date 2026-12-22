@@ -42,7 +42,7 @@ import table_driver as driver  # noqa: E402
 
 SEP = "|"
 VECTOR_DEPS = [
-    "numpy"
+    "numpy==2.5.5"
 ]  # what the vector lane's own process imports; each cell child brings the packages of its arm (`vector_lane.__main__.ARM_DEPS`)
 
 
@@ -350,7 +350,7 @@ def wrapper_deps(cli_path):
                 spec = next(g for g in m.groups() if g)
                 d = re.fullmatch(
                     r"\$\{([A-Za-z_][A-Za-z0-9_]*):-([^}]+)\}", spec
-                )  # a default such as ${KV_ARCADE_PACKAGE:-arcadedb==26.12.1}; the variable, when set and not empty, replaces it
+                )  # a default such as ${KV_ARCADE_PACKAGE:-arcadedb==26.12.1.post1}; the variable, when set and not empty, replaces it
                 out.append((os.environ.get(d.group(1)) or d.group(2)) if d else spec)
     return out
 
@@ -361,6 +361,14 @@ def dist_name(spec):
 
 def union_deps(lane_deps):
     """The union of the lanes' `--with` specs, or a QueueError when two lanes pin one package differently (no single environment can hold both)."""
+    loose = [f"{s} ({lane})" for lane, specs in lane_deps.items() for s in specs if "==" not in s]
+    if loose:
+        # a package that is not pinned is resolved to the newest release when each command starts, so a pass of days could run on two versions of it (humemai/mmdbbench#873)
+        raise sq.QueueError(
+            "a package without a version in the lanes' `--with`: "
+            + ", ".join(sorted(loose))
+            + ". Pin it in the lane's run_ab.sh"
+        )
     pins = {}
     for lane, specs in lane_deps.items():
         for s in specs:

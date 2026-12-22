@@ -510,7 +510,7 @@ def test_the_arcadedb_classes_keep_the_corpus_as_papers_and_citations_and_print_
         and srv.klass == "served"
         and "@sha256:" in srv.IMAGE
     )
-    assert emb.EXTRA_DEPS[0].startswith("arcadedb-jvm==") and emb.JAVA == "21" and "numpy" in emb.EXTRA_DEPS
+    assert emb.EXTRA_DEPS[0].startswith("arcadedb-jvm==") and emb.JAVA == "21" and "numpy==2.5.5" in emb.EXTRA_DEPS
     assert "LSM_VECTOR" in open(os.path.join(CM, "cross_model_engines.py")).read()
 
 

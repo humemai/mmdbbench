@@ -27,7 +27,11 @@ How a setting reaches the engine (the same meaning in the four, read back from t
 
 import os
 
-RELEASE = "26.12.1"
+RELEASE = "26.12.1"  # the engine: the images, their digests and every row's `arcadedb_release`
+# The two wheels at the release of the bindings that carries this engine: 26.12.1.post1 (2026-12-20) holds the 26.12.1 engine jars (the Python
+# glue changed, the JDK AOT cache is on by default in the JVM wheel as shipped), so a row says `arcadedb_release` 26.12.1 and, in
+# `arcadedb_package`, the wheel it ran on (humemai/mmdbbench#873).
+WHEEL_RELEASE = "26.12.1.post1"
 IMAGES = {
     "jvm": "arcadedata/arcadedb@sha256:6d1f66511614d59c8d696963eefb6be176bc65d23986df2c66d99871c02f4892",  # arcadedata/arcadedb:26.12.1
     "native": "arcadedata/arcadedb@sha256:3e66b3fa4cfd5657d43bd80a0536bbf5344541a3362ae3d9beb513d3e0b035b1",  # arcadedata/arcadedb:26.12.1-native
@@ -95,7 +99,7 @@ def names(lane, selection="main"):
 
 
 def wheel_dep(build):
-    return f"{WHEELS[build]}=={RELEASE}"
+    return f"{WHEELS[build]}=={WHEEL_RELEASE}"
 
 
 def image(build):

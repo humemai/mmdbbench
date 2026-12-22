@@ -3140,7 +3140,7 @@ class LadybugDense(Base):
     def _copy(self, ids, vecs):
         import pyarrow as pa
 
-        pa.table(
+        tbl = pa.table(  # noqa: F841 - COPY reads the local by name (ruff removed the name in #633 and the COPY failed: Variable tbl is not in scope)
             {
                 "vid": pa.array(np.asarray(ids, dtype=np.int64)),
                 "embedding": pa.FixedSizeListArray.from_arrays(

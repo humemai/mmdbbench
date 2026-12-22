@@ -81,7 +81,7 @@ def test_sqlite_vec1_cannot_express_inner_product_and_says_why():
     engines.SqliteVec1.check_metric("l2")
     engines.SqliteVec1.check_metric("cosine")
     assert engines.SqliteVec1.breadth_kind is None and engines.SqliteVec1.DISTANCE == {"l2": "l2", "cosine": "cos"}
-    assert cli.ARM_DEPS["sqlite_vec1"] == ["numpy", f"apsw=={vec1_ext.APSW_VERSION}"]
+    assert cli.ARM_DEPS["sqlite_vec1"] == ["numpy==2.5.5", f"apsw=={vec1_ext.APSW_VERSION}"]
 
 
 def test_vec1_pins_are_the_pinned_release_and_a_changed_archive_is_refused(tmp_path, monkeypatch):

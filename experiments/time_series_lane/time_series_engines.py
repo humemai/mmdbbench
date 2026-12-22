@@ -1520,7 +1520,7 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
     JAVA = "21"
     ARCADEDB_BUILD = "jvm"  # `arcadedb_embedded_native` is this class on the `arcadedb` wheel (arcadedb_build.variant)
     FORM = "embedded"
-    EXTRA_DEPS = [ab.wheel_dep("jvm"), "numpy"]
+    EXTRA_DEPS = [ab.wheel_dep("jvm"), "numpy==2.5.5"]
     DESIGN_ROW = "arcadedb"
     CLASS_SETTINGS = {bc.BOUNDED: {"txWalFlush": 0}, bc.STRICT: {"txWalFlush": 1}}
     BULK_PATH = "the Python package's `append_samples` on the async executor (one call per measurement and batch of 10,000 lines), `wait_completion()` at the end; no index step"
@@ -1668,7 +1668,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
 
     name = "arcadedb_server"
     klass = "served"
-    EXTRA_DEPS = ["requests"]
+    EXTRA_DEPS = ["requests==2.34.2"]
     DESIGN_ROW = "arcadedb"
     IMAGE = ab.image(
         "jvm"
@@ -1958,7 +1958,10 @@ ENGINES.update(  # the native builds of ArcadeDB: the same classes on the `arcad
         c.name: c
         for c in (
             ab.variant(
-                TsArcadeEmbedded, "arcadedb_embedded_native", "native", EXTRA_DEPS=[ab.wheel_dep("native"), "numpy"]
+                TsArcadeEmbedded,
+                "arcadedb_embedded_native",
+                "native",
+                EXTRA_DEPS=[ab.wheel_dep("native"), "numpy==2.5.5"],
             ),
             ab.variant(TsArcadeServer, "arcadedb_server_native", "native"),
         )

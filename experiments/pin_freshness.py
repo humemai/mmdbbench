@@ -64,6 +64,9 @@ PIN_FILES = (
 # the image files above were read (`arcadedb-jvm` stood at three versions and none was flagged).
 LANE_FILES = ("*/run_ab.sh", "*/smoke.sh", "*/*_engine*.py", "*/*_cli.py", "*/*/*_cli.py", "adapter_ci.py")
 LANE_JUDGED = ("arcadedb", "arcadedb-jvm")
+# HumemDB is pinned only in the lane wrappers (no image carries it), so it was never judged and 0.4.0 stood behind 0.4.1 unflagged (#873). It must
+# be measured at its latest release. apsw and crate are pinned in lane files too and are not judged yet.
+LANE_JUDGED_COMPARATORS = ("humemdb",)
 # The ArcadeDB server image the lanes start, by digest: one release with the wheels, or an embedded-against-served comparison is a confound.
 # pin_sources.json (images, arcadedata/arcadedb, `digests`) says which release each digest is.
 LANE_IMAGE_FILES = ("*_lane/*engine*.py", "*_lanes/*engine*.py")
@@ -122,7 +125,7 @@ def collect_pins(root: Path = HERE) -> list:
                     files.append(name)
     for name, versions in lane_pins(root).items():
         for version, files in versions.items():
-            if name in LANE_JUDGED:
+            if name in LANE_JUDGED or name in LANE_JUDGED_COMPARATORS:
                 found.setdefault(("pypi", name, version, None), []).extend(
                     f for f in files if f not in found.get(("pypi", name, version, None), [])
                 )

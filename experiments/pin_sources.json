@@ -121,7 +121,8 @@
       "version": "v1.20.4",
       "source": "dockerhub",
       "repository": "qdrant/qdrant",
-      "stable": "^v(?P<v>\\d+\\.\\d+\\.\\d+)$"
+      "stable": "^v(?P<v>\\d+\\.\\d+\\.\\d+)$",
+      "exception": "Qdrant server and client (qdrant_dense, qdrant_sparse, the composed Qdrant + Neo4j stack)"
     },
     "quay.io/coreos/etcd": {
       "digest": "dc2bdc588d2adc5272204a1fff7f1d89f31e8caacea78fdf509fd409d7162a9d",
@@ -173,6 +174,9 @@
     },
     "falkordb": {
       "exception": "falkordb (client of the FalkorDB arms)"
+    },
+    "qdrant-client": {
+      "exception": "Qdrant server and client (qdrant_dense, qdrant_sparse, the composed Qdrant + Neo4j stack)"
     },
     "lancedb": {
       "exception": "QuestDB, LanceDB (no landed rows)"

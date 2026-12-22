@@ -37,9 +37,9 @@ X=(uv run --no-project "${DEPS[@]}" python -I)
 
 # vector: stand-in files in the layout the lane's smoke reads, and a schedule of three cells whose control is on them (the registered control is on sift1m)
 mkdir -p "$W/vector/data" "$W/vector/work" "$W/vector/run"
-uvx_vec() { uv run --no-project --with numpy --with h5py python -I -c "import sys; sys.path.insert(0, sys.argv[1]); from vector_lane.__main__ import main; sys.exit(main(sys.argv[2:]))" "$HERE" "$@"; }
+uvx_vec() { uv run --no-project --with numpy==2.5.5 --with h5py==3.16.0 python -I -c "import sys; sys.path.insert(0, sys.argv[1]); from vector_lane.__main__ import main; sys.exit(main(sys.argv[2:]))" "$HERE" "$@"; }
 uvx_vec make-smoke-data --data-root "$W/vector/data" --datasets caselaw1536 sift1m
-uv run --no-project --with numpy python -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from vector_lane import schedule as s; json.dump(s.build_schedule(["sqlite_vec1/sift1m", "sqlite_vec1/caselaw1536", "humemdb/caselaw1536"], control="sqlite_vec1/sift1m"), open(sys.argv[2], "w"))' "$HERE" "$W/vector/schedule.json"
+uv run --no-project --with numpy==2.5.5 python -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from vector_lane import schedule as s; json.dump(s.build_schedule(["sqlite_vec1/sift1m", "sqlite_vec1/caselaw1536", "humemdb/caselaw1536"], control="sqlite_vec1/sift1m"), open(sys.argv[2], "w"))' "$HERE" "$W/vector/schedule.json"
 
 # the mixed pass: plan (nothing runs), then the one queue
 MX=("${X[@]}" "$HERE/mixed_pass.py")

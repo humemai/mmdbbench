@@ -296,3 +296,17 @@ Why: the lane only searched the whole collection. An agent memory searches withi
 | Qdrant | keyword payload index with `is_tenant`, HNSW `m` 0, `payload_m` 16 | integer payload index before the upload, HNSW defaults |
 
 What stays: every existing cell, its data, scoring, effort rule and limits.
+
+## Amendment of 2026-12-22: adds, replacements, and deletes between searches (Refs #907; added before any timed run uses it)
+
+Why: the lane loaded once and then only searched. An agent memory changes while it is searched. This is the short test of #895; the long one stays there.
+
+**The test, `changing_top10`** (`changes.py`). It runs after the unfiltered `caselaw1536` cell has written its row, on the same open store, in the same process and container: no second load, no second index build, and the cell's row (times, memory, disk, CPU) is complete before it starts. It gets a row of its own in `changes_rows.jsonl`, apart from the file of the cells' runs, so no figure of a cell reads it. One client works through one seeded list: 10,000 adds, 10,000 replacements, 5,000 deletes, and 5,000 searches for the top 10, mixed. It ends early after 300 s, and the row says how many operations ran (#907 named 600 s; 300 s keeps the pass short). The list has the same length at every size of the data set; only the loaded store grows, so the small and large rows show what the size does to one operation. With less than 360 s of the cell's limit left the row says `not run`. A smoke runs a tenth of the list for at most 60 s.
+
+**The new vectors** are the rows of the base file after the loaded ones, where it holds enough of them. The published `caselaw1536` prefix ends at the 1,000,000 loaded rows, so there each new vector is a loaded row plus seeded noise of length 0.3, at unit length (cosine about 0.96 to that row); a replacement keeps to the row its id came from. Holding rows back instead would change the load of the existing cell.
+
+**Writes.** Each database uses the form its vendor documents for adding, replacing, and deleting a vector (links in `changes.py`), one operation per request or transaction, in the class `bounded`, with whatever it maintains by itself left on (PostgreSQL's autovacuum as shipped, Qdrant with `wait=true`) and nothing run by hand. ArcadeDB finds a record by `vid`, which gets an index before the clock (`prepare_s`); the other databases address the record by its key.
+
+**Scoring** happens after the clock: squared L2 against the rows that were live at that search (the published top 100 less the rows changed by then, plus the new vectors). A new or replaced vector counts from the next search on. A deleted row in an answer makes the row `wrong`. The row holds median and 99th percentile of the searches and of each kind of write, recall@10 (all, first fifth, last fifth), the operations run, and the rows expected and read back at the end. Under 0.95 no speed is shown. The search effort is the one the cell chose.
+
+What stays: every existing cell, its data, scoring, effort rule, and limits.

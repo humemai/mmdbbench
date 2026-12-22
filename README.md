@@ -28,7 +28,7 @@ MMDBBench has twelve lanes. A lane is one shape of data and one kind of workload
 | graph OLTP | neighbours, short paths, and reachability, and adding, changing, and deleting nodes and relationships |
 | graph OLAP | pattern queries and grouped counts over a whole graph |
 | vector | nearest-neighbour search over a whole collection, within one user, and with a filter, and searches while vectors change |
-| text search | BM25 retrieval, Boolean queries, and hybrid search, and adding, changing, and deleting documents |
+| text search | BM25 retrieval, Boolean queries, and hybrid search, one search with eight clients, and adding, changing, and deleting documents |
 | time series | loading and queries over host metrics, and new readings added in small steps |
 | key-value | point get, update, insert, and short scan, with one client and with eight |
 | cross-model | vector search, graph hop and record read or write in one operation |

@@ -109,9 +109,9 @@
     {
       "backend": "LadybugDB",
       "component": "vector extension (baked at image build)",
-      "supported_versions": "fetched per minor from extension.ladybugdb.com/v<minor>.0/...; ladybug 0.23.1 fetches the v0.23.0 file (sha256 98bd6fba57c042295f41560c9a6b551db463e4287d881b7cc6f06f2311b5803b, the baked pin from 2026-11-30; the v0.23.1 path answers 404); 0.22.0 and 0.22.3 fetched the v0.22.0 file (sha256 23da57e805fed208f1eacb4b011cb0c2e917ae098fa6853763e44221211e71b0); the vendor overwrote the 0.21.x file once (LadybugDB/ladybug#1390)",
+      "supported_versions": "fetched per minor from extension.ladybugdb.com/v<minor>.0/...; ladybug 0.24.0 fetches the v0.24.0 file (sha256 b030b931feeab5091e785625add18f43a4bd155fb97a7110b44570f187c30d1a, 1165080 bytes, the baked pin from 2026-12-22); 0.23.1 fetched the v0.23.0 file (sha256 98bd6fba57c042295f41560c9a6b551db463e4287d881b7cc6f06f2311b5803b, baked from 2026-11-30 to 2026-12-22; the v0.23.1 path answers 404); 0.22.0 and 0.22.3 fetched the v0.22.0 file (sha256 23da57e805fed208f1eacb4b011cb0c2e917ae098fa6853763e44221211e71b0); the vendor overwrote the 0.21.x file once (LadybugDB/ladybug#1390)",
       "source_url": "https://github.com/LadybugDB/ladybug/releases",
-      "date_read": "2026-11-30",
+      "date_read": "2026-12-22",
       "lanes": "graph, vectors, cross-model, lifecycle"
     },
     {
@@ -248,9 +248,17 @@
       "backend": "sqlean.py (the SQLite of the SQLite arms, pinned to the SQLite inside HumemDB)",
       "pinned": "3.54.1.0",
       "latest_release": "3.55.0 (the package sqlean.py 3.55.0.0, 2026-12-08)",
-      "reason": "the SQLite arms exist to show HumemDB's overhead, so they run the SQLite that the pinned HumemDB release carries (humemdb 0.4.0: SQLite 3.54.1, `humemdb.sqlite_version`); sqlean.py is CPython's own sqlite3 module built on the SQLite named in its version, and 3.55.0.0 would put the SQLite arms on a newer SQLite than HumemDB's. test_sqlite_pin.py fails when the two differ; the pin moves with the next HumemDB release that carries 3.55",
+      "reason": "the SQLite arms exist to show HumemDB's overhead, so they run the SQLite that the pinned HumemDB release carries (humemdb 0.4.1: SQLite 3.54.1, `humemdb.sqlite_version`; 0.4.0 carries the same); sqlean.py is CPython's own sqlite3 module built on the SQLite named in its version, and 3.55.0.0 would put the SQLite arms on a newer SQLite than HumemDB's. test_sqlite_pin.py fails when the two differ; the pin moves with the next HumemDB release that carries 3.55",
       "date": "2026-12-18",
       "decided_by": "humemai/mmdbbench#796 (2026-12-18): both must run the same SQLite version in every lane"
+    },
+    {
+      "backend": "Qdrant server and client (qdrant_dense, qdrant_sparse, the composed Qdrant + Neo4j stack)",
+      "pinned": "v1.20.4 (image sha256:4868e8a1...), qdrant-client 1.20.1",
+      "latest_release": "1.21.0 (server release 2026-12-21 17:30 UTC, qdrant-client 1.21.0 2026-12-21 16:46 UTC; both after the pin freshness report of 2026-12-21)",
+      "reason": "the 1.21.0 notes (read 2026-12-22) say PiPNN is enabled by default and builds HNSW indices several times faster, and add the `indexing_algorithm` and `indexing_effort` HNSW parameters and per-shard rescoring (`rescoring_strategy`). The lanes match the HNSW operating point of every engine (m 16, ef_construction 100, ef_search 100) and a different default build algorithm would change the graph that is built under those numbers, so the new release is not taken until the build algorithm of the arm is chosen and read back from the server (the classic algorithm set explicitly, or PiPNN with its setting disclosed) and every Qdrant arm and the composed stack are smoked on it; the client moves with its server",
+      "date": "2026-12-22",
+      "decided_by": "the brief of humemai/mmdbbench#873 (2026-12-22), which names four pins and not Qdrant: held with this line until the owner chooses the build algorithm"
     },
     {
       "backend": "SurrealDB server (surrealdb_graph_server, _tpc_server, _e2_server)",

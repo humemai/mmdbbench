@@ -12,7 +12,7 @@
 #               QUEUE_BUDGET_GB and QUEUE_MARGIN_MB (no defaults); QUEUE_PEAKS (a peaks file, default run/peaks.json) is optional
 #   dryrun      the same command with --dry-run: prints the first 10 scheduled starts with their cores and memory for the calibration block and the queue, starts no engine
 #   verdict     the mixed-load figure per cell and the A/A verdict, from ./run/rows.jsonl and ./run/queue.jsonl (seconds)
-# Needed in the environment: MMDB_DATA (the directory of the data files; see docs/reproduce-vector.md). Optional: ARCADEDB_VERSION (default 26.12.1),
+# Needed in the environment: MMDB_DATA (the directory of the data files; see docs/reproduce-vector.md). Optional: ARCADEDB_VERSION (default 26.12.1.post1),
 # VECLANE_WORKDIR (engine files, default ./work), VECLANE_STORES (the folder of built stores: set, every timed claim below measures on a copy of the store of its cell and
 # only a cell whose engine has no copy loads and builds in its own claim; unset, every claim loads and builds, as before). Everything else is written below ./run and ./$OUT.
 set -euo pipefail
@@ -23,7 +23,7 @@ OUT="${OUT:?OUT names the phase}"
 DRY=""
 if [ "$OUT" = dryrun ]; then DRY=1; fi
 DATA="${MMDB_DATA:?MMDB_DATA is the directory of the data files}"
-AVER="${ARCADEDB_VERSION:-26.12.1}"
+AVER="${ARCADEDB_VERSION:-26.12.1.post1}"
 WORK="${VECLANE_WORKDIR:-$HERE/work}"
 export PYTHONPATH="$HERE/../.."
 mkdir -p "$HERE/$OUT" "$HERE/run" "$WORK"
@@ -40,7 +40,7 @@ esac
 
 # numpy is imported at module top (datasets, scoring, engines), so every subcommand needs it, also plan and verdict, which read no data.
 # The host has no numpy in its Python and this folder is no project. Per-arm dependencies come from cell_argv (run-plan) and the smoke loop.
-vl() { uv run --no-project --with numpy python -m vector_lane "$@"; }
+vl() { uv run --no-project --with numpy==2.5.5 python -m vector_lane "$@"; }
 
 case "$OUT" in
   plan)
@@ -51,17 +51,17 @@ case "$OUT" in
   smoke)
     for arm in arcadedb_native arcadedb_jvm arcadedb_server arcadedb_server_native sqlite_vec1 humemdb surrealdb surrealdb_server pgvector qdrant arangodb; do
       case "$arm" in
-        arcadedb_native) deps=(--with numpy --with "arcadedb==$AVER") ;;
-        arcadedb_jvm) deps=(--with numpy --with "arcadedb-jvm==$AVER") ;;
-        sqlite_vec1) deps=(--with numpy --with apsw==3.54.1.0) ;;
-        arcadedb_server) deps=(--with numpy) ;;
-        arcadedb_server_native) deps=(--with numpy) ;;
-        humemdb) deps=(--with numpy --with humemdb==0.4.0) ;;
-        surrealdb) deps=(--with numpy --with 'surrealdb[embedded]==3.0.0') ;;
-        surrealdb_server) deps=(--with numpy --with 'surrealdb[embedded]==3.0.0') ;;
-        pgvector) deps=(--with numpy --with 'psycopg[binary]' --with pgvector) ;;
-        qdrant) deps=(--with numpy --with qdrant-client==1.20.1) ;;
-        arangodb) deps=(--with numpy --with python-arango==8.3.8) ;;
+        arcadedb_native) deps=(--with numpy==2.5.5 --with "arcadedb==$AVER") ;;
+        arcadedb_jvm) deps=(--with numpy==2.5.5 --with "arcadedb-jvm==$AVER") ;;
+        sqlite_vec1) deps=(--with numpy==2.5.5 --with apsw==3.54.1.0) ;;
+        arcadedb_server) deps=(--with numpy==2.5.5) ;;
+        arcadedb_server_native) deps=(--with numpy==2.5.5) ;;
+        humemdb) deps=(--with numpy==2.5.5 --with humemdb==0.4.1) ;;
+        surrealdb) deps=(--with numpy==2.5.5 --with 'surrealdb[embedded]==3.0.0') ;;
+        surrealdb_server) deps=(--with numpy==2.5.5 --with 'surrealdb[embedded]==3.0.0') ;;
+        pgvector) deps=(--with numpy==2.5.5 --with 'psycopg[binary]==3.3.10' --with pgvector==0.5.1) ;;
+        qdrant) deps=(--with numpy==2.5.5 --with qdrant-client==1.20.1) ;;
+        arangodb) deps=(--with numpy==2.5.5 --with python-arango==8.3.8) ;;
       esac
       uv run --no-project "${deps[@]}" python -m vector_lane smoke --data-root "$DATA" --workdir "$WORK" \
         --out-dir "$HERE/$OUT" --arms "$arm" --heap 4g --mem-gib 6

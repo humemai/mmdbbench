@@ -72,7 +72,7 @@ LANES = {
             "duckdb==2.0.1",
             sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
             "redis==8.2.1",
-            "requests",
+            "requests==2.34.2",
             "psycopg[binary]==3.3.10",
             "pymongo==4.20.3",
             "surrealdb[embedded]==3.0.0",
@@ -106,7 +106,7 @@ LANES = {
             "neo4j==6.4.1",
             "python-arango==8.3.8",
             "pymongo==4.20.3",
-            "numpy",
+            "numpy==2.5.5",
         ],
     },
     # the data is the stand-in of time_series_data.py (the pinned TSBS generator is not run here; the data root says `standin` and no row of a figure comes from it)
@@ -138,8 +138,8 @@ LANES = {
             "qdrant-client==1.20.1",
             "neo4j==6.4.1",
             "pymongo==4.20.3",
-            "ladybug==0.23.1",
-            "pyarrow",
+            "ladybug==0.24.0",
+            "pyarrow==27.0.0",
         ],
     },
     "vector": {"dir": "vector_lane", "cli": None, "registry": None, "deps": None},
@@ -152,7 +152,7 @@ LANES = {
             sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
             "neo4j==6.4.1",
             "python-arango==8.3.8",
-            "ladybug==0.23.1",
+            "ladybug==0.24.0",
             "surrealdb[embedded]==3.0.0",
             "pymongo==4.20.3",
             "psycopg[binary]==3.3.10",
@@ -165,7 +165,7 @@ LANES = {
         "cli": "lifecycle_cli.py",
         "registry": "lifecycle_engines",
         "deps": [
-            "numpy",
+            "numpy==2.5.5",
             "duckdb==2.0.1",
             sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
             "psycopg[binary]==3.3.10",
@@ -175,8 +175,8 @@ LANES = {
             "neo4j==6.4.1",
             "python-arango==8.3.8",
             "qdrant-client==1.20.1",
-            "pyarrow",
-            "ladybug==0.23.1",
+            "pyarrow==27.0.0",
+            "ladybug==0.24.0",
         ],
     },
 }
@@ -196,40 +196,43 @@ VECTOR_JOBS = {
     "qdrant": ["qdrant"],
     "arangodb": ["arangodb"],
 }
-ARCADEDB_SPEC = "==26.12.1"  # the two ArcadeDB wheels at the latest release of PyPI (docs/reproduce-next.md); the kit's `ARM_DEPS` write the version as `{spec}`
+ARCADEDB_SPEC = "==26.12.1.post1"  # the two ArcadeDB wheels at the latest release of PyPI (docs/reproduce-next.md); the kit's `ARM_DEPS` write the version as `{spec}`
 VECTOR_ARMS = {
-    "arcadedb_native": {"deps": ["numpy", f"arcadedb{ARCADEDB_SPEC}"], "image": ""},
+    "arcadedb_native": {"deps": ["numpy==2.5.5", f"arcadedb{ARCADEDB_SPEC}"], "image": ""},
     "arcadedb_jvm": {
-        "deps": ["numpy", f"arcadedb-jvm{ARCADEDB_SPEC}"],
+        "deps": ["numpy==2.5.5", f"arcadedb-jvm{ARCADEDB_SPEC}"],
         "image": "",
         "java": "21",
     },  # the Java engine through JPype: the job sets up the JDK first
     # the server arms (humemai/mmdbbench#788): the image of the build is pulled first, the client is the standard library
-    "arcadedb_server": {"deps": ["numpy"], "image": arcadedb_build.image("jvm")},
-    "arcadedb_server_native": {"deps": ["numpy"], "image": arcadedb_build.image("native")},
+    "arcadedb_server": {"deps": ["numpy==2.5.5"], "image": arcadedb_build.image("jvm")},
+    "arcadedb_server_native": {"deps": ["numpy==2.5.5"], "image": arcadedb_build.image("native")},
     "sqlite_vec1": {
-        "deps": ["numpy", "apsw==3.54.1.0"],
+        "deps": ["numpy==2.5.5", "apsw==3.54.1.0"],
         "image": "",
     },  # vec1 is compiled from the pinned SQLite release by the arm (vector_lane/vec1_ext.py)
     "humemdb": {
-        "deps": ["numpy", humemdb_pin.REQUIREMENT],
+        "deps": ["numpy==2.5.5", humemdb_pin.REQUIREMENT],
         "image": "",
     },  # in-process: HumemDB's own `vec1` index through its Cypher procedure
-    "surrealdb": {"deps": ["numpy", "surrealdb[embedded]==3.0.0"], "image": ""},  # embedded: SurrealKV on disk, HNSW
+    "surrealdb": {
+        "deps": ["numpy==2.5.5", "surrealdb[embedded]==3.0.0"],
+        "image": "",
+    },  # embedded: SurrealKV on disk, HNSW
     "surrealdb_server": {
-        "deps": ["numpy", "surrealdb[embedded]==3.0.0"],
+        "deps": ["numpy==2.5.5", "surrealdb[embedded]==3.0.0"],
         "image": "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",
     },  # the pinned v4.1.0 image, SurrealKV in the container, HNSW
     "pgvector": {
-        "deps": ["numpy", "psycopg[binary]", "pgvector"],
+        "deps": ["numpy==2.5.5", "psycopg[binary]==3.3.10", "pgvector==0.5.1"],
         "image": "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40",
     },
     "arangodb": {
-        "deps": ["numpy", "python-arango==8.3.8"],
+        "deps": ["numpy==2.5.5", "python-arango==8.3.8"],
         "image": "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975",
     },
     "qdrant": {
-        "deps": ["numpy", "qdrant-client==1.20.1"],
+        "deps": ["numpy==2.5.5", "qdrant-client==1.20.1"],
         "image": "qdrant/qdrant@sha256:4868e8a12c0bd99dff4bf3f532ae52b5137f9a905901f50b5de15b3b9c8cfa82",
     },
 }
@@ -660,7 +663,7 @@ def run_vector_job(arms, work, expected, cpus, mem_gb):
     data = os.path.join(work, "data")
     os.makedirs(work, exist_ok=True)
     failures, summary = [], []
-    if uv_vector(["numpy", "h5py"], ["make-smoke-data", "--data-root", data]):
+    if uv_vector(["numpy==2.5.5", "h5py==3.16.0"], ["make-smoke-data", "--data-root", data]):
         failures.append("step make-smoke-data failed")
     for arm in [] if failures else arms:
         t_b = time.time()

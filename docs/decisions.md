@@ -99,7 +99,7 @@ Design 3.10 said CM06 to CM09 run in `strict`, while 3.0 and the decision of 202
 The registration of the vector lane (`experiments/vector_lane/PREREG-vector-lane.md`, section 11) moves Qdrant, Redis, MongoDB, ArangoDB and LadybugDB from the adapter-only list into the schedule, so the small solo pass covers all ten arms. They were smoked on every pull request first, and no row of any of them exists, so the amendment comes before the data it affects.
 
 - LadybugDB degree: `mu` 60 and `ml` 120, written on every row of the arm. At the defaults (30 and 60) the recall on the 10,000-vector stand-in stayed under the 0.95 floor at every `efs` of the ladder; the arm is `not reached` by a degree that no reader would call tuning. The dense lane's degree rule is not used because it counts in another engine's units. The arm is never described as run at the engine's defaults, and the degree is not raised if it is still `not reached`.
-- Inner product: LadybugDB is `cannot express` for the `wiki768` cell. The `vector` extension lists `dotproduct` without a definition and, in 0.23.1, ranks by the dot product itself (0 of the top 10 against numpy), so no row is made by a transform of the query. The LadybugDB maintainers hear this before it is published as a gap.
+- Inner product: LadybugDB is `cannot express` for the `wiki768` cell. The `vector` extension lists `dotproduct` without a definition and, in 0.23.1 and 0.24.0 (checked on both, 2000 random vectors, 0 of the top 10 against numpy and 6 of the lowest ten), ranks by the dot product itself (0 of the top 10 against numpy), so no row is made by a transform of the query. The LadybugDB maintainers hear this before it is published as a gap.
 - Constants (decided here as implementation details): the five arms keep the ladder, target and tolerances of the first five; none has a store copy, so each builds and measures in one claim.
 
 ## Runs throttled over 3 percent of their wall time are invalid (2026-12-12)
@@ -361,6 +361,17 @@ The owner decided on 2026-12-21 how the two sizes are run. Work for the project 
 - A small figure is computed over all its valid runs, by the same rule as any cell (the geometric mean of each metric over its valid runs).
 
 Why: a large pass takes several times as long as a small one. Run apart, the two sizes would be measured on different days, and the comparison of one engine across sizes would include the host's state. Run together with the same n, the small cells would end in the first hours and the rest of the pass would be large cells only. Whole rounds of small cells keep the host full, keep both sizes beside each other throughout, and give every small cell the same n.
+
+## The engine classes of the lifecycle, key-value, and time series lanes (2026-12-22)
+
+An audit of the engine classes before the first pass on them ([#879](https://github.com/humemai/mmdbbench/issues/879)) found faults that would have made a number wrong or missing. The rules below are decided; the registrations of the three lanes carry the dated amendments.
+
+- Every served engine's client waits 330 seconds for one reply, above the 300 second query limit plus the grace. An operation that passes the query limit is `over cap`, never `error`.
+- A recovery or restart time contains only the database's own work: from the start of the database's own process (a served engine: the container's own start time, `State.StartedAt`), or of the open call when it runs inside the worker (an embedded engine), to the first answer. The harness's probes, compactions, and checksums are asked once, when the life is created. The Docker commands are a field of their own. A kill is dated by the container's own end time.
+- Every PostgreSQL-based class gets the vendor's memory rule: 25 percent shared buffers, 75 percent effective cache size.
+- Redis reports the server's memory like the other served engines, and the timed phase starts only when no append-only rewrite and no snapshot is running. Its `save` points stay at stock and are recorded.
+- TimescaleDB's first form is what TSBS generates for it; the common text is the second form.
+- The key-value lane records wall throughput next to the active-time figure, and its latency is service time in a closed loop.
 
 ## A pass reports every scheduled cell with its outcome, and a bad run is invalid for its own reason or censored, never averaged (2026-12-22)
 

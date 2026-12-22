@@ -413,6 +413,9 @@ def client_main(
         barrier.wait()  # the warm-up is over for every client, then the clock
         released = True
         lat, keep = {k: array.array("d") for k in data.OP_NAMES.values()}, ([] if keep_answers else None)
+        t_first = (
+            time.monotonic()
+        )  # the wall clock of the timed phase (`CLOCK_MONOTONIC` is shared by the processes of one host)
         span = replay(
             plan["timed"],
             call,
@@ -431,6 +434,8 @@ def client_main(
                 t,
                 {
                     "span": span,
+                    "t_first": t_first,
+                    "t_last": time.monotonic(),
                     "lat": lat,
                     "held": keep or [],
                     "stopped": bool(info.get("stopped")),
@@ -594,6 +599,7 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
             lat[k].extend(v)
         held.extend(r["held"])
     extra = {
+        "wall_s": max(r["t_last"] for r in results.values()) - min(r["t_first"] for r in results.values()),
         "done": bytearray(done),
         "per_client": [sum(len(v) for v in results[t]["lat"].values()) for t in range(clients)],
         "warm_done": sum(r["warm_done"] for r in results.values()),
@@ -602,6 +608,12 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
         "skipped": sum(r["skipped"] for r in results.values()),
     }
     return max(r["span"] for r in results.values()), lat, held, extra
+
+
+LATENCY_NOTE = (
+    "service time in a closed loop: each client sends its next operation after the answer to the last, so the latency is the time the engine took to answer and holds no queueing time; "
+    "the throughput is what that many clients got through, not a rate the engine was offered"
+)
 
 
 def percentile(xs, q):
@@ -647,6 +659,10 @@ def run_workload(eng, cell, forms, trace, oracle, seed, row):
     ops = len(allv)
     med = statistics.median(allv) * 1000 if allv else None
     tput = ops / wall if wall > 0 and ops else None
+    # `ops_per_s` divides by the longest active time of a client (what the clients spent inside their operations: payload building, waiting for an insert and keeping an answer are out). With more
+    # clients than CPUs the time a client waits for a CPU in those parts is out too, so it can exceed the throughput of the wall clock; the wall figure is recorded beside it (#879).
+    wall_timed = extra.get("wall_s")
+    tput_wall = ops / wall_timed if wall_timed and wall_timed > 0 and ops else None
     note = "; ".join(bad[:3]) + ("" if ok_state else ("; " if bad else "") + "state: " + note_state)
     row.update(
         {
@@ -659,6 +675,9 @@ def run_workload(eng, cell, forms, trace, oracle, seed, row):
             "p99_ms": percentile(allv, 0.99) * 1000 if ops >= P99_MIN_OPS else None,
             "total_s": wall,
             "ops_per_s": tput,
+            "timed_wall_s": wall_timed,
+            "ops_per_s_wall": tput_wall,
+            "latency_is": LATENCY_NOTE,
             "per_op": per,
             "verified_records": check.verified,
             "answer_ok": bool(ok_run and ok_state),

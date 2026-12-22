@@ -50,7 +50,7 @@ rm -rf "$W"/e2_arcade "$W"/e2_duck.db "$W"/tpc_arcade "$W"/tpc_sqlite.db "$W"/l3
 rm -rf "$W"/l3_arcade "$W"/l4_arcade "$W"/l4_duck.db
 ```
 
-The packages are named on the command line, `uv run --no-project --with <package>==<version>`: nothing is installed into your system and nothing is added to the repository. The versions are the ones the published images carry (`experiments/build_images.sh`): `numpy==2.5.5`, `pandas==3.1.2`, `pyarrow==26.0.1`, `duckdb==2.0.1`, and the ArcadeDB wheel of the published rows, `arcadedb-jvm==26.11.1` (the Java engine through JPype) or `arcadedb==26.11.1` (the native build). A test fails when a version on this page differs from `build_images.sh`. A cell writes its result row next to the script, to the file you give with `--out`; delete the rows when you are done.
+The packages are named on the command line, `uv run --no-project --with <package>==<version>`: nothing is installed into your system and nothing is added to the repository. The versions are the ones the published images carry (`experiments/build_images.sh`): `numpy==2.5.5`, `pandas==3.1.2`, `pyarrow==27.0.0`, `duckdb==2.0.1`, and the ArcadeDB wheel of the published rows, `arcadedb-jvm==26.11.1` (the Java engine through JPype) or `arcadedb==26.11.1` (the native build). A test fails when a version on this page differs from `build_images.sh`. A cell writes its result row next to the script, to the file you give with `--out`; delete the rows when you are done.
 
 ## The cells
 
@@ -96,7 +96,7 @@ A comparator that needs nothing but a package is DuckDB with its `vss` and `duck
 
 <!-- runnable: e2-duckdb -->
 ```bash
-uv run --no-project --with duckdb==2.0.1 --with numpy==2.5.5 --with pyarrow==26.0.1 \
+uv run --no-project --with duckdb==2.0.1 --with numpy==2.5.5 --with pyarrow==27.0.0 \
   python e2_hybrid.py --backend duckdb_e2 --workload hybrid --scale e2 --out e2_duckdb.json
 ```
 
@@ -167,7 +167,7 @@ This takes about 10 seconds. DuckDB installs its `tpch` extension on the first c
 export BENCH_TPC_DATA=$HOME/bench-data/tpch
 export ARCADEDB_HEAP=8g              # the published cap of this cell is 16g
 export BENCH_DURABILITY=relaxed
-uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.5 --with pandas==3.1.2 --with pyarrow==26.0.1 \
+uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.5 --with pandas==3.1.2 --with pyarrow==27.0.0 \
   python l1_tpc.py --backend arcadedb_embedded --workload olap --scale tpch1 --out tpch1_olap_arcadedb.json
 ```
 
@@ -178,7 +178,7 @@ SQLite runs through `sqlean.py`, the SQLite that HumemDB carries (`experiments/s
 <!-- runnable: tpch1-sqlite -->
 ```bash
 export BENCH_TPC_DATA=$HOME/bench-data/tpch
-uv run --no-project --with sqlean.py==3.54.1.0 --with numpy==2.5.5 --with pandas==3.1.2 --with pyarrow==26.0.1 \
+uv run --no-project --with sqlean.py==3.54.1.0 --with numpy==2.5.5 --with pandas==3.1.2 --with pyarrow==27.0.0 \
   python l1_tpc.py --backend sqlite --workload oltp --scale tpch1 --out tpch1_oltp_sqlite.json
 ```
 
@@ -391,7 +391,7 @@ The cell times the ingest, waits, and then runs each query 100 times within 600 
 ```bash
 export BENCH_TSBS_DIR=$HOME/bench-data/tsbs
 export BENCH_TS_SETTLE_S=90
-uv run --no-project --with duckdb==2.0.1 --with numpy==2.5.5 --with pyarrow==26.0.1 \
+uv run --no-project --with duckdb==2.0.1 --with numpy==2.5.5 --with pyarrow==27.0.0 \
   python l4_tsbs.py --backend duckdb --workload ingest --scale ts100 --out ts100_duckdb.json
 ```
 

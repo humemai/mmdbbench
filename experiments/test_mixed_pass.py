@@ -340,10 +340,13 @@ def test_the_environment_is_derived_from_the_lane_wrappers_and_checked_before_th
     doc = mp.wrapper_deps(os.path.join(HERE, "document_lanes", "document_cli.py"))
     kv = mp.wrapper_deps(os.path.join(HERE, "key_value_lane", "key_value_cli.py"))
     assert (
-        "duckdb==2.0.1" in doc and "psycopg[binary]==3.3.10" in doc and "arcadedb==26.12.1" in kv
+        "duckdb==2.0.1" in doc and "psycopg[binary]==3.3.10" in doc and "arcadedb==26.12.1.post1" in kv
     )  # the ${VAR:-default} form
     assert mp.wrapper_deps(str(tmp_path / "x_cli.py")) == []
-    assert mp.union_deps({"d": ["duckdb==2.0.1", "numpy"], "t": ["duckdb==2.0.1"]}) == ["duckdb==2.0.1", "numpy"]
+    assert mp.union_deps({"d": ["duckdb==2.0.1", "numpy==2.5.5"], "t": ["duckdb==2.0.1"]}) == [
+        "duckdb==2.0.1",
+        "numpy==2.5.5",
+    ]
     with pytest.raises(
         shared_queue.QueueError, match=r"arcadedb-jvm==26\.11\.1 \(d\).*arcadedb-jvm==26\.11\.1\.post4 \(c\)"
     ):
@@ -364,7 +367,9 @@ def test_the_environment_is_derived_from_the_lane_wrappers_and_checked_before_th
                 {"work": str(tmp_path), "run_name": "t"},
                 {"seed": 1, "needed": {}, "cells": {}},
                 [],
-                deps=["pytest"],
+                deps=[
+                    f"pytest=={pytest.__version__}"
+                ],  # a lane's package carries its version (#873); the check reads what is installed
             )
         ]
     )

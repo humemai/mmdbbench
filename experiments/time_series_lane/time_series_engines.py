@@ -97,6 +97,43 @@ def sql_text(qid, b, fields):
     raise ValueError(kind)
 
 
+def timescale_text(qid, b, fields):
+    """The statement TSBS generates for TimescaleDB for one query type (`cmd/tsbs_generate_queries/databases/timescaledb/devops.go`, the variant with the tags in the `cpu` table: no `tags` join),
+    for one binding. The three differences from the lane's common text are the three TSBS makes: a bucket is `time_bucket` (the integer form, `time` being the epoch second here, where TSBS
+    has a timestamp and writes `time_bucket('60 seconds', time)`), the double group-by is the `cpu_avg` CTE of TSBS, and the last point is `SELECT DISTINCT ON (hostname) ... ORDER BY hostname,
+    time DESC`. Where TSBS writes `SELECT *`, the select list is the lane's columns (hostname, time, the readings), so that every engine's answer has the same shape. The statements that TSBS
+    writes the same as the lane's text (the high-CPU query types) are not repeated. Returns None for such a query type."""
+    spec = data.QUERIES[qid]
+    kind = spec["kind"]
+    mets = [_q(m) for m in b.get("metrics", [])]
+    hosts = ", ".join("'" + _q(h) + "'" for h in b.get("hosts", []))
+    hp = f"{HOST_COL} IN ({hosts})" if spec["hosts"] != "all" else ""
+    win = f'"time" >= {int(b["start"])} AND "time" < {int(b["end"])}' if "start" in b else ""
+    where = " AND ".join(x for x in (hp, win) if x)
+    where = f" WHERE {where}" if where else ""
+    w = spec.get("bucket")
+    bucket = f'time_bucket({w}::bigint, "time")'
+    if kind == "groupby":
+        aggs = ", ".join(f"max({m})" for m in mets)
+        return f"SELECT {bucket} AS bucket, {aggs} FROM cpu{where} GROUP BY bucket ORDER BY bucket ASC"
+    if kind == "double":
+        inner = ", ".join(f"avg({m}) AS mean_{m}" for m in mets)
+        outer = ", ".join(f"mean_{m}" for m in mets)
+        return (
+            f"WITH cpu_avg AS (SELECT {bucket} AS bucket, {HOST_COL}, {inner} FROM cpu{where} GROUP BY bucket, {HOST_COL}) "
+            f"SELECT bucket, {HOST_COL}, {outer} FROM cpu_avg ORDER BY bucket, {HOST_COL}"
+        )
+    if kind == "last":
+        cols = ", ".join([HOST_COL, '"time"'] + [_q(f) for f in fields])
+        return f'SELECT DISTINCT ON ({HOST_COL}) {cols} FROM cpu ORDER BY {HOST_COL}, "time" DESC'
+    if kind == "toplimit":
+        return (
+            f'SELECT {bucket} AS bucket, max({mets[0]}) FROM cpu WHERE "time" < {int(b["end"])} '
+            f"GROUP BY bucket ORDER BY bucket DESC LIMIT {spec['limit']}"
+        )
+    return None
+
+
 # ---------------------------------------------------------------- the shared part of an engine
 
 
@@ -542,14 +579,17 @@ HYPERTABLE_CHUNK_S = 43200  # 12 hours in epoch seconds, the chunk interval of T
 
 class TsTimescale(TsPostgres):
     """TimescaleDB 2.31.0 on PostgreSQL 18 in a container (`TIMESCALE_IMAGE`, pinned by digest): the PostgreSQL class with the extension created in the database and each measurement turned into a
-    hypertable on `time` (chunks of 12 hours, the TSBS loader's default; the `time` column stays the BIGINT of epoch seconds of every other engine, so the SQL text of the 15 query types is the
-    same text, with no `time_bucket`). `create_hypertable` is called with `create_default_indexes => false`, so the indexes are the lane's own `(hostname, time)` and `(time)`, created after the
+    hypertable on `time` (chunks of 12 hours, the TSBS loader's default; the `time` column stays the BIGINT of epoch seconds of every other engine, so a query type has two forms: the statements TSBS
+    generates for TimescaleDB, with `time_bucket`, are the first, and the lane's common text, with no `time_bucket`, the second, #879). `create_hypertable` is called with `create_default_indexes => false`, so the indexes are the lane's own `(hostname, time)` and `(time)`, created after the
     load like every engine's. Bulk path: `COPY FROM STDIN` into the hypertable. The class is `synchronous_commit` as for PostgreSQL (the server is the same, design 6.6), read back with `SHOW`;
     telemetry is off. One container per run on a clone of the loaded volume, or on an empty volume for an ingest cell."""
 
     name = "timescaledb"
     DESIGN_ROW = "timescaledb"
     IMAGE = TIMESCALE_IMAGE
+    # The first form of a query type is the statement TSBS generates for TimescaleDB (`tsbs`: `time_bucket`, the `cpu_avg` CTE, `DISTINCT ON`); the second is the lane's common text (`sql`, the form
+    # of every plain SQL engine). The answer of either must equal the oracle's; the first to do so is the form that is timed (`answered`, the second `rewrite`), #879.
+    FORMS = {q: ["tsbs", "sql"] for q, spec in data.QUERIES.items() if spec["kind"] != "high"}
     BULK_PATH = "`COPY FROM STDIN` into each hypertable (the documented bulk path of PostgreSQL, which TimescaleDB inherits), indexes created after"
 
     def _start(self, volume, data_dir=None, flags=()):
@@ -651,6 +691,16 @@ class TsTimescale(TsPostgres):
             + " image "
             + self.IMAGE.split("@")[-1][:19]
         )
+
+    def tsbs(self, qid, binding):
+        """The statement of TSBS for TimescaleDB (`timescale_text`), run as the common text is: no parameters, decimals read as floats."""
+        import decimal
+
+        text = timescale_text(qid, binding, self.cpu_fields())
+        return [
+            tuple(float(v) if isinstance(v, decimal.Decimal) else v for v in r)
+            for r in self.cx.execute(text).fetchall()
+        ]
 
     def hypertables(self):
         """The hypertables the engine reports, read back (a measurement that is a plain table would be a silent PostgreSQL row under this name)."""
@@ -1470,7 +1520,7 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
     JAVA = "21"
     ARCADEDB_BUILD = "jvm"  # `arcadedb_embedded_native` is this class on the `arcadedb` wheel (arcadedb_build.variant)
     FORM = "embedded"
-    EXTRA_DEPS = [ab.wheel_dep("jvm"), "numpy"]
+    EXTRA_DEPS = [ab.wheel_dep("jvm"), "numpy==2.5.5"]
     DESIGN_ROW = "arcadedb"
     CLASS_SETTINGS = {bc.BOUNDED: {"txWalFlush": 0}, bc.STRICT: {"txWalFlush": 1}}
     BULK_PATH = "the Python package's `append_samples` on the async executor (one call per measurement and batch of 10,000 lines), `wait_completion()` at the end; no index step"
@@ -1618,7 +1668,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
 
     name = "arcadedb_server"
     klass = "served"
-    EXTRA_DEPS = ["requests"]
+    EXTRA_DEPS = ["requests==2.34.2"]
     DESIGN_ROW = "arcadedb"
     IMAGE = ab.image(
         "jvm"
@@ -1908,7 +1958,10 @@ ENGINES.update(  # the native builds of ArcadeDB: the same classes on the `arcad
         c.name: c
         for c in (
             ab.variant(
-                TsArcadeEmbedded, "arcadedb_embedded_native", "native", EXTRA_DEPS=[ab.wheel_dep("native"), "numpy"]
+                TsArcadeEmbedded,
+                "arcadedb_embedded_native",
+                "native",
+                EXTRA_DEPS=[ab.wheel_dep("native"), "numpy==2.5.5"],
             ),
             ab.variant(TsArcadeServer, "arcadedb_server_native", "native"),
         )

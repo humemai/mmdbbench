@@ -28,9 +28,11 @@ import lifecycle_data as data  # noqa: E402
 import lifecycle_engines as engines  # noqa: E402
 import lifecycle_oracle as oracle  # noqa: E402
 import lifecycle_served as served_mod  # noqa: E402
+import table_cells as tcells  # noqa: E402
 
 WORKER = os.path.join(HERE, "lifecycle_worker.py")
-OP_TIMEOUT_S = 600
+OP_TIMEOUT_S = 600  # the harness's own wait for a worker's reply: far above the clients' wait (`lifecycle_engines.CLIENT_WAIT_S`, 330 s), so a client gives up first; either way an operation past the cap of 300 s is `over cap` (`timed_reply`)
+LATE_REPLY_S = 2.0  # after a container was killed, the seconds to look for the reply of the operation that was in flight: one that finished before the server died is already in the pipe
 
 
 class CellBudget(Exception):
@@ -43,6 +45,34 @@ class CellBudget(Exception):
 
 class WorkerDied(RuntimeError):
     pass
+
+
+class OpFailed(RuntimeError):
+    """The engine answered an operation with an error, inside the cap."""
+
+
+def _held_to_the_cap(get_reply, what):
+    with tcells.capped_op():
+        rep = get_reply()
+        if rep is None:
+            raise TimeoutError(f"no answer to {what}")
+        if not rep.get("ok"):
+            raise OpFailed(f"{what} failed: {rep.get('error', rep)}")
+    return rep
+
+
+def timed_reply(w, what, timeout=OP_TIMEOUT_S):
+    """The reply of the operation just sent to worker `w`, held to the cap of one operation (`table_core.CAP_S`, 300 s): a success, an error or no answer after the cap is `table_cells.OpOverCap`
+    (the cell's row is `over cap`), whatever the engine's client waits; an error inside the cap is `OpFailed` (#879)."""
+    return _held_to_the_cap(lambda: w.recv(timeout), f"{what} in {timeout} s")
+
+
+def timed_call(w, msg, what, timeout=OP_TIMEOUT_S):
+    """`timed_reply` of a worker that is sent `msg` first."""
+    return _held_to_the_cap(lambda: w.call(msg, timeout), what)
+
+
+at_perf = served_mod.at_perf  # a `time.time()` reading as a `time.perf_counter()` reading, to set the container's own times and the answer times of a worker against the harness's clock
 
 
 class WorkerProc:
@@ -213,11 +243,7 @@ def run_life(
         env = {**(env or {}), served_mod.ENDPOINT_ENV: box.endpoint}
 
     def spawn(create):
-        if box is not None and not box.running():
-            if not box.created:
-                box.start()
-            else:
-                box.restart()
+        # the worker process starts first: its own start-up is the harness's work, so the database's recovery clock (`db_t0`) starts when `docker start` has returned
         w = WorkerProc(
             engine,
             store,
@@ -229,11 +255,30 @@ def run_life(
             taskset=taskset,
             stderr_path=os.path.join(root, "worker.err"),
         )
+        started = False
+        try:
+            if box is not None and not box.running():
+                started = True
+                if not box.created:
+                    box.start()
+                else:
+                    box.restart()
+        except BaseException:
+            w.kill9()
+            raise
         try:
             rep = w.call({"cmd": "open", "create": create}, 300)
         except Exception as e:
             w.kill9()
             return None, {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        if started:
+            rep["db_t0"], rep["docker_start_s"], rep["start_lead_s"] = (
+                box.started_at,
+                box.last_start_s,
+                box.start_lead_s,
+            )
+        elif box is None and rep.get("t_open"):
+            rep["db_t0"] = at_perf(rep["t_open"])  # an embedded engine: the moment the worker began `open`
         if not rep.get("ok"):
             w.kill9()
             return (
@@ -268,11 +313,9 @@ def run_life(
             kp = by_op.pop(nxt, None)
             w.send({"cmd": "op", "op": op})
             if kp is None:
-                rep = w.recv(OP_TIMEOUT_S)
-                if rep is None or not rep.get("ok"):
-                    raise RuntimeError(f"operation {nxt} failed: {rep}")
+                rep = timed_reply(w, f"operation {nxt}")
                 log_.ack(nxt)
-                ack_t[nxt] = time.perf_counter()
+                ack_t[nxt] = at_perf(rep["t_done"]) if "t_done" in rep else time.perf_counter()
                 est.setdefault(op["k"], []).append(rep["s"])
                 nxt += 1
                 continue
@@ -283,15 +326,26 @@ def run_life(
             rep = w.recv(delay)
             if rep is not None and rep.get("ok"):
                 log_.ack(nxt)
-                ack_t[nxt] = time.perf_counter()
+                ack_t[nxt] = at_perf(rep["t_done"]) if "t_done" in rep else time.perf_counter()
                 landed, issued = "after acknowledgement", nxt + 1
             elif rep is None:
                 landed, issued = "in flight", nxt + 1
             else:
                 raise RuntimeError(f"operation {nxt} failed: {rep}")
-            t_kill = time.perf_counter()
+            t_kill, docker_kill_s = time.perf_counter(), 0.0
             if box is not None:
                 box.kill()  # the fault: SIGKILL of the container, from outside
+                docker_kill_s = box.last_kill["docker_s"]
+                # The moment of the fault is the container's own end time, not the moment the `docker kill` command was sent: a short operation is often finished before the server dies. The
+                # reply of an operation that was in flight is looked for now, and one that came back acknowledged is acknowledged (#879).
+                if box.last_kill.get("finished_at"):
+                    t_kill = at_perf(box.last_kill["finished_at"])
+                if landed == "in flight":
+                    late = w.recv(LATE_REPLY_S)
+                    if late is not None and late.get("ok"):
+                        log_.ack(nxt)
+                        ack_t[nxt] = at_perf(late["t_done"]) if "t_done" in late else t_kill
+                        landed = "after acknowledgement"
             w.kill9()
             acked = oracle.acked_count(ackpath)
             w, info = spawn(False)
@@ -320,10 +374,23 @@ def run_life(
                 completed = False
                 break
             first = w.call({"cmd": "answer", "ids": []}, 300)
-            row["recovery_s"] = time.perf_counter() - t_kill
+            # One rule: from the start of the database's own process (a served engine: the container's `State.StartedAt`), or of the `open` call when it runs inside the worker (an embedded
+            # engine), to the first answer. The Docker commands are a field of their own (`docker_s`), so is the time from the kill to the start of `open` (`worker_start_s`), and nothing of the harness
+            # (interpreter, imports, probe, compaction, checksum) is inside (#879).
+            row["recovery_s"] = time.perf_counter() - (info.get("db_t0") or t_kill)
+            row["worker_start_s"] = None if box is not None or not info.get("db_t0") else info["db_t0"] - t_kill
+            row["start_lead_s"] = info.get("start_lead_s")
+            row["docker_kill_s"], row["docker_start_s"] = docker_kill_s, info.get("docker_start_s")
+            row["docker_s"] = docker_kill_s + (info.get("docker_start_s") or 0.0)
+            row["kill_clock"] = "container end time (State.FinishedAt)" if box is not None else "SIGKILL of the worker"
             row["reopen_s"] = info.get("open_s")
+            t_v = time.monotonic()
             st = w.call({"cmd": "state"}, 600)
             native = w.call({"cmd": "integrity"}, 600)
+            if deadline is not None:
+                deadline += (
+                    time.monotonic() - t_v
+                )  # the checks after a kill are untimed: they do not use up the budget of the cell
             if not native.get("ok"):
                 raise RuntimeError(f"the integrity check failed after the kill: {native.get('error')}")
             ages = {j: (t_kill - t) * 1000.0 for j, t in ack_t.items()}

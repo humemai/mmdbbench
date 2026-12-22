@@ -39,7 +39,7 @@ import graph_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 
 DEPTH = data.MAX_DEPTH
-JAR_PIN = "==26.12.1"  # the ArcadeDB wheels at the pin of adapter_ci.ARCADEDB_SPEC
+JAR_PIN = "==26.12.1.post1"  # the ArcadeDB wheels at the pin of adapter_ci.ARCADEDB_SPEC
 SERVER_IMAGE = os.environ.get(
     "KV_ARCADEDB_IMAGE", ab.image("jvm")
 )  # the key-value lane's pin; `arcadedb_server_native` runs the native image (arcadedb_build.variant)
@@ -232,7 +232,7 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
     klass = "in-process"
     EXTRA_DEPS = [
         f"arcadedb-jvm{JAR_PIN}",
-        "numpy",
+        "numpy==2.5.5",
     ]  # numpy: the client turns a vector answer of the engine into arrays
     JAVA = "21"
     ARCADEDB_BUILD = "jvm"  # `arcadedb_embedded_native` is this class on the `arcadedb` wheel (arcadedb_build.variant)
@@ -573,7 +573,7 @@ CLASSES = (
         GraphArcadeEmbedded,
         "arcadedb_embedded_native",
         "native",
-        EXTRA_DEPS=[ab.wheel_dep("native"), "numpy"],
+        EXTRA_DEPS=[ab.wheel_dep("native"), "numpy==2.5.5"],
         ANALYTICS_KEY="arcadedb_embedded",  # the option row of the registration is the JVM build's: one row per engine
     ),
     ab.variant(GraphArcadeServer, "arcadedb_server_native", "native", ANALYTICS_KEY="arcadedb_server"),

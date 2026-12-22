@@ -5,10 +5,12 @@ Offline: a fake `docker` first on the PATH records every call and keeps a runnin
 directory the container would have mounted. The real engine (PostgreSQL) runs in the adapter smoke job of CI, on the pinned image.
 """
 
+import datetime
 import json
 import os
 import stat
 import sys
+import time
 
 import pytest
 
@@ -30,7 +32,7 @@ sys.path.insert(0, HERE)
 import adapter_ci as ci  # noqa: E402
 
 FAKE = """#!{python}
-import json, os, sys
+import datetime, json, os, sys, time
 d = os.environ["FAKE_DOCKER_DIR"]
 a = sys.argv[1:]
 with open(os.path.join(d, "calls.jsonl"), "a") as fh:
@@ -40,13 +42,19 @@ def put(n, v): open(state(n), "w").write(v)
 def get(n): return open(state(n)).read() if os.path.exists(state(n)) else None
 if os.environ.get("FAKE_DOCKER_FAIL") == a[0]:
     sys.stderr.write("Error response from daemon: injected failure\\n"); sys.exit(1)
+def stamp(n):
+    open(os.path.join(d, n + ".started"), "w").write(repr(time.time()))
+    time.sleep(float(os.environ.get("FAKE_DOCKER_RETURN_SLEEP", "0")))  # the server runs already; the command returns later
 if a[0] == "run":
-    put(a[a.index("--name") + 1], "running"); print("deadbeef")
+    put(a[a.index("--name") + 1], "running"); stamp(a[a.index("--name") + 1]); print("deadbeef")
 elif a[0] == "start":
     if get(a[1]) is None: sys.stderr.write("no such container\\n"); sys.exit(1)
-    put(a[1], "running")
+    time.sleep(float(os.environ.get("FAKE_DOCKER_START_SLEEP", "0")))
+    put(a[1], "running"); stamp(a[1])
 elif a[0] == "kill":
+    time.sleep(float(os.environ.get("FAKE_DOCKER_KILL_SLEEP", "0")))
     put(a[-1], "exited")
+    open(os.path.join(d, a[-1] + ".fin"), "w").write(repr(time.time()))
 elif a[0] == "stop":
     put(a[-1], "exited")
 elif a[0] == "rm":
@@ -54,7 +62,15 @@ elif a[0] == "rm":
 elif a[0] == "inspect":
     v = get(a[-1])
     if v is None: sys.stderr.write("no such container\\n"); sys.exit(1)
-    print("true" if v == "running" else "false")
+    if "State.StartedAt" in " ".join(a):
+        st = os.path.join(d, a[-1] + ".started")
+        print(datetime.datetime.fromtimestamp(float(open(st).read()), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
+    elif "State.FinishedAt" in " ".join(a):
+        fin = os.path.join(d, a[-1] + ".fin")
+        t = float(open(fin).read()) if os.path.exists(fin) else None
+        print("0001-01-01T00:00:00Z" if t is None else datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
+    else:
+        print("true" if v == "running" else "false")
 """
 
 
@@ -267,7 +283,12 @@ def test_postgresql_class_is_a_server_flag_and_is_read_back(tmp_path, klass, fla
     cls = le.ENGINES["postgresql"]
     spec = cls.container(klass, 4)
     args = spec["args"]
-    assert args[0] == "postgres" and [args[i + 1] for i, a in enumerate(args) if a == "-c"] == flags
+    given = [args[i + 1] for i, a in enumerate(args) if a == "-c"]
+    assert args[0] == "postgres" and given[: len(flags)] == flags
+    assert given[len(flags) :] == [
+        "shared_buffers=1GB",
+        "effective_cache_size=3GB",
+    ]  # the memory rule of every PostgreSQL class: 25 and 75 percent of 4 GB (#879)
     assert cls.expected_settings(klass) == dict(f.split("=") for f in flags)
     box = served.ServedContainer("postgresql", spec, str(tmp_path / "store"), "0-3", 4)
     run = box.run_args()
@@ -841,3 +862,138 @@ def test_a_served_containers_oom_flag_and_peak_reach_the_row_before_it_is_remove
         box, "sh", lambda *a, check=True: SimpleNamespace(returncode=1, stdout="", stderr="No such container")
     )
     assert box.server_stats() == {"server_stats_error": "No such container"}
+
+
+# ---------------------------------------------------------------- the moment of the fault and the recovery time (#879)
+
+
+def test_parse_docker_time_reads_the_nanosecond_form_and_the_zero_time():
+    want = datetime.datetime(2026, 12, 22, 10, 11, 12, tzinfo=datetime.timezone.utc).timestamp()
+    assert served.parse_docker_time("2026-12-22T10:11:12.123456789Z") == pytest.approx(want + 0.123456789, abs=1e-5)
+    assert served.parse_docker_time("2026-12-22T10:11:12Z") == want
+    assert served.parse_docker_time("0001-01-01T00:00:00Z") is None and served.parse_docker_time("") is None
+
+
+def test_a_kill_is_dated_by_the_end_time_of_the_container_not_by_the_docker_command(tmp_path, fake_docker, monkeypatch):
+    monkeypatch.setenv("FAKE_DOCKER_KILL_SLEEP", "0.4")
+    box = served.ServedContainer("pg", {"image": "i", "port": 1, "mount": "/d"}, str(tmp_path / "store"))
+    box.start()
+    before = time.time()
+    box.kill()
+    assert box.last_kill["finished_at"] == pytest.approx(before + 0.4, abs=0.3)
+    assert box.last_kill["docker_s"] >= 0.4 and box.last_kill["finished_at"] <= time.time()
+    box.remove()
+
+
+def test_a_reply_that_arrived_before_the_server_died_is_an_acknowledgement_not_in_flight(
+    tmp_path, fake_docker, monkeypatch
+):
+    """The harness waits `delay` for the reply, finds none and sends `docker kill`; the operation finishes while the command runs. It is acknowledged: the label is `after acknowledgement`."""
+    s = data.generate(data.kill_life(data.params_of("smoke")))
+    real, state = kill.WorkerProc.recv, {"first": True}
+
+    def recv(self, timeout=None):
+        if (
+            timeout is not None and timeout < 1 and state["first"]
+        ):  # the wait for the reply of the kill point: nothing seen yet
+            state["first"] = False
+            time.sleep(timeout)
+            return None
+        return real(self, timeout)
+
+    monkeypatch.setattr(kill.WorkerProc, "recv", recv)
+    r = life(tmp_path, points(s, [("update", 3, 0.5)]), s)
+    k = r["kills"][0]
+    assert k["landed"] == "after acknowledgement" and k["failures"] == [] and r["completed"]
+    assert k["kill_clock"].startswith("container end time")
+
+
+def test_the_recovery_time_holds_the_database_work_and_the_docker_commands_are_a_field_of_their_own(
+    tmp_path, fake_docker, monkeypatch
+):
+    monkeypatch.setenv("FAKE_DOCKER_START_SLEEP", "2.0")
+    monkeypatch.setenv("FAKE_DOCKER_KILL_SLEEP", "0.5")
+    s = data.generate(data.kill_life(data.params_of("smoke")))
+    r = life(tmp_path, points(s, [("update", 3, 0.5)]), s)
+    k = r["kills"][0]
+    assert k["docker_start_s"] >= 2.0 and k["docker_kill_s"] >= 0.5 and k["docker_s"] >= 2.5
+    assert k["recovery_s"] < 1.5, "`docker start` (2 s) is not the database's recovery"
+    assert k["reopen_s"] is not None
+
+
+def test_the_age_of_a_lost_write_is_set_against_the_end_time_of_the_container(tmp_path, fake_docker, monkeypatch):
+    """With a slow `docker kill` (0.5 s) the acknowledgements before it are 0.5 s older than the harness's own clock at the command says."""
+    monkeypatch.setenv("FAKE_DOCKER_KILL_SLEEP", "0.5")
+    s = data.generate(data.kill_life(data.params_of("smoke")))
+    seen = {}
+    real = kill.oracle.check_invariants
+
+    def spy(*a, **kw):
+        seen["ages"] = kw["ack_ages_ms"]
+        return real(*a, **kw)
+
+    monkeypatch.setattr(kill.oracle, "check_invariants", spy)
+    life(tmp_path, points(s, [("update", 3, 0.5)]), s)
+    assert min(seen["ages"].values()) >= 450, (
+        "the last acknowledgement before the fault is half a second older than the command"
+    )
+
+
+def test_a_start_is_dated_by_the_start_time_of_the_container_not_by_the_return_of_the_command(
+    tmp_path, fake_docker, monkeypatch
+):
+    """The server runs when `docker start` returns: the clock of a recovery starts at `State.StartedAt`, and the lead of that moment over the return is reported (#879)."""
+    monkeypatch.setenv("FAKE_DOCKER_RETURN_SLEEP", "0.6")
+    box = served.ServedContainer("pg", {"image": "i", "port": 1, "mount": "/d"}, str(tmp_path / "store"))
+    box.start()
+    assert box.start_lead_s == pytest.approx(0.6, abs=0.25)
+    assert time.perf_counter() - box.started_at >= 0.6 and box.last_start_s >= 0.6
+    box.kill()
+    box.restart()
+    assert box.start_lead_s == pytest.approx(0.6, abs=0.25)
+    box.remove()
+
+
+def test_the_recovery_of_a_served_engine_starts_at_the_start_time_of_the_container(tmp_path, fake_docker, monkeypatch):
+    monkeypatch.setenv("FAKE_DOCKER_RETURN_SLEEP", "1.5")
+    s = data.generate(data.kill_life(data.params_of("smoke")))
+    k = life(tmp_path, points(s, [("update", 3, 0.5)]), s)["kills"][0]
+    assert k["start_lead_s"] == pytest.approx(1.5, abs=0.3)
+    assert k["recovery_s"] >= 1.5, (
+        "the 1.5 s between the start of the server and the return of the command are recovery time"
+    )
+    assert k["docker_start_s"] >= 1.5 and k["worker_start_s"] is None
+
+
+def test_the_recovery_of_an_embedded_engine_starts_when_the_worker_begins_open(tmp_path, monkeypatch):
+    """The start of the new Python process and its harness imports are the harness's work: `recovery_s` starts at `open`, and the time from the kill to it is `worker_start_s`."""
+    real = kill.WorkerProc.__init__
+
+    def slow(self, *a, **kw):
+        time.sleep(1.0)  # a slow interpreter start, before the worker can open anything
+        real(self, *a, **kw)
+
+    monkeypatch.setattr(kill.WorkerProc, "__init__", slow)
+    s = data.generate(data.kill_life(data.params_of("smoke")))
+    r = kill.run_life(
+        s,
+        "double-buffered",
+        "strict",
+        str(tmp_path / "life"),
+        points(s, [("update", 3, 0.5)]),
+        dim=8,
+        delay_floor_s=0.02,
+    )
+    k = r["kills"][0]
+    assert k["worker_start_s"] >= 1.0, "the start of the process is in its own field"
+    assert k["recovery_s"] < k["worker_start_s"] + 0.5 and k["recovery_s"] < 0.9
+
+
+def test_the_restart_of_an_embedded_engine_starts_at_open_and_reports_the_worker_start(tmp_path):
+    h = lc.LifeHandle("double-buffered", dim=8)
+    h.open(None, str(tmp_path / "run"), True)
+    try:
+        assert h.db_t0 is not None and h.worker_start_s is not None and h.worker_start_s >= 0.0
+        assert h.db_t0 <= time.perf_counter()
+    finally:
+        h.close()

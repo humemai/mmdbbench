@@ -2505,7 +2505,7 @@ def test_arcadedb_classes_have_their_own_jobs_and_the_server_class_runs_plain_sq
     import table_engine_arcadedb_server as ta
 
     emb, srv = engines.ENGINES["arcadedb_embedded"], engines.ENGINES["arcadedb_server"]
-    assert emb.OWN_JOB and emb.JAVA == "21" and emb.EXTRA_DEPS == ["arcadedb-jvm==26.12.1"]
+    assert emb.OWN_JOB and emb.JAVA == "21" and emb.EXTRA_DEPS == ["arcadedb-jvm==26.12.1.post1"]
     assert (
         srv.klass == "served"
         and srv.has_txn

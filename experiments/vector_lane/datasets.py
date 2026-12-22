@@ -34,6 +34,7 @@ class Spec:
     timed: bool = (
         True  # False: not in the scheduled design (wiki768, #800: inner product is not offered by every database)
     )
+    scope: str = ""  # "tenant" or "filtered": the search is within a scope (scoped.py, #899); "" searches everything
 
 
 SPECS = {
@@ -100,6 +101,17 @@ SPECS = {
         ),
     )
 }
+
+# The two scoped searches (#899): the vectors and queries of `caselaw1536` with one derived field (scoped.py). Their own cells and stores.
+SPECS.update(
+    {
+        s.id: s
+        for s in (
+            dataclasses.replace(SPECS["caselaw1536"], id=f"caselaw1536-{scope}", scope=scope)
+            for scope in ("tenant", "filtered")
+        )
+    }
+)
 
 
 class DataError(Exception):

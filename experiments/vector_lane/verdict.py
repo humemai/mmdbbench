@@ -91,7 +91,8 @@ RECALL_FLOOR = 0.95  # a run whose measured recall is under this gives no speed,
 
 def metric_value(row, name):
     if name in SPEED_METRICS and (
-        row.get("outcome") == "not reached" or (row.get("recall10") is not None and row["recall10"] < RECALL_FLOOR)
+        row.get("outcome") in ("not reached", "wrong")
+        or (row.get("recall10") is not None and row["recall10"] < RECALL_FLOOR)
     ):
         return None  # a speed at a recall under 0.95 is not a speed: the run is kept, its load time is not enough for a figure
     if name == "load_s":

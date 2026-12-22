@@ -13,7 +13,9 @@ import time
 import uuid
 
 import memory_peak  # noqa: E402
-from . import containers, covariates, datasets, index_readback, limits, scoring, store
+import numpy as np
+
+from . import containers, covariates, datasets, index_readback, limits, scoped, scoring, store
 from .engines import bc
 from .engines import ENGINES, CannotExpress, Config, NotInstalled
 from .schedule import SEED
@@ -82,7 +84,7 @@ def base_row(arm, ds_id, rep, mode, extra):
         "backend": arm,
         "lane": "vector",
         "scale": spec.size if not extra.get("smoke") else "smoke",
-        "workload": WORKLOAD,
+        "workload": scoped.WORKLOADS.get(spec.scope, WORKLOAD),
         "durability_class": "-",
         **hostjob.cell_fields(),  # the cell's cores and CPU quota (mmdbbench#754)
         "rep": rep,
@@ -113,13 +115,15 @@ def base_row(arm, ds_id, rep, mode, extra):
     return row
 
 
-def run_search_pass(engine, queries, k=scoring.K):
+def run_search_pass(engine, queries, k=scoring.K, conds=None):
     """The answers and the seconds of each query. Every query runs under the shared cap of one query (`core.CAP_S`, 300 s, #866): the deadline is written into the
     run's slot file before the query, outside the timed span, and `cmd_cell`'s supervisor ends the run from outside if the query holds the process past it. A query
     that returns after the cap, or fails after running past it, is over cap here (`OverCap`)."""
     core = limits.core
     ids, secs = [], []
-    for q in queries:
+    for i, q in enumerate(queries):
+        if conds is not None:
+            engine.cond = conds[i]  # the tenant or the range of this query, set outside the timed span
         core.arm_cap(core.CAP_S)
         t0 = time.perf_counter()
         try:
@@ -145,6 +149,80 @@ def answers_sha256(ids):
     return hashlib.sha256(json.dumps([[int(x) for x in r] for r in ids], separators=(",", ":")).encode()).hexdigest()
 
 
+def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing, oppoints_path):
+    """The passes of a search within a scope (scoped.py, #899): the effort on tuning queries, else the exact search within the scope; then warm and timed passes on other queries."""
+    n, queries = ds.n_base, ds.queries
+    values = scoped.field_values(spec.scope, n)
+    conds = scoped.conditions(spec.scope, n, len(queries))
+    cal_idx, time_idx = split_queries(len(queries))
+    cal_idx, time_idx = cal_idx[: scoped.TUNING_QUERIES], time_idx[: scoped.MEASURED_QUERIES]
+
+    def subset(idx):
+        qs, cs = queries[idx], [conds[i] for i in idx]
+        return qs, cs, scoped.Answers(spec.engine_metric, ds.base, qs, values, cs)
+
+    def run(qs, cs):
+        return run_search_pass(engine, qs, conds=cs)[0]
+
+    point = {"outcome": "exact", "breadth": None, "recall": None, "tried": []}
+    if engine.breadth_kind is not None:
+        stored = load_oppoints(oppoints_path).get(cell)
+        if calibrate or (calibrate_if_missing and not stored):
+            qs, cs, answers = subset(cal_idx)
+
+            def measure(b):
+                if b is not None:
+                    engine.set_breadth(b)
+                return answers.recall(ds.base, qs, run(qs, cs), spec.tol)[0]
+
+            point = scoped.choose(measure, engine.set_exact)
+            if oppoints_path:
+                save_oppoint(oppoints_path, cell, point)
+            row["calibrated"] = True
+        elif not stored:
+            raise RuntimeError(
+                f"no operating point stored for {cell}; run the first run of the cell with --calibrate or --calibrate-if-missing"
+            )
+        else:
+            point = stored
+        if point["outcome"] == "exact":
+            engine.set_exact()
+        else:
+            engine.set_breadth(point["breadth"])
+    exact_scan = point["outcome"] == "exact"
+    if exact_scan:
+        time_idx = time_idx[: scoped.EXACT_MEASURED]
+    qs, cs, answers = subset(time_idx)
+    row.update(
+        {
+            "scope_field": scoped.FIELDS[spec.scope],
+            "scope_rows_median": int(np.median(answers.sizes)),
+            "scope_rows_min": min(answers.sizes),
+            "scope_rows_max": max(answers.sizes),
+            "n_queries": len(qs),
+            "n_calibration_queries": len(cal_idx) if engine.breadth_kind is not None else 0,
+            "search_effort": "ladder" if not exact_scan else "exact",
+            "operating_breadth": point["breadth"],
+            "calibration_target": scoring.CHOICE_TARGET if engine.breadth_kind is not None else None,
+            "calibration_recall10": point["recall"],
+            "calibration_tried": point["tried"] or None,
+        }
+    )
+    warm = slice(EXACT_WARM) if exact_scan else slice(None)
+    run(qs[warm], cs[warm])  # warm pass, untimed
+    memory_peak.window_mark("start")  # the CPU window is the timed loop only (#901)
+    t0 = time.perf_counter()
+    ids, secs = run_search_pass(engine, qs, conds=cs)
+    wall = time.perf_counter() - t0
+    memory_peak.window_mark("end", len(qs))
+    rec, short, outside = answers.recall(ds.base, qs, ids, spec.tol)
+    row["answers_sha256"] = answers_sha256(ids)
+    row.update(scoring.latency_summary(secs))
+    row.update({"qps": len(qs) / wall, "recall10": rec, "best_recall10": rec})
+    row.update({"short_answers": short, "rows_outside_scope": outside})
+    row["outcome"] = "wrong" if outside else "reached" if rec >= scoring.TARGET else "not reached"
+
+
 def build_cell(
     arm,
     ds_id,
@@ -164,7 +242,7 @@ def build_cell(
     """The build phase of one cell (a `bulk` claim): load, build the index, close, and write the store with its `store.json`. Returns the record, or
     {"skipped": reason} for an engine that has no store copy (its cell stays one claim). Raises when a built store is already there: a store is never rebuilt in place."""
     spec = datasets.SPECS[ds_id]
-    eng_cls = ENGINES[arm]
+    eng_cls = scoped.engine_class(arm, spec.scope) if spec.scope else ENGINES[arm]
     eng_cls.check_metric(spec.engine_metric)
     if eng_cls.COPY_KIND is None:
         return {"arm": arm, "dataset": ds_id, "skipped": eng_cls.COPY_NOTE}
@@ -292,7 +370,7 @@ def run_cell(
     engine = None
     run_id = uuid.uuid4().hex[:8]
     try:
-        eng_cls = ENGINES[arm]
+        eng_cls = scoped.engine_class(arm, spec.scope) if spec.scope else ENGINES[arm]
         eng_cls.check_metric(spec.engine_metric)
         ds = datasets.load_dataset(
             ds_id,
@@ -303,7 +381,9 @@ def run_cell(
             smoke_query_file=smoke_query,
             verify_sha=verify_sha,
         )
-        if eng_cls.breadth_kind is None and not smoke_base and not n_base:
+        if spec.scope:
+            row.update({"n": ds.n_base, "files": ds.files, "gt_source": "bruteforce-scope"})
+        elif eng_cls.breadth_kind is None and not smoke_base and not n_base:
             idx = exact_scan_subset(len(ds.queries), ds_id)
             row["query_subset"] = {
                 "of": len(ds.queries),
@@ -313,7 +393,7 @@ def run_cell(
             }
             ds = dataclasses.replace(ds, queries=ds.queries[idx], gt_ids=ds.gt_ids[idx], gt_scores=ds.gt_scores[idx])
         cal_ds = None
-        if eng_cls.breadth_kind is not None and len(ds.queries) >= scoring.CALIBRATION_EVERY:
+        if not spec.scope and eng_cls.breadth_kind is not None and len(ds.queries) >= scoring.CALIBRATION_EVERY:
             cal_idx, time_idx = split_queries(
                 len(ds.queries)
             )  # an approximate arm chooses its effort on queries that are never timed
@@ -324,7 +404,8 @@ def run_cell(
                 ds, queries=ds.queries[time_idx], gt_ids=ds.gt_ids[time_idx], gt_scores=ds.gt_scores[time_idx]
             )
             row["n_calibration_queries"] = len(cal_idx)
-        row.update({"n": ds.n_base, "n_queries": len(ds.queries), "gt_source": ds.gt_source, "files": ds.files})
+        if not spec.scope:
+            row.update({"n": ds.n_base, "n_queries": len(ds.queries), "gt_source": ds.gt_source, "files": ds.files})
         cfg = Config(
             spec.dim,
             spec.engine_metric,
@@ -420,6 +501,13 @@ def run_cell(
         row["timed_t0"] = (
             time.time()
         )  # the timed part starts here: the driver reads foreign load from this moment, not from the copy and the open (#878)
+        if (
+            spec.scope
+        ):  # a search within a scope has its own passes (#899); the `finally` below ends its run like every other
+            _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing, oppoints_path)
+            row.update(meter.cpu_fields())
+            row.update(engine.row_fields())
+            return row
         if engine.breadth_kind is None:
             point = {"outcome": "reached", "breadth": None, "recall": None, "tried": []}
         elif calibrate or (calibrate_if_missing and not load_oppoints(oppoints_path).get(cell)):

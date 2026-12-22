@@ -18,6 +18,7 @@ import table_core as core
 import table_engines as engines  # puts experiments/ on sys.path
 import table_tpch as tpch
 import hostjob  # noqa: E402
+import memory_peak  # noqa: E402
 import pagecache  # noqa: E402
 import row_provenance  # noqa: E402
 
@@ -778,13 +779,35 @@ def run_limited(cell, eng, store, run_dir, claim_cpus, emit, writable, body, har
         return run_envelope(cell, eng, store, run_dir, claim_cpus, emit_checked, writable, body, harness, cold_start)
 
 
+class MarkedRow(dict):
+    """A row that marks the timed window on the cell's meter at the moment a lane writes `exec_t0` and `exec_t1`: the CPU figures need the clocks at the edges of the window, and every
+    lane that uses `run_envelope` already writes those two keys (humemai/mmdbbench#901)."""
+
+    def __setitem__(self, k, v):
+        new = (
+            k not in self
+        )  # `row.update(row)` (a lane's body returns its own row) writes every key again: the window starts once
+        super().__setitem__(k, v)
+        if k == "exec_t0" and new:
+            memory_peak.window_mark("start")
+        elif k == "exec_t1":
+            memory_peak.window_mark("end")
+
+    def update(self, *a, **kw):
+        for k, v in dict(*a, **kw).items():
+            self[k] = v
+
+
 def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, harness=None, cold_start=True):
     """The part of a run every lane family shares: covariates, open, settings read-back, the cell's own `body(row, on_cap)`, errors as results, stats,
     close and the row. `body` fills `row` (outcome, metrics, exec_t0) and may call `on_cap(now)` for the watchdog. Used by the other lanes too.
 
     `cold_start` (rule T6): the engine's own files leave the page cache between the load and the engine's start, the outcome goes on the row as
     `cache_drop_*`, and a cell whose drop failed runs no queries (outcome `cache drop failed`). The lifecycle lane has its own cold reopen and passes False."""
-    row = dict(cell)
+    row = MarkedRow(cell)
+    meter = (
+        memory_peak.start_meter()
+    )  # one reading of the client scope and of the server's container per second, from here to the close (#901)
     row.update(
         {
             "harness": harness or core.HARNESS,
@@ -820,6 +843,10 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
         t0 = time.perf_counter()
         eng.open(store, run_dir, writable)
         row["open_s"] = time.perf_counter() - t0
+        for name in getattr(eng, "container_names", lambda: [getattr(eng, "cname", None)])():
+            if name:
+                meter.add_container_name(name)
+        meter.reset()  # the copy of the store and the start of the engine are the harness's: the peaks count from here
         # T6: the engine process that answers the queries started after the drop (the copy is dropped inside `open`, before the start)
         if cold_start:
             row.update(pagecache.DROPS.fields(restart_done=True))
@@ -868,6 +895,8 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
             row["outcome"] = "cannot express"
     if "exec_t0" in row:
         row["exec_t1"] = time.time()
+    row.update(meter.stop())  # the last sample, before the engine closes
+    row.update(meter.cpu_fields((row.get("ops") or 0) + (row.get("warm_ops") or 0) or None))
     try:
         row.update(eng.run_stats())
     except Exception:

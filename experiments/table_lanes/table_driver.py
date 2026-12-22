@@ -675,6 +675,10 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
             }
         )
         row.update(row_extra or {})
+        if not calibration and peaks.get(job["cell"]):
+            row["min_limit_mib"] = peaks[
+                job["cell"]
+            ]  # the memory the cell's calibration run needed, file cache included: what the limit was learned from (#901)
         reason = judge(row, ctx) or rec.get(
             "throttle_reason"
         )  # the throttle bound is decided before the row is persisted (#596)

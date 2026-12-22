@@ -4,7 +4,10 @@ A run's peak is the `memory.peak` of the cgroup scope the queue put it in (the c
 children and threads) plus, for a served engine, the peak of the engine's own Docker container, because the user scope does not contain dockerd's
 containers. The queue needs 1.2 times this figure in the timed pass; a cell with no figure keeps the lane cap."""
 
+import os
+import resource
 import subprocess
+import threading
 import time
 
 CGROUP_ROOT = "/sys/fs/cgroup"
@@ -145,3 +148,244 @@ class Watch:
                 for k, v in self.read_split(self.pid).items():
                     self.split_mib[k] = max(self.split_mib.get(k, 0.0), v)
         return self.peak_mib
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+# The figures a row prints (humemai/mmdbbench#901). They mean the same for an embedded C or Rust engine, a JVM inside the Python process and a server in a container:
+#   mem_owned_mib  the peak of anonymous plus shared memory (heaps, buffers, shared_buffers) of the client scope and of every container of the cell, summed at the SAME tick.
+#   mem_file_mib   the peak of the file cache of the same cgroups (mapped files and read pages), by itself, never added to the first: the kernel gives it back.
+#   disk_bytes     the blocks allocated on disk after a clean close (`disk_bytes`), one helper for every engine; the apparent size stays beside it where an engine had one.
+#   cpu            client plus server CPU seconds over the timed window, cores used and CPU per operation.
+# The limits and the queue keep reading `memory.peak` (cache included), because that is what the kernel enforces: `cgroup_peak_mib` and `run_peak_mib` above are not these.
+
+
+def disk_bytes(path):
+    """Bytes allocated on disk (`st_blocks` x 512) by a file or a directory tree, as `du` counts them: a sparse file and a preallocated file that was never written count what the filesystem gave
+    them, not their length. None when the path does not exist. Call it after the engine closed cleanly."""
+    if not path or not os.path.lexists(path):
+        return None
+    total = 0
+    if os.path.isdir(path) and not os.path.islink(path):
+        total += os.lstat(path).st_blocks * 512
+        for root, dirs, files in os.walk(path):
+            for n in dirs + files:
+                try:
+                    total += os.lstat(os.path.join(root, n)).st_blocks * 512
+                except OSError:
+                    pass
+        return total
+    return os.lstat(path).st_blocks * 512
+
+
+def volume_disk_bytes(volume, image, run=subprocess.run, memory="512m", extra=()):
+    """`disk_bytes` of a Docker volume: `du -sk` in a throwaway container of `image` (any image with `du`; a server image without a shell cannot be used) that mounts it read only. None when it fails.
+    The volume must not be in use by a running server: call it after the container stopped."""
+    try:
+        p = run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--memory",
+                memory,
+                *extra,
+                "--entrypoint",
+                "du",
+                "-v",
+                f"{volume}:/v:ro",
+                image,
+                "-sk",
+                "/v",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        return int(p.stdout.split()[0]) * 1024 if p.returncode == 0 and p.stdout.split() else None
+    except (OSError, ValueError):
+        return None
+
+
+def _own_cgroup_dir(proc_root="/proc", cgroup_root=CGROUP_ROOT):
+    """The cgroup directory of this process when it has a memory limit of its own (the client scope the queue made); None otherwise, so a smoke run outside a scope does not read a
+    session's memory as the client's."""
+    cg = _cgroup_of("self", proc_root)
+    if cg is None:
+        return None
+    d = cgroup_root + cg
+    mx = _read(d + "/memory.max")
+    return d if mx and mx.strip() != "max" else None
+
+
+def _proc_owned_mib(proc_root="/proc"):
+    """RssAnon plus RssShmem of this process: the fallback when there is no scope (children are not in it)."""
+    v = {}
+    for ln in (_read(f"{proc_root}/self/status") or "").splitlines():
+        k, _, rest = ln.partition(":")
+        if k in ("RssAnon", "RssShmem", "RssFile"):
+            v[k] = int(rest.split()[0]) / 1024.0
+    return None if "RssAnon" not in v else (v["RssAnon"] + v.get("RssShmem", 0.0), v.get("RssFile", 0.0))
+
+
+def _stat_owned_file(text):
+    """(owned, file) in MiB from a `memory.stat`: anon + shmem, and the file cache without the shmem that the kernel also counts in `file`."""
+    s = _split(text)
+    if "anon" not in s:
+        return None
+    sh = s.get("shmem", 0.0)
+    return s["anon"] + sh, max(s.get("file", 0.0) - sh, 0.0)
+
+
+def _cpu_usec(text):
+    for ln in (text or "").splitlines():
+        if ln.startswith("usage_usec"):
+            return int(ln.split()[1])
+    return None
+
+
+def cpu_self_s():
+    """CPU seconds of this process, its threads and the children it has waited for (a JVM inside it is its threads)."""
+    a, b = resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN)
+    return a.ru_utime + a.ru_stime + b.ru_utime + b.ru_stime
+
+
+class Meter:
+    """The memory and CPU figures of one cell run, read inside the cell process (humemai/mmdbbench#901).
+
+    A thread reads `memory.stat` of the client scope and of every container added with `add_container`, once per `period_s`, and keeps the highest of owned and of file cache, each
+    summed over the cgroups at one tick. `reset()` starts the peaks again from now: the harness's own work (copy, hash) is done before it. `stop()` takes the last sample and returns
+    the row fields; call it before the engine closes. The cost of the thread is counted (`mem_sampler_cost_s`) and is on the row."""
+
+    def __init__(self, period_s=1.0, proc_root="/proc", cgroup_root=CGROUP_ROOT):
+        self.period_s, self.proc_root, self.cgroup_root = period_s, proc_root, cgroup_root
+        self.client_dir = _own_cgroup_dir(proc_root, cgroup_root)
+        self.cids, self.names, self.lock = [], {}, threading.Lock()
+        self.owned = self.file = None
+        self.samples, self.cost_s = 0, 0.0
+        self.marks, self._stop, self._t = {}, threading.Event(), None
+
+    def add_container(self, cid):
+        with self.lock:
+            if cid and cid not in self.cids:
+                self.cids.append(cid)
+
+    def _inspect(self, name):
+        try:
+            return subprocess.run(
+                ["docker", "inspect", "-f", "{{.Id}}", name], capture_output=True, text=True
+            ).stdout.strip()
+        except OSError:
+            return ""
+
+    def add_container_name(self, name):
+        """Add a container by name. Its id is looked up now, and again when its cgroup is gone (a restart under the same name makes a new container); outside any timed span."""
+        with self.lock:
+            self.names[name] = self._inspect(name)
+        return self.names[name] or None
+
+    def _container_dir(self, cid):
+        for d in DOCKER_SCOPE_DIRS:
+            p = f"{self.cgroup_root}/{d.format(cid=cid)}"
+            if os.path.isdir(p):
+                return p
+        return None
+
+    def _dirs(self):
+        """The cgroup directories of every container now (ids given, and names, looked up again when the id has no cgroup)."""
+        with self.lock:
+            cids, names = list(self.cids), dict(self.names)
+        out = [d for d in (self._container_dir(c) for c in cids) if d]
+        for name, cid in names.items():
+            d = self._container_dir(cid) if cid else None
+            if d is None:
+                cid = self._inspect(name)
+                with self.lock:
+                    self.names[name] = cid
+                d = self._container_dir(cid) if cid else None
+            if d:
+                out.append(d)
+        return out
+
+    def read_now(self):
+        """(owned MiB, file MiB) of everything now, or None."""
+        parts = []
+        if self.client_dir:
+            parts.append(_stat_owned_file(_read(self.client_dir + "/memory.stat")))
+        else:
+            parts.append(_proc_owned_mib(self.proc_root))
+        for d in self._dirs():
+            parts.append(_stat_owned_file(_read(d + "/memory.stat")))
+        parts = [p for p in parts if p]
+        return (sum(p[0] for p in parts), sum(p[1] for p in parts)) if parts else None
+
+    def sample(self):
+        t0 = time.perf_counter()
+        v = self.read_now()
+        if v:
+            self.owned = v[0] if self.owned is None else max(self.owned, v[0])
+            self.file = v[1] if self.file is None else max(self.file, v[1])
+            self.samples += 1
+        self.cost_s += time.perf_counter() - t0
+
+    def reset(self):
+        """Start the peaks again from the level now. Everything the harness did before this call (copy of the store, hashes, container start) is out of them."""
+        self.owned = self.file = None
+        self.sample()
+
+    def _loop(self):
+        while not self._stop.wait(self.period_s):
+            self.sample()
+
+    def start(self):
+        self.sample()
+        self._t = threading.Thread(target=self._loop, daemon=True)
+        self._t.start()
+        return self
+
+    def _cpu_now(self):
+        srv = sum((_cpu_usec(_read(d + "/cpu.stat")) or 0) for d in self._dirs()) / 1e6
+        return cpu_self_s(), srv
+
+    def mark(self, name):
+        """Snapshot the CPU clocks at the edge of the timed window ("start" or "end"); two file reads, called outside the timed operations."""
+        self.marks[name] = (time.perf_counter(),) + self._cpu_now()
+
+    def cpu_fields(self, ops=None):
+        a, b = self.marks.get("start"), self.marks.get("end")
+        if not a or not b:
+            return {}
+        wall, cl, sv = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+        out = {"cpu_window_client_s": cl, "cpu_window_server_s": sv, "cpu_window_s": cl + sv}
+        if wall > 0:
+            out["cores_used"] = (cl + sv) / wall
+        if ops:
+            out["cpu_ms_per_op"] = 1000 * (cl + sv) / ops
+        return out
+
+    def stop(self):
+        self._stop.set()
+        if self._t:
+            self._t.join(timeout=5)
+        self.sample()  # the last sample, before the engine closes
+        return {
+            "mem_owned_mib": None if self.owned is None else round(self.owned, 1),
+            "mem_file_mib": None if self.file is None else round(self.file, 1),
+            "mem_source": "cgroup" if self.client_dir else "proc",
+            "mem_sampler_period_s": self.period_s,
+            "mem_sampler_samples": self.samples,
+            "mem_sampler_cost_s": round(self.cost_s, 4),
+        }
+
+
+METER = None  # the Meter of this cell process, set by the lane that runs the cell; None outside a cell
+
+
+def start_meter(**kw):
+    global METER
+    METER = Meter(**kw).start()
+    return METER
+
+
+def window_mark(name):
+    """Mark the start or end of the timed window on the cell's meter; nothing when there is none."""
+    if METER is not None:
+        METER.mark(name)

@@ -96,7 +96,8 @@ class HumemDBEngine(tl.SQLiteEngine):
         return {
             "build_s": time.time() - t0,
             "rows": counts,
-            "store_bytes": os.path.getsize(path),
+            "store_bytes": tl.memory_peak.disk_bytes(path),  # allocated blocks after the clean close (#901)
+            "store_apparent_bytes": os.path.getsize(path),
             "server_version": version,
             "ingest_path": f"`executemany` INSERT in batches of {BATCH}, one transaction per call (no bulk loader in the library), the class `{self.durability}` set on the connection",
         }

@@ -285,6 +285,9 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
             "index_s": index_s,
             "rows": counts,
             "volume": vol,
+            "store_bytes": tl.memory_peak.volume_disk_bytes(
+                vol, tl.pagecache.HELPER_IMAGE
+            ),  # allocated blocks of the stopped server's volume (#901)
             "indexes": self.index_plan(),
             "server_version": version,
             "load_conflict_retries": self.retries,
@@ -551,7 +554,9 @@ class SurrealEmbeddedEngine(SurrealEngine):
             self._define_index(tpch.index_name(t, cols, uniq), t, cols, uniq)
         index_s = time.time() - t_ix
         self.close()
-        size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs)
+        size = tl.memory_peak.disk_bytes(
+            path
+        )  # allocated blocks after the clean close, not the length of a preallocated log (#901)
         return {
             "build_s": time.time() - t0,
             "index_s": index_s,

@@ -204,6 +204,9 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
             "index_s": index_s,
             "rows": counts,
             "volume": vol,
+            "store_bytes": tl.memory_peak.volume_disk_bytes(
+                vol, tl.pagecache.HELPER_IMAGE
+            ),  # allocated blocks of the stopped server's volume (#901)
             "indexes": self.index_plan(),
             "server_version": version,
             "ingest_path": f"`POST /_api/import` (the endpoint `arangoimport` uses) through `import_bulk`, {BATCH} documents per call, `waitForSync=false`, one collection per table; "

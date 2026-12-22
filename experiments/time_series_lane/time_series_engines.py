@@ -14,6 +14,8 @@ THE ADAPTER INTERFACE (what the harness calls; `TsBase` documents the defaults):
   ingest(prep)                           the documented bulk path; the clock is the caller's. Returns {path, batches, index_build_s, ...}
   bulk_prepare(prep, run_dir)            work a bulk path needs before its clock (writing the file that COPY reads); returns seconds
   counts(), state_digests()              per-table row count and the order-independent row hash, to check the loaded state against the manifest
+  append_step({measurement: rows})       the `append` cell (#908): one time step in one transaction, in the vendor's form for steady small writes (`APPEND_FORM`)
+  newest(measurement, t)                 its check: the rows from time `t` on, in the column order of the load
   FORMS[query id] -> [method names]      the first is the engine's own form, a later one a named rewrite; the default form is `sql`
   sql(query id, binding)                 the answer of one query as a list of tuples (the SQL text is `sql_text`, published by `print-queries`)
 
@@ -204,6 +206,24 @@ class TsBase:
     def ingest(self, prep, run_dir=None):
         schema, batches, _ = prep
         return self.ingest_bulk(schema, batches, run_dir)
+
+    # -- append (#908). This default is SQLite's and HumemDB's: the rows of each table with `executemany`, all tables of the step in one transaction, so one
+    # commit per step (https://sqlite.org/lang_transaction.html, https://docs.python.org/3/library/sqlite3.html#sqlite3.Cursor.executemany; HumemDB runs on SQLite's file and takes the same calls).
+    APPEND_FORM = "one transaction per time step, `executemany` INSERT per table"
+    APPEND_ATOMIC = True
+
+    def append_step(self, step):
+        self.begin()
+        try:
+            for m, rows in step.items():
+                self.many(self.insert_sql(m), rows)
+        except BaseException:
+            self.rollback()
+            raise
+        self.commit()
+
+    def newest(self, m, t):
+        return self.fetch(f'SELECT * FROM {m} WHERE "time" >= {int(t)}')
 
     # -- state
     def counts(self):
@@ -485,6 +505,16 @@ class TsPostgres(TsBase, tl.PostgresEngine):
     def _create_db(self, cx0):
         cx0.execute(f"CREATE DATABASE {self.DBNAME}")
         cx0.close()
+
+    # multi-row INSERT in one transaction, the form both vendors document for steady inserts (COPY is their bulk path):
+    # https://www.postgresql.org/docs/current/dml-insert.html, https://www.tigerdata.com/docs/build/data-management/write-data/insert
+    APPEND_FORM = "one transaction per time step, one multi-row INSERT per table"
+
+    def append_step(self, step):
+        with self.cx.transaction():
+            for m, rows in step.items():
+                row = "(" + ", ".join(["%s"] * len(rows[0])) + ")"
+                self.cx.execute(f"INSERT INTO {m} VALUES {', '.join([row] * len(rows))}", [v for r in rows for v in r])
 
     def _copy(self, batches):
         with self.cx.cursor() as cur:
@@ -813,6 +843,28 @@ class SurrealTsMixin:
         if not self.INDEX_BEFORE_LOAD:
             self.create_indexes(schema)
         return {"path": self.BULK_PATH, "batches": len(batches), "index_build_s": time.perf_counter() - t0}
+
+    # one request holding one transaction with an INSERT of an array per table; the server assigns the record ids
+    # (https://surrealdb.com/docs/reference/query-language/statements/insert, https://surrealdb.com/docs/reference/query-language/statements/begin)
+    APPEND_FORM = "one BEGIN .. COMMIT request per time step, `INSERT INTO t $docs RETURN NONE` per table"
+
+    def append_step(self, step):
+        stmts, vars = [], {}
+        for m, rows in step.items():
+            cols = self.schema.columns(m)
+            stmts.append(f"INSERT INTO {m} $d_{m} RETURN NONE;")
+            vars[f"d_{m}"] = [dict(zip(cols, r)) for r in rows]
+        resp = self.db.query_raw("\n".join(["BEGIN TRANSACTION;", *stmts, "COMMIT TRANSACTION;"]), vars)
+        errs = tse._block_errors(resp)  # every statement's result: a cancelled block is not taken for a commit
+        if errs:
+            raise RuntimeError("SurrealDB transaction failed: " + "; ".join(f"{k}: {t}" for k, t in errs)[:400])
+
+    def newest(self, m, t):
+        cols = self.schema.columns(m)
+        return [
+            tuple(r.get(c) for c in cols)
+            for r in self.q(f"SELECT {', '.join(cols)} FROM {m} WHERE time >= $t", {"t": t})
+        ]
 
     def counts(self):
         out = {}
@@ -1225,6 +1277,25 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
         self.create_indexes(schema)
         return {"path": self.BULK_PATH, "batches": len(batches), "index_build_s": time.perf_counter() - t0}
 
+    # a stream transaction over the collections of the step, the multi-document API (not the import API of the load) per collection
+    # (https://docs.arango.ai/arangodb/stable/develop/transactions/stream-transactions/, https://docs.arango.ai/arangodb/stable/develop/http-api/documents/#create-multiple-documents)
+    APPEND_FORM = "one stream transaction per time step, `insert_many` (multi-document API) per collection"
+
+    def append_step(self, step):
+        txn = self.db.begin_transaction(write=list(step))
+        try:
+            for m, rows in step.items():
+                cols = self.schema.columns(m)
+                txn.collection(m).insert_many([dict(zip(cols, r)) for r in rows], raise_on_document_error=True)
+        except BaseException:
+            txn.abort_transaction()
+            raise
+        txn.commit_transaction()
+
+    def newest(self, m, t):
+        cols = ", ".join(_a(c) for c in self.schema.columns(m))
+        return self.aql(f"FOR d IN {_q(m)} FILTER d.time >= @t RETURN [{cols}]", t=t)
+
     def load(self, data_dir, store):
         import json
         import uuid
@@ -1386,6 +1457,9 @@ class ArcadeTsSql:
 
     FORMS = {}
     SCAN_CELLS = set()
+    # ArcadeDB commits a TIMESERIES append as it is appended and never as part of the enclosing transaction, so a step is not atomic here
+    # (https://docs.arcadedb.com/arcadedb/concepts/timeseries.html, "Appends and Transactions"); the row says `append_atomic: false`
+    APPEND_ATOMIC = False
     TYPES = {"i": "LONG", "f": "DOUBLE"}
     STATE_WINDOW_S = 600
 
@@ -1462,6 +1536,32 @@ class ArcadeTsSql:
     def counts(self):
         return {m: int(self.rows(f"SELECT count(*) AS c0 FROM {m}")[0]["c0"]) for m in self.schema.m}
 
+    def append_step(self, step):
+        """The one write of each form, the same call as the load's, with one time step: the TIMESERIES chapter names no other form for steady writes
+        (https://docs.arcadedb.com/arcadedb/concepts/timeseries.html, "Ingesting Data": line protocol for remote collectors such as Telegraf, the Java
+        API for embedded applications)."""
+        self.ingest_bulk(self.schema, [step], None)
+
+    def _select_cols(self, m):
+        tags, fields = self.schema.m[m]
+        return ", ".join(
+            [f"{_q(t)} AS c{i}" for i, t in enumerate(tags)]
+            + [f"ts AS c{len(tags)}"]
+            + [f"{_q(f)} AS c{len(tags) + 1 + i}" for i, (f, _) in enumerate(fields)]
+        )
+
+    def _read_rows(self, m, where):
+        tags, fields = self.schema.m[m]
+        out = []
+        for r in self.rows(f"SELECT {self._select_cols(m)} FROM {m} WHERE {where}"):
+            row = [r[f"c{i}"] for i in range(len(tags) + 1 + len(fields))]
+            row[len(tags)] = _arcade_epoch(row[len(tags)])
+            out.append(tuple(row))
+        return out
+
+    def newest(self, m, t):
+        return self._read_rows(m, f"ts >= {int(t) * 1000}")
+
     def state_digests(self):
         """The rows of every measurement in windows of `STATE_WINDOW_S` seconds of the timestamp, read in the lane's column order, hashed in the lane's order-independent way."""
         out = {}
@@ -1470,19 +1570,9 @@ class ArcadeTsSql:
             span = self.rows(f"SELECT min(ts) AS c0, max(ts) AS c1 FROM {m}")[0]
             if span["c0"] is not None:
                 lo, hi = _arcade_epoch(span["c0"]), _arcade_epoch(span["c1"])
-                cols = ", ".join(
-                    [f"{_q(t)} AS c{i}" for i, t in enumerate(tags)]
-                    + [f"ts AS c{len(tags)}"]
-                    + [f"{_q(f)} AS c{len(tags) + 1 + i}" for i, (f, _) in enumerate(fields)]
-                )
-                n = len(tags) + 1 + len(fields)
                 for a in range(lo, hi + 1, self.STATE_WINDOW_S):
-                    for r in self.rows(
-                        f"SELECT {cols} FROM {m} WHERE ts >= {a * 1000} AND ts < {(a + self.STATE_WINDOW_S) * 1000}"
-                    ):
-                        row = [r[f"c{i}"] for i in range(n)]
-                        row[len(tags)] = _arcade_epoch(row[len(tags)])
-                        d.add(tuple(row))
+                    for row in self._read_rows(m, f"ts >= {a * 1000} AND ts < {(a + self.STATE_WINDOW_S) * 1000}"):
+                        d.add(row)
             out[m] = d.to_json()
         return out
 
@@ -1515,6 +1605,7 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
 
     name = "arcadedb_embedded"
     klass = "in-process"
+    APPEND_FORM = "`append_samples` on the async executor, one call per measurement, `wait_completion()` per time step"
     OWN_JOB = True
     PROCESS_START_CLASS = True  # `txWalFlush` is a JVM argument: each class is read back in a process of its own (time_series_cli.durability_record)
     JAVA = "21"
@@ -1668,6 +1759,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
 
     name = "arcadedb_server"
     klass = "served"
+    APPEND_FORM = "one InfluxDB line protocol request per time step (`POST /api/v1/ts/<db>/write`)"
     EXTRA_DEPS = ["requests==2.34.2"]
     DESIGN_ROW = "arcadedb"
     IMAGE = ab.image(

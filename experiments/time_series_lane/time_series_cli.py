@@ -52,7 +52,7 @@ def setup():
     the A/A control pools over the two lanes, and the driver starts this file for a run. Called by `main`, never at import, so a test session that also
     imports the table lanes keeps their settings."""
     core.HARNESS = tc.HARNESS
-    core.use_lanes((tc.LANE_QUERY, tc.LANE_INGEST), ())
+    core.use_lanes((tc.LANE_QUERY, tc.LANE_INGEST, tc.LANE_WRITE), ())
     driver.CLI = os.path.abspath(__file__)
 
 
@@ -91,6 +91,10 @@ def check(a, deep=False):
     return man, probs
 
 
+def append_steps(profile):
+    return data.PROFILES[profile]["append_warm"] + data.PROFILES[profile]["append_steps"]
+
+
 def cmd_generate(a):
     if a.adopt:
         man = data.adopt(
@@ -105,6 +109,7 @@ def cmd_generate(a):
             a.log_interval,
             a.use_case,
         )
+        man = data.make_append(a.data_root, man, append_steps(a.profile))
         print(
             f"{a.data_root}: adopted the data of {a.adopt}, {sum(t['rows'] for t in man['tables'].values())} points in {len(man['tables'])} measurements"
         )
@@ -120,9 +125,10 @@ def cmd_generate(a):
         a.tsbs_commit,
         a.standin,
     )
+    man = data.make_append(a.data_root, man, append_steps(a.profile))
     g = man["generator"]
     print(
-        f"{a.data_root}: {g['kind']} generator, {sum(t['rows'] for t in man['tables'].values())} points in {len(man['tables'])} measurements, {len(man['files'])} file"
+        f"{a.data_root}: {g['kind']} generator, {sum(t['rows'] for t in man['tables'].values())} points in {len(man['tables'])} measurements, {len(man['files'])} files"
     )
     print("command:", g["command"])
     return 0
@@ -155,6 +161,7 @@ def cmd_prepare(a):
     params, golden = data.draw_params(data.files_of(a.data_root), a.profile, g["log_interval"])
     params["inputs_sha256"] = core.sha256_file(p(a.data_root, "inputs.json"))
     params["tables"] = man["tables"]
+    params["append"] = man.get("append")
     params["generator"] = {k: g.get(k) for k in ("kind", "name", "commit", "seed", "scale", "command")}
     json.dump(params, open(p(a.work, "params.json"), "w"), sort_keys=True)
     with gzip.open(p(a.work, "golden.json.gz"), "wt") as fh:
@@ -413,7 +420,7 @@ def _qualify_body(a):
 
 def store_of_cell(work, cell):
     """The store a cell opens (a mixed pass checks it is on disk before it plans); an ingest cell builds a fresh one in its run folder and opens none."""
-    return None if tc.is_write(cell) else p(work, "store", cell["backend"])
+    return None if cell["workload"] in tc.INGEST else p(work, "store", cell["backend"])
 
 
 def cmd_run_one(a):
@@ -444,6 +451,7 @@ def cmd_run_one(a):
         params["profile"],
         a.claim_cpus,
         emit,
+        data.files_of(a.data_root, "append"),
     )
     shutil.rmtree(a.run_dir, ignore_errors=True)
     return 0
@@ -472,6 +480,8 @@ def _study_cells(a):
                     "form": "ingest",
                     "outcome": "answered",
                 }  # a load has no form to qualify: its state is checked by `qualify`
+            elif w == tc.APPEND:
+                f = {"form": "append", "outcome": "answered"}  # checked after its own clock
             else:
                 f = forms.get(w, {})
             out.append((c, f))
@@ -574,7 +584,7 @@ def outcome_table(rows, backends):
     for r in rows:
         if r.get("mode") in ("solo", "static") and r.get("role") in ("data", "static"):
             first.setdefault((r["workload"], r["durability_class"], r["backend"]), r)
-    order = tc.QUERIES + tc.INGEST
+    order = tc.QUERIES + tc.INGEST + [tc.APPEND]
     cells = sorted({(w, d) for w, d, _ in first}, key=lambda x: (order.index(x[0]), x[1]))
     lines = ["| cell | class | " + " | ".join(backends) + " |", "|---|---|" + "---|" * len(backends)]
     for w, d in cells:
@@ -612,7 +622,10 @@ def cmd_smoke(a):
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
     root = p(work, "data")
-    data.generate(root, data.PROFILES[a.profile]["scale"], interval=data.PROFILES[a.profile]["interval"], standin=True)
+    man = data.generate(
+        root, data.PROFILES[a.profile]["scale"], interval=data.PROFILES[a.profile]["interval"], standin=True
+    )
+    data.make_append(root, man, append_steps(a.profile))
     backends = [
         b for b in a.backends.split(",") if b in ENGINES and installed(b) or getattr(ENGINES.get(b), "STUB", False)
     ]
@@ -731,6 +744,9 @@ def parser():
 
     s = sub.add_parser("generate")
     s.add_argument("--data-root", required=True)
+    s.add_argument(
+        "--profile", default="small", choices=sorted(data.PROFILES), help="how many time steps `append/` holds"
+    )
     s.add_argument("--scale", type=int, default=100, help="the number of hosts (TSBS --scale)")
     s.add_argument("--seed", type=int, default=data.GEN_SEED)
     s.add_argument("--use-case", default=data.USE_CASE, choices=sorted(data.USE_CASES))

@@ -25,7 +25,7 @@ COMMON=(--data-root "$TS_DATA" --work "$TS_WORK" --mem-gb "${TS_MEM_GB:-24}" --c
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TS_RUN")
 mkdir -p "$TS_WORK"
 case "$OUT" in
-  inputs)  cli generate --data-root "$TS_DATA" --scale "${TS_SCALE:-100}" ${TS_TSBS_COMMIT:+--tsbs-commit "$TS_TSBS_COMMIT"} ${TS_STANDIN:+--standin} ${TS_ADOPT:+--adopt "$TS_ADOPT" --adopt-record "${TS_ADOPT_RECORD:?TS_ADOPT_RECORD is the tsbs_result.json of the data kit}"} ;;
+  inputs)  cli generate --data-root "$TS_DATA" --profile "${TS_PROFILE:-small}" --scale "${TS_SCALE:-100}" ${TS_TSBS_COMMIT:+--tsbs-commit "$TS_TSBS_COMMIT"} ${TS_STANDIN:+--standin} ${TS_ADOPT:+--adopt "$TS_ADOPT" --adopt-record "${TS_ADOPT_RECORD:?TS_ADOPT_RECORD is the tsbs_result.json of the data kit}"} ;;
   check)   cli check-data "${COMMON[@]}" --deep; cli prepare "${COMMON[@]}"; cli print-queries --work "$TS_WORK" --out "$TS_WORK/queries_sql.md" ;;
   load)    for b in ${REAL//,/ }; do cli load "${COMMON[@]}" --backend "$b"; done ;;
   qualify) for b in ${REAL//,/ }; do cli qualify "${COMMON[@]}" --backend "$b"; done ;;

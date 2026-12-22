@@ -5,7 +5,9 @@ id (`single-groupby-1-1-1`, ...). The load is one workload (design 3.0, "One loa
 
   bulk-load   the engine's documented bulk path, once, with the engine configured in its class explicitly (the setting is read back onto the row)
 
-The load is the one write cell of the lane (the ingest), so it is registered in the class `bounded` (design 3.0) and, at the small size, once more in the class
+The other write cell is `append` (humemai/mmdbbench#908): the next readings in small transactions on the loaded store, class `bounded` only.
+
+The load (the ingest) is registered in the class `bounded` (design 3.0) and, at the small size, once more in the class
 `strict`: the check cell `bulk-load@strict`, solo, n=3, never in the parallel pass, beside its `@bounded` twin. An engine flagged `stricter` has only the one cell.
 Queries have no class (`-`). The logical definitions below are the design page's own words; a definition the page leaves open is marked `question` and is
 listed in the pull request, not decided silently.
@@ -32,6 +34,22 @@ import memory_peak  # noqa: E402
 
 HARNESS = "time_series_lane/1"
 LANE_QUERY, LANE_INGEST = "time_series_query", "time_series_load"
+LANE_WRITE = "time_series_write"
+APPEND = "append"
+APPEND_BUDGET_S = 120  # of timed work; the number of steps is at most the profile's `append_steps`, 1,000 at every size
+# the engines of the pass (config.env TS_BACKENDS): the ones whose class has a write form; no other engine is scheduled for the cell
+APPEND_ENGINES = (
+    "arcadedb_embedded",
+    "arcadedb_embedded_native",
+    "arcadedb_server",
+    "arcadedb_server_native",
+    "arangodb",
+    "surrealdb_embedded",
+    "surrealdb_server",
+    "humemdb",
+    "sqlite",
+    "timescaledb",
+)
 INGEST_CAP_S = 3600  # one load; the cap of a query execution is the shared 300 s (core.CAP_S). Equal for every engine; a decision to confirm (PREREG section 11)
 BULK = "bulk-load"
 TIER = {
@@ -88,13 +106,23 @@ CELLS += [
         "designed",
         "the path of each engine is named on its row; the read cells run on this state",
     ),
+    (
+        APPEND,
+        LANE_WRITE,
+        "write",
+        "append, one time step per transaction",
+        "add the readings of all hosts at the next time step, for every measurement, one step after another on the loaded store",
+        "state: the row count per table, and the newest point of each host equals the last one added",
+        "designed",
+        "the form of each engine is named on its row",
+    ),
 ]
 BY_ID = {
     c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "evidence", "question"), c)) for c in CELLS
 }
 QUERIES = data.QUERY_IDS
 INGEST = [BULK]
-WRITES = set(INGEST)
+WRITES = {BULK, APPEND}
 
 
 def scale_name(profile):
@@ -128,6 +156,10 @@ def cell_list(backends, scale):
         if check_cell_applies(b, scale):
             out.append(
                 {"backend": b, "lane": LANE_INGEST, "scale": scale, "workload": BULK, "durability_class": bc.STRICT}
+            )
+        if b in APPEND_ENGINES:
+            out.append(
+                {"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": APPEND, "durability_class": bc.BOUNDED}
             )
     return out
 
@@ -258,7 +290,74 @@ def run_ingest(eng, cell, params, run_dir, files, profile, row, emit):
     return row
 
 
-def execute(cell, eng, store, run_dir, forms, params, golden, files, profile, claim_cpus, emit):
+def run_append(eng, params, files, profile, row, on_cap, cap_s=core.CAP_S, budget_s=APPEND_BUDGET_S):
+    """The next time steps on a copy of the loaded store, one transaction each, one client. The file is read before the clock; the first `append_warm` steps are
+    not timed; the timed part ends with the file's steps or after `budget_s`. After the clock: the count of every table and the newest point of every host,
+    compared by value. A failed check is `wrong` and the row carries no time."""
+    schema, steps = data.read_steps(files)
+    w = data.PROFILES[profile]["append_warm"]
+    if len(steps) <= w:
+        raise ValueError(f"the append file has {len(steps)} time steps and the warm-up alone takes {w}")
+    eng.schema = schema
+
+    def one(x):
+        with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
+            t0 = time.perf_counter()
+            eng.append_step(x)
+            return (time.perf_counter() - t0) * 1000
+
+    for x in steps[:w]:
+        one(x)
+    lat = []
+    memory_peak.window_mark("start")  # the timed steps only, as the other timed loops (#901)
+    t_all = time.perf_counter()
+    for x in steps[w:]:
+        lat.append(one(x))
+        if time.perf_counter() - t_all >= budget_s:
+            break
+    wall = time.perf_counter() - t_all
+    memory_peak.window_mark("end", len(lat))
+    done = steps[: w + len(lat)]
+    got = eng.counts()
+    want = {m: t["rows"] + sum(len(s[m]) for s in done) for m, t in params["tables"].items()}
+    bad = [] if got == want else [f"table counts {got}, wanted {want}"]
+    for m, rows in done[-1].items():
+        newest = eng.newest(m, rows[0][len(schema.m[m][0])])
+        if data.rows_digest(newest) != data.rows_digest(rows):
+            bad.append(
+                f"{m}: the newest points differ from the last step added ({len(newest)} rows, wanted {len(rows)})"
+            )
+    points = sum(len(r) for s in done[w:] for r in s.values())
+    row.update(
+        {
+            "ops": len(lat),
+            "warm_ops": w,
+            "points_per_step": points // len(lat),
+            "append_form": eng.APPEND_FORM,
+            "append_atomic": eng.APPEND_ATOMIC,
+            "durability_readback": eng.durability_readback(),
+            "answer_ok": not bad,
+            "answer_note": "; ".join(bad)[:600],
+            "metrics": {},
+        }
+    )
+    if not bad:
+        ls = sorted(lat)
+        med = statistics.median(lat)
+        row.update(
+            {
+                "median_ms": med,
+                "p95_ms": ls[min(len(ls) - 1, int(0.95 * len(ls)))],
+                "p99_ms": ls[min(len(ls) - 1, int(0.99 * len(ls)))],
+                "total_s": wall,
+                "points_per_s": points / wall,
+                "metrics": {"median_ms": med},
+            }
+        )
+    return row
+
+
+def execute(cell, eng, store, run_dir, forms, params, golden, files, profile, claim_cpus, emit, append_files=()):
     """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row)."""
     emit = hostjob.emit_with_cell_fields(emit, None)  # the cell's cores and CPU quota on every row (mmdbbench#754)
     wl = cell["workload"]
@@ -266,12 +365,20 @@ def execute(cell, eng, store, run_dir, forms, params, golden, files, profile, cl
         raise ValueError(
             f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}"
         )
-    eng.fresh = is_write(cell)
+    eng.fresh = wl in INGEST  # `append` runs on a copy of the loaded store
     eng.fields = params["cpu_fields"]
 
     def body(row, on_cap):
         row["generator_kind"] = params.get("generator", {}).get("kind")
         row["scan"] = wl in eng.SCAN_CELLS
+        if wl == APPEND:
+            if not append_files:
+                row.update({"outcome": "not run", "error": "the data root has no append file", "metrics": {}})
+                return
+            row.update({"exec_t0": time.time(), "load_path": "bulk"})
+            run_append(eng, params, append_files, profile, row, on_cap)
+            row["outcome"] = "answered" if row["answer_ok"] else "wrong"
+            return
         if is_write(cell):
             run_ingest(eng, cell, params, run_dir, files, profile, row, emit)
             row["outcome"] = "answered" if row["answer_ok"] else "wrong"

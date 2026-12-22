@@ -409,7 +409,7 @@ def lane_steps(lane, work, cpus, mem_gb):
     if lane == "time_series":
         prof = ["--profile", "smoke"]
         return [
-            ["generate", "--data-root", data, "--scale", "10", "--log-interval", "600s", "--standin"],
+            ["generate", "--data-root", data, *prof, "--scale", "10", "--log-interval", "600s", "--standin"],
             ["check-data", *common, *prof, "--deep"],
             ["prepare", *common, *prof],
         ], common + prof

@@ -53,18 +53,18 @@ build_tsbs() {
     local w="$WORK_ROOT/tsbs"
     TSBS_GEN_BIN="$w/bin/tsbs_generate_data"
     [ -x "$TSBS_GEN_BIN" ] && return 0
+    # every step is chained with &&: `set -e` does nothing here, because the caller reads the status (`build_tsbs || return 1`)
     (
-        set -e
-        . "$HARNESS/research/studies/data-tpc-tsbs-20261204/config.env"
-        rm -rf "$w/go" "$w/tsbs-src"
-        mkdir -p "$w"
-        curl -fsSL -o "$w/go.tgz" "$GO_URL"
-        echo "$GO_SHA256  $w/go.tgz" | sha256sum --quiet -c -
-        tar -xzf "$w/go.tgz" -C "$w"
-        git clone -q https://github.com/timescale/tsbs.git "$w/tsbs-src"
-        git -C "$w/tsbs-src" checkout -q --detach "$TSBS_COMMIT"
-        cd "$w/tsbs-src"
-        GOROOT="$w/go" GOPATH="$w/gopath" GOCACHE="$w/gocache" GOTOOLCHAIN=local GOFLAGS=-mod=readonly CGO_ENABLED=0 "$w/go/bin/go" build -trimpath -o "$w/bin/" ./cmd/tsbs_generate_data
+        . "$HARNESS/research/studies/data-tpc-tsbs-20261204/config.env" &&
+            rm -rf "$w/go" "$w/tsbs-src" &&
+            mkdir -p "$w" &&
+            curl -fsSL -o "$w/go.tgz" "$GO_URL" &&
+            echo "$GO_SHA256  $w/go.tgz" | sha256sum --quiet -c - &&
+            tar -xzf "$w/go.tgz" -C "$w" &&
+            git clone -q https://github.com/timescale/tsbs.git "$w/tsbs-src" &&
+            git -C "$w/tsbs-src" checkout -q --detach "$TSBS_COMMIT" &&
+            cd "$w/tsbs-src" &&
+            GOROOT="$w/go" GOPATH="$w/gopath" GOCACHE="$w/gocache" GOTOOLCHAIN=local GOFLAGS=-mod=readonly CGO_ENABLED=0 "$w/go/bin/go" build -trimpath -o "$w/bin/" ./cmd/tsbs_generate_data
     )
 }
 STUDYQ() { printf -- '--solo-cpus %s --workers %s --budget-gb %s --margin-mb %s --run-name %s' "$WORKER_CPUS" "$QUEUE_WORKERS" "$QUEUE_BUDGET_GB" "$QUEUE_MARGIN_MB" "$RUN"; }

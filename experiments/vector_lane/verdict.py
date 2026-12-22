@@ -202,6 +202,52 @@ CENSORED = (
 )  # a finished run with no figure (#878): the cell shows this outcome, whatever its other runs say
 
 
+# `changing_top10` (changes.py, #907): its own entry of the verdict, from the second rows of the runs the cell's figure is read from. It starts no run and no figure of
+# the cell reads it.
+CHANGE_SPEEDS = tuple(f"{kind}_{p}_ms" for kind in ("add", "replace", "delete", "search") for p in ("p50", "p99"))
+CHANGE_FACTS = ("recall10", "recall10_first_fifth", "recall10_last_fifth", "ops_run", "deleted_rows_returned")
+CHANGE_COUNTED = ("reached", "not reached", "wrong", "over cap")
+
+
+def _median(rows, name):
+    values = [r[name] for r in rows if r.get(name) is not None]
+    return statistics.median(values) if values else None
+
+
+def _change_index(row):
+    """The figure of one run for the spread: the geometric mean of the medians of the four kinds, or None when one is missing."""
+    p50 = [row.get(m) for m in CHANGE_SPEEDS if m.endswith("p50_ms")]
+    return statistics.geometric_mean(p50) if all(v is not None and v > 0 for v in p50) else None
+
+
+def changes_figure(rows, holder=None):
+    """`rows`: the changes rows of the cell's counted runs, one per run. A row counts when it is `reached`, `not reached`, `wrong` or `over cap`; every figure is the
+    median over the counted rows. The latencies are there only when the outcome is `reached`: median recall@10 at least 0.95, nothing wrong, nothing over its limit."""
+    counted = [r for r in rows if r.get("outcome") in CHANGE_COUNTED]
+    outcomes = {}
+    for r in rows:
+        outcomes[r.get("outcome")] = outcomes.get(r.get("outcome"), 0) + 1
+    out = {"workload": "changing_top10", "n": len(counted), "outcomes": outcomes}
+    out.update({name: _median(counted, name) for name in CHANGE_FACTS})
+    seen = {r["outcome"] for r in counted}
+    if not counted:
+        out["outcome"] = "error" if outcomes.get("error") else "not run"
+    elif "wrong" in seen:
+        out["outcome"] = "wrong"
+    elif "over cap" in seen:
+        out["outcome"] = "over cap"  # as for a cell: a run over its limit is the outcome, with no speed (#878)
+    else:
+        rec = out["recall10"]
+        out["outcome"] = "reached" if rec is not None and rec >= RECALL_FLOOR else "not reached"
+    if out["outcome"] == "reached":
+        # every counted run, also one just under the floor: leaving it out would move the median
+        out.update({name: _median(counted, name) for name in CHANGE_SPEEDS})
+        figures = [_change_index(r) for r in counted]
+        out["spread"] = sq.spread_of(figures)
+        out["spread_over_limit"] = sq.spread_over(figures, sq.rule_of_holder(holder)[2])
+    return out
+
+
 def run_outcome(row, rec):
     """The outcome of a finished run: the record's own for a run that left no row (`did not finish` at the run cap, `out of memory` at the full cap), else the row's."""
     if rec is not None and rec.get("outcome") in CENSORED:

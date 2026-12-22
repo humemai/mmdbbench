@@ -346,7 +346,10 @@ class VectorLane:
 
         def save(job=None, record=None):
             learned = vm.queue_run.learn_peaks(
-                qlog=vm.queue_run.read_log(log_path), rows=vm.read_rows(rows_path), full_mb=a.mem_gib * 1024
+                qlog=vm.queue_run.read_log(log_path),
+                rows=vm.read_rows(rows_path),
+                full_mb=a.mem_gib * 1024,
+                changes=vm.read_rows(vm.changes.path_for(rows_path)),
             )
             merged = dict(self.read_peaks(), **learned)
             tmp = self.peaks_path + ".new"

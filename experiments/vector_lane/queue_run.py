@@ -123,20 +123,24 @@ def reached_limit(rec, limit_mb=None):
     )
 
 
-def learn_peaks(qlog, rows, full_mb=None):
+def learn_peaks(qlog, rows, full_mb=None, changes=()):
     """{cell: peak in MiB} from the valid runs of a calibration block: the run's cgroup peak (the client and an in-process engine) plus the container's own
     peak for a served engine (`container_peak_mib` of the row, read before the container stopped), the highest over the cell's runs. A run with neither
     reading gives no figure, and a cell with no figure is not in the result. With `full_mb` (the cap of the lane, MiB), a run that reached its limit while that limit was below the cap is left out: its
     figure is the limit, and the cell is run again at the cap (#878)."""
     row_of = {r.get("exec_id") or ("job", r.get("job")): r for r in rows}
+    after = {r.get("exec_id") or ("job", r.get("job")): r.get("container_peak_mib") for r in changes}
     out = {}
     for rec in qlog:
-        row = row_of.get(rec.get("exec_id") or ("job", rec["job"]))
+        key = rec.get("exec_id") or ("job", rec["job"])
+        row = row_of.get(key)
         if row is None or rec.get("timeout") or row.get("error") or row.get("outcome") in ("error", None):
             continue
         if full_mb and (rec.get("need_mb") or 0) < full_mb and reached_limit(rec):
             continue
-        v = memory_peak.run_peak_mib(rec.get("memory_peak_mib"), row.get("container_peak_mib"))
+        # `changes`: the second rows (#907). A served engine's container may grow while it is changed, after its own row was read: the higher peak counts
+        peaks = [x for x in (row.get("container_peak_mib"), after.get(key)) if x is not None]
+        v = memory_peak.run_peak_mib(rec.get("memory_peak_mib"), max(peaks, default=None))
         if v is not None:
             out[rec["cell"]] = max(out.get(rec["cell"], 0.0), v)
     return {c: round(v, 1) for c, v in out.items()}

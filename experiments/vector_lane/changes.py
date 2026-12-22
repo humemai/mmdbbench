@@ -420,6 +420,10 @@ def run(engine, row, ds, spec, data_root, left_s=None):
             out.update({"outcome": "over cap", "cap_s": e.cap_s, "error": str(e)})
         except Exception as e:  # noqa: BLE001  a failure is a result
             out.update({"outcome": "error", "error": f"{type(e).__name__}: {e}"})
+        if getattr(engine, "name", None) and hasattr(
+            engine, "docker_args"
+        ):  # a served engine: its peak with the changes
+            out["container_peak_mib"] = memory_peak.container_peak_by_name_mib(engine.name)
     out["ended_at"] = time.time()
     return out
 

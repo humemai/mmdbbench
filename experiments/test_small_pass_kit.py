@@ -86,15 +86,13 @@ def test_the_scripts_parse():
 
 def test_the_two_embedded_arcadedb_wheels_are_named_and_differ():
     c = config()
-    assert (
-        c["JVM_WHEEL"] == "arcadedb-jvm==" + c["ARCADEDB_VERSION"]
-        and c["NATIVE_WHEEL"] == "arcadedb==" + c["ARCADEDB_VERSION"]
-    )
+    import arcadedb_build as ab
+
+    # the wheels are the ones the lanes pin (the bindings release that carries the engine, e.g. 26.12.1.post1), never a copy of the engine version
+    assert c["JVM_WHEEL"] == ab.wheel_dep("jvm") and c["NATIVE_WHEEL"] == ab.wheel_dep("native")
     assert (
         c["KV_ARCADE_PACKAGE"] == c["JVM_WHEEL"]
     )  # the key-value wrapper defaults to the native wheel, the driver holds the JVM one
-    import arcadedb_build as ab
-
     assert c["ARCADEDB_VERSION"] == ab.RELEASE
     native = set(c["NATIVE_EMBEDDED_BACKENDS"].split(","))
     assert "arcadedb_embedded_native" in native and ab.VERSIONS["key_value"][("embedded", "native")] in native
@@ -154,3 +152,17 @@ def test_dry_run_caps_old_key_value_rows_at_the_timed_limit(tmp_path):
     line = out.read_text().splitlines()[1].split("\t")
     # the first row: 1000 - (800 - 120) = 320 s; the second is under the limit and stays 300 s; the median is 310 s
     assert float(line[5]) == 310.0 and line[6] == "cell"
+
+
+def test_the_kit_pins_equal_the_pins_of_the_lanes():
+    """Every ArcadeDB wheel a lane's run_ab.sh pins is the kit's JVM or native wheel: a kit that names another one fails the union of the lanes' packages (mixed_pass.deps) and goes stale silently (#894)."""
+    import glob
+
+    c = config()
+    allowed = {c["JVM_WHEEL"], c["NATIVE_WHEEL"]}
+    found = set()
+    for sh in glob.glob(os.path.join(HERE, "*", "run_ab.sh")):
+        for m in re.finditer(r"(arcadedb(?:-jvm)?==[0-9][0-9A-Za-z.]*)", open(sh, encoding="utf-8").read()):
+            found.add(m.group(1))
+    assert found and found <= allowed, (sorted(found), sorted(allowed))
+    assert c["KV_ARCADE_PACKAGE"] == c["JVM_WHEEL"]

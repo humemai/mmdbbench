@@ -377,7 +377,7 @@ class _PgVector(Scoped):
     }
     FORM = {
         "tenant": "`PARTITION BY LIST (tenant)`, an HNSW index per partition, `WHERE tenant = t`",
-        "filtered": "HNSW index and a B-tree index on `share_key`, `WHERE` range (the planner picks; iterative index scans at the default)",
+        "filtered": "HNSW index and a B-tree index on `share_key`, `WHERE` range (the planner picks; `hnsw.iterative_scan = strict_order`)",
     }
     EXACT_FORM = {s: "the same statement with `enable_indexscan = off` (pgvector's exact search)" for s in WORKLOADS}
 
@@ -409,6 +409,10 @@ class _PgVector(Scoped):
         super().build_index()
         with self.cx.cursor() as c:
             c.execute("ANALYZE t")  # the planner needs the column statistics before autovacuum gets to them
+            if self.scope == "filtered":
+                # pgvector's README, "Filtering": an HNSW scan applies the filter afterwards, iterative index scans keep going until enough rows match.
+                # 1.0.0 has `strict_order` as its default already; set here so the form does not rest on a default.
+                c.execute("SET hnsw.iterative_scan = strict_order")
         self.index_s = time.perf_counter() - t0
 
     def index_facts(self):
@@ -424,13 +428,27 @@ class _PgVector(Scoped):
         with self.cx.cursor() as c:
             c.execute("SET enable_indexscan = off")
 
-    def search(self, q, k):
+    def statement(self, q, k):
         op = self.OPS[self.cfg.metric][1]
         where = "tenant = %s" if self.scope == "tenant" else "share_key >= %s AND share_key < %s"
         cond = (self.cond,) if self.scope == "tenant" else self.cond
+        return f"SELECT id FROM t WHERE {where} ORDER BY embedding {op} %s LIMIT %s", (*cond, q, k)
+
+    def search(self, q, k):
+        self.last_query = (q, k)
         with self.cx.cursor() as c:
-            c.execute(f"SELECT id FROM t WHERE {where} ORDER BY embedding {op} %s LIMIT %s", (*cond, q, k))
+            c.execute(*self.statement(q, k))
             return [int(r[0]) for r in c.fetchall()]
+
+    def plan(self):
+        """The plan of the last query under the settings the timed pass ran with (one `EXPLAIN`, untimed): its node lines, without the vector literal."""
+        import psycopg
+
+        with psycopg.ClientCursor(self.cx) as c:
+            sql, params = self.statement(*self.last_query)
+            c.execute(f"EXPLAIN (COSTS OFF) {sql}", params)
+            lines = [r[0].strip() for r in c.fetchall()]
+        return "; ".join(x.removeprefix("->").strip() for i, x in enumerate(lines) if i == 0 or x.startswith("->"))
 
     def row_fields(self):
         out = super().row_fields()
@@ -440,6 +458,11 @@ class _PgVector(Scoped):
                 out["hnsw_iterative_scan"] = c.fetchone()[0]
         except Exception as e:  # noqa: BLE001  the facts are for the page
             out["hnsw_iterative_scan"] = f"not read: {type(e).__name__}"
+        if self.scope == "filtered":
+            try:
+                out["pgvector_plan"] = self.plan()
+            except Exception as e:  # noqa: BLE001  the facts are for the page
+                out["pgvector_plan"] = f"not read: {type(e).__name__}: {e}"
         return out
 
 

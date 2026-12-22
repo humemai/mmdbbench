@@ -292,7 +292,7 @@ Why: the lane only searched the whole collection. An agent memory searches withi
 | ArangoDB | vector index with `storedValues`, persistent index, one `FILTER` | the same with the range |
 | HumemDB | `WHERE tenant = ?` with `vector_distance`, B-tree index (exact) | the same with the range |
 | SQLite `vec1` | `vec1` metadata column, `WHERE tenant = ?` (flat: exact) | metadata column `share_key`, range |
-| PostgreSQL + pgvector | `PARTITION BY LIST (tenant)`, HNSW per partition | HNSW and a B-tree on `share_key`, iterative scans at the default |
+| PostgreSQL + pgvector | `PARTITION BY LIST (tenant)`, HNSW per partition | HNSW and a B-tree on `share_key`, `hnsw.iterative_scan = strict_order` (set and read back; already the default of pgvector 1.0.0); the plan is on the row |
 | Qdrant | keyword payload index with `is_tenant`, HNSW `m` 0, `payload_m` 16 | integer payload index before the upload, HNSW defaults |
 
 What stays: every existing cell, its data, scoring, effort rule and limits.

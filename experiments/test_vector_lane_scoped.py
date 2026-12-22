@@ -166,3 +166,25 @@ def test_a_cell_falls_back_to_the_exact_search(tmp_path, monkeypatch):
 def test_a_wrong_row_gives_no_speed():
     row = {"outcome": "wrong", "recall10": 0.99, "p50_ms": 1.0, "qps": 5.0}
     assert verdict.metric_value(row, "p50_ms") is None and verdict.metric_value(row, "qps") is None
+
+
+@pytest.mark.parametrize("scope", ["tenant", "filtered"])
+def test_pgvector_sets_iterative_scans_for_the_filter_only(scope, monkeypatch):
+    sent = []
+
+    class Cur:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, sql, params=None):
+            sent.append(sql)
+
+    cls = scoped.engine_class("pgvector", scope)
+    monkeypatch.setattr(engines.PgVector, "build_index", lambda self: None)
+    e = cls.__new__(cls)
+    e.cx = type("Cx", (), {"cursor": lambda self: Cur()})()
+    e.build_index()
+    assert ("SET hnsw.iterative_scan = strict_order" in sent) == (scope == "filtered")

@@ -22,7 +22,14 @@ def test_every_lane_of_the_roster_has_a_registry_and_the_four_multi_model_databa
 
 def test_arcadedb_is_in_four_versions_on_every_lane():
     for lane, engines in sp.ROSTER.items():
-        assert len([w for _, w in engines if w.startswith("ArcadeDB")]) == 4, lane
+        arcade = [w for _, w in engines if w.startswith("ArcadeDB")]
+        if (
+            lane == "graph"
+        ):  # each version with and without the Graph Analytical View: eight cells, the second arm labelled for the page
+            assert len([w for w in arcade if not w.endswith(", no analytical view")]) == 4, lane
+            assert len([w for w in arcade if w.endswith(", no analytical view")]) == 4, lane
+        else:
+            assert len(arcade) == 4, lane
 
 
 def test_dropped_databases_are_not_in_the_roster():

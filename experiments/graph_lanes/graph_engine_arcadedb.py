@@ -135,7 +135,7 @@ class ArcadeGraphBase(graph_base.GraphBase, tl.Engine):
 
     DESIGN_ROW = "arcadedb"
     ANALYTICS_KEY = None
-    ARM = "on"  # the arm of the Graph Analytical View (`graph_options`): `on` builds it after the store is open, `off` (the `_nogav` classes) never does
+    ARM = "off"  # the arm of the Graph Analytical View (`graph_options`): `on` builds it after the store is open and only the graph lane's own registered classes ask for it (CLASSES below); `off` never builds one, so the classes of other lanes that reuse this base get none
     gav = None
     OWN_JOB = True
     FORMS = {q: ["cypher"] for q in CYPHER}
@@ -643,17 +643,23 @@ class GraphArcadeServer(ArcadeGraphBase):
 
 
 CLASSES = (
-    GraphArcadeEmbedded,
-    GraphArcadeServer,
+    # the `on` arm (the main result): these two ask for the view; the bare classes above are `off`, as every other lane that reuses them needs
+    type(
+        "arcadedb_embedded",
+        (GraphArcadeEmbedded,),
+        {"name": "arcadedb_embedded", "ARM": "on", "EXTRA_DEPS": GraphArcadeEmbedded.EXTRA_DEPS},
+    ),
+    type("arcadedb_server", (GraphArcadeServer,), {"name": "arcadedb_server", "ARM": "on"}),
     # the native builds: the same classes on the `arcadedb` wheel and the `-native` server image (arcadedb_build.variant)
     ab.variant(
         GraphArcadeEmbedded,
         "arcadedb_embedded_native",
         "native",
+        ARM="on",
         EXTRA_DEPS=[ab.wheel_dep("native"), "numpy==2.5.5"],
         ANALYTICS_KEY="arcadedb_embedded",  # the option row of the registration is the JVM build's: one row per engine
     ),
-    ab.variant(GraphArcadeServer, "arcadedb_server_native", "native", ANALYTICS_KEY="arcadedb_server"),
+    ab.variant(GraphArcadeServer, "arcadedb_server_native", "native", ARM="on", ANALYTICS_KEY="arcadedb_server"),
     # the `off` arm of the Graph Analytical View (stock: no view), a cell of its own for each build, as the registration says (PREREG section 3 and 11)
     ab.variant(GraphArcadeEmbedded, "arcadedb_embedded_nogav", "jvm", ARM="off", ANALYTICS_KEY="arcadedb_embedded"),
     ab.variant(GraphArcadeServer, "arcadedb_server_nogav", "jvm", ARM="off", ANALYTICS_KEY="arcadedb_server"),
@@ -662,7 +668,7 @@ CLASSES = (
         "arcadedb_embedded_native_nogav",
         "native",
         ARM="off",
-        EXTRA_DEPS=[ab.wheel_dep("native"), "numpy"],
+        EXTRA_DEPS=[ab.wheel_dep("native"), "numpy==2.5.5"],
         ANALYTICS_KEY="arcadedb_embedded",
     ),
     ab.variant(GraphArcadeServer, "arcadedb_server_native_nogav", "native", ARM="off", ANALYTICS_KEY="arcadedb_server"),

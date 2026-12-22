@@ -158,10 +158,13 @@ class _Views:
 
 def test_an_on_row_needs_a_view_in_state_ready():
     ready = [{"name": ga.GAV_NAME, "status": "READY"}]
-    assert _Views(ga.GraphArcadeEmbedded, ready).eng.analytics_arm() == {"option": "Graph Analytical View", "arm": "on"}
+    assert _Views(ge.ENGINES["arcadedb_embedded"], ready).eng.analytics_arm() == {
+        "option": "Graph Analytical View",
+        "arm": "on",
+    }
     for rows in ([], [{"name": ga.GAV_NAME, "status": "BUILDING"}]):
         with pytest.raises(RuntimeError, match="`on` arm"):
-            _Views(ga.GraphArcadeEmbedded, rows).eng.analytics_arm()
+            _Views(ge.ENGINES["arcadedb_embedded"], rows).eng.analytics_arm()
 
 
 def test_an_off_row_needs_a_database_without_a_view():
@@ -172,7 +175,7 @@ def test_an_off_row_needs_a_database_without_a_view():
 
 
 def test_the_view_is_built_and_waited_for_and_priced(monkeypatch):
-    eng = object.__new__(ga.GraphArcadeEmbedded)
+    eng = object.__new__(ge.ENGINES["arcadedb_embedded"])
     states = iter(["BUILDING", "BUILDING", "READY"])
     sent = []
     eng.command = lambda lang, text: sent.append((lang, text))
@@ -202,7 +205,7 @@ def test_the_view_is_built_and_waited_for_and_priced(monkeypatch):
 
 
 def test_a_view_that_covers_less_than_asked_is_refused(monkeypatch):
-    eng = object.__new__(ga.GraphArcadeEmbedded)
+    eng = object.__new__(ge.ENGINES["arcadedb_embedded"])
     eng.command = lambda lang, text: None
     eng.views = lambda: [{"name": ga.GAV_NAME, "status": "READY", "vertexTypes": ["Person"], "edgeTypes": ["KNOWS"]}]
     with pytest.raises(RuntimeError, match="not every type"):
@@ -233,7 +236,7 @@ def test_the_arcadedb_server_keeps_one_http_session(monkeypatch):
             return R()
 
     monkeypatch.setattr(requests, "Session", Sess)
-    eng = object.__new__(ga.GraphArcadeServer)
+    eng = object.__new__(ge.ENGINES["arcadedb_server"])
     eng.url = "http://x"
     for _ in range(3):
         eng._post("/p", {})
@@ -417,3 +420,19 @@ def test_the_registration_says_what_changed():
     ):
         assert word in amend, word
     assert json.dumps(options.OPTIONS["arcadedb_embedded"]["arms"]) == '["on", "off"]'
+
+
+def test_only_the_graph_lanes_registered_classes_ask_for_the_view():
+    # another lane that reuses the base (cross_model, text_search) gets no view: its Paper graph made the build FAIL (#883)
+    assert ga.GraphArcadeEmbedded.ARM == "off" and ga.GraphArcadeServer.ARM == "off"
+    on = {"arcadedb_embedded", "arcadedb_server", "arcadedb_embedded_native", "arcadedb_server_native"}
+    for name, cls in ge.ENGINES.items():
+        if name.startswith("arcadedb"):
+            assert cls.ARM == ("on" if name in on else "off"), name
+
+
+def test_the_text_lane_neo4j_reuses_the_start_code_with_its_floor():
+    sys.path.insert(0, os.path.join(HERE, "text_search_lane"))
+    import text_search_engines as tse
+
+    assert hasattr(tse.TextNeo4j, "memory_floor_mb") and not hasattr(tse.TextNeo4j, "container_memory")

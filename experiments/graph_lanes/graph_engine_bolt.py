@@ -143,7 +143,9 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
             "--cpus",
             str(tl.cores_of(self.cpus)),
             "--memory",
-            self.container_memory(tl.docker_memory(self.mem_gb)),
+            vendor_memory.container_memory(
+                self, tl.docker_memory(self.mem_gb), int(self.mem_gb * 1024)
+            ),  # a function, not a GraphBase method: the text lane borrows this start code
             *self.container_args(),
             "-v",
             f"{volume}:{self.DATA_DIR}",

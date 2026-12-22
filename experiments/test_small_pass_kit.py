@@ -80,7 +80,7 @@ def test_the_cross_model_lane_is_in_the_pass_with_its_roster_engines_and_the_dat
 
 def test_the_scripts_parse():
     assert subprocess.run(["bash", "-n", os.path.join(KIT, "run_ab.sh")]).returncode == 0
-    for f in ("calib_reuse.py", "dry_run.py", "smoke_check.py"):
+    for f in ("dry_run.py", "smoke_check.py"):
         compile(open(os.path.join(KIT, f), encoding="utf-8").read(), f, "exec")
 
 
@@ -98,9 +98,39 @@ def test_the_two_embedded_arcadedb_wheels_are_named_and_differ():
     assert "arcadedb_embedded_native" in native and ab.VERSIONS["key_value"][("embedded", "native")] in native
 
 
-def test_the_reused_calibration_names_only_engines_whose_pins_did_not_move():
-    reuse = set(config()["CALIB_REUSE_ENGINES"].split(","))
-    assert reuse <= {"arcadedb_embedded", "postgresql", "duckdb"}
+def test_the_document_size_is_the_small_size_of_the_lane():
+    c = config()
+    wrapper = open(os.path.join(HERE, "document_lanes", "run_ab.sh"), encoding="utf-8").read()
+    assert c["DL_K"] == re.search(r"\$\{DL_K:-(\d+)\}", wrapper).group(1) == "500000"
+
+
+def test_the_nq_folder_gets_the_published_files_and_the_checked_vectors(tmp_path):
+    """The hybrid class (T08) runs only when the vectors are in the data root: `link_nq` puts them there, and refuses files with other hashes."""
+    import hashlib
+
+    src, vec, data = tmp_path / "nq", tmp_path / "vectors", tmp_path / "data"
+    (src / "qrels").mkdir(parents=True), vec.mkdir(), data.mkdir()
+    for f in ("corpus.jsonl", "queries.jsonl"):
+        (src / f).write_text("{}\n")
+    for f in ("corpus.f32", "queries.f32"):
+        (vec / f).write_bytes(f.encode())
+    (data / "nq").symlink_to(src)  # what an older kit left
+    text = open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8").read()
+    fn = text[text.index("link_nq() {") : text.index("# the arms of a lane that run on the native wheel")]
+    env = {
+        "PATH": os.environ["PATH"],
+        "TX_DATA": str(data),
+        "TX_BEIR_NQ": str(src),
+        "TX_NQ_VECTORS": str(vec),
+        "TX_NQ_CORPUS_F32_SHA256": hashlib.sha256(b"corpus.f32").hexdigest(),
+        "TX_NQ_QUERIES_F32_SHA256": hashlib.sha256(b"queries.f32").hexdigest(),
+    }
+    assert subprocess.run(["bash", "-c", fn + "\nlink_nq"], env=env).returncode == 0
+    assert (data / "nq" / "vectors" / "corpus.f32").read_bytes() == b"corpus.f32"
+    assert (data / "nq" / "corpus.jsonl").exists() and (data / "nq" / "qrels").is_dir()
+    assert sorted(os.listdir(src)) == ["corpus.jsonl", "qrels", "queries.jsonl"]  # nothing was written into the source
+    (vec / "corpus.f32").write_bytes(b"other")
+    assert subprocess.run(["bash", "-c", fn + "\nlink_nq"], env=env, capture_output=True).returncode == 4
 
 
 def test_the_seal_matches_when_there_is_one():

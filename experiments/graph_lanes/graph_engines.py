@@ -4,7 +4,7 @@ the `knows` table and a variable-length pattern is a recursive common table expr
 
 THE ADAPTER INTERFACE (what the harness calls; `GraphBase` documents the defaults):
 
-  load(data_dir, store)          bulk-load the five tables into a store for the read cells; returns {build_s, rows, bulk_path, store_bytes, indexes}
+  load(data_dir, store)          bulk-load the five tables into a store for the read cells; returns {build_s, rows, bulk_path, indexes}
   open(store, run_dir, writable) a store, or a copy of it
   settings(), settings_ok()      read back from the running engine, never assumed (design 3.0)
   analytics_arm()                {"option", "arm"} from `graph_options`: the analytics option of the engine and the arm this run is in (printed on the row)
@@ -237,7 +237,7 @@ class GraphSQLite(SqlWrites, SqlGraph, tl.SQLiteEngine):
         return {
             "build_s": time.time() - t0,
             "rows": {t: len(r) for t, r in tables.items()},
-            "store_bytes": os.path.getsize(path),
+            "store_apparent_bytes": os.path.getsize(path),
             "bulk_path": self.BULK_PATH,
             "indexes": self.index_plan(),
         }
@@ -277,7 +277,7 @@ class GraphHumemDBSql(SqlGraph, tl.HumemDBEngine):
         return {
             "build_s": time.time() - t0,
             "rows": {t: len(r) for t, r in tables.items()},
-            "store_bytes": os.path.getsize(path),
+            "store_apparent_bytes": os.path.getsize(path),
             "bulk_path": self.BULK_PATH,
             "indexes": self.index_plan(),
         }

@@ -186,7 +186,7 @@ class CmLadybug(EffortMixin, tl.Engine):
             "load_s": t_load,
             "index_s": index_s,
             "rows": rows,
-            "store_bytes": os.path.getsize(path),
+            "store_apparent_bytes": os.path.getsize(path),
             "indexes": self.index_plan(),
             "bulk_path": self.BULK_PATH,
         }

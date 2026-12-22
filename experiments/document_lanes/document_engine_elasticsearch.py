@@ -366,7 +366,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
             "build_s": time.time() - t0,
             "rows": {"works": n},
             "volume": vol,
-            "store_bytes": size,
+            "store_apparent_bytes": size,
             "indexes": self.index_plan(),
             "ingest_path": f"`parallel_bulk` helper (the `_bulk` API), {BULK_THREADS} threads, {BULK_CHUNK} works or 15 MiB per request, refresh off during the load, then refresh, force-merge to one segment and flush",
         }

@@ -89,7 +89,7 @@ class TsHumemDB(te.TsKeyedLayout, te.TsBase, th.HumemDBEngine):
         return {
             "build_s": build,
             "rows": counts,
-            "store_bytes": os.path.getsize(path),
+            "store_apparent_bytes": os.path.getsize(path),
             "bulk_path": info["path"],
             "indexes": self.index_plan(),
         }

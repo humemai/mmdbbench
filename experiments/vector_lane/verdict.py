@@ -145,7 +145,7 @@ RESOURCES = ("mem_owned_mib", "cpu_window_s", "disk_bytes")
 
 def over_runs(values):
     """{median, min, max, n} of the values the counted runs have (a None is no value); None when none has one. The one helper of every lane (#254)."""
-    v = [x for x in values if x is not None]
+    v = [x for x in values if isinstance(x, (int, float))]  # None and `not recorded` are no value
     return {"median": statistics.median(v), "min": min(v), "max": max(v), "n": len(v)} if v else None
 
 

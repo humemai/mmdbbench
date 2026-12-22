@@ -6,6 +6,7 @@ No docker, no JVM, no DuckDB and no server here: DuckDB is exercised by `time_se
 """
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -692,10 +693,14 @@ def test_schedule_and_verdicts_over_time_series_cells(lanes):
 
 
 def test_table_lanes_are_unchanged_without_setup():
+    # a fresh copy of the module: another lane's test in the same worker may have run its `setup()` on the shared one
+    spec = importlib.util.spec_from_file_location("table_core_fresh", core.__file__)
+    fresh = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fresh)
     assert (
-        core.LANES == ["table_olap", "table_oltp"]
-        and core.is_oltp("x/table_oltp/s/point_read@-")
-        and not core.is_oltp("x/time_series_load/s/bulk-load@-")
+        fresh.LANES == ["table_olap", "table_oltp"]
+        and fresh.is_oltp("x/table_oltp/s/point_read@-")
+        and not fresh.is_oltp("x/time_series_load/s/bulk-load@-")
     )
 
 

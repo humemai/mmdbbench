@@ -227,7 +227,7 @@ def _load_body(a):
             "counts_equal_manifest": info["rows"] == want,
         }
     )
-    json.dump(info, open(p(store, "load.json"), "w"), indent=1, default=str)
+    core.write_load(store, info, eng)
     print(
         a.backend,
         "loaded in",

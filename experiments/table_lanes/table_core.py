@@ -19,6 +19,8 @@ import time
 sys.path.insert(
     0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 )  # experiments/: shared_queue.py (stdlib only)
+import memory_peak  # noqa: E402
+import pagecache  # noqa: E402
 import shared_queue as sq  # noqa: E402
 
 HARNESS = "table_lanes/2"
@@ -483,6 +485,21 @@ def without_over_cap_loads(work, rows):
     recs = [json.load(open(f)) for f in glob.glob(os.path.join(work, "load_over_cap_*.json"))]
     bad = {(r["name"].split(".")[0], r.get("scale") if "." in r["name"] else None) for r in recs}
     return [r for r in rows if (r.get("backend"), None) not in bad and (r.get("backend"), r.get("scale")) not in bad]
+
+
+def write_load(store, info, eng):
+    """The one writer of a store's `load.json`, for every lane: `store_bytes` is measured here (`memory_peak.store_disk_bytes`, #901) and nowhere else. The engine's `load` closed or
+    stopped it; a length it reported itself stays under `store_apparent_bytes`."""
+    volumes = memory_peak.store_volumes(store, info)
+    marker = os.path.join(store, "store.json")
+    image = None
+    if volumes and os.path.exists(marker):
+        with open(marker, encoding="utf-8") as f:
+            image = json.load(f).get("image")
+    images = (image, getattr(eng, "IMAGE", None), pagecache.HELPER_IMAGE)
+    info["store_bytes"] = memory_peak.store_disk_bytes(store, volumes, images)
+    with open(os.path.join(store, "load.json"), "w", encoding="utf-8") as f:
+        json.dump(info, f, indent=1, default=str)
 
 
 def load_records(work):

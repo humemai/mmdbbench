@@ -145,7 +145,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
     def finish_store(self):
         self._loaded = True
 
-    def store_bytes(self):
+    def apparent_bytes(self):
         r = tl._sh(
             "docker",
             "run",

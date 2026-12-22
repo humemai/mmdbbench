@@ -778,7 +778,7 @@ class CmComposedServed(CmComposed):
             "container_start_s": container_start_s,
             "rows": rows,
             "volume": vols,
-            "store_bytes": self.stack_bytes(path, vols),
+            "store_apparent_bytes": self.stack_bytes(path, vols),
             "bulk_path": self.BULK_PATH,
             "indexes": self.index_plan(),
             "qdrant_index": qdrant_index,

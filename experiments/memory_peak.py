@@ -4,6 +4,7 @@ A run's peak is the `memory.peak` of the cgroup scope the queue put it in (the c
 children and threads) plus, for a served engine, the peak of the engine's own Docker container, because the user scope does not contain dockerd's
 containers. The queue needs 1.2 times this figure in the timed pass; a cell with no figure keeps the lane cap."""
 
+import json
 import os
 import resource
 import subprocess
@@ -161,22 +162,42 @@ class Watch:
 # The limits and the queue keep reading `memory.peak` (cache included), because that is what the kernel enforces: `cgroup_peak_mib` and `run_peak_mib` above are not these.
 
 
-def disk_bytes(path):
+def disk_bytes(path, skip=(), count_root=True):
     """Bytes allocated on disk (`st_blocks` x 512) by a file or a directory tree, as `du` counts them: a sparse file and a preallocated file that was never written count what the filesystem gave
-    them, not their length. None when the path does not exist. Call it after the engine closed cleanly."""
+    them, not their length, and each inode counts once (a hard link adds nothing). `skip` names entries of the top folder that are left out; `count_root=False` leaves out the top folder's own
+    blocks. None when the path does not exist or a part of it cannot be read. Call it after the engine closed cleanly."""
     if not path or not os.path.lexists(path):
         return None
-    total = 0
-    if os.path.isdir(path) and not os.path.islink(path):
-        total += os.lstat(path).st_blocks * 512
-        for root, dirs, files in os.walk(path):
+    seen, total = set(), 0
+
+    def add(p):
+        st = os.lstat(p)
+        if (st.st_dev, st.st_ino) in seen:
+            return 0
+        seen.add((st.st_dev, st.st_ino))
+        return st.st_blocks * 512
+
+    def fail(e):
+        if not isinstance(e, FileNotFoundError):
+            raise e
+
+    try:
+        if os.path.islink(path) or not os.path.isdir(path):
+            return add(path)
+        if count_root:
+            total += add(path)
+        for root, dirs, files in os.walk(path, onerror=fail):
+            if root == path:
+                dirs[:] = [d for d in dirs if d not in skip]
+                files = [f for f in files if f not in skip]
             for n in dirs + files:
                 try:
-                    total += os.lstat(os.path.join(root, n)).st_blocks * 512
-                except OSError:
+                    total += add(os.path.join(root, n))
+                except FileNotFoundError:
                     pass
-        return total
-    return os.lstat(path).st_blocks * 512
+    except OSError:
+        return None
+    return total
 
 
 def volume_disk_bytes(volume, image, run=subprocess.run, memory="512m", extra=()):
@@ -206,6 +227,69 @@ def volume_disk_bytes(volume, image, run=subprocess.run, memory="512m", extra=()
         return int(p.stdout.split()[0]) * 1024 if p.returncode == 0 and p.stdout.split() else None
     except (OSError, ValueError):
         return None
+
+
+NOT_RECORDED = "not recorded"  # a disk figure that could not be measured: never 0
+# what the harness itself writes into a store folder (records, volume markers, payload copies, logs); everything else there was left by the engine
+HARNESS_FILES = (
+    "load.json",
+    "store.json",
+    "volume.txt",
+    "vectors.json",
+    "vectors.json.tmp",
+    "redis_spec.json",
+    "mongoimport.log",
+    "records.ndjson",
+    "edges.ndjson",
+    "message_ids.csv",
+    "csv",
+    "ndjson",
+)
+VOLUME_KEYS = ("volume", "volumes", "state_volume")
+
+
+def store_volumes(folder, record=None):
+    """The Docker volumes of a built store: the ones its load record names, and the ones in the marker files a later run opens the store by (`store.json`, `volume.txt`)."""
+    records, found = [record or {}], []
+    if folder:
+        text = _read(os.path.join(folder, "store.json"))
+        if text:
+            records.append(json.loads(text))
+        records.append({"volume": (_read(os.path.join(folder, "volume.txt")) or "").strip()})
+    for rec in records:
+        for key in VOLUME_KEYS:
+            v = rec.get(key)
+            found += [v] if isinstance(v, str) else list(v or ())
+    return list(dict.fromkeys(v for v in found if v))
+
+
+def _volume_exists(volume, run):
+    """`docker run -v` would create a missing volume and measure it as empty, so ask first. False without a docker program."""
+    try:
+        return run(["docker", "volume", "inspect", volume], capture_output=True, text=True).returncode == 0
+    except OSError:
+        return False
+
+
+def store_disk_bytes(folder, volumes=(), images=(), run=subprocess.run):
+    """The one disk figure of a built store (#901): everything the engine left in its store folder (the harness's own files apart) and in its volumes, as allocated blocks, after a clean stop
+    or close. `images`: tried in turn for the `du` of a volume. NOT_RECORDED when a part cannot be measured, or nothing was left on disk."""
+    total = 0
+    if folder:
+        total = disk_bytes(folder, skip=HARNESS_FILES, count_root=False)
+        if total is None:
+            return NOT_RECORDED
+    for volume in volumes:
+        size = None
+        if _volume_exists(volume, run):
+            for image in dict.fromkeys(i for i in images if i):
+                size = volume_disk_bytes(volume, image, run, extra=("--user", "0", "--pull", "never"))
+                if size is not None:
+                    break
+        if size is None:
+            return NOT_RECORDED
+        total += size
+    return total or NOT_RECORDED
 
 
 def _own_cgroup_dir(proc_root="/proc", cgroup_root=CGROUP_ROOT):

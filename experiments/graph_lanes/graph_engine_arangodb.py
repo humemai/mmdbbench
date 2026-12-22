@@ -237,7 +237,6 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
             "build_s": build_s,
             "container_start_s": container_start_s,
             "rows": counts,
-            "store_bytes": None,
             "bulk_path": self.BULK_PATH,
             "indexes": self.index_plan(),
             "volume": vol,

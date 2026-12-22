@@ -353,7 +353,7 @@ def overview_rows(rows_of, order):
 
 def recorded(value, divisor=1):
     """A size-and-cost figure as a stat, or None."""
-    if value is None:
+    if not isinstance(value, (int, float)):  # None, or `not recorded`
         return None
     return {"median": value / divisor}
 

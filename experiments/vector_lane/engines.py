@@ -28,6 +28,7 @@ from hostjob import JOB_LABEL, cores_of  # noqa: E402  the label of a host job's
 import arcadedb_build  # noqa: E402
 import qdrant_index_facts  # noqa: E402  the algorithm and effort of the HNSW build, read back (v1.21.0)
 import bounded_class as bc  # noqa: E402
+import memory_peak  # noqa: E402
 import pagecache  # noqa: E402  the drop of an engine's own files between the build and the queries (T6)
 from . import containers, limits  # noqa: E402
 from .schedule import RUN_CAP_S  # noqa: E402
@@ -129,6 +130,7 @@ class Engine:
             raise NotInstalled(f"{self.arm} has no store path to drop")
         before = self.row_count()
         self.close()
+        self.built_disk_bytes = memory_peak.store_disk_bytes(path)  # the built store, closed cleanly (#901)
         pagecache.DROPS.evict("store", path)
         self.cfg.path = path
         try:
@@ -705,7 +707,10 @@ class ServedEngine(Engine):
         so the queries start from a cold cache like those of the other arms."""
         before = self.row_count()
         self.settle_before_restart()
+        image = self.image_id()
         self._stop_container()
+        # the built store, after a clean stop (#901)
+        self.built_disk_bytes = memory_peak.store_disk_bytes(None, [self.vol], (image, pagecache.HELPER_IMAGE))
         pagecache.DROPS.evict_volume("data volume", self.vol)
         self._start_again()
         after = self.row_count()

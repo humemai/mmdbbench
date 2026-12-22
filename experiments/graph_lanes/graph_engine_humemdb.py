@@ -90,7 +90,7 @@ class GraphHumemDB(writes.CypherWrites, graph_base.GraphBase, th.HumemDBEngine):
         return {
             "build_s": build_s,
             "rows": counts,
-            "store_bytes": os.path.getsize(path),
+            "store_apparent_bytes": os.path.getsize(path),
             "bulk_path": self.BULK_PATH,
             "indexes": self.index_plan(),
             "graph_form": "cypher",

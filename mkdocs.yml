@@ -101,6 +101,7 @@ nav:
   - SQL for relational users: sql-for-relational-users.md
   - Result rows: results-schema.md
   - The next design: next-design.md
+  - What is tested, and what is not: coverage.md
   - Durability audit: durability-audit.md
   - Choosing representative queries: query-selection.md
   - Pre-registration (draft): preregistration-draft.md

@@ -8,6 +8,7 @@ is installed (CI has none; `lifecycle_cli.py smoke` covers it).
 
 import argparse
 import importlib.util
+import inspect
 import json
 import os
 import re
@@ -485,7 +486,7 @@ def test_inv5_original_rule_is_unchanged_and_the_default(mdl):
     assert "lost_deletes_in_window" not in r["invariants"]["INV2"] and "rule" not in r["invariants"]["INV5"]
     with pytest.raises(ValueError, match="no rule"):
         _inv5(mdl, "nope", ("time", 1000), 10.0)
-    assert oracle.check_invariants.__defaults__[-1] == oracle.INV5_RULE_ORIGINAL
+    assert inspect.signature(oracle.check_invariants).parameters["inv5_rule"].default == oracle.INV5_RULE_ORIGINAL
     assert lc.INV5_RULE == oracle.INV5_RULE_WINDOW  # the next run is built with the amendment
 
 
@@ -1585,3 +1586,79 @@ def test_the_lifecycle_plan_has_no_first_calibration_cap():
     assert lifecycle_cli.parser().parse_args(base).cmd == "plan"
     with pytest.raises(SystemExit):
         lifecycle_cli.parser().parse_args(base + ["--calibration-first-gb", "8"])
+
+
+def test_clean_prefix_older_than_a_time_window_is_flagged_not_wrong():
+    """#915: a flush interval is how often a flush starts, not a maximum age. Window 100 ms, oldest lost write 230 ms."""
+
+    def j(rule, prefix=5, window=("time", 100), klass="bounded"):
+        return oracle.judge_inv2(klass, 4, 2, prefix, window, [230.0, 10.0], rule)
+
+    new = j(oracle.INV2_RULE_AGE)
+    assert (new["status"], new["window_fits"], new["older_than_window"]) == ("result", False, True)
+    assert new["lost_age_ms_max"] == 230.0
+    old = j(oracle.INV2_RULE_ORIGINAL)  # the rows recorded so far keep their judgement
+    assert old["status"] == "fail" and "older_than_window" not in old
+    for still_wrong in (
+        j(oracle.INV2_RULE_AGE, prefix=None),
+        j(oracle.INV2_RULE_AGE, window=("none", None)),
+        j(oracle.INV2_RULE_AGE, window=("count", 1)),
+        j(oracle.INV2_RULE_AGE, klass="strict"),
+    ):
+        assert still_wrong["status"] == "fail" and "older_than_window" not in still_wrong
+    assert inspect.signature(oracle.check_invariants).parameters["inv2_rule"].default == oracle.INV2_RULE_ORIGINAL
+    assert lc.INV2_RULE == oracle.INV2_RULE_AGE  # the next run is built with the amendment
+    with pytest.raises(ValueError):
+        j("2000-01-01")
+
+
+def test_flagged_loss_is_printed_with_its_age():
+    entry = oracle.judge_inv2("bounded", 4, 2, 5, ("time", 100), [230.0], oracle.INV2_RULE_AGE)
+    kills = [{"invariants": {"INV2": entry, "INV1": {"status": "pass"}}, "failures": []}]
+    text = kill.summary(kills, "bounded")
+    assert "230 ms" in text and oracle.OLDER_THAN_WINDOW in text and "within the disclosed window" not in text
+    assert kill.oldest_lost(kills) == (230.0, ["time", 100])
+    failed = [dict(kills[0], failures=["INV4"])]
+    assert "230 ms" in kill.summary(failed, "bounded")
+    row = {
+        "backend": "mongodb",
+        "durability_class": "bounded",
+        "workload": "kill",
+        "kills": kills,
+        "kills_planned": 1,
+        "summary": text,
+        "lost_age_ms_max": 230.0,
+        "window_flag": oracle.OLDER_THAN_WINDOW,
+    }
+    line = [x for x in series.measurements_md([row]).splitlines() if x.startswith("| mongodb | bounded | 1 |")]
+    assert f"| 230 | {oracle.OLDER_THAN_WINDOW} | none |" in line[0]
+    cell = {"outcome": "answered", "short": False, "index_mean": None, "outcomes": {"answered": 3}}
+    cell |= {"window_flag": oracle.OLDER_THAN_WINDOW, "lost_age_ms_max": 230.0}
+    assert "older than its documented window (oldest lost 230 ms)" in analyze.table({"cells": {"c": cell}})
+
+
+def test_an_old_clean_prefix_loss_passes_the_recovery_checks(mdl):
+    """#915 through `check_invariants`: a clean prefix, window 100 ms, the oldest lost operation 230 ms old."""
+    k, lost = 30, 5
+    state = mdl.after(k - lost)
+    ledger = (mdl.ledger_a(k - lost), data.LEDGER_TOTAL - mdl.ledger_a(k - lost))
+    ages = {j: 230.0 for j in range(k)}
+
+    def run(rule):
+        return oracle.check_invariants(
+            mdl,
+            state,
+            [],
+            ledger,
+            k,
+            k,
+            "bounded",
+            {"ok": True, "s": 0.01},
+            window=("time", 100),
+            ack_ages_ms=ages,
+            inv2_rule=rule,
+        )
+
+    new = run(oracle.INV2_RULE_AGE)
+    assert oracle.failures(new) == [] and new["invariants"]["INV2"]["older_than_window"]
+    assert oracle.failures(run(oracle.INV2_RULE_ORIGINAL)) == ["INV2"]

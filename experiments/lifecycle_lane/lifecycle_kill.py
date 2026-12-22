@@ -221,11 +221,13 @@ def run_life(
     vector_check=None,
     inv5_rule=oracle.INV5_RULE_ORIGINAL,
     deadline=None,
+    inv2_rule=oracle.INV2_RULE_ORIGINAL,
 ):
     """Run the schedule on one engine in one class and kill the engine at `kills` (a list of KillPoint): the worker process for an embedded engine, the container for a served
     one (`cpus` and `mem_gb` are its cpuset and memory cap). Returns {"kills": [...], "final": {...}, "completed": bool}.
     `vector_check(worker, state)` runs INV6 after each restart for an engine with a vector part (None: INV6 does not apply).
     `inv5_rule` is the INV5 rule of the registration in force (`oracle.INV5_RULES`; the original one unless the run is judged under the amendment of 2026-12-12).
+    `inv2_rule` is the INV2 rule, chosen the same way (`oracle.INV2_RULES`).
     `deadline` (time.monotonic seconds, None: no budget) ends the life between two operations with `CellBudget` (#740).
     `expect` is the settings dict to check at open (the class as read back). The data directory is `root/store`, the acknowledgement log `root/ack.log`."""
     model = model or data.Model(sched)
@@ -410,6 +412,7 @@ def run_life(
                 ack_ages_ms=ages,
                 no_txn=cls.NO_TXN,
                 inv5_rule=inv5_rule,
+                inv2_rule=inv2_rule,
             )
             if expect is not None:
                 row["settings_ok"] = all(str(info.get("settings", {}).get(k)) == str(v) for k, v in expect.items())
@@ -433,7 +436,7 @@ def run_life(
                         raise RuntimeError(f"the ledger could not be restored after the tear: {rep.get('error')}")
             out.append(row)
             log(
-                f"kill {row['kill']} {kp.window} op {nxt} {landed}: prefix {p} lost {inv['invariants']['INV2']['lost_writes']} failures {row['failures']}"
+                f"kill {row['kill']} {kp.window} op {nxt} {landed}: prefix {p} lost {inv['invariants']['INV2']['lost_writes']}{age_note(inv['invariants']['INV2'])} failures {row['failures']}"
             )
             if p is None:
                 completed = False
@@ -471,10 +474,36 @@ def check_failed_open(opened):
     }
 
 
+def age_note(inv2):
+    """The oldest lost age of one kill for the log line, and the flag."""
+    age = inv2.get("lost_age_ms_max")
+    if not inv2.get("lost_writes") or age is None:
+        return ""
+    flag = f", {oracle.OLDER_THAN_WINDOW}" if inv2.get("older_than_window") else ""
+    return f" (oldest {age:.0f} ms{flag})"
+
+
+def oldest_lost(kill_rows):
+    """(age in ms of the oldest lost acknowledged write over the kills, or None; the window [kind, value] of a kill flagged older than it, or None)."""
+    inv2 = [k["invariants"].get("INV2", {}) for k in kill_rows]
+    ages = [v["lost_age_ms_max"] for v in inv2 if v.get("lost_writes") and v.get("lost_age_ms_max") is not None]
+    flagged = next((v["window"] for v in inv2 if v.get("older_than_window")), None)
+    return (max(ages) if ages else None), flagged
+
+
 def summary(kill_rows, klass=None, no_txn=False):
     """The sentence the page may print: what the kills showed, never `durable` (a process kill cannot show the fsync difference, design 3.11). At `bounded` the count lost is
-    printed even when it fits the window, so that a window that was used is never written as 'no loss'."""
+    printed even when it fits the window, so that a window that was used is never written as 'no loss'. The age of the oldest lost write is printed wherever it is known."""
     n = len(kill_rows)
+    age, flagged = oldest_lost(kill_rows)
+    aged = "" if age is None else f" (oldest lost write acknowledged {age:.0f} ms before its kill)"
+    if flagged:
+        aged += f"; {oracle.OLDER_THAN_WINDOW} of {flagged[1]} ms"
+    within = (
+        "each loss the last operations before its kill"
+        if flagged
+        else "each loss the last operations before its kill and within the disclosed window where the harness can check it"
+    )
     lost = sum(
         (k["invariants"].get("INV2", {}).get("lost_writes") or 0) for k in kill_rows if "INV2" in k["invariants"]
     )
@@ -486,14 +515,14 @@ def summary(kill_rows, klass=None, no_txn=False):
         torn = sum(k.get("torn") or 0 for k in kill_rows)
         tail = f"; torn in {sum(1 for k in kill_rows if k.get('torn'))} of {n} kills ({torn} torn parts): no multi-statement transaction"
         if fails:
-            return f"{','.join(fails)} failed in {n} kills; lost acknowledged writes: {lost}{tail}"
+            return f"{','.join(fails)} failed in {n} kills; lost acknowledged writes: {lost}{aged}{tail}"
         return (
-            f"{lost} acknowledged writes lost in {n} kills, each loss the last operations before its kill and within the disclosed window where the harness can check it{tail}"
+            f"{lost} acknowledged writes lost in {n} kills, {within}{aged}{tail}"
             if klass == "bounded" and lost
             else f"no loss in {n} kills{tail}"
         )
     if fails:
-        return f"{','.join(fails)} failed in {n} kills; lost acknowledged writes: {lost}"
+        return f"{','.join(fails)} failed in {n} kills; lost acknowledged writes: {lost}{aged}"
     if klass == "bounded" and lost:
-        return f"{lost} acknowledged writes lost in {n} kills, each loss the last operations before its kill and within the disclosed window where the harness can check it"
+        return f"{lost} acknowledged writes lost in {n} kills, {within}{aged}"
     return f"no loss in {n} kills"

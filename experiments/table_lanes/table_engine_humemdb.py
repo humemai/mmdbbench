@@ -112,6 +112,15 @@ class HumemDBEngine(tl.SQLiteEngine):
             os.path.join(store, self.FILE), dst
         )  # the library has no read-only open: every run works on its own copy
         self._connect(dst)
+        self.path = dst
+
+    def client_connect(self, writes):
+        self._connect(
+            self.path
+        )  # the library has no read-only open; its busy_timeout is 5 s and `transaction()` takes BEGIN IMMEDIATE
+
+    def is_conflict(self, exc):
+        return type(exc).__name__ in ("BusyError", "Busy") or "locked" in str(exc) or "busy" in str(exc).lower()
 
     def probe_open(self, run_dir):
         os.makedirs(run_dir, exist_ok=True)

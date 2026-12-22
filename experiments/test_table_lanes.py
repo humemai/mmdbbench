@@ -69,7 +69,9 @@ def test_the_registered_cells_are_the_cells_of_the_code():
         assert f"`{w}`" in PREREG, w
     assert len(cells.OLAP) == 22 and cells.OLAP[0] == "q01"
     allc = cells.cell_list(["sqlite"], "tpch_small")
-    assert len(allc) == 22 + 1 + 6 + 1  # the check cell is the seventh write cell's twin
+    assert (
+        len(allc) == 22 + 1 + 6 + 1 + 2
+    )  # the check cell is the seventh write cell's twin; two cells run again with 8 clients
     assert {c["durability_class"] for c in allc if c["lane"] == cells.LANE_OLAP} == {"-"}
     assert {c["durability_class"] for c in allc if c["workload"] == "update"} == {"bounded"}
 
@@ -1902,7 +1904,7 @@ def test_an_engine_with_no_relaxed_setting_is_flagged_stricter_and_has_one_cell(
     cs = cells.cell_list(["duckdb"], "tpch_small")
     assert {c["durability_class"] for c in cs if c["workload"] == "read_modify_write"} == {"bounded"} and len(
         cs
-    ) == 22 + 1 + 6
+    ) == 22 + 1 + 6 + 2
 
 
 def test_a_class_that_cannot_be_reached_is_flagged_and_has_one_cell():

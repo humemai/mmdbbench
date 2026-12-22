@@ -47,6 +47,7 @@ Capabilities, run and never timed: replace a whole document (`UPDATE $rid CONTEN
 (`GROUP BY open_access.oa_status`), a join-like lookup (a record link followed with `FETCH`), time to live (`DEFINE TABLE ... EXPIRE`, run on the copy; the parse error is the evidence) and text search (the text lane's, as for every engine).
 """
 
+import copy
 import json
 import os
 
@@ -321,6 +322,17 @@ class DocSurreal(de.DocBase, tl.Engine):
         r = tl.copy_volume(vol, self.run_vol, tl.PG_IMAGE, self.mem_gb)
         self.clone_checked(r)
         self._start(self.run_vol)
+
+    def client_connect(self, writes):
+        self.cx = self.db = surreal_common.served_client(
+            url=f"ws://127.0.0.1:{self.port}/rpc", ns=NS, db=DBNAME, reply_timeout_s=surreal_common.REPLY_TIMEOUT_S
+        )
+
+    def client_close(self):
+        self.cx.close()
+
+    def is_conflict(self, exc):
+        return is_transient_conflict(exc) or "can be retried" in str(exc)  # the server's own words for a write conflict
 
     def close(self):
         try:
@@ -642,6 +654,15 @@ class DocSurrealEmbedded(DocSurreal):
         shutil.rmtree(dst, ignore_errors=True)
         tl.pagecache.copytree(os.path.join(store, self.DIRNAME), dst)
         self._open_store(dst)
+
+    def client_mode(self, writes):
+        return "threads"  # one process holds the store
+
+    def client_thread_copy(self):
+        return copy.copy(self)
+
+    def client_close(self):
+        pass  # the connection is the cell's
 
     def close(self):
         if self.cx:

@@ -22,6 +22,7 @@ on an indexed column, or by `IN` over a `LET` set. A query that has no such form
               write fails on the client, and then a block whose second statement fails on the server (`THROW`), and check that the first write is gone each time.
 """
 
+import copy
 import json
 import os
 
@@ -433,6 +434,18 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     def key_value(self, v):
         return v if isinstance(v, Ref) else int(v)
 
+    def client_connect(self, writes):
+        self.cx = self.db = surreal_common.served_client(
+            url=f"ws://127.0.0.1:{self.port}/rpc", ns=NS, db=DBNAME, reply_timeout_s=surreal_common.REPLY_TIMEOUT_S
+        )
+        self._buf = None
+
+    def client_close(self):
+        self.cx.close()
+
+    def is_conflict(self, exc):
+        return is_transient_conflict(exc) or "can be retried" in str(exc)  # the server's own words for a write conflict
+
     def begin(self):
         self._buf = []
 
@@ -579,6 +592,17 @@ class SurrealEmbeddedEngine(SurrealEngine):
             os.path.join(store, self.DIRNAME), dst
         )  # every run works on a copy of the loaded store (a SurrealKV store is locked by the process that opens it)
         self._open_store(dst)
+
+    def client_mode(self, writes):
+        return "threads"  # one process holds the store
+
+    def client_thread_copy(self):
+        e = copy.copy(self)
+        e._buf = None
+        return e
+
+    def client_close(self):
+        pass  # the connection is the cell's
 
     def probe_open(self, run_dir):
         import shutil

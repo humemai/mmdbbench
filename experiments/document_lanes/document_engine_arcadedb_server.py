@@ -104,6 +104,13 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
         tas.ArcadeServerEngine.open(self, store, run_dir, writable)
         self.db = HttpDb(self)
 
+    def client_mode(self, writes):
+        return "processes"  # over HTTP, unlike the embedded class this one extends
+
+    def client_connect(self, writes):
+        tas.ArcadeServerEngine.client_connect(self, writes)
+        self.db = HttpDb(self)
+
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
         vol = f"tl_adb_golden_{uuid.uuid4().hex[:8]}"

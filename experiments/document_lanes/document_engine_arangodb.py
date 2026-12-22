@@ -286,6 +286,18 @@ class DocArango(de.DocBase, tl.Engine):
         self.col.configure(sync=self.CLASS_SETTINGS[self.durability]["waitForSync"])
         self.cx = self.db
 
+    def client_connect(self, writes):
+        from arango import ArangoClient
+
+        self.client = ArangoClient(hosts=f"http://127.0.0.1:{self.port}", request_timeout=None)
+        self._connect()
+
+    def client_close(self):
+        self.client.close()
+
+    def is_conflict(self, exc):
+        return getattr(exc, "error_code", None) == 1200  # ERROR_ARANGO_CONFLICT, "write-write conflict"
+
     def close(self):
         try:
             self.cx = None

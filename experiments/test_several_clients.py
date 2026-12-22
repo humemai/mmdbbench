@@ -1,0 +1,216 @@
+"""The 8-client cells of the table, document, and text lanes (mmdbbench#898): which cells there are, and the shared runner (`client_runner`)."""
+
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+for d in ("", "table_lanes", "document_lanes", "text_search_lane"):
+    sys.path.insert(0, os.path.join(HERE, d))
+
+import pytest  # noqa: E402
+
+import client_runner as cr  # noqa: E402
+import text_search_data as data  # noqa: E402
+
+
+class Echo:
+    """A session that answers with its argument; the first `refuse` runs of an operation are refused as a write conflict."""
+
+    def __init__(self, refuse=0):
+        self.refuse, self.seen = refuse, {}
+
+    def op(self, x):
+        self.seen[x] = self.seen.get(x, 0) + 1
+        if self.seen[x] <= self.refuse:
+            raise RuntimeError("conflict")
+        return x * 10
+
+    def is_conflict(self, exc):
+        return "conflict" in str(exc)
+
+    def close(self):
+        pass
+
+
+class Broken(Echo):
+    def op(self, x):
+        raise ValueError("broken")
+
+
+def make(cls=Echo, **kw):
+    return cls(**kw)
+
+
+@pytest.mark.parametrize("mode", cr.MODES)
+def test_every_operation_runs_and_its_answer_comes_back(mode):
+    r = cr.run((make, {}), list(range(16)), list(range(40)), mode, run_s=0.0)
+    assert r["ops"] == 40 and r["per_client"] == [5] * 8
+    assert sorted(r["answers"]) == [(i, i * 10) for i in range(40)]
+    assert r["retries"] == 0 and r["ops_per_s"] > 0 and r["p99_ms"] is None
+
+
+def test_the_clients_go_round_their_part_until_the_time_is_up():
+    r = cr.run((make, {}), [], list(range(16)), "threads", run_s=0.2)
+    assert r["ops"] > 16 and sorted(i for i, _ in r["answers"]) == list(range(16))
+    assert r["wall_s"] >= 0.2
+
+
+def test_each_round_takes_the_next_version_of_a_write():
+    r = cr.run((make, {}), [], [(i, i + 100) for i in range(8)], "threads", run_s=0.0, variants=True)
+    assert r["runs"] == [1] * 8 and sorted(a for _, a in r["answers"]) == [i * 10 for i in range(8)]
+    r = cr.run((make, {}), [], [(i, i + 100) for i in range(8)], "threads", run_s=0.2, variants=True)
+    assert max(r["runs"]) > 1 and {a for i, a in r["answers"] if i == 3} == {30, 1030}
+
+
+class Varies(Echo):
+    def op(self, x):
+        self.seen[x] = self.seen.get(x, 0) + 1
+        return (x, self.seen[x] % 3)
+
+
+def test_every_distinct_answer_of_an_operation_is_kept():
+    r = cr.run((make, {"cls": Varies}), [], list(range(8)), "threads", run_s=0.1)
+    assert sorted(a for i, a in r["answers"] if i == 2) == [(2, 0), (2, 1), (2, 2)]
+
+
+def test_the_warm_up_answers_come_back_too():
+    r = cr.run((make, {}), list(range(16)), list(range(8)), "threads", run_s=0.0)
+    assert sorted(r["warm_answers"]) == [(i, i * 10) for i in range(16)]
+
+
+def test_a_client_that_dies_releases_the_others(tmp_path):
+    with pytest.raises(cr.ClientError, match="without a result"):
+        cr.run((die_once, {"marker": str(tmp_path / "died")}), [], list(range(8)), "processes", run_s=0.0)
+
+
+def die_once(marker):
+    """The first client process to get here ends before it reaches the barrier."""
+    try:
+        os.close(os.open(marker, os.O_CREAT | os.O_EXCL))
+    except FileExistsError:
+        return Echo()
+    os._exit(3)
+
+
+def test_a_refused_write_is_sent_again_and_counted():
+    r = cr.run((make, {"refuse": 2}), [], list(range(8)), "threads", run_s=0.0)
+    assert r["retries"] == 16 and len(r["answers"]) == 8
+
+
+def test_the_retries_are_bounded_and_a_failure_names_itself():
+    with pytest.raises(cr.ClientError, match="conflict"):
+        cr.run((make, {"refuse": cr.MAX_RETRIES + 1}), [], list(range(8)), "threads", run_s=0.0)
+    with pytest.raises(cr.ClientError, match="ValueError: broken"):
+        cr.run((make, {"cls": Broken}), [], list(range(8)), "threads", run_s=0.0)
+
+
+class FakeMeter:
+    client_dir = "/sys/fs/cgroup/x"
+
+    def __init__(self):
+        self.marks = []
+
+    def mark(self, name, ops=0):
+        self.marks.append((name, ops))
+
+
+@pytest.mark.parametrize("mode", cr.MODES)
+def test_the_timed_window_is_marked_once_with_the_operations_of_all_clients(mode, monkeypatch):
+    """The CPU figure of a cell (#901): one start mark after every warm-up, one end mark after the last client's loop."""
+    meter = FakeMeter()
+    monkeypatch.setattr(cr.memory_peak, "METER", meter)
+    r = cr.run((make, {}), list(range(8)), list(range(24)), mode, run_s=0.0)
+    assert meter.marks == [("start", 0), ("end", r["ops"])] and r["ops"] == 24
+
+
+def test_processes_without_a_scope_get_no_cpu_figure(monkeypatch):
+    meter = FakeMeter()
+    meter.client_dir = None  # getrusage of the parent does not see living client processes
+    monkeypatch.setattr(cr.memory_peak, "METER", meter)
+    cr.run((make, {}), [], list(range(8)), "processes", run_s=0.0)
+    assert meter.marks == []
+
+
+class BreaksLater(Echo):
+    def op(self, x):
+        if x == 9:
+            raise ValueError("broken in the timed part")
+        return super().op(x)
+
+
+@pytest.mark.parametrize("mode", cr.MODES)
+def test_a_client_that_fails_in_the_timed_part_does_not_hang_the_others(mode, monkeypatch):
+    meter = FakeMeter()
+    monkeypatch.setattr(cr.memory_peak, "METER", meter)
+    with pytest.raises(cr.ClientError, match="broken in the timed part"):
+        cr.run((make, {"cls": BreaksLater}), [], list(range(16)), mode, run_s=0.0)
+    assert ("end", 0) not in meter.marks and len(meter.marks) <= 1
+
+
+def test_workload_ids():
+    assert cr.split("point_read.8clients") == ("point_read", 8)
+    assert cr.split("point_read") == ("point_read", 1)
+
+
+def ids(cells):
+    return [(c["workload"], c["durability_class"]) for c in cells]
+
+
+def test_the_table_lane_has_the_two_cells():
+    import table_cells
+
+    got = ids(table_cells.cell_list(["sqlite"], "tpch_small"))
+    assert [c for c in got if c[0].endswith(cr.SUFFIX)] == [
+        ("point_read.8clients", "-"),
+        ("read_modify_write.8clients", "bounded"),
+    ]
+    assert table_cells.is_write({"lane": "table_oltp", "workload": "read_modify_write.8clients"})
+
+
+def test_the_document_lane_has_the_two_cells():
+    import document_cells
+
+    got = ids(document_cells.cell_list(["sqlite"], "openalex_small"))
+    assert [c for c in got if c[0].endswith(cr.SUFFIX)] == [("D01.8clients", "-"), ("D04a.8clients", "bounded")]
+
+
+def test_the_text_lane_has_one_search():
+    import text_search_cells as tsc
+
+    scale = next(s for s, d in tsc.data.BY_SCALE.items() if "T01" in tsc.data.DATASETS[d]["classes"])
+    got = [c["workload"] for c in tsc.cell_list(["sqlite"], scale)]
+    assert [w for w in got if w.endswith(cr.SUFFIX)] == ["T01.aligned.8clients"]
+    assert tsc.split_workload("T01.aligned.8clients") == ("T01", "aligned")
+    nq = data.DATASETS["nq"]["scale"]  # the set of the small pass has no T01: the cell must still be there
+    got = [c["workload"] for c in tsc.cell_list(["sqlite"], nq)]
+    assert [w for w in got if w.endswith(cr.SUFFIX)] == ["T02.aligned.8clients"]
+
+
+def test_a_mixed_pass_splits_into_the_one_client_cells_and_the_8_client_cells():
+    """The two parts of a pass (#898): the same cells and rules, the 8-client ones apart, every cell in exactly one part; the A/A control is a one-client cell."""
+    import mixed_pass as mp
+    import shared_queue as sq
+    import table_core as core
+
+    assert core.CLIENT_CELL_SUFFIX == cr.SUFFIX
+    one, many = "a/table/s/point_read@-", "a/table/s/point_read.8clients@-"
+    other, others = "b/table/s/point_read@-", "b/table/s/point_read.8clients@-"  # a part needs one cell per worker
+    assert not core.is_client_cell(one) and core.is_client_cell(many) and core.is_client_cell(many + core.AA_SUFFIX)
+    assert core.aa_cell({one: {"wall": 9}, many: {"wall": 1}}, [one, many]) == one
+
+    class FakeLane:
+        name, seed = "table", 1
+
+        def items(self, learned, cfg, exclude=()):
+            it = dict(needed=3, wall=1.0, cls="x", peak=100, aa=False)
+            return {one: it, many: it, other: it, others: it}, {}
+
+    cfg = sq.QueueConfig.from_args("0-5/6-11", 8, 0)
+    cells = {part: set(mp.merge([FakeLane()], cfg, part=part)[0]["needed"]) for part in (None, "one", "clients")}
+    assert cells["one"] == {"table|" + one, "table|" + other} and cells["clients"] == {
+        "table|" + many,
+        "table|" + others,
+    }
+    assert cells[None] == cells["one"] | cells["clients"]
+    assert mp.queue_path("w", "one") == mp.queue_path("w") != mp.queue_path("w", "clients")
+    assert mp.result_path("w", "p", "one") == mp.result_path("w", "p") != mp.result_path("w", "p", "clients")

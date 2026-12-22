@@ -32,6 +32,7 @@ for p_ in (HERE, TL, EXP):
         sys.path.insert(0, p_)
 
 import document_cells as dc  # noqa: E402
+import client_runner  # noqa: E402
 import document_data as data  # noqa: E402
 import document_engines as de  # noqa: E402
 import table_analyze as analyze  # noqa: E402
@@ -294,9 +295,13 @@ def _study_cells(a):
         fp = p(a.work, f"forms_{b}.json")
         forms = read_json(fp) if os.path.exists(fp) else {}
         for c in dc.cell_list([b], SCALE):
-            if only and c["workload"] not in only:
+            if only and c["workload"] not in only:  # a filter names the cell ids, `D01.8clients` included
                 continue
-            f = stub_form(ENGINES[b]) if getattr(ENGINES[b], "STUB", False) else forms.get(c["workload"], {})
+            f = (
+                stub_form(ENGINES[b])
+                if getattr(ENGINES[b], "STUB", False)
+                else forms.get(client_runner.split(c["workload"])[0], {})
+            )
             out.append((c, f))
     return out
 
@@ -459,7 +464,11 @@ def outcome_table(rows, backends):
         (w, d)
         for w, d in sorted(
             {(w, d) for w, d, _ in first},
-            key=lambda x: (dc.OLTP_READ + dc.OLAP + dc.OLTP_WRITE).index(x[0]) * 3 + (x[1] == "strict"),
+            key=lambda x: (
+                (dc.OLTP_READ + dc.OLAP + dc.OLTP_WRITE).index(client_runner.split(x[0])[0]) * 3
+                + (x[1] == "strict")
+                + client_runner.split(x[0])[1]
+            ),
         )
     ]
     lines = ["| cell | class | " + " | ".join(backends) + " |", "|---|---|" + "---|" * len(backends)]

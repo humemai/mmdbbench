@@ -45,6 +45,7 @@ for p_ in (
 
 import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
+import client_runner  # noqa: E402
 import table_engine_surrealdb as ts  # noqa: E402
 import graph_engine_bolt as gb  # noqa: E402
 import table_engine_arangodb as tar  # noqa: E402
@@ -1091,6 +1092,16 @@ class TextElasticsearch(TextMixin, tl.Engine):
                 time.sleep(1)
         self.port, self.es, self.cx = port, es, es
         return es
+
+    def client_connect(self, writes):
+        from elasticsearch import Elasticsearch
+
+        self.es = self.cx = Elasticsearch(
+            f"http://127.0.0.1:{self.port}", request_timeout=600, max_retries=0, retry_on_timeout=False
+        )
+
+    def client_close(self):
+        self.es.close()
 
     def open(self, store, run_dir, writable):
         if self.fresh:
@@ -2216,6 +2227,18 @@ class TextNeo4j(TextMixin, tl.Engine):
 
     def server_flags(self):
         return []
+
+    def client_state(self):
+        port = int(gb._docker("port", self.cname, f"{self.BOLT_PORT}/tcp").stdout.split(":")[-1].strip())
+        return {**client_runner.picklable_state(self), "port": port}
+
+    def client_connect(self, writes):
+        import neo4j
+
+        self.driver = neo4j.GraphDatabase.driver(f"bolt://127.0.0.1:{self.port}", auth=self.AUTH)
+
+    def client_close(self):
+        self.driver.close()
 
     def _run(self, text, **params):
         with self.driver.session() as s:

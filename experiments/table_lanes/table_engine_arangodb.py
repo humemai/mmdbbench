@@ -340,6 +340,19 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
             )[0]
         )
 
+    def client_connect(self, writes):
+        from arango import ArangoClient
+
+        self.client = ArangoClient(hosts=f"http://127.0.0.1:{self.port}", request_timeout=None)
+        self._connect()
+        self.txn = None
+
+    def client_close(self):
+        self.client.close()
+
+    def is_conflict(self, exc):
+        return getattr(exc, "error_code", None) == 1200  # ERROR_ARANGO_CONFLICT, "write-write conflict"
+
     def begin(self):
         tables = list(tpch.LOAD_ORDER)
         self.txn = self.db.begin_transaction(read=tables, write=tables)

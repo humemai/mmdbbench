@@ -11,6 +11,7 @@ write row through `durability_fields()`.
 """
 
 import contextlib
+import copy
 import os
 import shutil
 import signal
@@ -30,6 +31,7 @@ if EXPERIMENTS not in sys.path:
 
 import arcadedb_build as ab  # noqa: E402
 import bounded_class as bc  # noqa: E402
+import client_runner  # noqa: E402
 import memory_peak  # noqa: E402
 import pagecache  # noqa: E402  the page-cache drop of the store a run starts from (T6)
 from hostjob import JOB_LABEL, cell_cores, cores_of  # noqa: E402  the label of a host job's containers (humem-ops#971); the cell's core count (F6)
@@ -294,6 +296,28 @@ class Engine:
     def ddl_type(self, kind):
         raise NotImplementedError
 
+    # ---- the 8-client cells (table_clients.py, mmdbbench#898) --------------------------------------------------------
+    def client_mode(self, writes):
+        return "processes"
+
+    def client_state(self):
+        return client_runner.picklable_state(self)
+
+    def client_connect(self, writes):
+        """In a client process: connect to the database the open engine holds, without starting or copying anything."""
+        raise NotImplementedError(f"{self.name} has no client connection")
+
+    def client_thread_copy(self):
+        """In the threads mode: this engine with its own transaction state (the handle of the database is shared)."""
+        return copy.copy(self)
+
+    def client_close(self):
+        self.close()
+
+    def is_conflict(self, exc):
+        """The engine refused a write because another client was writing: the operation is sent again."""
+        return False
+
 
 # ---------------------------------------------------------------- SQLite
 
@@ -376,6 +400,28 @@ class SQLiteEngine(Engine):
             self.cx = sqlite3.connect(f"file:{dst}?mode=ro", uri=True, isolation_level=None)
         self.cx.execute(f"PRAGMA synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}")
         self.sqlite3 = sqlite3
+        self.path = dst
+
+    CLIENT_STATE = ("path",)
+    BUSY_TIMEOUT_S = 30.0  # how long a client waits for another writer's lock before SQLite says `database is locked`
+    _begin = "BEGIN"
+
+    def client_connect(self, writes):
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
+
+        self.sqlite3 = sqlite3
+        uri = f"file:{self.path}" + ("" if writes else "?mode=ro")
+        self.cx = sqlite3.connect(uri, uri=True, isolation_level=None, timeout=self.BUSY_TIMEOUT_S)
+        self.cx.execute(f"PRAGMA synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}")
+        # a deferred transaction that reads and then writes gets SQLITE_BUSY at once, without waiting: several writers take the write lock at BEGIN
+        # (https://www.sqlite.org/lang_transaction.html)
+        self._begin = "BEGIN IMMEDIATE"
+
+    def begin(self):
+        self.exec(self._begin)
+
+    def is_conflict(self, exc):
+        return "locked" in str(exc) or "busy" in str(exc).lower()
 
     def probe_open(self, run_dir):
         import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
@@ -489,6 +535,28 @@ class DuckDBEngine(Engine):
             dst = os.path.join(run_dir, self.FILE)
             pagecache.copyfile(src, dst)
             self.cx = duckdb.connect(dst, read_only=True, config=self.duckdb_config())
+        self.path = dst
+
+    def client_mode(self, writes):
+        return "threads" if writes else "processes"  # one process writes; several may read a read-only file
+
+    def client_connect(self, writes):
+        import duckdb
+
+        self.duckdb = duckdb
+        config = self.duckdb_config()
+        config["memory_limit"] = (
+            f"{int(self.mem_gb * 1024 * 0.8 / client_runner.CLIENTS)}MiB"  # the budget, shared by the clients
+        )
+        self.cx = duckdb.connect(self.path, read_only=True, config=config)
+
+    def client_thread_copy(self):
+        e = copy.copy(self)
+        e.cx = self.cx.cursor()  # DuckDB: a cursor per thread
+        return e
+
+    def is_conflict(self, exc):
+        return type(exc).__name__ == "TransactionException" and "conflict" in str(exc).lower()
 
     def close(self):
         if self.cx:
@@ -739,6 +807,21 @@ class PostgresEngine(Engine):
             host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True
         )
 
+    def client_connect(self, writes):
+        import psycopg
+
+        self.psycopg = psycopg
+        self.cx = psycopg.connect(
+            host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True
+        )
+
+    def client_close(self):
+        self.cx.close()  # only the connection: the server and its volume are the cell's
+
+    def is_conflict(self, exc):
+        e = self.psycopg.errors
+        return isinstance(exc, (e.SerializationFailure, e.DeadlockDetected))
+
     def run_stats(self):
         """Peak memory, CPU time and bytes moved of the server container, from its cgroup (best effort)."""
         out = {}
@@ -915,6 +998,20 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
         pagecache.copytree(os.path.join(store, "db"), dst)  # one JVM per database directory: every run has its own copy
         self.db = arcadedb.open_database(dst, **self._kw())
         self.cx = self.db
+
+    def client_mode(self, writes):
+        return "threads"  # one process may open a database
+
+    def client_thread_copy(self):
+        e = copy.copy(self)
+        e._tx = False  # ArcadeDB keeps a transaction per thread; this copy keeps its own flag
+        return e
+
+    def client_close(self):
+        pass  # the database is the cell's
+
+    def is_conflict(self, exc):
+        return "ConcurrentModification" in str(exc) or "NeedRetry" in str(exc)
 
     def close(self):
         if self.cx:

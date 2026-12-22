@@ -25,6 +25,14 @@ for p_ in (HERE, TL):
 
 import bisect  # noqa: E402
 
+from client_runner import (  # noqa: E402
+    LATENCY_NOTE,
+    MODES as CLIENT_MODES,
+    ClientError,
+    collect,
+    percentile,
+    watch_parent as _watch_parent,
+)
 import key_value_data as data  # noqa: E402
 import key_value_durability as kd  # noqa: E402
 import table_cells as tcells  # noqa: E402
@@ -48,7 +56,6 @@ VERIFY_EVERY = 1
 # The client mode (design 8.2, question 2, decided: processes). A client is a process started with the `spawn` method, with its own engine session and its own
 # slice of the trace. `threads` stays as an opt-in (`KV_CLIENT_MODE=threads`, `--client-mode threads`) for tests and for looking at the harness; with threads the
 # GIL is handed between the clients, so the numbers measure the harness as well and are not used for registered numbers.
-CLIENT_MODES = ("processes", "threads")
 CLIENT_MODE_ENV = "KV_CLIENT_MODE"
 # The time limit of a run (humemai/mmdbbench#788, registered in PREREG-key-value-lane.md before any timed run of the next pass). The timed phase ends after
 # `TIMED_LIMIT_S` seconds or when its operations are done, whichever comes first, and the warm-up ends after `WARM_LIMIT_S` seconds or its operations. One
@@ -255,10 +262,6 @@ def summarize_scan(res):
     """What is kept of a scan result: its length, a hash of its keys in order, whether they ascend, and its first and last record."""
     keys = [k for k, _ in res]
     return (len(res), keys_hash(keys), keys == sorted(keys), res[0] if res else None, res[-1] if res else None)
-
-
-class ClientError(RuntimeError):
-    """A client failed; the text names the first failure (`Type: message`) and which client it was."""
 
 
 def build_plans(trace, oracle, ins_pos, clients):
@@ -471,14 +474,6 @@ def client_main(
             sess.close()
 
 
-def _watch_parent(pid):
-    """A client process ends with the run that started it (the run is stopped hard by the cap watchdog, which skips the exit of its children)."""
-    while True:
-        time.sleep(0.5)
-        if os.getppid() != pid:
-            os._exit(1)
-
-
 def process_entry(
     t, plan, spec, barrier, acked, seed, kinds, keep_answers, out, parent_pid, stop, done, clock, limits_s
 ):
@@ -559,30 +554,7 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
             )
             for t in range(clients)
         ]
-    for w in workers:
-        w.start()
-    results = {}
-    while len(results) < clients:  # read before join: a client with a large answer blocks until the parent has read it
-        try:
-            t, payload = out.get(timeout=1)
-            results[t] = payload
-            continue
-        except queue.Empty:
-            pass
-        gone = [t for t, w in enumerate(workers) if t not in results and not w.is_alive()]
-        if gone:
-            try:  # a result put just before the exit may still be on its way
-                t, payload = out.get(timeout=2)
-                results[t] = payload
-            except queue.Empty:
-                for t in gone:
-                    results[t] = {
-                        "error": f"client {t} ended without a result (exit code {getattr(workers[t], 'exitcode', None)})",
-                        "secondary": False,
-                    }
-                acked_all(acked)
-    for w in workers:
-        w.join()
+    results = collect(workers, out, lambda: acked_all(acked))
     errors = [r for r in results.values() if "error" in r]
     if errors:
         over = next((r for r in errors if r.get("over_cap")), None)
@@ -608,16 +580,6 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
         "skipped": sum(r["skipped"] for r in results.values()),
     }
     return max(r["span"] for r in results.values()), lat, held, extra
-
-
-LATENCY_NOTE = (
-    "service time in a closed loop: each client sends its next operation after the answer to the last, so the latency is the time the engine took to answer and holds no queueing time; "
-    "the throughput is what that many clients got through, not a rate the engine was offered"
-)
-
-
-def percentile(xs, q):
-    return xs[min(len(xs) - 1, int(q * len(xs)))] if xs else None
 
 
 def run_workload(eng, cell, forms, trace, oracle, seed, row):

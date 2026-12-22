@@ -382,6 +382,15 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         # the class of the cell, set explicitly on the open index and read back by `settings()` (design 3.0)
         es.indices.put_settings(index=INDEX, settings=dict(self.CLASS_SETTINGS[self.durability]))
 
+    def client_connect(self, writes):
+        self.es = self.cx = self._client(self.port)
+
+    def client_close(self):
+        self.es.close()
+
+    def is_conflict(self, exc):
+        return type(exc).__name__ == "ConflictError"  # HTTP 409, a version conflict of an update
+
     def close(self):
         try:
             if getattr(self, "es", None):

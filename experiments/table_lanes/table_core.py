@@ -1086,9 +1086,21 @@ def row_key(row):
     return cell_id(row) + (AA_SUFFIX if row.get("aa_copy") else "")
 
 
+CLIENT_CELL_SUFFIX = (
+    ".8clients"  # the end of the workload name of a cell with 8 clients at once, in every lane that has one (#898)
+)
+
+
+def is_client_cell(cid):
+    """True for the id of an 8-client cell (`backend/lane/scale/<workload>.8clients@durability`) and for its A/A copy: a mixed pass runs these apart, on bigger workers."""
+    return cid.removesuffix(AA_SUFFIX).split("@")[0].endswith(CLIENT_CELL_SUFFIX)
+
+
 def aa_cell(cells, queued):
-    """The cell whose copy is the A/A control: the queued cell with the shortest wall time, ties by id (a cheap cell, so five more runs cost little)."""
-    return min(queued, key=lambda c: (cells[c]["wall"], c)) if queued else None
+    """The cell whose copy is the A/A control: the queued cell with the shortest wall time, ties by id (a cheap cell, so five more runs cost little). A one-client cell
+    when there is one: the A/A copy belongs to the part of a mixed pass that holds the one-client cells (#898)."""
+    pool = [c for c in queued if not is_client_cell(c)] or queued
+    return min(pool, key=lambda c: (cells[c]["wall"], c)) if pool else None
 
 
 FALLBACK_WALL_S = (

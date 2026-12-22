@@ -73,7 +73,7 @@ def test_registered_with_the_settings_of_design_6_6():
 def test_the_check_cell_d02_strict_exists_for_arangodb_small_only():
     cs = dc.cell_list(["arangodb"], "openalex_small")
     assert [c["durability_class"] for c in cs if c["workload"] == "D02"] == ["bounded", "strict"]
-    assert len(cs) == 16
+    assert len(cs) == 18  # two of them run with 8 clients (#898)
     assert not [c for c in dc.cell_list(["arangodb"], "openalex_large") if c["durability_class"] == "strict"]
     assert all(not dc.has_check_cell(n, "openalex_small") for n in de.STUBS)  # a stub has none
 

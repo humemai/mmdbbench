@@ -373,11 +373,13 @@ class TextMixin:
                     "vector_recall": self.vector_recall,
                 }
             self.finish_store()
-            data.new_load_id(store)
             n = self.count()
             size = self.apparent_bytes()
         finally:
             self.close()
+        data.new_load_id(
+            store
+        )  # after the close, which writes the store's record: a close that fails leaves a store with no id
         return {
             "build_s": info["load_s"] + info["index_build_s"],
             "load_s": info["load_s"],

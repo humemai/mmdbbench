@@ -2590,3 +2590,31 @@ def test_a_store_built_again_needs_qualify_again(study, tmp_path, lanes):
     eng = te.TextSQLite(cpus="0", mem_gb=1, config="aligned", dataset="cohere")
     tc.execute(cell, eng, store, str(tmp_path / "run"), {"T03": rec}, ds, "0", lambda row, hard: rows.append(row), None)
     assert rows[0]["outcome"] == "error" and "run `qualify` again" in rows[0]["error"]
+
+
+def test_qualify_does_a_class_again_when_the_store_or_the_params_changed(study, tmp_path):
+    _, _, work, _ = study
+    w = str(tmp_path / "work")
+    shutil.copytree(work, w)
+    a = argparse.Namespace(work=w, data_root=study[0].data_root, backend="sqlite", config="aligned", dataset="cohere")
+    fpath = os.path.join(w, "forms_sqlite.aligned.cohere.json")
+
+    def left(forms):
+        with open(fpath, "w") as fh:
+            json.dump(forms, fh)
+        text_search_cli.drop_old_forms(a)
+        with open(fpath) as fh:
+            return json.load(fh)
+
+    forms = {"T01": {"outcome": "wrong", "tried": []}, "T03": {"outcome": "answered", "form": "q_and", "tried": []}}
+    left(forms)  # the record of this store and these params is made
+    assert left(forms) == forms  # unchanged: nothing is done again
+    ppath = os.path.join(w, "params.json")
+    with open(ppath) as fh:
+        params = json.load(fh)
+    params["datasets"]["cohere"]["expected"]["T01"][0]["total"] += 1
+    with open(ppath, "w") as fh:
+        json.dump(params, fh)
+    assert left(forms) == {"T03": forms["T03"]}  # the wrong answer of the class whose expected sets changed is dropped
+    data.new_load_id(text_search_cli.store_of(w, "cohere", "sqlite", "aligned"))
+    assert left(forms) == {}  # loaded again

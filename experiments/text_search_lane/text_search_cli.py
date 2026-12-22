@@ -305,12 +305,37 @@ def classify(eng):
     return lambda e: "syntax" if eng.is_syntax_error(e) else "error"
 
 
+def drop_old_forms(a):
+    """Before a check: the entries that were made on another load of the store or with other bindings or expected sets are dropped, right or wrong ones, so `qualify` does those
+    classes again. What each entry was made on is in `qualified_on_<name>.json`; an entry with no such record is dropped too."""
+    name = f"{a.backend}.{a.config}.{a.dataset}"
+    ds = ds_ctx(a, read_json(p(a.work, "params.json")), a.dataset)
+    now = {}
+    for cls in [*data.classes_of(a.dataset, a.config), *tc.write_classes(a.backend)]:
+        store = store_of(a.work, a.dataset, a.backend, a.config)
+        hybrid = store_of(a.work, a.dataset, a.backend, a.config, True)
+        if cls == "T08" and os.path.exists(p(hybrid, "load.json")):
+            store = hybrid
+        try:
+            now[cls] = data.sets_sha256(store, None, ds["bindings"].get(cls), ds["expected"].get(cls))
+        except FileNotFoundError:
+            now[cls] = None  # a store with no load id: nothing says what an entry was made on
+    fpath, opath = p(a.work, f"forms_{name}.json"), p(a.work, f"qualified_on_{name}.json")
+    forms = read_json(fpath) if os.path.exists(fpath) else {}
+    was = read_json(opath) if os.path.exists(opath) else {}
+    kept = {c: f for c, f in forms.items() if now.get(c) and was.get(c) == now[c]}
+    if kept != forms:
+        core.write_json_atomic(fpath, kept)
+    core.write_json_atomic(opath, now)
+
+
 def cmd_qualify(a):
     """The untimed check, under the cap of one query (`core.CAP_S`) that a second process enforces: a query that is over it is on file as `over cap` and the check goes on with the next. An engine whose load passed its limit has nothing to check."""
     name = f"{a.backend}.{a.config}.{a.dataset}"
     if core.load_over_cap(a.work, name):
         print(name, "load over cap: no queries to check")
         return 0
+    drop_old_forms(a)
     return core.qualify_supervised(
         a.work,
         name,
@@ -333,10 +358,9 @@ def _qualify_body(a):
         print("settings differ:", bad)
         return 1
     for cls in [c for c in data.classes_of(a.dataset, a.config) if c != "T08"] + tc.write_classes(a.backend):
-        store = store_of(a.work, a.dataset, a.backend, a.config)
-        if cls in forms and not tc.sets_stale(forms[cls], cls, a.config, ds, store):
-            continue  # done, on this store and these params
-        forms[cls] = tc.qualify_class(eng, cls, ds, classify(eng), store)
+        if cls in forms:
+            continue  # done, on this store and these params (`drop_old_forms`)
+        forms[cls] = tc.qualify_class(eng, cls, ds, classify(eng), store_of(a.work, a.dataset, a.backend, a.config))
         core.write_json_atomic(fpath, forms)
         print(a.backend, a.config, cls, forms[cls]["outcome"], forms[cls].get("form", ""))
     no_vector_index = "T08" in ds["classes"] and "T08" not in forms and not eng.has_vectors()

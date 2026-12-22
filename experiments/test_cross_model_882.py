@@ -65,11 +65,9 @@ def test_surrealdb_follows_edges_with_the_arrow_and_never_filters_the_edge_table
 
 
 def test_arcadedb_cm04_searches_once():
-    src = inspect.getsource(ce.CmArcadeMixin)
+    src = inspect.getsource(ce.CmArcadeMixin.cm04)
     assert "STRATEGY BREADTH_FIRST" in src and ":seeds" in src
-    assert (
-        src.count("vectorNeighbors") <= 3
-    )  # the one search is the seeds statement and the effort read back, not three copies of the search in the traversal
+    assert src.count("self.TOP") == 1 and "vectorNeighbors" not in src  # one search; the traversal takes its ids
 
 
 def test_arangodb_and_postgresql_try_the_index_form_first_for_cm02():
@@ -138,3 +136,47 @@ def test_the_composed_container_has_a_floor_without_a_graph_class_in_its_bases()
     e = object.__new__(comp.CmComposedServed)
     e.mem_gb = 24
     assert e.memory_floor_mb() > 18 * 1024  # Neo4j heap 8g + page cache 10g + native
+
+
+def test_arcadedb_cm02_is_vectorneighbors_with_the_where_option():
+    e = object.__new__(ce.CmArcadeEmbedded)
+    e.effort = 60
+    text = e._vn("year >= 1 AND year <= 2")
+    assert "where: 'year >= 1 AND year <= 2'" in text and "efSearch: 60" in text
+    assert "CM02" in ce.CmArcadeEmbedded.EFFORT_OPS and ce.CmArcadeServer.CM02_EXACT == "cm02_exact"
+    assert "vectorNeighbors" in inspect.getsource(ce.CmArcadeMixin.cm02)
+
+
+def test_mongodb_cm02_is_the_filtered_approximate_search_with_an_exact_fallback():
+    import cross_model_engine_mongodb as mg
+
+    m = object.__new__(mg.CmMongo)
+    m.effort = 800
+    st = m._vs({"q": [0.0], "year": [1, 2]}, exact=False, filt=True)["$vectorSearch"]
+    assert st["numCandidates"] == 800 and st["filter"] == {"year": {"$gte": 1, "$lte": 2}} and "exact" not in st
+    assert "CM02" in mg.CmMongo.EFFORT_OPS and mg.CmMongo.CM02_EXACT == "cm02_exact"
+
+
+def test_ladybugdb_cm02_projects_the_graph_and_searches_it():
+    import cross_model_ladybug as lb
+
+    src = inspect.getsource(lb.CmLadybug.cm02)
+    assert "PROJECT_GRAPH" in src and "QUERY_VECTOR_INDEX('cm02pg'" in src and "DROP_PROJECTED_GRAPH" in src
+    assert "CM02" in lb.CmLadybug.EFFORT_OPS and lb.CmLadybug.CM02_EXACT == "cm02_exact"
+
+
+def test_a_failed_open_closes_the_engine():
+    class E:
+        closed = False
+
+        def open(self, *a):
+            raise RuntimeError("the view failed")
+
+        def close(self):
+            E.closed = True
+
+    import pytest
+
+    with pytest.raises(RuntimeError):
+        cross_model_cli.open_or_close(E(), "store", "run", False)
+    assert E.closed

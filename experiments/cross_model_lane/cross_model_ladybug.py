@@ -49,7 +49,13 @@ def search_call(efs):
 class CmLadybug(EffortMixin, tl.Engine):
     name = "ladybugdb"
     EFFORT_KNOB = "efs"
-    EFFORT_OPS = ("CM01", "CM03", "CM04")  # CM02 is the exact form
+    EFFORT_OPS = (
+        "CM01",
+        "CM02",
+        "CM03",
+        "CM04",
+    )  # CM02: the filtered search over a projected graph with the ladder, the exact form when no rung reaches the floor
+    CM02_EXACT = "cm02_exact"
     EFFORT_DEFAULT = EF  # the value until `qualify` chooses
 
     @property
@@ -250,6 +256,24 @@ class CmLadybug(EffortMixin, tl.Engine):
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def cm02(self, b):
+        """The documented filtered search (https://docs.ladybugdb.com/extensions/vector/): `PROJECT_GRAPH` with the year condition on `Doc`, `QUERY_VECTOR_INDEX` on the
+        projected graph with the index name and `efs`, then the projection is dropped. The projection is part of the statement, so it is in the time."""
+        y0, y1 = int(b["year"][0]), int(b["year"][1])
+        self.rows(f"CALL PROJECT_GRAPH('cm02pg', {{'Doc': 'n.year >= {y0} AND n.year <= {y1}'}}, [])")
+        try:
+            rows = [
+                list(r)
+                for r in self.rows(
+                    f"CALL QUERY_VECTOR_INDEX('cm02pg', 'ix', $q, 10, efs := {self.effort if self.effort is not None else EF}) "
+                    f"WITH node AS d, distance RETURN {FIELDS} ORDER BY distance, d.cid",
+                    self.qv(b),
+                )
+            ]
+        finally:
+            self.rows("CALL DROP_PROJECTED_GRAPH('cm02pg')")
+        return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm02_exact(self, b):
         rows = [
             list(r)[:5]
             for r in self.rows(

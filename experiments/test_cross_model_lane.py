@@ -877,7 +877,7 @@ def test_every_approximate_engine_sends_the_chosen_effort_and_reads_it_back():
     ):
         e = _bare(cls)
         want = {"CM01", "CM03", "CM04"}
-        if cls in (ce.CmArango, ce.CmSurreal):
+        if cls in (ce.CmArango, ce.CmSurreal, ce.CmArcadeEmbedded, ce.CmArcadeServer, lb.CmLadybug):
             want = want | {"CM02"}  # the documented filtered index form, exact fallback (#883)
         assert e.EFFORT_KNOB and set(e.EFFORT_OPS) == want, cls
         assert e.set_effort(300) == 300 and e.effort == 300, cls
@@ -898,7 +898,7 @@ def test_every_approximate_engine_sends_the_chosen_effort_and_reads_it_back():
     assert m.set_effort(1600) == 1600 and m._vs({"q": [0.0]})["$vectorSearch"]["numCandidates"] == 1600
     assert (
         m._vs({"q": [0.0], "year": [1, 2]}, exact=True, filt=True)["$vectorSearch"]["exact"] is True
-    )  # CM02 stays exact
+    )  # the exact form of CM02 is the fallback
     assert max(m.effort_ladder()) == 10000
     assert comp.CmComposed.EFFORT_KNOB and set(comp.CmComposed.EFFORT_OPS) == {"CM01", "CM02", "CM03", "CM04"}
 

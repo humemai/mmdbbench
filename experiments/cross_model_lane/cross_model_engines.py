@@ -92,7 +92,7 @@ class CmBase:
     how a vector is passed and scored, and its bulk path (and inherits the table lanes' engine class for `open`, `settings` and the classes)."""
 
     EFFORT_NA = "exact scan: no vector index, the vector step searches exactly (no search effort to choose)"
-    # client round trips of one write operation, read from the cm06 to cm09 bodies of the class (#882): the rows print them next to the `txn` label
+    # client round trips of one write operation, read from the cm06 to cm09 bodies of the class (#883): the rows print them next to the `txn` label
     ROUND_TRIPS = {
         "CM06": "3 statements in one transaction (read the record, read its references, update)",
         "CM07": "3 statements in one transaction (vector search, hop, update)",
@@ -616,7 +616,7 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t_start = time.time()
         cx0 = self._start(vol, None, self._flags())
-        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
         t0 = time.time()
         cx0.execute(f"CREATE DATABASE {self.DBNAME}")
         cx0.close()
@@ -779,7 +779,7 @@ class CmArango(EffortMixin, DocArango):
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t_start = time.time()
         self._start(vol, ("--vector-index", "true"))
-        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
         t0 = time.time()
         try:
             self.sysdb.create_database(self.DBNAME)
@@ -1196,7 +1196,7 @@ class CmSurreal(EffortMixin, DocSurreal):
         try:
             t_start = time.time()
             self._start(vol)
-            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
             t0 = time.time()
             self._retry_conflict(
                 f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {self.dim} DIST COSINE TYPE F32"
@@ -1522,7 +1522,13 @@ class CmArcadeMixin(EffortMixin):
     FIELDS = "id, title, year, court, cites"
     dim = 0
     EFFORT_KNOB = "efSearch (the option map of vectorNeighbors)"
-    EFFORT_OPS = ("CM01", "CM03", "CM04")  # CM02 is the exact form
+    EFFORT_OPS = (
+        "CM01",
+        "CM02",
+        "CM03",
+        "CM04",
+    )  # CM02: `vectorNeighbors` with the `where` option and the ladder, the exact form when no rung reaches the floor
+    CM02_EXACT = "cm02_exact"
     ROUND_TRIPS = {
         "CM06": "1 request (a BEGIN ... COMMIT script)",
         "CM07": "1 request (a BEGIN ... COMMIT script)",
@@ -1530,9 +1536,11 @@ class CmArcadeMixin(EffortMixin):
         "CM09": "1 request (a BEGIN ... COMMIT script)",
     }
 
-    def _vn(self):
-        opt = f", {{efSearch: {int(self.effort)}}}" if self.effort is not None else ""
-        return f"vectorNeighbors('Paper[embedding]', :q, 10{opt})"
+    def _vn(self, where=None):
+        opts = ([f"efSearch: {int(self.effort)}"] if self.effort is not None else []) + (
+            [f"where: '{where}'"] if where else []
+        )
+        return f"vectorNeighbors('Paper[embedding]', :q, 10{', {' + ', '.join(opts) + '}' if opts else ''})"
 
     @property
     def TOP(self):
@@ -1615,6 +1623,19 @@ class CmArcadeMixin(EffortMixin):
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def cm02(self, b):
+        """The documented filtered search: `vectorNeighbors(index, q, k, {where: ..., efSearch: ...})`, the condition tested on each candidate as the search reaches it (a
+        selective one on an indexed property lists its records through the property index, 26.11.1 and later; `year` has a NOTUNIQUE index)."""
+        y0, y1 = int(b["year"][0]), int(b["year"][1])
+        rows = self._rows(
+            self.run(
+                "sql",
+                f"SELECT {self.FIELDS} FROM (SELECT expand({self._vn(f'year >= {y0} AND year <= {y1}')})) ORDER BY distance ASC, id ASC LIMIT {K}",
+                self._q(b),
+            )
+        )
+        return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm02_exact(self, b):
         rows = self._rows(
             self.run(
                 "sql",
@@ -1638,7 +1659,7 @@ class CmArcadeMixin(EffortMixin):
         q = self._q(b)
         seeds = [
             r["id"] for r in self.run("sql", f"SELECT id, distance FROM {self.TOP} ORDER BY distance ASC, id ASC", q)
-        ]  # the one vector search of the operation; the second statement takes its ids (the others search once, #882)
+        ]  # the one vector search of the operation; the second statement takes its ids (the others search once, #883)
         rows = self.run(
             "sql",
             f"SELECT {self.FIELDS} FROM (TRAVERSE out('CITES') FROM (SELECT FROM Paper WHERE id IN :seeds) WHILE $depth <= 2 STRATEGY BREADTH_FIRST) "
@@ -1944,7 +1965,7 @@ class CmBoltMixin:
         self.dim = src["dim"]
         t_start = time.time()
         self._start(golden)
-        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
         t0 = time.time()
         try:
             with self.driver.session() as s:
@@ -2219,7 +2240,7 @@ class CmNeo4j(CmBoltMixin, gb.GraphNeo4j):
     }
 
     def make_vector_index(self, s, n):
-        # `WITH [p.year]`: the additional property of the documented filtered search (`SEARCH ... WHERE`), the form CM02 runs (#882)
+        # `WITH [p.year]`: the additional property of the documented filtered search (`SEARCH ... WHERE`), the form CM02 runs (#883)
         s.run(
             f"CREATE VECTOR INDEX {self.VEC_INDEX} IF NOT EXISTS FOR (p:Paper) ON (p.embedding) WITH [p.year] OPTIONS {{indexConfig: {{`vector.dimensions`: {self.dim}, "
             "`vector.similarity_function`: 'cosine', `vector.quantization.type`: 'NONE'}}"

@@ -636,7 +636,7 @@ class CmComposedServed(CmComposed):
         return {**super().run_stats(), **tl.PostgresEngine.run_stats(self)}
 
     def memory_floor_mb(self):
-        """The container holds Neo4j, which refuses to start below its heap + page cache + native memory (`vendor_memory.container_memory`, #882)."""
+        """The container holds Neo4j, which refuses to start below its heap + page cache + native memory (`vendor_memory.container_memory`, #883)."""
         from graph_engine_bolt import GraphNeo4j
 
         heap, cache, _ = GraphNeo4j.memory(self)
@@ -756,7 +756,7 @@ class CmComposedServed(CmComposed):
         try:
             t_start = time.time()
             self._container(vols)
-            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
             t0 = time.time()
             self.rec.load(data.iter_record_batches(data_dir, BATCH))
             self.vec.load(data.iter_joined(data_dir, BATCH), self.dim)

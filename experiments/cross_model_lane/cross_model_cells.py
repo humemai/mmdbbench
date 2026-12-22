@@ -432,10 +432,10 @@ def execute(cell, eng, store, run_dir, forms, params, grader, claim_cpus, emit):
         if is_write(cell) and getattr(eng, "ROUND_TRIPS", None):
             row["write_round_trips"] = eng.ROUND_TRIPS.get(
                 op
-            )  # the statements or requests of one operation, next to the `txn` label (#882)
+            )  # the statements or requests of one operation, next to the `txn` label (#883)
         if (
             op == "CM02"
-        ):  # which vector step the filtered cell ran: the documented filtered index form or the exact form (#882)
+        ):  # which vector step the filtered cell ran: the documented filtered index form or the exact form (#883)
             row["cm02_path"] = (
                 "exact"
                 if f["method"] == getattr(eng, "CM02_EXACT", None) or not hasattr(eng, "CM02_EXACT")
@@ -461,7 +461,7 @@ def qualify_op(eng, op, params, grader, classify, open_writable=None, methods=No
     tried, kinds, last = [], set(), None
     n_check = min(
         QUALIFY_BINDINGS, len(params[op])
-    )  # at least three bindings per operation, each answered right (#882)
+    )  # at least three bindings per operation, each answered right (#883)
     first = {**params, op: params[op][:n_check]}
     for k, method in enumerate(methods or forms_of(eng, op)):
         e = eng if op in READS else open_writable()

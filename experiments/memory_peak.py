@@ -374,7 +374,7 @@ class Meter:
             self.acc[0] += t1 - t0
             self.acc[1] += srv1 - srv0
             self.acc[2] += ru1 - ru0
-            if cg0 is not None and cg1 is not None:
+            if self.acc[3] is not None and cg0 is not None and cg1 is not None:
                 self.acc[3] += cg1 - cg0
             else:
                 self.acc[3] = None

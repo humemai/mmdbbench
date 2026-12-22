@@ -277,3 +277,18 @@ def test_client_cpu_comes_from_the_scope_when_it_has_one_so_child_processes_coun
     assert f["cpu_source"] == "cgroup"
     assert f["cpu_window_client_s"] == pytest.approx(2.0)
     assert f["cpu_ms_per_op"] == pytest.approx(500.0)
+
+
+def test_one_pair_without_a_scope_reading_does_not_break_the_next_pair(tmp_path):
+    proc = tmp_path / "proc" / "self"
+    proc.mkdir(parents=True)
+    (proc / "cgroup").write_text("0::/user.slice/run-1.scope\n")
+    scope = _fake_cg(tmp_path, "user.slice/run-1.scope", 1, 0, 0, usec=1_000_000, mx="1073741824")
+    m = mp.Meter(proc_root=str(tmp_path / "proc"), cgroup_root=str(tmp_path / "cg"))
+    (scope / "cpu.stat").unlink()  # the first pair has no scope reading
+    m.mark("start")
+    m.mark("end", 1)
+    (scope / "cpu.stat").write_text("usage_usec 2000000\n")
+    m.mark("start")
+    m.mark("end", 1)  # must not raise
+    assert m.cpu_fields()["cpu_source"] == "rusage"

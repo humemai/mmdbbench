@@ -57,7 +57,7 @@ CYPHER = {
     "G01": "MATCH (:Person {id: $p})-[k:KNOWS]->(f:Person) RETURN f.id, k.since ORDER BY k.since DESC, f.id",
     "G02": (
         "MATCH path = (:Person {id: $p})-[:KNOWS*1..3]->(q:Person) WHERE q.first_name = $name AND q.id <> $p "
-        "RETURN q.id, min(size(relationships(path))) AS dist ORDER BY dist, q.id LIMIT 20"
+        "RETURN q.id, min(length(path)) AS dist ORDER BY dist, q.id LIMIT 20"  # `length(path)`, not `size(relationships(path))`: Neo4j's planner prunes with the first (VarLengthExpand(Pruning))
     ),
     "G03": f"MATCH path = (:Person {{id: $a}})-[:KNOWS*1..{DEPTH}]->(:Person {{id: $b}}) RETURN min(size(relationships(path)))",
     "G04": "MATCH (:Person {id: $p})-[:KNOWS*1..4]->(q:Person) WHERE q.id <> $p RETURN count(DISTINCT q)",
@@ -143,7 +143,9 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
             "--cpus",
             str(tl.cores_of(self.cpus)),
             "--memory",
-            tl.docker_memory(self.mem_gb),
+            vendor_memory.container_memory(
+                self, tl.docker_memory(self.mem_gb), int(self.mem_gb * 1024)
+            ),  # a function, not a GraphBase method: the text lane borrows this start code
             *self.container_args(),
             "-v",
             f"{volume}:{self.DATA_DIR}",
@@ -201,8 +203,10 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
         golden = f"gl_{self.name}_{uuid.uuid4().hex[:8]}"
         _docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
         tables = data.read_tables(data_dir)
-        t0 = time.time()
+        t_start = time.time()
         self._start(golden)
+        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
+        t0 = time.time()
         try:
             with self.driver.session() as s:
                 for label in LABELS:
@@ -228,6 +232,7 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
                     "UNWIND $rows AS r MATCH (m:Message {id: r[0]}), (t:Tag {id: r[1]}) CREATE (m)-[:HAS_TAG]->(t)",
                     tables["has_tag"],
                 )
+                build_s = time.time() - t0
                 counts = self.counts_in(s)
             version = self.server_version()
         finally:
@@ -235,7 +240,8 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
         with open(os.path.join(store, "volume.txt"), "w") as fh:
             fh.write(golden)
         return {
-            "build_s": time.time() - t0,
+            "build_s": build_s,
+            "container_start_s": container_start_s,
             "rows": counts,
             "store_bytes": None,
             "bulk_path": self.BULK_PATH,
@@ -388,6 +394,12 @@ class GraphNeo4j(GraphBolt):
             "smoke fallback: 45 and 25 percent of the cap",
         )
 
+    def memory_floor_mb(self):
+        """Neo4j refuses to start when heap + page cache do not fit its container, so the container is never smaller than heap + page cache + the JVM's native memory
+        (`vendor_memory.container_memory`), in the calibration and in the timed pass, whatever limit the queue learned."""
+        heap, cache, _ = self.memory()
+        return vendor_memory.neo4j_floor_mib(heap, cache)
+
     def container_args(self):
         heap, cache, _ = self.memory()
         return [
@@ -422,11 +434,11 @@ class GraphNeo4j(GraphBolt):
         golden = f"gl_{self.name}_{uuid.uuid4().hex[:8]}"
         _docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
         tables = data.read_tables(data_dir)
-        t0 = time.time()
         csv_dir = tempfile.mkdtemp(prefix="gl-neo4j-import-")
         ok = False
         try:
-            write_neo4j_import_files(tables, csv_dir)
+            write_neo4j_import_files(tables, csv_dir)  # file writing is apart from the clock of the load (#883)
+            t0 = time.time()
             heap, cache, _ = self.memory()
             self.cname = f"gl-neo4j-import-{uuid.uuid4().hex[:10]}"  # recorded so that a failed import is cleaned up
             r = subprocess.run(
@@ -464,11 +476,15 @@ class GraphNeo4j(GraphBolt):
             if r.returncode:
                 raise RuntimeError("neo4j-admin database import failed: " + (r.stdout + r.stderr).strip()[-600:])
             self.import_s = time.time() - t0
+            t_start = time.time()
             self._start(golden)
+            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
+            t1 = time.time()
             with self.driver.session() as s:
                 for label in LABELS:
                     s.run(self.index_ddl(label)).consume()
                 self.await_indexes(s)
+                build_s = self.import_s + (time.time() - t1)
                 counts = self.counts_in(s)
             self.check_counts(counts, tables)
             version = self.server_version()
@@ -481,7 +497,8 @@ class GraphNeo4j(GraphBolt):
         with open(os.path.join(store, "volume.txt"), "w") as fh:
             fh.write(golden)
         return {
-            "build_s": time.time() - t0,
+            "build_s": build_s,
+            "container_start_s": container_start_s,
             "import_s": self.import_s,
             "rows": counts,
             "store_bytes": None,

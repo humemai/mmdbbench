@@ -79,11 +79,16 @@ class GraphHumemDB(graph_base.GraphBase, th.HumemDBEngine):
         cx.executemany("INSERT INTO HAS_TAG(src, dst) VALUES (?, ?)", [tuple(r) for r in tables["has_tag"]])
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        build_s = time.time() - t0
+        counts = self.counts()  # what the database holds, not the row counts of the input files (#883)
+        want = {t: len(r) for t, r in tables.items()}
         cx.close()
         self.cx = None
+        if counts != want:
+            raise SystemExit(f"the load lost records: stored {counts}, files {want}")
         return {
-            "build_s": time.time() - t0,
-            "rows": {t: len(r) for t, r in tables.items()},
+            "build_s": build_s,
+            "rows": counts,
             "store_bytes": os.path.getsize(path),
             "bulk_path": self.BULK_PATH,
             "indexes": self.index_plan(),

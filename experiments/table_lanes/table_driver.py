@@ -18,6 +18,7 @@ import uuid
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/: shared_queue.py
 import memory_peak  # noqa: E402
 import row_provenance  # noqa: E402
+import vendor_memory  # noqa: E402
 import shared_queue as sq  # noqa: E402
 import table_core as core  # noqa: E402
 
@@ -744,6 +745,8 @@ PEAK_FACTOR = 1.2  # the need of a cell in the timed queue is 1.2 times its lear
 def run_peak_mib(row):
     """The peak memory of one run, measured as in the vector lane (`memory_peak`): the run's cgroup peak (client, children, every thread; not maxrss) plus the
     server's own container peak, read before it stopped. None when the run had no scope of its own (`--no-cgroup`): the cell then keeps the cap."""
+    if row.get("engine_class") == "served" and row.get("server_mem_peak_mib") is None:
+        return None  # a served run whose server's peak was not read has only its client's, about 100 MiB: it never teaches a limit, the cell keeps the cap (#883)
     return memory_peak.run_peak_mib(row.get("cgroup_peak_mib"), row.get("server_mem_peak_mib"))
 
 
@@ -791,6 +794,8 @@ def breached_cap(row):
     if row.get("server_oom_killed") in (True, "True", "true"):
         return True
     err = str(row.get("error") or "")
+    if vendor_memory.is_memory_start_error(err):
+        return True  # an engine that refused to start because its own memory settings do not fit the limit needs the cap (#883)
     if str(row.get("invalid_reason")).endswith("no row") and ("child exit -9" in err or "child exit 137" in err):
         return True
     if str(row.get("invalid_reason") or "").startswith(HOST_REASONS):

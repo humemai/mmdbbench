@@ -2113,6 +2113,9 @@ class TextNeo4j(TextMixin, tl.Engine):
     }
     memory = gb.GraphNeo4j.memory
     container_args = gb.GraphNeo4j.container_args
+    memory_floor_mb = (
+        gb.GraphNeo4j.memory_floor_mb
+    )  # the container is never under the floor of the memory settings (vendor_memory.container_memory)
     server_version = gb.GraphNeo4j.server_version
     _start = gb.GraphBolt._start
     _stop = gb.GraphBolt._stop

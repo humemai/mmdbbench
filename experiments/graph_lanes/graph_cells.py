@@ -165,10 +165,82 @@ def call(eng, form, qid, binding):
 # ---------------------------------------------------------------- the queries
 
 
-def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=core.W_TIMED):
-    """One cold execution of every binding (answers checked, median printed as `cold_ms`), then W timed executions of every binding; the figure is the median
-    over all timed executions (the table lanes' OLAP run)."""
+# The scheme of the point cells G01 to G05 (PREREG-graph-lanes.md, amendment of 2026-12-22), one rule for every engine: untimed warm-up executions of `params["warm"]` distinct
+# bindings, then one timed execution of each of the next `K` distinct bindings in the order of the file (the table lanes' point queries: 1,000 timed, 10 percent more untimed).
+# The same bindings in the same order for every engine; an engine that is slow stops at the budget of the phase, and the row says how many ran. The two budgets and the
+# time of the open and the checks sum to less than the 3,600 s the cell may take.
+WARM_BUDGET_S = 600
+TIMED_BUDGET_S = 1800
+
+
+def run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, clock=time.perf_counter):
     q = cell["workload"]
+    binds, exp = params[q], golden[q]
+    n_warm = min(int((params.get("warm") or {}).get(q, 0)), max(len(binds) - 1, 0))
+    all_ok, first_ok, cold_s = True, True, None
+
+    def one(b, e, first=False):
+        nonlocal all_ok, first_ok
+        with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
+            t0 = clock()
+            r = call(eng, form, q, b)
+            dt = clock() - t0
+        ok = data.equal(r, e)
+        all_ok &= ok
+        if first:
+            first_ok = ok
+        return dt, len(r)
+
+    spent = 0.0
+    done_warm = 0
+    for i, (b, e) in enumerate(zip(binds[:n_warm], exp[:n_warm])):
+        dt, _ = one(b, e, first=i == 0)
+        cold_s = dt if i == 0 else cold_s
+        spent += dt
+        done_warm += 1
+        if spent >= WARM_BUDGET_S:
+            break
+    times, rows_n, spent = [], [], 0.0
+    for i, (b, e) in enumerate(zip(binds[n_warm:], exp[n_warm:])):
+        dt, n = one(b, e, first=(n_warm == 0 and i == 0))
+        if cold_s is None:
+            cold_s = dt
+        times.append(dt * 1000)
+        rows_n.append(n)
+        spent += dt
+        if spent >= TIMED_BUDGET_S:
+            break
+    available = len(binds) - n_warm
+    row.update(
+        {
+            "iters": len(times),
+            "bindings": len(times),
+            "bindings_available": available,
+            "warm_ops": done_warm,
+            "warm_bindings": n_warm,
+            "budget_reached": len(times) < available,
+            "w_reduced": len(times) < available,
+            "cold_ms": cold_s * 1000 if cold_s is not None else None,
+            "answer_ok": bool(
+                all_ok
+            ),  # every execution, warm-up included, answered right (not only the last repetition)
+            "answer_cold_ok": bool(first_ok),
+            "answer_rows": rows_n[:20],
+            "metrics": {"median_ms": statistics.median(times)},
+            "median_ms": statistics.median(times),
+            "min_ms": min(times),
+            "max_ms": max(times),
+        }
+    )
+    return row
+
+
+def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=core.W_TIMED):
+    """A point cell (G01 to G05): `run_point_query`. A whole-graph cell: one cold execution of its binding (answer checked, printed as `cold_ms`), then W timed executions
+    of it (the table lanes' OLAP run); the figure is the median of the timed executions, and every one of them must answer right."""
+    q = cell["workload"]
+    if BY_ID[q]["lane"] == LANE_OLTP:
+        return run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s)
     binds, exp = params[q], golden[q]
 
     def one(b):
@@ -183,14 +255,14 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
         cold.append(dt)
         ok_cold &= data.equal(r, e)
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
-    times, ok_last, rows_n = [], True, []
+    times, ok_all, rows_n = [], bool(ok_cold), []
     for _ in range(reps):
         res = []
         for b in binds:
             r, dt = one(b)
             times.append(dt * 1000)
             res.append(r)
-        ok_last &= all(data.equal(r, e) for r, e in zip(res, exp))  # every timed repetition, not the last (#878)
+        ok_all &= all(data.equal(r, e) for r, e in zip(res, exp))
         rows_n = [len(r) for r in res]
     row.update(
         {
@@ -198,7 +270,7 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
             "bindings": len(binds),
             "w_reduced": reps != w,
             "cold_ms": statistics.median(cold) * 1000,
-            "answer_ok": bool(ok_last and ok_cold),  # the cold answer and every timed repetition (#878)
+            "answer_ok": bool(ok_all),
             "answer_cold_ok": bool(ok_cold),
             "answer_rows": rows_n,
             "metrics": {"median_ms": statistics.median(times)},
@@ -270,30 +342,37 @@ def qualify_query(eng, q, params, golden, classify, cap_s=core.CAP_S, on_cap=Non
         try:
             if not hasattr(eng, form):
                 raise NotImplementedError(f"the engine class has no form {form}")
-            gate = threading.Lock()  # the form's end and the cap both take it: exactly one wins, so the cap never ends the process while a result is written
+            ok, nrows = True, 0
+            for bi in range(
+                min(data.QUALIFY_BINDINGS, len(params[q]))
+            ):  # at least three bindings per cell, each under the cap of one execution
+                gate = threading.Lock()  # the execution's end and the cap both take it: exactly one wins, so the cap never ends the process while a result is written
 
-            def fire(form=form, gate=gate):
-                if gate.acquire(blocking=False) and on_cap:
-                    on_cap(tried + [{"form": form, "status": "over cap"}])
+                def fire(form=form, gate=gate):
+                    if gate.acquire(blocking=False) and on_cap:
+                        on_cap(tried + [{"form": form, "status": "over cap"}])
 
-            def done(gate=gate):
-                if not gate.acquire(
-                    blocking=False
-                ):  # the cap won and is ending the process; a callback that does not finish in time is ended here
-                    confirmed = CHECKPOINT_WRITTEN.wait(CAP_GRACE_S)
-                    os._exit(CAPPED_EXIT if confirmed else NO_CHECKPOINT_EXIT)
+                def done(gate=gate):
+                    if not gate.acquire(
+                        blocking=False
+                    ):  # the cap won and is ending the process; a callback that does not finish in time is ended here
+                        confirmed = CHECKPOINT_WRITTEN.wait(CAP_GRACE_S)
+                        os._exit(CAPPED_EXIT if confirmed else NO_CHECKPOINT_EXIT)
 
-            if track:
-                track(form, list(tried))
-            with tcells.Watchdog(cap_s, fire):
-                try:
-                    r = call(eng, form, q, params[q][0])
-                finally:
-                    done()
-                    if track:
-                        track(None, None)
-            ok = data.equal(r, golden[q][0])
-            tried.append({"form": form, "status": "ok" if ok else "wrong", "rows": len(r)})
+                if track:
+                    track(form, list(tried))
+                with tcells.Watchdog(cap_s, fire):
+                    try:
+                        r = call(eng, form, q, params[q][bi])
+                    finally:
+                        done()
+                        if track:
+                            track(None, None)
+                nrows += len(r)
+                ok &= data.equal(r, golden[q][bi])
+                if not ok:
+                    break
+            tried.append({"form": form, "status": "ok" if ok else "wrong", "rows": nrows})
             if ok:
                 return {"form": form, "outcome": "answered" if k == 0 else "rewrite", "tried": tried}
             kinds.add("wrong")

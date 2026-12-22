@@ -189,8 +189,10 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         vol = f"gl_arango_golden_{uuid.uuid4().hex[:8]}"
         _sh("docker", "volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, vol)
         tables = data.read_tables(data_dir)
-        t0 = time.time()
+        t_start = time.time()
         self._start(vol)
+        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
+        t0 = time.time()
         try:
             self.sysdb.create_database(DBNAME)
             db = self.client.db(DBNAME, username="root", password=PASSWORD, verify=True)
@@ -219,13 +221,17 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
             db.collection("knows").add_persistent_index(fields=["src", "dst"], name="ix_knows")
             db.collection("message").add_persistent_index(fields=["creator"], name="ix_creator")
             db.collection("has_tag").add_persistent_index(fields=["message"], name="ix_hastag")
+            build_s = (
+                time.time() - t0
+            )  # the load clock ends when the queries are allowed (indexes built); the counts are a check
             counts = {t: db.collection({"has_tag": "has_tag"}.get(t, t)).count() for t in data.TABLES}
         finally:
             self._stop()
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": ARANGO_IMAGE}, fh)
         return {
-            "build_s": time.time() - t0,
+            "build_s": build_s,
+            "container_start_s": container_start_s,
             "rows": counts,
             "store_bytes": None,
             "bulk_path": self.BULK_PATH,

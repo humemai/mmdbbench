@@ -6,7 +6,8 @@
   server jvm         server    jvm     the image `arcadedata/arcadedb:26.12.1`, pinned by digest below; the engine name the published 26.12 rows carry
   server native      server    native  the image `arcadedata/arcadedb:26.12.1-native`, pinned by digest below
 
-The build is the only difference. A lane class has an `ARCADEDB_BUILD` (and the registry builds the class of the other build with `variant()`: one subclass that changes the name, the
+The build is the only difference that we make. What a build brings with it differs too: the native server image computes vector distances in a plain loop, while the native wheel ships the
+SIMD library of JVector and the JVM builds use SIMD as well (#887), so the native server builds a vector index slower than the other three. A lane class has an `ARCADEDB_BUILD` (and the registry builds the class of the other build with `variant()`: one subclass that changes the name, the
 wheel or the image and nothing else), so the SQL text, the schema, the indexes, the durability class, the client path and the memory and core limits are the same code for the four.
 
 Names. The names of the published rows stay: `arcadedb_embedded` and `arcadedb_server` are the JVM builds (as the 26.12 rows ran), the native builds add `_native` to them

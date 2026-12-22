@@ -17,6 +17,8 @@ These are the rules every published result follows. A result that breaks one of 
 8. **Versions are exact.** Every row records the engine version and, for containers, the image digest it ran on. A cell never mixes rows from different versions: when an engine ships a new
    version, new rows are added next to the old ones. ArcadeDB is pinned by upstream commit rather than by release number when it runs a development build, because its build line reads the same development version for every commit;
    its embedded and server arms in one table are built from the same commit and run the same JVM. The 2026-11 measurement of ArcadeDB runs the 26.11.1 release in four arms: embedded and served, each on the JVM and as the native build.
+   The two native builds are not the same inside: the native server image of 26.12.1 computes vector distances without SIMD instructions, by upstream's choice, and the native Python wheel computes them with SIMD.
+   So a vector figure of the native server says nothing about the native wheel ([#887](https://github.com/humemai/mmdbbench/issues/887)).
 9. **Warm-up is declared.** Whether a timing includes the first run, a warm-up, or an index build is stated in the table it appears in.
 10. **History is kept.** A correction or a new version adds rows; the earlier rows stay visible.
 

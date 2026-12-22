@@ -660,19 +660,18 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
             else (d["id"], d["share"], d["title"], d["text"])
         )
 
-    def _insert(self, doc):
-        cur = self.cx.execute(self._insert_sql(), self._doc_row(doc))
-        self.cx.execute("INSERT INTO fts_ids VALUES (?, ?)", (doc["id"], cur.lastrowid))
-
     def insert_batch(self, docs):
         self.cx.execute("BEGIN")
-        for d in docs:
-            self._insert(d)
+        last = self.cx.execute("SELECT rowid FROM fts ORDER BY rowid DESC LIMIT 1").fetchone()
+        self.cx.executemany(self._insert_sql(), [self._doc_row(d) for d in docs])
+        # the keys of the rows just added, in one statement: a rowid range, no scan of the table
+        self.cx.execute("INSERT INTO fts_ids SELECT id, rowid FROM fts WHERE rowid > ?", (last[0] if last else 0,))
         self.cx.execute("COMMIT")
 
     def insert_one(self, doc):
         self.cx.execute("BEGIN")  # one commit per document, in the engine's class
-        self._insert(doc)
+        cur = self.cx.execute(self._insert_sql(), self._doc_row(doc))
+        self.cx.execute("INSERT INTO fts_ids VALUES (?, ?)", (doc["id"], cur.lastrowid))
         self.cx.execute("COMMIT")
 
     # FTS5 tables take UPDATE and DELETE like any table, by rowid: https://sqlite.org/fts5.html#overview_of_fts5

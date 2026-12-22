@@ -282,8 +282,12 @@ class TextHumemDB(te.TextMixin, tl.Engine):
             self.cx.executemany(self._insert_sql(), [self._doc_row(d) for d in docs])
             return
         with self.cx.transaction():
-            for d in docs:
-                self._insert(d)
+            last = self.cx.execute(f"SELECT rowid FROM {TABLE} ORDER BY rowid DESC LIMIT 1").fetchall()
+            self.cx.executemany(self._insert_sql(), [self._doc_row(d) for d in docs])
+            # the keys of the rows just added, in one statement: a rowid range, no scan of the table
+            self.cx.execute(
+                f"INSERT INTO {IDS} SELECT id, rowid FROM {TABLE} WHERE rowid > ?", (last[0][0] if last else 0,)
+            )
 
     def insert_one(self, doc):
         if self.config != "aligned":

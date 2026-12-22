@@ -69,9 +69,17 @@ def study(tmp_path_factory):
         durability="bounded",
     )
     assert text_search_cli.cmd_prepare(a) == 0
-    for ds in ("nq", "cohere"):
-        for cfg in data.CONFIGS:
-            assert text_search_cli.cmd_load(argparse.Namespace(**dict(vars(a), dataset=ds, config=cfg))) == 0
+    with pytest.MonkeyPatch.context() as mp:
+        # these stores need no compiled `vec1`: the load builds no vector index here, the tests that need a vector side use a test-only adapter, and the store carries the empty state file
+        # that a load with vectors would write (`vectors.json`)
+        mp.setattr(te.TextSQLite, "attach_vectors", te.TextMixin.attach_vectors)
+        for ds in ("nq", "cohere"):
+            for cfg in data.CONFIGS:
+                assert text_search_cli.cmd_load(argparse.Namespace(**dict(vars(a), dataset=ds, config=cfg))) == 0
+                with open(
+                    os.path.join(text_search_cli.store_of(work, ds, "sqlite", cfg), data.VECTORS_VERSION_FILE), "w"
+                ) as fh:
+                    fh.write("{}")
     return a, root, work, json.load(open(os.path.join(work, "params.json")))
 
 
@@ -239,8 +247,8 @@ def test_loader_reads_beir_files(study):
     qs = data.read_queries(os.path.join(root, "nq", data.QUERIES))
     qrels = data.read_qrels(os.path.join(root, "nq", data.QRELS))
     assert (
-        len(qs) == 12
-        and set(qrels) == {q for q, _ in qs}
+        len(qs) == 20  # 12 judged and 8 without a judgment (the queries that choose the search effort of T08)
+        and set(qrels) == {q for q, _ in qs if q.startswith("q")}
         and all(isinstance(v, int) for r in qrels.values() for v in r.values())
     )
     assert not os.path.exists(os.path.join(root, "cohere", data.QUERIES))  # an unscored dataset has a corpus only
@@ -654,7 +662,9 @@ def qualified(study, tmp_path, cls, key, eng):
     a, _, work, _ = study
     eng.open(text_search_cli.store_of(work, key, "sqlite", eng.config), str(tmp_path / ("q" + cls)), True)
     try:
-        return tc.qualify_class(eng, cls, ds_of(study, key), classify(eng))
+        return tc.qualify_class(
+            eng, cls, ds_of(study, key), classify(eng), text_search_cli.store_of(work, key, "sqlite", eng.config)
+        )
     finally:
         eng.close()
 
@@ -693,7 +703,7 @@ def test_an_adapter_without_a_form_cannot_express_it(study, tmp_path):
     f = qualified(study, tmp_path, "T04", "cohere", NoPhrase(cpus="0", mem_gb=1, config="aligned", dataset="cohere"))
     assert f["outcome"] == "cannot express" and "no phrase form" in f["error"] and f["tried"][0]["status"] == "error"
     f = qualified(study, tmp_path, "T08", "nq", NoVector(cpus="0", mem_gb=1, config="aligned", dataset="nq"))
-    assert f["outcome"] == "cannot express" and "no vector index" in f["error"]
+    assert f["outcome"] == "cannot express" and "no vector index" in f["error"], f
 
 
 def test_a_second_form_is_a_rewrite_and_a_wrong_form_is_wrong(study, tmp_path):
@@ -771,7 +781,7 @@ def eng_open(study, eng, tmp_path):
     a, _, work, _ = study
     eng.fresh = False
     eng.open(text_search_cli.store_of(work, "nq", "sqlite", "aligned"), str(tmp_path / "hy"), False)
-    tc.attach_vectors(eng, ds_of(study, "nq"))
+    tc.attach_vectors(eng, ds_of(study, "nq"), text_search_cli.store_of(work, "nq", "sqlite", "aligned"))
     return eng
 
 
@@ -1874,12 +1884,13 @@ def test_neo4j_is_a_served_class_flagged_stricter_and_builds_lucene_queries():
         and "'english'" in v._index_ddl()
         and "eventually_consistent`: false" in e._index_ddl()
     )
-    assert e.prepare_rows([("d1", 7, "T", "Hello, World")], "")[0] == {
+    r = e.prepare_rows([("d1", 7, "T", "Hello, World")], "")
+    assert r[0] == {
         "id": "d1",
         "share": 7,
         "contents": "T\nHello, World",
-        "tokens": "t hello world",
-    }
+    }  # no tokens before the clock: `ingest_rows` makes them
+    assert e.with_tokens(r)[0]["tokens"] == "t hello world" and v.with_tokens(r) is r
     assert v.prepare_rows([("d1", 7, "T", "x")], "")[0]["title"] == "T"
     assert (
         "docid: r.id, share: r.share, tokens: r.tokens" not in e._create()
@@ -1930,13 +1941,14 @@ def test_arangosearch_queries_are_one_aql_statement_per_class_with_k1_and_b_give
     assert b.q_or({"op": "or", "terms": ["a", "b"], "k": 5})["ids"] == ["d1"]
     q, bind = calls[-1]
     assert q == (
-        'FOR d IN docs_view SEARCH ANALYZER(d.tokens IN @terms, "aligned") LET s = BM25(d, 1.2, 0.75) SORT s DESC, d.docid LIMIT 5 RETURN d.docid'
+        'FOR d IN docs_view SEARCH ANALYZER(d.tokens IN @terms, "aligned") LET s = BM25(d, 1.2, 0.75) SORT s DESC LIMIT 5 RETURN d.docid'
     ) and bind == {"terms": ["a", "b"]}
     b.q_and({"op": "and", "terms": ["a", "b"], "k": 5, "filter": {"share_lt": 10}})
     q, bind = calls[-1]
     assert (
         "(d.tokens == @t0) AND (d.tokens == @t1)" in q
-        and " FILTER d.share < @share_lt LET s" in q
+        and " AND d.share < @share_lt LET s" in q
+        and "FILTER" not in q
         and bind == {"t0": "a", "t1": "b", "share_lt": 10}
     )
     b.q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 5})
@@ -1948,7 +1960,24 @@ def test_arangosearch_queries_are_one_aql_statement_per_class_with_k1_and_b_give
     v = te.TextArango(config="vendor")
     v.aql = lambda q, **bind: calls.append((q, bind)) or []
     v.q_and({"op": "and", "terms": ["a"], "k": 5})
-    assert "(d.title == @t0 OR d.text == @t0)" in calls[-1][0] and '"text_en"' in calls[-1][0]
+    assert (
+        '(d.title IN TOKENS(@t0, "text_en") OR d.text IN TOKENS(@t0, "text_en"))' in calls[-1][0]
+        and "ANALYZER(" in calls[-1][0]
+    )
+    v.q_or({"op": "or", "terms": ["history", "nations"], "k": 5})
+    assert (
+        'd.title IN FLATTEN(TOKENS(@terms, "text_en")) OR d.text IN FLATTEN(TOKENS(@terms, "text_en"))' in calls[-1][0]
+    )
+    v.q_prefix({"op": "prefix", "terms": ["nat"], "k": 5})
+    assert (
+        "STARTS_WITH(d.title, @t0)" in calls[-1][0] and "TOKENS" not in calls[-1][0]
+    )  # a prefix is the lower-case prefix itself, never stemmed
+    v.q_filtered({"op": "or", "terms": ["a"], "k": 5, "filter": {"share_lt": 10}})
+    assert '"text_en") AND d.share < @share_lt LET s' in calls[-1][0] and "FILTER" not in calls[-1][0]
+    assert te.TextArango(
+        config="vendor"
+    )._create_view  # the range is a numeric search condition: `share` is linked in the view
+    assert "SORT s DESC, " not in calls[-1][0]
     assert b.q_or({"op": "or", "terms": [], "k": 5}) == {"ids": [], "total": None}
 
 
@@ -2207,3 +2236,126 @@ def test_durability_under_the_limit_gives_the_normal_output(tmp_path, capfd, mon
     assert text_search_cli.cmd_durability(a) == 0
     assert "durability ran" in capfd.readouterr().out
     assert not [f for f in os.listdir(tmp_path) if f.startswith("check_over_cap")]
+
+
+# ---------------------------------------------------------------- mmdbbench#881: sorting, empty vendor answers, tokens in the clock, the vector side of T08
+
+
+def test_every_text_query_sorts_by_score_only():
+    """An id tie-break turns off the engine's top-k (it sorts every match): no text query of any engine orders by anything but the score (#881)."""
+    src = "".join(
+        open(os.path.join(os.path.dirname(__file__), "text_search_lane", f)).read()
+        for f in (
+            "text_search_engines.py",
+            "text_search_engine_humemdb.py",
+            "text_search_engine_mongodb_text.py",
+            "text_search_engine_mongodb_search.py",
+        )
+    )
+    for bad in (
+        "ORDER BY $score DESC, id",
+        "SORT s DESC, d.docid LIMIT {int(k)} RETURN d.docid",
+        "ORDER BY score DESC, docid LIMIT",
+        "RETURN node.id AS id ORDER BY score DESC, id LIMIT",
+        "ORDER BY score DESC, id LIMIT {int(k)}",
+        'sort=[{"_score": "desc"}, {"id": "asc"}]',
+        "ts_rank(tsv, {q}) DESC, id",
+        '("id", 1)])',
+    ):
+        assert bad not in src, bad
+
+
+def test_a_vendor_answer_that_is_empty_although_the_aligned_total_is_above_zero_fails(study):
+    eng = te.TextSQLite(cpus="0", mem_gb=1, config="vendor", dataset="nq")
+    b = {"op": "or", "terms": ["history"], "k": 10}
+    exp = [{"total": 5, "ids": None, "sha256": ""}]
+    eng.count_hits = lambda bb: 5
+    ok, note, extra = tc.check_sets(eng, "T02", "vendor", [b], [{"ids": [], "total": None}], exp, 0)
+    assert not ok and "no id returned" in note and extra["count_agreement"] == 1.0
+    ok, _, _ = tc.check_sets(eng, "T02", "vendor", [b], [{"ids": ["d2", "d1"], "total": None}], exp, 0)
+    assert ok  # any order among equal scores
+    stop = {"op": "or", "terms": ["the", "of"], "k": 10}
+    assert data.only_stop_words(stop["terms"]) and not data.only_stop_words(["the", "history"])
+    ok, _, _ = tc.check_sets(eng, "T02", "vendor", [stop], [{"ids": [], "total": None}], exp, 0)
+    assert ok  # a query of stop words only may be empty
+    zero = [{"total": 0, "ids": None, "sha256": ""}]
+    eng.count_hits = lambda bb: 0
+    assert tc.check_sets(eng, "T02", "vendor", [b], [{"ids": [], "total": None}], zero, 0)[0]
+
+
+def test_tokens_are_made_inside_the_load_not_before_it():
+    for cls in (te.TextArcadeDB, te.TextNeo4j, te.TextArango):
+        e = cls(config="aligned") if cls is not te.TextArcadeDB else cls(config="aligned")
+        rows = e.prepare_rows([("d1", 7, "T", "Hello, World")], "")
+        assert all("tokens" not in r for r in rows), cls
+        assert e.with_tokens(rows)[0]["tokens"] == "t hello world"
+
+
+def test_a_store_without_vectors_is_not_run_and_a_calibrated_breadth_is_restored(tmp_path):
+    import numpy as np
+
+    class E(te.TextSQLite):
+        VECTOR_TARGET = 0.95
+
+        def reopen_vectors(self):
+            pass
+
+        def vector_top(self, qvec, k):
+            return []
+
+    e = E(cpus="0", mem_gb=1, config="aligned", dataset="nq")
+    ids, m = ["a", "b"], np.zeros((2, 3), dtype="float32")
+    with pytest.raises(data.VectorsMissing):
+        e.adopt_vectors(ids, m, str(tmp_path))
+    e.breadth, e.vector_recall, e.vector_outcome, e.vector_tried = 24, 0.96, "reached", [(10, 0.5), (24, 0.96)]
+    e.save_vector_state(str(tmp_path), 12.5)
+    f = E(cpus="0", mem_gb=1, config="aligned", dataset="nq")
+    f.adopt_vectors(ids, m, str(tmp_path))
+    assert f.breadth == 24 and f.vector_recall == 0.96 and f._vec_dim == 3 and f.ef_of(60, 100) == 240
+    assert f.run_stats()["vector_search"] == "approximate, calibrated" and f.run_stats()["vector_build_s"] == 12.5
+    assert (
+        E(cpus="0", mem_gb=1, config="aligned", dataset="nq").ef_of(60, 600) == 600
+    )  # no breadth chosen: the engine's own default
+
+
+def test_the_load_builds_the_vectors_into_the_store_and_writes_their_state(study, tmp_path, monkeypatch):
+    a0, root, work0, params = study
+    work = str(tmp_path / "work")
+    shutil.copytree(work0, work)
+
+    def fake_attach(self, ids, matrix):
+        json.dump(
+            {"rows": len(ids), "numpy": hasattr(matrix, "shape"), "fresh": self.fresh},
+            open(str(tmp_path / "seen.json"), "w"),
+        )  # the load runs in a child process
+
+    monkeypatch.setattr(te.TextSQLite, "attach_vectors", fake_attach)
+    a = argparse.Namespace(**dict(vars(a0), work=work, dataset="nq", config="aligned", vectors=True))
+    store = text_search_cli.store_of(
+        work, "nq", "sqlite", "aligned", True
+    )  # the hybrid store: apart from the NQ store of T02
+    assert store != text_search_cli.store_of(work, "nq", "sqlite", "aligned")
+    assert text_search_cli.cmd_load(a) == 0
+    info = json.load(open(os.path.join(store, "load.json")))
+    assert json.load(open(tmp_path / "seen.json")) == {
+        "rows": 200,
+        "numpy": True,
+        "fresh": True,
+    }  # numpy, and inside the load: never in a timed cell
+    assert info["vector_rows"] == 200 and info["vector_build_s"] >= 0 and "load_s" in info
+    assert os.path.exists(os.path.join(store, data.VECTORS_VERSION_FILE))
+    assert info["vector_breadth"] is None or info["vector_recall"] is not None
+
+
+def test_the_calibration_queries_are_never_timed_bindings():
+    import numpy as np
+
+    class E(te.TextMixin):
+        VECTOR_CALIBRATION_QUERIES = 3
+
+    e = E.__new__(E)
+    e.qvecs = np.arange(10, dtype=np.float32).reshape(10, 1)
+    e.exclude_rows = {0, 1, 4}
+    got = e.calibration_queries()
+    assert [int(g[0]) for g in got] == [2, 3, 5] and e.calibration_rows == [2, 3, 5]
+    assert not set(e.calibration_rows) & e.exclude_rows

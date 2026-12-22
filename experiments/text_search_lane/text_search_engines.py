@@ -90,6 +90,14 @@ class TextMixin:
     FORMS = {}
     SCAN_CELLS = set()
     STUB = False
+
+    def with_tokens(self, rows):
+        """The tokens of the aligned rewrite (`data.tokenize` of `contents`, joined by spaces), made here, inside the load clock, for every engine whose aligned configuration
+        stores them (the others tokenize inside their own engine). Rows of another configuration pass unchanged."""
+        if self.config != "aligned":
+            return rows
+        return [{**r, "tokens": " ".join(data.tokenize(r["contents"]))} for r in rows]
+
     ANALYZER = {}
     fresh = False
     DESIGN_ROW = (
@@ -135,6 +143,16 @@ class TextMixin:
             "analyzer": self.ANALYZER.get(self.config, {}).get("analyzer"),
             "bm25": self.ANALYZER.get(self.config, {}).get("bm25"),
         }
+        if getattr(self, "vector_build_s", None) is not None or self.breadth is not None:
+            out.update(
+                {
+                    "vector_breadth": self.breadth,
+                    "vector_recall_calibration": self.vector_recall,
+                    "vector_target": self.VECTOR_TARGET,
+                    "vector_search": "approximate, calibrated" if self.VECTOR_TARGET else "exact scan",
+                    "vector_build_s": getattr(self, "vector_build_s", None),
+                }
+            )
         out.update(self.durability_fields())
         flag = self.class_flag()
         if flag:
@@ -144,9 +162,111 @@ class TextMixin:
     def index_plan(self):
         return [self.ANALYZER[self.config]["index"]]
 
+    # the vector side of T08 (design 3.7). The vectors and their index are built into the store by the load step (`attach_vectors`, once, numpy matrix, never in a timed cell); the
+    # search effort of an approximate index is chosen there too, once per store, on the first query vectors and never in a timed cell (`calibrate_vectors`), and written to the
+    # store (`vectors.json`); a cell only adopts the store (`adopt_vectors`). Engines that scan (SQLite `vec1`, HumemDB) have no target: their answer is exact.
+    VECTOR_TARGET = None
+    VECTOR_K = 10
+    VECTOR_CALIBRATION_QUERIES = 100
+    breadth = None
+    vector_recall = vector_outcome = None
+    vector_tried = ()
+    _vec_dim = None
+    VECTOR_STATE = ("breadth", "nlists", "nprobe", "vector_recall", "vector_outcome", "vector_tried", "vector_build_s")
+
     def attach_vectors(self, ids, matrix):
-        """Give the engine the document vectors of the hybrid class. An adapter that has a vector index overrides this and `vector_top`."""
+        """Give the engine the document vectors of the hybrid class. An adapter that has a vector index overrides this and `vector_top`; it is called by the load step."""
         self.vec_ids, self.vec_matrix = ids, matrix
+
+    def ef_of(self, k, default):
+        """The candidates of an approximate search of k results: the calibrated breadth (a rung of the vector lane's fixed ladder, ten candidates per rung), never fewer than k; the
+        engine's own default before a breadth is chosen."""
+        return max(int(k), 10 * int(self.breadth)) if self.breadth else default
+
+    def exact_top(self, qs, k):
+        """The exact top-k document ids by cosine over the corpus matrix, for each row of `qs` (numpy, float32, outside the clock); ties by document id."""
+        import numpy as np
+
+        m = np.asarray(self.vec_matrix, dtype=np.float32)
+        m = m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-12)
+        q = np.asarray(qs, dtype=np.float32)
+        q = q / np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-12)
+        k = min(k, len(self.vec_ids))
+        rank = np.argsort(np.argsort(np.asarray(self.vec_ids)))
+        out = []
+        for i in range(
+            0, len(q), 8
+        ):  # blocks of eight queries: the score matrix of a large corpus stays at a few hundred MB
+            for row in q[i : i + 8] @ m.T:
+                out.append([self.vec_ids[j] for j in np.lexsort((rank, -row))[:k]])
+        return out
+
+    def calibration_queries(self):
+        """The query vectors that choose the search effort: the first `VECTOR_CALIBRATION_QUERIES` rows that are not a timed binding (`exclude_rows`, the rows of the T08 bindings),
+        asserted disjoint from them. The timed queries never choose the effort they are timed at."""
+        skip = set(getattr(self, "exclude_rows", ()) or ())
+        rows = [r for r in range(len(self.qvecs)) if r not in skip][: self.VECTOR_CALIBRATION_QUERIES]
+        assert not skip & set(rows), "a calibration query is among the timed bindings"
+        assert rows, "no query vector is left to choose the search effort on"
+        self.calibration_rows = rows
+        return [self.qvecs[r] for r in rows]
+
+    def calibrate_vectors(self):
+        """The smallest breadth of the vector lane's fixed ladder whose recall@10 on the first query vectors reaches `VECTOR_TARGET` (0.95), against the exact top 10, for an engine that
+        searches an approximate index. Untimed, once per store, at the load. An engine that scans has no target and keeps no breadth."""
+        if self.VECTOR_TARGET is None:
+            return
+        import vector_lane.scoring as vs
+
+        qs = self.calibration_queries()
+        kk = min(self.VECTOR_K, len(self.vec_ids))
+        want = self.exact_top(qs, kk)
+
+        def measure(b):
+            self.breadth = b
+            hit = sum(len(set(self.vector_top(q, kk)) & set(w)) for q, w in zip(qs, want))
+            return hit / (kk * len(qs))
+
+        pt = vs.select_operating_point(measure, vs.LADDER, self.VECTOR_TARGET)
+        self.breadth, self.vector_recall, self.vector_tried = pt["breadth"], pt["recall"], pt["tried"]
+        self.vector_outcome = pt["outcome"]
+        if self.vector_outcome == "not reached":
+            raise RuntimeError(
+                f"no breadth of the ladder reached recall {self.VECTOR_TARGET}: best {self.vector_recall} at {self.breadth}; the store has no usable vector index"
+            )
+
+    def save_vector_state(self, store, build_s):
+        self.vector_build_s = build_s
+        state = {k: getattr(self, k, None) for k in self.VECTOR_STATE}
+        state["vector_target"] = self.VECTOR_TARGET
+        state["vector_tried"] = [list(t) for t in (self.vector_tried or ())]
+        tmp = os.path.join(store, data.VECTORS_VERSION_FILE + ".tmp")
+        with open(tmp, "w") as fh:
+            json.dump(state, fh, indent=1)
+        os.replace(tmp, os.path.join(store, data.VECTORS_VERSION_FILE))
+
+    def adopt_vectors(self, ids, matrix, store):
+        """A cell takes the store as the load built it: the vectors are in the engine already (nothing is written), the corpus matrix is kept for the check, and the breadth that the load
+        chose is restored from the store. A store loaded without vectors is `not run`."""
+        path = os.path.join(store, data.VECTORS_VERSION_FILE)
+        if not os.path.exists(path):
+            raise data.VectorsMissing(
+                "the store was loaded without the vectors of the hybrid class: load it again with the converted vector files in the data root"
+            )
+        for k, v in json.load(open(path)).items():
+            if k in self.VECTOR_STATE:
+                setattr(self, k, v)
+        self.vec_ids, self.vec_matrix = ids, matrix
+        self._vec_dim = int(matrix.shape[1])
+        self.reopen_vectors()
+
+    def has_vectors(self):
+        """Whether the adapter has a vector top-k at all (the class of an engine without one is `cannot express`; a store without built vectors is `not run`)."""
+        cls = type(self)
+        return cls.attach_vectors is not TextMixin.attach_vectors and cls.vector_top is not TextMixin.vector_top
+
+    def reopen_vectors(self):
+        """What an engine must do to its fresh connection before it searches a store whose vector index the load built (SQLite `vec1`: load the extension)."""
 
     def vector_top(self, qvec, k):
         raise NotImplementedError(
@@ -184,15 +304,51 @@ class TextMixin:
             "the adapter has no fusion feature of its own: the lane fuses in the client with reciprocal rank fusion"
         )
 
-    def load(self, data_dir, store):
-        """Load the dataset into `store` once, by the engine's documented bulk-load path, and return the load record (timings, state digest, settings read back)."""
+    def load(self, data_dir, store, vectors=None):
+        """Load the dataset into `store` once, by the engine's documented bulk-load path, and return the load record (timings, state digest, settings read back). `vectors` (the
+        dataset entry's `vectors`: absolute `corpus` and `queries` files of float32 rows, and `dim`) makes the vectors and their index part of the store: they are built after the
+        text side, under a limit of their own (the same figure, armed again), the search effort of an approximate index is chosen on the first query vectors (untimed) and the
+        state is written to the store. A cell never builds, loads or calibrates vectors."""
+        import table_core as core
+
         prep = data.prep_docs(os.path.join(data_dir, self.dataset, data.CORPUS))
         self.fresh = True
         self.open(None, store, True)
         try:
             rows = self.prepare_rows(prep, store)
+            # the limit of the load (3,600 s at the small size, from outside) covers the load itself, the bulk path with the engine's index build; the corpus reading, the
+            # state digest and the counts are the harness's own work and stay outside it, as the digest of a table lane does
+            cap = core.load_cap_s(data.DATASETS[self.dataset]["scale"], "small")
+            if cap:
+                core.arm_cap(cap)
             info = self.ingest_rows(rows, store)
+            core.exit_if_late()
+            core.disarm_cap()
             dig = self.digest()
+            vec_info = {}
+            if vectors and type(self).attach_vectors is not TextMixin.attach_vectors:
+                ids = [i for _, i, _, _ in data.iter_corpus(os.path.join(data_dir, self.dataset, data.CORPUS))]
+                matrix = data.read_f32(
+                    vectors["corpus"], vectors["dim"], np=True
+                )  # numpy: the lists of the old reader were 66 GB at this size
+                self.qvecs = data.read_f32(vectors["queries"], vectors["dim"], np=True)
+                self.exclude_rows = set(vectors.get("exclude_rows") or ())
+                self.vec_ids, self.vec_matrix = ids, matrix
+                if cap:
+                    core.arm_cap(cap)
+                tv = time.perf_counter()
+                self.attach_vectors(ids, matrix)
+                build_s = time.perf_counter() - tv
+                core.exit_if_late()
+                core.disarm_cap()
+                self.calibrate_vectors()
+                self.save_vector_state(store, build_s)
+                vec_info = {
+                    "vector_build_s": build_s,
+                    "vector_rows": len(ids),
+                    "vector_breadth": self.breadth,
+                    "vector_recall": self.vector_recall,
+                }
             self.finish_store()
             n = self.count()
             size = self.store_bytes()
@@ -211,6 +367,7 @@ class TextMixin:
             "digest_rows": dig["rows"],
             "config": self.config,
             "dataset": self.dataset,
+            **vec_info,
         }
 
     def state_digest(self):
@@ -419,6 +576,17 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
         self.cx.execute(f"INSERT INTO {v}(rowid, vector) SELECT rid, embedding FROM {k} JOIN docs ON docs.id = {k}.key")
         self.cx.execute(f"INSERT INTO {v}(cmd, arg) VALUES('rebuild', '{{index:\"flat\", distance:\"cos\"}}')")
         self._vec_dim = dim
+
+    def reopen_vectors(self):
+        """A cell's fresh connection to the store: the `vec1` extension is loaded into it (the tables the load built are searched through it)."""
+        from vector_lane import vec1_ext
+
+        so = vec1_ext.ensure(
+            os.environ.get("MMDB_VEC1_DIR") or os.path.join(os.path.expanduser("~"), ".cache", "mmdbbench")
+        )
+        self.cx.enable_load_extension(True)
+        self.cx.load_extension(so)
+        self.cx.enable_load_extension(False)
 
     def vector_top(self, qvec, k):
         import array
@@ -686,7 +854,7 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
         where, params = self._where(b)
         q = f"to_tsquery('{self.regconfig}', %s)"
         rows = self.cx.execute(
-            f"SELECT id FROM docs WHERE {where} ORDER BY ts_rank(tsv, {q}) DESC, id LIMIT %s",
+            f"SELECT id FROM docs WHERE {where} ORDER BY ts_rank(tsv, {q}) DESC LIMIT %s",
             (*params, self._tsq(b), k),
         ).fetchall()
         return {"ids": [r[0] for r in rows], "total": None}
@@ -1065,7 +1233,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
             index=ES_INDEX,
             query=self._query(b),
             size=k,
-            sort=[{"_score": "desc"}, {"id": "asc"}],
+            sort=[{"_score": "desc"}],
             source=False,
             docvalue_fields=["id"],
             track_total_hits=bool(total),
@@ -1158,7 +1326,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
                 "field": "vec",
                 "query_vector": [float(x) for x in qvec],
                 "k": k,
-                "num_candidates": min(10000, max(100, 10 * k)),
+                "num_candidates": min(10000, self.ef_of(k, max(100, 10 * k))),
             },
             size=k,
             source=False,
@@ -1402,7 +1570,7 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
             return {"ids": [], "total": None}
         sql, vars_ = self._where(b)
         rows = self._q(
-            f"SELECT docid, search::score(0) AS score FROM docs WHERE {sql} ORDER BY score DESC, docid LIMIT {int(k)}",
+            f"SELECT docid, search::score(0) AS score FROM docs WHERE {sql} ORDER BY score DESC LIMIT {int(k)}",
             vars_,
         )
         return {"ids": [r["docid"] for r in rows], "total": None}
@@ -1482,7 +1650,7 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
 
     def vector_top(self, qvec, k):
         rows = self._q(
-            f"SELECT docid, vector::distance::knn() AS d FROM docs WHERE vec <|{int(k)},{max(self.EF, 10 * int(k))}|> $q ORDER BY d, docid",
+            f"SELECT docid, vector::distance::knn() AS d FROM docs WHERE vec <|{int(k)},{self.ef_of(k, max(self.EF, 10 * int(k)))}|> $q ORDER BY d, docid",
             {"q": [float(x) for x in qvec]},
         )
         return [r["docid"] for r in rows]
@@ -1619,8 +1787,7 @@ class ArcadeTextSql:
                     "id": i,
                     "share": share,
                     "contents": data.flat_text(t, x),
-                    "tokens": " ".join(data.tokenize(data.flat_text(t, x))),
-                }
+                }  # the tokens are made by `ingest_rows`, inside the load clock
                 for i, share, t, x in prep
             ]
         return [{"id": i, "share": share, "title": t, "text": x} for i, share, t, x in prep]
@@ -1650,7 +1817,7 @@ class ArcadeTextSql:
         if not b["terms"]:
             return {"ids": [], "total": None}
         sql, params = self._where(b)
-        rows = self._rows(f"SELECT id FROM docs WHERE {sql} ORDER BY $score DESC, id LIMIT {int(k)}", *params)
+        rows = self._rows(f"SELECT id FROM docs WHERE {sql} ORDER BY $score DESC LIMIT {int(k)}", *params)
         return {"ids": [r["id"] for r in rows], "total": None}
 
     def q_term(self, b):
@@ -1826,7 +1993,7 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
     def ingest_rows(self, rows, run_dir):
         t0 = time.perf_counter()
         for i in range(0, len(rows), BULK_BATCH):
-            self.db.insert_many("docs", rows[i : i + BULK_BATCH], parallel=True)
+            self.db.insert_many("docs", self.with_tokens(rows[i : i + BULK_BATCH]), parallel=True)
         t1 = time.perf_counter()
         self._create_indexes()
         t2 = time.perf_counter()
@@ -1899,7 +2066,7 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
             "docs[vec]",
             conv(q) if conv else q,
             int(k),
-            max(100, 10 * int(k)),
+            self.ef_of(k, max(100, 10 * int(k))),
         ).to_list()
         return [r["id"] for r in rows]
 
@@ -2057,6 +2224,8 @@ class TextNeo4j(TextMixin, tl.Engine):
 
     # load -------------------------------------------------------------
     def prepare_rows(self, prep, run_dir):
+        if self.config == "aligned":  # the tokens are made by `ingest_rows`, inside the load clock
+            return [{"id": i, "share": share, "contents": data.flat_text(t, x)} for i, share, t, x in prep]
         return [self._doc(dict(id=i, share=share, title=t, text=x)) for i, share, t, x in prep]
 
     def _doc(self, d):
@@ -2072,7 +2241,7 @@ class TextNeo4j(TextMixin, tl.Engine):
     def ingest_rows(self, rows, run_dir):
         t0 = time.perf_counter()
         for i in range(0, len(rows), 1000):
-            self._run(self._create(), rows=rows[i : i + 1000])
+            self._run(self._create(), rows=self.with_tokens(rows[i : i + 1000]))
         t1 = time.perf_counter()
         self._run(self._index_ddl())
         self._run("CALL db.awaitIndexes(3600)")
@@ -2145,9 +2314,7 @@ class TextNeo4j(TextMixin, tl.Engine):
         else:
             call, params = self._call(b, k)
             where = ""
-        rows = self._run(
-            f"{call}{where} RETURN node.docid AS id, score ORDER BY score DESC, id LIMIT {int(k)}", **params
-        )
+        rows = self._run(f"{call}{where} RETURN node.docid AS id, score ORDER BY score DESC LIMIT {int(k)}", **params)
         return {"ids": [r["id"] for r in rows], "total": None}
 
     def q_term(self, b):
@@ -2215,7 +2382,7 @@ class TextNeo4j(TextMixin, tl.Engine):
         rows = self._run(
             "CYPHER 25 MATCH (d:Doc) SEARCH d IN (VECTOR INDEX hv FOR $q LIMIT $ef) SCORE AS score RETURN d.docid AS id ORDER BY score DESC, id LIMIT $k",
             q=[float(x) for x in qvec],
-            ef=max(int(k), self.EF),
+            ef=self.ef_of(k, max(int(k), self.EF)),
             k=int(k),
         )
         return [r["id"] for r in rows]
@@ -2262,7 +2429,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
     https://docs.arango.ai/arangodb/3.12/aql/functions/arangosearch/#bm25). Aligned: the documented analyzers of the pinned version either keep ICU word segmentation (a decimal point or an underscore does not split
     a token) or break on one fixed delimiter, so the configuration is a named rewrite: the document carries the published `contents` and a second attribute `tokens`, the lane's own tokens
     (`data.tokenize`) joined by spaces, made in the client at load and at every insert, and the view indexes `tokens` with a `delimiter` analyzer on a space (features `frequency`, `norm`, `position`).
-    Vendor: the built-in `text_en` analyzer (English stemming and stop words) on `title` and `text`, both linked in the view. The view is created after the load and the first query waits for it
+    Vendor: the built-in `text_en` analyzer (English stemming, no stop words in 3.12) on `title` and `text`, both linked in the view. The view is created after the load and the first query waits for it
     (`OPTIONS {waitForSync: true}`, inside the clock of the index build); a later write is searchable after the view's commit interval (1 s, the default), which T09 measures, and `settle` waits with the same
     option outside the clock. The load is `POST /_api/import` through `import_bulk`, 5,000 documents per call. T08: ArangoSearch has no vector operator, so the vector side is the engine's vector
     index (FAISS IVF, cosine; the server is started with `--vector-index true`, the opt-in of 3.12) on a stored `vec` attribute, searched with the AQL function `APPROX_NEAR_COSINE` at its smallest
@@ -2284,8 +2451,16 @@ class TextArango(TextMixin, tar.ArangoEngine):
     VECTOR_TARGET = 0.95  # the recall@10 of the design for every engine (3.7, #239)
     VECTOR_CALIBRATION_QUERIES = 100  # the first query vectors of the dataset, a fixed slice
     VECTOR_K = 10
-    nprobe = nlists = None
-    vector_recall = None
+    nlists = None
+
+    @property
+    def nprobe(self):
+        return self.breadth  # ArangoDB's breadth is `nProbe`, a rung of the ladder cut at `nLists`
+
+    @nprobe.setter
+    def nprobe(self, v):
+        self.breadth = v
+
     DOC = "https://docs.arango.ai/arangodb/3.12/index-and-search/arangosearch/"
     ANALYZER = {
         "aligned": {
@@ -2296,7 +2471,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
             "index": "arangosearch view over docs, link fields {tokens: {analyzers: [aligned]}}, commitIntervalMsec 1000 (the default)",
         },
         "vendor": {
-            "analyzer": "the built-in `text_en` analyzer (English stemming and stop words) on `title` and `text`",
+            "analyzer": 'the built-in `text_en` analyzer (English stemming, no stop words in 3.12: `TOKENS("the", "text_en")` returns `the`) on `title` and `text`; every search word goes through `TOKENS(@t, "text_en")` as in the documentation (`doc.text IN TOKENS("foo", "text_en")`), a prefix is the lower-case prefix itself (as FTS5, Lucene and Elasticsearch match a prefix against stemmed terms) and a phrase is analyzed by `PHRASE` itself',
             "bm25": "`BM25(d, 1.2, 0.75)` in every query, set explicitly (the engine's own defaults)",
             "fields": "two indexed attributes `title` and `text`, linked in one view",
             "index": "arangosearch view over docs, link fields {title: {analyzers: [text_en]}, text: {analyzers: [text_en]}}, commitIntervalMsec 1000 (the default)",
@@ -2344,6 +2519,9 @@ class TextArango(TextMixin, tar.ArangoEngine):
 
     def _create_view(self):
         links = {f: {"analyzers": [self.analyzer]} for f in self.fields}
+        links[
+            "share"
+        ] = {}  # the range of T06 is a numeric search condition of the view (`SEARCH ... AND d.share < @x`), not a `FILTER` that reads each document
         self.db.create_arangosearch_view(self.VIEW, {"links": {"docs": {"includeAllFields": False, "fields": links}}})
 
     def open(self, store, run_dir, writable):
@@ -2428,6 +2606,8 @@ class TextArango(TextMixin, tar.ArangoEngine):
         return {"docid": i, "share": share, "title": t, "text": x}
 
     def prepare_rows(self, prep, run_dir):
+        if self.config == "aligned":  # the tokens are made by `ingest_rows`, inside the load clock
+            return [{"docid": i, "share": share, "contents": data.flat_text(t, x)} for i, share, t, x in prep]
         return [self._doc(i, share, t, x) for i, share, t, x in prep]
 
     def ingest_rows(self, rows, run_dir):
@@ -2437,7 +2617,9 @@ class TextArango(TextMixin, tar.ArangoEngine):
         t0 = time.perf_counter()
         for i in range(0, len(rows), self.BATCH):
             ac.imported(
-                col.import_bulk(rows[i : i + self.BATCH], halt_on_error=True, details=False, sync=self._sync()),
+                col.import_bulk(
+                    self.with_tokens(rows[i : i + self.BATCH]), halt_on_error=True, details=False, sync=self._sync()
+                ),
                 len(rows[i : i + self.BATCH]),
             )
         t1 = time.perf_counter()
@@ -2496,8 +2678,11 @@ class TextArango(TextMixin, tar.ArangoEngine):
 
     # queries ----------------------------------------------------------
     def _search(self, b):
-        """(SEARCH clause, bind variables, FILTER or empty) of a binding. The expression is inside ANALYZER(..., analyzer) so that every term goes through the same analyzer as the field."""
+        """(SEARCH clause, bind variables) of a binding. The expression is inside ANALYZER(..., analyzer) so that the field side is the analyzer's. Vendor: each search word goes through
+        `TOKENS(word, "text_en")` (the documented form, so a stemmed index term is found by the stemmed word); a prefix is the lower-case prefix itself, not stemmed (a cut word has no stem), as the other engines match
+        a prefix against stemmed terms; `PHRASE` analyzes its own parts. Aligned: the words are already the lane's tokens. The range of T06 is a condition of the same SEARCH (`share` is linked in the view)."""
         op, terms, fields = b["op"], b["terms"], self.fields
+        vendor = self.config != "aligned"
         bind = {}
         if op == "prefix":
             bind["t0"] = terms[0]
@@ -2509,22 +2694,27 @@ class TextArango(TextMixin, tar.ArangoEngine):
             parts = []
             for i, t in enumerate(terms):
                 bind[f"t{i}"] = t
-                parts.append("(" + " OR ".join(f"d.{f} == @t{i}" for f in fields) + ")")
+                rhs = f'TOKENS(@t{i}, "{self.analyzer}")' if vendor else f"@t{i}"
+                parts.append(
+                    "(" + " OR ".join(f"d.{f} IN {rhs}" if vendor else f"d.{f} == {rhs}" for f in fields) + ")"
+                )
             expr = " AND ".join(parts)
         else:
             bind["terms"] = list(terms)
-            expr = " OR ".join(f"d.{f} IN @terms" for f in fields)
-        flt = ""
+            rhs = f'FLATTEN(TOKENS(@terms, "{self.analyzer}"))' if vendor else "@terms"
+            expr = " OR ".join(f"d.{f} IN {rhs}" for f in fields)
+        search = f'ANALYZER({expr}, "{self.analyzer}")'
         if b.get("filter"):
-            flt, bind["share_lt"] = " FILTER d.share < @share_lt", b["filter"]["share_lt"]
-        return f'SEARCH ANALYZER({expr}, "{self.analyzer}")', bind, flt
+            search += " AND d.share < @share_lt"
+            bind["share_lt"] = b["filter"]["share_lt"]
+        return f"SEARCH {search}", bind
 
     def _top(self, b, k):
         if not b["terms"]:
             return {"ids": [], "total": None}
-        search, bind, flt = self._search(b)
+        search, bind = self._search(b)
         rows = self.aql(
-            f"FOR d IN {self.VIEW} {search}{flt} LET s = BM25(d, 1.2, 0.75) SORT s DESC, d.docid LIMIT {int(k)} RETURN d.docid",
+            f"FOR d IN {self.VIEW} {search} LET s = BM25(d, 1.2, 0.75) SORT s DESC LIMIT {int(k)} RETURN d.docid",
             **bind,
         )
         return {"ids": rows, "total": None}
@@ -2542,14 +2732,14 @@ class TextArango(TextMixin, tar.ArangoEngine):
     def count_hits(self, b):
         if not b["terms"]:
             return 0
-        search, bind, flt = self._search(b)
-        return int(self.aql(f"FOR d IN {self.VIEW} {search}{flt} COLLECT WITH COUNT INTO n RETURN n", **bind)[0])
+        search, bind = self._search(b)
+        return int(self.aql(f"FOR d IN {self.VIEW} {search} COLLECT WITH COUNT INTO n RETURN n", **bind)[0])
 
     def match_all(self, b):
         if not b["terms"]:
             return []
-        search, bind, flt = self._search(b)
-        return self.aql(f"FOR d IN {self.VIEW} {search}{flt} RETURN d.docid", **bind)
+        search, bind = self._search(b)
+        return self.aql(f"FOR d IN {self.VIEW} {search} RETURN d.docid", **bind)
 
     # writes -----------------------------------------------------------
     def insert_batch(self, docs):
@@ -2586,6 +2776,8 @@ class TextArango(TextMixin, tar.ArangoEngine):
         if not idx or idx[0].get("training_state") != "ready":
             raise RuntimeError(f"the vector index is not ready: {idx}")
         self._vec_dim = dim
+
+    def calibrate_vectors(self):
         self.calibrate_nprobe()
 
     @staticmethod
@@ -2595,31 +2787,11 @@ class TextArango(TextMixin, tar.ArangoEngine):
 
         return [b for b in vs.LADDER if b < nlists] + [nlists]
 
-    def exact_top(self, qs, k):
-        """The exact top-k document ids by cosine over the corpus matrix of the cell, for each row of `qs` (numpy, float32, outside the clock)."""
-        import numpy as np
-
-        m = np.asarray(self.vec_matrix, dtype=np.float32)
-        m = m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-12)
-        q = np.asarray(qs, dtype=np.float32)
-        q = q / np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-12)
-        k = min(k, len(self.vec_ids))
-        rank = np.argsort(
-            np.argsort(np.asarray(self.vec_ids))
-        )  # the document-id order, the tie-break of the exact scan
-        out = []
-        for i in range(
-            0, len(q), 8
-        ):  # blocks of eight queries: the score matrix of a large corpus stays at a few hundred MB
-            for row in q[i : i + 8] @ m.T:
-                out.append([self.vec_ids[j] for j in np.lexsort((rank, -row))[:k]])
-        return out
-
     def calibrate_nprobe(self):
         """The smallest `nProbe` of the fixed ladder whose recall@10 on the first query vectors reaches the target, against the exact top 10 (`select_operating_point` of the vector lane)."""
         import vector_lane.scoring as vs
 
-        qs = list(self.qvecs[: self.VECTOR_CALIBRATION_QUERIES])
+        qs = self.calibration_queries()
         kk = min(self.VECTOR_K, len(self.vec_ids))  # a corpus of fewer than ten documents has fewer neighbours to find
         want = self.exact_top(qs, kk)
 
@@ -2665,6 +2837,12 @@ class TextArango(TextMixin, tar.ArangoEngine):
         if "text_en" not in names:
             raise RuntimeError(f"the built-in text_en analyzer is not listed: {names}")
         return "db.create_analyzer(name, type, properties, features) with types such as text, delimiter, norm, stem, ngram and pipeline, named per link field in the view"
+
+
+# The engines that search an approximate vector index are set, at the load, to the smallest breadth of the vector lane's ladder that reaches a recall@10 of 0.95 (ArangoDB's rule, #239);
+# the engines that scan (SQLite `vec1`, HumemDB) answer exactly and keep no target.
+for _cls in (TextElasticsearch, TextSurreal, TextArcadeDB, TextNeo4j):
+    _cls.VECTOR_TARGET = 0.95
 
 
 class StubEngine(tl.Engine):

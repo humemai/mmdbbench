@@ -52,6 +52,7 @@ ALIGNED_ANALYZER = {
 
 class TextMongoSearch(mt.TextMongoText):
     name = "mongodb_search"
+    VECTOR_TARGET = 0.95  # `$vectorSearch` is approximate: set at the load to a recall@10 of 0.95 (`te.TextMixin.calibrate_vectors`)
     klass = "served"
     DESIGN_ROW = "mongodb"
     IMAGE = msc.IMAGE
@@ -292,7 +293,7 @@ class TextMongoSearch(mt.TextMongoText):
                         "index": VINDEX,
                         "path": "vec",
                         "queryVector": [float(x) for x in qvec],
-                        "numCandidates": min(10000, max(k, self.EF_FACTOR * k)),
+                        "numCandidates": min(10000, self.ef_of(k, max(k, self.EF_FACTOR * k))),
                         "limit": k,
                     }
                 },

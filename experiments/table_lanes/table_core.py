@@ -168,6 +168,7 @@ def disarm_cap():
     sl = child_slot()
     if sl is not None:
         sl.disarm(getattr(_child, "index", 0))
+    _child.deadline = None  # a disarmed step has no deadline for `exit_if_late`
 
 
 def exit_if_late():

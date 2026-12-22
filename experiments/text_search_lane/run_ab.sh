@@ -35,6 +35,7 @@ case "$OUT" in
              for d in ${DATASETS//,/ }; do
                for c in ${CONFIGS//,/ }; do
                  cli load "${COMMON[@]}" --backend "$b" --dataset "$d" --config "$c"
+                 if [ "$d" = nq ]; then cli load "${COMMON[@]}" --backend "$b" --dataset "$d" --config "$c" --vectors; fi  # the hybrid store (T08), apart from the NQ store: its own limit and its own outcome
                done
              done
            done ;;

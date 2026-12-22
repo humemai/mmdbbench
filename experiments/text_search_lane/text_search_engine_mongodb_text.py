@@ -170,8 +170,7 @@ class TextMongoText(te.TextMixin, tl.Engine):
                     "id": i,
                     "share": share,
                     "contents": data.flat_text(t, x),
-                    "tokens": " ".join(data.tokenize(data.flat_text(t, x))),
-                }
+                }  # the tokens are made by `ingest_rows`, inside the load clock
                 for i, share, t, x in prep
             ]
         return [{"_id": i, "id": i, "share": share, "title": t, "text": x} for i, share, t, x in prep]
@@ -182,17 +181,18 @@ class TextMongoText(te.TextMixin, tl.Engine):
 
     def ingest_rows(self, rows, run_dir):
         path = os.path.join(run_dir, "docs.ndjson")
+        t0 = time.perf_counter()  # the clock covers the tokens and the file that `mongoimport` reads
         with open(path, "w") as fh:
-            for r in rows:
-                fh.write(json.dumps(r, separators=(",", ":")) + "\n")
-        t0 = time.perf_counter()
+            for i in range(0, len(rows), 5000):
+                for r in self.with_tokens(rows[i : i + 5000]):
+                    fh.write(json.dumps(r, separators=(",", ":")) + "\n")
         mb.import_files(self.cname, DBNAME, {COLL: path}, self.cpus, False)
         t1 = time.perf_counter()
         self._create_index()
         t2 = time.perf_counter()
         os.remove(path)
         return {
-            "path": "`mongoimport` of the pinned image (NDJSON, one insertion worker per core, at most 8), then `createIndex` of the text index",
+            "path": "the lane tokens and the NDJSON file inside the clock, `mongoimport` of the pinned image (one insertion worker per core, at most 8), then `createIndex` of the text index",
             "load_s": t1 - t0,
             "index_build_s": t2 - t1,
             "load_durability": {
@@ -242,7 +242,7 @@ class TextMongoText(te.TextMixin, tl.Engine):
             return {"ids": [], "total": None}
         cur = (
             self.coll.find(self._filter(b), {"_id": 0, "id": 1, "s": {"$meta": "textScore"}})
-            .sort([("s", {"$meta": "textScore"}), ("id", 1)])
+            .sort([("s", {"$meta": "textScore"})])
             .limit(int(k))
         )
         return {"ids": [d["id"] for d in cur], "total": None}

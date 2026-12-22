@@ -542,3 +542,13 @@ def test_the_databases_that_are_no_longer_run_have_no_job():
             assert not set(arms) & {"sqlite_vec", "duckdb_vss", "redis", "mongodb", "ladybugdb"}, j
     assert next(j for j in jobs if j["lane"] == "table" and j["name"] == "reference")["backends"] == "sqlite,duckdb"
     assert next(j for j in jobs if j["lane"] == "vector" and j["name"] == "reference")["backends"] == "sqlite_vec1"
+
+
+def test_the_text_search_job_builds_the_hybrid_store_before_it_qualifies():
+    """T08 has a store of its own, built by `load --vectors` (#881): without that step every engine's T08 is `not run` in this job."""
+    steps = ci.engine_steps("text_search", "sqlite")
+    for cfg in ("aligned", "vendor"):
+        args = ["--config", cfg, "--dataset", "nq"]
+        order = [steps.index(s) for s in (("load", args), ("load", [*args, "--vectors"]), ("qualify", args))]
+        assert order == sorted(order)
+        assert ("load", ["--config", cfg, "--dataset", "cohere", "--vectors"]) not in steps

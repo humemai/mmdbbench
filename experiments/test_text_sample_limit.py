@@ -95,6 +95,11 @@ def sampled(tmp_path_factory):
     assert text_search_cli.cmd_prepare(a) == 0
     for cfg in data.CONFIGS:
         assert text_search_cli.cmd_load(argparse.Namespace(**dict(vars(a), config=cfg))) == 0
+        # the test-only adapter of T08 (`VecSQLite`) scans the matrix itself: the store only needs the state file that a load with vectors writes
+        with open(
+            os.path.join(text_search_cli.store_of(work, "nq", "sqlite", cfg), data.VECTORS_VERSION_FILE), "w"
+        ) as fh:
+            fh.write("{}")
     params = json.load(open(os.path.join(work, "params.json")))
     yield a, root, work, params
     mp.undo()

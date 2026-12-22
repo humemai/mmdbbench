@@ -177,7 +177,10 @@ def build(name: str) -> dict:
         if has_rows(slug):
             body.append(f"Data: {over.get('data', lane['data'])}. Queries: {over.get('queries', lane['queries'])}.")
         ids = run["lane_tables"].get(slug, [])
-        if has_rows(slug):
+        # a run built by run_payload.py lays its lane out itself: overview, size and cost, then the collapsed tables
+        if has_rows(slug) and slug in payload.get("lane_blocks", {}):
+            body.extend(payload["lane_blocks"][slug])
+        elif has_rows(slug):
             for tid in ids:
                 if tid in pending and not tables.get(tid, {}).get("entries"):
                     body.append({"type": "notRun", "text": f"{pending[tid]} (Table: {tid}.)"})

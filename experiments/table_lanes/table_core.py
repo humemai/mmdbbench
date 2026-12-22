@@ -485,6 +485,21 @@ def without_over_cap_loads(work, rows):
     return [r for r in rows if (r.get("backend"), None) not in bad and (r.get("backend"), r.get("scale")) not in bad]
 
 
+def load_records(work):
+    """{store folder under `work/store`: the figures of its `load.json`} for the verdict: the load with its index build (`build_s`), the index part (`index_s`) and the
+    disk after it (`store_bytes`), as the lane's load recorded them. One load per store, not a repeated run; a load that passed its limit has no record."""
+    import glob
+
+    out, root = {}, os.path.join(work, "store")
+    for path in sorted(glob.glob(os.path.join(root, "**", "load.json"), recursive=True)):
+        with open(path, encoding="utf-8") as f:
+            rec = json.load(f)
+        out[os.path.relpath(os.path.dirname(path), root)] = {
+            k: rec.get(k) for k in ("build_s", "index_s", "store_bytes")
+        }
+    return out
+
+
 def over_cap_notes(work):
     """(records, markdown) of the loads of this work folder that passed their limit, for the analysis output."""
     import glob

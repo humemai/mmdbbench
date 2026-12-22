@@ -444,6 +444,7 @@ def cmd_analyze(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     sched = read_json(p(a.work, "schedule.json")) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
     v = analyze.verdicts(rows, sched.get("classes"), sched)
+    v["loads"] = core.load_records(a.work)
     v["loads_over_cap"], over_cap_md = core.over_cap_notes(
         a.work
     )  # an engine whose load passed its limit shows as over cap, not as missing

@@ -62,7 +62,8 @@ def problems(model: dict, run: dict) -> list[str]:
     out += [f"paragraph appears {n} times: {p[:70]!r}" for p, n in paragraphs.items() if n > 1]
     tables = {t["id"] for t in model["dataset"]["tables"]}
     for section in model["sections"]:
-        for block in section["body"]:
+        nested = [b for d in section["body"] if isinstance(d, dict) and d.get("type") == "details" for b in d["body"]]
+        for block in section["body"] + nested:
             if isinstance(block, dict) and block.get("type") == "benchmarkTable" and block["tableId"] not in tables:
                 out.append(f"section {section['id']} names table {block['tableId']}, which the payload lacks")
     if not run.get("solo"):

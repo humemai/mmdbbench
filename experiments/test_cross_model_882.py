@@ -2,6 +2,7 @@
 of SurrealDB, the write round trips and the registration text. No docker: texts are read from the classes, the CM02 rule runs on a fake engine."""
 
 import inspect
+import json
 import os
 import sys
 
@@ -183,3 +184,17 @@ def test_a_failed_open_closes_the_engine():
     with pytest.raises(RuntimeError):
         cross_model_cli.open_or_close(E(), "store", "run", False)
     assert E.closed
+
+
+def test_the_plan_queues_the_strict_check_cell(tmp_path):
+    """The pass has no solo step, so a check cell the schedule left out had no run and no verdict entry (#254)."""
+    work, root = tmp_path / "work", tmp_path / "data"
+    work.mkdir()
+    root.mkdir()
+    (root / "inputs.json").write_text(json.dumps({"profile": "small"}))
+    forms = {w: {"method": "m", "outcome": "answered"} for w in [*cc.READS, *cc.WRITES, cc.CHECK_OP]}
+    (work / "forms_humemdb.json").write_text(json.dumps(forms))
+    argv = ["plan", "--work", str(work), "--data-root", str(root), "--backends", "humemdb", "--peak-fallback-gb", "24"]
+    cross_model_cli.main(argv)
+    needed = json.loads((work / "schedule.json").read_text())["needed"]
+    assert [c for c in needed if c.endswith("@strict") and c.startswith("humemdb/")]

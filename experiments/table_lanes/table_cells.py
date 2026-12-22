@@ -564,15 +564,18 @@ def _sample(items, n=READBACK_SAMPLE):
     return [items[round(i * step)] for i in range(n)]
 
 
+def _same_row(got, want):
+    """Whether a row of `SELECT *` is the row of the data, on the columns of the data (ArcadeDB's `*` adds its link properties after them)."""
+    return core.rows_equal([list(got)[: len(want)]], [list(want)])[0]
+
+
 def read_back_orders(eng, rows):
     """(ok, note): each row of `rows` (text values of a `orders.tbl.u*` line) is read back by its key and equals the input. Taken after the clock."""
     ph = eng.ph
     bad = []
     for x in _sample(rows):
         got = eng.fetch(f"SELECT * FROM orders WHERE o_orderkey = {ph}", (int(x[0]),))
-        if (
-            len(got) != 1 or not core.rows_equal([list(got[0])[: len(x)]], [list(x)])[0]
-        ):  # ArcadeDB's `*` adds its link properties
+        if len(got) != 1 or not _same_row(got[0], x):
             bad.append(int(x[0]))
     return not bad, (f"{len(bad)} inserted orders read back differ from the input, first {bad[0]}" if bad else "")
 
@@ -635,15 +638,13 @@ def run_oltp(eng, cell, ws, row):
     warm, timed = ws[w]
 
     expected_rows = ws.get("point_read_rows")  # key -> the row of `orders.tbl`, drawn with the work set
+    read_rows = []  # (key, rows) of every point read
 
     def op(x):
         if w == "point_read":
             r = eng.fetch(f"SELECT * FROM orders WHERE o_orderkey = {ph}", (x,))
-            if len(r) != 1:
-                return False
-            if expected_rows is None:
-                return True  # a work set from before the reference rows: the count of rows only, said in the note below
-            return core.rows_equal([list(r[0])], [expected_rows[str(x)]])[0]
+            read_rows.append((x, r))  # compared after the clock: a comparison here would be timed with the read
+            return len(r) == 1
         if w == "insert":
             eng.exec(eng.insert_sql("orders"), eng.adapt_row("orders", x))
         elif w == "update":
@@ -672,7 +673,11 @@ def run_oltp(eng, cell, ws, row):
 
     if w == "point_read":
         ok = all_ok
-        if expected_rows is None:
+        if expected_rows is not None:
+            bad = [x for x, r in read_rows if len(r) != 1 or not _same_row(r[0], expected_rows[str(x)])]
+            ok = ok and not bad
+            note = f"{len(bad)} rows read differ from the data, first {bad[0]}" if bad else ""
+        else:
             note = "one row came back for each key; the rows were not compared (the work set has no reference rows)"
     elif w == "insert":
         ok = after["orders"] == before["orders"] + n and after["okey_sum"] == before["okey_sum"] + sum(

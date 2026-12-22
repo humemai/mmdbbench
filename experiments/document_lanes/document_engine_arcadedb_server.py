@@ -94,11 +94,10 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
         transaction); the embedded class's `begin`, `command`, `commit` would be three requests (humemai/mmdbbench#880)."""
         return self.db.command("sql", sql, *p).to_list()
 
-    def prep_d03(self, docs):
-        """The batch as one `sqlscript` request, `BEGIN; INSERT INTO Work CONTENT {...}; ... COMMIT;`, the form of this class's own load, built before the clock."""
-        return ("BEGIN;\n" + "\n".join(f"INSERT INTO Work CONTENT {json.dumps(d)};" for d in docs) + "\nCOMMIT;",)
-
-    def d03(self, script):
+    def d03(self, docs):
+        """The batch as one `sqlscript` request, `BEGIN; INSERT INTO Work CONTENT {...}; ... COMMIT;`, the form of this class's own load. The JSON text of the documents is made here, inside the clock,
+        as the clients of the other engines encode inside their call."""
+        script = "BEGIN;\n" + "\n".join(f"INSERT INTO Work CONTENT {json.dumps(d)};" for d in docs) + "\nCOMMIT;"
         self.db.command("sqlscript", script)
 
     def open(self, store, run_dir, writable):

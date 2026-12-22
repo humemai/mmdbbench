@@ -117,29 +117,17 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
         r = self.cx.execute("SELECT doc FROM works WHERE id = ?", (key,)).fetchone()
         return json.loads(r[0]) if r else None
 
-    # the JSON text of a document, and the patch values, are made before the clock (`prepare`)
-    def prep_d02(self, doc):
-        return doc["id"], json.dumps(doc)
-
-    def prep_d03(self, docs):
-        return ([(d["id"], json.dumps(d)) for d in docs],)
-
-    def prep_d04b(self, key, i, value):
-        return key, i, "true" if value else "false"
-
-    def prep_d05(self, key, keyword):
-        return key, json.dumps(keyword)
-
+    # the JSON text of a document or of a value is made inside the form (the clock), as the clients of the other engines encode inside their call; `prepare` only reshapes the pattern
     def prep_d13(self, prefix):
         return (prefix + "*",)
 
-    def d02(self, key, text):
-        self.cx.execute("INSERT INTO works VALUES (?, ?)", (key, text))
+    def d02(self, doc):
+        self.cx.execute("INSERT INTO works VALUES (?, ?)", (doc["id"], json.dumps(doc)))
 
-    def d03(self, rows):
+    def d03(self, docs):
         self.cx.execute("BEGIN")
         try:
-            self.cx.executemany("INSERT INTO works VALUES (?, ?)", rows)
+            self.cx.executemany("INSERT INTO works VALUES (?, ?)", [(d["id"], json.dumps(d)) for d in docs])
             self.cx.execute("COMMIT")
         except Exception:
             self.cx.execute("ROLLBACK")
@@ -206,16 +194,16 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
             (status, cbc, key),
         )
 
-    def d04b(self, key, i, flag):
+    def d04b(self, key, i, value):
         self.cx.execute(
             f"UPDATE works SET doc = json_set(doc, '$.authorships[{int(i)}].is_corresponding', json(?)) WHERE id = ?",
-            (flag, key),
+            ("true" if value else "false", key),
         )
 
-    def d05(self, key, keyword_json):
+    def d05(self, key, keyword):
         self.cx.execute(
             f"UPDATE works SET doc = json_set(json_insert(doc, '$.keywords[#]', json(?)), '$.cited_by_count', {self.j('$.cited_by_count')} + 1) WHERE id = ?",
-            (keyword_json, key),
+            (json.dumps(keyword), key),
         )
 
     def d06(self, key, cbc, t):
@@ -321,37 +309,16 @@ class DocPostgres(DocBase, tl.PostgresEngine):
         r = self.cx.execute("SELECT doc FROM works WHERE id = %s", (key,)).fetchone()
         return r[0] if r else None
 
-    # the JSON texts of the documents and of the patch values are made before the clock (`prepare`)
-    def prep_d02(self, doc):
-        return doc["id"], json.dumps(doc)
-
-    def prep_d03(self, docs):
-        return ([(d["id"], json.dumps(d)) for d in docs],)
-
-    def prep_d04a(self, key, status, cbc):
-        return key, json.dumps(status), json.dumps(cbc)
-
-    def prep_d04b(self, key, i, value):
-        return key, i, json.dumps(value)
-
-    def prep_d05(self, key, keyword):
-        return key, json.dumps([keyword])
-
-    def prep_d06(self, key, cbc, t):
-        return key, cbc, t, json.dumps({"cited_by_count": cbc, "type": t})
-
-    def prep_d11(self, t):
-        return (json.dumps([{"id": t}]),)
-
+    # the JSON texts are made inside the forms (the clock); `prepare` only reshapes the pattern
     def prep_d13(self, prefix):
         return (prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%",)
 
-    def d02(self, key, text):
-        self.cx.execute("INSERT INTO works VALUES (%s, %s::jsonb)", (key, text))
+    def d02(self, doc):
+        self.cx.execute("INSERT INTO works VALUES (%s, %s::jsonb)", (doc["id"], json.dumps(doc)))
 
-    def d03(self, rows):
+    def d03(self, docs):
         with self.cx.transaction(), self.cx.cursor() as cur:
-            cur.executemany("INSERT INTO works VALUES (%s, %s::jsonb)", rows)
+            cur.executemany("INSERT INTO works VALUES (%s, %s::jsonb)", [(d["id"], json.dumps(d)) for d in docs])
 
     def d08(self, t, y):
         return [
@@ -379,11 +346,12 @@ class DocPostgres(DocBase, tl.PostgresEngine):
             ).fetchall()
         ]
 
-    def d11(self, containment):
+    def d11(self, topic_id):
         return [
             r[0]
             for r in self.cx.execute(
-                "SELECT id FROM works WHERE doc->'topics' @> %s::jsonb ORDER BY id LIMIT 100", (containment,)
+                "SELECT id FROM works WHERE doc->'topics' @> %s::jsonb ORDER BY id LIMIT 100",
+                (json.dumps([{"id": topic_id}]),),
             ).fetchall()
         ]
 
@@ -403,30 +371,30 @@ class DocPostgres(DocBase, tl.PostgresEngine):
             ).fetchall()
         ]
 
-    def d04a(self, key, status_json, cbc_json):
+    def d04a(self, key, status, cbc):
         self.cx.execute(
             "UPDATE works SET doc = jsonb_set(jsonb_set(doc, '{open_access,oa_status}', %s::jsonb), '{cited_by_count}', %s::jsonb) WHERE id = %s",
-            (status_json, cbc_json, key),
+            (json.dumps(status), json.dumps(cbc), key),
         )
 
-    def d04b(self, key, i, value_json):
+    def d04b(self, key, i, value):
         self.cx.execute(
             f"UPDATE works SET doc = jsonb_set(doc, '{{authorships,{int(i)},is_corresponding}}', %s::jsonb) WHERE id = %s",
-            (value_json, key),
+            (json.dumps(value), key),
         )
 
-    def d05(self, key, keywords_json):
+    def d05(self, key, keyword):
         self.cx.execute(
             "UPDATE works SET doc = jsonb_set(jsonb_set(doc, '{keywords}', (doc->'keywords') || %s::jsonb), '{cited_by_count}', to_jsonb(((doc->>'cited_by_count')::bigint) + 1)) "
             "WHERE id = %s",
-            (keywords_json, key),
+            (json.dumps([keyword]), key),
         )
 
-    def d06(self, key, cbc, t, patch_json):
+    def d06(self, key, cbc, t):
         self.cx.execute(
             "INSERT INTO works VALUES (%s, jsonb_build_object('id', %s::text, 'cited_by_count', %s::bigint, 'type', %s::text)) "
             "ON CONFLICT (id) DO UPDATE SET doc = works.doc || %s::jsonb",
-            (key, key, cbc, t, patch_json),
+            (key, key, cbc, t, json.dumps({"cited_by_count": cbc, "type": t})),
         )
 
     def d07a(self, y, t, c):

@@ -26,11 +26,12 @@ class DocBase:
     def load_files(self, root):
         return data.files_of(root, "load")
 
-    # Inputs are converted before the clock and answers are normalised after it, for every engine (humemai/mmdbbench#880). `prepare(wl, args)` turns the logical arguments of one operation
-    # (document_cells.ARGS) into what the engine's call takes (a JSON text, a copy of the document, a record id, an escaped pattern): the cell does it for every operation before the first
-    # timed one, and the timed part is the call of the form on the prepared arguments. `normalize(wl, answer)` turns the engine's reply into the lane's comparable value (a record id into its key,
-    # the client's null into None) after the clock has stopped. Only the decoding of the reply (a JSON text parsed, a row read) stays inside the form. A workload with no `prep_<wl>`
-    # method takes its arguments as they are; the forms of one workload (a rewrite included) share the prepared arguments.
+    # Inputs are converted before the clock and answers are normalised after it, for every engine (humemai/mmdbbench#880). `prepare(wl, args)` reshapes the logical arguments of one operation
+    # (document_cells.ARGS) as the harness needs them (a copy of the document, a record id, a `_key`, an escaped pattern, the nulls kept): the cell does it for every operation before the first
+    # timed one, and the timed part is the call of the form on the prepared arguments. The rule is symmetric with the reads: encoding a document or a value into the text or wire form the
+    # database takes (a JSON text, a script, BSON, CBOR) stays INSIDE the form for every engine, as the reply decoding does, so no engine gets that work free. `normalize(wl, answer)` turns the
+    # engine's reply into the lane's comparable value (a record id into its key, the client's null into None) after the clock has stopped. A workload with no `prep_<wl>` method takes its
+    # arguments as they are; the forms of one workload (a rewrite included) share the prepared arguments.
     def prepare(self, wl, args):
         fn = getattr(self, "prep_" + wl.lower(), None)
         return tuple(fn(*args)) if fn else tuple(args)

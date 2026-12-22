@@ -508,3 +508,102 @@ def test_the_arangodb_engine_file_imports_first_without_a_cycle():
         text=True,
     )
     assert out.returncode == 0, out.stderr[-600:]
+
+
+def _texts(x):
+    """Every str inside a prepared argument, however nested."""
+    if isinstance(x, str):
+        yield x
+    elif isinstance(x, dict):
+        for k, v in x.items():
+            yield from _texts(k)
+            yield from _texts(v)
+    elif isinstance(x, (list, tuple)):
+        for v in x:
+            yield from _texts(v)
+
+
+def test_prepared_arguments_hold_no_encoded_document_for_any_engine_class(monkeypatch):
+    """Encoding a document or a value into the text or wire form the database takes stays inside the clock for every engine: `prepare` hands over Python values."""
+    import json
+
+    import document_engine_arangodb as dar
+    import document_engine_arcadedb_server as das
+    import document_engine_humemdb as dh
+    import document_engine_mongodb as dm
+    import document_engine_surrealdb as dsu
+
+    import types
+
+    fake = types.ModuleType("surrealdb")
+    fake.RecordID = lambda table, key: (table, key)  # the client library is not installed in the hermetic suite
+    monkeypatch.setitem(sys.modules, "surrealdb", fake)
+    classes = [
+        de.DocSQLite,
+        de.DocPostgres,
+        de.DocArcade,
+        das.DocArcadeServer,
+        dh.DocHumemDB,
+        dm.DocMongoDB,
+        dar.DocArango,
+        dsu.DocSurreal,
+        dsu.DocSurrealEmbedded,
+    ]
+    doc = {"id": "https://openalex.org/W5", "type": "book", "topics": [{"id": "T1"}], "cited_by_count": 3}
+    calls = {
+        "D02": ({**doc},),
+        "D03": ([{**doc}, {**doc, "id": "https://openalex.org/W6"}],),
+        "D04a": ("https://openalex.org/W5", "gold", 3),
+        "D04b": ("https://openalex.org/W5", 0, True),
+        "D05": ("https://openalex.org/W5", "kw"),
+        "D06": ("https://openalex.org/W5", 3, "book"),
+        "D11": ("T1",),
+    }
+    for klass in classes:
+        e = klass(cpus="0", mem_gb=1)
+        for wl, args in calls.items():
+            for t in _texts(e.prepare(wl, args)):
+                try:
+                    parsed = json.loads(t)
+                except ValueError:
+                    continue
+                assert not isinstance(parsed, (dict, list)), (klass.__name__, wl, t[:80])
+                assert "INSERT INTO" not in t, (klass.__name__, wl, t[:80])
+        assert ("D02" in calls) and e.prepare("D02", ({**doc},)) is not None
+
+
+def test_no_comparison_runs_while_the_point_read_clock_runs(monkeypatch):
+    ws = {"point_read": ([], [1, 2]), "point_read_rows": {"1": list(ORDER_1), "2": list(ORDER_2)}}
+    eng = _Orders(
+        {1: (1, 7, "O", 100.5, "1995-01-01", "p", "c", 0, "x"), 2: (2, 8, "F", 200.25, "1995-02-02", "p", "c", 0, "y")}
+    )
+    active = []
+    real_cm = cells.capped_op
+
+    import contextlib
+
+    @contextlib.contextmanager
+    def watched(*a, **k):
+        active.append(1)
+        try:
+            with real_cm(*a, **k) as box:
+                yield box
+        finally:
+            active.pop()
+
+    def guarded(*a, **k):
+        assert not active, "a row was compared while an operation was being timed"
+        return real_rows_equal(*a, **k)
+
+    real_rows_equal = core.rows_equal
+    monkeypatch.setattr(cells, "capped_op", watched)
+    monkeypatch.setattr(core, "rows_equal", guarded)
+    assert cells.run_oltp(eng, {"workload": "point_read"}, ws, {})["answer_ok"] is True
+
+
+def test_a_row_with_extra_trailing_columns_passes_the_point_read():
+    ws = {"point_read": ([], [1]), "point_read_rows": {"1": list(ORDER_1)}}
+    eng = _Orders({1: (1, 7, "O", 100.5, "1995-01-01", "p", "c", 0, "x", "<link>", "orders")})  # ArcadeDB's `*`
+    assert cells.run_oltp(eng, {"workload": "point_read"}, ws, {})["answer_ok"] is True
+    short = _Orders({1: (1, 7, "O")})
+    assert cells.run_oltp(short, {"workload": "point_read"}, ws, {})["answer_ok"] is False

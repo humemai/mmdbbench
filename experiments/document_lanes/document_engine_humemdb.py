@@ -11,6 +11,7 @@ class is touched, and nothing is done that a user of the published package could
 Only a tagged release from PyPI runs (E3 of the preregistration draft): the version is `humemdb_pin.VERSION`, one for every lane.
 """
 
+import json
 import os
 import sys
 import time
@@ -76,9 +77,9 @@ class DocHumemDB(de.DocSQLite, th.HumemDBEngine):
             "ingest_path": f"`executemany` INSERT in batches of {BATCH}, one transaction per call (no bulk loader in the library), the class `{self.durability}` set on the connection; storage: JSON text in a plain table `works(id, doc)` with expression indexes, as HumemDB documents it (not a built-in document type)",
         }
 
-    def d03(self, rows):
+    def d03(self, docs):
         with self.cx.transaction():  # commits when the block ends, rolls back when it raises
-            self.cx.executemany("INSERT INTO works VALUES (?, ?)", rows)
+            self.cx.executemany("INSERT INTO works VALUES (?, ?)", [(d["id"], json.dumps(d)) for d in docs])
 
     def cap_txn_rollback(self, doc):
         n = self.count()

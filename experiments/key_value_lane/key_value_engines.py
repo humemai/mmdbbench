@@ -466,6 +466,35 @@ def probe_client(url):
     return r
 
 
+PERSISTENCE_WAIT_S = 600
+
+
+def wait_persistence_idle(r, wait_s=PERSISTENCE_WAIT_S, sleep=time.sleep, clock=time.monotonic):
+    """Wait, untimed, until Redis has no append-only rewrite and no snapshot running and the last rewrite succeeded. Returns the seconds waited.
+
+    `CONFIG SET appendonly yes` starts a rewrite of the whole dataset in a forked child, and the stock `save` points may start a snapshot while the server is filled; the vendor's persistence page
+    says to wait for `aof_rewrite_in_progress` and `aof_rewrite_scheduled` to be 0 and to read `aof_last_bgrewrite_status` (a rewrite is not started while a snapshot runs, so it can be scheduled
+    behind one). A timed phase that begins before is measured against a child that copies the dataset on the cell's two CPUs (#879)."""
+    t0 = clock()
+    while True:
+        info = r.info("persistence")
+        busy = [
+            k
+            for k in ("aof_rewrite_in_progress", "aof_rewrite_scheduled", "rdb_bgsave_in_progress")
+            if int(info.get(k) or 0)
+        ]
+        if not busy:
+            break
+        if clock() - t0 > wait_s:
+            raise RuntimeError(f"redis: {', '.join(busy)} still set after {wait_s} s")
+        sleep(0.05)
+    if info.get("aof_last_bgrewrite_status", "ok") != "ok":
+        raise RuntimeError(
+            f"redis: the last append-only rewrite failed (aof_last_bgrewrite_status={info['aof_last_bgrewrite_status']})"
+        )
+    return clock() - t0
+
+
 class KVRedis(tl.Engine):
     """Redis as the one key-value engine of the roster. The server is the pinned image (`KV_REDIS_IMAGE`, by digest) in a container of its own, one per run, started at `load`
     and at `open` and removed at close, with the run's cpuset and memory and a private port, so two runs side by side never share a server. `KV_REDIS_URL` overrides this: it names
@@ -490,6 +519,7 @@ class KVRedis(tl.Engine):
     def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
         kd.init_engine(self, cpus, mem_gb, durability)
         self.client, self.spec, self.cname, self.url_ = None, None, None, None
+        self.persistence_wait_s = None
 
     @classmethod
     def unavailable_reason(cls):
@@ -603,6 +633,9 @@ class KVRedis(tl.Engine):
             want = kd.expectation(self.name, self.durability)
             self.client.config_set("appendonly", want["appendonly"])
             self.client.config_set("appendfsync", want["appendfsync"])
+            self.persistence_wait_s = wait_persistence_idle(
+                self.client
+            )  # untimed: the timed phase starts on an idle server (#879)
         except BaseException:
             self._stop()  # a failed start leaves no container behind (a server at KV_REDIS_URL is not ours: nothing is removed)
             raise
@@ -652,7 +685,15 @@ class KVRedis(tl.Engine):
         return KVMixin.durability_fields(self)
 
     def run_stats(self):
-        return {**self.durability_fields(), "ingest_path": self.INGEST_PATH}
+        out = {**self.durability_fields(), "ingest_path": self.INGEST_PATH}
+        if self.cname:  # the server's own memory, like every other served engine (the container of this run; a server at KV_REDIS_URL is not ours to read)
+            out.update(tl.PostgresEngine.run_stats(self))
+        out["redis_persistence_wait_s"] = self.persistence_wait_s
+        try:  # the snapshot points stay at the image's stock; the row says which they were
+            out["redis_save_points"] = self.client.config_get("save")["save"]
+        except Exception as e:  # noqa: BLE001
+            out["redis_save_points_error"] = f"{type(e).__name__}: {e}"[:120]
+        return out
 
     def is_syntax_error(self, exc):
         return False
@@ -800,8 +841,12 @@ class ArcadeSession:
     COLS = ", ".join(data.FIELDS)
     PAGE = 5000
 
+    def query(self, sql, params=None):
+        """A statement that only reads. The embedded engine runs it as `run` does; the server's session sends it to the server's read endpoint (`/api/v1/query`)."""
+        return self.run(sql, params)
+
     def read(self, key):
-        rows = self.run(f"SELECT {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} = :k", {"k": key})
+        rows = self.query(f"SELECT {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} = :k", {"k": key})
         return {f: rows[0][f] for f in data.FIELDS} if rows else None
 
     def update(self, key, fields):
@@ -818,7 +863,7 @@ class ArcadeSession:
         )
 
     def scan(self, start, n):
-        rows = self.run(
+        rows = self.query(
             f"SELECT {data.KEY_COLUMN}, {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} >= :s ORDER BY {data.KEY_COLUMN} LIMIT {int(n)}",
             {"s": start},
         )
@@ -832,7 +877,7 @@ class ArcadeSession:
     def all_rows(self):
         last = ""
         while True:
-            rows = self.run(
+            rows = self.query(
                 f"SELECT {data.KEY_COLUMN}, {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} > :k ORDER BY {data.KEY_COLUMN} LIMIT {self.PAGE}",
                 {"k": last},
             )
@@ -843,7 +888,7 @@ class ArcadeSession:
             last = rows[-1][data.KEY_COLUMN]
 
     def count(self):
-        return int(self.run(f"SELECT count(*) AS n FROM {data.TABLE}")[0]["n"])
+        return int(self.query(f"SELECT count(*) AS n FROM {data.TABLE}")[0]["n"])
 
     def close(self):
         pass
@@ -908,22 +953,30 @@ def arcade_server_session(url, db, user, password):
 
 
 class ArcadeServerSession(ArcadeSession):
-    """One client of the server: SQL over HTTP (`POST /api/v1/command/<db>`), named parameters, one command is one transaction."""
+    """One client of the server: SQL over HTTP, named parameters. A write is `POST /api/v1/command/<db>` (one command is one transaction); a read is `POST /api/v1/query/<db>`, the server's endpoint
+    for statements that do not change data (the time-series lane reads the same way, #879)."""
 
     def __init__(self, url, db, auth):
         import requests
 
         self.http, self.url = requests.Session(), f"{url}/api/v1/command/{db}"
+        self.query_url = f"{url}/api/v1/query/{db}"
         self.http.auth = auth
 
-    def run(self, sql, params=None, language="sql"):
+    def _post(self, url, sql, params, language):
         def once():
-            r = self.http.post(self.url, json={"language": language, "command": sql, "params": params or {}})
+            r = self.http.post(url, json={"language": language, "command": sql, "params": params or {}})
             if r.status_code >= 300:
                 raise RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
             return r.json().get("result", [])
 
         return retry_conflict(once)
+
+    def run(self, sql, params=None, language="sql"):
+        return self._post(self.url, sql, params, language)
+
+    def query(self, sql, params=None):
+        return self._post(self.query_url, sql, params, "sql")
 
     write = run
 
@@ -1260,7 +1313,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
 
     def settings(self):
         return {
-            "txWalFlush": arcade_wal_flush(self.cx.run("SELECT FROM schema:database")[0]["settings"]),
+            "txWalFlush": arcade_wal_flush(self.cx.query("SELECT FROM schema:database")[0]["settings"]),
             "heap_max_bytes_read_back": ab.heap_max_read_back(
                 self.cx.http.get(self.url_ + "/api/v1/server?mode=default").json()
             ),

@@ -361,3 +361,14 @@ The owner decided on 2026-12-21 how the two sizes are run. Work for the project 
 - A small figure is computed over all its valid runs, by the same rule as any cell (the geometric mean of each metric over its valid runs).
 
 Why: a large pass takes several times as long as a small one. Run apart, the two sizes would be measured on different days, and the comparison of one engine across sizes would include the host's state. Run together with the same n, the small cells would end in the first hours and the rest of the pass would be large cells only. Whole rounds of small cells keep the host full, keep both sizes beside each other throughout, and give every small cell the same n.
+
+## The engine classes of the lifecycle, key-value, and time series lanes (2026-12-22)
+
+An audit of the engine classes before the first pass on them ([#879](https://github.com/humemai/mmdbbench/issues/879)) found faults that would have made a number wrong or missing. The rules below are decided; the registrations of the three lanes carry the dated amendments.
+
+- Every served engine's client waits 330 seconds for one reply, above the 300 second query limit plus the grace. An operation that passes the query limit is `over cap`, never `error`.
+- A recovery or restart time contains only the database's own work: from the start of the database's own process (a served engine: the container's own start time, `State.StartedAt`), or of the open call when it runs inside the worker (an embedded engine), to the first answer. The harness's probes, compactions, and checksums are asked once, when the life is created. The Docker commands are a field of their own. A kill is dated by the container's own end time.
+- Every PostgreSQL-based class gets the vendor's memory rule: 25 percent shared buffers, 75 percent effective cache size.
+- Redis reports the server's memory like the other served engines, and the timed phase starts only when no append-only rewrite and no snapshot is running. Its `save` points stay at stock and are recorded.
+- TimescaleDB's first form is what TSBS generates for it; the common text is the second form.
+- The key-value lane records wall throughput next to the active-time figure, and its latency is service time in a closed loop.

@@ -82,10 +82,12 @@ def probe(eng, msg):
 def handle(eng, msg):
     cmd = msg["cmd"]
     if cmd == "open":
+        t_open = time.time()  # the database's own work starts here (epoch seconds): the engine's library is loaded and its JVM started inside `open`, the interpreter and the harness imports are before
         t = time.perf_counter()
         info = eng.open(create=msg.get("create", False))
         info.update(
             {
+                "t_open": t_open,
                 "open_s": time.perf_counter() - t,
                 "pid": os.getpid(),
                 "forms": eng.FORMS,
@@ -100,7 +102,12 @@ def handle(eng, msg):
         payload = eng.prepare(op)
         t = time.perf_counter()
         eng.apply(op, payload)
-        return {"ok": True, "no": op["n"], "s": time.perf_counter() - t}
+        return {
+            "ok": True,
+            "no": op["n"],
+            "s": time.perf_counter() - t,
+            "t_done": time.time(),
+        }  # `t_done`: when the engine answered (epoch seconds), to set against the end time of a killed container
     if cmd == "state":
         return {"ok": True, **state(eng)}
     if cmd == "answer":

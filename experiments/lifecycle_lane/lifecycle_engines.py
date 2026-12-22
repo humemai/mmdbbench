@@ -38,6 +38,8 @@ import arcadedb_build as ab  # noqa: E402
 import humemdb_pin  # noqa: E402
 import surreal_common  # noqa: E402
 
+CLIENT_WAIT_S = surreal_common.REPLY_TIMEOUT_S  # the one wait of every served engine's client for one reply (#879): longer than the 300 s query limit plus the grace of the cap handler, so that an operation past the limit is `over cap` (the harness decides it, `lifecycle_kill.timed_reply`), never a client error
+
 # ---------------------------------------------------------------- design 6.6: the durability settings of the engines of the lifecycle lane
 
 # engine, key, engine default (information, never timed), strict (the check cell's setting), note (verbatim from the table of 6.6; a test compares them with the
@@ -540,6 +542,22 @@ class LifeEngine:
     def expected_settings(self, durability=None):
         return {}
 
+    # The forms of maintenance (checkpoint, compaction, native check) are asked of the engine once, when the life is created. A probe is the harness's own work: run at a reopen it would sit
+    # inside the measured recovery and restart (#879). The worker that replaces a killed or stopped one reads what the first one learned from a file beside the data directory.
+    def forms_file(self):
+        return os.path.join(os.path.dirname(os.path.normpath(self.path)), f"lifelane_forms_{self.key}.json")
+
+    def save_forms(self, keys):
+        with open(self.forms_file() + ".new", "w", encoding="utf-8") as fh:
+            json.dump({"forms": {k: self.FORMS[k] for k in keys}, "formok": {k: self.formok.get(k) for k in keys}}, fh)
+        os.replace(self.forms_file() + ".new", self.forms_file())
+
+    def load_forms(self, keys):
+        with open(self.forms_file(), encoding="utf-8") as fh:
+            saved = json.load(fh)
+        for k in keys:
+            self.FORMS[k], self.formok[k] = saved["forms"][k], saved["formok"][k]
+
 
 class SQLiteLife(LifeEngine):
     name = "sqlite"
@@ -835,9 +853,15 @@ class PostgresLife(ServedLife):
 
     @classmethod
     def container(cls, durability, mem_gb):
+        if os.path.join(EXPERIMENTS, "table_lanes") not in sys.path:
+            sys.path.insert(0, os.path.join(EXPERIMENTS, "table_lanes"))
+        import table_engines as tl
+
         flags = []
         for k, v in cls.CLASS_SETTINGS[require_class(durability)].items():
             flags += ["-c", f"{k}={v}"]
+        if mem_gb:  # the rule of every PostgreSQL-based class (`PostgresEngine.memory_flags`): shared_buffers 25 and effective_cache_size 75 percent of the cell's memory (#879)
+            flags += tl.pg_memory_flags(mem_gb)
         return {
             "image": cls.IMAGE,
             "port": 5432,
@@ -899,8 +923,9 @@ class PostgresLife(ServedLife):
 
     def settings(self):
         return {
-            k: self.cx.execute(f"SHOW {k}").fetchone()[0] for k in ("synchronous_commit", "fsync", "wal_writer_delay")
-        }
+            k: self.cx.execute(f"SHOW {k}").fetchone()[0]
+            for k in ("synchronous_commit", "fsync", "wal_writer_delay", "shared_buffers", "effective_cache_size")
+        }  # the last two are the memory rule of the lane (read back, not part of the class)
 
     def apply(self, op, payload):
         k, cx = op["k"], self.cx
@@ -1149,7 +1174,9 @@ class RedisLife(ServedLife):
         import redis
 
         host, port = self.endpoint()
-        cx = redis.Redis(host=host, port=port, decode_responses=True, socket_connect_timeout=3)
+        cx = redis.Redis(
+            host=host, port=port, decode_responses=True, socket_connect_timeout=3, socket_timeout=CLIENT_WAIT_S
+        )
         cx.ping()  # a server that loads its append-only file answers with a LOADING error until it has replayed it
         return cx
 
@@ -1369,7 +1396,7 @@ class MongoLife(ServedLife):
                 raise RuntimeError("not primary yet")
         finally:
             cl.close()
-        cl = pymongo.MongoClient(uri, serverSelectionTimeoutMS=60000)
+        cl = pymongo.MongoClient(uri, serverSelectionTimeoutMS=60000, socketTimeoutMS=CLIENT_WAIT_S * 1000)
         cl.admin.command("ping")
         if cl.topology_description.logical_session_timeout_minutes is None:
             cl.close()
@@ -1567,16 +1594,16 @@ class _SurrealOps:
         return (d["id"].id, d["ver"], *(d[a] for a in self.ATTRS), None)
 
     def rows(self):
-        start = 0
+        """Every row in id order, a page at a time by record range (`cases:<last id>>..`: the next page starts at a key, as SurrealDB's own record ranges do). `START n` would read and skip
+        the first n rows again on every page, so the last pages of a million rows cost the most (#879)."""
+        lo = "cases:.."
         while True:
-            page = self.db.query(
-                f"SELECT {self.COLS} FROM cases ORDER BY id LIMIT {self.PAGE} START {start}"
-            ).execute()[-1]
+            page = self.db.query(f"SELECT {self.COLS} FROM {lo} LIMIT {self.PAGE}").execute()[-1]
             for d in page:
                 yield self._row(d)
             if len(page) < self.PAGE:
                 return
-            start += self.PAGE
+            lo = f"cases:{int(page[-1]['id'].id)}>.."
 
     def count(self):
         r = self.db.query("SELECT count() AS n FROM cases GROUP ALL").execute()[-1]
@@ -1605,9 +1632,12 @@ class _SurrealOps:
         n = self.count()
         counts = {}
         for ix, col in (("ix_court", "court_full_name"), ("ix_date", "date_filed")):
-            r = self.db.query(
-                f"SELECT count() AS n FROM cases WITH INDEX {ix} WHERE {col} != NONE GROUP ALL"
-            ).execute()[-1]
+            with surreal_common.verify_timeout(
+                self.db
+            ):  # the check is untimed and may take longer than one measured reply
+                r = self.db.query(
+                    f"SELECT count() AS n FROM cases WITH INDEX {ix} WHERE {col} != NONE GROUP ALL"
+                ).execute()[-1]
             counts[ix] = int(r[0]["n"]) if r else 0
         ok = all(c == n for c in counts.values())
         return {
@@ -1715,17 +1745,13 @@ class SurrealServedLife(_SurrealOps, ServedLife):
         return dict(cls.CLASS_SETTINGS[require_class(durability)])
 
     def _connect(self):
-        from surrealdb import Surreal
-
         host, port = self.endpoint()
-        c = Surreal(f"ws://{host}:{port}/rpc")
-        try:
-            c.signin({"username": "root", "password": "root"})
-            c.use(SURREAL_NS, SURREAL_DB)
-        except BaseException:
-            c.close()
-            raise
-        return c
+        return surreal_common.served_client(
+            url=f"ws://{host}:{port}/rpc",
+            ns=SURREAL_NS,
+            db=SURREAL_DB,
+            reply_timeout_s=CLIENT_WAIT_S,
+        )  # the same client as every other lane's server: one reconnect of a dropped socket, no keepalive (DECISIONS #91), the long reply wait (#726)
 
     def open(self, create=False):
         self.db = self.wait_connect(self._connect)
@@ -2021,6 +2047,10 @@ class Neo4jLife(_BoltOps, ServedLife):
     def _probes(self, create):
         """Each form of maintenance is asked of the pinned server: a checkpoint procedure, a compaction statement or procedure (listed by name), and the native check (`neo4j-admin database
         check`, which the manual says is an offline tool, run with `docker exec` against the running server)."""
+        if not create:  # asked once, at the creation of the life: a checkpoint at a reopen would sit inside the recovery time (#879)
+            self.load_forms(("checkpoint", "maintain"))
+            self.FORMS["integrity"], self.formok["integrity"] = "see the first open of the life", None
+            return
         self._probe(
             "checkpoint",
             lambda: self._q("CALL db.checkpoint()"),
@@ -2033,10 +2063,8 @@ class Neo4jLife(_BoltOps, ServedLife):
             ("compact", "defrag", "vacuum", "optimi"),
             NEO4J_DOCS,
         )
-        if create:
-            self._probe("integrity", self._native, "neo4j-admin database check, run in the container", NEO4J_DOCS)
-        else:
-            self.FORMS["integrity"], self.formok["integrity"] = "see the first open of the life", None
+        self._probe("integrity", self._native, "neo4j-admin database check, run in the container", NEO4J_DOCS)
+        self.save_forms(("checkpoint", "maintain", "integrity"))
 
     def _maintenance(self, k):
         if self.formok.get(k):
@@ -2144,7 +2172,7 @@ class ArangoLife(ServedLife):
         from arango import ArangoClient
 
         host, port = self.endpoint()
-        cl = ArangoClient(hosts=f"http://{host}:{port}", request_timeout=120)
+        cl = ArangoClient(hosts=f"http://{host}:{port}", request_timeout=CLIENT_WAIT_S)
         sysdb = cl.db("_system", username="root", password=ARANGO_PASSWORD, verify=True)
         sysdb.version()
         return cl, sysdb
@@ -2154,7 +2182,7 @@ class ArangoLife(ServedLife):
 
         host, port = self.endpoint()
         r = requests.request(
-            method, f"http://{host}:{port}{path}", params=params, auth=("root", ARANGO_PASSWORD), timeout=300
+            method, f"http://{host}:{port}{path}", params=params, auth=("root", ARANGO_PASSWORD), timeout=CLIENT_WAIT_S
         )
         r.raise_for_status()
         return r.json()
@@ -2187,17 +2215,21 @@ class ArangoLife(ServedLife):
         else:
             self.cases, self.ledger_c = self.db.collection("cases"), self.db.collection("ledger")
             self.cases.count()  # the first answer needs the log replayed
-        self._probe(
-            "checkpoint",
-            lambda: self._req("PUT", "/_admin/wal/flush", waitForSync="true", waitForCollector="true"),
-            "PUT /_admin/wal/flush (the write-ahead log synced and flushed)",
-        )
-        self._probe(
-            "maintain",
-            lambda: self.cases.compact(),
-            "compact of the collection (PUT /_api/collection/cases/compact: a RocksDB range compaction)",
-        )
-        self._probe_integrity()
+        if create:  # the probes run once, on the empty collection of the setup: a compaction and a checksum of the whole collection at a reopen would sit inside the recovery time (#879)
+            self._probe(
+                "checkpoint",
+                lambda: self._req("PUT", "/_admin/wal/flush", waitForSync="true", waitForCollector="true"),
+                "PUT /_admin/wal/flush (the write-ahead log synced and flushed)",
+            )
+            self._probe(
+                "maintain",
+                lambda: self.cases.compact(),
+                "compact of the collection (PUT /_api/collection/cases/compact: a RocksDB range compaction)",
+            )
+            self._probe_integrity()
+            self.save_forms(("checkpoint", "maintain", "integrity"))
+        else:
+            self.load_forms(("checkpoint", "maintain", "integrity"))
         return {
             "version": "arangodb " + self.sysdb.version() + " image " + self.IMAGE.split("@")[-1][:19],
             "settings": self.settings(),
@@ -2396,6 +2428,10 @@ class _ArcadeOps:
     def _after_open(self, create):
         if not create:
             self.sql("SELECT count(*) AS n FROM cases")  # the first answer needs the log replayed
+            self.load_forms(
+                ("checkpoint", "maintain", "integrity")
+            )  # asked once, at the creation of the life: a CHECKPOINT or a compaction at a reopen would sit inside the recovery time (#879)
+            return
         self._probe("checkpoint", lambda: self.sql("CHECKPOINT"), "CHECKPOINT")
         self._probe(
             "maintain",
@@ -2406,6 +2442,7 @@ class _ArcadeOps:
             "CHECK DATABASE (records, links and indexes of the whole database), then a scan of the document count against the distinct ids and the entries of each index",
             True,
         )  # the native check is the first half
+        self.save_forms(("checkpoint", "maintain", "integrity"))
 
     def settings(self):
         for e in self.sql("SELECT FROM schema:database")[0]["settings"]:
@@ -2545,7 +2582,7 @@ class ArcadeLife(_ArcadeOps, ServedLife):
             "world_writable": True,
         }  # the image runs as its own user
 
-    def _http(self, path, body=None, method=None, session=None, timeout=300):
+    def _http(self, path, body=None, method=None, session=None, timeout=CLIENT_WAIT_S):
         import base64
         import json
         import urllib.error
@@ -2786,7 +2823,7 @@ class QdrantLife(ServedLife):
         from qdrant_client import QdrantClient
 
         host, port = self.endpoint()
-        cl = QdrantClient(host=host, port=port, prefer_grpc=False, timeout=600, check_compatibility=False)
+        cl = QdrantClient(host=host, port=port, prefer_grpc=False, timeout=CLIENT_WAIT_S, check_compatibility=False)
         if self._exists:
             cl.get_collection("cases")  # a restart: the collections are loaded before the first answer
             cl.get_collection("ledger")

@@ -569,6 +569,21 @@ def check_store_image(store, expected):
     return meta
 
 
+def pg_memory_mb(mem_gb):
+    """The vendor's recommended proportions of a cell's memory budget: shared_buffers 25 percent, effective_cache_size 75 percent (MB each)."""
+    return int(mem_gb * 1024 * 0.25), int(mem_gb * 1024 * 0.75)
+
+
+def pg_size(mb):
+    return f"{mb // 1024}GB" if mb % 1024 == 0 else f"{mb}MB"
+
+
+def pg_memory_flags(mem_gb):
+    """The server flags that give a PostgreSQL-based server its memory from the cell's budget. One rule for every PostgreSQL-based class of every lane (the table engine, the lifecycle lane's container, ...)."""
+    sb, ec = pg_memory_mb(mem_gb)
+    return ("-c", f"shared_buffers={pg_size(sb)}", "-c", f"effective_cache_size={pg_size(ec)}")
+
+
 class PostgresEngine(Engine):
     name = "postgresql"
     DBNAME = DB
@@ -583,16 +598,14 @@ class PostgresEngine(Engine):
     }
 
     def memory_mb(self):
-        # the vendor's recommended proportions of this cell's budget: shared_buffers 25 percent, effective_cache_size 75 percent
-        return int(self.mem_gb * 1024 * 0.25), int(self.mem_gb * 1024 * 0.75)
+        return pg_memory_mb(self.mem_gb)
 
     @staticmethod
     def _pg_size(mb):
-        return f"{mb // 1024}GB" if mb % 1024 == 0 else f"{mb}MB"
+        return pg_size(mb)
 
     def memory_flags(self):
-        sb, ec = self.memory_mb()
-        return ("-c", f"shared_buffers={self._pg_size(sb)}", "-c", f"effective_cache_size={self._pg_size(ec)}")
+        return pg_memory_flags(self.mem_gb)
 
     def _start(self, volume, data_dir=None, flags=()):
         cname = f"tl-pg-{uuid.uuid4().hex[:10]}"

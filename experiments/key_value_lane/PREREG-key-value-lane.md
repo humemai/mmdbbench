@@ -194,3 +194,17 @@ What the page can no longer say: it has no figure for the 95/5 read-update and r
 What was read before: the 2026-12-18 amendments above, issue #788 (the time limit and the cost of the pass), and the cell counts of the planner.
 
 What stays: the trace, the six workloads and their mixes, the durability classes, the strict check cell, the integrity checks, the time limit, and the published 26.12 rows and their data files, which ran all six workloads at 1, 8 and 32 clients and keep their figures.
+
+## Amendment of 2026-12-22: Redis's memory and persistence wait, the ArcadeDB server's read endpoint, wall throughput, and what latency is (Refs #879; added before any timed run of the next pass)
+
+What changes, in plain words:
+
+- **Redis reports the server's memory** like the other served engines: the peak of its container, the out-of-memory flag, and the split. Before it, only the client's peak was recorded, and the memory limit of a timed run (1.2 times the calibration peak plus a margin) was set from the client alone, although the server holds the whole table and the copies of its forks. The Redis cells are calibrated again.
+- **Redis starts the timed phase on an idle server.** After `CONFIG SET appendonly yes` the server rewrites its whole dataset in a forked child, and its stock `save` points can start a snapshot while it is filled. `open` now waits, untimed, until no append-only rewrite and no snapshot is running, none is scheduled, and the last rewrite succeeded (`aof_last_bgrewrite_status` is `ok`), as the persistence page of Redis says to. The `save` points stay at the image's stock, and the row records them (`redis_save_points`) and the seconds waited (`redis_persistence_wait_s`).
+- **The ArcadeDB server reads through `/api/v1/query`.** Reads (the point read, the scan, the count and the check) go to the server's read endpoint, as in the time series lane; writes stay on `/api/v1/command`. Before it, reads went to `/api/v1/command`.
+- **Wall throughput.** `ops_per_s` stays as it was: the operations over the longest active time of a client, where payload building, the wait for an insert and the keeping of an answer are outside. With 8 clients on 2 CPUs the time a client waits for a CPU in those parts is outside too, so the figure can be above what the clock on the wall saw. Every run now also records `timed_wall_s` (from the first client's first timed operation to the last client's last) and `ops_per_s_wall`.
+- **Latency is service time in a closed loop.** Each client sends its next operation after the answer to the last, so `median_ms`, `p95_ms` and `p99_ms` are the time the engine took to answer and hold no queueing time. The throughput is what that many clients got through, not a rate the engine was offered. Every row says so in `latency_is`.
+
+Why: the audit of 2026-12-22 found each of these. No figure was published from this code.
+
+What stays: the trace, the workloads, the client counts, the classes, the check cell, the time limit, and every other engine.

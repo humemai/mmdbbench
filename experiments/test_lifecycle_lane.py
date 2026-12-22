@@ -778,6 +778,23 @@ def test_a_cell_inside_its_budget_is_untouched(study, lanes, monkeypatch):
     assert row["outcome"] == "answered" and "reached" not in row
 
 
+def test_the_untimed_checks_of_a_growth_do_not_use_up_the_budget_of_the_cell(study, lanes, monkeypatch):
+    """The read of the whole state after each step is untimed (#879): a cell whose checks take longer than its budget still finishes if its operations fit."""
+    with_budget(monkeypatch, 500)
+    real_mono, real_call, offset = time.monotonic, kill.WorkerProc.call, [0.0]
+    monkeypatch.setattr(time, "monotonic", lambda: real_mono() + offset[0])
+
+    def call(self, msg, timeout=kill.OP_TIMEOUT_S):
+        rep = real_call(self, msg, timeout)
+        if msg["cmd"] == "state":
+            offset[0] += 1000.0  # the check took 1,000 s
+        return rep
+
+    monkeypatch.setattr(kill.WorkerProc, "call", call)
+    row = run_cell(study, "sqlite", "growth", "strict")
+    assert row["outcome"] == "answered" and "reached" not in row and offset[0] >= 10000
+
+
 def test_the_budget_ends_a_growth_between_two_operations_with_the_steps_done(lanes):
     sched = data.generate(data.params_of("smoke"))
 

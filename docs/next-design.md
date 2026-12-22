@@ -603,7 +603,7 @@ The ratio 10 : 2 : 1 is a designed mix (evidence `designed`). No source gives a 
 | vector recall drift | recall@10 of the fixed query set after deletes and updates; a deleted id that returns is `wrong` |
 | clean restart (steps 5 and 10) | stop time; reopen time to the first answer from a verified cold page cache and from a warm one, as two columns; the answer equals the one before |
 | memory after restart | anonymous and file-backed memory after the first answer and at idle, against the value before the stop; JVM engines record heap used after a forced collection |
-| recovery after `kill -9` | time from the kill to the first answer, whether a manual step was needed, the count of lost acknowledged writes, torn count, and the invariants below |
+| recovery after `kill -9` | time from the start of the database's own process (a served engine: the container's own start time, `State.StartedAt`), or of the open call when it runs inside the worker (an embedded engine), to the first answer, the Docker commands and the start of the worker apart (decided 2026-12-22), whether a manual step was needed, the count of lost acknowledged writes, torn count, and the invariants below |
 
 Per-step series are reported, not one average: a step-10 figure and the ratio of step 10 to step 1, with intervals. Every engine uses one bind-mounted data directory on the same disk, never tmpfs or overlay, and the size and memory are read after the engine settles. A lifecycle cell is disk-bound and memory-bound, so its parallel verdict will often be UNDECIDED or FAIL, and it is printed as it comes.
 

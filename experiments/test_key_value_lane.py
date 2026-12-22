@@ -2017,6 +2017,9 @@ def test_redis_sets_the_appendfsync_of_its_class(tmp_path, monkeypatch):
         def config_get(self, k):
             return {k: dict(sets)[k]}
 
+        def info(self, section):
+            return {"aof_rewrite_in_progress": 0, "aof_rewrite_scheduled": 0, "rdb_bgsave_in_progress": 0}
+
     (tmp_path / "s").mkdir()
     (tmp_path / "s" / "redis_spec.json").write_text('{"recordcount": 1}')
     monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")  # a server of its own: no container starts

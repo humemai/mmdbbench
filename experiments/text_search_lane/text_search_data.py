@@ -50,7 +50,9 @@ DATASETS = {
         "test_queries": 3_452,
         "md5": "d4d3d2e48787a744b6f6e691ff534307",
         "licence": "CC BY-SA 3.0, as the BEIR paper reports it (to verify before the run)",
-        "classes": ["T02", "T08"],
+        # The types without relevance judgments (mmdbbench#916) run on the NQ passages too, in the aligned configuration only, where the answers can be compared.
+        "classes": ["T01", "T02", "T03", "T04", "T05", "T06", "T07", "T08"],
+        "aligned_only": ["T01", "T03", "T04", "T05", "T06", "T07"],
     },
     "hotpotqa": {
         "scale": "beir_hotpotqa_large",
@@ -76,6 +78,15 @@ DATASETS = {
     },
 }
 BY_SCALE = {d["scale"]: k for k, d in DATASETS.items()}
+
+
+def classes_of(key, config):
+    """The query classes that a dataset runs in a configuration: all of them in the aligned one, without its `aligned_only` ones in the vendor idiom."""
+    d = DATASETS[key]
+    skip = () if config == CONFIGS[0] else d.get("aligned_only", ())
+    return [c for c in d["classes"] if c not in skip]
+
+
 CHECK_SCALE = "beir_nq_small"  # the `strict` check cell runs at the small size, on one dataset (design 3.0)
 # The row of design 6.6 that each backend's durability class is read from (`bounded_class.ROWS`). MongoDB Search and `$text` are one server, one row.
 # SurrealDB is the served row of 6.6 (the text lane's class runs the pinned server image).
@@ -565,45 +576,44 @@ def draw_bindings(ids, df, pivots, seed, prof, queries=None, qvec_rows=None):
     return out
 
 
-def _prefix_terms(df, prefix):
-    return [t for t in df if t.startswith(prefix)]
-
-
 def expected_sets(corpus_path, ids, df, bindings, seed, sample):
     """The expected match set of every binding of T02 (the first `sample` queries only) and of T01 and T03 to T07, computed from the corpus by our own program
-    with the tokenizer of this module. Pass 2 builds the postings of the terms that the bindings need; pass 3 checks the adjacency of a phrase in the
-    candidate documents. Returns {class: [{"total", "sha256", "ids" or None}]} in binding order (T02: the first `sample` only)."""
+    with the tokenizer of this module. One pass builds the postings of the terms and prefixes that the bindings need and checks the adjacency of every phrase in
+    the passage at hand, so no passage is kept (the NQ corpus has 2.7 million). Postings are 4-byte arrays and one binding's set is built at a time.
+    Returns {class: [{"total", "sha256", "ids" or None}]} in binding order (T02: the first `sample` only)."""
     todo = {
         c: (bindings[c][:sample] if c == "T02" else bindings[c])
         for c in ("T01", "T02", "T03", "T04", "T05", "T06", "T07")
     }
-    need = set()
-    for c, bs in todo.items():
+    post, prefixes, phrases = {}, {}, {}
+    for bs in todo.values():
         for b in bs:
             if b["op"] == "prefix":
-                need.update(_prefix_terms(df, b["terms"][0]))
+                prefixes[b["terms"][0]] = array.array("i")
+            elif b["op"] == "phrase":
+                phrases[tuple(b["terms"])] = array.array("i")
             else:
-                need.update(b["terms"])
-    post = {t: [] for t in need}
+                for t in b["terms"]:
+                    post[t] = array.array("i")
+    lengths = sorted({len(p) for p in prefixes})
+    by_first = {}
+    for p in phrases:
+        by_first.setdefault(p[0], []).append(p)
     for o, _, title, text in iter_corpus(corpus_path):
-        for t in set(tokenize(flat_text(title, text))) & need:
+        toks = tokenize(flat_text(title, text))
+        seen = set(toks)
+        for t in seen & post.keys():
             post[t].append(o)
-    cand = {}
-    for bi, b in enumerate(todo["T04"]):
-        cand[bi] = (
-            set.intersection(*(set(post[t]) for t in b["terms"])) if all(post.get(t) for t in b["terms"]) else set()
-        )
-    want = set().union(*cand.values()) if cand else set()
-    adj = {}
-    if want:
-        for o, _, title, text in iter_corpus(corpus_path):
-            if o in want:
-                adj[o] = tokenize(flat_text(title, text))
-
-    def phrase_hit(o, terms):
-        toks = adj[o]
-        n = len(terms)
-        return any(toks[i : i + n] == terms for i in range(len(toks) - n + 1))
+        for p in {t[:n] for t in seen for n in lengths if len(t) >= n} & prefixes.keys():
+            prefixes[p].append(o)
+        if seen & by_first.keys():
+            found = set()
+            for i, t in enumerate(toks):
+                for p in by_first.get(t, ()):
+                    if tuple(toks[i : i + len(p)]) == p:
+                        found.add(p)
+            for p in found:
+                phrases[p].append(o)
 
     def pack(ords):
         got = sorted(ids[o] for o in ords)
@@ -613,28 +623,19 @@ def expected_sets(corpus_path, ids, df, bindings, seed, sample):
             "ids": got if len(got) <= SET_STORE_MAX else None,
         }
 
-    out = {}
-    for c, bs in todo.items():
-        res = []
-        for bi, b in enumerate(bs):
-            op = b["op"]
-            if op == "prefix":
-                s = (
-                    set().union(*(set(post[t]) for t in _prefix_terms(df, b["terms"][0])))
-                    if _prefix_terms(df, b["terms"][0])
-                    else set()
-                )
-            elif op == "and":
-                s = set.intersection(*(set(post[t]) for t in b["terms"]))
-            elif op == "phrase":
-                s = {o for o in cand[bi] if phrase_hit(o, b["terms"])}
-            elif op == "filtered":
-                s = {o for o in post[b["terms"][0]] if share_key(ids[o], seed) < b["filter"]["share_lt"]}
-            else:  # term, or, count: the union of the postings
-                s = set().union(*(set(post[t]) for t in b["terms"])) if b["terms"] else set()
-            res.append(pack(s))
-        out[c] = res
-    return out
+    def matches(b):
+        op, terms = b["op"], b["terms"]
+        if op == "prefix":
+            return prefixes[terms[0]]
+        if op == "phrase":
+            return phrases[tuple(terms)]
+        if op == "and":
+            return set(post[terms[0]]).intersection(*(post[t] for t in terms[1:]))
+        if op == "filtered":
+            return [o for o in post[terms[0]] if share_key(ids[o], seed) < b["filter"]["share_lt"]]
+        return set().union(*(post[t] for t in terms))  # term, or, count: the union of the postings
+
+    return {c: [pack(matches(b)) for b in bs] for c, bs in todo.items()}
 
 
 def set_sha(id_list):

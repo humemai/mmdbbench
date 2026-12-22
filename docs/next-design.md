@@ -401,13 +401,13 @@ A query string is parsed differently by every engine (default OR in Lucene-style
 
 | Query class | Id | Where it runs | Source | Evidence |
 |---|---|---|---|---|
-| single term, top-10, by document-frequency decile | T01 | Cohere text | search-benchmark-game and Lucene nightly term queries; the 1998 AltaVista log: 25.8% of queries have one term | measured (shape only, web search), designed |
+| single term, top-10, by document-frequency decile | T01 | NQ (aligned only) and Cohere text | search-benchmark-game and Lucene nightly term queries; the 1998 AltaVista log: 25.8% of queries have one term | measured (shape only, web search), designed |
 | multi-term OR, BM25 top-10 (the BEIR queries) | T02 | NQ and HotpotQA, scored | BEIR itself; Lucene `OrHighHigh` and `OrHighMed`; BM25 top-k in 3 of the 5 memory frameworks | code, designed |
-| multi-term AND | T03 | Cohere text | search-benchmark-game `intersection`; Lucene `AndHighHigh` | designed |
-| phrase | T04 | Cohere text | search-benchmark-game `phrase`; Lucene `Phrase`, `SloppyPhrase` | designed |
-| top-10 with the exact total hit count | T05 | Cohere text | search-benchmark-game `TOP 10 + COUNT`; Lucene `CountTerm` | designed |
-| filtered text query: a term and a structured filter (synthetic share attribute, the vector lane's `share_key`, labelled synthetic) | T06 | Cohere text | Lucene `FilteredTerm`; filtered BM25 in the mem0 and Letta code | code, designed |
-| prefix of 3 letters | T07 | Cohere text | Lucene `Prefix3`; typeahead use | designed, weak |
+| multi-term AND | T03 | NQ (aligned only) and Cohere text | search-benchmark-game `intersection`; Lucene `AndHighHigh` | designed |
+| phrase | T04 | NQ (aligned only) and Cohere text | search-benchmark-game `phrase`; Lucene `Phrase`, `SloppyPhrase` | designed |
+| top-10 with the exact total hit count | T05 | NQ (aligned only) and Cohere text | search-benchmark-game `TOP 10 + COUNT`; Lucene `CountTerm` | designed |
+| filtered text query: a term and a structured filter (synthetic share attribute, the vector lane's `share_key`, labelled synthetic) | T06 | NQ (aligned only) and Cohere text | Lucene `FilteredTerm`; filtered BM25 in the mem0 and Letta code | code, designed |
+| prefix of 3 letters | T07 | NQ (aligned only) and Cohere text | Lucene `Prefix3`; typeahead use | designed, weak |
 | hybrid: BM25 top-60 and vector top-60, fused by reciprocal rank fusion with k=60, scored with the NQ qrels | T08 | NQ, with the published BGE-base-en-v1.5 vectors | mem0, Graphiti and Letta (3 of 5); the Elasticsearch RRF default of 60 | code |
 | insert, then time until searchable | T09 | design only until a harness exists | the near-real-time refresh chart of Lucene nightly | designed, design only |
 | change the text of a document, one transaction each, by id | T10 | every text set of the lane, loaded passages | [#897](https://github.com/humemai/mmdbbench/issues/897), added 2026-12-22 | designed |

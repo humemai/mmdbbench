@@ -303,7 +303,7 @@ def _qualify_body(a):
     if not ok:
         print("settings differ:", bad)
         return 1
-    for cls in [c for c in ds["classes"] if c != "T08"] + tc.write_classes(a.backend):
+    for cls in [c for c in data.classes_of(a.dataset, a.config) if c != "T08"] + tc.write_classes(a.backend):
         if cls in forms:
             continue
         forms[cls] = tc.qualify_class(eng, cls, ds, classify(eng), store_of(a.work, a.dataset, a.backend, a.config))

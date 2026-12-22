@@ -177,7 +177,7 @@ def test_the_document_lane_has_the_two_cells():
 def test_the_text_lane_has_one_search():
     import text_search_cells as tsc
 
-    scale = next(s for s, d in tsc.data.BY_SCALE.items() if "T01" in tsc.data.DATASETS[d]["classes"])
+    scale = tsc.data.DATASETS["cohere"]["scale"]  # no judged questions, so no T02: the one term
     got = [c["workload"] for c in tsc.cell_list(["sqlite"], scale)]
     assert [w for w in got if w.endswith(cr.SUFFIX)] == ["T01.aligned.8clients"]
     assert tsc.split_workload("T01.aligned.8clients") == ("T01", "aligned")

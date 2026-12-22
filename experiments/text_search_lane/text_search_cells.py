@@ -224,8 +224,8 @@ def write_classes(backend):
 
 
 # The one search that also runs with eight clients (mmdbbench#898), top 10, on the aligned configuration: the first of these that the dataset has. The BEIR sets (NQ,
-# the set of the small pass) have no single-term class, so their short search is T02, a judged question as the OR of its words; the Cohere set takes T01, one term.
-CLIENT_CLASSES = ("T01", "T02")
+# the set of the small pass) take T02, a judged question as the OR of its words; the Cohere set has no judged questions and takes T01, one term.
+CLIENT_CLASSES = ("T02", "T01")
 
 
 def client_class(classes):
@@ -234,9 +234,9 @@ def client_class(classes):
 
 def cell_list(backends, scale, configs=data.CONFIGS):
     out = []
-    classes = data.DATASETS[data.BY_SCALE[scale]]["classes"]
     for b in backends:
         for cfg in configs:
+            classes = data.classes_of(data.BY_SCALE[scale], cfg)
             for c in classes:
                 out.append(
                     {

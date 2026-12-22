@@ -158,12 +158,29 @@ def test_datasets_match_the_design():
         assert d["md5"] in section and f"{d['passages']:,}" in section and f"{d['test_queries']:,}" in section
     assert (
         data.DATASETS["cohere"]["scored"] is False
-        and data.DATASETS["nq"]["classes"] == ["T02", "T08"]
+        and data.DATASETS["nq"]["classes"] == ["T01", "T02", "T03", "T04", "T05", "T06", "T07", "T08"]
         and data.DATASETS["hotpotqa"]["classes"] == ["T02"]
     )
     assert data.DATASETS["cohere"]["classes"] == ["T01", "T03", "T04", "T05", "T06", "T07"]
     for k, d in data.DATASETS.items():
         assert data.BY_SCALE[d["scale"]] == k
+
+
+def test_nq_runs_the_types_without_judgments_in_the_aligned_configuration_only():
+    """mmdbbench#916: the pass schedules only NQ, so every query type must be a cell there; the vendor idiom keeps the two scored ones."""
+    assert data.classes_of("nq", "aligned") == [f"T{i:02d}" for i in range(1, 9)]
+    assert data.classes_of("nq", "vendor") == ["T02", "T08"]
+    assert data.classes_of("hotpotqa", "aligned") == data.classes_of("hotpotqa", "vendor") == ["T02"]
+    assert (
+        data.classes_of("cohere", "aligned")
+        == data.classes_of("cohere", "vendor")
+        == data.DATASETS["cohere"]["classes"]
+    )
+    cells = [c for c in tc.cell_list(["sqlite"], "beir_nq_small") if c["lane"] == tc.LANE_QUERY]
+    got = sorted(c["workload"] for c in cells)
+    assert got == sorted(
+        [f"T{i:02d}.aligned" for i in range(1, 9)] + ["T02.vendor", "T08.vendor", "T02.aligned.8clients"]
+    )
 
 
 def test_configurations_are_the_designs():
@@ -198,9 +215,7 @@ def test_cell_list_classes_lanes_and_durability():
     } <= by
     assert ("insert-batch", "strict") not in by  # the check cell is the smallest write operation only
     assert not any(w == "load-txn" for w, _ in by) and {d for _, d in by} == {"-", "bounded", "strict"}
-    assert not any(c["durability_class"] != "-" for c in cs if c["lane"] == tc.LANE_QUERY) and not any(
-        w == "T01" for w, _ in by
-    )
+    assert not any(c["durability_class"] != "-" for c in cs if c["lane"] == tc.LANE_QUERY)
     assert {c["lane"] for c in cs} == {tc.LANE_QUERY, tc.LANE_LOAD, tc.LANE_WRITE}
     assert {tc.split_workload(c["workload"])[1] for c in cs} == {"aligned", "vendor"}
     cs2 = tc.cell_list(["sqlite"], "cohere_text")
@@ -399,16 +414,24 @@ def test_bindings_are_seeded_and_follow_the_rules(study):
     assert other["T01"] != b["T01"]
 
 
-def test_expected_sets_equal_a_brute_force_scan(study):
+@pytest.mark.parametrize("key", ["cohere", "nq"])
+def test_expected_sets_equal_a_brute_force_scan(study, key):
     prof = data.PROFILES["smoke"]
-    path = corpus_of(study)
+    path = corpus_of(study, key)
     ids, df, piv = data.corpus_stats(path, data.SEED, 4 * prof["per_class"] + 10)
-    b = data.draw_bindings(ids, df, piv, data.SEED, prof)
+    queries = []
+    if key == "nq":
+        queries = [
+            (row, qid, text)
+            for row, (qid, text) in enumerate(data.read_queries(os.path.join(study[1], key, data.QUERIES)))
+        ]
+    b = data.draw_bindings(ids, df, piv, data.SEED, prof, queries)
     exp = data.expected_sets(path, ids, df, b, data.SEED, prof["sample"])
     docs = [(i, data.tokenize(data.flat_text(t, x))) for _, i, t, x in data.iter_corpus(path)]
     seen = 0
-    for cls in ("T01", "T03", "T04", "T05", "T06", "T07"):
-        assert len(exp[cls]) == len(b[cls])
+    assert len(exp["T02"]) == min(prof["sample"], len(queries))
+    for cls in ("T01", "T02", "T03", "T04", "T05", "T06", "T07"):
+        assert len(exp[cls]) == len(b[cls][: prof["sample"]] if cls == "T02" else b[cls])
         for bind, e in zip(b[cls], exp[cls]):
             t = bind["terms"]
             if bind["op"] == "and":
@@ -669,6 +692,13 @@ def qualified(study, tmp_path, cls, key, eng):
         eng.close()
 
 
+@pytest.mark.parametrize("cls", ["T01", "T03", "T04", "T05", "T06", "T07"])
+def test_sqlite_answers_the_nq_types_without_judgments(study, tmp_path, lanes, cls):
+    row = run_cell(study, tmp_path, cls, "aligned", key="nq")
+    assert row["outcome"] == "answered" and row["answer_ok"], row.get("answer_note")
+    assert row["scale"] == "beir_nq_small" and row["sets_checked"] > 0
+
+
 def test_sqlite_qualifies_every_class_but_the_hybrid(study, tmp_path):
     for cls, key in (
         ("T01", "cohere"),
@@ -677,6 +707,8 @@ def test_sqlite_qualifies_every_class_but_the_hybrid(study, tmp_path):
         ("T05", "cohere"),
         ("T06", "cohere"),
         ("T07", "cohere"),
+        ("T01", "nq"),
+        ("T07", "nq"),
         ("T02", "nq"),
         (tc.INSERT_BATCH, "nq"),
         (tc.T09, "nq"),
@@ -837,7 +869,7 @@ def test_cli_steps_on_a_tiny_root(study, tmp_path, capfd, monkeypatch):
     assert text_search_cli.cmd_qualify(a) == 0
     forms = json.load(open(os.path.join(work, "forms_sqlite.aligned.nq.json")))
     assert (
-        set(forms) == {"T02", "T08", "insert-batch", "T09", "T10", "T11"}
+        set(forms) == {*data.classes_of("nq", "aligned"), "insert-batch", "T09", "T10", "T11"}
         and forms["T08"]["outcome"] == "cannot express"
         and forms["T02"]["outcome"] == "answered"
     )

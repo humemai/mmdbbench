@@ -196,3 +196,19 @@ def test_the_kit_pins_equal_the_pins_of_the_lanes():
             found.add(m.group(1))
     assert found and found <= allowed, (sorted(found), sorted(allowed))
     assert c["KV_ARCADE_PACKAGE"] == c["JVM_WHEEL"]
+
+
+def test_the_text_data_set_of_the_kit_schedules_every_query_type():
+    """mmdbbench#916: the kit's data set for the text lane held two of the eight types."""
+    import text_search_cells as tsc
+
+    config = open(os.path.join(KIT, "config.env"), encoding="utf-8").read()
+    keys = re.search(r"^TX_DATASETS=(\S+)", config, re.M)[1].split(",")
+    configs = re.search(r"^TX_CONFIGS=(\S+)", config, re.M)[1].split(",")
+    got = {
+        tsc.split_workload(c["workload"])[0]
+        for k in keys
+        for c in tsc.cell_list(["sqlite"], tsc.data.DATASETS[k]["scale"], configs=configs)
+        if c["lane"] == tsc.LANE_QUERY
+    }
+    assert got == set(tsc.data.CLASS_OPS)

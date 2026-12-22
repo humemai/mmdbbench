@@ -704,10 +704,12 @@ def calibrate_together(lanes, cfg, log=print, exclude=None):
 
         def start(job, cpus, need):
             lane, cid = split_key(job["cell"])
+            by_name[lane].setup()  # the lanes share the harness globals: the one that runs now puts its own in place
             return hooks[lane][0](dict(job, cell=cid), cpus, need)
 
         def finish(job, proc, rec):
             lane, cid = split_key(job["cell"])
+            by_name[lane].setup()
             return hooks[lane][1](dict(job, cell=cid), proc, rec)
 
         sq.run_queue(
@@ -784,6 +786,10 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
     `shared_queue.run_queue`'s result, whose cells are `<lane>|<cell>` keys."""
     pass_id = pass_id or default_pass_id(lanes)
     check_env(lanes)
+    row_provenance.require_known(
+        "start the pass",
+        smoke=any(ln.ctx.get("no_cgroup") or getattr(getattr(ln, "a", None), "no_cgroup", False) for ln in lanes),
+    )
     check_stores(lanes)
     excluded = read_excluded(work)
     learned = calibrate_together(lanes, cfg, log, {ln.name: lane_exclusions(ln, excluded) for ln in lanes})
@@ -796,10 +802,6 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
     if probs:
         raise SystemExit("QUEUE_PROBLEMS: " + "; ".join(probs[:5]))
     by_name = {ln.name: ln for ln in lanes}
-    row_provenance.require_known(
-        "start the pass",
-        smoke=any(ln.ctx.get("no_cgroup") or getattr(getattr(ln, "a", None), "no_cgroup", False) for ln in lanes),
-    )
     hooks, have, have_figures, have_bad, settled = {}, {}, {}, {}, {}
     for ln in lanes:
         ln.setup()

@@ -286,14 +286,20 @@ class Cov:
             if t is not None:
                 self.temps.append(t)
 
-    def end(self, timed_from=None):
+    def end(self, timed_from=None, timed_to=None):
         """The covariates of the run. `timed_from` (the time the timed part started, the row's `exec_t0`) cuts the foreign load to the timed part: the engine's open, the
         copy of its volume and its helper containers come before it and are not what the figure is measured over (#878). None (a run with no timed part) keeps every sample."""
         self.stop.set()
         self.th.join(2)
         thr1, temp1 = throttle_ms(), package_temp_c()
-        samples = [v for t, v in self.foreign if timed_from is None or t >= timed_from]
-        top = [x for t, x in self.top if timed_from is None or t >= timed_from]
+        samples = [
+            v
+            for t, v in self.foreign
+            if (timed_from is None or t >= timed_from) and (timed_to is None or t <= timed_to)
+        ]
+        top = [
+            x for t, x in self.top if (timed_from is None or t >= timed_from) and (timed_to is None or t <= timed_to)
+        ]
         return {
             "foreign_cores_mean": statistics.mean(samples) if samples else None,
             "foreign_cores_max": max(samples) if samples else None,
@@ -871,7 +877,9 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
     except Exception as e:
         row["close_error"] = str(e)[:200]
     ru = resource.getrusage(resource.RUSAGE_SELF)
-    row.update(cov.end(row.get("exec_t0")))
+    row.update(
+        cov.end(row.get("exec_t0"), row.get("exec_t1"))
+    )  # the timed part only: not the close of the engine after it
     row.update(
         {
             "wall_s": time.time() - t_start,

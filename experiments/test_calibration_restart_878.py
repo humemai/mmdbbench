@@ -230,6 +230,9 @@ class FakeLane:
     def __init__(self, name, plan, over=()):
         self.name, self.plan, self._over, self.runs, self.peaks = name, plan, set(over), [], {}
 
+    def setup(self):
+        pass
+
     def calibration_plan(self, cfg, exclude=()):
         return self.plan
 
@@ -437,3 +440,83 @@ def test_the_kit_sets_the_harness_commit_in_every_phase():
     assert 'MMDB_HARNESS_COMMIT="$HARNESS_SHA"' in src and "export MMDB_HARNESS_COMMIT" in src
     # set before the phases are dispatched, so setup, calibrate and the pass all carry it
     assert src.index("export MMDB_HARNESS_COMMIT") < src.index('case "$OUT" in')
+
+
+# ---------------------------------------------------------------- CodeRabbit round 1 (2026-12-22)
+
+
+def test_each_calibration_run_puts_its_own_lanes_globals_in_place_before_it_starts_and_finishes(monkeypatch):
+    monkeypatch.setattr(mp.driver, "QUEUE_POLL_S", 0.001)
+    calls = []
+
+    class L(FakeLane):
+        def setup(self):
+            calls.append(("setup", self.name))
+
+        def calibration_hooks(self, cfg, caps, log):
+            def start(job, cpus, need):
+                calls.append(("start", self.name))
+                return Proc()
+
+            return start, lambda job, proc, rec: calls.append(("finish", self.name))
+
+    a = L("a", {"x": {"full": 4000.0, "first": None, "weight": 1}})
+    b = L("b", {"y": {"full": 3000.0, "first": None, "weight": 1}})
+    mp.calibrate_together([a, b], cfg(1, 20_000), lambda *_: None)
+    for kind in ("start", "finish"):
+        for i, (k, lane) in enumerate(calls):
+            if k == kind:
+                assert calls[i - 1] == ("setup", lane), calls  # the setup of the lane that runs right before its hook
+
+
+def test_the_unknown_commit_refusal_comes_before_any_calibration(monkeypatch, tmp_path):
+    monkeypatch.delenv(rp.ENV, raising=False)
+    monkeypatch.setattr(rp, "_cache", {"commit": "unknown"})
+    ran = []
+
+    class L(FakeLane):
+        ctx = {}
+        run_name = "r"
+
+        def calibration_plan(self, cfg, exclude=()):
+            ran.append("plan")
+            return {}
+
+    monkeypatch.setattr(mp, "check_env", lambda lanes: None)
+    monkeypatch.setattr(mp, "check_stores", lambda lanes: None)
+    monkeypatch.setattr(mp, "read_excluded", lambda work: set())
+    with pytest.raises(SystemExit) as e:
+        mp.mixed_pass([L("a", {})], cfg(1, 20_000), str(tmp_path), log=lambda *_: None)
+    assert "UNKNOWN_HARNESS_COMMIT" in str(e.value) and ran == []
+
+
+def test_a_per_lane_restart_does_not_count_the_bad_rows_of_a_mixed_pass(tmp_path):
+    ctx = {"work": str(tmp_path), "run_name": "r"}
+    row = {
+        "mode": "parallel",
+        "role": "data",
+        "run": "r",
+        "backend": "sqlite",
+        "lane": "l",
+        "scale": "s",
+        "workload": "w",
+        "valid": False,
+        "invalid_reason": "wrong answer",
+    }
+    rows = [dict(row, mixed_pass="p1") for _ in range(3)]
+    open(os.path.join(str(tmp_path), "rows.jsonl"), "w").write("".join(json.dumps(r) + "\n" for r in rows))
+    cid = core.row_key(rows[0])
+    assert driver.have_bad(ctx, {cid}, mixed_pass=None) == {}  # not this pass's rows
+    assert len(driver.have_bad(ctx, {cid}, mixed_pass="p1")[cid]) == 3
+
+
+def test_the_foreign_window_ends_with_the_timed_part_not_the_close_of_the_engine():
+    from table_cells import Cov
+
+    cov = Cov("0-1")
+    cov.th = __import__("threading").Thread(target=lambda: None)
+    cov.th.start()
+    cov.temp0 = cov.thr0 = None
+    cov.foreign = [(10.0, 3.0), (20.0, 0.1), (21.0, 0.1), (40.0, 0.0), (41.0, 0.0)]  # open, timed part, idle close
+    out = cov.end(15.0, 30.0)
+    assert out["foreign_cores_mean"] == pytest.approx(0.1)

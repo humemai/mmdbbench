@@ -566,6 +566,10 @@ def have_bad(ctx, cells, mixed_pass=None):
     three that break a cell instead of giving it three more (#878)."""
     out = {}
     for r in resume_rows(ctx, mixed_pass):
+        if (
+            r.get("mixed_pass") != mixed_pass
+        ):  # exactly this pass: a per-lane restart never counts the rows of a mixed pass, nor the reverse
+            continue
         reason = str(r.get("invalid_reason") or "")
         if (
             not r.get("valid")
@@ -955,7 +959,9 @@ def calibrate(ctx, cfg, schedule, cbid, log=print, exclude=()):
         first = None
     res = {}
     if first:
-        small = {c: min(float(first), full[c]) for c in todo}
+        small = {
+            c: min(max(float(first), memory_floor_mb(ctx, c)), full[c]) for c in todo
+        }  # never below the engine's stated floor (#883)
 
         def over_first_cap():
             """The cells with a run at the first cap that reached it, failed or valid."""

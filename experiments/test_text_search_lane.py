@@ -2068,11 +2068,19 @@ def test_mongodb_text_is_a_real_class_that_builds_the_operators_of_the_page():
     )
     e = te.ENGINES["mongodb_text"]()
     f = e._filter({"op": "and", "terms": ["a", "b"], "k": 5, "filter": {"share_lt": 7}})
-    assert f["$text"]["$search"] == '"a" "b"' and f["$text"]["$diacriticSensitive"] is True and f["share"] == {"$lt": 7}
     assert (
-        e._search_text({"op": "phrase", "terms": ["a", "b"]}) == '"a b"'
+        f["$text"]["$search"] == '" a " " b "'
+        and f["$text"]["$diacriticSensitive"] is True
+        and f["share"] == {"$lt": 7}
+    )
+    assert (
+        e._search_text({"op": "phrase", "terms": ["a", "b"]}) == '" a b "'
         and e._search_text({"op": "or", "terms": ["a", "b"]}) == "a b"
     )
+    # both write paths store the spaces that make a quoted phrase match whole words, at the edges of the text too
+    row = {"id": 1, "share": 7, "contents": "T\nTo Me"}
+    assert e.with_tokens([row])[0]["tokens"] == " t to me "
+    assert e._doc({"id": 1, "share": 7, "title": "T", "text": "To Me"})["tokens"] == " t to me "
     with pytest.raises(NotImplementedError):
         e.cap_bm25_params()
 

@@ -114,6 +114,7 @@ INV5_RULES = (INV5_RULE_ORIGINAL, INV5_RULE_WINDOW)
 INV2_RULE_ORIGINAL = "original"
 INV2_RULE_AGE = "2026-12-22"  # amendment of 2026-12-22 (#915): such a loss is reported (age and flag), not failed: a flush interval is how often a flush starts, not a maximum age
 INV2_RULES = (INV2_RULE_ORIGINAL, INV2_RULE_AGE)
+INV2_AGE_LIMIT = 10  # times the window: an older loss still fails, a slow flush does not explain it
 OLDER_THAN_WINDOW = "older than its documented window"  # the flag on a row, a verdict, and a printed table
 
 
@@ -147,7 +148,7 @@ def judge_inv2(klass, lost, lost_ops, prefix, window=None, ages_ms=None, rule=IN
     acknowledged within the window before the kill, plus `WINDOW_SLACK_MS`) or a count of transactions; a window that is a size, has no time bound or is not verified cannot be
     checked, so the count is printed and `window_fits` is None. Returns the INV2 entry; `window_fits` is True, False or None.
     Under `INV2_RULE_AGE` a state that is a prefix and does not fit a TIME window is not a failure: `window_fits` stays False, the status is `result` and `older_than_window`
-    is True. A count window is a number of transactions that a slow host does not stretch, so it is judged as before."""
+    is True, up to `INV2_AGE_LIMIT` times the window; an older loss fails. A count window is a number of transactions that a slow host does not stretch, so it is judged as before."""
     if rule not in INV2_RULES:
         raise ValueError(f"INV2 has no rule {rule!r}")
     out = {"class": klass, "lost_writes": lost, "lost_suffix_ops": lost_ops if prefix is not None else None}
@@ -176,7 +177,13 @@ def judge_inv2(klass, lost, lost_ops, prefix, window=None, ages_ms=None, rule=IN
             "status": "fail" if fits is False else "pass",
         }
     )
-    if rule == INV2_RULE_AGE and fits is False and kind == "time" and prefix is not None:
+    if (
+        rule == INV2_RULE_AGE
+        and fits is False
+        and kind == "time"
+        and prefix is not None
+        and max(ages_ms) <= INV2_AGE_LIMIT * value
+    ):
         out.update({"status": "result", "older_than_window": True})
     return out
 

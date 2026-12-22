@@ -1606,6 +1606,8 @@ def test_clean_prefix_older_than_a_time_window_is_flagged_not_wrong():
         j(oracle.INV2_RULE_AGE, klass="strict"),
     ):
         assert still_wrong["status"] == "fail" and "older_than_window" not in still_wrong
+    for age, status in ((1000.0, "result"), (1000.1, "fail")):  # ten times the window is the limit
+        assert oracle.judge_inv2("bounded", 4, 2, 5, ("time", 100), [age], oracle.INV2_RULE_AGE)["status"] == status
     assert inspect.signature(oracle.check_invariants).parameters["inv2_rule"].default == oracle.INV2_RULE_ORIGINAL
     assert lc.INV2_RULE == oracle.INV2_RULE_AGE  # the next run is built with the amendment
     with pytest.raises(ValueError):

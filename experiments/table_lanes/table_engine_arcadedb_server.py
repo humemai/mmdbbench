@@ -332,7 +332,9 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
     def fetch(self, sql, params=()):
         if params:
             sql, params = positional_to_named(sql, params)
-        return [self._row(d) for d in self.run(sql, params or None)]
+        docs = self.run(sql, params or None)
+        rows = al.star_rows(sql, docs)
+        return [self._row(d) for d in docs] if rows is None else rows
 
     def begin(self):
         _, got = self._http(f"/api/v1/begin/{ARCADE_DB}", None, want_headers=True)

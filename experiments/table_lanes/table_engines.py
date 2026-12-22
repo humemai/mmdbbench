@@ -1077,7 +1077,9 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
             raise
 
     def fetch(self, sql, params=()):
-        return [tuple(d.values()) for d in self.db.query("sql", sql, *params).to_list()]
+        docs = self.db.query("sql", sql, *params).to_list()
+        rows = al.star_rows(sql, docs)
+        return [tuple(d.values()) for d in docs] if rows is None else rows
 
     def link_docs(self, language, text):
         return self.db.query(language, text).to_list()

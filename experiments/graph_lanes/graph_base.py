@@ -4,13 +4,15 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-for p_ in (HERE, os.path.dirname(HERE)):
+for p_ in (HERE, os.path.join(os.path.dirname(HERE), "table_lanes"), os.path.dirname(HERE)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
 import bounded_class as bc  # noqa: E402
+import vendor_memory  # noqa: E402
 
 import graph_options as options  # noqa: E402
+import table_engines as tl  # noqa: E402
 
 
 class GraphBase:
@@ -49,5 +51,25 @@ class GraphBase:
         out["durability_flag"] = self.class_flag()
         return out
 
+    def analytics_stats(self):
+        """What the engine reports about its analytics structure (build time, memory) for the row; none for an engine without one."""
+        return {}
+
+    def memory_floor_mb(self):
+        """The smallest container memory (MiB) the engine's own memory settings need, or None: `vendor_memory.container_memory` never gives less (Neo4j states one)."""
+        return None
+
+    def container_memory(self, limit):
+        return vendor_memory.container_memory(self, limit, int(self.mem_gb * 1024))
+
+    def server_stats(self):
+        """The container's peak memory and whether the kernel ended it for memory, for an engine that runs in a container of its own (`tl.PostgresEngine.run_stats`): the
+        calibration learns a served engine's limit from them, and a row without them is never used for it."""
+        return tl.PostgresEngine.run_stats(self) if getattr(self, "cname", None) else {}
+
     def run_stats(self):
-        return self.durability_fields()
+        out = self.durability_fields()
+        out.update(self.analytics_stats())
+        if self.klass == "served":
+            out.update(self.server_stats())
+        return out

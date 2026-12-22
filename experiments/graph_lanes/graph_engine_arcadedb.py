@@ -118,11 +118,25 @@ def wal_flush(settings):
     return None
 
 
+GAV_NAME = "glgav"
+GAV_TIMEOUT_S = 3600
+GAV_VIEWS = "SELECT FROM schema:graphAnalyticalViews"
+# The Graph Analytical View of the `on` arm: every vertex and edge type of the lane (ArcadeDB 26.11.1 and later hands a view to a walk only when it covers every vertex type),
+# the properties the cells read, `UPDATE MODE OFF` (the lane does not write). Created after the store is open, waited for until the engine says READY.
+GAV_DDL = (
+    f"CREATE GRAPH ANALYTICAL VIEW {GAV_NAME} VERTEX TYPES (Person, Message, Tag) EDGE TYPES (KNOWS, HAS_CREATOR, HAS_TAG) "
+    "PROPERTIES (id, first_name, city) EDGE PROPERTIES (since) UPDATE MODE OFF"
+)
+GAV_VERTEX_TYPES, GAV_EDGE_TYPES = {"Person", "Message", "Tag"}, {"KNOWS", "HAS_CREATOR", "HAS_TAG"}
+
+
 class ArcadeGraphBase(graph_base.GraphBase, tl.Engine):
     """What the embedded and the served class share: the cells in openCypher and in SQL, the counts and the read-back of the class."""
 
     DESIGN_ROW = "arcadedb"
     ANALYTICS_KEY = None
+    ARM = "on"  # the arm of the Graph Analytical View (`graph_options`): `on` builds it after the store is open, `off` (the `_nogav` classes) never does
+    gav = None
     OWN_JOB = True
     FORMS = {q: ["cypher"] for q in CYPHER}
     SCAN_CELLS = set()
@@ -190,6 +204,49 @@ class ArcadeGraphBase(graph_base.GraphBase, tl.Engine):
             "tag": one("SELECT count(*) AS n FROM Tag"),
             "has_tag": one("SELECT count(*) AS n FROM HAS_TAG"),
         }
+
+    def views(self):
+        return self.run("sql", GAV_VIEWS)
+
+    def build_view(self):
+        """The `on` arm: create the view on the open store, wait until the engine says READY, and keep what the engine reports about it (build time, memory, size). Nothing times
+        queries here: the build is priced on the row (`gav_*`), apart from the clock of a query. A view that fails, or does not cover the asked types, raises."""
+        t0 = time.perf_counter()
+        self.command("sql", GAV_DDL)
+        while True:
+            rows = [r for r in self.views() if r.get("name") == GAV_NAME]
+            status = rows[0].get("status") if rows else None
+            if status == "READY":
+                break
+            if status in ("FAILED", "ERROR") or time.perf_counter() - t0 > GAV_TIMEOUT_S:
+                raise RuntimeError(f"the Graph Analytical View is {status}: {rows[:1]}")
+            time.sleep(0.5)
+        v = rows[0]
+        if set(v.get("vertexTypes") or []) != GAV_VERTEX_TYPES or set(v.get("edgeTypes") or []) != GAV_EDGE_TYPES:
+            raise RuntimeError(
+                f"the view covers {v.get('vertexTypes')} and {v.get('edgeTypes')}, not every type of the lane"
+            )
+        self.gav = {
+            "gav_status": "READY",
+            "gav_build_s": round(time.perf_counter() - t0, 3),
+            "gav_build_ms": v.get("buildDurationMs"),
+            "gav_memory_bytes": v.get("memoryUsageBytes"),
+            "gav_nodes": v.get("nodeCount"),
+            "gav_edges": v.get("edgeCount"),
+        }
+
+    def analytics_arm(self):
+        """The arm of the row, checked against the engine: `on` only with a view in the state READY, `off` only with none. A row never says what the state is not."""
+        out = super().analytics_arm()
+        state = [r.get("status") for r in self.views() if r.get("name") == GAV_NAME]
+        if self.ARM == "on" and state != ["READY"]:
+            raise RuntimeError(f"the row is the `on` arm but the Graph Analytical View is {state or 'missing'}")
+        if self.ARM == "off" and self.views():
+            raise RuntimeError("the row is the `off` arm but the database has a Graph Analytical View")
+        return out
+
+    def analytics_stats(self):
+        return dict(self.gav or {"gav_status": "none"})
 
     def after_load(self, plan):
         """Statements that run after the bulk load, inside the clock of the load (the cross-model lane builds its vector index here)."""
@@ -326,12 +383,13 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
                         props[i : i + BATCH] if props else None,
                     )
         self.after_load(plan)
+        build_s = time.time() - t0  # the clock ends when the queries are allowed; the count check is not part of it
         counts = self.verify_load()
         flush = self.read_wal_flush()
         self.db.close()
         self.db = None
         return {
-            "build_s": time.time() - t0,
+            "build_s": build_s,
             "rows": counts,
             "store_bytes": sum(os.path.getsize(os.path.join(a, f)) for a, _, fs in os.walk(path) for f in fs),
             "bulk_path": self.BULK_PATH,
@@ -349,6 +407,8 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
         self._to_class(
             dst
         )  # a database keeps the value it was loaded under; `ALTER DATABASE` reads back at once but takes effect after a close and reopen
+        if self.ARM == "on":
+            self.build_view()  # the view lives in memory of this process: it is built on every opened copy, before any query is timed
 
     def close(self):
         if getattr(self, "db", None) is not None:
@@ -435,15 +495,26 @@ class GraphArcadeServer(ArcadeGraphBase):
         return {"heap_max_bytes_read_back": ab.heap_max_read_back(got)}
 
     def _stop(self):
+        if getattr(self, "_http", None) is not None:
+            self._http.close()
+            self._http = None
         if self.cname:
             self._docker("stop", "-t", "60", self.cname, check=False)
             tl.remove_container(self.cname, check=False)
             self.cname = None
 
-    def _post(self, path, body, **kw):
+    def _session(self):
+        """One HTTP session for the engine's life: the connection is kept between requests, as every other served client of the lanes does (a new TCP connection per request
+        cost 1.6 ms of a 4 ms read; humemai/mmdbbench#880 for the table and document lanes)."""
         import requests
 
-        r = requests.post(self.url + path, json=body, auth=(USER, PASSWORD), timeout=3600, **kw)
+        if getattr(self, "_http", None) is None:
+            self._http = requests.Session()
+            self._http.auth = (USER, PASSWORD)
+        return self._http
+
+    def _post(self, path, body, **kw):
+        r = self._session().post(self.url + path, json=body, timeout=3600, **kw)
         if r.status_code >= 300:
             raise RuntimeError(f"HTTP {r.status_code} {path}: {r.text[:300]}")
         return r.json()
@@ -469,8 +540,10 @@ class GraphArcadeServer(ArcadeGraphBase):
         golden = f"gl_adb_{uuid.uuid4().hex[:8]}"
         self._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
         plan = self.plan(data_dir)
-        t0 = time.time()
+        t_start = time.time()
         self._start(golden)
+        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+        t0 = time.time()
         try:
             self._post("/api/v1/server", {"command": f"create database {DB}"})
             for st in plan["schema"]:
@@ -497,6 +570,7 @@ class GraphArcadeServer(ArcadeGraphBase):
             if r.status_code >= 300:
                 raise RuntimeError(f"HTTP {r.status_code} /batch: {r.text[:300]}")
             self.after_load(plan)
+            build_s = time.time() - t0
             counts = self.verify_load()
             flush = self.read_wal_flush()
             version = self.version()
@@ -504,7 +578,8 @@ class GraphArcadeServer(ArcadeGraphBase):
             self._stop()
         open(os.path.join(store, "volume.txt"), "w").write(golden)
         return {
-            "build_s": time.time() - t0,
+            "build_s": build_s,
+            "container_start_s": container_start_s,
             "rows": counts,
             "store_bytes": None,
             "bulk_path": self.BULK_PATH,
@@ -547,6 +622,8 @@ class GraphArcadeServer(ArcadeGraphBase):
             self.run("sql", f"ALTER DATABASE `arcadedb.txWalFlush` {want}")
             for c in (f"close database {DB}", f"open database {DB}"):
                 self._post("/api/v1/server", {"command": c})
+        if self.ARM == "on":
+            self.build_view()
 
     def close(self):
         self._stop()
@@ -577,4 +654,16 @@ CLASSES = (
         ANALYTICS_KEY="arcadedb_embedded",  # the option row of the registration is the JVM build's: one row per engine
     ),
     ab.variant(GraphArcadeServer, "arcadedb_server_native", "native", ANALYTICS_KEY="arcadedb_server"),
+    # the `off` arm of the Graph Analytical View (stock: no view), a cell of its own for each build, as the registration says (PREREG section 3 and 11)
+    ab.variant(GraphArcadeEmbedded, "arcadedb_embedded_nogav", "jvm", ARM="off", ANALYTICS_KEY="arcadedb_embedded"),
+    ab.variant(GraphArcadeServer, "arcadedb_server_nogav", "jvm", ARM="off", ANALYTICS_KEY="arcadedb_server"),
+    ab.variant(
+        GraphArcadeEmbedded,
+        "arcadedb_embedded_native_nogav",
+        "native",
+        ARM="off",
+        EXTRA_DEPS=[ab.wheel_dep("native"), "numpy"],
+        ANALYTICS_KEY="arcadedb_embedded",
+    ),
+    ab.variant(GraphArcadeServer, "arcadedb_server_native_nogav", "native", ARM="off", ANALYTICS_KEY="arcadedb_server"),
 )

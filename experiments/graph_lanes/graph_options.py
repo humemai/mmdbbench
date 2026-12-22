@@ -54,9 +54,9 @@ OPTIONS = {
         "creation": "`CREATE GRAPH ANALYTICAL VIEW <name> VERTEX TYPES (...) EDGE TYPES (...) PROPERTIES (...) EDGE PROPERTIES (...) UPDATE MODE OFF`; the engine reports READY when built",
         "default": "no view exists until the statement runs; the planner uses a view only when it covers every vertex and edge type a query reads",
         "keep_current": f"the 26.12 arm ran `UPDATE MODE OFF` (the view is not updated by writes); the cost under the other update modes: {NOT_MEASURED}",
-        "memory": f"{NOT_MEASURED}; the build time is priced on the row as `gav_build_s`",
+        "memory": "the engine reports it (`memoryUsageBytes` of `schema:graphAnalyticalViews`), on the row of the `on` arm as `gav_memory_bytes`; the build time is on the row as `gav_build_s`",
         "property_columns": "yes: the `PROPERTIES` and `EDGE PROPERTIES` clauses name the columns that are part of the view",
-        "source": "experiments/l2_graph.py (`_gav_ddl`, `GAV_PROPERTIES`) and PAGE-SPEC section on the ablation (the harness that measured the 26.12 arms)",
+        "source": "experiments/l2_graph.py (`_gav_ddl`, `GAV_PROPERTIES`) and PAGE-SPEC section on the ablation (the harness that measured the 26.12 arms); the lane builds the view in `graph_engine_arcadedb.build_view` on every opened copy of the store (the view is not part of the stored files), waits for READY and checks the types the engine reports; the `on` arm is the main result, the `off` arm is the cell of the `_nogav` engines (2026-12-22)",
     },
     "arcadedb_server": {
         "option": "Graph Analytical View",

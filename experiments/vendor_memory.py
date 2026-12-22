@@ -113,6 +113,38 @@ def neo4j_pagecache(cap):
     return NEO4J_MEMORY[cap][1]
 
 
+# What the JVM and the server need beside the heap and the page cache (thread stacks, metaspace, direct buffers, the native allocator). Neo4j's own check compares
+# heap + page cache with the memory of the container and refuses to start when they do not fit ("Invalid memory configuration - exceeds physical memory").
+NEO4J_NATIVE_MIB = 1024
+# A start error of an engine that says its own memory settings do not fit the container. `breached_cap` reads it like an out-of-memory kill: the cell needs its cap.
+MEMORY_START_ERRORS = ("exceeds physical memory",)
+
+
+def neo4j_floor_mib(heap, cache):
+    """The smallest container memory (MiB) that Neo4j's `heap` and `cache` (as the tool prints them: `8g`, `3600m`) fit in: heap + page cache + `NEO4J_NATIVE_MIB`."""
+    return int(round((_gib(heap) + _gib(cache)) * 1024)) + NEO4J_NATIVE_MIB
+
+
+def is_memory_start_error(text):
+    """True when `text` (an error of a row) is an engine's refusal to start because its own memory settings do not fit its container."""
+    return any(t in str(text or "") for t in MEMORY_START_ERRORS)
+
+
+def _mib(limit):
+    m = re.fullmatch(r"(\d+)([gmGM])", str(limit))
+    return int(m.group(1)) * (1024 if m.group(2) in "gG" else 1)
+
+
+def container_memory(engine, limit, cap_mb):
+    """The `docker --memory` of an engine's container: `limit` (what the queue gives this run, as `docker_memory` returns it) raised to the floor the engine class states
+    (`engine.memory_floor_mb()`, None for an engine whose settings follow its limit), never above the cell's cap `cap_mb`. This is the one place the rule lives, for the
+    calibration, the timed pass and every lane: an engine whose own settings need a minimum is never given less than it, a learned limit included."""
+    floor = getattr(engine, "memory_floor_mb", lambda: None)()
+    if not floor:
+        return limit
+    return f"{max(_mib(limit), min(int(floor), int(cap_mb)))}m"
+
+
 def regenerate(caps):
     """Run the tool from the pinned image for each cap and write the file the test reads."""
     out = {"image": "neo4j@" + NEO4J_IMAGE_DIGEST, "command": NEO4J_RECOMMENDATION_COMMAND, "caps": {}}

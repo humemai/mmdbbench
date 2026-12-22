@@ -38,11 +38,33 @@ FIRST_NAMES = ["Ada", "Bao", "Chen", "Dara", "Eli", "Femi", "Gus", "Hana", "Ivo"
 MAX_DEPTH = (
     8  # the path-length cap of the shortest-path cell: every engine searches to this depth, an answer beyond it is -1
 )
+# K: timed bindings of each point cell (G01 to G05), WARM: untimed warm-up bindings before them, all distinct (the table lanes' point queries: 1,000 timed and 10 percent
+# more for the warm-up, `table_core.OPS` and `WARM_SHARE`). `graph_cells.run_query` stops a cell early at its time budget, the same for every engine (PREREG, 2026-12-22).
+# The stand-ins keep fewer, but never fewer than the 3 bindings `qualify` checks per cell.
 PROFILES = {
-    "small": {"persons": 2000, "avg_friends": 8, "messages_per_person": 4, "tags": 40, "cities": 20, "K": 3},
-    "smoke": {"persons": 300, "avg_friends": 6, "messages_per_person": 3, "tags": 25, "cities": 10, "K": 2},
-    "micro": {"persons": 60, "avg_friends": 4, "messages_per_person": 2, "tags": 12, "cities": 5, "K": 1},
+    "small": {
+        "persons": 2000,
+        "avg_friends": 8,
+        "messages_per_person": 4,
+        "tags": 40,
+        "cities": 20,
+        "K": 1000,
+        "WARM": 100,
+    },
+    "smoke": {"persons": 300, "avg_friends": 6, "messages_per_person": 3, "tags": 25, "cities": 10, "K": 4, "WARM": 1},
+    "micro": {"persons": 60, "avg_friends": 4, "messages_per_person": 2, "tags": 12, "cities": 5, "K": 3, "WARM": 0},
+    # about the density of LDBC SF1 (average degree about 36): a slow form of a hop query shows at this density and not at `small`; the check of a query text, never a study input
+    "dense": {
+        "persons": 4000,
+        "avg_friends": 24,
+        "messages_per_person": 4,
+        "tags": 40,
+        "cities": 20,
+        "K": 6,
+        "WARM": 2,
+    },
 }
+QUALIFY_BINDINGS = 3  # `qualify` checks this many bindings of every cell (fewer only for a cell that has fewer)
 
 
 # ---------------------------------------------------------------- the stand-in
@@ -194,12 +216,13 @@ class Graph:
 
 
 def draw_params(tables, profile):
-    """(params, golden): K seeded bindings per parameterised cell and the expected answer of every binding. A whole-graph cell has one empty binding."""
+    """(params, golden): the bindings of every parameterised cell and the expected answer of each. A point cell (G01 to G05) gets `WARM` + `K` distinct bindings (as many as the data
+    has, when fewer), the first `params["warm"]` of them the untimed warm-up; a whole-graph cell has one empty binding."""
     from graph_cells import QUERIES, BY_ID
 
     g = Graph(tables)
     rnd = random.Random(PARAM_SEED)
-    k = PROFILES[profile]["K"]
+    k = PROFILES[profile]["K"] + PROFILES[profile].get("WARM", 0)
     with_friends = sorted(p for p in g.first if g.adj.get(p))
     names = sorted({g.first[p] for p in with_friends})
     params, golden = {}, {}
@@ -208,15 +231,26 @@ def draw_params(tables, profile):
         if kind == "none":
             binds = [[]]
         elif kind == "person":
-            binds = [[rnd.choice(with_friends)] for _ in range(k)]
+            binds = [[p] for p in rnd.sample(with_friends, min(k, len(with_friends)))]
         elif kind == "person_name":
-            binds = [[p, rnd.choice(names)] for p in (rnd.choice(with_friends) for _ in range(k))]
+            binds = [[p, rnd.choice(names)] for p in rnd.sample(with_friends, min(k, len(with_friends)))]
         elif kind == "pair":
-            binds = [[rnd.choice(with_friends), rnd.choice(with_friends)] for _ in range(k)]
+            binds, seen = [], set()
+            for _ in range(20 * k):  # distinct pairs; a graph too small for k of them gives fewer
+                pair = (rnd.choice(with_friends), rnd.choice(with_friends))
+                if pair not in seen:
+                    seen.add(pair)
+                    binds.append(list(pair))
+                if len(binds) == k:
+                    break
         else:
             raise ValueError(kind)
         params[q] = binds
         golden[q] = [getattr(g, BY_ID[q]["oracle"])(*b) for b in binds]
+    params["warm"] = {
+        q: (min(PROFILES[profile].get("WARM", 0), len(params[q]) - 1) if BY_ID[q]["params"] != "none" else 0)
+        for q in QUERIES
+    }
     return params, golden
 
 

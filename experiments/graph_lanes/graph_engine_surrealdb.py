@@ -11,10 +11,9 @@ per statement, then the indexes. The served arm defines them `CONCURRENTLY` and 
 them plainly. A statement that the server rejects as a transient transaction conflict is sent again (document lanes' rule, counted).
 
 Forms of the cells. Every cell is one SurrealQL text. Two cells need a multi-statement script (G02 and G04 name the levels of the traversal with `LET`). The core sorts after `GROUP BY` by the group key, so G08 groups in a subquery and orders outside it, and G06 and G08 have later forms (`sql_field`, `sql_closure`, `sql_split`) for servers that read the first one differently; the arrow on an array answers one array per element, so each level is flattened; the SDK's `query` returns the
-first statement's result, so the class reads the last statement from `query_raw`. G03 (shortest path, at most 8 hops, -1 when there is none): the served arm first tries the engine's
-own recursive path syntax, `$a.{..8+shortest=$b}->knows->person` (SurrealDB 3.x, https://surrealdb.com/docs/surrealql/datamodel/idioms); embedded core 2.3.10 has no such syntax (a
-parse error), so the embedded arm and a failed first form use `bfs`: a breadth-first search that sends one traversal per level (`array::distinct(array::flatten($frontier->knows->person))`) and stops at the
-target or at 8 levels. That is a `rewrite` and the row says so.
+first statement's result, so the class reads the last statement from `query_raw`. G03 (shortest path, at most 8 hops, -1 when there is none): both arms first use the engine's own recursive path syntax, `$a.{..8+shortest=$b}->knows->person` (SurrealDB 3.x,
+https://surrealdb.com/docs/surrealql/datamodel/idioms); the embedded SDK 3.0.0 carries core 4.0.0, which parses it (the check for core 2.3.10 that switched it off was removed, #882). `bfs` (one traversal per level from the client) stays as the later form
+for a server that rejects the first, and the row says `rewrite` when it ran. G02 and G08 follow the arrow form of the vendor's graph pages: G02 builds exactly three levels, G08 walks the edges of the message (`$parent.in->has_tag`) and does not scan the table of tags for each tag (#882).
 
 Durability (design 3.0 and 6.6): the cells of this first cut read, so the class is `-`; the load and the settings follow the engine's `bounded` row all the same, set explicitly.
 Embedded: the `sync` option of the store path, `sync=1s` (`bounded`) or `sync=every` (`strict`), the same words as the served arm, read back from the path the store was opened with (the core
@@ -63,29 +62,24 @@ def _step(x):
     return f"array::distinct(array::flatten({x}->knows->person))"
 
 
-LEVELS = (
-    "LET $l1 = "
-    + _step("$p")
-    + "; LET $l2 = "
-    + _step("$l1")
-    + "; LET $l3 = "
-    + _step("$l2")
-    + "; LET $l4 = "
-    + _step("$l3")
-    + "; "
-)
+def _levels(n):
+    """`LET $l1 = ...; ... LET $l<n> = ...;`: the persons n hops away, each level from the one before it (built per cell, so no cell carries a level it does not read: G02 asks for 3, G04 for 4)."""
+    out = ["LET $l1 = " + _step("$p") + "; "]
+    out += [f"LET $l{k} = " + _step(f"$l{k - 1}") + "; " for k in range(2, n + 1)]
+    return "".join(out)
+
 
 SQL = {
     "G01": "SELECT dst AS f, since FROM $p->knows ORDER BY since DESC, f",
     # distance d is the first level a person is in: level k minus the persons of the levels before it (and the start)
     "G02": (
-        LEVELS.replace("LET $l4 = array::distinct($l3->knows->person); ", "")
+        _levels(3)
         + "LET $d1 = array::complement($l1, [$p]); LET $d2 = array::complement($l2, array::union($l1, [$p])); "
         "LET $d3 = array::complement($l3, array::union(array::union($l1, $l2), [$p])); "
         "RETURN (SELECT pid, d FROM array::concat((SELECT pid, 1 AS d FROM $d1 WHERE first_name = $name), (SELECT pid, 2 AS d FROM $d2 WHERE first_name = $name), "
         "(SELECT pid, 3 AS d FROM $d3 WHERE first_name = $name)) ORDER BY d, pid LIMIT 20)"
     ),
-    "G04": LEVELS
+    "G04": _levels(4)
     + "RETURN array::len(array::complement(array::union(array::union($l1, $l2), array::union($l3, $l4)), [$p]))",
     "G05": (
         "SELECT dst AS f, array::len((SELECT VALUE id FROM message WHERE creator = $parent.dst)) AS c FROM $p->knows ORDER BY c DESC, f LIMIT 10"
@@ -98,7 +92,7 @@ SQL = {
         "RETURN math::sum(SELECT VALUE array::len(<-knows) * array::len(->knows) - array::len(array::intersect(->knows->person, <-knows<-person)) FROM person)"
     ),
     "G08": (
-        "LET $pairs = array::flatten(SELECT VALUE (SELECT $parent.tag AS t1, tag AS t2 FROM has_tag WHERE message = $parent.message AND tag > $parent.tag) FROM has_tag); "
+        "LET $pairs = array::flatten(SELECT VALUE (SELECT $parent.tag AS t1, tag AS t2 FROM $parent.in->has_tag WHERE tag > $parent.tag) FROM has_tag); "
         "RETURN (SELECT t1, t2, c FROM (SELECT t1, t2, count() AS c FROM $pairs GROUP BY t1, t2) ORDER BY c DESC, t1, t2 LIMIT 10)"
     ),
     "G09": (
@@ -122,8 +116,8 @@ SQL_ALT = {
     },
     "sql_split": {
         "G08": (
-            "SELECT t1, t2, c FROM (SELECT t1, t2, count() AS c FROM (SELECT t1, t2 FROM (SELECT tag AS t1, (SELECT VALUE tag FROM has_tag WHERE message = $parent.message "
-            "AND tag > $parent.tag) AS t2 FROM has_tag) SPLIT t2) GROUP BY t1, t2) ORDER BY c DESC, t1, t2 LIMIT 10"
+            "SELECT t1, t2, c FROM (SELECT t1, t2, count() AS c FROM (SELECT t1, t2 FROM (SELECT tag AS t1, (SELECT VALUE tag FROM $parent.in->has_tag WHERE tag > $parent.tag) "
+            "AS t2 FROM has_tag) SPLIT t2) GROUP BY t1, t2) ORDER BY c DESC, t1, t2 LIMIT 10"
         )
     },
 }
@@ -314,14 +308,6 @@ class GraphSurrealEmbedded(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
     CLASS_SETTINGS = {bc.BOUNDED: {"sync": "1s"}, bc.STRICT: {"sync": "every"}}
     DIR = "graph_surrealkv"
 
-    def _native_unsupported(self):
-        raise NotImplementedError(
-            f"the recursive path syntax is SurrealDB 3.x; the embedded core 2.3.10 does not parse it ({DOCS}/datamodel/idioms)"
-        )
-
-    def native(self, qid, binding):
-        self._native_unsupported()
-
     def _url(self, store):
         import surreal_common
 
@@ -339,15 +325,16 @@ class GraphSurrealEmbedded(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
 
         os.makedirs(store, exist_ok=True)
         shutil.rmtree(os.path.join(store, self.DIR), ignore_errors=True)
-        t0 = time.time()
         self._connect(store)
+        t0 = time.time()  # the store is open; the clock runs from the first statement to the last index
         counts = self._load_data(data_dir)
+        build_s = time.time() - t0
         self.close()
         size = sum(
             os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(os.path.join(store, self.DIR)) for f in fs
         )
         return {
-            "build_s": time.time() - t0,
+            "build_s": build_s,
             "rows": counts,
             "store_bytes": size,
             "bulk_path": self.BULK_PATH,
@@ -433,10 +420,13 @@ class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
         os.makedirs(store, exist_ok=True)
         vol = f"gl_sdb_golden_{uuid.uuid4().hex[:8]}"
         ds.DocSurreal._prepare_volume(self, vol)
-        t0 = time.time()
         try:
+            t_start = time.time()
             self._start(vol)
+            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+            t0 = time.time()
             counts = self._load_data(data_dir)
+            build_s = time.time() - t0
             tl._sh("docker", "stop", "-t", "120", self.cname)
             tl.remove_container(self.cname, check=True)
             self.cname = None
@@ -465,7 +455,8 @@ class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": ds.IMAGE}, fh)
         return {
-            "build_s": time.time() - t0,
+            "build_s": build_s,
+            "container_start_s": container_start_s,
             "rows": counts,
             "volume": vol,
             "store_bytes": int(du[0]) if du else None,

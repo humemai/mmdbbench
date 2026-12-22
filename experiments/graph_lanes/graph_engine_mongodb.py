@@ -243,16 +243,18 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
                     fh.write(json.dumps(dict(zip(data.TABLES[t], r)), separators=(",", ":")) + "\n")
         vol = f"gl_mongo_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
-        t0 = time.time()
         ok = False
         try:
+            t_start = time.time()
             self._up(vol)
+            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+            t0 = time.time()
             version = self.cl.server_info()["version"]
             mb.import_files(self.cname, DBNAME, files, self.cpus, False)
             for coll, keys, opts in self.INDEXES:
                 self.db[coll].create_index(keys, **opts)
-            counts = {t: int(self.db[t].count_documents({})) for t in data.TABLES}
             build = time.time() - t0
+            counts = {t: int(self.db[t].count_documents({})) for t in data.TABLES}
             self.cl.close()
             self.cl = self.db = None
             self._stop()
@@ -267,6 +269,7 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
         return {
             "build_s": build,
+            "container_start_s": container_start_s,
             "rows": counts,
             "store_bytes": None,
             "bulk_path": self.BULK_PATH,
@@ -308,11 +311,6 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
 
     def expected_settings(self):
         return dict(self.CLASS_SETTINGS[self.durability])
-
-    run_stats_container = tl.PostgresEngine.run_stats
-
-    def run_stats(self):
-        return {**graph_base.GraphBase.run_stats(self), **self.run_stats_container()}
 
     def is_syntax_error(self, exc):
         return getattr(exc, "code", None) in {2, 9, 40324, 168}

@@ -226,6 +226,7 @@ run() {
             for ph in inputs check load qualify; do "${X[@]}" OUT="$ph" bash "$E/text_search_lane/run_ab.sh" || return 1; done ;;
         cross_model) mkdir -p "$CM_WORK"; local CB="$(non_native "$CM_BACKENDS" cross_model)"
             [ -e "$CM_DATA/inputs.json" ] || { echo "no cross-model data root $CM_DATA: run the kit cross-model-small-data-20261222 (build, check) first"; return 4; }
+            grep -q '"profile": "small"' "$CM_DATA/inputs.json" || { echo "$CM_DATA is not the small set (inputs.json does not say profile small): a stand-in root is never data of the pass"; return 4; }
             local X=(env CM_DATA="$CM_DATA" CM_WORK="$CM_WORK" CM_RUN="$RUN" CM_MEM_GB="$MEM_GB_CM_UNTIMED" HUMEM_HOST_CPUS="${cpus:-0-11}" CM_BACKENDS="$CM_BACKENDS" CM_REAL="$CB")
             for ph in check load qualify; do "${X[@]}" OUT="$ph" bash "$E/cross_model_lane/run_ab.sh" || return 1; done ;;
         graph) mkdir -p "$GL_WORK"; build_envs || return $?

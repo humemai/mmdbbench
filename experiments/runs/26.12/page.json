@@ -61,10 +61,10 @@
    "eyebrow": "Lane",
    "title": "Table OLTP.",
    "body": [
-    "Point lookups, inserts, updates and small transactions on relational tables, with concurrent clients. Latency and throughput.",
+    "Point lookups, inserts, updates, deletes, and small transactions on relational tables, with one client and with eight at the same time. Latency and throughput.",
     {
      "type": "notRun",
-     "text": "Not run yet in run 26.12. Planned data: TPC-H tables and TPC-C. Planned queries: TPC-C and the TPC-H refresh functions."
+     "text": "Not run yet in run 26.12. Planned data: TPC-H tables. Planned queries: short operations of this benchmark on the TPC-H tables, and the TPC-H refresh functions."
     }
    ]
   },
@@ -161,10 +161,10 @@
    "eyebrow": "Lane",
    "title": "Text search.",
    "body": [
-    "BM25 retrieval, Boolean classes and hybrid search. Relevance and latency.",
+    "BM25 retrieval, Boolean classes, and hybrid search, and adding, changing, and deleting documents. Relevance and latency.",
     {
      "type": "notRun",
-     "text": "Not run yet in run 26.12. Planned data: BEIR. Planned queries: the BEIR queries and classes from search benchmarks."
+     "text": "Not run yet in run 26.12. Planned data: BEIR NQ. Planned queries: the BEIR queries and classes from search benchmarks."
     }
    ]
   },
@@ -177,7 +177,7 @@
     "Ingest rate and the queries a monitoring stack asks over host metrics. Time to answer.",
     {
      "type": "notRun",
-     "text": "Not run yet in run 26.12. Planned data: TSBS devops. Planned queries: the TSBS devops query types, whole."
+     "text": "Not run yet in run 26.12. Planned data: TSBS devops. Planned queries: the TSBS devops query types, whole, and appends of the next time steps."
     }
    ]
   },
@@ -187,10 +187,10 @@
    "eyebrow": "Lane",
    "title": "Key-value.",
    "body": [
-    "Point get, update, insert, scan and read-modify-write. Latency and throughput.",
+    "Point get, update, insert, and short scan, with one client and with eight at the same time. Latency and throughput.",
     {
      "type": "notRun",
-     "text": "Not run yet in run 26.12. Planned data: YCSB records. Planned queries: YCSB workloads A to F, whole."
+     "text": "Not run yet in run 26.12. Planned data: YCSB records. Planned queries: YCSB workloads A, C, and E."
     }
    ]
   },

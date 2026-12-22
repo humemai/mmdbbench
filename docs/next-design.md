@@ -35,6 +35,8 @@ A lane is a shape of data and a kind of workload, not an engine. Two reasons, de
 
 There are twelve lanes, each its own section of the page, and they are never ranked against each other: table OLTP, table OLAP, document OLTP, document OLAP, graph OLTP, graph OLAP, vector, text search, time series, key-value, cross-model, and lifecycle. OLTP lanes measure point lookups, inserts, updates and small transactions, with concurrent clients, as latency and throughput. OLAP lanes measure scans, aggregates and joins, as time to answer. The two kinds answer different questions, so no table, score or chart combines them. A table lane and a document lane are not shown side by side on one page either.
 
+The table is the whole design. The next timed pass (small size) runs a part of it: TPC-H without TPC-C in the table lanes, the queries G01 to G14 of this benchmark on the LDBC data in the graph lanes (not the LDBC suites, so not LDBC results), YCSB workloads A, C, and E in the key-value lane, and Caselaw and SIFT vectors. Eight clients run only a few short operations. [What is tested, and what is not](coverage.md) is the list for that pass, checked against the code.
+
 | Lane | Workload and what is measured | Data (small / large) | Queries from |
 |---|---|---|---|
 | Table OLTP | point lookups, inserts, updates, small transactions, concurrent clients; latency and throughput | TPC-H tables SF1 / SF10 and TPC-C | TPC-C and the TPC-H refresh functions |

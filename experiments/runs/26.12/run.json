@@ -38,7 +38,8 @@
   "lane_overrides": {
     "document-oltp": {
       "data": "documents shaped like the TPC-H tables",
-      "queries": "TPC-C new-order and payment, and single-record insert, read, update and delete"
+      "queries": "TPC-C new-order and payment, and single-record insert, read, update and delete",
+      "measures": "Read by key, insert, partial update of a nested value, upsert and delete on documents, with concurrent clients. Latency and throughput."
     },
     "document-olap": {
       "data": "the same documents",
@@ -46,15 +47,18 @@
     },
     "graph-oltp": {
       "data": "generated LDBC Social Network Benchmark networks",
-      "queries": "interactive reads and updates"
+      "queries": "interactive reads and updates",
+      "measures": "Point reads, short multi-hop reads and inserts on a social network graph, with concurrent clients. Latency and throughput."
     },
     "graph-olap": {
       "data": "a generated LDBC Social Network Benchmark network",
-      "queries": "analytical queries and LSQB patterns"
+      "queries": "analytical queries and LSQB patterns",
+      "measures": "Multi-hop and pattern queries over the whole graph. Time to answer."
     },
     "vector": {
       "data": "DEEP and SIFT vectors",
-      "queries": "dense search with recall, and search after an insert and after a delete"
+      "queries": "dense search with recall, and search after an insert and after a delete",
+      "measures": "Nearest-neighbour search with recall printed beside every latency, because an index can be made fast by returning worse answers."
     },
     "cross-model": {
       "data": "generated products with vectors, edges and records",
@@ -62,11 +66,13 @@
     },
     "lifecycle": {
       "data": "the engines' own sessions and writes",
-      "queries": "session, deployment, restart and durability measurements"
+      "queries": "session, deployment, restart and durability measurements",
+      "measures": "Opening and closing, process boundaries, restart, recovery after a kill, and what waiting for the disk costs."
     },
     "time-series": {
       "data": "TSBS devops",
-      "queries": "the TSBS devops queries"
+      "queries": "the TSBS devops queries",
+      "measures": "Ingest rate and the queries a monitoring stack asks over host metrics. Time to answer."
     }
   }
 }

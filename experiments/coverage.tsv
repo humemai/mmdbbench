@@ -47,7 +47,7 @@ delete	key-value	na		YCSB has no delete
 delete	cross-model	yes	cross_model_lane/cross_model_cells.py	CM09
 delete	lifecycle	yes	lifecycle_lane/lifecycle_cells.py
 delete	table OLAP, document OLAP, graph OLAP	na		the analytical lanes only read; their writes are in the OLTP lane of the model
-search with a filter, or within one user	vector	no	#899
+search with a filter, or within one user	vector	yes	vector_lane/scoped.py
 search with a filter, or within one user	text search	yes	text_search_lane/text_search_cells.py	T06
 search with a filter, or within one user	time series	yes	time_series_lane/time_series_cells.py
 search with a filter, or within one user	cross-model	yes	cross_model_lane/cross_model_cells.py	CM02

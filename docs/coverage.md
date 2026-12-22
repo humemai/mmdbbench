@@ -9,7 +9,7 @@ Each column is a part of the benchmark, each row a kind of work that people expe
 | read with the queries of the model | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | change | yes | - | yes | - | yes | - | no | no | - | yes | yes | yes |
 | delete | yes | - | yes | - | yes | - | no | no | - | - | yes | yes |
-| search with a filter, or within one user | yes | yes | yes | yes | yes | yes | no | yes | yes | - | yes | yes |
+| search with a filter, or within one user | yes | yes | yes | yes | yes | yes | yes | yes | yes | - | yes | yes |
 | several clients at once | no | - | no | - | no | - | no | no | no | yes | no | no |
 | searches while the data changes | no | - | no | - | no | - | no | no | no | yes | no | no |
 | undo a transaction | yes | - | no | - | no | - | - | - | - | - | no | no |
@@ -32,7 +32,6 @@ Each column is a part of the benchmark, each row a kind of work that people expe
 | change | text search | [#897](https://github.com/humemai/mmdbbench/issues/897) |
 | delete | vector | [#895](https://github.com/humemai/mmdbbench/issues/895) |
 | delete | text search | [#897](https://github.com/humemai/mmdbbench/issues/897) |
-| search with a filter, or within one user | vector | [#899](https://github.com/humemai/mmdbbench/issues/899) |
 | several clients at once | table OLTP, document OLTP, graph OLTP, vector, text search, time series, cross-model, lifecycle | [#898](https://github.com/humemai/mmdbbench/issues/898) |
 | searches while the data changes | vector | [#895](https://github.com/humemai/mmdbbench/issues/895) |
 | searches while the data changes | text search | [#897](https://github.com/humemai/mmdbbench/issues/897) |

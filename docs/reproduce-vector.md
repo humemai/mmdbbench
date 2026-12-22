@@ -33,6 +33,10 @@ The two base prefixes are not header-patched: the header says 35,000,000 or 7,41
 
 Every index uses the engine's defaults ([registration, section 11](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md)). The only parameter beyond the dimensions and the metric is resource fitting, the same rule for all engines (memory settings from the cell's memory cap, threads from the cpus of the slot). The one tuning knob family is the search breadth, taken from one fixed ladder. `vec1` runs flat only: its approximate (IVF) mode has no documented defaults to take, so it is not registered ([registration, section 15](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md)). tiervec has no installable release in this harness: `Tiervec` in `vector_lane/engines.py` is the extension point, and adding it needs no change elsewhere.
 
+## Search within a scope
+
+Two more cells per arm run on the `caselaw1536` files: `caselaw1536-tenant` (top 10 within one of the seeded tenants) and `caselaw1536-filtered` (top 10 with a condition that keeps 1 percent of the rows). The fields are derived from a seed and the exact answers are computed by the harness (`experiments/vector_lane/scoped.py`); nothing more has to be downloaded. Each has its own store. The smoke runs them too. Rules and the form of each engine are in the amendment of 2026-12-22 (#899) of the [registration](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md).
+
 ## Smoke: 10,000 vectors, seconds
 
 The smoke runs every arm on the first 10,000 base rows and the first 100 queries, with exact answers by brute force (the rows say `bruteforce-smoke`, and no result comes from it). It needs Docker for `pgvector`.

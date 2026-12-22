@@ -272,3 +272,27 @@ Qdrant moves to 1.21.0 and runs at the index defaults of its vendor, which since
 ## Amendment of 2026-12-22: memory, disk, and CPU numbers that mean the same for every kind of database (Refs #901; added before any timed run of the next pass)
 
 A row carries two memory figures, read inside the cell process once per second from `memory.stat` of the client scope and of every container of the cell, added at the same tick (`experiments/memory_peak.py`, `Meter`): `mem_owned_mib`, the peak of anonymous plus shared memory (heaps, buffers, `shared_buffers`), and `mem_file_mib`, the peak of the file cache (mapped and read files), never added to the first. A Java heap counts as the memory the JVM touched, not the live size; a mapped file counts as file. The peaks start after the harness's own work (the copy of the store, its hashes, the start of the engine), and the last sample is taken before the engine closes. The limits and the queue still use the cgroup peak with the cache (`cgroup_peak_mib`, what the kernel enforces); it is not called memory on a page. The heap or buffer-pool setting stays in `settings`, with the rule that chose it. `min_limit_mib` is the learned peak the cell's limit came from. Disk is one number, `store_bytes`: the blocks allocated after a clean close of the build, by one helper for files and for container volumes (`store_apparent_bytes` keeps the length where an engine had one). CPU is `cpu_window_s` (client plus server over the timed parts only, marked right outside the timed loops), `cores_used` and `cpu_ms_per_op` per timed operation; a lane with no clean timed loop (key-value, lifecycle, the ingest cells) prints none; `cpu_s` and `server_cpu_s` remain whole-run covariates. Where this file promised other memory, disk, or CPU figures, only the above are measured. The vector lane records its disk figure as `disk_bytes` in the store record, not `store_bytes`, and reports no `min_limit_mib` yet.
+
+## Amendment of 2026-12-22: search within one tenant, and search with a filter that keeps 1 percent (Refs #899; added before any timed run uses it)
+
+Why: the lane only searched the whole collection. An agent memory searches within one user, and often with a condition on a field (`docs/next-design.md` 3.6, workloads 2 and 3).
+
+**Two workloads, one data set.** `tenant_top10` and `filtered_top10` run on `caselaw1536`: its vectors are OpenAI `text-embedding-3-small` text embeddings, a model agent-memory frameworks use, while `sift1m` holds image descriptors. Vectors and queries are unchanged. No second selectivity and no other sweep. Each workload is its own cell and store (`caselaw1536-tenant`, `caselaw1536-filtered`), so 11 arms add 22 cells (44 in all). The existing cells are loaded exactly as before: no new column or index in their stores.
+
+**The fields are synthetic and seeded** (`scoped.py`, SHA-256 with the seed `mmdb-899`, never from the vectors). Tenants: `n / 1,000` of them (at least 40), log-normal weights with sigma 1.0, so at 1,000,000 rows 1,000 tenants with a median of about 600 rows and a few above 10,000; the rows in hash order are cut into blocks of those sizes. A query searches the tenant of one hashed row, so a tenant is asked in proportion to its size. This replaces `court_full_name` as the tenant of `docs/next-design.md`: court sizes are not the sizes of users. Filter: `share_key` is the rank of the hash of the row id (a permutation of `0 .. n-1`), and each query has its own window `lo <= share_key < lo + n/100`, exactly 1 percent.
+
+**Answers and recall.** Exact answers are brute force in the lane's own code over the rows of the scope, by cosine distance. Recall@10 is by score with the lane's tolerance; when a scope holds fewer than 10 rows, that many count. A missing row counts against recall. A returned row outside the scope counts as a miss, the run's outcome is `wrong`, and it gives no speed.
+
+**Form and effort (the rule of CM02).** Each engine uses the form its vendor documents (the row's `search_form` and `search_form_doc`). The search effort is the smallest rung of the lane's ladder that reaches 0.955 on tuning queries (200 of the every-fifth queries); when no rung does, the engine's exact search within the scope runs (`search_effort` `exact`). Another 1,000 queries are timed; an exact scan and the exact fallback time 200 of them, as the lane's exact-scan arms do. Under 0.95 no speed is shown.
+
+| Engine | Within one tenant | With the 1 percent filter |
+|---|---|---|
+| ArcadeDB (four versions) | `vectorNeighbors` with `where: {tenant: t}`, index on `tenant` | `where: 'share_key >= lo AND share_key < hi'`, index on `share_key` |
+| SurrealDB (embedded, server) | `WHERE tenant = $t AND embedding <\|10,ef\|> $q`, index on `tenant` | the same with the range |
+| ArangoDB | vector index with `storedValues`, persistent index, one `FILTER` | the same with the range |
+| HumemDB | `WHERE tenant = ?` with `vector_distance`, B-tree index (exact) | the same with the range |
+| SQLite `vec1` | `vec1` metadata column, `WHERE tenant = ?` (flat: exact) | metadata column `share_key`, range |
+| PostgreSQL + pgvector | `PARTITION BY LIST (tenant)`, HNSW per partition | HNSW and a B-tree on `share_key`, iterative scans at the default |
+| Qdrant | keyword payload index with `is_tenant`, HNSW `m` 0, `payload_m` 16 | integer payload index before the upload, HNSW defaults |
+
+What stays: every existing cell, its data, scoring, effort rule and limits.

@@ -1590,11 +1590,7 @@ class ArangoDB(ServedEngine):
         self.nlists = max(4, int(round(4 * math.sqrt(self.n))))
         t0 = time.perf_counter()
         self.db.collection(self.COLLECTION).add_index(
-            {
-                "type": "vector",
-                "fields": ["embedding"],
-                "params": {"metric": metric, "dimension": self.cfg.dim, "nLists": self.nlists},
-            }
+            self.vector_index({"metric": metric, "dimension": self.cfg.dim, "nLists": self.nlists})
         )
         self.index_s = time.perf_counter() - t0
         idx = [i for i in self.db.collection(self.COLLECTION).indexes(with_hidden=True) if i.get("type") == "vector"]
@@ -1603,6 +1599,9 @@ class ArangoDB(ServedEngine):
         if state != "ready":
             raise RuntimeError(f"the vector index is not trained (training state {state!r}): {idx}")
         self.extra["arangodb_nlists"] = self.nlists
+
+    def vector_index(self, params):
+        return {"type": "vector", "fields": ["embedding"], "params": params}
 
     def index_facts(self):
         return self.facts(

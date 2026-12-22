@@ -1107,7 +1107,9 @@ def parser():
     s.add_argument("--out-dir", required=True)
     s.add_argument("--arms", nargs="*")
     s.add_argument("--cpus")
-    s.add_argument("--datasets", nargs="+", default=["caselaw1536", "sift1m"])
+    s.add_argument(
+        "--datasets", nargs="+", default=["caselaw1536", "sift1m", "caselaw1536-tenant", "caselaw1536-filtered"]
+    )
     s.add_argument("--n-base", type=int, default=10_000)
     s.add_argument("--n-queries", type=int, default=100)
     s.add_argument("--durability", choices=engines.bc.CLASSES, default=engines.bc.DEFAULT_CLASS)

@@ -15,7 +15,7 @@ import uuid
 import memory_peak  # noqa: E402
 import numpy as np
 
-from . import containers, covariates, datasets, index_readback, limits, scoped, scoring, store
+from . import changes, containers, covariates, datasets, index_readback, limits, scoped, scoring, store
 from .engines import bc
 from .engines import ENGINES, CannotExpress, Config, NotInstalled
 from .schedule import SEED
@@ -351,7 +351,9 @@ def run_cell(
     extra=None,
     durability=bc.DEFAULT_CLASS,
     store_root=None,
+    after=None,
 ):
+    """`after(engine, row, data set)`: called for the unfiltered `caselaw1536` cell with its row complete, while the engine is still open (changes.py, #907)."""
     extra = dict(extra or {})
     if smoke_base or n_base:
         extra["smoke"] = True
@@ -368,6 +370,7 @@ def run_cell(
         memory_peak.start_meter()
     )  # owned and file memory, one reading per second, client and containers at the same tick (#901)
     engine = None
+    full_ds = None
     run_id = uuid.uuid4().hex[:8]
     try:
         eng_cls = scoped.engine_class(arm, spec.scope) if spec.scope else ENGINES[arm]
@@ -381,6 +384,7 @@ def run_cell(
             smoke_query_file=smoke_query,
             verify_sha=verify_sha,
         )
+        full_ds = ds  # before the queries are split
         if spec.scope:
             row.update({"n": ds.n_base, "files": ds.files, "gt_source": "bruteforce-scope"})
         elif eng_cls.breadth_kind is None and not smoke_base and not n_base:
@@ -571,22 +575,38 @@ def run_cell(
         row.update({"outcome": "error", "error": f"{type(e).__name__}: {e}"})
     finally:
         row.update(meter.stop())  # the last sample, before the engine closes
-        if engine is not None:
-            try:
-                engine.close()
-            except Exception as e:
-                row["close_error"] = f"{type(e).__name__}: {e}"
-        if store_root is not None:
-            shutil.rmtree(
-                os.path.join(workdir, f"measure-{run_id}"), ignore_errors=True
-            )  # the copy of the store is this run's own
-        containers.sweep_dead_owners()  # also what this cell's own close missed, once its process is the only owner left to judge
-        row["ended_at"] = time.time()
-        row["container_peak_mib"] = (
-            containers.recorded_peak_mib()
-        )  # a served engine's own peak, read before its container was stopped; None for an in-process engine
-        row.update(sampler.stop())
+        written = False
+        try:
+            if engine is not None and after is not None and changes.wanted(spec, row):
+                written = True
+                if getattr(engine, "name", None) and hasattr(engine, "docker_args"):
+                    containers.PEAKS_MIB[engine.name] = memory_peak.container_peak_by_name_mib(
+                        engine.name
+                    )  # read while it runs: the row is written before the close
+                _finish_row(row, sampler)
+                after(engine, row, full_ds)  # the changes between searches: the row above is complete and written
+        finally:  # also when the changes end the process (SIGTERM): the engine is closed
+            if engine is not None:
+                try:
+                    engine.close()
+                except Exception as e:
+                    row["close_error"] = f"{type(e).__name__}: {e}"
+            if store_root is not None:
+                shutil.rmtree(
+                    os.path.join(workdir, f"measure-{run_id}"), ignore_errors=True
+                )  # the copy of the store is this run's own
+            containers.sweep_dead_owners()  # also what this cell's own close missed, once its process is the only owner left to judge
+            if not written:
+                _finish_row(row, sampler)
     return row
+
+
+def _finish_row(row, sampler):
+    row["ended_at"] = time.time()
+    row["container_peak_mib"] = (
+        containers.recorded_peak_mib()
+    )  # a served engine's own peak, read before its container was stopped; None for an in-process engine
+    row.update(sampler.stop())
 
 
 def append_row(path, row):

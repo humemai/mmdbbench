@@ -351,6 +351,8 @@ Evidence: `code` for rows 1 to 7; `designed` for row 8. No production study of f
 
 Amendment of 2026-12-22 (Refs #899; no timed run has used the change yet): the next pass runs workloads 2 and 3 as `tenant_top10` and `filtered_top10`, on the Caselaw vectors at 1,536 dimensions only, with one selectivity (1 percent). The tenant and the filter field are synthetic and seeded for both (about 1,000 log-normal tenants), not `court_full_name`, `share_key` as a hash in [0, 1), or the published filtered answers. Each workload has its own store, so the unfiltered cells are loaded as before. An engine that does not reach recall@10 of 0.95 at any effort runs its exact search within the scope, and the row says so. Rules and the form of each engine: `experiments/vector_lane/PREREG-vector-lane.md`.
 
+Amendment of 2026-12-22 (Refs #907; no timed run has used the change yet): the unfiltered `caselaw1536` cell is followed, on the same store, by `changing_top10`: 10,000 adds, 10,000 replacements, 5,000 deletes, and 5,000 searches by one client, at most 300 s, the same list at every size. Rules in the registration of the lane.
+
 ### 3.7 Text search lane
 
 Text search is a lane of its own. The reasons it was parked (the analyzer changes the answer, thin usage evidence) are handled by stating the analyzer, running a second vendor-idiom configuration beside it, and saying plainly how thin the evidence is.

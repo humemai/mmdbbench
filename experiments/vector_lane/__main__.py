@@ -6,9 +6,10 @@ import json
 import math
 import os
 import sys
+import time
 
 from . import cell as cellmod
-from . import containers, datasets, engines, limits, queue_run, schedule, scoring, verdict
+from . import changes, containers, datasets, engines, limits, queue_run, schedule, scoring, verdict
 
 import bench_common  # noqa: E402  (engines puts experiments/ on sys.path)
 import humemdb_pin  # noqa: E402
@@ -187,6 +188,9 @@ def _record_killed(a, slot, slot_path):
         }
     )
     containers.sweep_dead_owners()
+    if row.get("cap_phase") == "changes":
+        _write(a, row, changes.path_for(a.out) if a.out else None)
+        return 0
     return _append_over_cap(a, row)
 
 
@@ -203,7 +207,19 @@ def _cell_once(a):
         n_queries = n_queries or SMOKE_QUERIES
     spec = datasets.SPECS[a.dataset]
     # the limit of the whole cell, counted from the start of the cell's process (the engine's opening included), enforced from outside it (#881)
+    deadline = time.monotonic() + limits.cell_limit_s(spec) if limits.cell_limit_s(spec) else None
+    written = []
     with limits.core.cell_limit(limits.cell_limit_s(spec)) as guard:
+
+        def after(engine, row, ds):
+            _check_cell_limit(guard, spec, row)
+            _write(a, row)
+            written.append(True)
+            left = None if deadline is None else deadline - time.monotonic()
+            second = changes.run(engine, row, ds, spec, a.data_root, left)
+            _write(a, second, changes.path_for(a.out) if a.out else None)
+            print(changes.line(second))
+
         row = cellmod.run_cell(
             a.arm,
             a.dataset,
@@ -223,21 +239,12 @@ def _cell_once(a):
             n_queries=n_queries,
             verify_sha=a.verify_sha,
             store_root=a.store_root,
+            after=after,
         )
-        if (
-            guard.passed()
-        ):  # back after the deadline but inside the grace period: over its limit as well, and not a figure
-            row.update(
-                {
-                    "outcome": "over cap",
-                    "cap_s": limits.cell_limit_s(spec),
-                    "cap_scope": "cell",
-                    "error": f"the cell passed its limit of {limits.cell_limit_s(spec):g} s",
-                    "cap_enforced_by": "cell",
-                }
-            )
-    if a.out and os.environ.get("VECLANE_ROLE", "data") == "data":
-        cellmod.append_row(a.out, row)
+        if not written:
+            _check_cell_limit(guard, spec, row)
+    if not written:
+        _write(a, row)
     print(
         json.dumps(
             {
@@ -260,6 +267,25 @@ def _cell_once(a):
         )
     )
     return 0 if row.get("outcome") in ("reached", "not reached", "cannot express") else 1
+
+
+def _check_cell_limit(guard, spec, row):
+    """A run back after the deadline of its cell but inside the grace period is over its limit as well, and not a figure."""
+    if guard.passed():
+        row.update(
+            {
+                "outcome": "over cap",
+                "cap_s": limits.cell_limit_s(spec),
+                "cap_scope": "cell",
+                "error": f"the cell passed its limit of {limits.cell_limit_s(spec):g} s",
+                "cap_enforced_by": "cell",
+            }
+        )
+
+
+def _write(a, row, path=None):
+    if a.out and os.environ.get("VECLANE_ROLE", "data") == "data":
+        cellmod.append_row(path or a.out, row)
 
 
 def common_cell_args(a, out_dir):
@@ -921,6 +947,13 @@ def cmd_make_smoke_data(a):
     return 0
 
 
+def _smoke_changes(a, engine, row, ds, spec):
+    second = changes.run(engine, row, ds, spec, a.data_root)
+    cellmod.append_row(os.path.join(a.out_dir, "smoke_changes_rows.jsonl"), second)
+    print(changes.line(second))
+    return second
+
+
 def cmd_smoke(a):
     """Every scheduled arm on a 10,000-vector prefix with brute-force answers (labelled bruteforce-smoke), seconds, nothing timed."""
     containers.install_term_handlers()
@@ -932,6 +965,7 @@ def cmd_smoke(a):
             smoke_base, smoke_query = smoke_files(a.data_root, spec)
             if spec.engine_metric not in engines.ENGINES[arm].metrics:
                 print(f"{arm}/{ds_id}: cannot express ({spec.engine_metric})")
+            second = []
             row = cellmod.run_cell(
                 arm,
                 ds_id,
@@ -949,8 +983,11 @@ def cmd_smoke(a):
                 n_base=a.n_base,
                 n_queries=a.n_queries,
                 durability=a.durability,
+                after=lambda engine, row, ds, spec=spec: second.append(_smoke_changes(a, engine, row, ds, spec)),
             )
             cellmod.append_row(os.path.join(a.out_dir, "smoke_rows.jsonl"), row)
+            if any(x["outcome"] in ("error", "wrong", "over cap") for x in second):
+                rc = 1  # the smoke is the one run of the real write forms before a pass
             print(
                 arm,
                 ds_id,

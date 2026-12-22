@@ -37,6 +37,10 @@ Every index uses the engine's defaults ([registration, section 11](https://githu
 
 Two more cells per arm run on the `caselaw1536` files: `caselaw1536-tenant` (top 10 within one of the seeded tenants) and `caselaw1536-filtered` (top 10 with a condition that keeps 1 percent of the rows). The fields are derived from a seed and the exact answers are computed by the harness (`experiments/vector_lane/scoped.py`); nothing more has to be downloaded. Each has its own store. The smoke runs them too. Rules and the form of each engine are in the amendment of 2026-12-22 (#899) of the [registration](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md).
 
+## Changes between searches
+
+After the unfiltered `caselaw1536` cell has written its row, one client adds, replaces, and deletes vectors between searches on the same store (`experiments/vector_lane/changes.py`). The row (`changing_top10`) goes to `changes_rows.jsonl` beside `rows.jsonl` (`smoke_changes_rows.jsonl` in a smoke). Rules are in the amendment of 2026-12-22 (#907) of the registration.
+
 ## Smoke: 10,000 vectors, seconds
 
 The smoke runs every arm on the first 10,000 base rows and the first 100 queries, with exact answers by brute force (the rows say `bruteforce-smoke`, and no result comes from it). It needs Docker for `pgvector`.

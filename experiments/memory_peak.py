@@ -235,6 +235,7 @@ HARNESS_FILES = (
     "load.json",
     "store.json",
     "volume.txt",
+    "load_id",
     "vectors.json",
     "vectors.json.tmp",
     "redis_spec.json",

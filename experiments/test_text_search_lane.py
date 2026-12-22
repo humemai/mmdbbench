@@ -108,7 +108,7 @@ def run_cell(study, tmp_path, cls, config="aligned", durability="-", key="nq", e
         eng,
         store,
         str(tmp_path / ("r" + cls + config + durability + key)),
-        forms or all_forms(),
+        with_sets(forms or all_forms(), ds, store, config),
         ds,
         "0",
         lambda row, hard: rows.append(row),
@@ -120,6 +120,17 @@ def run_cell(study, tmp_path, cls, config="aligned", durability="-", key="nq", e
 
 def all_forms():
     return {c: {"form": f, "outcome": "answered", "tried": []} for c, (f,) in te.DEFAULT_FORMS.items()}
+
+
+def with_sets(forms, ds, store, config):
+    """The forms as `qualify` leaves them for this store: the record of the whole-set comparison of each term class of the aligned configuration."""
+    out = {}
+    for c, f in forms.items():
+        if f.get("form") and tc.needs_sets(c, config) and ds["expected"].get(c):
+            sha = data.sets_sha256(store, f["form"], ds["bindings"][c], ds["expected"][c])
+            f = dict(f, sets={"n": min(ds["profile_params"]["sample"], len(ds["expected"][c])), "sha256": sha})
+        out[c] = f
+    return out
 
 
 # ---------------------------------------------------------------- the cells are the design page's
@@ -405,9 +416,9 @@ def test_bindings_are_seeded_and_follow_the_rules(study):
     assert {x["decile"] for x in b["T01"]} == set(range(1, 11)) and all(
         dec[x["terms"][0]] == x["decile"] for x in b["T01"]
     )
-    assert all(len(set(x["terms"])) == 2 and all(4 <= dec[t] <= 9 for t in x["terms"]) for x in b["T03"])
+    assert all(len(set(x["terms"])) == 2 and all(4 <= dec[t] <= 10 for t in x["terms"]) for x in b["T03"])
     assert all(len(x["terms"]) == 2 and all(6 <= dec[t] <= 10 for t in x["terms"]) and x["count"] for x in b["T05"])
-    assert all(5 <= dec[x["terms"][0]] <= 9 and x["filter"] == {"share_lt": prof["share_lt"]} for x in b["T06"])
+    assert all(5 <= dec[x["terms"][0]] <= 10 and x["filter"] == {"share_lt": prof["share_lt"]} for x in b["T06"])
     assert all(len(x["terms"][0]) == 3 for x in b["T07"]) and len({x["terms"][0] for x in b["T07"]}) == len(b["T07"])
     assert 0 < len(b["T04"]) <= prof["per_class"] and all(
         x["op"] == "phrase" and len(x["terms"]) == 2 for x in b["T04"]
@@ -647,10 +658,6 @@ def test_a_wrong_answer_is_wrong_not_answered(study, tmp_path, lanes, monkeypatc
     monkeypatch.setattr(te.TextSQLite, "count_hits", lambda self, b: orig(self, b) + 1)
     row = run_cell(study, tmp_path, "T03", key="cohere")
     assert row["outcome"] == "wrong" and "matching documents" in row["answer_note"] and not row["answer_ok"]
-    monkeypatch.setattr(te.TextSQLite, "count_hits", orig)
-    monkeypatch.setattr(te.TextSQLite, "match_all", lambda self, b: [])
-    row = run_cell(study, tmp_path, "T03", key="cohere")
-    assert row["outcome"] == "wrong" and "match set differs" in row["answer_note"]
 
 
 def test_a_wrong_load_state_is_wrong(study, tmp_path, lanes, monkeypatch):
@@ -1609,9 +1616,9 @@ def test_surrealdb_is_a_served_class_and_builds_its_match_predicates():
         and te.data.ENGINE_DESIGN_ROW["surrealdb"] == "surrealdb_served"
     )
     e = te.TextSurreal(config="aligned")
-    assert e._where({"op": "or", "terms": ["a", "b"]}) == ("contents @0,OR@ $q", {"q": "a b"})
+    assert e._where({"op": "or", "terms": ["a", "b"]}) == ("tokens @0,OR@ $q", {"q": "a b"})
     assert e._where({"op": "and", "terms": ["a", "b"], "filter": {"share_lt": 5}}) == (
-        "contents @0,AND@ $q AND share < $s",
+        "tokens @0,AND@ $q AND share < $s",
         {"q": "a b", "s": 5},
     )
     assert (
@@ -1629,12 +1636,21 @@ def test_surrealdb_is_a_served_class_and_builds_its_match_predicates():
         "q_prefix_edgengram",
     ]
     sql, v = e._where({"op": "phrase", "terms": ["brown", "fox"], "k": 10})
-    assert sql.startswith("contents @0,AND@ $q AND string::contains(") and v == {"q": "brown fox", "p": " brown fox "}
+    assert sql == "tokens @0,AND@ $q AND string::contains(string::concat(' ', tokens, ' '), $p)" and v == {
+        "q": "brown fox",
+        "p": " brown fox ",
+    }
     assert e._where({"op": "prefix", "terms": ["bro"], "k": 10}) == ("contents_edge @0@ $q", {"q": "bro"})
     with pytest.raises(NotImplementedError, match="3 characters"):
         e._where({"op": "prefix", "terms": ["brow"], "k": 10})
     assert "edgengram(3, 3)" in e.EDGE_DDL
     assert any("INDEX fe " in x for x in e.index_plan()) and len(e.index_plan()) == 2  # the row names both indexes
+    assert e.edge_field_ddl().endswith("VALUE tokens")
+    v_ = te.TextSurreal(config="vendor")
+    assert (
+        v_.edge_field_ddl().endswith("VALUE contents")
+        and v_._where({"op": "or", "terms": ["a"]})[0] == "contents @0,OR@ $q"
+    )
 
 
 def test_arcadedb_text_class_is_real_with_its_own_job_and_packages():
@@ -1797,7 +1813,7 @@ def test_humemdb_text_class_uses_the_public_api_and_fts5_forms():
         "q": '"a"',
         "s": 10,
     }
-    # the aligned configuration is the SQLite arm's FTS5 table: one `contents` column, no client-side encoding, the same query text
+    # the aligned configuration is the SQLite arm's FTS5 table (the lane's words in `tokens`, made in the load), the same query text
     assert e.prepare_rows([("d1", 7, "T", "Caf\u00e9 au lait")], "")[0] == ("d1", 7, "T\nCaf\u00e9 au lait")
     assert e._match({"op": "or", "terms": ["caf\u00e9"]}) == '"caf\u00e9"'
     assert (
@@ -1806,7 +1822,7 @@ def test_humemdb_text_class_uses_the_public_api_and_fts5_forms():
     )
     with pytest.raises(NotImplementedError, match="k1 1.2 and b 0.75 are fixed"):
         e.cap_bm25_params()
-    assert "unicode61" in e.ANALYZER["aligned"]["analyzer"] and "fixed" in e.ANALYZER["aligned"]["bm25"]
+    assert "`ascii` tokenizer" in e.ANALYZER["aligned"]["analyzer"] and "fixed" in e.ANALYZER["aligned"]["bm25"]
     assert e.ANALYZER["aligned"]["index"] == te.TextSQLite.ANALYZER["aligned"]["index"]
     assert (
         "porter unicode61" in v.ANALYZER["vendor"]["analyzer"] and "no stemming" not in v.ANALYZER["vendor"]["analyzer"]
@@ -1866,10 +1882,9 @@ def test_humemdb_aligned_text_equals_the_sqlite_arm_without_stemming(tmp_path):
         for e in (h, q):
             e.insert_one(new)
             e.insert_batch([{"id": "d7", "share": 4, "title": "", "text": "run run"}])
-        t = "fts"
         for e in (h, q):
-            e.cx.execute(f"UPDATE {t} SET contents = ? WHERE id = ?", ("only running here", "d4"))
-            e.cx.execute(f"DELETE FROM {t} WHERE id = ?", ("d1",))
+            e.update_one({"id": "d4", "share": 3, "title": "", "text": "only running here"})
+            e.delete_one({"id": "d1"})
         assert _answers(h) == _answers(q) and h.count() == q.count() == 6 and h.digest() == q.digest()
         assert "d1" not in h.match_all({"op": "or", "terms": ["run"]})
         assert h.match_all({"op": "or", "terms": ["running"]}) == ["d4", "d6"] or sorted(
@@ -2057,6 +2072,15 @@ def test_arangodb_vector_side_is_the_vector_index_at_the_smallest_nprobe_that_re
         and [t[0] for t in b.vector_tried] == [10, 12, 16, 20, 24]
     )
     assert b.run_stats()["arangodb_nprobe"] == 24 and b.run_stats()["arangodb_vector_target"] == 0.95
+
+
+def test_neo4j_reads_the_whole_match_set_with_the_filter_of_the_binding(monkeypatch):
+    e, asked = te.TextNeo4j(), []
+    monkeypatch.setattr(e, "_run", lambda text, **params: asked.append((text, params)) or [{"id": 3}])
+    assert e.match_all({"op": "filtered", "terms": ["a"], "k": 5, "filter": {"share_lt": 7}}) == [3]
+    assert " WHERE node.share < $s RETURN" in asked[0][0] and asked[0][1] == {"q": "a", "s": 7}
+    e.match_all({"op": "term", "terms": ["a"], "k": 5})
+    assert "WHERE" not in asked[1][0] and asked[1][1] == {"q": "a"}
 
 
 def test_mongodb_text_is_a_real_class_that_builds_the_operators_of_the_page():
@@ -2312,17 +2336,17 @@ def test_a_vendor_answer_that_is_empty_although_the_aligned_total_is_above_zero_
     b = {"op": "or", "terms": ["history"], "k": 10}
     exp = [{"total": 5, "ids": None, "sha256": ""}]
     eng.count_hits = lambda bb: 5
-    ok, note, extra = tc.check_sets(eng, "T02", "vendor", [b], [{"ids": [], "total": None}], exp, 0)
+    ok, note, extra = tc.check_sets(eng, "T02", "vendor", [b], [{"ids": [], "total": None}], exp)
     assert not ok and "no id returned" in note and extra["count_agreement"] == 1.0
-    ok, _, _ = tc.check_sets(eng, "T02", "vendor", [b], [{"ids": ["d2", "d1"], "total": None}], exp, 0)
+    ok, _, _ = tc.check_sets(eng, "T02", "vendor", [b], [{"ids": ["d2", "d1"], "total": None}], exp)
     assert ok  # any order among equal scores
     stop = {"op": "or", "terms": ["the", "of"], "k": 10}
     assert data.only_stop_words(stop["terms"]) and not data.only_stop_words(["the", "history"])
-    ok, _, _ = tc.check_sets(eng, "T02", "vendor", [stop], [{"ids": [], "total": None}], exp, 0)
+    ok, _, _ = tc.check_sets(eng, "T02", "vendor", [stop], [{"ids": [], "total": None}], exp)
     assert ok  # a query of stop words only may be empty
     zero = [{"total": 0, "ids": None, "sha256": ""}]
     eng.count_hits = lambda bb: 0
-    assert tc.check_sets(eng, "T02", "vendor", [b], [{"ids": [], "total": None}], zero, 0)[0]
+    assert tc.check_sets(eng, "T02", "vendor", [b], [{"ids": [], "total": None}], zero)[0]
 
 
 def test_tokens_are_made_inside_the_load_not_before_it():
@@ -2466,3 +2490,146 @@ def test_the_hybrid_store_holds_the_set_and_a_store_from_another_set_is_refused(
             tc.attach_vectors(eng, ds, store)
     with pytest.raises(RuntimeError, match="run `prepare` again"):
         data.hybrid_view({k: v for k, v in ds.items() if k != "hybrid"})
+
+
+# ---------------------------------------------------------------- the same words in every aligned index, the floor, and the whole sets (mmdbbench#922)
+
+ODD_TEXT = "\u0130smail An\u0302 10\u20bd \u039f\u0394\u039f\u03a3 \u00b5m \u03bcm \u017fun"
+ODD_WORDS = ["ismail", "an", "10", "\u03bf\u03b4\u03bf\u03c3", "\u00b5m", "\u03bcm", "\u017fun"]
+
+
+def test_the_rule_reads_the_characters_of_the_issue_as_the_analyzers_do():
+    assert data.tokenize(ODD_TEXT) == ODD_WORDS
+    assert data.token_text(ODD_TEXT) == " ".join(ODD_WORDS)
+
+
+@pytest.mark.parametrize("backend", ["sqlite", "humemdb"])
+def test_the_aligned_fts5_index_holds_exactly_the_lanes_words(tmp_path, backend):
+    pytest.importorskip("sqlean" if backend == "sqlite" else "humemdb")
+    eng = te.ENGINES[backend](cpus="0", mem_gb=1, config="aligned", dataset="nq")
+    eng.fresh = True
+    eng.open(None, str(tmp_path / backend), True)
+    try:
+        eng.ingest_rows([("d1", 1, ODD_TEXT)], str(tmp_path))
+        eng.insert_one({"id": "d2", "share": 2, "title": "", "text": ODD_TEXT})
+        for w in ODD_WORDS:
+            assert sorted(eng.match_all({"op": "or", "terms": [w]})) == ["d1", "d2"], w
+        for absent in ("smail", "sun", "10\u20bd", "an\u0302"):
+            assert eng.match_all({"op": "or", "terms": [absent]}) == [], absent
+        assert eng.count_hits({"op": "phrase", "terms": ["an", "10"]}) == 2  # positions are those of the words
+        assert eng.count_hits({"op": "prefix", "terms": ["ism"]}) == 2
+        # the published text stays stored, the words are indexed and not stored a second time
+        assert eng.cx.execute("SELECT contents, tokens FROM fts WHERE rowid = 1").fetchall()[0] == (ODD_TEXT, None)
+        eng.update_one({"id": "d1", "share": 1, "title": "", "text": "other words"})
+        assert eng.match_all({"op": "or", "terms": ["ismail"]}) == ["d2"]
+        eng.delete_one({"id": "d2"})
+        assert eng.match_all({"op": "or", "terms": ["ismail"]}) == []
+    finally:
+        eng.close()
+
+
+def test_every_engine_that_indexes_the_lanes_words_uses_the_one_helper(monkeypatch):
+    monkeypatch.setattr(data, "token_text", lambda text: "HELPER")
+    doc = {"id": "d", "share": 1, "title": "", "text": "x"}
+    for name in ("sqlite", "humemdb"):
+        assert te.ENGINES[name](config="aligned")._doc_row(doc)[3] == "HELPER", name
+    for name in ("arangodb", "surrealdb", "surrealdb_embedded", "neo4j", "mongodb_text", "arcadedb_server"):
+        eng = te.ENGINES[name](config="aligned")
+        # MongoDB adds the spaces that make a quoted phrase whole words
+        assert eng.with_tokens([{"contents": "x"}])[0]["tokens"].strip() == "HELPER", name
+    assert te.ENGINES["arcadedb_embedded"](config="aligned")._doc_row(doc)[3] == "HELPER"
+    for name in ("surrealdb", "surrealdb_embedded"):
+        assert te.ENGINES[name](config="aligned")._doc(doc)["tokens"] == "HELPER", name
+        assert "tokens" not in te.ENGINES[name](config="vendor")._doc(doc)
+
+
+def test_every_t03_and_t06_binding_matches_at_least_the_floor(study):
+    params = study[3]
+    prof = params["profile_params"]
+    for key in ("nq", "cohere"):
+        entry = params["datasets"][key]
+        for cls in data.FLOOR_CLASSES:
+            counts = entry["match_counts"][cls]
+            assert len(counts) == len(entry["bindings"][cls]) == prof["per_class"]
+            assert counts == [e["total"] for e in entry["expected"][cls]] and min(counts) >= prof["floor"] > 1
+            assert not [b["terms"] for b in entry["bindings"][cls] if set(b["terms"]) & data.STOP_WORDS]
+    assert data.PROFILES["small"]["floor"] == 20
+
+
+def test_a_floor_that_too_few_candidates_reach_stops_the_draw(study):
+    path = corpus_of(study)
+    prof = data.PROFILES["smoke"]
+    ids, df, piv = data.corpus_stats(path, data.SEED, 30)
+    b = data.draw_bindings(ids, df, piv, data.SEED, prof)
+    with pytest.raises(SystemExit, match="candidates match at least"):
+        data.expected_sets(path, ids, df, b, data.SEED, 2, floor=10**6, per_class=1)
+
+
+def test_qualify_refuses_a_class_whose_whole_sets_differ(study, tmp_path, monkeypatch):
+    eng = te.TextSQLite(cpus="0", mem_gb=1, config="aligned", dataset="cohere")
+    good = qualified(study, tmp_path, "T03", "cohere", eng)
+    assert good["outcome"] == "answered" and good["sets"]["n"] == study[3]["profile_params"]["sample"]
+    monkeypatch.setattr(te.TextSQLite, "match_all", lambda self, b: [])
+    bad = qualified(
+        study, tmp_path, "T01", "cohere", te.TextSQLite(cpus="0", mem_gb=1, config="aligned", dataset="cohere")
+    )
+    assert bad["outcome"] == "wrong" and "match set differs" in bad["error"] and "form" not in bad
+
+
+def test_a_store_built_again_needs_qualify_again(study, tmp_path, lanes):
+    a, _, work, _ = study
+    store = str(tmp_path / "store")
+    shutil.copytree(text_search_cli.store_of(work, "cohere", "sqlite", "aligned"), store)
+    ds = ds_of(study, "cohere")
+    rec = with_sets(all_forms(), ds, store, "aligned")["T03"]
+    assert not tc.sets_stale(rec, "T03", "aligned", ds, store)
+    assert tc.sets_stale(all_forms()["T03"], "T03", "aligned", ds, store)  # never compared
+    other = dict(ds, expected=dict(ds["expected"], T03=ds["expected"]["T03"][:-1]))
+    assert tc.sets_stale(rec, "T03", "aligned", other, store)  # other params
+    data.new_load_id(store)
+    assert tc.sets_stale(rec, "T03", "aligned", ds, store)  # loaded again
+    cell = {
+        "backend": "sqlite",
+        "lane": tc.LANE_QUERY,
+        "scale": "cohere_text",
+        "workload": "T03.aligned",
+        "durability_class": "-",
+    }
+    rows = []
+    eng = te.TextSQLite(cpus="0", mem_gb=1, config="aligned", dataset="cohere")
+    tc.execute(cell, eng, store, str(tmp_path / "run"), {"T03": rec}, ds, "0", lambda row, hard: rows.append(row), None)
+    assert rows[0]["outcome"] == "error" and "run `qualify` again" in rows[0]["error"]
+
+
+def test_qualify_does_a_class_again_when_the_store_or_the_params_changed(study, tmp_path):
+    _, _, work, _ = study
+    w = str(tmp_path / "work")
+    shutil.copytree(work, w)
+    a = argparse.Namespace(work=w, data_root=study[0].data_root, backend="sqlite", config="aligned", dataset="cohere")
+    fpath = os.path.join(w, "forms_sqlite.aligned.cohere.json")
+
+    def left(forms):
+        with open(fpath, "w") as fh:
+            json.dump(forms, fh)
+        text_search_cli.drop_old_forms(a)
+        with open(fpath) as fh:
+            return json.load(fh)
+
+    forms = {"T01": {"outcome": "wrong", "tried": []}, "T03": {"outcome": "answered", "form": "q_and", "tried": []}}
+    left(forms)  # the record of this store and these params is made
+    assert left(forms) == forms  # unchanged: nothing is done again
+    ppath = os.path.join(w, "params.json")
+    with open(ppath) as fh:
+        params = json.load(fh)
+    params["datasets"]["cohere"]["expected"]["T01"][0]["total"] += 1
+    with open(ppath, "w") as fh:
+        json.dump(params, fh)
+    assert left(forms) == {"T03": forms["T03"]}  # the wrong answer of the class whose expected sets changed is dropped
+    data.new_load_id(text_search_cli.store_of(w, "cohere", "sqlite", "aligned"))
+    assert left(forms) == {}  # loaded again
+
+
+def test_the_load_id_is_not_counted_as_space_of_the_database():
+    import memory_peak
+
+    assert data.LOAD_ID_FILE in memory_peak.HARNESS_FILES

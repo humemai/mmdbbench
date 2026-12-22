@@ -21,6 +21,7 @@ import os
 import random
 import re
 import sys
+import uuid
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -35,7 +36,8 @@ GENERATOR = "text_search_lane/1"
 WARM_SHARE = 0.10
 SET_STORE_MAX = 5000  # an expected set up to this size is stored in full, a larger one as its count and SHA-256 (decision, PREREG section 12)
 SCORED_SAMPLE_N = 200  # judged questions that T02 and T08 time and score (mmdbbench#857): one fixed sample, drawn once with the seed, the same for every engine, configuration, pass and repetition; a dataset with fewer judged questions uses all of them
-SET_SAMPLE = 10  # bindings per class whose whole match set is fetched and compared (untimed)
+SET_SAMPLE = 10  # bindings per class whose whole match set is fetched and compared (untimed, in `qualify`)
+FLOOR_CLASSES = ("T03", "T06")  # every binding of these matches at least `floor` passages (mmdbbench#922)
 
 # ---------------------------------------------------------------- datasets of the design page (3.7)
 
@@ -125,6 +127,7 @@ PROFILES = {
         "t09_ops": 200,
         "min_df": 2,
         "sample": SET_SAMPLE,
+        "floor": 20,
     },
     "smoke": {
         "per_decile": 2,
@@ -136,6 +139,7 @@ PROFILES = {
         "t09_ops": 12,
         "min_df": 2,
         "sample": 4,
+        "floor": 3,  # the synthetic corpus has a few hundred passages
         "hybrid_passages": 120,  # below the synthetic corpus, so tests and smoke draw a set as a study does
     },
 }
@@ -147,8 +151,20 @@ TOKEN_RE = re.compile(
 )  # letters and digits of any script; the underscore separates (the Unicode word of the aligned analyzer)
 
 
+def lower(text):
+    """Lowercase one code point at a time, as the engines' analyzers do (Lucene's `LowerCaseFilter`). Python's `str.lower` differs in two letters: it turns the capital I
+    with a dot (U+0130) into "i" plus a combining dot, where the regex would cut the word, and it turns a capital sigma at the end of a word into the final sigma
+    (mmdbbench#922)."""
+    return text.replace("\u0130", "i").replace("\u03a3", "\u03c3").lower()
+
+
 def tokenize(text):
-    return TOKEN_RE.findall(text.lower())
+    return TOKEN_RE.findall(lower(text))
+
+
+def token_text(text):
+    """The words of the rule joined by single spaces: what every engine whose aligned configuration indexes the lane's own tokens stores or indexes."""
+    return " ".join(tokenize(text))
 
 
 # Lucene's default English stop words: a vendor configuration that drops them may answer a query made only of them with nothing (`check_sets`).
@@ -515,12 +531,13 @@ def draw_bindings(ids, df, pivots, seed, prof, queries=None, qvec_rows=None):
     """The bindings of every class, drawn by one seeded program (design 3.7, "Queries"). The rules are fixed here before any engine runs:
     T01  `per_decile` single terms from each document-frequency decile of the tokens with df >= min_df
     T02  the BEIR queries of the fixed scored sample (`scored_sample`, 200 judged queries, all of them when fewer) as the OR of their distinct tokens (queries.jsonl order)
-    T03  two distinct tokens of a pivot document, both in deciles 4 to 9 (so the AND is not empty)
+    T03  two distinct tokens of a pivot document, both in deciles 4 to 10 and no stop word; the AND matches at least `floor` passages
     T04  two adjacent tokens of a pivot document, both df >= min_df (a two-word phrase that occurs at least once)
     T05  the OR of two tokens of a pivot document in deciles 6 to 10, with the exact total hit count
-    T06  one token of a pivot document in deciles 5 to 9 and the filter share_key < `share_lt`
+    T06  one token of a pivot document in deciles 5 to 10, no stop word, and the filter share_key < `share_lt`; at least `floor` passages match both
     T07  the first 3 characters of a token of 4 or more characters of a pivot document (distinct prefixes)
-    T08  the same sample again, with the row of the query vector"""
+    T08  the same sample again, with the row of the query vector
+    For T03 and T06 this returns a candidate of every pivot; `expected_sets` counts them and keeps the first `per_class` that reach the floor."""
     dec, terms = term_deciles(df, prof["min_df"])
     out = {c: [] for c in CLASS_OPS}
     k = prof["k"]
@@ -535,10 +552,11 @@ def draw_bindings(ids, df, pivots, seed, prof, queries=None, qvec_rows=None):
         out["T08"].append({"op": "hybrid", "terms": toks, "k": k, "qid": qid, "qvec": row, "pool": 60, "rrf_k": 60})
 
     def pick(cls, make):
+        cap = None if cls in FLOOR_CLASSES else prof["per_class"]
         rng = random.Random(f"{seed}/{cls}")
         seen = set()
         for pid, toks in pivots:
-            if len(out[cls]) >= prof["per_class"]:
+            if cap is not None and len(out[cls]) >= cap:
                 break
             b = make(rng, toks)
             if b is None:
@@ -552,7 +570,7 @@ def draw_bindings(ids, df, pivots, seed, prof, queries=None, qvec_rows=None):
         return dedupe(t for t in toks if t in dec and lo <= dec[t] <= hi)
 
     def q3(rng, toks):
-        c = in_deciles(toks, 4, 9)
+        c = [t for t in in_deciles(toks, 4, 10) if t not in STOP_WORDS]
         return {"op": "and", "terms": rng.sample(c, 2), "k": k} if len(c) >= 2 else None
 
     def q4(rng, toks):
@@ -564,7 +582,7 @@ def draw_bindings(ids, df, pivots, seed, prof, queries=None, qvec_rows=None):
         return {"op": "count", "terms": rng.sample(c, 2), "k": k, "count": True} if len(c) >= 2 else None
 
     def q6(rng, toks):
-        c = in_deciles(toks, 5, 9)
+        c = [t for t in in_deciles(toks, 5, 10) if t not in STOP_WORDS]
         return (
             {"op": "filtered", "terms": [rng.choice(c)], "k": k, "filter": {"share_lt": prof["share_lt"]}}
             if c
@@ -580,11 +598,13 @@ def draw_bindings(ids, df, pivots, seed, prof, queries=None, qvec_rows=None):
     return out
 
 
-def expected_sets(corpus_path, ids, df, bindings, seed, sample):
+def expected_sets(corpus_path, ids, df, bindings, seed, sample, floor=0, per_class=None):
     """The expected match set of every binding of T02 (the first `sample` queries only) and of T01 and T03 to T07, computed from the corpus by our own program
     with the tokenizer of this module. One pass builds the postings of the terms and prefixes that the bindings need and checks the adjacency of every phrase in
     the passage at hand, so no passage is kept (the NQ corpus has 2.7 million). Postings are 4-byte arrays and one binding's set is built at a time.
-    Returns {class: [{"total", "sha256", "ids" or None}]} in binding order (T02: the first `sample` only)."""
+    Returns {class: [{"total", "sha256", "ids" or None}]} in binding order (T02: the first `sample` only).
+    With a `floor`, `bindings` of T03 and T06 (the candidates of `draw_bindings`) are replaced by the first `per_class` of them that match at least `floor` passages,
+    counted here; fewer than `per_class` such candidates stop the run."""
     todo = {
         c: (bindings[c][:sample] if c == "T02" else bindings[c])
         for c in ("T01", "T02", "T03", "T04", "T05", "T06", "T07")
@@ -639,11 +659,55 @@ def expected_sets(corpus_path, ids, df, bindings, seed, sample):
             return [o for o in post[terms[0]] if share_key(ids[o], seed) < b["filter"]["share_lt"]]
         return set().union(*(post[t] for t in terms))  # term, or, count: the union of the postings
 
-    return {c: [pack(matches(b)) for b in bs] for c, bs in todo.items()}
+    out = {}
+    for c, bs in todo.items():
+        if not floor or c not in FLOOR_CLASSES:
+            out[c] = [pack(matches(b)) for b in bs]
+            continue
+        kept, out[c] = [], []
+        for b in bs:
+            if len(kept) == per_class:
+                break
+            found = matches(b)
+            if len(found) >= floor:
+                kept.append(b)
+                out[c].append(pack(found))
+        if len(kept) < per_class:
+            raise SystemExit(
+                f"{c}: {len(kept)} of {len(bs)} candidates match at least {floor} passages, {per_class} needed"
+            )
+        bindings[c] = kept
+    return out
 
 
 def set_sha(id_list):
     return hashlib.sha256("\n".join(sorted(id_list)).encode()).hexdigest()
+
+
+LOAD_ID_FILE = (
+    "load_id"  # in a store: a new random id of every load, which ties the whole-set check of `qualify` to this store
+)
+
+
+def forget_load_id(store):
+    path = os.path.join(store, LOAD_ID_FILE)
+    if os.path.exists(path):
+        os.remove(path)
+
+
+def new_load_id(store):
+    os.makedirs(store, exist_ok=True)
+    with open(os.path.join(store, LOAD_ID_FILE), "w") as fh:
+        fh.write(uuid.uuid4().hex)
+
+
+def sets_sha256(store, form, bindings, expected):
+    """The identity of one whole-set check: the load of the store (`load_id`), the form, and the bindings and expected sets of the class in params.json. A store that
+    was loaded again, or params that were prepared differently, give another hash."""
+    with open(os.path.join(store, LOAD_ID_FILE)) as fh:
+        load_id = fh.read()
+    blob = json.dumps([load_id, form, bindings, expected], sort_keys=True)
+    return hashlib.sha256(blob.encode()).hexdigest()
 
 
 def table_digest(rows):

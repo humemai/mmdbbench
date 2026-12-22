@@ -206,7 +206,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
     def _doc(self, d):
         if self.config == "aligned":
             flat = data.flat_text(d["title"], d["text"])
-            return {"id": d["id"], "share": d["share"], "contents": flat, "tokens": " ".join(data.tokenize(flat))}
+            return {"id": d["id"], "share": d["share"], "contents": flat, "tokens": data.token_text(flat)}
         return {"id": d["id"], "share": d["share"], "title": d["title"], "text": d["text"]}
 
     def insert_batch(self, docs):

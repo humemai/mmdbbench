@@ -7,9 +7,9 @@ What runs
   `humemdb.connect(path, durability=...)`, the library's own Python API, on a file. No raw `sqlite3` is used on the file (HumemDB refuses a file that another SQLite program wrote).
   The two configurations store the text differently, because HumemDB's index options differ from SQLite's tokenizer options:
   aligned  no Cypher index. HumemDB's SQL is SQLite's, and its documentation (docs/data-models.md, "A full-text index is an FTS5 table. The simplest form is a table of your own") describes an FTS5
-           table made in SQL. The table is the SQLite arm's, made through `conn.execute`: `fts5(id UNINDEXED, share UNINDEXED, contents, tokenize='unicode61 remove_diacritics 0')`, the same
-           tokenizer, columns, load (`executemany` in batches of 5,000, then `optimize`), queries (`MATCH`, `ORDER BY rank`, `count(*)`, `share < ?`) and writes as `TextSQLite`. No stop
-           words, no stemming, no diacritic folding, and no client-side encoding is needed.
+           table made in SQL. The table is the SQLite arm's, made through `conn.execute` (`TextSQLite.ANALYZER`): the indexed column holds the lane's own tokens, read by the FTS5 `ascii`
+           tokenizer, and the published text is stored unindexed. The same columns, load (`executemany` in batches of 5,000, then `optimize`), queries (`MATCH`, `ORDER BY rank`, `count(*)`,
+           `share < ?`) and writes as `TextSQLite`. No stop words, no stemming, no diacritic folding.
   vendor   one table `docs(id TEXT PRIMARY KEY, share INTEGER, title TEXT, text TEXT)` and `CREATE FULLTEXT INDEX` (Cypher) on `title` and `text` with `fulltext.analyzer` `standard`, which
            HumemDB builds (since 0.4.0) as one two-column FTS5 table with tokenizer `porter unicode61`, with triggers that keep it current and, for a text key, one key table
            (`humemdb_key_<index>`, docs/cypher.md "Text keys"). Porter stemming, default diacritic folding, no stop words (`standard-no-stop-words` is the same tokenizer). Search is the procedure
@@ -19,7 +19,7 @@ What runs
   index when its statement commits (an FTS5 table is its own index; the vendor index has triggers), so `settle` has nothing to do.
 
 Configurations (design 3.7)
-  aligned  the FTS5 table above: `unicode61 remove_diacritics 0`, one indexed column `contents` (title and text joined by a line break), no stop words, no stemming.
+  aligned  the FTS5 table above: one indexed column `tokens` (the lane's words of title and text), no stop words, no stemming.
   vendor   `fulltext.analyzer` `standard` on `title` and `text` (one two-column FTS5 table, equal column weights): `porter unicode61`, so Porter stemming, no stop words.
   The CJK trigram analyzer (`cjk`) is not used: the lane's data is English.
 
@@ -57,10 +57,10 @@ class TextHumemDB(te.TextMixin, tl.Engine):
     DOC_URL = "https://github.com/humemai/humemdb/blob/main/docs/cypher.md#keyword-and-vector-search"
     ANALYZER = {
         "aligned": {
-            "analyzer": "FTS5 `unicode61 remove_diacritics 0` on a table made in SQL (no Cypher index): lowercase, Unicode letters and digits as tokens, no stop words, no stemming; the SQLite arm's tokenizer",
+            **te.TextSQLite.ANALYZER["aligned"],
+            "analyzer": te.TextSQLite.ANALYZER["aligned"]["analyzer"]
+            + "; the SQLite arm's table, made in SQL (no Cypher index)",
             "bm25": "FTS5 `bm25()`, k1 1.2 and b 0.75 fixed in SQLite's source (not settable)",
-            "fields": "one indexed column `contents`",
-            "index": "fts5(id UNINDEXED, share UNINDEXED, contents, tokenize='unicode61 remove_diacritics 0')",
         },
         "vendor": {
             "analyzer": "`fulltext.analyzer` `standard`: FTS5 `porter unicode61` (Porter stemming, default diacritic folding), no stop words",
@@ -88,7 +88,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
         return TABLE if self.config == "aligned" else "docs"
 
     def _columns(self):
-        return ["contents"] if self.config == "aligned" else ["title", "text"]
+        return ["contents", "tokens"] if self.config == "aligned" else ["title", "text"]
 
     def _indexed(self):
         return self._columns()
@@ -177,7 +177,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
         t0 = time.perf_counter()
         for i in range(0, len(rows), BULK_BATCH):
             self.cx.executemany(
-                sql, rows[i : i + BULK_BATCH]
+                sql, self.with_token_column(rows[i : i + BULK_BATCH])
             )  # one transaction per call (the library refuses a BEGIN statement)
         t1 = time.perf_counter()
         self._create_index()
@@ -278,7 +278,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
     # writes -----------------------------------------------------------
     def _doc_row(self, d):
         if self.config == "aligned":
-            return (d["id"], d["share"], data.flat_text(d["title"], d["text"]))
+            return self.with_token_column([(d["id"], d["share"], data.flat_text(d["title"], d["text"]))])[0]
         return (d["id"], d["share"], d["title"], d["text"])
 
     def _insert(self, doc):

@@ -99,7 +99,13 @@ class TextMixin:
         stores them (the others tokenize inside their own engine). Rows of another configuration pass unchanged."""
         if self.config != "aligned":
             return rows
-        return [{**r, "tokens": " ".join(data.tokenize(r["contents"]))} for r in rows]
+        return [{**r, "tokens": data.token_text(r["contents"])} for r in rows]
+
+    def with_token_column(self, rows):
+        """The same words for the engines whose rows are tuples (id, share, flat text): the words are added as a fourth column, in the aligned configuration only."""
+        if self.config != "aligned":
+            return rows
+        return [(*r, data.token_text(r[2])) for r in rows]
 
     ANALYZER = {}
     fresh = False
@@ -327,6 +333,7 @@ class TextMixin:
         import table_core as core
 
         prep = data.prep_docs(os.path.join(data_dir, self.dataset, data.CORPUS))
+        data.forget_load_id(store)
         self.fresh = True
         self.open(None, store, True)
         try:
@@ -370,6 +377,9 @@ class TextMixin:
             size = self.apparent_bytes()
         finally:
             self.close()
+        data.new_load_id(
+            store
+        )  # after the close, which writes the store's record: a close that fails leaves a store with no id
         return {
             "build_s": info["load_s"] + info["index_build_s"],
             "load_s": info["load_s"],
@@ -398,10 +408,11 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
     FILE = "text.sqlite"
     ANALYZER = {
         "aligned": {
-            "analyzer": "FTS5 `unicode61 remove_diacritics 0`: lowercase, Unicode letters and digits as tokens, no stop words, no stemming",
+            "analyzer": "rewrite: the client writes the lane's tokens (lowercase runs of letters and digits), joined by spaces, into the indexed column `tokens`, read by the FTS5 `ascii` tokenizer, "
+            "which cuts them at the spaces and changes nothing; no stop words, no stemming (`unicode61` keeps some marks and symbols inside a word)",
             "bm25": "`bm25()`, k1 1.2 and b 0.75 fixed in the source (not settable)",
-            "fields": "one indexed column `contents`",
-            "index": "fts5(id UNINDEXED, share UNINDEXED, contents, tokenize='unicode61 remove_diacritics 0')",
+            "fields": "one indexed column `tokens`, not stored again (a contentless table that keeps `id`, `share` and the published text in `contents`)",
+            "index": "fts5(id UNINDEXED, share UNINDEXED, contents UNINDEXED, tokens, content='', contentless_delete=1, contentless_unindexed=1, tokenize='ascii')",
         },
         "vendor": {
             "analyzer": "FTS5 `porter unicode61` (English stemming; the default diacritic folding); FTS5 has no stop word list",
@@ -480,7 +491,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
 
     def _insert_sql(self):
         return (
-            "INSERT INTO fts(id, share, contents) VALUES (?, ?, ?)"
+            "INSERT INTO fts(id, share, contents, tokens) VALUES (?, ?, ?, ?)"
             if self.config == "aligned"
             else "INSERT INTO fts(id, share, title, text) VALUES (?, ?, ?, ?)"
         )
@@ -493,7 +504,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
         t0 = time.perf_counter()
         cx.execute("BEGIN")
         for i in range(0, len(rows), BULK_BATCH):
-            cx.executemany(sql, rows[i : i + BULK_BATCH])
+            cx.executemany(sql, self.with_token_column(rows[i : i + BULK_BATCH]))
         cx.execute("COMMIT")
         t1 = time.perf_counter()
         cx.execute("INSERT INTO fts(fts) VALUES('optimize')")  # the index step: merge the segments into one
@@ -658,11 +669,9 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
 
     # writes -----------------------------------------------------------
     def _doc_row(self, d):
-        return (
-            (d["id"], d["share"], data.flat_text(d["title"], d["text"]))
-            if self.config == "aligned"
-            else (d["id"], d["share"], d["title"], d["text"])
-        )
+        if self.config != "aligned":
+            return (d["id"], d["share"], d["title"], d["text"])
+        return self.with_token_column([(d["id"], d["share"], data.flat_text(d["title"], d["text"]))])[0]
 
     def insert_batch(self, docs):
         self.cx.execute("BEGIN")
@@ -680,7 +689,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
 
     # FTS5 tables take UPDATE and DELETE like any table, by rowid: https://sqlite.org/fts5.html#overview_of_fts5
     def update_one(self, doc):
-        cols = ("contents",) if self.config == "aligned" else ("title", "text")
+        cols = ("contents", "tokens") if self.config == "aligned" else ("title", "text")
         self.cx.execute(
             f"UPDATE fts SET {', '.join(c + ' = ?' for c in cols)} WHERE rowid = (SELECT rid FROM fts_ids WHERE id = ?)",
             (*self._doc_row(doc)[2:], doc["id"]),
@@ -1434,10 +1443,11 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
     DOC = "https://surrealdb.com/docs/surrealdb/models/full-text-search"
     ANALYZER = {
         "aligned": {
-            "analyzer": "`DEFINE ANALYZER ... TOKENIZERS blank, punct FILTERS lowercase`: lowercase, letters and digits as tokens, no stop words, no stemming",
+            "analyzer": "rewrite: the client writes the lane's tokens (lowercase runs of letters and digits), joined by spaces, into a field `tokens`, indexed with `TOKENIZERS blank, punct FILTERS lowercase`; "
+            "no stop words, no stemming (on the published text `punct` keeps punctuation as tokens and keeps combining marks inside a word)",
             "bm25": "`BM25(1.2, 0.75)` set explicitly on the full-text index; `search::score`",
-            "fields": "one indexed field `contents`",
-            "index": "DEFINE INDEX ft ON docs FIELDS contents FULLTEXT ANALYZER aligned BM25(1.2, 0.75) CONCURRENTLY",
+            "fields": "one indexed field `tokens` (the published text stays in `contents`)",
+            "index": "DEFINE INDEX ft ON docs FIELDS tokens FULLTEXT ANALYZER aligned BM25(1.2, 0.75) CONCURRENTLY",
         },
         "vendor": {
             "analyzer": "`TOKENIZERS blank, punct FILTERS lowercase, snowball(english)`: English stemming, no stop word list",
@@ -1453,10 +1463,12 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
     EF = 200
     PREFIX_LEN = 3
     EDGE_DDL = "DEFINE ANALYZER edge TOKENIZERS blank, punct FILTERS lowercase, edgengram(3, 3)"
-    EDGE_FIELD_DDL = "DEFINE FIELD contents_edge ON docs VALUE contents"
     EDGE_INDEX_DDL = "DEFINE INDEX fe ON docs FIELDS contents_edge FULLTEXT ANALYZER edge BM25(1.2, 0.75) CONCURRENTLY"
     FORMS = {"T04": ["q_phrase", "q_phrase_and_order"], "T07": ["q_prefix", "q_prefix_edgengram"]}
-    ORDER_CHECK = "string::contains(string::concat(' ', string::replace(string::lowercase(contents), /[^\\p{L}\\p{N}]+/, ' '), ' '), $p)"  # words are the letters and digits of the text, as the lane's tokenizer reads them
+    ORDER_CHECK = "string::contains(string::concat(' ', string::replace(string::lowercase(contents), /[^\\p{L}\\p{N}]+/, ' '), ' '), $p)"  # vendor: words are the letters and digits of the text
+    ALIGNED_ORDER_CHECK = (
+        "string::contains(string::concat(' ', tokens, ' '), $p)"  # aligned: `tokens` already holds the lane's words
+    )
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
@@ -1491,7 +1503,7 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         if self.config == "vendor":
             self._q("DEFINE FIELD contents ON docs VALUE string::concat(title, ' ', text)")
         self._q(self.EDGE_DDL)
-        self._q(self.EDGE_FIELD_DDL)
+        self._q(self.edge_field_ddl())
 
     def close(self):
         if self.fresh and self._loaded and self.cx is not None:
@@ -1518,13 +1530,21 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
 
     # load -------------------------------------------------------------
     def prepare_rows(self, prep, run_dir):
-        if self.config == "aligned":
+        if self.config == "aligned":  # the tokens are made by `ingest_rows`, inside the load clock
             return [{"id": i, "docid": i, "share": share, "contents": data.flat_text(t, x)} for i, share, t, x in prep]
         return [{"id": i, "docid": i, "share": share, "title": t, "text": x} for i, share, t, x in prep]
 
     def index_plan(self):
         """Both full-text indexes of the store: the load time and the size in the row include the second one."""
-        return super().index_plan() + [f"{self.EDGE_DDL}; {self.EDGE_FIELD_DDL}; {self.EDGE_INDEX_DDL}"]
+        return super().index_plan() + [f"{self.EDGE_DDL}; {self.edge_field_ddl()}; {self.EDGE_INDEX_DDL}"]
+
+    @property
+    def text_field(self):
+        """The field of the full-text index: the lane's words in the aligned configuration, the published text in the vendor one."""
+        return "tokens" if self.config == "aligned" else "contents"
+
+    def edge_field_ddl(self):
+        return f"DEFINE FIELD contents_edge ON docs VALUE {self.text_field}"
 
     def _await_index(self, name):
         deadline = time.time() + ts.INDEX_WAIT_S
@@ -1541,9 +1561,11 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
     def ingest_rows(self, rows, run_dir):
         t0 = time.perf_counter()
         for i in range(0, len(rows), ts.BATCH):
-            self._q("INSERT INTO docs $docs RETURN NONE", {"docs": rows[i : i + ts.BATCH]})
+            self._q("INSERT INTO docs $docs RETURN NONE", {"docs": self.with_tokens(rows[i : i + ts.BATCH])})
         t1 = time.perf_counter()
-        self._q(f"DEFINE INDEX ft ON docs FIELDS contents FULLTEXT ANALYZER {self.config} BM25(1.2, 0.75) CONCURRENTLY")
+        self._q(
+            f"DEFINE INDEX ft ON docs FIELDS {self.text_field} FULLTEXT ANALYZER {self.config} BM25(1.2, 0.75) CONCURRENTLY"
+        )
         self._await_index("ft")
         self._q(self.EDGE_INDEX_DDL)
         self._await_index("fe")
@@ -1615,11 +1637,12 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
                 raise NotImplementedError(f"the edge-ngram index holds prefixes of {self.PREFIX_LEN} characters")
             sql, vars_ = "contents_edge @0@ $q", {"q": b["terms"][0]}
         elif b["op"] == "phrase":
-            sql = f"contents @0,AND@ $q AND {self.ORDER_CHECK}"
+            check = self.ALIGNED_ORDER_CHECK if self.config == "aligned" else self.ORDER_CHECK
+            sql = f"{self.text_field} @0,AND@ $q AND {check}"
             vars_ = {"q": " ".join(b["terms"]), "p": " " + " ".join(b["terms"]) + " "}
         else:
             op = "AND" if b["op"] == "and" else "OR"
-            sql, vars_ = f"contents @0,{op}@ $q", {"q": " ".join(b["terms"])}
+            sql, vars_ = f"{self.text_field} @0,{op}@ $q", {"q": " ".join(b["terms"])}
         if b.get("filter"):
             sql += " AND share < $s"
             vars_["s"] = b["filter"]["share_lt"]
@@ -1679,12 +1702,8 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
     # writes -----------------------------------------------------------
     def _doc(self, d):
         if self.config == "aligned":
-            return {
-                "id": d["id"],
-                "docid": d["id"],
-                "share": d["share"],
-                "contents": data.flat_text(d["title"], d["text"]),
-            }
+            flat = data.flat_text(d["title"], d["text"])
+            return self.with_tokens([{"id": d["id"], "docid": d["id"], "share": d["share"], "contents": flat}])[0]
         return {"id": d["id"], "docid": d["id"], "share": d["share"], "title": d["title"], "text": d["text"]}
 
     def insert_batch(self, docs):
@@ -1697,7 +1716,7 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
     def update_one(self, doc):
         # https://surrealdb.com/docs/surrealql/statements/update (the vendor `contents` is a computed field and follows)
         d = self._doc(doc)
-        cols = ("contents",) if self.config == "aligned" else ("title", "text")
+        cols = ("contents", "tokens") if self.config == "aligned" else ("title", "text")
         self._q(
             f"UPDATE type::record('docs', $rid) SET {', '.join(f'{c} = ${c}' for c in cols)} RETURN NONE",
             {"rid": doc["id"], **{c: d[c] for c in cols}},
@@ -1730,7 +1749,7 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         return [r["docid"] for r in rows]
 
     def cap_bm25_params(self):
-        return "DEFINE INDEX ft ON docs FIELDS contents FULLTEXT ANALYZER aligned BM25(1.2, 0.75): k1 and b are arguments of the index definition (SurrealDB documentation, DEFINE INDEX, full-text index)"
+        return "DEFINE INDEX ft ON docs FIELDS tokens FULLTEXT ANALYZER aligned BM25(1.2, 0.75): k1 and b are arguments of the index definition (SurrealDB documentation, DEFINE INDEX, full-text index)"
 
     def cap_analyzer_choice(self):
         return "DEFINE ANALYZER name TOKENIZERS blank, punct, class, camel FILTERS lowercase, ascii, snowball(english), ngram, edgengram, then FULLTEXT ANALYZER name on the index"
@@ -1773,7 +1792,7 @@ class TextSurrealEmbedded(TextSurreal, ts.SurrealEmbeddedEngine):
         if self.config == "vendor":
             self._q("DEFINE FIELD contents ON docs VALUE string::concat(title, ' ', text)")
         self._q(self.EDGE_DDL)
-        self._q(self.EDGE_FIELD_DDL)
+        self._q(self.edge_field_ddl())
 
     def close(self):
         ts.SurrealEmbeddedEngine.close(self)  # closing the client flushes the store
@@ -1942,7 +1961,7 @@ class ArcadeTextSql:
     def _doc_row(self, d):
         if self.config == "aligned":
             flat = data.flat_text(d["title"], d["text"])
-            return (d["id"], d["share"], flat, " ".join(data.tokenize(flat)))
+            return (d["id"], d["share"], flat, data.token_text(flat))
         return (d["id"], d["share"], d["title"], d["text"])
 
     def _insert_sql(self):
@@ -2343,7 +2362,7 @@ class TextNeo4j(TextMixin, tl.Engine):
     def _doc(self, d):
         if self.config == "aligned":
             flat = data.flat_text(d["title"], d["text"])
-            return {"id": d["id"], "share": d["share"], "contents": flat, "tokens": " ".join(data.tokenize(flat))}
+            return {"id": d["id"], "share": d["share"], "contents": flat, "tokens": data.token_text(flat)}
         return {"id": d["id"], "share": d["share"], "title": d["title"], "text": d["text"]}
 
     def _create(self):
@@ -2452,7 +2471,10 @@ class TextNeo4j(TextMixin, tl.Engine):
         if not b["terms"]:
             return []
         call, params = self._call(b)
-        return [r["id"] for r in self._run(f"{call} RETURN node.docid AS id", **params)]
+        where = ""
+        if b.get("filter"):
+            where, params["s"] = " WHERE node.share < $s", b["filter"]["share_lt"]
+        return [r["id"] for r in self._run(f"{call}{where} RETURN node.docid AS id", **params)]
 
     # writes -----------------------------------------------------------
     def insert_batch(self, docs):
@@ -2714,7 +2736,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
     def _doc(self, i, share, t, x):
         if self.config == "aligned":
             flat = data.flat_text(t, x)
-            return {"docid": i, "share": share, "contents": flat, "tokens": " ".join(data.tokenize(flat))}
+            return {"docid": i, "share": share, "contents": flat, "tokens": data.token_text(flat)}
         return {"docid": i, "share": share, "title": t, "text": x}
 
     def prepare_rows(self, prep, run_dir):

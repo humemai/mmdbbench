@@ -343,8 +343,37 @@ def check_results(config, binds, results, exp):
     return bad
 
 
-def check_sets(eng, cls, config, binds, results, exp, sample):
-    """(ok, note, extra). Aligned configuration: the design's rules, sets and exact counts equal the expected ones (scores and order are never compared, so any order among equal scores
+def check_whole_sets(eng, cls, binds, exp, sample, form, tried, cap_s):
+    """(note, number compared): the whole match set of each of the first `sample` bindings against the expected set, by hash. Run by `qualify`, once per engine,
+    configuration and store, never by a timed run (mmdbbench#922: the fetches of one NQ cell took over 10 minutes). Each fetch has the limit of a whole cell."""
+    bad, n = [], 0
+    for b, e in zip(binds[:sample], exp[:sample]):
+        core.arm_query(cls, form, eng, tried, cap_s=cap_s)
+        if data.set_sha(eng.match_all(b)) != e["sha256"]:
+            bad.append(f"{b['op']} {b['terms']}: the match set differs from the expected set")
+        core.disarm_query()
+        n += 1
+    return "; ".join(bad[:3]), n
+
+
+def needs_sets(cls, config):
+    """Whether a class has whole sets to compare: the term classes of the aligned configuration."""
+    return config == "aligned" and cls in QUERY_CLASSES and cls != "T08"
+
+
+def sets_stale(rec, cls, config, ds, store):
+    """True when a forms entry that has a form does not carry the whole-set check of this store and these params, so `qualify` must do the class again."""
+    if not rec.get("form") or not needs_sets(cls, config) or not ds["expected"].get(cls):
+        return False
+    try:
+        now = data.sets_sha256(store, rec["form"], ds["bindings"][cls], ds["expected"][cls])
+    except FileNotFoundError:
+        return True
+    return (rec.get("sets") or {}).get("sha256") != now
+
+
+def check_sets(eng, cls, config, binds, results, exp):
+    """(ok, note, extra). Aligned configuration: the design's rules, exact counts equal to the expected ones (the whole sets are compared by `qualify`) (scores and order are never compared, so any order among equal scores
     passes). Vendor idiom: the answer must be well formed (distinct ids, at most k) and not empty when the aligned total is above 0 (except a query of stop words only); the agreement of
     the counts with the aligned expectation is reported (`count_agreement`), not judged."""
     aligned = config == "aligned"
@@ -355,13 +384,7 @@ def check_sets(eng, cls, config, binds, results, exp, sample):
         agree += total == exp[i]["total"]
         if aligned and total != exp[i]["total"]:
             bad.append(f"{b['op']} {b['terms']}: {total} matching documents, expected {exp[i]['total']}")
-        elif aligned and i < sample and data.set_sha(eng.match_all(b)) != exp[i]["sha256"]:
-            bad.append(f"{b['op']} {b['terms']}: the match set differs from the expected set")
-    extra = {
-        "count_agreement": (agree / n) if n else None,
-        "bindings_checked": n,
-        "sets_checked": min(sample, n) if aligned else 0,
-    }
+    extra = {"count_agreement": (agree / n) if n else None, "bindings_checked": n}
     return (not bad), "; ".join(bad[:3]), extra
 
 
@@ -480,7 +503,7 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
         ok, note = check_vectors(eng, binds, eng.qvecs, eng.vec_ids, eng.vec_matrix, ds["profile_params"]["sample"])
         extra = {}
     else:
-        ok, note, extra = check_sets(eng, cls, config, binds, last, exp, ds["profile_params"]["sample"])
+        ok, note, extra = check_sets(eng, cls, config, binds, last, exp)
         if ok:
             for pass_ in earlier:
                 bad = check_results(config, binds, pass_, exp)
@@ -537,7 +560,7 @@ def run_query_clients(eng, cls, config, form, ds, binds, exp, row, on_cap=None):
             bad += check_results(config, [binds[i]], [r], exp[i : i + 1])
     for i, r in many["warm_answers"]:  # the cold answers of the clients are answers too
         bad += check_results(config, [binds[i]], [r], exp[i : i + 1])
-    ok, note, extra = check_sets(eng, cls, config, binds, last, exp, ds["profile_params"]["sample"])
+    ok, note, extra = check_sets(eng, cls, config, binds, last, exp)
     if ok and bad:
         ok, note = False, "; ".join(bad[:3])
     row.update(extra)
@@ -765,6 +788,28 @@ def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=Non
             )
             return
         row.update({"form": f["form"], "form_outcome": f["outcome"], "load_mode": "bulk"})
+        if needs_sets(
+            cls, config
+        ):  # the whole sets were compared by `qualify`: on this store and these params, or not at all
+            if sets_stale(f, cls, config, ds, store):
+                row.update(
+                    {
+                        "outcome": "error",
+                        "error": "the whole match sets of this class were not compared on this store with these params: run `qualify` again",
+                        "metrics": {},
+                    }
+                )
+                return
+            sets = f.get("sets") or {}
+            row.update(
+                {
+                    "sets_checked": sets.get("n", 0),
+                    "sets_checked_in": "qualify",
+                    "sets_checked_sha256": sets.get("sha256"),
+                }
+            )
+        else:
+            row["sets_checked"] = 0
         if cls in ("T02", "T08"):
             core.publish_cap_row(
                 row
@@ -848,6 +893,8 @@ def attach_vectors(eng, ds, store):
 def qualify_class(eng, cls, ds, classify, store=None):
     """Try the engine's forms of one class in order on the first binding (a query class) or on documents outside the timed set (a write cell); the first with a
     right answer wins (`answered` for the first form, `rewrite` for a later one). Returns {"form", "outcome"} or {"outcome", "error", "tried"}.
+    A term class of the aligned configuration then has the whole sets of its sample compared (`check_whole_sets`): a set that differs refuses the class (`wrong`, no form);
+    the record of the comparison (`sets`) carries a hash of the store's load and the params.
     `classify(exc)` names an error (`syntax` or `error`)."""
     config = eng.config
     tried, kinds, last = [], set(), None
@@ -881,7 +928,24 @@ def qualify_class(eng, cls, ds, classify, store=None):
                     note += f", {eng.count_hits(b)} matching documents"
             tried.append({"form": form, "status": "ok" if ok else "wrong", "note": note})
             if ok:
-                return {"form": form, "outcome": "answered" if k == 0 else "rewrite", "tried": tried}
+                won = {"form": form, "outcome": "answered" if k == 0 else "rewrite", "tried": tried}
+                if needs_sets(cls, config) and ds["expected"].get(cls):
+                    binds, exp = ds["bindings"][cls], ds["expected"][cls]
+                    bad, n = check_whole_sets(
+                        eng,
+                        cls,
+                        binds,
+                        exp,
+                        ds["profile_params"]["sample"],
+                        form,
+                        tried,
+                        core.cell_limit_s(ds["scale"]),
+                    )
+                    if bad:
+                        tried[-1].update({"status": "wrong", "note": bad})
+                        return {"outcome": "wrong", "error": bad, "tried": tried}
+                    won["sets"] = {"n": n, "sha256": data.sets_sha256(store, form, binds, exp)}
+                return won
             kinds.add("wrong")
         except data.VectorsMissing as e:
             tried.append({"form": form, "status": "not run", "error": str(e)[:400]})

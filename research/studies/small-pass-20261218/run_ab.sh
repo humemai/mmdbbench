@@ -50,12 +50,13 @@ EXP() { echo "$HARNESS/experiments"; }
 # The pinned TSBS generator, for the append file of the time series lane (#908): the loaded data is adopted from the data kit, and its next time steps come from
 # the same generator. Pins (commit, Go) are that kit's config.env; the lane refuses a longer run that does not start with the loaded file. Sets TSBS_GEN_BIN.
 build_tsbs() {
-    local w="$WORK_ROOT/tsbs"
+    local w="$WORK_ROOT/tsbs-$TS_TSBS_COMMIT" # a generator built from another commit is never used again
     TSBS_GEN_BIN="$w/bin/tsbs_generate_data"
     [ -x "$TSBS_GEN_BIN" ] && return 0
     # every step is chained with &&: `set -e` does nothing here, because the caller reads the status (`build_tsbs || return 1`)
     (
         . "$HARNESS/research/studies/data-tpc-tsbs-20261204/config.env" &&
+            [ "$TSBS_COMMIT" = "$TS_TSBS_COMMIT" ] &&
             rm -rf "$w/go" "$w/tsbs-src" &&
             mkdir -p "$w" &&
             curl -fsSL -o "$w/go.tgz" "$GO_URL" &&

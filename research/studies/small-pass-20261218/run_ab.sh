@@ -11,7 +11,6 @@
 #   <lane>-data     table document kv lifecycle ts text graph cross_model (label `cross_model-data`; its data root is made first by the kit cross-model-small-data-20261222): the lane's own inputs, check, load, qualify (its run_ab.sh) for the engines of the roster that run in the driver environment
 #   native-data     load and qualify of the embedded native ArcadeDB arms in the native environment (table document ts text graph cross_model; kv's arm `arcadedb` through the kv wrapper)
 #   vector-plan     the vector lane's schedule.json and a check that its data files are there
-#   calib-reuse     run each lane's `plan`, then copy the finished peaks of the stopped run for the engines whose pins did not move (calib_reuse.py)
 #   mixed-calibrate each lane's `plan` (peak fallback, first calibration cap), then `mixed_pass.py calibrate`: the cells without a peak, once each, never as data
 #   mixed-plan      the merged queue, written, nothing timed
 #   mixed-balance   prints the balance of that queue (the operator reads it)
@@ -122,13 +121,14 @@ lane_plan() {
     # shellcheck disable=SC2086
     uv run --no-project "${w[@]}" python -I "$CLI" plan $ARGS "${extra[@]}" || return $?
 }
-reuse_calibration() {
-    local l old
-    for l in table document; do
-        case "$l" in table) old="$CALIB_FROM_TABLE" ;; document) old="$CALIB_FROM_DOCUMENT" ;; esac
-        lane_def "$l"
-        if [ -e "$old" ]; then uv run --no-project python -I "$HERE/calib_reuse.py" "$l" "$WORKF" "$old" "$CALIB_REUSE_ENGINES" || return 1; else echo "no old calibration $old: the pass calibrates every cell of $l"; fi
-    done
+# the NQ folder of the text lane: links to the published files and to the converted vectors of the hybrid class (T08), whose hashes are checked first
+link_nq() {
+    local d="$TX_DATA/nq" f
+    for f in corpus.jsonl queries.jsonl qrels; do [ -e "$TX_BEIR_NQ/$f" ] || { echo "no $TX_BEIR_NQ/$f"; return 4; }; done
+    [ -L "$d" ] && rm "$d"  # an older kit linked the whole folder, without vectors
+    mkdir -p "$d"
+    printf '%s  %s\n' "$TX_NQ_CORPUS_F32_SHA256" "$TX_NQ_VECTORS/corpus.f32" "$TX_NQ_QUERIES_F32_SHA256" "$TX_NQ_VECTORS/queries.f32" | sha256sum --quiet -c - || { echo "the NQ vectors in $TX_NQ_VECTORS are missing or differ (#887)"; return 4; }
+    for f in "$TX_BEIR_NQ/corpus.jsonl" "$TX_BEIR_NQ/queries.jsonl" "$TX_BEIR_NQ/qrels" "$TX_NQ_VECTORS"; do ln -sfn "$f" "$d/$(basename "$f")"; done
 }
 # the arms of a lane that run on the native wheel (the lane's own name for it)
 native_names() { case "$1" in kv) echo arcadedb ;; vector) echo arcadedb_native ;; *) echo arcadedb_embedded_native ;; esac; }
@@ -192,12 +192,10 @@ run() {
     dry-run)
         pinned_harness || return $?
         need_shape; build_envs || return $?
-        local l pairs=() oldargs=() f vec=()
+        local l pairs=() oldargs=() vec=()
         for l in $LANES; do [ "$l" = vector ] && continue; lane_plan "$l" || return $?; done
-        reuse_calibration || return $?
         for l in $LANES; do [ "$l" = vector ] && continue; lane_def "$l"; pairs+=("$l=$WORKF"); done
         [ -e "$VEC_DIR/schedule.json" ] && vec=(--vector "$VEC_DIR/schedule.json")
-        for f in "table=$CALIB_FROM_TABLE" "document=$CALIB_FROM_DOCUMENT"; do :; done
         for l in table document kv; do [ -e "$WORK_ROOT/old/$l-rows.jsonl" ] && oldargs+=(--old "$l=$WORK_ROOT/old/$l-rows.jsonl"); done
         uv run --no-project --with numpy python -I "$HERE/dry_run.py" "$(EXP)" "$R/cells.tsv" "$(IFS=,; echo "${pairs[*]}")" "${oldargs[@]}" "${vec[@]}"
         ;;
@@ -221,7 +219,7 @@ run() {
         ts) mkdir -p "$TS_WORK" "$TS_DATA"; local T="$(non_native "$TS_BACKENDS" ts)"
             local X=(env TS_DATA="$TS_DATA" TS_WORK="$TS_WORK" TS_RUN="$RUN" TS_PROFILE="$PROFILE" TS_MEM_GB="$MEM_GB_UNTIMED" TS_BACKENDS="$TS_BACKENDS" TS_REAL="$TS_REAL_CHECK,$T" TS_ADOPT="$TS_ADOPT" TS_ADOPT_RECORD="$TS_ADOPT_RECORD" TS_TSBS_COMMIT="$TS_TSBS_COMMIT")
             for ph in inputs check load qualify; do "${X[@]}" OUT="$ph" bash "$E/time_series_lane/run_ab.sh" || return 1; done ;;
-        text) mkdir -p "$TX_WORK" "$TX_DATA"; [ -e "$TX_DATA/nq" ] || ln -s "$TX_BEIR_NQ" "$TX_DATA/nq"; local T="$(non_native "$TX_BACKENDS" text)"
+        text) mkdir -p "$TX_WORK" "$TX_DATA"; link_nq || return $?; local T="$(non_native "$TX_BACKENDS" text)"
             local X=(env TX_DATA="$TX_DATA" TX_WORK="$TX_WORK" TX_RUN="$RUN" TX_PROFILE="$PROFILE" TX_MEM_GB="$MEM_GB_TEXT" TX_BACKENDS="$TX_BACKENDS" TX_REAL="$T" TX_DATASETS="$TX_DATASETS" TX_CONFIGS="$TX_CONFIGS" TX_ADOPT=nq)
             for ph in inputs check load qualify; do "${X[@]}" OUT="$ph" bash "$E/text_search_lane/run_ab.sh" || return 1; done ;;
         cross_model) mkdir -p "$CM_WORK"; local CB="$(non_native "$CM_BACKENDS" cross_model)"
@@ -264,7 +262,6 @@ run() {
         [ ! -e "$VEC_DIR/schedule.json" ] || { echo "$VEC_DIR/schedule.json exists: never overwritten"; return 4; }
         (cd "$(EXP)" && uv run --no-project --with numpy python -I -c 'import sys; sys.path.insert(0, "."); from vector_lane.__main__ import main; sys.exit(main(sys.argv[1:]))' plan --out "$VEC_DIR/schedule.json")
         ;;
-    calib-reuse) pinned_harness || return $?; need_shape; build_envs || return $?; local l; for l in table document; do lane_plan "$l" || return $?; done; reuse_calibration ;;
     mixed-calibrate | mixed-plan | mixed-balance | mixed-par)
         pinned_harness || return $?
         need_shape; build_envs || return $?
@@ -272,7 +269,7 @@ run() {
         mkdir -p "$WORK_ROOT/queue"
         [ -e "$VEC_DIR/schedule.json" ] || { echo "no vector schedule: run OUT=vector-plan first"; return 4; }
         case "$OUT" in
-        mixed-calibrate) for l in $LANES; do [ "$l" = vector ] || lane_plan "$l" || return $?; done; reuse_calibration || return $?
+        mixed-calibrate) for l in $LANES; do [ "$l" = vector ] || lane_plan "$l" || return $?; done
             "${MX[@]}" calibrate "${P[@]}" "${LANE_ARGS[@]}" || return $? ;;
         mixed-plan) "${MX[@]}" plan "${P[@]}" "${LANE_ARGS[@]}" || return $?; cp "$WORK_ROOT/queue/queue_mixed.json" "$WORK_ROOT/queue/queue_mixed.balanced.json" ;;
         mixed-balance) "${MX[@]}" balance --work "$WORK_ROOT/queue" || return $? ;;

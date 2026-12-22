@@ -394,17 +394,15 @@ def cmd_make_synth(a):
 
 
 def cmd_make_inputs(a):
-    """The loaded works are the kit's small size (links, not copies); the insert set is the next `--n-insert` ranks of the kit's pool after the loaded ones."""
+    """The loaded works are the `--k` lowest ranks of the kit's pool, read from its small folder; the insert set is the next `--n-insert` ranks. A small file with only loaded works is
+    linked; one that holds others too (a folder made for a larger size) is copied without them. The counts are checked, and `works` in inputs.json records `--k`."""
     import csv
 
     out = a.data_root
     os.makedirs(p(out, "load"), exist_ok=True)
     os.makedirs(p(out, "insert"), exist_ok=True)
-    for f in sorted(os.listdir(a.small)):
-        if f.endswith(".jsonl.gz"):
-            dst = p(out, "load", f)
-            if not os.path.exists(dst):
-                os.symlink(os.path.abspath(p(a.small, f)), dst)
+    for old in data.files_of(out, "load"):
+        os.unlink(old)  # a link or an earlier copy: the pool is not touched
     ranks = []
     with gzip.open(a.ids, "rt") as fh:
         rd = csv.reader(fh, delimiter="\t")
@@ -412,6 +410,21 @@ def cmd_make_inputs(a):
         for i, h, part in rd:
             ranks.append((int(h, 16), i))
     ranks.sort()
+    loaded = {i for _, i in ranks[: a.k]}
+    n = 0
+    for f in sorted(os.listdir(a.small)):
+        if f.endswith(".jsonl.gz"):
+            lines = list(data.iter_lines([p(a.small, f)]))
+            keep = [ln for ln in lines if json.loads(ln)["id"] in loaded]
+            n += len(keep)
+            if len(keep) == len(lines):
+                os.symlink(os.path.abspath(p(a.small, f)), p(out, "load", f))
+            elif keep:
+                with gzip.GzipFile(p(out, "load", f), "wb", mtime=0) as g:
+                    g.writelines(ln + b"\n" for ln in keep)
+    if n != a.k:
+        print(f"the small folder gives {n} of the {a.k} works to load")
+        return 1
     want = {i for _, i in ranks[a.k : a.k + a.n_insert]}
     got = []
     for f in sorted(os.listdir(a.pool)):
@@ -420,11 +433,16 @@ def cmd_make_inputs(a):
                 if json.loads(ln)["id"] in want:
                     got.append((json.loads(ln)["id"], ln))
     got.sort(key=lambda t: t[0])
+    if len(got) != a.n_insert:
+        print(f"the pool gives {len(got)} of the {a.n_insert} works to insert")
+        return 1
     with gzip.GzipFile(p(out, "insert", "inserts_0000.jsonl.gz"), "wb", mtime=0) as g:
         for _, ln in got:
             g.write(ln + b"\n")
-    man = data.write_manifest(out)
-    print(f"{len(man['files'])} files, {len(got)} insert works (ranks {a.k + 1} to {a.k + a.n_insert} of the pool)")
+    man = data.write_manifest(out, works=n)
+    print(
+        f"{len(man['files'])} files, {n} works to load, {len(got)} insert works (ranks {a.k + 1} to {a.k + a.n_insert} of the pool)"
+    )
     return 0
 
 

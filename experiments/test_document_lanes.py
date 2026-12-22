@@ -5,6 +5,7 @@ No docker, no JVM, no DuckDB and no server here: DuckDB, PostgreSQL and ArcadeDB
 """
 
 import argparse
+import gzip
 import json
 import os
 import re
@@ -144,6 +145,37 @@ def test_manifest_verifies_and_detects_change(root, tmp_path):
     f = os.path.join(r2, "load", "part_0000.jsonl.gz")
     open(f, "ab").write(b"x")
     assert core.verify_inputs(r2, man)
+
+
+def test_make_inputs_loads_the_k_lowest_ranks_of_a_folder_made_for_a_larger_size(
+    tmp_path, capsys, lanes
+):  # `main` calls `setup`: the fixture puts the table lanes' settings back
+    kit, out = tmp_path / "kit", tmp_path / "root"
+    ids = [f"W{i}" for i in range(12)]  # the rank of W<i> is i
+    for part, files in (("small", (range(0, 4), (9, 4, 7, 5))), ("pool", (range(0, 6), range(6, 12)))):
+        (kit / part).mkdir(parents=True)
+        for n, ranks in enumerate(files):
+            with gzip.open(kit / part / f"works_{n}.jsonl.gz", "wt") as fh:
+                fh.writelines(json.dumps({"id": ids[r]}) + "\n" for r in ranks)
+    with gzip.open(kit / "pool_ids.tsv.gz", "wt") as fh:
+        fh.write("id\trank_hash\tpart\n" + "".join(f"{i}\t{r:016x}\t0\n" for r, i in enumerate(ids)))
+
+    def make(k, n_insert=3):
+        argv = ["make-inputs", "--data-root", str(out), "--small", str(kit / "small"), "--pool", str(kit / "pool")]
+        return document_cli.main(
+            argv + ["--ids", str(kit / "pool_ids.tsv.gz"), "--k", str(k), "--n-insert", str(n_insert)]
+        )
+
+    def of(part):
+        return [i for i, _, _ in data.iter_docs(data.files_of(str(out), part))]
+
+    assert make(6) == 0
+    assert of("load") == ["W0", "W1", "W2", "W3", "W4", "W5"] and of("insert") == ["W6", "W7", "W8"]
+    assert (out / "load" / "works_0.jsonl.gz").is_symlink() and not (out / "load" / "works_1.jsonl.gz").is_symlink()
+    assert json.load(open(out / "inputs.json"))["works"] == 6
+    assert make(4) == 0 and of("load") == ids[:4] and of("insert") == ids[4:7]
+    assert make(7) == 1 and "6 of the 7 works to load" in capsys.readouterr().out
+    assert make(4, 9) == 1 and "8 of the 9 works to insert" in capsys.readouterr().out
 
 
 def test_synthetic_works_have_the_shape_the_queries_use(root):

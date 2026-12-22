@@ -259,7 +259,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
 
 
 TextArcadeServer.VECTOR_TARGET = (
-    0.95  # an approximate index: set at the load to a recall@10 of 0.95 (see `te.TextMixin.calibrate_vectors`)
+    0.95  # approximate: a recall of 0.95 at the depth of T08 (`te.TextMixin.calibrate_vectors`)
 )
 te.ENGINES["arcadedb_server"] = TextArcadeServer
 te.ENGINES["arcadedb_server_native"] = tas.ab.variant(TextArcadeServer, "arcadedb_server_native", "native")

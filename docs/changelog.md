@@ -42,6 +42,8 @@ Calibration and provenance, 2026-12-22 ([#878](https://github.com/humemai/mmdbbe
 
 Lifecycle, key-value, and time series classes, 2026-12-22 ([#879](https://github.com/humemai/mmdbbench/issues/879)): a recovery or restart time holds only the database's own work, every served client waits 330 s for a reply so that a slow operation is `over cap` and not an error, PostgreSQL-based classes get the vendor's memory rule, Redis reports its server memory, TimescaleDB runs TSBS's own statements first, and the key-value lane also records throughput over wall time.
 
+Hybrid search recall depth, 2026-12-22 ([#928](https://github.com/humemai/mmdbbench/issues/928)): for `T08`, approximate vector indexes are now set to a recall of at least 0.95 on the top 60 that the query asks for, not the top 10, and the check before the timing uses 50 queries. No published number changes.
+
 Text search fairness, 2026-12-22 ([#881](https://github.com/humemai/mmdbbench/issues/881)): ArangoDB stems its search words, every engine sorts by score only, an empty vendor answer fails the check, and the hybrid class `T08` has a store of its own, with approximate vector indexes set to a recall of at least 0.95 on untimed queries. The query vectors of `T08` are now made by `nq_vectors.py` ([#887](https://github.com/humemai/mmdbbench/issues/887)).
 
 Vector lane limits and effort, 2026-12-22 ([#881](https://github.com/humemai/mmdbbench/issues/881)): the load with its index build and the whole cell each have 3,600 s, as in the other lanes (was 7,200 s for a run, tried three times). The search effort is chosen on queries that are never timed, at a recall target of 0.955, and a run under 0.95 gives no speed.

@@ -157,6 +157,8 @@ class TextMixin:
                 {
                     "vector_breadth": self.breadth,
                     "vector_recall_calibration": self.vector_recall,
+                    "vector_recall_check": getattr(self, "sample_recall", None),  # of `cells.check_vectors`
+                    "vector_recall_depth": self.vector_recall_depth,
                     "vector_target": self.VECTOR_TARGET,
                     "vector_search": "approximate, calibrated" if self.VECTOR_TARGET else "exact scan",
                     "vector_build_s": getattr(self, "vector_build_s", None),
@@ -176,13 +178,22 @@ class TextMixin:
     # store (`vectors.json`); a cell only adopts the store (`adopt_vectors`). Engines that scan (SQLite `vec1`, HumemDB) have no target: their answer is exact.
     VECTOR_TARGET = None
     passage_set = None  # which passages the hybrid store holds (`data.hybrid_view`), written to `vectors.json`
-    VECTOR_K = 10
+    VECTOR_K = data.VECTOR_POOL  # the depth the search effort is chosen at: what T08 asks for (#928)
     VECTOR_CALIBRATION_QUERIES = 100
-    breadth = None
+    breadth = vector_recall_depth = None
     vector_recall = vector_outcome = None
     vector_tried = ()
     _vec_dim = None
-    VECTOR_STATE = ("breadth", "nlists", "nprobe", "vector_recall", "vector_outcome", "vector_tried", "vector_build_s")
+    VECTOR_STATE = (
+        "breadth",
+        "nlists",
+        "nprobe",
+        "vector_recall",
+        "vector_recall_depth",
+        "vector_outcome",
+        "vector_tried",
+        "vector_build_s",
+    )
 
     def attach_vectors(self, ids, matrix):
         """Give the engine the document vectors of the hybrid class. An adapter that has a vector index overrides this and `vector_top`; it is called by the load step."""
@@ -222,14 +233,15 @@ class TextMixin:
         return [self.qvecs[r] for r in rows]
 
     def calibrate_vectors(self):
-        """The smallest breadth of the vector lane's fixed ladder whose recall@10 on the first query vectors reaches `VECTOR_TARGET` (0.95), against the exact top 10, for an engine that
-        searches an approximate index. Untimed, once per store, at the load. An engine that scans has no target and keeps no breadth."""
+        """The smallest breadth of the vector lane's fixed ladder whose recall of the top `VECTOR_K` (the pool of T08) on the first query vectors reaches `VECTOR_TARGET` (0.95), against the
+        exact top `VECTOR_K`, for an engine that searches an approximate index. Untimed, once per store, at the load. An engine that scans has no target and keeps no breadth."""
         if self.VECTOR_TARGET is None:
             return
         import vector_lane.scoring as vs
 
         qs = self.calibration_queries()
         kk = min(self.VECTOR_K, len(self.vec_ids))
+        self.vector_recall_depth = self.VECTOR_K
         want = self.exact_top(qs, kk)
 
         def measure(b):
@@ -264,7 +276,14 @@ class TextMixin:
             raise data.VectorsMissing(
                 "the store was loaded without the vectors of the hybrid class: load it again with the converted vector files in the data root"
             )
-        for k, v in json.load(open(path)).items():
+        with open(path) as fh:
+            state = json.load(fh)
+        depth = state.get("vector_recall_depth") or 10  # a store with no depth on file chose at 10
+        if self.VECTOR_TARGET is not None and depth != self.VECTOR_K:
+            raise RuntimeError(
+                f"the search effort of this store was chosen at depth {depth}, T08 asks for {self.VECTOR_K}: load the hybrid store again"
+            )
+        for k, v in state.items():
             if k in self.VECTOR_STATE:
                 setattr(self, k, v)
         self.vec_ids, self.vec_matrix = ids, matrix
@@ -371,6 +390,7 @@ class TextMixin:
                     "vector_rows": len(ids),
                     "vector_breadth": self.breadth,
                     "vector_recall": self.vector_recall,
+                    "vector_recall_depth": self.vector_recall_depth,
                 }
             self.finish_store()
             n = self.count()
@@ -2567,7 +2587,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
     (`OPTIONS {waitForSync: true}`, inside the clock of the index build); a later write is searchable after the view's commit interval (1 s, the default), which T09 measures, and `settle` waits with the same
     option outside the clock. The load is `POST /_api/import` through `import_bulk`, 5,000 documents per call. T08: ArangoSearch has no vector operator, so the vector side is the engine's vector
     index (FAISS IVF, cosine; the server is started with `--vector-index true`, the opt-in of 3.12) on a stored `vec` attribute, searched with the AQL function `APPROX_NEAR_COSINE` at its smallest
-    `nProbe` that reaches a recall@10 of 0.95 against the exact scan (design 3.7: "each engine searches at its own smallest breadth that reaches it", #336). `nLists` is `4 * sqrt(n)`, the rule of the
+    `nProbe` that reaches a recall of the top 60 (the pool of T08) of 0.95 against the exact scan (design 3.7: "each engine searches at its own smallest breadth that reaches it", #336). `nLists` is `4 * sqrt(n)`, the rule of the
     vector lane. The `nProbe` is the first value of the fixed ladder of the vector lane (`vector_lane/scoring.py`, never derived from one engine's results) whose recall on the first 100 query vectors
     reaches the target; it is chosen once per store, outside the clock, and read from the row (`arangodb_nprobe`, `arangodb_nlists`, `arangodb_vector_recall`). The exact scan with `COSINE_SIMILARITY`
     stays as `vector_top_exact`, a diagnostic that no cell times. The class is the collection property `waitForSync` (`false` at
@@ -2582,9 +2602,8 @@ class TextArango(TextMixin, tar.ArangoEngine):
     BATCH = 5000
     CLASS_SETTINGS = tar.ArangoEngine.CLASS_SETTINGS
     SERVER_FLAGS = ("--vector-index", "true")
-    VECTOR_TARGET = 0.95  # the recall@10 of the design for every engine (3.7, #239)
+    VECTOR_TARGET = 0.95  # the recall target of every engine (3.7, #239), at depth `VECTOR_K`
     VECTOR_CALIBRATION_QUERIES = 100  # the first query vectors of the dataset, a fixed slice
-    VECTOR_K = 10
     nlists = None
 
     @property
@@ -2934,11 +2953,12 @@ class TextArango(TextMixin, tar.ArangoEngine):
         return [b for b in vs.LADDER if b < nlists] + [nlists]
 
     def calibrate_nprobe(self):
-        """The smallest `nProbe` of the fixed ladder whose recall@10 on the first query vectors reaches the target, against the exact top 10 (`select_operating_point` of the vector lane)."""
+        """The smallest `nProbe` of the fixed ladder whose recall of the top `VECTOR_K` on the first query vectors reaches the target, against the exact top `VECTOR_K` (`select_operating_point` of the vector lane)."""
         import vector_lane.scoring as vs
 
         qs = self.calibration_queries()
-        kk = min(self.VECTOR_K, len(self.vec_ids))  # a corpus of fewer than ten documents has fewer neighbours to find
+        kk = min(self.VECTOR_K, len(self.vec_ids))  # a smaller corpus has fewer neighbours to find
+        self.vector_recall_depth = self.VECTOR_K
         want = self.exact_top(qs, kk)
 
         def measure(np_):
@@ -2985,7 +3005,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
         return "db.create_analyzer(name, type, properties, features) with types such as text, delimiter, norm, stem, ngram and pipeline, named per link field in the view"
 
 
-# The engines that search an approximate vector index are set, at the load, to the smallest breadth of the vector lane's ladder that reaches a recall@10 of 0.95 (ArangoDB's rule, #239);
+# The engines that search an approximate vector index are set, at the load, to the smallest breadth of the vector lane's ladder that reaches a recall of 0.95 at the depth T08 asks (ArangoDB's rule, #239, #928);
 # the engines that scan (SQLite `vec1`, HumemDB) answer exactly and keep no target.
 for _cls in (TextElasticsearch, TextSurreal, TextArcadeDB, TextNeo4j):
     _cls.VECTOR_TARGET = 0.95

@@ -52,7 +52,7 @@ ALIGNED_ANALYZER = {
 
 class TextMongoSearch(mt.TextMongoText):
     name = "mongodb_search"
-    VECTOR_TARGET = 0.95  # `$vectorSearch` is approximate: set at the load to a recall@10 of 0.95 (`te.TextMixin.calibrate_vectors`)
+    VECTOR_TARGET = 0.95  # `$vectorSearch` is approximate: set at the load to a recall of 0.95 at the depth of T08 (`te.TextMixin.calibrate_vectors`)
     klass = "served"
     DESIGN_ROW = "mongodb"
     IMAGE = msc.IMAGE

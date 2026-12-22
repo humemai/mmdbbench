@@ -8,7 +8,8 @@ A cell is (backend, lane, scale, workload, durability class), the key format of 
   text_search_load    `bulk-load` (the engine's documented bulk path, named on the row; the path takes no class, the engine is configured `bounded` and read back): the
                initial load with the index build counted in (design 3.0, "One load path for the initial load")
   text_search_write   `insert-batch` (documents added in batches, the index current afterwards) and `T09` (one document inserted, then the time until it is searchable),
-               each in the class `bounded` (design 3.0). `T09`, the smallest write operation, also runs once more at the small size in the class `strict`: the check
+               each in the class `bounded` (design 3.0). `T10` (the text of one loaded document changed) and `T11` (one loaded
+               document deleted), one transaction each, `bounded`, for the backends of `CHANGE_BACKENDS` (mmdbbench#897). `T09`, the smallest write operation, also runs once more at the small size in the class `strict`: the check
                cell `T09.aligned@strict`, solo, n=3, never in the parallel pass, beside its `@bounded` twin. An engine flagged `stricter` has only the one cell.
 
 The logical definitions below are the design page's own words; a definition the page leaves open is marked `question` and is listed in PREREG-text-search-lane.md.
@@ -40,6 +41,12 @@ HARNESS = "text_search_lane/1"
 LANE_QUERY, LANE_LOAD, LANE_WRITE = "text_search_query", "text_search_load", "text_search_write"
 INGEST_CAP_S = 3600  # one load; the cap of one query execution is the shared 300 s. Equal for every engine; decided 2026-12-07 (PREREG section 6)
 LOAD_BULK, INSERT_BATCH, T09 = "bulk-load", "insert-batch", "T09"
+T10, T11 = "T10", "T11"  # change the text of a loaded document, delete a loaded document (mmdbbench#897)
+CHANGES = [T10, T11]
+# the backends of the pass (TX_BACKENDS of the kit), the ones whose engine classes have `update_one` and `delete_one`: no other backend is scheduled for T10 and T11
+CHANGE_BACKENDS = frozenset(
+    "arcadedb_embedded arcadedb_embedded_native arcadedb_server arcadedb_server_native arangodb surrealdb_embedded surrealdb humemdb sqlite elasticsearch".split()
+)
 BOUNDED, STRICT = bc.BOUNDED, bc.STRICT  # the class of every timed write, and the check cell's class (design 3.0)
 CHECK_CELL = T09  # the smallest write operation of the lane
 CHECK_REPS = 3  # the check cell runs solo, n=3
@@ -157,13 +164,33 @@ CELLS = [
         "designed, design only",
         "the design says design only until a harness exists; this is the logic, never timed here",
     ),
+    (
+        T10,
+        LANE_WRITE,
+        "write",
+        "change the text of a document",
+        "replace the text of one loaded passage, by its id, in one transaction",
+        "state: the new marker finds exactly that document, the old word no longer finds it, the count is unchanged",
+        "designed",
+        "the passages and their new text are seeded (`data.change_docs`); the time is the operation alone, not the wait until the change is searchable",
+    ),
+    (
+        T11,
+        LANE_WRITE,
+        "write",
+        "delete a document",
+        "delete one loaded passage, by its id, in one transaction",
+        "state: a search for a rare word of the passage no longer returns the id, the count is before minus deleted",
+        "designed",
+        "the time is the operation alone, not the wait until the delete is searchable",
+    ),
 ]
 BY_ID = {
     c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "evidence", "question"), c)) for c in CELLS
 }
 QUERY_CLASSES = [c for c in data.CLASS_OPS]
 LOAD = [LOAD_BULK]
-WRITE = [INSERT_BATCH, T09]
+WRITE = [INSERT_BATCH, T09, T10, T11]
 WRITES = set(LOAD + WRITE)
 
 
@@ -190,6 +217,11 @@ def is_check_cell(cell):
     return cell.get("durability_class") == STRICT
 
 
+def write_classes(backend):
+    """The write classes of a backend: T10 and T11 only for `CHANGE_BACKENDS`."""
+    return [w for w in WRITE if w not in CHANGES or backend in CHANGE_BACKENDS]
+
+
 def cell_list(backends, scale, configs=data.CONFIGS):
     out = []
     classes = data.DATASETS[data.BY_SCALE[scale]]["classes"]
@@ -214,7 +246,7 @@ def cell_list(backends, scale, configs=data.CONFIGS):
                     "durability_class": "-",
                 }
             )
-            for w in (INSERT_BATCH, T09):
+            for w in write_classes(b):
                 out.append(
                     {
                         "backend": b,
@@ -534,6 +566,69 @@ def visible(eng, docs):
     return [d["id"] for d in docs if eng.count_hits({"op": "and", "terms": [d["marker"]]}) != 1]
 
 
+def finds(eng, word):
+    return eng.match_all({"op": "and", "terms": [word.lower()]})
+
+
+def change_ops(ds):
+    """The operations of T10 and T11: as many as T09's, of loaded documents (the last ones of the list are for `qualify`)."""
+    return ds["change_docs"][: ds["profile_params"]["t09_ops"]]
+
+
+def unchanged(eng, cls, docs):
+    """The ids of the documents whose change (T10) or delete (T11) a search does not show. Outside the clock, after `settle`."""
+    eng.settle()
+    return [
+        d["id"]
+        for d in docs
+        if d["id"] in finds(eng, d["old"]) or (cls == T10 and finds(eng, d["marker"]) != [d["id"]])
+    ]
+
+
+def run_change(eng, cell, form, ds, row, on_cap, cap_s=core.CAP_S):
+    """T10 and T11: one operation on one loaded document is one transaction, one client; warm-up and timed count as T09."""
+    cls, _ = split_workload(cell["workload"])
+    ops = change_ops(ds)
+    w = data.warm_of(len(ops))
+    warm, timed = ops[:w], ops[w:]
+    before = eng.count()
+    fn = getattr(eng, form)
+    for x in warm:
+        fn(x)
+    lat = []
+    memory_peak.window_mark("start")
+    t_all = time.perf_counter()
+    for x in timed:
+        with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
+            t0 = time.perf_counter()
+            fn(x)
+            lat.append((time.perf_counter() - t0) * 1000)
+    wall = time.perf_counter() - t_all
+    memory_peak.window_mark("end", len(timed))
+    bad = unchanged(eng, cls, ops)
+    n_after = eng.count()
+    want = before - len(ops) if cls == T11 else before
+    ok = not bad and n_after == want
+    ls = sorted(lat)
+    med = statistics.median(lat)
+    row.update(
+        {
+            "ops": len(timed),
+            "warm_ops": len(warm),
+            "docs_changed": len(ops),
+            "median_ms": med,
+            "p95_ms": percentile(ls, 0.95),
+            "p99_ms": percentile(ls, 0.99),
+            "total_s": wall,
+            "change_searchable": eng.CHANGE_SEARCHABLE,
+            "answer_ok": bool(ok),
+            "answer_note": "" if ok else f"{len(bad)} changes not shown by a search; count {n_after}, expected {want}",
+            "metrics": {"median_ms": med},
+        }
+    )
+    return row
+
+
 def run_insert(eng, cell, form, ds, row, on_cap, cap_s=core.CAP_S):
     cls, _ = split_workload(cell["workload"])
     ops = insert_ops(cls, ds)
@@ -624,7 +719,9 @@ def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=Non
             core.publish_cap_row(
                 row
             )  # untimed, once: the row that the driver completes if it ends the cell at its limit
-        if cls in WRITE:
+        if cls in CHANGES:
+            run_change(eng, cell, f["form"], ds, row, on_cap)
+        elif cls in WRITE:
             run_insert(eng, cell, f["form"], ds, row, on_cap)
         else:
             if cls == "T08":
@@ -692,7 +789,13 @@ def qualify_class(eng, cls, ds, classify, store=None):
             core.arm_query(cls, form, eng, tried)  # the cap of one query, seen from outside the process (#846)
             if form != "hybrid" and not hasattr(eng, form):
                 raise NotImplementedError(f"the engine class has no form {form}")
-            if cls in WRITE:
+            if cls in CHANGES:
+                x = ds["change_docs"][-1 - k - 3 * CHANGES.index(cls)]  # loaded documents outside the timed ones
+                eng.settle()
+                had = x["id"] in finds(eng, x["old"])  # else the check after the change would prove nothing
+                getattr(eng, form)(x)
+                ok, note = had and not unchanged(eng, cls, [x]), "" if had else "the old word did not find the document"
+            elif cls in WRITE:
                 docs = ds["insert_docs"]
                 x = docs[
                     -1 - k - 3 * WRITE.index(cls)

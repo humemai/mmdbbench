@@ -130,7 +130,7 @@ def test_query_classes_match_the_design_table():
             r"^\| ([^|]+) \| (T\d\d) \|", DESIGN.split("### 3.7 Text search lane")[1].split("### 3.8")[0], re.M
         )
     }
-    assert sorted(rows) == [f"T{i:02d}" for i in range(1, 10)]
+    assert sorted(rows) == [f"T{i:02d}" for i in range(1, 12)]
     assert set(tc.BY_ID) >= set(rows) and set(data.CLASS_OPS) == {f"T{i:02d}" for i in range(1, 9)}
     for q in (
         "single term",
@@ -837,7 +837,7 @@ def test_cli_steps_on_a_tiny_root(study, tmp_path, capfd, monkeypatch):
     assert text_search_cli.cmd_qualify(a) == 0
     forms = json.load(open(os.path.join(work, "forms_sqlite.aligned.nq.json")))
     assert (
-        set(forms) == {"T02", "T08", "insert-batch", "T09"}
+        set(forms) == {"T02", "T08", "insert-batch", "T09", "T10", "T11"}
         and forms["T08"]["outcome"] == "cannot express"
         and forms["T02"]["outcome"] == "answered"
     )

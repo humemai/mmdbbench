@@ -406,6 +406,8 @@ A query string is parsed differently by every engine (default OR in Lucene-style
 | prefix of 3 letters | T07 | Cohere text | Lucene `Prefix3`; typeahead use | designed, weak |
 | hybrid: BM25 top-60 and vector top-60, fused by reciprocal rank fusion with k=60, scored with the NQ qrels | T08 | NQ, with the published BGE-base-en-v1.5 vectors | mem0, Graphiti and Letta (3 of 5); the Elasticsearch RRF default of 60 | code |
 | insert, then time until searchable | T09 | design only until a harness exists | the near-real-time refresh chart of Lucene nightly | designed, design only |
+| change the text of a document, one transaction each, by id | T10 | every text set of the lane, loaded passages | [#897](https://github.com/humemai/mmdbbench/issues/897), added 2026-12-22 | designed |
+| delete a document, one transaction each, by id | T11 | every text set of the lane, loaded passages | [#897](https://github.com/humemai/mmdbbench/issues/897), added 2026-12-22 | designed |
 
 Capabilities are reported as works or cannot with the statement and are not timed: BM25 parameter control, analyzer choice, and an engine's own fusion feature.
 

@@ -193,6 +193,7 @@ def cmd_prepare(a):
             "expected": {c: exp[c] for c in d["classes"] if c in exp},
             "digest": data.expected_digest(corpus),
             "insert_docs": data.insert_docs(corpus, prof["inserts"]),
+            "change_docs": data.change_docs(corpus, df, prof["t09_ops"] + 8),  # T10, T11; 8 spares for `qualify`
             "profile_params": prof,
             "judged_queries": len(qrels) if qrels is not None else 0,
         }
@@ -302,7 +303,7 @@ def _qualify_body(a):
     if not ok:
         print("settings differ:", bad)
         return 1
-    for cls in [c for c in ds["classes"] if c != "T08"] + list(tc.WRITE):
+    for cls in [c for c in ds["classes"] if c != "T08"] + tc.write_classes(a.backend):
         if cls in forms:
             continue
         forms[cls] = tc.qualify_class(eng, cls, ds, classify(eng), store_of(a.work, a.dataset, a.backend, a.config))

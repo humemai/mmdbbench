@@ -68,6 +68,8 @@ DEFAULT_FORMS = {
     "T08": ["hybrid"],
     "insert-batch": ["insert_batch"],
     "T09": ["insert_visible"],
+    "T10": ["update_one"],
+    "T11": ["delete_one"],
 }
 OP_FORM = {
     "term": "q_term",
@@ -288,6 +290,16 @@ class TextMixin:
     def insert_one(self, doc):
         raise NotImplementedError("no single-document insert form")
 
+    CHANGE_SEARCHABLE = "at commit"  # on the T10 and T11 rows: when a search shows the change
+
+    def update_one(self, doc):
+        """Replace the title and text of the loaded document `doc["id"]`, one transaction (T10)."""
+        raise NotImplementedError("no single-document update form")
+
+    def delete_one(self, doc):
+        """Delete the loaded document `doc["id"]`, one transaction (T11)."""
+        raise NotImplementedError("no single-document delete form")
+
     def commit_probe(self, doc):
         """One single-statement autocommit write, for the untimed count of durability calls against commits (design 3.0). The engine's own insert where it has one."""
         self.insert_one(doc)
@@ -416,6 +428,11 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
 
     def _schema(self, cx):
         cx.execute(f"CREATE VIRTUAL TABLE fts USING {self.ANALYZER[self.config]['index']}")
+        # FTS5 has no index on a column, only on rowid (and MATCH): the key table finds the row of a document id, as the id index of the other engines does
+        cx.execute("CREATE TABLE fts_ids(id TEXT PRIMARY KEY, rid INTEGER NOT NULL)")
+
+    def index_plan(self):
+        return super().index_plan() + ["fts_ids(id TEXT PRIMARY KEY, rid): document id to FTS5 rowid"]
 
     def open(self, store, run_dir, writable):
         import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
@@ -476,6 +493,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
         cx.execute("COMMIT")
         t1 = time.perf_counter()
         cx.execute("INSERT INTO fts(fts) VALUES('optimize')")  # the index step: merge the segments into one
+        cx.execute("INSERT INTO fts_ids SELECT id, rowid FROM fts")  # and the id index
         t2 = time.perf_counter()
         back = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}[cx.execute("PRAGMA synchronous").fetchone()[0]]
         return {
@@ -644,13 +662,31 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
 
     def insert_batch(self, docs):
         self.cx.execute("BEGIN")
+        last = self.cx.execute("SELECT rowid FROM fts ORDER BY rowid DESC LIMIT 1").fetchone()
         self.cx.executemany(self._insert_sql(), [self._doc_row(d) for d in docs])
+        # the keys of the rows just added, in one statement: a rowid range, no scan of the table
+        self.cx.execute("INSERT INTO fts_ids SELECT id, rowid FROM fts WHERE rowid > ?", (last[0] if last else 0,))
         self.cx.execute("COMMIT")
 
     def insert_one(self, doc):
+        self.cx.execute("BEGIN")  # one commit per document, in the engine's class
+        cur = self.cx.execute(self._insert_sql(), self._doc_row(doc))
+        self.cx.execute("INSERT INTO fts_ids VALUES (?, ?)", (doc["id"], cur.lastrowid))
+        self.cx.execute("COMMIT")
+
+    # FTS5 tables take UPDATE and DELETE like any table, by rowid: https://sqlite.org/fts5.html#overview_of_fts5
+    def update_one(self, doc):
+        cols = ("contents",) if self.config == "aligned" else ("title", "text")
         self.cx.execute(
-            self._insert_sql(), self._doc_row(doc)
-        )  # autocommit: one commit per document, in the engine's class
+            f"UPDATE fts SET {', '.join(c + ' = ?' for c in cols)} WHERE rowid = (SELECT rid FROM fts_ids WHERE id = ?)",
+            (*self._doc_row(doc)[2:], doc["id"]),
+        )  # one statement, autocommit
+
+    def delete_one(self, doc):
+        self.cx.execute("BEGIN")
+        self.cx.execute("DELETE FROM fts WHERE rowid = (SELECT rid FROM fts_ids WHERE id = ?)", (doc["id"],))
+        self.cx.execute("DELETE FROM fts_ids WHERE id = ?", (doc["id"],))
+        self.cx.execute("COMMIT")
 
     def cap_bm25_params(self):
         raise NotImplementedError(
@@ -1285,6 +1321,16 @@ class TextElasticsearch(TextMixin, tl.Engine):
             index=ES_INDEX, id=doc["id"], document=self._source(self._doc_row(doc)), refresh=False
         )  # visible after the next refresh: T09 polls for it
 
+    CHANGE_SEARCHABLE = "after the next refresh (`index.refresh_interval`, 1 s by default)"
+
+    def update_one(self, doc):
+        # the Update API with a partial document: https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-update
+        self.es.update(index=ES_INDEX, id=doc["id"], doc=self._source(self._doc_row(doc)), refresh=False)
+
+    def delete_one(self, doc):
+        # https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-delete
+        self.es.delete(index=ES_INDEX, id=doc["id"], refresh=False)
+
     def attach_vectors(self, ids, matrix):
         """The vector side of the hybrid class (T08): a `dense_vector` field `vec` (cosine, HNSW) is added to the index mapping and every document gets its vector by a bulk
         partial update, then one refresh. This is outside the clock: it runs when the cell attaches its vectors, once per store (the same call again finds the field)."""
@@ -1633,6 +1679,20 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
     def insert_one(self, doc):
         self._q("INSERT INTO docs $docs RETURN NONE", {"docs": [self._doc(doc)]})
 
+    # by record id, one statement, one transaction
+    def update_one(self, doc):
+        # https://surrealdb.com/docs/surrealql/statements/update (the vendor `contents` is a computed field and follows)
+        d = self._doc(doc)
+        cols = ("contents",) if self.config == "aligned" else ("title", "text")
+        self._q(
+            f"UPDATE type::record('docs', $rid) SET {', '.join(f'{c} = ${c}' for c in cols)} RETURN NONE",
+            {"rid": doc["id"], **{c: d[c] for c in cols}},
+        )
+
+    def delete_one(self, doc):
+        # https://surrealdb.com/docs/surrealql/statements/delete
+        self._q("DELETE type::record('docs', $rid) RETURN NONE", {"rid": doc["id"]})
+
     def attach_vectors(self, ids, matrix):
         """The vector side of T08: a field `vec` filled by bulk updates by record id, an `HNSW` index (cosine) built after, searched with `<|k,ef|>`."""
         super().attach_vectors(ids, matrix)
@@ -1779,6 +1839,21 @@ class ArcadeTextSql:
 
     def _create_indexes(self):
         self._cmd(f"CREATE INDEX ON docs ({', '.join(self._indexed())}) FULL_TEXT METADATA {self._meta()}")
+        self._cmd(
+            "CREATE INDEX ON docs (id) UNIQUE"
+        )  # the id index: T10, T11 and the vector load find a document by it
+
+    def index_plan(self):
+        return [self.ANALYZER[self.config]["index"], "CREATE INDEX ON docs (id) UNIQUE"]
+
+    # UPDATE and DELETE by the indexed id: https://docs.arcadedb.com/arcadedb/reference/sql/sql-update and .../sql-delete
+    DELETE_SQL = "DELETE FROM docs WHERE id = ?"
+
+    def _update(self, d):
+        """(statement, parameters) of T10: every stored column but `id` and `share`."""
+        row = self._doc_row(d)
+        cols = ("contents", "tokens") if self.config == "aligned" else ("title", "text")
+        return f"UPDATE docs SET {', '.join(c + ' = ?' for c in cols)} WHERE id = ?", (*row[2:], row[0])
 
     def prepare_rows(self, prep, run_dir):
         if self.config == "aligned":
@@ -2038,6 +2113,15 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
         ):  # one commit per document, in the engine's class; searchable at commit, T09 polls for it
             self.db.command("sql", self._insert_sql(), *self._doc_row(doc))
 
+    def update_one(self, doc):
+        sql, params = self._update(doc)
+        with self.db.transaction():
+            self.db.command("sql", sql, *params)
+
+    def delete_one(self, doc):
+        with self.db.transaction():
+            self.db.command("sql", self.DELETE_SQL, doc["id"])
+
     def attach_vectors(self, ids, matrix):
         """The vector side of T08: an `ARRAY_OF_FLOATS` property `vec` filled by `UPDATE` by id, an `LSM_VECTOR` index (cosine), searched with `vectorNeighbors`."""
         super().attach_vectors(ids, matrix)
@@ -2046,7 +2130,6 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
             return
         conv = getattr(self._lib(), "to_java_float_array", None)
         self.db.command("sql", "CREATE PROPERTY docs.vec ARRAY_OF_FLOATS")
-        self.db.command("sql", "CREATE INDEX ON docs (id) NOTUNIQUE")
         for i in range(0, len(ids), 2000):
             with self.db.transaction():
                 for j in range(i, min(i + 2000, len(ids))):
@@ -2754,6 +2837,18 @@ class TextArango(TextMixin, tar.ArangoEngine):
         self.db.collection("docs").insert(
             self._doc(doc["id"], doc["share"], doc["title"], doc["text"]), silent=True
         )  # searchable after the view's next commit: T09 polls for it
+
+    CHANGE_SEARCHABLE = "after the view's next commit (`commitIntervalMsec`, 1 s by default)"
+
+    # one AQL query is one transaction; the document is found through the persistent index on `docid`
+    def update_one(self, doc):
+        # https://docs.arangodb.com/3.12/aql/high-level-operations/update/
+        new = self._doc(doc["id"], doc["share"], doc["title"], doc["text"])
+        self.aql("FOR d IN docs FILTER d.docid == @id UPDATE d WITH @new IN docs", id=doc["id"], new=new)
+
+    def delete_one(self, doc):
+        # https://docs.arangodb.com/3.12/aql/high-level-operations/remove/
+        self.aql("FOR d IN docs FILTER d.docid == @id REMOVE d IN docs", id=doc["id"])
 
     def attach_vectors(self, ids, matrix):
         """The vector side of T08: a `vec` attribute set on every document by id (one AQL statement per 500 documents, on the `docid` index), once per store."""

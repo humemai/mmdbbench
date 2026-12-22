@@ -15,7 +15,7 @@ A size is `small` or `large`. The vector lane also has a `medium` size of 3,000,
 ## Queries
 
 - A query of a published suite keeps its own id and is always written with the suite name: TPC-H Q1, TPC-C New-Order, LDBC SNB IS3, LSQB Q4, YCSB workload A, TSBS `lastpoint`.
-- A query of ours has a readable name first and a short id second. Ids are sequential inside a lane and never interleaved: `D01` to `D07` are document OLTP and `D08` to `D13` are document OLAP, `T01` to `T09` are text search, `CM01` to `CM10` are cross-model, and `INV1` to `INV8` are the lifecycle invariants.
+- A query of ours has a readable name first and a short id second. Ids are sequential inside a lane and never interleaved: `D01` to `D07` are document OLTP and `D08` to `D13` are document OLAP, `T01` to `T11` are text search, `CM01` to `CM10` are cross-model, and `INV1` to `INV8` are the lifecycle invariants.
 - A cell is written `engine/lane/scale/workload@durability`, for example `sqlite/table_oltp/tpch_small/read_modify_write@bounded`. A read-only cell has no durability class.
 
 ## Evidence

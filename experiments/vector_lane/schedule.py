@@ -15,7 +15,10 @@ NEEDED_SPREAD = (
     sq.NEEDED_SPREAD
 )  # a cell whose first NEEDED valid runs spread by more than SPREAD_LIMIT gets this many (#689)
 SPREAD_LIMIT = sq.SPREAD_LIMIT
-RUN_CAP_S = 7200  # a run still going after this long is stopped: outcome "did not finish", never data
+# The limits of a cell are the shared ones, enforced from outside the cell by `cmd_cell` (`limits.py`): 3,600 s for the load with its index build and 3,600 s for the whole cell at the
+# small size, apart from each other (#881, #866). `RUN_CAP_S` is only the last resort of this driver, for a run that outlived its own supervisor: the whole-cell limit plus the
+# supervisor's grace and the stop wait of `stop_group`. It is never the limit of a cell, and a run it stops is `over the limit` like any other.
+RUN_CAP_S = 3600 + 10 + 120
 CONTROL_CELL = "sqlite_vec1/sift1m"  # the A/A control: this cell and its copy `CONTROL_CELL@aa` are two cells of the queue that run the same arm and dataset
 CONTROL_SUFFIX = "@aa"
 

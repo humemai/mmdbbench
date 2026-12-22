@@ -4,6 +4,8 @@ import numpy as np
 
 K = 10
 TARGET = 0.95
+CHOICE_TARGET = 0.955  # the search effort is chosen at this recall, on queries that are never timed: a small margin above the target, so that a build that lands a little lower still reaches 0.95 (#881)
+CALIBRATION_EVERY = 5  # the queries at positions 4, 9, 14, ... (a fifth of them) choose the effort; the others are timed and scored. A fixed rule of position, the same for every arm and dataset
 SMOKE_BEST_FLOOR = 0.90  # the smoke (10,000 vectors, 100 queries) passes a "not reached" cell whose best recall is at least this: indexes built fresh each run vary by a few points (#500)
 LADDER = (10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 160, 192, 256, 320, 384, 512, 640, 768, 1000)
 

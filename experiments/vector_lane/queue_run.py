@@ -66,7 +66,7 @@ class _Child:
     def poll(self):
         rc = self.p.poll()
         if rc is None and self.cap_s is not None and time.time() - self.t_start > self.cap_s:
-            self.timed_out = True  # the run cap (PREREG section 12): stop the run's group; the outcome is "did not finish" and it is never data
+            self.timed_out = True  # the run outlived its own supervisor (`schedule.RUN_CAP_S`): stop the run's group; the cell is over its limit and is not run again (#881)
             self.kill()
             return self.p.poll()
         if (
@@ -216,13 +216,13 @@ def queue_hooks(
             ],  # the queue's own delta; a failed end read stays None (not measured), never a later sample (#615)
             "throttle_share": rec.get("throttle_share"),  # recorded for every run, calibration included (#755)
             "timeout": child.timed_out,
-            "outcome": "did not finish" if child.timed_out else None,
+            "outcome": "over the limit" if child.timed_out else None,
         }
         with open(log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
         containers.sweep_dead_owners()  # a container of a cell that ended without closing it goes here; one whose owner lives is never touched
         if child.timed_out:
-            return f"did not finish: stopped after the cap of {cap_s} s"
+            return f"{sq.OVER_LIMIT_PREFIX}: the run outlived its supervisor and was stopped after {cap_s} s"
         mine = [
             r for r in rows() if r.get("exec_id") == child.exec_id
         ]  # this execution's row: a child that wrote none is not credited with an earlier run's

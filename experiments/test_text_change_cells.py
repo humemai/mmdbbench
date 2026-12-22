@@ -1,6 +1,7 @@
 """T10 (change the text of a document) and T11 (delete a document) of the text search lane (mmdbbench#897): which backends are scheduled, the passages, and the check after the clock."""
 
 import argparse
+import json
 import os
 import re
 
@@ -37,6 +38,32 @@ def test_the_passages_are_loaded_ones_with_a_new_text_of_their_own(study):
     for d in docs:
         assert d["old"] in data.tokenize(loaded[d["id"]]) and d["old"] not in data.tokenize(d["title"])
         assert d["old"] not in data.tokenize(d["text"]) and data.tokenize(d["text"])[-1] == d["marker"]
+
+
+def test_words_that_stemming_could_merge_are_alike():
+    for a, b in (
+        ("run", "running"),
+        ("Copy", "copies"),
+        ("connect", "connected"),
+        ("fly", "flying"),
+        ("city", "cities"),
+        ("die", "dying"),
+    ):
+        assert data.alike(a, b) and data.alike(b, a), (a, b)
+    for a, b in (("a", "against"), ("an", "answer"), ("contest", "connected"), ("theme", "running")):
+        assert not data.alike(a, b) and not data.alike(b, a), (a, b)
+
+
+def test_a_replaced_text_keeps_no_word_like_the_old_one(tmp_path):
+    corpus = tmp_path / "corpus.jsonl"
+    texts = [f"running number{'abcdefgh'[k]} x_running run Runner stays" for k in range(8)]
+    corpus.write_text(
+        "".join(json.dumps({"_id": f"d{k}", "title": "", "text": t}) + "\n" for k, t in enumerate(texts)), "utf-8"
+    )
+    docs = data.change_docs(str(corpus), {"running": 1}, 2)
+    assert [d["old"] for d in docs] == ["running"] * 2
+    for d in docs:
+        assert data.tokenize(d["text"])[1:3] == ["x", "stays"] and len(data.tokenize(d["text"])) == 4
 
 
 def loaded_study(study, backend):

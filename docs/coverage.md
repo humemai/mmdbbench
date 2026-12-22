@@ -7,8 +7,8 @@ Each column is a part of the benchmark, each row a kind of work that people expe
 | load all data | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | add | yes | - | yes | - | yes | - | no | yes | yes | yes | yes | yes |
 | read with the queries of the model | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| change | yes | - | yes | - | yes | - | no | no | - | yes | yes | yes |
-| delete | yes | - | yes | - | yes | - | no | no | - | - | yes | yes |
+| change | yes | - | yes | - | yes | - | no | yes | - | yes | yes | yes |
+| delete | yes | - | yes | - | yes | - | no | yes | - | - | yes | yes |
 | search with a filter, or within one user | yes | yes | yes | yes | yes | yes | yes | yes | yes | - | yes | yes |
 | several clients at once | no | - | no | - | no | - | no | no | no | yes | no | no |
 | searches while the data changes | no | - | no | - | no | - | no | no | no | yes | no | no |
@@ -29,19 +29,17 @@ Each column is a part of the benchmark, each row a kind of work that people expe
 |---|---|---|
 | add | vector | [#895](https://github.com/humemai/mmdbbench/issues/895) |
 | change | vector | [#895](https://github.com/humemai/mmdbbench/issues/895) |
-| change | text search | [#897](https://github.com/humemai/mmdbbench/issues/897) |
 | delete | vector | [#895](https://github.com/humemai/mmdbbench/issues/895) |
-| delete | text search | [#897](https://github.com/humemai/mmdbbench/issues/897) |
 | several clients at once | table OLTP, document OLTP, graph OLTP, vector, text search, time series, cross-model, lifecycle | [#898](https://github.com/humemai/mmdbbench/issues/898) |
 | searches while the data changes | vector | [#895](https://github.com/humemai/mmdbbench/issues/895) |
-| searches while the data changes | text search | [#897](https://github.com/humemai/mmdbbench/issues/897) |
+| searches while the data changes | text search | none |
 | searches while the data changes | table OLTP, document OLTP, graph OLTP | [#898](https://github.com/humemai/mmdbbench/issues/898) |
 | searches while the data changes | time series, cross-model, lifecycle | none |
 | undo a transaction | document OLTP, graph OLTP, cross-model, lifecycle | none |
 | lost writes after a killed process: only in the lifecycle lane and the durability audit | table OLTP, document OLTP, graph OLTP, text search, time series, key-value, cross-model | none |
 | lost writes after a killed process | vector | [#107](https://github.com/humemai/mmdbbench/issues/107) |
 | speed and disk use after many changes | vector | [#895](https://github.com/humemai/mmdbbench/issues/895) |
-| speed and disk use after many changes | text search | [#897](https://github.com/humemai/mmdbbench/issues/897) |
+| speed and disk use after many changes | text search | none |
 | speed and disk use after many changes | table OLTP, document OLTP, graph OLTP, time series, key-value, cross-model | none |
 | first read after a restart | table OLTP, document OLTP, document OLAP, graph OLTP, graph OLAP, vector, text search, time series, key-value, cross-model | none |
 | data larger than memory: the large size is about ten times the small one and still fits in 64 GB | everywhere | [#174](https://github.com/humemai/mmdbbench/issues/174) |

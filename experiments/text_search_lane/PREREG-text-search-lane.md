@@ -328,3 +328,24 @@ A row carries two memory figures, read inside the cell process once per second f
 - The time is the operation alone. An engine that makes a change searchable later (Elasticsearch: the next refresh; ArangoDB: the view's next commit) says so on the row (`change_searchable`); the wait is not timed.
 - Every engine finds a document by an index on its id, built in the load and counted in it. SurrealDB, Elasticsearch, ArangoDB and HumemDB's vendor table had one. Added: `CREATE INDEX ON docs (id) UNIQUE` for ArcadeDB (before, only the hybrid store had one, not unique), and the key table `fts_ids` (id to FTS5 rowid) for SQLite and for HumemDB's aligned FTS5 table, which FTS5 cannot index by a column. The inserts of `insert-batch` and `T09` keep these up to date in the same transaction, so their loads and inserts differ from what this registration described before.
 - Each engine uses its own update and delete; the form and its documentation link are at the method in the engine class.
+
+## Amendment of 2026-12-22: NQ runs every query type that needs no judgments (Refs #916; added before any timed run uses it)
+
+- What was wrong: the pass schedules one data set of this lane, NQ, and NQ had only `T02` and `T08`. So no cell of the pass would have run a single term, an AND, a phrase, an exact total, a filter, or a prefix.
+- NQ now also runs `T01` and `T03` to `T07`, in the aligned configuration only. There every engine splits words the same way, so the match sets and the counts can be compared with our own expected sets. The vendor idiom on NQ keeps `T02` and `T08`, where relevance is scored.
+- The bindings are drawn from the NQ passages by the program of section 2, with the same seed, the same rules, and the same numbers: 20 terms from each decile for `T01`, and 100 bindings each for `T03` to `T07`. The expected sets, the sample of 10 whole sets, the count of every binding, and `qualify` are those of sections 2, 4, and 9. No rule changes.
+- The deciles are cut over the distinct tokens, not over their occurrences. So the deciles that `T03` and `T06` draw from (at most 9) hold rare words only, and their match sets are small. This is what section 2 registers.
+- The 8-client search stays `T02.aligned.8clients` on NQ (the amendment of the same date, #898). Cohere, which has no judged questions, takes `T01`.
+- The program that computes the expected sets now reads the passages once and keeps none of them, because NQ has 2,681,468. It gives the same sets as before.
+- HotpotQA keeps `T02` only. The Cohere text keeps its six types; the pass does not schedule it.
+
+## Amendment of 2026-12-22: at the small size, the hybrid class T08 searches 250,000 passages of NQ (Refs #887; added before any timed run uses it)
+
+Why: T08 needs a store with the text and the 768-dimension vectors of the passages. With all 2,681,468 passages, the first two databases tried (ArcadeDB server and Elasticsearch) did not finish the load within the limit of 3,600 s in an untimed load test on 4 cpus. A class that most databases cannot load compares nothing.
+
+- **The set.** At the small size the T08 store holds 250,000 passages of NQ: every passage with a judgement in the test qrels, and the others drawn once from the rest, those with the lowest SHA-256 of `<seed>/hybrid-set:<id>`, all in `corpus.jsonl` order. It is a function of the ids, the qrels, and the seed, so it is the same for every engine, configuration, pass, and repetition. The size is part of the definition of the data set (`hybrid_passages` in `text_search_data.py`). The full set is the large size of T08.
+- **The vectors** are the matching rows of `vectors/corpus.f32`, copied, never encoded again. The query vectors, the fusion rule, the pool sizes, and the sample of 200 judged questions do not change.
+- **Identity.** `prepare` writes the set into the study folder and records in `params.json` the number of passages, the SHA-256 of their ids (one per line, in order), and the SHA-256 of the two files. The load checks the files, the store records the set it was built from, a cell refuses a store built from another set, and every T08 row carries `hybrid_passages`, `hybrid_ids_sha256`, and `hybrid_vectors_sha256`. The kit of the next small pass pins the number and the SHA-256 of the ids.
+- **Statistics and oracle.** The BM25 statistics of the T08 store are those of the 250,000 passages, for every engine alike. The exact vector search that checks the vector side runs over the same passages.
+- **What the figures mean.** nDCG@10 and recall@100 stay valid because every judged passage is in the set. They compare databases with each other. They are not comparable with published results on the full NQ set, and not with the T02 figures, which are measured on the full set.
+- **Not changed:** T01 to T07 and T09 to T11 use the full NQ text.

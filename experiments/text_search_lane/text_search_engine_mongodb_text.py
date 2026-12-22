@@ -7,7 +7,7 @@ What runs
 
 Configurations (design 3.7)
   aligned  a rewrite, the counterpart of the ArcadeDB class: the client writes the lane's own tokens (`data.tokenize`: lowercase runs of letters and digits) into a field `tokens` joined by single
-           spaces, and a text index on `tokens` with `default_language: "none"` (no stop words, no stemming) reads it. `$diacriticSensitive` is true so that no letter is folded. The published
+           spaces, with one more space at each end (a quoted phrase matches as a piece of the text, so only the spaces make it whole words), and a text index on `tokens` with `default_language: "none"` (no stop words, no stemming) reads it. `$diacriticSensitive` is true so that no letter is folded. The published
            text stays in `contents`.
   vendor   the documented default: a text index on `title` and `text` with `default_language: "english"` (stemming and stop words).
   `$text` has no BM25 parameters (k1 and b): the capability is `cannot`, with the page of the operator.
@@ -186,6 +186,11 @@ class TextMongoText(te.TextMixin, tl.Engine):
             ]
         return [{"_id": i, "id": i, "share": share, "title": t, "text": x} for i, share, t, x in prep]
 
+    def with_tokens(self, rows):
+        """The lane's tokens with a space before the first and after the last one, so that `_search_text` can ask for whole words."""
+        rows = super().with_tokens(rows)
+        return [{**r, "tokens": f" {r['tokens']} "} for r in rows] if self.config == "aligned" else rows
+
     def _create_index(self):
         lang = "none" if self.config == "aligned" else "english"
         self.coll.create_index([(f, "text") for f in self._text_fields()], default_language=lang, name="ft")
@@ -234,10 +239,12 @@ class TextMongoText(te.TextMixin, tl.Engine):
     # -- queries
     def _search_text(self, b):
         t, op = b["terms"], b["op"]
+        # a quoted phrase matches as a piece of the text, so `"to me"` finds "to men"; a space on both sides, which every token of the aligned field has, makes it whole words
+        q = '" {} "' if self.config == "aligned" else '"{}"'
         if op == "phrase":
-            return '"' + " ".join(t) + '"'
+            return q.format(" ".join(t))
         if op == "and":
-            return " ".join(f'"{x}"' for x in t)
+            return " ".join(q.format(x) for x in t)
         if op == "prefix":
             return t[0] + "*"
         return " ".join(t)
@@ -295,13 +302,7 @@ class TextMongoText(te.TextMixin, tl.Engine):
     def _doc(self, d):
         if self.config == "aligned":
             flat = data.flat_text(d["title"], d["text"])
-            return {
-                "_id": d["id"],
-                "id": d["id"],
-                "share": d["share"],
-                "contents": flat,
-                "tokens": " ".join(data.tokenize(flat)),
-            }
+            return self.with_tokens([{"_id": d["id"], "id": d["id"], "share": d["share"], "contents": flat}])[0]
         return {"_id": d["id"], "id": d["id"], "share": d["share"], "title": d["title"], "text": d["text"]}
 
     def insert_batch(self, docs):

@@ -22,7 +22,7 @@ read with the queries of the model	table OLTP, table OLAP	yes	table_lanes/table_
 read with the queries of the model	document OLTP, document OLAP	yes	document_lanes/document_cells.py	D01, D08 to D13
 read with the queries of the model	graph OLTP, graph OLAP	yes	graph_lanes/graph_cells.py
 read with the queries of the model	vector	yes	vector_lane/cell.py	nearest neighbours
-read with the queries of the model	text search	yes	text_search_lane/text_search_cells.py	T01 to T08
+read with the queries of the model	text search	yes	text_search_lane/text_search_cells.py	T01 to T08; T01 and T03 to T07 in the aligned configuration only
 read with the queries of the model	time series	yes	time_series_lane/time_series_cells.py	the 15 TSBS queries
 read with the queries of the model	key-value	yes	key_value_lane/key_value_cells.py
 read with the queries of the model	cross-model	yes	cross_model_lane/cross_model_cells.py	CM01 to CM04

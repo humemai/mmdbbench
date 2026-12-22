@@ -152,6 +152,14 @@ link_nq() {
     printf '%s  %s\n' "$TX_NQ_CORPUS_F32_SHA256" "$TX_NQ_VECTORS/corpus.f32" "$TX_NQ_QUERIES_F32_SHA256" "$TX_NQ_VECTORS/queries.f32" | sha256sum --quiet -c - || { echo "the NQ vectors in $TX_NQ_VECTORS are missing or differ (#887)"; return 4; }
     for f in "$TX_BEIR_NQ/corpus.jsonl" "$TX_BEIR_NQ/queries.jsonl" "$TX_BEIR_NQ/qrels" "$TX_NQ_VECTORS"; do ln -sfn "$f" "$d/$(basename "$f")"; done
 }
+# the passages of the T08 store as `prepare` recorded them (params.json) are the pinned ones (#887)
+check_t08_set() {
+    uv run --no-project python -I -c 'import json, sys
+h = json.load(open(sys.argv[1]))["datasets"]["nq"].get("hybrid") or {}
+got = (str(h.get("passages")), h.get("ids_sha256"))
+sys.exit(0 if got == tuple(sys.argv[2:4]) else f"the T08 passage set is {got}, the kit pins {tuple(sys.argv[2:4])} (#887)")' \
+        "$TX_WORK/params.json" "$TX_T08_PASSAGES" "$TX_T08_IDS_SHA256"
+}
 # the arms of a lane that run on the native wheel (the lane's own name for it)
 native_names() { case "$1" in kv) echo arcadedb ;; vector) echo arcadedb_native ;; *) echo arcadedb_embedded_native ;; esac; }
 non_native() { local b out=() n; n=",$(native_names "$2"),"; for b in ${1//,/ }; do case "$n" in *",$b,"*) ;; *) out+=("$b") ;; esac; done; (IFS=,; echo "${out[*]}"); }
@@ -245,7 +253,10 @@ run() {
             ls "$TS_DATA"/append/*.lp.gz >/dev/null || return 1 ;;  # the `append` cell's readings (#908)
         text) mkdir -p "$TX_WORK" "$TX_DATA"; link_nq || return $?; local T="$(non_native "$TX_BACKENDS" text)"
             local X=(env TX_DATA="$TX_DATA" TX_WORK="$TX_WORK" TX_RUN="$RUN" TX_PROFILE="$PROFILE" TX_MEM_GB="$MEM_GB_TEXT" TX_BACKENDS="$TX_BACKENDS" TX_REAL="$T" TX_DATASETS="$TX_DATASETS" TX_CONFIGS="$TX_CONFIGS" TX_ADOPT=nq)
-            for ph in inputs check load qualify; do "${X[@]}" OUT="$ph" bash "$E/text_search_lane/run_ab.sh" || return 1; done ;;
+            for ph in inputs check load qualify; do
+                "${X[@]}" OUT="$ph" bash "$E/text_search_lane/run_ab.sh" || return 1
+                [ "$ph" != check ] || check_t08_set || return 4
+            done ;;
         cross_model) mkdir -p "$CM_WORK"; local CB="$(non_native "$CM_BACKENDS" cross_model)"
             [ -e "$CM_DATA/inputs.json" ] || { echo "no cross-model data root $CM_DATA: run the kit cross-model-small-data-20261222 (build, check) first"; return 4; }
             grep -q '"profile": "small"' "$CM_DATA/inputs.json" || { echo "$CM_DATA is not the small set (inputs.json does not say profile small): a stand-in root is never data of the pass"; return 4; }
@@ -269,6 +280,7 @@ run() {
             for b in arcadedb_embedded_native; do
                 echo "== native $l $b"
                 lane_cli_native "$l" load "${c[@]}" --backend "$b" || return 1
+                [ "$l" != text ] || lane_cli_native "$l" load "${c[@]}" --mem-gb "$MEM_GB_TEXT" --backend "$b" --vectors || return 1 # the hybrid store (T08)
                 lane_cli_native "$l" qualify "${c[@]}" --backend "$b" || return 1
                 [ "$l" != document ] || lane_cli_native "$l" capabilities "${c[@]}" --backend "$b" || return 1
             done

@@ -335,7 +335,7 @@ go build ./cmd/tsbs_generate_data && go build ./cmd/tsbs_generate_queries
 #### BEIR NQ (text search lane, small, scored)
 
 - Size: small.
-- Used for: text search lane, small size: the published corpus (2,681,468 passages), the 3,452 test queries and the test qrels, no subset.
+- Used for: text search lane, small size: the published corpus (2,681,468 passages), the 3,452 test queries and the test qrels; the hybrid class T08 searches 250,000 of the passages (every judged one and others drawn once with the seed, mmdbbench#887).
 - How: download the zip from the BEIR host (TU Darmstadt) and check the md5 of the BEIR README and our SHA-256; the zip is used unmodified, the corpus is never cut.
 - Licence: CC BY-SA 3.0 (as the BEIR paper reports it; the original owner is the Natural Questions dataset).
 - Queries and expected output: https://github.com/beir-cellar/beir (README table of datasets, with the md5 of every zip).
@@ -774,6 +774,8 @@ The harness of the text search lane (BM25 retrieval on BEIR, the Boolean classes
 The harness downloads nothing. A BEIR zip that is already on disk is unpacked after its md5 is compared with the one the design records, and the SHA-256 of every file goes into `inputs.json`. The next small pass uses BEIR NQ only (the large size adds HotpotQA).
 
 The hybrid class `T08` (BM25 top 60 and vector top 60, fused in the client) needs vectors of the passages and the queries. `experiments/text_search_lane/nq_vectors.py convert` makes them: the passage vectors come from Pyserini's published BGE-base-en-v1.5 index of BEIR NQ, and the query vectors are encoded on CPU with the same model. It downloads that index (about 7.6 GB) and fails unless exact search over the written files reproduces Anserini's published figures within 0.005. The kit of the next small pass checks the SHA-256 of the two files (`config.env`) before it links them. Put the `vectors` folder into the `nq` folder of the data root before `make-inputs`, and build the hybrid store with `load --vectors`. Without the vectors `T08` is `not run`.
+
+At the small size the hybrid store holds 250,000 passages: every passage with a judgement, and others drawn once with the seed of the study. `prepare` writes them and the matching vector rows into `hybrid_set/` of the study folder and records the number and SHA-256 hashes in `params.json`; `load --vectors` builds the store from that folder. `T01` to `T07` and `T09` to `T11` use the full NQ text. The `T08` figures compare databases with each other, not with published results on the full set.
 
 ```bash
 TX="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with numpy==2.5.5 --with humemdb==0.4.1 python -I experiments/text_search_lane/text_search_cli.py"

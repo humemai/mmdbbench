@@ -69,6 +69,8 @@ def study(tmp_path_factory):
         durability="bounded",
     )
     assert text_search_cli.cmd_prepare(a) == 0
+    hybrid = json.load(open(os.path.join(work, "params.json")))["datasets"]["nq"]["hybrid"]
+    built_from = {"passage_set": {k: hybrid[k] for k in data.SET_FIELDS}}
     with pytest.MonkeyPatch.context() as mp:
         # these stores need no compiled `vec1`: the load builds no vector index here, the tests that need a vector side use a test-only adapter, and the store carries the empty state file
         # that a load with vectors would write (`vectors.json`)
@@ -79,7 +81,7 @@ def study(tmp_path_factory):
                 with open(
                     os.path.join(text_search_cli.store_of(work, ds, "sqlite", cfg), data.VECTORS_VERSION_FILE), "w"
                 ) as fh:
-                    fh.write("{}")
+                    json.dump(built_from if ds == "nq" else {}, fh)
     return a, root, work, json.load(open(os.path.join(work, "params.json")))
 
 
@@ -158,12 +160,29 @@ def test_datasets_match_the_design():
         assert d["md5"] in section and f"{d['passages']:,}" in section and f"{d['test_queries']:,}" in section
     assert (
         data.DATASETS["cohere"]["scored"] is False
-        and data.DATASETS["nq"]["classes"] == ["T02", "T08"]
+        and data.DATASETS["nq"]["classes"] == ["T01", "T02", "T03", "T04", "T05", "T06", "T07", "T08"]
         and data.DATASETS["hotpotqa"]["classes"] == ["T02"]
     )
     assert data.DATASETS["cohere"]["classes"] == ["T01", "T03", "T04", "T05", "T06", "T07"]
     for k, d in data.DATASETS.items():
         assert data.BY_SCALE[d["scale"]] == k
+
+
+def test_nq_runs_the_types_without_judgments_in_the_aligned_configuration_only():
+    """mmdbbench#916: the pass schedules only NQ, so every query type must be a cell there; the vendor idiom keeps the two scored ones."""
+    assert data.classes_of("nq", "aligned") == [f"T{i:02d}" for i in range(1, 9)]
+    assert data.classes_of("nq", "vendor") == ["T02", "T08"]
+    assert data.classes_of("hotpotqa", "aligned") == data.classes_of("hotpotqa", "vendor") == ["T02"]
+    assert (
+        data.classes_of("cohere", "aligned")
+        == data.classes_of("cohere", "vendor")
+        == data.DATASETS["cohere"]["classes"]
+    )
+    cells = [c for c in tc.cell_list(["sqlite"], "beir_nq_small") if c["lane"] == tc.LANE_QUERY]
+    got = sorted(c["workload"] for c in cells)
+    assert got == sorted(
+        [f"T{i:02d}.aligned" for i in range(1, 9)] + ["T02.vendor", "T08.vendor", "T02.aligned.8clients"]
+    )
 
 
 def test_configurations_are_the_designs():
@@ -198,9 +217,7 @@ def test_cell_list_classes_lanes_and_durability():
     } <= by
     assert ("insert-batch", "strict") not in by  # the check cell is the smallest write operation only
     assert not any(w == "load-txn" for w, _ in by) and {d for _, d in by} == {"-", "bounded", "strict"}
-    assert not any(c["durability_class"] != "-" for c in cs if c["lane"] == tc.LANE_QUERY) and not any(
-        w == "T01" for w, _ in by
-    )
+    assert not any(c["durability_class"] != "-" for c in cs if c["lane"] == tc.LANE_QUERY)
     assert {c["lane"] for c in cs} == {tc.LANE_QUERY, tc.LANE_LOAD, tc.LANE_WRITE}
     assert {tc.split_workload(c["workload"])[1] for c in cs} == {"aligned", "vendor"}
     cs2 = tc.cell_list(["sqlite"], "cohere_text")
@@ -399,16 +416,24 @@ def test_bindings_are_seeded_and_follow_the_rules(study):
     assert other["T01"] != b["T01"]
 
 
-def test_expected_sets_equal_a_brute_force_scan(study):
+@pytest.mark.parametrize("key", ["cohere", "nq"])
+def test_expected_sets_equal_a_brute_force_scan(study, key):
     prof = data.PROFILES["smoke"]
-    path = corpus_of(study)
+    path = corpus_of(study, key)
     ids, df, piv = data.corpus_stats(path, data.SEED, 4 * prof["per_class"] + 10)
-    b = data.draw_bindings(ids, df, piv, data.SEED, prof)
+    queries = []
+    if key == "nq":
+        queries = [
+            (row, qid, text)
+            for row, (qid, text) in enumerate(data.read_queries(os.path.join(study[1], key, data.QUERIES)))
+        ]
+    b = data.draw_bindings(ids, df, piv, data.SEED, prof, queries)
     exp = data.expected_sets(path, ids, df, b, data.SEED, prof["sample"])
     docs = [(i, data.tokenize(data.flat_text(t, x))) for _, i, t, x in data.iter_corpus(path)]
     seen = 0
-    for cls in ("T01", "T03", "T04", "T05", "T06", "T07"):
-        assert len(exp[cls]) == len(b[cls])
+    assert len(exp["T02"]) == min(prof["sample"], len(queries))
+    for cls in ("T01", "T02", "T03", "T04", "T05", "T06", "T07"):
+        assert len(exp[cls]) == len(b[cls][: prof["sample"]] if cls == "T02" else b[cls])
         for bind, e in zip(b[cls], exp[cls]):
             t = bind["terms"]
             if bind["op"] == "and":
@@ -669,6 +694,13 @@ def qualified(study, tmp_path, cls, key, eng):
         eng.close()
 
 
+@pytest.mark.parametrize("cls", ["T01", "T03", "T04", "T05", "T06", "T07"])
+def test_sqlite_answers_the_nq_types_without_judgments(study, tmp_path, lanes, cls):
+    row = run_cell(study, tmp_path, cls, "aligned", key="nq")
+    assert row["outcome"] == "answered" and row["answer_ok"], row.get("answer_note")
+    assert row["scale"] == "beir_nq_small" and row["sets_checked"] > 0
+
+
 def test_sqlite_qualifies_every_class_but_the_hybrid(study, tmp_path):
     for cls, key in (
         ("T01", "cohere"),
@@ -677,6 +709,8 @@ def test_sqlite_qualifies_every_class_but_the_hybrid(study, tmp_path):
         ("T05", "cohere"),
         ("T06", "cohere"),
         ("T07", "cohere"),
+        ("T01", "nq"),
+        ("T07", "nq"),
         ("T02", "nq"),
         (tc.INSERT_BATCH, "nq"),
         (tc.T09, "nq"),
@@ -837,7 +871,7 @@ def test_cli_steps_on_a_tiny_root(study, tmp_path, capfd, monkeypatch):
     assert text_search_cli.cmd_qualify(a) == 0
     forms = json.load(open(os.path.join(work, "forms_sqlite.aligned.nq.json")))
     assert (
-        set(forms) == {"T02", "T08", "insert-batch", "T09", "T10", "T11"}
+        set(forms) == {*data.classes_of("nq", "aligned"), "insert-batch", "T09", "T10", "T11"}
         and forms["T08"]["outcome"] == "cannot express"
         and forms["T02"]["outcome"] == "answered"
     )
@@ -2034,11 +2068,19 @@ def test_mongodb_text_is_a_real_class_that_builds_the_operators_of_the_page():
     )
     e = te.ENGINES["mongodb_text"]()
     f = e._filter({"op": "and", "terms": ["a", "b"], "k": 5, "filter": {"share_lt": 7}})
-    assert f["$text"]["$search"] == '"a" "b"' and f["$text"]["$diacriticSensitive"] is True and f["share"] == {"$lt": 7}
     assert (
-        e._search_text({"op": "phrase", "terms": ["a", "b"]}) == '"a b"'
+        f["$text"]["$search"] == '" a " " b "'
+        and f["$text"]["$diacriticSensitive"] is True
+        and f["share"] == {"$lt": 7}
+    )
+    assert (
+        e._search_text({"op": "phrase", "terms": ["a", "b"]}) == '" a b "'
         and e._search_text({"op": "or", "terms": ["a", "b"]}) == "a b"
     )
+    # both write paths store the spaces that make a quoted phrase match whole words, at the edges of the text too
+    row = {"id": 1, "share": 7, "contents": "T\nTo Me"}
+    assert e.with_tokens([row])[0]["tokens"] == " t to me "
+    assert e._doc({"id": 1, "share": 7, "title": "T", "text": "To Me"})["tokens"] == " t to me "
     with pytest.raises(NotImplementedError):
         e.cap_bm25_params()
 
@@ -2338,11 +2380,11 @@ def test_the_load_builds_the_vectors_into_the_store_and_writes_their_state(study
     assert text_search_cli.cmd_load(a) == 0
     info = json.load(open(os.path.join(store, "load.json")))
     assert json.load(open(tmp_path / "seen.json")) == {
-        "rows": 200,
+        "rows": 120,  # the T08 set of the smoke profile
         "numpy": True,
         "fresh": True,
     }  # numpy, and inside the load: never in a timed cell
-    assert info["vector_rows"] == 200 and info["vector_build_s"] >= 0 and "load_s" in info
+    assert info["vector_rows"] == 120 and info["vector_build_s"] >= 0 and "load_s" in info
     assert os.path.exists(os.path.join(store, data.VECTORS_VERSION_FILE))
     assert info["vector_breadth"] is None or info["vector_recall"] is not None
 
@@ -2359,3 +2401,68 @@ def test_the_calibration_queries_are_never_timed_bindings():
     got = e.calibration_queries()
     assert [int(g[0]) for g in got] == [2, 3, 5] and e.calibration_rows == [2, 3, 5]
     assert not set(e.calibration_rows) & e.exclude_rows
+
+
+# ---------------------------------------------------------------- the passages of the hybrid class (#887)
+
+
+def test_the_t08_set_is_stable_and_holds_every_judged_passage():
+    ids = [f"d{i}" for i in range(500)]
+    judged = {"d3", "d250", "d499"}
+    got = data.hybrid_ordinals(ids, judged, 50)
+    assert got == data.hybrid_ordinals(list(ids), set(judged), 50) == sorted(got) and len(set(got)) == 50
+    assert judged <= {ids[o] for o in got}
+    turned = ids[::-1]  # a function of the ids and the seed, not of the file order
+    assert {turned[o] for o in data.hybrid_ordinals(turned, judged, 50)} == {ids[o] for o in got}
+    assert got != data.hybrid_ordinals(ids, judged, 50, seed=data.SEED + 1)
+    assert data.hybrid_ordinals(ids, judged, 500) == list(range(500))
+    with pytest.raises(ValueError, match="not in the corpus"):
+        data.hybrid_ordinals(ids, {"nope"}, 50)
+    with pytest.raises(ValueError, match="do not fit"):
+        data.hybrid_ordinals(ids, judged, 2)
+    assert data.DATASETS["nq"]["hybrid_passages"] == 250_000
+
+
+def test_the_vector_rows_of_the_set_match_its_passages_and_the_other_classes_keep_the_full_corpus(study):
+    _, root, work, params = study
+    entry, ds = params["datasets"]["nq"], ds_of(study, "nq")
+    view = data.hybrid_view(ds)
+    full = [i for _, i, _, _ in data.iter_corpus(ds["corpus"])]
+    part = [i for _, i, _, _ in data.iter_corpus(view["corpus"])]
+    assert len(part) == entry["hybrid"]["passages"] == 120 < len(full) == entry["documents"]
+    assert part == [i for i in full if i in set(part)]  # in corpus order
+    assert data.sample_sha256(part) == entry["hybrid"]["ids_sha256"]
+    judged = {d for rel in data.read_qrels(os.path.join(ds["dir"], data.QRELS)).values() for d in rel}
+    assert judged <= set(part)
+    dim = ds["vectors"]["dim"]
+    rows = dict(zip(full, data.read_f32(ds["vectors"]["corpus"], dim)))
+    assert data.read_f32(view["vectors"]["corpus"], dim) == [rows[i] for i in part]
+    assert view["vectors"]["queries"] == ds["vectors"]["queries"]
+    # T01 to T07 and T09 to T11: the corpus and the digest of the NQ store are those of the full text
+    assert ds["corpus"] == os.path.join(root, "nq", data.CORPUS)
+    assert entry["digest"] == data.expected_digest(ds["corpus"]) and entry["digest"]["rows"] == len(full)
+    assert view["digest"] == data.expected_digest(view["corpus"]) and view["digest"]["rows"] == len(part)
+
+
+def test_the_hybrid_store_holds_the_set_and_a_store_from_another_set_is_refused(study, monkeypatch):
+    a, _, work, _ = study
+    monkeypatch.setattr(te.TextSQLite, "attach_vectors", lambda self, ids, matrix: None)
+    monkeypatch.setattr(te.TextSQLite, "adopt_vectors", lambda self, ids, matrix, store: None)
+    monkeypatch.setattr(te.TextSQLite, "vector_top", lambda self, qvec, k: [])
+    assert text_search_cli.cmd_load(argparse.Namespace(**dict(vars(a), vectors=True))) == 0
+    store = text_search_cli.store_of(work, "nq", "sqlite", "aligned", True)
+    ds = ds_of(study, "nq")
+    want = {k: ds["hybrid"][k] for k in data.SET_FIELDS}
+    load = json.load(open(os.path.join(store, "load.json")))
+    assert load["rows"] == {"docs": 120} and load["digest_ok"] and load["passage_set"] == want
+    state = os.path.join(store, data.VECTORS_VERSION_FILE)
+    assert json.load(open(state))["passage_set"] == want
+    eng = te.TextSQLite(cpus="0", mem_gb=1, durability="bounded", config="aligned", dataset="nq")
+    tc.attach_vectors(eng, ds, store)
+    for other in (dict(want, ids_sha256="0" * 64), None):
+        with open(state, "w") as fh:
+            json.dump({"passage_set": other}, fh)
+        with pytest.raises(RuntimeError, match="another passage set"):
+            tc.attach_vectors(eng, ds, store)
+    with pytest.raises(RuntimeError, match="run `prepare` again"):
+        data.hybrid_view({k: v for k, v in ds.items() if k != "hybrid"})

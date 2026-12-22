@@ -39,7 +39,9 @@ SET_SAMPLE = 10  # bindings per class whose whole match set is fetched and compa
 
 # ---------------------------------------------------------------- datasets of the design page (3.7)
 
-# The scored sizes are used as published, never cut. md5 values are the BEIR README's, as the design page records them (to verify at the source before the run).
+# The scored sizes are used as published, never cut, with one exception that is part of the definition of the data set: `hybrid_passages` (humemai/mmdbbench#887), the
+# number of passages that the store of the hybrid class T08 holds at the small size (`hybrid_ordinals`; the full set is the large size of T08). md5 values are the
+# BEIR README's, as the design page records them (to verify at the source before the run).
 DATASETS = {
     "nq": {
         "scale": "beir_nq_small",
@@ -47,10 +49,13 @@ DATASETS = {
         "scored": True,
         "size": "small",
         "passages": 2_681_468,
+        "hybrid_passages": 250_000,
         "test_queries": 3_452,
         "md5": "d4d3d2e48787a744b6f6e691ff534307",
         "licence": "CC BY-SA 3.0, as the BEIR paper reports it (to verify before the run)",
-        "classes": ["T02", "T08"],
+        # The types without relevance judgments (mmdbbench#916) run on the NQ passages too, in the aligned configuration only, where the answers can be compared.
+        "classes": ["T01", "T02", "T03", "T04", "T05", "T06", "T07", "T08"],
+        "aligned_only": ["T01", "T03", "T04", "T05", "T06", "T07"],
     },
     "hotpotqa": {
         "scale": "beir_hotpotqa_large",
@@ -76,6 +81,15 @@ DATASETS = {
     },
 }
 BY_SCALE = {d["scale"]: k for k, d in DATASETS.items()}
+
+
+def classes_of(key, config):
+    """The query classes that a dataset runs in a configuration: all of them in the aligned one, without its `aligned_only` ones in the vendor idiom."""
+    d = DATASETS[key]
+    skip = () if config == CONFIGS[0] else d.get("aligned_only", ())
+    return [c for c in d["classes"] if c not in skip]
+
+
 CHECK_SCALE = "beir_nq_small"  # the `strict` check cell runs at the small size, on one dataset (design 3.0)
 # The row of design 6.6 that each backend's durability class is read from (`bounded_class.ROWS`). MongoDB Search and `$text` are one server, one row.
 # SurrealDB is the served row of 6.6 (the text lane's class runs the pinned server image).
@@ -122,6 +136,7 @@ PROFILES = {
         "t09_ops": 12,
         "min_df": 2,
         "sample": 4,
+        "hybrid_passages": 120,  # below the synthetic corpus, so tests and smoke draw a set as a study does
     },
 }
 
@@ -565,45 +580,44 @@ def draw_bindings(ids, df, pivots, seed, prof, queries=None, qvec_rows=None):
     return out
 
 
-def _prefix_terms(df, prefix):
-    return [t for t in df if t.startswith(prefix)]
-
-
 def expected_sets(corpus_path, ids, df, bindings, seed, sample):
     """The expected match set of every binding of T02 (the first `sample` queries only) and of T01 and T03 to T07, computed from the corpus by our own program
-    with the tokenizer of this module. Pass 2 builds the postings of the terms that the bindings need; pass 3 checks the adjacency of a phrase in the
-    candidate documents. Returns {class: [{"total", "sha256", "ids" or None}]} in binding order (T02: the first `sample` only)."""
+    with the tokenizer of this module. One pass builds the postings of the terms and prefixes that the bindings need and checks the adjacency of every phrase in
+    the passage at hand, so no passage is kept (the NQ corpus has 2.7 million). Postings are 4-byte arrays and one binding's set is built at a time.
+    Returns {class: [{"total", "sha256", "ids" or None}]} in binding order (T02: the first `sample` only)."""
     todo = {
         c: (bindings[c][:sample] if c == "T02" else bindings[c])
         for c in ("T01", "T02", "T03", "T04", "T05", "T06", "T07")
     }
-    need = set()
-    for c, bs in todo.items():
+    post, prefixes, phrases = {}, {}, {}
+    for bs in todo.values():
         for b in bs:
             if b["op"] == "prefix":
-                need.update(_prefix_terms(df, b["terms"][0]))
+                prefixes[b["terms"][0]] = array.array("i")
+            elif b["op"] == "phrase":
+                phrases[tuple(b["terms"])] = array.array("i")
             else:
-                need.update(b["terms"])
-    post = {t: [] for t in need}
+                for t in b["terms"]:
+                    post[t] = array.array("i")
+    lengths = sorted({len(p) for p in prefixes})
+    by_first = {}
+    for p in phrases:
+        by_first.setdefault(p[0], []).append(p)
     for o, _, title, text in iter_corpus(corpus_path):
-        for t in set(tokenize(flat_text(title, text))) & need:
+        toks = tokenize(flat_text(title, text))
+        seen = set(toks)
+        for t in seen & post.keys():
             post[t].append(o)
-    cand = {}
-    for bi, b in enumerate(todo["T04"]):
-        cand[bi] = (
-            set.intersection(*(set(post[t]) for t in b["terms"])) if all(post.get(t) for t in b["terms"]) else set()
-        )
-    want = set().union(*cand.values()) if cand else set()
-    adj = {}
-    if want:
-        for o, _, title, text in iter_corpus(corpus_path):
-            if o in want:
-                adj[o] = tokenize(flat_text(title, text))
-
-    def phrase_hit(o, terms):
-        toks = adj[o]
-        n = len(terms)
-        return any(toks[i : i + n] == terms for i in range(len(toks) - n + 1))
+        for p in {t[:n] for t in seen for n in lengths if len(t) >= n} & prefixes.keys():
+            prefixes[p].append(o)
+        if seen & by_first.keys():
+            found = set()
+            for i, t in enumerate(toks):
+                for p in by_first.get(t, ()):
+                    if tuple(toks[i : i + len(p)]) == p:
+                        found.add(p)
+            for p in found:
+                phrases[p].append(o)
 
     def pack(ords):
         got = sorted(ids[o] for o in ords)
@@ -613,28 +627,19 @@ def expected_sets(corpus_path, ids, df, bindings, seed, sample):
             "ids": got if len(got) <= SET_STORE_MAX else None,
         }
 
-    out = {}
-    for c, bs in todo.items():
-        res = []
-        for bi, b in enumerate(bs):
-            op = b["op"]
-            if op == "prefix":
-                s = (
-                    set().union(*(set(post[t]) for t in _prefix_terms(df, b["terms"][0])))
-                    if _prefix_terms(df, b["terms"][0])
-                    else set()
-                )
-            elif op == "and":
-                s = set.intersection(*(set(post[t]) for t in b["terms"]))
-            elif op == "phrase":
-                s = {o for o in cand[bi] if phrase_hit(o, b["terms"])}
-            elif op == "filtered":
-                s = {o for o in post[b["terms"][0]] if share_key(ids[o], seed) < b["filter"]["share_lt"]}
-            else:  # term, or, count: the union of the postings
-                s = set().union(*(set(post[t]) for t in b["terms"])) if b["terms"] else set()
-            res.append(pack(s))
-        out[c] = res
-    return out
+    def matches(b):
+        op, terms = b["op"], b["terms"]
+        if op == "prefix":
+            return prefixes[terms[0]]
+        if op == "phrase":
+            return phrases[tuple(terms)]
+        if op == "and":
+            return set(post[terms[0]]).intersection(*(post[t] for t in terms[1:]))
+        if op == "filtered":
+            return [o for o in post[terms[0]] if share_key(ids[o], seed) < b["filter"]["share_lt"]]
+        return set().union(*(post[t] for t in terms))  # term, or, count: the union of the postings
+
+    return {c: [pack(matches(b)) for b in bs] for c, bs in todo.items()}
 
 
 def set_sha(id_list):
@@ -660,6 +665,86 @@ def prep_docs(corpus_path, seed=SEED):
 
 def expected_digest(corpus_path, seed=SEED):
     return table_digest((i, share_key(i, seed), flat_text(t, x)) for _, i, t, x in iter_corpus(corpus_path))
+
+
+# ---------------------------------------------------------------- the passages of the hybrid class (T08)
+
+HYBRID_SET_DIR = "hybrid_set"  # in the study folder: `<key>/corpus.jsonl` and `<key>/vectors/corpus.f32` of the passages that the T08 store holds
+SET_FIELDS = (
+    "passages",
+    "ids_sha256",
+    "vectors_sha256",
+)  # what identifies a set: in params.json, on the store, and on the row
+
+
+def hybrid_ordinals(ids, judged, n, seed=SEED):
+    """The positions in `corpus.jsonl` (ascending, so file order) of the `n` passages of the T08 set: every id of `judged` (every passage with a judgement in the qrels)
+    and, up to `n`, those of the other ids with the lowest SHA-256 of `<seed>/hybrid-set:<id>` (a function of the id and the seed only). A corpus of `n` passages or
+    fewer is taken whole."""
+    missing = set(judged).difference(ids)
+    if missing:
+        raise ValueError(f"{len(missing)} judged passages are not in the corpus, e.g. {sorted(missing)[:3]}")
+    if len(ids) <= n:
+        return list(range(len(ids)))
+    keep = [o for o, i in enumerate(ids) if i in judged]
+    if len(keep) > n:
+        raise ValueError(f"{len(keep)} judged passages do not fit in a set of {n}")
+    rest = (
+        (hashlib.sha256(f"{seed}/hybrid-set:{i}".encode()).digest(), o) for o, i in enumerate(ids) if i not in judged
+    )
+    keep += [o for _, o in heapq.nsmallest(n - len(keep), rest)]
+    return sorted(keep)
+
+
+def make_hybrid_set(work, key, corpus_path, vectors_path, dim, ids, qrels, n, seed=SEED):
+    """Write the T08 set into the study folder: the lines of its passages as they are in `corpus.jsonl`, and the matching rows of `vectors/corpus.f32` (copied,
+    never encoded again). Returns its record for `params.json`; `root`, `corpus` and `vectors` are relative to the study folder."""
+    judged = {d for rel in qrels.values() for d in rel}
+    ords = hybrid_ordinals(ids, judged, n, seed)
+    rel_c, rel_v = os.path.join(HYBRID_SET_DIR, key, CORPUS), os.path.join(HYBRID_SET_DIR, key, VECTORS["corpus"])
+    out_c, out_v = os.path.join(work, rel_c), os.path.join(work, rel_v)
+    os.makedirs(os.path.dirname(out_v), exist_ok=True)
+    want = set(ords)
+    with open(out_c, "wb") as fh:
+        for o, ln in enumerate(_lines(corpus_path)):
+            if o in want:
+                fh.write(ln + b"\n")
+    width = 4 * dim
+    if os.path.getsize(vectors_path) != width * len(ids):
+        raise ValueError(f"{vectors_path}: not {len(ids)} rows of {dim} float32")
+    with open(vectors_path, "rb") as src, open(out_v, "wb") as fh:
+        for o in ords:
+            src.seek(o * width)
+            fh.write(src.read(width))
+    return {
+        "passages": len(ords),
+        "judged_passages": len(judged),
+        "ids_sha256": sample_sha256([ids[o] for o in ords]),
+        "corpus_sha256": core.sha256_file(out_c),
+        "vectors_sha256": core.sha256_file(out_v),
+        "digest": expected_digest(out_c, seed),
+        "root": HYBRID_SET_DIR,
+        "corpus": rel_c,
+        "vectors": rel_v,
+    }
+
+
+def hybrid_view(ds):
+    """The one place that says which passages the T08 store holds: `ds` (the context of a data set) with its corpus, passage vectors, and load digest replaced by
+    those of its T08 set, and `set_root`, the folder the store is loaded from. A data set without `hybrid_passages` keeps the full corpus. The queries, the qrels,
+    and the query vectors never change."""
+    h = ds.get("hybrid")
+    if h is None:
+        if ds.get("hybrid_passages") and ds.get("vectors"):
+            raise RuntimeError("params.json records no passage set for the hybrid class: run `prepare` again")
+        return ds
+    return dict(
+        ds,
+        set_root=h["root"],
+        corpus=h["corpus"],
+        digest=h["digest"],
+        vectors=dict(ds["vectors"], corpus=h["vectors"], passage_set={k: h[k] for k in SET_FIELDS}),
+    )
 
 
 # ---------------------------------------------------------------- the documents of the incremental cells

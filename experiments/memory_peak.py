@@ -263,6 +263,14 @@ def store_volumes(folder, record=None):
     return list(dict.fromkeys(v for v in found if v))
 
 
+def _volume_exists(volume, run):
+    """`docker run -v` would create a missing volume and measure it as empty, so ask first. False without a docker program."""
+    try:
+        return run(["docker", "volume", "inspect", volume], capture_output=True, text=True).returncode == 0
+    except OSError:
+        return False
+
+
 def store_disk_bytes(folder, volumes=(), images=(), run=subprocess.run):
     """The one disk figure of a built store (#901): everything the engine left in its store folder (the harness's own files apart) and in its volumes, as allocated blocks, after a clean stop
     or close. `images`: tried in turn for the `du` of a volume. NOT_RECORDED when a part cannot be measured, or nothing was left on disk."""
@@ -273,8 +281,7 @@ def store_disk_bytes(folder, volumes=(), images=(), run=subprocess.run):
             return NOT_RECORDED
     for volume in volumes:
         size = None
-        # `docker run -v` would create a missing volume and measure it as empty
-        if run(["docker", "volume", "inspect", volume], capture_output=True, text=True).returncode == 0:
+        if _volume_exists(volume, run):
             for image in dict.fromkeys(i for i in images if i):
                 size = volume_disk_bytes(volume, image, run, extra=("--user", "0", "--pull", "never"))
                 if size is not None:

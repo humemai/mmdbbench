@@ -170,3 +170,11 @@ def test_volumes_are_found_and_added_and_a_missing_one_is_not_recorded(tmp_path)
 
     assert mp.store_disk_bytes(str(tmp_path), ["data", "state"], ("i",), run=docker) == 2 * 8 * 1024
     assert mp.store_disk_bytes(str(tmp_path), ["data", "gone"], ("i",), run=docker) == mp.NOT_RECORDED
+
+
+def test_without_a_docker_program_a_volume_is_not_recorded(tmp_path):
+    def run(*a, **k):
+        raise FileNotFoundError("docker")
+
+    (tmp_path / "data").write_bytes(b"x" * 5000)
+    assert mp.store_disk_bytes(str(tmp_path), ["v"], ["img"], run) == mp.NOT_RECORDED

@@ -23,6 +23,7 @@ for p_ in (HERE, TL, os.path.dirname(HERE)):
         sys.path.insert(0, p_)
 
 import graph_data as data  # noqa: E402
+import memory_peak  # noqa: E402
 import table_cells as tcells  # noqa: E402
 
 # id, name, logical definition, shape, engine method
@@ -245,12 +246,14 @@ def run_write(eng, cell, params, golden, row, cap_s, warm_budget_s, timed_budget
     warm_done = done  # the operations run are always a prefix of the list: the expected state follows them in order
     times, spent = [], 0.0
     available = len(ops) - n_warm
+    memory_peak.window_mark("start")
     while len(times) < available and spent < timed_budget_s:
         dt = one(ops[done])
         cold_s = dt if cold_s is None else cold_s
         times.append(dt * 1000)
         spent += dt
         done += 1
+    memory_peak.window_mark("end", len(times))  # timed operations only: warm-up and state check are outside
     ok, note = check(eng, golden[q][:done], params["counts_before"])
     ordered = sorted(times)
     median = statistics.median(times)

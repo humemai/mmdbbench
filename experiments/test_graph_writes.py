@@ -164,3 +164,19 @@ def test_a_write_cell_runs_arcadedb_without_the_analytical_view(monkeypatch):
     eng = ge.ENGINES["arcadedb_embedded"](cpus="0", mem_gb=1)
     gc.execute({**cell, "workload": "G01", "durability_class": bc.NO_CLASS}, eng, "s", "r", {}, {}, {}, "0", None)
     assert seen == {"arm": "on", "writable": False}
+
+
+def test_the_timed_loop_of_a_write_cell_is_marked(loaded, tmp_path, monkeypatch):
+    import memory_peak
+
+    marks, done = [], []
+    monkeypatch.setattr(memory_peak, "window_mark", lambda name, ops=0: marks.append((name, ops, len(done))))
+
+    class _Counting(ge.GraphSQLite):
+        def w_add(self, op):
+            done.append(op)
+            super().w_add(op)
+
+    row = _run(loaded, tmp_path, "G10", _Counting)
+    # start after the warm-up, end after the last timed operation and before the check; the operations of the end mark are the timed ones
+    assert marks == [("start", 0, row["warm_ops"]), ("end", row["ops"], row["warm_ops"] + row["ops"])]

@@ -575,23 +575,23 @@ def _qualify_writes(a, params, golden, forms, fpath, ppath, partial, cap_s):
                 finally:
                     os._exit(code)
 
-            _write_json(_running_path(a), {"q": q, "form": "write", "tried": [], "start": time.monotonic()})
-            with gc.tcells.Watchdog(cap_s, on_cap):
-                try:
-                    eng.open(p(a.work, "store", a.backend), p(a.work, "run", f"qualify-{a.backend}-{q}"), True)
-                    held = {
-                        k: getattr(eng, k)
-                        for k in ("cname", "volume", "run_vol", "own_volume")
-                        if getattr(eng, k, None) is not None
-                    }
-                    if held:
-                        _write_json(_resources_path(a), held)
+            try:  # the copy and the start of the engine are not the operations: outside the cap, as for the read cells
+                eng.open(p(a.work, "store", a.backend), p(a.work, "run", f"qualify-{a.backend}-{q}"), True)
+                held = {
+                    k: getattr(eng, k)
+                    for k in ("cname", "volume", "run_vol", "own_volume")
+                    if getattr(eng, k, None) is not None
+                }
+                if held:
+                    _write_json(_resources_path(a), held)
+                _write_json(_running_path(a), {"q": q, "form": "write", "tried": [], "start": time.monotonic()})
+                with gc.tcells.Watchdog(cap_s, on_cap):
                     forms[q] = writes.trial(eng, q, params, golden, classify(eng))
-                except Exception as e:  # noqa: BLE001 - a copy that does not open is the cell's result
-                    forms[q] = {"outcome": "error", "error": f"{type(e).__name__}: {e}"[:500]}
-                finally:
-                    eng.close()
-                    _remove_running(a)
+            except Exception as e:  # noqa: BLE001 - a copy that does not open is the cell's result
+                forms[q] = {"outcome": "error", "error": f"{type(e).__name__}: {e}"[:500]}
+            finally:
+                eng.close()
+                _remove_running(a)
         _write_json(fpath, forms)
         if os.path.exists(ppath):
             os.remove(ppath)

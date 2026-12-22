@@ -60,7 +60,7 @@ case "$OUT" in
         surrealdb) deps=(--with numpy==2.5.5 --with 'surrealdb[embedded]==3.0.0') ;;
         surrealdb_server) deps=(--with numpy==2.5.5 --with 'surrealdb[embedded]==3.0.0') ;;
         pgvector) deps=(--with numpy==2.5.5 --with 'psycopg[binary]==3.3.10' --with pgvector==0.5.1) ;;
-        qdrant) deps=(--with numpy==2.5.5 --with qdrant-client==1.20.1) ;;
+        qdrant) deps=(--with numpy==2.5.5 --with qdrant-client==1.21.0) ;;
         arangodb) deps=(--with numpy==2.5.5 --with python-arango==8.3.8) ;;
       esac
       uv run --no-project "${deps[@]}" python -m vector_lane smoke --data-root "$DATA" --workdir "$WORK" \

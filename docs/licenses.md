@@ -20,7 +20,7 @@ Each license text was read at the pinned version or tag of the repository (the v
 | MongoDB Community | 9.0.9 | SSPL 1.0 | Source-available | [LICENSE-Community.txt](https://github.com/mongodb/mongo/blob/r9.0.9/LICENSE-Community.txt) |
 | Neo4j Community | 2026.11.0 | GPL-3.0 | Copyleft | [LICENSE.txt](https://github.com/neo4j/neo4j/blob/2026.11.0/LICENSE.txt) |
 | LadybugDB | 0.24.0 | MIT | Permissive | [LICENSE](https://github.com/LadybugDB/ladybug/blob/v0.24.0/LICENSE) |
-| Qdrant | 1.20.4 | Apache-2.0 | Permissive | [LICENSE](https://github.com/qdrant/qdrant/blob/v1.20.4/LICENSE) |
+| Qdrant | 1.21.0 | Apache-2.0 | Permissive | [LICENSE](https://github.com/qdrant/qdrant/blob/v1.21.0/LICENSE) |
 | Elasticsearch | 9.6.0 | Source: your choice of AGPL-3.0-only, SSPL 1.0, or ELv2, with some code under ELv2 only. The Docker image we run: ELv2 | Source-available (the image we run); the source has an AGPL-3.0 option, which is copyleft | [LICENSE.txt](https://github.com/elastic/elasticsearch/blob/v9.6.0/LICENSE.txt), [image label](https://github.com/elastic/elasticsearch/blob/v9.6.0/distribution/docker/build.gradle) |
 | Redis | 8.12.2 | Your choice of RSALv2, SSPL 1.0, or AGPL-3.0 | Source-available (RSALv2, SSPL) or copyleft (AGPL-3.0), by the choice you make | [LICENSE.txt](https://github.com/redis/redis/blob/8.12.2/LICENSE.txt) |
 

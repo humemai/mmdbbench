@@ -41,7 +41,7 @@ Refs #118, #195, #265. This file is committed before any code of the harness. Ev
 | `sqlite_vec` | SQLite with `sqlite-vec` (`vec0`), exact scan | offers L2 and cosine only: inner product is `cannot express`, so `wiki768` is not run for it. |
 | `sqlite_vec1` | SQLite with its own `vec1` extension, flat index, exact scan | added by section 15; offers L2 and cosine only: inner product is `cannot express`, so `wiki768` is not run for it |
 | `pgvector` | PostgreSQL 18 with pgvector 0.8.7, HNSW, container pinned by digest | |
-| `qdrant` | Qdrant 1.20.2 (container pinned by digest), HNSW | added by section 11; `hnsw_ef` is the breadth |
+| `qdrant` | Qdrant 1.21.0 (container pinned by digest), HNSW (PiPNN for segments of 30,000 points or more) | added by section 11; `hnsw_ef` is the breadth |
 | `redis` | Redis 8.12.0 (container pinned by digest), HNSW index of the search module | added by section 11; `ef_runtime` is the breadth |
 | `mongodb` | MongoDB 9.0.8 with mongot 1.79.1 (image built from pinned digests), vector search index | added by section 11; `numCandidates` is the breadth |
 | `arangodb` | ArangoDB 3.12.14 (container pinned by digest), vector index | added by section 11; `nProbe` is the breadth |
@@ -241,3 +241,7 @@ What changed, the same for every arm:
 - **ArcadeDB** (server, both builds) loads vectors through its documented batch endpoint, `POST /api/v1/batch/<db>` (JSONL vertices, `wal=true`), as the graph lanes do; and its JVM heap is 75 percent of the cell's memory in both forms (the embedded arms had 16g, 67 percent of 24 GB).
 - **HumemDB and SQLite `vec1`** store the same things: a table of packed float32 BLOBs, and a `vec1` table made from it.
 - **What a row says** (`index_build_threads`, `index_segments`, `index_search`, `index_quantization`, `index_s_contains`, from the arm and its settings, never tuned): Qdrant and SurrealDB index during the load, so only `ingest_s` plus `index_s` compares with the other arms. SurrealDB embedded (core 4.0.0) and served (4.1.0) are two versions with different vector caches (`surrealdb_form`, `surrealdb_core_version`, `surrealdb_hnsw_vector_cache`); no cache or thread setting is tuned.
+
+## Amendment of 2026-12-22: Qdrant 1.21.0 (Refs #873; added before any timed run uses it)
+
+Qdrant moves to 1.21.0 and runs at the index defaults of its vendor, which since that release build the graph of every segment of 30,000 points or more with PiPNN instead of HNSW insertion; the row says so (`qdrant_indexing_algorithm`, `qdrant_indexing_effort`, `qdrant_segment_points`, `qdrant_segments_over_pipnn_threshold`), and the lane still sets no `m`, `ef_construct`, `indexing_effort` or `indexing_algorithm`.

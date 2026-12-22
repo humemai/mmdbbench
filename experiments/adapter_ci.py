@@ -135,7 +135,7 @@ LANES = {
             "psycopg[binary]==3.3.10",
             "python-arango==8.3.8",
             "surrealdb[embedded]==3.0.0",
-            "qdrant-client==1.20.1",
+            "qdrant-client==1.21.0",
             "neo4j==6.4.1",
             "pymongo==4.20.3",
             "ladybug==0.24.0",
@@ -174,7 +174,7 @@ LANES = {
             "surrealdb[embedded]==3.0.0",
             "neo4j==6.4.1",
             "python-arango==8.3.8",
-            "qdrant-client==1.20.1",
+            "qdrant-client==1.21.0",
             "pyarrow==27.0.0",
             "ladybug==0.24.0",
         ],
@@ -232,8 +232,8 @@ VECTOR_ARMS = {
         "image": "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975",
     },
     "qdrant": {
-        "deps": ["numpy==2.5.5", "qdrant-client==1.20.1"],
-        "image": "qdrant/qdrant@sha256:4868e8a12c0bd99dff4bf3f532ae52b5137f9a905901f50b5de15b3b9c8cfa82",
+        "deps": ["numpy==2.5.5", "qdrant-client==1.21.0"],
+        "image": "qdrant/qdrant@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23",
     },
 }
 VECTOR_DATASETS = {

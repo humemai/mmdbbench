@@ -174,6 +174,7 @@ class QdrantVectors:
     def __init__(self, host, rest, grpc):
         from qdrant_client import QdrantClient
 
+        self.host, self.rest = host, rest
         # gRPC, the vendor's documented performance path (the dense lane's rule, DECISIONS #169)
         self.qc = QdrantClient(host=host, port=rest, grpc_port=grpc, prefer_grpc=True, timeout=600)
         from qdrant_client import models
@@ -200,6 +201,15 @@ class QdrantVectors:
                 return
             time.sleep(1)
         raise RuntimeError("the Qdrant collection never reached green (still optimizing)")
+
+    def index_readback(self):
+        """The build algorithm and effort of the collection as the server reports them (v1.21.0: PiPNN for segments of 30,000 points or more at the defaults), for the row of the build."""
+        import qdrant_index_facts
+
+        return qdrant_index_facts.index_facts(
+            self.qc.get_collection(self.COLLECTION),
+            qdrant_index_facts.segment_points(self.host, self.rest, self.COLLECTION),
+        )
 
     hnsw_ef = None  # the search effort of the approximate form (`qualify` chooses it; None is the server's default)
 
@@ -602,7 +612,7 @@ class CmComposedServed(CmComposed):
     LOCAL_IMAGE = "dbbench:composed"
     BUILD = ("dbbench:composed", "experiments/Dockerfile.composed")
     MODELS = {"vector": "separate product (Qdrant)", "graph": "separate product (Neo4j)", "record": "table row"}
-    VECTOR_INDEX = "Qdrant HNSW (m 16, ef_construct 100, the server's defaults), dot distance, a payload index on year"
+    VECTOR_INDEX = "Qdrant at the server's index defaults (m 16, `indexing_effort` medium, `indexing_algorithm` auto: PiPNN for segments of 30,000 points or more, read back into the build row), dot distance, a payload index on year"
     GRAPH_INDEX = "Neo4j unique constraint on Paper.id"
     BULK_PATH = (
         "SQLite: `executemany` in one transaction; Qdrant: upsert batches of 5,000 over gRPC, then the payload index and a wait for green; Neo4j: `UNWIND` batches over Bolt "
@@ -735,6 +745,7 @@ class CmComposedServed(CmComposed):
                 data.iter_edge_batches(data_dir, BATCH),
             )
             rows = self.counts()
+            qdrant_index = self.vec.index_readback()
         finally:
             self.rec.close()
             self.rec = None
@@ -748,6 +759,7 @@ class CmComposedServed(CmComposed):
             "store_bytes": self.stack_bytes(path, vols),
             "bulk_path": self.BULK_PATH,
             "indexes": self.index_plan(),
+            "qdrant_index": qdrant_index,
         }
 
     def open(self, store, run_dir, writable):

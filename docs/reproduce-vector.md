@@ -27,7 +27,7 @@ The two base prefixes are not header-patched: the header says 35,000,000 or 7,41
 | `arcadedb_jvm` | ArcadeDB embedded, JVM build, JVector | `DOT_PRODUCT` | `EUCLIDEAN` | `efSearch` of `vectorNeighbors` |
 | `sqlite_vec1` | SQLite 3.54.1 with its own `vec1` extension (built from the pinned release, run in `apsw` 3.54.1.0), flat index, exact scan | `cannot express` (no dot product) | L2 | none, recall is read as measured on a fixed random subset of 200 queries (20 warm-up) |
 | `pgvector` | PostgreSQL 19, pgvector 0.8.7, HNSW, container pinned by digest | `vector_ip_ops` | `vector_l2_ops` | `hnsw.ef_search` |
-| `qdrant` | Qdrant 1.20.2, HNSW | `Dot` | `Euclid` | `hnsw_ef` |
+| `qdrant` | Qdrant 1.21.0, HNSW (PiPNN for segments of 30,000 points or more, at the engine's defaults) | `Dot` | `Euclid` | `hnsw_ef` |
 | `arangodb` | ArangoDB 3.12.15, vector index | `innerProduct` | `l2` | `nProbe` |
 | `tiervec` | extension point only | | | |
 

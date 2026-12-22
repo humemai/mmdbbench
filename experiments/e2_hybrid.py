@@ -2167,7 +2167,11 @@ class ComposedE2:
         self.qc.create_collection(
             "product",
             vectors_config=qm.VectorParams(
-                size=DIM, distance=qm.Distance.EUCLID, hnsw_config=qm.HnswConfigDiff(m=16, ef_construct=100)
+                size=DIM,
+                distance=qm.Distance.EUCLID,
+                # the classic HNSW build, set explicitly: m and ef_construct are matched across engines here, and the 1.21.0 default (`auto`: PiPNN for
+                # segments of 30,000 points or more) ignores `ef_construct` (2026-12-22)
+                hnsw_config=qm.HnswConfigDiff(m=16, ef_construct=100, indexing_algorithm=qm.IndexingAlgorithm.HNSW),
             ),
         )
         for s in range(0, len(vecs), BATCH):

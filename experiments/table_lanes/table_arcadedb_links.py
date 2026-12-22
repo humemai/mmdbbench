@@ -10,10 +10,29 @@ the form `sql-links` and the load of the record links. The queries are in `table
   insert    the OLTP cells that insert (`insert`, `tpch_rf1`) store the links of the row as well, so the cost of keeping them is in the write figures of the same layout.
 """
 
+import re
+
 import table_arcadedb_queries as aq
 import table_mongo_queries as mq
 import table_native as nat
 import table_tpch as tpch
+
+
+SELECT_STAR = re.compile(r"\s*SELECT \* FROM (\w+)", re.IGNORECASE)
+
+
+def star_rows(sql, docs):
+    """The documents of a `SELECT *` over a table of the lane as tuples in the table's column order, with whatever else a document holds (the lane's link properties)
+    after it; None for every other statement. A whole record has no column order over HTTP (a JSON object) or in the native embedded build's answer, and the lane
+    compares a row by position. A named select list keeps its order in all four builds."""
+    m = SELECT_STAR.match(sql)
+    if not m or m[1] not in tpch.TABLES:
+        return None
+    cols = [c for c, _ in tpch.TABLES[m[1]]]
+    return [
+        tuple(d.get(c) for c in cols) + tuple(v for k, v in d.items() if k not in cols and not k.startswith("@"))
+        for d in docs
+    ]
 
 
 class ArcadeLinks:

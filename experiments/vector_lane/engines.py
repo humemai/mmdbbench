@@ -987,7 +987,7 @@ class ArcadeServer(ServedEngine):
     DATA_DIR = arcadedb_build.DB_FOLDER
 
     def java_opts(self):
-        return f"-Xmx{self.cfg.heap} -Darcadedb.server.rootPassword={self.PASSWORD} -Darcadedb.txWalFlush={self.TX_WAL_FLUSH[self.durability]}"
+        return f"-Xmx{self.cfg.heap} -Darcadedb.server.rootPassword={self.PASSWORD} -Darcadedb.txWalFlush={self.TX_WAL_FLUSH[self.durability]} {arcadedb_build.HTTP_BODY_MAX_OPT}"
 
     def _http(self, path, body, method="POST", timeout=None):
         import base64

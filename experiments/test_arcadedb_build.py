@@ -128,6 +128,7 @@ def test_every_lane_class_that_posts_to_the_batch_endpoint_raises_the_body_limit
     import cross_model_engines as cm
     import graph_engine_arcadedb as ga
     import runner
+    from vector_lane import engines as ve
 
     assert ab.HTTP_BODY_MAX_OPT == runner.HTTP_BODY_MAX_OPT
     posting = {
@@ -135,9 +136,11 @@ def test_every_lane_class_that_posts_to_the_batch_endpoint_raises_the_body_limit
         for f in pathlib.Path(HERE).glob("*/*.py")
         if not f.name.startswith("test_") and re.search(r"/api/v1/batch/\{", f.read_text(encoding="utf-8"))
     }
-    assert posting == {"graph_engine_arcadedb.py"}, posting
-    for cls in (ga.GraphArcadeServer, cm.CmArcadeServer):
-        opts = cls(mem_gb=4).java_opts()
+    assert posting == {"graph_engine_arcadedb.py", "engines.py"}, posting  # `engines.py` is the vector lane's
+    served = [cls(mem_gb=4) for cls in (ga.GraphArcadeServer, cm.CmArcadeServer)]
+    served.append(ve.ArcadeServer(ve.Config(8, "l2", 2, mem_gib=4)))
+    for eng in served:
+        cls, opts = type(eng), eng.java_opts()
         assert opts.split().count(ab.HTTP_BODY_MAX_OPT) == 1, cls
         for build in ab.BUILDS:
             launched = " ".join(ab.env_args(build, opts) + ab.command_args(build, opts))

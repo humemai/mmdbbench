@@ -5,10 +5,10 @@ Each column is a part of the benchmark, each row a kind of work that people expe
 | | table OLTP | table OLAP | document OLTP | document OLAP | graph OLTP | graph OLAP | vector | text search | time series | key-value | cross-model | lifecycle |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | load all data | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| add | yes | - | yes | - | no | - | no | yes | yes | yes | yes | yes |
+| add | yes | - | yes | - | yes | - | no | yes | yes | yes | yes | yes |
 | read with the queries of the model | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| change | yes | - | yes | - | no | - | no | no | - | yes | yes | yes |
-| delete | yes | - | yes | - | no | - | no | no | - | - | yes | yes |
+| change | yes | - | yes | - | yes | - | no | no | - | yes | yes | yes |
+| delete | yes | - | yes | - | yes | - | no | no | - | - | yes | yes |
 | search with a filter, or within one user | yes | yes | yes | yes | yes | yes | no | yes | yes | - | yes | yes |
 | several clients at once | no | - | no | - | no | - | no | no | no | yes | no | no |
 | searches while the data changes | no | - | no | - | no | - | no | no | no | yes | no | no |
@@ -27,12 +27,9 @@ Each column is a part of the benchmark, each row a kind of work that people expe
 
 | Work | Where it is missing | Plan |
 |---|---|---|
-| add | graph OLTP | [#896](https://github.com/humemai/mmdbbench/issues/896) |
 | add | vector | [#895](https://github.com/humemai/mmdbbench/issues/895) |
-| change | graph OLTP | [#896](https://github.com/humemai/mmdbbench/issues/896) |
 | change | vector | [#895](https://github.com/humemai/mmdbbench/issues/895) |
 | change | text search | [#897](https://github.com/humemai/mmdbbench/issues/897) |
-| delete | graph OLTP | [#896](https://github.com/humemai/mmdbbench/issues/896) |
 | delete | vector | [#895](https://github.com/humemai/mmdbbench/issues/895) |
 | delete | text search | [#897](https://github.com/humemai/mmdbbench/issues/897) |
 | search with a filter, or within one user | vector | [#899](https://github.com/humemai/mmdbbench/issues/899) |

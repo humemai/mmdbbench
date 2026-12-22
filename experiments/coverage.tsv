@@ -10,7 +10,7 @@ load all data	cross-model	yes	cross_model_lane/cross_model_cells.py
 load all data	lifecycle	yes	lifecycle_lane/lifecycle_cells.py
 add	table OLTP	yes	table_lanes/table_cells.py
 add	document OLTP	yes	document_lanes/document_cells.py	D02, D03
-add	graph OLTP	no	#896
+add	graph OLTP	yes	graph_lanes/graph_writes.py
 add	vector	no	#895
 add	text search	yes	text_search_lane/text_search_cells.py	the insert batch
 add	time series	yes	time_series_lane/time_series_cells.py	the load is the ingest test
@@ -29,7 +29,7 @@ read with the queries of the model	cross-model	yes	cross_model_lane/cross_model_
 read with the queries of the model	lifecycle	yes	lifecycle_lane/lifecycle_cells.py
 change	table OLTP	yes	table_lanes/table_cells.py
 change	document OLTP	yes	document_lanes/document_cells.py	D04, D05
-change	graph OLTP	no	#896
+change	graph OLTP	yes	graph_lanes/graph_writes.py
 change	vector	no	#895
 change	text search	no	#897
 change	time series	na		measurements are added and never changed
@@ -39,7 +39,7 @@ change	lifecycle	yes	lifecycle_lane/lifecycle_cells.py
 change	table OLAP, document OLAP, graph OLAP	na		the analytical lanes only read; their writes are in the OLTP lane of the model
 delete	table OLTP	yes	table_lanes/table_cells.py
 delete	document OLTP	yes	document_lanes/document_cells.py	D07
-delete	graph OLTP	no	#896
+delete	graph OLTP	yes	graph_lanes/graph_writes.py
 delete	vector	no	#895
 delete	text search	no	#897
 delete	time series	na		TSBS has no delete

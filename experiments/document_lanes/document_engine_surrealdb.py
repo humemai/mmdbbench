@@ -18,9 +18,9 @@ Indexes (the ones the vendor documents for the registered predicates, `index_pla
   ix_cbc     cited_by_count                              D09 (range)
   ix_oa      open_access.oa_status, publication_year     D10 (equality, then a range)
   ix_doi     ids.doi                                     D13
-  ix_topics  topics[*].id                                D11 (one index entry per element of the array; `topics.id CONTAINS $t` is served by it)
+  ix_topics  topics[*].id                                D11 (one index entry per element of the array; `topics.id CONTAINS $t` is NOT served by it on 4.1.0: EXPLAIN shows a TableScan, 2026-12-22)
 
-`EXPLAIN` on the pinned server shows an index access for each of these six statements. D13 is the half-open range `ids.doi >= $lo AND ids.doi < $hi` (the prefix and the prefix with its last
+`EXPLAIN` on the pinned server (4.1.0, 2026-12-22) shows an index access for D08, D09, D10 and D13, and a table scan for D11 (the plan table of humemai/mmdbbench#880). D13 is the half-open range `ids.doi >= $lo AND ids.doi < $hi` (the prefix and the prefix with its last
 character raised by one), which is a comparison on the indexed field and is served by `ix_doi`; the `string::starts_with` form of the same predicate was observed on this server as a filter over an
 index scan with no range access, so it is not used as the form of the cell. The answer is the same set of works.
 

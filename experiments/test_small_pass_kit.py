@@ -20,6 +20,7 @@ LANE_VAR = {
     "text_search": "TX_BACKENDS",
     "time_series": "TS_BACKENDS",
     "vector": "VEC_ARMS",
+    "cross_model": "CM_BACKENDS",
 }
 
 
@@ -38,8 +39,43 @@ def test_every_lane_passes_the_engines_of_the_roster_explicitly():
         assert c[var] == sp.backends(lane), (lane, var)
 
 
-def test_the_cross_model_lane_is_out_until_its_small_set_exists():
-    assert "cross_model" not in config()["LANES"].split() and "cross" not in config()["LANES"]
+# the roster's lane names as the kit names them in LANES
+KIT_LANE = {
+    "table": "table",
+    "document": "document",
+    "graph": "graph",
+    "key_value": "kv",
+    "lifecycle": "lifecycle",
+    "text_search": "text",
+    "time_series": "ts",
+    "cross_model": "cross_model",
+    "vector": "vector",
+}
+
+
+def test_every_lane_of_the_roster_is_in_the_kit_or_left_out_with_an_open_issue():
+    """A lane that drops out of the pass must say why with an issue number: it cannot be left out silently (cross_model was, until #794)."""
+    c = config()
+    lanes = set(c["LANES"].split())
+    left = dict(x.split(":", 1) for x in c.get("LANES_LEFT_OUT", "").split())
+    assert set(sp.ROSTER) <= set(KIT_LANE), "a lane of the roster has no kit name here"
+    assert set(KIT_LANE.values()) >= lanes, "LANES names a lane the roster does not have"
+    for lane in sp.ROSTER:
+        k = KIT_LANE[lane]
+        assert k in lanes or re.fullmatch(r"#\d+", left.get(k, "")), (
+            lane,
+            "is neither in LANES nor in LANES_LEFT_OUT as `lane:#N`",
+        )
+        assert not (k in lanes and k in left), (lane, "is in LANES and in LANES_LEFT_OUT")
+
+
+def test_the_cross_model_lane_is_in_the_pass_with_its_roster_engines_and_the_data_label():
+    c = config()
+    assert "cross_model" in c["LANES"].split() and "cross_model" not in c["FIRST_CAP_LANES"].split()
+    assert c["CM_BACKENDS"] == sp.backends("cross_model")
+    run_ab = open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8").read()
+    assert "cross_model) CLI=$E/cross_model_lane/cross_model_cli.py" in run_ab and "cross_model-data" in run_ab
+    assert "is not built" not in open(os.path.join(KIT, "README.txt"), encoding="utf-8").read()
 
 
 def test_the_scripts_parse():

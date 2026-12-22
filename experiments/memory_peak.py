@@ -264,7 +264,7 @@ class Meter:
         self.cids, self.names, self.lock = [], {}, threading.Lock()
         self.owned = self.file = None
         self.samples, self.cost_s = 0, 0.0
-        self._open, self.acc, self._stop, self._t = None, [0.0, 0.0, 0.0, 0], threading.Event(), None
+        self._open, self.acc, self._stop, self._t = None, [0.0, 0.0, 0.0, 0.0, 0, 0], threading.Event(), None
 
     def add_container(self, cid):
         with self.lock:
@@ -344,34 +344,58 @@ class Meter:
         self._t.start()
         return self
 
-    def _cpu_now(self):
-        """(client CPU s, server CPU s) now. The client is read from `cpu.stat` of its scope when it has one (it counts every thread and every child process, alive or not, as they run);
-        without a scope it is `getrusage` of this process and the children it has waited for."""
-        srv = sum((_cpu_usec(_read(d + "/cpu.stat")) or 0) for d in self._dirs()) / 1e6
+    def _server_cpu_s(self):
+        return sum((_cpu_usec(_read(d + "/cpu.stat")) or 0) for d in self._dirs()) / 1e6
+
+    def _client_clocks(self, end):
+        """(scope `cpu.stat` seconds or None, `getrusage` seconds). The scope counts every thread and every child process as it runs, but the kernel brings a RUNNING task up to date only at a
+        scheduler tick or a switch (1 to 4 ms); `getrusage` brings the caller up to date, but sees a child only once it was waited for. The order keeps our own file read out of the
+        `getrusage` figure: the file first at a start mark, `getrusage` last; at an end mark `getrusage` first, the file last."""
+        if end:
+            ru = cpu_self_s()
         u = _cpu_usec(_read(self.client_dir + "/cpu.stat")) if self.client_dir else None
-        return (u / 1e6 if u is not None else cpu_self_s()), srv
+        if not end:
+            ru = cpu_self_s()
+        return (None if u is None else u / 1e6), ru
 
     def mark(self, name, ops=0):
-        """Mark the start or the end of one timed part (two file reads, called outside the clock). Pairs accumulate: a lane with several timed parts marks each, and the figures are the sums.
-        `ops` on an end mark is the number of operations the part timed."""
+        """Mark the start or the end of one timed part (a few file reads, called outside the clock). Pairs accumulate: a lane with several timed parts marks each, and the figures are the sums.
+        `ops` on an end mark is the number of operations the part timed. The client clocks are read last in a start mark and first in an end mark, so that our own reads of the server are not
+        in the client's CPU."""
         if name == "start":
-            self._open = (time.perf_counter(),) + self._cpu_now()
+            srv = self._server_cpu_s()
+            self._open = (srv,) + self._client_clocks(False) + (time.perf_counter(),)
         elif self._open:
-            a, b = self._open, (time.perf_counter(),) + self._cpu_now()
+            t1 = time.perf_counter()
+            cg1, ru1 = self._client_clocks(True)
+            srv1 = self._server_cpu_s()
+            srv0, cg0, ru0, t0 = self._open
             self._open = None
-            self.acc = [x + y for x, y in zip(self.acc, (b[0] - a[0], b[1] - a[1], b[2] - a[2], ops))]
+            self.acc[0] += t1 - t0
+            self.acc[1] += srv1 - srv0
+            self.acc[2] += ru1 - ru0
+            if cg0 is not None and cg1 is not None:
+                self.acc[3] += cg1 - cg0
+            else:
+                self.acc[3] = None
+            self.acc[4] += ops
+            self.acc[5] += 1
+
+    SCOPE_MIN_PART_S = 0.1  # parts at least this long on average take the client's CPU from its scope (where client processes run, in one long part); shorter ones from getrusage
 
     def cpu_fields(self):
-        wall, cl, sv, ops = self.acc
+        wall, sv, ru, cg, ops, parts = self.acc
         if wall <= 0:
             return {}
+        use_scope = cg is not None and self.client_dir and wall / parts >= self.SCOPE_MIN_PART_S
+        cl = cg if use_scope else ru
         out = {
             "cpu_window_client_s": cl,
             "cpu_window_server_s": sv,
             "cpu_window_s": cl + sv,
             "cpu_window_wall_s": wall,
             "cores_used": (cl + sv) / wall,
-            "cpu_source": "cgroup" if self.client_dir else "rusage",
+            "cpu_source": "cgroup" if use_scope else "rusage",
         }
         if ops:
             out["cpu_ms_per_op"] = 1000 * (cl + sv) / ops

@@ -271,8 +271,8 @@ def test_client_cpu_comes_from_the_scope_when_it_has_one_so_child_processes_coun
     (scope / "cpu.stat").write_text(
         "usage_usec 3000000\n"
     )  # the scope counted 2 s of CPU in the window, the child's included
+    child.wait()  # one long part (0.3 s): the scope is the better clock
     m.mark("end", 4)
-    child.wait()
     f = m.cpu_fields()
     assert f["cpu_source"] == "cgroup"
     assert f["cpu_window_client_s"] == pytest.approx(2.0)

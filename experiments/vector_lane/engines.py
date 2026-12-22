@@ -26,6 +26,7 @@ if os.path.dirname(HERE) not in sys.path:
 import bench_common  # noqa: E402
 from hostjob import JOB_LABEL, cores_of  # noqa: E402  the label of a host job's containers (humem-ops#971)
 import arcadedb_build  # noqa: E402
+import qdrant_index_facts  # noqa: E402  the algorithm and effort of the HNSW build, read back (v1.21.0)
 import bounded_class as bc  # noqa: E402
 import pagecache  # noqa: E402  the drop of an engine's own files between the build and the queries (T6)
 from . import containers, limits  # noqa: E402
@@ -33,7 +34,7 @@ from .schedule import RUN_CAP_S  # noqa: E402
 
 PG_IMAGE = "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40"  # 0.8.7-pg19
 ARANGO_IMAGE = "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975"  # 3.12.14
-QDRANT_IMAGE = "qdrant/qdrant@sha256:4868e8a12c0bd99dff4bf3f532ae52b5137f9a905901f50b5de15b3b9c8cfa82"  # v1.20.2
+QDRANT_IMAGE = "qdrant/qdrant@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23"  # v1.21.0
 CHUNK = 10_000
 
 
@@ -1136,7 +1137,7 @@ class ArcadeServerNative(ArcadeServer):
 
 
 class Qdrant(ServedEngine):
-    """Qdrant v1.20.4 in a container pinned by digest, one collection, the HNSW index at the engine's defaults (no `m` or `ef_construct` set), over gRPC.
+    """Qdrant v1.21.0 in a container pinned by digest, one collection, the HNSW index at the engine's defaults (no `m`, `ef_construct`, `indexing_effort` or `indexing_algorithm` set: since v1.21.0 PiPNN builds the graph of segments of 30,000 points or more, and the row says which), over gRPC.
 
     gRPC is the transport the vendor recommends and the dense lane already uses (DECISIONS #169). Qdrant has no setting that loosens the commit (design 6.6, flagged
     `stricter`): the one cell runs at the only setting, every upsert waits for its acknowledgement (`wait=True`), and the WAL and flush settings are read back
@@ -1208,7 +1209,7 @@ class Qdrant(ServedEngine):
         facts = self.facts(
             "engine default (set by no argument of the lane)",
             "not read yet",
-            "approximate (HNSW, m and ef_construct at the engine's defaults)",
+            "approximate (HNSW graph at the engine's index defaults: m, `indexing_effort` and `indexing_algorithm` are read back into `qdrant_*`)",
             "none",
             "the wait until the collection is green: the engine indexes during the load, so only `ingest_s` + `index_s` compares with other arms",
         )
@@ -1222,6 +1223,11 @@ class Qdrant(ServedEngine):
                 f"max_indexing_threads {getattr(oc, 'max_indexing_threads', None)}, max_optimization_threads {getattr(oc, 'max_optimization_threads', None)} (0 = the engine decides)"
             )
             facts["qdrant_hnsw_config"] = hc.model_dump() if hc else None
+            facts.update(
+                qdrant_index_facts.index_facts(
+                    info, qdrant_index_facts.segment_points("127.0.0.1", self.rest_port, self.COLLECTION)
+                )
+            )
         except Exception as e:  # noqa: BLE001  the facts are for the page: a failed read is said on the row, never a failed run
             facts["index_segments"] = f"not read: {type(e).__name__}"
         return facts

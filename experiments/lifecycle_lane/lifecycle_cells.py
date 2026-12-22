@@ -223,6 +223,9 @@ class LifeHandle(tl.Engine):
                 if k not in ("backend", "durability_class", "harness", "lane")
             },
             "durability_readback": self.settings(),
+            **(
+                {"index_readback": self.info["index"]} if "index" in self.info else {}
+            ),  # the index an engine built at its own defaults, as the server reports it (Qdrant 1.21.0)
             **(self.box.server_stats() if self.box is not None else {}),
         }
 

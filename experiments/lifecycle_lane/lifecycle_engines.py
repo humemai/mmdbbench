@@ -2761,13 +2761,13 @@ class ArcadeEmbeddedLife(_ArcadeOps, LifeEngine):
 
 
 QDRANT_IMAGE = os.environ.get(
-    "LIFELANE_QDRANT_IMAGE", "qdrant/qdrant@sha256:4868e8a12c0bd99dff4bf3f532ae52b5137f9a905901f50b5de15b3b9c8cfa82"
-)  # v1.20.2, the pin of COMPARATORS.md
+    "LIFELANE_QDRANT_IMAGE", "qdrant/qdrant@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23"
+)  # v1.21.0, the pin of COMPARATORS.md
 QDRANT_DOCS = "https://qdrant.tech/documentation/"
 
 
 class QdrantLife(ServedLife):
-    """Qdrant v1.20.4 in a container (the digest of COMPARATORS.md) on the bind-mounted `/qdrant/storage`, `qdrant-client` 1.20.0 over REST on 6333. A record is one point of the collection `cases`
+    """Qdrant v1.21.0 in a container (the digest of COMPARATORS.md) on the bind-mounted `/qdrant/storage`, `qdrant-client` 1.21.0 over REST on 6333. A record is one point of the collection `cases`
     (the vector of the lane, the four attributes and the version as payload, the id as the point id) with a payload index on each secondary attribute (`court_type`, `court_full_name`, `date_filed`).
     Every write is `wait=true`: the call returns when the operation is in the write-ahead log and applied. There is no relaxed setting (6.6: about one sync per upsert, flagged `stricter than the class`),
     so the class has the one setting of `bounded` and `strict` alike, set when the collections are created and read back from `GET /collections/c`: `wal_config.wal_capacity_mb`,
@@ -2928,9 +2928,14 @@ class QdrantLife(ServedLife):
 
         host, port = self.endpoint()
         ver = json.loads(urllib.request.urlopen(f"http://{host}:{port}/", timeout=30).read())["version"]
+        import qdrant_index_facts
+
         return {
             "version": "qdrant " + ver + " image " + self.IMAGE.split("@")[-1][:19],
             "settings": self.settings(),
+            "index": qdrant_index_facts.index_facts(
+                self.cl.get_collection("cases"), qdrant_index_facts.segment_points(host, port, "cases")
+            ),  # v1.21.0: the build algorithm and effort at the server's defaults, as the server reports them
             "transaction": NO_TXN_NOTE,
         }
 

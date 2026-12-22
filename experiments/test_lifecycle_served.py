@@ -706,7 +706,7 @@ def test_qdrant_is_a_served_class_at_the_pin_of_the_vector_lane_and_is_no_stub()
     )
     assert (
         le.QDRANT_IMAGE.split("@")[-1] == ci.VECTOR_ARMS["qdrant"]["image"].split("@")[-1]
-        and "qdrant-client==1.20.1" in ci.LANES["lifecycle"]["deps"]
+        and "qdrant-client==1.21.0" in ci.LANES["lifecycle"]["deps"]
     )
     assert (
         le.classes_of("qdrant") == ("bounded",) and le.class_flag("qdrant", "strict") == "stricter"

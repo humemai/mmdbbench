@@ -253,14 +253,6 @@
       "decided_by": "humemai/mmdbbench#796 (2026-12-18): both must run the same SQLite version in every lane"
     },
     {
-      "backend": "Qdrant server and client (qdrant_dense, qdrant_sparse, the composed Qdrant + Neo4j stack)",
-      "pinned": "v1.20.4 (image sha256:4868e8a1...), qdrant-client 1.20.1",
-      "latest_release": "1.21.0 (server release 2026-12-21 17:30 UTC, qdrant-client 1.21.0 2026-12-21 16:46 UTC; both after the pin freshness report of 2026-12-21)",
-      "reason": "the 1.21.0 notes (read 2026-12-22) say PiPNN is enabled by default and builds HNSW indices several times faster, and add the `indexing_algorithm` and `indexing_effort` HNSW parameters and per-shard rescoring (`rescoring_strategy`). The lanes match the HNSW operating point of every engine (m 16, ef_construction 100, ef_search 100) and a different default build algorithm would change the graph that is built under those numbers, so the new release is not taken until the build algorithm of the arm is chosen and read back from the server (the classic algorithm set explicitly, or PiPNN with its setting disclosed) and every Qdrant arm and the composed stack are smoked on it; the client moves with its server",
-      "date": "2026-12-22",
-      "decided_by": "the brief of humemai/mmdbbench#873 (2026-12-22), which names four pins and not Qdrant: held with this line until the owner chooses the build algorithm"
-    },
-    {
       "backend": "SurrealDB server (surrealdb_graph_server, _tpc_server, _e2_server)",
       "pinned": "v4.1.0",
       "latest_release": "4.1.1 (a Docker Hub tag pushed 2026-12-17; no release page, no GitHub tag or release)",

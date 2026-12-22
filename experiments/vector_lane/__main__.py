@@ -35,7 +35,7 @@ ARM_DEPS = {
     "surrealdb": ["numpy==2.5.5", "surrealdb[embedded]==3.0.0"],
     "surrealdb_server": ["numpy==2.5.5", "surrealdb[embedded]==3.0.0"],
     "pgvector": ["numpy==2.5.5", "psycopg[binary]==3.3.10", "pgvector==0.5.1"],
-    "qdrant": ["numpy==2.5.5", "qdrant-client==1.20.1"],
+    "qdrant": ["numpy==2.5.5", "qdrant-client==1.21.0"],
     "arangodb": ["numpy==2.5.5", "python-arango==8.3.8"],
 }
 

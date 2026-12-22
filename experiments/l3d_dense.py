@@ -1421,7 +1421,11 @@ class Qdrant(Base):
             vectors_config=qm.VectorParams(
                 size=DIM,
                 distance=qm.Distance.EUCLID,
-                hnsw_config=qm.HnswConfigDiff(m=COMPARATOR_M, ef_construct=EF_CONSTRUCTION),
+                # the classic HNSW build, set explicitly: since 1.21.0 the default `auto` builds segments of 30,000 points or more with PiPNN, which ignores
+                # `ef_construct`, and this stage matches m and ef_construction across engines (2026-12-22)
+                hnsw_config=qm.HnswConfigDiff(
+                    m=COMPARATOR_M, ef_construct=EF_CONSTRUCTION, indexing_algorithm=qm.IndexingAlgorithm.HNSW
+                ),
             ),
         )
         for i in range(0, len(vecs), BATCH):
@@ -2537,7 +2541,11 @@ class QdrantInt8(Qdrant):
             vectors_config=qm.VectorParams(
                 size=DIM,
                 distance=qm.Distance.EUCLID,
-                hnsw_config=qm.HnswConfigDiff(m=COMPARATOR_M, ef_construct=EF_CONSTRUCTION),
+                # the classic HNSW build, set explicitly: since 1.21.0 the default `auto` builds segments of 30,000 points or more with PiPNN, which ignores
+                # `ef_construct`, and this stage matches m and ef_construction across engines (2026-12-22)
+                hnsw_config=qm.HnswConfigDiff(
+                    m=COMPARATOR_M, ef_construct=EF_CONSTRUCTION, indexing_algorithm=qm.IndexingAlgorithm.HNSW
+                ),
             ),
             quantization_config=qm.ScalarQuantization(
                 scalar=qm.ScalarQuantizationConfig(type=qm.ScalarType.INT8, quantile=0.99, always_ram=True)
@@ -3380,7 +3388,11 @@ class QdrantPQ(Qdrant):
             vectors_config=qm.VectorParams(
                 size=DIM,
                 distance=qm.Distance.EUCLID,
-                hnsw_config=qm.HnswConfigDiff(m=COMPARATOR_M, ef_construct=EF_CONSTRUCTION),
+                # the classic HNSW build, set explicitly: since 1.21.0 the default `auto` builds segments of 30,000 points or more with PiPNN, which ignores
+                # `ef_construct`, and this stage matches m and ef_construction across engines (2026-12-22)
+                hnsw_config=qm.HnswConfigDiff(
+                    m=COMPARATOR_M, ef_construct=EF_CONSTRUCTION, indexing_algorithm=qm.IndexingAlgorithm.HNSW
+                ),
             ),
             quantization_config=qm.ProductQuantization(
                 product=qm.ProductQuantizationConfig(

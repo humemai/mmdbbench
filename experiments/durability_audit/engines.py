@@ -353,7 +353,7 @@ SERVERS = {
         ],
     },
     "qdrant": {
-        "image": "qdrant/qdrant@sha256:4868e8a12c0bd99dff4bf3f532ae52b5137f9a905901f50b5de15b3b9c8cfa82",
+        "image": "qdrant/qdrant@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23",
         "version": "1.20.4",
         "uid": 0,
         "gid": 0,

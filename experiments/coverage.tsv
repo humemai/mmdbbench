@@ -1,0 +1,89 @@
+kind	models	state	where	note
+load all data	table OLTP, table OLAP	yes	table_lanes/table_cells.py
+load all data	document OLTP, document OLAP	yes	document_lanes/document_cells.py
+load all data	graph OLTP, graph OLAP	yes	graph_lanes/graph_cells.py
+load all data	vector	yes	vector_lane/store.py
+load all data	text search	yes	text_search_lane/text_search_cells.py
+load all data	time series	yes	time_series_lane/time_series_cells.py
+load all data	key-value	yes	key_value_lane/key_value_cells.py
+load all data	cross-model	yes	cross_model_lane/cross_model_cells.py
+load all data	lifecycle	yes	lifecycle_lane/lifecycle_cells.py
+add	table OLTP	yes	table_lanes/table_cells.py
+add	document OLTP	yes	document_lanes/document_cells.py	D02, D03
+add	graph OLTP	no	#896
+add	vector	no	#895
+add	text search	yes	text_search_lane/text_search_cells.py	the insert batch
+add	time series	yes	time_series_lane/time_series_cells.py	the load is the ingest test
+add	key-value	yes	key_value_lane/key_value_cells.py	workload E (5 percent inserts)
+add	cross-model	yes	cross_model_lane/cross_model_cells.py	CM08
+add	lifecycle	yes	lifecycle_lane/lifecycle_cells.py
+add	table OLAP, document OLAP, graph OLAP	na		the analytical lanes only read; their writes are in the OLTP lane of the model
+read with the queries of the model	table OLTP, table OLAP	yes	table_lanes/table_cells.py
+read with the queries of the model	document OLTP, document OLAP	yes	document_lanes/document_cells.py	D01, D08 to D13
+read with the queries of the model	graph OLTP, graph OLAP	yes	graph_lanes/graph_cells.py
+read with the queries of the model	vector	yes	vector_lane/cell.py	nearest neighbours
+read with the queries of the model	text search	yes	text_search_lane/text_search_cells.py	T01 to T08
+read with the queries of the model	time series	yes	time_series_lane/time_series_cells.py	the 15 TSBS queries
+read with the queries of the model	key-value	yes	key_value_lane/key_value_cells.py
+read with the queries of the model	cross-model	yes	cross_model_lane/cross_model_cells.py	CM01 to CM04
+read with the queries of the model	lifecycle	yes	lifecycle_lane/lifecycle_cells.py
+change	table OLTP	yes	table_lanes/table_cells.py
+change	document OLTP	yes	document_lanes/document_cells.py	D04, D05
+change	graph OLTP	no	#896
+change	vector	no	#895
+change	text search	no	#897
+change	time series	na		measurements are added and never changed
+change	key-value	yes	key_value_lane/key_value_cells.py	workload A (half updates)
+change	cross-model	yes	cross_model_lane/cross_model_cells.py	CM06, CM07
+change	lifecycle	yes	lifecycle_lane/lifecycle_cells.py
+change	table OLAP, document OLAP, graph OLAP	na		the analytical lanes only read; their writes are in the OLTP lane of the model
+delete	table OLTP	yes	table_lanes/table_cells.py
+delete	document OLTP	yes	document_lanes/document_cells.py	D07
+delete	graph OLTP	no	#896
+delete	vector	no	#895
+delete	text search	no	#897
+delete	time series	na		TSBS has no delete
+delete	key-value	na		YCSB has no delete
+delete	cross-model	yes	cross_model_lane/cross_model_cells.py	CM09
+delete	lifecycle	yes	lifecycle_lane/lifecycle_cells.py
+delete	table OLAP, document OLAP, graph OLAP	na		the analytical lanes only read; their writes are in the OLTP lane of the model
+search with a filter, or within one user	vector	no	#899
+search with a filter, or within one user	text search	yes	text_search_lane/text_search_cells.py	T06
+search with a filter, or within one user	time series	yes	time_series_lane/time_series_cells.py
+search with a filter, or within one user	cross-model	yes	cross_model_lane/cross_model_cells.py	CM02
+search with a filter, or within one user	lifecycle	yes	lifecycle_lane/lifecycle_cells.py
+search with a filter, or within one user	table OLTP, table OLAP	yes	table_lanes/table_cells.py	a condition in the queries themselves
+search with a filter, or within one user	document OLTP, document OLAP	yes	document_lanes/document_cells.py	a condition in the queries themselves
+search with a filter, or within one user	graph OLTP, graph OLAP	yes	graph_lanes/graph_cells.py	a condition in the queries themselves
+search with a filter, or within one user	key-value	na		a key-value read is by key
+several clients at once	key-value	yes	key_value_lane/key_value_cells.py	1 and 8 clients
+several clients at once	table OLTP, document OLTP, graph OLTP, vector, text search, time series, cross-model, lifecycle	no	#898
+several clients at once	table OLAP, document OLAP, graph OLAP	na		one analytical query at a time uses all cores of the run
+searches while the data changes	key-value	yes	key_value_lane/key_value_cells.py	workloads A and E
+searches while the data changes	vector	no	#895
+searches while the data changes	text search	no	#897
+searches while the data changes	table OLTP, document OLTP, graph OLTP	no	#898
+searches while the data changes	time series, cross-model, lifecycle	no	page
+searches while the data changes	table OLAP, document OLAP, graph OLAP	na		the analytical lanes only read; their writes are in the OLTP lane of the model
+undo a transaction	table OLTP	yes	table_lanes/table_cells.py	checked, not timed
+undo a transaction	document OLTP, graph OLTP, cross-model, lifecycle	no	page
+undo a transaction	vector, text search, time series, key-value	na		single writes only
+undo a transaction	table OLAP, document OLAP, graph OLAP	na		the analytical lanes only read; their writes are in the OLTP lane of the model
+lost writes after a killed process	lifecycle	yes	lifecycle_lane/lifecycle_kill.py
+lost writes after a killed process	table OLTP, document OLTP, graph OLTP, text search, time series, key-value, cross-model	part	page	only in the lifecycle lane and the durability audit
+lost writes after a killed process	vector	no	#107
+lost writes after a killed process	table OLAP, document OLAP, graph OLAP	na		the analytical lanes only read; their writes are in the OLTP lane of the model
+speed and disk use after many changes	lifecycle	yes	lifecycle_lane/lifecycle_cells.py
+speed and disk use after many changes	vector	no	#895
+speed and disk use after many changes	text search	no	#897
+speed and disk use after many changes	table OLTP, document OLTP, graph OLTP, time series, key-value, cross-model	no	page
+speed and disk use after many changes	table OLAP, document OLAP, graph OLAP	na		the analytical lanes only read; their writes are in the OLTP lane of the model
+first read after a restart	lifecycle	yes	lifecycle_lane/lifecycle_cells.py
+first read after a restart	table OLAP	yes	table_lanes/table_cells.py	the cold time of each query
+first read after a restart	table OLTP, document OLTP, document OLAP, graph OLTP, graph OLAP, vector, text search, time series, key-value, cross-model	no	page
+answers checked	table OLTP, table OLAP, document OLTP, document OLAP, graph OLTP, graph OLAP, vector, text search, time series, key-value, cross-model, lifecycle	yes	../docs/methodology.md
+data larger than memory	table OLTP, table OLAP, document OLTP, document OLAP, graph OLTP, graph OLAP, vector, text search, time series, key-value, cross-model, lifecycle	no	#174	the large size is about ten times the small one and still fits in 64 GB
+more cores, same work	table OLTP, table OLAP, document OLTP, document OLAP, graph OLTP, graph OLAP, vector, text search, time series, key-value, cross-model, lifecycle	no	page
+backup and restore	table OLTP, table OLAP, document OLTP, document OLAP, graph OLTP, graph OLAP, vector, text search, time series, key-value, cross-model, lifecycle	no	page
+change the schema of a full database	table OLTP, table OLAP, document OLTP, document OLAP, graph OLTP, graph OLAP, vector, text search, time series, key-value, cross-model, lifecycle	no	page
+many small databases on one server	table OLTP, table OLAP, document OLTP, document OLAP, graph OLTP, graph OLAP, vector, text search, time series, key-value, cross-model, lifecycle	no	page

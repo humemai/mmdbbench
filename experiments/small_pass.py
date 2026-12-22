@@ -76,12 +76,10 @@ ROSTER = {
         ("postgresql", "PostgreSQL (reference)"),
     ],
     "graph": _STD
-    # the second arm of the Graph Analytical View: each of the four versions again without the view (PREREG-graph-lanes.md, amendment of 2026-12-22)
+    # the second arm of the Graph Analytical View: ArcadeDB embedded JVM again without the view; the other three builds' `_nogav` classes stay registered and are not in the pass,
+    # which must stay small (#794, "Limits of this pass")
     + [
         ("arcadedb_embedded_nogav", f"{ARCADE} embedded JVM, no analytical view"),
-        ("arcadedb_embedded_native_nogav", f"{ARCADE} embedded native, no analytical view"),
-        ("arcadedb_server_nogav", f"{ARCADE} server JVM, no analytical view"),
-        ("arcadedb_server_native_nogav", f"{ARCADE} server native, no analytical view"),
         ("arangodb", "ArangoDB server"),
         ("surrealdb_embedded", "SurrealDB embedded"),
         ("surrealdb_server", "SurrealDB server"),

@@ -25,9 +25,11 @@ def test_arcadedb_is_in_four_versions_on_every_lane():
         arcade = [w for _, w in engines if w.startswith("ArcadeDB")]
         if (
             lane == "graph"
-        ):  # each version with and without the Graph Analytical View: eight cells, the second arm labelled for the page
+        ):  # four versions, and the embedded JVM one again without the Graph Analytical View (the pass stays small, #794)
             assert len([w for w in arcade if not w.endswith(", no analytical view")]) == 4, lane
-            assert len([w for w in arcade if w.endswith(", no analytical view")]) == 4, lane
+            assert [w for w in arcade if w.endswith(", no analytical view")] == [
+                "ArcadeDB embedded JVM, no analytical view"
+            ], lane
         else:
             assert len(arcade) == 4, lane
 

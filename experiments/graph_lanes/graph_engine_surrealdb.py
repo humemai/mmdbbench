@@ -15,7 +15,7 @@ first statement's result, so the class reads the last statement from `query_raw`
 https://surrealdb.com/docs/surrealql/datamodel/idioms); the embedded SDK 3.0.0 carries core 4.0.0, which parses it (the check for core 2.3.10 that switched it off was removed, #883). `bfs` (one traversal per level from the client) stays as the later form
 for a server that rejects the first, and the row says `rewrite` when it ran. G02 and G08 follow the arrow form of the vendor's graph pages: G02 builds exactly three levels, G08 walks the edges of the message (`$parent.in->has_tag`) and does not scan the table of tags for each tag (#883).
 
-Durability (design 3.0 and 6.6): the cells of this first cut read, so the class is `-`; the load and the settings follow the engine's `bounded` row all the same, set explicitly.
+Durability (design 3.0 and 6.6): the read cells have the class `-`; the load and the settings follow the engine's `bounded` row all the same, set explicitly, and the write cells (#896) run in it, with one check cell at `strict`.
 Embedded: the `sync` option of the store path, `sync=1s` (`bounded`) or `sync=every` (`strict`), the same words as the served arm, read back from the path the store was opened with (the core
 4.0.0 reads it when the store opens; there is no SurrealQL read-back). Served: the RocksDB path option `sync=1s` (`bounded`) or `sync=every` (`strict`), read back from the startup log
 (`Sync mode: ...`, `Background write-ahead-log flushing: enabled (interval=1000ms)`).

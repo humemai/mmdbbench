@@ -10,7 +10,7 @@ breadth-first traversal as a rewrite. A traversal that has to count distinct ver
 for each vertex once at its shortest distance).
 
 Analytics option (#272): ArangoDB 3.12 has none to switch (Pregel was removed in 3.12: `graph_options.py` cites the page); the row says `default`.
-Durability: reads only in this first cut; `settings()` reads `waitForSync` of the collections and `rocksdb.sync-interval` back from the server for the write cells.
+Durability: the write cells (#896) run with `waitForSync=false` on the collections (`bounded`) and the check cell with `waitForSync=true` (`strict`), read back with `rocksdb.sync-interval` from the server.
 """
 
 import json

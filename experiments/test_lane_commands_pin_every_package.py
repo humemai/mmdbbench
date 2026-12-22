@@ -107,10 +107,15 @@ def test_the_check_refuses_what_it_should():
 
 
 def test_the_harness_libraries_are_the_ones_of_the_images():
-    pinned = dict(
-        re.findall(r"\b(numpy|pandas|pyarrow|requests|redis|psycopg|pgvector)(?:\[[a-z]+\])?==([0-9][0-9.]*)", BUILD)
-    )
-    assert {"numpy", "pandas", "pyarrow", "requests"} <= set(pinned), pinned
+    seen = {}
+    for pkg, ver in re.findall(
+        r"\b(numpy|pandas|pyarrow|requests|redis|psycopg|pgvector)(?:\[[a-z]+\])?==([0-9][0-9.]*)", BUILD
+    ):
+        seen.setdefault(pkg, set()).add(ver)
+    assert {"numpy", "pandas", "pyarrow", "requests"} <= set(seen), seen
+    split = {k: sorted(v) for k, v in seen.items() if len(v) > 1}
+    assert not split, f"build_images.sh pins one package at two versions: {split}"
+    pinned = {k: next(iter(v)) for k, v in seen.items()}
     bad = []
     for w, spec in lane_specs():
         m = re.match(r"^(?:\$\{[A-Za-z_]+:?-)?([A-Za-z0-9_.-]+)(?:\[[a-z]+\])?==([0-9][0-9.]*)", spec)

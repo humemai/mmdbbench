@@ -18,18 +18,17 @@ the statement fails to parse, and the lane records the engine's own error text. 
                as an HTTP command is. `TXN_CHECK` makes the adapter job run a `read_modify_write` whose second write fails and check that the first one is gone.
 """
 
-import base64
 import json
 import os
 
 import re
 import subprocess
 import time
-import urllib.error
 import urllib.request
 import uuid
 
 import arcadedb_build as ab
+import lean_http
 import table_arcadedb_links as al
 import table_arcadedb_queries as aq
 import table_engines as tl
@@ -100,36 +99,38 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
         self.cname = self.run_vol = self.url_ = None
         self.applied_by = ""
         self.sid = None  # the session id of the open transaction, between `begin` and `commit` or `rollback`
+        self.sess = None  # the kept-alive HTTP session of this run's server (`_http`)
 
     def index_plan(self):
         return [f"{t}({', '.join(c)}) {'UNIQUE' if u else 'NOTUNIQUE'}" for t, c, u in tpch.INDEXES]
 
     # ------------------------------------------------------------ HTTP
+    def _session(self):
+        """One kept-alive connection to the run's server, `lean_http`'s session (the client of the served ArcadeDB arms of every lane, CAMPAIGN rows 72 and 82). `urllib` closes the
+        connection after every request, which put a connect and a teardown on every point read and write of this class (humemai/mmdbbench#880)."""
+        if self.sess is None:
+            self.sess = lean_http.LeanSession()
+            self.sess.auth = (USER, PASSWORD)
+        return self.sess
+
     def _http(self, path, body, method="POST", session=False, want_headers=False):
-        headers = {
-            "Content-Type": "application/json",
-            "Authorization": "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode(),
-        }
-        if session and self.sid:
-            headers["arcadedb-session-id"] = self.sid
-        req = urllib.request.Request(
-            self.url_ + path,
-            data=json.dumps(body).encode() if body is not None else None,
-            method=method,
-            headers=headers,
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=3600) as r:
-                raw, got = r.read(), r.headers
-        except urllib.error.HTTPError as e:
-            raise HttpError(f"HTTP {e.code}: {e.read().decode(errors='replace')[:400]}") from None
-        out = json.loads(raw) if raw.strip() else {}
-        return (out, got) if want_headers else out
+        headers = {"arcadedb-session-id": self.sid} if session and self.sid else None
+        r = self._session().request(method, self.url_ + path, json=body, headers=headers, timeout=3600)
+        if r.status_code >= 400:
+            raise HttpError(f"HTTP {r.status_code}: {r.content.decode(errors='replace')[:400]}")
+        out = json.loads(r.content) if r.content.strip() else {}
+        return (out, r.headers) if want_headers else out
 
     def run(self, sql, params=None, language="sql"):
-        return self._http(
+        out = self._http(
             f"/api/v1/command/{ARCADE_DB}", {"language": language, "command": sql, "params": params or {}}, session=True
-        ).get("result", [])
+        )
+        if out.get("truncated"):
+            # the server cuts an answer at its `limit` (20,000 rows) unless the statement has a LIMIT of its own; a cut answer is never taken for the answer (humemai/mmdbbench#880)
+            raise HttpError(
+                f"the server cut the answer at {out.get('limit')} rows (`truncated`); the statement needs a LIMIT"
+            )
+        return out.get("result", [])
 
     def server_command(self, command):
         self._http("/api/v1/server", {"command": command})
@@ -196,6 +197,9 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
             time.sleep(0.5)
 
     def _stop_container(self):
+        if self.sess is not None:
+            self.sess.close()
+            self.sess = None
         if self.cname:
             tl._sh("docker", "stop", "-t", "120", self.cname, check=False)
             tl.remove_container(self.cname, check=False)

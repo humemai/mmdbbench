@@ -48,10 +48,9 @@ One native form per workload (every form is MQL through pymongo, the idiom of th
   D13  `find({"ids.doi": {$regex: "^<prefix>"}}).sort(id 1).limit(100)`        an anchored, case-sensitive regex: the server turns it into an index range
 No workload lacks a native form, so no cell of this engine is `cannot express` by construction. Every cell's answer is still checked against the oracle (`wrong` when it differs).
 
-Indexes (design 3.3, built after the load, `index_plan()`): the ones the MongoDB manual's rule for compound indexes (equality, sort, range) gives for the registered predicates, each ending in
-  `id` so that a list query is answered from the index (covered) or is sorted by it: `id` unique; `(type, publication_year, cited_by_count desc, id)` for D08 and D07a;
-  `(cited_by_count, id)` for D09; `(open_access.oa_status, id, publication_year)` for D10; `(topics.id, id)` for D11; `(ids.doi, id)` for D13. Every predicate has an index form, so
-  no cell of this engine is a scan. No index is added or removed after results are seen.
+Indexes (design 3.3, built after the load, `index_plan()`): the lane's one list (document_indexes.py), in the order the MongoDB manual's rule for compound indexes gives (equality, sort, range),
+  each with `id` where the sort puts it: `id` unique; `(type, publication_year, cited_by_count desc, id)` for D08 and D07a; `(cited_by_count, id)` for D09; `(open_access.oa_status, id,
+  publication_year)` for D10; `(topics.id, id)` for D11; `(ids.doi, id)` for D13. Every predicate has an index form, so no cell of this engine is a scan. No index is added or removed after results are seen.
 
 Capabilities (untimed): replace a document (`replace_one`), transaction with rollback (a session on the replica set), distinct nested values (`distinct`), a join-like lookup
   (`$lookup`), time to live (a TTL index, `expireAfterSeconds`, on a probe collection; the TTL monitor's interval is set to 1 s on the probe's own server, which is a copy that is
@@ -74,6 +73,7 @@ if TL not in sys.path:
 
 import document_data as data  # noqa: E402
 import document_engines as de  # noqa: E402
+import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
 
 # mongo:9.0.8 by digest: the tag can move, the digest cannot (COMPARATORS.md).
@@ -86,29 +86,16 @@ JOURNAL_INTERVAL_MS = 100
 OPLOG_MB = 1024
 MAX_IMPORT_WORKERS = 8
 
-# name, keys (field, 1 or -1), options, the predicates it serves
-INDEXES = [
-    ("ix_id", [("id", 1)], {"unique": True}, "D01, D02 to D07b: the key of a work, unique"),
-    (
-        "ix_type_year_cbc_id",
-        [("type", 1), ("publication_year", 1), ("cited_by_count", -1), ("id", 1)],
-        {},
-        "D08 and D07a: equality, equality, sort, then id",
-    ),
-    ("ix_cbc_id", [("cited_by_count", 1), ("id", 1)], {}, "D09: range, covered, sorted by id in the query"),
-    (
-        "ix_oa_id_year",
-        [("open_access.oa_status", 1), ("id", 1), ("publication_year", 1)],
-        {},
-        "D10: equality, sort, range",
-    ),
-    ("ix_topics_id", [("topics.id", 1), ("id", 1)], {}, "D11: multikey on `topics.id`, then id"),
-    (
-        "ix_doi_id",
-        [("ids.doi", 1), ("id", 1)],
-        {},
-        "D13: anchored prefix as an index range, covered, sorted by id in the query",
-    ),
+
+def _keys(name):
+    """The keys of one entry of the lane's index list (document_indexes.py) in MongoDB's spelling: the array path without `[*]`, and `-1` where the list declares a column descending."""
+    return [(f.replace("[*]", ""), -1 if f in idx.DESC.get(name, ()) else 1) for f in idx.fields(name)]
+
+
+# name, keys (field, 1 or -1), options, the predicates it serves. The list is the lane's one list: every entry ends in `id` (or has it where the sort puts it), which is the compound-index
+# rule of the MongoDB manual (equality, sort, range) and is what lets D08 to D13 stop after the limit.
+INDEXES = [("ix_id", [("id", 1)], {"unique": True}, "D01, D02 to D07b: the key of a work, unique")] + [
+    (n, _keys(n), {}, q) for n, _, q in idx.LIST
 ]
 
 
@@ -159,6 +146,10 @@ class DocMongoDB(de.DocBase, tl.Engine):
     SCAN_CELLS = set()
     REPLACE_STMT = "replace_one({id: K}, <document>)"
     DESIGN_ROW = "mongodb"
+    # the registration says D03 is "in one transaction"; the bulk form of MongoDB is not (a transaction would be, and is not the bulk form), so the row says what it is
+    FORM_NOTES = {
+        "D03": "insert_many(ordered=False): MongoDB's bulk form, not atomic; a failed batch can leave part of its works stored"
+    }
     # design 6.6: bounded is w=1 with j=false and a journal commit interval of 100 ms; strict is w=1 with j=true. The keys are what this class reads back.
     CLASS_SETTINGS = {
         tl.CLASS_BOUNDED: {
@@ -420,11 +411,21 @@ class DocMongoDB(de.DocBase, tl.Engine):
     def d01(self, key):
         return self.coll.find_one({"id": key}, {"_id": 0})
 
+    # the driver adds an `_id` to the dict it is given, so the copies are made before the clock (`prepare`), one per operation
+    def prep_d02(self, doc):
+        return (dict(doc),)
+
+    def prep_d03(self, docs):
+        return ([dict(d) for d in docs],)
+
+    def prep_d13(self, prefix):
+        return (prefix_regex(prefix),)
+
     def d02(self, doc):
-        self.coll.insert_one(dict(doc))
+        self.coll.insert_one(doc)
 
     def d03(self, docs):
-        self.coll.insert_many([dict(d) for d in docs], ordered=False)
+        self.coll.insert_many(docs, ordered=False)
 
     def d08(self, t, y):
         return [
@@ -471,12 +472,10 @@ class DocMongoDB(de.DocBase, tl.Engine):
             for r in self.coll.aggregate(pipe)
         ]
 
-    def d13(self, prefix):
+    def d13(self, regex):
         return [
             r["id"]
-            for r in self.coll.find({"ids.doi": {"$regex": prefix_regex(prefix)}}, {"_id": 0, "id": 1})
-            .sort("id", 1)
-            .limit(100)
+            for r in self.coll.find({"ids.doi": {"$regex": regex}}, {"_id": 0, "id": 1}).sort("id", 1).limit(100)
         ]
 
     def d04a(self, key, status, cbc):

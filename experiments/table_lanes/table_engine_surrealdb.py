@@ -51,16 +51,7 @@ CONFLICT_MARKS = (
 CONFLICT_TRIES = 8
 INDEX_WAIT_S = 4 * 3600
 INDEX_POLL_S = 2.0
-PK = {
-    "region": ("r_regionkey",),
-    "nation": ("n_nationkey",),
-    "supplier": ("s_suppkey",),
-    "customer": ("c_custkey",),
-    "part": ("p_partkey",),
-    "partsupp": ("ps_partkey", "ps_suppkey"),
-    "orders": ("o_orderkey",),
-    "lineitem": ("l_orderkey", "l_linenumber"),
-}
+PK = tpch.PRIMARY_KEYS
 
 
 def record_key(table, doc):
@@ -370,22 +361,32 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         batch = [{**d, "id": record_key(table, d)} for d in docs]
         self._write(f"INSERT INTO {table} $docs RETURN NONE", {"docs": batch})
 
+    @staticmethod
+    def _target(table, keycol, var):
+        """(the target of a statement, the clause after it) for one row by `keycol`: where the key is the whole primary key the row is addressed by its record id (`type::record`), the
+        record fetch of the vendor's documentation (the module text); a column that is only part of the key (`l_orderkey` of lineitem) is a `WHERE` on the indexed column."""
+        if tpch.whole_key(table, keycol):
+            return f"type::record('{table}', {var})", ""
+        return table, f" WHERE {keycol} = {var}"
+
     def op_get(self, table, keycol, key, col):
         if self._buf is not None and col:
             n = len(self._buf)
-            self._buf.append(
-                (f"LET $r{n} = (SELECT VALUE {col} FROM {table} WHERE {keycol} = $k{n})[0]", {f"k{n}": key})
-            )
+            tgt, where = self._target(table, keycol, f"$k{n}")
+            self._buf.append((f"LET $r{n} = (SELECT VALUE {col} FROM {tgt}{where})[0]", {f"k{n}": key}))
             return [(Ref(f"$r{n}"),)]
         names = [c for c, _ in tpch.TABLES[table]]
-        rows = self.cx.query(f"SELECT * FROM {table} WHERE {keycol} = $k", {"k": key}).execute()[-1]
+        tgt, where = self._target(table, keycol, "$k")
+        rows = self.cx.query(f"SELECT * FROM {tgt}{where}", {"k": key}).execute()[-1]
         return [(r[col],) if col else tuple(r[c] for c in names) for r in rows]
 
     def op_inc(self, table, col, delta, keycol, key):
-        self._write(f"UPDATE {table} SET {col} = {col} + $d WHERE {keycol} = $k RETURN NONE", {"d": delta, "k": key})
+        tgt, where = self._target(table, keycol, "$k")
+        self._write(f"UPDATE {tgt} SET {col} = {col} + $d{where} RETURN NONE", {"d": delta, "k": key})
 
     def op_delete(self, table, keycol, key):
-        self._write(f"DELETE {table} WHERE {keycol} = $k RETURN NONE", {"k": key})
+        tgt, where = self._target(table, keycol, "$k")
+        self._write(f"DELETE {tgt}{where} RETURN NONE", {"k": key})
 
     def op_count_in(self, table, col, keys):
         r = self.cx.query(f"SELECT count() AS n FROM {table} WHERE {col} IN $keys GROUP ALL", {"keys": keys}).execute()[

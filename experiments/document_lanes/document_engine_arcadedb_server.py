@@ -41,6 +41,10 @@ class HttpDb:
         return _Rows({k: v for k, v in r.items() if not k.startswith("@")} for r in rows)
 
     def _call(self, language, sql, params):
+        if len(params) == 1 and isinstance(params[0], dict):
+            return self._clean(
+                self.s.run(sql, params[0], language=language)
+            )  # one dict is the named parameters (`CONTENT :d`), sent as the HTTP API's `params` object
         if len(params) == 1 and isinstance(params[0], (list, tuple)):
             params = tuple(
                 params[0]
@@ -85,6 +89,17 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
     def index_plan(self):
         return de.DocArcade.index_plan(self)
 
+    def _cmd(self, sql, *p):
+        """One request for one auto-committed statement, as every other server of the lane and the table lane's `exec` (an HTTP command outside `begin` and `commit` is its own
+        transaction); the embedded class's `begin`, `command`, `commit` would be three requests (humemai/mmdbbench#880)."""
+        return self.db.command("sql", sql, *p).to_list()
+
+    def d03(self, docs):
+        """The batch as one `sqlscript` request, `BEGIN; INSERT INTO Work CONTENT {...}; ... COMMIT;`, the form of this class's own load. The JSON text of the documents is made here, inside the clock,
+        as the clients of the other engines encode inside their call."""
+        script = "BEGIN;\n" + "\n".join(f"INSERT INTO Work CONTENT {json.dumps(d)};" for d in docs) + "\nCOMMIT;"
+        self.db.command("sqlscript", script)
+
     def open(self, store, run_dir, writable):
         tas.ArcadeServerEngine.open(self, store, run_dir, writable)
         self.db = HttpDb(self)
@@ -124,9 +139,7 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
             stored = int(self.run("SELECT count(*) AS n FROM Work")[0]["n"])
             if stored != n:
                 raise SystemExit(f"stored {stored} of {n} works, the load lost records")
-            self.run("CREATE INDEX ON Work (id) UNIQUE")
-            self.run("CREATE INDEX ON Work (type, publication_year) NOTUNIQUE")
-            self.run("CREATE INDEX ON Work (cited_by_count) NOTUNIQUE")
+            self.create_indexes(self.run)
             version = str(self._http("/api/v1/server?mode=basic", None, "GET").get("version", ""))
             self._stop_container()
             ok = True

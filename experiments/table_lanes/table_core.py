@@ -957,23 +957,73 @@ def _is_int(x):
     return s.lstrip("+-").isdigit()
 
 
-def rows_equal(got, want):
-    """(ok, note). `got` and `want` are lists of row sequences. Same order is `ok`; same multiset in another order is `order_tied`."""
+RATIO_REL = (
+    1e-6  # relative bound of a ratio or average column against the full-precision reference (humemai/mmdbbench#880)
+)
+
+
+class _Rel:
+    """A reference value that is compared by a relative bound: the full-precision value of a ratio or average column."""
+
+    def __init__(self, v):
+        self.v = v
+
+
+def _cmp(x, y):
+    if isinstance(y, _Rel):
+        nx, ny = _num(x), _num(y.v)
+        if nx is None or ny is None:
+            return cell_equal(x, y.v)  # a NULL answer (no row matched) is checked as before
+        return abs(nx - ny) <= RATIO_REL * max(abs(nx), abs(ny)) or abs(nx - ny) <= 1e-12
+    return cell_equal(x, y)
+
+
+def _with_full(want, full, ratio_cols):
+    """`want` with the ratio and average columns replaced by their full-precision values (from `full`, the rows of the full-precision reference, matched by the other columns of the row,
+    so a tie that a reference sorted differently still finds its row). None when a row has no match: the check then stays at the printed reference for that query."""
+    left, out = list(full), []
+    for w in want:
+        for i, f in enumerate(left):
+            if len(f) == len(w) and all(cell_equal(a, b) for j, (a, b) in enumerate(zip(w, f)) if j not in ratio_cols):
+                out.append([_Rel(f[j]) if j in ratio_cols else w[j] for j in range(len(w))])
+                del left[i]
+                break
+        else:
+            return None
+    return out
+
+
+def rows_equal(got, want, order_cols=None, full=None, ratio_cols=()):
+    """(ok, note). `got` and `want` are lists of row sequences. Same order is `ok`; same multiset in another order is `order_tied`.
+
+    `order_cols`: the positions of the query's ORDER BY columns. A different order is accepted as a tie only when those columns are equal row by row (a reversed or mis-sorted answer
+    is `wrong`); without it any order of the same rows is accepted, as before (a caller that does not know the query).
+    `full`, `ratio_cols`: the rows of a full-precision reference and the positions of the ratio and average columns. The printed reference holds them rounded (0.05 for an average
+    discount), where 0.0051 absolute is 10 percent; against the full-precision value they are compared within `RATIO_REL` relative. The note says when no full-precision row was there."""
     if len(got) != len(want):
         return False, f"{len(got)} rows, expected {len(want)}"
     if any(len(g) != len(w) for g, w in zip(got, want)):
         return False, "column count differs"
-    if all(all(cell_equal(x, y) for x, y in zip(g, w)) for g, w in zip(got, want)):
-        return True, ""
+    coarse = ""
+    if ratio_cols:
+        eff = _with_full(want, full, ratio_cols) if full else None
+        if eff is None:
+            coarse = "ratio columns checked against the printed reference only"
+        else:
+            want = eff
+    if all(all(_cmp(x, y) for x, y in zip(g, w)) for g, w in zip(got, want)):
+        return True, coarse
+    if order_cols is not None and not all(all(_cmp(g[c], w[c]) for c in order_cols) for g, w in zip(got, want)):
+        return False, "the rows are not in the order of the query's ORDER BY"
     rest = list(want)
     for g in got:
         for i, w in enumerate(rest):
-            if all(cell_equal(x, y) for x, y in zip(g, w)):
+            if all(_cmp(x, y) for x, y in zip(g, w)):
                 del rest[i]
                 break
         else:
             return False, "a row differs"
-    return True, "order_tied"
+    return True, "order_tied" + (f"; {coarse}" if coarse else "")
 
 
 def digest_rows(rows):

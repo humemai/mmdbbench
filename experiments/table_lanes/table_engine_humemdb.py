@@ -17,7 +17,9 @@ import humemdb_pin  # noqa: E402  (table_engines puts experiments/ on sys.path)
 PINNED = humemdb_pin.VERSION  # one version for every lane, humemdb_pin.py
 DURABILITY = {tl.CLASS_BOUNDED: "relaxed", tl.CLASS_STRICT: "strict"}  # the `durability` argument of `humemdb.connect`
 SYNC = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}
-BATCH = 50000
+BATCH = (
+    tl.SQLiteEngine.LOAD_BATCH
+)  # the SQLite class loads with the same batch and transaction size (humemai/mmdbbench#880)
 
 
 class HumemDBEngine(tl.SQLiteEngine):

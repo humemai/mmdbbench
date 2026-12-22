@@ -333,6 +333,54 @@ def chain(rules):
 # 2438842.38 / 7 = 348406.0542857..., which rounds to .05 (#281). SQLite, DuckDB and PostgreSQL all return that value. So the kit file is the
 # one that is off in the last digit, and the specification's value replaces it. The override applies only while the kit file still holds
 # the known wrong value, so a corrected kit is never silently replaced and an unknown change stops the run.
+# The primary key of each table. A native class that addresses a row by its own key (SurrealDB's record id, ArangoDB's `_key`) does it where the key is one column and that column is
+# the one the statement filters on (`whole_key`); a part of a composite key (`l_orderkey` of lineitem) stays a filter on the indexed column (humemai/mmdbbench#880).
+PRIMARY_KEYS = {
+    "region": ("r_regionkey",),
+    "nation": ("n_nationkey",),
+    "supplier": ("s_suppkey",),
+    "customer": ("c_custkey",),
+    "part": ("p_partkey",),
+    "partsupp": ("ps_partkey", "ps_suppkey"),
+    "orders": ("o_orderkey",),
+    "lineitem": ("l_orderkey", "l_linenumber"),
+}
+
+
+def whole_key(table, keycol):
+    """True when `keycol` is the whole primary key of `table`."""
+    return PRIMARY_KEYS[table] == (keycol,)
+
+
+# Positions (in the result row) of the ORDER BY columns of each query, and of its ratio and average columns, read from the query texts of `queries-validation/` (`order by` of the
+# outermost select; Q6, Q14, Q17 and Q19 return one row). `table_core.rows_equal` accepts a different order only as a tie of these columns, and compares the ratio columns within a
+# relative bound against the full-precision reference (humemai/mmdbbench#880).
+ORDER_COLUMNS = {
+    1: (0, 1),
+    2: (0, 2, 1, 3),
+    3: (1, 2),
+    4: (0,),
+    5: (1,),
+    7: (0, 1, 2),
+    8: (0,),
+    9: (0, 1),
+    10: (2,),
+    11: (1,),
+    12: (0,),
+    13: (1, 0),
+    15: (0,),
+    16: (3, 0, 1, 2),
+    18: (4, 3),
+    20: (0,),
+    21: (1, 0),
+    22: (0,),
+}
+RATIO_COLUMNS = {
+    1: (6, 7, 8),
+    8: (1,),
+    14: (0,),
+    17: (0,),
+}  # avg_qty, avg_price, avg_disc; mkt_share; promo_revenue; avg_yearly
 SPEC_ANSWERS = {17: {"kit": [["348406.02"]], "spec": [["348406.05"]]}}
 
 
@@ -381,6 +429,14 @@ def workset(data_dir, update_dir, seed=SEED):
 
     ws = {"seed": seed, "n_orders": len(okeys), "n_customers": len(ckeys)}
     ws["point_read"] = take(okeys, "point_read")
+    # the row of `orders.tbl` of every key drawn for the point read (text values), so the cell compares the row it read with the file and not only the number of rows
+    want = {str(k) for part in ws["point_read"] for k in part}
+    ws["point_read_rows"] = {}
+    with open(os.path.join(data_dir, "orders.tbl"), encoding="utf-8") as fh:
+        for line in fh:
+            parts = line.rstrip("\n").split("|")
+            if parts[0] in want:
+                ws["point_read_rows"][parts[0]] = parts[:-1] if parts[-1] == "" else parts
     ws["update"] = take(ckeys, "update")
     ws["read_modify_write"] = take(okeys, "read_modify_write")
     ord_sets = sets("orders.tbl.u*")

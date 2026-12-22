@@ -56,6 +56,8 @@ for p_ in (HERE, TL):
         sys.path.insert(0, p_)
 
 import document_data as data  # noqa: E402
+import document_base as de  # noqa: E402  (DocBase; the registry document_engines imports this file at its end)
+import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
 import arango_common  # noqa: E402
 
@@ -93,7 +95,7 @@ def cpu_count(spec):
     return n
 
 
-class DocArango(tl.Engine):
+class DocArango(de.DocBase, tl.Engine):
     name = "arangodb"
     klass = "served"
     ph = "@"
@@ -213,13 +215,10 @@ class DocArango(tl.Engine):
         return data.files_of(root, "load")
 
     def index_plan(self):
-        return [
-            "works(_key) primary index (automatic)",
-            "persistent (type, publication_year, cited_by_count)",
-            "persistent (cited_by_count)",
-            "persistent (open_access.oa_status, publication_year)",
-            "persistent array index (topics[*].id)",
-            "persistent (ids.doi)",
+        """The lane's one list (document_indexes.py) as persistent indexes, `id` last. A persistent index has no direction per field in 3.12, so `cited_by_count` of `ix_ty` is ascending
+        and D08's `SORT cited_by_count DESC, id` is answered by the index only as far as its plan says (the plan table of humemai/mmdbbench#880)."""
+        return ["works(_key) primary index (automatic)"] + [
+            f"persistent {n}({', '.join(idx.fields(n))}): {q}" for n, _, q in idx.LIST
         ]
 
     def load(self, data_dir, store):
@@ -248,11 +247,8 @@ class DocArango(tl.Engine):
                 raise SystemExit(f"stored {stored} of {n} works, the load lost records")
             t_load = time.time() - t0
             t1 = time.time()
-            col.add_persistent_index(fields=["type", "publication_year", "cited_by_count"], name="ix_ty")
-            col.add_persistent_index(fields=["cited_by_count"], name="ix_cbc")
-            col.add_persistent_index(fields=["open_access.oa_status", "publication_year"], name="ix_oa")
-            col.add_persistent_index(fields=["topics[*].id"], name="ix_topics")
-            col.add_persistent_index(fields=["ids.doi"], name="ix_doi")
+            for name, fields, _ in idx.LIST:
+                col.add_persistent_index(fields=list(fields), name=name)
             index_s = time.time() - t1
         finally:
             try:
@@ -375,8 +371,38 @@ class DocArango(tl.Engine):
 
     # ------------------------------------------------------------ the thirteen queries
 
-    def d01(self, key):
-        r = self.col.get(key_of(key))
+    # A lookup by `_key` is the form the vendor documents for a read by key (`collection.get`, the primary index); the `_key` of a work and the documents with it are made before the clock
+    # (`prepare`), and the forms below take the `_key` where they act on one work.
+    def prep_d01(self, key):
+        return (key_of(key),)
+
+    def prep_d02(self, doc):
+        return ({**doc, "_key": key_of(doc["id"])},)
+
+    def prep_d03(self, docs):
+        return ([{**d, "_key": key_of(d["id"])} for d in docs],)
+
+    def prep_d04a(self, key, status, cbc):
+        return ({"_key": key_of(key), "open_access": {"oa_status": status}, "cited_by_count": cbc},)
+
+    def prep_d04b(self, key, i, value):
+        return key_of(key), i, value
+
+    def prep_d05(self, key, keyword):
+        return key_of(key), keyword
+
+    def prep_d06(self, key, cbc, t):
+        return key_of(key), key, cbc, t
+
+    def prep_d07b(self, key):
+        return (key_of(key),)
+
+    def prep_d13(self, prefix):
+        # an anchored LIKE is the form the optimizer serves from a persistent index (EXPLAIN: STARTS_WITH is a scan on 3.12.14); the prefix is escaped for LIKE's wildcards
+        return (prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%",)
+
+    def d01(self, k):
+        r = self.col.get(k)
         if r is None:
             return None
         for f in ("_key", "_id", "_rev"):
@@ -384,10 +410,10 @@ class DocArango(tl.Engine):
         return r
 
     def d02(self, doc):
-        self.col.insert({**doc, "_key": key_of(doc["id"])}, silent=True)
+        self.col.insert(doc, silent=True)
 
     def d03(self, docs):
-        res = self.col.insert_many([{**d, "_key": key_of(d["id"])} for d in docs])
+        res = self.col.insert_many(docs)
         for r in res:
             if isinstance(r, Exception):
                 raise r
@@ -425,60 +451,56 @@ class DocArango(tl.Engine):
             )
         ]
 
-    def d13(self, prefix):
-        # an anchored LIKE is the form the optimizer serves from a persistent index (EXPLAIN: STARTS_WITH is a scan on 3.12.14); the prefix is escaped for LIKE's wildcards
-        esc = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        return self.aql("FOR d IN works FILTER LIKE(d.ids.doi, @p) SORT d.id LIMIT 100 RETURN d.id", p=esc + "%")
+    def d13(self, pattern):
+        return self.aql("FOR d IN works FILTER LIKE(d.ids.doi, @p) SORT d.id LIMIT 100 RETURN d.id", p=pattern)
 
-    def d04a(self, key, status, cbc):
-        self.col.update(
-            {"_key": key_of(key), "open_access": {"oa_status": status}, "cited_by_count": cbc}, merge=True, silent=True
-        )
+    def d04a(self, update):
+        self.col.update(update, merge=True, silent=True)
 
-    def d04b(self, key, i, value):
+    def d04b(self, k, i, value):
         self.aql(
             "FOR d IN works FILTER d._key == @k LET n = LENGTH(d.authorships) "
             "UPDATE d WITH {authorships: (FOR j IN (n > 0 ? 0..n - 1 : []) RETURN j == @i ? MERGE(d.authorships[j], {is_corresponding: @v}) : d.authorships[j])} IN works",
-            k=key_of(key),
+            k=k,
             i=int(i),
             v=value,
         )
 
-    def d04b_rewrite(self, key, i, value):
-        a = self.d01(key)["authorships"]
+    def d04b_rewrite(self, k, i, value):
+        a = self.d01(k)["authorships"]
         a[int(i)]["is_corresponding"] = value
-        self.col.update({"_key": key_of(key), "authorships": a}, silent=True)
+        self.col.update({"_key": k, "authorships": a}, silent=True)
 
-    def d05(self, key, keyword):
+    def d05(self, k, keyword):
         self.aql(
             "FOR d IN works FILTER d._key == @k UPDATE d WITH {keywords: APPEND(NOT_NULL(d.keywords, []), [@kw]), cited_by_count: NOT_NULL(d.cited_by_count, 0) + 1} IN works",
-            k=key_of(key),
+            k=k,
             kw=keyword,
         )
 
-    def d05_rewrite(self, key, keyword):
-        d = self.d01(key)
+    def d05_rewrite(self, k, keyword):
+        d = self.d01(k)
         self.col.update(
             {
-                "_key": key_of(key),
+                "_key": k,
                 "keywords": (d.get("keywords") or []) + [keyword],
                 "cited_by_count": (d.get("cited_by_count") or 0) + 1,
             },
             silent=True,
         )
 
-    def d06(self, key, cbc, t):
+    def d06(self, k, key, cbc, t):
         self.col.insert(
-            {"_key": key_of(key), "id": key, "cited_by_count": cbc, "type": t},
+            {"_key": k, "id": key, "cited_by_count": cbc, "type": t},
             overwrite_mode="update",
             merge=True,
             silent=True,
         )
 
-    def d06_aql(self, key, cbc, t):
+    def d06_aql(self, k, key, cbc, t):
         self.aql(
             "UPSERT {_key: @k} INSERT {_key: @k, id: @id, cited_by_count: @c, type: @t} UPDATE {cited_by_count: @c, type: @t} IN works",
-            k=key_of(key),
+            k=k,
             id=key,
             c=cbc,
             t=t,
@@ -494,8 +516,8 @@ class DocArango(tl.Engine):
             )
         )
 
-    def d07b(self, key):
-        return int(bool(self.col.delete(key_of(key), ignore_missing=True, silent=True)))
+    def d07b(self, k):
+        return int(bool(self.col.delete(k, ignore_missing=True, silent=True)))
 
     def replace_doc(self, key, doc):
         self.col.replace({**doc, "_key": key_of(key)}, silent=True)
@@ -537,14 +559,14 @@ class DocArango(tl.Engine):
         txn = self.db.begin_transaction(write=COLLECTION)
         txn.collection(COLLECTION).delete(key_of(doc["id"]), silent=True)
         txn.abort_transaction()
-        if self.count() != n or self.d01(doc["id"]) is None:
+        if self.count() != n or self.read(doc["id"]) is None:
             raise RuntimeError("the delete survived the rollback")
         return "begin_transaction(write='works') (a stream transaction); collection.delete(key); abort_transaction(); the work is still there"
 
     def cap_replace_document(self, doc):
         new = dict(doc, title="replaced")
         self.replace_doc(doc["id"], new)
-        if not data.equal(self.d01(doc["id"]), new):
+        if not data.equal(self.read(doc["id"]), new):
             raise RuntimeError("the replaced work differs from the input")
         return self.REPLACE_STMT
 

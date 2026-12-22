@@ -92,7 +92,7 @@ def cmd_prepare(a):
             k: (
                 len(v[1])
                 if isinstance(v, (list, tuple)) and len(v) == 2 and isinstance(v[0], list)
-                else (len(v) if isinstance(v, list) else v)
+                else (len(v) if isinstance(v, (list, dict)) else v)
             )
             for k, v in ws.items()
         },
@@ -272,13 +272,17 @@ def _qualify_once(a):
                 tried.append({"form": form, "status": "error", "error": err})
                 last_err = err
                 continue
-            if ref is None and a.backend == "duckdb":
-                json.dump(
-                    [[str(v) if v is not None else None for v in r] for r in rows],
-                    open(os.path.join(ref_dir, f"q{n}.json"), "w"),
+            full = cells.full_reference(n, ref_dir)
+            if a.backend == "duckdb" and full is None:
+                # DuckDB's answer at full precision is the reference of the ratio and average columns (the kit prints them rounded); it is the only answer written here, whatever the kit holds
+                full = [[str(v) if v is not None else None for v in r] for r in rows]
+                json.dump(full, open(os.path.join(ref_dir, f"q{n}.json"), "w"))
+                if ref is None:
+                    ref, src = cells.reference(n, answers_dir, ref_dir)
+                full = (
+                    None  # DuckDB's own ratio columns are checked against the printed reference, not against themselves
                 )
-                ref, src = cells.reference(n, answers_dir, ref_dir)
-            ok, note = cells.check_answer(rows, ref)
+            ok, note = cells.check_answer(rows, ref, n, full)
             tried.append(
                 {
                     "form": form,

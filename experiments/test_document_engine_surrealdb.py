@@ -25,6 +25,12 @@ import document_engine_surrealdb as ds  # noqa: E402
 import document_engines as de  # noqa: E402
 import table_engines as tl  # noqa: E402
 
+
+def R(e, wl, *a):
+    """One operation as the cell runs it: prepared arguments, the form, the answer normalised (document_cells.prepared, invoke, answer_of)."""
+    return e.normalize(wl, getattr(e, wl.lower())(*e.prepare(wl, a)))
+
+
 SRC = open(os.path.join(DL, "document_engine_surrealdb.py"), encoding="utf-8").read()
 COMPARATORS = open(os.path.join(HERE, "COMPARATORS.md"), encoding="utf-8").read()
 RUNNER = open(os.path.join(HERE, "runner.py"), encoding="utf-8").read()
@@ -219,12 +225,12 @@ def test_the_volume_is_given_to_the_nonroot_user_and_the_run_copy_keeps_ownershi
 
 def test_reads_and_writes_send_the_documented_forms(eng):
     f = eng.cx = eng.db = Fake([])
-    eng.d02({"id": "W1"})
-    eng.d03([{"id": "W2"}, {"id": "W3"}])
-    eng.d04a("W1", "gold", 7)
-    eng.d04b("W1", 1, True)
-    eng.d05("W1", {"id": "k"})
-    eng.d06("W1", 3, "article")
+    R(eng, "D02", {"id": "W1"})
+    R(eng, "D03", [{"id": "W2"}, {"id": "W3"}])
+    R(eng, "D04a", "W1", "gold", 7)
+    R(eng, "D04b", "W1", 1, True)
+    R(eng, "D05", "W1", {"id": "k"})
+    R(eng, "D06", "W1", 3, "article")
     eng.replace_doc("W1", {"id": "W1", "title": "t"})
     sqls = [c[0] for c in f.calls]
     assert (
@@ -248,23 +254,23 @@ def test_reads_and_writes_send_the_documented_forms(eng):
 
 def test_deletes_count_the_returned_records(eng):
     eng.cx = Fake([{"id": 1}, {"id": 2}, {"id": 3}])
-    assert eng.d07a(2016, "article", 5) == 3 and eng.d07b("W1") == 3
+    assert R(eng, "D07a", 2016, "article", 5) == 3 and R(eng, "D07b", "W1") == 3
     assert eng.cx.calls[0][0].endswith("RETURN BEFORE") and eng.cx.calls[0][1] == {"y": 2016, "t": "article", "c": 5}
     eng.cx = Fake([])
-    assert eng.d07b("W1") == 0
+    assert R(eng, "D07b", "W1") == 0
 
 
 def test_d01_converts_the_record_id_to_the_key_and_an_absent_work_is_none(eng):
     doc = {"id": RecordID("works", "https://openalex.org/W1"), "type": "article", "topics": [{"id": "T1"}]}
     for answer in ([doc], doc):  # the client answers a list for a record id; a single record is handled too
         eng.cx = Fake(answer)
-        got = eng.d01("https://openalex.org/W1")
+        got = R(eng, "D01", "https://openalex.org/W1")
         assert got == {"id": "https://openalex.org/W1", "type": "article", "topics": [{"id": "T1"}]}
         assert data.equal(
             got, {"id": "https://openalex.org/W1", "type": "article", "topics": [{"id": "T1"}], "doi": None}
         )
     eng.cx = Fake([])
-    assert eng.d01("nope") is None
+    assert R(eng, "D01", "nope") is None
 
 
 def test_count_and_present_ids(eng):
@@ -279,7 +285,7 @@ def test_count_and_present_ids(eng):
 
 def test_read_forms_shape_their_answers(eng):
     eng.cx = Fake([{"id": "W1", "cited_by_count": 9}, {"id": "W2", "cited_by_count": 8}])
-    assert eng.d08("article", 2016) == ["W1", "W2"]
+    assert R(eng, "D08", "article", 2016) == ["W1", "W2"]
     sql, v = eng.cx.calls[0]
     assert (
         "ORDER BY cited_by_count DESC, id LIMIT 20" in sql
@@ -287,13 +293,16 @@ def test_read_forms_shape_their_answers(eng):
         and v == {"t": "article", "y": 2016}
     )  # the ordered field is selected
     eng.cx = Fake([{"id": "W1", "oa_status": "gold"}])
-    assert eng.d10("gold", 2016) == [{"id": "W1", "oa_status": "gold", "cited_by_count": None}]
-    assert data.equal(eng.d10("gold", 2016), [{"id": "W1", "oa_status": "gold"}])
+    assert R(eng, "D10", "gold", 2016) == [{"id": "W1", "oa_status": "gold", "cited_by_count": None}]
+    assert data.equal(R(eng, "D10", "gold", 2016), [{"id": "W1", "oa_status": "gold"}])
     eng.cx = Fake([{"type": "book", "c": 2, "s": 10, "a": 5.0}])
-    assert eng.d12() == [{"type": "book", "count": 2, "sum": 10, "avg": 5.0}]
+    assert R(
+        eng,
+        "D12",
+    ) == [{"type": "book", "count": 2, "sum": 10, "avg": 5.0}]
     eng.cx = Fake([{"id": "W1"}])
     assert (
-        eng.d11("T") == ["W1"]
+        R(eng, "D11", "T") == ["W1"]
         and "topics.id CONTAINS $t" in eng.cx.calls[0][0]
         and "ORDER BY id LIMIT 100" in eng.cx.calls[0][0]
     )
@@ -301,7 +310,7 @@ def test_read_forms_shape_their_answers(eng):
 
 def test_d13_is_a_half_open_range_on_the_prefix(eng):
     eng.cx = Fake([{"id": "W1"}])
-    assert eng.d13("https://doi.org/10.1016/") == ["W1"]
+    assert R(eng, "D13", "https://doi.org/10.1016/") == ["W1"]
     sql, v = eng.cx.calls[0]
     assert "ids.doi >= $lo AND ids.doi < $hi" in sql and "starts_with" not in sql
     assert v == {"lo": "https://doi.org/10.1016/", "hi": "https://doi.org/10.10160"}
@@ -340,7 +349,7 @@ def test_count_waits_longer_than_the_clients_30_s_and_the_measured_queries_do_no
     assert surreal_common.VERIFY_TIMEOUT_S > 30
     waits.clear()
     eng.cx = Timed([])
-    eng.d07b("W1")  # a measured statement: no scoped wait
+    R(eng, "D07b", "W1")  # a measured statement: no scoped wait
     assert [w[0] for w in waits] == ["query"]
     # a client with no `timeout()` (the embedded one) is left alone
     eng.cx = Fake([{"n": 3}])

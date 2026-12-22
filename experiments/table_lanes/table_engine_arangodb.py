@@ -7,7 +7,7 @@ or document calls through the seven operations of `table_native.py`. Every query
   image       the pinned `arangodb@sha256:93c1d1d3...` (3.12.15, the pin of the document lanes and of the durability audit), the image's own `arangod --server.options-api admin` (only so that
               the settings can be read back from `/_admin/options`; it changes no behaviour). The memory budget is given the way the document lanes give it: `--memory` and the documented
               `ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY` and `ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES`, so that the vendor's proportions apply to the cell's budget and not to the host's.
-  collections one per TPC-H table in the database `tpch`, one document per row with the table's column names as attributes, the server's own `_key`. Dates are ISO text and decimals doubles,
+  collections one per TPC-H table in the database `tpch`, one document per row with the table's column names as attributes, `_key` set to the primary key where it is one column (a lookup by key is a lookup by `_key`, the vendor's recommended form; a part of a composite key is a filter on its persistent index). Dates are ISO text and decimals doubles,
               as in the other classes.
   indexes     the lane's one list (`table_tpch.INDEXES`) as persistent indexes, the unique ones `unique`, built after the load.
   load        `POST /_api/import` through `import_bulk` (the endpoint `arangoimport` uses), 5,000 documents per call, `waitForSync=false`, row counts checked against the files.
@@ -49,6 +49,14 @@ def cpu_count(spec):
         lo, _, hi = part.strip().partition("-")
         n += (int(hi) - int(lo) + 1) if hi else 1
     return max(1, n)
+
+
+def with_key(table, doc):
+    """The document with its `_key` set to the primary key where that is one column (ArangoDB's key is a string), so a lookup by key is a lookup by `_key` (humemai/mmdbbench#880)."""
+    pk = tpch.PRIMARY_KEYS[table]
+    if len(pk) == 1:
+        doc["_key"] = str(doc[pk[0]])
+    return doc
 
 
 class ArangoEngine(nat.NativeMixin, tl.Engine):
@@ -163,7 +171,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
                 names = [c for c, _ in tpch.TABLES[t]]
                 batch, n = [], 0
                 for row in tpch.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
-                    batch.append(dict(zip(names, row)))
+                    batch.append(with_key(t, dict(zip(names, row))))
                     n += 1
                     if len(batch) >= BATCH:
                         self._import(col, batch)
@@ -289,27 +297,34 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
     def op_insert(self, table, docs):
         col = (self.txn or self.db).collection(table)
         if len(docs) == 1:
-            col.insert(dict(docs[0]), silent=True)
+            col.insert(with_key(table, dict(docs[0])), silent=True)
         else:
-            res = col.insert_many([dict(d) for d in docs], silent=True)
+            res = col.insert_many([with_key(table, dict(d)) for d in docs], silent=True)
             bad = [r for r in res if isinstance(r, Exception)] if isinstance(res, list) else []
             if bad:
                 raise RuntimeError(f"{len(bad)} of {len(docs)} documents rejected, first: {bad[0]}")
 
+    @staticmethod
+    def _by(table, keycol, key):
+        """(the filter, the bound value) of a statement that takes one row by `keycol`: where the key is the whole primary key, `_key` (the vendor's documented lookup, a read of the primary
+        index, the key a string); a part of a composite key (`l_orderkey` of lineitem) is a filter on the persistent index of that column (humemai/mmdbbench#880)."""
+        return ("d._key", str(key)) if tpch.whole_key(table, keycol) else (f"d.{keycol}", key)
+
     def op_get(self, table, keycol, key, col):
         names = [c for c, _ in tpch.TABLES[table]]
-        rows = self.aql(f"FOR d IN {table} FILTER d.{keycol} == @k RETURN d", k=key)
+        by, k = self._by(table, keycol, key)
+        rows = self.aql(f"FOR d IN {table} FILTER {by} == @k RETURN d", k=k)
         return [(r[col],) if col else tuple(r[c] for c in names) for r in rows]
 
     def op_inc(self, table, col, delta, keycol, key):
+        by, k = self._by(table, keycol, key)
         self.aql(
-            f"FOR d IN {table} FILTER d.{keycol} == @k UPDATE d WITH {{{col}: d.{col} + @delta}} IN {table}",
-            k=key,
-            delta=delta,
+            f"FOR d IN {table} FILTER {by} == @k UPDATE d WITH {{{col}: d.{col} + @delta}} IN {table}", k=k, delta=delta
         )
 
     def op_delete(self, table, keycol, key):
-        self.aql(f"FOR d IN {table} FILTER d.{keycol} == @k REMOVE d IN {table}", k=key)
+        by, k = self._by(table, keycol, key)
+        self.aql(f"FOR d IN {table} FILTER {by} == @k REMOVE d IN {table}", k=k)
 
     def op_count_in(self, table, col, keys):
         return self.aql(f"RETURN LENGTH(FOR d IN {table} FILTER d.{col} IN @keys RETURN 1)", keys=keys)[0]

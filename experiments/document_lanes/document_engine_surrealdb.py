@@ -18,9 +18,9 @@ Indexes (the ones the vendor documents for the registered predicates, `index_pla
   ix_cbc     cited_by_count                              D09 (range)
   ix_oa      open_access.oa_status, publication_year     D10 (equality, then a range)
   ix_doi     ids.doi                                     D13
-  ix_topics  topics[*].id                                D11 (one index entry per element of the array; `topics.id CONTAINS $t` is served by it)
+  ix_topics  topics[*].id                                D11 (one index entry per element of the array; `topics.id CONTAINS $t` is NOT served by it on 4.1.0: EXPLAIN shows a TableScan, 2026-12-22)
 
-`EXPLAIN` on the pinned server shows an index access for each of these six statements. D13 is the half-open range `ids.doi >= $lo AND ids.doi < $hi` (the prefix and the prefix with its last
+`EXPLAIN` on the pinned server (4.1.0, 2026-12-22) shows an index access for D08, D09, D10 and D13, and a table scan for D11 (the plan table of humemai/mmdbbench#880). D13 is the half-open range `ids.doi >= $lo AND ids.doi < $hi` (the prefix and the prefix with its last
 character raised by one), which is a comparison on the indexed field and is served by `ix_doi`; the `string::starts_with` form of the same predicate was observed on this server as a filter over an
 index scan with no range access, so it is not used as the form of the cell. The answer is the same set of works.
 
@@ -63,6 +63,7 @@ for p_ in (HERE, os.path.join(os.path.dirname(HERE), "table_lanes")):
 
 import document_data as data  # noqa: E402
 import document_engines as de  # noqa: E402
+import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
 import surreal_common  # noqa: E402
 
@@ -105,20 +106,18 @@ class DocSurreal(de.DocBase, tl.Engine):
         tl.CLASS_BOUNDED: {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000},
         tl.CLASS_STRICT: {"sync_mode": "every transaction commit"},
     }
-    INDEXES = [
-        ("ix_ty", "type, publication_year, cited_by_count"),
-        ("ix_cbc", "cited_by_count"),
-        ("ix_oa", "open_access.oa_status, publication_year"),
-        ("ix_doi", "ids.doi"),
-        ("ix_topics", "topics[*].id"),
-    ]
+    # The lane's one list (document_indexes.py) without the trailing `id`: the planner of the pinned server sorts the matches whatever the index holds (`Sort` stays in the plan of every
+    # query), and an `id` between the equality and the range column of `ix_oa` costs D10 its range access (plan table of humemai/mmdbbench#880). The entries are the list's, so the filter
+    # columns and the ranked column are the same as every other engine's.
+    INDEXES = [(n, ", ".join(f for f in fields if f != "id")) for n, fields, _ in idx.LIST]
 
     def index_plan(self):
         return (
             ["works: record id = work id (primary key)"]
             + [f"DEFINE INDEX {n} ON works FIELDS {f}" for n, f in self.INDEXES]
             + [
-                "D13 is a half-open range on ids.doi (served by ix_doi); string::starts_with is not used (no range access on this server)"
+                "`id` is left out of every entry: it cannot be used (the plan sorts the matches), and between the equality and the range column of ix_oa it loses the range access",
+                "D13 is a half-open range on ids.doi (served by ix_doi); string::starts_with is not used (no range access on this server)",
             ]
         )
 
@@ -369,14 +368,20 @@ class DocSurreal(de.DocBase, tl.Engine):
 
     # ------------------------------------------------------------ small helpers
     def _doc(self, r):
-        """A stored work as the lane compares it: the record id of `id` turned into the key string."""
-        import surreal_common
-
+        """A stored work as the lane compares it: the record id of `id` turned into the key string, the client's `Null` into None."""
         d = surreal_common.unnull(dict(r))
         rid = d.get("id")
         if rid is not None and not isinstance(rid, str):
             d["id"] = getattr(rid, "id", None) if hasattr(rid, "id") else getattr(rid, "record_id")
         return d
+
+    def normalize(self, wl, answer):
+        """After the clock (humemai/mmdbbench#880): the reply of D01 and D10 as the lane compares it. Inside the form only the reply is decoded."""
+        if wl == "D01":
+            return self._doc(answer) if answer else None
+        if wl == "D10":
+            return surreal_common.unnull(answer)
+        return answer
 
     def count(self):
         # not a measured query (the load's check that every work is stored, and the rollback probe): it waits
@@ -394,51 +399,70 @@ class DocSurreal(de.DocBase, tl.Engine):
         return out
 
     # ------------------------------------------------------------ OLTP
-    def d01(self, key):
-        r = self.cx.select(self._rid(key)).execute()
+    # Every write takes the `$` variables of its statement, made before the clock (`prepare`): the record id (the key is the whole primary key, so the work is addressed by its record id) and
+    # the document with its nulls kept (`with_null`, the 3.x client sends None as NONE). The timed part is the statement.
+    def prep_d01(self, key):
+        return (self._rid(key),)
+
+    def prep_d02(self, doc):
+        return ({"doc": surreal_common.with_null(doc)},)
+
+    def prep_d03(self, docs):
+        return ({"docs": surreal_common.with_null(docs)},)
+
+    def prep_d04a(self, key, status, cbc):
+        return ({"rid": self._rid(key), "s": status, "c": cbc},)
+
+    def prep_d04b(self, key, i, value):
+        return ({"rid": self._rid(key), "i": int(i), "v": value},)
+
+    def prep_d05(self, key, keyword):
+        return ({"rid": self._rid(key), "kw": keyword},)
+
+    def prep_d06(self, key, cbc, t):
+        return ({"rid": self._rid(key), "c": cbc, "t": t},)
+
+    def prep_d07a(self, y, t, c):
+        return ({"y": y, "t": t, "c": c},)
+
+    def prep_d07b(self, key):
+        return ({"rid": self._rid(key)},)
+
+    def d01(self, rid):
+        r = self.cx.select(rid).execute()
         if isinstance(r, list):
             r = r[0] if r else None
-        return self._doc(r) if r else None
+        return r
 
-    def d02(self, doc):
-        self.cx.query("INSERT INTO works $doc RETURN NONE", {"doc": surreal_common.with_null(doc)}).execute()
+    def d02(self, v):
+        self.cx.query("INSERT INTO works $doc RETURN NONE", v).execute()
 
-    def d03(self, docs):
-        self.cx.query("INSERT INTO works $docs RETURN NONE", {"docs": surreal_common.with_null(docs)}).execute()
+    def d03(self, v):
+        self.cx.query("INSERT INTO works $docs RETURN NONE", v).execute()
 
-    def d04a(self, key, status, cbc):
+    def d04a(self, v):
+        self.cx.query("UPDATE $rid SET open_access.oa_status = $s, cited_by_count = $c RETURN NONE", v).execute()
+
+    def d04b(self, v):
+        self.cx.query("UPDATE $rid SET authorships[$i].is_corresponding = $v RETURN NONE", v).execute()
+
+    def d05(self, v):
         self.cx.query(
-            "UPDATE $rid SET open_access.oa_status = $s, cited_by_count = $c RETURN NONE",
-            {"rid": self._rid(key), "s": status, "c": cbc},
+            "UPDATE $rid SET keywords += $kw, cited_by_count = (cited_by_count ?? 0) + 1 RETURN NONE", v
         ).execute()
 
-    def d04b(self, key, i, value):
-        self.cx.query(
-            "UPDATE $rid SET authorships[$i].is_corresponding = $v RETURN NONE",
-            {"rid": self._rid(key), "i": int(i), "v": value},
-        ).execute()
+    def d06(self, v):
+        self.cx.query("UPSERT $rid SET cited_by_count = $c, type = $t RETURN NONE", v).execute()
 
-    def d05(self, key, keyword):
-        self.cx.query(
-            "UPDATE $rid SET keywords += $kw, cited_by_count = (cited_by_count ?? 0) + 1 RETURN NONE",
-            {"rid": self._rid(key), "kw": keyword},
-        ).execute()
-
-    def d06(self, key, cbc, t):
-        self.cx.query(
-            "UPSERT $rid SET cited_by_count = $c, type = $t RETURN NONE", {"rid": self._rid(key), "c": cbc, "t": t}
-        ).execute()
-
-    def d07a(self, y, t, c):
+    def d07a(self, v):
         return len(
             self.cx.query(
-                "DELETE works WHERE publication_year = $y AND type = $t AND cited_by_count >= $c RETURN BEFORE",
-                {"y": y, "t": t, "c": c},
+                "DELETE works WHERE publication_year = $y AND type = $t AND cited_by_count >= $c RETURN BEFORE", v
             ).execute()[-1]
         )
 
-    def d07b(self, key):
-        return len(self.cx.query("DELETE $rid RETURN BEFORE", {"rid": self._rid(key)}).execute()[-1])
+    def d07b(self, v):
+        return len(self.cx.query("DELETE $rid RETURN BEFORE", v).execute()[-1])
 
     def replace_doc(self, key, doc):
         self.cx.query(
@@ -468,13 +492,11 @@ class DocSurreal(de.DocBase, tl.Engine):
     def d10(self, s, y):
         return [
             {"id": r["id"], "oa_status": r.get("oa_status"), "cited_by_count": r.get("cited_by_count")}
-            for r in surreal_common.unnull(
-                self.cx.query(
-                    "SELECT record::id(id) AS id, open_access.oa_status AS oa_status, cited_by_count FROM works WHERE open_access.oa_status = $s AND publication_year >= $y "
-                    "ORDER BY id LIMIT 100",
-                    {"s": s, "y": y},
-                ).execute()[-1]
-            )
+            for r in self.cx.query(
+                "SELECT record::id(id) AS id, open_access.oa_status AS oa_status, cited_by_count FROM works WHERE open_access.oa_status = $s AND publication_year >= $y "
+                "ORDER BY id LIMIT 100",
+                {"s": s, "y": y},
+            ).execute()[-1]
         ]
 
     def d11(self, t):
@@ -493,14 +515,15 @@ class DocSurreal(de.DocBase, tl.Engine):
             ).execute()[-1]
         ]
 
-    def d13(self, prefix):
+    def prep_d13(self, prefix):
         # the anchored prefix as a half-open range: [prefix, prefix with its last character raised by one)
-        hi = prefix[:-1] + chr(ord(prefix[-1]) + 1)
+        return ({"lo": prefix, "hi": prefix[:-1] + chr(ord(prefix[-1]) + 1)},)
+
+    def d13(self, v):
         return [
             r["id"]
             for r in self.cx.query(
-                "SELECT record::id(id) AS id FROM works WHERE ids.doi >= $lo AND ids.doi < $hi ORDER BY id LIMIT 100",
-                {"lo": prefix, "hi": hi},
+                "SELECT record::id(id) AS id FROM works WHERE ids.doi >= $lo AND ids.doi < $hi ORDER BY id LIMIT 100", v
             ).execute()[-1]
         ]
 
@@ -515,7 +538,7 @@ class DocSurreal(de.DocBase, tl.Engine):
             # the 3.x client raises for the statements of a cancelled transaction ("The query was not executed due to a cancelled transaction"): that is the rollback working
             if "cancelled transaction" not in str(e):
                 raise
-        if self.count() != n or self.d01(doc["id"]) is None:
+        if self.count() != n or self.read(doc["id"]) is None:
             raise RuntimeError("the delete survived the cancelled transaction")
         return "BEGIN TRANSACTION; DELETE $rid; CANCEL TRANSACTION; the work is still there"
 

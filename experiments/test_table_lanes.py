@@ -1006,7 +1006,7 @@ def _qualify(tmp_path, monkeypatch, cap_s, script, want=0):
     monkeypatch.setattr(table_cli.tpch, "load_queries", lambda d: {n: {"stmts": []} for n in range(1, 23)})
     monkeypatch.setattr(table_cli.tpch, "apply_form", lambda stmts, form: stmts)
     monkeypatch.setattr(table_cli.cells, "reference", lambda n, a, r: ([], "kit"))
-    monkeypatch.setattr(table_cli.cells, "check_answer", lambda rows, ref: (True, ""))
+    monkeypatch.setattr(table_cli.cells, "check_answer", lambda rows, ref, n=None, full=None: (True, ""))
     monkeypatch.setattr(table_cli.core, "CAP_S", cap_s)
     a = types.SimpleNamespace(backend="fake", data_root=str(tmp_path), work=str(work))
     assert table_cli.cmd_qualify(a) == want
@@ -2439,8 +2439,8 @@ def test_surrealdb_class_sends_the_writes_of_a_transactional_cell_as_one_transac
     e.commit()
     sql, vars = sent[2]
     assert (
-        "LET $r0 = (SELECT VALUE o_custkey FROM orders WHERE o_orderkey = $k0)[0];" in sql
-        and "c_custkey = $r0" in sql
+        "LET $r0 = (SELECT VALUE o_custkey FROM type::record('orders', $k0))[0];" in sql
+        and "UPDATE type::record('customer', $r0) SET" in sql
         and "$k1" not in sql
     )
     assert vars == {"k0": 7, "d1": -1}

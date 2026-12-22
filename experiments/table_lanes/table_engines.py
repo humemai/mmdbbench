@@ -303,6 +303,7 @@ class SQLiteEngine(Engine):
     FILE = "tpch.sqlite"  # a lane family with another data set names its own file
     TYPES = {"int": "INTEGER", "dec": "REAL", "text": "TEXT", "date": "TEXT"}
     DESIGN_ROW = "sqlite"
+    LOAD_BATCH = 50000  # rows per batch and per transaction of the load; HumemDB's `BATCH` is the same number (table_engine_humemdb.py)
     CLASS_SETTINGS = {
         CLASS_BOUNDED: {"journal_mode": "WAL", "synchronous": "NORMAL"},
         CLASS_STRICT: {"journal_mode": "WAL", "synchronous": "FULL"},
@@ -318,24 +319,30 @@ class SQLiteEngine(Engine):
                 os.remove(path + suffix)
         cx = sqlite3.connect(path, isolation_level=None)
         cx.execute("PRAGMA journal_mode=WAL")
-        cx.execute("PRAGMA synchronous=OFF")  # the bulk load only; every run sets its class (NORMAL or FULL) explicitly
+        # The same `synchronous`, batch size and transaction size as the HumemDB load (table_engine_humemdb.py), so the SQLite row shows what HumemDB adds and not a setting
+        # (humemai/mmdbbench#880): the class's own `synchronous` (NORMAL at `bounded`), a batch of `LOAD_BATCH` rows, one transaction per batch.
+        cx.execute(f"PRAGMA synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}")
         t0 = time.time()
         counts = {}
         for t in tpch.LOAD_ORDER:
             cols = tpch.TABLES[t]
             cx.execute(f"CREATE TABLE {t} ({', '.join(f'{c} {self.TYPES[k]}' for c, k in cols)})")
             sql = f"INSERT INTO {t} VALUES ({', '.join('?' * len(cols))})"
-            cx.execute("BEGIN")
             batch, n = [], 0
+
+            def flush(rows):
+                cx.execute("BEGIN")
+                cx.executemany(sql, rows)
+                cx.execute("COMMIT")
+
             for row in tpch.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
                 batch.append(row)
                 n += 1
-                if len(batch) >= 50000:
-                    cx.executemany(sql, batch)
+                if len(batch) >= self.LOAD_BATCH:
+                    flush(batch)
                     batch = []
             if batch:
-                cx.executemany(sql, batch)
-            cx.execute("COMMIT")
+                flush(batch)
             counts[t] = n
         for t, cols, uniq in tpch.INDEXES:
             cx.execute(
@@ -348,7 +355,7 @@ class SQLiteEngine(Engine):
             "build_s": time.time() - t0,
             "rows": counts,
             "store_bytes": os.path.getsize(path),
-            "ingest_path": "batched `executemany` INSERT, one transaction per table (SQLite has no bulk-load tool), `synchronous=OFF` for the load",
+            "ingest_path": f"batched `executemany` INSERT of {self.LOAD_BATCH} rows, one transaction per batch (SQLite has no bulk-load tool), `synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}` (class `{self.durability}`), as the HumemDB load",
         }
 
     def open(self, store, run_dir, writable):
@@ -651,6 +658,15 @@ class PostgresEngine(Engine):
         self.port = int(port)
         return cx
 
+    @staticmethod
+    def finish_load(cx):
+        """The end of every PostgreSQL load that the table and document lanes run, inside the load time (humemai/mmdbbench#880): `VACUUM (ANALYZE)` builds the visibility map
+        (index-only scans can skip the heap) and the statistics in one pass, and leaves no freshly loaded rows for autovacuum to pick up in the middle of a timed query;
+        then a checkpoint, so the stopped volume is the clean copy every run clones. `cx` is an autocommit connection (VACUUM cannot run in a transaction block).
+        https://www.postgresql.org/docs/current/routine-vacuuming.html"""
+        cx.execute("VACUUM (ANALYZE)")
+        cx.execute("CHECKPOINT")
+
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
         vol = f"tl_pg_golden_{uuid.uuid4().hex[:8]}"
@@ -674,8 +690,7 @@ class PostgresEngine(Engine):
             cx.execute(
                 f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})"
             )
-        cx.execute("ANALYZE")
-        cx.execute("CHECKPOINT")
+        self.finish_load(cx)
         cx.close()
         _sh("docker", "stop", "-t", "120", self.cname)
         remove_container(self.cname, check=True)

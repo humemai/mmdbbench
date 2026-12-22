@@ -26,7 +26,9 @@ import document_engines as de  # noqa: E402
 import table_engine_humemdb as th  # noqa: E402
 
 PINNED = th.PINNED
-BATCH = 5000
+BATCH = (
+    de.DocSQLite.LOAD_BATCH
+)  # the SQLite class loads with the same batch and transaction size (humemai/mmdbbench#880)
 
 
 class _Rollback(Exception):
@@ -60,13 +62,7 @@ class DocHumemDB(de.DocSQLite, th.HumemDBEngine):
         if batch:
             cx.executemany("INSERT INTO works VALUES (?, ?)", batch)
 
-        def j(p):
-            return f"json_extract(doc, '{p}')"
-
-        cx.execute(f"CREATE INDEX ix_ty ON works ({j('$.type')}, {j('$.publication_year')}, {j('$.cited_by_count')})")
-        cx.execute(f"CREATE INDEX ix_cbc ON works ({j('$.cited_by_count')})")
-        cx.execute(f"CREATE INDEX ix_oa ON works ({j('$.open_access.oa_status')}, {j('$.publication_year')})")
-        cx.execute(f"CREATE INDEX ix_doi ON works ({j('$.ids.doi')})")
+        self.create_indexes(cx)  # the lane's one index list (document_indexes.py), the SQLite class's own method
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         version = self.version()

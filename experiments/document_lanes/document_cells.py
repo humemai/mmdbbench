@@ -5,6 +5,7 @@ writes run in the one class, `bounded`, and D02 also runs once at `strict` (the 
 `question` and listed in the pull request, not decided here.
 """
 
+import json
 import os
 import statistics
 import sys
@@ -262,8 +263,30 @@ def forms_of(eng, wl):
     return eng.FORMS.get(wl, [wl.lower()])
 
 
+def prepared(eng, wl, op):
+    """The arguments of one operation as the engine's form takes them (`DocBase.prepare`): the conversion of the inputs, done before the clock (humemai/mmdbbench#880)."""
+    args = ARGS[wl](op)
+    return tuple(eng.prepare(wl, args)) if hasattr(eng, "prepare") else tuple(args)
+
+
+def invoke(eng, form, args):
+    """The timed part: the form on prepared arguments."""
+    return getattr(eng, form)(*args)
+
+
+def answer_of(eng, wl, r):
+    """The engine's reply as the lane compares it (`DocBase.normalize`), taken after the clock has stopped."""
+    return eng.normalize(wl, r) if hasattr(eng, "normalize") else r
+
+
 def call(eng, form, wl, op):
-    return getattr(eng, form)(*ARGS[wl](op))
+    """Prepare, call and normalise in one step, for the untimed paths (qualify, the capability probes)."""
+    return answer_of(eng, wl, invoke(eng, form, prepared(eng, wl, op)))
+
+
+def read(eng, key):
+    """One work for the untimed checks."""
+    return eng.read(key) if hasattr(eng, "read") else eng.d01(key)
 
 
 def insert_docs(files, n):
@@ -302,7 +325,7 @@ def ops_of(wl, params, profile, insert_files):
 def check_state(eng, wl, params, golden, ops, before, counts):
     """(ok, note) from reads taken after the clock stopped (design 3.3: the answer of a write is the state). `counts` are the matched counts of D07a."""
     if wl == "D02":
-        miss = [d["id"] for d in ops if not data.equal(eng.d01(d["id"]), d)]
+        miss = [d["id"] for d in ops if not data.equal(read(eng, d["id"]), d)]
         return not miss, f"{len(miss)} works read back differ" if miss else ""
     if wl == "D03":
         ids = [d["id"] for batch in ops for d in batch]
@@ -322,7 +345,7 @@ def check_state(eng, wl, params, golden, ops, before, counts):
             want = data.apply_op("D06", op, base) if base is not None else data.new_work_for_d06(op)
         else:
             want = data.apply_op(wl, op, golden[op["key"]])
-        if not data.equal(eng.d01(op["key"]), want):
+        if not data.equal(read(eng, op["key"]), want):
             bad.append(op["key"])
     n_after = eng.count()
     ok = (
@@ -333,21 +356,36 @@ def check_state(eng, wl, params, golden, ops, before, counts):
     return ok, "" if ok else f"{len(bad)} works differ from the oracle; count {n_after} (before {before})"
 
 
-def run_oltp(eng, cell, form, params, golden, insert_files, profile, row):
+def loaded_count(store):
+    """The number of works the load stored, from its record (`load.json` of the store), or None when the store has no record (a test stand-in)."""
+    try:
+        with open(os.path.join(store, "load.json")) as fh:
+            return int(json.load(fh)["rows"]["works"])
+    except (OSError, KeyError, ValueError, TypeError):
+        return None
+
+
+def run_oltp(eng, cell, form, params, golden, insert_files, profile, row, loaded=None):
     wl = cell["workload"]
     warm, timed = ops_of(wl, params, profile, insert_files)
-    before = eng.count()
+    # The count before the first operation is the load's own record, for every engine alike: asking the engine would warm a PostgreSQL, SQLite or SurrealDB store (a scan) and not a
+    # MongoDB or ArangoDB one (metadata) before the first read (humemai/mmdbbench#880). Only D06, D07a and D07b use it. The engine is asked only when the store has no load record.
+    before = (loaded if loaded is not None else eng.count()) if wl in ("D06", "D07a", "D07b") else None
+    # The inputs of every operation are converted before the clock; the timed part is the form's call, and the answers are normalised after it.
+    warm_args = [prepared(eng, wl, x) for x in warm]
+    timed_args = [prepared(eng, wl, x) for x in timed]
     lat, got_all = [], []
-    for x in warm:
+    for a in warm_args:
         with tcells.capped_op():
-            got_all.append(call(eng, form, wl, x))
+            got_all.append(invoke(eng, form, a))
     t_all = time.perf_counter()
-    for x in timed:
+    for a in timed_args:
         with tcells.capped_op() as t:
-            r = call(eng, form, wl, x)
+            r = invoke(eng, form, a)
         lat.append(t.seconds * 1000)
         got_all.append(r)
     wall = time.perf_counter() - t_all
+    got_all = [answer_of(eng, wl, r) for r in got_all]
     if wl == "D01":
         ops = warm + timed
         bad = [k for k, r in zip(ops, got_all) if not data.equal(r, golden[k])]
@@ -377,27 +415,28 @@ def run_oltp(eng, cell, form, params, golden, insert_files, profile, row):
 def run_olap(eng, cell, form, params, row, on_cap, cap_s=core.CAP_S, w=core.W_TIMED):
     wl = cell["workload"]
     binds, exp = params[wl], params["expected"][wl]
+    args = [prepared(eng, wl, b) for b in binds]  # converted before the clock
 
-    def one(b):
+    def one(a):
         with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
             t0 = time.perf_counter()
-            r = call(eng, form, wl, b)
+            r = invoke(eng, form, a)
             return r, time.perf_counter() - t0
 
     cold, ok_cold = [], True
-    for b, e in zip(binds, exp):
-        r, dt = one(b)
+    for a, e in zip(args, exp):
+        r, dt = one(a)
         cold.append(dt)
-        ok_cold &= data.equal(r, e)
+        ok_cold &= data.equal(answer_of(eng, wl, r), e)  # normalised after the clock
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
     times, ok_last = [], True
     for _ in range(reps):
         res = []
-        for b in binds:
-            r, dt = one(b)
+        for a in args:
+            r, dt = one(a)
             times.append(dt * 1000)
             res.append(r)
-        ok_last = all(data.equal(r, e) for r, e in zip(res, exp))
+        ok_last = all(data.equal(answer_of(eng, wl, r), e) for r, e in zip(res, exp))
     row.update(
         {
             "iters": len(times),
@@ -435,10 +474,15 @@ def execute(cell, eng, store, run_dir, forms, params, golden, insert_files, prof
             )
             return
         row.update({"form": f["form"], "form_outcome": f["outcome"]})
+        note = getattr(eng, "FORM_NOTES", {}).get(wl)
+        if note:
+            row["form_note"] = (
+                note  # what the form is where the registration says something else (MongoDB D03 is not one transaction)
+            )
         if cell["lane"] == LANE_OLAP:
             run_olap(eng, cell, f["form"], params, row, on_cap)
         else:
-            run_oltp(eng, cell, f["form"], params, golden, insert_files, profile, row)
+            run_oltp(eng, cell, f["form"], params, golden, insert_files, profile, row, loaded_count(store))
         row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 
     return tcells.run_limited(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)
@@ -484,10 +528,10 @@ def qualify_cell(eng, wl, params, golden, insert_files, profile, classify):
                 # list. Cells share this copy, so the base of an update is the work as the engine holds it now (it can have been written by an
                 # earlier cell), not the loaded record.
                 op = pool[k] if wl == "D02" else pool[-1 - k]
-                pre = eng.d01(op["key"]) if "key" in op else None
+                pre = read(eng, op["key"]) if "key" in op else None
                 call(eng, form, wl, op)
                 if wl == "D02":
-                    ok, note = data.equal(eng.d01(op["id"]), op), ""
+                    ok, note = data.equal(read(eng, op["id"]), op), ""
                 elif wl == "D03":
                     ids = [d["id"] for d in op]
                     ok, note = len(eng.present_ids(ids)) == len(ids), ""
@@ -499,7 +543,7 @@ def qualify_cell(eng, wl, params, golden, insert_files, profile, classify):
                         if pre is not None
                         else None
                     )
-                    ok, note = data.equal(eng.d01(op["key"]), want), ""
+                    ok, note = data.equal(read(eng, op["key"]), want), ""
             tried.append({"form": form, "status": "ok" if ok else "wrong", "note": note})
             if ok:
                 return {"form": form, "outcome": "answered" if k == 0 else "rewrite", "tried": tried}

@@ -483,6 +483,20 @@ def finished_without_row(qlog, mixed_pass=None):
     return [x for x in qlog if x.get("outcome") in verdict.CENSORED and x.get("mixed_pass") == mixed_pass]
 
 
+def valid_settled(rows_path, log_path, mixed_pass=None):
+    """{cell: outcome} of the cells a finished run of this pass already settled (over its limit, did not finish, out of memory at the full cap): a restart starts none of their jobs (#878)."""
+    out = {}
+    record_of = queue_run.record_index(queue_run.read_log(log_path))
+    for r in read_rows(rows_path):
+        rec = record_of(r)
+        if rec is not None and r.get("mode") == "parallel" and r.get("mixed_pass") == mixed_pass:
+            if r.get("outcome") in sq.SETTLING_OUTCOMES and verdict.run_valid(r, rec, rec["foreign_busy_cores"])[0]:
+                out.setdefault(rec["cell"], r["outcome"])
+    for x in finished_without_row(queue_run.read_log(log_path), mixed_pass):
+        out.setdefault(x["cell"], x["outcome"])
+    return out
+
+
 def valid_have(rows_path, log_path, calibration, mixed_pass=None):
     """Valid runs of a restart per cell: read from the logged records (they have the cell), never from the first queue: top-up jobs (`t1-000`) are not in
     it. Only the rows of this pass count: a mixed pass (`mixed_pass` = its id) counts the rows with its id, a per-lane pass the rows with none."""
@@ -572,6 +586,7 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
         cgroup=not a.no_cgroup,
         have=have,
         have_figures=figures,
+        settled={} if calibration else valid_settled(rows_path, log_path),
         cap_s=s["run_cap_s"],
         busy_required=not calibration,
         throttle_voids=not calibration,  # a calibration run measures a memory peak: heat is recorded, never a reason
@@ -722,12 +737,18 @@ def cmd_verdict(a):
             if len(invalid.get(cid, [])) >= sq.MAX_OWN_INVALID and len(rs) < sq.runs_owed(
                 [verdict.run_figure(r) for r in rs], rule_holder
             ):
-                outcome = "broken"
+                outcome, fig = (
+                    "broken",
+                    {"n": 0, "index_mean": None, "index_sd": None},
+                )  # three runs invalid for the cell's own reason: its outcome and the reasons, no number (#878)
+            elif runs and all(r.get("outcome") == "not reached" for r in runs):
+                outcome = "not reached"  # a finished run (recall under the floor): no speed; the recall stays on the figure (#881)
         fig.update(
             {
                 "outcome": outcome,
-                "censored": outcome in verdict.CENSORED or outcome == "not run",
+                "censored": outcome in verdict.CENSORED or outcome in ("not run", "broken"),
                 "outcomes": counts,
+                "reasons": sorted(set(invalid.get(cid, []))),
             }
         )
         fig["n_valid"] = len(rs)
@@ -738,7 +759,9 @@ def cmd_verdict(a):
         fig["did_not_finish"] = sum(1 for r in rs if verdict.run_outcome(r, None) == "did not finish")
         fig["outcomes_of_runs_used"] = sorted({verdict.run_outcome(r, None) for r in runs}, key=str)
         recalls = [r["recall10"] for r in runs if r.get("recall10") is not None]
-        fig["recall10"] = {  # the page prints the recall next to every speed: the lowest and the mean of the runs the figure is read from (#881)
+        fig[
+            "recall10"
+        ] = {  # the page prints the recall next to every speed: the lowest and the mean of the runs the figure is read from (#881)
             "min": min(recalls) if recalls else None,
             "mean": sum(recalls) / len(recalls) if recalls else None,
             "runs_with_a_speed": sum(1 for r in runs if verdict.run_index(r) is not None),

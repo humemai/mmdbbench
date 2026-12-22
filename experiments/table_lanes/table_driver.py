@@ -525,6 +525,16 @@ def have_valid(ctx, cells, mixed_pass=None):
     return {c: len(v) for c, v in have_rows(ctx, cells, mixed_pass).items()}
 
 
+def have_settled(ctx, cells, mixed_pass=None):
+    """{cell: outcome} of the cells a finished run of this pass already settled (`sq.SETTLING_OUTCOMES`): a restart starts none of their jobs (#878)."""
+    out = {}
+    for c, rs in have_rows(ctx, cells, mixed_pass).items():
+        hit = [r["outcome"] for r in rs if r.get("outcome") in sq.SETTLING_OUTCOMES]
+        if hit:
+            out[c] = hit[0]
+    return out
+
+
 def have_figures(ctx, cells, mixed_pass=None):
     """{cell: [figure of each valid run in finish order]}: what the spread rule reads on a restart (`core.run_figure`). The order is the verdict's
     (`table_analyze.verdicts` sorts by `t1`, falling back to `t0`), so the restart and the verdict pick the same first runs when runs of a cell finish out of start order."""
@@ -647,6 +657,10 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
         record(ctx, row, reason)
         if reason is None:
             rec["figure"] = core.run_figure(row)  # read by the spread rule of the queue (#689)
+            if row.get("outcome") in sq.SETTLING_OUTCOMES:
+                rec["settled"] = row[
+                    "outcome"
+                ]  # the first such run settles the cell: the queue starts no more of it (#878)
         return reason
 
     return start, finish
@@ -671,6 +685,7 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print, calibration=Fa
         log=log,
         have=have,
         have_figures={} if calibration else have_figures(ctx, set(queue["needed"])),
+        settled={} if calibration else have_settled(ctx, set(queue["needed"])),
         throttle_read=sq.sysfs_throttle_ms,
         throttle_voids=not calibration,  # a calibration run measures a memory peak: heat is recorded, never a reason
         weights=queue_weights(ctx, cells_by_id) if calibration else None,

@@ -58,7 +58,12 @@ MAX_OWN_INVALID = 3  # invalid runs of one cell before the cell is broken
 MAX_STALL = 3  # top-up blocks in a row without a new valid run of a short cell before the pass stops
 THROTTLE_MAX_SHARE = 0.03  # a run whose host was throttled for more than this share of its wall time is invalid (PREREGs, amendments of 2026-12-12; #596)
 THROTTLE_PREFIX = "throttled"  # its reason starts so: the host's heat, not the cell's, so it never breaks a cell either
-OVER_LIMIT_PREFIX = "over the limit"  # a reason that starts so (a load or a whole cell passed its time limit, #881) ends the cell at once: repeating a cell that is over its limit only wastes hours
+SETTLING_OUTCOMES = (
+    "over cap",
+    "did not finish",
+    "out of memory",
+    "over the limit",
+)  # a finished run with one of these outcomes SETTLES its cell (#878): the cell is over its limit, out of memory at its full cap, or never finishes, so no further run of it is started, in the timed pass, in a restart, in every lane (a hopeless cell would otherwise cost hours three times)
 OVER_CAP_PREFIX = "over memory cap"  # a reason that starts so (a first calibration run that hit its smaller cap, #676) ends the cell in this block at once: the driver runs it again at the lane cap
 FOREIGN_MAX_CORES = 0.5  # the one threshold of foreign load for every lane (#878): a run is invalid when the mean busy load outside the pass's own cpus, over its timed part, is above this many cores. 0.5 is the figure the table-driver lanes registered (PREREG-pass-1.md section 10); the vector lane had 1.0, measured over the whole run with setup and load in it, and now reads the timed part like the others
 MEMORY_END_PREFIX = "ended for memory below the full cap"  # a reason that starts so (a timed run that hit its learned limit, which was a guess from one calibration run, #878): the cell is queued again at its full cap, for every engine alike, and the run counts toward nothing
@@ -556,8 +561,9 @@ def run_queue(
     have_figures=None,
     throttle_voids=True,
     full_mb=None,
+    settled=None,
 ):
-    """Run the queue. `full_mb` {cell: MiB} (default: `queue["full_mb"]`) is the full cap of a cell: a run that `finish` ends with a reason starting `MEMORY_END_PREFIX` raises that cell's entry in `peaks_mb` (the caller's dict, changed in place, so the hooks that read it see it too) to this figure, and the queue starts the cell's later runs with it. The rule of the queue (`needed_spread`, `spread_limit`): when a cell's first `needed` valid runs are in and their figures (`rec["figure"]`, set by `finish` for a valid run, greater than 0; `have_figures` {cell: [figures in run order]} for the runs of a restart) spread by more than the limit, the cell needs `needed_spread` valid runs; the added runs are top-up runs. A queue without the keys needs `needed` for every cell. `weights` {cell: n} (default 1): a cell with n memory-limited consumers is charged n times its need against the budget (`charge_mb`). `start(job, cpus, need_mb) -> proc` starts a run pinned to `cpus` (proc has `.poll()`, None while running, and `.kill()`);
+    """Run the queue. `settled` {cell: outcome}: the cells a finished run already settled (a restart): none of their jobs starts (#878). `full_mb` {cell: MiB} (default: `queue["full_mb"]`) is the full cap of a cell: a run that `finish` ends with a reason starting `MEMORY_END_PREFIX` raises that cell's entry in `peaks_mb` (the caller's dict, changed in place, so the hooks that read it see it too) to this figure, and the queue starts the cell's later runs with it. The rule of the queue (`needed_spread`, `spread_limit`): when a cell's first `needed` valid runs are in and their figures (`rec["figure"]`, set by `finish` for a valid run, greater than 0; `have_figures` {cell: [figures in run order]} for the runs of a restart) spread by more than the limit, the cell needs `needed_spread` valid runs; the added runs are top-up runs. A queue without the keys needs `needed` for every cell. `weights` {cell: n} (default 1): a cell with n memory-limited consumers is charged n times its need against the budget (`charge_mb`). `start(job, cpus, need_mb) -> proc` starts a run pinned to `cpus` (proc has `.poll()`, None while running, and `.kill()`);
     `finish(job, proc, rec) -> reason or None` reads the run's row after it ended, where rec holds t0, t1, worker, cpus, need_mb, overlaps,
     busy_fraction and `window(a, b)`, which gives (overlaps, busy_fraction) within a window such as the timed section of the run. `finish` returns the
     final reason (None = valid); how busy the workers were is recorded, never a reason. `throttle_read() -> ms or None` (e.g. `sysfs_throttle_ms`) is the
@@ -585,6 +591,10 @@ def run_queue(
     own_bad = {}  # cell -> reasons of its runs invalid for their own reason
     broken = {}
     stopped = {}
+    settled = dict(
+        settled or {}
+    )  # cell -> outcome: a cell settled by a finished run (`SETTLING_OUTCOMES`) starts nothing more
+    pending[:] = [j for j in pending if j["cell"] not in settled]
     topups = []
     seed = queue.get("seed", 0)
     next_rep = {}
@@ -605,7 +615,7 @@ def run_queue(
         check_spread(c)
 
     def active(c):
-        return c not in broken and c not in stopped
+        return c not in broken and c not in stopped and c not in settled
 
     def used():
         return sum(r["charge_mb"] for _, _, r in running.values())
@@ -770,15 +780,22 @@ def run_queue(
                             bad.append(reason)  # no higher cap to go to: the end counts as the cell's own
                     elif not str(reason).startswith((FOREIGN_PREFIX, THROTTLE_PREFIX)):
                         bad.append(reason)
-                    if (
-                        len(bad) >= MAX_OWN_INVALID or str(reason).startswith((OVER_CAP_PREFIX, OVER_LIMIT_PREFIX))
-                    ) and rec["cell"] not in broken:
+                    if (len(bad) >= MAX_OWN_INVALID or str(reason).startswith(OVER_CAP_PREFIX)) and rec[
+                        "cell"
+                    ] not in broken:
                         broken[rec["cell"]] = list(bad)
                         log(f"queue: {rec['cell']} is broken, {len(bad)} runs invalid for their own reason: {bad}")
                 else:
                     valid[rec["cell"]] += 1
                     figures[rec["cell"]].append(rec.get("figure"))
                     check_spread(rec["cell"])
+                    if rec.get("settled") and rec["cell"] not in settled:
+                        settled[rec["cell"]] = rec[
+                            "settled"
+                        ]  # `finish` names the outcome of a run that settles its cell (`SETTLING_OUTCOMES`)
+                        log(
+                            f"queue: {rec['cell']} is settled by its first run: {rec['settled']}, no further run is started"
+                        )
                 log(
                     f"queue {rec['job']} {rec['cell']} rep {rec['rep']} worker {rec['worker']}: {'valid' if rec['valid'] else 'INVALID ' + reason}"
                 )
@@ -802,7 +819,9 @@ def run_queue(
         if previous_handler is not None:
             signal.signal(signal.SIGTERM, previous_handler)
     dropped = [j["job"] for j in pending] + dropped_extra
-    short = {c: n - valid[c] for c, n in needed.items() if valid[c] < n}
+    short = {
+        c: n - valid[c] for c, n in needed.items() if valid[c] < n and c not in settled
+    }  # a settled cell is not short
     return {
         "records": records,
         "valid": valid,
@@ -810,6 +829,7 @@ def run_queue(
         "dropped": dropped,
         "broken": broken,
         "stopped": stopped,
+        "settled": settled,
         "topups": topups,
         "needed": needed,
     }

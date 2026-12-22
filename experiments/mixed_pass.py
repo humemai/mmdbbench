@@ -165,6 +165,10 @@ class Lane:
         """Valid parallel runs of this pass already on disk, per cell (a restart does not repeat them)."""
         return driver.have_valid(self.ctx, set(cells), mixed_pass=pass_id)
 
+    def have_settled(self, cells, pass_id):
+        """{cell: outcome} of the cells a finished run of this pass already settled."""
+        return driver.have_settled(self.ctx, set(cells), mixed_pass=pass_id)
+
     def have_figures(self, cells, pass_id):
         """{cell: [figure of each valid run]} of the same runs: what the spread rule reads on a restart."""
         return driver.have_figures(self.ctx, set(cells), mixed_pass=pass_id)
@@ -294,6 +298,9 @@ class VectorLane:
 
     def have(self, cells, pass_id):
         return self.vm.valid_have(self.rows_path, self.log_path, calibration=False, mixed_pass=pass_id)
+
+    def have_settled(self, cells, pass_id):
+        return self.vm.valid_settled(self.rows_path, self.log_path, pass_id)
 
     def have_figures(self, cells, pass_id):
         return self.vm.valid_figures(self.rows_path, self.log_path, mixed_pass=pass_id)
@@ -615,7 +622,7 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
     if probs:
         raise SystemExit("QUEUE_PROBLEMS: " + "; ".join(probs[:5]))
     by_name = {ln.name: ln for ln in lanes}
-    hooks, have, have_figures = {}, {}, {}
+    hooks, have, have_figures, settled = {}, {}, {}, {}
     for ln in lanes:
         ln.setup()
         if ln.ctx.get("static"):
@@ -628,6 +635,8 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
             have[key(ln.name, c)] = n
         for c, v in ln.have_figures(queued, pass_id).items():
             have_figures[key(ln.name, c)] = v
+        for c, v in ln.have_settled(queued, pass_id).items():
+            settled[key(ln.name, c)] = v
 
     def start(job, cpus, need):
         lane, cid = split_key(job["cell"])
@@ -651,6 +660,7 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
         log=log,
         have=have,
         have_figures=have_figures,
+        settled=settled,
         throttle_read=sq.sysfs_throttle_ms,
     )
     log(

@@ -165,7 +165,7 @@ def verdicts(rows, classes=None, rule=None):
             outcome = "not run"
         else:
             outcome = "answered"
-        if outcome in ("answered", "broken") and first and any(r.get("metrics") for r in first):
+        if outcome == "answered" and first and any(r.get("metrics") for r in first):
             names = sorted({m for r in first for m in r["metrics"]})
             fig = vv.cell_figure(
                 [r for r in first if r.get("metrics")], index=_table_index, metrics=names, log_of=_table_log
@@ -179,14 +179,18 @@ def verdicts(rows, classes=None, rule=None):
         fig.update(
             {
                 "outcome": outcome,
-                "censored": outcome not in ("answered", "broken"),
+                "censored": outcome != "answered",
+                "reasons": sorted(
+                    {str(r.get("invalid_reason")) for r in bad}
+                ),  # why the runs of a broken or wrong cell were invalid: the cell shows these, no number
                 "outcomes": counts,
                 "n_valid": len(rs),
                 "n_own_invalid": len(bad),
                 "runs_used": [
                     r.get("run_id") or r.get("queue_job") or r.get("job") for r in first
                 ],  # a restart reuses a queue job (#733)
-                "short": len(rs) < owed,  # 3 runs, 5 when the first 3 spread (#689)
+                "short": len(rs) < owed
+                and not censor,  # 3 runs, 5 when the first 3 spread (#689); a cell settled by a run over its limit is not short (#878)
             }
         )
         if key in statics and not rs:

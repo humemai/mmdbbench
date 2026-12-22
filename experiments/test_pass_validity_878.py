@@ -192,7 +192,8 @@ def test_document_answer_covers_cold_and_every_repetition(monkeypatch):
     import document_cells as dc
 
     monkeypatch.setattr(dc.data, "equal", lambda r, e, *a: r == e)
-    monkeypatch.setattr(dc, "call", lambda eng, form, wl, b: getattr(eng, form)(wl, b))
+    monkeypatch.setattr(dc, "invoke", lambda eng, form, a: getattr(eng, form)("D10", a))  # prepared arguments (#886)
+    monkeypatch.setattr(dc, "prepared", lambda eng, wl, b: b)
     row = {}
     dc.run_olap(
         _fake_query_engine({2}), {"workload": "D10"}, "form", {"D10": [0], "expected": {"D10": ["ok"]}}, row, None
@@ -715,3 +716,139 @@ def test_every_lane_names_its_served_engines_so_calibration_charges_them_twice(m
     assert want and ctx["served_backends"] == want
     weights = driver.queue_weights(ctx, {"c1": {"backend": want[0]}, "c2": {"backend": "no-such-engine"}})
     assert weights == {"c1": 2}
+
+
+# ---------------------------------------------------------------- the first run over a limit settles the cell, in every lane (#878, review)
+
+
+class _Proc:
+    def poll(self):
+        return 0
+
+    def kill(self):
+        pass
+
+
+def _settle_queue(settle_cell="a", have=None, settled=None):
+    cfg = sq.QueueConfig(["0-1", "2-3"], 10_000, 100)
+    q = sq.build_queue(["a", "b"], 2, needed=3, seed=1, spares=0)
+    started = []
+
+    def start(job, cpus, need):
+        started.append(job["cell"])
+        return _Proc()
+
+    def finish(job, proc, rec):
+        if job["cell"] == settle_cell:
+            rec["settled"] = "over cap"  # a lane's finish names the outcome of a run that has no figure
+        return None
+
+    res = sq.run_queue(
+        cfg, q, {"a": 100, "b": 100}, start, finish, have=have, settled=settled, poll_s=0.001, log=lambda *_: None
+    )
+    return res, started
+
+
+def test_the_first_finished_run_over_its_limit_settles_the_cell_and_no_further_run_of_it_starts():
+    res, started = _settle_queue()
+    assert started.count("a") == 1 and started.count("b") == 3
+    assert res["settled"] == {"a": "over cap"} and "a" not in res["short"] and not res["broken"]
+
+
+def test_a_restart_starts_no_job_of_a_settled_cell():
+    res, started = _settle_queue(settle_cell="none", have={"a": 1}, settled={"a": "over cap"})
+    assert "a" not in started and res["settled"] == {"a": "over cap"}
+
+
+def test_the_table_driver_and_the_vector_queue_name_the_run_that_settles(tmp_path, monkeypatch):
+    from vector_lane import containers, queue_run
+
+    monkeypatch.setattr(containers, "sweep_dead_owners", lambda *a, **k: [])
+    cfg = sq.QueueConfig(["0-1", "2-3"], 10_000, 100)
+    start, finish = queue_run.queue_hooks(
+        cfg,
+        lambda job: [sys.executable, "-c", "import time; time.sleep(30)"],
+        lambda: [],
+        str(tmp_path / "q.jsonl"),
+        gate=lambda: (True, 50.0),
+        taskset=False,
+        read_stat=lambda: "cpu0 1 0 0 1\n",
+        cap_s=0.2,
+    )
+    job = {"job": "q1", "cell": "a/b", "rep": 1, "block": 1}
+    child = start(job, "0-1", 600)
+    while child.poll() is None:
+        time.sleep(0.05)
+    rec = {
+        "worker": 0,
+        "cpus": "0-1",
+        "need_mb": 600,
+        "extra": False,
+        "t0": time.time() - 1,
+        "t1": time.time(),
+        "overlaps": [],
+        "busy_fraction": 0.0,
+        "throttle_ms": None,
+        "throttle_share": None,
+    }
+    assert finish(job, child, rec) is None and rec["settled"] == "did not finish"
+
+
+def test_a_cell_broken_by_three_runs_shows_no_number_even_with_one_lucky_valid_run():
+    rows = [
+        prow(t=1.0),
+        prow(t=2.0, valid=False, reason="error", outcome="error"),
+        prow(t=3.0, valid=False, reason="error", outcome="error"),
+        prow(t=4.0, valid=False, reason="error", outcome="error"),
+    ]
+    c = analyze.verdicts(rows, None, sched(cid()))["cells"][cid()]
+    assert c["outcome"] == "broken" and c["index_mean"] is None and c["n"] == 0 and c["reasons"]
+
+
+def test_the_vector_verdict_has_no_number_for_a_broken_cell_and_keeps_not_reached_as_an_outcome(tmp_path, capsys):
+    import vector_lane.__main__ as vm
+
+    out = tmp_path
+    (out / "queue.json").write_text(
+        json.dumps(
+            {"control": {"cell": "x/d", "copy": "x/d@aa"}, "cells": ["x/d", "y/d"], "needed": {"x/d": 3, "y/d": 3}}
+        )
+    )
+    base = {
+        "mode": "parallel",
+        "role": "data",
+        "mixed_pass": None,
+        "cpus_ok": True,
+        "p50_ms": 1.0,
+        "qps": 10.0,
+        "ingest_s": 1.0,
+        "index_s": 1.0,
+    }
+    rows = [
+        dict(base, exec_id="e1", job="q1", outcome="reached", recall10=0.99),
+        dict(base, exec_id="e2", job="q2", outcome="error", error="boom"),
+        dict(base, exec_id="e3", job="q3", outcome="error", error="boom"),
+        dict(base, exec_id="e4", job="q4", outcome="error", error="boom"),
+        dict(base, exec_id="e5", job="q5", outcome="not reached", recall10=0.5),
+    ]
+    (out / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    cells = {"x/d": ["e1", "e2", "e3", "e4"], "y/d": ["e5"]}
+    qlog = []
+    for c, ids in cells.items():
+        for i, e in enumerate(ids):
+            qlog.append(
+                {
+                    "job": "q" + e[1:],
+                    "exec_id": e,
+                    "cell": c,
+                    "mixed_pass": None,
+                    "foreign_busy_cores": 0.0,
+                    "start": float(e[1:]),
+                    "end": float(e[1:]) + 0.5,
+                }
+            )
+    (out / "queue.jsonl").write_text("".join(json.dumps(r) + "\n" for r in qlog))
+    assert vm.main(["verdict", "--out-dir", str(out)]) == 0
+    res = json.loads(capsys.readouterr().out)["cells"]
+    assert res["x/d"]["outcome"] == "broken" and res["x/d"]["index_mean"] is None and res["x/d"]["reasons"]
+    assert res["y/d"]["outcome"] == "not reached" and res["y/d"]["recall10"]["min"] == 0.5

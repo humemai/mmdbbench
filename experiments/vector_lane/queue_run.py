@@ -258,10 +258,16 @@ def queue_hooks(
         containers.sweep_dead_owners()  # a container of a cell that ended without closing it goes here; one whose owner lives is never touched
         mine = [r for r in rows() if r.get("exec_id") == child.exec_id]  # read again: the queue log is a row source too
         if child.timed_out:
-            return None  # the run cap passed: a finished run with no figure, `did not finish`; repeating it only wastes hours (#878)
+            rec["settled"] = (
+                "did not finish"  # the run cap passed: a finished run with no figure; the first one settles the cell (#878)
+            )
+            return None
         if memory_end:
             if at_full:
-                return None  # out of memory at the full cap: the cell's outcome, a finished run with no figure
+                rec["settled"] = (
+                    "out of memory"  # out of memory at the full cap: the cell's outcome, no figure, no repeat
+                )
+                return None
             return f"{sq.MEMORY_END_PREFIX}: the run was killed at {rec['need_mb']} MiB (exit {child.p.returncode})"
         if not mine:
             return "no row"
@@ -270,6 +276,10 @@ def queue_hooks(
         )  # a calibration run is never invalid for heat: without the record the verdict skips the throttle bound, as `valid_have` does on a restart (#755)
         if ok:
             rec["figure"] = verdict.run_figure(mine[-1])  # read by the spread rule of the queue (#689)
+            if mine[-1].get("outcome") in sq.SETTLING_OUTCOMES:
+                rec["settled"] = mine[-1][
+                    "outcome"
+                ]  # a step passed its limit: the first such run settles the cell (#878)
         return None if ok else why
 
     return start, finish
@@ -287,6 +297,7 @@ def run_queue_phase(
     have=None,
     log=print,
     have_figures=None,
+    settled=None,
     clock=None,
     sleep=None,
     throttle_ms=covariates.throttle_ms,
@@ -306,6 +317,7 @@ def run_queue_phase(
         log=log,
         have=have,
         have_figures=have_figures,
+        settled=settled,
         throttle_read=throttle_ms,
         throttle_voids=throttle_voids,
         **kw,

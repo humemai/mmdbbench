@@ -44,6 +44,11 @@ def parse_docker_time(text):
     return base.timestamp() + (float("0." + m.group(2)) if m.group(2) else 0.0)
 
 
+def at_perf(epoch_s):
+    """A `time.time()` reading as a `time.perf_counter()` reading, so that a container's own times and the answer times of a worker can be set against the harness's clock."""
+    return time.perf_counter() - (time.time() - epoch_s)
+
+
 def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -67,7 +72,8 @@ class ServedContainer:
         self.kills = []  # (name, seconds from the kill to the container being gone), one per kill
         self.last_kill = {}  # of the last kill: `docker_s` (the kill command and the wait for the exit), `finished_at` (the container's own end time, epoch seconds)
         self.last_start_s = None  # the seconds the last `docker start` (or `docker run`) command took
-        self.started_at = None  # perf_counter when that command returned: from here the server's own work (log replay, recovery) is what a recovery time measures
+        self.started_at = None  # perf_counter of the container's own start (`State.StartedAt`): from here the server's own work (log replay, recovery) is what a recovery time measures
+        self.start_lead_s = None  # how far `State.StartedAt` lies before the return of the last start command (the server already ran when the command returned)
 
     @property
     def endpoint(self):
@@ -119,8 +125,16 @@ class ServedContainer:
         self.created = True  # recorded before the call, so that `remove` cleans up however `docker run` ends
         t = time.perf_counter()
         self.sh(*self.run_args())
-        self.started_at = time.perf_counter()
-        self.last_start_s = self.started_at - t
+        self._started(t)
+
+    def _started(self, t_cmd):
+        """Record a start: the command's seconds (`last_start_s`) and the container's own start time (`started_at`, from `State.StartedAt`; the return of the command if Docker gives none)."""
+        returned = time.perf_counter()
+        self.last_start_s = returned - t_cmd
+        r = self.sh("inspect", "-f", "{{.State.StartedAt}}", self.name, check=False)
+        epoch = parse_docker_time(r.stdout) if r.returncode == 0 else None
+        self.started_at = min(at_perf(epoch), returned) if epoch is not None else returned
+        self.start_lead_s = returned - self.started_at
 
     def running(self):
         r = self.sh("inspect", "-f", "{{.State.Running}}", self.name, check=False)
@@ -149,8 +163,7 @@ class ServedContainer:
         """Start the same container again after a kill or a clean stop: same data directory, flags, cpuset, memory cap and port. The seconds of the command are `last_start_s`."""
         t = time.perf_counter()
         self.sh("start", self.name)
-        self.started_at = time.perf_counter()
-        self.last_start_s = self.started_at - t
+        self._started(t)
 
     def stop(self, grace_s=120):
         """A clean stop (the image's stop signal, then SIGKILL after `grace_s`). Returns the seconds it took."""

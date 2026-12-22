@@ -72,9 +72,7 @@ def timed_call(w, msg, what, timeout=OP_TIMEOUT_S):
     return _held_to_the_cap(lambda: w.call(msg, timeout), what)
 
 
-def at_perf(epoch_s):
-    """A `time.time()` reading as a `time.perf_counter()` reading, so that the end time of a container and the answer times of a worker can be set against the harness's own clock."""
-    return time.perf_counter() - (time.time() - epoch_s)
+at_perf = served_mod.at_perf  # a `time.time()` reading as a `time.perf_counter()` reading, to set the container's own times and the answer times of a worker against the harness's clock
 
 
 class WorkerProc:
@@ -274,7 +272,13 @@ def run_life(
             w.kill9()
             return None, {"ok": False, "error": f"{type(e).__name__}: {e}"}
         if started:
-            rep["db_t0"], rep["docker_start_s"] = box.started_at, box.last_start_s
+            rep["db_t0"], rep["docker_start_s"], rep["start_lead_s"] = (
+                box.started_at,
+                box.last_start_s,
+                box.start_lead_s,
+            )
+        elif box is None and rep.get("t_open"):
+            rep["db_t0"] = at_perf(rep["t_open"])  # an embedded engine: the moment the worker began `open`
         if not rep.get("ok"):
             w.kill9()
             return (
@@ -370,9 +374,12 @@ def run_life(
                 completed = False
                 break
             first = w.call({"cmd": "answer", "ids": []}, 300)
-            # Recovery is the database's own work: for a served engine from the return of `docker start` to the first answer, for an embedded one from the kill. The Docker commands (kill, wait for
-            # the exit, start) are a field of their own (`docker_s`), and nothing of the harness (probe, compaction, checksum) is inside (#879).
+            # One rule: from the start of the database's own process (a served engine: the container's `State.StartedAt`), or of the `open` call when it runs inside the worker (an embedded
+            # engine), to the first answer. The Docker commands are a field of their own (`docker_s`), so is the time from the kill to the start of `open` (`worker_start_s`), and nothing of the harness
+            # (interpreter, imports, probe, compaction, checksum) is inside (#879).
             row["recovery_s"] = time.perf_counter() - (info.get("db_t0") or t_kill)
+            row["worker_start_s"] = None if box is not None or not info.get("db_t0") else info["db_t0"] - t_kill
+            row["start_lead_s"] = info.get("start_lead_s")
             row["docker_kill_s"], row["docker_start_s"] = docker_kill_s, info.get("docker_start_s")
             row["docker_s"] = docker_kill_s + (info.get("docker_start_s") or 0.0)
             row["kill_clock"] = "container end time (State.FinishedAt)" if box is not None else "SIGKILL of the worker"

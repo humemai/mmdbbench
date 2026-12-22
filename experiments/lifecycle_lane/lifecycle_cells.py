@@ -131,8 +131,9 @@ class LifeHandle(tl.Engine):
         self.cls = engines.engine_class(name)
         self.box = None
         self.db_t0 = self.docker_start_s = (
-            None  # of the last `spawn` of a served engine: when `docker start` returned, and how long the command took
+            None  # of the last `spawn`: the start of the database's own work (a served engine: the container's `State.StartedAt`; an embedded one: the worker's `open`), and how long `docker start` took
         )
+        self.start_lead_s = self.worker_start_s = None
         self.klass = self.cls.klass
 
     def spawn(self, create):
@@ -157,11 +158,16 @@ class LifeHandle(tl.Engine):
             stderr_path=os.path.join(self.root, "worker.err"),
         )
         # the worker process starts before the container: its own start-up is the harness's work, so the database's clock (`db_t0`) starts when `docker start` has returned (#879)
-        self.db_t0, self.docker_start_s = None, None
+        self.db_t0, self.docker_start_s, self.start_lead_s, self.worker_start_s = None, None, None, None
+        t_spawn = time.perf_counter()
         try:
             if self.box is not None and not self.box.running():
                 self.box.restart() if self.box.created else self.box.start()
-                self.db_t0, self.docker_start_s = self.box.started_at, self.box.last_start_s
+                self.db_t0, self.docker_start_s, self.start_lead_s = (
+                    self.box.started_at,
+                    self.box.last_start_s,
+                    self.box.start_lead_s,
+                )
         except BaseException:
             w.kill9()
             raise
@@ -169,6 +175,11 @@ class LifeHandle(tl.Engine):
         if not rep.get("ok"):
             w.kill9()
             raise RuntimeError(rep.get("error"))
+        if self.box is None and rep.get("t_open"):
+            self.db_t0 = kill.at_perf(rep["t_open"])  # an embedded engine: the moment the worker began `open`
+            self.worker_start_s = (
+                self.db_t0 - t_spawn
+            )  # the start of the process and its harness imports, not the database's
         self.worker, self.info = w, rep
         return rep
 
@@ -356,6 +367,8 @@ def measure_restart(h, ids, cfg, log=lambda *_: None):
             "open_s": open_s,
             "engine_open_s": info.get("open_s"),
             "docker_start_s": h.docker_start_s,
+            "start_lead_s": h.start_lead_s,
+            "worker_start_s": h.worker_start_s,
             "first_answer_s": first_s,
             "answer_equal": all(a[k] == before[k] for k in ("count", "ledger", "points")),
             "mem_after_first": m1,

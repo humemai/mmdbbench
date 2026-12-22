@@ -367,7 +367,7 @@ Why: a large pass takes several times as long as a small one. Run apart, the two
 An audit of the engine classes before the first pass on them ([#879](https://github.com/humemai/mmdbbench/issues/879)) found faults that would have made a number wrong or missing. The rules below are decided; the registrations of the three lanes carry the dated amendments.
 
 - Every served engine's client waits 330 seconds for one reply, above the 300 second query limit plus the grace. An operation that passes the query limit is `over cap`, never `error`.
-- A recovery or restart time contains only the database's own work. The harness's probes, compactions, and checksums are asked once, when the life is created. The Docker commands are a field of their own. A kill is dated by the container's own end time.
+- A recovery or restart time contains only the database's own work: from the start of the database's own process (a served engine: the container's own start time, `State.StartedAt`), or of the open call when it runs inside the worker (an embedded engine), to the first answer. The harness's probes, compactions, and checksums are asked once, when the life is created. The Docker commands are a field of their own. A kill is dated by the container's own end time.
 - Every PostgreSQL-based class gets the vendor's memory rule: 25 percent shared buffers, 75 percent effective cache size.
 - Redis reports the server's memory like the other served engines, and the timed phase starts only when no append-only rewrite and no snapshot is running. Its `save` points stay at stock and are recorded.
 - TimescaleDB's first form is what TSBS generates for it; the common text is the second form.

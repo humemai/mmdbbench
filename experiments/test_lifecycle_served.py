@@ -42,12 +42,15 @@ def put(n, v): open(state(n), "w").write(v)
 def get(n): return open(state(n)).read() if os.path.exists(state(n)) else None
 if os.environ.get("FAKE_DOCKER_FAIL") == a[0]:
     sys.stderr.write("Error response from daemon: injected failure\\n"); sys.exit(1)
+def stamp(n):
+    open(os.path.join(d, n + ".started"), "w").write(repr(time.time()))
+    time.sleep(float(os.environ.get("FAKE_DOCKER_RETURN_SLEEP", "0")))  # the server runs already; the command returns later
 if a[0] == "run":
-    put(a[a.index("--name") + 1], "running"); print("deadbeef")
+    put(a[a.index("--name") + 1], "running"); stamp(a[a.index("--name") + 1]); print("deadbeef")
 elif a[0] == "start":
     if get(a[1]) is None: sys.stderr.write("no such container\\n"); sys.exit(1)
     time.sleep(float(os.environ.get("FAKE_DOCKER_START_SLEEP", "0")))
-    put(a[1], "running")
+    put(a[1], "running"); stamp(a[1])
 elif a[0] == "kill":
     time.sleep(float(os.environ.get("FAKE_DOCKER_KILL_SLEEP", "0")))
     put(a[-1], "exited")
@@ -59,7 +62,10 @@ elif a[0] == "rm":
 elif a[0] == "inspect":
     v = get(a[-1])
     if v is None: sys.stderr.write("no such container\\n"); sys.exit(1)
-    if "State.FinishedAt" in " ".join(a):
+    if "State.StartedAt" in " ".join(a):
+        st = os.path.join(d, a[-1] + ".started")
+        print(datetime.datetime.fromtimestamp(float(open(st).read()), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
+    elif "State.FinishedAt" in " ".join(a):
         fin = os.path.join(d, a[-1] + ".fin")
         t = float(open(fin).read()) if os.path.exists(fin) else None
         print("0001-01-01T00:00:00Z" if t is None else datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
@@ -931,3 +937,63 @@ def test_the_age_of_a_lost_write_is_set_against_the_end_time_of_the_container(tm
     assert min(seen["ages"].values()) >= 450, (
         "the last acknowledgement before the fault is half a second older than the command"
     )
+
+
+def test_a_start_is_dated_by_the_start_time_of_the_container_not_by_the_return_of_the_command(
+    tmp_path, fake_docker, monkeypatch
+):
+    """The server runs when `docker start` returns: the clock of a recovery starts at `State.StartedAt`, and the lead of that moment over the return is reported (#879)."""
+    monkeypatch.setenv("FAKE_DOCKER_RETURN_SLEEP", "0.6")
+    box = served.ServedContainer("pg", {"image": "i", "port": 1, "mount": "/d"}, str(tmp_path / "store"))
+    box.start()
+    assert box.start_lead_s == pytest.approx(0.6, abs=0.25)
+    assert time.perf_counter() - box.started_at >= 0.6 and box.last_start_s >= 0.6
+    box.kill()
+    box.restart()
+    assert box.start_lead_s == pytest.approx(0.6, abs=0.25)
+    box.remove()
+
+
+def test_the_recovery_of_a_served_engine_starts_at_the_start_time_of_the_container(tmp_path, fake_docker, monkeypatch):
+    monkeypatch.setenv("FAKE_DOCKER_RETURN_SLEEP", "1.5")
+    s = data.generate(data.kill_life(data.params_of("smoke")))
+    k = life(tmp_path, points(s, [("update", 3, 0.5)]), s)["kills"][0]
+    assert k["start_lead_s"] == pytest.approx(1.5, abs=0.3)
+    assert k["recovery_s"] >= 1.5, (
+        "the 1.5 s between the start of the server and the return of the command are recovery time"
+    )
+    assert k["docker_start_s"] >= 1.5 and k["worker_start_s"] is None
+
+
+def test_the_recovery_of_an_embedded_engine_starts_when_the_worker_begins_open(tmp_path, monkeypatch):
+    """The start of the new Python process and its harness imports are the harness's work: `recovery_s` starts at `open`, and the time from the kill to it is `worker_start_s`."""
+    real = kill.WorkerProc.__init__
+
+    def slow(self, *a, **kw):
+        time.sleep(1.0)  # a slow interpreter start, before the worker can open anything
+        real(self, *a, **kw)
+
+    monkeypatch.setattr(kill.WorkerProc, "__init__", slow)
+    s = data.generate(data.kill_life(data.params_of("smoke")))
+    r = kill.run_life(
+        s,
+        "double-buffered",
+        "strict",
+        str(tmp_path / "life"),
+        points(s, [("update", 3, 0.5)]),
+        dim=8,
+        delay_floor_s=0.02,
+    )
+    k = r["kills"][0]
+    assert k["worker_start_s"] >= 1.0, "the start of the process is in its own field"
+    assert k["recovery_s"] < k["worker_start_s"] + 0.5 and k["recovery_s"] < 0.9
+
+
+def test_the_restart_of_an_embedded_engine_starts_at_open_and_reports_the_worker_start(tmp_path):
+    h = lc.LifeHandle("double-buffered", dim=8)
+    h.open(None, str(tmp_path / "run"), True)
+    try:
+        assert h.db_t0 is not None and h.worker_start_s is not None and h.worker_start_s >= 0.0
+        assert h.db_t0 <= time.perf_counter()
+    finally:
+        h.close()

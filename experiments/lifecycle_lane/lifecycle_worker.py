@@ -82,10 +82,12 @@ def probe(eng, msg):
 def handle(eng, msg):
     cmd = msg["cmd"]
     if cmd == "open":
+        t_open = time.time()  # the database's own work starts here (epoch seconds): the engine's library is loaded and its JVM started inside `open`, the interpreter and the harness imports are before
         t = time.perf_counter()
         info = eng.open(create=msg.get("create", False))
         info.update(
             {
+                "t_open": t_open,
                 "open_s": time.perf_counter() - t,
                 "pid": os.getpid(),
                 "forms": eng.FORMS,

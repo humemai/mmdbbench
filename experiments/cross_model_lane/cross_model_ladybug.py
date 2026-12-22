@@ -1,4 +1,4 @@
-"""LadybugDB in the cross-model lane: embedded (`ladybug==0.23.1`, the Python package opens the database file in the process), the official `vector` extension for the vector step,
+"""LadybugDB in the cross-model lane: embedded (`ladybug==0.24.0`, the Python package opens the database file in the process), the official `vector` extension for the vector step,
 the engine's own graph model for the rest (humemai/mmdbbench#335). One engine among the peers of the lane; this records what the class does.
 
 Model: a node table `Doc(cid INT64 PRIMARY KEY, title, year, court, cites, views, valid, embedding FLOAT[dim])` (the vector is a property of the record, so a record and its vector are

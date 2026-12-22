@@ -421,7 +421,7 @@ class DocArcade(DocBase, tl.ArcadeEngine):
     name = "arcadedb_embedded"
     OWN_JOB = True  # an adapter smoke job of its own (adapter_ci.served_engines)
     EXTRA_DEPS = [
-        "arcadedb-jvm==26.12.1"
+        "arcadedb-jvm==26.12.1.post1"
     ]  # the Java engine through JPype, the package of the table lane's embedded class
     JAVA = "21"
     TABLE = "Work"

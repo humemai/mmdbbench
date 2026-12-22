@@ -2198,7 +2198,10 @@ ENGINES.update(  # the native builds of ArcadeDB: the same classes on the `arcad
         c.name: c
         for c in (
             ab.variant(
-                CmArcadeEmbedded, "arcadedb_embedded_native", "native", EXTRA_DEPS=[ab.wheel_dep("native"), "numpy"]
+                CmArcadeEmbedded,
+                "arcadedb_embedded_native",
+                "native",
+                EXTRA_DEPS=[ab.wheel_dep("native"), "numpy==2.5.5"],
             ),
             ab.variant(CmArcadeServer, "arcadedb_server_native", "native"),
         )

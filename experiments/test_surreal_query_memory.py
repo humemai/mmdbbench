@@ -46,6 +46,7 @@ def test_every_start_of_a_server_passes_it():
 @pytest.mark.parametrize("lane", ["table", "document"])
 def test_the_start_of_the_server_has_it_before_the_image(lane, monkeypatch):
     if lane == "table":
+        import table_engines  # noqa: F401 - the registry first: table_engine_surrealdb imports it and it imports table_engine_surrealdb back (a circular import when this file runs alone)
         import table_engine_surrealdb as m
 
         cls, image = m.SurrealEngine, m.SURREAL_IMAGE

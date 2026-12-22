@@ -1,7 +1,7 @@
 """LadybugDB in the graph lanes: an embedded engine with its own language (Cypher). One engine among the peers of the lane:
 nothing here is a claim about quality, it records what the class does.
 
-LadybugDB (`ladybug==0.23.1`): node tables Person, Message, Tag; rel tables KNOWS (once per direction), HAS_CREATOR, HAS_TAG; bulk load by `COPY ... FROM` the lane's CSV
+LadybugDB (`ladybug==0.24.0`): node tables Person, Message, Tag; rel tables KNOWS (once per direction), HAS_CREATOR, HAS_TAG; bulk load by `COPY ... FROM` the lane's CSV
 files (the engine's own bulk path). Cypher text: as the Bolt engines, with `length(path)`; G03 uses the engine's `* SHORTEST 1..8` form. The thread pool is the
 cell's cpu count and the buffer pool 80 percent of the cell's memory, both read back from the engine. A bare `*1..8` pattern enumerates paths without dedup, so it is not
 offered for G03 (it does not finish on a graph with hundreds of friends of friends); the cell uses `SHORTEST`.

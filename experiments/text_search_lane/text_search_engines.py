@@ -1889,7 +1889,7 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
     name = "arcadedb_embedded"
     klass = "in-process"
     OWN_JOB = True
-    EXTRA_DEPS = ["arcadedb-jvm==26.12.1"]
+    EXTRA_DEPS = ["arcadedb-jvm==26.12.1.post1"]
     JAVA = "21"
     DESIGN_ROW = "arcadedb"
 

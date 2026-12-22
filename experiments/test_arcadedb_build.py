@@ -31,7 +31,10 @@ def test_the_native_server_gets_the_tokens_it_can_take_and_the_rest_are_named():
 
 def test_the_pins_of_the_two_images_are_digests_and_the_wheels_are_the_two_packages():
     assert all("@sha256:" in i for i in ab.IMAGES.values()) and ab.IMAGES["jvm"] != ab.IMAGES["native"]
-    assert ab.wheel_dep("jvm") == "arcadedb-jvm==" + ab.RELEASE and ab.wheel_dep("native") == "arcadedb==" + ab.RELEASE
+    assert (
+        ab.wheel_dep("jvm") == "arcadedb-jvm==" + ab.WHEEL_RELEASE
+        and ab.wheel_dep("native") == "arcadedb==" + ab.WHEEL_RELEASE
+    )
 
 
 def test_selection_main_is_embedded_native_and_server_jvm_and_four_is_all():

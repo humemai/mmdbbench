@@ -6,7 +6,7 @@ One scheme for the next run, on the page, in the docs and in the kits. A name sh
 
 The twelve lanes are table OLTP, table OLAP, document OLTP, document OLAP, graph OLTP, graph OLAP, vector, text search, time series, key-value, cross-model and lifecycle. OLTP is many small operations, measured as latency and throughput. OLAP is few large queries, measured as time to answer. A lane id is the lane name in lowercase with underscores (`table_oltp`, `text_search`, `key_value`). It is the `lane` field of a result row. A lane that has a load or ingest part adds it as a suffix (`text_search_load`, `time_series_load`).
 
-The code of a lane is in `experiments/<lane id>_lane/`, or `experiments/<shape>_lanes/` where one kit holds the OLTP and the OLAP lane of one shape (`table_lanes`, `document_lanes`). Its registration is `PREREG-<lane name>.md` in the same directory, and its test is `experiments/test_<lane id>_lane.py`.
+The code of a lane is in `experiments/<lane id>_lane/`, or `experiments/<shape>_lanes/` where one kit holds the OLTP and the OLAP lane of one shape (`table_lanes`, `document_lanes`, `graph_lanes`). Its registration is `PREREG-<lane name>.md` in the same directory, and its test is `experiments/test_<lane id>_lane.py`.
 
 ## Sizes
 
@@ -16,6 +16,8 @@ A size is `small` or `large`. The vector lane also has a `medium` size of 3,000,
 
 - A query of a published suite keeps its own id and is always written with the suite name: TPC-H Q1, TPC-C New-Order, LDBC SNB IS3, LSQB Q4, YCSB workload A, TSBS `lastpoint`.
 - A query of ours has a readable name first and a short id second. Ids are sequential inside a lane and never interleaved: `D01` to `D07` are document OLTP and `D08` to `D13` are document OLAP, `T01` to `T11` are text search, `CM01` to `CM10` are cross-model, and `INV1` to `INV8` are the lifecycle invariants.
+- The graph ids are `G01` to `G14`: `G01` to `G05` (reads) and `G10` to `G14` (writes) are graph OLTP, and `G06` to `G09` are graph OLAP.
+- A workload that runs with 8 clients at once carries the suffix `.8clients` (`point_read.8clients`, `D01.8clients`, `T01.aligned.8clients`, and `A.8clients` for the key-value lane, where every workload names its client count).
 - A cell is written `engine/lane/scale/workload@durability`, for example `sqlite/table_oltp/tpch_small/read_modify_write@bounded`. A read-only cell has no durability class.
 
 ## Evidence

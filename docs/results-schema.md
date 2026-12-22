@@ -5,7 +5,7 @@ One published measurement is one row. A row says what ran, on what, and how it w
 | field | meaning |
 |---|---|
 | `backend` | the engine and arm that ran, for example an in-process arm or a server arm |
-| `lane` | the lane (tables, graphs, vectors, time series, cross-model, lifecycle) |
+| `lane` | the lane (table, document, graph, vector, text search, time series, key-value, cross-model, lifecycle) |
 | `scale` / `tier` | the corpus size |
 | `workload` | the task within the lane |
 | `rep` | the repetition number |
@@ -27,7 +27,7 @@ The table lanes of the next run (`table_olap`, `table_oltp`; `experiments/table_
 
 | field | meaning |
 |---|---|
-| `lane`, `scale`, `workload` | `table_olap` or `table_oltp`; the dataset and scale (`tpch_small`); the query (`q01` to `q22`) or the write cell (`point_read`, `insert`, `update`, `delete`, `read_modify_write`, `rf1`, `rf2`) |
+| `lane`, `scale`, `workload` | `table_olap` or `table_oltp`; the dataset and scale (`tpch_small`); the query (`q01` to `q22`) or the write cell (`point_read`, `insert`, `update`, `delete`, `read_modify_write`, `tpch_rf1`, `tpch_rf2`) |
 | `outcome` | `answered`, `rewrite`, `cannot express`, `error`, `wrong`, `over cap` or `not run`; for a cell that did not run, `error` holds the engine's error and `tried` the forms that were tried |
 | `form` | `suite` (the text of the suite), or the rewrite rules applied, joined by `+` |
 | `mode` | `solo`, `parallel`, `anchor`, `drift`, `calibration` (a calibration run, never data) or `static` (a cell with no timed run) |

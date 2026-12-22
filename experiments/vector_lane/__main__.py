@@ -607,7 +607,10 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration, cap_mb=Non
     def save_learned_peaks(job=None, record=None):
         """A calibration run's peak is written as the run ends, not when the block ends: an interrupted calibration keeps what it measured (#878)."""
         learned = queue_run.learn_peaks(
-            qlog=queue_run.read_log(log_path), rows=read_rows(rows_path), full_mb=a.mem_gib * 1024
+            qlog=queue_run.read_log(log_path),
+            rows=read_rows(rows_path),
+            full_mb=a.mem_gib * 1024,
+            changes=read_rows(changes.path_for(rows_path)),
         )
         merged = dict(json.load(open(peaks_path, encoding="utf-8")) if os.path.exists(peaks_path) else {}, **learned)
         tmp = peaks_path + ".new"
@@ -656,7 +659,10 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration, cap_mb=Non
     if calibration:
         save_learned_peaks()
         learned = queue_run.learn_peaks(
-            qlog=queue_run.read_log(log_path), rows=read_rows(rows_path), full_mb=a.mem_gib * 1024
+            qlog=queue_run.read_log(log_path),
+            rows=read_rows(rows_path),
+            full_mb=a.mem_gib * 1024,
+            changes=read_rows(changes.path_for(rows_path)),
         )
         lost = sorted(c for c in cells if c not in learned)
         print(
@@ -803,7 +809,11 @@ def cmd_verdict(a):
             attempts[rec["cell"]] = attempts.get(rec["cell"], 0) + 1
     for runs in valid.values():
         runs.sort(key=lambda r: r["_end"])
-    cells = {}
+    second = {}  # the changes row of a run, by the id its cell row has; the first one written wins
+    for r in read_rows(changes.path_for(os.path.join(a.out_dir, "rows.jsonl"))):
+        if r.get("mixed_pass") == pass_id and r.get("role", "data") == "data":
+            second.setdefault(r.get("exec_id") or r.get("job"), r)
+    cells, changed = {}, {}
     for cid in sorted({x["cell"] for x in qlog} | set(rule_holder.get("cells", [])) | {ctl["copy"]}):
         rs = valid.get(cid, [])
         runs = sq.runs_used(rs, verdict.run_figure, rule_holder)
@@ -854,6 +864,9 @@ def cmd_verdict(a):
             "runs_with_a_speed": sum(1 for r in runs if verdict.run_index(r) is not None),
         }
         cells[cid] = fig
+        mine = [second[x] for x in fig["runs_used"] if x in second]
+        if mine:
+            changed[cid] = verdict.changes_figure(mine, rule_holder)
     rpath = getattr(a, "result", None) or os.path.join(a.out_dir, "result.json")
     pass_result = json.load(open(rpath, encoding="utf-8")) if os.path.exists(rpath) else {}
     lane = getattr(a, "lane", None)
@@ -869,6 +882,7 @@ def cmd_verdict(a):
     result = {
         "pass": {k: pass_result.get(k) for k in ("short", "broken", "stopped")},
         "cells": cells,
+        "changes": changed,  # `changing_top10` per engine (#907); apart from `cells`, which nothing of it touches
         "aa_control": dict(
             verdict.aa_control(
                 sq.runs_used(valid.get(ctl["cell"], []), verdict.run_figure, rule_holder),

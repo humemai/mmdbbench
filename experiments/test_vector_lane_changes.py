@@ -2,12 +2,14 @@
 
 import collections
 import dataclasses
+import json
 import struct
 
 import numpy as np
 import pytest
 
-from vector_lane import cell, changes, containers, datasets, engines, scoring
+from vector_lane import __main__ as cli
+from vector_lane import cell, changes, containers, datasets, engines, queue_run, scoring, verdict
 
 
 @pytest.fixture(autouse=True)
@@ -234,3 +236,73 @@ def test_writes_that_did_not_take_effect_are_wrong(tmp_path, monkeypatch):
 
     _, second = run(tmp_path, monkeypatch, writer=Drops)
     assert second["rows_after"] != second["rows_expected"] and second["outcome"] == "wrong"
+
+
+def _second(outcome="reached", f=1.0, recall=0.97, **more):
+    row = {"outcome": outcome, "recall10": recall, "ops_run": 100, "deleted_rows_returned": 0}
+    row.update({m: f for m in verdict.CHANGE_SPEEDS})
+    return {**row, **more}
+
+
+def test_the_changes_figure_is_the_median_of_the_counted_runs_and_says_a_spread():
+    fig = verdict.changes_figure([_second(f=1.0), _second(f=2.0), _second(f=4.0), _second("error", f=99.0)])
+    assert fig["outcome"] == "reached" and fig["n"] == 3 and fig["outcomes"] == {"reached": 3, "error": 1}
+    assert fig["add_p50_ms"] == 2.0 and fig["search_p99_ms"] == 2.0 and fig["ops_run"] == 100
+    assert fig["spread"] == pytest.approx(3.0) and fig["spread_over_limit"] is True
+    assert verdict.changes_figure([_second(), _second(f=1.01)])["spread_over_limit"] is False
+
+
+@pytest.mark.parametrize(
+    "rows,outcome",
+    [
+        ([_second(), _second("wrong")], "wrong"),
+        ([_second(), _second("over cap")], "over cap"),
+        ([_second("not reached", recall=0.9)], "not reached"),
+        ([_second("not run")], "not run"),
+    ],
+)
+def test_no_speed_unless_the_recall_is_reached_and_nothing_is_wrong(rows, outcome):
+    fig = verdict.changes_figure(rows)
+    assert fig["outcome"] == outcome and not set(verdict.CHANGE_SPEEDS) & set(fig)
+
+
+def test_the_verdict_command_adds_the_entry_and_leaves_the_cell_as_it_was(tmp_path, capsys):
+    cid, ctl, copy = "pgvector/caselaw1536", "sqlite_vec1/sift1m", "sqlite_vec1/sift1m@aa"
+    cell_row = {
+        "backend": "pgvector",
+        "dataset": "caselaw1536",
+        "mode": "parallel",
+        "role": "data",
+        "outcome": "reached",
+    }
+    cell_row.update({"p50_ms": 2.0, "qps": 500.0, "ingest_s": 1.0, "index_s": 1.0, "cpus_ok": True, "error": None})
+    rows = [{**cell_row, "job": f"q{i}", "rep": i} for i in range(1, 4)]
+    rows[2].update(error="boom", outcome="error")  # its cell run is not valid: its changes row does not count
+    log = [{"job": f"q{i}", "cell": cid, "foreign_busy_cores": 0.0, "end": i} for i in range(1, 4)]
+    (tmp_path / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (tmp_path / "queue.jsonl").write_text("".join(json.dumps(r) + "\n" for r in log))
+    (tmp_path / "queue.json").write_text(json.dumps({"jobs": [], "control": {"cell": ctl, "copy": copy}}))
+    assert cli.main(["verdict", "--out-dir", str(tmp_path)]) == 0
+    before = json.loads(capsys.readouterr().out)
+    second = [_second(f=f, job=f"q{i}") for i, f in ((1, 1.0), (2, 3.0), (3, 100.0))]
+    (tmp_path / "changes_rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in second))
+    assert cli.main(["verdict", "--out-dir", str(tmp_path)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["cells"] == before["cells"] and before["changes"] == {}
+    assert out["changes"][cid]["n"] == 2 and out["changes"][cid]["replace_p50_ms"] == 2.0
+
+
+def test_the_learned_peak_takes_the_higher_of_the_container_before_and_after_the_changes():
+    log = [
+        {"job": "c1", "cell": "a/x", "memory_peak_mib": 100.0},
+        {"job": "c2", "cell": "b/y", "memory_peak_mib": 100.0},
+    ]
+    rows = [{"job": j, "outcome": "reached", "container_peak_mib": 1000.0} for j in ("c1", "c2")]
+    after = [{"job": "c1", "container_peak_mib": 1500.0}, {"job": "c2", "container_peak_mib": None}]
+    assert queue_run.learn_peaks(log, rows, changes=after) == {"a/x": 1600.0, "b/y": 1100.0}
+
+
+def test_a_served_engines_changes_row_has_its_containers_peak(tmp_path, monkeypatch):
+    monkeypatch.setattr(changes.memory_peak, "container_peak_by_name_mib", lambda name, *a: 321.0)
+    _, second = run(tmp_path, monkeypatch, name="c", docker_args=lambda self: [])
+    assert second["container_peak_mib"] == 321.0

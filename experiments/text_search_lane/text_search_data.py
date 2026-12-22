@@ -421,7 +421,8 @@ class VectorsMissing(Exception):
     """The vectors of the hybrid class are not there (no converted file in the data root, or a store loaded without them): the cell is `not run` with this reason, never `cannot express`."""
 
 
-VECTORS_VERSION_FILE = "vectors.json"  # in a store: the state of its vector side, written by the load (breadth, recall, tried), read by every cell
+VECTORS_VERSION_FILE = "vectors.json"  # in a store: the state of its vector side, written by the load (breadth, recall, depth, tried), read by every cell
+VECTOR_POOL = 60  # how many vector neighbours T08 asks for (and BM25 results), and so the depth at which the search effort is chosen and checked (mmdbbench#928)
 
 
 def read_f32(path, dim, np=False):
@@ -466,6 +467,27 @@ def cosine_top(qvec, matrix, ids, k):
         rn = math.sqrt(sum(x * x for x in row)) or 1.0
         sc.append((-sum(a * b for a, b in zip(qvec, row)) / (qn * rn), i))
     return [i for _, i in heapq.nsmallest(k, sc)]
+
+
+def cosine_tops(qvecs, matrix, ids, k, rows_per_block=100_000):
+    """`cosine_top` for several queries in one pass over the matrix: a numpy matrix is read once, in blocks of rows, so the extra memory is one block of scores (rows x queries
+    float32) whatever the size of the corpus."""
+    if not hasattr(matrix, "shape"):
+        return [cosine_top(q, matrix, ids, k) for q in qvecs]
+    import numpy
+
+    q = numpy.asarray(qvecs, dtype="float32")
+    qn = numpy.linalg.norm(q, axis=1)
+    qn[qn == 0] = 1.0
+    cands = [[] for _ in range(len(q))]  # per query, (-score, id) of the best k of every block
+    for start in range(0, len(matrix), rows_per_block):
+        block = matrix[start : start + rows_per_block]
+        sc = (block @ q.T) / (numpy.linalg.norm(block, axis=1)[:, None] * qn + 1e-30)
+        kk = min(k, len(block))
+        top = numpy.argpartition(-sc, kk - 1, axis=0)[:kk]
+        for n, out in enumerate(cands):
+            out.extend((-float(sc[j, n]), ids[start + j]) for j in top[:, n].tolist())
+    return [[i for _, i in heapq.nsmallest(k, out)] for out in cands]
 
 
 # ---------------------------------------------------------------- the query lists and the expected answers
@@ -549,7 +571,9 @@ def draw_bindings(ids, df, pivots, seed, prof, queries=None, qvec_rows=None):
     for row, qid, text in queries or []:  # (row in queries.jsonl, id, text) of the judged queries, in file order
         toks = dedupe(tokenize(text))
         out["T02"].append({"op": "or", "terms": toks, "k": k, "qid": qid})
-        out["T08"].append({"op": "hybrid", "terms": toks, "k": k, "qid": qid, "qvec": row, "pool": 60, "rrf_k": 60})
+        out["T08"].append(
+            {"op": "hybrid", "terms": toks, "k": k, "qid": qid, "qvec": row, "pool": VECTOR_POOL, "rrf_k": 60}
+        )
 
     def pick(cls, make):
         cap = None if cls in FLOOR_CLASSES else prof["per_class"]

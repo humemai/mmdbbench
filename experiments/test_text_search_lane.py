@@ -2034,7 +2034,11 @@ def test_arangodb_vector_side_is_the_vector_index_at_the_smallest_nprobe_that_re
     import numpy as np
 
     b = te.TextArango()
-    assert b.SERVER_FLAGS == ("--vector-index", "true") and b.VECTOR_TARGET == 0.95 and b.VECTOR_K == 10
+    assert (
+        b.SERVER_FLAGS == ("--vector-index", "true")
+        and b.VECTOR_TARGET == 0.95
+        and b.VECTOR_K == data.VECTOR_POOL == 60
+    )
     assert b.ladder(1000)[:3] == [10, 12, 16] and b.ladder(1000)[-1] == 1000
     assert b.ladder(40) == [10, 12, 16, 20, 24, 32, 40] and b.ladder(5) == [5]
     calls = []
@@ -2049,19 +2053,19 @@ def test_arangodb_vector_side_is_the_vector_index_at_the_smallest_nprobe_that_re
     )
     b.vector_top_exact([1.0, 0.0], 60)
     assert "COSINE_SIMILARITY(d.vec, @q)" in calls[-1][0] and "nProbe" not in calls[-1][0]
-    # calibration: the first ladder value whose recall reaches the target, from the bottom up, against the exact top 10
+    # calibration: the first ladder value whose recall reaches the target, from the bottom up, against the exact top 60 (50 documents here)
     rng = np.random.default_rng(1)
     b.vec_ids = [f"d{i}" for i in range(50)]
     b.vec_matrix = rng.normal(size=(50, 4)).astype("float32")
     b.qvecs = rng.normal(size=(6, 4)).astype("float32")
     b.nlists = 40
-    want = b.exact_top(list(b.qvecs), 10)
+    want = b.exact_top(list(b.qvecs), 60)
     seen = []
 
     def fake_top(q, k):
         i = [j for j, v in enumerate(b.qvecs) if (v == q).all()][0]
         seen.append(b.nprobe)
-        return want[i] if b.nprobe >= 24 else want[i][:5] + ["x"] * 5
+        return want[i] if b.nprobe >= 24 else want[i][:10] + ["x"] * 40  # the whole top 10, a fifth of the top 50
 
     b.vector_top = fake_top
     b.calibrate_nprobe()
@@ -2177,6 +2181,91 @@ def test_t08_of_an_engine_with_an_approximate_index_passes_on_recall_and_an_exac
     )
     e = Approx(["a", "b"])
     assert tc.check_vectors(e, binds, q, ids, matrix, 5) == (True, "") and e.sample_recall == 1.0
+
+
+def _depth_engine(cls):
+    """An engine whose index finds the whole top 10 from rung 10 on, and the whole top 60 only from rung 24 on."""
+    import numpy as np
+
+    class E(cls):
+        def vector_top(self, qvec, k):
+            exact = self.exact_top([qvec], k)[0]
+            return exact if self.breadth >= 24 else exact[:10] + ["x"] * (len(exact) - 10)
+
+    e = E(cpus="0", mem_gb=1, config="aligned", dataset="nq")
+    rng = np.random.default_rng(1)
+    e.vec_ids = [f"d{i}" for i in range(200)]
+    e.vec_matrix = rng.normal(size=(200, 8)).astype("float32")
+    e.qvecs = rng.normal(size=(5, 8)).astype("float32")
+    e.VECTOR_TARGET = 0.95
+    return e
+
+
+@pytest.mark.parametrize("cls", [te.TextSQLite, te.TextArango])
+def test_the_breadth_is_chosen_at_the_depth_t08_asks_and_the_depth_is_recorded(cls, tmp_path):
+    e = _depth_engine(cls)
+    e.nlists = 2000
+    e.calibrate_vectors()
+    assert e.breadth == 24 and e.vector_recall == 1.0 and e.vector_recall_depth == 60
+    assert dict(e.vector_tried)[10] == pytest.approx(10 / 60)
+    e.save_vector_state(str(tmp_path), 1.0)
+    assert json.load(open(tmp_path / data.VECTORS_VERSION_FILE))["vector_recall_depth"] == 60
+    e.sample_recall = 0.97  # what `check_vectors` measured
+    stats = te.TextMixin.run_stats(e)
+    assert stats["vector_recall_depth"] == 60 and stats["vector_recall_check"] == 0.97
+
+
+def test_a_store_whose_breadth_was_chosen_at_depth_10_is_refused(tmp_path):
+    import numpy as np
+
+    class E(te.TextSQLite):
+        VECTOR_TARGET = 0.95
+
+        def reopen_vectors(self):
+            pass
+
+    ids, m = ["a", "b"], np.zeros((2, 3), dtype="float32")
+    for old in ({"breadth": 24}, {"breadth": 24, "vector_recall_depth": 10}):
+        with open(tmp_path / data.VECTORS_VERSION_FILE, "w") as fh:
+            json.dump(old, fh)
+        with pytest.raises(RuntimeError, match="depth 10"):
+            E(cpus="0", mem_gb=1, config="aligned", dataset="nq").adopt_vectors(ids, m, str(tmp_path))
+    # an engine that scans chose nothing: its old store is as good as a new one
+    exact = te.TextSQLite(cpus="0", mem_gb=1, config="aligned", dataset="nq")
+    exact.reopen_vectors = lambda: None
+    with open(tmp_path / data.VECTORS_VERSION_FILE, "w") as fh:
+        json.dump({"breadth": None}, fh)
+    exact.adopt_vectors(ids, m, str(tmp_path))
+    assert exact.vector_recall_depth is None
+
+
+def test_t08_checks_50_queries_of_an_approximate_engine_and_the_sample_of_an_exact_one():
+    import numpy as np
+    import text_search_cells as tc
+
+    rng = np.random.default_rng(2)
+    ids = [f"d{i}" for i in range(300)]
+    matrix = rng.normal(size=(300, 8)).astype("float32")
+    q = rng.normal(size=(80, 8)).astype("float32")
+    binds = [{"qid": f"q{i}", "qvec": i, "pool": 60} for i in range(80)]
+
+    class Exact:
+        asked = 0
+
+        def vector_top(self, qv, k):
+            self.asked += 1
+            return data.cosine_top(qv, matrix, ids, k)
+
+    class Approx(Exact):
+        VECTOR_TARGET = 0.95
+
+    e, a = Exact(), Approx()
+    assert tc.check_vectors(e, binds, q, ids, matrix, 10) == (True, "") and e.asked == 10
+    assert tc.check_vectors(a, binds, q, ids, matrix, 10) == (True, "") and a.asked == 50 and a.sample_recall == 1.0
+    # one pass in blocks gives the answers of one query at a time
+    assert data.cosine_tops(q[:7], matrix, ids, 60, rows_per_block=37) == [
+        data.cosine_top(v, matrix, ids, 60) for v in q[:7]
+    ]
 
 
 def test_a_bulk_load_cell_opens_no_store_and_a_query_cell_opens_the_loaded_one(tmp_path):
@@ -2374,6 +2463,7 @@ def test_a_store_without_vectors_is_not_run_and_a_calibrated_breadth_is_restored
     with pytest.raises(data.VectorsMissing):
         e.adopt_vectors(ids, m, str(tmp_path))
     e.breadth, e.vector_recall, e.vector_outcome, e.vector_tried = 24, 0.96, "reached", [(10, 0.5), (24, 0.96)]
+    e.vector_recall_depth = 60
     e.save_vector_state(str(tmp_path), 12.5)
     f = E(cpus="0", mem_gb=1, config="aligned", dataset="nq")
     f.adopt_vectors(ids, m, str(tmp_path))

@@ -124,7 +124,7 @@ LANES = {
             "redis==8.2.1",
         ],
     },
-    # the data is the stand-in of cross_model_data.py (the Caselaw and CourtListener join is not built; the data root says `standin` and no row of a figure comes from it)
+    # the data is the stand-in of cross_model_data.py (the real Caselaw and CourtListener join is built by the kit cross-model-small-data, not here; the data root says `standin` and no row of a figure comes from it)
     "cross_model": {
         "dir": "cross_model_lane",
         "cli": "cross_model_cli.py",

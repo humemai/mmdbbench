@@ -8,8 +8,8 @@
 #   envs            build and name the two Python environments: the driver one (arcadedb-jvm) and the native one (arcadedb); asserts the engine behind each (`__backend__`)
 #   smoke           every lane's own `smoke` (document kv ts text graph) or adapter CI job (table lifecycle vector) at the smallest scale for every engine of the roster; smoke_check.py asserts scored rows > 0 for EVERY engine (the native embedded arms in the native environment)
 #   dry-run         after the lanes' `plan`: every cell with its estimated hours and memory (dry_run.py), totals at 1 and 2 cells at a time; nothing starts
-#   <lane>-data     table document kv lifecycle ts text graph: the lane's own inputs, check, load, qualify (its run_ab.sh) for the engines of the roster that run in the driver environment
-#   native-data     load and qualify of the embedded native ArcadeDB arms in the native environment (table document ts text graph; kv's arm `arcadedb` through the kv wrapper)
+#   <lane>-data     table document kv lifecycle ts text graph cross_model (label `cross_model-data`; its data root is made first by the kit cross-model-small-data-20261222): the lane's own inputs, check, load, qualify (its run_ab.sh) for the engines of the roster that run in the driver environment
+#   native-data     load and qualify of the embedded native ArcadeDB arms in the native environment (table document ts text graph cross_model; kv's arm `arcadedb` through the kv wrapper)
 #   vector-plan     the vector lane's schedule.json and a check that its data files are there
 #   calib-reuse     run each lane's `plan`, then copy the finished peaks of the stopped run for the engines whose pins did not move (calib_reuse.py)
 #   mixed-calibrate each lane's `plan` (peak fallback, first calibration cap), then `mixed_pass.py calibrate`: the cells without a peak, once each, never as data
@@ -66,6 +66,8 @@ lane_def() {
         ARGS="--data-root $TS_DATA --work $TS_WORK $m --profile $PROFILE --backends $TS_BACKENDS $(STUDYQ)" ;;
     text) CLI=$E/text_search_lane/text_search_cli.py; WORKF=$TX_WORK; BACKS=$TX_BACKENDS
         ARGS="--data-root $TX_DATA --work $TX_WORK $m --profile $PROFILE --backends $TX_BACKENDS --datasets $TX_DATASETS --configs $TX_CONFIGS $(STUDYQ)" ;;
+    cross_model) CLI=$E/cross_model_lane/cross_model_cli.py; WORKF=$CM_WORK; BACKS=$CM_BACKENDS
+        ARGS="--data-root $CM_DATA --work $CM_WORK $m --backends $CM_BACKENDS $(STUDYQ)" ;;  # the lane has no --profile: the data root says `small`
     graph) CLI=$E/graph_lanes/graph_cli.py; WORKF=$GL_WORK; BACKS=$GL_BACKENDS
         ARGS="--data-root $GL_DATA --work $GL_WORK $m --profile $PROFILE --backends $GL_BACKENDS $(STUDYQ)" ;;
     *) echo "no lane '$1'" >&2; return 2 ;;
@@ -163,7 +165,7 @@ run() {
         [ -n "${SMOKE_ONLY:-}" ] || rm -rf "$S"; mkdir -p "$S" # SMOKE_ONLY="text graph table": rerun only those lanes and keep the others' rows (a resume after a failed lane)
         want() { [ -z "${SMOKE_ONLY:-}" ] || case " $SMOKE_ONLY " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
         local c0=(--cpus "${SMOKE_CPUS:-0-1}" --mem-gb 2) c
-        for l in document kv ts text graph; do
+        for l in document kv ts text graph cross_model; do
             c=("${c0[@]}"); [ "$l" = text ] || c+=(--profile micro) # the text lane's `smoke` has no --profile
             lane_def "$l"; nn="$(non_native "$BACKS" "$l")"
             nat=""; for b in ${BACKS//,/ }; do case ",$(native_names "$l")," in *",$b,"*) nat="${nat:+$nat,}$b" ;; esac; done
@@ -199,7 +201,7 @@ run() {
         for l in table document kv; do [ -e "$WORK_ROOT/old/$l-rows.jsonl" ] && oldargs+=(--old "$l=$WORK_ROOT/old/$l-rows.jsonl"); done
         uv run --no-project --with numpy python -I "$HERE/dry_run.py" "$(EXP)" "$R/cells.tsv" "$(IFS=,; echo "${pairs[*]}")" "${oldargs[@]}" "${vec[@]}"
         ;;
-    table-data | document-data | kv-data | lifecycle-data | ts-data | text-data | graph-data)
+    table-data | document-data | kv-data | lifecycle-data | ts-data | text-data | graph-data | cross_model-data)
         pinned_harness || return $?
         [ "$(free_gb)" -ge 30 ] || { echo "disk: $(free_gb) GB free"; return 4; }
         local l="${OUT%-data}" ph E; E="$(EXP)"
@@ -222,6 +224,11 @@ run() {
         text) mkdir -p "$TX_WORK" "$TX_DATA"; [ -e "$TX_DATA/nq" ] || ln -s "$TX_BEIR_NQ" "$TX_DATA/nq"; local T="$(non_native "$TX_BACKENDS" text)"
             local X=(env TX_DATA="$TX_DATA" TX_WORK="$TX_WORK" TX_RUN="$RUN" TX_PROFILE="$PROFILE" TX_MEM_GB="$MEM_GB_TEXT" TX_BACKENDS="$TX_BACKENDS" TX_REAL="$T" TX_DATASETS="$TX_DATASETS" TX_CONFIGS="$TX_CONFIGS" TX_ADOPT=nq)
             for ph in inputs check load qualify; do "${X[@]}" OUT="$ph" bash "$E/text_search_lane/run_ab.sh" || return 1; done ;;
+        cross_model) mkdir -p "$CM_WORK"; local CB="$(non_native "$CM_BACKENDS" cross_model)"
+            [ -e "$CM_DATA/inputs.json" ] || { echo "no cross-model data root $CM_DATA: run the kit cross-model-small-data-20261222 (build, check) first"; return 4; }
+            grep -q '"profile": "small"' "$CM_DATA/inputs.json" || { echo "$CM_DATA is not the small set (inputs.json does not say profile small): a stand-in root is never data of the pass"; return 4; }
+            local X=(env CM_DATA="$CM_DATA" CM_WORK="$CM_WORK" CM_RUN="$RUN" CM_MEM_GB="$MEM_GB_CM_UNTIMED" HUMEM_HOST_CPUS="${cpus:-0-11}" CM_BACKENDS="$CM_BACKENDS" CM_REAL="$CB")
+            for ph in check load qualify; do "${X[@]}" OUT="$ph" bash "$E/cross_model_lane/run_ab.sh" || return 1; done ;;
         graph) mkdir -p "$GL_WORK"; build_envs || return $?
             [ -e "$GL_DATA/inputs.json" ] || { [ -d "$GL_SNB_DIR" ] || { echo "no LDBC SF1 tree $GL_SNB_DIR"; return 4; }; lane_def graph; "$JVM_PY" -I "$CLI" make-ldbc --data-root "$GL_DATA" --snb-dir "$GL_SNB_DIR" || return 1; }
             lane_def graph; local c=(--data-root "$GL_DATA" --work "$GL_WORK" --mem-gb "$MEM_GB_GRAPH_UNTIMED" --cpus "${cpus:-0}" --profile "$PROFILE") b
@@ -233,10 +240,10 @@ run() {
         pinned_harness || return $?
         build_envs || return $?
         local l b ph
-        for l in table document ts text graph; do
+        for l in table document ts text graph cross_model; do
             lane_def "$l"
-            local c=(--data-root "$(echo "$ARGS" | sed -n 's/.*--data-root \([^ ]*\).*/\1/p')" --work "$WORKF" --mem-gb "$MEM_GB_UNTIMED" --cpus "${cpus:-0}")
-            [ "$l" = table ] || c+=(--profile "$PROFILE")
+            local c=(--data-root "$(echo "$ARGS" | sed -n 's/.*--data-root \([^ ]*\).*/\1/p')" --work "$WORKF" --mem-gb "$([ "$l" = cross_model ] && echo "$MEM_GB_CM_UNTIMED" || echo "$MEM_GB_UNTIMED")" --cpus "${cpus:-0}")
+            case "$l" in table | cross_model) ;; *) c+=(--profile "$PROFILE") ;; esac
             for b in arcadedb_embedded_native; do
                 echo "== native $l $b"
                 lane_cli_native "$l" load "${c[@]}" --backend "$b" || return 1

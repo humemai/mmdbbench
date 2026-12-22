@@ -85,7 +85,15 @@ def welch_ci(a, b, conf):
     return d, d - half, d + half
 
 
+SPEED_METRICS = ("p50_ms", "qps")
+RECALL_FLOOR = 0.95  # a run whose measured recall is under this gives no speed, whatever breadth it ran at (#881)
+
+
 def metric_value(row, name):
+    if name in SPEED_METRICS and (
+        row.get("outcome") == "not reached" or (row.get("recall10") is not None and row["recall10"] < RECALL_FLOOR)
+    ):
+        return None  # a speed at a recall under 0.95 is not a speed: the run is kept, its load time is not enough for a figure
     if name == "load_s":
         if row.get("store_phase") == "measure":
             return None  # a store-mode row carries the build's times for the record; they were not measured in a timed claim (#866)
@@ -186,12 +194,11 @@ def run_valid(row, rec, foreign_busy_cores=0.0):
     """PREREG section 12, with the shared queue (#378). `rec` is the driver's record of this run; returns (valid, reason).
     How busy the workers were (`rec["busy_fraction"]`) is recorded, never a validity rule (#378)."""
     if rec is not None and rec.get("timeout"):
-        return False, "did not finish (run cap)"
+        return False, f"{sq.OVER_LIMIT_PREFIX} (the run outlived its supervisor)"
     if row.get("outcome") == "over cap":
-        return (
-            False,
-            "over cap",
-        )  # a step passed its cap (#866): the row is kept and reported, the run is not a figure; the cell breaks after 3 such runs
+        # a load, a whole cell or one query passed its limit (#866, #881): the row is kept and reported, the run is not a figure, and the cell is over its limit at its first such run
+        # (running it again only wastes hours; the reason starts with `sq.OVER_LIMIT_PREFIX`, which ends the cell in the queue at once)
+        return False, f"{sq.OVER_LIMIT_PREFIX} ({row.get('cap_scope') or 'query'}: {row.get('cap_s')} s)"
     if row.get("error") or row.get("outcome") in ("error", None):
         return False, "error"
     if row.get("cpus_ok") is False:

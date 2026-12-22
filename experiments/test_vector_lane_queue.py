@@ -340,17 +340,18 @@ def test_the_record_of_a_run_has_the_covariates_of_the_study(tmp_path):
     assert r["cores_used"] == r["cpus"] and r["timeout"] is False and r["outcome"] is None
 
 
-def test_a_run_over_the_cap_is_stopped_and_logged_as_did_not_finish(tmp_path):
+def test_a_run_over_the_limit_is_stopped_logged_as_over_the_limit_and_its_cell_is_not_run_again(tmp_path):
     q = jobs_of(["x/d1", "y/d2"])
     out, recs = run(tmp_path, q, lambda job: [sys.executable, "-c", "import time; time.sleep(30)"], cap_s=0.3)
-    # a run that hits the cap is invalid for its own reason, so each cell is tried 3 times and then broken
+    # a cell over its limit is over it at its first such run: repeating it only wastes hours (#881), so each of the two cells is run once and broken
+    assert len(recs) == 2 and sorted(r["cell"] for r in recs) == ["x/d1", "y/d2"]
     assert (
-        len(recs) >= 4
-        and all(r["timeout"] and r["outcome"] == "did not finish" for r in recs)
+        len(recs) >= 2
+        and all(r["timeout"] and r["outcome"] == "over the limit" for r in recs)
         and out["broken"]
         and set(out["broken"]) | set(out["stopped"]) == {"x/d1", "y/d2"}
     )
-    assert all(not r["valid"] and r["invalid_reason"].startswith("did not finish") for r in out["records"])
+    assert all(not r["valid"] and r["invalid_reason"].startswith("over the limit") for r in out["records"])
 
 
 def test_study_script_parses_and_names_every_phase():

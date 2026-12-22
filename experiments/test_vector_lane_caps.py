@@ -199,3 +199,172 @@ def test_cell_of_a_build_over_cap_writes_the_row_and_opens_nothing(toy, monkeypa
     assert cli.cmd_cell(ns) == 1
     row = json.loads(open(out).read())
     assert row["outcome"] == "over cap" and row["load_over_cap"] is True and row["cap_s"] == 1
+
+
+# ---------------------------------------------------------------- mmdbbench#881: the load and the whole cell have limits of their own, enforced from outside
+
+
+def cell_ns(toy, out):
+    tmp, b = toy
+    return types.SimpleNamespace(
+        arm="fake_file",
+        dataset="toy5",
+        rep=1,
+        mode="parallel",
+        data_root=str(tmp),
+        workdir=str(tmp / "w"),
+        cpus=None,
+        smoke_data=False,
+        smoke_base=b,
+        n_base=300,
+        n_queries=20,
+        mem_gib=1,
+        heap="1g",
+        calibrate=True,
+        oppoints=None,
+        calibrate_if_missing=False,
+        verify_sha=False,
+        store_root=None,
+        out=str(out),
+    )
+
+
+def test_a_hung_load_is_ended_from_outside_as_over_the_load_limit(toy, monkeypatch):
+    monkeypatch.setattr(limits, "load_cap_s", lambda spec: 0.3)
+    monkeypatch.setattr(FileEngine, "load", lambda self, base: time.sleep(60))
+    out = toy[0] / "rows.jsonl"
+    t0 = time.time()
+    assert cli.cmd_cell(cell_ns(toy, out)) == 1 and time.time() - t0 < 20
+    row = [json.loads(x) for x in open(out)][0]
+    assert row["outcome"] == "over cap" and row["cap_scope"] == "load" and row["cap_s"] == 0.3
+    assert "load with its index build passed its limit" in row["error"]
+    from vector_lane import verdict
+
+    ok, why = verdict.run_valid(row, None)
+    assert not ok and why.startswith("over the limit")  # the queue ends the cell at this first run
+
+
+def test_a_cell_over_its_whole_limit_is_ended_from_outside_apart_from_the_load(toy, monkeypatch):
+    monkeypatch.setattr(limits, "cell_limit_s", lambda spec: 0.6)
+    orig = FileEngine.search
+    monkeypatch.setattr(FileEngine, "search", lambda self, q, k: (time.sleep(0.2), orig(self, q, k))[1])
+    out = toy[0] / "rows.jsonl"
+    assert cli.cmd_cell(cell_ns(toy, out)) == 1
+    row = [json.loads(x) for x in open(out)][0]
+    assert row["outcome"] == "over cap" and row["cap_scope"] == "cell" and "the cell passed its limit" in row["error"]
+
+
+def test_a_load_under_its_limit_and_a_cell_under_its_limit_are_unchanged(toy, monkeypatch):
+    monkeypatch.setattr(limits, "load_cap_s", lambda spec: 600)
+    monkeypatch.setattr(limits, "cell_limit_s", lambda spec: 600)
+    out = toy[0] / "rows.jsonl"
+    assert cli.cmd_cell(cell_ns(toy, out)) == 0
+    assert [json.loads(x) for x in open(out)][0]["outcome"] in ("reached", "not reached")
+
+
+def test_the_queries_that_choose_the_effort_are_never_the_timed_ones():
+    cal, timed = cell.split_queries(5000)
+    assert (
+        len(cal) == 1000
+        and len(timed) == 4000
+        and not set(cal) & set(timed)
+        and sorted(cal + timed) == list(range(5000))
+    )
+    from vector_lane import scoring
+
+    assert scoring.CHOICE_TARGET == 0.955 and scoring.TARGET == 0.95
+
+
+def test_a_run_below_the_recall_of_0_95_gives_no_speed():
+    from vector_lane import verdict
+
+    ok = {"outcome": "reached", "recall10": 0.96, "p50_ms": 2.0, "qps": 100.0, "ingest_s": 1.0, "index_s": 1.0}
+    low = dict(ok, outcome="not reached", recall10=0.94)
+    assert verdict.run_index(ok) is not None
+    assert verdict.metric_value(low, "p50_ms") is None and verdict.metric_value(low, "qps") is None
+    assert verdict.run_index(low) is None and verdict.run_figure(low) is None
+    assert verdict.metric_value(low, "load_s") == 2.0  # the load is not a speed of the search
+
+
+def test_the_operating_point_file_is_written_under_a_lock_and_loses_no_cell(tmp_path):
+    import multiprocessing
+
+    path = str(tmp_path / "oppoints.json")
+
+    def save(i):
+        cell.save_oppoint(path, f"a/c{i}", {"outcome": "reached", "breadth": i, "recall": 0.96, "tried": []})
+
+    ps = [multiprocessing.get_context("fork").Process(target=save, args=(i,)) for i in range(12)]
+    [p.start() for p in ps]
+    [p.join() for p in ps]
+    assert sorted(cell.load_oppoints(path)) == sorted(f"a/c{i}" for i in range(12))
+
+
+def test_the_heap_of_arcadedb_is_75_percent_of_the_memory_in_both_forms():
+    from vector_lane import engines
+
+    assert engines.Config(8, "l2", 2, mem_gib=24).heap == "18g" and engines.Config(8, "l2", 2, mem_gib=1).heap == "1g"
+    assert engines.Config(8, "l2", 2, mem_gib=24, heap="4g").heap == "4g"
+    srv = engines.ArcadeServer(engines.Config(8, "l2", 2, mem_gib=24))
+    assert "-Xmx18g" in srv.java_opts()
+
+
+def test_the_arcadedb_server_loads_through_the_batch_endpoint_and_waits_longer_than_every_limit(monkeypatch):
+    import numpy as np
+    from vector_lane import engines
+
+    srv = engines.ArcadeServer(engines.Config(3, "l2", 2, mem_gib=2))
+    sql, posted = [], []
+    monkeypatch.setattr(srv, "_sql", lambda s, *a, **k: sql.append(s))
+    monkeypatch.setattr(srv, "_batch", lambda body: posted.append(body))
+    srv.load(np.arange(9, dtype="float32").reshape(3, 3))
+    assert posted and posted[0].count("\n") == 3 and '"@type": "vertex"' in posted[0] and "INSERT" not in "".join(sql)
+    wait = limits.client_wait_s()
+    assert wait > max(core.LOAD_CAP_S_BY_SIZE.values()) and wait > max(core.CELL_LIMIT_S_BY_SIZE.values())
+
+
+def test_arangodb_is_told_its_memory_and_fails_on_a_missing_or_untrained_index(monkeypatch):
+    from vector_lane import engines
+
+    a = engines.ArangoDB(engines.Config(3, "l2", 2, mem_gib=3, cpuset="0-1"))
+    a.nlists, a.n = 100, 10000
+
+    class Col:
+        def __init__(self, idx):
+            self.idx = idx
+
+        def add_index(self, spec):
+            pass
+
+        def indexes(self, with_hidden=False):
+            return self.idx
+
+    class Db:
+        def __init__(self, idx):
+            self.col = Col(idx)
+
+        def collection(self, name):
+            return self.col
+
+    a.cfg.dim = 3
+    for idx in ([{"type": "vector"}], [{"type": "vector", "training_state": "training"}], []):
+        a.db = Db(idx)
+        with pytest.raises(RuntimeError):  # a field that is missing is not "ready"
+            a.build_index()
+    a.db = Db([{"type": "vector", "training_state": "ready"}])
+    a.build_index()
+    assert a.extra["arangodb_nlists"] == a.nlists
+    a.port = 1
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        lambda *x, **k: types.SimpleNamespace(
+            read=lambda: json.dumps(
+                {"rocksdb.block-cache-size": 2**40, "rocksdb.total-write-buffer-size": 1, "cache.size": 1}
+            ).encode(),
+            __enter__=lambda s: s,
+            __exit__=lambda *z: None,
+        ),
+    )
+    monkeypatch.setattr(json, "load", lambda r: json.loads(r.read()))
+    with pytest.raises(RuntimeError, match="memory override did not take"):
+        a.check_memory_pools()

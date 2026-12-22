@@ -53,12 +53,25 @@ def load_oppoints(path):
 
 
 def save_oppoint(path, cell, point):
-    cur = load_oppoints(path)
-    cur[cell] = {k: point[k] for k in ("outcome", "breadth", "recall", "tried")}
-    tmp = path + ".new"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cur, f, indent=1)
-    os.replace(tmp, path)
+    """One shared file for every cell of a pass: the read, the change and the write are under a lock, so that two cells that choose their effort at the same time cannot lose one (#881)."""
+    import fcntl
+
+    with open(path + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        cur = load_oppoints(path)
+        cur[cell] = {k: point[k] for k in ("outcome", "breadth", "recall", "tried")}
+        tmp = path + ".new"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cur, f, indent=1)
+        os.replace(tmp, path)
+
+
+def split_queries(n):
+    """(calibration positions, timed positions): the queries that choose the search effort, and the others, which are timed and scored. Disjoint, so that no query that
+    chose the effort is also one that is measured at it (#881)."""
+    cal = [i for i in range(n) if i % scoring.CALIBRATION_EVERY == scoring.CALIBRATION_EVERY - 1]
+    cal_set = set(cal)
+    return cal, [i for i in range(n) if i not in cal_set]
 
 
 def base_row(arm, ds_id, rep, mode, extra):
@@ -137,7 +150,7 @@ def build_cell(
     workdir,
     cpus,
     mem_gib=24,
-    heap="16g",
+    heap=None,
     smoke_base=None,
     smoke_query=None,
     n_base=None,
@@ -213,7 +226,7 @@ def build_cell(
         "built_at": time.time(),
         "smoke": bool(smoke_base or n_base),
         "mem_gib": mem_gib,
-        "heap": heap,
+        "heap": engine.cfg.heap,
         **fields,
     }
     store.write_meta(sdir, meta)
@@ -229,7 +242,7 @@ def run_cell(
     workdir,
     cpus,
     mem_gib=24,
-    heap="16g",
+    heap=None,
     calibrate=False,
     oppoints_path=None,
     calibrate_if_missing=False,
@@ -277,6 +290,18 @@ def run_cell(
                 "seed": SEED,
             }
             ds = dataclasses.replace(ds, queries=ds.queries[idx], gt_ids=ds.gt_ids[idx], gt_scores=ds.gt_scores[idx])
+        cal_ds = None
+        if eng_cls.breadth_kind is not None and len(ds.queries) >= scoring.CALIBRATION_EVERY:
+            cal_idx, time_idx = split_queries(
+                len(ds.queries)
+            )  # an approximate arm chooses its effort on queries that are never timed
+            cal_ds = dataclasses.replace(
+                ds, queries=ds.queries[cal_idx], gt_ids=ds.gt_ids[cal_idx], gt_scores=ds.gt_scores[cal_idx]
+            )
+            ds = dataclasses.replace(
+                ds, queries=ds.queries[time_idx], gt_ids=ds.gt_ids[time_idx], gt_scores=ds.gt_scores[time_idx]
+            )
+            row["n_calibration_queries"] = len(cal_idx)
         row.update({"n": ds.n_base, "n_queries": len(ds.queries), "gt_source": ds.gt_source, "files": ds.files})
         cfg = Config(
             spec.dim,
@@ -295,8 +320,17 @@ def run_cell(
             row["store_phase"] = "single"  # load and build inside this claim
             engine = eng_cls(cfg)
             engine.open()
+            # the load with its index build has its own limit (3,600 s at the small size), enforced from outside the process like the limit of one query; the whole cell has
+            # another, armed by `cmd_cell` (#881). The row so far is published first, so that a run ended in the load is a row, not a gap.
+            row["cap_phase"] = "load"
+            limits.core.publish_cap_row(row)
+            load_cap = limits.load_cap_s(spec)
+            if load_cap:
+                limits.core.arm_cap(load_cap)
             engine.load(ds.base)
             engine.build_index()
+            limits.core.exit_if_late()  # a load that came back after its limit but before the driver acted is over it as well
+            limits.core.disarm_cap()
             row.update({"ingest_s": engine.ingest_s, "index_s": engine.index_s})
             # T6: the build and the settle step are done; stop the engine, drop its own files from the page cache, start it again on the same store and
             # wait until it answers with the same rows. The queries start from there. The restart and the drop are outside every timed window.
@@ -353,19 +387,21 @@ def run_cell(
             engine, spec.engine_metric
         )  # the index answers with the distance the dataset asks for
         row.update({"breadth_kind": engine.breadth_kind, "breadth_note": engine.breadth_note or None})
+        row["cap_phase"] = "query"
         limits.core.publish_cap_row(
             row
         )  # the row so far: the supervisor completes it as `over cap` if a query has to be ended from outside (#866)
         if engine.breadth_kind is None:
             point = {"outcome": "reached", "breadth": None, "recall": None, "tried": []}
         elif calibrate or (calibrate_if_missing and not load_oppoints(oppoints_path).get(cell)):
+            cal = cal_ds or ds  # a dataset with too few queries to hold some back chooses on the timed ones
 
             def measure(b):
                 engine.set_breadth(b)
-                ids, _ = run_search_pass(engine, ds.queries)
-                return scoring.recall_by_score(spec.score_metric, ds.base, ds.queries, ids, ds.gt_scores, spec.tol)[0]
+                ids, _ = run_search_pass(engine, cal.queries)
+                return scoring.recall_by_score(spec.score_metric, ds.base, cal.queries, ids, cal.gt_scores, spec.tol)[0]
 
-            point = scoring.select_operating_point(measure)
+            point = scoring.select_operating_point(measure, target=scoring.CHOICE_TARGET)
             if oppoints_path:
                 save_oppoint(oppoints_path, cell, point)
             row["calibrated"] = True
@@ -377,6 +413,8 @@ def run_cell(
                 )
             point = known
         row["operating_breadth"] = point["breadth"]
+        row["calibration_target"] = scoring.CHOICE_TARGET if engine.breadth_kind is not None else None
+        row["calibration_recall10"] = point["recall"]
         row["calibration_tried"] = point["tried"] or None
         if engine.breadth_kind is not None:
             engine.set_breadth(point["breadth"])

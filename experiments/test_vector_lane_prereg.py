@@ -105,5 +105,9 @@ def test_section_12_registers_the_whole_host_parallel_study_and_the_code_agrees(
         "300 seeded shuffles",
     ):
         assert needle in TEXT, needle
-    assert (schedule.RUN_CAP_S, schedule.NEEDED, schedule.CONTROL_CELL) == (7200, 3, "sqlite_vec1/sift1m")
+    assert (schedule.RUN_CAP_S, schedule.NEEDED, schedule.CONTROL_CELL) == (
+        3730,
+        3,
+        "sqlite_vec1/sift1m",
+    )  # the whole-cell limit plus the supervisor's grace and stop wait (#881)
     assert "with no default in the code" in TEXT

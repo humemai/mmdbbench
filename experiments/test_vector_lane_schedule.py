@@ -17,7 +17,7 @@ def test_schedule_has_the_control_and_the_registered_counts(n):
         s["needed"] == 3
         and s["needed_spread"] == 5
         and s["spread_limit"] == 0.05
-        and s["run_cap_s"] == 7200
+        and s["run_cap_s"] == 3730
         and "solo" not in s
         and "anchors" not in s
         and "pairs" not in s

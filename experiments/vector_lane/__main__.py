@@ -159,16 +159,29 @@ def _record_killed(a, slot, slot_path):
     """The run was ended from outside because a query passed the cap: its row is the one the run had published before its passes, with the over-cap fields."""
     core = limits.core
     hit = slot.overdue_entry(core.CAP_GRACE_S)
-    cap = hit[1] if hit else core.CAP_S
+    late = os.path.exists(
+        slot_path + ".late"
+    )  # a step that came back after its deadline, inside the grace: the entry is disarmed already
     try:
         row = json.load(open(slot_path + ".partial"))
     except (OSError, ValueError):
         row = cellmod.base_row(a.arm, a.dataset, a.rep, a.mode, {})
+    if hit and hit[0] == core.CELL_SLOT:
+        scope, cap = "cell", hit[1]
+        why = f"the cell passed its limit of {cap:g} s; the run was stopped from outside"
+    elif row.get("cap_phase") == "load" and (hit is None or hit[1] != core.CAP_S or late):
+        scope = "load"
+        cap = hit[1] if hit else limits.load_cap_s(datasets.SPECS[a.dataset])
+        why = f"the load with its index build passed its limit of {cap:g} s; the run was stopped from outside"
+    else:
+        scope, cap = "query", hit[1] if hit else core.CAP_S
+        why = f"one query passed the cap of {cap:g} s; the run was stopped from outside"
     row.update(
         {
             "outcome": "over cap",
             "cap_s": cap,
-            "error": f"one query passed the cap of {cap:g} s; the run was stopped from outside",
+            "cap_scope": scope,
+            "error": why,
             "cap_enforced_by": "driver",
         }
     )
@@ -187,26 +200,41 @@ def _cell_once(a):
     ):  # the stand-in files hold SMOKE_ROWS vectors and SMOKE_QUERIES queries: an explicit count still overrides
         n_base = n_base or SMOKE_ROWS
         n_queries = n_queries or SMOKE_QUERIES
-    row = cellmod.run_cell(
-        a.arm,
-        a.dataset,
-        a.rep,
-        a.mode,
-        a.data_root,
-        a.workdir,
-        cpus,
-        mem_gib=a.mem_gib,
-        heap=a.heap,
-        calibrate=a.calibrate,
-        oppoints_path=a.oppoints,
-        calibrate_if_missing=a.calibrate_if_missing,
-        smoke_base=smoke_base,
-        smoke_query=smoke_query,
-        n_base=n_base,
-        n_queries=n_queries,
-        verify_sha=a.verify_sha,
-        store_root=a.store_root,
-    )
+    spec = datasets.SPECS[a.dataset]
+    # the limit of the whole cell, counted from the start of the cell's process (the engine's opening included), enforced from outside it (#881)
+    with limits.core.cell_limit(limits.cell_limit_s(spec)) as guard:
+        row = cellmod.run_cell(
+            a.arm,
+            a.dataset,
+            a.rep,
+            a.mode,
+            a.data_root,
+            a.workdir,
+            cpus,
+            mem_gib=a.mem_gib,
+            heap=a.heap,
+            calibrate=a.calibrate,
+            oppoints_path=a.oppoints,
+            calibrate_if_missing=a.calibrate_if_missing,
+            smoke_base=smoke_base,
+            smoke_query=smoke_query,
+            n_base=n_base,
+            n_queries=n_queries,
+            verify_sha=a.verify_sha,
+            store_root=a.store_root,
+        )
+        if (
+            guard.passed()
+        ):  # back after the deadline but inside the grace period: over its limit as well, and not a figure
+            row.update(
+                {
+                    "outcome": "over cap",
+                    "cap_s": limits.cell_limit_s(spec),
+                    "cap_scope": "cell",
+                    "error": f"the cell passed its limit of {limits.cell_limit_s(spec):g} s",
+                    "cap_enforced_by": "cell",
+                }
+            )
     if a.out and os.environ.get("VECLANE_ROLE", "data") == "data":
         cellmod.append_row(a.out, row)
     print(
@@ -241,8 +269,9 @@ def common_cell_args(a, out_dir):
         a.workdir,
         "--mem-gib",
         str(a.mem_gib),
-        "--heap",
-        a.heap,
+        *(
+            ["--heap", a.heap] if a.heap else []
+        ),  # unset: 75 percent of the cell's memory, in both forms of every JVM engine (#881)
         "--oppoints",
         os.path.join(out_dir, "oppoints.json"),
         "--out",
@@ -327,8 +356,7 @@ def cmd_build(a):
             a.workdir,
             "--mem-gib",
             str(a.mem_gib),
-            "--heap",
-            a.heap,
+            *(["--heap", a.heap] if a.heap else []),
         ]
         name = limits.load_name(arm, ds)
         if limits.over_cap_error(
@@ -651,6 +679,14 @@ def cmd_verdict(a):
         fig["attempts"] = attempts.get(cid, 0) + dnf.get(cid, 0)
         fig["did_not_finish"] = dnf.get(cid, 0)
         fig["outcomes"] = sorted({r.get("outcome") for r in runs})
+        recalls = [r["recall10"] for r in runs if r.get("recall10") is not None]
+        fig[
+            "recall10"
+        ] = {  # the page prints the recall next to every speed: the lowest and the mean of the runs the figure is read from
+            "min": min(recalls) if recalls else None,
+            "mean": sum(recalls) / len(recalls) if recalls else None,
+            "runs_with_a_speed": sum(1 for r in runs if verdict.run_index(r) is not None),
+        }
         cells[cid] = fig
     rpath = getattr(a, "result", None) or os.path.join(a.out_dir, "result.json")
     pass_result = json.load(open(rpath, encoding="utf-8")) if os.path.exists(rpath) else {}
@@ -816,7 +852,11 @@ def parser():
         s.add_argument("--data-root", required=True)
         s.add_argument("--workdir", default=bench_common.workdir_path("vector_lane"))
         s.add_argument("--mem-gib", type=int, default=24)
-        s.add_argument("--heap", default="16g")
+        s.add_argument(
+            "--heap",
+            default=None,
+            help="the JVM heap of an in-process ArcadeDB; default 75 percent of --mem-gib, the share of the server form too",
+        )
 
     s = sub.add_parser("cell")
     cellopts(s)

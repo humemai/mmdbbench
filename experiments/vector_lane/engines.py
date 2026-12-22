@@ -28,7 +28,7 @@ from hostjob import JOB_LABEL, cores_of  # noqa: E402  the label of a host job's
 import arcadedb_build  # noqa: E402
 import bounded_class as bc  # noqa: E402
 import pagecache  # noqa: E402  the drop of an engine's own files between the build and the queries (T6)
-from . import containers  # noqa: E402
+from . import containers, limits  # noqa: E402
 from .schedule import RUN_CAP_S  # noqa: E402
 
 PG_IMAGE = "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40"  # 0.8.7-pg19
@@ -45,6 +45,15 @@ class CannotExpress(Exception):
     pass
 
 
+HEAP_SHARE = 0.75
+
+
+def heap_share(mem_gib):
+    """The JVM heap of ArcadeDB, embedded or served: 75 percent of the cell's memory, rounded down to whole GiB, at least 1 (#881). One rule, so that the build and search caches,
+    which are shares of the heap, are the same in both forms."""
+    return f"{max(1, int(mem_gib * HEAP_SHARE))}g"
+
+
 class Config:
     def __init__(
         self,
@@ -54,7 +63,7 @@ class Config:
         mem_gib=24,
         cpuset=None,
         workdir=bench_common.workdir_path("vector_lane"),
-        heap="16g",
+        heap=None,
         run_id=None,
         durability=bc.DEFAULT_CLASS,
         path=None,
@@ -64,7 +73,10 @@ class Config:
         self.durability = bc.check_class(durability)
         self.path = path  # the file or directory of an in-process engine's store; None: a fresh name under `workdir` (a monolithic run)
         self.dim, self.metric, self.n_cpus, self.mem_gib = dim, metric, n_cpus, mem_gib
-        self.cpuset, self.workdir, self.heap = cpuset, workdir, heap
+        self.cpuset, self.workdir = cpuset, workdir
+        self.heap = (
+            heap or heap_share(mem_gib)
+        )  # 75 percent of the memory, in both forms of ArcadeDB (the text and table lanes' share), unless a caller names a heap
         self.run_id = run_id or uuid.uuid4().hex[:8]
 
     def container_memory(self):
@@ -179,12 +191,29 @@ class Engine:
         out["durability_flag"] = bc.flag_of(self.DESIGN_ROW)
         return out
 
+    @staticmethod
+    def facts(threads, segments, search, quantization, contains, **more):
+        """What the page has to say about an index, from the arm and the settings of the run, never tuned (#881): the threads that build it, the number of segments (graphs, lists or
+        tables), whether the search is exact or approximate, the quantization, and what `index_s` contains (so that an arm that indexes during its load is not compared on `index_s` alone)."""
+        return {
+            "index_build_threads": threads,
+            "index_segments": segments,
+            "index_search": search,
+            "index_quantization": quantization,
+            "index_s_contains": contains,
+            **more,
+        }
+
+    def index_facts(self):
+        return {}
+
     def row_fields(self):
         return {
             "engine_version": self.version,
             "engine_backend": self.engine_backend,
             "container_image": self.container_image,
             **self.durability_fields(),
+            **self.index_facts(),
             **self.extra,
         }
 
@@ -276,6 +305,18 @@ class ArcadeDB(Engine):
         )
         self.index_s = time.perf_counter() - t0
 
+    def index_facts(self):
+        return self.facts(
+            f"{max(1, self.cfg.n_cpus - 1)} (the build pool is the cores of the cell minus one)",
+            "1 (one graph)",
+            "approximate (a graph index at the engine's default links and beam, set by no argument of the lane)",
+            "none",
+            "the `CREATE INDEX ... LSM_VECTOR` build after the load; the load is `ingest_s`",
+            build_vector_distance="scalar (the native build has no Vector API)"
+            if self.engine_backend == "native"
+            else "the JIT's SIMD",
+        )
+
     def set_breadth(self, value):
         self.ef = int(value)
 
@@ -344,6 +385,15 @@ class SqliteBase(Engine):
     def row_count(self):
         return int(self.cx.execute("SELECT count(*) FROM v").fetchone()[0])
 
+    def index_facts(self):
+        return self.facts(
+            "1",
+            "1 (one flat table)",
+            "exact scan",
+            "none",
+            "filling the `vec1` table from the table of vectors, then its `rebuild` of the flat index; the load into the table is `ingest_s`",
+        )
+
     def close(self):
         """Checkpoint the WAL into the database file and refuse to go on unless it all landed: a clean `close()` can return when the final checkpoint failed, and a
         store copied as the database file alone would then miss rows. The checkpoint runs after the last timed query, so no measured quantity includes it."""
@@ -399,20 +449,25 @@ class SqliteVec1(SqliteBase):
         self.verify_durability()
 
     def load(self, base):
-        self.cx.execute(
-            "CREATE VIRTUAL TABLE v USING vec1(vector)"
-        )  # no index yet: the default mode, one vector per row
+        # the same things as HumemDB stores (#881): a plain table of packed float32 BLOBs, and after it the `vec1` index table made from it; the load and the size of the two arms
+        # are then the same work, and the difference between them is HumemDB's own overhead, not a different layout
+        self.cx.execute("CREATE TABLE vec (id INTEGER PRIMARY KEY, embedding BLOB)")
         t0 = time.perf_counter()
         for s, block in chunks(base):
             with self.cx:  # one transaction per chunk
                 self.cx.executemany(
-                    "INSERT INTO v (rowid, vector) VALUES (?, ?)",
+                    "INSERT INTO vec (id, embedding) VALUES (?, ?)",
                     [(s + j, block[j].tobytes()) for j in range(len(block))],
                 )
         self.ingest_s = time.perf_counter() - t0
 
     def build_index(self):
         t0 = time.perf_counter()
+        self.cx.execute(
+            "CREATE VIRTUAL TABLE v USING vec1(vector)"
+        )  # the default mode, one vector per row, filled from the table above
+        with self.cx:
+            self.cx.execute("INSERT INTO v (rowid, vector) SELECT id, embedding FROM vec")
         arg = '{index: "flat", distance: "%s"}' % self.DISTANCE[self.cfg.metric]
         self.cx.execute("INSERT INTO v(cmd, arg) VALUES('rebuild', ?)", (arg,))
         self.index_s = time.perf_counter() - t0
@@ -582,6 +637,21 @@ class SurrealDB(Engine):
         self.extra["surrealdb_index_definition"] = str(
             (info.get("indexes") or {}).get("ix")
         )  # the defaults as the engine reports them
+
+    FORM = "embedded"
+    CORE_VERSION = "4.0.0"
+
+    def index_facts(self):
+        return self.facts(
+            "engine default (set by no argument of the lane)",
+            "1 (one graph: M 12, layer 0 24, EFC 150)",
+            "approximate (HNSW)",
+            "none (F32 vectors)",
+            "the wait until the HNSW index has caught up with the load: the index is defined before the load and fills during it, so only `ingest_s` + `index_s` compares with other arms",
+            surrealdb_form=self.FORM,
+            surrealdb_core_version=self.CORE_VERSION,
+            surrealdb_hnsw_vector_cache="a fixed 256 MiB before 4.1.0, one eighth of the memory from 4.1.0 (https://surrealdb.com/docs/surrealdb/cli/env); not tuned here",
+        )
 
     def set_breadth(self, value):
         self.ef = int(value)
@@ -834,6 +904,22 @@ class PgVector(ServedEngine):
             c.execute(f"CREATE INDEX ON t USING hnsw (embedding {ops})")
         self.index_s = time.perf_counter() - t0
 
+    def index_facts(self):
+        workers = None
+        try:
+            with self.cx.cursor() as c:
+                c.execute("SHOW max_parallel_maintenance_workers")
+                workers = c.fetchone()[0]
+        except Exception:  # noqa: BLE001  the facts are for the page
+            pass
+        return self.facts(
+            f"{workers} parallel maintenance workers besides the leader (the server's setting, read back)",
+            "1 (one graph: m 16, ef_construction 64, the extension's defaults)",
+            "approximate (HNSW)",
+            "none",
+            "the `CREATE INDEX ... USING hnsw` after the load; the load is `ingest_s`",
+        )
+
     def set_breadth(self, value):
         with self.cx.cursor() as c:
             c.execute(f"SET hnsw.ef_search = {int(value)}")
@@ -883,8 +969,8 @@ def wait_until(fn, what, seconds=120):
 
 class ArcadeServer(ServedEngine):
     """ArcadeDB as a server (humemai/mmdbbench#788): the image of the build (`arcadedb_build.image`: the JVM image, or the `-native` one) in a container, the index and the SQL of the embedded arms
-    (`CREATE INDEX ... LSM_VECTOR`, index defaults; `vectorNeighbors`), over HTTP (`/api/v1/command` and `/api/v1/query`, named parameters). The load is `sqlscript` of `INSERT INTO Article CONTENT`
-    statements in a transaction per request. `txWalFlush` is `-Darcadedb.txWalFlush` in `JAVA_OPTS` (JVM image) or an argument of the executable (native image) and is read back from `schema:database`.
+    (`CREATE INDEX ... LSM_VECTOR`, index defaults; `vectorNeighbors`), over HTTP (`/api/v1/command` and `/api/v1/query`, named parameters). The load is the documented bulk path, `POST /api/v1/batch/<db>`
+    (JSONL vertices, `wal=true`), 2,000 vectors per request. `txWalFlush` is `-Darcadedb.txWalFlush` in `JAVA_OPTS` (JVM image) or an argument of the executable (native image) and is read back from `schema:database`.
     The store is not copied (`COPY_KIND` None): the cell builds and measures in one claim, like the other served arms."""
 
     arm = "arcadedb_server"
@@ -897,17 +983,20 @@ class ArcadeServer(ServedEngine):
     DESIGN_ROW = "arcadedb"
     TX_WAL_FLUSH = ArcadeDB.TX_WAL_FLUSH
     USER, PASSWORD, DB = "root", "vectorlane-local-only", "vectors"
-    HTTP_BATCH = 200
+    HTTP_BATCH = 2000  # vectors per request of the batch endpoint (about 20 MB of JSON at 768 dimensions, under the server's default body limit)
     DATA_DIR = arcadedb_build.DB_FOLDER
 
     def java_opts(self):
-        heap = max(1, int(self.cfg.mem_gib * 0.75))
-        return f"-Xmx{heap}g -Darcadedb.server.rootPassword={self.PASSWORD} -Darcadedb.txWalFlush={self.TX_WAL_FLUSH[self.durability]}"
+        return f"-Xmx{self.cfg.heap} -Darcadedb.server.rootPassword={self.PASSWORD} -Darcadedb.txWalFlush={self.TX_WAL_FLUSH[self.durability]} {arcadedb_build.HTTP_BODY_MAX_OPT}"
 
-    def _http(self, path, body, method="POST", timeout=3600):
+    def _http(self, path, body, method="POST", timeout=None):
         import base64
         import json
         import urllib.request
+
+        timeout = (
+            limits.client_wait_s() if timeout is None else timeout
+        )  # longer than every limit that the driver enforces from outside: an over-long build is `over cap`, never `error: TimeoutError`
 
         req = urllib.request.Request(
             self.url + path,
@@ -921,6 +1010,29 @@ class ArcadeServer(ServedEngine):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             raw = r.read()
         return json.loads(raw) if raw.strip() else {}
+
+    def _batch(self, jsonl):
+        """One request of the batch endpoint: JSONL vertices, `wal=true`; the reply names the count created, which must be the count sent."""
+        import base64
+        import json
+        import urllib.request
+
+        req = urllib.request.Request(
+            f"{self.url}/api/v1/batch/{self.DB}?wal=true",
+            data=jsonl.encode(),
+            method="POST",
+            headers={
+                "Content-Type": "application/x-ndjson",
+                "Authorization": "Basic " + base64.b64encode(f"{self.USER}:{self.PASSWORD}".encode()).decode(),
+            },
+        )
+        with urllib.request.urlopen(req, timeout=limits.client_wait_s()) as r:
+            res = json.loads(r.read() or b"{}")
+        sent = jsonl.count("\n")
+        if res.get("verticesCreated") != sent:
+            raise RuntimeError(
+                f"arcadedb batch: sent {sent} vertices, the server created {res.get('verticesCreated')}: {res}"
+            )
 
     def _sql(self, sql, params=None, language="sql", query=False):
         body = {"language": language, "command": sql, "params": params or {}}
@@ -946,7 +1058,7 @@ class ArcadeServer(ServedEngine):
         self.version = f"arcadedb server {self._http('/api/v1/server?mode=basic', None, 'GET').get('version', '')}"[:60]
         self.extra["image_id"] = self.image_id()
         self.extra.update(ab.identity("server", self.ARCADEDB_BUILD, opts))
-        self.extra["heap"] = f"{max(1, int(self.cfg.mem_gib * 0.75))}g"
+        self.extra["heap"] = self.cfg.heap
         self.extra["heap_max_bytes_read_back"] = ab.heap_max_read_back(
             self._http("/api/v1/server?mode=default", None, "GET")
         )
@@ -972,17 +1084,15 @@ class ArcadeServer(ServedEngine):
         self._sql("CREATE PROPERTY Article.embedding ARRAY_OF_FLOATS")
         import json
 
+        # the documented bulk path of the server, `POST /api/v1/batch/<db>` (the `GraphBatch` loader, JSONL, the write-ahead log on), which the graph and cross-model lanes use too: a
+        # vertex per line with its vector as a JSON array, many per request (one SQL literal per float and 200 statements per request were the cost of the former path)
         t0 = time.perf_counter()
         for s, block in chunks(base, self.HTTP_BATCH):
-            script = (
-                "BEGIN;\n"
-                + "\n".join(
-                    f"INSERT INTO Article CONTENT {json.dumps({'vid': s + j, 'embedding': block[j].tolist()})};"
-                    for j in range(len(block))
-                )
-                + "\nCOMMIT;"
+            lines = "\n".join(
+                json.dumps({"@type": "vertex", "@class": "Article", "vid": s + j, "embedding": block[j].tolist()})
+                for j in range(len(block))
             )
-            self._sql(script, language="sqlscript")
+            self._batch(lines + "\n")
         self.ingest_s = time.perf_counter() - t0
 
     def build_index(self):
@@ -1002,6 +1112,15 @@ class ArcadeServer(ServedEngine):
             query=True,
         )
         return [int(r["vid"]) for r in rows]
+
+    def index_facts(self):
+        return self.facts(
+            f"{max(1, self.cfg.n_cpus - 1)} (the build pool is the cores of the cell minus one; the client shares the cores)",
+            "1 (one graph)",
+            "approximate (a graph index at the engine's default links and beam, set by no argument of the lane)",
+            "none",
+            "the `CREATE INDEX ... LSM_VECTOR` build after the load; the load is `ingest_s`",
+        )
 
     def row_fields(self):
         out = super().row_fields()
@@ -1084,6 +1203,28 @@ class Qdrant(ServedEngine):
             lambda: self._green(qm), "qdrant collection status green", seconds=RUN_CAP_S
         )  # no cap below the registered run cap; a direct `cell` run that never gets ready also ends there
         self.index_s = time.perf_counter() - t0
+
+    def index_facts(self):
+        facts = self.facts(
+            "engine default (set by no argument of the lane)",
+            "not read yet",
+            "approximate (HNSW, m and ef_construct at the engine's defaults)",
+            "none",
+            "the wait until the collection is green: the engine indexes during the load, so only `ingest_s` + `index_s` compares with other arms",
+        )
+        try:
+            info = self.cl.get_collection(self.COLLECTION)
+            oc, hc = info.config.optimizer_config, info.config.hnsw_config
+            facts["index_segments"] = (
+                f"{info.segments_count} (each segment has its own graph and is searched at `hnsw_ef`)"
+            )
+            facts["index_build_threads"] = (
+                f"max_indexing_threads {getattr(oc, 'max_indexing_threads', None)}, max_optimization_threads {getattr(oc, 'max_optimization_threads', None)} (0 = the engine decides)"
+            )
+            facts["qdrant_hnsw_config"] = hc.model_dump() if hc else None
+        except Exception as e:  # noqa: BLE001  the facts are for the page: a failed read is said on the row, never a failed run
+            facts["index_segments"] = f"not read: {type(e).__name__}"
+        return facts
 
     STALL_S = 60  # a status that does not change, with no optimizer running, for this long is an error and not a wait until the run cap
     SETTLE_ROUNDS = 3
@@ -1222,6 +1363,8 @@ class SurrealDBServer(SurrealDB, ServedEngine):
     (`Sync mode:`). The memory cap and the cpuset are the cell's. A served store is not copied: its cells build and measure in one claim."""
 
     arm = "surrealdb_server"
+    FORM = "server"
+    CORE_VERSION = "4.1.0"  # the image's version: not the embedded core's 4.0.0, so embedded against server is also a version comparison (#881)
     container_image = SURREAL_IMAGE
     DESIGN_ROW = "surrealdb_served"
     COPY_KIND = None
@@ -1360,7 +1503,17 @@ class ArangoDB(ServedEngine):
             self.cfg,
             ARANGO_IMAGE,
             [8529],
-            args=["-e", f"ARANGO_ROOT_PASSWORD={self.PASSWORD}", *self.volume_args()],
+            args=[
+                "-e",
+                f"ARANGO_ROOT_PASSWORD={self.PASSWORD}",
+                # the memory and the cores of the cell, told to the server as in every other lane (a container limit is not detected by the server: it sized a 9.1 GB block cache and 12.2 GB
+                # of write buffers inside a 3 GB container); read back below
+                "-e",
+                f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.cfg.mem_gib) * 1024**3}",
+                "-e",
+                f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={cores_of(self.cfg.cpuset) if self.cfg.cpuset else self.cfg.n_cpus}",
+                *self.volume_args(),
+            ],
             command=[
                 "arangod",
                 "--vector-index",
@@ -1378,6 +1531,32 @@ class ArangoDB(ServedEngine):
         self.db = self.cl.db(self.DB, username="root", password=self.PASSWORD)
         self.version = f"arangodb {sysdb.version()}"
         self.extra["image_id"] = self.image_id()
+        self.check_memory_pools()
+
+    MEMORY_KEYS = ("rocksdb.block-cache-size", "rocksdb.total-write-buffer-size", "cache.size")
+
+    def check_memory_pools(self):
+        """Read the server's own memory pools back from `/_admin/options` and fail the run when they sum to more than the cell's memory: that is what an override that did not take
+        looks like. The pools and the thread pools are on the row."""
+        import base64
+        import json
+        import urllib.request
+
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/_admin/options",
+            headers={"Authorization": "Basic " + base64.b64encode(f"root:{self.PASSWORD}".encode()).decode()},
+        )
+        opts = json.load(urllib.request.urlopen(req, timeout=30))
+        got = {
+            k: opts.get(k) for k in (*self.MEMORY_KEYS, "server.maximal-threads", "server.io-threads")
+        }  # the listing is flat, keyed by the full option name
+        pools = sum(int(got.get(k) or 0) for k in self.MEMORY_KEYS)
+        budget = int(self.cfg.mem_gib) * 1024**3
+        self.extra["arangodb_memory_pools_read_back"] = {**got, "sum": pools, "budget": budget}
+        if not pools or pools > budget:
+            raise RuntimeError(
+                f"arangodb memory pools read back as {got}: the sum {pools} is not inside the budget {budget} (the memory override did not take)"
+            )
 
     def row_count(self):
         return int(self.db.collection(self.COLLECTION).count())
@@ -1412,10 +1591,21 @@ class ArangoDB(ServedEngine):
             }
         )
         self.index_s = time.perf_counter() - t0
-        idx = [i for i in self.db.collection(self.COLLECTION).indexes() if i.get("type") == "vector"]
-        if not idx or idx[0].get("trainingState", "ready") != "ready":
-            raise RuntimeError(f"the vector index is not ready: {idx}")
+        idx = [i for i in self.db.collection(self.COLLECTION).indexes(with_hidden=True) if i.get("type") == "vector"]
+        # python-arango 8.3.8 renames the server's `trainingState` to `training_state`: read the renamed field, and fail when the field is missing (a default of "ready" always passed)
+        state = idx[0].get("training_state", idx[0].get("trainingState")) if idx else None
+        if state != "ready":
+            raise RuntimeError(f"the vector index is not trained (training state {state!r}): {idx}")
         self.extra["arangodb_nlists"] = self.nlists
+
+    def index_facts(self):
+        return self.facts(
+            "engine default (set by no argument of the lane)",
+            f"1 (no graph: an IVF index of {getattr(self, 'nlists', None)} lists, 4 x sqrt(n))",
+            "approximate (IVF, the search visits `nProbe` lists)",
+            "none (FAISS IVF flat)",
+            "training the IVF centroids and assigning the vectors, one call after the load; the load is `ingest_s`",
+        )
 
     def set_breadth(self, value):
         self.nprobe = min(int(value), self.nlists)

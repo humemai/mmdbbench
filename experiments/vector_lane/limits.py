@@ -9,6 +9,23 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import table_core as core  # noqa: E402
 
 
+def load_cap_s(spec):
+    """The limit of the load with its index build of a cell, in seconds (3,600 at the small size), or None."""
+    return core.load_cap_s(spec.id, spec.size)
+
+
+def cell_limit_s(spec):
+    """The limit of the whole cell, in seconds (3,600 at the small size), or None. It is apart from the load limit: a cell is over its limit when either passes (#881)."""
+    return core.cell_limit_s(spec.id, spec.size)
+
+
+def client_wait_s():
+    """How long a client waits for one reply of a served engine: longer than every limit enforced from outside at any size, plus the supervisor's grace, so that a long call is
+    ended by the driver as `over cap` and never turns into a client timeout that reads as an `error` (#881)."""
+    figures = [*core.LOAD_CAP_S_BY_SIZE.values(), *core.CELL_LIMIT_S_BY_SIZE.values(), core.CAP_S]
+    return max(f for f in figures if f) + 2 * core.CAP_GRACE_S
+
+
 class OverCap(Exception):
     """A step of a cell passed its cap: the row says `over cap` with the reason, and the run is not data. `cap_s` is the cap that was passed (a query's or a load's)."""
 

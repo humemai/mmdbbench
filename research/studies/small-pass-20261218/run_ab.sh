@@ -208,7 +208,7 @@ run() {
             for ph in check load qualify; do "${X[@]}" OUT="$ph" bash "$E/table_lanes/run_ab.sh" || return 1; done ;;
         document) mkdir -p "$DL_WORK" "$DL_DATA"; local D="$(non_native "$DL_BACKENDS" document)"
             local X=(env DL_KIT="$DL_KIT_SRC" DL_DATA="$DL_DATA" DL_WORK="$DL_WORK" DL_RUN="$RUN" DL_K="$DL_K" DL_PROFILE="$PROFILE" DL_MEM_GB="$MEM_GB_UNTIMED" DL_BACKENDS="$D" DL_REAL="$D")
-            [ -e "$DL_DATA/inputs.json" ] || "${X[@]}" OUT=inputs bash "$E/document_lanes/run_ab.sh" || return 1
+            grep -qE "\"works\": $DL_K(,|\$)" "$DL_DATA/inputs.json" 2> /dev/null || "${X[@]}" OUT=inputs bash "$E/document_lanes/run_ab.sh" || return 1
             for ph in check load qualify; do "${X[@]}" OUT="$ph" bash "$E/document_lanes/run_ab.sh" || return 1; done ;;
         kv) mkdir -p "$KV_WORK" "$KV_DATA"; local K="$(non_native "$KV_BACKENDS" kv)"
             local X=(env KV_DATA="$KV_DATA" KV_WORK="$KV_WORK" KV_RUN="$RUN" KV_PROFILE="$PROFILE" KV_MEM_GB="$MEM_GB_UNTIMED" KV_BACKENDS="$KV_BACKENDS" KV_REAL="$K" KV_ARCADE_PACKAGE="$KV_ARCADE_PACKAGE")

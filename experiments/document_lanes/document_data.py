@@ -93,13 +93,13 @@ def iter_docs(paths):
         yield d["id"], d, ln
 
 
-def write_manifest(root):
+def write_manifest(root, **facts):
     files = {}
     for part in ("load", "insert"):
         for p in files_of(root, part):
             rel = os.path.relpath(p, root)
             files[rel] = {"bytes": os.path.getsize(p), "sha256": sha256_file(p)}
-    man = {"dataset": "openalex-works", "files": files}
+    man = {"dataset": "openalex-works", "files": files, **facts}
     with open(os.path.join(root, "inputs.json"), "w") as fh:
         json.dump(man, fh, indent=1, sort_keys=True)
     return man

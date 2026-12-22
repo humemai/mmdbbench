@@ -299,7 +299,7 @@ def build_cell(
         "metric": spec.engine_metric,
         "logical_sha256": store.logical_sha256(ds.base, spec.engine_metric),
         "store_sha256": store.tree_sha256(path),
-        "disk_bytes": store_disk_bytes(engine, path),
+        "disk_bytes": memory_peak.store_disk_bytes(sdir),
         "copy_kind": eng_cls.COPY_KIND,
         "copy_note": eng_cls.COPY_NOTE,
         "ingest_s": engine.ingest_s,
@@ -313,13 +313,6 @@ def build_cell(
     }
     store.write_meta(sdir, meta)
     return meta
-
-
-def store_disk_bytes(engine, path):
-    """The one disk figure of a built store: allocated blocks after the clean close, for a file or folder, or for the volume of a served engine (#901)."""
-    vol = getattr(engine, "vol", None)
-    v = memory_peak.volume_disk_bytes(vol, pagecache.HELPER_IMAGE) if vol else None
-    return v if v is not None else memory_peak.disk_bytes(path)
 
 
 def watch_engine(meter, engine):
@@ -445,6 +438,7 @@ def run_cell(
             pagecache.DROPS.reset()
             if eng_cls.RESTARTABLE:
                 engine.restart_cold()
+                row["disk_bytes"] = getattr(engine, "built_disk_bytes", memory_peak.NOT_RECORDED)
                 row.update(pagecache.DROPS.fields(restart_done=True))
                 if not pagecache.DROPS.ok():
                     row["outcome"] = "cache drop failed"

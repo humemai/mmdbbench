@@ -364,7 +364,7 @@ class TextMixin:
                 }
             self.finish_store()
             n = self.count()
-            size = self.store_bytes()
+            size = self.apparent_bytes()
         finally:
             self.close()
         return {
@@ -372,7 +372,7 @@ class TextMixin:
             "load_s": info["load_s"],
             "index_build_s": info["index_build_s"],
             "rows": {"docs": n},
-            "store_bytes": size,
+            "store_apparent_bytes": size,
             "indexes": self.index_plan(),
             "ingest_path": info["path"],
             "load_durability": info["load_durability"],
@@ -511,7 +511,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
         self.cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         self.cx.execute("PRAGMA journal_mode=DELETE")
 
-    def store_bytes(self):
+    def apparent_bytes(self):
         return os.path.getsize(self.path)
 
     def count(self):
@@ -821,7 +821,7 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
             self._loaded = False
         super().close()
 
-    def store_bytes(self):
+    def apparent_bytes(self):
         return int(self.cx.execute("SELECT pg_database_size(current_database())").fetchone()[0])
 
     def count(self):
@@ -1233,7 +1233,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
     def finish_store(self):
         self._loaded = True
 
-    def store_bytes(self):
+    def apparent_bytes(self):
         return int(self.es.indices.stats(index=ES_INDEX, metric="store")["_all"]["primaries"]["store"]["size_in_bytes"])
 
     def settle(self):
@@ -1558,7 +1558,7 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
     def finish_store(self):
         self._loaded = True
 
-    def store_bytes(self):
+    def apparent_bytes(self):
         r = tl._sh(
             "docker",
             "run",
@@ -1784,7 +1784,7 @@ class TextSurrealEmbedded(TextSurreal, ts.SurrealEmbeddedEngine):
         out["path"] = out["path"].replace("over the WebSocket RPC", "through the in-process SDK on the SurrealKV store")
         return out
 
-    def store_bytes(self):
+    def apparent_bytes(self):
         path = os.path.join(self.store_dir, self.DIRNAME)
         return sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs)
 
@@ -2096,7 +2096,7 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
     def finish_store(self):
         pass
 
-    def store_bytes(self):
+    def apparent_bytes(self):
         return sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(self.path) for f in fs)
 
     def count(self):
@@ -2368,7 +2368,7 @@ class TextNeo4j(TextMixin, tl.Engine):
     def finish_store(self):
         self._loaded = True
 
-    def store_bytes(self):
+    def apparent_bytes(self):
         r = tl._sh(
             "docker",
             "run",
@@ -2751,7 +2751,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
     def finish_store(self):
         self._loaded = True
 
-    def store_bytes(self):
+    def apparent_bytes(self):
         r = tl._sh(
             "docker",
             "run",

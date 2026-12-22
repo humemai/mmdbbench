@@ -378,7 +378,6 @@ class SQLiteEngine(Engine):
         return {
             "build_s": time.time() - t0,
             "rows": counts,
-            "store_bytes": memory_peak.disk_bytes(path),  # allocated blocks after the clean close (#901)
             "store_apparent_bytes": os.path.getsize(path),
             "ingest_path": f"batched `executemany` INSERT of {self.LOAD_BATCH} rows, one transaction per batch (SQLite has no bulk-load tool), `synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}` (class `{self.durability}`), as the HumemDB load",
         }
@@ -515,7 +514,6 @@ class DuckDBEngine(Engine):
         return {
             "build_s": time.time() - t0,
             "rows": counts,
-            "store_bytes": memory_peak.disk_bytes(path),  # allocated blocks after the clean close (#901)
             "store_apparent_bytes": os.path.getsize(path),
             "ingest_path": "`INSERT ... SELECT FROM read_csv` (DuckDB's CSV bulk path)",
         }
@@ -785,9 +783,6 @@ class PostgresEngine(Engine):
             "build_s": time.time() - t0,
             "rows": counts,
             "volume": vol,
-            "store_bytes": memory_peak.volume_disk_bytes(
-                vol, pagecache.HELPER_IMAGE
-            ),  # allocated blocks of the stopped server's volume (#901)
             "ingest_path": "`COPY ... FROM PROGRAM` (PostgreSQL's documented bulk-load path), server flags as shipped for the load",
         }
 
@@ -984,7 +979,6 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
             "build_s": time.time() - t0,
             "index_s": index_s,
             "rows": counts,
-            "store_bytes": memory_peak.disk_bytes(path),  # allocated blocks after the clean close (#901)
             **self.link_fields(),
             "ingest_path": f"`insert_many(parallel=True)` batches of 20,000 (the engine's batch insert API), `txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) set explicitly; "
             f"the links are set in the same insert from the record ids of the parents (read back by unique key after each parent table)",

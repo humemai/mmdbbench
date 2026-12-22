@@ -4,7 +4,7 @@ settings read-back, the classes of `bounded_class`). Every engine of the roster 
 
 THE ADAPTER INTERFACE (what the harness calls; `CmBase` documents the defaults):
 
-  load(data_dir, store)                  bulk-load the corpus into a store for the read cells; returns {build_s, rows, bulk_path, store_bytes, indexes}
+  load(data_dir, store)                  bulk-load the corpus into a store for the read cells; returns {build_s, rows, bulk_path, indexes}
   open(store, run_dir, writable)         a store, or a copy of it for a write cell
   settings(), expected_settings()        read back from the running engine, never assumed (design 3.0); `settings_ok()` compares them
   class_flag(), durability_fields()      from design 6.6, read back onto the row
@@ -345,7 +345,7 @@ class CmBase:
         return {
             "build_s": build,
             "rows": self.counts(),
-            "store_bytes": os.path.getsize(path),
+            "store_apparent_bytes": os.path.getsize(path),
             "bulk_path": self.BULK_PATH,
             "indexes": self.index_plan(),
         }
@@ -815,7 +815,7 @@ class CmArango(EffortMixin, DocArango):
             "index_s": index_s,
             "rows": rows,
             "volume": vol,
-            "store_bytes": self._volume_bytes(vol),
+            "store_apparent_bytes": self._volume_bytes(vol),
             "indexes": self.index_plan(),
             "ivf_nlists": nlists,
             "ivf_default_nprobe": nprobe,
@@ -1245,7 +1245,7 @@ class CmSurreal(EffortMixin, DocSurreal):
             "index_s": index_s,
             "rows": rows,
             "volume": vol,
-            "store_bytes": int(du[0]) if du else None,
+            "store_apparent_bytes": int(du[0]) if du else None,
             "indexes": self.index_plan(),
             "hnsw_settle": settle,
             "load_conflict_retries": self.load_conflict_retries,
@@ -1879,7 +1879,7 @@ class CmSurrealEmbedded(CmSurreal):
             "load_s": t_load,
             "index_s": index_s,
             "rows": rows,
-            "store_bytes": size,
+            "store_apparent_bytes": size,
             "indexes": self.index_plan(),
             "hnsw_settle": settle,
             "load_conflict_retries": self.load_conflict_retries,
@@ -2002,7 +2002,6 @@ class CmBoltMixin:
             "load_s": t_load,
             "index_s": index_s,
             "rows": counts,
-            "store_bytes": None,
             "bulk_path": self.BULK_PATH,
             "indexes": self.INDEXES,
             "volume": golden,

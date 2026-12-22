@@ -134,7 +134,7 @@ class GraphLadybug(writes.CypherWrites, graph_base.GraphBase, tl.Engine):
         return {
             "build_s": build_s,
             "rows": counts,
-            "store_bytes": os.path.getsize(path),
+            "store_apparent_bytes": os.path.getsize(path),
             "bulk_path": self.BULK_PATH,
             "indexes": ["the primary key of each node table"],
         }

@@ -263,7 +263,7 @@ class DocArango(de.DocBase, tl.Engine):
             "index_s": index_s,
             "rows": {"works": n},
             "volume": vol,
-            "store_bytes": self._volume_bytes(vol),
+            "store_apparent_bytes": self._volume_bytes(vol),
             "indexes": self.index_plan(),
             "ingest_path": f"`POST /_api/import` (the endpoint `arangoimport` uses) through `import_bulk`, batches of {LOAD_BATCH}, `waitForSync=false`, indexes after the load",
         }

@@ -308,7 +308,7 @@ class DocSurreal(de.DocBase, tl.Engine):
             "build_s": time.time() - t0,
             "rows": {"works": n},
             "volume": vol,
-            "store_bytes": int(du[0]) if du else None,
+            "store_apparent_bytes": int(du[0]) if du else None,
             "indexes": self.index_plan(),
             "load_conflict_retries": self.load_conflict_retries,
             "ingest_path": f"`INSERT INTO works $docs RETURN NONE`, {LOAD_BATCH} works per statement over the WebSocket RPC (the bulk form of INSERT); indexes defined after the load (`DEFINE INDEX ... CONCURRENTLY`, then polled until `ready`); "
@@ -641,7 +641,7 @@ class DocSurrealEmbedded(DocSurreal):
         return {
             "build_s": time.time() - t0,
             "rows": {"works": n},
-            "store_bytes": size,
+            "store_apparent_bytes": size,
             "indexes": self.index_plan(),
             "load_conflict_retries": self.load_conflict_retries,
             "ingest_path": f"`INSERT INTO works $docs RETURN NONE`, {LOAD_BATCH} works per statement through the in-process SDK on the SurrealKV store (the bulk form of INSERT); indexes defined after the load "

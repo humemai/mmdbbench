@@ -71,7 +71,7 @@ class DocHumemDB(de.DocSQLite, th.HumemDBEngine):
         return {
             "build_s": time.time() - t0,
             "rows": {"works": n},
-            "store_bytes": os.path.getsize(path),
+            "store_apparent_bytes": os.path.getsize(path),
             "indexes": self.index_plan(),
             "server_version": version,
             "ingest_path": f"`executemany` INSERT in batches of {BATCH}, one transaction per call (no bulk loader in the library), the class `{self.durability}` set on the connection; storage: JSON text in a plain table `works(id, doc)` with expression indexes, as HumemDB documents it (not a built-in document type)",

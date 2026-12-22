@@ -215,7 +215,7 @@ class TextMongoText(te.TextMixin, tl.Engine):
     def finish_store(self):
         self._loaded = True
 
-    def store_bytes(self):
+    def apparent_bytes(self):
         return int(self.db.command("collStats", COLL).get("storageSize") or 0)
 
     def count(self):

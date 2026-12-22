@@ -108,7 +108,7 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
         return {
             "build_s": time.time() - t0,
             "rows": {"works": n},
-            "store_bytes": os.path.getsize(path),
+            "store_apparent_bytes": os.path.getsize(path),
             "indexes": self.index_plan(),
             "ingest_path": f"batched `executemany` INSERT of {self.LOAD_BATCH} works, one transaction per batch (SQLite has no bulk-load tool), `synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}` (class `{self.durability}`), as the HumemDB load",
         }

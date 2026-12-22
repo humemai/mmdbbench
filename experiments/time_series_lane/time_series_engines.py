@@ -6,7 +6,7 @@ roster that this harness does not run is a stub whose cells are rows that say `n
 
 THE ADAPTER INTERFACE (what the harness calls; `TsBase` documents the defaults):
 
-  load(data_dir, store)                  bulk-load the data into a store for the read cells; returns {build_s, rows, bulk_path, store_bytes, indexes}
+  load(data_dir, store)                  bulk-load the data into a store for the read cells; returns {build_s, rows, bulk_path, indexes}
   open(store, run_dir, writable)         a store, a copy of it, or (with `fresh` set) an empty database in `run_dir` for an ingest cell
   settings(), expected_settings()        read back from the running engine, never assumed (design 3.0); `settings_ok()` compares them
   class_flag()                           None, `stricter` (syncs at every commit and cannot be turned down) or `class unreachable`, from design 6.6: read back onto the row
@@ -369,7 +369,7 @@ class TsSQLite(TsKeyedLayout, TsBase, tl.SQLiteEngine):
         return {
             "build_s": build,
             "rows": counts,
-            "store_bytes": os.path.getsize(path),
+            "store_apparent_bytes": os.path.getsize(path),
             "bulk_path": info["path"],
             "indexes": self.index_plan(),
         }
@@ -456,7 +456,7 @@ class TsDuckDB(TsBase, tl.DuckDBEngine):
         return {
             "build_s": build,
             "rows": counts,
-            "store_bytes": os.path.getsize(path),
+            "store_apparent_bytes": os.path.getsize(path),
             "bulk_path": info["path"],
             "indexes": self.index_plan(),
         }
@@ -1691,7 +1691,7 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
         return {
             "build_s": build,
             "rows": counts,
-            "store_bytes": size,
+            "store_apparent_bytes": size,
             "bulk_path": info["path"],
             "indexes": self.index_plan(),
             "load_durability": {"requested": self.durability, "txWalFlush": back},

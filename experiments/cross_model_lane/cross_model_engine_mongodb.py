@@ -229,7 +229,7 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
             "rows": counts,
             "volume": golden["volume"],
             "state_volume": golden["state_volume"],
-            "store_bytes": size,
+            "store_apparent_bytes": size,
             "indexes": self.index_plan(),
             "bulk_path": self.BULK_PATH,
             "server_version": version,

@@ -267,9 +267,6 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
             "rows": counts,
             **self.link_fields(),
             "volume": vol,
-            "store_bytes": tl.memory_peak.volume_disk_bytes(
-                vol, tl.pagecache.HELPER_IMAGE
-            ),  # allocated blocks of the stopped server's volume (#901)
             "indexes": self.index_plan(),
             "server_version": version,
             "ingest_path": f"`sqlscript` over HTTP, `BEGIN; INSERT INTO t CONTENT {{...}}; ... COMMIT;` of {BATCH} records per request, the links set in the same record from the record ids of the parents (read back by unique key after each parent table); indexes after the load; "

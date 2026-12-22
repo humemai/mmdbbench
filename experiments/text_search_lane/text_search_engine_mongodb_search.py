@@ -200,7 +200,7 @@ class TextMongoSearch(mt.TextMongoText):
             },
         }
 
-    def store_bytes(self):
+    def apparent_bytes(self):
         st = self.db.command("collStats", COLL)
         return int(st.get("storageSize") or 0) + int(st.get("totalIndexSize") or 0) + msc.state_bytes(self)
 

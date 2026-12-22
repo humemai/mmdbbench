@@ -196,7 +196,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
     def finish_store(self):
         self.cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
-    def store_bytes(self):
+    def apparent_bytes(self):
         return os.path.getsize(self.path)
 
     def count(self):

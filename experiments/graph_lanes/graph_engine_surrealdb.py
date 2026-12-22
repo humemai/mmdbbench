@@ -392,7 +392,7 @@ class GraphSurrealEmbedded(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
         return {
             "build_s": build_s,
             "rows": counts,
-            "store_bytes": size,
+            "store_apparent_bytes": size,
             "bulk_path": self.BULK_PATH,
             "indexes": self.index_plan(),
             "load_conflict_retries": self.load_conflict_retries,
@@ -515,7 +515,7 @@ class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
             "container_start_s": container_start_s,
             "rows": counts,
             "volume": vol,
-            "store_bytes": int(du[0]) if du else None,
+            "store_apparent_bytes": int(du[0]) if du else None,
             "bulk_path": self.BULK_PATH,
             "indexes": self.index_plan(),
             "load_conflict_retries": self.load_conflict_retries,

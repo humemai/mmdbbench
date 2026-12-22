@@ -401,7 +401,7 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
         return {
             "build_s": build_s,
             "rows": counts,
-            "store_bytes": sum(os.path.getsize(os.path.join(a, f)) for a, _, fs in os.walk(path) for f in fs),
+            "store_apparent_bytes": sum(os.path.getsize(os.path.join(a, f)) for a, _, fs in os.walk(path) for f in fs),
             "bulk_path": self.BULK_PATH,
             "indexes": self.INDEXES,
             "load_durability": {"requested": self.durability, "txWalFlush": flush},
@@ -596,7 +596,6 @@ class GraphArcadeServer(ArcadeGraphBase):
             "build_s": build_s,
             "container_start_s": container_start_s,
             "rows": counts,
-            "store_bytes": None,
             "bulk_path": self.BULK_PATH,
             "indexes": self.INDEXES,
             "volume": golden,

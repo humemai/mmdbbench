@@ -191,7 +191,7 @@ def _load_body(a):
     info.update(
         {"backend": a.backend, "scale": kc.SCALE, "inputs_sha256": params["inputs_sha256"], "ts_utc": core.now_utc()}
     )
-    json.dump(info, open(p(store, "load.json"), "w"), indent=1, default=str)
+    core.write_load(store, info, eng)
     print(
         a.backend,
         "loaded by",

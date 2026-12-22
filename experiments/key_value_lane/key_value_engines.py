@@ -284,7 +284,7 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
         return {
             "build_s": build,
             "rows": {data.TABLE: n},
-            "store_bytes": os.path.getsize(path),
+            "store_apparent_bytes": os.path.getsize(path),
             "indexes": self.index_plan(),
             "ingest_path": self.INGEST_PATH,
             "load_durability": {"requested": self.durability, "synchronous": read_back},
@@ -774,7 +774,7 @@ class KVHumemDB(KVMixin, tl.Engine):
         return {
             "build_s": build,
             "rows": {data.TABLE: n},
-            "store_bytes": os.path.getsize(path),
+            "store_apparent_bytes": os.path.getsize(path),
             "indexes": self.index_plan(),
             "ingest_path": self.INGEST_PATH,
             "load_durability": {"requested": self.durability, "synchronous": read_back},
@@ -2277,7 +2277,7 @@ class KVSurrealEmbedded(KVSurrealDB):
         return {
             "build_s": time.time() - t0,
             "rows": {data.TABLE: stored},
-            "store_bytes": size,
+            "store_apparent_bytes": size,
             "indexes": self.index_plan(),
             "ingest_path": self.INGEST_PATH,
             "load_durability": {"requested": self.durability, "sync": back["sync"]},

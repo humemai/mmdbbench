@@ -82,6 +82,8 @@ def _split_conditions(tables: list[dict]) -> tuple[dict[str, list[str]], dict[st
 
 def build(name: str) -> dict:
     run, payload = load_run(name)
+    # a run built by run_payload.py carries what 26.12 has typed in its run.json: the tables of each lane and the comparability sentence
+    run = {"lane_tables": payload.get("lane_tables"), "compares": payload.get("compares"), **run}
     names = run_names()
     latest = names[-1]
     tables = {t["id"]: t for t in payload["tables"]}
@@ -126,8 +128,10 @@ def build(name: str) -> dict:
     )
     stamp = payload["status"]["stamp"]
     st = payload["status"]
-    release = f"ArcadeDB release of the rows: small sizes {st['small_release']}, large sizes {st['large_release']}."
-    if st["rerun_state"] != "landed":
+    release = st.get("release") or (
+        f"ArcadeDB release of the rows: small sizes {st['small_release']}, large sizes {st['large_release']}."
+    )
+    if st.get("rerun_state", "landed") != "landed":
         release += (
             " The rerun of the small sizes on a newer release has not landed; its rows replace the small rows then."
         )
@@ -137,7 +141,7 @@ def build(name: str) -> dict:
 
     method_notes = [s for s in payload["conditions"] if not s.startswith("Engine version of the ArcadeDB rows")]
     method_body: list = [
-        "\n".join(f"{i}. {m}" for i, m in enumerate(METHOD, 1)),
+        "\n".join(f"{i}. {m}" for i, m in enumerate(payload.get("method", METHOD), 1)),
         f"The full rules are in the [methodology]({DOCS}methodology/), and the settings of each engine with their reasons are on the [engines page]({DOCS}engines/).",
     ]
     if method_notes:

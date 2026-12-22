@@ -45,7 +45,7 @@ def read(file=HERE / "coverage.tsv"):
 
 def problems(rows, kit_text, issue_open=None):
     """The list of what is wrong; `issue_open(n)` says whether an issue is open, None skips that check."""
-    out, seen, issues = [], {}, set()
+    out, seen, issues = [] if rows else ["the list has no rows"], {}, set()
     for r in rows:
         at = f"{r['kind']} ({', '.join(r['models'])})"
         for m in r["models"]:

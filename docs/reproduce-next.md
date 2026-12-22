@@ -273,7 +273,7 @@ mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --se
 #### TSBS devops, 1,000 hosts (time series lane, large size)
 
 - Size: large.
-- Used for: time series lane, large size: three days at a 10 second interval for 1,000 hosts, 233,280,000 points (ten times the small size).
+- Used for: time series lane, large size: three days at a 10 second interval for 1,000 hosts, 233,280,000 points (30 times the small size: ten times the hosts and three times the days).
 - How: generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e, built with go 1.23.4. The data file is 100.4 GB: it is generated as a stream, hashed and never stored, as the weekly job does (7 minutes 48 seconds on a runner); to use it, pipe it into the loader of each engine.
 - Licence: MIT (TSBS code); the generated data is synthetic.
 - chosen on 2026-12-07 (open point 6 of docs/next-design.md): 1,000 hosts, bounded by memory like every large size; same seed (123) and interval as the small size, over three days where the small size has one. tsbs_generate_queries failed for three of the 45 combinations of query type and format (cratedb: cpu-max-all-1, cpu-max-all-8, high-cpu-all), so 42 query files exist.
@@ -286,9 +286,9 @@ mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --se
 Commands, run from the directory that holds `mmdb-data`:
 
 ```bash
-cd mmdb-data && git clone https://github.com/timescale/tsbs.git && cd tsbs && git checkout 8323e59c74027b108f4ad5ec5d3e498b0101a02e
+cd mmdb-data && git clone https://github.com/timescale/tsbs.git tsbs-large && cd tsbs-large && git checkout 8323e59c74027b108f4ad5ec5d3e498b0101a02e
 go build ./cmd/tsbs_generate_data && go build ./cmd/tsbs_generate_queries
-mkdir -p ../tsbs-devops-s1000/data && ./tsbs_generate_data --use-case=devops --seed=123 --scale=1000 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx > ../tsbs-devops-s1000/data/devops_influx_s1000.lp
+./tsbs_generate_data --use-case=devops --seed=123 --scale=1000 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx | sha256sum  # 100.4 GB as a stream: pipe it into the loader instead of sha256sum to use it
 ```
 
 #### OpenAlex works, seeded subset, small size (document lanes)
@@ -649,7 +649,7 @@ for b in sqlite humemdb; do                                     # the in-process
   "${DL[@]}" qualify --data-root $ROOT --work $W --backend $b          # untimed: the form of each cell, checked against the oracle
   "${DL[@]}" capabilities --data-root $ROOT --work $W --backend $b     # untimed: works or cannot, with the statement
 done
-Q=(--workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+Q=(--backends sqlite,humemdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
 "${DL[@]}" plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
 "${DL[@]}" parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
 "${DL[@]}" analyze --data-root $ROOT --work $W --run-name 26.12
@@ -674,7 +674,7 @@ for b in sqlite duckdb; do
   $TS load --data-root $ROOT --work $W --backend $b      # bulk load into a store for the read cells
   $TS qualify --data-root $ROOT --work $W --backend $b   # untimed: the form of each query, the bulk-loaded state equal to the manifest, the setting of each class read back and the sync calls per commit counted under strace
 done
-Q=(--workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+Q=(--backends sqlite,duckdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
 $TS plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
 $TS parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
 $TS analyze --data-root $ROOT --work $W --run-name 26.12
@@ -708,7 +708,7 @@ for b in sqlite humemdb; do                               # the in-process engin
   $GL load --data-root $ROOT --work $W --profile small --backend $b
   $GL qualify --data-root $ROOT --work $W --profile small --backend $b   # untimed: the form of each cell, its answer equal to the oracle's
 done
-Q=(--workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+Q=(--backends sqlite,humemdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
 $GL plan --data-root $ROOT --work $W --profile small --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
 $GL parallel --data-root $ROOT --work $W --profile small --run-name 26.12 "${Q[@]}"
 $GL analyze --data-root $ROOT --work $W --profile small --run-name 26.12
@@ -734,7 +734,7 @@ for b in sqlite humemdb; do                                # the in-process engi
   $KV qualify --data-root $ROOT --work $W --backend $b          # untimed: the form of each operation
   for d in bounded strict; do $KV sync-check --data-root $ROOT --work $W --backend $b --durability $d; done   # untimed: sync calls against commits (in-process engines)
 done
-Q=(--workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+Q=(--backends sqlite,humemdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
 $KV plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
 $KV parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
 $KV analyze --data-root $ROOT --work $W --run-name 26.12
@@ -757,7 +757,7 @@ for b in sqlite; do for w in growth kill; do for d in $([ $w = kill ] && $LL kil
   $LL cell --data-root $ROOT --work $W --cell-json "{\"backend\": \"$b\", \"lane\": \"lifecycle\", \"scale\": \"small\", \"workload\": \"$w\", \"durability_class\": \"$d\"}"
 done; done; done
 $LL series --work $W                                      # per-step series and the measurements tables
-Q=(--workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+Q=(--backends sqlite --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
 $LL plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
 $LL parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
 $LL analyze --data-root $ROOT --work $W --run-name 26.12
@@ -785,7 +785,7 @@ for b in sqlite humemdb; do for c in aligned vendor; do      # the in-process en
   $TX load --data-root $ROOT --work $W --backend $b --dataset nq --config $c      # the bulk path, the state the runs use, checked against the oracle's digest
   $TX qualify --data-root $ROOT --work $W --backend $b --dataset nq --config $c   # untimed: the form of each class
 done; done
-Q=(--workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+Q=(--backends sqlite,humemdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
 $TX plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
 $TX parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
 $TX analyze --data-root $ROOT --work $W --run-name 26.12
@@ -809,7 +809,7 @@ for b in sqlite humemdb; do                              # the in-process engine
   $CM load --data-root $ROOT --work $W --backend $b      # bulk load into a store for the read cells
   $CM qualify --data-root $ROOT --work $W --backend $b   # untimed: the form of each operation, the CM10 trial, the loaded state equal to the manifest, the class settings read back
 done
-Q=(--workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+Q=(--backends sqlite,humemdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
 $CM plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
 $CM parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
 $CM analyze --data-root $ROOT --work $W --run-name 26.12

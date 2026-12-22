@@ -34,6 +34,7 @@ def test_a_mistake_is_found(state, change, said):
 
 def test_a_missing_part_a_closed_issue_and_a_lane_left_out_are_found():
     rows = cc.read()
+    assert cc.problems([], KIT) == ["the list has no rows"]
     assert any("nothing is said about" in p for p in cc.problems(rows[1:], KIT))
     assert any("is closed" in p for p in cc.problems(rows, KIT, lambda n: False))
     assert any("differ: vector" in p for p in cc.problems(rows, KIT.replace("cross_model vector", "cross_model")))

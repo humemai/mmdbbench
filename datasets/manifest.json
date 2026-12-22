@@ -867,12 +867,12 @@
    "id": "tsbs-devops-s1000",
    "name": "TSBS devops, 1,000 hosts (time series lane, large size)",
    "size": "large",
-   "use": "time series lane, large size: three days at a 10 second interval for 1,000 hosts, 233,280,000 points (ten times the small size)",
+   "use": "time series lane, large size: three days at a 10 second interval for 1,000 hosts, 233,280,000 points (30 times the small size: ten times the hosts and three times the days)",
    "how": "generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e, built with go 1.23.4. The data file is 100.4 GB: it is generated as a stream, hashed and never stored, as the weekly job does (7 minutes 48 seconds on a runner); to use it, pipe it into the loader of each engine",
    "generate": [
-    "cd mmdb-data && git clone https://github.com/timescale/tsbs.git && cd tsbs && git checkout 8323e59c74027b108f4ad5ec5d3e498b0101a02e",
+    "cd mmdb-data && git clone https://github.com/timescale/tsbs.git tsbs-large && cd tsbs-large && git checkout 8323e59c74027b108f4ad5ec5d3e498b0101a02e",
     "go build ./cmd/tsbs_generate_data && go build ./cmd/tsbs_generate_queries",
-    "mkdir -p ../tsbs-devops-s1000/data && ./tsbs_generate_data --use-case=devops --seed=123 --scale=1000 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx > ../tsbs-devops-s1000/data/devops_influx_s1000.lp"
+    "./tsbs_generate_data --use-case=devops --seed=123 --scale=1000 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx | sha256sum  # 100.4 GB as a stream: pipe it into the loader instead of sha256sum to use it"
    ],
    "licence": "MIT (TSBS code); the generated data is synthetic",
    "note": "chosen on 2026-12-07 (open point 6 of docs/next-design.md): 1,000 hosts, bounded by memory like every large size; same seed (123) and interval as the small size, over three days where the small size has one. tsbs_generate_queries failed for three of the 45 combinations of query type and format (cratedb: cpu-max-all-1, cpu-max-all-8, high-cpu-all), so 42 query files exist",

@@ -576,26 +576,28 @@ def run_cell(
     finally:
         row.update(meter.stop())  # the last sample, before the engine closes
         written = False
-        if engine is not None and after is not None and changes.wanted(spec, row):
-            written = True
-            if getattr(engine, "name", None) and hasattr(engine, "docker_args"):
-                containers.PEAKS_MIB[engine.name] = memory_peak.container_peak_by_name_mib(
-                    engine.name
-                )  # read while it runs: the row is written before the close
-            _finish_row(row, sampler)
-            after(engine, row, full_ds)  # the changes between searches: the row above is complete and written
-        if engine is not None:
-            try:
-                engine.close()
-            except Exception as e:
-                row["close_error"] = f"{type(e).__name__}: {e}"
-        if store_root is not None:
-            shutil.rmtree(
-                os.path.join(workdir, f"measure-{run_id}"), ignore_errors=True
-            )  # the copy of the store is this run's own
-        containers.sweep_dead_owners()  # also what this cell's own close missed, once its process is the only owner left to judge
-        if not written:
-            _finish_row(row, sampler)
+        try:
+            if engine is not None and after is not None and changes.wanted(spec, row):
+                written = True
+                if getattr(engine, "name", None) and hasattr(engine, "docker_args"):
+                    containers.PEAKS_MIB[engine.name] = memory_peak.container_peak_by_name_mib(
+                        engine.name
+                    )  # read while it runs: the row is written before the close
+                _finish_row(row, sampler)
+                after(engine, row, full_ds)  # the changes between searches: the row above is complete and written
+        finally:  # also when the changes end the process (SIGTERM): the engine is closed
+            if engine is not None:
+                try:
+                    engine.close()
+                except Exception as e:
+                    row["close_error"] = f"{type(e).__name__}: {e}"
+            if store_root is not None:
+                shutil.rmtree(
+                    os.path.join(workdir, f"measure-{run_id}"), ignore_errors=True
+                )  # the copy of the store is this run's own
+            containers.sweep_dead_owners()  # also what this cell's own close missed, once its process is the only owner left to judge
+            if not written:
+                _finish_row(row, sampler)
     return row
 
 

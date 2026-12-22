@@ -272,25 +272,29 @@ def execute(engine, writer, ops, vectors, queries, cap_s, k=scoring.K):
     answers, done = [], 0
     memory_peak.window_mark("start")
     start = time.perf_counter()
-    for kind, ident, ref in ops:
-        if time.perf_counter() - start >= cap_s:
-            break
-        core.arm_cap(core.CAP_S)
-        t0 = time.perf_counter()
-        if kind == "search":
-            answers.append(engine.search(queries[ref], k))
-        elif kind == "delete":
-            writer.delete(ident)
-        else:
-            getattr(writer, kind)(ident, vectors[ref])
-        dt = time.perf_counter() - t0
-        core.exit_if_late()
-        core.disarm_cap()
-        if dt > core.CAP_S:
-            raise limits.OverCap(f"one operation took {dt:.0f} s, past the cap of {core.CAP_S} s")
-        secs[kind].append(dt)
-        done += 1
-    memory_peak.window_mark("end", done)
+    try:
+        for kind, ident, ref in ops:
+            if time.perf_counter() - start >= cap_s:
+                break
+            core.arm_cap(core.CAP_S)
+            try:
+                t0 = time.perf_counter()
+                if kind == "search":
+                    answers.append(engine.search(queries[ref], k))
+                elif kind == "delete":
+                    writer.delete(ident)
+                else:
+                    getattr(writer, kind)(ident, vectors[ref])
+                dt = time.perf_counter() - t0
+                core.exit_if_late()
+            finally:
+                core.disarm_cap()
+            if dt > core.CAP_S:
+                raise limits.OverCap(f"one operation took {dt:.0f} s, past the cap of {core.CAP_S} s")
+            secs[kind].append(dt)
+            done += 1
+    finally:
+        memory_peak.window_mark("end", done)
     return secs, answers, done
 
 
@@ -390,7 +394,8 @@ def _fill(out, engine, ds, spec, data_root, smoke, cap_s):
             "rows_after": engine.row_count(),
         }
     )
-    out["outcome"] = "wrong" if dead else "reached" if rec is not None and rec >= scoring.TARGET else "not reached"
+    wrong = dead or out["rows_after"] != live  # a deleted row in an answer, or writes that did not all take effect
+    out["outcome"] = "wrong" if wrong else "reached" if rec is not None and rec >= scoring.TARGET else "not reached"
 
 
 def run(engine, row, ds, spec, data_root, left_s=None):

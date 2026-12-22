@@ -951,6 +951,7 @@ def _smoke_changes(a, engine, row, ds, spec):
     second = changes.run(engine, row, ds, spec, a.data_root)
     cellmod.append_row(os.path.join(a.out_dir, "smoke_changes_rows.jsonl"), second)
     print(changes.line(second))
+    return second
 
 
 def cmd_smoke(a):
@@ -964,6 +965,7 @@ def cmd_smoke(a):
             smoke_base, smoke_query = smoke_files(a.data_root, spec)
             if spec.engine_metric not in engines.ENGINES[arm].metrics:
                 print(f"{arm}/{ds_id}: cannot express ({spec.engine_metric})")
+            second = []
             row = cellmod.run_cell(
                 arm,
                 ds_id,
@@ -981,9 +983,11 @@ def cmd_smoke(a):
                 n_base=a.n_base,
                 n_queries=a.n_queries,
                 durability=a.durability,
-                after=lambda engine, row, ds, spec=spec: _smoke_changes(a, engine, row, ds, spec),
+                after=lambda engine, row, ds, spec=spec: second.append(_smoke_changes(a, engine, row, ds, spec)),
             )
             cellmod.append_row(os.path.join(a.out_dir, "smoke_rows.jsonl"), row)
+            if any(x["outcome"] in ("error", "wrong", "over cap") for x in second):
+                rc = 1  # the smoke is the one run of the real write forms before a pass
             print(
                 arm,
                 ds_id,

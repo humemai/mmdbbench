@@ -219,3 +219,18 @@ def test_the_time_cap_ends_the_list_and_the_row_says_how_many_ran(tmp_path, monk
     _, second = run(tmp_path, monkeypatch)
     assert second["error"] is None, second["error"]
     assert second["ops_run"] == 0 and second["stopped_by"] == "the time cap" and second["recall10"] is None
+
+
+def test_writes_that_did_not_take_effect_are_wrong(tmp_path, monkeypatch):
+    class Drops(FakeWriter):
+        def add(self, ident, vec):
+            pass
+
+        def replace(self, ident, vec):
+            self.e.rows.get(ident)
+
+        def delete(self, ident):
+            self.e.rows.pop(ident, None)
+
+    _, second = run(tmp_path, monkeypatch, writer=Drops)
+    assert second["rows_after"] != second["rows_expected"] and second["outcome"] == "wrong"

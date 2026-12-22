@@ -53,3 +53,18 @@ The table lanes of the next run (`table_olap`, `table_oltp`; `experiments/table_
 | `min_limit_mib`, `store_bytes`, `store_apparent_bytes`, `disk_bytes` | the learned peak the cell's limit came from; the blocks allocated on disk after the clean close of the build (files and container volumes alike; `disk_bytes` in a vector store record), and the length where an engine had one |
 | `cpu_window_client_s`, `cpu_window_server_s`, `cpu_window_s`, `cpu_window_wall_s`, `cores_used`, `cpu_ms_per_op`, `cpu_source` | CPU seconds of the client and of the server containers over the timed parts only: the clocks are read right outside the loop whose wall time is the reported metric (the timed operations of an OLTP cell, the timed repetitions of a query, the refresh functions, the timed search pass), and several parts add up. Not the whole body between `exec_t0` and `exec_t1`: the state scans, warm-up, read-backs and comparisons are outside. `cpu_ms_per_op` divides by the timed operations only. Both client clocks are read at every mark and the sums are kept; the scope's `cpu.stat` (children included, `cpu_source` `cgroup`) is used when the marked parts are on average at least 0.1 s long (client processes run in one long part), else `getrusage` (`rusage`), because the kernel brings a running task up to date in the scope only at a scheduler tick (1 to 4 ms). A mark pair costs about 1.6 µs of client CPU that lands inside the window; it matters only for operations of a few µs. Table, graph, document, cross-model (reads and writes), text search (reads, writes), time series (reads) and vector rows have them; key-value, lifecycle, and the ingest cells of time series and text search have none: no clean window |
 | `foreign_cores_mean`, `temp_start_c`, `temp_max_c`, `throttle_ms`, `foreign_containers` | covariates of the host during the run |
+
+## Verdict figures
+
+A lane's verdict (`verdicts.json`, and `verdict.json` for the vector lane) has one entry per cell. The page reads these fields; it computes none of them.
+
+| field | meaning |
+|---|---|
+| `<metric>.median`, `.min`, `.max` | over the counted runs: the figure the page prints and its range |
+| `<metric>.geomean`, `.sd_log` | the geometric mean and the spread of the log, for the statistics (the A/A control, the run index) |
+| `outcome` | `answered`, or why the cell has no speed |
+| `spread_over_limit` | the first 3 counted runs spread past the limit, the rule that asks for 5 |
+| `resources` | median, minimum, and maximum over the counted runs of `mem_owned_mib`, `cpu_window_s`, and, for a built vector store, `disk_bytes`, where the rows hold them |
+| `recall10` (vector) | minimum, mean, median, and maximum of the measured recall |
+| `loads` (top level, not vector) | per store, the `build_s` (load with the index build), `index_s`, and `store_bytes` of its `load.json`: one load, not repeated |
+| `changes` (vector, top level) | the figures of `changing_top10` per cell, with `range` as the lowest and highest run of each |

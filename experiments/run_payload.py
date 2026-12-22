@@ -1,0 +1,732 @@
+"""The verdict files of a small pass, as the payload of one run page (humemai/mmdbbench#254, #788).
+
+    uv run --no-project --with numpy --with sqlean.py==3.54.1.0 --with humemdb==0.4.1 --with requests \\
+        python experiments/run_payload.py --results WORK_ROOT --run YY.MM
+
+WORK_ROOT is laid out as the pass leaves it: `<lane>/work/verdicts.json` for `table`, `document`, `kv`, `lifecycle`, `ts`, `text`, `graph` and `cross_model`,
+and for the vector lane `vector/run/rows.jsonl` with `vector/run/verdict.json` (`vector_lane verdict` prints it: redirect it to that file).
+
+`runs/<YY.MM>/run.json` is written by hand before this runs:
+    {"run": "YY.MM", "payload": "payload.json",
+     "host": {"name": ..., "cpu": ..., "memory": ..., "storage": ..., "os": ...},
+     "lane_overrides": {<lane slug of page_lanes.LANES>: {"data": <data sets and their versions>}, ...}}
+(an override of "queries" is optional: page_lanes.py says them)
+This writes `payload.json` and `page.json` beside it.
+
+No figure is computed here: every number is copied from a verdict (bytes are printed as MiB). A figure is the median over the counted runs, with its minimum
+and maximum. Each lane shows an overview (operations by database, embedded and server apart), "Size and cost" (load time, peak memory, CPU seconds, disk), and,
+collapsed, the per-operation tables and the four ArcadeDB versions. The registered cells are the roster of `small_pass.ROSTER` through each lane's own
+`cell_list` (the vector lane: `schedule.small_cells`). A registered cell with no verdict entry, a cell that is not registered, and an unknown outcome or
+metric each stop the build. An engine whose load passed its limit has no cells in a verdict, only a record in `loads_over_cap`: its cells show `over cap`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+for _d in (
+    "",
+    "table_lanes",
+    "document_lanes",
+    "graph_lanes",
+    "key_value_lane",
+    "lifecycle_lane",
+    "text_search_lane",
+    "time_series_lane",
+    "cross_model_lane",
+):
+    sys.path.insert(0, str(HERE / _d))
+
+import cross_model_cells  # noqa: E402
+import document_cells  # noqa: E402
+import graph_cells  # noqa: E402
+import key_value_cells  # noqa: E402
+import lifecycle_cells  # noqa: E402
+import page_build  # noqa: E402
+import small_pass  # noqa: E402
+import table_cells  # noqa: E402
+import table_core  # noqa: E402
+import text_search_cells  # noqa: E402
+import text_search_data  # noqa: E402
+import time_series_cells  # noqa: E402
+from page_lanes import LANES  # noqa: E402
+
+# lane of the kit (and of the roster) -> (name of its folder under the work root, `cell_list`, the scales of the small size)
+KITS = {
+    "table": ("table", table_cells.cell_list, ["tpch_small"]),
+    "document": ("document", document_cells.cell_list, ["openalex_small"]),
+    "graph": ("graph", graph_cells.cell_list, [graph_cells.scale_name("small")]),
+    "key_value": ("kv", key_value_cells.cell_list, [key_value_cells.SCALE]),
+    "lifecycle": ("lifecycle", lifecycle_cells.cell_list, ["small"]),
+    "text_search": ("text", text_search_cells.cell_list, ["beir_nq_small"]),
+    "time_series": ("ts", time_series_cells.cell_list, [time_series_cells.scale_name("small")]),
+    "cross_model": ("cross_model", cross_model_cells.cell_list, [cross_model_cells.scale_name("small")]),
+}
+
+# the outcomes that have figures, and the ones that are shown as their own word
+FIGURES = ("answered", "rewrite", "reached")
+WORDS = (
+    "over cap",
+    "over the limit",
+    "did not finish",
+    "not finished",
+    "out of memory",
+    "not reached",
+    "wrong",
+    "not supported",
+    "cannot express",
+    "class unreachable",
+    "not run",
+    "broken",
+    "error",
+)
+
+# metric of a verdict -> (column label with its unit, direction of the better value)
+METRICS = {
+    "median_ms": ("median ms", "down"),
+    "ops_per_s": ("operations/s", "up"),
+    "total_s": ("total s", "down"),
+    "ingest_s": ("load s", "down"),
+    "build_s": ("build s", "down"),
+    "p50_ms": ("p50 ms", "down"),
+    "qps": ("queries/s", "up"),
+    "load_s": ("load and index s", "down"),
+}
+VECTOR_METRICS = ("p50_ms", "qps", "load_s")
+CHANGE_SPEEDS = [f"{kind}_{p}_ms" for kind in ("add", "replace", "delete", "search") for p in ("p50", "p99")]
+RECALL_MIN, RECALL_MEDIAN, RECALL_CHANGES = "recall@10 lowest", "recall@10 median", "recall@10"
+
+# resource of a verdict cell -> (column, divisor)
+RESOURCES = {"mem_owned_mib": ("peak memory MiB", 1), "cpu_window_s": ("CPU s", 1), "disk_bytes": ("disk MiB", 1048576)}
+LOAD_COLUMN, MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN = "load s", "peak memory MiB", "CPU s", "disk MiB"
+# the lanes whose load time is a cell of the timed pass: (workload of that cell, its metric)
+LOAD_CELL = {"text_search": ("bulk-load.aligned", "build_s"), "time_series": (time_series_cells.BULK, "ingest_s")}
+# the workload whose cells give a lane's memory and CPU figures; a lane not named here takes its first workload
+SOURCE_WORKLOAD = {"key-value": "C.1clients"}
+
+MULTI_MODEL = ("ArcadeDB", "ArangoDB", "SurrealDB", "HumemDB")
+EMBEDDED_REFERENCES = ("sqlite", "sqlite_vec1", "duckdb", "ladybugdb")
+
+COMPARES = "Run {run} does not compare with run 26.12, because the design changed."
+
+
+class PayloadError(SystemExit):
+    pass
+
+
+def engines_of(lane):
+    """[(name, label, deployment)] of a lane of the roster: the multi-model databases, then PostgreSQL, then the specialists."""
+
+    def rank(item):
+        what = item[1]
+        for i, m in enumerate(MULTI_MODEL):
+            if what.startswith(m):
+                return i
+        return len(MULTI_MODEL) + (0 if "PostgreSQL" in what or "TimescaleDB" in what else 1)
+
+    out = []
+    for name, what in sorted(small_pass.ROSTER[lane], key=rank):
+        label = re.sub(r" \(reference[^)]*\)", "", what)
+        embedded = " embedded" in what or name in EMBEDDED_REFERENCES
+        out.append((name, label, "embedded" if embedded else "server"))
+    return out
+
+
+def in_main_table(label):
+    """ArcadeDB shows its embedded native and its server JVM version in the main tables; all four are in a table of their own (#788)."""
+    return not label.startswith("ArcadeDB") or label in ("ArcadeDB embedded native", "ArcadeDB server JVM")
+
+
+def is_arcadedb(label):
+    return label.startswith("ArcadeDB")
+
+
+def registered_vector_cells():
+    from vector_lane import engines, schedule
+
+    roster = {name for name, _ in small_pass.ROSTER["vector"]}
+    support = {a: m for a, m in engines.support_table().items() if a in roster}
+    return schedule.small_cells(support)
+
+
+def registered_cells(lane):
+    """{cell id: cell} of a kit, for the engines of the roster."""
+    _, cell_list, scales = KITS[lane]
+    names = [name for name, _ in small_pass.ROSTER[lane]]
+    return {table_core.cell_id(c): c for scale in scales for c in cell_list(names, scale)}
+
+
+def load_over_cap(lane, cell, records):
+    """True when `records` (a verdict's `loads_over_cap`) say that the load this cell needs passed its limit."""
+    name = cell["backend"]
+    if lane == "text_search":
+        cls, config = text_search_cells.split_workload(cell["workload"])
+        name = f"{name}.{config}.{text_search_data.BY_SCALE[cell['scale']]}" + (".vec" if cls == "T08" else "")
+    return any(r["name"] == name and r.get("scale") in (None, cell["scale"]) for r in records)
+
+
+def read_json(path, missing):
+    if not path.is_file():
+        missing.append(str(path))
+        return {}
+    return json.loads(path.read_text())
+
+
+def check_cells(lane, found, registered):
+    unknown = sorted(set(found) - set(registered))
+    if unknown:
+        raise PayloadError(f"{lane}: cells that are not registered: {', '.join(unknown)}")
+
+
+def check_outcome(lane, cid, outcome):
+    if outcome not in FIGURES + WORDS:
+        raise PayloadError(f"{lane}: unknown outcome {outcome!r} of cell {cid}")
+
+
+def runs_stat(cell):
+    """The runs a figure is read from, with the spread and short flags of the verdict."""
+    n = len(cell["runs_used"]) if "runs_used" in cell else cell.get("n", 0)
+    flags = [
+        flag for key, flag in (("short", "short"), ("spread_over_limit", "spread over the limit")) if cell.get(key)
+    ]
+    return {"text": ", ".join([str(n), *flags])}
+
+
+def column_names(key):
+    """The columns of a metric: the median, then the lowest and the highest run."""
+    label = METRICS[key][0]
+    return [label, f"min {label}", f"max {label}"]
+
+
+def median_stat(value):
+    """The stat of a verdict's {median, min, max}."""
+    return {k: value[k] for k in ("median", "min", "max", "n") if k in value}
+
+
+def figure_stats(lane, cid, cell):
+    """{column: stat} of a verdict cell that has figures: the median, minimum and maximum over the counted runs, copied."""
+    stats = {}
+    for key, value in cell.items():
+        if isinstance(value, dict) and "geomean" in value:
+            if key not in METRICS:
+                raise PayloadError(f"{lane}: unknown metric {key!r} of cell {cid}")
+            median, low, high = column_names(key)
+            stats[median] = {"median": value["median"], "min": value["min"], "max": value["max"], "n": cell.get("n")}
+            stats[low] = {"median": value["min"]}
+            stats[high] = {"median": value["max"]}
+    recall = cell.get("recall10")
+    if isinstance(recall, dict):
+        for column, key in ((RECALL_MIN, "min"), (RECALL_MEDIAN, "median")):
+            if recall.get(key) is not None:
+                stats[column] = {"median": recall[key]}
+    return stats
+
+
+def entry(label, name, deployment, cid, versions, group, stats, row_label=None, size="small"):
+    version = ", ".join(versions.get(name, [])) or "version not recorded"
+    return {
+        "backend": row_label or label,
+        "backend_key": name,
+        "is_arcadedb": is_arcadedb(label),
+        "deployment": deployment,
+        "precision": None,
+        "build": None,
+        "image": None,
+        "version_name": f"{label}: {version}",
+        "host": None,
+        # the page bolds the best value among the rows of one `scale`: embedded and server databases are ranked apart, and the two durability classes too
+        "scale": group,
+        "scale_label": size,
+        "workload": cid,
+        "n_docs": None,
+        "metrics": stats,
+    }
+
+
+def table_of(table_id, title, dataset, source, rows, column_order, conditions=(), runs=True):
+    """A table of the payload from `rows` [(entry, word or None)]: a row with a word shows it in every figure column."""
+    present = {c for e, _ in rows for c in e["metrics"]}
+    columns = [c for c in column_order if c in present] or ["result"]
+    for e, word in rows:
+        for column in columns:
+            e["metrics"].setdefault(column, {"text": word or "not recorded"})
+        if runs:
+            e["metrics"]["runs"] = e.pop("runs")
+    directions = {label: d for label, d in METRICS.values() if label in columns}
+    directions.update({c: "up" for c in (RECALL_MIN, RECALL_MEDIAN, RECALL_CHANGES) if c in columns})
+    directions.update(
+        {c: "down" for c in columns if c.endswith((" p50 ms", " p99 ms")) and not c.startswith(("min ", "max "))}
+    )
+    directions.update({c: "down" for c in (MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN) if c in columns})
+    return {
+        "id": table_id,
+        "title": title,
+        "dataset": dataset,
+        "columns": [*columns, "runs"] if runs else columns,
+        "directions": directions,
+        "conditions": list(conditions),
+        "declared_absences": [],
+        "entries": [e for e, _ in rows],
+        "source_path": source,
+        "source_paths": [source],
+        "source_url": None,
+        "source_urls": None,
+        "sizes": [],
+        "withheld_scales": [],
+        "withheld_reason": None,
+        "instrument": None,
+    }
+
+
+def table_block(table_id, digests=True):
+    block = {"type": "benchmarkTable", "tableId": table_id}
+    return block if digests else {**block, "showDigests": False}
+
+
+def lane_blocks(overview, size, details, arcade):
+    """The blocks of a lane section: the overview, size and cost, then the per-operation tables and the ArcadeDB versions, collapsed."""
+    blocks = [table_block(t["id"], False) for t in [*overview, *size]]
+    for summary, tables in (
+        ("Per-operation tables, with the lowest and highest run and the number of runs", details),
+        ("ArcadeDB, all four versions", arcade),
+    ):
+        if tables:
+            blocks.append({"type": "details", "summary": summary, "body": [table_block(t["id"]) for t in tables]})
+    return blocks
+
+
+def overview_tables(slug, source, rows):
+    """Two overview tables, embedded and server: `rows` is [(row label, deployment, {database: stat})] in the order of the lane."""
+    out = []
+    for deployment in ("embedded", "server"):
+        mine = [(label, stats) for label, d, stats in rows if d == deployment]
+        columns = list(dict.fromkeys(name for _, stats in mine for name in stats))
+        if not columns:
+            continue
+        entries = []
+        for label, stats in mine:
+            e = entry(
+                label, "", deployment, label, {}, "overview", {c: stats.get(c, {"text": "not tested"}) for c in columns}
+            )
+            e.update({"version_name": None, "is_arcadedb": False})
+            entries.append((e, None))
+        title = f"{_title(slug)}: overview, {deployment} databases (medians)"
+        out.append(
+            table_of(
+                f"{slug}-overview-{deployment}", title, "operations by database", source, entries, columns, runs=False
+            )
+        )
+    return out
+
+
+def overview_rows(rows_of, order):
+    """[(row label, deployment, {database: stat})] from `rows_of` = [(workload label, metric keys, {engine name: (cell, word)})]."""
+    out = []
+    for workload, keys, cells in rows_of:
+        for key in keys or [None]:
+            row_label = workload if key is None else f"{workload}, {METRICS[key][0] if key in METRICS else key}"
+            for deployment in ("embedded", "server"):
+                stats = {}
+                for name, label, d in order:
+                    if d != deployment or not in_main_table(label) or name not in cells:
+                        continue
+                    cell, word = cells[name]
+                    if word is None and key is not None and isinstance(cell.get(key), dict):
+                        stats[label] = median_stat(cell[key])
+                    elif (
+                        word in (None, "not reached")
+                        and key == "recall10"
+                        and (cell.get("recall10") or {}).get("median") is not None
+                    ):  # a run under the recall floor has no speed; its recall is still a fact (#881)
+                        stats[label] = {"median": cell["recall10"]["median"]}
+                    else:
+                        stats[label] = {"text": word or "not recorded"}
+                if stats:
+                    out.append((row_label, deployment, stats))
+    return out
+
+
+def recorded(value, divisor=1):
+    """A size-and-cost figure as a stat, or None."""
+    if value is None:
+        return None
+    return {"median": value / divisor}
+
+
+def size_entry(label, name, deployment, versions, row_label, cell, word, load, disk, group=None):
+    """One row of a "Size and cost" table: memory and CPU from `cell`, `load` and `disk` as the caller read them ((stat or word)). `group`: the rows that are ranked together (default: the deployment)."""
+    stats = {LOAD_COLUMN: load, DISK_COLUMN: disk}
+    for key, column in (("mem_owned_mib", MEMORY_COLUMN), ("cpu_window_s", CPU_COLUMN)):
+        value = (cell.get("resources") or {}).get(key)
+        stats[column] = median_stat(value) if value and not word else {"text": word or "not recorded"}
+    e = entry(label, name, deployment, row_label, versions, group or deployment, stats, row_label=row_label)
+    return e, None
+
+
+SIZE_COLUMNS = [LOAD_COLUMN, MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN]
+
+
+def slug_of(lane, cell):
+    """The lane slug of the page: the table, document and graph kits hold an OLTP and an OLAP lane each, named on the cell."""
+    return cell["lane"].replace("_", "-") if lane in ("table", "document", "graph") else lane.replace("_", "-")
+
+
+def workload_label(lane, workload):
+    if lane == "key_value":
+        letter, clients = key_value_cells.split_workload(workload)
+        return f"workload {letter}, {clients} client{'' if clients == 1 else 's'}"
+    if lane == "text_search":
+        cls, config = text_search_cells.split_workload(workload)
+        return f"{cls}, {config} configuration"
+    return workload
+
+
+def workload_order(lane, cells):
+    """The workloads of a lane in the order of its `cell_list`, without the engine."""
+    seen = {}
+    for c in cells.values():
+        seen.setdefault((slug_of(lane, c), c["workload"]), None)
+    return list(seen)
+
+
+def kit_tables(lane, verdict, source):
+    """({lane slug: (tables, blocks)} of one kit, missing cell ids)."""
+    registered = registered_cells(lane)
+    found = {cid: c for cid, c in verdict.get("cells", {}).items() if not cid.endswith(table_core.AA_SUFFIX)}
+    check_cells(lane, found, registered)
+    over = verdict.get("loads_over_cap", [])
+    missing = []
+    for cid, cell in registered.items():
+        if cid not in found:
+            if load_over_cap(lane, cell, over):
+                found[cid] = {"outcome": "over cap", "runs_used": []}
+            else:
+                missing.append(f"{lane}: {cid}")
+    if missing:
+        return {}, missing
+    for cid, cell in found.items():
+        check_outcome(lane, cid, cell.get("outcome", "answered"))
+    versions = verdict.get("engine_versions", {})
+    order = engines_of(lane)
+    columns = [name for key in METRICS for name in column_names(key)]
+    per_slug = {}
+    for slug, workload in workload_order(lane, registered):
+        cells = [(cid, c) for cid, c in registered.items() if c["workload"] == workload and slug_of(lane, c) == slug]
+        lane_data = per_slug.setdefault(slug, {"details": [], "arcade": [], "rows_of": [], "workloads": []})
+        lane_data["workloads"].append(workload)
+        main, by_class = [], {}
+        for name, label, deployment in order:
+            for cid, c in cells:
+                if c["backend"] != name:
+                    continue
+                cell = found[cid]
+                outcome = cell.get("outcome", "answered")
+                strict = c["durability_class"] == "strict"
+                shown = label + (", strict durability" if strict else "")
+                word = None if outcome in FIGURES else outcome
+                by_class.setdefault(strict, {})[name] = (cell, word)
+
+                def row(row_label, group):
+                    stats = {} if word else figure_stats(lane, cid, cell)
+                    e = entry(label, name, deployment, cid, versions, group, stats, row_label=row_label)
+                    e["runs"] = runs_stat(cell)
+                    return e, word
+
+                if in_main_table(label):
+                    main.append(row(shown, f"{deployment} {c['durability_class']}"))
+                if is_arcadedb(label):
+                    lane_data["arcade"].append(
+                        row(
+                            f"{shown}, {workload_label(lane, workload)}",
+                            f"{deployment} {workload} {c['durability_class']}",
+                        )
+                    )
+        for strict, engines in sorted(by_class.items()):
+            keys = [
+                k for k in METRICS if any(isinstance(cell.get(k), dict) for cell, word in engines.values() if not word)
+            ]
+            text = workload_label(lane, workload) + (", strict durability" if strict else "")
+            lane_data["rows_of"].append((text, keys, engines))
+        title = f"{_title(slug)}: {workload_label(lane, workload)}"
+        table_id = f"{slug}-{workload}".replace(".", "-").lower()
+        lane_data["details"].append(table_of(table_id, title, cells[0][1]["scale"], source, main, columns))
+    out = {}
+    scale = KITS[lane][2][0]
+    for slug, data in per_slug.items():
+        overview = overview_tables(slug, source, overview_rows(data["rows_of"], order))
+        size = [
+            size_table(lane, slug, data["workloads"], registered, found, verdict.get("loads", {}), versions, source)
+        ]
+        arcade = [
+            table_of(
+                f"{slug}-arcadedb", f"{_title(slug)}: ArcadeDB, all versions", scale, source, data["arcade"], columns
+            )
+        ]
+        out[slug] = (
+            [*overview, *size, *data["details"], *arcade],
+            lane_blocks(overview, size, data["details"], arcade),
+        )
+    return out, []
+
+
+def size_table(lane, slug, workloads, registered, found, loads, versions, source):
+    """ "Size and cost" of a lane: memory and CPU from each database's cell of one named workload, load time and disk from its load."""
+    wanted = SOURCE_WORKLOAD.get(slug, workloads[0])
+    wanted = wanted if wanted in workloads else workloads[0]
+    load_cell = LOAD_CELL.get(lane)
+    rows = []
+    for name, label, deployment in engines_of(lane):
+        if not in_main_table(label):
+            continue
+        mine = {
+            c["workload"]: (cid, c)
+            for cid, c in registered.items()
+            if c["backend"] == name and slug_of(lane, c) == slug and c["durability_class"] != "strict"
+        }
+        if wanted not in mine:
+            continue
+        cid, c = mine[wanted]
+        cell = found[cid]
+        outcome = cell.get("outcome", "answered")
+        word = None if outcome in FIGURES else outcome
+        # the store the query cells of this lane open
+        store = f"{text_search_data.BY_SCALE[c['scale']]}/{name}.aligned" if lane == "text_search" else name
+        record = loads.get(store) or {}
+        gone = "over cap" if outcome == "over cap" else "not recorded"
+        disk = recorded(record.get("store_bytes"), 1048576) or {"text": gone}
+        load = recorded(record.get("build_s")) or {"text": gone}
+        if load_cell:
+            workload, metric = load_cell
+            bulk = [
+                found[i]
+                for i, x in registered.items()
+                if x["backend"] == name and x["workload"] == workload and x["durability_class"] != "strict"
+            ]
+            state = bulk[0].get("outcome", "answered") if bulk else "not tested"
+            value = bulk[0].get(metric) if bulk else None
+            load = (
+                median_stat(value)
+                if state in FIGURES and value
+                else {"text": "not recorded" if state in FIGURES else state}
+            )
+        rows.append(size_entry(label, name, deployment, versions, label, cell, word, load, disk))
+    how = (
+        "load time (index build included) is the bulk-load cell of the timed pass"
+        if load_cell
+        else "load time (index build included) is one load of the data step, outside the timed pass"
+    )
+    note = (
+        f"{_title(slug)}: peak memory (owned) and CPU seconds (timed parts) are each database's {workload_label(lane, wanted)} cell; "
+        f"{how}; disk is what that database's load left."
+    )
+    return table_of(
+        f"{slug}-size", f"{_title(slug)}: size and cost", "medians", source, rows, SIZE_COLUMNS, [note], runs=False
+    )
+
+
+def _title(slug):
+    return next(ln["title"] for ln in LANES if ln["slug"] == slug)
+
+
+def vector_tables(verdict, versions, source):
+    """((tables, blocks) of the vector lane, missing cell ids)."""
+    from vector_lane import schedule
+
+    registered = registered_vector_cells()
+    found = {c: v for c, v in verdict.get("cells", {}).items() if not c.endswith(schedule.CONTROL_SUFFIX)}
+    changes = {c: v for c, v in verdict.get("changes", {}).items() if not c.endswith(schedule.CONTROL_SUFFIX)}
+    check_cells("vector", [*found, *changes], registered)
+    missing = [f"vector: {cid}" for cid in registered if cid not in found]
+    if missing:
+        return ([], []), missing
+    for cid, cell in found.items():
+        check_outcome("vector", cid, cell.get("outcome"))
+    datasets = list(dict.fromkeys(schedule.split_cell(c)[1] for c in registered))
+    order = engines_of("vector")
+    main_columns = [name for key in VECTOR_METRICS for name in column_names(key)] + [RECALL_MIN, RECALL_MEDIAN]
+    change_columns = [
+        column
+        for s in CHANGE_SPEEDS
+        for column in (s.replace("_", " "), f"min {s.replace('_', ' ')}", f"max {s.replace('_', ' ')}")
+    ] + [RECALL_CHANGES]
+    details, arcade, size, rows_of = [], [], [], []
+    for dataset in datasets:
+        main, changed, engines = [], [], {}
+        for name, label, deployment in order:
+            cid = schedule.cell_id(name, dataset)
+            if cid not in found:
+                continue
+            cell = found[cid]
+            outcome = cell["outcome"]
+            word = None if outcome in FIGURES else outcome
+            engines[name] = (cell, word)
+
+            def row(row_label, group):
+                stats = {} if word else figure_stats("vector", cid, cell)
+                if (
+                    outcome == "not reached"
+                ):  # a run under the recall floor has no speed; its recall is still a fact (#881)
+                    stats = {k: v for k, v in figure_stats("vector", cid, cell).items() if k.startswith("recall")}
+                e = entry(label, name, deployment, cid, versions, group, stats, row_label=row_label)
+                e["runs"] = runs_stat(cell)
+                return e, word
+
+            if in_main_table(label):
+                main.append(row(label, deployment))
+                load = (
+                    median_stat(cell["load_s"]) if not word and "load_s" in cell else {"text": word or "not recorded"}
+                )
+                built = (cell.get("resources") or {}).get("disk_bytes")
+                disk = recorded(built and built["median"], 1048576) or {"text": word or "not recorded"}
+                size.append(
+                    size_entry(
+                        label,
+                        name,
+                        deployment,
+                        versions,
+                        f"{label}, {dataset}",
+                        cell,
+                        word,
+                        load,
+                        disk,
+                        group=f"{deployment} {dataset}",
+                    )
+                )
+            if is_arcadedb(label):
+                arcade.append(row(f"{label}, {dataset}", f"{deployment} {dataset}"))
+            if changes and in_main_table(label):
+                changed.append(_change_row(cid, changes.get(cid), word, label, name, deployment, versions))
+        rows_of.append((dataset, ["p50_ms", "qps"], engines))
+        rows_of.append((f"{dataset}, recall@10", ["recall10"], engines))
+        details.append(table_of(f"vector-{dataset}", f"Vector: {dataset}", dataset, source, main, main_columns))
+        if changes:
+            title = f"Vector: changing top 10, {dataset}"
+            details.append(table_of(f"vector-changes-{dataset}", title, dataset, source, changed, change_columns))
+    overview = overview_tables("vector", source, overview_rows(rows_of, order))
+    note = "Vector: peak memory (owned), CPU seconds (timed parts), load time (index build included), and disk are each database's cell on that data set."
+    sizes = [
+        table_of("vector-size", "Vector: size and cost", "medians", source, size, SIZE_COLUMNS, [note], runs=False)
+    ]
+    arcades = [table_of("vector-arcadedb", "Vector: ArcadeDB, all versions", "small", source, arcade, main_columns)]
+    return ([*overview, *sizes, *details, *arcades], lane_blocks(overview, sizes, details, arcades)), []
+
+
+def _change_row(cid, change, cell_word, label, name, deployment, versions):
+    """One row of a changing-top-10 table. A cell with no changes entry shows the outcome word of the cell, or `not run`."""
+    stats, word, runs = {}, cell_word or "not run", {"text": "0"}
+    if change is not None:
+        check_outcome("vector changes", cid, change["outcome"])
+        word = None if change["outcome"] in FIGURES else change["outcome"]
+        if change.get("recall10") is not None:
+            stats[RECALL_CHANGES] = {"median": change["recall10"], "n": change["n"]}
+        if not word:
+            for key in CHANGE_SPEEDS:
+                if change.get(key) is not None:
+                    column = key.replace("_", " ")
+                    low, high = change["range"][key]
+                    stats[column] = {"median": change[key], "min": low, "max": high, "n": change["n"]}
+                    stats[f"min {column}"], stats[f"max {column}"] = {"median": low}, {"median": high}
+        runs = runs_stat({"n": change["n"], "spread_over_limit": change.get("spread_over_limit")})
+    e = entry(label, name, deployment, cid, versions, deployment, stats)
+    e["runs"] = runs
+    return e, word
+
+
+def vector_versions(path, missing):
+    """{arm: versions} of the vector rows (its verdict carries none)."""
+    if not path.is_file():
+        missing.append(str(path))
+        return {}
+    out = {}
+    for line in path.read_text().splitlines():
+        row = json.loads(line) if line.strip() else {}
+        if row.get("engine_version") and row.get("role", "data") == "data":
+            out.setdefault(row["backend"], set()).add(str(row["engine_version"]))
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def build_payload(results, run):
+    """The payload of the run `run` (its run.json) from the work root `results`."""
+    name = run["run"]
+    host = run.get("host") or {}
+    overrides = run.get("lane_overrides", {})
+    wanted = [ln["slug"] for ln in LANES]
+    lacking = [s for s in wanted if not overrides.get(s, {}).get("data")]
+    if not host.get("name") or lacking:
+        raise PayloadError(
+            f"run.json of {name} needs host.name and lane_overrides.<lane>.data; lacking for: {', '.join(lacking) or 'host'}"
+        )
+    by_slug, missing, all_versions = {}, [], {}
+    for lane, (folder, _, _) in KITS.items():
+        rel = f"{folder}/work/verdicts.json"
+        absent = []
+        verdict = read_json(results / rel, absent)
+        tables, lost = kit_tables(lane, verdict, rel)
+        missing += [f"no file {p}" for p in absent] + lost
+        by_slug.update(tables)
+        all_versions[lane] = verdict.get("engine_versions", {})
+    absent = []
+    rel = "vector/run/verdict.json"
+    verdict = read_json(results / rel, absent)
+    all_versions["vector"] = vector_versions(results / "vector/run/rows.jsonl", absent)
+    by_slug["vector"], lost = vector_tables(verdict, all_versions["vector"], rel)
+    missing += [f"no file {p}" for p in absent] + lost
+    if missing:
+        raise PayloadError("the pass is not complete; missing:\n  " + "\n  ".join(missing))
+
+    versions = []
+    for lane, by_engine in all_versions.items():
+        labels = {n: label for n, label, _ in engines_of(lane)}
+        named = [f"{labels[n]} {', '.join(v)}" for n, v in by_engine.items() if n in labels]
+        versions.append(f"Engine versions, {lane.replace('_', ' ')} lane: {'; '.join(named) or 'not recorded'}.")
+    arcade = sorted({v for by in all_versions.values() for n, vs in by.items() if n.startswith("arcadedb") for v in vs})
+    method = list(page_build.METHOD)
+    method[4] = (
+        "**Repeated runs.** A figure is the median over the runs the cell is read from (3, or 5 when the first 3 spread by more than "
+        "5 percent, and the row then says so), with the lowest and the highest run in the per-operation tables. In a table, an arrow ↑ "
+        "after a column name means higher is better and ↓ means lower is better; the best value of a column among embedded databases, "
+        "and among server databases, is bold."
+    )
+    tables = [t for slug in wanted for t in by_slug.get(slug, ([], []))[0]]
+    return {
+        "source": "the verdict files of the pass",
+        "generator": "experiments/run_payload.py",
+        "arcadedb_version": None,
+        "arcadedb_engines": arcade,
+        "instrument": name,
+        "setup": {"hosts": {host["name"]: {k: v for k, v in host.items() if k != "name"}}},
+        "status": {
+            "stamp": f"Run {name} · measured on {host['name']}",
+            "release": f"ArcadeDB release of the rows: {', '.join(arcade) or 'not recorded'}.",
+        },
+        "pending_tables": {},
+        "conditions": [f"Host: {host['name']}.", *versions],
+        "compares": COMPARES.format(run=name),
+        "method": method,
+        "lane_tables": {slug: [t["id"] for t in by_slug.get(slug, ([], []))[0]] for slug in wanted},
+        "lane_blocks": {slug: by_slug[slug][1] for slug in wanted if slug in by_slug},
+        "tables": tables,
+    }
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--results", required=True, type=Path, help="the work root of the pass")
+    ap.add_argument("--run", required=True, help="YY.MM; runs/<YY.MM>/run.json must exist")
+    args = ap.parse_args(argv)
+    run = page_build.load_run_spec(args.run)
+    payload = build_payload(args.results, run)
+    target = page_build.RUNS / args.run / run["payload"]
+    target.write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n")
+    print(f"wrote {target}")
+    print(f"wrote {page_build.write_page(args.run)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

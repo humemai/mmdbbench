@@ -3001,3 +3001,23 @@ def test_child_python_per_backend(tmp_path):
         raise AssertionError("a missing interpreter must refuse")
     except RuntimeError:
         pass
+
+
+@pytest.mark.parametrize(
+    "name", ["arcadedb_server", "arcadedb_server_native", "arcadedb_embedded", "arcadedb_embedded_native"]
+)
+def test_a_select_star_row_of_arcadedb_is_in_column_order_whatever_order_the_record_has(monkeypatch, name):
+    """The server's JSON answer and the native embedded build's record do not keep the column order, and the lane compares a row by position: `point_read` was `wrong`."""
+
+    doc = {"o_orderstatus": "O", "o_clerk": "c", "o_cust": "#4:2", "o_orderdate": "1996-01-02", "o_shippriority": 0, "o_custkey": 370,
+           "o_totalprice": 172799.49, "o_orderkey": 1, "o_comment": "x", "o_orderpriority": "5-LOW", "@rid": "#7:0", "@type": "orders"}  # fmt: skip
+    want = (1, 370, "O", 172799.49, "1996-01-02", "5-LOW", "c", 0, "x")
+    eng = engines.ENGINES[name](cpus="0-3", mem_gb=3)
+    if "server" in name:
+        monkeypatch.setattr(eng, "run", lambda sql, params=None, language="sql": [doc])
+    else:
+        eng.db = SimpleNamespace(query=lambda language, sql, *params: SimpleNamespace(to_list=lambda: [doc]))
+    (got,) = eng.fetch("SELECT * FROM orders WHERE o_orderkey = ?", (1,))
+    assert got == want + ("#4:2",)  # the link property after the columns
+    assert cells._same_row(got, want)
+    assert eng.fetch("SELECT o_clerk FROM orders")[0][:2] == ("O", "c")  # any other statement is left as it comes

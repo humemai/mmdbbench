@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import statistics
 import sys
 import time
 
@@ -848,6 +849,9 @@ def cmd_verdict(a):
                 "reasons": sorted(set(invalid.get(cid, []))),
             }
         )
+        fig["spread_over_limit"] = verdict.spread_flag([verdict.run_figure(r) for r in rs], rule_holder)
+        if fig.get("n"):
+            fig["resources"] = verdict.resource_figures(runs)
         fig["n_valid"] = len(rs)
         fig["runs_used"] = [
             r.get("exec_id") or r.get("job") for r in runs
@@ -861,6 +865,8 @@ def cmd_verdict(a):
         ] = {  # the page prints the recall next to every speed: the lowest and the mean of the runs the figure is read from (#881)
             "min": min(recalls) if recalls else None,
             "mean": sum(recalls) / len(recalls) if recalls else None,
+            "median": statistics.median(recalls) if recalls else None,
+            "max": max(recalls) if recalls else None,
             "runs_with_a_speed": sum(1 for r in runs if verdict.run_index(r) is not None),
         }
         cells[cid] = fig
@@ -893,7 +899,12 @@ def cmd_verdict(a):
             copy=ctl["copy"],
         ),
     }
-    print(json.dumps(result, indent=1))
+    text = json.dumps(result, indent=1)
+    path = os.path.join(a.out_dir, "verdict.json")
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write(text + "\n")
+    os.replace(path + ".tmp", path)
+    print(text)
     return 0
 
 

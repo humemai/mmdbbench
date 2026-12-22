@@ -2471,7 +2471,10 @@ class TextNeo4j(TextMixin, tl.Engine):
         if not b["terms"]:
             return []
         call, params = self._call(b)
-        return [r["id"] for r in self._run(f"{call} RETURN node.docid AS id", **params)]
+        where = ""
+        if b.get("filter"):
+            where, params["s"] = " WHERE node.share < $s", b["filter"]["share_lt"]
+        return [r["id"] for r in self._run(f"{call}{where} RETURN node.docid AS id", **params)]
 
     # writes -----------------------------------------------------------
     def insert_batch(self, docs):

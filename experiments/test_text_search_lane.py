@@ -2074,6 +2074,15 @@ def test_arangodb_vector_side_is_the_vector_index_at_the_smallest_nprobe_that_re
     assert b.run_stats()["arangodb_nprobe"] == 24 and b.run_stats()["arangodb_vector_target"] == 0.95
 
 
+def test_neo4j_reads_the_whole_match_set_with_the_filter_of_the_binding(monkeypatch):
+    e, asked = te.TextNeo4j(), []
+    monkeypatch.setattr(e, "_run", lambda text, **params: asked.append((text, params)) or [{"id": 3}])
+    assert e.match_all({"op": "filtered", "terms": ["a"], "k": 5, "filter": {"share_lt": 7}}) == [3]
+    assert " WHERE node.share < $s RETURN" in asked[0][0] and asked[0][1] == {"q": "a", "s": 7}
+    e.match_all({"op": "term", "terms": ["a"], "k": 5})
+    assert "WHERE" not in asked[1][0] and asked[1][1] == {"q": "a"}
+
+
 def test_mongodb_text_is_a_real_class_that_builds_the_operators_of_the_page():
     assert (
         "mongodb_text" in te.ENGINES

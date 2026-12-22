@@ -35,6 +35,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 for _d in (HERE, os.path.join(HERE, "table_lanes")):
     if _d not in sys.path:
         sys.path.insert(0, _d)
+import row_provenance  # noqa: E402
 import shared_queue as sq  # noqa: E402
 import table_analyze  # noqa: E402
 import table_core as core  # noqa: E402
@@ -112,6 +113,30 @@ class Lane:
         self.setup()
         return driver.calibrate(self.ctx, cfg, self.schedule, self.cbid, log, exclude=exclude)
 
+    def calibration_plan(self, cfg, exclude=()):
+        """{cell: {"full": cap in MiB, "first": first limit or None, "weight": charges}} of the cells that still need a calibration run (the driver's own list), for the one calibration queue of all lanes (#878)."""
+        self.setup()
+        todo = driver.calibration_todo(self.ctx, cfg, self.schedule, self.cbid, exclude)
+        first = driver.calibration_first_caps(self.ctx, self.schedule, todo)
+        weights = driver.queue_weights(self.ctx, {c: self.cbid[c] for c in todo})
+        return {
+            c: {"full": float(self.schedule["peaks_mb"][c]), "first": first.get(c), "weight": weights.get(c, 1)}
+            for c in todo
+        }
+
+    def calibration_hooks(self, cfg, caps, log):
+        """`start` and `finish` of this lane's calibration runs at `caps` {cell: MiB} (never data); each run's peak is written as it ends."""
+        self.setup()
+        ctx = dict(self.ctx, claim_cpus=",".join(cfg.workers))
+        return driver.lane_hooks(
+            ctx, cfg, self.schedule, self.cbid, caps, calibration=True, row_extra={"modality": self.name}, log=log
+        )
+
+    def calibration_over(self, small):
+        """The cells that reached, or failed at, their first limit `small` {cell: MiB}: they run again at the cap."""
+        self.setup()
+        return driver.calibration_went_over(self.ctx, self.schedule, small)
+
     def missing_peaks(self, peaks):
         """The cells the calibration block must give a peak (the driver's own list: capped, needed, not the A/A copy) that `peaks` lacks."""
         sch = self.schedule
@@ -161,6 +186,10 @@ class Lane:
             log=log,
         )
 
+    def resume_rows(self, pass_id):
+        """The data rows of this pass already on disk, for the provenance check of a resume (#878)."""
+        return driver.resume_rows(self.ctx, pass_id)
+
     def have(self, cells, pass_id):
         """Valid parallel runs of this pass already on disk, per cell (a restart does not repeat them)."""
         return driver.have_valid(self.ctx, set(cells), mixed_pass=pass_id)
@@ -168,6 +197,9 @@ class Lane:
     def have_settled(self, cells, pass_id):
         """{cell: outcome} of the cells a finished run of this pass already settled."""
         return driver.have_settled(self.ctx, set(cells), mixed_pass=pass_id)
+    def have_bad(self, cells, pass_id):
+        """{cell: [reasons]} of this pass's runs on disk that were invalid for the cell's own reason."""
+        return driver.have_bad(self.ctx, set(cells), mixed_pass=pass_id)
 
     def have_figures(self, cells, pass_id):
         """{cell: [figure of each valid run]} of the same runs: what the spread rule reads on a restart."""
@@ -256,11 +288,58 @@ class VectorLane:
             _, too_big = self.vm.queue_run.split_by_need(missing, self.a.mem_gib * 1024, {}, cfg)
             missing = [c for c in missing if c not in too_big or c not in set(exclude)]
         if missing:  # a cell with no learned peak is calibrated once, never as data (PREREG-vector-lane.md section 12)
-            self.vm.run_block(self.a, self.sched, cfg, self.spec, missing, peaks, self.peaks_path, calibration=True)
+            self.vm.calibrate_cells(self.a, self.sched, cfg, self.spec, missing, peaks, self.peaks_path)
         return self.read_peaks()
 
     def missing_peaks(self, peaks):
         return sorted(c for c in self.sched["cells"] if c not in peaks)
+
+    def calibration_plan(self, cfg, exclude=()):
+        vm, a = self.vm, self.a
+        peaks = self.read_peaks()
+        missing = [c for c in self.sched["cells"] if c not in peaks]
+        if exclude:
+            _, too_big = vm.queue_run.split_by_need(missing, a.mem_gib * 1024, {}, cfg)
+            missing = [c for c in missing if c not in too_big or c not in set(exclude)]
+        cap = float(a.mem_gib * 1024)
+        first = float(getattr(a, "calibration_first_gb", vm.FIRST_LIMIT_GIB) or 0) * 1024
+        two = bool(first) and first < cap and not a.no_cgroup
+        weights = vm.calibration_weights(missing)
+        return {c: {"full": cap, "first": first if two else None, "weight": weights.get(c, 1)} for c in missing}
+
+    def calibration_hooks(self, cfg, caps, log):
+        a, vm = self.a, self.vm
+        base = vm.common_cell_args(a, a.out_dir)
+        rows_path = os.path.join(a.out_dir, "rows_CALIBRATION.jsonl")
+        base = base[: base.index("--out")] + ["--out", rows_path]
+        log_path = os.path.join(a.out_dir, "queue_CALIBRATION.jsonl")
+        argv_for = vm.timed_argv_for(a, self.spec, base, True)
+
+        def save(job=None, record=None):
+            learned = vm.queue_run.learn_peaks(
+                qlog=vm.queue_run.read_log(log_path), rows=vm.read_rows(rows_path), full_mb=a.mem_gib * 1024
+            )
+            merged = dict(self.read_peaks(), **learned)
+            tmp = self.peaks_path + ".new"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(merged, fh, indent=1, sort_keys=True)
+            os.replace(tmp, self.peaks_path)
+
+        return vm.queue_run.queue_hooks(
+            cfg,
+            argv_for,
+            lambda: vm.read_rows(rows_path),
+            log_path,
+            cgroup=not a.no_cgroup,
+            cap_s=self.sched["run_cap_s"],
+            env_extra={"VECLANE_MODALITY": self.name},
+            throttle_voids=False,
+            after_run=save,
+        )
+
+    def calibration_over(self, small):
+        log_path = os.path.join(self.a.out_dir, "queue_CALIBRATION.jsonl")
+        return set(self.vm.cells_over_first_limit(log_path, list(small), self.a.mem_gib * 1024))
 
     def items(self, learned, cfg, exclude=()):
         suffix = self.vm.schedule.CONTROL_SUFFIX
@@ -296,11 +375,20 @@ class VectorLane:
             full_mb=a.mem_gib * 1024,
         )
 
+    def resume_rows(self, pass_id):
+        return [
+            r
+            for r in self.vm.read_rows(self.rows_path)
+            if r.get("mixed_pass") == pass_id and r.get("role", "data") == "data"
+        ]
+
     def have(self, cells, pass_id):
         return self.vm.valid_have(self.rows_path, self.log_path, calibration=False, mixed_pass=pass_id)
 
     def have_settled(self, cells, pass_id):
         return self.vm.valid_settled(self.rows_path, self.log_path, pass_id)
+    def have_bad(self, cells, pass_id):
+        return {}  # the vector lane's own-invalid runs are not carried over a restart
 
     def have_figures(self, cells, pass_id):
         return self.vm.valid_figures(self.rows_path, self.log_path, mixed_pass=pass_id)
@@ -578,6 +666,83 @@ def lane_exclusions(lane, keys):
     return {split_key(k)[1] for k in keys if split_key(k)[0] == lane.name}
 
 
+def calibrate_together(lanes, cfg, log=print, exclude=None):
+    """The calibration of every lane in ONE queue over the one memory budget, the largest limits first (#878): a lane no longer calibrates alone while the others wait. Step 1 runs every cell that
+    needs a peak at its first limit (the lane's smaller one, else its cap); step 2 runs again, at the cap, the cells that reached the first limit or failed at it. Each run's peak is written as the run ends
+    (the lane's hooks), so an interrupted calibration keeps what it measured. Returns {lane: peaks}."""
+    exclude = exclude or {}
+    plans = {ln.name: ln.calibration_plan(cfg, exclude.get(ln.name, ())) for ln in lanes}
+    by_name = {ln.name: ln for ln in lanes}
+    if not any(plans.values()):
+        log("calibration: every cell has a peak, nothing to calibrate")
+        return {ln.name: ln.read_peaks() for ln in lanes}
+
+    def run_step(step, caps_of):
+        caps = {key(lane, c): cap for lane, cs in caps_of.items() for c, cap in cs.items()}
+        if not caps:
+            return
+        weights = {key(lane, c): plans[lane][c]["weight"] for lane, cs in caps_of.items() for c in cs}
+        jobs = sorted(
+            caps, key=lambda k: (-caps[k], k)
+        )  # the largest first: the big runs start while the budget is empty
+        q = {"needed": {k: 1 for k in jobs}, "jobs": [], "n_workers": cfg.n, "seed": 0}
+        for i, k in enumerate(jobs):
+            q["jobs"].append({"job": f"c{step}{i:04d}", "cell": k, "rep": 1, "block": 1})
+        hooks = {lane: by_name[lane].calibration_hooks(cfg, caps_of[lane], log) for lane in caps_of}
+        log(
+            f"calibration step {step} (never data): {len(jobs)} runs of {len(caps_of)} lanes, limits {sorted({int(v) for v in caps.values()}, reverse=True)} MiB, one queue"
+        )
+
+        def start(job, cpus, need):
+            lane, cid = split_key(job["cell"])
+            return hooks[lane][0](dict(job, cell=cid), cpus, need)
+
+        def finish(job, proc, rec):
+            lane, cid = split_key(job["cell"])
+            return hooks[lane][1](dict(job, cell=cid), proc, rec)
+
+        sq.run_queue(
+            cfg,
+            q,
+            caps,
+            start,
+            finish,
+            clock=driver.time.time,
+            sleep=driver.time.sleep,
+            poll_s=driver.QUEUE_POLL_S,
+            log=log,
+            weights=weights,
+            throttle_read=sq.sysfs_throttle_ms,
+            throttle_voids=False,  # a calibration run measures a memory peak: heat is recorded, never a reason
+        )
+
+    step1 = {lane: {c: (p["first"] or p["full"]) for c, p in plan.items()} for lane, plan in plans.items() if plan}
+    for lane, plan in plans.items():
+        for c, p in plan.items():
+            if sq.need_mb(cfg, p["first"] or p["full"]) > cfg.budget_mb:
+                raise sq.QueueError(
+                    f"{key(lane, c)}: the calibration limit needs more than the budget {cfg.budget_mb} MiB"
+                )
+    run_step(1, step1)
+    step2 = {}
+    for lane, plan in plans.items():
+        small = {c: p["first"] for c, p in plan.items() if p["first"]}
+        again = by_name[lane].calibration_over(small) if small else set()
+        again |= {c for c, p in plan.items() if c in again}
+        if again:
+            step2[lane] = {c: plan[c]["full"] for c in sorted(again)}
+    for lane, cs in step2.items():
+        for c, cap in cs.items():
+            if sq.need_mb(cfg, cap) > cfg.budget_mb:
+                raise sq.QueueError(
+                    f"{key(lane, c)}: the cap of {cap} MiB needs more than the budget {cfg.budget_mb} MiB"
+                )
+    if step2:
+        log(f"calibration: {sum(len(v) for v in step2.values())} cells run again at their cap")
+    run_step(2, step2)
+    return {ln.name: ln.read_peaks() for ln in lanes}
+
+
 def calibrate_all(lanes, cfg, log=print, allow_missing=(), work=None):
     """The calibration block of `mixed_pass` alone: each lane's cells without a learned peak run once, their peaks are written, no timed run starts.
     Returns {lane: peaks}. `parallel` afterwards finds every peak and calibrates nothing. A cell the pass needs that still has no peak (a failed
@@ -587,7 +752,7 @@ def calibrate_all(lanes, cfg, log=print, allow_missing=(), work=None):
     they still have no peak), and `plan` and `parallel` leave them out of the queue."""
     check_env(lanes)
     allowed = set(allow_missing) | (read_excluded(work) if work else set())
-    out = {ln.name: ln.calibrate(cfg, log, exclude=lane_exclusions(ln, allowed)) for ln in lanes}
+    out = calibrate_together(lanes, cfg, log, {ln.name: lane_exclusions(ln, allowed) for ln in lanes})
     missing = [key(ln.name, c) for ln in lanes for c in ln.missing_peaks(out[ln.name])]
     excluded = sorted(k for k in missing if k in allowed)
     missing = [k for k in missing if k not in allowed]
@@ -610,9 +775,7 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
     check_env(lanes)
     check_stores(lanes)
     excluded = read_excluded(work)
-    learned = {}
-    for ln in lanes:
-        learned[ln.name] = ln.calibrate(cfg, log, exclude=lane_exclusions(ln, excluded))
+    learned = calibrate_together(lanes, cfg, log, {ln.name: lane_exclusions(ln, excluded) for ln in lanes})
     queue, solo_only = merge(lanes, cfg, learned, seed, exclude=excluded)
     queue["pass_id"] = pass_id
     path, probs = write_queue(work, queue, cfg, solo_only, lanes)
@@ -622,9 +785,10 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
     if probs:
         raise SystemExit("QUEUE_PROBLEMS: " + "; ".join(probs[:5]))
     by_name = {ln.name: ln for ln in lanes}
-    hooks, have, have_figures, settled = {}, {}, {}, {}
+    hooks, have, have_figures, have_bad, settled = {}, {}, {}, {}, {}
     for ln in lanes:
         ln.setup()
+        row_provenance.refuse_mix(ln.resume_rows(pass_id), "resume the pass", current=row_provenance.harness_commit())
         if ln.ctx.get("static"):
             driver.write_static_rows(
                 ln.ctx
@@ -637,6 +801,8 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
             have_figures[key(ln.name, c)] = v
         for c, v in ln.have_settled(queued, pass_id).items():
             settled[key(ln.name, c)] = v
+        for c, v in ln.have_bad(queued, pass_id).items():
+            have_bad[key(ln.name, c)] = v
 
     def start(job, cpus, need):
         lane, cid = split_key(job["cell"])
@@ -659,6 +825,7 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
         poll_s=driver.QUEUE_POLL_S,
         log=log,
         have=have,
+        have_bad=have_bad,
         have_figures=have_figures,
         settled=settled,
         throttle_read=sq.sysfs_throttle_ms,

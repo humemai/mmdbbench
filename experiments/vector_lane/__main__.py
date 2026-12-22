@@ -12,6 +12,7 @@ from . import containers, datasets, engines, limits, queue_run, schedule, scorin
 
 import bench_common  # noqa: E402  (engines puts experiments/ on sys.path)
 import humemdb_pin  # noqa: E402
+import row_provenance  # noqa: E402
 import shared_queue as sq  # noqa: E402
 
 PEAK_FACTOR = (
@@ -398,10 +399,10 @@ def run_plan(a):
     peaks = json.load(open(peaks_path, encoding="utf-8")) if os.path.exists(peaks_path) else {}
     missing = [c for c in s["cells"] if c not in peaks]
     if a.phase == "calibrate":
-        run_block(a, s, cfg, spec, missing, peaks, peaks_path, calibration=True)
+        calibrate_cells(a, s, cfg, spec, missing, peaks, peaks_path)
         return 0
     if missing:  # the learned peaks come first: a cell absent from peaks.json is calibrated, once, never as data (PREREG section 12)
-        run_block(a, s, cfg, spec, missing, peaks, peaks_path, calibration=True)
+        calibrate_cells(a, s, cfg, spec, missing, peaks, peaks_path)
         peaks = json.load(open(peaks_path, encoding="utf-8")) if os.path.exists(peaks_path) else {}
     run_block(a, s, cfg, spec, schedule.queue_cells(s), peaks, peaks_path, calibration=False)
     return 0
@@ -415,11 +416,11 @@ def queue_config(a):
         sys.exit(f"QUEUE_CONFIG: {e}")
 
 
-def block_needs(a, cells, peaks, cfg, calibration):
+def block_needs(a, cells, peaks, cfg, calibration, cap_mb=None):
     """The memory need of every cell of a block in MiB, before the margin. Calibration block: the lane cap (`--mem-gib`, 24 GiB), because nothing is known yet.
     Timed block: ceil(1.2 x the cell's learned peak), never above the cap; a cell with no learned peak needs the cap. The copy of the control cell takes the
     figure of its original. A cell whose need plus margin is above the whole budget stops the start (that is the only refusal)."""
-    cap = a.mem_gib * 1024
+    cap = cap_mb or a.mem_gib * 1024
     measured = (
         {}
         if calibration
@@ -518,13 +519,13 @@ def valid_have(rows_path, log_path, calibration, mixed_pass=None):
     return have
 
 
-def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
+def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration, cap_mb=None, name_tag=""):
     """One block of the queue: the calibration block (each missing cell once, never data) or the timed queue (every cell until 5 valid runs)."""
-    tag = "_CALIBRATION" if calibration else ""
+    tag = ("_CALIBRATION" if calibration else "") + name_tag
     if not cells:
         print("calibration: every cell has a learned peak, nothing to calibrate", flush=True)
         return
-    needs = block_needs(a, cells, peaks, cfg, calibration)
+    needs = block_needs(a, cells, peaks, cfg, calibration, cap_mb)
     n_order = max(1, min(cfg.n, len(cells)))
     q = sq.build_queue(
         cells,
@@ -568,7 +569,7 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
         dry_run(a, cfg, q, needs, s, title=what)
         return
     base = common_cell_args(a, a.out_dir)
-    rows_path = os.path.join(a.out_dir, f"rows{tag}.jsonl")
+    rows_path = os.path.join(a.out_dir, f"rows{'_CALIBRATION' if calibration else ''}.jsonl")
     if calibration:
         base = base[: base.index("--out")] + ["--out", rows_path]
     log_path = os.path.join(a.out_dir, f"queue{tag}.jsonl")
@@ -576,6 +577,18 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
     argv_for = timed_argv_for(a, spec, base, calibration)
     have = valid_have(rows_path, log_path, calibration)
     figures = {} if calibration else valid_figures(rows_path, log_path)
+
+    def save_learned_peaks(job=None, record=None):
+        """A calibration run's peak is written as the run ends, not when the block ends: an interrupted calibration keeps what it measured (#878)."""
+        learned = queue_run.learn_peaks(
+            qlog=queue_run.read_log(log_path), rows=read_rows(rows_path), full_mb=a.mem_gib * 1024
+        )
+        merged = dict(json.load(open(peaks_path, encoding="utf-8")) if os.path.exists(peaks_path) else {}, **learned)
+        tmp = peaks_path + ".new"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(merged, f, indent=1, sort_keys=True)
+        os.replace(tmp, peaks_path)
+
     res = queue_run.run_queue_phase(
         cfg,
         q,
@@ -591,6 +604,8 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
         busy_required=not calibration,
         throttle_voids=not calibration,  # a calibration run measures a memory peak: heat is recorded, never a reason
         full_mb=None if calibration else a.mem_gib * 1024,
+        after_run=save_learned_peaks if calibration else None,
+        weights=calibration_weights(cells) if calibration else None,
     )
     print(
         f"{what} done: valid runs {sum(res['valid'].values())}, cells short {res['short']}, broken {res['broken'] or 'none'}, stopped {res['stopped'] or 'none'}, never started {len(res['dropped'])}"
@@ -611,16 +626,59 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
             indent=1,
         )
     if calibration:
-        learned = queue_run.learn_peaks(qlog=queue_run.read_log(log_path), rows=read_rows(rows_path))
-        peaks = dict(peaks, **learned)
-        tmp = peaks_path + ".new"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(peaks, f, indent=1, sort_keys=True)
-        os.replace(tmp, peaks_path)
+        save_learned_peaks()
+        learned = queue_run.learn_peaks(
+            qlog=queue_run.read_log(log_path), rows=read_rows(rows_path), full_mb=a.mem_gib * 1024
+        )
         lost = sorted(c for c in cells if c not in learned)
         print(
             f"learned peaks of {len(learned)} cells written to {peaks_path}; no peak read for {lost or 'none'} (these cells need the cap)"
         )
+
+
+def calibration_weights(cells):
+    """{cell: 2} for a served arm in a calibration block: its client scope and its server container can each reach the limit, so the queue charges the cell twice (#678, #878). An arm with a store copy is one process."""
+    return {c: 2 for c in cells if engines.ENGINES[schedule.split_cell(c)[0]].COPY_KIND is None}
+
+
+FIRST_LIMIT_GIB = 8  # the first limit of a calibration run: several fit the budget at once; a run that reaches 95 percent of it, or fails for memory, runs again at the cap (#878)
+
+
+def calibrate_cells(a, s, cfg, spec, cells, peaks, peaks_path):
+    """The calibration of `cells` in two steps (PREREG-vector-lane.md section 12, #878): every cell first runs once under the first limit (`--calibration-first-gb`, 8 GiB); a cell whose run reached
+    95 percent of it, or failed for memory, runs again at the lane cap. A peak is written as each run ends (`run_block`). The engine's own settings follow the lane's `--mem-gib` in both steps."""
+    cap = a.mem_gib * 1024
+    first = int(round(float(getattr(a, "calibration_first_gb", FIRST_LIMIT_GIB) or 0) * 1024))
+    if not cells:
+        return
+    if not first or first >= cap or a.no_cgroup:
+        run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration=True)
+        return
+    run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration=True, cap_mb=first)
+    if a.dry_run:
+        return  # nothing ran: there is no first-step result to read
+    again = cells_over_first_limit(os.path.join(a.out_dir, "queue_CALIBRATION.jsonl"), cells, cap)
+    peaks = json.load(open(peaks_path, encoding="utf-8")) if os.path.exists(peaks_path) else {}
+    again = sorted(
+        set(again) | {c for c in cells if c not in peaks}
+    )  # no peak after the first step (a failure): the lane cap decides
+    if again:
+        print(
+            f"calibration: {len(again)} cells go to the lane cap of {cap} MiB (they reached the first limit or failed)",
+            flush=True,
+        )
+        run_block(a, s, cfg, spec, again, peaks, peaks_path, calibration=True, cap_mb=cap, name_tag="_FALLBACK")
+
+
+def cells_over_first_limit(log_path, cells, cap_mb):
+    """The cells with a calibration run below the cap that reached 95 percent of its limit or was killed for memory."""
+    return sorted(
+        {
+            r["cell"]
+            for r in queue_run.read_log(log_path)
+            if r["cell"] in set(cells) and (r.get("need_mb") or 0) < cap_mb and queue_run.reached_limit(r)
+        }
+    )
 
 
 def dry_run(a, cfg, q, peaks, s, show=10, title="queue"):
@@ -685,6 +743,7 @@ def cmd_verdict(a):
     )  # a mixed pass reads its own rows and records; standalone, the ones that have no pass id
     qlog = [x for x in queue_run.read_log(os.path.join(a.out_dir, "queue.jsonl")) if x.get("mixed_pass") == pass_id]
     rows = [r for r in rows if r.get("mixed_pass") == pass_id]
+    row_provenance.refuse_mix([r for r in rows if r.get("role", "data") == "data"], "analyse")
     record_of = queue_run.record_index(
         qlog
     )  # the logged records have the cell of every run, top-up jobs (`t1-000`) included
@@ -1009,6 +1068,12 @@ def parser():
         help="queue: JSON {cell: learned peak in MiB}, read and written by the calibration block (default: <out-dir>/peaks.json); a cell in it is not calibrated again",
     )
     s.add_argument("--no-cgroup", action="store_true", help="queue: no cgroup memory limit per run (smoke only)")
+    s.add_argument(
+        "--calibration-first-gb",
+        type=float,
+        default=FIRST_LIMIT_GIB,
+        help="calibration: the first memory limit in GiB (default 8); a cell that reaches 95 percent of it or fails for memory runs again at --mem-gib; 0 calibrates every cell at --mem-gib",
+    )
     s.add_argument(
         "--smoke",
         action="store_true",

@@ -292,6 +292,7 @@ def cmd_plan(a):
             analyze.solo_stats(rows),
             lambda: [core.cell_id(c) for c, f in study_cells(a) if f.get("form")],
             getattr(a, "peak_fallback_gb", None),
+            calibration=core.calibration_stats(rows),
         ),
         **core.sq.needed_kwargs(a),
     )  # no first cap here (#676): a kill cell recovers in an inner container whose OOM the breach check cannot see, so this lane calibrates at the fallback cap only

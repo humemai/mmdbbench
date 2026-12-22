@@ -122,3 +122,13 @@ What changed:
 Why: the first pass on this machinery has not run, and an audit (#878) found that a wrong answer was averaged into a figure with no mark, a cell over its limit vanished from the result, a cell with one slow run got a figure from its two fast runs, a failed cache drop was stored as valid, the check cells never ran, and the load of the harness's own helper containers could void the cell they served. A memory limit that is 1.2 times one calibration peak is a guess, so three kills by it must not remove a cell.
 
 What stays: the registered cells, queries, repetitions, the 3-or-5 rule for cells that all answered, the throttle bound, and the published 26.12 rows and their data files.
+
+### Amendment of 2026-12-22: calibration, restart and provenance (Refs #878)
+
+Calibration is one queue over all lanes of a mixed pass, not one block per lane, and the largest limits start first. The first step runs every cell that has no peak at its first limit (`--calibration-first-gb` where the lane has it, else its cap); the second step runs again, at the cap, the cells that reached 95 percent of the first limit or failed at it. A served cell is charged for its client and its server container in every lane. Each run's peak is written to `peaks.json` as the run ends, so an interrupted calibration keeps what it measured and a restart calibrates only the cells that still have no peak. The wall time and load of a calibration run are kept in its row and `plan` reads them for the cells that have no solo run: the balance, the choice of the A/A control (the shortest wall time) and the classes then use measured figures, not the one-hour default. Calibration rows are never data (mode `calibration`): no analysis reads them.
+
+A restart does not repeat a finished run: the queue skips the first `have` jobs of each cell, and a complete cell starts nothing. A run over its limit, a run out of memory at the full cap and a wrong answer in the lifecycle lane are finished runs and count.
+
+Every row carries the commit of the harness (`harness_commit`), the engine version (`engine_version`) and, for a served engine, its image (`image`, a digest). A resume refuses rows of another harness commit, and an analysis refuses rows that mix harness commits, or versions or images of one engine. The message says to start under a new `--run-name` or to remove the rows of the other build.
+
+No engine setting changes. An engine that states the smallest memory it can start with raises its own limits only (`driver.memory_floor_mb`).

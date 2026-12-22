@@ -6,6 +6,7 @@ import statistics
 import sys
 
 import table_core as core
+import row_provenance
 
 sq = core.sq
 
@@ -116,10 +117,14 @@ def verdicts(rows, classes=None, rule=None):
     its limit, not finished, out of memory, cannot express, or a wrong answer in the lifecycle lane, where it is a finding) is censored: when one of the runs that are used
     is such a run the cell shows that outcome and no figure, and the spread rule does not apply. A cell whose runs were invalid for their own reason `MAX_OWN_INVALID`
     times is broken: `wrong` when every one of them was a wrong answer (no figure), else `broken`. A cell the pass did not run (`static` rows, or no run at all) shows
-    that row's outcome or `not run`. The A/A control compares the control cell with its copy (`core.AA_SUFFIX`), permuted with all the others."""
+    that row's outcome or `not run`. The A/A control compares the control cell with its copy (`core.AA_SUFFIX`), permuted with all the others. Rows of more than one harness commit,
+    or of more than one version or image of an engine, are refused (`row_provenance.refuse_mix`, #878)."""
     rows = [
         r for r in rows if r.get("mixed_pass") == PASS_ID or r.get("mode") != "parallel"
     ]  # only the rows of this pass (#588)
+    row_provenance.refuse_mix(
+        [r for r in rows if r.get("mode") == "parallel" and r.get("role", "data") == "data"], "analyse"
+    )
     runs, own, par = {}, {}, {}
     # a filler (a run of a cell that already had its runs, started to keep the workers busy) is never data
     for r in sorted(

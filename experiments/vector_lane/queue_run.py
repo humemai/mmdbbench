@@ -113,15 +113,28 @@ def split_by_need(cells, declared_mb, measured_mb, cfg):
     return need, too_big
 
 
-def learn_peaks(qlog, rows):
+def reached_limit(rec, limit_mb=None):
+    """True when a run's peak (the cgroup's, which counts the file cache) reached `memory_peak.BREACH_FRACTION` of the limit it ran in, or it was killed for memory: such a run says the
+    limit was too small, not what the cell needs (#878). `limit_mb` defaults to the run's own `need_mb`."""
+    limit = limit_mb or rec.get("need_mb")
+    peak = rec.get("memory_peak_mib")
+    return bool(limit and peak is not None and peak >= memory_peak.BREACH_FRACTION * limit) or (
+        rec.get("rc") in memory_peak.OOM_EXIT_CODES
+    )
+
+
+def learn_peaks(qlog, rows, full_mb=None):
     """{cell: peak in MiB} from the valid runs of a calibration block: the run's cgroup peak (the client and an in-process engine) plus the container's own
     peak for a served engine (`container_peak_mib` of the row, read before the container stopped), the highest over the cell's runs. A run with neither
-    reading gives no figure, and a cell with no figure is not in the result."""
+    reading gives no figure, and a cell with no figure is not in the result. With `full_mb` (the cap of the lane, MiB), a run that reached its limit while that limit was below the cap is left out: its
+    figure is the limit, and the cell is run again at the cap (#878)."""
     row_of = {r.get("exec_id") or ("job", r.get("job")): r for r in rows}
     out = {}
     for rec in qlog:
         row = row_of.get(rec.get("exec_id") or ("job", rec["job"]))
         if row is None or rec.get("timeout") or row.get("error") or row.get("outcome") in ("error", None):
+            continue
+        if full_mb and (rec.get("need_mb") or 0) < full_mb and reached_limit(rec):
             continue
         v = memory_peak.run_peak_mib(rec.get("memory_peak_mib"), row.get("container_peak_mib"))
         if v is not None:
@@ -164,8 +177,9 @@ def queue_hooks(
     env_extra=None,
     throttle_voids=True,
     full_mb=None,
+    after_run=None,
 ):
-    """The `start` and `finish` of `shared_queue.run_queue` over the runs of this lane. `argv_for(job)` is the command of a run (the job's `cell` is this
+    """The `start` and `finish` of `shared_queue.run_queue` over the runs of this lane. `after_run(job, record)` is called as each run ends, after its record is logged (the calibration saves the peaks there, #878). `argv_for(job)` is the command of a run (the job's `cell` is this
     lane's own cell id); `rows()` returns the rows written so far (each has the `job` the child got in VECLANE_JOB). `env_extra` is added to the
     environment of every child (a mixed pass names its modality and id there, humemai/mmdbbench#648)."""
     passed, temp = gate()
@@ -256,6 +270,8 @@ def queue_hooks(
         with open(log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
         containers.sweep_dead_owners()  # a container of a cell that ended without closing it goes here; one whose owner lives is never touched
+        if after_run is not None:
+            after_run(job, record)
         mine = [r for r in rows() if r.get("exec_id") == child.exec_id]  # read again: the queue log is a row source too
         if child.timed_out:
             rec["settled"] = (
@@ -302,6 +318,7 @@ def run_queue_phase(
     sleep=None,
     throttle_ms=covariates.throttle_ms,
     throttle_voids=True,
+    weights=None,
     **hook_kw,
 ):
     """Run the queue. `queue_hooks` makes the runs; the rest is `shared_queue.run_queue`, whose result this returns."""
@@ -320,5 +337,6 @@ def run_queue_phase(
         settled=settled,
         throttle_read=throttle_ms,
         throttle_voids=throttle_voids,
+        weights=weights,
         **kw,
     )

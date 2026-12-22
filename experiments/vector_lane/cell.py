@@ -18,6 +18,7 @@ from .engines import ENGINES, CannotExpress, Config, NotInstalled
 from .schedule import SEED
 import hostjob  # noqa: E402
 import pagecache  # noqa: E402
+import row_provenance  # noqa: E402
 
 WORKLOAD = "unfiltered_top10"
 EXACT_QUERIES = (
@@ -96,6 +97,7 @@ def base_row(arm, ds_id, rep, mode, extra):
         "job": os.environ.get("VECLANE_JOB"),
         "role": os.environ.get("VECLANE_ROLE", "data"),
         "error": None,
+        "harness_commit": row_provenance.harness_commit(),  # what wrote this row (#878); the engine's version and image come with its own fields
     }
     for col, var in (
         ("modality", "VECLANE_MODALITY"),

@@ -429,6 +429,7 @@ def cmd_plan(a):
             if not f.get("load_over_cap") and (c["lane"] != cells.LANE_OLAP or bool(f.get("form")))
         ],
         getattr(a, "peak_fallback_gb", None),
+        calibration=core.calibration_stats(rows),
     )
     sched = core.build_schedule(
         stats, **core.calibration_first_kwargs(getattr(a, "calibration_first_gb", None)), **core.sq.needed_kwargs(a)

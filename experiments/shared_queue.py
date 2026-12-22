@@ -562,8 +562,9 @@ def run_queue(
     throttle_voids=True,
     full_mb=None,
     settled=None,
+    have_bad=None,
 ):
-    """Run the queue. `settled` {cell: outcome}: the cells a finished run already settled (a restart): none of their jobs starts (#878). `full_mb` {cell: MiB} (default: `queue["full_mb"]`) is the full cap of a cell: a run that `finish` ends with a reason starting `MEMORY_END_PREFIX` raises that cell's entry in `peaks_mb` (the caller's dict, changed in place, so the hooks that read it see it too) to this figure, and the queue starts the cell's later runs with it. The rule of the queue (`needed_spread`, `spread_limit`): when a cell's first `needed` valid runs are in and their figures (`rec["figure"]`, set by `finish` for a valid run, greater than 0; `have_figures` {cell: [figures in run order]} for the runs of a restart) spread by more than the limit, the cell needs `needed_spread` valid runs; the added runs are top-up runs. A queue without the keys needs `needed` for every cell. `weights` {cell: n} (default 1): a cell with n memory-limited consumers is charged n times its need against the budget (`charge_mb`). `start(job, cpus, need_mb) -> proc` starts a run pinned to `cpus` (proc has `.poll()`, None while running, and `.kill()`);
+    """Run the queue. `settled` {cell: outcome}: the cells a finished run already settled (a restart): none of their jobs starts (#878). `have_bad` {cell: [reasons]}: the runs of a restart that were invalid for the cell's own reason; they count toward `MAX_OWN_INVALID`, so a restart does not give a broken cell three more runs (#878). `full_mb` {cell: MiB} (default: `queue["full_mb"]`) is the full cap of a cell: a run that `finish` ends with a reason starting `MEMORY_END_PREFIX` raises that cell's entry in `peaks_mb` (the caller's dict, changed in place, so the hooks that read it see it too) to this figure, and the queue starts the cell's later runs with it. The rule of the queue (`needed_spread`, `spread_limit`): when a cell's first `needed` valid runs are in and their figures (`rec["figure"]`, set by `finish` for a valid run, greater than 0; `have_figures` {cell: [figures in run order]} for the runs of a restart) spread by more than the limit, the cell needs `needed_spread` valid runs; the added runs are top-up runs. A queue without the keys needs `needed` for every cell. `weights` {cell: n} (default 1): a cell with n memory-limited consumers is charged n times its need against the budget (`charge_mb`). `start(job, cpus, need_mb) -> proc` starts a run pinned to `cpus` (proc has `.poll()`, None while running, and `.kill()`);
     `finish(job, proc, rec) -> reason or None` reads the run's row after it ended, where rec holds t0, t1, worker, cpus, need_mb, overlaps,
     busy_fraction and `window(a, b)`, which gives (overlaps, busy_fraction) within a window such as the timed section of the run. `finish` returns the
     final reason (None = valid); how busy the workers were is recorded, never a reason. `throttle_read() -> ms or None` (e.g. `sysfs_throttle_ms`) is the
@@ -582,14 +583,24 @@ def run_queue(
             raise QueueError(
                 f"{j['cell']}: need {need_mb(cfg, peaks_mb[j['cell']])} MiB is above the budget {cfg.budget_mb} MiB; it stays solo"
             )
-    pending = list(queue["jobs"])
-    running = {}  # worker index -> (job, proc, rec)
     valid = {
         c: (have or {}).get(c, 0) for c in needed
-    }  # `have`: valid runs of a cell already on disk (a restart of the pass)
+    }  # `have`: finished runs of a cell already on disk (a restart of the pass)
+    pending, skipped = (
+        [],
+        {},
+    )  # a restart never repeats a finished run: the first `have[c]` jobs of a cell (so a complete cell too) are not started (#878)
+    for j in queue["jobs"]:
+        if skipped.get(j["cell"], 0) < valid.get(j["cell"], 0):
+            skipped[j["cell"]] = skipped.get(j["cell"], 0) + 1
+        else:
+            pending.append(j)
+    running = {}  # worker index -> (job, proc, rec)
     records = []
-    own_bad = {}  # cell -> reasons of its runs invalid for their own reason
-    broken = {}
+    own_bad = {
+        c: list(v) for c, v in (have_bad or {}).items() if c in needed
+    }  # cell -> reasons of its runs invalid for their own reason
+    broken = {c: list(v) for c, v in own_bad.items() if len(v) >= MAX_OWN_INVALID}
     stopped = {}
     settled = dict(
         settled or {}
@@ -613,6 +624,8 @@ def run_queue(
 
     for c in needed:
         check_spread(c)
+    if have:  # a restart: a cell that already has its runs starts nothing more, not even a spare job (#878)
+        pending[:] = [j for j in pending if valid[j["cell"]] < needed[j["cell"]]]
 
     def active(c):
         return c not in broken and c not in stopped and c not in settled

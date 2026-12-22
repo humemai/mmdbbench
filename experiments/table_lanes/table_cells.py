@@ -19,6 +19,7 @@ import table_engines as engines  # puts experiments/ on sys.path
 import table_tpch as tpch
 import hostjob  # noqa: E402
 import pagecache  # noqa: E402
+import row_provenance  # noqa: E402
 
 import bounded_class as bc  # noqa: E402
 
@@ -817,6 +818,9 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
         if cold_start:
             row.update(pagecache.DROPS.fields(restart_done=True))
         row["engine_version"] = eng.version()
+        row_provenance.stamp(
+            row, getattr(eng, "IMAGE", None)
+        )  # the commit of the harness and the image of a served engine (#878)
         row["engine_class"] = eng.klass
         row["settings"] = eng.settings()
         ok, bad = eng.settings_ok()

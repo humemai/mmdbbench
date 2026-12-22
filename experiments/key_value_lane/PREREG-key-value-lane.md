@@ -209,3 +209,7 @@ What changed:
 Why: the first pass on this machinery has not run, and an audit (#878) found that a wrong answer was averaged into a figure with no mark, a cell over its limit vanished from the result, a cell with one slow run got a figure from its two fast runs, a failed cache drop was stored as valid, the check cells never ran, and the load of the harness's own helper containers could void the cell they served. A memory limit that is 1.2 times one calibration peak is a guess, so three kills by it must not remove a cell.
 
 What stays: the registered cells, queries, repetitions, the 3-or-5 rule for cells that all answered, the throttle bound, and the published 26.12 rows and their data files.
+
+### Amendment of 2026-12-22: calibration, restart and provenance (Refs #878)
+
+This lane follows the amendment of the same date in `experiments/table_lanes/PREREG-pass-3.md`: one calibration queue over all lanes with the largest limits first, peaks written as each run ends, calibration wall times read by `plan`, a restart that repeats no finished run, and rows that carry the harness commit, the engine version and the image (a mix is refused).

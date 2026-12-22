@@ -342,6 +342,7 @@ def cmd_plan(a):
             analyze.solo_stats(rows),
             lambda: [core.cell_id(c) for c, f in study_cells(a) if not f.get("load_over_cap") and bool(f.get("form"))],
             getattr(a, "peak_fallback_gb", None),
+            calibration=core.calibration_stats(rows),
         ),
         **core.calibration_first_kwargs(getattr(a, "calibration_first_gb", None)),
         **core.sq.needed_kwargs(a),

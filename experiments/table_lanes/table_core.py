@@ -1096,7 +1096,28 @@ FALLBACK_WALL_S = (
 )
 
 
-def with_cap_peaks(stats, cell_ids, peak_mb):
+def calibration_stats(rows):
+    """{cell: {"wall", "cores", "io_rate", "heat"}} from the valid calibration rows (medians, the same figures `solo_stats` reads from a solo run). A cell whose peak comes from the
+    cap has no solo run; its calibration run is the only measurement of its wall time, so the balance, the control cell and the classes read it (#878)."""
+    by = {}
+    for r in rows:
+        if r.get("mode") == "calibration" and r.get("valid"):
+            by.setdefault(row_key(r), []).append(r)
+    out = {}
+    for cid, rs in by.items():
+
+        def med(key, default=0.0):
+            v = [r.get(key) for r in rs if r.get(key) is not None]
+            return statistics.median(v) if v else default
+
+        wall = max(med("wall_s", 1.0), 1e-6)
+        io = med("io_blocks") * 512 / 1048576 + med("server_io_read_mib") + med("server_io_write_mib")
+        cpu = med("cpu_s") + med("server_cpu_s")
+        out[cid] = {"wall": wall, "cores": cpu / wall, "io_rate": io / wall, "heat": cpu}
+    return out
+
+
+def with_cap_peaks(stats, cell_ids, peak_mb, calibration=None):
     """The solo figures plus every cell of `cell_ids` that has none (or has a peak of 0) at the lane's documented memory cap `peak_mb` (MiB), so the
     shared queue admits it by its cap instead of keeping it solo only (#378, dated amendment). Every entry says where its peak came from (`peak_source`:
     `solo` or `cap`); a cap cell has no solo wall time, class figures or anchors. `peak_mb` None or 0 leaves `stats` as they are."""
@@ -1108,29 +1129,33 @@ def with_cap_peaks(stats, cell_ids, peak_mb):
         out.append(
             dict(s, peak_source="solo") if (s.get("rss") or 0) > 0 else dict(s, rss=float(peak_mb), peak_source="cap")
         )
+    calibration = calibration or {}
     for cid in sorted(set(cell_ids) - seen):
+        cal = calibration.get(
+            cid
+        )  # a calibration run measured this cell: its wall time and load figures, not the long default (#878)
         out.append(
             {
                 "id": cid,
                 "rss": float(peak_mb),
-                "io_rate": 0.0,
-                "cores": 0.0,
-                "heat": 0.0,
-                "wall": FALLBACK_WALL_S,
+                "io_rate": cal["io_rate"] if cal else 0.0,
+                "cores": cal["cores"] if cal else 0.0,
+                "heat": cal["heat"] if cal else 0.0,
+                "wall": cal["wall"] if cal else FALLBACK_WALL_S,
                 "peak_source": "cap",
             }
         )
     return out
 
 
-def plan_stats(solo, cell_ids, peak_fallback_gb=None):
+def plan_stats(solo, cell_ids, peak_fallback_gb=None, calibration=None):
     """What a lane's `plan` builds the schedule from: the solo figures, the cells without a peak at the fallback cap if one is given."""
     if not peak_fallback_gb:
         return with_cap_peaks(solo, [], None)
     ids = (
         cell_ids() if callable(cell_ids) else cell_ids
     )  # a callable: the study cells are read only when a fallback is asked for
-    return with_cap_peaks(solo, ids, int(round(peak_fallback_gb * 1024)))
+    return with_cap_peaks(solo, ids, int(round(peak_fallback_gb * 1024)), calibration)
 
 
 def calibration_first_mb(gb):

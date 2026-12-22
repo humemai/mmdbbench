@@ -249,6 +249,8 @@ def test_dry_run_prints_the_calibration_block_and_the_queue_and_starts_no_engine
         tmp_path,
         "queue",
         "--dry-run",
+        "--calibration-first-gb",
+        "0",
         "--workers",
         "0,1/2,3/4,5/6,7/8,9/10,11",
         "--budget-gb",

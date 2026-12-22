@@ -23,6 +23,7 @@ import bounded_class as bc  # noqa: E402
 
 import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
+import graph_writes as writes  # noqa: E402
 import table_engines as tl  # noqa: E402
 
 DEPTH = data.MAX_DEPTH
@@ -58,7 +59,7 @@ def lb_params(qid, b):
     return {}
 
 
-class GraphLadybug(graph_base.GraphBase, tl.Engine):
+class GraphLadybug(writes.CypherWrites, graph_base.GraphBase, tl.Engine):
     name = "ladybugdb"
     klass = "in-process"
     OWN_JOB = True  # an adapter smoke job of its own (adapter_ci.served_engines), not the reference job
@@ -179,6 +180,13 @@ class GraphLadybug(graph_base.GraphBase, tl.Engine):
     def is_syntax_error(self, exc):
         m = str(exc).lower()
         return "parser exception" in m or "binder exception" in m
+
+    # -- the write cells (#896): each statement is its own transaction (https://docs.ladybugdb.com/cypher/transaction/), the openCypher of `graph_writes.CYPHER`
+    def cy_write(self, text, params):
+        self._rows(text, params)
+
+    def cy_read(self, text, params):
+        return self._rows(text, params)
 
     def cypher(self, qid, binding):
         rows = self._rows(CYPHER_LB[qid], lb_params(qid, binding))

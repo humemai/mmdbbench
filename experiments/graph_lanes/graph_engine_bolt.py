@@ -42,6 +42,7 @@ import bounded_class as bc  # noqa: E402
 
 import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
+import graph_writes as writes  # noqa: E402
 import table_engines as tl  # noqa: E402
 import vendor_memory  # noqa: E402
 
@@ -370,7 +371,7 @@ def write_neo4j_import_files(tables, out):
     return sorted(NEO4J_IMPORT_FILES)
 
 
-class GraphNeo4j(GraphBolt):
+class GraphNeo4j(writes.CypherWrites, GraphBolt):
     name = "neo4j"
     BULK_PATH = (
         "`neo4j-admin database import full` from CSV files written from the same tables (the vendor's offline bulk path, `--id-type=integer`, `--bad-tolerance=0`), "
@@ -517,6 +518,18 @@ class GraphNeo4j(GraphBolt):
             {"a": a, "b": b},
         )
         return [(int(rows[0][0]) if rows else -1,)]
+
+
+    # -- the write cells (#896): one auto-commit transaction per statement, the openCypher of `graph_writes.CYPHER` (https://neo4j.com/docs/cypher-manual/current/clauses/merge/ and the create, set and delete pages)
+    def cy_write(self, text, params):
+        self.run(text, params)
+
+    def cy_read(self, text, params):
+        return self.run(text, params)
+
+    def counts(self):
+        with self.driver.session() as s:
+            return self.counts_in(s)
 
 
 CLASSES = (GraphNeo4j,)

@@ -220,6 +220,8 @@ def draw_params(tables, profile):
     has, when fewer), the first `params["warm"]` of them the untimed warm-up; a whole-graph cell has one empty binding."""
     from graph_cells import QUERIES, BY_ID
 
+    import graph_writes as writes
+
     g = Graph(tables)
     rnd = random.Random(PARAM_SEED)
     k = PROFILES[profile]["K"] + PROFILES[profile].get("WARM", 0)
@@ -251,6 +253,12 @@ def draw_params(tables, profile):
         q: (min(PROFILES[profile].get("WARM", 0), len(params[q]) - 1) if BY_ID[q]["params"] != "none" else 0)
         for q in QUERIES
     }
+    # the write cells: as many operations as a point cell has bindings, the same warm-up share; `golden` holds the expected state after each operation
+    ops, expected = writes.draw(tables, k)
+    for q in writes.IDS:
+        params[q], golden[q] = ops[q], expected[q]
+        params["warm"][q] = min(PROFILES[profile].get("WARM", 0), len(ops[q]) - 1)
+    params["counts_before"] = {t: len(rows) for t, rows in tables.items()}
     return params, golden
 
 

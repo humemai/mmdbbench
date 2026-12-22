@@ -140,7 +140,66 @@ class SqlGraph(GraphBase):
         return [tuple(int(v) for v in r) for r in self.fetch(sql_text(qid), sql_params(qid, binding))]
 
 
-class GraphSQLite(SqlGraph, tl.SQLiteEngine):
+class SqlWrites:
+    """The write cells (#896) of the SQLite reference: the five tables, one transaction per operation, the upsert of SQLite (https://www.sqlite.org/lang_upsert.html)."""
+
+    def _tx(self, *statements):
+        self.cx.execute("BEGIN IMMEDIATE")
+        try:
+            for sql, params in statements:
+                self.cx.execute(sql, params)
+        except BaseException:
+            self.cx.execute("ROLLBACK")
+            raise
+        self.cx.execute("COMMIT")
+
+    def w_add(self, op):
+        self._tx(
+            ("INSERT INTO message VALUES (?, ?)", (op["m"], op["creator"])),
+            *[("INSERT INTO has_tag VALUES (?, ?)", (op["m"], t)) for t in op["tags"]],
+        )
+
+    def w_upsert(self, op):
+        self._tx(
+            (
+                "INSERT INTO person VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET first_name = excluded.first_name, city = excluded.city",
+                (op["id"], op["first_name"], op["city"]),
+            )
+        )
+
+    def w_update(self, op):
+        a, b = op["a"], op["b"]
+        self._tx(
+            ("UPDATE person SET city = ? WHERE id = ?", (op["city"], a)),
+            ("UPDATE knows SET since = ? WHERE (src = ? AND dst = ?) OR (src = ? AND dst = ?)", (op["since"], a, b, b, a)),
+        )
+
+    def w_unfriend(self, op):
+        a, b = op["a"], op["b"]
+        self._tx(("DELETE FROM knows WHERE (src = ? AND dst = ?) OR (src = ? AND dst = ?)", (a, b, b, a)))
+
+    def w_delete(self, op):
+        p = op["p"]
+        self._tx(
+            ("DELETE FROM has_tag WHERE message IN (SELECT id FROM message WHERE creator = ?)", (p,)),
+            ("DELETE FROM message WHERE creator = ?", (p,)),
+            ("DELETE FROM knows WHERE src = ?", (p,)),
+            ("DELETE FROM knows WHERE dst = ?", (p,)),
+            ("DELETE FROM person WHERE id = ?", (p,)),
+        )
+
+    def r_person(self, p):
+        return self.fetch("SELECT first_name, city FROM person WHERE id = ?", (p,))
+
+    def r_edge(self, a, b):
+        return [r[0] for r in self.fetch("SELECT since FROM knows WHERE src = ? AND dst = ?", (a, b))]
+
+    def r_message(self, m):
+        creators = [r[0] for r in self.fetch("SELECT creator FROM message WHERE id = ?", (m,))]
+        return len(creators), creators, [r[0] for r in self.fetch("SELECT tag FROM has_tag WHERE message = ?", (m,))]
+
+
+class GraphSQLite(SqlWrites, SqlGraph, tl.SQLiteEngine):
     name = "sqlite"
     FILE = "graph_lanes.sqlite"
     BULK_PATH = (

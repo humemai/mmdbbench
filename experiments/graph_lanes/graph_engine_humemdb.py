@@ -23,6 +23,7 @@ for p_ in (HERE, TL, os.path.dirname(HERE)):
 
 import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
+import graph_writes as writes  # noqa: E402
 import table_engine_humemdb as th  # noqa: E402
 from graph_engine_bolt import CYPHER, cypher_params  # noqa: E402
 
@@ -44,7 +45,7 @@ COUNTS = {
 }
 
 
-class GraphHumemDB(graph_base.GraphBase, th.HumemDBEngine):
+class GraphHumemDB(writes.CypherWrites, graph_base.GraphBase, th.HumemDBEngine):
     name = "humemdb"
     klass = "in-process"
     OWN_JOB = True
@@ -106,6 +107,25 @@ class GraphHumemDB(graph_base.GraphBase, th.HumemDBEngine):
             return [tuple(r.values()) for r in res]
         except humemdb.NotSupportedError as e:
             raise NotImplementedError(f"humemdb {humemdb.__version__}: {e}") from e
+
+    # -- the write cells (#896): one `cypher()` call is one transaction, the openCypher of `graph_writes.CYPHER` (https://docs.humem.ai/humemdb/latest/cypher/)
+    def cy_write(self, text, params):
+        self._rows(text, params)
+
+    def cy_read(self, text, params):
+        return self._rows(text, params)
+
+    def w_add(self, op):
+        # HumemDB refuses a WITH in a writing statement (`write.multipart`), so the node and its tags are two statements in one transaction
+        with self.cx.transaction():
+            self._rows(
+                "MATCH (p:Person {id: $creator}) CREATE (m:Message {id: $m})-[:HAS_CREATOR]->(p)",
+                {"creator": op["creator"], "m": op["m"]},
+            )
+            self._rows(
+                "MATCH (m:Message {id: $m}) UNWIND $tags AS t MATCH (g:Tag {id: t}) CREATE (m)-[:HAS_TAG]->(g)",
+                {"m": op["m"], "tags": op["tags"]},
+            )
 
     def cypher(self, qid, binding):
         rows = self._rows(CYPHER[qid], cypher_params(qid, binding))

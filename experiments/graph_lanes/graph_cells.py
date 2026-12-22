@@ -2,9 +2,8 @@
 
 Two lanes share one kit and one set of data files (`graph_data`): graph OLTP (`graph_oltp`: point reads and short expansions, latency) and graph OLAP
 (`graph_olap`: whole-graph counts and aggregations, time to answer). A cell is (backend, lane, scale, workload, durability class), the key format of the table
-lanes (`table_core.cell_id`). Every cell of this first cut READS, so none has a durability class (`-`). The write cells of graph OLTP (the insert operations of
-Interactive v1, run in the class `bounded`, with the `strict` check cell) are registered in PREREG section 5 and are the next step (#330); they are not in
-`cell_list` until an engine class can run them.
+lanes (`table_core.cell_id`). The read cells have no durability class (`-`). The write cells of graph OLTP (`graph_writes`, G10 to G14, #896) run in the class
+`bounded`, and G12 also once at `strict` for an engine that has a relaxed setting to compare with (the check cell).
 
 The ids `G01` to `G09` are ours and sequential inside the lanes (docs/naming.md). Each cell is a SHAPE of a suite query, written in the logical words of
 design 3.5 and run on the lane's five tables; the `suite` field names the suite ids the shape stands for once the pinned LDBC files are loaded (#340). No cell
@@ -26,6 +25,7 @@ for p_ in (HERE, TL, os.path.dirname(HERE)):
 import bounded_class as bc  # noqa: E402
 
 import graph_data as data  # noqa: E402
+import graph_writes as writes  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
 import hostjob  # noqa: E402
@@ -131,7 +131,10 @@ BY_ID = {c[0]: dict(zip(("id", "lane", "name", "logical", "suite", "evidence", "
 QUERIES = [c[0] for c in CELLS]
 OLTP = [q for q in QUERIES if BY_ID[q]["lane"] == LANE_OLTP]
 OLAP = [q for q in QUERIES if BY_ID[q]["lane"] == LANE_OLAP]
-WRITES = set()  # the insert cells of graph OLTP: registered in PREREG section 5, not here yet
+WRITES = set(writes.IDS)
+for q_ in writes.IDS:
+    BY_ID[q_] = {**writes.BY_ID[q_], "lane": LANE_OLTP}
+ALL = QUERIES + writes.IDS  # every cell of the two lanes; `QUERIES` are the reads, which have a binding and an expected answer
 
 
 def scale_name(profile):
@@ -139,15 +142,31 @@ def scale_name(profile):
 
 
 def cell_list(backends, scale):
-    return [
-        {"backend": b, "lane": BY_ID[q]["lane"], "scale": scale, "workload": q, "durability_class": bc.NO_CLASS}
-        for b in backends
-        for q in QUERIES
-    ]
+    """Every read cell per engine, then its write cells at `bounded` and the check cell at `strict`. An engine class without write operations has none; the
+    `_nogav` arms of ArcadeDB have none either, because every ArcadeDB write cell already runs without the view (PREREG, #896)."""
+    import graph_engines as ge  # here, not at the top: the engine modules import what imports this one
+
+    out = []
+    for b in backends:
+        out += [
+            {"backend": b, "lane": BY_ID[q]["lane"], "scale": scale, "workload": q, "durability_class": bc.NO_CLASS}
+            for q in QUERIES
+        ]
+        cls = ge.ENGINES.get(b)
+        if cls is None or not hasattr(cls, "w_add") or b.endswith("_nogav"):
+            continue
+        for q in writes.IDS:
+            classes = [bc.BOUNDED]
+            if q == writes.CHECK_WORKLOAD and cls.has_check_cell() and not scale.endswith("_large"):
+                classes.append(bc.STRICT)
+            out += [
+                {"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": q, "durability_class": c} for c in classes
+            ]
+    return out
 
 
 def is_check_cell(cell):
-    """The `strict` check cell of a write lane: none in this first cut (every cell reads)."""
+    """The `strict` check cell of the lane (`graph_writes.CHECK_WORKLOAD`)."""
     return cell.get("durability_class") == bc.STRICT
 
 
@@ -243,6 +262,8 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
     """A point cell (G01 to G05): `run_point_query`. A whole-graph cell: one cold execution of its binding (answer checked, printed as `cold_ms`), then W timed executions
     of it (the table lanes' OLAP run); the figure is the median of the timed executions, and every one of them must answer right."""
     q = cell["workload"]
+    if q in WRITES:
+        return writes.run_write(eng, cell, params, golden, row, cap_s, WARM_BUDGET_S, TIMED_BUDGET_S)
     if BY_ID[q]["lane"] == LANE_OLTP:
         return run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s)
     binds, exp = params[q], golden[q]
@@ -299,10 +320,16 @@ def execute(cell, eng, store, run_dir, forms, params, golden, claim_cpus, emit):
             f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}"
         )
 
+    view_off = is_write(cell) and getattr(eng, "ARM", None) == "on"
+    if view_off:
+        eng.ARM = "off"
+
     def body(row, on_cap):
         row["generator_kind"] = params.get("generator", {}).get("kind")
         row["suite_shape"] = BY_ID[wl]["suite"]
         row["analytics_option"] = eng.analytics_arm()
+        if view_off:
+            row["analytics_note"] = "write cell: the Graph Analytical View is not built (`UPDATE MODE OFF` does not follow writes)"
         row["exec_t0"] = time.time()
         f = forms.get(wl, {})
         if not f.get("form"):
@@ -319,7 +346,7 @@ def execute(cell, eng, store, run_dir, forms, params, golden, claim_cpus, emit):
         run_query(eng, cell, f["form"], params, golden, row, on_cap)
         row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 
-    return tcells.run_limited(cell, eng, store, run_dir, claim_cpus, emit, False, body, harness=HARNESS)
+    return tcells.run_limited(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)
 
 
 # ---------------------------------------------------------------- qualify: pick the form of each cell, untimed

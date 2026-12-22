@@ -17,7 +17,7 @@ A size is `small` or `large`. The vector lane also has a `medium` size of 3,000,
 - A query of a published suite keeps its own id and is always written with the suite name: TPC-H Q1, TPC-C New-Order, LDBC SNB IS3, LSQB Q4, YCSB workload A, TSBS `lastpoint`.
 - A query of ours has a readable name first and a short id second. Ids are sequential inside a lane and never interleaved: `D01` to `D07` are document OLTP and `D08` to `D13` are document OLAP, `T01` to `T11` are text search, `CM01` to `CM10` are cross-model, and `INV1` to `INV8` are the lifecycle invariants.
 - The graph ids are `G01` to `G14`: `G01` to `G05` (reads) and `G10` to `G14` (writes) are graph OLTP, and `G06` to `G09` are graph OLAP.
-- A workload that runs with 8 clients at once carries the suffix `.8clients` (`point_read.8clients`, `D01.8clients`, `T01.aligned.8clients`, and `A.8clients` for the key-value lane, where every workload names its client count).
+- A workload that runs with 8 clients at once carries the suffix `.8clients` (`point_read.8clients`, `D01.8clients`, `T02.aligned.8clients`, and `A.8clients` for the key-value lane, where every workload names its client count).
 - A cell is written `engine/lane/scale/workload@durability`, for example `sqlite/table_oltp/tpch_small/read_modify_write@bounded`. A read-only cell has no durability class.
 
 ## Evidence

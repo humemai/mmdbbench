@@ -10,7 +10,7 @@ Each column is a part of the benchmark, each row a kind of work that people expe
 | change | yes | - | yes | - | yes | - | yes | yes | - | yes | yes | yes |
 | delete | yes | - | yes | - | yes | - | yes | yes | - | - | yes | yes |
 | search with a filter, or within one user | yes | yes | yes | yes | yes | yes | yes | yes | yes | - | yes | yes |
-| several clients at once | no | - | no | - | no | - | no | no | no | yes | no | no |
+| several clients at once | yes | - | yes | - | no | - | no | yes | no | yes | no | no |
 | searches while the data changes | no | - | no | - | no | - | yes | no | no | yes | no | no |
 | undo a transaction | yes | - | no | - | no | - | - | - | - | - | no | no |
 | lost writes after a killed process | partly | - | partly | - | partly | - | no | partly | partly | partly | partly | yes |
@@ -27,9 +27,9 @@ Each column is a part of the benchmark, each row a kind of work that people expe
 
 | Work | Where it is missing | Plan |
 |---|---|---|
-| several clients at once | table OLTP, document OLTP, graph OLTP, vector, text search, time series, cross-model, lifecycle | [#898](https://github.com/humemai/mmdbbench/issues/898) |
+| several clients at once | graph OLTP, vector, time series, cross-model, lifecycle | none |
 | searches while the data changes | text search | none |
-| searches while the data changes | table OLTP, document OLTP, graph OLTP | [#898](https://github.com/humemai/mmdbbench/issues/898) |
+| searches while the data changes | table OLTP, document OLTP, graph OLTP | none |
 | searches while the data changes | time series, cross-model, lifecycle | none |
 | undo a transaction | document OLTP, graph OLTP, cross-model, lifecycle | none |
 | lost writes after a killed process: only in the lifecycle lane and the durability audit | table OLTP, document OLTP, graph OLTP, text search, time series, key-value, cross-model | none |

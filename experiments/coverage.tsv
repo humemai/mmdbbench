@@ -57,12 +57,15 @@ search with a filter, or within one user	document OLTP, document OLAP	yes	docume
 search with a filter, or within one user	graph OLTP, graph OLAP	yes	graph_lanes/graph_cells.py	a condition in the queries themselves
 search with a filter, or within one user	key-value	na		a key-value read is by key
 several clients at once	key-value	yes	key_value_lane/key_value_cells.py	1 and 8 clients
-several clients at once	table OLTP, document OLTP, graph OLTP, vector, text search, time series, cross-model, lifecycle	no	#898
+several clients at once	table OLTP	yes	table_lanes/table_cells.py	8 clients: read by key; read, change, and write back
+several clients at once	document OLTP	yes	document_lanes/document_cells.py	8 clients: read by key; change by key
+several clients at once	text search	yes	text_search_lane/text_search_cells.py	8 clients: any of the words of a question
+several clients at once	graph OLTP, vector, time series, cross-model, lifecycle	no	page
 several clients at once	table OLAP, document OLAP, graph OLAP	na		one analytical query at a time uses all cores of the run
 searches while the data changes	key-value	yes	key_value_lane/key_value_cells.py	workloads A and E
 searches while the data changes	vector	yes	vector_lane/changes.py
 searches while the data changes	text search	no	page
-searches while the data changes	table OLTP, document OLTP, graph OLTP	no	#898
+searches while the data changes	table OLTP, document OLTP, graph OLTP	no	page
 searches while the data changes	time series, cross-model, lifecycle	no	page
 searches while the data changes	table OLAP, document OLAP, graph OLAP	na		the analytical lanes only read; their writes are in the OLTP lane of the model
 undo a transaction	table OLTP	yes	table_lanes/table_cells.py	checked, not timed

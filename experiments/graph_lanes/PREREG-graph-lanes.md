@@ -62,7 +62,7 @@ All answers are integers and compared exactly in the stated order. The `suite` c
 | G08 | graph_olap | tag co-occurrence | the 10 pairs of tags that occur together on the most messages: tag, tag, messages, most first, then the tags | BI (aggregation over a pattern) | designed |
 | G09 | graph_olap | messages per city | per city: the persons that live there and the messages they wrote, by city | BI (aggregation over the whole graph) | designed |
 
-Registered and not yet in the kit: the insert operations of Interactive v1 (INS1 to INS8, graph OLTP, class `bounded`, with the `strict` check cell solo and n=3 beside their `bounded` twin), and the suite queries themselves on the pinned files (IC, IS and INS ids of Interactive v1, BI1 to BI20 in 28 variants and LSQB Q1 to Q9, design section 3.5). Graph OLTP times no delete (Interactive v1 has none).
+The write cells G10 to G14 are in graph OLTP (amendment of 2026-12-22 for #896, below). Registered and not yet in the kit: the suite queries themselves on the pinned files (IC and IS ids of Interactive v1, BI1 to BI20 in 28 variants and LSQB Q1 to Q9, design section 3.5).
 
 ## 6. What one run measures
 
@@ -133,3 +133,29 @@ No published number comes from the code this changes: the first pass on it has n
 ## Amendment of 2026-12-22: memory, disk, and CPU numbers that mean the same for every kind of database (Refs #901; added before any timed run of the next pass)
 
 A row carries two memory figures, read inside the cell process once per second from `memory.stat` of the client scope and of every container of the cell, added at the same tick (`experiments/memory_peak.py`, `Meter`): `mem_owned_mib`, the peak of anonymous plus shared memory (heaps, buffers, `shared_buffers`), and `mem_file_mib`, the peak of the file cache (mapped and read files), never added to the first. A Java heap counts as the memory the JVM touched, not the live size; a mapped file counts as file. The peaks start after the harness's own work (the copy of the store, its hashes, the start of the engine), and the last sample is taken before the engine closes. The limits and the queue still use the cgroup peak with the cache (`cgroup_peak_mib`, what the kernel enforces); it is not called memory on a page. The heap or buffer-pool setting stays in `settings`, with the rule that chose it. `min_limit_mib` is the learned peak the cell's limit came from. Disk is one number, `store_bytes`: the blocks allocated after a clean close of the build, by one helper for files and for container volumes (`store_apparent_bytes` keeps the length where an engine had one). CPU is `cpu_window_s` (client plus server over the timed parts only, marked right outside the timed loops), `cores_used` and `cpu_ms_per_op` per timed operation; a lane with no clean timed loop (key-value, lifecycle, the ingest cells) prints none; `cpu_s` and `server_cpu_s` remain whole-run covariates. Where this file promised other memory, disk, or CPU figures, only the above are measured.
+
+## Amendment of 2026-12-22: the write cells (Refs #896; added before any timed run of the next pass)
+
+What changed: graph OLTP adds, changes and deletes nodes and relationships. Before this amendment every cell of the lane read. The sentence of section 5 that registered the insert operations of Interactive v1 as not yet in the kit, and said that graph OLTP times no delete, is replaced by this.
+
+| id | name | one operation (one transaction) | shape |
+|---|---|---|---|
+| G10 | add a message with its relationships | a new message node, the relationship to its creator, one to each of 1 to 3 tags | in the shape of Interactive v2 INS 6 (add post) |
+| G11 | add or update a person | the vendor's documented upsert by id; each person arrives twice in a row, the second time with another city | the person of Interactive v2 INS 1 (add person), sent twice |
+| G12 | change a person and a friendship | a new city for one person and a new date on one of its friendships, both stored directions | designed (Interactive v2 changes no property) |
+| G13 | remove a friendship | delete the friendship, both stored directions | in the shape of Interactive v2 DEL 8 (remove friendship) |
+| G14 | remove a person | delete the person, its friendships, the messages it created and their relationships | in the shape of Interactive v2 DEL 1 (remove person) |
+
+The inserts and deletes follow the shapes of chapter 5 of the LDBC SNB specification (version 2.2.5-SNAPSHOT, https://ldbcouncil.org/ldbc_snb_docs/ldbc-snb-specification.pdf), cut to the five tables of the lane (no forums, likes or replies). They are not LDBC operations and no figure of them is an LDBC result.
+
+**Operations.** Drawn from the tables with a fixed seed (`graph_writes.draw`), the same list in the same order for every engine: as many operations as a point cell has bindings (1,000 timed and 100 untimed warm-up operations at `small`), or as many as the data has. The warm-up stops after 600 s and the timed part after 1,800 s, as for the point cells; the row says how many ran. The figure is the median time of one operation; the row also has the 95th percentile and the operations per second. One client.
+
+**Class.** `bounded`, and one `strict` check cell for the lane: G12, the smallest write, for every engine with a relaxed setting to compare with (not Neo4j and not LadybugDB, which are `stricter than the class`). ArangoDB's collections are set to `waitForSync=true` when the `strict` cell opens them.
+
+**Store and state.** Every run works on a fresh copy of the loaded store; the copy and the check are outside the clock. After the last operation the counts of persons, friendships, messages, tags and tag relationships are compared with the expected graph, and every node and relationship that an operation that ran has touched is read back (for a removed person: the person, one of its friendships in both directions, and two of its messages; the counts cover the rest). The expected graph is computed in Python from the files. A run whose state differs is wrong and shows no time. `qualify` tries the first 3 operations of each write cell on a writable copy of its own, with the same check, before any timed run.
+
+**Forms.** Each engine writes in its own language as its documentation says (`w_*` of its class). The Cypher engines (ArcadeDB, Neo4j, LadybugDB, HumemDB) share one text per operation (`graph_writes.CYPHER`), with one difference: HumemDB 0.4.1 refuses a `WITH` in a writing statement (`write.multipart`), so its G10 is two statements in one transaction. The friendship is deleted as two directed relationships in one pattern because LadybugDB has no delete of an undirected relationship. ArangoDB runs one AQL query per operation; SurrealDB runs SurrealQL on record ids and `RELATION` tables, inside `BEGIN` and `COMMIT` where an operation is more than one statement.
+
+**ArcadeDB's Graph Analytical View.** The view of the `on` arm is created with `UPDATE MODE OFF` and does not follow writes, so every ArcadeDB write cell runs without building it, in all four versions, and the row says so (`analytics_option` `off` and `analytics_note`). The `_nogav` arms have no write cells: they would repeat the same run.
+
+**Not covered.** MongoDB is not in the roster of the pass and has no write class. One client only.

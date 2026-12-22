@@ -15,7 +15,7 @@ first statement's result, so the class reads the last statement from `query_raw`
 https://surrealdb.com/docs/surrealql/datamodel/idioms); the embedded SDK 3.0.0 carries core 4.0.0, which parses it (the check for core 2.3.10 that switched it off was removed, #883). `bfs` (one traversal per level from the client) stays as the later form
 for a server that rejects the first, and the row says `rewrite` when it ran. G02 and G08 follow the arrow form of the vendor's graph pages: G02 builds exactly three levels, G08 walks the edges of the message (`$parent.in->has_tag`) and does not scan the table of tags for each tag (#883).
 
-Durability (design 3.0 and 6.6): the cells of this first cut read, so the class is `-`; the load and the settings follow the engine's `bounded` row all the same, set explicitly.
+Durability (design 3.0 and 6.6): the read cells have the class `-`; the load and the settings follow the engine's `bounded` row all the same, set explicitly, and the write cells (#896) run in it, with one check cell at `strict`.
 Embedded: the `sync` option of the store path, `sync=1s` (`bounded`) or `sync=every` (`strict`), the same words as the served arm, read back from the path the store was opened with (the core
 4.0.0 reads it when the store opens; there is no SurrealQL read-back). Served: the RocksDB path option `sync=1s` (`bounded`) or `sync=every` (`strict`), read back from the startup log
 (`Sync mode: ...`, `Background write-ahead-log flushing: enabled (interval=1000ms)`).
@@ -270,6 +270,62 @@ class SurrealGraphMixin:
         "G08": ("t1", "t2", "c"),
         "G09": ("city", "persons", "msgs"),
     }
+
+    # -- the write cells (#896): SurrealQL statements on the record ids and the RELATION tables; more than one statement runs inside BEGIN .. COMMIT (one transaction)
+    def _txn(self, statements, vars):
+        self._raw("BEGIN TRANSACTION; " + " ".join(s + ";" for s in statements) + " COMMIT TRANSACTION;", vars)
+
+    def w_add(self, op):
+        m = _rid("message", op["m"])
+        rels = [{"in": m, "out": _rid("tag", t), "message": op["m"], "tag": t} for t in op["tags"]]
+        self._txn(
+            [
+                "CREATE $m SET mid = $mid, creator = $creator RETURN NONE",
+                "INSERT RELATION INTO has_tag $rels RETURN NONE",
+            ],
+            {"m": m, "mid": op["m"], "creator": op["creator"], "rels": rels},
+        )
+
+    def w_upsert(self, op):  # one statement is one transaction
+        self._raw(
+            "UPSERT $p SET pid = $pid, first_name = $first_name, city = $city RETURN NONE",
+            {"p": _rid("person", op["id"]), "pid": op["id"], "first_name": op["first_name"], "city": op["city"]},
+        )
+
+    def w_update(self, op):
+        self._txn(
+            [
+                "UPDATE $a SET city = $city RETURN NONE",
+                "UPDATE $a->knows SET since = $since WHERE out = $b RETURN NONE",
+                "UPDATE $b->knows SET since = $since WHERE out = $a RETURN NONE",
+            ],
+            {"a": _rid("person", op["a"]), "b": _rid("person", op["b"]), "city": op["city"], "since": op["since"]},
+        )
+
+    def w_unfriend(self, op):
+        self._txn(
+            ["DELETE $a->knows WHERE out = $b", "DELETE $b->knows WHERE out = $a"],
+            {"a": _rid("person", op["a"]), "b": _rid("person", op["b"])},
+        )
+
+    def w_delete(self, op):  # the relations of a deleted record are removed by the engine
+        self._txn(["DELETE message WHERE creator = $pid", "DELETE $p"], {"p": _rid("person", op["p"]), "pid": op["p"]})
+
+    def r_person(self, p):
+        return [
+            (r["first_name"], r["city"])
+            for r in self._last("SELECT first_name, city FROM $p", {"p": _rid("person", p)})
+        ]
+
+    def r_edge(self, a, b):
+        return self._last(
+            "SELECT VALUE since FROM $a->knows WHERE out = $b", {"a": _rid("person", a), "b": _rid("person", b)}
+        )
+
+    def r_message(self, m):
+        v = {"m": _rid("message", m)}
+        creators = self._last("SELECT VALUE creator FROM $m", v)
+        return len(creators), creators, self._last("SELECT VALUE tag FROM $m->has_tag", v)
 
     def native(self, qid, binding):
         a, b = binding

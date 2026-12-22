@@ -36,6 +36,7 @@ import bounded_class as bc  # noqa: E402
 
 import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
+import graph_writes as writes  # noqa: E402
 import table_engines as tl  # noqa: E402
 
 DEPTH = data.MAX_DEPTH
@@ -130,7 +131,7 @@ GAV_DDL = (
 GAV_VERTEX_TYPES, GAV_EDGE_TYPES = {"Person", "Message", "Tag"}, {"KNOWS", "HAS_CREATOR", "HAS_TAG"}
 
 
-class ArcadeGraphBase(graph_base.GraphBase, tl.Engine):
+class ArcadeGraphBase(writes.CypherWrites, graph_base.GraphBase, tl.Engine):
     """What the embedded and the served class share: the cells in openCypher and in SQL, the counts and the read-back of the class."""
 
     DESIGN_ROW = "arcadedb"
@@ -194,6 +195,11 @@ class ArcadeGraphBase(graph_base.GraphBase, tl.Engine):
         if qid == "G03":
             return [(int(rows[0][0]) if rows and rows[0][0] is not None else -1,)]
         return [tuple(int(v) for v in r) for r in rows]
+
+    # -- the write cells (#896): the openCypher of `graph_writes.CYPHER`, one statement in one transaction (https://docs.arcadedb.com/arcadedb/reference/cypher/chapter); no Graph Analytical View in these cells
+    def cy_read(self, text, params):
+        rows = self.run("opencypher", text, params)
+        return [tuple(r[c] for c in sorted(r) if c.startswith("c") and c[1:].isdigit()) for r in rows]
 
     def counts(self):
         one = lambda q: int(self.run("sql", q)[0]["n"])  # noqa: E731
@@ -328,6 +334,10 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
 
     def command(self, language, text):
         self.db.command(language, text)
+
+    def cy_write(self, text, params):
+        with self.db.transaction():  # the embedded package asks for an explicit transaction around a write
+            self.db.command("opencypher", text, params)
 
     def probe_open(self, run_dir):
         """A scratch database for the count of sync calls per commit (design 3.0), in the class of the cell."""
@@ -529,6 +539,11 @@ class GraphArcadeServer(ArcadeGraphBase):
 
     def command(self, language, text):
         self._post(f"/api/v1/command/{DB}", {"language": language, "command": text})
+
+    def cy_write(self, text, params):
+        self._post(
+            f"/api/v1/command/{DB}", {"language": "opencypher", "command": text, "params": params}
+        )  # one request is one transaction (the server's auto-commit)
 
     def sqlscript(self, text, params=None):
         return self.run("sqlscript", text, params)

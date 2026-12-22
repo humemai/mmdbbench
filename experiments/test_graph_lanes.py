@@ -130,12 +130,12 @@ def test_the_cells_are_in_the_graph_section_and_ids_are_sequential():
     assert "This is not an LDBC Benchmark" in PREREG
 
 
-def test_cell_list_is_read_only_and_unique():
+def test_cell_list_is_unique_and_the_reads_have_no_class():
     cells = gc.cell_list(["sqlite", "duckdb"], "snb_small")
-    assert len({core.cell_id(c) for c in cells}) == len(cells) == 18
-    assert {c["durability_class"] for c in cells} == {bc.NO_CLASS} and not any(
-        gc.is_write(c) or gc.is_check_cell(c) for c in cells
-    )
+    # nine reads per engine, and the write cells of SQLite (five, and its check cell); `duckdb` is not registered here, so it has the reads alone
+    assert len({core.cell_id(c) for c in cells}) == len(cells) == 24
+    reads = [c for c in cells if not gc.is_write(c)]
+    assert len(reads) == 18 and {c["durability_class"] for c in reads} == {bc.NO_CLASS}
     assert core.cell_id(cells[0]) == "sqlite/graph_oltp/snb_small/G01@-"
 
 
@@ -212,8 +212,8 @@ def test_sqlite_answers_every_cell_equal_to_the_oracle(root, tmp_path, lanes):
     a = args(root, work)
     assert graph_cli.cmd_prepare(a) == 0 and graph_cli.cmd_load(a) == 0 and graph_cli.cmd_qualify(a) == 0
     forms = json.load(open(os.path.join(work, "forms_sqlite.json")))
-    assert sorted(forms) == gc.QUERIES and all(
-        f["outcome"] == "answered" and f["form"] == "sql" for f in forms.values()
+    assert sorted(forms) == gc.ALL and all(
+        f["outcome"] == "answered" and f["form"] == ("write" if q in gc.WRITES else "sql") for q, f in forms.items()
     )
 
 
@@ -635,7 +635,7 @@ def test_the_lines_of_the_qualify_child_reach_a_pipe(root, tmp_path, lanes):
             text=True,
         )
         assert r.returncode == 0, r.stderr
-    assert r.stdout.count(" answered ") == len(gc.QUERIES) and "loaded state" in r.stdout
+    assert r.stdout.count(" answered ") == len(gc.ALL) and "loaded state" in r.stdout
 
 
 def test_the_smoke_runs_every_cell_once(tmp_path, lanes):
@@ -655,7 +655,7 @@ def test_the_smoke_runs_every_cell_once(tmp_path, lanes):
     )
     assert graph_cli.cmd_smoke(ns) == 0
     table = open(os.path.join(work, "study", "smoke_outcomes.md")).read().splitlines()
-    assert len(table) == 2 + len(gc.QUERIES) and all(ln.endswith("| answered |") for ln in table[2:])
+    assert len(table) == 2 + len(gc.ALL) and all(ln.endswith("| answered |") for ln in table[2:])
     rows = [json.loads(ln) for ln in open(os.path.join(work, "study", "rows.jsonl"))]
     assert {r["harness"] for r in rows} == {"graph_lanes/1"}
     answered = [r for r in rows if r["backend"] == "sqlite"]

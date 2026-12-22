@@ -9,12 +9,12 @@ Graph model: `(:Person {id, first_name, city})`, `(:Message {id})-[:HAS_CREATOR]
 Load: the
 vendor's offline bulk path, `neo4j-admin database import full` from CSV files that the harness writes from the same five tables, into the empty data volume (design 3.0: "the initial
 load uses the bulk-load path only and names it", decided in humemai/mmdbbench#336); then the server starts and the index on every label's `id` is created and awaited. `UNWIND`
-batches stay for the insert cells of a write lane (none in this first cut). The index (`CREATE INDEX FOR (n:L) ON (n.id)`) is populated in the background, so the
+batches are not used by any cell of this class. The index (`CREATE INDEX FOR (n:L) ON (n.id)`) is populated in the background, so the
 load waits (`CALL db.awaitIndexes()`). The loaded database is stopped cleanly into a docker volume; every run copies the volume and starts its own container.
 
 Memory (design 3.0, "the memory budget of the cell in the vendor's proportion"): Neo4j takes the heap and page cache of `vendor_memory.NEO4J_MEMORY` for the
 cap of the cell (the `neo4j-admin server memory-recommendation` values of the pinned image); a cap below the table (the CI smoke) takes 45 percent of it for the heap and
-25 percent for the page cache, and the values are read back from the server onto the row. Durability: reads only in this first cut, so no class applies; the strict and bounded settings of 6.6 are the write cells' (next step).
+25 percent for the page cache, and the values are read back from the server onto the row. Durability: Neo4j syncs at every commit, so the write cells (#896) run at that one setting, flagged `stricter than the class`, and there is no check cell.
 
 Analytics option (#272): `graph_options.py` (`neo4j` row: the GDS projection is a plugin the kit does not load); it has no option arm, the row says `default`.
 
@@ -42,6 +42,7 @@ import bounded_class as bc  # noqa: E402
 
 import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
+import graph_writes as writes  # noqa: E402
 import table_engines as tl  # noqa: E402
 import vendor_memory  # noqa: E402
 
@@ -370,7 +371,7 @@ def write_neo4j_import_files(tables, out):
     return sorted(NEO4J_IMPORT_FILES)
 
 
-class GraphNeo4j(GraphBolt):
+class GraphNeo4j(writes.CypherWrites, GraphBolt):
     name = "neo4j"
     BULK_PATH = (
         "`neo4j-admin database import full` from CSV files written from the same tables (the vendor's offline bulk path, `--id-type=integer`, `--bad-tolerance=0`), "
@@ -517,6 +518,17 @@ class GraphNeo4j(GraphBolt):
             {"a": a, "b": b},
         )
         return [(int(rows[0][0]) if rows else -1,)]
+
+    # -- the write cells (#896): one auto-commit transaction per statement, the openCypher of `graph_writes.CYPHER` (https://neo4j.com/docs/cypher-manual/current/clauses/merge/ and the create, set and delete pages)
+    def cy_write(self, text, params):
+        self.run(text, params)
+
+    def cy_read(self, text, params):
+        return self.run(text, params)
+
+    def counts(self):
+        with self.driver.session() as s:
+            return self.counts_in(s)
 
 
 CLASSES = (GraphNeo4j,)

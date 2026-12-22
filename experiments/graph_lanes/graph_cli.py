@@ -42,6 +42,7 @@ for p_ in (HERE, TL, EXP):
 import graph_cells as gc  # noqa: E402
 import graph_data as data  # noqa: E402
 import graph_engines as ge  # noqa: E402
+import graph_writes as writes  # noqa: E402
 import graph_options as options  # noqa: E402
 import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
@@ -126,7 +127,7 @@ def cmd_prepare(a):
     with gzip.open(p(a.work, "golden.json.gz"), "wt") as fh:
         json.dump(golden, fh)
     print(
-        f"prepared {len(gc.QUERIES)} cells, {sum(len(v) for v in golden.values())} bindings, answers sha256 {params['answers_sha256'][:16]}"
+        f"prepared {len(gc.ALL)} cells, {sum(len(v) for v in golden.values())} bindings and operations, answers sha256 {params['answers_sha256'][:16]}"
     )
     return 0
 
@@ -530,6 +531,8 @@ def _qualify_once(a):
                     "   tried", t["form"], t["status"], t.get("error", "")
                 )  # a form that failed stays in the log: it is the evidence of `rewrite` and `cannot express`
     eng.close()
+    if hasattr(ENGINES[a.backend], "w_add") and not a.backend.endswith("_nogav"):
+        _qualify_writes(a, params, golden, forms, fpath, ppath, partial, cap_s)
     shutil.rmtree(p(a.work, "run"), ignore_errors=True)
     load = read_json(p(a.work, "store", a.backend, "load.json"))
     json.dump(
@@ -548,6 +551,51 @@ def _qualify_once(a):
         else "LOADED STATE DIFFERS FROM THE MANIFEST",
     )
     return 0 if load["counts_equal_manifest"] else 1
+
+
+def _qualify_writes(a, params, golden, forms, fpath, ppath, partial, cap_s):
+    """The write cells, each tried on its own writable copy of the store (the loaded store is never written): the first operations, then the state. ArcadeDB
+    runs them without the Graph Analytical View, as the timed run does."""
+    for q in writes.IDS:
+        if q in forms:
+            continue
+        if any(t["status"] == "over cap" for t in partial.get(q, ())):
+            forms[q] = {"outcome": "over cap", "error": f"the trial passed the cap of {cap_s} s", "tried": partial[q]}
+        else:
+            eng = make_engine(a.backend, a)
+            if getattr(eng, "ARM", None) == "on":
+                eng.ARM = "off"
+
+            def on_cap(q=q):
+                code = QUALIFY_NO_CHECKPOINT
+                try:
+                    _write_json(ppath, {q: [{"form": "write", "status": "over cap"}]})
+                    gc.CHECKPOINT_WRITTEN.set()
+                    code = QUALIFY_CAPPED
+                finally:
+                    os._exit(code)
+
+            try:  # the copy and the start of the engine are not the operations: outside the cap, as for the read cells
+                eng.open(p(a.work, "store", a.backend), p(a.work, "run", f"qualify-{a.backend}-{q}"), True)
+                held = {
+                    k: getattr(eng, k)
+                    for k in ("cname", "volume", "run_vol", "own_volume")
+                    if getattr(eng, k, None) is not None
+                }
+                if held:
+                    _write_json(_resources_path(a), held)
+                _write_json(_running_path(a), {"q": q, "form": "write", "tried": [], "start": time.monotonic()})
+                with gc.tcells.Watchdog(cap_s, on_cap):
+                    forms[q] = writes.trial(eng, q, params, golden, classify(eng))
+            except Exception as e:  # noqa: BLE001 - a copy that does not open is the cell's result
+                forms[q] = {"outcome": "error", "error": f"{type(e).__name__}: {e}"[:500]}
+            finally:
+                eng.close()
+                _remove_running(a)
+        _write_json(fpath, forms)
+        if os.path.exists(ppath):
+            os.remove(ppath)
+        print(a.backend, q, forms[q]["outcome"], forms[q].get("form", ""), forms[q].get("error", ""))
 
 
 def cmd_run_one(a):
@@ -684,7 +732,7 @@ def outcome_table(rows, backends):
         if r.get("mode") in ("solo", "static") and r.get("role") in ("data", "static"):
             first.setdefault((r["workload"], r["backend"]), r)
     lines = ["| cell | " + " | ".join(backends) + " |", "|---|" + "---|" * len(backends)]
-    for q in gc.QUERIES:
+    for q in gc.ALL:
         cols = []
         for b in backends:
             r = first.get((q, b))

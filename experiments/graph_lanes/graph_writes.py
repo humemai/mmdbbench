@@ -1,0 +1,352 @@
+"""The write cells of graph OLTP (humemai/mmdbbench#896): add, upsert, change and delete nodes and relationships, one transaction per operation.
+
+The operations are drawn here from the five tables of the data root (seeded, the same list for every engine), and the oracle applies them to a graph in
+dictionaries, so the expected state is computed from the files and never from an engine. The shapes of the inserts and deletes are those of LDBC SNB
+Interactive v2 (specification chapter 5: INS 6 add post, INS 1 add person, DEL 8 remove friendship, DEL 1 remove person), cut to the lane's five tables.
+No cell here is an LDBC operation and no figure of this kit is an LDBC result.
+
+Each engine class states the five operations in its vendor's documented form (`w_add`, `w_upsert`, `w_update`, `w_unfriend`, `w_delete`) and three
+reads for the check (`r_person`, `r_edge`, `r_message`). A class without `w_add` has no write cells. `CypherWrites` holds the one openCypher text of the
+Cypher engines.
+"""
+
+import os
+import random
+import statistics
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TL = os.path.join(os.path.dirname(HERE), "table_lanes")
+for p_ in (HERE, TL, os.path.dirname(HERE)):
+    if p_ not in sys.path:
+        sys.path.insert(0, p_)
+
+import graph_data as data  # noqa: E402
+import memory_peak  # noqa: E402
+import table_cells as tcells  # noqa: E402
+
+# id, name, logical definition, shape, engine method
+CELLS = [
+    (
+        "G10",
+        "add a message with its relationships",
+        "one new message node, the relationship to its creator and one to each of 1 to 3 tags",
+        "in the shape of Interactive v2 INS 6 (add post)",
+        "w_add",
+    ),
+    (
+        "G11",
+        "add or update a person",
+        "the documented upsert of a person by id; every person arrives twice, the second time with another city, and there is never a duplicate",
+        "the person of Interactive v2 INS 1 (add person), sent twice",
+        "w_upsert",
+    ),
+    (
+        "G12",
+        "change a person and a friendship",
+        "a new city for a person and a new date on one of its friendships (both stored directions)",
+        "designed (Interactive v2 changes no property)",
+        "w_update",
+    ),
+    (
+        "G13",
+        "remove a friendship",
+        "delete the friendship of two persons, both stored directions",
+        "in the shape of Interactive v2 DEL 8 (remove friendship)",
+        "w_unfriend",
+    ),
+    (
+        "G14",
+        "remove a person",
+        "delete a person, its friendships, the messages it created and their relationships",
+        "in the shape of Interactive v2 DEL 1 (remove person)",
+        "w_delete",
+    ),
+]
+BY_ID = {c[0]: dict(zip(("id", "name", "logical", "suite", "method"), c)) for c in CELLS}
+IDS = [c[0] for c in CELLS]
+CHECK_WORKLOAD = "G12"  # the smallest write, the one `strict` check cell of the lane
+QUALIFY_OPS = 3  # operations of the untimed trial of each write cell
+OP_SEED = data.PARAM_SEED + 1  # its own generator: the bindings of the read cells stay as they were
+COUNTED = ("person", "knows", "message", "tag", "has_tag")
+
+
+# ---------------------------------------------------------------- the operations and the oracle
+
+
+class State:
+    """The graph of the tables in dictionaries, changed by the operations in order; `apply` returns what the database must hold after one of them."""
+
+    def __init__(self, tables):
+        self.person = {i: (f, c) for i, f, c in tables["person"]}
+        self.knows = {(a, b): s for a, b, s in tables["knows"]}
+        self.adj = {}
+        for a, b in self.knows:
+            self.adj.setdefault(a, set()).add(b)
+        self.tags_of = {m: set() for m, _ in tables["message"]}
+        for m, t in tables["has_tag"]:
+            self.tags_of[m].add(t)
+        self.creator = dict(tables["message"])
+        self.by_creator = {}
+        for m, c in tables["message"]:
+            self.by_creator.setdefault(c, set()).add(m)
+
+    def _person(self, p):
+        return ["person", [p], [list(self.person[p])] if p in self.person else []]
+
+    def _edge(self, a, b):
+        return ["edge", [a, b], [self.knows[(a, b)]] if (a, b) in self.knows else []]
+
+    def _message(self, m):
+        if m not in self.creator:
+            return ["message", [m], [0, [], []]]
+        return ["message", [m], [1, [self.creator[m]], sorted(self.tags_of[m])]]
+
+    def _unlink(self, a, b):
+        if self.knows.pop((a, b), None) is None:
+            return 0
+        self.adj[a].discard(b)
+        return 1
+
+    def apply(self, qid, op):
+        """{"delta": [change of each count of `COUNTED`], "reads": [[read, args, expected]]}."""
+        d = dict.fromkeys(COUNTED, 0)
+        if qid == "G10":
+            m, c, tags = op["m"], op["creator"], op["tags"]
+            self.creator[m], self.tags_of[m] = c, set(tags)
+            self.by_creator.setdefault(c, set()).add(m)
+            d["message"], d["has_tag"] = 1, len(set(tags))
+            reads = [self._message(m)]
+        elif qid == "G11":
+            p = op["id"]
+            d["person"] = 0 if p in self.person else 1
+            self.person[p] = (op["first_name"], op["city"])
+            reads = [self._person(p)]
+        elif qid == "G12":
+            a, b = op["a"], op["b"]
+            self.person[a] = (self.person[a][0], op["city"])
+            self.knows[(a, b)] = self.knows[(b, a)] = op["since"]
+            reads = [self._person(a), self._edge(a, b), self._edge(b, a)]
+        elif qid == "G13":
+            a, b = op["a"], op["b"]
+            d["knows"] = -(self._unlink(a, b) + self._unlink(b, a))
+            reads = [self._edge(a, b), self._edge(b, a), self._person(a), self._person(b)]
+        elif qid == "G14":
+            p = op["p"]
+            friends = sorted(self.adj.get(p, ()))
+            msgs = sorted(self.by_creator.pop(p, ()))
+            d["person"] = -1
+            d["knows"] = -sum(self._unlink(p, f) + self._unlink(f, p) for f in friends)
+            d["message"] = -len(msgs)
+            d["has_tag"] = -sum(len(self.tags_of.pop(m)) for m in msgs)
+            for m in msgs:
+                del self.creator[m]
+            del self.person[p]
+            reads = [self._person(p)] + [self._message(m) for m in msgs[:2]]
+            for f in friends[:1]:
+                reads += [self._edge(p, f), self._edge(f, p), self._person(f)]
+        else:
+            raise KeyError(qid)
+        return {"delta": [d[t] for t in COUNTED], "reads": reads}
+
+
+def draw(tables, k):
+    """({cell: [operation]}, {cell: [expected]}): `k` operations per cell (as many as the data has, when fewer), each cell on the loaded state."""
+    rnd = random.Random(OP_SEED)
+    persons = sorted(p for p, _, _ in tables["person"])
+    names = sorted({f for _, f, _ in tables["person"]})
+    cities = sorted({c for _, _, c in tables["person"]})
+    tags = sorted(t for (t,) in tables["tag"])
+    base = State(tables)
+    with_friends = sorted(p for p in persons if base.adj.get(p))
+    pairs = sorted((a, b) for a, b in base.knows if a < b)
+    max_p, max_m = max(persons), max((m for m, _ in tables["message"]), default=0)
+
+    def other_city(c):
+        return rnd.choice([x for x in cities if x != c] or [c])
+
+    ops = {
+        "G10": [
+            {
+                "m": max_m + 1 + i,
+                "creator": rnd.choice(persons),
+                "tags": sorted(rnd.sample(tags, rnd.randint(1, min(3, len(tags))))),
+            }
+            for i in range(k)
+        ],
+        "G11": [],
+        "G12": [],
+        "G13": [{"a": a, "b": b} for a, b in rnd.sample(pairs, min(k, len(pairs)))],
+        "G14": [{"p": p} for p in rnd.sample(with_friends, min(k, len(with_friends)))],
+    }
+    for i in range((k + 1) // 2):  # the same person twice in a row: the first creates it, the second updates it
+        p, first, city = max_p + 1 + i, rnd.choice(names), rnd.choice(cities)
+        ops["G11"] += [
+            {"id": p, "first_name": first, "city": city},
+            {"id": p, "first_name": first, "city": other_city(city)},
+        ]
+    ops["G11"] = ops["G11"][:k]
+    for a in rnd.sample(with_friends, min(k, len(with_friends))):
+        b = rnd.choice(sorted(base.adj[a]))
+        ops["G12"].append({"a": a, "b": b, "city": other_city(base.person[a][1]), "since": base.knows[(a, b)] + 10000})
+    golden = {}
+    for q in IDS:
+        state = State(tables)
+        golden[q] = [state.apply(q, op) for op in ops[q]]
+    return ops, golden
+
+
+def check(eng, expected, before):
+    """(ok, note): the counts and the reads of the operations that ran (a prefix of the list), taken after the clock. A later read of the same thing wins."""
+    want = [before[t] + sum(e["delta"][i] for e in expected) for i, t in enumerate(COUNTED)]
+    have = eng.counts()
+    got = [have[t] for t in COUNTED]
+    if got != want:
+        return False, f"counts {dict(zip(COUNTED, got))}, expected {dict(zip(COUNTED, want))}"
+    last = {}
+    for e in expected:
+        for read, args, exp in e["reads"]:
+            last[(read, tuple(args))] = exp
+    bad = []
+    for (read, args), exp in last.items():
+        r = getattr(eng, "r_" + read)(*args)
+        if read == "person":
+            r = [[str(f), int(c)] for f, c in r]
+        elif read == "edge":
+            r = sorted(int(x) for x in r)
+        else:
+            r = [int(r[0]), sorted(int(x) for x in r[1]), sorted(int(x) for x in r[2])]
+        if r != exp:
+            bad.append(f"{read}{list(args)} is {r}, expected {exp}")
+    return not bad, (f"{len(bad)} of {len(last)} reads differ, first {bad[0]}" if bad else "")
+
+
+# ---------------------------------------------------------------- one timed run, and the untimed trial
+
+
+def run_write(eng, cell, params, golden, row, cap_s, warm_budget_s, timed_budget_s, clock=time.perf_counter):
+    """One write cell on a fresh copy of the store: the warm-up operations, then the timed ones (one transaction each), then the check of the state."""
+    q = cell["workload"]
+    ops, method = params[q], getattr(eng, BY_ID[q]["method"])
+    n_warm = params["warm"][q]
+
+    def one(op):
+        with tcells.capped_op(cap_s):
+            t0 = clock()
+            method(op)
+            return clock() - t0
+
+    done, spent, cold_s = 0, 0.0, None
+    while done < n_warm and spent < warm_budget_s:
+        dt = one(ops[done])
+        cold_s = dt if done == 0 else cold_s
+        spent += dt
+        done += 1
+    warm_done = done  # the operations run are always a prefix of the list: the expected state follows them in order
+    times, spent = [], 0.0
+    available = len(ops) - n_warm
+    memory_peak.window_mark("start")
+    while len(times) < available and spent < timed_budget_s:
+        dt = one(ops[done])
+        cold_s = dt if cold_s is None else cold_s
+        times.append(dt * 1000)
+        spent += dt
+        done += 1
+    memory_peak.window_mark("end", len(times))  # timed operations only: warm-up and state check are outside
+    ok, note = check(eng, golden[q][:done], params["counts_before"])
+    ordered = sorted(times)
+    median = statistics.median(times)
+    row.update(
+        {
+            "ops": len(times),
+            "iters": len(times),
+            "warm_ops": warm_done,
+            "bindings_available": available,
+            "budget_reached": len(times) < available,
+            "w_reduced": len(times) < available,
+            "cold_ms": cold_s * 1000,
+            "median_ms": median,
+            "p95_ms": ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))],
+            "min_ms": ordered[0],
+            "max_ms": ordered[-1],
+            "total_s": spent,
+            "ops_per_s": len(times) / spent if spent > 0 else None,
+            "answer_ok": ok,
+            "answer_cold_ok": ok,
+            "answer_note": note,
+            "metrics": {"median_ms": median},
+        }
+    )
+    return row
+
+
+def trial(eng, q, params, golden, classify):
+    """The untimed trial of one write cell on an opened writable copy: the first operations and the check. Returns the entry of the forms file."""
+    try:
+        n = min(QUALIFY_OPS, len(params[q]))
+        for op in params[q][:n]:
+            getattr(eng, BY_ID[q]["method"])(op)
+        ok, note = check(eng, golden[q][:n], params["counts_before"])
+    except NotImplementedError as e:
+        return {"outcome": "cannot express", "error": str(e)[:400]}
+    except Exception as e:  # noqa: BLE001 - a failure is a result
+        kind = "cannot express" if classify(e) == "syntax" else "error"
+        return {"outcome": kind, "error": f"{type(e).__name__}: {e}"[:500]}
+    return {"form": "write", "outcome": "answered"} if ok else {"outcome": "wrong", "error": note}
+
+
+# ---------------------------------------------------------------- the Cypher engines
+
+CYPHER = {
+    "w_add": (
+        "MATCH (p:Person {id: $creator}) CREATE (m:Message {id: $m})-[:HAS_CREATOR]->(p) "
+        "WITH m UNWIND $tags AS t MATCH (g:Tag {id: t}) CREATE (m)-[:HAS_TAG]->(g)"
+    ),
+    "w_upsert": (
+        "MERGE (p:Person {id: $id}) ON CREATE SET p.first_name = $first_name, p.city = $city "
+        "ON MATCH SET p.first_name = $first_name, p.city = $city"
+    ),
+    "w_update": (
+        "MATCH (a:Person {id: $a})-[r:KNOWS]->(b:Person {id: $b}), (b)-[s:KNOWS]->(a) SET a.city = $city, r.since = $since, s.since = $since"
+    ),
+    "w_unfriend": "MATCH (a:Person {id: $a})-[r:KNOWS]->(b:Person {id: $b}), (b)-[s:KNOWS]->(a) DELETE r, s",
+    "w_delete": "MATCH (p:Person {id: $p}) OPTIONAL MATCH (m:Message)-[:HAS_CREATOR]->(p) DETACH DELETE m, p",
+}
+CYPHER_READ = {
+    "person": "MATCH (p:Person {id: $p}) RETURN p.first_name AS c0, p.city AS c1",
+    "edge": "MATCH (:Person {id: $a})-[k:KNOWS]->(:Person {id: $b}) RETURN k.since AS c0",
+    "nodes": "MATCH (m:Message {id: $m}) RETURN count(m) AS c0",
+    "creator": "MATCH (:Message {id: $m})-[:HAS_CREATOR]->(p:Person) RETURN p.id AS c0",
+    "tags": "MATCH (:Message {id: $m})-[:HAS_TAG]->(t:Tag) RETURN t.id AS c0",
+}
+
+
+class CypherWrites:
+    """The write cells and their check for an engine that speaks openCypher. The class supplies `cy_write(text, params)` (one statement, its own
+    transaction) and `cy_read(text, params)` (rows as tuples in column order)."""
+
+    def w_add(self, op):
+        self.cy_write(CYPHER["w_add"], op)
+
+    def w_upsert(self, op):
+        self.cy_write(CYPHER["w_upsert"], op)
+
+    def w_update(self, op):
+        self.cy_write(CYPHER["w_update"], op)
+
+    def w_unfriend(self, op):
+        self.cy_write(CYPHER["w_unfriend"], op)
+
+    def w_delete(self, op):
+        self.cy_write(CYPHER["w_delete"], op)
+
+    def r_person(self, p):
+        return self.cy_read(CYPHER_READ["person"], {"p": p})
+
+    def r_edge(self, a, b):
+        return [r[0] for r in self.cy_read(CYPHER_READ["edge"], {"a": a, "b": b})]
+
+    def r_message(self, m):
+        col = lambda name: [r[0] for r in self.cy_read(CYPHER_READ[name], {"m": m})]  # noqa: E731
+        return col("nodes")[0], col("creator"), col("tags")

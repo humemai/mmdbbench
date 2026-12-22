@@ -10,7 +10,7 @@ breadth-first traversal as a rewrite. A traversal that has to count distinct ver
 for each vertex once at its shortest distance).
 
 Analytics option (#272): ArangoDB 3.12 has none to switch (Pregel was removed in 3.12: `graph_options.py` cites the page); the row says `default`.
-Durability: reads only in this first cut; `settings()` reads `waitForSync` of the collections and `rocksdb.sync-interval` back from the server for the write cells.
+Durability: the write cells (#896) run with `waitForSync=false` on the collections (`bounded`) and the check cell with `waitForSync=true` (`strict`), read back with `rocksdb.sync-interval` from the server.
 """
 
 import json
@@ -39,6 +39,7 @@ from document_engine_arangodb import ARANGO_IMAGE, PASSWORD, SYNTAX_ERRORS, cpu_
 DBNAME = "graph"
 BATCH = 5000
 DEPTH = data.MAX_DEPTH
+WRITTEN = ("person", "message", "knows", "has_tag")  # the collections the write cells change
 TRAVERSE = 'OPTIONS {uniqueVertices: "global", order: "bfs"}'
 
 AQL = {
@@ -98,7 +99,10 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
     FORMS = {**{q: ["aql"] for q in AQL}, "G03": ["aql_shortest", "aql"]}
     SCAN_CELLS = set()
     BULK_PATH = "`POST /_api/import` (the endpoint `arangoimport` uses) through `import_bulk`, batches of 5,000, `waitForSync=false`, indexes after the load"
-    CLASS_SETTINGS = {bc.BOUNDED: {}, bc.STRICT: {}}
+    CLASS_SETTINGS = {
+        bc.BOUNDED: {"waitForSync": {c: False for c in WRITTEN}},
+        bc.STRICT: {"waitForSync": {c: True for c in WRITTEN}},
+    }
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
         super().__init__(cpus, mem_gb, durability=durability, **kw)
@@ -271,6 +275,11 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         self._start(self.run_vol)
         self.db = self.client.db(DBNAME, username="root", password=PASSWORD, verify=True)
         self.cx = self.db
+        if self.durability == bc.STRICT:
+            for c in (
+                WRITTEN
+            ):  # the property of the collection: the server syncs the write-ahead log before it answers a write
+                self.db.collection(c).configure(sync=True)
 
     # -- reads
     def counts(self):
@@ -280,11 +289,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         return f"arangodb {self.db.version()} image {ARANGO_IMAGE.split('@')[-1][:19]}"
 
     def settings(self):
-        out = {
-            "waitForSync": {
-                c: self.db.collection(c).properties().get("sync") for c in ("person", "message", "knows", "has_tag")
-            }
-        }
+        out = {"waitForSync": {c: self.db.collection(c).properties().get("sync") for c in WRITTEN}}
         try:
             opts = self.sysdb.options() if hasattr(self.sysdb, "options") else {}
             out["rocksdb.sync-interval"] = opts.get("rocksdb.sync-interval")
@@ -307,6 +312,67 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         if qid in ("G04", "G06", "G07"):
             return [(int(rows[0]),)]
         return [tuple(int(v) for v in r) for r in rows]
+
+    # -- the write cells (#896): one AQL query per operation, which is one transaction (https://docs.arango.ai/arangodb/3.12/aql/high-level-operations/upsert/ and the insert, update and remove pages)
+    def _aql(self, text, **binds):
+        return list(self.db.aql.execute(text, bind_vars=binds))
+
+    def w_add(self, op):
+        self._aql(
+            "LET m = (INSERT {_key: TO_STRING(@m), id: @m, creator: @creator} INTO message) "
+            'FOR t IN @tags INSERT {_from: CONCAT("message/", @m), _to: CONCAT("tag/", t), message: @m, tag: t} INTO has_tag',
+            **op,
+        )
+
+    def w_upsert(self, op):
+        self._aql(
+            "UPSERT {_key: @key} INSERT {_key: @key, id: @id, first_name: @first_name, city: @city} "
+            "UPDATE {first_name: @first_name, city: @city} IN person",
+            key=str(op["id"]),
+            **op,
+        )
+
+    def w_update(self, op):
+        self._aql(
+            "LET p = (UPDATE @key WITH {city: @city} IN person) "
+            "FOR e IN knows FILTER (e._from == @s AND e._to == @t) OR (e._from == @t AND e._to == @s) UPDATE e WITH {since: @since} IN knows",
+            key=str(op["a"]),
+            city=op["city"],
+            since=op["since"],
+            s=f"person/{op['a']}",
+            t=f"person/{op['b']}",
+        )
+
+    def w_unfriend(self, op):
+        self._aql(
+            "FOR e IN knows FILTER (e._from == @s AND e._to == @t) OR (e._from == @t AND e._to == @s) REMOVE e IN knows",
+            s=f"person/{op['a']}",
+            t=f"person/{op['b']}",
+        )
+
+    def w_delete(self, op):
+        self._aql(
+            "LET ids = (FOR m IN message FILTER m.creator == @p RETURN m.id) "
+            "LET t = (FOR h IN has_tag FILTER h.message IN ids REMOVE h IN has_tag) "
+            "LET m = (FOR i IN ids REMOVE TO_STRING(i) IN message) "
+            "LET e = (FOR k IN knows FILTER k._from == @s OR k._to == @s REMOVE k IN knows) "
+            "REMOVE @key IN person",
+            p=op["p"],
+            key=str(op["p"]),
+            s=f"person/{op['p']}",
+        )
+
+    def r_person(self, p):
+        return self._aql("FOR p IN person FILTER p._key == @k RETURN [p.first_name, p.city]", k=str(p))
+
+    def r_edge(self, a, b):
+        return self._aql(
+            "FOR e IN knows FILTER e._from == @s AND e._to == @t RETURN e.since", s=f"person/{a}", t=f"person/{b}"
+        )
+
+    def r_message(self, m):
+        creators = self._aql("FOR x IN message FILTER x._key == @k RETURN x.creator", k=str(m))
+        return len(creators), creators, self._aql("FOR h IN has_tag FILTER h.message == @m RETURN h.tag", m=m)
 
     def aql_shortest(self, qid, binding):
         a, b = binding

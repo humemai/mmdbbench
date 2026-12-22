@@ -10,7 +10,7 @@ smallest `depthField` at which the target is reached; `$graphLookup` has no path
 stage and does not spill to disk (the page above): a reach too large for it ends as an `error` of the cell with the server's message, never as a changed form.
 
 Bulk load: `mongoimport` of the pinned image, one process per collection, NDJSON written before the clock, write concern `{w: 1, j: false}`, then the indexes (`mongo_bulk.py`).
-Durability (design 3.0 and 6.6): the cells of this first cut read, so the class is `-`; the settings follow the engine's `bounded` row all the same, set explicitly: write concern `{w: 1, j: false}`
+Durability (design 3.0 and 6.6): the cells of this class read (it has no write cells, #896), so the class is `-`; the settings follow the engine's `bounded` row all the same, set explicitly: write concern `{w: 1, j: false}`
 on the collection handles and `--journalCommitInterval 100`, read back from the collection handle and from the server (`getParameter`). `strict` is `{w: 1, j: true}`.
 Analytics option (#272): `graph_options.py` (`mongodb` row).
 """

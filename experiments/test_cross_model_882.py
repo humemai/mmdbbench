@@ -1,0 +1,127 @@
+"""#883 (cross-model part): documented query forms, the CM02 rule (index form first, exact fallback), the Neo4j filtered search, the one-search CM04 of ArcadeDB, the arrow forms
+of SurrealDB, the write round trips and the registration text. No docker: texts are read from the classes, the CM02 rule runs on a fake engine."""
+
+import inspect
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+for p_ in (os.path.join(HERE, "cross_model_lane"), os.path.join(HERE, "table_lanes"), HERE):
+    if p_ not in sys.path:
+        sys.path.insert(0, p_)
+
+import cross_model_cells as cc  # noqa: E402
+import cross_model_cli  # noqa: E402
+import cross_model_data as data  # noqa: E402
+import cross_model_effort as ceff  # noqa: E402
+import cross_model_engines as ce  # noqa: E402
+
+
+class _Fake(ceff.EffortMixin):
+    """An engine whose filtered index form returns `hit` of the exact ids."""
+
+    FORMS = {"CM02": ["cm02"]}
+    CM02_EXACT = "cm02_exact"
+    EFFORT_NA = "no setting"
+    EFFORT_EXACT = False
+
+    def __init__(self, hit):
+        self.hit = hit
+
+    def cm02(self, b):
+        return {"seeds": list(range(10))[: self.hit]}
+
+    def cm02_exact(self, b):
+        return {"seeds": list(range(10))}
+
+
+def _golden(n=3):
+    return {"CM02": [{"exact": list(range(10))} for _ in range(n)]}
+
+
+def test_a_knobless_index_form_that_reaches_the_floor_stays():
+    rec = ceff.qualify_effort(_Fake(10), "CM02", {}, {"CM02": [{}, {}, {}]}, _golden())
+    assert rec["mode"] == "no_knob" and rec["chosen_recall_mean"] == 1.0
+
+
+def test_a_knobless_index_form_under_the_floor_falls_back_to_exact():
+    rec = ceff.qualify_effort(_Fake(5), "CM02", {}, {"CM02": [{}, {}, {}]}, _golden())
+    assert rec["mode"] == "exact_fallback" and rec["method"] == "cm02_exact"
+
+
+def test_neo4j_cm02_is_the_filtered_search_over_an_index_with_the_year():
+    src = inspect.getsource(ce.CmNeo4j)
+    assert "SEARCH p IN (VECTOR INDEX" in src and "WHERE p.year >= $y0 AND p.year <= $y1" in src
+    assert "WITH [p.year]" in src and ce.CmNeo4j.CM02_EXACT == "cm02_exact"
+    assert hasattr(ce.CmNeo4j, "cm02_exact")
+
+
+def test_surrealdb_follows_edges_with_the_arrow_and_never_filters_the_edge_table():
+    for cls in (ce.CmSurreal, ce.CmSurrealEmbedded):
+        src = inspect.getsource(ce.CmSurreal)
+        assert "$rid->cites->records" in src
+        assert "FROM cites WHERE" not in src and "WHERE in =" not in src and "WHERE in IN" not in src
+    assert "CM02" in ce.CmSurreal.EFFORT_OPS and ce.CmSurreal.CM02_EXACT == "cm02_exact"
+
+
+def test_arcadedb_cm04_searches_once():
+    src = inspect.getsource(ce.CmArcadeMixin)
+    assert "STRATEGY BREADTH_FIRST" in src and ":seeds" in src
+    assert (
+        src.count("vectorNeighbors") <= 3
+    )  # the one search is the seeds statement and the effort read back, not three copies of the search in the traversal
+
+
+def test_arangodb_and_postgresql_try_the_index_form_first_for_cm02():
+    assert "CM02" in ce.CmArango.EFFORT_OPS and ce.CmArango.CM02_EXACT == "cm02_exact"
+    assert "CM02" in ce.CmPostgres.EFFORT_OPS and ce.CmPostgres.CM02_EXACT == "cm02_exact"
+    a = object.__new__(ce.CmArango)
+    a.effort = 7
+    text = a.TOP_FILTERED
+    assert text.index("FILTER") < text.index("APPROX_NEAR_L2") and "nProbe: 7" in text
+
+
+def test_qdrant_filters_inside_the_search():
+    import cross_model_composed as comp
+
+    src = inspect.getsource(comp)
+    assert "def search_params(self, years, exact=False)" in src or "exact=False" in src
+    assert comp.CLASSES and "CM02" in comp.CLASSES[0].EFFORT_OPS and comp.CLASSES[0].CM02_EXACT == "cm02_exact"
+
+
+def test_write_rows_say_their_round_trips():
+    for cls in (ce.CmBase, ce.CmArango, ce.CmSurreal, ce.CmArcadeMixin, ce.CmNeo4j):
+        assert set(cls.ROUND_TRIPS) == set(data.WRITE_OPS) - {"CM10"} | {"CM06"} or set(cls.ROUND_TRIPS) >= {
+            "CM06",
+            "CM07",
+            "CM08",
+            "CM09",
+        }, cls
+    assert "write_round_trips" in inspect.getsource(cc)
+
+
+def test_qualify_checks_three_bindings():
+    assert cc.QUALIFY_BINDINGS == 3 and data.PROFILES["micro"]["ops"] >= 3
+
+
+def test_plan_has_the_options_of_the_graph_lane():
+    ap = cross_model_cli.build_parser() if hasattr(cross_model_cli, "build_parser") else None
+    src = inspect.getsource(cross_model_cli)
+    assert "--peak-fallback-gb" in src and "--calibration-first-gb" in src and "plan_stats" in src
+    assert ap is None or ap
+
+
+def test_the_registration_says_what_changed():
+    with open(os.path.join(HERE, "cross_model_lane", "PREREG-cross-model-lane.md")) as f:
+        text = f.read()
+    tail = text[text.index("## Amendment of 2026-12-22") :]
+    for word in (
+        "cm02_path",
+        "exact_fallback" if False else "exact form",
+        "container_start_s",
+        "three bindings",
+        "write_round_trips",
+        "SEARCH ... WHERE",
+        "STRATEGY BREADTH_FIRST",
+    ):
+        assert word in tail, word

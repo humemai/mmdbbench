@@ -172,12 +172,48 @@ def choose(eng, op, method, params, golden, floor=None):
     return rec
 
 
+def _no_knob_cm02(eng, method, params, golden, exact, floor=None):
+    """CM02 on an engine whose index form takes no effort setting (#882): the documented filtered index form runs once on every binding against the exact top-10; it stays when
+    the mean recall reaches the floor, else the exact form runs. The record says which."""
+    floor = data.RECALL_FLOOR if floor is None else floor
+    recalls = []
+    try:
+        for i, b in enumerate(params["CM02"]):
+            core.arm_query("CM02", method, eng)
+            try:
+                r = getattr(eng, method)(b)
+            finally:
+                core.disarm_query()
+            recalls.append(_recall(list(r["seeds"]), golden["CM02"][i]["exact"]))
+    except Exception as ex:  # noqa: BLE001  the form itself fails: the form check that follows reports it
+        return {"mode": "error", "knob": None, "error": f"{type(ex).__name__}: {ex}"[:300]}
+    ok, mean, worst, note = judge(recalls, floor)
+    rec = {
+        "mode": "no_knob",
+        "knob": None,
+        "floor": floor,
+        "note": getattr(eng, "EFFORT_NA", ""),
+        "chosen_recall_mean": mean,
+        "chosen_recall_min": worst,
+    }
+    if not ok:
+        rec.update(
+            mode="exact_fallback",
+            method=exact,
+            note=f"the filtered index form has no effort setting and reaches {mean:.3f}, under {floor}: the exact form runs",
+        )
+    return rec
+
+
 def qualify_effort(eng, op, forms, params, golden):
     """The effort record of one operation, applied to `eng` (the value stays set for the form check that follows). None when the engine has no vector step for it."""
     from cross_model_cells import forms_of  # the cells module imports this one only inside functions
 
     if op not in VECTOR_OPS or op not in params:
         return None
+    exact = getattr(eng, "CM02_EXACT", None)
+    if op == "CM02" and exact and hasattr(eng, exact) and not getattr(eng, "EFFORT_KNOB", None):
+        return _no_knob_cm02(eng, forms_of(eng, op)[0], params, golden, exact)
     d = describe(eng, op)
     if d is not None:
         return d
@@ -210,7 +246,12 @@ def qualify_effort(eng, op, forms, params, golden):
     exact = getattr(eng, "CM02_EXACT", None)
     if op == "CM02" and rec.get("mode") == "ladder" and not rec["reached"] and exact and hasattr(eng, exact):
         # the one rule of CM02 (#882): the documented filtered index form with the ladder, and the exact form when no rung reaches the floor; the record says which one runs
-        rec = {**rec, "mode": "exact_fallback", "method": exact, "note": "no rung of the ladder reaches the floor with the filtered index form: the exact form runs"}
+        rec = {
+            **rec,
+            "mode": "exact_fallback",
+            "method": exact,
+            "note": "no rung of the ladder reaches the floor with the filtered index form: the exact form runs",
+        }
     return rec
 
 

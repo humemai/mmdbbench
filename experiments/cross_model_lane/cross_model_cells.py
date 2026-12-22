@@ -429,9 +429,17 @@ def execute(cell, eng, store, run_dir, forms, params, grader, claim_cpus, emit):
                 }
             )
             return
-        if op == "CM02":  # which vector step the filtered cell ran: the documented filtered index form or the exact form (#882)
+        if is_write(cell) and getattr(eng, "ROUND_TRIPS", None):
+            row["write_round_trips"] = eng.ROUND_TRIPS.get(
+                op
+            )  # the statements or requests of one operation, next to the `txn` label (#882)
+        if (
+            op == "CM02"
+        ):  # which vector step the filtered cell ran: the documented filtered index form or the exact form (#882)
             row["cm02_path"] = (
-                "exact" if f["method"] == getattr(eng, "CM02_EXACT", None) or not hasattr(eng, "CM02_EXACT") else "index"
+                "exact"
+                if f["method"] == getattr(eng, "CM02_EXACT", None) or not hasattr(eng, "CM02_EXACT")
+                else "index"
             )
             row["cm02_note"] = (f.get("effort") or {}).get("note") or getattr(eng, "CM02_NOTE", None)
         if f.get("effort") is not None:  # the effort `qualify` chose, set and read back before the timed passes
@@ -451,7 +459,9 @@ def qualify_op(eng, op, params, grader, classify, open_writable=None, methods=No
     one). A write operation runs on a writable copy that `open_writable()` returns (already opened) and is judged by its post-state. Returns {"form", "method", "outcome"}
     or {"outcome", "error", "tried"}; `form` is the printed property of the cell (`one`, `txn`, `glue`)."""
     tried, kinds, last = [], set(), None
-    n_check = min(QUALIFY_BINDINGS, len(params[op]))  # at least three bindings per operation, each answered right (#882)
+    n_check = min(
+        QUALIFY_BINDINGS, len(params[op])
+    )  # at least three bindings per operation, each answered right (#882)
     first = {**params, op: params[op][:n_check]}
     for k, method in enumerate(methods or forms_of(eng, op)):
         e = eng if op in READS else open_writable()

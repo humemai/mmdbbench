@@ -92,6 +92,13 @@ class CmBase:
     how a vector is passed and scored, and its bulk path (and inherits the table lanes' engine class for `open`, `settings` and the classes)."""
 
     EFFORT_NA = "exact scan: no vector index, the vector step searches exactly (no search effort to choose)"
+    # client round trips of one write operation, read from the cm06 to cm09 bodies of the class (#882): the rows print them next to the `txn` label
+    ROUND_TRIPS = {
+        "CM06": "3 statements in one transaction (read the record, read its references, update)",
+        "CM07": "3 statements in one transaction (vector search, hop, update)",
+        "CM08": "2 + one per reference statements in one transaction (record, vector, one INSERT per edge)",
+        "CM09": "3 statements in one transaction (edges, vector, record)",
+    }
 
     MODELS = {}
     KIND = {**READ_KIND, **TXN_KIND}
@@ -693,8 +700,8 @@ class CmArango(EffortMixin, DocArango):
     """ArangoDB 3.12.15 served (the image of the document lanes, by digest), `python-arango` over HTTP. The corpus in its own best form: a document collection `records` (the case
     as a document, its vector in the attribute `embedding`, so the record and its vector are one write) and an edge collection `edges` (`_from`, `_to`). The vector step is the
     documented index form, `APPROX_NEAR_L2` over the vector index (FAISS IVF, `--vector-index true`, built after the load, `nLists` and `defaultNProbe` as the other lanes' ArangoDB arms
-    set them, `arango_common.ivf_params`); L2 and the inner product rank unit vectors alike. The filtered cell is the exact form (a `FILTER`, then a sort by `L2_DISTANCE`), because a
-    filter between the index and the sort takes the index out of the plan. The hop is an AQL traversal. Writes run in a stream transaction over the collections they touch; CM07 first
+    set them, `arango_common.ivf_params`); L2 and the inner product rank unit vectors alike. The filtered cell is the documented filtered index form (3.12.6 and later: the `FILTER` sits before `APPROX_NEAR_L2`, so the
+    index search is filtered) with the effort ladder, and the exact form (a `FILTER`, then a sort by `L2_DISTANCE`) when no rung reaches the floor. The hop is an AQL traversal. Writes run in a stream transaction over the collections they touch; CM07 first
     tries the whole operation, the vector search included, in the transaction and, when the server refuses that, the update alone (`glue`, the form the 26.12 arms used). The class is
     `waitForSync` on both collections, set explicitly and read back. One container per run on a clone of the loaded volume."""
 
@@ -707,8 +714,19 @@ class CmArango(EffortMixin, DocArango):
     FIELDS = "[d.id, d.title, d.year, d.court, d.cites]"
     dim = 0
     EFFORT_KNOB = "nProbe"
-    EFFORT_OPS = ("CM01", "CM02", "CM03", "CM04")  # CM02: the filtered index form with the ladder, the exact form when no rung reaches the floor
+    EFFORT_OPS = (
+        "CM01",
+        "CM02",
+        "CM03",
+        "CM04",
+    )  # CM02: the filtered index form with the ladder, the exact form when no rung reaches the floor
     CM02_EXACT = "cm02_exact"
+    ROUND_TRIPS = {
+        "CM06": "3 AQL statements in one stream transaction (read the record, read its references, update)",
+        "CM07": "3 AQL statements in one stream transaction (vector search, hop, update), else the update alone in a transaction after 2 reads",
+        "CM08": "2 requests in one stream transaction (the record insert, one AQL statement for all edges)",
+        "CM09": "2 AQL statements in one stream transaction (edges, record)",
+    }
 
     @property
     def TOP(self):
@@ -1097,8 +1115,19 @@ class CmSurreal(EffortMixin, DocSurreal):
     BULK_PATH = "`INSERT INTO records $docs RETURN NONE` and `INSERT RELATION INTO cites $edges` over the WebSocket RPC, batches of 1,000; the HNSW index is defined before the load (the engine's own order) and awaited"
     EF = 40  # the engine-neutral default until `qualify` chooses; the instance value is the ladder's choice
     EFFORT_KNOB = "KNN effort (the second number of <|k,ef|>)"
-    EFFORT_OPS = ("CM01", "CM02", "CM03", "CM04")  # CM02: the KNN operator with the range conditions, the exact form when no rung reaches the floor
+    EFFORT_OPS = (
+        "CM01",
+        "CM02",
+        "CM03",
+        "CM04",
+    )  # CM02: the KNN operator with the range conditions, the exact form when no rung reaches the floor
     CM02_EXACT = "cm02_exact"
+    ROUND_TRIPS = {
+        "CM06": "1 request (a BEGIN ... COMMIT script of 3 statements)",
+        "CM07": "1 request (a BEGIN ... COMMIT script)",
+        "CM08": "1 request (a BEGIN ... COMMIT script: the record and one INSERT RELATION for all edges)",
+        "CM09": "1 request (a BEGIN ... COMMIT script)",
+    }
     EFFORT_DEFAULT = 40
     FIELDS = "cid, title, year, court, cites"
     dim = 0
@@ -1359,12 +1388,8 @@ COMMIT;""",
             d = d[0] if d else None
             out[str(i)] = {
                 "rec": [d["title"], d["year"], d["court"], d["cites"], d["views"], d["valid"]] if d else None,
-                "out": sorted(
-                    self.cx.query("SELECT VALUE cid FROM $rid->cites->records", {"rid": rid}).execute()[-1]
-                ),
-                "in": sorted(
-                    self.cx.query("SELECT VALUE cid FROM $rid<-cites<-records", {"rid": rid}).execute()[-1]
-                ),
+                "out": sorted(self.cx.query("SELECT VALUE cid FROM $rid->cites->records", {"rid": rid}).execute()[-1]),
+                "in": sorted(self.cx.query("SELECT VALUE cid FROM $rid<-cites<-records", {"rid": rid}).execute()[-1]),
                 "vec": bool(d and d["vec"]),
             }
         return out
@@ -1496,6 +1521,12 @@ class CmArcadeMixin(EffortMixin):
     dim = 0
     EFFORT_KNOB = "efSearch (the option map of vectorNeighbors)"
     EFFORT_OPS = ("CM01", "CM03", "CM04")  # CM02 is the exact form
+    ROUND_TRIPS = {
+        "CM06": "1 request (a BEGIN ... COMMIT script)",
+        "CM07": "1 request (a BEGIN ... COMMIT script)",
+        "CM08": "1 request (a BEGIN ... COMMIT script: the vertex, one CREATE EDGE for all references)",
+        "CM09": "1 request (a BEGIN ... COMMIT script)",
+    }
 
     def _vn(self):
         opt = f", {{efSearch: {int(self.effort)}}}" if self.effort is not None else ""
@@ -1875,7 +1906,7 @@ class CmBoltMixin:
     is stopped cleanly and copied for every run). The corpus in the engine's own graph model, openCypher over Bolt: `(:Paper {id, title, year, court, cites, views,
     valid, embedding})` and `(:Paper)-[:CITES]->(:Paper)`, so a record and its vector are one write. A unique constraint on `id` and an index on `year` are created before the
     load (`UNWIND $rows` batches, the engines' client bulk path); the vector index is created after it, cosine over fp32, the engine's other index settings at their defaults,
-    and read back. The vector step is the engine's documented procedure; the filtered cell (CM02) is the exact form (a `WHERE`, then a sort by the engine's cosine function).
+    and read back. The vector step is the engine's documented procedure; the filtered cell (CM02) is the engine's filtered search where it has one (Neo4j) with the exact form (a `WHERE`, then a sort by the engine's cosine function) as fallback.
     The hop is a pattern, the two-hop reach a variable-length pattern `*1..2`; the seeds and the reach of CM04 are one statement. A write is one explicit transaction over Bolt.
     CM10 injects the failure as a second write that the engine rejects (the unique constraint) in the same transaction."""
 
@@ -1969,7 +2000,7 @@ class CmBoltMixin:
         )
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
-    def cm02(self, b):
+    def cm02_exact(self, b):
         rows = self.read_session(
             f"MATCH (p:Paper) WHERE p.year >= $y0 AND p.year <= $y1 RETURN p.id, p.title, p.year, p.court, p.cites "
             f"ORDER BY {self.cosine()} DESC, p.id ASC LIMIT {K}",
@@ -1978,6 +2009,9 @@ class CmBoltMixin:
             y1=b["year"][1],
         )
         return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm02(self, b):
+        return self.cm02_exact(b)
 
     def cm03(self, b):
         res = self.read_session(
@@ -2151,7 +2185,7 @@ class CmBoltMixin:
 class CmNeo4j(CmBoltMixin, gb.GraphNeo4j):
     """Neo4j 2026.11.0 community, served. Vector step: the documented procedure `db.index.vector.queryNodes(index, k, vector)` over a vector index `CREATE VECTOR INDEX ... OPTIONS
     {indexConfig: {`vector.dimensions`, `vector.similarity_function`: 'cosine', `vector.quantization.type`: 'NONE'}}` (the quantization named, never the default of the release),
-    awaited and read back. CM02 sorts by `vector.similarity.cosine`. The class: no relaxed setting is documented, the commit syncs: `stricter than the class` on every row, the
+    awaited and read back. CM02 is the documented filtered search `SEARCH p IN (VECTOR INDEX .. WHERE ..)` (the index carries `WITH [p.year]`), the exact form (a sort by `vector.similarity.cosine`) when it misses the recall floor. The class: no relaxed setting is documented, the commit syncs: `stricter than the class` on every row, the
     one cell (design 6.6); `SHOW SETTINGS` is read back onto the row. Writes in an explicit transaction; the procedure runs inside it in CM07 (tested in the smoke job)."""
 
     TOP = "CALL db.index.vector.queryNodes('paper_emb', 10, $q) YIELD node, score"
@@ -2165,7 +2199,7 @@ class CmNeo4j(CmBoltMixin, gb.GraphNeo4j):
     INDEXES = [
         "Paper: unique constraint on id (with its index), range index on year (the CM02 filter and the CM04 filter)",
         "CITES: the engine's own relationship chains (out and in)",
-        "Paper.embedding: vector index (HNSW), cosine, fp32 (`vector.quantization.type` NONE), the engine's defaults for the graph parameters, built after the load",
+        "Paper.embedding: vector index (HNSW), cosine, fp32 (`vector.quantization.type` NONE), `WITH [p.year]` (the filter property of the CM02 search), the engine's defaults for the graph parameters, built after the load",
     ]
 
     def schema_ddl(self):
@@ -2174,9 +2208,18 @@ class CmNeo4j(CmBoltMixin, gb.GraphNeo4j):
             "CREATE INDEX paper_year IF NOT EXISTS FOR (p:Paper) ON (p.year)",
         ]
 
+    CM02_EXACT = "cm02_exact"
+    ROUND_TRIPS = {
+        "CM06": "1 statement in one explicit transaction",
+        "CM07": "2 statements in one explicit transaction (vector search, hop and update)",
+        "CM08": "2 statements in one explicit transaction (the node, one statement for all edges)",
+        "CM09": "1 statement in one explicit transaction",
+    }
+
     def make_vector_index(self, s, n):
+        # `WITH [p.year]`: the additional property of the documented filtered search (`SEARCH ... WHERE`), the form CM02 runs (#882)
         s.run(
-            f"CREATE VECTOR INDEX {self.VEC_INDEX} IF NOT EXISTS FOR (p:Paper) ON (p.embedding) OPTIONS {{indexConfig: {{`vector.dimensions`: {self.dim}, "
+            f"CREATE VECTOR INDEX {self.VEC_INDEX} IF NOT EXISTS FOR (p:Paper) ON (p.embedding) WITH [p.year] OPTIONS {{indexConfig: {{`vector.dimensions`: {self.dim}, "
             "`vector.similarity_function`: 'cosine', `vector.quantization.type`: 'NONE'}}"
         ).consume()
         s.run("CALL db.awaitIndexes(36000)").consume()
@@ -2192,6 +2235,17 @@ class CmNeo4j(CmBoltMixin, gb.GraphNeo4j):
 
     def cosine(self):
         return "vector.similarity.cosine(p.embedding, $q)"
+
+    def cm02(self, b):
+        """The documented filtered vector search of 2026.11: `SEARCH p IN (VECTOR INDEX ... FOR $q WHERE p.year >= .. AND p.year <= .. LIMIT k)`, the filter inside the index."""
+        rows = self.read_session(
+            f"MATCH (p:Paper) SEARCH p IN (VECTOR INDEX {self.VEC_INDEX} FOR $q WHERE p.year >= $y0 AND p.year <= $y1 LIMIT {K}) SCORE AS s "
+            "RETURN p.id, p.title, p.year, p.court, p.cites ORDER BY s DESC, p.id ASC",
+            **self._q(b),
+            y0=b["year"][0],
+            y1=b["year"][1],
+        )
+        return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def settings(self):
         out = super().settings()

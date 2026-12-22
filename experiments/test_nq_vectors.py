@@ -128,3 +128,45 @@ def test_remove_query_drops_a_hit_with_the_query_id(tmp_path):
 def test_smoke_cli(tmp_path, capsys):
     assert nv.main(["smoke", "--work", str(tmp_path)]) == 0
     assert "PASS" in capsys.readouterr().out
+
+
+def test_existing_output_and_nonfinite_queries_fail(tmp_path):
+    root, ids, v, enc, tb, src = setup(tmp_path)
+    run(tmp_path, root, enc, tb, src)
+    with pytest.raises(nv.Fail, match="one folder holds one conversion"):
+        run(tmp_path, root, enc, tb, src)
+
+    def nan_enc(t):
+        a = enc(t).copy()
+        a[3, 0] = np.nan
+        return a
+
+    with pytest.raises(nv.Fail, match="not finite"):
+        run(tmp_path, root, nan_enc, tb, src, name="o2")
+
+
+def test_download_removes_a_wrong_file(tmp_path, monkeypatch):
+    data = b"abc" * 10
+
+    class R:
+        status = 200
+
+        def __init__(self):
+            self.b = data
+
+        def read(self, n):
+            r, self.b = self.b[:n], self.b[n:]
+            return r
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(nv.urllib.request, "urlopen", lambda req, timeout=0: R())
+    dest = str(tmp_path / "f.tar.gz")
+    with pytest.raises(nv.Fail, match="md5"):
+        nv.download("http://x/f", dest, len(data), "0" * 32)
+    assert not os.path.exists(dest) and not os.path.exists(dest + ".part")
+    assert nv.download("http://x/f", dest, len(data), hashlib.md5(data).hexdigest()) == dest

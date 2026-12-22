@@ -73,31 +73,34 @@ def md5_file(path, chunk=1 << 24):
 
 
 def download(url, dest, size, md5):
-    """Resumable download by range requests into `dest.part`, moved into place only after the size and the MD5 agree with the published ones."""
-    if os.path.exists(dest) and os.path.getsize(dest) == size:
-        have = dest
-    else:
-        part = dest + ".part"
-        while not os.path.exists(dest):
-            done = os.path.getsize(part) if os.path.exists(part) else 0
-            if done > size:
-                raise Fail(f"{part} is larger than the published size {size}")
-            if done == size:
-                os.replace(part, dest)
-                break
-            req = urllib.request.Request(url, headers={"Range": f"bytes={done}-"} if done else {})
-            with urllib.request.urlopen(req, timeout=120) as resp, open(part, "ab") as out:
-                if done and resp.status != 206:
-                    raise Fail(f"the server ignored the range request for {url}")
-                for b in iter(lambda: resp.read(1 << 22), b""):
-                    out.write(b)
-        have = dest
-    if os.path.getsize(have) != size:
-        raise Fail(f"{have}: {os.path.getsize(have)} bytes, the published size is {size}")
-    got = md5_file(have)
+    """Resumable download by range requests into `dest.part`; the size and the MD5 are checked on the `.part` and only then is it moved to `dest`
+    (a wrong file is removed, so a retry downloads again)."""
+    if os.path.exists(dest):
+        if os.path.getsize(dest) != size or md5_file(dest) != md5:
+            raise Fail(
+                f"{dest}: size or md5 differ from the published ones ({size} bytes, {md5}); remove it to download again"
+            )
+        return dest
+    part = dest + ".part"
+    while True:
+        done = os.path.getsize(part) if os.path.exists(part) else 0
+        if done > size:
+            os.remove(part)
+            raise Fail(f"{part} was larger than the published size {size}; removed, run again")
+        if done == size:
+            break
+        req = urllib.request.Request(url, headers={"Range": f"bytes={done}-"} if done else {})
+        with urllib.request.urlopen(req, timeout=120) as resp, open(part, "ab") as out:
+            if done and resp.status != 206:
+                raise Fail(f"the server ignored the range request for {url}")
+            for b in iter(lambda: resp.read(1 << 22), b""):
+                out.write(b)
+    got = md5_file(part)
     if got != md5:
-        raise Fail(f"{have}: md5 {got}, the published md5 is {md5}")
-    return have
+        os.remove(part)
+        raise Fail(f"{part}: md5 {got}, the published md5 is {md5}; removed, run again")
+    os.replace(part, dest)
+    return dest
 
 
 def extract_members(tar_path, work):
@@ -228,6 +231,8 @@ def write_queries(vecs, n, out_path):
     if vecs.shape != (n, DIM):
         raise Fail(f"the encoder returned {vecs.shape}, expected {(n, DIM)}")
     nr = np.linalg.norm(vecs, axis=1)
+    if not np.isfinite(nr).all():
+        raise Fail(f"{int((~np.isfinite(nr)).sum())} query vectors are not finite")
     if float(nr.min()) < 1 - NORM_TOL or float(nr.max()) > 1 + NORM_TOL:
         raise Fail(f"query norms are not 1 within {NORM_TOL}: smallest {float(nr.min())}, largest {float(nr.max())}")
     np.ascontiguousarray(vecs, dtype="<f4").tofile(out_path + ".part")
@@ -235,7 +240,7 @@ def write_queries(vecs, n, out_path):
     return float(nr.min()), float(nr.max())
 
 
-def exact_top(qvecs, corpus_f32, n, k, chunk=50000):
+def exact_top(qvecs, corpus_f32, n, k, chunk=20000):
     """Exact inner-product top k of every query over the corpus file: (indices, scores), rows by descending score; constant memory."""
     mm = np.memmap(corpus_f32, dtype="<f4", mode="r", shape=(n, qvecs.shape[1]))
     best_s = np.full((len(qvecs), k), -np.inf, dtype=np.float32)
@@ -280,6 +285,9 @@ def convert(
 ):
     t0 = time.time()
     os.makedirs(work, exist_ok=True)
+    for rel in (tsd.VECTORS["corpus"], tsd.VECTORS["queries"], "provenance.json"):
+        if os.path.exists(os.path.join(out_dir, rel)):
+            raise Fail(f"{os.path.join(out_dir, rel)} exists: one folder holds one conversion, use a new --out")
     os.makedirs(os.path.join(out_dir, "vectors"), exist_ok=True)
     corpus_path = os.path.join(beir_dir, tsd.CORPUS)
     queries_path = os.path.join(beir_dir, tsd.QUERIES)

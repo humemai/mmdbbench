@@ -21,6 +21,7 @@ import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
 import table_engines as tengines  # noqa: E402
 import hostjob  # noqa: E402
+import memory_peak  # noqa: E402
 
 HARNESS = "document_lanes/1"
 LANE_OLTP, LANE_OLAP = "document_oltp", "document_olap"
@@ -378,6 +379,7 @@ def run_oltp(eng, cell, form, params, golden, insert_files, profile, row, loaded
     for a in warm_args:
         with tcells.capped_op():
             got_all.append(invoke(eng, form, a))
+    memory_peak.window_mark("start")
     t_all = time.perf_counter()
     for a in timed_args:
         with tcells.capped_op() as t:
@@ -385,6 +387,7 @@ def run_oltp(eng, cell, form, params, golden, insert_files, profile, row, loaded
         lat.append(t.seconds * 1000)
         got_all.append(r)
     wall = time.perf_counter() - t_all
+    memory_peak.window_mark("end", len(timed))
     got_all = [answer_of(eng, wl, r) for r in got_all]
     if wl == "D01":
         ops = warm + timed
@@ -419,15 +422,19 @@ def run_olap(eng, cell, form, params, row, on_cap, cap_s=core.CAP_S, w=core.W_TI
 
     def one(a):
         with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
+            memory_peak.call_mark("start")
             t0 = time.perf_counter()
             r = invoke(eng, form, a)
-            return r, time.perf_counter() - t0
+            dt = time.perf_counter() - t0
+            memory_peak.call_mark("end")
+            return r, dt
 
     cold, ok_cold = [], True
     for a, e in zip(args, exp):
         r, dt = one(a)
         cold.append(dt)
         ok_cold &= data.equal(answer_of(eng, wl, r), e)  # normalised after the clock
+    memory_peak.count_calls()  # the cold pass is over: the timed executions are the CPU figure
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
     times, ok_last = [], True
     for _ in range(reps):

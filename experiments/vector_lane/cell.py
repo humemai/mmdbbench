@@ -12,6 +12,7 @@ import shutil
 import time
 import uuid
 
+import memory_peak  # noqa: E402
 from . import containers, covariates, datasets, index_readback, limits, scoring, store
 from .engines import bc
 from .engines import ENGINES, CannotExpress, Config, NotInstalled
@@ -220,6 +221,7 @@ def build_cell(
         "metric": spec.engine_metric,
         "logical_sha256": store.logical_sha256(ds.base, spec.engine_metric),
         "store_sha256": store.tree_sha256(path),
+        "disk_bytes": store_disk_bytes(engine, path),
         "copy_kind": eng_cls.COPY_KIND,
         "copy_note": eng_cls.COPY_NOTE,
         "ingest_s": engine.ingest_s,
@@ -233,6 +235,21 @@ def build_cell(
     }
     store.write_meta(sdir, meta)
     return meta
+
+
+def store_disk_bytes(engine, path):
+    """The one disk figure of a built store: allocated blocks after the clean close, for a file or folder, or for the volume of a served engine (#901)."""
+    vol = getattr(engine, "vol", None)
+    v = memory_peak.volume_disk_bytes(vol, pagecache.HELPER_IMAGE) if vol else None
+    return v if v is not None else memory_peak.disk_bytes(path)
+
+
+def watch_engine(meter, engine):
+    """Put the container of a served engine on the meter and start its peaks from now (the engine is open; what the harness did before it is out of the figures)."""
+    name = getattr(engine, "name", None)
+    if name and hasattr(engine, "docker_args"):  # a served engine: its container is a second cgroup on the meter
+        meter.add_container_name(name)
+    meter.reset()
 
 
 def run_cell(
@@ -269,6 +286,9 @@ def run_cell(
     row["started_at"] = time.time()
     containers.sweep_dead_owners()  # a container that an owner that is gone left behind holds memory the cell may need
     sampler = covariates.Sampler().start()
+    meter = (
+        memory_peak.start_meter()
+    )  # owned and file memory, one reading per second, client and containers at the same tick (#901)
     engine = None
     run_id = uuid.uuid4().hex[:8]
     try:
@@ -322,6 +342,7 @@ def run_cell(
             row["store_phase"] = "single"  # load and build inside this claim
             engine = eng_cls(cfg)
             engine.open()
+            watch_engine(meter, engine)
             # the load with its index build has its own limit (3,600 s at the small size), enforced from outside the process like the limit of one query; the whole cell has
             # another, armed by `cmd_cell` (#881). The row so far is published first, so that a run ended in the load is a row, not a gap.
             row["cap_phase"] = "load"
@@ -367,6 +388,9 @@ def run_cell(
                 raise store.StoreError(f"cache drop failed: {row['cache_drop_error']}")
             engine = eng_cls(cfg)
             engine.open(existing=True)
+            watch_engine(
+                meter, engine
+            )  # the copy, the hashes and the drop above are the harness's: the peaks count from here
             row["cache_drop_restart_done"] = True  # the engine started on the dropped copy
             if engine.row_count() != meta["n"]:
                 raise store.StoreError(
@@ -426,9 +450,12 @@ def run_cell(
         run_search_pass(
             engine, ds.queries[: row["query_subset"]["warm"]] if "query_subset" in row else ds.queries
         )  # warm pass, untimed
+        memory_peak.window_mark("start")
         t0 = time.perf_counter()
         ids, secs = run_search_pass(engine, ds.queries)
         wall = time.perf_counter() - t0
+        memory_peak.window_mark("end", len(ds.queries))
+        row.update(meter.cpu_fields())
         rec, _ = scoring.recall_by_score(spec.score_metric, ds.base, ds.queries, ids, ds.gt_scores, spec.tol)
         row["answers_sha256"] = answers_sha256(ids)
         row.update(scoring.latency_summary(secs))
@@ -455,6 +482,7 @@ def run_cell(
     except Exception as e:  # a failure is a result
         row.update({"outcome": "error", "error": f"{type(e).__name__}: {e}"})
     finally:
+        row.update(meter.stop())  # the last sample, before the engine closes
         if engine is not None:
             try:
                 engine.close()

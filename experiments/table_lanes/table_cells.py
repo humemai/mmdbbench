@@ -18,6 +18,7 @@ import table_core as core
 import table_engines as engines  # puts experiments/ on sys.path
 import table_tpch as tpch
 import hostjob  # noqa: E402
+import memory_peak  # noqa: E402
 import pagecache  # noqa: E402
 import row_provenance  # noqa: E402
 
@@ -416,7 +417,16 @@ def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIME
     stmts = tpch.apply_form(queries[n]["stmts"], form)
     eng.query_no = n  # an engine with a language of its own (table_native.py) runs its translation of query n
 
-    def one():
+    def one(timed=False):
+        if timed:
+            memory_peak.window_mark("start")
+        try:
+            return _one()
+        finally:
+            if timed:
+                memory_peak.window_mark("end", 1)
+
+    def _one():
         with Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
             t0 = time.perf_counter()
             rows = eng.script(stmts)
@@ -431,7 +441,7 @@ def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIME
     last = cold_rows
     checks = [(ok, note)]  # the cold answer and every timed repetition are checked, not the last one alone (#878)
     for _ in range(reps):
-        rows, dt = one()
+        rows, dt = one(timed=True)  # the repetitions the median is taken over; the cold run is not in the CPU figure
         times.append(dt * 1000)
         last = rows
         checks.append(check_answer(rows, ref, n, full))
@@ -625,6 +635,7 @@ def run_oltp(eng, cell, ws, row):
         sets = ws.get(w)
         if not sets:
             raise SystemExit(f"no update set for {w} in this data")
+        memory_peak.window_mark("start")
         t0 = time.perf_counter()
         if w == "tpch_rf1":
             for o, lines in sets:
@@ -638,6 +649,7 @@ def run_oltp(eng, cell, ws, row):
                     eng.exec(f"DELETE FROM lineitem WHERE l_orderkey = {ph}", (k,))
                     eng.exec(f"DELETE FROM orders WHERE o_orderkey = {ph}", (k,))
         total = time.perf_counter() - t0
+        memory_peak.window_mark("end", len(sets))
         after = state(eng)
         if w == "tpch_rf1":
             ok = after["orders"] == before["orders"] + len(sets) and after["lineitem"] == before["lineitem"] + sum(
@@ -678,12 +690,14 @@ def run_oltp(eng, cell, ws, row):
     for x in warm:
         with capped_op():
             all_ok &= bool(op(x))
+    memory_peak.window_mark("start")
     t_all = time.perf_counter()
     for x in timed:
         with capped_op() as t:
             all_ok &= bool(op(x))
         lat.append(t.seconds * 1000)
     wall = time.perf_counter() - t_all
+    memory_peak.window_mark("end", len(timed))
     after = state(eng)
     n = len(warm) + len(timed)
 
@@ -785,6 +799,9 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
     `cold_start` (rule T6): the engine's own files leave the page cache between the load and the engine's start, the outcome goes on the row as
     `cache_drop_*`, and a cell whose drop failed runs no queries (outcome `cache drop failed`). The lifecycle lane has its own cold reopen and passes False."""
     row = dict(cell)
+    meter = (
+        memory_peak.start_meter()
+    )  # one reading of the client scope and of the server's container per second, from here to the close (#901)
     row.update(
         {
             "harness": harness or core.HARNESS,
@@ -820,6 +837,10 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
         t0 = time.perf_counter()
         eng.open(store, run_dir, writable)
         row["open_s"] = time.perf_counter() - t0
+        for name in getattr(eng, "container_names", lambda: [getattr(eng, "cname", None)])():
+            if name:
+                meter.add_container_name(name)
+        meter.reset()  # the copy of the store and the start of the engine are the harness's: the peaks count from here
         # T6: the engine process that answers the queries started after the drop (the copy is dropped inside `open`, before the start)
         if cold_start:
             row.update(pagecache.DROPS.fields(restart_done=True))
@@ -868,6 +889,8 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
             row["outcome"] = "cannot express"
     if "exec_t0" in row:
         row["exec_t1"] = time.time()
+    row.update(meter.stop())  # the last sample, before the engine closes
+    row.update(meter.cpu_fields())  # the timed parts the lane marked, none when it marked none
     try:
         row.update(eng.run_stats())
     except Exception:

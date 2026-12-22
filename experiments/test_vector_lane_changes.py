@@ -270,7 +270,7 @@ def test_a_run_just_under_the_recall_floor_stays_in_the_speed_medians():
 )
 def test_no_speed_unless_the_recall_is_reached_and_nothing_is_wrong(rows, outcome):
     fig = verdict.changes_figure(rows)
-    assert fig["outcome"] == outcome and not set(verdict.CHANGE_SPEEDS) & set(fig)
+    assert fig["outcome"] == outcome and not set(verdict.CHANGE_SPEEDS) & (set(fig) | set(fig["range"]))
 
 
 def test_the_verdict_command_adds_the_entry_and_leaves_the_cell_as_it_was(tmp_path, capsys):

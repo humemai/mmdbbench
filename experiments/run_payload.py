@@ -338,7 +338,11 @@ def overview_rows(rows_of, order):
                     cell, word = cells[name]
                     if word is None and key is not None and isinstance(cell.get(key), dict):
                         stats[label] = median_stat(cell[key])
-                    elif word is None and key == "recall10" and isinstance(cell.get("recall10"), dict):
+                    elif (
+                        word in (None, "not reached")
+                        and key == "recall10"
+                        and (cell.get("recall10") or {}).get("median") is not None
+                    ):  # a run under the recall floor has no speed; its recall is still a fact (#881)
                         stats[label] = {"median": cell["recall10"]["median"]}
                     else:
                         stats[label] = {"text": word or "not recorded"}
@@ -354,13 +358,13 @@ def recorded(value, divisor=1):
     return {"median": value / divisor}
 
 
-def size_entry(label, name, deployment, versions, row_label, cell, word, load, disk):
-    """One row of a "Size and cost" table: memory and CPU from `cell`, `load` and `disk` as the caller read them ((stat or word))."""
+def size_entry(label, name, deployment, versions, row_label, cell, word, load, disk, group=None):
+    """One row of a "Size and cost" table: memory and CPU from `cell`, `load` and `disk` as the caller read them ((stat or word)). `group`: the rows that are ranked together (default: the deployment)."""
     stats = {LOAD_COLUMN: load, DISK_COLUMN: disk}
     for key, column in (("mem_owned_mib", MEMORY_COLUMN), ("cpu_window_s", CPU_COLUMN)):
         value = (cell.get("resources") or {}).get(key)
         stats[column] = median_stat(value) if value and not word else {"text": word or "not recorded"}
-    e = entry(label, name, deployment, row_label, versions, deployment, stats, row_label=row_label)
+    e = entry(label, name, deployment, row_label, versions, group or deployment, stats, row_label=row_label)
     return e, None
 
 
@@ -580,7 +584,18 @@ def vector_tables(verdict, versions, source):
                 built = (cell.get("resources") or {}).get("disk_bytes")
                 disk = recorded(built and built["median"], 1048576) or {"text": word or "not recorded"}
                 size.append(
-                    size_entry(label, name, deployment, versions, f"{label}, {dataset}", cell, word, load, disk)
+                    size_entry(
+                        label,
+                        name,
+                        deployment,
+                        versions,
+                        f"{label}, {dataset}",
+                        cell,
+                        word,
+                        load,
+                        disk,
+                        group=f"{deployment} {dataset}",
+                    )
                 )
             if is_arcadedb(label):
                 arcade.append(row(f"{label}, {dataset}", f"{deployment} {dataset}"))

@@ -254,8 +254,6 @@ def changes_figure(rows, holder=None):
         outcomes[r.get("outcome")] = outcomes.get(r.get("outcome"), 0) + 1
     out = {"workload": "changing_top10", "n": len(counted), "outcomes": outcomes}
     out.update({name: _median(counted, name) for name in CHANGE_FACTS})
-    spans = {name: over_runs(r.get(name) for r in counted) for name in ("recall10", *CHANGE_SPEEDS)}
-    out["range"] = {name: [x["min"], x["max"]] for name, x in spans.items() if x}
     seen = {r["outcome"] for r in counted}
     if not counted:
         out["outcome"] = "error" if outcomes.get("error") else "not run"
@@ -272,6 +270,9 @@ def changes_figure(rows, holder=None):
         figures = [_change_index(r) for r in counted]
         out["spread"] = sq.spread_of(figures)
         out["spread_over_limit"] = sq.spread_over(figures, sq.rule_of_holder(holder)[2])
+    ranged = ("recall10", *CHANGE_SPEEDS) if out["outcome"] == "reached" else ("recall10",)
+    spans = {name: over_runs(r.get(name) for r in counted) for name in ranged}
+    out["range"] = {name: [x["min"], x["max"]] for name, x in spans.items() if x}
     return out
 
 

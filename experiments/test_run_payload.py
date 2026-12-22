@@ -245,6 +245,21 @@ def test_an_outcome_without_a_speed_is_shown_as_its_word(built):
     assert rows["DuckDB"]["median ms"] == {"text": "out of memory"}
     _, rows = cells_of(payload, "vector-sift1m")
     assert rows["ArangoDB server"]["queries/s"] == {"text": "not reached"}
+    # the overview keeps the recall that was reached, and no speed
+    _, rows = cells_of(payload, "vector-overview-server")
+    recall = next(k for k in rows if k.startswith("sift1m, recall@10"))
+    assert rows[recall]["ArangoDB server"] == {"median": 0.97}
+    assert all(
+        m["ArangoDB server"] == {"text": "not reached"}
+        for k, m in rows.items()
+        if k.startswith("sift1m, ") and k != recall
+    )
+
+
+def test_size_rows_of_two_data_sets_are_not_ranked_together(built):
+    table, _ = cells_of(built[1], "vector-size")
+    groups = {e["backend"]: e["scale"] for e in table["entries"]}
+    assert groups["Qdrant, sift1m"] == "server sift1m" and len(set(groups.values())) > 2
 
 
 def test_order_ranking_groups_and_the_arcadedb_table(built):

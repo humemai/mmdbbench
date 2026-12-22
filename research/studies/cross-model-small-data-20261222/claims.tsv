@@ -1,0 +1,3 @@
+order	host	lane	issue	study	out	cpus	mem_gb	est_hours	note
+0	any	bulk	humemai/mmdbbench#794	cross-model-small-data-20261222	smoke	1	2	0.02	stand-in data root through generate, check-data, prepare; self-test of the download check
+1	any	bulk	humemai/mmdbbench#794	cross-model-small-data-20261222	build	3	8	0.4	fetch (checksum), join, generate small, check-data --deep, prepare, digest; plus the download time of what is missing (up to 11.4 GB)

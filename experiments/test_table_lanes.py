@@ -2666,7 +2666,7 @@ def test_surrealdb_embedded_runs_a_transactional_cell_in_one_transaction_on_the_
 
 
 def test_humemdb_transactions_are_real(tmp_path):
-    """HumemDB refuses BEGIN in SQL text but has `transaction()` blocks: the class enters one at `begin`, commits at `commit` and rolls back at `rollback` (so has_txn is True)."""
+    """HumemDB has `transaction()` blocks: the class enters one at `begin`, commits at `commit` and rolls back at `rollback` (so has_txn is True)."""
     pytest.importorskip("humemdb")
     import table_engine_humemdb as h
 

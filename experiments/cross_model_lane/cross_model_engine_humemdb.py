@@ -1,7 +1,7 @@
 """HumemDB in the cross-model lane (humemai/mmdbbench#788): SQL and Cypher on one connection, through `humemdb.connect`, public API only.
 
 The corpus is three plain tables, as for SQLite: `records`, `edges` (src, dst) and `vectors` (a BLOB of 32-bit floats); HumemDB runs SQLite's SQL, so the DDL, the indexes and the write statements are the SQLite class's.
-A write cell is one `with conn.transaction():` block (the library refuses BEGIN, COMMIT and ROLLBACK in SQL text), so CM06, CM08, CM09 and CM10 are one transaction each and a rollback leaves the block by an exception.
+A write cell is one `with conn.transaction():` block (not `BEGIN` in SQL text), so CM06, CM08, CM09 and CM10 are one transaction each and a rollback leaves the block by an exception.
 The class is the `durability` argument of `humemdb.connect` (`relaxed` is WAL with `synchronous=NORMAL`, `strict` is `synchronous=FULL`), set explicitly and read back with `PRAGMA` (table_engine_humemdb.py).
 
 The vector step is the exact top-K by `vec1_cos_distance`, the library's own SQL function, ties by id, in the SQL texts of the base class. The lane's vectors are unit vectors, so cosine and the inner product rank them alike;
@@ -21,7 +21,9 @@ class CmHumemDB(cm.CmBase, th.HumemDBEngine):
     name = "humemdb"
     FILE = "cross_model_lane.humemdb"
     VTYPE = "BLOB"
-    BULK_PATH = "one `transaction()` block of batched `executemany` INSERTs (the library has no bulk loader), indexes created after"
+    BULK_PATH = (
+        "one `transaction()` block of batched `executemany` INSERTs (`import_file` not used), indexes created after"
+    )
     MODELS = {
         "vector": "built in",  # the SQL function `vec1_cos_distance` over a BLOB column: an exact scan
         "graph": "none (the hop is a join on the edge table; Cypher over the mapped tables was not used)",

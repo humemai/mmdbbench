@@ -36,7 +36,7 @@ class TsHumemDB(te.TsKeyedLayout, te.TsBase, th.HumemDBEngine):
     EXTRA_DEPS = [f"humemdb=={PINNED}"]
     FILE = "time_series_lane.humemdb"
     DESIGN_ROW = "humemdb"
-    BULK_PATH = "`executemany` inside one transaction (the library has no bulk loader), the table keyed `(hostname, time)` as WITHOUT ROWID, the `time` index created after"
+    BULK_PATH = "`executemany` inside one transaction (`import_file` not used), the table keyed `(hostname, time)` as WITHOUT ROWID, the `time` index created after"
 
     def open(self, store, run_dir, writable):
         if not self.fresh:

@@ -2,7 +2,7 @@
 
 The statements are the SQLite class's, word for word (HumemDB runs SQLite SQL), so the 22 queries, the rewrite rules and the OLTP statements are the SQLite class's and the cells are
 compared on the same answers. What differs is the client and the class: `humemdb.connect(path, durability=...)` sets WAL with `synchronous=NORMAL` for `relaxed` (the class
-`bounded`) and `synchronous=FULL` for `strict`, and the class reads both back with `PRAGMA` after the connection is made (design 6.6, row `humemdb`). The library has no read-only open, so a run works on a copy of the loaded file, and the bulk load is `executemany` (one transaction per call). Transactions are real: `with conn.transaction():` commits when the block ends and rolls back when it raises, and transaction statements in SQL text (`BEGIN`, `COMMIT`) raise by design. So `has_txn` is True and `begin` enters a `conn.transaction()` block, `commit` leaves it normally and `rollback` leaves it by an exception, which makes `read_modify_write`, `tpch_rf1` and `tpch_rf2` one transaction each, as in the other transactional classes (HumemDB docs/transactions.md).
+`bounded`) and `synchronous=FULL` for `strict`, and the class reads both back with `PRAGMA` after the connection is made (design 6.6, row `humemdb`). The library has no read-only open, so a run works on a copy of the loaded file, and the bulk load is `executemany` (one transaction per call; `conn.import_file` of 0.5.0 reads CSV and JSON files and is not used). Transactions are real: `with conn.transaction():` commits when the block ends and rolls back when it raises, and the class uses these blocks, not transaction statements in SQL text (which the library accepts since 0.5.0, outside a block). So `has_txn` is True and `begin` enters a `conn.transaction()` block, `commit` leaves it normally and `rollback` leaves it by an exception, which makes `read_modify_write`, `tpch_rf1` and `tpch_rf2` one transaction each, as in the other transactional classes (HumemDB docs/transactions.md).
 
 Only a tagged release from PyPI runs (E3 of the preregistration draft): the version is `humemdb_pin.VERSION`, one for every lane.
 """
@@ -28,9 +28,7 @@ class HumemDBEngine(tl.SQLiteEngine):
     OWN_JOB = True
     EXTRA_DEPS = [f"humemdb=={PINNED}"]
     FILE = "tpch.humemdb"
-    has_txn = (
-        True  # real transactions through `conn.transaction()` blocks (the library refuses BEGIN and COMMIT in SQL text)
-    )
+    has_txn = True  # real transactions through `conn.transaction()` blocks (not `BEGIN` in SQL text)
     _tx = None
 
     def begin(self):
@@ -77,9 +75,7 @@ class HumemDBEngine(tl.SQLiteEngine):
                 batch.append(row)
                 n += 1
                 if len(batch) >= BATCH:
-                    cx.executemany(
-                        sql, batch
-                    )  # one transaction per call (the library refuses a BEGIN statement; the cells use `transaction()` blocks)
+                    cx.executemany(sql, batch)  # one transaction per call (the cells use `transaction()` blocks)
                     batch = []
             if batch:
                 cx.executemany(sql, batch)
@@ -98,7 +94,7 @@ class HumemDBEngine(tl.SQLiteEngine):
             "rows": counts,
             "store_apparent_bytes": os.path.getsize(path),
             "server_version": version,
-            "ingest_path": f"`executemany` INSERT in batches of {BATCH}, one transaction per call (no bulk loader in the library), the class `{self.durability}` set on the connection",
+            "ingest_path": f"`executemany` INSERT in batches of {BATCH}, one transaction per call (`import_file` not used), the class `{self.durability}` set on the connection",
         }
 
     def open(self, store, run_dir, writable):

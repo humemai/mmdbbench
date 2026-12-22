@@ -639,7 +639,7 @@ The harness of document OLTP and document OLAP (D01 to D13 of [The next design](
 The data is the published OpenAlex works: the 500,000 works of the small size are loaded, and the works of the next 12,000 ranks are the insert set. `make-inputs` takes the small size (`--small`), a folder of works that holds those ranks (`--pool`, the large size here), and the ranked id list. It loads exactly the `--k` works with the lowest ranks: a small file that holds only those is linked, and one that holds others too is copied without them. It then extracts the insert set, stops if either count is off, and writes `inputs.json` with the SHA-256 of every file. `check-data` stops on a difference. Fetch both sizes first (`fetch-small.sh openalex-works` and `fetch-large.sh openalex-works-large`).
 
 ```bash
-DL=(uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with humemdb==0.4.1 --with arcadedb-jvm==26.12.1.post1 --with 'psycopg[binary]==3.3.10' --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with pymongo==4.20.3 --with elasticsearch==9.6.2 python -I experiments/document_lanes/document_cli.py)
+DL=(uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with humemdb==0.5.0 --with arcadedb-jvm==26.12.1.post1 --with 'psycopg[binary]==3.3.10' --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with pymongo==4.20.3 --with elasticsearch==9.6.2 python -I experiments/document_lanes/document_cli.py)
 DIR=mmdb-data/openalex-works ROOT=$HOME/bench-data/document_lanes-inputs W=$HOME/bench-data/document_lanes-study
 "${DL[@]}" make-inputs --data-root $ROOT --small $DIR/small --pool $DIR/large --ids $DIR/ids/pool_ids.tsv.gz --k 500000 --n-insert 12000
 "${DL[@]}" check-data --data-root $ROOT --work $W
@@ -697,7 +697,7 @@ The read cells are shapes of queries of Interactive v1, BI, and LSQB (`graph_cel
 `make-ldbc` makes a data root from the pinned LDBC SNB Interactive v1 SF1 files: `--snb-dir` is the unpacked `social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter` folder (`bash datasets/fetch-small.sh ldbc-snb-sf1` fetches the archive). `make-synth` writes a social graph of the same five tables from a seed for tests: its `inputs.json` says `kind: standin`, and no row on it is a result.
 
 ```bash
-GL="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with humemdb==0.4.1 python -I experiments/graph_lanes/graph_cli.py"
+GL="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with humemdb==0.5.0 python -I experiments/graph_lanes/graph_cli.py"
 ROOT=$HOME/bench-data/graph_lanes-inputs W=$HOME/bench-data/graph_lanes-study
 $GL make-ldbc --data-root $ROOT --snb-dir <unpacked folder>     # or: make-synth --data-root $ROOT --profile small
 $GL check-data --data-root $ROOT --work $W --profile small
@@ -723,7 +723,7 @@ The harness of the key-value lane (YCSB 0.17.0 workloads, section 3.9 of [The ne
 YCSB 0.17.0 has no seed, so the harness generates the request stream of each workload once by the rules of the 0.17.0 sources, writes it as a trace file with a SHA-256, and every engine replays that file. The values follow the `dataintegrity=true` template of YCSB, and every read, scan, and the final table are checked against it outside the clock. There are no data files to download.
 
 ```bash
-KV="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with redis==8.2.1 --with humemdb==0.4.1 --with requests==2.34.2 --with arcadedb-jvm==26.12.1.post1 python -I experiments/key_value_lane/key_value_cli.py"
+KV="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with redis==8.2.1 --with humemdb==0.5.0 --with requests==2.34.2 --with arcadedb-jvm==26.12.1.post1 python -I experiments/key_value_lane/key_value_cli.py"
 ROOT=$HOME/bench-data/key_value_lane-inputs W=$HOME/bench-data/key_value_lane-study
 $KV make-inputs --data-root $ROOT --profile small          # the six trace files and inputs.json
 $KV check-data --data-root $ROOT --work $W
@@ -778,7 +778,7 @@ The hybrid class `T08` (BM25 top 60 and vector top 60, fused in the client) need
 At the small size the hybrid store holds 250,000 passages: every passage with a judgement, and others drawn once with the seed of the study. `prepare` writes them and the matching vector rows into `hybrid_set/` of the study folder and records the number and SHA-256 hashes in `params.json`; `load --vectors` builds the store from that folder. `T01` to `T07` and `T09` to `T11` use the full NQ text. The `T08` figures compare databases with each other, not with published results on the full set.
 
 ```bash
-TX="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with numpy==2.5.5 --with humemdb==0.4.1 python -I experiments/text_search_lane/text_search_cli.py"
+TX="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with numpy==2.5.5 --with humemdb==0.5.0 python -I experiments/text_search_lane/text_search_cli.py"
 ROOT=$HOME/bench-data/text_search_lane-inputs W=$HOME/bench-data/text_search_lane-study
 $TX make-inputs --data-root $ROOT --zip nq=mmdb-data/beir-nq/nq.zip      # md5 checked, nothing downloaded
 $TX check-data --data-root $ROOT --work $W
@@ -802,7 +802,7 @@ The harness of the cross-model lane (a vector search, a one-hop graph expansion 
 The registered data is the Caselaw cases joined to the CourtListener citation map (`caselaw-courtlistener-join` in `datasets/manifest.json`). `generate --profile small --sources DIR` builds it from the public files. The kit `cross-model-small-data-20261222` downloads them, checks each against its pin, and builds the join and the exact answers. Without `--sources`, `generate` writes only the labelled stand-in (`--standin`, profiles `smoke` and `micro`), which is never data of a published figure, and the profile `small` refuses.
 
 ```bash
-CM="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with numpy==2.5.5 --with humemdb==0.4.1 python -I experiments/cross_model_lane/cross_model_cli.py"
+CM="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with numpy==2.5.5 --with humemdb==0.5.0 python -I experiments/cross_model_lane/cross_model_cli.py"
 ROOT=$HOME/bench-data/cross_model_lane-inputs W=$HOME/bench-data/cross_model_lane-study
 $CM generate --data-root $ROOT --profile smoke --standin
 $CM check-data --data-root $ROOT --work $W --deep
@@ -883,7 +883,7 @@ The datasets under "Not in the manifest yet" are not claimed here. The cross-mod
 Write `experiments/runs/<YY.MM>/run.json` with the run name, `"payload": "payload.json"`, the host (`name`, `cpu`, `memory`, `storage`, `os`), and `lane_overrides.<lane>.data` with each lane's data sets and their versions. Then run, from the repository root:
 
 ```bash
-uv run --no-project --with numpy --with sqlean.py==3.54.1.0 --with humemdb==0.4.1 --with requests python experiments/run_payload.py --results <work root of the pass> --run <YY.MM>
+uv run --no-project --with numpy --with sqlean.py==3.54.1.0 --with humemdb==0.5.0 --with requests python experiments/run_payload.py --results <work root of the pass> --run <YY.MM>
 ```
 
 It writes `payload.json` and `page.json` in the run folder, and stops with a list when a registered cell has no verdict.

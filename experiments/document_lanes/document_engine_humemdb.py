@@ -4,8 +4,8 @@ This is the storage that HumemDB documents for documents (docs/README.md "Storag
 on the extracted field (an expression index, which reads the same as a generated column), never an unindexed filter, no shredded side table. It is a plain table (`works(id, doc)`),
 not a built-in document type: HumemDB has none. The SQL and the six indexes are the SQLite class's, word for word (HumemDB runs SQLite SQL on its own bundled SQLite), so the thirteen
 queries and the capabilities are compared on the same texts. What differs is the client and the class: `humemdb.connect(path, durability=...)` sets WAL with `synchronous=NORMAL` for
-`relaxed` (the class `bounded`) and `synchronous=FULL` for `strict`, set on the connection of the load too, and both are read back with `PRAGMA` (table_engine_humemdb.py). The library
-refuses `BEGIN`, `COMMIT` and `ROLLBACK` in SQL text, so a multi-statement write is `with conn.transaction():` and a rollback leaves the block by an exception. No setting other than the
+`relaxed` (the class `bounded`) and `synchronous=FULL` for `strict`, set on the connection of the load too, and both are read back with `PRAGMA` (table_engine_humemdb.py). A
+multi-statement write is `with conn.transaction():` and a rollback leaves the block by an exception. No setting other than the
 class is touched, and nothing is done that a user of the published package could not do.
 
 Only a tagged release from PyPI runs (E3 of the preregistration draft): the version is `humemdb_pin.VERSION`, one for every lane.
@@ -74,7 +74,7 @@ class DocHumemDB(de.DocSQLite, th.HumemDBEngine):
             "store_apparent_bytes": os.path.getsize(path),
             "indexes": self.index_plan(),
             "server_version": version,
-            "ingest_path": f"`executemany` INSERT in batches of {BATCH}, one transaction per call (no bulk loader in the library), the class `{self.durability}` set on the connection; storage: JSON text in a plain table `works(id, doc)` with expression indexes, as HumemDB documents it (not a built-in document type)",
+            "ingest_path": f"`executemany` INSERT in batches of {BATCH}, one transaction per call (`import_file` not used), the class `{self.durability}` set on the connection; storage: JSON text in a plain table `works(id, doc)` with expression indexes, as HumemDB documents it (not a built-in document type)",
         }
 
     def d03(self, docs):

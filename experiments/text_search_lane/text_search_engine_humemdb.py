@@ -14,7 +14,7 @@ What runs
            HumemDB builds (since 0.4.0) as one two-column FTS5 table with tokenizer `porter unicode61`, with triggers that keep it current and, for a text key, one key table
            (`humemdb_key_<index>`, docs/cypher.md "Text keys"). Porter stemming, default diacritic folding, no stop words (`standard-no-stop-words` is the same tokenizer). Search is the procedure
            `CALL db.index.fulltext.queryNodes(name, query)`, whose query is FTS5's syntax (no Lucene); a filter is a `WHERE` on the yielded node. The load is `executemany` in batches of 5,000
-           (one transaction each; the library has no bulk loader), then the index command on the loaded table.
+           (one transaction each; `import_file` is not used), then the index command on the loaded table.
   The score is `bm25()` of FTS5 in both: k1 1.2 and b 0.75 are fixed in SQLite's source and cannot be set (capability `bm25_params`: cannot, the same row as the SQLite arm). A write is in the
   index when its statement commits (an FTS5 table is its own index; the vendor index has triggers), so `settle` has nothing to do.
 
@@ -176,14 +176,12 @@ class TextHumemDB(te.TextMixin, tl.Engine):
         sql = self._insert_sql()
         t0 = time.perf_counter()
         for i in range(0, len(rows), BULK_BATCH):
-            self.cx.executemany(
-                sql, self.with_token_column(rows[i : i + BULK_BATCH])
-            )  # one transaction per call (the library refuses a BEGIN statement)
+            self.cx.executemany(sql, self.with_token_column(rows[i : i + BULK_BATCH]))  # one transaction per call
         t1 = time.perf_counter()
         self._create_index()
         t2 = time.perf_counter()
         return {
-            "path": f"`executemany` in batches of {BULK_BATCH}, one transaction each (no bulk loader in the library), then "
+            "path": f"`executemany` in batches of {BULK_BATCH}, one transaction each (`import_file` not used), then "
             + ("FTS5 `optimize`" if self.config == "aligned" else "`CREATE FULLTEXT INDEX` on the loaded table"),
             "load_s": t1 - t0,
             "index_build_s": t2 - t1,

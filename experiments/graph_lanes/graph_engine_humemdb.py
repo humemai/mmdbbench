@@ -5,7 +5,7 @@ Until 26.12 the class `humemdb` sent the SQL texts of the SQLite class to HumemD
 
 The graph: `CREATE NODE TABLE Person(id INT64, first_name STRING, city INT64, PRIMARY KEY (id))`, `Message(id)`, `Tag(id)`, and `CREATE REL TABLE KNOWS(FROM Person TO Person, since INT64)`, `HAS_CREATOR(FROM Message TO Person)`,
 `HAS_TAG(FROM Message TO Tag)`, the declaration of the library (docs/mapping.md of HumemDB), which makes the tables. Nothing else is declared: HumemDB makes its own traversal indexes from the schema (humemai/humemdb#510).
-The load is `executemany` INSERT (one transaction per call; the library has no bulk loader) into those tables, then `ANALYZE`, which a user can run too. The nine texts are `graph_engine_bolt.CYPHER`, unchanged.
+The load is `executemany` INSERT (one transaction per call; `conn.import_file` of 0.5.0 is not used) into those tables, then `ANALYZE`, which a user can run too. The nine texts are `graph_engine_bolt.CYPHER`, unchanged.
 G03 is the same text; a rewrite that computes the distance in the client is not used. A statement that the pinned release refuses (`humemdb.NotSupportedError`) is a `NotImplementedError` with the library's own message, so
 the cell ends `cannot express` with that text, and a later release that accepts the statement fills the cell by a pin change, with no change here. Since 0.4.0 all nine are answered; 0.3.0 refused G02 and G03 (`read.named_path`, and `read.shortest_path`
 for `shortestPath`).
@@ -52,7 +52,7 @@ class GraphHumemDB(writes.CypherWrites, graph_base.GraphBase, th.HumemDBEngine):
     EXTRA_DEPS = [f"humemdb=={PINNED}"]
     FILE = "graph_lanes_cypher.humemdb"
     FORMS = {q: ["cypher"] for q in CYPHER}
-    BULK_PATH = "`executemany` INSERT into the tables that `CREATE NODE TABLE` and `CREATE REL TABLE` made (one transaction per call), the class set on the connection, then `ANALYZE`"
+    BULK_PATH = "`executemany` INSERT into the tables that `CREATE NODE TABLE` and `CREATE REL TABLE` made (one transaction per call; `import_file` not used), the class set on the connection, then `ANALYZE`"
     DESIGN_ROW = "humemdb"
     ANALYTICS_KEY = "humemdb"
 

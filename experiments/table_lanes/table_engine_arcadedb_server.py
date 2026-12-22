@@ -57,6 +57,9 @@ SYNTAX_MARKS = (
 )
 
 
+SELECT_STAR = re.compile(r"\s*SELECT \* FROM (\w+)", re.IGNORECASE)
+
+
 class HttpError(RuntimeError):
     pass
 
@@ -138,6 +141,16 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
     @staticmethod
     def _row(d):
         return tuple(v for k, v in d.items() if not k.startswith("@"))
+
+    @classmethod
+    def _rows(cls, sql, docs):
+        """The answer's documents as tuples. A JSON object has no column order, so the rows of a `SELECT *` over a table of the lane are put in the table's column
+        order, with whatever else the document holds (the lane's link properties) after it, as the embedded engine answers."""
+        m = SELECT_STAR.match(sql)
+        if not m or m[1] not in tpch.TABLES:
+            return [cls._row(d) for d in docs]
+        cols = [c for c, _ in tpch.TABLES[m[1]]]
+        return [tuple(d.get(c) for c in cols) + cls._row({k: v for k, v in d.items() if k not in cols}) for d in docs]
 
     # ------------------------------------------------------------ the container
     def _start(self, volume):
@@ -332,7 +345,7 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
     def fetch(self, sql, params=()):
         if params:
             sql, params = positional_to_named(sql, params)
-        return [self._row(d) for d in self.run(sql, params or None)]
+        return self._rows(sql, self.run(sql, params or None))
 
     def begin(self):
         _, got = self._http(f"/api/v1/begin/{ARCADE_DB}", None, want_headers=True)

@@ -3001,3 +3001,19 @@ def test_child_python_per_backend(tmp_path):
         raise AssertionError("a missing interpreter must refuse")
     except RuntimeError:
         pass
+
+
+def test_a_select_star_row_of_the_arcadedb_server_is_in_column_order_whatever_order_the_json_has(monkeypatch):
+    """The server's JSON answer does not keep the column order, and the lane compares a row by position: every `point_read` of the served arms was `wrong`."""
+
+    doc = {"@rid": "#7:0", "@type": "orders", "o_orderstatus": "O", "o_clerk": "c", "o_cust": "#4:2", "o_orderdate": "1996-01-02", "o_shippriority": 0,
+           "o_custkey": 370, "o_totalprice": 172799.49, "o_orderkey": 1, "o_comment": "x", "o_orderpriority": "5-LOW"}  # fmt: skip
+    want = (1, 370, "O", 172799.49, "1996-01-02", "5-LOW", "c", 0, "x")
+    srv = engines.ENGINES["arcadedb_server"](cpus="0-3", mem_gb=3)
+    monkeypatch.setattr(srv, "run", lambda sql, params=None, language="sql": [doc])
+    (got,) = srv.fetch("SELECT * FROM orders WHERE o_orderkey = ?", (1,))
+    assert got == want + ("#4:2",)  # the link property after the columns
+    assert cells._same_row(got, want)
+    assert srv.fetch("SELECT o_clerk FROM orders") == [
+        srv._row(doc)
+    ]  # a named select list is left as the server sends it

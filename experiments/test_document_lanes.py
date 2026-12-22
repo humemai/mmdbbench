@@ -626,7 +626,7 @@ def test_every_document_engine_runs_bounded_by_default_with_the_settings_of_6_6(
         de.DocSQLite(durability="relaxed")
 
 
-def test_the_check_cell_stays_out_of_the_parallel_schedule_and_runs_solo_three_times(tmp_path, lanes):
+def test_the_check_cell_is_in_the_parallel_schedule_and_runs_solo_three_times(tmp_path, lanes):
     import argparse
 
     ids = [
@@ -657,7 +657,9 @@ def test_the_check_cell_stays_out_of_the_parallel_schedule_and_runs_solo_three_t
         )
     document_cli.cmd_plan(argparse.Namespace(work=str(tmp_path), allow_problems=True))
     sched = json.load(open(tmp_path / "schedule.json"))
-    assert "D02@strict" not in json.dumps(sched) and len(sched["classes"]) == len(ids)
+    assert (
+        "D02@strict" in json.dumps(sched) and len(sched["classes"]) == len(ids) + 1
+    )  # in the pass like the others (#878)
     assert "check_reps=core.CHECK_RUNS" in open(os.path.join(DL, "document_cli.py")).read()
 
 

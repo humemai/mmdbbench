@@ -100,6 +100,20 @@ def container_peak_by_name_mib(name, run=subprocess.run, cgroup_root=CGROUP_ROOT
     return None if p.returncode or not cid else container_peak_mib(cid, cgroup_root)
 
 
+BREACH_FRACTION = 0.95  # a run whose peak reached this share of its memory limit hit the limit (the peak counts the file cache, so it is a bound, not a proof)
+OOM_EXIT_CODES = (-9, 137)  # a child killed by SIGKILL, as the kernel's out-of-memory kill does
+
+
+def ended_for_memory(returncode, peak_mib, limit_mb, flagged=False):
+    """True when a run that left no row of its own ended because it ran out of memory at `limit_mb`: its child was killed by SIGKILL and its cgroup peak reached
+    `BREACH_FRACTION` of the limit, or something that holds memory for it (a server container) says it was OOM-killed (`flagged`). One rule for every lane (#878)."""
+    if flagged:
+        return True
+    return bool(
+        returncode in OOM_EXIT_CODES and peak_mib is not None and limit_mb and peak_mib >= BREACH_FRACTION * limit_mb
+    )
+
+
 def run_peak_mib(cgroup_mib, container_mib):
     """The peak of one run: its cgroup peak plus its container's own peak. A missing reading adds nothing; with neither reading there is no figure (None)."""
     parts = [x for x in (cgroup_mib, container_mib) if x is not None]

@@ -266,12 +266,11 @@ def percentile(xs, q):
 # ---------------------------------------------------------------- the checks of a query cell (after the clock has stopped)
 
 
-def check_sets(eng, cls, config, binds, results, exp, sample):
-    """(ok, note, extra). Aligned configuration: the design's rules, sets and exact counts equal the expected ones (scores and order are never compared, so any order among equal scores
-    passes: every engine sorts by score only and breaks ties as it likes). Vendor idiom: the answer must be well formed (distinct ids, at most k) and not empty when the aligned total is above 0
-    (except a query of stop words only); the agreement of the counts with the aligned expectation is reported (`count_agreement`), not judged."""
+def check_results(config, binds, results, exp):
+    """The problems of one pass of answers (a cold pass or one timed repetition), read from the answers alone: no query is made. The same rules as `check_sets` applies
+    to the last pass; the earlier passes get this part, so a wrong answer in any of them makes the run wrong (#878)."""
     aligned = config == "aligned"
-    bad, agree, n = [], 0, 0
+    bad = []
     for i, (b, r) in enumerate(zip(binds, results)):
         ids = r["ids"]
         if len(set(ids)) != len(ids) or len(ids) > b["k"]:
@@ -293,6 +292,15 @@ def check_sets(eng, cls, config, binds, results, exp, sample):
                 bad.append(f"{b['op']} {b['terms']}: a returned id is not in the expected set")
             elif b["op"] == "count" and r["total"] != e["total"]:
                 bad.append(f"{b['terms']}: total {r['total']}, expected {e['total']}")
+    return bad
+
+
+def check_sets(eng, cls, config, binds, results, exp, sample):
+    """(ok, note, extra). Aligned configuration: the design's rules, sets and exact counts equal the expected ones (scores and order are never compared, so any order among equal scores
+    passes). Vendor idiom: the answer must be well formed (distinct ids, at most k) and not empty when the aligned total is above 0 (except a query of stop words only); the agreement of
+    the counts with the aligned expectation is reported (`count_agreement`), not judged."""
+    aligned = config == "aligned"
+    bad, agree, n = check_results(config, binds, results, exp), 0, 0
     for i, b in enumerate(binds[: len(exp)]):
         total = eng.count_hits(b)
         n += 1
@@ -375,12 +383,20 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
             prepare(
                 binds
             )  # untimed: whatever the engine must learn about itself before a query is timed (the fresh engine of `run-one` has no qualification state)
-    cold = []
+    cold, cold_res = [], []
     for b in binds:
-        cold.append(one(b)[1])
+        r, dt = one(b)
+        cold.append(dt)
+        cold_res.append(r)
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
-    times, last = [], []
+    times, last, earlier = (
+        [],
+        [],
+        [cold_res],
+    )  # the cold answers and every repetition but the last are checked too (#878)
     for _ in range(reps):
+        if last:
+            earlier.append(last)
         last = []
         for b in binds:
             r, dt = one(b)
@@ -411,6 +427,12 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
         extra = {}
     else:
         ok, note, extra = check_sets(eng, cls, config, binds, last, exp, ds["profile_params"]["sample"])
+        if ok:
+            for pass_ in earlier:
+                bad = check_results(config, binds, pass_, exp)
+                if bad:
+                    ok, note = False, "; ".join(bad[:3])
+                    break
     row.update(extra)
     if cls in ("T02", "T08"):
         qrels = data.read_qrels(os.path.join(ds["dir"], data.QRELS))

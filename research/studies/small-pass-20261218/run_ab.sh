@@ -29,6 +29,9 @@ set -a
 . "${PAR_CONFIG:-$HERE/config.env}"
 set +a
 case "$WORK_ROOT" in /tmp/* | /dev/shm/*) echo "refused: WORK_ROOT $WORK_ROOT is RAM" >&2; exit 2 ;; esac
+# every row carries the harness commit (#878): the harness folder on a host may be a copy without .git, so the commit is given by env in every phase
+if [ "${PAR_LOCAL:-0}" = 1 ]; then MMDB_HARNESS_COMMIT="$(git -C "$HARNESS" rev-parse HEAD 2> /dev/null || true)"; else MMDB_HARNESS_COMMIT="$HARNESS_SHA"; fi
+export MMDB_HARNESS_COMMIT
 R="$HERE/results/$OUT"
 mkdir -p "$R" "$WORK_ROOT"
 cpus="${HUMEM_HOST_CPUS:-${WORKER_CPUS:-}}"

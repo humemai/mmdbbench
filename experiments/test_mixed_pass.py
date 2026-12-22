@@ -670,15 +670,13 @@ def test_calibrate_fails_and_lists_the_cells_that_still_have_no_peak_and_keeps_t
     a, ca = make_cap_lane(tmp_path, "document", "duckdb", "a", 8)
     clock = _FakeClock()
     _fake_children(monkeypatch, clock, {c["query"]: 0.4 + 0.1 * i for i, c in enumerate(ca)})
-    monkeypatch.setattr(driver, "run_peak_mib", lambda row: 1000.0 + int(row["workload"][1:]))
-    real = driver.calibration_block
-    failed = []
-
-    def block(ctx, cfg_, schedule, cbid, cells, caps, name, log):
-        failed.append(sorted(cells)[0])  # the first cell's calibration run fails: no row, no peak
-        return real(ctx, cfg_, schedule, cbid, sorted(cells)[1:], caps, name, log)
-
-    monkeypatch.setattr(driver, "calibration_block", block)
+    failed = [sorted(a.missing_peaks({}))[0]]
+    bad = {"on": True}  # the first cell's calibration run fails: no peak
+    monkeypatch.setattr(
+        driver,
+        "run_peak_mib",
+        lambda row: None if bad["on"] and core.row_key(row) == failed[0] else 1000.0 + int(row["workload"][1:]),
+    )
     with pytest.raises(sq.QueueError, match="calibration is incomplete") as e:
         mp.calibrate_all([a], cfg(), log=lambda *_: None)
     assert mp.key("document", failed[0]) in str(e.value)
@@ -726,14 +724,13 @@ def test_a_cell_allowed_to_stay_without_a_peak_stays_out_of_plan_and_parallel(tm
     clock = _FakeClock()
     _fake_children(monkeypatch, clock, {c["query"]: 0.4 + 0.1 * i for i, c in enumerate(ca)})
     monkeypatch.setattr(driver, "run_peak_mib", lambda row: 1000.0 + int(row["workload"][1:]))
-    real = driver.calibration_block
-    failed = []
-
-    def block(ctx, cfg_, schedule, cbid, cells, caps, name, log):
-        failed.append(sorted(cells)[0])
-        return real(ctx, cfg_, schedule, cbid, sorted(cells)[1:], caps, name, log)
-
-    monkeypatch.setattr(driver, "calibration_block", block)
+    failed = [sorted(a.missing_peaks({}))[0]]
+    bad = {"on": True}
+    monkeypatch.setattr(
+        driver,
+        "run_peak_mib",
+        lambda row: None if bad["on"] and core.row_key(row) == failed[0] else 1000.0 + int(row["workload"][1:]),
+    )
     work = str(tmp_path / "mixed")
     with pytest.raises(sq.QueueError, match="calibration is incomplete"):
         mp.calibrate_all([a], cfg(), log=lambda *_: None, work=work)
@@ -751,7 +748,7 @@ def test_a_cell_allowed_to_stay_without_a_peak_stays_out_of_plan_and_parallel(tm
     other, _ = mp.merge([a], cfg(), learned)
     assert set(queue["needed"]) <= set(other["needed"]) and len(queue["needed"]) == len(other["needed"]) - 1
     # parallel: the calibration retry now succeeds, and the cell still stays out
-    monkeypatch.setattr(driver, "calibration_block", real)
+    bad["on"] = False
     mp.mixed_pass([a], cfg(), work, log=lambda *_: None)
     assert failed[0] in a.read_peaks()
     q = json.load(open(os.path.join(work, "queue_mixed.json")))
@@ -795,7 +792,7 @@ def test_calibration_skips_an_excluded_vector_cell_that_does_not_fit_a_small_bud
 ):
     v = make_vector_lane(tmp_path)
     seen = []
-    monkeypatch.setattr(v.vm, "run_block", lambda a, s, c, sp, missing, *r, **kw: seen.append(sorted(missing)))
+    monkeypatch.setattr(v.vm, "calibrate_cells", lambda a, s, c, sp, missing, *r, **kw: seen.append(sorted(missing)))
     gone = "sqlite_vec1/sift1m"
     # a 10 GiB budget cannot hold the 24 GiB cap of a calibration run: an unexcluded cell stops the start, the excluded one is skipped
     assert v.calibrate(cfg(n=1, budget_gb=10), print, exclude={gone}) == {}

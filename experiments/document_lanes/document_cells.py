@@ -436,14 +436,16 @@ def run_olap(eng, cell, form, params, row, on_cap, cap_s=core.CAP_S, w=core.W_TI
             r, dt = one(a)
             times.append(dt * 1000)
             res.append(r)
-        ok_last = all(data.equal(answer_of(eng, wl, r), e) for r, e in zip(res, exp))
+        ok_last &= all(
+            data.equal(answer_of(eng, wl, r), e) for r, e in zip(res, exp)
+        )  # every timed repetition, normalised after the clock (#878)
     row.update(
         {
             "iters": len(times),
             "bindings": len(binds),
             "w_reduced": reps != w,
             "cold_ms": statistics.median(cold) * 1000,
-            "answer_ok": bool(ok_last),
+            "answer_ok": bool(ok_last and ok_cold),  # the cold answer and every timed repetition (#878)
             "answer_cold_ok": bool(ok_cold),
             "metrics": {"median_ms": statistics.median(times)},
             "median_ms": statistics.median(times),

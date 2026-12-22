@@ -267,8 +267,9 @@ def percentile(xs, q):
 
 
 def check_sets(eng, cls, config, binds, results, exp, sample):
-    """(ok, note, extra). Aligned configuration: the design's rules, sets and exact counts equal the expected ones (scores and order are never compared).
-    Vendor idiom: the answer must be well formed (distinct ids, at most k), and the agreement of the counts with the aligned expectation is reported, not judged."""
+    """(ok, note, extra). Aligned configuration: the design's rules, sets and exact counts equal the expected ones (scores and order are never compared, so any order among equal scores
+    passes: every engine sorts by score only and breaks ties as it likes). Vendor idiom: the answer must be well formed (distinct ids, at most k) and not empty when the aligned total is above 0
+    (except a query of stop words only); the agreement of the counts with the aligned expectation is reported (`count_agreement`), not judged."""
     aligned = config == "aligned"
     bad, agree, n = [], 0, 0
     for i, (b, r) in enumerate(zip(binds, results)):
@@ -278,6 +279,12 @@ def check_sets(eng, cls, config, binds, results, exp, sample):
             continue
         e = exp[i] if i < len(exp) else None
         if e is None:
+            continue
+        if not aligned and not ids and e["total"] and not data.only_stop_words(b["terms"]):
+            # a vendor configuration may find fewer documents than the aligned one, never none when the aligned total is above 0 (only a query of stop words may be empty)
+            bad.append(
+                f"{b['op']} {b['terms']}: no id returned, the aligned configuration finds {e['total']} documents"
+            )
             continue
         if aligned:
             if len(ids) != min(b["k"], e["total"]):
@@ -592,7 +599,11 @@ def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=Non
             run_insert(eng, cell, f["form"], ds, row, on_cap)
         else:
             if cls == "T08":
-                attach_vectors(eng, ds)
+                try:
+                    attach_vectors(eng, ds, store)
+                except data.VectorsMissing as e:
+                    row.update({"outcome": "not run", "error": str(e), "metrics": {}})
+                    return
             run_query(eng, cell, f["form"], ds, row, on_cap, run_dir, runs_dir)
         row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 
@@ -612,22 +623,33 @@ def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=Non
         return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit_checked, False, body, harness=HARNESS)
 
 
-def attach_vectors(eng, ds):
-    """Load the document and query vectors named by the dataset entry and hand them to the engine (the hybrid class)."""
-    if not ds.get("vectors"):
-        raise NotImplementedError("the data root has no vectors for the hybrid class")
+def attach_vectors(eng, ds, store):
+    """The cell's side of T08: read the vectors (numpy, for the check and the query vectors) and take the store as the load built it (`adopt_vectors`). The vectors, their index and
+    the search effort are part of the store and are never built, loaded into the engine or chosen here. Without the vectors (no converted files in the data root, or a store
+    loaded without them) the cell is `not run` with the reason, never `cannot express`."""
+    if not eng.has_vectors():
+        raise NotImplementedError(
+            "this adapter has no vector index: the engine's documented language has no vector top-k here"
+        )
+    if (
+        not ds.get("vectors")
+        or not os.path.exists(ds["vectors"]["corpus"])
+        or not os.path.exists(ds["vectors"]["queries"])
+    ):
+        raise data.VectorsMissing(
+            "the data root has no converted vector files (`vectors/corpus.f32` and `vectors/queries.f32`, PREREG section 2) for the hybrid class: the BGE-base-en-v1.5 vectors are not converted yet"
+        )
     dim = ds["vectors"]["dim"]
     ids = [i for _, i, _, _ in data.iter_corpus(ds["corpus"])]
-    matrix = data.read_f32(ds["vectors"]["corpus"], dim)
-    eng.qvecs = data.read_f32(ds["vectors"]["queries"], dim)
-    eng.attach_vectors(ids, matrix)
-    eng.vec_ids, eng.vec_matrix = ids, matrix
+    matrix = data.read_f32(ds["vectors"]["corpus"], dim, np=True)
+    eng.qvecs = data.read_f32(ds["vectors"]["queries"], dim, np=True)
+    eng.adopt_vectors(ids, matrix, store)
 
 
 # ---------------------------------------------------------------- qualify: pick the form of each class, untimed
 
 
-def qualify_class(eng, cls, ds, classify):
+def qualify_class(eng, cls, ds, classify, store=None):
     """Try the engine's forms of one class in order on the first binding (a query class) or on documents outside the timed set (a write cell); the first with a
     right answer wins (`answered` for the first form, `rewrite` for a later one). Returns {"form", "outcome"} or {"outcome", "error", "tried"}.
     `classify(exc)` names an error (`syntax` or `error`)."""
@@ -648,7 +670,7 @@ def qualify_class(eng, cls, ds, classify):
             else:
                 b = ds["bindings"][cls][0]
                 if cls == "T08":
-                    attach_vectors(eng, ds)
+                    attach_vectors(eng, ds, store)
                 r = call_form(eng, form, b)
                 ok, note = len(set(r["ids"])) == len(r["ids"]) <= b["k"], f"{len(r['ids'])} ids"
                 e = ds["expected"].get(cls, [])
@@ -659,6 +681,10 @@ def qualify_class(eng, cls, ds, classify):
             if ok:
                 return {"form": form, "outcome": "answered" if k == 0 else "rewrite", "tried": tried}
             kinds.add("wrong")
+        except data.VectorsMissing as e:
+            tried.append({"form": form, "status": "not run", "error": str(e)[:400]})
+            kinds.add("not run")
+            last = str(e)[:400]
         except NotImplementedError as e:
             tried.append({"form": form, "status": "error", "error": f"{type(e).__name__}: {e}"[:400]})
             kinds.add("syntax")
@@ -670,7 +696,11 @@ def qualify_class(eng, cls, ds, classify):
             last = err
         finally:
             core.disarm_query()
-    outcome = "wrong" if "wrong" in kinds else ("cannot express" if kinds == {"syntax"} else "error")
+    outcome = (
+        "wrong"
+        if "wrong" in kinds
+        else ("not run" if kinds == {"not run"} else ("cannot express" if kinds == {"syntax"} else "error"))
+    )
     return {"outcome": outcome, "error": last, "tried": tried}
 
 

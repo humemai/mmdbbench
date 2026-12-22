@@ -136,6 +136,16 @@ def tokenize(text):
     return TOKEN_RE.findall(text.lower())
 
 
+# Lucene's default English stop words: a vendor configuration that drops them may answer a query made only of them with nothing (`check_sets`).
+STOP_WORDS = frozenset(
+    "a an and are as at be but by for if in into is it no not of on or such that the their then there these they this to was will with".split()
+)
+
+
+def only_stop_words(terms):
+    return bool(terms) and all(t in STOP_WORDS for t in terms)
+
+
 def dedupe(terms):
     return list(dict.fromkeys(terms))
 
@@ -374,6 +384,13 @@ def rrf(lists, k=60, top=100):
 
 
 # ---------------------------------------------------------------- vectors (hybrid class)
+
+
+class VectorsMissing(Exception):
+    """The vectors of the hybrid class are not there (no converted file in the data root, or a store loaded without them): the cell is `not run` with this reason, never `cannot express`."""
+
+
+VECTORS_VERSION_FILE = "vectors.json"  # in a store: the state of its vector side, written by the load (breadth, recall, tried), read by every cell
 
 
 def read_f32(path, dim, np=False):

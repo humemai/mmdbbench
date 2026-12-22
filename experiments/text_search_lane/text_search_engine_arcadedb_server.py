@@ -127,7 +127,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
     def ingest_rows(self, rows, run_dir):
         t0 = time.perf_counter()
         for i in range(0, len(rows), BATCH):
-            script, params = self._script(rows[i : i + BATCH])
+            script, params = self._script(self.with_tokens(rows[i : i + BATCH]))
             self.run(script, params, language="sqlscript")
         t1 = time.perf_counter()
         self._create_indexes()
@@ -243,11 +243,14 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
             "docs[vec]",
             [float(x) for x in qvec],
             int(k),
-            max(100, 10 * int(k)),
+            self.ef_of(k, max(100, 10 * int(k))),
         )
         return [r["id"] for r in rows]
 
 
+TextArcadeServer.VECTOR_TARGET = (
+    0.95  # an approximate index: set at the load to a recall@10 of 0.95 (see `te.TextMixin.calibrate_vectors`)
+)
 te.ENGINES["arcadedb_server"] = TextArcadeServer
 te.ENGINES["arcadedb_server_native"] = tas.ab.variant(TextArcadeServer, "arcadedb_server_native", "native")
 te.ENGINES["arcadedb_embedded_native"] = tas.ab.variant(te.TextArcadeDB, "arcadedb_embedded_native", "native")

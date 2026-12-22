@@ -230,7 +230,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
             rows = self.cx.execute(f"SELECT id {tail} ORDER BY rank LIMIT ?", (*params, int(k))).fetchall()
             return {"ids": [r[0] for r in rows], "total": None}
         text, params = self._call(b)
-        rows = self._run(text + f" RETURN node.id AS id ORDER BY score DESC, id LIMIT {int(k)}", params)
+        rows = self._run(text + f" RETURN node.id AS id ORDER BY score DESC LIMIT {int(k)}", params)
         return {"ids": [r["id"] for r in rows], "total": None}
 
     def q_term(self, b):

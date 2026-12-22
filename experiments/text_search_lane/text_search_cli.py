@@ -225,6 +225,7 @@ def cmd_load(a):
 
 
 def _load_body(a):
+    core.disarm_cap()  # the load clock is armed by `Engine.load` around the load itself: the harness's own hashing of the inputs, the reading of the corpus and the state digest are outside the limit
     _, probs = check(a)
     if probs:
         print("inputs differ from their manifest, nothing is loaded:\n  " + "\n  ".join(probs))
@@ -237,7 +238,8 @@ def _load_body(a):
     eng = make_engine(a.backend, a)
     core.track_resources(eng)
     store = store_of(a.work, a.dataset, a.backend, a.config)
-    info = eng.load(a.data_root, store)
+    ds = ds_ctx(a, params, a.dataset)
+    info = eng.load(a.data_root, store, vectors=ds.get("vectors") if "T08" in ds["classes"] else None)
     want = params["datasets"][a.dataset]["digest"]
     info["digest_ok"] = info["digest"] == want["digest"] and info["digest_rows"] == want["rows"]
     info.update({"backend": a.backend, "inputs_sha256": params["inputs_sha256"], "ts_utc": core.now_utc()})
@@ -291,7 +293,7 @@ def _qualify_body(a):
     for cls in ds["classes"] + list(tc.WRITE):
         if cls in forms:
             continue
-        forms[cls] = tc.qualify_class(eng, cls, ds, classify(eng))
+        forms[cls] = tc.qualify_class(eng, cls, ds, classify(eng), store_of(a.work, a.dataset, a.backend, a.config))
         core.write_json_atomic(fpath, forms)
         print(a.backend, a.config, cls, forms[cls]["outcome"], forms[cls].get("form", ""))
     eng.close()

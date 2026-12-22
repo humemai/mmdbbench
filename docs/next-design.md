@@ -397,7 +397,7 @@ Engines without BM25 run the Boolean and latency classes and appear in the nDCG 
 
 A query string is parsed differently by every engine (default OR in Lucene-style parsers, AND in `tsquery`). The harness therefore sends each engine a structured query, a list of terms and an operator built by one program, and stores the exact statement of every cell.
 
-**Queries.** The scored class is the BEIR query itself, run as a natural-language OR query. The other classes use query lists derived from corpus statistics (terms by document-frequency decile, phrases, prefixes) by one seeded program with an engine-independent tokenizer (a regex, lowercase), under a rule fixed before any engine runs, so no engine's index chooses a query.
+**Queries.** The scored class is the BEIR query itself, run as a natural-language OR query. The other classes use query lists derived from corpus statistics (terms by document-frequency decile, phrases, prefixes) by one seeded program with an engine-independent tokenizer (a regex, lowercase one code point at a time), under a rule fixed before any engine runs, so no engine's index chooses a query. Every binding of the AND query (T03) and of the filtered query (T06) matches at least 20 documents, counted by our own program. In the aligned configuration an engine whose own analyzer splits words differently indexes the benchmark's words ([#922](https://github.com/humemai/mmdbbench/issues/922)).
 
 | Query class | Id | Where it runs | Source | Evidence |
 |---|---|---|---|---|
@@ -421,7 +421,7 @@ Evidence: no production share per query type exists for full text, so the rankin
 
 **Metrics.** Relevance: nDCG@10 and recall@100 for T02 and T08, computed from one TREC run file per engine (top 100 per query) by `pytrec_eval`, the Python interface to the official `trec_eval` that the BEIR paper used, and cross-checked on one engine with `trec_eval` through Pyserini. Speed: p50, p95 and p99 per class after a stated warm-up, one client for latency and N clients for throughput, with the hit count and result size recorded beside each timing so that a class that returns 3 rows is not compared with one that returns 10,000. Index size and build time per engine. Nothing combines relevance and speed into one score.
 
-**How answers are compared.** There is no reference engine. The expected result of every Boolean class is computed by our own program from the corpus with the same engine-independent tokenizer, and a Lucene-family engine is not the oracle, because most of the engines in this lane share that library and agree with each other.
+**How answers are compared.** There is no reference engine. The expected result of every Boolean class is computed by our own program from the corpus with the same engine-independent tokenizer, and a Lucene-family engine is not the oracle, because most of the engines in this lane share that library and agree with each other. In the text lane every run compares the counts, and the whole sets of a sample are compared once per engine and store, in the untimed qualification ([#922](https://github.com/humemai/mmdbbench/issues/922)).
 
 | Item | Rule |
 |---|---|

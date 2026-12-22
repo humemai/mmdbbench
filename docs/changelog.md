@@ -4,6 +4,8 @@ Changes to the protocol, newest first. Engine versions are not listed here; they
 
 ## Next run (design only)
 
+Text search words and checks, 2026-12-22 ([#922](https://github.com/humemai/mmdbbench/issues/922)): the benchmark's word rule lowercases one character at a time, and SQLite, HumemDB, and SurrealDB index its words in the aligned configuration, so a few rare characters no longer make a correct answer `wrong`. Every binding of `T03` and `T06` now matches at least 20 passages and holds no stop word. The whole match sets are compared once per database in the untimed qualification instead of in every timed run, which still checks every count and every top 10.
+
 Crash test, 2026-12-22 ([#915](https://github.com/humemai/mmdbbench/issues/915)): in the lifecycle lane, a killed database that keeps everything up to a point but lost writes a little older than its documented flush window is no longer called `wrong` from the next run. The cell stays answered and shows the age of the oldest lost write with the flag `older than its documented window`. A loss older than ten times the window stays `wrong`.
 
 Text search, 2026-12-22 ([#916](https://github.com/humemai/mmdbbench/issues/916)): NQ now also runs the single term, AND, phrase, exact total, filter, and prefix types (`T01`, `T03` to `T07`) in the aligned configuration, so the next pass has a figure for each of them.

@@ -187,7 +187,9 @@ def cmd_prepare(a):
         )  # T02 and T08 time and score these (mmdbbench#857), the same for every engine
         drawn = data.draw_bindings(ids, df, piv, data.SEED, prof, sample)
         bind = {c: (drawn[c] if c in d["classes"] else []) for c in data.CLASS_OPS}
-        exp = data.expected_sets(corpus, ids, df, bind, data.SEED, prof["sample"])
+        exp = data.expected_sets(
+            corpus, ids, df, bind, data.SEED, prof["sample"], prof["floor"], prof["per_class"]
+        )  # T03 and T06: the candidates become the bindings that reach the floor
         entry = {
             "scale": d["scale"],
             "classes": d["classes"],
@@ -198,6 +200,7 @@ def cmd_prepare(a):
             "insert_docs": data.insert_docs(corpus, prof["inserts"]),
             "change_docs": data.change_docs(corpus, df, prof["t09_ops"] + 8),  # T10, T11; 8 spares for `qualify`
             "profile_params": prof,
+            "match_counts": {c: [e["total"] for e in exp[c]] for c in data.FLOOR_CLASSES if c in d["classes"]},
             "judged_queries": len(qrels) if qrels is not None else 0,
         }
         if d["scored"]:
@@ -330,9 +333,10 @@ def _qualify_body(a):
         print("settings differ:", bad)
         return 1
     for cls in [c for c in data.classes_of(a.dataset, a.config) if c != "T08"] + tc.write_classes(a.backend):
-        if cls in forms:
-            continue
-        forms[cls] = tc.qualify_class(eng, cls, ds, classify(eng), store_of(a.work, a.dataset, a.backend, a.config))
+        store = store_of(a.work, a.dataset, a.backend, a.config)
+        if cls in forms and not tc.sets_stale(forms[cls], cls, a.config, ds, store):
+            continue  # done, on this store and these params
+        forms[cls] = tc.qualify_class(eng, cls, ds, classify(eng), store)
         core.write_json_atomic(fpath, forms)
         print(a.backend, a.config, cls, forms[cls]["outcome"], forms[cls].get("form", ""))
     no_vector_index = "T08" in ds["classes"] and "T08" not in forms and not eng.has_vectors()

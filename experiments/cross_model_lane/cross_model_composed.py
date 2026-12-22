@@ -361,7 +361,12 @@ class CmComposed(ceff.EffortMixin, tl.Engine):
 
     klass = "composed"
     EFFORT_KNOB = "hnsw_ef (Qdrant)"
-    EFFORT_OPS = ("CM01", "CM02", "CM03", "CM04")  # CM02: filtered HNSW (the payload index on year) with the ladder, `exact=True` when no rung reaches the floor
+    EFFORT_OPS = (
+        "CM01",
+        "CM02",
+        "CM03",
+        "CM04",
+    )  # CM02: filtered HNSW (the payload index on year) with the ladder, `exact=True` when no rung reaches the floor
     CM02_EXACT = "cm02_exact"
 
     def effort_ladder(self):
@@ -634,7 +639,8 @@ class CmComposedServed(CmComposed):
         """The container holds Neo4j, which refuses to start below its heap + page cache + native memory (`vendor_memory.container_memory`, #882)."""
         from graph_engine_bolt import GraphNeo4j
 
-        return GraphNeo4j.memory_floor_mb(self)
+        heap, cache, _ = GraphNeo4j.memory(self)
+        return vendor_memory.neo4j_floor_mib(heap, cache)
 
     def _container(self, vols):
         from graph_engine_bolt import GraphNeo4j, _docker

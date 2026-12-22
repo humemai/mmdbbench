@@ -1513,6 +1513,8 @@ class CmArcadeMixin(EffortMixin):
     seeds and the reach) have no shared snapshot, so the form is `glue`. A write is one `sqlscript` with `BEGIN ... COMMIT`; CM07 runs the vector search inside the transaction.
     CM10 injects the failure as a second write that the engine rejects (a duplicate key) in the same transaction."""
 
+    ARM = "off"  # the Graph Analytical View is a graph-lane option over Person/Message/Tag; this lane has none and builds none (#883)
+
     MODELS = {"vector": "built in", "graph": "built in", "record": "node properties"}
     KIND = {**READ_KIND, **TXN_KIND}
     KIND_OF = {"cm04": "glue"}

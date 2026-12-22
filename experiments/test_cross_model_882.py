@@ -125,3 +125,16 @@ def test_the_registration_says_what_changed():
         "STRATEGY BREADTH_FIRST",
     ):
         assert word in tail, word
+
+
+def test_the_cross_model_arcadedb_builds_no_graph_analytical_view():
+    # the view is a graph-lane option over Person/Message/Tag; on the Paper graph it FAILED (found by the smoke) and nothing in this lane uses it
+    assert ce.CmArcadeEmbedded.ARM == "off" and ce.CmArcadeServer.ARM == "off"
+
+
+def test_the_composed_container_has_a_floor_without_a_graph_class_in_its_bases():
+    import cross_model_composed as comp
+
+    e = object.__new__(comp.CmComposedServed)
+    e.mem_gb = 24
+    assert e.memory_floor_mb() > 18 * 1024  # Neo4j heap 8g + page cache 10g + native

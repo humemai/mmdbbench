@@ -10,6 +10,8 @@ import subprocess
 import threading
 import time
 
+from hostjob import JOB_LABEL  # the label of a host job's containers (humem-ops#971)
+
 CGROUP_ROOT = "/sys/fs/cgroup"
 DOCKER_SCOPE_DIRS = (
     "system.slice/docker-{cid}.scope",
@@ -185,6 +187,7 @@ def volume_disk_bytes(volume, image, run=subprocess.run, memory="512m", extra=()
             [
                 "docker",
                 "run",
+                *JOB_LABEL,
                 "--rm",
                 "--memory",
                 memory,

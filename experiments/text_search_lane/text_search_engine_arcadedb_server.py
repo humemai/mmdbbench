@@ -219,6 +219,17 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
             script, params, language="sqlscript"
         )  # one transaction, one commit, in the engine's class; searchable at commit, T09 polls for it
 
+    def _transaction(self, sql, params):
+        """One statement as `insert_one` sends it: `BEGIN; ...; COMMIT;` in one request."""
+        sql, named = tas.positional_to_named(sql, params)
+        self.run(f"BEGIN;\n{sql};\nCOMMIT;", named, language="sqlscript")
+
+    def update_one(self, doc):
+        self._transaction(*self._update(doc))
+
+    def delete_one(self, doc):
+        self._transaction(self.DELETE_SQL, (doc["id"],))
+
     def attach_vectors(self, ids, matrix):
         """The vector side of T08, as the embedded class: an `ARRAY_OF_FLOATS` property `vec` filled by `UPDATE` by id, an `LSM_VECTOR` index (cosine), searched with `vectorNeighbors`."""
         super().attach_vectors(ids, matrix)
@@ -226,7 +237,6 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
         if self._vec_dim == dim:
             return
         self._cmd("CREATE PROPERTY docs.vec ARRAY_OF_FLOATS")
-        self._cmd("CREATE INDEX ON docs (id) NOTUNIQUE")
         for i in range(0, len(ids), 500):
             stmts, params = ["BEGIN;"], {}
             for j in range(i, min(i + 500, len(ids))):

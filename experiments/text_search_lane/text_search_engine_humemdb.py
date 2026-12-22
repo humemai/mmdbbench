@@ -44,6 +44,7 @@ DURABILITY = {bc.BOUNDED: "relaxed", bc.STRICT: "strict"}
 SYNC = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}
 FILE = "docs.humemdb"
 FT, VEC, TABLE = "ft", "hv", "fts"  # TABLE: the aligned configuration's FTS5 table (the vendor one is `docs`)
+IDS = "fts_ids"  # the aligned configuration's id index (document id to FTS5 rowid)
 PINNED = humemdb_pin.VERSION  # one version for every lane, humemdb_pin.py
 
 
@@ -109,6 +110,8 @@ class TextHumemDB(te.TextMixin, tl.Engine):
         if self.fresh:
             if self.config == "aligned":
                 self.cx.execute(f"CREATE VIRTUAL TABLE {TABLE} USING {self.ANALYZER['aligned']['index']}")
+                # as the SQLite arm: FTS5 finds a row by rowid only, so a key table maps the document id to it
+                self.cx.execute(f"CREATE TABLE {IDS}(id TEXT PRIMARY KEY, rid INTEGER NOT NULL)")
             else:
                 self.cx.execute(
                     f"CREATE TABLE docs(id TEXT PRIMARY KEY, share INTEGER, {', '.join(c + ' TEXT' for c in self._columns())})"
@@ -136,7 +139,8 @@ class TextHumemDB(te.TextMixin, tl.Engine):
         return self.settings()
 
     def index_plan(self):
-        return [self.ANALYZER[self.config]["index"]]
+        key = f"{IDS}(id TEXT PRIMARY KEY, rid): document id to FTS5 rowid"
+        return [self.ANALYZER[self.config]["index"]] + ([key] if self.config == "aligned" else [])
 
     # load -------------------------------------------------------------
     def prepare_rows(self, prep, run_dir):
@@ -152,6 +156,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
             self.cx.execute(
                 f"INSERT INTO {TABLE}({TABLE}) VALUES('optimize')"
             )  # the index step of the SQLite arm: merge the segments into one
+            self.cx.execute(f"INSERT INTO {IDS} SELECT id, rowid FROM {TABLE}")  # and the id index
             return
         cols = ", ".join(f"d.{c}" for c in self._indexed())
         self.cx.cypher(
@@ -267,13 +272,45 @@ class TextHumemDB(te.TextMixin, tl.Engine):
             return (d["id"], d["share"], data.flat_text(d["title"], d["text"]))
         return (d["id"], d["share"], d["title"], d["text"])
 
+    def _insert(self, doc):
+        cur = self.cx.execute(self._insert_sql(), self._doc_row(doc))
+        if self.config == "aligned":
+            self.cx.execute(f"INSERT INTO {IDS} VALUES (?, ?)", (doc["id"], cur.lastrowid))
+
     def insert_batch(self, docs):
-        self.cx.executemany(self._insert_sql(), [self._doc_row(d) for d in docs])
+        if self.config != "aligned":
+            self.cx.executemany(self._insert_sql(), [self._doc_row(d) for d in docs])
+            return
+        with self.cx.transaction():
+            for d in docs:
+                self._insert(d)
 
     def insert_one(self, doc):
+        if self.config != "aligned":
+            self._insert(doc)  # autocommit: one commit per document, in the engine's class; the index's triggers follow
+            return
+        with self.cx.transaction():  # one commit: the FTS5 row and its key
+            self._insert(doc)
+
+    # plain SQL; the vendor `CREATE FULLTEXT INDEX` follows it by triggers (https://github.com/humemai/humemdb/blob/main/docs/cypher.md#keyword-and-vector-search),
+    # the aligned FTS5 table takes UPDATE and DELETE by rowid (https://sqlite.org/fts5.html#overview_of_fts5)
+    def _by_id(self):
+        return f"rowid = (SELECT rid FROM {IDS} WHERE id = ?)" if self.config == "aligned" else "id = ?"
+
+    def update_one(self, doc):
+        sets = ", ".join(c + " = ?" for c in self._columns())
         self.cx.execute(
-            self._insert_sql(), self._doc_row(doc)
-        )  # autocommit: one commit per document, in the engine's class; an FTS5 table (or the vendor index's triggers) has made it searchable
+            f"UPDATE {self._table} SET {sets} WHERE {self._by_id()}", (*self._doc_row(doc)[2:], doc["id"])
+        )  # one statement, autocommit
+
+    def delete_one(self, doc):
+        sql = f"DELETE FROM {self._table} WHERE {self._by_id()}"
+        if self.config != "aligned":
+            self.cx.execute(sql, (doc["id"],))
+            return
+        with self.cx.transaction():
+            self.cx.execute(sql, (doc["id"],))
+            self.cx.execute(f"DELETE FROM {IDS} WHERE id = ?", (doc["id"],))
 
     def attach_vectors(self, ids, matrix):
         """The vector side of T08: a BLOB column `embedding` (0.3.0 refuses JSON text under a vector index) filled by `UPDATE` by id with `vec1_from_json`, `CREATE VECTOR INDEX` (cosine) after, searched with `db.index.vector.queryNodes`."""

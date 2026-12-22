@@ -694,6 +694,44 @@ def insert_docs(corpus_path, n, seed=SEED):
     ]
 
 
+def change_docs(corpus_path, df, n, seed=SEED):
+    """`n` loaded passages for T10 and T11 (mmdbbench#897), by ascending SHA-256(seed/chg:id). Each has `old`, the rarest word of its text (ASCII letters, 4 or more, whitespace
+    delimited so every analyzer keeps it whole, not like any title word), and for T10 `text`, the text of another passage (words like `old` removed) with a marker of its own."""
+    heap = []
+    for _, i, title, text in iter_corpus(corpus_path):
+        h = int(hashlib.sha256(f"{seed}/chg:{i}".encode()).hexdigest()[:16], 16)
+        if len(heap) < 4 * n:
+            heapq.heappush(heap, (-h, i, title, text))
+        elif -h > heap[0][0]:
+            heapq.heapreplace(heap, (-h, i, title, text))
+    rows = [t[1:] for t in sorted(heap, key=lambda t: (-t[0], t[1]))]
+    targets, donors = [], []
+    for i, title, text in rows:
+        if len(targets) < n:
+            stems = {t[:4] for t in tokenize(title)}
+            words = [
+                w
+                for w in text.split()
+                if len(w) >= 4 and w.isascii() and w.isalpha() and w.lower() in df and w.lower()[:4] not in stems
+            ]
+            if words:
+                targets.append((i, title, min(words, key=lambda w: (df[w.lower()], w.lower())).lower()))
+                continue
+        donors.append(text)
+    if len(targets) < n or len(donors) < n:
+        raise RuntimeError(
+            f"the corpus gives {len(targets)} passages to change and {len(donors)} new texts, {n} needed"
+        )
+    out = []
+    for k, ((i, title, old), new) in enumerate(zip(targets, donors)):
+        m = marker(0x8000 + k)  # apart from the markers of the inserted passages
+        kept = re.sub(rf"(?i)\b{old[:4]}[^\W_]*", "", new)
+        out.append(
+            {"id": i, "title": title, "text": f"{kept} {m}", "old": old, "marker": m, "share": share_key(i, seed)}
+        )
+    return out
+
+
 # ---------------------------------------------------------------- a synthetic BEIR-shaped root (tests and smoke, never a study input)
 
 _STOP = ["the", "of", "and", "in", "to"]

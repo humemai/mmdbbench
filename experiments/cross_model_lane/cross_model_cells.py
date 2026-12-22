@@ -41,6 +41,7 @@ HARNESS = "cross_model_lane/1"
 LANE_READ, LANE_WRITE = "cross_model_read", "cross_model_write"
 WRITE_CLASS = bc.BOUNDED  # design 3.0 and 3.10 (decided 2026-12-08, PREREG section 11)
 CHECK_REPS = 3
+QUALIFY_BINDINGS = 3  # `qualify` checks this many bindings of every operation
 LOGICAL = {
     "CM01": "vector top-10 for a query vector, then fetch title, year, court and citation count of the hits",
     "CM02": "vector top-10 restricted by a record attribute (a year range), exact candidate set",
@@ -428,6 +429,11 @@ def execute(cell, eng, store, run_dir, forms, params, grader, claim_cpus, emit):
                 }
             )
             return
+        if op == "CM02":  # which vector step the filtered cell ran: the documented filtered index form or the exact form (#882)
+            row["cm02_path"] = (
+                "exact" if f["method"] == getattr(eng, "CM02_EXACT", None) or not hasattr(eng, "CM02_EXACT") else "index"
+            )
+            row["cm02_note"] = (f.get("effort") or {}).get("note") or getattr(eng, "CM02_NOTE", None)
         if f.get("effort") is not None:  # the effort `qualify` chose, set and read back before the timed passes
             got = ceff.apply(eng, f["effort"])
             row["effort"] = {**f["effort"], "readback_at_run": got}
@@ -440,13 +446,14 @@ def execute(cell, eng, store, run_dir, forms, params, grader, claim_cpus, emit):
 # ---------------------------------------------------------------- qualify: pick the form of each operation, untimed
 
 
-def qualify_op(eng, op, params, grader, classify, open_writable=None):
+def qualify_op(eng, op, params, grader, classify, open_writable=None, methods=None):
     """Try the engine's forms of one operation in order on the first binding; the first with a right answer wins (`answered` for the first form, `rewrite` for a later
     one). A write operation runs on a writable copy that `open_writable()` returns (already opened) and is judged by its post-state. Returns {"form", "method", "outcome"}
     or {"outcome", "error", "tried"}; `form` is the printed property of the cell (`one`, `txn`, `glue`)."""
     tried, kinds, last = [], set(), None
-    one_binding = {**params, op: params[op][:1]}
-    for k, method in enumerate(forms_of(eng, op)):
+    n_check = min(QUALIFY_BINDINGS, len(params[op]))  # at least three bindings per operation, each answered right (#882)
+    first = {**params, op: params[op][:n_check]}
+    for k, method in enumerate(methods or forms_of(eng, op)):
         e = eng if op in READS else open_writable()
         try:
             core.arm_query(op, method, e, tried)  # the cap of one query, seen from outside the process (#846)
@@ -454,20 +461,24 @@ def qualify_op(eng, op, params, grader, classify, open_writable=None):
                 raise NotImplementedError(f"the engine class has no form {method}")
             e.dim = params["dim"]
             if op in READS:
-                r = call(e, method, params[op][0])
-                ok, recall, note = grader.read(op, 0, r)
+                ok, note = True, ""
+                for i in range(n_check):
+                    r = call(e, method, params[op][i])
+                    ok_i, recall, note_i = grader.read(op, i, r)
+                    if not ok_i:
+                        ok, note = False, f"binding {i}: {note_i}"
+                        break
             else:
-                res = [call(e, method, params[op][0])]
-                g1 = Grader(grader.root, one_binding, grader.golden)
+                res = [call(e, method, params[op][i]) for i in range(n_check)]
+                g1 = Grader(grader.root, first, grader.golden)
                 g1._corpus = grader.corpus
                 probs = post_state_problems(e, op, g1, res)
                 ok, note = not probs, "; ".join(probs)
-                if (
-                    ok
-                    and op == "CM06"
-                    and res[0]["paper"] != [params[op][0]["id"], *grader.corpus.rec[params[op][0]["id"]]]
-                ):
-                    ok, note = False, "the read of the paper is not the corpus's"
+                if ok and op == "CM06":
+                    for i, r_ in enumerate(res):
+                        if r_["paper"] != [params[op][i]["id"], *grader.corpus.rec[params[op][i]["id"]]]:
+                            ok, note = False, "the read of the paper is not the corpus's"
+                            break
             tried.append({"form": method, "status": "ok" if ok else "wrong", "note": note})
             if ok:
                 return {

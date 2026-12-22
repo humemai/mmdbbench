@@ -206,7 +206,12 @@ def qualify_effort(eng, op, forms, params, golden):
         }
         rec["readback"] = eng.set_effort(rec["chosen"])
         return rec
-    return choose(eng, op, forms_of(eng, op)[0], params, golden)
+    rec = choose(eng, op, forms_of(eng, op)[0], params, golden)
+    exact = getattr(eng, "CM02_EXACT", None)
+    if op == "CM02" and rec.get("mode") == "ladder" and not rec["reached"] and exact and hasattr(eng, exact):
+        # the one rule of CM02 (#882): the documented filtered index form with the ladder, and the exact form when no rung reaches the floor; the record says which one runs
+        rec = {**rec, "mode": "exact_fallback", "method": exact, "note": "no rung of the ladder reaches the floor with the filtered index form: the exact form runs"}
+    return rec
 
 
 def needs_effort(eng, op):

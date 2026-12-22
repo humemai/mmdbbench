@@ -458,14 +458,28 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
             "vectors: primary key on id and an HNSW index (`vector_ip_ops`, m 16, ef_construction 64: the extension's defaults; the search effort `hnsw.ef_search` is the ladder's choice, default 40 until then)"
         ]
 
+    _exact = False  # `cm02_exact`: the filtered cell as an exact scan (no ordering by the bare operator, so the HNSW index is not used)
+    CM02_EXACT = "cm02_exact"
+
     def top_sql(self, filt):
+        if self._exact:
+            return CmBase.top_sql(self, filt)
         where = f" WHERE r.year BETWEEN {self.ph} AND {self.ph}" if filt else ""
         join = " JOIN records r ON r.id = v.id" if filt else ""
         return f"SELECT v.id AS id, {self.IP} AS s FROM vectors v{join}{where} ORDER BY v.v <#> ?::vector LIMIT {K}"
 
     def top_params(self, b, filt):
         q = self.qv(b["q"])
+        if self._exact:
+            return [q] + (list(b["year"]) if filt else [])
         return [q] + (list(b["year"]) if filt else []) + [q]
+
+    def cm02_exact(self, b):
+        self._exact = True
+        try:
+            return self.cm01(b, filt=True)
+        finally:
+            self._exact = False
 
     def qv(self, q):
         return "[" + ",".join(repr(float(x)) for x in q) + "]"
@@ -593,8 +607,10 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
         self.dim = data.source_counts(data_dir)["dim"]
         vol = f"cm_pg_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
-        t0 = time.time()
+        t_start = time.time()
         cx0 = self._start(vol, None, self._flags())
+        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+        t0 = time.time()
         cx0.execute(f"CREATE DATABASE {self.DBNAME}")
         cx0.close()
         self.cx = self._connect()
@@ -616,6 +632,7 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
         return {
             "build_s": build,
+            "container_start_s": container_start_s,
             "rows": rows,
             "volume": vol,
             "bulk_path": self.BULK_PATH,
@@ -690,12 +707,20 @@ class CmArango(EffortMixin, DocArango):
     FIELDS = "[d.id, d.title, d.year, d.court, d.cites]"
     dim = 0
     EFFORT_KNOB = "nProbe"
-    EFFORT_OPS = ("CM01", "CM03", "CM04")  # CM02 is the exact form
+    EFFORT_OPS = ("CM01", "CM02", "CM03", "CM04")  # CM02: the filtered index form with the ladder, the exact form when no rung reaches the floor
+    CM02_EXACT = "cm02_exact"
 
     @property
     def TOP(self):
         opt = f", {{nProbe: {int(self.effort)}}}" if self.effort is not None else ""
         return f"FOR d IN records LET s = APPROX_NEAR_L2(d.embedding, @q{opt}) SORT s LIMIT 10"
+
+    @property
+    def TOP_FILTERED(self):
+        """The documented filtered form of the vector index (3.12.6 and later, https://docs.arango.ai/arangodb/3.12/aql/functions/vector/): the FILTER sits before the
+        approximate distance and the SORT, and the plan is an `EnumerateNearVectorNode` (checked on the pinned 3.12.15)."""
+        opt = f", {{nProbe: {int(self.effort)}}}" if self.effort is not None else ""
+        return f"FOR d IN records FILTER d.year >= @y0 AND d.year <= @y1 LET s = APPROX_NEAR_L2(d.embedding, @q{opt}) SORT s LIMIT 10"
 
     def _ivf(self):
         """(defaultNProbe, nLists) of the vector index as the server holds them."""
@@ -734,8 +759,10 @@ class CmArango(EffortMixin, DocArango):
         self.dim = src["dim"]
         vol = f"cm_arango_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
-        t0 = time.time()
+        t_start = time.time()
         self._start(vol, ("--vector-index", "true"))
+        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+        t0 = time.time()
         try:
             self.sysdb.create_database(self.DBNAME)
             self._connect()
@@ -754,6 +781,7 @@ class CmArango(EffortMixin, DocArango):
             col.add_persistent_index(fields=["year"], name="ix_year")
             nlists, nprobe = arango_common.vector_index(col, "embedding", self.dim, n_docs)
             index_s = time.time() - t1
+            build_s = time.time() - t0
             rows = {"records": col.count(), "edges": ecol.count(), "vectors": col.count()}
         finally:
             try:
@@ -763,7 +791,8 @@ class CmArango(EffortMixin, DocArango):
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": ARANGO_IMAGE}, fh)
         return {
-            "build_s": time.time() - t0,
+            "build_s": build_s,
+            "container_start_s": container_start_s,
             "load_s": t_load,
             "index_s": index_s,
             "rows": rows,
@@ -809,6 +838,15 @@ class CmArango(EffortMixin, DocArango):
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def cm02(self, b):
+        rows = self.aql(
+            f"{self.TOP_FILTERED} RETURN {self.FIELDS}",
+            q=[float(x) for x in b["q"]],
+            y0=b["year"][0],
+            y1=b["year"][1],
+        )
+        return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm02_exact(self, b):
         rows = self.aql(
             f"FOR d IN records FILTER d.year >= @y0 AND d.year <= @y1 LET s = L2_DISTANCE(d.embedding, @q) SORT s, d.id LIMIT 10 RETURN {self.FIELDS}",
             q=[float(x) for x in b["q"]],
@@ -1059,7 +1097,8 @@ class CmSurreal(EffortMixin, DocSurreal):
     BULK_PATH = "`INSERT INTO records $docs RETURN NONE` and `INSERT RELATION INTO cites $edges` over the WebSocket RPC, batches of 1,000; the HNSW index is defined before the load (the engine's own order) and awaited"
     EF = 40  # the engine-neutral default until `qualify` chooses; the instance value is the ladder's choice
     EFFORT_KNOB = "KNN effort (the second number of <|k,ef|>)"
-    EFFORT_OPS = ("CM01", "CM03", "CM04")  # CM02 is the exact form
+    EFFORT_OPS = ("CM01", "CM02", "CM03", "CM04")  # CM02: the KNN operator with the range conditions, the exact form when no rung reaches the floor
+    CM02_EXACT = "cm02_exact"
     EFFORT_DEFAULT = 40
     FIELDS = "cid, title, year, court, cites"
     dim = 0
@@ -1124,10 +1163,12 @@ class CmSurreal(EffortMixin, DocSurreal):
         self.load_conflict_retries = 0
         vol = f"cm_sdb_golden_{uuid.uuid4().hex[:8]}"
         self._prepare_volume(vol)
-        t0 = time.time()
         ok = False
         try:
+            t_start = time.time()
             self._start(vol)
+            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+            t0 = time.time()
             self._retry_conflict(
                 f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {self.dim} DIST COSINE TYPE F32"
             )
@@ -1138,6 +1179,7 @@ class CmSurreal(EffortMixin, DocSurreal):
             self._define_index("ix_year", "year")
             settle = surreal_common.await_hnsw_settled(self.cx, "records", "embedding", self.dim)
             index_s = time.time() - t1
+            build_s = time.time() - t0
             rows = self.counts()
             tl._sh("docker", "stop", "-t", "120", self.cname)
             tl.remove_container(self.cname, check=True)
@@ -1168,7 +1210,8 @@ class CmSurreal(EffortMixin, DocSurreal):
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": SURREAL_IMAGE}, fh)
         return {
-            "build_s": time.time() - t0,
+            "build_s": build_s,
+            "container_start_s": container_start_s,
             "load_s": t_load,
             "index_s": index_s,
             "rows": rows,
@@ -1203,6 +1246,15 @@ class CmSurreal(EffortMixin, DocSurreal):
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def cm02(self, b):
+        """The documented filtered KNN: range conditions beside the KNN operator (https://surrealdb.com/docs/learn/data-models/vector-search/similarity-search)."""
+        res = self.cx.query(
+            f"SELECT {self.FIELDS}, vector::similarity::cosine(embedding, $q) AS s FROM records WHERE embedding <|10,{self.EF}|> $q AND year >= $y0 AND year <= $y1 ORDER BY s DESC, cid ASC LIMIT 10",
+            {"q": [float(x) for x in b["q"]], "y0": b["year"][0], "y1": b["year"][1]},
+        ).execute()[-1]
+        rows = [[r["cid"], r["title"], r["year"], r["court"], r["cites"]] for r in res]
+        return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm02_exact(self, b):
         res = self.cx.query(
             f"SELECT {self.FIELDS}, vector::similarity::cosine(embedding, $q) AS s FROM records WHERE year >= $y0 AND year <= $y1 ORDER BY s DESC, cid ASC LIMIT 10",
             {"q": [float(x) for x in b["q"]], "y0": b["year"][0], "y1": b["year"][1]},
@@ -1241,7 +1293,7 @@ RETURN {{ seeds: (SELECT VALUE cid FROM $top), rows: (SELECT cid, title, year, c
     # -- transactions (one BEGIN ... COMMIT per query)
     def cm06(self, b):
         r = self.raw(
-            "BEGIN; SELECT cid, title, year, court, cites, views, valid FROM $rid; SELECT VALUE out.cid FROM cites WHERE in = $rid; UPDATE $rid SET views += 1, valid = 1 RETURN NONE; COMMIT;",
+            "BEGIN; SELECT cid, title, year, court, cites, views, valid FROM $rid; SELECT VALUE cid FROM $rid->cites->records; UPDATE $rid SET views += 1, valid = 1 RETURN NONE; COMMIT;",
             {"rid": self._rid(b["id"])},
         )
         paper = [r[1][0][k] for k in ("cid", "title", "year", "court", "cites", "views", "valid")]
@@ -1251,7 +1303,7 @@ RETURN {{ seeds: (SELECT VALUE cid FROM $top), rows: (SELECT cid, title, year, c
         r = self.raw(
             f"""BEGIN;
 LET $top = (SELECT VALUE id FROM records WHERE embedding <|10,{self.EF}|> $q);
-LET $touched = array::distinct(array::concat($top, (SELECT VALUE out FROM cites WHERE in IN $top)));
+LET $touched = array::distinct(array::concat($top, array::flatten((SELECT VALUE ->cites->records FROM $top))));
 UPDATE $touched SET views += 1 RETURN NONE;
 RETURN (SELECT VALUE cid FROM $top);
 COMMIT;""",
@@ -1262,7 +1314,8 @@ COMMIT;""",
     def cm07_update_only(self, b):
         seeds = [r["cid"] for r in self.cx.query(self._top(), {"q": [float(x) for x in b["q"]]}).execute()[-1]]
         ids = [self._rid(i) for i in seeds]
-        hop = self.cx.query("SELECT VALUE out.cid FROM cites WHERE in IN $ids", {"ids": ids}).execute()[-1]
+        hop = self.cx.query("SELECT VALUE array::flatten(->cites->records.cid) FROM $ids", {"ids": ids}).execute()[-1]
+        hop = [c for part in hop for c in (part if isinstance(part, list) else [part])]
         touched = [self._rid(i) for i in sorted(set(seeds) | set(hop))]
         self.raw("BEGIN; UPDATE $touched SET views += 1 RETURN NONE; COMMIT;", {"touched": touched})
         return {"seeds": seeds}
@@ -1290,7 +1343,7 @@ COMMIT;""",
 
     def cm09(self, b):
         self.raw(
-            "BEGIN; DELETE cites WHERE in = $rid OR out = $rid RETURN NONE; DELETE $rid RETURN NONE; COMMIT;",
+            "BEGIN; DELETE $rid RETURN NONE; COMMIT;",  # the engine removes the edges of a deleted record (https://surrealdb.com/docs/surrealql/statements/relate); the post-state check reads the edge count
             {"rid": self._rid(b["id"])},
         )
         return {}
@@ -1307,10 +1360,10 @@ COMMIT;""",
             out[str(i)] = {
                 "rec": [d["title"], d["year"], d["court"], d["cites"], d["views"], d["valid"]] if d else None,
                 "out": sorted(
-                    self.cx.query("SELECT VALUE out.cid FROM cites WHERE in = $rid", {"rid": rid}).execute()[-1]
+                    self.cx.query("SELECT VALUE cid FROM $rid->cites->records", {"rid": rid}).execute()[-1]
                 ),
                 "in": sorted(
-                    self.cx.query("SELECT VALUE in.cid FROM cites WHERE out = $rid", {"rid": rid}).execute()[-1]
+                    self.cx.query("SELECT VALUE cid FROM $rid<-cites<-records", {"rid": rid}).execute()[-1]
                 ),
                 "vec": bool(d and d["vec"]),
             }
@@ -1552,12 +1605,12 @@ class CmArcadeMixin(EffortMixin):
         q = self._q(b)
         seeds = [
             r["id"] for r in self.run("sql", f"SELECT id, distance FROM {self.TOP} ORDER BY distance ASC, id ASC", q)
-        ]
+        ]  # the one vector search of the operation; the second statement takes its ids (the others search once, #882)
         rows = self.run(
             "sql",
-            f"SELECT {self.FIELDS} FROM (TRAVERSE out('CITES') FROM (SELECT FROM {self.SEEDS}) WHILE $depth <= 2) "
-            f"WHERE $depth >= 1 AND year >= :ym AND id NOT IN (SELECT id FROM {self.TOP}) ORDER BY cites DESC, id ASC LIMIT {K}",
-            {**q, "ym": b["year_min"]},
+            f"SELECT {self.FIELDS} FROM (TRAVERSE out('CITES') FROM (SELECT FROM Paper WHERE id IN :seeds) WHILE $depth <= 2 STRATEGY BREADTH_FIRST) "
+            f"WHERE $depth >= 1 AND year >= :ym AND id NOT IN :seeds ORDER BY cites DESC, id ASC LIMIT {K}",
+            {"seeds": seeds, "ym": b["year_min"]},
         )
         return {"seeds": seeds, "rows": self._rows(rows)}
 
@@ -1856,8 +1909,10 @@ class CmBoltMixin:
         gb._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
         src = data.source_counts(data_dir)
         self.dim = src["dim"]
-        t0 = time.time()
+        t_start = time.time()
         self._start(golden)
+        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+        t0 = time.time()
         try:
             with self.driver.session() as s:
                 for ddl in self.schema_ddl():
@@ -1877,6 +1932,7 @@ class CmBoltMixin:
                 t1 = time.time()
                 self.make_vector_index(s, src["records"])
                 index_s = time.time() - t1
+                build_s = time.time() - t0
             counts = self.counts()
             want = {k: src[k] for k in ("records", "edges", "vectors")}
             if counts != want:
@@ -1887,7 +1943,8 @@ class CmBoltMixin:
         with open(os.path.join(store, "volume.txt"), "w") as fh:
             fh.write(golden)
         return {
-            "build_s": time.time() - t0,
+            "build_s": build_s,
+            "container_start_s": container_start_s,
             "load_s": t_load,
             "index_s": index_s,
             "rows": counts,

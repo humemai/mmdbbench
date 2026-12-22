@@ -157,10 +157,12 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
             for a, b in edges:
                 fh.write(json.dumps({"src": a, "dst": b}, separators=(",", ":")) + "\n")
         golden = msc.new_volumes("cm_mongosearch_golden")
-        t0 = time.time()
         ok = False
         try:
+            t_start = time.time()
             self._up(golden)
+            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+            t0 = time.time()
             version = f"mongodb {self.cl.server_info()['version']} + mongot {msc.mongot_version(self.cl)}"
             mb.import_files(
                 self.cname,
@@ -187,6 +189,7 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
                 kind="vectorSearch",
             )
             index_s = time.time() - t1
+            build_s = time.time() - t0
             counts = {
                 "records": int(self.db["records"].count_documents({})),
                 "edges": int(self.db["edges"].count_documents({})),
@@ -213,7 +216,8 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({**golden, "image": self.IMAGE}, fh)
         return {
-            "build_s": time.time() - t0,
+            "build_s": build_s,
+            "container_start_s": container_start_s,
             "load_s": t_load,
             "index_s": index_s,
             "rows": counts,

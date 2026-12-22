@@ -342,7 +342,10 @@ def _qualify_body(a):
                 "worst binding",
                 round(cur_effort[0]["chosen_recall_min"], 4),
             )
-        forms[op] = cc.qualify_op(eng, op, params, grader, classify(eng), open_writable)
+        fallback = (cur_effort[0] or {}).get("mode") == "exact_fallback"
+        forms[op] = cc.qualify_op(
+            eng, op, params, grader, classify(eng), open_writable, [cur_effort[0]["method"]] if fallback else None
+        )
         if cur_effort[0] is not None:
             forms[op]["effort"] = cur_effort[0]
             if (
@@ -483,8 +486,14 @@ def cmd_solo(a):
 def cmd_plan(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     sched = core.build_schedule(
-        analyze.solo_stats(core.without_over_cap_loads(a.work, rows)), **core.sq.needed_kwargs(a)
-    )
+        core.plan_stats(
+            analyze.solo_stats(core.without_over_cap_loads(a.work, rows)),
+            lambda: [core.cell_id(c) for c, f in study_cells(a) if not f.get("load_over_cap") and not cc.is_check_cell(c)],
+            getattr(a, "peak_fallback_gb", None),
+        ),
+        **core.calibration_first_kwargs(getattr(a, "calibration_first_gb", None)),
+        **core.sq.needed_kwargs(a),
+    )  # as the graph lane's plan: the pass has no solo runs, so a cell with no solo peak is queued at the fallback cap and calibrated first (#882)
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
     print(
@@ -660,6 +669,18 @@ def parser():
                 type=int,
                 default=None,
                 help="parallel: MiB added to the solo peak of a cell for its memory need, no default",
+            )
+            sp.add_argument(
+                "--peak-fallback-gb",
+                type=float,
+                default=None,
+                help="plan: a cell with no measured solo peak is queued at this memory cap (GiB) instead of staying solo only; the schedule records `peak_source`",
+            )
+            sp.add_argument(
+                "--calibration-first-gb",
+                type=float,
+                default=None,
+                help="plan: with --peak-fallback-gb, a cell with no measured peak is first calibrated at this smaller memory cap (GiB) so several calibration runs fit the budget at once; a run that goes over it is calibrated again at the fallback cap. Without it every such cell is calibrated at the fallback cap",
             )
             sp.add_argument("--no-cgroup", action="store_true", help="smoke only: no cgroup memory limit per run")
             sp.add_argument("--nice", type=int, default=None)

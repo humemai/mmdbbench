@@ -67,7 +67,8 @@ def lanes():
 def root(tmp_path_factory):
     r = str(tmp_path_factory.mktemp("tsroot"))
     p = data.PROFILES["smoke"]
-    data.generate(r, p["scale"], interval=p["interval"], standin=True)
+    man = data.generate(r, p["scale"], interval=p["interval"], standin=True)
+    data.make_append(r, man, p["append_warm"] + p["append_steps"])
     return r
 
 
@@ -108,14 +109,14 @@ def test_every_type_is_in_a_row_of_the_designs_table():
 
 def test_cell_list_classes():
     cells = tc.cell_list(["sqlite"], "devops_small")
-    assert len({core.cell_id(c) for c in cells}) == len(cells) == 17
+    assert len({core.cell_id(c) for c in cells}) == len(cells) == 18
     assert sum(1 for c in cells if c["durability_class"] == "-") == 15
     assert [c["durability_class"] for c in cells if c["workload"] == tc.BULK] == [
         "bounded",
         "strict",
     ]  # the ingest, and its check cell
     assert not hasattr(tc, "TXN") and {c["durability_class"] for c in cells} <= {"bounded", "strict", "-"}
-    assert {c["lane"] for c in cells if c["workload"] in tc.WRITES} == {tc.LANE_INGEST}
+    assert {c["lane"] for c in cells if c["workload"] in tc.WRITES} == {tc.LANE_INGEST, tc.LANE_WRITE}
 
 
 def test_small_size_is_the_designs_and_point_counts_follow():
@@ -397,8 +398,9 @@ def test_sqlite_qualifies_and_runs_every_cell(root, prepared, tmp_path, lanes):
             "smoke",
             "0",
             lambda row, hard: rows.append(row),
+            data.files_of(root, "append"),
         )
-    assert len(rows) == 17 and all(r["outcome"] == "answered" for r in rows), [
+    assert len(rows) == 18 and all(r["outcome"] == "answered" for r in rows), [
         (r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"
     ]
     assert all(r["harness"] == "time_series_lane/1" and r["metrics"] and r["generator_kind"] == "standin" for r in rows)
@@ -589,11 +591,11 @@ def test_stub_cells_are_not_run_rows(tmp_path, lanes, monkeypatch):
     )()
     cs = time_series_cli.study_cells(a)
     mongo = [(c, f) for c, f in cs if c["backend"] == "arcadedb_server"]
-    assert len(mongo) == 17 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in mongo)
+    assert len(mongo) == 18 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in mongo)
     ctx = {"work": str(tmp_path), "run_name": "t"}
     driver.static_rows(ctx, mongo)
     rows = core.read_rows(os.path.join(str(tmp_path), "rows.jsonl"))
-    assert len(rows) == 17 and all(r["harness"] == "time_series_lane/1" for r in rows)
+    assert len(rows) == 18 and all(r["harness"] == "time_series_lane/1" for r in rows)
     for name, cls in te.STUBS.items():
         assert cls.STUB and name in time_series_cli.BACKENDS
     assert "postgresql" in te.ENGINES and "postgresql" not in te.STUBS
@@ -906,7 +908,14 @@ def test_the_registration_has_the_generated_durability_table_and_no_strict_only_
 
 def test_prereg_states_the_profile_and_constants():
     p = data.PROFILES["small"]
-    assert p == {"scale": 100, "interval": "10s", "K": 5, "batch_points": 10_000}
+    assert p == {
+        "scale": 100,
+        "interval": "10s",
+        "K": 5,
+        "batch_points": 10_000,
+        "append_warm": 20,
+        "append_steps": 1000,
+    }
     assert (
         "batches of 10,000 points" in PREREG
         and "5 bindings" in PREREG

@@ -47,6 +47,26 @@ need_shape() {
     : "${QUEUE_WORKERS:?QUEUE_WORKERS is given by the host (equal cpusets separated by /)}" "${QUEUE_BUDGET_GB:?QUEUE_BUDGET_GB is given by the host}" "${QUEUE_MARGIN_MB:?QUEUE_MARGIN_MB is given by the host}" "${WORKER_CPUS:?WORKER_CPUS is given by the host}"
 }
 EXP() { echo "$HARNESS/experiments"; }
+# The pinned TSBS generator, for the append file of the time series lane (#908): the loaded data is adopted from the data kit, and its next time steps come from
+# the same generator. Pins (commit, Go) are that kit's config.env; the lane refuses a longer run that does not start with the loaded file. Sets TSBS_GEN_BIN.
+build_tsbs() {
+    local w="$WORK_ROOT/tsbs"
+    TSBS_GEN_BIN="$w/bin/tsbs_generate_data"
+    [ -x "$TSBS_GEN_BIN" ] && return 0
+    (
+        set -e
+        . "$HARNESS/research/studies/data-tpc-tsbs-20261204/config.env"
+        rm -rf "$w/go" "$w/tsbs-src"
+        mkdir -p "$w"
+        curl -fsSL -o "$w/go.tgz" "$GO_URL"
+        echo "$GO_SHA256  $w/go.tgz" | sha256sum --quiet -c -
+        tar -xzf "$w/go.tgz" -C "$w"
+        git clone -q https://github.com/timescale/tsbs.git "$w/tsbs-src"
+        git -C "$w/tsbs-src" checkout -q --detach "$TSBS_COMMIT"
+        cd "$w/tsbs-src"
+        GOROOT="$w/go" GOPATH="$w/gopath" GOCACHE="$w/gocache" GOTOOLCHAIN=local GOFLAGS=-mod=readonly CGO_ENABLED=0 "$w/go/bin/go" build -trimpath -o "$w/bin/" ./cmd/tsbs_generate_data
+    )
+}
 STUDYQ() { printf -- '--solo-cpus %s --workers %s --budget-gb %s --margin-mb %s --run-name %s' "$WORKER_CPUS" "$QUEUE_WORKERS" "$QUEUE_BUDGET_GB" "$QUEUE_MARGIN_MB" "$RUN"; }
 # lane_def <lane>: CLI (the lane CLI), WORKF (its work folder), ARGS (the arguments its run_ab.sh gives `parallel`, minus the word), BACKS (its engines)
 lane_def() {
@@ -217,8 +237,10 @@ run() {
             local X=(env -u QUEUE_CALIBRATION_FIRST_GB LL_DATA="$LL_DATA" LL_WORK="$LL_WORK" LL_RUN="$RUN" LL_PROFILE="$PROFILE" LL_MEM_GB="$MEM_GB_UNTIMED" LL_BACKENDS="$(non_native "$LL_BACKENDS" lifecycle)" LL_REAL="$(non_native "$LL_BACKENDS" lifecycle)")
             for ph in inputs check; do "${X[@]}" OUT="$ph" bash "$E/lifecycle_lane/run_ab.sh" || return 1; done ;;
         ts) mkdir -p "$TS_WORK" "$TS_DATA"; local T="$(non_native "$TS_BACKENDS" ts)"
-            local X=(env TS_DATA="$TS_DATA" TS_WORK="$TS_WORK" TS_RUN="$RUN" TS_PROFILE="$PROFILE" TS_MEM_GB="$MEM_GB_UNTIMED" TS_BACKENDS="$TS_BACKENDS" TS_REAL="$TS_REAL_CHECK,$T" TS_ADOPT="$TS_ADOPT" TS_ADOPT_RECORD="$TS_ADOPT_RECORD" TS_TSBS_COMMIT="$TS_TSBS_COMMIT")
-            for ph in inputs check load qualify; do "${X[@]}" OUT="$ph" bash "$E/time_series_lane/run_ab.sh" || return 1; done ;;
+            build_tsbs || return 1
+            local X=(env TSBS_GEN="$TSBS_GEN_BIN" TS_DATA="$TS_DATA" TS_WORK="$TS_WORK" TS_RUN="$RUN" TS_PROFILE="$PROFILE" TS_MEM_GB="$MEM_GB_UNTIMED" TS_BACKENDS="$TS_BACKENDS" TS_REAL="$TS_REAL_CHECK,$T" TS_ADOPT="$TS_ADOPT" TS_ADOPT_RECORD="$TS_ADOPT_RECORD" TS_TSBS_COMMIT="$TS_TSBS_COMMIT")
+            for ph in inputs check load qualify; do "${X[@]}" OUT="$ph" bash "$E/time_series_lane/run_ab.sh" || return 1; done
+            ls "$TS_DATA"/append/*.lp.gz >/dev/null || return 1 ;;  # the `append` cell's readings (#908)
         text) mkdir -p "$TX_WORK" "$TX_DATA"; link_nq || return $?; local T="$(non_native "$TX_BACKENDS" text)"
             local X=(env TX_DATA="$TX_DATA" TX_WORK="$TX_WORK" TX_RUN="$RUN" TX_PROFILE="$PROFILE" TX_MEM_GB="$MEM_GB_TEXT" TX_BACKENDS="$TX_BACKENDS" TX_REAL="$T" TX_DATASETS="$TX_DATASETS" TX_CONFIGS="$TX_CONFIGS" TX_ADOPT=nq)
             for ph in inputs check load qualify; do "${X[@]}" OUT="$ph" bash "$E/text_search_lane/run_ab.sh" || return 1; done ;;

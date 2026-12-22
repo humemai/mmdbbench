@@ -396,3 +396,7 @@ Every cell of the graph lanes read. Graph OLTP now also adds a message with its 
 ## The text lane changes and deletes documents, and every engine finds a document by an index on its id (2026-12-22)
 
 A text index can be good at inserts and still return a deleted document or the old words of a changed one, so the lane now times changing the text of a document and deleting one, and shows no time when a search does not show the change ([#897](https://github.com/humemai/mmdbbench/issues/897)). An operation by id needs an index on the id, or it times a scan of the collection. ArcadeDB and the FTS5 arms (SQLite, HumemDB aligned) had none, so their loads now build one, counted in the load time, and their inserts keep it up to date. Searching again after many changes is not part of this.
+
+## The time series lane times appends in small batches (2026-12-22)
+
+The lane loaded in bulk and then only read, while real collectors add readings all the time. The new cell `append` (#908) adds the next time steps of the same TSBS run, one transaction per step with all hosts, at most 1,000 steps or 120 s, on a copy of the loaded store, in each vendor's documented form for steady small writes. The step count is the same at both sizes, so a step grows with the number of hosts. No late data, no options, and no queries beside the writes. Registered in the amendment of 2026-12-22 of `PREREG-time-series-lane.md`.

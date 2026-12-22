@@ -228,3 +228,25 @@ This lane follows the amendment of the same date in `experiments/table_lanes/PRE
 ## Amendment of 2026-12-22: memory, disk, and CPU numbers that mean the same for every kind of database (Refs #901; added before any timed run of the next pass)
 
 A row carries two memory figures, read inside the cell process once per second from `memory.stat` of the client scope and of every container of the cell, added at the same tick (`experiments/memory_peak.py`, `Meter`): `mem_owned_mib`, the peak of anonymous plus shared memory (heaps, buffers, `shared_buffers`), and `mem_file_mib`, the peak of the file cache (mapped and read files), never added to the first. A Java heap counts as the memory the JVM touched, not the live size; a mapped file counts as file. The peaks start after the harness's own work (the copy of the store, its hashes, the start of the engine), and the last sample is taken before the engine closes. The limits and the queue still use the cgroup peak with the cache (`cgroup_peak_mib`, what the kernel enforces); it is not called memory on a page. The heap or buffer-pool setting stays in `settings`, with the rule that chose it. `min_limit_mib` is the learned peak the cell's limit came from. Disk is one number, `store_bytes`: the blocks allocated after a clean close of the build, by one helper for files and for container volumes (`store_apparent_bytes` keeps the length where an engine had one). CPU is `cpu_window_s` (client plus server over the timed parts only, marked right outside the timed loops), `cores_used` and `cpu_ms_per_op` per timed operation; a lane with no clean timed loop (key-value, lifecycle, the ingest cells) prints none; `cpu_s` and `server_cpu_s` remain whole-run covariates. Where this file promised other memory, disk, or CPU figures, only the above are measured.
+
+## Amendment of 2026-12-22: the next readings are added in small transactions, the cell `append` (Refs #908, #794; added before any timed run of it)
+
+This replaces two sentences: "The transactional write path is not a second load here: the lane has no insert query of TSBS to time." (section 3) and "the load is the one write cell" (section 5). The lane has a second write cell, `append`, with lane id `time_series_write`, because new measurements arrive all the time in small batches and the bulk load says nothing about that.
+
+- **Data.** `append/` of the data root holds the next 1,020 time steps after the loaded day: the same generator, seed, and command line run for a longer period. The data step checks line by line that the longer run starts with the loaded file, and stops if it does not (checked for the pinned `tsbs_generate_data` at scale 100 on 2026-12-22). The file is in `inputs.json` with its size and SHA-256 and is the same for every engine. The loaded data, the bindings, and the expected answers do not change.
+- **One operation** is one transaction with the readings of all hosts at one time step, for the nine measurements. One client. 20 steps of warm-up are not timed; then at most 1,000 steps or 120 s. The number of steps is the same at the small and the large size, and one step holds all hosts of that size, so a step gets bigger with the data, as in real use.
+- **Store and class.** A fresh copy of the loaded store, like the other write cells, with the lane's tables and indexes. Class `bounded` only; no `strict` twin, because the load has one. Compaction and compression stay at the engine's defaults.
+- **Row.** Median (the decision metric), 95th, and 99th percentile of one step, and points per second beside them, so that sizes can be read together.
+- **Check, after the clock.** The row count of every table, and the newest point of each host in every table equals the last one added, compared by value. A failed check is `wrong` and the row carries no time.
+- **Engines.** The ten of the pass (`TS_BACKENDS`); no other class is scheduled for the cell. Each uses the form its vendor documents for steady small writes:
+
+| Engine | Form of one step |
+|---|---|
+| SQLite, HumemDB | one transaction, `executemany` INSERT per table |
+| TimescaleDB | one transaction, one multi-row INSERT per table |
+| ArangoDB | one stream transaction, the multi-document API per collection |
+| SurrealDB (embedded and server) | one `BEGIN .. COMMIT` request, `INSERT INTO t $docs RETURN NONE` per table |
+| ArcadeDB embedded (both builds) | `append_samples` on the async executor per measurement, then `wait_completion()` |
+| ArcadeDB server (both builds) | one InfluxDB line protocol request |
+
+ArcadeDB commits a time series append as it is appended, never as part of an enclosing transaction (its TIMESERIES documentation, "Appends and Transactions"), so a step is not atomic there; its rows say `append_atomic: false`.

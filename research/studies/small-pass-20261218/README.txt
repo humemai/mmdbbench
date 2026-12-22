@@ -24,5 +24,6 @@ REGISTERED RULES (fixed here; nothing below changes after the first run of the k
 
 ORDER (one Tower claim per label OUT=<label>; the Worker starts `bash ./run_ab.sh`; first `sha256sum -c SHA256SUMS`)
 setup, pull (if setup says missing), envs, smoke, graph-data and the other <lane>-data labels (table document kv lifecycle ts text cross_model), native-data, vector-plan, dry-run (reads the lanes' plans, writes results/dry-run/cells.tsv: every cell with its estimated hours and memory), mixed-calibrate, mixed-plan, mixed-balance (the operator reads it), mixed-par (whole host, nothing beside it).
+`ts-data` also builds the pinned TSBS generator (network: go.dev, github.com, proxy.golang.org; pins of data-tpc-tsbs-20261204/config.env) and writes `append/` beside the adopted data: the next 1,020 time steps, for the time series lane's `append` cell (#908), one per engine of TS_BACKENDS.
 Last line of results/$OUT/run.log: FINAL PASS or FINAL FAIL. Exit 0 PASS, 1 a step failed, 2 usage or SHA256SUMS differ, 4 a precondition (disk, docker, missing data).
 REMOVE WHEN: the pass of this kit is analysed and its results landed (#794).

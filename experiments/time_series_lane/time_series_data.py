@@ -19,6 +19,7 @@ The oracle is plain Python over the same file, so an engine's answer is never co
 """
 
 import bisect
+import datetime
 import gzip
 import hashlib
 import json
@@ -59,9 +60,9 @@ ENGINE_DESIGN_ROW = {
     "timescaledb": "timescaledb",
 }
 PROFILES = {
-    "small": {"scale": 100, "interval": "10s", "K": 5, "batch_points": 10_000},
-    "smoke": {"scale": 10, "interval": "600s", "K": 2, "batch_points": 500},
-    "micro": {"scale": 8, "interval": "3600s", "K": 1, "batch_points": 50},
+    "small": {"scale": 100, "interval": "10s", "K": 5, "batch_points": 10_000, "append_warm": 20, "append_steps": 1000},
+    "smoke": {"scale": 10, "interval": "600s", "K": 2, "batch_points": 500, "append_warm": 3, "append_steps": 30},
+    "micro": {"scale": 8, "interval": "3600s", "K": 1, "batch_points": 50, "append_warm": 2, "append_steps": 10},
 }
 REL_TOL = 1e-8  # design 3.8: averages to eight significant digits; counts and raw readings exact
 HOST_TAGS = [
@@ -475,6 +476,59 @@ def adopt(
         "use_case": use_case,
     }
     return write_manifest(root, gen)
+
+
+# ---------------------------------------------------------------- the readings of the `append` cell (humemai/mmdbbench#908)
+
+
+def make_append(root, man, steps, binary=None):
+    """Write `append/`: the next `steps` time steps after the loaded data, from the same generator, seed and command line run for a longer period. A longer run
+    of either generator starts with the bytes of the shorter one; that is checked here line by line against `load/`, and a difference stops the data step.
+    Returns the manifest, or `man` unchanged (and no append file) when the data is the real generator's and its binary is not there."""
+    g = man["generator"]
+    shutil.rmtree(os.path.join(root, "append"), ignore_errors=True)
+    step = parse_interval(g["log_interval"])
+    t1 = parse_iso(g["timestamp_end"])
+    end = datetime.datetime.fromtimestamp(t1 + steps * step, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    args = (g["scale"], g["seed"], g["timestamp_start"], end, g["log_interval"], g["use_case"])
+    proc = None
+    if g["kind"] == "standin":
+        lines = standin_lines(*args)
+    else:
+        binary = binary or tsbs_binary()
+        if not binary:
+            print(
+                f"no append file: {TSBS_BINARY} is not there (set TSBS_GEN), so the `append` cell of this data root does not run"
+            )
+            return man
+        proc = subprocess.Popen(tsbs_command(binary, *args), stdout=subprocess.PIPE, text=True)
+        lines = proc.stdout
+    stream = (ln.rstrip("\n") for ln in lines if ln.strip())
+    for k, want in enumerate(iter_lines(files_of(root))):
+        if next(stream, None) != want.rstrip("\n"):
+            raise SystemExit(f"the longer generator run differs from the loaded data at line {k + 1}: no append file")
+    name = f"append/{g['use_case']}_s{g['scale']}.lp.gz"
+    path = os.path.join(root, name)
+    n = write_gz_lines(path, stream)
+    if proc and proc.wait():
+        raise SystemExit(f"{binary} exited with {proc.returncode}")
+    man["files"][name] = {"bytes": os.path.getsize(path), "sha256": sha256_file(path)}
+    man["append"] = {"steps": steps, "points": n, "timestamp_end": end}
+    with open(os.path.join(root, "inputs.json"), "w") as fh:
+        json.dump(man, fh, indent=1, sort_keys=True)
+    return man
+
+
+def read_steps(paths):
+    """(schema, [one batch per time step, `{measurement: [rows]}`]) of an append file, in time order."""
+    sch, steps, last = Schema(), [], None
+    for m, row in read_points(paths, sch):
+        t = row[len(sch.m[m][0])]
+        if t != last:
+            steps.append({})
+            last = t
+        steps[-1].setdefault(m, []).append(row)
+    return sch, steps
 
 
 # ---------------------------------------------------------------- line protocol

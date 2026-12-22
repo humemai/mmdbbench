@@ -68,5 +68,5 @@ jobs:
           for b in sqlite; do
             $cli load --data-root "$d/data" --work "$d/study" --profile small --backend "$b"
             $cli qualify --data-root "$d/data" --work "$d/study" --profile small --backend "$b" | tee "$d/q-$b.txt"
-            test "$(grep -c ' answered ' "$d/q-$b.txt")" = 9
+            test "$(grep -c ' answered ' "$d/q-$b.txt")" = 14  # nine reads and five writes
           done

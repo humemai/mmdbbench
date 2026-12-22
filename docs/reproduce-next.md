@@ -165,6 +165,17 @@ Every file below is at `mmdb-data/<path>`.
 | `caselaw-1536/caselaw_query_embeddings.bin` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_query_embeddings.bin) | 551,804,936 | `ac539cfa062ddf84cd131feedfd00a966ddd406ef86a074e896bb241fdc77e13` |
 | `caselaw-1536/caselaw_base_prefix1M.bin` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_base_embeddings.bin), bytes `0-6144000007` | 6,144,000,008 | `4c6c4a758d9cde87a8c774d3122b293574b7d35048098ffd02618e02fbcc5ee7` |
 
+#### SIFT1M, 128 dimensions (vector lane)
+
+- Size: small.
+- Used for: vector lane, small size: the L2 dataset, 1,000,000 base vectors, 10,000 queries, and the published 100 nearest neighbours of each query.
+- How: download the ann-benchmarks file.
+- Licence: CC0: the authors waived all copyright and related rights (http://corpus-texmex.irisa.fr/).
+
+| file | where | bytes | sha256 |
+|---|---|---|---|
+| `sift1m/sift-128-euclidean.hdf5` | [URL](https://ann-benchmarks.com/sift-128-euclidean.hdf5) | 525,128,288 | `dd6f0a6ed6b7ebb8934680f861a33ed01ff33991eaee4fd60914d854a0ca5984` |
+
 #### TPC-H SF1 (table lanes)
 
 - Size: small.
@@ -556,7 +567,7 @@ DSS_PATH=../../updates ./dbgen -v -f -s 10 -U 150
 | `caselaw-courtlistener-join/edges_3000000.u32` | generated | 29,155,464 | `ca61bb50883ff2715b116d737d4843dbe7558046934ecf91b4384dab15b56b9c` |
 | `caselaw-courtlistener-join/edges_7414023.u32` | generated | 177,719,352 | `c5c5386aabd7f3188770c77a90d4bc4fd0db33392fecb8b451cb94aaa28d1908` |
 
-The files of the small size listed above add up to 18.24 GB (18,235,079,328 bytes), the TPC-H kit zip excluded.
+The files of the small size listed above add up to 18.76 GB (18,760,207,616 bytes), the TPC-H kit zip excluded.
 
 #### Vector files: counts, dimensions and the host checksum
 
@@ -594,7 +605,7 @@ Every query and base vector file was read completely. A row is non-finite when i
 
 #### Not in the manifest yet
 
-- **SIFT1M and Deep (96 dimensions), the classic vector rows**: sources are the ann-benchmarks files; not in the manifest yet.
+- **Deep, 96 dimensions (vector lane, large size)**: the source is the ann-benchmarks file; not in the manifest yet.
 - **Cohere Wikipedia text (text search lane, unscored)**: the text of Cohere/wikipedia-22-12 and Cohere/wikipedia-22-12-en-embeddings is not downloadable (HTTP 401 anonymously, 404 when logged in; checked 2026-12-04 and 2026-12-08), so the lane uses the first 1,000,000 passages of the en configuration of CohereLabs/wikipedia-2023-11-embed-multilingual-v3 (shards en/0000.parquet to en/0009.parquet, LFS sha256 checked against the Hub), written as corpus.jsonl by experiments/text_search_lane/cohere_corpus.py (sha256 8f5c4905139c599bdd3f60c491f9cede90aa5d852dc9902f6758f0bdae33bd38, 459,663,711 bytes, 1,000,000 distinct ids); it is not aligned with the vector lane rows.
 
 <!-- datasets-table:end -->

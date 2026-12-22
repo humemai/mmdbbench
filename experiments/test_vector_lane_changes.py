@@ -252,6 +252,12 @@ def test_the_changes_figure_is_the_median_of_the_counted_runs_and_says_a_spread(
     assert verdict.changes_figure([_second(), _second(f=1.01)])["spread_over_limit"] is False
 
 
+def test_a_run_just_under_the_recall_floor_stays_in_the_speed_medians():
+    fig = verdict.changes_figure([_second("not reached", f=100.0, recall=0.94), _second(f=1.0, recall=0.96)])
+    assert fig["outcome"] == "reached" and fig["n"] == 2 and fig["add_p50_ms"] == 50.5
+    assert fig["spread_over_limit"] is True
+
+
 @pytest.mark.parametrize(
     "rows,outcome",
     [
@@ -259,6 +265,7 @@ def test_the_changes_figure_is_the_median_of_the_counted_runs_and_says_a_spread(
         ([_second(), _second("over cap")], "over cap"),
         ([_second("not reached", recall=0.9)], "not reached"),
         ([_second("not run")], "not run"),
+        ([_second("error"), _second("not run")], "error"),
     ],
 )
 def test_no_speed_unless_the_recall_is_reached_and_nothing_is_wrong(rows, outcome):

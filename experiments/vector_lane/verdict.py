@@ -222,7 +222,7 @@ def _change_index(row):
 
 def changes_figure(rows, holder=None):
     """`rows`: the changes rows of the cell's counted runs, one per run. A row counts when it is `reached`, `not reached`, `wrong` or `over cap`; every figure is the
-    median over the counted rows. The latencies are there only when the outcome is `reached`: recall@10 at least 0.95, nothing wrong, nothing over its limit."""
+    median over the counted rows. The latencies are there only when the outcome is `reached`: median recall@10 at least 0.95, nothing wrong, nothing over its limit."""
     counted = [r for r in rows if r.get("outcome") in CHANGE_COUNTED]
     outcomes = {}
     for r in rows:
@@ -231,7 +231,7 @@ def changes_figure(rows, holder=None):
     out.update({name: _median(counted, name) for name in CHANGE_FACTS})
     seen = {r["outcome"] for r in counted}
     if not counted:
-        out["outcome"] = "not run"
+        out["outcome"] = "error" if outcomes.get("error") else "not run"
     elif "wrong" in seen:
         out["outcome"] = "wrong"
     elif "over cap" in seen:
@@ -240,9 +240,9 @@ def changes_figure(rows, holder=None):
         rec = out["recall10"]
         out["outcome"] = "reached" if rec is not None and rec >= RECALL_FLOOR else "not reached"
     if out["outcome"] == "reached":
-        fast = [r for r in counted if r["outcome"] == "reached"]  # a run under the floor gives no speed
-        out.update({name: _median(fast, name) for name in CHANGE_SPEEDS})
-        figures = [_change_index(r) for r in fast]
+        # every counted run, also one just under the floor: leaving it out would move the median
+        out.update({name: _median(counted, name) for name in CHANGE_SPEEDS})
+        figures = [_change_index(r) for r in counted]
         out["spread"] = sq.spread_of(figures)
         out["spread_over_limit"] = sq.spread_over(figures, sq.rule_of_holder(holder)[2])
     return out

@@ -12,8 +12,8 @@ them plainly. A statement that the server rejects as a transient transaction con
 
 Forms of the cells. Every cell is one SurrealQL text. Two cells need a multi-statement script (G02 and G04 name the levels of the traversal with `LET`). The core sorts after `GROUP BY` by the group key, so G08 groups in a subquery and orders outside it, and G06 and G08 have later forms (`sql_field`, `sql_closure`, `sql_split`) for servers that read the first one differently; the arrow on an array answers one array per element, so each level is flattened; the SDK's `query` returns the
 first statement's result, so the class reads the last statement from `query_raw`. G03 (shortest path, at most 8 hops, -1 when there is none): both arms first use the engine's own recursive path syntax, `$a.{..8+shortest=$b}->knows->person` (SurrealDB 3.x,
-https://surrealdb.com/docs/surrealql/datamodel/idioms); the embedded SDK 3.0.0 carries core 4.0.0, which parses it (the check for core 2.3.10 that switched it off was removed, #882). `bfs` (one traversal per level from the client) stays as the later form
-for a server that rejects the first, and the row says `rewrite` when it ran. G02 and G08 follow the arrow form of the vendor's graph pages: G02 builds exactly three levels, G08 walks the edges of the message (`$parent.in->has_tag`) and does not scan the table of tags for each tag (#882).
+https://surrealdb.com/docs/surrealql/datamodel/idioms); the embedded SDK 3.0.0 carries core 4.0.0, which parses it (the check for core 2.3.10 that switched it off was removed, #883). `bfs` (one traversal per level from the client) stays as the later form
+for a server that rejects the first, and the row says `rewrite` when it ran. G02 and G08 follow the arrow form of the vendor's graph pages: G02 builds exactly three levels, G08 walks the edges of the message (`$parent.in->has_tag`) and does not scan the table of tags for each tag (#883).
 
 Durability (design 3.0 and 6.6): the cells of this first cut read, so the class is `-`; the load and the settings follow the engine's `bounded` row all the same, set explicitly.
 Embedded: the `sync` option of the store path, `sync=1s` (`bounded`) or `sync=every` (`strict`), the same words as the served arm, read back from the path the store was opened with (the core
@@ -423,7 +423,7 @@ class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
         try:
             t_start = time.time()
             self._start(vol)
-            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
             t0 = time.time()
             counts = self._load_data(data_dir)
             build_s = time.time() - t0

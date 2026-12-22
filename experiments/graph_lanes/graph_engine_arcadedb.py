@@ -542,7 +542,7 @@ class GraphArcadeServer(ArcadeGraphBase):
         plan = self.plan(data_dir)
         t_start = time.time()
         self._start(golden)
-        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
         t0 = time.time()
         try:
             self._post("/api/v1/server", {"command": f"create database {DB}"})

@@ -191,7 +191,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         tables = data.read_tables(data_dir)
         t_start = time.time()
         self._start(vol)
-        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
         t0 = time.time()
         try:
             self.sysdb.create_database(DBNAME)

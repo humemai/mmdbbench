@@ -116,7 +116,7 @@ What stays: the registered cells, queries, repetitions, the 3-or-5 rule for cell
 
 This lane follows the amendment of the same date in `experiments/table_lanes/PREREG-pass-3.md`: one calibration queue over all lanes with the largest limits first, peaks written as each run ends, calibration wall times read by `plan`, a restart that repeats no finished run, and rows that carry the harness commit, the engine version and the image (a mix is refused).
 
-## Amendment of 2026-12-22: what a cell runs, how a served engine gets its memory, the two ArcadeDB arms, and the load clock (Refs #882; added before any timed run of the next pass)
+## Amendment of 2026-12-22: what a cell runs, how a served engine gets its memory, the two ArcadeDB arms, and the load clock (Refs #883; added before any timed run of the next pass)
 
 No published number comes from the code this changes: the first pass on it has not run.
 

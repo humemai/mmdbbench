@@ -203,7 +203,7 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
         tables = data.read_tables(data_dir)
         t_start = time.time()
         self._start(golden)
-        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
         t0 = time.time()
         try:
             with self.driver.session() as s:
@@ -435,7 +435,7 @@ class GraphNeo4j(GraphBolt):
         csv_dir = tempfile.mkdtemp(prefix="gl-neo4j-import-")
         ok = False
         try:
-            write_neo4j_import_files(tables, csv_dir)  # file writing is apart from the clock of the load (#882)
+            write_neo4j_import_files(tables, csv_dir)  # file writing is apart from the clock of the load (#883)
             t0 = time.time()
             heap, cache, _ = self.memory()
             self.cname = f"gl-neo4j-import-{uuid.uuid4().hex[:10]}"  # recorded so that a failed import is cleaned up
@@ -476,7 +476,7 @@ class GraphNeo4j(GraphBolt):
             self.import_s = time.time() - t0
             t_start = time.time()
             self._start(golden)
-            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#882)
+            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
             t1 = time.time()
             with self.driver.session() as s:
                 for label in LABELS:

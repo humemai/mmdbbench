@@ -80,7 +80,7 @@ class GraphHumemDB(graph_base.GraphBase, th.HumemDBEngine):
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         build_s = time.time() - t0
-        counts = self.counts()  # what the database holds, not the row counts of the input files (#882)
+        counts = self.counts()  # what the database holds, not the row counts of the input files (#883)
         want = {t: len(r) for t, r in tables.items()}
         cx.close()
         self.cx = None

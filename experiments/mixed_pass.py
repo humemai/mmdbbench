@@ -103,7 +103,7 @@ class Lane:
         return {p: "load" for p in sorted(p for p in paths if p) if not os.path.isdir(p)}
 
     def peaks(self, learned):
-        return driver.timed_needs(self.schedule, learned)
+        return driver.timed_needs(self.schedule, learned, self.ctx, self.cbid)
 
     def read_peaks(self):
         return driver.read_peaks(self.ctx, self.schedule)
@@ -119,8 +119,15 @@ class Lane:
         todo = driver.calibration_todo(self.ctx, cfg, self.schedule, self.cbid, exclude)
         first = driver.calibration_first_caps(self.ctx, self.schedule, todo)
         weights = driver.queue_weights(self.ctx, {c: self.cbid[c] for c in todo})
+        floor = {
+            c: driver.memory_floor_mb(self.ctx, self.cbid[c]) for c in todo
+        }  # the queue admits what the run will take (#883)
         return {
-            c: {"full": float(self.schedule["peaks_mb"][c]), "first": first.get(c), "weight": weights.get(c, 1)}
+            c: {
+                "full": max(float(self.schedule["peaks_mb"][c]), floor[c]),
+                "first": first.get(c),
+                "weight": weights.get(c, 1),
+            }
             for c in todo
         }
 
@@ -197,6 +204,7 @@ class Lane:
     def have_settled(self, cells, pass_id):
         """{cell: outcome} of the cells a finished run of this pass already settled."""
         return driver.have_settled(self.ctx, set(cells), mixed_pass=pass_id)
+
     def have_bad(self, cells, pass_id):
         """{cell: [reasons]} of this pass's runs on disk that were invalid for the cell's own reason."""
         return driver.have_bad(self.ctx, set(cells), mixed_pass=pass_id)
@@ -387,6 +395,7 @@ class VectorLane:
 
     def have_settled(self, cells, pass_id):
         return self.vm.valid_settled(self.rows_path, self.log_path, pass_id)
+
     def have_bad(self, cells, pass_id):
         return {}  # the vector lane's own-invalid runs are not carried over a restart
 
@@ -727,8 +736,10 @@ def calibrate_together(lanes, cfg, log=print, exclude=None):
     step2 = {}
     for lane, plan in plans.items():
         small = {c: p["first"] for c, p in plan.items() if p["first"]}
-        again = by_name[lane].calibration_over(small) if small else set()
-        again |= {c for c, p in plan.items() if c in again}
+        again = set(by_name[lane].calibration_over(small)) if small else set()
+        # a cell that ran at its smaller first limit and still has no peak, whatever the reason (reached it, failed, was cut), runs at its cap
+        got = by_name[lane].read_peaks()
+        again |= {c for c in small if c not in got}
         if again:
             step2[lane] = {c: plan[c]["full"] for c in sorted(again)}
     for lane, cs in step2.items():
@@ -785,6 +796,10 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
     if probs:
         raise SystemExit("QUEUE_PROBLEMS: " + "; ".join(probs[:5]))
     by_name = {ln.name: ln for ln in lanes}
+    row_provenance.require_known(
+        "start the pass",
+        smoke=any(ln.ctx.get("no_cgroup") or getattr(getattr(ln, "a", None), "no_cgroup", False) for ln in lanes),
+    )
     hooks, have, have_figures, have_bad, settled = {}, {}, {}, {}, {}
     for ln in lanes:
         ln.setup()

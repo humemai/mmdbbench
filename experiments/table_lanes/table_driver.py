@@ -755,14 +755,19 @@ def read_peaks(ctx, schedule):
     return {c: v for c, v in saved.items() if c not in stale}
 
 
-def timed_needs(schedule, peaks):
+def timed_needs(schedule, peaks, ctx=None, cbid=None):
     """{cell: need in MiB before the margin} of the timed queue: a cell with a learned peak needs ceil(1.2 x peak), never above its cap (the cap is its figure in the
-    schedule); a cell with a measured solo peak keeps it; the A/A copy takes the figure of its original."""
+    schedule); a cell with a measured solo peak keeps it; the A/A copy takes the figure of its original. With `ctx` and `cbid` {cell id: cell}, a need is never below its engine's
+    stated smallest limit (`memory_floor_mb`): the queue admits what the run will really take (#883, #878)."""
     out = dict(schedule["peaks_mb"])
     for c, src in schedule["peak_source"].items():
         orig = c[: -len(core.AA_SUFFIX)] if c.endswith(core.AA_SUFFIX) else c
         if src == "cap" and orig in peaks:
             out[c] = min(schedule["peaks_mb"][c], math.ceil(PEAK_FACTOR * peaks[orig]))
+    if ctx is not None and cbid:
+        for c in out:
+            if c in cbid:
+                out[c] = max(out[c], math.ceil(memory_floor_mb(ctx, cbid[c])))
     return out
 
 
@@ -1000,11 +1005,12 @@ def parallel_pass(ctx, schedule, cells, log=print):
     already on disk."""
     cfg = queue_config(ctx)
     write_static_rows(ctx)
+    row_provenance.require_known("start the pass", smoke=bool(ctx.get("no_cgroup")))
     row_provenance.refuse_mix(resume_rows(ctx), "resume the pass", current=row_provenance.harness_commit())
     cbid = {core.cell_id(c): c for c in cells}
     if schedule.get("aa") and schedule["aa"]["cell"] in cbid:
         cbid[schedule["aa"]["copy"]] = cbid[schedule["aa"]["cell"]]
-    peaks = timed_needs(schedule, calibrate(ctx, cfg, schedule, cbid, log))
+    peaks = timed_needs(schedule, calibrate(ctx, cfg, schedule, cbid, log), ctx, cbid)
     queued, solo_only = sq.split_by_peak([c for c in schedule["needed"] if c in cbid], peaks, cfg)
     solo_only = dict(schedule.get("solo_only", {}), **solo_only)
     wall = {c: v["wall"] for c, v in schedule["cells"].items()}

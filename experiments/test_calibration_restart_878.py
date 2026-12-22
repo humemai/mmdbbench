@@ -228,7 +228,7 @@ def test_the_vector_calibration_hook_reports_each_run_as_it_ends(tmp_path, monke
 
 class FakeLane:
     def __init__(self, name, plan, over=()):
-        self.name, self.plan, self._over, self.runs = name, plan, set(over), []
+        self.name, self.plan, self._over, self.runs, self.peaks = name, plan, set(over), [], {}
 
     def calibration_plan(self, cfg, exclude=()):
         return self.plan
@@ -236,6 +236,8 @@ class FakeLane:
     def calibration_hooks(self, cfg, caps, log):
         def start(job, cpus, need):
             self.runs.append((job["cell"], need))
+            if job["cell"] not in self._over or need > self.plan[job["cell"]]["full"]:
+                self.peaks[job["cell"]] = 1.0  # measured (a cell that reached its first limit has no peak yet)
             return Proc()
 
         return start, lambda job, proc, rec: None
@@ -244,7 +246,7 @@ class FakeLane:
         return self._over & set(small)
 
     def read_peaks(self):
-        return {}
+        return dict(self.peaks)
 
 
 def test_calibration_is_one_queue_over_all_lanes_with_the_largest_limit_first_and_a_second_step_at_the_cap(monkeypatch):
@@ -364,3 +366,74 @@ def test_a_restart_counts_the_runs_that_were_invalid_for_their_own_reason_toward
         log=lambda *_: None,
     )
     assert "a" not in started and list(res["broken"]) == ["a"]
+
+
+def test_a_cell_with_no_peak_after_the_first_step_runs_at_its_cap_in_every_lane(monkeypatch):
+    monkeypatch.setattr(mp.driver, "QUEUE_POLL_S", 0.001)
+
+    class Lane(FakeLane):
+        def __init__(self, name, plan, written):
+            super().__init__(name, plan)
+            self.written, self.peaks = written, {}
+
+        def calibration_hooks(self, cfg, caps, log):
+            def start(job, cpus, need):
+                self.runs.append((job["cell"], need))
+                if need < 3000 and job["cell"] in self.written:
+                    self.peaks[job["cell"]] = 500.0  # the first step measured this one
+                return Proc()
+
+            return start, lambda job, proc, rec: None
+
+        def read_peaks(self):
+            return dict(self.peaks)
+
+    plan = {"a": {"full": 4000.0, "first": 1000.0, "weight": 1}, "b": {"full": 4000.0, "first": 1000.0, "weight": 1}}
+    t = Lane("t", plan, written={"a"})  # b got no peak at the first limit, for no reason the lane names
+    v = Lane("v", {"x": {"full": 4000.0, "first": 1000.0, "weight": 1}}, written=set())
+    mp.calibrate_together([t, v], cfg(1, 20_000), lambda *_: None)
+    assert [c for c, _ in t.runs] == ["a", "b", "b"] and t.runs[-1][1] > 3000  # a done at 1000, b again at its cap
+    assert [c for c, _ in v.runs] == ["x", "x"] and v.runs[-1][1] > 3000
+
+
+def test_the_timed_queue_admits_an_engine_at_its_stated_floor_not_below_it():
+    ctx = {"memory_floor": lambda backend: 2048 if backend == "pg" else 0}
+    cbid = {"pg/c": {"backend": "pg"}, "sqlite/c": {"backend": "sqlite"}}
+    sch = {"peaks_mb": {"pg/c": 8000.0, "sqlite/c": 8000.0}, "peak_source": {"pg/c": "cap", "sqlite/c": "cap"}}
+    learned = {"pg/c": 100.0, "sqlite/c": 100.0}
+    assert driver.timed_needs(sch, learned) == {
+        "pg/c": 120,
+        "sqlite/c": 120,
+    }  # without the floor the queue admits 120 MiB
+    assert driver.timed_needs(sch, learned, ctx, cbid) == {"pg/c": 2048, "sqlite/c": 120}
+
+
+def test_a_harness_commit_is_read_only_from_the_harness_own_root(tmp_path, monkeypatch):
+    monkeypatch.delenv(rp.ENV, raising=False)
+    outer = tmp_path / "other-repo"
+    (outer / ".git").mkdir(parents=True)
+    (outer / ".git" / "HEAD").write_text("f" * 40 + "\n")
+    copy = outer / "kit" / "harness"  # a copy of the harness without .git, inside another repository
+    (copy / "experiments").mkdir(parents=True)
+    assert rp._read_head(str(copy)) is None  # never the parent's commit
+    assert rp._read_head(str(outer)) == "f" * 40
+    assert rp.harness_root() == os.path.dirname(HERE)
+
+
+def test_a_timed_data_run_with_no_known_commit_is_refused_and_a_smoke_or_a_known_commit_is_not(monkeypatch):
+    monkeypatch.delenv(rp.ENV, raising=False)
+    monkeypatch.setattr(rp, "_cache", {"commit": "unknown"})
+    with pytest.raises(SystemExit) as e:
+        rp.require_known("start the pass")
+    assert "UNKNOWN_HARNESS_COMMIT" in str(e.value) and rp.ENV in str(e.value)
+    rp.require_known("start the pass", smoke=True)
+    monkeypatch.setenv(rp.ENV, "abc")
+    rp.require_known("start the pass")
+
+
+def test_the_kit_sets_the_harness_commit_in_every_phase():
+    kit = os.path.join(os.path.dirname(HERE), "research", "studies", "small-pass-20261218", "run_ab.sh")
+    src = open(kit, encoding="utf-8").read()
+    assert 'MMDB_HARNESS_COMMIT="$HARNESS_SHA"' in src and "export MMDB_HARNESS_COMMIT" in src
+    # set before the phases are dispatched, so setup, calibrate and the pass all carry it
+    assert src.index("export MMDB_HARNESS_COMMIT") < src.index('case "$OUT" in')

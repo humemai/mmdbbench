@@ -589,6 +589,8 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration, cap_mb=Non
             json.dump(merged, f, indent=1, sort_keys=True)
         os.replace(tmp, peaks_path)
 
+    if not calibration:
+        row_provenance.require_known("start the pass", smoke=a.no_cgroup)
     res = queue_run.run_queue_phase(
         cfg,
         q,

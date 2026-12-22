@@ -38,3 +38,11 @@ def test_a_missing_part_a_closed_issue_and_a_lane_left_out_are_found():
     assert any("nothing is said about" in p for p in cc.problems(rows[1:], KIT))
     assert any("is closed" in p for p in cc.problems(rows, KIT, lambda n: False))
     assert any("differ: vector" in p for p in cc.problems(rows, KIT.replace("cross_model vector", "cross_model")))
+
+
+def test_a_text_type_that_the_kit_does_not_schedule_is_found():
+    """humemai/mmdbbench#916: NQ had no phrase, filter, or prefix cell while the list named them."""
+    rows = cc.read()
+    assert cc.unscheduled(rows, KIT) == []
+    bad = cc.unscheduled(rows, KIT.replace("TX_CONFIGS=aligned,vendor", "TX_CONFIGS=vendor"))
+    assert any("T01" in p and "T07" in p for p in bad) and any("T06" in p for p in bad)

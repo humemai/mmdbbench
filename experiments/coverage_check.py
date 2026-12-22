@@ -36,11 +36,43 @@ PARTS = {  # part of the benchmark -> the lane name of the kit
 }
 STATES = {"yes": "yes", "part": "partly", "no": "no", "na": "-"}
 ISSUE = re.compile(r"#(\d+)")
+TEXT_TYPES = re.compile(
+    r"\bT(\d\d)(?: to T(\d\d))?\b"
+)  # the text query and write types that a note names, `T06` or `T01 to T08`
 
 
 def read(file=HERE / "coverage.tsv"):
     with open(file, encoding="utf-8", newline="") as f:
         return [dict(r, models=r["models"].split(", ")) for r in csv.DictReader(f, delimiter="\t", restval="")]
+
+
+def scheduled_types(kit_text):
+    """The text types that the kit's `TX_DATASETS` and `TX_CONFIGS` give a cell (humemai/mmdbbench#916), by the lane's own `cell_list`."""
+    sys.path.insert(0, str(HERE / "text_search_lane"))
+    import text_search_cells as tc
+
+    def value(name):
+        return re.search(rf"^{name}=(\S+)", kit_text, re.M)[1].split(",")
+
+    return {
+        tc.split_workload(c["workload"])[0]
+        for key in value("TX_DATASETS")
+        for c in tc.cell_list(value("TX_BACKENDS"), tc.data.DATASETS[key]["scale"], configs=value("TX_CONFIGS"))
+    }
+
+
+def unscheduled(rows, kit_text):
+    """A text type that the list calls tested and that no cell of the kit runs."""
+    run = scheduled_types(kit_text)
+    out = []
+    for r in rows:
+        if r["state"] != "yes" or "text search" not in r["models"]:
+            continue
+        for a, b in TEXT_TYPES.findall(r["note"]):
+            missing = [t for t in (f"T{i:02d}" for i in range(int(a), int(b or a) + 1)) if t not in run]
+            if missing:
+                out.append(f"{r['kind']}: the list names {', '.join(missing)}, and the kit schedules no cell of it")
+    return out
 
 
 def problems(rows, kit_text, issue_open=None):
@@ -74,6 +106,7 @@ def problems(rows, kit_text, issue_open=None):
     lanes = set(kit.group(1).split()) if kit else set()
     if lanes != set(PARTS.values()):
         out.append(f"the lanes of the kit and of this list differ: {', '.join(sorted(lanes ^ set(PARTS.values())))}")
+    out += unscheduled(rows, kit_text)
     if issue_open:
         out += [
             f"#{n} is closed, and the list still calls its work missing" for n in sorted(issues) if not issue_open(n)

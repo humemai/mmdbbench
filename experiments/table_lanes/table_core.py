@@ -371,6 +371,7 @@ def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5):
     try:
         child = multiprocessing.get_context("fork").Process(target=child_main)
         child.start()
+        slot.child_pid = child.pid  # `on_kill` finds what the ended child left, by its owner label
         while child.exitcode is None:
             child.join(poll_s)
             if child.exitcode is None and slot.overdue(grace_s) is not None:

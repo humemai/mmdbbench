@@ -74,6 +74,13 @@ def sweep_ended():
             _docker(*rm, *ids)
 
 
+def server_oom_killed(run_id):
+    """True when the kernel's out-of-memory kill hit a container of this run: asked before `cleanup_run` removes it. A run that was stopped (by this driver, or by
+    its own cap, which exits at once) wrote a row without the server's statistics (#952)."""
+    ids = _docker("ps", "-aq", "--filter", f"label=mmdb.table_lanes.run={run_id}")
+    return any(_docker("inspect", "-f", "{{.State.OOMKilled}}", i) == ["true"] for i in ids)
+
+
 def cleanup_run(run_id):
     ENDED.add(run_id)
     ids = _docker("ps", "-aq", "--filter", f"label=mmdb.table_lanes.run={run_id}")
@@ -248,12 +255,14 @@ class Run:
                     row = json.loads(ln[4:])
         except OSError:
             pass
+        # the second form is left by a lane that removes its server itself, inside the run (`lifecycle_served.ServedContainer.remove`)
+        oom = server_oom_killed(self.run_id) or os.path.exists(getattr(self, "slot_path", "") + ".oom")
         cleanup_run(self.run_id)
         if row is None and self.capped is not None:
             row = self.capped_row()
         if self.slot is not None:
             self.slot.close()
-        for suffix in ("", ".partial", ".extra"):
+        for suffix in ("", ".partial", ".extra", ".oom"):
             try:
                 os.remove(getattr(self, "slot_path", "") + suffix)
             except OSError:
@@ -288,6 +297,8 @@ class Run:
             }
         )
         row.update(self.extra)
+        if oom:
+            row["server_oom_killed"] = True
         row["cgroup_peak_mib"] = self.watch.peak_mib if self.watch else None
         if self.watch and self.mode == "calibration":
             row.update(memory_peak.split_fields("cgroup", self.watch.split_mib))

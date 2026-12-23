@@ -189,6 +189,9 @@ def _record_killed(a, slot, slot_path):
             "cap_enforced_by": "driver",
         }
     )
+    containers.note_oom_of(getattr(slot, "child_pid", None))  # the run that was ended did not say it (#952)
+    if containers.OOM_KILLED:
+        row["server_oom_killed"] = True
     containers.sweep_dead_owners()
     if row.get("cap_phase") == "changes":
         _write(a, row, changes.path_for(a.out) if a.out else None)

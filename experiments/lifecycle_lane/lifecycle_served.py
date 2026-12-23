@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
 if TL not in sys.path:
     sys.path.insert(0, TL)
+import table_core  # noqa: E402
 import table_engines as tl  # noqa: E402
 
 LABEL = tl.LABEL  # the label the driver recognizes as the study's own (`table_driver.foreign_containers`); another one makes the container foreign to a mixed pass
@@ -173,6 +174,9 @@ class ServedContainer:
 
     def remove(self):
         if self.created:
+            # the kill life removes its container before a row is written: an out-of-memory kill is left for the driver to read (#952)
+            if self.server_stats().get("server_oom_killed"):
+                table_core.publish_cap_row({"server_oom_killed": True}, ".oom")
             self.sh("rm", "-f", "-v", self.name, check=False)
             self.created = False
 

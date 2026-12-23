@@ -42,6 +42,7 @@ for _d in (
 ):
     sys.path.insert(0, str(HERE / _d))
 
+import client_runner  # noqa: E402
 import cross_model_cells  # noqa: E402
 import document_cells  # noqa: E402
 import graph_cells  # noqa: E402
@@ -99,6 +100,9 @@ METRICS = {
     "load_s": ("load and index s", "down"),
 }
 VECTOR_METRICS = ("p50_ms", "qps", "load_s")
+# relevance score of a verdict cell -> column; only the scored classes of the text lane have them (#857)
+RELEVANCE_COLUMNS = {"ndcg_cut_10": "nDCG@10", "recall_100": "recall@100"}
+SCORED_CLASSES = ("T02", "T08")
 CHANGE_SPEEDS = [f"{kind}_{p}_ms" for kind in ("add", "replace", "delete", "search") for p in ("p50", "p99")]
 TOO_FEW_FOR_P99 = (
     "under 1,000 operations"  # no 99th percentile of fewer (key_value_cells.P99_MIN_OPS), and the page says why
@@ -219,6 +223,12 @@ def column_names(key):
     return [label, f"min {label}", f"max {label}"]
 
 
+def relevance_columns(key):
+    """The columns of a relevance score: the median, then the lowest and the highest run."""
+    label = RELEVANCE_COLUMNS[key]
+    return [label, f"min {label}", f"max {label}"]
+
+
 def median_stat(value):
     """The stat of a verdict's {median, min, max}."""
     return {k: value[k] for k in ("median", "min", "max", "n") if k in value}
@@ -233,6 +243,13 @@ def figure_stats(lane, cid, cell):
                 raise PayloadError(f"{lane}: unknown metric {key!r} of cell {cid}")
             median, low, high = column_names(key)
             stats[median] = {"median": value["median"], "min": value["min"], "max": value["max"], "n": cell.get("n")}
+            stats[low] = {"median": value["min"]}
+            stats[high] = {"median": value["max"]}
+    for key in RELEVANCE_COLUMNS:
+        value = cell.get("relevance", {}).get(key)
+        if value:
+            median, low, high = relevance_columns(key)
+            stats[median] = {**median_stat(value), "n": cell.get("n")}
             stats[low] = {"median": value["min"]}
             stats[high] = {"median": value["max"]}
     recall = cell.get("recall10")
@@ -274,7 +291,8 @@ def table_of(table_id, title, dataset, source, rows, column_order, conditions=()
         if runs:
             e["metrics"]["runs"] = e.pop("runs")
     directions = {label: d for label, d in METRICS.values() if label in columns}
-    directions.update({c: "up" for c in (RECALL_MIN, RECALL_MEDIAN, RECALL_CHANGES) if c in columns})
+    up = (RECALL_MIN, RECALL_MEDIAN, RECALL_CHANGES, *RELEVANCE_COLUMNS.values())
+    directions.update({c: "up" for c in up if c in columns})
     directions.update(
         {c: "down" for c in columns if c.endswith((" p50 ms", " p99 ms")) and not c.startswith(("min ", "max "))}
     )
@@ -425,7 +443,8 @@ def workload_label(lane, workload):
         return f"workload {letter}, {clients} client{'' if clients == 1 else 's'}"
     if lane == "text_search":
         cls, config = text_search_cells.split_workload(workload)
-        return f"{cls}, {config} configuration"
+        clients = client_runner.split(workload)[1]
+        return f"{cls}, {config} configuration" + (f", {clients} clients" if clients > 1 else "")
     return workload
 
 
@@ -435,6 +454,77 @@ def workload_order(lane, cells):
     for c in cells.values():
         seen.setdefault((slug_of(lane, c), c["workload"]), None)
     return list(seen)
+
+
+def sample_check_notes(results, verdict, missing):
+    """{class: sentences} of the relevance scores of the text lane, from the `sample_check_<engine>.<config>.<dataset>.json` of the pass
+    (`text_search_cli.py sample-check`, #857): the scores of the sample beside the scores of every judged question, for T02, the class that was checked.
+    T08 searches a subset of the passages, so the check is not quoted under it. A pass without a check is not complete: the decision of 2026-12-20 puts
+    the comparison on the page. The build stops when the check is of another sample than the scores, or a dataset has two checks."""
+    folder = results / "text" / "work"
+    shown = [text_search_data.BY_SCALE[scale] for scale in KITS["text_search"][2]]  # the datasets on the page
+    checks = {}
+    for path in sorted(folder.glob("sample_check_*.json")):
+        check = json.loads(path.read_text())
+        if check["dataset"] not in shown:
+            continue
+        if check["dataset"] in checks:
+            raise PayloadError(
+                f"two sample checks of the dataset {check['dataset']}: {checks[check['dataset']][0]} and {path.name}"
+            )
+        checks[check["dataset"]] = (path.name, check)
+    for dataset in shown:
+        if dataset not in checks:
+            missing.append(
+                f"{folder}/sample_check_<engine>.<config>.{dataset}.json (`text_search_cli.py sample-check`)"
+            )
+    scores = [c["relevance"] for c in verdict.get("cells", {}).values() if c.get("relevance")]
+    judged = {s["judged_queries"] for s in scores}
+    samples = {s.get("sample_sha256") for s in scores}
+    labels = {n: label for n, label, _ in engines_of("text_search")}
+    notes = {cls: [] for cls in SCORED_CLASSES}
+    for dataset, (name, check) in checks.items():
+        if judged - {check["sample_queries"]}:
+            raise PayloadError(
+                f"{name} is of a sample of {check['sample_queries']} questions, the scores of the verdict are of {sorted(judged, key=str)}"
+            )
+        if samples - {check["sample_sha256"]}:
+            raise PayloadError(
+                f"{name} is of the sample {check['sample_sha256']}, the scores of the verdict are of {sorted(samples, key=str)}"
+            )
+        figures = "; ".join(
+            f"{column} {check[key]['sample']:.3f} on the sample and {check[key]['all']:.3f} on all of them"
+            for key, column in RELEVANCE_COLUMNS.items()
+        )
+        sample = (
+            f"nDCG@10 and recall@100 are scored on a fixed sample of {check['sample_queries']:,} of the {check['all_queries']:,} judged "
+            "questions, the same for every database."
+        )
+        notes["T02"] += [
+            sample,
+            f"One untimed check on {labels.get(check['backend'], check['backend'])} ({check['config']} configuration) scored T02 on all "
+            f"of them too: {figures}.",
+        ]
+        passages = text_search_data.DATASETS[dataset]["hybrid_passages"]
+        notes["T08"] += [
+            sample,
+            f"T08 searches a subset of {passages:,} passages of the corpus that holds every judged passage, so its scores are not "
+            "comparable with the T02 scores or with published results on the full corpus.",
+        ]
+    return notes
+
+
+def scored(table, registered, notes):
+    """The table with the notes of its scored classes kept under it, when it shows a relevance score."""
+    if not any(column in table["columns"] for column in RELEVANCE_COLUMNS.values()):
+        return table
+    shown = {
+        text_search_cells.split_workload(registered[e["workload"]]["workload"])[0]
+        for e in table["entries"]
+        if e["workload"] in registered
+    }
+    sentences = dict.fromkeys(s for cls in SCORED_CLASSES if cls in shown for s in notes.get(cls, []))
+    return page_build.keep_under(table, *sentences)
 
 
 def kit_tables(lane, verdict, source):
@@ -457,6 +547,7 @@ def kit_tables(lane, verdict, source):
     versions = verdict.get("engine_versions", {})
     order = engines_of(lane)
     columns = [name for key in METRICS for name in column_names(key)]
+    columns += [name for key in RELEVANCE_COLUMNS for name in relevance_columns(key)]
     per_slug = {}
     for slug, workload in workload_order(lane, registered):
         cells = [(cid, c) for cid, c in registered.items() if c["workload"] == workload and slug_of(lane, c) == slug]
@@ -476,6 +567,13 @@ def kit_tables(lane, verdict, source):
 
                 def row(row_label, group):
                     stats = {} if word else figure_stats(lane, cid, cell)
+                    if lane == "text_search" and not word:
+                        cls = text_search_cells.split_workload(c["workload"])[0]
+                        scored_cell = cls in SCORED_CLASSES and client_runner.split(c["workload"])[1] == 1
+                        if not scored_cell and row_label != shown:  # the all-versions table mixes the classes
+                            stats.update(
+                                {col: {"text": "not scored"} for k in RELEVANCE_COLUMNS for col in relevance_columns(k)}
+                            )
                     e = entry(label, name, deployment, cid, versions, group, stats, row_label=row_label)
                     e["runs"] = runs_stat(cell)
                     return e, word
@@ -720,6 +818,10 @@ def build_payload(results, run):
         absent = []
         verdict = read_json(results / rel, absent)
         tables, lost = kit_tables(lane, verdict, rel)
+        if lane == "text_search":
+            notes = sample_check_notes(results, verdict, absent)
+            for table in tables.get("text-search", ([], []))[0]:
+                scored(table, registered_cells(lane), notes)
         missing += [f"no file {p}" for p in absent] + lost
         by_slug.update(tables)
         all_versions[lane] = verdict.get("engine_versions", {})

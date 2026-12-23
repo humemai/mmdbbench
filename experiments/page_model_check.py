@@ -44,8 +44,14 @@ def problems(model: dict, run: dict) -> list[str]:
     for section in model["sections"]:
         for block in section["body"]:
             everything += texts(block)
+    kept: dict[
+        str, None
+    ] = {}  # a condition kept under each table that needs it (page_build.keep_under) is one paragraph, not a repeat
     for table in model["dataset"]["tables"]:
-        everything += table["gaps"] + table["conditions"]
+        mine = set(table.get("kept_conditions", ()))
+        kept.update(dict.fromkeys(c for c in table["conditions"] if c in mine))
+        everything += table["gaps"] + [c for c in table["conditions"] if c not in mine]
+    everything += kept
     for text in everything:
         for para in text.split("\n"):
             para = re.sub(r"^(\d+\.|-)\s+", "", para.strip())

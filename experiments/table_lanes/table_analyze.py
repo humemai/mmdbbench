@@ -101,6 +101,28 @@ def run_figure_of(row):
     return core.run_figure(row) if row.get("outcome") in ANSWERED else None
 
 
+RELEVANCE = (
+    "ndcg_cut_10",
+    "recall_100",
+)  # the scores of the text lane's scored classes (T02, T08), on their rows beside `metrics` (#857)
+
+
+def relevance_figures(rows):
+    """{score: {median, min, max}} over the counted runs that carry the scores, `judged_queries`, the number of questions scored, and `sample_sha256`, the
+    identity of the scored sample; {} for a cell that has none. Runs of one cell on two samples are refused."""
+    scored = [r for r in rows if all(r.get(k) is not None for k in RELEVANCE)]
+    if not scored:
+        return {}
+    samples = {r.get("scored_sample_sha256") for r in scored}
+    if len(samples) > 1:
+        raise ValueError(f"the runs of one cell scored different samples: {sorted(samples, key=str)}")
+    out = {"judged_queries": scored[0].get("judged_queries"), "sample_sha256": samples.pop()}
+    for k in RELEVANCE:
+        values = [r[k] for r in scored]
+        out[k] = {"median": statistics.median(values), "min": min(values), "max": max(values)}
+    return out
+
+
 def _own_label(reason):
     r = str(reason or "")
     return "wrong" if r == "wrong answer" else "error" if r in ("errored", "no row") else r
@@ -178,6 +200,9 @@ def verdicts(rows, classes=None, rule=None):
                 value_of=lambda r, m: (r.get("metrics") or {}).get(m),
             )
             fig["resources"] = vv.resource_figures(first)
+            relevance = relevance_figures(first)
+            if relevance:
+                fig["relevance"] = relevance
         else:
             fig = {
                 "n": 0,

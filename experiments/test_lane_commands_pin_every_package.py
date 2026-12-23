@@ -102,7 +102,7 @@ def test_every_package_a_lane_command_resolves_has_a_version():
 def test_the_check_refuses_what_it_should():
     for spec in ("numpy", "pyarrow", "psycopg[binary]", "'x'", "${V}", "${V:-}", "${V:-numpy}"):
         assert unpinned(spec), spec
-    for spec in ("numpy==2.5.5", "psycopg[binary]==3.3.10", "${V:-arcadedb==26.12.1.post1}", "sqlean.py==3.54.1.0"):
+    for spec in ("numpy==2.5.5", "psycopg[binary]==3.3.11", "${V:-arcadedb==26.12.1.post1}", "sqlean.py==3.54.1.0"):
         assert unpinned(spec) is None, spec
 
 

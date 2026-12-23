@@ -59,7 +59,7 @@ case "$OUT" in
         humemdb) deps=(--with numpy==2.5.5 --with humemdb==0.5.1) ;;
         surrealdb) deps=(--with numpy==2.5.5 --with 'surrealdb[embedded]==3.0.0') ;;
         surrealdb_server) deps=(--with numpy==2.5.5 --with 'surrealdb[embedded]==3.0.0') ;;
-        pgvector) deps=(--with numpy==2.5.5 --with 'psycopg[binary]==3.3.10' --with pgvector==0.5.1) ;;
+        pgvector) deps=(--with numpy==2.5.5 --with 'psycopg[binary]==3.3.11' --with pgvector==0.5.1) ;;
         qdrant) deps=(--with numpy==2.5.5 --with qdrant-client==1.21.0) ;;
         arangodb) deps=(--with numpy==2.5.5 --with python-arango==8.3.8) ;;
       esac

@@ -1632,7 +1632,7 @@ def test_surrealdb_is_a_served_class_and_builds_its_match_predicates():
     assert e.prepare_rows([("d1", 7, "T", "x")], "")[0] == {"id": "d1", "docid": "d1", "share": 7, "contents": "T\nx"}
     assert te.TextSurreal(config="vendor").prepare_rows([("d1", 7, "T", "x")], "")[0]["title"] == "T"
     for form in ("q_phrase", "q_prefix"):
-        with pytest.raises(NotImplementedError, match="v4.1.0"):
+        with pytest.raises(NotImplementedError, match="v4.1.4"):
             getattr(e, form)({"op": "phrase", "terms": ["a", "b"], "k": 10})
     assert e.forms_of("T04") == ["q_phrase", "q_phrase_and_order"] and e.forms_of("T07") == [
         "q_prefix",

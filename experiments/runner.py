@@ -1266,7 +1266,7 @@ BACKENDS = {
     "surrealdb_graph_server": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",  # v4.1.0 (v3.2.6 until 2026-12-18; the delete study of #483 runs on both)
+        "server_image": "surrealdb/surrealdb@sha256:c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371",  # v4.1.4 (v4.1.0 until 2026-12-23, v3.2.6 until 2026-12-18; the delete study of #483 ran on v3.2.6 and v4.1.0)
         # NO DURABILITY FLAG HERE, because 3.2.4 has none to set. This
         # carried SURREAL_DATASTORE_SYNC_DATA=never, which the server does not
         # read: the pinned binary contains zero occurrences of "SYNC_DATA" and
@@ -1294,7 +1294,7 @@ BACKENDS = {
     "surrealdb_tpc_server": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",  # v4.1.0 (v3.2.6 until 2026-12-18; the delete study of #483 runs on both)
+        "server_image": "surrealdb/surrealdb@sha256:c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371",  # v4.1.4 (v4.1.0 until 2026-12-23, v3.2.6 until 2026-12-18; the delete study of #483 ran on v3.2.6 and v4.1.0)
         # NO DURABILITY FLAG HERE, because 3.2.4 has none to set. This
         # carried SURREAL_DATASTORE_SYNC_DATA=never, which the server does not
         # read: the pinned binary contains zero occurrences of "SYNC_DATA" and
@@ -1335,7 +1335,7 @@ BACKENDS = {
     "surrealdb_dense_server": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",  # v4.1.0 (v3.2.6 until 2026-12-18; the delete study of #483 runs on both)
+        "server_image": "surrealdb/surrealdb@sha256:c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371",  # v4.1.4 (v4.1.0 until 2026-12-23, v3.2.6 until 2026-12-18; the delete study of #483 ran on v3.2.6 and v4.1.0)
         # NO DURABILITY FLAG HERE, because 3.2.4 has none to set. This
         # carried SURREAL_DATASTORE_SYNC_DATA=never, which the server does not
         # read: the pinned binary contains zero occurrences of "SYNC_DATA" and
@@ -1362,7 +1362,7 @@ BACKENDS = {
     "surrealdb_e2_server": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",  # v4.1.0 (v3.2.6 until 2026-12-18; the delete study of #483 runs on both)
+        "server_image": "surrealdb/surrealdb@sha256:c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371",  # v4.1.4 (v4.1.0 until 2026-12-23, v3.2.6 until 2026-12-18; the delete study of #483 ran on v3.2.6 and v4.1.0)
         # NO DURABILITY FLAG HERE, because 3.2.4 has none to set. This
         # carried SURREAL_DATASTORE_SYNC_DATA=never, which the server does not
         # read: the pinned binary contains zero occurrences of "SYNC_DATA" and
@@ -1394,7 +1394,7 @@ BACKENDS = {
     "surrealdb_ts_server": {
         "topology": "client_server",
         "image": "dbbench:client",
-        "server_image": "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",  # v4.1.0 (v3.2.6 until 2026-12-18; the delete study of #483 runs on both)
+        "server_image": "surrealdb/surrealdb@sha256:c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371",  # v4.1.4 (v4.1.0 until 2026-12-23, v3.2.6 until 2026-12-18; the delete study of #483 ran on v3.2.6 and v4.1.0)
         # No durability flag: 3.2.4 has none to set (see surrealdb_graph_server).
         "server_cmd": [
             "start",

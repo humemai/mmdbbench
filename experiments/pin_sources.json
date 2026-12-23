@@ -151,8 +151,8 @@
       "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)$"
     },
     "surrealdb/surrealdb": {
-      "digest": "22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",
-      "version": "v4.1.0",
+      "digest": "c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371",
+      "version": "v4.1.4",
       "source": "dockerhub",
       "repository": "surrealdb/surrealdb",
       "stable": "^v(?P<v>\\d+\\.\\d+\\.\\d+)$",
@@ -191,9 +191,6 @@
     },
     "sqlean.py": {
       "exception": "sqlean.py (the SQLite of the SQLite arms, pinned to the SQLite inside HumemDB)"
-    },
-    "jpype1": {
-      "exception": "jpype1 (the JVM bridge of the ArcadeDB embedded JVM arm)"
     },
     "httpx": {
       "own": "the official ArcadeDB driver layer of the served arms and its locked dependencies"

@@ -11,7 +11,7 @@ ARG PIP_PACKAGES=""
 # pip command as the wheel, so the resolver has no room to pick another. The
 # default is bench_common.JPYPE_PIN; `make_2611_stages.py --check` refuses a
 # default that differs, and every stage reads the version back out of the image.
-ARG JPYPE_VERSION=1.7.1
+ARG JPYPE_VERSION=1.8.1
 # NO JPYPE IN A NATIVE IMAGE (26.11.1): the `arcadedb` wheel is the native build, no JVM and no JPype, and its rows must say so
 # (bench_common.jpype_fields reads the JPype the process imported). JPype is installed with `arcadedb-jvm`, `arcadedb_jvm-*.whl`,
 # `arcadedb-embedded` and `arcadedb_embedded-*.whl`; a wheel named `arcadedb-<digit>...` (the native one) gets none.

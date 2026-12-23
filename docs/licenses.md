@@ -10,7 +10,7 @@ Each license text was read at the pinned version or tag of the repository (the v
 |---|---|---|---|---|
 | ArcadeDB | 26.11.1 | Apache-2.0 | Permissive | [LICENSE](https://github.com/ArcadeData/arcadedb/blob/26.11.1/LICENSE) |
 | ArangoDB | 3.12.15 | Source: BSL 1.1 (change license Apache-2.0 four years after the release date). Official builds, which are what we run, have terms of their own: the Community License by the release notes (internal business purposes only, and a dataset of at most 100 GiB in production), and an evaluation agreement in the image's license file | Source-available (the source); the official image is more restricted | [LICENSE](https://github.com/arangodb/arangodb/blob/v3.12.15/LICENSE), [release notes](https://docs.arango.ai/arangodb/3.12/release-notes/version-3.12/incompatible-changes-in-3-12/), [Community License](https://arango.ai/community-license/) |
-| SurrealDB | 4.1.0 (server image; the embedded form is Python SDK 3.0.0, core 4.0.0) | BSL 1.1 (the use grant excludes offering it as a database service) | Source-available | [LICENSE](https://github.com/surrealdb/surrealdb/blob/v4.0.2/LICENSE) |
+| SurrealDB | 4.1.4 (server image; the embedded form is Python SDK 3.0.0, core 4.0.0) | BSL 1.1 (the use grant excludes offering it as a database service) | Source-available | [LICENSE](https://github.com/surrealdb/surrealdb/blob/v4.0.2/LICENSE) |
 | HumemDB | 0.5.1 | Apache-2.0 | Permissive | [LICENSE](https://github.com/humemai/humemdb/blob/0.5.1/LICENSE) |
 | PostgreSQL | 19.0 | PostgreSQL License | Permissive | [COPYRIGHT](https://github.com/postgres/postgres/blob/REL_19_0/COPYRIGHT) |
 | pgvector | 1.0.0 | PostgreSQL License | Permissive | [LICENSE](https://github.com/pgvector/pgvector/blob/v1.0.0/LICENSE) |
@@ -33,5 +33,5 @@ The 15 rows are the 13 databases plus two PostgreSQL extensions, pgvector and Ti
 - The TimescaleDB image: the image build compiles the `tsl` code unless `OSS_ONLY` is set; the `-oss` image variants are the ones without it, and this pin is not one.
 - The Redis image: not read inside the image. It is the official image of the release, and the license is read from the source at tag 8.12.2.
 - SQLite: the version is the one pinned in `experiments/sqlite_pin.py` (the SQLite that HumemDB 0.5.1 carries), and the license is read from the project's own statement; there is no repository tag for it. The `sqlean.py` wrapper is under a zlib/libpng license, read in its repository at tag 3.54.1.0.
-- SurrealDB: the public repository has no tag `v4.1.0`, so the license is read at `v4.0.2` (BSL 1.1, Licensed Work SurrealDB 4.0, change date 2030-11-03) and on `main`. The use grant is the same in both.
+- SurrealDB: the public repository has no tag `v4.1.4`, so the license is read at `v4.0.2` (BSL 1.1, Licensed Work SurrealDB 4.0, change date 2030-11-03) and on `main`. The use grant is the same in both.
 - The permissive rows were read from the first lines of the license file at the tag; the two BSL rows were read in full as to their parameters (licensor, licensed work, use grant, change license).

@@ -1376,18 +1376,18 @@ def find_key(node, suffix):
     return None
 
 
-SURREAL_IMAGE = "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53"  # v4.1.0, the digest of every served SurrealDB arm (the document lanes' IMAGE)
+SURREAL_IMAGE = "surrealdb/surrealdb@sha256:c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371"  # v4.1.4, the digest of every served SurrealDB arm (the document lanes' IMAGE)
 
 
 class SurrealDBServer(SurrealDB, ServedEngine):
-    """SurrealDB as a server (humemai/mmdbbench#788): the pinned v4.1.0 image on a store (`rocksdb:` is a deprecated alias of SurrealKV in 4.x) inside the container, the vendor's Python SDK over the WebSocket RPC. The same table, record ids,
+    """SurrealDB as a server (humemai/mmdbbench#788): the pinned v4.1.4 image on a store (`rocksdb:` is a deprecated alias of SurrealKV in 4.x) inside the container, the vendor's Python SDK over the WebSocket RPC. The same table, record ids,
     `HNSW` definition and defaults, KNN operator and `cannot express` for inner product as the embedded arm, which this class inherits; only the store and the client differ.
     The class is the `sync` option of the RocksDB path of `surreal start` (`1s` at `bounded`, `every` at `strict`, design 6.6), read back from the startup log of the container
     (`Sync mode:`). The memory cap and the cpuset are the cell's. A served store is not copied: its cells build and measure in one claim."""
 
     arm = "surrealdb_server"
     FORM = "server"
-    CORE_VERSION = "4.1.0"  # the image's version: not the embedded core's 4.0.0, so embedded against server is also a version comparison (#881)
+    CORE_VERSION = "4.1.4"  # the image's version: not the embedded core's 4.0.0, so embedded against server is also a version comparison (#881)
     container_image = SURREAL_IMAGE
     DESIGN_ROW = "surrealdb_served"
     COPY_KIND = None

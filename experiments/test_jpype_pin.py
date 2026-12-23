@@ -26,7 +26,7 @@ sys.path.insert(0, str(HERE))
 import bench_common  # noqa: E402
 import make_2611_stages as G  # noqa: E402
 
-PIN = "1.7.1"
+PIN = "1.8.1"
 DOCKERFILE = (HERE / "Dockerfile.bench").read_text()
 
 
@@ -105,7 +105,7 @@ def test_a_comparator_image_gets_no_jpype_and_no_check(tmp_path):
 def test_the_build_fails_when_the_installed_jpype_is_not_the_pin(tmp_path):
     rc, pips, err = _build(tmp_path, wheel=True, pip_packages="", installed="1.7.2")
     assert rc != 0
-    assert "JPype 1.7.2 is installed, the pin is 1.7.1" in err
+    assert "JPype 1.7.2 is installed, the pin is 1.8.1" in err
 
 
 def test_build_images_reads_the_default_from_the_dockerfile_and_passes_it_down():
@@ -245,7 +245,7 @@ def test_check_refuses_a_constant_that_moved_without_the_dockerfile(as_2611, cap
     monkeypatch.setattr(bench_common, "JPYPE_PIN", "1.7.2")
     assert G.main(["--check"]) == 1
     out = capsys.readouterr().out
-    assert "PROBLEM jpype pin" in out and "builds JPype 1.7.1" in out and "JPYPE_PIN is 1.7.2" in out
+    assert "PROBLEM jpype pin" in out and "builds JPype 1.8.1" in out and "JPYPE_PIN is 1.7.2" in out
 
 
 @pytest.mark.parametrize("bad", ["jpype1>=1.5.0", "jpype1", "jpype1<2", "jpype1~=1.7"])
@@ -623,7 +623,7 @@ def test_campaign_section_7_has_row_73_and_names_the_measurement():
         pytest.skip("CAMPAIGN.md is not in this checkout")
     text = (HERE / "CAMPAIGN.md").read_text()
     row = next(ln for ln in text.splitlines() if ln.startswith("| 73 |"))
-    assert "JPype is pinned to 1.7.1 in the benchmark images and recorded per row" in row
+    assert "JPype is pinned to 1.8.1 in the benchmark images and recorded per row" in row
     assert (
         "repro jpype-master-check-20261006" in row and ".notes" not in row
     )  # the private notes path was scrubbed when the file was copied here

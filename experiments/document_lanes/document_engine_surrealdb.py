@@ -20,7 +20,7 @@ Indexes (the ones the vendor documents for the registered predicates, `index_pla
   ix_doi     ids.doi                                     D13
   ix_topics  topics[*].id                                D11 (one index entry per element of the array; `topics.id CONTAINS $t` is NOT served by it on 4.1.0: EXPLAIN shows a TableScan, 2026-12-22)
 
-`EXPLAIN` on the pinned server (4.1.0, 2026-12-22) shows an index access for D08, D09, D10 and D13, and a table scan for D11 (the plan table of humemai/mmdbbench#880). D13 is the half-open range `ids.doi >= $lo AND ids.doi < $hi` (the prefix and the prefix with its last
+`EXPLAIN` on the server pinned then (4.1.0, 2026-12-22) shows an index access for D08, D09, D10 and D13, and a table scan for D11 (the plan table of humemai/mmdbbench#880). D13 is the half-open range `ids.doi >= $lo AND ids.doi < $hi` (the prefix and the prefix with its last
 character raised by one), which is a comparison on the indexed field and is served by `ix_doi`; the `string::starts_with` form of the same predicate was observed on this server as a filter over an
 index scan with no range access, so it is not used as the form of the cell. The answer is the same set of works.
 
@@ -68,10 +68,10 @@ import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
 import surreal_common  # noqa: E402
 
-# surrealdb/surrealdb v4.1.0 by digest (the tag can move, the digest cannot): the pin of every served SurrealDB arm of the repository (`runner.BACKENDS`, COMPARATORS.md).
+# surrealdb/surrealdb v4.1.4 by digest (the tag can move, the digest cannot): the pin of every served SurrealDB arm of the repository (`runner.BACKENDS`, COMPARATORS.md).
 IMAGE = os.environ.get(
     "DOCLANES_SURREALDB_IMAGE",
-    "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",
+    "surrealdb/surrealdb@sha256:c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371",
 )
 NS, DBNAME = "bench", "docs"
 LOAD_BATCH = 1000

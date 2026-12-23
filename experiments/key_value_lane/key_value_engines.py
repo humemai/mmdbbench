@@ -1817,8 +1817,8 @@ class KVMongoDB(KVMixin, tl.Engine):
 # ---------------------------------------------------------------- SurrealDB (a container; the schemaless table `usertable`, the key is the record id)
 
 SURREAL_IMAGE = os.environ.get(
-    "KV_SURREALDB_IMAGE", "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53"
-)  # v4.1.0, the document lanes' pin
+    "KV_SURREALDB_IMAGE", "surrealdb/surrealdb@sha256:c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371"
+)  # v4.1.4, the document lanes' pin
 SURREAL_NS, SURREAL_DB = "bench", "kv"
 SURREAL_SYNC = {"bounded": "1s", "strict": "every"}  # the RocksDB path option `sync` of `surreal start` (design 6.6)
 SURREAL_NONROOT = "65532:65532"  # the user the image runs as; a new volume is owned by root
@@ -1931,7 +1931,7 @@ class SurrealSession:
 
 
 class KVSurrealDB(KVMixin, tl.Engine):
-    """SurrealDB v4.1.0 served from a container (`SURREAL_IMAGE`, pinned by digest, the document lanes' pin) on RocksDB, the schemaless table `usertable` with the key as the record id, the
+    """SurrealDB v4.1.4 served from a container (`SURREAL_IMAGE`, pinned by digest, the document lanes' pin) on RocksDB, the schemaless table `usertable` with the key as the record id, the
     ten fields as stored fields, SurrealQL over the WebSocket RPC, one connection per client process. Load: the bulk form of `INSERT INTO usertable $docs RETURN NONE`, 1,000 records per
     statement. The class is the RocksDB path option `sync` of `surreal start`: `1s` (a background flush of the write-ahead log every second) for `bounded`, `every` (a sync at every
     commit) for `strict`; both are read back from the server's startup log (`Sync mode: ...`, `Background write-ahead-log flushing: enabled (interval=...)`). One container per run on a

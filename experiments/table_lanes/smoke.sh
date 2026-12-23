@@ -6,7 +6,7 @@ set -euo pipefail
 W=${1:?work dir}; D=${2:?built dbgen dir of the TPC-H kit}
 CPUS=${CPUS:-12-15}; BACKENDS=${BACKENDS:-sqlite,duckdb,postgresql,arcadedb_embedded}; MEM_GB=${MEM_GB:-6}
 HERE=$(cd "$(dirname "$0")" && pwd)
-PKGS=(--with duckdb==2.0.1 --with arcadedb-jvm==26.12.1.post1 --with 'psycopg[binary]==3.3.10')
+PKGS=(--with duckdb==2.0.1 --with arcadedb-jvm==26.12.1.post1 --with 'psycopg[binary]==3.3.11')
 cli() { nice -n 19 taskset -c "$CPUS" uv run ${UV_FLAGS:-} --no-project "${PKGS[@]}" python -I "$HERE/table_cli.py" "$@"; }
 DATA=$W/tpch-smoke
 COMMON=(--data-root "$DATA" --work "$W/study" --manifest "$DATA/inputs.json" --mem-gb "$MEM_GB" --cpus "$CPUS")

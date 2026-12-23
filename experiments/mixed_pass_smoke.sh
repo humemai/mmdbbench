@@ -11,7 +11,6 @@ rm -rf "$W" && mkdir -p "$W"
 W=$(cd "$W" && pwd)
 export TABLELANES_SMOKE_CAP_S=${TABLELANES_SMOKE_CAP_S:-20}
 CPUS=0-1
-WORKERS=0/1
 GRAPH=$HERE/graph_lanes/graph_cli.py
 TS=$HERE/time_series_lane/time_series_cli.py
 VEC=$HERE/vector_lane/__main__.py
@@ -43,7 +42,7 @@ uv run --no-project --with numpy==2.5.5 python -I -c 'import json, sys; sys.path
 
 # the mixed pass: plan (nothing runs), then the one queue
 MX=("${X[@]}" "$HERE/mixed_pass.py")
-POOL=(--work "$W/mixed" --workers "$WORKERS" --budget-gb 6 --margin-mb 256)
+POOL=(--work "$W/mixed" --budget-gb 6 --margin-mb 256)
 "${MX[@]}" plan "${POOL[@]}" "${LANES[@]}"
 "${MX[@]}" parallel "${POOL[@]}" "${LANES[@]}"
 "${MX[@]}" analyze "${POOL[@]}" "${LANES[@]}"

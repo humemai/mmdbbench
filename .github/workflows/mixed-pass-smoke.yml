@@ -14,6 +14,7 @@ on:
     paths:
       - 'experiments/mixed_pass*'
       - 'experiments/shared_queue.py'
+      - 'experiments/worker_sets.py'
       - 'experiments/table_lanes/table_*.py'
       - 'experiments/graph_lanes/**'
       - 'experiments/time_series_lane/**'
@@ -23,6 +24,7 @@ on:
     paths:
       - 'experiments/mixed_pass*'
       - 'experiments/shared_queue.py'
+      - 'experiments/worker_sets.py'
       - 'experiments/table_lanes/table_*.py'
       - 'experiments/graph_lanes/**'
       - 'experiments/time_series_lane/**'

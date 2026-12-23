@@ -265,7 +265,7 @@ def mkctx(a):
         "mem_gb": a.mem_gb,
         "nice": a.nice,
         "solo_cpus": a.solo_cpus,
-        "queue": {"workers": a.workers, "budget_gb": a.budget_gb, "margin_mb": a.margin_mb},
+        "queue": {"budget_gb": a.budget_gb, "margin_mb": a.margin_mb},
         "no_cgroup": getattr(a, "no_cgroup", False),
         "claim_cpus": a.solo_cpus,
         "run_name": a.run_name,
@@ -434,11 +434,6 @@ def parser():
             sp.add_argument("--backends", default=",".join(BACKENDS))
             sp.add_argument("--scale", default="small")
             sp.add_argument("--solo-cpus", default="0-11")
-            sp.add_argument(
-                "--workers",
-                default=None,
-                help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)",
-            )
             sp.add_argument(
                 "--budget-gb",
                 type=float,

@@ -1254,7 +1254,6 @@ def test_the_check_cells_are_solo_only_with_three_repetitions(study, tmp_path, l
         data_root=root,
         nice=None,
         solo_cpus="0",
-        workers=None,
         budget_gb=None,
         margin_mb=None,
         run_name="t",

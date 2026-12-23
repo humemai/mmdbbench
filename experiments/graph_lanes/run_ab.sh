@@ -3,7 +3,7 @@
 # Phases, in this order, one claim each: inputs, check, load, qualify, solo, plan, parallel (or par: plan, parallel and analyze), analyze.
 # Environment: GL_DATA (the data root this study reads: load/ and inputs.json), GL_WORK (the study folder), GL_RUN (run name, YY.MM),
 # HUMEM_HOST_CPUS (the solo lane's cpus, default 0-11), GL_MEM_GB (memory cap of one cell, default 24: two caps fit in 48 GB), GL_PROFILE (small by default),
-# GL_BACKENDS, GL_ONLY (comma list of cells for `solo`), Parallel pass (shared queue, humemai/mmdbbench#378): QUEUE_WORKERS (equal pinned cpusets separated by '/', e.g. 0-3/4-7), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB, no defaults (the pass refuses to start without them); QUEUE_PEAK_FALLBACK_GB (optional, `plan` only). QUEUE_CALIBRATION_FIRST_GB (optional, with it, `plan` only): a cell with no measured peak is first calibrated at this smaller cap in GiB so several calibration runs fit the budget at once, and again at the fallback cap if it goes over (#676).
+# GL_BACKENDS, GL_ONLY (comma list of cells for `solo`), Parallel pass (shared queue, humemai/mmdbbench#378): the workers follow from the cores (HUMEM_HOST_CPUS, else the affinity; worker_sets.py). QUEUE_BUDGET_GB, QUEUE_MARGIN_MB, no defaults (the pass refuses to start without them); QUEUE_PEAK_FALLBACK_GB (optional, `plan` only). QUEUE_CALIBRATION_FIRST_GB (optional, with it, `plan` only): a cell with no measured peak is first calibrated at this smaller cap in GiB so several calibration runs fit the budget at once, and again at the fallback cap if it goes over (#676).
 # `inputs` writes the STAND-IN data root (the loader of the pinned LDBC files is the next step of the lane, #330): a study on it is never a result.
 # `inputs`, `check`, `load`, `qualify` are untimed. The timed claims are `solo` and `parallel`, on the solo lane's cpus.
 set -euo pipefail
@@ -18,7 +18,7 @@ BACKENDS=${GL_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native
 REAL=${GL_REAL:-sqlite}
 cli() { uv run --no-project --with humemdb==0.5.1 --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with python-arango==8.3.8 --with ladybug==0.24.0 --with neo4j==6.4.1 --with 'psycopg[binary]==3.3.10' --with pymongo==4.20.3 --with requests==2.34.2 --with 'surrealdb[embedded]==3.0.0' --with arcadedb-jvm==26.12.1.post1 --with numpy==2.5.5 python -I "$CLI" "$@"; }
 COMMON=(--data-root "$GL_DATA" --work "$GL_WORK" --mem-gb "${GL_MEM_GB:-24}" --cpus "$CPUS" --profile "${GL_PROFILE:-small}")
-STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$GL_RUN")
+STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$GL_RUN")
 mkdir -p "$GL_WORK"
 case "$OUT" in
   inputs)  cli make-synth --data-root "$GL_DATA" --profile "${GL_PROFILE:-small}" ;;

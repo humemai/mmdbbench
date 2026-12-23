@@ -630,7 +630,7 @@ The next small pass is one kit, `research/studies/small-pass-20261218`. It runs 
 | lifecycle | PostgreSQL, SQLite | a seeded synthetic stand-in |
 | cross-model | PostgreSQL with pgvector, and Qdrant + Neo4j + SQLite as one stack | the Caselaw and CourtListener join, 1,000,000 cases |
 
-The sections below run one lane by itself. Each lane's `run_ab.sh` still has a `solo` step (one cell at a time), which the next small pass does not use. `plan` and `parallel` need the shape of your machine: `--workers` (equal sets of cpus, separated by `/`), `--budget-gb` (memory for all cells together), and `--margin-mb` (added to each cell's memory need). With no solo figures, `plan` also needs `--peak-fallback-gb`, the memory limit of a cell whose peak is not known yet. The values in the examples are placeholders for a small machine.
+The sections below run one lane by itself. Each lane's `run_ab.sh` still has a `solo` step (one cell at a time), which the next small pass does not use. The workers follow from your machine: one per physical core of one kind, from the cores in `HUMEM_HOST_CPUS` or, without it, the cores the process may run on (`experiments/worker_sets.py`, which prints the sets and the idle cpus). `plan` and `parallel` also need `--budget-gb` (memory for all cells together), and `--margin-mb` (added to each cell's memory need). With no solo figures, `plan` also needs `--peak-fallback-gb`, the memory limit of a cell whose peak is not known yet. The values in the examples are placeholders for a small machine.
 
 ## Document lanes: harness and smoke
 
@@ -649,7 +649,7 @@ for b in sqlite humemdb; do                                     # the in-process
   "${DL[@]}" qualify --data-root $ROOT --work $W --backend $b          # untimed: the form of each cell, checked against the oracle
   "${DL[@]}" capabilities --data-root $ROOT --work $W --backend $b     # untimed: works or cannot, with the statement
 done
-Q=(--backends sqlite,humemdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+Q=(--backends sqlite,humemdb --budget-gb 16 --margin-mb 256)
 "${DL[@]}" plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
 "${DL[@]}" parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
 "${DL[@]}" analyze --data-root $ROOT --work $W --run-name 26.12
@@ -674,7 +674,7 @@ for b in sqlite duckdb; do
   $TS load --data-root $ROOT --work $W --backend $b      # bulk load into a store for the read cells
   $TS qualify --data-root $ROOT --work $W --backend $b   # untimed: the form of each query, the bulk-loaded state equal to the manifest, the setting of each class read back and the sync calls per commit counted under strace
 done
-Q=(--backends sqlite,duckdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+Q=(--backends sqlite,duckdb --budget-gb 16 --margin-mb 256)
 $TS plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
 $TS parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
 $TS analyze --data-root $ROOT --work $W --run-name 26.12
@@ -708,7 +708,7 @@ for b in sqlite humemdb; do                               # the in-process engin
   $GL load --data-root $ROOT --work $W --profile small --backend $b
   $GL qualify --data-root $ROOT --work $W --profile small --backend $b   # untimed: the form of each cell, its answer equal to the oracle's
 done
-Q=(--backends sqlite,humemdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+Q=(--backends sqlite,humemdb --budget-gb 16 --margin-mb 256)
 $GL plan --data-root $ROOT --work $W --profile small --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
 $GL parallel --data-root $ROOT --work $W --profile small --run-name 26.12 "${Q[@]}"
 $GL analyze --data-root $ROOT --work $W --profile small --run-name 26.12
@@ -734,7 +734,7 @@ for b in sqlite humemdb; do                                # the in-process engi
   $KV qualify --data-root $ROOT --work $W --backend $b          # untimed: the form of each operation
   for d in bounded strict; do $KV sync-check --data-root $ROOT --work $W --backend $b --durability $d; done   # untimed: sync calls against commits (in-process engines)
 done
-Q=(--backends sqlite,humemdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+Q=(--backends sqlite,humemdb --budget-gb 16 --margin-mb 256)
 $KV plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
 $KV parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
 $KV analyze --data-root $ROOT --work $W --run-name 26.12
@@ -757,7 +757,7 @@ for b in sqlite; do for w in growth kill; do for d in $([ $w = kill ] && $LL kil
   $LL cell --data-root $ROOT --work $W --cell-json "{\"backend\": \"$b\", \"lane\": \"lifecycle\", \"scale\": \"small\", \"workload\": \"$w\", \"durability_class\": \"$d\"}"
 done; done; done
 $LL series --work $W                                      # per-step series and the measurements tables
-Q=(--backends sqlite --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+Q=(--backends sqlite --budget-gb 16 --margin-mb 256)
 $LL plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
 $LL parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
 $LL analyze --data-root $ROOT --work $W --run-name 26.12
@@ -787,7 +787,7 @@ for b in sqlite humemdb; do for c in aligned vendor; do      # the in-process en
   $TX load --data-root $ROOT --work $W --backend $b --dataset nq --config $c      # the bulk path, the state the runs use, checked against the oracle's digest
   $TX qualify --data-root $ROOT --work $W --backend $b --dataset nq --config $c   # untimed: the form of each class
 done; done
-Q=(--backends sqlite,humemdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+Q=(--backends sqlite,humemdb --budget-gb 16 --margin-mb 256)
 $TX plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
 $TX parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
 $TX analyze --data-root $ROOT --work $W --run-name 26.12
@@ -811,7 +811,7 @@ for b in sqlite humemdb; do                              # the in-process engine
   $CM load --data-root $ROOT --work $W --backend $b      # bulk load into a store for the read cells
   $CM qualify --data-root $ROOT --work $W --backend $b   # untimed: the form of each operation, the CM10 trial, the loaded state equal to the manifest, the class settings read back
 done
-Q=(--backends sqlite,humemdb --workers 0-1/2-3 --budget-gb 16 --margin-mb 256)
+Q=(--backends sqlite,humemdb --budget-gb 16 --margin-mb 256)
 $CM plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
 $CM parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
 $CM analyze --data-root $ROOT --work $W --run-name 26.12
@@ -821,14 +821,14 @@ $CM analyze --data-root $ROOT --work $W --run-name 26.12
 
 ## Mixed parallel pass: one queue over several lanes
 
-One whole-host pass can run the cells of several lanes at once (humemai/mmdbbench#588), so a memory-heavy cell of one modality runs beside light cells of another instead of the end of a pass waiting on a few heavy cells of one kind. `experiments/mixed_pass.py` takes each lane's own arguments (the ones its `run_ab.sh` gives `parallel`), merges the lanes' schedules into one queue (one random permutation over all cells, the best of 300 seeded shuffles by `neighbour_score`, with the modality as one more balance term), and runs it on one memory budget. Each lane keeps its schedule, its A/A copy, its work folder, its rows file and its `analyze`. The table, document, key-value, lifecycle, time-series, text-search, cross-model, graph and vector lanes take part. The vector lane is given as its `run-plan --phase queue` arguments (`--lane "vector=experiments/vector_lane/__main__.py run-plan --schedule ... --out-dir ... --data-root ... --workdir ... --phase queue --run-name YY.MM"`); it calibrates its cells without a learned peak first, as its own pass does, and its rows (`rows.jsonl` of its `--out-dir`) carry `modality` and `mixed_pass`; its `analyze` is its `verdict` (give `--work`: it reports the mixed pass result for the lane's cells). It has no solo pass, so the queue predicts no wall time for its cells (every one counts as one unit, as in its own queue). The next small pass runs its queue in two parts: `--part one` holds every cell with one client, and `--part clients` holds the cells with 8 clients, which run on bigger workers. `plan`, `balance`, and `parallel` take the flag.
+One whole-host pass can run the cells of several lanes at once (humemai/mmdbbench#588), so a memory-heavy cell of one modality runs beside light cells of another instead of the end of a pass waiting on a few heavy cells of one kind. `experiments/mixed_pass.py` takes each lane's own arguments (the ones its `run_ab.sh` gives `parallel`), merges the lanes' schedules into one queue (one random permutation over all cells, the best of 300 seeded shuffles by `neighbour_score`, with the modality as one more balance term), and runs it on one memory budget. Each lane keeps its schedule, its A/A copy, its work folder, its rows file and its `analyze`. The table, document, key-value, lifecycle, time-series, text-search, cross-model, graph and vector lanes take part. The vector lane is given as its `run-plan --phase queue` arguments (`--lane "vector=experiments/vector_lane/__main__.py run-plan --schedule ... --out-dir ... --data-root ... --workdir ... --phase queue --run-name YY.MM"`); it calibrates its cells without a learned peak first, as its own pass does, and its rows (`rows.jsonl` of its `--out-dir`) carry `modality` and `mixed_pass`; its `analyze` is its `verdict` (give `--work`: it reports the mixed pass result for the lane's cells). It has no solo pass, so the queue predicts no wall time for its cells (every one counts as one unit, as in its own queue). The next small pass runs its queue in two parts: `--part one` holds every cell with one client, and `--part clients` holds the cells with 8 clients, which run on workers of three physical cores instead of one. `plan`, `balance`, and `parallel` take the flag.
 
 ```
 LANES=(--lane "document=experiments/document_lanes/document_cli.py parallel --data-root $DOCROOT --work $DOCW --run-name YY.MM --backends sqlite,postgresql"
        --lane "table=experiments/table_lanes/table_cli.py parallel --data-root $TBLROOT --work $TBLW --run-name YY.MM")
 mapfile -t W < <(uv run --no-project python experiments/mixed_pass.py deps "${LANES[@]}")   # the union of the lanes' --with packages, read from their run_ab.sh
 MX=(uv run --no-project "${W[@]}" python -I experiments/mixed_pass.py)
-ARGS=(--work $MIXED --workers 0-1/2-3/4-5/6-7/8-9/10-11 --budget-gb 56 --margin-mb 256 "${LANES[@]}")
+ARGS=(--work $MIXED --budget-gb 56 --margin-mb 256 "${LANES[@]}")
 "${MX[@]}" calibrate "${ARGS[@]}"   # the calibration block alone: peaks are written, no timed run
 "${MX[@]}" plan      "${ARGS[@]}"   # the queue parallel will run (every peak is saved, so parallel rebuilds the same one)
 "${MX[@]}" balance --work $MIXED    # is the shuffle even? the operator reads it; nothing is hardcoded

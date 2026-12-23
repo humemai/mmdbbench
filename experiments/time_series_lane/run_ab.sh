@@ -7,7 +7,7 @@
 # TS_TSBS_COMMIT (`inputs` only: the pinned commit of tsbs_generate_data, required when the real binary is on PATH or the data is adopted; TS_STANDIN=1 writes the stand-in instead),
 # TS_ADOPT and TS_ADOPT_RECORD (`inputs` only: a data kit folder made by the real generator and its tsbs_result.json; the commit, command and SHA-256 must match, nothing is generated).
 # `inputs`, `check`, `load`, `qualify` are untimed. The timed claims are `solo` and `parallel`, on the solo lane's cpus.
-# Parallel pass (shared queue, humemai/mmdbbench#378): QUEUE_WORKERS (equal pinned cpusets separated by '/', e.g. 0-3/4-7), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771). QUEUE_PEAK_FALLBACK_GB (optional, `plan` only): the memory cap in GiB that a cell with no measured solo peak is queued at; QUEUE_CALIBRATION_FIRST_GB (optional, with it, `plan` only): a cell with no measured peak is first calibrated at this smaller cap in GiB so several calibration runs fit the budget at once, and again at the fallback cap if it goes over (#676); without it such a cell stays solo only.
+# Parallel pass (shared queue, humemai/mmdbbench#378): the workers follow from the cores (HUMEM_HOST_CPUS, else the affinity; worker_sets.py). QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771). QUEUE_PEAK_FALLBACK_GB (optional, `plan` only): the memory cap in GiB that a cell with no measured solo peak is queued at; QUEUE_CALIBRATION_FIRST_GB (optional, with it, `plan` only): a cell with no measured peak is first calibrated at this smaller cap in GiB so several calibration runs fit the budget at once, and again at the fallback cap if it goes over (#676); without it such a cell stays solo only.
 set -euo pipefail
 OUT=${OUT:?OUT is the phase: inputs, check, load, qualify, solo, plan, parallel, analyze or par}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -22,7 +22,7 @@ BACKENDS=${TS_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native
 REAL=${TS_REAL:-sqlite,duckdb}
 cli() { uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with 'psycopg[binary]==3.3.10' --with python-arango==8.3.8 --with numpy==2.5.5 --with pymongo==4.20.3 --with redis==8.2.1 --with requests==2.34.2 --with humemdb==0.5.1 --with 'surrealdb[embedded]==3.0.0' --with arcadedb-jvm==26.12.1.post1 python -I "$CLI" "$@"; }
 COMMON=(--data-root "$TS_DATA" --work "$TS_WORK" --mem-gb "${TS_MEM_GB:-24}" --cpus "$CPUS" --profile "${TS_PROFILE:-small}")
-STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TS_RUN")
+STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TS_RUN")
 mkdir -p "$TS_WORK"
 case "$OUT" in
   inputs)  cli generate --data-root "$TS_DATA" --profile "${TS_PROFILE:-small}" --scale "${TS_SCALE:-100}" ${TS_TSBS_COMMIT:+--tsbs-commit "$TS_TSBS_COMMIT"} ${TS_STANDIN:+--standin} ${TS_ADOPT:+--adopt "$TS_ADOPT" --adopt-record "${TS_ADOPT_RECORD:?TS_ADOPT_RECORD is the tsbs_result.json of the data kit}"} ;;

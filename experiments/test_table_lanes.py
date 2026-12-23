@@ -26,6 +26,15 @@ import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
 import table_engines as engines  # noqa: E402
 import table_tpch as tpch  # noqa: E402
+import test_worker_sets  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _host(monkeypatch, tmp_path_factory):
+    """A fake machine of 6 cores with two threads each, so the workers of a pass do not depend on the machine of the test. A test that wants
+    fewer than 6 workers narrows HUMEM_HOST_CPUS."""
+    test_worker_sets.fake_host(monkeypatch, tmp_path_factory.mktemp("sys"), [(c, c + 1) for c in range(0, 12, 2)])
+
 
 PREREG = open(os.path.join(TL, "PREREG-pass-1.md"), encoding="utf-8").read()
 
@@ -1199,15 +1208,16 @@ def _queue_study(tmp_path, n_cells=8):
         "claim_cpus": "0-11",
         "nice": None,
         "run_name": "t",
-        "queue": {"workers": "0-1/2-3/4-5", "budget_gb": 56, "margin_mb": 100},
+        "queue": {"budget_gb": 56, "margin_mb": 100},
         "no_cgroup": True,
     }
+    os.environ["HUMEM_HOST_CPUS"] = "0-5"  # 3 workers; the _host fixture restores it
     return ctx, sched, cs
 
 
 def test_parallel_pass_without_the_workers_config_refuses_to_start(tmp_path, monkeypatch):
     ctx, sched, cs = _queue_study(tmp_path)
-    ctx["queue"] = {"workers": None, "budget_gb": 56, "margin_mb": 100}
+    ctx["queue"] = {"budget_gb": None, "margin_mb": 100}
     with pytest.raises(SystemExit, match="no default"):
         driver.parallel_pass(ctx, sched, cs, log=lambda *_: None)
     assert not os.path.exists(tmp_path / "rows.jsonl")
@@ -1258,7 +1268,7 @@ def test_cells_with_only_the_cap_are_calibrated_first_and_then_queued_at_1_2_tim
     assert len(capped) == 4 and all(sched["peaks_mb"][c] == 24 * 1024 for c in capped)
     _fake_children(monkeypatch, clock, {c["query"]: 0.4 + 0.1 * i for i, c in enumerate(cs)})
     monkeypatch.setattr(driver, "run_peak_mib", lambda row: 1000.0 + int(row["workload"][1:]))
-    ctx = dict(ctx, queue={"workers": "0-1/2-3/4-5", "budget_gb": 56, "margin_mb": 100})
+    ctx = dict(ctx, queue={"budget_gb": 56, "margin_mb": 100})
     res = driver.parallel_pass(ctx, sched, cs, log=lambda *_: None)
     rows = core.read_rows(str(tmp_path / "rows.jsonl"))
     cal = [r for r in rows if r["mode"] == "calibration"]
@@ -1344,7 +1354,8 @@ def _cap_schedule(cs, first_gb):
 
 
 def _cap_ctx(ctx):
-    return dict(ctx, queue={"workers": "0-1/2-3/4-5/6-7/8-9/10-11", "budget_gb": 45, "margin_mb": 1024})
+    os.environ["HUMEM_HOST_CPUS"] = "0-11"  # 6 workers
+    return dict(ctx, queue={"budget_gb": 45, "margin_mb": 1024})
 
 
 def test_without_a_first_cap_the_calibration_block_runs_one_run_at_a_time_and_the_schedule_has_no_new_key(
@@ -2725,7 +2736,8 @@ def test_a_cell_that_goes_straight_to_the_lane_cap_and_cannot_fit_the_budget_is_
     sched = _cap_schedule(cs, None)  # no first cap: the lane cap is 24 GiB, so a run needs 25 GiB with the margin
     clock = _FakeClock()
     _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
-    ctx = dict(_cap_ctx(ctx), queue={"workers": "0-1/2-3", "budget_gb": 20, "margin_mb": 1024})
+    ctx = dict(_cap_ctx(ctx), queue={"budget_gb": 20, "margin_mb": 1024})
+    os.environ["HUMEM_HOST_CPUS"] = "0-3"  # 2 workers
     with pytest.raises(SystemExit, match="CALIBRATION_BUDGET"):
         driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None)
     assert not os.path.exists(tmp_path / "rows.jsonl") and not clock.procs
@@ -2738,7 +2750,8 @@ def test_a_cell_with_a_first_cap_run_is_not_refused_for_a_fallback_that_does_not
     sched = _cap_schedule(cs, 8)
     clock = _FakeClock()
     _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
-    ctx = dict(_cap_ctx(ctx), queue={"workers": "0-1/2-3", "budget_gb": 20, "margin_mb": 1024})
+    ctx = dict(_cap_ctx(ctx), queue={"budget_gb": 20, "margin_mb": 1024})
+    os.environ["HUMEM_HOST_CPUS"] = "0-3"  # 2 workers
     peaks = driver.calibrate(
         ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None
     )

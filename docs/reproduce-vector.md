@@ -68,10 +68,10 @@ There is one study: the whole-host parallel pass (section 12 of `experiments/vec
 cd experiments
 export PYTHONPATH=$PWD
 uv run --no-project --with numpy python -m vector_lane plan --out /data/vector_lane/schedule.json
-# the workers (number and cpus), the budget and the margin have no default; the values below only show the form.
+# the budget and the margin have no default; the values below only show the form. The workers follow from the cores (HUMEM_HOST_CPUS, else the affinity): one per physical core of one kind (../worker_sets.py).
 # `--phase calibrate` runs only the calibration block; `--phase queue` runs it first for the cells that have no learned peak, then the timed queue
-uv run --no-project --with numpy python -m vector_lane run-plan --schedule /data/vector_lane/schedule.json --out-dir /data/vector_lane/run --data-root "$MMDB_DATA" --phase queue --dry-run --workers 0,1/2,3/4,5/6,7/8,9/10,11 --budget-gb 56 --margin-mb 512
-uv run --no-project --with numpy python -m vector_lane run-plan --schedule /data/vector_lane/schedule.json --out-dir /data/vector_lane/run --data-root "$MMDB_DATA" --phase queue --workers 0,1/2,3/4,5/6,7/8,9/10,11 --budget-gb 56 --margin-mb 512 --arcadedb 26.12.1
+uv run --no-project --with numpy python -m vector_lane run-plan --schedule /data/vector_lane/schedule.json --out-dir /data/vector_lane/run --data-root "$MMDB_DATA" --phase queue --dry-run --budget-gb 56 --margin-mb 512
+uv run --no-project --with numpy python -m vector_lane run-plan --schedule /data/vector_lane/schedule.json --out-dir /data/vector_lane/run --data-root "$MMDB_DATA" --phase queue --budget-gb 56 --margin-mb 512 --arcadedb 26.12.1
 uv run --no-project --with numpy python -m vector_lane verdict --out-dir /data/vector_lane/run
 ```
 

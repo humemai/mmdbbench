@@ -9,6 +9,7 @@ import sys
 import pytest
 
 import shared_queue as sq
+import test_worker_sets
 from vector_lane import queue_run, schedule
 
 CELLS = [f"arm{i}/ds{j}" for i in range(6) for j in range(3)] + [schedule.CONTROL_CELL]
@@ -37,7 +38,7 @@ class Proc:
 
 
 def cfg(workers="0-1/2-3/4-5", budget_gb=60, margin=512):
-    return sq.QueueConfig.from_args(workers, budget_gb, margin)
+    return sq.QueueConfig(workers.split("/"), budget_gb * 1024, margin)
 
 
 def queue_of(s, c):
@@ -211,7 +212,14 @@ def test_recorded_container_peak_is_the_highest_of_the_removed_containers():
     assert containers.recorded_peak_mib() is None
 
 
-def _run_plan(tmp_path, *extra):
+def _run_plan(tmp_path, *extra, cpus="0-11"):
+    """`run-plan` in a child, on a fake machine of 6 cores with two threads each, of which the job holds `cpus`."""
+    with pytest.MonkeyPatch.context() as mp:
+        test_worker_sets.fake_host(mp, tmp_path / "sys", [(c, c + 1) for c in range(0, 12, 2)], given=cpus)
+        return _run_plan_here(tmp_path, *extra)
+
+
+def _run_plan_here(tmp_path, *extra):
     here = os.path.dirname(os.path.abspath(__file__))
     sched = tmp_path / "schedule.json"
     env = dict(os.environ, PYTHONPATH=here)
@@ -225,8 +233,10 @@ def _run_plan(tmp_path, *extra):
     return subprocess.run(
         [
             sys.executable,
-            "-m",
-            "vector_lane",
+            "-c",
+            "import sys, worker_sets; worker_sets.SYSFS = sys.argv.pop(1); "
+            "from vector_lane.__main__ import main; sys.exit(main(sys.argv[1:]))",
+            str(tmp_path / "sys"),
             "run-plan",
             "--schedule",
             str(sched),
@@ -251,8 +261,6 @@ def test_dry_run_prints_the_calibration_block_and_the_queue_and_starts_no_engine
         "--dry-run",
         "--calibration-first-gb",
         "0",
-        "--workers",
-        "0,1/2,3/4,5/6,7/8,9/10,11",
         "--budget-gb",
         "56",
         "--margin-mb",
@@ -278,7 +286,7 @@ def test_a_cell_with_a_learned_peak_is_not_calibrated_again(tmp_path):
     (tmp_path / "run").mkdir()
     cells = {c: 1000.0 for c in ("pgvector/caselaw1536", "pgvector/sift1m")}
     (tmp_path / "run" / "peaks.json").write_text(json.dumps(cells))
-    r = _run_plan(tmp_path, "calibrate", "--dry-run", "--workers", "0,1/2,3", "--budget-gb", "56", "--margin-mb", "512")
+    r = _run_plan(tmp_path, "calibrate", "--dry-run", "--budget-gb", "56", "--margin-mb", "512", cpus="0-3")
     assert r.returncode == 0, r.stderr
     cj = json.load(open(tmp_path / "run" / "queue_CALIBRATION.json"))
     assert len(cj["jobs"]) == 2 * 42 and not any(j["cell"] in cells for j in cj["jobs"])

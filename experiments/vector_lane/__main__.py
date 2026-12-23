@@ -16,6 +16,7 @@ import bench_common  # noqa: E402  (engines puts experiments/ on sys.path)
 import humemdb_pin  # noqa: E402
 import row_provenance  # noqa: E402
 import shared_queue as sq  # noqa: E402
+import worker_sets  # noqa: E402
 
 PEAK_FACTOR = (
     1.2  # PREREG section 12: the need of a cell in the timed queue is 1.2 times its learned peak, never above the cap
@@ -436,9 +437,9 @@ def run_plan(a):
 
 
 def queue_config(a):
-    """The workers config of the shared queue: no default; without it the pass does not start (humem-ops#771)."""
+    """The workers config of the shared queue (worker_sets.py); without a budget and a margin the pass does not start."""
     try:
-        return sq.QueueConfig.from_args(a.workers, a.budget_gb, a.margin_mb)
+        return worker_sets.queue_config(a.budget_gb, a.margin_mb)
     except sq.QueueError as e:
         sys.exit(f"QUEUE_CONFIG: {e}")
 
@@ -1111,11 +1112,6 @@ def parser():
         "--dry-run",
         action="store_true",
         help="queue: print the first 10 starts with their cores and memory and stop; no engine runs",
-    )
-    s.add_argument(
-        "--workers",
-        default=None,
-        help="queue: the equal pinned cpusets of the shared queue, separated by '/', for example 0-5/6-11 (no default)",
     )
     s.add_argument(
         "--budget-gb", type=float, default=None, help="queue: the memory budget of the host in GiB, no default"

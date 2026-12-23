@@ -5,7 +5,7 @@
 # HUMEM_HOST_CPUS (the solo lane's cpus, default 0-11), CM_MEM_GB (memory cap of one cell, default 24: two caps fit in 48 GB), CM_BACKENDS, CM_REAL (engines that load and qualify),
 # CM_ONLY (comma list of operations for `solo`), CM_PROFILE (`inputs` only: smoke, micro or small), CM_SOURCES (`inputs` with small: the folder of the public source files, see cross_model_real.py).
 # `inputs`, `check`, `load`, `qualify` are untimed. The timed claims are `solo` and `parallel`, on the solo lane's cpus. Nothing here is started by hand on the mini.
-# Parallel pass (shared queue, humemai/mmdbbench#378): QUEUE_WORKERS (equal pinned cpusets separated by '/', e.g. 0-3/4-7), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771).
+# Parallel pass (shared queue, humemai/mmdbbench#378): the workers follow from the cores (HUMEM_HOST_CPUS, else the affinity; worker_sets.py). QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771).
 set -euo pipefail
 OUT=${OUT:?OUT is the phase: inputs, check, load, qualify, solo, plan, parallel, analyze or par}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -18,7 +18,7 @@ BACKENDS=${CM_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native
 REAL=${CM_REAL:-sqlite}
 cli() { uv run --no-project --with humemdb==0.5.1 --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with python-arango==8.3.8 --with ladybug==0.24.0 --with neo4j==6.4.1 --with 'psycopg[binary]==3.3.10' --with pyarrow==27.0.0 --with pymongo==4.20.3 --with requests==2.34.2 --with 'surrealdb[embedded]==3.0.0' --with qdrant-client==1.21.0 --with arcadedb-jvm==26.12.1.post1 --with numpy==2.5.5 python -I "$CLI" "$@"; }
 COMMON=(--data-root "$CM_DATA" --work "$CM_WORK" --mem-gb "${CM_MEM_GB:-24}" --cpus "$CPUS")
-STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$CM_RUN")
+STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$CM_RUN")
 mkdir -p "$CM_WORK"
 case "$OUT" in
   inputs)  if [ "${CM_PROFILE:-smoke}" = small ]; then cli generate --data-root "$CM_DATA" --profile small --sources "${CM_SOURCES:?CM_SOURCES is the folder of the public source files}"; else cli generate --data-root "$CM_DATA" --profile "${CM_PROFILE:-smoke}" --standin; fi ;;

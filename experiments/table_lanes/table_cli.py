@@ -7,7 +7,7 @@
   qualify      untimed: pick each query's form per engine and check its answer (writes forms_<engine>.json)
   solo         the solo pass, n runs per cell
   plan         schedule of the parallel pass and the bounds, from the solo rows
-  parallel     the shared-queue parallel pass (--workers, --budget-gb, --margin-mb: no default)
+  parallel     the shared-queue parallel pass (--budget-gb, --margin-mb: no default; the workers follow from the cores, worker_sets.py)
   analyze      verdict per cell, class verdicts, the A/A control, a markdown table
   run-one      (internal) one run in this process, prints one ROW line
   txncheck     untimed: on a class with a transaction, a read_modify_write whose second write fails leaves no partial write (#547)
@@ -391,7 +391,7 @@ def mkctx(a):
         "mem_gb": a.mem_gb,
         "nice": a.nice,
         "solo_cpus": a.solo_cpus,
-        "queue": {"workers": a.workers, "budget_gb": a.budget_gb, "margin_mb": a.margin_mb},
+        "queue": {"budget_gb": a.budget_gb, "margin_mb": a.margin_mb},
         "no_cgroup": getattr(a, "no_cgroup", False),
         "served_backends": sorted(b for b, c in engines.ENGINES.items() if c.klass == "served"),
         "claim_cpus": a.solo_cpus,
@@ -648,11 +648,6 @@ def parser():
             sp.add_argument("--backends", default=",".join(BACKENDS))
             sp.add_argument("--only", default="", help="comma list of workloads to keep (smoke)")
             sp.add_argument("--solo-cpus", default="0-11")
-            sp.add_argument(
-                "--workers",
-                default=None,
-                help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)",
-            )
             sp.add_argument(
                 "--budget-gb",
                 type=float,

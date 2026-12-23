@@ -47,6 +47,7 @@ import document_cells  # noqa: E402
 import graph_cells  # noqa: E402
 import key_value_cells  # noqa: E402
 import lifecycle_cells  # noqa: E402
+import model_types  # noqa: E402
 import page_build  # noqa: E402
 import small_pass  # noqa: E402
 import table_cells  # noqa: E402
@@ -113,6 +114,12 @@ MULTI_MODEL = ("ArcadeDB", "ArangoDB", "SurrealDB", "HumemDB")
 EMBEDDED_REFERENCES = ("sqlite", "sqlite_vec1", "duckdb", "ladybugdb")
 
 COMPARES = "Run {run} does not compare with run 26.12, because the design changed."
+
+
+STORED_AS = (
+    f"**Built-in type or plain table.** `{model_types.COLUMN}` says whether a database used a type or an index made for the model, or a plain "
+    f"table or collection. The definition and the source of each label are on [a page of their own]({page_build.DOCS}model-types/)."
+)
 
 
 class PayloadError(SystemExit):
@@ -281,6 +288,23 @@ def table_of(table_id, title, dataset, source, rows, column_order, conditions=()
         "withheld_reason": None,
         "instrument": None,
     }
+
+
+def stored_as(lane, tables):
+    """Put on every row of `tables` of `lane` whether the database used a built-in type for the model or a plain table or collection (#788,
+    model_types.py): a column where a row is a database, a first row where a column is one."""
+    names = {label: name for name, label, _ in engines_of(lane)}
+    for table in tables:
+        if all(e["backend_key"] for e in table["entries"]):
+            table["columns"] = [model_types.COLUMN, *table["columns"]]
+            for e in table["entries"]:
+                e["metrics"] = {model_types.COLUMN: {"text": model_types.label(lane, e["backend_key"])}, **e["metrics"]}
+        else:  # an overview: the columns are databases
+            stats = {c: {"text": model_types.label(lane, names[c])} for c in table["columns"]}
+            first = entry(model_types.COLUMN, "", "", model_types.COLUMN, {}, "overview", stats)
+            first.update({"version_name": None, "is_arcadedb": False, "deployment": table["entries"][0]["deployment"]})
+            table["entries"] = [first, *table["entries"]]
+    return tables
 
 
 def table_block(table_id, digests=True):
@@ -467,6 +491,7 @@ def kit_tables(lane, verdict, source):
                 f"{slug}-arcadedb", f"{_title(slug)}: ArcadeDB, all versions", scale, source, data["arcade"], columns
             )
         ]
+        stored_as(lane, [*overview, *size, *data["details"], *arcade])
         out[slug] = (
             [*overview, *size, *data["details"], *arcade],
             lane_blocks(overview, size, data["details"], arcade),
@@ -613,6 +638,7 @@ def vector_tables(verdict, versions, source):
         table_of("vector-size", "Vector: size and cost", "medians", source, size, SIZE_COLUMNS, [note], runs=False)
     ]
     arcades = [table_of("vector-arcadedb", "Vector: ArcadeDB, all versions", "small", source, arcade, main_columns)]
+    stored_as("vector", [*overview, *sizes, *details, *arcades])
     return ([*overview, *sizes, *details, *arcades], lane_blocks(overview, sizes, details, arcades)), []
 
 
@@ -692,6 +718,7 @@ def build_payload(results, run):
         "after a column name means higher is better and ↓ means lower is better; the best value of a column among embedded databases, "
         "and among server databases, is bold."
     )
+    method.append(STORED_AS)
     tables = [t for slug in wanted for t in by_slug.get(slug, ([], []))[0]]
     return {
         "source": "the verdict files of the pass",

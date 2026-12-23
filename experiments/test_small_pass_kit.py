@@ -246,3 +246,19 @@ def test_the_queue_labels_need_only_the_memory_shape_from_the_host():
     assert "need_shape" in body and subprocess.run(["bash", "-c", body + "need_shape"], env=env).returncode == 0
     del env["QUEUE_MARGIN_MB"]
     assert subprocess.run(["bash", "-c", body + "need_shape"], env=env, capture_output=True).returncode != 0
+
+
+def test_the_sample_check_has_a_claim_after_text_data():
+    """#857: the results page needs the comparison of the sample with all judged questions, so the kit makes it."""
+    labels = [
+        line.split("\t")[5] for line in open(os.path.join(KIT, "claims.tsv"), encoding="utf-8").read().splitlines()[1:]
+    ]
+    assert labels.index("sample-check") == labels.index("text-data") + 1
+    assert "sample-check)" in open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8").read()
+    lane = open(os.path.join(HERE, "text_search_lane", "run_ab.sh"), encoding="utf-8").read()
+    assert "sample-check) cli sample-check" in lane
+
+
+def test_the_work_folder_is_not_the_one_of_the_trials():
+    """#794: stores, calibration peaks, and the vector schedule of the trials must not be reused."""
+    assert not config()["WORK_ROOT"].rstrip("}").endswith("small-pass-20261218")

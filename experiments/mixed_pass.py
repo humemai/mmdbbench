@@ -655,6 +655,12 @@ def balance_report(queue, top=3):
         f"the queue file records score {queue['score']:g}"
         + ("" if abs(score - queue["score"]) <= 1e-6 * max(1.0, abs(score)) else " (they differ)")
     ]
+    needed, timed = queue["needed"], [c for c in cells if c in durations]
+    hours = sum(needed[c] * durations[c] for c in timed) / 3600
+    lines.append(
+        f"  estimate: {hours:.1f} worker-hours at the queued runs, about {hours / queue['n_workers']:.1f} h on {queue['n_workers']} workers "
+        f"(a cell that spreads adds 2 runs); {len(cells) - len(timed)} cells have no wall time and are not counted"
+    )
     names = sorted(set(mods.values()))
     for m in names:
         mine = [c for c in cells if mods[c] == m]

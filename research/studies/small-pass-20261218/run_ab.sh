@@ -11,6 +11,7 @@
 #   <lane>-data     table document kv lifecycle ts text graph cross_model (label `cross_model-data`; its data root is made first by the kit cross-model-small-data-20261222): the lane's own inputs, check, load, qualify (its run_ab.sh) for the engines of the roster that run in the driver environment
 #   native-data     load and qualify of the embedded native ArcadeDB arms in the native environment (table document ts text graph cross_model; kv's arm `arcadedb` through the kv wrapper)
 #   vector-plan     the vector lane's schedule.json and a check that its data files are there
+#   sample-check    after text-data, once, untimed: SQLite scores the T02 sample and every judged question side by side; the results page needs the file (#857)
 #   mixed-calibrate each lane's `plan` (peak fallback, first calibration cap), then `mixed_pass.py calibrate`: the cells without a peak, once each, never as data
 #   mixed-plan      the merged queue, written, nothing timed
 #   mixed-balance   prints the balance of that queue (the operator reads it)
@@ -295,6 +296,10 @@ run() {
         # lifecycle: its run_ab.sh picks the native wheel itself (LL_ARCADE_PACKAGE) when LL_BACKENDS names arcadedb_embedded_native and not arcadedb_embedded
         (export LL_DATA LL_WORK LL_RUN="$RUN" LL_PROFILE="$PROFILE" LL_MEM_GB="$MEM_GB_UNTIMED" LL_BACKENDS=arcadedb_embedded_native LL_REAL=arcadedb_embedded_native
          unset QUEUE_CALIBRATION_FIRST_GB; for ph in inputs check; do OUT="$ph" bash "$(EXP)/lifecycle_lane/run_ab.sh" || exit 1; done)
+        ;;
+    sample-check)
+        pinned_harness || return $?
+        env TX_DATA="$TX_DATA" TX_WORK="$TX_WORK" TX_RUN="$RUN" TX_PROFILE="$PROFILE" TX_MEM_GB="$MEM_GB_TEXT" OUT=sample-check bash "$(EXP)/text_search_lane/run_ab.sh" || return 1
         ;;
     vector-plan)
         pinned_harness || return $?

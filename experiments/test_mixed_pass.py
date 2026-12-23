@@ -862,3 +862,14 @@ def test_calibration_skips_an_excluded_table_cell_above_the_budget_and_retries_i
     assert seen == []
     a.calibrate(cfg(), print, exclude={gone})  # fits: the excluded cell is retried
     assert gone in seen[0]
+
+
+def test_balance_estimates_the_hours_of_the_part_from_the_calibration_walls():
+    """The kit's limit is 48 h of timed wall time (#794): the sum of runs x wall over the cells that have one, divided by the workers."""
+    queue = _balance_queue()
+    cells = sorted(queue["needed"])
+    queue["needed"] = dict.fromkeys(cells, 3)
+    queue["durations"] = dict.fromkeys(cells[:3], 1200.0)
+    text = "\n".join(mp.balance_report(queue))
+    assert "estimate: 3.0 worker-hours at the queued runs, about 1.5 h on 2 workers" in text
+    assert "1 cells have no wall time" in text

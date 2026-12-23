@@ -9,12 +9,13 @@ order	host	lane	issue	study	out	note
 7	any	bulk	humemai/mmdbbench#794	small-pass-20261218	lifecycle-data	inputs, check
 8	any	bulk	humemai/mmdbbench#794	small-pass-20261218	ts-data	inputs, check, load, qualify
 9	any	bulk	humemai/mmdbbench#794	small-pass-20261218	text-data	inputs, check, load, qualify
-10	any	bulk	humemai/mmdbbench#794	small-pass-20261218	cross_model-data	check, load, qualify (driver environment); needs the data root of the kit cross-model-small-data-20261222
-11	any	bulk	humemai/mmdbbench#794	small-pass-20261218	native-data	load and qualify of the embedded native ArcadeDB arms in the native environment
-12	any	bulk	humemai/mmdbbench#794	small-pass-20261218	vector-plan	the vector schedule
-13	any	bulk	humemai/mmdbbench#794	small-pass-20261218	dry-run	every cell with estimated hours and memory; the hours come from this claim, not from this file
-14	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-calibrate	calibration of every cell, never as data
-15	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-plan	the merged queue, nothing timed; the same cores as mixed-par, which the workers follow from
-16	any	bulk	humemai/mmdbbench#794	small-pass-20261218	mixed-balance	the balance of the queue, read by the operator
-17	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-par	plan, parallel and analyze, whole host
-18	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-par-clients	the 8-client cells only, on bigger workers of three cores, then analyze; whole host
+10	any	bulk	humemai/mmdbbench#794	small-pass-20261218	sample-check	T02 scores of the sample beside those of every judged question, once, on SQLite; untimed, hours long
+11	any	bulk	humemai/mmdbbench#794	small-pass-20261218	cross_model-data	check, load, qualify (driver environment); needs the data root of the kit cross-model-small-data-20261222
+12	any	bulk	humemai/mmdbbench#794	small-pass-20261218	native-data	load and qualify of the embedded native ArcadeDB arms in the native environment
+13	any	bulk	humemai/mmdbbench#794	small-pass-20261218	vector-plan	the vector schedule
+14	any	bulk	humemai/mmdbbench#794	small-pass-20261218	dry-run	every cell with estimated hours and memory; the hours come from this claim, not from this file
+15	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-calibrate	calibration of every cell, never as data
+16	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-plan	the merged queue, nothing timed; the same cores as mixed-par, which the workers follow from
+17	any	bulk	humemai/mmdbbench#794	small-pass-20261218	mixed-balance	the balance of the queue, read by the operator
+18	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-par	plan, parallel and analyze, whole host
+19	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-par-clients	the 8-client cells only, on bigger workers of three cores, then analyze; whole host

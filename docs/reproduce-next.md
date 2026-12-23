@@ -639,7 +639,7 @@ The harness of document OLTP and document OLAP (D01 to D13 of [The next design](
 The data is the published OpenAlex works: the 500,000 works of the small size are loaded, and the works of the next 12,000 ranks are the insert set. `make-inputs` takes the small size (`--small`), a folder of works that holds those ranks (`--pool`, the large size here), and the ranked id list. It loads exactly the `--k` works with the lowest ranks: a small file that holds only those is linked, and one that holds others too is copied without them. It then extracts the insert set, stops if either count is off, and writes `inputs.json` with the SHA-256 of every file. `check-data` stops on a difference. Fetch both sizes first (`fetch-small.sh openalex-works` and `fetch-large.sh openalex-works-large`).
 
 ```bash
-DL=(uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with humemdb==0.5.1 --with arcadedb-jvm==26.12.1.post1 --with 'psycopg[binary]==3.3.10' --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with pymongo==4.20.3 --with elasticsearch==9.6.2 python -I experiments/document_lanes/document_cli.py)
+DL=(uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with humemdb==0.5.1 --with arcadedb-jvm==26.12.1.post1 --with 'psycopg[binary]==3.3.11' --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with pymongo==4.20.3 --with elasticsearch==9.6.2 python -I experiments/document_lanes/document_cli.py)
 DIR=mmdb-data/openalex-works ROOT=$HOME/bench-data/document_lanes-inputs W=$HOME/bench-data/document_lanes-study
 "${DL[@]}" make-inputs --data-root $ROOT --small $DIR/small --pool $DIR/large --ids $DIR/ids/pool_ids.tsv.gz --k 500000 --n-insert 12000
 "${DL[@]}" check-data --data-root $ROOT --work $W

@@ -1520,8 +1520,8 @@ class MongoLife(ServedLife):
 
 SURREAL_IMAGE = os.environ.get(
     "LIFELANE_SURREAL_IMAGE",
-    "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",
-)  # v4.1.0, the pin of COMPARATORS.md
+    "surrealdb/surrealdb@sha256:c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371",
+)  # v4.1.4, the pin of COMPARATORS.md
 SURREAL_NS = SURREAL_DB = "lifelane"
 SURREAL_DOCS = "https://surrealdb.com/docs/surrealql/statements"
 
@@ -1703,7 +1703,7 @@ class SurrealEmbeddedLife(_SurrealOps, LifeEngine):
 
 
 class SurrealServedLife(_SurrealOps, ServedLife):
-    """SurrealDB served: `surreal start` in a container (v4.1.0 by digest) on RocksDB in the bind-mounted data directory, with the path option `sync` set explicitly: `1s` at `bounded`
+    """SurrealDB served: `surreal start` in a container (v4.1.4 by digest) on RocksDB in the bind-mounted data directory, with the path option `sync` set explicitly: `1s` at `bounded`
     (a background flush of the write-ahead log every second, the window of 6.6), `every` at `strict`. Both are read back from the server's startup log (`Sync mode: ...` and
     `Background write-ahead-log flushing: enabled (interval=...)`), the last one of the container (a restart after a kill logs them again). The client is the SDK over WebSocket."""
 

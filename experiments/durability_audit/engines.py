@@ -109,7 +109,7 @@ SERVERS = {
         "gid": 999,
         "port": 55432,
         "mounts": [("data", "/data")],
-        "pkgs": ["psycopg[binary]==3.3.10"],
+        "pkgs": ["psycopg[binary]==3.3.11"],
         "pre": lambda s, v: [["/usr/lib/postgresql/18/bin/initdb", "-D", "/data/db", "-A", "trust"]],
         "cmd": lambda s, v: _pg_start("/usr/lib/postgresql/18/bin", s["port"], v["flags"]),
         "variants": PG_VARIANTS,
@@ -121,7 +121,7 @@ SERVERS = {
         "gid": 70,
         "port": 55433,
         "mounts": [("data", "/data")],
-        "pkgs": ["psycopg[binary]==3.3.10"],
+        "pkgs": ["psycopg[binary]==3.3.11"],
         "pre": lambda s, v: [["/usr/local/bin/initdb", "-D", "/data/db", "-A", "trust"]],
         "cmd": lambda s, v: _pg_start(
             "/usr/local/bin",
@@ -379,8 +379,8 @@ SERVERS = {
         ],
     },
     "surrealdb_server": {
-        "image": "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",
-        "version": "4.1.0 (SurrealKV)",
+        "image": "surrealdb/surrealdb@sha256:c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371",
+        "version": "4.1.4 (SurrealKV)",
         "uid": 0,
         "gid": 0,
         "port": 18000,

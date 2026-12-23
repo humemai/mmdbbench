@@ -68,10 +68,10 @@ import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
 import surreal_common  # noqa: E402
 
-# surrealdb/surrealdb v4.1.0 by digest (the tag can move, the digest cannot): the pin of every served SurrealDB arm of the repository (`runner.BACKENDS`, COMPARATORS.md).
+# surrealdb/surrealdb v4.1.4 by digest (the tag can move, the digest cannot): the pin of every served SurrealDB arm of the repository (`runner.BACKENDS`, COMPARATORS.md).
 IMAGE = os.environ.get(
     "DOCLANES_SURREALDB_IMAGE",
-    "surrealdb/surrealdb@sha256:22a0c49a4bdd77205f086cb824a39d18300186228e9e5c332a5023c0e11a0a53",
+    "surrealdb/surrealdb@sha256:c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371",
 )
 NS, DBNAME = "bench", "docs"
 LOAD_BATCH = 1000

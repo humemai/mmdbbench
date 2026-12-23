@@ -1446,12 +1446,12 @@ class TextElasticsearch(TextMixin, tl.Engine):
 
 
 class TextSurreal(TextMixin, ts.SurrealEngine):
-    """SurrealDB (served): the pinned v4.1.0 image of the table lanes, the vendor's Python SDK over the WebSocket RPC, one schemaless table `docs` (record id = the document id, the id
+    """SurrealDB (served): the pinned v4.1.4 image of the table lanes, the vendor's Python SDK over the WebSocket RPC, one schemaless table `docs` (record id = the document id, the id
     again in `docid`), a `FULLTEXT` index on one field, searched with the matches operator `@0,OR@` or `@0,AND@` and ranked by `search::score(0)` (BM25, `BM25(1.2, 0.75)` set explicitly on
     the index, as for Elasticsearch). Aligned: `TOKENIZERS blank, punct` and the `lowercase` filter (letters and digits as tokens, no stop words, no stemming). Vendor: the same tokenizers
     with `lowercase` and `snowball(english)`, over `contents`, a field the engine computes (`DEFINE FIELD ... VALUE string::concat(title, ' ', text)`) because a full-text index takes one field.
     The index is built after the load (`CONCURRENTLY`, polled until `ready`) and follows every later write inside its transaction, so a written document is searchable at once and `settle` has
-    nothing to do. A phrase and a prefix have no operator in the pinned versions (server image v4.1.0, embedded core 4.0.0; tried 2026-12-20: `@0,PHRASE@` is a parse error, a quoted phrase and a
+    nothing to do. A phrase and a prefix have no operator in the pinned versions (server image v4.1.4, embedded core 4.0.0; tried 2026-12-20, and again on the 4.1.4 server 2026-12-23: `@0,PHRASE@` is a parse error, a quoted phrase and a
     trailing `*` in a `@0@` query return 0 rows). Two labelled rewrites, computed by the database, replace them (amendment of 2026-12-20): a phrase is the `@0,AND@` match through the full-text
     index followed by a check of word order on the stored text (`q_phrase_and_order`), and a prefix is a second full-text index on a copy field `contents_edge` with an `edgengram(3,3)`
     analyzer (`q_prefix_edgengram`; the prefixes of the lane are 3 characters). The vector side of T08 is an `HNSW` index (cosine) searched with the `<|k,ef|>` operator. The class is the RocksDB path option `sync` (`1s` at `bounded`, `every` at
@@ -1685,12 +1685,12 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
 
     def q_phrase(self, b):
         raise NotImplementedError(
-            f"SurrealDB has no phrase operator in the pinned versions (server image v4.1.0, embedded core 4.0.0): `@0,PHRASE@` is a parse error and a quoted phrase in a `@0@` query returns 0 rows ({self.DOC})"
+            f"SurrealDB has no phrase operator in the pinned versions (server image v4.1.4, embedded core 4.0.0): `@0,PHRASE@` is a parse error and a quoted phrase in a `@0@` query returns 0 rows ({self.DOC})"
         )
 
     def q_prefix(self, b):
         raise NotImplementedError(
-            f"SurrealDB has no prefix operator in the pinned versions (server image v4.1.0, embedded core 4.0.0): a trailing `*` in a `@0@` query returns 0 rows, and the edge-ngram form needs its own analyzer and index ({self.DOC})"
+            f"SurrealDB has no prefix operator in the pinned versions (server image v4.1.4, embedded core 4.0.0): a trailing `*` in a `@0@` query returns 0 rows, and the edge-ngram form needs its own analyzer and index ({self.DOC})"
         )
 
     def q_phrase_and_order(self, b):

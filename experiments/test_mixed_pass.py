@@ -353,7 +353,7 @@ def test_the_environment_is_derived_from_the_lane_wrappers_and_checked_before_th
     doc = mp.wrapper_deps(os.path.join(HERE, "document_lanes", "document_cli.py"))
     kv = mp.wrapper_deps(os.path.join(HERE, "key_value_lane", "key_value_cli.py"))
     assert (
-        "duckdb==2.0.1" in doc and "psycopg[binary]==3.3.10" in doc and "arcadedb==26.12.1.post1" in kv
+        "duckdb==2.0.1" in doc and "psycopg[binary]==3.3.11" in doc and "arcadedb==26.12.1.post1" in kv
     )  # the ${VAR:-default} form
     assert mp.wrapper_deps(str(tmp_path / "x_cli.py")) == []
     assert mp.union_deps({"d": ["duckdb==2.0.1", "numpy==2.5.5"], "t": ["duckdb==2.0.1"]}) == [

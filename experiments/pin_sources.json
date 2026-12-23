@@ -192,9 +192,6 @@
     "sqlean.py": {
       "exception": "sqlean.py (the SQLite of the SQLite arms, pinned to the SQLite inside HumemDB)"
     },
-    "jpype1": {
-      "exception": "jpype1 (the JVM bridge of the ArcadeDB embedded JVM arm)"
-    },
     "httpx": {
       "own": "the official ArcadeDB driver layer of the served arms and its locked dependencies"
     },

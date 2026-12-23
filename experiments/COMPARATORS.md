@@ -509,11 +509,14 @@ No workload D01 to D13 is `not supported`: every one has a form.
 
 ## Pins moved before the next small pass (2026-12-23, humemai/mmdbbench#788)
 
-`pin_freshness.py` found `psycopg` behind with no exception line, and the SurrealDB hold of 2026-12-18 had run out: surrealdb.com/releases now names 4.1.4. Both move. Every other database of the pass was already at its latest release.
+`pin_freshness.py` found `psycopg` behind with no exception line, the SurrealDB hold of 2026-12-18 had run out (surrealdb.com/releases now names 4.1.4), and the JPype hold had too: it kept a release from changing inside a measured pass, and the next pass is a new one. All three move. Every other database of the pass was already at its latest release.
 
 | Pin | Old | New | What changes for us |
 |---|---|---|---|
 | SurrealDB server | v4.1.0, `sha256:22a0c49a…` | v4.1.4, `sha256:c53cdf22…` (amd64 manifest) | notes of 4.1.1 to 4.1.4 read. In the community build: a nested `**` power is stored with its grouping, a read under a table permission can use an index, a blocking `DEFINE INDEX` on an empty table opens fewer transactions (all 4.1.1), idle background tasks look at their queue before they take a lease, a 503 replaces a 401 when storage is unavailable, and the base image has a patched glibc (4.1.3). 4.1.2 and 4.1.4 change only SurrealDS (Enterprise). No default, license, durability setting, query syntax, or index build that the lanes use changes. Phrase and prefix queries still have no operator (tried on 4.1.4). The delete study of #483 has not been repeated on 4.1.4 |
-| psycopg | 3.3.10 | 3.3.11 | fixes only: a closed cursor releases its result, errors on out-of-range `interval` values, pipeline and prepared-statement fixes. License unchanged (LGPL-3.0) |
+| psycopg | 3.3.10 | 3.3.11 (`psycopg[binary]==3.3.11`) | fixes only: a closed cursor releases its result, errors on out-of-range `interval` values, pipeline and prepared-statement fixes. License unchanged (LGPL-3.0) |
+| JPype (`Dockerfile.bench`, `bench_common.JPYPE_PIN`) | 1.7.1 | 1.8.1 | 1.8.0 fixes memory and reference leaks (int and float conversions, Java threads calling into Python, proxies), several overload and array conversion bugs, and improves implicit conversion to Java boxed types; 1.8.1 fixes a crash of 1.8.0 on Python 3.10 and 3.11. It can change the memory of the embedded JVM arm. The `uv` environments of the next pass take `jpype1` as the wheel's dependency, which already resolves to 1.8.1; this moves the image pin to match. License unchanged (Apache-2.0) |
+
+The embedded SurrealDB arm is the Python package `surrealdb` 3.0.0 (core 4.0.0), its latest release: no embedded package carries a 4.1 engine, so embedded against server also compares engine versions (#881).
 
 4.1.5 was pushed to Docker Hub on 2026-12-23 and has no changelog page, so it stays out until the release page lists it (`comparator_constraints.json`).

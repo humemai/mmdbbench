@@ -159,7 +159,8 @@ def drop_unstamped_pq_rows(rows):
 # `jpype1==${JPYPE_VERSION}` with this default; make_2611_stages.py --check
 # refuses a Dockerfile whose default is not this constant, and every stage
 # refuses an image or a repo venv that runs another one.
-JPYPE_PIN = "1.7.1"
+# 1.8.1 since 2026-12-23 (humemai/mmdbbench#788): moved between passes, so no pass is split.
+JPYPE_PIN = "1.8.1"
 
 
 def jpype_version():

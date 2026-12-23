@@ -17,11 +17,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def _proc_state(pid):
-    """The state letter of /proc/<pid>/stat, None once the process is reaped (the entry can vanish between two reads)."""
+    """The state letter of /proc/<pid>/stat, None once the process is reaped (before the open: no such file; between the open and the read: no such process)."""
     try:
         with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
             return f.read().split(")")[-1].split()[0]
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return None
 
 

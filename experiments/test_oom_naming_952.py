@@ -341,3 +341,127 @@ def test_the_build_message_names_what_is_on_file(tmp_path, monkeypatch, capsys):
     (tmp_path / "s.json").write_text(json.dumps({"cells": ["pgvector/sift1m"]}))
     vm.cmd_build(a)
     assert "build out of memory" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- the second review
+
+
+def test_marks_left_by_a_killed_supervisor_are_not_this_runs(tmp_path, steps):  # noqa: F811
+    store = tmp_path / "store"
+    store.mkdir()
+    (store / "load.json").write_text("{}")
+    for suffix in (".oom", ".begun"):
+        (tmp_path / ("load_e.cap" + suffix)).write_text("{}")
+    assert core.load_supervised(str(tmp_path), "e", str(store), "small", lambda: 1) == 1  # a failed input check
+    assert (store / "load.json").exists() and core.load_over_cap(str(tmp_path), "e") is None
+
+
+def test_the_group_of_a_failed_child_is_gone_before_the_failure_is_handled(tmp_path):
+    import time
+
+    pid_file = tmp_path / "grandchild"
+
+    def body():
+        pid = os.fork()
+        if pid == 0:
+            time.sleep(30)  # it outlives its parent, as a build process or a tracer can
+            os._exit(0)
+        pid_file.write_text(str(pid))
+        os._exit(1)
+
+    def alive():
+        try:
+            with open(f"/proc/{pid_file.read_text()}/stat") as f:
+                return f.read().rpartition(")")[2].split()[0] not in ("Z", "X")
+        except FileNotFoundError:
+            return False
+
+    seen = []
+    try:
+        rc = core.run_supervised(body, str(tmp_path / "x.cap"), None, on_fail=lambda s, p: seen.append(alive()))
+        assert rc == 1 and seen == [False]
+    finally:
+        if alive():
+            os.kill(int(pid_file.read_text()), signal.SIGKILL)
+
+
+def test_docker_is_asked_once_per_server_when_the_count_can_be_read(tmp_path, monkeypatch):
+    import subprocess
+
+    events = tmp_path / "docker" / "abc"
+    events.mkdir(parents=True)
+    (events / "memory.events").write_text("oom_kill 0\n")
+    calls = []
+
+    def run(argv, **kw):
+        calls.append(argv[3])
+        return subprocess.CompletedProcess(argv, 0, "abc\n" if "Id" in argv[3] else "false\n", "")
+
+    monkeypatch.setattr(memory_peak, "_CONTAINERS", {}, raising=False)
+    read = lambda: memory_peak.container_oom_state("s1", run, str(tmp_path))  # noqa: E731
+    before = read()
+    assert [read()["kills"] for _ in range(3)] == [0, 0, 0] and calls == ["{{.Id}}"]
+    (events / "memory.events").write_text("oom_kill 1\n")
+    assert memory_peak.killed_since(before, read()) and calls == ["{{.Id}}"]
+    (events / "memory.events").unlink()  # the server stopped: now the flag is asked
+    assert read()["kills"] is None and calls[-1] == "{{.State.OOMKilled}}"
+
+
+@pytest.mark.parametrize(
+    "prior,want",
+    [
+        (
+            {"outcome": "out of memory", "effort": {"mode": "error", "outcome": "out of memory", "error": "x"}},
+            "out of memory",
+        ),
+        ({"outcome": "out of memory", "tried": []}, "out of memory"),
+        ({"outcome": "answered", "effort": {"mode": "error", "error": "HTTP 500"}}, "error"),
+        ({"outcome": "over cap", "tried": []}, "error"),
+    ],
+    ids=["the search ran out of memory", "stopped with its server killed", "the search failed", "stopped at the cap"],
+)
+def test_an_operation_that_follows_a_search_without_a_rung_has_no_effort_of_its_own(prior, want):
+    import cross_model_effort as ceff
+
+    eng = types.SimpleNamespace(EFFORT_KNOB="ef", EFFORT_OPS=("CM01",), EFFORT_FOLLOWS={"CM07": "CM01"})
+    rec = ceff.qualify_effort(eng, "CM07", {"CM01": prior}, {"CM07": [{}]}, {})
+    assert rec and rec["outcome"] == want and rec["mode"] == "error" and ceff.apply(eng, rec) is None
+
+
+def test_the_graph_log_gives_seconds_only_for_over_cap(tmp_path, monkeypatch, steps, capsys):  # noqa: F811
+    import graph_cli
+
+    a = types.SimpleNamespace(work=str(tmp_path), backend="e", cap_s=300)
+    seen = tmp_path / "seen"
+
+    def child(a):
+        if seen.exists():
+            os._exit(0)
+        seen.write_text("x")
+        graph_cli._write_json(
+            os.path.join(a.work, "qualify_partial_e.json"), {"q1": [{"form": "f", "status": "out of memory"}]}
+        )
+        os._exit(graph_cli.QUALIFY_CAPPED)
+
+    monkeypatch.setattr(graph_cli, "_qualify_child", child)
+    monkeypatch.setattr(graph_cli, "_release_killed", lambda a: None)
+    assert graph_cli._qualify_loop(a) == 0
+    assert "form f out of memory, the engine is reopened" in capsys.readouterr().out
+
+
+def test_a_form_that_answers_after_a_failed_effort_search_is_not_kept(tmp_path, monkeypatch):
+    import cross_model_cli as cli
+    import cross_model_data as data
+
+    root, work = str(tmp_path / "data"), str(tmp_path / "work")
+    data.generate(root, "micro")
+    a = types.SimpleNamespace(data_root=root, work=work, backend="sqlite", cpus="0-3", mem_gb=2)
+    cli.cmd_prepare(a)
+    assert cli.cmd_load(a) == 0
+    failed = {"mode": "error", "knob": "ef", "error": "HTTP 500"}
+    monkeypatch.setattr(cli.cc, "OPS", ["CM01"])
+    monkeypatch.setattr(cli.ceff, "qualify_effort", lambda *x: dict(failed))
+    assert cli.cmd_qualify(a) == 0
+    entry = read(os.path.join(work, "forms_sqlite.json"))["CM01"]
+    assert entry["outcome"] == "error" and "method" not in entry and "form" not in entry
+    assert entry["effort"] == failed and entry["tried"][-1]["status"] == "ok"

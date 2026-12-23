@@ -367,7 +367,8 @@ def _qualify_body(a):
             }
             core.write_json_atomic(fpath, forms)
             print(a.backend, op, forms[op]["outcome"])
-            core.reopen_after_kill(forms[op], eng)
+            if "from" not in cur_effort[0]:  # a follower searched nothing: its server was not lost now
+                core.reopen_after_kill(forms[op], eng)
             continue
         fallback = (cur_effort[0] or {}).get("mode") == "exact_fallback"
         forms[op] = cc.qualify_op(
@@ -384,6 +385,14 @@ def _qualify_body(a):
                 forms[op].update(
                     outcome="wrong", note=f"the mean recall@10 is under {cur_effort[0]['floor']} at every rung"
                 )
+            if cur_effort[0].get("mode") == "error" and forms[op]["outcome"] in ("answered", "rewrite"):
+                # the form answers, at the default effort and under no recall floor: no form is kept, so no timed cell runs it
+                forms[op] = {
+                    "outcome": "error",
+                    "error": cur_effort[0]["error"],
+                    "tried": forms[op].get("tried", []),
+                    "effort": cur_effort[0],
+                }
         core.write_json_atomic(fpath, forms)
         print(a.backend, op, forms[op]["outcome"], forms[op].get("form", ""))
         core.reopen_after_kill(forms[op], eng)

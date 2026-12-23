@@ -224,9 +224,23 @@ def qualify_effort(eng, op, forms, params, golden):
         return d
     follows = getattr(eng, "EFFORT_FOLLOWS", {}).get(op)
     if follows and op not in eng.EFFORT_OPS:
-        src = (forms.get(follows) or {}).get("effort")
-        if not src or src.get("mode") != "ladder":
+        prior = forms.get(follows)
+        if prior is None:
             return None
+        src = prior.get("effort") or {}
+        if (
+            src.get("mode") != "ladder"
+        ):  # no rung to follow: the default effort has no recall floor, so it is never taken instead
+            lost = "out of memory" in (src.get("outcome"), prior.get("outcome"))
+            return {
+                "mode": "error",
+                "knob": eng.EFFORT_KNOB,
+                "from": follows,
+                "outcome": "out of memory" if lost else "error",
+                "error": f"no search effort from {follows}: {src.get('error') or prior.get('error') or prior.get('outcome')}"[
+                    :300
+                ],
+            }
         rec = {
             **{
                 k: src[k]

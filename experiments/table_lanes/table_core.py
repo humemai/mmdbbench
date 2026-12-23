@@ -470,6 +470,7 @@ def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5, on_fail
         os.environ[CAP_SLOT_ENV] = slot_path
         sys.exit(target() or 0)
 
+    _clear_slot_files(slot_path)  # a supervisor that was itself killed left its marks: none of them is this run's
     slot = CapSlot(slot_path, create=True)
     slot.oom_kills0 = memory_peak.oom_kill_count()
     child = None
@@ -482,9 +483,12 @@ def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5, on_fail
             if child.exitcode is None and slot.overdue(grace_s) is not None:
                 _kill_group(child)
                 return on_kill(slot, slot_path)
-        if os.path.exists(
-            slot_path + ".late"
-        ):  # the step came back after its deadline, inside the grace period: over the cap as well
+        # A child that failed, or came back late, can leave processes of its group running, and what follows may delete the store they write: end the group
+        # first, and read the kill evidence after it (their last marks are written then; our SIGKILL raises no kill count and sets no `OOMKilled`).
+        late = os.path.exists(slot_path + ".late")
+        if child.exitcode or late:
+            _kill_group(child)
+        if late:  # the step came back after its deadline, inside the grace period: over the cap as well
             return on_kill(slot, slot_path)
         if child.exitcode and on_fail is not None:
             handled = on_fail(slot, slot_path)
@@ -501,14 +505,18 @@ def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5, on_fail
             except (OSError, ValueError):
                 pass
         slot.close()
-        for suffix in CAP_FILES:
-            try:
-                os.remove(slot_path + suffix)
-            except FileNotFoundError:
-                pass
+        _clear_slot_files(slot_path)
 
 
-def _kill_group(child):
+def _clear_slot_files(slot_path):
+    for suffix in CAP_FILES:
+        try:
+            os.remove(slot_path + suffix)
+        except FileNotFoundError:
+            pass
+
+
+def _kill_group(child, wait_s=10.0):
     import signal
 
     try:
@@ -519,6 +527,13 @@ def _kill_group(child):
         child.kill()
     child.kill()
     child.join()
+    end = time.monotonic() + wait_s
+    while time.monotonic() < end:  # the signal is delivered later: wait until no process of the group is left
+        try:
+            os.killpg(child.pid, 0)
+        except (ProcessLookupError, PermissionError):
+            return
+        time.sleep(0.01)
 
 
 def _write_stopped(fpath, now, outcome, label):

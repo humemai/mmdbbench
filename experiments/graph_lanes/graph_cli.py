@@ -298,12 +298,14 @@ def _qualify_loop(a):
         _release_killed(a)  # every exit but a clean one skipped the adapter's `close`, code 4 included
         if killed or child.exitcode == QUALIFY_CAPPED:
             for q, tried in read_json(ppath).items() if os.path.exists(ppath) else ():
+                status = tried[-1]["status"]
+                limit = f" ({getattr(a, 'cap_s', None) or core.CAP_S} s)" if status == "over cap" else ""
                 print(
                     a.backend,
                     q,
                     "form",
                     tried[-1]["form"],
-                    f"{tried[-1]['status']} ({getattr(a, 'cap_s', None) or core.CAP_S} s), the engine is reopened for the next form",
+                    f"{status}{limit}, the engine is reopened for the next form",
                     flush=True,
                 )
         else:

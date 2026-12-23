@@ -126,20 +126,40 @@ def _oom_kills(cgroup_dir):
     return None
 
 
+_CONTAINERS = {}  # container name -> (its full id, whether its kill count was ever read)
+
+
+def _container_kills(name, run, cgroup_root):
+    """The `oom_kill` count of the cgroup of the container `name`, or None. Docker is asked for the id once per server: after that only the file is read."""
+    cid, was_read = _CONTAINERS.get(name, (None, False))
+    for _ in range(2):
+        if cid is None:
+            try:
+                p = (run or subprocess.run)(
+                    ["docker", "inspect", "-f", "{{.Id}}", name], capture_output=True, text=True
+                )
+            except OSError:
+                return None
+            cid = (p.stdout or "").strip() if p.returncode == 0 else ""
+            if not cid:
+                return None
+        for d in DOCKER_SCOPE_DIRS:
+            kills = _oom_kills(f"{cgroup_root}/{d.format(cid=cid)}")
+            if kills is not None:
+                _CONTAINERS[name] = (cid, True)
+                return kills
+        _CONTAINERS[name] = (cid, False)
+        if not was_read:
+            return None
+        cid, was_read = None, False  # it was readable and is not any more: stopped, or made again under the same name
+    return None
+
+
 def container_oom_state(name, run=None, cgroup_root=CGROUP_ROOT):
-    """What says now whether the container `name` was killed for memory: `kills`, the count of its own cgroup (None once it stopped, or unreadable), and `flag`,
-    `State.OOMKilled`, which stays true for the life of the container. `killed_since` compares two of these."""
-    kills = None
-    try:
-        p = (run or subprocess.run)(["docker", "inspect", "-f", "{{.Id}}", name], capture_output=True, text=True)
-        cid = (p.stdout or "").strip() if p.returncode == 0 else ""
-    except OSError:
-        cid = ""
-    for d in DOCKER_SCOPE_DIRS if cid else ():
-        kills = _oom_kills(f"{cgroup_root}/{d.format(cid=cid)}")
-        if kills is not None:
-            break
-    return {"kills": kills, "flag": container_oom_killed(name, run)}
+    """What says now whether the container `name` was killed for memory: `kills`, the count of its own cgroup (None once it stopped, or unreadable), and, only
+    then, `flag`, `State.OOMKilled`, which stays true for the life of the container. `killed_since` compares two of these."""
+    kills = _container_kills(name, run, cgroup_root)
+    return {"kills": kills, "flag": None if kills is not None else container_oom_killed(name, run)}
 
 
 def killed_since(before, now):

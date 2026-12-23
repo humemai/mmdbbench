@@ -100,6 +100,7 @@ METRICS = {
 VECTOR_METRICS = ("p50_ms", "qps", "load_s")
 # relevance score of a verdict cell -> column; only the scored classes of the text lane have them (#857)
 RELEVANCE_COLUMNS = {"ndcg_cut_10": "nDCG@10", "recall_100": "recall@100"}
+SCORED_CLASSES = ("T02", "T08")
 CHANGE_SPEEDS = [f"{kind}_{p}_ms" for kind in ("add", "replace", "delete", "search") for p in ("p50", "p99")]
 RECALL_MIN, RECALL_MEDIAN, RECALL_CHANGES = "recall@10 lowest", "recall@10 median", "recall@10"
 
@@ -400,34 +401,67 @@ def workload_order(lane, cells):
     return list(seen)
 
 
-def sample_check_notes(results, missing):
-    """One sentence per `sample_check_<engine>.<config>.<dataset>.json` of the text lane: the scores of the sample beside the scores of every judged question
-    (`text_search_cli.py sample-check`, #857). A pass without one is not complete: the decision of 2026-12-20 puts the comparison on the page."""
+def sample_check_notes(results, verdict, missing):
+    """{class: sentences} of the relevance scores of the text lane, from the `sample_check_<engine>.<config>.<dataset>.json` of the pass
+    (`text_search_cli.py sample-check`, #857): the scores of the sample beside the scores of every judged question, for T02, the class that was checked.
+    T08 searches a subset of the passages, so the check is not quoted under it. A pass without a check is not complete: the decision of 2026-12-20 puts
+    the comparison on the page. The build stops when the check is of another sample than the scores, or a dataset has two checks."""
     folder = results / "text" / "work"
     paths = sorted(folder.glob("sample_check_*.json"))
     if not paths:
-        missing.append(f"no file {folder}/sample_check_<engine>.<config>.<dataset>.json")
-    labels = {n: label for n, label, _ in engines_of("text_search")}
-    notes = []
+        missing.append(
+            f"no file {folder}/sample_check_<engine>.<config>.<dataset>.json (`text_search_cli.py sample-check`)"
+        )
+        return {}
+    checks = {}
     for path in paths:
         check = json.loads(path.read_text())
+        if check["dataset"] in checks:
+            raise PayloadError(
+                f"two sample checks of the dataset {check['dataset']}: {checks[check['dataset']][0]} and {path.name}"
+            )
+        checks[check["dataset"]] = (path.name, check)
+    judged = {c["relevance"]["judged_queries"] for c in verdict.get("cells", {}).values() if c.get("relevance")}
+    labels = {n: label for n, label, _ in engines_of("text_search")}
+    notes = {cls: [] for cls in SCORED_CLASSES}
+    for dataset, (name, check) in checks.items():
+        if judged - {check["sample_queries"]}:
+            raise PayloadError(
+                f"{name} is of a sample of {check['sample_queries']} questions, the scores of the verdict are of {sorted(judged, key=str)}"
+            )
         figures = "; ".join(
             f"{column} {check[key]['sample']:.3f} on the sample and {check[key]['all']:.3f} on all of them"
             for key, column in RELEVANCE_COLUMNS.items()
         )
-        notes.append(
+        sample = (
             f"nDCG@10 and recall@100 are scored on a fixed sample of {check['sample_queries']:,} of the {check['all_queries']:,} judged "
-            f"questions, the same for every database. One untimed check on {labels.get(check['backend'], check['backend'])} "
-            f"({check['config']} configuration) scored all of them too: {figures}."
+            "questions, the same for every database."
         )
+        notes["T02"] += [
+            sample,
+            f"One untimed check on {labels.get(check['backend'], check['backend'])} ({check['config']} configuration) scored T02 on all "
+            f"of them too: {figures}.",
+        ]
+        passages = text_search_data.DATASETS[dataset]["hybrid_passages"]
+        notes["T08"] += [
+            sample,
+            f"T08 searches a subset of {passages:,} passages of the corpus that holds every judged passage, so its scores are not "
+            "comparable with the T02 scores or with published results on the full corpus.",
+        ]
     return notes
 
 
-def scored(table, notes):
-    """The table with `notes` under it when it shows a relevance score."""
-    if any(column in table["columns"] for column in RELEVANCE_COLUMNS.values()):
-        table["conditions"] = [*table["conditions"], *notes]
-    return table
+def scored(table, registered, notes):
+    """The table with the notes of its scored classes kept under it, when it shows a relevance score."""
+    if not any(column in table["columns"] for column in RELEVANCE_COLUMNS.values()):
+        return table
+    shown = {
+        text_search_cells.split_workload(registered[e["workload"]]["workload"])[0]
+        for e in table["entries"]
+        if e["workload"] in registered
+    }
+    sentences = dict.fromkeys(s for cls in SCORED_CLASSES if cls in shown for s in notes.get(cls, []))
+    return page_build.keep_under(table, *sentences)
 
 
 def kit_tables(lane, verdict, source):
@@ -469,6 +503,10 @@ def kit_tables(lane, verdict, source):
 
                 def row(row_label, group):
                     stats = {} if word else figure_stats(lane, cid, cell)
+                    if lane == "text_search" and not word:
+                        cls = text_search_cells.split_workload(c["workload"])[0]
+                        if cls not in SCORED_CLASSES and row_label != shown:  # the all-versions table mixes the classes
+                            stats.update({column: {"text": "not scored"} for column in RELEVANCE_COLUMNS.values()})
                     e = entry(label, name, deployment, cid, versions, group, stats, row_label=row_label)
                     e["runs"] = runs_stat(cell)
                     return e, word
@@ -704,9 +742,9 @@ def build_payload(results, run):
         verdict = read_json(results / rel, absent)
         tables, lost = kit_tables(lane, verdict, rel)
         if lane == "text_search":
-            notes = sample_check_notes(results, absent)
+            notes = sample_check_notes(results, verdict, absent)
             for table in tables.get("text-search", ([], []))[0]:
-                scored(table, notes)
+                scored(table, registered_cells(lane), notes)
         missing += [f"no file {p}" for p in absent] + lost
         by_slug.update(tables)
         all_versions[lane] = verdict.get("engine_versions", {})

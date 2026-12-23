@@ -300,8 +300,18 @@ def test_relevance_scores_and_the_sample_check_are_on_the_text_tables(built):
     assert rows["SQLite FTS5"]["nDCG@10"] == {"median": 0.25}
     assert rows["SQLite FTS5"]["recall@100"] == {"median": 0.5}
     assert table["directions"]["nDCG@10"] == table["directions"]["recall@100"] == "up"
-    (note,) = table["conditions"]
-    assert "200 of the 3,452 judged questions" in note and "0.210 on all of them" in note
+    sample, check = table["conditions"]
+    assert (
+        "200 of the 3,452 judged questions" in sample
+        and "scored T02 on all of them too" in check
+        and "0.210 on all of them" in check
+    )
+    hybrid, _ = cells_of(payload, "text-search-t08-aligned")
+    assert hybrid["conditions"][0] == sample and "250,000 passages" in hybrid["conditions"][1]
+    assert not any("on all of them" in c for c in hybrid["conditions"])
+    four, four_rows = cells_of(payload, "text-search-arcadedb")
+    assert {m["nDCG@10"].get("text") for r, m in four_rows.items() if ", T01" in r} == {"not scored"}
+    assert [c for c in four["conditions"]] == [sample, check, hybrid["conditions"][1]]
     other, _ = cells_of(payload, "text-search-t01-aligned")
     assert "nDCG@10" not in other["columns"] and not other["conditions"]
 
@@ -310,6 +320,24 @@ def test_a_pass_without_the_sample_check_is_not_complete(tmp_path):
     root = work_root(tmp_path)
     (root / "text/work/sample_check_sqlite.aligned.nq.json").unlink()
     with pytest.raises(SystemExit, match="sample_check"):
+        rp.build_payload(root, run_json())
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        (lambda check: {"x": dict(check, sample_queries=199)}, "sample of 199 questions"),
+        (lambda check: {"sqlite.aligned.nq": check, "duckdb.aligned.nq": check}, "two sample checks of the dataset nq"),
+    ],
+)
+def test_a_sample_check_that_does_not_belong_to_the_scores_fails_the_build(tmp_path, change, message):
+    root = work_root(tmp_path)
+    path = root / "text/work/sample_check_sqlite.aligned.nq.json"
+    check = json.loads(path.read_text())
+    path.unlink()
+    for name, content in change(check).items():
+        (root / f"text/work/sample_check_{name}.json").write_text(json.dumps(content))
+    with pytest.raises((SystemExit, rp.PayloadError), match=message):
         rp.build_payload(root, run_json())
 
 
@@ -385,6 +413,11 @@ def test_the_page_of_the_run_passes_the_page_model_check(tmp_path, built, monkey
     assert f"Run {RUN} does not compare with run 26.12, because the design changed." in text
     assert "1.2.3" in text and "4.5.6" in text and "data of vector, version 1" in text
     assert "not run yet" not in text.lower()
+    # the built page keeps the notes of the scores under each table that shows them, not in the list of shared notes
+    under = {t["id"]: " ".join(t["conditions"]) for t in model["dataset"]["tables"]}
+    for tid in ("text-search-t02-aligned", "text-search-t02-vendor", "text-search-t08-aligned", "text-search-arcadedb"):
+        assert "200 of the 3,452 judged questions" in under[tid], tid
+    assert "200 of the 3,452" not in text and '"keep_conditions"' not in json.dumps(model)
     assert model["dataset"]["setup"]["hosts"]["test host"]["cpu"] == "a processor"
 
 

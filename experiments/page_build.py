@@ -69,12 +69,21 @@ def load_run(name: str) -> tuple[dict, dict]:
     return run, json.loads((RUNS / name / run["payload"]).read_text())
 
 
+def keep_under(table: dict, *sentences: str) -> dict:
+    """Add `sentences` as conditions that stay under this table, also when other tables carry the same sentence: a reader needs them beside the figures."""
+    table["conditions"] = [*table["conditions"], *sentences]
+    table["keep_conditions"] = [*table.get("keep_conditions", []), *sentences]
+    return table
+
+
 def _split_conditions(tables: list[dict]) -> tuple[dict[str, list[str]], dict[str, str]]:
-    """Sentences of two or more tables: {sentence: [table ids]}; and the run-level release sentence, which the run block says instead."""
+    """Sentences of two or more tables: {sentence: [table ids]}; and the run-level release sentence, which the run block says instead. A sentence a table
+    keeps (`keep_under`) is not counted for that table."""
     where: dict[str, list[str]] = {}
     for table in tables:
         for sentence in table["conditions"]:
-            where.setdefault(sentence, []).append(table["id"])
+            if sentence not in table.get("keep_conditions", ()):
+                where.setdefault(sentence, []).append(table["id"])
     shared = {s: ids for s, ids in where.items() if len(ids) > 1}
     release = {s: "" for s in shared if s.startswith("Engine version of the ArcadeDB rows")}
     return shared, release
@@ -95,8 +104,11 @@ def build(name: str) -> dict:
     for table in payload["tables"]:
         table = copy.deepcopy(table)
         gaps = {a["why"] for a in table.get("declared_absences", [])}
+        keep = set(table.pop("keep_conditions", ()))
         table["gaps"] = [s for s in table["conditions"] if s in gaps and s not in shared]
-        table["conditions"] = [s for s in table["conditions"] if s not in gaps and s not in shared]
+        table["conditions"] = [s for s in table["conditions"] if s not in gaps and (s not in shared or s in keep)]
+        if keep:  # the model check lets these, and no other sentence, stand under two tables
+            table["kept_conditions"] = [s for s in table["conditions"] if s in keep]
         out_tables.append(table)
 
     shared_items = []

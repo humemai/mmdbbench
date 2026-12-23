@@ -18,6 +18,7 @@ import table_analyze as analyze
 import table_core
 import test_table_lanes as tl
 import text_search_cli
+import text_search_data
 import test_vector_lane_changes as vc
 import test_vector_lane_queue as vq
 from page_lanes import LANES
@@ -27,6 +28,10 @@ HERE = Path(__file__).resolve().parent
 RUN = "99.01"
 HOST = {"name": "test host", "cpu": "a processor", "memory": "64 GiB", "storage": "a disk", "os": "Linux"}
 METRIC_OF = {"table": {"median_ms": 5.0}, "key_value": {"median_ms": 0.5, "ops_per_s": 1000.0}}
+
+
+SAMPLE_IDS = [f"q{i}" for i in range(200)]
+SAMPLE_SHA = text_search_data.sample_sha256(SAMPLE_IDS)
 
 
 def kit_verdict(lane, special=None):
@@ -43,7 +48,7 @@ def kit_verdict(lane, special=None):
         metrics = metrics if outcome == "answered" else {}
         scores = {}
         if c["workload"].split(".")[0] in ("T02", "T08") and "clients" not in c["workload"]:
-            scores = {"ndcg_cut_10": 0.25, "recall_100": 0.5, "judged_queries": 200}
+            scores = {"ndcg_cut_10": 0.25, "recall_100": 0.5, "judged_queries": 200, "scored_sample_sha256": SAMPLE_SHA}
         for _ in range(3):
             t += 1.0
             keys = {k: c[k] for k in ("backend", "lane", "scale", "durability_class")}
@@ -111,7 +116,7 @@ def work_root(tmp_path, special=None, vector=None):
         (root / folder / "work").mkdir(parents=True)
         (root / folder / "work" / "verdicts.json").write_text(json.dumps(kit_verdict(lane, (special or {}).get(lane))))
     check = text_search_cli.sample_check(
-        {"ndcg_cut_10": 0.25, "recall_100": 0.5}, {"ndcg_cut_10": 0.21, "recall_100": 0.41}, ["q1"] * 200, ["q1"] * 3452
+        {"ndcg_cut_10": 0.25, "recall_100": 0.5}, {"ndcg_cut_10": 0.21, "recall_100": 0.41}, SAMPLE_IDS, ["q1"] * 3452
     )
     check.update(backend="sqlite", config="aligned", dataset="nq")
     (root / "text/work/sample_check_sqlite.aligned.nq.json").write_text(json.dumps(check))
@@ -297,8 +302,8 @@ def test_relevance_scores_and_the_sample_check_are_on_the_text_tables(built):
     """#857: the scores of the sample are copied from the verdict, and the table says how many questions they are of."""
     _, payload = built
     table, rows = cells_of(payload, "text-search-t02-aligned")
-    assert rows["SQLite FTS5"]["nDCG@10"] == {"median": 0.25}
-    assert rows["SQLite FTS5"]["recall@100"] == {"median": 0.5}
+    assert rows["SQLite FTS5"]["nDCG@10"]["median"] == rows["SQLite FTS5"]["min nDCG@10"]["median"] == 0.25
+    assert rows["SQLite FTS5"]["recall@100"]["max"] == rows["SQLite FTS5"]["max recall@100"]["median"] == 0.5
     assert table["directions"]["nDCG@10"] == table["directions"]["recall@100"] == "up"
     sample, check = table["conditions"]
     assert (
@@ -311,9 +316,24 @@ def test_relevance_scores_and_the_sample_check_are_on_the_text_tables(built):
     assert not any("on all of them" in c for c in hybrid["conditions"])
     four, four_rows = cells_of(payload, "text-search-arcadedb")
     assert {m["nDCG@10"].get("text") for r, m in four_rows.items() if ", T01" in r} == {"not scored"}
+    together = [m for r, m in four_rows.items() if r.endswith(", 8 clients")]
+    assert together and {m["max recall@100"].get("text") for m in together} == {"not scored"}
+    titles = [t["title"] for t in payload["tables"]]
+    assert "Text search: T02, aligned configuration, 8 clients" in titles
+    assert len(titles) == len(set(titles))
+
     assert [c for c in four["conditions"]] == [sample, check, hybrid["conditions"][1]]
     other, _ = cells_of(payload, "text-search-t01-aligned")
     assert "nDCG@10" not in other["columns"] and not other["conditions"]
+
+
+def test_a_sample_check_of_another_dataset_is_left_out(tmp_path):
+    root = work_root(tmp_path)
+    check = json.loads((root / "text/work/sample_check_sqlite.aligned.nq.json").read_text())
+    other = dict(check, dataset="hotpotqa", sample_sha256="0" * 64)
+    (root / "text/work/sample_check_sqlite.aligned.hotpotqa.json").write_text(json.dumps(other))
+    table, _ = cells_of(rp.build_payload(root, run_json()), "text-search-t02-aligned")
+    assert len(table["conditions"]) == 2
 
 
 def test_a_pass_without_the_sample_check_is_not_complete(tmp_path):
@@ -327,6 +347,8 @@ def test_a_pass_without_the_sample_check_is_not_complete(tmp_path):
     "change, message",
     [
         (lambda check: {"x": dict(check, sample_queries=199)}, "sample of 199 questions"),
+        (lambda check: {"x": dict(check, sample_sha256="0" * 64)}, "is of the sample 000"),
+        (lambda check: {"x": dict(check, dataset="hotpotqa")}, "sample_check_<engine>.<config>.nq.json"),
         (lambda check: {"sqlite.aligned.nq": check, "duckdb.aligned.nq": check}, "two sample checks of the dataset nq"),
     ],
 )

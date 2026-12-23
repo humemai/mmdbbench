@@ -42,6 +42,7 @@ for _d in (
 ):
     sys.path.insert(0, str(HERE / _d))
 
+import client_runner  # noqa: E402
 import cross_model_cells  # noqa: E402
 import document_cells  # noqa: E402
 import graph_cells  # noqa: E402
@@ -206,6 +207,12 @@ def column_names(key):
     return [label, f"min {label}", f"max {label}"]
 
 
+def relevance_columns(key):
+    """The columns of a relevance score: the median, then the lowest and the highest run."""
+    label = RELEVANCE_COLUMNS[key]
+    return [label, f"min {label}", f"max {label}"]
+
+
 def median_stat(value):
     """The stat of a verdict's {median, min, max}."""
     return {k: value[k] for k in ("median", "min", "max", "n") if k in value}
@@ -222,9 +229,13 @@ def figure_stats(lane, cid, cell):
             stats[median] = {"median": value["median"], "min": value["min"], "max": value["max"], "n": cell.get("n")}
             stats[low] = {"median": value["min"]}
             stats[high] = {"median": value["max"]}
-    for key, column in RELEVANCE_COLUMNS.items():
-        if key in cell.get("relevance", {}):
-            stats[column] = {"median": cell["relevance"][key]["median"]}
+    for key in RELEVANCE_COLUMNS:
+        value = cell.get("relevance", {}).get(key)
+        if value:
+            median, low, high = relevance_columns(key)
+            stats[median] = {**median_stat(value), "n": cell.get("n")}
+            stats[low] = {"median": value["min"]}
+            stats[high] = {"median": value["max"]}
     recall = cell.get("recall10")
     if isinstance(recall, dict):
         for column, key in ((RECALL_MIN, "min"), (RECALL_MEDIAN, "median")):
@@ -389,7 +400,8 @@ def workload_label(lane, workload):
         return f"workload {letter}, {clients} client{'' if clients == 1 else 's'}"
     if lane == "text_search":
         cls, config = text_search_cells.split_workload(workload)
-        return f"{cls}, {config} configuration"
+        clients = client_runner.split(workload)[1]
+        return f"{cls}, {config} configuration" + (f", {clients} clients" if clients > 1 else "")
     return workload
 
 
@@ -407,27 +419,35 @@ def sample_check_notes(results, verdict, missing):
     T08 searches a subset of the passages, so the check is not quoted under it. A pass without a check is not complete: the decision of 2026-12-20 puts
     the comparison on the page. The build stops when the check is of another sample than the scores, or a dataset has two checks."""
     folder = results / "text" / "work"
-    paths = sorted(folder.glob("sample_check_*.json"))
-    if not paths:
-        missing.append(
-            f"no file {folder}/sample_check_<engine>.<config>.<dataset>.json (`text_search_cli.py sample-check`)"
-        )
-        return {}
+    shown = [text_search_data.BY_SCALE[scale] for scale in KITS["text_search"][2]]  # the datasets on the page
     checks = {}
-    for path in paths:
+    for path in sorted(folder.glob("sample_check_*.json")):
         check = json.loads(path.read_text())
+        if check["dataset"] not in shown:
+            continue
         if check["dataset"] in checks:
             raise PayloadError(
                 f"two sample checks of the dataset {check['dataset']}: {checks[check['dataset']][0]} and {path.name}"
             )
         checks[check["dataset"]] = (path.name, check)
-    judged = {c["relevance"]["judged_queries"] for c in verdict.get("cells", {}).values() if c.get("relevance")}
+    for dataset in shown:
+        if dataset not in checks:
+            missing.append(
+                f"{folder}/sample_check_<engine>.<config>.{dataset}.json (`text_search_cli.py sample-check`)"
+            )
+    scores = [c["relevance"] for c in verdict.get("cells", {}).values() if c.get("relevance")]
+    judged = {s["judged_queries"] for s in scores}
+    samples = {s.get("sample_sha256") for s in scores}
     labels = {n: label for n, label, _ in engines_of("text_search")}
     notes = {cls: [] for cls in SCORED_CLASSES}
     for dataset, (name, check) in checks.items():
         if judged - {check["sample_queries"]}:
             raise PayloadError(
                 f"{name} is of a sample of {check['sample_queries']} questions, the scores of the verdict are of {sorted(judged, key=str)}"
+            )
+        if samples - {check["sample_sha256"]}:
+            raise PayloadError(
+                f"{name} is of the sample {check['sample_sha256']}, the scores of the verdict are of {sorted(samples, key=str)}"
             )
         figures = "; ".join(
             f"{column} {check[key]['sample']:.3f} on the sample and {check[key]['all']:.3f} on all of them"
@@ -483,7 +503,8 @@ def kit_tables(lane, verdict, source):
         check_outcome(lane, cid, cell.get("outcome", "answered"))
     versions = verdict.get("engine_versions", {})
     order = engines_of(lane)
-    columns = [name for key in METRICS for name in column_names(key)] + list(RELEVANCE_COLUMNS.values())
+    columns = [name for key in METRICS for name in column_names(key)]
+    columns += [name for key in RELEVANCE_COLUMNS for name in relevance_columns(key)]
     per_slug = {}
     for slug, workload in workload_order(lane, registered):
         cells = [(cid, c) for cid, c in registered.items() if c["workload"] == workload and slug_of(lane, c) == slug]
@@ -505,8 +526,11 @@ def kit_tables(lane, verdict, source):
                     stats = {} if word else figure_stats(lane, cid, cell)
                     if lane == "text_search" and not word:
                         cls = text_search_cells.split_workload(c["workload"])[0]
-                        if cls not in SCORED_CLASSES and row_label != shown:  # the all-versions table mixes the classes
-                            stats.update({column: {"text": "not scored"} for column in RELEVANCE_COLUMNS.values()})
+                        scored_cell = cls in SCORED_CLASSES and client_runner.split(c["workload"])[1] == 1
+                        if not scored_cell and row_label != shown:  # the all-versions table mixes the classes
+                            stats.update(
+                                {col: {"text": "not scored"} for k in RELEVANCE_COLUMNS for col in relevance_columns(k)}
+                            )
                     e = entry(label, name, deployment, cid, versions, group, stats, row_label=row_label)
                     e["runs"] = runs_stat(cell)
                     return e, word

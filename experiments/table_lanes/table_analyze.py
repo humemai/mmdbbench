@@ -111,11 +111,15 @@ RELEVANCE = (
 
 
 def relevance_figures(rows):
-    """{score: {median, min, max}} over the counted runs that carry the scores, and `judged_queries`, the number of questions scored; {} for a cell that has none."""
+    """{score: {median, min, max}} over the counted runs that carry the scores, `judged_queries`, the number of questions scored, and `sample_sha256`, the
+    identity of the scored sample; {} for a cell that has none. Runs of one cell on two samples are refused."""
     scored = [r for r in rows if all(r.get(k) is not None for k in RELEVANCE)]
     if not scored:
         return {}
-    out = {"judged_queries": scored[0].get("judged_queries")}
+    samples = {r.get("scored_sample_sha256") for r in scored}
+    if len(samples) > 1:
+        raise ValueError(f"the runs of one cell scored different samples: {sorted(samples, key=str)}")
+    out = {"judged_queries": scored[0].get("judged_queries"), "sample_sha256": samples.pop()}
     for k in RELEVANCE:
         values = [r[k] for r in scored]
         out[k] = {"median": statistics.median(values), "min": min(values), "max": max(values)}

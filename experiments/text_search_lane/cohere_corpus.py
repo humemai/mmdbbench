@@ -14,6 +14,11 @@ import os
 import sys
 import urllib.request
 
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)  # `python -I` leaves the script folders out
+from net_retry import retried  # noqa: E402
+
 REPO = "CohereLabs/wikipedia-2023-11-embed-multilingual-v3"
 SHARDS = 10
 ROWS = 1_000_000
@@ -33,14 +38,24 @@ def main(out):
     raw = os.path.join(out, "raw")
     os.makedirs(raw, exist_ok=True)
     os.makedirs(os.path.join(out, "cohere"), exist_ok=True)
-    with urllib.request.urlopen(f"https://huggingface.co/api/datasets/{REPO}/tree/main/en?limit=1000") as r:
-        oids = {x["path"].split("/")[-1]: x["lfs"]["oid"] for x in json.load(r) if "lfs" in x}
+    tree = f"https://huggingface.co/api/datasets/{REPO}/tree/main/en?limit=1000"
+
+    def listing():
+        with urllib.request.urlopen(tree, timeout=120) as r:
+            return json.load(r)
+
+    oids = {x["path"].split("/")[-1]: x["lfs"]["oid"] for x in retried(listing, tree) if "lfs" in x}
     names = [f"{i:04d}.parquet" for i in range(SHARDS)]
     for n in names:
         p = os.path.join(raw, n)
         if not (os.path.exists(p) and sha256_of(p) == oids[n]):
-            urllib.request.urlretrieve(f"https://huggingface.co/datasets/{REPO}/resolve/main/en/{n}", p + ".part")
-            os.replace(p + ".part", p)
+            url = f"https://huggingface.co/datasets/{REPO}/resolve/main/en/{n}"
+            try:
+                retried(lambda url=url, p=p: urllib.request.urlretrieve(url, p + ".part"), url)
+                os.replace(p + ".part", p)
+            finally:
+                if os.path.exists(p + ".part"):
+                    os.remove(p + ".part")
         got = sha256_of(p)
         if got != oids[n]:
             raise SystemExit(f"{n}: sha256 {got}, the Hub lists {oids[n]}")

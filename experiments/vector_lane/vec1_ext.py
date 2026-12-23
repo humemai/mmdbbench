@@ -15,6 +15,8 @@ import tempfile
 import urllib.request
 import zipfile
 
+from net_retry import retried
+
 RELEASE = "3540100"  # the release's file name: SQLite 3.54.1
 SQLITE_VERSION = "3.54.1"
 APSW_VERSION = "3.54.1.0"  # apsw bundles the SQLite library of this release
@@ -36,8 +38,11 @@ def flags():
 
 
 def _fetch(url, sha256):
-    with urllib.request.urlopen(url, timeout=120) as r:  # nosec B310  a fixed https URL, checked against its SHA-256 below
-        data = r.read()
+    def once():
+        with urllib.request.urlopen(url, timeout=120) as r:  # nosec B310  a fixed https URL, checked against its SHA-256 below
+            return r.read()
+
+    data = retried(once, url)
     got = hashlib.sha256(data).hexdigest()
     if got != sha256:
         raise RuntimeError(f"{url} has SHA-256 {got}, the pin says {sha256}")

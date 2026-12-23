@@ -246,6 +246,7 @@ SHARED = [
     "experiments/bounded_class.py",
     "experiments/adapter_ci.py",
     "experiments/arcadedb_build.py",
+    "experiments/net_retry.py",
     ".github/workflows/adapter-smoke.yml",
 ]
 

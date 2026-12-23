@@ -1,6 +1,6 @@
 # Vector index under kill -9 and under concurrent writers (humemai/mmdbbench#107)
 
-Two correctness studies on the ArcadeDB engine API (JDK 21 and 25): does a reopened database equal the committed set after `kill -9` at controlled points, and do concurrent writers and readers see exactly what they should while the vector index rebuilds. The questions, the rules and the judge are written here and in `score.py` before any run of the registered study. This page was published on 2026-12-07 and no registered run exists yet.
+Two correctness studies on the ArcadeDB engine API (JDK 21 and 25): does a reopened database equal the committed set after `kill -9` at controlled points, and do concurrent writers and readers see exactly what they should while the vector index rebuilds. The questions, the rules and the judge are written here and in `score.py` before any run of the registered study. This page was published on 2026-12-07. Counted runs so far: study A on 2026-12-12 and study B on 2026-12-16 on the mini (both PASS, study B by the rule before A8), and both on the laptop on 2026-12-17 and again on 2026-12-18 (each time A PASS and B FAIL, by the rule before A8); the figures are in [#107](https://github.com/humemai/mmdbbench/issues/107).
 
 ## Status
 
@@ -9,7 +9,7 @@ Two correctness studies on the ArcadeDB engine API (JDK 21 and 25): does a reope
 | rules | registered here (sections 3 and 4 and the amendments below); a rule change after a run is a new study |
 | harness | `src/*.java`, `prep.sh`, `run_all.sh`, `run_ab.sh`, `score.py`; the version of 2026-11-07 compiled and ran a dry run on 26.11.1 on 2026-11-11; the null-row counter and the matched-control changes of 2026-11-27 (A3, A5, A6) are compiled for the first time by the smoke, see "Smoke" |
 | smoke | a rehearsal on 26.11.1 (the engine jars the harness was written against), never a result |
-| registered run | pin declared: 26.12.1 (A1, jar sha256 and build in `env.sh`); runs untimed on the laptop through the Tower queue (A7), then `OUT=a`, `OUT=b`, `OUT=summary` |
+| registered run | pin declared: 26.12.1 (A1, jar sha256 and build in `env.sh`); runs untimed on the laptop through the Tower queue (A7; the study B run under A8 is on the mini, A9), then `OUT=a`, `OUT=b`, `OUT=summary` |
 
 ## Running it
 

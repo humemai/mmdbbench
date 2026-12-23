@@ -442,6 +442,34 @@ def test_the_vector_lane_joins_with_its_own_cells_peaks_and_copy(tmp_path):
     assert mp.default_pass_id([a, v]) == 'mixed-[["table","t"],["vector","t"]]'
 
 
+def test_the_vector_lane_takes_its_walls_from_the_calibration_runs(tmp_path):
+    """#794: the vector rows carry no wall time, so the queue counted every vector cell as one unit and the estimate left the lane out."""
+    v = make_vector_lane(tmp_path)
+    queue, _ = mp.merge([v], cfg())
+    assert set(queue["durations"].values()) == {core.FALLBACK_WALL_S}
+    assert "NOT AN ESTIMATE" in "\n".join(mp.balance_report(queue))
+
+    def run(exec_id, cell, start, end, outcome=None):
+        return {"exec_id": exec_id, "job": exec_id, "cell": cell, "start": start, "end": end, "outcome": outcome}
+
+    log = [
+        run("a", "sqlite_vec1/sift1m", 0.0, 50.0),  # at the first limit, then again at the cap
+        run("b", "sqlite_vec1/sift1m", 100.0, 220.0),
+        run("c", "humemdb/sift1m", 0.0, 400.0, "did not finish"),  # stopped at the run cap: no row, a real time
+        run("d", "humemdb/sift1m", 500.0, 501.0),  # a failed run: its row has the outcome `error`
+    ]
+    rows = [{"exec_id": "a", "outcome": "reached"}, {"exec_id": "b", "outcome": "reached"}]
+    rows.append({"exec_id": "d", "outcome": "error", "error": "boom"})
+    out = tmp_path / "vout"
+    (out / "queue_CALIBRATION.jsonl").write_text("".join(json.dumps(r) + "\n" for r in log))
+    (out / "rows_CALIBRATION.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    queue, _ = mp.merge([v], cfg())
+    walls = {mp.split_key(k)[1]: w for k, w in queue["durations"].items()}
+    assert walls == {"sqlite_vec1/sift1m": 120.0, "sqlite_vec1/sift1m@aa": 120.0, "humemdb/sift1m": 400.0}
+    text = "\n".join(mp.balance_report(queue))
+    assert "NOT AN ESTIMATE" not in text and "0 cells have no wall time" in text
+
+
 def test_a_vector_cell_without_a_learned_peak_needs_the_lane_cap(tmp_path):
     v = make_vector_lane(tmp_path)
     items, solo = v.items({}, cfg())

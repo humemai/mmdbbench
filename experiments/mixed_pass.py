@@ -249,7 +249,7 @@ class VectorLane:
     """The vector lane in a mixed pass. It has its own harness, not the table driver's (`vector_lane`: its schedule, its cells that are `arm/dataset`, its
     child `python -m vector_lane cell`, its rows and its `verdict`), so this adapter gives the pass the same methods as `Lane`: calibration block, queue
     items, hooks and the valid runs of a restart. The lane's own code does the work (`vector_lane.__main__` and `queue_run.queue_hooks`), as in its
-    `run-plan --phase queue`; the vector lane has no solo pass, so no wall time is predicted for its cells (the queue's default, as in its own queue)."""
+    `run-plan --phase queue`. The vector lane has no solo pass, so the wall time of a cell is that of its calibration run (`calibration_walls`)."""
 
     def __init__(self, name, a, vm):
         if SEP in name or not name:
@@ -374,6 +374,20 @@ class VectorLane:
         log_path = os.path.join(self.a.out_dir, "queue_CALIBRATION.jsonl")
         return set(self.vm.cells_over_first_limit(log_path, list(small), self.a.mem_gib * 1024))
 
+    def calibration_walls(self):
+        """{cell: seconds} from start to end of the calibration run of each cell, as the queue recorded them: the vector rows carry no wall time. A run that
+        finished counts, also one without a figure (over its limit, or stopped at the run cap); a failed one does not. The later run of a cell (at the lane
+        cap, after the first limit) replaces the earlier one."""
+        out_dir = self.a.out_dir
+        rows = {r.get("exec_id"): r for r in self.vm.read_rows(os.path.join(out_dir, "rows_CALIBRATION.jsonl"))}
+        walls = {}
+        for rec in self.vm.queue_run.read_log(os.path.join(out_dir, "queue_CALIBRATION.jsonl")):
+            row = rows.get(rec.get("exec_id"))
+            answered = row is not None and not row.get("error") and row.get("outcome") not in ("error", None)
+            if answered or rec.get("outcome") in self.vm.verdict.CENSORED:
+                walls[rec["cell"]] = max(rec["end"] - rec["start"], 1e-6)
+        return walls
+
     def items(self, learned, cfg, exclude=()):
         suffix = self.vm.schedule.CONTROL_SUFFIX
         cells, out = split_excluded(self.vm.schedule.queue_cells(self.sched), set(exclude), suffix)
@@ -381,11 +395,14 @@ class VectorLane:
             needs = self.vm.block_needs(self.a, cells, learned, cfg, False)
         except SystemExit as e:  # the lane's own refusal: a cell above the whole budget stops the start
             raise sq.QueueError(str(e))
+        walls = (
+            self.calibration_walls()
+        )  # no run of a cell yet: the placeholder, which `balance` refuses, as in the other lanes
         return {
             c: dict(
                 needed=self.sched["needed"],
                 rule={k: self.sched[k] for k in ("needed_spread", "spread_limit") if k in self.sched},
-                wall=None,
+                wall=walls.get(self.vm.schedule.real_cell(c), core.FALLBACK_WALL_S),
                 cls="vector",
                 peak=needs[c],
                 full=self.a.mem_gib * 1024,

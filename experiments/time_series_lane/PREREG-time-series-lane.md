@@ -250,3 +250,9 @@ This replaces two sentences: "The transactional write path is not a second load 
 | ArcadeDB server (both builds) | one InfluxDB line protocol request |
 
 ArcadeDB commits a time series append as it is appended, never as part of an enclosing transaction (its TIMESERIES documentation, "Appends and Transactions"), so a step is not atomic there; its rows say `append_atomic: false`.
+
+## Amendment of 2026-12-23: a calibration run that ended censored is finished (Refs #794; added before any timed run of the next pass)
+
+A calibration run that ended with a censored outcome (over a limit, not finished, or out of memory at the lane cap) is a finished calibration, not a missing one, in every lane. Its saved peak is the memory it used; for a run out of memory at the cap, and for a run at the cap whose memory was not read (a served engine whose server went before its peak was read), it is the cap. `peaks_censored.json`, beside `peaks.json`, names the cell and the outcome. The cell is queued, its first timed run settles it (a `not finished` run too, as the amendment of 2026-12-22 says), and the result shows the outcome. A run that failed for another reason (a crash, a wrong answer, a setting that differs, foreign load) gives no peak, and `calibrate` stops and lists the cell, as before.
+
+Why: a cell that is always over its limit stopped the calibration of the whole pass, and leaving it out by hand showed it as `not run`.

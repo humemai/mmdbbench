@@ -16,6 +16,8 @@ import cross_model_cli  # noqa: E402
 import cross_model_data as data  # noqa: E402
 import cross_model_effort as ceff  # noqa: E402
 import cross_model_engines as ce  # noqa: E402
+import table_core as core  # noqa: E402
+import table_driver as driver  # noqa: E402
 
 
 class _Fake(ceff.EffortMixin):
@@ -186,7 +188,7 @@ def test_a_failed_open_closes_the_engine():
     assert E.closed
 
 
-def test_the_plan_queues_the_strict_check_cell(tmp_path):
+def test_the_plan_queues_the_strict_check_cell(tmp_path, monkeypatch):
     """The pass has no solo step, so a check cell the schedule left out had no run and no verdict entry (#254)."""
     work, root = tmp_path / "work", tmp_path / "data"
     work.mkdir()
@@ -195,6 +197,13 @@ def test_the_plan_queues_the_strict_check_cell(tmp_path):
     forms = {w: {"method": "m", "outcome": "answered"} for w in [*cc.READS, *cc.WRITES, cc.CHECK_OP]}
     (work / "forms_humemdb.json").write_text(json.dumps(forms))
     argv = ["plan", "--work", str(work), "--data-root", str(root), "--backends", "humemdb", "--peak-fallback-gb", "24"]
-    cross_model_cli.main(argv)
+    # `main` puts this lane family into the shared harness (`setup`): the next test file gets the table lanes' settings back
+    monkeypatch.setattr(core, "HARNESS", core.HARNESS)
+    monkeypatch.setattr(driver, "CLI", driver.CLI)
+    lanes, oltp = list(core.LANES), list(core.OLTP_LANES)
+    try:
+        cross_model_cli.main(argv)
+    finally:
+        core.use_lanes(lanes, oltp)  # `use_lanes` changes the two lists in place
     needed = json.loads((work / "schedule.json").read_text())["needed"]
     assert [c for c in needed if c.endswith("@strict") and c.startswith("humemdb/")]

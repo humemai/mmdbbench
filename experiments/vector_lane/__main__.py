@@ -494,7 +494,7 @@ def valid_figures(rows_path, log_path, mixed_pass=None):
     for r in read_rows(rows_path):
         rec = record_of(r)
         if rec is not None and r.get("mode") == "parallel" and r.get("mixed_pass") == mixed_pass:
-            if verdict.run_valid(r, rec, rec["foreign_busy_cores"])[0]:
+            if rec.get("outcome") not in verdict.CENSORED and verdict.run_valid(r, rec, rec["foreign_busy_cores"])[0]:
                 found.append((rec.get("end") or rec.get("start") or 0.0, rec["cell"], verdict.run_figure(r)))
     for x in finished_without_row(
         qlog, mixed_pass
@@ -519,8 +519,9 @@ def valid_settled(rows_path, log_path, mixed_pass=None):
     for r in read_rows(rows_path):
         rec = record_of(r)
         if rec is not None and r.get("mode") == "parallel" and r.get("mixed_pass") == mixed_pass:
-            if r.get("outcome") in sq.SETTLING_OUTCOMES and verdict.run_valid(r, rec, rec["foreign_busy_cores"])[0]:
-                out.setdefault(rec["cell"], r["outcome"])
+            outcome = verdict.run_outcome(r, rec)  # the record's: an `over cap` row at the cap may be out of memory
+            if outcome in sq.SETTLING_OUTCOMES and verdict.run_valid(r, rec, rec["foreign_busy_cores"])[0]:
+                out.setdefault(rec["cell"], outcome)
     for x in finished_without_row(queue_run.read_log(log_path), mixed_pass):
         out.setdefault(x["cell"], x["outcome"])
     return out
@@ -535,6 +536,7 @@ def valid_have(rows_path, log_path, calibration, mixed_pass=None):
         rec = record_of(r)
         if (
             rec is not None
+            and rec.get("outcome") not in verdict.CENSORED  # counted once, from its record
             and r.get("mode") == ("calibration" if calibration else "parallel")
             and r.get("mixed_pass") == mixed_pass
         ):
@@ -603,22 +605,13 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration, cap_mb=Non
     log_path = os.path.join(a.out_dir, f"queue{tag}.jsonl")
 
     argv_for = timed_argv_for(a, spec, base, calibration)
-    have = valid_have(rows_path, log_path, calibration)
+    # a calibration block holds only cells with no peak, so no earlier run of one counts: a run that filled its first limit is valid and still measured again (#794)
+    have = {} if calibration else valid_have(rows_path, log_path, calibration)
     figures = {} if calibration else valid_figures(rows_path, log_path)
 
     def save_learned_peaks(job=None, record=None):
         """A calibration run's peak is written as the run ends, not when the block ends: an interrupted calibration keeps what it measured (#878)."""
-        learned = queue_run.learn_peaks(
-            qlog=queue_run.read_log(log_path),
-            rows=read_rows(rows_path),
-            full_mb=a.mem_gib * 1024,
-            changes=read_rows(changes.path_for(rows_path)),
-        )
-        merged = dict(json.load(open(peaks_path, encoding="utf-8")) if os.path.exists(peaks_path) else {}, **learned)
-        tmp = peaks_path + ".new"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(merged, f, indent=1, sort_keys=True)
-        os.replace(tmp, peaks_path)
+        save_peaks_file(a, rows_path, log_path, peaks_path)
 
     if not calibration:
         row_provenance.require_known("start the pass", smoke=a.no_cgroup)
@@ -636,7 +629,9 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration, cap_mb=Non
         cap_s=s["run_cap_s"],
         busy_required=not calibration,
         throttle_voids=not calibration,  # a calibration run measures a memory peak: heat is recorded, never a reason
-        full_mb=None if calibration else a.mem_gib * 1024,
+        full_mb=a.mem_gib * 1024,
+        calibration=calibration,
+        change_rows=lambda: read_rows(changes.path_for(rows_path)),
         after_run=save_learned_peaks if calibration else None,
         weights=calibration_weights(cells) if calibration else None,
     )
@@ -659,22 +654,45 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration, cap_mb=Non
             indent=1,
         )
     if calibration:
-        save_learned_peaks()
-        learned = queue_run.learn_peaks(
-            qlog=queue_run.read_log(log_path),
-            rows=read_rows(rows_path),
-            full_mb=a.mem_gib * 1024,
-            changes=read_rows(changes.path_for(rows_path)),
-        )
+        learned = save_peaks_file(a, rows_path, log_path, peaks_path)
         lost = sorted(c for c in cells if c not in learned)
         print(
             f"learned peaks of {len(learned)} cells written to {peaks_path}; no peak read for {lost or 'none'} (these cells need the cap)"
         )
 
 
+def served_cell(cell):
+    """True for an arm that runs in a server container (no store copy): its memory is the client's and the container's."""
+    return engines.ENGINES[schedule.split_cell(cell)[0]].COPY_KIND is None
+
+
+def save_peaks_file(a, rows_path, log_path, peaks_path):
+    """Merge what the calibration runs on file say into peaks.json, atomically, and the censored ones into the file beside it (`sq.write_marks`). Returns the
+    peaks learned from those runs."""
+    marks = {}
+    learned = queue_run.learn_peaks(
+        qlog=queue_run.read_log(log_path),
+        rows=read_rows(rows_path),
+        full_mb=a.mem_gib * 1024,
+        changes=read_rows(changes.path_for(rows_path)),
+        served=served_cell,
+        marks=marks,
+    )
+    had = {}
+    if os.path.exists(peaks_path):
+        with open(peaks_path, encoding="utf-8") as f:
+            had = json.load(f)
+    tmp = peaks_path + ".new"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(dict(had, **learned), f, indent=1, sort_keys=True)
+    os.replace(tmp, peaks_path)
+    sq.write_marks(os.path.dirname(os.path.abspath(peaks_path)), marks)
+    return learned
+
+
 def calibration_weights(cells):
     """{cell: 2} for a served arm in a calibration block: its client scope and its server container can each reach the limit, so the queue charges the cell twice (#678, #878). An arm with a store copy is one process."""
-    return {c: 2 for c in cells if engines.ENGINES[schedule.split_cell(c)[0]].COPY_KIND is None}
+    return {c: 2 for c in cells if served_cell(c)}
 
 
 FIRST_LIMIT_GIB = 8  # the first limit of a calibration run: several fit the budget at once; a run that reaches 95 percent of it, or fails for memory, runs again at the cap (#878)
@@ -690,10 +708,14 @@ def calibrate_cells(a, s, cfg, spec, cells, peaks, peaks_path):
     if not first or first >= cap or a.no_cgroup:
         run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration=True)
         return
-    run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration=True, cap_mb=first)
-    if a.dry_run:
-        return  # nothing ran: there is no first-step result to read
-    again = cells_over_first_limit(os.path.join(a.out_dir, "queue_CALIBRATION.jsonl"), cells, cap)
+    log_path = os.path.join(a.out_dir, "queue_CALIBRATION.jsonl")
+    over = set(cells_over_first_limit(log_path, cells, cap))  # a restart: these go to the cap at once
+    step1 = [c for c in cells if c not in over]
+    if step1:
+        run_block(a, s, cfg, spec, step1, peaks, peaks_path, calibration=True, cap_mb=first)
+        if a.dry_run:
+            return  # nothing ran: there is no first-step result to read
+    again = cells_over_first_limit(log_path, cells, cap)
     peaks = json.load(open(peaks_path, encoding="utf-8")) if os.path.exists(peaks_path) else {}
     again = sorted(
         set(again) | {c for c in cells if c not in peaks}
@@ -707,12 +729,17 @@ def calibrate_cells(a, s, cfg, spec, cells, peaks, peaks_path):
 
 
 def cells_over_first_limit(log_path, cells, cap_mb):
-    """The cells with a calibration run below the cap that reached 95 percent of its limit or was killed for memory."""
+    """The cells with a calibration run below the cap that reached its limit (`queue_run.reached_limit`, over the rows beside the log)."""
+    rows_path = os.path.join(os.path.dirname(log_path), "rows_CALIBRATION.jsonl")
+    readings = queue_run.run_readings(read_rows(rows_path), read_rows(changes.path_for(rows_path)))
     return sorted(
         {
             r["cell"]
             for r in queue_run.read_log(log_path)
-            if r["cell"] in set(cells) and (r.get("need_mb") or 0) < cap_mb and queue_run.reached_limit(r)
+            if r["cell"] in set(cells)
+            and not r.get("invalid_reason")
+            and (r.get("need_mb") or 0) < cap_mb
+            and queue_run.reached_limit(r, *readings(r), cap_mb)
         }
     )
 
@@ -790,6 +817,8 @@ def cmd_verdict(a):
         if r.get("mode") != "parallel" or r.get("role", "data") != "data":
             continue
         rec = record_of(r)
+        if rec.get("outcome") in verdict.CENSORED:
+            continue  # the run is counted once, from its record, below
         cid = rec["cell"]
         ok, why = verdict.run_valid(r, rec, rec["foreign_busy_cores"])
         attempts[cid] = attempts.get(cid, 0) + 1

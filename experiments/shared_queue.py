@@ -38,6 +38,7 @@ The rules (issue #378, design decided with the owner on 2026-12-06):
 """
 
 import glob
+import json
 import math
 import os
 import random
@@ -63,7 +64,34 @@ SETTLING_OUTCOMES = (
     "did not finish",
     "out of memory",
     "over the limit",
+    "not finished",
 )  # a finished run with one of these outcomes SETTLES its cell (#878): the cell is over its limit, out of memory at its full cap, or never finishes, so no further run of it is started, in the timed pass, in a restart, in every lane (a hopeless cell would otherwise cost hours three times)
+MARKS_FILE = "peaks_censored.json"  # beside a lane's peaks.json: {cell: outcome} of the peaks that come from a censored calibration run
+
+
+def censored_peak(outcome, peak_mib, at_cap, cap_mib):
+    """The peak that a calibration run which ENDED with a censored outcome (`SETTLING_OUTCOMES`) saves, one rule for every lane (#794): it is a finished
+    calibration, never a missing one. It is the memory the run used; out of memory at the lane cap, or no reading at the cap, is the cap `cap_mib`. None: no
+    reading below the cap, so the cell is calibrated again at the cap."""
+    if outcome != "out of memory" and peak_mib is not None:
+        return peak_mib
+    return float(cap_mib) if at_cap else None
+
+
+def write_marks(folder, marks):
+    """Merge `marks` {cell: censored outcome, or None for a cell whose run answered} into `MARKS_FILE` of `folder`, atomically. No file when nothing is censored."""
+    path = os.path.join(folder, MARKS_FILE)
+    had = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            had = json.load(f)
+    now = {c: o for c, o in dict(had, **marks).items() if o}
+    if now != had:
+        with open(path + ".new", "w", encoding="utf-8") as f:
+            json.dump(now, f, indent=1, sort_keys=True)
+        os.replace(path + ".new", path)
+
+
 OVER_CAP_PREFIX = "over memory cap"  # a reason that starts so (a first calibration run that hit its smaller cap, #676) ends the cell in this block at once: the driver runs it again at the lane cap
 FOREIGN_MAX_CORES = 0.5  # the one threshold of foreign load for every lane (#878): a run is invalid when the mean busy load outside the pass's own cpus, over its timed part, is above this many cores. 0.5 is the figure the table-driver lanes registered (PREREG-pass-1.md section 10); the vector lane had 1.0, measured over the whole run with setup and load in it, and now reads the timed part like the others
 MEMORY_END_PREFIX = "ended for memory below the full cap"  # a reason that starts so (a timed run that hit its learned limit, which was a guess from one calibration run, #878): the cell is queued again at its full cap, for every engine alike, and the run counts toward nothing

@@ -106,7 +106,7 @@ def test_close_removes_the_container_even_when_the_connection_close_fails_or_ope
 def test_remove_stops_then_removes():
     fake = FakeDocker([])
     containers.remove("vector_lane-abc", run=fake)
-    assert [c[1] for c in fake.calls] == ["inspect", "stop", "rm"] and fake.calls[2][-3:] == [
+    assert [c[1] for c in fake.calls] == ["inspect", "stop", "inspect", "rm"] and fake.calls[3][-3:] == [
         "-f",
         "-v",
         "vector_lane-abc",

@@ -191,7 +191,8 @@ def test_learned_peak_is_the_cgroup_peak_plus_the_container_peak_highest_over_va
         {"job": "c3", "outcome": "reached"},
         {"job": "c4", "outcome": "reached"},
     ]
-    assert queue_run.learn_peaks(log, rows) == {"a/x": 2700.0}
+    # a run stopped at the run cap is finished (#794)
+    assert queue_run.learn_peaks(log, rows) == {"a/x": 2700.0, "b/y": 300.0}
 
 
 def test_a_served_engines_container_gets_the_runs_limit_never_above_the_cap():

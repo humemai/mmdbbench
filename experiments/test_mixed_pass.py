@@ -862,3 +862,109 @@ def test_calibration_skips_an_excluded_table_cell_above_the_budget_and_retries_i
     assert seen == []
     a.calibrate(cfg(), print, exclude={gone})  # fits: the excluded cell is retried
     assert gone in seen[0]
+
+
+def test_balance_estimates_the_hours_of_the_part_from_the_calibration_walls():
+    """The kit's limit is 48 h of timed wall time (#794): the sum of runs x wall over the cells that have one, divided by the workers."""
+    queue = _balance_queue()
+    cells = sorted(queue["needed"])
+    queue["needed"] = dict.fromkeys(cells, 3)
+    queue["durations"] = dict.fromkeys(cells[:3], 1200.0)
+    text = "\n".join(mp.balance_report(queue))
+    assert "estimate: 3.0 worker-hours at the queued runs, about 1.5 h on 2 workers" in text
+    assert "1 cells have no wall time" in text
+
+
+def test_balance_reads_the_measured_walls_in_the_kit_order_plan_calibrate_plan_balance(tmp_path, monkeypatch, capsys):
+    """#794: the first `plan` of a new work folder has no run of any cell, so every wall is the placeholder; the lane's `plan` after `calibrate` reads the calibration rows."""
+    import argparse
+
+    import table_cli
+
+    def cell(q):
+        return {
+            "backend": "duckdb",
+            "lane": "table_olap",
+            "scale": "tpch_small",
+            "workload": q,
+            "query": q,
+            "durability_class": "-",
+        }
+
+    cs = [cell(f"q{i:02d}") for i in range(6)]
+    monkeypatch.setattr(table_cli, "study_cells", lambda a: [(c, {"form": True}) for c in cs])
+    work = tmp_path / "table"
+    (work / "store" / "duckdb").mkdir(parents=True)
+    ctx = {
+        "work": str(work),
+        "data_root": str(tmp_path),
+        "mem_gb": 1,
+        "solo_cpus": "0-11",
+        "claim_cpus": "0-11",
+        "nice": None,
+        "run_name": "t",
+        "queue": {},
+        "no_cgroup": True,
+    }
+
+    def plan():
+        table_cli.cmd_plan(argparse.Namespace(work=str(work), allow_problems=True, peak_fallback_gb=24))
+        return mp.Lane("table", ctx, json.load(open(work / "schedule.json")), cs)
+
+    def balance(lane):
+        queue, solo = mp.merge([lane], cfg(), {"table": lane.read_peaks()})
+        mp.write_queue(str(tmp_path / "mixed"), queue, cfg(), solo, [lane])
+        rc = mp.main(["balance", "--work", str(tmp_path / "mixed")])
+        return rc, capsys.readouterr().out
+
+    lane = plan()
+    _fake_children(monkeypatch, _FakeClock(), {c["query"]: 100.0 * (i + 1) for i, c in enumerate(cs)}, row_walls=True)
+    monkeypatch.setattr(driver, "run_peak_mib", lambda row: 1000.0)
+    mp.calibrate_all([lane], cfg(), log=lambda *_: None)
+    rc, text = balance(lane)  # without the second plan: every wall is still the placeholder
+    assert rc == 1 and "NOT AN ESTIMATE: 7 cells have the placeholder wall of 3600 s" in text
+    rc, text = balance(plan())
+    assert rc == 0 and "NOT AN ESTIMATE" not in text
+    walls = json.load(open(tmp_path / "mixed" / "queue_mixed.json"))["durations"]
+    assert len(walls) == 7 and all(90 < w < 700 for w in walls.values())
+
+
+def test_the_estimate_names_the_lane_whose_cells_it_does_not_count():
+    queue = _balance_queue()
+    cells = sorted(queue["needed"])
+    queue["durations"] = dict.fromkeys(cells[:2], 1200.0)
+    assert "2 cells have no wall time and are not counted (b 2)" in "\n".join(mp.balance_report(queue))
+
+
+def test_a_calibration_run_stopped_over_its_limit_keeps_its_time_and_is_never_the_aa_control():
+    """#794: an over-cap row has no `wall_s`; planned as 1 s it was the cheapest cell of its lane and became the A/A control, which has no figure."""
+    ids = [f"duckdb/table_olap/tpch_small/q{i}@-" for i in range(3)]
+
+    def row(i, outcome, **time):
+        cell = {"backend": "duckdb", "lane": "table_olap", "scale": "tpch_small", "workload": f"q{i}"}
+        return dict(cell, durability_class="-", mode="calibration", valid=True, outcome=outcome, **time)
+
+    stats = core.calibration_stats(
+        [
+            row(0, "over cap", t0=1000.0, t1=1300.0),
+            row(1, "cannot express", wall_s=2.0),
+            row(2, "answered", wall_s=40.0),
+        ]
+    )
+    assert [stats[i]["wall"] for i in ids] == [300.0, 2.0, 40.0]
+    sched = core.build_schedule(core.plan_stats([], ids, 24, stats))
+    assert sched["aa"]["cell"] == ids[2]
+    assert core.calibration_stats([row(0, "over cap")])[ids[0]]["wall"] == core.FALLBACK_WALL_S
+
+
+def test_calibrate_of_a_part_runs_only_the_cells_of_that_part(tmp_path, monkeypatch):
+    a, cs = make_cap_lane(tmp_path, "table", "sqlite", "a", 6)
+    eight = {core.cell_id(c) for c in cs[:2]}
+    monkeypatch.setattr(core, "is_client_cell", lambda cid: cid in eight)
+    _fake_children(monkeypatch, _FakeClock(), {c["query"]: 0.5 for c in cs})
+    monkeypatch.setattr(driver, "run_peak_mib", lambda row: 1000.0)
+    capped = {c for c, v in a.schedule["peak_source"].items() if v == "cap" and not c.endswith(core.AA_SUFFIX)}
+    mp.calibrate_all([a], cfg(), log=lambda *_: None, part="one")
+    assert set(a.read_peaks()) == capped - eight
+    mp.calibrate_all([a], cfg(), log=lambda *_: None, part="clients")
+    assert set(a.read_peaks()) == capped

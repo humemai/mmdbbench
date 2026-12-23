@@ -1130,9 +1130,26 @@ def is_client_cell(cid):
 
 def aa_cell(cells, queued):
     """The cell whose copy is the A/A control: the queued cell with the shortest wall time, ties by id (a cheap cell, so five more runs cost little). A one-client cell
-    when there is one: the A/A copy belongs to the part of a mixed pass that holds the one-client cells (#898)."""
+    when there is one: the A/A copy belongs to the part of a mixed pass that holds the one-client cells (#898). A cell whose calibration runs did not answer has no
+    figure to compare, so it is the control only when no other cell is left (#794)."""
+    queued = [c for c in queued if cells[c].get("answered", True)] or queued
     pool = [c for c in queued if not is_client_cell(c)] or queued
     return min(pool, key=lambda c: (cells[c]["wall"], c)) if pool else None
+
+
+ANSWERED = (
+    "answered",
+    "rewrite",
+)  # the outcomes of a run that has a figure; any other finished outcome censors the cell (#878)
+
+
+def run_wall_s(row):
+    """The wall time of a run: the child's own, else the driver's from start to end (a run that was stopped over its limit has no `wall_s`), else None."""
+    if row.get("wall_s") is not None:
+        return row["wall_s"]
+    if row.get("t0") is not None and row.get("t1") is not None:
+        return row["t1"] - row["t0"]
+    return None
 
 
 FALLBACK_WALL_S = (
@@ -1154,10 +1171,13 @@ def calibration_stats(rows):
             v = [r.get(key) for r in rs if r.get(key) is not None]
             return statistics.median(v) if v else default
 
-        wall = max(med("wall_s", 1.0), 1e-6)
+        walls = [w for w in map(run_wall_s, rs) if w is not None]
+        wall = max(statistics.median(walls), 1e-6) if walls else FALLBACK_WALL_S
         io = med("io_blocks") * 512 / 1048576 + med("server_io_read_mib") + med("server_io_write_mib")
         cpu = med("cpu_s") + med("server_cpu_s")
         out[cid] = {"wall": wall, "cores": cpu / wall, "io_rate": io / wall, "heat": cpu}
+        if not any(r.get("outcome", "answered") in ANSWERED for r in rs):
+            out[cid]["answered"] = False
     return out
 
 
@@ -1187,6 +1207,7 @@ def with_cap_peaks(stats, cell_ids, peak_mb, calibration=None):
                 "heat": cal["heat"] if cal else 0.0,
                 "wall": cal["wall"] if cal else FALLBACK_WALL_S,
                 "peak_source": "cap",
+                **({"answered": False} if cal and not cal.get("answered", True) else {}),
             }
         )
     return out
@@ -1235,10 +1256,14 @@ def build_schedule(
     time under the id of its copy (`aa`), permuted with the others. There are no anchors and no solo reference."""
     classes = assign_classes(stats)
     cells = [{"id": s["id"], "class": classes[s["id"]], "wall": s["wall"]} for s in stats]
+    unanswered = {s["id"] for s in stats if not s.get("answered", True)}  # never the A/A control (aa_cell)
     peaks = {s["id"]: round(s.get("rss") or 0.0, 1) for s in stats}
     solo_only = {c: "no measured solo peak" for c in sorted(peaks) if peaks[c] <= 0}
     queued = [c["id"] for c in cells if c["id"] not in solo_only]
-    cell_info = {c["id"]: {"class": c["class"], "wall": c["wall"]} for c in cells}
+    cell_info = {
+        c["id"]: {"class": c["class"], "wall": c["wall"], **({"answered": False} if c["id"] in unanswered else {})}
+        for c in cells
+    }
     source = {x["id"]: x.get("peak_source", "solo") for x in stats}
     need = {c: needed for c in queued}  # the first runs; `needed_spread` and `spread_limit` ride in the schedule
     aa = aa_cell(cell_info, queued)

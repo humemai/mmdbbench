@@ -11,6 +11,7 @@
 #   <lane>-data     table document kv lifecycle ts text graph cross_model (label `cross_model-data`; its data root is made first by the kit cross-model-small-data-20261222): the lane's own inputs, check, load, qualify (its run_ab.sh) for the engines of the roster that run in the driver environment
 #   native-data     load and qualify of the embedded native ArcadeDB arms in the native environment (table document ts text graph cross_model; kv's arm `arcadedb` through the kv wrapper)
 #   vector-plan     the vector lane's schedule.json and a check that its data files are there
+#   sample-check    after text-data, once, untimed: SQLite scores the T02 sample and every judged question side by side; the results page needs the file (#857)
 #   mixed-calibrate each lane's `plan` (peak fallback, first calibration cap), then `mixed_pass.py calibrate`: the cells without a peak, once each, never as data
 #   mixed-plan      the merged queue, written, nothing timed
 #   mixed-balance   prints the balance of that queue (the operator reads it)
@@ -98,6 +99,10 @@ lane_def() {
         ARGS="--data-root $GL_DATA --work $GL_WORK $m --profile $PROFILE --backends $GL_BACKENDS $(STUDYQ)" ;;
     *) echo "no lane '$1'" >&2; return 2 ;;
     esac
+}
+# the timed pass runs only the queues `mixed-balance` passed: it wrote their hashes, and `mixed-plan` after it changes them
+balance_passed() {
+    sha256sum --quiet -c "$WORK_ROOT/queue/balance.passed" > /dev/null 2>&1 || { echo "mixed-balance did not pass these queues: run mixed-plan and mixed-balance first"; return 1; }
 }
 lane_specs() { # LANE_ARGS: --lane <spec> for every lane of the pass
     LANE_ARGS=()
@@ -231,7 +236,11 @@ run() {
         for l in $LANES; do [ "$l" = vector ] && continue; lane_plan "$l" || return $?; done
         for l in $LANES; do [ "$l" = vector ] && continue; lane_def "$l"; pairs+=("$l=$WORKF"); done
         [ -e "$VEC_DIR/schedule.json" ] && vec=(--vector "$VEC_DIR/schedule.json")
-        for l in table document kv; do [ -e "$WORK_ROOT/old/$l-rows.jsonl" ] && oldargs+=(--old "$l=$WORK_ROOT/old/$l-rows.jsonl"); done
+        # the stopped run's rows, read only, for the hours of the estimate: outside WORK_ROOT, never data
+        for l in table document kv; do
+            [ -e "$OLD_ROWS_ROOT/$l/work/rows.jsonl" ] || { echo "no old rows $OLD_ROWS_ROOT/$l/work/rows.jsonl: the dry run would give no hours"; return 4; }
+            oldargs+=(--old "$l=$OLD_ROWS_ROOT/$l/work/rows.jsonl")
+        done
         uv run --no-project --with numpy python -I "$HERE/dry_run.py" "$(EXP)" "$R/cells.tsv" "$(IFS=,; echo "${pairs[*]}")" "${oldargs[@]}" "${vec[@]}"
         ;;
     table-data | document-data | kv-data | lifecycle-data | ts-data | text-data | graph-data | cross_model-data)
@@ -296,6 +305,11 @@ run() {
         (export LL_DATA LL_WORK LL_RUN="$RUN" LL_PROFILE="$PROFILE" LL_MEM_GB="$MEM_GB_UNTIMED" LL_BACKENDS=arcadedb_embedded_native LL_REAL=arcadedb_embedded_native
          unset QUEUE_CALIBRATION_FIRST_GB; for ph in inputs check; do OUT="$ph" bash "$(EXP)/lifecycle_lane/run_ab.sh" || exit 1; done)
         ;;
+    sample-check)
+        pinned_harness || return $?
+        env TX_DATA="$TX_DATA" TX_WORK="$TX_WORK" TX_RUN="$RUN" TX_PROFILE="$PROFILE" TX_MEM_GB="$MEM_GB_TEXT" OUT=sample-check bash "$(EXP)/text_search_lane/run_ab.sh" || return 1
+        cp "$TX_WORK"/sample_check_*.json "$R"/ || return 1 # the results page reads this file
+        ;;
     vector-plan)
         pinned_harness || return $?
         [ -e "$MMDB_DATA/manifest.json" ] || { echo "no vector data $MMDB_DATA"; return 4; }
@@ -313,16 +327,23 @@ run() {
         [ -e "$VEC_DIR/schedule.json" ] || { echo "no vector schedule: run OUT=vector-plan first"; return 4; }
         case "$OUT" in
         mixed-calibrate) for l in $LANES; do [ "$l" = vector ] || lane_plan "$l" || return $?; done
-            "${MX[@]}" calibrate "${P[@]}" "${LANE_ARGS[@]}" || return $? ;; # every cell, the 8-client ones too: one calibration run per cell
+            # one calibration run per cell, on the workers it is timed on: the one-client cells first, then the 8-client cells on their bigger workers
+            "${MX[@]}" calibrate "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?
+            "${MX[@]}" calibrate "${C[@]}" "${LANE_ARGS[@]}" || return $?
+            # plan again: each schedule now holds the walls the calibration measured, not the placeholder of the first plan; the queue order and the estimate read them
+            for l in $LANES; do [ "$l" = vector ] || lane_plan "$l" || return $?; done ;;
         mixed-plan) "${MX[@]}" plan "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?; cp "$WORK_ROOT/queue/queue_mixed.json" "$WORK_ROOT/queue/queue_mixed.balanced.json"
             "${MX[@]}" plan "${C[@]}" "${LANE_ARGS[@]}" || return $?; cp "$WORK_ROOT/queue/queue_mixed_clients.json" "$WORK_ROOT/queue/queue_mixed_clients.balanced.json" ;;
-        mixed-balance) "${MX[@]}" balance --work "$WORK_ROOT/queue" --part one || return $?; "${MX[@]}" balance --work "$WORK_ROOT/queue" --part clients || return $? ;;
+        mixed-balance) local rc=0 Q="$WORK_ROOT/queue"; rm -f "$Q/balance.passed"; "${MX[@]}" balance --work "$WORK_ROOT/queue" --part one || rc=$?; "${MX[@]}" balance --work "$WORK_ROOT/queue" --part clients || rc=$?; [ "$rc" = 0 ] || return "$rc" # both parts are printed
+            sha256sum "$Q/queue_mixed.balanced.json" "$Q/queue_mixed_clients.balanced.json" > "$Q/balance.passed" || return 1 ;; # the queues that may run
         mixed-par)
+            balance_passed || return 4
             [ -e "$WORK_ROOT/queue/queue_mixed.balanced.json" ] || { echo "no checked queue: run mixed-calibrate, mixed-plan and mixed-balance first"; return 4; }
             "${MX[@]}" plan "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?
             cmp -s "$WORK_ROOT/queue/queue_mixed.json" "$WORK_ROOT/queue/queue_mixed.balanced.json" || { echo "the queue differs from the one mixed-balance reported on"; return 4; }
             "${MX[@]}" parallel "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?; "${MX[@]}" analyze "${P[@]}" "${LANE_ARGS[@]}" || return $? ;;
         mixed-par-clients)
+            balance_passed || return 4
             [ -e "$WORK_ROOT/queue/queue_mixed_clients.balanced.json" ] || { echo "no checked queue: run mixed-calibrate, mixed-plan and mixed-balance first"; return 4; }
             "${MX[@]}" plan "${C[@]}" "${LANE_ARGS[@]}" || return $?
             cmp -s "$WORK_ROOT/queue/queue_mixed_clients.json" "$WORK_ROOT/queue/queue_mixed_clients.balanced.json" || { echo "the queue differs from the one mixed-balance reported on"; return 4; }

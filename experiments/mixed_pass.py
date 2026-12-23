@@ -633,6 +633,13 @@ def summary(queue, solo_only):
     return lines
 
 
+def placeholder_walls(queue):
+    """The queued cells whose wall time is the one a lane's `plan` gives a cell it has no run of (`core.FALLBACK_WALL_S`)."""
+    return sorted(
+        c for c, w in (queue.get("durations") or {}).items() if c in queue["needed"] and w == core.FALLBACK_WALL_S
+    )
+
+
 def balance_report(queue, top=3):
     """The shuffle's balance from a built queue (`queue_mixed.json`), as lines; no threshold is applied. The overlaps are simulated again as the score does
     (`shared_queue.overlap_events`: the predicted solo wall time of a cell, one unit when it has none; time is in those units). Per modality M and other
@@ -655,6 +662,21 @@ def balance_report(queue, top=3):
         f"the queue file records score {queue['score']:g}"
         + ("" if abs(score - queue["score"]) <= 1e-6 * max(1.0, abs(score)) else " (they differ)")
     ]
+    needed, timed = queue["needed"], [c for c in cells if c in durations]
+    hours = sum(needed[c] * durations[c] for c in timed) / 3600
+    untimed = [(mods or {}).get(c, "?") for c in cells if c not in durations]
+    left_out = ", ".join(f"{m} {untimed.count(m)}" for m in sorted(set(untimed)))
+    lines.append(
+        f"  estimate: {hours:.1f} worker-hours at the queued runs, about {hours / queue['n_workers']:.1f} h on {queue['n_workers']} workers "
+        f"(a cell that spreads adds 2 runs); {len(untimed)} cells have no wall time and are not counted"
+        + (f" ({left_out})" if untimed else "")
+    )
+    unmeasured = placeholder_walls(queue)
+    if unmeasured:
+        lines.append(
+            f"  NOT AN ESTIMATE: {len(unmeasured)} cells have the placeholder wall of {core.FALLBACK_WALL_S:.0f} s, not a measured one "
+            f"(plan each lane again after calibrate): {', '.join(unmeasured[:5])}"
+        )
     names = sorted(set(mods.values()))
     for m in names:
         mine = [c for c in cells if mods[c] == m]
@@ -711,12 +733,15 @@ def lane_exclusions(lane, keys):
     return {split_key(k)[1] for k in keys if split_key(k)[0] == lane.name}
 
 
-def calibrate_together(lanes, cfg, log=print, exclude=None):
+def calibrate_together(lanes, cfg, log=print, exclude=None, part=None):
     """The calibration of every lane in ONE queue over the one memory budget, the largest limits first (#878): a lane no longer calibrates alone while the others wait. Step 1 runs every cell that
     needs a peak at its first limit (the lane's smaller one, else its cap); step 2 runs again, at the cap, the cells that reached the first limit or failed at it. Each run's peak is written as the run ends
     (the lane's hooks), so an interrupted calibration keeps what it measured. Returns {lane: peaks}."""
     exclude = exclude or {}
-    plans = {ln.name: ln.calibration_plan(cfg, exclude.get(ln.name, ())) for ln in lanes}
+    plans = {
+        ln.name: {c: p for c, p in ln.calibration_plan(cfg, exclude.get(ln.name, ())).items() if in_part(c, part)}
+        for ln in lanes
+    }  # a part's cells run on that part's workers, the ones they are timed on
     by_name = {ln.name: ln for ln in lanes}
     if not any(plans.values()):
         log("calibration: every cell has a peak, nothing to calibrate")
@@ -792,7 +817,7 @@ def calibrate_together(lanes, cfg, log=print, exclude=None):
     return {ln.name: ln.read_peaks() for ln in lanes}
 
 
-def calibrate_all(lanes, cfg, log=print, allow_missing=(), work=None):
+def calibrate_all(lanes, cfg, log=print, allow_missing=(), work=None, part=None):
     """The calibration block of `mixed_pass` alone: each lane's cells without a learned peak run once, their peaks are written, no timed run starts.
     Returns {lane: peaks}. `parallel` afterwards finds every peak and calibrates nothing. A cell the pass needs that still has no peak (a failed
     calibration run) is a QueueError listing them, since `parallel` would calibrate it and queue it, a queue other than the one `plan` showed; the
@@ -801,9 +826,11 @@ def calibrate_all(lanes, cfg, log=print, allow_missing=(), work=None):
     they still have no peak), and `plan` and `parallel` leave them out of the queue."""
     check_env(lanes)
     allowed = set(allow_missing) | (read_excluded(work) if work else set())
-    out = calibrate_together(lanes, cfg, log, {ln.name: lane_exclusions(ln, allowed) for ln in lanes})
-    missing = [key(ln.name, c) for ln in lanes for c in ln.missing_peaks(out[ln.name])]
+    out = calibrate_together(lanes, cfg, log, {ln.name: lane_exclusions(ln, allowed) for ln in lanes}, part)
+    missing = [key(ln.name, c) for ln in lanes for c in ln.missing_peaks(out[ln.name]) if in_part(c, part)]
     excluded = sorted(k for k in missing if k in allowed)
+    if work:  # the other part's excluded cells stay excluded
+        excluded = sorted({*excluded, *(k for k in read_excluded(work) if not in_part(split_key(k)[1], part))})
     missing = [k for k in missing if k not in allowed]
     if missing:
         raise sq.QueueError(
@@ -828,7 +855,7 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None, part=None):
     )
     check_stores(lanes)
     excluded = read_excluded(work)
-    learned = calibrate_together(lanes, cfg, log, {ln.name: lane_exclusions(ln, excluded) for ln in lanes})
+    learned = calibrate_together(lanes, cfg, log, {ln.name: lane_exclusions(ln, excluded) for ln in lanes}, part)
     queue, solo_only = merge(lanes, cfg, learned, seed, exclude=excluded, part=part)
     queue["pass_id"] = pass_id
     path, probs = write_queue(work, queue, cfg, solo_only, lanes, part)
@@ -923,7 +950,7 @@ def main(argv=None):
     ap.add_argument(
         "--part",
         choices=PARTS,
-        help="plan, balance and parallel: only the one-client cells, or only the 8-client cells (on bigger workers, worker_sets.py); default: every cell, on one-client workers",
+        help="calibrate, plan, balance and parallel: only the one-client cells, or only the 8-client cells (on bigger workers, worker_sets.py); default: every cell, on one-client workers",
     )
     a = ap.parse_args(argv)
     if a.cmd == "deps":  # before any lane is loaded: loading needs the packages
@@ -939,8 +966,9 @@ def main(argv=None):
         path = queue_path(a.work, a.part)
         if not os.path.exists(path):
             raise SystemExit(f"no {path}: run `plan` first")
-        print("\n".join(balance_report(json.load(open(path, encoding="utf-8")))))
-        return 0
+        queue = json.load(open(path, encoding="utf-8"))
+        print("\n".join(balance_report(queue)))
+        return 1 if placeholder_walls(queue) else 0
     if not a.lane:
         raise SystemExit("--lane is required")
     try:
@@ -960,7 +988,7 @@ def main(argv=None):
         cfg = worker_sets.queue_config(a.budget_gb, a.margin_mb, cores)
         lanes = [load_lane(s) for s in a.lane]
         if a.cmd == "calibrate":
-            peaks = calibrate_all(lanes, cfg, allow_missing=a.allow_missing, work=a.work)
+            peaks = calibrate_all(lanes, cfg, allow_missing=a.allow_missing, work=a.work, part=a.part)
             print(f"calibrated: {', '.join(f'{n} {len(p)} peaks' for n, p in sorted(peaks.items()))}")
             return 0
         if a.cmd == "parallel":

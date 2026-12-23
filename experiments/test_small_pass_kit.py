@@ -246,3 +246,52 @@ def test_the_queue_labels_need_only_the_memory_shape_from_the_host():
     assert "need_shape" in body and subprocess.run(["bash", "-c", body + "need_shape"], env=env).returncode == 0
     del env["QUEUE_MARGIN_MB"]
     assert subprocess.run(["bash", "-c", body + "need_shape"], env=env, capture_output=True).returncode != 0
+
+
+def test_the_sample_check_has_a_claim_after_text_data():
+    """#857: the results page needs the comparison of the sample with all judged questions, so the kit makes it."""
+    labels = [
+        line.split("\t")[5] for line in open(os.path.join(KIT, "claims.tsv"), encoding="utf-8").read().splitlines()[1:]
+    ]
+    assert labels.index("sample-check") == labels.index("text-data") + 1
+    assert "sample-check)" in open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8").read()
+    lane = open(os.path.join(HERE, "text_search_lane", "run_ab.sh"), encoding="utf-8").read()
+    assert "sample-check) cli sample-check" in lane
+
+
+def test_the_work_folder_is_not_the_one_of_the_trials():
+    """#794: stores, calibration peaks, and the vector schedule of the trials must not be reused."""
+    assert not config()["WORK_ROOT"].rstrip("}").endswith("small-pass-20261218")
+
+
+def test_every_lane_plan_reads_the_calibration_walls_and_the_kit_plans_again_after_calibrate():
+    """#794: without it the queue order and the hours of mixed-balance come from the placeholder wall."""
+    for lane in ("table", "document", "key_value", "lifecycle", "time_series", "text_search", "cross_model", "graph"):
+        folder = {"table": "table_lanes", "document": "document_lanes", "graph": "graph_lanes"}.get(
+            lane, f"{lane}_lane"
+        )
+        with open(os.path.join(HERE, folder, f"{lane}_cli.py"), encoding="utf-8") as fh:
+            assert "calibration=core.calibration_stats(rows)" in fh.read(), lane
+    with open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8") as fh:
+        case = fh.read().split("\n        mixed-calibrate) ", 1)[1].split("\n        mixed-plan) ", 1)[0]
+    plan = 'lane_plan "$l"'
+    assert case.index(plan) < case.index('"${MX[@]}" calibrate') < case.rindex(plan)
+
+
+def test_the_old_rows_are_outside_the_work_folder_and_the_sample_check_file_is_a_result():
+    with open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8") as fh:
+        run = fh.read()
+    with open(os.path.join(KIT, "config.env"), encoding="utf-8") as fh:
+        old = [x for x in fh.read().splitlines() if x.startswith("OLD_ROWS_ROOT=")]
+    assert old and "WORK_ROOT" not in old[0] and "$WORK_ROOT/old" not in run
+    assert 'cp "$TX_WORK"/sample_check_*.json "$R"/' in run
+
+
+def test_the_timed_pass_runs_only_queues_that_mixed_balance_passed():
+    with open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8") as fh:
+        run = fh.read()
+    for label in ("mixed-par", "mixed-par-clients"):
+        assert run.split(f"\n        {label})\n", 1)[1].lstrip().startswith("balance_passed || return 4"), label
+    case = run.split("\n        mixed-balance) ", 1)[1].split("\n        mixed-par)", 1)[0]
+    assert case.index('rm -f "$Q/balance.passed"') < case.index('return "$rc"') < case.index('> "$Q/balance.passed"')
+    assert '"${MX[@]}" calibrate "${C[@]}"' in run and '"${MX[@]}" calibrate "${P[@]}" --part one' in run

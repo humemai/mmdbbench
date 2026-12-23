@@ -430,7 +430,7 @@ def scored(table, notes):
     return table
 
 
-def kit_tables(lane, verdict, source, notes=()):
+def kit_tables(lane, verdict, source):
     """({lane slug: (tables, blocks)} of one kit, missing cell ids)."""
     registered = registered_cells(lane)
     found = {cid: c for cid, c in verdict.get("cells", {}).items() if not cid.endswith(table_core.AA_SUFFIX)}
@@ -490,8 +490,7 @@ def kit_tables(lane, verdict, source, notes=()):
             lane_data["rows_of"].append((text, keys, engines))
         title = f"{_title(slug)}: {workload_label(lane, workload)}"
         table_id = f"{slug}-{workload}".replace(".", "-").lower()
-        table = table_of(table_id, title, cells[0][1]["scale"], source, main, columns)
-        lane_data["details"].append(scored(table, notes))
+        lane_data["details"].append(table_of(table_id, title, cells[0][1]["scale"], source, main, columns))
     out = {}
     scale = KITS[lane][2][0]
     for slug, data in per_slug.items():
@@ -499,8 +498,11 @@ def kit_tables(lane, verdict, source, notes=()):
         size = [
             size_table(lane, slug, data["workloads"], registered, found, verdict.get("loads", {}), versions, source)
         ]
-        title = f"{_title(slug)}: ArcadeDB, all versions"
-        arcade = [scored(table_of(f"{slug}-arcadedb", title, scale, source, data["arcade"], columns), notes)]
+        arcade = [
+            table_of(
+                f"{slug}-arcadedb", f"{_title(slug)}: ArcadeDB, all versions", scale, source, data["arcade"], columns
+            )
+        ]
         out[slug] = (
             [*overview, *size, *data["details"], *arcade],
             lane_blocks(overview, size, data["details"], arcade),
@@ -700,8 +702,11 @@ def build_payload(results, run):
         rel = f"{folder}/work/verdicts.json"
         absent = []
         verdict = read_json(results / rel, absent)
-        notes = sample_check_notes(results, absent) if lane == "text_search" else []
-        tables, lost = kit_tables(lane, verdict, rel, notes)
+        tables, lost = kit_tables(lane, verdict, rel)
+        if lane == "text_search":
+            notes = sample_check_notes(results, absent)
+            for table in tables.get("text-search", ([], []))[0]:
+                scored(table, notes)
         missing += [f"no file {p}" for p in absent] + lost
         by_slug.update(tables)
         all_versions[lane] = verdict.get("engine_versions", {})

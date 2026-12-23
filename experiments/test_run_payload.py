@@ -293,6 +293,26 @@ def test_order_ranking_groups_and_the_arcadedb_table(built):
     }
 
 
+def test_relevance_scores_and_the_sample_check_are_on_the_text_tables(built):
+    """#857: the scores of the sample are copied from the verdict, and the table says how many questions they are of."""
+    _, payload = built
+    table, rows = cells_of(payload, "text-search-t02-aligned")
+    assert rows["SQLite FTS5"]["nDCG@10"] == {"median": 0.25}
+    assert rows["SQLite FTS5"]["recall@100"] == {"median": 0.5}
+    assert table["directions"]["nDCG@10"] == table["directions"]["recall@100"] == "up"
+    (note,) = table["conditions"]
+    assert "200 of the 3,452 judged questions" in note and "0.210 on all of them" in note
+    other, _ = cells_of(payload, "text-search-t01-aligned")
+    assert "nDCG@10" not in other["columns"] and not other["conditions"]
+
+
+def test_a_pass_without_the_sample_check_is_not_complete(tmp_path):
+    root = work_root(tmp_path)
+    (root / "text/work/sample_check_sqlite.aligned.nq.json").unlink()
+    with pytest.raises(SystemExit, match="sample_check"):
+        rp.build_payload(root, run_json())
+
+
 def test_an_engine_whose_load_passed_its_limit_shows_over_cap(tmp_path):
     cells = [c for c in rp.registered_cells("document") if c.startswith("mongodb/")]
     root = work_root(tmp_path, {"document": dict.fromkeys(cells)})
@@ -371,23 +391,3 @@ def test_the_page_of_the_run_passes_the_page_model_check(tmp_path, built, monkey
 def test_run_2612_builds_to_the_same_bytes(monkeypatch):
     monkeypatch.setattr(page_build, "run_names", lambda: ["26.12"])
     assert page_build.render("26.12") == (HERE / "runs" / "26.12" / "page.json").read_text()
-
-
-def test_relevance_scores_and_the_sample_check_are_on_the_text_tables(built):
-    """#857: the scores of the sample are copied from the verdict, and the table says how many questions they are of."""
-    _, payload = built
-    table, rows = cells_of(payload, "text-search-t02-aligned")
-    assert rows["SQLite FTS5"]["nDCG@10"] == {"median": 0.25}
-    assert rows["SQLite FTS5"]["recall@100"] == {"median": 0.5}
-    assert table["directions"]["nDCG@10"] == table["directions"]["recall@100"] == "up"
-    (note,) = table["conditions"]
-    assert "200 of the 3,452 judged questions" in note and "0.210 on all of them" in note
-    other, _ = cells_of(payload, "text-search-t01-aligned")
-    assert "nDCG@10" not in other["columns"] and not other["conditions"]
-
-
-def test_a_pass_without_the_sample_check_is_not_complete(tmp_path):
-    root = work_root(tmp_path)
-    (root / "text/work/sample_check_sqlite.aligned.nq.json").unlink()
-    with pytest.raises(SystemExit, match="sample_check"):
-        rp.build_payload(root, run_json())

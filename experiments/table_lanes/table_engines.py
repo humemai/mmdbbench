@@ -108,6 +108,9 @@ def _sh(*args, check=True, **kw):
 def remove_container(*names, check=False):
     """Force-remove containers with their anonymous volumes. An engine image that declares a data directory (`VOLUME`) makes an unnamed volume at `docker run`, and
     `docker rm -f` without `-v` leaves it behind (#684). `-v` removes only a container's anonymous volumes, never a named one (a golden store, a run volume)."""
+    import table_core  # here: the harness module of a run, needed only where one is supervised
+
+    table_core.mark_server_oom(names)
     return _sh("docker", "rm", "-f", "-v", *names, check=check)
 
 

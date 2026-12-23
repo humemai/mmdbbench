@@ -167,10 +167,20 @@ OOM_KILLED = (
 )  # names of this process's containers that the kernel's out-of-memory killer hit at their `--memory` limit
 
 
+def oomed(name, run=subprocess.run):
+    """`State.OOMKilled` of the container `name`."""
+    return _docker(run, "inspect", "-f", "{{.State.OOMKilled}}", name)[1].strip() == "true"
+
+
 def note_oom(name, run=subprocess.run):
     """Read `State.OOMKilled` of a container that is about to go."""
-    if _docker(run, "inspect", "-f", "{{.State.OOMKilled}}", name)[1].strip() == "true":
+    if oomed(name, run):
         OOM_KILLED.add(name)
+        from . import limits  # here: `limits` imports this module
+
+        limits.core.publish_cap_row(
+            {"server_oom_killed": True}, ".oom"
+        )  # a supervised build removes its container itself (#952)
 
 
 def remove(name, run=subprocess.run):

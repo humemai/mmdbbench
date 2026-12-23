@@ -4,6 +4,7 @@ another reason (a crash, a wrong answer) stays missing. Fake children; no engine
 
 import json
 import os
+import signal
 import sys
 from types import SimpleNamespace
 
@@ -675,3 +676,163 @@ def test_a_restarted_vector_calibration_goes_straight_to_the_cap_for_a_cell_that
         )
     vm.calibrate_cells(lane.a, lane.sched, cfg(), lane.spec, [bad], {}, lane.peaks_path)
     assert len(queue_run.read_log(first)) == 1 and lane.read_peaks()[bad] == 300.0
+
+
+# ---------------------------------------------------------------- the untimed steps: load, check, qualify, the vector store build (#952)
+
+# how the step ends -> the name of its record. A step runs at the full cap: no repeat, only the name.
+STEP_ENDS = {
+    "stopped at the cap": "over cap",
+    "stopped at the cap, server killed for memory": "out of memory",
+    "stopped at the cap, container removed by the step, server killed for memory": "out of memory",
+    "failed, server killed for memory": "out of memory",
+    "failed, own process killed for memory": "out of memory",
+    "failed": None,  # no record: the step fails, as before
+}
+
+
+@pytest.fixture
+def steps(monkeypatch):
+    """Short limits, a `docker` that has one container `c1` (killed for memory when `server` is set), and the kernel's kill count of this process's cgroup."""
+    import subprocess
+
+    state = SimpleNamespace(server=False, kills=0)
+    monkeypatch.setattr(core, "CAP_GRACE_S", 0.1)
+    monkeypatch.setattr(core, "LOAD_CAP_S_BY_SIZE", {"small": 1})
+    monkeypatch.setattr(core, "remove_server_detached", lambda eng: None)
+
+    def run(argv, *a, **k):
+        out = "true\n" if state.server and "inspect" in argv else "false\n"
+        return subprocess.CompletedProcess(argv, 0, out, "")
+
+    monkeypatch.setattr(memory_peak.subprocess, "run", run)
+    monkeypatch.setattr(memory_peak, "oom_kill_count", lambda *a, **k: state.kills, raising=False)
+    return state
+
+
+def _body(tmp_path, steps, end):
+    """What the step's own process does before it ends as `end`. It runs in a forked child: what it finds out goes through files and its exit code."""
+    import time
+
+    def body():
+        core.publish_cap_row({"key": "load", "cname": "c1"}, ".extra")
+        if "removed by the step" in end:
+            from table_lanes import table_engines
+
+            table_engines._sh = lambda *a, **k: None
+            table_engines.remove_container("c1")
+        if end.startswith("stopped"):
+            time.sleep(60)
+        if "own process" in end:
+            (tmp_path / "killed").write_text("x")
+            os.kill(os.getpid(), signal.SIGKILL)
+        return 1
+
+    return body
+
+
+def _run_step(tmp_path, monkeypatch, steps, step, end):
+    steps.server = "server killed" in end
+    if "own process" in end:
+        monkeypatch.setattr(
+            memory_peak, "oom_kill_count", lambda *a, **k: int((tmp_path / "killed").exists()), raising=False
+        )
+    store = str(tmp_path / "store")
+    if step == "load":
+        rc = core.load_supervised(str(tmp_path), "e", store, "small", _body(tmp_path, steps, end))
+        path = core.load_over_cap_path(str(tmp_path), "e")
+    else:
+        rc = core.check_supervised(str(tmp_path), "integrity", "e", "small", _body(tmp_path, steps, end))
+        path = core.check_over_cap_path(str(tmp_path), "integrity", "e")
+    return rc, json.load(open(path)) if os.path.exists(path) else None
+
+
+@pytest.mark.parametrize("step", ["load", "check"])
+@pytest.mark.parametrize("end", list(STEP_ENDS))
+def test_an_untimed_step_that_ended_for_memory_is_out_of_memory(tmp_path, monkeypatch, steps, step, end):
+    rc, rec = _run_step(tmp_path, monkeypatch, steps, step, end)
+    want = STEP_ENDS[end]
+    if want is None:
+        assert rc != 0 and rec is None
+        return
+    assert rc == 0 and rec["outcome"] == want
+    if step == "load":  # every query of the engine shows it
+        assert core.over_cap_form(str(tmp_path), "e")["outcome"] == want
+        assert want in core.over_cap_notes(str(tmp_path))[1]
+
+
+@pytest.mark.parametrize("server", [False, True], ids=["over cap", "server killed for memory"])
+def test_a_query_of_the_check_stopped_at_its_cap(tmp_path, steps, server):
+    import time
+
+    steps.server = server
+    fpath = str(tmp_path / "forms_e.json")
+
+    def body():
+        if os.path.exists(fpath):
+            return 0
+        core.arm_query("q1", "f", SimpleNamespace(cname="c1"), cap_s=0.2)
+        time.sleep(60)
+
+    assert core.qualify_supervised(str(tmp_path), "e", fpath, body) == 0
+    want = "out of memory" if server else "over cap"
+    form = json.load(open(fpath))["q1"]
+    assert form["outcome"] == want and form["tried"] == [{"form": "f", "status": want}]
+
+
+@pytest.mark.parametrize("server", [False, True], ids=["over cap", "server killed for memory"])
+def test_a_graph_query_stopped_at_its_cap(tmp_path, monkeypatch, steps, server):
+    sys.path.insert(0, os.path.join(HERE, "graph_lanes"))
+    import graph_cli
+
+    steps.server = server
+    a = SimpleNamespace(work=str(tmp_path), backend="e", cap_s=1)
+    seen = tmp_path / "seen"
+
+    def child(a):
+        if seen.exists():
+            os._exit(0)
+        seen.write_text("x")
+        with open(os.path.join(a.work, "qualify_resources_e.json"), "w") as f:
+            json.dump({"cname": "c1"}, f)
+        with open(os.path.join(a.work, "qualify_partial_e.json"), "w") as f:
+            json.dump({"q1": [{"form": "f", "status": "over cap"}]}, f)
+        os._exit(graph_cli.QUALIFY_CAPPED)
+
+    monkeypatch.setattr(graph_cli, "_qualify_child", child)
+    monkeypatch.setattr(graph_cli, "_release_killed", lambda a: None)
+    assert graph_cli._qualify_loop(a) == 0
+    with open(tmp_path / "qualify_partial_e.json") as f:
+        assert json.load(f)["q1"][-1]["status"] == ("out of memory" if server else "over cap")
+
+
+@pytest.mark.parametrize("server", [False, True], ids=["over cap", "server killed for memory"])
+def test_a_vector_store_build_stopped_at_the_cap(tmp_path, monkeypatch, steps, server):
+    import time
+
+    from vector_lane import containers, limits
+
+    def docker(run, *args):
+        if args[0] == "ps":  # the build's own container appears while it runs; its owner is gone when it is asked
+            return 0, "c1\t999999999\t1\n" if (tmp_path / "up").exists() else "", ""
+        return 0, "true\n" if server and args[0] == "inspect" else "false\n", ""
+
+    monkeypatch.setattr(containers, "_docker", docker)
+    spec = SimpleNamespace(id="sift1m", size="small")
+
+    def body():
+        (tmp_path / "up").write_text("x")
+        time.sleep(60)
+
+    assert limits.build_supervised(str(tmp_path), "e", str(tmp_path / "store"), spec, body) == 0
+    want = "out of memory" if server else "over cap"
+    assert limits.over_cap_record(str(tmp_path), "e")["outcome"] == want
+
+
+def test_a_graph_query_whose_form_ran_out_of_memory_is_out_of_memory():
+    sys.path.insert(0, os.path.join(HERE, "graph_lanes"))
+    import graph_cells
+
+    eng = SimpleNamespace(FORMS={})
+    prior = [{"form": "sql", "status": "out of memory"}]
+    assert graph_cells.qualify_query(eng, "q", {}, {}, None, prior=prior)["outcome"] == "out of memory"

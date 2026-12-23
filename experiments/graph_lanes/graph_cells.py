@@ -374,7 +374,9 @@ def qualify_query(eng, q, params, golden, classify, cap_s=core.CAP_S, on_cap=Non
     `track(None, None)` when it ends: the parent of the qualify child reads that record and ends the child at the cap itself (#721)."""
     tried, kinds, last = [dict(t) for t in prior], set(), None
     for t in tried:
-        kinds.add({"wrong": "wrong", "over cap": "over cap"}.get(t["status"], "error"))
+        kinds.add(
+            {"wrong": "wrong", "over cap": "over cap", "out of memory": "out of memory"}.get(t["status"], "error")
+        )
     for k, form in enumerate(forms_of(eng, q)):
         if any(t["form"] == form for t in tried):
             continue
@@ -426,6 +428,8 @@ def qualify_query(eng, q, params, golden, classify, cap_s=core.CAP_S, on_cap=Non
             last = err
     if "wrong" in kinds:
         outcome = "wrong"
+    elif "out of memory" in kinds:  # a form was stopped with its server killed for memory (#952)
+        outcome, last = "out of memory", "the server was killed for memory"
     elif "over cap" in kinds:
         outcome, last = "over cap", f"a form passed the cap of {cap_s} s"
     else:

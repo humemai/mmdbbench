@@ -106,6 +106,28 @@ def container_peak_by_name_mib(name, run=subprocess.run, cgroup_root=CGROUP_ROOT
     return None if p.returncode or not cid else container_peak_mib(cid, cgroup_root)
 
 
+def container_oom_killed(name, run=None):
+    """True when the kernel's out-of-memory killer hit the container `name` at its `--memory` limit (`State.OOMKilled`); False when it is gone or unreadable."""
+    try:
+        p = (run or subprocess.run)(
+            ["docker", "inspect", "-f", "{{.State.OOMKilled}}", name], capture_output=True, text=True
+        )
+    except OSError:
+        return False
+    return p.returncode == 0 and (p.stdout or "").strip() == "true"
+
+
+def oom_kill_count(proc_root="/proc", cgroup_root=CGROUP_ROOT):
+    """How many processes the kernel has killed for memory in the cgroup of this process and below it (`memory.events`); None when it cannot be read. A rise
+    while a child ran says a process of that child was killed for memory, not ended by anyone else."""
+    cg = _cgroup_of("self", proc_root)
+    for ln in (_read(f"{cgroup_root}{cg}/memory.events") or "").splitlines() if cg else []:
+        key, _, value = ln.partition(" ")
+        if key == "oom_kill":
+            return int(value)
+    return None
+
+
 BREACH_FRACTION = 0.95  # a run whose peak reached this share of its memory limit hit the limit (the peak counts the file cache, so it is a bound, not a proof)
 OOM_EXIT_CODES = (-9, 137)  # a child killed by SIGKILL, as the kernel's out-of-memory kill does
 

@@ -48,6 +48,7 @@ import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
 import bounded_class as bc  # noqa: E402
+import memory_peak  # noqa: E402
 import pagecache  # noqa: E402
 import smoke_check  # noqa: E402
 
@@ -287,6 +288,8 @@ def _qualify_loop(a):
                 killed = True
                 break
         _remove_running(a)
+        if killed or child.exitcode == QUALIFY_CAPPED:
+            _name_memory_end(a, ppath)  # before the server goes
         _release_killed(a)  # every exit but a clean one skipped the adapter's `close`, code 4 included
         if killed or child.exitcode == QUALIFY_CAPPED:
             for q, tried in read_json(ppath).items() if os.path.exists(ppath) else ():
@@ -295,11 +298,25 @@ def _qualify_loop(a):
                     q,
                     "form",
                     tried[-1]["form"],
-                    f"over cap ({getattr(a, 'cap_s', None) or core.CAP_S} s), the engine is reopened for the next form",
+                    f"{tried[-1]['status']} ({getattr(a, 'cap_s', None) or core.CAP_S} s), the engine is reopened for the next form",
                     flush=True,
                 )
         else:
             return child.exitcode
+
+
+def _name_memory_end(a, ppath):
+    """The forms the child was stopped in are `out of memory`, not `over cap`, when its server was killed for memory (#952)."""
+    try:
+        cname = read_json(_resources_path(a)).get("cname")
+        partial = read_json(ppath)
+    except (FileNotFoundError, ValueError):
+        return
+    if not cname or not memory_peak.container_oom_killed(cname):
+        return
+    for tried in partial.values():
+        tried[-1]["status"] = core.stopped_outcome(True)
+    _write_json(ppath, partial)
 
 
 def _running_path(a):
@@ -559,8 +576,9 @@ def _qualify_writes(a, params, golden, forms, fpath, ppath, partial, cap_s):
     for q in writes.IDS:
         if q in forms:
             continue
-        if any(t["status"] == "over cap" for t in partial.get(q, ())):
-            forms[q] = {"outcome": "over cap", "error": f"the trial passed the cap of {cap_s} s", "tried": partial[q]}
+        ended = [t["status"] for t in partial.get(q, ()) if t["status"] in ("over cap", "out of memory")]
+        if ended:
+            forms[q] = {"outcome": ended[-1], "error": f"the trial was stopped: {ended[-1]}", "tried": partial[q]}
         else:
             eng = make_engine(a.backend, a)
             if getattr(eng, "ARM", None) == "on":

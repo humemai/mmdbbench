@@ -335,7 +335,9 @@ def _qualify_body(a):
 
     for op in cc.OPS:
         if op in forms and (
-            op not in ceff.VECTOR_OPS or "effort" in forms[op] or forms[op].get("outcome") == "over cap"
+            op not in ceff.VECTOR_OPS
+            or "effort" in forms[op]
+            or forms[op].get("outcome") in ("over cap", "out of memory")
         ):  # a form file from before the effort ladder is qualified again
             continue
         # the search effort first (recall only, untimed), then the form check at the chosen effort

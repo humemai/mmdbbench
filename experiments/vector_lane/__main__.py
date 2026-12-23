@@ -136,7 +136,7 @@ def cmd_cell(a):
             row = cellmod.base_row(a.arm, a.dataset, a.rep, a.mode, {})
             row.update(
                 {
-                    "outcome": "over cap",
+                    "outcome": rec.get("outcome", "over cap"),  # `out of memory` for a build killed for memory (#952)
                     "cap_s": rec["cap_s"],
                     "error": rec["error"],
                     "load_over_cap": True,

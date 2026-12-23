@@ -213,6 +213,7 @@ CAP_FILES = (
     ".extra",
     ".partial",
     ".late",
+    ".oom",
 )  # what the supervisor of a slot leaves in the work folder, removed when it ends
 LOAD_CAP_S_BY_SIZE = {
     "small": 3600,
@@ -251,6 +252,11 @@ def write_json_atomic(path, obj):
 def arm_query(key, form, eng=None, tried=(), cap_s=None):
     """Before one query of an untimed check: the row to record if the supervisor has to end the process, then the deadline. Both are no-ops outside a supervised run."""
     cap_s = CAP_S if cap_s is None else cap_s
+    if os.environ.get(CAP_SLOT_ENV):  # a kill seen at an earlier query is not this one's
+        try:
+            os.remove(os.environ[CAP_SLOT_ENV] + ".oom")
+        except FileNotFoundError:
+            pass
     publish_cap_row(
         {
             "key": key,
@@ -316,6 +322,28 @@ def remove_server_detached(eng):
         )
 
 
+def mark_server_oom(names):
+    """Before the containers `names` are removed inside a supervised or driver-run step: leave word when the kernel had killed one for memory, because after the removal
+    nothing says it (#952)."""
+    if os.environ.get(CAP_SLOT_ENV) and any(memory_peak.container_oom_killed(n) for n in names if n):
+        publish_cap_row({"server_oom_killed": True}, ".oom")
+
+
+def killed_for_memory(slot, slot_path, names=()):
+    """True when something of a supervised step was killed for memory: a server it removed itself (`mark_server_oom`), one of the containers `names` that still
+    exists, or a process of its own (the kernel's kill count of this cgroup rose while it ran). Asked before the containers are removed."""
+    if os.path.exists(slot_path + ".oom") or any(memory_peak.container_oom_killed(n) for n in names if n):
+        return True
+    before, now = getattr(slot, "oom_kills0", None), memory_peak.oom_kill_count()
+    return before is not None and now is not None and now > before
+
+
+def stopped_outcome(killed):
+    """The name of a step that was stopped: `over cap`, or `out of memory` when it was killed for memory (`memory_peak.killed_without_answer`). The step ran at the
+    full cap, so there is no repeat."""
+    return "out of memory" if memory_peak.killed_without_answer("over cap", killed) else "over cap"
+
+
 def refuse_fork_with_jvm():
     """Raise at once when a Java VM runs in this process. A forked child inherits the VM without its threads, and a lock that one of them held at the fork is never
     released: the child hangs for ever (#862). JPype is not imported to ask: a process that never imported it has no VM through it."""
@@ -352,10 +380,11 @@ def run_in_child(target):
     return child.exitcode
 
 
-def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5):
+def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5, on_fail=None):
     """Run `target()` in a forked child of its own process group and end it when a deadline in its slot is past by `grace_s`. Returns the child's exit code (a
     shell's 128 + signal after a signal), or what `on_kill(slot, slot_path)` returns after the child was ended. This process opens no engine, so the fork copies none:
-    a Java VM that runs here is refused (`refuse_fork_with_jvm`)."""
+    a Java VM that runs here is refused (`refuse_fork_with_jvm`). A child that failed by itself is given to `on_fail(slot, slot_path)`, while the slot files still
+    stand: what it returns, when it is not None, is the result."""
     import multiprocessing
 
     refuse_fork_with_jvm()
@@ -367,6 +396,7 @@ def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5):
         sys.exit(target() or 0)
 
     slot = CapSlot(slot_path, create=True)
+    slot.oom_kills0 = memory_peak.oom_kill_count()
     child = None
     try:
         child = multiprocessing.get_context("fork").Process(target=child_main)
@@ -381,6 +411,10 @@ def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5):
             slot_path + ".late"
         ):  # the step came back after its deadline, inside the grace period: over the cap as well
             return on_kill(slot, slot_path)
+        if child.exitcode and on_fail is not None:
+            handled = on_fail(slot, slot_path)
+            if handled is not None:
+                return handled
         return child.exitcode if child.exitcode >= 0 else 128 - child.exitcode
     finally:
         if (
@@ -417,14 +451,24 @@ def record_killed(slot, slot_path, fpath, remove=None, label=""):
     stand still: when no deadline is past any more, the query had ended in the moment before the kill and nothing is written. The server of the ended child goes in
     both cases, because its `close` never ran."""
     now = json.load(open(slot_path + ".extra"))
+    outcome = stopped_outcome(killed_for_memory(slot, slot_path, [now.get("cname")]))  # before the server goes
     (remove or remove_server_detached)(types_ns(now))
     if slot.overdue(CAP_GRACE_S) is None and not os.path.exists(slot_path + ".late"):
         return OVER_CAP_EXIT
     forms = json.load(open(fpath)) if os.path.exists(fpath) else {}
     if now["key"] not in forms:
-        forms[now["key"]] = now["form"]
+        form = now["form"]
+        last = form["tried"][-1]
+        if outcome != "over cap":
+            form = dict(
+                form,
+                outcome=outcome,
+                error=f"form {last['form']}: the run was stopped, killed for memory",
+                tried=form["tried"][:-1] + [dict(last, status=outcome)],
+            )
+        forms[now["key"]] = form
         write_json_atomic(fpath, forms)
-        print(label, now["key"], "over cap", now["form"]["tried"][-1]["form"], "(ended from outside)", flush=True)
+        print(label, now["key"], outcome, last["form"], "(ended from outside)", flush=True)
     return OVER_CAP_EXIT
 
 
@@ -471,7 +515,8 @@ def over_cap_form(work, name):
     rec = load_over_cap(work, name)
     if rec is None:
         return None
-    return {"outcome": "over cap", "error": rec["error"], "tried": [], "load_over_cap": True, "cap_s": rec["cap_s"]}
+    outcome = rec.get("outcome", "over cap")  # `out of memory` for a load that was killed for memory (#952)
+    return {"outcome": outcome, "error": rec["error"], "tried": [], "load_over_cap": True, "cap_s": rec["cap_s"]}
 
 
 def with_load_over_cap(work, cells_with_forms):
@@ -523,14 +568,24 @@ def over_cap_notes(work):
     import glob
 
     recs = [json.load(open(f)) for f in sorted(glob.glob(os.path.join(work, "load_over_cap_*.json")))]
-    lines = [f"- {r['name']}: over cap, the load with its index build passed {r['cap_s']} s" for r in recs]
+    lines = [
+        f"- {r['name']}: {r.get('outcome', 'over cap')}, "
+        + (
+            "the load with its index build was killed for memory"
+            if r.get("outcome") == "out of memory"
+            else f"the load with its index build passed {r['cap_s']} s"
+        )
+        for r in recs
+    ]
     return recs, ("\n## Loads over their limit\n\n" + "\n".join(lines) + "\n") if lines else ""
 
 
-def load_supervised(work, name, store, scale, body, size=None):
+def load_supervised(work, name, store, scale, body, size=None, server_oom=None):
     """One load with its index build under its limit (`load_cap_s`), enforced from outside. `body()` is the lane's load and returns its exit code. A load that
     passes the limit is ended, its server container and volumes removed, its partial store deleted and one record written (`load_over_cap_<name>.json`); the
-    lane's study cells then show the engine's queries as `over cap`. No limit for the size: the body runs here, as before."""
+    lane's study cells then show the engine's queries as `over cap`, or as `out of memory` when its server or a process of its own was killed for memory, whether
+    the limit ended it or it failed by itself (#952). `server_oom()` asks for a server that the body does not name in the slot files. No limit for the size: the
+    body runs here, as before."""
     cap = load_cap_s(scale, size)
     rec_path = load_over_cap_path(work, name)
     # an earlier load's outcome is not this load's, and a load that is running is not a finished one: both go when the load starts (`track_resources`, after the
@@ -539,25 +594,31 @@ def load_supervised(work, name, store, scale, body, size=None):
     if cap is None:
         return body()
 
-    def on_kill(slot, slot_path):
+    def end(slot, slot_path, stopped):
         try:
             names = json.load(open(slot_path + ".extra"))
         except (OSError, ValueError):
             names = {}
+        killed = killed_for_memory(slot, slot_path, [names.get("cname")]) or bool(server_oom and server_oom())
+        if not (stopped or killed):
+            return None  # it failed by itself, and not for memory: the step fails
+        outcome = stopped_outcome(killed)
         remove_server_detached(types_ns(names))
         import shutil
 
         shutil.rmtree(store, ignore_errors=True)
         rec = {
             "name": name,
-            "outcome": "over cap",
+            "outcome": outcome,
             "cap_s": cap,
             "scale": scale,
-            "error": f"the load with its index build passed the cap of {cap} s; the run was stopped",
+            "error": "the load with its index build was killed for memory"
+            if killed
+            else f"the load with its index build passed the cap of {cap} s; the run was stopped",
             "ts_utc": now_utc(),
         }
         write_json_atomic(rec_path, rec)
-        print(name, "load over cap", cap, "s (ended from outside; store removed)", flush=True)
+        print(name, "load", outcome, "(store removed)", flush=True)
         return 0
 
     def child():
@@ -566,7 +627,12 @@ def load_supervised(work, name, store, scale, body, size=None):
         exit_if_late()  # a load that returned after the limit is over it, whatever the supervisor had not yet done
         return rc
 
-    return run_supervised(child, os.path.join(work, f"load_{name}.cap"), on_kill)
+    return run_supervised(
+        child,
+        os.path.join(work, f"load_{name}.cap"),
+        lambda slot, path: end(slot, path, True),
+        on_fail=lambda slot, path: end(slot, path, False),
+    )
 
 
 def check_over_cap_path(work, step, name):
@@ -585,11 +651,15 @@ def check_supervised(work, step, name, scale, body, size=None):
     if os.path.exists(rec_path):  # an earlier run's outcome is not this run's
         os.remove(rec_path)
 
-    def on_kill(slot, slot_path):
+    def end(slot, slot_path, stopped):
         try:
             names = json.load(open(slot_path + ".extra"))
         except (OSError, ValueError):
             names = {}
+        killed = killed_for_memory(slot, slot_path, [names.get("cname")])
+        if not (stopped or killed):
+            return None
+        outcome = stopped_outcome(killed)
         # the per-run resources only: a check works on a loaded store, and its end must never remove that store (`golden_vol`, `volume`), as for a query
         remove_server_detached(types_ns({k: v for k, v in names.items() if k in RUN_ATTRS}))
         write_json_atomic(
@@ -597,14 +667,16 @@ def check_supervised(work, step, name, scale, body, size=None):
             {
                 "name": name,
                 "step": step,
-                "outcome": "over cap",
+                "outcome": outcome,
                 "cap_s": cap,
                 "scale": scale,
-                "error": f"the {step} check passed the cap of {cap} s; the run was stopped",
+                "error": f"the {step} check was killed for memory"
+                if killed
+                else f"the {step} check passed the cap of {cap} s; the run was stopped",
                 "ts_utc": now_utc(),
             },
         )
-        print(name, step, "over cap", cap, "s (ended from outside)", flush=True)
+        print(name, step, outcome, flush=True)
         return 0
 
     def child():
@@ -613,7 +685,12 @@ def check_supervised(work, step, name, scale, body, size=None):
         exit_if_late()
         return rc
 
-    return run_supervised(child, os.path.join(work, f"check_{step}_{name}.cap"), on_kill)
+    return run_supervised(
+        child,
+        os.path.join(work, f"check_{step}_{name}.cap"),
+        lambda slot, path: end(slot, path, True),
+        on_fail=lambda slot, path: end(slot, path, False),
+    )
 
 
 SEED = 20261203

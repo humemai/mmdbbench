@@ -110,6 +110,15 @@ def life(tmp_path, pts, s, klass="strict"):
 # ---------------------------------------------------------------- the kill and restart path
 
 
+def _ended(pid):
+    """True when the process is gone or a zombie. It may go between the open and the read, which is a ProcessLookupError."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
+            return f.read().rsplit(")", 1)[-1].split()[0] == "Z"
+    except (FileNotFoundError, ProcessLookupError):
+        return True
+
+
 def test_a_served_engine_is_killed_with_docker_kill_signal_kill_and_started_again(tmp_path, fake_docker):
     s = data.generate(data.kill_life(data.params_of("smoke")))
     pts, _ = kill.plan_kills(s, 5)
@@ -173,9 +182,7 @@ def test_the_worker_that_holds_the_client_gets_the_endpoint_and_a_dead_client_is
     assert (
         len(seen) == 3 and len(set(seen)) == 1 and seen[0].startswith("127.0.0.1:")
     )  # the same published port for the first start and each restart
-    assert len(killed) >= 2 and all(
-        not os.path.exists(f"/proc/{p_}") or open(f"/proc/{p_}/stat").read().split()[2] == "Z" for p_ in killed
-    )
+    assert len(killed) >= 2 and all(_ended(p_) for p_ in killed)
 
 
 def test_a_failed_docker_kill_is_an_error_and_the_container_is_still_removed(tmp_path, fake_docker, monkeypatch):

@@ -112,7 +112,7 @@ jobs:
 
       - name: Run the tests that draw figures
         working-directory: experiments
-        run: uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests --with matplotlib --with pymongo --with redis --with sqlean.py==3.54.1.0 --with humemdb==0.5.1 --with pytest-xdist python -m pytest -q -rs -p no:cacheprovider -n 4 test_land_stage_2611.py test_publish_gates_2611.py
+        run: uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests --with matplotlib --with pymongo --with redis --with sqlean.py==3.54.1.0 --with humemdb==0.5.1 --with pytest-xdist python -m pytest -q -rs -p no:cacheprovider -n 4 --dist loadgroup test_land_stage_2611.py test_publish_gates_2611.py
 
   # A failed run on main or on the schedule opens one issue per workflow (or comments on the open one), so a failure nobody was watching
   # for is seen. It posts nothing else and uses no key: the token of the run, issues: write on this job only.

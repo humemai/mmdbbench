@@ -512,7 +512,9 @@ def _without_roster_gate(monkeypatch):
 
 @pytest.fixture
 def landed_twice(landing, capfd):
-    """The fixture pulled from the fake host and landed (a rehearsal: no --apply) twice into an empty store and an empty site."""
+    """The fixture pulled from the fake host and landed (a rehearsal: no --apply) twice into an empty store and an empty site.
+
+    The rehearsal rewrites PAGE-SPEC.md of this checkout and restores it with git, so the tests that use it run in one xdist worker (group `checkout`)."""
     landing["host"].put_rows(_fixture_rows())
     _without_roster_gate(landing["mp"])
     seen = []
@@ -558,6 +560,7 @@ def landed_twice(landing, capfd):
 
 
 @needs_chain
+@pytest.mark.xdist_group("checkout")
 def test_a_rehearsed_landing_of_the_fixture_ends_with_a_payload_with_rows(landed_twice):
     d = landed_twice
     assert d["first_try"] == 1, "a payload whose tables no lane of the run names is refused"
@@ -569,12 +572,14 @@ def test_a_rehearsed_landing_of_the_fixture_ends_with_a_payload_with_rows(landed
 
 
 @needs_chain
+@pytest.mark.xdist_group("checkout")
 def test_the_rehearsal_leaves_no_page_file_in_the_site(landed_twice):
     assert not (landed_twice["site"] / "src" / "data" / "dbbench" / f"{L.RUN}.json").exists()
     assert "removed the site's new generated file(s)" in landed_twice["out1"]
 
 
 @needs_chain
+@pytest.mark.xdist_group("checkout")
 def test_landing_the_same_pull_twice_is_the_same_result(landed_twice):
     d = landed_twice
     assert d["rc2"] == 0, d["out2"][-2500:]

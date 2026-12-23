@@ -704,7 +704,16 @@ def _dirty_results():
     # PAGE-SPEC.md rides along: refresh_web_page regenerates its "Published tables" block on every publish (before the gates),
     # so a rehearsal or a refused landing rewrote a tracked file the restore never knew about.
     out = sh(
-        ["git", "status", "--porcelain", "--", "experiments/results", "experiments/runs", "experiments/PAGE-SPEC.md"],
+        [
+            "git",
+            "--no-optional-locks",
+            "status",
+            "--porcelain",
+            "--",
+            "experiments/results",
+            "experiments/runs",
+            "experiments/PAGE-SPEC.md",
+        ],
         cwd=REPO,
         check=False,
         capture=True,

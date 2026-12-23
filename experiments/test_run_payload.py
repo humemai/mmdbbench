@@ -361,3 +361,24 @@ def test_the_page_of_the_run_passes_the_page_model_check(tmp_path, built, monkey
 def test_run_2612_builds_to_the_same_bytes(monkeypatch):
     monkeypatch.setattr(page_build, "run_names", lambda: ["26.12"])
     assert page_build.render("26.12") == (HERE / "runs" / "26.12" / "page.json").read_text()
+
+
+def test_the_page_says_what_a_latency_holds_and_who_runs_it(built, tmp_path, monkeypatch):
+    """The sentences promised for the page (#901), and the statement of #788 on the two databases I work on."""
+    _, payload = built
+    run = tmp_path / "runs" / RUN
+    run.mkdir(parents=True)
+    (run / "run.json").write_text(json.dumps(run_json()))
+    (run / "payload.json").write_text(json.dumps(payload))
+    monkeypatch.setattr(page_build, "RUNS", tmp_path / "runs")
+    sections = {s["id"]: s["body"] for s in page_build.build(RUN)["sections"]}
+    method = sections["method"][0]
+    for said in (
+        "driver and the connection",
+        "waits for each answer",
+        "about 2 µs per operation",
+        "at least 1,000 operations",
+    ):
+        assert said in method
+    assert "I work on ArcadeDB and maintain HumemDB" in sections["who"][0]
+    assert "both are on the list for that reason" in sections["who"][0]

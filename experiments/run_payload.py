@@ -113,6 +113,18 @@ MULTI_MODEL = ("ArcadeDB", "ArangoDB", "SurrealDB", "HumemDB")
 EMBEDDED_REFERENCES = ("sqlite", "sqlite_vec1", "duckdb", "ladybugdb")
 
 COMPARES = "Run {run} does not compare with run 26.12, because the design changed."
+# the sentences on what a latency holds (#901) and on who runs the benchmark (#788, "Rules"): both are promised for the page
+LATENCY = (
+    "**What a latency holds.** A latency includes the database's driver and the connection to it. A client waits for each answer "
+    "before it sends the next operation: one client, or eight where a test says so. The harness adds about 2 µs per operation. "
+    "A 99th percentile needs at least 1,000 operations."
+)
+WHO = (
+    "MMDBBench is run by HumemAI, which also publishes an ArcadeDB Python package. I work on ArcadeDB and maintain HumemDB, and "
+    "both are on the list for that reason. They are measured by the same rules as every other database: the same tasks, the same "
+    "machine, published settings, and a result for every failure. The code and settings are public. A wrong result is fixed by a "
+    "new row, not an edit."
+)
 
 
 class PayloadError(SystemExit):
@@ -692,6 +704,7 @@ def build_payload(results, run):
         "after a column name means higher is better and ↓ means lower is better; the best value of a column among embedded databases, "
         "and among server databases, is bold."
     )
+    method.append(LATENCY)
     tables = [t for slug in wanted for t in by_slug.get(slug, ([], []))[0]]
     return {
         "source": "the verdict files of the pass",
@@ -708,6 +721,7 @@ def build_payload(results, run):
         "conditions": [f"Host: {host['name']}.", *versions],
         "compares": COMPARES.format(run=name),
         "method": method,
+        "who": WHO,
         "lane_tables": {slug: [t["id"] for t in by_slug.get(slug, ([], []))[0]] for slug in wanted},
         "lane_blocks": {slug: by_slug[slug][1] for slug in wanted if slug in by_slug},
         "tables": tables,

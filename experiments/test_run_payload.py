@@ -494,6 +494,9 @@ def test_the_page_of_the_run_passes_the_page_model_check(tmp_path, built, monkey
     for tid in ("text-search-t02-aligned", "text-search-t02-vendor", "text-search-t08-aligned", "text-search-arcadedb"):
         assert "200 of the 3,452 judged questions" in under[tid], tid
     assert "200 of the 3,452" not in text and '"keep_conditions"' not in json.dumps(model)
+    for tid in ("table-olap-size", "table-olap-arcadedb-size", "vector-size", "vector-arcadedb-size"):
+        assert "peak memory (owned)" in under[tid], tid
+    assert "peak memory (owned)" not in text
     assert model["dataset"]["setup"]["hosts"]["test host"]["cpu"] == "a processor"
 
 

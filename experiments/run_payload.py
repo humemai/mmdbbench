@@ -668,7 +668,7 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
         f"{how}; disk is what that database's load left."
     )
     table_id, title = table or (f"{slug}-size", f"{_title(slug)}: size and cost")
-    return table_of(table_id, title, "medians", source, rows, SIZE_COLUMNS, [note], runs=False)
+    return page_build.keep_under(table_of(table_id, title, "medians", source, rows, SIZE_COLUMNS, runs=False), note)
 
 
 def _title(slug):
@@ -760,14 +760,14 @@ def vector_tables(verdict, versions, source):
             details.append(table_of(f"vector-changes-{dataset}", title, dataset, source, changed, change_columns))
     overview = overview_tables("vector", source, overview_rows(rows_of, order))
     note = "Vector: peak memory (owned), CPU seconds (timed parts), load time (index build included), and disk are each database's cell on that data set."
-    sizes = [
-        table_of("vector-size", "Vector: size and cost", "medians", source, size, SIZE_COLUMNS, [note], runs=False)
-    ]
+
+    def size_of(table_id, title, rows):
+        table = table_of(table_id, title, "medians", source, rows, SIZE_COLUMNS, runs=False)
+        return page_build.keep_under(table, note)  # both size tables need it beside their figures
+
+    sizes = [size_of("vector-size", "Vector: size and cost", size)]
     arcades = [table_of("vector-arcadedb", "Vector: ArcadeDB, all versions", "small", source, arcade, main_columns)]
-    title = "Vector: ArcadeDB, all versions, size and cost"
-    arcades.append(
-        table_of("vector-arcadedb-size", title, "medians", source, arcade_size, SIZE_COLUMNS, [note], runs=False)
-    )
+    arcades.append(size_of("vector-arcadedb-size", "Vector: ArcadeDB, all versions, size and cost", arcade_size))
     if changes:
         title = "Vector: ArcadeDB, all versions, changing top 10"
         arcades.append(table_of("vector-arcadedb-changes", title, "small", source, arcade_changes, change_columns))

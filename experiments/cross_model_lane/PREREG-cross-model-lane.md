@@ -89,7 +89,7 @@ Every cell runs alone, 5 times (`core.N_RUNS`), each run a child process pinned 
 
 ## 8. Parallel pass
 
-The shared queue of the table lanes (humemai/mmdbbench#378): two cells at once on equal pinned cpusets, a balanced shuffle, an A/A control, and a verdict per cell against a bound from the solo runs, as in the other lanes (`table_analyze`). No cell is excluded after results are seen. The pass refuses to start without `QUEUE_WORKERS`, `QUEUE_BUDGET_GB` and `QUEUE_MARGIN_MB`.
+The shared queue of the table lanes (humemai/mmdbbench#378): two cells at once on equal pinned cpusets, a balanced shuffle, an A/A control, and a verdict per cell against a bound from the solo runs, as in the other lanes (`table_analyze`). No cell is excluded after results are seen. The pass refuses to start without `QUEUE_BUDGET_GB` and `QUEUE_MARGIN_MB`; the workers follow from the cores of the job (`experiments/worker_sets.py`, #934).
 
 ## 9. Answers (design 3.10, "Answers")
 

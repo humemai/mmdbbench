@@ -468,6 +468,22 @@ def test_the_vector_lane_takes_its_walls_from_the_calibration_runs(tmp_path):
     assert walls == {"sqlite_vec1/sift1m": 120.0, "sqlite_vec1/sift1m@aa": 120.0, "humemdb/sift1m": 400.0}
     text = "\n".join(mp.balance_report(queue))
     assert "NOT AN ESTIMATE" not in text and "0 cells have no wall time" in text
+    assert "3 vector cells are timed by their calibration run" in text and "upper bound" in text
+
+    # the lane's own `calibrate` logs the runs at the lane cap apart; an over-limit run has an error and still has a real time
+    log = [run("e", "sqlite_vec1/sift1m", 0.0, 30.0)]
+    (out / "queue_CALIBRATION_FALLBACK.jsonl").write_text("".join(json.dumps(r) + "\n" for r in log))
+    rows.append({"exec_id": "e", "outcome": "over cap", "error": "one query passed the cap"})
+    (out / "rows_CALIBRATION.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    queue, _ = mp.merge([v], cfg())
+    assert {w for k, w in queue["durations"].items() if "sqlite_vec1" in k} == {30.0}
+
+    # a saved peak with no logged run: the placeholder stays, and `balance` says which entry to delete
+    (out / "queue_CALIBRATION.jsonl").unlink()
+    queue, _ = mp.merge([v], cfg(), {"vector": {"sqlite_vec1/sift1m": 1000.0, "humemdb/sift1m": 2000.0}})
+    text = "\n".join(mp.balance_report(queue))
+    assert "1 vector cells have a saved peak and no logged calibration run" in text and "|humemdb/sift1m" in text
+    assert "NOT AN ESTIMATE" in text
 
 
 def test_a_vector_cell_without_a_learned_peak_needs_the_lane_cap(tmp_path):

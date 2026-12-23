@@ -603,6 +603,7 @@ class SurrealDB(Engine):
         os.makedirs(self.cfg.workdir, exist_ok=True)
         self.path = self.cfg.path or os.path.join(self.cfg.workdir, f"surrealdb-{self.cfg.run_id}")
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
+        surreal_common.set_embedded_query_memory(self.cfg.mem_gib)
         self._url = surreal_common.with_sync("surrealkv://" + self.path, self.durability)  # the class, set explicitly
         self.db = Surreal(self._url)
         self.db.use("bench", "vector")

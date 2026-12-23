@@ -286,8 +286,9 @@ The limits change nothing that is timed, no query and no setting of a database. 
 In the untimed table check the SurrealDB server (4.1.0) refused Q3 and Q5 with "The query was not executed due to the memory threshold being reached", in a container of 24 GB. The cause is a default: from 4.0.0 all queries of a server together may hold `SURREAL_MEMORY_LIMIT` in sorts, groups, and joins before they spill to disk, and a query whose values cannot spill fails above it. Unset, it is 2 GiB whatever the container has ([vendor's page](https://surrealdb.com/docs/surrealdb/cli/env)).
 
 - Every engine uses the same memory budget in the proportion its vendor recommends (PostgreSQL 25 percent shared buffers, DuckDB 80 percent, ArcadeDB 75 percent heap). SurrealDB's page names no share of a machine's memory. It sets this limit to half of the memory threshold when a threshold is given, so the harness sets it to half of the cell's budget, in every lane, for the server.
-- The memory threshold itself stays off, as the server ships.
-- The embedded package (3.0.0) has no such limit, so nothing is set there.
+- The server's memory threshold itself stays off, as the server ships.
+- The embedded package (3.0.0) has the same limit and the same default of 2 GiB (corrected 2026-12-24; this line said it has none). It ignores `SURREAL_MEMORY_LIMIT`, because it builds its datastore with an empty configuration. The core inside it reads `SURREAL_MEMORY_THRESHOLD` from the process environment and takes half of it as the limit, so the harness sets the threshold to the cell's budget before the store opens, in every lane folder. The package tracks no allocations, so the threshold itself refuses nothing there.
+- The scripts of the earlier campaign at the top of `experiments/` set neither variable.
 - The queries of the server that were refused or passed the time limit are checked again before anything is timed. No timed row exists.
 
 ## Every listed database answers every query of its models, and a flaw is reported to its project (2026-12-20)

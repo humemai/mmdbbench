@@ -950,6 +950,7 @@ class TsSurrealEmbedded(SurrealTsMixin, TsBase, tl.Engine):
         import surreal_common
         from surrealdb import Surreal
 
+        surreal_common.set_embedded_query_memory(self.mem_gb)
         self._opened_url = surreal_common.with_sync(
             "surrealkv://" + path, self.durability
         )  # read by the core when the store opens, read back by `settings`

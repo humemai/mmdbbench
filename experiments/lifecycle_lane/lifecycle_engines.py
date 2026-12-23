@@ -1684,6 +1684,9 @@ class SurrealEmbeddedLife(_SurrealOps, LifeEngine):
         import surreal_common
 
         os.makedirs(self.path, exist_ok=True)
+        cap = float(os.environ.get("LIFELANE_MEM_GB") or 0)  # the cell's memory cap, set by the harness
+        if cap:
+            surreal_common.set_embedded_query_memory(cap)
         self._opened_url = surreal_common.with_sync("surrealkv://" + os.path.join(self.path, "db"), self.durability)
         self.db = Surreal(self._opened_url)
         self.db.use(SURREAL_NS, SURREAL_DB)

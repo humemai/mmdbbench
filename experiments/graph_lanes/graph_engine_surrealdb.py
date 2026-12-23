@@ -372,6 +372,9 @@ class GraphSurrealEmbedded(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
     def _connect(self, store):
         from surrealdb import Surreal
 
+        import surreal_common
+
+        surreal_common.set_embedded_query_memory(self.mem_gb)
         self._opened_url = self._url(store)  # the class is the `sync` option of the path, fixed when the store opens
         self.cx = Surreal(self._opened_url)
         self.cx.use(NS, DBNAME)

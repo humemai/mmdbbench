@@ -57,6 +57,12 @@ def cgroup_peak_mib(pid, proc_root="/proc", cgroup_root=CGROUP_ROOT):
     return _mib(_read(d + "/memory.peak")) if d else None
 
 
+def own_peak_mib(proc_root="/proc", cgroup_root=CGROUP_ROOT):
+    """`memory.peak` in MiB of the cgroup this process is in; None when it cannot be read. For a process that was started in a scope of its own."""
+    cg = _cgroup_of("self", proc_root)
+    return _mib(_read(f"{cgroup_root}{cg}/memory.peak")) if cg else None
+
+
 SPLIT_KEYS = ("anon", "file", "shmem")
 
 

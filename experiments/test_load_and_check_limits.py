@@ -5,6 +5,8 @@ The stand-in for an embedded engine that never lets go of the interpreter is a C
 import ctypes
 import json
 import os
+import signal
+import subprocess
 import sys
 import time
 import types
@@ -262,3 +264,330 @@ def test_a_check_over_its_limit_keeps_the_loaded_store(tmp_path, monkeypatch):
     assert removed and removed[0]["golden_vol"] is None and removed[0]["volume"] is None
     assert removed[0]["cname"] == "c" and removed[0]["run_vol"] == "r"
     assert os.path.exists(core.check_over_cap_path(str(tmp_path), "capabilities", "e"))
+
+
+# An untimed step runs in a cgroup of its own at the cap of a timed cell (the same figure a served engine's container gets as `--memory`)
+
+
+def _step(tmp_path, cmd="load", **kw):
+    ran = []
+    a = types.SimpleNamespace(cmd=cmd, mem_gb=24, work=str(tmp_path), backend="e", f=lambda a: ran.append(1) or 0, **kw)
+    return a, ran
+
+
+def test_an_untimed_step_is_started_again_in_a_scope_at_the_cell_cap(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.delenv(core.STEP_LIMIT_ENV, raising=False)
+    monkeypatch.setattr(core, "can_scope", lambda: True)
+
+    def popen(cmd, env):
+        seen.update(cmd=cmd, env=env)
+        return types.SimpleNamespace(wait=lambda: 3, send_signal=lambda n: None)
+
+    monkeypatch.setattr(core.subprocess, "Popen", popen)
+    a, ran = _step(tmp_path, "qualify")
+    assert core.run_step(a) == 3 and not ran  # the exit code is the inner run's; nothing ran out here
+    cmd = seen["cmd"]
+    assert cmd[0] == "systemd-run" and {"MemoryMax=24576M", "MemorySwapMax=0", "OOMPolicy=continue"} <= set(cmd)
+    assert cmd[-len(sys.orig_argv) :] == [sys.executable, *sys.orig_argv[1:]]
+    assert seen["env"][core.STEP_LIMIT_ENV] == "24576"
+
+
+def test_a_step_with_no_scope_runs_here_and_its_record_says_so(tmp_path, monkeypatch):
+    monkeypatch.setenv(core.STEP_LIMIT_ENV, "x")
+    monkeypatch.delenv(core.STEP_LIMIT_ENV)
+    monkeypatch.setattr(core, "can_scope", lambda: False)
+    a, ran = _step(tmp_path, dataset="nq", config="aligned")
+    assert core.run_step(a) == 0 and ran
+    rec = json.load(open(tmp_path / "step_load_e_nq_aligned.json"))
+    assert rec["mem_limit_enforced"] is False and rec["mem_limit_mb"] is None and rec["exit_code"] == 0
+
+
+@pytest.mark.parametrize("cmd, argv", [("run-one", None), ("load", ["load"])])
+def test_a_timed_run_and_an_in_process_caller_get_no_scope_of_their_own(tmp_path, monkeypatch, cmd, argv):
+    monkeypatch.setattr(core, "can_scope", lambda: pytest.fail("no scope here"))
+    a, ran = _step(tmp_path, cmd)
+    assert core.run_step(a, argv) == 0 and ran and not os.listdir(tmp_path)
+
+
+LANE_CLIS = [
+    ("table_lanes", "table_cli"),
+    ("document_lanes", "document_cli"),
+    ("key_value_lane", "key_value_cli"),
+    ("time_series_lane", "time_series_cli"),
+    ("text_search_lane", "text_search_cli"),
+    ("graph_lanes", "graph_cli"),
+    ("cross_model_lane", "cross_model_cli"),
+]
+
+
+@pytest.mark.parametrize("folder, module", LANE_CLIS)
+def test_every_lane_cli_starts_its_steps_through_run_step(folder, module):
+    """In a process of its own: importing a lane's CLI sets that lane's registry in `table_core`."""
+    code = f"""import sys
+sys.path[:0] = [{os.path.join(HERE, folder)!r}, {HERE!r}]
+import {module} as cli
+cli.core.run_step = lambda a, argv=None: print(a.cmd, argv) or 7
+sys.argv = ["cli", "load", "--data-root", "d", "--work", "w", "--backend", "sqlite"]
+sys.exit(cli.main())
+"""
+    p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert (p.returncode, p.stdout.strip()) == (7, "load None"), p.stderr
+
+
+def test_a_load_over_the_scope_limit_is_out_of_memory(tmp_path):
+    """A real scope of 200 MiB: the kernel ends the loading process, the supervisor stays and writes the record."""
+    if not core.can_scope():
+        pytest.skip("no cgroup scope can be created here")
+    script = tmp_path / "step.py"
+    script.write_text(
+        f"""import sys, types
+sys.path[:0] = [{os.path.join(HERE, "table_lanes")!r}, {HERE!r}]
+import table_core as core
+
+def body():
+    core.track_resources(None)  # the load has begun: the store is its own from here on
+    held = []
+    while len(held) < 200:  # 2 GB when nothing stops it
+        held.append(b"\\x01" * (10 << 20))
+    return 0
+
+work = sys.argv[1]
+load = lambda a: core.load_supervised(work, "e", work + "/store", "tpch_small", body)
+sys.exit(core.run_step(types.SimpleNamespace(cmd="load", mem_gb=200 / 1024, work=work, backend="e", f=load)))
+"""
+    )
+    env = {k: v for k, v in os.environ.items() if k != core.STEP_LIMIT_ENV}
+    p = subprocess.run(
+        [sys.executable, str(script), str(tmp_path)], env=env, capture_output=True, text=True, timeout=60
+    )
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert core.load_over_cap(str(tmp_path), "e")["outcome"] == "out of memory"
+    rec = json.load(open(tmp_path / "step_load_e.json"))
+    assert rec["mem_limit_enforced"] is True and rec["mem_limit_mb"] == 200 and rec["mem_peak_mib"] > 150
+
+
+def test_the_load_record_has_the_limit_and_both_peaks(tmp_path, monkeypatch):
+    monkeypatch.setenv(core.STEP_LIMIT_ENV, "24576")
+    monkeypatch.setattr(core.memory_peak, "own_peak_mib", lambda: 111.0)
+    monkeypatch.setattr(core.memory_peak, "container_peak_mib", lambda cid: 222.0)
+    monkeypatch.setattr(core.memory_peak, "store_disk_bytes", lambda *a: 1)
+
+    def run(*a, **k):
+        return types.SimpleNamespace(returncode=0, stdout="abc\n")
+
+    core._SERVER_PEAK.update(ids={}, mib=None)
+    core.sample_server_peak("c", run=run)  # while the server ran; the load then removed it
+    core.write_load(str(tmp_path), {}, types.SimpleNamespace(cname=None))
+    info = json.load(open(tmp_path / "load.json"))
+    assert info["mem_limit_mb"] == 24576 and info["mem_limit_enforced"] is True
+    assert info["load_mem_peak_mib"] == 111.0 and info["load_server_mem_peak_mib"] == 222.0
+
+
+@pytest.mark.parametrize("own_scope", [True, False])
+def test_a_kill_beside_the_step_does_not_name_its_own_bug_out_of_memory(tmp_path, own_scope):
+    """A session or job scope holds the harness; while a load runs, an unrelated process of that scope is killed for memory, then the load fails by its own bug.
+    With a cgroup of its own the step counts only its own kills: the failure stays a failure and the store stays. Without one the count is the wide one, and the
+    record of the step says so."""
+    if not core.can_scope():
+        pytest.skip("no cgroup scope can be created here")
+    head = f"""import os, subprocess, sys, time, types
+sys.path[:0] = [{os.path.join(HERE, "table_lanes")!r}, {HERE!r}]
+import table_core as core
+work = sys.argv[1]
+
+def wait(name):
+    end = time.monotonic() + 30
+    while not os.path.exists(os.path.join(work, name)):
+        assert time.monotonic() < end, name
+        time.sleep(0.05)
+"""
+    step = tmp_path / "step.py"
+    step.write_text(
+        head
+        + f"""
+def body():
+    core.track_resources(None)
+    os.makedirs(work + "/store")
+    open(work + "/loading", "w").close()
+    wait("killed")
+    raise RuntimeError("the adapter's own bug")
+
+if not {own_scope}:
+    core.can_scope = lambda: False
+load = lambda a: core.load_supervised(work, "e", work + "/store", "tpch_small", body)
+sys.exit(core.run_step(types.SimpleNamespace(cmd="load", mem_gb=200 / 1024, work=work, backend="e", f=load)))
+"""
+    )
+    session = tmp_path / "session.py"
+    session.write_text(
+        head
+        + f"""
+step = subprocess.Popen([sys.executable, {str(step)!r}, work])
+wait("loading")
+hog = "open('/proc/self/oom_score_adj', 'w').write('1000'); held = []\\nwhile len(held) < 200: held.append(bytes([1]) * (10 << 20))"
+assert subprocess.run([sys.executable, "-c", hog]).returncode == -9
+open(work + "/killed", "w").close()
+sys.exit(step.wait())
+"""
+    )
+    env = {k: v for k, v in os.environ.items() if k != core.STEP_LIMIT_ENV}
+    cmd = [*core.step_scope_prefix(300, f"mmdb-test-session-{os.getpid()}-{own_scope}"), sys.executable, str(session)]
+    p = subprocess.run([*cmd, str(tmp_path)], env=env, capture_output=True, text=True, timeout=90)
+    rec = json.load(open(tmp_path / "step_load_e.json"))
+    over = core.load_over_cap(str(tmp_path), "e")
+    if own_scope:
+        assert p.returncode == 1 and over is None and (tmp_path / "store").exists(), p.stdout + p.stderr
+        assert rec["oom_kills_counted_in"] == "step"
+    else:
+        assert over["outcome"] == "out of memory", p.stdout + p.stderr
+        assert rec["oom_kills_counted_in"] == "harness cgroup" and rec["mem_limit_enforced"] is False
+
+
+@pytest.mark.parametrize("how", [("stop",), ("kill", "--signal=KILL")])
+def test_a_step_does_not_outlive_its_job(tmp_path, how):
+    """The step's scope lies beside the job's unit, so it is bound to the unit as the scope of a timed cell is (`hostjob.scope_job_properties`): a job that is stopped,
+    or whose processes are killed, takes the step with it."""
+    if not core.can_scope():
+        pytest.skip("no cgroup scope can be created here")
+    unit = f"mmdb-test-job-{os.getpid()}-{how[0]}.service"
+    script = tmp_path / "step.py"
+    script.write_text(
+        f"""import os, sys, time, types
+sys.path[:0] = [{os.path.join(HERE, "table_lanes")!r}, {HERE!r}]
+import table_core as core
+
+def step(a):
+    with open({str(tmp_path / "pid")!r} + ".tmp", "w") as f:
+        f.write(str(os.getpid()))
+    os.replace({str(tmp_path / "pid")!r} + ".tmp", {str(tmp_path / "pid")!r})
+    time.sleep(60)
+
+sys.exit(core.run_step(types.SimpleNamespace(cmd="load", mem_gb=200 / 1024, work={str(tmp_path)!r}, backend="e", f=step)))
+"""
+    )
+
+    def systemctl(*args):
+        return subprocess.run(["systemctl", "--user", *args, unit], capture_output=True, text=True)
+
+    def until(what, s=20):
+        end = time.monotonic() + s
+        while not what():
+            assert time.monotonic() < end
+            time.sleep(0.05)
+
+    start = ["systemd-run", "--user", "--quiet", "--collect", f"--unit={unit}", f"--setenv=HUMEMOPS_JOB={unit}"]
+    subprocess.run([*start, sys.executable, str(script)], check=True)
+    try:
+        until((tmp_path / "pid").exists)
+        pid = int((tmp_path / "pid").read_text())
+        assert systemctl(*how).returncode == 0
+        until(lambda: not os.path.exists(f"/proc/{pid}"))
+    finally:
+        systemctl("stop")
+
+
+@pytest.mark.parametrize("folder, module", LANE_CLIS)
+def test_every_untimed_step_of_a_lane_cli_parses_a_memory_limit_and_a_work_folder(folder, module):
+    code = f"""import argparse, sys
+sys.path[:0] = [{os.path.join(HERE, folder)!r}, {HERE!r}]
+import {module} as cli
+sub = next(a for a in cli.parser()._actions if isinstance(a, argparse._SubParsersAction))
+for name, sp in sub.choices.items():
+    if name in cli.core.UNTIMED_STEPS:
+        missing = {{"mem_gb", "work"}} - {{a.dest for a in sp._actions}}
+        assert not missing, (name, missing)
+"""
+    p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert p.returncode == 0, p.stderr
+
+
+def test_runs_that_differ_in_class_have_records_of_their_own(tmp_path):
+    def path(**kw):
+        return core.step_record_path(types.SimpleNamespace(cmd="readback", work=str(tmp_path), backend="e", **kw))
+
+    assert len({path(only_class="bounded"), path(only_class="strict"), path(only_class="")}) == 3
+    assert path(durability="bounded") != path(durability="strict")
+
+
+def test_the_outer_process_records_a_step_that_died_without_a_record(tmp_path, monkeypatch):
+    monkeypatch.delenv(core.STEP_LIMIT_ENV, raising=False)
+    monkeypatch.setattr(core, "can_scope", lambda: True)
+    monkeypatch.setattr(
+        core.subprocess, "Popen", lambda cmd, env: types.SimpleNamespace(wait=lambda: -9, send_signal=lambda n: None)
+    )
+    a, _ = _step(tmp_path, "sample-check")
+    assert core.run_step(a) == 137
+    rec = json.load(open(tmp_path / "step_sample-check_e.json"))
+    assert (rec["outcome"], rec["mem_limit_mb"], rec["exit_code"]) == ("killed", 24576, 137)  # no evidence of memory
+
+
+def test_a_scope_that_cannot_be_made_prints_what_systemd_said(capsys):
+    refused = types.SimpleNamespace(returncode=1, stderr="Unknown assignment: OOMPolicy=continue")
+    assert not core.can_scope(run=lambda *a, **k: refused)
+    assert "Unknown assignment: OOMPolicy=continue" in capsys.readouterr().out
+
+
+def _step_script(tmp_path, body, cmd="sample-check", mb=200):
+    script = tmp_path / "step.py"
+    script.write_text(
+        f"""import os, signal, sys, time, types
+sys.path[:0] = [{os.path.join(HERE, "table_lanes")!r}, {HERE!r}]
+import table_core as core
+work = {str(tmp_path)!r}
+
+def step(a):
+{body}
+
+sys.exit(core.run_step(types.SimpleNamespace(cmd={cmd!r}, mem_gb={mb} / 1024, work=work, backend="e", f=step)))
+"""
+    )
+    env = {k: v for k, v in os.environ.items() if k not in (core.STEP_LIMIT_ENV, "HUMEMOPS_JOB")}
+    return [sys.executable, str(script)], env
+
+
+@pytest.mark.parametrize(
+    "body, outcome",
+    [
+        ("    held = []\n    while len(held) < 200:\n        held.append(bytes([1]) * (10 << 20))", "out of memory"),
+        ("    os.kill(os.getpid(), signal.SIGKILL)", "killed"),
+    ],
+)
+def test_an_unsupervised_step_that_is_killed_is_on_record(tmp_path, body, outcome):
+    if not core.can_scope():
+        pytest.skip("no cgroup scope can be created here")
+    cmd, env = _step_script(tmp_path, body)
+    p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60)
+    assert p.returncode == 137, p.stdout + p.stderr
+    rec = json.load(open(tmp_path / "step_sample-check_e.json"))
+    assert (rec["outcome"], rec["mem_limit_mb"], rec["exit_code"]) == (outcome, 200, 137)
+
+
+@pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGHUP])
+def test_a_stop_of_the_outer_process_ends_the_step(tmp_path, signum):
+    if not core.can_scope():
+        pytest.skip("no cgroup scope can be created here")
+    body = """    try:
+        with open(work + "/pid.tmp", "w") as f:
+            f.write(str(os.getpid()))
+        os.replace(work + "/pid.tmp", work + "/pid")
+        time.sleep(60)
+    finally:
+        open(work + "/cleaned", "w").close()"""
+    cmd, env = _step_script(tmp_path, body)
+    outer = subprocess.Popen(cmd, env=env)
+    pid = None
+    try:
+        end = time.monotonic() + 30
+        while not (tmp_path / "pid").exists():
+            assert time.monotonic() < end and outer.poll() is None
+            time.sleep(0.05)
+        pid = int((tmp_path / "pid").read_text())
+        outer.send_signal(signum)
+        assert outer.wait(timeout=20) == 128 + signum
+        assert not os.path.exists(f"/proc/{pid}") and (tmp_path / "cleaned").exists()
+    finally:
+        if outer.poll() is None:
+            outer.kill()
+        if pid and os.path.exists(f"/proc/{pid}"):
+            os.kill(pid, 9)

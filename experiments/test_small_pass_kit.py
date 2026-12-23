@@ -296,3 +296,28 @@ def test_the_timed_pass_runs_only_queues_that_mixed_balance_passed():
     case = run.split("\n        mixed-balance) ", 1)[1].split("\n        mixed-par)", 1)[0]
     assert case.index('rm -f "$Q/balance.passed"') < case.index('return "$rc"') < case.index('> "$Q/balance.passed"')
     assert '"${MX[@]}" calibrate "${C[@]}"' in run and '"${MX[@]}" calibrate "${P[@]}" --part one' in run
+
+
+def test_every_untimed_step_has_the_memory_of_a_timed_cell():
+    """A served engine's container and an embedded engine's process load, index and check under one figure per lane: the cap of its timed cells."""
+    names = ("MEM_GB_CELL", "MEM_GB_UNTIMED", "MEM_GB_TEXT", "MEM_GB_CM_UNTIMED", "MEM_GB_GRAPH_UNTIMED")
+    script = '. "$1" && echo ' + " ".join(f"${n}" for n in names)
+    out = subprocess.run(["bash", "-c", script, "sh", os.path.join(KIT, "config.env")], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    got = dict(zip(names, out.stdout.split(), strict=True))
+    assert set(got.values()) == {got["MEM_GB_CELL"]}, got
+
+
+def test_a_data_label_refuses_to_run_where_no_memory_scope_can_be_made(tmp_path):
+    text = open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8").read()
+    fn = text[text.index("need_scope() {") : text.index("# The pinned TSBS generator")]
+    fake = tmp_path / "systemd-run"
+    fake.write_text("#!/bin/sh\necho 'Failed to connect to the user manager' >&2\nexit 1\n")
+    fake.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "OUT": "kv-data"}
+    script = f'EXP() {{ echo "{HERE}"; }}\n{fn}\nneed_scope'
+    p = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, timeout=120)
+    assert p.returncode == 4 and "refused" in p.stdout and "Failed to connect" in p.stdout, p.stdout + p.stderr
+    for label in ("table-data | ", "native-data)", "sample-check)"):
+        arm = text[text.index("\n    " + label) :]
+        assert "need_scope || return $?" in arm[: arm.index(";;")], label

@@ -11,7 +11,9 @@ import mmap
 import os
 import random
 import statistics
+import signal
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -306,6 +308,8 @@ def track_resources(eng, every_s=2.0, begin_load=True):
     it must not remove the record and `load.json` of a load that finished in a parent process (a smoke)."""
     if begin_load:
         _begin_load()
+        if step_limit_mb() is not None:
+            _watch_server_peak(eng)
     path = os.environ.get(CAP_SLOT_ENV)
     if not path:
         return
@@ -417,6 +421,231 @@ def reopen_after_kill(entry, eng):
     sys.stdout.flush()
     sys.stderr.flush()
     os._exit(OVER_CAP_EXIT)
+
+
+# An untimed step (the load with its index build, a check, qualify) in a cgroup of its own, at the memory cap of a timed cell: a served engine's container gets
+# that cap as `--memory`, and this is the same limit for the process of an embedded engine (and for the client of a served one, as in a timed run).
+STEP_LIMIT_ENV = "MMDB_STEP_LIMIT_MB"  # set in the process that runs a step: the limit of its scope in MiB, or `none` when no scope could be created
+UNTIMED_STEPS = frozenset(
+    (
+        "load",
+        "qualify",
+        "capabilities",
+        "integrity",
+        "durability",
+        "readback",
+        "txncheck",
+        "sync-check",
+        "sample-check",
+        "t02-apart",
+    )
+)
+
+
+def step_limit_mb():
+    """The memory limit of the scope this step runs in, in MiB; None when it has none."""
+    v = os.environ.get(STEP_LIMIT_ENV)
+    return int(v) if v and v != "none" else None
+
+
+def step_scope_prefix(limit_mb, name):
+    """The scope of a timed run (`shared_queue.cgroup_prefix`: `MemoryMax`, no swap), with one difference: an out-of-memory kill takes the process the kernel picks and leaves
+    the rest of the scope running (`OOMPolicy=continue`), so the step's supervisor stays and records the outcome."""
+    return [*sq.cgroup_prefix(limit_mb, name), "-p", "OOMPolicy=continue"]
+
+
+def can_scope(run=subprocess.run):
+    """True when a step's scope can be created here (systemd with a user manager); a developer's laptop without one and a CI runner cannot. Prints what systemd said
+    when it cannot."""
+    try:
+        p = run(
+            [*step_scope_prefix(64, f"mmdb-step-probe-{os.getpid()}-{time.time_ns()}"), "true"],
+            capture_output=True,
+            text=True,
+        )
+    except OSError as e:
+        print(f"no cgroup scope can be created here: {e}", flush=True)
+        return False
+    if p.returncode != 0:
+        print(f"no cgroup scope can be created here (exit {p.returncode}): {(p.stderr or '').strip()}", flush=True)
+    return p.returncode == 0
+
+
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+STOP_GRACE_S = 30  # a step that was told to stop and has not ended by then is killed (an embedded engine that holds the interpreter runs no handler)
+
+
+def run_step(a, argv=None):
+    """Run the command of a lane CLI (`a.f(a)`). Run as a script (`argv` None), an untimed step is started again inside its own scope with the limit `--mem-gb`,
+    and `step_<command>_<engine>....json` in the work folder records the limit, whether it was enforced, the peak of the scope, and the outcome of a step that was
+    killed. Where no scope can be created the step runs here, and the record says so."""
+    if argv is not None or a.cmd not in UNTIMED_STEPS:
+        return a.f(a)
+    if STEP_LIMIT_ENV not in os.environ:
+        limit = int(a.mem_gb * 1024)
+        if can_scope():
+            return _start_in_scope(a, limit)
+        print(f"{a.cmd}: the step has no memory limit of its own", flush=True)
+        os.environ[STEP_LIMIT_ENV] = "none"
+    if step_limit_mb() is not None:
+        return _run_watched(a)
+    rc = None
+    try:
+        rc = a.f(a)
+        return rc
+    finally:
+        write_step_record(a, rc)
+
+
+def _exit_code(code):
+    return code if code >= 0 else 128 - code  # a shell's 128 + signal
+
+
+def _start_in_scope(a, limit):
+    """The outer process: start this command again in the step's scope, pass a stop on to it, wait, and write the record when the inner one could not."""
+    path = step_record_path(a)
+    if os.path.exists(path):  # an earlier run's record is not this run's
+        os.remove(path)
+    cmd = step_scope_prefix(limit, f"mmdb-step-{a.cmd}-{os.getpid()}-{time.time_ns()}")
+    sys.stdout.flush()
+    proc = subprocess.Popen([*cmd, sys.executable, *sys.orig_argv[1:]], env={**os.environ, STEP_LIMIT_ENV: str(limit)})
+    old = {n: signal.signal(n, lambda signum, frame: proc.send_signal(signum)) for n in STOP_SIGNALS}
+    try:
+        code = proc.wait()
+    finally:
+        for n, handler in old.items():
+            signal.signal(n, handler)
+    if not os.path.exists(
+        path
+    ):  # it died without writing: the scope is gone with its kill count, so a kill has no evidence
+        outcome = stopped_outcome(killed=False, fallback="killed") if code == -signal.SIGKILL else None
+        write_step_record(a, _exit_code(code), outcome, limit=limit)
+    return _exit_code(code)
+
+
+def _descendants(root):
+    """The pids below `root`, from /proc."""
+    children = {}
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat") as f:
+                parent = int(f.read().rpartition(")")[2].split()[1])
+        except (OSError, IndexError, ValueError):
+            continue
+        children.setdefault(parent, []).append(int(name))
+    out, todo = [], [root]
+    while todo:
+        found = children.get(todo.pop(), [])
+        out += found
+        todo += found
+    return out
+
+
+def _signal_descendants(signum):
+    for pid in _descendants(os.getpid()):
+        try:
+            os.kill(pid, signum)
+        except ProcessLookupError:
+            pass
+
+
+def _stop_step(signum, frame):
+    raise SystemExit(128 + signum)  # the `finally` blocks of the step run: its forked child and its server go with it
+
+
+def _run_watched(a):
+    """Inside the scope: the step runs in a forked child and this small process stays. When the kernel kills the step for memory, the scope, its kill count and its
+    peak are still here to be read, for every command, supervised or not."""
+
+    def forward(signum, frame):
+        _signal_descendants(signum)
+        signal.alarm(STOP_GRACE_S)
+
+    for n in STOP_SIGNALS:
+        signal.signal(n, forward)
+    signal.signal(signal.SIGALRM, lambda signum, frame: _signal_descendants(signal.SIGKILL))
+    before = memory_peak.oom_kill_count()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    pid = os.fork()
+    if pid == 0:
+        for n in STOP_SIGNALS:
+            signal.signal(n, _stop_step)
+        signal.signal(signal.SIGALRM, signal.SIG_DFL)
+        return a.f(a)  # the child goes on as the step and leaves through the CLI's own exit
+    code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    signal.alarm(0)
+    outcome = None
+    if code == -signal.SIGKILL:
+        outcome = stopped_outcome(fallback="killed", before={"cgroup": before})
+    write_step_record(a, _exit_code(code), outcome)
+    return _exit_code(code)
+
+
+def step_record_path(a):
+    """One file per run: every argument that makes a run of its own is in the name."""
+    keys = ("cmd", "backend", "dataset", "config", "only_class", "durability")
+    parts = [getattr(a, k, None) for k in keys] + ["vectors" if getattr(a, "vectors", False) else None]
+    return os.path.join(a.work, "step_" + "_".join(str(x) for x in parts if x) + ".json")
+
+
+def write_step_record(a, rc, outcome=None, limit=None):
+    """`limit` is given by the outer process, which is not in the scope and so has no peak to read."""
+    inside = limit is None
+    limit = step_limit_mb() if inside else limit
+    os.makedirs(a.work, exist_ok=True)
+    write_json_atomic(
+        step_record_path(a),
+        {
+            "step": a.cmd,
+            "backend": getattr(a, "backend", None),
+            "mem_limit_mb": limit,
+            "mem_limit_enforced": limit is not None,
+            "mem_peak_mib": memory_peak.own_peak_mib() if inside and limit is not None else None,
+            # whose out-of-memory kills name this step `out of memory` (`killed_for_memory` reads the cgroup of the process that asks): in a scope of its own, the
+            # step's processes only; with no scope, everything in the cgroup the harness was started in
+            "oom_kills_counted_in": "step" if limit is not None else "harness cgroup",
+            "exit_code": rc,
+            "outcome": outcome,  # of a step that was killed: `out of memory` with the scope's kill count as evidence, else `killed`
+            "ts_utc": now_utc(),
+        },
+    )
+
+
+_SERVER_PEAK = {
+    "ids": {},
+    "mib": None,
+}  # the containers of this step, by name, and the largest `memory.peak` read of one
+
+
+def sample_server_peak(cname, run=subprocess.run):
+    """Read the peak of the engine's server container while it runs (a load may remove it before its record is written); the largest figure so far, or None."""
+    if cname and step_limit_mb() is not None:
+        cid = _SERVER_PEAK["ids"].get(cname)
+        if cid is None:  # one `docker inspect` per container, then a file read per sample
+            try:
+                p = run(["docker", "inspect", "-f", "{{.Id}}", cname], capture_output=True, text=True)
+            except OSError:
+                p = None
+            if p is not None and p.returncode == 0 and p.stdout.strip():
+                cid = _SERVER_PEAK["ids"][cname] = p.stdout.strip()
+        v = memory_peak.container_peak_mib(cid) if cid else None
+        if v is not None:
+            _SERVER_PEAK["mib"] = max(v, _SERVER_PEAK["mib"] or 0.0)
+    return _SERVER_PEAK["mib"]
+
+
+def _watch_server_peak(eng, every_s=0.2):
+    _SERVER_PEAK.update(ids={}, mib=None)  # an earlier load's figure is not this load's
+
+    def run():
+        while True:
+            sample_server_peak(getattr(eng, "cname", None))
+            time.sleep(every_s)
+
+    threading.Thread(target=run, daemon=True).start()
 
 
 def refuse_fork_with_jvm():
@@ -656,6 +885,12 @@ def write_load(store, info, eng):
             image = json.load(f).get("image")
     images = (image, getattr(eng, "IMAGE", None), pagecache.HELPER_IMAGE)
     info["store_bytes"] = memory_peak.store_disk_bytes(store, volumes, images)
+    limit = step_limit_mb()  # the load with its index build: its limit, the peak of its own scope (an embedded engine, or the client) and of a server's container
+    info["mem_limit_mb"], info["mem_limit_enforced"] = limit, limit is not None
+    info["load_mem_peak_mib"] = memory_peak.own_peak_mib() if limit is not None else None
+    server = sample_server_peak(getattr(eng, "cname", None))
+    if server is not None:
+        info["load_server_mem_peak_mib"] = server
     with open(os.path.join(store, "load.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, indent=1, default=str)
 

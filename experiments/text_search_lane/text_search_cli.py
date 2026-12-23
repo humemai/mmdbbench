@@ -7,7 +7,7 @@
   prepare      per dataset: the seeded query lists, the expected sets, the load digest, the documents of the write cells and the passage set of the hybrid class (`hybrid_set/`, #887) (writes params.json)
   load         load one engine once into a store by its documented bulk path, in a configuration, and check the count and digest of the loaded state against the oracle's
   qualify      untimed: pick each class's form per engine and configuration and check its answer (writes forms_<engine>.<config>.<dataset>.json)
-  t02-apart    one engine on a loaded store: the T02 top k and the count of all matches of the first questions, each timed apart and each under the cap of one query
+  t02-apart    one engine on a loaded store: the T02 top k and the count of all matches of the first questions, each timed apart, twice, and each under the cap of one query
                (writes t02_apart.<engine>.<config>.<dataset>.json; a diagnostic of #794, never a result)
   capabilities untimed: BM25 parameter control, analyzer choice, an engine's own fusion (works or cannot)
   readback     untimed: the engine opened at `bounded` and at `strict` on a loaded store, each setting read back from the running engine (any engine, served ones too)
@@ -409,12 +409,25 @@ def sample_check(sample_scores, all_scores, sample_ids, all_ids):
 
 def cmd_t02_apart(a):
     """The check of `qualify` puts the T02 top k and the count of all matches under one cap, so a query over it does not say which of the two is slow (#794).
-    This times them apart on the first `--questions` questions: all the top k first, then all the counts. Each has the cap of one query, enforced from outside
-    as in `qualify`, and is written as it ends. The store is the one `load` left; the form is the engine's own `q_or` and `count_hits`."""
+    This times them apart on the first `--questions` questions: all the top k first, then all the counts. Each part of each question runs twice in a row (`first`,
+    `second`), so that the top k and the count are both read warm in `second`; `fresh_process` marks a run that was the first query of its process (also after a
+    restart for a query over the cap). Each run has the cap of one query, enforced from outside as in `qualify`, and is written as it ends; a query that raises is
+    on file as `error` and the next one runs. The store is the one `load` left; the form is the engine's own `q_or` and `count_hits`."""
     name = f"{a.backend}.{a.config}.{a.dataset}"
     out_path = p(a.work, f"t02_apart.{name}.json")
-    binds = ds_ctx(a, read_json(p(a.work, "params.json")), a.dataset)["bindings"]["T02"][: a.questions]
-    jobs = [(part, b) for part in ("top", "count") for b in binds]
+    if a.questions < 1:
+        raise SystemExit("--questions must be at least 1")
+    if core.load_over_cap(a.work, name):
+        print(name, "load over cap: no queries to time")
+        return 0
+    why = ENGINES[a.backend].unavailable_reason()
+    if why:
+        print(f"{a.backend}: skipped, {why}")
+        return 0
+    binds = ds_ctx(a, read_json(p(a.work, "params.json")), a.dataset)["bindings"].get("T02", [])[: a.questions]
+    if not binds:
+        raise SystemExit(f"{a.dataset} has no T02 questions: nothing to time")
+    jobs = [(part, b, turn) for part in ("top", "count") for b in binds for turn in ("first", "second")]
     if os.path.exists(out_path):
         os.remove(out_path)
 
@@ -422,26 +435,49 @@ def cmd_t02_apart(a):
         done = read_json(out_path) if os.path.exists(out_path) else {}
         eng = make_engine(a.backend, a)
         run_dir = p(a.work, "run", "t02-apart-" + a.backend)
-        eng.open(store_of(a.work, a.dataset, a.backend, a.config), run_dir, True)
-        for part, b in jobs:
-            key = f"{part} {b['qid']}"
-            if key in done:
-                continue
-            core.arm_query(key, part, eng)
-            t0 = time.perf_counter()
-            got = len(eng.q_or(b)["ids"]) if part == "top" else eng.count_hits(b)
-            seconds = time.perf_counter() - t0
-            core.disarm_query()
-            done[key] = {"seconds": seconds, "returned" if part == "top" else "matches": got, "k": b["k"]}
-            core.write_json_atomic(out_path, done)
-        eng.close()
-        shutil.rmtree(run_dir, ignore_errors=True)
+        fresh = True
+        try:
+            eng.open(store_of(a.work, a.dataset, a.backend, a.config), run_dir, True)
+            for part, b, turn in jobs:
+                key = f"{part} {b['qid']} {turn}"
+                if key in done:
+                    continue
+                core.arm_query(key, part, eng)
+                t0 = time.perf_counter()
+                try:
+                    got = len(eng.q_or(b)["ids"]) if part == "top" else eng.count_hits(b)
+                    rec = {"seconds": time.perf_counter() - t0, "returned" if part == "top" else "matches": got}
+                except Exception as e:  # HTTP 500, out of heap, a dead server: on file, and the next query runs
+                    rec = {"outcome": "error", "error": f"{type(e).__name__}: {e}"[:500]}
+                core.disarm_query()
+                done[key] = {**rec, "k": b["k"], "fresh_process": fresh}
+                fresh = False
+                core.write_json_atomic(out_path, done)
+        finally:
+            try:
+                eng.close()
+            except Exception as e:  # a dead engine: the run folder still goes
+                print(f"{name}: close failed: {type(e).__name__}: {e}")
+            finally:
+                shutil.rmtree(run_dir, ignore_errors=True)
         return 0
 
+    def took(rec):
+        if rec is None:
+            return "not run"
+        if rec.get("outcome") == "over cap":
+            return f"over the cap of {core.CAP_S} s"
+        text = f"error ({rec['error']})" if rec.get("outcome") == "error" else f"{rec['seconds']:.3f} s"
+        return text + (" [fresh process]" if rec["fresh_process"] else "")
+
     rc = core.qualify_supervised(a.work, "t02-apart-" + name, out_path, body, label=name)
-    for key, rec in read_json(out_path).items() if os.path.exists(out_path) else []:
-        took = f"over the cap of {core.CAP_S} s" if rec.get("outcome") == "over cap" else f"{rec['seconds']:.3f} s"
-        print(f"{name} {key}: {took}" + (f", {rec['matches']:,} matches" if "matches" in rec else ""))
+    done = read_json(out_path) if os.path.exists(out_path) else {}
+    for part, b, turn in jobs:
+        if turn == "second":
+            key = f"{part} {b['qid']}"
+            first, second = done.get(f"{key} first"), done.get(f"{key} second")
+            matches = f", {second['matches']:,} matches" if second and "matches" in second else ""
+            print(f"{name} {key}: {took(second)} (first {took(first)}){matches}")
     return rc
 
 

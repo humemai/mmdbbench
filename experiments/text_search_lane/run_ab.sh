@@ -49,7 +49,8 @@ case "$OUT" in
              done
            done ;;
   sample-check) cli sample-check "${COMMON[@]}" --backend sqlite --config aligned --dataset nq ;;  # once, untimed, after `qualify` of SQLite: the sample's scores beside those of every judged question (#857)
-  t02-apart) cli t02-apart "${COMMON[@]}" --backend "${T02_BACKEND:-arcadedb_embedded}" --config aligned --dataset nq --questions "${T02_QUESTIONS:-5}" ;;  # after `load`: the top k and the count of all matches apart (#794)
+  t02-apart) [ -n "${T02_BACKEND:-}" ] || { echo "OUT=t02-apart needs T02_BACKEND, the engine whose store \`load\` made (for example T02_BACKEND=arcadedb_embedded)" >&2; exit 2; }
+             cli t02-apart "${COMMON[@]}" --backend "$T02_BACKEND" --config aligned --dataset nq --questions "${T02_QUESTIONS:-5}" ;;  # after `load`: the top k and the count of all matches apart (#794)
   solo)    cli solo "${COMMON[@]}" "${STUDY[@]}" ${TX_ONLY:+--only "$TX_ONLY"} ;;
   plan)    cli plan "${COMMON[@]}" "${STUDY[@]}" ${QUEUE_PEAK_FALLBACK_GB:+--peak-fallback-gb "$QUEUE_PEAK_FALLBACK_GB"} ${QUEUE_CALIBRATION_FIRST_GB:+--calibration-first-gb "$QUEUE_CALIBRATION_FIRST_GB"} ;;
   parallel) cli parallel "${COMMON[@]}" "${STUDY[@]}" ;;

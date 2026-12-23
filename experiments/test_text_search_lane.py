@@ -2783,3 +2783,53 @@ def test_t02_apart_times_the_top_k_and_the_count_apart_and_names_the_slow_one(st
     monkeypatch.setattr(text_search_cli, "ds_ctx", lambda *x: {"bindings": {}})
     with pytest.raises(SystemExit, match="no T02 questions"):
         text_search_cli.cmd_t02_apart(args)
+
+
+def test_a_vendor_answer_may_be_empty_for_a_term_that_is_only_a_part_of_a_longer_word(tmp_path):
+    """The smoke of 2026-12-23: the T01 term `foo` of the stand-in data is only in `foo_bar`, which the standard tokenizer of Lucene keeps as one term, so ArcadeDB's
+    vendor configuration rightly finds nothing, and the run was `wrong`. A term that stands alone in a passage must still be found."""
+    path = str(tmp_path / "corpus.jsonl")
+    texts = ["The foo_bar value", "It costs 1,000 (see below).", "A quick fox; (see below)"]
+    # an old Anglo-Saxon word, a pair that only spans the title and the text, a vowel sign at the end of a word, and words joined by `/`, an apostrophe and a digit
+    docs = [("", t) for t in texts] + [
+        ("Aaron", "Aaron is a prophet"),
+        ("", "old Anglo-Saxon king, and/or o'neil, covid-19"),
+        ("", "\u0915\u0940"),
+    ]
+    with open(path, "w", encoding="utf-8") as fh:
+        for i, (title, t) in enumerate(docs):
+            fh.write(json.dumps({"_id": f"d{i}", "title": title, "text": t, "metadata": {}}) + "\n")
+    ids, df, _ = data.corpus_stats(path, data.SEED, 3)
+    binds = {c: [] for c in ("T01", "T02", "T03", "T04", "T05", "T06", "T07")}
+    binds["T01"] = [{"op": "term", "terms": [t], "k": 10} for t in ("foo", "000", "see", "fox")]
+    binds["T03"] = [
+        {"op": "and", "terms": ["foo", "value"], "k": 10},
+        {"op": "and", "terms": ["quick", "fox"], "k": 10},
+    ]
+    binds["T04"] = [
+        {"op": "phrase", "terms": ["foo", "bar"], "k": 10},
+        {"op": "phrase", "terms": ["see", "below"], "k": 10},
+    ]
+    binds["T07"] = [{"op": "prefix", "terms": ["bar"], "k": 10}, {"op": "prefix", "terms": ["qui"], "k": 10}]
+    binds["T01"] += [{"op": "term", "terms": [t], "k": 10} for t in ("saxon", "or", "neil", "covid", "\u0915")]
+    binds["T04"] += [
+        {"op": "phrase", "terms": list(p), "k": 10}
+        for p in (("anglo", "saxon"), ("saxon", "king"), ("old", "anglo"), ("aaron", "aaron"))
+    ]
+    binds["T05"] = [{"op": "count", "terms": ["the", "foo"], "k": 10, "count": True}]
+    binds["T02"] = [{"op": "or", "terms": ["foo"], "k": 10, "qid": "q"}]
+    exp = data.expected_sets(path, ids, df, binds, data.SEED, 4)
+    assert [(e["total"], e["alone"]) for e in exp["T01"][:4]] == [(1, 0), (1, 0), (2, 2), (1, 1)]
+    # the parts of a hyphenated word count; `or` is a stop word; `/`, the apostrophe and a hyphen before digits split nothing; a vowel sign is not trimmed away
+    assert [e["alone"] for e in exp["T01"][4:]] == [1, 0, 0, 0, 0] and all(e["total"] for e in exp["T01"][4:])
+    assert [e["alone"] for e in exp["T04"][2:]] == [1, 1, 0, 0] and all(e["total"] for e in exp["T04"][2:])
+    assert exp["T05"][0]["alone"] == 0 and exp["T05"][0]["total"] and "alone" not in exp["T02"][0]
+    for cls, may_be_empty in (
+        ("T01", [True, True, False, False]),
+        ("T03", [True, False]),
+        ("T04", [True, False]),
+        ("T07", [True, False]),
+    ):
+        for b, e, ok in zip(binds[cls], exp[cls], may_be_empty):
+            assert e["total"] >= 1
+            assert (not tc.check_results("vendor", [b], [{"ids": []}], [e])) is ok, (cls, b["terms"])

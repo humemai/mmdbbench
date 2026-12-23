@@ -21,6 +21,7 @@ import os
 import random
 import re
 import sys
+import unicodedata
 import uuid
 import zipfile
 
@@ -171,6 +172,40 @@ def token_text(text):
 STOP_WORDS = frozenset(
     "a an and are as at be but by for if in into is it no not of on or such that the their then there these they this to was will with".split()
 )
+
+
+DASH_RE = re.compile(
+    "[-\u2010\u2013\u2014]"
+)  # the hyphen and the dashes at which every vendor analyzer of the lane finds the parts of a word
+
+
+def _trim(word):
+    """A word without the punctuation and symbols at its two ends. `_` and combining marks (category M) stay: a mark is part of its letter."""
+    a, b = 0, len(word)
+    while a < b and not (word[a] == "_" or unicodedata.category(word[a])[0] in "LNM"):
+        a += 1
+    while b > a and not (word[b - 1] == "_" or unicodedata.category(word[b - 1])[0] in "LNM"):
+        b -= 1
+    return word[a:b]
+
+
+def standalone_words(text):
+    """The words of a text that stand alone: separated by white space, with the punctuation at their two ends removed. A term of the lane's tokenizer that is only a part
+    of a longer word (`foo` in `foo_bar`, `000` in `1,000`) is not among them: an engine's own analyzer may keep that word whole and then, rightly, not find the term.
+    A word of letters joined by hyphens or dashes (`Anglo-Saxon`) gives its parts, after a `None`: PostgreSQL also keeps the whole word, which takes a position of its
+    own, so the word before is not next to the first part there and no phrase may run across the `None`."""
+    out = []
+    for x in lower(text).split():
+        w = x if x.isalnum() else _trim(x)
+        if not w:
+            continue
+        parts = DASH_RE.split(w) if not w.isalnum() else [w]
+        if len(parts) > 1 and all(p.isalpha() for p in parts):
+            out.append(None)
+            out += parts
+        else:
+            out.append(w)
+    return out
 
 
 def only_stop_words(terms):
@@ -626,7 +661,9 @@ def expected_sets(corpus_path, ids, df, bindings, seed, sample, floor=0, per_cla
     """The expected match set of every binding of T02 (the first `sample` queries only) and of T01 and T03 to T07, computed from the corpus by our own program
     with the tokenizer of this module. One pass builds the postings of the terms and prefixes that the bindings need and checks the adjacency of every phrase in
     the passage at hand, so no passage is kept (the NQ corpus has 2.7 million). Postings are 4-byte arrays and one binding's set is built at a time.
-    Returns {class: [{"total", "sha256", "ids" or None}]} in binding order (T02: the first `sample` only).
+    Returns {class: [{"total", "sha256", "ids" or None}]} in binding order (T02: the first `sample` only). Every class but T02 also has `alone`: the number of matching
+    passages in which the terms stand alone as words (`standalone_words`), which `check_results` needs for the vendor configuration. A phrase stands within the title or
+    within the text; the union of a `term`, `or` or `count` binding leaves its stop words out.
     With a `floor`, `bindings` of T03 and T06 (the candidates of `draw_bindings`) are replaced by the first `per_class` of them that match at least `floor` passages,
     counted here; fewer than `per_class` such candidates stop the run."""
     todo = {
@@ -643,6 +680,11 @@ def expected_sets(corpus_path, ids, df, bindings, seed, sample, floor=0, per_cla
             else:
                 for t in b["terms"]:
                     post[t] = array.array("i")
+    # the same postings over the standalone words, for the classes other than T02 (a judged question has several words, and the postings of its stop words are long)
+    one = [b for c, bs in todo.items() if c != "T02" for b in bs]
+    alone_post = {t: array.array("i") for b in one if b["op"] not in ("prefix", "phrase") for t in b["terms"]}
+    alone_prefixes = {p: array.array("i") for p in prefixes}
+    alone_phrases = {p: array.array("i") for p in phrases}
     lengths = sorted({len(p) for p in prefixes})
     by_first = {}
     for p in phrases:
@@ -662,6 +704,25 @@ def expected_sets(corpus_path, ids, df, bindings, seed, sample, floor=0, per_cla
                         found.add(p)
             for p in found:
                 phrases[p].append(o)
+        if not one:  # a data set with T02 only
+            continue
+        fields = [
+            standalone_words(title),
+            standalone_words(text),
+        ]  # apart: a vendor index keeps the two fields, so no phrase runs from one into the other
+        whole = {w for words in fields for w in words if w is not None}
+        for t in whole & alone_post.keys():
+            alone_post[t].append(o)
+        for p in {w[:n] for w in whole for n in lengths if len(w) >= n} & alone_prefixes.keys():
+            alone_prefixes[p].append(o)
+        for p in {
+            p
+            for words in fields
+            for i, w in enumerate(words)
+            for p in by_first.get(w, ())
+            if tuple(words[i : i + len(p)]) == p
+        }:
+            alone_phrases[p].append(o)
 
     def pack(ords):
         got = sorted(ids[o] for o in ords)
@@ -671,7 +732,7 @@ def expected_sets(corpus_path, ids, df, bindings, seed, sample, floor=0, per_cla
             "ids": got if len(got) <= SET_STORE_MAX else None,
         }
 
-    def matches(b):
+    def matches(b, post=post, prefixes=prefixes, phrases=phrases, skip=frozenset()):
         op, terms = b["op"], b["terms"]
         if op == "prefix":
             return prefixes[terms[0]]
@@ -681,12 +742,19 @@ def expected_sets(corpus_path, ids, df, bindings, seed, sample, floor=0, per_cla
             return set(post[terms[0]]).intersection(*(post[t] for t in terms[1:]))
         if op == "filtered":
             return [o for o in post[terms[0]] if share_key(ids[o], seed) < b["filter"]["share_lt"]]
-        return set().union(*(post[t] for t in terms))  # term, or, count: the union of the postings
+        return set().union(*(post[t] for t in terms if t not in skip))  # term, or, count: the union of the postings
+
+    def entry(c, b, found):
+        e = pack(found)
+        if c != "T02":
+            # a stop word of an `or` is no reason to expect an answer: an engine that drops it is left with the other terms
+            e["alone"] = len(matches(b, alone_post, alone_prefixes, alone_phrases, STOP_WORDS))
+        return e
 
     out = {}
     for c, bs in todo.items():
         if not floor or c not in FLOOR_CLASSES:
-            out[c] = [pack(matches(b)) for b in bs]
+            out[c] = [entry(c, b, matches(b)) for b in bs]
             continue
         kept, out[c] = [], []
         for b in bs:
@@ -695,7 +763,7 @@ def expected_sets(corpus_path, ids, df, bindings, seed, sample, floor=0, per_cla
             found = matches(b)
             if len(found) >= floor:
                 kept.append(b)
-                out[c].append(pack(found))
+                out[c].append(entry(c, b, found))
         if len(kept) < per_class:
             raise SystemExit(
                 f"{c}: {len(kept)} of {len(bs)} candidates match at least {floor} passages, {per_class} needed"

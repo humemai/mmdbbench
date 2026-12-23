@@ -18,7 +18,7 @@ import time
 import memory_peak  # noqa: E402
 import numpy as np
 
-from . import datasets, limits, scoring
+from . import containers, datasets, limits, scoring
 
 WORKLOAD = "changing_top10"
 DATASET = "caselaw1536"
@@ -424,6 +424,11 @@ def run(engine, row, ds, spec, data_root, left_s=None):
             engine, "docker_args"
         ):  # a served engine: its peak with the changes
             out["container_peak_mib"] = memory_peak.container_peak_by_name_mib(engine.name)
+            containers.note_oom(
+                engine.name
+            )  # the cell's row is written already: a kill in the changes goes on this one
+            if engine.name in containers.OOM_KILLED and not row.get("server_oom_killed"):
+                out["server_oom_killed"] = True
     out["ended_at"] = time.time()
     return out
 

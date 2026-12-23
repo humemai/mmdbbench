@@ -359,6 +359,7 @@ class VectorLane:
             throttle_voids=False,
             full_mb=a.mem_gib * 1024,
             calibration=True,
+            change_rows=lambda: vm.read_rows(vm.changes.path_for(rows_path)),
             after_run=save,
         )
 
@@ -419,6 +420,7 @@ class VectorLane:
             cap_s=self.sched["run_cap_s"],
             env_extra={"VECLANE_MODALITY": self.name, "VECLANE_MIXED_PASS": pass_id},
             full_mb=a.mem_gib * 1024,
+            change_rows=lambda: self.vm.read_rows(self.vm.changes.path_for(self.rows_path)),
         )
 
     def resume_rows(self, pass_id):

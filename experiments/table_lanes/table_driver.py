@@ -683,6 +683,11 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
         reason = judge(row, ctx) or rec.get(
             "throttle_reason"
         )  # the throttle bound is decided before the row is persisted (#596)
+        oom = row.get("server_oom_killed") in (True, "True", "true")
+        if reason is None and memory_peak.killed_without_answer(row.get("outcome"), oom):
+            reason = (
+                memory_peak.SERVER_KILLED
+            )  # `over cap` or `not finished` behind a server killed for memory is a memory end (#794)
         if calibration:
             row["calibration_peak_mib"] = run_peak_mib(row)
             if (
@@ -704,12 +709,18 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
                     metrics={},
                     error=f"the run ended for memory at its full cap of {rec['need_mb']} MiB",
                 )
-        if calibration and reason is None and row.get("outcome") in sq.SETTLING_OUTCOMES:
+        if calibration and reason is None:
             cap = peaks[job["cell"]]
-            row["calibration_peak_mib"] = sq.censored_peak(
-                row["outcome"], row["calibration_peak_mib"], cap >= schedule["peaks_mb"][job["cell"]], cap
-            )
-            row["calibration_censored"] = row["outcome"]
+            at_cap = cap >= schedule["peaks_mb"][job["cell"]]
+            censored = row.get("outcome") in sq.SETTLING_OUTCOMES
+            # a served run at the cap whose server's peak was not read has the cap as its figure: without one it would stop the pass (#794)
+            unread = row.get("engine_class") == "served" and row.get("server_mem_peak_mib") is None and at_cap
+            if censored or unread:
+                row["calibration_peak_mib"] = sq.censored_peak(
+                    row.get("outcome"), row["calibration_peak_mib"], at_cap, cap
+                )
+            if censored:
+                row["calibration_censored"] = row["outcome"]
         record(ctx, row, reason)
         if calibration:
             save_peaks(ctx, schedule)  # the peak of this run is on disk before the next run starts (#878)
@@ -820,7 +831,9 @@ def ended_for_memory(row, reason):
     """True when a timed run that `judge` called invalid for `reason` ended because it ran out of memory at its limit: the child was killed by SIGKILL (the kernel's
     out-of-memory kill) or wrote an error row with the cgroup peak at its limit, or its server container was OOM-killed (`breached_cap`). A wrong answer, a settings
     difference or a reason of the host never is (#878)."""
-    return reason in ("no row", "errored") and breached_cap(dict(row, valid=False, invalid_reason=reason))
+    return reason in ("no row", "errored", memory_peak.SERVER_KILLED) and breached_cap(
+        dict(row, valid=False, invalid_reason=reason)
+    )
 
 
 def filled_smaller_cap(row, full_mb):

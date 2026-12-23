@@ -120,6 +120,16 @@ def ended_for_memory(returncode, peak_mib, limit_mb, flagged=False):
     )
 
 
+ANSWERS = ("answered", "reached", "not reached", "wrong", "cannot express")  # the outcomes of a run that got its answer
+SERVER_KILLED = "server killed for memory"
+
+
+def killed_without_answer(outcome, oom_killed):
+    """True when a served engine's container was OOM-killed and the run gave no answer (over cap, not finished, an error, no outcome): the run ended for memory,
+    whatever its row calls it. Below the cap it runs again at the cap; at the cap it is `out of memory`. One rule for every lane (#794)."""
+    return bool(oom_killed) and outcome not in ANSWERS
+
+
 def filled_limit(client_mib, server_mib, limit_mib, cap_mib, oom_killed=False):
     """True when a run reached its memory limit `limit_mib`: its own scope's peak, or its server container's, reached `BREACH_FRACTION` of it (a container never gets
     more than the cell's cap `cap_mib`), or that container was OOM-killed. Below the cap such a run says the limit was too small, not what the cell needs. One rule for

@@ -494,7 +494,7 @@ def valid_figures(rows_path, log_path, mixed_pass=None):
     for r in read_rows(rows_path):
         rec = record_of(r)
         if rec is not None and r.get("mode") == "parallel" and r.get("mixed_pass") == mixed_pass:
-            if verdict.run_valid(r, rec, rec["foreign_busy_cores"])[0]:
+            if rec.get("outcome") not in verdict.CENSORED and verdict.run_valid(r, rec, rec["foreign_busy_cores"])[0]:
                 found.append((rec.get("end") or rec.get("start") or 0.0, rec["cell"], verdict.run_figure(r)))
     for x in finished_without_row(
         qlog, mixed_pass
@@ -519,8 +519,9 @@ def valid_settled(rows_path, log_path, mixed_pass=None):
     for r in read_rows(rows_path):
         rec = record_of(r)
         if rec is not None and r.get("mode") == "parallel" and r.get("mixed_pass") == mixed_pass:
-            if r.get("outcome") in sq.SETTLING_OUTCOMES and verdict.run_valid(r, rec, rec["foreign_busy_cores"])[0]:
-                out.setdefault(rec["cell"], r["outcome"])
+            outcome = verdict.run_outcome(r, rec)  # the record's: an `over cap` row at the cap may be out of memory
+            if outcome in sq.SETTLING_OUTCOMES and verdict.run_valid(r, rec, rec["foreign_busy_cores"])[0]:
+                out.setdefault(rec["cell"], outcome)
     for x in finished_without_row(queue_run.read_log(log_path), mixed_pass):
         out.setdefault(x["cell"], x["outcome"])
     return out
@@ -535,6 +536,7 @@ def valid_have(rows_path, log_path, calibration, mixed_pass=None):
         rec = record_of(r)
         if (
             rec is not None
+            and rec.get("outcome") not in verdict.CENSORED  # counted once, from its record
             and r.get("mode") == ("calibration" if calibration else "parallel")
             and r.get("mixed_pass") == mixed_pass
         ):
@@ -629,6 +631,7 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration, cap_mb=Non
         throttle_voids=not calibration,  # a calibration run measures a memory peak: heat is recorded, never a reason
         full_mb=a.mem_gib * 1024,
         calibration=calibration,
+        change_rows=lambda: read_rows(changes.path_for(rows_path)),
         after_run=save_learned_peaks if calibration else None,
         weights=calibration_weights(cells) if calibration else None,
     )
@@ -705,10 +708,14 @@ def calibrate_cells(a, s, cfg, spec, cells, peaks, peaks_path):
     if not first or first >= cap or a.no_cgroup:
         run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration=True)
         return
-    run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration=True, cap_mb=first)
-    if a.dry_run:
-        return  # nothing ran: there is no first-step result to read
-    again = cells_over_first_limit(os.path.join(a.out_dir, "queue_CALIBRATION.jsonl"), cells, cap)
+    log_path = os.path.join(a.out_dir, "queue_CALIBRATION.jsonl")
+    over = set(cells_over_first_limit(log_path, cells, cap))  # a restart: these go to the cap at once
+    step1 = [c for c in cells if c not in over]
+    if step1:
+        run_block(a, s, cfg, spec, step1, peaks, peaks_path, calibration=True, cap_mb=first)
+        if a.dry_run:
+            return  # nothing ran: there is no first-step result to read
+    again = cells_over_first_limit(log_path, cells, cap)
     peaks = json.load(open(peaks_path, encoding="utf-8")) if os.path.exists(peaks_path) else {}
     again = sorted(
         set(again) | {c for c in cells if c not in peaks}
@@ -730,6 +737,7 @@ def cells_over_first_limit(log_path, cells, cap_mb):
             r["cell"]
             for r in queue_run.read_log(log_path)
             if r["cell"] in set(cells)
+            and not r.get("invalid_reason")
             and (r.get("need_mb") or 0) < cap_mb
             and queue_run.reached_limit(r, *readings(r), cap_mb)
         }

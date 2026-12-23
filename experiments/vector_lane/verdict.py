@@ -290,6 +290,11 @@ def run_valid(row, rec, foreign_busy_cores=0.0):
 
     A run over its limit, not finished or out of memory at the full cap is a FINISHED run (#878): it is valid, it counts toward the runs a cell needs (repeating it only
     wastes hours), and it has no figure, so the cell shows its outcome (`run_outcome`)."""
+    if rec is not None and rec.get("memory_end"):
+        return (
+            False,
+            sq.MEMORY_END_PREFIX,
+        )  # ended for memory below the cap and repeated at it, whatever its row says (#794)
     if rec is not None and rec.get("timeout"):
         return True, ""
     if row.get("cpus_ok") is False:

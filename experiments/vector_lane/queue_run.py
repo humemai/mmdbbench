@@ -115,14 +115,16 @@ def split_by_need(cells, declared_mb, measured_mb, cfg):
 
 def run_readings(rows, changes=()):
     """`of(rec)`: (the row of a queue record or None, the highest container peak read for that run or None). `changes` are the second rows (#907): a served engine's
-    container may grow while it is changed, after its own row was read, and the higher peak counts."""
+    container may grow while it is changed, after its own row was read, and the higher peak counts; a server killed for memory in the changes counts too (#794)."""
     row_of = {r.get("exec_id") or ("job", r.get("job")): r for r in rows}
-    after = {r.get("exec_id") or ("job", r.get("job")): r.get("container_peak_mib") for r in changes}
+    second = {r.get("exec_id") or ("job", r.get("job")): r for r in changes}
 
     def of(rec):
         key = rec.get("exec_id") or ("job", rec["job"])
-        row = row_of.get(key)
-        peaks = [x for x in ((row or {}).get("container_peak_mib"), after.get(key)) if x is not None]
+        row, after = row_of.get(key), second.get(key) or {}
+        peaks = [x for x in ((row or {}).get("container_peak_mib"), after.get("container_peak_mib")) if x is not None]
+        if row is not None and after.get("server_oom_killed"):
+            row = dict(row, server_oom_killed=True)
         return row, max(peaks, default=None)
 
     return of
@@ -143,9 +145,9 @@ def learn_peaks(qlog, rows, full_mb=None, changes=(), served=lambda cell: False,
     reading gives no figure, and a cell with no figure is not in the result. With `full_mb` (the cap of the lane, MiB), a run that reached its limit (`reached_limit`) while that limit was below the cap is left out: its
     figure is the limit, and the cell is run again at the cap (#878). A record with `invalid_reason` (the queue judged the run invalid) gives nothing either.
 
-    A run that ended censored (over a limit, not finished, out of memory at the cap) is a finished calibration and gives a figure too (`sq.censored_peak`, #794);
-    a served cell (`served(cell)`) whose container peak was not read has only its client's memory, so its figure is the cap. `marks` {cell: outcome or None} is
-    filled for the cells that get a figure."""
+    A run that ended censored (over a limit, not finished, out of memory at the cap) is a finished calibration and gives a figure too (`sq.censored_peak`, #794).
+    A served cell (`served(cell)`) whose container peak was not read has only its client's memory, whatever its outcome: it gives no figure below the cap, and the
+    cap at the cap (#883). `marks` {cell: outcome or None} is filled for the cells that get a figure."""
     readings = run_readings(rows, changes)
     out = {}
     for rec in qlog:
@@ -158,11 +160,10 @@ def learn_peaks(qlog, rows, full_mb=None, changes=(), served=lambda cell: False,
             continue
         if full_mb and (rec.get("need_mb") or 0) < full_mb and reached_limit(rec, row, server, full_mb):
             continue
-        v = memory_peak.run_peak_mib(rec.get("memory_peak_mib"), server)
-        if censored:
-            if served(rec["cell"]) and server is None:
-                v = None
-            v = sq.censored_peak(outcome, v, not full_mb or (rec.get("need_mb") or 0) >= full_mb, full_mb)
+        unread = served(rec["cell"]) and server is None
+        v = None if unread else memory_peak.run_peak_mib(rec.get("memory_peak_mib"), server)
+        if censored or unread:
+            v = sq.censored_peak(outcome, v, bool(full_mb) and (rec.get("need_mb") or 0) >= full_mb, full_mb)
         if v is not None:
             out[rec["cell"]] = max(out.get(rec["cell"], 0.0), v)
             if marks is not None:
@@ -207,10 +208,11 @@ def queue_hooks(
     full_mb=None,
     after_run=None,
     calibration=False,
+    change_rows=None,
 ):
     """The `start` and `finish` of `shared_queue.run_queue` over the runs of this lane. `after_run(job, record)` is called as each run ends, after its record is logged (the calibration saves the peaks there, #878). `argv_for(job)` is the command of a run (the job's `cell` is this
     lane's own cell id); `rows()` returns the rows written so far (each has the `job` the child got in VECLANE_JOB). `env_extra` is added to the
-    environment of every child (a mixed pass names its modality and id there, humemai/mmdbbench#648)."""
+    environment of every child (a mixed pass names its modality and id there, humemai/mmdbbench#648). `change_rows()` returns the rows of the changes (#907)."""
     passed, temp = gate()
     used = set()
     for w in cfg.workers:
@@ -256,18 +258,22 @@ def queue_hooks(
             child.stat_at(t_timed) if t_timed else None
         )  # foreign load is read over the timed part, not the copy of the store and the open (#878)
         foreign = covariates.busy_cores(stat_from or child.stat0, stat1, [c for c in stat1 if c not in used])
+        outcome = mine[-1].get("outcome") if mine else None
+        flagged = bool(mine and mine[-1].get("server_oom_killed"))  # the kernel killed the served engine at its limit
+        at_cap = full_mb is not None and rec["need_mb"] >= sq.need_mb(cfg, full_mb)
+        second = [r for r in (change_rows() if change_rows else []) if r.get("exec_id") == child.exec_id]
         memory_end = (
-            not child.timed_out
-            and (not mine or mine[-1].get("outcome") in ("error", None))
-            and memory_peak.ended_for_memory(
-                child.p.returncode,
-                child.peak_mib,
-                rec["need_mb"],
-                # the kernel killed the served engine at its limit
-                flagged=bool(mine and mine[-1].get("server_oom_killed")),
+            (
+                not child.timed_out
+                and (not mine or outcome in ("error", None))
+                and memory_peak.ended_for_memory(child.p.returncode, child.peak_mib, rec["need_mb"], flagged=flagged)
             )
+            # over cap or stopped at the run cap behind a killed server is a memory end too
+            or memory_peak.killed_without_answer(None if child.timed_out else outcome, flagged)
+            # killed in the changes: below the cap the run is repeated at it; at the cap the search's own row stands
+            or (not at_cap and any(r.get("server_oom_killed") for r in second))
         )
-        at_full = memory_end and full_mb is not None and rec["need_mb"] >= sq.need_mb(cfg, full_mb)
+        at_full = memory_end and at_cap
         record = {
             "job": job["job"],
             "exec_id": child.exec_id,
@@ -298,10 +304,14 @@ def queue_hooks(
                 "throttle_ms"
             ],  # the queue's own delta; a failed end read stays None (not measured), never a later sample (#615)
             "throttle_share": rec.get("throttle_share"),  # recorded for every run, calibration included (#755)
-            "timeout": child.timed_out,
+            "timeout": child.timed_out and not memory_end,
             "foreign_window": "timed part" if stat_from else "whole run",
-            "outcome": "did not finish" if child.timed_out else ("out of memory" if at_full else None),
+            "outcome": "out of memory"
+            if at_full
+            else ("did not finish" if child.timed_out and not memory_end else None),
         }
+        if memory_end and not at_full:
+            record["memory_end"] = True  # the run is repeated at the cap: it counts for nothing (`verdict.run_valid`)
         if not child.timed_out and not memory_end and mine:
             ok, why = verdict.run_valid(mine[-1], record if throttle_voids else None, foreign)
             if not ok:
@@ -314,7 +324,7 @@ def queue_hooks(
         if after_run is not None:
             after_run(job, record)
         mine = [r for r in rows() if r.get("exec_id") == child.exec_id]  # read again: the queue log is a row source too
-        if child.timed_out:
+        if child.timed_out and not memory_end:
             rec["settled"] = (
                 "did not finish"  # the run cap passed: a finished run with no figure; the first one settles the cell (#878)
             )

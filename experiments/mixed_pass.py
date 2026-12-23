@@ -249,7 +249,7 @@ class VectorLane:
     """The vector lane in a mixed pass. It has its own harness, not the table driver's (`vector_lane`: its schedule, its cells that are `arm/dataset`, its
     child `python -m vector_lane cell`, its rows and its `verdict`), so this adapter gives the pass the same methods as `Lane`: calibration block, queue
     items, hooks and the valid runs of a restart. The lane's own code does the work (`vector_lane.__main__` and `queue_run.queue_hooks`), as in its
-    `run-plan --phase queue`; the vector lane has no solo pass, so no wall time is predicted for its cells (the queue's default, as in its own queue)."""
+    `run-plan --phase queue`. The vector lane has no solo pass, so the wall time of a cell is that of its calibration run (`calibration_walls`)."""
 
     def __init__(self, name, a, vm):
         if SEP in name or not name:
@@ -374,6 +374,22 @@ class VectorLane:
         log_path = os.path.join(self.a.out_dir, "queue_CALIBRATION.jsonl")
         return set(self.vm.cells_over_first_limit(log_path, list(small), self.a.mem_gib * 1024))
 
+    def calibration_walls(self):
+        """{cell: seconds} from start to end of the calibration run of each cell, as the queue recorded them: the vector rows carry no wall time. A run that
+        finished counts, also one without a figure (over its limit, out of memory, or stopped at the run cap); a failed one does not. The lane's own
+        `calibrate` logs its runs at the lane cap apart (`_FALLBACK`), and the later run of a cell replaces the earlier one."""
+        out_dir, censored = self.a.out_dir, self.vm.verdict.CENSORED
+        rows = {r.get("exec_id"): r for r in self.vm.read_rows(os.path.join(out_dir, "rows_CALIBRATION.jsonl"))}
+        walls = {}
+        for name in ("queue_CALIBRATION.jsonl", "queue_CALIBRATION_FALLBACK.jsonl"):
+            for rec in self.vm.queue_run.read_log(os.path.join(out_dir, name)):
+                row = rows.get(rec.get("exec_id"))
+                outcome = None if row is None else row.get("outcome")
+                answered = row is not None and not row.get("error") and outcome not in ("error", None)
+                if answered or outcome in censored or rec.get("outcome") in censored:
+                    walls[rec["cell"]] = max(rec["end"] - rec["start"], 1e-6)
+        return walls
+
     def items(self, learned, cfg, exclude=()):
         suffix = self.vm.schedule.CONTROL_SUFFIX
         cells, out = split_excluded(self.vm.schedule.queue_cells(self.sched), set(exclude), suffix)
@@ -381,15 +397,20 @@ class VectorLane:
             needs = self.vm.block_needs(self.a, cells, learned, cfg, False)
         except SystemExit as e:  # the lane's own refusal: a cell above the whole budget stops the start
             raise sq.QueueError(str(e))
+        walls = (
+            self.calibration_walls()
+        )  # no run of a cell yet: the placeholder, which `balance` refuses, as in the other lanes
         return {
             c: dict(
                 needed=self.sched["needed"],
                 rule={k: self.sched[k] for k in ("needed_spread", "spread_limit") if k in self.sched},
-                wall=None,
+                wall=walls.get(self.vm.schedule.real_cell(c), core.FALLBACK_WALL_S),
                 cls="vector",
                 peak=needs[c],
                 full=self.a.mem_gib * 1024,
                 aa=c.endswith(suffix),
+                searched=self.vm.schedule.real_cell(c) in walls,  # its wall holds the search for the operating point
+                unlogged=self.vm.schedule.real_cell(c) not in walls and self.vm.schedule.real_cell(c) in learned,
             )
             for c in cells
         }, {c: EXCLUDED_WHY for c in out}
@@ -562,6 +583,7 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=(), part=
     cells, needed, durations, classes, modalities, peaks, solo_only, aa_cells = [], {}, {}, {}, {}, {}, {}, []
     full = {}  # the full cap of every queued cell: a first memory end sends the cell here (#878)
     excluded = set(exclude)
+    flagged = {"searched": [], "unlogged": []}  # the vector lane's marks on its walls, for `balance`
     rules = set()  # the base `needed` and the spread rule of every queued cell: one for the whole pass
     for ln in lanes:
         mine = {split_key(k)[1] for k in excluded if split_key(k)[0] == ln.name}
@@ -584,6 +606,9 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=(), part=
             full[k] = it.get("full", it["peak"])
             if it["aa"]:
                 aa_cells.append(k)
+            for mark, marked in flagged.items():
+                if it.get(mark):
+                    marked.append(k)
     if not cells:
         raise sq.QueueError("no cell is queued in any lane")
     if len(rules) > 1:
@@ -608,6 +633,7 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=(), part=
     )
     queue["classes"] = classes
     queue["aa_cells"] = sorted(aa_cells)
+    queue.update({f"{mark}_walls": sorted(marked) for mark, marked in flagged.items()})
     return queue, solo_only
 
 
@@ -670,12 +696,23 @@ def balance_report(queue, top=3):
         f"  estimate: {hours:.1f} worker-hours at the queued runs, about {hours / queue['n_workers']:.1f} h on {queue['n_workers']} workers "
         f"(a cell that spreads adds 2 runs); {len(untimed)} cells have no wall time and are not counted"
         + (f" ({left_out})" if untimed else "")
+        + (
+            f"; {len(queue['searched_walls'])} vector cells are timed by their calibration run, which also searches for the operating point, "
+            "so their part is an upper bound"
+            if queue.get("searched_walls")
+            else ""
+        )
     )
     unmeasured = placeholder_walls(queue)
     if unmeasured:
         lines.append(
             f"  NOT AN ESTIMATE: {len(unmeasured)} cells have the placeholder wall of {core.FALLBACK_WALL_S:.0f} s, not a measured one "
             f"(plan each lane again after calibrate): {', '.join(unmeasured[:5])}"
+        )
+    if queue.get("unlogged_walls"):
+        lines.append(
+            f"  {len(queue['unlogged_walls'])} vector cells have a saved peak and no logged calibration run: delete their entries from the lane's "
+            f"peaks.json and calibrate again: {', '.join(queue['unlogged_walls'])}"
         )
     names = sorted(set(mods.values()))
     for m in names:

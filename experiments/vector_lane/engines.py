@@ -957,11 +957,19 @@ def start_container(cfg, image, ports, args=(), command=()):
         a += ["-p", f"127.0.0.1::{p}"]
     a += containers.owner_labels()
     a += JOB_LABEL
-    subprocess.run([*a, *args, image, *command], check=True, capture_output=True, text=True)
     mapped = {}
-    for p in ports:
-        out = subprocess.run(["docker", "port", name, f"{p}/tcp"], check=True, capture_output=True, text=True).stdout
-        mapped[p] = int(out.splitlines()[0].split(":")[-1])
+    try:
+        subprocess.run([*a, *args, image, *command], check=True, capture_output=True, text=True)
+        for p in ports:
+            out = subprocess.run(
+                ["docker", "port", name, f"{p}/tcp"], check=True, capture_output=True, text=True
+            ).stdout
+            mapped[p] = int(out.splitlines()[0].split(":")[-1])
+    except BaseException:
+        containers.remove(
+            name
+        )  # the caller has no name yet: a server killed while it starts is read (`OOM_KILLED`) and removed here
+        raise
     return name, mapped
 
 

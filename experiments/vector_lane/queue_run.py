@@ -113,12 +113,26 @@ def split_by_need(cells, declared_mb, measured_mb, cfg):
     return need, too_big
 
 
-def reached_limit(rec, limit_mb=None):
-    """True when a run's peak (the cgroup's, which counts the file cache) reached `memory_peak.BREACH_FRACTION` of the limit it ran in, or it was killed for memory: such a run says the
-    limit was too small, not what the cell needs (#878). `limit_mb` defaults to the run's own `need_mb`."""
-    limit = limit_mb or rec.get("need_mb")
-    peak = rec.get("memory_peak_mib")
-    return bool(limit and peak is not None and peak >= memory_peak.BREACH_FRACTION * limit) or (
+def run_readings(rows, changes=()):
+    """`of(rec)`: (the row of a queue record or None, the highest container peak read for that run or None). `changes` are the second rows (#907): a served engine's
+    container may grow while it is changed, after its own row was read, and the higher peak counts."""
+    row_of = {r.get("exec_id") or ("job", r.get("job")): r for r in rows}
+    after = {r.get("exec_id") or ("job", r.get("job")): r.get("container_peak_mib") for r in changes}
+
+    def of(rec):
+        key = rec.get("exec_id") or ("job", rec["job"])
+        row = row_of.get(key)
+        peaks = [x for x in ((row or {}).get("container_peak_mib"), after.get(key)) if x is not None]
+        return row, max(peaks, default=None)
+
+    return of
+
+
+def reached_limit(rec, row=None, server_mib=None, cap_mb=None):
+    """True when a run reached the limit it ran in (`memory_peak.filled_limit`: the client's scope, the server's container, or an OOM kill there), or its child was
+    killed for memory: such a run says the limit was too small, not what the cell needs (#878, #794)."""
+    oom = bool((row or {}).get("server_oom_killed"))
+    return memory_peak.filled_limit(rec.get("memory_peak_mib"), server_mib, rec.get("need_mb"), cap_mb, oom) or (
         rec.get("rc") in memory_peak.OOM_EXIT_CODES
     )
 
@@ -126,29 +140,27 @@ def reached_limit(rec, limit_mb=None):
 def learn_peaks(qlog, rows, full_mb=None, changes=(), served=lambda cell: False, marks=None):
     """{cell: peak in MiB} from the valid runs of a calibration block: the run's cgroup peak (the client and an in-process engine) plus the container's own
     peak for a served engine (`container_peak_mib` of the row, read before the container stopped), the highest over the cell's runs. A run with neither
-    reading gives no figure, and a cell with no figure is not in the result. With `full_mb` (the cap of the lane, MiB), a run that reached its limit while that limit was below the cap is left out: its
-    figure is the limit, and the cell is run again at the cap (#878).
+    reading gives no figure, and a cell with no figure is not in the result. With `full_mb` (the cap of the lane, MiB), a run that reached its limit (`reached_limit`) while that limit was below the cap is left out: its
+    figure is the limit, and the cell is run again at the cap (#878). A record with `invalid_reason` (the queue judged the run invalid) gives nothing either.
 
     A run that ended censored (over a limit, not finished, out of memory at the cap) is a finished calibration and gives a figure too (`sq.censored_peak`, #794);
     a served cell (`served(cell)`) whose container peak was not read has only its client's memory, so its figure is the cap. `marks` {cell: outcome or None} is
     filled for the cells that get a figure."""
-    row_of = {r.get("exec_id") or ("job", r.get("job")): r for r in rows}
-    after = {r.get("exec_id") or ("job", r.get("job")): r.get("container_peak_mib") for r in changes}
+    readings = run_readings(rows, changes)
     out = {}
     for rec in qlog:
-        key = rec.get("exec_id") or ("job", rec["job"])
-        row = row_of.get(key)
+        if rec.get("invalid_reason"):
+            continue
+        row, server = readings(rec)
         outcome = "did not finish" if rec.get("timeout") else verdict.run_outcome(row, rec)
         censored = outcome in sq.SETTLING_OUTCOMES
         if not censored and (row is None or row.get("error") or outcome in ("error", None)):
             continue
-        if full_mb and (rec.get("need_mb") or 0) < full_mb and reached_limit(rec):
+        if full_mb and (rec.get("need_mb") or 0) < full_mb and reached_limit(rec, row, server, full_mb):
             continue
-        # `changes`: the second rows (#907). A served engine's container may grow while it is changed, after its own row was read: the higher peak counts
-        peaks = [x for x in ((row or {}).get("container_peak_mib"), after.get(key)) if x is not None]
-        v = memory_peak.run_peak_mib(rec.get("memory_peak_mib"), max(peaks, default=None))
+        v = memory_peak.run_peak_mib(rec.get("memory_peak_mib"), server)
         if censored:
-            if served(rec["cell"]) and not peaks:
+            if served(rec["cell"]) and server is None:
                 v = None
             v = sq.censored_peak(outcome, v, not full_mb or (rec.get("need_mb") or 0) >= full_mb, full_mb)
         if v is not None:
@@ -290,6 +302,12 @@ def queue_hooks(
             "foreign_window": "timed part" if stat_from else "whole run",
             "outcome": "did not finish" if child.timed_out else ("out of memory" if at_full else None),
         }
+        if not child.timed_out and not memory_end and mine:
+            ok, why = verdict.run_valid(mine[-1], record if throttle_voids else None, foreign)
+            if not ok:
+                record["invalid_reason"] = (
+                    why  # on disk before `after_run` reads the log: an invalid run saves no peak (#794)
+                )
         with open(log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
         containers.sweep_dead_owners()  # a container of a cell that ended without closing it goes here; one whose owner lives is never touched

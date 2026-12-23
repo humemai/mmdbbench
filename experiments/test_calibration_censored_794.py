@@ -5,6 +5,7 @@ another reason (a crash, a wrong answer) stays missing. Fake children; no engine
 import json
 import os
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -112,6 +113,7 @@ if kind == "slow":
     time.sleep(60)
 if kind == "oom":
     os.kill(os.getpid(), signal.SIGKILL)
+limit = int(os.environ.get("VECLANE_MEM_LIMIT_MB", "0"))
 row = {"exec_id": os.environ["VECLANE_EXEC"], "job": os.environ["VECLANE_JOB"], "mixed_pass": os.environ.get("VECLANE_MIXED_PASS"),
        "role": "data", "rep": rep, "mode": "parallel" if os.environ.get("VECLANE_MIXED_PASS") else "calibration",
        "outcome": "reached", "recall10": 0.99, "qps": 100.0, "p50_ms": 1.0, "p99_ms": 2.0, "build_s": 1.0, "ingest_s": 1.0, "index_s": 1.0}
@@ -121,6 +123,8 @@ if kind == "served oom":
     row.update(outcome="error", error="ConnectionError: the server is gone", server_oom_killed=True)
 if kind == "crash":
     row.update(outcome="error", error="boom")
+if kind == "fills":  # the server fills a limit below the cap and the run still answers
+    row["container_peak_mib"] = 0.97 * limit if limit < 8000 else 300.0
 if kind == "ok":
     row["container_peak_mib"] = 300.0  # no cgroup here: an answering run's reading
 elif os.environ.get("CONTAINER_PEAK"):
@@ -195,6 +199,7 @@ def test_a_vector_calibration_run_that_ended_censored_is_finished_and_the_pass_s
     with open(os.path.join(lane.a.out_dir, "verdict.json")) as f:
         cell = json.load(f)["cells"][bad]
     assert cell["outcome"] == outcome
+    assert cell["outcomes"] == {outcome: 1} and cell["attempts"] == 1  # one run, counted once
     ran = [r for r in map(json.loads, open(os.path.join(lane.a.out_dir, "queue.jsonl"))) if r["cell"] == bad]
     assert len(ran) == 1  # the first run settles the cell
 
@@ -210,3 +215,238 @@ def test_a_vector_calibration_run_that_crashed_stays_missing(tmp_path, monkeypat
     with pytest.raises(sq.QueueError, match="calibration is incomplete") as e:
         mp.calibrate_all([lane], cfg(), log=lambda *_: None)
     assert mp.key("vector", bad) in str(e.value)
+
+
+# ---------------------------------------------------------------- the whole path: served and embedded, first limit and lane cap, every ending
+
+CAP, FIRST = 8000, 2000  # MiB: the lane cap and the first limit
+CLIENT, SERVER = (
+    500.0,
+    700.0,
+)  # what a run that fits uses: the client (and an embedded engine), and a server's container
+
+
+def need(limit):
+    return sq.need_mb(cfg(), limit)  # the limit with the margin, which the client's scope gets
+
+
+def full_of(limit):
+    return 0.97 * min(need(limit), CAP)  # a container's limit is never above the cap
+
+
+# (served, ending) -> {limit: (saved peak, mark, what happens next)}. Next: "done" (nothing more), "cap" (runs at the cap), "repeat" (the queue runs it
+# again at this limit; after three tries the cell goes to the cap, or at the cap it is listed). The same rows are the table in the PR.
+S, E = CLIENT + SERVER, CLIENT
+PATHS = {
+    (True, "answered"): {FIRST: (S, None, "done"), CAP: (S, None, "done")},
+    (False, "answered"): {FIRST: (E, None, "done"), CAP: (E, None, "done")},
+    (True, "over cap"): {FIRST: (S, "over cap", "done"), CAP: (S, "over cap", "done")},
+    (False, "over cap"): {FIRST: (E, "over cap", "done"), CAP: (E, "over cap", "done")},
+    (True, "filled, then over cap"): {FIRST: (None, None, "cap"), CAP: ("filled", "over cap", "done")},
+    (False, "filled, then over cap"): {FIRST: (None, None, "cap"), CAP: ("filled", "over cap", "done")},
+    (True, "over cap, server peak unread"): {FIRST: (None, None, "cap"), CAP: (CAP, "over cap", "done")},
+    (True, "out of memory"): {FIRST: (None, None, "cap"), CAP: (CAP, "out of memory", "done")},
+    (False, "out of memory"): {FIRST: (None, None, "cap"), CAP: (CAP, "out of memory", "done")},
+    (True, "crash"): {FIRST: (None, None, "repeat"), CAP: (None, None, "repeat")},
+    (False, "crash"): {FIRST: (None, None, "repeat"), CAP: (None, None, "repeat")},
+    (True, "over cap, outside load"): {FIRST: (None, None, "repeat"), CAP: (None, None, "repeat")},
+    (False, "over cap, outside load"): {FIRST: (None, None, "repeat"), CAP: (None, None, "repeat")},
+}
+NOT_FINISHED = {
+    (True, "not finished"): {FIRST: (S, "not finished", "done"), CAP: (S, "not finished", "done")},
+    (False, "not finished"): {FIRST: (E, "not finished", "done"), CAP: (E, "not finished", "done")},
+}
+CASES = [(s, e, limit, want[limit]) for (s, e), want in {**PATHS, **NOT_FINISHED}.items() for limit in (FIRST, CAP)]
+IDS = [f"{'served' if s else 'embedded'}-{e}-{'first' if limit == FIRST else 'cap'}" for s, e, limit, _ in CASES]
+
+
+def _want_peak(peak, served, limit):
+    if peak != "filled":
+        return peak
+    return round(CLIENT + full_of(limit), 1) if served else round(0.97 * need(limit), 1)
+
+
+def _table_path(tmp_path, served, ending, limit):
+    cell = "sqlite/table_olap/tpch_small/q01@-"
+    sch = {"classes": {cell: "light"}, "peaks_mb": {cell: CAP}}
+    ctx = {"work": str(tmp_path), "claim_cpus": "0-3", "run_name": "r", "no_cgroup": True}
+    start, finish = driver.lane_hooks(
+        ctx, cfg(), sch, {cell: {"backend": "sqlite"}}, {cell: limit}, calibration=True, log=lambda *_: None
+    )
+    row = {"backend": "sqlite", "lane": "table_olap", "scale": "tpch_small", "workload": "q01", "durability_class": "-"}
+    row.update(run="r", mode="calibration", role="calibration", valid=True, metrics={}, cgroup_peak_mib=CLIENT)
+    row.update(outcome="answered", engine_class="served" if served else "embedded", peak_mb=float(limit))
+    if served:
+        row["server_mem_peak_mib"] = SERVER
+    if "over cap" in ending:
+        row.update(outcome="over cap", cap_scope="query", cap_s=300, error="one query passed the cap")
+    if ending == "not finished":
+        row.update(outcome="not finished", error="not finished within 55 min")
+    if "filled" in ending:
+        row.update({"server_mem_peak_mib": full_of(limit)} if served else {"cgroup_peak_mib": 0.97 * need(limit)})
+    if "unread" in ending:
+        row["server_mem_peak_mib"] = None
+    if ending == "out of memory":
+        row.pop("outcome")
+        if served:
+            row.update(outcome="error", server_oom_killed=True, server_mem_peak_mib=None, error="server is gone")
+        else:
+            row.update(invalid_reason="no row", error="child exit -9", cgroup_peak_mib=0.97 * need(limit), valid=False)
+    if ending == "crash":
+        row.pop("outcome")
+        row.update(invalid_reason="no row", error="child exit 1", valid=False)
+    if "outside load" in ending:
+        row["foreign_containers"] = 1
+    rec = {"worker": 0, "extra": False, "need_mb": need(limit), "overlaps": [], "busy_fraction": 0.0}
+    rec.update(window=lambda a, b: ([], 0.0), throttle_reason=None)
+    proc = SimpleNamespace(run=SimpleNamespace(finish=lambda ctx: dict(row), limit_mb=need(limit)))
+    reason = finish({"job": "c1", "cell": cell, "rep": 1, "block": 1}, proc, rec)
+    peak = driver.read_peaks(ctx, sch).get(cell)
+    marks = _marks(str(tmp_path)) if (tmp_path / "peaks_censored.json").exists() else {}
+    to_cap = limit < CAP and (cell in driver.calibration_went_over(ctx, sch, {cell: limit}) or peak is None)
+    return reason, peak, marks.get(cell), to_cap
+
+
+def _vector_path(tmp_path, monkeypatch, served, ending, limit):
+    import vector_lane.__main__ as vm
+    from vector_lane import containers, covariates, queue_run
+
+    monkeypatch.setattr(containers, "sweep_dead_owners", lambda *a, **k: [])
+    cell = "pgvector/sift1m" if served else "sqlite_vec1/sift1m"
+    rows_path, log_path = str(tmp_path / "rows_CALIBRATION.jsonl"), str(tmp_path / "queue_CALIBRATION.jsonl")
+    peaks_path = str(tmp_path / "peaks.json")
+    a = SimpleNamespace(mem_gib=CAP / 1024)
+    _, finish = queue_run.queue_hooks(
+        cfg(),
+        None,
+        lambda: vm.read_rows(rows_path),
+        log_path,
+        gate=lambda: (True, 40.0),
+        temp_now=lambda: 40.0,
+        read_stat=lambda: "cpu0 1 0 0 1\n",
+        throttle_voids=False,
+        full_mb=CAP,
+        calibration=True,
+        after_run=lambda job, record: vm.save_peaks_file(a, rows_path, log_path, peaks_path),
+    )
+    row = {"exec_id": "e1", "job": "c1", "role": "data", "rep": 1, "mode": "calibration", "outcome": "reached"}
+    if served:
+        row["container_peak_mib"] = SERVER
+    rc, client, timed_out = 0, CLIENT, False
+    if "over cap" in ending:
+        row.update(outcome="over cap", cap_scope="query", cap_s=3600, error="passed its limit")
+    if ending == "not finished":  # stopped at the run cap; here the cell wrote its row as it closed
+        timed_out, rc = True, -15
+    if "filled" in ending:
+        if served:
+            row["container_peak_mib"] = full_of(limit)
+        else:
+            client = 0.97 * need(limit)
+    if "unread" in ending:
+        del row["container_peak_mib"]
+    if ending == "out of memory" and served:
+        row.update(outcome="error", error="the server is gone", server_oom_killed=True)
+        row.pop("container_peak_mib")
+    elif ending == "out of memory":
+        row, rc, client = None, -9, 0.97 * need(limit)
+    if ending == "crash":
+        row, rc = None, 1
+    if row is not None:
+        if "outside load" in ending:
+            row["cpus_ok"] = False
+        (tmp_path / "rows_CALIBRATION.jsonl").write_text(json.dumps(row) + "\n")
+    child = SimpleNamespace(exec_id="e1", timed_out=timed_out, stat_at=lambda t: None, temp0=40.0, temp_max=40.0)
+    child.stat0 = covariates.parse_cpu_busy("cpu0 1 0 0 1\n")
+    child.p, child.peak_mib = SimpleNamespace(returncode=rc), client
+    rec = {"worker": 0, "cpus": "0-1", "need_mb": need(limit), "extra": False, "t0": 0.0, "t1": 1.0}
+    rec.update(overlaps=[], busy_fraction=0.0, throttle_ms=None)
+    reason = finish({"job": "c1", "cell": cell, "rep": 1, "block": 1}, child, rec)
+    peak = json.load(open(peaks_path)).get(cell)
+    marks = _marks(str(tmp_path)) if (tmp_path / "peaks_censored.json").exists() else {}
+    to_cap = limit < CAP and (cell in vm.cells_over_first_limit(log_path, [cell], CAP) or peak is None)
+    return reason, peak, marks.get(cell), to_cap
+
+
+@pytest.mark.parametrize("lane", ["table", "vector"])
+@pytest.mark.parametrize("served,ending,limit,want", CASES, ids=IDS)
+def test_every_ending_of_a_calibration_run(tmp_path, monkeypatch, lane, served, ending, limit, want):
+    peak, mark, after = want
+    if lane == "vector" and ending == "not finished":
+        mark = "did not finish"  # the vector lane's word for it
+    if lane == "table":
+        reason, got_peak, got_mark, to_cap = _table_path(tmp_path, served, ending, limit)
+    else:
+        reason, got_peak, got_mark, to_cap = _vector_path(tmp_path, monkeypatch, served, ending, limit)
+    again = reason is not None and not reason.startswith(sq.OVER_CAP_PREFIX)
+    got = "repeat" if again else ("cap" if to_cap or reason is not None else "done")
+    expected = _want_peak(peak, served, limit)
+    assert (got_peak, got_mark, got) == (
+        expected if expected is None else pytest.approx(expected, abs=0.1),
+        mark,
+        after,
+    )
+
+
+def test_the_first_step_of_a_vector_lane_that_filled_its_limit_runs_again_at_the_cap(tmp_path, monkeypatch):
+    import vector_lane.__main__ as vm
+    from vector_lane import queue_run
+
+    monkeypatch.setenv("MMDB_HARNESS_COMMIT", "0" * 40)
+    lane, bad = _vector(tmp_path, monkeypatch, "fills", "pgvector")
+    hooked = queue_run.queue_hooks
+    monkeypatch.setattr(queue_run, "queue_hooks", lambda *a, **k: hooked(*a, **dict(k, cgroup=False)))
+    lane.a.no_cgroup, lane.a.calibration_first_gb = False, 2
+    os.makedirs(lane.a.out_dir, exist_ok=True)
+    vm.calibrate_cells(lane.a, lane.sched, cfg(), lane.spec, [bad], {}, lane.peaks_path)
+    assert lane.read_peaks()[bad] == 300.0  # the run at the cap, not the one that filled the 2 GiB
+
+
+def test_a_single_table_lane_sends_a_served_cell_with_no_server_peak_to_the_cap(tmp_path, monkeypatch):
+    lane, bad = _table(tmp_path, monkeypatch, "cell")
+    monkeypatch.setattr(driver, "run_peak_mib", lambda r: None if core.row_key(r) == bad else 700.0)
+    monkeypatch.setattr(driver, "client_scoped", lambda ctx: True)
+    fake = driver.subprocess.Popen
+
+    def with_pid(*a, **k):
+        p = fake(*a, **k)
+        p.pid = 0
+        return p
+
+    monkeypatch.setattr(driver.subprocess, "Popen", with_pid)
+    lane.schedule["calibration_first_mb"] = 1024
+    lane.setup()
+    driver.calibrate(lane.ctx, cfg(), lane.schedule, lane.cbid, log=lambda *_: None)
+    rows = [r for r in driver.calibration_rows(lane.ctx) if core.row_key(r) == bad]
+    assert [r["peak_mb"] for r in rows] == [1024.0, lane.schedule["peaks_mb"][bad]]
+    # an interrupted calibration: only the first step's run is on disk. The restart goes to the cap at once
+    cap = lane.schedule["peaks_mb"][bad]
+    path = os.path.join(lane.ctx["work"], "rows.jsonl")
+    kept = [r for r in core.read_rows(path) if not (core.row_key(r) == bad and r["peak_mb"] == cap)]
+    with open(path, "w") as f:
+        f.writelines(json.dumps(r) + "\n" for r in kept)
+    peaks = os.path.join(lane.ctx["work"], "peaks.json")
+    with open(peaks) as f:
+        saved = {c: v for c, v in json.load(f).items() if c != bad}
+    with open(peaks, "w") as f:
+        json.dump(saved, f)
+    driver.calibrate(lane.ctx, cfg(), lane.schedule, lane.cbid, log=lambda *_: None)
+    rows = [r for r in driver.calibration_rows(lane.ctx) if core.row_key(r) == bad]
+    assert [r["peak_mb"] for r in rows] == [1024.0, cap]
+
+
+def test_a_server_that_dies_while_it_starts_leaves_no_container(monkeypatch):
+    from vector_lane import containers, engines
+
+    def run(argv, **k):
+        if argv[1] == "port":
+            raise engines.subprocess.CalledProcessError(1, argv)
+        return SimpleNamespace(returncode=0, stdout="")
+
+    gone = []
+    monkeypatch.setattr(engines.subprocess, "run", run)
+    monkeypatch.setattr(containers, "owner_labels", lambda: [])
+    monkeypatch.setattr(containers, "remove", gone.append)
+    spec = SimpleNamespace(run_id="x", container_memory=lambda: "1g", cpuset=None)
+    with pytest.raises(engines.subprocess.CalledProcessError):
+        engines.start_container(spec, "img", [1])
+    assert gone == ["vector_lane-x"]

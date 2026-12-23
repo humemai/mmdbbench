@@ -603,7 +603,8 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration, cap_mb=Non
     log_path = os.path.join(a.out_dir, f"queue{tag}.jsonl")
 
     argv_for = timed_argv_for(a, spec, base, calibration)
-    have = valid_have(rows_path, log_path, calibration)
+    # a calibration block holds only cells with no peak, so no earlier run of one counts: a run that filled its first limit is valid and still measured again (#794)
+    have = {} if calibration else valid_have(rows_path, log_path, calibration)
     figures = {} if calibration else valid_figures(rows_path, log_path)
 
     def save_learned_peaks(job=None, record=None):
@@ -721,12 +722,16 @@ def calibrate_cells(a, s, cfg, spec, cells, peaks, peaks_path):
 
 
 def cells_over_first_limit(log_path, cells, cap_mb):
-    """The cells with a calibration run below the cap that reached 95 percent of its limit or was killed for memory."""
+    """The cells with a calibration run below the cap that reached its limit (`queue_run.reached_limit`, over the rows beside the log)."""
+    rows_path = os.path.join(os.path.dirname(log_path), "rows_CALIBRATION.jsonl")
+    readings = queue_run.run_readings(read_rows(rows_path), read_rows(changes.path_for(rows_path)))
     return sorted(
         {
             r["cell"]
             for r in queue_run.read_log(log_path)
-            if r["cell"] in set(cells) and (r.get("need_mb") or 0) < cap_mb and queue_run.reached_limit(r)
+            if r["cell"] in set(cells)
+            and (r.get("need_mb") or 0) < cap_mb
+            and queue_run.reached_limit(r, *readings(r), cap_mb)
         }
     )
 
@@ -804,6 +809,8 @@ def cmd_verdict(a):
         if r.get("mode") != "parallel" or r.get("role", "data") != "data":
             continue
         rec = record_of(r)
+        if rec.get("outcome") in verdict.CENSORED:
+            continue  # the run is counted once, from its record, below
         cid = rec["cell"]
         ok, why = verdict.run_valid(r, rec, rec["foreign_busy_cores"])
         attempts[cid] = attempts.get(cid, 0) + 1

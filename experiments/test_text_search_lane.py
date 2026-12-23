@@ -735,6 +735,9 @@ class NoVector(te.TextSQLite):
     def vector_top(self, qvec, k):
         te.TextMixin.vector_top(self, qvec, k)
 
+    def reopen_vectors(self):  # no extension to load, so no download of its source either
+        te.TextMixin.reopen_vectors(self)
+
 
 def test_an_adapter_without_a_form_cannot_express_it(study, tmp_path):
     class NoPhrase(te.TextSQLite):

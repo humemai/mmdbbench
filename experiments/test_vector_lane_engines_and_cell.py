@@ -9,6 +9,8 @@ import struct
 import sys
 
 import numpy as np
+import hashlib
+import net_retry
 import pytest
 
 from vector_lane import __main__ as cli
@@ -106,6 +108,34 @@ def test_vec1_pins_are_the_pinned_release_and_a_changed_archive_is_refused(tmp_p
     with pytest.raises(RuntimeError, match="the pin says"):
         vec1_ext.ensure(str(tmp_path))
     assert not os.path.exists(vec1_ext.library_path(str(tmp_path)))
+
+
+def test_vec1_download_is_retried_after_a_reset(tmp_path, monkeypatch):
+    calls = []
+
+    class Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b"archive"
+
+    def urlopen(url, timeout=0):
+        calls.append(url)
+        if len(calls) == 1:
+            raise ConnectionResetError(104, "Connection reset by peer")
+        return Resp()
+
+    monkeypatch.setattr(vec1_ext.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(net_retry.time, "sleep", lambda s: None)
+    assert vec1_ext._fetch("https://example.invalid/a", hashlib.sha256(b"archive").hexdigest()) == b"archive"
+    assert len(calls) == 2
+    with pytest.raises(RuntimeError, match="the pin says"):  # a wrong file is not fetched again
+        vec1_ext._fetch("https://example.invalid/a", "0" * 64)
+    assert len(calls) == 3
 
 
 def test_sqlite_vec1_refuses_a_library_of_another_release(tmp_path, monkeypatch):

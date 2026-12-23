@@ -166,6 +166,6 @@ A calibration run that ended with a censored outcome (over a limit, not finished
 
 Why: a cell that is always over its limit stopped the calibration of the whole pass, and leaving it out by hand showed it as `not run`.
 
-## Amendment of 2026-12-23: every untimed step runs under the memory cap of a timed cell (Refs #794; added before any timed run of the next pass)
+## Amendment of 2026-12-23: every untimed step that starts a database runs under the memory cap of a timed cell (Refs #794; added before any timed run of the next pass)
 
-Each untimed step (load with its index build, check, qualify) runs under one memory limit, the cap of a timed cell of the lane, the same figure for a served engine's container and for an embedded engine's process (a cgroup scope of the step, no swap, enforced by the kernel), so the heaps and caches derived from that figure are those of a timed cell; a load, check, or qualify step killed at the limit is `out of memory`, and where no scope can be created the record of the step says that no limit was enforced.
+Each untimed step that starts a database (load with its index build, qualify, capabilities, integrity, durability, readback, txncheck, sync-check, sample-check, t02-apart) runs under one memory limit, the cap of a timed cell of the lane, the same figure for a served engine's container and for an embedded engine's process (a cgroup scope of the step, no swap, enforced by the kernel), so the heaps and caches derived from that figure are those of a timed cell; one of these steps killed at the limit is `out of memory`, and where no scope can be created the record of the step says that no limit was enforced. `check-data` and `prepare` start no database and have no limit.

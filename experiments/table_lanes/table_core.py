@@ -423,8 +423,9 @@ def reopen_after_kill(entry, eng):
     os._exit(OVER_CAP_EXIT)
 
 
-# An untimed step (the load with its index build, a check, qualify) in a cgroup of its own, at the memory cap of a timed cell: a served engine's container gets
-# that cap as `--memory`, and this is the same limit for the process of an embedded engine (and for the client of a served one, as in a timed run).
+# An untimed step that starts a database (`UNTIMED_STEPS`: the load with its index build, qualify, the checks after a load) in a cgroup of its own, at the
+# memory cap of a timed cell: a served engine's container gets that cap as `--memory`, and this is the same limit for the process of an embedded engine (and
+# for the client of a served one, as in a timed run).
 STEP_LIMIT_ENV = "MMDB_STEP_LIMIT_MB"  # set in the process that runs a step: the limit of its scope in MiB, or `none` when no scope could be created
 UNTIMED_STEPS = frozenset(
     (
@@ -473,6 +474,12 @@ def can_scope(run=subprocess.run):
 
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
 STOP_GRACE_S = 30  # a step that was told to stop and has not ended by then is killed (an embedded engine that holds the interpreter runs no handler)
+STEP_RESTART_ENV = "MMDB_STEP_RESTART"  # above 0: this start goes on with the step the start before it left (the table lane's `qualify_one`)
+
+
+def _stop_signals():
+    """The stop signals to take over. A SIGHUP that was ignored when the step was started (`nohup`) stays ignored."""
+    return [n for n in STOP_SIGNALS if not (n == signal.SIGHUP and signal.getsignal(n) == signal.SIG_IGN)]
 
 
 def run_step(a, argv=None):
@@ -504,12 +511,17 @@ def _exit_code(code):
 def _start_in_scope(a, limit):
     """The outer process: start this command again in the step's scope, pass a stop on to it, wait, and write the record when the inner one could not."""
     path = step_record_path(a)
-    if os.path.exists(path):  # an earlier run's record is not this run's
+    earlier = None
+    # an earlier run's record is not this run's; the record of the start that this one goes on from is
+    if os.path.exists(path):
+        if int(os.environ.get(STEP_RESTART_ENV) or 0) > 0:
+            with open(path) as f:
+                earlier = json.load(f)
         os.remove(path)
     cmd = step_scope_prefix(limit, f"mmdb-step-{a.cmd}-{os.getpid()}-{time.time_ns()}")
     sys.stdout.flush()
     proc = subprocess.Popen([*cmd, sys.executable, *sys.orig_argv[1:]], env={**os.environ, STEP_LIMIT_ENV: str(limit)})
-    old = {n: signal.signal(n, lambda signum, frame: proc.send_signal(signum)) for n in STOP_SIGNALS}
+    old = {n: signal.signal(n, lambda signum, frame: proc.send_signal(signum)) for n in _stop_signals()}
     try:
         code = proc.wait()
     finally:
@@ -520,7 +532,20 @@ def _start_in_scope(a, limit):
     ):  # it died without writing: the scope is gone with its kill count, so a kill has no evidence
         outcome = stopped_outcome(killed=False, fallback="killed") if code == -signal.SIGKILL else None
         write_step_record(a, _exit_code(code), outcome, limit=limit)
+    if earlier:
+        _keep_earlier_starts(path, earlier)
     return _exit_code(code)
+
+
+def _keep_earlier_starts(path, earlier):
+    """One record for all starts of a step: the largest peak of any of them, and `out of memory` when one of them was."""
+    with open(path) as f:
+        rec = json.load(f)
+    peaks = [r.get("mem_peak_mib") for r in (earlier, rec)]
+    rec["mem_peak_mib"] = max((x for x in peaks if x is not None), default=None)
+    if earlier.get("outcome") == "out of memory":
+        rec["outcome"] = "out of memory"
+    write_json_atomic(path, rec)
 
 
 def _descendants(root):
@@ -552,6 +577,9 @@ def _signal_descendants(signum):
 
 
 def _stop_step(signum, frame):
+    # a second stop (systemd's and the one passed on) must not cut off the cleanup; SIGALRM's kill stays behind it
+    for n in STOP_SIGNALS:
+        signal.signal(n, signal.SIG_IGN)
     raise SystemExit(128 + signum)  # the `finally` blocks of the step run: its forked child and its server go with it
 
 
@@ -563,7 +591,8 @@ def _run_watched(a):
         _signal_descendants(signum)
         signal.alarm(STOP_GRACE_S)
 
-    for n in STOP_SIGNALS:
+    stops = _stop_signals()
+    for n in stops:
         signal.signal(n, forward)
     signal.signal(signal.SIGALRM, lambda signum, frame: _signal_descendants(signal.SIGKILL))
     before = memory_peak.oom_kill_count()
@@ -571,15 +600,17 @@ def _run_watched(a):
     sys.stderr.flush()
     pid = os.fork()
     if pid == 0:
-        for n in STOP_SIGNALS:
+        for n in stops:
             signal.signal(n, _stop_step)
         signal.signal(signal.SIGALRM, signal.SIG_DFL)
         return a.f(a)  # the child goes on as the step and leaves through the CLI's own exit
     code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
     signal.alarm(0)
     outcome = None
-    if code == -signal.SIGKILL:
-        outcome = stopped_outcome(fallback="killed", before={"cgroup": before})
+    # A kill inside the step (a supervised child, a helper) comes back as whatever code the step makes of it, so the scope's kill count is asked after every
+    # failure. A table `qualify` that ends with OVER_CAP_EXIT has its query on file already.
+    if code != 0 and not (a.cmd == "qualify" and code == OVER_CAP_EXIT):
+        outcome = stopped_outcome(fallback="killed" if code == -signal.SIGKILL else None, before={"cgroup": before})
     write_step_record(a, _exit_code(code), outcome)
     return _exit_code(code)
 

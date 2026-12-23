@@ -591,3 +591,121 @@ def test_a_stop_of_the_outer_process_ends_the_step(tmp_path, signum):
             outer.kill()
         if pid and os.path.exists(f"/proc/{pid}"):
             os.kill(pid, 9)
+
+
+@pytest.mark.parametrize(
+    "cmd, rc, outcome",
+    [
+        ("sample-check", 1, "out of memory"),
+        ("sample-check", 137, "out of memory"),
+        ("qualify", core.OVER_CAP_EXIT, None),  # the query that ran out is on file, and the next start goes on
+    ],
+)
+def test_a_kill_inside_the_step_is_on_record_whatever_the_exit_code(tmp_path, cmd, rc, outcome):
+    """The kernel ends a process the step started (a supervised child, a helper), and the step itself leaves with a code of its own."""
+    if not core.can_scope():
+        pytest.skip("no cgroup scope can be created here")
+    hog = "open('/proc/self/oom_score_adj', 'w').write('1000'); held = []\nwhile len(held) < 200: held.append(bytes([1]) * (10 << 20))"
+    body = f"""    import subprocess
+    assert subprocess.run([sys.executable, "-c", {hog!r}]).returncode == -9
+    return {rc}"""
+    command, env = _step_script(tmp_path, body, cmd=cmd)
+    p = subprocess.run(command, env=env, capture_output=True, text=True, timeout=60)
+    assert p.returncode == rc, p.stdout + p.stderr
+    rec = json.load(open(tmp_path / f"step_{cmd}_e.json"))
+    assert (rec["outcome"], rec["exit_code"]) == (outcome, rc)
+
+
+def _wait_for(path, proc, s=30):
+    end = time.monotonic() + s
+    while not path.exists():
+        assert time.monotonic() < end and proc.poll() is None
+        time.sleep(0.05)
+
+
+def test_a_second_stop_does_not_cut_off_the_cleanup_of_the_step(tmp_path):
+    if not core.can_scope():
+        pytest.skip("no cgroup scope can be created here")
+    body = """    try:
+        open(work + "/started", "w").close()
+        time.sleep(60)
+    finally:
+        open(work + "/cleaning", "w").close()
+        time.sleep(2)
+        open(work + "/cleaned", "w").close()"""
+    cmd, env = _step_script(tmp_path, body)
+    outer = subprocess.Popen(cmd, env=env)
+    try:
+        _wait_for(tmp_path / "started", outer)
+        outer.send_signal(signal.SIGTERM)
+        _wait_for(tmp_path / "cleaning", outer)
+        outer.send_signal(signal.SIGTERM)
+        assert outer.wait(timeout=20) == 128 + signal.SIGTERM
+        assert (tmp_path / "cleaned").exists()
+    finally:
+        if outer.poll() is None:
+            outer.terminate()
+
+
+def test_a_step_started_under_nohup_ignores_a_hangup(tmp_path):
+    if not core.can_scope():
+        pytest.skip("no cgroup scope can be created here")
+    body = """    open(work + "/started", "w").close()
+    time.sleep(3)
+    return 0"""
+    cmd, env = _step_script(tmp_path, body)
+    outer = subprocess.Popen(
+        cmd, env=env, start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    )
+    try:
+        _wait_for(tmp_path / "started", outer)
+        os.killpg(outer.pid, signal.SIGHUP)  # what a session that ends sends to the whole group
+        assert outer.wait(timeout=20) == 0
+    finally:
+        if outer.poll() is None:
+            outer.terminate()
+
+
+def test_a_restarted_qualify_keeps_the_largest_peak_and_out_of_memory_and_a_new_run_does_not(tmp_path, monkeypatch):
+    monkeypatch.delenv(core.STEP_LIMIT_ENV, raising=False)
+    monkeypatch.delenv("MMDB_STEP_RESTART", raising=False)
+    monkeypatch.setattr(core, "can_scope", lambda: True)
+    a, _ = _step(tmp_path, "qualify")
+    path = core.step_record_path(a)
+
+    def start(peak, outcome, restart=None):
+        def wait():
+            core.write_json_atomic(path, {"mem_peak_mib": peak, "outcome": outcome})
+            return 0
+
+        if restart is not None:
+            monkeypatch.setenv("MMDB_STEP_RESTART", str(restart))
+        monkeypatch.setattr(
+            core.subprocess, "Popen", lambda cmd, env: types.SimpleNamespace(wait=wait, send_signal=lambda n: None)
+        )
+        core.run_step(a)
+        rec = json.load(open(path))
+        return rec["mem_peak_mib"], rec["outcome"]
+
+    core.write_json_atomic(path, {"mem_peak_mib": 999.0, "outcome": "out of memory"})  # an older run's record
+    assert start(500.0, "out of memory", restart=0) == (500.0, "out of memory")
+    assert start(100.0, None, restart=1) == (500.0, "out of memory")
+    assert start(700.0, None, restart=2) == (700.0, "out of memory")
+    assert start(100.0, None, restart=0) == (100.0, None)
+
+
+def test_the_table_lane_tells_a_restart_of_qualify_from_a_new_run(tmp_path):
+    with open(os.path.join(HERE, "table_lanes", "run_ab.sh")) as f:
+        sh = f.read()
+    fn = sh[sh.index("qualify_one() {") :]
+    fn = fn[: fn.index("\n}\n") + 3]
+    stub = 'cli() { printenv MMDB_STEP_RESTART >> seen || echo none >> seen; [ "$(wc -l < seen)" -ge 3 ] || return 3; }'
+    p = subprocess.run(
+        ["bash", "-c", f"set -euo pipefail\nCOMMON=()\n{stub}\n{fn}\nqualify_one e"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert p.returncode == 0, p.stderr
+    assert (tmp_path / "seen").read_text().split() == ["0", "1", "2"]

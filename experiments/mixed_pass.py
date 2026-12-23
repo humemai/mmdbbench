@@ -923,7 +923,7 @@ def main(argv=None):
     ap.add_argument(
         "--part",
         choices=PARTS,
-        help="plan, balance and parallel: only the one-client cells, or only the 8-client cells (on bigger workers, worker_sets.py); default: every cell",
+        help="plan, balance and parallel: only the one-client cells, or only the 8-client cells (on bigger workers, worker_sets.py); default: every cell, on one-client workers",
     )
     a = ap.parse_args(argv)
     if a.cmd == "deps":  # before any lane is loaded: loading needs the packages

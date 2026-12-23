@@ -50,7 +50,7 @@ pinned_harness() {
     worker_cpus
 }
 need_shape() {
-    : "${QUEUE_WORKERS:?QUEUE_WORKERS is given by the host (equal cpusets separated by /)}" "${QUEUE_BUDGET_GB:?QUEUE_BUDGET_GB is given by the host}" "${QUEUE_MARGIN_MB:?QUEUE_MARGIN_MB is given by the host}"
+    : "${QUEUE_BUDGET_GB:?QUEUE_BUDGET_GB is given by the host}" "${QUEUE_MARGIN_MB:?QUEUE_MARGIN_MB is given by the host}"
 }
 EXP() { echo "$HARNESS/experiments"; }
 # The pinned TSBS generator, for the append file of the time series lane (#908): the loaded data is adopted from the data kit, and its next time steps come from

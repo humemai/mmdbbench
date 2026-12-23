@@ -230,3 +230,19 @@ def test_the_t08_passage_set_of_the_data_set_is_the_one_the_kit_checks(tmp_path)
         hybrid = {"hybrid": {"passages": int(n), "ids_sha256": got}} if got else {}
         (tmp_path / "params.json").write_text(json.dumps({"datasets": {"nq": hybrid}}))
         assert subprocess.run(["bash", "-c", fn + "\ncheck_t08_set"], env=env, capture_output=True).returncode == code
+
+
+def test_the_queue_labels_need_only_the_memory_shape_from_the_host():
+    body = (
+        "set -u\n"
+        + subprocess.run(
+            ["sed", "-n", "/^need_shape()/,/^}/p", os.path.join(KIT, "run_ab.sh")],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    )
+    env = {"PATH": os.environ["PATH"], "QUEUE_BUDGET_GB": "56", "QUEUE_MARGIN_MB": "256"}
+    assert "need_shape" in body and subprocess.run(["bash", "-c", body + "need_shape"], env=env).returncode == 0
+    del env["QUEUE_MARGIN_MB"]
+    assert subprocess.run(["bash", "-c", body + "need_shape"], env=env, capture_output=True).returncode != 0

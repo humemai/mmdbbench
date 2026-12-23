@@ -232,7 +232,11 @@ run() {
         for l in $LANES; do [ "$l" = vector ] && continue; lane_plan "$l" || return $?; done
         for l in $LANES; do [ "$l" = vector ] && continue; lane_def "$l"; pairs+=("$l=$WORKF"); done
         [ -e "$VEC_DIR/schedule.json" ] && vec=(--vector "$VEC_DIR/schedule.json")
-        for l in table document kv; do [ -e "$WORK_ROOT/old/$l-rows.jsonl" ] && oldargs+=(--old "$l=$WORK_ROOT/old/$l-rows.jsonl"); done
+        # the stopped run's rows, read only, for the hours of the estimate: outside WORK_ROOT, never data
+        for l in table document kv; do
+            [ -e "$OLD_ROWS_ROOT/$l/work/rows.jsonl" ] || { echo "no old rows $OLD_ROWS_ROOT/$l/work/rows.jsonl: the dry run would give no hours"; return 4; }
+            oldargs+=(--old "$l=$OLD_ROWS_ROOT/$l/work/rows.jsonl")
+        done
         uv run --no-project --with numpy python -I "$HERE/dry_run.py" "$(EXP)" "$R/cells.tsv" "$(IFS=,; echo "${pairs[*]}")" "${oldargs[@]}" "${vec[@]}"
         ;;
     table-data | document-data | kv-data | lifecycle-data | ts-data | text-data | graph-data | cross_model-data)
@@ -300,6 +304,7 @@ run() {
     sample-check)
         pinned_harness || return $?
         env TX_DATA="$TX_DATA" TX_WORK="$TX_WORK" TX_RUN="$RUN" TX_PROFILE="$PROFILE" TX_MEM_GB="$MEM_GB_TEXT" OUT=sample-check bash "$(EXP)/text_search_lane/run_ab.sh" || return 1
+        cp "$TX_WORK"/sample_check_*.json "$R"/ || return 1 # the results page reads this file
         ;;
     vector-plan)
         pinned_harness || return $?
@@ -318,10 +323,12 @@ run() {
         [ -e "$VEC_DIR/schedule.json" ] || { echo "no vector schedule: run OUT=vector-plan first"; return 4; }
         case "$OUT" in
         mixed-calibrate) for l in $LANES; do [ "$l" = vector ] || lane_plan "$l" || return $?; done
-            "${MX[@]}" calibrate "${P[@]}" "${LANE_ARGS[@]}" || return $? ;; # every cell, the 8-client ones too: one calibration run per cell
+            "${MX[@]}" calibrate "${P[@]}" "${LANE_ARGS[@]}" || return $? # every cell, the 8-client ones too: one calibration run per cell
+            # plan again: each schedule now holds the walls the calibration measured, not the placeholder of the first plan; the queue order and the estimate read them
+            for l in $LANES; do [ "$l" = vector ] || lane_plan "$l" || return $?; done ;;
         mixed-plan) "${MX[@]}" plan "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?; cp "$WORK_ROOT/queue/queue_mixed.json" "$WORK_ROOT/queue/queue_mixed.balanced.json"
             "${MX[@]}" plan "${C[@]}" "${LANE_ARGS[@]}" || return $?; cp "$WORK_ROOT/queue/queue_mixed_clients.json" "$WORK_ROOT/queue/queue_mixed_clients.balanced.json" ;;
-        mixed-balance) "${MX[@]}" balance --work "$WORK_ROOT/queue" --part one || return $?; "${MX[@]}" balance --work "$WORK_ROOT/queue" --part clients || return $? ;;
+        mixed-balance) local rc=0; "${MX[@]}" balance --work "$WORK_ROOT/queue" --part one || rc=$?; "${MX[@]}" balance --work "$WORK_ROOT/queue" --part clients || rc=$?; return "$rc" ;; # both parts are printed
         mixed-par)
             [ -e "$WORK_ROOT/queue/queue_mixed.balanced.json" ] || { echo "no checked queue: run mixed-calibrate, mixed-plan and mixed-balance first"; return 4; }
             "${MX[@]}" plan "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?

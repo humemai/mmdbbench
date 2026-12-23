@@ -873,3 +873,64 @@ def test_balance_estimates_the_hours_of_the_part_from_the_calibration_walls():
     text = "\n".join(mp.balance_report(queue))
     assert "estimate: 3.0 worker-hours at the queued runs, about 1.5 h on 2 workers" in text
     assert "1 cells have no wall time" in text
+
+
+def test_balance_reads_the_measured_walls_in_the_kit_order_plan_calibrate_plan_balance(tmp_path, monkeypatch, capsys):
+    """#794: the first `plan` of a new work folder has no run of any cell, so every wall is the placeholder; the lane's `plan` after `calibrate` reads the calibration rows."""
+    import argparse
+
+    import table_cli
+
+    def cell(q):
+        return {
+            "backend": "duckdb",
+            "lane": "table_olap",
+            "scale": "tpch_small",
+            "workload": q,
+            "query": q,
+            "durability_class": "-",
+        }
+
+    cs = [cell(f"q{i:02d}") for i in range(6)]
+    monkeypatch.setattr(table_cli, "study_cells", lambda a: [(c, {"form": True}) for c in cs])
+    work = tmp_path / "table"
+    (work / "store" / "duckdb").mkdir(parents=True)
+    ctx = {
+        "work": str(work),
+        "data_root": str(tmp_path),
+        "mem_gb": 1,
+        "solo_cpus": "0-11",
+        "claim_cpus": "0-11",
+        "nice": None,
+        "run_name": "t",
+        "queue": {},
+        "no_cgroup": True,
+    }
+
+    def plan():
+        table_cli.cmd_plan(argparse.Namespace(work=str(work), allow_problems=True, peak_fallback_gb=24))
+        return mp.Lane("table", ctx, json.load(open(work / "schedule.json")), cs)
+
+    def balance(lane):
+        queue, solo = mp.merge([lane], cfg(), {"table": lane.read_peaks()})
+        mp.write_queue(str(tmp_path / "mixed"), queue, cfg(), solo, [lane])
+        rc = mp.main(["balance", "--work", str(tmp_path / "mixed")])
+        return rc, capsys.readouterr().out
+
+    lane = plan()
+    _fake_children(monkeypatch, _FakeClock(), {c["query"]: 100.0 * (i + 1) for i, c in enumerate(cs)}, row_walls=True)
+    monkeypatch.setattr(driver, "run_peak_mib", lambda row: 1000.0)
+    mp.calibrate_all([lane], cfg(), log=lambda *_: None)
+    rc, text = balance(lane)  # without the second plan: every wall is still the placeholder
+    assert rc == 1 and "NOT AN ESTIMATE: 7 cells have the placeholder wall of 3600 s" in text
+    rc, text = balance(plan())
+    assert rc == 0 and "NOT AN ESTIMATE" not in text
+    walls = json.load(open(tmp_path / "mixed" / "queue_mixed.json"))["durations"]
+    assert len(walls) == 7 and all(90 < w < 700 for w in walls.values())
+
+
+def test_the_estimate_names_the_lane_whose_cells_it_does_not_count():
+    queue = _balance_queue()
+    cells = sorted(queue["needed"])
+    queue["durations"] = dict.fromkeys(cells[:2], 1200.0)
+    assert "2 cells have no wall time and are not counted (b 2)" in "\n".join(mp.balance_report(queue))

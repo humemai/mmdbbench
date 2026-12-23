@@ -633,6 +633,13 @@ def summary(queue, solo_only):
     return lines
 
 
+def placeholder_walls(queue):
+    """The queued cells whose wall time is the one a lane's `plan` gives a cell it has no run of (`core.FALLBACK_WALL_S`)."""
+    return sorted(
+        c for c, w in (queue.get("durations") or {}).items() if c in queue["needed"] and w == core.FALLBACK_WALL_S
+    )
+
+
 def balance_report(queue, top=3):
     """The shuffle's balance from a built queue (`queue_mixed.json`), as lines; no threshold is applied. The overlaps are simulated again as the score does
     (`shared_queue.overlap_events`: the predicted solo wall time of a cell, one unit when it has none; time is in those units). Per modality M and other
@@ -657,10 +664,19 @@ def balance_report(queue, top=3):
     ]
     needed, timed = queue["needed"], [c for c in cells if c in durations]
     hours = sum(needed[c] * durations[c] for c in timed) / 3600
+    untimed = [(mods or {}).get(c, "?") for c in cells if c not in durations]
+    left_out = ", ".join(f"{m} {untimed.count(m)}" for m in sorted(set(untimed)))
     lines.append(
         f"  estimate: {hours:.1f} worker-hours at the queued runs, about {hours / queue['n_workers']:.1f} h on {queue['n_workers']} workers "
-        f"(a cell that spreads adds 2 runs); {len(cells) - len(timed)} cells have no wall time and are not counted"
+        f"(a cell that spreads adds 2 runs); {len(untimed)} cells have no wall time and are not counted"
+        + (f" ({left_out})" if untimed else "")
     )
+    unmeasured = placeholder_walls(queue)
+    if unmeasured:
+        lines.append(
+            f"  NOT AN ESTIMATE: {len(unmeasured)} cells have the placeholder wall of {core.FALLBACK_WALL_S:.0f} s, not a measured one "
+            f"(plan each lane again after calibrate): {', '.join(unmeasured[:5])}"
+        )
     names = sorted(set(mods.values()))
     for m in names:
         mine = [c for c in cells if mods[c] == m]
@@ -945,8 +961,9 @@ def main(argv=None):
         path = queue_path(a.work, a.part)
         if not os.path.exists(path):
             raise SystemExit(f"no {path}: run `plan` first")
-        print("\n".join(balance_report(json.load(open(path, encoding="utf-8")))))
-        return 0
+        queue = json.load(open(path, encoding="utf-8"))
+        print("\n".join(balance_report(queue)))
+        return 1 if placeholder_walls(queue) else 0
     if not a.lane:
         raise SystemExit("--lane is required")
     try:

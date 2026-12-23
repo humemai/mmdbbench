@@ -1151,14 +1151,15 @@ class _FakeClock:
         self.now += dt
 
 
-def _fake_children(monkeypatch, clock, durations):
+def _fake_children(monkeypatch, clock, durations, row_walls=False):
     class FakeProc:
         def __init__(self, cmd, stdout=None, stderr=None, env=None):
             cell = json.loads(cmd[cmd.index("--cell-json") + 1])
             self.cmd, self.cpus = cmd, cmd[cmd.index("--cpus") + 1]
             self.start, self.end, self.returncode = clock.now, None, None
             self.dur = durations[cell["query"]]
-            stdout.write("ROW " + json.dumps(dict(cell, outcome="answered", metrics={"median_ms": 1.0})) + "\n")
+            wall = {"wall_s": self.dur} if row_walls else {}  # the real cell child reports its own wall time
+            stdout.write("ROW " + json.dumps(dict(cell, outcome="answered", metrics={"median_ms": 1.0}, **wall)) + "\n")
             stdout.flush()
             clock.procs.append(self)
 

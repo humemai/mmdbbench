@@ -17,6 +17,7 @@ import run_payload as rp
 import table_analyze as analyze
 import table_core
 import test_table_lanes as tl
+import text_search_cli
 import test_vector_lane_changes as vc
 import test_vector_lane_queue as vq
 from page_lanes import LANES
@@ -40,6 +41,9 @@ def kit_verdict(lane, special=None):
         if c["workload"].startswith("bulk-load"):
             metrics = {"build_s": 9.0} if lane == "text_search" else {"ingest_s": 9.0}
         metrics = metrics if outcome == "answered" else {}
+        scores = {}
+        if c["workload"].split(".")[0] in ("T02", "T08") and "clients" not in c["workload"]:
+            scores = {"ndcg_cut_10": 0.25, "recall_100": 0.5, "judged_queries": 200}
         for _ in range(3):
             t += 1.0
             keys = {k: c[k] for k in ("backend", "lane", "scale", "durability_class")}
@@ -55,6 +59,7 @@ def kit_verdict(lane, special=None):
                     engine_version="1.2.3",
                     mem_owned_mib=100.0,
                     cpu_window_s=2.0,
+                    **scores,
                 )
             )
     verdict = analyze.verdicts(rows, None, {"needed_spread": 5})
@@ -105,6 +110,11 @@ def work_root(tmp_path, special=None, vector=None):
     for lane, (folder, _, _) in rp.KITS.items():
         (root / folder / "work").mkdir(parents=True)
         (root / folder / "work" / "verdicts.json").write_text(json.dumps(kit_verdict(lane, (special or {}).get(lane))))
+    check = text_search_cli.sample_check(
+        {"ndcg_cut_10": 0.25, "recall_100": 0.5}, {"ndcg_cut_10": 0.21, "recall_100": 0.41}, ["q1"] * 200, ["q1"] * 3452
+    )
+    check.update(backend="sqlite", config="aligned", dataset="nq")
+    (root / "text/work/sample_check_sqlite.aligned.nq.json").write_text(json.dumps(check))
     vector_files(root / "vector" / "run", vector)
     return root
 
@@ -361,3 +371,23 @@ def test_the_page_of_the_run_passes_the_page_model_check(tmp_path, built, monkey
 def test_run_2612_builds_to_the_same_bytes(monkeypatch):
     monkeypatch.setattr(page_build, "run_names", lambda: ["26.12"])
     assert page_build.render("26.12") == (HERE / "runs" / "26.12" / "page.json").read_text()
+
+
+def test_relevance_scores_and_the_sample_check_are_on_the_text_tables(built):
+    """#857: the scores of the sample are copied from the verdict, and the table says how many questions they are of."""
+    _, payload = built
+    table, rows = cells_of(payload, "text-search-t02-aligned")
+    assert rows["SQLite FTS5"]["nDCG@10"] == {"median": 0.25}
+    assert rows["SQLite FTS5"]["recall@100"] == {"median": 0.5}
+    assert table["directions"]["nDCG@10"] == table["directions"]["recall@100"] == "up"
+    (note,) = table["conditions"]
+    assert "200 of the 3,452 judged questions" in note and "0.210 on all of them" in note
+    other, _ = cells_of(payload, "text-search-t01-aligned")
+    assert "nDCG@10" not in other["columns"] and not other["conditions"]
+
+
+def test_a_pass_without_the_sample_check_is_not_complete(tmp_path):
+    root = work_root(tmp_path)
+    (root / "text/work/sample_check_sqlite.aligned.nq.json").unlink()
+    with pytest.raises(SystemExit, match="sample_check"):
+        rp.build_payload(root, run_json())

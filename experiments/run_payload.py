@@ -98,6 +98,8 @@ METRICS = {
     "load_s": ("load and index s", "down"),
 }
 VECTOR_METRICS = ("p50_ms", "qps", "load_s")
+# relevance score of a verdict cell -> column; only the scored classes of the text lane have them (#857)
+RELEVANCE_COLUMNS = {"ndcg_cut_10": "nDCG@10", "recall_100": "recall@100"}
 CHANGE_SPEEDS = [f"{kind}_{p}_ms" for kind in ("add", "replace", "delete", "search") for p in ("p50", "p99")]
 RECALL_MIN, RECALL_MEDIAN, RECALL_CHANGES = "recall@10 lowest", "recall@10 median", "recall@10"
 
@@ -219,6 +221,9 @@ def figure_stats(lane, cid, cell):
             stats[median] = {"median": value["median"], "min": value["min"], "max": value["max"], "n": cell.get("n")}
             stats[low] = {"median": value["min"]}
             stats[high] = {"median": value["max"]}
+    for key, column in RELEVANCE_COLUMNS.items():
+        if key in cell.get("relevance", {}):
+            stats[column] = {"median": cell["relevance"][key]["median"]}
     recall = cell.get("recall10")
     if isinstance(recall, dict):
         for column, key in ((RECALL_MIN, "min"), (RECALL_MEDIAN, "median")):
@@ -258,7 +263,8 @@ def table_of(table_id, title, dataset, source, rows, column_order, conditions=()
         if runs:
             e["metrics"]["runs"] = e.pop("runs")
     directions = {label: d for label, d in METRICS.values() if label in columns}
-    directions.update({c: "up" for c in (RECALL_MIN, RECALL_MEDIAN, RECALL_CHANGES) if c in columns})
+    up = (RECALL_MIN, RECALL_MEDIAN, RECALL_CHANGES, *RELEVANCE_COLUMNS.values())
+    directions.update({c: "up" for c in up if c in columns})
     directions.update(
         {c: "down" for c in columns if c.endswith((" p50 ms", " p99 ms")) and not c.startswith(("min ", "max "))}
     )
@@ -394,7 +400,37 @@ def workload_order(lane, cells):
     return list(seen)
 
 
-def kit_tables(lane, verdict, source):
+def sample_check_notes(results, missing):
+    """One sentence per `sample_check_<engine>.<config>.<dataset>.json` of the text lane: the scores of the sample beside the scores of every judged question
+    (`text_search_cli.py sample-check`, #857). A pass without one is not complete: the decision of 2026-12-20 puts the comparison on the page."""
+    folder = results / "text" / "work"
+    paths = sorted(folder.glob("sample_check_*.json"))
+    if not paths:
+        missing.append(f"no file {folder}/sample_check_<engine>.<config>.<dataset>.json")
+    labels = {n: label for n, label, _ in engines_of("text_search")}
+    notes = []
+    for path in paths:
+        check = json.loads(path.read_text())
+        figures = "; ".join(
+            f"{column} {check[key]['sample']:.3f} on the sample and {check[key]['all']:.3f} on all of them"
+            for key, column in RELEVANCE_COLUMNS.items()
+        )
+        notes.append(
+            f"nDCG@10 and recall@100 are scored on a fixed sample of {check['sample_queries']:,} of the {check['all_queries']:,} judged "
+            f"questions, the same for every database. One untimed check on {labels.get(check['backend'], check['backend'])} "
+            f"({check['config']} configuration) scored all of them too: {figures}."
+        )
+    return notes
+
+
+def scored(table, notes):
+    """The table with `notes` under it when it shows a relevance score."""
+    if any(column in table["columns"] for column in RELEVANCE_COLUMNS.values()):
+        table["conditions"] = [*table["conditions"], *notes]
+    return table
+
+
+def kit_tables(lane, verdict, source, notes=()):
     """({lane slug: (tables, blocks)} of one kit, missing cell ids)."""
     registered = registered_cells(lane)
     found = {cid: c for cid, c in verdict.get("cells", {}).items() if not cid.endswith(table_core.AA_SUFFIX)}
@@ -413,7 +449,7 @@ def kit_tables(lane, verdict, source):
         check_outcome(lane, cid, cell.get("outcome", "answered"))
     versions = verdict.get("engine_versions", {})
     order = engines_of(lane)
-    columns = [name for key in METRICS for name in column_names(key)]
+    columns = [name for key in METRICS for name in column_names(key)] + list(RELEVANCE_COLUMNS.values())
     per_slug = {}
     for slug, workload in workload_order(lane, registered):
         cells = [(cid, c) for cid, c in registered.items() if c["workload"] == workload and slug_of(lane, c) == slug]
@@ -454,7 +490,8 @@ def kit_tables(lane, verdict, source):
             lane_data["rows_of"].append((text, keys, engines))
         title = f"{_title(slug)}: {workload_label(lane, workload)}"
         table_id = f"{slug}-{workload}".replace(".", "-").lower()
-        lane_data["details"].append(table_of(table_id, title, cells[0][1]["scale"], source, main, columns))
+        table = table_of(table_id, title, cells[0][1]["scale"], source, main, columns)
+        lane_data["details"].append(scored(table, notes))
     out = {}
     scale = KITS[lane][2][0]
     for slug, data in per_slug.items():
@@ -462,11 +499,8 @@ def kit_tables(lane, verdict, source):
         size = [
             size_table(lane, slug, data["workloads"], registered, found, verdict.get("loads", {}), versions, source)
         ]
-        arcade = [
-            table_of(
-                f"{slug}-arcadedb", f"{_title(slug)}: ArcadeDB, all versions", scale, source, data["arcade"], columns
-            )
-        ]
+        title = f"{_title(slug)}: ArcadeDB, all versions"
+        arcade = [scored(table_of(f"{slug}-arcadedb", title, scale, source, data["arcade"], columns), notes)]
         out[slug] = (
             [*overview, *size, *data["details"], *arcade],
             lane_blocks(overview, size, data["details"], arcade),
@@ -666,7 +700,8 @@ def build_payload(results, run):
         rel = f"{folder}/work/verdicts.json"
         absent = []
         verdict = read_json(results / rel, absent)
-        tables, lost = kit_tables(lane, verdict, rel)
+        notes = sample_check_notes(results, absent) if lane == "text_search" else []
+        tables, lost = kit_tables(lane, verdict, rel, notes)
         missing += [f"no file {p}" for p in absent] + lost
         by_slug.update(tables)
         all_versions[lane] = verdict.get("engine_versions", {})

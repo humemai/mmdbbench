@@ -335,7 +335,9 @@ def _qualify_body(a):
 
     for op in cc.OPS:
         if op in forms and (
-            op not in ceff.VECTOR_OPS or "effort" in forms[op] or forms[op].get("outcome") == "over cap"
+            op not in ceff.VECTOR_OPS
+            or "effort" in forms[op]
+            or forms[op].get("outcome") in ("over cap", "out of memory")
         ):  # a form file from before the effort ladder is qualified again
             continue
         # the search effort first (recall only, untimed), then the form check at the chosen effort
@@ -354,6 +356,20 @@ def _qualify_body(a):
                 "worst binding",
                 round(cur_effort[0]["chosen_recall_min"], 4),
             )
+        if (cur_effort[0] or {}).get(
+            "outcome"
+        ) == "out of memory":  # the search itself lost the server: no form to check
+            forms[op] = {
+                "outcome": "out of memory",
+                "error": cur_effort[0]["error"],
+                "tried": [],
+                "effort": cur_effort[0],
+            }
+            core.write_json_atomic(fpath, forms)
+            print(a.backend, op, forms[op]["outcome"])
+            if "from" not in cur_effort[0]:  # a follower searched nothing: its server was not lost now
+                core.reopen_after_kill(forms[op], eng)
+            continue
         fallback = (cur_effort[0] or {}).get("mode") == "exact_fallback"
         forms[op] = cc.qualify_op(
             eng, op, params, grader, classify(eng), open_writable, [cur_effort[0]["method"]] if fallback else None
@@ -369,8 +385,17 @@ def _qualify_body(a):
                 forms[op].update(
                     outcome="wrong", note=f"the mean recall@10 is under {cur_effort[0]['floor']} at every rung"
                 )
+            if cur_effort[0].get("mode") == "error" and forms[op]["outcome"] in ("answered", "rewrite"):
+                # the form answers, at the default effort and under no recall floor: no form is kept, so no timed cell runs it
+                forms[op] = {
+                    "outcome": "error",
+                    "error": cur_effort[0]["error"],
+                    "tried": forms[op].get("tried", []),
+                    "effort": cur_effort[0],
+                }
         core.write_json_atomic(fpath, forms)
         print(a.backend, op, forms[op]["outcome"], forms[op].get("form", ""))
+        core.reopen_after_kill(forms[op], eng)
         for t_ in (
             forms[op].get("tried", [])[:-1] if forms[op]["outcome"] == "rewrite" else []
         ):  # the forms that were tried first and not accepted, with what the engine answered

@@ -251,6 +251,7 @@ def build_cell(
         raise FileExistsError(
             f"{sdir} holds a built store ({store.META}); a store is not rebuilt in place, remove the folder to build it again"
         )
+    limits.core._begin_load()  # from here the store folder is this build's: a stopped or killed build may delete it
     shutil.rmtree(sdir, ignore_errors=True)  # a folder with no record is the leftover of a build that did not finish
     ds = datasets.load_dataset(
         ds_id,

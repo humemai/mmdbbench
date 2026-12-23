@@ -177,6 +177,7 @@ def _qualify_body(a):
         forms[wl] = dc.qualify_cell(eng, wl, params, golden, ins, params["profile"], classify(eng))
         core.write_json_atomic(fpath, forms)
         print(a.backend, wl, forms[wl]["outcome"], forms[wl].get("form", ""))
+        core.reopen_after_kill(forms[wl], eng)
     eng.close()
     shutil.rmtree(run_dir, ignore_errors=True)
     return 0

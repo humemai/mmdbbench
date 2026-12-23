@@ -512,7 +512,10 @@ def qualify_op(eng, op, params, grader, classify, open_writable=None, methods=No
             last = str(ex)[:400]
         except Exception as ex:  # noqa: BLE001
             err = f"{type(ex).__name__}: {ex}"[:500]
-            tried.append({"form": method, "status": "error", "error": err})
+            status = core.stopped_outcome(fallback="error")
+            tried.append({"form": method, "status": status, "error": err})
+            if status == "out of memory":  # its server is gone, or a process of its own was killed: the query ends here
+                return {"outcome": status, "error": err, "tried": tried}
             kinds.add(classify(ex))
             last = err
         finally:
@@ -529,6 +532,7 @@ def qualify_trial(eng_factory, params):
     itself cannot run."""
     eng = eng_factory()
     try:
+        core.arm_query(TRIAL, "trial_atomicity", eng, deadline=False)
         n = params["CM10"]["trials"]
         torn = eng.trial_atomicity(n, params["CM10"]["id0"], params["dim"])
         return {
@@ -541,5 +545,9 @@ def qualify_trial(eng_factory, params):
         }
     except NotImplementedError as ex:
         return {"outcome": "cannot express", "error": str(ex)[:400]}
+    except Exception as ex:
+        if core.stopped_outcome(fallback="error") != "out of memory":
+            raise
+        return {"outcome": "out of memory", "error": f"{type(ex).__name__}: {ex}"[:400]}
     finally:
         eng.close()

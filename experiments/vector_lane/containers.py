@@ -89,6 +89,44 @@ def labelled(run=subprocess.run):
     return rows
 
 
+def note_oom_of(pid, run=subprocess.run):
+    """`note_oom` for every container that the process `pid` owns: for a process that was ended from outside, before a sweep removes its containers (#952)."""
+    for cid, owner, _ in labelled(run):
+        if owner == str(pid):
+            note_oom(cid, run)
+
+
+def _parent_of(pid):
+    """The parent pid of `pid` from /proc, or None when it is gone."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
+            data = f.read()
+    except OSError:
+        return None
+    return int(data[data.rindex(")") + 2 :].split()[1])
+
+
+def group_of(pid):
+    """The process group of `pid` from /proc, or None when it is gone."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
+            data = f.read()
+    except OSError:
+        return None
+    return int(data[data.rindex(")") + 2 :].split()[2])
+
+
+def oom_under(pid, run=subprocess.run):
+    """True when a container owned by `pid`, or by a process below it, was OOM-killed: asked before that run is stopped, while the container exists (#952)."""
+    for cid, owner, _ in labelled(run):
+        p = int(owner) if owner.isdigit() else None
+        while p and p > 1 and p != pid:
+            p = _parent_of(p)
+        if p == pid and _docker(run, "inspect", "-f", "{{.State.OOMKilled}}", cid)[1].strip() == "true":
+            return True
+    return False
+
+
 def labelled_volumes(run=subprocess.run):
     """[(volume name, owner pid, owner start)] of every named volume that has the label of this harness."""
     rc, out, _ = _docker(
@@ -139,10 +177,20 @@ OOM_KILLED = (
 )  # names of this process's containers that the kernel's out-of-memory killer hit at their `--memory` limit
 
 
+def oomed(name, run=subprocess.run):
+    """`State.OOMKilled` of the container `name`."""
+    return _docker(run, "inspect", "-f", "{{.State.OOMKilled}}", name)[1].strip() == "true"
+
+
 def note_oom(name, run=subprocess.run):
     """Read `State.OOMKilled` of a container that is about to go."""
-    if _docker(run, "inspect", "-f", "{{.State.OOMKilled}}", name)[1].strip() == "true":
+    if oomed(name, run):
         OOM_KILLED.add(name)
+        from . import limits  # here: `limits` imports this module
+
+        limits.core.publish_cap_row(
+            {"server_oom_killed": True}, ".oom"
+        )  # a supervised build removes its container itself (#952)
 
 
 def remove(name, run=subprocess.run):

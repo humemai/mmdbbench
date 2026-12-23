@@ -285,6 +285,7 @@ def _qualify_body(a):
         forms[kind] = kc.qualify_kind(eng, kind, params["recordcount"], classify(eng), params["seed"])
         core.write_json_atomic(fpath, forms)
         print(a.backend, kind, forms[kind]["outcome"], forms[kind].get("form", ""))
+        core.reopen_after_kill(forms[kind], eng)
     eng.close()
     shutil.rmtree(run_dir, ignore_errors=True)
     return 0

@@ -8,6 +8,8 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "table_lanes"))
 import table_core as core  # noqa: E402
 
+from . import containers  # noqa: E402
+
 
 def load_cap_s(spec):
     """The limit of the load with its index build of a cell, in seconds (3,600 at the small size), or None."""
@@ -41,9 +43,22 @@ def load_name(arm, ds_id):
 def build_supervised(work, name, store, spec, body):
     """One build (load and index) under the shared load cap, enforced from outside (`core.load_supervised`). The size is the dataset's own (`small` for every
     dataset of the lane today; a size with no figure has no limit, as in the other lanes). A build past the cap: its process group killed, its partial store removed,
-    and `load_over_cap_<name>.json` written in `work`, which the later phases read as over cap instead of trying again."""
+    and `load_over_cap_<name>.json` written in `work`, which the later phases read as over cap instead of trying again. A build whose server was killed for memory
+    is on file as `out of memory` (#952)."""
     os.makedirs(work, exist_ok=True)
-    return core.load_supervised(work, name, store, spec.id, body, size=spec.size)
+    before = {cid for cid, _, _ in containers.labelled()}  # the build's own containers are the ones that come after
+
+    def server_oom(group):
+        # the owner is gone, or it is of the build's process group `group` and still on its way out (a grandchild of the supervisor is not waited for)
+        return any(
+            cid not in before
+            and (not containers.owner_alive(int(owner), start) or containers.group_of(int(owner)) == group)
+            and containers.oomed(cid)
+            for cid, owner, start in containers.labelled()
+            if owner.isdigit()
+        )
+
+    return core.load_supervised(work, name, store, spec.id, body, size=spec.size, server_oom=server_oom)
 
 
 def over_cap_record(work, name):

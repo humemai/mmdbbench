@@ -4,6 +4,7 @@ another reason (a crash, a wrong answer) stays missing. Fake children; no engine
 
 import json
 import os
+import signal
 import sys
 from types import SimpleNamespace
 
@@ -259,13 +260,26 @@ NEW = {  # added by the second review
 CHANGES = {  # vector only: the changes run after the row of the search is written
     (True, "server killed in the changes"): {FIRST: (None, None, "cap"), CAP: (S, None, "done")},
 }
+# a run stopped from outside, whose server the kernel had killed for memory (#952): the flag is not on the row the run wrote, it is read from the container
+MEM = {FIRST: (None, None, "cap"), CAP: (CAP, "out of memory", "done")}
+OUTSIDE = {
+    (True, "stopped by the driver, server killed for memory"): MEM,  # table lanes
+    (True, "stopped by the cell's own cap, server killed for memory"): MEM,  # table lanes
+    (True, "container removed by the cell, server killed for memory"): MEM,  # table lanes (the lifecycle kill life)
+    (True, "stopped by the supervisor, server killed for memory"): MEM,  # vector lane
+    (True, "stopped by the queue driver, server killed for memory"): MEM,  # vector lane
+}
+TABLE_ONLY, VECTOR_ONLY = (
+    ("by the driver", "own cap", "removed by the cell"),
+    ("by the supervisor", "by the queue driver"),
+)
 NOT_FINISHED = {
     (True, "not finished"): {FIRST: (S, "not finished", "done"), CAP: (S, "not finished", "done")},
     (False, "not finished"): {FIRST: (E, "not finished", "done"), CAP: (E, "not finished", "done")},
 }
 CASES = [
     (s, e, limit, want[limit])
-    for (s, e), want in {**PATHS, **NEW, **CHANGES, **NOT_FINISHED}.items()
+    for (s, e), want in {**PATHS, **NEW, **CHANGES, **OUTSIDE, **NOT_FINISHED}.items()
     for limit in (FIRST, CAP)
 ]
 IDS = [f"{'served' if s else 'embedded'}-{e}-{'first' if limit == FIRST else 'cap'}" for s, e, limit, _ in CASES]
@@ -277,7 +291,53 @@ def _want_peak(peak, served, limit):
     return round(CLIENT + full_of(limit), 1) if served else round(0.97 * need(limit), 1)
 
 
-def _table_path(tmp_path, served, ending, limit, calibration=True):
+def _lane_ending(lane, ending):
+    if lane == "table" and ("changes" in ending or any(x in ending for x in VECTOR_ONLY)):
+        pytest.skip("the table lanes have no changes after the row and no vector supervisor")
+    if lane == "vector" and any(x in ending for x in TABLE_ONLY):
+        pytest.skip("the table lanes' driver")
+
+
+def _docker_of_a_killed_server(*args):
+    """`table_driver._docker`: one container of the run is left, and the kernel had killed it for memory."""
+    return {"ps": ["c1"], "inspect": ["true"]}.get(args[0], [])
+
+
+def _stopped_run(tmp_path, monkeypatch, ending, limit, row):
+    """The table lanes' own `Run.finish` over a run that was stopped: `row` is what the run had written so far."""
+    for k in ("outcome", "valid", "metrics", "server_oom_killed", "server_mem_peak_mib"):  # none of these is on it
+        row.pop(k, None)
+    run = driver.Run.__new__(driver.Run)
+    run.run_id, run.slot, run.slot_path = "rid", None, str(tmp_path / "rid.cap")
+    run.out, run.err = str(tmp_path / "rid.out"), str(tmp_path / "rid.err")
+    run.p = SimpleNamespace(returncode=-9, poll=lambda: -9)
+    run.t0, run.t1, run.cpus, run.role, run.mode = 0.0, 1.0, "0-3", row["role"], row["mode"]
+    run.cell, run.foreign0, run.limit_mb = dict(row), [], need(limit)
+    run.extra = {"need_mb": need(limit), "peak_mb": float(limit)}
+    run.watch = SimpleNamespace(peak_mib=CLIENT, split_mib={})
+    over = {"outcome": "over cap", "cap_s": 300, "valid": True, "metrics": {}, "error": "one execution passed the cap"}
+    present = _docker_of_a_killed_server
+    if "by the driver" in ending:
+        run.capped = 300.0
+        (tmp_path / "rid.cap.partial").write_text(json.dumps(row))
+    else:  # the cell's timer printed its row and exited at once, without the server's statistics
+        (tmp_path / "rid.out").write_text("ROW " + json.dumps(dict(row, **over)) + "\n")
+    if "removed by the cell" in ending:  # nothing is left for the driver to ask: the cell reads it as it removes it
+        present = lambda *a: []  # noqa: E731
+        from lifecycle_lane import lifecycle_served
+
+        box = lifecycle_served.ServedContainer.__new__(lifecycle_served.ServedContainer)
+        box.created, box.name = True, "c1"
+        box.sh = lambda *a, **k: SimpleNamespace(returncode=0, stdout="abc true\n", stderr="")
+        monkeypatch.setenv(core.CAP_SLOT_ENV, run.slot_path)
+        box.remove()
+        monkeypatch.delenv(core.CAP_SLOT_ENV)
+    monkeypatch.setattr(driver, "_docker", present)
+    monkeypatch.setattr(driver, "foreign_containers", lambda: [])
+    return run
+
+
+def _table_path(tmp_path, served, ending, limit, calibration=True, monkeypatch=None):
     cell = "sqlite/table_olap/tpch_small/q01@-"
     sch = {"classes": {cell: "light"}, "peaks_mb": {cell: CAP}}
     ctx = {"work": str(tmp_path), "claim_cpus": "0-3", "run_name": "r", "no_cgroup": True}
@@ -321,6 +381,8 @@ def _table_path(tmp_path, served, ending, limit, calibration=True):
     rec = {"worker": 0, "extra": False, "need_mb": need(limit), "overlaps": [], "busy_fraction": 0.0}
     rec.update(window=lambda a, b: ([], 0.0), throttle_reason=None)
     proc = SimpleNamespace(run=SimpleNamespace(finish=lambda ctx: dict(row), limit_mb=need(limit)))
+    if ending.startswith(("stopped", "container removed")):
+        proc = SimpleNamespace(run=_stopped_run(tmp_path, monkeypatch, ending, limit, row))
     reason = finish({"job": "c1", "cell": cell, "rep": 1, "block": 1}, proc, rec)
     if not calibration:
         (out,) = core.read_rows(str(tmp_path / "rows.jsonl"))
@@ -331,6 +393,53 @@ def _table_path(tmp_path, served, ending, limit, calibration=True):
     marks = _marks(str(tmp_path)) if (tmp_path / "peaks_censored.json").exists() else {}
     to_cap = limit < CAP and (cell in driver.calibration_went_over(ctx, sch, {cell: limit}) or peak is None)
     return reason, peak, marks.get(cell), to_cap
+
+
+def _killed_server_docker(owner):
+    """`containers._docker`: one container, owned by the process `owner`, that the kernel had killed for memory."""
+
+    def docker(run, *args):
+        if args[0] == "ps":
+            return 0, f"c1\t{owner}\t1\n", ""
+        return 0, "true\n" if args[0] == "inspect" else "", ""
+
+    return docker
+
+
+def _killed_by_the_supervisor(tmp_path, monkeypatch, partial, rows_path):
+    """The vector lane's own `_record_killed` writes the row of the run into `rows_path`."""
+    import vector_lane.__main__ as vm
+    from vector_lane import containers
+
+    monkeypatch.setattr(containers, "_docker", _killed_server_docker(4242))
+    monkeypatch.setattr(containers, "labelled_volumes", lambda *a, **k: [])
+    monkeypatch.setattr(containers, "OOM_KILLED", set())
+    partial.pop("server_oom_killed", None)
+    partial.pop("container_peak_mib", None)
+    slot_path = str(tmp_path / "cell.cap")
+    with open(slot_path + ".partial", "w") as f:
+        json.dump(partial, f)
+    os.remove(rows_path) if os.path.exists(rows_path) else None
+    a = SimpleNamespace(arm="pgvector", dataset="sift1m", rep=1, mode=partial["mode"], out=rows_path)
+    slot = SimpleNamespace(overdue_entry=lambda grace: (0, 300.0), child_pid=4242)
+    vm._record_killed(a, slot, slot_path)
+
+
+def _stopped_at_the_run_cap(monkeypatch, client):
+    """A real `_Child` that the queue stops at the run cap: the server is a grandchild's container."""
+    from vector_lane import containers, covariates, queue_run
+
+    monkeypatch.setattr(containers, "_docker", _killed_server_docker(4243))
+    monkeypatch.setattr(containers, "_parent_of", lambda pid: {4243: 4242}.get(pid), raising=False)
+    p = SimpleNamespace(pid=4242, returncode=None)
+    p.poll = lambda: p.returncode
+    monkeypatch.setattr(queue_run, "stop_group", lambda proc, wait_s=0: setattr(proc, "returncode", -15))
+    child = queue_run._Child(
+        p, covariates.parse_cpu_busy("cpu0 1 0 0 1\n"), 0, temp_of=lambda: 40.0, cap_s=-1.0, exec_id="e1"
+    )
+    child.poll()
+    child.peak_mib = client
+    return child
 
 
 def _vector_path(tmp_path, monkeypatch, served, ending, limit, calibration=True):
@@ -393,12 +502,19 @@ def _vector_path(tmp_path, monkeypatch, served, ending, limit, calibration=True)
     child = SimpleNamespace(exec_id="e1", timed_out=timed_out, stat_at=lambda t: None, temp0=40.0, temp_max=40.0)
     child.stat0 = covariates.parse_cpu_busy("cpu0 1 0 0 1\n")
     child.p, child.peak_mib = SimpleNamespace(returncode=rc), client
+    if "by the supervisor" in ending:
+        _killed_by_the_supervisor(tmp_path, monkeypatch, dict(row, outcome=None), rows_path)
+    if "by the queue driver" in ending:
+        (tmp_path / f"rows{tag}.jsonl").unlink()
+        child = _stopped_at_the_run_cap(monkeypatch, client)
     rec = {"worker": 0, "cpus": "0-1", "need_mb": need(limit), "extra": False, "t0": 0.0, "t1": 1.0}
     rec.update(overlaps=[], busy_fraction=0.0, throttle_ms=None)
     reason = finish({"job": "c1", "cell": cell, "rep": 1, "block": 1}, child, rec)
     if not calibration:
         record = queue_run.read_log(log_path)[0]
         outcome = record["outcome"] or row["outcome"]
+        if "by the supervisor" in ending:
+            outcome = record["outcome"] or vm.read_rows(rows_path)[0]["outcome"]
         assert vm.valid_settled(rows_path, log_path).get(cell) == rec.get(
             "settled"
         )  # a restart reads what the queue did
@@ -414,12 +530,11 @@ def _vector_path(tmp_path, monkeypatch, served, ending, limit, calibration=True)
 @pytest.mark.parametrize("served,ending,limit,want", CASES, ids=IDS)
 def test_every_ending_of_a_calibration_run(tmp_path, monkeypatch, lane, served, ending, limit, want):
     peak, mark, after = want
-    if lane == "table" and "changes" in ending:
-        pytest.skip("the table lanes have no changes after the row")
+    _lane_ending(lane, ending)
     if lane == "vector" and ending == "not finished":
         mark = "did not finish"  # the vector lane's word for it
     if lane == "table":
-        reason, got_peak, got_mark, to_cap = _table_path(tmp_path, served, ending, limit)
+        reason, got_peak, got_mark, to_cap = _table_path(tmp_path, served, ending, limit, monkeypatch=monkeypatch)
     else:
         reason, got_peak, got_mark, to_cap = _vector_path(tmp_path, monkeypatch, served, ending, limit)
     again = reason is not None and not reason.startswith(sq.OVER_CAP_PREFIX)
@@ -500,16 +615,18 @@ def test_a_server_that_dies_while_it_starts_leaves_no_container(monkeypatch):
 # a TIMED served run: (ending, the outcome its row has) below the cap goes to the cap; at the cap it is out of memory. A kill in the changes leaves the search's
 # own outcome at the cap.
 TIMED = ["over cap, server killed for memory", "not finished, server killed for memory", "server killed in the changes"]
+TIMED += [e for _, e in OUTSIDE]
 
 
 @pytest.mark.parametrize("lane", ["table", "vector"])
 @pytest.mark.parametrize("limit", [FIRST, CAP], ids=["below", "cap"])
 @pytest.mark.parametrize("ending", TIMED)
 def test_a_timed_served_run_whose_server_was_killed_for_memory(tmp_path, monkeypatch, lane, limit, ending):
-    if lane == "table" and "changes" in ending:
-        pytest.skip("the table lanes have no changes after the row")
+    _lane_ending(lane, ending)
     if lane == "table":
-        reason, outcome, settled = _table_path(tmp_path, True, ending, limit, calibration=False)
+        reason, outcome, settled = _table_path(
+            tmp_path, True, ending, limit, calibration=False, monkeypatch=monkeypatch
+        )
     else:
         reason, outcome, settled = _vector_path(tmp_path, monkeypatch, True, ending, limit, calibration=False)
     if limit < CAP:  # run again at the full cap, nothing settled
@@ -559,3 +676,167 @@ def test_a_restarted_vector_calibration_goes_straight_to_the_cap_for_a_cell_that
         )
     vm.calibrate_cells(lane.a, lane.sched, cfg(), lane.spec, [bad], {}, lane.peaks_path)
     assert len(queue_run.read_log(first)) == 1 and lane.read_peaks()[bad] == 300.0
+
+
+# ---------------------------------------------------------------- the untimed steps: load, check, qualify, the vector store build (#952)
+
+# how the step ends -> the name of its record. A step runs at the full cap: no repeat, only the name.
+STEP_ENDS = {
+    "stopped at the cap": "over cap",
+    "stopped at the cap, server killed for memory": "out of memory",
+    "stopped at the cap, container removed by the step, server killed for memory": "out of memory",
+    "failed, server killed for memory": "out of memory",
+    "failed, own process killed for memory": "out of memory",
+    "failed": None,  # no record: the step fails, as before
+}
+
+
+@pytest.fixture
+def steps(monkeypatch):
+    """Short limits, a `docker` that has one container `c1` (killed for memory when `server` is set), and the kernel's kill count of this process's cgroup."""
+    import subprocess
+
+    state = SimpleNamespace(server=False, kills=0)
+    monkeypatch.setattr(core, "CAP_GRACE_S", 0.1)
+    monkeypatch.setattr(core, "LOAD_CAP_S_BY_SIZE", {"small": 1})
+    monkeypatch.setattr(core, "remove_server_detached", lambda eng: None)
+
+    def run(argv, *a, **k):
+        out = "true\n" if state.server and "inspect" in argv else "false\n"
+        return subprocess.CompletedProcess(argv, 0, out, "")
+
+    monkeypatch.setattr(memory_peak.subprocess, "run", run)
+    monkeypatch.setattr(memory_peak, "oom_kill_count", lambda *a, **k: state.kills, raising=False)
+    return state
+
+
+def _body(tmp_path, steps, end):
+    """What the step's own process does before it ends as `end`. It runs in a forked child: what it finds out goes through files and its exit code."""
+    import time
+
+    def body():
+        core._begin_load()  # the step has touched its store, as `track_resources` says in a real load
+        core.publish_cap_row({"key": "load", "cname": "c1"}, ".extra")
+        if "removed by the step" in end:
+            from table_lanes import table_engines
+
+            table_engines._sh = lambda *a, **k: None
+            table_engines.remove_container("c1")
+        if end.startswith("stopped"):
+            time.sleep(60)
+        if "own process" in end:
+            (tmp_path / "killed").write_text("x")
+            os.kill(os.getpid(), signal.SIGKILL)
+        return 1
+
+    return body
+
+
+def _run_step(tmp_path, monkeypatch, steps, step, end):
+    steps.server = "server killed" in end
+    if "own process" in end:
+        monkeypatch.setattr(
+            memory_peak, "oom_kill_count", lambda *a, **k: int((tmp_path / "killed").exists()), raising=False
+        )
+    store = str(tmp_path / "store")
+    if step == "load":
+        rc = core.load_supervised(str(tmp_path), "e", store, "small", _body(tmp_path, steps, end))
+        path = core.load_over_cap_path(str(tmp_path), "e")
+    else:
+        rc = core.check_supervised(str(tmp_path), "integrity", "e", "small", _body(tmp_path, steps, end))
+        path = core.check_over_cap_path(str(tmp_path), "integrity", "e")
+    return rc, json.load(open(path)) if os.path.exists(path) else None
+
+
+@pytest.mark.parametrize("step", ["load", "check"])
+@pytest.mark.parametrize("end", list(STEP_ENDS))
+def test_an_untimed_step_that_ended_for_memory_is_out_of_memory(tmp_path, monkeypatch, steps, step, end):
+    rc, rec = _run_step(tmp_path, monkeypatch, steps, step, end)
+    want = STEP_ENDS[end]
+    if want is None:
+        assert rc != 0 and rec is None
+        return
+    assert rc == 0 and rec["outcome"] == want
+    if step == "load":  # every query of the engine shows it
+        assert core.over_cap_form(str(tmp_path), "e")["outcome"] == want
+        assert want in core.over_cap_notes(str(tmp_path))[1]
+
+
+@pytest.mark.parametrize("server", [False, True], ids=["over cap", "server killed for memory"])
+def test_a_query_of_the_check_stopped_at_its_cap(tmp_path, monkeypatch, steps, server):
+    import time
+
+    monkeypatch.setattr(memory_peak, "container_oom_killed", lambda *a, **k: (tmp_path / "dead").exists())
+
+    fpath = str(tmp_path / "forms_e.json")
+
+    def body():
+        if os.path.exists(fpath):
+            return 0
+        core.arm_query("q1", "f", SimpleNamespace(cname="c1"), cap_s=0.2)
+        if server:  # killed while this query runs
+            (tmp_path / "dead").write_text("x")
+        time.sleep(60)
+
+    assert core.qualify_supervised(str(tmp_path), "e", fpath, body) == 0
+    want = "out of memory" if server else "over cap"
+    form = json.load(open(fpath))["q1"]
+    assert form["outcome"] == want and form["tried"] == [{"form": "f", "status": want}]
+
+
+@pytest.mark.parametrize("server", [False, True], ids=["over cap", "server killed for memory"])
+def test_a_graph_query_stopped_at_its_cap(tmp_path, monkeypatch, steps, server):
+    sys.path.insert(0, os.path.join(HERE, "graph_lanes"))
+    import graph_cli
+
+    steps.server = server
+    a = SimpleNamespace(work=str(tmp_path), backend="e", cap_s=1)
+    seen = tmp_path / "seen"
+
+    def child(a):
+        if seen.exists():
+            os._exit(0)
+        seen.write_text("x")
+        with open(os.path.join(a.work, "qualify_resources_e.json"), "w") as f:
+            json.dump({"cname": "c1"}, f)
+        with open(os.path.join(a.work, "qualify_partial_e.json"), "w") as f:
+            json.dump({"q1": [{"form": "f", "status": "over cap"}]}, f)
+        os._exit(graph_cli.QUALIFY_CAPPED)
+
+    monkeypatch.setattr(graph_cli, "_qualify_child", child)
+    monkeypatch.setattr(graph_cli, "_release_killed", lambda a: None)
+    assert graph_cli._qualify_loop(a) == 0
+    with open(tmp_path / "qualify_partial_e.json") as f:
+        assert json.load(f)["q1"][-1]["status"] == ("out of memory" if server else "over cap")
+
+
+@pytest.mark.parametrize("server", [False, True], ids=["over cap", "server killed for memory"])
+def test_a_vector_store_build_stopped_at_the_cap(tmp_path, monkeypatch, steps, server):
+    import time
+
+    from vector_lane import containers, limits
+
+    def docker(run, *args):
+        if args[0] == "ps":  # the build's own container appears while it runs; its owner is gone when it is asked
+            return 0, "c1\t999999999\t1\n" if (tmp_path / "up").exists() else "", ""
+        return 0, "true\n" if server and args[0] == "inspect" else "false\n", ""
+
+    monkeypatch.setattr(containers, "_docker", docker)
+    spec = SimpleNamespace(id="sift1m", size="small")
+
+    def body():
+        (tmp_path / "up").write_text("x")
+        time.sleep(60)
+
+    assert limits.build_supervised(str(tmp_path), "e", str(tmp_path / "store"), spec, body) == 0
+    want = "out of memory" if server else "over cap"
+    assert limits.over_cap_record(str(tmp_path), "e")["outcome"] == want
+
+
+def test_a_graph_query_whose_form_ran_out_of_memory_is_out_of_memory():
+    sys.path.insert(0, os.path.join(HERE, "graph_lanes"))
+    import graph_cells
+
+    eng = SimpleNamespace(FORMS={})
+    prior = [{"form": "sql", "status": "out of memory"}]
+    assert graph_cells.qualify_query(eng, "q", {}, {}, None, prior=prior)["outcome"] == "out of memory"

@@ -69,11 +69,13 @@ class _Child:
         self.cap_s, self.t_start, self.timed_out = cap_s, time.time(), False
         self.temp0, self.peak_of, self.temp_of = temp0, peak_of, temp_of
         self.peak_mib, self.temp_max = None, temp0
+        self.server_oom = False  # read before the run is stopped at the run cap (#952)
 
     def poll(self):
         rc = self.p.poll()
         if rc is None and self.cap_s is not None and time.time() - self.t_start > self.cap_s:
             self.timed_out = True  # the run outlived its own supervisor (`schedule.RUN_CAP_S`): stop the run's group; the cell is over its limit and is not run again (#881)
+            self.server_oom = containers.oom_under(self.p.pid)
             self.kill()
             return self.p.poll()
         if (
@@ -133,7 +135,7 @@ def run_readings(rows, changes=()):
 def reached_limit(rec, row=None, server_mib=None, cap_mb=None):
     """True when a run reached the limit it ran in (`memory_peak.filled_limit`: the client's scope, the server's container, or an OOM kill there), or its child was
     killed for memory: such a run says the limit was too small, not what the cell needs (#878, #794)."""
-    oom = bool((row or {}).get("server_oom_killed"))
+    oom = bool((row or {}).get("server_oom_killed") or rec.get("server_oom_killed"))
     return memory_peak.filled_limit(rec.get("memory_peak_mib"), server_mib, rec.get("need_mb"), cap_mb, oom) or (
         rec.get("rc") in memory_peak.OOM_EXIT_CODES
     )
@@ -259,7 +261,9 @@ def queue_hooks(
         )  # foreign load is read over the timed part, not the copy of the store and the open (#878)
         foreign = covariates.busy_cores(stat_from or child.stat0, stat1, [c for c in stat1 if c not in used])
         outcome = mine[-1].get("outcome") if mine else None
-        flagged = bool(mine and mine[-1].get("server_oom_killed"))  # the kernel killed the served engine at its limit
+        # the kernel killed the served engine at its limit: the run's row says it, or the queue read it before it stopped the run
+        stopped_oom = getattr(child, "server_oom", False)
+        flagged = stopped_oom or bool(mine and mine[-1].get("server_oom_killed"))
         at_cap = full_mb is not None and rec["need_mb"] >= sq.need_mb(cfg, full_mb)
         second = [r for r in (change_rows() if change_rows else []) if r.get("exec_id") == child.exec_id]
         memory_end = (
@@ -312,6 +316,8 @@ def queue_hooks(
         }
         if memory_end and not at_full:
             record["memory_end"] = True  # the run is repeated at the cap: it counts for nothing (`verdict.run_valid`)
+        if stopped_oom:
+            record["server_oom_killed"] = True  # there may be no row to carry it
         if not child.timed_out and not memory_end and mine:
             ok, why = verdict.run_valid(mine[-1], record if throttle_voids else None, foreign)
             if not ok:

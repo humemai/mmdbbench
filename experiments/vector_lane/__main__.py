@@ -136,7 +136,7 @@ def cmd_cell(a):
             row = cellmod.base_row(a.arm, a.dataset, a.rep, a.mode, {})
             row.update(
                 {
-                    "outcome": "over cap",
+                    "outcome": rec.get("outcome", "over cap"),  # `out of memory` for a build killed for memory (#952)
                     "cap_s": rec["cap_s"],
                     "error": rec["error"],
                     "load_over_cap": True,
@@ -189,6 +189,10 @@ def _record_killed(a, slot, slot_path):
             "cap_enforced_by": "driver",
         }
     )
+    containers.note_oom_of(getattr(slot, "child_pid", None))  # the run that was ended did not say it (#952)
+    # `.oom`: the run had removed the killed container itself before it was ended
+    if containers.OOM_KILLED or os.path.exists(slot_path + ".oom"):
+        row["server_oom_killed"] = True
     containers.sweep_dead_owners()
     if row.get("cap_phase") == "changes":
         _write(a, row, changes.path_for(a.out) if a.out else None)
@@ -388,10 +392,10 @@ def cmd_build(a):
             *(["--heap", a.heap] if a.heap else []),
         ]
         name = limits.load_name(arm, ds)
-        if limits.over_cap_error(
-            a.workdir, name
-        ):  # a build that passed the cap is not tried again; its record is what the later phases read
-            print(f"{cid}: build over cap (record load_over_cap_{name}.json), not tried again", flush=True)
+        rec = limits.over_cap_record(a.workdir, name)
+        if rec:  # a build that passed the cap or ran out of memory is not tried again; its record is what the later phases read
+            outcome = rec.get("outcome", "over cap")
+            print(f"{cid}: build {outcome} (record load_over_cap_{name}.json), not tried again", flush=True)
             continue
         argv = build_argv(arm, ds, extra, spec)
         # the build is a child process of this one: under the shared load cap (#866) it is ended from outside as a process group, its partial store removed and

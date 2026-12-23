@@ -596,7 +596,10 @@ def qualify_cell(eng, wl, params, golden, insert_files, profile, classify):
             last = str(e)[:400]
         except Exception as e:
             err = f"{type(e).__name__}: {e}"[:500]
-            tried.append({"form": form, "status": "error", "error": err})
+            status = core.stopped_outcome(fallback="error")
+            tried.append({"form": form, "status": status, "error": err})
+            if status == "out of memory":  # its server is gone, or a process of its own was killed: the query ends here
+                return {"outcome": status, "error": err, "tried": tried}
             kinds.add(classify(e))
             last = err
         finally:

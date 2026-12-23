@@ -376,7 +376,9 @@ def _fill(out, engine, ds, spec, data_root, smoke, cap_s):
         secs, answers, done = execute(engine, writer, ops, vectors, ds.queries, cap_s)
         out.update(meter.cpu_fields())
     finally:
-        meter.stop()
+        stopped = meter.stop()
+        if "server_swap_max_bytes" in stopped:  # this row records the server's memory, so also the swap it could use
+            out["server_swap_max_bytes"] = stopped["server_swap_max_bytes"]
     out.update({"ops_run": done, "stopped_by": "the end of the list" if done == len(ops) else "the time cap"})
     for kind, values in secs.items():
         s = scoring.latency_summary(values)

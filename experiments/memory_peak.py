@@ -103,12 +103,14 @@ def container_peak_mib(cid, cgroup_root=CGROUP_ROOT):
 
 
 def cgroup_swap_max(directory):
-    """`memory.swap.max` of a cgroup directory as the kernel says it: a number of bytes ("0": no swap) or "max" (no limit); None when it cannot be read."""
-    return (_read(f"{directory}/memory.swap.max") or "").strip() or None
+    """`memory.swap.max` of a cgroup directory in bytes (0: no swap), -1 for no limit (`max`); None when it cannot be read."""
+    v = (_read(f"{directory}/memory.swap.max") or "").strip()
+    return -1 if v == "max" else int(v) if v.isdigit() else None
 
 
 def container_swap_max(cid, cgroup_root=CGROUP_ROOT):
-    """`cgroup_swap_max` of a Docker container by its full id (mmdbbench#794: a served engine must have no swap, as an embedded one has none)."""
+    """`cgroup_swap_max` of a Docker container by its full id. A row carries it as `server_swap_max_bytes` (mmdbbench#794: a served engine must have no swap,
+    as an embedded one has none)."""
     for d in DOCKER_SCOPE_DIRS:
         v = cgroup_swap_max(f"{cgroup_root}/{d.format(cid=cid)}")
         if v is not None:
@@ -117,9 +119,9 @@ def container_swap_max(cid, cgroup_root=CGROUP_ROOT):
 
 
 def loosest_swap(values):
-    """Of several `memory.swap.max` readings the one that allows the most swap; None when there is none."""
+    """Of several `cgroup_swap_max` readings the one that allows the most swap (-1, no limit, above all); None when there is none."""
     values = [v for v in values if v is not None]
-    return None if not values else "max" if "max" in values else str(max(map(int, values)))
+    return None if not values else -1 if -1 in values else max(values)
 
 
 def container_peak_by_name_mib(name, run=subprocess.run, cgroup_root=CGROUP_ROOT):

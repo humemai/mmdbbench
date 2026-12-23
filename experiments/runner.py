@@ -3417,7 +3417,7 @@ def observe_server(cid):
         # docker's `MemorySwap` is memory plus swap: what it has above `Memory` is the swap the server may use (-1: no limit). 0 is the rule (mmdbbench#794).
         both = sh(["docker", "inspect", "-f", "{{.HostConfig.MemorySwap}}", cid])
         if re.fullmatch(r"-?\d+", both):
-            out["server_swap_cap_bytes"] = -1 if int(both) < 0 else int(both) - int(mem)
+            out["server_swap_max_bytes"] = -1 if int(both) < 0 else int(both) - int(mem)
     env = sh(["docker", "inspect", "-f", "{{json .Config.Env}}", cid])
     try:
         envs = " ".join(json.loads(env))

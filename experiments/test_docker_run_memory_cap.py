@@ -121,6 +121,23 @@ def test_no_memory_limit_is_written_without_the_swap_rule():
     assert not bad, "a memory limit not built by hostjob.memory_flags (a server would swap): " + ", ".join(bad)
 
 
+def shell_flag(line, names):
+    """The values given to the flags `names` on a shell line, as written (`"$MEM"` and `$MEM` are the same value)."""
+    return [v.strip("\"'") for v in re.findall(rf"\s(?:{names})(?:\s+|=)(\"[^\"]*\"|'[^']*'|\S+)", line)]
+
+
+def shell_line_has_no_swap(line):
+    memory, swap = shell_flag(line, "--memory|-m"), shell_flag(line, "--memory-swap")
+    return bool(memory) and swap == memory
+
+
+def test_the_shell_guard_compares_the_two_values():
+    assert shell_line_has_no_swap('docker run --memory "$MEM" --memory-swap "$MEM" x')
+    assert shell_line_has_no_swap("docker run -m 4g --memory-swap=4g x")
+    for bad in ("--memory-swap -1", "--memory-swap 8g", '--memory-swap "$OTHER"', ""):
+        assert not shell_line_has_no_swap(f'docker run --memory "$MEM" {bad} x'), bad
+
+
 def test_the_shell_scripts_give_the_same_rule():
     found, bad = 0, []
     for dirpath, _, files in os.walk(HERE):
@@ -132,7 +149,7 @@ def test_the_shell_scripts_give_the_same_rule():
             for line in text.splitlines():
                 if re.search(r"docker (run|create)\b", line) and re.search(r"\s(--memory|-m)[ =]", line):
                     found += 1
-                    if "--memory-swap" not in line:
+                    if not shell_line_has_no_swap(line):
                         bad.append(os.path.relpath(os.path.join(dirpath, fn), HERE))
     assert found >= 4 and not bad, (found, bad)
 
@@ -147,8 +164,8 @@ def test_a_row_can_say_the_swap_a_server_could_use(tmp_path):
     d.mkdir(parents=True)
     assert memory_peak.container_swap_max("abc", str(tmp_path)) is None  # not read is not "no swap"
     (d / "memory.swap.max").write_text("0\n")
-    assert memory_peak.container_swap_max("abc", str(tmp_path)) == "0"
-    assert (
-        memory_peak.loosest_swap([None, "0"]) == "0" and memory_peak.loosest_swap(["0", "1073741824"]) == "1073741824"
-    )
-    assert memory_peak.loosest_swap(["0", "max"]) == "max" and memory_peak.loosest_swap([None]) is None
+    assert memory_peak.container_swap_max("abc", str(tmp_path)) == 0
+    (d / "memory.swap.max").write_text("max\n")
+    assert memory_peak.container_swap_max("abc", str(tmp_path)) == -1
+    assert memory_peak.loosest_swap([None, 0]) == 0 and memory_peak.loosest_swap([0, 1073741824]) == 1073741824
+    assert memory_peak.loosest_swap([0, -1]) == -1 and memory_peak.loosest_swap([None]) is None

@@ -219,4 +219,4 @@ Each untimed step that starts a database (load with its index build, qualify, ca
 
 ## Amendment of 2026-12-23: a served engine cannot swap, as an embedded engine cannot (Refs #957, #794; added before any timed run of the next pass)
 
-Every container of a served engine, in a timed cell and in an untimed step, has `--memory-swap` equal to `--memory`, the rule of the embedded engine's cgroup scope (`MemorySwapMax=0`), where before many could use as much swap again as memory on a host with swap; a server over its limit now ends `out of memory` where it could have swapped, and a row that records the server's memory records the swap limit in force.
+Every container of a served engine, in a timed cell and in an untimed step, has `--memory-swap` equal to `--memory`, the rule of the embedded engine's cgroup scope (`MemorySwapMax=0`), where before many could use as much swap again as memory on a host with swap; a server over its limit now ends `out of memory` where it could have swapped, and a row that records the server's memory records the swap limit in force as `server_swap_max_bytes` (bytes, -1 for no limit), the record of a load as `load_server_swap_max_bytes`.

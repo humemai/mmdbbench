@@ -834,6 +834,9 @@ class PostgresEngine(Engine):
             for base in (f"/sys/fs/cgroup/system.slice/docker-{cid}.scope", f"/sys/fs/cgroup/docker/{cid}"):
                 if os.path.isdir(base):
                     out["server_mem_peak_mib"] = memory_peak.container_peak_mib(cid)
+                    swap = memory_peak.container_swap_max(cid)
+                    if swap is not None:
+                        out["server_swap_max_bytes"] = swap
                     out.update(memory_peak.split_fields("server_end", memory_peak.container_split_mib(cid)))
                     for ln in open(base + "/cpu.stat"):
                         if ln.startswith("usage_usec"):

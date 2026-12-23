@@ -316,6 +316,14 @@ def test_a_served_engines_changes_row_has_its_containers_peak(tmp_path, monkeypa
     assert second["container_peak_mib"] == 321.0
 
 
+def test_a_served_engines_changes_row_has_the_swap_its_server_could_use(tmp_path, monkeypatch):
+    stop = changes.memory_peak.Meter.stop
+    monkeypatch.setattr(changes.memory_peak.Meter, "stop", lambda self: {**stop(self), "server_swap_max_bytes": 0})
+    monkeypatch.setattr(changes.memory_peak, "container_peak_by_name_mib", lambda name, *a: 321.0)
+    _, second = run(tmp_path, monkeypatch, name="c", docker_args=lambda self: [])
+    assert second["server_swap_max_bytes"] == 0
+
+
 def test_the_verdict_carries_the_fewest_operations_of_each_kind_of_the_counted_runs():
     fig = verdict.changes_figure([_second(), _second(search_ops=700), _second("error", add_ops=3)])
     assert (fig["add_ops"], fig["search_ops"]) == (5000, 700)

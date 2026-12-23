@@ -143,9 +143,8 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
             self.cpus,
             "--cpus",
             str(tl.cores_of(self.cpus)),
-            "--memory",
-            vendor_memory.container_memory(
-                self, tl.docker_memory(self.mem_gb), int(self.mem_gb * 1024)
+            *tl.memory_flags(
+                vendor_memory.container_memory(self, tl.docker_memory(self.mem_gb), int(self.mem_gb * 1024))
             ),  # a function, not a GraphBase method: the text lane borrows this start code
             *self.container_args(),
             "-v",
@@ -285,8 +284,7 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
             "run",
             *tl.JOB_LABEL,
             "--rm",
-            "--memory",
-            tl.docker_memory(self.mem_gb),
+            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             "--user",
             "0",
             "--entrypoint",
@@ -457,8 +455,7 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
                     self.cpus,
                     "--cpus",
                     str(tl.cores_of(self.cpus)),
-                    "--memory",
-                    tl.docker_memory(self.mem_gb),
+                    *tl.memory_flags(tl.docker_memory(self.mem_gb)),
                     "-e",
                     "NEO4J_AUTH=none",
                     "-v",

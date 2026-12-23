@@ -648,7 +648,8 @@ def write_step_record(a, rc, outcome=None, limit=None):
 _SERVER_PEAK = {
     "ids": {},
     "mib": None,
-}  # the containers of this step, by name, and the largest `memory.peak` read of one
+    "swap": None,
+}  # the containers of this step, by name, the largest `memory.peak` read of one, and the swap one could use
 
 
 def sample_server_peak(cname, run=subprocess.run):
@@ -665,11 +666,13 @@ def sample_server_peak(cname, run=subprocess.run):
         v = memory_peak.container_peak_mib(cid) if cid else None
         if v is not None:
             _SERVER_PEAK["mib"] = max(v, _SERVER_PEAK["mib"] or 0.0)
+        if cid:
+            _SERVER_PEAK["swap"] = memory_peak.loosest_swap([_SERVER_PEAK["swap"], memory_peak.container_swap_max(cid)])
     return _SERVER_PEAK["mib"]
 
 
 def _watch_server_peak(eng, every_s=0.2):
-    _SERVER_PEAK.update(ids={}, mib=None)  # an earlier load's figure is not this load's
+    _SERVER_PEAK.update(ids={}, mib=None, swap=None)  # an earlier load's figure is not this load's
 
     def run():
         while True:
@@ -922,6 +925,8 @@ def write_load(store, info, eng):
     server = sample_server_peak(getattr(eng, "cname", None))
     if server is not None:
         info["load_server_mem_peak_mib"] = server
+    if _SERVER_PEAK["swap"] is not None:
+        info["load_server_swap_max_bytes"] = _SERVER_PEAK["swap"]
     with open(os.path.join(store, "load.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, indent=1, default=str)
 

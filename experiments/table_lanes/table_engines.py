@@ -34,7 +34,7 @@ import bounded_class as bc  # noqa: E402
 import client_runner  # noqa: E402
 import memory_peak  # noqa: E402
 import pagecache  # noqa: E402  the page-cache drop of the store a run starts from (T6)
-from hostjob import JOB_LABEL, cell_cores, cores_of  # noqa: E402  the label of a host job's containers (humem-ops#971); the cell's core count (F6)
+from hostjob import JOB_LABEL, cell_cores, cores_of, memory_flags  # noqa: E402  the label of a host job's containers (humem-ops#971); the cell's core count (F6)
 
 # postgres:19.0 by digest (the amd64 manifest): the tag can move, the digest cannot.
 PG_IMAGE = os.environ.get(
@@ -61,7 +61,7 @@ def copy_volume(src_vol, dst_vol, image, mem_gb, *, user=None, chown=False):
     to `clone_checked`). The container runs under the same memory limit as the engine of this run (`docker_memory(mem_gb)`): the copy fills the page cache of its cgroup, and
     without a limit that cache is charged to no one and pushes out the cache of the runs beside it. `user` sets `--user` (the image's own user cannot read some stores);
     `chown` also gives `/to` the owner of `/from` (through `sh`, for images whose server runs as another user)."""
-    argv = ["docker", "run", *JOB_LABEL, "--rm", "--memory", docker_memory(mem_gb)]
+    argv = ["docker", "run", *JOB_LABEL, "--rm", *memory_flags(docker_memory(mem_gb))]
     if user:
         argv += ["--user", user]
     argv += ["--label", LABEL, "--label", RUN_LABEL, "--entrypoint", "sh" if chown else "cp"]
@@ -698,8 +698,7 @@ class PostgresEngine(Engine):
             self.cpus,
             "--cpus",
             str(cores_of(self.cpus)),
-            "--memory",
-            docker_memory(self.mem_gb),
+            *memory_flags(docker_memory(self.mem_gb)),
             "--shm-size",
             "1g",
             "-e",
@@ -835,6 +834,9 @@ class PostgresEngine(Engine):
             for base in (f"/sys/fs/cgroup/system.slice/docker-{cid}.scope", f"/sys/fs/cgroup/docker/{cid}"):
                 if os.path.isdir(base):
                     out["server_mem_peak_mib"] = memory_peak.container_peak_mib(cid)
+                    swap = memory_peak.container_swap_max(cid)
+                    if swap is not None:
+                        out["server_swap_max_bytes"] = swap
                     out.update(memory_peak.split_fields("server_end", memory_peak.container_split_mib(cid)))
                     for ln in open(base + "/cpu.stat"):
                         if ln.startswith("usage_usec"):

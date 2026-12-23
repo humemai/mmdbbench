@@ -371,17 +371,19 @@ def test_the_load_record_has_the_limit_and_both_peaks(tmp_path, monkeypatch):
     monkeypatch.setenv(core.STEP_LIMIT_ENV, "24576")
     monkeypatch.setattr(core.memory_peak, "own_peak_mib", lambda: 111.0)
     monkeypatch.setattr(core.memory_peak, "container_peak_mib", lambda cid: 222.0)
+    monkeypatch.setattr(core.memory_peak, "container_swap_max", lambda cid: 0)
     monkeypatch.setattr(core.memory_peak, "store_disk_bytes", lambda *a: 1)
 
     def run(*a, **k):
         return types.SimpleNamespace(returncode=0, stdout="abc\n")
 
-    core._SERVER_PEAK.update(ids={}, mib=None)
+    core._SERVER_PEAK.update(ids={}, mib=None, swap=None)
     core.sample_server_peak("c", run=run)  # while the server ran; the load then removed it
     core.write_load(str(tmp_path), {}, types.SimpleNamespace(cname=None))
     info = json.load(open(tmp_path / "load.json"))
     assert info["mem_limit_mb"] == 24576 and info["mem_limit_enforced"] is True
     assert info["load_mem_peak_mib"] == 111.0 and info["load_server_mem_peak_mib"] == 222.0
+    assert info["load_server_swap_max_bytes"] == 0
 
 
 @pytest.mark.parametrize("own_scope", [True, False])

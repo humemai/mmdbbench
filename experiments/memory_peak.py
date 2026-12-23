@@ -11,7 +11,7 @@ import subprocess
 import threading
 import time
 
-from hostjob import JOB_LABEL  # the label of a host job's containers (humem-ops#971)
+from hostjob import JOB_LABEL, memory_flags  # the label of a host job's containers (humem-ops#971)
 
 CGROUP_ROOT = "/sys/fs/cgroup"
 DOCKER_SCOPE_DIRS = (
@@ -100,6 +100,28 @@ def container_peak_mib(cid, cgroup_root=CGROUP_ROOT):
         if v is not None:
             return v
     return None
+
+
+def cgroup_swap_max(directory):
+    """`memory.swap.max` of a cgroup directory in bytes (0: no swap), -1 for no limit (`max`); None when it cannot be read."""
+    v = (_read(f"{directory}/memory.swap.max") or "").strip()
+    return -1 if v == "max" else int(v) if v.isdigit() else None
+
+
+def container_swap_max(cid, cgroup_root=CGROUP_ROOT):
+    """`cgroup_swap_max` of a Docker container by its full id. A row carries it as `server_swap_max_bytes` (mmdbbench#794: a served engine must have no swap,
+    as an embedded one has none)."""
+    for d in DOCKER_SCOPE_DIRS:
+        v = cgroup_swap_max(f"{cgroup_root}/{d.format(cid=cid)}")
+        if v is not None:
+            return v
+    return None
+
+
+def loosest_swap(values):
+    """Of several `cgroup_swap_max` readings the one that allows the most swap (-1, no limit, above all); None when there is none."""
+    values = [v for v in values if v is not None]
+    return None if not values else -1 if -1 in values else max(values)
 
 
 def container_peak_by_name_mib(name, run=subprocess.run, cgroup_root=CGROUP_ROOT):
@@ -311,8 +333,7 @@ def volume_disk_bytes(volume, image, run=subprocess.run, memory="512m", extra=()
                 "run",
                 *JOB_LABEL,
                 "--rm",
-                "--memory",
-                memory,
+                *memory_flags(memory),
                 *extra,
                 "--entrypoint",
                 "du",
@@ -449,6 +470,7 @@ class Meter:
         self.client_dir = _own_cgroup_dir(proc_root, cgroup_root)
         self.cids, self.names, self.lock = [], {}, threading.Lock()
         self.owned = self.file = None
+        self.swap_max = set()  # every `memory.swap.max` read of a server container
         self.samples, self.cost_s = 0, 0.0
         self._open, self.acc, self._stop, self._t = None, [0.0, 0.0, 0.0, 0.0, 0, 0], threading.Event(), None
 
@@ -502,6 +524,7 @@ class Meter:
         else:
             parts.append(_proc_owned_mib(self.proc_root))
         for d in self._dirs():
+            self.swap_max.add(cgroup_swap_max(d))
             parts.append(_stat_owned_file(_read(d + "/memory.stat")))
         parts = [p for p in parts if p]
         return (sum(p[0] for p in parts), sum(p[1] for p in parts)) if parts else None
@@ -592,7 +615,9 @@ class Meter:
         if self._t:
             self._t.join(timeout=5)
         self.sample()  # the last sample, before the engine closes
+        swap = loosest_swap(self.swap_max)
         return {
+            **({} if swap is None else {"server_swap_max_bytes": swap}),  # the swap a server container could use
             "mem_owned_mib": None if self.owned is None else round(self.owned, 1),
             "mem_file_mib": None if self.file is None else round(self.file, 1),
             "mem_source": "cgroup" if self.client_dir else "proc",

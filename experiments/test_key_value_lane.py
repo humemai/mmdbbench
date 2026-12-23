@@ -1777,7 +1777,8 @@ class FakeHumemConnection:
     def __init__(self, path, durability=None, honour=True):
         import sqlite3
 
-        self.cx = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+        # HumemDB queues its writers: a busy machine must not turn the stand-in's wait for the lock (5 s by default) into `database is locked` (#964)
+        self.cx = sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=60)
         self.cx.execute("PRAGMA journal_mode=WAL")
         self.cx.execute(f"PRAGMA synchronous={'NORMAL' if durability == 'relaxed' and honour else 'FULL'}")
 

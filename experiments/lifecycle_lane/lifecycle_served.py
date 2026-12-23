@@ -108,7 +108,7 @@ class ServedContainer:
         if self.cpus:
             args += ["--cpuset-cpus", str(self.cpus), "--cpus", str(tl.cores_of(self.cpus))]
         if self.mem_gb:
-            args += ["--memory", tl.docker_memory(self.mem_gb)]
+            args += tl.memory_flags(tl.docker_memory(self.mem_gb))
         if sp.get("host_user"):
             args += ["--user", f"{os.getuid()}:{os.getgid()}", "-v", "/etc/passwd:/etc/passwd:ro"]
         args += list(sp.get("extra", ()))
@@ -188,9 +188,11 @@ class ServedContainer:
         if r.returncode or len(r.stdout.split()) != 2:
             return {"server_stats_error": (r.stderr or r.stdout).strip()[:120]}
         cid, oom = r.stdout.split()
+        swap = tl.memory_peak.container_swap_max(cid)
         return {
             "server_oom_killed": oom == "true",
             "server_mem_peak_mib": tl.memory_peak.container_peak_mib(cid),
+            **({} if swap is None else {"server_swap_max_bytes": swap}),
             **tl.memory_peak.split_fields("server_end", tl.memory_peak.container_split_mib(cid)),
         }
 

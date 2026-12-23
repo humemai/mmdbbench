@@ -30,6 +30,7 @@ import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import humemdb_pin  # noqa: E402
+from hostjob import memory_flags  # noqa: E402
 
 MEM = "4g"
 PW = "benchbench1"
@@ -613,10 +614,7 @@ def measure_served(sp, cpus, settle):
             cpus,
             "--cpus",
             str(n),
-            "--memory",
-            MEM,
-            "--memory-swap",
-            MEM,
+            *memory_flags(MEM),
         ]
         args += sp.env + vol
         if sp.port:
@@ -788,10 +786,7 @@ def measure_embedded(name, image, probe, cpus):
             cpus,
             "--cpus",
             str(n),
-            "--memory",
-            MEM,
-            "--memory-swap",
-            MEM,
+            *memory_flags(MEM),
             "--entrypoint",
             "sleep",
             image,

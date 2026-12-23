@@ -691,7 +691,8 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
                 and breached_cap(dict(row, valid=False, invalid_reason=reason))
             ):  # the child's own `valid` is not the decision: `reason` is
                 reason = f"{sq.OVER_CAP_PREFIX}: {reason}"  # the first, smaller cap of a two-step calibration: no repeat at this cap (#676)
-        if reason and not calibration and ended_for_memory(row, reason):
+        # a calibration run below the cap is already marked over its cap above, so only one at the cap ends here as out of memory
+        if reason and ended_for_memory(row, reason):
             full = schedule["peaks_mb"].get(job["cell"])
             if full is not None and rec["need_mb"] < sq.need_mb(cfg, full):
                 reason = f"{sq.MEMORY_END_PREFIX}: {reason}"  # the learned limit was a guess: the queue runs the cell again at its full cap, for every engine alike (#878)
@@ -703,6 +704,12 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
                     metrics={},
                     error=f"the run ended for memory at its full cap of {rec['need_mb']} MiB",
                 )
+        if calibration and reason is None and row.get("outcome") in sq.SETTLING_OUTCOMES:
+            cap = peaks[job["cell"]]
+            row["calibration_peak_mib"] = sq.censored_peak(
+                row["outcome"], row["calibration_peak_mib"], cap >= schedule["peaks_mb"][job["cell"]], cap
+            )
+            row["calibration_censored"] = row["outcome"]
         record(ctx, row, reason)
         if calibration:
             save_peaks(ctx, schedule)  # the peak of this run is on disk before the next run starts (#878)
@@ -856,6 +863,10 @@ def save_peaks(ctx, schedule):
     with open(tmp, "w") as fh:
         json.dump(peaks, fh, indent=1, sort_keys=True)
     os.replace(tmp, os.path.join(ctx["work"], "peaks.json"))
+    sq.write_marks(
+        ctx["work"],
+        {core.row_key(r): r.get("calibration_censored") for r in calibration_rows(ctx) if core.row_key(r) in learned},
+    )
     return peaks
 
 

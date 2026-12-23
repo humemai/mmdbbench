@@ -134,10 +134,22 @@ def recorded_peak_mib():
     return max(vals) if vals else None
 
 
+OOM_KILLED = (
+    set()
+)  # names of this process's containers that the kernel's out-of-memory killer hit at their `--memory` limit
+
+
+def note_oom(name, run=subprocess.run):
+    """Read `State.OOMKilled` of a container that is about to go."""
+    if _docker(run, "inspect", "-f", "{{.State.OOMKilled}}", name)[1].strip() == "true":
+        OOM_KILLED.add(name)
+
+
 def remove(name, run=subprocess.run):
     """Stop and remove one container by name, the way the cell that made it ends it. Errors are ignored: it may be gone already."""
     PEAKS_MIB[name] = memory_peak.container_peak_by_name_mib(name, run)
     _docker(run, "stop", "-t", "5", name)
+    note_oom(name, run)
     _docker(run, "rm", "-f", "-v", name)
 
 

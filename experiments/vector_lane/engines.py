@@ -727,13 +727,10 @@ class ServedEngine(Engine):
         r = subprocess.run(["docker", "stop", "-t", "600", self.name], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError(f"{self.arm}: docker stop failed: {r.stderr.strip()[:200]}")
-        end = time.time() + 120
-        while (
-            subprocess.run(["docker", "inspect", self.name], capture_output=True).returncode == 0
-        ):  # `--rm`: gone once stopped
-            if time.time() > end:
-                raise RuntimeError(f"{self.arm}: container {self.name} still exists after docker stop")
-            time.sleep(0.5)
+        containers.note_oom(self.name)
+        r = subprocess.run(["docker", "rm", "-v", self.name], capture_output=True, text=True)  # the name is taken again
+        if r.returncode:
+            raise RuntimeError(f"{self.arm}: docker rm failed: {r.stderr.strip()[:200]}")
 
     def _start_again(self):
         self.restarting = True
@@ -809,7 +806,6 @@ class PgVector(ServedEngine):
             "docker",
             "run",
             "-d",
-            "--rm",
             "--name",
             f"vector_lane-{self.cfg.run_id}",
             "--memory",
@@ -946,7 +942,15 @@ def start_container(cfg, image, ports, args=(), command=()):
     """`docker run` for a served engine of this lane, labelled so that `containers.sweep_dead_owners` removes it when its owner is gone. Returns the container
     name and {container port: host port} (published on 127.0.0.1 only). The memory cap and the cpuset are the cell's, the one resource-fitting rule of the lane."""
     name = f"vector_lane-{cfg.run_id}"
-    a = ["docker", "run", "-d", "--rm", "--name", name, "--memory", cfg.container_memory()]
+    a = [
+        "docker",
+        "run",
+        "-d",
+        "--name",
+        name,
+        "--memory",
+        cfg.container_memory(),
+    ]  # no `--rm`: `State.OOMKilled` is read before the removal
     if cfg.cpuset:
         a += ["--cpuset-cpus", cfg.cpuset, "--cpus", str(cores_of(cfg.cpuset))]
     for p in ports:

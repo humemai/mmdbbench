@@ -316,3 +316,9 @@ What stays: every existing cell, its data, scoring, effort rule, and limits.
 ## Amendment of 2026-12-23: a 99th percentile needs 1,000 operations (Refs #901; added before any timed run uses it)
 
 In the `changing_top10` test the list can end early at 300 s, so a kind of operation can run fewer than 1,000 times. The entry of `verdict` now carries, per kind, the fewest operations of any counted run (`add_ops`, `replace_ops`, `delete_ops`, `search_ops`), and the results page prints no 99th percentile of a kind below 1,000; it says `under 1,000 operations` instead. The medians, the recall, the rows, and every other rule stay.
+
+## Amendment of 2026-12-23: a calibration run that ended censored is finished (Refs #794; added before any timed run of the next pass)
+
+A calibration run that ended with a censored outcome (over a limit, not finished, or out of memory at the lane cap) is a finished calibration, not a missing one, in every lane. Its saved peak is the memory it used; for a run out of memory at the cap, and for a run at the cap whose memory was not read (a served engine whose server went before its peak was read), it is the cap. `peaks_censored.json`, beside `peaks.json`, names the cell and the outcome. The cell is queued, its first timed run settles it (a `not finished` run too, as the amendment of 2026-12-22 says), and the result shows the outcome. A run that failed for another reason (a crash, a wrong answer, a setting that differs, foreign load) gives no peak, and `calibrate` stops and lists the cell, as before.
+
+Why: a cell that is always over its limit stopped the calibration of the whole pass, and leaving it out by hand showed it as `not run`.

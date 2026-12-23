@@ -600,6 +600,8 @@ def _finish_row(row, sampler):
     row["container_peak_mib"] = (
         containers.recorded_peak_mib()
     )  # a served engine's own peak, read before its container was stopped; None for an in-process engine
+    if containers.OOM_KILLED:
+        row["server_oom_killed"] = True
     row.update(sampler.stop())
 
 

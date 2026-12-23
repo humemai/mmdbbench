@@ -346,17 +346,7 @@ class VectorLane:
         argv_for = vm.timed_argv_for(a, self.spec, base, True)
 
         def save(job=None, record=None):
-            learned = vm.queue_run.learn_peaks(
-                qlog=vm.queue_run.read_log(log_path),
-                rows=vm.read_rows(rows_path),
-                full_mb=a.mem_gib * 1024,
-                changes=vm.read_rows(vm.changes.path_for(rows_path)),
-            )
-            merged = dict(self.read_peaks(), **learned)
-            tmp = self.peaks_path + ".new"
-            with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(merged, fh, indent=1, sort_keys=True)
-            os.replace(tmp, self.peaks_path)
+            vm.save_peaks_file(a, rows_path, log_path, self.peaks_path)
 
         return vm.queue_run.queue_hooks(
             cfg,
@@ -367,6 +357,8 @@ class VectorLane:
             cap_s=self.sched["run_cap_s"],
             env_extra={"VECLANE_MODALITY": self.name},
             throttle_voids=False,
+            full_mb=a.mem_gib * 1024,
+            calibration=True,
             after_run=save,
         )
 

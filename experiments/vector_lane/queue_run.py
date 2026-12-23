@@ -123,26 +123,38 @@ def reached_limit(rec, limit_mb=None):
     )
 
 
-def learn_peaks(qlog, rows, full_mb=None, changes=()):
+def learn_peaks(qlog, rows, full_mb=None, changes=(), served=lambda cell: False, marks=None):
     """{cell: peak in MiB} from the valid runs of a calibration block: the run's cgroup peak (the client and an in-process engine) plus the container's own
     peak for a served engine (`container_peak_mib` of the row, read before the container stopped), the highest over the cell's runs. A run with neither
     reading gives no figure, and a cell with no figure is not in the result. With `full_mb` (the cap of the lane, MiB), a run that reached its limit while that limit was below the cap is left out: its
-    figure is the limit, and the cell is run again at the cap (#878)."""
+    figure is the limit, and the cell is run again at the cap (#878).
+
+    A run that ended censored (over a limit, not finished, out of memory at the cap) is a finished calibration and gives a figure too (`sq.censored_peak`, #794);
+    a served cell (`served(cell)`) whose container peak was not read has only its client's memory, so its figure is the cap. `marks` {cell: outcome or None} is
+    filled for the cells that get a figure."""
     row_of = {r.get("exec_id") or ("job", r.get("job")): r for r in rows}
     after = {r.get("exec_id") or ("job", r.get("job")): r.get("container_peak_mib") for r in changes}
     out = {}
     for rec in qlog:
         key = rec.get("exec_id") or ("job", rec["job"])
         row = row_of.get(key)
-        if row is None or rec.get("timeout") or row.get("error") or row.get("outcome") in ("error", None):
+        outcome = "did not finish" if rec.get("timeout") else verdict.run_outcome(row, rec)
+        censored = outcome in sq.SETTLING_OUTCOMES
+        if not censored and (row is None or row.get("error") or outcome in ("error", None)):
             continue
         if full_mb and (rec.get("need_mb") or 0) < full_mb and reached_limit(rec):
             continue
         # `changes`: the second rows (#907). A served engine's container may grow while it is changed, after its own row was read: the higher peak counts
-        peaks = [x for x in (row.get("container_peak_mib"), after.get(key)) if x is not None]
+        peaks = [x for x in ((row or {}).get("container_peak_mib"), after.get(key)) if x is not None]
         v = memory_peak.run_peak_mib(rec.get("memory_peak_mib"), max(peaks, default=None))
+        if censored:
+            if served(rec["cell"]) and not peaks:
+                v = None
+            v = sq.censored_peak(outcome, v, not full_mb or (rec.get("need_mb") or 0) >= full_mb, full_mb)
         if v is not None:
             out[rec["cell"]] = max(out.get(rec["cell"], 0.0), v)
+            if marks is not None:
+                marks[rec["cell"]] = outcome if censored else None
     return {c: round(v, 1) for c, v in out.items()}
 
 
@@ -182,6 +194,7 @@ def queue_hooks(
     throttle_voids=True,
     full_mb=None,
     after_run=None,
+    calibration=False,
 ):
     """The `start` and `finish` of `shared_queue.run_queue` over the runs of this lane. `after_run(job, record)` is called as each run ends, after its record is logged (the calibration saves the peaks there, #878). `argv_for(job)` is the command of a run (the job's `cell` is this
     lane's own cell id); `rows()` returns the rows written so far (each has the `job` the child got in VECLANE_JOB). `env_extra` is added to the
@@ -234,7 +247,13 @@ def queue_hooks(
         memory_end = (
             not child.timed_out
             and (not mine or mine[-1].get("outcome") in ("error", None))
-            and memory_peak.ended_for_memory(child.p.returncode, child.peak_mib, rec["need_mb"])
+            and memory_peak.ended_for_memory(
+                child.p.returncode,
+                child.peak_mib,
+                rec["need_mb"],
+                # the kernel killed the served engine at its limit
+                flagged=bool(mine and mine[-1].get("server_oom_killed")),
+            )
         )
         at_full = memory_end and full_mb is not None and rec["need_mb"] >= sq.need_mb(cfg, full_mb)
         record = {
@@ -288,7 +307,9 @@ def queue_hooks(
                     "out of memory"  # out of memory at the full cap: the cell's outcome, no figure, no repeat
                 )
                 return None
-            return f"{sq.MEMORY_END_PREFIX}: the run was killed at {rec['need_mb']} MiB (exit {child.p.returncode})"
+            # below the cap a calibration run is not repeated at the same limit: the block ends the cell and the cap decides
+            prefix = sq.OVER_CAP_PREFIX if calibration else sq.MEMORY_END_PREFIX
+            return f"{prefix}: the run was killed at {rec['need_mb']} MiB (exit {child.p.returncode})"
         if not mine:
             return "no row"
         ok, why = verdict.run_valid(

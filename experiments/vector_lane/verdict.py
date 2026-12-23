@@ -219,11 +219,7 @@ def aa_control(rows_a, rows_b, min_runs=4, index=None):
 
 
 CENSORED = (
-    "over cap",
-    "did not finish",
-    "out of memory",
-    "not finished",
-    "over the limit",
+    sq.SETTLING_OUTCOMES
 )  # a finished run with no figure (#878): the cell shows this outcome, whatever its other runs say
 
 

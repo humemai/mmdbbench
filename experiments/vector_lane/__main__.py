@@ -608,17 +608,7 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration, cap_mb=Non
 
     def save_learned_peaks(job=None, record=None):
         """A calibration run's peak is written as the run ends, not when the block ends: an interrupted calibration keeps what it measured (#878)."""
-        learned = queue_run.learn_peaks(
-            qlog=queue_run.read_log(log_path),
-            rows=read_rows(rows_path),
-            full_mb=a.mem_gib * 1024,
-            changes=read_rows(changes.path_for(rows_path)),
-        )
-        merged = dict(json.load(open(peaks_path, encoding="utf-8")) if os.path.exists(peaks_path) else {}, **learned)
-        tmp = peaks_path + ".new"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(merged, f, indent=1, sort_keys=True)
-        os.replace(tmp, peaks_path)
+        save_peaks_file(a, rows_path, log_path, peaks_path)
 
     if not calibration:
         row_provenance.require_known("start the pass", smoke=a.no_cgroup)
@@ -636,7 +626,8 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration, cap_mb=Non
         cap_s=s["run_cap_s"],
         busy_required=not calibration,
         throttle_voids=not calibration,  # a calibration run measures a memory peak: heat is recorded, never a reason
-        full_mb=None if calibration else a.mem_gib * 1024,
+        full_mb=a.mem_gib * 1024,
+        calibration=calibration,
         after_run=save_learned_peaks if calibration else None,
         weights=calibration_weights(cells) if calibration else None,
     )
@@ -659,22 +650,45 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration, cap_mb=Non
             indent=1,
         )
     if calibration:
-        save_learned_peaks()
-        learned = queue_run.learn_peaks(
-            qlog=queue_run.read_log(log_path),
-            rows=read_rows(rows_path),
-            full_mb=a.mem_gib * 1024,
-            changes=read_rows(changes.path_for(rows_path)),
-        )
+        learned = save_peaks_file(a, rows_path, log_path, peaks_path)
         lost = sorted(c for c in cells if c not in learned)
         print(
             f"learned peaks of {len(learned)} cells written to {peaks_path}; no peak read for {lost or 'none'} (these cells need the cap)"
         )
 
 
+def served_cell(cell):
+    """True for an arm that runs in a server container (no store copy): its memory is the client's and the container's."""
+    return engines.ENGINES[schedule.split_cell(cell)[0]].COPY_KIND is None
+
+
+def save_peaks_file(a, rows_path, log_path, peaks_path):
+    """Merge what the calibration runs on file say into peaks.json, atomically, and the censored ones into the file beside it (`sq.write_marks`). Returns the
+    peaks learned from those runs."""
+    marks = {}
+    learned = queue_run.learn_peaks(
+        qlog=queue_run.read_log(log_path),
+        rows=read_rows(rows_path),
+        full_mb=a.mem_gib * 1024,
+        changes=read_rows(changes.path_for(rows_path)),
+        served=served_cell,
+        marks=marks,
+    )
+    had = {}
+    if os.path.exists(peaks_path):
+        with open(peaks_path, encoding="utf-8") as f:
+            had = json.load(f)
+    tmp = peaks_path + ".new"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(dict(had, **learned), f, indent=1, sort_keys=True)
+    os.replace(tmp, peaks_path)
+    sq.write_marks(os.path.dirname(os.path.abspath(peaks_path)), marks)
+    return learned
+
+
 def calibration_weights(cells):
     """{cell: 2} for a served arm in a calibration block: its client scope and its server container can each reach the limit, so the queue charges the cell twice (#678, #878). An arm with a store copy is one process."""
-    return {c: 2 for c in cells if engines.ENGINES[schedule.split_cell(c)[0]].COPY_KIND is None}
+    return {c: 2 for c in cells if served_cell(c)}
 
 
 FIRST_LIMIT_GIB = 8  # the first limit of a calibration run: several fit the budget at once; a run that reaches 95 percent of it, or fails for memory, runs again at the cap (#878)

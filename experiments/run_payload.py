@@ -47,6 +47,7 @@ import document_cells  # noqa: E402
 import graph_cells  # noqa: E402
 import key_value_cells  # noqa: E402
 import lifecycle_cells  # noqa: E402
+import model_types  # noqa: E402
 import page_build  # noqa: E402
 import small_pass  # noqa: E402
 import table_cells  # noqa: E402
@@ -298,6 +299,33 @@ def table_of(table_id, title, dataset, source, rows, column_order, conditions=()
     }
 
 
+STORED_AS = (
+    f"**Built-in type or plain table.** `{model_types.COLUMN}` says whether a database used a type or an index made for the model, or a plain "
+    f"table or collection. The definition and the source of each label are on [a page of their own]({page_build.DOCS}model-types/)."
+)
+
+
+def stored_as(lane, tables):
+    """Put on every row of `tables` of `lane` whether the database used a built-in type for the model or a plain table or collection (#788,
+    model_types.py): a column where a row is a database, a first row where a column is one."""
+    names = {label: name for name, label, _ in engines_of(lane)}
+
+    def cell(name):  # a table cell of the page prints as written, so without the code marks of the docs page
+        return {"text": model_types.label(lane, name).replace("`", "")}
+
+    for table in tables:
+        if all(e["backend_key"] for e in table["entries"]):
+            table["columns"] = [model_types.COLUMN, *table["columns"]]
+            for e in table["entries"]:
+                e["metrics"] = {model_types.COLUMN: cell(e["backend_key"]), **e["metrics"]}
+        else:  # an overview: the columns are databases
+            stats = {c: cell(names[c]) for c in table["columns"]}
+            first = entry(model_types.COLUMN, "", "", model_types.COLUMN, {}, "overview", stats)
+            first.update({"version_name": None, "is_arcadedb": False, "deployment": table["entries"][0]["deployment"]})
+            table["entries"] = [first, *table["entries"]]
+    return tables
+
+
 def table_block(table_id, digests=True):
     block = {"type": "benchmarkTable", "tableId": table_id}
     return block if digests else {**block, "showDigests": False}
@@ -482,6 +510,7 @@ def kit_tables(lane, verdict, source):
                 f"{slug}-arcadedb", f"{_title(slug)}: ArcadeDB, all versions", scale, source, data["arcade"], columns
             )
         ]
+        stored_as(lane, [*overview, *size, *data["details"], *arcade])
         out[slug] = (
             [*overview, *size, *data["details"], *arcade],
             lane_blocks(overview, size, data["details"], arcade),
@@ -699,6 +728,7 @@ def build_payload(results, run):
     verdict = read_json(results / rel, absent)
     all_versions["vector"] = vector_versions(results / "vector/run/rows.jsonl", absent)
     by_slug["vector"], lost = vector_tables(verdict, all_versions["vector"], rel)
+    stored_as("vector", by_slug["vector"][0])
     missing += [f"no file {p}" for p in absent] + lost
     if missing:
         raise PayloadError("the pass is not complete; missing:\n  " + "\n  ".join(missing))
@@ -710,6 +740,7 @@ def build_payload(results, run):
         versions.append(f"Engine versions, {lane.replace('_', ' ')} lane: {'; '.join(named) or 'not recorded'}.")
     arcade = sorted({v for by in all_versions.values() for n, vs in by.items() if n.startswith("arcadedb") for v in vs})
     method = list(page_build.METHOD)
+    method.append(STORED_AS)
     method[4] = (
         "**Repeated runs.** A figure is the median over the runs the cell is read from (3, or 5 when the first 3 spread by more than "
         "5 percent, and the row then says so), with the lowest and the highest run in the per-operation tables. In a table, an arrow ↑ "

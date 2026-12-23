@@ -146,6 +146,7 @@ def test_figures_are_copied_from_the_verdict(built):
     table, rows = cells_of(payload, "key-value-a-8clients")
     assert table["title"] == "Key-value: workload A, 8 clients"
     assert table["columns"] == [
+        "stored as",
         *("median ms", "min median ms", "max median ms"),
         *("operations/s", "min operations/s", "max operations/s"),
         "runs",
@@ -185,6 +186,23 @@ def test_the_load_records_of_a_work_folder(tmp_path):
     assert got["sqlite"] == got["nq/sqlite.aligned"] == {"build_s": 2.5, "index_s": None, "store_bytes": 10}
 
 
+def test_every_row_says_whether_the_database_used_a_built_in_type(built):
+    """#788, "Rules": a column where a row is a database, a first row where a column is one."""
+    _, payload = built
+    for table in payload["tables"]:
+        if "-overview-" in table["id"]:
+            first = table["entries"][0]
+            assert first["backend"] == "stored as", table["id"]
+            assert all(first["metrics"][c]["text"] for c in table["columns"]), table["id"]
+        else:
+            assert table["columns"][0] == "stored as", table["id"]
+            assert all(e["metrics"]["stored as"]["text"] for e in table["entries"]), table["id"]
+    _, rows = cells_of(payload, "table-olap-q02")
+    assert rows["SQLite"]["stored as"] == {"text": "built-in: SQL tables"}
+    assert rows["ArcadeDB server JVM"]["stored as"] == {"text": "plain: a document type with declared properties"}
+    assert any("model-types/" in m for m in payload["method"])
+
+
 def test_every_metric_a_lane_records_has_a_label():
     """Walks the lanes' own cell code for the names it puts in a row's `metrics`, and the vector lane's metric constants."""
     names = set()
@@ -222,7 +240,7 @@ def test_overview_size_and_cost_then_collapsed_tables(built):
     assert rows["q01, median ms"]["SQLite"] == {"text": "did not finish"}
     assert rows["q02, median ms"]["SQLite"]["median"] == 5.0
     table, rows = cells_of(payload, "table-olap-size")
-    assert table["columns"] == ["load s", "peak memory MiB", "CPU s", "disk MiB"]
+    assert table["columns"] == ["stored as", "load s", "peak memory MiB", "CPU s", "disk MiB"]
     assert rows["HumemDB embedded"]["load s"] == {"median": 7.0}
     assert rows["HumemDB embedded"]["disk MiB"] == {"median": 3.0}
     assert rows["HumemDB embedded"]["peak memory MiB"]["median"] == 100.0
@@ -299,7 +317,7 @@ def test_an_engine_whose_load_passed_its_limit_shows_over_cap(tmp_path):
         for e in t["entries"]
         if e["backend_key"] == "mongodb"
         for k, v in e["metrics"].items()
-        if k != "runs"
+        if k not in ("runs", "stored as")
     }
     assert words == {"over cap"}
 

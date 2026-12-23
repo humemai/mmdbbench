@@ -92,6 +92,7 @@ nav:
   - Home: index.md
   - Names: naming.md
   - Methodology: methodology.md
+  - Built-in type or plain table: model-types.md
   - Decisions: decisions.md
   - Engines: engines.md
   - Licenses: licenses.md

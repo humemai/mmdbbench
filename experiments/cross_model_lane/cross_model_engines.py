@@ -1845,6 +1845,7 @@ class CmSurrealEmbedded(CmSurreal):
         import surreal_common
         from surrealdb import Surreal
 
+        surreal_common.set_embedded_query_memory(self.mem_gb)
         self._opened_url = surreal_common.with_sync("surrealkv://" + path, self.durability)
         self.cx = self.db = Surreal(self._opened_url)
         self.cx.use("bench", "bench")

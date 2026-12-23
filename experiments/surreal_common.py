@@ -442,7 +442,7 @@ def query_memory_env(mem_gb):
     From 4.0.0 all queries of a server together may hold `SURREAL_MEMORY_LIMIT` in sorts, groups and joins before they spill to disk, and a query whose values
     cannot spill fails above it ("The query was not executed due to the memory threshold being reached"). The server reads the container's limit for its block
     cache but not for this one: unset, it is 2 GiB whatever the container has (https://surrealdb.com/docs/surrealdb/cli/env). Half is the vendor's own ratio
-    of this limit to the memory threshold. The embedded package (3.0.0) has no such limit.
+    of this limit to the memory threshold. The embedded package does not read this variable: see `set_embedded_query_memory`.
     """
     return {"SURREAL_MEMORY_LIMIT": f"{int(mem_gb * 1024) // 2}MiB"}
 
@@ -450,6 +450,19 @@ def query_memory_env(mem_gb):
 def query_memory_args(mem_gb):
     """`query_memory_env` as `docker run` arguments."""
     return [x for k, v in query_memory_env(mem_gb).items() for x in ("-e", f"{k}={v}")]
+
+
+def set_embedded_query_memory(mem_gb):
+    """Give the embedded SurrealDB of this process the query memory of the served one: half of the cell's memory budget (`mem_gb`). Call it before the store opens.
+
+    The embedded package (`surrealdb[embedded]` 3.0.0, core 4.0.0) builds its datastore with an empty configuration, so `SURREAL_MEMORY_LIMIT` never reaches it and its
+    queries have the core's default of 2 GiB. The core reads one memory variable from the process environment itself, `SURREAL_MEMORY_THRESHOLD`, and with no
+    `memory_limit` set takes half of it as the limit. So the threshold is the whole budget. The same threshold would also refuse queries once the process passes it, in a
+    build that tracks allocations; this package does not, so only the limit applies. The core reads the variable once, at its first use in a process.
+    """
+    import os
+
+    os.environ["SURREAL_MEMORY_THRESHOLD"] = f"{int(mem_gb * 1024)}MiB"
 
 
 def served_durability():

@@ -1666,3 +1666,47 @@ def test_an_old_clean_prefix_loss_passes_the_recovery_checks(mdl):
     new = run(oracle.INV2_RULE_AGE)
     assert oracle.failures(new) == [] and new["invariants"]["INV2"]["older_than_window"]
     assert oracle.failures(run(oracle.INV2_RULE_ORIGINAL)) == ["INV2"]
+
+
+def test_the_worker_of_a_kill_cell_gets_the_memory_cap_at_every_start(tmp_path, pids, monkeypatch):
+    """An in-process engine sizes itself from `LIFELANE_MEM_GB`: the first start and each restart after a kill have it."""
+    monkeypatch.delenv("LIFELANE_MEM_GB", raising=False)
+    seen = []
+
+    class Recording(kill.WorkerProc):
+        def __init__(self, *a, **kw):
+            seen.append((kw.get("env") or {}).get("LIFELANE_MEM_GB"))
+            super().__init__(*a, **kw)
+
+    monkeypatch.setattr(kill, "WorkerProc", Recording)
+    s = data.generate(SMALL)
+    kill.run_life(s, "sqlite", "strict", str(tmp_path / "l"), kill.plan_kills(s, 2, 9)[0], dim=8, mem_gb=7)
+    assert len(seen) >= 3 and set(seen) == {"7"}
+
+
+def test_the_worker_of_a_served_engine_gets_no_memory_cap(tmp_path, monkeypatch):
+    seen = []
+
+    class Box:
+        endpoint, created = "localhost:1", False
+
+        def __init__(self, *a, **kw):
+            pass
+
+        def running(self):
+            return True
+
+        def remove(self):
+            pass
+
+    def worker(*a, **kw):
+        seen.append(kw.get("env"))
+        raise RuntimeError("stop here")
+
+    served = "surrealdb_served"
+    monkeypatch.setattr(kill.served_mod, "ServedContainer", Box)
+    monkeypatch.setattr(kill, "WorkerProc", worker)
+    monkeypatch.setattr(le.engine_class(served), "container", classmethod(lambda cls, durability, mem_gb: {}))
+    with pytest.raises(RuntimeError, match="stop here"):
+        kill.run_life(data.generate(SMALL), served, "strict", str(tmp_path / "l"), [], dim=8, mem_gb=7)
+    assert seen == [{kill.served_mod.ENDPOINT_ENV: "localhost:1"}]

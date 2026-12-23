@@ -289,6 +289,7 @@ In the untimed table check the SurrealDB server (4.1.0) refused Q3 and Q5 with "
 - The server's memory threshold itself stays off, as the server ships.
 - The embedded package (3.0.0) has the same limit and the same default of 2 GiB (corrected 2026-12-24; this line said it has none). It ignores `SURREAL_MEMORY_LIMIT`, because it builds its datastore with an empty configuration. The core inside it reads `SURREAL_MEMORY_THRESHOLD` from the process environment and takes half of it as the limit, so the harness sets the threshold to the cell's budget before the store opens, in every lane folder. The package tracks no allocations, so the threshold itself refuses nothing there.
 - The scripts of the earlier campaign at the top of `experiments/` set neither variable.
+- The lifecycle lane's kill cells started their in-process worker without the cell's memory cap (found in review), so the embedded ArcadeDB ran there without its heap of 75 percent of the cap too. Every start and restart of the worker now gets it. No timed row exists.
 - The queries of the server that were refused or passed the time limit are checked again before anything is timed. No timed row exists.
 
 ## Every listed database answers every query of its models, and a flaw is reported to its project (2026-12-20)

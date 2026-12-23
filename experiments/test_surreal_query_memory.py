@@ -127,3 +127,11 @@ with Surreal("mem://") as db:
 
     assert "memory threshold" in run(1 / 32)
     assert "answered" in run(1)
+
+
+def test_the_test_job_installs_the_embedded_package_the_adapter_jobs_pin():
+    """Without the package the test above skips. `adapter_ci.py` holds the pin."""
+    pins = set(re.findall(r"surrealdb\[embedded\]==[0-9.]+[0-9]", open(os.path.join(HERE, "adapter_ci.py")).read()))
+    assert len(pins) == 1, pins
+    workflow = open(os.path.join(HERE, "..", ".github", "workflows", "test-experiments.yml")).read()
+    assert f"--with '{pins.pop()}' " in workflow

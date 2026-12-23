@@ -201,6 +201,14 @@ def state_of(rep):
     return {i: v for i, v in rep["pairs"]}
 
 
+def worker_env(cls, mem_gb, env=None):
+    """The added environment of a worker of an in-process engine: `env` and the cell's memory cap (`LIFELANE_MEM_GB`), by which the engine sizes itself (ArcadeDB's heap, SurrealDB's query memory).
+    A served engine's cap is on its container, so its worker gets `env` unchanged."""
+    if cls.served or not mem_gb:
+        return env
+    return {**(env or {}), "LIFELANE_MEM_GB": str(mem_gb)}
+
+
 def run_life(
     sched,
     engine,
@@ -236,6 +244,7 @@ def run_life(
     os.makedirs(root, exist_ok=True)
     log_ = oracle.AckLog(ackpath)
     cls = engines.engine_class(engine)
+    env = worker_env(cls, mem_gb, env)
     box = (
         served_mod.ServedContainer(engine, cls.container(durability, mem_gb), store, cpus, mem_gb)
         if cls.served

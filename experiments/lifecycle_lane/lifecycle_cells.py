@@ -138,9 +138,7 @@ class LifeHandle(tl.Engine):
         self.klass = self.cls.klass
 
     def spawn(self, create):
-        env = (
-            None if self.cls.served or not self.mem_gb else {"LIFELANE_MEM_GB": str(self.mem_gb)}
-        )  # an in-process engine that sizes itself from the cap (ArcadeDB's heap)
+        env = kill.worker_env(self.cls, self.mem_gb)
         if self.cls.served:
             if self.box is None:
                 self.box = served_mod.ServedContainer(

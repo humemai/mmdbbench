@@ -69,11 +69,11 @@ jobs:
           uv --version
 
       # Latest releases of the eight libraries the harness imports (no pins: the tests hold no number from them; pymongo is the client of the MongoDB document-lane
-      # class, whose tests use its WriteConcern and need no server; redis is the client of the key-value Redis adapter, whose tests stub the server). The suite took about 75 s in its previous repository; nothing in it needs the wheel or a JVM.
+      # class, whose tests use its WriteConcern and need no server; redis is the client of the key-value Redis adapter, whose tests stub the server). surrealdb[embedded] is pinned as in adapter_ci.py, for the test that the query memory setting reaches its core. The suite took about 75 s in its previous repository; nothing in it needs the wheel or a JVM.
       # `python -m pytest`, so a missing package fails instead of skipping. pytest-xdist, 4 workers (the 4 cores of the runner), and pytest-split into 4 shards: the serial run took 8 minutes.
       - name: Run the harness tests
         working-directory: experiments
-        run: uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests --with matplotlib --with pymongo --with redis --with sqlean.py==3.54.1.0 --with humemdb==0.5.1 --with pytest-xdist --with pytest-split python -m pytest -q -rs -p no:cacheprovider -n 4 --splits 4 --group ${{ matrix.shard }} --ignore=test_land_stage_2611.py --ignore=test_publish_gates_2611.py .
+        run: uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests --with matplotlib --with pymongo --with redis --with sqlean.py==3.54.1.0 --with humemdb==0.5.1 --with 'surrealdb[embedded]==3.0.0' --with pytest-xdist --with pytest-split python -m pytest -q -rs -p no:cacheprovider -n 4 --splits 4 --group ${{ matrix.shard }} --ignore=test_land_stage_2611.py --ignore=test_publish_gates_2611.py .
 
   # The figure step of a landing runs two programs (pdftotext and Ghostscript), and only the tests of these two files run it
   # (test_land_stage_2611.py, test_publish_gates_2611.py). They have a job of their own, so a slow package mirror cannot cancel a

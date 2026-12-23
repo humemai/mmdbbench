@@ -326,9 +326,7 @@ def test_a_stated_memory_floor_raises_the_first_limit_and_the_run_limit_of_that_
 def test_the_vector_calibration_starts_at_the_first_limit_of_8_gib_by_default(tmp_path):
     from test_vector_lane_parallel import _run_plan
 
-    r = _run_plan(
-        tmp_path, "calibrate", "--dry-run", "--workers", "0,1/2,3/4,5", "--budget-gb", "56", "--margin-mb", "512"
-    )
+    r = _run_plan(tmp_path, "calibrate", "--dry-run", "--budget-gb", "56", "--margin-mb", "512", cpus="0-5")
     assert r.returncode == 0, r.stderr
     starts = [x for x in r.stdout.splitlines() if x.startswith("  t=")]
     assert starts and all("need   8704 MiB" in x for x in starts)  # 8 GiB and the margin, not the 24 GiB cap

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The next small pass (humemai/mmdbbench#794, list and rules of #788): ONE shared queue over the table, document, key-value, lifecycle, time series, text search, graph and vector lanes
 # (experiments/mixed_pass.py), every cell until it has 3 valid runs (5 when the first 3 spread over 5 percent). The Worker starts it as `bash ./run_ab.sh` with OUT=<label>, one claim per label.
-# The host gives the shape of the pass: QUEUE_WORKERS (equal pinned cpusets separated by '/'), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB (no defaults), and WORKER_CPUS (the cpus of the workers, for the whole-host labels).
+# The workers follow from the cores of the claim (experiments/worker_sets.py). The host gives QUEUE_BUDGET_GB and QUEUE_MARGIN_MB (no defaults).
 # Labels:
 #   setup           clone the harness at HARNESS_SHA (detached), check disk, docker, uv, every pinned image by digest, and both ArcadeDB environments (OUT=envs)
 #   pull            pull a pinned image that is missing, by digest
@@ -15,7 +15,7 @@
 #   mixed-plan      the merged queue, written, nothing timed
 #   mixed-balance   prints the balance of that queue (the operator reads it)
 #   mixed-par       plan, parallel and analyze of every one-client cell; whole host
-#   mixed-par-clients  the same queue a second time over the 8-client cells only, on the bigger workers of QUEUE_WORKERS_CLIENTS (#898), then analyze of all rows; whole host, after mixed-par
+#   mixed-par-clients  the same queue a second time over the 8-client cells only, on bigger workers of three cores (#898), then analyze of all rows; whole host, after mixed-par
 # Exit: 0 PASS, 1 a step failed, 2 usage or SHA256SUMS differ, 4 precondition (disk, docker, missing data). PAR_LOCAL=1 skips the SHA and pin checks (a laptop smoke or dry run, never a result).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -34,18 +34,23 @@ if [ "${PAR_LOCAL:-0}" = 1 ]; then MMDB_HARNESS_COMMIT="$(git -C "$HARNESS" rev-
 export MMDB_HARNESS_COMMIT
 R="$HERE/results/$OUT"
 mkdir -p "$R" "$WORK_ROOT"
-cpus="${HUMEM_HOST_CPUS:-${WORKER_CPUS:-}}"
 free_gb() { df -P --block-size=1G "$WORK_ROOT" | awk 'NR==2 {print $4}'; }
+# the cpus of the one-client workers, from the cores of the claim
+worker_cpus() {
+    WORKER_CPUS="$(uv run --no-project python -I "$(EXP)/worker_sets.py")" || return 4
+    cpus="${HUMEM_HOST_CPUS:-$WORKER_CPUS}"
+}
 pinned_harness() {
     local head_sha
     head_sha="$(git -C "$HARNESS" rev-parse HEAD 2> /dev/null || true)"
-    if [ "${PAR_LOCAL:-0}" = 1 ]; then echo "harness (local) $head_sha"; return 0; fi
+    if [ "${PAR_LOCAL:-0}" = 1 ]; then echo "harness (local) $head_sha"; worker_cpus; return; fi
     [ "$head_sha" = "$HARNESS_SHA" ] || { echo "refused: harness $HARNESS is at '$head_sha', pinned $HARNESS_SHA (run OUT=setup first)" | tee "$R/REFUSED.txt" >&2; return 2; }
     [ -z "$(git -C "$HARNESS" status --porcelain --untracked-files=no)" ] || { echo "refused: harness checkout has local edits" | tee "$R/REFUSED.txt" >&2; return 2; }
     echo "harness $head_sha"
+    worker_cpus
 }
 need_shape() {
-    : "${QUEUE_WORKERS:?QUEUE_WORKERS is given by the host (equal cpusets separated by /)}" "${QUEUE_BUDGET_GB:?QUEUE_BUDGET_GB is given by the host}" "${QUEUE_MARGIN_MB:?QUEUE_MARGIN_MB is given by the host}" "${WORKER_CPUS:?WORKER_CPUS is given by the host}"
+    : "${QUEUE_BUDGET_GB:?QUEUE_BUDGET_GB is given by the host}" "${QUEUE_MARGIN_MB:?QUEUE_MARGIN_MB is given by the host}"
 }
 EXP() { echo "$HARNESS/experiments"; }
 # The pinned TSBS generator, for the append file of the time series lane (#908): the loaded data is adopted from the data kit, and its next time steps come from
@@ -69,7 +74,7 @@ build_tsbs() {
             GOROOT="$w/go" GOPATH="$w/gopath" GOCACHE="$w/gocache" GOTOOLCHAIN=local GOFLAGS=-mod=readonly CGO_ENABLED=0 "$w/go/bin/go" build -trimpath -o "$w/bin/" ./cmd/tsbs_generate_data
     )
 }
-STUDYQ() { printf -- '--solo-cpus %s --workers %s --budget-gb %s --margin-mb %s --run-name %s' "$WORKER_CPUS" "$QUEUE_WORKERS" "$QUEUE_BUDGET_GB" "$QUEUE_MARGIN_MB" "$RUN"; }
+STUDYQ() { printf -- '--solo-cpus %s --budget-gb %s --margin-mb %s --run-name %s' "$WORKER_CPUS" "$QUEUE_BUDGET_GB" "$QUEUE_MARGIN_MB" "$RUN"; }
 # lane_def <lane>: CLI (the lane CLI), WORKF (its work folder), ARGS (the arguments its run_ab.sh gives `parallel`, minus the word), BACKS (its engines)
 lane_def() {
     local E m
@@ -302,9 +307,8 @@ run() {
     mixed-calibrate | mixed-plan | mixed-balance | mixed-par | mixed-par-clients)
         pinned_harness || return $?
         need_shape; build_envs || return $?
-        case "$OUT" in mixed-plan | mixed-balance | mixed-par-clients) : "${QUEUE_WORKERS_CLIENTS:?QUEUE_WORKERS_CLIENTS is given by the host (the bigger workers of the 8-client cells, equal cpusets separated by /)}" ;; esac
         local l B=(--work "$WORK_ROOT/queue" --budget-gb "$QUEUE_BUDGET_GB" --margin-mb "$QUEUE_MARGIN_MB" --pass-id "$PASS_ID")
-        local P=("${B[@]}" --workers "$QUEUE_WORKERS") C=("${B[@]}" --workers "${QUEUE_WORKERS_CLIENTS:-}" --part clients)
+        local P=("${B[@]}") C=("${B[@]}" --part clients)
         mkdir -p "$WORK_ROOT/queue"
         [ -e "$VEC_DIR/schedule.json" ] || { echo "no vector schedule: run OUT=vector-plan first"; return 4; }
         case "$OUT" in

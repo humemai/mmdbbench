@@ -14,7 +14,7 @@ order	host	lane	issue	study	out	note
 12	any	bulk	humemai/mmdbbench#794	small-pass-20261218	vector-plan	the vector schedule
 13	any	bulk	humemai/mmdbbench#794	small-pass-20261218	dry-run	every cell with estimated hours and memory; the hours come from this claim, not from this file
 14	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-calibrate	calibration of every cell, never as data
-15	any	bulk	humemai/mmdbbench#794	small-pass-20261218	mixed-plan	the merged queue, nothing timed
+15	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-plan	the merged queue, nothing timed; the same cores as mixed-par, which the workers follow from
 16	any	bulk	humemai/mmdbbench#794	small-pass-20261218	mixed-balance	the balance of the queue, read by the operator
 17	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-par	plan, parallel and analyze, whole host
-18	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-par-clients	the 8-client cells only, on the bigger workers of QUEUE_WORKERS_CLIENTS, then analyze; whole host
+18	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-par-clients	the 8-client cells only, on bigger workers of three cores, then analyze; whole host

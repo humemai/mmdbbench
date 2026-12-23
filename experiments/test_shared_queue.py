@@ -58,11 +58,7 @@ def drive(c, q, peaks, dur=None, bad=(), check_mem=None):
 # ---------------------------------------------------------------- config
 
 
-def test_no_workers_is_refused_there_is_no_default():
-    with pytest.raises(sq.QueueError, match="no default"):
-        sq.QueueConfig.from_args(None, 56, 100)
-    with pytest.raises(sq.QueueError, match="no default"):
-        sq.QueueConfig.from_args("", 56, 100)
+def test_no_workers_is_refused():
     with pytest.raises(sq.QueueError):
         sq.QueueConfig([], 1000, 0)
 
@@ -72,7 +68,7 @@ def test_workers_must_be_equal_and_disjoint():
         sq.QueueConfig(["0-3", "4-5"], 1000, 0)
     with pytest.raises(sq.QueueError, match="two workers"):
         sq.QueueConfig(["0-3", "3-6"], 1000, 0)
-    c = sq.QueueConfig.from_args("0-3/4-7/8-11", 56, 256)
+    c = sq.QueueConfig(["0-3", "4-7", "8-11"], 56 * 1024, 256)
     assert (
         c.workers == ["0-3", "4-7", "8-11"]
         and c.threads == 4

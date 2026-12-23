@@ -8,7 +8,7 @@
 #   calibrate   the calibration block (PREREG section 12): each cell absent from run/peaks.json runs once at the lane cap (24 GiB plus the margin), never data (rows in
 #               run/rows_CALIBRATION.jsonl), and its peak (cgroup memory.peak of the run plus the container's own peak) is written to run/peaks.json (seconds of setup, hours of runs)
 #   queue       the whole-host parallel study: first the calibration block for the cells that have no learned peak, then one shared queue on N equal pinned workers, every cell
-#               5 valid runs, need = 1.2 x learned peak (never above the cap), one A/A control in the same permutation (humemai/mmdbbench#378, #331). Needs QUEUE_WORKERS,
+#               5 valid runs, need = 1.2 x learned peak (never above the cap), one A/A control in the same permutation (humemai/mmdbbench#378, #331). The workers follow from the cores (worker_sets.py). Needs
 #               QUEUE_BUDGET_GB and QUEUE_MARGIN_MB (no defaults); QUEUE_PEAKS (a peaks file, default run/peaks.json) is optional
 #   dryrun      the same command with --dry-run: prints the first 10 scheduled starts with their cores and memory for the calibration block and the queue, starts no engine
 #   verdict     the mixed-load figure per cell and the A/A verdict, from ./run/rows.jsonl and ./run/queue.jsonl (seconds)
@@ -69,7 +69,7 @@ case "$OUT" in
   queue|calibrate|dryrun)
     PH=queue; if [ "$OUT" = calibrate ]; then PH=calibrate; fi
     vl run-plan --schedule "$HERE/schedule.json" --out-dir "$HERE/run" --data-root "$DATA" --workdir "$WORK" \
-      --phase "$PH" --arcadedb "$AVER" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} \
+      --phase "$PH" --arcadedb "$AVER" ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} \
       ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} ${QUEUE_PEAKS:+--peaks "$QUEUE_PEAKS"} ${DRY:+--dry-run} "${SA[@]}" ;;
   verdict)
     vl verdict --out-dir "$HERE/run" | tee "$HERE/$OUT/verdict.json" ;;

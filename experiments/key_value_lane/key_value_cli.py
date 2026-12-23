@@ -375,7 +375,7 @@ def mkctx(a):
         "mem_gb": a.mem_gb,
         "nice": a.nice,
         "solo_cpus": a.solo_cpus,
-        "queue": {"workers": a.workers, "budget_gb": a.budget_gb, "margin_mb": a.margin_mb},
+        "queue": {"budget_gb": a.budget_gb, "margin_mb": a.margin_mb},
         "no_cgroup": getattr(a, "no_cgroup", False),
         "claim_cpus": a.solo_cpus,
         "run_name": a.run_name,
@@ -601,7 +601,6 @@ def cmd_smoke(a):
         mem_gb=a.mem_gb,
         profile=a.profile,
         solo_cpus=a.cpus,
-        workers=a.workers,
         budget_gb=a.budget_gb,
         margin_mb=a.margin_mb,
         no_cgroup=getattr(a, "no_cgroup", False),
@@ -692,11 +691,6 @@ def parser():
             sp.add_argument("--backends", default=",".join(BACKENDS))
             sp.add_argument("--only", default="", help="comma list of workload letters to keep (smoke)")
             sp.add_argument("--solo-cpus", default="0-11")
-            sp.add_argument(
-                "--workers",
-                default=None,
-                help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)",
-            )
             sp.add_argument(
                 "--budget-gb",
                 type=float,
@@ -804,7 +798,6 @@ def parser():
     s.add_argument("--backends", default=",".join(BACKENDS))
     s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
     s.add_argument("--cpus", default="0-5")
-    s.add_argument("--workers", default=None)
     s.add_argument("--budget-gb", type=float, default=None)
     s.add_argument("--margin-mb", type=int, default=None)
     s.add_argument("--mem-gb", type=int, default=2)

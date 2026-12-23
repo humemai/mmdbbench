@@ -1669,7 +1669,6 @@ def test_the_check_cell_is_solo_n3_and_also_in_the_parallel_pass(tmp_path, lanes
         work=str(tmp_path),
         clients="1,8",
         solo_cpus="0",
-        workers=None,
         budget_gb=None,
         margin_mb=None,
         nice=None,

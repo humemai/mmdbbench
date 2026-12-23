@@ -112,9 +112,7 @@ class QueueConfig:
 
     def __init__(self, workers, budget_mb, margin_mb):
         if not workers:
-            raise QueueError(
-                "the queue driver needs the workers (their number and cpus); there is no default, set it after the placement study (humem-ops#771)"
-            )
+            raise QueueError("the queue driver needs the workers (worker_sets.py)")
         sets = [parse_cpus(w) for w in workers]
         if any(not s for s in sets):
             raise QueueError("a worker has no cpus")
@@ -135,18 +133,6 @@ class QueueConfig:
     @property
     def n(self):
         return len(self.workers)
-
-    @classmethod
-    def from_args(cls, workers, budget_gb, margin_mb):
-        """`workers` is the text of the command line: cpusets separated by spaces or `/`, for example '0-3/4-7/8-11'. None or '' is refused."""
-        if not workers:
-            raise QueueError(
-                "the queue driver needs --workers (cpusets separated by '/', for example 0-3/4-7); there is no default (humem-ops#771)"
-            )
-        if budget_gb is None or margin_mb is None:
-            raise QueueError("the queue driver needs --budget-gb and --margin-mb; there is no default")
-        ws = [w for w in str(workers).replace(" ", "/").split("/") if w]
-        return cls(ws, int(round(float(budget_gb) * 1024)), margin_mb)
 
     def as_dict(self):
         return {

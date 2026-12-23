@@ -21,6 +21,7 @@ import row_provenance  # noqa: E402
 import vendor_memory  # noqa: E402
 import shared_queue as sq  # noqa: E402
 import table_core as core  # noqa: E402
+import worker_sets  # noqa: E402
 
 CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "table_cli.py")
 
@@ -514,10 +515,10 @@ class _Proc:
 
 
 def queue_config(ctx):
-    """The workers config of the pass, or a refusal: it has no default (set after humem-ops#771)."""
+    """The workers config of the pass (worker_sets.py), or a refusal: the budget and the margin have no default."""
     q = ctx.get("queue") or {}
     try:
-        return sq.QueueConfig.from_args(q.get("workers"), q.get("budget_gb"), q.get("margin_mb"))
+        return worker_sets.queue_config(q.get("budget_gb"), q.get("margin_mb"))
     except sq.QueueError as e:
         raise SystemExit(f"QUEUE_CONFIG: {e}")
 

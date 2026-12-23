@@ -361,7 +361,6 @@ def test_smoke_runs_every_step_on_sqlite(tmp_path, lanes):
         backends="sqlite",
         profile="micro",
         cpus="0-1",
-        workers=None,
         budget_gb=None,
         margin_mb=None,
         mem_gb=2,

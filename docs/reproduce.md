@@ -444,10 +444,10 @@ for b in sqlite duckdb postgresql arcadedb_embedded; do $TL qualify $ARGS --back
 `load` loads one engine once into a store under `$TL_WORK/store`; every run opens that store, never the source files. `qualify` is untimed: for each query it tries the suite's text first, then the engine's named rewrites in a fixed order, checks the answer against the kit's answer file (counts exact, other numbers within 0.0051; for q17 the specification's 348406.05 replaces the kit file's 348406.02, see #281), and writes `forms_<engine>.json` with the outcome, the form and every error. The timed steps read that file.
 
 ```bash
-STUDY="--workers 0-1/2-3/4-5/6-7/8-9/10-11 --budget-gb 56 --margin-mb 512 --run-name YY.MM"
+STUDY="--budget-gb 56 --margin-mb 512 --run-name YY.MM"
 $TL solo $ARGS $STUDY            # the solo rows that plan reads for the queue's time prediction; no figure is taken from them
 $TL plan $ARGS $STUDY            # classes, the peaks, the anchors, the A/A cells
-$TL parallel $ARGS $STUDY        # the shared-queue pass (workers, budget and margin have no default: set after humem-ops#771; the values here are an example)
+$TL parallel $ARGS $STUDY        # the shared-queue pass (budget and margin have no default, the values here are an example; the workers follow from the machine, one per physical core: experiments/worker_sets.py)
 $TL analyze $ARGS $STUDY         # verdicts.json and verdicts.md
 ```
 

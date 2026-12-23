@@ -7,7 +7,7 @@
 # HUMEM_HOST_CPUS (the solo lane's cpus, default 0-11), TL_MEM_GB (memory cap of one cell, default 24: two caps fit in 48 GB),
 # TL_KEEP_RUN_COPIES=1 keeps the per-run database copies under $TL_WORK/run after the last phase (by default `analyze` and `par` remove the files of 10 MB or more there with `humemops worker cleanup-out`; the stores, rows and verdicts stay, humem-ops#743).
 # TL_ONLY (comma list of workloads for `solo`, e.g. q17), TL_SOLO_ROWS and TL_SOLO_SHA256 (reuse), TABLELANES_PG_IMAGE (default: the digest pinned in table_engines.py; `docker pull` it first).
-# Parallel pass (shared queue, humemai/mmdbbench#378): QUEUE_WORKERS (equal pinned cpusets separated by '/', e.g. 0-3/4-7), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771). QUEUE_PEAK_FALLBACK_GB (optional, `plan` only): the memory cap in GiB that a cell with no measured solo peak is queued at; QUEUE_CALIBRATION_FIRST_GB (optional, with it, `plan` only): a cell with no measured peak is first calibrated at this smaller cap in GiB so several calibration runs fit the budget at once, and again at the fallback cap if it goes over (#676); without it such a cell stays solo only.
+# Parallel pass (shared queue, humemai/mmdbbench#378): the workers follow from the cores (HUMEM_HOST_CPUS, else the affinity; worker_sets.py). QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771). QUEUE_PEAK_FALLBACK_GB (optional, `plan` only): the memory cap in GiB that a cell with no measured solo peak is queued at; QUEUE_CALIBRATION_FIRST_GB (optional, with it, `plan` only): a cell with no measured peak is first calibrated at this smaller cap in GiB so several calibration runs fit the budget at once, and again at the fallback cap if it goes over (#676); without it such a cell stays solo only.
 set -euo pipefail
 OUT=${OUT:?OUT is the phase: check, load, qualify, solo, plan, parallel, analyze or par}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -19,7 +19,7 @@ CPUS=${HUMEM_HOST_CPUS:-0-11}
 BACKENDS=${TL_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb,humemdb,sqlite,postgresql,duckdb}
 cli() { uv run --no-project --python 3.12 --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with humemdb==0.5.1 --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with arcadedb-jvm==26.12.1.post1 --with 'psycopg[binary]==3.3.10' python -I "$CLI" "$@"; }
 COMMON=(--data-root "$TL_DATA" --work "$TL_WORK" --mem-gb "${TL_MEM_GB:-24}" --cpus "$CPUS")
-STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TL_RUN")
+STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TL_RUN")
 mkdir -p "$TL_WORK"
 # A query that passes the cap is written as `over cap` and ends the process with code 3; the next start goes on with the next query, so 22 queries need at most 22 more starts.
 qualify_one() {

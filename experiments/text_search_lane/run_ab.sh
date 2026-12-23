@@ -7,7 +7,7 @@
 # TX_ZIPS (`inputs` only: space-separated KEY=PATH of BEIR zips that are already on disk; nothing is downloaded here), TX_ADOPT (`inputs` only: space-separated keys of
 # folders already unpacked in TX_DATA).
 # `inputs`, `check`, `load`, `qualify` are untimed. The timed claims are `solo` and `parallel`, on the solo lane's cpus. Nothing here is started by hand on the mini.
-# Parallel pass (shared queue, humemai/mmdbbench#378): QUEUE_WORKERS (equal pinned cpusets separated by '/', e.g. 0-3/4-7), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771). QUEUE_PEAK_FALLBACK_GB (optional, `plan` only): the memory cap in GiB that a cell with no measured solo peak is queued at; QUEUE_CALIBRATION_FIRST_GB (optional, with it, `plan` only): a cell with no measured peak is first calibrated at this smaller cap in GiB so several calibration runs fit the budget at once, and again at the fallback cap if it goes over (#676); without it such a cell stays solo only.
+# Parallel pass (shared queue, humemai/mmdbbench#378): the workers follow from the cores (HUMEM_HOST_CPUS, else the affinity; worker_sets.py). QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771). QUEUE_PEAK_FALLBACK_GB (optional, `plan` only): the memory cap in GiB that a cell with no measured solo peak is queued at; QUEUE_CALIBRATION_FIRST_GB (optional, with it, `plan` only): a cell with no measured peak is first calibrated at this smaller cap in GiB so several calibration runs fit the budget at once, and again at the fallback cap if it goes over (#676); without it such a cell stays solo only.
 set -euo pipefail
 OUT=${OUT:?OUT is the phase: inputs, check, load, qualify, solo, plan, parallel, analyze or par}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -23,7 +23,7 @@ CONFIGS=${TX_CONFIGS:-aligned,vendor}
 PROFILE=${TX_PROFILE:-small}
 cli() { uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with 'psycopg[binary]==3.3.10' --with elasticsearch==9.6.2 --with 'surrealdb[embedded]==3.0.0' --with neo4j==6.4.1 --with python-arango==8.3.8 --with pymongo==4.20.3 --with humemdb==0.5.1 --with numpy==2.5.5 --with arcadedb-jvm==26.12.1.post1 python -I "$CLI" "$@"; }
 COMMON=(--data-root "$TX_DATA" --work "$TX_WORK" --mem-gb "${TX_MEM_GB:-24}" --cpus "$CPUS" --profile "$PROFILE")
-STUDY=(--backends "$BACKENDS" --datasets "$DATASETS" --configs "$CONFIGS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TX_RUN")
+STUDY=(--backends "$BACKENDS" --datasets "$DATASETS" --configs "$CONFIGS" --solo-cpus "$CPUS" ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TX_RUN")
 mkdir -p "$TX_WORK"
 case "$OUT" in
   inputs)  ARGS=()

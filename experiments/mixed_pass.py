@@ -11,7 +11,7 @@ column; the neighbour record of a run (`overlaps`) names the neighbours with the
 pass (the lanes' own phases); the lanes' `plan` writes `schedule.json` in each work folder.
 
     uv run --no-project python experiments/mixed_pass.py deps|calibrate|plan|balance|parallel|analyze ...   (see docs/reproduce-next.md for the environment: `deps` prints the lanes' `--with` union)
-    uv run --no-project python experiments/mixed_pass.py plan --work DIR --workers 0-3/4-7 --budget-gb 56 --margin-mb 256 \\
+    uv run --no-project python experiments/mixed_pass.py plan --work DIR --budget-gb 56 --margin-mb 256 \\
         --lane "document=experiments/document_lanes/document_cli.py parallel --data-root ... --work ... --run-name 26.12 ..." \\
         --lane "table=experiments/table_lanes/table_cli.py parallel --data-root ... --work ... --run-name 26.12 ..."
 
@@ -40,6 +40,7 @@ import shared_queue as sq  # noqa: E402
 import table_analyze  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
+import worker_sets  # noqa: E402
 
 SEP = "|"
 VECTOR_DEPS = [
@@ -906,7 +907,6 @@ def main(argv=None):
         action="append",
         help="NAME=PATH-TO-LANE-CLI and the lane's own arguments (see the top)",
     )
-    ap.add_argument("--workers", help="the equal pinned cpusets of the shared queue, separated by '/' (no default)")
     ap.add_argument(
         "--budget-gb", type=float, help="the memory budget of the host in GiB, one for all lanes (no default)"
     )
@@ -923,7 +923,7 @@ def main(argv=None):
     ap.add_argument(
         "--part",
         choices=PARTS,
-        help="plan, balance and parallel: only the one-client cells, or only the 8-client cells (give the workers of that part); default: every cell",
+        help="plan, balance and parallel: only the one-client cells, or only the 8-client cells (on bigger workers, worker_sets.py); default: every cell, on one-client workers",
     )
     a = ap.parse_args(argv)
     if a.cmd == "deps":  # before any lane is loaded: loading needs the packages
@@ -956,7 +956,8 @@ def main(argv=None):
                     raise sq.QueueError(f"lane {ln.name}: give its arguments starting with `parallel`")
                 ln.analyze()
             return 0
-        cfg = sq.QueueConfig.from_args(a.workers, a.budget_gb, a.margin_mb)
+        cores = worker_sets.EIGHT_CLIENT_CORES if a.part == "clients" else worker_sets.ONE_CLIENT_CORES
+        cfg = worker_sets.queue_config(a.budget_gb, a.margin_mb, cores)
         lanes = [load_lane(s) for s in a.lane]
         if a.cmd == "calibrate":
             peaks = calibrate_all(lanes, cfg, allow_missing=a.allow_missing, work=a.work)

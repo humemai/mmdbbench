@@ -54,6 +54,19 @@ def make_lane(tmp_path, name, backend, prefix, n_cells, rss, setup=None, store=T
     return mp.Lane(name, ctx, core.build_schedule(st), cs, setup), cs
 
 
+@pytest.fixture(autouse=True)
+def fixed_temperature(monkeypatch):
+    """The vector lane's queue waits for a cool package before it starts; on a hot machine that wait is 15 minutes, so these tests read a fixed one."""
+    from vector_lane import queue_run
+
+    real = queue_run.queue_hooks
+
+    def hooks(*a, **k):
+        return real(*a, gate=lambda: (True, 40.0), temp_now=lambda: 40.0, **k)
+
+    monkeypatch.setattr(queue_run, "queue_hooks", hooks)
+
+
 def cfg(n=3, budget_gb=56, margin=100):
     return sq.QueueConfig([f"{2 * i}-{2 * i + 1}" for i in range(n)], int(budget_gb * 1024), margin)
 

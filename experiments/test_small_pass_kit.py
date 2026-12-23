@@ -8,8 +8,9 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KIT = os.path.join(HERE, "..", "research", "studies", "small-pass-20261218")
-if HERE not in sys.path:
-    sys.path.insert(0, HERE)
+for p in (HERE, os.path.join(HERE, "text_search_lane"), os.path.join(HERE, "table_lanes")):
+    if p not in sys.path:
+        sys.path.insert(0, p)
 import small_pass as sp  # noqa: E402
 
 LANE_VAR = {

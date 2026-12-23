@@ -2166,7 +2166,7 @@ _NATIVE_SERVER_EQUIV = tuple(
 # THE STAGE'S PINNED ARCADEDB VERSION, and the image tag that names it (engine_pin.py, 2026-10-22). BACKENDS says `dbbench:arcadedb`, the
 # logical build target; the image a cell runs is `dbbench:arcadedb-<version>`, swapped in below, so no cell can start on a floating tag.
 import engine_pin  # noqa: E402
-from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
+from hostjob import JOB_LABEL, memory_flags  # noqa: E402  the label of a host job's containers (humem-ops#971)
 import arm_identity as _AI  # noqa: E402
 
 _ENGINE_PIN = engine_pin.pin_from_wheel(_LOCAL_WHEEL)
@@ -3303,8 +3303,7 @@ def container_disk(cid, settle_s=3.0, tries=3):
                     [
                         "run",
                         "--rm",
-                        "--memory",
-                        "256m",
+                        *memory_flags("256m"),
                         *JOB_LABEL,
                         "-v",
                         f"{name}:/v:ro",
@@ -3415,6 +3414,10 @@ def observe_server(cid):
     mem = sh(["docker", "inspect", "-f", "{{.HostConfig.Memory}}", cid])
     if mem.isdigit() and int(mem):
         out["server_mem_cap"] = f"{int(mem) // (1 << 30)}g"
+        # docker's `MemorySwap` is memory plus swap: what it has above `Memory` is the swap the server may use (-1: no limit). 0 is the rule (mmdbbench#794).
+        both = sh(["docker", "inspect", "-f", "{{.HostConfig.MemorySwap}}", cid])
+        if re.fullmatch(r"-?\d+", both):
+            out["server_swap_cap_bytes"] = -1 if int(both) < 0 else int(both) - int(mem)
     env = sh(["docker", "inspect", "-f", "{{json .Config.Env}}", cid])
     try:
         envs = " ".join(json.loads(env))
@@ -4417,10 +4420,7 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                         _sc[_s["name"]],
                         "--cpuset-cpus",
                         cpuset,
-                        "--memory",
-                        str(mem_bytes(_s["mem"])),
-                        "--memory-swap",
-                        str(mem_bytes(_s["mem"])),
+                        *memory_flags(mem_bytes(_s["mem"])),
                     ]
                     + _s["env"]
                     + [_s["image"]]
@@ -4450,10 +4450,7 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
                     server_host,
                     "--cpuset-cpus",
                     cpuset,
-                    "--memory",
-                    str(server_mem),
-                    "--memory-swap",
-                    str(server_mem),
+                    *memory_flags(server_mem),
                     "--shm-size",
                     str(server_mem),
                 ]
@@ -4589,14 +4586,14 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
             s_srv = CgroupSampler(server_cid)
             s_srv.start()
             samplers.append(("server", s_srv))
-            client_caps = ["--memory", str(client_mem), "--memory-swap", str(client_mem)]
+            client_caps = list(memory_flags(client_mem))
             bench_env = ["-e", f"BENCH_SERVER_HOST={server_host}", "-e", f"BENCH_SERVER_PORT={be['server_port']}"]
             if "arcadedb" in job["backend"]:
                 bench_env += ["-e", f"BENCH_ARCADEDB_SERVER_BUILD={row['server_build']}"]
             # where the client reaches a sidecar (Milvus bulk import uploads its files to MinIO)
             bench_env += [x for _n, _h in _sc.items() for x in ("-e", f"BENCH_SIDECAR_{_n.upper()}={_h}")]
         else:
-            client_caps = ["--memory", str(total_mem), "--memory-swap", str(total_mem)]
+            client_caps = list(memory_flags(total_mem))
             bench_env = []
 
         # forward data-source selection into the container (sparse + graph + dense)

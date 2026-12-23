@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if os.path.dirname(HERE) not in sys.path:
     sys.path.insert(0, os.path.dirname(HERE))
 import bench_common  # noqa: E402
-from hostjob import JOB_LABEL, cores_of  # noqa: E402  the label of a host job's containers (humem-ops#971)
+from hostjob import JOB_LABEL, cores_of, memory_flags  # noqa: E402  the label of a host job's containers (humem-ops#971)
 import arcadedb_build  # noqa: E402
 import qdrant_index_facts  # noqa: E402  the algorithm and effort of the HNSW build, read back (v1.21.0)
 import bounded_class as bc  # noqa: E402
@@ -808,8 +808,7 @@ class PgVector(ServedEngine):
             "-d",
             "--name",
             f"vector_lane-{self.cfg.run_id}",
-            "--memory",
-            self.cfg.container_memory(),
+            *memory_flags(self.cfg.container_memory()),
             "--shm-size",
             f"{gib // 2 + 1}g",
             "-e",
@@ -948,8 +947,7 @@ def start_container(cfg, image, ports, args=(), command=()):
         "-d",
         "--name",
         name,
-        "--memory",
-        cfg.container_memory(),
+        *memory_flags(cfg.container_memory()),
     ]  # no `--rm`: `State.OOMKilled` is read before the removal
     if cfg.cpuset:
         a += ["--cpuset-cpus", cfg.cpuset, "--cpus", str(cores_of(cfg.cpuset))]

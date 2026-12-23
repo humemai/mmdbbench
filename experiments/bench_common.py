@@ -1235,6 +1235,7 @@ def run_conditions(**extra):
     out = {
         "cpuset": cpus,
         "mem_cap": mem,
+        "mem_swap_max": _read("/sys/fs/cgroup/memory.swap.max"),  # "0": this cell cannot swap (mmdbbench#794)
         "heap": os.environ.get("ARCADEDB_HEAP"),
         # WHICH SCRIPT PRODUCED THIS ROW. FAIRNESS.md's structural finding was
         # that both known protocol violations came from a bespoke driver rather

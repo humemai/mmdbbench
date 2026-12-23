@@ -1,14 +1,19 @@
 """Every `docker run` of the harness's own code carries `--memory`: a container with no limit charges its page cache (the copy of a store fills it) to no one, and takes memory the queue never
-admitted from the runs beside it (measured: SurrealDB copy containers peaked at 39,189 MiB under a 36,864 MiB database cap). Static: the files are parsed, no docker is run."""
+admitted from the runs beside it (measured: SurrealDB copy containers peaked at 39,189 MiB under a 36,864 MiB database cap). And every limit comes with no swap (`hostjob.memory_flags`): `--memory`
+alone lets a server swap as much again, while an embedded database is killed at its limit (mmdbbench#794). Static: the files are parsed, no docker is run."""
 
 import ast
 import os
+import re
+
+import hostjob
+import memory_peak
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # "file relative to experiments/:function" -> why this `docker run` has no `--memory` of its own. Add an entry only with a reason.
 ALLOWED = {
-    "runner.py:run_cell": "the bench client container: its limit is `client_caps` (`--memory` and `--memory-swap`, built a few lines before the call)",
+    "runner.py:run_cell": "the bench client container: its limit is `client_caps` (`memory_flags`, built a few lines before the call)",
     "runner.py:jpype_version_in_image": "imports `jpype` in an image to read a version: no database, no volume, exits at once",
     "engine_pin.py:_docker": "reads a version or a jar listing out of an image: no database, no volume, exits at once",
     "version_pin_check.py:_installed": "reads a package version out of an image: no database, no volume, exits at once",
@@ -38,7 +43,7 @@ def _const(e):
 
 
 def docker_runs(tree):
-    """(line, function, has `--memory`) of each argument sequence that starts `"docker", "run"`: a list, or the positional arguments of a call (`_sh("docker", "run", ...)`)."""
+    """(line, function, has a memory limit from `memory_flags`) of each argument sequence that starts `"docker", "run"`: a list, or the positional arguments of a call (`_sh("docker", "run", ...)`)."""
     owner = {}
     for fn in ast.walk(tree):
         if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -54,10 +59,8 @@ def docker_runs(tree):
             seq = args if [_const(e) for e in args[:1]] == ["docker"] else [ast.Constant("docker"), *args]
         if not seq or [_const(e) for e in seq[:2]] != ["docker", "run"]:
             continue
-        flags = [_const(x) or "" for x in ast.walk(n) if isinstance(x, ast.Constant)]
-        out.append(
-            (n.lineno, owner.get(id(n), "<module>"), any(f == "--memory" or f.startswith("--memory=") for f in flags))
-        )
+        capped = any(isinstance(x, ast.Call) and _name(x.func) == "memory_flags" for x in ast.walk(n))
+        out.append((n.lineno, owner.get(id(n), "<module>"), capped))
     return out
 
 
@@ -83,15 +86,69 @@ def test_every_docker_run_of_the_harness_has_a_memory_limit_or_a_reason_not_to()
 
 def test_the_scan_sees_each_form_of_a_docker_run_call():
     src = (
-        "def a(): return subprocess.run(['docker', 'run', '--memory', '1g', 'x'])\n"
+        "def a(): return subprocess.run(['docker', 'run', *memory_flags('1g'), 'x'])\n"
         "def b(): return subprocess.run(['docker', 'run', 'x'])\n"
-        "def c(): return _sh('docker', 'run', '--memory', '1g', 'x')\n"
+        "def c(): return _sh('docker', 'run', *memory_flags('1g'), 'x')\n"
         "def d(): return _sh('docker', 'run', 'x')\n"
-        "def e(): return _docker('run', '--memory', '1g', 'x')\n"
+        "def e(): return _docker('run', *memory_flags('1g'), 'x')\n"
         "def f(): return _docker('run', 'x')\n"
-        "def g(): return _docker(['run', '--memory', '1g', 'x'])\n"
+        "def g(): return _docker(['run', *memory_flags('1g'), 'x'])\n"
         "def h(): return _docker(['run', 'x'])\n"
         "def i(): return _docker('volume', 'create', 'x')\n"
     )
     seen = {fn: capped for _, fn, capped in docker_runs(ast.parse(src))}
     assert seen == {"a": True, "b": False, "c": True, "d": False, "e": True, "f": False, "g": True, "h": False}
+
+
+# A memory flag of `docker run` written out, in any spelling (`--memory-limit` is an engine's own setting, not docker's).
+RAW_FLAG = re.compile(r"--memory(-swap|-swappiness)?(=.*)?|--memory-reservation(=.*)?")
+
+
+def raw_memory_flags(tree):
+    """Lines of the string constants that are docker memory flags, and of the Engine API's `Memory` keys (`docker_api.create_and_start`)."""
+    out = [n.lineno for n in ast.walk(tree) if RAW_FLAG.fullmatch(_const(n) or "")]
+    out += [k.lineno for n in ast.walk(tree) if isinstance(n, ast.Dict) for k in n.keys if k and _const(k) == "Memory"]
+    return sorted(out)
+
+
+def test_no_memory_limit_is_written_without_the_swap_rule():
+    bad = [
+        f"{os.path.relpath(path, HERE)}:{line}"
+        for path in _engine_files()
+        if os.path.relpath(path, HERE) != "hostjob.py"
+        for line in raw_memory_flags(ast.parse(open(path, encoding="utf-8").read(), path))
+    ]
+    assert not bad, "a memory limit not built by hostjob.memory_flags (a server would swap): " + ", ".join(bad)
+
+
+def test_the_shell_scripts_give_the_same_rule():
+    found, bad = 0, []
+    for dirpath, _, files in os.walk(HERE):
+        for fn in files:
+            if not fn.endswith(".sh"):
+                continue
+            with open(os.path.join(dirpath, fn), encoding="utf-8") as fh:
+                text = fh.read().replace("\\\n", " ")
+            for line in text.splitlines():
+                if re.search(r"docker (run|create)\b", line) and re.search(r"\s(--memory|-m)[ =]", line):
+                    found += 1
+                    if "--memory-swap" not in line:
+                        bad.append(os.path.relpath(os.path.join(dirpath, fn), HERE))
+    assert found >= 4 and not bad, (found, bad)
+
+
+def test_memory_flags_allow_no_swap():
+    assert hostjob.memory_flags("4g") == ("--memory", "4g", "--memory-swap", "4g")
+    assert hostjob.memory_flags(1024) == ("--memory", "1024", "--memory-swap", "1024")
+
+
+def test_a_row_can_say_the_swap_a_server_could_use(tmp_path):
+    d = tmp_path / "system.slice" / "docker-abc.scope"
+    d.mkdir(parents=True)
+    assert memory_peak.container_swap_max("abc", str(tmp_path)) is None  # not read is not "no swap"
+    (d / "memory.swap.max").write_text("0\n")
+    assert memory_peak.container_swap_max("abc", str(tmp_path)) == "0"
+    assert (
+        memory_peak.loosest_swap([None, "0"]) == "0" and memory_peak.loosest_swap(["0", "1073741824"]) == "1073741824"
+    )
+    assert memory_peak.loosest_swap(["0", "max"]) == "max" and memory_peak.loosest_swap([None]) is None

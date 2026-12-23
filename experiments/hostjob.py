@@ -72,3 +72,10 @@ def scope_job_properties():
     user manager, not of the unit, so a stop of the job would leave the cell running), `After=<unit>` orders it behind the unit. Empty outside a host job."""
     unit = job_unit()
     return ["-p", f"BindsTo={unit}", "-p", f"After={unit}"] if unit else []
+
+
+def memory_flags(limit):
+    """The memory limit of a `docker run`, with no swap. `--memory` alone lets the container swap as much again as its limit on a host with swap, while the scope
+    of an embedded database has `MemorySwapMax=0`; `--memory-swap` equal to `--memory` gives a served database the same rule (mmdbbench#794). Every `docker run`
+    of the harness that sets a memory limit takes it from here (`test_docker_run_memory_cap.py`)."""
+    return ("--memory", str(limit), "--memory-swap", str(limit))

@@ -170,7 +170,7 @@ def test_run_cell_applies_the_split_before_it_sizes_the_server():
     src = open(os.path.join(HERE, "runner.py"), encoding="utf-8").read()
     i = src.index('split_server_budget(_budget, be["sidecars"])')
     assert i < src.index("srv_gb = max(1, server_mem"), "the server's heap and caps derive from the reduced budget"
-    assert i < re.search(r'"--memory",\s*str\(server_mem\)', src).start()
+    assert i < src.index("memory_flags(server_mem)")
 
 
 def test_server_side_figures_fold_the_sidecars_in(monkeypatch):

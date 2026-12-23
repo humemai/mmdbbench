@@ -17,7 +17,7 @@ No figure is computed here: every number is copied from a verdict (bytes are pri
 and maximum. Each lane shows an overview (operations by database, embedded and server apart), "Size and cost" (load time, peak memory, CPU seconds, disk), and,
 collapsed, the per-operation tables and the four ArcadeDB versions. The registered cells are the roster of `small_pass.ROSTER` through each lane's own
 `cell_list` (the vector lane: `schedule.small_cells`). A registered cell with no verdict entry, a cell that is not registered, and an unknown outcome or
-metric each stop the build. An engine whose load passed its limit has no cells in a verdict, only a record in `loads_over_cap`: its cells show `over cap`.
+metric each stop the build. An engine whose load passed its limit or ran out of memory has no cells in a verdict, only a record in `loads_over_cap`: its cells show the record's outcome.
 """
 
 from __future__ import annotations
@@ -182,12 +182,12 @@ def registered_cells(lane):
 
 
 def load_over_cap(lane, cell, records):
-    """True when `records` (a verdict's `loads_over_cap`) say that the load this cell needs passed its limit."""
+    """The record of `records` (a verdict's `loads_over_cap`) that says the load this cell needs passed its limit or ran out of memory, or None."""
     name = cell["backend"]
     if lane == "text_search":
         cls, config = text_search_cells.split_workload(cell["workload"])
         name = f"{name}.{config}.{text_search_data.BY_SCALE[cell['scale']]}" + (".vec" if cls == "T08" else "")
-    return any(r["name"] == name and r.get("scale") in (None, cell["scale"]) for r in records)
+    return next((r for r in records if r["name"] == name and r.get("scale") in (None, cell["scale"])), None)
 
 
 def read_json(path, missing):
@@ -536,8 +536,9 @@ def kit_tables(lane, verdict, source):
     missing = []
     for cid, cell in registered.items():
         if cid not in found:
-            if load_over_cap(lane, cell, over):
-                found[cid] = {"outcome": "over cap", "runs_used": []}
+            rec = load_over_cap(lane, cell, over)
+            if rec:
+                found[cid] = {"outcome": rec.get("outcome", "over cap"), "runs_used": []}
             else:
                 missing.append(f"{lane}: {cid}")
     if missing:
@@ -640,7 +641,7 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
         # the store the query cells of this lane open
         store = f"{text_search_data.BY_SCALE[c['scale']]}/{name}.aligned" if lane == "text_search" else name
         record = loads.get(store) or {}
-        gone = "over cap" if outcome == "over cap" else "not recorded"
+        gone = outcome if outcome in ("over cap", "out of memory") else "not recorded"
         disk = recorded(record.get("store_bytes"), 1048576) or {"text": gone}
         load = recorded(record.get("build_s")) or {"text": gone}
         if load_cell:

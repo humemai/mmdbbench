@@ -68,6 +68,7 @@ def _load(tmp_path, body, scale="tpch_small"):
 
 def test_a_load_past_its_limit_leaves_no_store_and_one_record(tmp_path):
     def body(store):
+        core._begin_load()  # as `track_resources` says in a real load, before the engine writes the store
         os.makedirs(store)
         (store / "partial").write_text("x")
         libc.sleep(60)
@@ -160,6 +161,7 @@ def test_a_load_that_returns_after_its_limit_but_before_the_kill_is_over_cap(tmp
     monkeypatch.setattr(core, "CAP_GRACE_S", 30.0)  # the supervisor would not have acted yet
 
     def body(store):
+        core._begin_load()
         os.makedirs(store)
         time.sleep(1.5)
         (store / "load.json").write_text("{}")

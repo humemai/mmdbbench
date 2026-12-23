@@ -117,15 +117,45 @@ def container_oom_killed(name, run=None):
     return p.returncode == 0 and (p.stdout or "").strip() == "true"
 
 
-def oom_kill_count(proc_root="/proc", cgroup_root=CGROUP_ROOT):
-    """How many processes the kernel has killed for memory in the cgroup of this process and below it (`memory.events`); None when it cannot be read. A rise
-    while a child ran says a process of that child was killed for memory, not ended by anyone else."""
-    cg = _cgroup_of("self", proc_root)
-    for ln in (_read(f"{cgroup_root}{cg}/memory.events") or "").splitlines() if cg else []:
+def _oom_kills(cgroup_dir):
+    """The `oom_kill` count of a cgroup directory's `memory.events`; None when it cannot be read."""
+    for ln in (_read(f"{cgroup_dir}/memory.events") or "").splitlines():
         key, _, value = ln.partition(" ")
         if key == "oom_kill":
             return int(value)
     return None
+
+
+def container_oom_state(name, run=None, cgroup_root=CGROUP_ROOT):
+    """What says now whether the container `name` was killed for memory: `kills`, the count of its own cgroup (None once it stopped, or unreadable), and `flag`,
+    `State.OOMKilled`, which stays true for the life of the container. `killed_since` compares two of these."""
+    kills = None
+    try:
+        p = (run or subprocess.run)(["docker", "inspect", "-f", "{{.Id}}", name], capture_output=True, text=True)
+        cid = (p.stdout or "").strip() if p.returncode == 0 else ""
+    except OSError:
+        cid = ""
+    for d in DOCKER_SCOPE_DIRS if cid else ():
+        kills = _oom_kills(f"{cgroup_root}/{d.format(cid=cid)}")
+        if kills is not None:
+            break
+    return {"kills": kills, "flag": container_oom_killed(name, run)}
+
+
+def killed_since(before, now):
+    """True when a container was killed for memory between the two `container_oom_state` readings (`before` None: since it started). With the count readable, the
+    count decides. Without it, the flag decides, and a flag that was already up when the count could not be read either is an earlier kill."""
+    before = before or {}
+    if now["kills"] is not None:
+        return now["kills"] > (before.get("kills") or 0)
+    return bool(now["flag"]) and (not before.get("flag") or before.get("kills") is not None)
+
+
+def oom_kill_count(proc_root="/proc", cgroup_root=CGROUP_ROOT):
+    """How many processes the kernel has killed for memory in the cgroup of this process and below it (`memory.events`); None when it cannot be read. A rise
+    while a child ran says a process of that child was killed for memory, not ended by anyone else."""
+    cg = _cgroup_of("self", proc_root)
+    return _oom_kills(cgroup_root + cg) if cg else None
 
 
 BREACH_FRACTION = 0.95  # a run whose peak reached this share of its memory limit hit the limit (the peak counts the file cache, so it is a bound, not a proof)

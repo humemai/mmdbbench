@@ -396,6 +396,7 @@ def _qualify_body(a):
         forms[q] = tc.qualify_query(eng, q, params, golden, classify(eng))
         core.write_json_atomic(fpath, forms)
         print(a.backend, q, forms[q]["outcome"], forms[q].get("form", ""))
+        core.reopen_after_kill(forms[q], eng)
     eng.close()
     shutil.rmtree(run_dir, ignore_errors=True)
     # the bulk-loaded state is the manifest's (design 3.0); the strict class is read back from the running engine

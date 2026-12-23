@@ -356,6 +356,19 @@ def _qualify_body(a):
                 "worst binding",
                 round(cur_effort[0]["chosen_recall_min"], 4),
             )
+        if (cur_effort[0] or {}).get(
+            "outcome"
+        ) == "out of memory":  # the search itself lost the server: no form to check
+            forms[op] = {
+                "outcome": "out of memory",
+                "error": cur_effort[0]["error"],
+                "tried": [],
+                "effort": cur_effort[0],
+            }
+            core.write_json_atomic(fpath, forms)
+            print(a.backend, op, forms[op]["outcome"])
+            core.reopen_after_kill(forms[op], eng)
+            continue
         fallback = (cur_effort[0] or {}).get("mode") == "exact_fallback"
         forms[op] = cc.qualify_op(
             eng, op, params, grader, classify(eng), open_writable, [cur_effort[0]["method"]] if fallback else None
@@ -373,6 +386,7 @@ def _qualify_body(a):
                 )
         core.write_json_atomic(fpath, forms)
         print(a.backend, op, forms[op]["outcome"], forms[op].get("form", ""))
+        core.reopen_after_kill(forms[op], eng)
         for t_ in (
             forms[op].get("tried", [])[:-1] if forms[op]["outcome"] == "rewrite" else []
         ):  # the forms that were tried first and not accepted, with what the engine answered

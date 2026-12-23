@@ -423,8 +423,16 @@ def qualify_query(eng, q, params, golden, classify, cap_s=core.CAP_S, on_cap=Non
             last = str(e)[:400]
         except Exception as e:
             err = f"{type(e).__name__}: {e}"[:500]
-            tried.append({"form": form, "status": "error", "error": err})
-            kinds.add(classify(e))
+            status = core.stopped_outcome(fallback="error")
+            tried.append({"form": form, "status": status, "error": err})
+            if status == "out of memory":
+                if on_cap and getattr(
+                    eng, "cname", None
+                ):  # a dead server: the engine is reopened for the next form, as at the cap
+                    on_cap(tried)
+                kinds.add(status)
+            else:
+                kinds.add(classify(e))
             last = err
     if "wrong" in kinds:
         outcome = "wrong"

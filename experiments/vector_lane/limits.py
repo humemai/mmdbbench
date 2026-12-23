@@ -48,9 +48,12 @@ def build_supervised(work, name, store, spec, body):
     os.makedirs(work, exist_ok=True)
     before = {cid for cid, _, _ in containers.labelled()}  # the build's own containers are the ones that come after
 
-    def server_oom():
+    def server_oom(group):
+        # the owner is gone, or it is of the build's process group `group` and still on its way out (a grandchild of the supervisor is not waited for)
         return any(
-            cid not in before and not containers.owner_alive(int(owner), start) and containers.oomed(cid)
+            cid not in before
+            and (not containers.owner_alive(int(owner), start) or containers.group_of(int(owner)) == group)
+            and containers.oomed(cid)
             for cid, owner, start in containers.labelled()
             if owner.isdigit()
         )

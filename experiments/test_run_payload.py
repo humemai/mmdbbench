@@ -401,12 +401,13 @@ def test_a_sample_check_that_does_not_belong_to_the_scores_fails_the_build(tmp_p
         rp.build_payload(root, run_json())
 
 
-def test_an_engine_whose_load_passed_its_limit_shows_over_cap(tmp_path):
+@pytest.mark.parametrize("outcome", ["over cap", "out of memory"])
+def test_an_engine_whose_load_passed_its_limit_shows_over_cap(tmp_path, outcome):
     cells = [c for c in rp.registered_cells("document") if c.startswith("mongodb/")]
     root = work_root(tmp_path, {"document": dict.fromkeys(cells)})
     path = root / "document/work/verdicts.json"
     verdict = json.loads(path.read_text())
-    verdict["loads_over_cap"] = [{"name": "mongodb", "scale": "openalex_small", "outcome": "over cap"}]
+    verdict["loads_over_cap"] = [{"name": "mongodb", "scale": "openalex_small", "outcome": outcome}]
     del verdict["loads"]["mongodb"]  # a load that passed its limit leaves no record
     path.write_text(json.dumps(verdict))
     payload = rp.build_payload(root, run_json())
@@ -419,7 +420,7 @@ def test_an_engine_whose_load_passed_its_limit_shows_over_cap(tmp_path):
         for k, v in e["metrics"].items()
         if k not in ("runs", "stored as")
     }
-    assert words == {"over cap"}
+    assert words == {outcome}
 
 
 @pytest.mark.parametrize("change", ["missing", "unknown cell", "unknown outcome"])

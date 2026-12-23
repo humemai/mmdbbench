@@ -715,6 +715,7 @@ def _body(tmp_path, steps, end):
     import time
 
     def body():
+        core._begin_load()  # the step has touched its store, as `track_resources` says in a real load
         core.publish_cap_row({"key": "load", "cname": "c1"}, ".extra")
         if "removed by the step" in end:
             from table_lanes import table_engines
@@ -762,16 +763,19 @@ def test_an_untimed_step_that_ended_for_memory_is_out_of_memory(tmp_path, monkey
 
 
 @pytest.mark.parametrize("server", [False, True], ids=["over cap", "server killed for memory"])
-def test_a_query_of_the_check_stopped_at_its_cap(tmp_path, steps, server):
+def test_a_query_of_the_check_stopped_at_its_cap(tmp_path, monkeypatch, steps, server):
     import time
 
-    steps.server = server
+    monkeypatch.setattr(memory_peak, "container_oom_killed", lambda *a, **k: (tmp_path / "dead").exists())
+
     fpath = str(tmp_path / "forms_e.json")
 
     def body():
         if os.path.exists(fpath):
             return 0
         core.arm_query("q1", "f", SimpleNamespace(cname="c1"), cap_s=0.2)
+        if server:  # killed while this query runs
+            (tmp_path / "dead").write_text("x")
         time.sleep(60)
 
     assert core.qualify_supervised(str(tmp_path), "e", fpath, body) == 0

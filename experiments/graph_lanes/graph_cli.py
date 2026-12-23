@@ -48,7 +48,6 @@ import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
 import bounded_class as bc  # noqa: E402
-import memory_peak  # noqa: E402
 import pagecache  # noqa: E402
 import smoke_check  # noqa: E402
 
@@ -287,9 +286,15 @@ def _qualify_loop(a):
             if _over_cap_form(a, cap_s) and _kill_over_cap(a, cap_s, child, ppath):
                 killed = True
                 break
+        running = _read_running(a)
         _remove_running(a)
+        if not killed and child.exitcode != QUALIFY_CAPPED and child.exitcode and running and _killed_form(a, running):
+            _write_json(
+                ppath, {running["q"]: running["tried"] + [{"form": running["form"], "status": "out of memory"}]}
+            )
+            killed = True  # its own process was killed in that form: on file, and the check goes on
         if killed or child.exitcode == QUALIFY_CAPPED:
-            _name_memory_end(a, ppath)  # before the server goes
+            _name_memory_end(a, ppath, running)  # before the server goes
         _release_killed(a)  # every exit but a clean one skipped the adapter's `close`, code 4 included
         if killed or child.exitcode == QUALIFY_CAPPED:
             for q, tried in read_json(ppath).items() if os.path.exists(ppath) else ():
@@ -305,17 +310,30 @@ def _qualify_loop(a):
             return child.exitcode
 
 
-def _name_memory_end(a, ppath):
+def _server_name(a):
+    try:
+        return read_json(_resources_path(a)).get("cname")
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def _killed_form(a, running):
+    """True when the form the ended child ran was killed for memory."""
+    return (
+        core.stopped_outcome(fallback="error", names=[_server_name(a)], before=running.get("before")) == "out of memory"
+    )
+
+
+def _name_memory_end(a, ppath, running=None):
     """The forms the child was stopped in are `out of memory`, not `over cap`, when its server was killed for memory (#952)."""
     try:
-        cname = read_json(_resources_path(a)).get("cname")
         partial = read_json(ppath)
     except (FileNotFoundError, ValueError):
         return
-    if not cname or not memory_peak.container_oom_killed(cname):
-        return
     for tried in partial.values():
-        tried[-1]["status"] = core.stopped_outcome(True)
+        tried[-1]["status"] = core.stopped_outcome(
+            fallback=tried[-1]["status"], names=[_server_name(a)], before=(running or {}).get("before")
+        )
     _write_json(ppath, partial)
 
 
@@ -535,7 +553,11 @@ def _qualify_once(a):
             if form is None:
                 _remove_running(a)
             else:  # the parent ends the child when this form runs past the cap and the thread timer could not
-                _write_json(_running_path(a), {"q": q, "form": form, "tried": tried, "start": time.monotonic()})
+                before = core.arm_kills([getattr(eng, "cname", None)])  # a kill from here on belongs to this form
+                _write_json(
+                    _running_path(a),
+                    {"q": q, "form": form, "tried": tried, "start": time.monotonic(), "before": before},
+                )
 
         forms[q] = gc.qualify_query(eng, q, params, golden, classify(eng), cap_s, on_cap, partial.get(q, ()), track)
         _write_json(fpath, forms)
@@ -594,6 +616,7 @@ def _qualify_writes(a, params, golden, forms, fpath, ppath, partial, cap_s):
                     os._exit(code)
 
             try:  # the copy and the start of the engine are not the operations: outside the cap, as for the read cells
+                core.arm_kills()
                 eng.open(p(a.work, "store", a.backend), p(a.work, "run", f"qualify-{a.backend}-{q}"), True)
                 held = {
                     k: getattr(eng, k)
@@ -602,11 +625,19 @@ def _qualify_writes(a, params, golden, forms, fpath, ppath, partial, cap_s):
                 }
                 if held:
                     _write_json(_resources_path(a), held)
-                _write_json(_running_path(a), {"q": q, "form": "write", "tried": [], "start": time.monotonic()})
+                before = core.arm_kills([getattr(eng, "cname", None)])
+                _write_json(
+                    _running_path(a),
+                    {"q": q, "form": "write", "tried": [], "start": time.monotonic(), "before": before},
+                )
                 with gc.tcells.Watchdog(cap_s, on_cap):
                     forms[q] = writes.trial(eng, q, params, golden, classify(eng))
+                forms[q]["outcome"] = core.stopped_outcome(fallback=forms[q]["outcome"])  # before the server goes
             except Exception as e:  # noqa: BLE001 - a copy that does not open is the cell's result
-                forms[q] = {"outcome": "error", "error": f"{type(e).__name__}: {e}"[:500]}
+                forms[q] = {
+                    "outcome": core.stopped_outcome(fallback="error", names=[getattr(eng, "cname", None)]),
+                    "error": f"{type(e).__name__}: {e}"[:500],
+                }
             finally:
                 eng.close()
                 _remove_running(a)

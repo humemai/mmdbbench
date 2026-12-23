@@ -106,6 +106,16 @@ def _parent_of(pid):
     return int(data[data.rindex(")") + 2 :].split()[1])
 
 
+def group_of(pid):
+    """The process group of `pid` from /proc, or None when it is gone."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
+            data = f.read()
+    except OSError:
+        return None
+    return int(data[data.rindex(")") + 2 :].split()[2])
+
+
 def oom_under(pid, run=subprocess.run):
     """True when a container owned by `pid`, or by a process below it, was OOM-killed: asked before that run is stopped, while the container exists (#952)."""
     for cid, owner, _ in labelled(run):

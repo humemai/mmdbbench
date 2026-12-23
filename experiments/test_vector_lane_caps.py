@@ -52,8 +52,9 @@ def schedule_of(toy, cell_id="fake_file/toy5"):
 
 
 def fake_build_argv(sleep_s):
-    """The build step as a child process that takes `sleep_s` seconds, so that the cap, not the engine, is what ends it."""
-    return lambda arm, ds, extra, spec="": ["python3", "-c", f"import time; time.sleep({sleep_s})"]
+    """The build step as a child process that takes `sleep_s` seconds, so that the cap, not the engine, is what ends it. It says that it has begun, as `build_cell` does."""
+    code = f"import os, time; open(os.environ['{core.CAP_SLOT_ENV}'] + '.begun', 'w').close() if '{core.CAP_SLOT_ENV}' in os.environ else None; time.sleep({sleep_s})"
+    return lambda arm, ds, extra, spec="": ["python3", "-c", code]
 
 
 def test_build_past_the_load_cap_is_ended_and_recorded(toy, monkeypatch):
@@ -82,6 +83,13 @@ def test_build_under_the_load_cap_is_left_alone(toy, monkeypatch):
     a = build_args(toy)
     assert cli.cmd_build(a) == 0
     assert core.load_over_cap(a.workdir, "fake_file.toy5") is None
+
+
+def test_a_build_says_that_it_has_begun_before_it_touches_the_store(toy, monkeypatch, tmp_path):
+    slot = tmp_path / "slot.cap"
+    monkeypatch.setenv(core.CAP_SLOT_ENV, str(slot))
+    assert cli.cmd_build(build_args(toy, one=True, arm="fake_file", dataset="toy5")) == 0
+    assert os.path.exists(f"{slot}.begun")
 
 
 def test_build_failure_still_reports_a_nonzero_code(toy, monkeypatch):

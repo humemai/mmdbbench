@@ -366,6 +366,7 @@ def _qualify_body(a):
         forms[cls] = tc.qualify_class(eng, cls, ds, classify(eng), store_of(a.work, a.dataset, a.backend, a.config))
         core.write_json_atomic(fpath, forms)
         print(a.backend, a.config, cls, forms[cls]["outcome"], forms[cls].get("form", ""))
+        core.reopen_after_kill(forms[cls], eng)
     no_vector_index = "T08" in ds["classes"] and "T08" not in forms and not eng.has_vectors()
     if no_vector_index:  # the engine's documented language has no vector top-k: `cannot express`, whatever was built
         forms["T08"] = tc.qualify_class(eng, "T08", ds, classify(eng), store_of(a.work, a.dataset, a.backend, a.config))
@@ -448,11 +449,12 @@ def cmd_t02_apart(a):
                     got = len(eng.q_or(b)["ids"]) if part == "top" else eng.count_hits(b)
                     rec = {"seconds": time.perf_counter() - t0, "returned" if part == "top" else "matches": got}
                 except Exception as e:  # HTTP 500, out of heap, a dead server: on file, and the next query runs
-                    rec = {"outcome": "error", "error": f"{type(e).__name__}: {e}"[:500]}
+                    rec = {"outcome": core.stopped_outcome(fallback="error"), "error": f"{type(e).__name__}: {e}"[:500]}
                 core.disarm_query()
                 done[key] = {**rec, "k": b["k"], "fresh_process": fresh}
                 fresh = False
                 core.write_json_atomic(out_path, done)
+                core.reopen_after_kill(done[key], eng)
         finally:
             try:
                 eng.close()
@@ -467,6 +469,8 @@ def cmd_t02_apart(a):
             return "not run"
         if rec.get("outcome") == "over cap":
             return f"over the cap of {core.CAP_S} s"
+        if rec.get("outcome") == "out of memory":
+            return "out of memory"
         text = f"error ({rec['error']})" if rec.get("outcome") == "error" else f"{rec['seconds']:.3f} s"
         return text + (" [fresh process]" if rec["fresh_process"] else "")
 

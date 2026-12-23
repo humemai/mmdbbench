@@ -147,6 +147,8 @@ def choose(eng, op, method, params, golden, floor=None):
                 recalls.append(_recall(list(r["seeds"]), golden[op][i]["exact"]))
         except Exception as ex:  # noqa: BLE001  the form itself fails (not a recall question): the form check that follows reports it
             rec.update(mode="error", error=f"{type(ex).__name__}: {ex}"[:300])
+            if core.stopped_outcome(fallback="error") == "out of memory":
+                rec["outcome"] = "out of memory"
             return rec
         step = {
             "value": v,
@@ -186,7 +188,10 @@ def _no_knob_cm02(eng, method, params, golden, exact, floor=None):
                 core.disarm_query()
             recalls.append(_recall(list(r["seeds"]), golden["CM02"][i]["exact"]))
     except Exception as ex:  # noqa: BLE001  the form itself fails: the form check that follows reports it
-        return {"mode": "error", "knob": None, "error": f"{type(ex).__name__}: {ex}"[:300]}
+        rec = {"mode": "error", "knob": None, "error": f"{type(ex).__name__}: {ex}"[:300]}
+        if core.stopped_outcome(fallback="error") == "out of memory":
+            rec["outcome"] = "out of memory"
+        return rec
     ok, mean, worst, note = judge(recalls, floor)
     rec = {
         "mode": "no_knob",

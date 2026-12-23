@@ -195,7 +195,14 @@ def cmd_qualify(a):
         print(a.backend, "load over cap: no queries to check")
         return 0
     slot_path = p(a.work, f"qualify_{a.backend}.cap")
-    return core.run_supervised(lambda: _qualify_once(a), slot_path, lambda slot, path: _record_killed(a, slot, path))
+    return core.run_supervised(
+        lambda: _qualify_once(a),
+        slot_path,
+        lambda slot, path: _record_killed(a, slot, path),
+        on_fail=lambda slot, path: core.record_failed(
+            slot, path, p(a.work, f"forms_{a.backend}.json"), remove=_remove_server_detached, label=a.backend
+        ),
+    )
 
 
 def _record_killed(a, slot, slot_path):
@@ -236,25 +243,16 @@ def _qualify_once(a):
                 }
 
             def fire():
-                forms[key] = over_cap()
+                forms[key] = core.unanswered_form(over_cap(), core.stopped_outcome())  # before the server goes
                 _write_forms(fpath, forms)
-                print(a.backend, key, "over cap", form, flush=True)
+                print(a.backend, key, forms[key]["outcome"], form, flush=True)
                 try:
                     _remove_server_detached(eng)
                 finally:
                     os._exit(OVER_CAP_EXIT)
 
-            # what the parent records if it has to end this process; written before the deadline, so a deadline always belongs to it
-            core.publish_cap_row(
-                {
-                    "key": key,
-                    "form": over_cap(),
-                    "cname": getattr(eng, "cname", None),
-                    "run_vol": getattr(eng, "run_vol", None),
-                },
-                ".extra",
-            )
-            core.arm_cap(core.CAP_S)
+            # what the parent records if it has to end this process is written before the deadline, so a deadline always belongs to it
+            core.arm_query(key, form, eng, tried)
             cap, rows, exc = CapTimer(core.CAP_S, fire), None, None
             try:
                 rows = eng.script(stmts)
@@ -263,14 +261,18 @@ def _qualify_once(a):
             finally:
                 core.disarm_cap()
             if cap.done():  # the query ended by itself, after the cap: the engine is free again, so the next query needs no new process
-                capped = over_cap()
+                capped = core.unanswered_form(over_cap(), core.stopped_outcome())
                 break
             if exc is not None:
                 e = exc
                 err = f"{type(e).__name__}: {e}"[:500]
                 kinds.add("syntax" if _syntaxish(eng, e) else "other")
-                tried.append({"form": form, "status": "error", "error": err})
+                status = core.stopped_outcome(fallback="error")
+                tried.append({"form": form, "status": status, "error": err})
                 last_err = err
+                if status == "out of memory":
+                    capped = {"outcome": status, "error": err, "tried": tried}
+                    break
                 continue
             full = cells.full_reference(n, ref_dir)
             if a.backend == "duckdb" and full is None:
@@ -316,6 +318,7 @@ def _qualify_once(a):
             forms[key] = {"outcome": outcome, "error": last_err, "tried": tried}
         _write_forms(fpath, forms)
         print(a.backend, key, forms[key]["outcome"], forms[key].get("form", ""))
+        core.reopen_after_kill(forms[key], eng)
     eng.close()
     import shutil
 

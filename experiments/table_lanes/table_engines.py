@@ -71,7 +71,10 @@ def copy_volume(src_vol, dst_vol, image, mem_gb, *, user=None, chown=False):
 
 
 LABEL = "mmdb.table_lanes=1"
-RUN_LABEL = "mmdb.table_lanes.run=" + os.environ.get("TABLELANES_RUN_ID", "manual")
+# Cleanup removes containers and volumes by this label (`table_driver.cleanup_run` and `sweep_ended`, `adapter_ci.remove_run_containers`), so it never names more than
+# one owner: the driver gives each run its id, and a process started without one (a smoke or a step by hand) makes an id of its own. One id shared by all such processes
+# let the test suite remove the loaded stores of a smoke that ran at the same time.
+RUN_LABEL = "mmdb.table_lanes.run=" + (os.environ.get("TABLELANES_RUN_ID") or f"manual-{uuid.uuid4().hex[:12]}")
 DB = "tpch"
 
 CLASS_BOUNDED, CLASS_STRICT = bc.BOUNDED, bc.STRICT

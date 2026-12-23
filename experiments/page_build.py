@@ -48,6 +48,9 @@ METHOD = [
     "**History is kept.** A correction or a new run adds rows. Earlier rows stay.",
 ]
 
+# who runs the benchmark; a payload that says it for itself (`who`, a run of the new design) replaces this
+WHO = "MMDBBench is run by HumemAI, which also publishes an ArcadeDB Python package. ArcadeDB is one engine among the peers here, measured by the same rules: the same tasks, the same machine, published settings, and a result for every failure. The code and settings are public. A wrong result is fixed by a new row, not an edit."
+
 
 def run_names() -> list[str]:
     return sorted(
@@ -204,7 +207,7 @@ def build(name: str) -> dict:
             "eyebrow": "Independence",
             "title": "Who runs MMDBBench, and how to correct it.",
             "body": [
-                "MMDBBench is run by HumemAI, which also publishes an ArcadeDB Python package. ArcadeDB is one engine among the peers here, measured by the same rules: the same tasks, the same machine, published settings, and a result for every failure. The code and settings are public. A wrong result is fixed by a new row, not an edit.",
+                payload.get("who", WHO),
                 f"If a setting for your engine differs from what you recommend, [open an issue]({REPO}/issues) with the engine and version, what we use, what you recommend and where your documentation says so. The affected cells are rerun with your configuration and published beside the earlier result. The [contribution guide]({DOCS}contribute/) covers adding an engine, a query or a lane.",
             ],
         }

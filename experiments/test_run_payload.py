@@ -341,6 +341,20 @@ def test_the_changes_key_of_the_vector_verdict_is_optional_and_shown(built):
     assert rows["ArangoDB server"]["add p50 ms"] == {"text": "not reached"}  # no changes entry: the cell's own outcome
 
 
+def test_a_99th_percentile_of_fewer_than_1000_operations_is_not_shown(built):
+    root, _ = built
+    verdict = json.loads((root / "vector/run/verdict.json").read_text())
+    verdict["changes"] = {"qdrant/sift1m": vector_verdict.changes_figure([vc._second(search_ops=999)])}
+    (tables, _), _ = rp.vector_tables(verdict, {}, "v")
+    rows = {e["backend"]: e["metrics"] for t in tables if t["id"] == "vector-changes-sift1m" for e in t["entries"]}
+    for column in ("search p99 ms", "min search p99 ms", "max search p99 ms"):
+        assert rows["Qdrant"][column] == {"text": "under 1,000 operations"}
+    assert rows["Qdrant"]["search p50 ms"]["median"] == 1.0 and rows["Qdrant"]["add p99 ms"]["median"] == 1.0
+    del verdict["changes"]["qdrant/sift1m"]["search_ops"]  # a verdict written before the counts were
+    with pytest.raises(rp.PayloadError, match="no count"):
+        rp.vector_tables(verdict, {}, "v")
+
+
 def test_the_page_of_the_run_passes_the_page_model_check(tmp_path, built, monkeypatch):
     root, _ = built
     runs = tmp_path / "runs"
@@ -361,3 +375,24 @@ def test_the_page_of_the_run_passes_the_page_model_check(tmp_path, built, monkey
 def test_run_2612_builds_to_the_same_bytes(monkeypatch):
     monkeypatch.setattr(page_build, "run_names", lambda: ["26.12"])
     assert page_build.render("26.12") == (HERE / "runs" / "26.12" / "page.json").read_text()
+
+
+def test_the_page_says_what_a_latency_holds_and_who_runs_it(built, tmp_path, monkeypatch):
+    """The sentences promised for the page (#901), and the statement of #788 on the two databases I work on."""
+    _, payload = built
+    run = tmp_path / "runs" / RUN
+    run.mkdir(parents=True)
+    (run / "run.json").write_text(json.dumps(run_json()))
+    (run / "payload.json").write_text(json.dumps(payload))
+    monkeypatch.setattr(page_build, "RUNS", tmp_path / "runs")
+    sections = {s["id"]: s["body"] for s in page_build.build(RUN)["sections"]}
+    method = sections["method"][0]
+    for said in (
+        "driver and the connection",
+        "waits for each answer",
+        "at least 1,000 operations",
+    ):
+        assert said in method
+    assert "2 µs" not in method
+    assert "MMDBBench's author, Taewoon Kim, works on ArcadeDB and maintains HumemDB" in sections["who"][0]
+    assert "both are on the list for that reason" in sections["who"][0]

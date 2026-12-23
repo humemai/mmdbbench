@@ -312,3 +312,7 @@ Why: the lane loaded once and then only searched. An agent memory changes while 
 **The figure.** `verdict` reports one entry per engine apart from the cells (`changes`), from the second rows of the runs the cell's figure is read from; it starts no run. A row counts when it is `reached`, `not reached`, `wrong` or `over cap`; each figure is the median over the counted rows, with their number. Latencies are shown only when the median recall@10 is at least 0.95 and no counted row is `wrong` or `over cap`. A spread above the lane's limit (of the geometric mean of the four medians) is said in the entry. For a served engine, the learned memory takes the higher of the container's peak before and after the changes.
 
 What stays: every existing cell, its data, scoring, effort rule, and limits.
+
+## Amendment of 2026-12-23: a 99th percentile needs 1,000 operations (Refs #901; added before any timed run uses it)
+
+In the `changing_top10` test the list can end early at 300 s, so a kind of operation can run fewer than 1,000 times. The entry of `verdict` now carries, per kind, the fewest operations of any counted run (`add_ops`, `replace_ops`, `delete_ops`, `search_ops`), and the results page prints no 99th percentile of a kind below 1,000; it says `under 1,000 operations` instead. The medians, the recall, the rows, and every other rule stay.

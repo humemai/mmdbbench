@@ -241,6 +241,7 @@ def test_writes_that_did_not_take_effect_are_wrong(tmp_path, monkeypatch):
 def _second(outcome="reached", f=1.0, recall=0.97, **more):
     row = {"outcome": outcome, "recall10": recall, "ops_run": 100, "deleted_rows_returned": 0}
     row.update({m: f for m in verdict.CHANGE_SPEEDS})
+    row.update({f"{kind}_ops": 5000 for kind in verdict.CHANGE_KINDS})
     return {**row, **more}
 
 
@@ -313,3 +314,8 @@ def test_a_served_engines_changes_row_has_its_containers_peak(tmp_path, monkeypa
     monkeypatch.setattr(changes.memory_peak, "container_peak_by_name_mib", lambda name, *a: 321.0)
     _, second = run(tmp_path, monkeypatch, name="c", docker_args=lambda self: [])
     assert second["container_peak_mib"] == 321.0
+
+
+def test_the_verdict_carries_the_fewest_operations_of_each_kind_of_the_counted_runs():
+    fig = verdict.changes_figure([_second(), _second(search_ops=700), _second("error", add_ops=3)])
+    assert (fig["add_ops"], fig["search_ops"]) == (5000, 700)

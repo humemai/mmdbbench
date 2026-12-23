@@ -99,6 +99,9 @@ METRICS = {
 }
 VECTOR_METRICS = ("p50_ms", "qps", "load_s")
 CHANGE_SPEEDS = [f"{kind}_{p}_ms" for kind in ("add", "replace", "delete", "search") for p in ("p50", "p99")]
+TOO_FEW_FOR_P99 = (
+    "under 1,000 operations"  # no 99th percentile of fewer (key_value_cells.P99_MIN_OPS), and the page says why
+)
 RECALL_MIN, RECALL_MEDIAN, RECALL_CHANGES = "recall@10 lowest", "recall@10 median", "recall@10"
 
 # resource of a verdict cell -> (column, divisor)
@@ -113,6 +116,18 @@ MULTI_MODEL = ("ArcadeDB", "ArangoDB", "SurrealDB", "HumemDB")
 EMBEDDED_REFERENCES = ("sqlite", "sqlite_vec1", "duckdb", "ladybugdb")
 
 COMPARES = "Run {run} does not compare with run 26.12, because the design changed."
+# the sentences on what a latency holds (#901) and on who runs the benchmark (#788, "Rules"): both are promised for the page
+LATENCY = (
+    "**What a latency holds.** A latency includes the database's driver and the connection to it. A client waits for each answer "
+    "before it sends the next operation: one client, or eight where a test says so. "
+    "A 99th percentile needs at least 1,000 operations."
+)
+WHO = (
+    "MMDBBench is run by HumemAI, which also publishes an ArcadeDB Python package. MMDBBench's author, Taewoon Kim, works on ArcadeDB and "
+    "maintains HumemDB, and both are on the list for that reason. They are measured by the same rules as every other database: the "
+    "same tasks, the same machine, published settings, and a result for every failure. The code and settings are public. A wrong "
+    "result is fixed by a new row, not an edit."
+)
 
 
 class PayloadError(SystemExit):
@@ -628,6 +643,15 @@ def _change_row(cid, change, cell_word, label, name, deployment, versions):
             for key in CHANGE_SPEEDS:
                 if change.get(key) is not None:
                     column = key.replace("_", " ")
+                    kind, percentile, _ = key.split("_")
+                    if percentile == "p99" and not change.get(f"{kind}_ops"):
+                        raise PayloadError(
+                            f"vector changes: {cid} has a {kind} p99 and no count of its operations; run the verdict again"
+                        )
+                    if percentile == "p99" and change[f"{kind}_ops"] < key_value_cells.P99_MIN_OPS:
+                        for name_of in (column, f"min {column}", f"max {column}"):
+                            stats[name_of] = {"text": TOO_FEW_FOR_P99}
+                        continue
                     low, high = change["range"][key]
                     stats[column] = {"median": change[key], "min": low, "max": high, "n": change["n"]}
                     stats[f"min {column}"], stats[f"max {column}"] = {"median": low}, {"median": high}
@@ -692,6 +716,7 @@ def build_payload(results, run):
         "after a column name means higher is better and ↓ means lower is better; the best value of a column among embedded databases, "
         "and among server databases, is bold."
     )
+    method.append(LATENCY)
     tables = [t for slug in wanted for t in by_slug.get(slug, ([], []))[0]]
     return {
         "source": "the verdict files of the pass",
@@ -708,6 +733,7 @@ def build_payload(results, run):
         "conditions": [f"Host: {host['name']}.", *versions],
         "compares": COMPARES.format(run=name),
         "method": method,
+        "who": WHO,
         "lane_tables": {slug: [t["id"] for t in by_slug.get(slug, ([], []))[0]] for slug in wanted},
         "lane_blocks": {slug: by_slug[slug][1] for slug in wanted if slug in by_slug},
         "tables": tables,

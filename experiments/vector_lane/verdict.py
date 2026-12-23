@@ -229,7 +229,8 @@ CENSORED = (
 
 # `changing_top10` (changes.py, #907): its own entry of the verdict, from the second rows of the runs the cell's figure is read from. It starts no run and no figure of
 # the cell reads it.
-CHANGE_SPEEDS = tuple(f"{kind}_{p}_ms" for kind in ("add", "replace", "delete", "search") for p in ("p50", "p99"))
+CHANGE_KINDS = ("add", "replace", "delete", "search")
+CHANGE_SPEEDS = tuple(f"{kind}_{p}_ms" for kind in CHANGE_KINDS for p in ("p50", "p99"))
 CHANGE_FACTS = ("recall10", "recall10_first_fifth", "recall10_last_fifth", "ops_run", "deleted_rows_returned")
 CHANGE_COUNTED = ("reached", "not reached", "wrong", "over cap")
 
@@ -267,6 +268,10 @@ def changes_figure(rows, holder=None):
     if out["outcome"] == "reached":
         # every counted run, also one just under the floor: leaving it out would move the median
         out.update({name: _median(counted, name) for name in CHANGE_SPEEDS})
+        # the operations each percentile is of, the fewest of any counted run: the page prints no p99 of fewer than 1,000
+        out.update(
+            {f"{kind}_ops": min(r.get(f"{kind}_ops") or 0 for r in counted) for kind in CHANGE_KINDS},
+        )
         figures = [_change_index(r) for r in counted]
         out["spread"] = sq.spread_of(figures)
         out["spread_over_limit"] = sq.spread_over(figures, sq.rule_of_holder(holder)[2])

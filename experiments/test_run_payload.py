@@ -341,6 +341,17 @@ def test_the_changes_key_of_the_vector_verdict_is_optional_and_shown(built):
     assert rows["ArangoDB server"]["add p50 ms"] == {"text": "not reached"}  # no changes entry: the cell's own outcome
 
 
+def test_a_99th_percentile_of_fewer_than_1000_operations_is_not_shown(built):
+    root, _ = built
+    verdict = json.loads((root / "vector/run/verdict.json").read_text())
+    verdict["changes"] = {"qdrant/sift1m": vector_verdict.changes_figure([vc._second(search_ops=999)])}
+    (tables, _), _ = rp.vector_tables(verdict, {}, "v")
+    rows = {e["backend"]: e["metrics"] for t in tables if t["id"] == "vector-changes-sift1m" for e in t["entries"]}
+    for column in ("search p99 ms", "min search p99 ms", "max search p99 ms"):
+        assert rows["Qdrant"][column] == {"text": "under 1,000 operations"}
+    assert rows["Qdrant"]["search p50 ms"]["median"] == 1.0 and rows["Qdrant"]["add p99 ms"]["median"] == 1.0
+
+
 def test_the_page_of_the_run_passes_the_page_model_check(tmp_path, built, monkeypatch):
     root, _ = built
     runs = tmp_path / "runs"
@@ -376,9 +387,9 @@ def test_the_page_says_what_a_latency_holds_and_who_runs_it(built, tmp_path, mon
     for said in (
         "driver and the connection",
         "waits for each answer",
-        "about 2 µs per operation",
         "at least 1,000 operations",
     ):
         assert said in method
-    assert "I work on ArcadeDB and maintain HumemDB" in sections["who"][0]
+    assert "2 µs" not in method
+    assert "Its author, Taewoon Kim, works on ArcadeDB and maintains HumemDB" in sections["who"][0]
     assert "both are on the list for that reason" in sections["who"][0]

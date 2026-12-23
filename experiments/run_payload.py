@@ -99,6 +99,9 @@ METRICS = {
 }
 VECTOR_METRICS = ("p50_ms", "qps", "load_s")
 CHANGE_SPEEDS = [f"{kind}_{p}_ms" for kind in ("add", "replace", "delete", "search") for p in ("p50", "p99")]
+TOO_FEW_FOR_P99 = (
+    "under 1,000 operations"  # no 99th percentile of fewer (key_value_cells.P99_MIN_OPS), and the page says why
+)
 RECALL_MIN, RECALL_MEDIAN, RECALL_CHANGES = "recall@10 lowest", "recall@10 median", "recall@10"
 
 # resource of a verdict cell -> (column, divisor)
@@ -116,14 +119,14 @@ COMPARES = "Run {run} does not compare with run 26.12, because the design change
 # the sentences on what a latency holds (#901) and on who runs the benchmark (#788, "Rules"): both are promised for the page
 LATENCY = (
     "**What a latency holds.** A latency includes the database's driver and the connection to it. A client waits for each answer "
-    "before it sends the next operation: one client, or eight where a test says so. The harness adds about 2 µs per operation. "
+    "before it sends the next operation: one client, or eight where a test says so. "
     "A 99th percentile needs at least 1,000 operations."
 )
 WHO = (
-    "MMDBBench is run by HumemAI, which also publishes an ArcadeDB Python package. I work on ArcadeDB and maintain HumemDB, and "
-    "both are on the list for that reason. They are measured by the same rules as every other database: the same tasks, the same "
-    "machine, published settings, and a result for every failure. The code and settings are public. A wrong result is fixed by a "
-    "new row, not an edit."
+    "MMDBBench is run by HumemAI, which also publishes an ArcadeDB Python package. Its author, Taewoon Kim, works on ArcadeDB and "
+    "maintains HumemDB, and both are on the list for that reason. They are measured by the same rules as every other database: the "
+    "same tasks, the same machine, published settings, and a result for every failure. The code and settings are public. A wrong "
+    "result is fixed by a new row, not an edit."
 )
 
 
@@ -640,6 +643,11 @@ def _change_row(cid, change, cell_word, label, name, deployment, versions):
             for key in CHANGE_SPEEDS:
                 if change.get(key) is not None:
                     column = key.replace("_", " ")
+                    kind, percentile, _ = key.split("_")
+                    if percentile == "p99" and change.get(f"{kind}_ops", 0) < key_value_cells.P99_MIN_OPS:
+                        for name_of in (column, f"min {column}", f"max {column}"):
+                            stats[name_of] = {"text": TOO_FEW_FOR_P99}
+                        continue
                     low, high = change["range"][key]
                     stats[column] = {"median": change[key], "min": low, "max": high, "n": change["n"]}
                     stats[f"min {column}"], stats[f"max {column}"] = {"median": low}, {"median": high}

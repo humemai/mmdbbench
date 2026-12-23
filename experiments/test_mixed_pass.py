@@ -934,3 +934,37 @@ def test_the_estimate_names_the_lane_whose_cells_it_does_not_count():
     cells = sorted(queue["needed"])
     queue["durations"] = dict.fromkeys(cells[:2], 1200.0)
     assert "2 cells have no wall time and are not counted (b 2)" in "\n".join(mp.balance_report(queue))
+
+
+def test_a_calibration_run_stopped_over_its_limit_keeps_its_time_and_is_never_the_aa_control():
+    """#794: an over-cap row has no `wall_s`; planned as 1 s it was the cheapest cell of its lane and became the A/A control, which has no figure."""
+    ids = [f"duckdb/table_olap/tpch_small/q{i}@-" for i in range(3)]
+
+    def row(i, outcome, **time):
+        cell = {"backend": "duckdb", "lane": "table_olap", "scale": "tpch_small", "workload": f"q{i}"}
+        return dict(cell, durability_class="-", mode="calibration", valid=True, outcome=outcome, **time)
+
+    stats = core.calibration_stats(
+        [
+            row(0, "over cap", t0=1000.0, t1=1300.0),
+            row(1, "cannot express", wall_s=2.0),
+            row(2, "answered", wall_s=40.0),
+        ]
+    )
+    assert [stats[i]["wall"] for i in ids] == [300.0, 2.0, 40.0]
+    sched = core.build_schedule(core.plan_stats([], ids, 24, stats))
+    assert sched["aa"]["cell"] == ids[2]
+    assert core.calibration_stats([row(0, "over cap")])[ids[0]]["wall"] == core.FALLBACK_WALL_S
+
+
+def test_calibrate_of_a_part_runs_only_the_cells_of_that_part(tmp_path, monkeypatch):
+    a, cs = make_cap_lane(tmp_path, "table", "sqlite", "a", 6)
+    eight = {core.cell_id(c) for c in cs[:2]}
+    monkeypatch.setattr(core, "is_client_cell", lambda cid: cid in eight)
+    _fake_children(monkeypatch, _FakeClock(), {c["query"]: 0.5 for c in cs})
+    monkeypatch.setattr(driver, "run_peak_mib", lambda row: 1000.0)
+    capped = {c for c, v in a.schedule["peak_source"].items() if v == "cap" and not c.endswith(core.AA_SUFFIX)}
+    mp.calibrate_all([a], cfg(), log=lambda *_: None, part="one")
+    assert set(a.read_peaks()) == capped - eight
+    mp.calibrate_all([a], cfg(), log=lambda *_: None, part="clients")
+    assert set(a.read_peaks()) == capped

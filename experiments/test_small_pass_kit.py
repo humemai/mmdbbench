@@ -285,3 +285,13 @@ def test_the_old_rows_are_outside_the_work_folder_and_the_sample_check_file_is_a
         old = [x for x in fh.read().splitlines() if x.startswith("OLD_ROWS_ROOT=")]
     assert old and "WORK_ROOT" not in old[0] and "$WORK_ROOT/old" not in run
     assert 'cp "$TX_WORK"/sample_check_*.json "$R"/' in run
+
+
+def test_the_timed_pass_runs_only_queues_that_mixed_balance_passed():
+    with open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8") as fh:
+        run = fh.read()
+    for label in ("mixed-par", "mixed-par-clients"):
+        assert run.split(f"\n        {label})\n", 1)[1].lstrip().startswith("balance_passed || return 4"), label
+    case = run.split("\n        mixed-balance) ", 1)[1].split("\n        mixed-par)", 1)[0]
+    assert case.index('rm -f "$Q/balance.passed"') < case.index('return "$rc"') < case.index('> "$Q/balance.passed"')
+    assert '"${MX[@]}" calibrate "${C[@]}"' in run and '"${MX[@]}" calibrate "${P[@]}" --part one' in run

@@ -17,10 +17,7 @@ from vector_lane import verdict as vv  # noqa: E402  (one implementation of the 
 PASS_ID = None  # the identity of a mixed pass (mixed_pass.py `analyze`); None reads the per-lane pass, whose rows carry no `mixed_pass`
 
 
-ANSWERED = (
-    "answered",
-    "rewrite",
-)  # the outcomes of a run that has a figure; any other finished outcome censors the cell (#878)
+ANSWERED = core.ANSWERED
 
 
 def valid(rows, mode):

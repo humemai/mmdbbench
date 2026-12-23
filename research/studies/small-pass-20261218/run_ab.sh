@@ -100,6 +100,10 @@ lane_def() {
     *) echo "no lane '$1'" >&2; return 2 ;;
     esac
 }
+# the timed pass runs only the queues `mixed-balance` passed: it wrote their hashes, and `mixed-plan` after it changes them
+balance_passed() {
+    sha256sum --quiet -c "$WORK_ROOT/queue/balance.passed" > /dev/null 2>&1 || { echo "mixed-balance did not pass these queues: run mixed-plan and mixed-balance first"; return 1; }
+}
 lane_specs() { # LANE_ARGS: --lane <spec> for every lane of the pass
     LANE_ARGS=()
     local l
@@ -323,18 +327,23 @@ run() {
         [ -e "$VEC_DIR/schedule.json" ] || { echo "no vector schedule: run OUT=vector-plan first"; return 4; }
         case "$OUT" in
         mixed-calibrate) for l in $LANES; do [ "$l" = vector ] || lane_plan "$l" || return $?; done
-            "${MX[@]}" calibrate "${P[@]}" "${LANE_ARGS[@]}" || return $? # every cell, the 8-client ones too: one calibration run per cell
+            # one calibration run per cell, on the workers it is timed on: the one-client cells first, then the 8-client cells on their bigger workers
+            "${MX[@]}" calibrate "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?
+            "${MX[@]}" calibrate "${C[@]}" "${LANE_ARGS[@]}" || return $?
             # plan again: each schedule now holds the walls the calibration measured, not the placeholder of the first plan; the queue order and the estimate read them
             for l in $LANES; do [ "$l" = vector ] || lane_plan "$l" || return $?; done ;;
         mixed-plan) "${MX[@]}" plan "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?; cp "$WORK_ROOT/queue/queue_mixed.json" "$WORK_ROOT/queue/queue_mixed.balanced.json"
             "${MX[@]}" plan "${C[@]}" "${LANE_ARGS[@]}" || return $?; cp "$WORK_ROOT/queue/queue_mixed_clients.json" "$WORK_ROOT/queue/queue_mixed_clients.balanced.json" ;;
-        mixed-balance) local rc=0; "${MX[@]}" balance --work "$WORK_ROOT/queue" --part one || rc=$?; "${MX[@]}" balance --work "$WORK_ROOT/queue" --part clients || rc=$?; return "$rc" ;; # both parts are printed
+        mixed-balance) local rc=0 Q="$WORK_ROOT/queue"; rm -f "$Q/balance.passed"; "${MX[@]}" balance --work "$WORK_ROOT/queue" --part one || rc=$?; "${MX[@]}" balance --work "$WORK_ROOT/queue" --part clients || rc=$?; [ "$rc" = 0 ] || return "$rc" # both parts are printed
+            sha256sum "$Q/queue_mixed.balanced.json" "$Q/queue_mixed_clients.balanced.json" > "$Q/balance.passed" || return 1 ;; # the queues that may run
         mixed-par)
+            balance_passed || return 4
             [ -e "$WORK_ROOT/queue/queue_mixed.balanced.json" ] || { echo "no checked queue: run mixed-calibrate, mixed-plan and mixed-balance first"; return 4; }
             "${MX[@]}" plan "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?
             cmp -s "$WORK_ROOT/queue/queue_mixed.json" "$WORK_ROOT/queue/queue_mixed.balanced.json" || { echo "the queue differs from the one mixed-balance reported on"; return 4; }
             "${MX[@]}" parallel "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?; "${MX[@]}" analyze "${P[@]}" "${LANE_ARGS[@]}" || return $? ;;
         mixed-par-clients)
+            balance_passed || return 4
             [ -e "$WORK_ROOT/queue/queue_mixed_clients.balanced.json" ] || { echo "no checked queue: run mixed-calibrate, mixed-plan and mixed-balance first"; return 4; }
             "${MX[@]}" plan "${C[@]}" "${LANE_ARGS[@]}" || return $?
             cmp -s "$WORK_ROOT/queue/queue_mixed_clients.json" "$WORK_ROOT/queue/queue_mixed_clients.balanced.json" || { echo "the queue differs from the one mixed-balance reported on"; return 4; }

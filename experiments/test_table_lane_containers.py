@@ -99,6 +99,21 @@ def test_kill_removes_what_the_stopped_child_started(monkeypatch):
     assert "abc123abc123" in driver.ENDED
 
 
+def test_two_processes_without_a_run_id_never_share_a_run_label():
+    """Cleanup removes containers and volumes by the run label. With one shared id (`manual`), a test that ran `cleanup_run` on it and a later `sweep_ended` in the same
+    process removed the loaded stores of a smoke that ran at the same time: `Permission denied` (SurrealDB) and `database "works" does not exist` (PostgreSQL)."""
+
+    def label(**env):
+        base = {k: v for k, v in os.environ.items() if k != "TABLELANES_RUN_ID"}
+        code = "import table_engines; print(table_engines.RUN_LABEL)"
+        r = subprocess.run([sys.executable, "-c", code], cwd=TL, env=dict(base, **env), capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        return r.stdout.strip()
+
+    assert label() != label()
+    assert label(TABLELANES_RUN_ID="run-7") == "mmdb.table_lanes.run=run-7"
+
+
 def test_sweep_removes_a_container_created_after_its_run_was_cleaned_up(monkeypatch):
     """The failure of 2026-12-04: the container appeared 9 ms after the filler ended and after `cleanup_run` had listed none."""
     state = {"containers": [], "removed": []}

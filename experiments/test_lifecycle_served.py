@@ -845,6 +845,9 @@ def test_a_served_container_carries_the_driver_run_owner_label_that_cleanup_run_
     )  # the run owner (what the driver sweeps by) and the study label
     seen = []
     monkeypatch.setattr(table_driver, "_docker", lambda *a: seen.append(a) or [])
+    monkeypatch.setattr(
+        table_driver, "ENDED", set()
+    )  # a later `sweep_ended` of this process must not remove what carries the label
     table_driver.cleanup_run(tl.RUN_LABEL.split("=", 1)[1])
     assert any("label=" + tl.RUN_LABEL in a for a in seen)  # the filter of `cleanup_run` is the label of the container
 

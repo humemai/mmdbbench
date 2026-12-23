@@ -249,7 +249,10 @@ def test_overview_size_and_cost_then_collapsed_tables(built):
         "table-olap-size",
     ]
     assert [b["type"] for b in blocks[3:]] == ["details", "details"]
-    assert blocks[4]["body"] == [{"type": "benchmarkTable", "tableId": "table-olap-arcadedb"}]
+    assert blocks[4]["body"] == [
+        {"type": "benchmarkTable", "tableId": "table-olap-arcadedb"},
+        {"type": "benchmarkTable", "tableId": "table-olap-arcadedb-size"},
+    ]
     table, rows = cells_of(payload, "table-olap-overview-embedded")
     assert "PostgreSQL" not in table["columns"] and "SQLite" in table["columns"]
     assert rows["q01, median ms"]["SQLite"] == {"text": "did not finish"}
@@ -293,6 +296,23 @@ def test_size_rows_of_two_data_sets_are_not_ranked_together(built):
     table, _ = cells_of(built[1], "vector-size")
     groups = {e["backend"]: e["scale"] for e in table["entries"]}
     assert groups["Qdrant, sift1m"] == "server sift1m" and len(set(groups.values())) > 2
+
+
+FOUR_VERSIONS = {f"ArcadeDB {v}" for v in ("embedded JVM", "embedded native", "server JVM", "server native")}
+
+
+def test_every_arcadedb_version_has_its_size_and_cost(built):
+    """#793: the main tables show two versions, the ArcadeDB tables show all four, size and cost too."""
+    _, payload = built
+    for table_id in ("table-olap-arcadedb-size", "vector-arcadedb-size"):
+        _, four = cells_of(payload, table_id)
+        assert {r.split(",")[0] for r in four} == FOUR_VERSIONS
+    for table_id in ("table-olap-size", "vector-size"):
+        _, main = cells_of(payload, table_id)
+        assert {r.split(",")[0] for r in main if r.startswith("ArcadeDB")} == {
+            "ArcadeDB embedded native",
+            "ArcadeDB server JVM",
+        }
 
 
 def test_order_ranking_groups_and_the_arcadedb_table(built):
@@ -437,6 +457,8 @@ def test_the_changes_key_of_the_vector_verdict_is_optional_and_shown(built):
     assert rows["PostgreSQL pgvector"]["add p50 ms"] == {"text": "not reached"}
     assert rows["SurrealDB embedded"]["add p50 ms"] == {"text": "not run"}
     assert rows["ArangoDB server"]["add p50 ms"] == {"text": "not reached"}  # no changes entry: the cell's own outcome
+    four = next(t for t in tables if t["id"] == "vector-arcadedb-changes")
+    assert {e["backend"].split(",")[0] for e in four["entries"]} == FOUR_VERSIONS
 
 
 def test_a_99th_percentile_of_fewer_than_1000_operations_is_not_shown(built):
@@ -472,6 +494,9 @@ def test_the_page_of_the_run_passes_the_page_model_check(tmp_path, built, monkey
     for tid in ("text-search-t02-aligned", "text-search-t02-vendor", "text-search-t08-aligned", "text-search-arcadedb"):
         assert "200 of the 3,452 judged questions" in under[tid], tid
     assert "200 of the 3,452" not in text and '"keep_conditions"' not in json.dumps(model)
+    for tid in ("table-olap-size", "table-olap-arcadedb-size", "vector-size", "vector-arcadedb-size"):
+        assert "peak memory (owned)" in under[tid], tid
+    assert "peak memory (owned)" not in text
     assert model["dataset"]["setup"]["hosts"]["test host"]["cpu"] == "a processor"
 
 

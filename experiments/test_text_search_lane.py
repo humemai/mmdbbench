@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import zipfile
 
 import pytest
@@ -2722,3 +2723,60 @@ def test_the_load_id_is_not_counted_as_space_of_the_database():
     import memory_peak
 
     assert data.LOAD_ID_FILE in memory_peak.HARNESS_FILES
+
+
+def test_t02_apart_times_the_top_k_and_the_count_apart_and_names_the_slow_one(study, tmp_path, monkeypatch):
+    """#794: `qualify` puts both under one cap, so a query over it does not say which is slow."""
+    a, _, work, params = study
+    w = str(tmp_path / "work")
+    shutil.copytree(work, w)
+    args = argparse.Namespace(**dict(vars(a), work=w, backend="sqlite", config="aligned", dataset="nq", questions=2))
+    assert text_search_cli.cmd_t02_apart(args) == 0
+    out = os.path.join(w, "t02_apart.sqlite.aligned.nq.json")
+    got = json.load(open(out))
+    qids = [b["qid"] for b in params["datasets"]["nq"]["bindings"]["T02"][:2]]
+    turns = ("first", "second")
+    keys = [f"{part} {q} {turn}" for part in ("top", "count") for q in qids for turn in turns]
+    assert list(got) == keys
+    assert all(r["seconds"] >= 0 and ("matches" in r) == k.startswith("count") for k, r in got.items())
+    assert [k for k, r in got.items() if r["fresh_process"]] == [keys[0]]
+
+    # a query that raises is on file as `error` and the next one runs, the engine is closed and the run folder goes
+    closed = os.path.join(str(tmp_path), "closed")
+    close = te.TextSQLite.close
+
+    def closing(self):
+        open(closed, "w").close()
+        close(self)
+
+    def broken(self, b):
+        raise RuntimeError("HTTP 500")
+
+    monkeypatch.setattr(te.TextSQLite, "close", closing)
+    monkeypatch.setattr(te.TextSQLite, "q_or", broken)
+    assert text_search_cli.cmd_t02_apart(args) == 0
+    got = json.load(open(out))
+    assert list(got) == keys
+    assert all("HTTP 500" in got[k]["error"] for k in keys if k.startswith("top"))
+    assert all(got[k]["matches"] >= 0 for k in keys if k.startswith("count"))
+    assert os.path.exists(closed) and not os.path.exists(os.path.join(w, "run", "t02-apart-sqlite"))
+    monkeypatch.undo()
+
+    monkeypatch.setattr(core, "CAP_S", 1)
+    monkeypatch.setattr(core, "CAP_GRACE_S", 0.5)
+    count = te.TextSQLite.count_hits
+    monkeypatch.setattr(
+        te.TextSQLite, "count_hits", lambda self, b: time.sleep(60) if b["qid"] == qids[0] else count(self, b)
+    )
+    assert text_search_cli.cmd_t02_apart(args) == 0
+    got = json.load(open(out))
+    assert all(got[f"count {qids[0]} {turn}"]["outcome"] == "over cap" for turn in turns)
+    assert all(got[k]["seconds"] < 1 for k in keys if k.startswith("top"))
+    assert got[f"count {qids[1]} first"]["fresh_process"]  # the first query after a restart is marked
+    assert not got[f"count {qids[1]} second"]["fresh_process"]
+
+    with pytest.raises(SystemExit, match="at least 1"):
+        text_search_cli.cmd_t02_apart(argparse.Namespace(**{**vars(args), "questions": 0}))
+    monkeypatch.setattr(text_search_cli, "ds_ctx", lambda *x: {"bindings": {}})
+    with pytest.raises(SystemExit, match="no T02 questions"):
+        text_search_cli.cmd_t02_apart(args)

@@ -600,13 +600,14 @@ def kit_tables(lane, verdict, source):
     scale = KITS[lane][2][0]
     for slug, data in per_slug.items():
         overview = overview_tables(slug, source, overview_rows(data["rows_of"], order))
-        size = [
-            size_table(lane, slug, data["workloads"], registered, found, verdict.get("loads", {}), versions, source)
-        ]
+        figures = (lane, slug, data["workloads"], registered, found, verdict.get("loads", {}), versions, source)
+        size = [size_table(*figures)]
+        four = (f"{slug}-arcadedb-size", f"{_title(slug)}: ArcadeDB, all versions, size and cost")
         arcade = [
             table_of(
                 f"{slug}-arcadedb", f"{_title(slug)}: ArcadeDB, all versions", scale, source, data["arcade"], columns
-            )
+            ),
+            size_table(*figures, keep=is_arcadedb, table=four),
         ]
         stored_as(lane, [*overview, *size, *data["details"], *arcade])
         out[slug] = (
@@ -616,14 +617,14 @@ def kit_tables(lane, verdict, source):
     return out, []
 
 
-def size_table(lane, slug, workloads, registered, found, loads, versions, source):
+def size_table(lane, slug, workloads, registered, found, loads, versions, source, keep=in_main_table, table=None):
     """ "Size and cost" of a lane: memory and CPU from each database's cell of one named workload, load time and disk from its load."""
     wanted = SOURCE_WORKLOAD.get(slug, workloads[0])
     wanted = wanted if wanted in workloads else workloads[0]
     load_cell = LOAD_CELL.get(lane)
     rows = []
     for name, label, deployment in engines_of(lane):
-        if not in_main_table(label):
+        if not keep(label):
             continue
         mine = {
             c["workload"]: (cid, c)
@@ -666,9 +667,8 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
         f"{_title(slug)}: peak memory (owned) and CPU seconds (timed parts) are each database's {workload_label(lane, wanted)} cell; "
         f"{how}; disk is what that database's load left."
     )
-    return table_of(
-        f"{slug}-size", f"{_title(slug)}: size and cost", "medians", source, rows, SIZE_COLUMNS, [note], runs=False
-    )
+    table_id, title = table or (f"{slug}-size", f"{_title(slug)}: size and cost")
+    return table_of(table_id, title, "medians", source, rows, SIZE_COLUMNS, [note], runs=False)
 
 
 def _title(slug):
@@ -697,6 +697,7 @@ def vector_tables(verdict, versions, source):
         for column in (s.replace("_", " "), f"min {s.replace('_', ' ')}", f"max {s.replace('_', ' ')}")
     ] + [RECALL_CHANGES]
     details, arcade, size, rows_of = [], [], [], []
+    arcade_size, arcade_changes = [], []
     for dataset in datasets:
         main, changed, engines = [], [], {}
         for name, label, deployment in order:
@@ -718,31 +719,39 @@ def vector_tables(verdict, versions, source):
                 e["runs"] = runs_stat(cell)
                 return e, word
 
-            if in_main_table(label):
-                main.append(row(label, deployment))
+            if in_main_table(label) or is_arcadedb(label):
                 load = (
                     median_stat(cell["load_s"]) if not word and "load_s" in cell else {"text": word or "not recorded"}
                 )
                 built = (cell.get("resources") or {}).get("disk_bytes")
                 disk = recorded(built and built["median"], 1048576) or {"text": word or "not recorded"}
-                size.append(
-                    size_entry(
-                        label,
-                        name,
-                        deployment,
-                        versions,
-                        f"{label}, {dataset}",
-                        cell,
-                        word,
-                        load,
-                        disk,
-                        group=f"{deployment} {dataset}",
-                    )
-                )
+                for kept, rows in ((in_main_table(label), size), (is_arcadedb(label), arcade_size)):
+                    if kept:  # `table_of` writes into the metrics of a row, so each table gets its own
+                        rows.append(
+                            size_entry(
+                                label,
+                                name,
+                                deployment,
+                                versions,
+                                f"{label}, {dataset}",
+                                cell,
+                                word,
+                                dict(load),
+                                dict(disk),
+                                group=f"{deployment} {dataset}",
+                            )
+                        )
+            if in_main_table(label):
+                main.append(row(label, deployment))
             if is_arcadedb(label):
                 arcade.append(row(f"{label}, {dataset}", f"{deployment} {dataset}"))
             if changes and in_main_table(label):
                 changed.append(_change_row(cid, changes.get(cid), word, label, name, deployment, versions))
+            if changes and is_arcadedb(label):
+                four = (f"{label}, {dataset}", f"{deployment} {dataset}")
+                arcade_changes.append(
+                    _change_row(cid, changes.get(cid), word, label, name, deployment, versions, *four)
+                )
         rows_of.append((dataset, ["p50_ms", "qps"], engines))
         rows_of.append((f"{dataset}, recall@10", ["recall10"], engines))
         details.append(table_of(f"vector-{dataset}", f"Vector: {dataset}", dataset, source, main, main_columns))
@@ -755,10 +764,17 @@ def vector_tables(verdict, versions, source):
         table_of("vector-size", "Vector: size and cost", "medians", source, size, SIZE_COLUMNS, [note], runs=False)
     ]
     arcades = [table_of("vector-arcadedb", "Vector: ArcadeDB, all versions", "small", source, arcade, main_columns)]
+    title = "Vector: ArcadeDB, all versions, size and cost"
+    arcades.append(
+        table_of("vector-arcadedb-size", title, "medians", source, arcade_size, SIZE_COLUMNS, [note], runs=False)
+    )
+    if changes:
+        title = "Vector: ArcadeDB, all versions, changing top 10"
+        arcades.append(table_of("vector-arcadedb-changes", title, "small", source, arcade_changes, change_columns))
     return ([*overview, *sizes, *details, *arcades], lane_blocks(overview, sizes, details, arcades)), []
 
 
-def _change_row(cid, change, cell_word, label, name, deployment, versions):
+def _change_row(cid, change, cell_word, label, name, deployment, versions, row_label=None, group=None):
     """One row of a changing-top-10 table. A cell with no changes entry shows the outcome word of the cell, or `not run`."""
     stats, word, runs = {}, cell_word or "not run", {"text": "0"}
     if change is not None:
@@ -783,7 +799,7 @@ def _change_row(cid, change, cell_word, label, name, deployment, versions):
                     stats[column] = {"median": change[key], "min": low, "max": high, "n": change["n"]}
                     stats[f"min {column}"], stats[f"max {column}"] = {"median": low}, {"median": high}
         runs = runs_stat({"n": change["n"], "spread_over_limit": change.get("spread_over_limit")})
-    e = entry(label, name, deployment, cid, versions, deployment, stats)
+    e = entry(label, name, deployment, cid, versions, group or deployment, stats, row_label=row_label)
     e["runs"] = runs
     return e, word
 

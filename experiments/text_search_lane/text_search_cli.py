@@ -7,6 +7,8 @@
   prepare      per dataset: the seeded query lists, the expected sets, the load digest, the documents of the write cells and the passage set of the hybrid class (`hybrid_set/`, #887) (writes params.json)
   load         load one engine once into a store by its documented bulk path, in a configuration, and check the count and digest of the loaded state against the oracle's
   qualify      untimed: pick each class's form per engine and configuration and check its answer (writes forms_<engine>.<config>.<dataset>.json)
+  t02-apart    one engine on a loaded store: the T02 top k and the count of all matches of the first questions, each timed apart and each under the cap of one query
+               (writes t02_apart.<engine>.<config>.<dataset>.json; a diagnostic of #794, never a result)
   capabilities untimed: BM25 parameter control, analyzer choice, an engine's own fusion (works or cannot)
   readback     untimed: the engine opened at `bounded` and at `strict` on a loaded store, each setting read back from the running engine (any engine, served ones too)
   durability   untimed: at each class (`bounded`, and `strict` for an engine that has a setting that loosens the commit) the setting read back from the running engine, and the count of
@@ -25,6 +27,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
@@ -402,6 +405,44 @@ def sample_check(sample_scores, all_scores, sample_ids, all_ids):
     for k in ("ndcg_cut_10", "recall_100"):
         out[k] = {"sample": sample_scores[k], "all": all_scores[k], "difference": sample_scores[k] - all_scores[k]}
     return out
+
+
+def cmd_t02_apart(a):
+    """The check of `qualify` puts the T02 top k and the count of all matches under one cap, so a query over it does not say which of the two is slow (#794).
+    This times them apart on the first `--questions` questions: all the top k first, then all the counts. Each has the cap of one query, enforced from outside
+    as in `qualify`, and is written as it ends. The store is the one `load` left; the form is the engine's own `q_or` and `count_hits`."""
+    name = f"{a.backend}.{a.config}.{a.dataset}"
+    out_path = p(a.work, f"t02_apart.{name}.json")
+    binds = ds_ctx(a, read_json(p(a.work, "params.json")), a.dataset)["bindings"]["T02"][: a.questions]
+    jobs = [(part, b) for part in ("top", "count") for b in binds]
+    if os.path.exists(out_path):
+        os.remove(out_path)
+
+    def body():
+        done = read_json(out_path) if os.path.exists(out_path) else {}
+        eng = make_engine(a.backend, a)
+        run_dir = p(a.work, "run", "t02-apart-" + a.backend)
+        eng.open(store_of(a.work, a.dataset, a.backend, a.config), run_dir, True)
+        for part, b in jobs:
+            key = f"{part} {b['qid']}"
+            if key in done:
+                continue
+            core.arm_query(key, part, eng)
+            t0 = time.perf_counter()
+            got = len(eng.q_or(b)["ids"]) if part == "top" else eng.count_hits(b)
+            seconds = time.perf_counter() - t0
+            core.disarm_query()
+            done[key] = {"seconds": seconds, "returned" if part == "top" else "matches": got, "k": b["k"]}
+            core.write_json_atomic(out_path, done)
+        eng.close()
+        shutil.rmtree(run_dir, ignore_errors=True)
+        return 0
+
+    rc = core.qualify_supervised(a.work, "t02-apart-" + name, out_path, body, label=name)
+    for key, rec in read_json(out_path).items() if os.path.exists(out_path) else []:
+        took = f"over the cap of {core.CAP_S} s" if rec.get("outcome") == "over cap" else f"{rec['seconds']:.3f} s"
+        print(f"{name} {key}: {took}" + (f", {rec['matches']:,} matches" if "matches" in rec else ""))
+    return rc
 
 
 def cmd_sample_check(a):
@@ -1020,6 +1061,11 @@ def parser():
     common(s)
     target(s)
     s.set_defaults(f=cmd_sample_check)
+    s = sub.add_parser("t02-apart", help="time the T02 top k and the count of all matches apart, on a loaded store")
+    common(s)
+    target(s)
+    s.add_argument("--questions", type=int, default=5)
+    s.set_defaults(f=cmd_t02_apart)
     s = sub.add_parser("capabilities")
     common(s)
     target(s)

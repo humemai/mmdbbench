@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import zipfile
 
 import pytest
@@ -2722,3 +2723,25 @@ def test_the_load_id_is_not_counted_as_space_of_the_database():
     import memory_peak
 
     assert data.LOAD_ID_FILE in memory_peak.HARNESS_FILES
+
+
+def test_t02_apart_times_the_top_k_and_the_count_apart_and_names_the_slow_one(study, tmp_path, monkeypatch):
+    """#794: `qualify` puts both under one cap, so a query over it does not say which is slow."""
+    a, _, work, params = study
+    w = str(tmp_path / "work")
+    shutil.copytree(work, w)
+    args = argparse.Namespace(**dict(vars(a), work=w, backend="sqlite", config="aligned", dataset="nq", questions=2))
+    assert text_search_cli.cmd_t02_apart(args) == 0
+    out = os.path.join(w, "t02_apart.sqlite.aligned.nq.json")
+    got = json.load(open(out))
+    qids = [b["qid"] for b in params["datasets"]["nq"]["bindings"]["T02"][:2]]
+    assert list(got) == [f"{part} {q}" for part in ("top", "count") for q in qids]
+    assert all(r["seconds"] >= 0 and ("matches" in r) == k.startswith("count") for k, r in got.items())
+
+    monkeypatch.setattr(core, "CAP_S", 1)
+    monkeypatch.setattr(core, "CAP_GRACE_S", 0.5)
+    monkeypatch.setattr(te.TextSQLite, "count_hits", lambda self, b: time.sleep(60))
+    assert text_search_cli.cmd_t02_apart(args) == 0
+    got = json.load(open(out))
+    assert all(got[f"count {q}"]["outcome"] == "over cap" for q in qids)
+    assert all(got[f"top {q}"]["seconds"] < 1 for q in qids)

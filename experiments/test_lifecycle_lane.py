@@ -927,7 +927,9 @@ def test_page_cache_helpers_run_on_a_real_file(tmp_path):
 # ---------------------------------------------------------------- stubs, flags and the durability table of 6.6
 
 
-def test_stub_and_class_unreachable_rows(study, lanes):
+def test_stub_and_class_unreachable_rows(study, lanes, monkeypatch):
+    # a served engine whose image is on the machine would start a real container here and wait minutes for it; these tests use no docker
+    monkeypatch.setattr(le.Neo4jLife, "unavailable_reason", classmethod(lambda cls: "no container in these tests"))
     assert run_cell(study, "lancedb", "growth", "strict")["outcome"] == "class unreachable"
     assert not le.STUBS  # every engine of the roster has a class
     assert run_cell(study, "neo4j", "kill", "strict")["class_flag"] == "stricter"

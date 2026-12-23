@@ -123,7 +123,7 @@ LATENCY = (
     "A 99th percentile needs at least 1,000 operations."
 )
 WHO = (
-    "MMDBBench is run by HumemAI, which also publishes an ArcadeDB Python package. Its author, Taewoon Kim, works on ArcadeDB and "
+    "MMDBBench is run by HumemAI, which also publishes an ArcadeDB Python package. MMDBBench's author, Taewoon Kim, works on ArcadeDB and "
     "maintains HumemDB, and both are on the list for that reason. They are measured by the same rules as every other database: the "
     "same tasks, the same machine, published settings, and a result for every failure. The code and settings are public. A wrong "
     "result is fixed by a new row, not an edit."
@@ -644,7 +644,11 @@ def _change_row(cid, change, cell_word, label, name, deployment, versions):
                 if change.get(key) is not None:
                     column = key.replace("_", " ")
                     kind, percentile, _ = key.split("_")
-                    if percentile == "p99" and change.get(f"{kind}_ops", 0) < key_value_cells.P99_MIN_OPS:
+                    if percentile == "p99" and not change.get(f"{kind}_ops"):
+                        raise PayloadError(
+                            f"vector changes: {cid} has a {kind} p99 and no count of its operations; run the verdict again"
+                        )
+                    if percentile == "p99" and change[f"{kind}_ops"] < key_value_cells.P99_MIN_OPS:
                         for name_of in (column, f"min {column}", f"max {column}"):
                             stats[name_of] = {"text": TOO_FEW_FOR_P99}
                         continue

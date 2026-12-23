@@ -350,6 +350,9 @@ def test_a_99th_percentile_of_fewer_than_1000_operations_is_not_shown(built):
     for column in ("search p99 ms", "min search p99 ms", "max search p99 ms"):
         assert rows["Qdrant"][column] == {"text": "under 1,000 operations"}
     assert rows["Qdrant"]["search p50 ms"]["median"] == 1.0 and rows["Qdrant"]["add p99 ms"]["median"] == 1.0
+    del verdict["changes"]["qdrant/sift1m"]["search_ops"]  # a verdict written before the counts were
+    with pytest.raises(rp.PayloadError, match="no count"):
+        rp.vector_tables(verdict, {}, "v")
 
 
 def test_the_page_of_the_run_passes_the_page_model_check(tmp_path, built, monkeypatch):
@@ -391,5 +394,5 @@ def test_the_page_says_what_a_latency_holds_and_who_runs_it(built, tmp_path, mon
     ):
         assert said in method
     assert "2 µs" not in method
-    assert "Its author, Taewoon Kim, works on ArcadeDB and maintains HumemDB" in sections["who"][0]
+    assert "MMDBBench's author, Taewoon Kim, works on ArcadeDB and maintains HumemDB" in sections["who"][0]
     assert "both are on the list for that reason" in sections["who"][0]

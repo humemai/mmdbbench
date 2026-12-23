@@ -25,7 +25,7 @@ mkdir -p "$TL_WORK"
 qualify_one() {
   local rc n
   for n in {0..22}; do
-    rc=0; cli qualify "${COMMON[@]}" --backend "$1" || rc=$?
+    rc=0; MMDB_STEP_RESTART=$n cli qualify "${COMMON[@]}" --backend "$1" || rc=$?
     [ "$rc" = 3 ] || return "$rc"
     echo "$1: a query passed the cap and is recorded; going on with the next query"
   done

@@ -799,7 +799,7 @@ def parser():
 def main(argv=None):
     setup()
     a = parser().parse_args(argv)
-    return a.f(a)
+    return core.run_step(a, argv)
 
 
 if __name__ == "__main__":

@@ -644,6 +644,7 @@ def parser():
     s.add_argument("--backend", required=True, choices=list(de.ENGINES))
     s.add_argument("--cpus", default="14,15")
     s.add_argument("--commits", type=int, default=300)
+    s.add_argument("--mem-gb", type=int, default=24)  # the limit of the step's scope
     s.set_defaults(f=cmd_durability)
     s = sub.add_parser("run-one")
     common(s)
@@ -701,7 +702,7 @@ def parser():
 def main(argv=None):
     setup()
     a = parser().parse_args(argv)
-    return a.f(a)
+    return core.run_step(a, argv)
 
 
 if __name__ == "__main__":

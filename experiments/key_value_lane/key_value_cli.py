@@ -819,7 +819,7 @@ def main(argv=None):
     if getattr(a, "client_mode", None):
         os.environ[kc.CLIENT_MODE_ENV] = a.client_mode  # the run-one child processes of the drivers inherit it
     kc.client_mode()  # an unknown value stops here, not in the middle of a pass
-    return a.f(a)
+    return core.run_step(a, argv)
 
 
 if __name__ == "__main__":

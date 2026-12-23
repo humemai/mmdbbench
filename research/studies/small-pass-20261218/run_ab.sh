@@ -54,6 +54,13 @@ need_shape() {
     : "${QUEUE_BUDGET_GB:?QUEUE_BUDGET_GB is given by the host}" "${QUEUE_MARGIN_MB:?QUEUE_MARGIN_MB is given by the host}"
 }
 EXP() { echo "$HARNESS/experiments"; }
+# a data label runs its steps under the memory cap of a timed cell, or not at all: asked once, at the start of the label, with the harness's own probe
+need_scope() {
+    uv run --no-project python -I -c 'import sys
+sys.path[:0] = [sys.argv[1], sys.argv[1] + "/table_lanes"]
+import table_core
+sys.exit(0 if table_core.can_scope() else 4)' "$(EXP)" || { echo "refused: no memory-limited scope can be created here, so $OUT would load without a cap"; return 4; }
+}
 # The pinned TSBS generator, for the append file of the time series lane (#908): the loaded data is adopted from the data kit, and its next time steps come from
 # the same generator. Pins (commit, Go) are that kit's config.env; the lane refuses a longer run that does not start with the loaded file. Sets TSBS_GEN_BIN.
 build_tsbs() {
@@ -245,6 +252,7 @@ run() {
         ;;
     table-data | document-data | kv-data | lifecycle-data | ts-data | text-data | graph-data | cross_model-data)
         pinned_harness || return $?
+        need_scope || return $?
         [ "$(free_gb)" -ge 30 ] || { echo "disk: $(free_gb) GB free"; return 4; }
         local l="${OUT%-data}" ph E; E="$(EXP)"
         case "$l" in
@@ -285,6 +293,7 @@ run() {
         ;;
     native-data)
         pinned_harness || return $?
+        need_scope || return $?
         build_envs || return $?
         local l b ph
         for l in table document ts text graph cross_model; do
@@ -307,6 +316,7 @@ run() {
         ;;
     sample-check)
         pinned_harness || return $?
+        need_scope || return $?
         env TX_DATA="$TX_DATA" TX_WORK="$TX_WORK" TX_RUN="$RUN" TX_PROFILE="$PROFILE" TX_MEM_GB="$MEM_GB_TEXT" OUT=sample-check bash "$(EXP)/text_search_lane/run_ab.sh" || return 1
         cp "$TX_WORK"/sample_check_*.json "$R"/ || return 1 # the results page reads this file
         ;;

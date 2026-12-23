@@ -327,8 +327,9 @@ def check_results(config, binds, results, exp):
         e = exp[i] if i < len(exp) else None
         if e is None:
             continue
-        if not aligned and not ids and e["total"] and not data.only_stop_words(b["terms"]):
-            # a vendor configuration may find fewer documents than the aligned one, never none when the aligned total is above 0 (only a query of stop words may be empty)
+        if not aligned and not ids and e.get("alone", e["total"]) and not data.only_stop_words(b["terms"]):
+            # a vendor configuration may find fewer documents than the aligned one, never none when a document holds the terms as words of their own (only a query of stop
+            # words may be empty). A term that is only a part of a longer word (`foo` in `foo_bar`) may be in no term of the engine's own analyzer: `alone` is 0 then
             bad.append(
                 f"{b['op']} {b['terms']}: no id returned, the aligned configuration finds {e['total']} documents"
             )
@@ -374,7 +375,7 @@ def sets_stale(rec, cls, config, ds, store):
 
 def check_sets(eng, cls, config, binds, results, exp):
     """(ok, note, extra). Aligned configuration: the design's rules, exact counts equal to the expected ones (the whole sets are compared by `qualify`) (scores and order are never compared, so any order among equal scores
-    passes). Vendor idiom: the answer must be well formed (distinct ids, at most k) and not empty when the aligned total is above 0 (except a query of stop words only); the agreement of
+    passes). Vendor idiom: the answer must be well formed (distinct ids, at most k) and not empty when the aligned total is above 0 (except a query of stop words only, and terms that are only parts of longer words, see `check_results`); the agreement of
     the counts with the aligned expectation is reported (`count_agreement`), not judged."""
     aligned = config == "aligned"
     bad, agree, n = check_results(config, binds, results, exp), 0, 0

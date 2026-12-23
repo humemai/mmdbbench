@@ -116,12 +116,6 @@ EMBEDDED_REFERENCES = ("sqlite", "sqlite_vec1", "duckdb", "ladybugdb")
 COMPARES = "Run {run} does not compare with run 26.12, because the design changed."
 
 
-STORED_AS = (
-    f"**Built-in type or plain table.** `{model_types.COLUMN}` says whether a database used a type or an index made for the model, or a plain "
-    f"table or collection. The definition and the source of each label are on [a page of their own]({page_build.DOCS}model-types/)."
-)
-
-
 class PayloadError(SystemExit):
     pass
 
@@ -288,6 +282,12 @@ def table_of(table_id, title, dataset, source, rows, column_order, conditions=()
         "withheld_reason": None,
         "instrument": None,
     }
+
+
+STORED_AS = (
+    f"**Built-in type or plain table.** `{model_types.COLUMN}` says whether a database used a type or an index made for the model, or a plain "
+    f"table or collection. The definition and the source of each label are on [a page of their own]({page_build.DOCS}model-types/)."
+)
 
 
 def stored_as(lane, tables):
@@ -638,7 +638,6 @@ def vector_tables(verdict, versions, source):
         table_of("vector-size", "Vector: size and cost", "medians", source, size, SIZE_COLUMNS, [note], runs=False)
     ]
     arcades = [table_of("vector-arcadedb", "Vector: ArcadeDB, all versions", "small", source, arcade, main_columns)]
-    stored_as("vector", [*overview, *sizes, *details, *arcades])
     return ([*overview, *sizes, *details, *arcades], lane_blocks(overview, sizes, details, arcades)), []
 
 
@@ -701,6 +700,7 @@ def build_payload(results, run):
     verdict = read_json(results / rel, absent)
     all_versions["vector"] = vector_versions(results / "vector/run/rows.jsonl", absent)
     by_slug["vector"], lost = vector_tables(verdict, all_versions["vector"], rel)
+    stored_as("vector", by_slug["vector"][0])
     missing += [f"no file {p}" for p in absent] + lost
     if missing:
         raise PayloadError("the pass is not complete; missing:\n  " + "\n  ".join(missing))
@@ -712,13 +712,13 @@ def build_payload(results, run):
         versions.append(f"Engine versions, {lane.replace('_', ' ')} lane: {'; '.join(named) or 'not recorded'}.")
     arcade = sorted({v for by in all_versions.values() for n, vs in by.items() if n.startswith("arcadedb") for v in vs})
     method = list(page_build.METHOD)
+    method.append(STORED_AS)
     method[4] = (
         "**Repeated runs.** A figure is the median over the runs the cell is read from (3, or 5 when the first 3 spread by more than "
         "5 percent, and the row then says so), with the lowest and the highest run in the per-operation tables. In a table, an arrow ↑ "
         "after a column name means higher is better and ↓ means lower is better; the best value of a column among embedded databases, "
         "and among server databases, is bold."
     )
-    method.append(STORED_AS)
     tables = [t for slug in wanted for t in by_slug.get(slug, ([], []))[0]]
     return {
         "source": "the verdict files of the pass",

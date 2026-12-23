@@ -186,6 +186,23 @@ def test_the_load_records_of_a_work_folder(tmp_path):
     assert got["sqlite"] == got["nq/sqlite.aligned"] == {"build_s": 2.5, "index_s": None, "store_bytes": 10}
 
 
+def test_every_row_says_whether_the_database_used_a_built_in_type(built):
+    """#788, "Rules": a column where a row is a database, a first row where a column is one."""
+    _, payload = built
+    for table in payload["tables"]:
+        if "-overview-" in table["id"]:
+            first = table["entries"][0]
+            assert first["backend"] == "stored as", table["id"]
+            assert all(first["metrics"][c]["text"] for c in table["columns"]), table["id"]
+        else:
+            assert table["columns"][0] == "stored as", table["id"]
+            assert all(e["metrics"]["stored as"]["text"] for e in table["entries"]), table["id"]
+    _, rows = cells_of(payload, "table-olap-q02")
+    assert rows["SQLite"]["stored as"] == {"text": "built-in type"}
+    assert rows["ArcadeDB server JVM"]["stored as"] == {"text": "plain table or collection"}
+    assert any("model-types/" in m for m in payload["method"])
+
+
 def test_every_metric_a_lane_records_has_a_label():
     """Walks the lanes' own cell code for the names it puts in a row's `metrics`, and the vector lane's metric constants."""
     names = set()
@@ -362,20 +379,3 @@ def test_the_page_of_the_run_passes_the_page_model_check(tmp_path, built, monkey
 def test_run_2612_builds_to_the_same_bytes(monkeypatch):
     monkeypatch.setattr(page_build, "run_names", lambda: ["26.12"])
     assert page_build.render("26.12") == (HERE / "runs" / "26.12" / "page.json").read_text()
-
-
-def test_every_row_says_whether_the_database_used_a_built_in_type(built):
-    """#788, "Rules": a column where a row is a database, a first row where a column is one."""
-    _, payload = built
-    for table in payload["tables"]:
-        if "-overview-" in table["id"]:
-            first = table["entries"][0]
-            assert first["backend"] == "stored as", table["id"]
-            assert all(first["metrics"][c]["text"] for c in table["columns"]), table["id"]
-        else:
-            assert table["columns"][0] == "stored as", table["id"]
-            assert all(e["metrics"]["stored as"]["text"] for e in table["entries"]), table["id"]
-    _, rows = cells_of(payload, "table-olap-q02")
-    assert rows["SQLite"]["stored as"] == {"text": "built-in type"}
-    assert rows["ArcadeDB server JVM"]["stored as"] == {"text": "plain table or collection"}
-    assert any("model-types/" in m for m in payload["method"])

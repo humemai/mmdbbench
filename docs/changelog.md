@@ -4,7 +4,7 @@ Changes to the protocol, newest first. Engine versions are not listed here; they
 
 ## Next run (design only)
 
-Built-in type or plain table, 2026-12-23 ([#788](https://github.com/humemai/mmdbbench/issues/788)): every row of the page of a new run says in the column `stored as` whether the database used a built-in type for the model or a plain table or collection. The definition and a source for each label are on [Built-in type or plain table](model-types.md). The page of run 26.12 does not change.
+Built-in type or plain table, 2026-12-23 ([#788](https://github.com/humemai/mmdbbench/issues/788)): every row of the page of a new run says in the column `stored as` (in an overview table, in its first row) whether the database used a built-in type for the model or a plain table or collection, and names what it used. The definition and a source for each label are on [Built-in type or plain table](model-types.md). The page of run 26.12 does not change.
 
 Worker cores, 2026-12-23 ([#934](https://github.com/humemai/mmdbbench/issues/934)): the pass works out the cores of its workers from the cores of the job and the CPU topology (one physical core for a one-client cell, three for an 8-client cell), so nobody types core numbers. The sets used are written to the results as before.
 

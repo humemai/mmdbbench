@@ -294,13 +294,17 @@ def stored_as(lane, tables):
     """Put on every row of `tables` of `lane` whether the database used a built-in type for the model or a plain table or collection (#788,
     model_types.py): a column where a row is a database, a first row where a column is one."""
     names = {label: name for name, label, _ in engines_of(lane)}
+
+    def cell(name):  # a table cell of the page prints as written, so without the code marks of the docs page
+        return {"text": model_types.label(lane, name).replace("`", "")}
+
     for table in tables:
         if all(e["backend_key"] for e in table["entries"]):
             table["columns"] = [model_types.COLUMN, *table["columns"]]
             for e in table["entries"]:
-                e["metrics"] = {model_types.COLUMN: {"text": model_types.label(lane, e["backend_key"])}, **e["metrics"]}
+                e["metrics"] = {model_types.COLUMN: cell(e["backend_key"]), **e["metrics"]}
         else:  # an overview: the columns are databases
-            stats = {c: {"text": model_types.label(lane, names[c])} for c in table["columns"]}
+            stats = {c: cell(names[c]) for c in table["columns"]}
             first = entry(model_types.COLUMN, "", "", model_types.COLUMN, {}, "overview", stats)
             first.update({"version_name": None, "is_arcadedb": False, "deployment": table["entries"][0]["deployment"]})
             table["entries"] = [first, *table["entries"]]

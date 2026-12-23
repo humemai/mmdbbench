@@ -198,8 +198,8 @@ def test_every_row_says_whether_the_database_used_a_built_in_type(built):
             assert table["columns"][0] == "stored as", table["id"]
             assert all(e["metrics"]["stored as"]["text"] for e in table["entries"]), table["id"]
     _, rows = cells_of(payload, "table-olap-q02")
-    assert rows["SQLite"]["stored as"] == {"text": "built-in type"}
-    assert rows["ArcadeDB server JVM"]["stored as"] == {"text": "plain table or collection"}
+    assert rows["SQLite"]["stored as"] == {"text": "built-in: SQL tables"}
+    assert rows["ArcadeDB server JVM"]["stored as"] == {"text": "plain: a document type with declared properties"}
     assert any("model-types/" in m for m in payload["method"])
 
 

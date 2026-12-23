@@ -30,13 +30,24 @@ def test_no_label_is_left_over():
 
 
 def test_the_labels_of_a_few_pairs():
-    assert (
-        mt.label("table", "sqlite") == "built-in type"
-        and mt.label("table", "arcadedb_server") == "plain table or collection"
+    assert mt.label("table", "sqlite") == "built-in: SQL tables"
+    assert mt.label("key_value", "arangodb") == "plain: a document collection, keyed by `_key`"
+    assert mt.label("time_series", "arcadedb_server") == "built-in: a `TIMESERIES` type"
+    assert mt.label("cross_model", "arcadedb_embedded_native") == (
+        "record, plain: a vertex type with declared properties; graph, built-in: vertex and edge types; "
+        "vector, built-in: an `LSM_VECTOR` index"
     )
-    assert mt.label("vector", "pgvector") == mt.label("vector", "sqlite_vec1") == "built-in type"
-    assert mt.label("cross_model", "humemdb") == "built-in: record; plain: graph, vector"
-    assert mt.label("cross_model", "arcadedb_embedded_native") == "built-in: record, graph, vector"
+
+
+def test_no_label_is_a_bare_word():
+    for lane, engines in sp.ROSTER.items():
+        for engine, _ in engines:
+            assert all(what and f": {what}" in mt.label(lane, engine) for _, _, what, _ in mt.facts(lane, engine))
+
+
+def test_the_cross_model_record_follows_the_table_model():
+    for database in ("arcadedb", "arangodb", "surrealdb"):
+        assert mt.facts("cross_model", database)[0][1] is mt.facts("lifecycle", database)[0][1] is False
 
 
 def test_the_docs_page_is_what_the_labels_say():

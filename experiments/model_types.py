@@ -119,7 +119,11 @@ FACTS = {
         "a hypertable",
         "https://www.tigerdata.com/docs/learn/hypertables/understand-hypertables",
     ),
-    ("redis", "key-value"): (True, "a hash per key", "https://redis.io/docs/latest/develop/data-types/hashes/"),
+    ("redis", "key-value"): (
+        True,
+        "a hash per key, and one sorted set of the keys for range reads",
+        "https://redis.io/docs/latest/develop/data-types/hashes/",
+    ),
 }
 
 # lane of the roster -> the model its rows are about. The lifecycle lane has no model of its own: it holds flat records with fixed columns, so it is read as the table model.
@@ -135,11 +139,17 @@ LANE_MODEL = {
 }
 
 # The cross-model lane uses three models at once, so its label names them one by one: (record, graph, vector), each as (database, model) of FACTS or as its own fact.
+# The record is a flat row with fixed columns, so it is read as the table model, as in the lifecycle lane.
 _JOIN = (False, "a join on a plain edge table")
 CROSS_MODEL = {
-    "arcadedb": (("arcadedb", "document"), ("arcadedb", "graph"), ("arcadedb", "vector")),
-    "arangodb": (("arangodb", "document"), ("arangodb", "graph"), ("arangodb", "vector")),
-    "surrealdb": (("surrealdb", "document"), ("surrealdb", "graph"), ("surrealdb", "vector")),
+    # ArcadeDB keeps the record on a vertex type, not on the document type of the table lane (`CREATE VERTEX TYPE Paper`)
+    "arcadedb": (
+        (False, "a vertex type with declared properties", _ARCADE + "concepts/graphs"),
+        ("arcadedb", "graph"),
+        ("arcadedb", "vector"),
+    ),
+    "arangodb": (("arangodb", "table"), ("arangodb", "graph"), ("arangodb", "vector")),
+    "surrealdb": (("surrealdb", "table"), ("surrealdb", "graph"), ("surrealdb", "vector")),
     "humemdb": (
         ("humemdb", "table"),
         (*_JOIN, _HUMEM + "graph"),
@@ -173,31 +183,29 @@ def facts(lane, engine):
 
 
 def label(lane, engine):
-    """The words a row shows."""
-    found = facts(lane, engine)
-    if lane != "cross_model":
-        return BUILT_IN if found[0][1] else PLAIN
-    by = {built: [part for part, b, _, _ in found if b is built] for built in (True, False)}
-    return "; ".join(
-        f"{word}: {', '.join(by[built])}" for built, word in ((True, "built-in"), (False, "plain")) if by[built]
-    )
+    """The words a row shows: `built-in` or `plain`, then what the adapter creates, so that neither word stands alone."""
+    words = []
+    for part, built, what, _ in facts(lane, engine):
+        word = "built-in" if built else "plain"
+        words.append(f"{part}, {word}: {what}" if part else f"{word}: {what}")
+    return "; ".join(words)
 
 
 HEAD = f"""# Built-in type or plain table
 
 <!-- written by experiments/model_types.py; do not edit by hand -->
 
-Every row of a results page of the next run says, in the column `{COLUMN}`, whether the database used a built-in type for the model or a plain table or collection ([the rule](https://github.com/humemai/mmdbbench/issues/788)).
+Every row of a results page of the next run says, in the column `{COLUMN}`, whether the database used a built-in type for the model or a plain table or collection ([the rule](https://github.com/humemai/mmdbbench/issues/788)). In an overview table, whose columns are the databases, it is the first row, `{COLUMN}`. Each cell starts with `built-in:` or `plain:` and then names what the adapter creates.
 
 - **{BUILT_IN}**: the database documents a type, a collection, a table, or an index that is made for the model of the test, and the test's data and queries go through it.
 - **{PLAIN}**: the data of the model sits in the database's general tables, collections, or documents, with general indexes. A general store that is also used for other models counts as plain, even where the vendor lists the model among its uses.
 
-For the table model the built-in type is a relational table, so a document type or collection that holds rows counts as plain. The lifecycle lane has no model of its own: its records are flat rows, so it is read as the table model. The cross-model lane uses three models at once, so its label names the built-in and the plain parts.
+For the table model the built-in type is a relational table, so a document type or collection that holds rows counts as plain. The lifecycle lane has no model of its own: its records are flat rows, so it is read as the table model. The cross-model lane uses three models at once, so its label names the three parts one by one; its record is a flat row too, so it is read as the table model.
 
 The label says how the data is stored. It says nothing about speed, and a plain table is not a defect.
 
-| Lane | Database | {COLUMN} | What the adapter creates | Source |
-|---|---|---|---|---|
+| Lane | Database | {COLUMN} | Source |
+|---|---|---|---|
 """
 
 
@@ -211,10 +219,9 @@ def render():
         for versions in seen.values():
             engine = versions[0][0]
             found = facts(lane, engine)
-            what = "; ".join(f"{part + ': ' if part else ''}{text}" for part, _, text, _ in found)
             links = " ".join(f"[{part or 'docs'}]({url})" for part, _, _, url in found)
             names = ", ".join(name for _, name in versions)
-            lines.append(f"| {lane.replace('_', ' ')} | {names} | {label(lane, engine)} | {what} | {links} |")
+            lines.append(f"| {lane.replace('_', ' ')} | {names} | {label(lane, engine)} | {links} |")
     return HEAD + "\n".join(lines) + "\n"
 
 

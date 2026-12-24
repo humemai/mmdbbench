@@ -1,4 +1,4 @@
-"""HumemDB in the table lanes (humemai/mmdbbench#328, review issue #521): the library's SQL on its SQLite file, through `humemdb.connect`.
+"""HumemDB in the table lanes (humemai/mmdbbench#328): the library's SQL on its SQLite file, through `humemdb.connect`.
 
 The statements are the SQLite class's, word for word (HumemDB runs SQLite SQL), so the 22 queries, the rewrite rules and the OLTP statements are the SQLite class's and the cells are
 compared on the same answers. What differs is the client and the class: `humemdb.connect(path, durability=...)` sets WAL with `synchronous=NORMAL` for `relaxed` (the class

@@ -269,7 +269,7 @@ def test_overview_size_and_cost_then_collapsed_tables(built):
     assert rows["HumemDB embedded"]["load s"]["median"] == 9.0
     _, rows = cells_of(payload, "vector-size")
     assert rows["Qdrant, sift1m"]["load s"]["median"] == 30.0
-    assert rows["Qdrant, sift1m"]["disk MiB"] == {"median": 5.0, "best": True}
+    assert rows["Qdrant, sift1m"]["disk MiB"] == {"median": 5.0, "min": 5.0, "max": 5.0, "n": 3, "best": True}
     assert rows["Qdrant, sift1m"]["CPU s"]["median"] == 3.0
 
 

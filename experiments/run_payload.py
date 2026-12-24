@@ -334,7 +334,7 @@ def table_of(table_id, title, dataset, source, rows, column_order, conditions=()
     for column, direction in directions.items():
         if column in up:  # a quality score between 0 and 1: the ratio rule would mark nearly every database
             continue
-        # a row whose outcome is a word is not ranked, also where it keeps a figure (the recall of `not reached`)
+        # a row passed with a word is not ranked, also where it keeps a figure; a size table passes none, so its load and disk figures are ranked
         cells = [(e["scale"], {"text": word} if word else e["metrics"][column]) for e, word in rows]
         for i in best_cells(cells, direction):
             e = rows[i][0]
@@ -768,7 +768,11 @@ def vector_tables(verdict, versions, source):
                     median_stat(cell["load_s"]) if not word and "load_s" in cell else {"text": word or "not recorded"}
                 )
                 built = (cell.get("resources") or {}).get("disk_bytes")
-                disk = recorded(built and built["median"], 1048576) or {"text": word or "not recorded"}
+                disk = (  # MiB, with the lowest and highest run: rule B1 needs the range
+                    {k: v if k == "n" else v / 1048576 for k, v in median_stat(built).items()}
+                    if built
+                    else {"text": word or "not recorded"}
+                )
                 for kept, rows in ((in_main_table(label), size), (is_arcadedb(label), arcade_size)):
                     if kept:  # `table_of` writes into the metrics of a row, so each table gets its own
                         rows.append(

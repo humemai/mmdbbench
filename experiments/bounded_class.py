@@ -278,20 +278,24 @@ FLAG_TEXT = {
 # several lanes read back their whole `settings()`, with memory, threads and versions in it: a key is about durability when its name holds one of these.
 # `test_every_registered_class_setting_is_shown` holds the `CLASS_SETTINGS` of every engine to it
 DURABILITY_KEY = re.compile(
-    r"sync|wal|journal|flush|checkpoint|translog|append|write_concern|tx_log|commit\.mode|upsert_wait", re.I
+    r"sync|wal|journal|flush|checkpoint|translog|append|write_concern|tx_log|commit\.mode|upsert_wait|member_settings",
+    re.I,
 )
 
 
-def _as_text(value):
+def _as_text(value, every=False):
+    """The durability keys of a read-back as text; below a durability key, `every` entry (ArangoDB in the graph lane: `waitForSync` per collection)."""
     if not isinstance(value, dict):
         return str(value)
     parts = []
     for k, v in value.items():
+        shown = every or DURABILITY_KEY.search(k)
+        if k.endswith(("_asked", "_legend")):  # the first is not read back, the second explains another key
+            continue
         if isinstance(v, dict):
-            if inner := _as_text(v):
+            if inner := _as_text(v, every=shown):
                 parts.append(f"{k}=({inner})")
-        # `*_asked` is not read back, `*_legend` explains another key
-        elif DURABILITY_KEY.search(k) and not k.endswith(("_asked", "_legend")):
+        elif shown:
             parts.append(f"{k}={v}")
     return ", ".join(parts)
 

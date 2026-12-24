@@ -814,7 +814,7 @@ def cmd_verdict(a):
     record_of = queue_run.record_index(
         qlog
     )  # the logged records have the cell of every run, top-up jobs (`t1-000`) included
-    valid, attempts, invalid = {}, {}, {}
+    valid, attempts, invalid, refused = {}, {}, {}, {}
     for r in sorted(
         (r for r in rows if record_of(r)), key=lambda r: record_of(r).get("end") or record_of(r).get("start") or 0.0
     ):  # the order the runs finished: the order the queue read their figures in (#731)
@@ -828,7 +828,9 @@ def cmd_verdict(a):
         attempts[cid] = attempts.get(cid, 0) + 1
         if ok:
             valid.setdefault(cid, []).append(dict(r, _end=rec.get("end") or rec.get("start") or 0.0))
-        elif not why.startswith(("foreign", sq.THROTTLE_PREFIX, "wrong cpus")):
+        else:
+            refused.setdefault(cid, []).append(r)  # no figure, but it says which durability setting ran
+        if not ok and not why.startswith(("foreign", sq.THROTTLE_PREFIX, "wrong cpus")):
             invalid.setdefault(cid, []).append(why)  # invalid for the cell's own reason (an error), not the host's
     # a run that ended with no row of its own and counts as finished (the run cap, out of memory at the full cap) is a censored run of its cell (#878)
     for rec in qlog:
@@ -884,7 +886,7 @@ def cmd_verdict(a):
             }
         )
         fig["spread_over_limit"] = verdict.spread_flag([verdict.run_figure(r) for r in rs], rule_holder)
-        durability = engines.bc.durability_of(rs)
+        durability = engines.bc.durability_of([*rs, *refused.get(cid, [])])
         if durability:
             fig["durability"] = durability
         if fig.get("n"):

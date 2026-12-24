@@ -241,8 +241,8 @@ def test_a_verdict_carries_what_its_rows_say_about_durability():
         "setting"
     ] == ("appendfsync=always")
     # memory, threads and build identity are on the same read-back and are not the setting
-    back = {"txWalFlush": 0, "heap": "4g", "arcadedb_form": "server", "wal": {"sync": "1s", "threads": 2}}
-    assert bc.durability_of([{"durability_readback": back}])["setting"] == "txWalFlush=0, wal=(sync=1s)"
+    back = {"txWalFlush": 0, "heap": "4g", "arcadedb_form": "server", "store": {"sync": "1s", "threads": 2}}
+    assert bc.durability_of([{"durability_readback": back}])["setting"] == "txWalFlush=0, store=(sync=1s)"
     neo4j = {"durability_readback": {"heap": "4g", "pagecache": "2g"}, "durability_flag": "stricter"}
     assert bc.durability_of([neo4j])["setting"] == "no setting to read back"
     postgres = {
@@ -254,7 +254,11 @@ def test_a_verdict_carries_what_its_rows_say_about_durability():
     surreal = {"sync": "1s", "core": "4.0.0", "read_back_from": "the `sync` option of the store path"}  # the graph lane
     assert bc.durability_of([{"durability_readback": surreal}])["setting"] == "sync=1s"
     stack = {"sqlite_synchronous": "NORMAL", "members": "x", "member_settings": {"vectors": "no setting changed"}}
-    assert bc.durability_of([{"durability_readback": stack}])["setting"] == "sqlite_synchronous=NORMAL"
+    assert bc.durability_of([{"durability_readback": stack}])["setting"] == (
+        "sqlite_synchronous=NORMAL, member_settings=(vectors=no setting changed)"
+    )
+    arango = {"waitForSync": {"person": False, "knows": False}, "OMP_NUM_THREADS": "2"}  # the graph lane
+    assert bc.durability_of([{"durability_readback": arango}])["setting"] == "waitForSync=(person=False, knows=False)"
     rows = [tl._row("q01", "parallel", 1.0, t1=1.0, **kit)]
     cell = next(iter(analyze.verdicts(rows, None, {"needed_spread": 5})["cells"].values()))
     assert cell["durability"]["flag"] == "stricter than the class"

@@ -286,6 +286,7 @@ def test_the_verdict_command_adds_the_entry_and_leaves_the_cell_as_it_was(tmp_pa
     cell_row.update({"p50_ms": 2.0, "qps": 500.0, "ingest_s": 1.0, "index_s": 1.0, "cpus_ok": True, "error": None})
     rows = [{**cell_row, "job": f"q{i}", "rep": i} for i in range(1, 4)]
     rows[2].update(error="boom", outcome="error")  # its cell run is not valid: its changes row does not count
+    rows[2]["durability_readback"] = {"synchronous_commit": "off"}  # an invalid run still says which setting ran
     log = [{"job": f"q{i}", "cell": cid, "foreign_busy_cores": 0.0, "end": i} for i in range(1, 4)]
     (tmp_path / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     (tmp_path / "queue.jsonl").write_text("".join(json.dumps(r) + "\n" for r in log))
@@ -297,6 +298,7 @@ def test_the_verdict_command_adds_the_entry_and_leaves_the_cell_as_it_was(tmp_pa
     assert cli.main(["verdict", "--out-dir", str(tmp_path)]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["cells"] == before["cells"] and before["changes"] == {}
+    assert out["cells"][cid]["durability"]["setting"] == "synchronous_commit=off"
     assert out["changes"][cid]["n"] == 2 and out["changes"][cid]["replace_p50_ms"] == 2.0
 
 

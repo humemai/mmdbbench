@@ -8,7 +8,7 @@ the ratio is a lower bound. Every number is computed here from the file; nothing
 
     uv run --no-project python tools/graph_gap_list.py [--csv results/runs_paper.csv] [--columnar ladybug_graph] [--markdown]
 
-The table is for the thread of #272 only: it is the input of the per-engine gap list.
+The table is published with the figures of a run (#272): it is the input of the per-engine gap list.
 """
 
 import argparse

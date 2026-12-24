@@ -173,7 +173,7 @@ ROWS = {
     },
     "lancedb": {
         "label": "LanceDB",
-        "bounded": "none: class unreachable, to be confirmed with its maintainers",
+        "bounded": "none: class unreachable, unconfirmed",
         "window": "not verified (no sync at commit was counted; no documented background flush)",
         "fits_1s": "not verified",
         "flag": "class unreachable",

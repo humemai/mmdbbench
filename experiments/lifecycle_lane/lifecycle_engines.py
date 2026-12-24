@@ -253,7 +253,7 @@ BOUNDED = [
         "lancedb",
         (
             "LanceDB",
-            "none: class unreachable, to be confirmed with its maintainers",
+            "none: class unreachable, unconfirmed",
             "not verified (no sync at commit was counted; no documented background flush)",
             "not verified",
             "class unreachable",
@@ -455,7 +455,7 @@ DURABILITY = [
         "lancedb",
         "no sync at commit, not configurable",
         "cannot reach strict",
-        "`class unreachable`, unconfirmed: one count (no sync in 1,000 appends) and no documented setting; to be confirmed with its maintainers before a page states it. Read-back: `lancedb.__version__ (no durability setting is readable)`. Audit: 0.000 per commit (the vendor default is the same).",
+        "`class unreachable`, unconfirmed: one count (no sync in 1,000 appends) and no documented setting. Read-back: `lancedb.__version__ (no durability setting is readable)`. Audit: 0.000 per commit (the vendor default is the same).",
         {"unreachable": True},
     ),
     (

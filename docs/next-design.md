@@ -873,7 +873,7 @@ The `bounded` setting of each engine, as the repository's harness sets it explic
 | QuestDB | `cairo.commit.mode=nosync` (the vendor default; `async` is not counted) | 0.000 (`nosync`) | `SELECT * FROM (SHOW PARAMETERS) WHERE property_path LIKE 'cairo.commit%'` |
 | Redis | `appendonly yes`, `appendfsync everysec` | 0.001 (`aof_everysec`) | `CONFIG GET appendonly appendfsync`; `INFO persistence` |
 | Chroma | none: no relaxed setting exposed | not applicable | none |
-| LanceDB | none: class unreachable, to be confirmed with its maintainers | not applicable | none |
+| LanceDB | none: class unreachable, unconfirmed | not applicable | none |
 | Qdrant | none: no relaxed setting found | not applicable | `GET /collections/c` |
 
 | Engine | Loss window | Fits 1 s | At a kill of the database process | Flag | Source |
@@ -935,10 +935,10 @@ The `strict` setting of each engine is used by the `strict` check cells, and by 
 | QuestDB | `cairo.commit.mode=sync` | about 21 `msync` per commit on a WAL table, still strict; the vendor documentation was unreachable in the audit, so this rests on the read-back and the count. Read-back: `SELECT * FROM (SHOW PARAMETERS) WHERE property_path LIKE 'cairo.commit%'`. Audit: 21.164 per commit. |
 | Redis | AOF `appendfsync always` | Read-back: `CONFIG GET appendonly appendfsync save; INFO persistence`. Audit: 1.000 per commit. |
 | Chroma | fsync at commit, not configurable | strict by construction (8 syncs per commit); no setting exposed, so this rests on the count. Read-back: `chromadb.__version__; PRAGMA journal_mode on chroma.sqlite3 (a second connection)`. Audit: 8.008 per commit. |
-| LanceDB | cannot reach strict | `class unreachable`, unconfirmed: one count (no sync in 1,000 appends) and no documented setting; to be confirmed with its maintainers before a page states it. Read-back: `lancedb.__version__ (no durability setting is readable)`. Audit: 0.000 per commit. |
+| LanceDB | cannot reach strict | `class unreachable`, unconfirmed: one count (no sync in 1,000 appends) and no documented setting. Read-back: `lancedb.__version__ (no durability setting is readable)`. Audit: 0.000 per commit. |
 | Qdrant | WAL appended at every acknowledged upsert (`wait=true`) | strict by construction; no relaxed setting found: `wal_config` holds a capacity and a number of segments, `flush_interval_sec` is the interval at which the segments are flushed to disk (the log is what a restart replays), and neither changes the sync at the acknowledgement, so this rests on the count; the lifecycle harness sets `wal_capacity_mb=32`, `wal_segments_ahead=0` and `flush_interval_sec=5` explicitly and reads them back. Read-back: `GET /collections/c (config.wal_config, config.optimizer_config.flush_interval_sec)`. Audit: 1.081 per commit. |
 
-Where a cell rests only on a count and no documented or readable setting, the note says so: DuckDB, LadybugDB, Neo4j and Chroma (strict by construction), Qdrant (strict by count, no setting found) and LanceDB. LanceDB stays marked `class unreachable` on that one count (no sync call in 1,000 appends and no setting found); this is unconfirmed, and it is to be confirmed with its maintainers before any page states it. CrateDB, Elasticsearch and QuestDB make several sync calls per commit (4, about 3 and about 21) and stay strict: the class says the commit is synced, not that it is synced once.
+Where a cell rests only on a count and no documented or readable setting, the note says so: DuckDB, LadybugDB, Neo4j and Chroma (strict by construction), Qdrant (strict by count, no setting found) and LanceDB. LanceDB stays marked `class unreachable` on that one count (no sync call in 1,000 appends and no setting found); this is unconfirmed. CrateDB, Elasticsearch and QuestDB make several sync calls per commit (4, about 3 and about 21) and stay strict: the class says the commit is synced, not that it is synced once.
 
 ## 7. What waits for the new host of February 2027
 

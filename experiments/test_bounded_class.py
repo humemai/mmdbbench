@@ -72,10 +72,7 @@ def test_the_settings_of_the_engines_of_the_three_kits_are_the_designs():
         "index.translog.durability=async" in r["elasticsearch"]["bounded"]
         and "index.translog.sync_interval=1s" in r["elasticsearch"]["bounded"]
     )
-    assert (
-        r["lancedb"]["flag"] == "class unreachable"
-        and "to be confirmed with its maintainers" in r["lancedb"]["bounded"]
-    )
+    assert r["lancedb"]["flag"] == "class unreachable" and "unconfirmed" in r["lancedb"]["bounded"]
     for k in ("duckdb", "ladybugdb", "neo4j", "chroma", "qdrant"):
         assert r[k]["flag"] == "stricter than the class" and bc.flag_of(k) == "stricter" and not bc.has_check_cell(k), k
     assert bc.flag_of("lancedb") == "class unreachable" and not bc.has_check_cell("lancedb")

@@ -538,7 +538,7 @@ BOUNDED = [
     (
         "LanceDB",
         None,
-        "none: class unreachable, to be confirmed with its maintainers",
+        "none: class unreachable, unconfirmed",
         "none",
         "not verified (no sync at commit was counted; no documented background flush)",
         "not verified",

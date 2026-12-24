@@ -110,7 +110,7 @@ Durability of each engine of the vector roster that has a row in design 6.6, in 
 | Chroma | none: no relaxed setting exposed | none: syncs at every commit | not applicable | none: one cell only | stricter than the class |
 | DuckDB | none: no relaxed setting | none: syncs at every commit | not applicable | none: one cell only | stricter than the class |
 | LadybugDB | none: no relaxed setting found | none: syncs at every commit | not applicable | none: one cell only | stricter than the class |
-| LanceDB | none: class unreachable, to be confirmed with its maintainers | not verified (no sync at commit was counted; no documented background flush) | not verified | none: one cell only | class unreachable |
+| LanceDB | none: class unreachable, unconfirmed | not verified (no sync at commit was counted; no documented background flush) | not verified | none: one cell only | class unreachable |
 | MongoDB | write concern `{w: 1, j: false}`, `storage.journal.commitIntervalMs` 100 | 100 ms (journal synced every `commitIntervalMs`, also at 128 kB of buffered records and at a new journal file) | yes | `w=1, j=true` | none |
 | PostgreSQL (all variants) | `synchronous_commit=off`, `fsync=on` | 600 ms (3 x `wal_writer_delay` of 200 ms, read back) | yes | `synchronous_commit=on` | none |
 | Qdrant | none: no relaxed setting found | none: about one sync per upsert | not applicable | none: one cell only | stricter than the class |

@@ -2,11 +2,11 @@
 
 Changes to the protocol and corrected results, newest first. Engine versions are not listed here; they are on every result row.
 
-## 26.12.1 (the rules of the next run)
+## 26.12.1 (not released yet)
 
-The release holds the code, the setup of every database, and the rules of run 26.12.1. It was made before the first timed run and has no results; they come in a later release.
+The release will hold the code, the setup of every database, the rules, and the results of run 26.12.1. The rules and the setup were public in this repository before the first timed run.
 
-Setup and fixes, 2026-12-24 ([#794](https://github.com/humemai/mmdbbench/issues/794)): the author sets up every database from its public documentation and, where that says nothing, from public answers of its developers or from its source code, and publishes the whole setup. The review issue per database, the fix window of 30 days, the round with the maintainers before publication, and the step that showed the code of the composed stacks to a maintainer of each product are dropped. A failing cell is published as it stands, and a fix in a database counts only as a new release. An error in a setup is corrected and rerun on the same release for any database, and this page keeps the earlier result and the reason. The rules are released before the first timed row, without waiting for an outside review.
+Setup and fixes, 2026-12-24 ([#794](https://github.com/humemai/mmdbbench/issues/794)): the author sets up every database from its public documentation and, where that says nothing, from public answers of its developers or from its source code, and publishes the whole setup. The review issue per database, the fix window of 30 days, the round with the maintainers before publication, and the step that showed the code of the composed stacks to a maintainer of each product are dropped. A failing cell is published as it stands, and a fix in a database counts only as a new release. An error in a setup is corrected and rerun on the same release for any database, and this page keeps the earlier result and the reason. The rules are public before the first timed row, without waiting for an outside review.
 
 No core pinning inside a pass, 2026-12-24 ([#975](https://github.com/humemai/mmdbbench/issues/975)): every cell of the pass is placed on all usable cores of one kind and gets its share as a CPU quota with a 10 ms period, instead of cores of its own. Rows record how long the quota held a cell back (`cpu_nr_periods`, `cpu_nr_throttled`, `cpu_throttled_ms`). The client processes of a served cell and its server containers have a quota each, see [the decision](decisions.md). The 8-client part runs one cell at a time on 12 cpus, so that its clients and its server fill them together. Every ArangoDB container of the pass also gets `OMP_NUM_THREADS` equal to the share, and the key-value and lifecycle starts now pass the thread pool flags. No timed row existed.
 

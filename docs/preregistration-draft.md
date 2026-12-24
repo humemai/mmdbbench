@@ -367,7 +367,7 @@ Decisions 1 and 6 were made on 2026-11-30, and each row decided later says so wi
 | 7 | the filtered and OOD tracks, which have no small size | large size only, not a subset of our own |
 | 8 | K bindings per query | 30 everywhere a suite does not fix it |
 | 9 | the caps C1 and the fallback budget of C2 | as drafted |
-| 10 | when to freeze | **decided 2026-12-24:** before the first timed row of the pass, without waiting for an outside review, as a tagged release with a DOI |
+| 10 | when to freeze | **decided 2026-12-24:** before the first timed row of the pass, without waiting for an outside review, as a commit on `main` that the runs name; the release with a DOI follows with the results |
 | 11 | how `not reached` and a recall between 0.93 and 0.95 are counted (C4 against rule 5) | `not reached` counts as `over cap`: not answered, never bold; the measured recall is printed beside every vector latency |
 | 12 | the client of each served engine (D4; shortfall 5 of the method) | the vendor's documented client for every served engine as the headline, and the same client for the null operation; ArcadeDB's minimal HTTP client of 2026 (PROTOCOL.md section 7) only as context |
 | 13 | the ranked arm where an engine has more than one arm in one class (D3: ArcadeDB's native and JVM builds) | the build of the vendor's default install for that form: in-process the `arcadedb` wheel, the native build ("the default install" in PAGE-SPEC.md); served the server image's plain tag, the JVM build (inference from the tags: `-native` is the variant) |

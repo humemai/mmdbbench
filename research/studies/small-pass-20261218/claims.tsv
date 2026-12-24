@@ -12,10 +12,12 @@ order	host	lane	issue	study	out	note
 10	any	bulk	humemai/mmdbbench#794	small-pass-20261218	sample-check	T02 scores of the sample beside those of every judged question, once, on SQLite; untimed, hours long
 11	any	bulk	humemai/mmdbbench#794	small-pass-20261218	cross_model-data	check, load, qualify (driver environment); needs the data root of the kit cross-model-small-data-20261222
 12	any	bulk	humemai/mmdbbench#794	small-pass-20261218	native-data	load and qualify of the embedded native ArcadeDB arms in the native environment
-13	any	bulk	humemai/mmdbbench#794	small-pass-20261218	vector-plan	the vector schedule
-14	any	bulk	humemai/mmdbbench#794	small-pass-20261218	dry-run	every cell with estimated hours and memory; the hours come from this claim, not from this file
-15	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-calibrate	calibration of every cell, never as data
-16	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-plan	the merged queue, nothing timed; the same cores as mixed-par, which the workers follow from
-17	any	bulk	humemai/mmdbbench#794	small-pass-20261218	mixed-balance	the balance of the queue, read by the operator
-18	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-par	plan, parallel and analyze, whole host
-19	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-par-clients	the 8-client cells only, on bigger workers of three cores, then analyze; whole host
+12.5	any	all fast cores (cpu 12, performance)	humemai/mmdbbench#794	small-pass-20261218	audit	threads of every database under its CPU quota on a small and on the whole placement; before any timed step
+13	any	all fast cores (cpu 12, performance)	humemai/mmdbbench#794	small-pass-20261218	confirm-capped	after all loads, before any timed step: every load and check over its limit once more, nothing else on the fast cores
+14	any	bulk	humemai/mmdbbench#794	small-pass-20261218	vector-plan	the vector schedule
+15	any	bulk	humemai/mmdbbench#794	small-pass-20261218	dry-run	every cell with estimated hours and memory; the hours come from this claim, not from this file
+16	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-calibrate	calibration of every cell, never as data
+17	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-plan	the merged queue, nothing timed; the same cores as mixed-par, which the workers follow from
+18	any	bulk	humemai/mmdbbench#794	small-pass-20261218	mixed-balance	the balance of the queue, read by the operator
+19	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-par	plan, parallel and analyze, whole host
+20	any	whole host	humemai/mmdbbench#794	small-pass-20261218	mixed-par-clients	the 8-client cells only, on bigger workers of three cores, then analyze; whole host

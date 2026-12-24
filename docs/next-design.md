@@ -657,7 +657,7 @@ The newer lanes map onto the same classes. In YCSB, read, update, insert and sca
 
 ## 5. Runs
 
-**Names.** A run is a dated measurement named `YY.MM`, or `YY.MM.N` for a second run in the same month (the 26.12.1 numbers are run 26.12). Each figure carries its run name, engine version and host. A run says in one sentence what changed since the previous run and whether the two compare; the next run says "not comparable with earlier runs: the data model changed" and starts a new table. Reproduce steps and the changelog name the run.
+**Names.** A run is a dated measurement named `YY.MM`, or `YY.MM.N` for a second run in the same month (the published numbers of ArcadeDB 26.12.1 are run 26.12, and the next run is 26.12.1). Each figure carries its run name, engine version and host. A run says in one sentence what changed since the previous run and whether the two compare; the next run says "not comparable with earlier runs: the data model changed" and starts a new table. Reproduce steps and the changelog name the run.
 
 **Dataset versions are recorded like engine versions.** If a dataset is versioned, the run notes the version, so that a later run can adopt the next version, just as every database version is noted. The manifest of every run records, for each dataset, its release or revision id, its source URL, its bytes, its SHA-256 and its licence, next to the engine versions. The ids are:
 

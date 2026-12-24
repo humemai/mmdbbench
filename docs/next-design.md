@@ -980,7 +980,7 @@ The next small pass runs on the current host. From February 2027 the new host is
 | A bulk load and a load through the normal write path are different work | the initial load uses the bulk-load path only and names it; the write path is measured by the insert queries of the OLTP lanes ([3.0](#30-what-every-lane-shares)) |
 | A process kill cannot verify strict, and at `bounded` some engines lose their window at a kill | the page reports lost writes against the disclosed window and writes "no loss in N kills", never "durable"; power loss is parked |
 | The lifecycle mix of 10 : 2 : 1 is designed, not measured | labelled `designed`, with a sensitivity pilot at another mix |
-| TSBS ships no answers and no query text for plain PostgreSQL or DuckDB | the reference is the agreed output of those two on query texts we write and publish |
+| TSBS ships no answers and no query text for plain PostgreSQL or DuckDB | the design was the agreed output of those two on query texts we write and publish; run 26.12.1 uses a Python program checked by SQLite and DuckDB ([3.8](#38-time-series-lane)) |
 | YCSB has no key locality and no delete | the page says so; delete runs in the OLTP lanes |
 
 ### 8.2 Open questions

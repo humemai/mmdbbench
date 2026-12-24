@@ -321,7 +321,9 @@ def best_cells(cells, direction):
 def table_of(table_id, title, dataset, source, rows, column_order, conditions=(), runs=True):
     """A table of the payload from `rows` [(entry, word or None)]: a row with a word shows it in every figure column."""
     present = {c for e, _ in rows for c in e["metrics"]}
-    columns = [c for c in column_order if c in present] or ["result"]
+    columns = [c for c in column_order if c in present]
+    if not set(columns) - {FLAG_COLUMN}:  # no figure in the table: the words need a column
+        columns.append("result")
     for e, word in rows:
         for column in columns:
             e["metrics"].setdefault(column, {"text": word or "not recorded"})
@@ -412,7 +414,7 @@ def flag_stat(record):
     return {"text": record.get("flag", "not recorded")}
 
 
-def durability_table(slug, scale, source, order, records):
+def durability_table(slug, scale, source, order, records, versions):
     """ "Durability as configured": one row per engine of `records` {engine name: record}. Words only, so nothing is ranked."""
     columns = {
         "setting as read back": "setting",
@@ -425,12 +427,12 @@ def durability_table(slug, scale, source, order, records):
         if name not in records:
             continue
         stats = {column: {"text": records[name].get(field, "not recorded")} for column, field in columns.items()}
-        rows.append((entry(label, name, deployment, "durability", {}, "durability", stats), None))
+        rows.append((entry(label, name, deployment, "durability", versions, "durability", stats), None))
     title = f"{_title(slug)}: durability as configured"
     return table_of(f"{slug}-durability", title, scale, source, rows, list(columns), runs=False)
 
 
-def strict_cost_tables(lane, slug, registered, found, records, scale, source):
+def strict_cost_tables(lane, slug, registered, found, records, scale, source, versions):
     """ "What strict costs": per engine the median of the check workload at `bounded`, at `strict`, and their ratio. An engine with no `strict` cell
     has one median and says why where the other would be. Never ranked."""
     cells = {
@@ -443,7 +445,9 @@ def strict_cost_tables(lane, slug, registered, found, records, scale, source):
         of_workload = [cell for (_, w, _), cell in cells.items() if w == workload]
         metric = next((k for k in METRICS if any(isinstance(cell.get(k), dict) for cell in of_workload)), "median_ms")
         label = METRICS[metric][0]
+        # the runs with their flags (short, spread over the limit): the `strict` cell is in no other table that could say them
         columns = [f"{label} at bounded", f"{label} at strict", "ratio strict / bounded"]
+        columns += ["runs at bounded", "runs at strict"]
 
         def stat(cell):
             outcome = cell.get("outcome", "answered")
@@ -460,12 +464,14 @@ def strict_cost_tables(lane, slug, registered, found, records, scale, source):
                 strict = stat(cells[name, workload, "strict"])
                 both = bounded.get("median") and "median" in strict
                 ratio = {"median": strict["median"] / bounded["median"]} if both else {"text": "no ratio"}
+                strict_runs = runs_stat(cells[name, workload, "strict"])
             else:
                 flag = records.get(name, {}).get("flag", "none")
                 strict = {"text": "one cell only" if flag == "none" else flag}
-                ratio = {"text": "one cell only"}
-            stats = dict(zip(columns, (bounded, strict, ratio)))
-            rows.append((entry(engine, name, deployment, workload, {}, "durability", stats), None))
+                ratio = strict_runs = {"text": "one cell only"}
+            runs = runs_stat(cells[name, workload, "bounded"])
+            stats = dict(zip(columns, (bounded, strict, ratio, runs, strict_runs)))
+            rows.append((entry(engine, name, deployment, workload, versions, "durability", stats), None))
         title = f"{_title(slug)}: what strict costs, {workload_label(lane, workload)}"
         out.append(table_of(f"{slug}-strict-cost", title, scale, source, rows, columns, runs=False))
     return out
@@ -763,8 +769,8 @@ def kit_tables(lane, verdict, source):
         durability = []
         if slug in flags:
             flag_row(overview, order, flags[slug])
-            durability = [durability_table(slug, scale, source, order, flags[slug])]
-            durability += strict_cost_tables(lane, slug, registered, found, flags[slug], scale, source)
+            durability = [durability_table(slug, scale, source, order, flags[slug], versions)]
+            durability += strict_cost_tables(lane, slug, registered, found, flags[slug], scale, source, versions)
         stored_as(lane, [*overview, *size, *data["details"], *arcade])  # after the flag: "stored as" stays first
         out[slug] = (
             [*overview, *size, *durability, *data["details"], *arcade],
@@ -952,7 +958,7 @@ def vector_tables(verdict, versions, source):
     if changes:
         title = "Vector: ArcadeDB, all versions, changing top 10"
         arcades.append(table_of("vector-arcadedb-changes", title, "small", source, arcade_changes, change_columns))
-    durability = [durability_table("vector", "small", source, order, records)] if records else []
+    durability = [durability_table("vector", "small", source, order, records, versions)] if records else []
     tables = [*overview, *sizes, *durability, *details, *arcades]
     return (tables, lane_blocks(overview, [*sizes, *durability], details, arcades)), []
 

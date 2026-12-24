@@ -234,6 +234,10 @@ def test_a_verdict_carries_what_its_rows_say_about_durability():
     )
     assert "setting" not in bc.durability_of([rp.key_value_cells.kd.row_fields("sqlite", "bounded", None)])
     assert bc.durability_of([{"backend": "x"}]) == {}
+    # DuckDB pins no key, so its read-back is empty; a value that was only asked for is not shown
+    duck = {**bc.row_fields("duckdb", "bounded", {}), "durability_flag": "stricter"}
+    assert bc.durability_of([duck])["setting"] == "no setting to read back"
+    assert bc.durability_of([{"durability_readback": {"w": 1, "w_asked": 1}}])["setting"] == "w=1"
     rows = [tl._row("q01", "parallel", 1.0, t1=1.0, **kit)]
     cell = next(iter(analyze.verdicts(rows, None, {"needed_spread": 5})["cells"].values()))
     assert cell["durability"]["flag"] == "stricter than the class"
@@ -265,8 +269,11 @@ def test_every_write_lane_has_the_settings_and_the_cost_of_strict(built):
     assert rows["SQLite"]["durability flag"] == {"text": "none"}
     assert rows["DuckDB"]["durability flag"] == {"text": "stricter than the class"}
     table, rows = cells_of(payload, "table-oltp-strict-cost")
-    assert table["columns"] == ["median ms at bounded", "median ms at strict", "ratio strict / bounded"]
-    assert [rows["SQLite"][c]["median"] for c in table["columns"]] == [5.0, 15.0, 3.0]
+    columns = ["median ms at bounded", "median ms at strict", "ratio strict / bounded"]
+    assert table["columns"] == [*columns, "runs at bounded", "runs at strict"]
+    assert [rows["SQLite"][c]["median"] for c in columns] == [5.0, 15.0, 3.0]
+    assert rows["SQLite"]["runs at strict"] == {"text": "3"}
+    assert {e["version_name"] for e in table["entries"] if e["backend"] == "SQLite"} == {"SQLite: 1.2.3"}
     assert rows["DuckDB"]["median ms at bounded"]["median"] == 5.0
     assert rows["DuckDB"]["median ms at strict"] == {"text": "stricter than the class"}
 
@@ -306,6 +313,9 @@ def test_the_vector_lane_has_only_the_settings_table(built):
     assert by_id["vector-durability"]["Qdrant"]["durability flag"] == {"text": "stricter than the class"}
     assert by_id["vector-changes-sift1m"]["Qdrant"]["durability flag"] == {"text": "stricter than the class"}
     assert not [i for i in by_id if "strict-cost" in i]
+    four = next(t for t in tables if t["id"] == "vector-arcadedb-changes")
+    assert "result" in four["columns"]  # no ArcadeDB version has a figure: the table still says `not run`
+    assert {e["metrics"]["result"]["text"] for e in four["entries"]} == {"not run"}
     assert {"type": "benchmarkTable", "tableId": "vector-durability", "showDigests": False} in blocks
 
 

@@ -277,7 +277,9 @@ FLAG_TEXT = {
 def _as_text(value):
     if isinstance(value, dict):
         parts = (
-            f"{k}=({_as_text(v)})" if isinstance(v, dict) else f"{k}={v}" for k, v in value.items() if k != "class_flag"
+            f"{k}=({_as_text(v)})" if isinstance(v, dict) else f"{k}={v}"
+            for k, v in value.items()
+            if k != "class_flag" and not k.endswith("_asked")  # what was asked for is not what was read back
         )
         return ", ".join(parts)
     return str(value)
@@ -286,9 +288,10 @@ def _as_text(value):
 def durability_of(rows):
     """What the rows of one cell say about its durability, for the verdict and from there the page: {flag, setting, loss_window, within_1s}. The
     setting is the one READ BACK, never the one asked for. A fact that no row carries is left out, and the page says `not recorded`."""
-    out = {}
+    out, empty = {}, False
     for row in rows:
         back = row.get("durability_readback")
+        empty = empty or back == {}
         if back and not (isinstance(back, dict) and "error" in back) and _as_text(back):
             out.setdefault("setting", _as_text(back))
         if row.get("loss_window"):
@@ -302,6 +305,9 @@ def durability_of(rows):
         # key-value and text search leave the flag out of a row that has none, so a row with its loss window and no flag says `none`
         elif "durability_flag" in row or "loss_window" in row:
             out.setdefault("flag", "none")
+    # DuckDB's read-back is empty because it has no setting to pin: that is recorded, not missing
+    if empty and out.get("flag") == FLAG_TEXT["stricter"]:
+        out.setdefault("setting", "no setting to read back")
     return out
 
 

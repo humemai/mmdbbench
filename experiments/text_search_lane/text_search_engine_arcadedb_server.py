@@ -34,7 +34,8 @@ import table_engine_arcadedb_server as tas  # noqa: E402
 bc = te.bc
 TEXT_DB = "text"
 BATCH = 1000
-LIMIT = 100_000_000  # the HTTP command takes a row limit; a match set is returned whole
+LIMIT = 100_000_000  # the HTTP command takes a row limit
+SET_PART = 500_000  # rows of a match set asked for in one response: the server refuses one of more than 1,000,000 (`arcadedb.server.httpQueryMaxResultRows`, kept at its default)
 PAGE = 20000
 
 
@@ -186,6 +187,19 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
                 break
             last = got[-1]["rid"]
         return data.table_digest(rows)
+
+    def match_all(self, b):
+        """The whole match set, untimed (`qualify` only), in parts by `share` (0 to 99, spread evenly over the ids), so that no response is over the server's limit of rows."""
+        parts = min(100, self.count_hits(b) // SET_PART + 1)
+        if parts == 1:
+            return super().match_all(b)
+        sql, params = self._where(b)
+        ids = []
+        for i in range(parts):
+            low, high = 100 * i // parts, 100 * (i + 1) // parts
+            rows = self._rows(f"SELECT id FROM docs WHERE {sql} AND share >= ? AND share < ?", *params, low, high)
+            ids += [r["id"] for r in rows]
+        return ids
 
     # T04 --------------------------------------------------------------
     def _probe_phrase(self):

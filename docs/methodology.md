@@ -123,4 +123,4 @@ The results page carries all of these next to every number.
 ## What this benchmark does not claim
 
 It does not rank databases in general. It measures the tasks listed in each lane on the stated machine and settings. A different workload, scale or tuning can change the order, which is why
-the settings are published and why vendors are asked to review them.
+the settings are published.

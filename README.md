@@ -2,7 +2,7 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23481288.svg)](https://doi.org/10.5281/zenodo.23481288)
 
-An open, independent benchmark of databases that serve several data models: tables, documents, graphs, vectors, text search, time series, and key-values. Multi-model databases and the single-model databases built for each model run the same tasks as peers. The tasks run on the same x86 Linux machine with published settings and pinned versions, in SQL, Cypher, and native query languages, and the raw result rows are open, so anyone can check a result and any maintainer can tell us when a setting is not what they recommend.
+An open, independent benchmark of databases that serve several data models: tables, documents, graphs, vectors, text search, time series, and key-values. Multi-model databases and the single-model databases built for each model run the same tasks as peers. The tasks run on the same x86 Linux machine with published settings and pinned versions, in SQL, Cypher, and native query languages, and the raw result rows are open, so anyone can check a result.
 
 ## Why
 

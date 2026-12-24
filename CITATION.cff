@@ -19,8 +19,7 @@ identifiers:
   - type: doi
     value: 10.5281/zenodo.23481288
     description: Concept DOI for all released versions
-version: "26.12.1"
-date-released: "2026-12-25"
+version: "26.12.1 (in development)"
 keywords:
   - benchmark
   - database

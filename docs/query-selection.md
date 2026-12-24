@@ -326,7 +326,7 @@ The choke points of the matching standard (the LDBC list above, the TPC-H choke 
    This is weighted greedy set cover. [Chaudhuri et al.](https://doi.org/10.1145/564691.564747) (SIGMOD 2002) cast workload compression as k-median clustering. [Phansalkar et al.](https://doi.org/10.1145/1250662.1250713) (ISCA 2007) chose SPEC CPU subsets by clustering features that do not depend on the machine. Here the features come from published statistics, never from engine timings.
 5. **Stop at N.** The list is ordered, so a smaller budget takes a prefix and nothing is re-chosen after a run.
 6. **Generate the parameters** with the suite's own generator (LDBC's parameter curation, TPC's qgen) and a published seed. Run each query with K distinct values. Where the evidence says repeats dominate (Redset: 80% exact repeats in half of the clusters), also run a declared repeated-parameter case.
-7. **Publish before any engine runs** a tagged release with a DOI holding the pool, the features, the weights with their sources, the rule, the seed, the list, and the expected answers on a validation dataset.
+7. **Publish before the first timed row**, in this repository, the pool, the features, the weights with their sources, the rule, the seed, the list, and the [checksums of the expected answers](https://github.com/humemai/mmdbbench/blob/main/research/studies/small-pass-20261218/ANSWERS.sha256). The answers themselves come in the tagged release with a DOI, together with the results (*changed on 2026-12-24*, [decision](decisions.md#one-release-with-the-code-the-rules-and-the-results-2026-12-24)).
 8. **Control changes.** A change is a new protocol version, and the rows measured under the old list stay. No query is removed after results are seen. A size exclusion follows a rule written in advance and applies to every engine.
 
 ### One logical query across languages
@@ -354,7 +354,7 @@ Each engine runs its own idiomatic language, with the indexes its vendor documen
 MMDBBench already has most of the machinery ([PROTOCOL.md](https://github.com/humemai/mmdbbench/blob/main/experiments/PROTOCOL.md), section 2): answer digests, numeric declarations per query and never per engine, exact counts, total orders for every LIMIT, and one undirected rule for every graph dialect. What is missing:
 
 - a written specification per query, outside the code;
-- expected results on a validation dataset, published before the runs;
+- expected results on a validation dataset, with their checksums published before the runs and the files with the release ([changed on 2026-12-24](decisions.md#one-release-with-the-code-the-rules-and-the-results-2026-12-24));
 - a second, independent reference implementation.
 
 ### Rewrite rules fixed in advance
@@ -611,7 +611,7 @@ Open decisions, each with a recommendation. All of them are the owner's to make.
 | 4 | a summary score | none, as today; coverage beside every table |
 | 5 | the 2026 hand-written queries | keep them as a labelled continuity group outside the N |
 | 6 | which frameworks define agent memory | mem0 and Graphiti at pinned commits, re-derived per release; Letta third |
-| 7 | the form of pre-registration | a tagged release with a Zenodo DOI before the first run |
+| 7 | the form of pre-registration | a tagged release with a Zenodo DOI before the first run; *changed on 2026-12-24*: the state of `main` before the first timed row, and the release with the results ([decision](decisions.md#one-release-with-the-code-the-rules-and-the-results-2026-12-24)) |
 | 8 | the conflict-of-interest statement | **decided 2026-11-30:** none (N7 dropped); the method disclosures stay |
 | 9 | outside review | **dropped 2026-12-24:** the rules are frozen without waiting for one |
 | 10 | neutral thresholds (cap rule, e2 recall target) | fixed numbers or all engines' medians in the next instrument; no change to `2026-11` |

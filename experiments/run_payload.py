@@ -277,7 +277,7 @@ def entry(label, name, deployment, cid, versions, group, stats, row_label=None, 
         "image": None,
         "version_name": f"{label}: {version}",
         "host": None,
-        # the page bolds the best value among the rows of one `scale`: embedded and server databases are ranked apart, and the two durability classes too
+        # `best_cells` ranks the rows of one `scale` together: embedded and server databases are ranked apart, and the two durability classes too
         "scale": group,
         "scale_label": size,
         "workload": cid,

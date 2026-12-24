@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -116,6 +117,10 @@ LOAD_COLUMN, MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN = "load s", "peak memory MiB
 LOAD_CELL = {"text_search": ("bulk-load.aligned", "build_s"), "time_series": (time_series_cells.BULK, "ingest_s")}
 # the workload whose cells give a lane's memory and CPU figures; a lane not named here takes its first workload
 SOURCE_WORKLOAD = {"key-value": "C.1clients"}
+
+# two cells differ only when their ranges do not overlap and one median is at least this many times the other
+# (rule B1, docs/preregistration-draft.md, "When two cells differ")
+DIFFER_RATIO = 1.3
 
 MULTI_MODEL = ("ArcadeDB", "ArangoDB", "SurrealDB", "HumemDB")
 EMBEDDED_REFERENCES = ("sqlite", "sqlite_vec1", "duckdb", "ladybugdb")
@@ -281,6 +286,35 @@ def entry(label, name, deployment, cid, versions, group, stats, row_label=None, 
     }
 
 
+def best_cells(cells, direction):
+    """The indexes of the best cells of one column (rules B1 and B2). `cells` is the whole column as [(group, stat)]; each group is ranked alone, and
+    `direction` says whether "up" or "down" is better. Best are the best median of a group and every cell that does not differ from it. A cell that
+    is a word is never best, a group of one row has no best, and a column with a `not run` has none at all. A stat without min and max is a range of one
+    point, so the ratio of the medians alone decides between two such cells."""
+    if any(stat.get("text") == "not run" for _, stat in cells):
+        return set()
+
+    def differ(a, b):
+        low, high = sorted((a["median"], b["median"]))
+        apart = a.get("max", a["median"]) < b.get("min", b["median"]) or b.get("max", b["median"]) < a.get(
+            "min", a["median"]
+        )
+        return apart and (
+            high >= DIFFER_RATIO * low or math.isclose(high, DIFFER_RATIO * low)
+        )  # a median of 0 differs from any other
+
+    out = set()
+    for group in {g for g, _ in cells}:
+        rows = [(i, stat) for i, (g, stat) in enumerate(cells) if g == group]
+        figures = [(i, stat) for i, stat in rows if "median" in stat]
+        if len(rows) < 2 or not figures:
+            continue
+        top = (max if direction == "up" else min)(stat["median"] for _, stat in figures)
+        tops = [stat for _, stat in figures if stat["median"] == top]
+        out |= {i for i, stat in figures if not all(differ(stat, t) for t in tops)}
+    return out
+
+
 def table_of(table_id, title, dataset, source, rows, column_order, conditions=(), runs=True):
     """A table of the payload from `rows` [(entry, word or None)]: a row with a word shows it in every figure column."""
     present = {c for e, _ in rows for c in e["metrics"]}
@@ -297,12 +331,19 @@ def table_of(table_id, title, dataset, source, rows, column_order, conditions=()
         {c: "down" for c in columns if c.endswith((" p50 ms", " p99 ms")) and not c.startswith(("min ", "max "))}
     )
     directions.update({c: "down" for c in (MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN) if c in columns})
+    for column, direction in directions.items():
+        # a row whose outcome is a word is not ranked, also where it keeps a figure (the recall of `not reached`)
+        cells = [(e["scale"], {"text": word} if word else e["metrics"][column]) for e, word in rows]
+        for i in best_cells(cells, direction):
+            e = rows[i][0]
+            e["metrics"][column] = {**e["metrics"][column], "best": True}
     return {
         "id": table_id,
         "title": title,
         "dataset": dataset,
         "columns": [*columns, "runs"] if runs else columns,
         "directions": directions,
+        "best_marked": True,  # the stats say which cells are best ("best": true); the page chooses none itself
         "conditions": list(conditions),
         "declared_absences": [],
         "entries": [e for e, _ in rows],
@@ -863,8 +904,10 @@ def build_payload(results, run):
     method[4] = (
         "**Repeated runs.** A figure is the median over the runs the cell is read from (3, or 5 when the first 3 spread by more than "
         "5 percent, and the row then says so), with the lowest and the highest run in the per-operation tables. In a table, an arrow ↑ "
-        "after a column name means higher is better and ↓ means lower is better; the best value of a column among embedded databases, "
-        "and among server databases, is bold."
+        "after a column name means higher is better and ↓ means lower is better. Embedded and server databases are ranked apart, and so are "
+        "the two durability settings. The best value of a column and every value that does not differ from it are marked together, in bold: two "
+        "values differ only when their ranges from the lowest to the highest run do not overlap and one median is at least 1.3 times the other "
+        "(where no range is recorded, the medians alone). A column with a `not run` has no bold value."
     )
     method.append(LATENCY)
     tables = [t for slug in wanted for t in by_slug.get(slug, ([], []))[0]]

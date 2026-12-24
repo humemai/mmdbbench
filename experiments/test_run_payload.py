@@ -259,8 +259,8 @@ def test_overview_size_and_cost_then_collapsed_tables(built):
     assert rows["q02, median ms"]["SQLite"]["median"] == 5.0
     table, rows = cells_of(payload, "table-olap-size")
     assert table["columns"] == ["stored as", "load s", "peak memory MiB", "CPU s", "disk MiB"]
-    assert rows["HumemDB embedded"]["load s"] == {"median": 7.0}
-    assert rows["HumemDB embedded"]["disk MiB"] == {"median": 3.0}
+    assert rows["HumemDB embedded"]["load s"] == {"median": 7.0, "best": True}
+    assert rows["HumemDB embedded"]["disk MiB"] == {"median": 3.0, "best": True}
     assert rows["HumemDB embedded"]["peak memory MiB"]["median"] == 100.0
     assert rows["SQLite"]["peak memory MiB"] == {"text": "did not finish"}
     assert "q01" in table["conditions"][0] and "outside the timed pass" in table["conditions"][0]
@@ -269,7 +269,7 @@ def test_overview_size_and_cost_then_collapsed_tables(built):
     assert rows["HumemDB embedded"]["load s"]["median"] == 9.0
     _, rows = cells_of(payload, "vector-size")
     assert rows["Qdrant, sift1m"]["load s"]["median"] == 30.0
-    assert rows["Qdrant, sift1m"]["disk MiB"] == {"median": 5.0}
+    assert rows["Qdrant, sift1m"]["disk MiB"] == {"median": 5.0, "best": True}
     assert rows["Qdrant, sift1m"]["CPU s"]["median"] == 3.0
 
 
@@ -499,6 +499,51 @@ def test_the_page_of_the_run_passes_the_page_model_check(tmp_path, built, monkey
         assert "peak memory (owned)" in under[tid], tid
     assert "peak memory (owned)" not in text
     assert model["dataset"]["setup"]["hosts"]["test host"]["cpu"] == "a processor"
+
+
+def figure(median, low=None, high=None):
+    return {"median": median} if low is None else {"median": median, "min": low, "max": high}
+
+
+@pytest.mark.parametrize(
+    "stats,direction,best",
+    [
+        ([figure(10.0, 9.8, 10.4), figure(10.2, 10.0, 10.5)], "down", {0, 1}),  # a tie
+        ([figure(10.0, 9.8, 10.4), figure(20.0, 19.0, 21.0)], "down", {0}),  # a clear winner
+        ([figure(10.0, 9.8, 10.4), figure(20.0, 19.0, 21.0)], "up", {1}),
+        ([figure(10.0, 9.0, 15.0), figure(20.0, 14.0, 21.0)], "down", {0, 1}),  # twice, but the ranges overlap
+        ([figure(10.0, 9.9, 10.1), figure(12.9, 12.8, 13.0)], "down", {0, 1}),  # apart, but under 1.3 times
+        ([figure(3.0, 2.9, 3.1), figure(3.9, 3.8, 4.0)], "down", {0}),  # exactly 1.3 times
+        ([figure(10.0, 9.8, 10.4), {"text": "wrong"}], "down", {0}),  # a word is never best
+        ([{"text": "wrong"}, {"text": "over cap"}], "down", set()),
+        ([figure(10.0, 9.8, 10.4)], "down", set()),  # one row has no best
+        ([figure(100.0), figure(129.0), figure(131.0)], "down", {0, 1}),  # no range: the ratio alone
+        ([figure(0.0), figure(0.0), figure(0.01)], "down", {0, 1}),  # a median of zero
+        ([figure(0.0), figure(5.0)], "up", {1}),
+        ([figure(10.0), figure(11.0), {"text": "not run"}], "down", set()),
+    ],
+)
+def test_the_best_cell_and_every_cell_that_does_not_differ_from_it(stats, direction, best):
+    assert rp.best_cells([("g", s) for s in stats], direction) == best
+
+
+def test_groups_are_ranked_apart_and_a_not_run_clears_the_column():
+    cells = [("embedded", figure(1.0)), ("embedded", figure(5.0)), ("server", figure(50.0)), ("server", figure(90.0))]
+    assert rp.best_cells(cells, "down") == {0, 2}
+    assert rp.best_cells([*cells, ("server", {"text": "not run"})], "down") == set()
+
+
+def test_the_payload_marks_the_best_cells(built):
+    _, payload = built
+    assert all(t["best_marked"] for t in payload["tables"])
+    table, rows = cells_of(payload, "table-olap-q02")  # every database has the same figure: a tie in each group
+    assert rows["SQLite"]["median ms"]["best"] and rows["DuckDB"]["median ms"]["best"]
+    assert "best" not in rows["SQLite"]["min median ms"]
+    # not reached keeps its recall, and it is not marked
+    _, rows = cells_of(payload, "vector-sift1m")
+    assert "best" not in rows["ArangoDB server"]["recall@10 lowest"]
+    assert rows["Qdrant"]["recall@10 lowest"]["best"]
+    assert "marked together" in payload["method"][4]
 
 
 def test_run_2612_builds_to_the_same_bytes(monkeypatch):

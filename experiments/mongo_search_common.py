@@ -118,7 +118,7 @@ def start(eng, vols, prefix):
     if r.returncode:
         raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
     eng.port = int(tl._sh("docker", "port", cname, "27017/tcp").stdout.split()[0].split(":")[-1])
-    deadline = time.time() + 300
+    deadline = time.time() + 600
     while True:
         out = subprocess.run(["docker", "logs", cname], capture_output=True, text=True)
         if READY in out.stdout + out.stderr:
@@ -133,7 +133,7 @@ def start(eng, vols, prefix):
         f"mongodb://{USER}:{PASSWORD}@127.0.0.1:{eng.port}/?directConnection=true&authSource=admin",
         serverSelectionTimeoutMS=60000,
     )
-    wait(lambda: bool(eng.cl.admin.command("hello").get("isWritablePrimary")), "a writable primary", 120)
+    wait(lambda: bool(eng.cl.admin.command("hello").get("isWritablePrimary")), "a writable primary", 600)
 
 
 def stop(eng):

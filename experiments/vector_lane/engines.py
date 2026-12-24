@@ -972,7 +972,7 @@ def start_container(cfg, image, ports, args=(), command=()):
     return name, mapped
 
 
-def wait_until(fn, what, seconds=120):
+def wait_until(fn, what, seconds=600):
     """Call `fn` until it returns without raising; the last error is the error of the wait."""
     end = time.time() + seconds
     while True:
@@ -1444,7 +1444,6 @@ class SurrealDBServer(SurrealDB, ServedEngine):
                 reply_timeout_s=surreal_common.REPLY_TIMEOUT_S,
             ),
             "surrealdb server",
-            seconds=180,
         )
         self.version = (
             "surrealdb "

@@ -165,7 +165,7 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
         import neo4j
 
         self.neo4j = neo4j
-        deadline = time.time() + 240
+        deadline = time.time() + 600
         while True:
             try:
                 self.driver = neo4j.GraphDatabase.driver(f"bolt://127.0.0.1:{port}", auth=self.AUTH)

@@ -220,7 +220,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
         self.cname = cname
         self.port = int(tl._sh("docker", "port", cname, "27017/tcp").stdout.split()[0].split(":")[-1])
 
-    def _connect(self, initiate=False, wait_s=180):
+    def _connect(self, initiate=False, wait_s=600):
         """A client against the primary. The replica set is initiated only on the first start of an empty data directory (the load). The client is opened a second time
         once the node is primary, because the first one is made while the node starts and carries no session timeout, so a transaction would be refused (the lesson of
         `mongo_common.connect`)."""

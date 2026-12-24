@@ -2,17 +2,14 @@
 newline-delimited Extended JSON on its standard input through `docker exec -i`. Shared by the time-series and graph lane classes (humemai/mmdbbench#333, #330)."""
 
 import subprocess
+import hostjob
 
 WORKERS_MAX = 8
 
 
 def import_workers(cpus):
-    """One insertion worker per core of the cell's cpuset, at most 8."""
-    n = 0
-    for part in str(cpus).split(","):
-        lo, _, hi = part.partition("-")
-        n += (int(hi) - int(lo) + 1) if hi else 1
-    return max(1, min(WORKERS_MAX, n))
+    """One insertion worker per core of the cell (`hostjob.cores_of`), at most 8."""
+    return max(1, min(WORKERS_MAX, hostjob.cores_of(cpus)))
 
 
 def write_concern(strict):

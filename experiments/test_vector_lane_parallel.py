@@ -37,8 +37,8 @@ class Proc:
         self.killed = True
 
 
-def cfg(workers="0-1/2-3/4-5", budget_gb=60, margin=512):
-    return sq.QueueConfig(workers.split("/"), budget_gb * 1024, margin)
+def cfg(slots=3, budget_gb=60, margin=512):
+    return sq.QueueConfig(slots, 2, f"0-{2 * slots - 1}", budget_gb * 1024, margin)
 
 
 def queue_of(s, c):
@@ -73,7 +73,7 @@ def test_the_declared_cap_is_the_need_unless_a_figure_is_given():
 
 
 def test_the_memory_of_the_runs_in_flight_never_exceeds_the_budget():
-    c = cfg("0-1/2-3/4-5/6-7", budget_gb=60)  # 4 workers, but a need of 24.5 GiB lets only 2 run at once
+    c = cfg(4, budget_gb=60)  # 4 workers, but a need of 24.5 GiB lets only 2 run at once
     out, starts, _ = run(c)
     for r in out["records"]:
         live = [x for x in out["records"] if x["t0"] <= r["t0"] < (x["t1"] if x["t1"] is not None else float("inf"))]
@@ -85,18 +85,17 @@ def test_the_memory_of_the_runs_in_flight_never_exceeds_the_budget():
 
 
 def test_smaller_needs_pack_more_cells_at_once():
-    c = cfg("0-1/2-3/4-5", budget_gb=60)
+    c = cfg(3, budget_gb=60)
     out, starts, _ = run(c, need=lambda cell: 8 * 1024)
     assert max(len([x for x in out["records"] if x["t0"] <= r["t0"] < x["t1"]]) for r in out["records"]) == 3
 
 
-def test_every_running_cell_has_its_own_disjoint_cores():
+def test_every_running_cell_has_its_own_slot_on_the_shared_cpus():
     c = cfg()
     out, _, _ = run(c, need=lambda cell: 8 * 1024)
     for r in out["records"]:
         live = [x for x in out["records"] if x is not r and x["t0"] < r["t1"] and r["t0"] < x["t1"]]
-        mine = set(sq.parse_cpus(r["cpus"]))
-        assert all(not (mine & set(sq.parse_cpus(x["cpus"]))) for x in live)
+        assert r["cpus"] == "0-5" and all(r["worker"] != x["worker"] for x in live)
         assert all(r["cell"] != x["cell"] for x in live)
 
 
@@ -153,7 +152,7 @@ def _args(**kw):
 def test_the_timed_need_is_1_2_times_the_learned_peak_never_above_the_cap_and_the_copy_takes_its_originals_figure():
     from vector_lane import __main__ as cli
 
-    c = cfg("0,1/2,3/4,5/6,7/8,9/10,11", budget_gb=56)
+    c = cfg(6, budget_gb=56)
     cells = ["a/x", "b/y", "sqlite_vec1/sift1m", "sqlite_vec1/sift1m@aa", "c/z"]
     peaks = {"a/x": 1000.0, "b/y": 23000.0, "sqlite_vec1/sift1m": 500.5}
     need = cli.block_needs(_args(), cells, peaks, c, calibration=False)
@@ -170,7 +169,7 @@ def test_the_timed_need_is_1_2_times_the_learned_peak_never_above_the_cap_and_th
 def test_mixed_needs_are_not_refused_only_one_need_above_the_budget_is():
     from vector_lane import __main__ as cli
 
-    c = cfg("0,1/2,3/4,5/6,7/8,9/10,11", budget_gb=56)
+    c = cfg(6, budget_gb=56)
     cli.block_needs(
         _args(), ["a/x", "b/y"], {"a/x": 100.0}, c, calibration=False
     )  # six workers on 56 GiB with a 24 GiB cell in the mix: first-fit handles it
@@ -273,8 +272,8 @@ def test_dry_run_prints_the_calibration_block_and_the_queue_and_starts_no_engine
     cal = starts[:10]
     assert (
         all("need  25088 MiB" in x for x in cal)
-        and "cpus 0-1 " in cal[0]
-        and "cpus 2-3 " in cal[1]
+        and "worker 0 cpus 0-11 " in cal[0]
+        and "worker 1 cpus 0-11 " in cal[1]
         and "declared in use  50176" in cal[1]
     )
     assert not (tmp_path / "run" / "rows.jsonl").exists() and not (tmp_path / "run" / "rows_CALIBRATION.jsonl").exists()

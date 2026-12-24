@@ -34,7 +34,7 @@ Note the scope. The rule is about *resources*. Upgrading one engine's version is
 
 **F5. Same engine line within a table.** A row measured on a different release than the row beside it compares versions while appearing to compare configurations.
 
-**F6. Thread pools are fitted to the cpuset, not to the host.** F1 pins the cpuset, which bounds which CPUs a process may run on. It does not bound how many threads the process starts, and several runtimes size their pools from the host core count regardless of the mask. An engine running 20 threads on 12 CPUs pays context switching its 12-thread neighbour does not.
+**F6. Thread pools are fitted to the cpuset, not to the host.** Changed 2026-12-24 for the next run: a cell of a pass is not pinned to cores of its own. It is placed on all usable cores of one kind and its cores are a CPU quota (10 ms period), so a pool has to follow the quota or the harness's setting from `MMDB_CELL_CORES`, and the affinity mask no longer names the cell's cores. The text below describes the pinned runs. F1 pins the cpuset, which bounds which CPUs a process may run on. It does not bound how many threads the process starts, and several runtimes size their pools from the host core count regardless of the mask. An engine running 20 threads on 12 CPUs pays context switching its 12-thread neighbour does not.
 
 The call that sees the restriction is `sched_getaffinity`. **`os.cpu_count()`, `nproc --all` and `/proc/cpuinfo` report the host and ignore the mask**, so any of them in an adapter is this bug. Plain `nproc` does respect affinity, verified rather than assumed: under `taskset -c 0-11` on a 16-CPU box, `nproc`=12 while `nproc --all`=16 and `/proc/cpuinfo`=16.
 

@@ -282,6 +282,7 @@ class Watch:
 #   mem_file_mib   the peak of the file cache of the same cgroups (mapped files and read pages), by itself, never added to the first: the kernel gives it back.
 #   disk_bytes     the blocks allocated on disk after a clean close (`disk_bytes`), one helper for every engine; the apparent size stays beside it where an engine had one.
 #   cpu            client plus server CPU seconds over the timed window, cores used and CPU per operation.
+#   cpu_nr_periods, cpu_nr_throttled, cpu_throttled_ms  what the CPU quotas did over the same window (None without a window or a readable cgroup).
 # The limits and the queue keep reading `memory.peak` (cache included), because that is what the kernel enforces: `cgroup_peak_mib` and `run_peak_mib` above are not these.
 
 
@@ -452,6 +453,23 @@ def _cpu_usec(text):
     return None
 
 
+QUOTA_STATS = (
+    "nr_periods",
+    "nr_throttled",
+    "throttled_usec",
+)  # the lines of `cpu.stat` that say what the CPU quota did
+QUOTA_KEYS = ("cpu_nr_periods", "cpu_nr_throttled", "cpu_throttled_ms")  # the same, as row fields
+
+
+def _quota_stat(text):
+    """(nr_periods, nr_throttled, throttled_usec) of a `cpu.stat`, or None when a line is missing (no CPU controller on the cgroup, or unreadable)."""
+    v = dict(ln.split(None, 1) for ln in (text or "").splitlines() if " " in ln)
+    try:
+        return tuple(int(v[k]) for k in QUOTA_STATS)
+    except (KeyError, ValueError):
+        return None
+
+
 def cpu_self_s():
     """CPU seconds of this process, its threads and the children it has waited for (a JVM inside it is its threads)."""
     a, b = resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -473,6 +491,7 @@ class Meter:
         self.swap_max = set()  # every `memory.swap.max` read of a server container
         self.samples, self.cost_s = 0, 0.0
         self._open, self.acc, self._stop, self._t = None, [0.0, 0.0, 0.0, 0.0, 0, 0], threading.Event(), None
+        self.quota, self.quota_parts, self.quota_lost, self._quota_open = [0, 0, 0], 0, False, None
 
     def add_container(self, cid):
         with self.lock:
@@ -556,6 +575,35 @@ class Meter:
     def _server_cpu_s(self):
         return sum((_cpu_usec(_read(d + "/cpu.stat")) or 0) for d in self._dirs()) / 1e6
 
+    def _quota_now(self):
+        """{cgroup directory: `_quota_stat`} of the client scope and of every container, or None when one of them cannot be read."""
+        with self.lock:
+            expected = len(self.cids) + len(self.names)
+        dirs = self._dirs()
+        if not self.client_dir or len(dirs) != expected:
+            return None
+        out = {d: _quota_stat(_read(d + "/cpu.stat")) for d in [self.client_dir, *dirs]}
+        return None if None in out.values() else out
+
+    def _quota_add(self, before, after):
+        """Add one timed part. A part with an end that could not be read, or with other cgroups at its end (a restarted container counts from zero), loses
+        the figure of the whole run: a sum over some parts or some cgroups is not the figure."""
+        if before is None or after is None or before.keys() != after.keys():
+            self.quota_lost = True
+            return
+        for d in before:
+            for i in range(3):
+                self.quota[i] += after[d][i] - before[d][i]
+        self.quota_parts += 1
+
+    def quota_fields(self):
+        """What the CPU quotas did during the timed parts, summed over the client scope and the server containers (2026-12-24): periods with a runnable
+        task, periods in which a cgroup was held back, and the time it was held back. None when the run marked no timed part or a cgroup was unreadable."""
+        if self.quota_lost or not self.quota_parts:
+            return dict.fromkeys(QUOTA_KEYS)
+        periods, throttled, usec = self.quota
+        return dict(zip(QUOTA_KEYS, (periods, throttled, round(usec / 1000, 3))))
+
     def _client_clocks(self, end):
         """(scope `cpu.stat` seconds or None, `getrusage` seconds). The scope counts every thread and every child process as it runs, but the kernel brings a RUNNING task up to date only at a
         scheduler tick or a switch (1 to 4 ms); `getrusage` brings the caller up to date, but sees a child only once it was waited for. The order keeps our own file read out of the
@@ -572,12 +620,14 @@ class Meter:
         `ops` on an end mark is the number of operations the part timed. The client clocks are read last in a start mark and first in an end mark, so that our own reads of the server are not
         in the client's CPU."""
         if name == "start":
+            self._quota_open = self._quota_now()
             srv = self._server_cpu_s()
             self._open = (srv,) + self._client_clocks(False) + (time.perf_counter(),)
         elif self._open:
             t1 = time.perf_counter()
             cg1, ru1 = self._client_clocks(True)
             srv1 = self._server_cpu_s()
+            self._quota_add(self._quota_open, self._quota_now())
             srv0, cg0, ru0, t0 = self._open
             self._open = None
             self.acc[0] += t1 - t0
@@ -624,6 +674,7 @@ class Meter:
             "mem_sampler_period_s": self.period_s,
             "mem_sampler_samples": self.samples,
             "mem_sampler_cost_s": round(self.cost_s, 4),
+            **self.quota_fields(),
         }
 
 

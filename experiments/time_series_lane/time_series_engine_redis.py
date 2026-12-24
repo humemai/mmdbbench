@@ -37,6 +37,7 @@ import uuid
 
 import time_series_engines as te  # noqa: E402
 import table_engines as tl  # noqa: E402
+import hostjob  # noqa: E402
 
 data, bc = te.data, te.bc
 HOST_COL = te.HOST_COL
@@ -153,10 +154,7 @@ class TsRedis(te.TsBase, tl.Engine):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             "-v",
             f"{volume}:/data",

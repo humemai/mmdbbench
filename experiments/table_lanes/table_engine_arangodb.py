@@ -29,6 +29,7 @@ import uuid
 
 import arango_common
 import table_engines as tl
+import hostjob  # noqa: E402
 import table_arango_queries as aq
 import table_mongo_queries as mq
 import table_native as nat
@@ -44,11 +45,8 @@ IMAGE = ""
 
 
 def cpu_count(spec):
-    n = 0
-    for part in str(spec).split(","):
-        lo, _, hi = part.strip().partition("-")
-        n += (int(hi) - int(lo) + 1) if hi else 1
-    return max(1, n)
+    """The cores of a cell placed on the cpu list `spec` (`hostjob.cores_of`: its share under the queue)."""
+    return hostjob.cores_of(spec)
 
 
 def with_key(table, doc):
@@ -105,10 +103,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             *self._env(),
             "-v",

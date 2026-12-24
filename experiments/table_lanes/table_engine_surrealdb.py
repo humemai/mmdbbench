@@ -32,6 +32,7 @@ import time
 import uuid
 
 import table_engines as tl
+import hostjob  # noqa: E402
 import surreal_common
 import table_surreal_queries as sq
 import table_mongo_queries as mq
@@ -163,10 +164,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             "-v",
             f"{volume}:/store",

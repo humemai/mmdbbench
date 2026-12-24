@@ -27,54 +27,50 @@ HYBRID_KINDS = {"cpu_core": "0-11", "cpu_atom": "12-19"}
 
 
 def sets(n):
-    workers, kind, idle = ws.worker_sets(n)
-    return [sq.format_cpus(w) for w in workers], kind, {k: sq.format_cpus(v) for k, v in idle.items()}
+    slots, share, placement, kind, idle = ws.worker_sets(n)
+    return (slots, share, sq.format_cpus(placement)), kind, {k: sq.format_cpus(v) for k, v in idle.items()}
 
 
 def test_two_kinds_and_two_threads_per_fast_core(monkeypatch, tmp_path):
     fake_host(monkeypatch, tmp_path, HYBRID, HYBRID_KINDS)
     slow = {"efficiency cores": "12-19"}
-    assert sets(1) == (["0-1", "2-3", "4-5", "6-7", "8-9", "10-11"], "performance cores", slow)
-    assert sets(3) == (["0-5", "6-11"], "performance cores", slow)
+    assert sets(1) == ((6, 2, "0-11"), "performance cores", slow)
+    assert sets(3) == ((2, 6, "0-11"), "performance cores", slow)
 
 
-def test_a_job_that_holds_only_slow_cores_uses_them_and_says_what_is_left_over(monkeypatch, tmp_path):
+def test_a_job_that_holds_only_slow_cores_places_every_worker_on_all_of_them(monkeypatch, tmp_path):
     fake_host(monkeypatch, tmp_path, HYBRID, HYBRID_KINDS, given="12-19")
-    assert sets(3) == (["12-14", "15-17"], "efficiency cores", {"left over": "18-19"})
+    assert sets(3) == ((2, 3, "12-19"), "efficiency cores", {})
 
 
 def test_one_thread_per_core(monkeypatch, tmp_path):
     fake_host(monkeypatch, tmp_path, [(c,) for c in range(8)])
-    assert sets(1) == ([str(c) for c in range(8)], "cores of one kind", {})
-    assert sets(3) == (["0-2", "3-5"], "cores of one kind", {"left over": "6-7"})
+    assert sets(1) == ((8, 1, "0-7"), "cores of one kind", {})
+    assert sets(3) == ((2, 3, "0-7"), "cores of one kind", {})
 
 
 def test_one_kind_with_two_threads_per_core_numbered_apart(monkeypatch, tmp_path):
     fake_host(monkeypatch, tmp_path, [(c, c + 6) for c in range(6)])
-    assert sets(1)[0] == ["0,6", "1,7", "2,8", "3,9", "4,10", "5,11"]
-    assert sets(3)[0] == ["0-2,6-8", "3-5,9-11"]
+    assert sets(1)[0] == (6, 2, "0-11")
+    assert sets(3)[0] == (2, 6, "0-11")
 
 
 def test_a_core_of_which_only_one_thread_is_given_stays_idle(monkeypatch, tmp_path):
     fake_host(monkeypatch, tmp_path, HYBRID, HYBRID_KINDS, given="0-2")
-    assert sets(1) == (["0-1"], "performance cores", {"only part of the core given": "2"})
+    assert sets(1) == ((1, 2, "0-1"), "performance cores", {"only part of the core given": "2"})
 
 
 def test_without_humem_host_cpus_the_affinity_is_used(monkeypatch, tmp_path):
     fake_host(monkeypatch, tmp_path, [(0,), (1,), (2,)])
     monkeypatch.delenv("HUMEM_HOST_CPUS")
     monkeypatch.setattr(ws.os, "sched_getaffinity", lambda pid: {1, 2})
-    assert sets(1)[0] == ["1", "2"]
+    assert sets(1)[0] == (2, 1, "1-2")
 
 
-@pytest.mark.parametrize(
-    "workers,why",
-    [([[0], [1]], "share the physical core"), ([[0, 1, 12]], "mixes efficiency cores and performance cores")],
-)
-def test_bad_sets_are_refused(monkeypatch, tmp_path, workers, why):
-    fake_host(monkeypatch, tmp_path, HYBRID, HYBRID_KINDS)
-    with pytest.raises(sq.QueueError, match=why):
-        ws.check(workers, ws.topology(range(20)))
+def test_cores_with_different_thread_counts_have_no_share(monkeypatch, tmp_path):
+    fake_host(monkeypatch, tmp_path, [(0, 1), (2,), (3,)])
+    with pytest.raises(sq.QueueError, match="different numbers of threads"):
+        ws.worker_sets(1)
 
 
 def test_too_few_cores_and_unknown_cpus_are_refused_with_the_reason(monkeypatch, tmp_path):
@@ -92,9 +88,9 @@ def test_too_few_cores_and_unknown_cpus_are_refused_with_the_reason(monkeypatch,
 def test_queue_config_takes_the_sets_and_needs_budget_and_margin(monkeypatch, tmp_path, capsys):
     fake_host(monkeypatch, tmp_path, HYBRID, HYBRID_KINDS)
     cfg = ws.queue_config(56, 256, ws.EIGHT_CLIENT_CORES)
-    assert cfg.as_dict()["workers"] == ["0-5", "6-11"] and cfg.threads == 6 and cfg.budget_mb == 56 * 1024
+    assert (cfg.n, cfg.share, cfg.placement) == (2, 6, "0-11") and cfg.budget_mb == 56 * 1024
     assert (
-        "workers: 0-5/6-11 (physical cores per worker: 3, performance cores); idle cpus: 12-19"
+        "workers: 2 of 6 cpus each, all placed on cpus 0-11 (physical cores per worker: 3, performance cores); idle cpus: 12-19"
         in capsys.readouterr().out
     )
     with pytest.raises(sq.QueueError, match="no default"):

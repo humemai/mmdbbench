@@ -44,6 +44,7 @@ import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
 import graph_writes as writes  # noqa: E402
 import table_engines as tl  # noqa: E402
+import hostjob  # noqa: E402
 import vendor_memory  # noqa: E402
 
 NEO4J_IMAGE = os.environ.get(
@@ -139,10 +140,7 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(
                 vendor_memory.container_memory(self, tl.docker_memory(self.mem_gb), int(self.mem_gb * 1024))
             ),  # a function, not a GraphBase method: the text lane borrows this start code
@@ -451,10 +449,7 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
                     tl.LABEL,
                     "--label",
                     tl.RUN_LABEL,
-                    "--cpuset-cpus",
-                    self.cpus,
-                    "--cpus",
-                    str(tl.cores_of(self.cpus)),
+                    *hostjob.container_cpu_flags(self.cpus),
                     *tl.memory_flags(tl.docker_memory(self.mem_gb)),
                     "-e",
                     "NEO4J_AUTH=none",

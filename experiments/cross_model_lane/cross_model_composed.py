@@ -39,6 +39,7 @@ for p_ in (HERE, GL, os.path.dirname(HERE)):
 import cross_model_data as data  # noqa: E402
 import cross_model_effort as ceff  # noqa: E402
 import table_engines as tl  # noqa: E402
+import hostjob  # noqa: E402
 import vendor_memory  # noqa: E402
 from cross_model_engines import InjectedFailure, K  # noqa: E402
 
@@ -659,10 +660,7 @@ class CmComposedServed(CmComposed):
                 tl.LABEL,
                 "--label",
                 tl.RUN_LABEL,
-                "--cpuset-cpus",
-                self.cpus,
-                "--cpus",
-                str(tl.cores_of(self.cpus)),
+                *hostjob.container_cpu_flags(self.cpus),
                 *tl.memory_flags(
                     vendor_memory.container_memory(self, tl.docker_memory(self.mem_gb), int(self.mem_gb * 1024))
                 ),

@@ -16,6 +16,7 @@ import time
 import uuid
 
 import table_engines as tl
+import hostjob  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
 
 IMAGE = os.environ.get("MMDB_MONGO_SEARCH_IMAGE", "dbbench:mongo-search")
 USER, PASSWORD = (
@@ -93,10 +94,7 @@ def start(eng, vols, prefix):
         tl.LABEL,
         "--label",
         tl.RUN_LABEL,
-        "--cpuset-cpus",
-        eng.cpus,
-        "--cpus",
-        str(tl.cores_of(eng.cpus)),
+        *hostjob.container_cpu_flags(eng.cpus),
         *tl.memory_flags(tl.docker_memory(eng.mem_gb)),
         "-v",
         f"{vols['volume']}:/data/db",

@@ -75,8 +75,8 @@ def test_cores_of_counts_a_cpu_list():
 def test_the_cell_scope_carries_a_cpu_quota_of_the_cells_cores():
     import shared_queue as sq
 
-    assert "CPUQuota=200%" in sq.cgroup_prefix(1024, "x", "0-1")
-    assert "CPUQuota=600%" in sq.cgroup_prefix(1024, "x", "0-5")
+    assert "CPUQuota=200%" in sq.cgroup_prefix(1024, "x", 2)
+    assert "CPUQuota=600%" in sq.cgroup_prefix(1024, "x", 6)
     assert not any(a.startswith("CPUQuota") for a in sq.cgroup_prefix(1024, "x"))
 
 

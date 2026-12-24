@@ -45,6 +45,7 @@ for p_ in (HERE, TL, DL, GL, os.path.dirname(HERE)):
 import cross_model_data as data  # noqa: E402
 from cross_model_effort import EffortMixin, ef_ladder, nprobe_ladder  # noqa: E402
 import table_engines as tl  # noqa: E402
+import hostjob  # noqa: E402
 from document_engine_arangodb import ARANGO_IMAGE, LOAD_BATCH, PASSWORD, SYNTAX_ERRORS, DocArango  # noqa: E402
 from document_engine_surrealdb import IMAGE as SURREAL_IMAGE, DocSurreal  # noqa: E402
 import graph_engine_arcadedb as ga  # noqa: E402
@@ -520,10 +521,7 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             "--shm-size",
             "1g",

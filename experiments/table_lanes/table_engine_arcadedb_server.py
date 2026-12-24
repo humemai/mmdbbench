@@ -32,6 +32,7 @@ import lean_http
 import table_arcadedb_links as al
 import table_arcadedb_queries as aq
 import table_engines as tl
+import hostjob  # noqa: E402
 import table_tpch as tpch
 
 IMAGE = os.environ.get(
@@ -157,10 +158,7 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             *ab.env_args(self.ARCADEDB_BUILD, opts),
             "-v",

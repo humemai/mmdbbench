@@ -1,8 +1,8 @@
 """The vector lane's parallel pass: the shared queue (experiments/shared_queue.py, humemai/mmdbbench#378) over cells that are child processes.
 
-One run is one cell started as `argv_for(job)` under taskset on its worker's cpus (and in a cgroup scope with its memory limit when asked). The
+One run is one cell started as `argv_for(job)` under taskset on the shared placement, with its share as a CPU quota (and in a cgroup scope with its memory limit when asked). The
 driver logs one record per run to `queue.jsonl`: worker, cpus, start, end, the runs that overlapped it and for how long, the share of the run in which
-all workers were busy, the foreign load outside the workers. How busy the workers were is recorded and never a validity rule (verdict.run_valid, #378).
+all workers were busy, the foreign load outside the placement. How busy the workers were is recorded and never a validity rule (verdict.run_valid, #378).
 """
 
 import json
@@ -216,9 +216,7 @@ def queue_hooks(
     lane's own cell id); `rows()` returns the rows written so far (each has the `job` the child got in VECLANE_JOB). `env_extra` is added to the
     environment of every child (a mixed pass names its modality and id there, humemai/mmdbbench#648). `change_rows()` returns the rows of the changes (#907)."""
     passed, temp = gate()
-    used = set()
-    for w in cfg.workers:
-        used |= set(cpu_list(w))
+    used = set(cpu_list(cfg.placement))  # the pass's own cpus: every run is placed on all of them
 
     def start(job, cpus, need):
         exec_id = uuid.uuid4().hex  # one id per start: a restart or another pass that reuses the job id never shares it
@@ -227,7 +225,8 @@ def queue_hooks(
             VECLANE_MEM_LIMIT_MB=str(int(need)),
             VECLANE_JOB=job["job"],
             VECLANE_EXEC=exec_id,
-            VECLANE_WORKER=str(cfg.workers.index(cpus)),
+            VECLANE_WORKER=str(job["worker"]),
+            MMDB_CELL_CORES=str(cfg.share),
             VECLANE_CPUS=cpus,
             VECLANE_ROLE="data",
             MMDB_HELPER_CPUS=cpus,  # the helper containers of the cell run on its cpus (`hostjob.JOB_LABEL`, #878)
@@ -237,7 +236,7 @@ def queue_hooks(
         if taskset:
             argv = ["taskset", "-c", cpus] + argv
         if cgroup:
-            argv = sq.cgroup_prefix(need, "vl-" + job["job"], cpus if taskset else None) + argv
+            argv = sq.cgroup_prefix(need, "vl-" + job["job"], cfg.share if taskset else None) + argv
         stat0 = covariates.parse_cpu_busy(read_stat() or "")
         return _Child(
             subprocess.Popen(argv, env=env, start_new_session=True),

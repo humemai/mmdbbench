@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if os.path.dirname(HERE) not in sys.path:
     sys.path.insert(0, os.path.dirname(HERE))
 import bench_common  # noqa: E402
-from hostjob import JOB_LABEL, cores_of, memory_flags  # noqa: E402  the label of a host job's containers (humem-ops#971)
+from hostjob import JOB_LABEL, container_cpu_flags, cores_of, memory_flags  # noqa: E402  the label of a host job's containers (humem-ops#971)
 import arcadedb_build  # noqa: E402
 import qdrant_index_facts  # noqa: E402  the algorithm and effort of the HNSW build, read back (v1.21.0)
 import bounded_class as bc  # noqa: E402
@@ -819,7 +819,7 @@ class PgVector(ServedEngine):
             *self.volume_args(create=False),
         ]
         if self.cfg.cpuset:
-            a += ["--cpuset-cpus", self.cfg.cpuset, "--cpus", str(cores_of(self.cfg.cpuset))]
+            a += container_cpu_flags(self.cfg.cpuset)
         a += containers.owner_labels()  # the label of this harness and the owner process: the sweep removes what an owner that is gone left (containers.py)
         a += JOB_LABEL  # the host's job runner finds a job's containers by this label (hostjob.py)
         a += [
@@ -951,7 +951,7 @@ def start_container(cfg, image, ports, args=(), command=()):
         *memory_flags(cfg.container_memory()),
     ]  # no `--rm`: `State.OOMKilled` is read before the removal
     if cfg.cpuset:
-        a += ["--cpuset-cpus", cfg.cpuset, "--cpus", str(cores_of(cfg.cpuset))]
+        a += container_cpu_flags(cfg.cpuset)
     for p in ports:
         a += ["-p", f"127.0.0.1::{p}"]
     a += containers.owner_labels()

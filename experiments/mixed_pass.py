@@ -156,7 +156,7 @@ class Lane:
     def calibration_hooks(self, cfg, caps, log):
         """`start` and `finish` of this lane's calibration runs at `caps` {cell: MiB} (never data); each run's peak is written as it ends."""
         self.setup()
-        ctx = dict(self.ctx, claim_cpus=",".join(cfg.workers))
+        ctx = dict(self.ctx, claim_cpus=cfg.placement)
         return driver.lane_hooks(
             ctx, cfg, self.schedule, self.cbid, caps, calibration=True, row_extra={"modality": self.name}, log=log
         )
@@ -204,7 +204,7 @@ class Lane:
 
     def hooks(self, cfg, pass_id, learned, log):
         """The `start` and `finish` of `shared_queue.run_queue` for this lane's runs (their job `cell` is the lane's own cell id)."""
-        ctx = dict(self.ctx, claim_cpus=",".join(cfg.workers))
+        ctx = dict(self.ctx, claim_cpus=cfg.placement)
         return driver.lane_hooks(
             ctx,
             cfg,

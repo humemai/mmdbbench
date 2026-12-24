@@ -33,6 +33,7 @@ import bounded_class as bc  # noqa: E402
 import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
+import hostjob  # noqa: E402
 import arango_common  # noqa: E402
 from document_engine_arangodb import ARANGO_IMAGE, PASSWORD, SYNTAX_ERRORS, cpu_count  # noqa: E402
 
@@ -131,10 +132,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             *env,
             "-v",

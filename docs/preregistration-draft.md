@@ -351,7 +351,7 @@ The statement for every page that shows these results (*proposed*): "These workl
 
 ## Open decisions
 
-Decisions 1 and 6 were made on 2026-11-30. Each of the others has a recommendation, and all are the owner's to make. Decisions 12 to 21 were added on 2026-12-01 with the review's first three changes, for the choices in them that the review leaves open or that are the owner's.
+Decisions 1 and 6 were made on 2026-11-30, and each row decided later says so with its date. Each of the others has a recommendation, and all are the owner's to make. Decisions 12 to 21 were added on 2026-12-01 with the review's first three changes, for the choices in them that the review leaves open or that are the owner's.
 
 | # | Decision | Recommendation |
 |---|---|---|

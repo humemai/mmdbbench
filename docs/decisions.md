@@ -449,7 +449,7 @@ Changed 2026-12-24: a cell is no longer pinned to cores of its own, see the last
 
 ## A cell is not pinned to cores of its own (2026-12-24)
 
-The owner's rule: a job asks for a core type and a number of cores, never for chosen cores, and that holds inside a pass too. So a worker of the shared queue is now a slot. The number of slots and the share of each still follow from the cores of the job (the entry of 2026-12-23): one physical core with its threads for a one-client cell, three for an 8-client cell, one kind of core only. Every slot is placed on all usable cores of that kind, and its share is a CPU quota. This replaces the pinning in the entries of 2026-12-14 and 2026-12-17.
+[#975](https://github.com/humemai/mmdbbench/issues/975). The owner's rule: a job asks for a core type and a number of cores, never for chosen cores, and that holds inside a pass too. So a worker of the shared queue is now a slot. The number of slots and the share of each still follow from the cores of the job (the entry of 2026-12-23): one physical core with its threads for a one-client cell, three for an 8-client cell, one kind of core only. Every slot is placed on all usable cores of that kind, and its share is a CPU quota. This replaces the pinning in the entries of 2026-12-14 and 2026-12-17.
 
 The queue gives the share to the cell in `MMDB_CELL_CORES`, in calibration runs and timed runs alike. Every quota and every pool setting that the harness derives from the cores of a cell reads it. An engine that sizes its pools itself has to read the quota; an engine that reads only the affinity of its process now sees all cores of the placement.
 

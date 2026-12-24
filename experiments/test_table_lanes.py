@@ -991,7 +991,7 @@ def _qualify(tmp_path, monkeypatch, cap_s, script, want=0, cname=None, backend="
     import table_cli
 
     work = tmp_path / "work"
-    work.mkdir(parents=True)
+    work.mkdir(parents=True, exist_ok=True)
     fpath = work / f"forms_{backend}.json"
     fpath.write_text(json.dumps({f"q{n:02d}": {"outcome": "answered"} for n in range(1, 23) if n not in (9, 10)}))
 
@@ -1027,6 +1027,8 @@ def _qualify(tmp_path, monkeypatch, cap_s, script, want=0, cname=None, backend="
 
 
 def test_an_answer_of_duckdb_that_fails_the_official_file_never_becomes_a_reference(tmp_path, monkeypatch):
+    (tmp_path / "work" / "ref").mkdir(parents=True)
+    (tmp_path / "work" / "ref" / "q9.json").write_text('[["an answer that an older version kept"]]')
     forms = _qualify(tmp_path, monkeypatch, 5, lambda n: [[n]], backend="duckdb", right=lambda n: n == 10)
     assert forms["q09"]["outcome"] == "wrong" and forms["q10"]["form"] == "f"
     assert [p.name for p in (tmp_path / "work" / "ref").iterdir()] == ["q10.json"]

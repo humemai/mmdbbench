@@ -274,19 +274,21 @@ def _qualify_once(a):
                     capped = {"outcome": status, "error": err, "tried": tried}
                     break
                 continue
-            full = cells.full_reference(n, ref_dir)
-            unchecked = None
-            if a.backend == "duckdb" and full is None:
-                # DuckDB's answer at full precision is the reference of the ratio and average columns (the kit prints them rounded); it is the only answer written here. Where the kit
-                # has an answer, DuckDB's is checked against that first and kept only when it is right. `full` stays None: its ratio columns are not checked against themselves.
-                unchecked = [[str(v) if v is not None else None for v in r] for r in rows]
-                if ref is None:
-                    json.dump(unchecked, open(os.path.join(ref_dir, f"q{n}.json"), "w"))
-                    unchecked = None
+            if a.backend == "duckdb":
+                # DuckDB's answer at full precision is the reference of the ratio and average columns (the kit prints them rounded); it is the only answer written here. Its own ratio
+                # columns are checked against the kit's printed answer, never against an answer of itself, and it becomes the reference only when it is right.
+                path = os.path.join(ref_dir, f"q{n}.json")
+                exact = [[str(v) if v is not None else None for v in r] for r in rows]
+                if ref is None:  # no answer in the kit (another scale factor): DuckDB's is the only reference there is
+                    core.write_json_atomic(path, exact)
                     ref, src = cells.reference(n, answers_dir, ref_dir)
-            ok, note = cells.check_answer(rows, ref, n, full)
-            if ok and unchecked is not None:
-                json.dump(unchecked, open(os.path.join(ref_dir, f"q{n}.json"), "w"))
+                ok, note = cells.check_answer(rows, ref, n, None)
+                if ok:
+                    core.write_json_atomic(path, exact)
+                elif src == "kit" and os.path.exists(path):
+                    os.remove(path)
+            else:
+                ok, note = cells.check_answer(rows, ref, n, cells.full_reference(n, ref_dir))
             tried.append(
                 {
                     "form": form,

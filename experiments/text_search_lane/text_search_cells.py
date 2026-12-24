@@ -10,7 +10,7 @@ A cell is (backend, lane, scale, workload, durability class), the key format of 
   text_search_write   `insert-batch` (documents added in batches, the index current afterwards) and `T09` (one document inserted, then the time until it is searchable),
                each in the class `bounded` (design 3.0). `T10` (the text of one loaded document changed) and `T11` (one loaded
                document deleted), one transaction each, `bounded`, for the backends of `CHANGE_BACKENDS` (mmdbbench#897). `T09`, the smallest write operation, also runs once more at the small size in the class `strict`: the check
-               cell `T09.aligned@strict`, solo, n=3, never in the parallel pass, beside its `@bounded` twin. An engine flagged `stricter` has only the one cell.
+               cell `T09.aligned@strict`, in the mixed pass beside its `@bounded` twin. An engine flagged `stricter` has only the one cell.
 
 The logical definitions below are the design page's own words; a definition the page leaves open is marked `question` and is listed in PREREG-text-search-lane.md.
 """
@@ -51,7 +51,7 @@ CHANGE_BACKENDS = frozenset(
 )
 BOUNDED, STRICT = bc.BOUNDED, bc.STRICT  # the class of every timed write, and the check cell's class (design 3.0)
 CHECK_CELL = T09  # the smallest write operation of the lane
-CHECK_REPS = 3  # the check cell runs solo, n=3
+CHECK_REPS = 3  # repetitions of the check cell under the `solo` command
 CAPABILITIES = ["bm25_params", "analyzer_choice", "fusion"]
 
 # id, lane, kind, name, logical definition (design 3.7), how the answer is compared, evidence, question (None when the page is complete)
@@ -215,7 +215,7 @@ def check_cell_applies(backend, scale):
 
 
 def is_check_cell(cell):
-    """A cell or a row of the `strict` class: solo only, never in the parallel pass."""
+    """A cell or a row of the `strict` class."""
     return cell.get("durability_class") == STRICT
 
 

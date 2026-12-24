@@ -56,7 +56,7 @@ import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
 import vendor_memory  # noqa: E402
 
-# server 9.5.4 by digest, the pin of the sparse and dense lanes and of the durability audit (`durability_audit/engines.py`, COMPARATORS.md)
+# server 9.6.0 by digest, the pin of the sparse and dense lanes and of the durability audit (`durability_audit/engines.py`, COMPARATORS.md)
 ES_IMAGE = os.environ.get(
     "DOCLANES_ES_IMAGE",
     "docker.elastic.co/elasticsearch/elasticsearch@sha256:ff159fe107068d95a96c377267b193194875e855fd488df289be80da1e8a2d3b",

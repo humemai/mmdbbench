@@ -604,12 +604,12 @@ class TsPostgres(TsBase, tl.PostgresEngine):
 TIMESCALE_IMAGE = os.environ.get(
     "TSLANE_TIMESCALE_IMAGE",
     "timescale/timescaledb@sha256:af11314fa86e7b62287441aea87c24411999562c09126c90781104f57609b5de",
-)  # 2.31.0-pg18, the pin of COMPARATORS.md
+)  # 2.32.3-pg18, the pin of COMPARATORS.md
 HYPERTABLE_CHUNK_S = 43200  # 12 hours in epoch seconds, the chunk interval of TSBS's own TimescaleDB loader (`-chunk-time 12h`); `time` is a BIGINT of epoch seconds here
 
 
 class TsTimescale(TsPostgres):
-    """TimescaleDB 2.31.0 on PostgreSQL 18 in a container (`TIMESCALE_IMAGE`, pinned by digest): the PostgreSQL class with the extension created in the database and each measurement turned into a
+    """TimescaleDB 2.32.3 on PostgreSQL 18 in a container (`TIMESCALE_IMAGE`, pinned by digest): the PostgreSQL class with the extension created in the database and each measurement turned into a
     hypertable on `time` (chunks of 12 hours, the TSBS loader's default; the `time` column stays the BIGINT of epoch seconds of every other engine, so a query type has two forms: the statements TSBS
     generates for TimescaleDB, with `time_bucket`, are the first, and the lane's common text, with no `time_bucket`, the second, #879). `create_hypertable` is called with `create_default_indexes => false`, so the indexes are the lane's own `(hostname, time)` and `(time)`, created after the
     load like every engine's. Bulk path: `COPY FROM STDIN` into the hypertable. The class is `synchronous_commit` as for PostgreSQL (the server is the same, design 6.6), read back with `SHOW`;

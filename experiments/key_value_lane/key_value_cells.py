@@ -2,7 +2,7 @@
 
 A cell is (backend, lane, scale, workload, durability class), the key format of the table lanes (`table_core.cell_id`). The workload part carries the registered
 client count: `A.8clients` is workload A with 8 clients. Workload C only reads and has no durability class (`-`); the other five write and run in the class
-`bounded` (design 3.0), and workload A at its smallest client count runs once more at `strict`, solo and n=3: the check cell (`key_value_durability`). An engine flagged `stricter`
+`bounded` (design 3.0), and workload A at its smallest client count runs once more at `strict`: the check cell (`key_value_durability`). An engine flagged `stricter`
 (DuckDB) has the `bounded` cells only. Every run starts from a fresh copy of the loaded store and replays one recorded trace (`key_value_data`), so a cell does not depend on the cells run before.
 """
 
@@ -158,7 +158,7 @@ def cell_list(backends, scale=SCALE, clients=CLIENT_COUNTS, workloads=TIMED_WORK
 
 
 def is_check(cell):
-    """The strict check cell: solo, n=3, not part of the parallel pass."""
+    """The strict check cell. The mixed pass runs it like every other cell (design 3.0)."""
     return cell.get("durability_class") == kd.CHECK_CLASS
 
 

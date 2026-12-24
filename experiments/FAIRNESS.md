@@ -1,5 +1,7 @@
 # The fairness contract
 
+**Scope.** This file describes how the published 26.12 run (the `2026-11` instrument) was operated. The rules of the next run are in [docs/methodology.md](../docs/methodology.md) and each lane's `PREREG` file; where this file differs, they hold.
+
 Every number on the page compares systems. A comparison is only worth printing if both sides were given the same thing. This file says what "the same thing" means, what is allowed to differ, and what is checked mechanically rather than remembered.
 
 `fairness_check.py` is one of the gates `refresh_web_page.py` runs (`equivalence_check`, `resource_check`, `provenance_check`, `fairness_check`, `page_check`, `version_consistency_check`, `version_pin_check`). It fails loudly rather than warning quietly.

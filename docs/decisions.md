@@ -480,3 +480,7 @@ How each engine of the pass sizes itself when it is placed on more cpus than its
 ArangoDB started 8 more threads on 12 cpus than on 4 until `OMP_NUM_THREADS` was set to the share, in every lane. Two pools still have the size of the host at every placement, and had it while cells were pinned: the V8 workers of ArangoDB (one thread fewer than the host has) and the `prefetch` threads of MongoDB. The quota holds both.
 
 No timed row existed when this was decided.
+
+## The printed figure is the median, and the geometric mean stays inside the checks (2026-12-24)
+
+[#794](https://github.com/humemai/mmdbbench/issues/794). Two entries above speak of the geometric mean as "the figure of a cell" (2026-12-14 and 2026-12-21), while the entry of 2026-08-13 and the page code print the median. This settles it for every lane: the page prints the median of the valid runs (3, or 5) with the lowest and the highest run, and the comparison rule B1 reads those medians before they are rounded for print. The analysis also computes the geometric mean, for the A/A control and the run index only. The rule for how many runs a cell needs does not change. No timed row of the next pass existed when this was written.

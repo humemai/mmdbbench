@@ -1102,7 +1102,7 @@ MAX_TOPUP = 2
 CLASSES = ("memory", "disk", "compute", "heat", "light")
 HIGHER_IS_BETTER = ("ops_per_s",)
 N_RUNS = 5
-CHECK_RUNS = 3  # the strict check cell runs solo, n=3, and is not part of the parallel pass (design 3.0)
+CHECK_RUNS = 3  # repetitions of the strict check cell under the `solo` command; the mixed pass runs it like every other cell (design 3.0)
 OLTP_HALF = 0.10
 # The lanes of the study. The table lanes are the default; another lane family (experiments/document_lanes) sets its own with `use_lanes` before it
 # builds a schedule or reads a verdict. A cell id has the form backend/lane/scale/workload@durability.

@@ -400,7 +400,7 @@ def cmd_solo(a):
     driver.solo_pass(ctx, [(c, bool(f.get("form"))) for c, f in cs if not kc.is_check(c)], reps=a.reps)
     driver.solo_pass(
         ctx, [(c, bool(f.get("form"))) for c, f in cs if kc.is_check(c)], reps=min(a.reps, kd.CHECK_REPS)
-    )  # the check cell: solo, n=3 (design 3.0)
+    )  # the check cell, n=3 under this `solo` command
     return 0
 
 

@@ -392,7 +392,7 @@ def client_main(
     go=None,
     release=None,
 ):
-    """With `go` and `release` (events) the parent marks the cell's meter around the timed phase (`client_runner._Window`): the client says `ready` after
+    """With `go` and `release` (semaphores) the parent marks the cell's meter around the timed phase (`client_runner._Window`): the client says `ready` after
     the warm-up and waits for `go`, and says `done` after its last operation and waits for `release`.
 
     One client: open its own session, replay the warm-up, wait at the barrier, replay the timed positions, and put its result on `out`: `(t, payload)`
@@ -423,7 +423,7 @@ def client_main(
         released = True
         if go is not None:
             out.put(("ready", t))
-            go.wait()  # every client has warmed up and the parent has marked the start
+            go.acquire()  # every client has warmed up and the parent has marked the start
         lat, keep = {k: array.array("d") for k in data.OP_NAMES.values()}, ([] if keep_answers else None)
         t_first = (
             time.monotonic()
@@ -444,7 +444,7 @@ def client_main(
         t_last = time.monotonic()
         if release is not None:
             out.put(("done", sum(len(v) for v in lat.values())))
-            release.wait()  # the parent marks the end first: nothing below is in the CPU figure
+            release.acquire()  # the parent marks the end first: nothing below is in the CPU figure
         out.put(
             (
                 t,
@@ -532,7 +532,7 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
     if mode == "threads":
         acked, barrier, out, stop = bytearray(n), threading.Barrier(clients), queue.Queue(), threading.Event()
         done, clock = bytearray(n), ([0.0, 0.0], threading.Lock())
-        go, release = threading.Event(), threading.Event()
+        go, release = threading.Semaphore(0), threading.Semaphore(0)
         workers = [
             threading.Thread(
                 target=client_main,
@@ -560,7 +560,7 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
         ctx = multiprocessing.get_context("spawn")
         acked, barrier, out, stop = ctx.RawArray("b", n), ctx.Barrier(clients), ctx.Queue(), ctx.Event()
         done, clock = ctx.RawArray("b", n), (ctx.RawArray("d", 2), ctx.Lock())
-        go, release = ctx.Event(), ctx.Event()
+        go, release = ctx.Semaphore(0), ctx.Semaphore(0)
         spec = eng.client_spec()
         workers = [
             ctx.Process(

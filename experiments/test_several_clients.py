@@ -238,3 +238,28 @@ def test_a_client_error_read_after_its_worker_ended_still_releases_the_others():
     notes = []
     results = cr.collect([Gone()], Late(), on_note=lambda kind, payload: notes.append((kind, payload)))
     assert results == {0: {"error": "boom"}} and notes == [("error", 0)]
+
+
+def _sleep_at(gate):
+    gate.acquire()
+
+
+def test_a_client_killed_while_it_waits_does_not_block_the_parent():
+    """The kernel can kill a client at a gate (memory limit): the parent must still open the gate for the others and go on."""
+    import multiprocessing
+    import threading
+    import time
+
+    ctx = multiprocessing.get_context("spawn")
+    go, release = ctx.Semaphore(0), ctx.Semaphore(0)
+    clients = [ctx.Process(target=_sleep_at, args=(go,), daemon=True) for _ in range(2)]
+    for c in clients:
+        c.start()
+    time.sleep(2)
+    clients[0].kill()
+    clients[0].join()
+    opener = threading.Thread(target=cr._Window(2, "processes", go, release).fail, daemon=True)
+    opener.start()
+    opener.join(10)
+    clients[1].join(10)
+    assert not opener.is_alive() and clients[1].exitcode == 0

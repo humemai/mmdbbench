@@ -670,6 +670,8 @@ class Meter:
             "cores_used": (cl + sv) / wall,
             "cpu_source": "cgroup" if use_scope else "rusage",
         }
+        if self.cpu_lost:  # a server's share is missing: only what the client used is known
+            return {k: out[k] for k in ("cpu_window_client_s", "cpu_window_wall_s", "cpu_source")}
         if ops:
             out["cpu_ms_per_op"] = 1000 * (cl + sv) / ops
         return out

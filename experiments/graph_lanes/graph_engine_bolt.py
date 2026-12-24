@@ -1,7 +1,7 @@
 """Neo4j in the graph lanes: a served engine (a container, pinned by digest), one openCypher text over Bolt through the `neo4j` Python driver
 (the engines' own documented client path). One engine among the peers of the lane: nothing here is a claim about quality, it records what the class does.
 
-Roster and pins (COMPARATORS.md): `neo4j@sha256:1d3f7f7a...` (2026.10.2 community), driver `neo4j==6.4.1`.
+Roster and pins (COMPARATORS.md): `neo4j@sha256:1d3f7f7a...` (2026.11.0 community), driver `neo4j==6.4.1`.
 
 Graph model: `(:Person {id, first_name, city})`, `(:Message {id})-[:HAS_CREATOR]->(:Person)`, `(:Message)-[:HAS_TAG]->(:Tag {id})`, and
 `(:Person)-[:KNOWS {since}]->(:Person)` once per DIRECTION of a friendship (the file holds both directions, so a cell counts what the SQL forms count).

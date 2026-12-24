@@ -1496,7 +1496,7 @@ class KVPostgres(KVMixin, tl.PostgresEngine):
 
 MONGO_IMAGE = os.environ.get(
     "KV_MONGO_IMAGE", "mongo@sha256:d1abe5d5fdd87e8f4b69dc66cc7f969d56dc723de91cb17bb5a56ab428f06dd8"
-)  # mongo:9.0.8, the pin of COMPARATORS.md (the document lanes' pin)
+)  # mongo:9.0.9, the pin of COMPARATORS.md (the document lanes' pin)
 MONGO_DB = "kvbench"
 MONGO_JOURNAL_MS = 100
 MONGO_WRITE_CONCERN = {"bounded": {"w": 1, "j": False}, "strict": {"w": 1, "j": True}}

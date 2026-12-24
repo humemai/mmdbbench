@@ -77,7 +77,7 @@ import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402
 
-# mongo:9.0.8 by digest: the tag can move, the digest cannot (COMPARATORS.md).
+# mongo:9.0.9 by digest: the tag can move, the digest cannot (COMPARATORS.md).
 MONGO_IMAGE = os.environ.get(
     "DOCLANES_MONGO_IMAGE", "mongo@sha256:d1abe5d5fdd87e8f4b69dc66cc7f969d56dc723de91cb17bb5a56ab428f06dd8"
 )

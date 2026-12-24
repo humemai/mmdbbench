@@ -334,7 +334,7 @@ def table_of(table_id, title, dataset, source, rows, column_order, conditions=()
     for column, direction in directions.items():
         if column in up:  # a quality score between 0 and 1: the ratio rule would mark nearly every database
             continue
-        # a row passed with a word is not ranked, also where it keeps a figure; a size table passes none, so its load and disk figures are ranked
+        # a row passed with a word is not ranked, also where it keeps a figure (the disk of a vector cell that reached no recall)
         cells = [(e["scale"], {"text": word} if word else e["metrics"][column]) for e, word in rows]
         for i in best_cells(cells, direction):
             e = rows[i][0]
@@ -468,8 +468,7 @@ def size_entry(label, name, deployment, versions, row_label, cell, word, load, d
     for key, column in (("mem_owned_mib", MEMORY_COLUMN), ("cpu_window_s", CPU_COLUMN)):
         value = (cell.get("resources") or {}).get(key)
         stats[column] = median_stat(value) if value and not word else {"text": word or "not recorded"}
-    e = entry(label, name, deployment, row_label, versions, group or deployment, stats, row_label=row_label)
-    return e, None
+    return entry(label, name, deployment, row_label, versions, group or deployment, stats, row_label=row_label)
 
 
 SIZE_COLUMNS = [LOAD_COLUMN, MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN]
@@ -684,7 +683,7 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
         # the store the query cells of this lane open
         store = f"{text_search_data.BY_SCALE[c['scale']]}/{name}.aligned" if lane == "text_search" else name
         record = loads.get(store) or {}
-        gone = outcome if outcome in ("over cap", "out of memory") else "not recorded"
+        gone = outcome if outcome in ("over cap", "out of memory", "not run") else "not recorded"
         disk = recorded(record.get("store_bytes"), 1048576) or {"text": gone}
         load = recorded(record.get("build_s")) or {"text": gone}
         if load_cell:
@@ -701,7 +700,8 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
                 if state in FIGURES and value
                 else {"text": "not recorded" if state in FIGURES else state}
             )
-        rows.append(size_entry(label, name, deployment, versions, label, cell, word, load, disk))
+        # the load and the disk are of the load, which has an outcome of its own: they are ranked whatever the query cell ended as
+        rows.append((size_entry(label, name, deployment, versions, label, cell, word, load, disk), None))
     how = (
         "load time (index build included) is the bulk-load cell of the timed pass"
         if load_cell
@@ -775,20 +775,19 @@ def vector_tables(verdict, versions, source):
                 )
                 for kept, rows in ((in_main_table(label), size), (is_arcadedb(label), arcade_size)):
                     if kept:  # `table_of` writes into the metrics of a row, so each table gets its own
-                        rows.append(
-                            size_entry(
-                                label,
-                                name,
-                                deployment,
-                                versions,
-                                f"{label}, {dataset}",
-                                cell,
-                                word,
-                                dict(load),
-                                dict(disk),
-                                group=f"{deployment} {dataset}",
-                            )
+                        e = size_entry(
+                            label,
+                            name,
+                            deployment,
+                            versions,
+                            f"{label}, {dataset}",
+                            cell,
+                            word,
+                            dict(load),
+                            dict(disk),
+                            group=f"{deployment} {dataset}",
                         )
+                        rows.append((e, word))  # load and search are one cell here, so its outcome counts for both
             if in_main_table(label):
                 main.append(row(label, deployment))
             if is_arcadedb(label):

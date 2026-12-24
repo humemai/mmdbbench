@@ -292,6 +292,30 @@ def test_an_outcome_without_a_speed_is_shown_as_its_word(built):
     )
 
 
+def test_a_size_table_marks_no_vector_cell_without_a_result(built):
+    """Every database has the same disk figure here: those that were reached tie for best, and the one that was not is never marked."""
+    verdict = json.loads((built[0] / "vector/run/verdict.json").read_text())
+    cells = verdict["cells"]
+    cells["arangodb/sift1m"]["resources"] = cells["qdrant/sift1m"]["resources"]
+    (tables, _), _ = rp.vector_tables(verdict, {}, "s")
+    rows = {e["backend"]: e["metrics"] for t in tables if t["id"] == "vector-size" for e in t["entries"]}
+    figure_ = {"median": 5.0, "min": 5.0, "max": 5.0, "n": 3}
+    assert rows["Qdrant, sift1m"]["disk MiB"] == {**figure_, "best": True}
+    assert rows["ArangoDB server, sift1m"]["disk MiB"] == figure_
+
+
+def test_a_database_that_did_not_run_leaves_its_size_table_without_a_best(tmp_path):
+    cid = "sqlite/table_olap/tpch_small/q01@-"
+    root = work_root(tmp_path, {"table": {cid: "not run"}})
+    verdict = json.loads((root / rp.KITS["table"][0] / "work/verdicts.json").read_text())
+    verdict["loads"].pop("sqlite", None)
+    tables, _ = rp.kit_tables("table", verdict, "s")
+    table = next(t for t in tables["table-olap"][0] if t["id"] == "table-olap-size")
+    sqlite = next(e for e in table["entries"] if e["backend"] == "SQLite")["metrics"]
+    assert sqlite["load s"] == sqlite["disk MiB"] == {"text": "not run"}
+    assert not any(stat.get("best") for e in table["entries"] for stat in e["metrics"].values())
+
+
 def test_size_rows_of_two_data_sets_are_not_ranked_together(built):
     table, _ = cells_of(built[1], "vector-size")
     groups = {e["backend"]: e["scale"] for e in table["entries"]}

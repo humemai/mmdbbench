@@ -140,11 +140,15 @@ def tree_tasks(root):
         pid = todo.pop()
         todo += kids.get(pid, [])
         try:
-            for tid in os.listdir(f"/proc/{pid}/task"):
+            tids = os.listdir(f"/proc/{pid}/task")
+        except OSError:
+            continue
+        for tid in tids:
+            try:
                 with open(f"/proc/{pid}/task/{tid}/comm") as f:
                     names[re.sub(r"\d+", "#", f.read().strip())] += 1
-        except OSError:
-            pass
+            except OSError:  # this thread ended after the listing; the others still count
+                pass
     return names
 
 
@@ -414,7 +418,9 @@ class Postgres(Served):
         return psql(c, "select 1") == "1"
 
     def load(self, c):
-        psql(c, "create table t as select generate_series(1,100000) i")
+        # above min_parallel_table_scan_size (8 MB), so that a query can use parallel workers
+        psql(c, "create table t as select generate_series(1,400000) i")
+        psql(c, "analyze t")
         psql(c, "select count(*), sum(i) from t")
 
     def query(self, c):
@@ -1335,7 +1341,7 @@ def host_sized(row):
 
 
 def error_of(row):
-    return str(row["error"])[-90:].replace("\n", " ")
+    return str(row["error"])[-90:].replace("\n", " ").replace("|", "/")
 
 
 def verdict(small, large):
@@ -1356,13 +1362,23 @@ def verdict(small, large):
     return pools_verdict(small, large) + note
 
 
+def pool_threads(row, sample):
+    """The threads of a sample; under load without the client connections, whose number is the load's."""
+    names = row.get("thread_names") or {}
+    return row[sample] - (sum(names.get(k, 0) for k in NOT_POOLS) if sample == "threads_load" else 0)
+
+
 def pools_verdict(small, large):
     keys = pool_of(small).keys() | pool_of(large)
     partial = small.get("pool_error") or large.get("pool_error")
     if partial:  # only what both rows could read is compared
         keys = pool_of(small).keys() & pool_of(large)
     changed = [k for k in keys if pool_of(small).get(k) != pool_of(large).get(k)]
-    grew = [k for k in ("threads_idle", "threads_load") if abs(large[k] - small[k]) > THREAD_TOLERANCE]
+    grew = [
+        k
+        for k in ("threads_idle", "threads_load")
+        if abs(pool_threads(large, k) - pool_threads(small, k)) > THREAD_TOLERANCE
+    ]
     if changed or grew:
         why = [f"{k} {pool_of(small).get(k)}->{pool_of(large).get(k)}" for k in sorted(changed)]
         a, b = small.get("thread_names") or {}, large.get("thread_names") or {}
@@ -1394,7 +1410,9 @@ def pool_text(small, large):
     ]
     text = []
     for d, seen in zip((a, b), sig):
-        parts = [f"{k.removeprefix('arcadedb.')}={str(d.get(k))[:60]}" for k in keys] + ([seen] if seen else [])
+        parts = [f"{k.removeprefix('arcadedb.')}={str(d.get(k))[:60].replace('|', '/')}" for k in keys] + (
+            [seen] if seen else []
+        )
         text.append("; ".join(parts) or "none reported")
     return text
 
@@ -1542,6 +1560,7 @@ def main():
                 if not row.get("removed"):
                     raise SystemExit(
                         f"scope of {row['engine']} is still there; stop before the next engine shares its CPUs"
+                        f" (error of the row: {row.get('error', 'none')})"
                     )
                 print(
                     row["engine"],

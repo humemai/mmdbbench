@@ -121,3 +121,11 @@ def test_a_scope_that_times_out_is_stopped_by_name(monkeypatch, tmp_path):
     assert (
         stopped and stopped[0].startswith("audit-sqlite-") and row["removed"] is False and "timed out" in row["error"]
     )
+
+
+def test_more_client_connections_alone_are_not_a_pool_that_follows_the_cpus():
+    small = {"threads_idle": 30, "threads_load": 40, "thread_names": {"conn#": 5, "worker": 35}, "share": 2}
+    large = {"threads_idle": 30, "threads_load": 46, "thread_names": {"conn#": 11, "worker": 35}, "share": 2}
+    assert audit.pools_verdict(small, large) == "ok"
+    large = {"threads_idle": 30, "threads_load": 46, "thread_names": {"conn#": 5, "worker": 41}, "share": 2}
+    assert audit.pools_verdict(small, large) == "follows the visible CPUs (`worker` 35->41)"

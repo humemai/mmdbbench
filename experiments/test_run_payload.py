@@ -499,6 +499,9 @@ def test_the_changes_key_of_the_vector_verdict_is_optional_and_shown(built):
     assert rows["SurrealDB embedded"]["add p50 ms"] == {"text": "not run"}
     assert rows["ArangoDB server"]["add p50 ms"] == {"text": "not reached"}  # no changes entry: the cell's own outcome
     four = next(t for t in tables if t["id"] == "vector-arcadedb-changes")
+    # only the data set of the changing test has rows: a `not run` row of another one would take every best mark away
+    assert {t["id"] for t in tables if t["id"].startswith("vector-changes")} == {"vector-changes-sift1m"}
+    assert {e["backend"].split(", ")[1] for e in four["entries"]} == {"sift1m"}
     assert {e["backend"].split(",")[0] for e in four["entries"]} == FOUR_VERSIONS
 
 

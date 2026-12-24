@@ -740,6 +740,8 @@ def vector_tables(verdict, versions, source):
     for cid, cell in found.items():
         check_outcome("vector", cid, cell.get("outcome"))
     datasets = list(dict.fromkeys(schedule.split_cell(c)[1] for c in registered))
+    # the changing test runs on one data set: the others get no row, because a row of `not run` would say that a database missed it
+    with_changes = {schedule.split_cell(c)[1] for c in changes}
     order = engines_of("vector")
     main_columns = [name for key in VECTOR_METRICS for name in column_names(key)] + [RECALL_MIN, RECALL_MEDIAN]
     change_columns = [
@@ -799,9 +801,9 @@ def vector_tables(verdict, versions, source):
                 main.append(row(label, deployment))
             if is_arcadedb(label):
                 arcade.append(row(f"{label}, {dataset}", f"{deployment} {dataset}"))
-            if changes and in_main_table(label):
+            if dataset in with_changes and in_main_table(label):
                 changed.append(_change_row(cid, changes.get(cid), word, label, name, deployment, versions))
-            if changes and is_arcadedb(label):
+            if dataset in with_changes and is_arcadedb(label):
                 four = (f"{label}, {dataset}", f"{deployment} {dataset}")
                 arcade_changes.append(
                     _change_row(cid, changes.get(cid), word, label, name, deployment, versions, *four)
@@ -809,7 +811,7 @@ def vector_tables(verdict, versions, source):
         rows_of.append((dataset, ["p50_ms", "qps"], engines))
         rows_of.append((f"{dataset}, recall@10", ["recall10"], engines))
         details.append(table_of(f"vector-{dataset}", f"Vector: {dataset}", dataset, source, main, main_columns))
-        if changes:
+        if dataset in with_changes:
             title = f"Vector: changing top 10, {dataset}"
             details.append(table_of(f"vector-changes-{dataset}", title, dataset, source, changed, change_columns))
     overview = overview_tables("vector", source, overview_rows(rows_of, order))
@@ -917,7 +919,7 @@ def build_payload(results, run):
         "**Repeated runs.** A figure is the median over the runs the cell is read from (3, or 5 when the first 3 spread by more than "
         "5 percent, and the row then says so), with the lowest and the highest run in the per-operation tables. In a table, an arrow ↑ "
         "after a column name means higher is better and ↓ means lower is better. Embedded and server databases are ranked apart, and so are "
-        "the two durability settings. The best value of a column and every value that does not differ from it are marked together, in bold: two "
+        "the two durability settings; a table with several data sets or workloads ranks each apart. The best value of a column and every value that does not differ from it are marked together, in bold: two "
         "values differ only when their ranges from the lowest to the highest run do not overlap and one median is at least 1.3 times the other "
         "(where no range is recorded, the medians alone). Recall and relevance scores are never bold, a figure of a load or a query that failed is printed and never bold, and the only database "
         "of its group has none to be compared with, so it is not bold either. A column with a `not run` has no bold value."

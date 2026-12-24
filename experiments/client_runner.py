@@ -41,7 +41,7 @@ LATENCY_NOTE = (
     "the throughput is what that many clients got through, not a rate the engine was offered"
 )
 EMBEDDED_CORES_NOTE = "the clients and the engine are in one application and share the cell's cores and memory limit"
-SERVED_CORES_NOTE = "the clients run in the cell's own cores beside the server; all stay inside the cell's limits"
+SERVED_CORES_NOTE = "the clients run on the same cpus as the server; the client processes and each server container have a CPU quota of the cell's cores each"
 
 
 def split(workload):
@@ -95,6 +95,8 @@ def collect(workers, out, on_gone=lambda: None, on_note=lambda kind, payload: No
                     on_note(t, payload)
                     continue
                 results[t] = payload
+                if isinstance(payload, dict) and "error" in payload:
+                    on_note("error", t)  # as above: the others wait for this client
             except queue.Empty:
                 for t in gone:
                     results[t] = {
@@ -160,7 +162,7 @@ def _client(t, opener, warm, timed, barrier, go, release, out, cap, run_s, varia
             with guard():
                 warmed.append(_one(session, x[0] if variants else x)[0])
         out.put(("ready", t))
-        go.wait()  # the warm-up is over for every client and the parent has marked the start, then the clock
+        go.acquire()  # the warm-up is over for every client and the parent has marked the start, then the clock
         lat, first, other, retries = array.array("d"), {}, {}, 0
         t_first = time.monotonic()  # CLOCK_MONOTONIC is shared by the processes of one host
         deadline = t_first + run_s
@@ -184,7 +186,7 @@ def _client(t, opener, warm, timed, barrier, go, release, out, cap, run_s, varia
             i += 1
         t_last = time.monotonic()
         out.put(("done", len(lat)))
-        release.wait()  # the parent marks the end first: nothing below is in the CPU figure or beside another client's clock
+        release.acquire()  # the parent marks the end first: nothing below is in the CPU figure or beside another client's clock
         finish = getattr(session, "finish", None)
         if (
             finish is not None
@@ -234,6 +236,8 @@ class _Window:
         self.clients, self.go, self.release = clients, go, release
         meter = memory_peak.METER
         self.marked = meter is not None and (mode == "threads" or bool(meter.client_dir))
+        if self.marked and mode != "threads":
+            meter.live_children = True
         self.ready, self.done, self.ops, self.failed = 0, 0, 0, False
 
     def note(self, kind, value):
@@ -242,21 +246,27 @@ class _Window:
             if self.ready == self.clients and not self.failed:
                 if self.marked:
                     memory_peak.window_mark("start")
-                self.go.set()
+                self._open(self.go)
         elif kind == "done":
             self.done, self.ops = self.done + 1, self.ops + value
             if self.done == self.clients:
                 if self.marked:
                     memory_peak.window_mark("end", self.ops)
-                self.release.set()
+                self._open(self.release)
         elif kind == "error":
             self.fail()
 
     def fail(self):
         """A client is gone or failed: no figure, and nobody waits for it."""
         self.failed = True
-        self.go.set()
-        self.release.set()
+        self._open(self.go)
+        self._open(self.release)
+
+    def _open(self, gate):
+        """One permit per client. A gate is a semaphore and not an event: `multiprocessing.Event.set()` waits until every sleeper has woken up, so it
+        never returns when the kernel has killed a client that slept on it (memory limit)."""
+        for _ in range(self.clients):
+            gate.release()
 
 
 def run_seconds():
@@ -352,7 +362,7 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
     warm_parts, parts = deal(warm, clients), deal(timed, clients)
     if mode == "threads":
         barrier, out = threading.Barrier(clients), queue.Queue()
-        go, release = threading.Event(), threading.Event()
+        go, release = threading.Semaphore(0), threading.Semaphore(0)
         workers = [
             threading.Thread(
                 target=_client,
@@ -363,7 +373,7 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
     else:
         ctx = multiprocessing.get_context("spawn")
         barrier, out = ctx.Barrier(clients), ctx.Queue()
-        go, release = ctx.Event(), ctx.Event()
+        go, release = ctx.Semaphore(0), ctx.Semaphore(0)
         workers = [
             ctx.Process(
                 target=_process_entry,

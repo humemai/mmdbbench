@@ -66,6 +66,21 @@ def pool_flags(cores):
     return ["--server.maximal-threads", str(max(32, 2 * cores)), "--server.io-threads", str(max(1, cores // 4))]
 
 
+def server_env(cores, mem_gb=None):
+    """The environment of an `arangod` container of a cell, the same in every lane: the cell's memory and cores (a container limit is not detected by the
+    server), and `OMP_NUM_THREADS`, without which its OpenMP pool (FAISS) starts threads by the cpus the container SEES, the whole placement, not by the
+    cell's share (thread audit, 2026-12-24)."""
+    env = {} if not mem_gb else {"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY": str(int(mem_gb) * 1024**3)}
+    env["ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES"] = str(cores)
+    env["OMP_NUM_THREADS"] = str(cores)
+    return env
+
+
+def env_flags(cores, mem_gb=None):
+    """`server_env` as `docker run` arguments."""
+    return [x for k, v in server_env(cores, mem_gb).items() for x in ("-e", f"{k}={v}")]
+
+
 def durability_readback(db, collection):
     """ASK THE COLLECTION whether waitForSync is on, do not assert it.
 

@@ -78,6 +78,13 @@ def split_queries(n):
     return cal, [i for i in range(n) if i not in cal_set]
 
 
+def engine_cores(cpus):
+    """The cores an engine of a cell placed on `cpus` (a list, or None) is told: the cell's share under the queue, else every cpu of the list."""
+    if cpus:
+        return hostjob.cores_of(",".join(map(str, sorted(cpus))))
+    return os.cpu_count() or 1
+
+
 def base_row(arm, ds_id, rep, mode, extra):
     spec = datasets.SPECS[ds_id]
     row = {
@@ -87,6 +94,7 @@ def base_row(arm, ds_id, rep, mode, extra):
         "workload": scoped.WORKLOADS.get(spec.scope, WORKLOAD),
         "durability_class": "-",
         **hostjob.cell_fields(),  # the cell's cores and CPU quota (mmdbbench#754)
+        "cell_cpus": os.environ.get("VECLANE_CPUS"),  # the cpus the queue placed it on, shared with its neighbours
         "rep": rep,
         "mode": mode,
         "dataset": ds_id,
@@ -266,7 +274,7 @@ def build_cell(
     cfg = Config(
         spec.dim,
         spec.engine_metric,
-        len(cpus) if cpus else (os.cpu_count() or 1),
+        engine_cores(cpus),
         mem_gib=mem_gib,
         cpuset=",".join(map(str, sorted(cpus))) if cpus else None,
         workdir=workdir,
@@ -407,7 +415,7 @@ def run_cell(
         cfg = Config(
             spec.dim,
             spec.engine_metric,
-            len(cpus) if cpus else (os.cpu_count() or 1),
+            engine_cores(cpus),
             mem_gib=mem_gib,
             cpuset=",".join(map(str, sorted(cpus))) if cpus else None,
             workdir=workdir,

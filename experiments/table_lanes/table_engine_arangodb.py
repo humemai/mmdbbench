@@ -29,6 +29,7 @@ import uuid
 
 import arango_common
 import table_engines as tl
+import hostjob  # noqa: E402
 import table_arango_queries as aq
 import table_mongo_queries as mq
 import table_native as nat
@@ -44,11 +45,8 @@ IMAGE = ""
 
 
 def cpu_count(spec):
-    n = 0
-    for part in str(spec).split(","):
-        lo, _, hi = part.strip().partition("-")
-        n += (int(hi) - int(lo) + 1) if hi else 1
-    return max(1, n)
+    """The cores of a cell placed on the cpu list `spec` (`hostjob.cores_of`: its share under the queue)."""
+    return hostjob.cores_of(spec)
 
 
 def with_key(table, doc):
@@ -86,10 +84,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         return [
             "-e",
             f"ARANGO_ROOT_PASSWORD={PASSWORD}",
-            "-e",
-            f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.mem_gb) * 1024**3}",
-            "-e",
-            f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={cpu_count(self.cpus)}",
+            *arango_common.env_flags(cpu_count(self.cpus), self.mem_gb),
         ]
 
     def _start(self, volume):
@@ -105,10 +100,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             *self._env(),
             "-v",
@@ -266,6 +258,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
             "server.io-threads",
         ):
             out[k] = o.get(k)
+        out["OMP_NUM_THREADS"] = arango_common.server_env(cpu_count(self.cpus))["OMP_NUM_THREADS"]
         return out
 
     def expected_settings(self):

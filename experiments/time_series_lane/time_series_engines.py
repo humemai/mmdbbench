@@ -40,6 +40,7 @@ for p_ in (HERE, TL):
 
 import time_series_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
+import hostjob  # noqa: E402
 import table_engine_surrealdb as tse  # noqa: E402
 import table_engine_arangodb as tar  # noqa: E402
 
@@ -638,10 +639,7 @@ class TsTimescale(TsPostgres):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             "--shm-size",
             "1g",
@@ -1814,10 +1812,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             *ab.env_args(self.ARCADEDB_BUILD, self.java_opts()),
             "-v",

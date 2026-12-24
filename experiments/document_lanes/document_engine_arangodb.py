@@ -59,6 +59,7 @@ import document_data as data  # noqa: E402
 import document_base as de  # noqa: E402  (DocBase; the registry document_engines imports this file at its end)
 import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
+import hostjob  # noqa: E402
 import arango_common  # noqa: E402
 
 # arangodb:3.12.14 by digest: the tag can move, the digest cannot (COMPARATORS.md, runner.py "arangodb_tpc").
@@ -87,12 +88,8 @@ def key_of(work_id):
 
 
 def cpu_count(spec):
-    """Number of cpus in a cpuset string such as `12-15` or `0,2-3`."""
-    n = 0
-    for part in spec.split(","):
-        lo, _, hi = part.partition("-")
-        n += int(hi or lo) - int(lo) + 1
-    return n
+    """The cores of a cell placed on the cpu list `spec` (`hostjob.cores_of`: its share under the queue)."""
+    return hostjob.cores_of(spec)
 
 
 class DocArango(de.DocBase, tl.Engine):
@@ -117,10 +114,7 @@ class DocArango(de.DocBase, tl.Engine):
         return [
             "-e",
             f"ARANGO_ROOT_PASSWORD={PASSWORD}",
-            "-e",
-            f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.mem_gb) * 1024**3}",
-            "-e",
-            f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={cpu_count(self.cpus)}",
+            *arango_common.env_flags(cpu_count(self.cpus), self.mem_gb),
         ]
 
     def _start(self, volume, flags=()):
@@ -136,10 +130,7 @@ class DocArango(de.DocBase, tl.Engine):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             *self._env(),
             "-v",
@@ -337,6 +328,7 @@ class DocArango(de.DocBase, tl.Engine):
             "server.io-threads",
         ):
             out[k] = o.get(k)
+        out["OMP_NUM_THREADS"] = arango_common.server_env(cpu_count(self.cpus))["OMP_NUM_THREADS"]
         return out
 
     MEMORY_KEYS = ("rocksdb.block-cache-size", "rocksdb.total-write-buffer-size", "cache.size")

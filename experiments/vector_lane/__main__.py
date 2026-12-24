@@ -594,7 +594,7 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration, cap_mb=Non
         )
     what = "calibration block (never data)" if calibration else "queue"
     print(
-        f"{what}: {len(q['jobs'])} runs of {len(cells)} cells on {cfg.n} workers {cfg.workers}, memory budget {cfg.budget_mb} MiB, score {q['score']}",
+        f"{what}: {len(q['jobs'])} runs of {len(cells)} cells on {cfg.n} workers of {cfg.share} cpus on {cfg.placement}, memory budget {cfg.budget_mb} MiB, score {q['score']}",
         flush=True,
     )
     if probs:
@@ -792,7 +792,7 @@ def dry_run(a, cfg, q, peaks, s, show=10, title="queue"):
     )
     for job, cpus, need, t, used in starts[:show]:
         print(
-            f"  t={t:5.0f} s  {job['job']}  {job['cell']:<28} rep {job['rep']}  cpus {cpus:<6} need {need:>6} MiB  declared in use {used:>6} of {cfg.budget_mb} MiB"
+            f"  t={t:5.0f} s  {job['job']}  {job['cell']:<28} rep {job['rep']}  worker {job['worker']} cpus {cpus:<6} need {need:>6} MiB  declared in use {used:>6} of {cfg.budget_mb} MiB"
         )
     return 0
 

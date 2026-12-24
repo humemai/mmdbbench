@@ -11,8 +11,7 @@ CELLS = [f"c{i:02d}" for i in range(12)]
 
 
 def cfg(n=3, budget=10_000, margin=100):
-    ws = [f"{i * 2}-{i * 2 + 1}" for i in range(n)]
-    return sq.QueueConfig(ws, budget, margin)
+    return sq.QueueConfig(n, 2, f"0-{2 * n - 1}", budget, margin)
 
 
 class Clock:
@@ -60,28 +59,22 @@ def drive(c, q, peaks, dur=None, bad=(), check_mem=None):
 
 def test_no_workers_is_refused():
     with pytest.raises(sq.QueueError):
-        sq.QueueConfig([], 1000, 0)
+        sq.QueueConfig(0, 2, "0-3", 1000, 0)
 
 
-def test_workers_must_be_equal_and_disjoint():
-    with pytest.raises(sq.QueueError, match="equal"):
-        sq.QueueConfig(["0-3", "4-5"], 1000, 0)
-    with pytest.raises(sq.QueueError, match="two workers"):
-        sq.QueueConfig(["0-3", "3-6"], 1000, 0)
-    c = sq.QueueConfig(["0-3", "4-7", "8-11"], 56 * 1024, 256)
-    assert (
-        c.workers == ["0-3", "4-7", "8-11"]
-        and c.threads == 4
-        and c.n == 3
-        and c.budget_mb == 56 * 1024
-        and c.margin_mb == 256
-    )
+def test_the_shares_must_fit_the_placement():
+    with pytest.raises(sq.QueueError, match="no cpus"):
+        sq.QueueConfig(2, 0, "0-3", 1000, 0)
+    with pytest.raises(sq.QueueError, match="3 workers of 4 cpus"):
+        sq.QueueConfig(3, 4, "0-7", 1000, 0)
+    c = sq.QueueConfig(3, 4, "0-11", 56 * 1024, 256)
+    assert c.placement == "0-11" and c.share == 4 and c.n == 3 and c.budget_mb == 56 * 1024 and c.margin_mb == 256
 
 
 def test_cpu_lists_round_trip():
     assert sq.parse_cpus("0-2,5,7-8") == [0, 1, 2, 5, 7, 8]
     assert sq.format_cpus([0, 1, 2, 5, 7, 8]) == "0-2,5,7-8"
-    assert sq.QueueConfig(["4,6", "8,10"], 100, 0).workers == ["4,6", "8,10"]
+    assert sq.QueueConfig(2, 2, "4,6,8,10", 100, 0).placement == "4,6,8,10"
 
 
 def test_cell_without_a_peak_or_above_the_budget_stays_solo():
@@ -98,9 +91,9 @@ def test_cgroup_prefix():
 
 def test_cgroup_prefix_binds_the_scope_to_the_host_job_unit(monkeypatch):
     monkeypatch.delenv("HUMEMOPS_JOB", raising=False)
-    assert not any("BindsTo" in a for a in sq.cgroup_prefix(2048, "u1", "0-1"))  # by hand: as before
+    assert not any("BindsTo" in a for a in sq.cgroup_prefix(2048, "u1", 2))  # by hand: as before
     monkeypatch.setenv("HUMEMOPS_JOB", "humem-job-x.service")
-    p = sq.cgroup_prefix(2048, "u1", "0-1")
+    p = sq.cgroup_prefix(2048, "u1", 2)
     assert "BindsTo=humem-job-x.service" in p and "After=humem-job-x.service" in p
     assert p[p.index("BindsTo=humem-job-x.service") - 1] == "-p" and p[p.index("After=humem-job-x.service") - 1] == "-p"
 
@@ -508,11 +501,11 @@ def test_a_job_above_the_budget_is_refused_before_anything_starts():
         drive(cfg(2, budget=100, margin=0), q, {"a": 200})
 
 
-def test_workers_get_their_own_cpus():
+def test_every_worker_is_placed_on_the_same_cpus():
     c = cfg(3)
     q = sq.build_queue(CELLS, 3, needed=5, seed=2, tries=5)
     _, started = drive(c, q, {x: 10 for x in CELLS})
-    assert {s[2] for s in started} == {"0-1", "2-3", "4-5"}
+    assert {s[2] for s in started} == {"0-5"}  # every run is placed on the same cpus
 
 
 def test_a_failing_cell_is_topped_up_alone_and_stops_after_max_own_invalid():

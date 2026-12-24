@@ -68,7 +68,7 @@ def fixed_temperature(monkeypatch):
 
 
 def cfg(n=3, budget_gb=56, margin=100):
-    return sq.QueueConfig([f"{2 * i}-{2 * i + 1}" for i in range(n)], int(budget_gb * 1024), margin)
+    return sq.QueueConfig(n, 2, f"0-{2 * n - 1}", int(budget_gb * 1024), margin)
 
 
 def test_every_cell_of_every_lane_is_planned_the_same_number_of_times_with_a_copy_per_modality(tmp_path):

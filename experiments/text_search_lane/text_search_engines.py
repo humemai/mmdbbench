@@ -45,6 +45,7 @@ for p_ in (
 
 import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
+import hostjob  # noqa: E402
 import client_runner  # noqa: E402
 import table_engine_surrealdb as ts  # noqa: E402
 import graph_engine_bolt as gb  # noqa: E402
@@ -1080,10 +1081,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             "-e",
             "discovery.type=single-node",

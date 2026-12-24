@@ -25,6 +25,7 @@ import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
 import graph_writes as writes  # noqa: E402
 import table_engines as tl  # noqa: E402
+import hostjob  # noqa: E402
 
 DEPTH = data.MAX_DEPTH
 
@@ -80,7 +81,7 @@ class GraphLadybug(writes.CypherWrites, graph_base.GraphBase, tl.Engine):
     ]
 
     def _threads(self):
-        return len(tl_cpus(self.cpus))
+        return hostjob.cores_of(self.cpus)
 
     def _db(self, path, read_only=False):
         import ladybug

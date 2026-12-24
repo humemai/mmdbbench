@@ -209,7 +209,8 @@ class LifeHandle(tl.Engine):
         return self.info["version"]
 
     def settings(self):
-        return self.info.get("settings", {})
+        of_cpus = getattr(self.cls, "settings_of_cpus", None)
+        return {**self.info.get("settings", {}), **(of_cpus(self.cpus) if of_cpus and self.cpus else {})}
 
     def expected_settings(self):
         return self.cls.expected_settings(self.durability)

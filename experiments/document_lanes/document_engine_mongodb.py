@@ -75,6 +75,7 @@ import document_data as data  # noqa: E402
 import document_engines as de  # noqa: E402
 import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
+import hostjob  # noqa: E402
 
 # mongo:9.0.8 by digest: the tag can move, the digest cannot (COMPARATORS.md).
 MONGO_IMAGE = os.environ.get(
@@ -105,12 +106,8 @@ def cache_gb(mem_gb):
 
 
 def cpu_count(spec):
-    """Number of cpus in a cpuset string such as `0-5,8` (the insertion workers of the load follow it)."""
-    n = 0
-    for part in str(spec).split(","):
-        lo, _, hi = part.strip().partition("-")
-        n += (int(hi) - int(lo) + 1) if hi else 1
-    return max(1, n)
+    """The cores of a cell placed on the cpu list `spec` (`hostjob.cores_of`: its share under the queue)."""
+    return hostjob.cores_of(spec)
 
 
 def import_workers(spec):
@@ -199,10 +196,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             "-v",
             f"{volume}:/data/db",

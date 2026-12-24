@@ -244,7 +244,7 @@ class GraphSQLite(SqlWrites, SqlGraph, tl.SQLiteEngine):
 
 
 class GraphHumemDBSql(SqlGraph, tl.HumemDBEngine):
-    """HumemDB (review issue #521): the same five tables and the same SQL texts as `GraphSQLite`, through `humemdb.connect` (SQLite SQL on a SQLite file). Its Cypher form over the same tables
+    """HumemDB: the same five tables and the same SQL texts as `GraphSQLite`, through `humemdb.connect` (SQLite SQL on a SQLite file). Its Cypher form over the same tables
     ("tables as a graph", docs/mapping.md of the library) is not a cell of this class: the graph cells of the reference engines are SQL, and the kit runs the Cypher forms of the engines that have
     only Cypher."""
 

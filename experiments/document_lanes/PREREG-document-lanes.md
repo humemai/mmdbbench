@@ -67,7 +67,7 @@ Every (engine, cell) pair ends in one outcome of the design: `answered`, `rewrit
 - A cell where no form works records the error text of every form that was tried. A syntax or unsupported-feature error from every form is `cannot express`; a form that ran and returned a different answer is `wrong`; any other error is `error`.
 - The choice of forms is written to `forms_<engine>.json` and frozen by its SHA-256 in the manifest. Timed runs only read it.
 - Capabilities are reported as `works`, `cannot` or `error` with the statement that was run, never timed: replace a whole document, a multi-statement transaction with rollback, distinct values of a nested field, a join-like lookup, time to live, built-in text search. Time to live is taken from the design's recorded finding and text search belongs to the text lane; both say so in their row.
-- Before any figure is published, the statements and errors of every engine that shows a gap or an unfavourable figure are shared with that engine's maintainers (design, "Before a result is published"). That step is outside this harness.
+- The statements and errors of every engine that shows a gap or an unfavourable figure are published with its figures (design 3.0, "What is published with a result"). *Changed 2026-12-24 ([#794](https://github.com/humemai/mmdbbench/issues/794)).*
 
 ## 5. Cells
 

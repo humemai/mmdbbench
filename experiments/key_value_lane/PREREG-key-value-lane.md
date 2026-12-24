@@ -44,7 +44,7 @@ Every (engine, workload) pair ends in one outcome of the design: `answered`, `re
 - A session has the five operations of YCSB: read, update, insert, scan and read-modify-write (a read, then an update of one field, two calls with no transaction around them, as `doTransactionReadModifyWrite`). Each engine lists its forms of an operation in a fixed order (`FORMS` in `key_value_engines.py`; the first is the engine's own native form, a later one is a named rewrite). `qualify` runs once, untimed, on records outside the timed trace, and the first form with a right answer wins and is named in the row. A later form is outcome `rewrite`.
 - A workload is answered only if every operation of its mix has a form. An engine with no ordered range read gets `cannot express` for workload E, with what was tried (design 3.9, "Cannot run"). A syntax or unsupported-feature error from every form is `cannot express`; a form that ran and returned a different answer is `wrong`; any other error is `error`.
 - The choice of forms is written to `forms_<engine>.json` and frozen by its SHA-256 in the manifest. Timed runs only read it.
-- Before any figure is published, the statements and errors of every engine that shows a gap or an unfavourable figure are shared with that engine's maintainers (design 3.0, "Before a result is published"). That step is outside this harness.
+- The statements and errors of every engine that shows a gap or an unfavourable figure are published with its figures (design 3.0, "What is published with a result"). *Changed 2026-12-24 ([#794](https://github.com/humemai/mmdbbench/issues/794)).*
 
 ## 5. Cells
 

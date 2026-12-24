@@ -5,7 +5,7 @@ client. Nothing spans the products: no shared transaction, no shared log, no cro
                                   caps, pins and measures both halves), SQLite (records) in the client process.
 
 THE GLUE IS WRITTEN ONCE (this file's `CmComposed`): the operations CM01 to CM10 are composed from the three small store interfaces below, and a stack differs only in which
-stores it plugs in. Reading it is reading the whole glue; it is published in the repository and is to be shown to one maintainer of each product before a run (design 3.10).
+stores it plugs in. Reading it is reading the whole glue; it is published in the repository (design 3.10).
 
   records (SQLite)   `records(id PRIMARY KEY, title, year, court, cites, views, valid)`; every write is one SQLite transaction
   vectors            id, year and the vector; top-k by inner product; a year range as the engine's own pre-filter, exact (Qdrant: a payload range filter with `exact`); the vector index at the product's defaults (Qdrant HNSW m 16, ef_construct 100)

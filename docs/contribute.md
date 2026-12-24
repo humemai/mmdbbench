@@ -8,7 +8,7 @@ Open an issue on [humemai/mmdbbench](https://github.com/humemai/mmdbbench/issues
 - the setting we use and the setting you recommend for this task,
 - where your documentation says so.
 
-We re-run the affected cells with your configuration on the same machine and publish them beside the earlier result, with the reason. The earlier result stays in the history.
+We re-run the affected cells with your configuration on the same machine and publish them beside the earlier result, with the reason. The earlier result stays in the [changelog](changelog.md).
 
 ## Add an engine, a query or a lane
 

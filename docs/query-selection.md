@@ -429,7 +429,7 @@ HumemAI maintains the Python bindings of ArcadeDB and a fork of the ArcadeDB eng
 - **N5. Neutral thresholds.** Caps, budgets, and recall targets are fixed numbers, or come from all engines' medians. They never come from one engine's rows.
 - **N6. One arm per engine** in anything that ranks or bolds. Other deployments of the same engine are context.
 - **N7. A conflict-of-interest statement** on the results page and in the documentation. *Dropped on 2026-11-30 (the owner's decision): the page carries no such statement. The method disclosures stay, such as the sentences under each table that say which choices favour ArcadeDB.*
-- **N8. An outside review** of the list, the specifications, and the rules before the list is frozen.
+- **N8. An outside review** of the list, the specifications, and the rules before the list is frozen. *Dropped on 2026-12-24: the list is frozen before the first timed row without waiting for one ([decision](decisions.md#the-author-sets-up-every-database-and-publishes-the-setup-2026-12-24)).*
 
 ### Where the protocol already chose against flattering the engines HumemAI maintains
 
@@ -453,7 +453,7 @@ HumemAI maintains the Python bindings of ArcadeDB and a fork of the ArcadeDB eng
 | 6 | ArcadeDB has four arms per table, and the page bolds the best value per column | [PAGE-SPEC.md](https://github.com/humemai/mmdbbench/blob/main/experiments/PAGE-SPEC.md) | one arm per engine for bold and ranking (N6) |
 | 7 | The cross-model and lifecycle operations are ours, designed around the category ArcadeDB belongs to (the e2 docstring calls it "the thesis experiment") | `e2_hybrid.py`, `l5_lifecycle.py` | derive the memory workload from framework code (N1) |
 | 8 | No conflict-of-interest statement on the page or in the documentation | README, `docs/` | none: N7 was dropped on 2026-11-30, and the method disclosures stay |
-| 9 | The effort spent per engine is not recorded; the queries were tuned by people who know ArcadeDB's planner | for example the LSQB text note in `graph_common.py` | a tuning log per engine and a vendor review (N3, N8) |
+| 9 | The effort spent per engine is not recorded; the queries were tuned by people who know ArcadeDB's planner | for example the LSQB text note in `graph_common.py` | a tuning log per engine (N3) |
 
 On item 9: the LSQB node-inequality text is LSQB's own canonical text, and restoring it sped Neo4j up as well. That case is fine. Our point is that no record would show the case where it is not.
 
@@ -463,7 +463,7 @@ On item 9: the LSQB node-inequality text is LSQB's own canonical text, and resto
 
 ### Who could review
 
-Contacting anyone is the owner's decision. Candidates, by area:
+*Not used: since 2026-12-24 the rules are frozen without an outside review ([decision](decisions.md#the-author-sets-up-every-database-and-publishes-the-setup-2026-12-24)). The candidates that were listed, by area:*
 
 - the LDBC SNB task force, for the graph specifications and the LDBC fair-use wording;
 - the authors of "Fair Benchmarking Considered Difficult" (CWI), for the method;
@@ -613,10 +613,10 @@ Open decisions, each with a recommendation. All of them are the owner's to make.
 | 6 | which frameworks define agent memory | mem0 and Graphiti at pinned commits, re-derived per release; Letta third |
 | 7 | the form of pre-registration | a tagged release with a Zenodo DOI before the first run |
 | 8 | the conflict-of-interest statement | **decided 2026-11-30:** none (N7 dropped); the method disclosures stay |
-| 9 | outside review | the LDBC SNB task force and the Fair Benchmarking authors first |
+| 9 | outside review | **dropped 2026-12-24:** the rules are frozen without waiting for one |
 | 10 | neutral thresholds (cap rule, e2 recall target) | fixed numbers or all engines' medians in the next instrument; no change to `2026-11` |
 
-The draft that applies decisions 1, 7, and 10 for review is [Pre-registration of the next instrument](preregistration-draft.md).
+The draft that applies decisions 1, 7, and 10 is [Pre-registration of the next instrument](preregistration-draft.md).
 
 ## Credibility flags
 

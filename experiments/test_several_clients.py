@@ -215,3 +215,26 @@ def test_a_mixed_pass_splits_into_the_one_client_cells_and_the_8_client_cells():
         mp.merge([FakeLane()], cfg)
     assert mp.queue_path("w", "one") == mp.queue_path("w") != mp.queue_path("w", "clients")
     assert mp.result_path("w", "p", "one") == mp.result_path("w", "p") != mp.result_path("w", "p", "clients")
+
+
+def test_a_client_error_read_after_its_worker_ended_still_releases_the_others():
+    """`collect` reads once more when a worker is gone: an error found there is announced like any other, or the clients that wait for it hang."""
+    import queue
+
+    class Gone:
+        exitcode = 0
+        start = join = lambda self: None
+        is_alive = lambda self: False  # noqa: E731
+
+    class Late:
+        reads = 0
+
+        def get(self, timeout):
+            self.reads += 1
+            if self.reads == 1:
+                raise queue.Empty
+            return 0, {"error": "boom"}
+
+    notes = []
+    results = cr.collect([Gone()], Late(), on_note=lambda kind, payload: notes.append((kind, payload)))
+    assert results == {0: {"error": "boom"}} and notes == [("error", 0)]

@@ -744,9 +744,9 @@ def served_specs(cpus, share=None):
             "harness",
             PINS["arangodb"],
             8529,
-            # the threads named `arangod` are an OpenMP pool, sized from the affinity mask without this variable
+            # as the lanes start it; the threads named `arangod` are an OpenMP pool, sized from the affinity mask without OMP_NUM_THREADS
             # https://www.openmp.org/spec-html/5.0/openmpse50.html
-            env=[*arango_env, "-e", f"OMP_NUM_THREADS={n}"],
+            env=[*arango_env, *arango_common.env_flags(n, 4)],
             cmd=["arangod", "--server.options-api", "admin", *arango_common.pool_flags(n)],
         ),
         Postgres("postgresql", "default", PINS["postgres"], env=pgenv),

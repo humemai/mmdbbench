@@ -95,6 +95,8 @@ def collect(workers, out, on_gone=lambda: None, on_note=lambda kind, payload: No
                     on_note(t, payload)
                     continue
                 results[t] = payload
+                if isinstance(payload, dict) and "error" in payload:
+                    on_note("error", t)  # as above: the others wait for this client
             except queue.Empty:
                 for t in gone:
                     results[t] = {

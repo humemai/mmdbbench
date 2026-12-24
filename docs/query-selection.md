@@ -611,7 +611,7 @@ Open decisions, each with a recommendation. All of them are the owner's to make.
 | 4 | a summary score | none, as today; coverage beside every table |
 | 5 | the 2026 hand-written queries | keep them as a labelled continuity group outside the N |
 | 6 | which frameworks define agent memory | mem0 and Graphiti at pinned commits, re-derived per release; Letta third |
-| 7 | the form of pre-registration | a tagged release with a Zenodo DOI before the first run; *changed on 2026-12-24*: a commit on `main` before the first timed row, and the release with the results ([decision](decisions.md#one-release-with-the-code-the-rules-and-the-results-2026-12-24)) |
+| 7 | the form of pre-registration | a tagged release with a Zenodo DOI before the first run; *changed on 2026-12-24*: the state of `main` before the first timed row, and the release with the results ([decision](decisions.md#one-release-with-the-code-the-rules-and-the-results-2026-12-24)) |
 | 8 | the conflict-of-interest statement | **decided 2026-11-30:** none (N7 dropped); the method disclosures stay |
 | 9 | outside review | **dropped 2026-12-24:** the rules are frozen without waiting for one |
 | 10 | neutral thresholds (cap rule, e2 recall target) | fixed numbers or all engines' medians in the next instrument; no change to `2026-11` |

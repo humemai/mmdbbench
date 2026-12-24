@@ -64,7 +64,7 @@ ALSO: when a database crashes in a repeat, `confirm-capped` records it and goes 
 This kit takes over from small-pass-20261224f, which ran `setup`, `dry-run` and `audit`: `confirm-capped` and every `mixed-*` label run from here, in the same work folder. No timed row existed when this was written.
 
 EIGHTH AMENDMENT OF 2026-12-24 (#794)
-WHAT: there is one release 26.12.1, after the runs, with the results. The harness commit of the timed runs is a commit on `main`, eb2efc45, that every row names; the seventh amendment calls it the commit of the release, and that no longer holds. `ANSWERS.sha256` has the checksum of every file of expected answers that this run made (paths below the work folder); the files come with the release.
+WHAT: there is one release 26.12.1, after the runs, with the results. The harness commit of the timed runs is a commit on `main`, eb2efc45, that every row names; the seventh amendment calls it the commit of the release, and that no longer holds. `ANSWERS.sha256` has the checksum of every file of expected answers that this run made (paths below the work folder); the files come with the release. A `golden.json` is stored as `golden.json.gz`, and its checksum is of the unpacked file, because the packed one also holds the time of packing.
 WHY: see `docs/decisions.md`, "One release with the code, the rules, and the results". Only this text changed, and that list is new: no script, query, limit, or clock did. No timed row existed when this was written.
 
 ORDER (one Tower claim per label OUT=<label>; the repair labels of the amendments, `requalify-surreal`, `text-rest`, `document-rest` and `text-served-sets`, are not in claims.tsv: a new run does not need them; the Worker starts `bash ./run_ab.sh`; first `sha256sum -c SHA256SUMS`)

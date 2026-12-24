@@ -354,7 +354,7 @@ Each engine runs its own idiomatic language, with the indexes its vendor documen
 MMDBBench already has most of the machinery ([PROTOCOL.md](https://github.com/humemai/mmdbbench/blob/main/experiments/PROTOCOL.md), section 2): answer digests, numeric declarations per query and never per engine, exact counts, total orders for every LIMIT, and one undirected rule for every graph dialect. What is missing:
 
 - a written specification per query, outside the code;
-- expected results on a validation dataset, published before the runs;
+- expected results on a validation dataset, with their checksums published before the runs and the files with the release ([changed on 2026-12-24](decisions.md#one-release-with-the-code-the-rules-and-the-results-2026-12-24));
 - a second, independent reference implementation.
 
 ### Rewrite rules fixed in advance

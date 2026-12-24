@@ -316,6 +316,8 @@ def test_the_disk_of_a_failed_load_is_printed_and_never_best(built):
     assert rows["SQLite"]["load s"] == {"text": "wrong"}
     assert "median" in rows["SQLite"]["disk MiB"] and "best" not in rows["SQLite"]["disk MiB"]
     assert rows["HumemDB embedded"]["disk MiB"]["best"]
+    assert rows["SQLite"]["peak memory MiB"]["best"]  # a figure of its query cell, which was answered
+    assert not any("not_ranked" in e for e in table["entries"])
 
 
 def test_a_database_that_did_not_run_leaves_its_size_table_without_a_best(tmp_path):

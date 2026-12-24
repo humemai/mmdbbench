@@ -206,11 +206,12 @@ def test_a_mixed_pass_splits_into_the_one_client_cells_and_the_8_client_cells():
             return {one: it, many: it, other: it, others: it}, {}
 
     cfg = sq.QueueConfig(2, 6, "0-11", 8 * 1024, 0)
-    cells = {part: set(mp.merge([FakeLane()], cfg, part=part)[0]["needed"]) for part in (None, "one", "clients")}
+    cells = {part: set(mp.merge([FakeLane()], cfg, part=part)[0]["needed"]) for part in ("one", "clients")}
     assert cells["one"] == {"table|" + one, "table|" + other} and cells["clients"] == {
         "table|" + many,
         "table|" + others,
     }
-    assert cells[None] == cells["one"] | cells["clients"]
+    with pytest.raises(sq.QueueError, match="--part clients"):  # not beside each other (2026-12-24)
+        mp.merge([FakeLane()], cfg)
     assert mp.queue_path("w", "one") == mp.queue_path("w") != mp.queue_path("w", "clients")
     assert mp.result_path("w", "p", "one") == mp.result_path("w", "p") != mp.result_path("w", "p", "clients")

@@ -613,7 +613,7 @@ Open decisions, each with a recommendation. All of them are the owner's to make.
 | 6 | which frameworks define agent memory | mem0 and Graphiti at pinned commits, re-derived per release; Letta third |
 | 7 | the form of pre-registration | a tagged release with a Zenodo DOI before the first run |
 | 8 | the conflict-of-interest statement | **decided 2026-11-30:** none (N7 dropped); the method disclosures stay |
-| 9 | outside review | the LDBC SNB task force and the Fair Benchmarking authors first |
+| 9 | outside review | **dropped 2026-12-24:** the rules are frozen without waiting for one |
 | 10 | neutral thresholds (cap rule, e2 recall target) | fixed numbers or all engines' medians in the next instrument; no change to `2026-11` |
 
 The draft that applies decisions 1, 7, and 10 for review is [Pre-registration of the next instrument](preregistration-draft.md).

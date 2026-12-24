@@ -40,7 +40,7 @@ MongoDB runs as the table lanes' pinned `mongod` 9.0.8 container, as a single-no
 | surrealdb | none | default | not applicable: there is no analytics structure to create; the kit creates the indexes of `graph_engine_surrealdb.index_plan` on the RELATION tables | RELATION tables (graph edges are records) traversed with the arrows `->` and `<-` and the recursive path syntax, on the engine's own graph pointers | not applicable | not applicable | not applicable |
 | mongodb | none | default | not applicable: the page of `$graphLookup` names no materialized graph view or in-memory projection; the kit creates the indexes of `graph_engine_mongodb.index_plan` on the edge collections | an edge is a document of its own, walked by `$graphLookup` (`connectFromField` `dst`, `connectToField` `src`) and joined by `$lookup`; the page does not say whether `$graphLookup` uses an index | not applicable | not applicable as an option; a `$graphLookup` stage over 100 MB writes temporary files to disk, and returns an error when `allowDiskUse` is false; the adapter passes `allowDiskUse=True`, so it spills | not applicable |
 
-The result wanted by #272 is a gap list per engine from the measured rows (which query shapes a columnar engine still wins, with each option on and off), shared with each engine's maintainers before publication (the rule of #118), and then one issue per gap with a small repro.
+The result wanted by #272 is a gap list per engine from the measured rows (which query shapes a columnar engine still wins, with each option on and off), published with the figures, and then one issue per gap with a small repro. *Changed 2026-12-24 ([#794](https://github.com/humemai/mmdbbench/issues/794)).*
 
 ## 4. Forms and outcomes
 

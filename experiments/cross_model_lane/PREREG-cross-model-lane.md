@@ -55,7 +55,7 @@ Every (engine, operation) pair ends in one outcome of the design: `answered`, `r
 - Each engine lists its forms of an operation in a fixed order (`FORMS` in `cross_model_engines.py`); the first that returns a right answer on the first binding is the engine's own (`answered`), a later one is a named `rewrite`. A syntax or unsupported-feature error from every form is `cannot express`.
 - The choice of forms is written to `forms_<engine>.json` and frozen by its SHA-256 in the manifest. Timed runs only read it.
 - A write operation is qualified on a copy of the loaded store and judged by its post-state, never by the absence of an error.
-- Before any figure is published, the statements and errors of every engine that shows a gap or an unfavourable figure are shared with that engine's maintainers (design 3.0, "Before a result is published"), and the glue of the composed stacks with one maintainer of each product. That step is outside this harness.
+- The statements and errors of every engine that shows a gap or an unfavourable figure, and the glue of the composed stacks, are published with the figures (design 3.0, "What is published with a result"). *Changed 2026-12-24 ([#794](https://github.com/humemai/mmdbbench/issues/794)).*
 
 ## 5. Cells
 

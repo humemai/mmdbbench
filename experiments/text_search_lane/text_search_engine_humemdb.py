@@ -1,7 +1,7 @@
 """HumemDB in the text-search lane: the engine class `TextHumemDB` (backend `humemdb`; registered by `text_search_engines.py`, which imports this file at its end). humemai/mmdbbench#332.
 
 HumemDB is an engine we maintain. It runs under the same rules as every other engine and under the rules for engines we maintain (design 6.1, `docs/preregistration-draft.md#engines-we-maintain`):
-the version is a published release (`humemdb_pin.VERSION` from PyPI, one for every lane), the setup is in the review issue of the engine, and no cell is dropped after its figure is seen.
+the version is a published release (`humemdb_pin.VERSION` from PyPI, one for every lane), the setup is published in this repository, and no cell is dropped after its figure is seen.
 
 What runs
   `humemdb.connect(path, durability=...)`, the library's own Python API, on a file. No raw `sqlite3` is used on the file (HumemDB refuses a file that another SQLite program wrote).

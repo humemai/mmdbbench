@@ -95,7 +95,7 @@ Every cell runs at the default class of design 3.0, `bounded`, configured explic
 
 - The check that the class took (a count of `fsync` and `fdatasync` calls against commits in a short untimed pass, design 3.0) is not built in this lane, whose engines run in a worker process; the key-value lane's `sync-check` (`experiments/key_value_lane`) is the one such command in the repository. Decided 2026-12-07: the sync count is not part of this registration, and a class is shown as read back and never as verified.
 - The engines are asked their own forms (native `UPDATE`, the engine's delete by predicate, its compaction and checkpoint commands) and the row names them (`forms`).
-- Before any figure is published, the statements and errors of every engine that shows a gap or an unfavourable figure are shared with that engine's maintainers (design 3.0, "Before a result is published"). That step is outside this harness.
+- The statements and errors of every engine that shows a gap or an unfavourable figure are published with its figures (design 3.0, "What is published with a result"). *Changed 2026-12-24 ([#794](https://github.com/humemai/mmdbbench/issues/794)).*
 
 ## 8. Cells and the passes
 

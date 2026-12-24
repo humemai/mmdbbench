@@ -4,7 +4,7 @@ Changes to the protocol, newest first. Engine versions are not listed here; they
 
 ## Next run (design only)
 
-Setup and fixes, 2026-12-24 ([#794](https://github.com/humemai/mmdbbench/issues/794)): the author sets up every database from its public documentation and publishes the whole setup. The review issue per database and the fix window of 30 days are dropped. A failing cell is published as it stands, and a fix in a database counts only as a new release.
+Setup and fixes, 2026-12-24 ([#794](https://github.com/humemai/mmdbbench/issues/794)): the author sets up every database from its public documentation and publishes the whole setup. The review issue per database, the fix window of 30 days, and the round with the maintainers before publication are dropped. A failing cell is published as it stands, and a fix in a database counts only as a new release.
 
 Built-in type or plain table, 2026-12-23 ([#788](https://github.com/humemai/mmdbbench/issues/788)): every row of the page of a new run says in the column `stored as` (in an overview table, in its first row) whether the database used a built-in type for the model or a plain table or collection, and names what it used. The definition and a source for each label are on [Built-in type or plain table](model-types.md). The page of run 26.12 does not change.
 

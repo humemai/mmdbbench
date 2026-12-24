@@ -9,9 +9,15 @@
 #   smoke           every lane's own `smoke` (document kv ts text graph) or adapter CI job (table lifecycle vector) at the smallest scale for every engine of the roster; smoke_check.py asserts scored rows > 0 for EVERY engine (the native embedded arms in the native environment)
 #   dry-run         after the lanes' `plan`: every cell with its estimated hours and memory (dry_run.py), totals at 1 and 2 cells at a time; nothing starts
 #   <lane>-data     table document kv lifecycle ts text graph cross_model (label `cross_model-data`; its data root is made first by the kit cross-model-small-data-20261222): the lane's own inputs, check, load, qualify (its run_ab.sh) for the engines of the roster that run in the driver environment
+#   text-rest       the rest of `text-data` after it was stopped (see README.txt): SurrealDB, HumemDB, SQLite and Elasticsearch are loaded, then every engine is checked
+#   requalify-surreal  the table check of the embedded SurrealDB once more, after #967 (see README.txt)
 #   native-data     load and qualify of the embedded native ArcadeDB arms in the native environment (table document ts text graph cross_model; kv's arm `arcadedb` through the kv wrapper)
+#   document-rest   the PostgreSQL store that `document-data` of the kit 20261224 did not make, then the check of every engine of the lane
+#   text-served-sets  the check of T02 and T05 once more for the two served ArcadeDB engines: the check itself was at fault (#973)
+#   confirm-capped  after all loads, before the first timed step: every load and query check that passed its limit is run ONCE more with all fast cores to itself (confirm_capped.py); CONFIRM_LIST_ONLY=1 prints them and stops
 #   vector-plan     the vector lane's schedule.json and a check that its data files are there
 #   sample-check    after text-data, once, untimed: SQLite scores the T02 sample and every judged question side by side; the results page needs the file (#857)
+#   audit          the threads each database starts under its CPU quota, on 4 or 6 and on all fast cores (#975); needs all fast cores; before mixed-calibrate, read by the operator
 #   mixed-calibrate each lane's `plan` (peak fallback, first calibration cap), then `mixed_pass.py calibrate`: the cells without a peak, once each, never as data
 #   mixed-plan      the merged queue, written, nothing timed
 #   mixed-balance   prints the balance of that queue (the operator reads it)
@@ -182,6 +188,166 @@ native_names() { case "$1" in kv) echo arcadedb ;; vector) echo arcadedb_native 
 non_native() { local b out=() n; n=",$(native_names "$2"),"; for b in ${1//,/ }; do case "$n" in *",$b,"*) ;; *) out+=("$b") ;; esac; done; (IFS=,; echo "${out[*]}"); }
 # lane_cli_native <lane> args...: the lane CLI in the native environment
 lane_cli_native() { local l="$1"; shift; lane_def "$l"; "$NATIVE_PY" -I "$CLI" "$@"; }
+# native_text <engine> <common arguments>: the phases `load` and `qualify` of the text lane's own run_ab.sh, every dataset in every configuration, for the native arm
+native_text() {
+    local b="$1" d g v; shift
+    for d in ${TX_DATASETS//,/ }; do for g in ${TX_CONFIGS//,/ }; do
+        local sel=(--mem-gb "$MEM_GB_TEXT" --backend "$b" --dataset "$d" --config "$g")
+        lane_cli_native text load "$@" "${sel[@]}" || return 1
+        [ "$d" != nq ] || lane_cli_native text load "$@" "${sel[@]}" --vectors || return 1 # the hybrid store (T08)
+    done; done
+    for d in ${TX_DATASETS//,/ }; do for g in ${TX_CONFIGS//,/ }; do for v in qualify capabilities durability; do
+        lane_cli_native text "$v" "$@" --mem-gb "$MEM_GB_TEXT" --backend "$b" --dataset "$d" --config "$g" || return 1
+    done; done; done
+}
+# --- confirm-capped: the commands of the data labels again, for one engine ---
+# confirm_env <lane> <engine>: X is the environment the lane's data label gave its run_ab.sh, with this engine as the one that runs
+confirm_env() {
+    local l="$1" b="$2" d c
+    case "$l" in
+    table) X=(env TL_DATA="$TL_DATA" TL_WORK="$TL_WORK" TL_RUN="$RUN" TL_MEM_GB="$MEM_GB_UNTIMED" TL_BACKENDS="$b") ;;
+    document) d="$(non_native "$DL_BACKENDS" document)"
+        X=(env DL_KIT="$DL_KIT_SRC" DL_DATA="$DL_DATA" DL_WORK="$DL_WORK" DL_RUN="$RUN" DL_K="$DL_K" DL_PROFILE="$PROFILE" DL_MEM_GB="$MEM_GB_UNTIMED" DL_BACKENDS="$d" DL_REAL="$b") ;;
+    kv) c="$KV_ARCADE_PACKAGE"; [ "$b" != arcadedb ] || c="$NATIVE_WHEEL"
+        X=(env KV_DATA="$KV_DATA" KV_WORK="$KV_WORK" KV_RUN="$RUN" KV_PROFILE="$PROFILE" KV_MEM_GB="$MEM_GB_UNTIMED" KV_BACKENDS="$KV_BACKENDS" KV_REAL="$b" KV_ARCADE_PACKAGE="$c") ;;
+    ts) X=(env TS_DATA="$TS_DATA" TS_WORK="$TS_WORK" TS_RUN="$RUN" TS_PROFILE="$PROFILE" TS_MEM_GB="$MEM_GB_UNTIMED" TS_BACKENDS="$TS_BACKENDS" TS_REAL="$b") ;;
+    text) IFS=. read -r b d c _ <<< "$2"
+        X=(env TX_DATA="$TX_DATA" TX_WORK="$TX_WORK" TX_RUN="$RUN" TX_PROFILE="$PROFILE" TX_MEM_GB="$MEM_GB_TEXT" TX_BACKENDS="$TX_BACKENDS" TX_REAL="$b" TX_CONFIGS="$d" TX_DATASETS="$c") ;;
+    cross_model) X=(env CM_DATA="$CM_DATA" CM_WORK="$CM_WORK" CM_RUN="$RUN" CM_MEM_GB="$MEM_GB_CM_UNTIMED" HUMEM_HOST_CPUS="$cpus" CM_BACKENDS="$CM_BACKENDS" CM_REAL="$b") ;;
+    *) echo "no repeat path for lane '$l'"; return 1 ;;
+    esac
+}
+# confirm_common <lane>: C is --data-root, --work, --mem-gb, --cpus and --profile of the direct commands (the graph lane and the native arms, as `graph-data` and `native-data` give them)
+confirm_common() {
+    local d w m="$MEM_GB_UNTIMED"
+    case "$1" in
+    table) d="$TL_DATA"; w="$TL_WORK" ;;
+    document) d="$DL_DATA"; w="$DL_WORK" ;;
+    ts) d="$TS_DATA"; w="$TS_WORK" ;;
+    text) d="$TX_DATA"; w="$TX_WORK" ;;
+    cross_model) d="$CM_DATA"; w="$CM_WORK"; m="$MEM_GB_CM_UNTIMED" ;;
+    graph) d="$GL_DATA"; w="$GL_WORK"; m="$MEM_GB_GRAPH_UNTIMED" ;;
+    *) echo "no direct command for lane '$1'"; return 1 ;;
+    esac
+    C=(--data-root "$d" --work "$w" --mem-gb "$m" --cpus "$cpus")
+    case "$1" in table | cross_model) ;; *) C+=(--profile "$PROFILE") ;; esac
+}
+# a query over its cap ends the table lane's check with exit 3, and the next start goes on with the next query (table_lanes/run_ab.sh, qualify_one)
+again_on_3() {
+    local rc n
+    for n in {0..22}; do
+        rc=0; MMDB_STEP_RESTART=$n "$@" || rc=$?
+        [ "$rc" = 3 ] || return "$rc"
+        echo "a query passed the cap and is recorded; going on with the next query"
+    done
+    return 3
+}
+# confirm_lane_cli <lane> <engine> <verb> [args]: one command of the lane CLI through the `cli` function and the COMMON arguments of the lane's own run_ab.sh
+confirm_lane_cli() {
+    local l="$1" b="$2" verb="$3"; shift 3
+    local X
+    confirm_env "$l" "$b" || return 1
+    lane_def "$l" || return 1
+    "${X[@]}" CLI="$CLI" bash -c 'set -euo pipefail
+        src="$(grep -E "^(CPUS|PROFILE|CLIENTS|WORKLOADS|COMMON)=|^cli\(\) " "$1")"; eval "$src"; shift
+        verb="$1"; shift; cli "$verb" "${COMMON[@]}" "$@"' confirm "$(dirname "$CLI")/run_ab.sh" "$verb" "$@"
+}
+# confirm_do load <lane> <name> | followup <lane> <unit> | check <lane> <step> <name>. A name is the engine, in the text lane <engine>.<config>.<dataset>[.vec]
+confirm_do() {
+    local kind="$1" l="$2" step="" name b cfg="" ds="" vec="" E C X sel=()
+    E="$(EXP)"
+    if [ "$kind" = check ]; then step="$3"; name="$4"; else name="$3"; fi
+    b="$name"
+    if [ "$l" = text ]; then
+        IFS=. read -r b cfg ds vec <<< "$name"
+        sel=(--dataset "$ds" --config "$cfg")
+    fi
+    echo "== $kind $l $name $step"
+    # the native embedded arms and the graph lane were started directly, not through a run_ab.sh
+    if [ "$b" = arcadedb_embedded_native ] || [ "$l" = graph ]; then
+        confirm_common "$l" || return 1
+        lane_def "$l" || return 1
+        local py="$JVM_PY"; [ "$b" != arcadedb_embedded_native ] || py="$NATIVE_PY"
+        local at=("$py" -I "$CLI")
+        case "$kind" in
+        load) if [ -n "$vec" ]; then "${at[@]}" load "${C[@]}" --mem-gb "$MEM_GB_TEXT" --backend "$b" "${sel[@]}" --vectors; else "${at[@]}" load "${C[@]}" --backend "$b" "${sel[@]}"; fi ;;
+        followup) again_on_3 "${at[@]}" qualify "${C[@]}" --backend "$b" "${sel[@]}" || return $?
+            case "$l" in document | text) "${at[@]}" capabilities "${C[@]}" --backend "$b" "${sel[@]}" || return $? ;; esac
+            [ "$l" != text ] || "${at[@]}" durability "${C[@]}" --backend "$b" "${sel[@]}" ;;
+        check) "${at[@]}" "$step" "${C[@]}" --backend "$b" "${sel[@]}" ;;
+        esac
+        return $?
+    fi
+    case "$kind" in
+    load)
+        if [ "$l" = text ]; then # the lane's `load` phase would build the other store of the pair again
+            [ -z "$vec" ] || sel+=(--vectors)
+            confirm_lane_cli text "$name" load --backend "$b" "${sel[@]}"
+        else
+            confirm_env "$l" "$b" || return 1
+            lane_def "$l" || return 1
+            "${X[@]}" OUT=load bash "$(dirname "$CLI")/run_ab.sh"
+        fi ;;
+    followup)
+        confirm_env "$l" "$name" || return 1
+        lane_def "$l" || return 1
+        "${X[@]}" OUT=qualify bash "$(dirname "$CLI")/run_ab.sh" ;;
+    check) confirm_lane_cli "$l" "$name" "$step" --backend "$b" "${sel[@]}" ;;
+    esac
+}
+host_note() { # $1: start or end
+    {
+        echo "== $1 $(date -Is) label $OUT, HUMEM_HOST_CPUS=${HUMEM_HOST_CPUS:-} HUMEM_HOST_CPU=${HUMEM_HOST_CPU:-}"
+        echo "load average: $(cat /proc/loadavg)"
+        ps -eo pid,user,pcpu,rss,etimes,comm --sort=-pcpu | head -n 15
+    } >> "$R/host.txt"
+}
+confirm_capped() {
+    pinned_harness || return $?
+    local CF=(uv run --no-project python -I "$HERE/confirm_capped.py") fast act rc words
+    "${CF[@]}" list "$WORK_ROOT" || return 1
+    [ "${CONFIRM_LIST_ONLY:-0}" != 1 ] || return 0
+    fast="$("${CF[@]}" fast-cores)" || return 4
+    export HUMEM_HOST_CPUS="$fast"
+    cpus="$fast"
+    need_scope || return $?
+    [ "$(free_gb)" -ge 30 ] || { echo "disk: $(free_gb) GB free"; return 4; }
+    build_envs || return $?
+    "${CF[@]}" plan "$WORK_ROOT" "$R" || return 1
+    host_note start
+    while true; do
+        act="$("${CF[@]}" next "$R")" || return 1
+        [ -n "$act" ] || break
+        read -ra words <<< "$act"
+        rc=0; confirm_do "${words[@]}" || rc=$?
+        [ "$rc" -lt 128 ] || { echo "stopped (exit $rc): the next start goes on"; host_note end; return 1; }
+        "${CF[@]}" "done" "$R" "$rc" || return 1
+    done
+    host_note end
+    "${CF[@]}" report "$R"
+}
+# the thread audit of the databases (humemai/mmdbbench#975): the same CPU quota on a small and on the whole placement, for the one-client and the 8-client share
+audit_threads() {
+    pinned_harness || return $?
+    local fast A=(nice uv run --no-project python "$(EXP)/audit_cell_cores.py") O="$R/audit.jsonl"
+    fast="$(uv run --no-project python -I "$HERE/confirm_capped.py" fast-cores)" || return 4
+    small() { uv run --no-project python -I -c 'import sys
+out = []
+for part in sys.argv[1].split(","):
+    a, _, b = part.partition("-")
+    out += range(int(a), int(b or a) + 1)
+print(",".join(map(str, out[: int(sys.argv[2])])))' "$fast" "$1"; }
+    need_scope || return $?
+    rm -f "$O"
+    host_note start
+    local c4 c6; c4="$(small 4)" && c6="$(small 6)" || return 1
+    "${A[@]}" run --share 2 --cpus "$c4" --only "${AUDIT_ONLY:-next}" --no-pull --out "$O" &&
+        "${A[@]}" run --share 2 --cpus "$fast" --only "${AUDIT_ONLY:-next}" --no-pull --out "$O" &&
+        "${A[@]}" run --share 6 --cpus "$c6" --only "${AUDIT_ONLY:-next}" --no-pull --out "$O" &&
+        "${A[@]}" run --share 6 --cpus "$fast" --only "${AUDIT_ONLY:-next}" --no-pull --out "$O" || { host_note end; return 1; }
+    host_note end
+    "${A[@]}" table "$O" | tee "$R/audit.md"
+}
 run() {
     case "$OUT" in
     setup | pull)
@@ -205,6 +371,7 @@ run() {
         [ "$missing" = 0 ] || { echo "a pinned image is missing: run OUT=pull through a claim, never by hand"; return 4; }
         ;;
     envs) pinned_harness || return $?; build_envs ;;
+    audit) audit_threads ;;
     smoke)
         pinned_harness || return $?
         build_envs || return $?
@@ -291,6 +458,48 @@ run() {
             for b in $(non_native "$GL_BACKENDS" graph | tr ',' ' '); do "$JVM_PY" -I "$CLI" load "${c[@]}" --backend "$b" && "$JVM_PY" -I "$CLI" qualify "${c[@]}" --backend "$b" || return 1; done ;;
         esac
         ;;
+    document-rest)  # `document-data` of the kit 20261224 ended at its last engine: PostgreSQL's first start took 122 s on a busy disk, the harness waited 120. The stores before it stay
+        pinned_harness || return $?
+        need_scope || return $?
+        [ "$(free_gb)" -ge 30 ] || { echo "disk: $(free_gb) GB free"; return 4; }
+        local D X
+        D="$(non_native "$DL_BACKENDS" document)"
+        X=(env DL_KIT="$DL_KIT_SRC" DL_DATA="$DL_DATA" DL_WORK="$DL_WORK" DL_RUN="$RUN" DL_K="$DL_K" DL_PROFILE="$PROFILE" DL_MEM_GB="$MEM_GB_UNTIMED" DL_BACKENDS="$D")
+        [ -e "$DL_WORK/store/postgresql/load.json" ] || "${X[@]}" DL_REAL=postgresql OUT=load bash "$(EXP)/document_lanes/run_ab.sh" || return 1
+        "${X[@]}" DL_REAL="$D" OUT=qualify bash "$(EXP)/document_lanes/run_ab.sh" || return 1
+        ;;
+    text-rest)  # `text-data` of the kit 20261223 was stopped in the first SurrealDB store (#969): the stores before it stay, the rest is loaded here, then every engine is checked
+        pinned_harness || return $?
+        need_scope || return $?
+        [ "$(free_gb)" -ge 30 ] || { echo "disk: $(free_gb) GB free"; return 4; }
+        check_t08_set || return 4
+        local X=(env TX_DATA="$TX_DATA" TX_WORK="$TX_WORK" TX_RUN="$RUN" TX_PROFILE="$PROFILE" TX_MEM_GB="$MEM_GB_TEXT" TX_BACKENDS="$TX_BACKENDS" TX_DATASETS="$TX_DATASETS" TX_CONFIGS="$TX_CONFIGS")
+        "${X[@]}" TX_REAL=surrealdb_embedded,surrealdb,humemdb,sqlite,elasticsearch OUT=load bash "$(EXP)/text_search_lane/run_ab.sh" || return 1
+        "${X[@]}" TX_REAL="$(non_native "$TX_BACKENDS" text)" OUT=qualify bash "$(EXP)/text_search_lane/run_ab.sh" || return 1
+        ;;
+    text-served-sets)  # `text-rest` of the kit 20261224c: the check asked these two servers for a whole match set in one response, which they refuse above 1,000,000 rows (#973). The stores and every other answer stay
+        pinned_harness || return $?
+        need_scope || return $?
+        local b
+        for b in arcadedb_server arcadedb_server_native; do
+            # the check goes on from the queries on file: the old file moves into this label's folder once, and the two errors leave the file
+            [ -e "$R/forms_before.$b.json" ] || cp "$TX_WORK/forms_$b.aligned.nq.json" "$R/forms_before.$b.json" || return 1
+            jq -e 'with_entries(select((.key == "T02" or .key == "T05") and .value.outcome == "error" | not))' "$R/forms_before.$b.json" > "$TX_WORK/forms_$b.aligned.nq.json.new" &&
+                mv "$TX_WORK/forms_$b.aligned.nq.json.new" "$TX_WORK/forms_$b.aligned.nq.json" || return 1
+        done
+        env TX_DATA="$TX_DATA" TX_WORK="$TX_WORK" TX_RUN="$RUN" TX_PROFILE="$PROFILE" TX_MEM_GB="$MEM_GB_TEXT" TX_BACKENDS="$TX_BACKENDS" TX_DATASETS=nq TX_CONFIGS=aligned TX_REAL=arcadedb_server,arcadedb_server_native OUT=qualify bash "$(EXP)/text_search_lane/run_ab.sh" || return 1
+        for b in arcadedb_server arcadedb_server_native; do
+            jq -e '[.T02.outcome, .T05.outcome] == ["answered", "answered"]' "$TX_WORK/forms_$b.aligned.nq.json" || { echo "$b: T02 or T05 still has no answer"; return 1; }
+        done
+        ;;
+    requalify-surreal)  # the embedded SurrealDB ran the table check of the kit 20261223 with 2 GiB for its queries (#967): checked again on the same store
+        pinned_harness || return $?
+        need_scope || return $?
+        # the check goes on from the queries on file, so the old answers move into this label's folder first, once
+        [ -e "$R/forms_before.json" ] || mv "$TL_WORK/forms_surrealdb_embedded.json" "$R/forms_before.json" || return 1
+        env TL_DATA="$TL_DATA" TL_WORK="$TL_WORK" TL_RUN="$RUN" TL_MEM_GB="$MEM_GB_UNTIMED" TL_BACKENDS=surrealdb_embedded OUT=qualify bash "$(EXP)/table_lanes/run_ab.sh" || return 1
+        cp "$TL_WORK/forms_surrealdb_embedded.json" "$R"/ || return 1
+        ;;
     native-data)
         pinned_harness || return $?
         need_scope || return $?
@@ -302,9 +511,9 @@ run() {
             case "$l" in table | cross_model) ;; *) c+=(--profile "$PROFILE") ;; esac
             for b in arcadedb_embedded_native; do
                 echo "== native $l $b"
+                if [ "$l" = text ]; then native_text "$b" "${c[@]}" || return 1; continue; fi
                 lane_cli_native "$l" load "${c[@]}" --backend "$b" || return 1
-                [ "$l" != text ] || lane_cli_native "$l" load "${c[@]}" --mem-gb "$MEM_GB_TEXT" --backend "$b" --vectors || return 1 # the hybrid store (T08)
-                lane_cli_native "$l" qualify "${c[@]}" --backend "$b" || return 1
+                again_on_3 lane_cli_native "$l" qualify "${c[@]}" --backend "$b" || return 1
                 [ "$l" != document ] || lane_cli_native "$l" capabilities "${c[@]}" --backend "$b" || return 1
             done
         done
@@ -314,6 +523,7 @@ run() {
         (export LL_DATA LL_WORK LL_RUN="$RUN" LL_PROFILE="$PROFILE" LL_MEM_GB="$MEM_GB_UNTIMED" LL_BACKENDS=arcadedb_embedded_native LL_REAL=arcadedb_embedded_native
          unset QUEUE_CALIBRATION_FIRST_GB; for ph in inputs check; do OUT="$ph" bash "$(EXP)/lifecycle_lane/run_ab.sh" || exit 1; done)
         ;;
+    confirm-capped) confirm_capped ;;
     sample-check)
         pinned_harness || return $?
         need_scope || return $?

@@ -12,7 +12,7 @@ query.
 
 WHICH DEPLOYMENT, AND WHY
 
-  documents / TPC / time series   `mongo` 9.0.8 (9.0.4 until 2026-11-25), no access control, one-node
+  documents / TPC / time series   `mongo` 9.0.9 (9.0.8 until 2026-12-18), no access control, one-node
                                   replica set (a multi-document transaction
                                   needs one). Unchanged.
   graph                           THE SAME IMAGE AND THE SAME DIGEST. The

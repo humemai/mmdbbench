@@ -710,7 +710,7 @@ No longer run in the next timed pass: CrateDB, Memgraph, DuckPGQ, Apache AGE, `s
 
 **Engines of the kit at this commit.** The table below is what the code of the lanes registers today (the 26.12 run and the classes in the repository, dropped engines included). It stays in step with the kit and is changed in the PR that changes the kit; the list above is what the next timed pass runs.
 
-The engines the repository already runs come first, each list in alphabetical order. The list is what the lanes register in the code; a new engine joins a lane only if its documentation claims the model.
+The engines the repository already runs come first, each list in alphabetical order. The list is what the lane harnesses of this design register (the older `l3d_dense.py` arms are not in it); a new engine joins a lane only if its documentation claims the model.
 
 | Lane | Engines already in the repository | Candidates later |
 |---|---|---|

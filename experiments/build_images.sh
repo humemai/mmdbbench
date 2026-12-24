@@ -224,7 +224,7 @@ for be in "${targets[@]}"; do
     continue
   fi
   if [ "$be" = "mongo-search" ]; then
-    # MongoDB Community 9.0.8 + mongot (MongoDB Search Community) 1.79.1 in
+    # MongoDB Community 9.0.9 + mongot (MongoDB Search Community) 1.80.0 in
     # one container (Dockerfile.mongosearch), the dense and cross-model arms'
     # server. Both halves pinned by digest inside the Dockerfile, so a local
     # build has the same provenance a pulled image would.

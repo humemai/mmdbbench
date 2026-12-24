@@ -116,7 +116,7 @@ OPTIONS = {
         "keep_current": "not applicable",
         "memory": "not applicable as an option; a `$graphLookup` stage over 100 MB writes temporary files to disk, and returns an error when `allowDiskUse` is false; the adapter passes `allowDiskUse=True`, so it spills",
         "property_columns": "not applicable",
-        "source": "read 2026-12-08: mongodb.com/docs/manual/reference/operator/aggregation/graphLookup/ (the memory rule, `maxDepth`, no mention of a graph view or projection; precomputing a graph would be the kit's own `$merge` or `$out`); the page is the current documentation, the pinned server is 9.0.8 (COMPARATORS.md)",
+        "source": "read 2026-12-08: mongodb.com/docs/manual/reference/operator/aggregation/graphLookup/ (the memory rule, `maxDepth`, no mention of a graph view or projection; precomputing a graph would be the kit's own `$merge` or `$out`); the page is the current documentation, the pinned server is 9.0.9 (COMPARATORS.md)",
     },
 }
 

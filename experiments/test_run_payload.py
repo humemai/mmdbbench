@@ -539,11 +539,16 @@ def test_the_payload_marks_the_best_cells(built):
     table, rows = cells_of(payload, "table-olap-q02")  # every database has the same figure: a tie in each group
     assert rows["SQLite"]["median ms"]["best"] and rows["DuckDB"]["median ms"]["best"]
     assert "best" not in rows["SQLite"]["min median ms"]
-    # not reached keeps its recall, and it is not marked
-    _, rows = cells_of(payload, "vector-sift1m")
-    assert "best" not in rows["ArangoDB server"]["recall@10 lowest"]
-    assert rows["Qdrant"]["recall@10 lowest"]["best"]
-    assert "marked together" in payload["method"][4]
+    # recall and relevance scores keep their arrow and get no mark, while the speeds of the same tables do
+    for table_id, database, scores, speed in (
+        ("vector-sift1m", "Qdrant", ("recall@10 lowest", "recall@10 median"), "queries/s"),
+        ("text-search-t02-aligned", "SQLite FTS5", ("nDCG@10", "recall@100"), "median ms"),
+    ):
+        table, rows = cells_of(payload, table_id)
+        assert rows[database][speed]["best"], table_id
+        for column in scores:
+            assert table["directions"][column] == "up" and "best" not in rows[database][column], column
+    assert "marked together" in payload["method"][4] and "scores are never bold" in payload["method"][4]
 
 
 def test_run_2612_builds_to_the_same_bytes(monkeypatch):

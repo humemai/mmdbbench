@@ -332,6 +332,8 @@ def table_of(table_id, title, dataset, source, rows, column_order, conditions=()
     )
     directions.update({c: "down" for c in (MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN) if c in columns})
     for column, direction in directions.items():
+        if column in up:  # a quality score between 0 and 1: the ratio rule would mark nearly every database
+            continue
         # a row whose outcome is a word is not ranked, also where it keeps a figure (the recall of `not reached`)
         cells = [(e["scale"], {"text": word} if word else e["metrics"][column]) for e, word in rows]
         for i in best_cells(cells, direction):
@@ -907,7 +909,7 @@ def build_payload(results, run):
         "after a column name means higher is better and ↓ means lower is better. Embedded and server databases are ranked apart, and so are "
         "the two durability settings. The best value of a column and every value that does not differ from it are marked together, in bold: two "
         "values differ only when their ranges from the lowest to the highest run do not overlap and one median is at least 1.3 times the other "
-        "(where no range is recorded, the medians alone). A column with a `not run` has no bold value."
+        "(where no range is recorded, the medians alone). Recall and relevance scores are never bold. A column with a `not run` has no bold value."
     )
     method.append(LATENCY)
     tables = [t for slug in wanted for t in by_slug.get(slug, ([], []))[0]]

@@ -83,3 +83,41 @@ def test_a_pool_of_the_hosts_size_is_named_and_a_documented_fixed_one_is_not():
     surreal = {**row, "engine": "surrealdb", "pool": {}, "thread_names": {"surrealdb-threa": 16}}
     assert audit.verdict(surreal, surreal) == "ok"
     assert audit.host_sized({**surreal, "engine": "other"}) == ["16 threads `surrealdb-threa`"]
+
+
+def share_row(cpus, **kw):
+    return {
+        "engine": "x",
+        "variant": "default",
+        "share": 2,
+        "kind": "served",
+        "cpuset": cpus,
+        "threads_idle": 5,
+        "threads_load": 6,
+        **kw,
+    }
+
+
+def test_a_load_that_did_not_run_gives_no_verdict_and_errors_are_shown():
+    a, b = share_row("0-3", queries=5), share_row("0-11", queries=0, query_errors=["boom"], query_error_count=7)
+    assert audit.verdict(a, b) == "not measured: no query succeeded; 7 query errors, first: boom"
+    assert audit.verdict(a, {**b, "queries": 3}) == "ok; 7 query errors, first: boom"
+    assert audit.verdict(a, share_row("0-11", not_loaded=True)) == "not measured: not loaded"
+    assert audit.Memgraph.query is audit.Served.query
+
+
+def test_placements_of_one_size_stay_apart_and_a_lone_failure_shows_its_error():
+    rows = [share_row("0-3"), share_row("4-7", threads_load=30)]
+    assert "follows the visible CPUs" in audit.share_table(rows)
+    assert "not measured: it broke" in audit.share_table([share_row("0-3", error="it broke")])
+
+
+def test_a_scope_that_times_out_is_stopped_by_name(monkeypatch, tmp_path):
+    stopped = []
+    monkeypatch.setattr(audit, "SCOPE_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(audit, "scope_command", lambda *a: ["sleep", "30"])
+    monkeypatch.setattr(audit, "stop_scope", lambda unit: stopped.append(unit) or False)
+    row = audit.measure_scope("sqlite", "default", "sqlite", "0-1", 1, str(tmp_path))
+    assert (
+        stopped and stopped[0].startswith("audit-sqlite-") and row["removed"] is False and "timed out" in row["error"]
+    )

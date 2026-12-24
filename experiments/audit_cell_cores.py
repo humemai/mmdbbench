@@ -170,7 +170,7 @@ def parallel_load(sp, cname, root):
             if sum(now.values()) > sum(best.values()):
                 best = now
             time.sleep(0.05)
-    return sum(best.values()), dict(best.most_common()), len(done), errors[:2]
+    return sum(best.values()), dict(best.most_common()), len(done), errors
 
 
 def http(url, data=None, user=None, headers=None, method=None, timeout=30):
@@ -210,6 +210,14 @@ def wait(fn, what, secs=180):
             err = e
         time.sleep(2)
     raise RuntimeError(f"{what} not ready in {secs}s: {err}")
+
+
+class PartialPool(Exception):
+    """A pool report of which only `pool` could be read."""
+
+    def __init__(self, pool, error):
+        super().__init__(str(error))
+        self.pool = pool
 
 
 class Served:
@@ -267,7 +275,11 @@ class Arcade(Served):
         http(u + "/api/v1/query/audit", {"language": "sql", "command": "select count(*) from T"}, user=auth)
 
     def pool(self, c):
-        return {"jvm": jvm_print(c), **self.settings(c)}
+        jvm = {"jvm": jvm_print(c)}
+        try:
+            return {**jvm, **self.settings(c)}
+        except Exception as e:  # noqa: BLE001
+            raise PartialPool(jvm, e) from e
 
     def settings(self, c):
         """The thread settings the server reports (`/api/v1/server?mode=default`), where it lists them."""
@@ -643,16 +655,6 @@ def served_specs(cpus, share=None):
     pgenv = ["-e", f"POSTGRES_PASSWORD={PW}"]
     arango_env = ["-e", f"ARANGO_ROOT_PASSWORD={PW}"]
     fixes = [  # settings tried on a database that follows the CPUs; `--share` runs only
-        # the threads named `arangod` are an OpenMP pool, sized from the affinity mask
-        # https://www.openmp.org/spec-html/5.0/openmpse50.html
-        Arango(
-            "arangodb",
-            "fix",
-            PINS["arangodb"],
-            8529,
-            env=[*arango_env, "-e", f"OMP_NUM_THREADS={n}"],
-            cmd=["arangod", "--server.options-api", "admin", *arango_common.pool_flags(n)],
-        ),
         # timescaledb-tune sizes the parallel workers at initdb; https://github.com/timescale/timescaledb-docker#notes-on-timescaledb-tune
         Postgres("timescaledb", "fix", PINS["timescaledb"], env=[*pgenv, "-e", f"TS_TUNE_NUM_CPUS={n}"]),
     ]
@@ -736,7 +738,9 @@ def served_specs(cpus, share=None):
             "harness",
             PINS["arangodb"],
             8529,
-            env=["-e", f"ARANGO_ROOT_PASSWORD={PW}"],
+            # the threads named `arangod` are an OpenMP pool, sized from the affinity mask without this variable
+            # https://www.openmp.org/spec-html/5.0/openmpse50.html
+            env=[*arango_env, "-e", f"OMP_NUM_THREADS={n}"],
             cmd=["arangod", "--server.options-api", "admin", *arango_common.pool_flags(n)],
         ),
         Postgres("postgresql", "default", PINS["postgres"], env=pgenv),
@@ -859,14 +863,20 @@ def measure_served(sp, cpus, settle, share=None, pull=True):
         sp.load(cname)
         row["load_s"] = round(time.time() - t0, 1)
         if share:
-            row["threads_load"], row["thread_names"], row["queries"], errors = parallel_load(sp, cname, root)
-            if errors:
-                row["query_errors"] = errors
+            if type(sp).query is Served.query:  # no query to repeat: no parallel load, and no verdict from it
+                row["not_loaded"] = True
+                row["threads_load"] = sum(tree_tasks(root).values())
+            else:
+                row["threads_load"], row["thread_names"], row["queries"], errors = parallel_load(sp, cname, root)
+                if errors:
+                    row["query_errors"], row["query_error_count"] = errors[:2], len(errors)
         else:
             row["threads_load"] = int(rd("pids.current"))
         row["threads_peak"] = int(rd("pids.peak")) if rd("pids.peak") else None
         try:
             row["pool"] = sp.pool(cname)
+        except PartialPool as e:
+            row["pool"], row["pool_error"] = e.pool, str(e)[:200]
         except Exception as e:  # noqa: BLE001
             row["pool_error"] = str(e)[:200]
         try:
@@ -1046,16 +1056,17 @@ def measure_embedded(name, image, probe, cpus, share=None, pull=True):
 SCOPE_COMMON = r"""
 import collections, json, os, re, sys, tempfile, threading, time
 CLIENTS, SECS = %d, %d
-def names():
+def names(skip=()):
     c = collections.Counter()
     for t in os.listdir('/proc/self/task'):
+        if int(t) in skip: continue
         try: c[re.sub(r'\d+', '#', open('/proc/self/task/%%s/comm' %% t).read().strip())] += 1
         except OSError: pass
     return c
 def threads():
     return sum(names().values())
 def load4(make):
-    ''"`make()` returns one client's query; the figure is the most threads seen less the client and sampler threads this adds.''"
+    ''"`make()` returns one client's query; the figure is the most threads seen, the client threads left out.''"
     queries = [make() for _ in range(CLIENTS)]
     end, done, errors = time.time() + SECS, [], []
     def client(q):
@@ -1064,12 +1075,13 @@ def load4(make):
             except Exception as e: errors.append(str(e)[:160]); time.sleep(0.5)
     ts = [threading.Thread(target=client, args=(q,), name='audit-client') for q in queries]
     for t in ts: t.start()
+    clients = {t.native_id for t in ts}
     best = collections.Counter()
     while any(t.is_alive() for t in ts):
-        now = names()
+        now = names(clients)
         if sum(now.values()) > sum(best.values()): best = now
         time.sleep(0.05)
-    out['threads_load'] = sum(best.values()) - CLIENTS
+    out['threads_load'] = sum(best.values())
     out['thread_names'] = dict(best.most_common())
     where = collections.Counter()
     for t in os.listdir('/proc/self/task'):
@@ -1077,7 +1089,7 @@ def load4(make):
         except (OSError, AttributeError): pass
     out['thread_cpus'] = dict(where)
     out['queries'] = len(done)
-    if errors: out['query_errors'] = errors[:2]
+    if errors: out['query_errors'], out['query_error_count'] = errors[:2], len(errors)
 here = tempfile.mkdtemp(dir=os.environ['AUDIT_DIR'])
 cg = open('/proc/self/cgroup').read().strip().split('::')[-1]
 out = {'cpu_count': os.cpu_count(), 'affinity': len(os.sched_getaffinity(0)), 'cpu_max': open('/sys/fs/cgroup' + cg + '/cpu.max').read().strip()}
@@ -1208,6 +1220,16 @@ def scope_command(unit, cpus, share, probe):
     ]
 
 
+SCOPE_TIMEOUT_S = 900
+
+
+def stop_scope(unit):
+    """Stop the unit's scope by its exact name; True when systemd then says nothing of it is running."""
+    sh("systemctl", "--user", "stop", f"{unit}.scope", check=False, timeout=120)
+    r = sh("systemctl", "--user", "show", "-p", "ActiveState", "--value", f"{unit}.scope", check=False)
+    return r.returncode == 0 and r.stdout.strip() in ("inactive", "failed")
+
+
 def measure_scope(name, variant, probe, cpus, share, work):
     row = {
         "engine": name,
@@ -1219,31 +1241,43 @@ def measure_scope(name, variant, probe, cpus, share, work):
         "host_cpus": os.cpu_count(),
         "kind": "embedded",
         "mode": "scope",
-        "removed": True,  # a scope ends with its process
     }
     env = {**os.environ, "AUDIT_DIR": work}
     env.pop("AUDIT_THREADS", None)
     if variant == "harness":
         env["AUDIT_THREADS"] = str(share)
     unit = f"audit-{name}-{uuid.uuid4().hex[:8]}"
+    script = SCOPE_COMMON + SCOPE_PROBES[probe] + "\nprint('AUDIT_JSON' + json.dumps(out, default=str))\n"
+    proc = None
     try:
-        script = SCOPE_COMMON + SCOPE_PROBES[probe] + "\nprint('AUDIT_JSON' + json.dumps(out, default=str))\n"
-        r = subprocess.run(
-            scope_command(unit, cpus, share, probe), input=script, capture_output=True, text=True, env=env, timeout=900
+        proc = subprocess.Popen(
+            scope_command(unit, cpus, share, probe),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
         )
-        m = re.search(r"AUDIT_JSON(\{.*\})", r.stdout)
+        stdout, stderr = proc.communicate(script, timeout=SCOPE_TIMEOUT_S)
+        m = re.search(r"AUDIT_JSON(\{.*\})", stdout)
         if not m:
-            raise RuntimeError("probe failed: " + (r.stderr or r.stdout).strip()[-600:])
+            raise RuntimeError("probe failed: " + (stderr or stdout).strip()[-600:])
         row.update(json.loads(m.group(1)))
     except Exception as e:  # noqa: BLE001
         row["error"] = str(e)[-600:]
+    finally:
+        # a timeout leaves the scope's other processes running (and holding the pipes): the scope goes first
+        row["removed"] = stop_scope(unit)
+        if proc and proc.poll() is None:
+            proc.kill()
+            proc.wait()
     return row
 
 
 # ---------------------------------------------------------------- the pairs of a `--share` run
 
 HARNESS_SETTING = {  # what the lanes set today; {n} is the cell's cores (today taken from the affinity mask)
-    "arangodb": "arango_common.pool_flags: --server.maximal-threads, --server.io-threads",
+    "arangodb": "arango_common.pool_flags: --server.maximal-threads, --server.io-threads; OMP_NUM_THREADS",
     "postgresql": "runner.PG_FIT_CMD (tuned arms): max_parallel_workers*",
     "pgvector": "runner.PG_FIT_CMD: max_parallel_workers*",
     "timescaledb": "runner.PG_FIT_CMD: max_parallel_workers*",
@@ -1255,11 +1289,12 @@ SIGNALS = ("numCores", "numCoresAvailableToProcess")  # what the engine sees of 
 
 
 def pairs(rows):
-    """{(engine, variant, share): {cores of the placement: row}}; the last row of one placement wins."""
+    """{(engine, variant, share, how it ran): {placement: row}}; the last row of one placement wins."""
     out = {}
     for r in rows:
         if r.get("share"):
-            out.setdefault((r["engine"], r["variant"], r["share"]), {})[cores_of(r["cpuset"])] = r
+            key = (r["engine"], r["variant"], r["share"], r.get("mode") or r.get("kind"))
+            out.setdefault(key, {})[r["cpuset"]] = r
     return out
 
 
@@ -1299,13 +1334,35 @@ def host_sized(row):
     return found
 
 
+def error_of(row):
+    return str(row["error"])[-90:].replace("\n", " ")
+
+
 def verdict(small, large):
-    if "error" in small or "error" in large:
-        return "not measured: " + (small.get("error") or large.get("error"))[-90:].replace("\n", " ")
-    changed = [k for k in pool_of(small).keys() | pool_of(large) if pool_of(small).get(k) != pool_of(large).get(k)]
+    both = (small, large)
+    for r in both:
+        if "error" in r:
+            return f"not measured: {error_of(r)}"
+    if any(r.get("not_loaded") for r in both):
+        return "not measured: not loaded"
+    failed = [r for r in both if r.get("query_errors")]
+    note = ""
+    if failed:
+        n = sum(r.get("query_error_count") or len(r["query_errors"]) for r in failed)
+        first = failed[0]["query_errors"][0][:80].replace("\n", " ").replace("|", "/")
+        note = f"; {n} query errors, first: {first}"
+    if any(r.get("queries") == 0 for r in both):
+        return f"not measured: no query succeeded{note}"
+    return pools_verdict(small, large) + note
+
+
+def pools_verdict(small, large):
+    keys = pool_of(small).keys() | pool_of(large)
+    partial = small.get("pool_error") or large.get("pool_error")
+    if partial:  # only what both rows could read is compared
+        keys = pool_of(small).keys() & pool_of(large)
+    changed = [k for k in keys if pool_of(small).get(k) != pool_of(large).get(k)]
     grew = [k for k in ("threads_idle", "threads_load") if abs(large[k] - small[k]) > THREAD_TOLERANCE]
-    if small.get("pool_error") or large.get("pool_error"):
-        return "follows the visible CPUs" if grew else "ok by threads only (pool query failed)"
     if changed or grew:
         why = [f"{k} {pool_of(small).get(k)}->{pool_of(large).get(k)}" for k in sorted(changed)]
         a, b = small.get("thread_names") or {}, large.get("thread_names") or {}
@@ -1316,7 +1373,9 @@ def verdict(small, large):
         ] or [f"{k} {small[k]}->{large[k]}" for k in grew]
         return f"follows the visible CPUs ({', '.join(why[:4])})"
     sized = host_sized(large)
-    return f"follows the host's CPU count ({', '.join(sized[:3])})" if sized else "ok"
+    if sized:
+        return f"follows the host's CPU count ({', '.join(sized[:3])})"
+    return "ok by threads only (pool query failed)" if partial else "ok"
 
 
 def pool_text(small, large):
@@ -1345,17 +1404,20 @@ def share_table(rows):
         "| database | variant | share | pools, small placement | pools, large placement | threads idle/load, small | threads idle/load, large | verdict | harness setting |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
-    for (engine, variant, share), by in pairs(rows).items():
-        if len(by) < 2:
-            r = next(iter(by.values()))
-            out.append(f"| {engine} | {variant} | {share} | one placement only ({r['cpuset']}) | | | | | |")
+    for (engine, variant, share, _how), by in pairs(rows).items():
+        ordered = sorted(by.values(), key=lambda r: (cores_of(r["cpuset"]), r["cpuset"]))
+        if len(ordered) < 2:
+            r = ordered[0]
+            what = f"not measured: {error_of(r)}" if "error" in r else ""
+            out.append(f"| {engine} | {variant} | {share} | one placement only ({r['cpuset']}) | | | | {what} | |")
             continue
-        small, large = by[min(by)], by[max(by)]
-        a, b = pool_text(small, large)
-        ta, tb = (f"{r.get('threads_idle', 'n/a')}/{r.get('threads_load', 'n/a')}" for r in (small, large))
-        out.append(
-            f"| {engine} | {variant} | {share} | {a} ({small['cpuset']}) | {b} ({large['cpuset']}) | {ta} | {tb} | {verdict(small, large)} | {HARNESS_SETTING.get(engine, 'none')} |"
-        )
+        small = ordered[0]
+        for large in ordered[1:]:  # every other placement against the smallest
+            a, b = pool_text(small, large)
+            ta, tb = (f"{r.get('threads_idle', 'n/a')}/{r.get('threads_load', 'n/a')}" for r in (small, large))
+            out.append(
+                f"| {engine} | {variant} | {share} | {a} ({small['cpuset']}) | {b} ({large['cpuset']}) | {ta} | {tb} | {verdict(small, large)} | {HARNESS_SETTING.get(engine, 'none')} |"
+            )
     return "\n".join(out)
 
 
@@ -1364,8 +1426,14 @@ def share_table(rows):
 
 def table(path):
     rows = [json.loads(line) for line in open(path) if line.strip()]
-    if any(r.get("share") for r in rows):
-        return share_table(rows)
+    shared = [r for r in rows if r.get("share")]
+    plain = [r for r in rows if not r.get("share")]
+    if not shared:
+        return plain_table(plain)
+    return "\n\n".join([share_table(shared)] + ([plain_table(plain)] if plain else []))
+
+
+def plain_table(rows):
     out = [
         "| engine | variant | version | threads idle | threads under load | pool the engine reports |",
         "|---|---|---|---|---|---|",
@@ -1427,6 +1495,8 @@ def main():
         print(table(a.path))
         return 0
     only = set(filter(None, (NEXT_PASS if a.only == "next" else a.only).split(",")))
+    if a.share is not None and not 1 <= a.share <= cores_of(a.cpus):
+        ap.error(f"--share must be from 1 to the {cores_of(a.cpus)} hardware threads of --cpus {a.cpus}")
     mode = a.embedded or ("scope" if a.share else "container")
     if mode == "scope" and not a.share:
         ap.error("--embedded scope needs --share")
@@ -1455,12 +1525,24 @@ def main():
                 os.path.abspath(a.out) + ".work"
             )  # the embedded databases' files; on the disk of the output, not on /tmp
             os.makedirs(work, exist_ok=True)
+            covered = {name for name, _, _ in SCOPE_EMBEDDED}
+            left = [
+                name
+                for name, _, _ in EMBEDDED
+                if name not in covered and not name.endswith("-harness") and (not only or name in only)
+            ]
+            if left:
+                print(f"not covered by a --share run (use --embedded container): {', '.join(left)}", flush=True)
             for name, variant, probe in SCOPE_EMBEDDED:
                 if only and name not in only:
                     continue
                 row = measure_scope(name, variant, probe, a.cpus, a.share, work)
                 f.write(json.dumps(row) + "\n")
                 f.flush()
+                if not row.get("removed"):
+                    raise SystemExit(
+                        f"scope of {row['engine']} is still there; stop before the next engine shares its CPUs"
+                    )
                 print(
                     row["engine"],
                     row["variant"],

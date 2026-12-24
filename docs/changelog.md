@@ -4,7 +4,7 @@ Changes to the protocol and corrected results, newest first. Engine versions are
 
 ## 26.12.1 (not released yet)
 
-The release will hold the code, the setup of every database, the rules, and the results of run 26.12.1. The rules and the setup were public in this repository before the first timed run.
+The release will hold the code, the setup of every database, the rules, and the results of run 26.12.1. The rules and the setup are public in this repository before the first timed run, and every row names the commit it was measured with.
 
 Setup and fixes, 2026-12-24 ([#794](https://github.com/humemai/mmdbbench/issues/794)): the author sets up every database from its public documentation and, where that says nothing, from public answers of its developers or from its source code, and publishes the whole setup. The review issue per database, the fix window of 30 days, the round with the maintainers before publication, and the step that showed the code of the composed stacks to a maintainer of each product are dropped. A failing cell is published as it stands, and a fix in a database counts only as a new release. An error in a setup is corrected and rerun on the same release for any database, and this page keeps the earlier result and the reason. The rules are public before the first timed row, without waiting for an outside review.
 

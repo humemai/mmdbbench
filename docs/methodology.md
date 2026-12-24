@@ -1,6 +1,6 @@
 # Methodology
 
-This page is the entry point to the rules of the next run, the next small pass ([#794](https://github.com/humemai/mmdbbench/issues/794)). It states the shared rules and links to where the detail is. A GitHub release tag marks the version of these documents that a run was made with. The published 26.12 run followed earlier rules, kept [below](#the-published-2612-run).
+This page is the entry point to the rules of the next run, the next small pass ([#794](https://github.com/humemai/mmdbbench/issues/794)). It states the shared rules and links to where the detail is. Every result row names the commit of this repository that it was measured with, and that commit holds the version of these documents that the run followed. The GitHub release with a DOI follows with the results ([decision](decisions.md#one-release-with-the-code-the-rules-and-the-results-2026-12-24)). The published 26.12 run followed earlier rules, kept [below](#the-published-2612-run).
 
 ## The rules
 

@@ -484,3 +484,7 @@ No timed row existed when this was decided.
 ## The printed figure is the median, and the geometric mean stays inside the checks (2026-12-24)
 
 [#794](https://github.com/humemai/mmdbbench/issues/794). Two entries above speak of the geometric mean as "the figure of a cell" (2026-12-14 and 2026-12-21), while the entry of 2026-08-13 and the page code print the median. This settles it for every lane: the page prints the median of the valid runs (3, or 5) with the lowest and the highest run, and the comparison rule B1 reads those medians before they are rounded for print. The analysis also computes the geometric mean, for the A/A control and the run index only. The rule for how many runs a cell needs does not change. No timed row of the next pass existed when this was written.
+
+## One release with the code, the rules, and the results (2026-12-24)
+
+[#794](https://github.com/humemai/mmdbbench/issues/794). The drafts asked for a tagged release with a DOI before the first timed row, and a second release with the results. Run 26.12.1 gets one release, after the runs, with the code, the rules, and the results together, so that one version and one DOI stand for the whole run. What the earlier release was for stays: the rules, the setup, and the scripts are on `main` before the first timed row, every row names the commit it was measured with, and the history of this repository is public. A Zenodo DOI is a dated copy outside GitHub, and before the runs there is none. No timed row existed when this was decided.

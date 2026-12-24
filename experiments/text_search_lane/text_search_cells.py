@@ -51,7 +51,7 @@ CHANGE_BACKENDS = frozenset(
 )
 BOUNDED, STRICT = bc.BOUNDED, bc.STRICT  # the class of every timed write, and the check cell's class (design 3.0)
 CHECK_CELL = T09  # the smallest write operation of the lane
-CHECK_REPS = 3  # the check cell runs solo, n=3
+CHECK_REPS = 3  # repetitions of the check cell under the `solo` command
 CAPABILITIES = ["bm25_params", "analyzer_choice", "fusion"]
 
 # id, lane, kind, name, logical definition (design 3.7), how the answer is compared, evidence, question (None when the page is complete)

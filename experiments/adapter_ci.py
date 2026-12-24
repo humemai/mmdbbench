@@ -35,7 +35,7 @@ import arcadedb_build  # noqa: E402  (the pins of the four ArcadeDB versions)
 import sqlite_pin  # noqa: E402
 
 REDIS_IMAGE = (
-    "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177"  # 8.12.0, the pin of COMPARATORS.md
+    "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177"  # 8.12.2, the pin of COMPARATORS.md
 )
 REFERENCE = ("sqlite", "duckdb")
 

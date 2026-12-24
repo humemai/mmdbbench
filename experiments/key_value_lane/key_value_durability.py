@@ -1,7 +1,7 @@
 """The durability class of the key-value lane (design 3.0 and 6.6): the default class `bounded` for every timed write, and the `strict` check cell.
 
 `bounded` is the class of every timed write cell: no sync on the commit path, a background flush, an interval of 1 s or less where the engine has one. `strict` is
-the check cell (workload A, solo, n=3, small size only): an acknowledged commit is on stable storage before the acknowledgement. An engine with no setting for a background flush
+the check cell (workload A, small size only, in the mixed pass like every other cell): an acknowledged commit is on stable storage before the acknowledgement. An engine with no setting for a background flush
 (DuckDB) runs its normal cells and is flagged `stricter`; it has only the one cell. Each engine's setting is explicit, is read back from the running engine onto the
 row (`durability_class`, `durability_setting`, `durability_readback`), and the row carries the loss window of design 6.6 so that the page can build "Durability as
 configured". The 6.6 text of an engine is `DESIGN_ROWS` below, generated from the design page and compared with it by a test; nothing is typed twice.

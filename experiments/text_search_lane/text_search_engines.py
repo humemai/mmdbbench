@@ -992,7 +992,7 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
 
 # ---------------------------------------------------------------- Elasticsearch
 
-# server 9.5.4 by digest: the pin of the other lanes and of the durability audit (COMPARATORS.md); the same value as the document lanes' class
+# server 9.6.0 by digest: the pin of the other lanes and of the durability audit (COMPARATORS.md); the same value as the document lanes' class
 ES_IMAGE = os.environ.get(
     "TEXTLANE_ES_IMAGE",
     "docker.elastic.co/elasticsearch/elasticsearch@sha256:ff159fe107068d95a96c377267b193194875e855fd488df289be80da1e8a2d3b",

@@ -34,9 +34,12 @@ These are the limits of the small size. The same figure holds for every database
 | one query, timed or in the untimed check | 300 s |
 | one lifecycle life, inside the whole-cell limit | 3,300 s |
 | one key-value timed run, and its warm-up | 120 s, 20 s |
+| one graph point or write cell: its warm-up, its timed part | 600 s, 1,800 s |
+| the timed part of the time series append | 120 s |
+| an inserted text document becoming searchable | 30 s |
 | waiting for a database server to start (not in the lifecycle lane's measured restarts) | 600 s |
 
-A load or a query check that passed its limit while other jobs shared the machine is repeated once with all fast cores to itself, and the second outcome counts. This is a separate step after all loads and before the first timed run ([decision](decisions.md#a-limit-passed-beside-other-jobs-is-tried-once-more-2026-12-24)). The limits of the large size are on [#174](https://github.com/humemai/mmdbbench/issues/174).
+A load or a query check that passed its limit while other jobs shared the machine is repeated once with all fast cores to itself, and the second outcome counts. This is a separate step of the run's job script, after all loads and before the first timed run ([decision](decisions.md#a-limit-passed-beside-other-jobs-is-tried-once-more-2026-12-24)). The limits of the large size are on [#174](https://github.com/humemai/mmdbbench/issues/174).
 
 ## The lanes and their rule files
 

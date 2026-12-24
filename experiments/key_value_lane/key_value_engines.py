@@ -510,7 +510,7 @@ class KVRedis(tl.Engine):
     URL_ENV = "KV_REDIS_URL"
     IMAGE = os.environ.get(
         "KV_REDIS_IMAGE", "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177"
-    )  # 8.12.0, the pin of COMPARATORS.md
+    )  # 8.12.2, the pin of COMPARATORS.md
 
     INGEST_PATH = "a pipeline of HSET and ZADD commands, 1,000 records per execute, into a flushed server"
 

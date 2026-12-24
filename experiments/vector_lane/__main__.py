@@ -884,6 +884,9 @@ def cmd_verdict(a):
             }
         )
         fig["spread_over_limit"] = verdict.spread_flag([verdict.run_figure(r) for r in rs], rule_holder)
+        durability = engines.bc.durability_of(rs)
+        if durability:
+            fig["durability"] = durability
         if fig.get("n"):
             fig["resources"] = verdict.resource_figures(runs)
         fig["n_valid"] = len(rs)

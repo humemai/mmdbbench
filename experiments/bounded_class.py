@@ -264,6 +264,47 @@ def not_in_design(engine):
     }
 
 
+# the kits name one fact in two ways: those on this module and the table lanes say `durability_flag` and `loss_window_fits_1s`, key-value and lifecycle
+# say `class_flag` and `window_within_1s`
+FLAG_NAMES = ("durability_flag", "class_flag")
+WITHIN_NAMES = ("loss_window_fits_1s", "window_within_1s")
+DURABILITY_FIELDS = ("flag", "setting", "loss_window", "within_1s")
+FLAG_TEXT = {
+    "stricter": "stricter than the class"
+}  # the page's words (design 3.0); the other flags are shown as written
+
+
+def _as_text(value):
+    if isinstance(value, dict):
+        parts = (
+            f"{k}=({_as_text(v)})" if isinstance(v, dict) else f"{k}={v}" for k, v in value.items() if k != "class_flag"
+        )
+        return ", ".join(parts)
+    return str(value)
+
+
+def durability_of(rows):
+    """What the rows of one cell say about its durability, for the verdict and from there the page: {flag, setting, loss_window, within_1s}. The
+    setting is the one READ BACK, never the one asked for. A fact that no row carries is left out, and the page says `not recorded`."""
+    out = {}
+    for row in rows:
+        back = row.get("durability_readback")
+        if back and not (isinstance(back, dict) and "error" in back) and _as_text(back):
+            out.setdefault("setting", _as_text(back))
+        if row.get("loss_window"):
+            out.setdefault("loss_window", str(row["loss_window"]))
+        for name in WITHIN_NAMES:
+            if row.get(name):
+                out.setdefault("within_1s", str(row[name]))
+        flags = [row[name] for name in FLAG_NAMES if row.get(name)]
+        if flags:
+            out["flag"] = FLAG_TEXT.get(flags[0], flags[0])
+        # key-value and text search leave the flag out of a row that has none, so a row with its loss window and no flag says `none`
+        elif "durability_flag" in row or "loss_window" in row:
+            out.setdefault("flag", "none")
+    return out
+
+
 BLOCK_BEGIN = "<!-- BEGIN GENERATED: durability rows (experiments/bounded_class.py, from design 6.6) -->"
 BLOCK_END = "<!-- END GENERATED: durability rows -->"
 

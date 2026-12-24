@@ -304,6 +304,7 @@ host_note() { # $1: start or end
 }
 confirm_capped() {
     pinned_harness || return $?
+    need_shape
     local CF=(uv run --no-project python -I "$HERE/confirm_capped.py") fast act rc words
     "${CF[@]}" list "$WORK_ROOT" || return 1
     [ "${CONFIRM_LIST_ONLY:-0}" != 1 ] || return 0
@@ -320,7 +321,8 @@ confirm_capped() {
         [ -n "$act" ] || break
         read -ra words <<< "$act"
         rc=0; confirm_do "${words[@]}" || rc=$?
-        [ "$rc" -lt 128 ] || { echo "stopped (exit $rc): the next start goes on"; host_note end; return 1; }
+        # only a stop of the label itself (HUP, INT, TERM); a crash of the database (SEGV, ABRT, KILL) is the outcome of the repeat
+        case "$rc" in 129 | 130 | 143) echo "stopped (exit $rc): the next start goes on"; host_note end; return 1 ;; esac
         "${CF[@]}" "done" "$R" "$rc" || return 1
     done
     host_note end

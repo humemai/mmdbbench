@@ -463,7 +463,7 @@ On item 9: the LSQB node-inequality text is LSQB's own canonical text, and resto
 
 ### Who could review
 
-Contacting anyone is the owner's decision. Candidates, by area:
+*Not used: since 2026-12-24 the rules are frozen without an outside review ([decision](decisions.md#the-author-sets-up-every-database-and-publishes-the-setup-2026-12-24)). The candidates that were listed, by area:*
 
 - the LDBC SNB task force, for the graph specifications and the LDBC fair-use wording;
 - the authors of "Fair Benchmarking Considered Difficult" (CWI), for the method;

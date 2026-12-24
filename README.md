@@ -67,7 +67,7 @@ The DOI for all versions is [10.5281/zenodo.23481288](https://doi.org/10.5281/ze
 ## Contributing
 
 If a setting we use for your engine differs from what you recommend, open an issue with the engine, the version, what differs and where your documentation says so; see
-[Contribute](https://docs.humem.ai/mmdbbench/latest/contribute/). A corrected configuration is re-run, and the earlier result stays visible in the history.
+[Contribute](https://docs.humem.ai/mmdbbench/latest/contribute/). A corrected configuration is re-run, and the earlier result stays visible in the [changelog](https://docs.humem.ai/mmdbbench/latest/changelog/).
 
 ## License
 

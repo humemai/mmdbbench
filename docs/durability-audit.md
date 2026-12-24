@@ -135,7 +135,7 @@ Counts are per commit for the variant named, from `results/`. The synced file is
 
 **Chroma.** Each `add` syncs 8 times: SQLite's rollback journal (`journal_mode` reads `delete`) is synced 4 times, the database 2 times and the directory 2 times. The `synchronous` level is a per-connection pragma and cannot be read from outside the process, so the count is the only evidence.
 
-**LanceDB.** No durability call at all in 1,000 single-row appends and the 2 seconds after them, and no setting was found. The engine's own source comments describe a commit as writing a manifest file and renaming it, and this count shows no sync call around it. It rests on one count and on a search that found no page on local syncing, so it is `class unreachable` for the benchmark's local runs, to be confirmed with the maintainers before a page says so.
+**LanceDB.** No durability call at all in 1,000 single-row appends and the 2 seconds after them, and no setting was found. The engine's own source comments describe a commit as writing a manifest file and renaming it, and this count shows no sync call around it. It rests on one count and on a search that found no page on local syncing, so it is `class unreachable` for the benchmark's local runs, and published as unconfirmed.
 
 **SurrealDB.** The served engine (3.2.6, RocksDB) syncs at every commit by default (1.023 per commit), and `?sync=every` on the datastore path is the same (1.018); `?sync=never` gives none. The server prints its mode at startup (`Sync mode: every transaction commit` or `never`), which is the read-back. The embedded engine (SDK 2.0.0, core 2.3.10, SurrealKV) syncs only with `SURREAL_SYNC_DATA=true` (1.0 `fsync` of the `clog` file) and not by default (0).
 

@@ -121,7 +121,7 @@ Iterations per suite (*proposed*, open decision 17):
 - **Queries.** BI1 to BI20 in the 28 variants the power test runs ("28 x 30 = 840" reads, spec 9.5.2), and the daily insert and delete batches (spec chapter 8; verified).
 - **Data and parameters.** The pre-generated SF1 and SF10 data sets and the published parameter file (`ldbc-snb-bi-parameters-sf1-to-sf30000.zip`), 30 bindings per variant as the spec's power test uses (verified).
 - **Run.** As the power test: one batch of writes, then every variant with its 30 bindings, serially. No throughput test.
-- **Answers.** At SF10 the published validation file generated with Umbra (verified). At SF1 the repository's cross-validation between its Neo4j and Umbra implementations, run before the timed runs, with the checksum published then and the file with the release.
+- **Answers.** At SF10 the published validation file generated with Umbra (verified). At SF1 the repository's cross-validation between its Neo4j and Umbra implementations, run before the timed runs. This is the design; where the answers of run 26.12.1 come from is in [the decision](decisions.md#one-release-with-the-code-the-rules-and-the-results-2026-12-24).
 
 **LSQB** ([`lsqb`](https://github.com/ldbc/lsqb) at `3e455f6`, 2026-10-14; verified):
 

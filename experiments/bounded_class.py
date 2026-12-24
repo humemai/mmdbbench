@@ -295,7 +295,7 @@ def _as_text(value, every=False):
         if isinstance(v, dict):
             if inner := _as_text(v, every=shown):
                 parts.append(f"{k}=({inner})")
-        elif shown:
+        elif shown and v is not None and not str(v).startswith(("unreadable:", "not read:")):
             parts.append(f"{k}={v}")
     return ", ".join(parts)
 
@@ -312,7 +312,7 @@ def durability_of(rows):
             else:
                 empty = True
         if row.get("loss_window"):
-            out.setdefault("loss_window", str(row["loss_window"]))
+            out.setdefault("loss_window", str(row["loss_window"]).replace("`", ""))  # a table cell prints as written
         for name in WITHIN_NAMES:
             if row.get(name):
                 out.setdefault("within_1s", str(row[name]))

@@ -257,6 +257,12 @@ def test_a_verdict_carries_what_its_rows_say_about_durability():
     assert bc.durability_of([{"durability_readback": stack}])["setting"] == (
         "sqlite_synchronous=NORMAL, member_settings=(vectors=no setting changed)"
     )
+    # a key that could not be read is left out, so the read-back of a later run is used
+    unread = {"durability_readback": {"rocksdb.sync-interval": "unreadable: ServerError", "waitForSync": None}}
+    good = {"durability_readback": {"rocksdb.sync-interval": 100}}
+    assert bc.durability_of([unread]) == {}
+    assert bc.durability_of([unread, good])["setting"] == "rocksdb.sync-interval=100"
+    assert "`" not in bc.durability_of([bc.row_fields("sqlite", "bounded", None)])["loss_window"]
     arango = {"waitForSync": {"person": False, "knows": False}, "OMP_NUM_THREADS": "2"}  # the graph lane
     assert bc.durability_of([{"durability_readback": arango}])["setting"] == "waitForSync=(person=False, knows=False)"
     rows = [tl._row("q01", "parallel", 1.0, t1=1.0, **kit)]
@@ -319,7 +325,7 @@ def test_every_write_row_carries_the_mark_of_its_engine(built):
     _, rows = cells_of(payload, "table-oltp-overview-embedded")
     assert rows["durability flag"]["DuckDB"] == {"text": "stricter than the class"}
     _, rows = cells_of(payload, "key-value-arcadedb")
-    assert {m["durability flag"]["text"] for r, m in rows.items() if "workload C" in r} == {"read only"}
+    assert {m["durability flag"]["text"] for r, m in rows.items() if "workload C" in r} == {"read or bulk load"}
     assert "durability flag" not in cells_of(payload, "key-value-c-1clients")[0]["columns"]
     assert "durability flag" not in cells_of(payload, "table-olap-q02")[0]["columns"]
 

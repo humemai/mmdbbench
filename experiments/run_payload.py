@@ -444,7 +444,8 @@ def strict_cost_tables(lane, slug, registered, found, records, scale, source, ve
     for workload in dict.fromkeys(w for _, w, klass in cells if klass == "strict"):  # one per lane (design 3.0)
         of_workload = [cell for (_, w, _), cell in cells.items() if w == workload]
         metric = next((k for k in METRICS if any(isinstance(cell.get(k), dict) for cell in of_workload)), "median_ms")
-        label = METRICS[metric][0]
+        # the check workload of the lifecycle lane is `kill`: its median is the time to recover, not to write
+        label = "recovery ms" if (lane, metric) == ("lifecycle", "median_ms") else METRICS[metric][0]
         # the runs with their flags (short, spread over the limit): the `strict` cell is in no other table that could say them
         columns = [f"{label} at bounded", f"{label} at strict", "ratio strict / bounded"]
         columns += ["runs at bounded", "runs at strict"]
@@ -726,8 +727,9 @@ def kit_tables(lane, verdict, source):
                             )
                     if writes:
                         stats = {FLAG_COLUMN: flag_stat(flags[slug].get(name, {})), **stats}
-                    elif slug in flags and row_label != label:  # the all-versions table mixes reads and writes
-                        stats = {FLAG_COLUMN: {"text": "read only"}, **stats}
+                    # the all-versions table has the cells without a class too
+                    elif slug in flags and row_label != label:
+                        stats = {FLAG_COLUMN: {"text": "read or bulk load"}, **stats}
                     e = entry(label, name, deployment, cid, versions, group, stats, row_label=row_label)
                     e["runs"] = runs_stat(cell)
                     return e, word

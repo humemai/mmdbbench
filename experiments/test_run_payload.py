@@ -238,6 +238,11 @@ def test_a_verdict_carries_what_its_rows_say_about_durability():
     duck = {**bc.row_fields("duckdb", "bounded", {}), "durability_flag": "stricter"}
     assert bc.durability_of([duck])["setting"] == "no setting to read back"
     assert bc.durability_of([{"durability_readback": {"w": 1, "w_asked": 1}}])["setting"] == "w=1"
+    # memory, threads and build identity are on the same read-back and are not the setting
+    back = {"txWalFlush": 0, "heap": "4g", "arcadedb_form": "server", "wal": {"sync": "1s", "threads": 2}}
+    assert bc.durability_of([{"durability_readback": back}])["setting"] == "txWalFlush=0, wal=(sync=1s)"
+    neo4j = {"durability_readback": {"heap": "4g", "pagecache": "2g"}, "durability_flag": "stricter"}
+    assert bc.durability_of([neo4j])["setting"] == "no setting to read back"
     rows = [tl._row("q01", "parallel", 1.0, t1=1.0, **kit)]
     cell = next(iter(analyze.verdicts(rows, None, {"needed_spread": 5})["cells"].values()))
     assert cell["durability"]["flag"] == "stricter than the class"

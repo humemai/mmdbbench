@@ -274,15 +274,28 @@ FLAG_TEXT = {
 }  # the page's words (design 3.0); the other flags are shown as written
 
 
+# several lanes read back their whole `settings()`: these keys are memory, threads, build identity or prose and say nothing about durability. A list of
+# what to hide, not of what to show, so that a durability key nobody listed is still printed
+NOT_DURABILITY = frozenset(
+    "class_flag heap heap_requested heap_max_bytes_read_back jvm_heap_max_mib pagecache memory_source memory_limit container_memory_gb cache_size "
+    "wiredTigerCacheSizeGB maxmemory maxmemory-policy threads OMP_NUM_THREADS allocated_processors server.io-threads server.maximal-threads "
+    "storage_engine replica_set replica_set_members index.refresh_interval hnsw.ef_search hnsw.iterative_scan hnsw.max_scan_tuples db_version "
+    "sqlite_version members collections applied_by synchronous_legend via note".split()
+)
+
+
 def _as_text(value):
-    if isinstance(value, dict):
-        parts = (
-            f"{k}=({_as_text(v)})" if isinstance(v, dict) else f"{k}={v}"
-            for k, v in value.items()
-            if k != "class_flag" and not k.endswith("_asked")  # what was asked for is not what was read back
-        )
-        return ", ".join(parts)
-    return str(value)
+    if not isinstance(value, dict):
+        return str(value)
+    parts = []
+    for k, v in value.items():
+        if k in NOT_DURABILITY or k.startswith("arcadedb_") or k.endswith("_asked"):  # asked is not read back
+            continue
+        if not isinstance(v, dict):
+            parts.append(f"{k}={v}")
+        elif inner := _as_text(v):
+            parts.append(f"{k}=({inner})")
+    return ", ".join(parts)
 
 
 def durability_of(rows):
@@ -291,9 +304,11 @@ def durability_of(rows):
     out, empty = {}, False
     for row in rows:
         back = row.get("durability_readback")
-        empty = empty or back == {}
-        if back and not (isinstance(back, dict) and "error" in back) and _as_text(back):
-            out.setdefault("setting", _as_text(back))
+        if back is not None and not (isinstance(back, dict) and "error" in back):
+            if text := _as_text(back):
+                out.setdefault("setting", text)
+            else:
+                empty = True
         if row.get("loss_window"):
             out.setdefault("loss_window", str(row["loss_window"]))
         for name in WITHIN_NAMES:
@@ -305,7 +320,7 @@ def durability_of(rows):
         # key-value and text search leave the flag out of a row that has none, so a row with its loss window and no flag says `none`
         elif "durability_flag" in row or "loss_window" in row:
             out.setdefault("flag", "none")
-    # DuckDB's read-back is empty because it has no setting to pin: that is recorded, not missing
+    # DuckDB, LadybugDB and Neo4j read back no durability key because they have none to set: that is recorded, not missing
     if empty and out.get("flag") == FLAG_TEXT["stricter"]:
         out.setdefault("setting", "no setting to read back")
     return out

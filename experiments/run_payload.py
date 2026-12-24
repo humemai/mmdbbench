@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -116,6 +117,10 @@ LOAD_COLUMN, MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN = "load s", "peak memory MiB
 LOAD_CELL = {"text_search": ("bulk-load.aligned", "build_s"), "time_series": (time_series_cells.BULK, "ingest_s")}
 # the workload whose cells give a lane's memory and CPU figures; a lane not named here takes its first workload
 SOURCE_WORKLOAD = {"key-value": "C.1clients"}
+
+# two cells differ only when their ranges do not overlap and one median is at least this many times the other
+# (rule B1, docs/preregistration-draft.md, "When two cells differ")
+DIFFER_RATIO = 1.3
 
 MULTI_MODEL = ("ArcadeDB", "ArangoDB", "SurrealDB", "HumemDB")
 EMBEDDED_REFERENCES = ("sqlite", "sqlite_vec1", "duckdb", "ladybugdb")
@@ -272,13 +277,42 @@ def entry(label, name, deployment, cid, versions, group, stats, row_label=None, 
         "image": None,
         "version_name": f"{label}: {version}",
         "host": None,
-        # the page bolds the best value among the rows of one `scale`: embedded and server databases are ranked apart, and the two durability classes too
+        # `best_cells` ranks the rows of one `scale` together: embedded and server databases are ranked apart, and the two durability classes too
         "scale": group,
         "scale_label": size,
         "workload": cid,
         "n_docs": None,
         "metrics": stats,
     }
+
+
+def best_cells(cells, direction):
+    """The indexes of the best cells of one column (rules B1 and B2). `cells` is the whole column as [(group, stat)]; each group is ranked alone, and
+    `direction` says whether "up" or "down" is better. Best are the best median of a group and every cell that does not differ from it. A cell that
+    is a word is never best, a group of one row has no best, and a column with a `not run` has none at all. A stat without min and max is a range of one
+    point, so the ratio of the medians alone decides between two such cells."""
+    if any(stat.get("text") == "not run" for _, stat in cells):
+        return set()
+
+    def differ(a, b):
+        low, high = sorted((a["median"], b["median"]))
+        apart = a.get("max", a["median"]) < b.get("min", b["median"]) or b.get("max", b["median"]) < a.get(
+            "min", a["median"]
+        )
+        return apart and (
+            high >= DIFFER_RATIO * low or math.isclose(high, DIFFER_RATIO * low)
+        )  # a median of 0 differs from any other
+
+    out = set()
+    for group in {g for g, _ in cells}:
+        rows = [(i, stat) for i, (g, stat) in enumerate(cells) if g == group]
+        figures = [(i, stat) for i, stat in rows if "median" in stat]
+        if len(rows) < 2 or not figures:
+            continue
+        top = (max if direction == "up" else min)(stat["median"] for _, stat in figures)
+        tops = [stat for _, stat in figures if stat["median"] == top]
+        out |= {i for i, stat in figures if not all(differ(stat, t) for t in tops)}
+    return out
 
 
 def table_of(table_id, title, dataset, source, rows, column_order, conditions=(), runs=True):
@@ -297,12 +331,24 @@ def table_of(table_id, title, dataset, source, rows, column_order, conditions=()
         {c: "down" for c in columns if c.endswith((" p50 ms", " p99 ms")) and not c.startswith(("min ", "max "))}
     )
     directions.update({c: "down" for c in (MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN) if c in columns})
+    for column, direction in directions.items():
+        if column in up:  # a quality score between 0 and 1: the ratio rule would mark nearly every database
+            continue
+        # a row passed with a word is not ranked, also where it keeps a figure (the disk of a vector cell that reached no recall)
+        words = [word or e.get("not_ranked", {}).get(column) for e, word in rows]
+        cells = [(e["scale"], {"text": w} if w else e["metrics"][column]) for (e, _), w in zip(rows, words)]
+        for i in best_cells(cells, direction):
+            e = rows[i][0]
+            e["metrics"][column] = {**e["metrics"][column], "best": True}
+    for e, _ in rows:
+        e.pop("not_ranked", None)
     return {
         "id": table_id,
         "title": title,
         "dataset": dataset,
         "columns": [*columns, "runs"] if runs else columns,
         "directions": directions,
+        "best_marked": True,  # the stats say which cells are best ("best": true); the page chooses none itself
         "conditions": list(conditions),
         "declared_absences": [],
         "entries": [e for e, _ in rows],
@@ -425,8 +471,7 @@ def size_entry(label, name, deployment, versions, row_label, cell, word, load, d
     for key, column in (("mem_owned_mib", MEMORY_COLUMN), ("cpu_window_s", CPU_COLUMN)):
         value = (cell.get("resources") or {}).get(key)
         stats[column] = median_stat(value) if value and not word else {"text": word or "not recorded"}
-    e = entry(label, name, deployment, row_label, versions, group or deployment, stats, row_label=row_label)
-    return e, None
+    return entry(label, name, deployment, row_label, versions, group or deployment, stats, row_label=row_label)
 
 
 SIZE_COLUMNS = [LOAD_COLUMN, MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN]
@@ -641,9 +686,10 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
         # the store the query cells of this lane open
         store = f"{text_search_data.BY_SCALE[c['scale']]}/{name}.aligned" if lane == "text_search" else name
         record = loads.get(store) or {}
-        gone = outcome if outcome in ("over cap", "out of memory") else "not recorded"
+        gone = outcome if outcome in ("over cap", "out of memory", "not run") else "not recorded"
         disk = recorded(record.get("store_bytes"), 1048576) or {"text": gone}
         load = recorded(record.get("build_s")) or {"text": gone}
+        failed_load = {}
         if load_cell:
             workload, metric = load_cell
             bulk = [
@@ -658,7 +704,11 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
                 if state in FIGURES and value
                 else {"text": "not recorded" if state in FIGURES else state}
             )
-        rows.append(size_entry(label, name, deployment, versions, label, cell, word, load, disk))
+            if bulk and state not in FIGURES:
+                failed_load = {DISK_COLUMN: state}
+        # load and disk are figures of the load, not of the query cell: they are ranked whatever the query cell ended as, unless the load itself failed
+        e = size_entry(label, name, deployment, versions, label, cell, word, load, disk)
+        rows.append(({**e, "not_ranked": failed_load}, None))
     how = (
         "load time (index build included) is the bulk-load cell of the timed pass"
         if load_cell
@@ -690,6 +740,8 @@ def vector_tables(verdict, versions, source):
     for cid, cell in found.items():
         check_outcome("vector", cid, cell.get("outcome"))
     datasets = list(dict.fromkeys(schedule.split_cell(c)[1] for c in registered))
+    # the changing test runs on one data set: the others get no row, because a row of `not run` would say that a database missed it
+    with_changes = {schedule.split_cell(c)[1] for c in changes}
     order = engines_of("vector")
     main_columns = [name for key in VECTOR_METRICS for name in column_names(key)] + [RECALL_MIN, RECALL_MEDIAN]
     change_columns = [
@@ -725,30 +777,33 @@ def vector_tables(verdict, versions, source):
                     median_stat(cell["load_s"]) if not word and "load_s" in cell else {"text": word or "not recorded"}
                 )
                 built = (cell.get("resources") or {}).get("disk_bytes")
-                disk = recorded(built and built["median"], 1048576) or {"text": word or "not recorded"}
+                disk = (  # MiB, with the lowest and highest run: rule B1 needs the range
+                    {k: v if k == "n" else v / 1048576 for k, v in median_stat(built).items()}
+                    if built
+                    else {"text": word or "not recorded"}
+                )
                 for kept, rows in ((in_main_table(label), size), (is_arcadedb(label), arcade_size)):
                     if kept:  # `table_of` writes into the metrics of a row, so each table gets its own
-                        rows.append(
-                            size_entry(
-                                label,
-                                name,
-                                deployment,
-                                versions,
-                                f"{label}, {dataset}",
-                                cell,
-                                word,
-                                dict(load),
-                                dict(disk),
-                                group=f"{deployment} {dataset}",
-                            )
+                        e = size_entry(
+                            label,
+                            name,
+                            deployment,
+                            versions,
+                            f"{label}, {dataset}",
+                            cell,
+                            word,
+                            dict(load),
+                            dict(disk),
+                            group=f"{deployment} {dataset}",
                         )
+                        rows.append((e, word))  # load and search are one cell here, so its outcome counts for both
             if in_main_table(label):
                 main.append(row(label, deployment))
             if is_arcadedb(label):
                 arcade.append(row(f"{label}, {dataset}", f"{deployment} {dataset}"))
-            if changes and in_main_table(label):
+            if dataset in with_changes and in_main_table(label):
                 changed.append(_change_row(cid, changes.get(cid), word, label, name, deployment, versions))
-            if changes and is_arcadedb(label):
+            if dataset in with_changes and is_arcadedb(label):
                 four = (f"{label}, {dataset}", f"{deployment} {dataset}")
                 arcade_changes.append(
                     _change_row(cid, changes.get(cid), word, label, name, deployment, versions, *four)
@@ -756,7 +811,7 @@ def vector_tables(verdict, versions, source):
         rows_of.append((dataset, ["p50_ms", "qps"], engines))
         rows_of.append((f"{dataset}, recall@10", ["recall10"], engines))
         details.append(table_of(f"vector-{dataset}", f"Vector: {dataset}", dataset, source, main, main_columns))
-        if changes:
+        if dataset in with_changes:
             title = f"Vector: changing top 10, {dataset}"
             details.append(table_of(f"vector-changes-{dataset}", title, dataset, source, changed, change_columns))
     overview = overview_tables("vector", source, overview_rows(rows_of, order))
@@ -863,8 +918,11 @@ def build_payload(results, run):
     method[4] = (
         "**Repeated runs.** A figure is the median over the runs the cell is read from (3, or 5 when the first 3 spread by more than "
         "5 percent, and the row then says so), with the lowest and the highest run in the per-operation tables. In a table, an arrow ↑ "
-        "after a column name means higher is better and ↓ means lower is better; the best value of a column among embedded databases, "
-        "and among server databases, is bold."
+        "after a column name means higher is better and ↓ means lower is better. Embedded and server databases are ranked apart, and so are "
+        "the two durability settings; a table with several data sets or workloads ranks each apart. The best value of a column and every value that does not differ from it are marked together, in bold: two "
+        "values differ only when their ranges from the lowest to the highest run do not overlap and one median is at least 1.3 times the other "
+        "(where no range is recorded, the medians alone). Recall and relevance scores are never bold, a figure of a load or a query that failed is printed and never bold, and the only database "
+        "of its group has none to be compared with, so it is not bold either. A column with a `not run` has no bold value."
     )
     method.append(LATENCY)
     tables = [t for slug in wanted for t in by_slug.get(slug, ([], []))[0]]

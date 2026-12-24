@@ -22,7 +22,7 @@ Every lane section is built by the same code from the same parts:
 
 1. What is measured: one or two sentences (`page_lanes.py`).
 2. Data and queries, for a lane with rows; the run may override them (`lane_overrides` in `run.json`), because a run says what it used.
-3. The tables of the lane, each from the payload: title, dataset, rows with direction arrows, the best value of a column in bold. Under a table: its source files, the exact builds (`details`), its gaps (a cell that did not finish, a query the engine cannot express, with the reason) and a `details` element with its other notes. Settings, such as durability as configured, are notes of the table or shared notes of the method; they are never typed on the page.
+3. The tables of the lane, each from the payload: title, dataset, rows with direction arrows, the best value of a column in bold. In a table with `best_marked` (a run built by `run_payload.py`) the page bolds exactly the cells the payload marks `"best": true` (the best value and its ties; never a recall or relevance score) and chooses none itself. Under a table: its source files, the exact builds (`details`), its gaps (a cell that did not finish, a query the engine cannot express, with the reason) and a `details` element with its other notes. Settings, such as durability as configured, are notes of the table or shared notes of the method; they are never typed on the page.
 4. A lane with no table of rows says `Not run yet in run YY.MM.` with its planned data and queries. It shows no table and no zero. A table the payload names as pending says so in one line.
 
 Per-engine notes appear only where they say something new: a note that the payload carries under two tables is moved to the shared notes and dropped from both.

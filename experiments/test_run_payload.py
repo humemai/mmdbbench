@@ -259,8 +259,8 @@ def test_overview_size_and_cost_then_collapsed_tables(built):
     assert rows["q02, median ms"]["SQLite"]["median"] == 5.0
     table, rows = cells_of(payload, "table-olap-size")
     assert table["columns"] == ["stored as", "load s", "peak memory MiB", "CPU s", "disk MiB"]
-    assert rows["HumemDB embedded"]["load s"] == {"median": 7.0}
-    assert rows["HumemDB embedded"]["disk MiB"] == {"median": 3.0}
+    assert rows["HumemDB embedded"]["load s"] == {"median": 7.0, "best": True}
+    assert rows["HumemDB embedded"]["disk MiB"] == {"median": 3.0, "best": True}
     assert rows["HumemDB embedded"]["peak memory MiB"]["median"] == 100.0
     assert rows["SQLite"]["peak memory MiB"] == {"text": "did not finish"}
     assert "q01" in table["conditions"][0] and "outside the timed pass" in table["conditions"][0]
@@ -269,7 +269,7 @@ def test_overview_size_and_cost_then_collapsed_tables(built):
     assert rows["HumemDB embedded"]["load s"]["median"] == 9.0
     _, rows = cells_of(payload, "vector-size")
     assert rows["Qdrant, sift1m"]["load s"]["median"] == 30.0
-    assert rows["Qdrant, sift1m"]["disk MiB"] == {"median": 5.0}
+    assert rows["Qdrant, sift1m"]["disk MiB"] == {"median": 5.0, "min": 5.0, "max": 5.0, "n": 3, "best": True}
     assert rows["Qdrant, sift1m"]["CPU s"]["median"] == 3.0
 
 
@@ -290,6 +290,46 @@ def test_an_outcome_without_a_speed_is_shown_as_its_word(built):
         for k, m in rows.items()
         if k.startswith("sift1m, ") and k != recall
     )
+
+
+def test_a_size_table_marks_no_vector_cell_without_a_result(built):
+    """Every database has the same disk figure here: those that were reached tie for best, and the one that was not is never marked."""
+    verdict = json.loads((built[0] / "vector/run/verdict.json").read_text())
+    cells = verdict["cells"]
+    cells["arangodb/sift1m"]["resources"] = cells["qdrant/sift1m"]["resources"]
+    (tables, _), _ = rp.vector_tables(verdict, {}, "s")
+    rows = {e["backend"]: e["metrics"] for t in tables if t["id"] == "vector-size" for e in t["entries"]}
+    figure_ = {"median": 5.0, "min": 5.0, "max": 5.0, "n": 3}
+    assert rows["Qdrant, sift1m"]["disk MiB"] == {**figure_, "best": True}
+    assert rows["ArangoDB server, sift1m"]["disk MiB"] == figure_
+
+
+def test_the_disk_of_a_failed_load_is_printed_and_never_best(built):
+    verdict = json.loads((built[0] / rp.KITS["time_series"][0] / "work/verdicts.json").read_text())
+    cid = next(
+        c for c in verdict["cells"] if c.startswith("sqlite/") and f"/{rp.LOAD_CELL['time_series'][0]}@bounded" in c
+    )
+    verdict["cells"][cid]["outcome"] = "wrong"
+    tables, _ = rp.kit_tables("time_series", verdict, "s")
+    table = next(t for t in tables["time-series"][0] if t["id"] == "time-series-size")
+    rows = {e["backend"]: e["metrics"] for e in table["entries"]}
+    assert rows["SQLite"]["load s"] == {"text": "wrong"}
+    assert "median" in rows["SQLite"]["disk MiB"] and "best" not in rows["SQLite"]["disk MiB"]
+    assert rows["HumemDB embedded"]["disk MiB"]["best"]
+    assert rows["SQLite"]["peak memory MiB"]["best"]  # a figure of its query cell, which was answered
+    assert not any("not_ranked" in e for e in table["entries"])
+
+
+def test_a_database_that_did_not_run_leaves_its_size_table_without_a_best(tmp_path):
+    cid = "sqlite/table_olap/tpch_small/q01@-"
+    root = work_root(tmp_path, {"table": {cid: "not run"}})
+    verdict = json.loads((root / rp.KITS["table"][0] / "work/verdicts.json").read_text())
+    verdict["loads"].pop("sqlite", None)
+    tables, _ = rp.kit_tables("table", verdict, "s")
+    table = next(t for t in tables["table-olap"][0] if t["id"] == "table-olap-size")
+    sqlite = next(e for e in table["entries"] if e["backend"] == "SQLite")["metrics"]
+    assert sqlite["load s"] == sqlite["disk MiB"] == {"text": "not run"}
+    assert not any(stat.get("best") for e in table["entries"] for stat in e["metrics"].values())
 
 
 def test_size_rows_of_two_data_sets_are_not_ranked_together(built):
@@ -459,6 +499,9 @@ def test_the_changes_key_of_the_vector_verdict_is_optional_and_shown(built):
     assert rows["SurrealDB embedded"]["add p50 ms"] == {"text": "not run"}
     assert rows["ArangoDB server"]["add p50 ms"] == {"text": "not reached"}  # no changes entry: the cell's own outcome
     four = next(t for t in tables if t["id"] == "vector-arcadedb-changes")
+    # only the data set of the changing test has rows: a `not run` row of another one would take every best mark away
+    assert {t["id"] for t in tables if t["id"].startswith("vector-changes")} == {"vector-changes-sift1m"}
+    assert {e["backend"].split(", ")[1] for e in four["entries"]} == {"sift1m"}
     assert {e["backend"].split(",")[0] for e in four["entries"]} == FOUR_VERSIONS
 
 
@@ -499,6 +542,56 @@ def test_the_page_of_the_run_passes_the_page_model_check(tmp_path, built, monkey
         assert "peak memory (owned)" in under[tid], tid
     assert "peak memory (owned)" not in text
     assert model["dataset"]["setup"]["hosts"]["test host"]["cpu"] == "a processor"
+
+
+def figure(median, low=None, high=None):
+    return {"median": median} if low is None else {"median": median, "min": low, "max": high}
+
+
+@pytest.mark.parametrize(
+    "stats,direction,best",
+    [
+        ([figure(10.0, 9.8, 10.4), figure(10.2, 10.0, 10.5)], "down", {0, 1}),  # a tie
+        ([figure(10.0, 9.8, 10.4), figure(20.0, 19.0, 21.0)], "down", {0}),  # a clear winner
+        ([figure(10.0, 9.8, 10.4), figure(20.0, 19.0, 21.0)], "up", {1}),
+        ([figure(10.0, 9.0, 15.0), figure(20.0, 14.0, 21.0)], "down", {0, 1}),  # twice, but the ranges overlap
+        ([figure(10.0, 9.9, 10.1), figure(12.9, 12.8, 13.0)], "down", {0, 1}),  # apart, but under 1.3 times
+        ([figure(3.0, 2.9, 3.1), figure(3.9, 3.8, 4.0)], "down", {0}),  # exactly 1.3 times
+        ([figure(10.0, 9.8, 10.4), {"text": "wrong"}], "down", {0}),  # a word is never best
+        ([{"text": "wrong"}, {"text": "over cap"}], "down", set()),
+        ([figure(10.0, 9.8, 10.4)], "down", set()),  # one row has no best
+        ([figure(100.0), figure(129.0), figure(131.0)], "down", {0, 1}),  # no range: the ratio alone
+        ([figure(0.0), figure(0.0), figure(0.01)], "down", {0, 1}),  # a median of zero
+        ([figure(0.0), figure(5.0)], "up", {1}),
+        ([figure(10.0), figure(11.0), {"text": "not run"}], "down", set()),
+    ],
+)
+def test_the_best_cell_and_every_cell_that_does_not_differ_from_it(stats, direction, best):
+    assert rp.best_cells([("g", s) for s in stats], direction) == best
+
+
+def test_groups_are_ranked_apart_and_a_not_run_clears_the_column():
+    cells = [("embedded", figure(1.0)), ("embedded", figure(5.0)), ("server", figure(50.0)), ("server", figure(90.0))]
+    assert rp.best_cells(cells, "down") == {0, 2}
+    assert rp.best_cells([*cells, ("server", {"text": "not run"})], "down") == set()
+
+
+def test_the_payload_marks_the_best_cells(built):
+    _, payload = built
+    assert all(t["best_marked"] for t in payload["tables"])
+    table, rows = cells_of(payload, "table-olap-q02")  # every database has the same figure: a tie in each group
+    assert rows["SQLite"]["median ms"]["best"] and rows["DuckDB"]["median ms"]["best"]
+    assert "best" not in rows["SQLite"]["min median ms"]
+    # recall and relevance scores keep their arrow and get no mark, while the speeds of the same tables do
+    for table_id, database, scores, speed in (
+        ("vector-sift1m", "Qdrant", ("recall@10 lowest", "recall@10 median"), "queries/s"),
+        ("text-search-t02-aligned", "SQLite FTS5", ("nDCG@10", "recall@100"), "median ms"),
+    ):
+        table, rows = cells_of(payload, table_id)
+        assert rows[database][speed]["best"], table_id
+        for column in scores:
+            assert table["directions"][column] == "up" and "best" not in rows[database][column], column
+    assert "marked together" in payload["method"][4] and "scores are never bold" in payload["method"][4]
 
 
 def test_run_2612_builds_to_the_same_bytes(monkeypatch):

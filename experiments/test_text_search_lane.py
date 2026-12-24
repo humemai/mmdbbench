@@ -1610,7 +1610,7 @@ def test_settle_is_a_noop_for_engines_without_a_refresh_interval():
 @pytest.mark.parametrize("config", ["aligned", "vendor"])
 def test_surrealdb_digest_reads_each_page_from_its_first_key(config, tmp_path, monkeypatch):
     """The read-back of the load check pages by record range (no page reads what is before it), on the real embedded core: every row once, whatever the ids."""
-    pytest.importorskip("surrealdb")
+    pytest.importorskip("surrealdb_embedded")
     from surrealdb import Surreal
 
     ids = ["1", "10", "2", "-1", "a", "A", "_x", "é", "a b", "a:b", "a..b", "a`b", "a'b", "a\\b", "a⟩b", "⟨", ">", "😀"]

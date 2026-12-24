@@ -64,8 +64,8 @@ ALSO: when a database crashes in a repeat, `confirm-capped` records it and goes 
 This kit takes over from small-pass-20261224f, which ran `setup`, `dry-run` and `audit`: `confirm-capped` and every `mixed-*` label run from here, in the same work folder. No timed row existed when this was written.
 
 EIGHTH AMENDMENT OF 2026-12-24 (#794)
-WHAT: there is one release 26.12.1, after the runs, with the results. The harness commit of the timed runs is a commit on `main`, eb2efc45, that every row names; it is not the commit of the release, as the seventh amendment says.
-WHY: see `docs/decisions.md`, "One release with the code, the rules, and the results". Only this text changed: no script, query, limit, or clock did. No timed row existed when this was written.
+WHAT: there is one release 26.12.1, after the runs, with the results. The harness commit of the timed runs is a commit on `main`, eb2efc45, that every row names; the seventh amendment calls it the commit of the release, and that no longer holds. `ANSWERS.sha256` has the checksum of every file of expected answers that this run made (paths below the work folder); the files come with the release.
+WHY: see `docs/decisions.md`, "One release with the code, the rules, and the results". Only this text changed, and that list is new: no script, query, limit, or clock did. No timed row existed when this was written.
 
 ORDER (one Tower claim per label OUT=<label>; the repair labels of the amendments, `requalify-surreal`, `text-rest`, `document-rest` and `text-served-sets`, are not in claims.tsv: a new run does not need them; the Worker starts `bash ./run_ab.sh`; first `sha256sum -c SHA256SUMS`)
 setup, pull (if setup says missing), envs, smoke, graph-data and the other <lane>-data labels in the order of claims.tsv (table document kv lifecycle ts text, then sample-check, then cross_model), native-data, audit, confirm-capped, vector-plan, dry-run (reads the lanes' plans, writes results/dry-run/cells.tsv: every cell with its estimated hours and memory), mixed-calibrate, mixed-plan, mixed-balance (the operator reads it), mixed-par, mixed-par-clients (each the whole host, nothing beside it).

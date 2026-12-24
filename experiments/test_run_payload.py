@@ -304,6 +304,20 @@ def test_a_size_table_marks_no_vector_cell_without_a_result(built):
     assert rows["ArangoDB server, sift1m"]["disk MiB"] == figure_
 
 
+def test_the_disk_of_a_failed_load_is_printed_and_never_best(built):
+    verdict = json.loads((built[0] / rp.KITS["time_series"][0] / "work/verdicts.json").read_text())
+    cid = next(
+        c for c in verdict["cells"] if c.startswith("sqlite/") and f"/{rp.LOAD_CELL['time_series'][0]}@bounded" in c
+    )
+    verdict["cells"][cid]["outcome"] = "wrong"
+    tables, _ = rp.kit_tables("time_series", verdict, "s")
+    table = next(t for t in tables["time-series"][0] if t["id"] == "time-series-size")
+    rows = {e["backend"]: e["metrics"] for e in table["entries"]}
+    assert rows["SQLite"]["load s"] == {"text": "wrong"}
+    assert "median" in rows["SQLite"]["disk MiB"] and "best" not in rows["SQLite"]["disk MiB"]
+    assert rows["HumemDB embedded"]["disk MiB"]["best"]
+
+
 def test_a_database_that_did_not_run_leaves_its_size_table_without_a_best(tmp_path):
     cid = "sqlite/table_olap/tpch_small/q01@-"
     root = work_root(tmp_path, {"table": {cid: "not run"}})

@@ -686,6 +686,7 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
         gone = outcome if outcome in ("over cap", "out of memory", "not run") else "not recorded"
         disk = recorded(record.get("store_bytes"), 1048576) or {"text": gone}
         load = recorded(record.get("build_s")) or {"text": gone}
+        failed_load = None
         if load_cell:
             workload, metric = load_cell
             bulk = [
@@ -700,8 +701,9 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
                 if state in FIGURES and value
                 else {"text": "not recorded" if state in FIGURES else state}
             )
-        # the load and the disk are of the load, which has an outcome of its own: they are ranked whatever the query cell ended as
-        rows.append((size_entry(label, name, deployment, versions, label, cell, word, load, disk), None))
+            failed_load = state if bulk and state not in FIGURES else None
+        # load and disk are figures of the load, not of the query cell: they are ranked whatever the query cell ended as, unless the load itself failed
+        rows.append((size_entry(label, name, deployment, versions, label, cell, word, load, disk), failed_load))
     how = (
         "load time (index build included) is the bulk-load cell of the timed pass"
         if load_cell
@@ -912,7 +914,8 @@ def build_payload(results, run):
         "after a column name means higher is better and ↓ means lower is better. Embedded and server databases are ranked apart, and so are "
         "the two durability settings. The best value of a column and every value that does not differ from it are marked together, in bold: two "
         "values differ only when their ranges from the lowest to the highest run do not overlap and one median is at least 1.3 times the other "
-        "(where no range is recorded, the medians alone). Recall and relevance scores are never bold. A column with a `not run` has no bold value."
+        "(where no range is recorded, the medians alone). Recall and relevance scores are never bold, a figure of a database without a valid result is printed and never bold, and the only database "
+        "of its group has none to be compared with, so it is not bold either. A column with a `not run` has no bold value."
     )
     method.append(LATENCY)
     tables = [t for slug in wanted for t in by_slug.get(slug, ([], []))[0]]

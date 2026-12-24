@@ -708,11 +708,11 @@ Per lane: table OLTP and OLAP, document OLTP and OLAP, graph OLTP and OLAP, vect
 
 No longer run in the next timed pass: CrateDB, Memgraph, DuckPGQ, Apache AGE, `sqlite-vec`, Chroma, LanceDB, QuestDB, and DuckDB outside the table tests. The matrices of 6.3 to 6.5 and the durability table of 6.6 record studies of engines at the time they were made, so engines that are no longer run keep their rows there as history. Their adapters stay in the repository and their published 26.12 rows and engine names do not change. Candidates that earlier versions of this section listed for later (Couchbase, OpenSearch, Milvus, Meilisearch, Typesense, DynamoDB and Cosmos DB) are not part of the next pass. tiervec, which reads the vector manifest and runs as an arm under the rules for engines we maintain (decided on 2026-12-08), is not on the list of #788 either, and only returns by a new decision.
 
-**Engines of the kit at this commit.** The table below is what the lane harnesses of this design register today, dropped engines included, and the older vector arms that stay in `l3d_dense.py`. It is not every class in the repository. It stays in step with the kit and is changed in the PR that changes the kit; the list above is what the next timed pass runs.
+**Engines that have had an adapter.** The table below is a record: the main engines that had an adapter in the repository, or rows in the 26.12 run, per lane, dropped engines included. It is not what the next run measures (that is the list above), and not a complete list of the classes in the code. The `ENGINES` table in each lane's code is the exact list of what that lane can run.
 
-The engines the repository already runs come first, each list in alphabetical order. In the vector row, DuckDB, LadybugDB, MongoDB, Redis, and sqlite-vec are such older arms. A new engine joins a lane only if its documentation claims the model.
+Each list is in alphabetical order. A new engine joins a lane only if its documentation claims the model.
 
-| Lane | Engines already in the repository | Candidates later |
+| Lane | Engines with an adapter, now or in the 26.12 run | Candidates later |
 |---|---|---|
 | Table OLTP and OLAP | ArangoDB, ArcadeDB (embedded and server), CrateDB, DuckDB, MongoDB, PostgreSQL (plain and tuned), SQLite, SurrealDB (embedded and server); HumemDB (the SQL of SQLite on its file, the same statements as the SQLite class) | none chosen yet |
 | Document OLTP and OLAP | ArangoDB, ArcadeDB, CrateDB, Elasticsearch, HumemDB, MongoDB, SurrealDB; DuckDB, PostgreSQL and SQLite as JSON baselines | Couchbase, OpenSearch; DynamoDB and Cosmos DB listed as `cannot` from their documentation |

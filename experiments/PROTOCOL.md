@@ -1,5 +1,7 @@
 # PROTOCOL
 
+**Scope.** This file describes how the published 26.12 run (the `2026-11` instrument) was operated. The rules of the next run are in [docs/methodology.md](../docs/methodology.md) and each lane's `PREREG` file; where this file differs, they hold.
+
 How this benchmark harness must be operated. Every rule carries a tag saying what enforces it:
 
 - **GATE** `<name>`: something refuses. Either one of the gate scripts `refresh_web_page.py` runs (`equivalence_check`, `resource_check`, `provenance_check`, `fairness_check`, `page_check`, `version_consistency_check`, and `version_pin_check`, in `refresh_web_page.GATES`) or a refusal in the runner or a lane at production time.

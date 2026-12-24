@@ -28,7 +28,7 @@ The next timed pass runs 4 multi-model databases on all seven models (ArcadeDB, 
 ## Where to go next
 
 - [Names](naming.md): the one scheme for lanes, sizes, queries and directories.
-- [Methodology](methodology.md): the rules every run follows.
+- [Methodology](methodology.md): the rules of the next run, with links to each lane's rule file, and the rules of the published run.
 - [Licenses](licenses.md): the license of each database on the list, read at the pinned version, and whether it is permissive, copyleft or source-available.
 - [Engines](engines.md): what we run for each engine, and how to tell us it is wrong (generated from the 2026-11 rows; not generated yet).
 - [Reproduce](reproduce.md): how to repeat a result on your own hardware.
@@ -37,7 +37,7 @@ The next timed pass runs 4 multi-model databases on all seven models (ArcadeDB, 
 - [Reproduce the next run's data](reproduce-next.md): the URL, size, SHA-256 and licence of every dataset file of the next run's small size, and how to check your copy.
 - [The next design](next-design.md): what the next run measures and why: lanes by data shape and workload, datasets, queries with their evidence, runs, and what waits for the new host.
 - [Choosing representative queries](query-selection.md): research for the next version on what real workloads look like, how to choose queries without favouring any engine, and where each current query comes from.
-- [Pre-registration (draft)](preregistration-draft.md): the exact query list, answer sets, thresholds, and rewrite rules for the next version, to be frozen before the first timed run.
+- [Pre-registration (draft)](preregistration-draft.md): an older, larger plan with query lists, answer sets, thresholds, and rewrite rules; the next small pass runs only part of it.
 - [What is tested, and what is not](coverage.md): every kind of work people expect of a database, for each part of the benchmark, with the open issue for what is missing.
 - [Durability audit](durability-audit.md): for each engine, the strict and `bounded` settings and the durability system calls per commit, counted at its pinned version.
 - [Decisions](decisions.md): why the method is what it is, with the date of each decision.

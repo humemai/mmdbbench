@@ -28,7 +28,7 @@ Each query table says what stands behind a query: `measured` (a published produc
 
 - `bounded` is the durability class of every write cell: no sync at commit, the engine or the operating system flushes in the background (a flush interval of 1 s or less where the engine has one), so a crash of the machine may lose the commits since the last flush. It is set explicitly for each engine, and each engine's loss window is disclosed. The class is comparable, not identical.
 - `strict` is the check class: an acknowledged commit is on stable storage before the acknowledgement.
-- A **strict check cell** is the cell `engine/lane/scale/workload@strict` that runs the smallest write workload of a lane family a second time beside its `engine/lane/scale/workload@bounded` twin, solo and at the small size only. The page shows the two medians and their ratio as "What strict costs".
+- A **strict check cell** is the cell `engine/lane/scale/workload@strict` that runs the smallest write workload of a lane family a second time beside its `engine/lane/scale/workload@bounded` twin, at the small size only, inside the same pass as every other cell. The page shows the two medians and their ratio as "What strict costs".
 - An engine that has no relaxed setting is flagged `stricter` in the row and `stricter than the class` on the page. An engine whose class cannot be reached is flagged `class unreachable`.
 - "Durability as configured" is the table of every page that has a write cell: engine, setting, loss window, within 1 s, flag.
 - An outcome of a cell is `answered`, `rewrite`, `cannot express`, `error`, `wrong`, `over cap` or `not run`.

@@ -1,28 +1,81 @@
 # Methodology
 
-These are the rules every published result follows. A result that breaks one of them is not published as a comparison; it is published as a declared exception, or not at all.
+This page is the entry point to the rules of the next run, the next small pass ([#794](https://github.com/humemai/mmdbbench/issues/794)). It states the shared rules and links to where the detail is. A GitHub release tag marks the version of these documents that a run was made with. The published 26.12 run followed earlier rules, kept [below](#the-published-2612-run).
 
 ## The rules
 
-1. **Same task, same data, same machine.** Every engine in a lane answers the same queries over the same corpus on the same dedicated machine. The machine's specification is on the results page.
-2. **Answers are checked.** Each query's answer is reduced to a digest and compared between engines. A fast wrong answer is a failure, not a result.
-3. **Settings are published.** Each engine runs at its documented defaults unless a setting is required to run the task (a memory limit, a durability class, an index the task needs).
-   Every deviation is listed on the [Engines](engines.md) page with the reason. An index added for one engine is added, in its equivalent form, for every engine that has one.
-4. **Equal resources.** Every engine gets the same memory cap and CPU allotment inside a lane, and the same durability classes are measured for every engine that offers them
-   (a relaxed class and a strict class where the engine supports both). This describes the published 26.12 run. The next run uses one class, `bounded`, and it is comparable, not identical: each engine's setting is chosen per engine, disclosed with its loss window, and no page says the engines are equal in durability ([The next design](next-design.md#30-what-every-lane-shares)).
-5. **Repetitions and medians.** Each cell is run three times, in whole passes of one repetition each, for every engine (the four ArcadeDB arms included). The page prints the median with the minimum and maximum, never a single run and never the mean, and states the number of repetitions behind a table whenever it is below three. With three repetitions a difference below about 1.3 times is not claimed.
-6. **Budgets and censoring.** A query that cannot finish within its time budget is recorded as censored, with the budget, and is never silently dropped or counted as fast. Where an engine
-   can be asked to stop a query itself, the budget is enforced by the engine; otherwise it is checked between iterations.
-7. **Failures are results.** An engine that runs out of memory, times out or refuses a task has that recorded as its result for the cell, with the error it gave. The note under the table also names the engine version that run used, which can be older than the version on the engine's other rows when a later pass did not run the cell again.
-8. **Versions are exact.** Every row records the engine version and, for containers, the image digest it ran on. A cell never mixes rows from different versions: when an engine ships a new
-   version, new rows are added next to the old ones. ArcadeDB is pinned by upstream commit rather than by release number when it runs a development build, because its build line reads the same development version for every commit;
-   its embedded and server arms in one table are built from the same commit and run the same JVM. The 2026-11 measurement of ArcadeDB runs the 26.11.1 release in four arms: embedded and served, each on the JVM and as the native build.
-   The two native builds are not the same inside: the native server image of 26.12.1 computes vector distances without SIMD instructions, by upstream's choice, and the native Python wheel computes them with SIMD.
-   So a vector figure of the native server says nothing about the native wheel ([#887](https://github.com/humemai/mmdbbench/issues/887)).
-9. **Warm-up is declared.** Whether a timing includes the first run, a warm-up, or an index build is stated in the table it appears in.
-10. **History is kept.** A correction or a new version adds rows; the earlier rows stay visible.
+1. **Same task, same data, same machine.** Every database in a lane answers the same queries over the same data on the same dedicated machine.
+2. **Answers are checked.** Each answer is checked against the expected one. A fast wrong answer is a failure, not a result.
+3. **Settings are public.** Every setting, schema, index, and query text comes from public documentation, public answers of the developers, or source code, and is published before the first timed run. No maker of a database is asked to check them, before or after publication, and no outside review is requested ([decision](decisions.md#the-author-sets-up-every-database-and-publishes-the-setup-2026-12-24)). An index added for one database is added, in its equivalent form, for every database that has one.
+4. **Equal resources.** The same memory cap and the same CPU quota for every database ([below](#memory-and-cores)). Every write runs in one durability class, `bounded`, with one `strict` check cell per write lane. It is comparable, not identical: each setting is disclosed with its loss window, and no page says the databases are equal in durability ([durability settings](next-design.md#66-durability-settings)).
+5. **Repetitions and medians.** All lanes run in one mixed pass, in a permuted order, with no solo pass. A cell is one database doing one operation. It gets 3 valid runs, or 5 when the first 3 differ by more than 5 percent (largest over smallest, minus 1). The median of those runs is reported, with the minimum and maximum. Two figures differ only by [rule B1](preregistration-draft.md#when-two-cells-differ): their ranges do not overlap and their ratio is at least 1.3.
+6. **Limits.** Every load, index build, query, and check has a time limit and a memory limit, written in the code and the same for every database ([below](#time-limits)). A cell past a limit keeps its row and shows its outcome.
+7. **Failures are results.** Out of memory, over a limit, an error, or a wrong answer is the result of the cell, for every database, HumemDB and ArcadeDB included. A fault of the harness is ours, and is never shown as a result of a database.
+8. **Versions are exact.** Every database runs a tagged public release, pinned in the code, and every row records the version and, for containers, the image digest. A cell never mixes versions. [Licenses](licenses.md) lists the version of each database on the list, and [COMPARATORS.md](https://github.com/humemai/mmdbbench/blob/main/experiments/COMPARATORS.md) the image digests. The two native builds of ArcadeDB 26.12.1 are not the same inside: the native server image computes vector distances without SIMD instructions, by upstream's choice, and the native Python wheel computes them with SIMD ([#887](https://github.com/humemai/mmdbbench/issues/887)).
+9. **Warm-up is declared.** Each database starts its queries with its own files dropped from the page cache. Each lane's rule file says which executions are warm-up and which are timed.
+10. **Mistakes are corrected in the open.** A mistake found later is corrected by a dated change, by the same rule for every database. An error in a setup is fixed and the cell is rerun on the same release. The earlier result and the reason go into the [changelog](changelog.md), and old rows stay visible. A fix inside a database counts only as a new tagged release. A change of a rule is dated in [Decisions](decisions.md).
 
-## The 2026-11 instrument
+## Memory and cores
+
+- No run is pinned to cores of its own. A job asks only for a core type. All runs are placed on all performance cores, and each has a CPU quota with a 10 ms period ([decision](decisions.md#a-cell-is-not-pinned-to-cores-of-its-own-2026-12-24)). Efficiency cores stay idle.
+- One-client cells have a quota of 2 CPUs. On the benchmark host six run side by side. The client and each server container of a served database have that quota each.
+- The 8-client cells run as a second part, one cell at a time, with 6 CPUs for the clients and 6 for the server.
+- Every database in a lane has the same full memory cap. A timed run gets 1.2 times its calibrated peak. If it ends for memory below the full cap, it runs again at the full cap. A served database has no swap, as an embedded one has none.
+
+## Time limits
+
+These are the limits of the small size. The same figure holds for every database.
+
+| Step | Limit |
+|---|---:|
+| one load with its index build | 3,600 s |
+| one whole cell | 3,600 s |
+| one query, timed or in the untimed check | 300 s |
+| one lifecycle life, inside the whole-cell limit | 3,300 s |
+| one key-value timed run, and its warm-up | 120 s, 20 s |
+| waiting for a database server to start (not in the lifecycle lane's measured restarts) | 600 s |
+
+A load or a query check that passed its limit while other jobs shared the machine is repeated once with all fast cores to itself, and the second outcome counts ([decision](decisions.md#a-limit-passed-beside-other-jobs-is-tried-once-more-2026-12-24)). The limits of the large size are on [#174](https://github.com/humemai/mmdbbench/issues/174).
+
+## The lanes and their rule files
+
+Each rule file starts from the lane's first registration and adds dated amendments. The newest amendment holds.
+
+| Lane | Rule file |
+|---|---|
+| table OLTP and OLAP | [PREREG-pass-3.md](https://github.com/humemai/mmdbbench/blob/main/experiments/table_lanes/PREREG-pass-3.md) |
+| document OLTP and OLAP | [PREREG-document-lanes.md](https://github.com/humemai/mmdbbench/blob/main/experiments/document_lanes/PREREG-document-lanes.md) |
+| graph OLTP and OLAP | [PREREG-graph-lanes.md](https://github.com/humemai/mmdbbench/blob/main/experiments/graph_lanes/PREREG-graph-lanes.md) |
+| vector | [PREREG-vector-lane.md](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md) |
+| text search | [PREREG-text-search-lane.md](https://github.com/humemai/mmdbbench/blob/main/experiments/text_search_lane/PREREG-text-search-lane.md) |
+| time series | [PREREG-time-series-lane.md](https://github.com/humemai/mmdbbench/blob/main/experiments/time_series_lane/PREREG-time-series-lane.md) |
+| key-value | [PREREG-key-value-lane.md](https://github.com/humemai/mmdbbench/blob/main/experiments/key_value_lane/PREREG-key-value-lane.md) |
+| cross-model | [PREREG-cross-model-lane.md](https://github.com/humemai/mmdbbench/blob/main/experiments/cross_model_lane/PREREG-cross-model-lane.md) |
+| lifecycle | [PREREG-lifecycle-lane.md](https://github.com/humemai/mmdbbench/blob/main/experiments/lifecycle_lane/PREREG-lifecycle-lane.md) |
+
+The databases of each lane are in [The next design, 6.1](next-design.md#61-roster-per-lane), and what is tested in [coverage](coverage.md). Embedded and server databases are ranked apart ([deployment classes](preregistration-draft.md#deployment-classes)). The rules for [the databases we maintain](preregistration-draft.md#engines-we-maintain) also hold.
+
+## Who makes this
+
+We make HumemDB and contribute to ArcadeDB. Both are among the databases measured, and HumemDB was developed with the queries of this benchmark in view.
+
+## Reading a result
+
+Rows in every table follow one order: engines alphabetical, and an engine with several builds shows them together in its place (native, then JVM).
+
+A bar or a number is only meaningful with its footnotes: the category (in-process or server), the durability class, the scale, the version, and whether any query in the cell was censored.
+The results page carries all of these next to every number.
+
+## What this benchmark does not claim
+
+It does not rank databases in general. It measures the tasks listed in each lane on the stated machine and settings. A different workload, scale or tuning can change the order, which is why
+the settings are published.
+
+## The published 26.12 run
+
+The rules in this part describe the run on the results page, and not the next run. That run differed from the rules above: each cell was run three times, in whole passes of one repetition each (the four ArcadeDB arms included); the median was printed with the minimum and maximum, and no difference below about 1.3 times was claimed; every database got the same memory cap and CPU set inside a lane, and both a relaxed and a strict durability class were measured where the database had them. A query budget was enforced by the database where it could stop a query, and otherwise checked between iterations. ArcadeDB ran the 26.11.1 release in four arms: embedded and served, each on the JVM and as the native build. A development build of ArcadeDB is pinned by upstream commit, because its build line reads the same version for every commit.
+
+### The 2026-11 instrument
 
 The protocol version of the 26.12 run is `2026-11`, and every row is stamped with the instrument that measured it. There is one method and no switch for another: the harness refuses
 to run a cell under any other instrument value. These choices are part of the instrument and are the same for every cell:
@@ -42,7 +95,7 @@ The harness documents these choices in [PROTOCOL.md](https://github.com/humemai/
 [FAIRNESS.md](https://github.com/humemai/mmdbbench/blob/main/experiments/FAIRNESS.md).
 The 2026-10 instrument was a development version and is retired: nothing is measured with it again, and no result from it is published.
 
-## JVM and memory settings per engine
+### JVM and memory settings per engine
 
 Every engine runs the memory configuration its own vendor recommends, and every engine gets the same memory cap. A pinned initial heap (`-Xms` equal to `-Xmx`) makes the JVM commit the whole heap at start, so the kernel's memory counters read toward the cap whatever the engine needs. That is the cost of the vendor's recommended setup, and it is reported as such. The heap figures of a JVM engine (used after a full collection, committed) are recorded on the row beside the headline as context and are not compared across engines.
 
@@ -56,7 +109,7 @@ Every engine runs the memory configuration its own vendor recommends, and every 
 
 An unpinned heap is no cure for the headline either: a JVM that has grown stays grown unless the collector returns the pages, which is why the used-after-collection figure sits beside it.
 
-### Neo4j heap and page cache
+#### Neo4j heap and page cache
 
 Neo4j's manual says: "Use the neo4j-admin server memory-recommendation command to get an initial recommendation." The harness runs that command from the pinned Neo4j image for each memory cap in the benchmark's tier table, on an empty data directory, and uses what it prints as the heap (initial equal to maximum) and the page cache. The tool's raw output is kept in the harness repository and a test holds the table in the code equal to it.
 
@@ -73,15 +126,15 @@ Neo4j's manual says: "Use the neo4j-admin server memory-recommendation command t
 
 The tool also prints `-XX:+ExitOnOutOfMemoryError`; the harness does not set it. The tool computes the page cache for an empty data directory, so it does not account for the size of the loaded database.
 
-### Elasticsearch heap
+#### Elasticsearch heap
 
 Elastic recommends a heap of no more than 50% of the node's memory and below the threshold for compressed object pointers: "The exact threshold varies but 26GB is safe on most systems and can be as large as 30GB on some systems." The harness takes the smaller of the tier heap, 50% of the cap and 26 GiB, with the initial and maximum heap equal. The rule can only lower a heap; on a tier whose heap is already at most half the cap and under 26 GiB it changes nothing.
 
-### ArcadeDB page cache
+#### ArcadeDB page cache
 
 `arcadedb.maxPageRAM` is not set, so the engine's default applies, a quarter of `-Xmx`, on both deployments.
 
-### Milvus
+#### Milvus
 
 - **Deployment.** Milvus 3.0.3 as in the vendor's `milvus-standalone-docker-compose.yaml`: Milvus, etcd (v3.5.25) and MinIO (`milvusdb/minio`, RELEASE.2024-12-18T13-15-44Z) as three containers, each pinned by its amd64 manifest digest (Milvus `812cb91a`, etcd `dc2bdc58`, MinIO `34c8e2f5`; the row records the full digests). The runner starts the three containers itself, in the cell's CPU set and network, and removes them after the cell; it does not call `docker compose`. The client is pymilvus 3.0.2 with the `bulk_writer` extra. Every setting not named here is the compose default, and no configuration file is mounted. The dense arms raise `dataCoord.segment.sealProportion` from 0.12 to 0.5 through an environment variable, so a 10M ingest lands in the merged segment layout directly.
 - **Storage mode.** Storage V2, Milvus's default, is the headline. Storage V3 (`common.storage.useLoonFFI=true`) is one switch for a sensitivity run, written to its own results file, and every row records the mode it ran in.
@@ -91,7 +144,7 @@ Elastic recommends a heap of no more than 50% of the node's memory and below the
 - **Memory.** The three containers share the cell's one memory cap, as every other engine's server side has it. etcd takes 512m and MinIO 1g out of the cap, the Milvus container gets the rest, and the split is recorded on the row. The row's memory, CPU, I/O and disk figures are the three containers added together.
 - **Index parameters.** HNSW `M` 16, `efConstruction` 100 and `ef` 100, the HNSW_SQ SQ8 arm, and the sparse inverted index are unchanged. Equal `ef` is not equal recall, so every row carries recall@10 beside latency, and the dense lane's beam sweep reports latency at matched recall.
 
-## The cross-model transaction
+### The cross-model transaction
 
 The cross-model lane runs one operation per transaction: a vector search, a one-hop graph expansion from the best hit, and a record update. The record update raises a counter (`views`) on each product the operation touched. That record is a document, a table row, or a node's properties, depending on the engine, so the step is called a record update and not a document update. The operation and the checked answer are the same for every row.
 
@@ -112,15 +165,3 @@ The engines do not get to the three models the same way. Each row of the cross-m
 | SurrealDB (embedded and server) | `built in` | `built in` | `document` |
 
 `built in` means the engine has it without anything added. `extension` is an extension loaded into the engine. `separate process` is a second process beside the server (MongoDB Search). `separate product` is another database, joined by glue code with no transaction across the products. `node properties` means the record is the properties of a graph node. `document` means the record is a document; in ArcadeDB, ArangoDB and SurrealDB that document is the graph node itself (these engines store a node as a document), not a second copy in a separate document store. These rows stay on the table because the measured operation is the same; the line says what each engine provides.
-
-## Reading a result
-
-Rows in every table follow one order: engines alphabetical, and an engine with several builds shows them together in its place (native, then JVM).
-
-A bar or a number is only meaningful with its footnotes: the category (in-process or server), the durability class, the scale, the version, and whether any query in the cell was censored.
-The results page carries all of these next to every number.
-
-## What this benchmark does not claim
-
-It does not rank databases in general. It measures the tasks listed in each lane on the stated machine and settings. A different workload, scale or tuning can change the order, which is why
-the settings are published.

@@ -650,9 +650,9 @@ for b in sqlite humemdb; do                                     # the in-process
   "${DL[@]}" capabilities --data-root $ROOT --work $W --backend $b     # untimed: works or cannot, with the statement
 done
 Q=(--backends sqlite,humemdb --budget-gb 16 --margin-mb 256)
-"${DL[@]}" plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
-"${DL[@]}" parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
-"${DL[@]}" analyze --data-root $ROOT --work $W --run-name 26.12
+"${DL[@]}" plan --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}" --peak-fallback-gb 8
+"${DL[@]}" parallel --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}"
+"${DL[@]}" analyze --data-root $ROOT --work $W --run-name 26.12.1
 ```
 
 `prepare` draws a read binding only from values that match at least 20 works (a D07a predicate matches 10 to 30 works), counts the works every binding matches apart from the draw, writes the counts into `params.json` as `match_counts`, and stops when one is outside its rule. The smoke profiles scale the floor to their small pools. `experiments/document_lanes/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `"${DL[@]}" smoke --work $HOME/build-scratch/document_lanes-smoke` uses synthetic works, and `--pool DIR --profile micro` takes a data root that holds `load/` and `insert/`. `--parallel` also plans and runs the parallel pass. CI has an adapter smoke job for each database (`experiments/adapter_ci.py matrix`).
@@ -675,9 +675,9 @@ for b in sqlite duckdb; do
   $TS qualify --data-root $ROOT --work $W --backend $b   # untimed: the form of each query, the bulk-loaded state equal to the manifest, the setting of each class read back and the sync calls per commit counted under strace
 done
 Q=(--backends sqlite,duckdb --budget-gb 16 --margin-mb 256)
-$TS plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
-$TS parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
-$TS analyze --data-root $ROOT --work $W --run-name 26.12
+$TS plan --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}" --peak-fallback-gb 8
+$TS parallel --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}"
+$TS analyze --data-root $ROOT --work $W --run-name 26.12.1
 ```
 
 `experiments/time_series_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$TS smoke --work $HOME/build-scratch/time_series_lane-smoke`. `--parallel` also plans and runs the parallel pass.
@@ -709,9 +709,9 @@ for b in sqlite humemdb; do                               # the in-process engin
   $GL qualify --data-root $ROOT --work $W --profile small --backend $b   # untimed: the form of each cell, its answer equal to the oracle's
 done
 Q=(--backends sqlite,humemdb --budget-gb 16 --margin-mb 256)
-$GL plan --data-root $ROOT --work $W --profile small --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
-$GL parallel --data-root $ROOT --work $W --profile small --run-name 26.12 "${Q[@]}"
-$GL analyze --data-root $ROOT --work $W --profile small --run-name 26.12
+$GL plan --data-root $ROOT --work $W --profile small --run-name 26.12.1 "${Q[@]}" --peak-fallback-gb 8
+$GL parallel --data-root $ROOT --work $W --profile small --run-name 26.12.1 "${Q[@]}"
+$GL analyze --data-root $ROOT --work $W --profile small --run-name 26.12.1
 ```
 
 `experiments/graph_lanes/run_ab.sh` runs the lane as one claim per phase for a host's Worker (its `inputs` phase makes the stand-in; the kit of the next small pass calls `make-ldbc` itself). The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (never a result of the study): `$GL smoke --work $HOME/build-scratch/graph-smoke --backends sqlite`. The adapter smoke of CI (`experiments/adapter_ci.py run --lane graph --backend ladybugdb`, one job per database) loads the stand-in and fails when any cell is not `answered`, `rewrite`, or a declared `cannot express`.
@@ -735,9 +735,9 @@ for b in sqlite humemdb; do                                # the in-process engi
   for d in bounded strict; do $KV sync-check --data-root $ROOT --work $W --backend $b --durability $d; done   # untimed: sync calls against commits (in-process engines)
 done
 Q=(--backends sqlite,humemdb --budget-gb 16 --margin-mb 256)
-$KV plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
-$KV parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
-$KV analyze --data-root $ROOT --work $W --run-name 26.12
+$KV plan --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}" --peak-fallback-gb 8
+$KV parallel --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}"
+$KV analyze --data-root $ROOT --work $W --run-name 26.12.1
 ```
 
 `experiments/key_value_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The wheels `arcadedb` (native) and `arcadedb-jvm` install the same module and cannot share an environment, so `KV_ARCADE_PACKAGE` names the one the wrapper uses (its default is the native one). The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$KV smoke --work $HOME/build-scratch/key_value_lane-smoke` uses the `smoke` profile, and `--parallel` also plans and runs the parallel pass.
@@ -758,9 +758,9 @@ for b in sqlite; do for w in growth kill; do for d in $([ $w = kill ] && $LL kil
 done; done; done
 $LL series --work $W                                      # per-step series and the measurements tables
 Q=(--backends sqlite --budget-gb 16 --margin-mb 256)
-$LL plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
-$LL parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
-$LL analyze --data-root $ROOT --work $W --run-name 26.12
+$LL plan --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}" --peak-fallback-gb 8
+$LL parallel --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}"
+$LL analyze --data-root $ROOT --work $W --run-name 26.12.1
 ```
 
 `experiments/lifecycle_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root, runs every cell once per engine at its classes (`bounded`, and `strict` for the kill workload of an engine with a strict setting), and prints the outcome table and the measurements tables from the rows it wrote (it is never a result of the study): `$LL smoke --work $HOME/build-scratch/lifecycle_lane-smoke`.
@@ -788,9 +788,9 @@ for b in sqlite humemdb; do for c in aligned vendor; do      # the in-process en
   $TX qualify --data-root $ROOT --work $W --backend $b --dataset nq --config $c   # untimed: the form of each class
 done; done
 Q=(--backends sqlite,humemdb --budget-gb 16 --margin-mb 256)
-$TX plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
-$TX parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
-$TX analyze --data-root $ROOT --work $W --run-name 26.12
+$TX plan --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}" --peak-fallback-gb 8
+$TX parallel --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}"
+$TX analyze --data-root $ROOT --work $W --run-name 26.12.1
 ```
 
 `experiments/text_search_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny synthetic BEIR-shaped data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$TX smoke --work $HOME/build-scratch/text_search_lane-smoke`, and `--parallel` also plans and runs the parallel pass.
@@ -812,9 +812,9 @@ for b in sqlite humemdb; do                              # the in-process engine
   $CM qualify --data-root $ROOT --work $W --backend $b   # untimed: the form of each operation, the CM10 trial, the loaded state equal to the manifest, the class settings read back
 done
 Q=(--backends sqlite,humemdb --budget-gb 16 --margin-mb 256)
-$CM plan --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}" --peak-fallback-gb 8
-$CM parallel --data-root $ROOT --work $W --run-name 26.12 "${Q[@]}"
-$CM analyze --data-root $ROOT --work $W --run-name 26.12
+$CM plan --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}" --peak-fallback-gb 8
+$CM parallel --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}"
+$CM analyze --data-root $ROOT --work $W --run-name 26.12.1
 ```
 
 `experiments/cross_model_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$CM smoke --work $HOME/build-scratch/cross_model_lane-smoke`. The adapter smoke of CI runs it per engine: `uv run --no-project python -I experiments/adapter_ci.py run --lane cross_model --backend humemdb`.

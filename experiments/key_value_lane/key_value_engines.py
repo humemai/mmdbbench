@@ -49,6 +49,8 @@ import arcadedb_build as ab  # noqa: E402
 import key_value_data as data  # noqa: E402
 import key_value_durability as kd  # noqa: E402
 import table_engines as tl  # noqa: E402
+import arango_common  # noqa: E402
+import hostjob  # noqa: E402
 import humemdb_pin  # noqa: E402
 import surreal_common  # noqa: E402
 
@@ -365,10 +367,7 @@ def docker_start(prefix, image, cpus, mem_gb, container_port, run_args=(), comma
         tl.LABEL,
         "--label",
         tl.RUN_LABEL,
-        "--cpuset-cpus",
-        cpus,
-        "--cpus",
-        str(tl.cores_of(cpus)),
+        *hostjob.container_cpu_flags(cpus),
         *tl.memory_flags(tl.docker_memory(mem_gb)),
         *run_args,
         "-p",
@@ -1612,10 +1611,7 @@ class KVMongoDB(KVMixin, tl.Engine):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             "-v",
             f"{volume}:/data/db",
@@ -1985,10 +1981,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             "-v",
             f"{volume}:/store",
@@ -2167,12 +2160,8 @@ ARANGO_SYNC_INTERVAL_MS = 100  # `rocksdb.sync-interval`, the server default, re
 
 
 def arango_cpu_count(spec):
-    """Number of cpus in a cpuset string such as `12-15` or `0,2-3`."""
-    n = 0
-    for part in spec.split(","):
-        lo, _, hi = part.partition("-")
-        n += int(hi or lo) - int(lo) + 1
-    return n
+    """The cores of a cell placed on the cpu list `spec` (`hostjob.cores_of`: its share under the queue)."""
+    return hostjob.cores_of(spec)
 
 
 def arango_session(port, durability=kd.DEFAULT_CLASS):
@@ -2449,17 +2438,11 @@ class KVArangoDB(KVMixin, tl.Engine):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             "-e",
             f"ARANGO_ROOT_PASSWORD={ARANGO_PASSWORD}",
-            "-e",
-            f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.mem_gb) * 1024**3}",
-            "-e",
-            f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={arango_cpu_count(self.cpus)}",
+            *arango_common.env_flags(arango_cpu_count(self.cpus), self.mem_gb),
             "-v",
             f"{volume}:/var/lib/arangodb3",
             "-p",
@@ -2468,6 +2451,7 @@ class KVArangoDB(KVMixin, tl.Engine):
             "arangod",
             "--server.options-api",
             "admin",
+            *arango_common.pool_flags(arango_cpu_count(self.cpus)),
         ]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
@@ -2601,6 +2585,7 @@ class KVArangoDB(KVMixin, tl.Engine):
         return {
             "waitForSync": bool(self.col.properties().get("sync")),
             "rocksdb.sync-interval": o.get("rocksdb.sync-interval"),
+            "OMP_NUM_THREADS": arango_common.server_env(arango_cpu_count(self.cpus))["OMP_NUM_THREADS"],
         }
 
     def expected_settings(self):

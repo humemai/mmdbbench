@@ -32,6 +32,7 @@ import time
 import uuid
 
 import table_engines as tl
+import hostjob  # noqa: E402
 import table_mongo_queries as mq
 import table_native as nat
 import table_tpch as tpch
@@ -91,10 +92,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             "-v",
             f"{volume}:/data/db",

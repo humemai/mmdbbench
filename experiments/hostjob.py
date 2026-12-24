@@ -7,12 +7,16 @@ JOB_LABEL. Empty when HUMEMOPS_JOB is not set (a run by hand, a test), so nothin
 
 import os
 
-HELPER_CPUS_ENV = "MMDB_HELPER_CPUS"  # set by the driver for the child of a pinned cell: its cpu list
+HELPER_CPUS_ENV = "MMDB_HELPER_CPUS"  # set by the driver for the child of a cell: the cpus it is placed on
+CELL_CORES_ENV = (
+    "MMDB_CELL_CORES"  # set by the shared queue for the child of a cell: its share, the number of cpus of its quota
+)
+NO_QUOTA_ENV = "MMDB_CELL_NO_QUOTA"  # set for a queued run without a scope (a smoke run): it has a share, but no quota holds its client
+CPU_PERIOD_US = 10_000  # the period of every CPU quota of a cell (10 ms, not the default 100 ms): a held-back cell waits some milliseconds
 
 
-def cores_of(cpus):
-    """How many cores a cpu list names: "0-1" is 2, "0-3,8" is 5, "14,15" is 2. A cell's CPU quota (`CPUQuota=`, `docker --cpus`) is this
-    number of cores, the one signal every engine reads the same way (cgroup quota), next to the pin that places the cell."""
+def cpus_in(cpus):
+    """How many cpus a cpu list names: "0-1" is 2, "0-3,8" is 5, "14,15" is 2."""
     n = 0
     for part in str(cpus).split(","):
         a, _, z = part.strip().partition("-")
@@ -21,16 +25,50 @@ def cores_of(cpus):
     return max(1, n)
 
 
+def cell_share(placed):
+    """The cell's share from `MMDB_CELL_CORES`, or None when it is not set. `placed` is the number of cpus of the cell's placement. A value that is not a
+    positive integer, or is above `placed`, stops the cell: a quota or a pool sized from it would not be what the queue gave."""
+    raw = os.environ.get(CELL_CORES_ENV)
+    if raw is None:
+        return None
+    if not (raw.isascii() and raw.isdigit() and 1 <= int(raw) <= placed):
+        raise SystemExit(
+            f"{CELL_CORES_ENV}={raw!r}: it must be a whole number from 1 to {placed}, the number of cpus this cell is placed on"
+        )
+    return int(raw)
+
+
+def cores_of(cpus):
+    """The cores a cell placed on the cpu list `cpus` may use: its share (`MMDB_CELL_CORES`) under the shared queue, else every cpu the list names. This is
+    the number of the CPU quota (`CPUQuota=`, `docker --cpu-quota`), the one signal every engine reads the same way (cgroup quota), and of the pool settings."""
+    placed = cpus_in(cpus)
+    share = cell_share(placed)
+    return placed if share is None else share
+
+
+def container_cpu_flags(cpus):
+    """The `docker run` arguments of a cell's CPUs: the placement (`--cpuset-cpus`) and the quota of `cores_of(cpus)` cores over `CPU_PERIOD_US`
+    (Docker refuses `--cpus` together with `--cpu-period`). Every container of a cell takes them from here."""
+    return (
+        "--cpuset-cpus",
+        str(cpus),
+        "--cpu-period",
+        str(CPU_PERIOD_US),
+        "--cpu-quota",
+        str(cores_of(cpus) * CPU_PERIOD_US),
+    )
+
+
 def cell_pin():
-    """`docker run` arguments that put a container on the cell's own cpus with the cell's quota (empty outside a pinned cell). The helper containers of the
-    harness (the copy of a volume, the page-cache drop, a `chown`) run under the Docker daemon, which no `taskset` reaches: without these they ran on any
-    core and the load they made outside the cell's cpus could void the cell as foreign load (#878). An engine's own `--cpuset-cpus` and `--cpus` come
-    later in its argv and win (the last of a repeated flag counts), and they name the same cpus."""
+    """`container_cpu_flags` of the cell's placement for the helper containers of the harness (empty outside a cell). The helpers (the copy of a volume, the
+    page-cache drop, a `chown`) run under the Docker daemon, which no `taskset` reaches: without these they ran on any core and the load they made outside
+    the pass's cpus could void the cell as foreign load (#878). An engine's own `container_cpu_flags` come later in its argv and win (the last of a
+    repeated flag counts), and they name the same."""
     cpus = os.environ.get(HELPER_CPUS_ENV)
-    return ("--cpuset-cpus", cpus, "--cpus", str(cores_of(cpus))) if cpus else ()
+    return container_cpu_flags(cpus) if cpus else ()
 
 
-# What every `docker run` of the harness adds: the job label (a container the Worker counts as the job's own) and the cell's pin. Both are read when this module is imported, so a child
+# What every `docker run` of the harness adds: the job label (a container the Worker counts as the job's own) and the cell's CPU flags. Both are read when this module is imported, so a child
 # started with the environment of its cell has them from its first container on.
 JOB_LABEL = (
     ("--label", f"humemops.job={os.environ['HUMEMOPS_JOB']}") if os.environ.get("HUMEMOPS_JOB") else ()
@@ -38,16 +76,19 @@ JOB_LABEL = (
 
 
 def cell_cores():
-    """The number of cores this cell may run on: `len(os.sched_getaffinity(0))`, at least 1. A cell is pinned to its own cores, and
-    `os.cpu_count()` and `nproc --all` report the host (FAIRNESS F6), so every engine that sizes a pool is told this number."""
-    return max(1, len(os.sched_getaffinity(0)))
+    """The number of cores this cell may use: its share (`MMDB_CELL_CORES`) under the shared queue, else `len(os.sched_getaffinity(0))`. The affinity of a
+    queued cell is the placement it shares with the other cells, and `os.cpu_count()` and `nproc --all` report the host (FAIRNESS F6), so every engine that
+    sizes a pool is told this number."""
+    placed = max(1, len(os.sched_getaffinity(0)))
+    share = cell_share(placed)
+    return placed if share is None else share
 
 
 def cell_fields(cpus=None):
     """What a row says about its cell's CPU signals (mmdbbench#754): the cores of the cell and the CPU quota that equals them
-    (`CPUQuota=<cores>00%` on the scope, `docker --cpus`). `cpus` is the cell's cpu list; None reads the affinity of this process."""
+    (`CPUQuota=<cores>00%` on the scope, `docker --cpu-quota`), None for a queued run without a scope, which no quota holds. `cpus` is the cell's cpu list; None reads the affinity of this process."""
     n = cores_of(cpus) if cpus else cell_cores()
-    return {"cell_cores": n, "cell_cpu_quota_pct": n * 100}
+    return {"cell_cores": n, "cell_cpu_quota_pct": None if os.environ.get(NO_QUOTA_ENV) else n * 100}
 
 
 def emit_with_cell_fields(emit, cpus):

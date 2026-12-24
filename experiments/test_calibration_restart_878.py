@@ -34,7 +34,7 @@ class Proc:
 
 
 def cfg(n=2, budget=10_000):
-    return sq.QueueConfig([f"{2 * i}-{2 * i + 1}" for i in range(n)], budget, 100)
+    return sq.QueueConfig(n, 2, f"0-{2 * n - 1}", budget, 100)
 
 
 # ---------------------------------------------------------------- restart
@@ -201,7 +201,7 @@ def test_the_vector_calibration_hook_reports_each_run_as_it_ends(tmp_path, monke
         read_stat=lambda: "cpu0 1 0 0 1\n",
         after_run=lambda job, record: seen.append(job["job"]),
     )
-    job = {"job": "c1", "cell": "a/b", "rep": 1, "block": 1}
+    job = {"job": "c1", "cell": "a/b", "rep": 1, "block": 1, "worker": 0}
     child = start(job, "0-1", 600)
     child.p.wait()
     finish(

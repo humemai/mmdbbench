@@ -1,4 +1,4 @@
-"""The drivers: one run is one child process (`cli.py run-one`) pinned to its cpus; the solo pass and the shared-queue parallel pass start them.
+"""The drivers: one run is one child process (`cli.py run-one`) placed on its cpus; the solo pass and the shared-queue parallel pass start them.
 
 The driver never imports an engine. It starts children, reads the one row each prints, judges the run valid or not (PREREG section 10),
 appends the row and tops up an invalid run at most twice. A run it cannot read is a row with `valid: false`, never a silent gap.
@@ -16,6 +16,7 @@ import time
 import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/: shared_queue.py
+import hostjob
 import memory_peak  # noqa: E402
 import row_provenance  # noqa: E402
 import vendor_memory  # noqa: E402
@@ -129,7 +130,7 @@ class Run:
         None  # "cell" when the limit of the whole cell ended it (mmdbbench#857), None for the cap of one execution
     )
 
-    def __init__(self, cell, cpus, claim, ctx, role, mode, extra=None):
+    def __init__(self, cell, cpus, claim, ctx, role, mode, extra=None, share=None):
         self.cell, self.cpus, self.role, self.mode = cell, cpus, role, mode
         self.extra = extra or {}
         self.run_id = uuid.uuid4().hex[:12]
@@ -141,7 +142,7 @@ class Run:
             cmd = ["nice", "-n", str(ctx["nice"])] + cmd
         self.limit_mb = self.extra.get("need_mb") if self.extra.get("cgroup") else None
         if self.limit_mb:
-            cmd = sq.cgroup_prefix(self.limit_mb, "mmdb-" + self.run_id, cpus) + cmd
+            cmd = sq.cgroup_prefix(self.limit_mb, "mmdb-" + self.run_id, share or hostjob.cpus_in(cpus)) + cmd
         cmd += [
             child_python(cell),
             CLI,
@@ -164,6 +165,12 @@ class Run:
         env = dict(
             os.environ, TABLELANES_RUN_ID=self.run_id, MMDB_HELPER_CPUS=cpus
         )  # the helper containers of the run get these cpus (`hostjob.JOB_LABEL`, #878)
+        env.pop(hostjob.CELL_CORES_ENV, None)
+        env.pop(hostjob.NO_QUOTA_ENV, None)
+        if share:  # a queued run is placed on the shared cpus and may use this many of them (the solo pass uses all it is placed on)
+            env[hostjob.CELL_CORES_ENV] = str(share)
+            if not self.limit_mb:
+                env[hostjob.NO_QUOTA_ENV] = "1"
         # the cap seen from here (#725): the child writes the deadline of its running execution into this file; a child past it is ended by poll()
         self.slot_path = os.path.join(ctx["work"], "logs", self.run_id + ".cap")
         self.slot = core.CapSlot(self.slot_path, create=True)
@@ -665,6 +672,7 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
                     "cell_class": classes.get(job["cell"]),
                     "aa_copy": job["cell"].endswith(core.AA_SUFFIX),
                 },
+                share=cfg.share,
             )
         )
 
@@ -913,7 +921,7 @@ def calibration_block(ctx, cfg, schedule, cbid, cells, caps, name, log):
         f"{sorted({int(caps[c]) for c in cells})} MiB on {cfg.n} workers"
     )
     return queue_pass(
-        dict(ctx, claim_cpus=",".join(cfg.workers)),
+        dict(ctx, claim_cpus=cfg.placement),
         cfg,
         q,
         schedule,
@@ -1095,12 +1103,12 @@ def parallel_pass(ctx, schedule, cells, log=print):
     with open(path, "w") as fh:
         json.dump(dict(queue, config=cfg.as_dict(), solo_only=solo_only, problems=probs), fh, indent=1)
     log(
-        f"queue: {len(queue['jobs'])} runs of {len(queued)} cells on {cfg.n} workers {cfg.workers}, score {queue['score']} (variant {queue['variant']}), "
+        f"queue: {len(queue['jobs'])} runs of {len(queued)} cells on {cfg.n} workers of {cfg.share} cpus on {cfg.placement}, score {queue['score']} (variant {queue['variant']}), "
         f"{len(solo_only)} cells stay solo, queue sha256 {core.sha256_file(path)[:16]}"
     )
     if probs:
         raise SystemExit("QUEUE_PROBLEMS: " + "; ".join(probs[:5]))
-    ctx = dict(ctx, claim_cpus=",".join(cfg.workers))
+    ctx = dict(ctx, claim_cpus=cfg.placement)
     res = queue_pass(ctx, cfg, queue, schedule, cbid, log, peaks=peaks)
     log(
         f"queue done: {sum(res['valid'].values())} valid runs, cells short {res['short']}, broken {sorted(res.get('broken', {}))}, stopped {sorted(res.get('stopped', {}))}, "

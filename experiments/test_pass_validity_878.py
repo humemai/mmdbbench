@@ -96,7 +96,7 @@ def test_in_the_lifecycle_lane_a_wrong_answer_stays_a_valid_finding():
 
 
 def test_three_wrong_answers_break_the_cell_and_the_verdict_says_wrong_with_no_figure():
-    cfg = sq.QueueConfig(["0-1", "2-3"], 10_000, 100)
+    cfg = sq.QueueConfig(2, 2, "0-3", 10_000, 100)
     queue = sq.build_queue(["a", "b", "c"], 2, needed=3, spares=1)
     rows = []
 
@@ -432,10 +432,12 @@ def _probe(cpus):
 
 def test_helper_containers_run_on_the_cells_cpus_with_its_quota():
     out = _probe("2-3,8")
-    assert out["pin"] == ["--cpuset-cpus", "2-3,8", "--cpus", "3"]
+    flags = ["--cpuset-cpus", "2-3,8", "--cpu-period", "10000", "--cpu-quota", "30000"]
+    assert out["pin"] == flags
     assert len(out["runs"]) == 2  # the volume copy and the page-cache drop
     for argv in out["runs"]:
-        assert argv[argv.index("--cpuset-cpus") + 1] == "2-3,8" and argv[argv.index("--cpus") + 1] == "3"
+        at = argv.index("--cpuset-cpus")
+        assert argv[at : at + len(flags)] == flags
 
 
 def test_without_a_pinned_cell_a_helper_container_gets_no_pin():
@@ -503,7 +505,7 @@ def test_vector_foreign_load_is_read_from_the_start_of_the_timed_part(tmp_path):
 
 
 def test_a_first_memory_end_puts_the_cell_back_at_its_full_cap_and_is_not_one_of_its_own_invalid_runs():
-    cfg = sq.QueueConfig(["0-1", "2-3"], 10_000, 100)
+    cfg = sq.QueueConfig(2, 2, "0-3", 10_000, 100)
     queue = sq.build_queue(["a", "b", "c"], 2, needed=3, spares=1)
     queue["full_mb"] = {"a": 4000, "b": 4000, "c": 4000}
     peaks = {"a": 500, "b": 500, "c": 500}
@@ -525,7 +527,7 @@ def test_a_first_memory_end_puts_the_cell_back_at_its_full_cap_and_is_not_one_of
 
 
 def test_memory_ends_are_not_counted_toward_breaking_a_cell_even_after_three():
-    cfg = sq.QueueConfig(["0-1", "2-3"], 10_000, 100)
+    cfg = sq.QueueConfig(2, 2, "0-3", 10_000, 100)
     queue = sq.build_queue(["a", "b", "c"], 2, needed=1, spares=0)
     queue["full_mb"] = {"a": 4000, "b": 4000, "c": 4000}
     ends = {"n": 0}
@@ -549,7 +551,7 @@ def test_memory_ends_are_not_counted_toward_breaking_a_cell_even_after_three():
 
 
 def _hooks(tmp_path, full=8000, learned=1000):
-    cfg = sq.QueueConfig(["0-1", "2-3"], 20_000, 100)
+    cfg = sq.QueueConfig(2, 2, "0-3", 20_000, 100)
     sch = {"classes": {CELL: "light"}, "peaks_mb": {CELL: full}}
     ctx = {"work": str(tmp_path), "claim_cpus": "0-3", "run_name": "r", "no_cgroup": True}
     start, finish = driver.lane_hooks(
@@ -645,7 +647,7 @@ def test_vector_run_killed_for_memory_is_queued_again_at_the_full_cap_and_counte
 
     monkeypatch.setattr(containers, "sweep_dead_owners", lambda *a, **k: [])
     monkeypatch.setattr(memory_peak, "ended_for_memory", lambda rc, peak, limit, flagged=False: True)
-    cfg = sq.QueueConfig(["0-1", "2-3"], 10_000, 100)
+    cfg = sq.QueueConfig(2, 2, "0-3", 10_000, 100)
     start, finish = queue_run.queue_hooks(
         cfg,
         lambda job: [sys.executable, "-c", "import os,signal; os.kill(os.getpid(), signal.SIGKILL)"],
@@ -656,7 +658,7 @@ def test_vector_run_killed_for_memory_is_queued_again_at_the_full_cap_and_counte
         read_stat=lambda: "cpu0 1 0 0 1\n",
         full_mb=4000,
     )
-    job = {"job": "q1", "cell": "a/b", "rep": 1, "block": 1}
+    job = {"job": "q1", "cell": "a/b", "rep": 1, "block": 1, "worker": 0}
     child = start(job, "0-1", 600)
     child.p.wait()
     rec = {
@@ -730,7 +732,7 @@ class _Proc:
 
 
 def _settle_queue(settle_cell="a", have=None, settled=None):
-    cfg = sq.QueueConfig(["0-1", "2-3"], 10_000, 100)
+    cfg = sq.QueueConfig(2, 2, "0-3", 10_000, 100)
     q = sq.build_queue(["a", "b"], 2, needed=3, seed=1, spares=0)
     started = []
 
@@ -764,7 +766,7 @@ def test_the_table_driver_and_the_vector_queue_name_the_run_that_settles(tmp_pat
     from vector_lane import containers, queue_run
 
     monkeypatch.setattr(containers, "sweep_dead_owners", lambda *a, **k: [])
-    cfg = sq.QueueConfig(["0-1", "2-3"], 10_000, 100)
+    cfg = sq.QueueConfig(2, 2, "0-3", 10_000, 100)
     start, finish = queue_run.queue_hooks(
         cfg,
         lambda job: [sys.executable, "-c", "import time; time.sleep(30)"],
@@ -775,7 +777,7 @@ def test_the_table_driver_and_the_vector_queue_name_the_run_that_settles(tmp_pat
         read_stat=lambda: "cpu0 1 0 0 1\n",
         cap_s=0.2,
     )
-    job = {"job": "q1", "cell": "a/b", "rep": 1, "block": 1}
+    job = {"job": "q1", "cell": "a/b", "rep": 1, "block": 1, "worker": 0}
     child = start(job, "0-1", 600)
     while child.poll() is None:
         time.sleep(0.05)

@@ -38,6 +38,7 @@ import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
 import graph_writes as writes  # noqa: E402
 import table_engines as tl  # noqa: E402
+import hostjob  # noqa: E402
 
 DEPTH = data.MAX_DEPTH
 JAR_PIN = "==26.12.1.post1"  # the ArcadeDB wheels at the pin of adapter_ci.ARCADEDB_SPEC
@@ -469,10 +470,7 @@ class GraphArcadeServer(ArcadeGraphBase):
                 tl.LABEL,
                 "--label",
                 tl.RUN_LABEL,
-                "--cpuset-cpus",
-                self.cpus,
-                "--cpus",
-                str(tl.cores_of(self.cpus)),
+                *hostjob.container_cpu_flags(self.cpus),
                 *tl.memory_flags(tl.docker_memory(self.mem_gb)),
                 *ab.env_args(self.ARCADEDB_BUILD, self.java_opts()),
                 "-v",

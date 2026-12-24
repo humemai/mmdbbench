@@ -163,6 +163,8 @@ Humemai/mmdbbench#648, after #588. Choices that the issue left open, none of whi
 
 ## A cell needs 3 valid runs, 5 when its first 3 spread; workers are pairs of performance-core threads (2026-12-14)
 
+Changed 2026-12-24: a cell is no longer pinned to cores of its own, see the last entry about that.
+
 From the next run on (the first mixed pass), every cell of a parallel pass runs until it has 3 valid runs. When those 3 runs spread by more than 5 percent (largest over smallest, minus 1), the cell gets 2 more, 5 in all. The figure of a cell stays what the parallel analysis computes over its valid runs (the geometric mean of each metric), and the A/A copy of each modality follows the same rule; under this rule the A/A verdict reads a copy with at least 3 valid runs (a schedule with the old rule keeps its minimum of 4), so a copy that stops at 3 still gets a verdict. The per-lane passes of 26.12.1 already run (table and time series) keep the 5 runs they were registered with; the rest of 26.12.1 follows this rule in its mixed pass (the entry below).
 
 Measured on the two passes of 26.12.1 that had finished (table and time series, mini, `metrics.median_ms` of the valid parallel rows, cells with at least 5 runs), comparing the geometric mean of a cell's first 3 runs with that of its first 5: within 0.6 percent for the typical cell in both passes, within 4.5 percent (table, 87 cells) and 4.1 percent (time series, 75 cells) for 90 percent of cells, and more than 5 percent away for 7 and 5 cells (at most 87 and 12 percent; the 87 percent cell, DuckDB `q15`, ran 349 to 491 ms in its first 3 runs and 81 and 93 ms in the next 2, so its first 3 already spread by 40 percent and the rule gives it 5). The median coefficient of variation of 5 runs is 0.019 in both. So 3 runs give the figure that 5 give for most cells, and the spread rule sends the noisy few to 5. It saves up to 40 percent of the timed runs (less the top-ups).
@@ -190,6 +192,8 @@ Every lifecycle cell, a growth life or a kill life, now has a time budget of 2 h
 The budget decides nothing about the engine's adapter. Whether the LanceDB adapter follows LanceDB's guidance for many small writes, and a courtesy message to its maintainers before any figure is published, stay with #740.
 
 ## Every cell has a CPU quota equal to its cores (2026-12-17)
+
+Changed 2026-12-24: a cell is no longer pinned to cores of its own, see the last entry about that.
 
 A cell is pinned to its cores (`taskset`, `--cpuset-cpus`) and also gets a CPU quota equal to the number of those cores (`CPUQuota=<cores>00%` on the systemd scope, `--cpus=<cores>` on every container). The pin says where the cell runs, the quota says how much CPU time it may use, and engines read one of the two: DuckDB 2.0.1 under `taskset -c 0-1` alone started 16 threads on a 16-CPU laptop and 2 with `CPUQuota=200%` (humemai/mmdbbench#754). One uniform signal for every engine beats a per-engine rule, and an engine that reads neither signal gets its documented pool setting from the cell's cores, declared on its rows.
 
@@ -431,6 +435,8 @@ At `bounded`, a kill may lose the last operations before it. The lane failed a k
 
 ## The workers of a pass follow from the cores of the job (2026-12-23)
 
+Changed 2026-12-24: a cell is no longer pinned to cores of its own, see the last entry about that.
+
 [#934](https://github.com/humemai/mmdbbench/issues/934). Nobody types the cores of a worker. A worker is whole physical cores with all their hardware threads, one core for a one-client cell and three for an 8-client cell, taken from the cores the job was given (`HUMEM_HOST_CPUS`, else the process affinity) by `experiments/worker_sets.py`. All workers use one kind of core, as Linux lists them (`cpu_core`, `cpu_atom`): the performance cores when the job holds any. What does not fill a worker, the other kind, and a core of which only some threads were given stay idle, and the output names them. The pass refuses to start when too few whole cores are left. `QUEUE_WORKERS`, `QUEUE_WORKERS_CLIENTS`, `--workers`, and the small-pass kit's `WORKER_CPUS` are removed, with no override.
 
 ## A limit passed beside other jobs is tried once more (2026-12-24)
@@ -440,3 +446,33 @@ At `bounded`, a kill may lose the last operations before it. The lane failed a k
 ## Every database server gets ten minutes to start (2026-12-24)
 
 [#794](https://github.com/humemai/mmdbbench/issues/794). The harness waited between 60 and 300 seconds for a server to answer after its container started, and the wait differed between databases. In an untimed load on a shared disk, PostgreSQL's first start took 122 seconds against a wait of 120, so the load failed although nothing was wrong with it. All servers of the lanes now get the same 600 seconds, except in the lifecycle lane, where the wait after a kill is part of what is measured and stays as it was. It is a bound for a server that never answers, not a result, and the limits of a load, a query, and a cell stay as they are.
+
+## A cell is not pinned to cores of its own (2026-12-24)
+
+[#975](https://github.com/humemai/mmdbbench/issues/975). The owner's rule: a job asks for a core type and a number of cores, never for chosen cores, and that holds inside a pass too. So a worker of the shared queue is now a slot. The number of slots and the share of each still follow from the cores of the job (the entry of 2026-12-23): one physical core with its threads for a one-client cell, three for an 8-client cell, one kind of core only. Every slot is placed on all usable cores of that kind, and its share is a CPU quota. This replaces the pinning in the entries of 2026-12-14 and 2026-12-17.
+
+The queue gives the share to the cell in `MMDB_CELL_CORES`, in calibration runs and timed runs alike. Every quota and every pool setting that the harness derives from the cores of a cell reads it. An engine that sizes its pools itself has to read the quota; an engine that reads only the affinity of its process now sees all cores of the placement.
+
+What guards it:
+
+- The quota period is 10 ms instead of 100 ms, so a held-back cell waits some milliseconds. The period is fixed and the same for every engine, in every scope and container of a timed or calibration cell.
+- Every result row of a lane that marks its timed part records what the quota did there: `cpu_nr_periods`, `cpu_nr_throttled`, and `cpu_throttled_ms`, summed over the client scope and the server containers. A cell without a readable cgroup records none.
+- Every such row also records `cpu_cores_used_mean`, the CPU seconds of client and server over the timed part divided by its wall time, and `mixed_pass.py analyze` lists the runs that used more than the share. It is information and never makes a run invalid. The key-value lane now marks its timed part, after the warm-up of its clients, so its rows have these fields and a CPU figure. This replaces the sentence of 2026-12-22 that the 8-client key-value cells have none. Lifecycle and ingest cells mark no timed part and record none.
+- The thread audit (`experiments/audit_cell_cores.py`) has to run again with a placement wider than the quota before the first timed run. The audit of 2026-12-17 ran every engine pinned, so it does not show what an engine does now.
+
+The client processes of a served cell and each of its server containers have a quota of the share each. Pinned, they had to share the same cpus. There is no common quota, because one over a scope of a user and a container of the Docker daemon needs root. So the server of a served cell is allowed what an embedded engine is allowed, as when an application runs beside a database. A one-client cell waits for its server, so the two together stay near one share. Eight clients and their server are busy at once, so the 8-client part has as many slots as two shares fit into the placement, at least one: on 12 cpus one cell runs at a time, its clients on a quota of 6 and its server on a quota of 6. That part has no neighbours and nothing to balance. A mixed pass started without `--part` refuses 8-client cells beside one-client cells. A lane's own pass does not, so run 8-client cells there only as a smoke test.
+
+The other known cost: two one-client cells can run on the two threads of one core for a moment. The changing neighbours and the 3 to 5 runs of a cell cover this.
+
+How each engine of the pass sizes itself when it is placed on more cpus than its share (thread audit, share 2, on placements of 4 and 12 cpus). The audit is `experiments/audit_cell_cores.py --share` and is repeated on the benchmark host before the calibration.
+
+| How it sizes itself | Engines |
+| --- | --- |
+| Follows the quota | ArcadeDB in all four forms, Neo4j, Elasticsearch, Qdrant |
+| Set by the harness from the share | DuckDB, LadybugDB, ArangoDB (server cores, thread pools, and `OMP_NUM_THREADS`) |
+| Fixed number | PostgreSQL (defaults), SurrealDB (16-thread pool), Redis (one I/O thread, its default; its search workers follow the host, but no lane of the pass uses its search), SQLite and HumemDB (one thread) |
+| Sees all cpus of the placement | MongoDB (no setting for it, its thread count did not change with the placement), TimescaleDB (writes its settings when the store is first created, so they come from the load and are the same for every run) |
+
+ArangoDB started 8 more threads on 12 cpus than on 4 until `OMP_NUM_THREADS` was set to the share, in every lane. Two pools still have the size of the host at every placement, and had it while cells were pinned: the V8 workers of ArangoDB (one thread fewer than the host has) and the `prefetch` threads of MongoDB. The quota holds both.
+
+No timed row existed when this was decided.

@@ -8,7 +8,7 @@ The failure mode this contract exists to close is **a correct number measured un
 
 ## Invariants (must hold; checked)
 
-**F1. Same cpuset.** Every container in a published cell gets the full `0-11` (the 12 P-threads on 6 physical P-cores). Client and server topologies share that cpuset deliberately, so CPU competition stays inside the deployment under test rather than being hidden by giving the server its own cores.
+**F1. Same cpuset.** Every container in a published cell gets the full `0-11` (the 12 P-threads on 6 physical P-cores). Changed 2026-12-24 for the next run: the client processes of a served cell and each of its server containers have a CPU quota of the cell's share each, see docs/decisions.md. In the published runs, client and server topologies share that cpuset deliberately, so CPU competition stays inside the deployment under test rather than being hidden by giving the server its own cores.
 
 **F2. Serial only.** Published cells run one at a time. `runner.py` forces `workers=1` on the paper tier and errors otherwise; queue scripts pass `--tier paper --workers 1` explicitly. The parallel sweep tier (disjoint cpuset shards, shuffled order) exists for exploration and must never reach a table. A published row from a sweep is detectable after the fact as a partial cpuset such as `0-5`, and `load_canonical` drops it.
 
@@ -34,11 +34,11 @@ Note the scope. The rule is about *resources*. Upgrading one engine's version is
 
 **F5. Same engine line within a table.** A row measured on a different release than the row beside it compares versions while appearing to compare configurations.
 
-**F6. Thread pools are fitted to the cpuset, not to the host.** F1 pins the cpuset, which bounds which CPUs a process may run on. It does not bound how many threads the process starts, and several runtimes size their pools from the host core count regardless of the mask. An engine running 20 threads on 12 CPUs pays context switching its 12-thread neighbour does not.
+**F6. Thread pools are fitted to the cpuset, not to the host.** Changed 2026-12-24 for the next run: a cell of a pass is not pinned to cores of its own. It is placed on all usable cores of one kind and its cores are a CPU quota (10 ms period), so a pool has to follow the quota or the harness's setting from `MMDB_CELL_CORES`, and the affinity mask no longer names the cell's cores. The text below describes the pinned runs. F1 pins the cpuset, which bounds which CPUs a process may run on. It does not bound how many threads the process starts, and several runtimes size their pools from the host core count regardless of the mask. An engine running 20 threads on 12 CPUs pays context switching its 12-thread neighbour does not.
 
 The call that sees the restriction is `sched_getaffinity`. **`os.cpu_count()`, `nproc --all` and `/proc/cpuinfo` report the host and ignore the mask**, so any of them in an adapter is this bug. Plain `nproc` does respect affinity, verified rather than assumed: under `taskset -c 0-11` on a 16-CPU box, `nproc`=12 while `nproc --all`=16 and `/proc/cpuinfo`=16.
 
-Every cell also carries the same CPU quota as its pin (mmdbbench#754): the run's systemd scope gets `CPUQuota=<cores>00%` (`shared_queue.cgroup_prefix`) and every served engine's container gets `--cpus=<cores>` beside `--cpuset-cpus` (`hostjob.cores_of`). DuckDB reads the cgroup quota and not the affinity (2.0.1 under `taskset -c 0-1`: 16 threads alone, 2 with `CPUQuota=200%`); runtimes that read either signal now see the same cores.
+Changed 2026-12-24 (mmdbbench#975): in a pass, a cell is placed on all usable cores of one kind and its quota is its share of them, over a period of 10 ms (`CPUQuotaPeriodSec=10ms` on the scope, `--cpu-period` and `--cpu-quota` on the containers). Before that, every cell carried the same CPU quota as its pin (mmdbbench#754): the run's systemd scope gets `CPUQuota=<cores>00%` (`shared_queue.cgroup_prefix`) and every served engine's container gets `--cpus=<cores>` beside `--cpuset-cpus` (`hostjob.cores_of`). DuckDB reads the cgroup quota and not the affinity (2.0.1 under `taskset -c 0-1`: 16 threads alone, 2 with `CPUQuota=200%`); runtimes that read either signal now see the same cores.
 
 Fitting the pool is resource fitting, the first of the four sanctioned override categories, so it is applied rather than merely disclosed. What each fit sets, and the row field that reads it back, is in PROTOCOL.md section 7; the pins are in COMPARATORS.md. This table is the audit: what each runtime does under a cpuset, and the verdict.
 

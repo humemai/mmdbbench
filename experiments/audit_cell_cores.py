@@ -14,14 +14,30 @@ Rows with `variant` "default" start the engine WITHOUT the harness's pool settin
     uv run python experiments/audit_cell_cores.py run --cpus 10-11 --out experiments/results/audit_cell_cores_20261217.jsonl
     uv run python experiments/audit_cell_cores.py table experiments/results/audit_cell_cores_20261217.jsonl
 
-Each container is removed on exit and the removal is checked. A pinned image missing on the host is pulled by digest.
+Each container is removed on exit and the removal is checked. A pinned image missing on the host is pulled by digest (`--no-pull`: it is
+recorded as not measured instead).
+
+A cell that is NOT pinned to its own cores (`--share N`): `--cpus` is then only the placement (the fast cores it may run on) and the cell's
+CPU signal is a quota of N hardware threads (`--cpu-period 10000 --cpu-quota N*10000`). A database that sizes a pool from the visible CPUs or
+the affinity mask shows it as a difference between two placements at one share, so run both and print the pairs:
+
+    uv run python experiments/audit_cell_cores.py run --share 2 --cpus 0-3 --only next --out audit_share.jsonl
+    uv run python experiments/audit_cell_cores.py run --share 2 --cpus 0-11 --only next --out audit_share.jsonl
+    uv run python experiments/audit_cell_cores.py table audit_share.jsonl
+
+With `--share` the threads are those of the server's own process tree (a `docker exec`'d client is not counted), `threads_load` is the most seen
+while 4 clients query in parallel, and the embedded engines run as a cell runs them: a systemd user scope with the quota, under `taskset`, with
+the lanes' pinned packages from `uv run` (`--embedded container` is the older form, in an image of the harness).
 """
 
 import argparse
+import collections
+import concurrent.futures
 import os
 import base64
 import json
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -29,11 +45,16 @@ import urllib.request
 import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import arango_common  # noqa: E402
 import humemdb_pin  # noqa: E402
-from hostjob import memory_flags  # noqa: E402
+from hostjob import memory_flags, scope_job_properties  # noqa: E402
 
 MEM = "4g"
 PW = "benchbench1"
+LOAD_CLIENTS, LOAD_SECS = 4, 6  # the light load of a `--share` run
+THREAD_TOLERANCE = (
+    4  # threads two placements may differ by and still be the same pools (a JVM starts and stops a few on demand)
+)
 LABEL = "mmdbbench.audit=cell-cores"
 JOB_LABEL = (
     ("--label", f"humemops.job={os.environ['HUMEMOPS_JOB']}") if os.environ.get("HUMEMOPS_JOB") else ()
@@ -41,6 +62,7 @@ JOB_LABEL = (
 
 PINS = {  # digests as pinned in the lane modules (grep'd by test_audit_cell_cores against the repo)
     "arcadedb": "arcadedata/arcadedb@sha256:6d1f66511614d59c8d696963eefb6be176bc65d23986df2c66d99871c02f4892",
+    "arcadedb_native": "arcadedata/arcadedb@sha256:3e66b3fa4cfd5657d43bd80a0536bbf5344541a3362ae3d9beb513d3e0b035b1",
     "neo4j": "neo4j@sha256:1d3f7f7ac5e7786b674675fbc2868fab48c0468aa6a09c7f2948c99ea9c36699",
     "memgraph": "memgraph/memgraph@sha256:c7478d1737edb77fa2b1fcd4e37e34a68f10272d0ec7d7f9aa92d0afc8e0be9f",
     "falkordb": "falkordb/falkordb@sha256:2756fdea96acff753e49c459dc279a21a50915d7b2b38bff8a3950d10f984fd8",
@@ -59,6 +81,20 @@ PINS = {  # digests as pinned in the lane modules (grep'd by test_audit_cell_cor
 }
 HUMEMDB_PIN = humemdb_pin.REQUIREMENT  # humemdb_pin.py
 UV_IMAGE = "ghcr.io/astral-sh/uv:python3.12-bookworm-slim"
+# the packages the lanes pin for the embedded engines of the next pass (build_images.sh, the lane modules; the same test compares them)
+REQUIREMENTS = {
+    "duckdb": ["duckdb==2.0.1"],
+    "sqlite": ["sqlean.py==3.54.1.0"],
+    "ladybug": ["ladybug==0.24.0"],
+    "arcadedb-jvm": ["arcadedb-jvm==26.12.1.post1", "jpype1==1.8.1"],
+    "arcadedb-native": ["arcadedb==26.12.1.post1"],
+    "humemdb": [HUMEMDB_PIN],
+    "surrealdb": ["surrealdb[embedded]==3.0.0"],
+}
+NEXT_PASS = (  # `--only next`: the databases of the next pass
+    "arcadedb-server,arcadedb-server-native,arangodb,surrealdb,postgresql,pgvector,timescaledb,mongodb,neo4j,qdrant,elasticsearch,redis,"
+    "arcadedb-embedded-jvm,arcadedb-embedded-native,surrealdb-embedded,humemdb,sqlite,duckdb,ladybugdb"
+)
 
 
 def sh(*a, check=True, inp=None, timeout=300):
@@ -78,6 +114,67 @@ def cores_of(cpus):
         lo, _, hi = part.partition("-")
         n += int(hi or lo) - int(lo) + 1
     return n
+
+
+def limit_args(cpus, share=None):
+    """`docker run` CPU flags of a cell: pinned with `--cpus` equal to the pin, or, with `share`, placed on `cpus` with a quota of `share`
+    hardware threads (Docker refuses `--cpus` together with `--cpu-period` and `--cpu-quota`)."""
+    if share is None:
+        return ["--cpuset-cpus", cpus, "--cpus", str(cores_of(cpus))]
+    return ["--cpuset-cpus", cpus, "--cpu-period", "10000", "--cpu-quota", str(share * 10000)]
+
+
+def tree_tasks(root):
+    """The threads of process `root` and its descendants as a Counter of thread names (digits stripped). A `docker exec`'d client is not a
+    descendant of the container's first process, so it is not counted."""
+    kids = collections.defaultdict(list)
+    for d in os.listdir("/proc"):
+        if d.isdigit():
+            try:
+                with open(f"/proc/{d}/stat") as f:
+                    kids[int(f.read().rsplit(")", 1)[1].split()[1])].append(int(d))
+            except OSError:
+                pass
+    names, todo = collections.Counter(), [root]
+    while todo:
+        pid = todo.pop()
+        todo += kids.get(pid, [])
+        try:
+            tids = os.listdir(f"/proc/{pid}/task")
+        except OSError:
+            continue
+        for tid in tids:
+            try:
+                with open(f"/proc/{pid}/task/{tid}/comm") as f:
+                    names[re.sub(r"\d+", "#", f.read().strip())] += 1
+            except OSError:  # this thread ended after the listing; the others still count
+                pass
+    return names
+
+
+def parallel_load(sp, cname, root):
+    """`LOAD_CLIENTS` clients repeat the engine's query for `LOAD_SECS`; returns (most threads seen, their names, queries done, errors)."""
+    end = time.time() + LOAD_SECS
+    done, errors = [], []
+
+    def client(i):
+        while time.time() < end:
+            try:
+                sp.query(cname)
+                done.append(i)
+            except Exception as e:  # noqa: BLE001
+                errors.append(str(e)[:160])
+                time.sleep(0.5)
+
+    best = tree_tasks(root)
+    with concurrent.futures.ThreadPoolExecutor(LOAD_CLIENTS) as ex:
+        futures = [ex.submit(client, i) for i in range(LOAD_CLIENTS)]
+        while not all(f.done() for f in futures):
+            now = tree_tasks(root)
+            if sum(now.values()) > sum(best.values()):
+                best = now
+            time.sleep(0.05)
+    return sum(best.values()), dict(best.most_common()), len(done), errors
 
 
 def http(url, data=None, user=None, headers=None, method=None, timeout=30):
@@ -119,6 +216,14 @@ def wait(fn, what, secs=180):
     raise RuntimeError(f"{what} not ready in {secs}s: {err}")
 
 
+class PartialPool(Exception):
+    """A pool report of which only `pool` could be read."""
+
+    def __init__(self, pool, error):
+        super().__init__(str(error))
+        self.pool = pool
+
+
 class Served:
     """One served engine as a cell starts it."""
 
@@ -137,6 +242,9 @@ class Served:
         """Whatever must be in place before the idle thread count is read (after `ready`, before the settle time)."""
 
     def load(self, c): ...
+    def query(self, c):
+        """One read of what `load` wrote, for the parallel load of a `--share` run."""
+
     def pool(self, c):
         return {}
 
@@ -165,10 +273,51 @@ class Arcade(Served):
         http(u + "/api/v1/command/audit", {"language": "sql", "command": "create document type T"}, user=auth)
         for i in range(20):
             http(u + "/api/v1/command/audit", {"language": "sql", "command": f"insert into T set i = {i}"}, user=auth)
+        script = "".join(f"insert into T set i = {i};" for i in range(2000))
+        for _ in range(10):
+            http(u + "/api/v1/command/audit", {"language": "sqlscript", "command": script}, user=auth, timeout=120)
         http(u + "/api/v1/query/audit", {"language": "sql", "command": "select count(*) from T"}, user=auth)
 
     def pool(self, c):
-        return {"jvm": jvm_print(c)}
+        jvm = {"jvm": jvm_print(c)}
+        try:
+            return {**jvm, **self.settings(c)}
+        except Exception as e:  # noqa: BLE001
+            raise PartialPool(jvm, e) from e
+
+    def settings(self, c):
+        """The thread settings the server reports (`/api/v1/server?mode=default`), where it lists them."""
+        o = json.loads(http(f"http://127.0.0.1:{self.hostport(c)}/api/v1/server?mode=default", user=f"root:{PW}"))
+        found = {}
+
+        def walk(x):
+            if isinstance(x, dict):
+                k = str(x.get("key", ""))
+                if re.search(r"(?i)thread|parallel|worker|poolsize", k):
+                    found[k] = x.get("value")
+                for v in x.values():
+                    walk(v)
+            elif isinstance(x, list):
+                for v in x:
+                    walk(v)
+
+        walk(o)
+        return found
+
+    def query(self, c):
+        u = f"http://127.0.0.1:{self.hostport(c)}"
+        http(
+            u + "/api/v1/query/audit",
+            {"language": "sql", "command": "select sum(i), count(*) from T where i % 7 = 0"},
+            user=f"root:{PW}",
+        )
+
+
+class ArcadeNative(Arcade):
+    """The native server image: no JVM and no shell, the `-D` settings are the command (runner.native_server_arm)."""
+
+    def pool(self, c):
+        return self.settings(c)
 
 
 class Neo4j(Served):
@@ -181,6 +330,9 @@ class Neo4j(Served):
 
     def pool(self, c):
         return {"jvm": jvm_print(c)}
+
+    def query(self, c):
+        dx(c, "cypher-shell", "-u", "neo4j", "-p", PW, "MATCH (n:N) RETURN sum(n.id)")
 
     def version(self, c):
         return dx(
@@ -266,8 +418,13 @@ class Postgres(Served):
         return psql(c, "select 1") == "1"
 
     def load(self, c):
-        psql(c, "create table t as select generate_series(1,100000) i")
+        # above min_parallel_table_scan_size (8 MB), so that a query can use parallel workers
+        psql(c, "create table t as select generate_series(1,400000) i")
+        psql(c, "analyze t")
         psql(c, "select count(*), sum(i) from t")
+
+    def query(self, c):
+        psql(c, "select count(*), sum(a.i) from t a, generate_series(1,20) g where a.i % 7 = 0")
 
     def pool(self, c):
         return {
@@ -291,6 +448,14 @@ class Surreal(Served):
             "CREATE t:1 SET i = 1; CREATE t:2 SET i = 2; SELECT count() FROM t GROUP ALL;",
             user="root:root",
             headers=h,
+        )
+
+    def query(self, c):
+        http(
+            f"http://127.0.0.1:{self.hostport(c)}/sql",
+            "SELECT count() FROM t GROUP ALL;",
+            user="root:root",
+            headers={"Accept": "application/json", "surreal-ns": "a", "surreal-db": "a"},
         )
 
     def version(self, c):
@@ -323,6 +488,15 @@ class Mongo(Served):
             "--quiet",
             "--eval",
             "db.t.insertMany(Array.from({length:200},(_, i)=>({i}))); db.t.countDocuments({})",
+        )
+
+    def query(self, c):
+        dx(
+            c,
+            "mongosh",
+            "--quiet",
+            "--eval",
+            "for (let i = 0; i < 50; i++) db.t.aggregate([{$group:{_id:null,s:{$sum:'$i'}}}]).toArray()",
         )
 
     def pool(self, c):
@@ -374,6 +548,13 @@ class Arango(Served):
         http(u + "/_api/document/t", [{"i": i} for i in range(200)], user=a)
         http(u + "/_api/cursor", {"query": "FOR d IN t COLLECT WITH COUNT INTO n RETURN n"}, user=a)
 
+    def query(self, c):
+        http(
+            f"http://127.0.0.1:{self.hostport(c)}/_api/cursor",
+            {"query": "FOR d IN t COLLECT AGGREGATE s = SUM(d.i) RETURN s"},
+            user="root:" + PW,
+        )
+
     def pool(self, c):
         o = json.loads(http(f"http://127.0.0.1:{self.hostport(c)}/_admin/options", user="root:" + PW))
         return {k: v for k, v in o.items() if "thread" in k}
@@ -391,8 +572,15 @@ class Redis(Served):
             dx(c, "redis-cli", "set", f"k{i}", "v")
         dx(c, "redis-cli", "get", "k1")
 
+    def query(self, c):
+        dx(c, "redis-cli", "-r", "200", "get", "k1")
+
     def pool(self, c):
-        return {"io-threads": dx(c, "redis-cli", "config", "get", "io-threads").stdout.split()[-1]}
+        out = {"io-threads": dx(c, "redis-cli", "config", "get", "io-threads").stdout.split()[-1]}
+        workers = dx(c, "redis-cli", "config", "get", "search-workers", check=False).stdout.split()
+        if len(workers) == 2:
+            out["search-workers"] = workers[1]
+        return out
 
     def version(self, c):
         return dx(c, "redis-server", "--version").stdout.split("v=")[1].split()[0]
@@ -412,6 +600,12 @@ class Qdrant(Served):
         )
         http(u + "/collections/t/points/search", {"vector": [1, 1, 0, 0], "limit": 5})
 
+    def query(self, c):
+        http(
+            f"http://127.0.0.1:{self.hostport(c)}/collections/t/points/search",
+            {"vector": [1, 1, 0, 0], "limit": 5, "params": {"exact": True}},
+        )
+
     def version(self, c):
         return json.loads(http(f"http://127.0.0.1:{self.hostport(c)}/"))["version"]
 
@@ -429,25 +623,61 @@ class Elastic(Served):
         http(u + "/t/_refresh", "", method="POST")
         http(u + "/t/_search", {"query": {"match": {"text": "hello"}}})
 
+    def query(self, c):
+        http(f"http://127.0.0.1:{self.hostport(c)}/t/_search", {"query": {"match": {"text": "hello"}}})
+
     def pool(self, c):
         o = json.loads(http(f"http://127.0.0.1:{self.hostport(c)}/_nodes/os"))["nodes"]
         n = next(iter(o.values()))["os"]
-        return {"available_processors": n["available_processors"], "allocated_processors": n["allocated_processors"]}
+        pools = json.loads(http(f"http://127.0.0.1:{self.hostport(c)}/_nodes/thread_pool"))["nodes"]
+        sizes = {
+            f"pool.{k}": v.get("size", v.get("max"))
+            for k, v in next(iter(pools.values()))["thread_pool"].items()
+            if k in ("search", "write", "get", "generic", "merge", "force_merge")
+        }
+        return {
+            "available_processors": n["available_processors"],
+            "allocated_processors": n["allocated_processors"],
+            **sizes,
+        }
 
     def version(self, c):
         return json.loads(http(f"http://127.0.0.1:{self.hostport(c)}/"))["version"]["number"]
 
 
-def served_specs(cpus):
-    n = cores_of(cpus)
+def served_specs(cpus, share=None):
+    n = share or cores_of(cpus)  # the cores the harness's own pool settings are sized for
+    pg_fit = [  # runner.PG_FIT_CMD without work_mem, at the harness's own formulas
+        "postgres",
+        "-c",
+        f"max_worker_processes={n + 2}",
+        "-c",
+        f"max_parallel_workers={n}",
+        "-c",
+        f"max_parallel_workers_per_gather={max(1, n - 1)}",
+        "-c",
+        f"max_parallel_maintenance_workers={max(1, n - 1)}",
+    ]
     pgenv = ["-e", f"POSTGRES_PASSWORD={PW}"]
-    return [
+    arango_env = ["-e", f"ARANGO_ROOT_PASSWORD={PW}"]
+    fixes = [  # settings tried on a database that follows the CPUs; `--share` runs only
+        # timescaledb-tune sizes the parallel workers at initdb; https://github.com/timescale/timescaledb-docker#notes-on-timescaledb-tune
+        Postgres("timescaledb", "fix", PINS["timescaledb"], env=[*pgenv, "-e", f"TS_TUNE_NUM_CPUS={n}"]),
+    ]
+    return (fixes if share else []) + [
         Arcade(
             "arcadedb-server",
             "default",
             PINS["arcadedb"],
             2480,
             env=["-e", f"JAVA_OPTS=-Xmx3g -Darcadedb.server.rootPassword={PW}", "-e", "ARCADEDB_OPTS_GC="],
+        ),
+        ArcadeNative(
+            "arcadedb-server-native",
+            "default",
+            PINS["arcadedb_native"],
+            2480,
+            cmd=["-Xmx3g", f"-Darcadedb.server.rootPassword={PW}"],
         ),
         Neo4j(
             "neo4j",
@@ -514,20 +744,17 @@ def served_specs(cpus):
             "harness",
             PINS["arangodb"],
             8529,
-            env=["-e", f"ARANGO_ROOT_PASSWORD={PW}"],
-            cmd=[
-                "arangod",
-                "--server.options-api",
-                "admin",
-                "--server.maximal-threads",
-                str(max(32, 2 * n)),
-                "--server.io-threads",
-                str(max(1, n // 4)),
-            ],
+            # as the lanes start it; the threads named `arangod` are an OpenMP pool, sized from the affinity mask without OMP_NUM_THREADS
+            # https://www.openmp.org/spec-html/5.0/openmpse50.html
+            env=[*arango_env, *arango_common.env_flags(n, 4)],
+            cmd=["arangod", "--server.options-api", "admin", *arango_common.pool_flags(n)],
         ),
         Postgres("postgresql", "default", PINS["postgres"], env=pgenv),
         Postgres("timescaledb", "default", PINS["timescaledb"], env=pgenv),
         Postgres("pgvector", "default", PINS["pgvector"], env=pgenv),
+        Postgres("postgresql", "harness", PINS["postgres"], env=pgenv, cmd=pg_fit),
+        Postgres("timescaledb", "harness", PINS["timescaledb"], env=pgenv, cmd=pg_fit),
+        Postgres("pgvector", "harness", PINS["pgvector"], env=pgenv, cmd=pg_fit),
         Surreal(
             "surrealdb",
             "default",
@@ -562,7 +789,13 @@ def served_specs(cpus):
             cmd=["arangod", "--server.options-api", "admin"],
         ),
         Redis("redis", "default", PINS["redis"], 6379),
-        Redis("redis", "harness", PINS["redis"], 6379, cmd=["redis-server", "--io-threads", str(n)]),
+        Redis(
+            "redis",
+            "harness",
+            PINS["redis"],
+            6379,  # runner.py: io-threads and search-workers are the cores less one
+            cmd=["redis-server", "--io-threads", str(max(1, n - 1)), "--search-workers", str(max(1, n - 1))],
+        ),
         Qdrant("qdrant", "default", PINS["qdrant"], 6333),
         Elastic(
             "elasticsearch",
@@ -583,8 +816,8 @@ def served_specs(cpus):
     ]
 
 
-def measure_served(sp, cpus, settle):
-    n = cores_of(cpus)
+def measure_served(sp, cpus, settle, share=None, pull=True):
+    n = share or cores_of(cpus)
     cname = f"audit-{sp.name}-{uuid.uuid4().hex[:8]}"
     row = {
         "engine": sp.name,
@@ -594,12 +827,16 @@ def measure_served(sp, cpus, settle):
         "quota_cores": n,
         "kind": "served",
     }
+    if share:
+        row["share"], row["host_cpus"] = share, os.cpu_count()
     vol = []
     if sp.name == "surrealdb":
         vol = ["--tmpfs", "/store"]
     try:
-        r = sh("docker", "inspect", "--format", "{{.Id}}", sp.image, check=False)
+        r = sh("docker", "image", "inspect", "--format", "{{.Id}}", sp.image, check=False)
         if r.returncode:
+            if not pull:
+                raise RuntimeError("image not present")
             sh("docker", "pull", "-q", sp.image, timeout=1200)
         args = [
             "docker",
@@ -610,10 +847,7 @@ def measure_served(sp, cpus, settle):
             cname,
             "--label",
             LABEL,
-            "--cpuset-cpus",
-            cpus,
-            "--cpus",
-            str(n),
+            *limit_args(cpus, share),
             *memory_flags(MEM),
         ]
         args += sp.env + vol
@@ -629,14 +863,26 @@ def measure_served(sp, cpus, settle):
             cname
         )  # MongoDB: the replica set is initiated before the idle sample, so idle and load describe one deployment
         time.sleep(settle)
-        row["threads_idle"] = int(rd("pids.current"))
+        root = int(sh("docker", "inspect", "--format", "{{.State.Pid}}", cname).stdout) if share else None
+        row["threads_idle"] = sum(tree_tasks(root).values()) if share else int(rd("pids.current"))
         t0 = time.time()
         sp.load(cname)
         row["load_s"] = round(time.time() - t0, 1)
-        row["threads_load"] = int(rd("pids.current"))
+        if share:
+            if type(sp).query is Served.query:  # no query to repeat: no parallel load, and no verdict from it
+                row["not_loaded"] = True
+                row["threads_load"] = sum(tree_tasks(root).values())
+            else:
+                row["threads_load"], row["thread_names"], row["queries"], errors = parallel_load(sp, cname, root)
+                if errors:
+                    row["query_errors"], row["query_error_count"] = errors[:2], len(errors)
+        else:
+            row["threads_load"] = int(rd("pids.current"))
         row["threads_peak"] = int(rd("pids.peak")) if rd("pids.peak") else None
         try:
             row["pool"] = sp.pool(cname)
+        except PartialPool as e:
+            row["pool"], row["pool_error"] = e.pool, str(e)[:200]
         except Exception as e:  # noqa: BLE001
             row["pool_error"] = str(e)[:200]
         try:
@@ -765,12 +1011,16 @@ EMBEDDED = [
 ]
 
 
-def measure_embedded(name, image, probe, cpus):
-    n = cores_of(cpus)
+def measure_embedded(name, image, probe, cpus, share=None, pull=True):
+    n = share or cores_of(cpus)
     cname = f"audit-{name}-{uuid.uuid4().hex[:8]}"
     row = {"engine": name, "variant": "default", "image": image, "cpuset": cpus, "quota_cores": n, "kind": "embedded"}
+    if share:
+        row["share"], row["host_cpus"] = share, os.cpu_count()
     try:
-        if sh("docker", "inspect", "--format", "{{.Id}}", image, check=False).returncode:
+        if sh("docker", "image", "inspect", "--format", "{{.Id}}", image, check=False).returncode:
+            if not pull:
+                raise RuntimeError("image not present")
             sh("docker", "pull", "-q", image, timeout=1200)
         pre = f"uv pip install --system -q {HUMEMDB_PIN} >/dev/null 2>&1 && " if name == "humemdb" else ""
         cid = sh(
@@ -782,10 +1032,7 @@ def measure_embedded(name, image, probe, cpus):
             cname,
             "--label",
             LABEL,
-            "--cpuset-cpus",
-            cpus,
-            "--cpus",
-            str(n),
+            *limit_args(cpus, share),
             *memory_flags(MEM),
             "--entrypoint",
             "sleep",
@@ -810,11 +1057,401 @@ def measure_embedded(name, image, probe, cpus):
     return row
 
 
+# ---------------------------------------------------------------- embedded engines as a cell runs them: a systemd user scope with a quota
+
+SCOPE_COMMON = r"""
+import collections, json, os, re, sys, tempfile, threading, time
+CLIENTS, SECS = %d, %d
+def names(skip=()):
+    c = collections.Counter()
+    for t in os.listdir('/proc/self/task'):
+        if int(t) in skip: continue
+        try: c[re.sub(r'\d+', '#', open('/proc/self/task/%%s/comm' %% t).read().strip())] += 1
+        except OSError: pass
+    return c
+def threads():
+    return sum(names().values())
+def load4(make):
+    ''"`make()` returns one client's query; the figure is the most threads seen, the client threads left out.''"
+    queries = [make() for _ in range(CLIENTS)]
+    end, done, errors = time.time() + SECS, [], []
+    def client(q):
+        while time.time() < end:
+            try: q(); done.append(1)
+            except Exception as e: errors.append(str(e)[:160]); time.sleep(0.5)
+    ts = [threading.Thread(target=client, args=(q,), name='audit-client') for q in queries]
+    for t in ts: t.start()
+    clients = {t.native_id for t in ts}
+    best = collections.Counter()
+    while any(t.is_alive() for t in ts):
+        now = names(clients)
+        if sum(now.values()) > sum(best.values()): best = now
+        time.sleep(0.05)
+    out['threads_load'] = sum(best.values())
+    out['thread_names'] = dict(best.most_common())
+    where = collections.Counter()
+    for t in os.listdir('/proc/self/task'):
+        try: where[re.search(r'Cpus_allowed_list:\s*(\S+)', open('/proc/self/task/%%s/status' %% t).read()).group(1)] += 1
+        except (OSError, AttributeError): pass
+    out['thread_cpus'] = dict(where)
+    out['queries'] = len(done)
+    if errors: out['query_errors'], out['query_error_count'] = errors[:2], len(errors)
+here = tempfile.mkdtemp(dir=os.environ['AUDIT_DIR'])
+cg = open('/proc/self/cgroup').read().strip().split('::')[-1]
+out = {'cpu_count': os.cpu_count(), 'affinity': len(os.sched_getaffinity(0)), 'cpu_max': open('/sys/fs/cgroup' + cg + '/cpu.max').read().strip()}
+""" % (LOAD_CLIENTS, LOAD_SECS)
+
+ARCADE_SCOPE = r"""
+import arcadedb, importlib.metadata as m
+out['version'] = m.version('%(dist)s')
+db = arcadedb.create_database(here + '/adb', jvm_kwargs={'heap_size': '3g'}); out['threads_idle'] = threads()
+db.command('sql', 'create document type T')
+db.command('sql', 'create property T.i LONG')
+db.insert_many('T', [{'i': i} for i in range(200000)], parallel=True)
+load4(lambda: lambda: db.query('sql', 'select sum(i), count(*) from T where i %% 7 = 0').to_list())
+out['pool'] = {}
+if '%(dist)s' == 'arcadedb-jvm':
+    import jpype
+    for v in jpype.JClass('com.arcadedb.GlobalConfiguration').values():
+        k = str(v.getKey())
+        if re.search(r'(?i)thread|parallel|worker|poolsize', k): out['pool'][k] = str(v.getValueAsString())
+    out['pool']['jvm.availableProcessors'] = int(jpype.JClass('java.lang.Runtime').getRuntime().availableProcessors())
+"""
+
+SCOPE_PROBES = {
+    "duckdb": """
+import duckdb
+out['version'] = duckdb.__version__
+con = duckdb.connect(here + '/a.duckdb'); out['threads_idle'] = threads()
+con.execute("create table t as select range i from range(5000000)")
+out['pool'] = {'threads': con.execute("select current_setting('threads')").fetchone()[0]}
+def make():
+    cur = con.cursor()
+    return lambda: cur.execute("select count(*), sum(i) from t where i % 7 = 0").fetchall()
+load4(make)
+""",
+    "sqlite": """
+import sqlean as sqlite3
+out['version'] = sqlite3.sqlite_version
+con = sqlite3.connect(here + '/a.db'); out['threads_idle'] = threads()
+con.execute('pragma journal_mode=wal')
+con.execute('create table t(i)'); con.executemany('insert into t values (?)', [(i,) for i in range(200000)]); con.commit()
+out['pool'] = {'pragma threads': con.execute('pragma threads').fetchone()[0]}
+def make():
+    cx = sqlite3.connect(here + '/a.db', check_same_thread=False)
+    return lambda: cx.execute('select count(*), sum(i) from t where i % 7 = 0').fetchall()
+load4(make)
+""",
+    "ladybug": """
+import ladybug as lb, importlib.metadata as m
+out['version'] = m.version('ladybug')
+db = lb.Database(here + '/lb', buffer_pool_size=1 << 30, **({'max_num_threads': int(os.environ['AUDIT_THREADS'])} if 'AUDIT_THREADS' in os.environ else {}))
+con = lb.Connection(db); out['threads_idle'] = threads()
+out['pool'] = {'threads': con.execute("CALL current_setting('threads') RETURN *").get_next()[0]}
+con.execute('CREATE NODE TABLE N(id INT64, PRIMARY KEY(id))')
+con.execute('UNWIND range(1,200000) AS i CREATE (:N {id:i})')
+def make():
+    c = lb.Connection(db)
+    return lambda: c.execute('MATCH (n:N) WHERE n.id % 7 = 0 RETURN count(n), sum(n.id)').get_next()
+load4(make)
+""",
+    "arcadedb-jvm": ARCADE_SCOPE % {"dist": "arcadedb-jvm"},
+    "arcadedb-native": ARCADE_SCOPE % {"dist": "arcadedb"},
+    "humemdb": """
+import humemdb, importlib.metadata as m
+out['version'] = m.version('humemdb')
+cx = humemdb.connect(here + '/h.db', durability='relaxed'); out['threads_idle'] = threads()
+cx.execute('create table t(i integer, g integer)')
+cx.executemany('insert into t values (?, ?)', [(i, i % 7) for i in range(200000)])
+load4(lambda: lambda: cx.execute('select g, count(*), sum(i) from t group by g').fetchall())
+out['pool'] = {}
+""",
+    "surrealdb": """
+import importlib.metadata as m
+from surrealdb import Surreal
+out['version'] = m.version('surrealdb')
+db = Surreal('surrealkv://' + here + '/s'); db.use('a', 'a'); out['threads_idle'] = threads()
+def run(q, v=None):
+    r = db.query(q, v)
+    return r.execute() if hasattr(r, 'execute') else r
+run('INSERT INTO t $rows', {'rows': [{'i': i} for i in range(20000)]})
+assert '20000' in str(run('SELECT count() FROM t GROUP ALL'))
+load4(lambda: lambda: run('SELECT math::sum(i) FROM t GROUP ALL'))
+out['pool'] = {}
+""",
+}
+SCOPE_EMBEDDED = [  # (engine, variant, probe); `harness` sets the engine's thread count to the share, as a lane would
+    ("arcadedb-embedded-jvm", "default", "arcadedb-jvm"),
+    ("arcadedb-embedded-native", "default", "arcadedb-native"),
+    ("surrealdb-embedded", "default", "surrealdb"),
+    ("humemdb", "default", "humemdb"),
+    ("sqlite", "default", "sqlite"),
+    ("duckdb", "default", "duckdb"),
+    ("ladybugdb", "default", "ladybug"),
+    ("ladybugdb", "harness", "ladybug"),
+]
+
+
+def scope_command(unit, cpus, share, probe):
+    """The command of one embedded cell: a user scope with the quota, under `taskset`, the lane's packages from `uv run`."""
+    withs = [x for r in REQUIREMENTS[probe] for x in ("--with", r)]
+    return [
+        "systemd-run",
+        "--user",
+        "--scope",
+        "--quiet",
+        "--collect",
+        f"--unit={unit}",
+        "-p",
+        f"CPUQuota={share * 100}%",
+        "-p",
+        "CPUQuotaPeriodSec=10ms",
+        "-p",
+        "MemoryMax=4G",
+        "-p",
+        "MemorySwapMax=0",
+        *scope_job_properties(),
+        "taskset",
+        "-c",
+        cpus,
+        "uv",
+        "run",
+        "--no-project",
+        "--quiet",
+        "--python",
+        "3.12",
+        *withs,
+        "python",
+        "-",
+    ]
+
+
+SCOPE_TIMEOUT_S = 900
+
+
+def stop_scope(unit):
+    """Stop the unit's scope by its exact name; True when systemd then says nothing of it is running."""
+    sh("systemctl", "--user", "stop", f"{unit}.scope", check=False, timeout=120)
+    r = sh("systemctl", "--user", "show", "-p", "ActiveState", "--value", f"{unit}.scope", check=False)
+    return r.returncode == 0 and r.stdout.strip() in ("inactive", "failed")
+
+
+def measure_scope(name, variant, probe, cpus, share, work):
+    row = {
+        "engine": name,
+        "variant": variant,
+        "requirement": " ".join(REQUIREMENTS[probe]),
+        "cpuset": cpus,
+        "quota_cores": share,
+        "share": share,
+        "host_cpus": os.cpu_count(),
+        "kind": "embedded",
+        "mode": "scope",
+    }
+    env = {**os.environ, "AUDIT_DIR": work}
+    env.pop("AUDIT_THREADS", None)
+    if variant == "harness":
+        env["AUDIT_THREADS"] = str(share)
+    unit = f"audit-{name}-{uuid.uuid4().hex[:8]}"
+    script = SCOPE_COMMON + SCOPE_PROBES[probe] + "\nprint('AUDIT_JSON' + json.dumps(out, default=str))\n"
+    proc = None
+    try:
+        proc = subprocess.Popen(
+            scope_command(unit, cpus, share, probe),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        stdout, stderr = proc.communicate(script, timeout=SCOPE_TIMEOUT_S)
+        m = re.search(r"AUDIT_JSON(\{.*\})", stdout)
+        if not m:
+            raise RuntimeError("probe failed: " + (stderr or stdout).strip()[-600:])
+        row.update(json.loads(m.group(1)))
+    except Exception as e:  # noqa: BLE001
+        row["error"] = str(e)[-600:]
+    finally:
+        # a timeout leaves the scope's other processes running (and holding the pipes): the scope goes first
+        row["removed"] = stop_scope(unit)
+        if proc and proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    return row
+
+
+# ---------------------------------------------------------------- the pairs of a `--share` run
+
+HARNESS_SETTING = {  # what the lanes set today; {n} is the cell's cores (today taken from the affinity mask)
+    "arangodb": "arango_common.pool_flags: --server.maximal-threads, --server.io-threads; OMP_NUM_THREADS",
+    "postgresql": "runner.PG_FIT_CMD (tuned arms): max_parallel_workers*",
+    "pgvector": "runner.PG_FIT_CMD: max_parallel_workers*",
+    "timescaledb": "runner.PG_FIT_CMD: max_parallel_workers*",
+    "redis": "runner.py: --io-threads, --search-workers = cores-1",
+    "duckdb": "config threads = cell_cores() (affinity)",
+    "ladybugdb": "max_num_threads = cell_cores() or len(cpu list)",
+}
+SIGNALS = ("numCores", "numCoresAvailableToProcess")  # what the engine sees of the host; shown, not a pool
+
+
+def pairs(rows):
+    """{(engine, variant, share, how it ran): {placement: row}}; the last row of one placement wins."""
+    out = {}
+    for r in rows:
+        if r.get("share"):
+            key = (r["engine"], r["variant"], r["share"], r.get("mode") or r.get("kind"))
+            out.setdefault(key, {})[r["cpuset"]] = r
+    return out
+
+
+def pool_of(row):
+    return {k: v for k, v in (row.get("pool") or {}).items() if k not in SIGNALS and v not in (None, "")}
+
+
+HOST_FORMULAS = {  # pools a vendor documents as sized from the host's cores: equal at every placement, so named by formula
+    "arangodb": {"server.io-threads": lambda c: max(1, c // 4), "server.maximal-threads": lambda c: max(32, 2 * c)},
+}
+
+
+FIXED_DEFAULTS = {  # thread groups that have a documented fixed size, which a 16-CPU host would otherwise read as its own
+    # max(16, cores the process may use) https://github.com/surrealdb/surrealdb/blob/v4.0.0/surrealdb/kvs/src/threadpool.rs
+    ("surrealdb", "surrealdb-threa"): 16,
+    ("surrealdb-embedded", "surrealdb-threa"): 16,
+}
+NOT_POOLS = ("postgres", "conn#")  # processes and client connections: their number is the load's
+
+
+def host_sized(row):
+    """The pools and thread groups of a row that have the size of the host, which no change of placement shows."""
+    host, share = row.get("host_cpus"), row.get("share")
+    if not host or host <= share + 1:
+        return []
+    near = (host - 1, host)
+    found = [f"{k}={v}" for k, v in pool_of(row).items() if str(v).isdigit() and int(v) in near]
+    found += [
+        f"{v} threads `{k}`"
+        for k, v in (row.get("thread_names") or {}).items()
+        if v in near and k not in NOT_POOLS and FIXED_DEFAULTS.get((row.get("engine"), k)) != v
+    ]
+    for k, f in HOST_FORMULAS.get(row.get("engine"), {}).items():
+        v = str(pool_of(row).get(k, ""))
+        if v.isdigit() and int(v) == f(host) != f(share):
+            found.append(f"{k}={v}")
+    return found
+
+
+def error_of(row):
+    return str(row["error"])[-90:].replace("\n", " ").replace("|", "/")
+
+
+def verdict(small, large):
+    both = (small, large)
+    for r in both:
+        if "error" in r:
+            return f"not measured: {error_of(r)}"
+    if any(r.get("not_loaded") for r in both):
+        return "not measured: not loaded"
+    failed = [r for r in both if r.get("query_errors")]
+    note = ""
+    if failed:
+        n = sum(r.get("query_error_count") or len(r["query_errors"]) for r in failed)
+        first = failed[0]["query_errors"][0][:80].replace("\n", " ").replace("|", "/")
+        note = f"; {n} query errors, first: {first}"
+    if any(r.get("queries") == 0 for r in both):
+        return f"not measured: no query succeeded{note}"
+    return pools_verdict(small, large) + note
+
+
+def pool_threads(row, sample):
+    """The threads of a sample; under load without the client connections, whose number is the load's."""
+    names = row.get("thread_names") or {}
+    return row[sample] - (sum(names.get(k, 0) for k in NOT_POOLS) if sample == "threads_load" else 0)
+
+
+def pools_verdict(small, large):
+    keys = pool_of(small).keys() | pool_of(large)
+    partial = small.get("pool_error") or large.get("pool_error")
+    if partial:  # only what both rows could read is compared
+        keys = pool_of(small).keys() & pool_of(large)
+    changed = [k for k in keys if pool_of(small).get(k) != pool_of(large).get(k)]
+    grew = [
+        k
+        for k in ("threads_idle", "threads_load")
+        if abs(pool_threads(large, k) - pool_threads(small, k)) > THREAD_TOLERANCE
+    ]
+    if changed or grew:
+        why = [f"{k} {pool_of(small).get(k)}->{pool_of(large).get(k)}" for k in sorted(changed)]
+        a, b = small.get("thread_names") or {}, large.get("thread_names") or {}
+        why += [
+            f"`{k}` {a.get(k, 0)}->{b.get(k, 0)}"
+            for k in sorted(a.keys() | b.keys())
+            if abs(a.get(k, 0) - b.get(k, 0)) > THREAD_TOLERANCE and k not in NOT_POOLS
+        ] or [f"{k} {small[k]}->{large[k]}" for k in grew]
+        return f"follows the visible CPUs ({', '.join(why[:4])})"
+    sized = host_sized(large)
+    if sized:
+        return f"follows the host's CPU count ({', '.join(sized[:3])})"
+    return "ok by threads only (pool query failed)" if partial else "ok"
+
+
+def pool_text(small, large):
+    """The pool entries, the differing ones first, as `small` and `large` text."""
+    a, b = pool_of(small), pool_of(large)
+    host = large.get("host_cpus") or 0
+    near = (str(host), str(host - 1))
+    keys = sorted(  # the differing entries, then the host-sized ones, then the server's own thread settings
+        a.keys() | b.keys(),
+        key=lambda k: (a.get(k) == b.get(k), str(b.get(k)) not in near, "server." not in k and k != "jvm", k),
+    )[:6]
+    sig = [
+        f"{k} {(row.get('pool') or {})[k]}" if k in (row.get("pool") or {}) else ""
+        for row in (small, large)
+        for k in SIGNALS[1:]
+    ]
+    text = []
+    for d, seen in zip((a, b), sig):
+        parts = [f"{k.removeprefix('arcadedb.')}={str(d.get(k))[:60].replace('|', '/')}" for k in keys] + (
+            [seen] if seen else []
+        )
+        text.append("; ".join(parts) or "none reported")
+    return text
+
+
+def share_table(rows):
+    out = [
+        "| database | variant | share | pools, small placement | pools, large placement | threads idle/load, small | threads idle/load, large | verdict | harness setting |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for (engine, variant, share, _how), by in pairs(rows).items():
+        ordered = sorted(by.values(), key=lambda r: (cores_of(r["cpuset"]), r["cpuset"]))
+        if len(ordered) < 2:
+            r = ordered[0]
+            what = f"not measured: {error_of(r)}" if "error" in r else ""
+            out.append(f"| {engine} | {variant} | {share} | one placement only ({r['cpuset']}) | | | | {what} | |")
+            continue
+        small = ordered[0]
+        for large in ordered[1:]:  # every other placement against the smallest
+            a, b = pool_text(small, large)
+            ta, tb = (f"{r.get('threads_idle', 'n/a')}/{r.get('threads_load', 'n/a')}" for r in (small, large))
+            out.append(
+                f"| {engine} | {variant} | {share} | {a} ({small['cpuset']}) | {b} ({large['cpuset']}) | {ta} | {tb} | {verdict(small, large)} | {HARNESS_SETTING.get(engine, 'none')} |"
+            )
+    return "\n".join(out)
+
+
 # ---------------------------------------------------------------- the table, generated from the raw rows
 
 
 def table(path):
     rows = [json.loads(line) for line in open(path) if line.strip()]
+    shared = [r for r in rows if r.get("share")]
+    plain = [r for r in rows if not r.get("share")]
+    if not shared:
+        return plain_table(plain)
+    return "\n\n".join([share_table(shared)] + ([plain_table(plain)] if plain else []))
+
+
+def plain_table(rows):
     out = [
         "| engine | variant | version | threads idle | threads under load | pool the engine reports |",
         "|---|---|---|---|---|---|",
@@ -864,18 +1501,28 @@ def main():
     rp.add_argument("--out", required=True)
     rp.add_argument("--only", default="")
     rp.add_argument("--settle", type=int, default=10)
+    rp.add_argument(
+        "--share", type=int, help="hardware threads the cell may use; --cpus is then only the placement (a CPU quota)"
+    )
+    rp.add_argument("--embedded", choices=("scope", "container"), help="default: scope with --share, else container")
+    rp.add_argument("--no-pull", action="store_true", help="a missing image is not pulled")
     tp = sub.add_parser("table")
     tp.add_argument("path")
     a = ap.parse_args()
     if a.cmd == "table":
         print(table(a.path))
         return 0
-    only = set(filter(None, a.only.split(",")))
+    only = set(filter(None, (NEXT_PASS if a.only == "next" else a.only).split(",")))
+    if a.share is not None and not 1 <= a.share <= cores_of(a.cpus):
+        ap.error(f"--share must be from 1 to the {cores_of(a.cpus)} hardware threads of --cpus {a.cpus}")
+    mode = a.embedded or ("scope" if a.share else "container")
+    if mode == "scope" and not a.share:
+        ap.error("--embedded scope needs --share")
     with open(a.out, "a") as f:
-        for sp in served_specs(a.cpus):
+        for sp in served_specs(a.cpus, a.share):
             if only and sp.name not in only:
                 continue
-            row = measure_served(sp, a.cpus, a.settle)
+            row = measure_served(sp, a.cpus, a.settle, a.share, not a.no_pull)
             f.write(json.dumps(row) + "\n")
             f.flush()
             if not row.get("removed"):
@@ -891,10 +1538,44 @@ def main():
                 row.get("error", ""),
                 flush=True,
             )
-        for name, image, probe in EMBEDDED:
+        if mode == "scope":
+            work = (
+                os.path.abspath(a.out) + ".work"
+            )  # the embedded databases' files; on the disk of the output, not on /tmp
+            os.makedirs(work, exist_ok=True)
+            covered = {name for name, _, _ in SCOPE_EMBEDDED}
+            left = [
+                name
+                for name, _, _ in EMBEDDED
+                if name not in covered and not name.endswith("-harness") and (not only or name in only)
+            ]
+            if left:
+                print(f"not covered by a --share run (use --embedded container): {', '.join(left)}", flush=True)
+            for name, variant, probe in SCOPE_EMBEDDED:
+                if only and name not in only:
+                    continue
+                row = measure_scope(name, variant, probe, a.cpus, a.share, work)
+                f.write(json.dumps(row) + "\n")
+                f.flush()
+                if not row.get("removed"):
+                    raise SystemExit(
+                        f"scope of {row['engine']} is still there; stop before the next engine shares its CPUs"
+                        f" (error of the row: {row.get('error', 'none')})"
+                    )
+                print(
+                    row["engine"],
+                    row["variant"],
+                    row.get("threads_idle"),
+                    row.get("threads_load"),
+                    row.get("pool"),
+                    row.get("error", ""),
+                    flush=True,
+                )
+            shutil.rmtree(work, ignore_errors=True)
+        for name, image, probe in EMBEDDED if mode == "container" else []:
             if only and name not in only:
                 continue
-            row = measure_embedded(name, image, probe, a.cpus)
+            row = measure_embedded(name, image, probe, a.cpus, a.share, not a.no_pull)
             f.write(json.dumps(row) + "\n")
             f.flush()
             if not row.get("removed"):

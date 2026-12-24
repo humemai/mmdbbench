@@ -34,7 +34,8 @@ import bounded_class as bc  # noqa: E402
 import client_runner  # noqa: E402
 import memory_peak  # noqa: E402
 import pagecache  # noqa: E402  the page-cache drop of the store a run starts from (T6)
-from hostjob import JOB_LABEL, cell_cores, cores_of, memory_flags  # noqa: E402  the label of a host job's containers (humem-ops#971); the cell's core count (F6)
+import hostjob  # noqa: E402
+from hostjob import JOB_LABEL, cell_cores, cores_of, memory_flags  # noqa: E402, F401  `cores_of` is read as `tl.cores_of`; the label of a host job's containers (humem-ops#971); the cell's core count (F6)
 
 # postgres:19.0 by digest (the amd64 manifest): the tag can move, the digest cannot.
 PG_IMAGE = os.environ.get(
@@ -694,10 +695,7 @@ class PostgresEngine(Engine):
             LABEL,
             "--label",
             RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *memory_flags(docker_memory(self.mem_gb)),
             "--shm-size",
             "1g",

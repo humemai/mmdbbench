@@ -1233,8 +1233,16 @@ def test_parallel_pass_runs_the_shared_queue_on_equal_workers(tmp_path, monkeypa
     rows = core.read_rows(str(tmp_path / "rows.jsonl"))
     par = [r for r in rows if r["mode"] == "parallel"]
     q = json.load(open(tmp_path / "queue.json"))
-    assert len(q["jobs"]) == 9 * 4 and q["config"]["workers"] == ["0-1", "2-3", "4-5"] and q["problems"] == []
-    assert {r["cpus"] for r in par} == {"0-1", "2-3", "4-5"} and all(r["role"] == "data" for r in par)
+    assert (
+        len(q["jobs"]) == 9 * 4
+        and (q["config"]["slots"], q["config"]["share"], q["config"]["placement"]) == (3, 2, "0-5")
+        and q["problems"] == []
+    )
+    assert (
+        {r["cpus"] for r in par} == {"0-5"}
+        and {r["worker"] for r in par} == {0, 1, 2}
+        and all(r["role"] == "data" for r in par)
+    )
     valid = {}
     for r in par:
         assert {"overlaps", "busy_fraction", "worker", "need_mb", "queue_job", "n_workers"} <= set(r) and r[

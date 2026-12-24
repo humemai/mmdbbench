@@ -30,7 +30,7 @@ SMOKE_DIVISOR, SMOKE_CAP_S = 10, 60  # a smoke runs a tenth of the list
 NOISE = 0.3  # the length of the noise added to a unit vector: cosine about 0.96 to the row it was made from
 SCORE_BLOCK = 250  # searches scored together
 COPIED = (  # the columns of the cell's row that say what ran
-    "lane backend dataset scale rep mode run job role exec_id modality mixed_pass harness_commit mem_cap cpus_ok n "
+    "lane backend dataset scale rep mode run job role exec_id modality mixed_pass harness_commit mem_cap cpus_ok cell_cores cell_cpus n "
     "engine_version engine_backend container_image durability_class_engine operating_breadth breadth_kind"
 ).split()
 LINE = (  # what a run prints of its second row
@@ -377,6 +377,7 @@ def _fill(out, engine, ds, spec, data_root, smoke, cap_s):
         out.update(meter.cpu_fields())
     finally:
         stopped = meter.stop()
+        out.update({k: stopped[k] for k in (*memory_peak.QUOTA_KEYS, "cpu_cores_used_mean")})
         if "server_swap_max_bytes" in stopped:  # this row records the server's memory, so also the swap it could use
             out["server_swap_max_bytes"] = stopped["server_swap_max_bytes"]
     out.update({"ops_run": done, "stopped_by": "the end of the list" if done == len(ops) else "the time cap"})

@@ -156,7 +156,7 @@ class Lane:
     def calibration_hooks(self, cfg, caps, log):
         """`start` and `finish` of this lane's calibration runs at `caps` {cell: MiB} (never data); each run's peak is written as it ends."""
         self.setup()
-        ctx = dict(self.ctx, claim_cpus=",".join(cfg.workers))
+        ctx = dict(self.ctx, claim_cpus=cfg.placement)
         return driver.lane_hooks(
             ctx, cfg, self.schedule, self.cbid, caps, calibration=True, row_extra={"modality": self.name}, log=log
         )
@@ -204,7 +204,7 @@ class Lane:
 
     def hooks(self, cfg, pass_id, learned, log):
         """The `start` and `finish` of `shared_queue.run_queue` for this lane's runs (their job `cell` is the lane's own cell id)."""
-        ctx = dict(self.ctx, claim_cpus=",".join(cfg.workers))
+        ctx = dict(self.ctx, claim_cpus=cfg.placement)
         return driver.lane_hooks(
             ctx,
             cfg,
@@ -563,6 +563,15 @@ def check_env(lanes):
         )
 
 
+def refuse_mixed_parts(cells, cfg, part):
+    """An 8-client cell and its server may each use a full share, so beside other runs on one-client workers they would take their neighbours' CPUs."""
+    clients = [k for k in cells if core.is_client_cell(split_key(k)[1])]
+    if part is None and cfg.n > 1 and clients:
+        raise sq.QueueError(
+            f"{len(clients)} 8-client cells (first: {clients[0]}) need their own workers: run `--part one` and `--part clients`"
+        )
+
+
 def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=(), part=None):
     """The one queue of all lanes. `learned` is {lane: {cell: peak}} (the lane's peaks.json). Returns (queue, solo_only): the queue over `<lane>|<cell>`
     keys, with every lane's A/A copy and its own `needed`; `solo_only` is {key: reason} of the cells that stay out (no measured peak, above the budget, or
@@ -605,6 +614,7 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=(), part=
                     marked.append(k)
     if not cells:
         raise sq.QueueError("no cell is queued in any lane")
+    refuse_mixed_parts(cells, cfg, part)
     if len(rules) > 1:
         raise sq.QueueError(
             f"the lanes' schedules have different run rules {sorted(rules)}; plan them with the same --needed, --needed-spread and --spread-limit"
@@ -682,6 +692,7 @@ def balance_report(queue, top=3):
         f"the queue file records score {queue['score']:g}"
         + ("" if abs(score - queue["score"]) <= 1e-6 * max(1.0, abs(score)) else " (they differ)")
     ]
+    alone = queue["n_workers"] == 1
     needed, timed = queue["needed"], [c for c in cells if c in durations]
     hours = sum(needed[c] * durations[c] for c in timed) / 3600
     untimed = [(mods or {}).get(c, "?") for c in cells if c not in durations]
@@ -708,6 +719,9 @@ def balance_report(queue, top=3):
             f"  {len(queue['unlogged_walls'])} vector cells have a saved peak and no logged calibration run: delete their entries from the lane's "
             f"peaks.json and calibrate again: {', '.join(queue['unlogged_walls'])}"
         )
+    if alone:
+        lines.append("  no neighbours to balance: one cell runs at a time")
+        return lines
     names = sorted(set(mods.values()))
     for m in names:
         mine = [c for c in cells if mods[c] == m]
@@ -728,6 +742,33 @@ def balance_report(queue, top=3):
     lines.append("  most met: " + "; ".join(f"{a} + {b} {v:.1f}" for (a, b), v in reversed(ranked[-top:])))
     lines.append("  least met: " + "; ".join(f"{a} + {b} {v:.1f}" for (a, b), v in ranked[:top]))
     return lines
+
+
+def over_share_report(rows_by_part):
+    """Lines that say how many runs of each part used more CPU than their cell's share (`cpu_cores_used_mean` above `cell_cores`), with their cells and
+    values (2026-12-24). `rows_by_part` is {part name: [(cell, row)]}. Information only: nothing is voided for it."""
+    lines = []
+    for part, rows in rows_by_part.items():
+        read = [(c, r) for c, r in rows if r.get("cpu_cores_used_mean") is not None and r.get("cell_cores")]
+        over = [(c, r) for c, r in read if r["cpu_cores_used_mean"] > r["cell_cores"]]
+        lines.append(
+            f"cpu use, {part}: {len(over)} of {len(read)} rows with a reading used more than the share ({len(rows) - len(read)} rows have none)"
+            + ("" if not over else ":")
+        )
+        lines += [f"  {c}: {r['cpu_cores_used_mean']:.2f} cores, share {r['cell_cores']}" for c, r in over]
+    return lines
+
+
+def rows_by_part(lanes, pass_id):
+    """{part name: [(lane|cell, row)]} of the data rows of the pass."""
+    out = {"one-client rows": [], "8-client rows": []}
+    for ln in lanes:
+        ln.setup()
+        for r in ln.resume_rows(pass_id):
+            cid = f"{r['backend']}/{r['dataset']}" if isinstance(ln, VectorLane) else core.row_key(r)
+            part = "8-client rows" if core.is_client_cell(cid) else "one-client rows"
+            out[part].append((key(ln.name, cid), r))
+    return out
 
 
 def write_queue(work, queue, cfg, solo_only, lanes, part=None):
@@ -774,6 +815,7 @@ def calibrate_together(lanes, cfg, log=print, exclude=None, part=None):
         for ln in lanes
     }  # a part's cells run on that part's workers, the ones they are timed on
     by_name = {ln.name: ln for ln in lanes}
+    refuse_mixed_parts([key(n, c) for n, p in plans.items() for c in p], cfg, part)
     if not any(plans.values()):
         log("calibration: every cell has a peak, nothing to calibrate")
         return {ln.name: ln.read_peaks() for ln in lanes}
@@ -981,7 +1023,7 @@ def main(argv=None):
     ap.add_argument(
         "--part",
         choices=PARTS,
-        help="calibrate, plan, balance and parallel: only the one-client cells, or only the 8-client cells (on bigger workers, worker_sets.py); default: every cell, on one-client workers",
+        help="calibrate, plan, balance and parallel: only the one-client cells, or only the 8-client cells (on bigger workers, worker_sets.py); default: every cell, on one-client workers, which refuses 8-client cells",
     )
     a = ap.parse_args(argv)
     if a.cmd == "deps":  # before any lane is loaded: loading needs the packages
@@ -1014,6 +1056,7 @@ def main(argv=None):
                 if ln.analyze is None:
                     raise sq.QueueError(f"lane {ln.name}: give its arguments starting with `parallel`")
                 ln.analyze()
+            print("\n".join(over_share_report(rows_by_part(lanes, pid))))
             return 0
         cores = worker_sets.EIGHT_CLIENT_CORES if a.part == "clients" else worker_sets.ONE_CLIENT_CORES
         cfg = worker_sets.queue_config(a.budget_gb, a.margin_mb, cores)

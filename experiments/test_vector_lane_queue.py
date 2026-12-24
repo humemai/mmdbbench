@@ -18,7 +18,7 @@ import shared_queue as sq
 
 
 def cfg(n=2):
-    return sq.QueueConfig([f"{2 * i}-{2 * i + 1}" for i in range(n)], 10_000, 100)
+    return sq.QueueConfig(n, 2, f"0-{2 * n - 1}", 10_000, 100)
 
 
 def jobs_of(cells, per=1):
@@ -72,7 +72,7 @@ def test_every_run_is_logged_with_its_worker_overlaps_and_busy_share(tmp_path):
         return [sys.executable, "-c", f"import time; time.sleep({secs})"]
 
     out, recs = run(tmp_path, q, argv_for)
-    assert len(recs) >= 4 and {r["worker"] for r in recs} == {0, 1} and {r["cpus"] for r in recs} == {"0-1", "2-3"}
+    assert len(recs) >= 4 and {r["worker"] for r in recs} == {0, 1} and {r["cpus"] for r in recs} == {"0-3"}
     assert {
         "job",
         "cell",
@@ -115,7 +115,7 @@ def test_each_cell_gets_its_worker_environment_and_cpus(tmp_path):
     q = jobs_of(["x/d1", "y/d2"])
     run(tmp_path, q, lambda job: [sys.executable, "-c", code])
     lines = sorted(set(out_file.read_text().split("\n")) - {""})
-    assert {"q0 0 0-1 data", "q1 1 2-3 data"} <= set(
+    assert {"q0 0 0-3 data", "q1 1 0-3 data"} <= set(
         lines
     )  # a run that lost its neighbour is topped up, so there can be more lines
 

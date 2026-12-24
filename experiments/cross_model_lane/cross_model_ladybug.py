@@ -14,7 +14,7 @@ Writes: `BEGIN TRANSACTION ... COMMIT` on the connection, `ROLLBACK` on a failur
 outside and only the update inside (`glue`). CM04 is two statements (the seeds, then the reach that excludes them): `glue`.
 
 Durability (design 3.0 and 6.6): LadybugDB syncs at every commit and has no setting that loosens it, so it is flagged `stricter than the class` and its one cell runs at its only setting;
-the row reads back the engine's checkpoint settings and the thread count (`CALL current_setting(...)`). Threads are the cell's cpus and the buffer pool 80 percent of the cell's memory
+the row reads back the engine's checkpoint settings and the thread count (`CALL current_setting(...)`). Threads are the cell's cores and the buffer pool 80 percent of the cell's memory
 (the graph lanes' rule), read back.
 """
 
@@ -34,7 +34,7 @@ import cross_model_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 from cross_model_effort import EffortMixin, ef_ladder  # noqa: E402
 from cross_model_engines import READ_KIND, TXN_KIND, CmBase, InjectedFailure  # noqa: E402
-from graph_engine_embedded import tl_cpus  # noqa: E402
+import hostjob  # noqa: E402
 
 EF = 40
 BATCH = 5000
@@ -116,7 +116,7 @@ class CmLadybug(EffortMixin, tl.Engine):
 
         self.lb = ladybug
         self.db = ladybug.Database(
-            path, max_num_threads=len(tl_cpus(self.cpus)), buffer_pool_size=int(self.mem_gb * (1 << 30) * 0.8)
+            path, max_num_threads=hostjob.cores_of(self.cpus), buffer_pool_size=int(self.mem_gb * (1 << 30) * 0.8)
         )
         self.cx = ladybug.Connection(self.db)
         if not probe:

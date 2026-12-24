@@ -1,12 +1,12 @@
-"""The shared queue of the parallel pass (humemai/mmdbbench#378): one list of runs, N equal pinned workers, one memory budget.
+"""The shared queue of the parallel pass (humemai/mmdbbench#378): one list of runs, N equal workers, one memory budget.
 
 Replaces the two fixed slots and the pairing of neighbours. Every lane driver calls this module and keeps no pairing of its own. Stdlib only, no host
 access: the driver passes in the function that starts a run, so the whole of it runs under test with fake runs that only sleep.
 
 The rules (issue #378, design decided with the owner on 2026-12-06):
 
-* Workers: equal pinned cpusets (the same number of cpus each, no cpu twice). The number and the cpus are a config value with NO default
-  (`QueueConfig.from_args` raises `QueueError` without them); they are set after the placement study (humem-ops#771).
+* Workers: slots, not cpus. Every run is placed on the same cpus (all usable cores of one kind) and gets the same share of them as a CPU quota; no run
+  has cores of its own (2026-12-24). The number of slots, the share, and the placement follow from the job's cores (`worker_sets.py`).
 * Memory: one budget for the host. A run starts only when its need (the measured solo peak of its cell plus a margin) fits the free part of the
   budget given what runs now. If the next run in the queue does not fit, the first later run that does is taken. Each run also gets a cgroup limit
   of its need (`cgroup_prefix`), so one under-declared cell cannot take its neighbours' memory (that run is invalid and is repeated).
@@ -136,36 +136,36 @@ def format_cpus(cpus):
 
 
 class QueueConfig:
-    """workers: list of cpuset strings (equal size, disjoint); budget_mb: the memory budget of the host; margin_mb: added to a cell's solo peak."""
+    """slots: how many runs go at once (a worker is a slot, not a set of cpus); share: the cpus of the quota of each run; placement: the cpu list every run
+    is placed on, the same for all of them; budget_mb: the memory budget of the host; margin_mb: added to a cell's solo peak."""
 
-    def __init__(self, workers, budget_mb, margin_mb):
-        if not workers:
+    def __init__(self, slots, share, placement, budget_mb, margin_mb):
+        if not slots or slots < 1:
             raise QueueError("the queue driver needs the workers (worker_sets.py)")
-        sets = [parse_cpus(w) for w in workers]
-        if any(not s for s in sets):
+        cpus = parse_cpus(placement)
+        if not cpus or not share or share < 1:
             raise QueueError("a worker has no cpus")
-        if len({len(s) for s in sets}) != 1:
-            raise QueueError(f"workers must have equal cpusets, got sizes {[len(s) for s in sets]}")
-        flat = [c for s in sets for c in s]
-        if len(flat) != len(set(flat)):
-            raise QueueError("a cpu is in two workers")
+        if slots * share > len(cpus):
+            raise QueueError(
+                f"{slots} workers of {share} cpus each need {slots * share} cpus, the placement {placement} has {len(cpus)}"
+            )
         if budget_mb is None or budget_mb <= 0:
             raise QueueError("the queue driver needs a memory budget (MiB) greater than 0; there is no default")
         if margin_mb is None or margin_mb < 0:
             raise QueueError("the queue driver needs a memory margin (MiB), 0 or more; there is no default")
-        self.workers = [format_cpus(s) for s in sets]
-        self.threads = len(sets[0])
+        self.slots, self.share, self.placement = int(slots), int(share), format_cpus(cpus)
         self.budget_mb = int(budget_mb)
         self.margin_mb = int(margin_mb)
 
     @property
     def n(self):
-        return len(self.workers)
+        return self.slots
 
     def as_dict(self):
         return {
-            "workers": self.workers,
-            "threads": self.threads,
+            "slots": self.slots,
+            "share": self.share,
+            "placement": self.placement,
             "budget_mb": self.budget_mb,
             "margin_mb": self.margin_mb,
         }
@@ -207,11 +207,15 @@ def install_stop_handler():
         return None
 
 
-def cgroup_prefix(limit_mb, name, cpus=None):
-    """The command prefix that puts a run in its own cgroup scope with a hard memory limit (user scope, no swap) and, given the cell's `cpus`, a CPU
-    quota of that many cores (`CPUQuota`): the pin places the cell, the quota is the signal engines read to size their pools (DuckDB, the JVM and Go
-    runtimes read the cgroup quota; `taskset` alone is invisible to some, FAIRNESS F6, mmdbbench#754)."""
-    quota = ["-p", f"CPUQuota={hostjob.cores_of(cpus) * 100}%"] if cpus else []
+def cgroup_prefix(limit_mb, name, cores=None):
+    """The command prefix that puts a run in its own cgroup scope with a hard memory limit (user scope, no swap) and, given the cell's `cores`, a CPU
+    quota of that many cpus (`CPUQuota`) over a period of 10 ms (`CPUQuotaPeriodSec`): the quota is the signal engines read to size their pools (DuckDB,
+    the JVM and Go runtimes read the cgroup quota; an affinity mask alone is invisible to some, FAIRNESS F6, mmdbbench#754)."""
+    quota = (
+        ["-p", f"CPUQuota={cores * 100}%", "-p", f"CPUQuotaPeriodSec={hostjob.CPU_PERIOD_US // 1000}ms"]
+        if cores
+        else []
+    )
     if STOP["requested"]:
         raise SystemExit(128 + signal.SIGTERM)  # the driver was told to stop: no new cell starts
     return [
@@ -578,7 +582,7 @@ def run_queue(
     settled=None,
     have_bad=None,
 ):
-    """Run the queue. `settled` {cell: outcome}: the cells a finished run already settled (a restart): none of their jobs starts (#878). `have_bad` {cell: [reasons]}: the runs of a restart that were invalid for the cell's own reason; they count toward `MAX_OWN_INVALID`, so a restart does not give a broken cell three more runs (#878). `full_mb` {cell: MiB} (default: `queue["full_mb"]`) is the full cap of a cell: a run that `finish` ends with a reason starting `MEMORY_END_PREFIX` raises that cell's entry in `peaks_mb` (the caller's dict, changed in place, so the hooks that read it see it too) to this figure, and the queue starts the cell's later runs with it. The rule of the queue (`needed_spread`, `spread_limit`): when a cell's first `needed` valid runs are in and their figures (`rec["figure"]`, set by `finish` for a valid run, greater than 0; `have_figures` {cell: [figures in run order]} for the runs of a restart) spread by more than the limit, the cell needs `needed_spread` valid runs; the added runs are top-up runs. A queue without the keys needs `needed` for every cell. `weights` {cell: n} (default 1): a cell with n memory-limited consumers is charged n times its need against the budget (`charge_mb`). `start(job, cpus, need_mb) -> proc` starts a run pinned to `cpus` (proc has `.poll()`, None while running, and `.kill()`);
+    """Run the queue. `settled` {cell: outcome}: the cells a finished run already settled (a restart): none of their jobs starts (#878). `have_bad` {cell: [reasons]}: the runs of a restart that were invalid for the cell's own reason; they count toward `MAX_OWN_INVALID`, so a restart does not give a broken cell three more runs (#878). `full_mb` {cell: MiB} (default: `queue["full_mb"]`) is the full cap of a cell: a run that `finish` ends with a reason starting `MEMORY_END_PREFIX` raises that cell's entry in `peaks_mb` (the caller's dict, changed in place, so the hooks that read it see it too) to this figure, and the queue starts the cell's later runs with it. The rule of the queue (`needed_spread`, `spread_limit`): when a cell's first `needed` valid runs are in and their figures (`rec["figure"]`, set by `finish` for a valid run, greater than 0; `have_figures` {cell: [figures in run order]} for the runs of a restart) spread by more than the limit, the cell needs `needed_spread` valid runs; the added runs are top-up runs. A queue without the keys needs `needed` for every cell. `weights` {cell: n} (default 1): a cell with n memory-limited consumers is charged n times its need against the budget (`charge_mb`). `start(job, cpus, need_mb) -> proc` starts a run placed on `cpus`, the shared placement (`job["worker"]` is its slot; proc has `.poll()`, None while running, and `.kill()`);
     `finish(job, proc, rec) -> reason or None` reads the run's row after it ended, where rec holds t0, t1, worker, cpus, need_mb, overlaps,
     busy_fraction and `window(a, b)`, which gives (overlaps, busy_fraction) within a window such as the timed section of the run. `finish` returns the
     final reason (None = valid); how busy the workers were is recorded, never a reason. `throttle_read() -> ms or None` (e.g. `sysfs_throttle_ms`) is the
@@ -742,7 +746,7 @@ def run_queue(
                 "rep": pick["rep"],
                 "block": pick["block"],
                 "worker": w,
-                "cpus": cfg.workers[w],
+                "cpus": cfg.placement,
                 "need_mb": need,
                 "charge_mb": charge_mb(cfg, peaks_mb[pick["cell"]], weights.get(pick["cell"], 1)),
                 "t0": clock(),
@@ -750,7 +754,7 @@ def run_queue(
                 "extra": valid[pick["cell"]] >= needed[pick["cell"]],
             }
             rec["throttle_at_start"] = throttle_read() if throttle_read else None
-            proc = start(pick, cfg.workers[w], need)
+            proc = start(dict(pick, worker=w), cfg.placement, need)  # `worker` is the slot: the run's identity
             running[w] = (pick, proc, rec)
             running_cells.add(pick["cell"])
             records.append(rec)
@@ -862,13 +866,15 @@ def run_queue(
     }
 
 
-def popen_start(argv_for, cwd=None, env=None, cgroup=False):
-    """A `start` for `run_queue` that runs `argv_for(job, cpus, need_mb)` under taskset (and a cgroup scope when `cgroup`) as a child process."""
+def popen_start(argv_for, share, cwd=None, env=None, cgroup=False):
+    """A `start` for `run_queue` that runs `argv_for(job, cpus, need_mb)` under taskset on the shared placement `cpus`, with `share` cpus of quota (the
+    child reads it from `MMDB_CELL_CORES`; a cgroup scope when `cgroup`), as a child process."""
 
     def start(job, cpus, need):
         argv = ["taskset", "-c", cpus] + argv_for(job, cpus, need)
         if cgroup:
-            argv = cgroup_prefix(need, "mmdbq-" + job["job"], cpus) + argv
-        return subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True)
+            argv = cgroup_prefix(need, "mmdbq-" + job["job"], share) + argv
+        child = dict(os.environ if env is None else env, **{hostjob.CELL_CORES_ENV: str(share)})
+        return subprocess.Popen(argv, cwd=cwd, env=child, start_new_session=True)
 
     return start

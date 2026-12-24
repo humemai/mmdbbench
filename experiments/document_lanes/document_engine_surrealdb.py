@@ -66,6 +66,7 @@ import document_data as data  # noqa: E402
 import document_engines as de  # noqa: E402
 import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
+import hostjob  # noqa: E402
 import surreal_common  # noqa: E402
 
 # surrealdb/surrealdb v4.1.4 by digest (the tag can move, the digest cannot): the pin of every served SurrealDB arm of the repository (`runner.BACKENDS`, COMPARATORS.md).
@@ -143,10 +144,7 @@ class DocSurreal(de.DocBase, tl.Engine):
             tl.LABEL,
             "--label",
             tl.RUN_LABEL,
-            "--cpuset-cpus",
-            self.cpus,
-            "--cpus",
-            str(tl.cores_of(self.cpus)),
+            *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             "-v",
             f"{volume}:/store",

@@ -205,12 +205,61 @@ def test_a_mixed_pass_splits_into_the_one_client_cells_and_the_8_client_cells():
             it = dict(needed=3, wall=1.0, cls="x", peak=100, aa=False)
             return {one: it, many: it, other: it, others: it}, {}
 
-    cfg = sq.QueueConfig(["0-5", "6-11"], 8 * 1024, 0)
-    cells = {part: set(mp.merge([FakeLane()], cfg, part=part)[0]["needed"]) for part in (None, "one", "clients")}
+    cfg = sq.QueueConfig(2, 6, "0-11", 8 * 1024, 0)
+    cells = {part: set(mp.merge([FakeLane()], cfg, part=part)[0]["needed"]) for part in ("one", "clients")}
     assert cells["one"] == {"table|" + one, "table|" + other} and cells["clients"] == {
         "table|" + many,
         "table|" + others,
     }
-    assert cells[None] == cells["one"] | cells["clients"]
+    with pytest.raises(sq.QueueError, match="--part clients"):  # not beside each other (2026-12-24)
+        mp.merge([FakeLane()], cfg)
     assert mp.queue_path("w", "one") == mp.queue_path("w") != mp.queue_path("w", "clients")
     assert mp.result_path("w", "p", "one") == mp.result_path("w", "p") != mp.result_path("w", "p", "clients")
+
+
+def test_a_client_error_read_after_its_worker_ended_still_releases_the_others():
+    """`collect` reads once more when a worker is gone: an error found there is announced like any other, or the clients that wait for it hang."""
+    import queue
+
+    class Gone:
+        exitcode = 0
+        start = join = lambda self: None
+        is_alive = lambda self: False  # noqa: E731
+
+    class Late:
+        reads = 0
+
+        def get(self, timeout):
+            self.reads += 1
+            if self.reads == 1:
+                raise queue.Empty
+            return 0, {"error": "boom"}
+
+    notes = []
+    results = cr.collect([Gone()], Late(), on_note=lambda kind, payload: notes.append((kind, payload)))
+    assert results == {0: {"error": "boom"}} and notes == [("error", 0)]
+
+
+def _sleep_at(gate):
+    gate.acquire()
+
+
+def test_a_client_killed_while_it_waits_does_not_block_the_parent():
+    """The kernel can kill a client at a gate (memory limit): the parent must still open the gate for the others and go on."""
+    import multiprocessing
+    import threading
+    import time
+
+    ctx = multiprocessing.get_context("spawn")
+    go, release = ctx.Semaphore(0), ctx.Semaphore(0)
+    clients = [ctx.Process(target=_sleep_at, args=(go,), daemon=True) for _ in range(2)]
+    for c in clients:
+        c.start()
+    time.sleep(2)
+    clients[0].kill()
+    clients[0].join()
+    opener = threading.Thread(target=cr._Window(2, "processes", go, release).fail, daemon=True)
+    opener.start()
+    opener.join(10)
+    clients[1].join(10)
+    assert not opener.is_alive() and clients[1].exitcode == 0

@@ -1479,6 +1479,7 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
     }
     EF = 200
     PREFIX_LEN = 3
+    DIGEST_PAGE = 20000  # documents of one read-back statement of `digest`
     EDGE_DDL = "DEFINE ANALYZER edge TOKENIZERS blank, punct FILTERS lowercase, edgengram(3, 3)"
     EDGE_INDEX_DDL = "DEFINE INDEX fe ON docs FIELDS contents_edge FULLTEXT ANALYZER edge BM25(1.2, 0.75) CONCURRENTLY"
     FORMS = {"T04": ["q_phrase", "q_phrase_and_order"], "T07": ["q_prefix", "q_prefix_edgengram"]}
@@ -1627,24 +1628,27 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         return int(r[0]["n"]) if r else 0
 
     def digest(self):
+        return data.table_digest(self._digest_rows())
+
+    def _digest_rows(self):
+        """(id, share, flat text) of every document, a page at a time by record range: `$r` is bound to `docs:<last id>>..`, so a page is read from its first key on.
+        `ORDER BY docid ... START n` sorted or skipped everything before the page, on every page. The rows come in key order, so no `ORDER BY`: the last one bounds the next page."""
+        from surrealdb import BoundExcluded, Range, RecordID
+
         cols = "contents" if self.config == "aligned" else "title, text"
-        rows, page, start = [], 20000, 0
+        keys = Range(None, None)
         while True:
-            got = self._q(f"SELECT docid, share, {cols} FROM docs ORDER BY docid LIMIT {page} START {start}")
-            rows += [
-                (
-                    r["docid"],
-                    r["share"],
-                    r["contents"]
-                    if self.config == "aligned"
-                    else data.flat_text(r.get("title", ""), r.get("text", "")),
+            got = self._q(
+                f"SELECT id, docid, share, {cols} FROM $r LIMIT {self.DIGEST_PAGE}", {"r": RecordID("docs", keys)}
+            )
+            for r in got:
+                flat = (
+                    r["contents"] if self.config == "aligned" else data.flat_text(r.get("title", ""), r.get("text", ""))
                 )
-                for r in got
-            ]
-            if len(got) < page:
-                break
-            start += page
-        return data.table_digest(rows)
+                yield r["docid"], r["share"], flat
+            if len(got) < self.DIGEST_PAGE:
+                return
+            keys = Range(BoundExcluded(got[-1]["id"].id), None)
 
     # queries ----------------------------------------------------------
     def _where(self, b):

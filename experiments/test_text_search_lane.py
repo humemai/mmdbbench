@@ -1607,6 +1607,42 @@ def test_settle_is_a_noop_for_engines_without_a_refresh_interval():
     assert te.TextPostgres().settle() is None and te.TextSQLite().settle() is None
 
 
+@pytest.mark.parametrize("config", ["aligned", "vendor"])
+def test_surrealdb_digest_reads_each_page_from_its_first_key(config, tmp_path, monkeypatch):
+    """The read-back of the load check pages by record range (no page reads what is before it), on the real embedded core: every row once, whatever the ids."""
+    pytest.importorskip("surrealdb")
+    from surrealdb import Surreal
+
+    ids = ["1", "10", "2", "-1", "a", "A", "_x", "é", "a b", "a:b", "a..b", "a`b", "a'b", "a\\b", "a⟩b", "⟨", ">", "😀"]
+    docs = [(i, n, f"title {n}", f"text of {i}") for n, i in enumerate(ids)]
+    e = te.TextSurrealEmbedded(config=config)
+    e.cx = Surreal(f"surrealkv://{tmp_path / 'store'}")
+    e.cx.use("bench", "bench")
+    sent, run = [], e._q
+
+    def spy(sql, vars=None):
+        sent.append((sql, vars))
+        return run(sql, vars)
+
+    try:
+        run("DEFINE TABLE docs SCHEMALESS")
+        monkeypatch.setattr(e, "_q", spy)
+        assert e.digest() == data.table_digest([])  # an empty table
+        monkeypatch.setattr(e, "DIGEST_PAGE", 3, raising=False)  # 18 documents: an exact multiple of the page
+        rows = e.prepare_rows(docs, str(tmp_path))
+        if config == "aligned":  # `ingest_rows` makes the tokens; the digest reads `contents`, the published text
+            rows = [dict(r, tokens="") for r in rows]
+        run("INSERT INTO docs $docs RETURN NONE", {"docs": rows})
+        sent.clear()
+        assert e.digest() == data.table_digest((i, n, data.flat_text(t, x)) for i, n, t, x in docs)
+        for sql, vars_ in sent:
+            plan = str(run(f"{sql} EXPLAIN", vars_))
+            assert "RecordIdScan" in plan and "TableScan" not in plan and "Sort" not in plan, plan
+        assert len(sent) == len(ids) // 3 + 1
+    finally:
+        e.cx.close()
+
+
 def test_surrealdb_is_a_served_class_and_builds_its_match_predicates():
     assert (
         "surrealdb" in te.ENGINES

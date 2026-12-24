@@ -11,6 +11,7 @@ import row_provenance
 sq = core.sq
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import bounded_class as bc  # noqa: E402
 from vector_lane import verdict as vv  # noqa: E402  (one implementation of the mixed-load figure and the A/A verdict)
 
 
@@ -227,6 +228,9 @@ def verdicts(rows, classes=None, rule=None):
                 and not censor,  # 3 runs, 5 when the first 3 spread (#689); a cell settled by a run over its limit is not short (#878)
             }
         )
+        durability = bc.durability_of([*rs, *bad, *([statics[key]] if key in statics else [])])
+        if durability:
+            fig["durability"] = durability
         if key in statics and not rs:
             fig["error"] = statics[key].get("error")
         if flagged:

@@ -13,6 +13,7 @@ equal in durability: the class is comparable, not identical.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -262,6 +263,69 @@ def not_in_design(engine):
         "durability_design_row": None,
         "durability_note": f"{engine} has no row in section 6.6 of the design",
     }
+
+
+# the kits name one fact in two ways: those on this module and the table lanes say `durability_flag` and `loss_window_fits_1s`, key-value and lifecycle
+# say `class_flag` and `window_within_1s`
+FLAG_NAMES = ("durability_flag", "class_flag")
+WITHIN_NAMES = ("loss_window_fits_1s", "window_within_1s")
+DURABILITY_FIELDS = ("flag", "setting", "loss_window", "within_1s")
+FLAG_TEXT = {
+    "stricter": "stricter than the class"
+}  # the page's words (design 3.0); the other flags are shown as written
+
+
+# several lanes read back their whole `settings()`, with memory, threads and versions in it: a key is about durability when its name holds one of these.
+# `test_every_registered_class_setting_is_shown` holds the `CLASS_SETTINGS` of every engine to it
+DURABILITY_KEY = re.compile(
+    r"sync|wal|journal|flush|checkpoint|translog|append|write_concern|tx_log|commit\.mode|upsert_wait|member_settings",
+    re.I,
+)
+
+
+def _as_text(value, every=False):
+    """The durability keys of a read-back as text; below a durability key, `every` entry (ArangoDB in the graph lane: `waitForSync` per collection)."""
+    if not isinstance(value, dict):
+        return str(value)
+    parts = []
+    for k, v in value.items():
+        shown = every or DURABILITY_KEY.search(k)
+        if k.endswith(("_asked", "_legend")):  # the first is not read back, the second explains another key
+            continue
+        if isinstance(v, dict):
+            if inner := _as_text(v, every=shown):
+                parts.append(f"{k}=({inner})")
+        elif shown and v is not None and not str(v).startswith(("unreadable:", "not read:")):
+            parts.append(f"{k}={v}")
+    return ", ".join(parts)
+
+
+def durability_of(rows):
+    """What the rows of one cell say about its durability, for the verdict and from there the page: {flag, setting, loss_window, within_1s}. The
+    setting is the one READ BACK, never the one asked for. A fact that no row carries is left out, and the page says `not recorded`."""
+    out, empty = {}, False
+    for row in rows:
+        back = row.get("durability_readback")
+        if back is not None and not (isinstance(back, dict) and "error" in back):
+            if text := _as_text(back):
+                out.setdefault("setting", text)
+            else:
+                empty = True
+        if row.get("loss_window"):
+            out.setdefault("loss_window", str(row["loss_window"]).replace("`", ""))  # a table cell prints as written
+        for name in WITHIN_NAMES:
+            if row.get(name):
+                out.setdefault("within_1s", str(row[name]))
+        flags = [row[name] for name in FLAG_NAMES if row.get(name)]
+        if flags:
+            out["flag"] = FLAG_TEXT.get(flags[0], flags[0])
+        # key-value and text search leave the flag out of a row that has none, so a row with its loss window and no flag says `none`
+        elif "durability_flag" in row or "loss_window" in row:
+            out.setdefault("flag", "none")
+    # DuckDB, LadybugDB and Neo4j read back no durability key because they have none to set: that is recorded, not missing
+    if empty and out.get("flag") == FLAG_TEXT["stricter"]:
+        out.setdefault("setting", "no setting to read back")
+    return out
 
 
 BLOCK_BEGIN = "<!-- BEGIN GENERATED: durability rows (experiments/bounded_class.py, from design 6.6) -->"

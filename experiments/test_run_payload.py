@@ -10,6 +10,7 @@ import json
 import shutil
 from pathlib import Path
 
+import bounded_class as bc
 import page_build
 import page_model_check
 import pytest
@@ -34,6 +35,19 @@ SAMPLE_IDS = [f"q{i}" for i in range(200)]
 SAMPLE_SHA = text_search_data.sample_sha256(SAMPLE_IDS)
 
 
+def write_fields(lane, engine, klass):
+    """The durability fields of a write row, made by the functions the lanes call: key-value and lifecycle name them their own way."""
+    back = {"journal_mode": f"{engine} as asked"}
+    if lane == "key_value":
+        return rp.key_value_cells.kd.row_fields(engine, klass, back)
+    if lane == "lifecycle":
+        fields = {"durability_readback": back, **rp.lifecycle_cells.durability_fields(engine, klass)}
+        return {**fields, "class_flag": "stricter" if engine == "duckdb" else None}
+    if engine == "duckdb":
+        return {**bc.row_fields("duckdb", klass, back), "durability_flag": "stricter"}
+    return {**bc.row_fields("sqlite", klass, back), "durability_flag": None}
+
+
 def kit_verdict(lane, special=None):
     """The real verdict of every registered cell of a kit, three runs each. `special`: {cell id: outcome, or None for no row at all}."""
     special = special or {}
@@ -49,6 +63,10 @@ def kit_verdict(lane, special=None):
         scores = {}
         if c["workload"].split(".")[0] in ("T02", "T08") and "clients" not in c["workload"]:
             scores = {"ndcg_cut_10": 0.25, "recall_100": 0.5, "judged_queries": 200, "scored_sample_sha256": SAMPLE_SHA}
+        if c["durability_class"] == "strict":
+            metrics = {k: 3 * v for k, v in metrics.items()}
+        if c["durability_class"] != "-":
+            scores.update(write_fields(lane, c["backend"], c["durability_class"]))
         for _ in range(3):
             t += 1.0
             keys = {k: c[k] for k in ("backend", "lane", "scale", "durability_class")}
@@ -96,6 +114,10 @@ def vector_files(folder, outcomes=None):
                 cpu_window_s=3.0,
                 disk_bytes=5 * 1048576,
                 outcome=outcomes.get(cid, row.get("outcome")),
+                durability_readback={"wal": arm},
+                loss_window="a window",
+                loss_window_fits_1s="no",
+                durability_flag="stricter" if arm == "qdrant" else None,
             )
             rows.append(row)
             recs.append(vq._rec(execid, f"q{i}", cid, start=float(n)))
@@ -133,6 +155,10 @@ def run_json():
     }
 
 
+def is_durability(table_id):
+    return table_id.endswith("-durability") or "-strict-cost" in table_id
+
+
 def cells_of(payload, table_id):
     table = next(t for t in payload["tables"] if t["id"] == table_id)
     return table, {e["backend"]: e["metrics"] for e in table["entries"]}
@@ -162,6 +188,7 @@ def test_figures_are_copied_from_the_verdict(built):
     assert table["title"] == "Key-value: workload A, 8 clients"
     assert table["columns"] == [
         "stored as",
+        "durability flag",
         *("median ms", "min median ms", "max median ms"),
         *("operations/s", "min operations/s", "max operations/s"),
         "runs",
@@ -191,6 +218,146 @@ def test_a_verdict_carries_median_range_spread_and_resources():
     assert rp.runs_stat(cell) == {"text": "5, spread over the limit"}
 
 
+def test_a_verdict_carries_what_its_rows_say_about_durability():
+    """The two namings of the flag and of "within 1 s", the setting READ BACK (never the one asked), and nothing for a fact that no row has."""
+    kit = {**bc.row_fields("duckdb", "bounded", {"wal": "on", "class_flag": "stricter"}), "durability_flag": "stricter"}
+    assert bc.durability_of([{}, kit]) == {
+        "setting": "wal=on",
+        "loss_window": "none: syncs at every commit",
+        "within_1s": "not applicable",
+        "flag": "stricter than the class",
+    }
+    other = {"class_flag": "class unreachable", "window_within_1s": "not verified", "durability_setting": "asked"}
+    assert bc.durability_of([other]) == {"within_1s": "not verified", "flag": "class unreachable"}
+    assert (
+        bc.durability_of([rp.key_value_cells.kd.row_fields("sqlite", "bounded", {"error": "closed"})])["flag"] == "none"
+    )
+    assert "setting" not in bc.durability_of([rp.key_value_cells.kd.row_fields("sqlite", "bounded", None)])
+    assert bc.durability_of([{"backend": "x"}]) == {}
+    # DuckDB pins no key, so its read-back is empty; a value that was only asked for is not shown
+    duck = {**bc.row_fields("duckdb", "bounded", {}), "durability_flag": "stricter"}
+    assert bc.durability_of([duck])["setting"] == "no setting to read back"
+    assert bc.durability_of([{"durability_readback": {"appendfsync": "always", "appendfsync_asked": "no"}}])[
+        "setting"
+    ] == ("appendfsync=always")
+    # memory, threads and build identity are on the same read-back and are not the setting
+    back = {"txWalFlush": 0, "heap": "4g", "arcadedb_form": "server", "store": {"sync": "1s", "threads": 2}}
+    assert bc.durability_of([{"durability_readback": back}])["setting"] == "txWalFlush=0, store=(sync=1s)"
+    neo4j = {"durability_readback": {"heap": "4g", "pagecache": "2g"}, "durability_flag": "stricter"}
+    assert bc.durability_of([neo4j])["setting"] == "no setting to read back"
+    postgres = {
+        "synchronous_commit": "off",
+        "shared_buffers": "2GB",
+        "effective_cache_size": "6GB",
+    }  # the lifecycle lane
+    assert bc.durability_of([{"durability_readback": postgres}])["setting"] == "synchronous_commit=off"
+    surreal = {"sync": "1s", "core": "4.0.0", "read_back_from": "the `sync` option of the store path"}  # the graph lane
+    assert bc.durability_of([{"durability_readback": surreal}])["setting"] == "sync=1s"
+    stack = {"sqlite_synchronous": "NORMAL", "members": "x", "member_settings": {"vectors": "no setting changed"}}
+    assert bc.durability_of([{"durability_readback": stack}])["setting"] == (
+        "sqlite_synchronous=NORMAL, member_settings=(vectors=no setting changed)"
+    )
+    # a key that could not be read is left out, so the read-back of a later run is used
+    unread = {"durability_readback": {"rocksdb.sync-interval": "unreadable: ServerError", "waitForSync": None}}
+    good = {"durability_readback": {"rocksdb.sync-interval": 100}}
+    assert bc.durability_of([unread]) == {}
+    assert bc.durability_of([unread, good])["setting"] == "rocksdb.sync-interval=100"
+    assert "`" not in bc.durability_of([bc.row_fields("sqlite", "bounded", None)])["loss_window"]
+    arango = {"waitForSync": {"person": False, "knows": False}, "OMP_NUM_THREADS": "2"}  # the graph lane
+    assert bc.durability_of([{"durability_readback": arango}])["setting"] == "waitForSync=(person=False, knows=False)"
+    rows = [tl._row("q01", "parallel", 1.0, t1=1.0, **kit)]
+    cell = next(iter(analyze.verdicts(rows, None, {"needed_spread": 5})["cells"].values()))
+    assert cell["durability"]["flag"] == "stricter than the class"
+
+
+def test_every_registered_class_setting_is_shown():
+    """A setting that a durability class pins is a durability setting, so the page shows it when it is read back."""
+    keys = set()
+    for path in Path(bc.__file__).parent.glob("*_lane*/**/*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "CLASS_SETTINGS" for t in node.targets):
+                for cls in node.value.values if isinstance(node.value, ast.Dict) else ():
+                    keys |= {k.value for k in getattr(cls, "keys", ()) if isinstance(k, ast.Constant)}
+    assert {"synchronous", "txWalFlush", "waitForSync"} <= keys
+    assert [k for k in sorted(keys) if not bc.DURABILITY_KEY.search(k)] == []
+
+
+def test_every_write_lane_has_the_settings_and_the_cost_of_strict(built):
+    """Design 3.0, "What the page shows about durability": both tables beside the write cells, never ranked, and `strict` in no other table."""
+    _, payload = built
+    write = {
+        rp.slug_of(lane, c)
+        for lane in rp.KITS
+        for c in rp.registered_cells(lane).values()
+        if c["durability_class"] != "-"
+    }
+    ids = {t["id"] for t in payload["tables"]}
+    assert {i.removesuffix("-durability") for i in ids if i.endswith("-durability")} == write
+    assert {i.split("-strict-cost")[0] for i in ids if "-strict-cost" in i} == write
+    for table in payload["tables"]:
+        if is_durability(table["id"]):
+            assert not any("best" in s for e in table["entries"] for s in e["metrics"].values()), table["id"]
+            slug = table["id"].split("-durability")[0].split("-strict-cost")[0]
+            blocks = payload["lane_blocks"][slug]
+            assert {"type": "benchmarkTable", "tableId": table["id"], "showDigests": False} in blocks
+        else:
+            assert not any("strict" in e["backend"] or "@strict" in e["workload"] for e in table["entries"])
+    table, rows = cells_of(payload, "table-oltp-durability")
+    assert table["columns"] == ["setting as read back", "loss window", "window within 1 s", "durability flag"]
+    assert rows["SQLite"]["setting as read back"] == {"text": "journal_mode=sqlite as asked"}
+    assert rows["SQLite"]["durability flag"] == {"text": "none"}
+    assert rows["DuckDB"]["durability flag"] == {"text": "stricter than the class"}
+    table, rows = cells_of(payload, "table-oltp-strict-cost")
+    columns = ["median ms at bounded", "median ms at strict", "ratio strict / bounded"]
+    assert table["columns"] == [*columns, "runs at bounded", "runs at strict"]
+    assert [rows["SQLite"][c]["median"] for c in columns] == [5.0, 15.0, 3.0]
+    assert rows["SQLite"]["runs at strict"] == {"text": "3"}
+    assert {e["version_name"] for e in table["entries"] if e["backend"] == "SQLite"} == {"SQLite: 1.2.3"}
+    assert rows["DuckDB"]["median ms at bounded"]["median"] == 5.0
+    assert rows["DuckDB"]["median ms at strict"] == {"text": "stricter than the class"}
+
+
+def test_every_write_row_carries_the_mark_of_its_engine(built):
+    _, payload = built
+    _, rows = cells_of(payload, "table-oltp-read_modify_write")
+    assert rows["DuckDB"]["durability flag"] == {"text": "stricter than the class"}
+    assert rows["SQLite"]["durability flag"] == {"text": "none"}
+    _, rows = cells_of(payload, "table-oltp-overview-embedded")
+    assert rows["durability flag"]["DuckDB"] == {"text": "stricter than the class"}
+    _, rows = cells_of(payload, "key-value-arcadedb")
+    assert {m["durability flag"]["text"] for r, m in rows.items() if "workload C" in r} == {"read or bulk load"}
+    assert "durability flag" not in cells_of(payload, "key-value-c-1clients")[0]["columns"]
+    assert "durability flag" not in cells_of(payload, "table-olap-q02")[0]["columns"]
+
+
+def test_a_verdict_without_the_durability_facts_says_not_recorded(built):
+    """A verdict of rows that lack the fields: the build does not stop and guesses nothing."""
+    verdict = json.loads((built[0] / rp.KITS["graph"][0] / "work/verdicts.json").read_text())
+    for cell in verdict["cells"].values():
+        cell.pop("durability", None)
+    tables, missing = rp.kit_tables("graph", verdict, "s")
+    assert not missing
+    table = next(t for t in tables["graph-oltp"][0] if t["id"] == "graph-oltp-durability")
+    assert {s["text"] for e in table["entries"] for s in e["metrics"].values()} == {"not recorded"}
+
+
+def test_the_vector_lane_has_only_the_settings_table(built):
+    root, payload = built
+    assert not [t for t in payload["tables"] if t["id"] == "vector-durability"]  # no changing test, no write
+    verdict = json.loads((root / "vector/run/verdict.json").read_text())
+    verdict["changes"] = {"qdrant/sift1m": vector_verdict.changes_figure([vc._second()])}
+    (tables, blocks), _ = rp.vector_tables(verdict, {}, "v")
+    by_id = {t["id"]: {e["backend"]: e["metrics"] for e in t["entries"]} for t in tables}
+    assert by_id["vector-durability"]["Qdrant"]["setting as read back"] == {"text": "wal=qdrant"}
+    assert by_id["vector-durability"]["Qdrant"]["durability flag"] == {"text": "stricter than the class"}
+    assert by_id["vector-changes-sift1m"]["Qdrant"]["durability flag"] == {"text": "stricter than the class"}
+    assert not [i for i in by_id if "strict-cost" in i]
+    four = next(t for t in tables if t["id"] == "vector-arcadedb-changes")
+    assert "result" in four["columns"]  # no ArcadeDB version has a figure: the table still says `not run`
+    assert {e["metrics"]["result"]["text"] for e in four["entries"]} == {"not run"}
+    assert {"type": "benchmarkTable", "tableId": "vector-durability", "showDigests": False} in blocks
+
+
 def test_the_load_records_of_a_work_folder(tmp_path):
     for store in ("sqlite", "nq/sqlite.aligned"):
         (tmp_path / "store" / store).mkdir(parents=True)
@@ -205,7 +372,9 @@ def test_every_row_says_whether_the_database_used_a_built_in_type(built):
     """#788, "Rules": a column where a row is a database, a first row where a column is one."""
     _, payload = built
     for table in payload["tables"]:
-        if "-overview-" in table["id"]:
+        if is_durability(table["id"]):  # the columns of design 3.0 and no other
+            assert "stored as" not in table["columns"], table["id"]
+        elif "-overview-" in table["id"]:
             first = table["entries"][0]
             assert first["backend"] == "stored as", table["id"]
             assert all(first["metrics"][c]["text"] for c in table["columns"]), table["id"]
@@ -243,6 +412,11 @@ def test_every_metric_a_lane_records_has_a_label():
 def test_overview_size_and_cost_then_collapsed_tables(built):
     _, payload = built
     blocks = payload["lane_blocks"]["table-olap"]
+    assert [b.get("tableId") for b in payload["lane_blocks"]["key-value"][2:5]] == [
+        "key-value-size",
+        "key-value-durability",
+        "key-value-strict-cost",
+    ]
     assert [b.get("tableId") for b in blocks[:3]] == [
         "table-olap-overview-embedded",
         "table-olap-overview-server",
@@ -454,11 +628,11 @@ def test_an_engine_whose_load_passed_its_limit_shows_over_cap(tmp_path, outcome)
     words = {
         v.get("text")
         for t in payload["tables"]
-        if t["id"].startswith("document-")
+        if t["id"].startswith("document-") and not is_durability(t["id"])
         for e in t["entries"]
         if e["backend_key"] == "mongodb"
         for k, v in e["metrics"].items()
-        if k not in ("runs", "stored as")
+        if k not in ("runs", "stored as", "durability flag")
     }
     assert words == {outcome}
 

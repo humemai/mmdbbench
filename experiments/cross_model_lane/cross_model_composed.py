@@ -158,7 +158,9 @@ class Records:
 
         return {
             "sqlite_journal_mode": self.cx.execute("PRAGMA journal_mode").fetchone()[0],
-            "sqlite_synchronous": str(self.cx.execute("PRAGMA synchronous").fetchone()[0]),
+            "sqlite_synchronous": {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}[
+                self.cx.execute("PRAGMA synchronous").fetchone()[0]
+            ],
             "sqlite_version": sqlite3.sqlite_version,
         }
 
@@ -387,8 +389,8 @@ class CmComposed(ceff.EffortMixin, tl.Engine):
     FORMS = {}
     CANNOT = {}
     CLASS_SETTINGS = {
-        tl.CLASS_BOUNDED: {"sqlite_synchronous": "1", "sqlite_journal_mode": "wal"},
-        tl.CLASS_STRICT: {"sqlite_synchronous": "2", "sqlite_journal_mode": "wal"},
+        tl.CLASS_BOUNDED: {"sqlite_synchronous": "NORMAL", "sqlite_journal_mode": "wal"},
+        tl.CLASS_STRICT: {"sqlite_synchronous": "FULL", "sqlite_journal_mode": "wal"},
     }
     dim = 0
 

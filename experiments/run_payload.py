@@ -13,10 +13,12 @@ and for the vector lane `vector/run/rows.jsonl` with `vector/run/verdict.json` (
 (an override of "queries" is optional: page_lanes.py says them)
 This writes `payload.json` and `page.json` beside it.
 
-No figure is computed here: every number is copied from a verdict (bytes are printed as MiB). A figure is the median over the counted runs, with its minimum
-and maximum. Each lane shows an overview (operations by database, embedded and server apart), "Size and cost" (load time, peak memory, CPU seconds, disk), and,
-collapsed, the per-operation tables and the four ArcadeDB versions. The registered cells are the roster of `small_pass.ROSTER` through each lane's own
-`cell_list` (the vector lane: `schedule.small_cells`). A registered cell with no verdict entry, a cell that is not registered, and an unknown outcome or
+No figure is computed here: every number is copied from a verdict (bytes are printed as MiB), but for the ratio of `strict` to `bounded`. A figure is
+the median over the counted runs, with its minimum and maximum. Each lane shows an overview (operations by database, embedded and server apart), "Size
+and cost" (load time, peak memory, CPU seconds, disk), and, collapsed, the per-operation tables and the four ArcadeDB versions. A lane with write cells
+also has the durability tables of design 3.0 (durability as configured; what strict costs), which are never ranked; the `strict` check cells are in the
+second one only. The registered cells are the roster of `small_pass.ROSTER` through each lane's own `cell_list` (the vector lane:
+`schedule.small_cells`). A registered cell with no verdict entry, a cell that is not registered, and an unknown outcome or
 metric each stop the build. An engine whose load passed its limit or ran out of memory has no cells in a verdict, only a record in `loads_over_cap`: its cells show the record's outcome.
 """
 
@@ -43,6 +45,7 @@ for _d in (
 ):
     sys.path.insert(0, str(HERE / _d))
 
+import bounded_class as bc  # noqa: E402
 import client_runner  # noqa: E402
 import cross_model_cells  # noqa: E402
 import document_cells  # noqa: E402
@@ -277,7 +280,7 @@ def entry(label, name, deployment, cid, versions, group, stats, row_label=None, 
         "image": None,
         "version_name": f"{label}: {version}",
         "host": None,
-        # `best_cells` ranks the rows of one `scale` together: embedded and server databases are ranked apart, and the two durability classes too
+        # `best_cells` ranks the rows of one `scale` together: embedded and server databases are ranked apart
         "scale": group,
         "scale_label": size,
         "workload": cid,
@@ -318,7 +321,9 @@ def best_cells(cells, direction):
 def table_of(table_id, title, dataset, source, rows, column_order, conditions=(), runs=True):
     """A table of the payload from `rows` [(entry, word or None)]: a row with a word shows it in every figure column."""
     present = {c for e, _ in rows for c in e["metrics"]}
-    columns = [c for c in column_order if c in present] or ["result"]
+    columns = [c for c in column_order if c in present]
+    if not set(columns) - {FLAG_COLUMN}:  # no figure in the table: the words need a column
+        columns.append("result")
     for e, word in rows:
         for column in columns:
             e["metrics"].setdefault(column, {"text": word or "not recorded"})
@@ -388,6 +393,99 @@ def stored_as(lane, tables):
             first.update({"version_name": None, "is_arcadedb": False, "deployment": table["entries"][0]["deployment"]})
             table["entries"] = [first, *table["entries"]]
     return tables
+
+
+FLAG_COLUMN = "durability flag"  # the mark on the write rows of design 3.0: a column, because the database labels are keys elsewhere
+
+
+def engine_durability(cells):
+    """One record of an engine from the verdict cells of its writes: every value that a cell recorded, once."""
+    out = {}
+    for field in bc.DURABILITY_FIELDS:
+        seen = list(dict.fromkeys(c["durability"][field] for c in cells if field in c.get("durability", {})))
+        if field == "flag" and len(seen) > 1:
+            seen = [v for v in seen if v != "none"]
+        if seen:
+            out[field] = "; ".join(seen)
+    return out
+
+
+def flag_stat(record):
+    return {"text": record.get("flag", "not recorded")}
+
+
+def durability_table(slug, scale, source, order, records, versions):
+    """ "Durability as configured": one row per engine of `records` {engine name: record}. Words only, so nothing is ranked."""
+    columns = {
+        "setting as read back": "setting",
+        "loss window": "loss_window",
+        "window within 1 s": "within_1s",
+        FLAG_COLUMN: "flag",
+    }
+    rows = []
+    for name, label, deployment in order:
+        if name not in records:
+            continue
+        stats = {column: {"text": records[name].get(field, "not recorded")} for column, field in columns.items()}
+        rows.append((entry(label, name, deployment, "durability", versions, "durability", stats), None))
+    title = f"{_title(slug)}: durability as configured"
+    return table_of(f"{slug}-durability", title, scale, source, rows, list(columns), runs=False)
+
+
+def strict_cost_tables(lane, slug, registered, found, records, scale, source, versions):
+    """ "What strict costs": per engine the median of the check workload at `bounded`, at `strict`, and their ratio. An engine with no `strict` cell
+    has one median and says why where the other would be. Never ranked."""
+    cells = {
+        (c["backend"], c["workload"], c["durability_class"]): found[cid]
+        for cid, c in registered.items()
+        if slug_of(lane, c) == slug
+    }
+    out = []
+    for workload in dict.fromkeys(w for _, w, klass in cells if klass == "strict"):  # one per lane (design 3.0)
+        of_workload = [cell for (_, w, _), cell in cells.items() if w == workload]
+        metric = next((k for k in METRICS if any(isinstance(cell.get(k), dict) for cell in of_workload)), "median_ms")
+        # the check workload of the lifecycle lane is `kill`: its median is the time to recover, not to write
+        label = "recovery ms" if (lane, metric) == ("lifecycle", "median_ms") else METRICS[metric][0]
+        # the runs with their flags (short, spread over the limit): the `strict` cell is in no other table that could say them
+        columns = [f"{label} at bounded", f"{label} at strict", "ratio strict / bounded"]
+        columns += ["runs at bounded", "runs at strict"]
+
+        def stat(cell):
+            outcome = cell.get("outcome", "answered")
+            if outcome not in FIGURES:
+                return {"text": outcome}
+            return median_stat(cell[metric]) if metric in cell else {"text": "not recorded"}
+
+        rows = []
+        for name, engine, deployment in engines_of(lane):
+            if (name, workload, "bounded") not in cells:
+                continue
+            bounded = stat(cells[name, workload, "bounded"])
+            if (name, workload, "strict") in cells:
+                strict = stat(cells[name, workload, "strict"])
+                both = bounded.get("median") and "median" in strict
+                ratio = {"median": strict["median"] / bounded["median"]} if both else {"text": "no ratio"}
+                strict_runs = runs_stat(cells[name, workload, "strict"])
+            else:
+                flag = records.get(name, {}).get("flag", "none")
+                strict = {"text": "one cell only" if flag == "none" else flag}
+                ratio = strict_runs = {"text": "one cell only"}
+            runs = runs_stat(cells[name, workload, "bounded"])
+            stats = dict(zip(columns, (bounded, strict, ratio, runs, strict_runs)))
+            rows.append((entry(engine, name, deployment, workload, versions, "durability", stats), None))
+        title = f"{_title(slug)}: what strict costs, {workload_label(lane, workload)}"
+        out.append(table_of(f"{slug}-strict-cost", title, scale, source, rows, columns, runs=False))
+    return out
+
+
+def flag_row(tables, order, records):
+    """The mark of the write rows on an overview, where a database is a column: one more first row."""
+    names = {label: name for name, label, _ in order}
+    for table in tables:
+        stats = {c: flag_stat(records.get(names[c], {})) for c in table["columns"]}
+        first = entry(FLAG_COLUMN, "", "", FLAG_COLUMN, {}, "overview", stats)
+        first.update({"version_name": None, "is_arcadedb": False, "deployment": table["entries"][0]["deployment"]})
+        table["entries"] = [first, *table["entries"]]
 
 
 def table_block(table_id, digests=True):
@@ -594,54 +692,64 @@ def kit_tables(lane, verdict, source):
     order = engines_of(lane)
     columns = [name for key in METRICS for name in column_names(key)]
     columns += [name for key in RELEVANCE_COLUMNS for name in relevance_columns(key)]
+    # the flag is a property of the engine: one record per engine and lane, from all its writes, marks every write row
+    writes_of = {}
+    for cid, c in registered.items():
+        if c["durability_class"] == "bounded":
+            writes_of.setdefault(slug_of(lane, c), {}).setdefault(c["backend"], []).append(found[cid])
+    flags = {s: {n: engine_durability(of) for n, of in by.items()} for s, by in writes_of.items()}
     per_slug = {}
     for slug, workload in workload_order(lane, registered):
         cells = [(cid, c) for cid, c in registered.items() if c["workload"] == workload and slug_of(lane, c) == slug]
         lane_data = per_slug.setdefault(slug, {"details": [], "arcade": [], "rows_of": [], "workloads": []})
         lane_data["workloads"].append(workload)
-        main, by_class = [], {}
+        main, engines = [], {}
+        writes = any(c["durability_class"] != "-" for _, c in cells)
         for name, label, deployment in order:
             for cid, c in cells:
                 if c["backend"] != name:
                     continue
+                if c["durability_class"] == "strict":  # in "What strict costs" only, a table of its own (design 3.0)
+                    continue
                 cell = found[cid]
                 outcome = cell.get("outcome", "answered")
-                strict = c["durability_class"] == "strict"
-                shown = label + (", strict durability" if strict else "")
                 word = None if outcome in FIGURES else outcome
-                by_class.setdefault(strict, {})[name] = (cell, word)
+                engines[name] = (cell, word)
 
                 def row(row_label, group):
                     stats = {} if word else figure_stats(lane, cid, cell)
                     if lane == "text_search" and not word:
                         cls = text_search_cells.split_workload(c["workload"])[0]
                         scored_cell = cls in SCORED_CLASSES and client_runner.split(c["workload"])[1] == 1
-                        if not scored_cell and row_label != shown:  # the all-versions table mixes the classes
+                        if not scored_cell and row_label != label:  # the all-versions table mixes the classes
                             stats.update(
                                 {col: {"text": "not scored"} for k in RELEVANCE_COLUMNS for col in relevance_columns(k)}
                             )
+                    if writes:
+                        stats = {FLAG_COLUMN: flag_stat(flags[slug].get(name, {})), **stats}
+                    # the all-versions table has the cells without a class too
+                    elif slug in flags and row_label != label:
+                        stats = {FLAG_COLUMN: {"text": "read or bulk load"}, **stats}
                     e = entry(label, name, deployment, cid, versions, group, stats, row_label=row_label)
                     e["runs"] = runs_stat(cell)
                     return e, word
 
                 if in_main_table(label):
-                    main.append(row(shown, f"{deployment} {c['durability_class']}"))
+                    main.append(row(label, f"{deployment} {c['durability_class']}"))
                 if is_arcadedb(label):
                     lane_data["arcade"].append(
                         row(
-                            f"{shown}, {workload_label(lane, workload)}",
+                            f"{label}, {workload_label(lane, workload)}",
                             f"{deployment} {workload} {c['durability_class']}",
                         )
                     )
-        for strict, engines in sorted(by_class.items()):
-            keys = [
-                k for k in METRICS if any(isinstance(cell.get(k), dict) for cell, word in engines.values() if not word)
-            ]
-            text = workload_label(lane, workload) + (", strict durability" if strict else "")
-            lane_data["rows_of"].append((text, keys, engines))
+        keys = [k for k in METRICS if any(isinstance(cell.get(k), dict) for cell, word in engines.values() if not word)]
+        lane_data["rows_of"].append((workload_label(lane, workload), keys, engines))
         title = f"{_title(slug)}: {workload_label(lane, workload)}"
         table_id = f"{slug}-{workload}".replace(".", "-").lower()
-        lane_data["details"].append(table_of(table_id, title, cells[0][1]["scale"], source, main, columns))
+        lane_data["details"].append(
+            table_of(table_id, title, cells[0][1]["scale"], source, main, [FLAG_COLUMN, *columns])
+        )
     out = {}
     scale = KITS[lane][2][0]
     for slug, data in per_slug.items():
@@ -651,14 +759,24 @@ def kit_tables(lane, verdict, source):
         four = (f"{slug}-arcadedb-size", f"{_title(slug)}: ArcadeDB, all versions, size and cost")
         arcade = [
             table_of(
-                f"{slug}-arcadedb", f"{_title(slug)}: ArcadeDB, all versions", scale, source, data["arcade"], columns
+                f"{slug}-arcadedb",
+                f"{_title(slug)}: ArcadeDB, all versions",
+                scale,
+                source,
+                data["arcade"],
+                [FLAG_COLUMN, *columns],
             ),
             size_table(*figures, keep=is_arcadedb, table=four),
         ]
-        stored_as(lane, [*overview, *size, *data["details"], *arcade])
+        durability = []
+        if slug in flags:
+            flag_row(overview, order, flags[slug])
+            durability = [durability_table(slug, scale, source, order, flags[slug], versions)]
+            durability += strict_cost_tables(lane, slug, registered, found, flags[slug], scale, source, versions)
+        stored_as(lane, [*overview, *size, *data["details"], *arcade])  # after the flag: "stored as" stays first
         out[slug] = (
-            [*overview, *size, *data["details"], *arcade],
-            lane_blocks(overview, size, data["details"], arcade),
+            [*overview, *size, *durability, *data["details"], *arcade],
+            lane_blocks(overview, [*size, *durability], data["details"], arcade),
         )
     return out, []
 
@@ -743,12 +861,25 @@ def vector_tables(verdict, versions, source):
     # the changing test runs on one data set: the others get no row, because a row of `not run` would say that a database missed it
     with_changes = {schedule.split_cell(c)[1] for c in changes}
     order = engines_of("vector")
+    # what the engine said on the cells of the data sets that the changing test runs on: the changes rows are written by the same engine
+    records = {
+        name: engine_durability(
+            [
+                v
+                for c, v in found.items()
+                if schedule.split_cell(c)[0] == name and schedule.split_cell(c)[1] in with_changes
+            ]
+        )
+        for name, _, _ in order
+        if any(schedule.cell_id(name, d) in found for d in with_changes)
+    }
     main_columns = [name for key in VECTOR_METRICS for name in column_names(key)] + [RECALL_MIN, RECALL_MEDIAN]
     change_columns = [
         column
         for s in CHANGE_SPEEDS
         for column in (s.replace("_", " "), f"min {s.replace('_', ' ')}", f"max {s.replace('_', ' ')}")
     ] + [RECALL_CHANGES]
+    change_columns = [FLAG_COLUMN, *change_columns]
     details, arcade, size, rows_of = [], [], [], []
     arcade_size, arcade_changes = [], []
     for dataset in datasets:
@@ -803,11 +934,13 @@ def vector_tables(verdict, versions, source):
                 arcade.append(row(f"{label}, {dataset}", f"{deployment} {dataset}"))
             if dataset in with_changes and in_main_table(label):
                 changed.append(_change_row(cid, changes.get(cid), word, label, name, deployment, versions))
+                changed[-1][0]["metrics"][FLAG_COLUMN] = flag_stat(records[name])
             if dataset in with_changes and is_arcadedb(label):
                 four = (f"{label}, {dataset}", f"{deployment} {dataset}")
                 arcade_changes.append(
                     _change_row(cid, changes.get(cid), word, label, name, deployment, versions, *four)
                 )
+                arcade_changes[-1][0]["metrics"][FLAG_COLUMN] = flag_stat(records[name])
         rows_of.append((dataset, ["p50_ms", "qps"], engines))
         rows_of.append((f"{dataset}, recall@10", ["recall10"], engines))
         details.append(table_of(f"vector-{dataset}", f"Vector: {dataset}", dataset, source, main, main_columns))
@@ -827,7 +960,9 @@ def vector_tables(verdict, versions, source):
     if changes:
         title = "Vector: ArcadeDB, all versions, changing top 10"
         arcades.append(table_of("vector-arcadedb-changes", title, "small", source, arcade_changes, change_columns))
-    return ([*overview, *sizes, *details, *arcades], lane_blocks(overview, sizes, details, arcades)), []
+    durability = [durability_table("vector", "small", source, order, records, versions)] if records else []
+    tables = [*overview, *sizes, *durability, *details, *arcades]
+    return (tables, lane_blocks(overview, [*sizes, *durability], details, arcades)), []
 
 
 def _change_row(cid, change, cell_word, label, name, deployment, versions, row_label=None, group=None):
@@ -902,7 +1037,7 @@ def build_payload(results, run):
     verdict = read_json(results / rel, absent)
     all_versions["vector"] = vector_versions(results / "vector/run/rows.jsonl", absent)
     by_slug["vector"], lost = vector_tables(verdict, all_versions["vector"], rel)
-    stored_as("vector", by_slug["vector"][0])
+    stored_as("vector", [t for t in by_slug["vector"][0] if t["id"] != "vector-durability"])
     missing += [f"no file {p}" for p in absent] + lost
     if missing:
         raise PayloadError("the pass is not complete; missing:\n  " + "\n  ".join(missing))
@@ -918,8 +1053,8 @@ def build_payload(results, run):
     method[4] = (
         "**Repeated runs.** A figure is the median over the runs the cell is read from (3, or 5 when the first 3 spread by more than "
         "5 percent, and the row then says so), with the lowest and the highest run in the per-operation tables. In a table, an arrow ↑ "
-        "after a column name means higher is better and ↓ means lower is better. Embedded and server databases are ranked apart, and so are "
-        "the two durability settings; a table with several data sets or workloads ranks each apart. The best value of a column and every value that does not differ from it are marked together, in bold: two "
+        "after a column name means higher is better and ↓ means lower is better. Embedded and server databases are ranked apart, and the "
+        "durability tables are never ranked; a table with several data sets or workloads ranks each apart. The best value of a column and every value that does not differ from it are marked together, in bold: two "
         "values differ only when their ranges from the lowest to the highest run do not overlap and one median is at least 1.3 times the other "
         "(where no range is recorded, the medians alone). Recall and relevance scores are never bold, a figure of a load or a query that failed is printed and never bold, and the only database "
         "of its group has none to be compared with, so it is not bold either. A column with a `not run` has no bold value."
